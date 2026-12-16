@@ -59,6 +59,36 @@ vi.mock('../../services/ticketService', async () => {
 
 vi.mock('../../services/ticketTriage', () => ticketTriageMocks);
 
+const { contactLinkMock, contactScopeMock, requesterTicketLockMock, requesterTransactionMock, transactionEvents } = vi.hoisted(() => {
+  const transactionEvents: string[] = [];
+  return {
+    contactLinkMock: vi.fn(),
+    contactScopeMock: vi.fn(),
+    requesterTicketLockMock: vi.fn(),
+    transactionEvents,
+    requesterTransactionMock: vi.fn(async (fn: () => Promise<unknown>) => {
+      transactionEvents.push('begin');
+      try {
+        const result = await fn();
+        transactionEvents.push('commit');
+        return result;
+      } catch (error) {
+        transactionEvents.push('rollback');
+        throw error;
+      }
+    }),
+  };
+});
+vi.mock('../../services/contacts/loginLink', () => ({ linkLoginToContact: contactLinkMock }));
+vi.mock('../../services/contacts/crud', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/contacts/crud')>();
+  return { ...actual, findContactScope: contactScopeMock };
+});
+vi.mock('../../services/ticketRowLock', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/ticketRowLock')>();
+  return { ...actual, lockTicketForWrite: requesterTicketLockMock };
+});
+
 // #13240 W05: the Assist projection is one batched lookup per page; its SQL is
 // pinned in assistProjection.test.ts. Here: how the routes call it.
 const { assistMocks } = vi.hoisted(() => ({
@@ -69,7 +99,25 @@ const { assistMocks } = vi.hoisted(() => ({
     wantsPersonCondition: vi.fn((wants: boolean) => sql.raw(`WANTS_PERSON:${wants}`)),
   },
 }));
-vi.mock('./assistProjection', () => assistMocks);
+vi.mock('./assistProjection', async () => {
+  const { loadAssistLive } = await vi.importActual<typeof import('./assistProjection')>('./assistProjection');
+  return { ...assistMocks, loadAssistLive };
+});
+
+const readAssistPresenceHolder = vi.hoisted(() =>
+  vi.fn<typeof import('../../services/assistRequests/presence').readAssistPresenceHolder>().mockResolvedValue(null)
+);
+vi.mock('../../services/assistRequests/presence', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../services/assistRequests/presence')>(),
+  readAssistPresenceHolder,
+}));
+
+const replies = vi.hoisted(() => ({
+  unreadRepliesCondition: vi.fn((_user: string, value: boolean) => sql.raw(`UNREAD:${value}`)),
+  waitingForTechnicianCondition: vi.fn((_open: unknown, value: boolean) => sql.raw(`WAITING:${value}`)),
+  unreadReplyCounts: vi.fn(async () => new Map<string, number>()),
+}));
+vi.mock('./replyFilters', () => replies);
 
 // #9180 — the queue's checklist progress comes from ONE grouped count.
 vi.mock('../../services/ticketChecklistService', async () => {
@@ -124,6 +172,7 @@ vi.mock('../../middleware/auth', async () => ({
 }));
 
 vi.mock('../../db', () => ({
+  withDbTransaction: requesterTransactionMock,
   // Passthroughs for the service's system-scope validation reads (RLS concern,
   // invisible to these mocked-db tests).
   runOutsideDbContext: (fn: () => unknown) => fn(),
@@ -134,6 +183,7 @@ vi.mock('../../db', () => ({
       // the bytea `data` column (spec D10).
       ...(lastSelectColumns.push(cols) ? {} : {}),
       from: vi.fn(() => ({
+        innerJoin: vi.fn().mockReturnThis(),
         leftJoin: vi.fn(() => ({
           leftJoin: vi.fn(() => ({
             leftJoin: vi.fn(() => ({
@@ -544,6 +594,33 @@ describe('GET /tickets', () => {
     }
   });
 
+  it.each([true, false])('applies both reply filters (%s) to the page and total', async value => {
+    dbSelectMock.mockResolvedValue([]);
+    const res = await makeApp().request(`/tickets?unreadReplies=${value}&waitingForTechnician=${value}`);
+    expect(res.status).toBe(200);
+    expect(replies.unreadRepliesCondition).toHaveBeenCalledWith('u-1', value);
+    expect(replies.waitingForTechnicianCondition).toHaveBeenCalledWith(['new', 'open', 'pending', 'on_hold'], value);
+    expect(lastWhereArgs).toHaveLength(2);
+    for (const where of lastWhereArgs) {
+      expect(JSON.stringify(where.conditions)).toContain(`UNREAD:${value}`);
+      expect(JSON.stringify(where.conditions)).toContain(`WAITING:${value}`);
+    }
+  });
+
+  it.each(['unreadReplies', 'waitingForTechnician'])('rejects invalid %s', async key => {
+    expect((await makeApp().request(`/tickets?${key}=1`)).status).toBe(400);
+  });
+
+  it('loads unread replies once for the page and defaults missing counts to zero', async () => {
+    dbSelectMock.mockResolvedValueOnce([{ id: TICKET_ID }, { id: CONTACT_ID }]).mockResolvedValueOnce([{ count: 2 }]);
+    replies.unreadReplyCounts.mockResolvedValueOnce(new Map([[TICKET_ID, 2]]));
+    const res = await makeApp().request('/tickets');
+    expect(await res.json()).toMatchObject({ data: [
+      { id: TICKET_ID, unreadReplies: 2 }, { id: CONTACT_ID, unreadReplies: 0 },
+    ] });
+    expect(replies.unreadReplyCounts).toHaveBeenCalledExactlyOnceWith('u-1', [TICKET_ID, CONTACT_ID]);
+  });
+
   it('wantsPerson=true lists only tickets whose request wants a person', async () => {
     dbSelectMock.mockResolvedValue([]);
     const res = await makeApp().request('/tickets?wantsPerson=true&statusGroup=open&assignee=me&page=2&limit=10');
@@ -751,6 +828,198 @@ describe('POST /tickets', () => {
     const body = await res.json();
     expect(body).toHaveProperty('error', 'Access to this organization denied');
     expect(serviceMocks.createTicket).not.toHaveBeenCalled();
+  });
+});
+
+describe('staff requester contact saves', () => {
+  const post = (body: Record<string, unknown> = {}) => makeApp().request('/tickets', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ orgId: ORG_ID, subject: 'New request', ...body }),
+  });
+  const manual = { submitterName: 'New Person', submitterEmail: 'new@example.com', saveRequesterContact: true };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuth();
+    authRef.current = { ...authRef.current, principal: { kind: 'user_session' } } as typeof authRef.current;
+    transactionEvents.length = 0;
+    contactLinkMock.mockResolvedValue({ contactId: CONTACT_ID, outcome: 'created' });
+    serviceMocks.createTicket.mockResolvedValue({ id: 'ticket-created', requesterContactId: CONTACT_ID });
+    serviceMocks.updateTicketFields.mockResolvedValue({ id: TICKET_ID, requesterContactId: CONTACT_ID });
+    requesterTicketLockMock.mockResolvedValue({ id: TICKET_ID, orgId: ORG_ID, deletedAt: null, mergedIntoTicketId: null });
+  });
+
+  it('creates a zero-role contact with the staff actor inside the ticket savepoint and audits it', async () => {
+    const response = await post(manual);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ requesterContactLinked: true });
+    expect(contactLinkMock).toHaveBeenCalledWith(expect.anything(), {
+      orgId: ORG_ID, email: 'new@example.com', name: 'New Person',
+      actor: { userId: 'u-1' }, createdVia: 'staff', roles: [], unionRoles: [],
+    });
+    expect(serviceMocks.createTicket).toHaveBeenCalledWith(
+      expect.objectContaining({ requesterContactId: CONTACT_ID }), expect.anything(),
+    );
+    expect(serviceMocks.createTicket.mock.calls[0]![0]).not.toHaveProperty('saveRequesterContact');
+    expect(transactionEvents).toEqual(['begin', 'commit']);
+    expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'contact.create', resourceId: CONTACT_ID, orgId: ORG_ID,
+    }));
+  });
+
+  it('reuses a unique contact without auditing an existing person as newly created', async () => {
+    contactLinkMock.mockResolvedValue({ contactId: CONTACT_ID, outcome: 'linked' });
+    expect((await post(manual)).status).toBe(201);
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+  });
+
+  it('leaves shared-address attribution unlinked and reports it explicitly', async () => {
+    contactLinkMock.mockResolvedValue({ contactId: null, outcome: 'ambiguous' });
+    const response = await post(manual);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ requesterContactLinked: false });
+    expect(serviceMocks.createTicket.mock.calls[0]![0]).not.toHaveProperty('requesterContactId');
+  });
+
+  it('rolls back contact creation before translating a refused ticket save to a 4xx', async () => {
+    const { TicketServiceError } = await import('../../services/ticketService');
+    serviceMocks.createTicket.mockRejectedValueOnce(new TicketServiceError('Invalid category', 400));
+    const response = await post(manual);
+    expect(response.status).toBe(400);
+    expect(transactionEvents).toEqual(['begin', 'rollback']);
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { submitterName: 'Name only' },
+    { submitterEmail: 'not-an-email' },
+    { submitterEmail: 'new@example.com', submittedBy: CONTACT_ID },
+    { submitterEmail: 'new@example.com', requesterContactId: CONTACT_ID },
+  ])('refuses invalid or conflicting contact-save input before any contact write: %o', async (fields) => {
+    expect((await post({ ...fields, saveRequesterContact: true })).status).toBe(400);
+    expect(contactLinkMock).not.toHaveBeenCalled();
+  });
+
+  it('does not change legacy free-text saves without the opt-in', async () => {
+    expect((await post({ submitterEmail: 'old@example.com' })).status).toBe(201);
+    expect(contactLinkMock).not.toHaveBeenCalled();
+    expect(requesterTransactionMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses machine principals and inaccessible organizations without creating a contact', async () => {
+    authRef.current = { ...authRef.current, principal: { kind: 'api_key' } } as typeof authRef.current;
+    expect((await post(manual)).status).toBe(403);
+    expect(contactLinkMock).not.toHaveBeenCalled();
+    authRef.current = { ...authRef.current, canAccessOrg: () => false };
+    expect((await post(manual)).status).toBe(403);
+    expect(contactLinkMock).not.toHaveBeenCalled();
+  });
+
+  it('does not link a matched contact outside the caller site reach', async () => {
+    authRef.current = { ...authRef.current, allowedSiteIds: [] } as typeof authRef.current;
+    contactLinkMock.mockResolvedValue({ contactId: CONTACT_ID, outcome: 'linked' });
+    contactScopeMock.mockResolvedValue({ orgId: ORG_ID, siteId: 'barred-site' });
+    const response = await post(manual);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ requesterContactLinked: false });
+    expect(serviceMocks.createTicket.mock.calls[0]![0]).not.toHaveProperty('requesterContactId');
+  });
+
+  it('refuses a directly selected contact from a barred site', async () => {
+    authRef.current = { ...authRef.current, allowedSiteIds: [] } as typeof authRef.current;
+    contactScopeMock.mockResolvedValue({ orgId: ORG_ID, siteId: 'barred-site' });
+    expect((await post({ requesterContactId: CONTACT_ID })).status).toBe(404);
+    expect(serviceMocks.createTicket).not.toHaveBeenCalled();
+  });
+
+  describe('editing the requester', () => {
+    const patch = (body: Record<string, unknown> = manual) => makeApp().request(`/tickets/${TICKET_ID}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    beforeEach(() => {
+      dbSelectMock.mockReset();
+      dbSelectMock.mockResolvedValue([{ ...STUB_TICKET, orgId: ORG_ID }]);
+    });
+    afterEach(() => dbSelectMock.mockReset());
+
+    it('pins the contact before locking and rechecking the ticket, clears the previous login, and saves atomically', async () => {
+      const response = await patch();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ requesterContactLinked: true, data: { requesterContactId: CONTACT_ID } });
+      expect(contactLinkMock.mock.invocationCallOrder[0]).toBeLessThan(requesterTicketLockMock.mock.invocationCallOrder[0]!);
+      expect(dbSelectMock).toHaveBeenCalledTimes(2);
+      expect(serviceMocks.updateTicketFields).toHaveBeenCalledWith(
+        TICKET_ID,
+        { submittedBy: null, submitterName: manual.submitterName, submitterEmail: manual.submitterEmail, requesterContactId: CONTACT_ID },
+        expect.objectContaining({ userId: 'u-1' }), undefined, { deviceLinkSource: 'technician' },
+      );
+      expect(transactionEvents).toEqual(['begin', 'commit']);
+      expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        action: 'contact.create', resourceId: CONTACT_ID,
+      }));
+    });
+
+    it.each([
+      { locked: null, status: 404 },
+      { locked: { orgId: ORG_ID, deletedAt: new Date() }, status: 404 },
+      { locked: { orgId: CONTACT_ID }, status: 404 },
+      { locked: { orgId: ORG_ID, mergedIntoTicketId: CONTACT_ID }, status: 409 },
+    ])('rolls back contact resolution for missing, deleted, moved or merged tickets: %o', async ({ locked, status }) => {
+      requesterTicketLockMock.mockResolvedValueOnce(locked);
+      expect((await patch()).status).toBe(status);
+      expect(contactLinkMock).toHaveBeenCalledOnce();
+      expect(serviceMocks.updateTicketFields).not.toHaveBeenCalled();
+      expect(transactionEvents).toEqual(['begin', 'rollback']);
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
+    it('rechecks scoped access under the ticket lock', async () => {
+      dbSelectMock.mockResolvedValueOnce([{ ...STUB_TICKET, orgId: ORG_ID }]).mockResolvedValueOnce([]);
+      expect((await patch()).status).toBe(404);
+      expect(contactLinkMock).toHaveBeenCalledOnce();
+      expect(transactionEvents).toEqual(['begin', 'rollback']);
+    });
+
+    it('does not resolve a contact when the initial ticket access check fails', async () => {
+      dbSelectMock.mockResolvedValueOnce([]);
+      expect((await patch()).status).toBe(404);
+      expect(contactLinkMock).not.toHaveBeenCalled();
+      expect(requesterTransactionMock).not.toHaveBeenCalled();
+    });
+
+    it('rolls back contact creation when the ticket edit is refused', async () => {
+      serviceMocks.updateTicketFields.mockRejectedValueOnce(new TicketServiceError('Edit refused', 400));
+      expect((await patch()).status).toBe(400);
+      expect(transactionEvents).toEqual(['begin', 'rollback']);
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
+    it('explicitly clears the old contact when the new email has ambiguous ownership', async () => {
+      contactLinkMock.mockResolvedValueOnce({ contactId: null, outcome: 'ambiguous' });
+      const response = await patch();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ requesterContactLinked: false });
+      expect(serviceMocks.updateTicketFields.mock.calls[0]![1]).toHaveProperty('requesterContactId', null);
+    });
+
+    it.each([
+      { subject: 'Regular field edit' },
+      { submittedBy: null, requesterContactId: CONTACT_ID },
+      { submittedBy: CONTACT_ID },
+      { submittedBy: null, requesterContactId: null, submitterEmail: null },
+    ])('does not auto-create contacts for other edits: %o', async (body) => {
+      expect((await patch(body)).status).toBe(200);
+      expect(contactLinkMock).not.toHaveBeenCalled();
+      expect(requesterTransactionMock).not.toHaveBeenCalled();
+    });
+
+    it('requires requester saves to be separate from budget and other field edits', async () => {
+      expect((await patch({ ...manual, budgetMinutes: 60 })).status).toBe(400);
+      expect(contactLinkMock).not.toHaveBeenCalled();
+      expect(requesterTicketLockMock).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -2485,6 +2754,18 @@ describe('GET /tickets/:id comment attachments (W08 #3902)', () => {
 
   beforeEach(() => { vi.clearAllMocks(); resetAuth(); lastSelectColumns.length = 0; });
 
+  it.each(['technician', 'form'])('projects comment provenance and the %s starter', async entryPoint => {
+    const startedBy = entryPoint === 'technician' ? { name: 'Sam' } : null;
+    assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map([[T, { block: { entryPoint, startedBy }, folded: false }]]));
+    const comment = { id: 'c-1', ticketId: T, channel: 'email', authorRole: 'requester' };
+    rigDetail([comment], []);
+    const res = await makeApp().request(`/tickets/${T}`);
+    expect((await res.json()).data).toMatchObject({ assist: { entryPoint, startedBy }, comments: [comment] });
+    expect(lastSelectColumns).toContainEqual(expect.objectContaining({
+      channel: expect.anything(), authorRole: expect.anything(),
+    }));
+  });
+
   it('groups attachments onto their parent comment', async () => {
     rigDetail(
       [{ id: 'c-1', ticketId: T, content: 'see photo', deletedAt: null, createdAt: new Date() },
@@ -2798,11 +3079,12 @@ describe('slaBusinessMinutesRemaining (#8973 W4)', () => {
   });
 });
 
+const ASSIST_BLOCK = {
+  entryPoint: 'form', wantsPerson: true, blocking: true, ownerDisplayName: 'dlopez',
+  deviceHostname: 'DANA-LT-042', contactHint: 'Teams, after 2pm', hasConversation: false,
+};
+
 describe('Assist requests in the technician view (#13240 W05)', () => {
-  const ASSIST_BLOCK = {
-    entryPoint: 'form', wantsPerson: true, blocking: true, ownerDisplayName: 'dlopez',
-    deviceHostname: 'DANA-LT-042', contactHint: 'Teams, after 2pm', hasConversation: false,
-  };
   beforeEach(() => {
     vi.clearAllMocks();
     resetAuth();
@@ -2814,7 +3096,7 @@ describe('Assist requests in the technician view (#13240 W05)', () => {
     dbSelectMock.mockResolvedValueOnce([STUB_TICKET]).mockResolvedValue([]);
     assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map([[TICKET_ID, { block: ASSIST_BLOCK, folded: false }]]));
     const withRow = await (await makeApp().request(`/tickets/${TICKET_ID}`)).json();
-    expect(withRow.data.assist).toEqual(ASSIST_BLOCK);
+    expect(withRow.data.assist).toEqual({ ...ASSIST_BLOCK, live: null });
     expect(withRow.data.continuedAs).toBeNull();
     expect(assistMocks.loadAssistBlocks).toHaveBeenCalledWith([expect.objectContaining({ id: TICKET_ID, orgId: 'org-1' })], expect.objectContaining({ scope: 'partner' }));
     expect(assistMocks.loadContinuedAs).not.toHaveBeenCalled();
@@ -2870,5 +3152,98 @@ describe('Assist requests in the technician view (#13240 W05)', () => {
     assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map([['t-1', { block: ASSIST_BLOCK, folded: false }]]));
     const body = await (await makeApp().request('/tickets')).json();
     expect(body.data[0].assist).toEqual(ASSIST_BLOCK);
+  });
+});
+
+describe('who is live on the ticket detail (#13986)', () => {
+  const sam = { userId: 'u-sam', name: 'Sam' };
+  const detail = () => makeApp().request(`/tickets/${TICKET_ID}`);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuth();
+    authRef.current.user = { ...DEFAULT_AUTH.user, id: 'u-alex' };
+    readAssistPresenceHolder.mockReset().mockResolvedValue(null);
+    dbSelectMock.mockReset().mockResolvedValueOnce([STUB_TICKET]).mockResolvedValue([]);
+    assistMocks.loadAssistBlocks.mockResolvedValue(new Map([[TICKET_ID, { block: ASSIST_BLOCK, folded: false }]]));
+  });
+
+  afterEach(() => {
+    assistMocks.loadAssistBlocks.mockResolvedValue(new Map());
+    readAssistPresenceHolder.mockReset().mockResolvedValue(null);
+    resetAuth();
+  });
+
+  it('keeps the assist block with null live when nobody is live', async () => {
+    const body = await (await detail()).json();
+    expect(body.data.assist).toEqual({ ...ASSIST_BLOCK, live: null });
+  });
+
+  it('shows Alex the name of the holder without the user id', async () => {
+    readAssistPresenceHolder.mockResolvedValueOnce(sam);
+    const body = await (await detail()).json();
+    expect(body.data.assist.live).toEqual({ name: 'Sam', self: false });
+    expect(readAssistPresenceHolder).toHaveBeenCalledWith(TICKET_ID, expect.any(Function));
+    expect(JSON.stringify(body)).not.toContain('u-sam');
+  });
+
+  it('identifies Sam as the holder when Sam opens the ticket', async () => {
+    authRef.current.user.id = 'u-sam';
+    readAssistPresenceHolder.mockResolvedValueOnce(sam);
+    const body = await (await detail()).json();
+    expect(body.data.assist.live).toEqual({ name: 'Sam', self: true });
+  });
+
+  it('preserves an empty stored name', async () => {
+    readAssistPresenceHolder.mockResolvedValueOnce({ ...sam, name: '' });
+    const body = await (await detail()).json();
+    expect(body.data.assist.live).toEqual({ name: '', self: false });
+  });
+
+  it('returns the ticket and warns once without the subject when the presence store fails', async () => {
+    readAssistPresenceHolder.mockImplementationOnce(async (_ticketId, onStoreError) => {
+      onStoreError?.(new Error('Redis unavailable'));
+      return null;
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const res = await detail();
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data.id).toBe(TICKET_ID);
+      expect(body.data.assist.live).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith('[tickets] live presence read failed', { ticketId: TICKET_ID, kind: 'Error', error: 'Redis unavailable' });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(STUB_TICKET.subject);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('skips presence when there is no assist block', async () => {
+    assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map());
+    const body = await (await detail()).json();
+    expect(body.data.assist).toBeNull();
+    expect(readAssistPresenceHolder).not.toHaveBeenCalled();
+  });
+
+  it('returns the scoped 404 without reading presence for an unreadable ticket', async () => {
+    dbSelectMock.mockReset().mockResolvedValue([]);
+    readAssistPresenceHolder.mockResolvedValue(sam);
+    const res = await detail();
+    expect(res.status).toBe(404);
+    const body = await res.json();
+    expect(body).toEqual({ error: 'Ticket not found', code: 'NOT_FOUND' });
+    expect(JSON.stringify(body)).not.toContain('live');
+    expect(readAssistPresenceHolder).not.toHaveBeenCalled();
+  });
+
+  it('keeps live off list rows and skips presence even for an assist ticket', async () => {
+    dbSelectMock.mockReset().mockResolvedValue([STUB_TICKET]);
+    readAssistPresenceHolder.mockResolvedValue(sam);
+    const body = await (await makeApp().request('/tickets')).json();
+    expect(body.data[0].assist).toEqual(ASSIST_BLOCK);
+    expect(body.data[0].assist).not.toHaveProperty('live');
+    expect(readAssistPresenceHolder).not.toHaveBeenCalled();
   });
 });

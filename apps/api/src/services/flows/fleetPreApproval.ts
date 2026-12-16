@@ -26,7 +26,7 @@
  * UI runs only; never webhook or tool runs.
  */
 import { createHash } from 'node:crypto';
-import type { FlowDocumentV1, PreApprovalEligibility } from '@breeze/shared';
+import type { FlowDocument, PreApprovalEligibility } from '@breeze/shared';
 import type { FlowRunRow } from '../../db/schema/flowRuns';
 import { canonicalizeArguments } from '../actionIntents/canonicalize';
 import { runScriptDigestMaterial, type RunScriptSnapshot } from '../actionIntents/runScriptSnapshot';
@@ -35,7 +35,7 @@ import { containsTemplate, type FlowStepPin } from '../flowValidator';
 import type { ToolOwnerRef } from '../toolSources/resolver';
 import { FLEET_TOOL, fleetBindingV1Schema, type FleetBindingV1 } from './fleetBindingSchema';
 
-type FlowStep = FlowDocumentV1['steps'][number];
+type FlowStep = FlowDocument['steps'][number];
 type Ineligible = Extract<PreApprovalEligibility, { eligible: false }>['reason'];
 
 export const TRIGGER_DEVICE_SELECTOR = '{{trigger.device.id}}';

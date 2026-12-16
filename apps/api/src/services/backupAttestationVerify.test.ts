@@ -1,9 +1,13 @@
+import * as presign from './backupStoragePresign';
+import * as scanner from './backupManifestScanner';
+import * as source from './backupManifestSource';
+import { v4Fixture } from './backupManifestSource.testFixture';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../db', () => ({
-  db: {},
+  db: {select: vi.fn(), update: vi.fn()},
   runOutsideDbContext: vi.fn(),
   withSystemDbAccessContext: vi.fn(),
   runAfterDbContextExit: vi.fn(),
@@ -16,7 +20,7 @@ import { BackupObjectTooLargeError, MANIFEST_STREAM_MAX_BYTES } from './backupSn
 import { normalizeStorageIdentity } from '../jobs/backupRetention';
 import { RESERVATION_CLEANUP_EVERY_MS } from './backupSnapshotIdReservations';
 import {
-  verifySnapshotAttestation,
+  defaultVerifyDeps, MAX_VERIFY_ATTEMPTS, verifySnapshotAttestation,
   type AttestationUnderVerification,
   type AttestationVerifyDeps,
 } from './backupAttestationVerify';
@@ -51,7 +55,7 @@ function attestation(overrides: Partial<AttestationUnderVerification> = {}): Att
 
 function deps(opts: {
   attestation?: AttestationUnderVerification;
-  snapshot?: Partial<{ deviceId: string; jobId: string; snapshotId: string; storageIdentity: string | null; keyLayout: string; keyPrefix: string | null }> | null;
+  snapshot?: Partial<{ coverageKind: string; deviceId: string; jobId: string; snapshotId: string; storageIdentity: string | null; keyLayout: string; keyPrefix: string | null }> | null;
   provider?: { type: string; config: Record<string, unknown> } | null;
   objects?: Record<string, Uint8Array>;
   fetchError?: Error;
@@ -62,8 +66,8 @@ function deps(opts: {
     [`snapshots/${SID}/manifest.json`]: manifest,
     [`snapshots/${SID}/layout.json`]: layout,
   };
-  const finish = vi.fn(async ({ status }: { status: 'verified' | 'mismatch' }) => status as 'verified' | 'mismatch' | null);
-  const defer = vi.fn(async (_args: { attestationId: string; reason: string; retryAt?: Date }): Promise<{ attemptCount: number; parked: boolean } | null> => ({ attemptCount: 1, parked: false }));
+  const finish = vi.fn(async ({ status }: { status: 'verified' | 'mismatch' | 'pending' }) => status as typeof status | null);
+  const defer = vi.fn(async (_args: Parameters<AttestationVerifyDeps['defer']>[0]): Promise<{ attemptCount: number } | null> => ({ attemptCount: 1 }));
   const fetchObject = vi.fn(async ({ key, maxBytes }: { key: string; maxBytes: number }) => {
     if (opts.fetchError) throw opts.fetchError;
     const bytes = objects[key];
@@ -81,6 +85,7 @@ function deps(opts: {
     return Readable.from([Buffer.from(bytes)]);
   });
   const readKeys = () => [...fetchObject.mock.calls, ...openObject.mock.calls].map((c) => c[0].key);
+  const partSize = vi.fn(async (key: string) => objects[key]?.byteLength ?? null);
   const d: AttestationVerifyDeps = {
     load: vi.fn(async () => ({
       attestation: opts.attestation ?? attestation(),
@@ -93,10 +98,11 @@ function deps(opts: {
     })),
     fetchObject,
     openObject,
+    createPartSizeReader: () => partSize,
     finish,
     defer,
   };
-  return { d, finish, fetchObject, openObject, readKeys, defer };
+  return { d, finish, fetchObject, openObject, readKeys, defer, partSize };
 }
 
 /** A manifest of exactly `size` bytes, streamed in 1 MiB chunks, and its digest. */
@@ -125,6 +131,325 @@ function manifestOnly(object: { sha256: string; size: number }, parentProviderSn
 describe('verifySnapshotAttestation of a large manifest (#11026)', () => {
   beforeEach(() => recordBackupAttestationMock.mockReset());
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each(['size', 'digest'])('rejects a single-object replacement claiming v4 (%s)', async kind => {
+    const replacement = Buffer.from('{"formatVersion":4}'.padEnd(kind === 'digest' ? manifest.length : 0));
+    const { d, finish, defer } = deps({
+      attestation: manifestOnly({ sha256: sha(manifest), size: manifest.length }),
+      objects: { [`snapshots/${SID}/manifest.json`]: replacement },
+    });
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'mismatch', reason: `manifest_${kind}_mismatch` });
+    expect(finish).toHaveBeenCalledOnce();
+    expect(defer).not.toHaveBeenCalled();
+  });
+
+  // The single-object column pins origin/main's byte checks, storage errors and scanner
+  // verdicts. Part and budget errors are v4-only in production, injected here for parity.
+  describe.each(['single', 'v4'] as const)('%s reader', format => {
+    const sourceError = (kind: source.ManifestSourceError['kind'], segment = false) =>
+      new source.ManifestSourceError(kind, undefined, segment);
+    it.each([
+      ['size', new source.ManifestBindingError('size'), 'manifest_size_mismatch', 0],
+      ['digest', new source.ManifestBindingError('digest'), 'manifest_digest_mismatch', 0],
+      ['too_large', sourceError('too_large'), 'manifest_size_mismatch', 0],
+      ['root_invalid', sourceError('root_invalid'), 'manifest_root_invalid', 0],
+      ['segment_size_mismatch', sourceError('segment_size_mismatch'), 'manifest_part_size_mismatch', 0],
+      ['segment_digest_mismatch', sourceError('segment_digest_mismatch'), 'manifest_part_digest_mismatch', 0],
+      ['segment_decode', sourceError('segment_decode'), 'manifest_part_invalid', 0],
+      ['logical_mismatch', sourceError('logical_mismatch'), 'manifest_logical_mismatch', 0],
+      ['malformed', new scanner.ManifestScanError('malformed', ''), 'manifest_unparseable', 0],
+      ['not_found', sourceError('not_found'), 'object_missing:manifest', 1],
+      ['transport', sourceError('transport'), 'fetch_failed:manifest', 1],
+      ['segment_missing', sourceError('segment_missing'), 'object_missing:manifest_part', 1],
+      ['segment transport', sourceError('transport', true), 'fetch_failed:manifest_part', 1],
+      ['over_limit', sourceError('over_limit'), 'manifest_over_server_limit', 7],
+      ['limit', new scanner.ManifestScanError('limit', ''), 'manifest_over_server_limit', format === 'single' ? 1 : 7],
+      ['manifest_bytes', new source.ManifestBudgetError('manifest_bytes'), 'manifest_budget_exceeded:BACKUP_MANIFEST_MAX_DECODED_BYTES', 7],
+      ['manifest_time', new source.ManifestBudgetError('manifest_time'), 'manifest_budget_exceeded:BACKUP_MANIFEST_TIME_BUDGET_MS', 7],
+      ['run_deadline', new source.ManifestBudgetError('run_deadline'), 'manifest_budget_exceeded:BACKUP_ATTESTATION_TIME_BUDGET_MS', 7],
+    ] as const)('%s', async (_, error, reason, charge) => {
+      const { d, finish, defer } = deps();
+      vi.spyOn(source, 'openManifestSource').mockResolvedValueOnce({
+        format, rootKey: '', root: { size: manifest.length, sha256: sha(manifest) }, segmentKeys: [],
+        stream: Readable.from([manifest]), verifyEntries() { throw error; },
+      });
+      expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: charge ? 'retry' : 'mismatch', reason });
+      if (charge) {
+        expect(defer.mock.calls[0]?.[0].charge ?? 1).toBe(charge);
+        expect(finish).not.toHaveBeenCalled();
+      } else {
+        expect(finish).toHaveBeenCalledWith(expect.objectContaining({ status: 'mismatch', verifyError: reason }));
+        expect(defer).not.toHaveBeenCalled();
+      }
+    });
+  });
+
+  it.each(['success', 'failure'])('charges a slow v4 read three times (late part %s)', async response => {
+    const { run, row, objects, openObject, finish, key: rootKey } = repeatedV4();
+    vi.stubEnv('BACKUP_ATTESTATION_TIME_BUDGET_MS', '10');
+    let now = 1000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    openObject.mockImplementation(async ({ key }) => {
+      if (key !== rootKey) {
+        now += 11;
+        if (response === 'failure') throw new Error('timeout');
+      }
+      return Readable.from([objects[key]!]);
+    });
+    const reason = 'manifest_budget_exceeded:BACKUP_ATTESTATION_TIME_BUDGET_MS';
+    for (const count of [7, 14, MAX_VERIFY_ATTEMPTS]) {
+      expect(await run()).toEqual({ outcome: 'retry', reason });
+      expect(row.attemptCount).toBe(count);
+    }
+    expect(await run()).toEqual({ outcome: 'skipped', reason: 'parked' });
+    expect(openObject).toHaveBeenCalledTimes(6);
+    expect(finish).toHaveBeenCalledOnce();
+    expect(finish).toHaveBeenCalledWith(expect.objectContaining({ status: 'pending', verifyError: reason }));
+    expect(recordBackupAttestationMock).toHaveBeenCalledWith('verify_parked');
+  });
+
+  function repeatedV4(logical = manifest, parent: string | null = null) {
+    // Use a smaller format cut so two valid parts fit in a unit test.
+    const cut = Math.ceil(logical.length / 2);
+    const readOptions = source.manifestReadOptions;
+    vi.spyOn(source, 'manifestReadOptions').mockImplementation(deadline => {
+      const options = readOptions(deadline);
+      return { ...options, limits: Object.assign({}, options.limits, { partDecodedBytes: cut }) };
+    });
+    const { root, segments } = v4Fixture(SID, logical, 1, cut);
+    const key = `snapshots/${SID}/manifest.json`;
+    const objects: Record<string, Buffer> = { [key]: root, ...Object.fromEntries(segments) };
+    const row = { ...manifestOnly({ sha256: sha(root), size: root.length }, parent), attemptCount: 0 };
+    const mocks = deps({ attestation: row, objects });
+    mocks.defer.mockImplementation(async ({ charge = 1 }) => {
+      if (row.attemptCount + charge >= MAX_VERIFY_ATTEMPTS) return null;
+      row.attemptCount += charge;
+      return { attemptCount: row.attemptCount };
+    });
+    mocks.finish.mockImplementation(async ({ status }) => {
+      if (status === 'pending') row.attemptCount = MAX_VERIFY_ATTEMPTS;
+      return status;
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    return { ...mocks, row, objects, key, segments, cut, last: [...segments.keys()][1]!, run: () => verifySnapshotAttestation('snap-db-1', mocks.d) };
+  }
+
+  it.each(['verified', 'pending', 'mismatch'])('passes a bound v4 root to finish on %s', async status => {
+    const { run, row, objects, last, finish } = repeatedV4();
+    if (status === 'pending') {
+      row.attemptCount = MAX_VERIFY_ATTEMPTS - 1;
+      delete objects[last];
+    } else if (status === 'mismatch') {
+      objects[last] = Buffer.alloc(objects[last]!.length);
+    }
+    await run();
+    expect(finish).toHaveBeenCalledWith(expect.objectContaining({ status, manifestFormatVersion: 4 }));
+  });
+
+  it('charges a drained v4 scanner limit', async () => {
+    const logical = Buffer.from(JSON.stringify({ id: 'x'.repeat(4097), files: [{}] }));
+    const { run, row, openObject, finish } = repeatedV4(logical);
+    for (const count of [7, 14, MAX_VERIFY_ATTEMPTS]) {
+      expect(await run()).toEqual({ outcome: 'retry', reason: 'manifest_over_server_limit' });
+      expect(row.attemptCount).toBe(count);
+    }
+    expect(row.attemptCount).toBe(MAX_VERIFY_ATTEMPTS);
+    expect(await run()).toEqual({ outcome: 'skipped', reason: 'parked' });
+    expect(openObject).toHaveBeenCalledTimes(9);
+    expect(finish).toHaveBeenCalledOnce();
+  });
+
+  it('allows all 20 cheap v4 preflight misses', async () => {
+    const { run, row, objects, key, last, readKeys, defer } = repeatedV4();
+    delete objects[last];
+    for (let attempt = 1; attempt <= 20; attempt++) {
+      expect(await run()).toEqual({ outcome: 'retry', reason: 'object_missing:manifest_part' });
+      expect(row.attemptCount).toBe(attempt);
+    }
+    expect(await run()).toEqual({ outcome: 'skipped', reason: 'parked' });
+    expect(readKeys()).toEqual(Array(20).fill(key));
+    expect(defer).toHaveBeenCalledWith(expect.objectContaining({ charge: 1 }));
+  });
+
+  it.each([true, false])('bounds expensive second-part failures (recovery=%s)', async recover => {
+    const { run, row, objects, openObject, last, finish, cut } = repeatedV4();
+    let decodedBytes = 0;
+    const createScanner = scanner.createManifestScanner;
+    vi.spyOn(scanner, 'createManifestScanner').mockImplementation((...args) => {
+      const scan = createScanner(...args);
+      const write = scan.write.bind(scan);
+      scan.write = chunk => {
+        decodedBytes += Buffer.byteLength(chunk);
+        return write(chunk);
+      };
+      return scan;
+    });
+    vi.stubEnv('BACKUP_ATTESTATION_TIME_BUDGET_MS', '1000');
+    let now = 1000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    let failures = 0;
+    openObject.mockImplementation(async ({ key }) => {
+      if (key === last && (!recover || failures === 0)) {
+        failures++;
+        now += 900;
+        throw new Error('connection reset');
+      }
+      return Readable.from([objects[key]!]);
+    });
+    const retry = { outcome: 'retry', reason: 'fetch_failed:manifest_part' };
+    expect(await run()).toEqual(retry);
+    expect.soft(row.attemptCount).toBe(7);
+    if (recover) {
+      expect(await run()).toEqual({ outcome: 'verified' });
+      expect(openObject).toHaveBeenCalledTimes(6);
+      return;
+    }
+    expect(await run()).toEqual(retry);
+    expect(await run()).toEqual(retry);
+    expect(await run()).toEqual({ outcome: 'skipped', reason: 'parked' });
+    expect(row.attemptCount).toBe(MAX_VERIFY_ATTEMPTS);
+    expect(openObject).toHaveBeenCalledTimes(9); // Three roots, three decoded first parts, three failed GETs.
+    expect(decodedBytes).toBe(3 * cut);
+    expect(finish).toHaveBeenCalledOnce();
+  });
+
+  it.each(['missing', 'unreadable'])('opens no part bodies when the last part is %s, then verifies after recovery', async failure => {
+    const { d, finish, openObject, partSize, key, objects, segments, last } = repeatedV4(manifest, 'parent');
+    const stored = objects[last]!;
+    if (failure === 'missing') delete objects[last];
+    else partSize.mockResolvedValueOnce([...segments.values()][0]!.length).mockRejectedValueOnce(new Error('offline'));
+    const result = await verifySnapshotAttestation('snap-db-1', d);
+    expect(openObject.mock.calls.map(([args]) => args.key)).toEqual([key]);
+    expect(result).toEqual({ outcome: 'retry', reason: failure === 'missing' ? 'object_missing:manifest_part' : 'fetch_failed:manifest_part' });
+    expect(finish).not.toHaveBeenCalled();
+    objects[last] = stored;
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'verified' });
+    expect(partSize.mock.calls.flat()).toEqual([...segments.keys(), ...segments.keys()]);
+  });
+
+  it.each([null, 'parent'])('charges over-budget v4 (parent=%s)', async parent => {
+    vi.stubEnv('BACKUP_MANIFEST_MAX_DECODED_BYTES', '1');
+    const { root, segments } = v4Fixture(SID, manifest, 1);
+    const { d, defer } = deps({
+      attestation: manifestOnly({ sha256: sha(root), size: root.length }, parent),
+      objects: { [`snapshots/${SID}/manifest.json`]: root, ...Object.fromEntries(segments) },
+    });
+    const result = await verifySnapshotAttestation('snap-db-1', d).finally(() => vi.unstubAllEnvs());
+    const reason = 'manifest_budget_exceeded:BACKUP_MANIFEST_MAX_DECODED_BYTES';
+    expect(result).toEqual({ outcome: 'retry', reason });
+    expect(defer).toHaveBeenCalledWith({ attestationId: 'att-1', reason, charge: 7 });
+  });
+
+  it('keeps single-object reads and retries independent of the v4 deadline', async () => {
+    vi.stubEnv('BACKUP_ATTESTATION_TIME_BUDGET_MS', '1');
+    let now = 100;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const { d, defer, openObject, partSize } = deps({
+      attestation: manifestOnly({ sha256: sha(manifest), size: manifest.length }, null),
+    });
+    openObject.mockImplementationOnce(async () => {
+      now += 10;
+      throw new Error('timeout');
+    }).mockImplementationOnce(async () => {
+      now += 10;
+      return Readable.from([manifest]);
+    });
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'retry', reason: 'fetch_failed:manifest' });
+    expect(defer).toHaveBeenCalledWith({ attestationId: 'att-1', reason: 'fetch_failed:manifest' });
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'verified' });
+    expect(partSize).not.toHaveBeenCalled();
+  });
+
+  it.each([null, 'parent'])('manifest characterization parent=%s', async parent => {
+    const fixture = v4Fixture(SID, manifest, 1);
+    for (const bytes of [manifest, fixture.root]) {
+      const key = `snapshots/${SID}/manifest.json`;
+      const { d, openObject, readKeys, partSize } = deps({
+        attestation: manifestOnly({ sha256: sha(bytes), size: bytes.length }, parent),
+        objects: { [key]: bytes, ...Object.fromEntries(fixture.segments) },
+      });
+      expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'verified' });
+      expect(partSize).toHaveBeenCalledTimes(bytes === fixture.root ? 1 : 0);
+      expect(readKeys()).toEqual(bytes === fixture.root ? [key, ...fixture.segments.keys()] : [key]);
+      expect(openObject).toHaveBeenCalledWith(expect.objectContaining({ key, maxBytes: bytes.length }));
+    }
+  });
+
+  it.each([
+    ['manifest_root_invalid', 'mismatch'],
+    ['manifest_part_size_mismatch', 'mismatch'],
+    ['manifest_part_digest_mismatch', 'mismatch'],
+    ['manifest_part_invalid', 'mismatch'],
+    ['manifest_logical_mismatch', 'mismatch'],
+    ['object_missing:manifest_part', 'retry'],
+    ['fetch_failed:manifest_part', 'retry'],
+    ['manifest_over_server_limit', 'retry'],
+  ])('v4 incremental reports %s', async (reason, outcome) => {
+    const { files, segments } = v4Fixture(SID, manifest, 1);
+    const [key, stored] = [...segments][0]!;
+    if (reason === 'manifest_root_invalid') files.encoding = 'unknown';
+    if (reason === 'manifest_logical_mismatch') files.entries++;
+    if (reason === 'manifest_part_size_mismatch') segments.set(key, stored.subarray(1));
+    if (reason === 'manifest_part_digest_mismatch') stored.fill(0);
+    if (reason === 'manifest_part_invalid') {
+      stored[4] = 1; // Nonzero MTIME, correctly bound to the root.
+      const part = files.parts[0]!;
+      segments.set(key.replace(part.sha256, sha(stored)), stored);
+      part.sha256 = sha(stored);
+    }
+    const root = Buffer.from(JSON.stringify({ id: SID, formatVersion: 4, files }));
+    const { d, finish, defer, openObject } = deps({
+      attestation: manifestOnly({ sha256: sha(root), size: root.length }, 'parent'),
+      objects: { [`snapshots/${SID}/manifest.json`]: root, ...Object.fromEntries(segments) },
+    });
+    if (outcome === 'retry') {
+      const error = reason === 'manifest_over_server_limit' ? new source.ManifestSourceError('over_limit')
+        : reason === 'object_missing:manifest_part' ? Object.assign(new Error('absent'), { name: 'NoSuchKey' })
+        : new Error('connection reset');
+      openObject.mockResolvedValueOnce(Readable.from([root])).mockRejectedValueOnce(error);
+    }
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome, reason });
+    if (outcome === 'retry') {
+      expect(finish).not.toHaveBeenCalled();
+      expect(defer).toHaveBeenCalledWith({ attestationId: 'att-1', reason, charge: reason === 'manifest_over_server_limit' ? 7 : 1 });
+    } else {
+      expect(finish).toHaveBeenCalledWith(expect.objectContaining({ status: 'mismatch', verifyError: reason }));
+      expect(defer).not.toHaveBeenCalled();
+    }
+  });
+
+  it('binds the v4 root before opening any part', async () => {
+    const { root } = v4Fixture(SID, manifest, 1);
+    const { d, openObject } = deps({
+      attestation: manifestOnly({ sha256: '0'.repeat(64), size: root.length }),
+      objects: { [`snapshots/${SID}/manifest.json`]: root },
+    });
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'mismatch', reason: 'manifest_digest_mismatch' });
+    expect(openObject).toHaveBeenCalledOnce();
+  });
+
+  it.each([null, 'parent'])('checks v4 external references only on full runs under the recorded prefix (parent=%s)', async parent => {
+    const logical = Buffer.from(JSON.stringify({ id: SID, files: [{ backupPath: 'snapshots/snapshot-older/files/a' }] }));
+    const { root, segments } = v4Fixture(SID, logical, 1);
+    const [part, stored] = [...segments][0]!;
+    const { d, openObject } = deps({
+      attestation: manifestOnly({ sha256: sha(root), size: root.length }, parent),
+      snapshot: { keyLayout: 'prefixed_flat', keyPrefix: 'vault' },
+      objects: { [`vault/snapshots/${SID}/manifest.json`]: root, [`vault/${part}`]: stored },
+    });
+    delete d.createPartSizeReader;
+    const head = vi.fn(async () => ({ size: stored.length, etag: null, sha256: null }));
+    vi.spyOn(presign, 'createHeadReader').mockReturnValue(head);
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual(parent
+      ? { outcome: 'verified' } : { outcome: 'mismatch', reason: 'unexpected_references' });
+    expect(head).toHaveBeenCalledWith(`vault/${part}`);
+    expect(openObject).toHaveBeenCalledWith(expect.objectContaining({ key: `vault/${part}`, maxBytes: stored.length }));
+  });
+
   it('verifies a 300 MiB attested manifest whose bytes match, read as a stream', async () => {
     const size = 300 * 1024 * 1024;
     const big = paddedManifest(size, [{ sourcePath: 'a', backupPath: `snapshots/${SID}/files/a` }]);
@@ -145,13 +470,25 @@ describe('verifySnapshotAttestation of a large manifest (#11026)', () => {
     expect(openObject).not.toHaveBeenCalled();
   });
 
+  it('defers an attested manifest with excessive nesting outside files', async () => {
+    const bytes = Buffer.from(`{"id":"${SID}","files":[],"extra":${'['.repeat(32)}${']'.repeat(32)}}`);
+    const { d, finish, defer } = deps({
+      attestation: manifestOnly({ sha256: sha(bytes), size: bytes.length }),
+      objects: { [`snapshots/${SID}/manifest.json`]: bytes },
+    });
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'retry', reason: 'manifest_over_server_limit' });
+    expect(defer).toHaveBeenCalledWith({ attestationId: 'att-1', reason: 'manifest_over_server_limit' });
+    expect(finish).not.toHaveBeenCalled();
+  });
+
   it('defers a full run whose manifest holds an entry larger than the scanner takes, rather than failing it', async () => {
     const huge = Buffer.from(JSON.stringify({ id: SID, files: [{ sourcePath: 'x'.repeat(1024 * 1024 + 1), backupPath: `snapshots/${SID}/files/a` }] }));
-    const { d, finish } = deps({
+    const { d, finish, defer } = deps({
       attestation: manifestOnly({ sha256: sha(huge), size: huge.byteLength }),
       objects: { [`snapshots/${SID}/manifest.json`]: huge },
     });
     expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'retry', reason: 'manifest_over_server_limit' });
+    expect(defer).toHaveBeenCalledWith({ attestationId: 'att-1', reason: 'manifest_over_server_limit' });
     expect(finish).not.toHaveBeenCalled();
   });
 
@@ -356,15 +693,16 @@ describe('verifySnapshotAttestation', () => {
   it('reports a deferral that found the row already decided as skipped, without counting it', async () => {
     // A second verification of the same snapshot decided it between this
     // one's read and its deferral.
-    const { d, defer } = deps({ writeInFlight: true, sealedUntil: new Date('2026-09-29T01:21:07.000Z') });
+    const { d, defer, finish } = deps({ writeInFlight: true, sealedUntil: new Date('2026-09-29T01:21:07.000Z') });
     defer.mockResolvedValueOnce(null);
+    finish.mockResolvedValueOnce(null);
     expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'skipped', reason: 'already_decided' });
     expect(recordBackupAttestationMock).not.toHaveBeenCalled();
   });
 
   it('counts a retry that has used up its attempts as parked', async () => {
     const { d, defer } = deps({ fetchError: new Error('connect ETIMEDOUT') });
-    defer.mockResolvedValueOnce({ attemptCount: 20, parked: true });
+    defer.mockResolvedValueOnce(null);
     expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'retry', reason: 'fetch_failed:layout' });
     expect(recordBackupAttestationMock).toHaveBeenCalledWith('verify_parked');
   });
@@ -476,5 +814,157 @@ describe('verifySnapshotAttestation key root (#7081)', () => {
     });
     expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'mismatch', reason: 'binding_changed' });
     expect(fetchObject).not.toHaveBeenCalled();
+  });
+});
+
+it.each(['off', 'on'])('ordinary incremental attestation only checks digest and length (%s)', async flag => {
+  vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
+  try {
+    const bytes = Buffer.from('opaque incremental');
+    const { d, finish } = deps({
+      attestation: manifestOnly({ sha256: sha(bytes), size: bytes.length }, 'parent'),
+      objects: { [`snapshots/${SID}/manifest.json`]: bytes },
+    });
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'verified' });
+    expect(finish).toHaveBeenCalledWith({attestationId: 'att-1', snapshotDbId: 'snap-db-1', status: 'verified', verifyError: null});
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+describe('seed incremental coverage', () => {
+  const key = `snapshots/${SID}/manifest.json`;
+  function logicalManifest(coverageKind: string) {
+    // A carried file is valid here but would fail the full-run reference check.
+    return Buffer.from(JSON.stringify({
+      id: SID, files: [{ backupPath: 'snapshots/parent/files/a' }], coverageKind,
+    }));
+  }
+
+  it.each(['v4', 'single-object'])('%s checks logical coverage and permits parent references', async format => {
+    for (const kind of ['seed_checkpoint', 'selection_complete']) {
+      const logical = logicalManifest(kind);
+      const fixture = format === 'v4' ? v4Fixture(SID, logical, 1) : null;
+      const bytes = fixture?.root ?? logical;
+      const { d } = deps({
+        snapshot: { coverageKind: 'seed_checkpoint' },
+        attestation: manifestOnly({ sha256: sha(bytes), size: bytes.length }, 'parent'),
+        objects: { [key]: bytes, ...Object.fromEntries(fixture?.segments ?? []) },
+      });
+      expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual(kind === 'seed_checkpoint'
+        ? { outcome: 'verified' }
+        : { outcome: 'mismatch', reason: 'seed_coverage_mismatch' });
+    }
+  });
+
+  it('rejects coverageKind on the v4 root even when it matches the snapshot', async () => {
+    const fixture = v4Fixture(SID, logicalManifest('selection_complete'), 1);
+    const root = Buffer.from(JSON.stringify({ ...JSON.parse(fixture.root.toString()), coverageKind: 'seed_checkpoint' }));
+    const { d } = deps({
+      snapshot: { coverageKind: 'seed_checkpoint' },
+      attestation: manifestOnly({ sha256: sha(root), size: root.length }, 'parent'),
+      objects: { [key]: root, ...Object.fromEntries(fixture.segments) },
+    });
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({
+      outcome: 'mismatch', reason: 'manifest_root_invalid',
+    });
+  });
+});
+
+it.each([null, 'parent'])('requires the attested coverage kind even for a base of %s', async parent => {
+  for (const kind of [undefined, 'selection_complete', 'seed_checkpoint']) {
+    const bytes = Buffer.from(JSON.stringify({id: SID, files: [], coverageKind: kind}));
+    const {d} = deps({
+      snapshot: {coverageKind: 'seed_checkpoint'},
+      attestation: manifestOnly({sha256: sha(bytes), size: bytes.length}, parent),
+      objects: {[`snapshots/${SID}/manifest.json`]: bytes},
+    });
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual(kind === 'seed_checkpoint'
+      ? {outcome: 'verified'} : {outcome: 'mismatch', reason: 'seed_coverage_mismatch'});
+  }
+});
+
+vi.mock('./backupSeedPromotion', () => ({settlePendingSeedSnapshot: vi.fn()}));
+
+it('commits verification with the seed still pending when settlement throws', async () => {
+  const {db, runOutsideDbContext, withSystemDbAccessContext} = await import('../db');
+  const {settlePendingSeedSnapshot} = await import('./backupSeedPromotion');
+  const binding = {jobId: 'job', deviceId: 'device', storageIdentity: IDENTITY, keyLayout: 'legacy_flat'};
+  const rows = [
+    {...binding, keyPrefix: null, snapshotId: SID, coverageKind: 'seed_checkpoint', seedSeriesId: 'series'},
+    {...binding, providerSnapshotId: SID},
+  ];
+  const state = {status: 'pending', integrityStatus: 'pending', pendingSnapshotDbId: 'snap'};
+  const staged = {...state};
+  vi.mocked(runOutsideDbContext).mockImplementation(fn => fn());
+  vi.mocked(withSystemDbAccessContext).mockImplementation(async fn => {
+    const result = await fn();
+    Object.assign(state, staged);
+    return result;
+  });
+  vi.mocked(db.select).mockImplementation(() => ({
+    from: () => ({where: () => ({for: () => [rows.shift()]})}),
+  }) as never);
+  vi.mocked(db.update).mockImplementation(() => ({
+    set: (values: object) => ({where: () => {
+      Object.assign(staged, values);
+      return {returning: () => [{id: 'att'}]};
+    }}),
+  }) as never);
+  vi.mocked(settlePendingSeedSnapshot).mockRejectedValueOnce(new Error('sensitive query'));
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    expect(await defaultVerifyDeps.finish({attestationId: 'att', snapshotDbId: 'snap', status: 'verified', verifyError: null}))
+      .toBe('verified');
+    expect(settlePendingSeedSnapshot).toHaveBeenCalledWith('series', 'snap');
+    expect(state).toMatchObject({status: 'verified', integrityStatus: 'attested', pendingSnapshotDbId: 'snap'});
+    expect(warn).toHaveBeenCalledWith('[BackupAttestation] Seed settlement deferred', {seriesId: 'series', snapshotDbId: 'snap', error: new Error('sensitive query')});
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+describe('manifest format at attestation settlement', () => {
+  async function settle(status: 'verified' | 'pending', manifestFormatVersion?: 4, changed = false) {
+    const { db, runOutsideDbContext, withSystemDbAccessContext } = await import('../db');
+    const binding = { jobId: 'job', deviceId: 'device', storageIdentity: IDENTITY, keyLayout: 'legacy_flat' };
+    const rows = [
+      { ...binding, keyPrefix: null, snapshotId: changed ? 'changed' : SID },
+      { ...binding, providerSnapshotId: SID, attemptCount: MAX_VERIFY_ATTEMPTS - 1 },
+    ];
+    const updates: Record<string, unknown>[] = [];
+    vi.mocked(runOutsideDbContext).mockImplementation(fn => fn());
+    vi.mocked(withSystemDbAccessContext).mockImplementation(fn => fn());
+    vi.mocked(db.select).mockImplementation(() => ({
+      from: () => ({ where: () => ({ for: () => [rows.shift()] }) }),
+    }) as never);
+    vi.mocked(db.update).mockImplementation(() => ({
+      set: (values: Record<string, unknown>) => ({ where: () => {
+        updates.push(values);
+        return { returning: () => [{ id: 'att' }] };
+      } }),
+    }) as never);
+    const ids = { attestationId: 'att', snapshotDbId: 'snap', manifestFormatVersion };
+    expect(await defaultVerifyDeps.finish(status === 'pending'
+      ? { ...ids, status, verifyError: 'error', charge: 1 }
+      : { ...ids, status, verifyError: null })).toBe(changed && status === 'verified' ? 'mismatch' : status);
+    return updates;
+  }
+
+  it('preserves single-object settlement and index invalidation', async () => {
+    expect(await settle('verified')).toEqual([
+      { status: 'verified', verifyError: null, verifiedAt: expect.any(Date) },
+      { integrityStatus: 'attested' },
+      { fileIndexStatus: 'none', fileIndexError: null },
+    ]);
+    expect(await settle('pending')).toEqual([
+      { attemptCount: MAX_VERIFY_ATTEMPTS, nextAttemptAt: null, verifyError: 'error' },
+    ]);
+  });
+
+  it.each(['verified', 'pending'] as const)('merges the marker only into the bound snapshot on %s', async status => {
+    const updates = await settle(status, 4);
+    expect(updates.filter(update => update.metadata)).toHaveLength(1);
+    expect((await settle(status, 4, true)).some(update => update.metadata)).toBe(false);
   });
 });

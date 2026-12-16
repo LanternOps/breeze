@@ -5,7 +5,8 @@ import BackupJobList from './BackupJobList';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
 
@@ -1561,5 +1562,35 @@ describe('BackupJobList', () => {
 
     const stopButton = await screen.findByRole('button', { name: /Stop backup for Beta Server/i });
     expect(stopButton.textContent).toContain('Stop');
+  });
+});
+
+describe('BackupJobList device cell', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const serve = (rows: unknown[]) =>
+    fetchMock.mockImplementation(async (input) =>
+      String(input) === '/backup/jobs' ? makeJsonResponse({ data: rows }) : makeJsonResponse({}, false, 404),
+    );
+
+  it('links the device of a job to the device record', async () => {
+    serve([partialJob()]);
+    render(<BackupJobList />);
+    expect(await screen.findByRole('link', { name: 'Gamma Laptop' })).toHaveAttribute('href', '/devices/device-2');
+  });
+
+  it('keeps the shortened id as the link text when the job has no device name', async () => {
+    serve([partialJob({ deviceId: 'abcdef1234567890', deviceName: null })]);
+    render(<BackupJobList />);
+    expect(await screen.findByRole('link', { name: 'abcdef12' })).toHaveAttribute('href', '/devices/abcdef1234567890');
+  });
+
+  it('keeps the placeholder as plain text when the job has no device id', async () => {
+    serve([partialJob({ deviceId: null, deviceName: null, configName: 'Weekly' })]);
+    render(<BackupJobList />);
+    await screen.findByRole('button', { name: /View details for -- backup/i });
+    expect(screen.queryByTestId('device-record-link')).toBeNull();
   });
 });

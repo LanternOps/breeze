@@ -71,6 +71,44 @@ describe('automationWriteActsOnDevicesBeyond', () => {
     expect(await actsBeyond(settings(item([command()], storedOver)), settings(item([command()], over)))).toBe(true);
   });
 
+  describe('trigger list (#13837)', () => {
+    const KEY = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const nightly = { id: KEY, kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' };
+    // A stored item as the save writes it: both shapes, agreeing.
+    const storedBoth = () => settings(item([command()], { triggers: [nightly], quietPeriodMinutes: 60 }));
+
+    it.each([
+      ['trigger list alone (legacy fields kept)', { triggers: [{ ...nightly, cron: '*/5 * * * *' }] }],
+      ['trigger list kind', { triggers: [{ id: KEY, kind: 'event', eventType: 'device.online' }] }],
+      ['trigger list emptied', { triggers: [] }],
+      ['quiet period', { quietPeriodMinutes: 0 }],
+      ['legacy cron with the list sent back unchanged', { cronExpression: '*/5 * * * *' }],
+    ])('changing the %s of a device-acting automation acts beyond', async (_name, over) => {
+      expect(await actsBeyond(storedBoth(), settings(item([command()], { triggers: [nightly], quietPeriodMinutes: 60, ...over })))).toBe(true);
+    });
+
+    it('a list sent without legacy fields that changes the schedule acts beyond', async () => {
+      const next = settings({ name: 'A', enabled: true, actions: [command()], triggers: [{ ...nightly, cron: '*/5 * * * *' }] });
+      expect(await actsBeyond(storedBoth(), next)).toBe(true);
+    });
+
+    it('a list that is not schedules and events vouches for nothing', async () => {
+      expect(await actsBeyond(storedBoth(), settings(item([command()], { triggers: 'nightly' })))).toBe(true);
+      expect(await actsBeyond(storedBoth(), settings(item([command()], { triggers: [{ kind: 'webhook' }] })))).toBe(true);
+    });
+
+    it('an unchanged item does not act beyond: sent back as read, or with the list alone, or legacy alone over a stored list', async () => {
+      expect(await actsBeyond(storedBoth(), storedBoth())).toBe(false);
+      // Trigger ids, and the quiet period at its default, change nothing that runs.
+      expect(await actsBeyond(storedBoth(), settings(item([command()], { triggers: [{ ...nightly, id: undefined }] })))).toBe(false);
+      const listOnly = settings({ name: 'A', enabled: true, actions: [command()], onFailure: 'stop', triggers: [nightly] });
+      expect(await actsBeyond(storedBoth(), listOnly)).toBe(false);
+      // A link stored before trigger lists existed, saved with the same schedule as a list.
+      expect(await actsBeyond(settings(item([command()])), listOnly)).toBe(false);
+      expect(await actsBeyond(settings(item([command()])), storedBoth())).toBe(false);
+    });
+  });
+
   it('duplicating a device-acting automation acts beyond (each stored one vouches for one)', async () => {
     expect(await actsBeyond(settings(item([command()])), settings(item([command()]), item([command()], { name: 'B' })))).toBe(true);
   });

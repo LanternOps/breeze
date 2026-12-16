@@ -15,7 +15,7 @@ import type {
   FilterConditionGroup,
   FilterFieldDefinition
 } from '@breeze/shared';
-import { getFieldDef } from './filterFields';
+import { useFilterFieldLookup } from './pageFilterFields';
 import { useSyncCustomFilterFields } from './customFilterFieldsSync';
 import { FilterAddDropdown } from './FilterAddDropdown';
 import { FilterValueEditor, summarizeCondition, type NamedRef } from './FilterValueEditor';
@@ -53,6 +53,7 @@ export function defaultConditionForField(field: FilterFieldDefinition): FilterCo
   else if (op === 'in' || op === 'notIn' || op === 'hasAny' || op === 'hasAll') value = [];
   else if (op === 'withinLast' || op === 'notWithinLast') value = { amount: 7, unit: 'days' };
   else if (field.type === 'number') value = 0;
+  else if (field.category === 'patches' && field.type === 'boolean') value = true;
   else if (field.type === 'enum' && field.enumValues?.length) value = field.enumValues[0];
   return { field: field.key, operator: op, value };
 }
@@ -275,13 +276,24 @@ interface ChipProps {
   btnRef?: (el: HTMLButtonElement | null) => void;
   onKeyDown?: (e: React.KeyboardEvent) => void;
   focused?: boolean;
+  /** Mount with the value editor open (a field just added). */
+  defaultOpen?: boolean;
+  /** The value editor closed (Apply, a click outside, Esc). */
+  onClose?: () => void;
 }
 
-export function Chip({ condition, onChange, onRemove, orgs, sites, groups, softwareOptions, softwareOptionCounts, onSoftwareSearch, btnRef, onKeyDown, focused }: ChipProps) {
+export function Chip({ condition, onChange, onRemove, orgs, sites, groups, softwareOptions, softwareOptionCounts, onSoftwareSearch, btnRef, onKeyDown, focused, defaultOpen = false, onClose }: ChipProps) {
   const { t } = useTranslation('devices');
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const ref = useRef<HTMLDivElement>(null);
-  const field = getFieldDef(condition.field);
+  const field = useFilterFieldLookup().get(condition.field);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (wasOpen.current && !open) onCloseRef.current?.();
+    wasOpen.current = open;
+  }, [open]);
 
   useClickOutside(open, ref, () => setOpen(false));
   // Esc closes the popover when chip focused.

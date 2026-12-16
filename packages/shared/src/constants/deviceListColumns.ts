@@ -3,6 +3,8 @@
 // apps/web/src/components/devices/columnVisibility.ts (same order); a web test
 // keeps the two equal.
 
+import { DEVICE_LIST_SECURITY_STATUS_SORT_KEYS } from './deviceListSecurityStatus';
+
 export const DEVICE_LIST_COLUMN_IDS = [
   'hostname',
   'class',
@@ -51,6 +53,74 @@ export const DEVICE_LIST_COLUMN_IDS = [
 ] as const;
 
 export type DeviceListColumnId = (typeof DEVICE_LIST_COLUMN_IDS)[number];
+
+/**
+ * The column labels: the Column chooser's, and the CSV header text (stable
+ * English, not the translated table headers, so a file diffs and scripts the
+ * same in every locale).
+ */
+export const DEVICE_LIST_COLUMN_LABELS: Readonly<Record<DeviceListColumnId, string>> = {
+  hostname: 'Device',
+  class: 'Class',
+  type: 'Type',
+  organization: 'Organization',
+  site: 'Site',
+  os: 'OS',
+  osVersion: 'OS Version',
+  osBuild: 'OS Build',
+  architecture: 'Architecture',
+  role: 'Role',
+  isHeadless: 'Headless',
+  status: 'Status',
+  attention: 'Attention',
+  pendingReboot: 'Pending Reboot',
+  cpu: 'CPU %',
+  ram: 'RAM %',
+  power: 'Power',
+  cpuModel: 'CPU Model',
+  cores: 'Cores',
+  ramTotal: 'RAM',
+  diskTotal: 'Disk',
+  diskUsage: 'Disk Usage',
+  lastSeen: 'Last Seen',
+  agentVersion: 'Agent Version',
+  watchdogVersion: 'Watchdog Version',
+  helperVersion: 'Assist version',
+  serverUrl: 'Server',
+  wanIp: 'WAN IP',
+  lanIp: 'LAN IP',
+  tags: 'Tags',
+  lastUser: 'Last User',
+  uptime: 'Uptime',
+  enrolled: 'Enrolled',
+  desktopAccess: 'Desktop Access',
+  reliability: 'Reliability',
+  hardwareHealth: 'Hardware',
+  vpn: 'VPN',
+  serial: 'Serial',
+  productSku: 'Product Number',
+  hardwareModel: 'Model',
+  warranty: 'Warranty Ends',
+  assetTag: 'Asset Tag',
+  location: 'Location',
+  source: 'Source',
+};
+
+/**
+ * CSV header text where it differs from the label: a numeric cell is a bare
+ * number (MB, GB, seconds, percent), so its unit goes in the header.
+ */
+export const DEVICE_LIST_EXPORT_HEADER_OVERRIDES: Readonly<Partial<Record<DeviceListColumnId, string>>> = {
+  ramTotal: 'RAM (MB)',
+  diskTotal: 'Disk (GB)',
+  uptime: 'Uptime (s)',
+  power: 'Power (%)',
+};
+
+/** A column's CSV header text. */
+export function deviceListExportHeader(column: DeviceListColumnId): string {
+  return DEVICE_LIST_EXPORT_HEADER_OVERRIDES[column] ?? DEVICE_LIST_COLUMN_LABELS[column];
+}
 
 /** Columns the server cannot order by today. */
 type LostSortColumnId = 'attention' | 'diskUsage' | 'vpn';
@@ -113,12 +183,38 @@ export const DEVICE_LIST_SORT_KEYS: readonly DeviceListColumnSortKey[] = DEVICE_
 );
 
 /**
- * Sort keys a projection adds when the request includes it
- * (`include: [{ name: 'software', ... }]`); the API answers 400 for one whose
+ * Sort keys a projection (`software`, `patch`, `quarantine`) adds when the request includes
+ * it (`include: [{ name: 'software', ... }]`); the API answers 400 for one whose
  * projection is not included. Not column ids: the column belongs to the page
  * that mounts the projection.
  */
-export const DEVICE_LIST_PROJECTION_SORT_KEYS = ['software.app.version'] as const;
+export const DEVICE_LIST_PROJECTION_SORT_KEYS = [
+  'software.app.version',
+  'patch.attention',
+  'patch.pending',
+  'patch.critical',
+  'patch.failed',
+  'patch.approved',
+  'patch.awaitingApproval',
+  'patch.os',
+  'patch.thirdParty',
+  'patch.staleImages',
+  'patch.lastActivity',
+  'patch.lastInstalledAt',
+  'patch.lastScannedAt',
+  'quarantine.at',
+  'managementPosture.status',
+  'managementPosture.version',
+  'managementPosture.scannedAt',
+  'fleetFinding.lastSeenAt',
+  'fleetFinding.firstSeenAt',
+  'fleetFinding.sourceKind',
+  ...DEVICE_LIST_SECURITY_STATUS_SORT_KEYS,
+  'oemUpdate.state',
+  'oemUpdate.lane',
+  'oemUpdate.lastAttemptAt',
+  'oemUpdate.lastSuccessAt',
+] as const;
 export type DeviceListProjectionSortKey = (typeof DEVICE_LIST_PROJECTION_SORT_KEYS)[number];
 
 export type DeviceListSortKey = DeviceListColumnSortKey | DeviceListProjectionSortKey | `custom.${string}`;
@@ -132,4 +228,55 @@ const COLUMN_SORT_KEY_SET: ReadonlySet<string> = new Set([...DEVICE_LIST_SORT_KE
 export function isDeviceListSortKey(key: string): key is DeviceListSortKey {
   if (COLUMN_SORT_KEY_SET.has(key)) return true;
   return key.startsWith('custom.') && CUSTOM_FIELD_KEY_PATTERN.test(key.slice('custom.'.length));
+}
+
+/**
+ * Column keys only asset rows have (network and manual): the Type, Asset tag,
+ * Location and Source columns draw a dash on an agent row, and an agent page
+ * refuses to order by them.
+ */
+const ASSET_ONLY_SORT_KEYS = ['type', 'assetTag', 'location', 'source'] as const;
+
+/** The column sort keys a page of agent devices accepts. `buildAgentSort` in the API is typed by it. */
+export type DeviceListAgentSortKey = Exclude<DeviceListColumnSortKey, (typeof ASSET_ONLY_SORT_KEYS)[number]>;
+
+const isAgentSortKey = (key: DeviceListColumnSortKey): key is DeviceListAgentSortKey =>
+  !(ASSET_ONLY_SORT_KEYS as readonly string[]).includes(key);
+
+/**
+ * The column sort keys each class accepts (`POST /devices/query`): agents
+ * every column key but the asset-only ones; each asset class its own few keys;
+ * class `all` only the projection common to the three (name, class,
+ * organization, site, status, last seen, IP). The API's agent sort map is typed
+ * by `DeviceListAgentSortKey`; the network, manual and all lists mirror
+ * `classes.ts` in the API, and its test keeps them equal.
+ */
+export const DEVICE_LIST_CLASS_SORT_KEYS: Readonly<{
+  agent: readonly DeviceListAgentSortKey[];
+  all: readonly DeviceListColumnSortKey[];
+  network: readonly DeviceListColumnSortKey[];
+  manual: readonly DeviceListColumnSortKey[];
+}> = {
+  agent: DEVICE_LIST_SORT_KEYS.filter(isAgentSortKey),
+  all: ['hostname', 'class', 'organization', 'site', 'status', 'lastSeen', 'lanIp'],
+  network: ['hostname', 'class', 'organization', 'site', 'status', 'lastSeen', 'lanIp', 'type', 'source', 'enrolled', 'tags'],
+  manual: [
+    'hostname', 'class', 'organization', 'site', 'status', 'lastSeen', 'lanIp',
+    'type', 'enrolled', 'tags', 'serial', 'assetTag', 'location',
+  ],
+};
+
+const AGENT_COLUMN_SORT_KEYS: ReadonlySet<string> = new Set(DEVICE_LIST_CLASS_SORT_KEYS.agent);
+
+/**
+ * Whether a page of `cls` rows can be ordered by `key`. Agents also take
+ * `custom.<key>` and projection keys (the API refuses a projection key whose
+ * projection the request does not include).
+ */
+export function deviceListSortKeyAllowed(cls: 'agent' | 'network' | 'manual' | 'all', key: string): boolean {
+  if (cls === 'agent') {
+    if (!isDeviceListSortKey(key)) return false;
+    return !(DEVICE_LIST_SORT_KEYS as readonly string[]).includes(key) || AGENT_COLUMN_SORT_KEYS.has(key);
+  }
+  return (DEVICE_LIST_CLASS_SORT_KEYS[cls] as readonly string[]).includes(key);
 }

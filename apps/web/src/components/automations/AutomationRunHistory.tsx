@@ -28,6 +28,7 @@ import { runAction, handleActionError } from '@/lib/runAction';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { navigateTo } from '@/lib/navigation';
+import { reviewListHref } from '@/components/devices/admissions/admissionHash';
 import { fetchRunDetail } from './automationRunData';
 import { useRunHistory, type RunHistorySource } from './useRunHistory';
 
@@ -167,6 +168,12 @@ type AutomationRunHistoryProps = {
   canManagePartnerWide?: boolean;
   /** Called after a successful cancel so the host page can refresh the run list. */
   onRunCancelled?: (runId: string) => void;
+  /**
+   * The reviewed group a run targeted, when the host knows it (the run record
+   * does not say). With an id, "N proposals not admitted" links to that
+   * group's review list; without one it stays plain text.
+   */
+  reviewGroupIdForRun?: (run: AutomationRun) => string | null;
 };
 
 export type AutomationRunHistoryStatusKey =
@@ -442,6 +449,7 @@ function RunItem({
   permissions,
   canManagePartnerWide,
   onRunCancelled,
+  reviewGroupId,
 }: {
   run: AutomationRun;
   timezone: string;
@@ -450,6 +458,7 @@ function RunItem({
   permissions?: Permission[];
   canManagePartnerWide?: boolean;
   onRunCancelled?: (runId: string) => void;
+  reviewGroupId?: string | null;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
@@ -607,7 +616,16 @@ function RunItem({
             )}
             {(run.devicesNotAdmitted ?? 0) > 0 && (
               <p className="text-xs text-muted-foreground" data-testid="run-not-admitted">
-                {t('automationRunHistory.notAdmitted', { count: run.devicesNotAdmitted })}
+                {reviewGroupId ? (
+                  <a
+                    href={reviewListHref(reviewGroupId, 'proposed')}
+                    className="text-primary-ink underline underline-offset-2"
+                  >
+                    {t('automationRunHistory.notAdmitted', { count: run.devicesNotAdmitted })}
+                  </a>
+                ) : (
+                  t('automationRunHistory.notAdmitted', { count: run.devicesNotAdmitted })
+                )}
               </p>
             )}
           </div>
@@ -785,7 +803,8 @@ export default function AutomationRunHistory({
   onLoadRunDetail,
   permissions,
   canManagePartnerWide,
-  onRunCancelled
+  onRunCancelled,
+  reviewGroupIdForRun
 }: AutomationRunHistoryProps) {
   const { t } = useTranslation('scripts');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -884,6 +903,7 @@ export default function AutomationRunHistory({
                   t={t}
                   permissions={isPolicySource ? undefined : permissions}
                   canManagePartnerWide={canManagePartnerWide}
+                  reviewGroupId={reviewGroupIdForRun?.(run) ?? null}
                   onRunCancelled={(runId) => {
                     if (source) history.refresh();
                     onRunCancelled?.(runId);

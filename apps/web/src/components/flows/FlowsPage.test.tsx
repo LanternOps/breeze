@@ -135,3 +135,11 @@ describe('FlowsPage', () => {
     expect(api.listFlows).not.toHaveBeenCalled();
   });
 });
+
+describe('FlowsPage — a flow with several triggers (#13824)', () => {
+  it('lists every trigger kind', async () => {
+    api.listFlows.mockResolvedValue({ flows: [flow({ triggerTypes: ['schedule', 'event'] })], total: 1 });
+    render(<FlowsPage />);
+    expect((await screen.findAllByText('Schedule, Event')).length).toBeGreaterThan(0);
+  });
+});

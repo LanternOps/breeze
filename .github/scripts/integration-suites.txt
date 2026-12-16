@@ -181,6 +181,7 @@ suite device sources apps/api/src/services/device*
 suite device sources apps/api/src/routes/device*
 suite device sources apps/api/src/jobs/device*
 # import evidence: owned by another suite and imported by a test here
+suite device sources apps/api/src/services/orgGroupEvaluation.ts
 suite device sources apps/api/src/jobs/alertCorrelation.ts
 suite device sources apps/api/src/jobs/automationWorker.ts
 suite device sources apps/api/src/jobs/backupRetention.ts
@@ -196,6 +197,7 @@ suite device sources apps/api/src/routes/alerts.ts
 suite device sources apps/api/src/routes/partnerApi/alerts.ts
 suite device sources apps/api/src/routes/partnerApi/configuration.ts
 suite device sources apps/api/src/routes/partnerApi/schemas.ts
+suite device sources apps/api/src/routes/patches/index.ts
 suite device sources apps/api/src/services/agentCredentialUse.ts
 suite device sources apps/api/src/services/agentOwnDeviceRow.ts
 suite device sources apps/api/src/services/agentPresence.ts
@@ -211,6 +213,7 @@ suite device sources apps/api/src/services/contractQuantities.ts
 suite device sources apps/api/src/services/orgMerge.ts
 suite device sources apps/api/src/services/orgMergeRegistry.ts
 suite device sources apps/api/src/services/partnerServicePrincipalKeys.ts
+suite device sources apps/api/src/services/patchInstallAttemptSql.ts
 
 # ── flow ──
 suite flow tests apps/api/src/__tests__/integration/flow[!a-z0-9]*

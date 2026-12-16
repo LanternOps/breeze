@@ -5,7 +5,7 @@ import { organizations, partners } from './orgs';
 import { devices } from './devices';
 import { users } from './users';
 import { businessCalendarRevisions } from './businessCalendars';
-import type { AiNotePurpose, DeviceLinkSource, RequesterVerification } from '@breeze/shared';
+import type { AiNotePurpose, DeviceLinkSource, RequesterVerification, TicketAuthorRole, TicketCommentChannel } from '@breeze/shared';
 
 export const ticketStatusEnum = pgEnum('ticket_status', ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed']);
 export const ticketPriorityEnum = pgEnum('ticket_priority', ['low', 'normal', 'high', 'urgent']);
@@ -476,7 +476,8 @@ export const ticketComments = pgTable('ticket_comments', {
   // 'agent' — that literal means the opposite principal on action_intents),
   // plus 'system'/'unknown' for future fail-closed writers. The loop guard
   // (ticketHelpdeskSubscriber, Task 3) treats anything NOT 'user' as suspect
-  // and skips admission — see the migration header for the full rationale.
+  // and skips admission, except a run-less 'system' note (#13952) — see the
+  // migration header for the full rationale.
   originPrincipalKind: text('origin_principal_kind').notNull().default('user'),
   // The principal behind a machine-authored row when `origin_principal_kind`
   // alone cannot answer "did MY integration write this?": the partner
@@ -578,6 +579,8 @@ export const ticketComments = pgTable('ticket_comments', {
   // ticket_comments_sender_contact_idx (2027-02-11-100510) are SQL-only,
   // like the columns above.
   senderContactId: uuid('sender_contact_id'),
+  channel: varchar('channel', { length: 16 }).$type<TicketCommentChannel>(),
+  authorRole: varchar('author_role', { length: 16 }).$type<TicketAuthorRole>(),
 });
 
 export const assetCheckouts = pgTable('asset_checkouts', {

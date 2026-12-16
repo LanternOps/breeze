@@ -1,6 +1,5 @@
 components/account/AccountDeletionPage.tsx
 components/account/relativeTime.ts
-components/admin/QuarantinedDevices.tsx
 components/ai/AiConversationList.tsx
 components/aiAgents/RunDetailPage.tsx
 components/analytics/ChartWidget.tsx
@@ -20,12 +19,10 @@ components/devices/DeviceActivityFeed.tsx
 components/devices/DeviceBootPerformanceTab.tsx
 components/devices/DeviceDetails.tsx
 components/devices/DeviceInfoTab.tsx
-components/devices/DeviceLinkedProfilesTab.tsx
 components/devices/DeviceList.tsx
 components/devices/DevicePatchStatusTab.tsx
 components/devices/DeviceSoftwareInventory.tsx
 components/devices/DeviceWarrantyCard.tsx
-components/patches/PatchComplianceView.tsx
 components/patches/PatchDetailsDrawer.tsx
 components/patches/UpdateRingList.tsx
 components/patches/patchHelpers.ts
@@ -52,7 +49,6 @@ components/settings/partnerSettings/PartnerSettingsStatus.tsx
 components/settings/portalAccess/EntraTenantPanel.tsx
 components/settings/portalAccess/PortalAccessRequestsList.tsx
 components/software/DeploymentList.tsx
-components/software/DeviceDrawer.tsx
 components/software/SoftwareInventoryView.tsx
 components/software/SoftwareVersionManager.tsx
 components/time/TimesheetPage.tsx

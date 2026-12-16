@@ -70,3 +70,122 @@ export interface GroupExecutionVerdict {
 
 /** Most group ids one verdict request may name. */
 export const MAX_GROUP_EXECUTION_VERDICT_IDS = 20;
+
+/** Most device ids one admission request may name (`POST /groups/:id/admissions`). */
+export const MAX_GROUP_ADMISSION_DEVICE_IDS = 1000;
+
+/**
+ * Where a device stands in a reviewed group's review list. The states
+ * partition the devices the list shows:
+ *  - `admitted`: a person admitted it and it runs;
+ *  - `proposed`: the group holds it (the rule matches, or a person pinned or
+ *    added it and the rule matches too) and no person has decided;
+ *  - `removal_proposed`: admitted, still runs, but the rule no longer matches it;
+ *  - `dismissed`: a person dismissed it;
+ *  - `pinned_unmatched`: pinned or added by hand, not decided, and the rule does not match it.
+ */
+export type GroupAdmissionState = 'admitted' | 'proposed' | 'removal_proposed' | 'dismissed' | 'pinned_unmatched';
+
+export const GROUP_ADMISSION_STATES: readonly GroupAdmissionState[] = [
+  'admitted', 'proposed', 'removal_proposed', 'dismissed', 'pinned_unmatched',
+];
+
+/** What one admission request does to each device it names. */
+export type GroupAdmissionAction = 'admit' | 'dismiss' | 'remove' | 'undismiss' | 'keep';
+
+export const GROUP_ADMISSION_ACTIONS: readonly GroupAdmissionAction[] = ['admit', 'dismiss', 'remove', 'undismiss', 'keep'];
+
+/** The review-list states each action is offered for. The route answers every device on its own. */
+export const GROUP_ADMISSION_ACTION_STATES: Readonly<Record<GroupAdmissionAction, readonly GroupAdmissionState[]>> = {
+  admit: ['proposed', 'pinned_unmatched', 'dismissed'],
+  dismiss: ['proposed', 'pinned_unmatched'],
+  remove: ['admitted', 'removal_proposed'],
+  keep: ['removal_proposed'],
+  undismiss: ['dismissed'],
+};
+
+/** The answer for one device of an admission request. */
+export type GroupAdmissionOutcome = 'ok' | 'not_member' | 'no_access' | 'not_admitted' | 'not_dismissed';
+
+export interface GroupAdmissionCounts {
+  admitted: number;
+  proposed: number;
+  removalProposed: number;
+  dismissed: number;
+  pinnedUnmatched: number;
+}
+
+/** A partner-wide group's counts in one organization. */
+export interface GroupAdmissionOrgCounts {
+  orgId: string;
+  orgName: string;
+  counts: GroupAdmissionCounts;
+}
+
+/** A device row of the review list: the Devices list row's identifying columns. */
+export interface GroupAdmissionDevice {
+  id: string;
+  orgId: string;
+  orgName: string;
+  siteId: string | null;
+  siteName: string | null;
+  hostname: string;
+  displayName: string | null;
+  status: string;
+  os: string | null;
+  lastSeenAt: string | null;
+  enrolledAt: string | null;
+  admission: {
+    state: GroupAdmissionState;
+    decidedBy: { id: string; name: string } | null;
+    decidedAt: string | null;
+    /** The group's rule matches the device now. */
+    ruleMatches: boolean;
+  };
+}
+
+/** `GET /groups/:id/admissions`. */
+export interface GroupAdmissionPage {
+  data: GroupAdmissionDevice[];
+  nextCursor: string | null;
+  counts: GroupAdmissionCounts;
+  /** A partner-wide group only: the counts of each organization with a device in the list, by name. */
+  orgCounts?: GroupAdmissionOrgCounts[];
+  /** The group's `filter_revision`: send it back with an admission request. */
+  groupRevision: number;
+}
+
+/** Something that runs on a device group (`listGroupExecutionConsumers`). */
+export interface GroupConsumer {
+  kind: 'policy_assignment' | 'automation' | 'flow';
+  id: string;
+  name: string;
+  orgId: string | null;
+}
+
+/** A group whose reviewability a save would change, in a 409 GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED body. */
+export interface GroupReviewChange {
+  groupId: string;
+  direction: 'enter' | 'exit';
+  /** The group's `filter_revision` before the save: the confirmation binds to it. */
+  revision: number;
+  effect: {
+    runsOnBefore: number;
+    runsOnAfter: number;
+    /** The consumers the caller may read through each one's own API (the first 50). */
+    consumers: GroupConsumer[];
+    /** Every consumer, read or not. */
+    consumersTotal: number;
+    /** Consumers the caller may not read, counted by kind; absent when there are none. */
+    consumersHidden?: Partial<Record<GroupConsumer['kind'], number>>;
+    /** A save that stays in review: admitted devices the new rule does not match. */
+    removalProposed?: number;
+  };
+}
+
+/** One confirmed change, sent back with the save as `confirmReviewChange`. */
+export interface GroupReviewChangeConfirmation {
+  groupId: string;
+  direction: 'enter' | 'exit';
+  revision: number;
+}

@@ -373,6 +373,8 @@ export const devices = pgTable('devices', {
   // not supported (absent from the beat = 0). NULL = not reported yet or the
   // last probe got no answer: a null beat never keeps a stored positive value.
   backupHypervCheckpointProtocolVersion: integer('backup_hyperv_checkpoint_protocol_version'),
+  backupSeedProtocolVersion: integer('backup_seed_protocol_version'),
+  backupManifestProtocolVersion: integer('backup_manifest_protocol_version'),
   rollbackComponentVersions: jsonb('rollback_component_versions').$type<Record<string, string> | null>(),
   // Agent-reported build edition + migration-needed flag (heartbeat telemetry).
   // Non-sensitive; drives the self-hosted migration banner. Written unconditionally
@@ -811,6 +813,10 @@ export const deviceGroups = pgTable('device_groups', {
   evaluatedRevision: integer('evaluated_revision').notNull().default(0),
   evaluatedAt: timestamp('evaluated_at'),
   evaluationFailedOrgs: integer('evaluation_failed_orgs').notNull().default(0),
+  // The filter revision whose review state a save settled (#13824 C7): a
+  // partner-wide group's evaluation narrows its stored field list in a way
+  // that changes whether it is reviewed only for this revision. NULL: none.
+  reviewSettledRevision: integer('review_settled_revision'),
   // When an evaluation of this org group last failed; cleared by the next
   // evaluation that stamps the group (#13430).
   evaluationFailedAt: timestamp('evaluation_failed_at'),

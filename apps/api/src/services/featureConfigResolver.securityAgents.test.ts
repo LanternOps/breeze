@@ -14,14 +14,14 @@ vi.mock('../db', () => ({
 
 vi.mock('./executionTargetGating', () => ({
   createExecutionTargetScan: () => ({ rows: new Map(), notFound: new Set(), pending: new Map() }),
-  resolveExecutionSafeGroupIds: vi.fn(async (ids: string[]) => ({ allowedGroupIds: ids, refusedGroups: [] })),
+  resolveExecutionSafeGroupIds: vi.fn(async (ids: string[]) => ({ allowedGroupIds: ids, refusedGroups: [], notAdmittedGroupIds: [] })),
 }));
 
 import { db } from '../db';
 vi.mock('./executionGroupMembers', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./executionGroupMembers')>();
   // Every stored group runs unless a test says otherwise.
-  const execution = (stored: string[]) => ({ storedGroupIds: stored, executionGroupIds: stored, refusedGroups: [] });
+  const execution = (stored: string[]) => ({ storedGroupIds: stored, executionGroupIds: stored, refusedGroups: [], notAdmittedGroupIds: [] });
   return {
     ...actual,
     executionGroupsForDevice: vi.fn(async () => execution([])),
@@ -114,6 +114,7 @@ describe('resolveSecurityAgentsLinkForDevice (#6960)', () => {
       storedGroupIds: ['grp-self-reported'],
       executionGroupIds: [],
       refusedGroups: [{ id: 'grp-self-reported', refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: 'grp-self-reported' }],
+      notAdmittedGroupIds: [],
     });
     await resolveSecurityAgentsLinkForDevice('dev-1');
     expect(executionGroupsForDevice).toHaveBeenCalledWith('dev-1', { scope: 'device' });
@@ -122,7 +123,7 @@ describe('resolveSecurityAgentsLinkForDevice (#6960)', () => {
 
   it('security agents: device groups come from executionGroupIds (capability-granting), not the stored set', async () => {
     queue([DEVICE], [{ partnerId: 'ptr-1' }], [], []);
-    vi.mocked(executionGroupsForDevice).mockResolvedValueOnce({ storedGroupIds: [], executionGroupIds: ['grp-admitted'], refusedGroups: [] });
+    vi.mocked(executionGroupsForDevice).mockResolvedValueOnce({ storedGroupIds: [], executionGroupIds: ['grp-admitted'], refusedGroups: [], notAdmittedGroupIds: [] });
     await resolveSecurityAgentsLinkForDevice('dev-1');
     expect(sqlText(whereArgs.at(-1))).toContain('grp-admitted');
   });
@@ -233,6 +234,7 @@ describe('resolveSecurityAgentsLinksForDevices — batched (#6960 W02)', () => {
       storedGroupIds: ['grp-unsafe'],
       executionGroupIds: [],
       refusedGroups: [{ id: 'grp-unsafe', refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: 'grp-unsafe' }],
+      notAdmittedGroupIds: [],
     }]]));
     expect((await resolveSecurityAgentsLinksForDevices(['dev-1'])).get('dev-1')).toBe('link-org');
     expect(executionGroupsForDevices).toHaveBeenCalledWith(['dev-1'], { scope: 'group', scan: expect.any(Object) });
@@ -244,7 +246,7 @@ describe('resolveSecurityAgentsLinksForDevices — batched (#6960 W02)', () => {
       candidate('link-org', 'organization', 'org-1'),
     ]);
     vi.mocked(executionGroupsForDevices).mockResolvedValueOnce(new Map([['dev-1', {
-      storedGroupIds: [], executionGroupIds: ['grp-admitted'], refusedGroups: [],
+      storedGroupIds: [], executionGroupIds: ['grp-admitted'], refusedGroups: [], notAdmittedGroupIds: [],
     }]]));
     expect((await resolveSecurityAgentsLinksForDevices(['dev-1'])).get('dev-1')).toBe('link-group');
   });

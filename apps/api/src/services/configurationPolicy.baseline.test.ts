@@ -29,7 +29,8 @@ vi.mock('../db', () => ({
 type DeviceGroups = { storedGroupIds: string[]; executionGroupIds: string[]; refusedGroups: Array<{ id: string; refusedFields: string[] }> };
 const mockExecutionGroupsForDevice = vi.fn(async (_deviceId: string, _options: unknown): Promise<DeviceGroups> => ({ storedGroupIds: [], executionGroupIds: [], refusedGroups: [] }));
 vi.mock('./executionGroupMembers', () => ({
-  executionGroupsForDevice: (...args: [string, unknown]) => mockExecutionGroupsForDevice(...args),
+  // The reader always answers notAdmittedGroupIds; the cases here set it only when it matters.
+  executionGroupsForDevice: async (...args: [string, unknown]) => ({ notAdmittedGroupIds: [], ...(await mockExecutionGroupsForDevice(...args)) }),
 }));
 const mockAuditRefusedExecutionGroups = vi.fn();
 vi.mock('./executionTargetGating', () => ({

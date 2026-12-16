@@ -5,6 +5,7 @@ import CapabilityPicker from '../CapabilityPicker';
 import MaturityBadge from '@/components/shared/MaturityBadge';
 import { listField } from '../agentFields';
 import { ALERT_SEVERITY_KINDS, commaSeparated, lines, toggle, type Draft } from '../agentDraft';
+import type { AgentCeilingState } from '../useAgentToolCatalog';
 
 export interface WhatItDoesStepProps {
   draft: Draft;
@@ -12,6 +13,9 @@ export interface WhatItDoesStepProps {
   catalog: AgentToolCatalogDto | null;
   ceiling: AgentCeilingDto | null;
   catalogLoading: boolean;
+  /** #13236 W2: `useAgentToolCatalog`'s ceiling question, so the picker
+   *  shows its "ungranted operations to review" rows only once it is settled. */
+  ceilingState: AgentCeilingState;
   /** Scripts the row is effectively authorized to run unattended
    *  (`actAssets.scriptIds` ∩ the partner ceiling), for the picker's
    *  `run_script` outcome. The create flow cannot authorize scripts, so it
@@ -32,6 +36,7 @@ export default function WhatItDoesStep({
   catalog,
   ceiling,
   catalogLoading,
+  ceilingState,
   authorizedScriptCount = 0,
 }: WhatItDoesStepProps) {
   const { t } = useTranslation('settings');
@@ -199,6 +204,9 @@ export default function WhatItDoesStep({
             mode={draft.mode}
             entries={lines(draft.toolAllowlist)}
             onChange={(next) => patch({ toolAllowlist: next.join('\n') })}
+            chosenCapabilities={draft.toolCapabilitiesChosen}
+            onChosenChange={(next) => patch({ toolCapabilitiesChosen: next })}
+            ceilingState={ceilingState}
             authorizedScriptCount={authorizedScriptCount}
           />
         ) : catalogLoading ? (

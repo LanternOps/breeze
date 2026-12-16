@@ -1,0 +1,5 @@
+components/settings/SettingsSectionNav.tsx | block nearest: keeps the active tab in view inside the section nav strip
+components/settings/orgDomains/OrgDomainsTab.tsx | block nearest: brings the opened panel just into view below the table
+components/shared/OverflowTabs.tsx | block and inline nearest: keeps the active tab in view inside the scrolling tab strip
+components/shared/TimezoneSelect.tsx | block nearest: follows the keyboard cursor inside the listbox
+components/tickets/TicketsPage.tsx | block nearest: puts the active queue row back just in view after leaving focus mode

@@ -14,6 +14,7 @@ import {
   uniqueIndex,
   primaryKey,
   check,
+  foreignKey,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
@@ -279,6 +280,9 @@ export const configPolicyAutomations = pgTable('config_policy_automations', {
   // Stable item identity across saves (2027-02-17-100200): a save deletes and
   // re-inserts the live rows, copying each item's `itemKey` from the settings.
   itemKey: uuid('item_key').notNull().defaultRandom(),
+  // Per-device quiet period across the item's triggers, 0 to 1440 minutes
+  // (2027-02-17-121000). Stored now; applied by the worker from a later release.
+  quietPeriodMinutes: integer('quiet_period_minutes').notNull().default(60),
   // W05c1 retirement (2026-10-23-120000-legacy-source-retirement-columns.sql):
   // Converted or operator-retired rows stay for history; readers filter
   // retired_at IS NULL. FK to monitor_definitions ON DELETE SET NULL in SQL.
@@ -290,6 +294,40 @@ export const configPolicyAutomations = pgTable('config_policy_automations', {
 }, (table) => ({
   featureLinkIdIdx: index('cpaut_feature_link_id_idx').on(table.featureLinkId),
   triggerTypeEnabledIdx: index('cpaut_trigger_type_enabled_idx').on(table.triggerType),
+  // Target of config_policy_automation_triggers' composite foreign key.
+  idFeatureLinkUq: uniqueIndex('config_policy_automations_id_feature_link_uq').on(table.id, table.featureLinkId),
+  quietPeriodCheck: check('config_policy_automations_quiet_period_check', sql`${table.quietPeriodMinutes} BETWEEN 0 AND 1440`),
+}));
+
+// One row per trigger of a config-policy automation item (2027-02-17-121000,
+// #13837). A policy save deletes and re-inserts the item's rows, and with them
+// these; `triggerKey` is copied from the item settings, so it identifies the
+// trigger across saves. `featureLinkId` is the item's own (composite FK), so
+// RLS and the partner-export trigger read the link directly. An item with no
+// rows here reads as its legacy single trigger
+// (services/configPolicyAutomationTriggers.ts).
+export const configPolicyAutomationTriggers = pgTable('config_policy_automation_triggers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  automationId: uuid('automation_id').notNull(),
+  featureLinkId: uuid('feature_link_id').notNull(),
+  triggerKey: uuid('trigger_key').notNull(),
+  kind: varchar('kind', { length: 16 }).notNull().$type<'schedule' | 'event'>(),
+  cronExpression: varchar('cron_expression', { length: 100 }),
+  timezone: varchar('timezone', { length: 100 }),
+  eventType: varchar('event_type', { length: 200 }),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (table) => ({
+  automationFk: foreignKey({
+    name: 'config_policy_automation_triggers_automation_fk',
+    columns: [table.automationId, table.featureLinkId],
+    foreignColumns: [configPolicyAutomations.id, configPolicyAutomations.featureLinkId],
+  }).onDelete('cascade'),
+  keyUq: uniqueIndex('config_policy_automation_triggers_key_uq').on(table.automationId, table.triggerKey),
+  kindEventIdx: index('config_policy_automation_triggers_kind_event_idx').on(table.kind, table.eventType),
+  featureLinkIdx: index('config_policy_automation_triggers_feature_link_idx').on(table.featureLinkId),
+  kindCheck: check('config_policy_automation_triggers_kind_check', sql`${table.kind} IN ('schedule', 'event')`),
 }));
 
 // Multi-item: one row per compliance rule within a feature link

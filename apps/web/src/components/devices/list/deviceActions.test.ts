@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEVICE_BULK_ACTIONS,
-  type DeviceBulkActionId,
+  DEVICE_PAGE_BULK_ACTION_IDS,
+  DEVICE_STANDARD_BULK_ACTION_IDS,
   type DeviceListQuery,
   type PermissionAction,
   type PermissionResource,
@@ -17,8 +18,14 @@ import {
 } from '../bulkActionGating';
 import {
   DEVICE_ACTION_IDS,
+  DEVICE_ACTION_ICONS,
+  deviceMenuEntries,
+  deviceLiveSessionReason,
+  deviceMenuFacts,
   DEVICE_ACTION_PERMISSIONS,
+  DEVICE_RECORD_ACTION_IDS,
   buildDeviceActions,
+  deviceActionFor,
   deviceActionPermission,
   deviceListPermissions,
   deviceRowFacts,
@@ -28,11 +35,16 @@ import {
   type DeviceActionHandler,
   type DeviceActionId,
 } from './deviceActions';
+import { takeSelection } from '../../../lib/selectionHandoff';
+
+const nav = vi.hoisted(() => ({ navigateTo: vi.fn(async (_path: string) => 'spa' as const), showToast: vi.fn() }));
+vi.mock('../../../lib/navigation', () => ({ navigateTo: nav.navigateTo }));
+vi.mock('../../shared/Toast', () => ({ showToast: nav.showToast }));
 
 const t = i18n.getFixedT('en', 'devices');
 
-const BULK_IDS = Object.keys(DEVICE_BULK_ACTIONS) as DeviceBulkActionId[];
-const ROW_ONLY_IDS = ['connect', 'view', 'edit'] as const;
+const BULK_IDS = DEVICE_STANDARD_BULK_ACTION_IDS;
+const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'start-chat', 'terminal', 'edit-details'] as const;
 
 function row(overrides: Partial<DeviceRow> = {}): DeviceRow {
   const cls = overrides.class ?? 'agent';
@@ -119,7 +131,17 @@ function action(id: DeviceActionId, actions = build()): DeviceAction {
 }
 
 describe('device action registry', () => {
-  it('has one action per bulk action id plus Connect, View and Edit', () => {
+  it('never offers a page-only bulk action (patch scan and install), even given a handler', () => {
+    const handlers = { ...handlersFor(DEVICE_ACTION_IDS) } as Record<string, DeviceActionHandler>;
+    for (const id of DEVICE_PAGE_BULK_ACTION_IDS) handlers[id] = vi.fn(async () => {});
+    const ids = build({ handlers }).map((a) => a.id);
+    for (const id of DEVICE_PAGE_BULK_ACTION_IDS) {
+      expect(ids, id).not.toContain(id);
+      expect(DEVICE_ACTION_IDS as readonly string[], id).not.toContain(id);
+    }
+  });
+
+  it('has one action per bulk action id plus each individual action', () => {
     const ids = build().map((a) => a.id).sort();
     expect(ids).toEqual([...BULK_IDS, ...ROW_ONLY_IDS].sort());
     expect([...DEVICE_ACTION_IDS].sort()).toEqual(ids);
@@ -138,7 +160,7 @@ describe('device action registry', () => {
   it('limits row-only actions to one target and never offers them on "all matching"', () => {
     for (const id of ROW_ONLY_IDS) {
       const a = action(id);
-      expect(a.surfaces).toEqual(['row']);
+      expect(a.surfaces).toEqual(id === 'start-chat' || id === 'edit-details' ? ['row', 'record'] : ['row']);
       expect(a.maxTargets).toBe(1);
       expect(a.matching).toBe(false);
     }
@@ -203,7 +225,9 @@ describe('appliesTo', () => {
   it('limits agent actions to agent rows, with the agent-only reason', () => {
     for (const id of BULK_IDS.filter((x) => x !== 'delete-manual')) {
       const a = action(id);
-      const okRow = row({ status: id === 'restore' || id === 'permanent-delete' ? 'decommissioned' : 'online' });
+      const okRow = row({
+        status: id === 'restore' || id === 'permanent-delete' ? 'decommissioned' : id === 'maintenance-off' ? 'maintenance' : id === 'wake' ? 'offline' : 'online',
+      });
       expect({ id, ok: a.appliesTo(okRow) }).toEqual({ id, ok: true });
       expect({ id, network: a.appliesTo(row({ class: 'network' })) }).toEqual({ id, network: { reason: agentOnly } });
       expect({ id, manual: a.appliesTo(row({ class: 'manual' })) }).toEqual({ id, manual: { reason: agentOnly } });
@@ -240,7 +264,7 @@ describe('appliesTo', () => {
   });
 
   it('leaves ungated actions available for removed agents', () => {
-    for (const id of ['wake', 'maintenance-on', 'maintenance-off', 'move-site', 'add-to-group', 'remove-from-group', 'compare'] as const) {
+    for (const id of ['wake', 'maintenance-on', 'move-site', 'add-to-group', 'remove-from-group', 'compare'] as const) {
       expect({ id, r: action(id).appliesTo(row({ status: 'decommissioned' })) }).toEqual({ id, r: true });
     }
   });
@@ -272,6 +296,31 @@ describe('appliesTo', () => {
 });
 
 describe('row menus', () => {
+  it('places Start chat after Run script in the row menu', () => {
+    const ids = build().filter(a => a.surfaces.includes('row')).map(a => a.id);
+    expect(ids.indexOf('start-chat')).toBe(ids.indexOf('run-script') + 1);
+  });
+
+  it('lists Remote Terminal first, Edit details after Start chat, and the removals last (#14030)', () => {
+    const ids = build()
+      .filter(a => a.surfaces.includes('row') && !a.primary && a.visibleFor?.(row()) !== false)
+      .map(a => a.id);
+    expect(ids.slice(0, 4)).toEqual(['terminal', 'run-script', 'start-chat', 'edit-details']);
+    expect(ids[ids.length - 1]).toBe('decommission');
+  });
+
+  it('offers Start chat only on active agent rows with a handler', () => {
+    const chat = action('start-chat');
+    expect(chat.surfaces).toEqual(['row', 'record']);
+    expect(chat.visibleFor?.(row())).toBe(true);
+    expect(chat.visibleFor?.(row({ status: 'offline' }))).toBe(true);
+    expect(chat.visibleFor?.(row({ status: 'decommissioned' }))).toBe(false);
+    expect(chat.visibleFor?.(row({ class: 'manual' }))).toBe(false);
+    expect(chat.visibleFor?.(row({ class: 'network' }))).toBe(false);
+    expect(byId(build({ handlers: {} })).has(chat.id)).toBe(false);
+    expect(build().filter(a => a.surfaces.includes('bulk')).map(a => a.id)).not.toContain(chat.id);
+  });
+
   it('has exactly one primary inline action per row class: Connect, View, Edit', () => {
     const actions = build();
     const primaryFor = (r: DeviceRow) =>
@@ -310,7 +359,7 @@ describe('row menus', () => {
   it('does not hide bulk eligibility behind visibleFor', () => {
     // visibleFor is for row menus only; the bulk bar counts through appliesTo.
     expect(action('maintenance-on').appliesTo(row({ status: 'maintenance' }))).toBe(true);
-    expect(action('wake').appliesTo(row({ status: 'online' }))).toBe(true);
+    expect(action('wake').appliesTo(row({ status: 'offline' }))).toBe(true);
   });
 });
 
@@ -321,6 +370,9 @@ describe('permissions', () => {
     ['reboot-safe-mode', 'devices:execute'],
     ['shutdown', 'devices:execute'],
     ['lock', 'devices:execute'],
+    ['terminal', 'remote:access'],
+    ['edit-details', 'devices:write'],
+    ['start-chat', 'endpoint_messages:send'],
     ['send-message', 'endpoint_messages:send'],
     ['run-script', 'scripts:execute'],
     ['deploy-software', 'devices:execute'],
@@ -389,6 +441,127 @@ describe('run', () => {
   });
 });
 
+describe('deploy-software hand-off', () => {
+  const QUERY: DeviceListQuery = {
+    scope: { orgIds: ['org-1'] },
+    class: 'all',
+    filter: { operator: 'AND', conditions: [{ field: 'software.installed', operator: 'contains', value: 'chrome' }] },
+    page: 2,
+    pageSize: 50,
+  };
+
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    nav.navigateTo.mockClear();
+    nav.showToast.mockClear();
+  });
+
+  const nonceOf = (path: string): string => {
+    const match = /^\/software#deploy=@([0-9a-f]{32})$/.exec(path);
+    if (!match) throw new Error(`not a hand-off path: ${path}`);
+    return match[1]!;
+  };
+
+  it('writes the ticked agents under a nonce and opens the deploy wizard on #deploy=@<nonce>, never calling the page handler', async () => {
+    const handlers = handlersFor(DEVICE_ACTION_IDS);
+    const deploy = action('deploy-software', build({ handlers }));
+    const agents = Array.from({ length: 3 }, (_, i) => row({ id: `dev-${i}` }));
+    const network = row({ id: 'net-1', class: 'network' });
+    const rows = [...agents, network];
+    await deploy.run({ mode: 'ids', ids: rows.map((r) => r.rowId), facts: rows.map(deviceRowFacts) });
+
+    expect(handlers['deploy-software']).not.toHaveBeenCalled();
+    expect(nav.navigateTo).toHaveBeenCalledTimes(1);
+    const nonce = nonceOf(nav.navigateTo.mock.calls[0]![0] as string);
+    // Device ids, not row ids, and the network asset is not a deploy target.
+    expect(takeSelection(nonce)).toEqual({ mode: 'ids', ids: ['dev-0', 'dev-1', 'dev-2'] });
+  });
+
+  it('says nothing applies and stays put when no ticked row is an agent', async () => {
+    const rows = [row({ id: 'net-1', class: 'network' })];
+    await action('deploy-software').run({ mode: 'ids', ids: rows.map((r) => r.rowId), facts: rows.map(deviceRowFacts) });
+    expect(nav.navigateTo).not.toHaveBeenCalled();
+    expect(nav.showToast).toHaveBeenCalledWith({
+      type: 'error',
+      message: i18n.t('common:list.bulk.noneEligible', { action: t('deviceListV2.actions.deploySoftware') }),
+    });
+  });
+
+  it('carries 600 ticked agents as 600', async () => {
+    const rows = Array.from({ length: 600 }, (_, i) => row({ id: `dev-${i}` }));
+    await action('deploy-software').run({ mode: 'ids', ids: rows.map((r) => r.rowId), facts: rows.map(deviceRowFacts) });
+    const taken = takeSelection(nonceOf(nav.navigateTo.mock.calls[0]![0] as string));
+    expect(taken?.mode === 'ids' ? taken.ids.length : -1).toBe(600);
+  });
+
+  it('carries an "all matching" selection as its captured query and exclusions, for the wizard to resolve', async () => {
+    await action('deploy-software').run({ mode: 'matching', query: QUERY, excluded: ['agent:dev-9'] });
+    const taken = takeSelection<DeviceListQuery>(nonceOf(nav.navigateTo.mock.calls[0]![0] as string));
+    expect(taken).toEqual({ mode: 'matching', query: QUERY, excluded: ['agent:dev-9'] });
+  });
+
+  it('falls back to the ids in the hash when the browser refuses storage and the selection fits an old link', async () => {
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('quota', 'QuotaExceededError');
+    });
+    try {
+      const rows = [row({ id: 'dev-a' }), row({ id: 'dev-b' })];
+      await action('deploy-software').run({ mode: 'ids', ids: rows.map((r) => r.rowId), facts: rows.map(deviceRowFacts) });
+      expect(nav.navigateTo).toHaveBeenCalledWith('/software#deploy=dev-a,dev-b');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('says so and stays put when storage is refused for a selection an old link cannot carry', async () => {
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('quota', 'QuotaExceededError');
+    });
+    try {
+      await action('deploy-software').run({ mode: 'matching', query: QUERY, excluded: [] });
+      const rows = Array.from({ length: 201 }, (_, i) => row({ id: `dev-${i}` }));
+      await action('deploy-software').run({ mode: 'ids', ids: rows.map((r) => r.rowId), facts: rows.map(deviceRowFacts) });
+      expect(nav.navigateTo).not.toHaveBeenCalled();
+      expect(nav.showToast).toHaveBeenCalledTimes(2);
+      expect(nav.showToast).toHaveBeenCalledWith({ type: 'error', message: t('deviceListV2.deploy.handoffFailed') });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('deviceActionFor', () => {
+  it('is the registry action this user is offered, or null without its permission', () => {
+    const deploy = deviceActionFor('deploy-software', { t, can: allowAll });
+    expect(deploy?.label).toBe(action('deploy-software').label);
+    expect(deploy?.maxTargets).toBe(DEVICE_BULK_ACTIONS['deploy-software'].maxTargets);
+    expect(deviceActionFor('deploy-software', { t, can: () => false })).toBeNull();
+  });
+});
+
+describe('individual menus', () => {
+  it('provides icons and applies the same live session gate to legacy devices', () => {
+    expect(Object.keys(DEVICE_ACTION_ICONS).sort()).toEqual([...DEVICE_ACTION_IDS].sort());
+    const facts = deviceMenuFacts({ status: 'offline', orgId: 'org', siteId: 'site' });
+    expect(facts).toMatchObject({ class: 'agent', decommissioned: false });
+    const actions = buildDeviceActions({ t, can: allowAll, handlers: handlersFor(DEVICE_ACTION_IDS), messagingEnabled: true });
+    const menu = deviceMenuEntries(actions, facts, 'row');
+    expect(menu[0]).toMatchObject({ id: 'terminal', icon: DEVICE_ACTION_ICONS.terminal,
+      disabledReason: deviceLiveSessionReason('offline', t) });
+    expect(menu.map(a => a.id)).not.toContain('wake');
+    expect(menu.at(-1)).toMatchObject({ id: 'decommission', group: 'removal', tone: 'destructive' });
+    expect(deviceMenuEntries(actions, { ...facts, wakeAvailability: { show: true } }, 'row').map(a => a.id))
+      .toEqual(['terminal', 'run-script', 'start-chat', 'reboot', 'wake', 'edit-details', 'move-site', 'maintenance-on', 'decommission']);
+  });
+});
+
+describe('record surface', () => {
+  it('offers exactly the actions the device record page reads on the record surface', () => {
+    const onRecord = build().filter((a) => a.surfaces.includes('record')).map((a) => a.id).sort();
+    expect(onRecord).toEqual([...DEVICE_RECORD_ACTION_IDS].sort());
+  });
+});
+
 describe('deviceRowFacts', () => {
   it('captures class, status, organization, site and removal', () => {
     const facts: RowFacts = deviceRowFacts(row({ status: 'decommissioned', orgId: 'org-9', siteId: null }));
@@ -449,5 +622,50 @@ describe('deviceSelectionBlock', () => {
     expect(deviceSelectionBlock(action('compare'), facts(Array.from({ length: 5 }, (_, i) => ({ id: `d${i}` }))))).toBe('overCap');
     expect(deviceSelectionBlock(action('link-vm-host'), facts([{}]))).toBe('belowMin');
     expect(deviceSelectionBlock(action('link-multiboot'), facts(Array.from({ length: 11 }, (_, i) => ({ id: `d${i}` }))))).toBe('overCap');
+  });
+});
+
+describe('bulk bar placement', () => {
+  const bulkIds = () => build().filter((a) => a.surfaces.includes('bulk')).map((a) => a.id);
+
+  it('puts Run script, Add to group and Move to site inline (the first three)', () => {
+    expect(bulkIds().slice(0, 3)).toEqual(['run-script', 'add-to-group', 'move-site']);
+  });
+
+  it('keeps power actions out of the inline slots and groups destructive ones last', () => {
+    const actions = build().filter((a) => a.surfaces.includes('bulk'));
+    const ids = actions.map((a) => a.id);
+    for (const id of ['reboot', 'reboot-safe-mode', 'shutdown', 'wake', 'lock', 'maintenance-on', 'maintenance-off', 'decommission'] as const) {
+      expect(ids.indexOf(id)).toBeGreaterThanOrEqual(3);
+    }
+    const firstDestructive = actions.findIndex((a) => a.confirm === 'destructive');
+    expect(actions.slice(firstDestructive).every((a) => a.confirm === 'destructive')).toBe(true);
+    expect(ids.indexOf('decommission')).toBeGreaterThan(ids.indexOf('wake'));
+  });
+
+  it('keeps every confirm dialog', () => {
+    const a = byId(build());
+    for (const id of ['reboot', 'reboot-safe-mode', 'shutdown', 'lock', 'decommission', 'permanent-delete'] as const) {
+      expect(a.get(id)?.confirm).toBe('destructive');
+    }
+  });
+});
+
+describe('status skips for Wake and Disable maintenance', () => {
+  it('counts an online device as skipped for Wake', () => {
+    const wake = action('wake');
+    expect(wake.appliesTo(row({ status: 'online' }))).toEqual({ reason: t('deviceListV2.actions.reasons.alreadyOnline') });
+    expect(wake.appliesToFacts?.(deviceRowFacts(row({ status: 'online' })))).toEqual({
+      reason: t('deviceListV2.actions.reasons.alreadyOnline'),
+    });
+    expect(wake.appliesTo(row({ status: 'offline' }))).toBe(true);
+  });
+
+  it('counts a device outside maintenance as skipped for Disable maintenance', () => {
+    const off = action('maintenance-off');
+    for (const status of ['online', 'offline'] as const) {
+      expect(off.appliesTo(row({ status }))).toEqual({ reason: t('deviceListV2.actions.reasons.notInMaintenance') });
+    }
+    expect(off.appliesTo(row({ status: 'maintenance' }))).toBe(true);
   });
 });

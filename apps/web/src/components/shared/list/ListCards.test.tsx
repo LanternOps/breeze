@@ -1,0 +1,189 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { ListCards } from './ListCards';
+import type { ListColumn } from './types';
+import type { ListRowSelection } from './parts';
+
+interface Row {
+  id: string;
+  name: string;
+  owner: string;
+  size: number;
+  secret: string;
+}
+
+const rows: Row[] = [
+  { id: 'a', name: 'Alpha', owner: 'Ann', size: 10, secret: 'S1' },
+  { id: 'b', name: 'Beta', owner: 'Bob', size: 20, secret: 'S2' },
+];
+
+const col = (id: keyof Row, label: string, extra: Partial<ListColumn<Row>> = {}): ListColumn<Row> => ({
+  id,
+  label,
+  cell: (r) => <span data-testid={`cell-${id}-${r.id}`}>{String(r[id])}</span>,
+  ...extra,
+});
+
+const columns: ListColumn<Row>[] = [
+  col('size', 'Size', { sortKey: 'size' }),
+  col('name', 'Name', { card: 'title', sortKey: 'meta.name' }),
+  col('owner', 'Owner', { card: 'subtitle' }),
+  col('secret', 'Secret', { card: 'hidden' }),
+];
+
+function selectionOf(over: Partial<ListRowSelection<Row>> = {}): ListRowSelection<Row> {
+  return {
+    isSelected: () => false,
+    selectableReason: () => null,
+    onToggleRow: vi.fn(),
+    pageState: 'none',
+    onTogglePage: vi.fn(),
+    rowLabel: (r) => r.name,
+    ...over,
+  };
+}
+
+function setup(over: Partial<React.ComponentProps<typeof ListCards<Row>>> = {}) {
+  const props = {
+    columns,
+    rows,
+    getRowId: (r: Row) => r.id,
+    sort: null,
+    onSortChange: vi.fn(),
+    testId: 'lc',
+    ...over,
+  };
+  render(<ListCards<Row> {...props} />);
+  return props;
+}
+
+describe('ListCards placement', () => {
+  it('puts title, subtitle and fields where the card role says', () => {
+    setup();
+    const card = screen.getByTestId('lc-card-a');
+    expect(within(card).getByTestId('cell-name-a')).toBeInTheDocument();
+    expect(within(card).getByTestId('cell-owner-a')).toBeInTheDocument();
+    expect(within(card).getByText('Size')).toBeInTheDocument();
+    expect(within(card).getByTestId('cell-size-a')).toBeInTheDocument();
+    // title precedes subtitle
+    const html = card.innerHTML;
+    expect(html.indexOf('cell-name-a')).toBeLessThan(html.indexOf('cell-owner-a'));
+    // the title is not drawn as a labelled field
+    expect(within(card).queryByText('Name')).toBeNull();
+  });
+
+  it('omits hidden columns', () => {
+    setup();
+    expect(screen.queryByTestId('cell-secret-a')).toBeNull();
+    expect(screen.queryByText('Secret')).toBeNull();
+  });
+
+  it('orders fields by the columns order', () => {
+    const cols = [
+      col('name', 'Name', { card: 'title' }),
+      col('size', 'Size'),
+      col('owner', 'Owner'),
+    ];
+    setup({ columns: cols });
+    const card = screen.getByTestId('lc-card-a');
+    const html = card.innerHTML;
+    expect(html.indexOf('cell-size-a')).toBeLessThan(html.indexOf('cell-owner-a'));
+    setup({ columns: [cols[0]!, cols[2]!, cols[1]!], testId: 'lc2' });
+    const html2 = screen.getByTestId('lc2-card-a').innerHTML;
+    expect(html2.indexOf('cell-owner-a')).toBeLessThan(html2.indexOf('cell-size-a'));
+  });
+
+  it('makes the first column the title when none is marked, and a card-less column a field', () => {
+    setup({ columns: [col('owner', 'Owner'), col('size', 'Size')] });
+    const card = screen.getByTestId('lc-card-a');
+    expect(within(card).queryByText('Owner')).toBeNull();
+    expect(within(card).getByText('Size')).toBeInTheDocument();
+    expect(within(card).getByTestId('cell-owner-a').closest('.font-medium')).not.toBeNull();
+  });
+});
+
+describe('ListCards selection', () => {
+  it('renders no checkbox without selection', () => {
+    setup();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('draws the checkbox first in the card, labelled, checked and passing shiftKey', () => {
+    const selection = selectionOf({ isSelected: (id) => id === 'a' });
+    setup({ selection });
+    const card = screen.getByTestId('lc-card-a');
+    const box = within(card).getByTestId('lc-card-select-a') as HTMLInputElement;
+    expect(box).toHaveAccessibleName('Select Alpha');
+    expect(box.checked).toBe(true);
+    expect(card.querySelector('input, button, a, select')).toBe(box);
+    expect((screen.getByTestId('lc-card-select-b') as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(box, { shiftKey: true });
+    expect(selection.onToggleRow).toHaveBeenCalledWith(rows[0], true);
+    fireEvent.click(screen.getByTestId('lc-card-select-b'));
+    expect(selection.onToggleRow).toHaveBeenLastCalledWith(rows[1], false);
+  });
+
+  it('marks a ticked card with a ring', () => {
+    setup({ selection: selectionOf({ isSelected: (id) => id === 'a' }) });
+    expect(screen.getByTestId('lc-card-a').innerHTML).toContain('ring-primary/40');
+    expect(screen.getByTestId('lc-card-b').innerHTML).not.toContain('ring-primary/40');
+  });
+
+  it('disables an unselectable row and shows the reason', () => {
+    setup({ selection: selectionOf({ selectableReason: (r) => (r.id === 'b' ? 'Decommissioned' : null) }) });
+    const box = screen.getByTestId('lc-card-select-b') as HTMLInputElement;
+    expect(box.disabled).toBe(true);
+    expect(box).toHaveAttribute('title', 'Decommissioned');
+    expect(screen.getByTestId('lc-card-select-a')).not.toBeDisabled();
+  });
+});
+
+describe('ListCards row actions', () => {
+  it('renders the row menu inside the card actions area', () => {
+    setup({ renderRowActions: (r, i) => <button data-testid={`menu-${r.id}`}>{`menu ${i}`}</button> });
+    const actions = screen.getByTestId('lc-card-actions-a');
+    expect(actions.closest('.border-t')?.className).toContain('min-h-11');
+    expect(within(actions).getByTestId('menu-a')).toHaveTextContent('menu 0');
+    expect(within(screen.getByTestId('lc-card-actions-b')).getByTestId('menu-b')).toHaveTextContent('menu 1');
+  });
+
+  it('draws no actions area without renderRowActions', () => {
+    setup();
+    expect(screen.queryByTestId('lc-card-actions-a')).toBeNull();
+  });
+});
+
+describe('ListCards sort', () => {
+  it('lists Default plus asc/desc per sortable column', () => {
+    setup();
+    const select = screen.getByTestId('lc-sort') as HTMLSelectElement;
+    expect(screen.getByLabelText('Sort by')).toBe(select);
+    expect(Array.from(select.options).map((o) => [o.value, o.textContent])).toEqual([
+      ['', 'Default order'],
+      ['size:asc', 'Size, ascending'],
+      ['size:desc', 'Size, descending'],
+      ['meta.name:asc', 'Name, ascending'],
+      ['meta.name:desc', 'Name, descending'],
+    ]);
+    expect(select.value).toBe('');
+  });
+
+  it('reflects the current sort', () => {
+    setup({ sort: { key: 'meta.name', dir: 'desc' } });
+    expect((screen.getByTestId('lc-sort') as HTMLSelectElement).value).toBe('meta.name:desc');
+  });
+
+  it('calls onSortChange with the choice and null for Default', () => {
+    const props = setup({ sort: { key: 'size', dir: 'asc' } });
+    const select = screen.getByTestId('lc-sort');
+    fireEvent.change(select, { target: { value: 'size:desc' } });
+    expect(props.onSortChange).toHaveBeenLastCalledWith({ key: 'size', dir: 'desc' });
+    fireEvent.change(select, { target: { value: '' } });
+    expect(props.onSortChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('has no select when nothing is sortable', () => {
+    setup({ columns: [col('name', 'Name'), col('size', 'Size')] });
+    expect(screen.queryByTestId('lc-sort')).toBeNull();
+  });
+});

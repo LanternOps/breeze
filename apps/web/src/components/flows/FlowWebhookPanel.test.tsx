@@ -205,3 +205,21 @@ describe('FlowWebhookPanel', () => {
     expect(await screen.findByTestId('flow-deliveries-error')).toBeTruthy();
   });
 });
+
+describe('FlowWebhookPanel — a document with several triggers (#13824)', () => {
+  it('reads the webhook trigger out of the list', () => {
+    const base = flow();
+    render(<FlowWebhookPanel
+      flow={{ ...base, definition: {
+        version: 2, name: 'x', quietPeriodMinutes: 60, inputs: [], steps: [],
+        triggers: [
+          { id: '11111111-1111-4111-8111-000000000001', kind: 'schedule', cron: '0 6 * * *', timezone: 'UTC' },
+          { id: '11111111-1111-4111-8111-000000000002', kind: 'webhook', auth: 'hmac', orgResolver: { path: 'body.customer.id', system: 'psa' } },
+        ],
+      } }}
+      canWrite
+      onSecretChanged={vi.fn()}
+    />);
+    expect(screen.getByTestId('flow-webhook-resolver')).toHaveTextContent('body.customer.id');
+  });
+});

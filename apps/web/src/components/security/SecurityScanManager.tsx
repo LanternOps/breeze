@@ -22,6 +22,7 @@ import ProgressBar, {
   ProgressItemList,
   type ProgressItem,
 } from "../shared/ProgressBar";
+import { DeviceCell } from "../shared/list";
 type DeviceStatus = {
   deviceId: string;
   deviceName: string;
@@ -659,7 +660,10 @@ export default function SecurityScanManager() {
                   scanHistory.map((scan) => (
                     <tr key={scan.id} className="text-sm">
                       <td className="px-4 py-3 font-medium">
-                        {scan.deviceName}
+                        <DeviceCell
+                          device={{ id: scan.deviceId, name: scan.deviceName }}
+                          showOrg={false}
+                        />
                       </td>
                       <td className="px-4 py-3 capitalize text-muted-foreground">
                         {scan.scanType}

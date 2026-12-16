@@ -11,6 +11,7 @@ const insertMock = vi.fn();
 const executeMock = vi.fn(async (_query: unknown) => [] as unknown[]);
 const runOutsideDbContextMock = vi.fn(async (fn: () => unknown) => fn());
 const ingestRollbackObservationMock = vi.hoisted(() => vi.fn());
+const recordRestartBitLockerEventsMock = vi.hoisted(() => vi.fn());
 
 // Records the order of key lifecycle events so a test can assert the
 // manifest-trust-keyset fetch happens AFTER the org DB context closes
@@ -330,6 +331,10 @@ vi.mock('../../services/eventBus', () => ({
 
 vi.mock('../../services/agentRollbackResult', () => ({
   ingestRollbackObservation: ingestRollbackObservationMock,
+}));
+
+vi.mock('../../services/restartBitLockerEvents', () => ({
+  recordRestartBitLockerEvents: recordRestartBitLockerEventsMock,
 }));
 
 const { promotePendingAgentCredentialsMock } = vi.hoisted(() => ({
@@ -967,6 +972,22 @@ describe('POST /agents/:id/heartbeat — reachability ownership', () => {
       expect(response.status).toBe(200);
       expect(recordWorkstationCapabilitiesMock).not.toHaveBeenCalled();
     });
+
+    // #12321 — only the main agent reports BitLocker restart events.
+    it('never records BitLocker restart events from a watchdog heartbeat', async () => {
+      arrange();
+      const response = await buildWatchdogApp().request('/agents/device-1/heartbeat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          agentVersion: '0.65.10', role: 'watchdog', watchdogState: 'MONITORING',
+          restartBitLockerEvents: [{ id: 'd'.repeat(32), outcome: 'suspended', atUnixMs: 1 }],
+        }),
+      });
+      expect(response.status).toBe(200);
+      expect(recordRestartBitLockerEventsMock).not.toHaveBeenCalled();
+      expect(await response.json()).not.toHaveProperty('acknowledgedRestartBitLockerEventIds');
+    });
   });
 
   it('keeps reachability successful and captures a health persistence failure', async () => {
@@ -1349,6 +1370,56 @@ describe('POST /agents/:id/heartbeat — manifestTrustKeys delivery (#639)', () 
     expect(callOrder.indexOf('dbContext:released')).toBeLessThan(callOrder.lastIndexOf('dbContext:opened'));
     await expect(resp.json()).resolves.toMatchObject({
       acknowledgedRollbackObservationId: rollbackObservation.observationId,
+    });
+  });
+
+  describe('BitLocker restart events (#12321)', () => {
+    const bitLockerEvent = (id: string, outcome = 'suspended') => ({
+      id: id.repeat(32), operation: 'b'.repeat(32), outcome, atUnixMs: 1796431784663, source: 'reboot',
+    });
+
+    it('hands the beat\'s events to the recorder and returns the ids it acknowledges', async () => {
+      getActiveTrustKeysetMock.mockResolvedValue([]);
+      recordRestartBitLockerEventsMock.mockResolvedValueOnce(['1'.repeat(32)]);
+      const events = [bitLockerEvent('1'), bitLockerEvent('2', 'resumed_after_restart')];
+
+      const resp = await buildApp().request('/agents/device-1/heartbeat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...minimalHeartbeatBody, restartBitLockerEvents: events }),
+      });
+
+      expect(resp.status).toBe(200);
+      expect(recordRestartBitLockerEventsMock).toHaveBeenCalledTimes(1);
+      const [access, ctx, raws] = recordRestartBitLockerEventsMock.mock.calls[0]!;
+      expect(access).toMatchObject({ scope: 'organization' });
+      expect(ctx).toMatchObject({ deviceId: 'device-1', agentId: 'device-1' });
+      expect(raws).toEqual(events);
+      await expect(resp.json()).resolves.toMatchObject({ acknowledgedRestartBitLockerEventIds: ['1'.repeat(32)] });
+    });
+
+    it('omits the acknowledgement when nothing was acknowledged', async () => {
+      getActiveTrustKeysetMock.mockResolvedValue([]);
+      recordRestartBitLockerEventsMock.mockResolvedValueOnce([]);
+      const resp = await buildApp().request('/agents/device-1/heartbeat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...minimalHeartbeatBody, restartBitLockerEvents: [bitLockerEvent('1')] }),
+      });
+      expect(resp.status).toBe(200);
+      expect(await resp.json()).not.toHaveProperty('acknowledgedRestartBitLockerEventIds');
+    });
+
+    it('does not call the recorder when no event was sent', async () => {
+      getActiveTrustKeysetMock.mockResolvedValue([]);
+      const resp = await buildApp().request('/agents/device-1/heartbeat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(minimalHeartbeatBody),
+      });
+      expect(resp.status).toBe(200);
+      expect(recordRestartBitLockerEventsMock).not.toHaveBeenCalled();
+      expect(await resp.json()).not.toHaveProperty('acknowledgedRestartBitLockerEventIds');
     });
   });
 
@@ -7595,6 +7666,35 @@ describe('POST /agents/:id/heartbeat — state-change audit (finding #10)', () =
       });
     });
 
+    it.each([
+      [1, 1], [0, 0], [2, 0], [null, null], [undefined, 0], ['1', 0],
+    ])('replaces stored seed capability on a %p beat with %p', async (reported, expected) => {
+      arrange({ backupSeedProtocolVersion: 1 });
+      const set = vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning([{ id: 'device-1' }])) }));
+      updateMock.mockReturnValue({ set });
+      const resp = await beat({ ...minimalHeartbeatBody, backupSeedProtocolVersion: reported });
+      expect(resp.status).toBe(200);
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ backupSeedProtocolVersion: expected }));
+    });
+
+    it.each([
+      [1, 1], [0, 0], [2, 0], [null, null], [undefined, 0], ['1', 0],
+    ])('replaces stored manifest segments capability on a %p beat with %p', async (reported, expected) => {
+      arrange({ backupManifestProtocolVersion: 1 });
+      const set = vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning([{ id: 'device-1' }])) }));
+      updateMock.mockReturnValue({ set });
+      const resp = await beat({ ...minimalHeartbeatBody, backupManifestProtocolVersion: reported });
+      expect(resp.status).toBe(200);
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ backupManifestProtocolVersion: expected }));
+      if (expected === 0) {
+        expect((await regressionAudits()).map((a) => a.details)).toEqual([
+          { capability: 'manifest_segments', before: 1, after: 0 },
+        ]);
+        expect(regressed).toHaveBeenCalledTimes(1);
+        expect(regressed).toHaveBeenCalledWith('manifest_segments', 1);
+      }
+    });
+
     // #13125 W05a — the Hyper-V checkpoint capability is its own field and
     // column. Unlike the protocols above, a null beat never keeps a stored
     // positive value: a downgraded helper whose probe fails must not keep it.
@@ -8097,6 +8197,34 @@ describe('POST /agents/:id/heartbeat — agentRuntime gauges (#2389)', () => {
     const metricsInsert = findMetricsInsert(valuesSpy);
     expect(metricsInsert).toBeDefined();
     expect(metricsInsert?.customMetrics).toBeNull();
+  });
+
+  // The counter is bumped from what the writer returned, after the org
+  // transaction: a beat that rolls back must not count (#14216).
+  it('counts the stored sample once, after the org transaction has ended', async () => {
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+    const { metricsRegistry } = await import('../../services/metricsRegistry');
+    const written = async () => {
+      const metric = await metricsRegistry.getSingleMetric('breeze_metric_rows_written_total')!.get();
+      return metric.values.find((v) => v.labels.table === 'device_metrics')?.value ?? 0;
+    };
+    const before = await written();
+    const atTransactionEnd: number[] = [];
+    withDbAccessContextMock.mockImplementationOnce(async (_context: unknown, fn: () => Promise<unknown>) => {
+      const result = await fn();
+      atTransactionEnd.push(await written());
+      return result;
+    });
+
+    const resp = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(minimalHeartbeatBody),
+    });
+
+    expect(resp.status).toBe(200);
+    expect(atTransactionEnd).toEqual([before]);
+    expect(await written()).toBe(before + 1);
   });
 
   // NOTE: schema-level tolerance (malformed agentRuntime dropped via .catch)
@@ -10298,6 +10426,7 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
     'onedriveHelper',
     'recoveryMarkerAck',
     'acknowledgedRollbackObservationId',
+    'acknowledgedRestartBitLockerEventIds',
   ];
 
   // Every ingest branch of the normal path would fire on this body, so "no
@@ -10318,6 +10447,7 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
       driftEntries: [],
     },
     healthStatus: { schemaVersion: 1, deviceId: 'device-1', overall: 'healthy' },
+    restartBitLockerEvents: [{ id: 'c'.repeat(32), outcome: 'suspended', atUnixMs: 1 }],
   };
 
   // Credential state that makes BOTH rotation signals due: the certificate is
@@ -10451,6 +10581,7 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
       expect(publishEvent).not.toHaveBeenCalled();
       expect(recordAgentHealthObservationMock).not.toHaveBeenCalled();
       expect(ingestRollbackObservationMock).not.toHaveBeenCalled();
+      expect(recordRestartBitLockerEventsMock).not.toHaveBeenCalled();
       expect(requestDeviceGroupReevaluationMock).not.toHaveBeenCalled();
       expect(loadTopologyFlagsMock).not.toHaveBeenCalled();
       expect(withResolvedTopologyFlagsMock).not.toHaveBeenCalled();

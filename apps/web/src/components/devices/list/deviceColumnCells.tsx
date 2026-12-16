@@ -250,11 +250,15 @@ export function pendingRebootCell(env: CellEnv, row: DeviceRow): ReactNode {
   );
 }
 
-/** Calm brand fill, escalating amber then red at genuine pressure (>=75% / >=90%). */
+/**
+ * Calm brand fill, escalating amber then red at genuine pressure (>=75% / >=90%).
+ * An online device with no sample yet reads 0%, as the grid card and the CSV
+ * export write it (one rendering for "no metrics", #14049).
+ */
 export function metricCell(env: CellEnv, row: DeviceRow, raw: number | null): ReactNode {
-  if (!isAgent(row) || raw === null) return dash(env.t);
+  if (!isAgent(row)) return dash(env.t);
   if (row.status !== 'online') return <span className="text-muted-foreground">{env.t('devices:deviceList.text')}</span>;
-  const percent = toPercent(raw);
+  const percent = toPercent(raw ?? 0);
   return (
     <div className="flex items-center gap-2">
       <div className="h-2 w-16 overflow-hidden rounded-full bg-muted">

@@ -35,6 +35,7 @@ describe('preview feature labels', () => {
       name: 'Display picker (viewer)',
       description: 'Choose which display to view in the remote desktop viewer.',
     });
+    expect(Object.keys(HIDDEN_FEATURE_LABELS)).not.toContain('device_list_v2');
   });
 
   it('reason bounds are 10 to 500, and the module is exported from the root barrel', () => {

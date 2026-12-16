@@ -31,6 +31,7 @@ import RestoreResultNotices, { isAdvisoryRestoreWarning } from './RestoreResultN
 import { useTranslation } from 'react-i18next';
 import MaturityBadge from '../shared/MaturityBadge';
 import { i18n } from '@/lib/i18n';
+import { DeviceCell } from '../shared/list';
 
 type RecoveryTokenStatus = 'active' | 'revoked' | 'expired' | 'used' | 'completed' | string;
 type RecoveryTokenRestoreType = 'full' | 'selective' | 'bare_metal' | string;
@@ -1785,9 +1786,16 @@ export default function RecoveryBootstrapTab() {
                           <td className="py-3 pr-4">
                             <div className="space-y-1">
                               <p className="font-mono text-xs text-foreground">{token.id}</p>
-                              <p className="text-xs text-muted-foreground">
-                                {token.deviceId ?? '-'}
-                              </p>
+                              {token.deviceId ? (
+                                // Sized and toned like the id line it sits in.
+                                <DeviceCell
+                                  device={{ id: token.deviceId, name: token.deviceId }}
+                                  showOrg={false}
+                                  className="[&_.text-sm]:text-xs [&_.text-sm]:font-normal [&_a]:text-muted-foreground"
+                                />
+                              ) : (
+                                <p className="text-xs text-muted-foreground">-</p>
+                              )}
                             </div>
                           </td>
                           <td className="py-3 pr-4">

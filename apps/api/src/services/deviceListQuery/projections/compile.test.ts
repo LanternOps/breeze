@@ -16,6 +16,7 @@ describe('compileDeviceListProjections', () => {
       expect(compiled.columns).toEqual([]);
       expect(compiled.filterFields.size).toBe(0);
       expect(compiled.sortKeys).toEqual({});
+      expect(compiled.argChecks).toEqual([]);
     }
   });
 
@@ -26,9 +27,24 @@ describe('compileDeviceListProjections', () => {
     const leaf = dialect.sqlToQuery(compiled.filterFields.get('software.app.version')!('atLeast', '2.0'));
     expect(leaf.params).toEqual(expect.arrayContaining(['Browser', '', '2.0']));
     const sort = compiled.sortKeys['software.app.version']!;
+    if (sort.candidateKeys) throw new Error('software.app.version should be read through its lateral');
     expect(dialect.sqlToQuery(sort.lateralJoin).params).toEqual(expect.arrayContaining(['Browser', '']));
     expect(compiled.joins).toHaveLength(1);
     expect(dialect.sqlToQuery(compiled.columns[0]!).sql).toMatch(/^jsonb_build_object\('installed', .*\) AS "proj_software"$/);
+  });
+
+  it('binds a sort key read over the matching devices to the args, with its type and no lateral', () => {
+    const ringId = '44444444-4444-4444-8444-444444444444';
+    const sort = compileDeviceListProjections([{ name: 'patch', args: { ringId } }]).sortKeys['patch.attention']!;
+    expect(sort.type).toBe('bigint');
+    expect(sort).not.toHaveProperty('lateralJoin');
+    expect(dialect.sqlToQuery(sort.candidateKeys!).params).toContain(ringId);
+  });
+
+  it('collects an argument check only for a projection whose args name something to verify', () => {
+    expect(compileDeviceListProjections([{ name: 'software', args: { name: 'App' } }]).argChecks).toHaveLength(0);
+    expect(compileDeviceListProjections([{ name: 'patch', args: {} }]).argChecks).toHaveLength(0);
+    expect(compileDeviceListProjections([{ name: 'patch', args: { ringId: '44444444-4444-4444-8444-444444444444' } }]).argChecks).toHaveLength(1);
   });
 
   it('refuses an unknown name, args that do not parse, and a repeated name, at the entry\'s path', () => {

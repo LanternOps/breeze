@@ -21,6 +21,7 @@ import { exceptPathPrefix } from './middleware/pathExemption';
 import { requestPathLogger } from './middleware/requestPathLogger';
 import { notFoundResponse } from './middleware/notFoundResponse';
 import { agentAdmission } from './middleware/agentAdmission';
+import { publicAuthPoolLane } from './middleware/poolLane';
 import { startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
 import { createGlobalBodyLimitMiddleware } from './middleware/bodyLimitGate';
 import { globalRateLimit, registerGlobalRateLimitSkipPrefix } from './middleware/globalRateLimit';
@@ -297,6 +298,7 @@ import {
   stopDbPoolHealthMonitor,
 } from './db/dbPoolHealthMonitor';
 import { getWedgedBackendMinAgeMs } from './db/wedgedBackends';
+import { startPolicyPredicatePass, type PolicyPredicatePassHandle } from './db/policyPredicatePass';
 import { startAutoPrepareCounting, withoutAutoPrepareCounting } from './db/autoPrepare';
 import {
   startReadOnlySessionRecovery,
@@ -377,6 +379,7 @@ import { initializeDatabaseForStartup } from './db/databaseStartup';
 import { observeReadOnlyProbeResult, TRANSACTION_READ_ONLY_PROBE_SQL } from './db/readOnlyDatabase';
 import { installReadOnlyLogThrottle } from './db/readOnlyLogThrottle';
 import { startDbStorageSampler, stopDbStorageSampler } from './services/dbStorageMetrics';
+import { startMetricStorageSampler, stopMetricStorageSampler } from './services/metricsStore';
 import { clearPermissionCache } from './services/permissions';
 import { loadBuiltinExtensions } from './extensions/builtinExtensions';
 import { extensionContributionRegistry } from './extensions/contributionRegistry';
@@ -536,6 +539,13 @@ app.use('*', agentAdmission());
 // tunnel-site assertion. Runs after metrics/logging (they cover tunnel traffic)
 // and before every app header/CORS middleware (those skip tunnel surfaces).
 app.use('*', tunnelHostClassifier());
+// #8840: pre-auth sign-in routes (/api/v1/auth/*: login, refresh, MFA; public
+// SSO; portal login) take the interactive lane, sub-capped, so sign-in still
+// works while agent ingest saturates the DB pool. Authenticated routes get their lane from their
+// auth middleware; anything else is background (middleware/poolLane.ts).
+// After the classifier, because it matches on method + path only: on a tunnel
+// host those are the device's own paths, and they stay background.
+app.use('*', exceptTunnelSurface(publicAuthPoolLane()));
 
 // The tunnel-http proxy route (routes/tunnelHttp.ts) sets its own response
 // headers on every request — a restrictive sandboxed CSP that intentionally
@@ -1329,6 +1339,7 @@ const workerStatus: Record<string, boolean> = {};
 let server: ReturnType<typeof serve> | null = null;
 let shutdownInProgress = false;
 let auditRetryInterval: NodeJS.Timeout | null = null;
+let policyPredicatePass: PolicyPredicatePassHandle | null = null;
 
 async function initializeWorkers(): Promise<void> {
   const redisAvailable = startupChecks.redisOk && isRedisAvailable();
@@ -1530,6 +1541,9 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
 
   shutdownInProgress = true;
   console.log(`[shutdown] Received ${signal}, shutting down gracefully...`);
+  // The start-up policy pass holds one database connection: cancel it now and
+  // wait for it (bounded) in the drain phase, before the database goes away.
+  const policyPassStopped = policyPredicatePass?.stop() ?? Promise.resolve();
 
   // The sampler is already unref'd, so this is tidiness rather than a
   // requirement — it just stops starvation warnings from being emitted about a
@@ -1544,6 +1558,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   stopWedgedBackendMonitor();
   stopReadOnlySessionRecovery();
   stopDbStorageSampler();
+  stopMetricStorageSampler();
   // #11741: deferred startup writes (CIS catalog seed, patch-settings repair)
   // must not retry against a pool that is draining.
   stopDeferredWrites();
@@ -1624,7 +1639,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
 
   const report = await runShutdownPhases([
     // 1. Final local drains that need DB/Redis still up.
-    { name: 'drain', tasks: [boundedAuditDrainTask, boundedLlmEgressDrainTask] },
+    { name: 'drain', tasks: [boundedAuditDrainTask, boundedLlmEgressDrainTask, () => policyPassStopped] },
     // 2. Every worker/consumer close — concurrent, as today, but now
     //    guaranteed to fully settle before shared infrastructure goes away.
     workersShutdownPhase(workerShutdownTasks),
@@ -1888,6 +1903,8 @@ async function bootstrap(): Promise<void> {
   // #11732: database size + DB_STORAGE_LIMIT_GB for the storage headroom
   // alerts. One pg_database_size() per 5 minutes.
   startDbStorageSampler();
+  // #14216: bytes per metric table, one catalog query per 5 minutes.
+  startMetricStorageSampler();
   // Migrations may have changed role_permissions (W02 seeded agreements:* and
   // back-filled it onto every role holding the equivalent contracts grant), and
   // the permission resolver caches UserPermissions for CACHE_TTL = 5 minutes
@@ -2433,6 +2450,24 @@ async function bootstrap(): Promise<void> {
   auditRetryInterval.unref?.();
 
   installSignalHandlers();
+
+  // Rewrites the org-access policies of a fixed list of tables so they
+  // evaluate the caller's tenant context once per statement. Detached and
+  // last: the API is already serving, and the pass can leave tables
+  // unconverted but never fails or delays the boot (its promise never
+  // rejects). DB_POLICY_STATEMENT_CONTEXT_DISABLED turns it off. The
+  // try/catch keeps a synchronous throw from ever rejecting bootstrap().
+  try {
+    policyPredicatePass = startPolicyPredicatePass();
+    void policyPredicatePass.done.catch(() => {});
+  } catch (error) {
+    try {
+      console.warn('[policy-predicates] failed {"stage":"start"}', error);
+      captureException(new Error('start-up policy pass failed at stage start'), undefined, { policy_pass_stage: 'start' });
+    } catch {
+      // Logging or reporting must not reject bootstrap() either.
+    }
+  }
 }
 
 if (!process.env.VITEST) {

@@ -4,7 +4,12 @@
  * paths the field-provenance gate in `deploymentTargetResolver.ts` did not
  * originally cover.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { __setReviewedGroupsExecuteForTest } from '../services/executionGroupMembers';
+
+// These tests predate reviewed groups running (#13824); they pin the switch off so their db mocks stay exact.
+beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+afterEach(() => __setReviewedGroupsExecuteForTest(null));
 
 const RING_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 const PARTNER_ID = '11111111-1111-4111-8111-111111111111';

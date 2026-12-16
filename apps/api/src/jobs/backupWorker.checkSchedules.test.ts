@@ -111,6 +111,25 @@ describe('processCheckSchedules — backup profile fan-out', () => {
     vi.useRealTimers();
   });
 
+  it('keeps an ordinary scheduled job due in lookback even after the window closes', async () => {
+    primeOrgLookup();
+    selectMock.mockReturnValueOnce(makeChain([])); // no waiting catch-ups
+    const schedule = { ...SCHEDULE, time: '00:59', windowStart: '23:00', windowEnd: '01:00' };
+    resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([{
+      deviceId: DEVICE_ID, featureLinkId: LINK_ID, configId: CONFIG_ID,
+      settings: { schedule, backupProfileId: null, backupMode: 'file' },
+      selectionSpecs: null, resolvedTimezone: 'UTC',
+    }]);
+    expect(await __testOnly.processCheckSchedules()).toEqual({ enqueued: 1 });
+    expect(createScheduledBackupJobIfAbsentMock.mock.calls).toEqual([[{
+      orgId: ORG_ID, configId: CONFIG_ID, featureLinkId: LINK_ID, deviceId: DEVICE_ID, helperQueues: true,
+      occurrenceKey: '2026-07-13T00:59', createdAt: new Date('2026-07-13T01:00:30Z'), dedupeWindowMinutes: 5,
+    }]]);
+    expect(enqueueBackupDispatchMock.mock.calls).toEqual([[
+      'job-1', CONFIG_ID, ORG_ID, DEVICE_ID, undefined, { catchUpUntil: '2026-07-13T21:00:30.000Z' },
+    ]]);
+  });
+
   it('creates NO job and logs an error when a link has a profile that expands to no selections', async () => {
     primeOrgLookup();
     resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([

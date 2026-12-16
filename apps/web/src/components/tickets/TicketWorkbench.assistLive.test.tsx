@@ -3,6 +3,7 @@ vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknow
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { resetTicketSessionStoreForTests, useTicketSessionStore } from '../../stores/ticketSessionStore';
 import TicketWorkbench from './TicketWorkbench';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -14,11 +15,11 @@ import { clearTicketComposerDrafts } from '../../lib/ticketComposerDrafts';
 type Perm = { resource: string; action: string };
 const authState = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn(),
+  fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(),
   // Selector hook stub — the composer reads the signed-in agent's name for the
   // {{agent_name}} canned-response variable; usePermissions reads user.permissions.
-  useAuthStore: (selector: (s: { user: { name: string; permissions: Perm[] } | null }) => unknown) =>
-    selector({ user: { name: 'Test Agent', permissions: authState.permissions } })
+  useAuthStore: Object.assign((selector: (s: { user: { name: string; permissions: Perm[] } | null }) => unknown) =>
+    selector({ user: { name: 'Test Agent', permissions: authState.permissions } }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) })
 }));
 
 // Stub only fetchTicketConfig; the real display/grouping helpers run unchanged.
@@ -123,7 +124,7 @@ let others: Record<string, TicketDetail> = {};
 // A GET for an id in `holdNext` is held (answered with the copy at request time) until released.
 const holdNext = new Set<string>();
 let held: Array<() => void> = [];
-const presenceOk = () => makeJsonResponse({ live: { name: 'Test Agent' }, previous: null, expiresInMs: 45_000 });
+const presenceOk = () => makeJsonResponse({ claimId: 'c1', live: { name: 'Test Agent' }, previous: null, expiresInMs: 45_000 });
 function mockApi() {
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
@@ -136,7 +137,8 @@ function mockApi() {
       return makeJsonResponse({ data: copy });
     }
     if (url.includes('/assist-presence') && method === 'PUT') return presenceOk();
-    if (url.endsWith('/assist-presence') && method === 'DELETE') return { ok: true, status: 204, json: vi.fn().mockResolvedValue(null) } as unknown as Response;
+    if (url.includes('/assist-presence') && method === 'DELETE') return { ok: true, status: 204, json: vi.fn().mockResolvedValue(null) } as unknown as Response;
+    if (url.endsWith('/attachments')) return makeJsonResponse({ data: { id: 'file1' } });
     return makeJsonResponse({ success: true });
   });
 }
@@ -151,6 +153,7 @@ async function renderWorkbench() {
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.clearAllMocks();
+  resetTicketSessionStoreForTests();
   clearTicketComposerDrafts();
   authState.permissions = [];
   detail = makeTicket({ source: 'assist' as never, assist });
@@ -159,7 +162,7 @@ beforeEach(() => {
   held = [];
   mockApi();
 });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { resetTicketSessionStoreForTests(); vi.useRealTimers(); });
 
 describe('TicketWorkbench Join live', () => {
   it('Join live appears only on Assist tickets', async () => {
@@ -215,14 +218,132 @@ describe('TicketWorkbench Join live', () => {
     expect(after.selectionStart).toBe(10);
   });
 
-  it('switching to another ticket leaves the first', async () => {
+  it.each(['switch', 'unmount'])('keeps the claim on %s', async action => {
+    others['tk-2'] = makeTicket({ id: 'tk-2' });
     grantWrite();
-    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+    const { rerender, unmount } = render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
     await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
-    rerender(<TicketWorkbench ticketId="tk-2" />);
+    if (action === 'switch') await act(async () => rerender(<TicketWorkbench ticketId="tk-2" />));
+    else unmount();
     const deletes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').map(([u]) => String(u));
-    expect(deletes).toEqual(['/tickets/tk-1/assist-presence']);
+    expect(deletes).toEqual([]);
+    expect(useTicketSessionStore.getState().claimed).toBe('tk-1');
+    expect(useTicketSessionStore.getState().carried?.ticketId).toBe('tk-1');
+  });
+
+  it('Leave live releases exactly the current claim', async () => {
+    grantWrite();
+    await renderWorkbench();
+    const toggle = () => fireEvent.click(screen.getByTestId('ticket-assist-live-toggle'));
+    await act(async () => { toggle(); });
+    await act(async () => { toggle(); });
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE'))
+      .toEqual([['/tickets/tk-1/assist-presence?claim=c1', { method: 'DELETE' }]]);
+    expect(useTicketSessionStore.getState().claimed).toBeNull();
+  });
+
+  async function joinAndSeeOwnPresence() {
+    grantWrite();
+    const view = render(<TicketWorkbench ticketId={detail.id} />);
+    await screen.findByTestId('ticket-workbench');
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    // While joined, the 3 s reads see this user's own presence on the ticket.
+    detail = { ...detail, assist: { ...assist, live: { name: 'Test Agent', self: true } } };
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Leave live');
+    return view;
+  }
+  const leaveLive = async () => {
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  };
+  const onRequest = (hook: (url: string, method: string) => Response | undefined) => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => hook(String(input), init?.method ?? 'GET') ?? base(input, init));
+  };
+
+  it('after Leave live, offers Join live from the read after the release (#14036)', async () => {
+    await joinAndSeeOwnPresence();
+    onRequest((url, method) => {
+      if (url.includes('/assist-presence') && method === 'DELETE') detail = { ...detail, assist: { ...assist, live: null } };
+      return undefined;
+    });
+    const readsBefore = gets(`/tickets/${detail.id}`);
+    await leaveLive();
+    expect(useTicketSessionStore.getState().claimed).toBeNull();
+    expect(gets(`/tickets/${detail.id}`)).toBe(readsBefore + 1);
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Join live');
+  });
+
+  it('keeps Join live when the read after the release fails: the old presence still names the claim left (#14036)', async () => {
+    await joinAndSeeOwnPresence();
+    onRequest((url, method) => {
+      if (url === `/tickets/${detail.id}` && method === 'GET') return makeJsonResponse({ error: 'boom' }, false, 500);
+      return undefined;
+    });
+    await leaveLive();
+    expect(useTicketSessionStore.getState().claimed).toBeNull();
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Join live');
+  });
+
+  it('when the release fails, a later read that still shows this user live offers Continue live here (#14036)', async () => {
+    const { rerender } = await joinAndSeeOwnPresence();
+    onRequest((url, method) => {
+      if (url.includes('/assist-presence') && method === 'DELETE') return makeJsonResponse({ error: 'unavailable' }, false, 503);
+      return undefined;
+    });
+    await leaveLive();
+    // The same answer as before the leave: the claim is still this client's own.
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Join live');
+    // A fresh read (here, after another reply) that still says this user is live.
+    detail = { ...detail, comments: [comment('c-9', 'Any news?')] };
+    rerender(<TicketWorkbench ticketId={detail.id} refreshToken={1} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(await screen.findByTestId('ticket-comment-c-9')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Continue live here');
+  });
+
+  it('never shows "Continue live here" for the claim being left while the release is in flight (#14036)', async () => {
+    grantWrite();
+    await renderWorkbench();
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    detail = { ...detail, assist: { ...assist, live: { name: 'Test Agent', self: true } } };
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+
+    let release: () => void = () => {};
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).includes('/assist-presence') && init?.method === 'DELETE') {
+        await new Promise<void>((resolve) => { release = resolve; });
+        detail = { ...detail, assist: { ...assist, live: null } };
+      }
+      return base(input, init);
+    });
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Join live');
+    await act(async () => { release(); await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Join live');
+  });
+
+  it('uploads and sends once through the session with the completed attachment', async () => {
+    grantWrite();
+    await renderWorkbench();
+    const upload = vi.spyOn(useTicketSessionStore.getState(), 'upload');
+    const send = vi.spyOn(useTicketSessionStore.getState(), 'send');
+    const file = new File(['abc'], 'photo.png', { type: 'image/png' });
+    await act(async () => { fireEvent.change(screen.getByTestId('ticket-composer-file-input'), { target: { files: [file] } }); });
+    expect(upload).toHaveBeenCalledWith('tk-1', file);
+    const reads = gets('/tickets/tk-1');
+    fireEvent.change(screen.getByTestId('ticket-composer-input'), { target: { value: 'Hello' } });
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-composer-send')); });
+    expect(send).toHaveBeenCalledWith('tk-1', 'Hello', true);
+    const posts = fetchMock.mock.calls.filter(([url, init]) => url === '/tickets/tk-1/comments' && init?.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(String(posts[0][1]?.body))).toEqual({ content: 'Hello', isPublic: true, attachmentIds: ['file1'] });
+    expect(gets('/tickets/tk-1')).toBe(reads + 1);
+    upload.mockRestore();
+    send.mockRestore();
   });
 
   it('a response for one ticket never paints another', async () => {

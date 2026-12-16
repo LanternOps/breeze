@@ -5,6 +5,10 @@ import { AUTOMATION_RUN_SKIP_REASONS } from '@breeze/shared';
 import AutomationRunHistory, { type AutomationRun } from './AutomationRunHistory';
 import { toRunHistoryRun } from './automationRunData';
 import { fetchWithAuth } from '@/stores/auth';
+import { parseListHash } from '@/components/shared/list/useListHashState';
+const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
+import { referencedGroupId } from '@/components/devices/deviceGroupMenuData';
+import { readAdmissionStateFromHash } from '@/components/devices/admissions/admissionHash';
 import { i18n } from '@/lib/i18n';
 import scripts from '@/locales/en/scripts.json';
 
@@ -76,6 +80,34 @@ describe('AutomationRunHistory — skipped runs', () => {
     );
     expect(screen.getByTestId('run-not-admitted')).toHaveTextContent('13 proposals not admitted');
     expect(screen.getByTestId('run-item-name')).toHaveTextContent('Disk cleanup');
+  });
+
+  it('links the not-admitted count to the review list when the host names the group', () => {
+    render(
+      <AutomationRunHistory
+        runs={[run({ devicesNotAdmitted: 13 })]}
+        reviewGroupIdForRun={() => 'g-9'}
+        isOpen
+        onClose={noop}
+      />,
+    );
+    const link = screen.getByRole('link', { name: '13 proposals not admitted' });
+    const hash = link.getAttribute('href')!.slice('/devices'.length);
+    expect(referencedGroupId(decodeFilterFromHash(hash))).toBe('g-9');
+    expect(readAdmissionStateFromHash(hash)).toBe('proposed');
+  });
+
+  it('keeps the not-admitted count plain text when no group is named', () => {
+    render(
+      <AutomationRunHistory
+        runs={[run({ devicesNotAdmitted: 13 })]}
+        reviewGroupIdForRun={() => null}
+        isOpen
+        onClose={noop}
+      />,
+    );
+    expect(screen.queryByRole('link', { name: /not admitted/ })).toBeNull();
+    expect(screen.getByTestId('run-not-admitted')).toHaveTextContent('13 proposals not admitted');
   });
 
   it('offers a Skipped status filter', () => {

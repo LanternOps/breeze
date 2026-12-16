@@ -1288,6 +1288,7 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
     get: 'devices.read',
     preview: 'devices.read',
     membership_log: 'devices.read',
+    review_state: 'devices.read',
     create: 'devices.write',
     update: 'devices.write',
     delete: 'devices.write',

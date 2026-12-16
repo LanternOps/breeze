@@ -131,7 +131,9 @@
     },
     "status": {
       "ok": "OK",
-      "outstanding": "{{count}} outstanding"
+      "outstanding": "{{count}} outstanding",
+      "imagesBehind_one": "{{count}} image behind",
+      "imagesBehind_other": "{{count}} images behind"
     },
     "reboot": {
       "offlineTitle": "Device is offline — this reflects the OS state at its last check-in and may be stale.",
@@ -166,6 +168,45 @@
       "range": "{{from}}–{{to}} of {{total}}",
       "previous": "Previous page",
       "next": "Next page"
+    },
+    "quickFilters": {
+      "needsPatches": "Pending Patches",
+      "critical": "Critical",
+      "failed": "Failed Installs",
+      "reboot": "Pending Reboot",
+      "thirdParty": "3rd-Party Pending",
+      "compliant": "Compliant"
+    },
+    "fields": {
+      "compliant": "Patch compliant",
+      "pending": "Outstanding patches",
+      "approved": "Approved patches",
+      "awaitingApproval": "Patches pending approval",
+      "failed": "Failed patch installs",
+      "os": "OS patches",
+      "thirdParty": "3rd-party patches",
+      "critical": "Critical patches",
+      "important": "Important patches",
+      "staleImages": "Container images behind",
+      "lastActivity": "Last patch activity",
+      "lastInstalledAt": "Last patch install",
+      "lastScannedAt": "Last patch scan"
+    },
+    "install": {
+      "queued_one": "Patch install queued on {{count}} device.",
+      "queued_other": "Patch install queued on {{count}} devices.",
+      "skippedNoApproved": "{{count}} skipped: no approved patches to install",
+      "skippedUnavailable": "{{count}} skipped: not found or no access",
+      "skippedRemoved": "{{count}} skipped: removed from Breeze",
+      "ringNote": "Each device installs what its update ring allows, so the job can still skip some. Open the results to see each device.",
+      "viewResults": "View results",
+      "viewResultsFor": "View results for {{org}}",
+      "dismiss": "Dismiss",
+      "failed": "Failed to queue the patch install",
+      "noneQueued": "Nothing was queued: no approved patches to install on the selected devices",
+      "notStarted": "{{count}} of {{total}} patch jobs were created but not started yet. Breeze retries them automatically.",
+      "nothingApproved": "No approved patches to install",
+      "busy": "A patch scan or install is still being sent. Wait for it to finish."
     }
   },
   "patchInstallHistory": {
@@ -352,6 +393,10 @@
     "title": "Patch Management",
     "description": "Manage update rings, approvals, compliance, and patch deployments.",
     "ringScopeHint": "Update rings are managed at the partner level",
+    "partnerWideAccess": {
+      "approvals": "Approving, declining or deferring patches requires access to all organizations.",
+      "rings": "Creating, editing or deleting update rings requires access to all organizations."
+    },
     "loadingRings": "Loading update rings...",
     "tabs": {
       "compliance": "Compliance",
@@ -688,13 +733,8 @@
   },
   "vendorUpdates": {
     "description": "Each maker's own update tool, kept running on a schedule by a configuration policy. Devices no such policy reaches show as Not managed.",
-    "loadError": "Could not load vendor updates.",
     "retry": "Try again",
-    "pickOrganization": "Select an organization to see its vendor updates.",
-    "loading": "Loading vendor updates",
     "empty": "No devices match this filter.",
-    "vendorFilter": "Vendor",
-    "allVendors": "All vendors",
     "state": {
       "upToDate": "Up to date",
       "overdue": "Overdue",
@@ -702,12 +742,10 @@
       "notSupported": "Not supported",
       "notManaged": "Not managed",
       "waitingForReboot": "Waiting for restart",
-      "rebootOverdue": "Restart overdue"
+      "rebootOverdue": "Restart overdue",
+      "pendingRefresh": "Being evaluated"
     },
     "columns": {
-      "device": "Device",
-      "organization": "Organization",
-      "site": "Site",
       "vendor": "Vendor",
       "state": "State",
       "lastRun": "Last run",
@@ -715,8 +753,14 @@
     },
     "never": "Never",
     "scheduleNotHandedBack": "Breeze could not hand the vendor tool's schedule back",
-    "range": "{{from}}–{{to}} of {{total}}",
-    "previous": "Previous",
-    "next": "Next"
+    "pendingRefreshHint": "Breeze has not worked out this device's vendor update policy yet. It shows its state once the refresh finishes.",
+    "pendingNotice_one": "{{count}} device is still being evaluated and shows as Being evaluated until that finishes. Press Refresh to see the rest once it has.",
+    "pendingNotice_other": "{{count}} devices are still being evaluated and show as Being evaluated until that finishes. Press Refresh to see the rest once it has.",
+    "refresh": "Refresh",
+    "actions": {
+      "view": "View vendor updates"
+    },
+    "pickOrganizationToRefresh": "Select an organization to work out the vendor update policy of devices shown as Being evaluated.",
+    "refreshError": "Could not refresh vendor update states. The counts are unavailable."
   }
 }

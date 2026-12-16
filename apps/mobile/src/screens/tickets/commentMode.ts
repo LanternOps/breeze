@@ -62,6 +62,11 @@ export function initialCommentMode(params?: { composeMode?: CommentMode }): Comm
     : DEFAULT_COMMENT_MODE;
 }
 
+// A live join or reply notification must never publish a pending internal note.
+export function autoReplyMode(current: CommentMode, draft: string): CommentMode {
+  return draft.trim() ? current : 'reply';
+}
+
 /** The `isPublic` flag the API takes for a mode. The only mapping there is. */
 export function isPublicForMode(mode: CommentMode): boolean {
   return mode === 'reply';

@@ -11,6 +11,10 @@ import { withFailureFields } from './aiToolsBackup';
 import { RAW_TEXT_FIELDS_BY_TOOL } from './aiToolOutput';
 
 describe('backup AI tools failure fields (#11768)', () => {
+  it('labels checkpoint jobs as incomplete coverage', () => {
+    expect(withFailureFields({ status: 'checkpointed' })).toMatchObject({ coverageKind: 'seed_checkpoint' });
+  });
+
   it('returns category, cause and a summary instead of the raw errorLog', () => {
     const out = withFailureFields({
       id: 'j1',

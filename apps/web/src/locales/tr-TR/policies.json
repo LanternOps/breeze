@@ -693,8 +693,6 @@
         "portalUrl": "portalUrl'si",
         "endpointMessaging": "Uç nokta mesajları",
         "endpointMessagingHelp": "Teknisyenlerin cihazdaki kişiye mesaj göndermesini sağlar.",
-        "allowUserReply": "Kullanıcının yanıtlarına izin ver",
-        "allowUserReplyHelp": "Cihazdaki kişinin, teknisyenin başlattığı bir sohbette yanıt vermesine izin verir. Kapalıyken sohbetler tek yönlüdür.",
         "brandingTitle": "Assist markalaması",
         "brandingHelp": "Assist'te gösterilen metinler ve renkler. Devralmak için alanı boş bırakın. Logolar, bağlantılar ve özel stiller desteklenmez.",
         "brandingDisplayName": "Görünen ad",
@@ -1731,7 +1729,10 @@
     "restricting": {
       "line_one": "{{count}} cihazda kısıtlama olarak uygulanır",
       "line_other": "{{count}} cihazda kısıtlama olarak uygulanır",
-      "detail": "Bu cihazlara, cihazın kendi bildirdiği bilgilere göre eşleşen {{groups}} üzerinden ulaşır; bu yüzden burada ayarları yalnızca daha sıkı yapabilir: her cihaz bu ilkenin ve başka şekilde uygulanan ilkenin daha sıkı değerini alır."
+      "detail": "Bu cihazlara, cihazın kendi bildirdiği bilgilere göre eşleşen {{groups}} üzerinden ulaşır; bu yüzden burada ayarları yalnızca daha sıkı yapabilir: her cihaz bu ilkenin ve başka şekilde uygulanan ilkenin daha sıkı değerini alır.",
+      "peripheralDetail": "Bu cihazlara, üyesi oldukları ancak içinde çalıştırılmadıkları {{groups}} üzerinden ulaşır; bu yüzden orada yalnızca, başka şekilde aldıkları kural kadar en az sıkı olduğu cihaz sınıflarında uygulanır.",
+      "awaitingAdmission_one": "Bunlardan {{count}} tanesi henüz gruba kabul edilmedi; kabul edildiğinde bu cihaza tamamen uygulanır.",
+      "awaitingAdmission_other": "Bunlardan {{count}} tanesi henüz gruba kabul edilmedi; kabul edildiklerinde bu cihazlara tamamen uygulanır."
     },
     "copyPolicy": {
       "action": "Kopyala",

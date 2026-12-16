@@ -17,6 +17,11 @@ import { findOwnedDeviceGroupIds, findOwnedDeviceIds, findOwnedNotificationChann
 import { __setReviewedGroupsExecuteForTest } from '../executionGroupMembers';
 import { builtinStepTier, checkFleetFilterGroups, fleetBuiltinReferences, validateBuiltinStep, validateNoticesChannel, type FleetGroupChecks } from './validateBuiltins';
 
+// Reviewed groups run by default. These cases judge a reviewed group as a
+// refusal, as before; a case about reviewed groups running turns the switch on.
+beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
 const ORG = '11111111-1111-4111-8111-111111111111';
 const PARTNER = '22222222-2222-4222-8222-222222222222';
 const CHANNEL = '33333333-3333-4333-8333-333333333333';

@@ -4,7 +4,8 @@ import { readPriorMs } from '../db/lockTimeout';
 import { sqlTextArray, sqlValue } from '../db/sqlValues';
 import { pgErrorCode } from '../utils/pgErrors';
 import { PG_UUID_REGEX } from '../utils/uuid';
-import { devices, deviceCustomFieldValues, deviceHardware, deviceHardwareHealth, deviceNetwork, deviceMetrics, deviceSoftware, deviceGroups, deviceGroupMemberships, deviceWarranty, softwareInventory } from '../db/schema';
+import { devices, deviceCustomFieldValues, deviceHardware, deviceHardwareHealth, deviceNetwork, deviceSoftware, deviceGroups, deviceGroupMemberships, deviceWarranty, softwareInventory } from '../db/schema';
+import { isSampleColumn, latestSampleSelect } from './metricsStore';
 import type {
   FilterOperator,
   FilterCondition,
@@ -337,11 +338,16 @@ function getColumnForField(field: string): { table: 'devices' | 'hardware' | 'ne
  * prefix (Postgres ARE supports the non-capturing inner group), then drop only
  * whole trailing zero segments. numeric[] keeps long build numbers exact and
  * compares lexicographically after that normalization. No prefix yields NULL.
- * Trim the same whitespace as JS String.trim(), including tabs and Unicode.
+ * Trims as JS `trim()` does (`jsTrimSql`).
  */
 export function softwareVersionKeySql(expr: SQL<unknown>): SQL<unknown> {
+  return sql`string_to_array(regexp_replace(substring(${jsTrimSql(expr)} from '^[vV]?([0-9]+(?:\\.[0-9]+)*)'), '(\\.0+)+$', ''), '.')::numeric[]`;
+}
+
+/** `btrim` of the whitespace JS `String.prototype.trim()` removes, tabs and Unicode spaces included. */
+export function jsTrimSql(expr: SQL<unknown>): SQL<unknown> {
   const trimChars = sql.raw("'\u0009\u000A\u000B\u000C\u000D\u0020\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF'");
-  return sql`string_to_array(regexp_replace(substring(btrim(${expr}, ${trimChars}) from '^[vV]?([0-9]+(?:\\.[0-9]+)*)'), '(\\.0+)+$', ''), '.')::numeric[]`;
+  return sql`btrim(${expr}, ${trimChars})`;
 }
 
 export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
@@ -515,14 +521,11 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
     return sql`EXISTS (SELECT 1 FROM ${deviceNetwork} WHERE ${deviceNetwork.deviceId} = ${devices.id} AND ${applyOperator(sql`${col}`, operator, value)})`;
   }
   if (fieldInfo.table === 'metrics') {
-    const col = deviceMetrics[fieldInfo.column as keyof typeof deviceMetrics];
-    if (!col) {
+    if (!isSampleColumn(fieldInfo.column)) {
       throw new Error(`Unknown metrics field: ${fieldInfo.column}`);
     }
-    // device_metrics is time-series; filter on the latest sample per device.
-    // The (device_id, timestamp) PK makes the per-device lookup an index scan.
-    const latest = sql`(SELECT ${col} FROM ${deviceMetrics} WHERE ${deviceMetrics.deviceId} = ${devices.id} ORDER BY ${deviceMetrics.timestamp} DESC LIMIT 1)`;
-    return applyOperator(latest, operator, value);
+    // Samples are a time series: filter on the device's latest one.
+    return applyOperator(sql`(${latestSampleSelect(devices.id, [fieldInfo.column])})`, operator, value);
   }
   if (fieldInfo.table === 'groups') {
     // Membership test against device_group_memberships. group_id is a uuid
@@ -626,7 +629,11 @@ function pgEnumValuesForField(field: string): readonly string[] | undefined {
 // `FilterValue` really does carry live `Date`s here: `filterValueSchema` parses
 // a `between` range through `z.coerce.date()`, so the advanced filter builder's
 // date-range picker produces them on every `POST /devices/filters/preview`.
-function applyOperator(columnRef: SQL<unknown>, operator: FilterOperator, value: FilterValue): SQL<unknown> {
+//
+// Exported for the device list's network and manual asset branches
+// (services/deviceListQuery/classes.ts), which compare their own columns with
+// the same operator semantics.
+export function applyOperator(columnRef: SQL<unknown>, operator: FilterOperator, value: FilterValue): SQL<unknown> {
   switch (operator) {
     case 'equals':
       return sql`${columnRef} = ${sqlValue(value)}`;

@@ -307,6 +307,7 @@ export async function resolveSnapshotProviderConfig(snapshotDbId: string | null 
       systemStateManifest: backupSnapshots.systemStateManifest,
       isIncremental: backupSnapshots.isIncremental,
       storageIdentity: backupSnapshots.storageIdentity,
+      coverageKind: backupSnapshots.coverageKind,
       keyLayout: backupSnapshots.keyLayout,
     })
     .from(backupSnapshots)

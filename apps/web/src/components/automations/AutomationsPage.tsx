@@ -133,6 +133,7 @@ export default function AutomationsPage() {
   // the cancel route re-checks this on every request.
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
   const [automations, setAutomations] = useState<Automation[]>([]);
+  const targetGroupByAutomation = useRef<Map<string, string>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
@@ -170,6 +171,21 @@ export default function AutomationsPage() {
       }
       const data = await response.json();
       const rows = data.data ?? data.automations ?? [];
+      // The target lives in `conditions`; remember the single device group an
+      // automation targets so its run history can link to that group's review list.
+      // Partner-wide automations are skipped: their groups have no web review list yet.
+      const groups = new Map<string, string>();
+      if (Array.isArray(rows)) {
+        for (const row of rows) {
+          if (!isPlainRecord(row) || row.orgId === null) continue;
+          const id = asString(row.id);
+          const target = isPlainRecord(row.conditions) ? row.conditions : null;
+          if (id && target?.type === 'groups' && Array.isArray(target.groupIds) && target.groupIds.length === 1 && typeof target.groupIds[0] === 'string') {
+            groups.set(id, target.groupIds[0]);
+          }
+        }
+      }
+      targetGroupByAutomation.current = groups;
       // Monitor-managed automations (#5287) are compiled artifacts of their
       // monitor, not Jobs an operator manages here — hide them from the list.
       // (Non-monitor-managed automations still show, including agent-managed
@@ -469,6 +485,7 @@ export default function AutomationsPage() {
           automationName={selectedAutomation.name}
           permissions={permissions}
           canManagePartnerWide={canManagePartnerWide}
+          reviewGroupIdForRun={() => targetGroupByAutomation.current.get(selectedAutomation.id) ?? null}
         />
       )}
     </div>

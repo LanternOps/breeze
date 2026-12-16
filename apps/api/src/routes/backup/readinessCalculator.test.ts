@@ -12,7 +12,7 @@ vi.mock('../../services/bareMetalReadinessEvidence', () => ({
 }));
 
 import { recomputeRecoveryReadinessForDevice } from './readinessCalculator';
-import { addBackupVerification, backupVerifications, verificationOrgById } from './store';
+import { addBackupVerification, backupJobs, jobOrgById, backupVerifications, verificationOrgById } from './store';
 import { verificationStuckAfterMs } from './verificationTimeout';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -20,6 +20,33 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 describe('recomputeRecoveryReadinessForDevice — restore-proof scoring (#3970)', () => {
   beforeEach(() => {
     publishEventMock.mockClear();
+  });
+
+  it('keeps a manual checkpoint pass limited to the listed files', async () => {
+    const orgId = 'seed-org', deviceId = 'seed-device', jobId = 'seed-job';
+    const at = new Date().toISOString();
+    backupJobs.push({
+      id: jobId, deviceId, type: 'scheduled', configId: 'cfg', snapshotId: 'snap',
+      status: 'checkpointed' as typeof backupJobs[number]['status'], createdAt: at, updatedAt: at, completedAt: at,
+    });
+    jobOrgById.set(jobId, orgId);
+    try {
+      const verification = addBackupVerification({
+        orgId, deviceId, backupJobId: jobId, snapshotId: 'snap', verificationType: 'test_restore',
+        status: 'passed', startedAt: at, completedAt: at, filesVerified: 5, filesFailed: 0, details: {},
+      }, orgId);
+      try {
+        const score = await recomputeRecoveryReadinessForDevice(orgId, deviceId);
+        expect(score.readinessScore).toBe(0);
+        expect(score.estimatedRpoMinutes).toBeNull();
+      } finally {
+        backupVerifications.splice(backupVerifications.indexOf(verification), 1);
+        verificationOrgById.delete(verification.id);
+      }
+    } finally {
+      backupJobs.pop();
+      jobOrgById.delete(jobId);
+    }
   });
 
   /**

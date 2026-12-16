@@ -139,6 +139,16 @@ vi.mock('../../services/deviceListQuery/run', () => ({
   })),
 }));
 
+// #13852 W3a1: POST /devices/query/targets is answered by its own router.
+vi.mock('../../services/deviceListQuery/targets', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../services/deviceListQuery/targets')>(),
+  resolveMatchingTargets: vi.fn(async () => ({ eligibleIds: [], deviceReportedFields: ['targets-handler'] })),
+}));
+vi.mock('../../services/deviceListQuery/export', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../services/deviceListQuery/export')>(),
+  runDeviceListExport: vi.fn(async () => ({ kind: 'csv', csv: 'export-handler', rowCount: 0 })),
+}));
+
 import { deviceRoutes } from './index';
 import { db } from '../../db';
 
@@ -249,6 +259,31 @@ describe('bulk-lifecycle routes mount order (#2787)', () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ evaluatedAt: 'query-handler' });
+  });
+
+  // #13852 W3a1: nor may `query/targets`.
+  it('POST /devices/query/targets reaches the targets handler, not core', async () => {
+    rigDeviceLookup([]);
+    const res = await app.request('/devices/query/targets', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: { scope: {}, class: 'agent', page: 1, pageSize: 50 }, action: 'reboot' }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ deviceReportedFields: ['targets-handler'] });
+  });
+
+  it('POST /devices/query/export reaches the export handler, not core', async () => {
+    rigDeviceLookup([]);
+    const res = await app.request('/devices/query/export', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: { scope: {}, class: 'agent', page: 1, pageSize: 50 }, columns: ['hostname'] }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('export-handler');
   });
 
   it('a no-credentials request is still rejected (401) through the assembled routes', async () => {

@@ -4,6 +4,10 @@ import '@/lib/i18n';
 
 vi.mock('../../components/shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/downloadBlob', () => ({ downloadBlob: vi.fn() }));
+// The current table: the shared device list is off (PatchComplianceView.list.test.tsx covers it on).
+vi.mock('../devices/list/useDeviceListPreview', () => ({
+  useDeviceListPreview: () => ({ available: false, settled: true }),
+}));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../../stores/orgStore', () => {
   const read = () => ({ organizations: [{ id: 'org-1', name: 'Acme Corp' }], currentOrgId: 'org-1' });

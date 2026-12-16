@@ -39,6 +39,39 @@ export class DevicesPage extends BasePage {
   moveSiteSelect = () => this.page.getByTestId('change-site-bulk-select');
   moveSiteSubmit = () => this.page.getByTestId('change-site-submit');
 
+  // The new list (the default since #13852 W3a4; testId `devices-list-v2`; shared core in components/shared/list).
+  listTable = () => this.page.getByTestId('devices-list-v2-table');
+  listRows = () => this.page.locator('[data-testid^="devices-list-v2-table-row-"]');
+  listSearch = () => this.page.getByTestId('device-filter-search');
+  listOfflineChip = () => this.page.getByTestId('quick-add-offline');
+  listSort = (column: string) => this.page.getByTestId(`devices-list-v2-table-sort-${column}`);
+  listPagerNext = () => this.page.getByTestId('devices-list-v2-pager-next');
+  listPagerSize = () => this.page.getByTestId('devices-list-v2-pager-size');
+  listPagerRange = () => this.page.getByTestId('devices-list-v2-pager-range');
+  listSelectPage = () => this.page.getByTestId('devices-list-v2-table-select-page');
+  listSelectAllMatching = () => this.page.getByTestId('devices-list-v2-select-all-matching');
+  listBulkBar = () => this.page.getByTestId('devices-list-v2-bulk');
+  listBulkCount = () => this.page.getByTestId('devices-list-v2-bulk-count');
+  listBulkMore = () => this.page.getByTestId('devices-list-v2-bulk-more');
+  listBulkAction = (id: string) => this.page.getByTestId(`devices-list-v2-bulk-action-${id}`);
+
+  /**
+   * A bulk action's control, opening the "More" menu first when the bar keeps it there (the bar
+   * shows the first three actions inline). The menu is portalled to <body>, so the locator is page-wide.
+   */
+  async listBulkActionControl(id: string) {
+    const action = this.listBulkAction(id);
+    if (!(await action.isVisible())) await this.listBulkMore().click();
+    await action.waitFor();
+    return action;
+  }
+
+  /** Why a bulk action is disabled: its `title` when inline, the description under its label in the menu. */
+  async listBulkActionReason(id: string): Promise<string> {
+    const action = await this.listBulkActionControl(id);
+    return (await action.getAttribute('title')) ?? (await action.textContent()) ?? '';
+  }
+
   /** `{shown, total}` parsed from "{shown} of {total} device(s)". */
   async countParts(): Promise<{ shown: number; total: number }> {
     const text = (await this.countLine().textContent()) ?? '';
@@ -47,8 +80,25 @@ export class DevicesPage extends BasePage {
     return { shown: parseInt(m[1]!.replace(/,/g, ''), 10), total: parseInt(m[2]!.replace(/,/g, ''), 10) };
   }
 
-  async gotoAgents() {
-    await this.page.goto('/devices#deviceClass=agent');
+  /** One row of the new list, by device id. */
+  listRow = (id: string) => this.page.getByTestId(`devices-list-v2-table-row-agent:${id}`);
+
+  /** Total parsed from the pager range ("{from}–{to} of {total}"); throws when the pager shows no range. */
+  async listTotal(): Promise<number> {
+    const text = (await this.listPagerRange().textContent()) ?? '';
+    const m = /of\s+(\d[\d,.\s]*\d|\d)\s*$/.exec(text.trim());
+    if (!m) throw new Error(`devices-list-v2-pager-range text not parseable: "${text}"`);
+    return parseInt(m[1]!.replace(/[^\d]/g, ''), 10);
+  }
+
+  // The old list stays reachable for one release at `#list=classic` (#13852 W3a4); W3b removes it.
+  async gotoClassicAgents() {
+    await this.page.goto('/devices#list=classic&deviceClass=agent');
+    await waitForAppReady(this.page, 'devices-heading');
+  }
+
+  async gotoClassic() {
+    await this.page.goto('/devices#list=classic');
     await waitForAppReady(this.page, 'devices-heading');
   }
 

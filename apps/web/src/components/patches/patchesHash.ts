@@ -5,11 +5,20 @@
 // Tabs: compliance (default, empty hash), patches (`#patches/<patchId>` opens
 // the details drawer), rings, jobs, vendor-updates. `#compliance&status=failed` and
 // `#status=failed` mean the same thing: the compliance tab is the default.
-// `state` and `lane` filter the Vendor updates tab (#11074).
+// `state` and `lane` are a link into the Vendor updates tab (#11074); the tab
+// turns them into its device list's own filter (`vendor.filters`).
 // Built on the shared parser/writer in lib/hashParams.ts; writers preserve keys
 // they don't own and parsers ignore unknown keys and invalid values.
 import { OEM_DISPLAY_STATES, OEM_LANES, type OemDisplayState, type OemLane } from '@breeze/shared';
+import type { FilterConditionGroup } from '@breeze/shared';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
+import { encodeListFilter, parseListHash } from '../shared/list/useListHashState';
+
+/** Prefix of the compliance device list's hash keys (`devices.filters`, `devices.sort`, …). */
+export const COMPLIANCE_LIST_HASH_PREFIX = 'devices';
+
+/** Prefix of the Vendor updates device list's hash keys (`vendor.filters`, …): its own, so the tabs never share a filter. */
+export const VENDOR_UPDATES_LIST_HASH_PREFIX = 'vendor';
 
 export const PATCHES_TABS = ['rings', 'patches', 'compliance', 'jobs', 'vendor-updates'] as const;
 export type PatchesTab = (typeof PATCHES_TABS)[number];
@@ -32,8 +41,6 @@ export type ComplianceStatusSelection = ComplianceStatusFilter | 'all';
 
 export const VENDOR_UPDATE_STATES = OEM_DISPLAY_STATES;
 export type VendorUpdateState = OemDisplayState;
-export type VendorUpdateStateSelection = VendorUpdateState | 'all';
-export type VendorUpdateLaneSelection = OemLane | 'all';
 
 export interface PatchesHashState {
   tab: PatchesTab | null;
@@ -68,18 +75,50 @@ export function parsePatchesHash(hash: string): PatchesHashState {
 }
 
 /**
+ * The compliance list's filter when it means the same in every organization:
+ * only conditions on patch state. One that names a site, a group or an
+ * organization, or any other field, is not kept.
+ */
+function orgAgnosticListFilter(hash: string): FilterConditionGroup | null {
+  const { filter } = parseListHash(hash, { hashPrefix: COMPLIANCE_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS });
+  if (!filter) return null;
+  const kept = filter.conditions.every(
+    (condition) =>
+      !('conditions' in condition) &&
+      (condition.field.startsWith('patch.') || condition.field === 'system.rebootRequired'),
+  );
+  return kept ? filter : null;
+}
+
+/** The Vendor updates list's filter when it names only the projection's fields (fixed vocabularies and dates). */
+function orgAgnosticVendorListFilter(hash: string): FilterConditionGroup | null {
+  const { filter } = parseListHash(hash, { hashPrefix: VENDOR_UPDATES_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS });
+  if (!filter) return null;
+  const kept = filter.conditions.every(
+    (condition) => !('conditions' in condition) && condition.field.startsWith('oemUpdate.'),
+  );
+  return kept ? filter : null;
+}
+
+/**
  * The part of a Patches hash that survives a header org switch (#10083), with
  * no leading `#`, or null when there is nothing to keep. Rebuilt from an
- * allow-list rather than trimmed: the tab, the compliance status filter and the
+ * allow-list rather than trimmed: the tab, the compliance status filter (or the
+ * device list's filter when it names only patch state) and the
  * Vendor updates filters (fixed vocabularies) mean the same thing in every org; the
  * `/<selection>` slot (a patch id from the details drawer) and any key this page
  * does not own are dropped, because they name things in the org being left.
  */
 export function orgAgnosticPatchesHash(hash: string): string | null {
   const { tab, status, vendorState, vendorLane } = parsePatchesHash(hash);
+  const listFilter = tab === null || tab === 'compliance' ? orgAgnosticListFilter(hash) : null;
+  if (listFilter) return `compliance&${COMPLIANCE_LIST_HASH_PREFIX}.filters=${encodeListFilter(listFilter)}`;
   const keptTab = tab ?? (status ? 'compliance' : null);
   if (!keptTab) return null;
   if (keptTab === 'vendor-updates') {
+    const vendorFilter = orgAgnosticVendorListFilter(hash);
+    if (vendorFilter) return `${keptTab}&${VENDOR_UPDATES_LIST_HASH_PREFIX}.filters=${encodeListFilter(vendorFilter)}`;
+    // A link not adopted yet (the tab adopts it when it opens).
     return [keptTab, ...(vendorState ? [`state=${vendorState}`] : []), ...(vendorLane ? [`lane=${vendorLane}`] : [])].join('&');
   }
   // The status is a compliance-tab filter; on any other tab it means nothing.
@@ -98,15 +137,4 @@ export function mergePatchesHash(currentHash: string, patch: { status: Complianc
     { status: patch.status === 'all' ? null : [patch.status] },
     PATCHES_TABS,
   );
-}
-
-/** Rewrite only the Vendor updates filters named (`all` removes one) and keep everything else. */
-export function mergeVendorUpdatesHash(
-  currentHash: string,
-  patch: { state?: VendorUpdateStateSelection; lane?: VendorUpdateLaneSelection },
-): string {
-  const owned: Record<string, string[] | null> = {};
-  if (patch.state) owned.state = patch.state === 'all' ? null : [patch.state];
-  if (patch.lane) owned.lane = patch.lane === 'all' ? null : [patch.lane];
-  return writeHashKeys(currentHash, owned, PATCHES_TABS);
 }

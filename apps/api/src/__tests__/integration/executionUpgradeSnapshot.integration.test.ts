@@ -10,6 +10,33 @@
  * running, no resolved set, refusal or warning may change, and admissions
  * change nothing.
  *
+ * Reviewed groups run by default since #13824 A3a. The first test turns them
+ * off (the test switch) and holds every answer to FIXTURE. The second runs
+ * with the default and holds every answer to FIXTURE with SWITCH_ON_DELTA
+ * applied: exactly the answers switch-on changes, each of them about a
+ * reviewed group (gHost, gRefHost, pgHost) or a device a reviewed group's
+ * admission reaches; no answer about an ordinary group changes. To re-record
+ * the delta: RECORD_SWITCH_ON_DELTA=1 UPGRADE_SNAPSHOT_OUT=<path>.
+ *
+ * Execution-gated config-policy features (software policies, maintenance
+ * windows: the gated.* answers) read stored groups before A3a and execution
+ * groups since, so their answers move whatever the switch: GATED_RULE_DELTA
+ * holds those, and both tests apply it before comparing.
+ *
+ * The remaining readers (#13950, the `A3c.*` answers: endpoint messages, an
+ * AI agent's group scope, the heartbeat's PAM and helper, monitors, the
+ * software remediate preview) read a group's execution members since A3c, so
+ * their answers move whatever the switch: READER_RULE_DELTA holds those, and
+ * both tests apply it. Each changed answer is about a reviewed group or a
+ * device a reviewed group holds or admitted; a remediate preview is its
+ * policy's coverage.
+ *
+ * Peripheral rules and alert-started automations (#14050, the `A3d.*`
+ * answers) follow the same rule since A3d, whatever the switch:
+ * A3D_RULE_DELTA holds those, and both tests apply it. Detection
+ * (`A3d.alertDetection:*`) does not change, and no answer about an ordinary
+ * group changes.
+ *
  * Answers name the seeded devices, groups and policies, never ids, and sets
  * are sorted, so the fixture is stable across runs. To re-record (only on the
  * code before the move): RECORD_UPGRADE_SNAPSHOT=1 UPGRADE_SNAPSHOT_OUT=<path>.
@@ -24,7 +51,7 @@ import { processAtScanTime } from './scheduleClock';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { queueAdds } = vi.hoisted(() => ({
   queueAdds: [] as Array<{ name: string; data: Record<string, unknown> }>,
@@ -53,34 +80,57 @@ vi.mock('../../services/eventBus', async (importOriginal) => ({
 
 import { runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
+  alertRules,
+  alertTemplates,
+  alerts,
+  automations,
   automationRuns,
   backupConfigs,
   configPolicyAssignments,
   configPolicyAutomations,
   configPolicyBackupSettings,
   configPolicyFeatureLinks,
+  configPolicyMaintenanceSettings,
   configPolicyPatchSettings,
   configurationPolicies,
   devices,
   patchPolicies,
+  softwarePolicies,
+  configPolicyMonitors,
+  monitorDefinitions,
+  softwareComplianceStatus,
+  peripheralPolicies,
 } from '../../db/schema';
 import { __testOnly, resolveDeviceIdsForAssignment } from '../../jobs/automationWorker';
 import { resolveRingDeviceIdsWithWarnings } from '../../routes/updateRingsHelpers';
 import { resolveAutomationTargetsDetailed } from '../../services/automationRuntime';
 import { resolveAssignmentDevices } from '../../services/configPolicyAssignmentDevices';
 import { resolveDeploymentTargetsWithWarnings } from '../../services/deploymentTargetResolver';
-import { reviewedGroupsExecute } from '../../services/executionGroupMembers';
+import { __setReviewedGroupsExecuteForTest, reviewedGroupsExecute } from '../../services/executionGroupMembers';
 import { resetRefusedExecutionGroupAuditThrottle, type RefusedExecutionGroup } from '../../services/executionTargetGating';
 import {
   resolveAllBackupAssignedDevices,
-  resolveAssignmentDeviceIds,
+  resolveAssignmentDeviceIdsForProtection,
   resolveAutomationAssignmentForDevice,
+  resolveMaintenanceConfigForDevice,
   resolvePatchPolicyWinnersForDevices,
+  resolveSoftwarePolicyCoverage,
+  resolveSoftwarePolicyWinnerForDevice,
 } from '../../services/featureConfigResolver';
 import { resolveFleetFilterOnce } from '../../services/flows/builtins/fleetTargets';
 import { GROUP_CHECK_DOCUMENT_BUDGET_MS, judgeFleetFilterGroups } from '../../services/flows/fleetFilterGroupGate';
 import { withOwnedDeviceGroupReads } from '../../services/flows/ownedReferences';
 import { resolveScriptRunTargets } from '../../services/scriptRunTargets';
+import { buildPamConfigUpdate } from '../../routes/agents/helpers';
+import { resolveTargetsDetailed } from '../../routes/endpointMessages/resolveTargets';
+import { agentRunMatchesResourceScope } from '../../services/aiAgents/runResourceScope';
+import { loadDeviceHierarchy } from '../../services/deviceHierarchy';
+import { loadDevicePolicySet, withPolicySet } from '../../services/devicePolicySet';
+import { resolveDeviceHelperSettings } from '../../services/helperSettings';
+import { resolveMonitorsForDevice } from '../../services/monitors/monitorResolver';
+import { queryRemediationPreview } from '../../services/softwarePolicyRemediationPreview';
+import { loadAndResolveEffectivePeripheralPolicySet } from '../../services/peripheralEffectivePolicy';
+import { getApplicableRules } from '../../services/alertService';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -322,7 +372,143 @@ async function seed() {
   await backupPolicy('backupSite', 'device_group', groups.gSite);
   await backupPolicy('backupStatic', 'device_group', groups.gStatic);
 
-  return { partner, orgA, orgB, devices: d, groups, orgGroupIds, pg, everyGroup, automationPolicies, rings, admissionCount: admissions.length };
+  // Software policies (execution-gated: they install and remove software), one config policy each.
+  const softwarePolicy = async (symbol: string, ownedBy: 'org' | 'partner', level: Level, targetId: string) => {
+    const [sp] = await db.insert(softwarePolicies)
+      .values({ ...owner(ownedBy), name: `snapshot-${symbol}`, mode: 'audit', rules: { software: [] } })
+      .returning({ id: softwarePolicies.id });
+    name(sp!.id, symbol);
+    const [policy] = await db.insert(configurationPolicies)
+      .values({ ...owner(ownedBy), name: `snapshot-cp-${symbol}`, status: 'active' })
+      .returning({ id: configurationPolicies.id });
+    name(policy!.id, `cp:${symbol}`);
+    await db.insert(configPolicyFeatureLinks).values({ configPolicyId: policy!.id, featureType: 'software_policy', featurePolicyId: sp!.id });
+    await db.insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level, targetId, priority: priority++ });
+    return sp!.id;
+  };
+  const softwarePolicyIds = [
+    await softwarePolicy('swOrgA', 'org', 'organization', orgA),
+    await softwarePolicy('swHost', 'org', 'device_group', groups.gHost),
+    await softwarePolicy('swRefHost', 'org', 'device_group', groups.gRefHost),
+    await softwarePolicy('swSite', 'org', 'device_group', groups.gSite),
+    await softwarePolicy('swStatic', 'org', 'device_group', groups.gStatic),
+    await softwarePolicy('swPgHost', 'partner', 'device_group', pg.pgHost),
+  ];
+
+  // Config-policy maintenance windows (execution-gated: they suppress alerting).
+  const maintenancePolicy = async (symbol: string, level: Level, targetId: string) => {
+    const [policy] = await db.insert(configurationPolicies)
+      .values({ orgId: orgA, name: `snapshot-${symbol}`, status: 'active' })
+      .returning({ id: configurationPolicies.id });
+    const [link] = await db.insert(configPolicyFeatureLinks)
+      .values({ configPolicyId: policy!.id, featureType: 'maintenance' })
+      .returning({ id: configPolicyFeatureLinks.id });
+    const [settings] = await db.insert(configPolicyMaintenanceSettings)
+      .values({ featureLinkId: link!.id, recurrence: 'daily', durationHours: 2 })
+      .returning({ id: configPolicyMaintenanceSettings.id });
+    name(settings!.id, symbol);
+    await db.insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level, targetId, priority: priority++ });
+  };
+  await maintenancePolicy('maintOrgA', 'organization', orgA);
+  await maintenancePolicy('maintHost', 'device_group', groups.gHost);
+  await maintenancePolicy('maintSite', 'device_group', groups.gSite);
+
+  // #13950: the remaining readers. Heartbeat-delivered execution-gated features
+  // (PAM, helper) on the organization and the reviewed group; a monitor that
+  // runs a script and one that only detects, attached on the organization, the
+  // ordinary site group and the reviewed group; a compliance row with an
+  // unauthorized title on every device under every software policy.
+  const [monScript] = await db.insert(monitorDefinitions).values({
+    orgId: orgA, name: 'snapshot-monScript', kind: 'script', severity: 'medium',
+    condition: { scriptId: randomUUID(), intervalMinutes: 5, timeoutSeconds: 60, breachOnNonZeroExit: true },
+  }).returning({ id: monitorDefinitions.id });
+  const [monDetect] = await db.insert(monitorDefinitions).values({
+    orgId: orgA, name: 'snapshot-monDetect', kind: 'cpu', severity: 'medium', condition: { threshold: 90, durationMinutes: 5 },
+  }).returning({ id: monitorDefinitions.id });
+  const monitors = { script: monScript!.id, detect: monDetect!.id };
+  const remainingPolicy = async (symbol: string, level: Level, targetId: string, gated: boolean | null) => {
+    const [policy] = await db.insert(configurationPolicies)
+      .values({ orgId: orgA, name: `snapshot-${symbol}`, status: 'active' })
+      .returning({ id: configurationPolicies.id });
+    name(policy!.id, symbol);
+    if (gated !== null) {
+      await db.insert(configPolicyFeatureLinks).values({ configPolicyId: policy!.id, featureType: 'pam', inlineSettings: { uacInterceptionEnabled: gated } });
+      await db.insert(configPolicyFeatureLinks).values({ configPolicyId: policy!.id, featureType: 'helper', inlineSettings: { enabled: gated } });
+    }
+    const [link] = await db.insert(configPolicyFeatureLinks)
+      .values({ configPolicyId: policy!.id, featureType: 'monitors' })
+      .returning({ id: configPolicyFeatureLinks.id });
+    for (const monitorId of Object.values(monitors)) await db.insert(configPolicyMonitors).values({ featureLinkId: link!.id, monitorId });
+    await db.insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level, targetId, priority: priority++ });
+  };
+  await remainingPolicy('remOrgA', 'organization', orgA, false);
+  await remainingPolicy('remSite', 'device_group', groups.gSite, null);
+  await remainingPolicy('remHost', 'device_group', groups.gHost, true);
+  for (const softwarePolicyId of softwarePolicyIds) {
+    for (const deviceId of Object.values(d)) {
+      await db.insert(softwareComplianceStatus).values({
+        deviceId, policyId: softwarePolicyId, status: 'violation', lastChecked: new Date(),
+        violations: [{ type: 'unauthorized', severity: 'medium', detectedAt: new Date().toISOString(), software: { name: 'Snapshot Tool', version: '1' } }],
+      });
+    }
+  }
+
+  // #14050: peripheral rules on the organization, the partner, ordinary, reviewed and
+  // referencing groups, and a peripheral_control link through the reviewed group; alert
+  // rules on every org group and on the organization, with one standalone automation
+  // started by their alerts.
+  const peripheral = async (symbol: string, ownedBy: 'org' | 'partner', deviceClass: 'storage' | 'all_usb' | 'bluetooth' | 'thunderbolt',
+    action: 'block' | 'allow', target: { type: 'organization' } | { type: 'group'; groupId: string }) => {
+    const [row] = await db.insert(peripheralPolicies).values({
+      ...owner(ownedBy), name: `snapshot-${symbol}`, deviceClass, action, targetType: target.type,
+      targetIds: target.type === 'group' ? { groupIds: [target.groupId] } : {}, exceptions: [],
+    }).returning({ id: peripheralPolicies.id });
+    return name(row!.id, symbol);
+  };
+  await peripheral('periphOrgStorageBlock', 'org', 'storage', 'block', { type: 'organization' });
+  await peripheral('periphPartnerStorageBlock', 'partner', 'storage', 'block', { type: 'organization' });
+  await peripheral('periphHostStorageAllow', 'org', 'storage', 'allow', { type: 'group', groupId: groups.gHost });
+  await peripheral('periphPgHostStorageAllow', 'partner', 'storage', 'allow', { type: 'group', groupId: pg.pgHost });
+  await peripheral('periphOrgBtBlock', 'org', 'bluetooth', 'block', { type: 'organization' });
+  await peripheral('periphRefHostBtAllow', 'org', 'bluetooth', 'allow', { type: 'group', groupId: groups.gRefHost });
+  await peripheral('periphOrgTbBlock', 'org', 'thunderbolt', 'block', { type: 'organization' });
+  await peripheral('periphStaticTbAllow', 'org', 'thunderbolt', 'allow', { type: 'group', groupId: groups.gStatic });
+  await peripheral('periphSiteTbBlock', 'org', 'thunderbolt', 'block', { type: 'group', groupId: groups.gSite });
+  const linkedUsbBlock = await peripheral('periphLinkedUsbBlock', 'org', 'all_usb', 'block', { type: 'organization' });
+  const linkedUsbAllow = await peripheral('periphLinkedUsbAllow', 'org', 'all_usb', 'allow', { type: 'organization' });
+  for (const [symbol, level, targetId, peripheralPolicyId] of [
+    ['periphLinkOrgA', 'organization', orgA, linkedUsbBlock],
+    ['periphLinkHost', 'device_group', groups.gHost, linkedUsbAllow],
+  ] as const) {
+    const [policy] = await db.insert(configurationPolicies)
+      .values({ orgId: orgA, name: `snapshot-${symbol}`, status: 'active' })
+      .returning({ id: configurationPolicies.id });
+    name(policy!.id, symbol);
+    await db.insert(configPolicyFeatureLinks).values({ configPolicyId: policy!.id, featureType: 'peripheral_control', featurePolicyId: peripheralPolicyId });
+    await db.insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level, targetId, priority: priority++ });
+  }
+
+  const [alertTemplate] = await db.insert(alertTemplates).values({
+    orgId: orgA, name: 'snapshot-alert-template', conditions: {}, severity: 'high', titleTemplate: 'High', messageTemplate: 'High',
+  }).returning({ id: alertTemplates.id });
+  const alertRuleIds: Record<string, string> = {};
+  for (const [symbol, targetType, targetId] of [
+    ...Object.entries(groups).map(([groupSymbol, groupId]) => [`alertRule:${groupSymbol}`, 'group', groupId] as const),
+    ['alertRule:orgA', 'org', orgA] as const,
+  ]) {
+    const [rule] = await db.insert(alertRules).values({ orgId: orgA, templateId: alertTemplate!.id, name: `snapshot-${symbol}`, targetType, targetId })
+      .returning({ id: alertRules.id });
+    alertRuleIds[symbol] = name(rule!.id, symbol);
+  }
+  const [alertAutomation] = await db.insert(automations).values({
+    orgId: orgA, name: 'snapshot-alert-automation', enabled: true, trigger: { type: 'event', eventType: 'alert.triggered' },
+    conditions: {}, actions: [{ type: 'execute_command', command: 'snapshot' }], onFailure: 'stop',
+  }).returning({ id: automations.id });
+
+  return {
+    partner, orgA, orgB, devices: d, groups, orgGroupIds, pg, everyGroup, automationPolicies, rings, softwarePolicyIds, monitors,
+    admissionCount: admissions.length, alertRuleIds, alertAutomationId: alertAutomation!.id,
+  };
 }
 
 type Seeded = Awaited<ReturnType<typeof seed>>;
@@ -503,7 +689,7 @@ async function answerEverything(f: Seeded): Promise<Record<string, unknown>> {
 
   // Protective reads: stored members whatever the verdict.
   for (const [symbol, groupId] of Object.entries(f.everyGroup)) {
-    out[`protective.assignmentDeviceIds:${symbol}`] = set(await asSystem(() => resolveAssignmentDeviceIds('device_group', groupId)));
+    out[`protective.assignmentDeviceIds:${symbol}`] = set(await asSystem(() => resolveAssignmentDeviceIdsForProtection('device_group', groupId)));
   }
   const patchWinners = await asSystem(() => resolvePatchPolicyWinnersForDevices(deviceIds));
   out['protective.patchWinners'] = Object.fromEntries(deviceIds.map((id) => {
@@ -514,6 +700,123 @@ async function answerEverything(f: Seeded): Promise<Record<string, unknown>> {
   out['protective.backupAssigned'] = Object.fromEntries(backups
     .map((row) => [sym(row.deviceId) as string, sym({ link: row.featureLinkId, config: row.configId })] as const)
     .sort(([a], [b]) => a.localeCompare(b)));
+
+  // Execution-gated config-policy features: software policy device sets and winners, maintenance winners.
+  for (const softwarePolicyId of f.softwarePolicyIds) {
+    const coverage = await asSystem(() => resolveSoftwarePolicyCoverage(softwarePolicyId));
+    out[`gated.softwareCoverage:${sym(softwarePolicyId)}`] = {
+      candidates: set(coverage.candidateDeviceIds), appliesTo: set(coverage.appliesToDeviceIds),
+    };
+  }
+  const softwareWinners: Record<string, unknown> = {};
+  const maintenanceWinners: Record<string, unknown> = {};
+  for (const deviceId of [...deviceIds].sort((a, b) => String(sym(a)).localeCompare(String(sym(b))))) {
+    const software = await asSystem(() => resolveSoftwarePolicyWinnerForDevice(deviceId));
+    softwareWinners[sym(deviceId) as string] = software ? sym({ policy: software.featurePolicyId, level: software.assignmentLevel }) : null;
+    const maintenance = await asSystem(() => resolveMaintenanceConfigForDevice(deviceId));
+    maintenanceWinners[sym(deviceId) as string] = maintenance ? sym(maintenance.id) : null;
+  }
+  out['gated.softwareWinners'] = softwareWinners;
+  out['gated.maintenanceWinners'] = maintenanceWinners;
+  Object.assign(out, await answerRemainingReaders(f, orgADevices));
+  Object.assign(out, await answerPeripheralAndAlertAutomations(f, deviceIds, orgADevices));
+  return out;
+}
+
+/**
+ * #14050: each device's peripheral rule per class; per alert rule, the devices
+ * detection raises its alert for (stored members, unchanged) and those a
+ * standalone automation started by that alert acts on.
+ */
+async function answerPeripheralAndAlertAutomations(f: Seeded, deviceIds: string[], orgADevices: string[]): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  const bySymbol = (ids: string[]) => [...ids].sort((a, b) => String(sym(a)).localeCompare(String(sym(b))));
+  const peripheral: Record<string, unknown> = {};
+  for (const deviceId of bySymbol(deviceIds)) {
+    const resolved = await loadAndResolveEffectivePeripheralPolicySet(deviceId);
+    peripheral[sym(deviceId) as string] = Object.fromEntries(['all_usb', 'bluetooth', 'storage', 'thunderbolt']
+      .map((c) => [c, sym(resolved?.effectivePolicies.find((p) => p.effectiveClass === c)?.policyId ?? null)]));
+  }
+  out['A3d.peripheral'] = peripheral;
+
+  // Alerts only where detection raises them: the devices whose applicable rules include the rule.
+  const detects = new Map<string, Set<string>>();
+  for (const deviceId of orgADevices) {
+    detects.set(deviceId, new Set((await asSystem(() => getApplicableRules(deviceId))).map((applicable) => applicable.rule.id)));
+  }
+  for (const [symbol, ruleId] of Object.entries(f.alertRuleIds)) {
+    const detected = bySymbol(orgADevices).filter((deviceId) => detects.get(deviceId)!.has(ruleId));
+    out[`A3d.alertDetection:${symbol.slice('alertRule:'.length)}`] = set(detected);
+    const acting: string[] = [];
+    for (const deviceId of detected) {
+      const [alert] = await getTestDb().insert(alerts).values({
+        ruleId, deviceId, orgId: f.orgA, severity: 'high', title: 'High', message: 'High', status: 'active',
+      }).returning({ id: alerts.id });
+      const result = await runOutsideDbContext(() => __testOnly.processTriggerEvent({
+        type: 'trigger-event', automationId: f.alertAutomationId, eventType: 'alert.triggered', eventId: randomUUID(),
+        eventOrgId: f.orgA, eventTimestamp: new Date().toISOString(), eventPayload: { deviceId, alertId: alert!.id, severity: 'high' },
+      })) as { runId?: string };
+      if (result.runId) acting.push(deviceId);
+    }
+    out[`A3d.alertAutomation:${symbol.slice('alertRule:'.length)}`] = set(acting);
+  }
+  return out;
+}
+
+/** #13950: the remaining readers of a group's members, per group or per device. */
+async function answerRemainingReaders(f: Seeded, orgADevices: string[]): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  const inOrg = <T>(fn: () => Promise<T>) => runOutsideDbContext(() => withDbAccessContext(orgContext(f.orgA), fn));
+  const byDevice = async (fn: (deviceId: string) => Promise<unknown>) => {
+    const answers: Record<string, unknown> = {};
+    for (const deviceId of [...orgADevices].sort((a, b) => String(sym(a)).localeCompare(String(sym(b))))) {
+      answers[sym(deviceId) as string] = await fn(deviceId);
+    }
+    return answers;
+  };
+  const orgGroups = Object.entries(f.groups);
+
+  // Endpoint messages sent to each org group.
+  const messageAuth = { scope: 'organization' as const, orgId: f.orgA, accessibleOrgIds: [f.orgA], canAccessOrg: (id: string) => id === f.orgA };
+  for (const [symbol, groupId] of orgGroups) {
+    const r = await inOrg(() => resolveTargetsDetailed(messageAuth, { deviceGroupIds: [groupId] }));
+    out[`A3c.messages:${symbol}`] = set(r.groups.flatMap((g) => g.deviceIds));
+  }
+  // An AI agent scoped to each org group: the devices a run may act on.
+  for (const [symbol, groupId] of orgGroups) {
+    out[`A3c.agentScope:${symbol}`] = set((await Promise.all(orgADevices.map(async (id) =>
+      ((await agentRunMatchesResourceScope({ deviceGroupIds: [groupId] } as never, f.orgA, id)) ? [id] : [])))).flat());
+  }
+  // Heartbeat PAM and helper: from the beat's policy set and without one.
+  const beatOpts = (deviceId: string) => inOrg(async () => {
+    const hierarchy = await loadDeviceHierarchy(deviceId);
+    return hierarchy ? withPolicySet(await loadDevicePolicySet(hierarchy), hierarchy) : undefined;
+  });
+  out['A3c.heartbeat.pam.set'] = await byDevice(async (id) => {
+    const opts = await beatOpts(id);
+    return (await inOrg(() => buildPamConfigUpdate(id, { ...opts, orgId: f.orgA, skipCacheWrite: true }))).uacInterceptionEnabled;
+  });
+  out['A3c.heartbeat.pam.read'] = await byDevice(async (id) =>
+    (await inOrg(() => buildPamConfigUpdate(id, { orgId: f.orgA, skipCacheWrite: true }))).uacInterceptionEnabled);
+  out['A3c.heartbeat.helper.set'] = await byDevice(async (id) => {
+    const opts = await beatOpts(id);
+    return (await inOrg(() => resolveDeviceHelperSettings(id, opts)))?.enabled ?? null;
+  });
+  out['A3c.heartbeat.helper.read'] = await byDevice(async (id) => (await inOrg(() => resolveDeviceHelperSettings(id)))?.enabled ?? null);
+  // Monitors: the policy each device's monitor comes from.
+  for (const [label, monitorId] of Object.entries(f.monitors)) {
+    out[`A3c.monitors.${label}`] = await byDevice(async (id) => {
+      const resolution = await asSystem(() => resolveMonitorsForDevice(id));
+      if (resolution.kind !== 'resolved') return 'missing';
+      const monitor = resolution.monitors.find((m) => m.monitorId === monitorId);
+      return monitor ? sym(monitor.sourcePolicyId) : null;
+    });
+  }
+  // The software policy remediate preview (the manual remediation selection).
+  for (const softwarePolicyId of f.softwarePolicyIds) {
+    const preview = await asSystem(() => queryRemediationPreview({ policyId: softwarePolicyId, orgCondition: undefined, siteAllowedDeviceIds: null }));
+    out[`A3c.remediation:${sym(softwarePolicyId)}`] = set(preview.deviceIds);
+  }
   return out;
 }
 
@@ -2094,7 +2397,421 @@ const FIXTURE: Record<string, unknown> = {
       "link": "link:backupHost",
       "config": "backupConfig"
     }
-  }
+  },
+  // Execution-gated config-policy features, recorded on the code before they read execution groups (2d80bce269):
+  // the software policy and maintenance resolvers read stored groups whatever the switch.
+  "gated.maintenanceWinners": {
+    "kiosk-a4": "maintHost",
+    "office-a3": "maintSite",
+    "office-a5": "maintHost",
+    "office-b2": null,
+    "pos-a1": "maintHost",
+    "pos-a2": "maintHost",
+    "pos-b1": null,
+    "retired-a6": "maintSite"
+  },
+  "gated.softwareCoverage:swHost": {
+    "candidates": [
+      "kiosk-a4",
+      "office-a5",
+      "pos-a1",
+      "pos-a2"
+    ],
+    "appliesTo": [
+      "kiosk-a4",
+      "office-a5",
+      "pos-a1",
+      "pos-a2"
+    ]
+  },
+  "gated.softwareCoverage:swOrgA": {
+    "candidates": [
+      "kiosk-a4",
+      "office-a3",
+      "office-a5",
+      "pos-a1",
+      "pos-a2",
+      "retired-a6"
+    ],
+    "appliesTo": []
+  },
+  "gated.softwareCoverage:swPgHost": {
+    "candidates": [
+      "pos-a2",
+      "pos-b1"
+    ],
+    "appliesTo": [
+      "pos-b1"
+    ]
+  },
+  "gated.softwareCoverage:swRefHost": {
+    "candidates": [
+      "kiosk-a4",
+      "office-a5",
+      "pos-a1",
+      "pos-a2"
+    ],
+    "appliesTo": []
+  },
+  "gated.softwareCoverage:swSite": {
+    "candidates": [
+      "kiosk-a4",
+      "office-a3",
+      "retired-a6"
+    ],
+    "appliesTo": [
+      "office-a3",
+      "retired-a6"
+    ]
+  },
+  "gated.softwareCoverage:swStatic": {
+    "candidates": [
+      "office-a3",
+      "pos-a1",
+      "retired-a6"
+    ],
+    "appliesTo": []
+  },
+  "gated.softwareWinners": {
+    "kiosk-a4": {
+      "policy": "swHost",
+      "level": "device_group"
+    },
+    "office-a3": {
+      "policy": "swSite",
+      "level": "device_group"
+    },
+    "office-a5": {
+      "policy": "swHost",
+      "level": "device_group"
+    },
+    "office-b2": null,
+    "pos-a1": {
+      "policy": "swHost",
+      "level": "device_group"
+    },
+    "pos-a2": {
+      "policy": "swHost",
+      "level": "device_group"
+    },
+    "pos-b1": {
+      "policy": "swPgHost",
+      "level": "device_group"
+    },
+    "retired-a6": {
+      "policy": "swSite",
+      "level": "device_group"
+    }
+  },
+  // #13950: the remaining readers, recorded on the code before they read through the shared reader (490a0807d0).
+  "A3c.messages:gStatic": [
+    "office-a3",
+    "pos-a1"
+  ],
+  "A3c.messages:gStaticSite": [
+    "office-a5",
+    "pos-a1"
+  ],
+  "A3c.messages:gSite": [
+    "kiosk-a4",
+    "office-a3"
+  ],
+  "A3c.messages:gOs": [
+    "office-a3"
+  ],
+  "A3c.messages:gHost": [
+    "kiosk-a4",
+    "office-a5",
+    "pos-a1",
+    "pos-a2"
+  ],
+  "A3c.messages:gRefHost": [
+    "kiosk-a4",
+    "office-a5",
+    "pos-a1",
+    "pos-a2"
+  ],
+  "A3c.messages:gRefSite": [
+    "kiosk-a4",
+    "office-a3"
+  ],
+  "A3c.agentScope:gStatic": [
+    "office-a3",
+    "pos-a1",
+    "retired-a6"
+  ],
+  "A3c.agentScope:gStaticSite": [
+    "office-a5",
+    "pos-a1"
+  ],
+  "A3c.agentScope:gSite": [
+    "kiosk-a4",
+    "office-a3",
+    "retired-a6"
+  ],
+  "A3c.agentScope:gOs": [
+    "office-a3"
+  ],
+  "A3c.agentScope:gHost": [
+    "kiosk-a4",
+    "office-a5",
+    "pos-a1",
+    "pos-a2"
+  ],
+  "A3c.agentScope:gRefHost": [
+    "kiosk-a4",
+    "office-a5",
+    "pos-a1",
+    "pos-a2"
+  ],
+  "A3c.agentScope:gRefSite": [
+    "kiosk-a4",
+    "office-a3",
+    "retired-a6"
+  ],
+  "A3c.heartbeat.pam.set": {
+    "kiosk-a4": true,
+    "office-a3": false,
+    "office-a5": true,
+    "pos-a1": true,
+    "pos-a2": true,
+    "retired-a6": false
+  },
+  "A3c.heartbeat.pam.read": {
+    "kiosk-a4": true,
+    "office-a3": false,
+    "office-a5": true,
+    "pos-a1": true,
+    "pos-a2": true,
+    "retired-a6": false
+  },
+  "A3c.heartbeat.helper.set": {
+    "kiosk-a4": true,
+    "office-a3": false,
+    "office-a5": true,
+    "pos-a1": true,
+    "pos-a2": true,
+    "retired-a6": false
+  },
+  "A3c.heartbeat.helper.read": {
+    "kiosk-a4": true,
+    "office-a3": false,
+    "office-a5": true,
+    "pos-a1": true,
+    "pos-a2": true,
+    "retired-a6": false
+  },
+  "A3c.monitors.script": {
+    "kiosk-a4": "remSite",
+    "office-a3": "remSite",
+    "office-a5": "remHost",
+    "pos-a1": "remHost",
+    "pos-a2": "remHost",
+    "retired-a6": "remSite"
+  },
+  "A3c.monitors.detect": {
+    "kiosk-a4": "remSite",
+    "office-a3": "remSite",
+    "office-a5": "remHost",
+    "pos-a1": "remHost",
+    "pos-a2": "remHost",
+    "retired-a6": "remSite"
+  },
+  "A3c.remediation:swOrgA": [
+    "kiosk-a4",
+    "office-a3",
+    "office-a5",
+    "office-b2",
+    "pos-a1",
+    "pos-a2",
+    "pos-b1",
+    "retired-a6"
+  ],
+  "A3c.remediation:swHost": [
+    "kiosk-a4",
+    "office-a3",
+    "office-a5",
+    "office-b2",
+    "pos-a1",
+    "pos-a2",
+    "pos-b1",
+    "retired-a6"
+  ],
+  "A3c.remediation:swRefHost": [
+    "kiosk-a4",
+    "office-a3",
+    "office-a5",
+    "office-b2",
+    "pos-a1",
+    "pos-a2",
+    "pos-b1",
+    "retired-a6"
+  ],
+  "A3c.remediation:swSite": [
+    "kiosk-a4",
+    "office-a3",
+    "office-a5",
+    "office-b2",
+    "pos-a1",
+    "pos-a2",
+    "pos-b1",
+    "retired-a6"
+  ],
+  "A3c.remediation:swStatic": [
+    "kiosk-a4",
+    "office-a3",
+    "office-a5",
+    "office-b2",
+    "pos-a1",
+    "pos-a2",
+    "pos-b1",
+    "retired-a6"
+  ],
+  "A3c.remediation:swPgHost": [
+    "kiosk-a4",
+    "office-a3",
+    "office-a5",
+    "office-b2",
+    "pos-a1",
+    "pos-a2",
+    "pos-b1",
+    "retired-a6"
+  ],
+  // #14050, recorded on the code before peripheral rules and alert-started automations followed the reviewed-group rule (origin/main 1da8bb66e2).
+  "A3d.peripheral": {
+    "kiosk-a4": {
+      "all_usb": "periphLinkedUsbAllow",
+      "bluetooth": "periphRefHostBtAllow",
+      "storage": "periphHostStorageAllow",
+      "thunderbolt": "periphSiteTbBlock"
+    },
+    "office-a3": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphSiteTbBlock"
+    },
+    "office-a5": {
+      "all_usb": "periphLinkedUsbAllow",
+      "bluetooth": "periphRefHostBtAllow",
+      "storage": "periphHostStorageAllow",
+      "thunderbolt": "periphOrgTbBlock"
+    },
+    "office-b2": {
+      "all_usb": null,
+      "bluetooth": null,
+      "storage": "periphPartnerStorageBlock",
+      "thunderbolt": null
+    },
+    "pos-a1": {
+      "all_usb": "periphLinkedUsbAllow",
+      "bluetooth": "periphRefHostBtAllow",
+      "storage": "periphHostStorageAllow",
+      "thunderbolt": "periphStaticTbAllow"
+    },
+    "pos-a2": {
+      "all_usb": "periphLinkedUsbAllow",
+      "bluetooth": "periphRefHostBtAllow",
+      "storage": "periphHostStorageAllow",
+      "thunderbolt": "periphOrgTbBlock"
+    },
+    "pos-b1": {
+      "all_usb": null,
+      "bluetooth": null,
+      "storage": "periphPgHostStorageAllow",
+      "thunderbolt": null
+    },
+    "retired-a6": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphSiteTbBlock"
+    }
+  },
+  "A3d.alertDetection:gStatic": [
+    "office-a3",
+    "pos-a1",
+    "retired-a6"
+  ],
+  "A3d.alertAutomation:gStatic": [
+    "office-a3",
+    "pos-a1",
+    "retired-a6"
+  ],
+  "A3d.alertDetection:gStaticSite": [
+    "office-a5",
+    "pos-a1"
+  ],
+  "A3d.alertAutomation:gStaticSite": [
+    "office-a5",
+    "pos-a1"
+  ],
+  "A3d.alertDetection:gSite": [
+    "kiosk-a4",
+    "office-a3",
+    "retired-a6"
+  ],
+  "A3d.alertAutomation:gSite": [
+    "kiosk-a4",
+    "office-a3",
+    "retired-a6"
+  ],
+  "A3d.alertDetection:gOs": [
+    "office-a3"
+  ],
+  "A3d.alertAutomation:gOs": [
+    "office-a3"
+  ],
+  "A3d.alertDetection:gHost": [
+    "kiosk-a4",
+    "office-a5",
+    "pos-a1",
+    "pos-a2"
+  ],
+  "A3d.alertAutomation:gHost": [
+    "kiosk-a4",
+    "office-a5",
+    "pos-a1",
+    "pos-a2"
+  ],
+  "A3d.alertDetection:gRefHost": [
+    "kiosk-a4",
+    "office-a5",
+    "pos-a1",
+    "pos-a2"
+  ],
+  "A3d.alertAutomation:gRefHost": [
+    "kiosk-a4",
+    "office-a5",
+    "pos-a1",
+    "pos-a2"
+  ],
+  "A3d.alertDetection:gRefSite": [
+    "kiosk-a4",
+    "office-a3",
+    "retired-a6"
+  ],
+  "A3d.alertAutomation:gRefSite": [
+    "kiosk-a4",
+    "office-a3",
+    "retired-a6"
+  ],
+  "A3d.alertDetection:orgA": [
+    "kiosk-a4",
+    "office-a3",
+    "office-a5",
+    "pos-a1",
+    "pos-a2",
+    "retired-a6"
+  ],
+  "A3d.alertAutomation:orgA": [
+    "kiosk-a4",
+    "office-a3",
+    "office-a5",
+    "pos-a1",
+    "pos-a2",
+    "retired-a6"
+  ]
 };
 
 beforeEach(() => {
@@ -2103,8 +2820,1075 @@ beforeEach(() => {
   resetRefusedExecutionGroupAuditThrottle();
 });
 
+// The answers that change because execution-gated config-policy features (software
+// policies, maintenance windows) take a device_group assignment only from the groups
+// the device executes in (#13824 A3a), whatever the switch: with reviewed groups not
+// running, gHost, gRefHost and pgHost are refused and reach nobody, so their software
+// policies cover nobody and their devices fall to the next-ranked assignment
+// (gSite, gStatic, the organization). Recorded on that code and reviewed key by key.
+const GATED_RULE_DELTA: Record<string, unknown> = {
+  "gated.maintenanceWinners": {
+    "kiosk-a4": "maintSite",
+    "office-a3": "maintSite",
+    "office-a5": "maintOrgA",
+    "office-b2": null,
+    "pos-a1": "maintOrgA",
+    "pos-a2": "maintOrgA",
+    "pos-b1": null,
+    "retired-a6": "maintSite"
+  },
+  "gated.softwareCoverage:swHost": {
+    "candidates": [],
+    "appliesTo": []
+  },
+  "gated.softwareCoverage:swOrgA": {
+    "candidates": [
+      "kiosk-a4",
+      "office-a3",
+      "office-a5",
+      "pos-a1",
+      "pos-a2",
+      "retired-a6"
+    ],
+    "appliesTo": [
+      "office-a5",
+      "pos-a2"
+    ]
+  },
+  "gated.softwareCoverage:swPgHost": {
+    "candidates": [],
+    "appliesTo": []
+  },
+  "gated.softwareCoverage:swRefHost": {
+    "candidates": [],
+    "appliesTo": []
+  },
+  "gated.softwareCoverage:swSite": {
+    "candidates": [
+      "kiosk-a4",
+      "office-a3",
+      "retired-a6"
+    ],
+    "appliesTo": [
+      "kiosk-a4",
+      "office-a3",
+      "retired-a6"
+    ]
+  },
+  "gated.softwareCoverage:swStatic": {
+    "candidates": [
+      "office-a3",
+      "pos-a1",
+      "retired-a6"
+    ],
+    "appliesTo": [
+      "pos-a1"
+    ]
+  },
+  "gated.softwareWinners": {
+    "kiosk-a4": {
+      "policy": "swSite",
+      "level": "device_group"
+    },
+    "office-a3": {
+      "policy": "swSite",
+      "level": "device_group"
+    },
+    "office-a5": {
+      "policy": "swOrgA",
+      "level": "organization"
+    },
+    "office-b2": null,
+    "pos-a1": {
+      "policy": "swStatic",
+      "level": "device_group"
+    },
+    "pos-a2": {
+      "policy": "swOrgA",
+      "level": "organization"
+    },
+    "pos-b1": null,
+    "retired-a6": {
+      "policy": "swSite",
+      "level": "device_group"
+    }
+  }
+};
+
+// The answers switch-on changes (#13824 A3a), recorded on the switch-on code and reviewed key by key.
+// The gated.* entries are relative to FIXTURE with GATED_RULE_DELTA applied.
+/**
+ * #13950: the remaining readers that act on a group's devices read its
+ * execution members since A3c, whatever the switch: a reviewed group reaches
+ * its admitted devices only while reviewed groups run and nobody while they do
+ * not, a refused group nobody. The remediate preview also selects only devices
+ * its policy covers now, so every `A3c.remediation:*` answer is the policy's
+ * coverage (asserted below). Applied in both tests, like GATED_RULE_DELTA.
+ */
+const READER_RULE_DELTA: Record<string, unknown> = {
+  "A3c.agentScope:gHost": [],
+  "A3c.agentScope:gRefHost": [],
+  "A3c.heartbeat.helper.read": {
+    "kiosk-a4": false,
+    "office-a3": false,
+    "office-a5": false,
+    "pos-a1": false,
+    "pos-a2": false,
+    "retired-a6": false
+  },
+  "A3c.heartbeat.helper.set": {
+    "kiosk-a4": false,
+    "office-a3": false,
+    "office-a5": false,
+    "pos-a1": false,
+    "pos-a2": false,
+    "retired-a6": false
+  },
+  "A3c.heartbeat.pam.read": {
+    "kiosk-a4": false,
+    "office-a3": false,
+    "office-a5": false,
+    "pos-a1": false,
+    "pos-a2": false,
+    "retired-a6": false
+  },
+  "A3c.heartbeat.pam.set": {
+    "kiosk-a4": false,
+    "office-a3": false,
+    "office-a5": false,
+    "pos-a1": false,
+    "pos-a2": false,
+    "retired-a6": false
+  },
+  "A3c.messages:gHost": [],
+  "A3c.messages:gRefHost": [],
+  "A3c.monitors.script": {
+    "kiosk-a4": "remSite",
+    "office-a3": "remSite",
+    "office-a5": "remOrgA",
+    "pos-a1": "remOrgA",
+    "pos-a2": "remOrgA",
+    "retired-a6": "remSite"
+  },
+  "A3c.remediation:swHost": [],
+  "A3c.remediation:swOrgA": [
+    "office-a5",
+    "pos-a2"
+  ],
+  "A3c.remediation:swPgHost": [],
+  "A3c.remediation:swRefHost": [],
+  "A3c.remediation:swSite": [
+    "kiosk-a4",
+    "office-a3",
+    "retired-a6"
+  ],
+  "A3c.remediation:swStatic": [
+    "pos-a1"
+  ]
+};
+
+/**
+ * #14050: peripheral rules and alert-started automations, whatever the switch.
+ * A reviewed group the device is not admitted to, or a refused group (with
+ * reviewed groups not running every reviewed group is refused), gives a
+ * peripheral rule only where it is at least as strict as the rule without the
+ * group, and an automation started by its alert rule acts on no device that
+ * does not run in the group.
+ * Detection (`A3d.alertDetection:*`) is unchanged, and no answer about an
+ * ordinary group changes (asserted below). Applied in both tests.
+ */
+const A3D_RULE_DELTA: Record<string, unknown> = {
+  "A3d.alertAutomation:gHost": [],
+  "A3d.alertAutomation:gRefHost": [],
+  "A3d.peripheral": {
+    "kiosk-a4": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphSiteTbBlock"
+    },
+    "office-a3": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphSiteTbBlock"
+    },
+    "office-a5": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphOrgTbBlock"
+    },
+    "office-b2": {
+      "all_usb": null,
+      "bluetooth": null,
+      "storage": "periphPartnerStorageBlock",
+      "thunderbolt": null
+    },
+    "pos-a1": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphStaticTbAllow"
+    },
+    "pos-a2": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphOrgTbBlock"
+    },
+    "pos-b1": {
+      "all_usb": null,
+      "bluetooth": null,
+      "storage": "periphPartnerStorageBlock",
+      "thunderbolt": null
+    },
+    "retired-a6": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphSiteTbBlock"
+    }
+  }
+};
+
+const SWITCH_ON_DELTA: Record<string, unknown> = {
+  "G1.event:office-b2": "autoPgHost",
+  "G1.schedule:autoHost": {
+    "devicesQueued": 0,
+    "skipped": "no_winning_devices",
+    "deviceIds": []
+  },
+  "G1.schedule:autoPartner": {
+    "devicesQueued": 0,
+    "skipped": "no_winning_devices",
+    "deviceIds": []
+  },
+  "G1.schedule:autoPgHost": {
+    "devicesQueued": 1,
+    "skipped": null,
+    "deviceIds": [
+      "office-b2"
+    ]
+  },
+  "G1.schedule:autoRefHost": {
+    "devicesQueued": 0,
+    "skipped": "no_winning_devices",
+    "deviceIds": []
+  },
+  "G1g.assignment.orgPolicy:gHost": [
+    "office-a3",
+    "pos-a1"
+  ],
+  "G1g.assignment.orgPolicy:gRefHost": [
+    "pos-a1"
+  ],
+  "G1g.assignment.partnerPolicy:gHost": [
+    "office-a3",
+    "pos-a1"
+  ],
+  "G1g.assignment.partnerPolicy:gRefHost": [
+    "pos-a1"
+  ],
+  "G1g.assignment.partnerPolicy:pgHost": [
+    "office-b2",
+    "pos-b1"
+  ],
+  "G1g.expand.exclude.orgPolicy:gHost": {
+    "deviceIds": [
+      "office-a3",
+      "pos-a1"
+    ],
+    "refused": []
+  },
+  "G1g.expand.exclude.orgPolicy:gRefHost": {
+    "deviceIds": [
+      "pos-a1"
+    ],
+    "refused": []
+  },
+  "G1g.expand.exclude.orgPolicy:pgHost": {
+    "deviceIds": [],
+    "refused": []
+  },
+  "G1g.expand.exclude.partnerPolicy:gHost": {
+    "deviceIds": [
+      "office-a3",
+      "pos-a1"
+    ],
+    "refused": []
+  },
+  "G1g.expand.exclude.partnerPolicy:gRefHost": {
+    "deviceIds": [
+      "pos-a1"
+    ],
+    "refused": []
+  },
+  "G1g.expand.exclude.partnerPolicy:pgHost": {
+    "deviceIds": [
+      "office-b2",
+      "pos-b1"
+    ],
+    "refused": []
+  },
+  "G1g.expand.resolveAudited.orgPolicy:gHost": {
+    "deviceIds": [
+      "kiosk-a4",
+      "office-a3",
+      "office-a5",
+      "pos-a1",
+      "pos-a2"
+    ],
+    "refused": []
+  },
+  "G1g.expand.resolveAudited.orgPolicy:gRefHost": {
+    "deviceIds": [
+      "kiosk-a4",
+      "office-a5",
+      "pos-a1",
+      "pos-a2"
+    ],
+    "refused": []
+  },
+  "G1g.expand.resolveAudited.orgPolicy:pgHost": {
+    "deviceIds": [
+      "pos-a2"
+    ],
+    "refused": []
+  },
+  "G1g.expand.resolveAudited.partnerPolicy:gHost": {
+    "deviceIds": [
+      "kiosk-a4",
+      "office-a3",
+      "office-a5",
+      "pos-a1",
+      "pos-a2"
+    ],
+    "refused": []
+  },
+  "G1g.expand.resolveAudited.partnerPolicy:gRefHost": {
+    "deviceIds": [
+      "kiosk-a4",
+      "office-a5",
+      "pos-a1",
+      "pos-a2"
+    ],
+    "refused": []
+  },
+  "G1g.expand.resolveAudited.partnerPolicy:pgHost": {
+    "deviceIds": [
+      "office-b2",
+      "pos-a2",
+      "pos-b1"
+    ],
+    "refused": []
+  },
+  "G1g.expand.resolveSilent.orgPolicy:gHost": {
+    "deviceIds": [
+      "kiosk-a4",
+      "office-a3",
+      "office-a5",
+      "pos-a1",
+      "pos-a2"
+    ],
+    "refused": []
+  },
+  "G1g.expand.resolveSilent.partnerPolicy:gHost": {
+    "deviceIds": [
+      "kiosk-a4",
+      "office-a3",
+      "office-a5",
+      "pos-a1",
+      "pos-a2"
+    ],
+    "refused": []
+  },
+  "G1g.expand.resolveSilent.partnerPolicy:pgHost": {
+    "deviceIds": [
+      "office-b2",
+      "pos-a2",
+      "pos-b1"
+    ],
+    "refused": []
+  },
+  "G1g.ring:ring:patchHost": {
+    "deviceIds": [
+      "office-a3",
+      "pos-a1"
+    ],
+    "warnings": []
+  },
+  "G1g.ring:ring:patchRefHost": {
+    "deviceIds": [],
+    "warnings": []
+  },
+  "G1g.ring:ring:patchSite": {
+    "deviceIds": [
+      "retired-a6"
+    ],
+    "warnings": []
+  },
+  "G3.automation.org:gHost": {
+    "deviceIds": [
+      "office-a3",
+      "pos-a1"
+    ],
+    "warnings": [],
+    "problems": []
+  },
+  "G3.automation.org:gRefHost": {
+    "deviceIds": [
+      "pos-a1"
+    ],
+    "warnings": [],
+    "problems": []
+  },
+  "G3.automation.partnerWide.onlyDevice:bothPartnerGroups": {
+    "pos-a1": {
+      "deviceIds": [
+        "pos-a1"
+      ],
+      "warnings": [],
+      "problems": []
+    },
+    "pos-a2": {
+      "deviceIds": [],
+      "warnings": [],
+      "problems": []
+    },
+    "pos-b1": {
+      "deviceIds": [
+        "pos-b1"
+      ],
+      "warnings": [],
+      "problems": []
+    },
+    "office-b2": {
+      "deviceIds": [
+        "office-b2"
+      ],
+      "warnings": [],
+      "problems": []
+    }
+  },
+  "G3.automation.partnerWide.onlyDevice:pgHost": {
+    "pos-a1": {
+      "deviceIds": [],
+      "warnings": [],
+      "problems": []
+    },
+    "pos-a2": {
+      "deviceIds": [],
+      "warnings": [],
+      "problems": []
+    },
+    "pos-b1": {
+      "deviceIds": [
+        "pos-b1"
+      ],
+      "warnings": [],
+      "problems": []
+    },
+    "office-b2": {
+      "deviceIds": [
+        "office-b2"
+      ],
+      "warnings": [],
+      "problems": []
+    }
+  },
+  "G3.automation.partnerWide:bothPartnerGroups": {
+    "deviceIds": [
+      "office-b2",
+      "pos-a1",
+      "pos-b1"
+    ],
+    "warnings": [],
+    "problems": []
+  },
+  "G3.automation.partnerWide:pgHost": {
+    "deviceIds": [
+      "office-b2",
+      "pos-b1"
+    ],
+    "warnings": [],
+    "problems": []
+  },
+  "G3.deploy.onlyDevice:gHost": {
+    "pos-a1": [
+      "pos-a1"
+    ],
+    "pos-a2": [],
+    "office-a3": [
+      "office-a3"
+    ],
+    "kiosk-a4": [],
+    "office-a5": [],
+    "retired-a6": []
+  },
+  "G3.deploy.onlyDevice:gRefHost": {
+    "pos-a1": [
+      "pos-a1"
+    ],
+    "pos-a2": [],
+    "office-a3": [],
+    "kiosk-a4": [],
+    "office-a5": [],
+    "retired-a6": []
+  },
+  "G3.deploy:allOrgGroups": {
+    "deviceIds": [
+      "kiosk-a4",
+      "office-a3",
+      "office-a5",
+      "pos-a1",
+      "retired-a6"
+    ],
+    "warnings": [],
+    "refused": []
+  },
+  "G3.deploy:gHost": {
+    "deviceIds": [
+      "office-a3",
+      "pos-a1"
+    ],
+    "warnings": [],
+    "refused": []
+  },
+  "G3.deploy:gRefHost": {
+    "deviceIds": [
+      "pos-a1"
+    ],
+    "warnings": [],
+    "refused": []
+  },
+  "G3.script.org:allOrgGroups": {
+    "ok": true,
+    "deviceIds": [
+      "kiosk-a4",
+      "office-a3",
+      "office-a5",
+      "pos-a1",
+      "retired-a6"
+    ],
+    "groups": [
+      {
+        "group": "gStatic",
+        "memberCount": 3,
+        "refused": false
+      },
+      {
+        "group": "gStaticSite",
+        "memberCount": 2,
+        "refused": false
+      },
+      {
+        "group": "gSite",
+        "memberCount": 3,
+        "refused": false
+      },
+      {
+        "group": "gOs",
+        "memberCount": 1,
+        "refused": false
+      },
+      {
+        "group": "gHost",
+        "memberCount": 2,
+        "refused": false
+      },
+      {
+        "group": "gRefHost",
+        "memberCount": 1,
+        "refused": false
+      },
+      {
+        "group": "gRefSite",
+        "memberCount": 3,
+        "refused": false
+      }
+    ],
+    "warnings": []
+  },
+  "G3.script.org:gHost": {
+    "ok": true,
+    "deviceIds": [
+      "office-a3",
+      "pos-a1"
+    ],
+    "groups": [
+      {
+        "group": "gHost",
+        "memberCount": 2,
+        "refused": false
+      }
+    ],
+    "warnings": []
+  },
+  "G3.script.org:gRefHost": {
+    "ok": true,
+    "deviceIds": [
+      "pos-a1"
+    ],
+    "groups": [
+      {
+        "group": "gRefHost",
+        "memberCount": 1,
+        "refused": false
+      }
+    ],
+    "warnings": []
+  },
+  "G3.script.partner:bothPartnerGroups": {
+    "ok": true,
+    "deviceIds": [
+      "office-b2",
+      "pos-a1",
+      "pos-b1"
+    ],
+    "groups": [
+      {
+        "group": "pgOs",
+        "memberCount": 2,
+        "refused": false
+      },
+      {
+        "group": "pgHost",
+        "memberCount": 2,
+        "refused": false
+      }
+    ],
+    "warnings": []
+  },
+  "G3.script.partner:mixed": {
+    "ok": true,
+    "deviceIds": [
+      "kiosk-a4",
+      "office-a3",
+      "office-b2",
+      "pos-a1",
+      "pos-b1",
+      "retired-a6"
+    ],
+    "groups": [
+      {
+        "group": "pgOs",
+        "memberCount": 2,
+        "refused": false
+      },
+      {
+        "group": "pgHost",
+        "memberCount": 2,
+        "refused": false
+      },
+      {
+        "group": "gStatic",
+        "memberCount": 3,
+        "refused": false
+      },
+      {
+        "group": "gHost",
+        "memberCount": 2,
+        "refused": false
+      },
+      {
+        "group": "gSite",
+        "memberCount": 3,
+        "refused": false
+      }
+    ],
+    "warnings": []
+  },
+  "G3.script.partner:pgHost": {
+    "ok": true,
+    "deviceIds": [
+      "office-b2",
+      "pos-b1"
+    ],
+    "groups": [
+      {
+        "group": "pgHost",
+        "memberCount": 2,
+        "refused": false
+      }
+    ],
+    "warnings": []
+  },
+  "G5.run:gHost": {
+    "count": 2,
+    "deviceIds": [
+      "office-a3",
+      "pos-a1"
+    ],
+    "problems": []
+  },
+  "G5.run:gRefHost": {
+    "count": 1,
+    "deviceIds": [
+      "pos-a1"
+    ],
+    "problems": []
+  },
+  "G5.save": {
+    "gStatic": "ok",
+    "gStaticSite": "ok",
+    "gSite": "ok",
+    "gOs": "ok",
+    "gHost": "ok",
+    "gRefHost": "ok",
+    "gRefSite": "ok",
+    "pgOs": "missing",
+    "pgHost": "missing"
+  },
+  "protective.patchWinners": {
+    "kiosk-a4": {
+      "policy": "patchHost",
+      "ring": "ring:patchHost",
+      "level": "device_group"
+    },
+    "office-a3": {
+      "policy": "patchHost",
+      "ring": "ring:patchHost",
+      "level": "device_group"
+    },
+    "office-a5": {
+      "policy": "patchHost",
+      "ring": "ring:patchHost",
+      "level": "device_group"
+    },
+    "office-b2": null,
+    "pos-a1": {
+      "policy": "patchHost",
+      "ring": "ring:patchHost",
+      "level": "device_group"
+    },
+    "pos-a2": {
+      "policy": "patchHost",
+      "ring": "ring:patchHost",
+      "level": "device_group"
+    },
+    "pos-b1": null,
+    "retired-a6": {
+      "policy": "patchSite",
+      "ring": "ring:patchSite",
+      "level": "device_group"
+    }
+  },
+
+  "gated.maintenanceWinners": {
+    "kiosk-a4": "maintSite",
+    "office-a3": "maintHost",
+    "office-a5": "maintOrgA",
+    "office-b2": null,
+    "pos-a1": "maintHost",
+    "pos-a2": "maintOrgA",
+    "pos-b1": null,
+    "retired-a6": "maintSite"
+  },
+  "gated.softwareCoverage:swHost": {
+    "candidates": [
+      "office-a3",
+      "pos-a1"
+    ],
+    "appliesTo": [
+      "office-a3",
+      "pos-a1"
+    ]
+  },
+  "gated.softwareCoverage:swPgHost": {
+    "candidates": [
+      "office-b2",
+      "pos-b1"
+    ],
+    "appliesTo": [
+      "office-b2",
+      "pos-b1"
+    ]
+  },
+  "gated.softwareCoverage:swRefHost": {
+    "candidates": [
+      "pos-a1"
+    ],
+    "appliesTo": []
+  },
+  "gated.softwareCoverage:swSite": {
+    "candidates": [
+      "kiosk-a4",
+      "office-a3",
+      "retired-a6"
+    ],
+    "appliesTo": [
+      "kiosk-a4",
+      "retired-a6"
+    ]
+  },
+  "gated.softwareCoverage:swStatic": {
+    "candidates": [
+      "office-a3",
+      "pos-a1",
+      "retired-a6"
+    ],
+    "appliesTo": []
+  },
+  "gated.softwareWinners": {
+    "kiosk-a4": {
+      "policy": "swSite",
+      "level": "device_group"
+    },
+    "office-a3": {
+      "policy": "swHost",
+      "level": "device_group"
+    },
+    "office-a5": {
+      "policy": "swOrgA",
+      "level": "organization"
+    },
+    "office-b2": {
+      "policy": "swPgHost",
+      "level": "device_group"
+    },
+    "pos-a1": {
+      "policy": "swHost",
+      "level": "device_group"
+    },
+    "pos-a2": {
+      "policy": "swOrgA",
+      "level": "organization"
+    },
+    "pos-b1": {
+      "policy": "swPgHost",
+      "level": "device_group"
+    },
+    "retired-a6": {
+      "policy": "swSite",
+      "level": "device_group"
+    }
+  },
+  // #13950: the remaining readers, with reviewed groups running.
+  "A3c.agentScope:gHost": [
+    "office-a3",
+    "pos-a1"
+  ],
+  "A3c.agentScope:gRefHost": [
+    "pos-a1"
+  ],
+  "A3c.heartbeat.helper.read": {
+    "kiosk-a4": false,
+    "office-a3": true,
+    "office-a5": false,
+    "pos-a1": true,
+    "pos-a2": false,
+    "retired-a6": false
+  },
+  "A3c.heartbeat.helper.set": {
+    "kiosk-a4": false,
+    "office-a3": true,
+    "office-a5": false,
+    "pos-a1": true,
+    "pos-a2": false,
+    "retired-a6": false
+  },
+  "A3c.heartbeat.pam.read": {
+    "kiosk-a4": false,
+    "office-a3": true,
+    "office-a5": false,
+    "pos-a1": true,
+    "pos-a2": false,
+    "retired-a6": false
+  },
+  "A3c.heartbeat.pam.set": {
+    "kiosk-a4": false,
+    "office-a3": true,
+    "office-a5": false,
+    "pos-a1": true,
+    "pos-a2": false,
+    "retired-a6": false
+  },
+  "A3c.messages:gHost": [
+    "office-a3",
+    "pos-a1"
+  ],
+  "A3c.messages:gRefHost": [
+    "pos-a1"
+  ],
+  "A3c.monitors.script": {
+    "kiosk-a4": "remSite",
+    "office-a3": "remSite",
+    "office-a5": "remOrgA",
+    "pos-a1": "remHost",
+    "pos-a2": "remOrgA",
+    "retired-a6": "remSite"
+  },
+  "A3c.remediation:swHost": [
+    "office-a3",
+    "pos-a1"
+  ],
+  "A3c.remediation:swPgHost": [
+    "office-b2",
+    "pos-b1"
+  ],
+  "A3c.remediation:swSite": [
+    "kiosk-a4",
+    "retired-a6"
+  ],
+  "A3c.remediation:swStatic": [],
+  // #14050: pos-a1 is admitted to gHost (and gRefHost) and pos-b1 to pgHost: their groups' peripheral rules and alert-started automations apply to them.
+  "A3d.alertAutomation:gHost": [
+    "pos-a1"
+  ],
+  "A3d.alertAutomation:gRefHost": [
+    "pos-a1"
+  ],
+  "A3d.peripheral": {
+    "kiosk-a4": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphSiteTbBlock"
+    },
+    "office-a3": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphSiteTbBlock"
+    },
+    "office-a5": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphOrgTbBlock"
+    },
+    "office-b2": {
+      "all_usb": null,
+      "bluetooth": null,
+      "storage": "periphPartnerStorageBlock",
+      "thunderbolt": null
+    },
+    "pos-a1": {
+      "all_usb": "periphLinkedUsbAllow",
+      "bluetooth": "periphRefHostBtAllow",
+      "storage": "periphHostStorageAllow",
+      "thunderbolt": "periphStaticTbAllow"
+    },
+    "pos-a2": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphOrgTbBlock"
+    },
+    "pos-b1": {
+      "all_usb": null,
+      "bluetooth": null,
+      "storage": "periphPgHostStorageAllow",
+      "thunderbolt": null
+    },
+    "retired-a6": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphSiteTbBlock"
+    }
+  }
+};
+
+/** A key names a reviewed group (gHost, gRefHost through it, pgHost), or a set that holds one. */
+const NAMES_REVIEWED_GROUP = /gHost|gRefHost|pgHost|allOrgGroups|bothPartnerGroups|:mixed$|patchHost|patchRefHost|autoHost|autoRefHost|autoPgHost|swHost|swRefHost|swPgHost/;
+/** The other changed answers, each reached through an admission to a reviewed group. */
+const REACHED_THROUGH_ADMISSION: Record<string, string> = {
+  'G1.event:office-b2': 'office-b2 is admitted to pgHost (not a member): pgHost\'s policy is now its closest automation',
+  'G1.schedule:autoPartner': 'office-b2 now runs pgHost\'s policy, so the partner-level slot has no winning device',
+  'G1g.ring:ring:patchSite': 'office-a3 is admitted to gHost: gHost\'s patch policy outranks gSite\'s for it',
+  'protective.patchWinners': 'office-a3 is admitted to gHost: its patch winner is gHost\'s policy, as the scheduler reaches it',
+  'G5.save': 'a flow\'s fleet filter may name a reviewed group (gHost, gRefHost)',
+  'gated.maintenanceWinners': 'office-a3 and pos-a1 are admitted to gHost: gHost\'s window is now their closest',
+  'gated.softwareCoverage:swSite': 'office-a3 is admitted to gHost: gHost\'s software policy outranks gSite\'s for it',
+  'gated.softwareCoverage:swStatic': 'pos-a1 is admitted to gHost: gHost\'s software policy outranks gStatic\'s for it',
+  'gated.softwareWinners': 'office-a3, pos-a1 (gHost), office-b2 and pos-b1 (pgHost) are admitted: the reviewed group\'s policy wins them',
+  'A3c.heartbeat.pam.set': 'pos-a1 and office-a3 are admitted to gHost: gHost\'s PAM policy applies to them; its other members fall to the organization\'s',
+  'A3c.heartbeat.pam.read': 'as A3c.heartbeat.pam.set, read without the beat\'s policy set',
+  'A3c.heartbeat.helper.set': 'pos-a1 and office-a3 are admitted to gHost: gHost\'s helper policy applies to them',
+  'A3c.heartbeat.helper.read': 'as A3c.heartbeat.helper.set, read without the beat\'s policy set',
+  'A3c.monitors.script': 'pos-a1 is admitted to gHost: gHost\'s script monitor runs on it; its unadmitted members fall to the organization\'s',
+  'A3c.remediation:swSite': 'office-a3 is admitted to gHost: gHost\'s software policy covers it, so swSite\'s remediation does not select it',
+  'A3c.remediation:swStatic': 'pos-a1 is admitted to gHost: gHost\'s software policy covers it, so swStatic\'s remediation does not select it',
+  'A3d.peripheral': 'pos-a1 is admitted to gHost and gRefHost, pos-b1 to pgHost: those groups\' peripheral rules apply to them in full',
+};
+
+/**
+ * #13950: the devices a reviewed group holds (stored members of gHost, gRefHost,
+ * pgHost) or a person admitted to one. A per-device answer of a remaining reader
+ * may change only for these devices: no answer changes for a device reached
+ * only through ordinary groups.
+ */
+const REVIEWED_REACH = new Set(['pos-a1', 'pos-a2', 'kiosk-a4', 'office-a5', 'office-a3', 'pos-b1', 'office-b2']);
+
+/** The per-device answers of `key` that differ between `a` and `b`. */
+function changedDevices(a: unknown, b: unknown): string[] {
+  const left = (a ?? {}) as Record<string, unknown>;
+  const right = (b ?? {}) as Record<string, unknown>;
+  return [...new Set([...Object.keys(left), ...Object.keys(right)])]
+    .filter((device) => JSON.stringify(left[device]) !== JSON.stringify(right[device]));
+}
+
+/** The peripheral policies that reach devices through a reviewed group (gHost, gRefHost, pgHost, and the link on gHost). */
+const REVIEWED_PERIPHERAL_RULES = new Set(['periphHostStorageAllow', 'periphRefHostBtAllow', 'periphPgHostStorageAllow', 'periphLinkedUsbAllow']);
+
+/**
+ * #14050 invariants: detection is unchanged; an alert-started automation acts
+ * on a subset of what detection raises, changed only for a reviewed group; a
+ * device's peripheral rule changes only for a device a reviewed group holds or
+ * admitted, and only where a reviewed group's rule is involved.
+ */
+function expectPeripheralAndAlertInvariants(answers: Record<string, unknown>): void {
+  for (const key of Object.keys(FIXTURE).filter((k) => k.startsWith('A3d.alertDetection:'))) {
+    expect(answers[key], `${key}: detection is unchanged`).toEqual(FIXTURE[key]);
+    const automationKey = key.replace('alertDetection', 'alertAutomation');
+    const acting = answers[automationKey] as string[];
+    for (const device of acting) expect(FIXTURE[key] as string[], `${automationKey} acts only where detection raises the alert`).toContain(device);
+    if (JSON.stringify(acting) !== JSON.stringify(FIXTURE[automationKey])) {
+      expect(NAMES_REVIEWED_GROUP.test(automationKey), `${automationKey} changed: it must be about a reviewed group`).toBe(true);
+    }
+  }
+  const before = FIXTURE['A3d.peripheral'] as Record<string, Record<string, string | null>>;
+  const after = answers['A3d.peripheral'] as Record<string, Record<string, string | null>>;
+  expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort());
+  for (const device of Object.keys(before)) {
+    for (const deviceClass of Object.keys(before[device]!)) {
+      const was = before[device]![deviceClass] ?? null;
+      const is = after[device]![deviceClass] ?? null;
+      if (was === is) continue;
+      expect(REVIEWED_REACH.has(device), `A3d.peripheral changed for ${device}, which no reviewed group holds or admitted`).toBe(true);
+      expect(REVIEWED_PERIPHERAL_RULES.has(String(was)) || REVIEWED_PERIPHERAL_RULES.has(String(is)),
+        `A3d.peripheral ${device} ${deviceClass}: ${was} -> ${is} involves no reviewed group's rule`).toBe(true);
+    }
+  }
+}
+
+/** #13950 invariants of the remaining readers, for one run's answers against the baseline before them. */
+function expectRemainingReaderInvariants(answers: Record<string, unknown>, before: Record<string, unknown>): void {
+  for (const key of Object.keys(answers).filter((k) => k.startsWith('A3c.'))) {
+    if (key.startsWith('A3c.remediation:')) {
+      // The remediate preview selects exactly the devices the policy covers now (every device has a row).
+      const policy = key.slice('A3c.remediation:'.length);
+      expect(answers[key], `${key} is the policy's coverage`).toEqual((answers[`gated.softwareCoverage:${policy}`] as { appliesTo: string[] }).appliesTo);
+      continue;
+    }
+    if (JSON.stringify(answers[key]) === JSON.stringify(before[key])) continue;
+    if (Array.isArray(answers[key])) {
+      expect(NAMES_REVIEWED_GROUP.test(key), `${key} changed: it must be about a reviewed group`).toBe(true);
+    } else {
+      for (const device of changedDevices(answers[key], before[key])) {
+        expect(REVIEWED_REACH.has(device), `${key} changed for ${device}, which no reviewed group holds or admitted`).toBe(true);
+      }
+    }
+  }
+}
+
 describe('execution callers resolve the same devices across the shared member reader upgrade', () => {
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   it('with reviewed groups not running, every caller answers as recorded before the upgrade, admissions present', async () => {
+    __setReviewedGroupsExecuteForTest(false);
     expect(reviewedGroupsExecute(), 'the snapshot holds only while reviewed groups do not run').toBe(false);
     const f = await seed();
     const [present] = await getTestDb().execute<{ count: number }>(sql`
@@ -2122,6 +3906,44 @@ describe('execution callers resolve the same devices across the shared member re
       return;
     }
     expect(Object.keys(answers).sort()).toEqual(Object.keys(FIXTURE).sort());
-    expect(answers).toEqual(FIXTURE);
+    for (const changed of Object.keys(GATED_RULE_DELTA)) {
+      expect(changed.startsWith('gated.'), `${changed} is an execution-gated config-policy answer`).toBe(true);
+    }
+    for (const changed of Object.keys(READER_RULE_DELTA)) {
+      expect(changed.startsWith('A3c.'), `${changed} is a remaining reader's answer`).toBe(true);
+    }
+    for (const changed of Object.keys(A3D_RULE_DELTA)) {
+      expect(changed.startsWith('A3d.'), `${changed} is a peripheral or alert-started automation answer`).toBe(true);
+    }
+    expectRemainingReaderInvariants(answers, FIXTURE);
+    expectPeripheralAndAlertInvariants(answers);
+    expect(answers).toEqual({ ...FIXTURE, ...GATED_RULE_DELTA, ...READER_RULE_DELTA, ...A3D_RULE_DELTA });
+  }, 180_000);
+
+  it('with reviewed groups running (the default), exactly the recorded answers change, each about a reviewed group', async () => {
+    expect(reviewedGroupsExecute()).toBe(true);
+    const f = await seed();
+    const answers = await answerEverything(f);
+    expect(JSON.stringify(answers), 'every id in an answer is a seeded one').not.toContain('<unnamed-id>');
+    const baseline = { ...FIXTURE, ...GATED_RULE_DELTA, ...READER_RULE_DELTA, ...A3D_RULE_DELTA };
+    const delta = Object.fromEntries(Object.keys({ ...baseline, ...answers })
+      .filter((k) => JSON.stringify(answers[k]) !== JSON.stringify(baseline[k]))
+      .sort()
+      .map((k) => [k, answers[k] ?? null]));
+
+    if (process.env.RECORD_SWITCH_ON_DELTA === '1') {
+      const outPath = process.env.UPGRADE_SNAPSHOT_OUT;
+      if (!outPath) throw new Error('UPGRADE_SNAPSHOT_OUT names the file the recorded delta is written to');
+      writeFileSync(outPath, `${JSON.stringify(delta, null, 2)}\n`);
+      return;
+    }
+    expect(Object.keys(answers).sort()).toEqual(Object.keys(FIXTURE).sort());
+    for (const changed of Object.keys(SWITCH_ON_DELTA)) {
+      expect(NAMES_REVIEWED_GROUP.test(changed) || changed in REACHED_THROUGH_ADMISSION, `${changed} is about a reviewed group`).toBe(true);
+    }
+    expectRemainingReaderInvariants(answers, FIXTURE);
+    expectPeripheralAndAlertInvariants(answers);
+    expect(delta).toEqual(SWITCH_ON_DELTA);
+    expect(answers).toEqual({ ...baseline, ...SWITCH_ON_DELTA });
   }, 180_000);
 });

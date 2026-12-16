@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { isRestrictOnlyFromSelfReportedGroup, type ConfigFeatureType, type GroupExecutionVerdict } from '@breeze/shared';
 import { brokenGroupReason } from '@/lib/groupExecutionVerdicts';
 import { configFeatureLabel } from '../configurationPolicies/configPolicyLabels';
+import { reviewListHref } from '../devices/admissions/admissionHash';
 import { FILTER_FIELDS } from './filterFields';
 
 type GroupExecutionNoticeProps = {
@@ -14,15 +15,53 @@ type GroupExecutionNoticeProps = {
   context?: 'execution' | 'policy';
   /** Names the group in the text, where the notice is not beside it. */
   groupName?: string;
+  /**
+   * Whether the group's review list can be opened from here. A partner-wide
+   * group cannot be reviewed from the web yet, so a caller that knows the group
+   * is partner-wide passes false and the Review link is left out.
+   */
+  reviewable?: boolean;
   className?: string;
 };
 
 const fieldLabel = (key: string) => FILTER_FIELDS.find((field) => field.key === key)?.label ?? key;
 
 /** What a feature will do with a chosen group, before it is saved. Nothing when the group's members run. */
-export function GroupExecutionNotice({ verdict, context = 'execution', groupName, className = '' }: GroupExecutionNoticeProps) {
+export function GroupExecutionNotice({ verdict, context = 'execution', groupName, reviewable = true, className = '' }: GroupExecutionNoticeProps) {
   const { t } = useTranslation('common');
-  if (!verdict || verdict.execution.source !== 'refused') return null;
+  if (!verdict) return null;
+  if (verdict.execution.source === 'admissions') {
+    const { admitted = 0, proposed = 0 } = verdict.execution;
+    const runsOn = context === 'policy'
+      ? (admitted > 0
+        ? t('filters.groupExecution.admissions.policyRunsOn', { count: admitted })
+        : t('filters.groupExecution.admissions.policyRunsOnNone'))
+      : (admitted > 0
+        ? t('filters.groupExecution.admissions.runsOn', { count: admitted })
+        : t('filters.groupExecution.admissions.runsOnNone'));
+    const sentences = [runsOn, admitted > 0 && proposed > 0 ? t('filters.groupExecution.admissions.proposed', { count: proposed }) : ''].filter(Boolean);
+    const showReview = reviewable && proposed > 0;
+    return (
+      <p data-testid={`group-execution-notice-${verdict.groupId}`} className={`text-xs text-muted-foreground ${className}`}>
+        {groupName ? <span className="font-medium">{`${groupName}: `}</span> : null}
+        {sentences.join(' ')}
+        {showReview ? (
+          <>
+            {' '}
+            <a
+              href={reviewListHref(verdict.groupId, 'proposed')}
+              data-testid="group-execution-review-link"
+              className="font-medium text-primary-ink underline underline-offset-2"
+            >
+              {t('filters.groupExecution.admissions.review')}
+            </a>
+            .
+          </>
+        ) : null}
+      </p>
+    );
+  }
+  if (verdict.execution.source !== 'refused') return null;
   const { reason, fields = [], causeGroupId } = verdict.execution;
   const viaReference = causeGroupId ? causeGroupId.toLowerCase() !== verdict.groupId.toLowerCase() : undefined;
   const labels = fields.map(fieldLabel).join(', ');

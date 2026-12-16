@@ -10,13 +10,23 @@
  * `LIMIT 1`, so ordering never multiplies rows. A `custom.<key>` sort reads the
  * device's value through one lateral join (`CUSTOM_SORT_ALIAS`).
  *
- * Strings order case-insensitively and lexically (`host-10` before `host-2`);
- * version columns order by their numeric parts.
+ * Text orders naturally under the `public.natural_sort` ICU collation (migration
+ * `2027-02-18-110000-natural-sort-collation.sql`): digit runs by value
+ * (`host-2` before `host-10`), case and accents folded, as the old browser list
+ * compared every text column (`Intl.Collator(undefined, { numeric: true,
+ * sensitivity: 'base' })`; the server uses the root locale, one order for
+ * everyone). The collation is nondeterministic, so names it calls equal
+ * (`host-2`, `HOST-02`) fall to the tie-breakers (class, then id), as the
+ * browser's default order falls to id. It is applied only to the sort value,
+ * never to a column, a filter or the search (Postgres refuses ILIKE under a
+ * nondeterministic collation, and LIKE before 18).
+ * Version columns order by their numeric parts.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import {
   DEVICE_LIST_PROJECTION_SORT_KEYS,
   HARDWARE_HEALTH_RANK,
+  type DeviceListAgentSortKey,
   type DeviceListSortDir,
   type DeviceListSortKey,
 } from '@breeze/shared';
@@ -24,7 +34,6 @@ import {
   deviceCustomFieldValues,
   deviceHardware,
   deviceHardwareHealth,
-  deviceMetrics,
   deviceNetwork,
   deviceReliability,
   devices,
@@ -32,15 +41,18 @@ import {
   organizations,
   sites,
 } from '../../db/schema';
-import { softwareVersionKeySql } from '../filterEngine';
+import { jsTrimSql, softwareVersionKeySql } from '../filterEngine';
+import { listKeyId, listKeyValue } from './candidates';
 import { getCustomFieldKey } from '../filterFieldCatalog';
+import { latestSampleSelect } from '../metricsStore';
 import { invalidListQuery } from './errors';
+import type { CompiledProjectionSortKey } from './projections/compile';
 
 /** The alias of the lateral join a `custom.<key>` sort adds to the page statement. */
 export const CUSTOM_SORT_ALIAS = 'list_sort_custom';
 
 /** Status order of the Devices list today (`DeviceList.tsx` statusSortRank). */
-const STATUS_RANK: Record<string, number> = {
+export const STATUS_RANK: Record<string, number> = {
   online: 0,
   updating: 1,
   pending: 2,
@@ -51,7 +63,16 @@ const STATUS_RANK: Record<string, number> = {
   unknown: 7,
 };
 
-const blankless = (expr: SQL): SQL => sql`lower(nullif(btrim(${expr}), ''))`;
+/** A text sort value in natural order. Apply it to the value as sorted, after any trim or `nullif`. */
+export const natural = (expr: SQL): SQL => sql`${expr} COLLATE public.natural_sort`;
+
+const blankless = (expr: SQL): SQL => natural(sql`nullif(btrim(${expr}), '')`);
+
+/**
+ * A row name as the old list's natural order read it: trimmed as JS `trim()`
+ * trims, blank (sorted last) when nothing is left.
+ */
+export const naturalName = (expr: SQL): SQL => natural(sql`nullif(${jsTrimSql(expr)}, '')`);
 
 function rankCase(expr: SQL, ranks: Record<string, number>): SQL {
   const arms = Object.entries(ranks).map(([value, rank]) => sql`WHEN ${value} THEN ${rank}::int`);
@@ -59,11 +80,9 @@ function rankCase(expr: SQL, ranks: Record<string, number>): SQL {
 }
 
 /** The latest sample of one metric column, only while the device is online (the cell shows a dash otherwise). */
-function onlineLatestMetric(column: typeof deviceMetrics.cpuPercent | typeof deviceMetrics.ramPercent): SQL {
+function onlineLatestMetric(metric: 'cpuPercent' | 'ramPercent'): SQL {
   return sql`(CASE WHEN ${devices.status} = 'online' THEN (
-    SELECT ${column} FROM ${deviceMetrics}
-     WHERE ${deviceMetrics.deviceId} = ${devices.id}
-     ORDER BY ${deviceMetrics.timestamp} DESC LIMIT 1) END)`;
+    ${latestSampleSelect(devices.id, [metric])}) END)`;
 }
 
 /**
@@ -85,21 +104,27 @@ export function lanIpSql(): SQL {
      LIMIT 1)`;
 }
 
-/** The natural order and the Device column: display name, else hostname. */
-const nameExpr = (): SQL => sql`lower(coalesce(nullif(btrim(${devices.displayName}), ''), ${devices.hostname}))`;
+/**
+ * The natural order and the Device column: display name, else hostname
+ * (`displayName || hostname` in the browser: only an empty display name falls
+ * back), then trimmed, so a name of spaces only is blank and sorts last.
+ */
+export const nameExpr = (): SQL => naturalName(sql`coalesce(nullif(${devices.displayName}, ''), ${devices.hostname})`);
 
 /**
  * Agent-device sort expressions. `null` means the value is the same for every
- * agent row (the order falls to the tie-breakers). A key absent here is not
- * valid for agent rows (network and manual columns, W3a1).
+ * agent row (the order falls to the tie-breakers). Typed by the shared
+ * `DeviceListAgentSortKey`, so the keys here are exactly the ones the web
+ * offers as sortable on an agent page; a key absent here (the asset-only
+ * columns) is not valid for agent rows.
  */
-function buildAgentSort(): Partial<Record<DeviceListSortKey, SQL | null>> {
+function buildAgentSort(): Record<DeviceListAgentSortKey, SQL | null> {
   return {
   hostname: nameExpr(),
   class: null,
-  organization: sql`lower(${organizations.name})`,
-  site: sql`lower(${sites.name})`,
-  os: sql`${devices.osType}::text`,
+  organization: natural(sql`${organizations.name}`),
+  site: natural(sql`${sites.name}`),
+  os: natural(sql`${devices.osType}::text`),
   osVersion: blankless(sql`${devices.osVersion}`),
   osBuild: blankless(sql`${devices.osBuild}`),
   architecture: blankless(sql`${devices.architecture}`),
@@ -107,8 +132,8 @@ function buildAgentSort(): Partial<Record<DeviceListSortKey, SQL | null>> {
   isHeadless: sql`(CASE WHEN ${devices.isHeadless} THEN 1 ELSE 0 END)`,
   status: rankCase(sql`${devices.status}::text`, STATUS_RANK),
   pendingReboot: sql`(CASE WHEN ${devices.pendingReboot} THEN 1 END)`,
-  cpu: onlineLatestMetric(deviceMetrics.cpuPercent),
-  ram: onlineLatestMetric(deviceMetrics.ramPercent),
+  cpu: onlineLatestMetric('cpuPercent'),
+  ram: onlineLatestMetric('ramPercent'),
   power: sql`(CASE WHEN ${devices.batteryStatus}->>'present' = 'true'
                     AND jsonb_typeof(${devices.batteryStatus}->'percent') = 'number'
                THEN (${devices.batteryStatus}->>'percent')::numeric END)`,
@@ -120,14 +145,15 @@ function buildAgentSort(): Partial<Record<DeviceListSortKey, SQL | null>> {
   agentVersion: softwareVersionKeySql(sql`${devices.agentVersion}`),
   watchdogVersion: softwareVersionKeySql(sql`${devices.watchdogVersion}`),
   helperVersion: softwareVersionKeySql(sql`${devices.helperVersion}`),
-  serverUrl: sql`lower(substring(${devices.agentServerUrl} from '^[A-Za-z][A-Za-z0-9+.-]*://([^/?#:]+)'))`,
+  serverUrl: natural(sql`substring(${devices.agentServerUrl} from '^[A-Za-z][A-Za-z0-9+.-]*://([^/?#:]+)')`),
   wanIp: blankless(sql`${devices.lastSeenIp}`),
-  lanIp: lanIpSql(),
-  tags: sql`lower(nullif(array_to_string(${devices.tags}, ', '), ''))`,
+  // Collated here, not in lanIpSql(): it also feeds the `lan_ip` row column, which stays uncollated.
+  lanIp: natural(lanIpSql()),
+  tags: natural(sql`nullif(array_to_string(${devices.tags}, ', '), '')`),
   lastUser: blankless(sql`${devices.lastUser}`),
   uptime: sql`(CASE WHEN ${devices.status} = 'online' THEN ${devices.uptimeSeconds} END)`,
   enrolled: sql`${devices.enrolledAt}`,
-  desktopAccess: sql`nullif(${devices.desktopAccess}->>'mode', '')`,
+  desktopAccess: natural(sql`nullif(${devices.desktopAccess}->>'mode', '')`),
   reliability: sql`${deviceReliability.reliabilityScore}`,
   hardwareHealth: rankCase(sql`${deviceHardwareHealth.health}::text`, HARDWARE_HEALTH_RANK),
   warranty: sql`(SELECT ${deviceWarranty.warrantyEndDate} FROM ${deviceWarranty}
@@ -151,6 +177,12 @@ export interface DeviceListOrder {
   orderBy: SQL[];
   /** A `LEFT JOIN LATERAL ... ON true` the page statement adds, when the sort needs one. */
   lateralJoin?: SQL;
+  /**
+   * The statement that reads the sort value over the matching devices
+   * (`candidates.ts`). When set, `orderBy` reads `list_keys` and the page is
+   * cut from it, not from `devices`.
+   */
+  candidateKeys?: SQL;
 }
 
 export interface DeviceListTieBreak {
@@ -161,8 +193,8 @@ export interface DeviceListTieBreak {
 
 const direction = (dir: DeviceListSortDir): SQL => sql.raw(dir === 'desc' ? 'DESC NULLS LAST' : 'ASC NULLS LAST');
 
-/** A sort key of a projection the request includes, with the join its value reads. */
-export type DeviceListProjectionSortKeys = Readonly<Record<string, { expr: SQL; lateralJoin: SQL }>>;
+/** A sort key of a projection the request includes, with what its value reads. */
+export type DeviceListProjectionSortKeys = Readonly<Record<string, CompiledProjectionSortKey>>;
 
 /**
  * The ORDER BY terms. With no sort, the natural order (display name, else
@@ -176,14 +208,18 @@ export function buildDeviceListOrder(
   projectionKeys: DeviceListProjectionSortKeys = {},
 ): DeviceListOrder {
   const dir = sort?.dir ?? 'asc';
-  const ties = [...(tieBreak.cls ? [sql`${tieBreak.cls} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`] : []),
-    sql`${tieBreak.id} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`];
+  const tiesOn = (id: SQL): SQL[] => [...(tieBreak.cls ? [sql`${tieBreak.cls} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`] : []),
+    sql`${id} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`];
+  const ties = tiesOn(tieBreak.id);
 
   if (!sort) return { orderBy: [sql`${nameExpr()} ASC NULLS LAST`, ...ties] };
 
   if (Object.prototype.hasOwnProperty.call(projectionKeys, sort.key)) {
-    const { expr, lateralJoin } = projectionKeys[sort.key]!;
-    return { lateralJoin, orderBy: [sql`${expr} ${direction(sort.dir)}`, ...ties] };
+    const key = projectionKeys[sort.key]!;
+    if (key.candidateKeys) {
+      return { candidateKeys: key.candidateKeys, orderBy: [sql`${listKeyValue()} ${direction(sort.dir)}`, ...tiesOn(listKeyId())] };
+    }
+    return { lateralJoin: key.lateralJoin, orderBy: [sql`${key.expr} ${direction(sort.dir)}`, ...ties] };
   }
   if ((DEVICE_LIST_PROJECTION_SORT_KEYS as readonly string[]).includes(sort.key)) {
     throw invalidListQuery(`Sort key ${sort.key} needs its projection in include`, ['sort', 'key']);
@@ -213,7 +249,7 @@ export function buildDeviceListOrder(
 function customOrder(fieldKey: string, dir: DeviceListSortDir, ties: SQL[]): DeviceListOrder {
   const alias = sql.raw(CUSTOM_SORT_ALIAS);
   const lateralJoin = sql`LEFT JOIN LATERAL (
-    SELECT v.value_number, v.value_date, v.value_bool, lower(v.value_text) AS value_text
+    SELECT v.value_number, v.value_date, v.value_bool, v.value_text
       FROM ${deviceCustomFieldValues} v
      WHERE v.device_id = ${devices.id} AND v.field_key = ${fieldKey}
      LIMIT 1) ${alias} ON true`;
@@ -224,10 +260,26 @@ function customOrder(fieldKey: string, dir: DeviceListSortDir, ties: SQL[]): Dev
       sql`${alias}.value_number ${d}`,
       sql`${alias}.value_date ${d}`,
       sql`${alias}.value_bool ${d}`,
-      sql`${alias}.value_text ${d}`,
+      sql`${natural(sql`${alias}.value_text`)} ${d}`,
       ...ties,
     ],
   };
+}
+
+/**
+ * The agent branch's value for a sort key in the class union (`classes.ts`):
+ * the expression, `null` for a key whose value is the same for every agent row,
+ * `undefined` for a key agent rows do not have. Reads the same joins as the
+ * agent page statement.
+ */
+export function agentSortExpression(key: DeviceListSortKey): SQL | null | undefined {
+  const expressions = agentSort();
+  return Object.prototype.hasOwnProperty.call(expressions, key) ? expressions[key] : undefined;
+}
+
+/** `ASC NULLS LAST` or `DESC NULLS LAST`: blanks last in both directions. */
+export function sortDirection(dir: DeviceListSortDir): SQL {
+  return direction(dir);
 }
 
 /** The sort keys agent rows accept (tests and the benchmark walk them). */

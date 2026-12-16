@@ -377,9 +377,25 @@ describe('ToastContainer bottom anchor (#2151)', () => {
     // to this shared container: a baked-in class moved EVERY page's toasts.
     expect(container.className).not.toMatch(/bottom-24/);
     expect(container.style.bottom).toBe('var(--breeze-toast-bottom, 1.5rem)');
-    // Still bottom-right — only the offset became a variable.
+    // Still bottom-right by default — only the offsets became variables.
     expect(container.className).toContain('fixed');
-    expect(container.className).toContain('right-6');
+    expect(container.style.right).toBe('var(--breeze-toast-right, 1.5rem)');
+  });
+
+  it('reads every edge from a variable, so an open dock can move the stack clear of its composer (#14085)', () => {
+    render(<ToastContainer />);
+    act(() => {
+      showToast({ type: 'success', message: 'T-1 created' });
+    });
+    const container = screen.getByTestId('toast-container');
+    expect(container.style.right).toBe('var(--breeze-toast-right, 1.5rem)');
+    expect(container.style.top).toBe('var(--breeze-toast-top, auto)');
+    expect(container.style.left).toBe('var(--breeze-toast-left, auto)');
+    expect(container.className).not.toContain('right-6');
+    // 280px wide at least, unless the screen is narrower than that beside the
+    // stack's right edge. Not a percentage: the shrink-wrapped stack would
+    // resolve it against itself and let a short toast fall below 280px.
+    expect(screen.getByTestId('toast').style.minWidth).toBe('min(280px, calc(100vw - var(--breeze-toast-right, 1.5rem) - 1rem))');
   });
 
   it('duration 0 keeps the toast until dismissed and copyValue renders a copyable field (#9603)', () => {
@@ -424,4 +440,12 @@ describe('ToastContainer over overlays (#11821)', () => {
     expect(overlays).toHaveLength(2);
     overlays.forEach((overlay) => expect(toastZ).toBeGreaterThan(z(overlay)));
   });
+});
+
+it('announces info politely with a neutral message icon', () => {
+  render(<ToastContainer />);
+  act(() => showToast({ type: 'info', message: 'New reply' }));
+  const toast = screen.getByRole('status');
+  expect(toast).toHaveAttribute('aria-live', 'polite');
+  expect(toast.querySelector('.lucide-message-square')).toHaveClass('text-muted-foreground');
 });

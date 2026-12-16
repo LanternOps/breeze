@@ -270,6 +270,12 @@
       "searchPlaceholder": "Buscar zonas horarias…",
       "noResults": "No hay zonas horarias coincidentes",
       "invalidStored": "«{{value}}» no es una zona horaria reconocida. Elige una de la lista: esta configuración no se puede guardar hasta que lo hagas."
+    },
+    "sortableTh": {
+      "ascending": "Ascendente",
+      "descending": "Descendente",
+      "sortBy": "Ordenar por {{label}}",
+      "sortByWithDirection": "Ordenar por {{label}}, {{direction}}"
     }
   },
   "dashboard": {
@@ -541,8 +547,8 @@
       "hasAll": "tiene todo",
       "isEmpty": "esta vacio",
       "isNotEmpty": "no esta vacio",
-      "isNull": "esta vacio",
-      "isNotNull": "no esta vacio",
+      "isNull": "es nulo",
+      "isNotNull": "no es nulo",
       "before": "es antes",
       "after": "es después",
       "between": "esta entre",
@@ -562,6 +568,8 @@
       "hostnameExample": "por ejemplo, srv-web-01",
       "softwareExample": "por ejemplo, Chrome",
       "enterValue": "Introducir valor",
+      "selectValue": "Seleccionar un valor",
+      "unknownGroup": "Grupo desconocido",
       "units": {
         "minutes": "minutos",
         "hours": "horas",
@@ -597,6 +605,17 @@
         "skips_other": "{{features}} omitirán este grupo.",
         "applies_one": "{{features}} sigue aplicándose.",
         "applies_other": "{{features}} siguen aplicándose."
+      },
+      "admissions": {
+        "runsOn_one": "Se ejecuta en {{count}} dispositivo admitido.",
+        "runsOn_other": "Se ejecuta en {{count}} dispositivos admitidos.",
+        "runsOnNone": "Se ejecuta en 0 dispositivos hasta que se admitan miembros.",
+        "policyRunsOn_one": "Los scripts y las automatizaciones de esta política se ejecutan en {{count}} dispositivo admitido.",
+        "policyRunsOn_other": "Los scripts y las automatizaciones de esta política se ejecutan en {{count}} dispositivos admitidos.",
+        "policyRunsOnNone": "Los scripts y las automatizaciones de esta política se ejecutan en 0 dispositivos hasta que se admitan miembros.",
+        "proposed_one": "{{count}} propuesta no está admitida.",
+        "proposed_other": "{{count}} propuestas no están admitidas.",
+        "review": "Revisar"
       }
     }
   },
@@ -751,6 +770,7 @@
       "ai": "Breeze AI",
       "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Ayuda y documentos",
+      "ticketReply": "Respuesta al ticket",
       "helpTitle": "Ayuda y documentos (Cmd+Mayús+H)",
       "theme": "Tema",
       "themeOptions": {
@@ -830,6 +850,9 @@
       "partnerWide": "Todo el socio"
     },
     "notifications": {
+      "replyToast": {
+        "open": "Abrir"
+      },
       "title": "Notificaciones",
       "ariaUnread": "Notificaciones, {{count}} no leído",
       "ariaUnread_one": "Notificaciones, {{count}} no leído",
@@ -2272,9 +2295,8 @@
         "membersHeading": "Dispositivos afectados",
         "membersEmpty": "No hay dispositivos registrados para este hallazgo.",
         "table": {
-          "device": "Dispositivo",
           "source": "Origen",
-          "lastSeen": "Visto por última vez"
+          "memberLastSeen": "Visto en el hallazgo por última vez"
         },
         "runsHeading": "Historial de remediación",
         "runsEmpty": "Todavía no se ha ejecutado ninguna remediación para este hallazgo.",
@@ -2990,5 +3012,92 @@
   },
   "inheritChoice": {
     "inherit": "Heredar — {{value}} ({{source}})"
+  },
+  "list": {
+    "selection": {
+      "selectPage": "Seleccionar todo en esta página",
+      "selectRow": "Seleccionar {{name}}",
+      "selectAllMatching": "Seleccionar las {{formatted}} coincidencias",
+      "selectAllMatching_one": "Seleccionar la fila coincidente ({{formatted}})",
+      "selectAllMatching_other": "Seleccionar las {{formatted}} coincidencias",
+      "pageSelected": "Las {{formatted}} filas de esta página están seleccionadas.",
+      "pageSelected_one": "La fila ({{formatted}}) de esta página está seleccionada.",
+      "pageSelected_other": "Las {{formatted}} filas de esta página están seleccionadas.",
+      "clear": "Borrar selección",
+      "announceSelected": "{{formatted}} seleccionadas",
+      "announceSelected_one": "{{formatted}} seleccionada",
+      "announceSelected_other": "{{formatted}} seleccionadas",
+      "announceAllMatching": "Se seleccionaron las {{formatted}} coincidencias",
+      "announceCleared": "Se borró la selección porque cambió el filtro"
+    },
+    "bulk": {
+      "toolbarLabel": "Acciones masivas",
+      "more": "Más acciones masivas",
+      "overCap": "{{action}} admite hasta {{max}}; {{eligible}} son aptas. Acota el filtro.",
+      "belowMin": "{{action}} requiere al menos {{min}} aptas.",
+      "noneEligible": "{{action}} no se aplica a ninguna de las filas seleccionadas.",
+      "skipped": "Se omitirán {{skipped}} de las {{selected}} seleccionadas.",
+      "mixedOrg": "La selección abarca más de una organización.",
+      "unavailable": "Las acciones masivas no están disponibles hasta que cargue la lista.",
+      "counting": "Contando las filas aptas…",
+      "countFailed": "No se pudo cargar la cantidad de filas aptas. Borra la selección y vuelve a elegirla."
+    },
+    "row": {
+      "actionsHeader": "Acciones de fila",
+      "menuLabel": "Acciones para {{name}}"
+    },
+    "columns": {
+      "trigger": "Columnas",
+      "title": "Columnas",
+      "searchLabel": "Filtrar columnas",
+      "searchPlaceholder": "Filtrar columnas…",
+      "noMatches": "Ninguna columna coincide con «{{query}}»",
+      "shown": "Visibles, en orden",
+      "hidden": "Ocultas",
+      "showColumn": "Mostrar {{column}}",
+      "hideColumn": "Ocultar {{column}}",
+      "alwaysShown": "Siempre visible",
+      "moveUp": "Subir {{column}}",
+      "moveDown": "Bajar {{column}}",
+      "reset": "Restablecer valores predeterminados"
+    },
+    "pager": {
+      "label": "Paginación",
+      "range": "{{from}}–{{to}} de {{total}}",
+      "pageOnly": "Página {{page}}",
+      "first": "Primera página",
+      "previous": "Página anterior",
+      "next": "Página siguiente",
+      "last": "Última página",
+      "goTo": "Página {{page}}",
+      "pageSize": "Filas por página"
+    },
+    "states": {
+      "loading": "Cargando…",
+      "emptyTitle": "Aún no hay nada aquí",
+      "noMatchTitle": "Ningún resultado coincide",
+      "noMatchDescription": "Prueba con otro filtro o búsqueda.",
+      "clearFilters": "Borrar filtros",
+      "errorTitle": "No se pudo cargar la lista",
+      "retry": "Reintentar",
+      "timeoutTitle": "La lista tardó demasiado en cargar",
+      "timeoutDescription": "Acota el filtro o vuelve a intentarlo.",
+      "orgRequiredTitle": "Elige una organización",
+      "orgRequiredDescription": "Esta lista muestra una organización a la vez. Elige una con el selector de organización en la parte superior de la página."
+    },
+    "sort": {
+      "label": "Ordenar por",
+      "none": "Orden predeterminado",
+      "optionAsc": "{{column}}, ascendente",
+      "optionDesc": "{{column}}, descendente",
+      "refused": "La lista no se puede ordenar así aquí, así que se muestra en su orden predeterminado."
+    },
+    "preset": {
+      "locked": "Este filtro es parte de la lista y no se puede quitar."
+    },
+    "preferences": {
+      "saveFailed": "No se pudieron guardar los ajustes de tu lista. Se conservan en este navegador."
+    },
+    "actionFailed": "No se pudo completar la acción."
   }
 }

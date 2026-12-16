@@ -22,6 +22,11 @@ function atThreshold(): DeviceListBenchmarkResults {
       search: T.latencyP95MsMax.search,
       concurrentFilter: T.latencyP95MsMax.concurrentFilter,
       softwareProjection: T.latencyP95MsMax.softwareProjection,
+      patchProjectionSorted: T.latencyP95MsMax.patchProjectionSorted,
+      patchFailedFilterWithCount: T.latencyP95MsMax.patchFailedFilterWithCount,
+      patchRingSiteRestricted: T.latencyP95MsMax.patchRingSiteRestricted,
+      securityStatusSorted: T.latencyP95MsMax.securityStatusSorted,
+      securityPasswordFilterWithCount: T.latencyP95MsMax.securityPasswordFilterWithCount,
     },
     sortP95Ms: { hostname: T.sortP95MsMax, status: T.sortP95MsMax },
     responseBytes: T.responseBytesMax,
@@ -34,6 +39,29 @@ describe('DEVICE_LIST_BENCHMARK_TARGETS', () => {
   it('pins the software projection case (three-condition filter, version sort) at 600 ms', () => {
     expect(T.latencyP95MsMax.softwareProjection).toBe(600);
   });
+  it('pins the three W6a patch projection cases at 600 ms', () => {
+    expect(T.latencyP95MsMax.patchProjectionSorted).toBe(600);
+    expect(T.latencyP95MsMax.patchFailedFilterWithCount).toBe(600);
+    expect(T.latencyP95MsMax.patchRingSiteRestricted).toBe(600);
+  });
+  it('pins the two W6b securityStatus projection cases at 600 ms', () => {
+    expect(T.latencyP95MsMax.securityStatusSorted).toBe(600);
+    expect(T.latencyP95MsMax.securityPasswordFilterWithCount).toBe(600);
+  });
+  it.each(['patchProjectionSorted', 'patchFailedFilterWithCount', 'patchRingSiteRestricted', 'securityStatusSorted', 'securityPasswordFilterWithCount'] as const)(
+    'passes %s at 600 ms and fails it at 601 ms, naming the case',
+    key => {
+      const ok = atThreshold();
+      ok.latencyP95Ms[key] = 600;
+      expect(evaluateDeviceListBenchmark(ok)).toEqual({ pass: true, misses: [] });
+      const bad = atThreshold();
+      bad.latencyP95Ms[key] = 601;
+      const verdict = evaluateDeviceListBenchmark(bad);
+      expect(verdict.pass).toBe(false);
+      expect(verdict.misses).toHaveLength(1);
+      expect(verdict.misses[0]).toContain(key);
+    },
+  );
 });
 
 describe('deviceListFixtureDistribution', () => {
@@ -110,5 +138,24 @@ describe('percentile and args', () => {
   it('parses --classes and --keep-data and rejects unknown flags', () => {
     expect(parseDeviceListBenchmarkArgs(['--classes', '--keep-data'])).toEqual({ classes: true, keepData: true, cleanup: false });
     expect(() => parseDeviceListBenchmarkArgs(['--nope'])).toThrow();
+  });
+});
+
+describe('evaluateDeviceListBenchmark: O1b class cases', () => {
+  const classes = () => ({ ...T.classesP95MsMax }) as Record<keyof typeof T.classesP95MsMax, number | null>;
+
+  it('passes at every class threshold and ignores the cases on a run without classes', () => {
+    expect(evaluateDeviceListBenchmark({ ...atThreshold(), classesP95Ms: classes() })).toEqual({ pass: true, misses: [] });
+    expect(evaluateDeviceListBenchmark(atThreshold()).pass).toBe(true);
+  });
+
+  it.each(Object.keys(T.classesP95MsMax))('fails %s one millisecond over, or not measured', key => {
+    const k = key as keyof typeof T.classesP95MsMax;
+    const over = classes();
+    over[k] = T.classesP95MsMax[k] + 1;
+    expect(evaluateDeviceListBenchmark({ ...atThreshold(), classesP95Ms: over }).misses).toEqual([expect.stringContaining(key)]);
+    const missing = classes();
+    missing[k] = null;
+    expect(evaluateDeviceListBenchmark({ ...atThreshold(), classesP95Ms: missing }).misses).toEqual([expect.stringContaining('not measured')]);
   });
 });

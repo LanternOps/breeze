@@ -6,7 +6,10 @@ import {
   STORAGE_WRITE_TRANSFER_MARGIN_MS,
   computeWriterWaits,
 } from '../../services/backupWriterWait';
+import { parseTime, parseWindowTime, resolveScheduleTimeZone } from '../../services/backupSeedBlock';
 import type { BackupPolicySchedule } from './types';
+
+export { backupWindowCloseAt, isWithinBackupWindow, resolveScheduleTimeZone } from '../../services/backupSeedBlock';
 
 /**
  * When each job's write session last resumed an interrupted snapshot (#11027).
@@ -89,20 +92,6 @@ type LocalTimeParts = {
   weekday: number;
 };
 
-function parseTime(time: string | undefined, fallback = '02:00'): [number, number] {
-  const [hourRaw, minuteRaw] = (time || fallback).split(':');
-  return [
-    Number.parseInt(hourRaw ?? '2', 10) || 0,
-    Number.parseInt(minuteRaw ?? '0', 10) || 0,
-  ];
-}
-
-function parseWindowTime(value?: string): number | null {
-  if (!value) return null;
-  const [hour, minute] = parseTime(value, '00:00');
-  return (hour * 60) + minute;
-}
-
 function parseWeekday(value: string): number {
   switch (value.toLowerCase()) {
     case 'sun':
@@ -121,16 +110,6 @@ function parseWeekday(value: string): number {
       return 6;
     default:
       return 0;
-  }
-}
-
-export function resolveScheduleTimeZone(value?: string, fallbackTimezone?: string): string {
-  const candidate = value?.trim() || fallbackTimezone?.trim() || 'UTC';
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: candidate }).format(new Date());
-    return candidate;
-  } catch {
-    return 'UTC';
   }
 }
 
@@ -249,26 +228,6 @@ function isScheduledTimeWithinWindow(schedule: BackupPolicySchedule): boolean {
     return scheduledMinutes >= windowStart && scheduledMinutes < windowEnd;
   }
   return scheduledMinutes >= windowStart || scheduledMinutes < windowEnd;
-}
-
-export function isWithinBackupWindow(
-  schedule: BackupPolicySchedule,
-  now: Date,
-  fallbackTimezone?: string,
-): boolean {
-  const windowStart = parseWindowTime(schedule.windowStart);
-  const windowEnd = parseWindowTime(schedule.windowEnd);
-  if (windowStart === null || windowEnd === null) return true;
-  if (windowStart === windowEnd) return true;
-
-  const timezone = resolveScheduleTimeZone(schedule.timezone, fallbackTimezone);
-  const local = getLocalTimeParts(now, timezone);
-  const currentMinutes = (local.hour * 60) + local.minute;
-
-  if (windowStart < windowEnd) {
-    return currentMinutes >= windowStart && currentMinutes < windowEnd;
-  }
-  return currentMinutes >= windowStart || currentMinutes < windowEnd;
 }
 
 export function getDueOccurrenceKey(

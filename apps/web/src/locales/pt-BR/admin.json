@@ -210,6 +210,7 @@
       },
       "table": {
         "hostname": "Nome do host",
+        "agentId": "ID do agente",
         "os": "SO",
         "quarantinedAt": "Em quarentena em",
         "reason": "Motivo",
@@ -227,7 +228,6 @@
         "descriptionPrefix": "Tem certeza de que deseja negar",
         "descriptionSuffix": "Isto descomissionará permanentemente o dispositivo e revogará seu certificado. O agente deixará de reportar e o dispositivo não será mais gerenciado.",
         "cancel": "Cancelar",
-        "denying": "Negando...",
         "confirm": "Negar e descomissionar"
       }
     },
@@ -973,7 +973,10 @@
       "unifi.controller.register": "Controlador UniFi registrado",
       "unifi.controller.remove": "Controlador UniFi removido",
       "unifi.site.map": "Site UniFi mapeado",
-      "unifi.site.unmap": "Mapeamento de site UniFi removido"
+      "unifi.site.unmap": "Mapeamento de site UniFi removido",
+      "unifi.key.add": "Chave de API do UniFi adicionada",
+      "unifi.key.update": "Chave de API do UniFi atualizada",
+      "unifi.key.remove": "Chave de API do UniFi removida"
     },
     "resourceTypes": {
       "abuse_signal": "Sinal de abuso",
@@ -1028,6 +1031,7 @@
       "backup_provider_connection": "Conexão do provedor de backup",
       "backup_provider_customer": "Cliente do provedor de backup",
       "backup_provider_device": "Dispositivo do provedor de backup",
+      "backup_seed_series": "Série de backup inicial",
       "backup_sla_config": "SLA de backup",
       "backup_snapshot": "Snapshot de backup",
       "backup_storage_credential": "Credencial de armazenamento de backup",
@@ -1150,6 +1154,7 @@
       "partner_service_principal": "Entidade de serviço do parceiro",
       "partner_service_principal_key": "Segredo da entidade de serviço do parceiro",
       "patch": "Patch",
+      "patch_job": "Trabalho de patch",
       "patch_compliance_report": "Relatório de conformidade de patches",
       "pax8_company_mapping": "Mapeamento de empresa do Pax8",
       "pax8_integration": "Integração com Pax8",
@@ -1249,6 +1254,7 @@
       "tunnel_allowlist": "Lista de permissões do túnel",
       "tunnel_session": "Sessão de túnel",
       "unifi_collector": "Controlador UniFi",
+      "unifi_integration_key": "Chave de API do UniFi",
       "unifi_site_mapping": "Mapeamento de site do UniFi",
       "update_ring": "Anel de atualização",
       "user": "Usuário",

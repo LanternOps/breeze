@@ -21,6 +21,7 @@ import {
   CardField,
 } from "../shared/ResponsiveTable";
 import { FilterSelect } from "../shared/FilterSelect";
+import { DeviceCell } from "../shared/list";
 const severityBadge: Record<string, string> = {
   low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
   medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
@@ -164,6 +165,16 @@ export default function S1ThreatList() {
         {t("securityS1ThreatList.disconnectedIntegration")}
       </span>
     ) : null;
+  const renderDevice = (threat: S1Threat, className?: string) =>
+    threat.deviceId ? (
+      <DeviceCell
+        device={{ id: threat.deviceId, name: threat.deviceName ?? threat.deviceId }}
+        showOrg={false}
+        className={className}
+      />
+    ) : (
+      threat.deviceName ?? "-"
+    );
   const renderActions = (threat: S1Threat) => {
     return (
       <div className="flex flex-wrap items-center gap-2">
@@ -385,7 +396,7 @@ export default function S1ThreatList() {
                     )}
                   >
                     <td className="px-4 py-3 font-medium">
-                      {threat.deviceName ?? threat.deviceId ?? "-"}
+                      {renderDevice(threat)}
                     </td>
                     <td className="px-4 py-3">
                       {threat.threatName ??
@@ -437,7 +448,7 @@ export default function S1ThreatList() {
                       {renderDisconnectedBadge(threat)}
                     </div>
                     <div className="truncate text-xs text-muted-foreground">
-                      {threat.deviceName ?? threat.deviceId ?? "-"}
+                      {renderDevice(threat, "[&_span]:text-xs [&_span]:font-normal")}
                     </div>
                   </div>
                   <div className="shrink-0">{renderSeverityBadge(threat)}</div>

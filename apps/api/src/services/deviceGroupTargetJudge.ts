@@ -42,6 +42,7 @@
  */
 import { filterConditionSchema } from '@breeze/shared/validators';
 import { getExecutionRefusedFieldsUsed, getFieldDefinition, validateFilter, type FilterCondition } from './filterEngine';
+import { collectGroupRefs } from './groupFilterRefCollect';
 
 export interface GatedGroup {
   id: string;
@@ -166,7 +167,8 @@ function readCondition(node: unknown): RuleNode {
   return {
     kind: 'reference',
     negated: condition.operator === 'notEquals' || condition.operator === 'notIn',
-    groupIds: [...new Set(ids.map((id) => id.toLowerCase()))],
+    // The reading a save's reference graph uses too (groupReferenceParity.test.ts).
+    groupIds: [...collectGroupRefs(condition)],
   };
 }
 
@@ -227,6 +229,38 @@ function judgeRow(group: GatedGroup): RowJudgement {
   const stored = group.type === 'static' ? [] : group.filterFieldsUsed ?? [];
   const reviewFields = getExecutionRefusedFieldsUsed([...new Set([...stored, ...(rules ? fieldsOf(rules) : [])])]);
   return { ok: true, group, rules, refs: rules ? distinctReferences(rules) : [], reviewFields };
+}
+
+/**
+ * Whether replacing a dynamic group's stored field list `from` with `to`
+ * changes whether the judge reads the group as decided by a field the device
+ * reports: the one part of a verdict the stored list decides (#13824 C7). Each
+ * row is read as {@link judgeRow} reads it (the stored list together with its
+ * rules' fields), so a change no row shows cannot show at any depth of a
+ * reference graph either. Rules that cannot be read refuse the group whatever
+ * the list says: no change.
+ *
+ * A write that rewrites a stored list outside a group save (an evaluation's
+ * finalize, a save's update of a referencing group's stale list) asks this
+ * first, and leaves the list as it is when the answer is yes: only a save,
+ * through its confirmation, moves a group into or out of review.
+ */
+export function storedFieldListChangesReview(
+  filterConditions: unknown,
+  from: readonly string[] | null | undefined,
+  to: readonly string[] | null | undefined,
+): boolean {
+  let ruleFields: string[] = [];
+  if (filterConditions !== null && filterConditions !== undefined) {
+    try {
+      ruleFields = fieldsOf(readGroup(filterConditions));
+    } catch {
+      return false;
+    }
+  }
+  const decided = (stored: readonly string[] | null | undefined) =>
+    getExecutionRefusedFieldsUsed([...new Set([...(stored ?? []), ...ruleFields])]).length > 0;
+  return decided(from) !== decided(to);
 }
 
 type Refusal = Extract<GroupTargetVerdict, { allowed: false }>;

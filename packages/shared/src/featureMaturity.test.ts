@@ -208,6 +208,14 @@ describe('partner-previewable keys', () => {
     expect(barrel.PARTNER_PREVIEWABLE_FEATURE_KEYS).toBe(PARTNER_PREVIEWABLE_FEATURE_KEYS);
   });
 
+  it('the new device list (device_list_v2) is generally available: no registry entry, not previewable (#13852 W3a4)', () => {
+    expect(isFeatureKey('device_list_v2')).toBe(false);
+    expect(isPartnerPreviewable('device_list_v2')).toBe(false);
+    expect(PARTNER_PREVIEWABLE_FEATURE_KEYS as readonly string[]).not.toContain('device_list_v2');
+    // A stored grant left over from the preview adds nothing.
+    expect(effectivePreviewKeys([], ['device_list_v2'])).toEqual([]);
+  });
+
   it('isPartnerPreviewable is false for beta, GA, unknown and prototype names', () => {
     for (const value of ['linux_agent', 'devices', 'toString', 'nope', '', null, undefined, 42]) {
       expect(isPartnerPreviewable(value)).toBe(false);

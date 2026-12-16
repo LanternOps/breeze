@@ -224,7 +224,14 @@ A group the caller cannot read is answered `{ source: 'refused', reason: 'unavai
 when the group that decided (`causeGroupId`) is one the requested group's rules reference and the caller
 cannot read it (`canReadGroup`, `groupSiteAllowed`, or not found), the answer is `{ source: 'refused',
 reason: 'unavailable' }` with no `fields` and no `causeGroupId` (`services/groupRefusalDisclosure.ts`; the
-save rule's 400 body, its warnings and the policy-assignment notice report the same way). The save rule and the
+save rule's 400 body, its warnings and the policy-assignment notice report the same way). Shipped in A3a
+(`services/groupExecutionSummary.ts`, `summarizeGroupExecution`, shared by this endpoint, the group list,
+read and save answers and the assistant's `manage_groups get`): while reviewed groups run a reviewable group
+answers `source: 'admissions'` with `fields`/`causeGroupId` (same disclosure rule), `memberCount` (stored
+members the caller's organizations hold, proposals included), `admitted`, `proposed` and `removalProposed`
+(`admissionSummaryCounts`, `services/groupAdmissions.ts`); a group with no answer is `UNAVAILABLE_EXECUTION`
+(`{ source: 'refused', reason: 'unavailable', memberCount: 0 }`). `policyEffect` treats every group that is
+not refused (an admissions group included) as `applies`. The save rule and the
 notice take client-supplied ids, so they check the requested group too: one the caller cannot read is treated as
 not found, as on this endpoint (no refusal, warning or notice for it). One `judgeGroupGraph` call for all ids. Until A3a, a group whose only
 refusal is device-reported fields answers `source: 'refused', reason: 'refused_fields'`. `policyEffect`
@@ -370,7 +377,10 @@ export function readExecutionGroupMembers(
   groupIds: string[],
   options: { orgId?: string; scan?: ExecutionTargetScan; siteIds?: string[] | null; deviceIds?: readonly string[] },
 ): Promise<ExecutionGroupReadResult>;
-export interface DeviceExecutionGroups { storedGroupIds: string[]; executionGroupIds: string[]; refusedGroups: RefusedExecutionGroup[] }
+export interface DeviceExecutionGroups {
+  storedGroupIds: string[]; executionGroupIds: string[]; refusedGroups: RefusedExecutionGroup[];
+  notAdmittedGroupIds: string[]; // A3a: reviewed groups the device waits in (not refusals; never audited); [] while off
+}
 export function executionGroupsForDevice(
   deviceId: string,
   options: { scope: 'device' | 'group'; scan?: ExecutionTargetScan; candidateGroupIds?: readonly string[]; executor?: DbExecutor },
@@ -378,9 +388,9 @@ export function executionGroupsForDevice(
 export function executionGroupsForDevices(deviceIds: readonly string[], options: /* as above */): Promise<Map<string, DeviceExecutionGroups>>;
 export function storedGroupIdsForDevice(s)(...);   // unjudged stored groups (hierarchy loads, restrictive reads)
 export function admittedGroupIdsForDevice(s)(...); // admitted groups in effect; none, and no read, while the switch is off
-export function reviewedGroupsExecute(): boolean; // false in A2b, true from A3a; tests override with __setReviewedGroupsExecuteForTest
+export function reviewedGroupsExecute(): boolean; // false in A2b, true from A3a (shipped); tests override with __setReviewedGroupsExecuteForTest
 // A2c:
-export function readProtectiveGroupMembers(groupIds: string[], options: { judge: boolean; scan?: ExecutionTargetScan }):
+export function readProtectiveGroupMembers(groupIds: string[], options: { judge: boolean; scan?: ExecutionTargetScan; onRead?: () => void }):
   Promise<{ members: Map<string, string[]>; refusedGroups: RefusedExecutionGroup[] }>; // every stored member, + a reviewed group's admitted devices while on
 export function storedDeviceIdsForGroups(groupIds: readonly string[]): Promise<Map<string, string[]>>; // unjudged stored members, never admissions
 export function reviewedGroupMembersPredicate(groupId: string, orgId: string): SQL; // flows: admitted-row predicate on `devices`; throws while off
@@ -394,8 +404,9 @@ export function reviewedGroupMembersPredicate(groupId: string, orgId: string): S
   groups run, a requested group judged at another revision than it was read at (or deleted meanwhile)
   is read and judged once more (a scan forgets its rows first); if it moved again it is refused as
   `unavailable` for that call. While they do not run, each group is judged once and no revision is read,
-  as the callers did before. (A3a: that refusal is worded and classified like a group that was not found;
-  decide whether it needs its own reason before a caller filters "not found" refusals.)
+  as the callers did before. (A3a, shipped: that refusal carries the marker field `changed_while_read`
+  (`CHANGED_WHILE_READ_EXECUTION_GROUP_FIELD`, reason `unavailable`); it is not classified as not found, and
+  its warning says the rules changed while the members were read and it runs again at the next attempt.)
 - `scope` is required for device scope and is the member check the caller used before
   (`'device'`: the device's own rows; `'group'`: the whole group, shared through `scan`).
   `executor` runs the row reads inside a caller's transaction (the effective-configuration preview).
@@ -451,12 +462,24 @@ export function reviewedGroupMembersPredicate(groupId: string, orgId: string): S
   patch scheduler's expansion reaches an admitted device the rule no longer matches, while the
   per-device patch winner reads stored groups only; decide one rule before switch-on. Policy reach
   charges a device group 2 statements, which undercounts once the switch is on.
+  **Resolved in A3a:** the patch winner (batched `resolvePatchPolicyWinnersForDevices` and per device
+  `resolvePatchConfigPolicyForDevice`) adds `admittedGroupIdsForDevice(s)` to the stored groups, so the
+  winner reads the groups the protective expansion reaches the device through (parity test in
+  `reviewedGroupExecution.integration.test.ts`). Policy reach counts what it reads: `onRead` is threaded
+  through `resolveAssignmentDevices`, `readProtectiveGroupMembers` and the judge's group reads
+  (`judgeExecutionTargetGroups` option `onRead`); an expansion needs 4 statements of budget for a device
+  group while reviewed groups run (2 while off) and is charged what it ran. A group that references
+  others is judged one read per reference level and may run past the remaining budget once; the budget
+  is then exhausted. Per-device answers for a reviewed group the device is not admitted to moved from
+  `refusedGroups` to `notAdmittedGroupIds`, so no caller audits them as refusals.
 
 ### C6. Admissions API and audit (A3a)
 
 - `GET /groups/:id/admissions?state=admitted|proposed|removal_proposed|dismissed|pinned_unmatched&cursor=&limit=`
   (`devices:read`, org and site access as group reads): `{ data: Array<DeviceSummary & { admission: { state: 'admitted' | 'proposed' | 'removal_proposed' | 'dismissed' | 'pinned_unmatched'; decidedBy: { id: string; name: string } | null; decidedAt: string | null; ruleMatches: boolean } }>, nextCursor: string | null, counts: { admitted; proposed; removalProposed; dismissed; pinnedUnmatched } }`.
-  `DeviceSummary` is the Devices list row shape.
+  Shipped: each row is `GroupAdmissionDevice` (`packages/shared/src/types/deviceGroupExecution.ts`), a narrowed
+  device row (id, org and site ids and names, hostname, displayName, status, os, lastSeenAt, enrolledAt), not
+  the full Devices list row; the page also carries `groupRevision`.
 - `POST /groups/:id/admissions` in `routes/groupsAdmissions.ts` (new): body
   `{ action: 'admit' | 'dismiss' | 'remove' | 'undismiss' | 'keep'; deviceIds: string[] (1..1000); groupRevision: number }`.
   Middleware order: auth, `requireInteractiveSession()`, `requireMfa()`, permissions `devices:write` +
@@ -479,7 +502,8 @@ export function reviewedGroupMembersPredicate(groupId: string, orgId: string): S
   `device_group.admission.admitted`, `.dismissed`, `.undismissed`, `.removed`, `.kept`, `.cleared`, `.ended`
   (system actor), `device_group.review.entered`, `device_group.review.left`.
 - Group list and read (`mapGroupRow`, `routes/groups.ts`) gain `execution: GroupExecutionSummary` (C1),
-  computed for the listed page in one judge call; `redacted` rows get `null`.
+  computed for the listed page in one judge call; `redacted` rows get `null`. Shipped: the PATCH answer
+  (org and partner groups) carries it too; create and delete answers omit it.
 
 ### C7. Review-change confirmation (A3a)
 
@@ -487,37 +511,102 @@ In `services/deviceGroupSave.ts`, `planOrgGroupUpdate` (`:304`) and `updatePartn
 judge the planned rule for the saved group **and every group in its locked reference graph** (the
 groups the save already re-evaluates, `:530`), before and after. Any group whose reviewability changes,
 in either direction, without a matching confirmation returns
-`{ ok: false, refusal: { status: 409, body: { code: 'GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED', changes: Array<{ groupId: string; direction: 'enter' | 'exit'; revision: number; effect: { runsOnBefore: number; runsOnAfter: number; consumers: GroupConsumer[]; consumersTotal: number; removalProposed?: number } }> } } }`.
+`{ ok: false, refusal: { status: 409, body: { code: 'GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED', changes: Array<{ groupId: string; direction: 'enter' | 'exit'; revision: number; effect: { runsOnBefore: number; runsOnAfter: number; consumers: GroupConsumer[]; consumersTotal: number; consumersHidden?: Partial<Record<GroupConsumer['kind'], number>>; removalProposed?: number } }> } } }`.
 The same save with `confirmReviewChange: Array<{ groupId; direction; revision }>` matching every change
 proceeds. A change from dynamic to static is a new revision for org groups too (`filter_revision`
 bumped by the save, `:392`), so the confirmation can bind to it. `exit` is accepted only from an
 interactive session (`auth.isInteractive` as `requireInteractiveSession` reads it); otherwise 403
 `REVIEW_EXIT_REQUIRES_PERSON`. An AI caller may confirm `enter`, never `exit` (Q3). On `exit` the save deletes the group's admissions and audits
-`device_group.admission.cleared`; for a partner group the delete waits until the confirmed revision is
-evaluated in every organization with zero failed organizations (`jobs/partnerGroupEvaluationJobs.ts:162`
-stamp); until then the admissions stay in force. On `enter` from a
+`device_group.admission.cleared`, for a partner group too (see "Partner exit settled in the save" below). On `enter` from a
 previously reviewed state the save deletes any stale admissions (fresh set on every entry).
+**Partner exit settled in the save (shipped in A3a):** a partner save stores the union of the old and new
+rules' fields until the zero-failure finalize narrows it, so it judges the group *after* by the new rule alone
+(`readReviewSnapshot(..., { byRuleAlone })`, `createRuleAloneScan`), and *before* by the current rule alone when
+`review_settled_revision = filter_revision` (a save settled it; otherwise as it reads now). An exit takes the
+409/403 gate, writes `device_group.review.left` and ends the admissions; the group then reads as reviewed with no
+admitted device, so it runs on nobody until the finalize (forever, if no evaluation of that revision completes);
+`isReviewableGroup` judges such a group by its rule alone, so no admission is taken in that window.
+The save writes `review_settled_revision = filter_revision + 1`. The finalize narrows the list in a way that
+changes review state (`storedFieldListChangesReview`) only when `review_settled_revision` equals the revision it
+finalizes; otherwise it keeps the union and logs. The org-side list writers (`ensureFilterFieldsUsed`,
+`lockSavedAndReferencingGroups`) never narrow a list in a way that changes review state.
+**Deferral:** the assistant's `manage_groups update` sends no confirmation
+(it passes only a consumer reader), so any review change from it is refused with 409 `GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED`;
+confirming `enter` from the assistant is A5's (its schema lives in a B1a-owned file). `exit` from a
+non-interactive caller answers 403 `REVIEW_EXIT_REQUIRES_PERSON`; a stale confirmation revision answers
+409 `GROUP_REVISION_CHANGED`. Audit: `device_group.review.entered` / `.left`, and
+`device_group.admission.cleared` per organization with `{ requestId, count, cause }`, written after commit.
+**Site ceiling (shipped in A3a):** a save settles a review change only on groups the caller can write through the
+groups API (`groupSiteAllowed`, passed as `groupVisible`). When a referencing group outside the caller's sites (or
+an org-wide group, for a site-restricted caller) would change, the whole save answers 403
+`GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS` before any change is listed or confirmed: no group id, revision, count or
+consumer, and no admission of that group ends. A partner save's graph is the saved group alone (partner-wide rules
+reference no group, and org rules cannot reference a partner-wide group).
+**Reference graph = the judge's reading (shipped in A3a):** the save's graph is built with `collectGroupRefs`
+(`groupFilterRefCollect.ts`), the same function the judge takes a reference node's ids from: every `groupId`
+operator at any depth, ids read in lower case (Postgres and the judge compare a uuid case-insensitively), and a
+node carrying both `field` and `conditions` collected both ways. `groupReferenceParity.test.ts` feeds one fixture
+set to both walks.
 
 `services/groupConsumers.ts` (new):
-`export function listGroupExecutionConsumers(groupId: string, limit = 50): Promise<{ consumers: GroupConsumer[]; total: number }>`,
+`export function listGroupExecutionConsumers(groupId: string, reader: ConsumerReader | undefined, limit = 50): Promise<{ consumers: GroupConsumer[]; total: number; hidden: Partial<Record<GroupConsumer['kind'], number>> }>`,
 `GroupConsumer = { kind: 'policy_assignment' | 'automation' | 'flow'; id: string; name: string; orgId: string | null }`:
 config-policy assignments at level `device_group`, standalone automations whose stored target references
-the group, published flow versions whose document references the group id.
+the group, published flow versions whose document references the group id. **Read grants (shipped in A3a):** a
+consumer is named only when the caller could read it through its own API: a policy with `devices:read` and
+`policyReadCondition`; an automation with `automations:read` and `canAccessAutomation`, and never to a
+site-restricted caller (the automations API resolves targets against the caller's sites; the save does not); a
+flow with `automations:read` while flows are on. The rest are counted by kind (`consumersHidden` in the 409); no
+reader names none. The routes pass the request's permissions; the assistant resolves the user's.
 
 ### C8. Shared trigger shape (B1a)
 
 `packages/shared/src/validators/automationTriggers.ts` (new):
 
 ```ts
-export const automationTriggerSchema: z.ZodDiscriminatedUnion<'kind', [...]>;
-// { id: uuid; kind: 'schedule'; cron: five-field string; timezone: string (1..64) }
-// { id: uuid; kind: 'event'; eventType: string; filter?: unknown }
+export const jobTriggerSchema: z.ZodDiscriminatedUnion<'kind', [...]>;
+// { id: uuid; kind: 'schedule'; cron: five-field string (..100); timezone: string (1..64) }
+// { id: uuid; kind: 'event'; eventType: string (1..100); filter?: unknown }
 // { id: uuid; kind: 'webhook' }
-export function automationTriggerListSchema(host: 'config_policy' | 'flow', maxTriggers?: number): z.ZodType<AutomationTrigger[]>;
+export const jobTriggerInputSchema; // the same, `id` optional (a new trigger; the server mints its key)
+export function jobTriggerListSchema(host: JobTriggerHost, maxTriggers?: number): z.ZodType<JobTrigger[]>;
+export function jobTriggerInputListSchema(host: JobTriggerHost, maxTriggers?: number): z.ZodType<JobTriggerInput[]>;
+export function isJobTriggerLimitIssue(issue): boolean; // count and per-kind cap issues (answered TRIGGER_LIMIT)
+export function isFiveFieldCron(expr: string): boolean;
+export const quietPeriodMinutesSchema; // integer 0..1440
 export const QUIET_PERIOD_MINUTES = { default: 60, min: 0, max: 1440 } as const;
 export const MAX_TRIGGERS = 5; export const MAX_SCHEDULE_TRIGGERS = 3;
-export type AutomationTrigger = z.infer<typeof automationTriggerSchema>;
+export type JobTrigger = z.infer<typeof jobTriggerSchema>;
+export type JobTriggerHost = 'config_policy' | 'flow';
 ```
+
+As built (B1a, #13837): the exports are named `jobTrigger*`, not `automationTrigger*`, because the
+shared barrel already exports an `automationTriggerSchema` (`validators/automationActions.ts`, the
+standalone automation's trigger) and the API has its own `AutomationTrigger` type. Later waves use
+these names.
+
+As built (B2a, #13840), for host `flow`, in `packages/shared/src/validators/flows.ts`:
+
+- `flowDocumentV2Schema` (stored) and `flowDocumentV2InputSchema` (as sent, trigger `id` optional) hold
+  `triggers` and `quietPeriodMinutes` (default 60); `flowDocumentSchema` reads either version. Nothing
+  rewrites a v1 document. `flowTriggersOf(doc)` gives either version's triggers as a list,
+  `flowQuietPeriodMinutes(doc)` is 0 for v1, and `flowTriggerViews(doc)` gives the v1 display shape.
+- A flow's trigger items are the shared shape plus flow fields, so `jobTriggerListSchema('flow')` is not
+  the stored schema: `event.filter` is the flow event filter, and `webhook` carries `auth`, `orgResolver`
+  and the optional `devicePath` (where the body names devices). The list rules are shared
+  (`refineJobTriggerList`).
+- Ids: `services/flows/triggerIds.ts`, the C9 key rules. A new flow keeps no sent id.
+- Cursor: no migration. `flows.schedule_last_occurrence_key` holds the plain key for v1 and a JSON object
+  (trigger id → key) for v2 (`services/flows/scheduleCursor.ts`).
+- Dedupe keys: `schedule:<trigger id>:<key>` (a converted flow keeps the claim key verbatim) and
+  `event:<event id>` (at most one trigger per event type, so the trigger adds nothing). The run's
+  trigger payload records the trigger as `id`; `flow_runs` has no trigger column.
+- Quiet period: `services/flows/quietPeriod.ts`, Redis `flow-quiet:<flowId>:<orgId>:<deviceId>` =
+  `<claimed at>|<run dedupe key>`, kept past the period to ask whether that run is still active. It is
+  claimed at event admission for the event's device, and per step for the devices the step acts on
+  (`services/flows/deviceGate.ts`). On-demand runs are not held back but hold their devices. Event limit:
+  `flow-event-rate:<flowId>:<orgId>:<epoch minute>`, 60. Covered and dropped events are Prometheus
+  counters; the per-trigger Redis counters of C10 are config-policy only.
 
 Refinements: unique `id`s; at most `MAX_SCHEDULE_TRIGGERS` schedules; one event per `eventType`; `webhook`
 only for host `flow`, at most one; for `config_policy`, `eventType` in `POLICY_AUTOMATION_EVENT_TYPES`
@@ -530,7 +619,29 @@ rule as `validateCronExpression` (`services/automationRuntime.ts:559-564`; move 
   `quietPeriodMinutes: number`. Legacy `triggerType`/`cronExpression`/`timezone`/`eventType` are accepted for one release and
   mapped to a one-item list with a generated id; the save writes both shapes back (legacy from the first
   trigger, `manual` when the list is empty).
-- Table `config_policy_automation_triggers`: `id uuid PK default gen_random_uuid()`, `automation_id uuid
+- As built (B1a, #13837), in `services/configPolicyAutomationTriggers.ts`:
+  - An item's list as read is its trigger rows by `sort_order`, else its legacy columns' single trigger
+    with `id` = the item's `itemKey` (an item last saved by code that writes no trigger rows, such as an
+    older replica during a rolling deploy). The SQL
+    function `breeze_config_policy_automation_triggers_json` applies the same rule for the export.
+  - Which shape a save meant: legacy fields only → their trigger, legacy columns as sent; `triggers` only
+    → the list (checked by `jobTriggerInputListSchema('config_policy', 1)`), legacy columns from its first
+    trigger; both and agreeing → the list, legacy as sent; both and disagreeing → whichever changed from
+    the live item (an editor that edits the legacy fields sends back the list it read), both changed or a
+    new item → 400 `TRIGGER_CONFLICT`. Over the cap → `TRIGGER_LIMIT`; a bad list or quiet period →
+    `TRIGGER_INVALID`.
+  - Keys: a sent `id` is kept only when it is one of the same live item's keys; otherwise the key of a live
+    trigger with the same schedule or event, or (legacy edit) of the live trigger of the same kind, else a
+    server `randomUUID()`. A new link (create, copy, override) never keeps a sent key.
+  - Column widths follow the legacy columns, so the verbatim backfill cannot fail: `timezone varchar(100)`,
+    `event_type varchar(200)`; the API caps authored values at 64 and 100 (C8). The FK is composite,
+    `(automation_id, feature_link_id) REFERENCES config_policy_automations(id, feature_link_id) ON DELETE
+    CASCADE` (a unique index on the parent pair), so a trigger row cannot name another link.
+    `quiet_period_minutes` has `CHECK (0..1440)`.
+  - The device-acting automation gate signs an item's legacy fields, its list's schedules and events (ids
+    and order ignored) and its quiet period.
+- Table (original design; the as-built widths and composite FK are in the bullet above)
+  `config_policy_automation_triggers`: `id uuid PK default gen_random_uuid()`, `automation_id uuid
   NOT NULL REFERENCES config_policy_automations(id) ON DELETE CASCADE`, `feature_link_id uuid NOT NULL`
   (copied from the parent, so the export trigger needs no join through a row a cascade may already have
   deleted), `trigger_key uuid NOT NULL`,
@@ -551,8 +662,9 @@ rule as `validateCronExpression` (`services/automationRuntime.ts:559-564`; move 
 - Backfill: system scope; `breeze_partner_export_lock_partners_exclusive` then
   `breeze_partner_export_lock_orgs_under_exclusive_partners` over every policy owning a live automation
   row; one trigger row per live row with `trigger_type`
-  `schedule` or `event`, `trigger_key = gen_random_uuid()`; the feature link settings get the same keys
-  (`jsonb_set` on the link's settings for every item). `GET DIAGNOSTICS` counts raised as `NOTICE`.
+  `schedule` or `event` that has none yet, `trigger_key = gen_random_uuid()`; the feature link settings
+  get the same keys (as built: each mirror item without `triggers` whose `itemKey` names a live row of
+  its link; other items are left as they are and counted). `GET DIAGNOSTICS` counts raised as `NOTICE`.
 
 ### C10. Run trigger record and de-duplication (B1b)
 
@@ -961,7 +1073,7 @@ need a confirmation (C6, C7).
   - `removing the last device-reported field answers 409 with one exit change, consumers and counts`
   - `editing an inner group lists every referencing group whose reviewability changes`
   - `changing a reviewed org group from dynamic to static bumps filter_revision and needs the exit confirmation`
-  - `a partner group's exit keeps admissions while any organization's evaluation failed`
+  - `a partner group's exit is confirmed in the save, ends its admissions, and runs on nobody until a complete evaluation`
   - `exit with confirmReviewChange from a non-interactive caller is 403 REVIEW_EXIT_REQUIRES_PERSON`
   - `exit confirmed deletes admissions and audits device_group.admission.cleared and device_group.review.left`
   - `a stale revision in confirmReviewChange answers 409 GROUP_REVISION_CHANGED`
@@ -1025,14 +1137,14 @@ Task 4 (review-change confirmation). Sonnet-eligible: Tasks 2, 3, 5 and locales.
 **Goal:** a full-access partner operator reviews and admits devices of every organization into a
 partner-wide group (ruling 3).
 
-**Files:** `routes/groupsAdmissions.ts`; `services/executionGroupMembers.ts`; `services/deviceGroupSave.ts`
-(partner exit waits on evaluation); `jobs/partnerGroupEvaluationJobs.ts` (completion hook);
+**Files:** `routes/groupsAdmissions.ts`; `services/executionGroupMembers.ts`;
 `__tests__/integration/partnerGroupAdmissions.integration.test.ts` (create).
 
 - [ ] Red: `a partner operator with canManagePartnerWidePolicies admits devices in two orgs; one audit row
   per org`; `a partner user with selected-org access gets 403`; `an org user gets 403 on a partner group`;
-  `a device of another partner's org is not_member`; `exit from review keeps admissions until the
-  confirmed revision is evaluated in every org, then clears them`; `GET lists devices across the
+  `a device of another partner's org is not_member`; `between a confirmed exit and its finalize an
+  admission answers the not-reviewed refusal` (A3a's `isReviewableGroup` already judges a group whose
+  review_settled_revision = filter_revision by its rule alone; pin it through the route); `GET lists devices across the
   partner's orgs with an organization column`.
 - [ ] Implement; whole API unit suite; Integration Tests; commit.
 

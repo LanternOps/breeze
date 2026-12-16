@@ -373,19 +373,8 @@ func privateDirInfo(path string) (os.FileInfo, error) {
 		return nil, err
 	}
 	defer chain.close()
-	if err := verifyPrivateDirOwner(chain.leaf()); err != nil {
+	if err := checkPrivateDirHandle(uintptr(chain.leaf())); err != nil {
 		return nil, err
-	}
-	// An existing root may inherit its entries (older agents created the
-	// default store under the protected data directory, so it carries only
-	// inherited SYSTEM and Administrators entries); every entry must still
-	// meet the private policy.
-	conforms, err := privateDACLConformsHandle(chain.leaf(), false)
-	if err != nil {
-		return nil, err
-	}
-	if !conforms {
-		return nil, errors.New("directory access list grants access to another account or lacks full control for the service account")
 	}
 	var duplicate windows.Handle
 	if err := windows.DuplicateHandle(windows.CurrentProcess(), chain.leaf(), windows.CurrentProcess(), &duplicate, 0, false, windows.DUPLICATE_SAME_ACCESS); err != nil {
@@ -394,6 +383,25 @@ func privateDirInfo(path string) (os.FileInfo, error) {
 	file := os.NewFile(uintptr(duplicate), path)
 	defer file.Close()
 	return file.Stat()
+}
+
+func checkPrivateDirHandle(raw uintptr) error {
+	handle := windows.Handle(raw)
+	if err := verifyPrivateDirOwner(handle); err != nil {
+		return err
+	}
+	// An existing root may inherit its entries (older agents created the
+	// default store under the protected data directory, so it carries only
+	// inherited SYSTEM and Administrators entries); every entry must still
+	// meet the private policy.
+	conforms, err := privateDACLConformsHandle(handle, false)
+	if err != nil {
+		return err
+	}
+	if !conforms {
+		return errors.New("directory access list grants access to another account or lacks full control for the service account")
+	}
+	return nil
 }
 
 func ensurePrivateDirInRoot(root *os.Root, relative string) error {

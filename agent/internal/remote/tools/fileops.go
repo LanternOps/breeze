@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/config"
+	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/wire"
 )
 
@@ -204,7 +204,7 @@ func getTrashDir() (string, error) {
 		"no usable trash directory (tried %s) — retry with \"permanent\": true to delete without moving to trash",
 		strings.Join(attempts, "; "),
 	)
-	log.Printf("[ERROR] getTrashDir: %v", err)
+	fileopsLog.Error("no usable trash directory", "error", err.Error())
 	return "", err
 }
 
@@ -216,8 +216,11 @@ func logTrashFallbackOnce(dir, label string, attempts []string) {
 	if _, loaded := trashFallbackLogged.LoadOrStore(dir, struct{}{}); loaded {
 		return
 	}
-	log.Printf("[WARN] getTrashDir: using fallback trash location %s (%s) — trashed items will NOT appear under the per-user home trash; preceding attempts: %s", dir, label, strings.Join(attempts, "; "))
+	fileopsLog.Warn("using fallback trash location; trashed items will NOT appear under the per-user home trash",
+		"dir", dir, "label", label, "attempts", strings.Join(attempts, "; "))
 }
+
+var fileopsLog = logging.L("fileops")
 
 const trashMaxAgeDays = 30
 
@@ -1865,7 +1868,7 @@ func TrashPurge(payload map[string]any) CommandResult {
 func lazyPurgeOldTrash(trashDir string) {
 	entries, err := os.ReadDir(trashDir)
 	if err != nil {
-		log.Printf("[WARN] lazyPurgeOldTrash: failed to read trash dir: %v", err)
+		fileopsLog.Warn("trash purge: failed to read trash dir", "dir", trashDir, "error", err.Error())
 		return
 	}
 
@@ -1878,7 +1881,7 @@ func lazyPurgeOldTrash(trashDir string) {
 		metaPath := filepath.Join(trashDir, entry.Name(), "metadata.json")
 		meta, err := readTrashMetadata(metaPath)
 		if err != nil {
-			log.Printf("[WARN] lazyPurgeOldTrash: skipping %s, cannot read metadata: %v", entry.Name(), err)
+			fileopsLog.Warn("trash purge: skipping item, cannot read metadata", "item", entry.Name(), "error", err.Error())
 			continue
 		}
 		deletedAt, err := time.Parse(time.RFC3339, meta.DeletedAt)
@@ -1887,7 +1890,7 @@ func lazyPurgeOldTrash(trashDir string) {
 		}
 		if deletedAt.Before(cutoff) {
 			if rmErr := os.RemoveAll(filepath.Join(trashDir, entry.Name())); rmErr != nil {
-				log.Printf("[WARN] lazyPurgeOldTrash: failed to remove expired item %s: %v", entry.Name(), rmErr)
+				fileopsLog.Warn("trash purge: failed to remove expired item", "item", entry.Name(), "error", rmErr.Error())
 			}
 		}
 	}

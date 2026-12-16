@@ -14,7 +14,7 @@
  *    process; a scheduled run that finds the lease held completes as skipped
  *    instead of waiting behind the running one;
  *  - each run has a time budget (BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS) and
- *    stops between orgs / storage identities when it is spent; the next run
+ *    stops between orgs / storage identities or during v4 reads; the next run
  *    resumes where this one stopped (cursors in Redis);
  *  - BACKUP_SNAPSHOT_CLEANUP_CRON overrides the schedule, and `off` removes it.
  *
@@ -25,6 +25,7 @@
 import { randomUUID } from 'node:crypto';
 import { Job, Queue, Worker } from 'bullmq';
 import { getBullMQConnection, getRedis } from '../services/redis';
+import { initializeGcBudgetMetrics } from '../services/backupMetrics';
 import { captureException } from '../services/sentry';
 import { collectUnreferencedCheckpoints, type CheckpointGcResult } from '../services/backupTreeCheckpointGc';
 import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidation';
@@ -236,6 +237,7 @@ async function removeLegacyBackupQueueSchedule(): Promise<void> {
 }
 
 export async function initializeBackupSnapshotCleanupWorker(): Promise<void> {
+  initializeGcBudgetMetrics();
   worker = new Worker<BackupSnapshotCleanupQueueJobData>(BACKUP_SNAPSHOT_CLEANUP_QUEUE, processCleanupJob, {
     connection: getBullMQConnection(),
     // One run per process; the lease keeps it to one across processes.

@@ -24,7 +24,7 @@ import { applyAssignments, parseApplyFailure } from "../configurationPolicies/ap
 import { showToast } from "../shared/Toast";
 import type { ScriptAdmissionResult } from "@breeze/shared";
 import type { FilterConditionGroup } from "@breeze/shared";
-import { encodeFilterToHash } from "./filterUrl";
+import { devicesListHref } from "./list/devicesHref";
 import { useDeviceFilterFields } from "../filters/useDeviceFilterFields";
 import { describeFilterConditions } from "./filterMigration";
 import {
@@ -36,6 +36,9 @@ import { useTranslation } from "react-i18next";
 import { admissionReasonsSummary } from "../scripts/admissionReason";
 import "../../lib/i18n";
 import { useHashState } from "../../lib/useHashState";
+import { replaceUrl } from "../../lib/replaceUrl";
+import type { GroupExecutionSummary } from "@breeze/shared";
+import { GroupReviewCounts, readReviewSummary } from "./admissions/GroupReviewCounts";
 
 type OSType = "windows" | "macos" | "linux";
 
@@ -62,6 +65,8 @@ type DeviceGroup = {
   orgId?: string | null;
   ownerScope?: GroupOwnerScope;
   evaluation?: GroupEvaluation | null;
+  /** What execution features do with the group; null for a redacted row. */
+  execution?: GroupExecutionSummary | null;
   name: string;
   description?: string | null;
   type: GroupType;
@@ -210,8 +215,23 @@ export default function DeviceGroupsPage() {
     else hash.set("owner", owner);
     window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${hash.size ? `#${hash}` : ""}`);
   };
+  const [needsReview, setNeedsReview] = useHashState<boolean>(false, (hash) =>
+    new URLSearchParams(hash).get("review") === "needs" ? true : undefined);
+  const toggleNeedsReview = () => {
+    const next = !needsReview;
+    setNeedsReview(next);
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    if (next) hash.set("review", "needs");
+    else hash.delete("review");
+    replaceUrl(`${window.location.pathname}${window.location.search}${hash.size ? `#${hash}` : ""}`);
+  };
   const [groups, setGroups] = useState<DeviceGroup[]>([]);
-  const visibleGroups = useMemo(() => groups.filter((group) => ownerFilter === "all" || (group.ownerScope ?? "organization") === ownerFilter), [groups, ownerFilter]);
+  const visibleGroups = useMemo(
+    () => groups.filter((group) =>
+      (ownerFilter === "all" || (group.ownerScope ?? "organization") === ownerFilter) &&
+      (!needsReview || (readReviewSummary(group.execution)?.toReview ?? 0) > 0)),
+    [groups, ownerFilter, needsReview],
+  );
   const [devices, setDevices] = useState<Device[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
   const [policies, setPolicies] = useState<Policy[]>([]);
@@ -850,6 +870,16 @@ export default function DeviceGroupsPage() {
         </div>
       )}
 
+      {(needsReview || groups.some((group) => readReviewSummary(group.execution))) && (
+        <div className="flex flex-wrap gap-1">
+          <button type="button" data-testid="group-review-filter" aria-pressed={needsReview}
+            onClick={toggleNeedsReview}
+            className={`rounded-md border px-3 py-2 text-sm ${needsReview ? "bg-primary/10 text-primary border-primary" : "hover:bg-muted"}`}>
+            {t("deviceGroupsPage.review.filter")}
+          </button>
+        </div>
+      )}
+
       {selectedGroupIds.size > 0 && (
         <div className="flex flex-col gap-3 rounded-md border bg-muted/40 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="text-sm font-medium">
@@ -918,6 +948,7 @@ export default function DeviceGroupsPage() {
                 .map((id) => deviceById.get(id))
                 .filter((device): device is Device => Boolean(device));
               const deviceCount = getGroupDeviceCount(group);
+              const reviewSummary = readReviewSummary(group.execution);
               // Describe what the server actually evaluates. Legacy `rules`
               // are only shown for rows that have no filter — otherwise a
               // stale stub would misreport the group's membership.
@@ -969,9 +1000,13 @@ export default function DeviceGroupsPage() {
                           {isPartner && <AllOrgsBadge groupId={group.id} />}
                         </div>
                         <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
-                          <span className="rounded-full border bg-muted px-2 py-0.5">
-                            {t("deviceGroupsPage.deviceCount", { count: deviceCount })}
-                          </span>
+                          {reviewSummary ? (
+                            <GroupReviewCounts groupId={group.id} execution={group.execution} />
+                          ) : (
+                            <span className="rounded-full border bg-muted px-2 py-0.5">
+                              {t("deviceGroupsPage.deviceCount", { count: deviceCount })}
+                            </span>
+                          )}
                           {!isRedacted && <span className="rounded-full border bg-muted px-2 py-0.5">
                             Group assignment: {group.policy?.name || "None"}
                           </span>}
@@ -993,10 +1028,12 @@ export default function DeviceGroupsPage() {
                       {/* One-click jump into the device list with this group
                           applied as a chip (the list resolves the id server-side). */}
                       <a
-                        href={`/devices#${encodeFilterToHash({
-                          operator: "AND",
-                          conditions: [{ field: "groupId", operator: "in", value: [group.id] }],
-                        })}`}
+                        href={devicesListHref({
+                          filter: {
+                            operator: "AND",
+                            conditions: [{ field: "groupId", operator: "in", value: [group.id] }],
+                          },
+                        })}
                         data-testid={`group-view-devices-${group.id}`}
                         className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium transition hover:bg-muted"
                       >

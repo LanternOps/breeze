@@ -278,13 +278,17 @@ const MAX_LIST_FAILURE_REASON_LENGTH = 200;
 export function toVerificationListItem(row: BackupVerification): BackupVerification {
   // Verification details are agent-controlled and can contain restore paths,
   // failed-file names, command identifiers, and raw result internals. List
-  // consumers only get the simulated-evidence marker plus, for rows that did
+  // consumers get the checkpoint scope and simulated marker plus, for rows that did
   // not pass, a whitespace-normalized, length-capped `reason` string (never
   // other keys). `partial` is included because a downgraded result is just as
   // unexplained without it (#6561). `timeBudgetSeconds` is server-computed
   // (never agent-written) and is kept so the readiness calculator, which reads
   // this list, can bound an in-flight row by its own scaled budget.
   const details: Record<string, unknown> = {};
+  if (row.details?.coverageKind === 'seed_checkpoint' && row.details.scope === 'listed files only') {
+    details.coverageKind = row.details.coverageKind;
+    details.scope = row.details.scope;
+  }
   if (row.details?.simulated === true) details.simulated = true;
   const timeBudgetSeconds = row.details?.timeBudgetSeconds;
   if (typeof timeBudgetSeconds === 'number' && Number.isInteger(timeBudgetSeconds) && timeBudgetSeconds > 0) {

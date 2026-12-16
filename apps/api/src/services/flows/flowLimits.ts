@@ -16,7 +16,7 @@ import {
   FLOW_LIMIT_DEFAULTS,
   FLOW_LIMIT_KEYS,
   flowLimitsSettingsSchema,
-  type FlowDocumentV1,
+  type FlowDocument,
   type FlowLimitKey,
   type FlowLimitsDto,
 } from '@breeze/shared';
@@ -91,7 +91,7 @@ export async function resolveFlowLimits(owner: ToolOwnerRef): Promise<EffectiveF
 }
 
 /** A document's `limits.monthlyRuns` lowers, never raises, the owner's per-flow cap. */
-export function effectiveFlowMonthlyCap(limits: EffectiveFlowLimits, doc: Pick<FlowDocumentV1, 'limits'>): number {
+export function effectiveFlowMonthlyCap(limits: EffectiveFlowLimits, doc: Pick<FlowDocument, 'limits'>): number {
   const docCap = doc.limits?.monthlyRuns;
   return docCap !== undefined ? Math.min(docCap, limits.monthlyRunsPerFlow) : limits.monthlyRunsPerFlow;
 }

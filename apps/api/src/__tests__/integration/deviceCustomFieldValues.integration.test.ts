@@ -64,7 +64,7 @@
 import './setup';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { sql } from 'drizzle-orm';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
@@ -534,9 +534,27 @@ describe('device_custom_field_values — backfill', () => {
   // functions 2026-11-05-100100 patches. Restore head-of-migrations state once
   // this block finishes, so later tests (this file or another integration file
   // sharing the DB in the same run) see the patched functions.
+  //
+  // The replayed MIGRATION_FILE also re-creates the table's four policies in
+  // the one-argument form. When the start-up pass had put them in the form
+  // that evaluates the caller's tenant context once per statement (the
+  // harness runs it after migrating), put that form back too.
+  let policiesWereStatementContext = false;
+  beforeAll(async () => {
+    if (!process.env.DATABASE_URL) return;
+    const [row] = await getTestDb().execute<{ n: number }>(sql`
+      SELECT public.breeze_policy_predicates_remaining(
+        ARRAY['public.device_custom_field_values']::regclass[]) AS n`);
+    policiesWereStatementContext = Number(row!.n) === 0;
+  });
+
   afterAll(async () => {
     if (!process.env.DATABASE_URL) return;
     await getTestDb().execute(sql.raw(readFileSync(LATEST_COHERENCE_MIGRATION_FILE, 'utf8')));
+    if (policiesWereStatementContext) {
+      await getTestDb().execute(sql`
+        SELECT public.breeze_policy_predicates_set('public.device_custom_field_values'::regclass, 'per_statement')`);
+    }
   });
 
   runDb('backfills an existing jsonb value and mints a definition for an orphan key', async () => {

@@ -203,6 +203,7 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   consumers('browserSecurityWorker', ['browserSecurityEvalWorker']),
   consumers('c2cBackupWorker'),
   consumers('backupSlaWorker'),
+  consumers('backupSeedMonitor'),
   consumers('drExecutionWorker'),
   consumers('recoveryMediaWorker'),
   consumers('warrantyWorker'),

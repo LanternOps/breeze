@@ -1,5 +1,7 @@
 import type { FilterConditionGroup } from './filters';
+import type { GroupAdmissionState } from './deviceGroupExecution';
 import type { DeviceListSortKey } from '../constants/deviceListColumns';
+import type { OemDisplayState, OemLane, OemOutcome } from '../utils/oemUpdates';
 
 export type DeviceListClass = 'agent' | 'network' | 'manual' | 'all';
 export type DeviceRowClass = Exclude<DeviceListClass, 'all'>;
@@ -31,6 +33,131 @@ export interface DeviceListSoftwareProjection {
   versions: string[];
   /** The latest inventory report of a matching installation (ISO 8601, UTC). */
   lastSeen: string | null;
+}
+
+/** Args of the `patch` projection. `ringId` absent: every patch the device reports counts; present: only patches with an approved approval for exactly that update ring (container images then count 0). */
+export interface DeviceListPatchProjectionArgs {
+  ringId?: string;
+}
+
+/** `projections.patch` of a row: the device's outstanding patches (`device_patches.status = 'pending'`). `approved + awaitingApproval + failed = pending`. */
+export interface DeviceListPatchProjection {
+  /** Outstanding patch rows. */
+  pending: number;
+  /** Outstanding, latest install attempt not failed, approved. */
+  approved: number;
+  /** Outstanding, latest install attempt not failed, not approved. */
+  awaitingApproval: number;
+  /** Outstanding and the latest install attempt failed. */
+  failed: number;
+  /** Outstanding with effective severity critical. */
+  critical: number;
+  /** Outstanding with effective severity important. */
+  important: number;
+  /** Outstanding with source microsoft, apple or linux. */
+  os: number;
+  /** Outstanding with source third_party or custom. */
+  thirdParty: number;
+  /** Distinct container (repository, tag) with any replica behind. */
+  staleImages: number;
+  /** No outstanding patches and no stale images (pending 0 and staleImages 0). */
+  compliant: boolean;
+  /** Latest patch install (ISO 8601, UTC). */
+  lastInstalledAt: string | null;
+  /** Latest patch scan (ISO 8601, UTC). */
+  lastScannedAt: string | null;
+  /** The later of lastInstalledAt and lastScannedAt (ISO 8601, UTC). */
+  lastActivity: string | null;
+}
+
+/**
+ * `projections.quarantine` of a row: when and why the device was quarantined.
+ * Both are null unless the device's status is `quarantined` (approving a
+ * device clears them; any other status shows none).
+ */
+export interface DeviceListQuarantineProjection {
+  /** When the device was quarantined (ISO 8601, UTC). */
+  at: string | null;
+  /** Why, as the server recorded it (for example `mtls_cert_expired`). */
+  reason: string | null;
+}
+
+/** Args of the `admission` projection: the reviewed device group whose review list the rows' states come from. */
+export interface DeviceListAdmissionProjectionArgs {
+  groupId: string;
+}
+
+/**
+ * `projections.admission` of a row: the device in the group's review list
+ * (`GET /groups/:id/admissions`). `state` is null, and nothing else is set, for
+ * a device that is not in it, and for every device when the caller has no
+ * review list for the group.
+ */
+export interface DeviceListAdmissionProjection {
+  state: GroupAdmissionState | null;
+  decidedBy: { id: string; name: string } | null;
+  decidedAt: string | null;
+  /** The group's rule matches the device now. */
+  ruleMatches: boolean;
+  /** The group's `filter_revision` the state was read at: send it back with a decision. */
+  groupRevision: number | null;
+}
+
+/** One device an admission decision was resolved to, with what a person checks before deciding (`POST /devices/query/targets`). */
+export interface DeviceListReviewTarget {
+  id: string;
+  name: string;
+  orgName: string;
+  siteName: string | null;
+  enrolledAt: string | null;
+  state: GroupAdmissionState;
+}
+
+/** Args of the `fleetFinding` projection: the fleet finding whose current member devices the row is tested against. */
+export interface DeviceListFleetFindingProjectionArgs {
+  findingId: string;
+}
+
+/**
+ * `projections.fleetFinding` of a row: whether the device is a current member
+ * of the finding (it is still in the finding's organization). A finding the
+ * caller cannot read, or that does not exist, reads as no member on every row.
+ */
+export interface DeviceListFleetFindingProjection {
+  member: boolean;
+  /** What put the device in the finding (`metric_anomaly_episode`, `log_correlation`, `device_reliability`); null when not a member. */
+  sourceKind: string | null;
+  /** When the device first joined the finding (ISO 8601, UTC); null when not a member. */
+  firstSeenAt: string | null;
+  /** When the device was last seen in the finding (ISO 8601, UTC); null when not a member. */
+  lastSeenAt: string | null;
+}
+
+/**
+ * `projections.oemUpdate` of a row: the device's vendor updates (Dell, Surface,
+ * HP, Lenovo), as `GET /oem-updates/fleet` reports them, with the state
+ * evaluated at the request's time.
+ */
+export interface DeviceListOemUpdateProjection {
+  /** What the device shows for vendor updates (never null). */
+  state: OemDisplayState;
+  /** The vendor lane the hardware offers, else the lane of a past run; null when none. */
+  lane: OemLane | null;
+  /** The outcome of the last run. */
+  lastOutcome: OemOutcome | null;
+  /** When the last run was sent (ISO 8601, UTC). */
+  lastAttemptAt: string | null;
+  /** When a run last succeeded (ISO 8601, UTC). */
+  lastSuccessAt: string | null;
+  /** Since when the device has owed a reboot a run asked for (ISO 8601, UTC). */
+  rebootPendingSince: string | null;
+  /** The vendor tool's own update schedule could not be handed back to the device. */
+  scheduleNotHandedBack: boolean;
+  /**
+   * The device's policy side is not computed yet for the current gates and
+   * occurrence, so it reads as not managed until the next refresh.
+   */
+  pendingRefresh: boolean;
 }
 
 export interface DeviceListQuery {
@@ -106,6 +233,20 @@ export interface DeviceSummary {
   /** Only with `fields: ['warranty']`. */
   warrantyEndDate?: string | null;
   warrantyStatus?: string | null;
+  /** Network and manual rows only (W3a1): the asset's type (the discovered asset type enum). */
+  assetType?: string;
+  /** Network and manual rows only: what the scan or the person recorded. */
+  manufacturer?: string | null;
+  model?: string | null;
+  /** Network rows only. */
+  macAddress?: string | null;
+  /** Network rows only: how the row was created (scan, unifi, manual). */
+  source?: string | null;
+  /** Network rows only: the identity of a website or service asset. */
+  url?: string | null;
+  /** Manual rows only. */
+  assetTag?: string | null;
+  location?: string | null;
   projections?: Record<string, unknown>;
 }
 

@@ -693,8 +693,6 @@
         "portalUrl": "portalUrl",
         "endpointMessaging": "Mensajes al equipo",
         "endpointMessagingHelp": "Permite a los técnicos enviar mensajes a la persona que usa el dispositivo.",
-        "allowUserReply": "Permitir respuestas del usuario",
-        "allowUserReplyHelp": "Permite que la persona del dispositivo responda en un chat iniciado por un técnico. Si está desactivado, los chats son unidireccionales.",
         "brandingTitle": "Marca de Assist",
         "brandingHelp": "Textos y colores que se muestran en Assist. Deja un campo vacío para heredar. No se admiten logotipos, enlaces ni estilos personalizados.",
         "brandingDisplayName": "Nombre para mostrar",
@@ -1731,7 +1729,10 @@
     "restricting": {
       "line_one": "Se aplica como restricción en {{count}} dispositivo",
       "line_other": "Se aplica como restricción en {{count}} dispositivos",
-      "detail": "Los alcanza a través de {{groups}}, que se basa en datos que informa el propio dispositivo, así que aquí solo puede hacer más estrictos los ajustes: cada dispositivo recibe el valor más estricto entre esta política y la que se aplica de otro modo."
+      "detail": "Los alcanza a través de {{groups}}, que se basa en datos que informa el propio dispositivo, así que aquí solo puede hacer más estrictos los ajustes: cada dispositivo recibe el valor más estricto entre esta política y la que se aplica de otro modo.",
+      "peripheralDetail": "Los alcanza a través de {{groups}}, del que son miembros pero en el que no se ejecutan, así que allí solo se aplica a las clases de dispositivo en las que es al menos tan estricta como la regla que reciben de otro modo.",
+      "awaitingAdmission_one": "{{count}} de ellos todavía no fue admitido en el grupo; se le aplicará por completo cuando lo sea.",
+      "awaitingAdmission_other": "{{count}} de ellos todavía no fueron admitidos en el grupo; se les aplicará por completo cuando lo sean."
     },
     "copyPolicy": {
       "action": "Copiar",

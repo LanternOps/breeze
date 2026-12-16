@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID } from 'crypto';
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { switchedConvertedAutomationCondition } from './flows/conversion/claims';
-import { automationActionSchema, scriptParametersSchema, alertTriggerKey, buildTriggerKey, interpolateAlertTemplate, type AutomationRunSkipReason, type RemediationTrigger, type DeploymentTargetConfig } from '@breeze/shared';
+import { automationActionSchema, scriptParametersSchema, alertTriggerKey, buildTriggerKey, interpolateAlertTemplate, isFiveFieldCron, type AutomationRunSkipReason, type RemediationTrigger, type DeploymentTargetConfig } from '@breeze/shared';
 import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
+import { AutomationValidationError } from './automationValidationError';
 import {
   automationActionResults,
   automations,
@@ -440,12 +441,9 @@ type AutomationLogEntry = {
   details?: Record<string, unknown>;
 };
 
-export class AutomationValidationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'AutomationValidationError';
-  }
-}
+// Defined in its own module (light callers extend it); re-exported here so
+// every existing import and instanceof check sees the same class.
+export { AutomationValidationError };
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -561,9 +559,12 @@ function normalizeLegacyConditions(input: unknown): Array<Record<string, unknown
   return input.filter((item): item is Record<string, unknown> => isPlainRecord(item));
 }
 
+// The five-field rule lives in @breeze/shared (validators/automationTriggers.ts)
+// so the config-policy trigger list and flows check schedules the same way.
+export { isFiveFieldCron };
+
 function validateCronExpression(cronExpression: string): void {
-  const parts = cronExpression.trim().split(/\s+/);
-  if (parts.length !== 5) {
+  if (!isFiveFieldCron(cronExpression)) {
     throw new AutomationValidationError('schedule trigger cron expression must have 5 fields');
   }
 }
@@ -5183,6 +5184,8 @@ async function admitConfigPolicyAutomationRun(
     details?: Record<string, unknown>;
     /** #3189 — see `createAutomationRunRecord`'s `occurrenceKey`. */
     occurrenceKey?: string;
+    /** Stored members of the reviewed groups it targets that no person admitted (#13824); null when it targets none. */
+    devicesNotAdmitted?: number | null;
   },
   actions: readonly AutomationAction[] | null,
   requireOwner: boolean,
@@ -5262,6 +5265,7 @@ async function admitConfigPolicyAutomationRun(
         devicesTargeted: admittedTargetIds.length,
         devicesSucceeded: 0,
         devicesFailed: 0,
+        devicesNotAdmitted: options.devicesNotAdmitted ?? null,
         occurrenceKey: options.occurrenceKey ?? null,
         targetDeviceIds: admittedTargetIds,
         targetDeviceIncarnations: targetDeviceIncarnationsSql(admittedTargetIds),
@@ -5359,6 +5363,8 @@ export async function recordConfigPolicyAutomationRunNotStarted(options: {
   targetDeviceIds?: readonly string[];
   occurrenceKey?: string;
   details?: Record<string, unknown>;
+  /** See `admitConfigPolicyAutomationRun`. */
+  devicesNotAdmitted?: number | null;
 }): Promise<AutomationRunRow | null> {
   const devicesTargeted = options.targetDeviceIds?.length ?? 0;
   const failed = options.status === 'failed';
@@ -5376,6 +5382,7 @@ export async function recordConfigPolicyAutomationRunNotStarted(options: {
         devicesTargeted,
         devicesSucceeded: 0,
         devicesFailed: failed ? devicesTargeted : 0,
+        devicesNotAdmitted: options.devicesNotAdmitted ?? null,
         occurrenceKey: options.occurrenceKey
           ? `${options.occurrenceKey}${CONFIG_POLICY_NOT_RUN_SUFFIX}`
           : null,
@@ -5482,6 +5489,8 @@ export async function recordConfigPolicyAutomationRun(options: {
   targetDeviceIds: string[];
   triggeredBy: string;
   occurrenceKey: string;
+  /** See `admitConfigPolicyAutomationRun`. */
+  devicesNotAdmitted?: number | null;
 }): Promise<{ runId: string; reused: boolean }> {
   const admission = await withAutomationRuntimeDb(() => admitConfigPolicyAutomationRun(options, null, true));
   return { runId: admission.run.id, reused: admission.reused };

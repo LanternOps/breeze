@@ -9,6 +9,7 @@ export type DeviceListQueryErrorCode =
   | typeof ERROR_CODES.INVALID_LIST_QUERY
   | typeof ERROR_CODES.ACCESS_DENIED
   | typeof ERROR_CODES.DEVICE_GROUP_NOT_FOUND
+  | typeof ERROR_CODES.PATCH_RING_NOT_FOUND
   | typeof ERROR_CODES.LIST_QUERY_TIMEOUT;
 
 export type DeviceListQueryErrorStatus = 400 | 403 | 404 | 503;
@@ -37,6 +38,11 @@ export function listAccessDenied(message: string): DeviceListQueryError {
 /** One answer for an unknown group and one the caller cannot read, so nothing says which. */
 export function deviceGroupNotFound(): DeviceListQueryError {
   return new DeviceListQueryError(404, ERROR_CODES.DEVICE_GROUP_NOT_FOUND, 'Device group not found');
+}
+
+/** One answer for an unknown ring, another partner's, and a policy that is not a ring. */
+export function patchRingNotFound(): DeviceListQueryError {
+  return new DeviceListQueryError(404, ERROR_CODES.PATCH_RING_NOT_FOUND, 'Update ring not found');
 }
 
 export function listQueryTimeout(cause?: unknown): DeviceListQueryError {

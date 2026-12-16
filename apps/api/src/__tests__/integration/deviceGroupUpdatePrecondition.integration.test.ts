@@ -26,7 +26,7 @@ import { createAccessToken } from '../../services/jwt';
 import { updateOrgDeviceGroup, updatePartnerDeviceGroup, type DeviceGroupRow, type OrgDeviceGroupRow } from '../../services/deviceGroupSave';
 import { buildDbAccessContext, type AuthContext } from '../../middleware/auth';
 import { assignUserToPartner, createRole, createUser, grantRolePermissions } from './db-utils';
-import { WEB_RULE, WINDOWS_RULE, call, ctxFor, groupRow, members, HAS_DB, setup, sorted, unique } from './deviceGroupSaveFixtures';
+import { WEB_RULE, WINDOWS_RULE, call, confirmReview, ctxFor, groupRow, members, HAS_DB, setup, sorted, unique } from './deviceGroupSaveFixtures';
 
 const runDb = it.runIf(HAS_DB);
 
@@ -36,11 +36,13 @@ describe('PATCH /groups/:id expectedUpdatedAt', () => {
     const created = await call(f, 'POST', '/groups', { name: unique('fresh'), type: 'dynamic', filterConditions: WINDOWS_RULE });
     expect(created.status).toBe(201);
 
+    // A hostname rule is reviewed and an OS rule is not: the save puts the group into review.
     const saved = await call(f, 'PATCH', `/groups/${created.body.data.id}`, {
       filterConditions: WEB_RULE,
       expectedUpdatedAt: created.body.data.updatedAt,
+      confirmReviewChange: await confirmReview([created.body.data.id], 'enter'),
     });
-    expect(saved.status).toBe(200);
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
     expect(saved.body.data.filterConditions).toEqual(WEB_RULE);
     expect(saved.body.data.updatedAt).not.toBe(created.body.data.updatedAt);
     expect(await members(created.body.data.id)).toEqual(sorted([f.web1, f.web2]));
@@ -72,9 +74,10 @@ describe('PATCH /groups/:id expectedUpdatedAt', () => {
     const created = await call(f, 'POST', '/groups', { name: unique('race'), type: 'dynamic', filterConditions: WINDOWS_RULE });
     const id = created.body.data.id as string;
     const expectedUpdatedAt = created.body.data.updatedAt as string;
+    const confirmReviewChange = await confirmReview([id], 'enter');
 
     const [a, b] = await Promise.all([
-      call(f, 'PATCH', `/groups/${id}`, { name: unique('a'), filterConditions: WEB_RULE, expectedUpdatedAt }),
+      call(f, 'PATCH', `/groups/${id}`, { name: unique('a'), filterConditions: WEB_RULE, expectedUpdatedAt, confirmReviewChange }),
       call(f, 'PATCH', `/groups/${id}`, { name: unique('b'), expectedUpdatedAt }),
     ]);
     expect([a.status, b.status].sort()).toEqual([200, 409]);
@@ -112,8 +115,8 @@ describe('PATCH /groups/:id expectedUpdatedAt', () => {
     const created = await call(f, 'POST', '/groups', { name: unique('omitted'), type: 'dynamic', filterConditions: WINDOWS_RULE });
     const id = created.body.data.id as string;
     expect((await call(f, 'PATCH', `/groups/${id}`, { name: unique('one') })).status).toBe(200);
-    const second = await call(f, 'PATCH', `/groups/${id}`, { filterConditions: WEB_RULE });
-    expect(second.status).toBe(200);
+    const second = await call(f, 'PATCH', `/groups/${id}`, { filterConditions: WEB_RULE, confirmReviewChange: await confirmReview([id], 'enter') });
+    expect(second.status, JSON.stringify(second.body)).toBe(200);
     expect(await members(id)).toEqual(sorted([f.web1, f.web2]));
   });
 

@@ -11,6 +11,7 @@ import { toCsv } from '@/lib/csvExport';
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { DeviceCell } from '../shared/list';
 
 type EventLogRow = {
   log: {
@@ -444,7 +445,11 @@ export default function LogSearch() {
                   <td className="px-3 py-2">{row.log.source}</td>
                   <td className="max-w-[640px] px-3 py-2 text-xs leading-relaxed">{row.log.message}</td>
                   <td className="px-3 py-2 text-xs">
-                    <div className="font-medium">{row.device?.hostname ?? row.log.deviceId}</div>
+                    <DeviceCell
+                      device={{ id: row.log.deviceId, name: row.device?.hostname ?? row.log.deviceId }}
+                      showOrg={false}
+                      className="[&_a]:text-xs"
+                    />
                     <div className="text-muted-foreground">{row.site?.name ?? t('longTail.logs.LogSearch.unknownSite')}</div>
                   </td>
                 </tr>

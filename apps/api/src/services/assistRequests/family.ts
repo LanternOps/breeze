@@ -3,6 +3,7 @@ import { db } from '../../db';
 import { aiSessions, assistRequests, devices, tickets } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { ticketCounterpartScopeCondition } from '../../routes/tickets/siteScope';
+import { starterNameSql } from './startedBy';
 import { requestFamilyFrom } from './foldChain';
 
 export interface TicketKey { id: string; orgId: string }
@@ -12,6 +13,7 @@ export type TicketFamilyRow = Pick<typeof assistRequests.$inferSelect,
   'orgId' | 'ticketId' | 'entryPoint' | 'wantsPerson' | 'blocking' | 'ownerDisplayName' | 'contactHint' | 'foldedIntoRequestId'
 > & {
   rootTicketId: string;
+  starterName: string | null;
   requestId: string;
   depth: number;
   deviceHostname: string | null;
@@ -52,6 +54,10 @@ export async function loadTicketRequestFamilies(
       WHERE tickets.deleted_at IS NULL ${reach ? sql`AND ${reach}` : sql``}
     ), family AS (${family})
     SELECT family.root_ticket_id AS "rootTicketId", family.depth, family.id AS "requestId",
+      CASE WHEN family.depth = 0 THEN ${starterNameSql(
+        sql`EXISTS (SELECT 1 FROM readable_tickets rt WHERE rt.id = member.ticket_id AND rt.org_id = member.org_id)`,
+        sql`family.root_ticket_id`,
+      )} END AS "starterName",
       family.ticket_id AS "ticketId", family.org_id AS "orgId",
       coalesce(readable_tickets.internal_number, readable_tickets.ticket_number) AS "ticketNumber",
       assist_requests.entry_point AS "entryPoint", assist_requests.wants_person AS "wantsPerson",

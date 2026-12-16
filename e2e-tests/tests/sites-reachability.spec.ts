@@ -181,7 +181,8 @@ test.describe('Sites reachability', () => {
 
     test('bulk-moves a device into the new site from the devices list', async () => {
       const devices = new DevicesPage(page);
-      await devices.gotoAgents();
+      // The old list stays for one release (#13852 W3a4); W3b ports this to the new list.
+      await devices.gotoClassicAgents();
       await expect(devices.rowSelect(seed.deviceAId)).toBeVisible({ timeout: 15_000 });
       await devices.rowSelect(seed.deviceAId).check();
       await devices.bulkActionsTrigger().click();
@@ -208,15 +209,16 @@ test.describe('Sites reachability', () => {
       await expect(sites.deviceCountLink(newSiteId)).toHaveText(/^\s*1\b/,{ timeout: 15_000 });
       const href = (await sites.deviceCountLink(newSiteId).getAttribute('href')) ?? '';
       expect(href).toContain(`orgId=${seed.orgAId}`);
-      expect(href).toContain('deviceClass=agent');
-      expect(href).toContain('filtersV2=');
+      expect(href).toContain('class=agent');
+      expect(href).toContain('filters=');
       expect(await sites.deviceCount(seed.siteAId), 'Default Site count after the move').toBe(siteACountBefore - 1);
 
       await sites.deviceCountLink(newSiteId).click();
       await expect(devices.heading()).toBeVisible({ timeout: 15_000 });
-      // "{shown} of {fleet total}": the site filter leaves exactly one row.
-      await expect(devices.countLine()).toHaveText(/^\s*1 of \d+ devices?/, { timeout: 15_000 });
-      await expect(devices.rowCell(seed.deviceAId)).toBeVisible();
+      // The link lands on the new list (the default): the site filter leaves exactly one row.
+      await expect(devices.listTable()).toBeVisible({ timeout: 15_000 });
+      await expect(devices.listPagerRange()).toHaveText(/1\D+1 of 1$/, { timeout: 15_000 });
+      await expect(devices.listRow(seed.deviceAId)).toBeVisible();
     });
   });
 
@@ -248,7 +250,8 @@ test.describe('Sites reachability', () => {
 
     test('bulk move is disabled with a reason for devices of two organizations', async () => {
       const devices = new DevicesPage(page);
-      await devices.gotoAgents();
+      // The old list stays for one release (#13852 W3a4); W3b ports this to the new list.
+      await devices.gotoClassicAgents();
       await expect(devices.rowSelect(seed.deviceAId)).toBeVisible({ timeout: 15_000 });
       await expect(devices.rowSelect(seed.deviceBId)).toBeVisible();
       await devices.rowSelect(seed.deviceAId).check();

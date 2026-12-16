@@ -693,8 +693,6 @@
         "portalUrl": "portalUrl",
         "endpointMessaging": "Messaggi agli endpoint",
         "endpointMessagingHelp": "Consente ai tecnici di inviare messaggi alla persona che usa il dispositivo.",
-        "allowUserReply": "Consenti le risposte dell'utente",
-        "allowUserReplyHelp": "Consente alla persona al dispositivo di rispondere in una chat avviata da un tecnico. Se disattivata, le chat sono unidirezionali.",
         "brandingTitle": "Personalizzazione di Assist",
         "brandingHelp": "Testi e colori mostrati in Assist. Lascia un campo vuoto per ereditare. Loghi, link e stili personalizzati non sono supportati.",
         "brandingDisplayName": "Nome visualizzato",
@@ -1731,7 +1729,10 @@
     "restricting": {
       "line_one": "Si applica come restrizione su {{count}} dispositivo",
       "line_other": "Si applica come restrizione su {{count}} dispositivi",
-      "detail": "Li raggiunge tramite {{groups}}, che si basa su dati segnalati dal dispositivo stesso, quindi qui può solo rendere le impostazioni più restrittive: ogni dispositivo riceve il valore più restrittivo tra questo criterio e quello che si applica altrimenti."
+      "detail": "Li raggiunge tramite {{groups}}, che si basa su dati segnalati dal dispositivo stesso, quindi qui può solo rendere le impostazioni più restrittive: ogni dispositivo riceve il valore più restrittivo tra questo criterio e quello che si applica altrimenti.",
+      "peripheralDetail": "Li raggiunge tramite {{groups}}, di cui sono membri ma in cui non vengono eseguiti, quindi lì si applica solo alle classi di dispositivi in cui è almeno altrettanto restrittivo della regola che ricevono altrimenti.",
+      "awaitingAdmission_one": "{{count}} di essi non è ancora stato ammesso nel gruppo; gli si applicherà per intero una volta ammesso.",
+      "awaitingAdmission_other": "{{count}} di essi non sono ancora stati ammessi nel gruppo; si applicherà loro per intero una volta ammessi."
     },
     "copyPolicy": {
       "action": "Copia",

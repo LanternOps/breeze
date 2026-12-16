@@ -38,7 +38,7 @@ import { inArray } from 'drizzle-orm';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { restoreIntegrityRefusalForActor } from './backupRestoreActorGate';
 import { sumStoredSnapshotBytes } from './backupStoredBytes';
-import { isVolumeRootRestoreTarget, RESTORE_WOULD_OVERWRITE_ORIGINALS } from '@breeze/shared';
+import { checkpointRestoreRefusal, isVolumeRootRestoreTarget, RESTORE_WOULD_OVERWRITE_ORIGINALS } from '@breeze/shared';
 import { backupFailureFields } from './backupFailureSummary';
 import { VOLUME_ROOT_TARGET_REFUSAL } from './aiToolSchemasBackup';
 import {
@@ -54,9 +54,13 @@ import {
 // text: it is fenced via RAW_TEXT_FIELDS_BY_TOOL in aiToolOutput.ts.
 export function withFailureFields<T extends { status: string; errorLog?: string | null }>(
   job: T,
-): Omit<T, 'errorLog'> & { failureCategory: string | null; failureCause: string | null; failureSummary: string | null } {
+): Omit<T, 'errorLog'> & { coverageKind?: 'seed_checkpoint'; failureCategory: string | null; failureCause: string | null; failureSummary: string | null } {
   const { errorLog, ...rest } = job;
-  return { ...rest, ...backupFailureFields({ status: job.status, errorLog }) };
+  return {
+    ...rest,
+    ...(job.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' as const } : {}),
+    ...backupFailureFields({ status: job.status, errorLog }),
+  };
 }
 
 
@@ -233,7 +237,7 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
           status: {
             type: 'string',
             enum: ['pending', 'running', 'completed', 'completed_with_errors', 'failed', 'cancelled', 'partial'],
-            description: 'Filter jobs by status',
+            description: 'Filter jobs by status. Omit to include seed checkpoints, which cover listed files only.',
           },
           deviceId: { type: 'string', description: 'Filter by device UUID' },
           configId: { type: 'string', description: 'Filter by backup config UUID' },
@@ -505,6 +509,7 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
         completedWithErrors: sql<number>`count(*) filter (where ${backupJobs.status} = 'completed_with_errors')`,
         failed: sql<number>`count(*) filter (where ${backupJobs.status} = 'failed')`,
         cancelled: sql<number>`count(*) filter (where ${backupJobs.status} = 'cancelled')`,
+        checkpointed: sql<number>`count(*) filter (where ${backupJobs.status} = 'checkpointed')`,
         partial: sql<number>`count(*) filter (where ${backupJobs.status} = 'partial')`,
       }).from(backupJobs)
         .where(and(...jobConditions));
@@ -598,6 +603,10 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
         parentSnapshotId: backupSnapshots.parentSnapshotId,
         expiresAt: backupSnapshots.expiresAt,
         metadata: backupSnapshots.metadata,
+        coverageKind: backupSnapshots.coverageKind,
+        seedPromotedAt: backupSnapshots.seedPromotedAt,
+        seedDroppedAt: backupSnapshots.seedDroppedAt,
+        fileIndexStatus: backupSnapshots.fileIndexStatus,
         jobStatus: backupJobs.status,
       }).from(backupSnapshots)
         .leftJoin(backupJobs, eq(backupSnapshots.jobId, backupJobs.id))
@@ -611,7 +620,11 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
       return JSON.stringify({
         deviceId,
         hostname: device.hostname,
-        snapshots: rows,
+        snapshots: rows.map(({ coverageKind, seedPromotedAt, seedDroppedAt, fileIndexStatus, ...row }) =>
+          coverageKind === 'seed_checkpoint'
+            ? { ...row, coverageKind, restoreScope: checkpointRestoreRefusal({ seedPromotedAt, seedDroppedAt, fileIndexStatus }, 'selective')
+              ? 'not ready' : 'listed files only' }
+            : row),
         showing: rows.length,
       });
     }),
@@ -768,7 +781,9 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
       const deviceConditions: SQL[] = [eq(devices.id, deviceId), notParkedDeviceCondition()];
       const dc = orgWhere(auth, devices.orgId);
       if (dc) deviceConditions.push(dc);
-      const [device] = await db.select({ id: devices.id, orgId: devices.orgId, siteId: devices.siteId }).from(devices)
+      const [device] = await db.select({
+        id: devices.id, orgId: devices.orgId, siteId: devices.siteId,
+      }).from(devices)
         .where(and(...deviceConditions)).limit(1);
       if (!device) return JSON.stringify({ error: 'Device not found or access denied' });
       if (deviceSiteDenied(auth, device.siteId, device.id)) return JSON.stringify({ error: 'Device not found or access denied' });
@@ -797,6 +812,11 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
       // Determine restore type based on selectedPaths
       const selectedPaths = Array.isArray(input.selectedPaths) ? input.selectedPaths as string[] : undefined;
       const restoreType = selectedPaths && selectedPaths.length > 0 ? 'selective' : 'full';
+
+      if (snapshot.coverageKind === 'seed_checkpoint') {
+        const refusal = checkpointRestoreRefusal(snapshot, restoreType);
+        if (refusal) return JSON.stringify(refusal);
+      }
 
       let resolvedSelectedPaths: string[] = [];
       if (restoreType === 'selective') {

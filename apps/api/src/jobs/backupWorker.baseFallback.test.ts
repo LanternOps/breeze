@@ -45,6 +45,19 @@ function probe(overrides: Partial<BaseCandidateProbe> = {}): BaseCandidateProbe 
 }
 
 describe('classifyMissingBaseReason', () => {
+  it.each(['pending', 'running', 'completed', 'failed', 'cancelled', 'partial', 'completed_with_errors'])(
+    'preserves ordinary base eligibility for %s', (jobStatus) => {
+      expect(classifyMissingBaseReason(probe({ jobStatus }), { storageIdentity: identity, mode: 'file', now, keyRoot: LEGACY }))
+        .toBe(['completed', 'completed_with_errors'].includes(jobStatus) ? 'no_prior_snapshot' : 'base_job_not_completed');
+    },
+  );
+
+  it('rejects checkpoint coverage even with an ordinary completed job', () => {
+    expect(classifyMissingBaseReason(probe({ coverageKind: 'seed_checkpoint' }), {
+      storageIdentity: identity, mode: 'file', now, keyRoot: LEGACY,
+    })).toBe('base_job_not_completed');
+  });
+
   it('reports no_prior_snapshot when the device has never been backed up', () => {
     expect(classifyMissingBaseReason(null, { storageIdentity: identity, mode: 'file', now, keyRoot: LEGACY })).toBe(
       'no_prior_snapshot',
@@ -229,4 +242,11 @@ describe('BACKUP_FULL_RUN_REASONS covers every classifyMissingBaseReason output'
     expect(reason).toBe(expected);
     expect(isBackupFullRunReason(reason)).toBe(true);
   });
+});
+
+it('excludes pending and dropped selection completions even with a completed job', () => {
+  for (const state of [{ seedPromotedAt: null }, { seedDroppedAt: now, seedPromotedAt: now }]) {
+    expect(classifyMissingBaseReason(probe({coverageKind: 'selection_complete', ...state}),
+      { storageIdentity: identity, mode: 'file', now, keyRoot: LEGACY })).toBe('base_job_not_completed');
+  }
 });

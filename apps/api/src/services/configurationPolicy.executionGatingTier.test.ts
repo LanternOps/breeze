@@ -24,7 +24,7 @@ vi.mock('../db', () => ({
 // protective rows match the device's STORED groups (restrictive), execution-gated
 // rows apply only from its EXECUTION groups (capability). By default every
 // stored group is refused, as a group keyed on `hostname` is.
-type DeviceGroups = { storedGroupIds: string[]; executionGroupIds: string[]; refusedGroups: Array<{ id: string; refusedFields: string[] }> };
+type DeviceGroups = { storedGroupIds: string[]; executionGroupIds: string[]; refusedGroups: Array<{ id: string; refusedFields: string[] }>; notAdmittedGroupIds?: string[] };
 const refusedAll = (groupIds: string[]): DeviceGroups => ({
   storedGroupIds: groupIds,
   executionGroupIds: [],
@@ -32,7 +32,8 @@ const refusedAll = (groupIds: string[]): DeviceGroups => ({
 });
 const mockExecutionGroupsForDevice = vi.fn(async (_deviceId: string, _options: unknown): Promise<DeviceGroups> => refusedAll([]));
 vi.mock('./executionGroupMembers', () => ({
-  executionGroupsForDevice: (...args: [string, unknown]) => mockExecutionGroupsForDevice(...args),
+  // The reader always answers notAdmittedGroupIds; the cases here set it only when it matters.
+  executionGroupsForDevice: async (...args: [string, unknown]) => ({ notAdmittedGroupIds: [], ...(await mockExecutionGroupsForDevice(...args)) }),
 }));
 const mockResolveExecutionSafeGroupIds = vi.fn();
 const mockAuditRefusedExecutionGroups = vi.fn();
@@ -352,6 +353,93 @@ describe('resolveEffectiveConfig — remote_access from a self-reported-field gr
       { policyId: 'grp-policy', policyName: 'Group Policy', featureType: 'remote_access', outcome: 'applied_as_restriction' },
       { policyId: 'grp-policy', policyName: 'Group Policy', featureType: 'automation', outcome: 'not_applied' },
     ]);
+  });
+});
+
+describe('resolveEffectiveConfig — peripheral_control from a group the device does not execute in (#14069)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fromArgs.length = 0;
+    whereArgs.length = 0;
+  });
+
+  const orgPeripheral = assignmentRow({
+    assignmentId: 'asg-org', assignmentLevel: 'organization', assignmentTargetId: 'org-1',
+    policyId: 'org-policy', policyName: 'Org Policy', linkSourcePolicyId: 'org-policy',
+    featureType: 'peripheral_control', featureLinkId: 'link-org-pc', featurePolicyId: 'pp-org-allow', inlineSettings: null,
+  });
+  const groupPeripheral = assignmentRow({ featureType: 'peripheral_control', featureLinkId: 'link-grp-pc', featurePolicyId: 'pp-grp-block', inlineSettings: null });
+  const waiting: DeviceGroups = { storedGroupIds: ['grp-1'], executionGroupIds: [], refusedGroups: [], notAdmittedGroupIds: ['grp-1'] };
+
+  it('a waiting member: the winner is the link it has without the group; the group\'s link applies after admission', async () => {
+    mockResolverCalls([DEVICE], [ORG], waiting, [groupPeripheral, orgPeripheral]);
+
+    const r = await resolveEffectiveConfig('dev-1', systemAuth);
+
+    expect(r!.features.peripheral_control).toMatchObject({ sourcePolicyId: 'org-policy', featurePolicyId: 'pp-org-allow' });
+    expect(r!.restrictOnlyFeatures?.peripheral_control).toMatchObject({
+      sourcePolicyId: 'grp-policy',
+      sourceTargetId: 'grp-1',
+      featurePolicyId: 'pp-grp-block',
+      featureLinkId: 'link-grp-pc',
+      deviceOrgId: 'org-1',
+      appliesAfterAdmission: true,
+    });
+    // The group's link is not part of what the device gets in full.
+    expect(r!.inheritanceChain.map((entry) => entry.policyId)).toEqual(['org-policy']);
+    expect(mockAuditRefusedExecutionGroups).not.toHaveBeenCalled();
+  });
+
+  it('a refused group: the group\'s link is a restriction, not marked as applying after admission, and not audited as held back', async () => {
+    mockResolverCalls([DEVICE], [ORG], [{ groupId: 'grp-1' }], [groupPeripheral, orgPeripheral]);
+
+    const r = await resolveEffectiveConfig('dev-1', systemAuth);
+
+    expect(r!.features.peripheral_control).toMatchObject({ sourcePolicyId: 'org-policy' });
+    expect(r!.restrictOnlyFeatures?.peripheral_control).toMatchObject({ sourcePolicyId: 'grp-policy' });
+    expect(r!.restrictOnlyFeatures?.peripheral_control).not.toHaveProperty('appliesAfterAdmission');
+    const [, , , detailsFor] = mockAuditRefusedExecutionGroups.mock.calls[0]!;
+    expect((detailsFor as (g: { id: string }) => Record<string, unknown>)({ id: 'grp-1' }).features).toEqual([]);
+  });
+
+  it('with no other link the group\'s link is the restriction and there is no winner', async () => {
+    mockResolverCalls([DEVICE], [ORG], waiting, [groupPeripheral]);
+
+    const r = await resolveEffectiveConfig('dev-1', systemAuth);
+
+    expect(r!.features.peripheral_control).toBeUndefined();
+    expect(r!.restrictOnlyFeatures?.peripheral_control).toMatchObject({ sourcePolicyId: 'grp-policy' });
+  });
+
+  it('a group link that would not have won is no restriction', async () => {
+    const deviceRow = assignmentRow({
+      assignmentId: 'asg-dev', assignmentLevel: 'device', assignmentTargetId: 'dev-1',
+      policyId: 'dev-policy', policyName: 'Device Policy', linkSourcePolicyId: 'dev-policy',
+      featureType: 'peripheral_control', featureLinkId: 'link-dev-pc', featurePolicyId: 'pp-dev', inlineSettings: null,
+    });
+    mockResolverCalls([DEVICE], [ORG], waiting, [deviceRow, groupPeripheral]);
+
+    const r = await resolveEffectiveConfig('dev-1', systemAuth);
+
+    expect(r!.features.peripheral_control).toMatchObject({ sourcePolicyId: 'dev-policy' });
+    expect(r!.restrictOnlyFeatures).toBeUndefined();
+  });
+
+  it('an admitted member (or an ordinary group\'s member) gets the group\'s link as the plain winner', async () => {
+    mockResolverCalls([DEVICE], [ORG], { storedGroupIds: ['grp-1'], executionGroupIds: ['grp-1'], refusedGroups: [] }, [groupPeripheral, orgPeripheral]);
+
+    const r = await resolveEffectiveConfig('dev-1', systemAuth);
+
+    expect(r!.features.peripheral_control).toMatchObject({ sourcePolicyId: 'grp-policy', featurePolicyId: 'pp-grp-block' });
+    expect(r!.restrictOnlyFeatures).toBeUndefined();
+  });
+
+  it('a remote_access restriction from a reviewed group the device waits in is marked too', async () => {
+    mockResolverCalls([DEVICE], [ORG], waiting, [assignmentRow({ featureType: 'remote_access', featureLinkId: 'link-ra' })]);
+
+    const r = await resolveEffectiveConfig('dev-1', systemAuth);
+
+    expect(r!.restrictOnlyFeatures?.remote_access).toMatchObject({ sourcePolicyId: 'grp-policy', appliesAfterAdmission: true });
   });
 });
 

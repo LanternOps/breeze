@@ -348,6 +348,24 @@ describe('drExecutionService', () => {
   });
   const snapshotRef = () => createQueryChain([{ id: '77777777-7777-7777-7777-777777777777', snapshotId: 'snap-1' }]);
 
+  it.each(['vm_restore_from_backup', 'vm_instant_boot', 'bmr_recover'])(
+    'rejects a checkpoint for %s only after authorizing the resolved snapshot', async (commandType) => {
+      const group = { ...groupRow(), restoreConfig: { commandType, payload: { snapshotId: 'snap-1' } } };
+      vi.mocked(db.select)
+        .mockImplementationOnce(() => createQueryChain([planHeader()]) as any)
+        .mockImplementationOnce(() => createQueryChain([group]) as any)
+        .mockImplementationOnce(() => createQueryChain([]) as any)
+        .mockImplementationOnce(() => createQueryChain([{
+          id: '77777777-7777-7777-7777-777777777777', snapshotId: 'snap-1', coverageKind: 'seed_checkpoint',
+        }]) as any);
+      await expect(createDrExecutionAndEnqueue({
+        planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal', auth: {} as any,
+      })).rejects.toThrow('checkpoint_selective_only');
+      expect(authorizationMocks.authorize).toHaveBeenCalledTimes(1);
+      expect(db.insert).not.toHaveBeenCalled();
+    },
+  );
+
   it('creates a DR execution with initial manifest and enqueues reconciliation', async () => {
     const insertChain = createInsertChain([{
       id: EXECUTION_ID,
@@ -1462,6 +1480,17 @@ describe('DR command steps and stored credentials', () => {
     expect(results.failedDispatches).toEqual([]);
     expect(pending).toHaveLength(1);
     expect((pending[0] as { commandType: string }).commandType).toBe('hyperv_restore');
+  });
+
+  it.each(['hyperv_restore', 'mssql_restore'])('refuses a checkpoint before dispatching %s', async (type) => {
+    vi.mocked(db.select).mockImplementationOnce(() => createQueryChain([{
+      id: SNAPSHOT_ROW_ID, snapshotId: 'provider-snap-1', configId: CONFIG_ID, provider: 's3', coverageKind: 'seed_checkpoint',
+    }]) as any);
+    const { results, pending } = await dispatchGroup(
+      execution(), group(type, { snapshotId: 'provider-snap-1' }), initialResults(),
+    );
+    expect(pending).toEqual([]);
+    expect(results.failedDispatches[0]?.error).toContain('checkpoint_selective_only');
   });
 
   it('dispatches a provider-backed restore step with a destination reference resolved from its snapshot', async () => {

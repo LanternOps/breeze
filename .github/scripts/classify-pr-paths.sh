@@ -27,7 +27,7 @@
 #
 # `app=false` gates the "tooling-only" class: a PR that touches only CI
 # plumbing (workflow YAML other than ci.yml, `.github/scripts/**` other than
-# this classifier and prepare-ci-apt-sources.mjs, `scripts/release/**`,
+# the explicit app inputs listed below, `scripts/release/**`,
 # `scripts/security/**` other than check-agent-binary-signatures.sh, and
 # `.github/release-provenance/**`) skips the whole app suite (typecheck,
 # test-api, test-web, builds, integration, ...). `app` starts false and only
@@ -280,6 +280,8 @@ while IFS= read -r path; do
     apps/api/src/services/filterEngine.ts) web=true ;;
     # filters/filterFields.apiParity.test.ts reads the API field catalog to keep the web copy in step.
     apps/api/src/services/filterFieldCatalog.ts) web=true ;;
+    # security/antivirusProviders.apiParity.test.ts reads the API provider catalog to keep the web copy in step.
+    apps/api/src/routes/security/schemas.ts) web=true ;;
   esac
   case "${path}" in
     .github/workflows/ci.yml|.github/scripts/classify-pr-paths.sh|.github/scripts/qemu-gate-paths.txt) agent=true ;;
@@ -309,6 +311,7 @@ while IFS= read -r path; do
     # and its types are checked by typecheck through that config (W07a).
     .github/scripts/shard-partition.mjs) app=true ;;
     .github/scripts/shard-partition.d.mts) app=true ;;
+    .github/scripts/prepare-integration.sh) app=true ;;
     .github/scripts/run-integration-pair.py) app=true ;;
     .github/scripts/*) : ;;
     scripts/security/check-agent-binary-signatures.sh) app=true ;;

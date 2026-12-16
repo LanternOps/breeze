@@ -5,6 +5,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { GroupExecutionVerdict } from '@breeze/shared';
 
 import { GroupExecutionNotice } from './GroupExecutionNotice';
+import { parseListHash } from '../shared/list/useListHashState';
+const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
+import { referencedGroupId } from '../devices/deviceGroupMenuData';
+import { readAdmissionStateFromHash } from '../devices/admissions/admissionHash';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 
@@ -109,5 +113,59 @@ describe('GroupExecutionNotice', () => {
     expect(none.container).toBeEmptyDOMElement();
     const missing = render(<GroupExecutionNotice context="policy" verdict={refused({ reason: 'cycle' })} />);
     expect(missing.container).toBeEmptyDOMElement();
+  });
+  describe('reviewed group (admissions)', () => {
+    const admissions = (admitted: number, proposed: number) => ({
+      groupId: 'g-1',
+      execution: { source: 'admissions' as const, memberCount: admitted, admitted, proposed, removalProposed: 0 },
+    });
+
+    it('says how many admitted devices it runs on and links the proposals to the review list', () => {
+      render(<GroupExecutionNotice verdict={admissions(120, 13)} />);
+      expect(text()).toBe('Runs on 120 admitted devices. 13 proposals are not admitted. Review.');
+      const hash = screen.getByTestId('group-execution-review-link').getAttribute('href')!.slice('/devices'.length);
+      expect(referencedGroupId(decodeFilterFromHash(hash))).toBe('g-1');
+      expect(readAdmissionStateFromHash(hash)).toBe('proposed');
+    });
+
+    it('uses singular forms', () => {
+      render(<GroupExecutionNotice verdict={admissions(1, 1)} />);
+      expect(text()).toBe('Runs on 1 admitted device. 1 proposal is not admitted. Review.');
+    });
+
+    it('leaves out the proposals sentence and the link when there are none', () => {
+      render(<GroupExecutionNotice verdict={admissions(5, 0)} />);
+      expect(text()).toBe('Runs on 5 admitted devices.');
+      expect(screen.queryByTestId('group-execution-review-link')).toBeNull();
+    });
+
+    it('says it runs on nothing until members are admitted', () => {
+      render(<GroupExecutionNotice verdict={admissions(0, 4)} />);
+      expect(text()).toBe('Runs on 0 devices until members are admitted. Review.');
+      expect(screen.getByTestId('group-execution-review-link')).toBeTruthy();
+    });
+
+    it('words the policy context for scripts and automations', () => {
+      render(<GroupExecutionNotice context="policy" verdict={admissions(120, 13)} />);
+      expect(text()).toBe('Scripts and automations from this policy run on 120 admitted devices. 13 proposals are not admitted. Review.');
+    });
+
+    it('words the policy context with no admitted devices', () => {
+      render(<GroupExecutionNotice context="policy" verdict={admissions(0, 0)} />);
+      expect(text()).toBe('Scripts and automations from this policy run on 0 devices until members are admitted.');
+    });
+
+    it('hides the Review link when the group cannot be reviewed here', () => {
+      render(<GroupExecutionNotice reviewable={false} verdict={admissions(120, 13)} />);
+      expect(text()).toBe('Runs on 120 admitted devices. 13 proposals are not admitted.');
+      expect(screen.queryByTestId('group-execution-review-link')).toBeNull();
+    });
+  });
+
+  it('renders nothing for a group whose members run', () => {
+    const { container } = render(
+      <GroupExecutionNotice verdict={{ groupId: 'g-1', execution: { source: 'members', memberCount: 3 } }} />,
+    );
+    expect(container.firstChild).toBeNull();
   });
 });

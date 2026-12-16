@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { hasAmbiguousRuleNode, judgeGroupGraph, MAX_JUDGED_GROUPS, type GatedGroup } from './deviceGroupTargetJudge';
+import { hasAmbiguousRuleNode, judgeGroupGraph, MAX_JUDGED_GROUPS, storedFieldListChangesReview, type GatedGroup } from './deviceGroupTargetJudge';
 
 const G = (n: number) => `bbbbbbbb-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -369,5 +369,26 @@ describe('allowed is unchanged by the reviewed verdict (randomised graphs agains
     // The corpus reaches both outcomes the change is about.
     expect(reviewable).toBeGreaterThan(50);
     expect(hardBehindReported).toBeGreaterThan(50);
+  });
+});
+
+describe('storedFieldListChangesReview', () => {
+  const os = { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'linux' }] };
+  const host = { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'kiosk' }] };
+
+  it('dropping the only device-reported field the rule does not use changes review state', () => {
+    expect(storedFieldListChangesReview(os, ['hostname', 'osType'], ['osType'])).toBe(true);
+  });
+  it('dropping fields while the rule keeps a device-reported one does not', () => {
+    expect(storedFieldListChangesReview(host, ['hostname', 'displayName'], ['hostname'])).toBe(false);
+  });
+  it('dropping fields that are not device-reported does not', () => {
+    expect(storedFieldListChangesReview(os, ['architecture', 'osType'], ['osType'])).toBe(false);
+  });
+  it('one device-reported field for another does not', () => {
+    expect(storedFieldListChangesReview(os, ['hostname', 'osType'], ['displayName', 'osType'])).toBe(false);
+  });
+  it('rules that cannot be read refuse the group whatever the list: no change', () => {
+    expect(storedFieldListChangesReview({ not: 'a rule' }, ['hostname'], [])).toBe(false);
   });
 });

@@ -210,6 +210,7 @@
       },
       "table": {
         "hostname": "Ana Bilgisayar Adı",
+        "agentId": "Ajan Kimliği",
         "os": "İşletim Sistemi",
         "quarantinedAt": "Karantinaya Alındı",
         "reason": "Sebep",
@@ -227,7 +228,6 @@
         "descriptionPrefix": "Reddetmek istediğinizden emin misiniz?",
         "descriptionSuffix": "Bu, cihazın kullanımdan kalıcı olarak çıkarılmasına ve sertifikasının iptal edilmesine neden olacaktır. Temsilci raporlamayı durduracak ve cihaz artık yönetilmeyecek.",
         "cancel": "İptal",
-        "denying": "Reddediliyor...",
         "confirm": "Reddet ve Hizmetten Çıkarma"
       }
     },
@@ -973,7 +973,10 @@
       "unifi.controller.register": "UniFi denetleyicisi kaydedildi",
       "unifi.controller.remove": "UniFi denetleyicisi kaldırıldı",
       "unifi.site.map": "UniFi sitesi eşlendi",
-      "unifi.site.unmap": "UniFi sitesi eşlemesi kaldırıldı"
+      "unifi.site.unmap": "UniFi sitesi eşlemesi kaldırıldı",
+      "unifi.key.add": "UniFi API anahtarı eklendi",
+      "unifi.key.update": "UniFi API anahtarı güncellendi",
+      "unifi.key.remove": "UniFi API anahtarı kaldırıldı"
     },
     "resourceTypes": {
       "abuse_signal": "Kötüye kullanım sinyali",
@@ -1028,6 +1031,7 @@
       "backup_provider_connection": "Yedekleme sağlayıcı bağlantısı",
       "backup_provider_customer": "Yedekleme sağlayıcı müşterisi",
       "backup_provider_device": "Yedekleme sağlayıcı cihazı",
+      "backup_seed_series": "İlk yedekleme serisi",
       "backup_sla_config": "Yedekleme SLA'sı",
       "backup_snapshot": "Yedekleme anlık görüntüsü",
       "backup_storage_credential": "Yedekleme depolama kimlik bilgisi",
@@ -1150,6 +1154,7 @@
       "partner_service_principal": "İş ortağı hizmet sorumlusu",
       "partner_service_principal_key": "İş ortağı hizmet sorumlusu gizli anahtarı",
       "patch": "Yama",
+      "patch_job": "Yama işi",
       "patch_compliance_report": "Yama uyumluluk raporu",
       "pax8_company_mapping": "Pax8 şirket eşlemesi",
       "pax8_integration": "Pax8 entegrasyonu",
@@ -1249,6 +1254,7 @@
       "tunnel_allowlist": "Tünel izin listesi",
       "tunnel_session": "Tünel oturumu",
       "unifi_collector": "UniFi denetleyicisi",
+      "unifi_integration_key": "UniFi API anahtarı",
       "unifi_site_mapping": "UniFi site eşlemesi",
       "update_ring": "Güncelleme halkası",
       "user": "Kullanıcı",

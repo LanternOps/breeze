@@ -21,12 +21,17 @@ vi.mock('../services/deviceGroupAdmissionEnd', () => ({
 }));
 
 vi.mock('../services', () => ({}));
+vi.mock('../services/groupExecutionSummary', () => ({
+  summarizeGroupExecution: vi.fn(async () => new Map()),
+  UNAVAILABLE_EXECUTION: { source: 'unavailable' },
+}));
 
 // These org-only route regressions do not enter the separate OD5 read view.
-// Preserve ownership/locking helpers used by the real membership code, while
-// keeping the new cross-owner lookups out of their queued Drizzle responses.
+// Keep cross-owner lookups and the save's membership lock out of the queued
+// Drizzle responses. deviceGroupSave.membershipKeys.test.ts checks lock order.
 vi.mock('../services/deviceGroupOwnership', async (importOriginal) => ({
   ...await importOriginal<typeof import('../services/deviceGroupOwnership')>(),
+  acquireGroupOrgMembershipLocks: vi.fn(async () => {}),
   resolveOrgSessionPartnerId: vi.fn().mockResolvedValue(null),
   readPartnerGroupsForOrgSession: vi.fn().mockResolvedValue([]),
   findPartnerOwnedGroupIds: vi.fn().mockResolvedValue([]),
@@ -94,6 +99,16 @@ vi.mock('../db', () => {
   };
 });
 
+// Review-change reads and row locks hit the database, which this unit test mocks
+// with ordered queues; stub them so they consume nothing.
+vi.mock('../services/deviceGroupRowLocks', () => ({ lockGroupRows: vi.fn(async () => []) }));
+vi.mock('../services/deviceGroupReviewChange', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../services/deviceGroupReviewChange')>(),
+  readReviewSnapshot: vi.fn(async () => ({ kinds: new Map(), revisions: new Map(), members: new Map(), admitted: new Map() })),
+  clearGroupAdmissions: vi.fn(async () => new Map()),
+  auditAppliedReviewChanges: vi.fn(),
+}));
+
 vi.mock('../db/schema', () => ({
   deviceGroups: {
     id: 'id',
@@ -138,6 +153,8 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../middleware/auth', () => ({
+  requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
+  isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((c: any, next: any) => {
     c.set('auth', {
       user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
@@ -172,6 +189,9 @@ vi.mock('../services/redis', async (importOriginal) => ({
 }));
 
 import { db } from '../db';
+import { summarizeGroupExecution } from '../services/groupExecutionSummary';
+
+const SAVED_EXECUTION = { source: 'admissions', fields: ['hostname'], memberCount: 4, admitted: 1, proposed: 3, removalProposed: 0 };
 import { authMiddleware } from '../middleware/auth';
 import { validateFilter } from '../services/filterEngine';
 import { evaluateGroupMembership, pruneGroupMembershipsOutsideSite } from '../services/groupMembership';
@@ -254,6 +274,7 @@ describe('groups routes', () => {
       expect(db.update).not.toHaveBeenCalled();
     });
     it('should update a group name', async () => {
+      vi.mocked(summarizeGroupExecution).mockResolvedValueOnce(new Map<string, unknown>([[GROUP_ID, SAVED_EXECUTION]]) as never);
       vi.mocked(db.select)
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
@@ -288,6 +309,9 @@ describe('groups routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.data.name).toBe('Updated Name');
+      // The save answer carries the saved group's execution summary.
+      expect(vi.mocked(summarizeGroupExecution).mock.calls[0]![0]).toEqual([GROUP_ID]);
+      expect(body.data.execution).toEqual(SAVED_EXECUTION);
     });
 
     it('returns 400 and updates nothing when the name is only spaces', async () => {
@@ -591,6 +615,12 @@ describe('groups routes', () => {
         } as any)
         // The org's dynamic groups, read to re-evaluate those that reference
         // this one: none here.
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([])
+          })
+        } as any)
+        // The same read under the save's row locks: still none.
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockResolvedValue([])

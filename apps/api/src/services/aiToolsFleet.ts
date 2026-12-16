@@ -7,6 +7,9 @@
  */
 
 import { createOrgDeviceGroup, isRuleLessDynamicGroup, updateOrgDeviceGroup } from './deviceGroupSave';
+import { summarizeGroupExecution, UNAVAILABLE_EXECUTION } from './groupExecutionSummary';
+import type { GroupAdmissionState } from '@breeze/shared';
+import { assistantReviewConfirmations, assistantReviewRefusal, enteredReviewNote, PARTNER_GROUP_REVIEW_NOT_HERE_BODY, readGroupReviewState } from './aiToolsGroupReview';
 import { RULE_LESS_GROUP_UPDATE_REFUSAL, STATIC_GROUP_RULE_REFUSAL } from './aiToolSchemasFleet';
 import type { FilterConditionGroup } from './filterEngine';
 import { acquireMembershipExportOrgLock, findPartnerOwnedGroupIds, partnerGroupTargetRefusal, PARTNER_GROUP_AI_READ_ONLY_BODY } from './deviceGroupOwnership';
@@ -96,7 +99,7 @@ import {
   filterTooLargeRefusal,
   tooManyTargetDeviceIdsRefusal,
 } from './deploymentWrites';
-import { type UserPermissions } from './permissions';
+import { getUserPermissions, type UserPermissions } from './permissions';
 import {
   assertAutomationScriptAuthority,
   assertAutomationSoftwareDeployAuthority,
@@ -1959,16 +1962,16 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
   registerTool({
     tier: 1,
     domain: 'devices',
-    searchHint: 'device groups: list, get, preview, membership log, create, update, delete, add/remove devices',
+    searchHint: 'device groups: list, get, preview, membership log, review state, create, update, delete, add/remove devices',
     deviceArgs: ['deviceIds'],
     definition: {
       name: 'manage_groups',
-      description: 'Manage device groups: list groups, get details with members, preview dynamic filter results, view membership audit log, create/update/delete groups, add/remove devices. Actions: list, get, preview, membership_log, create, update, delete, add_devices, remove_devices.',
+      description: 'Manage device groups: list, get with members, preview a dynamic filter, membership log, a reviewed group\'s review list (review_state), create/update/delete, add/remove devices. Actions: list, get, preview, membership_log, review_state, create, update, delete, add_devices, remove_devices.',
       input_schema: {
         type: 'object' as const,
         properties: {
-          action: { type: 'string', enum: ['list', 'get', 'preview', 'membership_log', 'create', 'update', 'delete', 'add_devices', 'remove_devices'], description: 'The action to perform' },
-          groupId: { type: 'string', description: 'Group UUID (required for get/membership_log/update/delete/add_devices/remove_devices)' },
+          action: { type: 'string', enum: ['list', 'get', 'preview', 'membership_log', 'review_state', 'create', 'update', 'delete', 'add_devices', 'remove_devices'], description: 'The action to perform' },
+          groupId: { type: 'string', description: 'Group UUID (required for get/membership_log/review_state/update/delete/add_devices/remove_devices)' },
           name: { type: 'string', description: 'Group name (for create/update)' },
           description: { type: ['string', 'null'], description: 'Group description, up to 1000 characters (for create/update); null on update clears it' },
           type: { type: 'string', enum: ['static', 'dynamic'], description: 'Group type (for create/list filter)' },
@@ -1979,6 +1982,13 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           orgId: {
             type: 'string',
             description: 'Organization UUID that will own the new group (create only). Required unless you can access exactly one organization.',
+          },
+          admissionState: { type: 'string', enum: ['admitted', 'proposed', 'removal_proposed', 'dismissed', 'pinned_unmatched'], description: 'review_state filter' },
+          cursor: { type: 'string', description: 'review_state: previous nextCursor (limit max 40)' },
+          confirmReviewChange: {
+            type: 'array',
+            items: { type: 'object', properties: { groupId: { type: 'string' }, direction: { type: 'string', enum: ['enter'] }, revision: { type: 'number' } }, required: ['groupId', 'direction', 'revision'] },
+            description: 'update: the confirmReviewChange a 409 answer gave',
           },
         },
         required: ['action'],
@@ -2091,7 +2101,25 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // its siblings out of it. No-op without `allowedDeviceIds`.
         const visibleMembers = filterToDeviceScope(auth, members, (m) => m.deviceId);
 
-        return JSON.stringify({ group, members: visibleMembers, memberCount: visibleMembers.length });
+        // What a job on the group runs on (#13824): a reviewed group runs only on
+        // its admitted devices, so its stored count is labelled. A device-bound
+        // run gets the source only, no group-wide count.
+        const summary = (await summarizeGroupExecution([group.id], auth, undefined)).get(group.id.toLowerCase());
+        const shownSummary = summary ?? UNAVAILABLE_EXECUTION;
+        const execution = auth.allowedDeviceIds ? { source: shownSummary.source } : {
+          source: shownSummary.source,
+          ...(shownSummary.reason ? { reason: shownSummary.reason } : {}),
+          memberCount: shownSummary.memberCount,
+          ...(shownSummary.source === 'admissions'
+            ? { admitted: shownSummary.admitted, proposed: shownSummary.proposed, removalProposed: shownSummary.removalProposed }
+            : {}),
+        };
+        const countsNote = execution.source === 'admissions' && !auth.allowedDeviceIds
+          ? 'memberCount counts the members listed here; execution.memberCount counts every stored member, proposals included. '
+            + 'Jobs on this group run only on the devices a person admitted (execution.admitted).'
+          : undefined;
+
+        return JSON.stringify({ group, members: visibleMembers, memberCount: visibleMembers.length, execution, ...(countsNote ? { countsNote } : {}) });
       }
 
       if (action === 'preview') {
@@ -2160,6 +2188,29 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         const visibleLog = filterToDeviceScope(auth, rows, (r) => r.deviceId);
 
         return JSON.stringify({ groupId: group.id, log: visibleLog, showing: visibleLog.length });
+      }
+
+      if (action === 'review_state') {
+        if (!input.groupId) return JSON.stringify({ error: 'groupId is required' });
+        const conditions: SQL[] = [eq(deviceGroups.id, input.groupId as string)];
+        const oc = groupReadCondition;
+        if (oc) conditions.push(oc);
+
+        const [group] = await db.select().from(deviceGroups).where(and(...conditions)).limit(1);
+        if (!group || !groupReadable(group)) return JSON.stringify({ error: 'Group not found or access denied' });
+        // Site axis (app-layer only; RLS does NOT enforce it).
+        if (deviceSiteDenied(auth, group.siteId)) return JSON.stringify({ error: 'Group not found or access denied' });
+        // Exact-device axis (#6096): the review list and its counts are group-wide.
+        if (auth.allowedDeviceIds) return JSON.stringify({ error: DEVICE_SCOPE_FLEET_DENIED_MESSAGE });
+        // Partner operators can read partner-wide reviews through the route only.
+        const { id, orgId, siteId, name, type, filterConditions, filterRevision } = group;
+        if (orgId === null) return JSON.stringify(PARTNER_GROUP_REVIEW_NOT_HERE_BODY);
+
+        return JSON.stringify(await readGroupReviewState({ id, orgId, siteId, name, type, filterConditions, filterRevision }, {
+          admissionState: input.admissionState as GroupAdmissionState | undefined,
+          cursor: typeof input.cursor === 'string' ? input.cursor : undefined,
+          limit: input.limit as number | undefined,
+        }, auth));
       }
 
       if (action === 'create') {
@@ -2240,9 +2291,27 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           ...(input.filterConditions !== undefined
             ? { filterConditions: input.filterConditions as FilterConditionGroup | null }
             : {}),
-        }, { groupVisible: (group) => !deviceSiteDenied(auth, group.siteId) });
-        if (!saved.ok) return JSON.stringify(saved.refusal.body);
-        return JSON.stringify({ success: true, message: `Group "${existing.name}" updated`, deviceCount: saved.deviceCount });
+        }, {
+          groupVisible: (group) => !deviceSiteDenied(auth, group.siteId),
+          // The assistant confirms entering review with the confirmations its
+          // approver saw (the approval text names each group), never leaving
+          // it: not interactive, so the save refuses an exit. A 409 names the
+          // consumers this user could read, as the routes' answer does.
+          review: {
+            confirm: assistantReviewConfirmations(input.confirmReviewChange),
+            interactive: false,
+            consumerReader: {
+              auth,
+              permissions: () => getUserPermissions(auth.user.id, {
+                partnerId: auth.partnerId || undefined, orgId: auth.orgId || undefined, scope: auth.scope,
+              }),
+            },
+          },
+        });
+        if (!saved.ok) return JSON.stringify(assistantReviewRefusal(saved.refusal.body));
+        return JSON.stringify({
+          success: true, message: `Group "${existing.name}" updated`, deviceCount: saved.deviceCount, ...enteredReviewNote(saved.reviewChanges),
+        });
       }
 
       if (action === 'delete') {
