@@ -11,6 +11,7 @@ import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { NO_VALUE_OPERATORS } from './filterMigration';
 import { useFilterFieldLookup } from './pageFilterFields';
+import { optionsOrgInit, useListOptionsOrgId } from './listOptionsOrg';
 
 function isGroup(c: FilterCondition | FilterConditionGroup): c is FilterConditionGroup {
   return Array.isArray((c as FilterConditionGroup).conditions);
@@ -70,6 +71,8 @@ export function FilterPreviewFooter({ group: requested }: FilterPreviewFooterPro
   const [loading, setLoading] = useState(false);
   const [skipped, setSkipped] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  // Counted in the list's organization when the list is pinned to one (#14214).
+  const listOrgId = useListOptionsOrgId();
 
   const isEmpty = !group || group.conditions.length === 0;
   const awaitingValue = !isEmpty && isAwaitingValue(group);
@@ -92,7 +95,8 @@ export function FilterPreviewFooter({ group: requested }: FilterPreviewFooterPro
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ conditions: group, limit: 1 }),
-          signal: ctrl.signal
+          signal: ctrl.signal,
+          ...optionsOrgInit(listOrgId),
         });
         if (res.status === 404) {
           setSkipped(true);
@@ -111,7 +115,7 @@ export function FilterPreviewFooter({ group: requested }: FilterPreviewFooterPro
       }
     }, 350);
     return () => { window.clearTimeout(id); ctrl.abort(); };
-  }, [group, skipped]);
+  }, [group, skipped, listOrgId]);
 
   if (skipped) {
     return (

@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import type { FilterFieldDefinition } from '@breeze/shared';
 import { fieldCategoryLabel } from './filterFields';
 import { useFilterFieldLookup } from './pageFilterFields';
-import { useCustomFieldDefinitionsStore } from '../../stores/customFieldDefinitions';
+import { useListCustomFieldDefinitions } from './useListCustomFieldDefinitions';
 import { useClickOutside } from '../../hooks/useClickOutside';
 
 export interface FilterAddDropdownProps {
@@ -48,7 +48,7 @@ export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onC
   // GET /custom-fields resolves — getAllFilterFields() itself reads a plain
   // module cache with no signal of its own, so useMemo needs a reactive
   // dependency to know when to recompute.
-  const customFieldCount = useCustomFieldDefinitionsStore((s) => s.definitions.length);
+  const customFieldCount = useListCustomFieldDefinitions().length;
   const fieldLookup = useFilterFieldLookup();
   const hiddenKey = (hiddenFields ?? []).join('\u0000');
   const groups = useMemo(() => {

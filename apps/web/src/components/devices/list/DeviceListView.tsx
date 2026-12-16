@@ -62,8 +62,10 @@ import { usePermissions } from '../../../lib/permissions';
 import { ENABLE_NETWORK_DEVICES_IN_LIST } from '../../../lib/featureFlags';
 import { URL_CHANGE_EVENT, replaceUrl } from '../../../lib/replaceUrl';
 import { useAuthStore } from '../../../stores/auth';
-import { useCustomFieldDefinitionsStore } from '../../../stores/customFieldDefinitions';
 import { DeviceClassSegment } from '../DeviceClassSegment';
+import { ListOptionsOrgContext, listOptionsOrgId } from '../listOptionsOrg';
+import { useOrgStore } from '../../../stores/orgStore';
+import { useCustomFieldDefinitionsFor } from '../useListCustomFieldDefinitions';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps, type QuickFilter } from '../DeviceFilterToolbar';
 import { PageFilterFieldsContext } from '../pageFilterFields';
 import { useDeviceAttentionCounts } from '../deviceAttentionCounts';
@@ -475,11 +477,11 @@ export function DeviceListView(props: DeviceListViewProps) {
   );
 
   const attention = useDeviceAttentionCounts(pageDeviceIds, pageDeviceIds.length > 0);
-  const customFields = useCustomFieldDefinitionsStore((s) => s.definitions);
-  const fetchCustomFields = useCustomFieldDefinitionsStore((s) => s.fetchCustomFieldDefinitions);
-  useEffect(() => {
-    void fetchCustomFields();
-  }, [fetchCustomFields]);
+  // The list's organization, when it is scoped to one, is where its filter
+  // options and custom field columns come from (#14214).
+  const switcherOrgId = useOrgStore((s) => s.currentOrgId);
+  const optionsOrgId = listOptionsOrgId(context, switcherOrgId);
+  const customFields = useCustomFieldDefinitionsFor(optionsOrgId);
   const deviceColumns = useDeviceColumns({ attention, customFields, effectiveAgentVersionByOrgId });
   const sortNotForClass = t('deviceListV2.classes.sortNotForClass');
   const orgScoped = context.scope === 'org';
@@ -848,6 +850,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   if (!ready) return null;
 
   return (
+    <ListOptionsOrgContext.Provider value={optionsOrgId}>
     <PageFilterFieldsContext.Provider value={filterFields}>
     {startChat.dialog}
     {review.dialog}
@@ -918,5 +921,6 @@ export function DeviceListView(props: DeviceListViewProps) {
       />
     )}
     </PageFilterFieldsContext.Provider>
+    </ListOptionsOrgContext.Provider>
   );
 }
