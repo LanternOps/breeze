@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceListSecurityStatusProjection, DeviceSummary } from '@breeze/shared';
 
@@ -124,5 +124,33 @@ describe('FirewallPage on the shared device list', () => {
     render(<FirewallPage />);
     expect(await screen.findByTestId('security-firewall-denied')).toBeInTheDocument();
     expect(screen.queryByTestId('firewall-stat-total')).toBeNull();
+  });
+  it('a denial is for one organization: switching to another reads the list again', async () => {
+    const server = serveDeviceList(fetchMock, (q) => (q.scope.orgIds?.[0] === 'org-b'
+      ? { rows: ROWS(), total: 3 }
+      : json({ error: 'Forbidden' }, 403)), (url) => (url.startsWith('/security/firewall') ? json({ data: [], summary: SUMMARY }) : json({ data: [] })));
+    useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
+    render(<FirewallPage />);
+    expect(await screen.findByTestId('security-firewall-denied')).toBeInTheDocument();
+    act(() => useOrgStore.setState({ currentOrgId: 'org-b' } as never));
+    await table();
+    expect(screen.queryByTestId('security-firewall-denied')).toBeNull();
+    expect(lastQuery(server).scope).toEqual({ orgIds: ['org-b'] });
+  });
+
+  it('switching organization clears the last organization\'s tiles until the new ones load', async () => {
+    let answer: (r: Response) => void = () => {};
+    serveDeviceList(fetchMock, () => ({ rows: ROWS(), total: 3 }), (url) => {
+      if (!url.startsWith('/security/firewall')) return json({ data: [] });
+      if (useOrgStore.getState().currentOrgId === 'org-b') return new Promise<Response>((resolve) => { answer = resolve; });
+      return json({ data: [], summary: SUMMARY });
+    });
+    useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
+    render(<FirewallPage />);
+    await waitFor(() => expect(screen.getByTestId('firewall-stat-total')).toHaveTextContent('9'));
+    act(() => useOrgStore.setState({ currentOrgId: 'org-b' } as never));
+    await waitFor(() => expect(screen.getByTestId('firewall-stat-total')).toHaveTextContent('—'));
+    await act(async () => answer(json({ data: [], summary: { ...SUMMARY, total: 4 } })));
+    await waitFor(() => expect(screen.getByTestId('firewall-stat-total')).toHaveTextContent('4'));
   });
 });

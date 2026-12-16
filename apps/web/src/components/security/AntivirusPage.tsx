@@ -16,7 +16,7 @@ import {
   antivirusQuickFilters,
   providerLabel,
 } from "./antivirusDeviceList";
-import { SecurityDeviceList, useSecuritySummary } from "./securityDeviceList";
+import { SecurityDeviceList, useListAccessDenied, useSecuritySummary } from "./securityDeviceList";
 
 // Only the slices of `/security/dashboard` this page reads. Its
 // protectedDevices / atRiskDevices / totalDevices are fleet posture-risk
@@ -59,7 +59,7 @@ export default function AntivirusPage() {
   // list still renders and the tiles show an em dash (#2472). Only the list's
   // own 403 ends the page.
   const { summary: dashboard, loading, reload } = useSecuritySummary(DASHBOARD_PATH, parseDashboard, "AntivirusPage");
-  const [listDenied, setListDenied] = useState(false);
+  const [listDenied, setListDenied] = useListAccessDenied();
   const [listKey, setListKey] = useState(0);
   const refresh = useCallback(() => {
     reload();

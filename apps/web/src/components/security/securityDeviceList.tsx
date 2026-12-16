@@ -6,7 +6,7 @@
  * filters and row actions.
  * Plan: docs/superpowers/plans/web-ui/2026-12-11-shared-list-component.md, W6b item 3.
  */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   DeviceListQuery,
   DeviceListSecurityStatusProjection,
@@ -65,9 +65,15 @@ export function useSecuritySummary<S>(path: string, parse: (body: unknown) => S 
     loading: true,
     errorKind: 'none',
   });
+  // A manual reload keeps the tiles while it reads; a new organization or path
+  // clears them, so one scope's counts never stand beside another's list.
+  const scope = `${path}|${currentOrgId ?? ''}`;
+  const lastScope = useRef(scope);
   useEffect(() => {
     const controller = new AbortController();
-    setState((prev) => ({ ...prev, loading: true }));
+    const sameScope = lastScope.current === scope;
+    lastScope.current = scope;
+    setState((prev) => (sameScope ? { ...prev, loading: true } : { summary: null, loading: true, errorKind: 'none' }));
     void (async () => {
       try {
         const res = await fetchWithAuth(path, { signal: controller.signal });
@@ -84,9 +90,26 @@ export function useSecuritySummary<S>(path: string, parse: (body: unknown) => S 
       }
     })();
     return () => controller.abort();
-  }, [path, parse, logTag, currentOrgId, reloadKey]);
+  }, [path, parse, logTag, scope, reloadKey]);
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
   return { ...state, reload };
+}
+
+/**
+ * Whether the list answered 403, for the organization the switcher was on
+ * then. The page draws AccessDenied in place of the list, which unmounts it,
+ * so the answer is kept per organization: switching to another one mounts the
+ * list again and asks afresh.
+ */
+export function useListAccessDenied(): [denied: boolean, onAccessDenied: (denied: boolean) => void] {
+  const currentOrgId = useOrgStore((state) => state.currentOrgId);
+  const orgRef = useRef(currentOrgId);
+  orgRef.current = currentOrgId;
+  const [deniedFor, setDeniedFor] = useState<{ orgId: string | null } | null>(null);
+  const onAccessDenied = useCallback((denied: boolean) => {
+    setDeniedFor(denied ? { orgId: orgRef.current } : null);
+  }, []);
+  return [deniedFor !== null && deniedFor.orgId === currentOrgId, onAccessDenied];
 }
 
 // ---------------------------------------------------------------------------
@@ -107,7 +130,6 @@ export function osQuickFilters(labels: { windows: string; macos: string; linux: 
 
 const BOOLEAN_OPERATORS: FilterOperator[] = ['equals', 'notEquals'];
 const ENUM_OPERATORS: FilterOperator[] = ['equals', 'notEquals', 'in', 'notIn'];
-const TEXT_OPERATORS: FilterOperator[] = ['equals', 'notEquals'];
 const COUNT_OPERATORS: FilterOperator[] = [
   'greaterThan', 'greaterThanOrEquals', 'equals', 'notEquals', 'lessThan', 'lessThanOrEquals',
 ];
@@ -119,12 +141,11 @@ const COUNT_OPERATORS: FilterOperator[] = [
 export function securityFilterField(
   key: keyof DeviceListSecurityStatusProjection,
   label: string,
-  kind: 'boolean' | 'count' | 'text' | { values: readonly string[]; labels: Record<string, string> },
+  kind: 'boolean' | 'count' | { values: readonly string[]; labels: Record<string, string> },
 ): FilterFieldDefinition {
   const base = { key: `securityStatus.${key}`, label, category: 'computed' as const };
   if (kind === 'boolean') return { ...base, type: 'boolean', operators: BOOLEAN_OPERATORS };
   if (kind === 'count') return { ...base, type: 'number', operators: COUNT_OPERATORS };
-  if (kind === 'text') return { ...base, type: 'string', operators: TEXT_OPERATORS };
   return { ...base, type: 'enum', operators: ENUM_OPERATORS, enumValues: [...kind.values], enumLabels: kind.labels };
 }
 

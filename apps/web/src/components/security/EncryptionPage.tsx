@@ -2,11 +2,13 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
+import type { FilterFieldDefinition } from "@breeze/shared";
 import { HardDrive, Lock } from "lucide-react";
 import { formatNumber } from "@/lib/utils";
 import type { DeviceRow } from "../../lib/deviceList/types";
 import type { DeviceAction } from "../devices/list/deviceActions";
 import AccessDenied from "../shared/AccessDenied";
+import { showToast } from "../shared/Toast";
 import type { ListColumn } from "../shared/list/types";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
@@ -21,6 +23,7 @@ import {
   securityFilterField,
   securityStatusOf,
   useSecuritySummary,
+  useListAccessDenied,
   type PillTone,
 } from "./securityDeviceList";
 
@@ -130,11 +133,35 @@ export function encryptionColumns(t: T): ListColumn<DeviceRow>[] {
   ];
 }
 
+const ENCRYPTION_METHODS = ["bitlocker", "filevault", "luks", "none", "unknown"] as const;
+
+/**
+ * The projection's status, method and escrow fields. The method is offered as
+ * the values the server compares (lower case), with the column's labels.
+ */
+export function encryptionFilterFields(t: T): FilterFieldDefinition[] {
+  return [
+    securityFilterField("encryptionStatus", t("security:securityEncryptionPage.status"), {
+      values: ["encrypted", "partial", "unencrypted"],
+      labels: {
+        encrypted: t("security:securityEncryptionPage.encrypted"),
+        partial: t("security:securityEncryptionPage.partial"),
+        unencrypted: t("security:securityEncryptionPage.unencrypted"),
+      },
+    }),
+    securityFilterField("encryptionMethod", t("security:securityEncryptionPage.method"), {
+      values: ENCRYPTION_METHODS,
+      labels: Object.fromEntries(ENCRYPTION_METHODS.map((method) => [method, encryptionMethodLabel(method, t)])),
+    }),
+    securityFilterField("recoveryKeyEscrowed", t("security:securityEncryptionPage.recoveryKey"), "boolean"),
+  ];
+}
+
 export default function EncryptionPage() {
   const { t } = useTranslation("security");
   const summaryState = useSecuritySummary(SUMMARY_PATH, parseSummary, "EncryptionPage");
   const { summary, errorKind, error, loading, reload } = summaryState;
-  const [listDenied, setListDenied] = useState(false);
+  const [listDenied, setListDenied] = useListAccessDenied();
   const [listKey, setListKey] = useState(0);
   const [details, setDetails] = useState<DeviceRow | null>(null);
 
@@ -150,21 +177,7 @@ export default function EncryptionPage() {
   }, []);
 
   const columns = useMemo(() => encryptionColumns(t), [t]);
-  const filterFields = useMemo(
-    () => [
-      securityFilterField("encryptionStatus", t("securityEncryptionPage.status"), {
-        values: ["encrypted", "partial", "unencrypted"],
-        labels: {
-          encrypted: t("securityEncryptionPage.encrypted"),
-          partial: t("securityEncryptionPage.partial"),
-          unencrypted: t("securityEncryptionPage.unencrypted"),
-        },
-      }),
-      securityFilterField("encryptionMethod", t("securityEncryptionPage.method"), "text"),
-      securityFilterField("recoveryKeyEscrowed", t("securityEncryptionPage.recoveryKey"), "boolean"),
-    ],
-    [t],
-  );
+  const filterFields = useMemo(() => encryptionFilterFields(t), [t]);
   const quickFilters = useMemo(
     () => [
       ...(["encrypted", "partial", "unencrypted"] as const).map((state) =>
@@ -204,7 +217,13 @@ export default function EncryptionPage() {
         run: async (targets) => {
           if (targets.mode !== "ids") return;
           const row = seenRows.current.get(targets.ids[0] ?? "");
-          if (row) setDetails(row);
+          if (row) {
+            setDetails(row);
+            return;
+          }
+          // Every row the list offers the action on was read by this page.
+          console.error("[security] details could not resolve its row", { ticked: targets.ids.length });
+          showToast({ type: "error", message: t("common:list.actionFailed") });
         },
       },
     ],

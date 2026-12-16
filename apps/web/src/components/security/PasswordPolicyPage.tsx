@@ -7,6 +7,7 @@ import { formatNumber } from "@/lib/utils";
 import type { DeviceRow } from "../../lib/deviceList/types";
 import type { DeviceAction } from "../devices/list/deviceActions";
 import AccessDenied from "../shared/AccessDenied";
+import { showToast } from "../shared/Toast";
 import type { ListColumn } from "../shared/list/types";
 import PasswordPolicyDetailsDrawer from "./PasswordPolicyDetailsDrawer";
 import SecurityPageHeader from "./SecurityPageHeader";
@@ -20,6 +21,7 @@ import {
   securityFilterField,
   securityStatusOf,
   useSecuritySummary,
+  useListAccessDenied,
 } from "./securityDeviceList";
 
 type T = TFunction<"security">;
@@ -109,7 +111,7 @@ export default function PasswordPolicyPage() {
     parseSummary,
     "PasswordPolicyPage",
   );
-  const [listDenied, setListDenied] = useState(false);
+  const [listDenied, setListDenied] = useListAccessDenied();
   const [listKey, setListKey] = useState(0);
   const [details, setDetails] = useState<DeviceRow | null>(null);
   const refresh = useCallback(() => {
@@ -164,7 +166,13 @@ export default function PasswordPolicyPage() {
         run: async (targets) => {
           if (targets.mode !== "ids") return;
           const row = seenRows.current.get(targets.ids[0] ?? "");
-          if (row) setDetails(row);
+          if (row) {
+            setDetails(row);
+            return;
+          }
+          // Every row the list offers the action on was read by this page.
+          console.error("[security] details could not resolve its row", { ticked: targets.ids.length });
+          showToast({ type: "error", message: t("common:list.actionFailed") });
         },
       },
     ],

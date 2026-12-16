@@ -18,6 +18,7 @@ import {
   securityFilterField,
   securityStatusOf,
   useSecuritySummary,
+  useListAccessDenied,
 } from "./securityDeviceList";
 
 type T = TFunction<"security">;
@@ -73,7 +74,7 @@ export function firewallColumns(t: T): ListColumn<DeviceRow>[] {
 export default function FirewallPage() {
   const { t } = useTranslation("security");
   const { summary, errorKind, error, loading, reload } = useSecuritySummary(SUMMARY_PATH, parseSummary, "FirewallPage");
-  const [listDenied, setListDenied] = useState(false);
+  const [listDenied, setListDenied] = useListAccessDenied();
   const [listKey, setListKey] = useState(0);
   const refresh = useCallback(() => {
     reload();

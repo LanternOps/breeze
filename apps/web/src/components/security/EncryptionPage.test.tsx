@@ -204,4 +204,19 @@ describe('EncryptionPage on the shared device list', () => {
     await waitFor(() => expect(server.queries.length).toBeGreaterThan(before));
     await waitFor(() => expect(server.calls.filter((c) => c.url.startsWith('/security/encryption'))).toHaveLength(2));
   });
+  it('a summary the user may not read is the access-denied state, before the list answers', async () => {
+    serve({ other: (url) => (url.startsWith('/security/encryption') ? json({ error: 'Forbidden' }, 403) : undefined) });
+    render(<EncryptionPage />);
+    expect(await screen.findByTestId('security-encryption-denied')).toBeInTheDocument();
+    expect(screen.queryByTestId('encryption-state-total')).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-table`)).toBeNull();
+  });
+
+  it('offers the method filter as the known methods, as the server compares them', async () => {
+    const { encryptionFilterFields } = await import('./EncryptionPage');
+    const { i18n } = await import('@/lib/i18n');
+    const method = encryptionFilterFields(i18n.getFixedT('en', 'security')).find((f) => f.key === 'securityStatus.encryptionMethod');
+    expect(method).toMatchObject({ type: 'enum', enumValues: ['bitlocker', 'filevault', 'luks', 'none', 'unknown'] });
+    expect(method!.enumLabels!.bitlocker).toBe('BitLocker');
+  });
 });
