@@ -34,6 +34,7 @@ export interface WorkerReadinessRegistry {
   disable(name: string, reasonCode: string): void;
   attach(name: string, worker: Worker): void;
   recordInitializationFailure(name: string, error: unknown): void;
+  attachedWorkers(): Worker[];
   snapshot(): Readonly<Record<string, ConsumerReadinessState>>;
   requiredConsumersRunnable(): boolean;
 }
@@ -83,7 +84,7 @@ export function createWorkerReadinessRegistry(options: {
 } = {}): WorkerReadinessRegistry {
   const now = options.now ?? Date.now;
   const consumers = new Map<string, ConsumerReadinessState>();
-  const attached = new Set<string>();
+  const attached = new Map<string, Worker>();
   const refreshers = new Map<string, () => void>();
   // An initialization failure is terminal for the process lifetime: the
   // initializer never completed, so its repeatables were never scheduled and
@@ -233,7 +234,7 @@ export function createWorkerReadinessRegistry(options: {
       if (attached.has(name)) {
         throw new Error(`Worker readiness consumer already attached: ${name}`);
       }
-      attached.add(name);
+      attached.set(name, worker);
 
       const clients = new Set<ReadinessClient>();
       const disconnected = new Set<ReadinessClient>();
@@ -312,6 +313,10 @@ export function createWorkerReadinessRegistry(options: {
 
     recordInitializationFailure(name, error): void {
       recordInitializationFailure(name, error);
+    },
+
+    attachedWorkers(): Worker[] {
+      return [...attached.values()];
     },
 
     snapshot(): Readonly<Record<string, ConsumerReadinessState>> {

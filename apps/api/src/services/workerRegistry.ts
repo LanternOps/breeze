@@ -63,6 +63,7 @@
  * don't reason about it from memory.
  */
 import type { BreezeRole } from '../config/env';
+import type { JobSchedulerLossDetector } from './jobSchedulerLoss';
 
 export type WorkerPlacement = 'global' | 'socket-owner';
 
@@ -2421,9 +2422,8 @@ export function selectWorkers(role: BreezeRole): readonly WorkerRegistration[] {
  */
 const loadedShutdowns = new Map<string, () => Promise<void>>();
 
-/** Set once `startRegisteredWorkers` starts scheduler recovery (#13592). */
-let stopSchedulerRecovery: (() => void) | null = null;
-let recordDuring: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn();
+/** Set by `startRegisteredWorkers` (#13592). */
+let schedulerLossDetector: JobSchedulerLossDetector | undefined;
 
 async function runEntries(
   entries: readonly WorkerRegistration[],
@@ -2436,7 +2436,7 @@ async function runEntries(
         if (mod.shutdown) {
           loadedShutdowns.set(entry.name, mod.shutdown);
         }
-        await recordDuring(async () => mod.init());
+        await mod.init();
         hooks.onResult(entry.name, true);
       } catch (error) {
         hooks.onResult(entry.name, false, error);
@@ -2456,18 +2456,15 @@ export async function startRegisteredWorkers(
   role: BreezeRole,
   hooks: StartWorkersHooks,
 ): Promise<void> {
-  // #13592: before any init, so the schedulers it registers are re-registered
-  // if Redis later loses its data while this process runs. A start failure
-  // never gates boot.
+  // #13592: armed before any init, so losing the sentinel later means losing the
+  // schedulers those inits register. A failure here never gates boot.
   try {
-    const recovery = await import('./jobSchedulerRecovery');
-    recovery.startJobSchedulerRecovery();
-    stopSchedulerRecovery = recovery.stopJobSchedulerRecovery;
-    recordDuring = recovery.recordSchedulersDuring;
+    schedulerLossDetector = (await import('./jobSchedulerLoss')).armJobSchedulerLossDetector();
   } catch (error) {
-    console.error('[workerRegistry] Job scheduler recovery did not start:', error);
+    console.error('[workerRegistry] Job scheduler loss detection did not start:', error);
   }
   await runEntries(selectWorkers(role), hooks);
+  schedulerLossDetector?.start();
 }
 
 async function runRedisIndependentEntries(
@@ -2520,8 +2517,8 @@ export async function buildWorkerShutdownTasks(
   role: BreezeRole,
 ): Promise<Array<() => Promise<void>>> {
   const selected = selectWorkers(role);
-  const stop = stopSchedulerRecovery;
-  const tasks: Array<() => Promise<void>> = stop ? [async () => stop()] : [];
+  schedulerLossDetector?.stop();
+  const tasks: Array<() => Promise<void>> = [];
   for (const entry of selected) {
     const shutdown = loadedShutdowns.get(entry.name);
     if (shutdown) tasks.push(shutdown);
