@@ -45,6 +45,7 @@ CONTRACTS = [
     ".github/scripts/update-community-readme.test.mjs",
     "agent/installer/macos/os-floor.test.mjs",
     "scripts/agents/build-agents-md.test.mjs",
+    "scripts/check-db-connection-budget.test.mjs",
     "scripts/check-tauri-versions.test.mjs",
     "scripts/ci-shepherd/*.test.mjs",
     "scripts/eslint/no-direct-sqlstate.test.mjs",

@@ -429,6 +429,14 @@ jobs:
           node scripts/check-tauri-versions.mjs
         timeout-minutes: 10
 
+      # #13656 W5p: the Postgres connection budget rule and the minimum reserve
+      # of console-serving processes. Renders the shipped compose file (and the
+      # multi-API test overlay) with Docker, so it also guards the default
+      # max_connections of 100.
+      - name: Test DB connection budget checker
+        run: node --test --test-timeout=300000 scripts/check-db-connection-budget.test.mjs
+        timeout-minutes: 10
+
       # The deploy runbook runs this checker against each hosted region's live
       # Caddyfile (#11647); keep it able to parse the current repo file.
       - name: Test Caddy route parity checker
