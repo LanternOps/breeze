@@ -252,6 +252,28 @@ describe('EncryptionPage on the shared device list', () => {
     expect(within(drawer).getByTestId('recovery-keys-stub')).toHaveTextContent(uuid(1));
   });
 
+  it('Details draws each volume once, two volumes with no mount point included (#13852)', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    serve({ rows: [device(1, {
+      encryptionStatus: 'partial',
+      encryptionMethod: 'bitlocker',
+      encryptionVolumes: [
+        { drive: '', encrypted: true, method: 'BitLocker', status: 'encrypted', percentEncrypted: 100 },
+        { drive: '', encrypted: false, method: 'None', status: null, percentEncrypted: null },
+      ],
+    })] });
+    render(<EncryptionPage />);
+    await table();
+    fireEvent.click(screen.getAllByTestId(`${LIST}-inline-security-details-agent:${uuid(1)}`)[0]!);
+    const drawer = await screen.findByTestId('encryption-details');
+    expect(within(drawer).getAllByTestId(/^encryption-volume-/).map((r) => r.textContent)).toEqual([
+      expect.stringMatching(/^YesBitLockerEncrypted \(100%\)$/),
+      expect.stringMatching(/^NoNone-$/),
+    ]);
+    expect(error.mock.calls.filter(([msg]) => String(msg).includes('same key'))).toEqual([]);
+    error.mockRestore();
+  });
+
   it('Refresh reads the summary and the list again', async () => {
     const server = serve();
     render(<EncryptionPage />);
