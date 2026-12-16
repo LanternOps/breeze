@@ -19,10 +19,12 @@ export type OneDriveDeviceState = {
   signedIn: boolean;
   oneDriveVersion: string | null;
   filesOnDemandOn: boolean;
-  kfmFolderStates: Record<string, string>;
-  mountedLibraries: string[];
-  entitledLibraries: string[];
-  driftEntries: Array<{ libraryId: string; displayName: string; reason: string }>;
+  // null: unknown. The device reported more than the server stores for that
+  // field (for example over 20,000 mounted libraries), so it was not stored.
+  kfmFolderStates: Record<string, string> | null;
+  mountedLibraries: string[] | null;
+  entitledLibraries: string[] | null;
+  driftEntries: Array<{ libraryId: string; displayName: string; reason: string }> | null;
   lastReportedAt: string;
 };
 

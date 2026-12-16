@@ -24,7 +24,8 @@ const STAT_BUTTON =
  * rather than a fixed count of 3.
  */
 function kfmFolderCounts(row: OneDriveFleetRow): { redirected: number; total: number } {
-  const values = Object.values(row.kfmFolderStates);
+  // An unknown map (null: over what the server stores) counts as none reported.
+  const values = Object.values(row.kfmFolderStates ?? {});
   return { redirected: values.filter((v) => v === 'redirected').length, total: values.length };
 }
 
@@ -47,7 +48,7 @@ function matchesFilter(row: OneDriveFleetRow, filter: FleetFilter): boolean {
     case 'kfm-gap':
       return !isFullyProtected(row);
     case 'drift':
-      return row.driftEntries.length > 0;
+      return (row.driftEntries?.length ?? 0) > 0;
     case 'all':
     default:
       return true;
@@ -67,6 +68,11 @@ function SignedInBadge({ signedIn }: { signedIn: boolean }) {
       {signedIn ? 'Signed in' : 'Not signed in'}
     </span>
   );
+}
+
+/** A list's length, or an em dash when the list is unknown (null: over what the server stores). */
+function countLabel(list: readonly unknown[] | null): string {
+  return list === null ? '—' : String(list.length);
 }
 
 function lastReportedLabel(iso: string): string {
@@ -119,13 +125,13 @@ export function OneDriveFleetPage() {
   const kfmWarning = stats !== null && stats.kfmProtected < stats.total;
 
   const renderDriftCount = (row: OneDriveFleetRow) => {
-    const n = row.driftEntries.length;
+    const n = row.driftEntries?.length ?? 0;
     return (
       <span
         data-testid={`onedrive-fleet-drift-${row.deviceId}`}
         className={cn('tabular-nums', n > 0 && 'font-medium text-amber-600')}
       >
-        {n}
+        {countLabel(row.driftEntries)}
       </span>
     );
   };
@@ -155,8 +161,8 @@ export function OneDriveFleetPage() {
             <td className="px-4 py-3 text-sm"><SignedInBadge signedIn={row.signedIn} /></td>
             <td className="px-4 py-3 text-sm">{row.filesOnDemandOn ? 'On' : 'Off'}</td>
             <td className="px-4 py-3 text-sm tabular-nums">{kfmLabel(row)}</td>
-            <td className="px-4 py-3 text-sm tabular-nums">{row.mountedLibraries.length}</td>
-            <td className="px-4 py-3 text-sm tabular-nums">{row.entitledLibraries.length}</td>
+            <td className="px-4 py-3 text-sm tabular-nums" data-testid={`onedrive-fleet-mounted-${row.deviceId}`}>{countLabel(row.mountedLibraries)}</td>
+            <td className="px-4 py-3 text-sm tabular-nums" data-testid={`onedrive-fleet-entitled-${row.deviceId}`}>{countLabel(row.entitledLibraries)}</td>
             <td className="px-4 py-3 text-sm">{renderDriftCount(row)}</td>
             <td className="whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">{lastReportedLabel(row.lastReportedAt)}</td>
           </tr>
@@ -178,8 +184,8 @@ export function OneDriveFleetPage() {
         <CardField label="Known Folder Move">
           <span className="text-sm tabular-nums">{kfmLabel(row)}</span>
         </CardField>
-        <CardField label="Mounted"><span className="text-sm tabular-nums">{row.mountedLibraries.length}</span></CardField>
-        <CardField label="Entitled"><span className="text-sm tabular-nums">{row.entitledLibraries.length}</span></CardField>
+        <CardField label="Mounted"><span className="text-sm tabular-nums">{countLabel(row.mountedLibraries)}</span></CardField>
+        <CardField label="Entitled"><span className="text-sm tabular-nums">{countLabel(row.entitledLibraries)}</span></CardField>
         <CardField label="Drift">{renderDriftCount(row)}</CardField>
         <CardField label="Last reported"><span className="text-sm text-muted-foreground">{lastReportedLabel(row.lastReportedAt)}</span></CardField>
       </div>

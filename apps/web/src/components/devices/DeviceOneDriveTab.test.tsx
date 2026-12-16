@@ -66,6 +66,24 @@ describe('DeviceOneDriveTab', () => {
     expect(drift).toHaveTextContent('entitled but not mounted');
   });
 
+  it('reads a folder map or list the server stored as unknown (null) as unknown, not empty', async () => {
+    vi.mocked(api.fetchDeviceOneDriveState).mockResolvedValue({
+      ...STATE,
+      kfmFolderStates: null,
+      mountedLibraries: null,
+      entitledLibraries: null,
+      driftEntries: null,
+    });
+    render(<DeviceOneDriveTab deviceId="d1" />);
+
+    expect(await screen.findByTestId('onedrive-kfm-Desktop')).toHaveTextContent(/Unknown/i);
+    expect(screen.getByTestId('onedrive-kfm-Documents')).toHaveTextContent(/Unknown/i);
+    expect(screen.getByTestId('onedrive-mounted-unknown')).toHaveTextContent(/Unknown/);
+    expect(screen.getByTestId('onedrive-entitled-unknown')).toHaveTextContent(/Unknown/);
+    expect(screen.getByTestId('onedrive-drift-unknown')).toHaveTextContent(/Unknown/);
+    expect(screen.queryByTestId('onedrive-mounted-0')).not.toBeInTheDocument();
+  });
+
   it('shows the empty state when no OneDrive state has been reported', async () => {
     vi.mocked(api.fetchDeviceOneDriveState).mockResolvedValue(null);
     render(<DeviceOneDriveTab deviceId="d1" />);

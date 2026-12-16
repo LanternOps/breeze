@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { Worker, type Job } from 'bullmq';
+import { encodeInstanceRecord } from '../services/instanceRegistry';
 import { getBullMQConnection } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
 import { INSTANCE_ID } from '../services/instanceIdentity';
@@ -488,7 +489,10 @@ function claimShard(): Promise<RelayShardState> {
   if (shard) return Promise.resolve(shard);
   pendingClaim ??= (async () => {
     const queueName = agentCommandRelayQueueName(INSTANCE_ID);
-    const token = randomUUID();
+    // The owner key's value is this process's live-instance registry record
+    // (#13656 W2a): a fresh random token plus role, version and start time. It
+    // is fixed for the claim, so every refresh and the release compare it as is.
+    const token = encodeInstanceRecord(randomUUID());
     const result = await acquireRelayShard(INSTANCE_ID, token);
     if (result === 'held') {
       throw new RelayShardConflictError(

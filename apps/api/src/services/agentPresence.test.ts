@@ -9,17 +9,23 @@ const redisMock = {
 };
 vi.mock('./redis', () => ({ getRedis: vi.fn(() => redisMock) }));
 
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { getRedis } from './redis';
 import {
+  __resetAgentPresenceFailureLogForTests,
   AGENT_PRESENCE_TTL_MS,
-  clearAgentPresence,
-  clearAgentPresenceUnfenced,
+  acceptAgentSocket,
+  AGENT_PRESENCE_EPOCH_WAIT_MS,
+  fixAgentPresenceEpoch,
   probeAgentPresence,
   PRESENCE_BATCH_READ_SIZE,
   readAgentPresence,
   readAgentPresenceBatch,
-  refreshAgentPresence,
+  releaseAgentPresence,
   setAgentPresence,
+  writeAgentPresenceFenced,
+  type AgentPresenceIdentity,
 } from './agentPresence';
 
 describe('agentPresence', () => {
@@ -29,6 +35,16 @@ describe('agentPresence', () => {
     // re-anchor to the live redisMock so the "Redis unavailable" test's
     // `mockReturnValue(null)` doesn't leak into later tests.
     vi.mocked(getRedis).mockReturnValue(redisMock as never);
+    __resetAgentPresenceFailureLogForTests();
+  });
+
+  it('rate-limits failure warnings: one line per operation per minute', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    redisMock.eval.mockRejectedValue(new Error('timeout'));
+    for (let i = 0; i < 5; i += 1) await writeAgentPresenceFenced(`agent-${i}`, 'i', { connectionToken: 't', acceptedAt: 0, epoch: 1 });
+    expect(warn).toHaveBeenCalledTimes(1);
+    redisMock.eval.mockReset();
+    warn.mockRestore();
   });
 
   it('setAgentPresence SETs JSON with PX TTL', async () => {
@@ -41,22 +57,124 @@ describe('agentPresence', () => {
     );
   });
 
-  it('refreshAgentPresence evals the compare-refresh Lua with token + TTL and maps 1→true, 0→false', async () => {
-    redisMock.eval.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
-    expect(await refreshAgentPresence('agent-1', 't-1')).toBe(true);
-    expect(await refreshAgentPresence('agent-1', 't-2')).toBe(false);
-    const [script, numKeys, key, token, ttl] = redisMock.eval.mock.calls[0]!;
-    expect(script).toContain('PEXPIRE');
-    expect(numKeys).toBe(1);
-    expect(key).toBe('agent-presence:agent-1');
-    expect(token).toBe('t-1');
-    expect(ttl).toBe(String(AGENT_PRESENCE_TTL_MS));
+  const socket = (over: Partial<AgentPresenceIdentity> = {}): AgentPresenceIdentity =>
+    ({ connectionToken: 't-1', acceptedAt: performance.now(), epoch: 1765843200000123, ...over });
+
+  it('acceptAgentSocket: no I/O, a fresh token, the monotonic clock, no epoch yet', () => {
+    const a = acceptAgentSocket();
+    const b = acceptAgentSocket();
+    expect(a.connectionToken).not.toBe(b.connectionToken);
+    expect(b.acceptedAt).toBeGreaterThanOrEqual(a.acceptedAt);
+    expect(a.epoch).toBeNull();
+    expect(redisMock.eval).not.toHaveBeenCalled();
   });
 
-  it('clearAgentPresence deletes only when the token matches (Lua DEL script)', async () => {
-    redisMock.eval.mockResolvedValueOnce(1);
-    expect(await clearAgentPresence('agent-1', 't-1')).toBe(true);
-    expect(redisMock.eval.mock.calls[0]![0]).toContain("redis.call('DEL', KEYS[1])");
+  it('fixAgentPresenceEpoch takes the epoch Redis hands out, from one fleet-wide key', async () => {
+    redisMock.eval.mockResolvedValueOnce(1765843200000123);
+    const s = acceptAgentSocket();
+    await fixAgentPresenceEpoch(s);
+    expect(s.epoch).toBe(1765843200000123);
+    expect(redisMock.eval.mock.calls[0]!.slice(1)).toEqual([1, 'agent-presence-epoch']);
+  });
+
+  it('fixAgentPresenceEpoch never delays a connect past its bound, and a late answer is ignored', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      let answer!: (v: number) => void;
+      redisMock.eval.mockImplementationOnce(() => new Promise<number>((resolve) => { answer = resolve; }));
+      const s = acceptAgentSocket();
+      let settled = false;
+      const fixed = fixAgentPresenceEpoch(s).then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EPOCH_WAIT_MS - 1);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await fixed;
+      answer(42);
+      await Promise.resolve();
+      expect(s.epoch).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      warn.mockRestore();
+    }
+  });
+
+  it('fixAgentPresenceEpoch ignores an answer older than its bound even when it beats the timer (an event-loop stall)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    redisMock.eval.mockResolvedValueOnce(42);
+    const s = { ...acceptAgentSocket(), acceptedAt: performance.now() - AGENT_PRESENCE_EPOCH_WAIT_MS - 100 };
+    await fixAgentPresenceEpoch(s);
+    expect(s.epoch).toBeNull();
+    warn.mockRestore();
+  });
+
+  it('fixAgentPresenceEpoch leaves the epoch unknown when Redis fails or is absent', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    redisMock.eval.mockRejectedValueOnce(new Error('boom'));
+    const s = acceptAgentSocket();
+    await expect(fixAgentPresenceEpoch(s)).resolves.toBeUndefined();
+    vi.mocked(getRedis).mockReturnValueOnce(null as never);
+    await expect(fixAgentPresenceEpoch(s)).resolves.toBeUndefined();
+    expect(s.epoch).toBeNull();
+    warn.mockRestore();
+  });
+
+  // What the scripts do is tested on real Redis: agentPresenceLifecycle.integration.test.ts.
+  it('writeAgentPresenceFenced maps the script answers and adopts the epoch', async () => {
+    redisMock.eval
+      .mockResolvedValueOnce([2, 1765843200000123, 77]).mockResolvedValueOnce([1, 1765843200000123, 77])
+      .mockResolvedValueOnce([0, 1765843200000123, 0]);
+    const s = socket({ epoch: null });
+    expect(await writeAgentPresenceFenced('agent-1', 'i-1', s)).toEqual({ result: 'created', since: 77 });
+    expect(s.epoch).toBe(1765843200000123);
+    expect(await writeAgentPresenceFenced('agent-1', 'i-1', s)).toEqual({ result: 'refreshed', since: 77 });
+    expect(await writeAgentPresenceFenced('agent-1', 'i-1', s)).toEqual({ result: 'superseded' });
+    const [first, second] = redisMock.eval.mock.calls;
+    expect(first!.slice(1, 7)).toEqual([2, 'agent-presence:agent-1', 'agent-presence-epoch', 'i-1', 't-1', '']);
+    expect(Number(first![7])).toBeGreaterThanOrEqual(0);
+    expect(first![8]).toBe(String(AGENT_PRESENCE_TTL_MS));
+    // The microsecond epoch reaches Redis exactly.
+    expect(second![6]).toBe('1765843200000123');
+  });
+
+  it('writeAgentPresenceFenced and releaseAgentPresence answer error (never throw) when Redis fails or is absent', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    redisMock.eval.mockRejectedValueOnce(new Error('boom'));
+    await expect(writeAgentPresenceFenced('agent-1', 'i-1', socket())).resolves.toEqual({ result: 'error' });
+    redisMock.eval.mockRejectedValueOnce(new Error('boom'));
+    await expect(releaseAgentPresence('agent-1', socket())).resolves.toBe('error');
+    vi.mocked(getRedis).mockReturnValue(null as never);
+    await expect(writeAgentPresenceFenced('agent-1', 'i-1', socket())).resolves.toEqual({ result: 'error' });
+    await expect(releaseAgentPresence('agent-1', socket())).resolves.toBe('error');
+    warn.mockRestore();
+  });
+
+  it('releaseAgentPresence: released or superseded; an unknown epoch is sent as unknown', async () => {
+    redisMock.eval.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+    expect(await releaseAgentPresence('agent-1', socket())).toBe('released');
+    expect(await releaseAgentPresence('agent-1', socket({ epoch: null }))).toBe('superseded');
+    expect(redisMock.eval.mock.calls[0]!.slice(1)).toEqual([1, 'agent-presence:agent-1', 't-1', '1765843200000123']);
+    expect(redisMock.eval.mock.calls[1]!.slice(1)).toEqual([1, 'agent-presence:agent-1', 't-1', '']);
+  });
+
+  it('no production module writes a lease unfenced: setAgentPresence is for tests and fixtures only', () => {
+    const root = join(__dirname, '..');
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) {
+          if (name !== '__tests__' && name !== 'node_modules') walk(path);
+          continue;
+        }
+        if (!/\.tsx?$/.test(name) || /\.test\.tsx?$/.test(name) || name.endsWith('.d.ts')) continue;
+        const rel = relative(root, path);
+        if (rel === join('services', 'agentPresence.ts')) continue;
+        if (/\bsetAgentPresence\b/.test(readFileSync(path, 'utf8'))) offenders.push(rel);
+      }
+    };
+    walk(root);
+    expect(offenders).toEqual([]);
   });
 
   it('readAgentPresence parses the lease and returns null on missing/corrupt', async () => {
@@ -68,18 +186,10 @@ describe('agentPresence', () => {
     expect(await readAgentPresence('agent-1')).toBeNull();
   });
 
-  it('clearAgentPresenceUnfenced unconditionally DELs the key (no token check)', async () => {
-    await clearAgentPresenceUnfenced('agent-1');
-    expect(redisMock.del).toHaveBeenCalledWith('agent-presence:agent-1');
-  });
-
   it('every helper is a safe no-op when Redis is unavailable', async () => {
     vi.mocked(getRedis).mockReturnValue(null as never);
     await expect(setAgentPresence('a', { instanceId: 'i', connectionToken: 't' })).resolves.toBeUndefined();
-    await expect(refreshAgentPresence('a', 't')).resolves.toBe(false);
-    await expect(clearAgentPresence('a', 't')).resolves.toBe(false);
     await expect(readAgentPresence('a')).resolves.toBeNull();
-    await expect(clearAgentPresenceUnfenced('a')).resolves.toBeUndefined();
   });
 
   it('helpers swallow Redis errors (log, never throw)', async () => {

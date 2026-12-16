@@ -89,7 +89,12 @@ describe('initializeAgentCommandRelayWorker', () => {
   it('takes the shard owner key, then consumes ONLY this instance\'s shard queue', async () => {
     await initializeAgentCommandRelayWorker();
 
-    expect(acquireRelayShard).toHaveBeenCalledWith('inst-1', expect.stringMatching(UUID));
+    expect(acquireRelayShard).toHaveBeenCalledWith('inst-1', expect.any(String));
+    // The owner-key value is this process's live-instance registry record
+    // (#13656 W2a): a fresh random token plus its identity.
+    const record = JSON.parse(vi.mocked(acquireRelayShard).mock.calls[0]![1]) as Record<string, unknown>;
+    expect(record).toMatchObject({ v: 1, instanceId: 'inst-1', slot: null });
+    expect(record.token).toMatch(UUID);
     expect(Worker).toHaveBeenCalledTimes(1);
     expect(workers[0]?.name).toBe('agent-command-relay-inst-1');
     expect(vi.mocked(acquireRelayShard).mock.invocationCallOrder[0])

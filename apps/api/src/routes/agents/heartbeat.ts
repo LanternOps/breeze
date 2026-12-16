@@ -2193,6 +2193,16 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
 
   if (data.onedriveDeviceState) {
     const s = data.onedriveDeviceState;
+    // A map or list the schema dropped (over its bound, another shape, or null) is null: stored as JSON
+    // null, unknown, so its stored count is NULL and not 0. The columns are NOT
+    // NULL; a JS null would bind as SQL NULL, hence the literal.
+    const jsonOrUnknown = (value: unknown) => (value === null ? sql`'null'::jsonb` : value);
+    const lists = {
+      kfmFolderStates: jsonOrUnknown(s.kfmFolderStates),
+      mountedLibraries: jsonOrUnknown(s.mountedLibraries),
+      entitledLibraries: jsonOrUnknown(s.entitledLibraries),
+      driftEntries: jsonOrUnknown(s.driftEntries),
+    };
     try {
       await withDbTransaction(() => db.insert(onedriveDeviceState).values({
         deviceId: device.id,
@@ -2200,11 +2210,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
         signedIn: s.signedIn,
         oneDriveVersion: s.oneDriveVersion ?? null,
         filesOnDemandOn: s.filesOnDemandOn,
-        kfmFolderStates: s.kfmFolderStates,
-        mountedLibraries: s.mountedLibraries,
-        entitledLibraries: s.entitledLibraries,
+        ...lists,
         signedInUpns: s.signedInUpns,
-        driftEntries: s.driftEntries,
         lastReportedAt: new Date(),
         updatedAt: new Date(),
       }).onConflictDoUpdate({
@@ -2213,11 +2220,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
           signedIn: s.signedIn,
           oneDriveVersion: s.oneDriveVersion ?? null,
           filesOnDemandOn: s.filesOnDemandOn,
-          kfmFolderStates: s.kfmFolderStates,
-          mountedLibraries: s.mountedLibraries,
-          entitledLibraries: s.entitledLibraries,
+          ...lists,
           signedInUpns: s.signedInUpns,
-          driftEntries: s.driftEntries,
           lastReportedAt: new Date(),
           updatedAt: new Date(),
         },

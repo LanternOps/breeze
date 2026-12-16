@@ -1,0 +1,180 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const redisMock = {
+  sadd: vi.fn(async () => 1),
+  srem: vi.fn(async () => 1),
+  smembers: vi.fn(async (): Promise<string[]> => []),
+  mget: vi.fn(async (..._keys: string[]): Promise<Array<string | null>> => []),
+  exists: vi.fn(async () => 1),
+};
+vi.mock('./redis', () => ({ getRedis: vi.fn(() => redisMock) }));
+
+import { getRedis } from './redis';
+import { INSTANCE_ID } from './instanceIdentity';
+import { metricsRegistry } from './metricsRegistry';
+import { RELAY_SHARD_OWNER_TTL_MS, RELAY_SHARD_REFRESH_INTERVAL_MS } from './agentCommandRelayShard';
+import { agentCommandRelayQueueName, relayShardOwnerKey } from './agentCommandRelay';
+import {
+  INSTANCE_INDEX_KEY,
+  INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS,
+  UNSUPPORTED_TOPOLOGY_GRACE_MS,
+  UNSUPPORTED_TOPOLOGY_METRIC,
+  checkInstanceTopology,
+  encodeInstanceRecord,
+  instanceOwnerKey,
+  listLiveInstances,
+  parseInstanceRecord,
+  readInstanceLiveness,
+  registerInstance,
+  instanceIdFromRelayQueueName,
+} from './instanceRegistry';
+
+const record = (role: string) => JSON.stringify({ v: 1, token: 't', instanceId: 'x', role, version: '1.0.0', startedAt: '2026-12-15T00:00:00.000Z', slot: null });
+
+async function gaugeValue(): Promise<number | undefined> {
+  const metric = metricsRegistry.getSingleMetric(UNSUPPORTED_TOPOLOGY_METRIC);
+  return (await metric!.get()).values[0]?.value;
+}
+
+describe('instanceRegistry', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    redisMock.smembers.mockReset();
+    redisMock.smembers.mockResolvedValue([]);
+    vi.mocked(getRedis).mockReturnValue(redisMock as never);
+  });
+
+  it('is the relay shard owner key, on the same clock (no second liveness clock)', () => {
+    expect(instanceOwnerKey('abc')).toBe(relayShardOwnerKey('abc'));
+    expect(INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS).toBe(RELAY_SHARD_REFRESH_INTERVAL_MS);
+    expect(RELAY_SHARD_OWNER_TTL_MS).toBe(30_000);
+    // A crashed predecessor's key expires inside the grace.
+    expect(UNSUPPORTED_TOPOLOGY_GRACE_MS).toBeGreaterThanOrEqual(RELAY_SHARD_OWNER_TTL_MS + RELAY_SHARD_REFRESH_INTERVAL_MS);
+  });
+
+  it('encodes this process: token, instance, role, version, startedAt and a null slot', () => {
+    const raw = encodeInstanceRecord('tok-1');
+    expect(raw).toBe(encodeInstanceRecord('tok-1')); // fixed for the process: refresh compares it verbatim
+    const parsed = JSON.parse(raw);
+    expect(parsed).toMatchObject({ v: 1, token: 'tok-1', instanceId: INSTANCE_ID, role: 'all', slot: null });
+    expect(typeof parsed.version).toBe('string');
+    expect(Number.isNaN(Date.parse(parsed.startedAt))).toBe(false);
+    expect(parseInstanceRecord(INSTANCE_ID, raw)).toEqual({
+      instanceId: INSTANCE_ID, role: 'all', version: parsed.version, startedAt: parsed.startedAt, slot: null,
+    });
+  });
+
+  it('reads a bare token (an older process) as a live instance of unknown role', () => {
+    expect(parseInstanceRecord('old', '0f8fad5b-d9cb-469f-a165-70867728950e'))
+      .toEqual({ instanceId: 'old', role: null, version: null, startedAt: null, slot: null });
+  });
+
+  it('registerInstance adds the id to the discovery set', async () => {
+    await registerInstance('abc');
+    expect(redisMock.sadd).toHaveBeenCalledWith(INSTANCE_INDEX_KEY, 'abc');
+  });
+
+  it('readInstanceLiveness is EXISTS on the owner key, null without Redis, and rejects on failure', async () => {
+    redisMock.exists.mockResolvedValueOnce(1).mockResolvedValueOnce(0).mockRejectedValueOnce(new Error('down') as never);
+    await expect(readInstanceLiveness('a')).resolves.toBe(true);
+    expect(redisMock.exists).toHaveBeenLastCalledWith('agent-relay-shard:a');
+    await expect(readInstanceLiveness('a')).resolves.toBe(false);
+    await expect(readInstanceLiveness('a')).rejects.toThrow('down');
+    vi.mocked(getRedis).mockReturnValueOnce(null as never);
+    await expect(readInstanceLiveness('a')).resolves.toBeNull();
+  });
+
+  it('lists members whose owner key exists and prunes the rest from the set', async () => {
+    redisMock.smembers.mockResolvedValueOnce(['b', 'a']);
+    redisMock.mget.mockResolvedValueOnce([record('api'), null]);
+    const live = await listLiveInstances();
+    expect(redisMock.mget).toHaveBeenCalledWith('agent-relay-shard:a', 'agent-relay-shard:b');
+    expect(live).toEqual([{ instanceId: 'a', role: 'api', version: '1.0.0', startedAt: '2026-12-15T00:00:00.000Z', slot: null }]);
+    expect(redisMock.srem).toHaveBeenCalledWith(INSTANCE_INDEX_KEY, 'b');
+  });
+
+  // Old-format processes (the previous release) register only in
+  // agent-relay-queues and hold a bare-token owner key.
+  const setsByKey = (sets: Record<string, string[]>) =>
+    redisMock.smembers.mockImplementation(async (key?: string) => sets[key as string] ?? []);
+
+  it('an old-format process registered only in agent-relay-queues is listed with unknown role', async () => {
+    setsByKey({ 'api-instances': ['new'], 'agent-relay-queues': ['agent-command-relay-old', 'agent-command-relay-new'] });
+    redisMock.mget.mockResolvedValueOnce([record('api'), 'bare-token-uuid']);
+    const live = await listLiveInstances();
+    expect(redisMock.mget).toHaveBeenCalledWith('agent-relay-shard:new', 'agent-relay-shard:old');
+    expect(live).toEqual([
+      { instanceId: 'new', role: 'api', version: '1.0.0', startedAt: '2026-12-15T00:00:00.000Z', slot: null },
+      { instanceId: 'old', role: null, version: null, startedAt: null, slot: null },
+    ]);
+  });
+
+  it('the legacy shared queue name is not an instance', async () => {
+    setsByKey({ 'agent-relay-queues': ['agent-command-relay', 'agent-command-relay-', 'something-else', 'agent-command-relay-old'] });
+    redisMock.mget.mockResolvedValueOnce(['bare-token-uuid']);
+    const live = await listLiveInstances();
+    expect(redisMock.mget).toHaveBeenCalledWith('agent-relay-shard:old');
+    expect(live.map((i) => i.instanceId)).toEqual(['old']);
+  });
+
+  it('an expired old-format entry is not pruned from agent-relay-queues', async () => {
+    setsByKey({ 'api-instances': ['gone-new'], 'agent-relay-queues': ['agent-command-relay-gone-old'] });
+    redisMock.mget.mockResolvedValueOnce([null, null]);
+    await expect(listLiveInstances()).resolves.toEqual([]);
+    expect(redisMock.srem).toHaveBeenCalledTimes(1);
+    expect(redisMock.srem).toHaveBeenCalledWith(INSTANCE_INDEX_KEY, 'gone-new');
+    expect(redisMock.srem).not.toHaveBeenCalledWith('agent-relay-queues', expect.anything());
+  });
+
+  it('the local queue-name parser inverts agentCommandRelayQueueName', () => {
+    const id = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
+    expect(instanceIdFromRelayQueueName(agentCommandRelayQueueName(id))).toBe(id);
+    expect(instanceIdFromRelayQueueName('agent-command-relay')).toBeNull();
+  });
+
+  it('a failed prune does not fail the listing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    redisMock.smembers.mockResolvedValueOnce(['a', 'b']);
+    redisMock.mget.mockResolvedValueOnce([record('all'), null]);
+    redisMock.srem.mockRejectedValueOnce(new Error('down') as never);
+    await expect(listLiveInstances()).resolves.toHaveLength(1);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('flags a second live all-role process once per episode; a failed read changes nothing', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const t0 = 1_000_000;
+    redisMock.smembers.mockResolvedValue(['a', 'b']);
+    redisMock.mget.mockResolvedValue([record('all'), record('all')]);
+    // Inside the grace: a restarted process briefly sees its crashed predecessor.
+    await expect(checkInstanceTopology(t0)).resolves.toBe('overlap');
+    await expect(checkInstanceTopology(t0 + UNSUPPORTED_TOPOLOGY_GRACE_MS - 1)).resolves.toBe('overlap');
+    expect(await gaugeValue()).toBe(0);
+    expect(error).not.toHaveBeenCalled();
+    await expect(checkInstanceTopology(t0 + UNSUPPORTED_TOPOLOGY_GRACE_MS)).resolves.toBe('unsupported');
+    await checkInstanceTopology(t0 + UNSUPPORTED_TOPOLOGY_GRACE_MS + 10_000);
+    expect(await gaugeValue()).toBe(1);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0]![0])).toContain('unsupported topology');
+
+    redisMock.smembers.mockRejectedValueOnce(new Error('down') as never);
+    await expect(checkInstanceTopology(t0 + 60_000)).resolves.toBe('unknown');
+    expect(await gaugeValue()).toBe(1);
+
+    redisMock.mget.mockResolvedValue([record('all'), record('api')]);
+    await expect(checkInstanceTopology(t0 + 70_000)).resolves.toBe('supported');
+    expect(await gaugeValue()).toBe(0);
+    // A new episode starts its own grace, then logs again.
+    redisMock.mget.mockResolvedValue([record('all'), record('all')]);
+    await expect(checkInstanceTopology(t0 + 80_000)).resolves.toBe('overlap');
+    await expect(checkInstanceTopology(t0 + 80_000 + UNSUPPORTED_TOPOLOGY_GRACE_MS)).resolves.toBe('unsupported');
+    expect(error).toHaveBeenCalledTimes(2);
+    error.mockRestore();
+    warn.mockRestore();
+    redisMock.smembers.mockReset();
+    redisMock.mget.mockReset();
+  });
+
+});
