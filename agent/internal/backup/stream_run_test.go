@@ -242,6 +242,37 @@ func (pair *resultPair) write(t *testing.T, output *json.Encoder) {
 	}
 }
 
+// uploadWorkerLogs are the messages an upload worker logs from its own
+// goroutine (upload_pool.go). Every other line comes from the run's
+// coordinator, in walk order.
+var uploadWorkerLogs = []string{
+	"file upload failed permanently, skipping without retry",
+	"file upload failed, retrying once",
+	"file was modified while being backed up, recorded as volatile",
+}
+
+// canonicalRunLogs orders a run's log lines for comparison. A worker logs
+// while the coordinator accounts for earlier files, and the in-memory pass
+// starts the next upload before it accounts for the head, so how the two
+// streams interleave is scheduling, not behaviour. Coordinator lines keep
+// their exact order, then worker lines follow: in their own order with one
+// worker, whose uploads are serial, and sorted with several. A message not
+// listed above counts as a coordinator line and keeps its exact position.
+func canonicalRunLogs(lines []string, workers int) []string {
+	var coordinator, worker []string
+	for _, line := range lines {
+		if slices.ContainsFunc(uploadWorkerLogs, func(msg string) bool { return strings.Contains(line, `"msg":"`+msg+`"`) }) {
+			worker = append(worker, line)
+		} else {
+			coordinator = append(coordinator, line)
+		}
+	}
+	if workers > 1 {
+		slices.Sort(worker)
+	}
+	return append(coordinator, worker...)
+}
+
 type runTrace struct {
 	summary, failure, journal string
 	logs                      []string
@@ -418,9 +449,7 @@ func traceRun(t *testing.T, roots []string, mode string, budget int, pair *resul
 		if budget < 0 && job.Error != nil && err == nil && scanLogs != 1 {
 			t.Fatalf("expected one scan diagnostic, got %d", scanLogs)
 		}
-		if uploadConcurrency > 1 {
-			slices.Sort(out.logs)
-		}
+		out.logs = canonicalRunLogs(out.logs, uploadConcurrency)
 		job.ID = "JOB"
 		b, err := json.Marshal(job)
 		if err != nil {
@@ -883,5 +912,31 @@ func TestStreamFallbackDecision(t *testing.T) {
 		if got := fallbackOnWorkspaceError(tc.reason); got != tc.fallback {
 			t.Errorf("%v: fallback=%v", tc.reason, got)
 		}
+	}
+}
+
+// The comparison forgives only how worker and coordinator lines interleave.
+func TestCanonicalRunLogs(t *testing.T) {
+	line := func(msg, path string) string { return `{"msg":"` + msg + `","path":"` + path + `"}` }
+	skipA, skipB := line("file upload failed, skipping file", "a"), line("file upload failed, skipping file", "b")
+	retryA, retryB := line("file upload failed, retrying once", "a"), line("file upload failed, retrying once", "b")
+	serial := []string{retryA, skipA, retryB, skipB}
+	same := func(a, b []string, workers int) bool {
+		return slices.Equal(canonicalRunLogs(slices.Clone(a), workers), canonicalRunLogs(slices.Clone(b), workers))
+	}
+	if !same(serial, []string{retryA, retryB, skipA, skipB}, 1) {
+		t.Error("a worker logging ahead of the coordinator is a difference")
+	}
+	if same(serial, []string{retryA, skipB, retryB, skipA}, 1) {
+		t.Error("coordinator order was not compared")
+	}
+	if same(serial, []string{retryB, skipA, retryA, skipB}, 1) {
+		t.Error("one worker's order was not compared")
+	}
+	if !same(serial, []string{retryB, skipA, retryA, skipB}, 4) {
+		t.Error("parallel workers' completion order is a difference")
+	}
+	if same(serial, []string{retryA, skipA, skipB}, 4) || same(serial, []string{retryA, skipA, retryA, skipB}, 4) {
+		t.Error("a missing or changed worker line was not compared")
 	}
 }
