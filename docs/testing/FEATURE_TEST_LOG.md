@@ -26,12 +26,13 @@ Tracking file for post-implementation feature verification results. Entries are 
 - [x] Shared catalog: all 14 tests passed, including classification and complete field coverage.
 - [x] API CI project-reference typecheck, changed-web production typecheck and changed-file ESLint passed. Typed policy fixtures explicitly default the new proof method off.
 - [x] Required `pnpm pre-pr`: 57 passed, 0 failed, 0 skipped, including API, docs, web and shared typechecks. The final run used command-local `safe.bareRepository=all` for the suites' generated bare Git fixtures; no global Git configuration was changed.
+- [x] The pre-push guard detected newer upstream migrations. Renamed only this PR's unmerged migration to `2027-02-20-090000-sso-device-move-step-up-acr.sql`, preserving SQL byte-for-byte; ordering against current `origin/main`, fresh private migration application and `pnpm db:check-drift` passed (all 1,545 ledger files match).
 
 ### Notes
 - Hosted CI on the preceding repair head `007348116b` was fully green (run `49696910629`). This revision still needs its own hosted run and maintainer approval.
 - The first pre-PR run caught an async audit-test mock returning `void`; it now returns a resolved promise. Two unrelated fixture suites also hit this host's `safe.bareRepository=explicit`; both passed with the command-local fixture setting above, without changes to those suites.
 - The previous live development build remains unchanged. Its contributor-reported OTP-only behavior does not verify this stricter revision, which may require Keycloak credentials again. No manual Keycloak pass is claimed for the review revision.
-- The private Redis helper was removed. No development upgrade, database migration, Keycloak change or production action was performed.
+- The private Redis helper and migration-verification PostgreSQL/Redis stack were removed. No development upgrade, shared-database migration, Keycloak change or production action was performed.
 - The new policy and provider ACR have distinct, single settings homes; all eight locale catalogs include the policy copy. Non-English text is machine-drafted pending native review.
 
 ## Device-move IdP MFA: hosted CI contract repair (#14206) — 2026-12-15
