@@ -2196,7 +2196,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
 
   if (data.onedriveDeviceState) {
     const s = data.onedriveDeviceState;
-    // A map or list the schema dropped (over its bound) is null: stored as JSON
+    // A map or list the schema dropped (over its bound, another shape, or null) is null: stored as JSON
     // null, unknown, so its stored count is NULL and not 0. The columns are NOT
     // NULL; a JS null would bind as SQL NULL, hence the literal.
     const jsonOrUnknown = (value: unknown) => (value === null ? sql`'null'::jsonb` : value);

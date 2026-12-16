@@ -4,8 +4,8 @@
  * counts of that state.
  *
  * Ingest (`routes/agents/schemas.ts`): a folder map or list over its bound
- * (entries, or a string in it over its length) is stored as JSON `null`:
- * unknown. It replaces what the row held for that field, and the rest of the
+ * (entries, or a string in it over its length), of another shape, or sent as
+ * null is stored as JSON `null`: unknown. It replaces what the row held for that field, and the rest of the
  * report is stored. A version over its length is stored as no version.
  *
  * Stored counts (`ONEDRIVE_STATE_COUNT_SQL`, generated columns added by
