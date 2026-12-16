@@ -36,7 +36,7 @@ vi.mock('./bullmqQueue', () => ({ createInstrumentedQueue: vi.fn() }));
 vi.mock('../config/env', () => ({ breezeRole: vi.fn(() => 'all') }));
 // The receivers' socket map (services/localAgentSockets.ts).
 const sockets = vi.hoisted(() => ({
-  disconnectAgent: vi.fn((_agentId: string, _code: number, _reason: string) => 'not-connected'),
+  disconnectAgent: vi.fn((_agentId: string, _code: number, _reason: string): 'closed' | 'close-failed' | 'not-connected' => 'not-connected'),
   getAgentPresenceEpoch: vi.fn((_agentId: string): number | null => null),
   getConnectedAgentCount: vi.fn(() => 0),
   revalidateLocalAgentSockets: vi.fn(async () => ({ checked: 0, closed: 0, unknown: 0 })),
