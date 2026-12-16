@@ -119,14 +119,18 @@ function rowsRead(plan: PlanNode, table: string): number {
     }, 0));
 }
 
-/** `index` is unique, whole-table, on `device_id` alone: what `rowsRead` relies on for a device-key lookup. */
+/**
+ * `index` is unique, whole-table, and keyed on the `device_id` column alone (one
+ * key column, no expression): what `rowsRead` relies on for a device-key lookup.
+ */
 async function expectDeviceKey(index: string): Promise<void> {
   const rows = await getTestDb().execute(sql`
-    SELECT i.indisunique AS "unique", i.indpred IS NULL AS "whole",
+    SELECT i.indisunique AS "unique", i.indpred IS NULL AS "whole", i.indexprs IS NULL AS "plain", i.indnkeyatts::int AS "keys",
            (SELECT array_agg(a.attname::text ORDER BY a.attnum) FROM pg_attribute a
              WHERE a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)) AS "columns"
-      FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = ${index}`);
-  expect(Array.from(rows)).toEqual([{ unique: true, whole: true, columns: ['device_id'] }]);
+      FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+     WHERE c.relname = ${index} AND c.relnamespace = 'public'::regnamespace`);
+  expect(Array.from(rows)).toEqual([{ unique: true, whole: true, plain: true, keys: 1, columns: ['device_id'] }]);
 }
 
 /** How many times the plan scanned `table`. */

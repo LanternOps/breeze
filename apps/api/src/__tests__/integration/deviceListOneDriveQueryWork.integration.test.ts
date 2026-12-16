@@ -112,14 +112,18 @@ function rowsRead(plan: PlanNode, table: string): number {
     }, 0));
 }
 
-/** `index` is unique, whole-table, on `device_id` alone: what `rowsRead` relies on for a device-key lookup. */
+/**
+ * `index` is unique, whole-table, and keyed on the `device_id` column alone (one
+ * key column, no expression): what `rowsRead` relies on for a device-key lookup.
+ */
 async function expectDeviceKey(index: string): Promise<void> {
   const rows = await getTestDb().execute(sql`
-    SELECT i.indisunique AS "unique", i.indpred IS NULL AS "whole",
+    SELECT i.indisunique AS "unique", i.indpred IS NULL AS "whole", i.indexprs IS NULL AS "plain", i.indnkeyatts::int AS "keys",
            (SELECT array_agg(a.attname::text ORDER BY a.attnum) FROM pg_attribute a
              WHERE a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)) AS "columns"
-      FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = ${index}`);
-  expect(Array.from(rows)).toEqual([{ unique: true, whole: true, columns: ['device_id'] }]);
+      FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+     WHERE c.relname = ${index} AND c.relnamespace = 'public'::regnamespace`);
+  expect(Array.from(rows)).toEqual([{ unique: true, whole: true, plain: true, keys: 1, columns: ['device_id'] }]);
 }
 
 /** How many times the plan scanned `table`. */
@@ -507,10 +511,10 @@ describe('POST /devices/query: the work of a onedrive sort and a onedrive filter
 
   // Control: on a statement that tests the same 20 conditions as separate reads,
   // the scan and row counters report that work, far above the bounds used here.
-  // `OFFSET 0` keeps each condition its own subquery, read per device: without
-  // it Postgres 18 turns the 20 lookups of the same unique key into one read of
-  // the row (it removes the self-joins), and the statement would not do the
-  // per-condition work this control is for.
+  // `OFFSET 0` keeps each condition its own subquery, run per device (a subplan,
+  // not a join): without it Postgres 18 turns the 20 lookups of the same unique
+  // key into one read of the row (it removes the self-joins), and the statement
+  // would not do the per-condition work this control is for.
   runDb('the counters report per-condition reads', async () => {
     const f = await seed();
     const reads = Array.from({ length: 20 }, (_, i) => sql`EXISTS (SELECT 1 FROM onedrive_device_state ods WHERE ods.device_id = d.id AND ods.mounted_library_count <> ${1_000_000 + i} OFFSET 0)`);
