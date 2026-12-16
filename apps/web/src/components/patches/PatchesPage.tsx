@@ -117,7 +117,7 @@ interface LinkedPolicy { id: string; name: string; orgId: string | null }
 
 export default function PatchesPage() {
   const { t } = useTranslation('patches');
-  const { can } = usePermissions();
+  const { can, permissions } = usePermissions();
   const canScan = can('devices', 'execute'); // UX gate; POST /patches/scan requires devices.execute
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { organizations } = useOrgStore();
@@ -150,6 +150,18 @@ export default function PatchesPage() {
   const partnerWideDenied = canManageRings && !canManagePartnerWide;
   const APPROVALS_ACCESS_HINT = t('patchesPage.partnerWideAccess.approvals');
   const RINGS_ACCESS_HINT = t('patchesPage.partnerWideAccess.rings');
+  // #14309: approve, bulk approve, decline and defer all require devices.execute.
+  // A view-only role (Partner Viewer) was offered them and got a bare 403. Like
+  // ConnectDesktopButton, it is denied only once the permissions are known, so
+  // no reason is claimed while /users/me is still loading. UX only; the API
+  // enforces the grant regardless.
+  const approvalPermissionDenied = permissions !== undefined && !can('devices', 'execute');
+  const APPROVALS_PERMISSION_HINT = t('patchesPage.approvalsPermissionRequired');
+  const approvalDisabledReason = partnerWideDenied
+    ? APPROVALS_ACCESS_HINT
+    : approvalPermissionDenied
+      ? APPROVALS_PERMISSION_HINT
+      : undefined;
 
   // The Update Rings tab is gated on the client-only JWT scope (canManageRings),
   // which is absent during SSR, so the server renders two tabs and the client
@@ -510,7 +522,7 @@ export default function PatchesPage() {
     if (!canManageRings) {
       throw new Error(t('patchesPage.errors.partnerLevel'));
     }
-    if (partnerWideDenied) throw new Error(APPROVALS_ACCESS_HINT); // #14047: defence in depth, the controls are disabled
+    if (approvalDisabledReason) throw new Error(approvalDisabledReason); // #14047/#14309: defence in depth, the controls are disabled
     // Submit in batches. The API applies approvals one awaited upsert at a time
     // (routes/patches/approvals.ts), so a single request for the whole
     // selection scales linearly with it — and "Select all N matching" can now
@@ -605,7 +617,7 @@ export default function PatchesPage() {
     if (!canManageRings) {
       throw new Error(t('patchesPage.errors.partnerLevel'));
     }
-    if (partnerWideDenied) throw new Error(APPROVALS_ACCESS_HINT); // #14047: defence in depth, the controls are disabled
+    if (approvalDisabledReason) throw new Error(approvalDisabledReason); // #14047/#14309: defence in depth, the controls are disabled
     // #5585: bulk decline now includes already-approved rows (PatchList's
     // selectedDeclinableIds), which is exactly the case a scoped decline
     // silently under-delivers on — an approved patch can carry BOTH a
@@ -994,6 +1006,14 @@ export default function PatchesPage() {
               {APPROVALS_ACCESS_HINT}
             </div>
           )}
+          {!partnerWideDenied && approvalPermissionDenied && (
+            <div
+              data-testid="patches-approval-permission-notice"
+              className="mt-4 rounded-md border border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground"
+            >
+              {APPROVALS_PERMISSION_HINT}
+            </div>
+          )}
           {patchesIncomplete !== null && (
             <div
               data-testid="patches-truncated-notice"
@@ -1041,7 +1061,7 @@ export default function PatchesPage() {
             onUnapprove={handleUnapprove}
             onBulkApprove={handleBulkApprove}
             onBulkDecline={handleBulkDecline}
-            approvalDisabledReason={partnerWideDenied ? APPROVALS_ACCESS_HINT : undefined}
+            approvalDisabledReason={approvalDisabledReason}
             // The ring list (/update-rings/:id/patches) carries no device count.
             loadPatchDevices={selectedRingId ? undefined : loadPatchDevices}
           />
@@ -1075,7 +1095,7 @@ export default function PatchesPage() {
         ringName={selectedRingId ? (rings.find(r => r.id === selectedRingId)?.name ?? null) : null}
         ringDeviceCount={selectedRingId ? (rings.find(r => r.id === selectedRingId)?.deviceCount ?? null) : null}
         initialAction={modalInitialAction}
-        partnerWideDeniedReason={partnerWideDenied ? APPROVALS_ACCESS_HINT : undefined}
+        partnerWideDeniedReason={canManageRings ? approvalDisabledReason : undefined}
         onClose={() => {
           setModalOpen(false);
           setSelectedPatch(null);

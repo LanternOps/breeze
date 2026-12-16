@@ -393,6 +393,7 @@
     "title": "Yama Yönetimi",
     "description": "Güncelleme halkalarını, onayları, uyumluluğu ve yama dağıtımlarını yönetin.",
     "ringScopeHint": "Güncelleme halkaları iş ortağı düzeyinde yönetilir",
+    "approvalsPermissionRequired": "Yamaları onaylamak, reddetmek veya ertelemek için devices:execute izni gerekir.",
     "partnerWideAccess": {
       "approvals": "Yamaları onaylamak, reddetmek veya ertelemek için tüm kuruluşlara erişim gerekir.",
       "rings": "Güncelleme halkalarını oluşturmak, düzenlemek veya silmek için tüm kuruluşlara erişim gerekir."

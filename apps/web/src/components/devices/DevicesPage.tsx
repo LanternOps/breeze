@@ -200,6 +200,8 @@ function AddAssetMenu({
   // the modal (#7217). UX only — the API still enforces the grant.
   const { can } = usePermissions();
   const canInstallAgent = can('organizations', 'write');
+  // #14309: POST /devices/manual and POST /devices/network require devices:write.
+  const canAddAsset = can('devices', 'write');
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -218,6 +220,8 @@ function AddAssetMenu({
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [open]);
+
+  if (!canInstallAgent && !canAddAsset) return null;
 
   return (
     <div className="relative" ref={containerRef}>
@@ -257,6 +261,8 @@ function AddAssetMenu({
               {t('devicesPage.addMenu.installAgent')}
             </button>
           )}
+          {canAddAsset && (
+          <>
           <button
             type="button"
             role="menuitem"
@@ -281,6 +287,8 @@ function AddAssetMenu({
           >
             {t('devicesPage.addMenu.addNetworkAsset')}
           </button>
+          </>
+          )}
         </div>
       )}
     </div>
@@ -318,6 +326,10 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
   // #9036: the empty-org state offers "Install agent" only to a role that can
   // mint enrollment keys — the same UX gate as the Add menu item (#7217).
   const { can } = usePermissions();
+  // #14309: the asset adds and both custom-field import routes require
+  // devices:write. UX only; the API enforces it. Also closes their dialogs
+  // when a deep link (#add-manual-asset, #import-definitions, …) names one.
+  const canWriteDevices = can('devices', 'write');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   // Org scope is shown by the top-bar switcher and, since #9035, as a muted
   // suffix in this page's heading (ContextScopeLine skips /devices). orgStoreOrgs
@@ -2689,7 +2701,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
 
   const addNetworkAssetModal = (
     <AddNetworkAssetModal
-      isOpen={showAddNetworkAsset}
+      isOpen={showAddNetworkAsset && canWriteDevices}
       onClose={() => {
         setDevicesDialogHash(null);
         setShowAddNetworkAsset(false);
@@ -2816,6 +2828,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
             >
               <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
             </button>
+            {canWriteDevices && (
             <button
               type="button"
               data-testid="devices-page-import-rmm"
@@ -2832,6 +2845,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
               <span className="sm:hidden">{t('devicesPage.importFromRmmShort')}</span>
               <span className="hidden sm:inline">{t('devicesPage.importFromRmm')}</span>
             </button>
+            )}
             <AddAssetMenu
               variant="primary"
               menuAlignment="right"
@@ -3145,7 +3159,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
       <AddDeviceModal isOpen={showAddDevice} onClose={() => setShowAddDevice(false)} />
 
       <ManualAssetModal
-        isOpen={showAddManualAsset || editingManualAsset != null}
+        isOpen={(showAddManualAsset && canWriteDevices) || editingManualAsset != null}
         onClose={() => {
           setShowAddManualAsset(false);
           setEditingManualAsset(null);
@@ -3159,7 +3173,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
         linkableDevices={devices.filter((d) => (d.deviceClass ?? 'agent') !== 'manual')}
       />
 
-      {showRmmImport && (
+      {showRmmImport && canWriteDevices && (
         <RmmCustomFieldImport
           organizationId={orgScope.status === 'resolved' && orgScope.scope !== 'all' ? orgScope.orgId : null}
           onClose={() => {
