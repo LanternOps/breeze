@@ -16,7 +16,12 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   fetchWithAuth,
 }));
 
-vi.mock('../../lib/featureFlags', () => ({ ENABLE_EDR_INTEGRATIONS: true }));
+// Partial: the shared device list (Encryption, Firewall, Password policy,
+// Antivirus) reads the module's other flags.
+vi.mock('../../lib/featureFlags', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/featureFlags')>()),
+  ENABLE_EDR_INTEGRATIONS: true,
+}));
 
 import AdminAuditPage from './AdminAuditPage';
 import AntivirusPage from './AntivirusPage';
