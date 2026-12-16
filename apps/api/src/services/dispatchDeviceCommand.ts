@@ -125,7 +125,7 @@ export type DispatchDeviceCommandResult =
         | 'bitlocker_suspend_not_allowed'
         /**
          * #13202: the device's patch policy suspends BitLocker before restarts,
-         * and this `reboot` / `reboot_safe_mode` carries a non-zero `delay`,
+         * and this `reboot` / `reboot_safe_mode` carries a `delay` above 0,
          * which the agent refuses to combine with a suspend.
          */
         | 'bitlocker_suspend_delay'

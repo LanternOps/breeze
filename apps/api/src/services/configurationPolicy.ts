@@ -808,14 +808,121 @@ export async function assignmentRemovalExposesPatchBitLocker(
   const removed = await patchBitLockerInEffect(assignment.configPolicyId);
   if (removed === 'on' || removed === 'none') return false;
 
-  const candidates = await handoffCandidatePolicyIds(db, assignment.configPolicyId, {
-    level: assignment.level,
-    targetId: assignment.targetId,
-  });
-  for (const candidate of candidates) {
-    if (await policyEffectivelyArmsPatchBitLocker(candidate)) return true;
+  return handoffExposesPatchBitLocker([
+    { configPolicyId: assignment.configPolicyId, level: assignment.level, targetId: assignment.targetId },
+  ]);
+}
+
+/**
+ * True when a policy that can take the patch settings over at any of these
+ * assignments (handoffCandidatePolicyIds, the conservative superset of next in
+ * line) effectively has BitLocker suspension on. A candidate whose parent
+ * this context cannot read reads as on. Each candidate is read once.
+ */
+async function handoffExposesPatchBitLocker(
+  assignments: ReadonlyArray<{ configPolicyId: string; level: string; targetId: string }>,
+): Promise<boolean> {
+  const judged = new Set<string>();
+  for (const { configPolicyId, level, targetId } of assignments) {
+    const candidates = await handoffCandidatePolicyIds(db, configPolicyId, { level, targetId });
+    for (const candidate of candidates) {
+      if (judged.has(candidate)) continue;
+      judged.add(candidate);
+      if (await policyEffectivelyArmsPatchBitLocker(candidate)) return true;
+    }
   }
   return false;
+}
+
+async function assignmentsOf(configPolicyIds: readonly string[]) {
+  if (configPolicyIds.length === 0) return [];
+  return db
+    .select({
+      configPolicyId: configPolicyAssignments.configPolicyId,
+      level: configPolicyAssignments.level,
+      targetId: configPolicyAssignments.targetId,
+    })
+    .from(configPolicyAssignments)
+    .where(inArray(configPolicyAssignments.configPolicyId, [...configPolicyIds]));
+}
+
+/**
+ * The assistant's deactivate (inactive or archived) and delete doors for a
+ * whole policy (#13202 review): every assignment of the policy stops applying,
+ * so each target it is assigned to is handed to the next policy in line, the
+ * same judgement as assignmentRemovalExposesPatchBitLocker for each of them.
+ * Not a change when the policy has suspension on itself, carries no patch
+ * link, or is not active. Fails CLOSED on a policy this context cannot read.
+ * A person's deactivation or delete is never gated.
+ *
+ * Children are unaffected: a child inherits its parent's links whatever the
+ * parent's status, and a policy with children cannot be deleted.
+ */
+export async function policyWithdrawalExposesPatchBitLocker(configPolicyId: string): Promise<boolean> {
+  const [policy] = await db
+    .select({ status: configurationPolicies.status })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, configPolicyId))
+    .limit(1);
+  if (!policy) return true;
+  if (policy.status !== 'active') return false;
+
+  const withdrawn = await patchBitLockerInEffect(configPolicyId);
+  if (withdrawn === 'on' || withdrawn === 'none') return false;
+
+  const rows = await assignmentsOf([configPolicyId]);
+  return handoffExposesPatchBitLocker(rows.map((row) => ({ ...row, level: String(row.level) })));
+}
+
+/**
+ * The assistant's delete of a policy's OWN patch link (#13202 review). After
+ * it, the policy follows its parent's patch link whole: when that has
+ * suspension on (or the parent cannot be read) it is turned on, and when the
+ * parent has no patch link the policy decides nothing for patch, so its
+ * devices go to the next policy in line. Every active child that inherits
+ * this link (no patch link of its own) also stops deciding, whatever this
+ * policy's status. True when any such handoff reaches a policy that has
+ * suspension on. Not a change when the deleted link has suspension on itself.
+ * Fails CLOSED on a policy or parent this context cannot read.
+ */
+export async function patchLinkDeleteExposesPatchBitLocker(configPolicyId: string): Promise<boolean> {
+  const [policy] = await db
+    .select({ status: configurationPolicies.status, parentPolicyId: configurationPolicies.parentPolicyId })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, configPolicyId))
+    .limit(1);
+  if (!policy) return true;
+
+  const deleted = await ownPatchLinkSuspendsBitLocker(configPolicyId);
+  if (deleted !== false) return false;
+
+  const undecided: string[] = [];
+  if (policy.status === 'active') {
+    if (!policy.parentPolicyId) {
+      undecided.push(configPolicyId);
+    } else {
+      const [parent] = await db
+        .select({ id: configurationPolicies.id })
+        .from(configurationPolicies)
+        .where(eq(configurationPolicies.id, policy.parentPolicyId))
+        .limit(1);
+      if (!parent) return true;
+      const inherited = await ownPatchLinkSuspendsBitLocker(parent.id);
+      if (inherited === true) return true;
+      if (inherited === null) undecided.push(configPolicyId);
+    }
+  }
+
+  const children = await db
+    .select({ id: configurationPolicies.id })
+    .from(configurationPolicies)
+    .where(and(eq(configurationPolicies.parentPolicyId, configPolicyId), eq(configurationPolicies.status, 'active')));
+  for (const child of children) {
+    if ((await ownPatchLinkSuspendsBitLocker(child.id)) === null) undecided.push(child.id);
+  }
+
+  const rows = await assignmentsOf(undecided);
+  return handoffExposesPatchBitLocker(rows.map((row) => ({ ...row, level: String(row.level) })));
 }
 
 /**

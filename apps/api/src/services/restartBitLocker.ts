@@ -10,7 +10,7 @@
  *  - Policy (`rebootSuspendBitLocker` on the device's effective patch policy)
  *    off, or unreadable: unchanged. An unreadable policy restarts as today and
  *    leaves one audit entry; nothing throws.
- *  - Policy on: a `reboot` / `reboot_safe_mode` with a non-zero `delay` is
+ *  - Policy on: a `reboot` / `reboot_safe_mode` with a `delay` above 0 is
  *    refused (the agent refuses a delayed suspend); an agent below the minimum
  *    is refused (the restart is not sent); otherwise the command carries the
  *    key and the row the server-only `bitlocker_suspend` marker.
@@ -97,10 +97,16 @@ function auditPolicyUnavailable(device: RestartBitLockerDevice, type: string): v
   }
 }
 
-function hasNonZeroDelay(payload: Record<string, unknown>): boolean {
+/**
+ * Parity with the agent (agent/internal/remote/tools/system.go): it clamps a
+ * negative delay to 0 and refuses a suspend only for a delay above 0. A value
+ * that is not a number is refused here too; the agent fails that command.
+ */
+function hasPositiveDelay(payload: Record<string, unknown>): boolean {
   const delay = payload.delay;
   if (delay === undefined || delay === null) return false;
-  return Number(delay) !== 0;
+  const minutes = Number(delay);
+  return !Number.isFinite(minutes) || minutes > 0;
 }
 
 export async function decideRestartBitLocker(
@@ -128,7 +134,7 @@ export async function decideRestartBitLocker(
 
   // `schedule_reboot` keeps its `delayMinutes`: the agent suspends when the
   // scheduled restart begins.
-  if (DELAY_REFUSED_TYPES.has(type) && hasNonZeroDelay(payload)) return { kind: 'delay_not_allowed' };
+  if (DELAY_REFUSED_TYPES.has(type) && hasPositiveDelay(payload)) return { kind: 'delay_not_allowed' };
 
   if (!agentVersionAtLeast(device.agentVersion, minAgentVersion)) {
     return { kind: 'agent_too_old', agentVersion: device.agentVersion, minAgentVersion };

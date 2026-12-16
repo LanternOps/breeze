@@ -132,8 +132,9 @@ export async function recordPatchRestartNotSent(input: {
 /**
  * The agent could not suspend BitLocker for a restart and did not restart.
  * When that restart was a patch job's (`schedule_reboot` whose payload names
- * the job), the job's summary row for the device records it. Runs inside the
- * event's own transaction (services/restartBitLockerEvents.ts).
+ * the job), the job's summary row for the device records it. Runs in its own
+ * savepoint inside the event's transaction, with the catch outside it
+ * (services/restartBitLockerEvents.ts), so a failure here loses only the hold.
  *
  * `device_commands` has no RLS, so the command is matched by id AND the
  * reporting device AND type: an event cannot reach another device's command.

@@ -84,6 +84,7 @@ const MARKER_ALLOWED: Record<string, string> = {
   'apps/api/src/services/restartSuspendFence.ts': 'the claim-time rule',
   'apps/api/src/services/commandClaimEligibility.ts': 'the claim candidate field',
   'apps/api/src/services/commandDispatch.ts': 'the push claim reads the column',
+  'apps/api/src/services/aiDispatch.ts': 'aiQueueCommand omits the option from its type and drops it (never sets it)',
 };
 
 /** The only places that SET the marker, each on the decision's say-so. */
@@ -220,6 +221,15 @@ describe('contract: suspendBitLocker is server-only (#12321)', () => {
       const outside = text.replace(body, '');
       expect(MARKER_SET.test(outside), `${file}: the marker is set outside ${fn}`).toBe(false);
     }
+  });
+
+  // #13202 review: the AI's bare queue lane neither types nor forwards the
+  // option (the runtime half is in services/aiDispatch.test.ts).
+  it('#13202: aiQueueCommand omits bitlockerSuspend from its options', () => {
+    const text = files.find((f) => f.rel === 'apps/api/src/services/aiDispatch.ts')?.text ?? '';
+    const body = functionBody(text, 'aiQueueCommand') ?? '';
+    expect(text).toMatch(/options: Omit<Parameters<typeof queueCommand>\[4\] & object, 'aiOrigin' \| 'bitlockerSuspend'>/);
+    expect(body).toMatch(/bitlockerSuspend: _serverOnly, \.\.\.forwarded/);
   });
 
   it('has no stale key allowlist entries', () => {

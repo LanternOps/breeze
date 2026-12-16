@@ -111,7 +111,8 @@ export interface RestartBitLockerIngestContext {
  * caller does that once its transaction has committed.
  *
  * A new `failed` event whose owner is a patch job's restart also records the
- * hold on the job (services/patchRestartHold.ts), in the same transaction.
+ * hold on the job (services/patchRestartHold.ts), in a savepoint of its own
+ * inside the event's transaction: a failed hold does not lose the event.
  */
 export async function ingestRestartBitLockerEvent(
   ctx: RestartBitLockerIngestContext,
@@ -161,10 +162,29 @@ export async function ingestRestartBitLockerEvent(
     audited = true;
 
     if (ev.outcome === 'failed' && ev.owner) {
-      await holdPatchRestartForFailedSuspend({ deviceId: ctx.deviceId, orgId: ctx.orgId }, ev.owner);
+      await recordPatchRestartHold(ctx, ev.owner);
     }
   }
   return { ack: eventId, audited };
+}
+
+/**
+ * The patch job's hold, in its own savepoint with the catch OUTSIDE it: a
+ * failing hold (advisory lock timeout, RLS, a constraint on patch_job_results)
+ * rolls back only itself. The event's receipt and audit row stay, and the
+ * event is still acknowledged; otherwise the agent would resend it forever.
+ * The event's audit row already records the failed suspend, so the hold is
+ * the one thing lost, and it is reported once here.
+ */
+async function recordPatchRestartHold(ctx: RestartBitLockerIngestContext, commandId: string): Promise<void> {
+  try {
+    await withDbTransaction(() => holdPatchRestartForFailedSuspend({ deviceId: ctx.deviceId, orgId: ctx.orgId }, commandId));
+  } catch (err) {
+    console.error(
+      `[restart-bitlocker] patch restart hold not recorded for agentId=${ctx.agentId} command=${commandId}: ${safeErrorMessage(err)}`,
+    );
+    captureException(err);
+  }
 }
 
 /**

@@ -92,6 +92,8 @@ import {
   policyEffectivelyArmsOemUpdates,
   policyEffectivelyArmsPatchBitLocker,
   assignmentRemovalExposesPatchBitLocker,
+  policyWithdrawalExposesPatchBitLocker,
+  patchLinkDeleteExposesPatchBitLocker,
   policyEffectivelyArmsSecurityAgents,
   policyEffectivelyCarriesPamLink,
   policyEffectivelyRunsDeviceActingAutomation,
@@ -227,7 +229,8 @@ const OEM_UPDATES_AI_REFUSAL = JSON.stringify({ error: OEM_UPDATES_AI_REFUSAL_ME
 export const PATCH_BITLOCKER_AI_REFUSAL_MESSAGE =
   'The assistant cannot turn on BitLocker suspension before restarts. Turning it on, assigning or activating a '
   + "policy that has it on, removing a policy's own patch settings so its parent's take over, or removing an "
-  + 'assignment so that another policy with it on takes over all let Breeze suspend BitLocker on Windows devices '
+  + 'assignment, deactivating or deleting a policy, or removing its patch settings so that another policy with it '
+  + 'on takes over all let Breeze suspend BitLocker on Windows devices '
   + 'before restarting them, which needs a person with the devices.execute permission and MFA. Ask them to make '
   + "this change from the policy's Patching tab or the Configuration Policies page. The assistant can still turn it off.";
 
@@ -438,13 +441,17 @@ async function pamLinkToolRefusal(auth: AuthContext, carries: boolean): Promise<
  * The refusal when taking this policy out of force (inactive or archived)
  * would hand its devices to another policy's PAM settings or the
  * organization's fallback: it is active now and carries a pam link (own or
- * inherited). A policy the caller cannot read is left to updateConfigPolicy's
- * own "not found".
+ * inherited). Or (#13202) when handing its devices over could put another
+ * policy's BitLocker suspension before restarts into effect. A policy the
+ * caller cannot read is left to updateConfigPolicy's own "not found".
  */
 async function deactivationRefusal(policyId: string, auth: AuthContext): Promise<string | null> {
   const current = await getConfigPolicy(policyId, auth);
   if (!current || current.status !== 'active') return null;
-  return pamLinkToolRefusal(auth, policyCarriesPamLink(current));
+  const pamRefusal = await pamLinkToolRefusal(auth, policyCarriesPamLink(current));
+  if (pamRefusal) return pamRefusal;
+  if (await policyWithdrawalExposesPatchBitLocker(policyId)) return PATCH_BITLOCKER_AI_REFUSAL;
+  return null;
 }
 
 /**
@@ -1360,6 +1367,10 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         if (toDelete) {
           const refusal = await pamLinkToolRefusal(auth, policyCarriesPamLink(toDelete));
           if (refusal) return refusal;
+          // #13202: every assignment stops applying, so each target goes to
+          // the next policy in line; refused when that could put BitLocker
+          // suspension before restarts into effect.
+          if (await policyWithdrawalExposesPatchBitLocker(input.policyId as string)) return PATCH_BITLOCKER_AI_REFUSAL;
         }
         let deleted;
         try {
@@ -1952,6 +1963,13 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         // when that has BitLocker suspension on and the override did not (or the
         // parent cannot be read), it turns it on.
         if (removing?.featureType === 'patch' && overrideDeleteArmsPatchBitLocker(policy)) {
+          return PATCH_BITLOCKER_AI_REFUSAL;
+        }
+        // #13202 review: with no patch link to revert to (no parent, or a
+        // parent without one), the policy and every child inheriting this
+        // link stop deciding patch, and their devices go to the next policy
+        // in line; refused when that could put suspension into effect.
+        if (removing?.featureType === 'patch' && await patchLinkDeleteExposesPatchBitLocker(configPolicyId)) {
           return PATCH_BITLOCKER_AI_REFUSAL;
         }
         // Removing PAM settings changes elevation capture on every device the

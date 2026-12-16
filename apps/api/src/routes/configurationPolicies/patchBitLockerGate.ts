@@ -25,8 +25,11 @@ import {
  * "no parent".
  *
  * Narrowing writes (switching it off, unassigning, deactivating) are never
- * gated for a person. (The assistant's assignment removal is: see
- * `assignmentRemovalExposesPatchBitLocker`.)
+ * gated for a person. (The assistant's are, when they hand devices to a
+ * policy that has it on: assignment removal, deactivation, delete and patch
+ * link delete; see `assignmentRemovalExposesPatchBitLocker`,
+ * `policyWithdrawalExposesPatchBitLocker` and
+ * `patchLinkDeleteExposesPatchBitLocker`.)
  */
 export type PatchBitLockerGateResult =
   | { allowed: true }

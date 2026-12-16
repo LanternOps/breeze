@@ -44,7 +44,9 @@ import {
   addFeatureLink,
   assignmentRemovalExposesPatchBitLocker,
   parentPolicyArmsPatchBitLocker,
+  patchLinkDeleteExposesPatchBitLocker,
   policyEffectivelyArmsPatchBitLocker,
+  policyWithdrawalExposesPatchBitLocker,
   updateFeatureLink,
 } from './configurationPolicy';
 import { PatchBitLockerLinkWriteError } from './patchBitLockerLinkWrite';
@@ -169,6 +171,150 @@ describe('assignmentRemovalExposesPatchBitLocker (AI removal of an assignment)',
     handoffCandidatesMock.mockResolvedValue(['next']);
     selectQueue.push([{ status: 'active' }], [], [{ parentPolicyId: 'hidden' }], [], ...patchRead(ON, true));
     expect(await assignmentRemovalExposesPatchBitLocker(ASSIGNMENT)).toBe(true);
+  });
+});
+
+// #13202 review: the assistant's other doors that hand a policy's devices to
+// the next policy in line: deactivating or deleting the policy (every one of
+// its assignments stops applying) and deleting its own patch link.
+describe('policyWithdrawalExposesPatchBitLocker (AI deactivate / delete of a policy)', () => {
+  const ASSIGNMENTS = [{ level: 'site', targetId: 'site-1' }, { level: 'organization', targetId: 'org-1' }];
+  const ROWS = ASSIGNMENTS.map((a) => ({ configPolicyId: 'withdrawn', ...a }));
+
+  it('true when the policy has it off and a policy that can take over at ANY of its assignments has it on', async () => {
+    selectQueue.push(
+      [{ status: 'active' }],
+      ...patchRead(OFF, false), // the withdrawn policy: off
+      ROWS,
+      ...patchRead(ON, true), // the candidate at the second assignment: on
+    );
+    handoffCandidatesMock.mockResolvedValueOnce([]).mockResolvedValueOnce(['next']);
+    expect(await policyWithdrawalExposesPatchBitLocker('withdrawn')).toBe(true);
+    expect(handoffCandidatesMock).toHaveBeenNthCalledWith(1, expect.anything(), 'withdrawn', ASSIGNMENTS[0]);
+    expect(handoffCandidatesMock).toHaveBeenNthCalledWith(2, expect.anything(), 'withdrawn', ASSIGNMENTS[1]);
+  });
+
+  it('reads a candidate shared by several assignments once', async () => {
+    selectQueue.push([{ status: 'active' }], ...patchRead(OFF, false), ROWS, ...patchRead(OFF, false));
+    handoffCandidatesMock.mockResolvedValue(['next']);
+    expect(await policyWithdrawalExposesPatchBitLocker('withdrawn')).toBe(false);
+    expect(selectQueue).toHaveLength(0);
+  });
+
+  it('false when every candidate has it off, the policy has no assignment, or there is no candidate', async () => {
+    selectQueue.push([{ status: 'active' }], ...patchRead(OFF, false), ROWS, ...patchRead(OFF, false));
+    handoffCandidatesMock.mockResolvedValue(['next']);
+    expect(await policyWithdrawalExposesPatchBitLocker('withdrawn')).toBe(false);
+
+    selectQueue.push([{ status: 'active' }], ...patchRead(OFF, false), []);
+    expect(await policyWithdrawalExposesPatchBitLocker('withdrawn')).toBe(false);
+
+    handoffCandidatesMock.mockReset().mockResolvedValue([]);
+    selectQueue.push([{ status: 'active' }], ...patchRead(OFF, false), ROWS);
+    expect(await policyWithdrawalExposesPatchBitLocker('withdrawn')).toBe(false);
+  });
+
+  it('false when the policy already has it on, carries no patch link, or is not active', async () => {
+    handoffCandidatesMock.mockResolvedValue(['next']);
+    selectQueue.push([{ status: 'active' }], ...patchRead(ON, true));
+    expect(await policyWithdrawalExposesPatchBitLocker('withdrawn')).toBe(false);
+
+    selectQueue.push([{ status: 'active' }], [], [{ parentPolicyId: null }]);
+    expect(await policyWithdrawalExposesPatchBitLocker('withdrawn')).toBe(false);
+
+    selectQueue.push([{ status: 'inactive' }]);
+    expect(await policyWithdrawalExposesPatchBitLocker('withdrawn')).toBe(false);
+    expect(handoffCandidatesMock).not.toHaveBeenCalled();
+  });
+
+  it('fails closed: an unreadable policy, or a candidate whose parent cannot be read', async () => {
+    selectQueue.push([]);
+    expect(await policyWithdrawalExposesPatchBitLocker('withdrawn')).toBe(true);
+
+    handoffCandidatesMock.mockResolvedValue(['next']);
+    selectQueue.push(
+      [{ status: 'active' }],
+      ...patchRead(OFF, false),
+      [ROWS[0]],
+      [], [{ parentPolicyId: 'hidden' }], [],
+    );
+    expect(await policyWithdrawalExposesPatchBitLocker('withdrawn')).toBe(true);
+  });
+});
+
+describe('patchLinkDeleteExposesPatchBitLocker (AI delete of a policy\'s own patch link)', () => {
+  const SITE = { level: 'site', targetId: 'site-1' };
+  const row = (configPolicyId: string) => ({ configPolicyId, ...SITE });
+
+  it('a policy with no parent stops deciding patch: true when a policy that can take over has it on', async () => {
+    selectQueue.push(
+      [{ status: 'active', parentPolicyId: null }],
+      ...patchRead(OFF, false), // the link being deleted: off
+      [], // no children
+      [row('p')], // the policy's assignments
+      ...patchRead(ON, true), // the candidate: on
+    );
+    handoffCandidatesMock.mockResolvedValue(['next']);
+    expect(await patchLinkDeleteExposesPatchBitLocker('p')).toBe(true);
+    expect(handoffCandidatesMock).toHaveBeenCalledWith(expect.anything(), 'p', SITE);
+  });
+
+  it('false when every candidate has it off', async () => {
+    selectQueue.push([{ status: 'active', parentPolicyId: null }], ...patchRead(OFF, false), [], [row('p')], ...patchRead(OFF, false));
+    handoffCandidatesMock.mockResolvedValue(['next']);
+    expect(await patchLinkDeleteExposesPatchBitLocker('p')).toBe(false);
+  });
+
+  it('false when the deleted link has it on (narrowing), or the policy has no own patch link', async () => {
+    handoffCandidatesMock.mockResolvedValue(['next']);
+    selectQueue.push([{ status: 'active', parentPolicyId: null }], ...patchRead(ON, true));
+    expect(await patchLinkDeleteExposesPatchBitLocker('p')).toBe(false);
+    selectQueue.push([{ status: 'active', parentPolicyId: null }], []);
+    expect(await patchLinkDeleteExposesPatchBitLocker('p')).toBe(false);
+    expect(handoffCandidatesMock).not.toHaveBeenCalled();
+  });
+
+  it('with a parent: its patch link off keeps the policy deciding; none hands over; on, or unreadable, is true', async () => {
+    handoffCandidatesMock.mockResolvedValue(['next']);
+    const head = [{ status: 'active', parentPolicyId: 'parent' }];
+
+    selectQueue.push(head, ...patchRead(OFF, false), [{ id: 'parent' }], ...patchRead(OFF, false), []);
+    expect(await patchLinkDeleteExposesPatchBitLocker('p')).toBe(false);
+    expect(handoffCandidatesMock).not.toHaveBeenCalled();
+
+    selectQueue.push(head, ...patchRead(OFF, false), [{ id: 'parent' }], [], [], [row('p')], ...patchRead(ON, true));
+    expect(await patchLinkDeleteExposesPatchBitLocker('p')).toBe(true);
+
+    selectQueue.push(head, ...patchRead(OFF, false), [{ id: 'parent' }], ...patchRead(OFF, true));
+    expect(await patchLinkDeleteExposesPatchBitLocker('p')).toBe(true);
+
+    selectQueue.push(head, ...patchRead(OFF, false), []);
+    expect(await patchLinkDeleteExposesPatchBitLocker('p')).toBe(true);
+  });
+
+  it('an active child that inherits the link stops deciding patch too, even under an inactive parent', async () => {
+    handoffCandidatesMock.mockResolvedValue(['next']);
+    selectQueue.push(
+      [{ status: 'inactive', parentPolicyId: null }],
+      ...patchRead(OFF, false),
+      [{ id: 'child' }], // active children
+      [], // the child has no own patch link: it inherits this one
+      [row('child')], // the child's assignments
+      ...patchRead(ON, true),
+    );
+    expect(await patchLinkDeleteExposesPatchBitLocker('p')).toBe(true);
+    expect(handoffCandidatesMock).toHaveBeenCalledWith(expect.anything(), 'child', SITE);
+
+    // A child with its own patch link keeps deciding.
+    selectQueue.push([{ status: 'inactive', parentPolicyId: null }], ...patchRead(OFF, false), [{ id: 'child' }], ...patchRead(OFF, false));
+    handoffCandidatesMock.mockClear();
+    expect(await patchLinkDeleteExposesPatchBitLocker('p')).toBe(false);
+    expect(handoffCandidatesMock).not.toHaveBeenCalled();
+  });
+
+  it('fails closed on a policy this context cannot read', async () => {
+    selectQueue.push([]);
+    expect(await patchLinkDeleteExposesPatchBitLocker('p')).toBe(true);
   });
 });
 

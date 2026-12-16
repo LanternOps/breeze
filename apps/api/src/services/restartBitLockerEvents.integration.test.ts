@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { withDbAccessContext, withDbTransaction, type DbAccessContext } from '../db';
 import { createOrganization, createPartner } from '../__tests__/integration/db-utils';
@@ -11,6 +11,22 @@ import {
   recordRestartBitLockerEvents,
   type RestartBitLockerIngestContext,
 } from './restartBitLockerEvents';
+
+// #13202 review: a hold that fails with a real SQL error (the statement aborts
+// the transaction it runs in). Off by default: the real hold runs.
+const holdFault = vi.hoisted(() => ({ on: false }));
+vi.mock('./patchRestartHold', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./patchRestartHold')>();
+  return {
+    ...actual,
+    holdPatchRestartForFailedSuspend: async (...args: Parameters<typeof actual.holdPatchRestartForFailedSuspend>) => {
+      if (!holdFault.on) return actual.holdPatchRestartForFailedSuspend(...args);
+      const { db } = await import('../db');
+      await db.execute(sql`select 1 / 0`);
+      throw new Error('the failing statement should have thrown');
+    },
+  };
+});
 
 type Fixture = { orgId: string; deviceId: string };
 
@@ -208,6 +224,27 @@ describe('restartBitLockerEvents (real Postgres)', () => {
       SELECT count(*)::int AS n FROM restart_bitlocker_event_receipts WHERE org_id = ${own.orgId}
     `) as unknown as Array<{ n: number }>;
     expect(count?.n).toBe(0);
+  });
+
+  // #13202 review: the hold runs in its own savepoint with the catch outside
+  // it. A hold that fails with a SQL error must not roll back the event's
+  // receipt and audit row, or the agent would resend the event forever.
+  it('keeps the receipt and the audit row and acknowledges when the patch hold fails', async () => {
+    const f = await createFixture();
+    const failed = event({ outcome: 'failed', error: 'access denied' });
+    const after = event({ outcome: 'resumed_no_restart' });
+    holdFault.on = true;
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(recordRestartBitLockerEvents(agentContext(f.orgId), ctxFor(f), [failed, after]))
+        .resolves.toEqual([failed.id, after.id]);
+    } finally {
+      holdFault.on = false;
+      error.mockRestore();
+    }
+    expect((await receipts(f.deviceId)).map((r) => r.event_id).sort()).toEqual([failed.id, after.id].sort());
+    expect((await audits(f.deviceId)).map((r) => r.action).sort())
+      .toEqual(['device.reboot.bitlocker_resumed', 'device.reboot.bitlocker_suspend_failed']);
   });
 
   it('refuses a receipt for another organization\'s device (RLS)', async () => {

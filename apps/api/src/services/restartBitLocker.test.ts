@@ -126,7 +126,9 @@ describe('decideRestartBitLocker (#13202)', () => {
     await expect(decideRestartBitLocker(DEVICE, type, { delay })).resolves.toEqual({ kind: 'delay_not_allowed' });
   });
 
-  it.each([0, '0', null, undefined])('policy on: reboot with delay %j is suspended', async (delay) => {
+  // Review (#13202): parity with the agent, which clamps a negative delay to
+  // 0 and refuses a suspend only for delay > 0.
+  it.each([0, '0', null, undefined, -5, '-1'])('policy on: reboot with delay %j is suspended', async (delay) => {
     policy(true);
     await expect(decideRestartBitLocker(DEVICE, 'reboot', { delay })).resolves.toEqual({ kind: 'suspend' });
   });
