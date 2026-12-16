@@ -1504,6 +1504,7 @@ jobs:
 
       - name: Compile unsigned iOS simulator app
         working-directory: apps/mobile/ios
+        # Use the hosted Mac's three cores and skip the IDE index on this clean build.
         run: |
           set -o pipefail
           xcodebuild \
@@ -1513,7 +1514,9 @@ jobs:
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/breeze-ios-derived-data" \
-            -jobs 2 \
+            -jobs 3 \
+            -showBuildTimingSummary \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=NO \
             build 2>&1 | tee "$RUNNER_TEMP/breeze-ios-build.log"
 
@@ -2669,7 +2672,7 @@ jobs:
   test-agent-windows:
     name: Test Agent (Windows)
     runs-on: windows-latest
-    needs: [lint, changes]
+    needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-agent-windows,')
     timeout-minutes: 20
     steps:

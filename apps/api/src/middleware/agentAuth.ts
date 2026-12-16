@@ -435,6 +435,11 @@ export async function suspendAgentToken(
  * Merged into SELF_MANAGED_DB_CONTEXT_ACTIONS /
  * SELF_MANAGED_DB_CONTEXT_TWO_SEGMENT_ACTIONS below, so the same absolute
  * anchoring applies.
+ *
+ * #13958 adds the patch, hardware, changes and peripheral-event routes on the
+ * same terms. `changes`, `patches*` and `peripherals/events` also make Redis
+ * calls (ingest quotas, the new-catalog-row allowance), which run while none
+ * of their contexts is open.
  */
 const SELF_MANAGED_REPORT_ACTIONS: ReadonlySet<string> = new Set([
   'process-sample',
@@ -445,10 +450,16 @@ const SELF_MANAGED_REPORT_ACTIONS: ReadonlySet<string> = new Set([
   'connections',
   'config-state',
   'registry-state',
+  'hardware',
+  'changes',
+  'patches',
 ]);
 const SELF_MANAGED_REPORT_TWO_SEGMENT_ACTIONS: ReadonlyArray<readonly [string, string]> = [
   ['security', 'status'],
   ['management', 'posture'],
+  ['patches', 'pending'],
+  ['patches', 'installed'],
+  ['peripherals', 'events'],
 ];
 
 /**
