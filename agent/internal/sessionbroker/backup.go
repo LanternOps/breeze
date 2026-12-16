@@ -294,7 +294,10 @@ func (e *backupRunTerminalError) Error() string { return e.msg }
 
 // backupRun is one tracked async backup workload.
 type backupRun struct {
-	state backupRunState
+	seedSent  bool
+	seedGrace time.Duration
+	seedUntil time.Time
+	state     backupRunState
 	// started records that the helper reported the run left its execution
 	// queue. Kept apart from state because the "starting" progress frame can
 	// be dispatched by RecvLoop before the forwarder has resumed from the ack
@@ -873,7 +876,7 @@ func (b *Broker) ForwardBackupCommand(commandID, commandType string, payload []b
 	}
 
 	tracked := async && (commandType == backupRunCommandType || req.QueueAsync) && bh != nil
-	if !tracked {
+	if !tracked && seedGrace(req) == 0 {
 		if isCancelableBackupVerification(commandType) {
 			return forwardCancelableBackupVerification(session, req, timeout)
 		}
@@ -887,6 +890,8 @@ func (b *Broker) ForwardBackupCommand(commandID, commandType string, payload []b
 // it until its terminal result, the helper's death, or a failed admission.
 // redispatches is how many times the run has already been re-sent after its
 // helper session ended while it was queued (0 for a first dispatch).
+// A synchronous seed stays pending until its single reply. The forwarder
+// owns that reply even on disconnect and never promotes it to executing.
 func (b *Broker) forwardTrackedBackupRun(bh *backupHelper, session *Session, req backupipc.BackupCommandRequest, timeout time.Duration, redispatches int) (*ipc.Envelope, error) {
 	commandID := req.CommandID
 
@@ -896,13 +901,24 @@ func (b *Broker) forwardTrackedBackupRun(bh *backupHelper, session *Session, req
 	// that already finished, and the next disconnect would then fail an
 	// already-completed job (#2998 review). Recording first means every
 	// dispatch of this command id is ordered after the entry exists.
+	grace := seedGrace(req)
 	bh.mu.Lock()
+	// Maintenance may have stopped a queued seed during helper respawn.
+	// Do not replace its stop mark with a fresh admission.
+	if redispatches > 0 && grace > 0 {
+		if prior := bh.activeRuns[commandID]; prior != nil && !prior.seedUntil.IsZero() {
+			delete(bh.activeRuns, commandID)
+			bh.mu.Unlock()
+			return nil, &backupRunTerminalError{msg: queuedRunLostFailure(session, true)}
+		}
+	}
 	if bh.activeRuns == nil {
 		bh.activeRuns = make(map[string]*backupRun)
 	}
 	bh.nextAdmission++
 	run := &backupRun{
 		state:        backupRunPendingAck,
+		seedGrace:    grace,
 		req:          req,
 		timeout:      timeout,
 		redispatches: redispatches,
@@ -911,13 +927,19 @@ func (b *Broker) forwardTrackedBackupRun(bh *backupHelper, session *Session, req
 	bh.activeRuns[commandID] = run
 	bh.mu.Unlock()
 
-	env, err := session.SendCommand(commandID, backupipc.TypeBackupCommand, req, timeout)
+	var env *ipc.Envelope
+	var err error
+	if grace > 0 {
+		env, err = bh.sendSeedRun(session, run)
+	} else {
+		env, err = session.SendCommand(commandID, backupipc.TypeBackupCommand, req, timeout)
+	}
 	admitted, started := backupRunAdmission(env)
 
 	// Nothing started: drop the entry. The forwarder's own error/failed-ack
 	// return is what reports this command's failure, so the death path must
 	// not report it a second time.
-	if err != nil || !admitted {
+	if err != nil || !admitted || !req.Async {
 		bh.mu.Lock()
 		if bh.activeRuns[commandID] == run {
 			delete(bh.activeRuns, commandID)

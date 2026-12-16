@@ -1,0 +1,131 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/breeze-rmm/agent/internal/backup"
+	"github.com/breeze-rmm/agent/internal/backup/providers"
+	"github.com/breeze-rmm/agent/internal/backupipc"
+)
+
+func TestOrdinaryResultBytes(t *testing.T) {
+	got := (runBuilder{}).finishBackupRun(&backup.BackupJob{ID: "ordinary", Status: "completed", FilesBackedUp: 1, BytesBackedUp: 9}, nil, nil).result
+	const want = `{"id":"ordinary","startedAt":"0001-01-01T00:00:00Z","completedAt":"0001-01-01T00:00:00Z","filesBackedUp":1,"bytesBackedUp":9,"status":"completed"}`
+	if !got.Success || got.Stdout != want {
+		t.Fatal(got)
+	}
+}
+
+const checkpointFields = `"seedSeriesId":null,"seedOrdinal":1,"seedBaseEpoch":0,"seedCoverageKind":"seed_checkpoint",
+"seedCaptureStartedAt":"2026-12-16T01:02:03Z","seedCaptureEndedAt":"2026-12-16T01:02:04Z",
+"seedFilesCovered":5,"seedBytesCovered":50,"seedFilesInventoried":9,"seedBytesInventoried":90,
+"seedFilesCarried":1,"seedFilesReplaced":2,"seedFilesDroppedByFilter":3,"seedFilesDroppedDeleted":0,
+"seedInventoryComplete":false,"seedUnknownSubtrees":2,"seedOutstandingFiles":3,"seedLiveRoots":1,"seedStopReason":"calls",
+"status":"partial","filesBackedUp":5,"bytesBackedUp":50`
+
+func checkSeedResult(t *testing.T, result backupipc.BackupCommandResult, fields string) {
+	t.Helper()
+	var want, got map[string]json.RawMessage
+	if json.Unmarshal([]byte("{"+fields+"}"), &want) != nil || json.Unmarshal([]byte(result.Stdout), &got) != nil {
+		t.Fatal("invalid JSON")
+	}
+	for key, v := range want {
+		if string(got[key]) != string(v) {
+			t.Errorf("%s = %s, want %s", key, got[key], v)
+		}
+	}
+	for key := range got {
+		if strings.HasPrefix(key, "seed") && want[key] == nil {
+			t.Errorf("unexpected %s", key)
+		}
+	}
+}
+
+func TestSeedResultTierFour(t *testing.T) {
+	for _, extra := range []string{"", `,"seedBytesRemaining":0,"seedCutoffAt":"2026-12-16T01:02:03Z"`} {
+		fields := checkpointFields + extra
+		raw := backupipc.BackupCommandResult{Success: true, Stdout: "{" + fields + `,"padding":"` + strings.Repeat("z", 4096) + `"}`}
+		limit := limitServerResult
+		limit.budget = 2048
+		got, notes, _ := fitBackupResultAgainst(raw, limit)
+		if !got.Success || !strings.Contains(notes, "minimal terminal status") {
+			t.Fatal(notes)
+		}
+		checkSeedResult(t, got, fields)
+	}
+}
+
+func TestSeedResultCheckpoint(t *testing.T) {
+	start := time.Date(2026, 12, 16, 1, 2, 3, 0, time.UTC)
+	seed := &backup.SeedResult{Block: &backup.SeedBlock{Ordinal: 1}, StopReason: "calls",
+		Coverage:     &backup.SeedCoverage{CaptureStartedAt: start, CaptureEndedAt: start.Add(time.Second)},
+		FilesCovered: 5, BytesCovered: 50, FilesInventoried: 9, BytesInventoried: 90,
+		UnknownSubtrees: 2, OutstandingFiles: 3, LiveRoots: 1,
+	}
+	seed.Outcomes.Carried, seed.Outcomes.Replaced, seed.Outcomes.DroppedByFilter = 1, 2, 3
+	job := &backup.BackupJob{Status: "completed", FilesBackedUp: 5, BytesBackedUp: 50, Snapshot: &backup.Snapshot{ID: "checkpoint", CoverageKind: "seed_checkpoint"}, SeedResult: seed}
+	got := (runBuilder{}).finishBackupRun(job, nil, nil).result
+	if !got.Success || job.Status != "completed" {
+		t.Fatal(got)
+	}
+	checkSeedResult(t, got, checkpointFields)
+	job.Snapshot.CoverageKind = "selection_complete"
+	if got := (runBuilder{}).finishBackupRun(job, nil, nil).result; got.Success || strings.Contains(got.Stdout, "selection_complete") {
+		t.Fatal(got)
+	}
+}
+
+func TestSeedResultUnpublished(t *testing.T) {
+	id := "01234567-1234-4123-8123-123456789012"
+	for _, tc := range []struct {
+		reason string
+		err    error
+	}{
+		{"disk_full", errors.New("disk_full: root")}, {"base_unavailable", errors.New("base_unavailable: missing")}, {"stop_requested", nil},
+	} {
+		job := &backup.BackupJob{SeedResult: &backup.SeedResult{Block: &backup.SeedBlock{SeriesID: &id, Ordinal: 3, BaseEpoch: 2}, StopReason: "stop_requested"}}
+		got := (runBuilder{}).finishBackupRun(job, tc.err, nil).result
+		if got.Success != (tc.err == nil) {
+			t.Fatal(got)
+		}
+		checkSeedResult(t, got, `"seedSeriesId":"`+id+`","seedOrdinal":3,"seedBaseEpoch":2,"seedStopReason":"`+tc.reason+`"`)
+	}
+}
+
+func TestSeedResultFallbackAndDecline(t *testing.T) {
+	seed := &backup.SeedResult{Block: &backup.SeedBlock{Ordinal: 1}, StopReason: "base_unavailable"}
+	job := &backup.BackupJob{Status: "completed", Snapshot: &backup.Snapshot{ID: "ordinary"}, SeedResult: seed}
+	const echoes = `"seedSeriesId":null,"seedOrdinal":1,"seedBaseEpoch":0,"status":"completed"`
+	checkSeedResult(t, (runBuilder{}).finishBackupRun(job, nil, nil).result, echoes+`,"seedStopReason":"base_unavailable"`)
+	seed.StopReason = ""
+	job.SeedDecline = &backup.SeedDecline{SeedDeclinedReason: "unsupported_destination"}
+	checkSeedResult(t, (runBuilder{}).finishBackupRun(job, nil, nil).result, echoes+`,"seedDeclinedReason":"unsupported_destination"`)
+}
+
+func TestSeedResultFailedAfterWalk(t *testing.T) {
+	job := &backup.BackupJob{SeedResult: &backup.SeedResult{Block: &backup.SeedBlock{Ordinal: 1}, FilesInventoried: 9, BytesInventoried: 90, UnknownSubtrees: 1, OutstandingFiles: 2}}
+	got := (runBuilder{}).finishBackupRun(job, errors.New("disk_full: staging"), nil).result
+	checkSeedResult(t, got, `"seedSeriesId":null,"seedOrdinal":1,"seedBaseEpoch":0,"seedStopReason":"disk_full","seedFilesInventoried":9,"seedBytesInventoried":90,"seedUnknownSubtrees":1,"seedOutstandingFiles":2`)
+}
+
+func TestSeedResultEarlyStop(t *testing.T) {
+	for _, tc := range []struct {
+		status, reason string
+		cause          error
+	}{
+		{"stopped", "stop_requested", errors.New("backup stopped")},
+		{"failed", "calls", providers.ErrSeedCallsLimit},
+		{"failed", "objects", providers.ErrSeedObjectsLimit},
+	} {
+		job := &backup.BackupJob{Status: tc.status, SeedResult: &backup.SeedResult{Block: &backup.SeedBlock{Ordinal: 1}}}
+		got := (runBuilder{}).finishBackupRun(job, tc.cause, nil).result
+		if got.Success {
+			t.Fatal(got)
+		}
+		checkSeedResult(t, got, `"seedSeriesId":null,"seedOrdinal":1,"seedBaseEpoch":0,"seedStopReason":"`+tc.reason+`"`)
+	}
+}

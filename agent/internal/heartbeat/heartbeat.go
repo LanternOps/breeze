@@ -494,7 +494,8 @@ type Command struct {
 	// stamped by both dispatch sites before it joins its pool's queue
 	// (stampVerificationReceipt). Zero for every other command and for a
 	// handler reached any other way, which then deducts no wait (#11813).
-	receivedAt time.Time
+	receivedAt     time.Time
+	upgradeOffered bool // The same beat offered a self-update before dispatching this seed.
 }
 
 // helperLifecycleController is the subset of *sessionbroker.HelperLifecycleManager
@@ -993,6 +994,13 @@ type Heartbeat struct {
 	// renewCert to resume.
 	pendingMTLSCertOnDisk atomic.Bool
 	upgradeInProgress     atomic.Bool
+	seedUpgradeExpired    atomic.Bool
+	seedDevUntil          atomic.Pointer[time.Time]
+	seedOfferUntil        atomic.Pointer[time.Time]
+	seedForwarding        atomic.Int32
+	seedNow               func() time.Time
+	seedSleep             func(time.Duration)
+	seedStop              func(time.Time) (time.Time, bool)
 	// flashHoldUpgradeLogged keeps a skipped upgrade to one log line per section:
 	// the server re-sends upgradeTo on every heartbeat.
 	flashHoldUpgradeLogged atomic.Bool
@@ -6557,6 +6565,10 @@ func (h *Heartbeat) processHeartbeatResponse(response *HeartbeatResponse) {
 	// set may not be on disk yet: hold rotation for this beat too. One this
 	// agent will not act on (unverifiable, ended, support mode) holds nothing.
 	rebindHold := h.rebindInProgress() || directiveAccepted
+	// Forget a previous offer's bounded hold when the server withdraws it.
+	if response.UpgradeTo == "" {
+		h.seedOfferUntil.Store(nil)
+	}
 	// Process any commands via worker pool
 	for _, cmd := range response.Commands {
 		if !h.accepting.Load() {
@@ -6570,6 +6582,12 @@ func (h *Heartbeat) processHeartbeatResponse(response *HeartbeatResponse) {
 		if isLifecycleCommand(c.Type) {
 			go h.processCommand(c)
 			continue
+		}
+		// A worker can run before the upgrade branch below. Give only
+		// seed commands the admission decision from this same response.
+		if c.Type == tools.CmdBackupRun && c.Payload["seed"] != nil {
+			c.upgradeOffered = !rollbackActive && !identityRestarting && response.UpgradeTo != "" && response.UpgradeTo != h.agentVersion &&
+				mainAgentUpgradeDecision(response.UpgradeTo, h.agentVersion).Allowed && !h.manifestTrustRotationRejected.Load() && h.autoUpdate()
 		}
 		h.dispatchPolledCommand(c)
 	}
@@ -9142,6 +9160,7 @@ func (h *Heartbeat) handleUpgrade(targetVersion string) {
 		// Upgrade goroutine finished normally.
 		h.upgradeInProgress.Store(false)
 	case <-ctx.Done():
+		h.seedUpgradeExpired.Store(true)
 		log.Error("upgrade watchdog timeout exceeded; upgrade goroutine still running, blocking new attempts", "targetVersion", targetVersion)
 		// Do NOT clear upgradeInProgress -- the goroutine is still alive.
 		// It will remain blocked until the process restarts.
@@ -9529,6 +9548,7 @@ func (h *Heartbeat) upgradeHeldBeforeAttempt(targetVersion string) bool {
 // only once nothing can defer it any more. Only doUpgrade calls it, after
 // upgradeHeldBeforeAttempt.
 func (h *Heartbeat) doUpgradeAttempt(targetVersion string) {
+	seedExpired := h.drainSeedsForUpdate()
 	binaryPath, err := os.Executable()
 	if err != nil {
 		log.Error("failed to get executable path", "error", err.Error())
@@ -9591,7 +9611,7 @@ func (h *Heartbeat) doUpgradeAttempt(targetVersion string) {
 	// This is a routine, expected deferral (not a failure), so it must NOT
 	// count against backupUpgradeCompanion's failure cap above — a busy
 	// backup job says nothing about whether the artifact itself is fetchable.
-	if backupPair != nil && !h.backupHelperIdle() {
+	if backupPair != nil && !h.backupHelperIdle() && (!seedExpired || !h.onlyExpiredSeeds()) {
 		removeStagedUpgradeTemps(userHelperPair, backupPair)
 		// Was a bare Info line every heartbeat, invisible at the default warn
 		// shipping level while the attempt count climbed (#9751).

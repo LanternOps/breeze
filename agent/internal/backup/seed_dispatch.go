@@ -193,6 +193,7 @@ func (c *seedCheckpoint) outstanding(file backupFile, reason string) error {
 	if err := c.crashes.record(key, reason); err != nil {
 		return err
 	}
+	c.outstandingCount++
 	if len(c.coverage.Outstanding) < coverageSampleLimit {
 		if !utf8.ValidString(key) {
 			key = fmt.Sprintf("%+q", key)

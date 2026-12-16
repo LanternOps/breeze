@@ -207,6 +207,7 @@ type BaseAttestation struct {
 // server can't record snapshot id / size (total_size stays null).
 type BackupJob struct {
 	seedStopReason string
+	SeedResult     *SeedResult `json:"-"`
 	*SeedDecline
 	ID          string    `json:"id"`
 	StartedAt   time.Time `json:"startedAt"`
@@ -537,6 +538,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		StartedAt: time.Now().UTC(),
 		Status:    jobStatusRunning,
 	}
+	if cfg := m.config.Seed; cfg != nil && cfg.Block != nil {
+		job.SeedResult = &SeedResult{Block: cfg.Block}
+	}
 	backupPaths := append([]string(nil), m.config.Paths...)
 	log.Info("backup run starting",
 		"jobId", job.ID,
@@ -569,12 +573,13 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	m.mu.Unlock()
 	// Only inventory emits alongside this ticker. Preserve the callback's
 	// single-caller contract while retaining liveness during a slow walk.
-	if cfg := m.config.Seed; cfg != nil && cfg.Block != nil && progressFn != nil {
+	var reporting seedReporting
+	if job.SeedResult != nil && progressFn != nil {
 		report := progressFn
-		var progressMu sync.Mutex
 		progressFn = func(p RunProgress) {
-			progressMu.Lock()
-			defer progressMu.Unlock()
+			reporting.mu.Lock()
+			defer reporting.mu.Unlock()
+			reporting.fill(&p)
 			report(p)
 		}
 	}
@@ -659,6 +664,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		if selectionErr == nil {
 			selectionErr = stream.prepare(runCtx, m)
 			if stream.dropSeed && seedDir != nil {
+				job.SeedResult.StopReason = "base_unavailable"
 				m.retireSeed(seedDir)
 				seedDir = nil
 			}
@@ -815,6 +821,11 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			} else {
 				count = stream.result.index.Len()
 			}
+			if job.SeedResult != nil && existing.CoverageKind != "" {
+				if err := job.SeedResult.adopt(seedDir, existing, count); err != nil {
+					return failRun(err)
+				}
+			}
 			log.Info("resume: manifest already published, skipping the entire run",
 				"snapshotId", existing.ID,
 				"files", count,
@@ -918,7 +929,14 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		dispatch, releaseDispatch = startSeedDispatch(runCtx, seed, m.config.Provider)
 		defer releaseDispatch()
 		scanCtx = dispatch.work
-		defer func() { job.seedStopReason = dispatch.reason }()
+		reporting.start(dispatch, unwrapProvider(m.config.Provider))
+		defer func() {
+			job.seedStopReason = dispatch.reason
+			job.SeedResult.StopReason = dispatch.reason
+			if stream != nil && stream.seed != nil {
+				job.SeedResult.finish(job, stream.seed)
+			}
+		}()
 		if why := dispatch.minimum(); why != "" {
 			return finishEmptySlice(why)
 		}
