@@ -410,7 +410,7 @@ type RedisFault = 'none' | 'error' | 'lost';
 
 function execHolder(w: World, id: SocketId, fault: RedisFault, ctx: Ctx): void {
   const sock = w.s[id];
-  const op = sock.q[0];
+  const op = sock.q[0]!;
   const fixed = ctx.opts.protocol === 'fixed';
   const done = () => { sock.q.shift(); };
   if (op.op === 'release') {
@@ -588,7 +588,7 @@ function choices(w: World, opts: ModelOptions, voluntary: boolean): Choice[] {
       }
     }
     if (sock.q.length > 0) {
-      const head = sock.q[0];
+      const head = sock.q[0]!;
       const noRedis = head.op === 'renew' && (sock.released || (opts.protocol === 'fixed' && sock.supersededLatch));
       out.push({ t: 'redis', id, fault: 'none' });
       if (faults && !noRedis) out.push({ t: 'redis', id, fault: 'error' }, { t: 'redis', id, fault: 'lost' });
@@ -657,7 +657,7 @@ function drain(w0: World, opts: ModelOptions, ctx: Ctx): World {
   for (let guard = 0; guard < 400; guard += 1) {
     const next = choices(w, opts, false);
     if (next.length === 0) return w;
-    w = apply(w, next[0], ctx);
+    w = apply(w, next[0]!, ctx);
   }
   throw new Error('model drain did not terminate');
 }
@@ -690,7 +690,7 @@ function checkQuiescent(w: World, opts: ModelOptions, ctx: Ctx): void {
     if (alive.length > 1) {
       flag(ctx, 'I4', `both sockets still live after two healthy pong rounds (lease ${JSON.stringify(healed.redis.lease)})`);
     } else if (alive.length === 1) {
-      const winner = alive[0];
+      const winner = alive[0]!;
       if (leaseOwner(healed) !== winner) {
         flag(ctx, 'I1', `live ${NAME[winner]} does not hold the lease after two healthy pong rounds (lease ${JSON.stringify(healed.redis.lease)})`);
       }
@@ -712,7 +712,7 @@ function checkQuiescent(w: World, opts: ModelOptions, ctx: Ctx): void {
   // offline (unless a release could not reach Redis: the detector flips it).
   if (opts.topology === 'one-process') {
     if (alive.length === 1 && leaseOwner(healed) !== alive[0]) {
-      flag(ctx, 'I5', `live ${NAME[alive[0]]} does not hold the lease (lease ${JSON.stringify(healed.redis.lease)})`);
+      flag(ctx, 'I5', `live ${NAME[alive[0]!]} does not hold the lease (lease ${JSON.stringify(healed.redis.lease)})`);
     }
     if (alive.length === 0 && healed.s.some((sock) => sock.phase === 'dead')
       && (healed.lastRemoval === 'close' || healed.lastRemoval === 'error')
