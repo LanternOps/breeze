@@ -24,7 +24,9 @@
  *
  * The lateral holds only expressions on the outer row (no FROM), which
  * Postgres flattens into the scan of `devices`: a sort on these keys is one
- * pass over the matching devices with no per-row subquery or join.
+ * pass over the matching devices with no per-row subquery or join. A filter
+ * reads a device's scan from storage once and takes both values from it
+ * (`filterRead`), however many conditions test them.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
@@ -41,6 +43,8 @@ import type { DeviceListProjection, DeviceListProjectionFilterField } from './in
 
 /** The alias of the projection's lateral join in the page statement. */
 export const MANAGEMENT_POSTURE_PROJECTION_ALIAS = 'list_proj_management_posture';
+/** The alias of the read the filter conditions share. */
+const MANAGEMENT_POSTURE_FILTER_ALIAS = 'list_filter_management_posture';
 
 // The shared category type and the agent ingest schema's list name the same keys.
 type SameKeys<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
@@ -72,10 +76,13 @@ export const MANAGEMENT_POSTURE_STATUS_RANK: Readonly<Record<string, number>> = 
 /** Any other status sorts after these. */
 const OTHER_STATUS_RANK = 3;
 
-/** The category's entries on the outer device; none when never scanned or the category is absent. */
-function categoryEntries(category: string): SQL {
+/** The outer device's scan. */
+const listedPosture = sql`${devices.managementPosture}`;
+
+/** The category's entries in `posture`; none when never scanned or the category is absent. */
+function categoryEntries(category: string, posture: SQL): SQL {
   // ::text: a bare parameter is ambiguous between the (jsonb, text) and (jsonb, int) `->`.
-  return sql`coalesce(${devices.managementPosture}->'categories'->${category}::text, '[]'::jsonb)`;
+  return sql`coalesce(${posture}->'categories'->${category}::text, '[]'::jsonb)`;
 }
 
 /**
@@ -84,8 +91,8 @@ function categoryEntries(category: string): SQL {
  * the first active entry, then the first installed one, then the first of the
  * product at all (which can only be another status by then).
  */
-export function postureEntrySql(args: DeviceListManagementPostureProjectionArgs): SQL {
-  const entries = categoryEntries(args.category);
+export function postureEntrySql(args: DeviceListManagementPostureProjectionArgs, posture: SQL = listedPosture): SQL {
+  const entries = categoryEntries(args.category, posture);
   // Strict: no unwrapping, so a nested array or an array-valued name never
   // matches; silent: a category that is not an array, or an entry without a
   // name or status, matches nothing instead of raising an error.
@@ -109,8 +116,8 @@ export function postureEntrySql(args: DeviceListManagementPostureProjectionArgs)
 const ISO_DATE_TIME = '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?(Z|[+-][0-9]{2}(:?[0-9]{2})?)$';
 
 /** When the device's scan was collected, or NULL when never scanned or not such a date-time (never an error). */
-function scannedAtSql(): SQL {
-  const text = sql`(${devices.managementPosture}->>'collectedAt')`;
+function scannedAtSql(posture: SQL = listedPosture): SQL {
+  const text = sql`(${posture}->>'collectedAt')`;
   return sql`(CASE WHEN ${text} ~ ${ISO_DATE_TIME}::text AND pg_input_is_valid(${text}, 'timestamptz') THEN ${text}::timestamptz END)`;
 }
 
@@ -132,13 +139,32 @@ function lateral(args: DeviceListManagementPostureProjectionArgs): SQL {
 // Filter fields
 // ---------------------------------------------------------------------------
 
-function compileDetected(operator: string, value: unknown, args: DeviceListManagementPostureProjectionArgs): SQL {
+/**
+ * The listed device's two values, as the lateral computes them. The inner
+ * SELECT names the stored scan once: `||` with an empty object yields it in
+ * memory, where every other expression reads it. (It turns a scan that is not
+ * an object into an array, which has no keys either.) `OFFSET 0` keeps both
+ * levels: the planner neither repeats an expression that several conditions
+ * test nor computes one that none does.
+ */
+function filterRead(args: DeviceListManagementPostureProjectionArgs): SQL {
+  const posture = sql.raw('stored.posture');
+  return sql`LEFT JOIN LATERAL (
+    SELECT ${postureEntrySql(args, posture)} AS entry, ${scannedAtSql(posture)} AS scanned_at
+      FROM (SELECT ${listedPosture} || '{}'::jsonb AS posture OFFSET 0) stored
+    OFFSET 0
+  ) ${sql.raw(MANAGEMENT_POSTURE_FILTER_ALIAS)} ON true`;
+}
+
+const filterColumn = (name: 'entry' | 'scanned_at'): SQL => sql.raw(`${MANAGEMENT_POSTURE_FILTER_ALIAS}.${name}`);
+
+function compileDetected(operator: string, value: unknown): SQL {
   if (operator !== 'equals' && operator !== 'notEquals') {
     throw new FilterValueError(`managementPosture.detected does not take the ${operator} operator`);
   }
   if (typeof value !== 'boolean') throw new FilterValueError('managementPosture.detected takes true or false');
   const detected = (operator === 'equals') === value;
-  return detected ? sql`(${postureEntrySql(args)} IS NOT NULL)` : sql`(${postureEntrySql(args)} IS NULL)`;
+  return detected ? sql`(${filterColumn('entry')} IS NOT NULL)` : sql`(${filterColumn('entry')} IS NULL)`;
 }
 
 const INTERVAL_UNITS: Readonly<Record<string, { interval: string; max: number }>> = Object.freeze({
@@ -175,7 +201,7 @@ function cutoff(operator: string, value: unknown): SQL {
 
 /** A device never scanned (no valid `collectedAt`) matches only `isNull`. */
 function compileScannedAt(operator: string, value: unknown): SQL {
-  const at = scannedAtSql();
+  const at = filterColumn('scanned_at');
   switch (operator) {
     case 'before': return sql`(${at} < ${instant(operator, value)})`;
     case 'after': return sql`(${at} > ${instant(operator, value)})`;
@@ -190,11 +216,13 @@ function compileScannedAt(operator: string, value: unknown): SQL {
 const filterFields: Record<string, DeviceListProjectionFilterField> = {
   'managementPosture.detected': {
     deviceReported: true,
-    compile: (operator, value, args) => compileDetected(operator, value, parsed(args)),
+    sharedRead: true,
+    compile: compileDetected,
   },
   'managementPosture.scannedAt': {
     deviceReported: true,
-    compile: (operator, value) => compileScannedAt(operator, value),
+    sharedRead: true,
+    compile: compileScannedAt,
   },
 };
 
@@ -228,5 +256,6 @@ export const managementPostureProjection: DeviceListProjection = {
     'managementPosture.version': 'text',
     'managementPosture.scannedAt': 'timestamptz',
   },
+  filterRead: (args) => filterRead(parsed(args)),
   filterFields,
 };

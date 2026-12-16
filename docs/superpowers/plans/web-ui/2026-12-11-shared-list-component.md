@@ -564,6 +564,8 @@ recording p50, p95, max, statement count and response bytes:
 | W6a: `patch` projection sorted by `patch.attention`, page 1, all orgs | p95 ≤ 600 ms, each statement under 500 ms |
 | W6a: filter `patch.failed greaterThan 0` with the count | p95 ≤ 600 ms |
 | W6a: site-restricted organization user, `ringId`, `patch.compliant equals false` | p95 ≤ 600 ms |
+| W6b: `securityStatus` projection sorted by `securityStatus.status desc`, page 1, all orgs | p95 ≤ 600 ms |
+| W6b: filter `securityStatus.passwordPolicyCompliant equals false` with the count | p95 ≤ 600 ms |
 
 `evaluateDeviceListBenchmark(results): { pass: boolean; misses: string[] }` pins these thresholds; the
 `.lib.test.ts` asserts each threshold fails one millisecond above.
@@ -1633,10 +1635,81 @@ table. Order and treatment (amended 2026-12-12, #13867):
 2. `patches/VendorUpdatesView`: API PR first for an `oemUpdate` projection (evaluation time and the
    trusted OEM policy side; today's population includes parked devices, the list does not; the PR
    states it).
+
+   **As built (API, #13868).** Projection `oemUpdate`, no request args (`{}`, strict). Parsing the
+   args reads the clock and the vendor update gates once, so the lateral, the filter and the
+   sort value of one request evaluate the state at the same instant.
+   `projections.oemUpdate` (`DeviceListOemUpdateProjection`): `state`, `lane`, `lastOutcome`,
+   `lastAttemptAt`, `lastSuccessAt`, `rebootPendingSince`, `scheduleNotHandedBack` (what
+   `GET /oem-updates/fleet` returns per device) and `pendingRefresh` (no trusted policy side yet).
+   The state, the lane and the policy side's trust join are one definition shared with the fleet
+   endpoint (`services/oemUpdates/fleetStateSql.ts`, over `oemDisplayStateSql`); the gates
+   fingerprint and the release reason moved to db-free modules (`policySideGates.ts`,
+   `releaseReasons.ts`), re-exported where they were. Reads: `device_oem_update_status` and the
+   trusted `device_oem_policy_side` (both org axis, forced RLS, at most one row per device), each
+   pinned to the listed device and `org_id = devices.org_id`; with the flag off the policy side
+   never joins. Sort keys (all `candidateSortKeys`, one join of the matching devices to the two
+   rows): `oemUpdate.state` (the fleet tab's state order), `oemUpdate.lane`,
+   `oemUpdate.lastAttemptAt`, `oemUpdate.lastSuccessAt`; blanks last. Filter fields, which
+   share one read of the listed device's two rows however many conditions test them (`filterRead`;
+   conditions on the dates alone do not read the policy side): `oemUpdate.state` (`equals`, `notEquals`, `in`,
+   `notIn`; device-reported), `oemUpdate.lane` (those plus `isNull`, `isNotNull`;
+   device-reported), `oemUpdate.lastAttemptAt` (date operators; **not** device-reported: the
+   server stamps it when it sends a run), `oemUpdate.lastSuccessAt` (date operators;
+   device-reported). Permission: `devices:read`, the same as the fleet endpoint, so a caller who
+   cannot read the tab gets no values (403 from both). Population, against `origin/main`: the
+   fleet endpoint already leaves out parked and Quick Support devices (`oemFleetDeviceCondition`),
+   so the plan's note above no longer holds; the one difference is that the list shows
+   decommissioned devices on request (`includeDecommissioned`) and the tab never does. The list
+   never computes a pending policy side: such a device reads as not managed with
+   `pendingRefresh: true`, where the endpoint computes up to 500 before answering. The page move
+   must keep a refresh trigger. Pinned by `deviceListOemUpdateProjection.integration.test.ts`
+   (values, sorts, filters, targets, and parity with `GET /oem-updates/fleet` for partner,
+   organization, site-restricted, empty-allowlist, other-partner and no-permission callers, flag
+   on and off) and `deviceListOemUpdateQueryWork.integration.test.ts` (each matching device's rows
+   read at most once per table, the projection for the page only, one small organization's rows
+   only). No C6 case: the plan-work bounds stand in for it (no benchmark run in this PR).
 3. `security/{Encryption,Firewall,PasswordPolicy,Antivirus}Page`: one `securityStatus` API PR first
    (with recovery-key escrow for Encryption), then one PR per page. Today these pages filter and page
    in memory; on the list they filter and sort in SQL.
+
+   **As built (`securityStatus`, #13868).** `projections/securityStatus.ts` (the projection) and
+   `projections/securityStatusValues.ts` (its values in SQL); the shared shape is
+   `DeviceListSecurityStatusProjection`, the sort keys `DEVICE_LIST_SECURITY_STATUS_SORT_KEYS`. No args.
+   - Values: what `/security/encryption`, `/security/firewall`, `/security/password-policy` and
+     `/security/status` return for the device, the never-reported defaults included. The endpoints'
+     parsers (`routes/security/helpers.ts`) stay the definition; an integration test compares every value
+     with the endpoints' over a corpus of reports, for partner, organization, site-restricted and
+     out-of-scope callers. Not repeated: the firewall page's `profiles` and `rulesCount`, which are a
+     function of the OS and `firewallEnabled`, and `tpmPresent`, which no agent reports. Two
+     stated differences: every value reads the first 100 volumes, 100 checks and 1000 accounts of a
+     report (`VOLUMES_READ`, `CHECKS_READ`, `ACCOUNTS_READ`; the counts a report states itself count in
+     full), and a numeric string in hexadecimal, octal or binary, or longer than 400 characters, reads
+     as no value.
+   - Read permission: `devices:read`, which the list route and all four endpoints require. Escrow is a
+     yes/no, as the Encryption page shows it; no key column or id is read.
+   - Sort keys, all read over the matching devices in one pass: `status` and `riskLevel` (healthiest
+     first), `provider`, `realTimeProtection`, `threatsDetected`, `lastScanAt`, `definitionsUpdatedAt`,
+     `firewallEnabled`, `encryptionStatus`, `encryptionMethod`, `recoveryKeyEscrowed`,
+     `passwordPolicyCompliant`, `localAccounts`, `adminAccounts`.
+   - Filter fields: the same less the two dates, each one `EXISTS` or `NOT EXISTS` over the device's
+     report row; `encryptionMethod`, `passwordPolicyCompliant` and the two account counts, which come
+     from the report's JSON lists, instead share one read of it per device (`filterRead`), joined once
+     around all of a filter's conditions that use it (`filter.ts`). The row, a sort and that read take
+     the report's JSON through `reportRead`, which reads each JSON column once per device whatever it
+     lists. All are `deviceReported: true`: the agent reports them, escrowed keys included. The OS
+     select is the catalog's `osType`; the list search matches the device, not the provider name or the
+     device id that the Antivirus page's search also matches.
+   - Population: the endpoints list Quick Support devices and the list never does. For every
+     organization and partner caller, parked devices are in neither.
+
+   | Table | RLS shape | How the projection reaches it |
+   |---|---|---|
+   | `security_status` | org axis, forced; unique per device | `device_id = devices.id AND org_id = devices.org_id` |
+   | `device_recovery_keys` | org axis, forced | the same, `status = 'active'`, existence only |
+   | `devices` | org axis, forced | the base row; a posture sort joins the candidate's own row for its status |
 4. `onedrive/OneDriveFleetPage`: API PR first for `onedrive`, preset "has a reported state".
+   W6b item 4 (`onedrive`): moved to its own PR with an ingest cap.
 5. `devices/FleetPostureReport` drill-down: API PR first for `managementPosture`.
    **As built (API, #13868).** `projections/managementPosture.ts`, args `{ category, product, status? }`
    (strict; the drill-down's own bounds). `projections.managementPosture = { detected, status, version,
@@ -1646,7 +1719,8 @@ table. Order and treatment (amended 2026-12-12, #13867):
    `managementPosture.detected` and `managementPosture.scannedAt`, both `deviceReported` (the agent sends
    the scan and its `collectedAt`). Shared types in `types/deviceListManagementPosture.ts`. Deviation from
    the W6a table: the projection reads no other table, only the listed row's own `devices.management_posture`
-   (each value is an expression on that row, flattened into the scan of `devices`), so it needs no
+   (each value is an expression on that row, flattened into the scan of `devices`; a filter's conditions
+   share one read of the stored scan per device, `filterRead`), so it needs no
    tenancy table of its own and no `verifyArgs`; the read permission is the drill-down's, `devices:read`,
    which `POST /devices/query` already requires. The page's preset is `managementPosture.detected equals
    true` with `scope.orgIds` the drill-down's organization; parity with
@@ -1660,6 +1734,49 @@ table. Order and treatment (amended 2026-12-12, #13867):
    one is wanted for a value read from the row itself is open for the owner.
 6. `fleet/FindingDrawer`: API PR first for `fleetFinding` (membership checks the finding's
    organization and the caller's site and device limits).
+
+   **As built (API, #13868).** `services/deviceListQuery/projections/fleetFinding.ts`. Args
+   `{ findingId: uuid }`, strict. `projections.fleetFinding = { member, sourceKind, firstSeenAt,
+   lastSeenAt }` (`DeviceListFleetFindingProjection`); a non-member, network or manual row carries
+   `{ member: false, sourceKind: null, firstSeenAt: null, lastSeenAt: null }`.
+   - **Membership** is `getFleetFinding`'s rule: a `fleet_finding_devices` row of the finding whose
+     organization is the finding's (`ff.org_id = ffd.org_id`), paired with a listed device of that
+     organization. The list's `WHERE` already holds the device to the caller's organizations and
+     site allowlist; RLS (org axis, forced) holds both finding tables. Device limits: the device-axis
+     allowlist is set only for device-bound AI agent runs, which reach tools, not this route, so the
+     list's scope is the population. A finding in another organization, one whose members are all
+     outside the caller's sites, and an id that names nothing read the same: no member on any row,
+     no error, no `verifyArgs` read (pinned: the response for each equals the unknown-id response).
+   - **Filter fields** (both `deviceReported: true`; membership is decided by metrics, event logs
+     and reliability the device reports): `fleetFinding.member` (`equals`, `notEquals`, boolean) and
+     `fleetFinding.sourceKind` (`equals`, `in` up to 20, each 1–40 characters). Anything else is a 400.
+   - **Sort keys** (`DEVICE_LIST_PROJECTION_SORT_KEYS`): `fleetFinding.lastSeenAt` (the drawer's
+     order, desc), `fleetFinding.firstSeenAt` (timestamp), `fleetFinding.sourceKind` (text), all
+     `candidateSortKeys`; non-members sort last both ways.
+   - **Query shape.** A filter and a sort value each read the finding's member rows once per statement
+     as an uncorrelated subquery: an InitPlan `jsonb` map from `device/org` key to value. Both filter
+     fields test one lookup in that map (`filterRead`, `sharedRead`), so a filter reads the member rows
+     once however many conditions it has. A correlated `EXISTS`, and a join to an `OFFSET 0` subquery, were both planned as one
+     lookup per matching device on the test stack (`deviceListFleetFindingQueryWork.integration.test.ts`
+     red on both). The lateral runs for the page's rows only, one keyed lookup each.
+   - **Population vs. `GET /fleet/findings/:id`.** The drawer's endpoint lists Quick Support and
+     decommissioned members; the list does not (decommissioned with `includeDecommissioned`).
+     Neither shows a parked device. Otherwise the members, their source and times, and their order
+     are equal for partner, organization and site-restricted callers
+     (`deviceListFleetFindingProjection.integration.test.ts`).
+   - **Tenancy: what it reads.**
+
+     | Table | RLS shape | How the projection reaches it |
+     |---|---|---|
+     | `devices` | org axis (forced) | the base statement; the projection adds no `devices` row |
+     | `fleet_findings` | org axis, `breeze_has_org_access(org_id)`, forced (`migrations/2026-08-16-fleet-hygiene-findings.sql`) | by `ff.id = findingId`, only to pin a member row to the finding's organization |
+     | `fleet_finding_devices` | org axis, forced (same migration) | rows of `findingId` with `ffd.org_id = ff.org_id`, paired with a listed device by `(device_id, org_id)` |
+
+     Every value is paired with a device the list's `WHERE` already chose; the lateral yields at
+     most one row per device (primary key `(finding_id, device_id)`), and the filter and sort
+     subqueries add no row. `memberEvidence` (jsonb) is not read.
+   - No table, column, index, policy or registration change. No C6 benchmark case in this PR (the
+     plan-work test bounds each sort and filter); the owner decides whether the O1 run needs one.
 7. **Deferred group B**, each closed with a written reason and no move until its rule compiles to
    SQL: `monitoring/MonitorDevicesTable`, `configurationPolicies/featureTabs/WakeStatusPanel`,
    `devices/time/DomainGroupView`.

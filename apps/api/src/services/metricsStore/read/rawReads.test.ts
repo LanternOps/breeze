@@ -25,12 +25,13 @@ const render = (query: SQL): Query => {
   return { sql: text.replace(/\s+/g, ' ').trim(), params };
 };
 
+const interfaceHistoryQuery = async (scope: TenantScope): Promise<Query> => {
+  await interfaceHistory(scope, RANGE, DEVICE, 300);
+  return render(execute.mock.calls[0]![0] as SQL);
+};
+
 /** Each read with the query it sends, so the scope cases below cover all of them. */
 const reads: Record<string, (scope: TenantScope) => Promise<Query>> = {
-  interfaceHistory: async (scope) => {
-    await interfaceHistory(scope, RANGE, DEVICE, 300);
-    return render(execute.mock.calls[0]![0] as SQL);
-  },
   telemetryFreshness: async (scope) => {
     await telemetryFreshness(scope, RANGE, { deviceId: DEVICE, source: 'device_metrics', column: 'cpu_percent', bucketSeconds: 1800 });
     return render(execute.mock.calls[0]![0] as SQL);
@@ -90,22 +91,46 @@ describe('raw reads: tenant scope and time bounds', () => {
     expect(select).not.toHaveBeenCalled();
   });
 
-  it('interfaceHistory and telemetryFreshness read the one device asked for', async () => {
-    for (const name of ['interfaceHistory', 'telemetryFreshness'] as const) {
-      execute.mockClear();
-      const query = await reads[name]!({ orgIds: [ORG] });
-      expect(query.sql).toMatch(/device_id = \$\d/);
-      expect(query.params).toContain(DEVICE);
-    }
+  it('telemetryFreshness reads the one device asked for', async () => {
+    const query = await reads.telemetryFreshness!({ orgIds: [ORG] });
+    expect(query.sql).toMatch(/device_id = \$\d/);
+    expect(query.params).toContain(DEVICE);
   });
 });
 
-it('interfaceHistory compares the naive timestamp column with naive literals', async () => {
-  execute.mockReset();
-  execute.mockResolvedValue([]);
-  const query = await reads.interfaceHistory!({ orgIds: [ORG] });
-  expect(query.sql).toMatch(/dm\.timestamp >= \$\d+::timestamp AND dm\.timestamp < \$\d+::timestamp /);
-  expect(query.sql).not.toContain('timestamptz');
+// interfaceHistory uses the rollup readers' scope helper (./scope), so its SQL shape differs.
+describe('interfaceHistory: tenant scope and time bounds', () => {
+  beforeEach(() => { execute.mockReset(); execute.mockResolvedValue([]); });
+
+  it('filters by the org, the one device and both naive time bounds', async () => {
+    const query = await interfaceHistoryQuery({ orgIds: [ORG] });
+    expect(query.sql).toMatch(/dm\.org_id = \$\d+ AND dm\.device_id = \$\d+ AND d\.org_id = \$\d+/);
+    expect(query.sql).toMatch(/dm\.timestamp >= \$\d+::timestamp AND dm\.timestamp < \$\d+::timestamp /);
+    expect(query.sql).not.toContain('timestamptz');
+    expect(query.params).toEqual([ORG, DEVICE, ORG, RANGE.from.toISOString(), RANGE.to.toISOString()]);
+  });
+
+  it('binds every org when there are several', async () => {
+    const query = await interfaceHistoryQuery({ orgIds: [ORG, ORG_2] });
+    expect(query.sql).toMatch(/dm\.org_id IN \(\$\d+, \$\d+\)/);
+    expect(query.sql).toMatch(/d\.org_id IN \(\$\d+, \$\d+\)/);
+    expect(query.params.filter((p) => p === ORG_2)).toHaveLength(2);
+  });
+
+  it('applies the site restriction in SQL', async () => {
+    const query = await interfaceHistoryQuery({ orgIds: [ORG], siteIds: [SITE], deviceIds: [DEVICE] });
+    expect(query.sql).toMatch(/d\.site_id = \$\d/);
+    expect(query.params).toContain(SITE);
+  });
+
+  it('an empty site restriction matches nothing', async () => {
+    expect((await interfaceHistoryQuery({ orgIds: [ORG], siteIds: [] })).sql).toContain('AND false');
+  });
+
+  it.each([[[]], [[ORG_2]]])('a device restriction without this device (%j) reads nothing', async (deviceIds) => {
+    await expect(interfaceHistory({ orgIds: [ORG], deviceIds }, RANGE, DEVICE, 300)).resolves.toEqual([]);
+    expect(execute).not.toHaveBeenCalled();
+  });
 });
 
 it.each([0, -300, 0.5, Number.NaN])('interfaceHistory refuses a bucket of %s seconds before any query', async (bucketSeconds) => {

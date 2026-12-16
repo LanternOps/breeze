@@ -1,10 +1,16 @@
+/**
+ * Per-interface network history of one device from the raw samples (#14216).
+ *
+ * Moved from the customer portal's performance read model with the SQL
+ * unchanged, except that the tenant scope arrives as a `TenantScope` and both
+ * time bounds are required. Runs on the ambient `db`, inside the caller's DB
+ * access context.
+ */
 import { sql } from 'drizzle-orm';
-
 import { db } from '../../../db';
 import type { TenantScope, TimeRange } from '../types';
-import { rawScopeSql } from './rawScope';
+import { assertTenantScope, sqlIdsCondition } from './scope';
 
-/** One interface in one bucket. `bucket_start` is naive UTC, as the driver returns it. */
 export type InterfaceHistoryRow = {
   bucket_start: Date | string;
   name: string;
@@ -16,8 +22,8 @@ export type InterfaceHistoryRow = {
 };
 
 /**
- * A device's network interfaces over time: per bucket and interface name, the
- * newest sample in the bucket. Ephemeral devices have none.
+ * For each `bucketSeconds` bucket and interface name, the newest sample's
+ * figures, ascending by bucket then name. Ephemeral devices have no history.
  */
 export async function interfaceHistory(
   scope: TenantScope,
@@ -25,14 +31,17 @@ export async function interfaceHistory(
   deviceId: string,
   bucketSeconds: number,
 ): Promise<InterfaceHistoryRow[]> {
+  assertTenantScope(scope);
+  if (scope.deviceIds && !scope.deviceIds.includes(deviceId)) return [];
   if (!Number.isInteger(bucketSeconds) || bucketSeconds <= 0) {
     throw new Error('interfaceHistory: bucketSeconds must be a positive integer');
   }
-  const inScope = rawScopeSql(scope, { orgId: sql.raw('dm.org_id'), deviceId: sql.raw('dm.device_id') });
+  const bucket = sql.raw(String(bucketSeconds));
+  const siteClause = scope.siteIds ? sql`AND ${sqlIdsCondition(sql`d.site_id`, scope.siteIds)}` : sql``;
   return [...await db.execute<InterfaceHistoryRow>(sql`
     WITH expanded AS (
       SELECT
-        date_bin(make_interval(secs => ${bucketSeconds}), dm.timestamp, timestamp 'epoch') AS bucket_start,
+        date_bin(make_interval(secs => ${bucket}), dm.timestamp, timestamp 'epoch') AS bucket_start,
         dm.timestamp,
         stat.value
       FROM device_metrics dm
@@ -40,8 +49,10 @@ export async function interfaceHistory(
       CROSS JOIN LATERAL jsonb_array_elements(
         CASE WHEN jsonb_typeof(dm.interface_stats) = 'array' THEN dm.interface_stats ELSE '[]'::jsonb END
       ) AS stat(value)
-      WHERE ${inScope}
+      WHERE ${sqlIdsCondition(sql`dm.org_id`, scope.orgIds)}
         AND dm.device_id = ${deviceId}
+        AND ${sqlIdsCondition(sql`d.org_id`, scope.orgIds)}
+        ${siteClause}
         AND d.is_ephemeral = false
         AND dm.timestamp >= ${range.from.toISOString()}::timestamp
         AND dm.timestamp < ${range.to.toISOString()}::timestamp

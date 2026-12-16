@@ -48,15 +48,6 @@ const MODEL = 'Drizzle model of the current tables';
 
 /** Files that named a metric table on 2026-12-15, and the wave (plan key) that removes each. */
 const FROZEN_ALLOWLIST: Record<string, { reason: string; removedBy: Wave }> = {
-  'routes/analytics.ts': { reason: READS, removedBy: 'W2a-2' },
-  'routes/devices/metrics.ts': { reason: READS, removedBy: 'W2a-2' },
-  'routes/metrics.ts': { reason: READS, removedBy: 'W2a-2' },
-  'services/aiToolsAnalytics.ts': { reason: READS, removedBy: 'W2a-2' },
-  'services/aiToolsPerformance.ts': { reason: READS, removedBy: 'W2a-2' },
-  'services/alertCorrelationRca.ts': { reason: READS, removedBy: 'W2a-2' },
-  'services/portal/performanceReadModel.ts': { reason: READS, removedBy: 'W2a-2' },
-  'services/volumeForecastInputs.ts': { reason: READS, removedBy: 'W2a-2' },
-
   'routes/devices/diagnose.ts': { reason: READS, removedBy: 'W2a-3' },
   'routes/devices/processSamples.ts': { reason: READS, removedBy: 'W2a-3' },
   'routes/reports/data.ts': { reason: READS, removedBy: 'W2a-3' },
@@ -89,7 +80,6 @@ const FROZEN_ALLOWLIST: Record<string, { reason: string; removedBy: Wave }> = {
 
 /** Entries per wave. A number here may only go down; a wave that empties its row deletes it. */
 const FROZEN_COUNTS: Partial<Record<Wave, number>> = {
-  'W2a-2': 8,
   'W2a-3': 10,
   'W2b-2': 1,
   'W2b-3': 2,
