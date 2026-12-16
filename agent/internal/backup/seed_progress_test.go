@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -223,6 +224,7 @@ func TestSeedWindowAttempts(t *testing.T) {
 		{"boundary", []int{4, 4, 6}, 30 * time.Hour},
 		{"session", []int{24}, 30 * time.Hour},
 		{"pause", []int{4, -4, 4, 4}, 30 * time.Hour},
+		{"opaque", []int{4, 4, 4}, 30 * time.Hour},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			now := time.Unix(0, 0)
@@ -256,6 +258,14 @@ func TestSeedWindowAttempts(t *testing.T) {
 				remaining := a.deadline().Sub(now)
 				out := fileUploadOutcome{stopped: tc.duration >= remaining}
 				now = now.Add(min(tc.duration, remaining))
+				// A storage client may answer the cut-off with an error of its
+				// own instead of the context's. The attempt still counts.
+				if tc.name == "opaque" {
+					out = fileUploadOutcome{err: errors.New("connection closed")}
+					ctx, cancel := context.WithCancel(t.Context())
+					cancel()
+					c.dispatch.work = ctx
+				}
 				if h < 0 {
 					now = end.Add(-time.Hour)
 					ctx, cancel := context.WithCancel(t.Context())

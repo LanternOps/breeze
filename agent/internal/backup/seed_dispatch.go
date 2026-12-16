@@ -303,7 +303,7 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 		run.reason = reason
 		c.pending(f)
 		if run.dedicated {
-			if reason != "stop_requested" && out.stopped && run.now().Sub(run.dedicatedStart) >= run.dedicatedBudget {
+			if reason != "stop_requested" && run.now().Sub(run.dedicatedStart) >= run.dedicatedBudget {
 				return c.exhaustedAllowance(f)
 			}
 			run.skipped = journalLookupKey(f)
