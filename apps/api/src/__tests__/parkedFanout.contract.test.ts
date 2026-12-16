@@ -158,6 +158,8 @@ const VISIBILITY_MODULES: Record<string, string> = {
   'services/portal/hardwareHealthReadModel.ts': 'read model: portal hardware health',
   'services/portal/hardwareInventoryReadModel.ts': 'read model: portal hardware inventory',
   'services/portal/performanceReadModel.ts': 'read model: portal performance metrics',
+  'services/metricsStore/read/interfaceHistory.ts': 'read model (#14216): one device\'s per-interface history for the portal performance page; selects no fan-out targets',
+  'services/metricsStore/read/rawScope.ts': 'read helper (#14216): a caller\'s org, site and device restriction as SQL for the raw metric readers; selects no fan-out targets',
   'services/portal/softwareInventoryReadModel.ts': 'read model: portal software inventory',
   'services/storageRunway.ts': 'read model: Analytics storage runway list and query_analytics disk answers, under the caller org, site and exact-device scope; selects no fan-out targets',
   'services/softwareInventoryReads.ts': 'read model: technician software inventory list / name search / per-title devices (lifted from routes/softwareInventory.ts); excludes ephemeral and parked devices',

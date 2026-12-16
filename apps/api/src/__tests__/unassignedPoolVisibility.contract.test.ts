@@ -151,6 +151,7 @@ const EPHEMERAL_ONLY: Record<string, string> = {
   'services/portal/hardwareHealthReadModel.ts': 'portal users belong to one customer org, never a holding org',
   'services/portal/hardwareInventoryReadModel.ts': 'portal users belong to one customer org, never a holding org',
   'services/portal/performanceReadModel.ts': 'portal users belong to one customer org, never a holding org',
+  'services/metricsStore/read/interfaceHistory.ts': 'the portal interface-history reader (moved from services/portal/performanceReadModel.ts, #14216): portal users belong to one customer org, never a holding org',
   'services/portal/softwareInventoryReadModel.ts': 'portal users belong to one customer org, never a holding org',
   'services/portal/patchDetailReadModel.ts': 'portal users belong to one customer org, never a holding org',
   'services/portal/vulnerabilityDetailReadModel.ts': 'portal users belong to one customer org, never a holding org',
@@ -239,8 +240,10 @@ const EPHEMERAL_ONLY: Record<string, string> = {
  * 93 → 94 (#13852 W1a): services/deviceListQuery/scope.ts, the device list
  * scope of POST /devices/query (notParkedDeviceCondition() beside the filter;
  * a parkedFanoutModules entry).
+ * 94 → 95 (#14216 W2a-4): services/metricsStore/read/interfaceHistory.ts, the
+ * portal's interface history (EPHEMERAL_ONLY, same reason as the portal read model).
  */
-const EPHEMERAL_DISCOVERED_FILES = 94;
+const EPHEMERAL_DISCOVERED_FILES = 95;
 
 describe('contract: device counts and listings leave parked devices out', () => {
   const found = DEVICE_FILES

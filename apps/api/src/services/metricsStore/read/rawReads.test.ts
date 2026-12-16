@@ -108,6 +108,12 @@ it('interfaceHistory compares the naive timestamp column with naive literals', a
   expect(query.sql).not.toContain('timestamptz');
 });
 
+it.each([0, -300, 0.5, Number.NaN])('interfaceHistory refuses a bucket of %s seconds before any query', async (bucketSeconds) => {
+  execute.mockReset();
+  await expect(interfaceHistory({ orgIds: [ORG] }, RANGE, DEVICE, bucketSeconds)).rejects.toThrow(/positive integer/);
+  expect(execute).not.toHaveBeenCalled();
+});
+
 describe('telemetryFreshness', () => {
   beforeEach(() => { execute.mockReset(); execute.mockResolvedValue([{ buckets: 7 }]); });
   const probe = { deviceId: DEVICE, bucketSeconds: 1800 };

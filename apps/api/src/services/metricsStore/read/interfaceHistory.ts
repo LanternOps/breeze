@@ -25,6 +25,9 @@ export async function interfaceHistory(
   deviceId: string,
   bucketSeconds: number,
 ): Promise<InterfaceHistoryRow[]> {
+  if (!Number.isInteger(bucketSeconds) || bucketSeconds <= 0) {
+    throw new Error('interfaceHistory: bucketSeconds must be a positive integer');
+  }
   const inScope = rawScopeSql(scope, { orgId: sql.raw('dm.org_id'), deviceId: sql.raw('dm.device_id') });
   return [...await db.execute<InterfaceHistoryRow>(sql`
     WITH expanded AS (
