@@ -56,6 +56,7 @@ export function firewallColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: "securityStatus.firewallEnabled",
       card: "subtitle",
       testId: "device-col-firewallEnabled",
+      exportProjection: { projection: 'securityStatus', field: 'firewallEnabled' },
       exportValue: (row) => {
         const enabled = securityStatusOf(row)?.firewallEnabled;
         return enabled === undefined || enabled === null ? null : String(enabled);

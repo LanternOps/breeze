@@ -78,6 +78,7 @@ export function encryptionColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: "securityStatus.encryptionMethod",
       card: "field",
       testId: "device-col-encryptionMethod",
+      exportProjection: { projection: 'securityStatus', field: 'encryptionMethod' },
       exportValue: (row) => securityStatusOf(row)?.encryptionMethod ?? null,
       cell: (row) => {
         const status = securityStatusOf(row);
@@ -95,6 +96,7 @@ export function encryptionColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: "securityStatus.encryptionStatus",
       card: "subtitle",
       testId: "device-col-encryptionStatus",
+      exportProjection: { projection: 'securityStatus', field: 'encryptionStatus' },
       exportValue: (row) => securityStatusOf(row)?.encryptionStatus ?? null,
       cell: (row) => {
         const status = securityStatusOf(row);
@@ -112,6 +114,7 @@ export function encryptionColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: "securityStatus.recoveryKeyEscrowed",
       card: "field",
       testId: "device-col-recoveryKeyEscrowed",
+      exportProjection: { projection: 'securityStatus', field: 'recoveryKeyEscrowed' },
       exportValue: (row) => {
         const status = securityStatusOf(row);
         return status ? String(status.recoveryKeyEscrowed) : null;
