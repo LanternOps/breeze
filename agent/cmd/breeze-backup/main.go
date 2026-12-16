@@ -93,7 +93,8 @@ type commandTracking struct {
 	// done is closed by the tracking cleanup once the command has fully
 	// unwound, so a targeted backup_stop can join the run instead of
 	// reporting "stopped" while VSS teardown or an upload is still in flight.
-	done map[string]chan struct{}
+	done      map[string]chan struct{}
+	seedStops map[chan struct{}]func()
 }
 
 func newActiveCommandCanceller() *activeCommandCanceller {
@@ -154,14 +155,26 @@ func (c *activeCommandCanceller) rebind(commandID string, ctx context.Context) {
 
 // cancel aborts one tracked command and returns whether it was tracked.
 func (c *activeCommandCanceller) cancel(commandID string) bool {
+	stopped, _ := c.stopCommand(commandID, false)
+	return stopped
+}
+
+// Select the stop action while holding the same lock used to register seed
+// publication. Invoke it outside the lock, as with ordinary cancellation.
+func (c *activeCommandCanceller) stopCommand(commandID string, checkpoint bool) (stopped, publishing bool) {
 	c.mu.Lock()
+	request := c.seedStops[c.done[commandID]]
 	cancel := c.cancels[commandID]
 	c.mu.Unlock()
+	if checkpoint && request != nil {
+		request()
+		return true, true
+	}
 	if cancel == nil {
-		return false
+		return false, false
 	}
 	cancel()
-	return true
+	return true, false
 }
 
 // waitDone blocks until commandID's cleanup has run or timeout elapses.
@@ -185,6 +198,12 @@ func (c *activeCommandCanceller) waitDone(commandID string, timeout time.Duratio
 }
 
 func (c *activeCommandCanceller) cancelAll() bool {
+	return c.stopAll(false)
+}
+
+// Only backup_stop can ask a seed to publish. Losing IPC still cancels
+// everything, including any checkpoint already being published.
+func (c *activeCommandCanceller) stopAll(checkpoint bool) bool {
 	c.mu.Lock()
 	if len(c.cancels) == 0 {
 		c.mu.Unlock()
@@ -192,7 +211,10 @@ func (c *activeCommandCanceller) cancelAll() bool {
 	}
 
 	cancels := make([]context.CancelFunc, 0, len(c.cancels))
-	for _, cancel := range c.cancels {
+	for id, cancel := range c.cancels {
+		if request := c.seedStops[c.done[id]]; checkpoint && request != nil {
+			cancel = request
+		}
 		cancels = append(cancels, cancel)
 	}
 	c.mu.Unlock()
@@ -874,7 +896,12 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 			// interrupted, and a stopped Hyper-V export can take minutes to
 			// stop its VMMS job and restart a crash-mode VM, so the join is
 			// bounded; "drained":false tells the caller the slot is still held.
-			stopped := commandCanceller.cancel(payload.JobID)
+			// The pause route sends reason "cancelled". The active slice
+			// determines stop semantics regardless of the reason string.
+			stopped, publishing := commandCanceller.stopCommand(payload.JobID, true)
+			if publishing {
+				return ok(`{"stopped":true,"drained":false}`)
+			}
 			drained := true
 			if stopped {
 				drained = commandCanceller.waitDone(payload.JobID, backupStopDrainTimeout)
@@ -956,7 +983,7 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 			// backup config still has runs to stop. Falling through to
 			// "backup not configured" made Stop a silent no-op for every
 			// policy-managed device.
-			return ok(fmt.Sprintf(`{"stopped":%t}`, commandCanceller.cancelAll()))
+			return ok(fmt.Sprintf(`{"stopped":%t}`, commandCanceller.stopAll(true)))
 		// D20b item B: mssql_backup/hyperv_backup/mssql_restore/hyperv_restore/
 		// mssql_verify used to fall straight through to the generic "backup not
 		// configured on this device" below whenever the helper had no
@@ -1052,7 +1079,7 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 	case "backup_list":
 		return marshalResult(backup.ListSnapshots(mgr.GetProvider()))
 	case "backup_stop":
-		cancelled := commandCanceller.cancelAll()
+		cancelled := commandCanceller.stopAll(true)
 		stopped := mgr.Stop()
 		return ok(fmt.Sprintf(`{"stopped":%t}`, stopped || cancelled))
 	case "backup_restore":

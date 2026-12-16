@@ -150,6 +150,7 @@ func endsRun(err error) bool {
 // loop did them. It touches nothing the coordinator owns: no manifest, key
 // claims, counters, journal or progress totals.
 type fileUploader struct {
+	seed           bool
 	provider       providers.BackupProvider
 	stagingDir     string
 	sourceLiveness sourceLivenessFn
@@ -224,6 +225,9 @@ func (u *fileUploader) upload(ctx context.Context, task fileUploadTask) fileUplo
 			return out
 		}
 		policy, reason := classifyUploadFailure(uploadErr, file.sourcePath)
+		if u.seed && seedSourceFailure(uploadErr, file.sourcePath) {
+			policy, reason = skipWithoutRetry, "unreadable"
+		}
 		if policy == skipWithoutRetry {
 			// The source is locked by a live process, already gone, or an
 			// unhydratable cloud placeholder. A retry cannot change that,

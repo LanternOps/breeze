@@ -45,16 +45,19 @@ type SeedOutstanding struct {
 type seedOutcomes struct{ Carried, Replaced, DroppedByFilter, DroppedDeleted int64 }
 
 type seedCheckpoint struct {
-	state       *os.Root
-	entries     *extsort.Sorter
-	roots       []string
-	liveRoots   map[string]string
-	pendingSeen map[string]struct{}
-	exclude     *excludeMatcher
-	outcomes    seedOutcomes
-	coverage    SeedCoverage
-	committed   int
-	stop        error
+	dispatch     *seedDispatch
+	crashes      *seedCrashes
+	closeCrashes func() error
+	state        *os.Root
+	entries      *extsort.Sorter
+	roots        []string
+	liveRoots    map[string]string
+	pendingSeen  map[string]struct{}
+	exclude      *excludeMatcher
+	outcomes     seedOutcomes
+	coverage     SeedCoverage
+	committed    int
+	stop         error
 }
 
 func newSeedCheckpoint(dir *extsort.Dir, budget int, roots, excludes []string) *seedCheckpoint {

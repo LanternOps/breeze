@@ -63,7 +63,7 @@ type Options struct {
 // StateFiles lists every path the owner must check with LstatRegularOrMissing
 // while holding the inventory lock in its TrustedStateDir.
 func StateFiles() []string {
-	return []string{"cursor", "cursor.tmp", "segments", "directories", "skipped"}
+	return []string{"cursor", "cursor.tmp", "segments", "directories", "skipped", "flight", "outstanding", "rate", "admission.tmp"}
 }
 
 type stream struct {

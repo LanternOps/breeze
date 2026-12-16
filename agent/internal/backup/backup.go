@@ -206,6 +206,7 @@ type BaseAttestation struct {
 // `bytesBackedUp`, `filesBackedUp`). Without tags Go emits PascalCase and the
 // server can't record snapshot id / size (total_size stays null).
 type BackupJob struct {
+	seedStopReason string
 	*SeedDecline
 	ID          string    `json:"id"`
 	StartedAt   time.Time `json:"startedAt"`
@@ -905,6 +906,23 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			return failRun(err)
 		}
 	}
+	var dispatch *seedDispatch
+	scanCtx := runCtx
+	finishEmptySlice := func(reason string) (*BackupJob, error) {
+		dispatch.reason = reason
+		job.Status, job.CompletedAt = jobStatusCompleted, dispatch.now().UTC()
+		return job, nil
+	}
+	if seed != nil && seed.SliceKind != "reconcile" {
+		var releaseDispatch func()
+		dispatch, releaseDispatch = startSeedDispatch(runCtx, seed, m.config.Provider)
+		defer releaseDispatch()
+		scanCtx = dispatch.work
+		defer func() { job.seedStopReason = dispatch.reason }()
+		if why := dispatch.minimum(); why != "" {
+			return finishEmptySlice(why)
+		}
+	}
 	// VSS: create shadow copy on Windows for application-consistent backup
 	var vssSession *vss.VSSSession
 	// vssFailed records that this run asked for VSS and did not get it, so
@@ -1181,13 +1199,22 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			stream.base.excluded = stream.seed.excluded
 		}
 		stream.seed.state = seedDir.config
+		stream.seed.dispatch = dispatch
+		defer func() {
+			if closeState := stream.seed.closeCrashes; closeState != nil {
+				runErr = errors.Join(runErr, closeState())
+			}
+		}()
 		stream.seed.coverage.SeriesID = seed.SeriesID
 		stream.seed.coverage.Ordinal = seed.Ordinal
 		var shadows map[string]string
 		if vssSession != nil {
 			shadows = vssSession.ShadowPaths
 		}
-		if err := m.inventorySeed(runCtx, seedDir, seed, excludes, shadows, progressFn, stream); err != nil {
+		if err := m.inventorySeed(dispatch.work, seedDir, seed, excludes, shadows, progressFn, stream); err != nil {
+			if runCtx.Err() == nil && dispatch.work.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, errBackupStopped)) {
+				return finishEmptySlice(dispatch.interrupted())
+			}
 			if runCtx.Err() != nil {
 				return stopBackupRun()
 			}
@@ -1219,7 +1246,10 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		if stream.source != nil {
 			reparseSkipped, scanErr = newReparseSkips(), stream.source(stream.walk)
 		} else {
-			reparseSkipped, scanErr = m.walkBackupFiles(runCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude, stream.walk, stream)
+			reparseSkipped, scanErr = m.walkBackupFiles(scanCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude, stream.walk, stream)
+		}
+		if dispatch != nil && runCtx.Err() == nil && scanCtx.Err() != nil && (scanErr == nil || errors.Is(scanErr, errBackupStopped)) {
+			return finishEmptySlice(dispatch.interrupted())
 		}
 		if scanErr != nil && !errors.Is(scanErr, errBackupStopped) {
 			return failRun(scanErr)
@@ -1230,13 +1260,16 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 				return failRun(err)
 			}
 			if err := stream.walk.drain(func(f backupFile) error {
-				if runCtx.Err() != nil {
+				if scanCtx.Err() != nil {
 					return errBackupStopped
 				}
 				stream.result.total++
 				stream.result.scanned += f.size
 				return nil
 			}); err != nil {
+				if dispatch != nil && runCtx.Err() == nil && errors.Is(err, errBackupStopped) {
+					return finishEmptySlice(dispatch.interrupted())
+				}
 				if errors.Is(err, errBackupStopped) {
 					return stopBackupRun()
 				}
@@ -1603,6 +1636,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		if snapshot != nil && !stream.spilled && !stream.result.index.spilled {
 			snapshot.Files = directFiles
 		}
+	}
+	if dispatch != nil && snapErr == nil && snapshot == nil && runCtx.Err() == nil {
+		return finishEmptySlice(dispatch.reason)
 	}
 	if errors.Is(snapErr, errBackupStopped) {
 		return stopBackupRun()
@@ -2131,8 +2167,24 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = dir.Close() }()
-	defer release()
+	// A seed upload outlives the inventory scan. Transfer the layout
+	// lock and pinned handle together until the slice has drained.
+	if cp := req.checkpoint; cp != nil && req.stateRoot != nil {
+		crashes, openErr := openSeedCrashes(dir)
+		if openErr != nil {
+			release()
+			return errors.Join(openErr, dir.Close())
+		}
+		cp.crashes = crashes
+		cp.closeCrashes = func() error {
+			closeErr := crashes.close()
+			release()
+			return errors.Join(closeErr, dir.Close())
+		}
+	} else {
+		defer func() { _ = dir.Close() }()
+		defer release()
+	}
 	for _, name := range seedinventory.StateFiles() {
 		if _, err := stateFileExists(dir, name); err != nil {
 			return err

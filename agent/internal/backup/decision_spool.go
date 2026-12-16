@@ -35,6 +35,7 @@ func (d *fileDecision) decide() {
 }
 
 type decisionSpool struct {
+	ranked                                   bool
 	beforePlan                               func() error
 	resumedCount                             int
 	resumedBytes                             int64
@@ -126,6 +127,12 @@ func (s *decisionSpool) each(ctx context.Context, visit func(uint64, fileDecisio
 	return s.sorted.Drain(func(b []byte) error {
 		if ctx.Err() != nil {
 			return errBackupStopped
+		}
+		if s.ranked {
+			if len(b) < 8 {
+				return errInvalidWalkRecord
+			}
+			b = b[8:]
 		}
 		d, err := decodeDecision(b)
 		if err != nil {

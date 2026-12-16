@@ -1013,7 +1013,7 @@ func (p *WriteProvider) uploadParts(ctx context.Context, file io.ReaderAt, key s
 	}
 	uploadID := created.UploadID
 	abort := func() {
-		abortCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), abortTimeout)
+		abortCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), providers.SeedAbortTimeout(ctx, abortTimeout))
 		defer cancel()
 		if err := p.call(abortCtx, "multipart:abort", map[string]any{"key": key, "uploadId": uploadID}, nil); err != nil {
 			slog.Warn("storage session: multipart abort failed; the control plane cleans it up", "error", err.Error())

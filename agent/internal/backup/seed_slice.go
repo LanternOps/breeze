@@ -205,6 +205,7 @@ func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *
 	}
 	// Coverage marks done records before visiting the pending ones.
 	// Slice selection and upload do not consume pending records yet.
+	// Spool their order for the file pass after the fidelity walk.
 	visit := func(seedinventory.Record) error { return nil }
 	if stream != nil && stream.seedVisit != nil {
 		visit = stream.seedVisit
@@ -212,6 +213,17 @@ func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *
 	var checkpoint *seedCheckpoint
 	if stream != nil {
 		checkpoint = stream.seed
+		if checkpoint != nil && checkpoint.dispatch != nil && stream.source == nil {
+			order := &seedOrder{labels: stream.workspace.New(joinSortBudget(stream.budget), walkLess)}
+			checkpoint.dispatch.order = order
+			observer := visit
+			visit = func(r seedinventory.Record) error {
+				if err := observer(r); err != nil {
+					return err
+				}
+				return order.visit(r)
+			}
+		}
 	}
 	return m.collectInventory(&inventoryRequest{checkpoint: checkpoint,
 		coverage: coverage, ctx: ctx, stateDir: state.config.Name(), stateRoot: state.config, layout: b.LayoutFingerprint, filter: b.FilterFingerprint, excludes: excludes, shadows: shadows,
