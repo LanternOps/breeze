@@ -84,6 +84,15 @@ function scopeAdmitsSite(scope: OrgAxisLiveSiteScopeV1, siteId: string): boolean
   return scope.kind === 'unrestricted' || scope.siteIds.includes(siteId);
 }
 
+/** `(org = X AND site in X's list)` branches over devices, one per organization scope. */
+function devicesInScopes(scopes: readonly OrgAxisLiveSiteScopeV1[]): SQL {
+  const branches = scopes.map((scope) => and(
+    eq(devices.orgId, scope.orgId),
+    scope.kind === 'restricted' ? inArray(devices.siteId, normalizeSiteIdList(scope.siteIds)) : undefined,
+  )!);
+  return branches.length === 1 ? branches[0]! : or(...branches)!;
+}
+
 function emptyMetricsData() {
   return {
     data: {
@@ -615,7 +624,6 @@ dataRoutes.get(
   zValidator('query', dataQuerySchema),
   async (c) => {
     const auth = c.get('auth');
-    const perms = c.get('permissions') as UserPermissions | undefined;
     const query = c.req.valid('query');
 
     const orgIds = await getOrgIdsForAuth(auth);
@@ -636,22 +644,57 @@ dataRoutes.get(
       deviceConditions.push(inArray(devices.orgId, orgIds));
     }
 
-    if (query.siteId) {
-      if (perms?.allowedSiteIds && !canAccessSite(perms, query.siteId)) {
+    // The caller's live site scope in each organization. Null is a system
+    // caller naming no organization, which is not limited.
+    let scopes: OrgAxisLiveSiteScopeV1[] | null = null;
+    const exactOrgId =
+      query.orgId ?? (auth.scope === 'organization' ? auth.orgId ?? undefined : undefined);
+
+    if (exactOrgId) {
+      const result = await resolveRequestReportAuthority(auth, exactOrgId, 'export');
+      if (result.ok) {
+        const { scope } = result.authority;
+        if (scope.kind === 'legacy_unscoped' || scope.kind === 'partner_wide') {
+          return c.json({ error: 'Access to this organization denied' }, 403);
+        }
+        scopes = [scope];
+      } else if (result.reason === 'empty_scope') {
+        scopes = [];
+      } else {
+        return c.json({ error: 'Access to this organization denied' }, 403);
+      }
+    } else if (auth.scope === 'partner') {
+      scopes = [];
+      for (const result of (await resolveRequestReportAuthorityMap(auth, orgIds ?? [], 'export')).values()) {
+        if (!result.ok) continue;
+        const { scope } = result.authority;
+        if (scope.kind === 'legacy_unscoped' || scope.kind === 'partner_wide') continue;
+        scopes.push(scope);
+      }
+    } else if (auth.scope === 'organization') {
+      // Organization token without an organization: nothing is authorized.
+      scopes = [];
+    }
+
+    if (scopes) {
+      if (query.siteId && !scopes.some((scope) => scopeAdmitsSite(scope, query.siteId!))) {
         return c.json({ error: 'Device not found or access denied' }, 403);
       }
-      deviceConditions.push(eq(devices.siteId, query.siteId));
-    } else if (perms?.allowedSiteIds) {
-      if (perms.allowedSiteIds.length === 0) {
+      scopes = scopes.filter((scope) => scope.kind === 'unrestricted' || scope.siteIds.length > 0);
+      if (scopes.length === 0) {
         return c.json(emptyMetricsData());
       }
-      deviceConditions.push(inArray(devices.siteId, perms.allowedSiteIds));
+      deviceConditions.push(devicesInScopes(scopes));
+    }
+
+    if (query.siteId) {
+      deviceConditions.push(eq(devices.siteId, query.siteId));
     }
 
     const deviceWhereCondition = deviceConditions.length > 0 ? and(...deviceConditions) : undefined;
 
     const orgDevices = await db
-      .select({ id: devices.id, orgId: devices.orgId, hostname: devices.hostname })
+      .select({ id: devices.id, orgId: devices.orgId, siteId: devices.siteId, hostname: devices.hostname })
       .from(devices)
       .where(deviceWhereCondition);
 
@@ -663,9 +706,13 @@ dataRoutes.get(
       });
     }
 
+    // With a site list in any organization, the sample reads keep to the sites
+    // of the devices just resolved: one list cannot say "every site" for one
+    // organization and "these sites" for another.
+    const siteLimited = query.siteId !== undefined || scopes?.some((s) => s.kind === 'restricted');
     const scope: TenantScope = {
       orgIds: [...new Set(orgDevices.map((d) => d.orgId))],
-      siteIds: query.siteId ? [query.siteId] : perms?.allowedSiteIds,
+      siteIds: siteLimited ? [...new Set(orgDevices.map((d) => d.siteId))] : undefined,
       deviceIds,
     };
     const range = reportRange(

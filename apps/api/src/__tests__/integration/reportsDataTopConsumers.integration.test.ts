@@ -11,9 +11,16 @@ import './setup';
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 
-import { deviceMetrics, organizationUsers } from '../../db/schema';
+import { deviceMetrics, organizationUsers, partnerUsers } from '../../db/schema';
 import { dataRoutes } from '../../routes/reports/data';
-import { createDevice, createIntegrationTestClient, createOrganization, createSite } from './db-utils';
+import {
+  createDevice,
+  createIntegrationTestClient,
+  createOrganization,
+  createRole,
+  createSite,
+  grantRolePermissions,
+} from './db-utils';
 import { getTestDb } from './setup';
 
 const MINUTE = 60_000;
@@ -156,5 +163,139 @@ describe('report top consumers (#14219)', () => {
     const restricted = await f.read();
     expect(restricted.topCpu.map((row) => row.hostname)).toEqual(['visible']);
     expect(restricted.averages.cpu).toBe(10);
+  });
+});
+
+/**
+ * The route reads the caller's site list per organization from the database.
+ * Every request here goes through the real token, permission and authority
+ * lookups.
+ */
+async function partnerFixture() {
+  const client = await createIntegrationTestClient(app, { scope: 'partner' });
+  const limitedOrg = client.env.organization.id;
+  const siteA = client.env.site.id;
+  const siteB = (await createSite({ orgId: limitedOrg })).id;
+  const openOrg = (await createOrganization({ partnerId: client.env.partner.id })).id;
+  const openSite = (await createSite({ orgId: openOrg })).id;
+  const deviceA = await createDevice({ orgId: limitedOrg, siteId: siteA, hostname: 'a' });
+  const deviceB = await createDevice({ orgId: limitedOrg, siteId: siteB, hostname: 'b' });
+  const deviceOpen = await createDevice({ orgId: openOrg, siteId: openSite, hostname: 'open' });
+  await getTestDb().insert(deviceMetrics).values([
+    sample(deviceA, limitedOrg, ago(MINUTE), 10),
+    sample(deviceB, limitedOrg, ago(MINUTE), 90),
+    sample(deviceOpen, openOrg, ago(MINUTE), 50),
+  ]);
+
+  /** Give the caller a membership in `limitedOrg`, limited to `siteIds`. */
+  const join = async (siteIds: string[] | null, granted = true) => {
+    const role = await createRole({ scope: 'organization', orgId: limitedOrg });
+    await grantRolePermissions(role.id, granted ? [{ resource: 'reports', action: 'export' }] : []);
+    await getTestDb().insert(organizationUsers).values({
+      userId: client.env.user.id, orgId: limitedOrg, roleId: role.id, siteIds,
+    });
+  };
+  const get = (query = '') => client.get(`/reports/data/metrics${query}`);
+  /** Hostnames in each list, highest first, plus the averages. */
+  const read = async (query = '') => {
+    const res = await get(query);
+    expect(res.status).toBe(200);
+    const { topCpu, topRam, topDisk, averages } = ((await res.json()) as MetricsBody).data;
+    const names = topCpu.map((row) => row.hostname);
+    for (const list of [topRam, topDisk]) expect(list.map((row) => row.hostname)).toEqual(names);
+    return { names, averages };
+  };
+  return { client, limitedOrg, openOrg, siteA, siteB, openSite, join, get, read };
+}
+
+const same = (percent: number) => ({ cpu: percent, ram: percent, disk: percent });
+
+describe('report metrics for a partner-scope caller (#14219)', () => {
+  it('covers every site of every organization without an organization membership', async () => {
+    const f = await partnerFixture();
+
+    expect(await f.read()).toEqual({ names: ['b', 'open', 'a'], averages: same(50) });
+    expect(await f.read(`?orgId=${f.limitedOrg}`)).toEqual({ names: ['b', 'a'], averages: same(50) });
+    expect(await f.read(`?siteId=${f.siteB}`)).toEqual({ names: ['b'], averages: same(90) });
+  });
+
+  it('covers every site when the organization membership has no site list', async () => {
+    const f = await partnerFixture();
+    await f.join(null);
+
+    expect((await f.read()).names).toEqual(['b', 'open', 'a']);
+    expect((await f.read(`?orgId=${f.limitedOrg}`)).names).toEqual(['b', 'a']);
+  });
+
+  it('keeps to the membership\'s sites when the request names that organization', async () => {
+    const f = await partnerFixture();
+    await f.join([f.siteA]);
+
+    expect(await f.read(`?orgId=${f.limitedOrg}`)).toEqual({ names: ['a'], averages: same(10) });
+  });
+
+  it('keeps to the membership\'s sites in that organization only, across organizations', async () => {
+    const f = await partnerFixture();
+    await f.join([f.siteA]);
+
+    expect(await f.read()).toEqual({ names: ['open', 'a'], averages: same(30) });
+  });
+
+  it('refuses a site outside the membership, and answers for one inside it', async () => {
+    const f = await partnerFixture();
+    await f.join([f.siteA]);
+
+    expect((await f.get(`?orgId=${f.limitedOrg}&siteId=${f.siteB}`)).status).toBe(403);
+    expect(await f.read(`?orgId=${f.limitedOrg}&siteId=${f.siteA}`)).toEqual({ names: ['a'], averages: same(10) });
+    expect(await f.read(`?siteId=${f.siteA}`)).toEqual({ names: ['a'], averages: same(10) });
+    // Another organization is unrestricted, so the site id itself is not refused
+    // for it; no device of that organization is in the site.
+    expect(await f.read(`?siteId=${f.siteB}`)).toEqual({ names: [], averages: same(0) });
+  });
+
+  it('answers empty for a membership with an empty site list, and leaves that organization out of the rest', async () => {
+    const f = await partnerFixture();
+    await f.join([]);
+
+    expect(await f.read(`?orgId=${f.limitedOrg}`)).toEqual({ names: [], averages: same(0) });
+    expect(await f.read()).toEqual({ names: ['open'], averages: same(50) });
+
+    // No organization left at all.
+    await getTestDb().update(partnerUsers).set({ orgAccess: 'selected', orgIds: [f.limitedOrg] });
+    expect(await f.read()).toEqual({ names: [], averages: same(0) });
+  });
+
+  it('leaves out an organization whose membership role does not grant report export', async () => {
+    const f = await partnerFixture();
+    await f.join([f.siteA], false);
+
+    expect((await f.get(`?orgId=${f.limitedOrg}`)).status).toBe(403);
+    expect((await f.read()).names).toEqual(['open']);
+  });
+});
+
+describe('report metrics for an organization-scope caller', () => {
+  it('follows the membership\'s site list: all sites, one site, none', async () => {
+    const f = await fixture();
+    const hiddenSite = (await createSite({ orgId: f.orgId })).id;
+    const visible = await f.device('visible');
+    const hidden = await f.device('hidden', hiddenSite);
+    await f.seed([sample(visible, f.orgId, ago(MINUTE), 10), sample(hidden, f.orgId, ago(MINUTE), 90)]);
+    const { clearPermissionCache } = await import('../../services/permissions');
+    const limitTo = async (siteIds: string[]) => {
+      await getTestDb().update(organizationUsers).set({ siteIds });
+      await clearPermissionCache(f.client.env.user.id);
+    };
+
+    const all = await f.read();
+    expect(all.topCpu.map((row) => row.hostname)).toEqual(['hidden', 'visible']);
+    expect(all.averages.cpu).toBe(50);
+
+    await limitTo([f.siteId]);
+    expect((await f.read(`?siteId=${f.siteId}`)).topCpu.map((row) => row.hostname)).toEqual(['visible']);
+    expect((await f.client.get(`/reports/data/metrics?siteId=${hiddenSite}`)).status).toBe(403);
+
+    await limitTo([]);
+    expect(await f.read()).toEqual({ averages: same(0), topCpu: [], topRam: [], topDisk: [] });
   });
 });

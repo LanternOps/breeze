@@ -2337,8 +2337,13 @@ describe('reports routes', () => {
       { deviceId: DEVICE_DENIED, hostname: 'denied-device', cpuPercent: 90, ramPercent: 80, diskPercent: 70, timestamp: new Date() }
     ];
 
+    const restrictedToAllowedSite = {
+      ok: true,
+      authority: { scope: { version: 1, kind: 'restricted', orgId: ORG_ID, siteIds: [SITE_ALLOWED] } }
+    };
+
     it('returns 403 when a site-restricted caller requests an out-of-scope siteId', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockMetricsQueries(deviceRows, metricRows);
 
       const res = await app.request(`/reports/data/metrics?siteId=${SITE_DENIED}`);
@@ -2347,7 +2352,7 @@ describe('reports routes', () => {
     });
 
     it('narrows metrics to devices in caller allowed sites', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockMetricsQueries(deviceRows, metricRows);
 
       const res = await app.request('/reports/data/metrics');
@@ -2356,6 +2361,24 @@ describe('reports routes', () => {
       const body = await res.json();
       expect(body.data.topCpu).toHaveLength(1);
       expect(body.data.topCpu[0].deviceId).toBe(DEVICE_ALLOWED);
+      expect(resolveRequestReportAuthority).toHaveBeenCalledWith(expect.anything(), ORG_ID, 'export');
+      // The sample read is limited to the site as well, not to the device ids alone.
+      const statement = JSON.stringify(vi.mocked(db.execute).mock.calls[0]![0]);
+      expect(statement).toContain(SITE_ALLOWED);
+      expect(statement).not.toContain(SITE_DENIED);
+    });
+
+    it('answers empty, with no query, for a caller with an empty site list', async () => {
+      siteScopeState.result = { ok: false, reason: 'empty_scope' };
+
+      const res = await app.request('/reports/data/metrics');
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        data: { averages: { cpu: 0, ram: 0, disk: 0 }, topCpu: [], topRam: [], topDisk: [] }
+      });
+      expect(db.select).not.toHaveBeenCalled();
+      expect(db.execute).not.toHaveBeenCalled();
     });
 
     it('does not narrow for an unrestricted caller', async () => {
