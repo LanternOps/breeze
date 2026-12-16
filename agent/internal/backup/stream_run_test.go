@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"math/rand"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -28,6 +29,11 @@ import (
 
 // Pin the public run outcome independently of the shared streaming orchestration.
 func TestBackupRunCharacterization(t *testing.T) {
+	for _, mode := range []string{"inmemory", ""} {
+		t.Run("pass_"+mode, func(t *testing.T) { t.Setenv("BREEZE_BACKUP_FILE_PASS", mode); characterizeBackup(t) })
+	}
+}
+func characterizeBackup(t *testing.T) {
 	defer SetUploadRetryDelaysForTest(0)()
 	defer setUploadConcurrencyForTest(1)()
 	type outcome struct {
@@ -215,6 +221,13 @@ func (*runStore) StoredObjectDigest(context.Context, string) (providers.UploadDi
 
 func (p *runStore) UploadWithDigest(ctx context.Context, local, key string) (providers.UploadDigest, error) {
 	if strings.Contains(key, "/bad.gz") {
+		if p.fail == "all" {
+			// With one worker the in-memory coordinator can admit the next
+			// upload before committing the prior failure. Let it finish that
+			// commit before this mock returns, so the next retry log cannot
+			// race the previous skip log. Compare the complete ordered logs.
+			synctest.Wait()
+		}
 		return providers.UploadDigest{}, os.ErrPermission
 	}
 	return p.parityStore.UploadWithDigest(ctx, local, key)
@@ -251,9 +264,17 @@ type runTrace struct {
 
 func traceRun(t *testing.T, roots []string, mode string, budget int, pair *resultPair) (out runTrace) {
 	t.Helper()
+	modeEnv := ""
+	if budget < 0 {
+		modeEnv = "inmemory"
+	}
+	t.Setenv("BREEZE_BACKUP_FILE_PASS", modeEnv)
 	stage := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {
 		p := &runStore{&parityPlanner{parityStore: &parityStore{mockProvider: newMockProvider()}}}
+		if mode == "all" {
+			p.fail = mode
+		}
 		config := BackupConfig{Provider: p, Paths: roots, AgentID: "device", StagingDir: stage, Excludes: []string{"*.tmp", "excluded", "journal"}}
 		m := NewBackupManager(config)
 		identity := journalIdentity(p, roots)
@@ -392,6 +413,16 @@ func traceRun(t *testing.T, roots []string, mode string, budget int, pair *resul
 		out.failure = fmt.Sprint(err)
 		scanLogs := 0
 		for line := range strings.SplitSeq(strings.TrimSpace(logs.String()), "\n") {
+			if strings.Contains(line, `"msg":"selected backup file pass"`) {
+				want := "streaming"
+				if budget < 0 {
+					want = "inmemory"
+				}
+				if !strings.Contains(line, `"pass":"`+want+`"`) {
+					t.Fatal(line)
+				}
+				continue
+			}
 			// Project only the oracle's full scan error into the streaming
 			// format. These fixtures have one line per collection error.
 			if budget < 0 && strings.Contains(line, `"msg":"backup file scan completed with errors"`) {
@@ -492,11 +523,13 @@ func TestStreamWholeRun(t *testing.T) {
 	}
 	check("many", append(slices.Repeat([]string{bad}, 500), one), "many", 4096, 4)
 	check("all", slices.Repeat([]string{bad}, 9), "all", 4096, 1)
-	missing := make([]string, 100000)
-	for i := range missing {
-		missing[i] = fmt.Sprintf("x%05d", i)
-	}
-	check("scan", append(missing, one), "scan", 4096, 1)
+	t.Run("large-scan", func(t *testing.T) {
+		missing := make([]string, 100000)
+		for i := range missing {
+			missing[i] = fmt.Sprintf("x%05d", i)
+		}
+		check("scan", append(missing, one), "scan", 4096, 1)
+	})
 	check("repeat", []string{one}, "repeat", 4096, 1)
 	other := "second"
 	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
@@ -520,7 +553,8 @@ func TestStreamWholeRun(t *testing.T) {
 }
 
 func runStreamingBackup(ctx context.Context, m *BackupManager, excludes []string, budget int, consume func(*BackupJob, error, ResultFileIndex)) (*BackupJob, error) {
-	return m.runWithPass(ctx, excludes, &streamRun{budget: budget, open: openSpoolingJournal, emit: createStreamingSnapshot, consume: consume})
+	ctx = context.WithValue(ctx, spillBudgetKey{}, budget)
+	return m.RunBackupContext(WithResultConsumer(ctx, consume), excludes)
 }
 
 // Enumerate each sort write and preflight in a successful run, then fail
@@ -569,13 +603,19 @@ func testStreamingRunCleanup(t *testing.T, output *json.Encoder) {
 					p.downloadErr = errors.New("disk_full: manifest staging needs 42 bytes, 0 bytes free")
 				}
 				var run string
+				preflight := true
+				early := false
 				fileSpoolFreeSpace = func(dir string) (uint64, uint64, error) {
 					if dir != os.TempDir() {
 						run = dir
 					}
 					checks++
 					if checks == fail {
+						early = preflight
 						return 0, 1 << 34, nil
+					}
+					if dir == os.TempDir() {
+						preflight = false
 					}
 					if checks == 1 && fail == -1 {
 						panic("opening")
@@ -604,7 +644,9 @@ func testStreamingRunCleanup(t *testing.T, output *json.Encoder) {
 					}()
 				}
 				var command string
+				var fellBack bool
 				job, err := runStreamingBackup(ctx, m, nil, 1, func(j *BackupJob, runErr error, index ResultFileIndex) {
+					fellBack = index == nil
 					if fail == -3 {
 						panic("consuming")
 					}
@@ -616,7 +658,27 @@ func testStreamingRunCleanup(t *testing.T, output *json.Encoder) {
 					}
 				})
 				switch {
-				case fail > 0 || fail == -4:
+				case fail == -4:
+					// The same persistent fault also hits the in-memory resume
+					// check, which must refuse to guess whether we published.
+					t.Setenv("BREEZE_BACKUP_FILE_PASS", "inmemory")
+					oracle, want := m.RunBackupContext(ctx, nil)
+					if !fellBack || want == nil || oracle.Status != jobStatusFailed || job.Status != oracle.Status || fmt.Sprint(err) != want.Error() || command != want.Error() {
+						t.Fatalf("probe %d: fallback=%v, got %v, want %v", fail, fellBack, err, want)
+					}
+					if _, err := readJournal(filepath.Join(stage, journalFileName(identity))); err != nil {
+						t.Fatal(err)
+					}
+					for _, put := range p.puts {
+						if strings.HasSuffix(put.Key, "/manifest.json") {
+							t.Fatal("published on resume failure")
+						}
+					}
+				case early:
+					if err != nil || job.Snapshot == nil || len(job.Snapshot.Files) == 0 {
+						t.Fatalf("probe %d: expected pre-walk fallback: %v", fail, err)
+					}
+				case fail > 0:
 					if !errors.Is(err, extsort.ErrDiskFull) || !strings.HasPrefix(err.Error(), "disk_full: ") || command != err.Error() || job.Status != jobStatusFailed {
 						t.Fatalf("probe %d: %v command %q", fail, err, command)
 					}
@@ -794,7 +856,10 @@ func TestStreamWorkspaceFallback(t *testing.T) {
 					delivered++
 				}
 			})
-			if err != nil || delivered != 1 || job.Status != jobStatusCompleted || strings.Count(logs.String(), "using in-memory backup pass") != 1 || !strings.Contains(logs.String(), `"reason":`) {
+			if reason == "unavailable" && strings.Count(logs.String(), "no secure checkpoint journal directory available, proceeding without resume support") != 1 {
+				t.Fatal(logs.String())
+			}
+			if err != nil || delivered != 1 || job.Status != jobStatusCompleted || strings.Count(logs.String(), "using in-memory backup pass") != 1 || !strings.Contains(logs.String(), `"reason":`) || !strings.Contains(logs.String(), `"bytesShort":null`) {
 				t.Fatalf("job=%+v, err=%v, delivered=%d logs=%s", job, err, delivered, logs.String())
 			}
 		})
@@ -802,18 +867,23 @@ func TestStreamWorkspaceFallback(t *testing.T) {
 }
 
 func TestStreamTempPreflight(t *testing.T) {
+	forceSplitVolumes(t)
 	old := fileSpoolFreeSpace
 	defer func() { fileSpoolFreeSpace = old }()
 	fileSpoolFreeSpace = func(dir string) (uint64, uint64, error) {
 		if dir == os.TempDir() {
-			return 1<<30 + 600, 1 << 34, nil
+			return (1<<34)/50 + 599, 1 << 34, nil
 		}
 		return 1 << 34, 1 << 34, nil
 	}
-	m := NewBackupManager(BackupConfig{Provider: newMockProvider(), Paths: []string{""}, StagingDir: t.TempDir()})
+	m := NewBackupManager(BackupConfig{Provider: newMockProvider(), Paths: []string{createTempFile(t, t.TempDir(), "a", "a")}, StagingDir: t.TempDir()})
+	var logs bytes.Buffer
+	oldLog := log
+	defer func() { log = oldLog }()
+	log = slog.New(slog.NewJSONHandler(&logs, nil))
 	job, err := runStreamingBackup(t.Context(), m, nil, 1, func(*BackupJob, error, ResultFileIndex) {})
-	if !errors.Is(err, extsort.ErrDiskFull) || job.Status != jobStatusFailed || !strings.Contains(err.Error(), os.TempDir()+" needs 600 bytes") {
-		t.Fatalf("expected temp reserve failure before empty-path scan, got %v", err)
+	if err != nil || job.Status != jobStatusCompleted || len(job.Snapshot.Files) != 1 || !strings.Contains(logs.String(), "1 bytes short") || !strings.Contains(logs.String(), `"bytesShort":1`) || strings.Contains(logs.String(), "next run resumes") {
+		t.Fatalf("expected fallback on temp shortfall: %v %s", err, logs.String())
 	}
 }
 
@@ -878,10 +948,223 @@ func TestStreamFallbackDecision(t *testing.T) {
 		{nil, false}, {errors.New("no trusted backup journal location"), true},
 		{os.ErrPermission, true}, {ErrLockBusy, true}, {extsort.ErrLockBusy, true},
 		{fmt.Errorf("wipe limit: %w", os.ErrPermission), true},
-		{extsort.ErrDiskFull, false}, {errors.Join(ErrLockBusy, extsort.ErrDiskFull), false},
+		{baseStagingError{extsort.ErrDiskFull}, true}, {context.Canceled, false}, {context.DeadlineExceeded, false}, {extsort.ErrDiskFull, true}, {errors.Join(ErrLockBusy, extsort.ErrDiskFull), true},
 	} {
 		if got := fallbackOnWorkspaceError(tc.reason); got != tc.fallback {
 			t.Errorf("%v: fallback=%v", tc.reason, got)
 		}
+	}
+}
+
+func TestFilePassReserve(t *testing.T) {
+	for _, tc := range []struct {
+		free, total uint64
+		fits        bool
+	}{
+		{79 << 30, 4 << 40, true}, {1<<30 + 100, 4 << 40, true}, {1<<30 + 99, 4 << 40, false},
+		{2100, 100000, true}, {2099, 100000, false},
+	} {
+		s, err := openFileSpool(t.TempDir(), 100, func(string) (uint64, uint64, error) { return tc.free, tc.total, nil })
+		if s != nil {
+			closeDecisionTest(t, s)
+		}
+		if (err == nil) != tc.fits {
+			t.Errorf("%+v: %v", tc, err)
+		}
+	}
+}
+
+func TestProductionFilePass(t *testing.T) {
+	for _, mode := range []string{"", "inmemory", "other"} {
+		t.Run("mode_"+mode, func(t *testing.T) {
+			t.Setenv("BREEZE_BACKUP_FILE_PASS", mode)
+			var logs bytes.Buffer
+			old := log
+			defer func() { log = old }()
+			log = slog.New(slog.NewJSONHandler(&logs, nil))
+			m := NewBackupManager(BackupConfig{Provider: newMockProvider(), StagingDir: t.TempDir(), Paths: []string{createTempFile(t, t.TempDir(), "file", "data")}})
+			if _, err := m.RunBackupContext(t.Context(), nil); err != nil {
+				t.Fatal(err)
+			}
+			pass := "streaming"
+			if mode == "inmemory" {
+				pass = mode
+			}
+			if strings.Count(logs.String(), `"msg":"selected backup file pass"`) != 1 || !strings.Contains(logs.String(), `"pass":"`+pass+`","reason":`) {
+				t.Fatal(logs.String())
+			}
+		})
+	}
+}
+
+type interruptFilePass struct {
+	*mockProvider
+	cancel context.CancelFunc
+}
+
+func (p *interruptFilePass) Upload(local, key string) error {
+	if p.cancel != nil && !isManifestPath(key) && len(p.uploadCalls) == 1 {
+		p.cancel()
+		return context.Canceled
+	}
+	return p.mockProvider.Upload(local, key)
+}
+
+func TestFilePassInteroperability(t *testing.T) {
+	defer setUploadConcurrencyForTest(1)()
+	defer SetUploadRetryDelaysForTest(0)()
+	for _, first := range []string{"", "inmemory"} {
+		second := "inmemory"
+		if first != "" {
+			second = ""
+		}
+		for _, phase := range []string{"incremental", "walk", "join", "emission"} {
+			if first != "" && (phase == "walk" || phase == "join") {
+				continue
+			}
+			t.Run("from_"+first+"_"+phase, func(t *testing.T) {
+				t.Setenv("BREEZE_BACKUP_FILE_PASS", first)
+				stage, dir := t.TempDir(), t.TempDir()
+				for i := range 8 {
+					settledFile(t, dir, fmt.Sprint(i), "data")
+				}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				p := &interruptFilePass{mockProvider: newMockProvider()}
+				if phase == "emission" {
+					p.cancel = cancel
+				}
+				cfg := BackupConfig{Paths: []string{dir}, AgentID: "device", Provider: p, StagingDir: stage}
+				old := fileSpoolFreeSpace
+				defer func() { fileSpoolFreeSpace = old }()
+				var run string
+				projections, writes := 0, 0
+				fileSpoolFreeSpace = func(path string) (uint64, uint64, error) {
+					if path == os.TempDir() {
+						projections++
+						writes = 0
+					} else {
+						if run == "" {
+							run = path
+						}
+						writes++
+						if writes == 3 && (phase == "walk" && projections == 1 || phase == "join" && projections == 2) {
+							cancel()
+						}
+					}
+					return 1 << 34, 1 << 34, nil
+				}
+				job, err := NewBackupManager(cfg).RunBackupContext(context.WithValue(ctx, spillBudgetKey{}, 1), nil)
+				if first == "" {
+					if _, statErr := os.Stat(run); run == "" || !errors.Is(statErr, os.ErrNotExist) {
+						t.Fatalf("workspace %q: %v", run, statErr)
+					}
+				}
+				fileSpoolFreeSpace = old
+				p.cancel = nil
+				var id string
+				if phase == "incremental" {
+					if err != nil || job.FilesBackedUp != 8 {
+						t.Fatalf("base: %+v %v", job, err)
+					}
+					id = job.Snapshot.ID
+				} else {
+					if ctx.Err() == nil || err == nil || countManifestUploads(p.mockProvider) != 0 {
+						t.Fatalf("cancel: %+v %v", job, err)
+					}
+					j, e := readJournal(filepath.Join(stage, journalFileName(journalIdentity(p, cfg.Paths))))
+					if e != nil {
+						t.Fatal(e)
+					}
+					id = j.header.SnapshotID
+					if phase == "emission" && len(j.entries) == 0 {
+						t.Fatal("no checkpointed upload")
+					}
+				}
+				before := len(p.uploadCalls)
+				t.Setenv("BREEZE_BACKUP_FILE_PASS", second)
+				next, err := NewBackupManager(cfg).RunBackupContext(t.Context(), nil)
+				if err != nil || next.FilesBackedUp != 8 {
+					t.Fatalf("resume: %+v %v", next, err)
+				}
+				if phase == "incremental" {
+					if next.ReferencedFiles != 8 || next.Snapshot.ID == id || len(p.uploadCalls) != before+1 {
+						t.Fatalf("base not reused: %+v", next)
+					}
+				} else if next.Snapshot.ID != id || len(p.uploadCalls) != 9 {
+					t.Fatalf("journal not reused: %s -> %s, puts %d", id, next.Snapshot.ID, len(p.uploadCalls))
+				}
+			})
+		}
+	}
+}
+
+func TestConcurrentFilePassHelpers(t *testing.T) {
+	const key = "BREEZE_TEST_FILE_PASS_PARENT"
+	t.Setenv("BREEZE_BACKUP_FILE_PASS", "")
+	parent := os.Getenv(key)
+	stage := filepath.Dir(filepath.Dir(parent))
+	if parent == "" {
+		stage = t.TempDir()
+	}
+	old := fileSpoolFreeSpace
+	defer func() { fileSpoolFreeSpace = old }()
+	var run string
+	fileSpoolFreeSpace = func(dir string) (uint64, uint64, error) {
+		if run == "" {
+			run = dir
+			if parent == "" {
+				cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestConcurrentFilePassHelpers$")
+				cmd.Env = append(os.Environ(), key+"="+run)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("%v: %s", err, out)
+				}
+			} else if run == parent || filepath.Dir(parent) != filepath.Dir(run) {
+				t.Fatalf("slots %q and %q", parent, run)
+			}
+			if _, err := os.Stat(run); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return 1 << 34, 1 << 34, nil
+	}
+	m := NewBackupManager(BackupConfig{Paths: []string{createTempFile(t, t.TempDir(), "file", "data")}, StagingDir: stage, Provider: newMockProvider()})
+	if job, err := m.RunBackupContext(t.Context(), nil); err != nil || job.FilesBackedUp != 1 || run == "" {
+		t.Fatalf("job %+v %v", job, err)
+	}
+	if _, err := os.Stat(run); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("workspace survived: %v", err)
+	}
+}
+
+func TestDirectFilePassRawPath(t *testing.T) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		t.Skip("requires raw Unix filenames")
+	}
+	path := settledFile(t, t.TempDir(), "raw\xff", "data")
+	for _, mode := range []string{"inmemory", ""} {
+		t.Setenv("BREEZE_BACKUP_FILE_PASS", mode)
+		job, err := NewBackupManager(BackupConfig{Provider: newMockProvider(), Paths: []string{path}, StagingDir: t.TempDir()}).RunBackupContext(t.Context(), nil)
+		if err != nil || len(job.Snapshot.Files) != 1 || job.Snapshot.Files[0].SourcePath != path {
+			t.Fatalf("raw path lost: %+v %v", job, err)
+		}
+	}
+}
+
+// A shadow walk can carry raw bytes even on a host whose temp volume
+// cannot create a directory entry with that spelling.
+func TestDirectFilePassOriginalPath(t *testing.T) {
+	src := settledFile(t, t.TempDir(), "live", "data")
+	info, err := os.Stat(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := NewBackupManager(BackupConfig{Provider: newMockProvider(), Paths: []string{src}, StagingDir: t.TempDir()})
+	run := &streamRun{source: func(w *walkSink) error {
+		return w.add(backupFile{sourcePath: src, originalPath: "raw\xff", snapshotPath: "a", size: 4, modTime: info.ModTime()})
+	}}
+	job, err := m.runWithPass(t.Context(), nil, run)
+	if err != nil || len(job.Snapshot.Files) != 1 || job.Snapshot.Files[0].OriginalPath != "raw\xff" {
+		t.Fatalf("raw path lost: %+v %v", job, err)
 	}
 }
