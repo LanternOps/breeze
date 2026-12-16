@@ -8,6 +8,7 @@
 // every consuming surface shares one fetch instead of each re-requesting.
 import { create } from 'zustand';
 import { fetchWithAuth } from './auth';
+import { registerLogoutHook } from './logoutHooks';
 
 export interface CustomFieldDefinition {
   id: string;
@@ -155,3 +156,40 @@ void import('./orgStore')
   .catch((err) => {
     console.error('Failed to subscribe custom field definitions to org scope changes:', err);
   });
+
+// Both caches belong to the signed-in user, not only to the organization
+// scope: sign-out does not reload the page or reset the organization store,
+// so the next user of the same partner can sign in with the switcher where the
+// previous user left it. Any change of signed-in user (sign-out, an expired
+// session, another user signing in) drops both caches and discards reads in
+// flight; the next user's surfaces read again.
+function dropForSignedInUserChange(): void {
+  scopeGeneration += 1;
+  orgReadsGeneration += 1;
+  useCustomFieldDefinitionsStore.setState({ definitions: [], status: 'idle', byOrg: {} });
+}
+
+// Sign-out runs the logout hooks synchronously, before local storage is
+// cleared; this does not depend on the subscription below having attached.
+registerLogoutHook(dropForSignedInUserChange);
+
+// The auth identity covers the paths that do not run the logout hooks (an
+// expired session) and a different user signing in over a session. Imported
+// lazily, as orgStore is above. A test that mocks ./auth without the auth
+// store simply has no identity to follow.
+void import('./auth')
+  .then((auth) => {
+    if (!Object.keys(auth).includes('useAuthStore')) return;
+    const { useAuthStore } = auth;
+    let signedInUserId = useAuthStore.getState().user?.id ?? null;
+    useAuthStore.subscribe((state) => {
+      const next = state.user?.id ?? null;
+      if (next === signedInUserId) return;
+      signedInUserId = next;
+      dropForSignedInUserChange();
+    });
+  })
+  .catch((err) => {
+    console.error('Failed to subscribe custom field definitions to the signed-in user:', err);
+  });
+
