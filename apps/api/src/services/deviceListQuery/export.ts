@@ -305,24 +305,25 @@ function choiceLabel(definition: CustomFieldExportDefinition, value: string): st
  * partner's partner-wide one. Never another partner's: a system-scope caller
  * reads every partner's definitions, and two partners may use one key.
  */
-function definitionFor(orgId: string, key: string, ctx: ExportCellContext): CustomFieldExportDefinition | undefined {
-  const matching = ctx.definitions?.filter((d) => d.fieldKey === key) ?? [];
-  const partnerId = ctx.partnerByOrg?.get(orgId);
-  return matching.find((d) => d.orgId === orgId)
-    ?? (partnerId === undefined ? undefined : matching.find((d) => d.partnerId === partnerId));
+type DefinitionFor = (orgId: string, key: string) => CustomFieldExportDefinition | undefined;
+
+/** Indexed once per file: the cells ask for every row. */
+function definitionLookup(ctx: ExportCellContext): DefinitionFor {
+  const byOwner = new Map(ctx.definitions?.map((d) => [`${d.orgId ?? d.partnerId}:${d.fieldKey}`, d]));
+  return (orgId, key) => byOwner.get(`${orgId}:${key}`) ?? byOwner.get(`${ctx.partnerByOrg?.get(orgId)}:${key}`);
 }
 
 /**
  * A custom-field cell as the list shows it: booleans Yes/No, a dropdown's
  * choice label (the stored value with no definition), blank with no value.
  */
-function customFieldCell(row: DeviceSummary, column: CustomExportColumn, ctx: ExportCellContext): Cell {
+function customFieldCell(row: DeviceSummary, column: CustomExportColumn, definitionFor: DefinitionFor): Cell {
   const key = customKeyOf(column);
   const value = row.customFields?.[key];
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (typeof value === 'number') return value;
   if (typeof value !== 'string') return null;
-  const definition = definitionFor(row.orgId, key, ctx);
+  const definition = definitionFor(row.orgId, key);
   return definition?.type === 'dropdown' ? choiceLabel(definition, value) : value;
 }
 
@@ -332,10 +333,10 @@ function customFieldCell(row: DeviceSummary, column: CustomExportColumn, ctx: Ex
  * field key. With none that applies (an empty file), every definition the
  * caller can read is asked instead.
  */
-function columnHeader(column: ExportColumn, rows: readonly DeviceSummary[], ctx: ExportCellContext): string {
+function columnHeader(column: ExportColumn, orgIds: readonly string[], ctx: ExportCellContext, definitionFor: DefinitionFor): string {
   if (!isCustomColumn(column)) return deviceListExportHeader(column);
   const key = customKeyOf(column);
-  const applied = [...new Set(rows.map((row) => row.orgId))].flatMap((orgId) => definitionFor(orgId, key, ctx) ?? []);
+  const applied = orgIds.flatMap((orgId) => definitionFor(orgId, key) ?? []);
   const asked = applied.length > 0 ? applied : ctx.definitions?.filter((d) => d.fieldKey === key) ?? [];
   const names = new Set(asked.map((d) => d.name));
   return names.size === 1 ? [...names][0]! : key;
@@ -415,11 +416,13 @@ export function devicesToCsv(
   ctx: ExportCellContext = {},
   projectionColumns: readonly ExportProjectionColumn[] = [],
 ): string {
+  const definitionFor = definitionLookup(ctx);
+  const orgIds = [...new Set(rows.map((row) => row.orgId))];
   return [
-    csvRow([...columns.map((column) => columnHeader(column, rows, ctx)), ...projectionColumns.map((column) => column.header)]),
+    csvRow([...columns.map((column) => columnHeader(column, orgIds, ctx, definitionFor)), ...projectionColumns.map((column) => column.header)]),
     ...rows.map((row) =>
       csvRow([
-        ...columns.map((column) => (isCustomColumn(column) ? customFieldCell(row, column, ctx) : COLUMN_VALUE[column](row, ctx))),
+        ...columns.map((column) => (isCustomColumn(column) ? customFieldCell(row, column, definitionFor) : COLUMN_VALUE[column](row, ctx))),
         ...projectionColumns.map((column) => projectionValue(row, column)),
       ])),
   ].join('\n');
