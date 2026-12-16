@@ -65,10 +65,19 @@ describe('managementPosture projection args', () => {
 });
 
 describe('managementPosture projection SQL', () => {
-  it('reads only the outer device row: no FROM in the lateral or any filter leaf', () => {
+  it('reads only the outer device row: no FROM in the lateral, no table in the shared filter read', () => {
     const lateral = render(managementPostureProjection.lateral(args)).sql;
     expect(lateral).toMatch(new RegExp(`^LEFT JOIN LATERAL \\(\\s*SELECT .* AS entry, .* AS scanned_at\\s*\\) ${MANAGEMENT_POSTURE_PROJECTION_ALIAS} ON true$`, 's'));
     expect(lateral).not.toMatch(/\bFROM\b/);
+    const { filterReads } = compileDeviceListProjections([{ name: 'managementPosture', args }]);
+    expect([...filterReads.keys()].sort()).toEqual(['managementPosture.detected', 'managementPosture.scannedAt']);
+    expect(new Set(filterReads.values()).size).toBe(1);
+    const read = render([...filterReads.values()][0]!).sql;
+    expect(read).toMatch(/OFFSET 0\s*\) list_filter_management_posture ON true$/);
+    // The stored scan is named once, below two levels the planner keeps apart, and no table is read.
+    expect(read.match(/management_posture"/g)).toHaveLength(1);
+    expect(read).toContain(`FROM (SELECT "devices"."management_posture" || '{}'::jsonb AS posture OFFSET 0) stored`);
+    expect(read.match(/\bFROM\b/g)).toHaveLength(1);
     for (const leaf of [
       detected.compile('equals', true, args), detected.compile('notEquals', true, args),
       scannedAt.compile('withinLast', { amount: 7, unit: 'days' }, args), scannedAt.compile('isNull', undefined, args),
@@ -76,7 +85,8 @@ describe('managementPosture projection SQL', () => {
       const out = render(leaf).sql;
       expect(out).not.toMatch(/\bFROM\b/);
       expect(out).not.toContain(MANAGEMENT_POSTURE_PROJECTION_ALIAS);
-      expect(out).toContain('"devices"."management_posture"');
+      expect(out).not.toMatch(/"devices"|jsonb/);
+      expect(out).toMatch(/^\(list_filter_management_posture\.(entry|scanned_at) /);
     }
   });
 
@@ -130,8 +140,9 @@ describe('managementPosture projection SQL', () => {
   });
 
   it('an unparseable collectedAt reads as never scanned, never as an error', () => {
-    const out = render(scannedAt.compile('isNull', undefined, args)).sql;
-    expect(out).toContain(`pg_input_is_valid(("devices"."management_posture"->>'collectedAt'), 'timestamptz')`);
+    expect(render(managementPostureProjection.filterRead!(args)).sql).toContain(`pg_input_is_valid((stored.posture->>'collectedAt'), 'timestamptz')`);
+    expect(render(managementPostureProjection.lateral(args)).sql)
+      .toContain(`pg_input_is_valid(("devices"."management_posture"->>'collectedAt'), 'timestamptz')`);
     for (const value of ['2026-12-01', '2026-12-01T10:00:00Z', '2026-12-01T10:00:00.250+02:00']) {
       expect(() => scannedAt.compile('before', value, args), value).not.toThrow();
     }
