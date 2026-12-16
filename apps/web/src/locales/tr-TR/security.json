@@ -417,6 +417,7 @@
   "securityPasswordPolicyPage": {
     "adminAccts": "Yönetici Hesapları",
     "commonFailures": "Yaygın Arızalar",
+    "commonFailuresScope": "Kapsamdaki her cihazı sayar; güvenlik raporu göndermemiş cihazlar da dahildir.",
     "compliance": "Uyumluluk",
     "compliant": "Uyumlu",
     "current": "Güncel",

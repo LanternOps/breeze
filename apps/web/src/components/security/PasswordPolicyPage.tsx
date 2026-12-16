@@ -257,7 +257,11 @@ export default function PasswordPolicyPage() {
 
       {commonFailures.length > 0 && (
         <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="password-common-failures">
-          <p className="text-sm font-semibold mb-3">{t("securityPasswordPolicyPage.commonFailures")}</p>
+          <p className="text-sm font-semibold">{t("securityPasswordPolicyPage.commonFailures")}</p>
+          {/* The endpoint's counts (#13852): unlike the tiles, they include devices with no report. */}
+          <p className="mb-3 text-xs text-muted-foreground" data-testid="password-common-failures-scope">
+            {t("securityPasswordPolicyPage.commonFailuresScope")}
+          </p>
           <div className="space-y-2">
             {commonFailures.map((f) => (
               <div key={f.rule} className="flex items-center justify-between text-sm">

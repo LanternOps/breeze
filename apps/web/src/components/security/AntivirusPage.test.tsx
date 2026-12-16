@@ -44,7 +44,7 @@ const ROWS = () => [
 const TILES = { total: 12, protected: 5, offline: 2, atRisk: 1, unprotected: 1, notReported: 3 };
 const PROVIDERS = { 'provider:windows_defender': 7, 'provider:sophos': 2 };
 
-type Answer = (url: string, body: unknown) => Response | undefined;
+type Answer = (url: string, body: unknown) => Response | Promise<Response> | undefined;
 
 function serve(opts: { rows?: DeviceSummary[]; list?: Response; other?: Answer; counts?: Record<string, number> } = {}) {
   const rows = opts.rows ?? ROWS();
@@ -209,8 +209,23 @@ describe('AntivirusPage summary tiles (#13852)', () => {
   });
 
   it('counts each provider over the list\'s devices, in requests of at most 8, one after another', async () => {
-    const server = serve();
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let providerRequestsSeen = 0;
+    const server = serve({
+      other: (url, body) => {
+        if (url !== COUNTS_URL || !(body as { counts: Array<{ key: string }> }).counts[0]!.key.startsWith('provider')) return undefined;
+        providerRequestsSeen += 1;
+        if (providerRequestsSeen > 1) return undefined;
+        // Hold the first provider request: the next one must wait for it.
+        return held.then(() => countsAnswer(PROVIDERS)(url, body)!);
+      },
+    });
     render(<AntivirusPage />);
+    await waitFor(() => expect(providerRequestsSeen).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(providerRequestsSeen).toBe(1);
+    await act(async () => release());
     expect(await screen.findByTestId('antivirus-provider-count-windows_defender')).toHaveTextContent(/^Microsoft Defender7$/);
     expect(screen.getByTestId('antivirus-provider-count-sophos')).toHaveTextContent('2');
     // A provider with no device is not drawn.

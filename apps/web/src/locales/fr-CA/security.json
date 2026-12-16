@@ -417,6 +417,7 @@
   "securityPasswordPolicyPage": {
     "adminAccts": "Comptes administratifs",
     "commonFailures": "Défaillances courantes",
+    "commonFailuresScope": "Compte chaque appareil de la portée, y compris ceux qui n'ont pas envoyé de rapport de sécurité.",
     "compliance": "Conformité",
     "compliant": "Conforme",
     "current": "Actuel",

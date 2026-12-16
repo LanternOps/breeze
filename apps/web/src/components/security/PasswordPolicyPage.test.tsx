@@ -126,6 +126,8 @@ describe('PasswordPolicyPage on the shared device list', () => {
     // Compliance is over the devices that report: 6 of 8.
     expect(screen.getByTestId('password-stat-compliance')).toHaveTextContent('75%');
     expect(screen.getByTestId('password-common-failures')).toHaveTextContent('Minimum length');
+    // The panel says it counts devices with no report too, unlike the tiles beside it.
+    expect(screen.getByTestId('password-common-failures-scope')).toHaveTextContent('including devices that have not sent a security report');
     expect(server.calls.filter((c) => c.url.startsWith('/security/password-policy')).map((c) => c.url))
       .toEqual(['/security/password-policy?limit=1']);
     const [request, ...more] = countsCalls(server);
