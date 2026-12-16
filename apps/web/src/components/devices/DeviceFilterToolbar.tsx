@@ -1,3 +1,4 @@
+import { NO_VALUE_OPERATORS } from "./filterMigration";
 // DeviceFilterToolbar — the single, unified filter surface for the Devices
 // page, in the chip-centric model. EVERY structured filter is an editable chip
 // living in one server-resolved FilterConditionGroup; the only standing inline
@@ -82,6 +83,8 @@ export interface QuickFilter {
  * and applying it would filter on nothing (#14049).
  */
 export function conditionHasValue(cond: FilterCondition): boolean {
+  // An operator that takes no value says everything it needs to (#14308).
+  if (NO_VALUE_OPERATORS.includes(cond.operator)) return true;
   const { value } = cond;
   if (typeof value === "string") return value.trim().length > 0;
   if (Array.isArray(value)) return value.length > 0;

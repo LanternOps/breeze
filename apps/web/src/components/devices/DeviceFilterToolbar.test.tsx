@@ -207,6 +207,18 @@ describe('DeviceFilterToolbar — adding a filter field (#14049)', () => {
     expect(screen.queryByTestId('filter-chip-lastUser')).toBeNull();
   });
 
+  it.each(['isNull', 'isNotNull'])('applies the value-less operator %s from Add filter (#14308)', (operator) => {
+    const onChange = renderToolbar();
+    pick('lastUser');
+    fireEvent.change(screen.getByRole('dialog').querySelector('select')!, { target: { value: operator } });
+    fireEvent.click(screen.getByTestId('filter-chip-apply'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0]![0]).toEqual({
+      operator: 'AND',
+      conditions: [expect.objectContaining({ field: 'lastUser', operator })],
+    });
+  });
+
   it('leaves out the fields the list names as hidden (an organization tab has no Organization field)', () => {
     renderToolbar({ hiddenFields: ['orgId'] });
     fireEvent.click(screen.getByTestId('filter-more-button'));
