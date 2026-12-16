@@ -5,6 +5,7 @@ import { ORG_TAB_COLUMN_PRESET, writeColumnVisibility } from '@/components/devic
 import OrgDevicesTab, { ORG_DEVICES_LIMIT } from './OrgDevicesTab';
 import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
+import { useCustomFieldDefinitionsStore } from '@/stores/customFieldDefinitions';
 import type { OrgFetch } from './orgRecordFetch';
 import { navigateTo } from '@/lib/navigation';
 
@@ -484,6 +485,25 @@ describe('OrgDevicesTab with the device_list_v2 preview', () => {
     expect(queries.length).toBeGreaterThan(0);
     for (const query of queries) expect(query.scope).toEqual({ orgIds: [RECORD_ORG] });
     expect(screen.queryByTestId('org-devices-list-v2-table-sort-organization')).toBeNull();
+  });
+
+  it('reads the filter options (custom fields, device groups, saved filters) for the record org, not the switcher org (#14214)', async () => {
+    useOrgStore.setState({ currentOrgId: OTHER_ORG, allOrgs: false } as never);
+    useCustomFieldDefinitionsStore.setState({ definitions: [], status: 'idle', byOrg: {} } as never);
+    serveQuery([summaryRow()]);
+    const { orgFetch } = makeRecordingOrgFetch({});
+    render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" orgFetch={orgFetch} />);
+    await screen.findAllByText('acme-laptop-01');
+    const optionPaths = ['/custom-fields', '/device-groups?ownerScope=all', '/filters'];
+    const optionCalls = () => listFetch.mock.calls.filter(([url]) => optionPaths.includes(String(url)));
+    await waitFor(() => {
+      for (const path of optionPaths) expect(optionCalls().map(([url]) => url)).toContain(path);
+    });
+    // fetchWithAuth's `orgIdOverride` names the org the read runs in; without it
+    // the read would run in the switcher's org.
+    for (const [url, init] of optionCalls()) {
+      expect((init as { orgIdOverride?: string } | undefined)?.orgIdOverride, String(url)).toBe(RECORD_ORG);
+    }
   });
 
   it('keeps the list settings under org.devices', async () => {

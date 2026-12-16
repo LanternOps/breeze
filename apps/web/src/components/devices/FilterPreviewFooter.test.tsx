@@ -6,6 +6,7 @@ import type { FilterConditionGroup } from '@breeze/shared';
 
 import { FilterPreviewFooter, isAwaitingValue } from './FilterPreviewFooter';
 import { fetchWithAuth } from '../../stores/auth';
+import { ListOptionsOrgContext } from './listOptionsOrg';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn()
@@ -156,5 +157,30 @@ describe('isAwaitingValue', () => {
         { field: 'siteId', operator: 'isNotEmpty', value: [] }
       ))
     ).toBe(false);
+  });
+});
+
+describe('FilterPreviewFooter: the organization it counts in (#14214)', () => {
+  const online = group({ field: 'status', operator: 'equals', value: 'online' });
+
+  it('counts in the organization of the list it is in, when the list is pinned to one', async () => {
+    fetchMock.mockResolvedValue(okResponse(3));
+    render(
+      <ListOptionsOrgContext.Provider value="org-record">
+        <FilterPreviewFooter group={online} />
+      </ListOptionsOrgContext.Provider>,
+    );
+    await flushDebounce();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]![0]).toBe('/filters/preview');
+    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ orgIdOverride: 'org-record' });
+  });
+
+  it('outside a pinned list it names no organization, so the switcher\'s applies', async () => {
+    fetchMock.mockResolvedValue(okResponse(3));
+    render(<FilterPreviewFooter group={online} />);
+    await flushDebounce();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]![1]).not.toHaveProperty('orgIdOverride');
   });
 });
