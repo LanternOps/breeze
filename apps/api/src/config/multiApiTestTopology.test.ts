@@ -132,6 +132,27 @@ describe('two-process API test topology (#13656 W5a0)', () => {
     // Never empty: Caddy would then start with no upstream and no error.
     expect(caddy.environment!.MULTI_API_UPSTREAMS).toBe('api:3001 api-2:3001');
   });
+  it('gives every process the shared upload, screenshot and transcript directories (#14253)', () => {
+    const shared = '/var/lib/breeze-shared';
+    for (const name of ['api', 'api-2', 'worker']) {
+      const service = project.services[name]!;
+      expect(service.volumes, name).toContainEqual(expect.objectContaining({ source: 'api_shared', target: shared }));
+      expect(service.environment, name).toMatchObject({
+        SOFTWARE_UPLOAD_DIR: `${shared}/uploads`,
+        SOFTWARE_UPLOAD_DIR_SHARED: 'true',
+        SCREENSHOT_STORAGE_DIR: `${shared}/screenshots`,
+        CLAUDE_CONFIG_DIR: `${shared}/claude`,
+        AI_TRANSCRIPT_DIR_SHARED: 'true',
+      });
+    }
+  });
+
+  it('keeps shared storage out of the shipped compose files (#14253)', () => {
+    for (const file of ['docker-compose.yml', 'deploy/docker-compose.prod.yml']) {
+      const text = readFileSync(path.join(REPO_ROOT, file), 'utf8');
+      expect(text, file).not.toMatch(/api_shared|SOFTWARE_UPLOAD_DIR|AI_TRANSCRIPT_DIR_SHARED|SCREENSHOT_STORAGE_DIR/);
+    }
+  });
 });
 
 /** Directives of a Caddyfile, one per line: comments gone, whitespace collapsed. */
@@ -210,4 +231,5 @@ describe('docker/Caddyfile.multi-api.test against docker/Caddyfile.prod', () => 
     expect(pool).toContain('health_uri /ready');
     expect(test.filter((l) => /^reverse_proxy .*\bapi(-2)?:/.test(l))).toEqual([]);
   });
+
 });

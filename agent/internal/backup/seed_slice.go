@@ -173,6 +173,15 @@ func (m *BackupManager) beginSeedRun(cfg *SeedConfig) (*seedState, error) {
 	return openSeedState(dir, true)
 }
 
+func (m *BackupManager) retireSeed(state *seedState) {
+	if budget, ok := unwrapProvider(m.config.Provider).(seedBudgetController); ok {
+		budget.DisableSeedBudget()
+	}
+	if err := updateSeedInventory(state.config, nil, nil); err != nil {
+		log.Warn("failed to retire declined seed inventory", "error", err)
+	}
+}
+
 func (m *BackupManager) prepareSeed(ctx context.Context, job *BackupJob, state *seedState) (*SeedBlock, error) {
 	block := m.config.Seed.Block
 	// Share the probe across configs using the same storage identity,
@@ -182,25 +191,34 @@ func (m *BackupManager) prepareSeed(ctx context.Context, job *BackupJob, state *
 		return nil, err
 	}
 	if reason != "" {
-		if budget, ok := unwrapProvider(m.config.Provider).(seedBudgetController); ok {
-			budget.DisableSeedBudget()
-		}
+		m.retireSeed(state)
 		job.SeedDecline = &SeedDecline{SeedDeclinedReason: reason, SeedSeriesID: block.SeriesID}
-		block = nil
+		return nil, nil
 	}
-	if err := updateSeedInventory(state.config, block, nil); err != nil {
-		if block != nil {
-			return nil, err
-		}
-		log.Warn("failed to retire declined seed inventory", "error", err)
-	}
-	return block, nil
+	return block, updateSeedInventory(state.config, block, nil)
 }
 
-func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *SeedBlock, excludes []string, shadows map[string]string, progress ProgressFn) error {
-	return m.collectInventory(&inventoryRequest{
-		ctx: ctx, stateDir: state.config.Name(), stateRoot: state.config, layout: b.LayoutFingerprint, filter: b.FilterFingerprint, excludes: excludes, shadows: shadows,
+func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *SeedBlock, excludes []string, shadows map[string]string, progress ProgressFn, stream *streamRun) error {
+	coverage, err := m.seedBaseCoverage(ctx, b, stream)
+	if err != nil {
+		return err
+	}
+	// Coverage marks done records before visiting the pending ones.
+	// Slice selection and upload do not consume pending records yet.
+	visit := func(seedinventory.Record) error { return nil }
+	if stream != nil && stream.seedVisit != nil {
+		visit = stream.seedVisit
+	}
+	var checkpoint *seedCheckpoint
+	if stream != nil {
+		checkpoint = stream.seed
+	}
+	return m.collectInventory(&inventoryRequest{checkpoint: checkpoint,
+		coverage: coverage, ctx: ctx, stateDir: state.config.Name(), stateRoot: state.config, layout: b.LayoutFingerprint, filter: b.FilterFingerprint, excludes: excludes, shadows: shadows,
 		progress: func(p seedinventory.Progress) {
+			if checkpoint != nil {
+				checkpoint.coverage.InventoryComplete = p.SeedInventoryComplete
+			}
 			if progress != nil {
 				progress(RunProgress{
 					SeedPhase:             p.SeedPhase,
@@ -210,7 +228,6 @@ func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *
 				})
 			}
 		},
-		// Task 2 will consume these records in the exact coverage merge.
-		visit: func(seedinventory.Record) error { return nil },
+		visit: visit,
 	})
 }

@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The shipped minimum is null (no agent release yet); the claim rule is
-// exercised with one set here.
+// The claim rule is exercised with a minimum set here, not the shipped one.
 const minVersion = vi.hoisted(() => ({ value: null as string | null }));
 vi.mock('@breeze/shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@breeze/shared')>();
