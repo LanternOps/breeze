@@ -73,8 +73,8 @@ export type AgentPresenceWrite =
 /**
  * `released`: after this call neither this socket nor an older one holds the
  * lease. `superseded`: another socket holds it, newer or of unknown order, and
- * it was left alone. `error`: Redis did not answer. A close writes the device
- * offline only on `released`.
+ * it was left alone. `error`: Redis did not answer. A close skips its offline
+ * write only on `superseded`.
  */
 export type AgentPresenceReleaseResult = 'released' | 'superseded' | 'error';
 

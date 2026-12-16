@@ -153,7 +153,7 @@ function connect(
   agentId: string,
   opts: { parked?: boolean; trustState?: 'trusted' | 'probation' | 'restricted'; connectionToken?: string; leaseToken?: string } = {},
 ): FakeWs {
-  const ws = { send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
+  const ws = { readyState: 1, send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
   registerConnection(agentId, ws, {
     partnerId: 'partner-1',
     trustState: opts.trustState ?? 'trusted',

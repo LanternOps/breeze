@@ -13,9 +13,12 @@
  *    when every socket has closed the device is offline;
  *  - at rest, after any faults and then two healthy pong rounds: exactly one
  *    socket is left, the newest, the lease names it and the device is online.
- * Two documented windows are excused and nothing else: an epoch derived by a
- * lease write that was itself delayed past a later accept, and an online UPDATE
- * that outlives a later socket's whole life on another process.
+ * Three documented windows are excused and nothing else: an epoch derived by a
+ * lease write that was itself delayed past a later accept, an online UPDATE
+ * that outlives a later socket's whole life on another process, and a close
+ * whose confirming release got no answer from Redis (it writes offline, as
+ * closes did before presence leases; the agent's next heartbeat, not
+ * simulated, writes the device online again).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { explore, walk, type ExploreOptions, type ExploreResult } from '../__tests__/helpers/agentPresenceExplorer';

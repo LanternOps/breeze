@@ -606,8 +606,10 @@ import { enqueueBackupResults } from '../jobs/backupEnqueue';
 import { encryptSensitivePayloadFields } from '../services/sensitiveCommandPayload';
 import { resetAgentUpdateStatusCoalescerForTests } from '../services/agentUpdateStatusCoalescer';
 
-function wsMock() {
+// `readyState` as the ws library reports it: 1 OPEN, 2 CLOSING, 3 CLOSED.
+function wsMock(readyState = 1) {
   return {
+    readyState,
     send: vi.fn(),
     close: vi.fn()
   };
@@ -801,6 +803,24 @@ describe('partner-trust WebSocket fast path', () => {
       dispatchCommandToAgent('parked-agent-2', { id: 'c1', type: 'snmp_poll', payload: {} }),
     ).resolves.toEqual({ status: 'offline' });
     expect(fakeWs.send).not.toHaveBeenCalled();
+  });
+
+  // The ws library discards a write to a closing socket without an error, so a
+  // send there would be reported as delivered with nothing written (a 4042
+  // superseded close, a credential close, a pong timeout: each leaves the
+  // socket mapped until its onClose).
+  it.each([['closing', 2], ['closed', 3]] as const)('a %s socket (readyState %s) is not sent to: offline, nothing written', async (_state, readyState) => {
+    const agentId = `not-open-agent-${readyState}`;
+    const fakeWs = wsMock(readyState);
+    registerConnection(agentId, fakeWs, { partnerId: 'p1', trustState: 'trusted' });
+
+    expect(sendCommandToAgent(agentId, { id: 'c1', type: 'script', payload: {} })).toBe(false);
+    await expect(
+      dispatchCommandToAgent(agentId, { id: 'c2', type: 'snmp_poll', payload: {} }),
+    ).resolves.toEqual({ status: 'offline' });
+    expect(fakeWs.send).not.toHaveBeenCalled();
+    // Left to its own onClose, as every close path leaves it.
+    expect(isAgentConnected(agentId)).toBe(true);
   });
 
   it('a partner-trust:changed message updates every cached connection for that partner', async () => {
@@ -1800,7 +1820,8 @@ describe('WS lifecycle status writes — terminal-status guard (#2230)', () => {
     const handlers = createAgentWsHandlers('agent-123', preValidatedAgent);
     await handlers.onOpen({}, wsMock() as any);
 
-    expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ status: 'online' }));
+    // Online unless 'updating' (agentPresenceLifecycle.integration runs it on Postgres).
+    expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ status: expect.anything() }));
     expect(whereMock).toHaveBeenCalledWith(
       and(OWN_ROW('device-123', 'agent-test'), TERMINAL_GUARD)
     );
@@ -5275,7 +5296,9 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     const { handlers, ws } = await connect('agent-repair');
     const settled = sets.length;
     expect(settled).toBe(1);
-    expect(sets[0]).toEqual({ status: 'online', lastSeenAt: expect.any(Date), updatedAt: expect.any(Date) });
+    // The open keeps 'updating' (agentPresenceLifecycle.integration runs it on Postgres).
+    expect(sets[0]).toEqual({ status: expect.anything(), lastSeenAt: expect.any(Date), updatedAt: expect.any(Date) });
+    expect(sqlText(sets[0]!.status)).toContain("= 'updating' THEN");
 
     // A failed answer, then the same lease: it never lapsed.
     presenceRenewMock.mockResolvedValueOnce({ result: 'error' });
@@ -5289,7 +5312,7 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     await handlers.onMessage(pong, ws as any);
     await settle();
     expect(sets).toHaveLength(settled + 1);
-    expect(sqlText(sets.at(-1)!.status)).toContain("CASE WHEN");
+    expect(sqlText(sets.at(-1)!.status)).toContain("= 'offline' THEN 'online'");
     await handlers.onMessage(pong, ws as any);
     await settle();
     expect(sets).toHaveLength(settled + 1);
@@ -5423,15 +5446,30 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
       expect(isAgentConnected('agent-p5')).toBe(false);
     });
 
-    it.each(['superseded', 'error'] as const)('writes nothing when the release after the read answers %s', async (answer) => {
-      const { handlers, ws } = await connect(`agent-p5-${answer}`);
+    it('writes nothing when the release after the read answers superseded', async () => {
+      const { handlers, ws } = await connect('agent-p5-superseded');
       recordClose();
-      presenceReleaseMock.mockResolvedValueOnce('released').mockResolvedValueOnce(answer);
+      presenceReleaseMock.mockResolvedValueOnce('released').mockResolvedValueOnce('superseded');
       await handlers.onClose({}, ws as any);
       expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
       expect(releaseOfflineWriteMock).toHaveBeenCalledTimes(1); // the admission slot is returned
-      expect(isAgentConnected(`agent-p5-${answer}`)).toBe(false);
-      expect(noteTunnelAgentDisconnected).toHaveBeenCalledWith(`agent-p5-${answer}`);
+      expect(isAgentConnected('agent-p5-superseded')).toBe(false);
+      expect(noteTunnelAgentDisconnected).toHaveBeenCalledWith('agent-p5-superseded');
+    });
+
+    // Main wrote offline whatever Redis said; only a definite "another socket
+    // holds the agent" skips the write.
+    it.each([
+      ['the release after the read', ['released', 'error']],
+      ['both releases', ['error', 'error']],
+    ] as const)('Redis does not answer %s: writes offline against what it read, as before presence leases', async (_label, answers) => {
+      const { handlers, ws } = await connect(`agent-p5-error-${answers[0]}`);
+      recordClose();
+      presenceReleaseMock.mockResolvedValueOnce(answers[0]).mockResolvedValueOnce(answers[1]);
+      await handlers.onClose({}, ws as any);
+      expect(presenceReleaseMock).toHaveBeenCalledTimes(2);
+      expect(transitionDeviceOfflineMock).toHaveBeenCalledWith(`agent-p5-error-${answers[0]}`, ['online'], { observedVersion: VERSION });
+      expect(releaseOfflineWriteMock).toHaveBeenCalledTimes(1);
     });
 
     it('a deferred offline write still gives the lease up', async () => {

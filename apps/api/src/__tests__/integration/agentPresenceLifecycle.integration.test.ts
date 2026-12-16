@@ -28,7 +28,7 @@ import * as presenceA from '../../services/agentPresence';
 import * as redisA from '../../services/redis';
 import { createAgentCommandRelayWorker } from '../../jobs/agentCommandRelayWorker';
 import * as offlineA from '../../jobs/offlineDetector';
-import { dispatchCommandToAgent, getAgentCommandRelayQueue, pollRelayAck, shutdownAgentCommandRelayQueue } from '../../services/agentCommandRelay';
+import { dispatchCommandToAgent, dispatchDisposition, getAgentCommandRelayQueue, pollRelayAck, shutdownAgentCommandRelayQueue } from '../../services/agentCommandRelay';
 import { RELAY_EVICT_JOB_NAME, type RelayEvictJobData } from '../../services/agentCommandRelayEvict';
 import { acquireRelayShard } from '../../services/agentCommandRelayShard';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
@@ -97,10 +97,14 @@ async function accept(instance: Instance, device: Device, opts: { epochFails?: b
   if (!opts.epochFails) await instance.presence.fixAgentPresenceEpoch(socket);
   const sent: Array<Record<string, unknown>> = [];
   const closes: Array<[number, string]> = [];
-  const ws = {
-    send: (frame: string) => { sent.push(JSON.parse(frame) as Record<string, unknown>); },
-    close: (code: number, reason: string) => { closes.push([code, reason]); },
-  } as never;
+  // `readyState` as the ws library reports it: 1 OPEN, 2 CLOSING, 3 CLOSED.
+  const raw = {
+    readyState: 1,
+    send: (frame: string) => { if (raw.readyState === 1) sent.push(JSON.parse(frame) as Record<string, unknown>); },
+    // ws moves to CLOSING on close() and discards later writes without an error.
+    close: (code: number, reason: string) => { closes.push([code, reason]); raw.readyState = 2; },
+  };
+  const ws = raw as never;
   const handlers = instance.agentWs.createAgentWsHandlers(device.agentId, {
     agentId: device.agentId, siteId: device.siteId, installIncarnation: 1, deviceId: device.deviceId,
     orgId: device.orgId, partnerId: device.partnerId, credentialTokenHash: HASH,
@@ -114,6 +118,7 @@ async function accept(instance: Instance, device: Device, opts: { epochFails?: b
   openSockets.push(close);
   return {
     socket, sent, closes, close,
+    setReadyState: (state: 1 | 2 | 3) => { raw.readyState = state; },
     open: () => handlers.onOpen({}, ws),
     error: () => handlers.onError({}, ws),
     pong: async () => {
@@ -182,6 +187,30 @@ describe('device status statements on real PostgreSQL', () => {
     expect(after.lastSeenAt!.getTime()).toBeGreaterThan(before.getTime());
   });
 
+  // An agent can announce `update_status` before its open's online write runs
+  // (that write waits for the lease answer): the open must not undo it.
+  runDb('the open keeps updating; every other status an open can change ends online, as before', async () => {
+    for (const [status, expected] of [
+      ['updating', 'updating'], ['offline', 'online'], ['online', 'online'], ['maintenance', 'online'], ['pending', 'online'],
+    ] as const) {
+      const device = await deviceFixture({ status });
+      const before = (await row(device)).lastSeenAt!;
+      await connect(A, device);
+      const after = await row(device);
+      expect(after.status, `from ${status}`).toBe(expected);
+      expect(after.lastSeenAt!.getTime(), `from ${status}`).toBeGreaterThan(before.getTime());
+    }
+  });
+
+  runDb('the open never touches a decommissioned device', async () => {
+    const device = await deviceFixture({ status: 'decommissioned' });
+    const before = (await row(device)).lastSeenAt!;
+    await connect(A, device);
+    const after = await row(device);
+    expect(after.status).toBe('decommissioned');
+    expect(after.lastSeenAt!.getTime()).toBe(before.getTime());
+  });
+
   runDb('a device with no lastSeenAt yet goes online', async () => {
     const device = await deviceFixture({ status: 'offline', lastSeenAt: null });
     await connect(A, device);
@@ -228,6 +257,20 @@ describe('device status statements on real PostgreSQL', () => {
     await s.close();
     expect((await row(device)).status).toBe('offline');
     expect(await lease(device)).toBeNull();
+    const effects = await getTestDb().select().from(offlineTransitionEffects).where(eq(offlineTransitionEffects.deviceId, device.deviceId));
+    expect(effects.length).toBeGreaterThan(0);
+  });
+
+  // Main wrote offline on close whatever Redis said; only a definite "a newer
+  // socket holds the agent" answer skips the write now.
+  runDb('Redis failing at close: a genuine disconnect still writes offline, with the durable effects', async () => {
+    const device = await deviceFixture();
+    const s = await connect(A, device);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const evals = vi.spyOn(redisA.getRedis()!, 'eval').mockRejectedValue(new Error('Connection is closed.'));
+    await s.close();
+    expect(evals).toHaveBeenCalled();
+    expect((await row(device)).status).toBe('offline');
     const effects = await getTestDb().select().from(offlineTransitionEffects).where(eq(offlineTransitionEffects.deviceId, device.deviceId));
     expect(effects.length).toBeGreaterThan(0);
   });
@@ -485,6 +528,60 @@ describe('finding 2: the socket the lease names is the one that gets the frame, 
     } finally {
       await m.finish();
     }
+  });
+});
+
+describe('a command is never reported sent on a socket that is not open', () => {
+  const workers: Array<{ close(): Promise<void> }> = [];
+  afterEach(async () => {
+    await Promise.all(workers.splice(0).map((w) => w.close()));
+  });
+  const command = () => ({ id: randomUUID(), type: 'network_ping', payload: {} }) as never as Parameters<typeof dispatchCommandToAgent>[1];
+  const frames = (s: { sent: Array<Record<string, unknown>> }, id: string) => s.sent.filter((f) => f.id === id);
+
+  // Process A's own socket-local send: in this file dispatchCommandToAgent's
+  // dynamic import of routes/agentWs resolves to instance B's module graph.
+  // (agentWs.test.ts covers dispatchCommandToAgent answering `offline` for it.)
+  runDb('local send to a closing socket: not sent, as for a disconnected agent, and nothing is written', async () => {
+    const device = await deviceFixture();
+    const s = await connect(A, device);
+    const control = command();
+    expect(A.agentWs.sendCommandToAgent(device.agentId, control)).toBe(true);
+    expect(frames(s, control.id)).toHaveLength(1);
+    s.setReadyState(2);
+    const cmd = command();
+    expect(A.agentWs.sendCommandToAgent(device.agentId, cmd)).toBe(false);
+    expect(frames(s, cmd.id)).toEqual([]);
+  });
+
+  runDb('the 4042 superseded close: the older socket stays mapped until its onClose, and is not sent to', async () => {
+    const device = await deviceFixture();
+    const older = await connect(A, device);
+    await connect(B, device);
+    await older.pong();
+    await vi.waitFor(() => expect(older.closes).toEqual([[4042, 'superseded']]));
+    expect(A.agentWs.isAgentConnected(device.agentId)).toBe(true);
+    const cmd = command();
+    expect(A.agentWs.sendCommandToAgent(device.agentId, cmd)).toBe(false);
+    expect(frames(older, cmd.id)).toEqual([]);
+  });
+
+  runDb('relay send to a closing socket: acks offline, nothing is written, and the send claim is given back', async () => {
+    const device = await deviceFixture();
+    const s = await connect(A, device);
+    expect(await acquireRelayShard(A.id, `lifecycle-${randomUUID()}`)).toBe('acquired');
+    workers.push(createAgentCommandRelayWorker());
+    s.setReadyState(2);
+    const cmd = command();
+    const outcome = await dispatchCommandToAgent(device.agentId, cmd, { forceRelay: true });
+    expect(outcome).toEqual({ status: 'offline' });
+    expect(dispatchDisposition(outcome)).toBe('not_delivered');
+    expect(frames(s, cmd.id)).toEqual([]);
+    // The claim was released: the same command, retried once the socket is
+    // open, is sent (a held claim answers `indeterminate`).
+    s.setReadyState(1);
+    expect(await dispatchCommandToAgent(device.agentId, cmd, { forceRelay: true })).toEqual({ status: 'sent', via: 'relay' });
+    expect(frames(s, cmd.id)).toHaveLength(1);
   });
 });
 

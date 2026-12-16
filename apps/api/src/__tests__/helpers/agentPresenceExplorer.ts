@@ -146,6 +146,14 @@ class World {
   derivedLate = false;
   /** An online UPDATE outlived a later socket's whole life on another process: the documented slow write. */
   slowWrite = false;
+  /**
+   * A close wrote offline after its confirming release got no answer: the
+   * documented Redis-blind close. Without an answer the close writes offline
+   * as it did before presence leases, so a newer socket's earlier online write
+   * can be overwritten; its lease is unchanged, so no repair is owed, and the
+   * agent's next heartbeat (not simulated) writes it online.
+   */
+  blindClose = false;
   sinceSeq = 0;
   broken: string[] = [];
 
@@ -303,6 +311,9 @@ class World {
       if (this.faults === 0 && by !== null && by > d.socket && by === this.sockets.length - 1 && this.isLive(by)) {
         this.broken.push('a close wrote offline over the newest live socket, without any fault');
       }
+      const heard = this.sockets[d.socket]!.heard;
+      const read = heard.findIndex((h) => h.startsWith('read:'));
+      if (read >= 0 && heard.slice(read).includes('r:error')) this.blindClose = true;
       this.row = { status: 'offline', version: this.row.version + 1, by: null };
       return undefined;
     }
@@ -404,7 +415,7 @@ class World {
   key(): string {
     const names = new Map<string, number>();
     const raw = JSON.stringify([
-      this.redis.lease && { ...this.redis.lease, since: `#${this.redis.lease.since}` }, this.redis.counter, this.row, this.installed, this.faults, this.derivedLate, this.slowWrite,
+      this.redis.lease && { ...this.redis.lease, since: `#${this.redis.lease.since}` }, this.redis.counter, this.row, this.installed, this.faults, this.derivedLate, this.slowWrite, this.blindClose,
       this.sockets.map((s, k) => [s.phase, s.closing, s.superseded, s.evicted, s.pongs, s.identity.epoch, s.stopWaiting !== null, this.idle(k) ? 'finished' : s.heard]),
       this.queues.map((q) => q.map((c) => [c.socket, c.kind, c.epoch, c.epoch === null ? c.acceptsAtSend : 0, c.executed, c.settled,
         c.executed && c.kind === 'write' ? { ...(c.answer as object), since: `#${(c.answer as { since: number }).since}` } : c.answer ?? null])),
@@ -476,7 +487,7 @@ async function checkAtRest(world: World): Promise<{ broken: string[]; detector: 
   if (live.length === 1) {
     if (world.redis.lease?.token !== token(live[0]!)) broken.push('the lease does not name the live socket after two pong rounds');
     if (!world.derivedLate && live[0] !== Math.max(...started)) broken.push('an older socket outlived a newer one');
-    if (world.row.status !== 'online') broken.push('a live socket and an offline device after two pong rounds');
+    if (world.row.status !== 'online' && !world.blindClose) broken.push('a live socket and an offline device after two pong rounds');
   }
   for (const k of live) world.apply(`close ${k}`);
   await settleMicrotasks();

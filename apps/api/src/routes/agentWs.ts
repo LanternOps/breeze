@@ -411,6 +411,8 @@ const AGENT_CREDENTIAL_DENIED_CLOSE_CODE = 4001;
  */
 export const AGENT_LEASE_SUPERSEDED_CLOSE_CODE = 4042;
 export const AGENT_LEASE_SUPERSEDED_CLOSE_REASON = 'superseded';
+/** WebSocket readyState OPEN (WSContext reports the ws library's value). */
+const WS_READY_STATE_OPEN = 1;
 const AGENT_CREDENTIAL_UNKNOWN_WARN_INTERVAL_MS = 60_000;
 /**
  * After an indeterminate re-check, the socket waits this long before asking
@@ -1607,10 +1609,14 @@ async function updateDeviceStatus(
         db,
         agent,
         {
-          // A repair changes only an offline status ('updating' stays).
+          // A repair changes only an offline status ('updating' stays). An
+          // open keeps 'updating' too: it runs after its lease answer, so an
+          // `update_status` the agent sent at once can commit before it.
           status: write === 'repair'
             ? sql`CASE WHEN ${devices.status} = 'offline' THEN 'online' ELSE ${devices.status} END`
-            : status,
+            : write === 'open'
+              ? sql`CASE WHEN ${devices.status} = 'updating' THEN ${devices.status} ELSE 'online' END`
+              : status,
           lastSeenAt: new Date(),
           updatedAt: new Date(),
         },
@@ -1622,7 +1628,9 @@ async function updateDeviceStatus(
     });
     // Groups whose rule uses `status`, after the caller's transaction commits;
     // nothing when the device already had this status.
-    if (written && (write !== 'repair' || written.previousStatus === 'offline')) {
+    const kept = (write === 'repair' && written?.previousStatus !== 'offline')
+      || (write === 'open' && written?.previousStatus === 'updating');
+    if (written && !kept) {
       requestStatusTransitionReevaluation({
         deviceId: agent.deviceId,
         orgId: written.orgId,
@@ -5709,7 +5717,7 @@ export function __resetCrossTenantDropsForTest() {
 // in production — a real socket must come through createAgentWsHandlers.
 export function registerConnection(
   agentId: string,
-  ws: { send(data: string): void },
+  ws: { readyState: number; send(data: string): void },
   trust: { partnerId: string; trustState: PartnerTrustState; parked?: boolean; connectionToken?: string } = {
     partnerId: 'test-partner',
     trustState: 'trusted',
@@ -5729,7 +5737,7 @@ export function registerConnection(
   installAgentSocketEpoch(agentId);
 }
 
-export function __installAgentSocketForTest(agentId: string, ws: { send(data: string): void }): void {
+export function __installAgentSocketForTest(agentId: string, ws: { readyState: number; send(data: string): void }): void {
   registerConnection(agentId, ws);
 }
 
@@ -5864,13 +5872,25 @@ export function sendCommandToAgent(agentId: string, command: AgentCommand): bool
     if (typeof stopSessionId === 'string') closeDesktopRelayForStop(stopSessionId);
   }
   const conn = activeConnections.get(agentId);
-  if (!conn) {
+  if (!conn || !isSocketOpen(conn)) {
     return false;
   }
 
   if (commandSendRefusal(conn, command) !== null) return false;
 
   return writeCommandFrame(agentId, conn, command);
+}
+
+/**
+ * A command is written only to an OPEN socket. The ws library discards a write
+ * to a CLOSING or CLOSED socket without an error, so `send` returning says
+ * nothing there: the command would be reported sent with nothing written. A
+ * closing socket stays mapped until its onClose (a superseded close, a
+ * credential close, a pong timeout), so the send paths treat it as the
+ * disconnected agent it is about to be.
+ */
+function isSocketOpen(conn: ActiveAgentConnection): boolean {
+  return conn.ws.readyState === WS_READY_STATE_OPEN;
 }
 
 /**
@@ -5955,7 +5975,7 @@ export function sendCommandToAgentOnce(
   assertSocketLocalDispatchAllowed('sendCommandToAgentOnce');
   const notSent = (reason: OneShotNotSentReason): OneShotWriteOutcome => ({ outcome: 'not_sent', reason });
   const conn = activeConnections.get(binding.agentId);
-  if (!conn) return notSent('no_connection');
+  if (!conn || !isSocketOpen(conn)) return notSent('no_connection');
   if (conn.connectionToken !== binding.connectionToken) return notSent('token_mismatch');
   if (!(databaseTimeUpperBound(clock) < binding.deadlineAt)) return notSent('deadline_passed');
   // Stricter than the shared gate, in every partner-trust mode: an unattended

@@ -21,6 +21,10 @@
  * S's lease lost when X asks). Then the device can go offline, and S's next
  * confirmed renewal repairs it: the lease has another `since` than the one the
  * last online write was sent under.
+ * No answer to X's own release is the third fault. X then writes offline as
+ * closes did before presence leases (with one process nothing newer can be
+ * live). With more than one process, S's lease is unchanged, so no repair is
+ * owed: the device stays offline until S's agent sends its next heartbeat.
  * When the newest socket itself closes, the device goes offline at once. Should
  * an older socket be alive after all, the same rule covers it: the release
  * deleted its lease, so its next pong creates one and repairs the status.
@@ -49,8 +53,8 @@ export interface AgentSocketPresenceEffects {
   /** A newer socket holds the lease: close this one (4042). It is not live from here on. */
   closeSuperseded(): void;
   /**
-   * Write the device online. `open`: any status becomes online. `repair`:
-   * only `offline` does. `beforeSend` runs immediately before the UPDATE is
+   * Write the device online. `open`: any status but `updating` becomes
+   * online. `repair`: only `offline` does. `beforeSend` runs immediately before the UPDATE is
    * sent.
    * Resolves `true` once committed, `false` on a failure it has counted and
    * logged. Never rejects.
@@ -172,9 +176,15 @@ export function createAgentSocketPresence(
         }
         // Asked again, because only an answer that comes after the read
         // proves that a newer socket's online write is not in what was read.
+        // Only that definite answer skips the write. Without an answer (Redis
+        // failed or timed out) the close writes offline as it did before
+        // presence leases: with one process nothing newer can exist then.
+        // With more than one, a newer socket elsewhere can be live; the CAS
+        // below still loses to any online write since the read, and otherwise
+        // the device is offline until that agent's next heartbeat.
         const owner = await releaseLease();
-        if (owner !== 'released') {
-          console.log(`[AgentWs] Agent ${agentId}: not writing offline on ${kind} (${owner === 'error' ? 'Redis did not answer; the offline detector decides' : 'another connection holds the agent'})`);
+        if (owner === 'superseded') {
+          console.log(`[AgentWs] Agent ${agentId}: not writing offline on ${kind} (another connection holds the agent)`);
           return;
         }
         step = 'transition';

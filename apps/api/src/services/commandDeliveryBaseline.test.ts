@@ -166,9 +166,9 @@ function command(id = `cmd-${seq}`, type = 'script'): AgentCommand {
   return { id, type, payload: { scriptId: 's-1' } } as AgentCommand;
 }
 
-type FakeWs = { send: Mock<(data: string) => void>; close: Mock<(code?: number, reason?: string) => void> };
+type FakeWs = { readyState: number; send: Mock<(data: string) => void>; close: Mock<(code?: number, reason?: string) => void> };
 function fakeWs(): FakeWs {
-  return { send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
+  return { readyState: 1, send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
 }
 
 type ConnOpts = { parked?: boolean; trustState?: 'trusted' | 'probation' | 'restricted'; connectionToken?: string };

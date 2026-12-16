@@ -90,7 +90,7 @@ function agentId(label: string): string {
 
 function installFakeSocket(id: string): string[] {
   const frames: string[] = [];
-  __installAgentSocketForTest(id, { send: (data: string) => frames.push(data) });
+  __installAgentSocketForTest(id, { readyState: 1, send: (data: string) => frames.push(data) });
   return frames;
 }
 
@@ -294,7 +294,7 @@ describe('agent command relay — real Redis (wave 3.5b, #4084)', () => {
   describe('relay-evict', () => {
     function installClosableSocket(id: string, connectionToken: string): Array<[number, string]> {
       const closes: Array<[number, string]> = [];
-      const ws = { send: () => {}, close: (code: number, reason: string) => { closes.push([code, reason]); } };
+      const ws = { readyState: 1, send: () => {}, close: (code: number, reason: string) => { closes.push([code, reason]); } };
       registerConnection(id, ws, { partnerId: 'test-partner', trustState: 'trusted', connectionToken });
       return closes;
     }

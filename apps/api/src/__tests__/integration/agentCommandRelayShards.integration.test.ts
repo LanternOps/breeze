@@ -93,7 +93,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function installSocket(instance: Instance, id: string): string[] {
   const frames: string[] = [];
-  instance.ws.__installAgentSocketForTest(id, { send: (data: string) => frames.push(data) });
+  instance.ws.__installAgentSocketForTest(id, { readyState: 1, send: (data: string) => frames.push(data) });
   return frames;
 }
 
