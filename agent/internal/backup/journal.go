@@ -235,7 +235,7 @@ func openRunJournal(dir, identity string, maxAge time.Duration, r *streamRun) (*
 	if r == nil {
 		j, resumed, err = openSnapshotJournalAt(path, identity, maxAge)
 	} else {
-		j, resumed, err = r.open(path, identity, maxAge, r.workspace, r.budget)
+		j, resumed, err = openSpoolingJournal(path, identity, maxAge, r.workspace, r.budget)
 	}
 	if err != nil || j == nil {
 		lock.release()
@@ -247,10 +247,10 @@ func openRunJournal(dir, identity string, maxAge time.Duration, r *streamRun) (*
 
 // openSnapshotJournalAt is openSnapshotJournal for a journal path the caller
 // holds the lock of. Passing the run's workspace selects append-only mode.
-// Production callers must not pass it yet. In this mode verifications
+// The selector opens the spooling journal directly. In this mode verifications
 // and digest uploads are not held in memory: a retraction is written to the
 // journal, and resumed bytes come from the replay. Keep the production guard
-// (TestNoProductionAppendOnly) until every verifier passes the current joined
+// (TestProductionPassGuard) so every verifier receives the current joined
 // record. TestAppendOnlyOverwriteCrash covers the overwrite-then-crash case.
 func openSnapshotJournalAt(path, identity string, maxAge time.Duration, workspace ...*fileSpool) (*snapshotJournal, bool, error) {
 	if len(workspace) == 0 {

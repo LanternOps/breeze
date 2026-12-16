@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -141,9 +142,9 @@ func TestReplayDamagedRun(t *testing.T) {
 	}
 }
 
-// Until H2, forbid even an indirect mode argument in production, including
+// Forbid bypassing the selector even through a method value, including
 // calls in journal.go itself and platform files outside the current build.
-func TestNoProductionAppendOnly(t *testing.T) {
+func TestProductionPassGuard(t *testing.T) {
 	files := token.NewFileSet()
 	err := filepath.WalkDir("../..", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -153,7 +154,7 @@ func TestNoProductionAppendOnly(t *testing.T) {
 			return nil
 		}
 		src, err := os.ReadFile(path)
-		if err != nil || (!bytes.Contains(src, []byte("openSnapshotJournalAt")) && !bytes.Contains(src, []byte("openSpoolingJournal")) && !bytes.Contains(src, []byte("runWithPass")) && !bytes.Contains(src, []byte("runStreamingBackup")) && !bytes.Contains(src, []byte("createStreamingSnapshot"))) {
+		if err != nil || (!bytes.Contains(src, []byte("openSnapshotJournalAt")) && !bytes.Contains(src, []byte("openSpoolingJournal")) && !bytes.Contains(src, []byte("runWithPass")) && !bytes.Contains(src, []byte("runStreamingBackup")) && !bytes.Contains(src, []byte("createStreamingSnapshot")) && !bytes.Contains(src, []byte("createSnapshotWithProgress")) && !bytes.Contains(src, []byte("fallbackOnWorkspaceError")) && !bytes.Contains(src, []byte("CreateSnapshot"))) {
 			return err
 		}
 		file, err := parser.ParseFile(files, path, src, 0)
@@ -161,7 +162,7 @@ func TestNoProductionAppendOnly(t *testing.T) {
 			return err
 		}
 		for _, pos := range forbiddenPassReferences(file, filepath.Base(path)) {
-			t.Errorf("%s: production must use the original pass", files.Position(pos))
+			t.Errorf("%s: production must select the pass once before opening the journal", files.Position(pos))
 		}
 		return nil
 	})
@@ -174,47 +175,93 @@ func TestNoProductionAppendOnly(t *testing.T) {
 // value cannot bypass the checks on direct calls.
 func forbiddenPassReferences(file *ast.File, name string) []token.Pos {
 	allowed := make(map[*ast.Ident]bool)
-	var modeEntry *ast.FuncDecl
+	var bad []token.Pos
+	render := func(n ast.Node) string {
+		var b bytes.Buffer
+		if err := format.Node(&b, token.NewFileSet(), n); err != nil {
+			panic(err)
+		}
+		return b.String()
+	}
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok {
 			continue
 		}
-		switch fn.Name.Name {
-		case "createStreamingSnapshot":
+		id := fn.Name.Name
+		switch id {
+		case "createSnapshotWithProgress", "createStreamingSnapshot", "CreateSnapshot", "CreateSnapshotContext":
 			allowed[fn.Name] = name == "snapshot.go"
 		case "runWithPass":
 			allowed[fn.Name] = name == "backup.go"
-		case "openSpoolingJournal":
+		case "fallbackOnWorkspaceError":
+			allowed[fn.Name] = name == "spool_dir.go"
+		case "openSpoolingJournal", "openSnapshotJournalAt":
 			allowed[fn.Name] = name == "journal.go"
-		case "openSnapshotJournalAt":
-			if name == "journal.go" {
-				modeEntry = fn
-				allowed[fn.Name] = true
-			}
 		}
-	}
-	var bad []token.Pos
-	ast.Inspect(file, func(node ast.Node) bool {
-		switch n := node.(type) {
-		case *ast.CallExpr:
-			switch f := n.Fun.(type) {
-			case *ast.SelectorExpr:
-				if f.Sel.Name == "runWithPass" && len(n.Args) == 3 {
-					mode, ok := n.Args[2].(*ast.Ident)
-					allowed[f.Sel] = ok && mode.Name == "nil"
+		var boundary token.Pos
+		var fallback *ast.BlockStmt
+		var override *ast.BlockStmt
+		var memory *ast.BlockStmt
+		var streaming ast.Stmt
+		var assignments int
+		inside := func(b *ast.BlockStmt, n ast.Node) bool { return b != nil && n.Pos() > b.Pos() && n.End() < b.End() }
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.IfStmt:
+				if id == "RunBackupContext" && render(x.Cond) == `os.Getenv("BREEZE_BACKUP_FILE_PASS") == "inmemory"` {
+					override = x.Body
 				}
-			case *ast.Ident:
-				switch f.Name {
-				case "openSpoolingJournal":
-					allowed[f] = modeEntry != nil && n.Pos() > modeEntry.Pos() && n.End() < modeEntry.End()
-				case "openSnapshotJournalAt":
-					allowed[f] = len(n.Args) == 3
+				if id == "runWithPass" && boundary == 0 && x.Init != nil && render(x.Init) == "fallback = fallbackOnWorkspaceError(selectionErr)" && render(x.Cond) == "fallback" {
+					fallback = x.Body
+				}
+				if id == "runWithPass" && render(x.Cond) == "stream == nil" {
+					memory = x.Body
+					streaming = x.Else
+				}
+			case *ast.AssignStmt:
+				if id == "runWithPass" || id == "RunBackupContext" {
+					for _, v := range x.Lhs {
+						if render(v) == "stream" || render(v) == "run" {
+							assignments++
+							isFallback := id == "runWithPass" && inside(fallback, x) && boundary == 0 && render(x) == "stream = nil"
+							isDefault := id == "RunBackupContext" && render(x) == "run := &streamRun{}"
+							if assignments > 1 || !isFallback && !isDefault {
+								bad = append(bad, x.Pos())
+							}
+						}
+					}
+				}
+			case *ast.CallExpr:
+				if f, ok := x.Fun.(*ast.Ident); ok {
+					switch f.Name {
+					case "openRunJournal":
+						boundary = x.Pos()
+					case "openSnapshotJournalAt":
+						allowed[f] = len(x.Args) == 3 && name == "journal.go"
+					case "openSpoolingJournal":
+						allowed[f] = (id == "openSnapshotJournalAt" || id == "openRunJournal") && name == "journal.go"
+					case "fallbackOnWorkspaceError":
+						allowed[f] = name == "backup.go" && id == "runWithPass" && fallback != nil && boundary == 0
+					case "createStreamingSnapshot":
+						allowed[f] = name == "backup.go" && id == "runWithPass" && streaming != nil && x.Pos() > streaming.Pos() && x.End() < streaming.End()
+					case "createSnapshotWithProgress":
+						allowed[f] = name == "backup.go" && id == "runWithPass" && inside(memory, x) || name == "snapshot.go" && id == "CreateSnapshotContext"
+					case "CreateSnapshotContext":
+						allowed[f] = name == "snapshot.go" && id == "CreateSnapshot"
+					}
+				}
+				if f, ok := x.Fun.(*ast.SelectorExpr); ok && f.Sel.Name == "runWithPass" {
+					allowed[f.Sel] = name == "backup.go" && id == "RunBackupContext" && (render(x) == "m.runWithPass(ctx, excludes, run)" && assignments == 1 || render(x) == "m.runWithPass(ctx, excludes, nil)" && inside(override, x))
 				}
 			}
-		case *ast.Ident:
+			return true
+		})
+	}
+	ast.Inspect(file, func(node ast.Node) bool {
+		if n, ok := node.(*ast.Ident); ok {
 			switch n.Name {
-			case "runStreamingBackup", "createStreamingSnapshot", "runWithPass", "openSpoolingJournal", "openSnapshotJournalAt":
+			case "CreateSnapshot", "CreateSnapshotContext", "createSnapshotWithProgress", "runStreamingBackup", "createStreamingSnapshot", "runWithPass", "openSpoolingJournal", "openSnapshotJournalAt", "fallbackOnWorkspaceError":
 				if !allowed[n] {
 					bad = append(bad, n.Pos())
 				}
@@ -225,19 +272,51 @@ func forbiddenPassReferences(file *ast.File, name string) []token.Pos {
 	return bad
 }
 
-func TestNoProductionAppendOnlyFixtures(t *testing.T) {
-	for _, expr := range []string{
-		"streamRun{open: openSpoolingJournal}", "m.runWithPass", "(*BackupManager).runWithPass",
-		"m.runWithPass(ctx, excludes, stream)", "openSnapshotJournalAt(path, id, age, spool)",
-		"createStreamingSnapshot", "runStreamingBackup",
-	} {
-		file, err := parser.ParseFile(token.NewFileSet(), "bad.go", "package backup; var x = "+expr, 0)
+func TestProductionPassGuardFixtures(t *testing.T) {
+	src, err := os.ReadFile("backup.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each @ marks the exact source position the guard must reject.
+	check := func(marked string) {
+		t.Helper()
+		parts := strings.Split(marked, "@")
+		var want []token.Pos
+		code := parts[0]
+		for _, part := range parts[1:] {
+			want = append(want, token.Pos(len(code)+1))
+			code += part
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), "backup.go", code, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(forbiddenPassReferences(file, "bad.go")) != 1 {
-			t.Errorf("guard missed %s", expr)
+		got := forbiddenPassReferences(file, "backup.go")
+		slices.Sort(got)
+		if len(want) == 0 {
+			t.Fatal("fixture has no marked violation")
 		}
+		if !slices.Equal(got, want) {
+			t.Errorf("guard violations %v, want %v near %.90s", got, want, marked[strings.Index(marked, "@"):])
+		}
+	}
+	for _, mutation := range [][2]string{
+		{"var fileCount int", "var fileCount int;@stream=nil"},
+		{`os.Getenv("BREEZE_BACKUP_FILE_PASS") == "inmemory" {` + "\n\t\treturn m.runWithPass", "true { return m.@runWithPass"},
+		{"m.runWithPass(ctx, excludes, run)", "m.@runWithPass(ctx, excludes, nil)"},
+	} {
+		if !strings.Contains(string(src), mutation[0]) {
+			t.Fatalf("missing mutation target %q", mutation[0])
+		}
+		check(strings.Replace(string(src), mutation[0], mutation[1], 1))
+	}
+	for _, stmt := range []string{
+		"_ = streamRun{open:@openSpoolingJournal}", "_=m.@runWithPass", "_=(*BackupManager).@runWithPass",
+		"m.@runWithPass(ctx, excludes, stream)", "m.@runWithPass(ctx,excludes,nil)", "@openSnapshotJournalAt(path,id,age,spool)",
+		"_=@createStreamingSnapshot", "_=@runStreamingBackup", "_=@createSnapshotWithProgress", "_=@CreateSnapshotContext",
+		"@stream=nil", "openRunJournal(); if fallback=@fallbackOnWorkspaceError(selectionErr);fallback{@stream=nil}",
+	} {
+		check("package backup; func runWithPass(){" + stmt + "}")
 	}
 }
 
