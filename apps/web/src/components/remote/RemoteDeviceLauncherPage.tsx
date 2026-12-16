@@ -151,7 +151,7 @@ function LauncherHeader({ title, description }: { title: string; description: st
   );
 }
 
-/** The page's table, shown while the `device_list_v2` preview is off. */
+/** The page's old table; unreachable now, goes in W3b (#13852). */
 function LegacyLauncherBody({ mode }: RemoteDeviceLauncherPageProps) {
   const { t } = useTranslation('remote');
   const config = MODE_CONFIG[mode];

@@ -6,7 +6,6 @@ import { ownership as backupInstantBoot } from './backup_instant_boot';
 import { ownership as backupVmRestoreNew } from './backup_vm_restore_new';
 import { ownership as c2cBackup } from './c2c_backup';
 import { ownership as deviceCompare } from './device_compare';
-import { ownership as deviceListV2 } from './device_list_v2';
 import { ownership as hpWarrantyCollection } from './hp_warranty_collection';
 import { ownership as remoteMultiMonitor } from './remote_multi_monitor';
 import { ownership as sessionRecording } from './session_recording';
@@ -24,7 +23,6 @@ export const HIDDEN_FEATURE_OWNERSHIP: Readonly<Record<HiddenFeatureKey, HiddenF
   backup_instant_boot: backupInstantBoot,
   hp_warranty_collection: hpWarrantyCollection,
   remote_multi_monitor: remoteMultiMonitor,
-  device_list_v2: deviceListV2,
 });
 
 /** Tool name → hidden key, built once from every manifest's aiTools (enforced or not). */

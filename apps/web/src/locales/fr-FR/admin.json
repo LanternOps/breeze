@@ -1536,10 +1536,6 @@
       "remote_multi_monitor": {
         "name": "Sélecteur d’écran (visionneuse)",
         "description": "Choisir l’écran à afficher dans la visionneuse du bureau à distance."
-      },
-      "device_list_v2": {
-        "name": "Nouvelle liste d'appareils",
-        "description": "La liste de la page Appareils, filtrée, triée et paginée sur le serveur."
       }
     }
   }

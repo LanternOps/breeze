@@ -84,7 +84,7 @@ export default function DeviceLinkedProfilesTab({
   const isVmHost = group?.kind === 'vm_host';
   // vm_host (#2308): host first, then guests, preserving API order within each.
   const members = useMemo(() => orderedMembers(data?.members ?? [], group?.kind), [data, group?.kind]);
-  // The shared list's rows (device_list_v2): the same members, in the same order.
+  // The shared list's rows: the same members, in the same order.
   const rows = useMemo(() => (group ? members.map((m) => linkedProfileRow(m, group)) : []), [members, group]);
   // Room left under the API's group-size ceiling, and never more than one
   // PATCH accepts.

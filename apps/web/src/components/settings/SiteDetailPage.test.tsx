@@ -4,8 +4,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SiteDetailPage from './SiteDetailPage';
-import { decodeFilterFromHash } from '../devices/filterUrl';
-import { readDeviceClassFromHash } from '../devices/deviceClassFilter';
+import { parseListHash } from '../shared/list/useListHashState';
+const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
+const readDeviceClassFromHash = (hash: string) => parseListHash(hash).cls;
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
@@ -305,7 +306,7 @@ describe('SiteDetailPage — devices tab count + site-filtered "View all" (#9791
     render(<SiteDetailPage siteId={SITE_ID} />);
     const link = await screen.findByTestId('site-detail-devices-view-all-link');
     const href = link.getAttribute('href')!;
-    expect(href.startsWith(`/devices#orgId=${ORG_ID}&deviceClass=agent&filtersV2=`)).toBe(true);
+    expect(href.startsWith(`/devices#orgId=${ORG_ID}&filters=`)).toBe(true);
     const hash = href.slice(href.indexOf('#'));
     expect(decodeFilterFromHash(hash)).toEqual({
       operator: 'AND',

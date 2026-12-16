@@ -1,29 +1,51 @@
 // Count parity (R2) for the patch-compliance family (dashboard wave C, #9791).
 // Sibling of countParity.test.tsx (devices) and countParity.alertsVulns.test.tsx,
 // kept in its own file because PatchesPage needs its own module mocks. Same
-// rules: parity is same predicate + same scope, never the same instant (RF3),
-// so the harness compares what each side sends through a mocked fetch that
-// injects the ambient org exactly as the real fetchWithAuth does, then checks
-// what the destination renders against the tile's number from one fixture.
+// rules: parity is same predicate + same scope, never the same instant (RF3).
+// The harness mounts the real PatchesPage at the link's hash. The Compliance tab
+// is the shared device list (PatchComplianceDeviceList, DeviceListView with the
+// `patch` projection); a `#compliance&status=…` link becomes the list's own
+// quick filter, so the list's request body is what is compared:
 //
-//   kpi.patchCompliance      : /patches headline == the tile's devicePercent
-//                              (same /patches/compliance query, no status).
-//   patch.devicesCompliant   : #compliance&status=compliant rows == compliantDevices.
-//   patch.devicesNonCompliant: #compliance&status=needs-patches rows == total − compliant.
-// Each case repeats under a site-allowlisted session (RF1) and with no org
-// selected (RF2). Affected links are checked for their landing filter only.
+//   kpi.patchCompliance      : the summary strip's device % (GET /patches/compliance,
+//                              no status) == the tile's devicePercent; the list is unfiltered.
+//   patch.devicesCompliant   : POST /devices/query filter patch.compliant = true; the
+//                              rendered rows == compliantDevices.
+//   patch.devicesNonCompliant: filter patch.compliant = false; rows == total − compliant.
+//
+// The fake POST /devices/query applies the request's filter to the fixture
+// (parityFixtures.patches.ts), so the body alone decides which rows appear. The
+// tile's own source stays GET /patches/compliance through an org-injecting fetch,
+// exactly as the real fetchWithAuth does. Each case repeats under a
+// site-allowlisted session (RF1) and with no org selected (RF2). Affected links
+// are checked for their landing filter only.
 import '@/lib/i18n';
 
 import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DeviceListQuery, FilterCondition } from '@breeze/shared';
 
 import PatchesPage from '../../patches/PatchesPage';
-import { fetchWithAuth } from '../../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
+import { useOrgStore } from '../../../stores/orgStore';
+import { json, summary, uuid } from '../../devices/list/deviceListTestKit';
 import { DASHBOARD_METRICS, metricHref, type MetricKey } from '../dashboardLinks';
 import { ORG_A, ORG_B, SITE_A, hashOf, type Session } from './parityFixtures';
-import { PATCHES_AFFECTED, PATCHES_PARITY, patchComplianceFor } from './parityFixtures.patches';
+import {
+  PATCHES_AFFECTED,
+  PATCHES_PARITY,
+  patchComplianceFor,
+  patchDevicesFor,
+  type FixturePatchDevice,
+} from './parityFixtures.patches';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: null }) }));
+vi.mock('../../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
+vi.mock('../../../lib/listPreferences', () => ({
+  saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
+}));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../../lib/permissions', () => ({
@@ -35,35 +57,80 @@ vi.mock('../../../lib/authScope', () => {
   return { getJwtClaims: claims, useJwtClaims: () => ({ status: 'resolved' as const, claims: claims() }) };
 });
 
-const orgStoreState = vi.hoisted(() => ({
-  currentOrgId: null as string | null,
-  organizations: [] as Array<{ id: string; name: string }>,
-}));
-vi.mock('../../../stores/orgStore', () => ({
-  useOrgStore: Object.assign(
-    (selector?: (s: typeof orgStoreState) => unknown) => (selector ? selector(orgStoreState) : orgStoreState),
-    { getState: () => orgStoreState },
-  ),
-}));
-
 let allowed: string[] | null = null;
 const calls: string[] = [];
-const session = (): Session => ({ orgId: orgStoreState.currentOrgId, allowedSiteIds: allowed });
+const queries: DeviceListQuery[] = [];
+const currentOrgId = (): string | null => useOrgStore.getState().currentOrgId;
+const session = (): Session => ({ orgId: currentOrgId(), allowedSiteIds: allowed });
 const inject = (url: string): string =>
-  orgStoreState.currentOrgId && !url.includes('orgId=')
-    ? `${url}${url.includes('?') ? '&' : '?'}orgId=${orgStoreState.currentOrgId}`
+  currentOrgId() && !url.includes('orgId=')
+    ? `${url}${url.includes('?') ? '&' : '?'}orgId=${currentOrgId()}`
     : url;
-const json = (payload: unknown) => ({ ok: true, status: 200, statusText: 'OK', json: async () => payload }) as unknown as Response;
 const queryOf = (url: string): Record<string, string> => Object.fromEntries(new URL(url, 'http://x').searchParams);
-const isComplianceList = (url: string) =>
+const isComplianceSummary = (url: string) =>
   url.startsWith('/patches/compliance') && !url.startsWith('/patches/compliance/report');
+
+// The filters each link must land on, written out (not imported from the app) so
+// a changed mapping fails here.
+const FILTER: Record<string, FilterCondition> = {
+  compliant: { field: 'patch.compliant', operator: 'equals', value: true },
+  'needs-patches': { field: 'patch.compliant', operator: 'equals', value: false },
+  failed: { field: 'patch.failed', operator: 'greaterThan', value: 0 },
+  critical: { field: 'patch.critical', operator: 'greaterThan', value: 0 },
+};
+
+/** The fixture predicate of one filter condition, per the API's patch projection fields. */
+function matches(d: FixturePatchDevice, c: FilterCondition): boolean {
+  const value: Record<string, number | boolean> = {
+    'patch.compliant': d.pendingPatches === 0,
+    'patch.failed': d.failedMissing,
+    'patch.critical': d.criticalMissing,
+    'patch.thirdParty': d.thirdPartyMissing,
+    'system.rebootRequired': d.pendingReboot,
+  };
+  const v = value[c.field];
+  if (v === undefined) throw new Error(`fake server: unknown filter field ${c.field}`);
+  if (c.operator === 'equals') return v === c.value;
+  if (c.operator === 'greaterThan') return (v as number) > (c.value as number);
+  throw new Error(`fake server: unknown operator ${c.operator}`);
+}
+
+/** POST /devices/query: the fixture under the body's own scope and filter. */
+function answerQuery(q: DeviceListQuery): Response {
+  queries.push(q);
+  const s: Session = { orgId: q.scope?.orgIds?.[0] ?? null, allowedSiteIds: allowed };
+  const conditions = ((q.filter as { conditions?: FilterCondition[] } | undefined)?.conditions ?? []);
+  const rows = patchDevicesFor(s)
+    .filter((d) => conditions.every((c) => matches(d, c)))
+    .map((d) =>
+      summary(Number(d.id.slice(1)), {
+        id: uuid(Number(d.id.slice(1))), rowId: `agent:${uuid(Number(d.id.slice(1)))}`, hostname: `host-${d.id}`,
+        orgId: d.orgId, siteId: d.siteId, pendingReboot: d.pendingReboot,
+        projections: {
+          patch: {
+            pending: d.pendingPatches, approved: 0, awaitingApproval: d.pendingPatches, failed: d.failedMissing,
+            critical: d.criticalMissing, important: 0, os: d.pendingPatches - d.thirdPartyMissing,
+            thirdParty: d.thirdPartyMissing, staleImages: 0, compliant: d.pendingPatches === 0,
+            lastInstalledAt: null, lastScannedAt: null, lastActivity: null,
+          },
+        },
+      }),
+    );
+  return json({
+    data: rows,
+    pagination: { page: q.page, pageSize: q.pageSize, total: rows.length },
+    appliedSort: q.sort ?? null,
+    evaluatedAt: new Date(0).toISOString(),
+  });
+}
 
 function installFakeServer() {
   calls.length = 0;
-  vi.mocked(fetchWithAuth).mockImplementation((async (url: string) => {
-    const injected = inject(url);
-    calls.push(injected);
-    if (isComplianceList(url)) return json(patchComplianceFor(session(), queryOf(url).status ?? null));
+  queries.length = 0;
+  vi.mocked(fetchWithAuth).mockImplementation((async (url: string, init?: RequestInit) => {
+    if (url === '/devices/query') return answerQuery(JSON.parse(String(init!.body)) as DeviceListQuery);
+    calls.push(inject(url));
+    if (isComplianceSummary(url)) return json(patchComplianceFor(session(), null));
     return json({ data: [] });
   }) as never);
 }
@@ -76,11 +143,14 @@ const SCENARIOS: Array<{ name: string; orgId: string | null; allowedSiteIds: str
 
 function applyScenario(sc: (typeof SCENARIOS)[number]) {
   allowed = sc.allowedSiteIds;
-  orgStoreState.currentOrgId = sc.orgId;
-  orgStoreState.organizations = [
-    { id: ORG_A, name: 'A' },
-    { id: ORG_B, name: 'B' },
-  ];
+  useOrgStore.setState({
+    currentOrgId: sc.orgId,
+    allOrgs: sc.orgId === null,
+    organizations: [
+      { id: ORG_A, name: 'A' },
+      { id: ORG_B, name: 'B' },
+    ],
+  } as never);
 }
 
 /** The tile's own source call (the dashboard reads /patches/compliance with no status). */
@@ -100,19 +170,27 @@ const hrefFor = (key: string): string => {
   return href!;
 };
 
-/** Mount the destination at the link's hash and wait for its status filter. */
-async function arrive(href: string): Promise<{ select: HTMLElement }> {
+const TABLE = 'patch-compliance-list-table';
+const ROW = new RegExp(`^${TABLE}-row-agent:`);
+const renderedIds = (): string[] =>
+  screen.queryAllByTestId(ROW).map((el) => el.getAttribute('data-testid')!.replace(/^.*-row-agent:/, '')).sort();
+const lastQuery = (): DeviceListQuery => queries[queries.length - 1]!;
+
+/** Mount the destination at the link's hash and wait for the list's first answer. */
+async function arrive(href: string): Promise<void> {
   expect(href.startsWith('/patches#')).toBe(true);
   history.replaceState(null, '', `/patches${hashOf(href)}`);
   render(<PatchesPage />);
-  const select = await screen.findByRole('combobox', { name: 'Compliance status filter' });
-  await waitFor(() => expect(calls.some(isComplianceList)).toBe(true));
-  return { select };
+  await screen.findByTestId(TABLE);
+  await waitFor(() => expect(calls.some(isComplianceSummary)).toBe(true));
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
+  useAuthStore.setState({
+    user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] },
+  } as never);
   installFakeServer();
 });
 afterEach(() => {
@@ -139,35 +217,47 @@ describe('patches destination: link ⇒ filter ⇒ rows / headline equal the til
       for (const [key, expectation] of Object.entries(PATCHES_PARITY)) {
         it(key, async () => {
           applyScenario(sc);
-          const { select } = await arrive(hrefFor(key));
+          await arrive(hrefFor(key));
 
-          // (a) the filter control shows the link's filter.
-          await waitFor(() => expect(select).toHaveValue(expectation.status ?? 'all'));
-          // (b) the destination's settled list request carries that predicate
-          // and the tile's org scope.
-          await waitFor(() =>
-            expect(queryOf(calls.filter(isComplianceList).pop()!).status ?? null).toBe(expectation.status),
-          );
-          const listUrl = calls.filter(isComplianceList).pop()!;
+          // (a)+(b) the list's settled request carries the link's predicate,
+          // the agent class, the patch projection and the tile's org scope.
+          const want = expectation.status ? { operator: 'AND', conditions: [FILTER[expectation.status]] } : undefined;
+          await waitFor(() => expect(queries.length).toBeGreaterThan(0));
+          expect(queries[0]!.filter).toEqual(want); // the very first request is already filtered
+          await waitFor(() => expect(lastQuery().filter).toEqual(want));
+          expect(lastQuery()).toMatchObject({ class: 'agent', include: [{ name: 'patch', args: {} }] });
+          expect(lastQuery().scope?.orgIds ?? null).toEqual(sc.orgId ? [sc.orgId] : null);
+          expect(lastQuery().scope).not.toHaveProperty('siteIds');
+
+          // The tile reads the status-less summary with the same org injection
+          // the strip's request gets (the strip adds only limit=1).
+          const strip = calls.filter(isComplianceSummary).pop()!;
           const tile = await tileSource();
-          const { orgId: listOrg, ...listQuery } = queryOf(listUrl);
+          const { orgId: stripOrg, limit, ...stripQuery } = queryOf(strip);
           const { orgId: tileOrg, ...tileQuery } = queryOf(tile.url);
-          expect(listQuery).toEqual(expectation.status ? { status: expectation.status } : {});
+          expect(limit).toBe('1');
+          expect(stripQuery).toEqual({});
           expect(tileQuery).toEqual({});
-          expect(listOrg ?? null).toBe(tileOrg ?? null);
-          expect(listOrg ?? null).toBe(sc.orgId);
+          expect(stripOrg ?? null).toBe(tileOrg ?? null);
+          expect(stripOrg ?? null).toBe(sc.orgId);
 
           // (c) what the destination renders equals the tile's number.
-          const want = expectation.tileCount(tile.payload);
+          const n = expectation.tileCount(tile.payload);
           if (expectation.grain === 'headline') {
             await waitFor(() =>
-              expect(screen.getByTestId('patch-compliance-device-percent')).toHaveTextContent(`${want}%`),
+              expect(screen.getByTestId('patch-compliance-device-percent')).toHaveTextContent(`${n}%`),
             );
             // the item % never leaks into either side
-            expect(want).not.toBe(tile.payload.data.compliancePercent);
+            expect(n).not.toBe(tile.payload.data.compliancePercent);
           } else {
-            await waitFor(() => expect(screen.getByTestId('patch-compliance-pager')).toHaveTextContent(`of ${want}`));
-            expect(want).toBeGreaterThan(0); // the case is not vacuous in any scope
+            await waitFor(() => expect(renderedIds()).toHaveLength(n));
+            expect(n).toBeGreaterThan(0); // the case is not vacuous in any scope
+            // and they are the right devices, not just the right number
+            const ids = patchDevicesFor(session())
+              .filter((d) => (expectation.status === 'compliant' ? d.pendingPatches === 0 : d.pendingPatches > 0))
+              .map((d) => uuid(Number(d.id.slice(1))))
+              .sort();
+            expect(renderedIds()).toEqual(ids);
           }
         });
       }
@@ -193,14 +283,13 @@ describe('affected patch links land on their filter', () => {
       for (const [key, status] of Object.entries(PATCHES_AFFECTED)) {
         it(key, async () => {
           applyScenario(sc);
-          const { select } = await arrive(hrefFor(key));
-          await waitFor(() => expect(select).toHaveValue(status));
-          await waitFor(() =>
-            expect(calls.filter(isComplianceList).some((u) => queryOf(u).status === status)).toBe(true),
-          );
-          const listUrl = calls.filter(isComplianceList).filter((u) => queryOf(u).status === status).pop()!;
-          expect(queryOf(listUrl).orgId ?? null).toBe(sc.orgId);
+          await arrive(hrefFor(key));
+          const want = { operator: 'AND', conditions: [FILTER[status]] };
+          await waitFor(() => expect(lastQuery().filter).toEqual(want));
+          expect(queries[0]!.filter).toEqual(want);
+          expect(lastQuery().scope?.orgIds ?? null).toEqual(sc.orgId ? [sc.orgId] : null);
           // the landing list is not empty in any scope
+          await waitFor(() => expect(renderedIds().length).toBeGreaterThan(0));
           expect(patchComplianceFor(session(), status).data.devicesPage.total).toBeGreaterThan(0);
         });
       }

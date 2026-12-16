@@ -1,6 +1,6 @@
 /**
  * The Devices page's action handlers and dialogs take the old list's `Device`
- * row. While the new list (`DeviceListView`) runs behind `device_list_v2`, its
+ * row. While the new list (`DeviceListView`) is the default, its
  * rows are handed to those handlers in that shape. Only fields the list summary
  * carries are filled; the rest stay absent, as on any row from an older API.
  */

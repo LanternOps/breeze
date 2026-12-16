@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { decodeFilterFromHash } from '../filterUrl';
+import { parseListHash } from '../../shared/list/useListHashState';
+
+const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
 import { referencedGroupId } from '../deviceGroupMenuData';
 import { readAdmissionStateFromHash, reviewListHref, writeAdmissionStateToHash } from './admissionHash';
 
@@ -10,7 +12,7 @@ describe('admissionHash', () => {
 
   it('reviewListHref opens the Devices list on the group and the admission state', () => {
     const href = reviewListHref(GROUP, 'proposed');
-    expect(href.startsWith('/devices#')).toBe(true);
+    expect(href.startsWith('/devices#filters=')).toBe(true);
     const hash = href.slice('/devices'.length);
     expect(referencedGroupId(decodeFilterFromHash(hash))).toBe(GROUP);
     expect(readAdmissionStateFromHash(hash)).toBe('proposed');
