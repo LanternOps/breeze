@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import '@/lib/i18n';
 
@@ -72,6 +73,31 @@ beforeEach(() => {
 });
 
 const drawer = () => screen.getByTestId('finding-drawer');
+
+let pageAfter: HTMLButtonElement | null = null;
+/** A page control after the drawer in document order (the drawer is portaled
+ *  to the end of the body, so this is appended once it is open). */
+function appendPageAfter() {
+  pageAfter = document.createElement('button');
+  pageAfter.type = 'button';
+  pageAfter.textContent = 'page after';
+  document.body.appendChild(pageAfter);
+}
+afterEach(() => {
+  pageAfter?.remove();
+  pageAfter = null;
+});
+
+/** Walks the whole cycle both ways with real Tab moves: every stop is inside
+ *  the drawer, never the page before or after it. */
+async function expectTabsStayInside(user: ReturnType<typeof userEvent.setup>) {
+  for (const shift of [true, false]) {
+    for (let i = 0; i < 8; i += 1) {
+      await user.tab({ shift });
+      expect(drawer().contains(document.activeElement)).toBe(true);
+    }
+  }
+}
 const loaded = () => screen.findByTestId('finding-remediate');
 
 describe('FindingDrawer on the shared Drawer', () => {
@@ -189,8 +215,9 @@ describe('FindingDrawer on the shared Drawer', () => {
     ['Acknowledge', 'finding-ack', 'open', 'acknowledge'],
     ['Reopen', 'finding-reopen', 'dismissed', 'reopen'],
   ] as const)(
-    'after %s resolves and its button unmounts, Escape closes the drawer and Tab stays inside it',
+    'after %s resolves and its button unmounts, Tab and Shift+Tab stay inside and Escape closes',
     async (_name, testId, from, action) => {
+      const user = userEvent.setup();
       getFindingMock.mockResolvedValue(detail({ status: from }));
       let settle: () => void = () => undefined;
       patchFindingMock.mockImplementation(
@@ -199,43 +226,51 @@ describe('FindingDrawer on the shared Drawer', () => {
         }),
       );
       const onClose = vi.fn();
-      render(<FindingDrawer findingId={FINDING_ID} onClose={onClose} />);
+      render(
+        <>
+          <button type="button" data-testid="page-before">page before</button>
+          <FindingDrawer findingId={FINDING_ID} onClose={onClose} />
+        </>,
+      );
       const button = await screen.findByTestId(testId);
+      appendPageAfter();
       await waitFor(() => expect(drawer().contains(document.activeElement)).toBe(true));
-      button.focus();
-      fireEvent.click(button);
+      await user.click(button);
       settle();
       await waitFor(() => expect(screen.queryByTestId(testId)).toBeNull());
-      if (action === 'acknowledge') expect(screen.queryByTestId('finding-ack')).toBeNull();
       // Focus is back in the drawer, not on the page body.
       await waitFor(() => expect(drawer().contains(document.activeElement)).toBe(true));
-      // Tab from wherever focus is stays in the drawer; so does Shift+Tab.
-      fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
-      expect(drawer().contains(document.activeElement)).toBe(true);
-      fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
-      expect(drawer().contains(document.activeElement)).toBe(true);
-      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      await expectTabsStayInside(user);
+      await user.keyboard('{Escape}');
       expect(onClose).toHaveBeenCalledTimes(1);
     },
   );
 
-  it('after the dismiss confirm resolves and unmounts, Escape from the page body still closes the drawer', async () => {
+  it('after the dismiss confirm resolves and unmounts, Tab stays inside, also from the page body, and Escape closes', async () => {
+    const user = userEvent.setup();
     patchFindingMock.mockResolvedValue(detail({ status: 'dismissed', dismissNotes: 'noise' }));
     const onClose = vi.fn();
-    render(<FindingDrawer findingId={FINDING_ID} onClose={onClose} />);
-    fireEvent.click(await screen.findByTestId('finding-dismiss'));
-    fireEvent.change(screen.getByTestId('finding-dismiss-notes'), { target: { value: 'noise' } });
-    const confirm = screen.getByTestId('finding-dismiss-confirm');
-    confirm.focus();
-    fireEvent.click(confirm);
+    render(
+      <>
+        <button type="button" data-testid="page-before">page before</button>
+        <FindingDrawer findingId={FINDING_ID} onClose={onClose} />
+      </>,
+    );
+    await user.click(await screen.findByTestId('finding-dismiss'));
+    appendPageAfter();
+    await user.type(screen.getByTestId('finding-dismiss-notes'), 'noise');
+    await user.click(screen.getByTestId('finding-dismiss-confirm'));
     await waitFor(() => expect(screen.queryByTestId('finding-dismiss-confirm')).toBeNull());
     await waitFor(() => expect(drawer().contains(document.activeElement)).toBe(true));
-    // Even with focus knocked to the body, the drawer still hears the keyboard.
+    await expectTabsStayInside(user);
+    // Even with focus knocked to the page body, the drawer still holds the keyboard.
+    for (const shift of [false, true]) {
+      (document.activeElement as HTMLElement).blur();
+      await user.tab({ shift });
+      expect(drawer().contains(document.activeElement)).toBe(true);
+    }
     (document.activeElement as HTMLElement).blur();
-    fireEvent.keyDown(document.body, { key: 'Tab' });
-    expect(drawer().contains(document.activeElement)).toBe(true);
-    (document.activeElement as HTMLElement).blur();
-    fireEvent.keyDown(document.body, { key: 'Escape' });
+    await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

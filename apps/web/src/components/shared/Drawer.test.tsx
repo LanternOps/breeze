@@ -249,7 +249,10 @@ describe('Drawer', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 
-    it('closes on Escape from a control behind the overlay', () => {
+    // Focus in an element outside the drawer is somewhere it was put (a
+    // command palette that is not portaled after the drawer): its keys are
+    // left to it. Only focus lost to the page body is the drawer's.
+    it('leaves Escape and Tab alone when focus is in an element outside the drawer', () => {
       const onClose = vi.fn();
       render(
         <>
@@ -261,8 +264,10 @@ describe('Drawer', () => {
       );
       const behind = screen.getByText('behind');
       behind.focus();
-      fireEvent.keyDown(behind, { key: 'Escape' });
-      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(fireEvent.keyDown(behind, { key: 'Escape' })).toBe(true);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(fireEvent.keyDown(behind, { key: 'Tab' })).toBe(true);
+      expect(document.activeElement).toBe(behind);
     });
 
     it('keeps closeDisabled for Escape from the page body', () => {

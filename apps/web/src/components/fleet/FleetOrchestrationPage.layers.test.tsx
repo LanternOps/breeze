@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import '@/lib/i18n';
 
@@ -93,6 +94,29 @@ const runPanel = () => {
   if (!el) throw new Error('no run-progress panel');
   return el;
 };
+let pageAfter: HTMLButtonElement | null = null;
+/** A page control after every overlay in document order. */
+function appendPageAfter() {
+  pageAfter = document.createElement('button');
+  pageAfter.type = 'button';
+  pageAfter.textContent = 'page after';
+  document.body.appendChild(pageAfter);
+}
+afterEach(() => {
+  pageAfter?.remove();
+  pageAfter = null;
+});
+
+/** Real Tab moves both ways: every stop is inside the given layer. */
+async function expectCycleWithin(user: ReturnType<typeof userEvent.setup>, layer: () => Element) {
+  for (const shift of [true, false]) {
+    for (let i = 0; i < 6; i += 1) {
+      await user.tab({ shift });
+      expect(layer().contains(document.activeElement)).toBe(true);
+    }
+  }
+}
+
 const follows = (a: Element, b: Element) => Boolean(b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 describe('the run-progress panel over the finding drawer', () => {
@@ -140,31 +164,63 @@ describe('the run-progress panel over the finding drawer', () => {
   });
 
   it('keeps Tab and Shift+Tab inside the panel while it is open, then hands the drawer its trap back', async () => {
+    const user = userEvent.setup();
     // A failed read gives the panel two controls: Close and Retry.
     getRunMock.mockRejectedValue(new Error('read failed'));
     const remediate = await openRunOverDrawer();
+    appendPageAfter();
     const close = await screen.findByTestId('run-progress-close');
-    const retry = await screen.findByTestId('run-progress-retry');
+    await screen.findByTestId('run-progress-retry');
     expect(document.activeElement).toBe(runPanel());
 
-    // From the panel itself, Shift+Tab goes to its last control, not into the drawer.
-    expect(fireEvent.keyDown(runPanel(), { key: 'Tab', shiftKey: true })).toBe(false);
-    expect(document.activeElement).toBe(retry);
-    expect(fireEvent.keyDown(retry, { key: 'Tab' })).toBe(false);
-    expect(document.activeElement).toBe(close);
-    expect(fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })).toBe(false);
-    expect(document.activeElement).toBe(retry);
+    // Both ways round, from the panel itself: never the drawer under it, never the page.
+    await expectCycleWithin(user, runPanel);
+    runPanel().focus();
+    await expectCycleWithin(user, runPanel);
 
-    // The drawer under it does not take the keyboard: its trap is off.
-    const drawerLast = screen.getByTestId('finding-dismiss');
-    expect(fireEvent.keyDown(drawerLast, { key: 'Tab' })).toBe(true);
-
-    fireEvent.click(close);
+    await user.click(close);
     expect(findRunPanel()).toBeNull();
     expect(document.activeElement).toBe(remediate);
-    // Its trap works again.
-    drawerLast.focus();
-    expect(fireEvent.keyDown(drawerLast, { key: 'Tab' })).toBe(false);
-    expect(document.activeElement).toBe(screen.getByTestId('finding-drawer-close'));
+    // The drawer's trap holds again.
+    await expectCycleWithin(user, () => screen.getByTestId('finding-drawer'));
+  });
+
+  it('after a successful Retry unmounts the focused button, Tab and Shift+Tab stay in the panel', async () => {
+    const user = userEvent.setup();
+    // The first read fails; Retry's read succeeds with a finished run, so the
+    // error banner (and the focused Retry button) unmounts.
+    getRunMock.mockRejectedValueOnce(new Error('read failed')).mockResolvedValue({
+      id: 'run-1',
+      orgId: finding.orgId,
+      findingId: FINDING_ID,
+      findingRevision: 1,
+      actionKind: 'command',
+      scriptId: null,
+      commandType: 'reboot',
+      parameterSnapshot: {},
+      status: 'succeeded',
+      targetCount: 0,
+      succeededCount: 0,
+      failedCount: 0,
+      skippedCount: 0,
+      createdAt: '2026-12-07T10:00:00.000Z',
+      startedAt: '2026-12-07T10:00:01.000Z',
+      completedAt: '2026-12-07T10:01:00.000Z',
+      targets: [],
+    });
+    await openRunOverDrawer();
+    appendPageAfter();
+    const retry = await screen.findByTestId('run-progress-retry');
+    await user.click(retry);
+    await waitFor(() => expect(screen.queryByTestId('run-progress-retry')).toBeNull());
+    // Focus is back in the panel, not on the page body.
+    await waitFor(() => expect(runPanel().contains(document.activeElement)).toBe(true));
+    await expectCycleWithin(user, runPanel);
+    // And from the page body too.
+    for (const shift of [false, true]) {
+      (document.activeElement as HTMLElement).blur();
+      await user.tab({ shift });
+      expect(runPanel().contains(document.activeElement)).toBe(true);
+    }
   });
 });
