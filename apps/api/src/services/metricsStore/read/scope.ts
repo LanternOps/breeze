@@ -46,9 +46,9 @@ export function openEndedTo(now: Date = new Date()): Date {
 }
 
 /**
- * The exclusive end equal to an inclusive `<= end`. Stored timestamps carry
- * millisecond precision (rollup buckets whole seconds), so nothing lies strictly
- * between `end` and `end + 1 ms`.
+ * The exclusive end equal to an inclusive `<= end`. The API writes raw sample
+ * times from JavaScript Dates (millisecond precision) and rollup buckets are
+ * whole seconds, so nothing lies strictly between `end` and `end + 1 ms`.
  */
 export function inclusiveEnd(end: Date): Date {
   return new Date(end.getTime() + 1);

@@ -158,7 +158,7 @@ describe('metricsStore rollup readers: scope and bounds (#14216)', () => {
   runDb('dailyRollupAverages: per series, one org', async () => {
     const f = await seed();
     const rows = await asPartner(f, () =>
-      dailyRollupAverages({ orgIds: [f.orgA], deviceIds: [f.devA2] }, RANGE, ['cpu_percent', 'ram_percent']));
+      dailyRollupAverages({ orgIds: [f.orgA], deviceIds: [f.devA2, f.devB] }, RANGE, ['cpu_percent', 'ram_percent']));
     expect(rows).toHaveLength(4);
     expect(new Set(numbers(rows, 'value'))).toEqual(new Set([20]));
     expect(new Set(rows.map((row) => iso(row.bucket)))).toEqual(new Set(IN_BUCKETS));
@@ -167,7 +167,7 @@ describe('metricsStore rollup readers: scope and bounds (#14216)', () => {
   runDb('analysisRollups: newest first, bounded, one device', async () => {
     const f = await seed();
     const rows = await asPartner(f, () =>
-      analysisRollups({ orgIds: [f.orgA], deviceIds: [f.devA1] }, RANGE, { bucketSeconds: 3600, limit: 10 }));
+      analysisRollups({ orgIds: [f.orgA], deviceIds: [f.devA1, f.devB] }, RANGE, { bucketSeconds: 3600, limit: 10 }));
     expect(rows.map((row) => iso(row.timestamp))).toEqual([...IN_BUCKETS].reverse());
     expect(numbers(rows, 'cpuPercent')).toEqual([10, 10]);
   });
@@ -182,6 +182,13 @@ describe('metricsStore rollup readers: scope and bounds (#14216)', () => {
       { orgIds: [f.orgA], siteIds: [f.siteA1] }, RANGE, { metricName: 'cpu_percent', bucketSeconds: 300, topN: 10 }));
     expect(site.topRows.map((row) => row.deviceId)).toEqual([f.devA1]);
     expect(Number(site.topRows[0]!.totalSamples)).toBe(24); // two in-range buckets of 12
+    expect(Number(site.fleetRow?.deviceCount)).toBe(1);
+    // Site and device restrictions together: only devices that pass both.
+    const both = await asPartner(f, () => fleetRollupsByDevice(
+      { orgIds: [f.orgA], siteIds: [f.siteA1], deviceIds: [f.devA2, f.devB] }, RANGE,
+      { metricName: 'cpu_percent', bucketSeconds: 300, topN: 10 }));
+    expect(both.topRows).toEqual([]);
+    expect(Number(both.fleetRow?.deviceCount)).toBe(0);
   });
 
   runDb('rcaRollupEvidence: five-minute rows of the named devices in one org, newest first', async () => {
@@ -197,7 +204,7 @@ describe('metricsStore rollup readers: scope and bounds (#14216)', () => {
 
   runDb('dailyDiskRollups: whole days, one device', async () => {
     const f = await seed();
-    const rows = await asPartner(f, () => dailyDiskRollups({ orgIds: [f.orgA], deviceIds: [f.devA2] }, RANGE));
+    const rows = await asPartner(f, () => dailyDiskRollups({ orgIds: [f.orgA], deviceIds: [f.devA2, f.devB] }, RANGE));
     expect(rows).toEqual([
       { day: '2026-11-10', usedGb: 20, percent: 20 },
       { day: '2026-11-11', usedGb: 20, percent: 20 },
@@ -214,6 +221,9 @@ describe('metricsStore rollup readers: scope and bounds (#14216)', () => {
     const device = await asPartner(f, () => portalRollupSeries({ orgIds: [f.orgA], deviceIds: [f.devA1] }, RANGE,
       { bucketSeconds: 3600, metricNames: ['cpu_percent'] }));
     expect(numbers(device, 'max_value')).toEqual([10, 10]);
+    const foreign = await asPartner(f, () => portalRollupSeries({ orgIds: [f.orgA], deviceIds: [f.devB] }, RANGE,
+      { bucketSeconds: 3600, metricNames: ['cpu_percent'] }));
+    expect(foreign).toEqual([]);
   });
 });
 
