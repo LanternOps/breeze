@@ -31,6 +31,13 @@ func moveAway(t *testing.T, dir string) (moved string) {
 	t.Helper()
 	moved = dir + ".moved"
 	if err := os.Rename(dir, moved); err != nil {
+		// Windows refuses to rename a directory that is open: the swap this
+		// helper stages cannot happen there. The rest of the test then runs
+		// against the directory where it is (moved == dir, no decoy).
+		if runtime.GOOS == "windows" {
+			t.Logf("directory not movable while open: %v", err)
+			return dir
+		}
 		t.Fatal(err)
 	}
 	if err := securefs.EnsurePrivateDir(dir); err != nil {
@@ -81,7 +88,9 @@ func TestRootSortCompactionAndCleanup(t *testing.T) {
 	if !slices.ContainsFunc(s.runs, func(r run) bool { return r.count > fanIn*perRun }) {
 		t.Fatal("expected nested compaction")
 	}
-	assertEmptyDir(t, dir)
+	if moved != dir {
+		assertEmptyDir(t, dir)
+	}
 	if got := runFiles(t, moved); len(got) != len(s.runs) {
 		t.Fatalf("%d run files for %d runs", len(got), len(s.runs))
 	}
