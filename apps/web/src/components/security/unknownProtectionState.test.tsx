@@ -5,13 +5,13 @@
  * when the agent's collector failed. These views used to coerce null to
  * "off" and paint the device red.
  *
- * The Firewall page lists devices on the shared device list, where a reading
- * the device did not give stays blank (FirewallPage.test.tsx).
+ * The Firewall and Antivirus pages list devices on the shared device list,
+ * where a reading the device did not give stays blank (FirewallPage.test.tsx,
+ * AntivirusPage.test.tsx).
  */
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import AntivirusPage from './AntivirusPage';
 import DeviceSecurityStatus from './DeviceSecurityStatus';
 import SecurityDashboard from './SecurityDashboard';
 import { fetchWithAuth } from '@/stores/auth';
@@ -40,76 +40,8 @@ function routeFetch(routes: Record<string, unknown>) {
   });
 }
 
-const page = { page: 1, limit: 50, total: 1, totalPages: 1 };
-
 describe('unknown AV / firewall state (#8252)', () => {
   beforeEach(() => vi.clearAllMocks());
-
-  it('AntivirusPage shows Unknown, not Inactive, for a null real-time-protection reading', async () => {
-    routeFetch({
-      '/security/status': {
-        data: [
-          {
-            deviceId: 'dev-1',
-            deviceName: 'UNKNOWN-AV-PC',
-            os: 'windows',
-            status: 'at_risk',
-            riskLevel: 'low',
-            realTimeProtection: null,
-            provider: { name: 'Microsoft Defender', vendor: 'Microsoft' },
-          },
-        ],
-        pagination: page,
-      },
-      '/security/dashboard': { data: null },
-    });
-
-    render(<AntivirusPage />);
-    const row = (await screen.findByText('UNKNOWN-AV-PC')).closest('tr')!;
-    expect(row.textContent).toContain('Unknown');
-    expect(row.textContent).not.toContain('Inactive');
-  });
-
-  // #8538: a failed collection stores provider 'unknown'. The page localizes the
-  // bucket by id (the server `name` is only an English fallback) in both the
-  // device table and the provider distribution legend.
-  it('AntivirusPage renders provider id "unknown" as the localized Unknown, in table and legend', async () => {
-    routeFetch({
-      '/security/status': {
-        data: [
-          {
-            deviceId: 'dev-1',
-            deviceName: 'UNKNOWN-PROVIDER-PC',
-            os: 'windows',
-            status: 'at_risk',
-            riskLevel: 'low',
-            realTimeProtection: null,
-            providerId: 'unknown',
-            provider: { id: 'unknown', name: 'ServerFallbackName', vendor: 'Unknown' },
-          },
-        ],
-        pagination: page,
-      },
-      '/security/dashboard': {
-        data: {
-          totalDevices: 1,
-          protectedDevices: 0,
-          atRiskDevices: 1,
-          unprotectedDevices: 0,
-          offlineDevices: 0,
-          providers: [
-            { providerId: 'unknown', providerName: 'ServerFallbackName', deviceCount: 1, coverage: 100 },
-          ],
-        },
-      },
-    });
-
-    render(<AntivirusPage />);
-    const row = (await screen.findByText('UNKNOWN-PROVIDER-PC')).closest('tr')!;
-    expect(row.textContent).toContain('Unknown');
-    expect(row.textContent).not.toContain('ServerFallbackName');
-    expect(screen.queryByText('ServerFallbackName')).toBeNull();
-  });
 
   it('DeviceSecurityStatus shows Unknown for null real-time protection and firewall', async () => {
     routeFetch({

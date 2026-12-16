@@ -40,6 +40,8 @@ import ThreatDetail from './ThreatDetail';
 import ThreatList from './ThreatList';
 import VulnerabilitiesPage from './VulnerabilitiesPage';
 import DetectionRulesPage from './detectionRules/DetectionRulesPage';
+import { summary } from '../devices/list/deviceListTestKit';
+import { securityStatusFixture } from './securityTestFixtures';
 
 /**
  * A permission denial resolves (does NOT reject) with a non-ok 403 Response.
@@ -176,23 +178,26 @@ describe('a failed read is never rendered as an all-clear (#2472)', () => {
   it('AntivirusPage: a failed /security/dashboard shows "—", not a fabricated 0% coverage', async () => {
     // The device list loads; only the dashboard (the stat tiles) fails. Coercing
     // the missing dashboard to 0 painted "Coverage 0%" with no banner at all.
+    // The list is the shared device list (`POST /devices/query`).
     fetchWithAuth.mockImplementation((url: string) =>
       Promise.resolve(
         url.startsWith('/security/dashboard')
           ? serverError()
-          : okJson({
-              data: [
-                { deviceId: 'd1', deviceName: 'WS-1', os: 'windows', status: 'protected' },
-              ],
-              pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
-            }),
+          : url === '/devices/query'
+            ? okJson({
+                data: [summary(1, { hostname: 'WS-1', projections: { securityStatus: securityStatusFixture() } })],
+                pagination: { page: 1, pageSize: 50, total: 1 },
+                appliedSort: null,
+                evaluatedAt: new Date(0).toISOString(),
+              })
+            : okJson({ data: [] }),
       ),
     );
 
     const { container } = await renderSettled(<AntivirusPage />);
 
     // The device we CAN see still renders...
-    expect(screen.getByText('WS-1')).toBeInTheDocument();
+    expect(screen.getAllByText('WS-1').length).toBeGreaterThan(0);
     // ...but every unreadable stat tile is an em dash, never "0" / "0%".
     expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(4);
     const tileValues = Array.from(container.querySelectorAll('p'))

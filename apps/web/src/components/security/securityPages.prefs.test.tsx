@@ -20,6 +20,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
+import AntivirusPage from './AntivirusPage';
 import EncryptionPage from './EncryptionPage';
 import FirewallPage from './FirewallPage';
 import PasswordPolicyPage from './PasswordPolicyPage';
@@ -52,6 +53,7 @@ const PAGES: Array<[string, () => ReactElement, string, string, string, string]>
   ['Encryption', () => <EncryptionPage />, '/security/encryption', 'encryption-list', 'Status', 'securityStatus.encryptionStatus'],
   ['Firewall', () => <FirewallPage />, '/security/firewall', 'firewall-list', 'Firewall', 'securityStatus.firewallEnabled'],
   ['Password policy', () => <PasswordPolicyPage />, '/security/password-policy', 'password-policy-list', 'Status', 'securityStatus.passwordPolicyCompliant'],
+  ['Antivirus', () => <AntivirusPage />, '/security/antivirus', 'antivirus-list', 'Provider', 'securityStatus.provider'],
 ];
 
 describe('security pages save list preferences under their list id', () => {
