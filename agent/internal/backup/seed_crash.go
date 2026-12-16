@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime"
 	"syscall"
+	"time"
 
 	"github.com/breeze-rmm/agent/internal/securefs"
 )
@@ -251,11 +252,24 @@ func (c *seedCrashes) replace(name string, value any) error {
 // append-only file with a fixed 512 KiB table of one-based offsets. A bucket
 // narrows the search only; always compare the original path byte for byte.
 type outstandingRecord struct {
-	Path     []byte
-	Reason   string
-	Previous int64
-	Ordinal  int `json:",omitempty"`
-	Failures int `json:",omitempty"`
+	Path          []byte
+	Reason        string
+	Previous      int64
+	Ordinal       int           `json:",omitempty"`
+	Failures      int           `json:",omitempty"`
+	Windows       int           `json:",omitempty"`
+	WindowOrdinal int           `json:",omitempty"`
+	LongestWindow time.Duration `json:",omitempty"`
+}
+
+func (r outstandingRecord) valid() bool {
+	if len(r.Path) == 0 || r.Failures < 0 || r.Failures > 2 || r.Windows < 0 || r.Windows > 2 {
+		return false
+	}
+	if r.Windows > 0 && r.LongestWindow <= 0 {
+		return false
+	}
+	return r.Reason != "" || r.Failures > 0 || r.Windows > 0
 }
 
 func seedBucket(path []byte) uint16 {
@@ -277,7 +291,7 @@ func (c *seedCrashes) read(offset int64) (outstandingRecord, int, error) {
 	data := make([]byte, length)
 	m, err := c.log.ReadAt(data, offset+4)
 	if err == nil {
-		if json.Unmarshal(data, &item) != nil || len(item.Path) == 0 || item.Reason == "" && item.Failures != 1 && item.Failures != 2 {
+		if json.Unmarshal(data, &item) != nil || !item.valid() {
 			err = errDamagedOutstanding
 		}
 	}

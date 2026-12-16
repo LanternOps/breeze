@@ -100,6 +100,16 @@ func (o *seedOrder) reorder(ctx context.Context, p streamPass, s *decisionSpool)
 		o.countFile(match.file.size)
 		if key := p.seed.crashes.deferred; key != "" && journalLookupKey(match.file) == key {
 			rank = 1
+			prior, err := p.seed.crashes.lookup(key)
+			if err != nil {
+				return err
+			}
+			// Give ordinary files one slice first, even when this file
+			// would naturally lead the inventory. Alone it still runs.
+			if prior.Windows > 0 && prior.WindowOrdinal+1 >= p.seed.coverage.Ordinal {
+				rank = ^uint64(0)
+				p.seed.dispatch.skipped = key
+			}
 		}
 		return add(rank, match.raw)
 	})
@@ -248,6 +258,14 @@ func (c *seedCheckpoint) selectFile(d fileDecision) (bool, error) {
 	if reason != "" {
 		return false, c.outstanding(f, reason)
 	}
+	if key == run.skipped && key == run.deferred {
+		if run.admitted {
+			c.pending(f)
+			run.skipReason = "slice_time"
+			return false, nil
+		}
+		run.skipped = ""
+	}
 	switch why := run.decide(f.size, false, key == run.deferred); why {
 	case "too_large_for_session":
 		return false, c.outstanding(f, why)
@@ -284,8 +302,11 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 	if reason := run.interrupted(); reason != "" && (out.stopped || run.work.Err() != nil) && out.writerStillActive == nil && out.sourceGone == nil && out.endRun == nil {
 		run.reason = reason
 		c.pending(f)
-		if reason != "stop_requested" && run.dedicated && run.now().Sub(run.dedicatedStart) >= run.dedicatedBudget {
-			return c.outstanding(f, "too_large_for_session")
+		if run.dedicated {
+			if reason != "stop_requested" && out.stopped && run.now().Sub(run.dedicatedStart) >= run.dedicatedBudget {
+				return c.exhaustedAllowance(f)
+			}
+			run.skipped = journalLookupKey(f)
 		}
 		if reason != "stop_requested" && run.skipped == "" {
 			run.skipped = journalLookupKey(f)
@@ -301,10 +322,10 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 	if !ok || e.Path != f.sourcePath || errors.Is(out.err, context.Canceled) || errors.Is(out.err, context.DeadlineExceeded) || errors.Is(out.err, errBackupStopped) {
 		return nil
 	}
-	if seedSourceFailure(out.err, f.sourcePath) {
-		return c.outstanding(f, "unreadable")
+	if seedSourceMissing(out.err, f.sourcePath) {
+		return nil
 	}
-	// The worker has already retried. Count consecutive slice ordinals,
+	// The worker has already retried when useful. Count consecutive slice ordinals,
 	// including at most one failure per slice even on helper restart.
 	key := journalLookupKey(f)
 	prior, err := c.crashes.lookup(key)
@@ -319,7 +340,40 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 	if failures >= 3 {
 		return c.outstanding(f, "unreadable")
 	}
-	return c.crashes.appendRecord(outstandingRecord{Path: []byte(key), Ordinal: ordinal, Failures: failures})
+	prior.Path, prior.Ordinal, prior.Failures = []byte(key), ordinal, failures
+	return c.crashes.appendRecord(prior)
+}
+
+// A full session settles the file immediately. Shorter window or slice
+// limits count only after the entire allowance was used. Three such attempts
+// settle it, restarting at one if the new allowance exceeds 1.5x the longest.
+func (c *seedCheckpoint) exhaustedAllowance(f backupFile) error {
+	run := c.dispatch
+	if run.fullSession {
+		return c.outstanding(f, "too_large_for_session")
+	}
+	key := journalLookupKey(f)
+	prior, err := c.crashes.lookup(key)
+	if err != nil {
+		return err
+	}
+	run.skipped = key
+	if run.dedicatedBudget-prior.LongestWindow > prior.LongestWindow/2 {
+		prior.Windows = 0
+	}
+	prior.Windows++
+	if prior.Windows >= 3 {
+		run.skipped = ""
+		return c.outstanding(f, "too_large_for_session")
+	}
+	prior.Path = []byte(key)
+	prior.WindowOrdinal = c.coverage.Ordinal
+	prior.LongestWindow = max(prior.LongestWindow, run.dedicatedBudget)
+	return c.crashes.appendRecord(prior)
+}
+
+func seedSourceMissing(err error, source string) bool {
+	return errors.Is(err, os.ErrNotExist) && seedSourceFailure(err, source)
 }
 
 func seedSourceFailure(err error, source string) bool {

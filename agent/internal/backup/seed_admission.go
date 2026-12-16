@@ -26,6 +26,7 @@ type seedAdmission struct {
 	deferred, skipped, skipReason     string
 	dedicatedStart                    time.Time
 	dedicatedBudget                   time.Duration
+	fullSession                       bool
 	elapsed                           time.Duration
 	activeSince                       time.Time
 	inFlight                          []int64
@@ -206,8 +207,9 @@ func (a *seedAdmission) needsDedicated(size int64, now time.Time) bool {
 
 // Skip estimates that miss this slice and keep looking while the smallest
 // class can fit. Give the first deferred file one isolated attempt next
-// slice, then resume ordinary work. Only exhaustion of that full monotonic
-// allowance or impossibility at the best large-transfer rate retires a file.
+// slice, then resume ordinary work. Only exhaustion of the full monotonic
+// session allowance, repeated shorter allowances, or impossibility at the
+// best large-transfer rate retires a file.
 func (a *seedAdmission) decide(size int64, check, deferred bool) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -241,6 +243,7 @@ func (a *seedAdmission) decide(size int64, check, deferred bool) string {
 	if dedicated {
 		a.dedicatedStart = now
 		a.dedicatedBudget = session.Sub(now)
+		a.fullSession = a.window.IsZero() || !a.window.Before(session)
 		if !a.window.IsZero() {
 			a.dedicatedBudget = min(a.dedicatedBudget, a.window.Sub(now))
 		}

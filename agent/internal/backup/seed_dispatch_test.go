@@ -267,13 +267,14 @@ func TestSliceStopDuringWalk(t *testing.T) {
 type sliceAccessError struct {
 	*checkpointSession
 	path     string
+	cause    error
 	attempts int
 }
 
 func (p *sliceAccessError) UploadWithDigest(ctx context.Context, local, key string) (providers.UploadDigest, error) {
 	if strings.Contains(key, "/files/") && strings.HasSuffix(key, "/bad.gz") {
 		p.attempts++
-		return providers.UploadDigest{}, &os.PathError{Op: "open", Path: p.path, Err: os.ErrPermission}
+		return providers.UploadDigest{}, &os.PathError{Op: "open", Path: p.path, Err: p.cause}
 	}
 	return p.checkpointSession.UploadWithDigest(ctx, local, key)
 }
@@ -291,7 +292,7 @@ func TestSliceReadFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m, p, root := checkpointManager(t)
 			file := createTempFile(t, root, "bad", "bad")
-			session := &sliceAccessError{checkpointSession: p, path: file}
+			session := &sliceAccessError{checkpointSession: p, path: file, cause: os.ErrPermission}
 			if !tc.source {
 				session.path = "destination"
 			}
@@ -305,10 +306,66 @@ func TestSliceReadFailures(t *testing.T) {
 			}
 			if tc.seed && err == nil {
 				got := job.Snapshot.Coverage.Outstanding
-				if tc.source && (len(got) != 1 || got[0].Reason != "unreadable") || !tc.source && len(got) != 0 {
+				if len(got) != 0 {
 					t.Errorf("outstanding %v", got)
 				}
 			}
 		})
+	}
+}
+
+func TestSeedDeferredOrder(t *testing.T) {
+	defer setUploadConcurrencyForTest(1)()
+	for _, ordinaryFirst := range []bool{false, true} {
+		m, p, root := checkpointManager(t)
+		// Put the target last by size for promotion, first for the yield.
+		data := "larger"
+		if ordinaryFirst {
+			data = "x"
+		}
+		big := createTempFile(t, root, "big", data)
+		run := &streamRun{budget: 256}
+		run.seedVisit = func(r seedinventory.Record) error {
+			if r.Path == "path_0/big" {
+				c := run.seed
+				c.crashes.deferred = big
+				if ordinaryFirst {
+					c.coverage.Ordinal = 2
+					return c.crashes.appendRecord(outstandingRecord{Path: []byte(big), Windows: 1, LongestWindow: 4 * time.Hour, WindowOrdinal: 1})
+				}
+			}
+			return nil
+		}
+		if _, err := m.runWithPass(t.Context(), nil, run); err != nil {
+			t.Fatal(err)
+		}
+		want := "big.gz"
+		if ordinaryFirst {
+			want = "new.gz"
+		}
+		var first string
+		for _, k := range p.uploadedKeys() {
+			if strings.Contains(k, "/files/") {
+				first = filepath.Base(k)
+				break
+			}
+		}
+		if first != want {
+			t.Errorf("first %q want %q", first, want)
+		}
+	}
+}
+
+func TestSeedGoneAccounting(t *testing.T) {
+	m, p, root := checkpointManager(t)
+	session := &sliceAccessError{checkpointSession: p, path: createTempFile(t, root, "bad", "data"), cause: os.ErrNotExist}
+	m.config.Provider = session
+	job, err := m.RunBackupContext(t.Context(), nil)
+	if err != nil || job.Snapshot == nil {
+		t.Fatal(err)
+	}
+	s := job.Snapshot
+	if session.attempts != 1 || job.ErrorCount != 0 || s.IncompleteFiles != 0 || len(s.Coverage.PendingRoots) != 0 || len(s.Coverage.Outstanding) != 0 {
+		t.Fatal(session.attempts, job.ErrorCount, s.IncompleteFiles, s.Coverage)
 	}
 }

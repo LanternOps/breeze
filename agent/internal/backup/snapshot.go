@@ -2941,6 +2941,10 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 				return gone
 			case out.stopped:
 				return errBackupStopped
+			case slice != nil && seedSourceMissing(out.err, file.sourcePath):
+				// A vanished candidate adds no incomplete path. Only entries
+				// removed from a base count toward DroppedDeleted.
+				return nil
 			case out.err != nil:
 				result.failures++
 				if seed != nil {

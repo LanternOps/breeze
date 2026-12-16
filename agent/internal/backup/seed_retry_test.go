@@ -48,7 +48,7 @@ func retryDispatch(ctx context.Context) *seedDispatch {
 func TestSeedTransientStreak(t *testing.T) {
 	// Win32 ERROR_BAD_NETPATH (53) and ERROR_CLOUD_FILE_NETWORK_UNAVAILABLE (388)
 	// must also retain the default retry on a Windows build.
-	for _, cause := range []error{syscall.EIO, syscall.EMFILE, syscall.ENOMEM, syscall.ETIMEDOUT, syscall.EAGAIN, syscall.Errno(53), syscall.Errno(388)} {
+	for _, cause := range []error{os.ErrPermission, syscall.Errno(32), syscall.Errno(33), syscall.Errno(winErrCloudFileAccessDenied), syscall.EIO, syscall.EMFILE, syscall.ENOMEM, syscall.ETIMEDOUT, syscall.EAGAIN, syscall.Errno(53), syscall.Errno(388)} {
 		t.Run(cause.Error(), func(t *testing.T) {
 			root, err := os.OpenRoot(t.TempDir())
 			if err != nil {
@@ -106,5 +106,17 @@ func TestSeedInterruptedSettlement(t *testing.T) {
 	}
 	if !slices.Equal(c.coverage.PendingRoots, []string{filepath.Join(root, "inner")}) {
 		t.Fatalf("pending %v", c.coverage.PendingRoots)
+	}
+}
+
+func TestSeedVanishedSource(t *testing.T) {
+	now := time.Unix(0, 0)
+	c := progressCheckpoint(t, &now, &admissionSession{remaining: time.Hour})
+	c.coverage.Ordinal = 1
+	if err := c.settle(backupFile{sourcePath: "gone"}, fileUploadOutcome{err: &os.PathError{Path: "gone", Err: os.ErrNotExist}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.coverage.Outstanding) != 0 || c.crashes.size != 0 {
+		t.Fatal("vanished source recorded", c.coverage.Outstanding)
 	}
 }

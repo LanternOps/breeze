@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/providers"
+	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
 )
 
 func TestSeedParallelRate(t *testing.T) {
@@ -93,7 +94,21 @@ func TestSeedParallelOutstandingOrder(t *testing.T) {
 	b := createTempFile(t, root, "b", "abc")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	job, err := m.RunBackupContext(ctx, nil)
+	// Permission failures become outstanding on the third consecutive slice.
+	run := &streamRun{budget: 256}
+	run.seedVisit = func(r seedinventory.Record) error {
+		if r.Path != "path_0/a" {
+			return nil
+		}
+		run.seed.coverage.Ordinal = 3
+		for _, key := range []string{a, b} {
+			if err := run.seed.crashes.appendRecord(outstandingRecord{Path: []byte(key), Ordinal: 2, Failures: 2}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	job, err := m.runWithPass(ctx, nil, run)
 	if err != nil {
 		t.Fatal(err)
 	}

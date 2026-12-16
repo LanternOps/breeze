@@ -33,13 +33,15 @@ func TestSeedFourHourConvergence(t *testing.T) {
 	session := &admissionSession{remaining: 8 * time.Hour}
 	c := progressCheckpoint(t, &now, session)
 	done := map[int]bool{}
-	for slice := 1; slice <= 3; slice++ {
+	// One ordinary slice, then three full nights per large file.
+	for slice := 1; slice <= 7; slice++ {
 		if slice > 1 {
 			now = now.Add(24 * time.Hour)
 			c.dispatch = progressCheckpoint(t, &now, session).dispatch
 			c.dispatch.priorRate = c.crashes.rate
 			c.dispatch.deferred = c.crashes.deferred
 		}
+		c.coverage = SeedCoverage{Ordinal: slice}
 		run := c.dispatch
 		before := len(done)
 		for i := range 52 {
@@ -87,8 +89,8 @@ func TestSeedFourHourConvergence(t *testing.T) {
 		if len(done) == before && len(done) < 50 {
 			t.Fatal("empty slice with small files left")
 		}
-		if slice == 1 && len(c.coverage.Outstanding) > 0 {
-			t.Fatal("retired before dedicated attempt")
+		if got, want := len(c.coverage.Outstanding), (slice-1)/3; got != want {
+			t.Fatalf("slice %d: %d outstanding, want %d", slice, got, want)
 		}
 	}
 	if len(done) != 50 {
@@ -96,7 +98,7 @@ func TestSeedFourHourConvergence(t *testing.T) {
 	}
 	for _, key := range []string{"50", "51"} {
 		if got, err := c.crashes.reason(key); err != nil || got != "too_large_for_session" {
-			t.Fatalf("%s after three slices: %q %v", key, got, err)
+			t.Fatalf("%s after seven slices: %q %v", key, got, err)
 		}
 	}
 }
@@ -206,5 +208,86 @@ func TestSeedRemainingClassStop(t *testing.T) {
 	a.complete(1, 1, now)
 	if _, err := c.selectFile(fileDecision{kind: slotUpload, file: backupFile{size: 16384, sourcePath: "16384"}}); err != errSliceEnd || a.reason != "slice_time" {
 		t.Fatal("continued looking after last fitting class", err, a.reason)
+	}
+}
+
+func TestSeedWindowAttempts(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		hours    []int
+		duration time.Duration
+	}{
+		{"growing", []int{4, 4, 24}, 10 * time.Hour},
+		{"reset", []int{4, 4, 7, 7, 7}, 30 * time.Hour},
+		{"unpublished", []int{4, 4, 4}, 30 * time.Hour},
+		{"boundary", []int{4, 4, 6}, 30 * time.Hour},
+		{"session", []int{24}, 30 * time.Hour},
+		{"pause", []int{4, -4, 4, 4}, 30 * time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Unix(0, 0)
+			root, err := os.OpenRoot(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = root.Close() }()
+			f := backupFile{sourcePath: "big", size: 1 << 30}
+			for i, h := range tc.hours {
+				crashes, err := openSeedCrashes(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				end := now.Add(time.Duration(max(h, -h)) * time.Hour)
+				a := newSeedAdmission(&SeedBlock{WindowClosesAt: &end}, nil, func() time.Time { return now })
+				a.deferred = crashes.deferred
+				if i == 0 {
+					a.deferred = "big"
+				}
+				c := &seedCheckpoint{dispatch: &seedDispatch{seedAdmission: a, work: t.Context()}, crashes: crashes, coverage: SeedCoverage{Ordinal: i + 1}}
+				// Without a base or a committed file there is no checkpoint
+				// to publish, so distinct attempts can share an ordinal.
+				if tc.name == "unpublished" {
+					c.coverage.Ordinal = 1
+				}
+				if ok, err := c.selectFile(fileDecision{file: f, kind: slotUpload}); !ok || err != nil || !a.dedicated {
+					t.Fatal(i, ok, err)
+				}
+				a.launch(f.size)
+				remaining := a.deadline().Sub(now)
+				out := fileUploadOutcome{stopped: tc.duration >= remaining}
+				now = now.Add(min(tc.duration, remaining))
+				if h < 0 {
+					now = end.Add(-time.Hour)
+					ctx, cancel := context.WithCancel(t.Context())
+					cancel()
+					c.dispatch.work = ctx
+				}
+				if out.committed() {
+					a.complete(f.size, f.size, now)
+				} else {
+					a.complete(f.size, -1, now)
+				}
+				if i == len(tc.hours)-1 && tc.duration < 24*time.Hour && a.files != 1 {
+					t.Fatal("long window did not upload file")
+				}
+				if err := c.settle(f, out); err != nil {
+					t.Fatal(err)
+				}
+				if err := crashes.saveAdmission(a); err != nil {
+					t.Fatal(err)
+				}
+				want := ""
+				if i == len(tc.hours)-1 && tc.duration > 24*time.Hour {
+					want = "too_large_for_session"
+				}
+				got, err := crashes.reason("big")
+				if closeErr := crashes.close(); closeErr != nil {
+					t.Fatal(closeErr)
+				}
+				if got != want || err != nil {
+					t.Fatalf("slice %d got %q want %q err %v", i+1, got, want, err)
+				}
+			}
+		})
 	}
 }
