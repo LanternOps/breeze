@@ -1,0 +1,96 @@
+package backup
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"time"
+
+	"github.com/breeze-rmm/agent/internal/securefs"
+)
+
+// The journal fixes snapshot ID and start time. Bind the end time to the
+// actual manifest inputs so rebuilding the same publish after a crash
+// yields the same attested bytes. A changed slice gets a new end time.
+type seedPublishTime struct {
+	Inputs string
+	Ended  time.Time
+}
+
+func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time) (err error) {
+	if s.CoverageKind != checkpointKind || s.Coverage != &c.coverage {
+		return errors.New("unmarked seed checkpoint")
+	}
+	_, tail, err := manifestEnvelope(*s)
+	if err != nil {
+		return err
+	}
+	inputs := fmt.Sprintf("%x:%x", prefixDigest, sha256.Sum256(tail))
+	const name = "publish-time.json"
+	dir := c.state
+	unlock, err := lockSeedFile(dir, "series.lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if found, err := stateFileExists(dir, name); err != nil {
+		return err
+	} else if found {
+		data, err := securefs.ReadRegularInRoot(dir, name)
+		if err != nil {
+			return err
+		}
+		var prior seedPublishTime
+		if err := json.Unmarshal(data, &prior); err != nil {
+			return err
+		}
+		if prior.Inputs == inputs {
+			c.coverage.CaptureEndedAt = prior.Ended
+			return nil
+		}
+	}
+	const tmp = name + ".tmp"
+	if stale, err := stateFileExists(dir, tmp); err != nil {
+		return err
+	} else if stale {
+		if err := dir.Remove(tmp); err != nil {
+			return err
+		}
+	}
+	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(json.NewEncoder(f).Encode(seedPublishTime{inputs, ended}), f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	if err := dir.Rename(tmp, name); err != nil {
+		return err
+	}
+	c.coverage.CaptureEndedAt = ended
+	return nil
+}
+
+// Read the bounded skip sample while the layout lock and its pinned
+// directory are held. Only paths belong in the attested manifest.
+func (c *seedCheckpoint) unknown(dir *os.Root) (err error) {
+	f, err := securefs.OpenRegularInRoot(dir, "skipped", false)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	d := json.NewDecoder(f)
+	for len(c.coverage.UnknownSubtrees) < coverageSampleLimit {
+		var item struct{ Path string }
+		if err := d.Decode(&item); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		c.coverage.UnknownSubtrees = append(c.coverage.UnknownSubtrees, item.Path)
+	}
+	return nil
+}

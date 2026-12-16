@@ -28,12 +28,16 @@ import (
 // private manifest-reads slot under the helper's staging directory), never
 // by pathname inside the workspace.
 type baseSpoolOptions struct {
-	dir    *extsort.Dir
-	budget int
-	hash   func(string) uint64
+	checkpoint bool
+	dir        *extsort.Dir
+	budget     int
+	hash       func(string) uint64
 }
 
 type baseSpool struct {
+	excluded   func(string, string) bool
+	checkpoint bool
+	metadata   *Snapshot
 	// Selection happens during preflight, but is reported after the scan.
 	legacyTimestamp            time.Time
 	candidates, skippedForeign int
@@ -54,6 +58,13 @@ func (s *baseSpool) Drain(visit func(SnapshotFile) error) error {
 		if last == nil {
 			return nil
 		}
+		if s.checkpoint {
+			entry, _, err := decodeCheckpoint(last)
+			if err != nil {
+				return err
+			}
+			return visit(entry)
+		}
 		var f SnapshotFile
 		if err := json.Unmarshal(last[12+len(walkKey(last)):], &f); err != nil {
 			return err
@@ -71,6 +82,17 @@ func (s *baseSpool) Drain(visit func(SnapshotFile) error) error {
 		}
 		if s.tainted.has(ordinal) {
 			return nil
+		}
+		// Apply the current policy before collapsing duplicates. An
+		// excluded copy under one root cannot cover another root.
+		if s.excluded != nil {
+			f, _, err := decodeCheckpoint(record)
+			if err != nil {
+				return err
+			}
+			if s.excluded(string(key), f.SeedRoot) {
+				return nil
+			}
 		}
 		if last != nil && !bytes.Equal(key, walkKey(last)) {
 			if err := emit(); err != nil {
@@ -185,7 +207,11 @@ func (o baseSpoolOptions) builder() *baseBuilder {
 		budget = extsort.DefaultBudget
 	}
 	budget = max(1, budget/2)
-	return &baseBuilder{baseSpool: baseSpool{entries: o.dir.New(budget, walkLess)}, paths: newPathTaint(o.dir, budget, o.hash)}
+	less := walkLess
+	if o.checkpoint {
+		less = checkpointLess
+	}
+	return &baseBuilder{baseSpool: baseSpool{checkpoint: o.checkpoint, entries: o.dir.New(budget, less)}, paths: newPathTaint(o.dir, budget, o.hash)}
 }
 
 func (b *baseBuilder) keep(f *SnapshotFile) bool {
@@ -203,10 +229,18 @@ func (b *baseBuilder) keep(f *SnapshotFile) bool {
 		return false
 	}
 	key := journalEntryKey(*f)
-	record := make([]byte, 0, 12+len(key)+len(raw))
+	size := 12 + len(key) + len(raw)
+	if b.checkpoint {
+		size += 4 + len(f.BackupPath)
+	}
+	record := make([]byte, 0, size)
 	record = walkOrder.AppendUint32(record, uint32(len(key)))
 	record = append(record, key...)
 	record = walkOrder.AppendUint64(record, b.count)
+	if b.checkpoint {
+		record = walkOrder.AppendUint32(record, uint32(len(f.BackupPath)))
+		record = append(record, f.BackupPath...)
+	}
 	if b.err = b.entries.Add(append(record, raw...)); b.err == nil {
 		b.err = b.paths.add(f.BackupPath)
 	}
@@ -219,6 +253,9 @@ func (b *baseBuilder) finish(candidate *Snapshot, why string, err error) (*baseS
 		return nil, why, errors.Join(b.err, err, b.entries.Close(), b.paths.sorted.Close())
 	}
 	b.id = candidate.ID
+	if b.checkpoint {
+		b.metadata = candidate
+	}
 	b.spilled = b.spilled || b.entries.Spilled() || b.paths.sorted.Spilled()
 	b.tainted, err = b.paths.finish()
 	if err != nil {

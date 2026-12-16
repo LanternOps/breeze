@@ -62,6 +62,7 @@ type fileSpool struct {
 	release      func()
 	free         extsort.FreeSpace
 	seedCoverage bool
+	seedMerge    bool
 }
 
 // Before journal replay and the walk, any workspace failure (including
@@ -480,6 +481,25 @@ func (s *fileSpool) checkProjection(previous, base, journalBytes uint64) error {
 			workspace = math.MaxUint64
 		} else {
 			workspace += count * row
+		}
+	}
+	if s.seedMerge {
+		// Sort input and compaction output can coexist. The ordinary estimate
+		// already includes max(walk,base) manifest rows on both volumes.
+		add := func(n, count, row uint64) uint64 {
+			if count > (math.MaxUint64-n)/row {
+				return math.MaxUint64
+			}
+			return n + count*row
+		}
+		workspace = add(workspace, previous, 2*(600+2*projectedKeyBytes+32))
+		workspace = add(workspace, base, projectedKeyBytes+4)
+		extra := min(previous, base)
+		workspace = add(workspace, extra, 600)
+		if a == b {
+			workspace = add(workspace, extra, 600)
+		} else {
+			temp = add(temp, extra, 600)
 		}
 	}
 	if a == b {

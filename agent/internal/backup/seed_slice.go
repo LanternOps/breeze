@@ -208,9 +208,16 @@ func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *
 	if stream != nil && stream.seedVisit != nil {
 		visit = stream.seedVisit
 	}
-	return m.collectInventory(&inventoryRequest{
+	var checkpoint *seedCheckpoint
+	if stream != nil {
+		checkpoint = stream.seed
+	}
+	return m.collectInventory(&inventoryRequest{checkpoint: checkpoint,
 		coverage: coverage, ctx: ctx, stateDir: state.config.Name(), stateRoot: state.config, layout: b.LayoutFingerprint, filter: b.FilterFingerprint, excludes: excludes, shadows: shadows,
 		progress: func(p seedinventory.Progress) {
+			if checkpoint != nil {
+				checkpoint.coverage.InventoryComplete = p.SeedInventoryComplete
+			}
 			if progress != nil {
 				progress(RunProgress{
 					SeedPhase:             p.SeedPhase,

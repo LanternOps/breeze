@@ -615,6 +615,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	}
 	var seedDir *seedState
 	if cfg := m.config.Seed; cfg != nil {
+		if cfg.Block != nil && stream == nil {
+			return failRun(errors.New("seed requires streaming file pass"))
+		}
 		seedDir, err = m.beginSeedRun(cfg)
 		if err != nil {
 			return failRun(err)
@@ -657,6 +660,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		}
 		if err := runCtx.Err(); err != nil {
 			selectionErr = err
+		}
+		if selectionErr != nil && seedDir != nil && runCtx.Err() == nil {
+			return failRun(selectionErr)
 		}
 		if fallback = fallbackOnWorkspaceError(selectionErr); fallback {
 			// Release the projection and any temporary base before the fallback
@@ -1160,6 +1166,19 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		return stopBackupRun()
 	}
 	if seed != nil {
+		if stream == nil || journal == nil {
+			return failRun(errors.New("seed requires streaming workspace and journal"))
+		}
+		if seed.SliceKind == "reconcile" {
+			return failRun(errors.New("seed reconciliation unavailable"))
+		}
+		stream.seed = newSeedCheckpoint(stream.workspace.Dir, stream.budget, m.config.Paths, excludes)
+		if stream.base != nil && stream.seed.exclude != nil {
+			stream.base.excluded = stream.seed.excluded
+		}
+		stream.seed.state = seedDir.config
+		stream.seed.coverage.SeriesID = seed.SeriesID
+		stream.seed.coverage.Ordinal = seed.Ordinal
 		var shadows map[string]string
 		if vssSession != nil {
 			shadows = vssSession.ShadowPaths
@@ -1170,6 +1189,10 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			}
 			return failRun(err)
 		}
+	}
+	if stream != nil {
+		stream.workspace.seedCoverage = false
+		stream.workspace.seedMerge = stream.seed != nil
 	}
 	// The tree walk emits nothing of its own and can run for many minutes on a
 	// large volume, so without a bounding pair of log lines it is
@@ -1305,7 +1328,10 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		}
 	}
 
-	if fileCount == 0 {
+	if fileCount == 0 && (seed == nil || stream.base == nil) {
+		if seed != nil {
+			return failRun(errors.New("empty seed selection"))
+		}
 		if err := runCtx.Err(); err != nil {
 			return stopBackupRun()
 		}
@@ -1558,11 +1584,11 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	if stream == nil {
 		snapshot, snapErr = createSnapshotWithProgress(runCtx, uploadProvider, files, progressFn, journal, prevSnapshot, sourceLiveness, snapshotOpts...)
 	} else {
-		pass := streamPass{provider: uploadProvider, journal: journal, budget: stream.budget}
+		pass := streamPass{seed: stream.seed, provider: uploadProvider, journal: journal, budget: stream.budget}
 		// A direct caller can inspect an unspilled snapshot. Preserve the
 		// original path bytes here: JSON round-tripping replaces invalid UTF-8.
 		var directFiles []SnapshotFile
-		if stream.consume == nil && !stream.spilled {
+		if stream.seed == nil && stream.consume == nil && !stream.spilled {
 			stream.result.observe = func(f SnapshotFile) {
 				if !stream.spilled {
 					directFiles = append(directFiles, f)
@@ -2076,6 +2102,7 @@ func dirNeedsEntry(info os.FileInfo, owner *FileOwner, empty, sdCapture bool) bo
 // inventoryRequest is opt-in. A seed walk streams records to visit without
 // allocating a backupFile slice. No ordinary run supplies this request.
 type inventoryRequest struct {
+	checkpoint               *seedCheckpoint
 	stateRoot                *os.Root
 	ctx                      context.Context
 	stateDir, layout, filter string
@@ -2134,7 +2161,7 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 			joinRoots[i] = livePathForVSS(root, req.shadows)
 		}
 	}
-	return seedinventory.RunDetailed(req.ctx, seedinventory.Options{
+	err = seedinventory.RunDetailed(req.ctx, seedinventory.Options{
 		JoinRoots: joinRoots,
 		Dir:       dir.Name(), StateRoot: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
 		Roots: roots, LiveRoots: m.config.Paths, StateDirs: append(dirs, shadows...), Exclude: newExcludeMatcher(excludes).matches,
@@ -2151,6 +2178,10 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 			return skip
 		},
 	}, req.visit)
+	if err == nil && req.checkpoint != nil {
+		return req.checkpoint.unknown(dir)
+	}
+	return err
 }
 
 func (m *BackupManager) collectBackupFiles(inventory ...*inventoryRequest) ([]backupFile, error) {
