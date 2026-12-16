@@ -6,6 +6,7 @@
  */
 import type { TFunction } from 'i18next';
 import type {
+  DeviceListCountsRequest,
   DeviceListOneDriveProjection,
   DeviceListQuery,
   FilterConditionGroup,
@@ -13,6 +14,7 @@ import type {
   FilterOperator,
 } from '@breeze/shared';
 import { cn, formatNumber, formatRelativeTime } from '@/lib/utils';
+import { toDeviceListQuery, type DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
 import { deviceNameCell } from '../devices/list/deviceColumnCells';
@@ -235,4 +237,36 @@ export function onedriveQuickFilters(t: T): QuickFilter[] {
     { id: 'kfm-gap', label: t('common:longTail.onedrive.filters.kfmGap'), condition: { field: 'onedrive.kfmProtected', operator: 'equals', value: false } },
     { id: 'has-drift', label: t('common:longTail.onedrive.filters.hasDrift'), condition: { field: 'onedrive.driftCount', operator: 'greaterThan', value: 0 } },
   ];
+}
+
+/** Each tile beside the total, and the quick filter whose list total it is. */
+export const ONEDRIVE_TILE_QUICK_FILTERS = {
+  signedIn: 'signed-in',
+  kfmProtected: 'kfm-protected',
+  withDrift: 'has-drift',
+} as const;
+
+export type OneDriveTileKey = 'total' | keyof typeof ONEDRIVE_TILE_QUICK_FILTERS;
+
+/**
+ * The tiles' `POST /devices/query/counts` request: the list's own query for the
+ * scope (its include and locked preset, no user filter or search), with
+ * `total` the list's total and each other tile its total under the matching
+ * quick filter, so clicking that filter shows the tile's number. A count the
+ * device stored as unknown matches no quick filter, so it is in no tile but
+ * the total.
+ */
+export function onedriveTilesRequest(context: DeviceListContext, t: T): DeviceListCountsRequest {
+  const query = toDeviceListQuery(
+    { filter: null, search: '', sort: null, page: 1, pageSize: 25, cls: 'agent' },
+    context,
+    { preset: onedrivePreset(t).filter, include: ONEDRIVE_INCLUDE },
+  );
+  const quick = new Map(onedriveQuickFilters(t).map((filter) => [filter.id, filter.condition]));
+  const counts = (Object.keys(ONEDRIVE_TILE_QUICK_FILTERS) as Array<keyof typeof ONEDRIVE_TILE_QUICK_FILTERS>).map((key) => {
+    const condition = quick.get(ONEDRIVE_TILE_QUICK_FILTERS[key]);
+    if (!condition) throw new Error(`OneDrive quick filter ${ONEDRIVE_TILE_QUICK_FILTERS[key]} is missing`);
+    return { key, filter: { operator: 'AND' as const, conditions: [condition] } };
+  });
+  return { query, counts: [{ key: 'total' }, ...counts] };
 }

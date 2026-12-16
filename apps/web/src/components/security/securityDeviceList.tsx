@@ -59,15 +59,34 @@ export interface SecuritySummaryState<S> {
 export function useSecuritySummary<S>(path: string, parse: (body: unknown) => S | null, logTag: string): SecuritySummaryState<S> {
   // fetchWithAuth adds the switcher's organization to the request.
   const currentOrgId = useOrgStore((state) => state.currentOrgId);
+  const read = useCallback(async (signal: AbortSignal) => {
+    const res = await fetchWithAuth(path, { signal });
+    // HttpError (not a bare Error) so a 403 survives the throw (#2472).
+    throwIfNotOk(res);
+    return parse(await res.json());
+  }, [path, parse]);
+  return useSummaryRead(`${path}|${currentOrgId ?? ''}`, read, logTag);
+}
+
+/**
+ * The summary tiles' read, whatever it asks: `read` returns the summary, null
+ * for an answer without one (a failure, not an empty fleet), and throws an
+ * `HttpError` so a 403 is told apart. It must be stable, and change only with
+ * `scope`. A manual reload keeps the tiles while it reads; a new scope (the
+ * switcher's organization) clears them, so one scope's counts never stand
+ * beside another's list.
+ */
+export function useSummaryRead<S>(
+  scope: string,
+  read: (signal: AbortSignal) => Promise<S | null>,
+  logTag: string,
+): SecuritySummaryState<S> {
   const [reloadKey, setReloadKey] = useState(0);
   const [state, setState] = useState<Omit<SecuritySummaryState<S>, 'reload'>>({
     summary: null,
     loading: true,
     errorKind: 'none',
   });
-  // A manual reload keeps the tiles while it reads; a new organization or path
-  // clears them, so one scope's counts never stand beside another's list.
-  const scope = `${path}|${currentOrgId ?? ''}`;
   const lastScope = useRef(scope);
   useEffect(() => {
     const controller = new AbortController();
@@ -76,11 +95,8 @@ export function useSecuritySummary<S>(path: string, parse: (body: unknown) => S 
     setState((prev) => (sameScope ? { ...prev, loading: true } : { summary: null, loading: true, errorKind: 'none' }));
     void (async () => {
       try {
-        const res = await fetchWithAuth(path, { signal: controller.signal });
-        // HttpError (not a bare Error) so a 403 survives the throw (#2472).
-        throwIfNotOk(res);
-        const summary = parse(await res.json());
-        if (summary === null) throw new Error(`${path} answered without a summary`);
+        const summary = await read(controller.signal);
+        if (summary === null) throw new Error(`${logTag}: the answer carried no summary`);
         if (!controller.signal.aborted) setState({ summary, loading: false, errorKind: 'none' });
       } catch (err) {
         if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
@@ -90,7 +106,7 @@ export function useSecuritySummary<S>(path: string, parse: (body: unknown) => S 
       }
     })();
     return () => controller.abort();
-  }, [path, parse, logTag, scope, reloadKey]);
+  }, [read, logTag, scope, reloadKey]);
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
   return { ...state, reload };
 }

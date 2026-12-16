@@ -44,10 +44,13 @@ interface FindingDrawerProps {
   onStatusChange?: (finding: FleetFinding) => void;
   /** Task 10 supplies the remediation action picker; default is a no-op. */
   onRemediate?: (finding: FleetFindingDetail) => void;
+  /** Called with each loaded detail, so the feed learns which organization the
+   *  open finding belongs to (a hash deep link carries only its id). */
+  onLoaded?: (finding: FleetFindingDetail) => void;
 }
 
 export default function FindingDrawer({
-  findingId, onClose, onStatusChange, onRemediate,
+  findingId, onClose, onStatusChange, onRemediate, onLoaded,
 }: FindingDrawerProps) {
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -62,6 +65,10 @@ export default function FindingDrawer({
   const [showDismiss, setShowDismiss] = useState(false);
   const [dismissNotes, setDismissNotes] = useState('');
   const mounted = useRef(true);
+  // Latest callback without making it a load dependency: a parent passing an
+  // inline function must not refetch the finding on every render.
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
 
   useEffect(() => {
     mounted.current = true;
@@ -79,6 +86,7 @@ export default function FindingDrawer({
       .then((detail) => {
         if (cancelled) return;
         setLoaded({ forId: findingId, detail });
+        onLoadedRef.current?.(detail);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
