@@ -26,7 +26,7 @@
  * Sort keys are read without the projection's lateral: one join of the
  * matching devices (`list_candidates`) to their state rows, and the lateral
  * runs for the page's rows only. A filter on a plain column is an `EXISTS` test
- * on the listed device's own row. The filters on the folder map and the lists
+ * on the listed device's own row. The filters on the folder and library counts
  * test one read of that row (`filterRead`), which a filter makes once per device
  * however many of its conditions test it. All of them are built from the same
  * value expressions as the lateral, so a filter, a sort and a column cannot
@@ -34,12 +34,14 @@
  * device with no state matches `onedrive.reported equals false` and
  * `onedrive.lastReportedAt isNull`.
  *
- * The folder map's and the lists' sizes are the device's choice. Whether one is
- * read at all is decided from its stored size (`KFM_MAP_BYTES`, `LIST_BYTES`):
- * over it, the value is blank on a device that did report, the same in the
- * column, every sort and every filter. Under it, one expression reads it once:
- * at most `KFM_ENTRIES_READ` folders of the map, and the length of a list, which
- * is never walked.
+ * The folder map and the lists are never read here. Their counts are columns of
+ * the state row that Postgres computes when the row is written
+ * (`ONEDRIVE_STATE_COUNT_SQL`, `db/schema/onedriveStateBounds.ts`), so a value,
+ * a sort and a filter read the same few integers of every device however much
+ * JSON it stored. A count is NULL when its map or list holds more entries than
+ * the heartbeat accepts (only a row stored before the heartbeat applied the
+ * bounds can): the value is then blank on a device that did report, the same in
+ * the column, every sort and every filter.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
@@ -65,60 +67,16 @@ const stateOf = (deviceId: SQL, orgId: SQL): SQL =>
   sql`ods.device_id = ${deviceId} AND ods.org_id IS NOT DISTINCT FROM ${orgId}`;
 const listedDeviceState = (): SQL => stateOf(sql`${devices.id}`, sql`${devices.orgId}`);
 
-/**
- * The most folders read of a device's Known Folder Move map, in the map's stored
- * order. The agent reports three (Desktop, Documents, Pictures).
- */
-export const KFM_ENTRIES_READ = 64;
-/**
- * The largest folder map and list read, as stored. Any access to a jsonb value
- * reads and decompresses all of it, so the size is tested first.
- *
- * - Three folders take about 80 bytes, 64 of ordinary length under 2 KB.
- * - A policy maps at most 100 libraries. 100 drift entries with ordinary names
- *   and full library ids (a tenant, three ids and a URL) take about 13 KB; a
- *   mounted or entitled library takes less.
- *
- * The stored size also bounds the decompressed one: Postgres's default
- * compression stores no value in less than about 1/90 of its size.
- */
-export const KFM_MAP_BYTES = 4096;
-export const LIST_BYTES = 32768;
-
-/**
- * `value`, which reads the jsonb `column`, where the column is stored in at most
- * `bytes`; NULL over that, without reading it. `pg_column_size` takes the size
- * from the row, and CASE does not evaluate `value` unless the test holds.
- * `value` names the column once, so it is read once.
- */
-const withinSize = (column: string, bytes: number, value: (column: SQL) => SQL): SQL => {
-  const name = sql.raw(`ods.${column}`);
-  return sql`(CASE WHEN pg_column_size(${name}) <= ${sql.raw(String(bytes))} THEN ${value(name)} END)`;
-};
-
-/** A jsonb list's length; 0 for anything that is not a list (the agent's report always sends lists), NULL over the size limit. */
-const listLength = (column: string): SQL => withinSize(column, LIST_BYTES, (list) =>
-  // Strict and silent: no size, instead of an error or 1, for what is not a list.
-  sql`coalesce(jsonb_path_query_first(${list}, 'strict $.size()', '{}', true)::int, 0)`);
-
-/**
- * [folders, redirected folders] of the folder map (`kfm_folder_states`: folder →
- * state), over its first `KFM_ENTRIES_READ` entries; [0, 0] when it is not an
- * object (the agent's report always sends one), NULL over the size limit.
- */
-const folderCounts = (): SQL => withinSize('kfm_folder_states', KFM_MAP_BYTES, (map) =>
-  sql`(SELECT ARRAY[count(*), count(*) FILTER (WHERE e.state = '"redirected"'::jsonb)]::int[]
-      FROM (SELECT * FROM jsonb_path_query(${map}, 'strict $.*', '{}', true) LIMIT ${sql.raw(String(KFM_ENTRIES_READ))}) e(state))`);
-
 /** What a read of one state row (`ods`) selects. */
 const COLUMNS = {
   signed_in: () => sql`ods.signed_in`,
   files_on_demand_on: () => sql`ods.files_on_demand_on`,
   onedrive_version: () => sql`ods.onedrive_version`,
-  kfm: folderCounts,
-  mounted_count: () => listLength('mounted_libraries'),
-  entitled_count: () => listLength('entitled_libraries'),
-  drift_count: () => listLength('drift_entries'),
+  kfm_folder_count: () => sql`ods.kfm_folder_count`,
+  kfm_redirected_count: () => sql`ods.kfm_redirected_count`,
+  mounted_count: () => sql`ods.mounted_library_count`,
+  entitled_count: () => sql`ods.entitled_library_count`,
+  drift_count: () => sql`ods.drift_entry_count`,
   last_reported_at: () => sql`ods.last_reported_at`,
 } satisfies Record<string, () => SQL>;
 type Column = keyof typeof COLUMNS;
@@ -130,15 +88,15 @@ const inRead = (alias: string): Source => (column) => sql.raw(`${alias}.${column
 
 type ValueName = Exclude<keyof DeviceListOneDriveProjection, 'reported'>;
 
-/** Each value of a state row. One read from the folder map or a list is NULL over its size limit; every other is non-null on a row. */
+/** Each value of a state row. A count is NULL over its entry bound; every other value but the version is non-null on a row. */
 const VALUES: Readonly<Record<ValueName, (from: Source) => SQL>> = {
   signedIn: (from) => from('signed_in'),
   filesOnDemandOn: (from) => from('files_on_demand_on'),
   oneDriveVersion: (from) => from('onedrive_version'),
-  kfmFolders: (from) => sql`(${from('kfm')})[1]`,
-  kfmRedirected: (from) => sql`(${from('kfm')})[2]`,
+  kfmFolders: (from) => from('kfm_folder_count'),
+  kfmRedirected: (from) => from('kfm_redirected_count'),
   // At least one folder, and every one redirected (false, not NULL, for none).
-  kfmProtected: (from) => sql`((${from('kfm')})[1] > 0 AND (${from('kfm')})[1] = (${from('kfm')})[2])`,
+  kfmProtected: (from) => sql`(${from('kfm_folder_count')} > 0 AND ${from('kfm_folder_count')} = ${from('kfm_redirected_count')})`,
   mountedCount: (from) => from('mounted_count'),
   entitledCount: (from) => from('entitled_count'),
   driftCount: (from) => from('drift_count'),

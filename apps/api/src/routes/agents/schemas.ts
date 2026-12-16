@@ -8,6 +8,18 @@ import { PG_UUID_REGEX } from '../../utils/uuid';
 import { normalizeSystemUuid } from '../../services/reinstallCandidates/systemUuid';
 import { BACKUP_SNAPSHOT_ID_MAX_LENGTH } from '../../db/schema/backupConstants';
 import { DEVICE_POLICY_STATE_ROW_LIMIT } from './policyStateLimits';
+import {
+  ONEDRIVE_DRIFT_ENTRIES_MAX,
+  ONEDRIVE_DRIFT_ENTRY_KEYS_MAX,
+  ONEDRIVE_DRIFT_KEY_MAX,
+  ONEDRIVE_DRIFT_VALUE_MAX,
+  ONEDRIVE_ENTITLED_LIBRARIES_MAX,
+  ONEDRIVE_KFM_FOLDER_NAME_MAX,
+  ONEDRIVE_KFM_FOLDERS_MAX,
+  ONEDRIVE_KFM_STATE_MAX,
+  ONEDRIVE_LIBRARY_STRING_MAX,
+  ONEDRIVE_MOUNTED_LIBRARIES_MAX,
+} from '../../db/schema/onedriveStateBounds';
 
 // ============================================
 // Enrollment
@@ -481,19 +493,27 @@ export const heartbeatSchema = z.object({
   mainAgentLastRestartAt: z.string().datetime({ offset: true }).optional().catch(undefined),
   flapDetected: z.boolean().optional().catch(undefined),
   osType: z.string().optional().catch(undefined),
+  // Each list, map and string below is bounded (db/schema/onedriveStateBounds.ts, where
+  // the bounds and what shipped agents send are written down). A field over its
+  // bound degrades alone through its .catch: the rest of the state is stored.
   onedriveDeviceState: z.object({
     signedIn: z.boolean(),
-    oneDriveVersion: z.string().max(64).optional(),
+    oneDriveVersion: z.string().max(64).optional().catch(undefined),
     filesOnDemandOn: z.boolean(),
-    kfmFolderStates: z.record(z.string(), z.string()).default({}),
-    mountedLibraries: z.array(z.string().max(1024)).default([]),
-    entitledLibraries: z.array(z.string().max(1024)).default([]),
+    kfmFolderStates: z.record(z.string().max(ONEDRIVE_KFM_FOLDER_NAME_MAX), z.string().max(ONEDRIVE_KFM_STATE_MAX))
+      .refine((folders) => Object.keys(folders).length <= ONEDRIVE_KFM_FOLDERS_MAX)
+      .default({}).catch({}),
+    mountedLibraries: z.array(z.string().max(ONEDRIVE_LIBRARY_STRING_MAX)).max(ONEDRIVE_MOUNTED_LIBRARIES_MAX).default([]).catch([]),
+    entitledLibraries: z.array(z.string().max(ONEDRIVE_LIBRARY_STRING_MAX)).max(ONEDRIVE_ENTITLED_LIBRARIES_MAX).default([]).catch([]),
     // Cap mirrored by the agent (onedrivehelper_windows.go readDeviceState) —
     // lowering it silently degrades reports from already-shipped agents. The
     // field-level .catch([]) means a violating value (17+ UPNs, oversized
     // string, non-array) drops ONLY the UPNs, not the whole device-state block.
     signedInUpns: z.array(z.string().max(320)).max(16).default([]).catch([]),
-    driftEntries: z.array(z.record(z.string(), z.unknown())).default([]),
+    driftEntries: z.array(
+      z.record(z.string().max(ONEDRIVE_DRIFT_KEY_MAX), z.string().max(ONEDRIVE_DRIFT_VALUE_MAX))
+        .refine((entry) => Object.keys(entry).length <= ONEDRIVE_DRIFT_ENTRY_KEYS_MAX),
+    ).max(ONEDRIVE_DRIFT_ENTRIES_MAX).default([]).catch([]),
   }).optional().catch(undefined),
   // Wave 6 Task 4 (security remediation) — outbound-network-policy capability
   // handshake. Old agents omit this object entirely; a capable agent sends

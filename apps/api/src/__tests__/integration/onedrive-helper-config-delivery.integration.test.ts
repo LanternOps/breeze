@@ -882,3 +882,83 @@ describe('heartbeat ingest: onedriveDeviceState', () => {
     expect(row2!.signedInUpns).toEqual([]);
   });
 });
+
+// ============================================================================
+// Heartbeat ingest: every list, map and string of onedriveDeviceState is
+// bounded (services/onedriveStateBounds.ts). A field over its bound is stored
+// empty and the rest of the report is stored; a report at every bound is
+// stored whole, and the stored counts read it.
+// ============================================================================
+
+describe('heartbeat ingest: onedriveDeviceState field bounds', () => {
+  const strings = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => `${prefix}-${i}`);
+  const report = {
+    signedIn: true,
+    filesOnDemandOn: true,
+    oneDriveVersion: '24.1.0.1',
+    kfmFolderStates: { Desktop: 'redirected', Documents: 'redirected', Pictures: 'not_redirected' },
+    mountedLibraries: ['C:\\Users\\u\\Contoso\\Finance', 'C:\\Users\\u\\Contoso\\HR'],
+    entitledLibraries: ['lib-fin', 'lib-hr', 'lib-ops'],
+    driftEntries: [{ libraryId: 'lib-ops', displayName: 'Operations', reason: 'not_mounted' }],
+    signedInUpns: ['u@contoso.com'],
+  };
+
+  async function beat(state: Record<string, unknown>) {
+    const { deviceId, agentId, agentToken } = await seedDeviceWithOnedrivePolicy({ base: null, libraries: [] });
+    const res = await buildHeartbeatApp().request(`/${agentId}/heartbeat`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${agentToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'ok', agentVersion: '1.0.0-test', onedriveDeviceState: state }),
+    });
+    expect(res.status, `heartbeat returned ${res.status}: ${await res.text()}`).toBe(200);
+    const [row] = await withSystemDbAccessContext(() =>
+      db.select().from(onedriveDeviceState).where(eq(onedriveDeviceState.deviceId, deviceId)));
+    expect(row, 'the state row is stored').toBeDefined();
+    const [counts] = await withSystemDbAccessContext(() => db.execute(sql`
+      SELECT kfm_folder_count, kfm_redirected_count, mounted_library_count, entitled_library_count, drift_entry_count
+        FROM onedrive_device_state WHERE device_id = ${deviceId}::uuid`)) as unknown as Array<Record<string, number | null>>;
+    return { row: row!, counts: counts! };
+  }
+
+  const stored = (row: typeof onedriveDeviceState.$inferSelect) => ({
+    signedIn: row.signedIn,
+    filesOnDemandOn: row.filesOnDemandOn,
+    oneDriveVersion: row.oneDriveVersion,
+    kfmFolderStates: row.kfmFolderStates,
+    mountedLibraries: row.mountedLibraries,
+    entitledLibraries: row.entitledLibraries,
+    driftEntries: row.driftEntries,
+    signedInUpns: row.signedInUpns,
+  });
+
+  runDb('a report with one oversized list stores the other fields and leaves that list empty', async () => {
+    const { row, counts } = await beat({ ...report, mountedLibraries: strings(1001, 'C:\\m') });
+    expect(stored(row)).toEqual({ ...report, mountedLibraries: [] });
+    expect(counts).toEqual({ kfm_folder_count: 3, kfm_redirected_count: 2, mounted_library_count: 0, entitled_library_count: 3, drift_entry_count: 1 });
+  });
+
+  runDb('a report with an oversized folder map, drift entry or version stores the other fields and leaves those empty', async () => {
+    const { row, counts } = await beat({
+      ...report,
+      kfmFolderStates: Object.fromEntries(strings(65, 'F').map((name) => [name, 'redirected'])),
+      driftEntries: [{ libraryId: 'l'.repeat(1025), displayName: 'x', reason: 'not_mounted' }],
+      oneDriveVersion: 'v'.repeat(65),
+    });
+    expect(stored(row)).toEqual({ ...report, kfmFolderStates: {}, driftEntries: [], oneDriveVersion: null });
+    expect(counts).toEqual({ kfm_folder_count: 0, kfm_redirected_count: 0, mounted_library_count: 2, entitled_library_count: 3, drift_entry_count: 0 });
+  });
+
+  runDb('a report at every bound is stored whole and counted', async () => {
+    const atBound = {
+      ...report,
+      oneDriveVersion: 'v'.repeat(64),
+      kfmFolderStates: Object.fromEntries(strings(64, 'F').map((name, i) => [name, i % 2 ? 'redirected' : 'not_redirected'])),
+      mountedLibraries: [...strings(999, 'C:\\m'), 'm'.repeat(1024)],
+      entitledLibraries: [...strings(999, 'lib'), 'e'.repeat(1024)],
+      driftEntries: strings(1000, 'lib').map((libraryId) => ({ libraryId, displayName: libraryId, reason: 'not_mounted' })),
+    };
+    const { row, counts } = await beat(atBound);
+    expect(stored(row)).toEqual(atBound);
+    expect(counts).toEqual({ kfm_folder_count: 64, kfm_redirected_count: 32, mounted_library_count: 1000, entitled_library_count: 1000, drift_entry_count: 1000 });
+  });
+});

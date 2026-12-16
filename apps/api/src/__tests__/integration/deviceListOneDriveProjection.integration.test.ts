@@ -399,6 +399,28 @@ describe('POST /devices/query: onedrive projection', () => {
     expect(none.ids).toEqual([odd]);
   });
 
+  runDb('a folder map or list at the heartbeat\'s entry bound counts; one over it, stored before the bound, reads as blank', async () => {
+    const f = await seedTwoPartners();
+    const [atBound, overBound] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'od-at-bound' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'od-over-bound' },
+    ]);
+    const folders = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`F${i}`, 'redirected']));
+    const list = (n: number) => Array.from({ length: n }, (_, i) => `lib-${i}`);
+    await report(atBound!, f.p1.orgA, { signedIn: true, kfm: folders(64), mounted: list(1000), entitled: list(1000), drift: list(1000).map((libraryId) => ({ libraryId })) });
+    await report(overBound!, f.p1.orgA, { signedIn: true, kfm: folders(65), mounted: list(1001), entitled: list(1001), drift: list(1001).map((libraryId) => ({ libraryId })) });
+    const partner = await partnerCaller(f.p1.id);
+    const result = await ok(partner, { include });
+    expect(result.onedrive[atBound!]).toMatchObject({ reported: true, signedIn: true, kfmFolders: 64, kfmRedirected: 64, kfmProtected: true, mountedCount: 1000, entitledCount: 1000, driftCount: 1000 });
+    expect(result.onedrive[overBound!]).toMatchObject({ reported: true, signedIn: true, kfmFolders: null, kfmRedirected: null, kfmProtected: null, mountedCount: null, entitledCount: null, driftCount: null });
+    for (const field of ['kfmFolders', 'mountedCount', 'entitledCount', 'driftCount']) {
+      const found = await ok(partner, { include, filter: where({ field: `onedrive.${field}`, operator: 'greaterThan', value: 0 }) });
+      expect(found.ids, field).toEqual([atBound]);
+    }
+    const blank = await ok(partner, { include, filter: where({ field: 'onedrive.kfmProtected', operator: 'notEquals', value: true }) });
+    expect(blank.ids).toEqual([]);
+  });
+
   runDb('a caller without devices:read gets no projection values, as the OneDrive page\'s endpoint', async () => {
     const f = await seedTwoPartners();
     const [device] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);

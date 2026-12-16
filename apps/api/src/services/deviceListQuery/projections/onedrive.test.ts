@@ -8,7 +8,7 @@ vi.mock('../../../db', () => ({ db: {} }));
 import { FilterValueError } from '../../filterEngine';
 import { DEVICE_LIST_PROJECTIONS } from './index';
 import { compileDeviceListProjections } from './compile';
-import { KFM_ENTRIES_READ, KFM_MAP_BYTES, LIST_BYTES, ONEDRIVE_PROJECTION_ALIAS, ONEDRIVE_PROJECTION_EMPTY, ONEDRIVE_SORT_KEY_TYPES, onedriveProjection } from './onedrive';
+import { ONEDRIVE_PROJECTION_ALIAS, ONEDRIVE_PROJECTION_EMPTY, ONEDRIVE_SORT_KEY_TYPES, onedriveProjection } from './onedrive';
 
 const dialect = new PgDialect();
 const render = (query: SQL) => dialect.sqlToQuery(query);
@@ -66,9 +66,9 @@ describe('onedrive projection: the lateral', () => {
     const { sql } = render(onedriveProjection.lateral({}));
     expect(sql).toMatch(/^LEFT JOIN LATERAL \(/);
     expect(sql).toMatch(new RegExp(`\\) ${ONEDRIVE_PROJECTION_ALIAS} ON true$`));
-    // The table's key is device_id: no GROUP BY, and no LIMIT but the one on the folder map's entries.
+    // The table's key is device_id: no GROUP BY and no LIMIT.
     expect(sql).not.toMatch(/GROUP BY/i);
-    expect(sql.match(/LIMIT \S+/g)).toEqual([`LIMIT ${KFM_ENTRIES_READ})`]);
+    expect(sql).not.toMatch(/LIMIT/i);
     expect((sql.match(/"onedrive_device_state" ods\b/g) ?? []).length).toBe(1);
     expect(sql).toContain('ods.device_id = "devices"."id" AND ods.org_id IS NOT DISTINCT FROM "devices"."org_id"');
   });
@@ -155,33 +155,19 @@ describe('onedrive projection: filter fields', () => {
     expect(read).toContain('ods.device_id = "devices"."id" AND ods.org_id IS NOT DISTINCT FROM "devices"."org_id"');
   });
 
-  it('every read of the folder map and the lists tests the stored size first, and names the column once behind it', () => {
+  it('no value, sort, filter or shared read names the folder map or a list: each reads the stored counts', () => {
     const compiled = compileDeviceListProjections([{ name: 'onedrive' }]);
     const sorts = Object.values(onedriveProjection.candidateSortKeys!).map((value) => value({}));
-    const limits = { kfm_folder_states: KFM_MAP_BYTES, mounted_libraries: LIST_BYTES, entitled_libraries: LIST_BYTES, drift_entries: LIST_BYTES };
-    const seen = new Set<string>();
-    for (const part of [...compiled.joins, ...compiled.filterReads.values(), ...sorts, ...everyLeaf().map(([, leaf]) => leaf)]) {
+    const parts = [...compiled.joins, ...compiled.filterReads.values(), ...sorts, ...everyLeaf().map(([, leaf]) => leaf),
+      ...Object.values(onedriveProjection.select)];
+    const counts = new Set<string>();
+    for (const part of parts) {
       const { sql } = render(part);
-      for (const [column, bytes] of Object.entries(limits)) {
-        const names = sql.match(new RegExp(`\\b${column}\\b`, 'g')) ?? [];
-        if (names.length === 0) continue;
-        seen.add(column);
-        expect(names, column).toHaveLength(2);
-        expect(sql).toMatch(new RegExp(`CASE WHEN pg_column_size\\(ods\\.${column}\\) <= ${bytes} THEN [^;]*?jsonb_path_query(_first)?\\(ods\\.${column}, 'strict `));
-      }
+      expect(sql).not.toMatch(/kfm_folder_states|mounted_libraries|entitled_libraries|drift_entries|signed_in_upns/);
+      expect(sql).not.toMatch(/jsonb|pg_column_size/);
+      for (const column of sql.match(/\bods\.(kfm_folder_count|kfm_redirected_count|mounted_library_count|entitled_library_count|drift_entry_count)\b/g) ?? []) counts.add(column);
     }
-    expect([...seen].sort()).toEqual(Object.keys(limits).sort());
-  });
-
-  it('every read of the folder map is bounded, and expands it once', () => {
-    const compiled = compileDeviceListProjections([{ name: 'onedrive' }]);
-    const reads = [compiled.joins[0]!, [...compiled.filterReads.values()][0]!, onedriveProjection.candidateSortKeys!['onedrive.kfmRedirected']!({})];
-    for (const read of reads) {
-      const { sql } = render(read);
-      expect(sql.match(/jsonb_path_query\(/g)).toHaveLength(1);
-      expect(sql).toMatch(new RegExp(`LIMIT ${KFM_ENTRIES_READ}\\) e\\b`));
-      expect(sql).not.toMatch(/jsonb_each\(/);
-    }
+    expect([...counts].sort()).toEqual(['ods.drift_entry_count', 'ods.entitled_library_count', 'ods.kfm_folder_count', 'ods.kfm_redirected_count', 'ods.mounted_library_count']);
   });
 
   it('reported is EXISTS or NOT EXISTS; every other value matches only a device with a reported state', () => {
