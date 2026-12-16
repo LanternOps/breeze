@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { useCustomFieldDefinitionsStore } from '@/stores/customFieldDefinitions';
 import { navigateTo } from '@/lib/navigation';
+import { EMPTY_LIST_HASH_STATE, writeListHash } from '@/components/shared/list/useListHashState';
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
@@ -182,6 +183,32 @@ describe('OrgDevicesTab', () => {
         expect(optionReads()).toContainEqual({ url: '/device-groups', org: RECORD_ORG });
         expect(optionReads().some(({ url, org }) => url.startsWith('/orgs/sites?') && org === RECORD_ORG)).toBe(true);
       });
+    });
+
+    it("lists the record organization's groups in the Device Group value picker", async () => {
+      serveQuery([summaryRow()]);
+      const base = listFetch.getMockImplementation()!;
+      listFetch.mockImplementation(async (url: string, init?: RequestInit & { orgIdOverride?: string }) => {
+        if (url !== '/device-groups') return base(url, init);
+        return jsonResponse({
+          data: init?.orgIdOverride === RECORD_ORG
+            ? [{ id: 'g-record', name: 'Record Group', orgId: RECORD_ORG, type: 'static', deviceCount: 1 }]
+            : [{ id: 'g-other', name: 'Other Group', orgId: OTHER_ORG, type: 'static', deviceCount: 1 }],
+        });
+      });
+      window.history.replaceState(null, '', `/${writeListHash(
+        '',
+        {
+          ...EMPTY_LIST_HASH_STATE,
+          filter: { operator: 'AND', conditions: [{ field: 'groupId', operator: 'in', value: ['g-record'] }] },
+        },
+        { hashPrefix: 'devices' },
+      )}`);
+      render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" />);
+      const chips = await screen.findByTestId('active-filter-chips');
+      fireEvent.click(within(chips).getAllByRole('button')[0]!);
+      expect(await screen.findByTestId(/-option-g-record$/)).toHaveTextContent('Record Group');
+      expect(screen.queryByTestId(/-option-g-other$/)).toBeNull();
     });
 
     it("runs a script from the record organization's script library", async () => {

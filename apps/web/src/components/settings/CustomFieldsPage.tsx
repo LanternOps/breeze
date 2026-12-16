@@ -99,7 +99,10 @@ export default function CustomFieldsPage() {
       if (typeFilter) params.set('type', typeFilter);
       if (searchQuery) params.set('search', searchQuery);
 
-      const response = await fetchWithAuth(`/custom-fields?${params.toString()}`);
+      // Every accessible organization's fields, named in the Organization
+      // column (#14310): GET /custom-fields narrows to the organization a
+      // request names, which would be the switcher's.
+      const response = await fetchWithAuth(`/custom-fields?${params.toString()}`, { skipOrgIdInjection: true });
       if (!response.ok) {
         throw new Error(stableT('customFieldsPage.errors.fetch'));
       }

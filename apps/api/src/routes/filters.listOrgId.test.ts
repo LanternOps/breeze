@@ -141,6 +141,48 @@ describe('GET /filters with an explicit orgId (#14310)', () => {
     });
   });
 
+  it('keeps a converted row whose group is in the named organization', async () => {
+    auth = partnerAuth();
+    serveRead([{
+      id: FILTER_ID, orgId: ORG_B, name: 'Old', description: null, conditions: null, createdBy: null,
+      createdAt: new Date('2026-01-01'), updatedAt: new Date('2026-01-01'), convertedAt: new Date('2026-02-01'),
+    }]);
+    serveRead([{
+      id: FILTER_ID, orgId: ORG_B, siteId: null, name: 'Its group', description: null, filterConditions: null,
+      createdBy: null, createdAt: new Date('2026-01-01'), updatedAt: new Date('2026-01-01'),
+    }]);
+    const res = await app.request(`/filters?orgId=${ORG_B}`);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual([expect.objectContaining({ id: FILTER_ID, name: 'Its group', converted: true })]);
+  });
+
+  describe('system-scope caller', () => {
+    beforeEach(() => {
+      auth = {
+        user: { id: 'admin-1', email: 'admin@example.test', name: 'Admin' },
+        scope: 'system',
+        orgId: null,
+        partnerId: null,
+        accessibleOrgIds: null,
+        canAccessOrg: () => true,
+      };
+    });
+
+    it('lists the named organization only', async () => {
+      const where = serveRead();
+      const res = await app.request(`/filters?orgId=${ORG_B}`);
+      expect(res.status).toBe(200);
+      expect(compiled(where).params).toEqual([ORG_B]);
+    });
+
+    it('reads unfiltered without one, as before', async () => {
+      const where = serveRead();
+      const res = await app.request('/filters');
+      expect(res.status).toBe(200);
+      expect((where.mock.calls[0] as unknown[])[0]).toBeUndefined();
+    });
+  });
+
   describe('organization-scope caller', () => {
     beforeEach(() => {
       auth = orgAuth();

@@ -3186,7 +3186,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
         </div>
       )}
 
-      <AddDeviceModal isOpen={showAddDevice} onClose={() => setShowAddDevice(false)} />
+      {!pinned && <AddDeviceModal isOpen={showAddDevice} onClose={() => setShowAddDevice(false)} />}
 
       <ManualAssetModal
         isOpen={showAddManualAsset || editingManualAsset != null}

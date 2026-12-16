@@ -53,6 +53,18 @@ describe('CustomFieldsPage type filter select accessible name (#7156)', () => {
   });
 });
 
+describe('CustomFieldsPage list scope (#14310)', () => {
+  it("lists every accessible organization's fields, not only the switcher's", async () => {
+    mockedFetchWithAuth.mockReset();
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: [] }));
+    render(<CustomFieldsPage />);
+    await waitFor(() => expect(mockedFetchWithAuth).toHaveBeenCalled());
+    const [url, init] = mockedFetchWithAuth.mock.calls[0]!;
+    expect(String(url)).toMatch(/^\/custom-fields\?/);
+    expect(init).toEqual({ skipOrgIdInjection: true });
+  });
+});
+
 describe('CustomFieldsPage script-write toggle', () => {
   beforeEach(() => {
     mockedFetchWithAuth.mockReset();
