@@ -235,6 +235,30 @@ describe('POST /devices/query/counts: the OneDrive tiles count what the list sho
     for (const [key, filter] of Object.entries(filters)) expect(await list(filter), key).toBe(counts[key]);
   });
 
+  runDb('a request at the whole budget runs on Postgres with class all; one value more is 400', async () => {
+    const f = await seedTwoPartners();
+    const [match] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'budget-0' }]);
+    expect(match).toBeDefined();
+    const partner = await partnerCaller(f.p1.id);
+    const names = (n: number, tag: string) => Array.from({ length: n }, (_, i) => (i === 0 ? 'budget-0' : `${tag}-${i}`));
+    const inList = (n: number, tag: string) => ({ field: 'hostname', operator: 'in', value: names(n, tag) });
+    const body = (last: number) => ({
+      query: listQuery({ class: 'all', scope: { orgIds: [f.p1.orgA] }, filter: where(inList(500, 'b')), pageSize: 25 }),
+      counts: [
+        { key: 'a', filter: where(inList(500, 'a')) },
+        { key: 'b', filter: where(inList(500, 'c')) },
+        { key: 'c', filter: where(inList(last, 'd')) },
+        ...Array.from({ length: 5 }, (_, i) => ({ key: `e${i}`, filter: where({ field: 'hostname', operator: 'equals', value: 'budget-0' }) })),
+      ],
+    });
+    const res = await partner.post(body(495), '/query/counts');
+    expect(res.status).toBe(200);
+    expect((await res.json() as { counts: Record<string, number> }).counts).toEqual({ a: 1, b: 1, c: 1, e0: 1, e1: 1, e2: 1, e3: 1, e4: 1 });
+    const over = await partner.post(body(496), '/query/counts');
+    expect(over.status).toBe(400);
+    expect(await over.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: ['counts'] } });
+  });
+
   runDb('a group named only in a count\'s filter is checked as the list checks it: unknown is the 404', async () => {
     const f = await seedTwoPartners();
     const partner = await partnerCaller(f.p1.id);
