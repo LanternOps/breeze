@@ -105,6 +105,7 @@ vi.mock('../../db', () => ({
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  runAfterDbContextCommit: vi.fn(),
 }));
 
 vi.mock('../../db/schema', () => ({
@@ -180,6 +181,12 @@ const { disconnectAgentMock } = vi.hoisted(() => ({
 vi.mock('../agentWs', () => ({
   disconnectAgent: disconnectAgentMock,
 }));
+// #13656 W2c: the sever goes through the routing module (real, spied), whose
+// local close reaches the agentWs mock above.
+vi.mock('../../services/agentRouting', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/agentRouting')>();
+  return { ...actual, disconnect: vi.fn(actual.disconnect) };
+});
 
 const { tenantActiveMock } = vi.hoisted(() => ({
   tenantActiveMock: vi.fn(async () => true),
@@ -395,6 +402,8 @@ vi.mock('../../services/credentialLookupSourceLimit', () => ({
 import { mtlsRoutes } from './mtls';
 import { terminateDeviceRemoteSessions } from '../../services/remoteSessionTeardown';
 import { buildRenewalProofCanonicalBytes } from '../../services/mtlsRenewalProof';
+import { disconnect as routingDisconnect } from '../../services/agentRouting';
+import { runAfterDbContextCommit } from '../../db';
 
 const DEVICE_ID = '11111111-1111-4111-8111-111111111111';
 const ORG_ID = '22222222-2222-4222-8222-222222222222';
@@ -930,6 +939,20 @@ describe('remote-session teardown wiring on quarantine / deny', () => {
     expect(requestStatusTransitionMock).toHaveBeenCalledWith(
       expect.objectContaining({ deviceId: DEVICE_ID, orgId: deviceRow.orgId, to: 'quarantined' }),
     );
+  });
+
+  it('uses agentRouting: the quarantine sever closes here now and fans out after commit', async () => {
+    const deviceRow = baseActiveDeviceRow({ mtlsCertExpiresAt: new Date(Date.now() - 3600 * 1000) });
+    mockDeviceLookup(deviceRow);
+    mockOrgSettingsLookup({ mtls: { expiredCertPolicy: 'quarantine' } });
+    const res = await buildApp().request('/agents/renew-cert', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    });
+
+    expect(res.status).toBe(403);
+    expect(routingDisconnect).toHaveBeenCalledWith(AGENT_ID, 4041, 'Device quarantined: mTLS cert expired');
+    expect(runAfterDbContextCommit).toHaveBeenCalledWith('agentRouting.disconnect', expect.any(Function));
   });
 
   it('POST /:id/deny tears down live remote sessions for the denied device', async () => {

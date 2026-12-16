@@ -27,7 +27,7 @@ import {
 } from '../../services/cloudflareMtls';
 import { orgMtlsSettingsSchema, orgHelperSettingsSchema, orgLogForwardingSettingsSchema } from '@breeze/shared';
 import { getOrgHelperSettings, isObject } from './helpers';
-import { disconnectAgent } from '../agentWs';
+import { disconnect } from '../../services/agentRouting';
 import { getRedis } from '../../services/redis';
 import { rateLimiter } from '../../services/rate-limit';
 import { agentBearerDeviceLookup } from '../../services/deviceCredentialLookup';
@@ -896,10 +896,11 @@ mtlsRoutes.post('/renew-cert', agentBearerAuthMiddleware, async (c) => {
 
     // FINDING #3: also sever the agent command WebSocket. terminateDeviceRemoteSessions
     // only cuts remote-desktop/terminal sessions; the agent's own command channel
-    // would keep draining decrypted commands after quarantine. In-process only
-    // (cross-replica broadcast is handled by the agentWs owner). Mirrors the
-    // decommission caller in devices/core.ts (code 4041).
-    const agentWsDisconnect = disconnectAgent(device.agentId, 4041, 'Device quarantined: mTLS cert expired');
+    // would keep draining decrypted commands after quarantine. This process's
+    // socket closes now (its result is audited); every other API process closes
+    // its own after this request commits (#13656 W2c). Mirrors the decommission
+    // caller in devices/core.ts (code 4041).
+    const agentWsDisconnect = await disconnect(device.agentId, 4041, 'Device quarantined: mTLS cert expired');
 
     writeAuditEvent(c, {
       orgId: device.orgId,
