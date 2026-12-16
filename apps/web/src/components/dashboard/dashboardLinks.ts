@@ -1,9 +1,9 @@
 // The one producer of dashboard click-through links (spec 2026-10-18 §3.6) and
 // the registry of every number the dashboard renders (§3.1).
 //
-// - Every href is built from the destination's OWN encoder
-//   (`encodeFilterToHash`, `encodeDeviceClassToHash`), never by concatenating a
-//   hash string by hand, so producer and consumer cannot drift.
+// - Every href is built from the destination's OWN encoder (the Devices list's
+//   `devicesListHref`, C8 keys), never by concatenating a hash string by hand,
+//   so producer and consumer cannot drift.
 // - Links never carry an org (R3): the org scope is ambient.
 // - Each entry names the nav destination it opens; `visible` is the Sidebar's
 //   own gate for that destination (R4), so a viewer who cannot open the page
@@ -12,8 +12,7 @@
 //   `exempt` with a reason; the alert / vulnerability / security / patch waves
 //   flip them.
 import type { FilterCondition } from '@breeze/shared';
-import { encodeFilterToHash } from '../devices/filterUrl';
-import { encodeDeviceClassToHash } from '../devices/deviceClassFilter';
+import { devicesListHref } from '../devices/list/devicesHref';
 import { encodeAlertsHash } from '../alerts/alertsHash';
 import { encodeVulnHash, type VulnHashInput } from '../vulnerabilities/vulnHash';
 import { encodeThreatsHash } from '../security/threatsHash';
@@ -66,12 +65,7 @@ const gatedBy =
 /** `/devices` scoped to agents (what `/devices/stats` counts), optionally
  *  narrowed by one status condition. */
 function devicesHref(status?: FilterCondition): string {
-  const parts = [encodeDeviceClassToHash('agent')];
-  if (status) {
-    const encoded = encodeFilterToHash({ operator: 'AND', conditions: [status] });
-    if (encoded) parts.push(encoded);
-  }
-  return `/devices#${parts.join('&')}`;
+  return devicesListHref({ cls: 'agent', filter: status ? { operator: 'AND', conditions: [status] } : null });
 }
 
 const statusEquals = (value: 'online' | 'offline'): FilterCondition => ({

@@ -561,7 +561,7 @@ func seedScaleSnapshot(t *testing.T, root string, att *BaseAttestation, r *seedS
 		} else {
 			if r.Variant == "nearly-full-disk" {
 				// Simulate exhaustion at the post-walk preflight without filling a disk.
-				stream.workspace.free = func(string) (uint64, uint64, error) { return 1 << 30, 10 << 30, nil }
+				stream.workspace.free = func(string) (uint64, uint64, error) { return (10 << 30) / 50, 10 << 30, nil }
 			}
 			snap, err = createStreamingSnapshot(t.Context(), stream.workspace, streamPass{provider: p, journal: j}, stream.walk, stream.base, nil, nil, &stream.result, withRunIdentity(seedScaleIdentity))
 		}

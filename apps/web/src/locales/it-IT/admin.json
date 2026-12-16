@@ -210,6 +210,7 @@
       },
       "table": {
         "hostname": "Hostname",
+        "agentId": "ID agente",
         "os": "OS",
         "quarantinedAt": "Messo in quarantena il",
         "reason": "Motivo",
@@ -227,7 +228,6 @@
         "descriptionPrefix": "Vuoi davvero negare",
         "descriptionSuffix": "Il dispositivo verrà dismesso definitivamente e il suo certificato verrà revocato. L'agent smetterà di inviare dati e il dispositivo non sarà più gestito.",
         "cancel": "Annulla",
-        "denying": "Negazione...",
         "confirm": "Nega e dismetti"
       }
     },
@@ -1536,10 +1536,6 @@
       "remote_multi_monitor": {
         "name": "Selettore schermo (viewer)",
         "description": "Scegli quale schermo visualizzare nel viewer del desktop remoto."
-      },
-      "device_list_v2": {
-        "name": "Nuovo elenco dispositivi",
-        "description": "L'elenco della pagina Dispositivi che filtra, ordina e pagina sul server."
       }
     }
   }

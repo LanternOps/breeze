@@ -2457,7 +2457,7 @@ type streamResult struct {
 	checkpoint                  func(bool, SnapshotFile) error // crash injection around the journal append
 }
 
-// createStreamingSnapshot is deliberately unreachable from runBackup. The
+// createStreamingSnapshot is selected by RunBackupContext. The
 // caller supplies a walked selection and a base, and owns their sorters.
 // As in createSnapshotWithProgress, this call takes ownership of the journal.
 // The run-level adoption check must precede this pass.
@@ -2674,6 +2674,13 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			runErr = errors.Join(runErr, err)
 		}
 	}()
+	// Verification writes are best effort, but bufio preserves a failed
+	// flush. A full local disk must stop the pass before publication.
+	if journal != nil && journal.writer != nil {
+		if err := journal.writer.Flush(); localDiskFull(err) {
+			return nil, localWriteError(err)
+		}
+	}
 	markDone(decisions.resumedCount, decisions.resumedBytes)
 	if decisions.resumedCount > 0 {
 		log.Info("resuming interrupted snapshot from checkpoint journal",
@@ -2757,7 +2764,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	}
 	publish := func() error {
 		expected := providers.UploadDigest{SHA256: hex.EncodeToString(written.Sum(nil)), Size: int64(manifest.written)}
-		return workspace.withManifestUpload(ctx, result.reader, expected, func(upload *manifestUpload) error {
+		// Only the probe is used by the private temp copy.
+		staging := fileSpool{free: sortSpace(workspace.free)}
+		return staging.withManifestUpload(ctx, result.reader, expected, func(upload *manifestUpload) error {
 			_, err := publishSnapshotManifest(ctx, provider, stagingDir, rec, snapshot, upload)
 			return err
 		})
@@ -2909,7 +2918,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 				}
 			}
 			if journal != nil {
-				_ = journal.Record(entry)
+				if err := journal.Record(entry); localDiskFull(err) {
+					return localWriteError(err)
+				}
 			}
 			if result.checkpoint != nil {
 				if err := result.checkpoint(true, entry); err != nil {

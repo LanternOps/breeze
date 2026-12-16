@@ -3107,6 +3107,12 @@
       "guestsAdded_other": "{{host}} altına {{count}} konuk VM eklendi.",
       "profilesAdded_one": "Bağlı gruba {{count}} önyükleme profili eklendi.",
       "profilesAdded_other": "Bağlı gruba {{count}} önyükleme profili eklendi."
+    },
+    "moreActions": "Diğer işlemler",
+    "listMode": {
+      "useClassic": "Klasik listeyi kullan",
+      "useClassicDescription": "Önceki Cihazlar listesi, bir sürüm daha kullanılabilir.",
+      "useNew": "Yeni listeyi kullan"
     }
   },
   "filterAddDropdown": {

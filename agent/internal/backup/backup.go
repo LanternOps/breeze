@@ -474,7 +474,15 @@ func (m *BackupManager) runExcludes(excludes []string) []string {
 // never go through Stop() (#2452 follow-up: backup_stop must actually cancel
 // payload-manager runs, not just agent.yaml-manager runs).
 func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string) (*BackupJob, error) {
-	return m.runWithPass(ctx, excludes, nil)
+	if os.Getenv("BREEZE_BACKUP_FILE_PASS") == "inmemory" {
+		return m.runWithPass(ctx, excludes, nil)
+	}
+	run := &streamRun{}
+	if ctx != nil {
+		run.consume, _ = ctx.Value(resultConsumerKey{}).(func(*BackupJob, error, ResultFileIndex))
+		run.budget, _ = ctx.Value(spillBudgetKey{}).(int)
+	}
+	return m.runWithPass(ctx, excludes, run)
 }
 
 func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stream *streamRun) (out *BackupJob, runErr error) {
@@ -593,12 +601,16 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		return job, err
 	}
 	var fallback bool
+	var selectionErr error
+	pass, reason := "inmemory", "BREEZE_BACKUP_FILE_PASS=inmemory"
 	if stream != nil {
 		owner := stream
 		defer func() {
 			// Delivery is final. Cleanup cannot revoke an already built result.
-			if err := owner.close(); err != nil {
-				log.Warn("failed to close backup workspace", "error", err)
+			if !fallback {
+				if err := owner.close(); err != nil {
+					log.Warn("failed to close backup workspace", "error", err)
+				}
 			}
 		}()
 		defer func() {
@@ -606,34 +618,48 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 				return
 			}
 			if fallback {
-				owner.consume(out, runErr, nil)
+				if owner.consume != nil {
+					owner.consume(out, runErr, nil)
+				}
 				return
 			}
-			if errors.Is(runErr, extsort.ErrDiskFull) {
-				out, runErr = failRun(owner.workspace.spoolError(runErr))
+			if classified := owner.workspace.spoolError(runErr); errors.Is(classified, extsort.ErrDiskFull) {
+				out, runErr = failRun(classified)
 			}
 			owner.deliver(out, runErr)
 		}()
-		stream.workspace, err = openFileSpool(m.GetStagingDir(), 0, fileSpoolFreeSpace, stream.spill)
-		if fallback = fallbackOnWorkspaceError(err); fallback {
-			log.Warn("backup workspace unavailable, using in-memory backup pass", "reason", err)
-			stream = nil
-		} else if err != nil {
-			return failRun(err)
+		stream.workspace, selectionErr = openFileSpool(m.GetStagingDir(), 0, fileSpoolFreeSpace, stream.spill)
+		if selectionErr == nil {
+			selectionErr = stream.prepare(runCtx, m)
 		}
+		if err := runCtx.Err(); err != nil {
+			selectionErr = err
+		}
+		if fallback = fallbackOnWorkspaceError(selectionErr); fallback {
+			// Release the projection and any temporary base before the fallback
+			// starts, including the process-wide limit installed on first spill.
+			warnWorkspaceFallback(selectionErr, owner.close())
+			owner.base = nil
+			stream = nil
+			reason = "workspace unavailable"
+		} else {
+			pass, reason = "streaming", "default"
+		}
+	}
+	log.Info("selected backup file pass", "pass", pass, "reason", reason)
+	if selectionErr != nil && !fallback {
+		return stopBackupRun()
 	}
 	var journalDirsForExclude []string
 	if journalDir, ok := resolveJournalDir(m.GetStagingDir()); !ok {
-		if !fallback {
-			log.Warn("no secure checkpoint journal directory available, proceeding without resume support")
-		}
+		log.Warn("no secure checkpoint journal directory available, proceeding without resume support")
 	} else {
 		journalDirsForExclude = append(journalDirsForExclude, journalDir)
 		var journalErr error
 		journal, resumedJournal, journalErr = openRunJournal(journalDir, journalIdentity(m.config.Provider, m.config.Paths), journalMaxAge, stream)
 		if journalErr != nil {
-			if stream != nil && errors.Is(journalErr, extsort.ErrDiskFull) {
-				return failRun(journalErr)
+			if stream != nil && (errors.Is(journalErr, extsort.ErrDiskFull) || localDiskFull(journalErr)) {
+				return failRun(localWriteError(journalErr))
 			}
 			// A journal is a best-effort checkpoint, never a correctness
 			// requirement: degrade to a journal-less run rather than failing
@@ -1112,9 +1138,6 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		files, reparseSkipped, scanErr = m.collectBackupFilesWithSkips(runCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude)
 		fileCount = len(files)
 	} else {
-		if err := stream.prepare(runCtx, m, journal); err != nil {
-			return failRun(err)
-		}
 		stream.walk = newWalkSink(stream.workspace.Dir, stream.budget)
 		if vssSession != nil {
 			stream.shadows = vssSession.ShadowPaths
@@ -1489,7 +1512,20 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		snapshot, snapErr = createSnapshotWithProgress(runCtx, uploadProvider, files, progressFn, journal, prevSnapshot, sourceLiveness, snapshotOpts...)
 	} else {
 		pass := streamPass{provider: uploadProvider, journal: journal, budget: stream.budget}
-		snapshot, snapErr = stream.emit(runCtx, stream.workspace, pass, stream.walk, stream.base, progressFn, sourceLiveness, &stream.result, snapshotOpts...)
+		// A direct caller can inspect an unspilled snapshot. Preserve the
+		// original path bytes here: JSON round-tripping replaces invalid UTF-8.
+		var directFiles []SnapshotFile
+		if stream.consume == nil && !stream.spilled {
+			stream.result.observe = func(f SnapshotFile) {
+				if !stream.spilled {
+					directFiles = append(directFiles, f)
+				}
+			}
+		}
+		snapshot, snapErr = createStreamingSnapshot(runCtx, stream.workspace, pass, stream.walk, stream.base, progressFn, sourceLiveness, &stream.result, snapshotOpts...)
+		if snapshot != nil && !stream.spilled && !stream.result.index.spilled {
+			snapshot.Files = directFiles
+		}
 	}
 	if errors.Is(snapErr, errBackupStopped) {
 		return stopBackupRun()
@@ -1603,6 +1639,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	// partial-success design above.
 	job.Status = classifyCompletionStatus(job.BytesBackedUp, scanned, job.ErrorCount, fileCount+scanCount)
 	job.Error = scanErr
+	if stream != nil && scanCount > 0 && len(stream.directErrors) == scanCount {
+		job.Error = errors.Join(stream.directErrors...)
+	}
 	log.Info("backup run finished",
 		"status", job.Status,
 		"jobId", job.ID,
