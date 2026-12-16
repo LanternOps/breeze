@@ -485,6 +485,9 @@ type contextUploader interface {
 // RunProgress is one backup_run progress report. Every counter is cumulative
 // for the run and never decreases.
 type RunProgress struct {
+	SeedPhase                                  string
+	SeedFilesInventoried, SeedBytesInventoried int64
+	SeedInventoryComplete                      bool
 	// FilesDone/BytesDone are files and bytes completed so far (uploaded,
 	// resumed from the checkpoint journal, or referenced from the dedupe
 	// base) out of the known FilesTotal/BytesTotal. Their meaning is
@@ -1662,7 +1665,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			// Record logs and swallows its own write failures — a dead
 			// journal degrades resume for next time, it never fails this
 			// backup, whose file upload already succeeded.
-			_ = journal.Record(entry)
+			_ = out.stored.record(journal, entry)
 		}
 	}
 	// Unconditional final call: guarantees the server observes the true end
@@ -2017,8 +2020,18 @@ func writeSystemStateManifest(manifest *systemstate.SystemStateManifest) (string
 // per-attempt context scoped to ctx with a size-scaled deadline (see
 // uploadWithDeadline), and returns the digest of the bytes the attempt stored
 // (see uploadWithDigest).
-func attemptFileUpload(ctx context.Context, provider providers.BackupProvider, stagingDir string, file backupFile, backupPath string) (providers.UploadDigest, error) {
-	return uploadWithDeadline(ctx, provider, stagingDir, file.sourcePath, backupPath, file.size)
+func attemptFileUpload(ctx context.Context, provider providers.BackupProvider, stagingDir string, file backupFile, backupPath string) (fileUploadDigest, error) {
+	var stored fileUploadDigest
+	if p, ok := unwrapProvider(provider).(uploadEvidenceProvider); ok && p.DigestsEnabled() {
+		receipt := new(uploadEvidence)
+		ctx = p.WithUploadEvidence(ctx, func(tier, digest string) {
+			*receipt = uploadEvidence{Tier: tier, Digest: digest}
+		})
+		stored.receipt = receipt
+	}
+	d, err := uploadWithDeadline(ctx, provider, stagingDir, file.sourcePath, backupPath, file.size)
+	stored.UploadDigest = d
+	return stored, err
 }
 
 // errWriterStillActive ends a brokered run: an earlier writer of the
@@ -2033,7 +2046,7 @@ const maxWriterFenceWaits = 3
 // file's failure: the wait for the fence runs here, on ctx — outside the
 // file's own deadline, which covers each attempt only — and the file is sent
 // again. A fence that does not clear ends the run (errWriterStillActive).
-func attemptFileUploadFenced(ctx context.Context, provider providers.BackupProvider, stagingDir string, file backupFile, backupPath string) (providers.UploadDigest, error) {
+func attemptFileUploadFenced(ctx context.Context, provider providers.BackupProvider, stagingDir string, file backupFile, backupPath string) (fileUploadDigest, error) {
 	for waits := 0; ; waits++ {
 		d, err := attemptFileUpload(ctx, provider, stagingDir, file, backupPath)
 		if err == nil || !errors.Is(err, providers.ErrPreviousWriterActive) {
@@ -2136,7 +2149,7 @@ var statBeforeUpload = func(sourcePath string) (filePreUploadMeasurement, error)
 // already stored at backupPath from the FIRST, successful upload remains a
 // valid — if volatile — restore point; a failed upload never replaces a
 // stored object).
-func reconcileAfterUpload(ctx context.Context, provider providers.BackupProvider, stagingDir, sourcePath, backupPath string, pre filePreUploadMeasurement, first providers.UploadDigest) (stored providers.UploadDigest, volatile bool, err error) {
+func reconcileAfterUpload(ctx context.Context, provider providers.BackupProvider, stagingDir, sourcePath, backupPath string, pre filePreUploadMeasurement, first fileUploadDigest) (stored fileUploadDigest, volatile bool, err error) {
 	post, statErr := os.Stat(sourcePath)
 	if statErr == nil && post.Size() == pre.size && post.ModTime().Equal(pre.modTime) {
 		return first, false, nil
@@ -2158,7 +2171,7 @@ func reconcileAfterUpload(ctx context.Context, provider providers.BackupProvider
 		// The failed attempt may have replaced part or all of the first
 		// upload's object (a staged-copy fallback after an unverifiable
 		// upload), so the first digest can no longer be vouched for.
-		return providers.UploadDigest{}, true, fmt.Errorf("re-upload after the source changed: %w", uploadErr)
+		return fileUploadDigest{}, true, fmt.Errorf("re-upload after the source changed: %w", uploadErr)
 	}
 
 	post2, statErr2 := os.Stat(sourcePath)
@@ -2918,7 +2931,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 				}
 			}
 			if journal != nil {
-				if err := journal.Record(entry); localDiskFull(err) {
+				if err := out.stored.record(journal, entry); localDiskFull(err) {
 					return localWriteError(err)
 				}
 			}

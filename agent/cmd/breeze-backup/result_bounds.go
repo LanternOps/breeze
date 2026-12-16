@@ -811,9 +811,15 @@ func oversizeFailureResult(result backupipc.BackupCommandResult, limit deliveryL
 // large run is what reaches this tier at all. The tier may truncate the warning
 // and must append its own note to it; it must never substitute for it.
 func lastResortStdout(stdout string, limit deliveryLimit) string {
-	minimal := map[string]string{}
+	minimal := map[string]any{}
 	var existingWarning json.RawMessage
 	if obj, ok := decodeStdoutObject(stdout); ok {
+		if string(obj["seedDeclinedReason"]) == `"unsupported_destination"` {
+			minimal["seedDeclinedReason"] = "unsupported_destination"
+			if raw := obj["seedSeriesId"]; len(raw) > 0 && len(raw) <= 38 && (raw[0] == '"' || string(raw) == "null") {
+				minimal["seedSeriesId"] = raw
+			}
+		}
 		for _, key := range []string{"id", "jobId", "status", "snapshotId"} {
 			var s string
 			if raw, exists := obj[key]; exists && json.Unmarshal(raw, &s) == nil {

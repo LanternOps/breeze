@@ -1,4 +1,4 @@
-<!-- Breeze (#12217): copy of Tauri CLI 2.12.6 msi/main.wxs (the version pnpm-lock.yaml resolves). One deliberate deviation from stock: the breeze:// protocol command and icon use [#Path] (long path), not [!Path], which MSI expands to the 8.3 short path and made a link-launched viewer run as BREEZE~1.EXE. Re-diff against upstream when bumping @tauri-apps/cli. -->
+<!-- Breeze (#12217): copy of Tauri CLI 2.12.6 msi/main.wxs (the version pnpm-lock.yaml resolves). Two deliberate deviations from stock: (1) the breeze:// protocol command and icon use [#Path] (long path), not [!Path], which MSI expands to the 8.3 short path and made a link-launched viewer run as BREEZE~1.EXE. (2) Because of (1), the breeze:// registry keys sit in component Path, not RegistryEntries: ICE69 fails the MSI link when a [#file] reference names a file in a component of another feature (#14295). Re-diff against upstream when bumping @tauri-apps/cli. -->
 <?if $(sys.BUILDARCH)="x86"?>
     <?define Win64 = "no" ?>
     <?define PlatformProgramFilesFolder = "ProgramFilesFolder" ?>
@@ -140,6 +140,10 @@
                 <RegistryKey Root="HKCU" Key="Software\\{{manufacturer}}\\{{product_name}}">
                     <RegistryValue Name="InstallDir" Type="string" Value="[INSTALLDIR]" KeyPath="yes" />
                 </RegistryKey>
+            </Component>
+            <Component Id="Path" Guid="{{path_component_guid}}" Win64="$(var.Win64)">
+                <File Id="Path" Source="{{main_binary_path}}" KeyPath="yes" Checksum="yes"/>
+                <!-- Breeze (#14295): the breeze:// keys live in this component, next to the File they name. ICE69 fails the link when a [#file] reference sits in a component of another feature (RegistryEntries is in MainProgram, this component in ShortcutsFeature and Environment). -->
                 <!-- Change the Root to HKCU for perUser installations -->
                 {{#each deep_link_protocols as |protocol| ~}}
                 <RegistryKey Root="HKLM" Key="Software\Classes\\{{protocol}}">
@@ -153,9 +157,6 @@
                     </RegistryKey>
                 </RegistryKey>
                 {{/each~}}
-            </Component>
-            <Component Id="Path" Guid="{{path_component_guid}}" Win64="$(var.Win64)">
-                <File Id="Path" Source="{{main_binary_path}}" KeyPath="yes" Checksum="yes"/>
                 {{#each file_associations as |association| ~}}
                 {{#each association.ext as |ext| ~}}
                 <ProgId Id="{{../../product_name}}.{{ext}}" Advertise="yes" Description="{{association.description}}">
