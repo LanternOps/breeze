@@ -175,7 +175,7 @@ describe('the run-progress panel over the finding drawer', () => {
 
     // Both ways round, from the panel itself: never the drawer under it, never the page.
     await expectCycleWithin(user, runPanel);
-    runPanel().focus();
+    (runPanel() as HTMLElement).focus();
     await expectCycleWithin(user, runPanel);
 
     await user.click(close);
