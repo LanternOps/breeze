@@ -7,6 +7,7 @@
  * Plan: docs/superpowers/plans/web-ui/2026-12-11-shared-list-component.md, W6b item 3.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import type {
   DeviceListQuery,
   DeviceListSecurityStatusProjection,
@@ -28,6 +29,14 @@ import type { ListColumn } from '../shared/list/types';
 
 /** The projection request: it takes no args. */
 export const SECURITY_STATUS_INCLUDE: NonNullable<DeviceListQuery['include']> = [{ name: 'securityStatus', args: {} }];
+
+/**
+ * The devices with no security report row (#13852): every page's "Not
+ * reported" quick filter and tile. Such a device matches no other condition on
+ * the projection's report values.
+ */
+export const NOT_REPORTED_CONDITION: FilterCondition = { field: 'securityStatus.reported', operator: 'equals', value: false };
+export const NOT_REPORTED_QUICK_FILTER_ID = 'not-reported';
 
 /** The row's security report; null for a network or manual row, which has none. */
 export function securityStatusOf(row: DeviceRow): DeviceListSecurityStatusProjection | null {
@@ -189,7 +198,7 @@ export function Pill({ tone, testId, children }: { tone: PillTone; testId?: stri
   );
 }
 
-/** A value the device did not give: left blank, as the server left it. */
+/** A value the device did not give, or a device with no report: left blank, as the server left it. */
 export function Blank({ testId }: { testId?: string }) {
   return <span className="text-muted-foreground" data-testid={testId}>-</span>;
 }
@@ -220,7 +229,9 @@ export interface SecurityDeviceListProps {
 /**
  * One row per device in the organization switcher's scope (every organization
  * the user can read when it is on "All"), with the `securityStatus`
- * projection. Search, filters, sort and paging run on the server.
+ * projection. Search, filters, sort and paging run on the server. Every page
+ * gets the "Not reported" quick filter after its own, and the projection's
+ * `reported` field among its filter fields.
  */
 export function SecurityDeviceList({
   listId,
@@ -237,10 +248,22 @@ export function SecurityDeviceList({
   emptyText,
   testId,
 }: SecurityDeviceListProps) {
+  const { t } = useTranslation('security');
   const currentOrgId = useOrgStore((state) => state.currentOrgId);
   const context = useMemo<DeviceListContext>(
     () => (currentOrgId ? { scope: 'org', orgId: currentOrgId } : { scope: 'all' }),
     [currentOrgId],
+  );
+  const allQuickFilters = useMemo(
+    () => [
+      ...quickFilters,
+      { id: NOT_REPORTED_QUICK_FILTER_ID, label: t('security:securityDeviceList.notReported'), condition: NOT_REPORTED_CONDITION },
+    ],
+    [quickFilters, t],
+  );
+  const allFilterFields = useMemo(
+    () => [...filterFields, securityFilterField('reported', t('security:securityDeviceList.securityReport'), 'boolean')],
+    [filterFields, t],
   );
   return (
     <DeviceListView
@@ -251,8 +274,8 @@ export function SecurityDeviceList({
       defaultSort={defaultSort}
       extraColumns={columns}
       defaultColumns={defaultColumns}
-      filterFields={filterFields}
-      quickFilters={quickFilters}
+      filterFields={allFilterFields}
+      quickFilters={allQuickFilters}
       handlers={{}}
       pageActions={pageActions}
       onRowsLoaded={onRowsLoaded}

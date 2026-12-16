@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceListSecurityStatusProjection, DeviceSummary } from '@breeze/shared';
 
@@ -18,11 +18,14 @@ vi.mock('@/lib/listPreferences', () => ({
 }));
 
 import PasswordPolicyPage from './PasswordPolicyPage';
-import { securityStatusFixture } from './securityTestFixtures';
+import { COUNTS_URL, countsAnswer, countsCalls, notReportedFixture, securityStatusFixture } from './securityTestFixtures';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const LIST = 'password-policy-list';
 const ORG_A = 'org-a';
+// 10 devices: 6 compliant, 2 not, 2 not reported → 75% of the 8 that report.
+const TILES = { total: 10, compliant: 6, nonCompliant: 2, notReported: 2 };
+// The endpoint is read for the common failures panel only.
 const SUMMARY = {
   total: 8, compliant: 5, nonCompliant: 3, compliancePercent: 63,
   commonFailures: [{ rule: 'Minimum length', count: 3 }],
@@ -52,7 +55,7 @@ function serve(opts: { rows?: DeviceSummary[]; list?: Response; other?: Answer }
     const own = opts.other?.(url, body);
     if (own) return own;
     if (url.startsWith('/security/password-policy')) return json({ data: [], summary: SUMMARY });
-    return json({ data: [] });
+    return countsAnswer(TILES)(url, body) ?? json({ data: [] });
   });
 }
 
@@ -103,6 +106,7 @@ describe('PasswordPolicyPage on the shared device list', () => {
     ['Windows', { field: 'osType', operator: 'equals', value: 'windows' }],
     ['macOS', { field: 'osType', operator: 'equals', value: 'macos' }],
     ['Linux', { field: 'osType', operator: 'equals', value: 'linux' }],
+    ['Not reported', { field: 'securityStatus.reported', operator: 'equals', value: false }],
   ])('the %s quick filter asks the server for the matching devices', async (label, condition) => {
     const server = serve();
     render(<PasswordPolicyPage />);
@@ -111,16 +115,54 @@ describe('PasswordPolicyPage on the shared device list', () => {
     await waitFor(() => expect(lastQuery(server).filter).toEqual({ operator: 'AND', conditions: [condition] }));
   });
 
-  it('keeps the summary tiles and common failures from the password policy endpoint', async () => {
+  it('reads the tiles as counts over the list\'s own query; common failures stay on the endpoint (#13852)', async () => {
     const server = serve();
     render(<PasswordPolicyPage />);
-    await waitFor(() => expect(screen.getByTestId('password-stat-total')).toHaveTextContent('8'));
-    expect(screen.getByTestId('password-stat-compliant')).toHaveTextContent('5');
-    expect(screen.getByTestId('password-stat-noncompliant')).toHaveTextContent('3');
-    expect(screen.getByTestId('password-stat-compliance')).toHaveTextContent('63%');
+    await table();
+    await waitFor(() => expect(screen.getByTestId('password-stat-total')).toHaveTextContent('10'));
+    expect(screen.getByTestId('password-stat-compliant')).toHaveTextContent('6');
+    expect(screen.getByTestId('password-stat-noncompliant')).toHaveTextContent('2');
+    expect(screen.getByTestId('password-stat-not-reported')).toHaveTextContent('2');
+    // Compliance is over the devices that report: 6 of 8.
+    expect(screen.getByTestId('password-stat-compliance')).toHaveTextContent('75%');
     expect(screen.getByTestId('password-common-failures')).toHaveTextContent('Minimum length');
     expect(server.calls.filter((c) => c.url.startsWith('/security/password-policy')).map((c) => c.url))
       .toEqual(['/security/password-policy?limit=1']);
+    const [request, ...more] = countsCalls(server);
+    expect(more).toEqual([]);
+    expect(request!.query).toMatchObject({ scope: {}, class: 'agent', include: [{ name: 'securityStatus', args: {} }] });
+    expect(request!.counts.map((c) => c.key)).toEqual(['total', 'compliant', 'nonCompliant', 'notReported']);
+    for (const [key, label] of [['compliant', 'Compliant'], ['nonCompliant', 'Non-compliant'], ['notReported', 'Not reported']]) {
+      fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: label }));
+      const chip = request!.counts.find((c) => c.key === key)!.filter;
+      await waitFor(() => expect(lastQuery(server).filter).toEqual(chip));
+      fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: label }));
+      await waitFor(() => expect(lastQuery(server).filter).toBeUndefined());
+    }
+  });
+
+  it('a device with no security report is blank, not Non-compliant (#13852)', async () => {
+    serve({ rows: [summary(7, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: notReportedFixture() } })] });
+    render(<PasswordPolicyPage />);
+    const t = await table();
+    expect(within(t).getByTestId(`password-compliant-${uuid(7)}`)).toHaveTextContent(/^-$/);
+  });
+
+  it('failed tiles show dashes; the list stays up', async () => {
+    serve({ other: (url) => (url === COUNTS_URL ? json({ error: 'x' }, 500) : undefined) });
+    render(<PasswordPolicyPage />);
+    await table();
+    await waitFor(() => expect(screen.getByTestId('password-summary-error')).toBeInTheDocument());
+    expect(screen.getByTestId('password-stat-compliance')).toHaveTextContent('—');
+    expect(screen.getByTestId('password-stat-not-reported')).toHaveTextContent('—');
+  });
+
+  it('switching organization asks for that organization\'s tiles', async () => {
+    const server = serve();
+    render(<PasswordPolicyPage />);
+    await waitFor(() => expect(screen.getByTestId('password-stat-total')).toHaveTextContent('10'));
+    act(() => useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never));
+    await waitFor(() => expect(countsCalls(server).at(-1)!.query.scope).toEqual({ orgIds: [ORG_A] }));
   });
 
   it('Details shows each check of the device', async () => {

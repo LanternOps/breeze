@@ -173,6 +173,9 @@ async function expectTilesAreListTotals(caller: Caller, orgId: string | undefine
   // Encryption has no total tile of its own: its four states are the whole list.
   const e = out.encryption!;
   expect(e.encrypted! + e.partial! + e.unencrypted! + e.notReported!, `${label} encryption total`).toBe((await listed(caller, orgId, null)).total);
+  // The page draws its "None" method tile from the Unencrypted count: the same devices.
+  const none = await listed(caller, orgId, { field: 'securityStatus.encryptionMethod', operator: 'equals', value: 'none' });
+  expect(none.ids, `${label} method none`).toEqual((await listed(caller, orgId, PAGES.encryption!.unencrypted!)).ids);
   const providers: Record<string, number> = {};
   for (const conditions of PROVIDER_PAGES) {
     const tiles = await counts(caller, conditions, orgId);

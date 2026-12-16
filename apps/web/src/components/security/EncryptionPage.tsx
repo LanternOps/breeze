@@ -3,7 +3,7 @@ import "@/lib/i18n";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import type { FilterFieldDefinition } from "@breeze/shared";
-import { HardDrive, Lock } from "lucide-react";
+import { CircleDashed, HardDrive, Lock } from "lucide-react";
 import { formatNumber } from "@/lib/utils";
 import type { DeviceRow } from "../../lib/deviceList/types";
 import type { DeviceAction } from "../devices/list/deviceActions";
@@ -22,38 +22,36 @@ import {
   quickFilter,
   securityFilterField,
   securityStatusOf,
-  useSecuritySummary,
   useListAccessDenied,
   type PillTone,
 } from "./securityDeviceList";
+import { NOT_REPORTED_CONDITION, useSecurityTiles, type TileConditions } from "./securityTiles";
 
 type T = TFunction<"security">;
-
-type Summary = {
-  total: number;
-  fullyEncrypted: number;
-  partial: number;
-  unencrypted: number;
-  methodCounts: {
-    bitlocker: number;
-    filevault: number;
-    luks: number;
-    none: number;
-    // Encrypted devices whose agent reported no method (#9607).
-    unknown: number;
-  };
-  recoveryKeysEscrowed: number;
-};
 
 /** Preference key of the list. */
 export const ENCRYPTION_LIST_ID = "security.encryption";
 const LIST_TEST_ID = "encryption-list";
-const SUMMARY_PATH = "/security/encryption?limit=1";
 
-function parseSummary(body: unknown): Summary | null {
-  const summary = (body as { summary?: Summary } | null)?.summary;
-  return summary && typeof summary.total === "number" ? summary : null;
-}
+const isState = (value: string) => ({ field: "securityStatus.encryptionStatus", operator: "equals", value }) as const;
+const isMethod = (value: string) => ({ field: "securityStatus.encryptionMethod", operator: "equals", value }) as const;
+
+/**
+ * The tiles (#13852), one counts request: the three states and "Not reported"
+ * are the status quick filters' conditions and partition the list, so their
+ * sum is the total; the methods are the method filter's. A method is `none`
+ * exactly when the device is unencrypted, so that tile is the unencrypted count.
+ */
+export const ENCRYPTION_TILES = {
+  encrypted: isState("encrypted"),
+  partial: isState("partial"),
+  unencrypted: isState("unencrypted"),
+  notReported: NOT_REPORTED_CONDITION,
+  bitlocker: isMethod("bitlocker"),
+  filevault: isMethod("filevault"),
+  luks: isMethod("luks"),
+  unknown: isMethod("unknown"),
+} satisfies TileConditions<string>;
 
 const STATUS_TONE: Record<string, PillTone> = {
   encrypted: "green",
@@ -80,11 +78,12 @@ export function encryptionColumns(t: T): ListColumn<DeviceRow>[] {
       testId: "device-col-encryptionMethod",
       exportValue: (row) => securityStatusOf(row)?.encryptionMethod ?? null,
       cell: (row) => {
-        const status = securityStatusOf(row);
-        if (!status) return <Blank />;
+        const method = securityStatusOf(row)?.encryptionMethod;
+        // A device with no security report has no method (#13852).
+        if (!method) return <Blank testId={`encryption-method-${row.id}`} />;
         return (
           <span className="text-sm" data-testid={`encryption-method-${row.id}`}>
-            {encryptionMethodLabel(status.encryptionMethod, t)}
+            {encryptionMethodLabel(method, t)}
           </span>
         );
       },
@@ -97,11 +96,12 @@ export function encryptionColumns(t: T): ListColumn<DeviceRow>[] {
       testId: "device-col-encryptionStatus",
       exportValue: (row) => securityStatusOf(row)?.encryptionStatus ?? null,
       cell: (row) => {
-        const status = securityStatusOf(row);
-        if (!status) return <Blank />;
+        const state = securityStatusOf(row)?.encryptionStatus;
+        // A device with no security report is blank, never "Unencrypted" (#13852).
+        if (!state) return <Blank testId={`encryption-status-${row.id}`} />;
         return (
-          <Pill tone={STATUS_TONE[status.encryptionStatus] ?? "slate"} testId={`encryption-status-${row.id}`}>
-            {encryptionStatusLabel(status.encryptionStatus, t)}
+          <Pill tone={STATUS_TONE[state] ?? "slate"} testId={`encryption-status-${row.id}`}>
+            {encryptionStatusLabel(state, t)}
           </Pill>
         );
       },
@@ -123,8 +123,10 @@ export function encryptionColumns(t: T): ListColumn<DeviceRow>[] {
         if (status.recoveryKeyEscrowed) {
           return <Pill tone="green" testId={testId}>{t("security:securityEncryptionPage.escrowed")}</Pill>;
         }
-        // A key is expected where something is encrypted, except on Linux.
-        if (status.encryptionStatus !== "unencrypted" && row.os !== "linux") {
+        // A key is expected where something is encrypted, except on Linux; a
+        // device with no security report is not known to be encrypted.
+        const encrypted = status.encryptionStatus === "encrypted" || status.encryptionStatus === "partial";
+        if (encrypted && row.os !== "linux") {
           return <Pill tone="red" testId={testId}>{t("security:securityEncryptionPage.missing")}</Pill>;
         }
         return <Blank testId={testId} />;
@@ -162,8 +164,7 @@ export function encryptionFilterFields(t: T): FilterFieldDefinition[] {
 
 export default function EncryptionPage() {
   const { t } = useTranslation("security");
-  const summaryState = useSecuritySummary(SUMMARY_PATH, parseSummary, "EncryptionPage");
-  const { summary, errorKind, error, loading, reload } = summaryState;
+  const { summary, errorKind, error, loading, reload } = useSecurityTiles(ENCRYPTION_TILES, "EncryptionPage");
   const [listDenied, setListDenied] = useListAccessDenied();
   const [listKey, setListKey] = useState(0);
   const [details, setDetails] = useState<DeviceRow | null>(null);
@@ -254,14 +255,17 @@ export default function EncryptionPage() {
     );
   }
 
-  // Until the summary loads, and after it fails, a tile shows an em dash,
+  // Until the tiles load, and after they fail, a tile shows an em dash,
   // never a fabricated 0 (#2485).
   const stat = (value: number | undefined) => (summary && value !== undefined ? formatNumber(value) : "—");
-  const mc = summary?.methodCounts;
-  const methodTile = (id: keyof Summary["methodCounts"], label: string) => (
+  // The states and "Not reported" are the whole list.
+  const total = summary ? summary.encrypted + summary.partial + summary.unencrypted + summary.notReported : undefined;
+  const methodCount = (id: "bitlocker" | "filevault" | "luks" | "none" | "unknown") =>
+    summary ? (id === "none" ? summary.unencrypted : summary[id]) : undefined;
+  const methodTile = (id: "bitlocker" | "filevault" | "luks" | "none" | "unknown", label: string) => (
     <div className="rounded-md border bg-muted/30 p-3 text-center" data-testid={`encryption-method-${id}`}>
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="text-lg font-semibold">{stat(mc ? (mc[id] ?? 0) : undefined)}</p>
+      <p className="text-lg font-semibold">{stat(methodCount(id))}</p>
     </div>
   );
 
@@ -269,18 +273,18 @@ export default function EncryptionPage() {
     <div className="space-y-6" data-testid="encryption-page">
       {header(true)}
 
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
         <SecurityStatCard
           icon={Lock}
           label={t("securityEncryptionPage.totalDevices")}
           testId="encryption-state-total"
-          value={stat(summary?.total)}
+          value={stat(total)}
         />
         <SecurityStatCard
           icon={Lock}
           label={t("securityEncryptionPage.fullyEncrypted")}
           testId="encryption-state-encrypted"
-          value={stat(summary?.fullyEncrypted)}
+          value={stat(summary?.encrypted)}
           variant={summary ? "success" : "default"}
         />
         <SecurityStatCard
@@ -296,6 +300,12 @@ export default function EncryptionPage() {
           testId="encryption-state-unencrypted"
           value={stat(summary?.unencrypted)}
           variant={summary ? "danger" : "default"}
+        />
+        <SecurityStatCard
+          icon={CircleDashed}
+          label={t("security:securityDeviceList.notReported")}
+          testId="encryption-state-not-reported"
+          value={stat(summary?.notReported)}
         />
       </div>
 
