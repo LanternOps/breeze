@@ -29,13 +29,7 @@ vi.mock('./commandDispatch', () => ({
   claimPendingCommandForDelivery: vi.fn(),
   releaseClaimedCommandDelivery: vi.fn(),
 }));
-vi.mock('./agentRouting', async () => ({
-  isConnectedHere: vi.fn(() => true),
-  isOnline: vi.fn(async () => true),
-  dispatch: vi.fn(async () => ({ status: 'sent', via: 'local' })),
-  // The real mapping, so a change to it reaches this suite (#13656 W2c).
-  dispatchDisposition: (await vi.importActual<typeof import('./agentCommandRelay')>('./agentCommandRelay')).dispatchDisposition,
-}));
+vi.mock('../routes/agentWs', () => ({ isAgentConnected: vi.fn(() => true), sendCommandToAgent: vi.fn() }));
 vi.mock('./commandQueue', () => ({ CommandTypes: { WAKE_ON_LAN: 'wake_on_lan' } }));
 // No Wake-on-LAN policy applies: the gate is covered in wakeOnLan.test.ts.
 vi.mock('./wakeAvailability', async () => ({
@@ -46,7 +40,7 @@ vi.mock('./wakeAvailability', async () => ({
 }));
 
 import { dispatchWake } from './wakeOnLan';
-import { dispatch as sendCommandToAgent } from './agentRouting';
+import { sendCommandToAgent } from '../routes/agentWs';
 import { tenantStateByDevice } from '../__tests__/tenantWorkFixture';
 
 const TARGET = '11111111-1111-4111-8111-111111111111';
@@ -201,7 +195,7 @@ describe('dispatchWake pushes to the relay agent id read in the claim (#8318 §6
     vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({
       status: 'claimed', id: 'wake-cmd', executedAt: new Date(), agentId: 'relay-agent-after-reattach',
     });
-    vi.mocked(sendCommandToAgent).mockResolvedValue({ status: 'sent', via: 'local' });
+    vi.mocked(sendCommandToAgent).mockReturnValue(true);
 
     const prepared = await dispatchWake(TARGET, 'user-1', { relayDeviceIdOverride: RELAY });
     const result = prepared.ok ? await prepared.deliver() : prepared;

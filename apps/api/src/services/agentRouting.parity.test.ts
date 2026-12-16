@@ -59,7 +59,7 @@ import { disconnect, disconnectGeneration, dispatch, dispatchDisposition, isOnli
 import { metricsRegistry } from './metricsRegistry';
 import { hasDbAccessContext } from '../db';
 import { readAgentPresence } from './agentPresence';
-import { AGENT_SOCKET_REVALIDATE_INTERVAL_MS } from './agentCommandRelayEvict';
+import { AGENT_SOCKET_RECHECK_INTERVAL_MS } from './agentSocketRecheck';
 import { AGENT_CREDENTIAL_RECHECK_TTL_MS } from '../routes/agentWs';
 import { AGENT_ROUTING_FANOUT_METRIC } from './agentRoutingMetrics';
 
@@ -212,12 +212,11 @@ describe('one API process: the local close happens in the caller\'s tick (findin
 });
 
 /**
- * Finding 5: the monitor test, dev push and Wake-on-LAN routes call routing
- * inside their request's DB transaction. There, with one API process, every
- * answer is main's: no presence lease is read (no Redis wait while the
- * transaction holds a pooled connection), so an agent another process (or a
- * stale lease of this one) claims is offline, as isAgentConnected said, and a
- * send to it writes nothing, as sendCommandToAgent did.
+ * Inside a request's DB transaction, with one API process: no presence lease is
+ * read (no Redis wait while the transaction holds a pooled connection), so an
+ * agent another process (or a stale lease of this one) claims is offline, as
+ * isAgentConnected says. `dispatch` and `isOnline` have no production caller
+ * yet: the direct sends move with the relay (W2b, #14249).
  */
 describe('one API process, inside a request transaction: main\'s answers, and no presence read', () => {
   const CASES: Array<[string, Setup, boolean, boolean]> = [
@@ -241,8 +240,8 @@ describe('one API process, inside a request transaction: main\'s answers, and no
   });
 });
 
-describe('the missed-message backstop runs on the per-socket re-check clock (finding 3)', () => {
+describe('the periodic re-check runs on the per-socket re-check clock', () => {
   it('its interval is the credential re-check TTL', () => {
-    expect(AGENT_SOCKET_REVALIDATE_INTERVAL_MS).toBe(AGENT_CREDENTIAL_RECHECK_TTL_MS);
+    expect(AGENT_SOCKET_RECHECK_INTERVAL_MS).toBe(AGENT_CREDENTIAL_RECHECK_TTL_MS);
   });
 });

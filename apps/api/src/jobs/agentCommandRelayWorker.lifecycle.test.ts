@@ -32,12 +32,6 @@ vi.mock('../services/agentCommandRelay', () => ({
   openRelayCommand: vi.fn(),
   writeRelayAck: vi.fn(),
 }));
-// #13656 W2c: the disconnect fan-out subscriber starts and stops with the consumer.
-vi.mock('../services/agentCommandRelayEvict', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../services/agentCommandRelayEvict')>()),
-  startAgentDisconnectSubscriber: vi.fn(async () => 'subscribed'),
-  stopAgentDisconnectSubscriber: vi.fn(async () => {}),
-}));
 vi.mock('../services/agentCommandRelayShard', () => ({
   RELAY_SHARD_REFRESH_INTERVAL_MS: 10_000,
   RELAY_SHARD_SWEEP_INTERVAL_MS: 300_000,
@@ -49,7 +43,6 @@ vi.mock('../services/agentCommandRelayShard', () => ({
 }));
 
 import { Worker } from 'bullmq';
-import { startAgentDisconnectSubscriber, stopAgentDisconnectSubscriber } from '../services/agentCommandRelayEvict';
 import { attachWorkerObservability } from './workerObservability';
 import { captureException } from '../services/sentry';
 import { workerReadinessRegistry } from '../services/workerReadinessRegistry';
@@ -119,23 +112,6 @@ describe('initializeAgentCommandRelayWorker', () => {
     await vi.advanceTimersByTimeAsync(400_000);
     expect(refreshRelayShard).not.toHaveBeenCalled();
     expect(sweepDeadRelayShards).not.toHaveBeenCalled();
-  });
-
-  it('starts the disconnect fan-out subscriber once the consumer runs, and stops it on shutdown (#13656 W2c)', async () => {
-    await initializeAgentCommandRelayWorker();
-    expect(startAgentDisconnectSubscriber).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(Worker).mock.invocationCallOrder[0])
-      .toBeLessThan(vi.mocked(startAgentDisconnectSubscriber).mock.invocationCallOrder[0]!);
-
-    await shutdownAgentCommandRelayWorker();
-    expect(stopAgentDisconnectSubscriber).toHaveBeenCalledTimes(1);
-  });
-
-  it('a subscriber that could not start does not fail the consumer (#13656 W2c)', async () => {
-    vi.mocked(startAgentDisconnectSubscriber).mockResolvedValueOnce('failed');
-    await expect(initializeAgentCommandRelayWorker()).resolves.toBeUndefined();
-    expect(workers).toHaveLength(1);
-    await shutdownAgentCommandRelayWorker();
   });
 
   it('refuses a second start in the same process', async () => {

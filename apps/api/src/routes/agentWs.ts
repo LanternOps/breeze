@@ -6,8 +6,9 @@ import { renewRevocationLease } from '../services/remoteRevocationLease';
 import { applyProbeResult, parseProbeCommandId } from '../services/assetProbe';
 import { eq, and, or, ne, inArray, notInArray, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'crypto';
-import { db, withDbAccessContext, withDbTransaction, withSystemDbAccessContext, runAfterDbContextCommit, runOutsideDbContext } from '../db';
+import { db, systemDbAccessContext, withDbAccessContext, withDbTransaction, withSystemDbAccessContext, runAfterDbContextCommit, runOutsideDbContext } from '../db';
 import { dbWriteExpectingRows } from '../db/dbWriteExpectingRows';
+import { isStatementTimeoutError } from '../db/requestStatementTimeout';
 import { commandCasPriorStatusTags } from '../services/commandCasDiagnostics';
 import { devices, deviceCommands, discoveryJobs, scriptExecutions, scriptExecutionBatches, remoteSessions, backupJobs, restoreJobs, tunnelSessions, supportSessions, organizations } from '../db/schema';
 import {
@@ -6113,12 +6114,51 @@ registerConnectedAgentSource(getConnectedAgentCount);
 export const AGENT_SOCKET_REVALIDATE_BATCH = 500;
 
 export interface AgentSocketRevalidation {
-  /** Sockets whose device row was read and decided. */
-  checked: number;
-  /** Of those, closed: a denial (4001) or an identity change (4040). */
+  /** Sockets closed: a denial (4001) or an identity change (4040). */
   closed: number;
-  /** Sockets of a batch the DB did not answer: left open, as the per-frame re-check leaves them (#8838). */
-  unknown: number;
+  /** Queries by result. A `timeout` or `failed` one closed nothing (#8838). */
+  batches: { checked: number; timeout: number; failed: number };
+}
+
+const AGENT_SOCKET_BATCH_EXPIRED = Symbol('agent socket re-check batch deadline');
+
+/**
+ * The device rows of one batch, or AGENT_SOCKET_BATCH_EXPIRED when they did not
+ * arrive within AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS, counted from here: waiting
+ * for a connection included. The same limit is the transaction's
+ * `statement_timeout`, counted by Postgres from the query's own start, so a
+ * query that outlives the deadline is cancelled and its connection is back in
+ * the pool at most one more limit later. A connection that arrives after the
+ * deadline is given back without a query.
+ */
+async function readAuthorizationBatch(agentIds: string[]) {
+  let expired = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<typeof AGENT_SOCKET_BATCH_EXPIRED>((resolve) => {
+    timer = setTimeout(() => {
+      expired = true;
+      resolve(AGENT_SOCKET_BATCH_EXPIRED);
+    }, AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS);
+  });
+  const read = runWithPoolLane('background', () => runOutsideDbContext(() =>
+    withDbAccessContext(
+      systemDbAccessContext('agentWs.socketRecheck'),
+      async () => (expired
+        ? []
+        : db
+          .select({ ...agentAuthorizationColumns(), agentId: devices.agentId })
+          .from(devices)
+          .where(inArray(devices.agentId, agentIds))),
+      { statementTimeoutMs: AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS },
+    )));
+  try {
+    return await Promise.race([read, deadline]);
+  } catch (err) {
+    if (isStatementTimeoutError(err)) return AGENT_SOCKET_BATCH_EXPIRED;
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -6126,45 +6166,40 @@ export interface AgentSocketRevalidation {
  * one query per {@link AGENT_SOCKET_REVALIDATE_BATCH} sockets, by the rule the
  * per-frame re-check applies ({@link isAgentDeviceStillAuthorized}).
  *
- * This is the wall-clock backstop for a disconnect another API process
- * broadcast and this one missed (the pub/sub fan-out is at-most-once): a
- * socket whose credential was revoked, whose device left service, whose
- * tenant left active or whose device moved closes without waiting for its
- * agent's next frame. A denial closes 4001 and an identity change 4040, as the
- * per-frame re-check closes them. A batch the DB cannot answer closes nothing.
- * Only production sockets (those that carry a credential hash) are checked.
- * Run by services/agentCommandRelayEvict.ts, never on a request path.
+ * This bounds a revocation in wall-clock time, without the agent sending a
+ * frame and without Redis: a socket whose credential was revoked, whose device
+ * left service, whose tenant left active or whose device moved is closed here
+ * when nothing closed it sooner (for example a disconnect another API process
+ * broadcast and this one missed). A denial closes 4001 and an identity change
+ * 4040, as the per-frame re-check closes them. A batch the DB did not answer
+ * in time closes nothing and does not hold up the next one. Only production
+ * sockets (those that carry a credential hash) are checked. Run every 30 s by
+ * services/agentSocketRecheck.ts, never on a request path. Never rejects.
  */
 export async function revalidateLocalAgentSockets(): Promise<AgentSocketRevalidation> {
   const sockets = [...activeConnections].filter(([, conn]) =>
     conn.credentialTokenHash !== undefined && !conn.credentialRevoked && isSocketOpen(conn));
-  const outcome: AgentSocketRevalidation = { checked: 0, closed: 0, unknown: 0 };
+  const outcome: AgentSocketRevalidation = { closed: 0, batches: { checked: 0, timeout: 0, failed: 0 } };
   for (let i = 0; i < sockets.length; i += AGENT_SOCKET_REVALIDATE_BATCH) {
     const batch = sockets.slice(i, i + AGENT_SOCKET_REVALIDATE_BATCH);
-    let rows: Array<AgentAuthorizationRow & { agentId: string | null }>;
+    let rows: Awaited<ReturnType<typeof readAuthorizationBatch>>;
     try {
-      // The agent lane with no tenant, as the per-socket re-check (#8840).
-      rows = await runWithPoolLane(
-        'agent',
-        () => runOutsideDbContext(() =>
-          withSystemDbAccessContext(() =>
-            db
-              .select({ ...agentAuthorizationColumns(), agentId: devices.agentId })
-              .from(devices)
-              .where(inArray(devices.agentId, batch.map(([agentId]) => agentId))),
-          )),
-        { tenantKey: null },
-      );
+      rows = await readAuthorizationBatch(batch.map(([agentId]) => agentId));
     } catch (err) {
-      outcome.unknown += batch.length;
-      console.error(`[AgentWs] batched socket re-check of ${batch.length} socket(s) failed; none closed:`, err);
+      outcome.batches.failed += 1;
+      console.error(`[AgentWs] socket re-check of ${batch.length} socket(s) failed; none closed:`, err);
       continue;
     }
+    if (rows === AGENT_SOCKET_BATCH_EXPIRED) {
+      outcome.batches.timeout += 1;
+      console.error(`[AgentWs] socket re-check of ${batch.length} socket(s) timed out; none closed`);
+      continue;
+    }
+    outcome.batches.checked += 1;
     const byAgent = new Map(rows.map((row) => [row.agentId, row]));
     for (const [agentId, conn] of batch) {
       // Closed or replaced while the query ran: the new socket was admitted on its own.
-      if (activeConnections.get(agentId) !== conn) continue;
-      outcome.checked += 1;
+      if (activeConnections.get(agentId) !== conn || conn.credentialRevoked) continue;
       const decision = decideAgentAuthorization(byAgent.get(agentId), conn.credentialTokenHash, conn.identity);
       if (decision !== 'denied' && decision !== 'identity_changed') continue;
       const denied = decision === 'denied';
@@ -6177,7 +6212,7 @@ export async function revalidateLocalAgentSockets(): Promise<AgentSocketRevalida
         );
         outcome.closed += 1;
       } catch (err) {
-        console.error(`[AgentWs] batched re-check close failed for ${agentId.slice(0, 12)}:`, err);
+        console.error(`[AgentWs] socket re-check close failed for ${agentId.slice(0, 12)}:`, err);
       }
     }
   }
@@ -6191,7 +6226,6 @@ registerLocalAgentSockets({
   disconnectAgent,
   disconnectAgentCredentialGeneration,
   getAgentPresenceEpoch,
-  getConnectedAgentCount,
   revalidateLocalAgentSockets,
 });
 

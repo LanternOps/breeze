@@ -1,6 +1,6 @@
 /**
- * This process's agent socket map, as services/agentRouting.ts and the
- * disconnect fan-out see it (#13656 W2c).
+ * This process's agent socket map, as services/agentRouting.ts, the disconnect
+ * fan-out and the periodic re-check see it (#13656 W2c).
  *
  * routes/agentWs.ts registers itself here when it loads. Routing reads it
  * synchronously, so a disconnect closes the local socket in the same tick as
@@ -33,8 +33,7 @@ export interface LocalAgentSockets {
   ): AgentWsDisconnectResult;
   /** The presence epoch of the socket held here, or null (none, or not yet fixed). */
   getAgentPresenceEpoch(agentId: string): number | null;
-  getConnectedAgentCount(): number;
-  /** One batched credential, lifecycle and tenant re-check of every socket held here. */
+  /** One batched credential, lifecycle and tenant re-check of every socket held here. Bounded; never rejects. */
   revalidateLocalAgentSockets(): Promise<AgentSocketRevalidation>;
 }
 

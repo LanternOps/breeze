@@ -102,10 +102,8 @@ vi.mock('./devices/helpers', () => ({
 }));
 
 const mockSendCommandToAgent = vi.fn();
-vi.mock('../services/agentRouting', async () => ({
-  dispatch: (...args: any[]) => mockSendCommandToAgent(...args),
-  // The real mapping, so a change to it reaches this suite (#13656 W2c).
-  dispatchDisposition: (await vi.importActual<typeof import('../services/agentCommandRelay')>('../services/agentCommandRelay')).dispatchDisposition,
+vi.mock('./agentWs', () => ({
+  sendCommandToAgent: (...args: any[]) => mockSendCommandToAgent(...args),
 }));
 
 vi.mock('fs/promises', () => ({
@@ -267,7 +265,7 @@ describe('devPush routes', () => {
         agentId: AGENT_ID,
         orgId: ORG_ID,
       });
-      mockSendCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
+      mockSendCommandToAgent.mockReturnValue(true);
 
       const formData = new FormData();
       formData.append('agentId', DEVICE_ID);
@@ -290,7 +288,7 @@ describe('devPush routes', () => {
         agentId: AGENT_ID,
         orgId: ORG_ID,
       });
-      mockSendCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
+      mockSendCommandToAgent.mockReturnValue(true);
 
       const formData = new FormData();
       formData.append('agentId', DEVICE_ID);
@@ -390,7 +388,7 @@ describe('devPush routes', () => {
         agentId: AGENT_ID,
         orgId: ORG_ID,
       });
-      mockSendCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
+      mockSendCommandToAgent.mockReturnValue(true);
 
       const formData = new FormData();
       formData.append('agentId', DEVICE_ID);
@@ -421,7 +419,7 @@ describe('devPush routes', () => {
         agentId: AGENT_ID,
         orgId: ORG_ID,
       });
-      mockSendCommandToAgent.mockResolvedValue({ status: 'offline' });
+      mockSendCommandToAgent.mockReturnValue(false);
 
       const formData = new FormData();
       formData.append('agentId', DEVICE_ID);
@@ -445,7 +443,7 @@ describe('devPush routes', () => {
         agentId: AGENT_ID,
         orgId: ORG_ID,
       });
-      mockSendCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
+      mockSendCommandToAgent.mockReturnValue(true);
 
       const formData = new FormData();
       formData.append('agentId', DEVICE_ID);
@@ -469,27 +467,6 @@ describe('devPush routes', () => {
       );
     });
 
-    it('uses agentRouting', async () => {
-      mockGetDeviceWithOrgCheck.mockResolvedValue({ id: DEVICE_ID, agentId: AGENT_ID, orgId: ORG_ID });
-      mockSendCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
-      const formData = new FormData();
-      formData.append('agentId', DEVICE_ID);
-      formData.append('binary', new File(['data'], 'agent.bin'));
-      const res = await app.request('/dev/push', { method: 'POST', body: formData, headers: { Authorization: 'Bearer token' } });
-      expect(res.status).toBe(200);
-      expect(mockSendCommandToAgent).toHaveBeenCalledWith(AGENT_ID, expect.objectContaining({ type: 'dev_update' }));
-    });
-
-    it('reports wsSent true when delivery is uncertain', async () => {
-      mockGetDeviceWithOrgCheck.mockResolvedValue({ id: DEVICE_ID, agentId: AGENT_ID, orgId: ORG_ID });
-      mockSendCommandToAgent.mockResolvedValue({ status: 'indeterminate' });
-      const formData = new FormData();
-      formData.append('agentId', DEVICE_ID);
-      formData.append('binary', new File(['data'], 'agent.bin'));
-      const res = await app.request('/dev/push', { method: 'POST', body: formData, headers: { Authorization: 'Bearer token' } });
-      expect((await res.json()).wsSent).toBe(true);
-    });
-
     it('should use BREEZE_SERVER when PUBLIC_API_URL is not set', async () => {
       delete process.env.PUBLIC_API_URL;
       process.env.BREEZE_SERVER = 'https://breeze.example.com/';
@@ -499,7 +476,7 @@ describe('devPush routes', () => {
         agentId: AGENT_ID,
         orgId: ORG_ID,
       });
-      mockSendCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
+      mockSendCommandToAgent.mockReturnValue(true);
 
       const formData = new FormData();
       formData.append('agentId', DEVICE_ID);
@@ -524,7 +501,7 @@ describe('devPush routes', () => {
   describe('devices with an unresolved network isolation (#10919)', () => {
     async function pushAs(component?: string) {
       mockGetDeviceWithOrgCheck.mockResolvedValue({ id: DEVICE_ID, agentId: AGENT_ID, orgId: ORG_ID });
-      mockSendCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
+      mockSendCommandToAgent.mockReturnValue(true);
       const formData = new FormData();
       formData.append('agentId', AGENT_ID);
       formData.append('version', '999.0.0');
@@ -570,7 +547,7 @@ describe('devPush routes', () => {
   describe('devices parked in a holding org', () => {
     async function pushTo(device: { id: string; agentId: string; orgId: string }) {
       mockGetDeviceWithOrgCheck.mockResolvedValue(device);
-      mockSendCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
+      mockSendCommandToAgent.mockReturnValue(true);
       const formData = new FormData();
       formData.append('agentId', device.agentId);
       formData.append('binary', new File(['test-binary-content'], 'agent.bin'));
@@ -678,7 +655,7 @@ describe('devPush routes', () => {
   describe('staging directory (#6621)', () => {
     const push = (binary = 'test-binary-content') => {
       mockGetDeviceWithOrgCheck.mockResolvedValue({ id: DEVICE_ID, agentId: AGENT_ID, orgId: ORG_ID });
-      mockSendCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
+      mockSendCommandToAgent.mockReturnValue(true);
       const formData = new FormData();
       formData.append('agentId', DEVICE_ID);
       formData.append('binary', new File([binary], 'agent.bin'));
@@ -765,7 +742,7 @@ describe('devPush routes', () => {
         agentId: AGENT_ID,
         orgId: ORG_ID,
       });
-      mockSendCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
+      mockSendCommandToAgent.mockReturnValue(true);
 
       const formData = new FormData();
       formData.append('agentId', DEVICE_ID);
@@ -798,7 +775,7 @@ describe('devPush routes', () => {
         agentId: AGENT_ID,
         orgId: ORG_ID,
       });
-      mockSendCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
+      mockSendCommandToAgent.mockReturnValue(true);
 
       const formData = new FormData();
       formData.append('agentId', DEVICE_ID);
@@ -825,7 +802,7 @@ describe('devPush routes', () => {
         agentId: AGENT_ID,
         orgId: ORG_ID,
       });
-      mockSendCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
+      mockSendCommandToAgent.mockReturnValue(true);
 
       const formData = new FormData();
       formData.append('agentId', DEVICE_ID);
@@ -867,7 +844,7 @@ describe('devPush routes', () => {
         agentId: AGENT_ID,
         orgId: ORG_ID,
       });
-      mockSendCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
+      mockSendCommandToAgent.mockReturnValue(true);
 
       const formData = new FormData();
       formData.append('agentId', DEVICE_ID);
@@ -915,7 +892,7 @@ describe('devPush routes', () => {
   describe('API key MFA parity', () => {
     const push = () => {
       mockGetDeviceWithOrgCheck.mockResolvedValue({ id: DEVICE_ID, agentId: AGENT_ID, orgId: ORG_ID });
-      mockSendCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
+      mockSendCommandToAgent.mockReturnValue(true);
       const formData = new FormData();
       formData.append('agentId', DEVICE_ID);
       formData.append('binary', new File(['data'], 'agent.bin'));
@@ -952,7 +929,7 @@ describe('devPush routes', () => {
       // Sanity: the creator-MFA lookup must not run on the JWT path at all.
       mockUsersSelect([{ mfaEnabled: false }]);
       mockGetDeviceWithOrgCheck.mockResolvedValue({ id: DEVICE_ID, agentId: AGENT_ID, orgId: ORG_ID });
-      mockSendCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
+      mockSendCommandToAgent.mockReturnValue(true);
       const formData = new FormData();
       formData.append('agentId', DEVICE_ID);
       formData.append('binary', new File(['data'], 'agent.bin'));

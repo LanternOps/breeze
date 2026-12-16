@@ -205,23 +205,51 @@ export function acceptAgentSocket(): AgentPresenceIdentity {
  * derives one, so a connect never depends on this call.
  */
 export async function fixAgentPresenceEpoch(socket: AgentPresenceIdentity): Promise<void> {
+  try {
+    const epoch = await takeEpoch();
+    if (epoch === 'no-redis') return;
+    // The age, not only the timer: after an event-loop stall a late answer can
+    // still win the race.
+    const age = performance.now() - socket.acceptedAt;
+    if (epoch === null || age > AGENT_PRESENCE_EPOCH_WAIT_MS) throw new Error(`no answer within ${AGENT_PRESENCE_EPOCH_WAIT_MS} ms`);
+    socket.epoch = epoch;
+  } catch (err) {
+    warnPresenceFailure('epoch', socket.connectionToken, err);
+  }
+}
+
+/**
+ * A disconnect's place in the same acceptance order (#13656 W2c): every socket
+ * accepted before this call has a lower epoch, every one accepted after it a
+ * higher one, also when the Redis clock steps back (the counter never does).
+ * Resolves within AGENT_PRESENCE_EPOCH_WAIT_MS and never rejects; null when
+ * Redis gave no answer, so the caller cannot order the disconnect.
+ */
+export async function takeAgentDisconnectFence(): Promise<number | null> {
+  try {
+    const epoch = await takeEpoch();
+    if (epoch === 'no-redis') return null;
+    if (epoch === null) throw new Error(`no answer within ${AGENT_PRESENCE_EPOCH_WAIT_MS} ms`);
+    return epoch;
+  } catch (err) {
+    warnPresenceFailure('disconnect fence', 'all', err);
+    return null;
+  }
+}
+
+/** The next value of the shared order, or null without one within AGENT_PRESENCE_EPOCH_WAIT_MS. Rejects when Redis does. */
+async function takeEpoch(): Promise<number | null | 'no-redis'> {
+  const redis = getRedis();
+  if (!redis) return 'no-redis';
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const redis = getRedis();
-    if (!redis) return;
     const epoch = await Promise.race([
       redis.eval(TAKE_EPOCH_LUA, 1, AGENT_PRESENCE_EPOCH_KEY),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), AGENT_PRESENCE_EPOCH_WAIT_MS);
       }),
     ]);
-    // The age, not only the timer: after an event-loop stall a late answer can
-    // still win the race.
-    const age = performance.now() - socket.acceptedAt;
-    if (typeof epoch !== 'number' || age > AGENT_PRESENCE_EPOCH_WAIT_MS) throw new Error(`no answer within ${AGENT_PRESENCE_EPOCH_WAIT_MS} ms`);
-    socket.epoch = epoch;
-  } catch (err) {
-    warnPresenceFailure('epoch', socket.connectionToken, err);
+    return typeof epoch === 'number' ? epoch : null;
   } finally {
     clearTimeout(timer);
   }

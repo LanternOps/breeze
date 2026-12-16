@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
-import { db, hasDbAccessContext, withSystemDbAccessContext } from '../db';
+import { db, withSystemDbAccessContext } from '../db';
 import { openOrJoinWakeAttempt, recordWakeRefusal, applyWakeRelayResult } from './wakeAttempts';
 import {
   auditLogs,
@@ -12,7 +12,7 @@ import {
 import { CommandTypes } from './commandQueue';
 import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from './commandDispatch';
 import { cancelledCommandError } from './commandCancelMessage';
-import { dispatch, dispatchDisposition, isConnectedHere, isOnline } from './agentRouting';
+import { isAgentConnected, sendCommandToAgent } from '../routes/agentWs';
 import { isParkedDevice, PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE } from './unassignedPool/deliveryEligibility';
 import { deviceTenantAcceptsCommand, TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
 import { markRequestAuditWritten } from './auditRequestTracking';
@@ -335,35 +335,23 @@ async function selectRelay(
     if (!newestByDevice.has(row.deviceId)) newestByDevice.set(row.deviceId, row);
   }
 
-  // Newest first (the query orders by lastSeen, and the map keeps each device's
-  // first row), so the first candidate that passes is the one the old
-  // keep-the-newest scan picked.
-  const inSubnet: RelayCandidate[] = [];
+  let best: RelayCandidate | null = null;
   for (const row of newestByDevice.values()) {
     if (!row.ip) continue;
     const computed = computeBroadcast(row.ip, row.mask || FALLBACK_MASK_24);
     if (!computed || computed.network !== targetNetwork) continue;
-    inSubnet.push({
-      deviceId: row.deviceId,
-      agentId: row.agentId,
-      hostname: row.hostname,
-      network: computed.network,
-      lastSeen: row.lastSeen,
-    });
+    if (!isAgentConnected(row.agentId)) continue;
+    if (!best || row.lastSeen.getTime() > best.lastSeen.getTime()) {
+      best = {
+        deviceId: row.deviceId,
+        agentId: row.agentId,
+        hostname: row.hostname,
+        network: computed.network,
+        lastSeen: row.lastSeen,
+      };
+    }
   }
-  // A relay connected to this process first, exactly as the local-only scan
-  // picked it: a presence lease elsewhere (possibly stale, up to its TTL)
-  // never outranks a socket held here.
-  const local = inSubnet.find((candidate) => isConnectedHere(candidate.agentId));
-  if (local) return local;
-  // A relay on another API process. Its presence lease is a Redis read, which
-  // must not run inside the caller's open transaction (#1105): there the
-  // answer is the local one, as on main. Every dispatchWake caller holds one.
-  if (hasDbAccessContext()) return null;
-  for (const candidate of inSubnet) {
-    if (await isOnline(candidate.agentId)) return candidate;
-  }
-  return null;
+  return best;
 }
 
 interface DispatchWakeOptions {
@@ -458,7 +446,7 @@ export async function dispatchWake(
       .from(devices)
       .where(eq(devices.id, options.relayDeviceIdOverride))
       .limit(1);
-    if (!override || override.siteId !== target.siteId || override.status !== 'online' || override.id === target.id || !(await isOnline(override.agentId))) {
+    if (!override || override.siteId !== target.siteId || override.status !== 'online' || override.id === target.id || !isAgentConnected(override.agentId)) {
       return refuse({ ok: false, code: 'RELAY_OVERRIDE_INVALID', message: 'Override relay must be a different online device at the target\'s site with a live agent connection.' });
     }
     // Override: use the first candidate subnet (best-guess broadcast).
@@ -613,16 +601,13 @@ export async function dispatchWake(
     // #8318 §6.4: to the relay's agent_id read IN the claim, not the one the
     // relay selection read before it (a reattach or re-enroll may have
     // committed since).
-    const disposition = dispatchDisposition(await dispatch(claimed.agentId, {
+    const sent = sendCommandToAgent(claimed.agentId, {
       id: command.id,
       type: CommandTypes.WAKE_ON_LAN,
       payload,
-    }));
+    });
 
-    // 'uncertain' (the relay answer was lost) may have been written: keep the
-    // claim and the open attempt and report the wake as sent; the relay's
-    // result or the sweep settles it. Only a definite non-delivery releases.
-    if (disposition === 'not_delivered') {
+    if (!sent) {
       if (!joined) await withSystemDbAccessContext(() => applyWakeRelayResult(wakeAttemptId, false));
       await releaseClaimedCommandDelivery(command.id, claimed.executedAt);
       return { ok: false, code: 'WS_SEND_FAILED', message: 'Relay agent went offline before the command could be sent. Try again.' };

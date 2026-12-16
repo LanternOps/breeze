@@ -35,8 +35,6 @@ import {
   isValidEvictRequest,
   parseRelayEvictJob,
   RELAY_EVICT_JOB_NAME,
-  startAgentDisconnectSubscriber,
-  stopAgentDisconnectSubscriber,
   writeRelayEvictAck,
   type EvictOutcome,
 } from '../services/agentCommandRelayEvict';
@@ -594,8 +592,6 @@ export async function initializeAgentCommandRelayWorker(): Promise<void> {
     state.consumer = consumer;
     sweepShards(state);
     console.log(`[AgentCommandRelayWorker] Initialized on ${queueName}`);
-    // #13656 W2c: the disconnect fan-out reaches the processes that consume a relay shard.
-    await startAgentDisconnectSubscriber();
   } catch (error) {
     if (worker) await worker.close().catch(() => {});
     // An owner key with no consumer would have producers enqueue on a queue
@@ -617,7 +613,6 @@ export async function initializeAgentCommandRelayWorker(): Promise<void> {
  * close is thrown after the drain has run.
  */
 export async function shutdownAgentCommandRelayWorker(): Promise<void> {
-  await stopAgentDisconnectSubscriber();
   if (pendingClaim) await pendingClaim.catch(() => null);
   const state = shard;
   if (!state) return;

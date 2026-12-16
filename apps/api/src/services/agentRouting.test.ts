@@ -11,7 +11,6 @@ const local = vi.hoisted(() => ({
     disconnectAgent: vi.fn((_agentId: string, _code: number, _reason: string) => 'closed'),
     disconnectAgentCredentialGeneration: vi.fn((..._args: unknown[]) => 'closed'),
     getAgentPresenceEpoch: vi.fn(() => null),
-    getConnectedAgentCount: vi.fn(() => 0),
     revalidateLocalAgentSockets: vi.fn(),
   },
   registered: true,
@@ -57,7 +56,6 @@ import {
   disconnectGeneration,
   disconnectWhere,
   dispatch,
-  isConnectedHere,
   isOnline,
 } from './agentRouting';
 
@@ -247,7 +245,6 @@ describe('dispatch and isOnline', () => {
   it('isOnline answers from this process first, without reading the lease', async () => {
     local.sockets.isAgentConnected.mockReturnValue(true);
     expect(await isOnline('agent-1')).toBe(true);
-    expect(isConnectedHere('agent-1')).toBe(true);
     expect(isAgentConnectedAnywhere).not.toHaveBeenCalled();
   });
 
@@ -265,8 +262,10 @@ describe('dispatch and isOnline', () => {
     expect(isAgentConnectedAnywhere).not.toHaveBeenCalled();
   });
 
-  it('a process with no socket map is never connected here', () => {
+  it('a process with no socket map asks the lease', async () => {
     local.registered = false;
-    expect(isConnectedHere('agent-1')).toBe(false);
+    vi.mocked(isAgentConnectedAnywhere).mockResolvedValue(true);
+    expect(await isOnline('agent-1')).toBe(true);
+    expect(isAgentConnectedAnywhere).toHaveBeenCalledWith('agent-1');
   });
 });

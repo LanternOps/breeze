@@ -3,9 +3,9 @@
  *
  * A disconnect reaches the other API processes over Redis pub/sub, and its
  * callers never wait on that: a failed publish only leaves a socket on another
- * process open until its credential or org re-check closes it. These series are
- * how a publish that fails on every call, or a receiver that never applies one,
- * is noticed.
+ * process open until that process's batched re-check closes it. These series
+ * are how a publish that fails on every call, a process that receives none, or
+ * a re-check the DB does not answer, is noticed.
  *
  * LEAF: `prom-client` and `metricsRegistry` are the only imports, matching
  * `services/agentWsCredentialMetrics.ts`.
@@ -27,21 +27,21 @@ export type AgentRoutingFanoutResult = 'published' | 'unavailable' | 'failed' | 
  * the message was sent, so it was left open.
  */
 export type AgentRoutingDisconnectReceived = 'applied' | 'self' | 'malformed' | 'fenced';
-/** `timeout`: no answer within the bound (the attempt may still land); `failed`: rejected. */
-export type AgentRoutingSubscribeFailure = 'timeout' | 'failed';
 /**
- * `alone`: no other socket owner is live, so nothing ran. `checked`: every
- * socket was decided. `partial`: a batch the DB did not answer. `failed`: the
- * re-check threw.
+ * Why the disconnect subscription is down: `unavailable` no Redis client yet,
+ * `timeout` no answer within the bound, `failed` refused, `lost` a confirmed
+ * one whose connection dropped.
  */
-export type AgentRoutingRevalidationResult = 'alone' | 'checked' | 'partial' | 'failed';
+export type AgentRoutingSubscribeFailure = 'unavailable' | 'timeout' | 'failed' | 'lost';
+/** One query of the batched re-check: `timeout` and `failed` closed nothing. */
+export type AgentSocketRecheckBatchResult = 'checked' | 'timeout' | 'failed';
 
 export const AGENT_ROUTING_FANOUT_METRIC = 'breeze_agent_routing_fanout_total';
 export const AGENT_ROUTING_DISCONNECT_RECEIVED_METRIC = 'breeze_agent_routing_disconnect_received_total';
 export const AGENT_ROUTING_SUBSCRIBER_UP_METRIC = 'breeze_agent_routing_disconnect_subscriber_up';
 export const AGENT_ROUTING_SUBSCRIBE_FAILURES_METRIC = 'breeze_agent_routing_disconnect_subscribe_failures_total';
-export const AGENT_ROUTING_REVALIDATIONS_METRIC = 'breeze_agent_routing_socket_revalidations_total';
-export const AGENT_ROUTING_REVALIDATION_CLOSES_METRIC = 'breeze_agent_routing_socket_revalidation_closes_total';
+export const AGENT_SOCKET_RECHECK_BATCHES_METRIC = 'breeze_agent_socket_recheck_batches_total';
+export const AGENT_SOCKET_RECHECK_CLOSES_METRIC = 'breeze_agent_socket_recheck_closes_total';
 
 function existing<T>(name: string): T | undefined {
   return metricsRegistry.getSingleMetric(name) as T | undefined;
@@ -85,26 +85,25 @@ const subscribeFailures: Counter<'reason'> =
   existing<Counter<'reason'>>(AGENT_ROUTING_SUBSCRIBE_FAILURES_METRIC)
   ?? new Counter({
     name: AGENT_ROUTING_SUBSCRIBE_FAILURES_METRIC,
-    help: 'Agent disconnect fan-out SUBSCRIBE attempts that failed or timed out; each is retried with backoff (#13656 W2c)',
+    help: 'Agent disconnect fan-out subscription attempts that failed, and confirmed subscriptions that dropped; each is retried with backoff (#13656 W2c)',
     labelNames: ['reason'],
     registers: [metricsRegistry],
   });
 
-const revalidations: Counter<'trigger' | 'result'> =
-  existing<Counter<'trigger' | 'result'>>(AGENT_ROUTING_REVALIDATIONS_METRIC)
+const recheckBatches: Counter<'result'> =
+  existing<Counter<'result'>>(AGENT_SOCKET_RECHECK_BATCHES_METRIC)
   ?? new Counter({
-    name: AGENT_ROUTING_REVALIDATIONS_METRIC,
-    help: 'Batched agent socket re-checks, the backstop for a missed disconnect fan-out message, by trigger and result (#13656 W2c)',
-    labelNames: ['trigger', 'result'],
+    name: AGENT_SOCKET_RECHECK_BATCHES_METRIC,
+    help: 'Queries of the periodic agent socket re-check, by result; a timeout or a failure closes nothing (#13656 W2c)',
+    labelNames: ['result'],
     registers: [metricsRegistry],
   });
 
-const revalidationCloses: Counter<'trigger'> =
-  existing<Counter<'trigger'>>(AGENT_ROUTING_REVALIDATION_CLOSES_METRIC)
+const recheckCloses: Counter =
+  existing<Counter>(AGENT_SOCKET_RECHECK_CLOSES_METRIC)
   ?? new Counter({
-    name: AGENT_ROUTING_REVALIDATION_CLOSES_METRIC,
-    help: 'Agent sockets the batched re-check closed: a disconnect this process did not receive (#13656 W2c)',
-    labelNames: ['trigger'],
+    name: AGENT_SOCKET_RECHECK_CLOSES_METRIC,
+    help: 'Agent sockets the periodic re-check closed: revoked, out of service or moved, and not closed before it (#13656 W2c)',
     registers: [metricsRegistry],
   });
 
@@ -116,11 +115,12 @@ export function recordAgentRoutingSubscribeFailure(reason: AgentRoutingSubscribe
   subscribeFailures.inc({ reason });
 }
 
-export function recordAgentRoutingRevalidation(
-  trigger: string,
-  result: AgentRoutingRevalidationResult,
-  closed = 0,
+export function recordAgentSocketRecheck(
+  batches: Readonly<Record<AgentSocketRecheckBatchResult, number>>,
+  closed: number,
 ): void {
-  revalidations.inc({ trigger, result });
-  if (closed > 0) revalidationCloses.inc({ trigger }, closed);
+  for (const result of ['checked', 'timeout', 'failed'] as const) {
+    if (batches[result] > 0) recheckBatches.inc({ result }, batches[result]);
+  }
+  if (closed > 0) recheckCloses.inc(closed);
 }

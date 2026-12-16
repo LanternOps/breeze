@@ -15,8 +15,7 @@ import { apiKeyAuthMiddleware, requireApiKeyScope } from '../middleware/apiKeyAu
 import { propagateDenial } from '../middleware/propagateDenial';
 import { ENABLE_2FA } from './auth/schemas';
 import { getDeviceByAgentWithOrgCheck } from './devices/helpers';
-import type { AgentCommand } from './agentWs';
-import { dispatch, dispatchDisposition } from '../services/agentRouting';
+import { sendCommandToAgent, type AgentCommand } from './agentWs';
 import { PERMISSIONS } from '../services/permissions';
 import { canAccessDeviceSite, resolvePrincipalSitePermissions, type DeviceSitePermissions } from '../services/deviceSiteAccess';
 import { writeAuditEvent } from '../services/auditEvents';
@@ -366,9 +365,7 @@ devPushRoutes.post('/push', bodyLimit({ maxSize: 150 * 1024 * 1024, onError: (c)
     },
   };
 
-  // 'uncertain' (relay answer lost) may have been written: report it sent, as a
-  // retry would double-apply the update; only a definite non-delivery is false.
-  const sent = dispatchDisposition(await dispatch(device.agentId, command)) !== 'not_delivered';
+  const sent = sendCommandToAgent(device.agentId, command);
 
   // Attributable audit trail for a capability that pushes unverified binaries
   // to a device — mirrors the writeRouteAudit call already made when

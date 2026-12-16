@@ -125,19 +125,13 @@ function rependingSites(code: string): number {
   return count;
 }
 
-/**
- * A send through services/agentRouting.ts (#13656 W2c): its `dispatch` is the
- * relay facade's dispatchCommandToAgent, imported by name from that module.
- */
-const ROUTING_DISPATCH = /import\s*\{[^}]*\bdispatch\b[^}]*\}\s*from\s*['"](?:\.{1,2}\/)+(?:services\/)?agentRouting['"]/;
 const CALL_PATTERNS = [
   /\binsertQueuedCommandInTransaction\(/,
   /\bsendCommandToAgent\(/,
   /\bsendCommandToAgentAwaitResult\(/,
   /\bdispatchCommandToAgent\(/,
-  ROUTING_DISPATCH,
 ];
-const SEND_PATTERNS = [/\bsendCommandToAgent\(/, /\bsendCommandToAgentAwaitResult\(/, /\bdispatchCommandToAgent\(/, ROUTING_DISPATCH];
+const SEND_PATTERNS = [/\bsendCommandToAgent\(/, /\bsendCommandToAgentAwaitResult\(/, /\bdispatchCommandToAgent\(/];
 
 const ELIGIBILITY_MARKERS = ['assertCommandDeliverable(', 'isParkedDevice(', 'isParkedDeliverableCommandType('];
 

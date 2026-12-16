@@ -76,11 +76,9 @@ vi.mock('../middleware/auth', () => ({
 }));
 
 vi.mock('../services/redis', () => ({ isRedisAvailable: vi.fn().mockReturnValue(true) }));
-vi.mock('../services/agentRouting', async () => ({
-  dispatch: vi.fn().mockResolvedValue({ status: 'sent', via: 'local' }),
-  isOnline: vi.fn().mockResolvedValue(true),
-  // The real mapping, so a change to it reaches this suite (#13656 W2c).
-  dispatchDisposition: (await vi.importActual<typeof import('../services/agentCommandRelay')>('../services/agentCommandRelay')).dispatchDisposition,
+vi.mock('../routes/agentWs', () => ({
+  sendCommandToAgent: vi.fn().mockReturnValue(true),
+  isAgentConnected: vi.fn().mockReturnValue(true),
 }));
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
 vi.mock('../jobs/monitorWorker', () => ({ enqueueMonitorCheck: vi.fn() }));

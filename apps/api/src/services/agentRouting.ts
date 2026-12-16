@@ -1,6 +1,8 @@
 /**
- * Agent routing (#13656 W2c): the one module every agent send, online check
- * and disconnect outside the socket owner's own code goes through.
+ * Agent routing (#13656 W2c): the one module an agent disconnect outside the
+ * socket owner's own code goes through, and the one sends and online checks
+ * move to. `dispatch` and `isOnline` have no production caller yet: the direct
+ * sends move with the relay work (W2b, #14249).
  *
  * The socket map lives in routes/agentWs.ts and holds THIS process's sockets
  * only. With more than one API process (and on the worker role, which holds
@@ -9,14 +11,13 @@
  * the relay facade (services/agentCommandRelay.ts) and its evict fan-out
  * (services/agentCommandRelayEvict.ts), which reach the others.
  * services/agentRouting.contract.test.ts keeps every other file off the
- * socket-local functions.
- *
- * With one API process each function behaves as the direct call it replaces:
+ * socket-local functions, except the ones it lists by name and wave.
  *
  *   - `dispatch` and `isOnline` answer from the local socket first. Only for
  *     an agent not connected here, and only outside a held DB context, do
  *     they read the presence lease; inside one they answer as the local map
- *     did (no Redis wait inside a transaction, #1105).
+ *     did (no Redis wait inside a transaction, #1105). `dispatch` yields before
+ *     it looks at the local socket, which the direct call does not.
  *   - `disconnect`, `disconnectGeneration` and (after its read)
  *     `disconnectWhere` are synchronous: this process's socket is closed
  *     inside the call, in the caller's tick, exactly as the direct call did.
@@ -67,14 +68,6 @@ export function dispatch(
 }
 
 /**
- * Whether the agent's socket is on this process. Synchronous; false on a
- * process that holds no socket map (the worker role).
- */
-export function isConnectedHere(agentId: string): boolean {
-  return localAgentSockets()?.isAgentConnected(agentId) ?? false;
-}
-
-/**
  * Whether the agent is connected to any API process: a local socket, or a
  * presence lease. A lease read that fails answers false. Inside a held DB
  * context the lease is not read and only the local socket answers, as the
@@ -83,7 +76,7 @@ export function isConnectedHere(agentId: string): boolean {
  * local map is the whole answer.
  */
 export async function isOnline(agentId: string): Promise<boolean> {
-  if (isConnectedHere(agentId)) return true;
+  if (localAgentSockets()?.isAgentConnected(agentId)) return true;
   if (hasDbAccessContext()) return false;
   return isAgentConnectedAnywhere(agentId);
 }

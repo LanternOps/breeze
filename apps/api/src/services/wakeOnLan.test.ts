@@ -115,24 +115,13 @@ describe('isApipaIpv4', () => {
 
 
 const { selectMock, insertMock, updateMock } = vi.hoisted(() => ({ selectMock: vi.fn(), insertMock: vi.fn(), updateMock: vi.fn() }));
-vi.mock('../db', () => ({
-  db: { select: selectMock, insert: insertMock, update: updateMock },
-  withSystemDbAccessContext: (fn: () => unknown) => fn(),
-  // Every dispatchWake caller holds a transaction.
-  hasDbAccessContext: vi.fn(() => true),
-}));
+vi.mock('../db', () => ({ db: { select: selectMock, insert: insertMock, update: updateMock }, withSystemDbAccessContext: (fn: () => unknown) => fn() }));
 vi.mock('./unassignedPool/deliveryEligibility', () => ({ isParkedDevice: vi.fn(() => false) }));
 vi.mock('./commandDispatch', () => ({
   claimPendingCommandForDelivery: vi.fn(async () => ({ status: 'claimed', agentId: 'relay-agent' })),
   releaseClaimedCommandDelivery: vi.fn(),
 }));
-vi.mock('./agentRouting', async () => ({
-  isConnectedHere: vi.fn(() => true),
-  isOnline: vi.fn(async () => true),
-  dispatch: vi.fn(async () => ({ status: 'sent', via: 'local' })),
-  // The real mapping, so a change to it reaches this suite (#13656 W2c).
-  dispatchDisposition: (await vi.importActual<typeof import('./agentCommandRelay')>('./agentCommandRelay')).dispatchDisposition,
-}));
+vi.mock('../routes/agentWs', () => ({ isAgentConnected: vi.fn(() => true), sendCommandToAgent: vi.fn(() => true) }));
 vi.mock('./commandQueue', () => ({ CommandTypes: { WAKE_ON_LAN: 'wake_on_lan' } }));
 vi.mock('./wakeAvailability', async () => ({
   ...(await vi.importActual<typeof import('./wakeAvailability')>('./wakeAvailability')),
@@ -140,10 +129,9 @@ vi.mock('./wakeAvailability', async () => ({
 }));
 import { resolveWakeAvailability, WAKE_LOOKUP_FAILED_AVAILABILITY, type WakeAvailability } from './wakeAvailability';
 import { openOrJoinWakeAttempt, applyWakeRelayResult, recordWakeRefusal } from './wakeAttempts';
-import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from './commandDispatch';
+import { claimPendingCommandForDelivery } from './commandDispatch';
 import { dispatchWake } from './wakeOnLan';
-import { dispatch as sendCommandToAgent, isConnectedHere, isOnline } from './agentRouting';
-import { hasDbAccessContext } from '../db';
+import { sendCommandToAgent } from '../routes/agentWs';
 import { deviceStatusEnum } from '../db/schema/devices';
 
 function chain(rows: unknown[]) {
@@ -152,7 +140,7 @@ function chain(rows: unknown[]) {
     groupBy: () => ({ orderBy: () => ({ limit: async () => rows }) }),
     orderBy: () => Object.assign(Promise.resolve(rows), { limit: async () => rows }),
   });
-  return { from: () => ({ where: () => result, innerJoin: () => ({ where: () => result }) }) };
+  return { from: () => ({ where: () => result }) };
 }
 
 function seedWake(status: string, network: unknown[] = [], history: unknown[] = [], lastSeenAt: Date | null = new Date()) {
@@ -211,87 +199,9 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
   it.each([false, true])('preserves an existing attempt on failed WebSocket send (joined %s)', async joined => {
     seedWake('offline', [networkMac]);
     vi.mocked(openOrJoinWakeAttempt).mockResolvedValueOnce({ attemptId: 'attempt', joined });
-    vi.mocked(sendCommandToAgent).mockResolvedValueOnce({ status: 'offline' });
+    vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
     expect(await wake()).toMatchObject({ ok: false, code: 'WS_SEND_FAILED' });
     expect(applyWakeRelayResult).toHaveBeenCalledTimes(joined ? 0 : 1);
-  });
-
-  function seedRelayCandidates(): void {
-    const now = Date.now();
-    selectMock
-      .mockReturnValueOnce(chain([{ id: 'target', orgId: 'org', siteId: 'site', hostname: 'target', status: 'offline', lastSeenAt: new Date() }]))
-      .mockReturnValueOnce(chain([networkMac]))
-      .mockReturnValueOnce(chain([]))
-      .mockReturnValueOnce(chain([{ ip: '192.0.2.20', mask: '255.255.255.0', lastSeen: new Date() }]))
-      // Newest first, as the query orders them.
-      .mockReturnValueOnce(chain([
-        { deviceId: 'd-newest', agentId: 'a-newest', hostname: 'newest', ip: '192.0.2.31', mask: '255.255.255.0', lastSeen: new Date(now) },
-        { deviceId: 'd-other-net', agentId: 'a-other-net', hostname: 'other', ip: '198.51.100.9', mask: '255.255.255.0', lastSeen: new Date(now - 1) },
-        { deviceId: 'd-second', agentId: 'a-second', hostname: 'second', ip: '192.0.2.32', mask: '255.255.255.0', lastSeen: new Date(now - 2) },
-        { deviceId: 'd-oldest', agentId: 'a-oldest', hostname: 'oldest', ip: '192.0.2.33', mask: '255.255.255.0', lastSeen: new Date(now - 3) },
-      ]));
-  }
-
-  describe('relay selection with one API process picks what main picked (#13656 W2c, finding 5)', () => {
-    afterEach(() => {
-      vi.mocked(isConnectedHere).mockImplementation(() => true);
-      vi.mocked(isOnline).mockImplementation(async () => true);
-      vi.mocked(hasDbAccessContext).mockImplementation(() => true);
-    });
-
-    it('the newest same-subnet relay connected here', async () => {
-      seedRelayCandidates();
-      vi.mocked(isConnectedHere).mockImplementation((agentId) => agentId !== 'a-newest');
-      const prepared = await dispatchWake('target', 'user', {});
-      expect(prepared).toMatchObject({ ok: true, relayDeviceId: 'd-second', relayHostname: 'second' });
-    });
-
-    it.each([true, false])('a relay connected here is never passed over for a newer one known only by a lease (in a transaction: %s)', async (held) => {
-      seedRelayCandidates();
-      vi.mocked(hasDbAccessContext).mockReturnValue(held);
-      // a-newest has a presence lease (perhaps stale: up to 90 s after its socket went); a-oldest is here.
-      vi.mocked(isConnectedHere).mockImplementation((agentId) => agentId === 'a-oldest');
-      vi.mocked(isOnline).mockImplementation(async (agentId) => agentId === 'a-newest' || agentId === 'a-oldest');
-      const prepared = await dispatchWake('target', 'user', {});
-      expect(prepared).toMatchObject({ ok: true, relayDeviceId: 'd-oldest' });
-      expect(isOnline).not.toHaveBeenCalled();
-    });
-
-    it('inside the caller\'s transaction no presence lease is read: no relay here is no relay, as on main', async () => {
-      seedRelayCandidates();
-      vi.mocked(isConnectedHere).mockReturnValue(false);
-      const prepared = await dispatchWake('target', 'user', {});
-      expect(prepared).toMatchObject({ ok: false });
-      expect(isOnline).not.toHaveBeenCalled();
-    });
-
-    it('outside a transaction, with no relay here, the newest relay with a presence lease on another process', async () => {
-      seedRelayCandidates();
-      vi.mocked(hasDbAccessContext).mockReturnValue(false);
-      vi.mocked(isConnectedHere).mockReturnValue(false);
-      vi.mocked(isOnline).mockImplementation(async (agentId) => agentId !== 'a-newest');
-      const prepared = await dispatchWake('target', 'user', {});
-      expect(prepared).toMatchObject({ ok: true, relayDeviceId: 'd-second' });
-      expect(vi.mocked(isOnline).mock.calls.map(([id]) => id)).toEqual(['a-newest', 'a-second']);
-    });
-  });
-
-  it('uses agentRouting', async () => {
-    seedWake('offline', [networkMac]);
-    expect(await wake()).toMatchObject({ ok: true });
-    // The operator's override relay: isOnline, which inside the caller's
-    // transaction answers from this process's sockets only.
-    expect(isOnline).toHaveBeenCalledWith('relay-agent');
-    expect(sendCommandToAgent).toHaveBeenCalledWith('relay-agent', expect.objectContaining({ type: 'wake_on_lan' }));
-  });
-
-  it.each([false, true])('keeps the claim and the attempt when delivery is uncertain (joined %s)', async joined => {
-    seedWake('offline', [networkMac]);
-    vi.mocked(openOrJoinWakeAttempt).mockResolvedValueOnce({ attemptId: 'attempt', joined });
-    vi.mocked(sendCommandToAgent).mockResolvedValueOnce({ status: 'indeterminate' });
-    expect(await wake()).toMatchObject({ ok: true });
-    expect(applyWakeRelayResult).not.toHaveBeenCalled();
-    expect(releaseClaimedCommandDelivery).not.toHaveBeenCalled();
   });
 
   it.each([false, true])('preserves an existing attempt on command cancellation (joined %s)', async joined => {
