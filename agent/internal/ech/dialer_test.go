@@ -774,14 +774,16 @@ func TestDial_OneShotDoHDownFallsThrough(t *testing.T) {
 		t.Fatalf("err = %v, want the original filter signature", err)
 	}
 	// The dial must stop at the one-shot fetch budget (oneShotFetchTimeout,
-	// 5 s): not earlier, and not at the next longer timeout this path could
-	// wait on instead (asyncFetchTimeout and the default HandshakeTimeout,
-	// both 10 s; the hanging resolver has no client timeout, so without the
-	// budget it would wait for the test's 15 s dial context). The upper
-	// bound sits halfway between 5 s and 10 s, so race-detector and CI
-	// scheduling overhead cannot fail it while a dial that waited for any
-	// 10 s or longer timeout still does.
-	const lo, hi = oneShotFetchTimeout - 500*time.Millisecond, oneShotFetchTimeout + (asyncFetchTimeout-oneShotFetchTimeout)/2
+	// 5 s). The hanging resolver's client has no timeout of its own, so a
+	// fetchSync without that budget waits for the test's 15 s dial context,
+	// and one that used the 10 s async budget (asyncFetchTimeout) waits 10 s.
+	// The upper bound (7.5 s) sits halfway between 5 s and 10 s: race-detector
+	// and CI scheduling overhead cannot fail it, while either regression
+	// still does.
+	const lo, hi = oneShotFetchTimeout - 500*time.Millisecond, oneShotFetchTimeout + 2500*time.Millisecond
+	if hi >= asyncFetchTimeout {
+		t.Fatalf("upper bound %v no longer separates the one-shot budget from asyncFetchTimeout (%v)", hi, asyncFetchTimeout)
+	}
 	if elapsed < lo || elapsed >= hi {
 		t.Fatalf("elapsed = %v, want the %v one-shot budget (%v..%v)", elapsed, oneShotFetchTimeout, lo, hi)
 	}
