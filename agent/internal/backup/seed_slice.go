@@ -136,7 +136,7 @@ func updateSeedInventory(dir string, next, finishing *SeedBlock) error {
 }
 
 type seedBudgetController interface {
-	EnableSeedBudget(float64)
+	EnableSeedBudget(float64) error
 	DisableSeedBudget()
 }
 
@@ -158,7 +158,9 @@ func (m *BackupManager) beginSeedRun(cfg *SeedConfig) (string, error) {
 		return "", nil
 	}
 	if budget, ok := unwrapProvider(m.config.Provider).(seedBudgetController); ok {
-		budget.EnableSeedBudget(cfg.Block.LowWaterFraction)
+		if err := budget.EnableSeedBudget(cfg.Block.LowWaterFraction); err != nil {
+			return "", err
+		}
 	}
 	return dir, nil
 }

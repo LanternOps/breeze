@@ -362,7 +362,7 @@ func (c *sessionControl) controlRequest(ctx context.Context, op string, body any
 	req.Header.Set("Authorization", "Bearer "+c.creds.AgentToken)
 	req.Header.Set(SessionHeader, c.desc.Token)
 	if c.desc.Scope == ScopeSnapshotWrite {
-		if err := c.chargeSeedRequest(body); err != nil {
+		if err := c.chargeSeedRequest(op, body); err != nil {
 			return nil, err
 		}
 	}

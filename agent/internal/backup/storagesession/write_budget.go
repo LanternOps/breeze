@@ -5,6 +5,8 @@ import (
 	"errors"
 	"math"
 	"sync"
+
+	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
 const (
@@ -14,8 +16,8 @@ const (
 
 // A low-water stop is local. The session is still usable for publishing.
 var (
-	ErrSeedCallsLimit   = errors.New("storage session: seed calls limit reached")
-	ErrSeedObjectsLimit = errors.New("storage session: seed objects limit reached")
+	ErrSeedCallsLimit   = providers.ErrSeedCallsLimit
+	ErrSeedObjectsLimit = providers.ErrSeedObjectsLimit
 )
 
 func seedLimit(err error) bool {
@@ -40,23 +42,25 @@ type seedBudget struct {
 // EnableSeedBudget applies the seed command's low-water mark before probing
 // storage. Never spend more than the API's write session ceilings, even if
 // the optional envelope limits are absent or higher.
-func (p *WriteProvider) EnableSeedBudget(lowWaterFraction float64) {
+func (p *WriteProvider) EnableSeedBudget(lowWaterFraction float64) error {
 	limits := struct {
 		Calls   int64 `json:"maxCalls"`
 		Objects int64 `json:"maxResolvedObjects"`
-	}{maxWriteCalls, maxWriteObjects}
-	if isPresent(p.desc.Limits) && json.Unmarshal(p.desc.Limits, &limits) != nil {
-		// Malformed advertised limits cannot safely grant any work.
-		limits.Calls, limits.Objects = 0, 0
+	}{}
+	if p.desc.Limits == nil {
+		limits.Calls, limits.Objects = maxWriteCalls, maxWriteObjects
+	} else if json.Unmarshal(p.desc.Limits, &limits) != nil || limits.Calls <= 0 || limits.Objects <= 0 {
+		return errors.New("storage session: invalid seed session limits: maxCalls and maxResolvedObjects must both be positive integers")
 	}
 	b := &p.budget
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.maxCalls = min(maxWriteCalls, max(0, limits.Calls))
-	b.maxObjects = min(maxWriteObjects, max(0, limits.Objects))
+	b.maxCalls = min(maxWriteCalls, limits.Calls)
+	b.maxObjects = min(maxWriteObjects, limits.Objects)
 	b.reserveCalls = int64(math.Ceil(float64(b.maxCalls) * lowWaterFraction))
 	b.reserveObjects = int64(math.Ceil(float64(b.maxObjects) * lowWaterFraction))
 	b.enabled = true
+	return nil
 }
 
 // DisableSeedBudget restores ordinary behavior after a declined seed.
@@ -85,7 +89,7 @@ func (p *WriteProvider) SeedBudgetRemaining() (calls, objects int64) {
 // Charge before sending so concurrent lookahead, HEAD, multipart and renew
 // requests cannot spend the same allowance twice. Count all requested keys,
 // including possible denials. Retain the charge on ambiguous failures.
-func (c *sessionControl) chargeSeedRequest(body any) error {
+func (c *sessionControl) chargeSeedRequest(op string, body any) error {
 	b := &c.budget
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -100,10 +104,16 @@ func (c *sessionControl) chargeSeedRequest(body any) error {
 		objects = int64(len(v.Keys))
 	}
 	if b.enabled {
-		if b.calls >= b.maxCalls-b.reserveCalls {
+		// Keep the lease alive and clean up unfinished multipart uploads
+		// even while draining. Publish releases both reserves separately.
+		reserve := b.reserveCalls
+		if op == renewOp || op == "multipart:abort" {
+			reserve = 0
+		}
+		if b.calls >= b.maxCalls-reserve {
 			return ErrSeedCallsLimit
 		}
-		if objects > b.maxObjects-b.reserveObjects-b.objects {
+		if objects > 0 && objects > b.maxObjects-b.reserveObjects-b.objects {
 			return ErrSeedObjectsLimit
 		}
 	}

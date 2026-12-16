@@ -67,7 +67,9 @@ func TestSeedBudget(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, b := budgetWriter(t, tc.calls, tc.objects)
-			p.EnableSeedBudget(.10)
+			if err := p.EnableSeedBudget(.10); err != nil {
+				t.Fatal(err)
+			}
 			// The renew answer accounts for two calls and one object.
 			// Both cases leave exactly two two-key HEADs before low water.
 			var wg sync.WaitGroup
@@ -123,7 +125,9 @@ func TestSeedBudgetResolveRetryAndRenew(t *testing.T) {
 	if err := p.ensureLease(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	p.EnableSeedBudget(.10)
+	if err := p.EnableSeedBudget(.10); err != nil {
+		t.Fatal(err)
+	}
 	_, _, err := p.resolveBatch(t.Context(), []writeRequest{{Key: objKey("a"), Method: "GET"}, {Key: objKey("b"), Method: "GET"}})
 	if !errors.Is(err, ErrSeedObjectsLimit) || len(b.callsFor("objects:resolve")) != 1 {
 		t.Fatalf("retry exceeded reserve or missed limit: %v", err)

@@ -19,15 +19,16 @@ func (p backupRunPayload) seedConfig(version int) (*backup.SeedConfig, error) {
 	if version != 1 || p.SystemImage {
 		return nil, nil
 	}
+	hasSeed := len(p.Seed) != 0 && string(p.Seed) != "null"
 	var configID string
 	if json.Unmarshal(p.ConfigID, &configID) != nil || strings.TrimSpace(configID) == "" {
-		if len(p.Seed) == 0 {
+		if !hasSeed {
 			return nil, nil
 		}
 		return nil, errors.New("invalid backup_run seed: missing configId")
 	}
 	cfg := &backup.SeedConfig{ConfigID: configID}
-	if len(p.Seed) == 0 {
+	if !hasSeed {
 		return cfg, nil
 	}
 
