@@ -1164,7 +1164,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		if vssSession != nil {
 			shadows = vssSession.ShadowPaths
 		}
-		if err := m.inventorySeed(runCtx, seedDir, seed, excludes, shadows, progressFn); err != nil {
+		if err := m.inventorySeed(runCtx, seedDir, seed, excludes, shadows, progressFn, stream); err != nil {
 			if runCtx.Err() != nil {
 				return stopBackupRun()
 			}
@@ -2081,7 +2081,7 @@ type inventoryRequest struct {
 	stateDir, layout, filter string
 	excludes                 []string
 	shadows                  map[string]string
-	done                     func(string) bool
+	coverage                 seedinventory.Coverage
 	progress                 func(seedinventory.Progress)
 	visit                    func(seedinventory.Record) error
 }
@@ -2125,10 +2125,20 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 	if filter != "" {
 		filter = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q %q", filter, excludes)))
 	}
+	// Use the same volume spelling as the streaming walk, even when the
+	// configured drive letter differs in case from the VSS volume map.
+	var joinRoots []string
+	if req.coverage != nil {
+		joinRoots = make([]string, len(roots))
+		for i, root := range roots {
+			joinRoots[i] = livePathForVSS(root, req.shadows)
+		}
+	}
 	return seedinventory.RunDetailed(req.ctx, seedinventory.Options{
-		Dir: dir.Name(), StateRoot: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
+		JoinRoots: joinRoots,
+		Dir:       dir.Name(), StateRoot: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
 		Roots: roots, LiveRoots: m.config.Paths, StateDirs: append(dirs, shadows...), Exclude: newExcludeMatcher(excludes).matches,
-		Done: req.done, Progress: req.progress, EnterWalk: m.enterBackupWalk,
+		Coverage: req.coverage, Progress: req.progress, EnterWalk: m.enterBackupWalk,
 		Skip: func(path string, info os.FileInfo) bool {
 			if info.Mode()&os.ModeSymlink != 0 {
 				return false // recorded as a link by both walks
@@ -2318,11 +2328,8 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 			add = func(f backupFile) error {
 				// The mapping can be an identity. Only an unmatched path
 				// leaves originalPath empty, as in originalPathsForVSS.
-				for vol, shadow := range r.shadows {
-					if shadow != "" && (f.sourcePath == shadow || strings.HasPrefix(f.sourcePath, shadow+string(filepath.Separator))) {
-						f.originalPath = vol + f.sourcePath[len(shadow):]
-						break
-					}
+				if live, matched := mappedPathForVSS(f.sourcePath, r.shadows); matched {
+					f.originalPath = live
 				}
 				return sink.add(f)
 			}
@@ -2776,24 +2783,9 @@ func originalPathsForVSS(files []backupFile, shadowPaths map[string]string) {
 	if len(shadowPaths) == 0 {
 		return
 	}
-	shadowToVolume := make(map[string]string, len(shadowPaths))
-	for vol, shadow := range shadowPaths {
-		if shadow == "" {
-			continue
-		}
-		shadowToVolume[shadow] = vol
-	}
 	for i := range files {
-		p := files[i].sourcePath
-		for shadow, vol := range shadowToVolume {
-			if p == shadow {
-				files[i].originalPath = vol
-				break
-			}
-			if strings.HasPrefix(p, shadow+string(filepath.Separator)) {
-				files[i].originalPath = vol + p[len(shadow):]
-				break
-			}
+		if live, matched := mappedPathForVSS(files[i].sourcePath, shadowPaths); matched {
+			files[i].originalPath = live
 		}
 	}
 }

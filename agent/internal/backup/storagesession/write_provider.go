@@ -1585,6 +1585,16 @@ func (p *WriteProvider) matchesDigest(ctx context.Context, key string, size int6
 // the current reservation. Only a positive match permits reuse. A failed
 // batch leaves its entries false unless the session or caller stopped.
 func (p *WriteProvider) CheckDigests(ctx context.Context, keys []string, expected func(string) (int64, string, string)) (map[string]bool, error) {
+	return p.checkDigests(ctx, keys, expected, false)
+}
+
+// CheckSeedDigests omits keys in failed HEAD batches so streaming seed
+// resume can distinguish an incomplete check from a completed mismatch.
+func (p *WriteProvider) CheckSeedDigests(ctx context.Context, keys []string, expected func(string) (int64, string, string)) (map[string]bool, error) {
+	return p.checkDigests(ctx, keys, expected, true)
+}
+
+func (p *WriteProvider) checkDigests(ctx context.Context, keys []string, expected func(string) (int64, string, string), omitFailed bool) (map[string]bool, error) {
 	ctx, stop := p.merge(ctx)
 	defer stop()
 	results := make(map[string]bool, len(keys))
@@ -1611,6 +1621,11 @@ func (p *WriteProvider) CheckDigests(ctx context.Context, keys []string, expecte
 				if first == nil && (seedLimit(err) || errors.Is(err, ErrSessionUnavailable) || errors.Is(err, providers.ErrDestinationRefused)) {
 					first = err
 					stop()
+				}
+				if err != nil && omitFailed {
+					for _, k := range batch {
+						delete(results, k)
+					}
 				}
 				maps.Copy(results, matches)
 			})

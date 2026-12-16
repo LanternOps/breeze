@@ -1137,6 +1137,9 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			}
 			reuse, checked, endRun := verifier.reusable(ctx, file, entry)
 			if endRun != nil {
+				if verifier.seed && errors.Is(endRun, errBackupStopped) {
+					return nil, errBackupStopped
+				}
 				log.Error("backup destination cannot serve this run; ending it before any upload",
 					"snapshotId", snapshot.ID,
 					"storeCode", providers.StoreErrorCode(endRun),
