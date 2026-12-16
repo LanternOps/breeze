@@ -3902,11 +3902,12 @@ jobs:
     runs-on: macos-latest
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true'
-    # Room for a package retry (W1, #10744): "go test -race" measured 16.5 min
-    # median / 19.2 max, setup ≤ 2.1 min, across six CI runs 2026-10-29..30
-    # (macOS runners vary ~2×). 2 × 19.2 + 5 ≈ 43. retry-shard's
-    # --budget-minutes is this minus a 5-min setup allowance.
-    timeout-minutes: 50
+    # Room for a whole-run retry (W1, #10744). "go test -race" first attempts took
+    # 23.2 and 27.6 min on 2026-12-16 (16.5 median / 19.2 max in late October;
+    # macOS runners vary ~2×), and the 45-min budget refused both retries.
+    # 2 × 27.6 = 55.2, so a 60-min budget fits one (first attempt up to 30 min).
+    # retry-shard's --budget-minutes is this minus a 5-min setup allowance.
+    timeout-minutes: 65
     # The flaky ledger is read from the BASE commit, never the PR head
     # (retry-shard + flaky-ledger.mjs, W1 #10744). Empty for other events →
     # nothing quarantined.
@@ -3954,7 +3955,7 @@ jobs:
       - name: go test -race ./...
         env:
           CGO_LDFLAGS_ALLOW: '-weak_framework|ScreenCaptureKit'
-        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race --budget-minutes 45 -- go test -race -count=1 -timeout 20m ./internal/yarascan/... ./...
+        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race --budget-minutes 60 -- go test -race -count=1 -timeout 20m ./internal/yarascan/... ./...
 
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
       - name: Upload flake report
