@@ -73,6 +73,7 @@ export function softwareVersionColumn(): ListColumn<DeviceRow> {
         <span className="text-muted-foreground">{versions.length > 0 ? versions.join(', ') : '-'}</span>
       );
     },
+    exportProjection: { projection: 'software', field: 'versions' },
     exportValue: (row) => softwareVersions(row).join(', ') || null,
   };
 }

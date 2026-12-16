@@ -63,6 +63,7 @@ export function antivirusColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'securityStatus.provider',
       card: 'field',
       testId: 'device-col-antivirusProvider',
+      exportProjection: { projection: 'securityStatus', field: 'provider' },
       exportValue: (row) => {
         const provider = securityStatusOf(row)?.provider;
         return provider ? providerLabel(t, provider) : null;
@@ -79,6 +80,7 @@ export function antivirusColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'securityStatus.status',
       card: 'subtitle',
       testId: 'device-col-antivirusStatus',
+      exportProjection: { projection: 'securityStatus', field: 'status' },
       exportValue: (row) => securityStatusOf(row)?.status ?? null,
       cell: (row) => {
         const status = securityStatusOf(row)?.status;
@@ -92,6 +94,7 @@ export function antivirusColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'securityStatus.realTimeProtection',
       card: 'field',
       testId: 'device-col-antivirusRealTime',
+      exportProjection: { projection: 'securityStatus', field: 'realTimeProtection' },
       exportValue: (row) => {
         const on = securityStatusOf(row)?.realTimeProtection;
         return on === undefined || on === null ? null : String(on);
