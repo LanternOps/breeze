@@ -15,7 +15,7 @@ import type {
 import { cn, formatNumber, formatRelativeTime } from '@/lib/utils';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
-import { EntityLink } from '../shared/EntityLink';
+import { deviceNameCell } from '../devices/list/deviceColumnCells';
 import type { ListColumn } from '../shared/list/types';
 import { Blank, Pill } from '../security/securityDeviceList';
 
@@ -85,21 +85,7 @@ function deviceColumn(t: T): ListColumn<DeviceRow> {
     card: 'title',
     testId: 'device-col-hostname',
     exportValue: (row) => row.displayName || row.hostname,
-    cell: (row) => {
-      const primary = row.displayName || row.hostname;
-      return (
-        <div className="min-w-0">
-          <span className="block truncate font-medium" title={primary}>
-            {row.class === 'agent' ? <EntityLink kind="device" id={row.id} name={primary} hash="onedrive" tabIndex={-1} /> : primary}
-          </span>
-          {row.displayName && row.displayName !== row.hostname && (
-            <span className="block truncate text-xs text-muted-foreground" title={row.hostname}>
-              {row.hostname}
-            </span>
-          )}
-        </div>
-      );
-    },
+    cell: (row) => deviceNameCell(row, 'onedrive'),
   };
 }
 

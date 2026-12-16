@@ -2917,7 +2917,7 @@
         "devicesWithDrift": "dispositivos com desvio de montagem"
       },
       "columns": {
-        "signIn": "Entrada",
+        "signIn": "Conexão",
         "filesOnDemand": "Arquivos sob demanda",
         "kfm": "Movimentação de pastas conhecidas",
         "mounted": "Montadas",

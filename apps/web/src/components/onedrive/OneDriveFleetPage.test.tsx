@@ -58,7 +58,7 @@ const ROWS = () => [
   // Every count the server stored as unknown, and the booleans blank.
   device(4, {
     signedIn: null, filesOnDemandOn: null, kfmFolders: null, kfmRedirected: null, kfmProtected: null,
-    mountedCount: null, entitledCount: null, driftCount: null,
+    mountedCount: null, entitledCount: null, driftCount: null, lastReportedAt: null,
   }),
 ];
 
@@ -141,7 +141,7 @@ describe('OneDriveFleetPage on the shared device list', () => {
     serve();
     render(<OneDriveFleetPage />);
     const four = rowOf(await table(), 4);
-    for (const cell of ['signed-in', 'fod', 'kfm', 'mounted', 'entitled', 'drift']) {
+    for (const cell of ['signed-in', 'fod', 'kfm', 'mounted', 'entitled', 'drift', 'reported']) {
       expect(four.getByTestId(`onedrive-${cell}-${uuid(4)}`), cell).toHaveTextContent(/^-$/);
     }
   });
@@ -209,6 +209,18 @@ describe('OneDriveFleetPage on the shared device list', () => {
     await waitFor(() => expect(screen.getByTestId('onedrive-stat-total')).toHaveTextContent('5'));
     expect(screen.queryByTestId('onedrive-summary-error')).toBeNull();
     expect(server.calls.filter((c) => c.url.startsWith('/onedrive/state'))).toHaveLength(2);
+  });
+
+  it("tiles that loaded, then fail for another organization, show dashes and the error, never the last counts", async () => {
+    serve({ other: (url) => (url.startsWith('/onedrive/state') && useOrgStore.getState().currentOrgId === 'org-b' ? json({ error: 'x' }, 500) : undefined) });
+    useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
+    render(<OneDriveFleetPage />);
+    await waitFor(() => expect(screen.getByTestId('onedrive-stat-total')).toHaveTextContent('5'));
+    act(() => useOrgStore.setState({ currentOrgId: 'org-b' } as never));
+    expect(await screen.findByTestId('onedrive-summary-error')).toBeInTheDocument();
+    for (const tile of ['total', 'signed-in', 'kfm', 'drift']) {
+      expect(screen.getByTestId(`onedrive-stat-${tile}`), tile).toHaveTextContent('—');
+    }
   });
 
   it('an answer without the stats is a failure, not an empty fleet', async () => {

@@ -2908,7 +2908,7 @@
       "saveFailed": "Impossibile salvare l’elenco degli strumenti MCP"
     },
     "onedrive": {
-      "presetLabel": "Segnala lo stato di OneDrive",
+      "presetLabel": "Con stato OneDrive segnalato",
       "empty": "Nessun dispositivo segnala ancora lo stato di OneDrive. Abilita la funzionalità OneDrive Helper in un criterio di configurazione e assegnalo ai tuoi dispositivi: lo segnaleranno al prossimo heartbeat dopo l’applicazione del criterio.",
       "tiles": {
         "devicesReporting": "Dispositivi che segnalano",

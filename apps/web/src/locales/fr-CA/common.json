@@ -2909,7 +2909,7 @@
     },
     "onedrive": {
       "presetLabel": "Signale un état OneDrive",
-      "empty": "Aucun appareil ne signale encore d’état OneDrive. Activez la fonctionnalité OneDrive Helper dans une politique de configuration et assignez-la à vos appareils — ils le signaleront au prochain battement de cœur après l’application de la politique.",
+      "empty": "Aucun appareil ne signale encore d’état OneDrive. Activez la fonctionnalité OneDrive Helper dans une politique de configuration et assignez-la à vos appareils — ils le signaleront au prochain heartbeat après l’application de la politique.",
       "tiles": {
         "devicesReporting": "Appareils qui signalent",
         "devicesWithState": "appareils avec un état OneDrive",
