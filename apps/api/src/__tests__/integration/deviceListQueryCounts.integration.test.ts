@@ -25,7 +25,7 @@ import { readDeviceListCounts } from '../../services/deviceListQuery/counts';
 import type { DeviceListAuth } from '../../services/deviceListQuery/scope';
 import { createAccessToken } from '../../services/jwt';
 import { assignUserToPartner, createRole, createUser, grantRolePermissions } from './db-utils';
-import { app, insertDevices, listQuery, orgCaller, partnerCaller, seedTwoPartners, type Caller, type TwoPartners } from './deviceListQuery.fixtures';
+import { app, insertDevices, insertManualAssets, insertNetworkAssets, listQuery, orgCaller, partnerCaller, seedTwoPartners, type Caller, type TwoPartners } from './deviceListQuery.fixtures';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -201,6 +201,38 @@ describe('POST /devices/query/counts: the OneDrive tiles count what the list sho
     const partner2 = await partnerCaller(f.p2.id);
     expect(await tiles(partner2)).toEqual({ total: 1, signedIn: 1, kfmProtected: 1, withDrift: 1 });
     expect((await partner2.post(countsBody(f.p1.orgA), '/query/counts')).status).toBe(403);
+  });
+
+  runDb('class all: each count is the list\'s total over agents, network and manual assets for the same filter', async () => {
+    const f = await seedTwoPartners();
+    const [reported] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'cnt-mix-a1' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'cnt-mix-a2' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'other-a3' },
+    ]);
+    await report(reported!, f.p1.orgA, { signedIn: true });
+    await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'cnt-mix-net' }, { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'other-net' }]);
+    await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, name: 'cnt-mix-man' }]);
+    const partner = await partnerCaller(f.p1.id);
+    const filters: Record<string, unknown> = {
+      mix: where({ field: 'hostname', operator: 'contains', value: 'cnt-mix' }),
+      reported: where(REPORTED),
+      signedIn: where(QUICK.signedIn),
+    };
+    const query = listQuery({ class: 'all', include, scope: { orgIds: [f.p1.orgA] }, pageSize: 25 });
+    const res = await partner.post({ query, counts: [{ key: 'total' }, ...Object.entries(filters).map(([key, filter]) => ({ key, filter }))] }, '/query/counts');
+    expect(res.status).toBe(200);
+    const { counts } = await res.json() as { counts: Record<string, number> };
+    expect(counts.total).toBe(6);
+    expect(counts.reported).toBe(1);
+    expect(counts.signedIn).toBe(1);
+    const list = async (filter?: unknown) => {
+      const page = await partner.post({ ...query, pageSize: 200, ...(filter ? { filter } : {}) });
+      expect(page.status).toBe(200);
+      return (await page.json() as { pagination: { total: number } }).pagination.total;
+    };
+    expect(await list()).toBe(counts.total);
+    for (const [key, filter] of Object.entries(filters)) expect(await list(filter), key).toBe(counts[key]);
   });
 
   runDb('a group named only in a count\'s filter is checked as the list checks it: unknown is the 404', async () => {

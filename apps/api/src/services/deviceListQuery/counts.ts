@@ -14,8 +14,11 @@
  *      class's matching rows with one `count(*) FILTER (WHERE …)` per count,
  *      summed over the classes.
  * No row and no projection value is read. Every 400 and 403 is raised before
- * the first statement. Each read runs under the list's request deadline
- * (`boundedRead`).
+ * the first statement, but a value Postgres itself refuses while reading
+ * (SQLSTATE class 22) is the list's 400 at `filter`, whichever filter held it.
+ * Each read runs under the list's request deadline (`boundedRead`): each count
+ * is held to the list filter's bounds on its own, so a request of 8 heavy
+ * counts can meet LIST_QUERY_TIMEOUT where one list read would not.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import type { DeviceListCounts, DeviceListCountRequest, DeviceListQueryInput, DeviceRowClass } from '@breeze/shared';

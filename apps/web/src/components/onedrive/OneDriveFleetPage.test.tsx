@@ -304,7 +304,7 @@ describe('OneDriveFleetPage on the shared device list', () => {
   it("switching organization clears the last organization's tiles until the new ones load", async () => {
     let answer: (r: Response) => void = () => {};
     serveDeviceList(fetchMock, () => ({ rows: ROWS(), total: 4 }), (url) => {
-      if (!url === TILES_URL) return json({ data: [] });
+      if (url !== TILES_URL) return json({ data: [] });
       if (useOrgStore.getState().currentOrgId === 'org-b') return new Promise<Response>((resolve) => { answer = resolve; });
       return json({ counts: STATS, evaluatedAt: REPORTED_AT });
     });
