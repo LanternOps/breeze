@@ -733,7 +733,6 @@
   },
   "vendorUpdates": {
     "description": "L’outil de mise à jour de chaque fabricant, maintenu en exécution selon une planification par une politique de configuration. Les appareils qu’aucune politique de ce type ne couvre s’affichent comme Non géré.",
-    "loadError": "Impossible de charger les mises à jour des fabricants.",
     "retry": "Réessayer",
     "empty": "Aucun appareil ne correspond à ce filtre.",
     "state": {
@@ -755,12 +754,13 @@
     "never": "Jamais",
     "scheduleNotHandedBack": "Breeze n’a pas pu rendre la planification de l’outil du fabricant",
     "pendingRefreshHint": "Breeze n'a pas encore déterminé la stratégie de mises à jour du fabricant de cet appareil. Son état s'affiche une fois l'actualisation terminée.",
-    "pendingNotice_one": "{{count}} appareil est encore en cours d’évaluation et s'affiche comme tel jusqu'à la fin.",
-    "pendingNotice_other": "{{count}} appareils sont encore en cours d’évaluation et s'affichent comme tels jusqu'à la fin.",
+    "pendingNotice_one": "{{count}} appareil est encore en cours d’évaluation et s'affiche comme tel jusqu'à la fin. Cliquez sur Actualiser pour voir le reste une fois terminé.",
+    "pendingNotice_other": "{{count}} appareils sont encore en cours d’évaluation et s'affichent comme tels jusqu'à la fin. Cliquez sur Actualiser pour voir le reste une fois terminé.",
     "refresh": "Actualiser",
     "actions": {
       "view": "Voir les mises à jour des fabricants"
     },
-    "pickOrganizationToRefresh": "Sélectionnez une organisation pour déterminer la stratégie de mises à jour des fabricants des appareils affichés En cours d’évaluation."
+    "pickOrganizationToRefresh": "Sélectionnez une organisation pour déterminer la stratégie de mises à jour des fabricants des appareils affichés En cours d’évaluation.",
+    "refreshError": "Impossible d’actualiser les états des mises à jour des fabricants. Les décomptes ne sont pas disponibles."
   }
 }

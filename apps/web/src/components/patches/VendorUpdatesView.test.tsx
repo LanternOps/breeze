@@ -325,7 +325,10 @@ describe('VendorUpdatesView refresh trigger', () => {
     const server = serve({ fleet: () => json(answer) });
     render(<VendorUpdatesView />);
     await table();
-    expect(await screen.findByTestId('vendor-updates-pending-notice')).toHaveTextContent('700');
+    const notice = await screen.findByTestId('vendor-updates-pending-notice');
+    expect(notice).toHaveTextContent('700');
+    // No polling: the notice says how to see the rest.
+    expect(notice).toHaveTextContent('Press Refresh');
 
     answer = fleetBody();
     fireEvent.click(screen.getByTestId('vendor-updates-refresh'));
@@ -334,16 +337,49 @@ describe('VendorUpdatesView refresh trigger', () => {
     await waitFor(() => expect(screen.queryByTestId('vendor-updates-pending-notice')).toBeNull());
   });
 
-  it('a failed refresh says so and can be retried; the list still shows', async () => {
-    let fail = true;
-    const server = serve({ fleet: () => (fail ? json({ error: 'x' }, 500) : json(fleetBody())) });
+  describe.each([
+    ['a 500', () => json({ error: 'x' }, 500)],
+    ['a 403', () => json({ error: 'Forbidden' }, 403)],
+    ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ] as const)('a failed refresh (%s)', (_name, failure) => {
+    it('says the states could not be refreshed and the counts are unavailable, keeps the rows, drops the counts, and Retry restores them', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      let fail = false;
+      const server = serve({ fleet: () => (fail ? failure() : json(fleetBody())) });
+      render(<VendorUpdatesView />);
+      await table();
+      // An earlier refresh in this organization succeeded: its counts are on the chips.
+      expect(await screen.findByRole('button', { name: 'Overdue (3)' })).toBeInTheDocument();
+
+      fail = true;
+      fireEvent.click(screen.getByTestId('vendor-updates-refresh'));
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Could not refresh vendor update states. The counts are unavailable.');
+      expect(alert).not.toHaveTextContent('Could not load vendor updates.');
+      // The rows are still there.
+      expect(screen.getAllByText('host-1').length).toBeGreaterThan(0);
+      // No count beside the alert, not even the earlier one.
+      expect(screen.getByRole('button', { name: 'Overdue' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Overdue (3)' })).toBeNull();
+
+      fail = false;
+      fireEvent.click(screen.getByTestId('vendor-updates-retry'));
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+      expect(await screen.findByRole('button', { name: 'Overdue (3)' })).toBeInTheDocument();
+      expect(fleetCalls(server)).toHaveLength(3);
+      expect(error).toHaveBeenCalled();
+      error.mockRestore();
+    });
+  });
+
+  it('a first refresh that fails shows the same message and no counts', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    serve({ fleet: () => json({ error: 'x' }, 500) });
     render(<VendorUpdatesView />);
     await table();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load vendor updates.');
-    fail = false;
-    fireEvent.click(screen.getByTestId('vendor-updates-retry'));
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-    expect(fleetCalls(server)).toHaveLength(2);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The counts are unavailable.');
+    expect(screen.getByRole('button', { name: 'Overdue' })).toBeInTheDocument();
+    error.mockRestore();
   });
 
   it('asks again for the organization the switcher moves to, and drops the old counts', async () => {
@@ -415,6 +451,19 @@ describe('VendorUpdatesView filters', () => {
     await table();
     fireEvent.click(await screen.findByRole('button', { name: 'Failing (2)' }));
     await waitFor(() => expect(hashFilter()).not.toBeNull());
+    expect(await screen.findByRole('button', { name: 'Overdue (3)' })).toBeInTheDocument();
+  });
+
+  it('a saved sort and page size do not narrow the list: the counts stay, the query is what the URL says', async () => {
+    window.localStorage.setItem(
+      'breeze.list.u1.patches.vendor-updates',
+      JSON.stringify({ columns: [], pageSize: 25, sort: { key: 'oemUpdate.lastSuccessAt', dir: 'desc' } }),
+    );
+    const server = serve();
+    render(<VendorUpdatesView />);
+    await table();
+    expect(server.queries[0]).toMatchObject({ class: 'agent', pageSize: 25, sort: { key: 'oemUpdate.lastSuccessAt', dir: 'desc' } });
+    expect(server.queries[0].filter).toBeUndefined();
     expect(await screen.findByRole('button', { name: 'Overdue (3)' })).toBeInTheDocument();
   });
 

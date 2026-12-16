@@ -733,7 +733,6 @@
   },
   "vendorUpdates": {
     "description": "Each maker's own update tool, kept running on a schedule by a configuration policy. Devices no such policy reaches show as Not managed.",
-    "loadError": "Could not load vendor updates.",
     "retry": "Try again",
     "empty": "No devices match this filter.",
     "state": {
@@ -755,12 +754,13 @@
     "never": "Never",
     "scheduleNotHandedBack": "Breeze could not hand the vendor tool's schedule back",
     "pendingRefreshHint": "Breeze has not worked out this device's vendor update policy yet. It shows its state once the refresh finishes.",
-    "pendingNotice_one": "{{count}} device is still being evaluated and shows as Being evaluated until that finishes.",
-    "pendingNotice_other": "{{count}} devices are still being evaluated and show as Being evaluated until that finishes.",
+    "pendingNotice_one": "{{count}} device is still being evaluated and shows as Being evaluated until that finishes. Press Refresh to see the rest once it has.",
+    "pendingNotice_other": "{{count}} devices are still being evaluated and show as Being evaluated until that finishes. Press Refresh to see the rest once it has.",
     "refresh": "Refresh",
     "actions": {
       "view": "View vendor updates"
     },
-    "pickOrganizationToRefresh": "Select an organization to work out the vendor update policy of devices shown as Being evaluated."
+    "pickOrganizationToRefresh": "Select an organization to work out the vendor update policy of devices shown as Being evaluated.",
+    "refreshError": "Could not refresh vendor update states. The counts are unavailable."
   }
 }

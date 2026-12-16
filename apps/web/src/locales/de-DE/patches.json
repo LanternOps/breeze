@@ -733,7 +733,6 @@
   },
   "vendorUpdates": {
     "description": "Das Update-Tool des jeweiligen Herstellers, per Konfigurationsrichtlinie nach Zeitplan am Laufen gehalten. Geräte, die keine solche Richtlinie erreicht, erscheinen als „Nicht verwaltet“.",
-    "loadError": "Hersteller-Updates konnten nicht geladen werden.",
     "retry": "Erneut versuchen",
     "empty": "Kein Gerät entspricht diesem Filter.",
     "state": {
@@ -755,12 +754,13 @@
     "never": "Nie",
     "scheduleNotHandedBack": "Breeze konnte den Zeitplan des Hersteller-Tools nicht zurückgeben",
     "pendingRefreshHint": "Breeze hat die Hersteller-Update-Richtlinie dieses Geräts noch nicht ermittelt. Der Status erscheint, sobald die Aktualisierung abgeschlossen ist.",
-    "pendingNotice_one": "{{count}} Gerät wird noch ausgewertet und erscheint bis dahin als „Wird ausgewertet“.",
-    "pendingNotice_other": "{{count}} Geräte werden noch ausgewertet und erscheinen bis dahin als „Wird ausgewertet“.",
+    "pendingNotice_one": "{{count}} Gerät wird noch ausgewertet und erscheint bis dahin als „Wird ausgewertet“. Klicken Sie danach auf „Aktualisieren“, um den Rest zu sehen.",
+    "pendingNotice_other": "{{count}} Geräte werden noch ausgewertet und erscheinen bis dahin als „Wird ausgewertet“. Klicken Sie danach auf „Aktualisieren“, um den Rest zu sehen.",
     "refresh": "Aktualisieren",
     "actions": {
       "view": "Hersteller-Updates anzeigen"
     },
-    "pickOrganizationToRefresh": "Wählen Sie eine Organisation aus, um die Hersteller-Update-Richtlinie der Geräte mit „Wird ausgewertet“ zu ermitteln."
+    "pickOrganizationToRefresh": "Wählen Sie eine Organisation aus, um die Hersteller-Update-Richtlinie der Geräte mit „Wird ausgewertet“ zu ermitteln.",
+    "refreshError": "Die Hersteller-Update-Status konnten nicht aktualisiert werden. Die Anzahlen sind nicht verfügbar."
   }
 }

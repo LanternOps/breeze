@@ -733,7 +733,6 @@
   },
   "vendorUpdates": {
     "description": "Her üreticinin kendi güncelleme aracı, bir Yapılandırma Politikası ile zamanlanmış şekilde çalışır durumda tutulur. Böyle bir politikanın ulaşmadığı cihazlar Yönetilmiyor olarak görünür.",
-    "loadError": "Üretici güncellemeleri yüklenemedi.",
     "retry": "Tekrar dene",
     "empty": "Bu filtreyle eşleşen cihaz yok.",
     "state": {
@@ -755,12 +754,13 @@
     "never": "Hiçbir zaman",
     "scheduleNotHandedBack": "Breeze üretici aracının zamanlamasını geri veremedi",
     "pendingRefreshHint": "Breeze bu cihazın üretici güncelleme politikasını henüz belirlemedi. Durumu yenileme bittiğinde görünür.",
-    "pendingNotice_one": "{{count}} cihaz hâlâ değerlendiriliyor ve bitene kadar Değerlendiriliyor olarak görünür.",
-    "pendingNotice_other": "{{count}} cihaz hâlâ değerlendiriliyor ve bitene kadar Değerlendiriliyor olarak görünür.",
+    "pendingNotice_one": "{{count}} cihaz hâlâ değerlendiriliyor ve bitene kadar Değerlendiriliyor olarak görünür. Bittiğinde geri kalanını görmek için Yenile’ye basın.",
+    "pendingNotice_other": "{{count}} cihaz hâlâ değerlendiriliyor ve bitene kadar Değerlendiriliyor olarak görünür. Bittiğinde geri kalanını görmek için Yenile’ye basın.",
     "refresh": "Yenile",
     "actions": {
       "view": "Üretici güncellemelerini görüntüle"
     },
-    "pickOrganizationToRefresh": "Değerlendiriliyor olarak görünen cihazların üretici güncelleme politikasını belirlemek için bir kuruluş seçin."
+    "pickOrganizationToRefresh": "Değerlendiriliyor olarak görünen cihazların üretici güncelleme politikasını belirlemek için bir kuruluş seçin.",
+    "refreshError": "Üretici güncelleme durumları yenilenemedi. Sayılar kullanılamıyor."
   }
 }

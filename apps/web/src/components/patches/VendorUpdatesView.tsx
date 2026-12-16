@@ -141,6 +141,9 @@ export default function VendorUpdatesView() {
     } catch (error) {
       if (seq !== triggerSeq.current) return;
       console.error('[VendorUpdatesView] refresh failed', error);
+      // Counts from an earlier answer must not stand beside a failed refresh.
+      setFleet(null);
+      setStillPending(0);
       setTriggerFailed(true);
     } finally {
       if (seq === triggerSeq.current) setRefreshing(false);
@@ -210,7 +213,7 @@ export default function VendorUpdatesView() {
 
       {triggerFailed && (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
-          <span>{t('vendorUpdates.loadError')}</span>
+          <span>{t('vendorUpdates.refreshError')}</span>
           <button
             type="button"
             data-testid="vendor-updates-retry"
