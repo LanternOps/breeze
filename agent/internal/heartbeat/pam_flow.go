@@ -181,7 +181,7 @@ func (h *Heartbeat) RunPamFlow(ctx context.Context, ev etwlua.Event, outcome etw
 		if ask == nil {
 			ask = h.sessionBroker.RequestPamApproval
 		}
-		dialog, dialogErr = ask(session, outcome.RequestID, buildPamRequestDialog(ev), pamDialogTimeout)
+		dialog, dialogErr = ask(session, outcome.RequestID, buildPamRequestDialog(ev, outcome.Status == etwlua.ElevationAutoApproved), pamDialogTimeout)
 		if dialogErr != nil {
 			log.Warn("pam: dialog round-trip error; treating as deny", "elevationRequestId", outcome.RequestID, "error", dialogErr.Error())
 			// Keep dialogErr: pamWithdrawReason tells a timeout from a failure.
@@ -641,13 +641,14 @@ func (h *Heartbeat) releasePamDismissalGate(requestID, why string, attempt int) 
 
 // buildPamRequestDialog maps a detected ETW event onto the dialog payload.
 // Reason/IntentSummary are left empty (AI intent summary is Phase 2).
-func buildPamRequestDialog(ev etwlua.Event) ipc.PamRequestDialog {
+func buildPamRequestDialog(ev etwlua.Event, autoApproved bool) ipc.PamRequestDialog {
 	return ipc.PamRequestDialog{
-		ExePath:     ev.TargetExecutablePath,
-		Signer:      ev.TargetExecutableSigner,
-		Hash:        ev.TargetExecutableHash,
-		SubjectUser: ev.SubjectUsername,
-		CommandLine: ev.CommandLine,
+		AutoApproved: autoApproved,
+		ExePath:      ev.TargetExecutablePath,
+		Signer:       ev.TargetExecutableSigner,
+		Hash:         ev.TargetExecutableHash,
+		SubjectUser:  ev.SubjectUsername,
+		CommandLine:  ev.CommandLine,
 		// TimeoutSeconds is informational only today: the authoritative
 		// round-trip timeout is enforced broker-side via the pamDialogTimeout
 		// arg to RequestPamApproval, and the user-helper MessageBox does not
