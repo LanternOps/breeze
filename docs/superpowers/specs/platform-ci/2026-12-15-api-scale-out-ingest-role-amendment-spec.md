@@ -1,6 +1,6 @@
 ---
 title: API scale-out to 10,000 agents — W2–W5 as the baseline, an agent-ingest role as a contingency (amendment)
-status: draft, awaiting owner review
+status: approved by the owner 2026-12-16 (decisions below)
 date: 2026-12-15
 tracking_issue: LanternOps/breeze#13656
 amends: docs/superpowers/specs/platform-ci/2026-10-07-horizontal-api-scaling-design.md
@@ -20,6 +20,16 @@ Labels: **[F]** field data posted on #13031. **[L]** perf lab measurement. **[C]
 `09c55789de`, with the claims of the second review re-read at `c72852681f`. **[I]** inferred, with
 the arithmetic shown. Code paths are relative to `apps/api/src/` unless they start with another
 top-level directory.
+
+**Owner decisions, 2026-12-16.**
+
+- **Direction B (D3):** several full API containers are the baseline for scale-out to 10,000 agents.
+- **W2a first**, in parallel with profile P1.
+- **The ingest role is a contingency only**, built only if the §10 decision rule selects it.
+- **Connection pooler timing unchanged (D6):** at 5,000 agents (M2), as approved, or earlier if the
+  budget rule fails.
+- The "needs measurement" items (D7 and §10) stay as lab gates in the plan:
+  `docs/superpowers/plans/platform-ci/2026-12-16-api-scale-out-plan.md`.
 
 ## 1. Problem
 
