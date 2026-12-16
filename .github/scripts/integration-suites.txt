@@ -201,6 +201,7 @@ suite device sources apps/api/src/routes/patches/index.ts
 suite device sources apps/api/src/services/agentCredentialUse.ts
 suite device sources apps/api/src/services/agentOwnDeviceRow.ts
 suite device sources apps/api/src/services/agentPresence.ts
+suite device sources apps/api/src/services/agentRouting.ts
 suite device sources apps/api/src/services/aiAgents/alertVerdictSubscriber.ts
 suite device sources apps/api/src/services/aiAgents/runService.ts
 suite device sources apps/api/src/services/aiAgents/skipVisibility.ts

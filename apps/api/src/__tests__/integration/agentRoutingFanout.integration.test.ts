@@ -10,7 +10,7 @@
  * Redis. The pattern is the two-graph one of
  * agentCommandRelayShards.integration.test.ts, extended to three.
  *
- * One limit of the harness shapes every case: a lazy `import('../routes/agentWs')`
+ * One limit of the harness shapes every case: a lazy import of routes/agentWs.ts
  * resolves to the NEWEST module graph's socket map, whichever graph runs it
  * (see wispOneShotDelivery.integration.test.ts). So the disconnect is always
  * issued from C, the newest graph, whose local close then reaches its own map;
@@ -26,7 +26,7 @@
 import './setup';
 
 import { randomUUID } from 'crypto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi, type Mock } from 'vitest';
 
 import * as redisA from '../../services/redis';
 import * as presenceA from '../../services/agentPresence';
@@ -67,10 +67,16 @@ async function loadInstance(): Promise<Instance> {
   return { id: identity.INSTANCE_ID, redis, presence, relay, evict, routing, ws, db };
 }
 
-type FakeSocket = { readyState: number; send: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> };
+type FakeSocket = {
+  readyState: number;
+  send: Mock<(data: string) => void>;
+  close: Mock<(code?: number, reason?: string) => void>;
+};
 
 function installSocket(instance: Instance, agentId: string): FakeSocket {
-  const socket: FakeSocket = { readyState: 1, send: vi.fn(), close: vi.fn() };
+  const socket: FakeSocket = {
+    readyState: 1, send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>(),
+  };
   instance.ws.__installAgentSocketForTest(agentId, socket);
   return socket;
 }
