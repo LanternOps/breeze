@@ -128,6 +128,8 @@ type Descriptor struct {
 	// StorageIdentity names the destination the way the credential-based
 	// S3 provider does (s3|<endpoint>|<region>|<bucket>); optional.
 	StorageIdentity string `json:"storageIdentity,omitempty"`
+	// Decode limits only when the seed command opts in.
+	Limits json.RawMessage `json:"limits,omitempty"`
 
 	baseURL   *url.URL
 	expiresAt time.Time

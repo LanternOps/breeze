@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { AlertTriangle, CheckCircle2, Cloud, ShieldCheck } from 'lucide-react';
@@ -6,11 +6,11 @@ import { AlertTriangle, CheckCircle2, Cloud, ShieldCheck } from 'lucide-react';
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { formatNumber } from '@/lib/utils';
 import { useOrgStore } from '../../stores/orgStore';
-import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
+import { loadDeviceListCounts, type DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import { DeviceListView } from '../devices/list/DeviceListView';
 import AccessDenied from '../shared/AccessDenied';
 import SecurityStatCard from '../security/SecurityStatCard';
-import { useListAccessDenied, useSecuritySummary } from '../security/securityDeviceList';
+import { useListAccessDenied, useSummaryRead } from '../security/securityDeviceList';
 import {
   ONEDRIVE_DEFAULT_COLUMNS,
   ONEDRIVE_INCLUDE,
@@ -19,37 +19,40 @@ import {
   onedriveFilterFields,
   onedrivePreset,
   onedriveQuickFilters,
+  onedriveTilesRequest,
+  type OneDriveTileKey,
 } from './onedriveDeviceList';
 
-type Stats = { total: number; signedIn: number; kfmProtected: number; withDrift: number };
+type Stats = Record<OneDriveTileKey, number>;
 
-/** The page's endpoint; its `stats` count every device with a reported state in the switcher's scope. */
-const STATS_PATH = '/onedrive/state';
 const LIST_TEST_ID = 'onedrive-list';
-
-function parseStats(body: unknown): Stats | null {
-  const stats = (body as { stats?: Partial<Stats> } | null)?.stats;
-  if (!stats) return null;
-  const { total, signedIn, kfmProtected, withDrift } = stats;
-  return [total, signedIn, kfmProtected, withDrift].every((n) => typeof n === 'number')
-    ? (stats as Stats)
-    : null;
-}
 
 /**
  * The OneDrive page: four tiles over the shared device list, one row per
  * device that reported a OneDrive state (`onedrive` projection, locked preset
- * `onedrive.reported equals true`). The tiles count the whole scope; the
- * list's filters do not narrow them. The page offers no device action.
+ * `onedrive.reported equals true`). The tiles count the list's own devices for
+ * the switcher's scope (`POST /devices/query/counts`, the list's query): the
+ * total is the list's total, and each other tile is the list's total under its
+ * quick filter. The list's own filters and search do not narrow them. The page
+ * offers no device action.
  */
 export function OneDriveFleetPage() {
   const { t } = useTranslation('common');
-  const { summary, errorKind, error, reload } = useSecuritySummary(STATS_PATH, parseStats, 'OneDriveFleetPage');
   const [listDenied, setListDenied] = useListAccessDenied();
   const currentOrgId = useOrgStore((state) => state.currentOrgId);
   const context = useMemo<DeviceListContext>(
     () => (currentOrgId ? { scope: 'org', orgId: currentOrgId } : { scope: 'all' }),
     [currentOrgId],
+  );
+  const tilesRequest = useMemo(() => onedriveTilesRequest(context, t), [context, t]);
+  const readTiles = useCallback(
+    async (signal: AbortSignal) => (await loadDeviceListCounts(tilesRequest, signal)) as Stats,
+    [tilesRequest],
+  );
+  const { summary, errorKind, error, reload } = useSummaryRead<Stats>(
+    `onedrive-tiles|${currentOrgId ?? ''}`,
+    readTiles,
+    'OneDriveFleetPage',
   );
 
   const preset = useMemo(() => onedrivePreset(t), [t]);
@@ -89,7 +92,7 @@ export function OneDriveFleetPage() {
           label={t('common:longTail.onedrive.filters.kfmProtected')}
           testId="onedrive-stat-kfm"
           value={stat(summary?.kfmProtected)}
-          // Every reporting device is the denominator, as the server counts it (#2336).
+          // Every listed device is the denominator; a device whose folders are unknown is not protected (#2336).
           variant={summary ? (summary.kfmProtected < summary.total ? 'warning' : 'success') : 'default'}
           detail={ofReporting}
         />

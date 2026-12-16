@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
-  addMock, getRepeatableJobsMock, removeRepeatableByKeyMock,
+  addMock, upsertMock, getRepeatableJobsMock, removeRepeatableByKeyMock,
   selectMock, deleteMock, unlinkMock, readdirMock, statMock,
   withSystemDbAccessContextMock, capturedWorkerProcessor,
 } = vi.hoisted(() => ({
   addMock: vi.fn(),
+  upsertMock: vi.fn(),
   getRepeatableJobsMock: vi.fn(async () => []),
   removeRepeatableByKeyMock: vi.fn(),
   selectMock: vi.fn(),
@@ -20,6 +21,7 @@ const {
 vi.mock('bullmq', () => ({
   Queue: class {
     constructor(public name: string) {}
+    upsertJobScheduler = (...args: unknown[]) => upsertMock(...(args as []));
     add = (...args: unknown[]) => addMock(...(args as []));
     getRepeatableJobs = () => getRepeatableJobsMock();
     removeRepeatableByKey = (...args: unknown[]) => removeRepeatableByKeyMock(...(args as []));
@@ -102,20 +104,17 @@ describe('softwareUploadSessionCleanup', () => {
 
   it('registers an hourly repeatable job with a fixed jobId', async () => {
     await initializeSoftwareUploadSessionCleanupWorker();
-    expect(addMock).toHaveBeenCalledWith(
-      __testOnly.JOB_NAME,
-      {},
-      expect.objectContaining({
-        jobId: __testOnly.REPEAT_JOB_ID,
-        repeat: { pattern: __testOnly.HOURLY_CRON },
-      }),
+    expect(upsertMock).toHaveBeenCalledWith(
+      __testOnly.REPEAT_JOB_ID,
+      { pattern: __testOnly.HOURLY_CRON },
+      expect.objectContaining({ name: __testOnly.JOB_NAME }),
     );
   });
 
   it('skips scheduling when disabled via env', async () => {
     process.env.SOFTWARE_UPLOAD_SESSION_CLEANUP_ENABLED = 'false';
     await initializeSoftwareUploadSessionCleanupWorker();
-    expect(addMock).not.toHaveBeenCalled();
+    expect(upsertMock).not.toHaveBeenCalled();
   });
 
   it('deletes the stale rows (conditionally) then unlinks each returned temp file, at system scope', async () => {

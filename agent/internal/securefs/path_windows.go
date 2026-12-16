@@ -1381,3 +1381,24 @@ func applyDirSecurity(base, relative string, sec SecurityApplier) error {
 	defer chain.close()
 	return sec.Apply(uintptr(chain.leaf()))
 }
+
+func openRegularAt(base *os.File, name string, writable bool) (*os.File, error) {
+	access := uint32(windows.GENERIC_READ)
+	if writable {
+		access |= windows.GENERIC_WRITE
+	}
+	h, err := openRelativeComponent(windows.Handle(base.Fd()), name, access, shareFile, windows.FILE_OPEN, ntFileOptions, nil)
+	if err != nil {
+		return nil, err
+	}
+	var info windows.ByHandleFileInformation
+	err = windows.GetFileInformationByHandle(h, &info)
+	if err == nil && info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		err = fmt.Errorf("%q is a reparse point", name)
+	}
+	if err != nil {
+		_ = windows.CloseHandle(h)
+		return nil, err
+	}
+	return os.NewFile(uintptr(h), filepath.Join(base.Name(), name)), nil
+}

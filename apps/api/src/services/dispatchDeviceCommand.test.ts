@@ -37,9 +37,8 @@ vi.mock('./unassignedPool/deliveryEligibility', async () => ({
   isParkedDevice: vi.fn(async (_reader: unknown, deviceId: string) => parkedDeviceIds.has(deviceId)),
 }));
 
-// #13202 — the restart decision's inputs. The shipped minimum agent version is
-// null (no release carries the suspend yet); cases that need a supported agent
-// set one here.
+// #13202 — the restart decision's inputs. The minimum agent version is null
+// here (the decision is off); cases that need a supported agent set one.
 const { resolvePolicyMock, writeAuditMock, bitlockerMin } = vi.hoisted(() => ({
   resolvePolicyMock: vi.fn(),
   writeAuditMock: vi.fn(),

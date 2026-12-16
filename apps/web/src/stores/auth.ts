@@ -1627,10 +1627,11 @@ export interface FetchWithAuthOptions extends RequestInit {
   skipUnauthorizedRetry?: boolean;
   /**
    * Skip the automatic `?orgId=` injection below. Opt-in, for the rare
-   * partner-scope read that is deliberately CROSS-ORG: the API treats an absent
-   * orgId as "all accessible orgs" (e.g. `/fleet/findings`), so injecting the
-   * switcher's active org silently narrows an "All organizations" query to one
-   * org. Callers that set this own their org scoping entirely.
+   * partner-scope read that is deliberately CROSS-ORG whatever the switcher
+   * says: the API treats an absent orgId as "all accessible orgs", so injecting
+   * the switcher's active org would narrow it to one org. Callers that set this
+   * own their org scoping entirely. A list that should follow the switcher
+   * needs no option: the ambient org is already null on "All organizations".
    */
   skipOrgIdInjection?: boolean;
   /**

@@ -169,7 +169,27 @@ describe('GET /encryption', () => {
     expect(byName['win-empty-volumes'].encryptionMethod).toBe('bitlocker');
     expect(byName['win-empty-volumes'].volumes[0].method).toBe('BitLocker');
 
-    expect(json.summary.methodCounts).toEqual({ bitlocker: 2, filevault: 0, luks: 0, none: 1, unknown: 1 });
+    expect(json.summary.methodCounts).toEqual({ bitlocker: 2, filevault: 0, luks: 0, zfs: 0, none: 1, unknown: 1 });
+  });
+
+  // #13852: a Linux agent reports natively encrypted ZFS datasets as `zfs`.
+  it('counts a natively encrypted ZFS device under zfs', async () => {
+    listStatusRowsMock.mockResolvedValue([
+      statusRow({
+        deviceId: DEV_ESCROWED, deviceName: 'linux-zfs', os: 'linux',
+        encryptionDetails: { source: 'lsblk', volumes: [{ mount: '/', method: 'zfs', protected: true, status: 'available' }] },
+      }),
+      statusRow({
+        deviceId: DEV_BARE, deviceName: 'linux-luks', os: 'linux',
+        encryptionDetails: { source: 'lsblk', volumes: [{ mount: '/', method: 'luks', protected: true }] },
+      }),
+    ]);
+    mockEscrowRows([]);
+    const res = await buildApp().request('/encryption');
+    const json = await res.json();
+    const byName = Object.fromEntries(json.data.map((d: any) => [d.deviceName, d]));
+    expect(byName['linux-zfs'].encryptionMethod).toBe('zfs');
+    expect(json.summary.methodCounts).toEqual({ bitlocker: 0, filevault: 0, luks: 1, zfs: 1, none: 0, unknown: 0 });
   });
 });
 
