@@ -38,12 +38,6 @@ interface FleetCounts {
   counts: Record<OemDisplayState, number>;
 }
 
-/** The counts the list's filter calls for, from the hash it starts from (a link adopted). */
-function initialCountsView(): FleetCountsView {
-  if (typeof window === 'undefined') return { apply: true, lane: null };
-  const hash = window.location.hash;
-  return fleetCountsView(adoptVendorUpdatesLink(hash) ?? hash);
-}
 
 /** The counts of `GET /oem-updates/fleet`, or null when the answer has none. */
 function parseCounts(body: unknown): Record<OemDisplayState, number> | null {
@@ -79,6 +73,12 @@ export default function VendorUpdatesView() {
     [currentOrgId],
   );
 
+  // Which counts the list's filter calls for (`fleetCountsView`); the refresh asks for `countsLane`.
+  const [countsView, setCountsView] = useState<FleetCountsView>({ apply: true, lane: null });
+  const countsLane = countsView.lane;
+  // The lane the next trigger is for, as the link adoption or `handleRowsLoaded` last decided it.
+  const nextLane = useRef(countsLane);
+
   // A `#vendor-updates&state=…&lane=…` link becomes the list's own filter before
   // the list reads the URL, and again when one is followed while the tab is open
   // (the list then starts over from the URL).
@@ -91,6 +91,10 @@ export default function VendorUpdatesView() {
       return true;
     };
     adopt();
+    // The counts the list's starting filter calls for: the first refresh asks for its lane.
+    const view = fleetCountsView(window.location.hash);
+    nextLane.current = view.lane;
+    setCountsView(view);
     setLinkKey(1);
     const onHashChange = () => {
       if (adopt()) setLinkKey((key) => key + 1);
@@ -105,10 +109,6 @@ export default function VendorUpdatesView() {
   const [triggerFailed, setTriggerFailed] = useState(false);
   // The route needs one organization (a system caller with none picked): nothing computed.
   const [needsOrg, setNeedsOrg] = useState(false);
-  const [countsView, setCountsView] = useState<FleetCountsView>(initialCountsView);
-  const countsLane = countsView.lane;
-  // The lane the next trigger is for, as `handleRowsLoaded` last decided it.
-  const nextLane = useRef(countsLane);
   const [refreshing, setRefreshing] = useState(true);
   const [listKey, setListKey] = useState(0);
   const triggerSeq = useRef(0);
@@ -169,10 +169,13 @@ export default function VendorUpdatesView() {
     }
   }, [currentOrgId, countsLane, reread]);
 
+  // Not before the link is adopted (`linkKey`): the first refresh is for the list's starting lane.
+  const listReady = linkKey > 0;
   useEffect(() => {
+    if (!listReady) return;
     void runTrigger(false);
     return () => { triggerSeq.current += 1; };
-  }, [runTrigger]);
+  }, [runTrigger, listReady]);
 
   // Every row the list has shown, by row id: what a row action acts on.
   const seenRows = useRef(new Map<string, DeviceRow>());
