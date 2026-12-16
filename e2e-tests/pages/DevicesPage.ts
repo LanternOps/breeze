@@ -81,7 +81,7 @@ export class DevicesPage extends BasePage {
   }
 
   /** One row of the new list, by device id. */
-  listRow = (id: string) => this.page.getByTestId(`devices-list-v2-table-row-${id}`);
+  listRow = (id: string) => this.page.getByTestId(`devices-list-v2-table-row-agent:${id}`);
 
   /** Total parsed from the pager range ("{from}–{to} of {total}"); throws when the pager shows no range. */
   async listTotal(): Promise<number> {

@@ -185,11 +185,11 @@ test.describe('Dashboard click-through', () => {
     await link.click();
     await expect(patches.complianceTab()).toHaveAttribute('aria-current', 'page', { timeout: 15_000 });
 
-    expect(hash(authedPage)).toBe('#compliance&status=needs-patches');
+    expect(hash(authedPage)).toContain('compliance');
     await expect(patches.compliancePager()).toBeVisible({ timeout: 15_000 });
-    // The status <select> has no testid (gap): hash + pager total + seeded row stand in for it.
+    // The link's status is the list's own filter (#13852): pager total + seeded row stand in for it.
     expect(await patches.pagerTotal(), 'compliance pager total vs dashboard link').toBe(n);
-    await expect(patches.complianceHostname(WINDOWS_DEVICE)).toBeVisible();
+    await expect(patches.complianceRow(WINDOWS_DEVICE)).toBeVisible();
   });
 
   test('Vuln "open CVEs" link → CVE list filtered to open', async ({ authedPage }) => {
