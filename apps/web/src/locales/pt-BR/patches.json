@@ -733,13 +733,8 @@
   },
   "vendorUpdates": {
     "description": "A ferramenta de atualização de cada fabricante, mantida em execução com um agendamento por uma política de configuração. Os dispositivos que nenhuma política desse tipo alcança aparecem como Não gerenciado.",
-    "loadError": "Não foi possível carregar as atualizações do fabricante.",
     "retry": "Tentar novamente",
-    "pickOrganization": "Selecione uma organização para ver as atualizações do fabricante dela.",
-    "loading": "Carregando atualizações do fabricante",
     "empty": "Nenhum dispositivo corresponde a este filtro.",
-    "vendorFilter": "Fabricante",
-    "allVendors": "Todos os fabricantes",
     "state": {
       "upToDate": "Em dia",
       "overdue": "Atrasado",
@@ -747,12 +742,10 @@
       "notSupported": "Sem suporte",
       "notManaged": "Não gerenciado",
       "waitingForReboot": "Aguardando reinicialização",
-      "rebootOverdue": "Reinicialização atrasada"
+      "rebootOverdue": "Reinicialização atrasada",
+      "pendingRefresh": "Em avaliação"
     },
     "columns": {
-      "device": "Dispositivo",
-      "organization": "Organização",
-      "site": "Local",
       "vendor": "Fabricante",
       "state": "Status",
       "lastRun": "Última execução",
@@ -760,8 +753,14 @@
     },
     "never": "Nunca",
     "scheduleNotHandedBack": "O Breeze não conseguiu devolver o agendamento da ferramenta do fabricante",
-    "range": "{{from}}–{{to}} de {{total}}",
-    "previous": "Anterior",
-    "next": "Avançar"
+    "pendingRefreshHint": "O Breeze ainda não determinou a política de atualizações do fabricante deste dispositivo. O estado aparece quando a atualização terminar.",
+    "pendingNotice_one": "{{count}} dispositivo ainda está em avaliação e aparece como Em avaliação até terminar. Clique em Atualizar para ver o restante quando terminar.",
+    "pendingNotice_other": "{{count}} dispositivos ainda estão em avaliação e aparecem como Em avaliação até terminar. Clique em Atualizar para ver o restante quando terminar.",
+    "refresh": "Atualizar",
+    "actions": {
+      "view": "Ver atualizações do fabricante"
+    },
+    "pickOrganizationToRefresh": "Selecione uma organização para determinar a política de atualizações do fabricante dos dispositivos mostrados Em avaliação.",
+    "refreshError": "Não foi possível atualizar os estados das atualizações do fabricante. As contagens não estão disponíveis."
   }
 }
