@@ -360,7 +360,7 @@ func traceRun(t *testing.T, roots []string, mode string, budget int, pair *resul
 		if job == nil {
 			t.Fatal(err)
 		}
-		if mode == "many" && (job.ErrorCount != 500 || !strings.Contains(job.Warning, "(+495 more)")) {
+		if mode == "many" && (job.ErrorCount != streamManyFailures || !strings.Contains(job.Warning, fmt.Sprintf("(+%d more)", streamManyFailures-5))) {
 			t.Fatalf("failure count %d %s", job.ErrorCount, job.Warning)
 		}
 		if mode == "scan" && job.ErrorCount != 100000 {
@@ -490,7 +490,7 @@ func TestStreamWholeRun(t *testing.T) {
 	for _, mode := range []string{"legacy", "attested", "resume", "adopt"} {
 		check(mode, []string{one}, mode, 0, 1)
 	}
-	check("many", append(slices.Repeat([]string{bad}, 500), one), "many", 4096, 4)
+	check("many", append(slices.Repeat([]string{bad}, streamManyFailures), one), "many", 4096, 4)
 	check("all", slices.Repeat([]string{bad}, 9), "all", 4096, 1)
 	missing := make([]string, 100000)
 	for i := range missing {
