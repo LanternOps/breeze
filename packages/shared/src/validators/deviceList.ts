@@ -107,3 +107,26 @@ export const deviceListQuerySchema = z
   .strict();
 
 export type DeviceListQueryInput = z.infer<typeof deviceListQuerySchema>;
+
+/** The most counts one `POST /devices/query/counts` request reads. */
+export const MAX_LIST_COUNTS = 8;
+/** A count's key: a letter, then letters and digits. */
+export const LIST_COUNT_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9]{0,31}$/;
+
+/**
+ * `POST /devices/query/counts` (feature #13852): the list's query and the
+ * counts to read over it. Each count's filter is bounded as the list's own
+ * (`checkListFilterBounds`) and ANDed beside it, never nested in it.
+ */
+export const deviceListCountsSchema = z
+  .object({
+    query: deviceListQuerySchema,
+    counts: z
+      .array(z.object({ key: z.string().regex(LIST_COUNT_KEY_PATTERN, 'A count key is a letter, then letters and digits'), filter: filterField.optional() }).strict())
+      .min(1)
+      .max(MAX_LIST_COUNTS)
+      .refine((counts) => new Set(counts.map((count) => count.key)).size === counts.length, { message: 'Count keys must be unique' }),
+  })
+  .strict();
+
+export type DeviceListCountsInput = z.infer<typeof deviceListCountsSchema>;

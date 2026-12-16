@@ -62,6 +62,7 @@ import { bulkSiteRoutes } from './bulkSite';
 import { deviceQueryRoutes } from './query';
 import { deviceQueryTargetsRoutes } from './queryTargets';
 import { deviceQueryExportRoutes } from './queryExport';
+import { deviceQueryCountsRoutes } from './queryCounts';
 import { agentRollbackRoutes } from '../agentRollback';
 
 export const deviceRoutes = new Hono();
@@ -172,6 +173,8 @@ deviceRoutes.route('/', deviceQueryRoutes);
 deviceRoutes.route('/', deviceQueryTargetsRoutes);
 // POST /devices/query/export (#13852 W3a1): the device list as CSV, at most 10,000 rows.
 deviceRoutes.route('/', deviceQueryExportRoutes);
+// POST /devices/query/counts (#13852): counts over the list's matching set, for a page's tiles.
+deviceRoutes.route('/', deviceQueryCountsRoutes);
 
 // Mount core routes (/, /:id, PATCH /:id, DELETE /:id)
 // Topology site location W3 (#7887): PUT/DELETE /:id/site-assignment-confirmation ("Keep at <site>").

@@ -11,9 +11,11 @@ import {
   createDeviceListSource,
   DeviceListLoadError,
   deviceRowId,
+  loadDeviceListCounts,
   loadDevicePage,
   toDeviceListQuery,
 } from './deviceListClient';
+import { HttpError } from '@/lib/httpError';
 
 const state = (over: Partial<ListQueryState> = {}): ListQueryState => ({
   filter: null, search: '', sort: null, page: 1, pageSize: 50, ...over,
@@ -265,5 +267,39 @@ describe('createDeviceListSource / deviceRowId', () => {
 
   it('row id is the rowId', () => {
     expect(deviceRowId({ rowId: 'agent:abc' } as never)).toBe('agent:abc');
+  });
+});
+
+describe('loadDeviceListCounts', () => {
+  const request = {
+    query: { scope: { orgIds: ['org-a'] }, class: 'agent' as const, page: 1, pageSize: 25 as const },
+    counts: [{ key: 'total' }, { key: 'signedIn', filter: cond('onedrive.signedIn') }],
+  };
+  const respond = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+  beforeEach(() => fetchMock.mockReset());
+
+  it('posts the request with the scope in the body and returns each count by key', async () => {
+    fetchMock.mockResolvedValue(respond({ counts: { total: 3, signedIn: 1, extra: 9 }, evaluatedAt: 'x' }));
+    const signal = new AbortController().signal;
+    expect(await loadDeviceListCounts(request, signal)).toEqual({ total: 3, signedIn: 1 });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe('/devices/query/counts');
+    expect(init).toMatchObject({ method: 'POST', signal, skipOrgIdInjection: true });
+    expect(JSON.parse(init.body)).toEqual(request);
+  });
+
+  it('a refusal keeps its status: a 403 is an HttpError 403', async () => {
+    fetchMock.mockResolvedValue(respond({ error: 'Forbidden' }, 403));
+    const error = await loadDeviceListCounts(request, new AbortController().signal).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(HttpError);
+    expect((error as HttpError).status).toBe(403);
+  });
+
+  it('an answer missing a count, or with a count that is not a number, is a failure, never a 0', async () => {
+    for (const counts of [{ total: 3 }, { total: 3, signedIn: null }, { total: 3, signedIn: '1' }]) {
+      fetchMock.mockResolvedValue(respond({ counts }));
+      await expect(loadDeviceListCounts(request, new AbortController().signal), JSON.stringify(counts)).rejects.toThrow(/signedIn/);
+    }
   });
 });

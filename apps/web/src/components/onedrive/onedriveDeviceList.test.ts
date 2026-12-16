@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
 import { DEVICE_LIST_PROJECTION_SORT_KEYS } from '@breeze/shared';
-import { onedriveColumns, onedriveFilterFields, onedriveQuickFilters } from './onedriveDeviceList';
+import { onedriveColumns, onedriveFilterFields, onedriveQuickFilters, onedriveTilesRequest } from './onedriveDeviceList';
 
 const t = ((key: string) => key) as unknown as TFunction<'common'>;
 
@@ -38,5 +38,27 @@ describe('the OneDrive list asks only what the onedrive projection takes', () =>
     const keys = onedriveColumns(t).map((c) => c.sortKey).filter((k): k is string => !!k && k.startsWith('onedrive.'));
     expect(keys).toHaveLength(7);
     for (const key of keys) expect(DEVICE_LIST_PROJECTION_SORT_KEYS as readonly string[]).toContain(key);
+  });
+});
+
+describe('onedriveTilesRequest', () => {
+  it('counts the list\'s query for the scope: total, then each tile under its quick filter', () => {
+    const quick = new Map(onedriveQuickFilters(t).map((filter) => [filter.id, filter.condition]));
+    const request = onedriveTilesRequest({ scope: 'org', orgId: 'org-a' }, t);
+    expect(request.query).toEqual({
+      scope: { orgIds: ['org-a'] },
+      class: 'agent',
+      page: 1,
+      pageSize: 25,
+      include: [{ name: 'onedrive', args: {} }],
+      filter: { operator: 'AND', conditions: [{ field: 'onedrive.reported', operator: 'equals', value: true }] },
+    });
+    expect(request.counts).toEqual([
+      { key: 'total' },
+      { key: 'signedIn', filter: { operator: 'AND', conditions: [quick.get('signed-in')] } },
+      { key: 'kfmProtected', filter: { operator: 'AND', conditions: [quick.get('kfm-protected')] } },
+      { key: 'withDrift', filter: { operator: 'AND', conditions: [quick.get('has-drift')] } },
+    ]);
+    expect(onedriveTilesRequest({ scope: 'all' }, t).query.scope).toEqual({});
   });
 });
