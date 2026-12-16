@@ -613,7 +613,7 @@ async function storeSharedChunk(
     return c.json({ error: 'Failed to store chunk' }, 500);
   }
   // One file per chunk, so tiny chunks would exhaust inodes.
-  if (written < Math.min(MIN_CHUNK_SIZE, maxChunkBytes)) {
+  if (written === 0 || written < Math.min(MIN_CHUNK_SIZE, maxChunkBytes)) {
     await discard();
     return c.json(
       { error: written === 0 ? 'Chunk body is empty' : `Chunk is smaller than the minimum (${MIN_CHUNK_SIZE} bytes)` },

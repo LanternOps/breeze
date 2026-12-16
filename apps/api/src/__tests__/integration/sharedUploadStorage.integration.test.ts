@@ -568,6 +568,15 @@ describe('a lock holder that stalls past its lease (#14253)', () => {
     expect((await storedSizes(id)).filter((size) => size !== null)).toEqual([]);
     expect((await seeded.session(id))!.bytesReceived).toBe(0);
   });
+
+  runDb('an empty chunk after the last one is refused and the upload still completes', async () => {
+    const seeded = await seed();
+    const id = await seeded.create(A);
+    for (const offset of OFFSETS) expect((await seeded.put(A, id, offset)).status).toBe(200);
+    const empty = new ReadableStream<Uint8Array>({ start(controller) { controller.close(); } });
+    expect((await seeded.put(A, id, FILE.length, empty)).status).toBe(400);
+    await finishAndVerify(seeded, id, []);
+  });
 });
 
 describe('lock identity, stream errors and wait bounds (#14253)', () => {
