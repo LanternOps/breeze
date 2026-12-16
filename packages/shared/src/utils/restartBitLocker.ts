@@ -8,11 +8,10 @@ import { semverCompare } from './semverCompare';
 
 /**
  * First agent release that understands `suspendBitLocker` on a restart
- * (agent #13259). `null` until that release exists: the maintainers set it
- * then, as a one-line change (#13202). While it is null, no agent is sent the
- * key, so the policy switch has no effect.
+ * (agent #13259): 0.133.0. `null` would mean no release carries it: no agent
+ * is sent the key, so the policy switch has no effect (#13202).
  */
-export const BITLOCKER_SUSPEND_MIN_AGENT_VERSION: string | null = null;
+export const BITLOCKER_SUSPEND_MIN_AGENT_VERSION: string | null = '0.133.0';
 
 /**
  * Whether `agentVersion` is at least `minVersion`. Fails CLOSED: a missing
