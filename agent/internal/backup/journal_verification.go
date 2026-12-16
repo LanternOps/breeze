@@ -342,6 +342,15 @@ type digestChecker interface {
 	CheckDigests(context.Context, []string, func(string) (int64, string, string)) (map[string]bool, error)
 }
 
+type seedDigestChecker interface {
+	CheckSeedDigests(context.Context, []string, func(string) (int64, string, string)) (map[string]bool, error)
+}
+
+type digestVerdict struct {
+	match bool
+	err   error
+}
+
 // A streaming HEAD result is valid only for the exact request that earned it.
 type streamDigestRequest struct {
 	source, path string
@@ -357,8 +366,8 @@ type resumeVerifier struct {
 	pending         []backupFile
 	nextReplay      func() (journalEntryLine, bool)
 	replayErr       error
-	matches         map[string]bool
-	streamMatches   map[streamDigestRequest]bool
+	matches         map[string]digestVerdict
+	streamMatches   map[streamDigestRequest]digestVerdict
 	openSource      func(string) (io.ReadCloser, error)
 	journal         *snapshotJournal
 	digester        providers.StoredObjectDigester
@@ -604,11 +613,12 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 			return false, true, nil
 		}
 		match, err := v.metadataMatch(ctx, key, entry)
+		if ctx.Err() != nil || errors.Is(err, errBackupStopped) {
+			log.Info("backup stopped during seed resume", "snapshotId", v.snapshotID)
+			return false, false, errBackupStopped
+		}
 		if v.replayErr != nil {
 			return false, false, v.replayErr
-		}
-		if ctx.Err() != nil {
-			return false, false, errBackupStopped
 		}
 		if err != nil && endsRun(err) {
 			return false, false, err
@@ -616,7 +626,7 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 		if !match {
 			v.clearVerification(key)
 		}
-		return match, true, nil
+		return match, err == nil, nil
 	}
 	rec, standing := v.standingRecord(key, entry)
 	started := time.Now()
@@ -837,6 +847,8 @@ func (v *resumeVerifier) eligibleSeed(e SnapshotFile, tainted bool, proof *uploa
 		!tainted && !isReferenceEntry(e, v.snapshotID) && proof != nil
 }
 
+var errMetadataUnavailable = errors.New("seed metadata unavailable")
+
 // metadataMatch never reads a source or a stored body. The upload evidence
 // belongs to the last journal line for this exact entry. Match by object key,
 // independently of the order in which the broker answers.
@@ -848,11 +860,11 @@ func (v *resumeVerifier) metadataMatch(ctx context.Context, key string, e Snapsh
 		if proof == nil {
 			return false, nil
 		}
-		if match, ok := v.streamMatches[streamDigestRequest{key, e.BackupPath, e.Size, *proof}]; ok {
-			return match, nil
+		if result, ok := v.streamMatches[streamDigestRequest{key, e.BackupPath, e.Size, *proof}]; ok {
+			return result.match, result.err
 		}
-	} else if match, ok := v.matches[key]; ok {
-		return match, nil
+	} else if result, ok := v.matches[key]; ok {
+		return result.match, result.err
 	}
 	type request struct {
 		source string
@@ -899,29 +911,41 @@ func (v *resumeVerifier) metadataMatch(ctx context.Context, key string, e Snapsh
 			want[entry.BackupPath] = request{k, entry.Size, proof}
 		}
 	}
-	results, err := v.checker.CheckDigests(ctx, keys, func(k string) (int64, string, string) {
+	check := v.checker.CheckDigests
+	if c, ok := v.checker.(seedDigestChecker); ok && v.seed && v.journal.appendOnly {
+		check = c.CheckSeedDigests
+	}
+	results, err := check(ctx, keys, func(k string) (int64, string, string) {
 		r := want[k]
 		return r.size, r.proof.Tier, r.proof.Digest
 	})
 	if err != nil {
-		if !v.seed || ctx.Err() != nil || endsRun(err) {
+		if !v.seed || ctx.Err() != nil || errors.Is(err, errBackupStopped) || endsRun(err) {
 			return false, err
 		}
 		// A failed window proves nothing. Cache misses for every entry so
 		// the next one doesn't start another charged HEAD for the same keys.
 		results = nil
 	}
+	verdict := func(path string) digestVerdict {
+		match, ok := results[path]
+		if !ok && v.seed {
+			return digestVerdict{err: errMetadataUnavailable}
+		}
+		return digestVerdict{match: match}
+	}
 	// Never transfer a verdict to another entry that names the same object.
 	if v.journal.appendOnly {
-		v.streamMatches = make(map[streamDigestRequest]bool, len(want))
+		v.streamMatches = make(map[streamDigestRequest]digestVerdict, len(want))
 		for path, r := range want {
-			v.streamMatches[streamDigestRequest{r.source, path, r.size, *r.proof}] = results[path]
+			v.streamMatches[streamDigestRequest{r.source, path, r.size, *r.proof}] = verdict(path)
 		}
 	} else {
-		v.matches = make(map[string]bool, len(want))
+		v.matches = make(map[string]digestVerdict, len(want))
 		for path, r := range want {
-			v.matches[r.source] = results[path]
+			v.matches[r.source] = verdict(path)
 		}
 	}
-	return results[e.BackupPath], nil
+	result := verdict(e.BackupPath)
+	return result.match, result.err
 }

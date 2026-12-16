@@ -1164,7 +1164,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		if vssSession != nil {
 			shadows = vssSession.ShadowPaths
 		}
-		if err := m.inventorySeed(runCtx, seedDir, seed, excludes, shadows, progressFn); err != nil {
+		if err := m.inventorySeed(runCtx, seedDir, seed, excludes, shadows, progressFn, stream); err != nil {
 			if runCtx.Err() != nil {
 				return stopBackupRun()
 			}
@@ -2081,7 +2081,7 @@ type inventoryRequest struct {
 	stateDir, layout, filter string
 	excludes                 []string
 	shadows                  map[string]string
-	done                     func(string) bool
+	coverage                 seedinventory.Coverage
 	progress                 func(seedinventory.Progress)
 	visit                    func(seedinventory.Record) error
 }
@@ -2125,10 +2125,22 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 	if filter != "" {
 		filter = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q %q", filter, excludes)))
 	}
+	// Use the same volume spelling as the streaming walk, even when the
+	// configured drive letter differs in case from the VSS volume map.
+	var joinRoots []string
+	if req.coverage != nil {
+		joinRoots = make([]string, len(roots))
+		for i, root := range roots {
+			f := []backupFile{{sourcePath: root}}
+			originalPathsForVSS(f, req.shadows)
+			joinRoots[i] = journalLookupKey(f[0])
+		}
+	}
 	return seedinventory.RunDetailed(req.ctx, seedinventory.Options{
-		Dir: dir.Name(), StateRoot: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
+		JoinRoots: joinRoots,
+		Dir:       dir.Name(), StateRoot: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
 		Roots: roots, LiveRoots: m.config.Paths, StateDirs: append(dirs, shadows...), Exclude: newExcludeMatcher(excludes).matches,
-		Done: req.done, Progress: req.progress, EnterWalk: m.enterBackupWalk,
+		Coverage: req.coverage, Progress: req.progress, EnterWalk: m.enterBackupWalk,
 		Skip: func(path string, info os.FileInfo) bool {
 			if info.Mode()&os.ModeSymlink != 0 {
 				return false // recorded as a link by both walks
