@@ -3877,7 +3877,7 @@ jobs:
   # ─── Go agent race tests (broad) ──────────────────────────────────────
   # test-agent runs the suite CGO-off (no race detector). This job races the
   # ENTIRE agent tree so new concurrency-heavy packages are covered
-  # automatically without a hand-maintained list (~80s). The race detector
+  # automatically without a hand-maintained list. The race detector
   # requires CGO; it runs on macOS to match the repo's only cgo agent build
   # (build-agent darwin) — the linux agent is never cgo-built in CI, and the
   # concurrency logic under test is platform-independent. Windows-only
@@ -3934,11 +3934,12 @@ jobs:
         working-directory: agent
         run: go mod download
 
-      # A failed shard re-runs once, uncached, via retry-shard (W1, #10744).
+      # Start the two slow yarascan packages early so they overlap other tests.
+      # Go runs each package once per attempt, even when both patterns match.
       - name: go test -race ./...
         env:
           CGO_LDFLAGS_ALLOW: '-weak_framework|ScreenCaptureKit'
-        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race --budget-minutes 45 -- go test -race -count=1 -timeout 20m ./...
+        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race --budget-minutes 45 -- go test -race -count=1 -timeout 20m ./internal/yarascan/... ./...
 
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
       - name: Upload flake report
