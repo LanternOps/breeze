@@ -221,6 +221,8 @@ export async function recordRestartBitLockerEvents(
       // defence in depth: it keeps an event whose write breaks the FK from
       // taking the beat's other events with it.
       // Transaction-local: nothing else in this context writes the table.
+      // Pinned by the integration test "a broken device link fails each event
+      // in its own savepoint, not the beat at commit".
       await db.execute(sql`SET CONSTRAINTS public.restart_bitlocker_event_receipts_device_org_fk IMMEDIATE`);
       for (const item of parsed) {
         if (item.kind === 'unreadable') continue;

@@ -210,7 +210,7 @@ describe('restartBitLockerEvents (real Postgres)', () => {
   // the same device link and a real beat cannot have one broken event among
   // good ones; per-event FK isolation inside one beat cannot be shown without
   // that getter. The entry point keeps the FK IMMEDIATE as defence in depth
-  // (see recordRestartBitLockerEvents), and the test above shows it per call.
+  // (see recordRestartBitLockerEvents); the next test pins that line.
   it('acknowledges and persists nothing for a beat whose device link is broken', async () => {
     const own = await createFixture();
     const other = await createFixture();
@@ -224,6 +224,28 @@ describe('restartBitLockerEvents (real Postgres)', () => {
       SELECT count(*)::int AS n FROM restart_bitlocker_event_receipts WHERE org_id = ${own.orgId}
     `) as unknown as Array<{ n: number }>;
     expect(count?.n).toBe(0);
+  });
+
+  // #13202 review: pins the `SET CONSTRAINTS ... IMMEDIATE` line. Without it
+  // the deferred FK is checked at the beat's COMMIT: every event "succeeds",
+  // the commit fails, and the beat is lost as one (the outer catch). With it,
+  // each event fails inside its own savepoint (the inner catch) and the beat's
+  // transaction commits. The acknowledgements are the same either way (none),
+  // so the test tells the two apart by which catch saw the error.
+  it('a broken device link fails each event in its own savepoint, not the beat at commit', async () => {
+    const own = await createFixture();
+    const other = await createFixture();
+    const raws = [event(), event({ outcome: 'resumed_by_windows' })];
+    const ctx: RestartBitLockerIngestContext = { ...ctxFor(own), deviceId: other.deviceId };
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(recordRestartBitLockerEvents(agentContext(own.orgId), ctx, raws)).resolves.toEqual([]);
+      const logged = error.mock.calls.map((args) => String(args[0]));
+      expect(logged.filter((m) => m.includes('] event not recorded'))).toHaveLength(2);
+      expect(logged.filter((m) => m.includes('] events not recorded'))).toEqual([]);
+    } finally {
+      error.mockRestore();
+    }
   });
 
   // #13202 review: the hold runs in its own savepoint with the catch outside
