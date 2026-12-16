@@ -42,7 +42,7 @@ describe('the OneDrive page saves list preferences under its list id', () => {
         const listId = decodeURIComponent(url.slice(PREFS_PATH.length));
         return LIST_ID_PATTERN.test(listId) ? json({ data: body }) : json({ error: 'Invalid list id' }, 400);
       }
-      if (url.startsWith('/onedrive/state')) return json({ devices: [], stats: { total: 1, signedIn: 1, kfmProtected: 1, withDrift: 0 } });
+      if (url === '/devices/query/counts') return json({ counts: { total: 1, signedIn: 1, kfmProtected: 1, withDrift: 0 }, evaluatedAt: '2026-12-10T08:00:00.000Z' });
       return json({ data: [] });
     });
     render(<OneDriveFleetPage />);
