@@ -68,6 +68,23 @@ describe('stable schedule registration (#14253)', () => {
     expect(await queue.getDelayed()).toHaveLength(1);
   });
 
+  it.each(CASES)('a registration interrupted before the legacy entry is removed converges on the next boot: %s', async (label, jobName, schedule) => {
+    const queue = open(label);
+    await queue.add(jobName, {}, { jobId: 'legacy', repeat: { pattern: '1 1 * * *' } });
+    const interrupted = new Proxy(queue, {
+      get(target, prop) {
+        if (prop === 'removeRepeatableByKey') return async () => { throw new Error('process died'); };
+        const value = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    await expect(schedule(interrupted)).rejects.toThrow('process died');
+    expect(await queue.getRepeatableJobs()).toHaveLength(2);
+    await schedule(queue);
+    expect(await queue.getRepeatableJobs()).toHaveLength(1);
+    expect(await queue.getDelayed()).toHaveLength(1);
+  });
+
   it('removes the schedule when the upload cleanup is disabled', async () => {
     const queue = open('disabled');
     await scheduleSoftwareUploadSessionCleanup(queue);

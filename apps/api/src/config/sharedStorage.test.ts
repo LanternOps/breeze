@@ -2,7 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isTranscriptDirShared, isUploadDirShared, uploadDir } from './sharedStorage';
-import { buildClaudeSdkChildEnv } from '../services/aiModels/sdkChildEnv';
+import { buildClaudeSdkChildEnv, buildGatewaySdkChildEnv } from '../services/aiModels/sdkChildEnv';
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
@@ -32,10 +32,20 @@ describe('per-host shared storage configuration (#14253)', () => {
     expect(isUploadDirShared()).toBe(false);
   });
 
-  it('gives the SDK child the transcript directory only when one is set', () => {
+  it('gives the SDK child the transcript directory only when it is declared shared', () => {
     const resolved = { source: 'platform' } as Parameters<typeof buildClaudeSdkChildEnv>[0];
-    expect(buildClaudeSdkChildEnv(resolved, { HOME: '/h' })).not.toHaveProperty('CLAUDE_CONFIG_DIR');
-    expect(buildClaudeSdkChildEnv(resolved, { HOME: '/h', CLAUDE_CONFIG_DIR: '/srv/claude' }).CLAUDE_CONFIG_DIR)
-      .toBe('/srv/claude');
+    const builders = [
+      (source: NodeJS.ProcessEnv) => buildClaudeSdkChildEnv(resolved, source),
+      (source: NodeJS.ProcessEnv) => buildGatewaySdkChildEnv({ adapterEnv: {}, denyProxyUrl: 'http://127.0.0.1:1', source }),
+    ];
+    for (const build of builders) {
+      const unset = build({ HOME: '/h' });
+      for (const flag of [undefined, '', 'false', '0']) {
+        expect(build({ HOME: '/h', CLAUDE_CONFIG_DIR: '/srv/claude', AI_TRANSCRIPT_DIR_SHARED: flag })).toEqual(unset);
+      }
+      expect(build({ HOME: '/h', AI_TRANSCRIPT_DIR_SHARED: 'true' })).toEqual(unset);
+      expect(build({ HOME: '/h', CLAUDE_CONFIG_DIR: '/srv/claude', AI_TRANSCRIPT_DIR_SHARED: 'true' }))
+        .toEqual({ ...unset, CLAUDE_CONFIG_DIR: '/srv/claude' });
+    }
   });
 });

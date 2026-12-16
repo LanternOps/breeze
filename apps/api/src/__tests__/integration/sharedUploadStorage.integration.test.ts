@@ -8,7 +8,7 @@
 import './setup';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { appendFile, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, truncate, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Hono } from 'hono';
@@ -25,6 +25,21 @@ vi.mock('../../services/s3Storage', async (importOriginal) => ({
   }),
   deleteBinary: vi.fn(async () => undefined),
 }));
+// Where a writer "stalls": a hook runs before the real call, in every module graph.
+const fsHooks = vi.hoisted(() => ({
+  mkdir: undefined as undefined | (() => Promise<void>),
+  open: undefined as undefined | (() => Promise<void>),
+  stat: undefined as undefined | (() => Promise<void>),
+}));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...real,
+    mkdir: async (...args: Parameters<typeof real.mkdir>) => { await fsHooks.mkdir?.(); return real.mkdir(...args); },
+    open: async (...args: Parameters<typeof real.open>) => { await fsHooks.open?.(); return real.open(...args); },
+    stat: async (...args: Parameters<typeof real.stat>) => { await fsHooks.stat?.(); return real.stat(...args); },
+  };
+});
 vi.mock('../../services/auditEvents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/auditEvents')>()),
   writeRouteAudit: vi.fn(),
@@ -33,7 +48,7 @@ vi.mock('../../services/auditEvents', async (importOriginal) => ({
 import { getTestDb } from './setup';
 import { createDevice, setupTestEnvironment } from './db-utils';
 import { softwareCatalog, softwareUploadSessions, softwareVersions } from '../../db/schema';
-import { deleteBinary, uploadBinary } from '../../services/s3Storage';
+import { uploadBinary } from '../../services/s3Storage';
 
 const CHUNK = 256 * 1024;
 const FILE = Buffer.alloc(CHUNK * 2 + 1000);
@@ -90,6 +105,11 @@ function configure(mode: 'default' | 'configured' | 'shared') {
 
 beforeEach(() => { uploaded.length = 0; configure('shared'); });
 afterEach(() => {
+  fsHooks.mkdir = undefined;
+  fsHooks.open = undefined;
+  fsHooks.stat = undefined;
+  // A failed assertion must not leave a request open across the next test's reset.
+  for (const release of openGates.splice(0)) release();
   for (const key of ENV_KEYS) {
     if (key === 'SCREENSHOT_STORAGE_DIR') continue;
     if (savedEnv[key] === undefined) delete process.env[key];
@@ -133,11 +153,14 @@ async function seed() {
   return { env, call, create, put, session };
 }
 
+const openGates: Array<() => void> = [];
+
 /** A chunk body that sends its first bytes, then waits for `release()`. */
-function gatedChunk(offset: number) {
-  const chunk = FILE.subarray(offset, offset + CHUNK);
+function gatedChunk(offset: number, source: Buffer = FILE) {
+  const chunk = source.subarray(offset, offset + CHUNK);
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
+  openGates.push(release);
   let pulls = 0;
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
@@ -158,6 +181,13 @@ async function until(probe: () => boolean | Promise<boolean>) {
     await new Promise((r) => setTimeout(r, 20));
   }
 }
+/** Everything on disk that belongs to one upload session. */
+const filesOf = async (id: string) => (await readdir(path.join(root, 'uploads'), { recursive: true }).catch(() => [] as string[]))
+  .filter((name) => name.startsWith(`session-${id}`));
+const storedSizes = async (id: string) => Promise.all((await filesOf(id))
+  .map(async (name) => readFile(path.join(root, 'uploads', name)).then((b) => b.length, () => null)));
+/** What the lock's TTL does to a holder that has stalled for too long. */
+const expireLock = (id: string) => A.redis.getRedis()!.del(A.lock.uploadLockKey(id));
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function lockCommands(run: () => Promise<void>): Promise<string[]> {
@@ -185,7 +215,6 @@ describe('chunked uploads across two API processes (#14253)', () => {
       const res = await put(on, id, offset);
       expect(res.status, await res.clone().text()).toBe(200);
     }
-    expect((await readFile(path.join(root, 'uploads', `session-${id}.part`))).equals(FILE)).toBe(true);
     const done = await call(B, `/${id}/complete`, { method: 'POST' });
     expect(done.status, await done.clone().text()).toBe(201);
     expect(uploaded).toEqual([{ checksum: SHA, bytes: FILE }]);
@@ -209,7 +238,7 @@ describe('chunked uploads across two API processes (#14253)', () => {
     const first = gatedChunk(0);
     const second = gatedChunk(0);
     const one = put(A, id, 0, first.body);
-    await until(() => existsSync(path.join(root, 'uploads', `session-${id}.part`)));
+    await until(async () => (await storedSizes(id)).includes(1000));
     const two = put(B, id, 0, second.body);
     await pause(400);
     second.release();
@@ -218,7 +247,7 @@ describe('chunked uploads across two API processes (#14253)', () => {
     const results = await Promise.all([one, two]);
     expect(results.map((r) => r.status)).toEqual([200, 200]);
     expect((await session(id))!.bytesReceived).toBe(CHUNK);
-    expect((await readFile(path.join(root, 'uploads', `session-${id}.part`))).equals(FILE.subarray(0, CHUNK))).toBe(true);
+    expect((await storedSizes(id)).filter((size) => size !== null)).toEqual([CHUNK]);
     for (const offset of [CHUNK, CHUNK * 2]) expect((await put(B, id, offset)).status).toBe(200);
     expect((await call(A, `/${id}/complete`, { method: 'POST' })).status).toBe(201);
     expect(uploaded[0]!.checksum).toBe(SHA);
@@ -229,8 +258,7 @@ describe('chunked uploads across two API processes (#14253)', () => {
     const id = await create(A);
     const gated = gatedChunk(0);
     const append = put(A, id, 0, gated.body);
-    const file = path.join(root, 'uploads', `session-${id}.part`);
-    await until(() => existsSync(file));
+    await until(async () => (await storedSizes(id)).includes(1000));
     let aborted = false;
     const abort = Promise.resolve(call(B, `/${id}`, { method: 'DELETE' })).then((r) => { aborted = true; return r; });
     await pause(500);
@@ -238,7 +266,7 @@ describe('chunked uploads across two API processes (#14253)', () => {
     gated.release();
     expect((await append).status).toBe(200);
     expect((await abort).status).toBe(200);
-    expect(existsSync(file)).toBe(false);
+    expect(await filesOf(id)).toEqual([]);
     expect(await session(id)).toBeUndefined();
   });
 
@@ -259,7 +287,7 @@ describe('chunked uploads across two API processes (#14253)', () => {
     expect(res.status, await res.clone().text()).toBe(503);
     expect(res.headers.get('Retry-After')).toBeTruthy();
     expect(((await res.json()) as { error: string }).error).toBe('upload_lock_unavailable');
-    expect(existsSync(path.join(root, 'uploads', `session-${id}.part`))).toBe(false);
+    expect(await filesOf(id)).toEqual([]);
     expect((await session(id))!.bytesReceived).toBe(0);
   });
 
@@ -290,15 +318,15 @@ describe('chunked uploads across two API processes (#14253)', () => {
 });
 
 describe('the upload session lock (#14253)', () => {
-  const quick = { ttlMs: 600, renewMs: 100, marginMs: 100, waitMs: 0, pollMs: 20 };
+  const quick = { ttlMs: 600, renewMs: 100, waitMs: 0, pollMs: 20 };
   const lockModule = () => import('../../services/uploadSessionLock');
 
   it('keeps the lock for a write longer than its TTL, and refuses a second holder meanwhile', async () => {
     const { withUploadSessionRedisLock } = await lockModule();
     const id = randomUUID();
-    await withUploadSessionRedisLock(id, async (lease) => {
+    await withUploadSessionRedisLock(id, async (lost) => {
       await pause(1_500);
-      expect(lease.isHeld()).toBe(true);
+      expect(lost.aborted).toBe(false);
       await expect(B.lock.withUploadSessionRedisLock(id, async () => 'ran', quick))
         .rejects.toMatchObject({ reason: 'busy' });
     }, quick);
@@ -313,13 +341,12 @@ describe('the upload session lock (#14253)', () => {
     expect(await redis.get(uploadLockKey(id))).toBe('the-next-holder');
   });
 
-  it('reports the lease lost, and aborts, once another token owns the key', async () => {
+  it('aborts the holder once another token owns the key', async () => {
     const { withUploadSessionRedisLock, uploadLockKey } = await lockModule();
     const id = randomUUID();
-    await withUploadSessionRedisLock(id, async (lease) => {
+    await withUploadSessionRedisLock(id, async (lost) => {
       await A.redis.getRedis()!.set(uploadLockKey(id), 'someone-else');
-      await until(() => lease.signal.aborted);
-      expect(lease.isHeld()).toBe(false);
+      await until(() => lost.aborted);
     }, quick);
   });
 
@@ -332,45 +359,288 @@ describe('the upload session lock (#14253)', () => {
       .rejects.toMatchObject({ reason: 'busy' });
     expect(Date.now() - started).toBeLessThan(2_000);
   });
+});
 
-  runDb('a stray append from a stalled former holder cannot shift the current holder\'s bytes', async () => {
+describe('a lock holder that stalls past its lease (#14253)', () => {
+  const OTHER = Buffer.alloc(FILE.length, 0xee);
+  const OFFSETS = [0, CHUNK, CHUNK * 2];
+  type Seeded = Awaited<ReturnType<typeof seed>>;
+
+  async function finishAndVerify({ put, call }: Seeded, id: string, offsets: number[]) {
+    for (const offset of offsets) {
+      const res = await put(B, id, offset);
+      expect(res.status, await res.clone().text()).toBe(200);
+    }
+    const done = await call(B, `/${id}/complete`, { method: 'POST' });
+    expect(done.status, await done.clone().text()).toBe(201);
+    expect(uploaded).toHaveLength(1);
+    expect(uploaded[0]!.checksum).toBe(SHA);
+    expect(uploaded[0]!.bytes.equals(FILE)).toBe(true);
+    expect(await filesOf(id)).toEqual([]);
+  }
+
+  runDb('a stalled holder whose counter update commits late does not lose its chunk to the successor', async () => {
+    const seeded = await seed();
+    const id = await seeded.create(A);
+    const db = getTestDb();
+    // Parks the transaction that advances the counter between its UPDATE and its COMMIT.
+    await db.execute(sql`CREATE FUNCTION park_upload_advance() RETURNS trigger LANGUAGE plpgsql AS
+      $$ BEGIN PERFORM pg_advisory_xact_lock_shared(14253); RETURN NULL; END $$`);
+    await db.execute(sql`CREATE TRIGGER park_upload_advance AFTER UPDATE ON software_upload_sessions FOR EACH ROW
+      WHEN (OLD.bytes_received IS DISTINCT FROM NEW.bytes_received) EXECUTE FUNCTION park_upload_advance()`);
+    const parked = async () => Number((await db.execute(sql`SELECT count(*) AS n FROM pg_locks
+      WHERE locktype = 'advisory' AND objid = 14253 AND NOT granted`) as unknown as Array<{ n: string }>)[0]!.n) > 0;
+    try {
+      let unpark!: () => void;
+      const gate = new Promise<void>((resolve) => { unpark = resolve; });
+      let holding!: () => void;
+      const held = new Promise<void>((resolve) => { holding = resolve; });
+      const parking = db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(14253)`);
+        holding();
+        await gate;
+      });
+      await held;
+      const stalled = seeded.put(A, id, 0);
+      try {
+        await until(parked);
+        await expireLock(id);
+        const successor = seeded.put(B, id, 0);
+        await pause(400);
+        unpark();
+        expect((await stalled).status).toBe(200);
+        await successor;
+      } finally {
+        unpark();
+        await parking;
+      }
+    } finally {
+      await db.execute(sql`DROP TRIGGER park_upload_advance ON software_upload_sessions`);
+      await db.execute(sql`DROP FUNCTION park_upload_advance()`);
+    }
+    expect((await seeded.session(id))!.bytesReceived).toBe(CHUNK);
+    await finishAndVerify(seeded, id, OFFSETS.slice(1));
+  });
+
+  runDb('a stalled holder that resumes after the successor stored the chunk changes nothing', async () => {
+    const seeded = await seed();
+    const id = await seeded.create(A);
+    const stale = gatedChunk(0, OTHER);
+    const stalled = seeded.put(A, id, 0, stale.body);
+    await until(async () => (await storedSizes(id)).includes(1000));
+    await expireLock(id);
+    expect((await seeded.put(B, id, 0)).status).toBe(200);
+    stale.release();
+    expect((await stalled).status).not.toBe(200);
+    await finishAndVerify(seeded, id, OFFSETS.slice(1));
+  });
+
+  runDb('a stale payload finishing first is not stored while a successor is writing the same offset', async () => {
+    const seeded = await seed();
+    const id = await seeded.create(A);
+    const stale = gatedChunk(0, OTHER);
+    const stalled = seeded.put(A, id, 0, stale.body);
+    await until(async () => (await storedSizes(id)).includes(1000));
+    await expireLock(id);
+    const current = gatedChunk(0);
+    const successor = seeded.put(B, id, 0, current.body);
+    await until(async () => await A.redis.getRedis()!.exists(A.lock.uploadLockKey(id)) === 1);
+    await pause(200);
+    stale.release();
+    const late = await stalled;
+    expect(late.status, 'the client must retry, not give up').toBe(503);
+    expect(late.headers.get('Retry-After')).toBeTruthy();
+    current.release();
+    expect((await successor).status).toBe(200);
+    await finishAndVerify(seeded, id, OFFSETS.slice(1));
+  });
+
+  runDb('a write arriving during /complete leaves the stored bytes equal to the recorded checksum', async () => {
+    const seeded = await seed();
+    const id = await seeded.create(A);
+    const stale = gatedChunk(0, OTHER);
+    const stalled = seeded.put(A, id, 0, stale.body);
+    await until(async () => (await storedSizes(id)).includes(1000));
+    await expireLock(id);
+    // The object upload reads the file only after the late write has landed.
+    vi.mocked(uploadBinary).mockImplementationOnce(async (file, _key, checksum) => {
+      stale.release();
+      await pause(400);
+      uploaded.push({ checksum: checksum!, bytes: await readFile(file) });
+    });
+    await finishAndVerify(seeded, id, OFFSETS);
+    expect((await stalled).status).not.toBe(200);
+    expect((await getTestDb().select().from(softwareVersions)).map((v) => v.checksum)).toEqual([SHA]);
+  });
+
+  runDb.each(['abort', 'reaper'] as const)('%s, then a late write, leaves nothing on disk', async (how) => {
+    const seeded = await seed();
+    const id = await seeded.create(A);
+    let resume!: () => void;
+    const gate = new Promise<void>((resolve) => { resume = resolve; });
+    let reached!: () => void;
+    const stalledAt = new Promise<void>((resolve) => { reached = resolve; });
+    fsHooks.mkdir = async () => { fsHooks.mkdir = undefined; reached(); await gate; };
+    const stalled = seeded.put(A, id, 0);
+    await stalledAt;
+    await expireLock(id);
+    if (how === 'abort') {
+      expect((await seeded.call(B, `/${id}`, { method: 'DELETE' })).status).toBe(200);
+    } else {
+      await getTestDb().execute(sql`UPDATE software_upload_sessions SET last_activity_at = now() - interval '3 days' WHERE id = ${id}`);
+      expect(await B.cleanup.runSoftwareUploadSessionCleanup()).toMatchObject({ deletedCount: 1 });
+    }
+    resume();
+    const late = await stalled;
+    expect(await filesOf(id)).toEqual([]);
+    expect(late.status).toBe(404);
+    expect(await seeded.session(id)).toBeUndefined();
+  });
+
+  runDb('an abort cannot delete a session that /complete is publishing', async () => {
+    const seeded = await seed();
+    const id = await seeded.create(A);
+    for (const offset of OFFSETS) expect((await seeded.put(A, id, offset)).status).toBe(200);
+    let abort!: Promise<Response>;
+    vi.mocked(uploadBinary).mockImplementationOnce(async (file, _key, checksum) => {
+      await expireLock(id);
+      abort = Promise.resolve(seeded.call(B, `/${id}`, { method: 'DELETE' }));
+      await pause(400);
+      uploaded.push({ checksum: checksum!, bytes: await readFile(file) });
+    });
+    expect((await seeded.call(A, `/${id}/complete`, { method: 'POST' })).status).toBe(201);
+    expect((await abort).status).toBe(404);
+    expect(uploaded).toEqual([{ checksum: SHA, bytes: FILE }]);
+    expect(await filesOf(id)).toEqual([]);
+  });
+
+  runDb.each([['missing', (f: string) => rm(f)], ['short', (f: string) => truncate(f, 10)]] as const)(
+    'a %s chunk file restarts the upload instead of publishing it', async (_how, damage) => {
+      const seeded = await seed();
+      const id = await seeded.create(A);
+      for (const offset of OFFSETS) expect((await seeded.put(A, id, offset)).status).toBe(200);
+      const first = (await filesOf(id)).find((name) => path.basename(name).startsWith('chunk-0-'))!;
+      await damage(path.join(root, 'uploads', first));
+      const res = await seeded.call(B, `/${id}/complete`, { method: 'POST' });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ bytesReceived: 0 });
+      expect(uploaded).toEqual([]);
+      await finishAndVerify(seeded, id, OFFSETS);
+    });
+
+  runDb('a chunk whose predecessor is gone resets the session before it is written', async () => {
+    const seeded = await seed();
+    const id = await seeded.create(A);
+    expect((await seeded.put(A, id, 0)).status).toBe(200);
+    await rm(path.join(root, 'uploads', `session-${id}.part.d`), { recursive: true });
+    const res = await seeded.put(B, id, CHUNK);
+    expect([res.status, await res.json()]).toMatchObject([409, { bytesReceived: 0 }]);
+    await finishAndVerify(seeded, id, OFFSETS);
+  });
+
+  runDb('a stale holder cannot reset a session its successor has restarted', async () => {
+    const seeded = await seed();
+    const id = await seeded.create(A);
+    expect((await seeded.put(A, id, 0)).status).toBe(200);
+    await rm(path.join(root, 'uploads', `session-${id}.part.d`), { recursive: true });
+    let resume!: () => void;
+    const gate = new Promise<void>((resolve) => { resume = resolve; });
+    openGates.push(resume);
+    let reached!: () => void;
+    const stalledAt = new Promise<void>((resolve) => { reached = resolve; });
+    fsHooks.stat = async () => { fsHooks.stat = undefined; reached(); await gate; };
+    const stalled = seeded.put(A, id, CHUNK);
+    await stalledAt;
+    await expireLock(id);
+    expect((await seeded.put(B, id, CHUNK)).status).toBe(409);
+    expect((await seeded.put(B, id, 0)).status).toBe(200);
+    resume();
+    expect((await stalled).status).toBe(409);
+    expect((await seeded.session(id))!.bytesReceived).toBe(CHUNK);
+    await finishAndVerify(seeded, id, OFFSETS.slice(1));
+  });
+
+  runDb('refuses a chunk that is neither the minimum size nor the last, and stores nothing', async () => {
+    const seeded = await seed();
+    const id = await seeded.create(A);
+    expect((await seeded.put(A, id, 0, new Uint8Array(10))).status).toBe(400);
+    expect((await seeded.put(A, id, 0, new Uint8Array(CHUNK + 1))).status).toBe(413);
+    expect((await storedSizes(id)).filter((size) => size !== null)).toEqual([]);
+    expect((await seeded.session(id))!.bytesReceived).toBe(0);
+  });
+});
+
+describe('lock identity, stream errors and wait bounds (#14253)', () => {
+  runDb('a mixed-case session id takes the same lock as the lower-case one, across and within processes', async () => {
+    const { create, call, put } = await seed();
+    const settled = async (p: Promise<Response>) => Promise.race([p.then(() => true), pause(500).then(() => false)]);
+
+    const shared = await create(A);
+    await A.redis.getRedis()!.set(A.lock.uploadLockKey(shared), 'a-writer', 'PX', 30_000);
+    const across = Promise.resolve(call(B, `/${shared.toUpperCase()}`, { method: 'DELETE' }));
+    expect(await settled(across), 'must wait for the lower-case holder').toBe(false);
+    await expireLock(shared);
+    expect((await across).status).toBe(200);
+
+    configure('configured');
+    const local = await create(A);
+    const gated = gatedChunk(0);
+    const append = put(A, local, 0, gated.body);
+    await until(async () => (await storedSizes(local)).includes(1000));
+    const within = Promise.resolve(call(A, `/${local.toUpperCase()}`, { method: 'DELETE' }));
+    expect(await settled(within), 'must wait for the lower-case holder').toBe(false);
+    gated.release();
+    expect((await append).status).toBe(200);
+    expect((await within).status).toBe(200);
+  });
+
+  runDb('a client that disconnects while the chunk file is being opened gets no uncaught exception', async () => {
+    const { create, put, session } = await seed();
+    const id = await create(A);
+    let disconnect!: () => void;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { disconnect = () => controller.error(new Error('client gone')); },
+    });
+    fsHooks.open = async () => { fsHooks.open = undefined; disconnect(); await pause(50); };
+    const uncaught: unknown[] = [];
+    const record = (err: unknown) => { uncaught.push(err); };
+    const previous = process.listeners('uncaughtException');
+    process.removeAllListeners('uncaughtException');
+    process.on('uncaughtException', record);
+    let res: Response;
+    try {
+      res = await put(A, id, 0, body);
+      await pause(50);
+    } finally {
+      process.removeListener('uncaughtException', record);
+      for (const listener of previous) process.on('uncaughtException', listener);
+    }
+    expect(uncaught).toEqual([]);
+    expect(res.status).toBe(500);
+    expect((await storedSizes(id)).filter((size) => size !== null)).toEqual([]);
+    expect((await session(id))!.bytesReceived).toBe(0);
+  });
+
+  runDb('a request queued behind a writer in its own process answers 503 once the wait budget is spent', async () => {
     const { create, put } = await seed();
     const id = await create(A);
     const gated = gatedChunk(0);
     const append = put(A, id, 0, gated.body);
-    const file = path.join(root, 'uploads', `session-${id}.part`);
-    await until(async () => existsSync(file) && (await readFile(file)).length === 1000);
-    // What a write queued before a stall does when the process wakes.
-    await appendFile(file, Buffer.alloc(700, 0xee));
-    gated.release();
-    expect((await append).status).toBe(200);
-    expect((await readFile(file)).subarray(0, CHUNK).equals(FILE.subarray(0, CHUNK))).toBe(true);
-    // Any tail left past the recorded offset is cut by the next chunk.
-    expect((await put(B, id, CHUNK)).status).toBe(200);
-    expect((await readFile(file)).equals(FILE.subarray(0, CHUNK * 2))).toBe(true);
-  });
-
-  runDb('a chunk whose lease lapsed mid-write stops, and neither rolls back nor advances', async () => {
-    const { create, put, session } = await seed();
-    const id = await create(A);
-    const gated = gatedChunk(0);
-    const append = put(A, id, 0, gated.body);
-    const file = path.join(root, 'uploads', `session-${id}.part`);
-    await until(async () => existsSync(file) && (await readFile(file)).length === 1000);
-    // The process stalled past the TTL: by its own clock the key may be gone.
+    await until(async () => (await storedSizes(id)).includes(1000));
+    const queued = Promise.resolve(put(A, id, 0));
+    await pause(300);
     const real = performance.now.bind(performance);
-    const clock = vi.spyOn(performance, 'now').mockImplementation(() => real() + 60_000);
-    let res: Response;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => real() + 15_000);
+    let answer: Response | undefined;
     try {
-      gated.release();
-      res = await append;
+      answer = await Promise.race([queued, pause(2_000).then(() => undefined)]);
     } finally {
       clock.mockRestore();
+      gated.release();
+      await append;
     }
-    expect(res.status).toBe(503);
-    // Untouched: the next holder cuts the tail at its own offset.
-    expect((await readFile(file)).length).toBe(1000);
-    expect((await session(id))!.bytesReceived).toBe(0);
+    expect(answer?.status).toBe(503);
+    expect(answer?.headers.get('Retry-After')).toBeTruthy();
   });
 });
 
@@ -404,7 +674,7 @@ describe('files written by one process, used by another (#14253)', () => {
     ]);
     expect(results.reduce((n, r) => n + r.deletedCount, 0)).toBe(1);
     expect(await session(id)).toBeUndefined();
-    expect(existsSync(path.join(root, 'uploads', `session-${id}.part`))).toBe(false);
+    expect(await filesOf(id)).toEqual([]);
     expect(existsSync(orphan)).toBe(false);
   });
 
@@ -414,42 +684,21 @@ describe('files written by one process, used by another (#14253)', () => {
     expect((await put(A, id, 0)).status).toBe(200);
     await getTestDb().execute(sql`UPDATE software_upload_sessions SET last_activity_at = now() - interval '3 days' WHERE id = ${id}`);
     const orphanId = randomUUID();
-    const orphan = path.join(root, 'uploads', `session-${orphanId}.part`);
-    await writeFile(orphan, 'x');
+    const orphan = path.join(root, 'uploads', `session-${orphanId}.part.d`);
+    await mkdir(orphan);
+    await writeFile(path.join(orphan, 'x'), 'x');
     const old = new Date(Date.now() - 3 * 86_400_000);
     await utimes(orphan, old, old);
-    const file = path.join(root, 'uploads', `session-${id}.part`);
     const redis = A.redis.getRedis()!;
     for (const held of [id, orphanId]) await redis.set(A.lock.uploadLockKey(held), 'a-writer', 'PX', 30_000);
 
     expect(await B.cleanup.runSoftwareUploadSessionCleanup()).toMatchObject({ deletedCount: 0, orphanFilesRemoved: 0 });
     expect(await session(id)).toBeDefined();
-    expect([existsSync(file), existsSync(orphan)]).toEqual([true, true]);
+    expect([(await filesOf(id)).length > 0, existsSync(orphan)]).toEqual([true, true]);
 
     await redis.del(A.lock.uploadLockKey(id), A.lock.uploadLockKey(orphanId));
     expect(await B.cleanup.runSoftwareUploadSessionCleanup()).toMatchObject({ deletedCount: 1, orphanFilesRemoved: 1 });
-    expect([existsSync(file), existsSync(orphan)]).toEqual([false, false]);
-  });
-
-  runDb('a completion whose lease lapsed during the storage upload records no version', async () => {
-    const { create, put, call, session } = await seed();
-    const id = await create(A);
-    for (const offset of [0, CHUNK, CHUNK * 2]) expect((await put(A, id, offset)).status).toBe(200);
-    const real = performance.now.bind(performance);
-    let stalled: ReturnType<typeof vi.spyOn> | undefined;
-    vi.mocked(uploadBinary).mockImplementationOnce(async () => {
-      stalled = vi.spyOn(performance, 'now').mockImplementation(() => real() + 60_000);
-    });
-    let res: Response;
-    try {
-      res = await call(A, `/${id}/complete`, { method: 'POST' });
-    } finally {
-      stalled?.mockRestore();
-    }
-    expect(res.status).toBe(503);
-    expect(deleteBinary).toHaveBeenCalledTimes(1);
-    expect(await getTestDb().select().from(softwareVersions)).toEqual([]);
-    expect(await session(id)).toBeDefined();
+    expect([(await filesOf(id)).length > 0, existsSync(orphan)]).toEqual([false, false]);
   });
 
   runDb('two transcript sweepers running at once never fail on ENOENT', async () => {

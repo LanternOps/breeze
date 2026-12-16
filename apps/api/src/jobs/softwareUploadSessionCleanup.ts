@@ -46,8 +46,10 @@
  * staging files and anything else in the directory are never touched.
  *
  * Shared directory (#14253, `SOFTWARE_UPLOAD_DIR_SHARED`): every API process
- * sees the files, so the reap and sweep take the session's upload lock first and
- * any process's tick is as good as another's.
+ * sees the files, so the reap and sweep skip a session whose upload lock is held
+ * and any process's tick is as good as another's. Correctness does not rest on
+ * that lock: the row is deleted and committed before the files go, and a late
+ * writer that finds its row gone removes what it wrote.
  *
  * Placement: both the reap's unlinks and the sweep act on the directory of the
  * process that runs the job, so the job is registered `socket-owner` and runs
@@ -77,9 +79,9 @@
  */
 import { Queue, Worker, Job } from 'bullmq';
 import { and, inArray, lt, or } from 'drizzle-orm';
-import { lstat, opendir, unlink } from 'node:fs/promises';
+import { lstat, opendir, rm, unlink } from 'node:fs/promises';
 import type { Dir } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { db, withSystemDbAccessContext } from '../db';
 import { softwareUploadSessions } from '../db/schema';
 import { captureException } from '../services/sentry';
@@ -139,8 +141,18 @@ export function uploadSessionTempPath(uploadId: string): string {
   return join(uploadSessionTempDir(), `session-${uploadId}.part`);
 }
 
+/**
+ * Shared directory only (#14253): the directory of a session's chunk files.
+ * `temp_path` is the session's own temp path until the first chunk is stored and
+ * the last chunk's path, inside this directory, from then on.
+ */
+export function uploadSessionChunkDir(tempPath: string): string {
+  const parent = dirname(tempPath);
+  return parent.endsWith('.part.d') ? parent : `${tempPath}.d`;
+}
+
 const SESSION_TEMP_FILE_PATTERN =
-  /^session-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.part$/i;
+  /^session-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.part(?:\.d)?$/i;
 
 // Bounds the `IN (...)` list of one session-row lookup in the orphan sweep.
 const ORPHAN_LOOKUP_BATCH = 500;
@@ -167,8 +179,24 @@ export async function removeUploadSessionTempFile(tempPath: string, label: strin
   }
 }
 
+/** Shared directory only: remove everything a session left on disk. Same contract as above. */
+export async function removeUploadSessionFiles(tempPath: string, label: string): Promise<boolean> {
+  const dir = uploadSessionChunkDir(tempPath);
+  // A temp file from before the directory was declared shared, if there is one.
+  const fileGone = await removeUploadSessionTempFile(dir.slice(0, -'.d'.length), label);
+  try {
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+    return fileGone;
+  } catch (err) {
+    console.error(`[SoftwareUploadSessionCleanup] Failed to remove chunk files for ${label} at ${dir}:`, err);
+    captureException(err);
+    return false;
+  }
+}
+
 /**
- * Remove `session-<uuid>.part` files that no session row references and that
+ * Remove `session-<uuid>.part` files, and the `.part.d` chunk directories a
+ * shared upload directory holds, that no session row references and that
  * were last written before `idleCutoff`. Called with no DB context open: the
  * directory is streamed, and each batch of candidates is looked up in its own
  * short system-scope transaction (every tenant's rows visible) that closes
@@ -190,12 +218,12 @@ async function sweepOrphanUploadTempFiles(idleCutoff: Date): Promise<number> {
   }
 
   let removed = 0;
-  let batch = new Map<string, string>(); // session id -> file name
+  let batch = new Map<string, string>(); // file name -> session id
   try {
     for await (const entry of handle) {
       const match = SESSION_TEMP_FILE_PATTERN.exec(entry.name);
       if (!match?.[1]) continue;
-      batch.set(match[1].toLowerCase(), entry.name);
+      batch.set(entry.name, match[1].toLowerCase());
       if (batch.size >= ORPHAN_LOOKUP_BATCH) {
         removed += await removeUnreferencedTempFiles(dir, batch, idleCutoff);
         batch = new Map();
@@ -219,11 +247,11 @@ async function removeUnreferencedTempFiles(
   const rows = await withSystemDbAccessContext(() => db
     .select({ id: softwareUploadSessions.id })
     .from(softwareUploadSessions)
-    .where(inArray(softwareUploadSessions.id, [...candidates.keys()])));
+    .where(inArray(softwareUploadSessions.id, [...new Set(candidates.values())])));
   const referenced = new Set(rows.map((row) => row.id.toLowerCase()));
 
   let removed = 0;
-  for (const [id, name] of candidates) {
+  for (const [name, id] of candidates) {
     if (referenced.has(id)) continue;
     const path = join(dir, name);
     // Measured without following links: only a regular file is ours to
@@ -239,9 +267,12 @@ async function removeUnreferencedTempFiles(
       }
       continue;
     }
-    if (!info.isFile()) continue;
+    const isChunkDir = name.endsWith('.d') && info.isDirectory();
+    if (!info.isFile() && !isChunkDir) continue;
     if (info.mtimeMs >= idleCutoff.getTime()) continue;
-    if (await unlessSessionBusy(id, false, () => removeUploadSessionTempFile(path, `orphan upload session ${id}`))) {
+    const remove = isChunkDir ? removeUploadSessionFiles : removeUploadSessionTempFile;
+    const target = isChunkDir ? path.slice(0, -'.d'.length) : path;
+    if (await unlessSessionBusy(id, false, () => remove(target, `orphan upload session ${id}`))) {
       removed += 1;
     }
   }
@@ -322,7 +353,8 @@ async function reapUnderSessionLocks(
         .delete(softwareUploadSessions)
         .where(and(inArray(softwareUploadSessions.id, [id]), reapCondition))
         .returning({ id: softwareUploadSessions.id, tempPath: softwareUploadSessions.tempPath }));
-      for (const row of rows) await removeUploadSessionTempFile(row.tempPath, `session ${row.id}`);
+      // After the commit: a writer that still advances the row has already lost it.
+      for (const row of rows) await removeUploadSessionFiles(row.tempPath, `session ${row.id}`);
       return rows.length;
     });
   }

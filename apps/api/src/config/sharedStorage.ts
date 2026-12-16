@@ -25,6 +25,6 @@ export function isUploadDirShared(): boolean {
 }
 
 /** The SDK transcript directory (`CLAUDE_CONFIG_DIR`) is mounted by every API process. */
-export function isTranscriptDirShared(): boolean {
-  return Boolean(process.env.CLAUDE_CONFIG_DIR?.trim()) && declared(process.env.AI_TRANSCRIPT_DIR_SHARED);
+export function isTranscriptDirShared(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(env.CLAUDE_CONFIG_DIR?.trim()) && declared(env.AI_TRANSCRIPT_DIR_SHARED);
 }
