@@ -512,6 +512,56 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     expect(screen.queryByText('Fruit 0')).toBeNull();
   });
 
+  it('an error of the previous source is cleared when the source changes, and the page is told', async () => {
+    const calls: Deferred[] = [];
+    const onForbiddenChange = vi.fn();
+    const { switchTo } = renderRing(calls, { onForbiddenChange });
+    await act(async () => {
+      calls[0]!.reject({ kind: 'forbidden', message: '' } satisfies ListLoadError);
+      await Promise.resolve();
+    });
+    expect(onForbiddenChange).toHaveBeenLastCalledWith(true);
+    switchTo('ring-b');
+    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    expect(onForbiddenChange).toHaveBeenLastCalledWith(false);
+    await settle(calls[1]!, { rows: fruits(1, 7), total: 1 });
+    expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
+  });
+
+  it('a source whose query does not carry the argument still loads the next source, once', async () => {
+    const calls: Deferred[] = [];
+    // The argument lives only in the load closure, not in the server query.
+    const sourceFor = (ring: string) => ({
+      kind: 'server' as const,
+      toServerQuery: (state: ListQueryState): Query => ({ ...state, preset: 'same' }),
+      load: vi.fn(
+        (query: Query, signal: AbortSignal) =>
+          new Promise<Page<Fruit>>((resolve, reject) => {
+            calls.push({ query: { ...query, preset: ring }, signal, resolve, reject });
+          }),
+      ),
+    });
+    const props = (ring: string): ObjectListProps<Fruit, Query> => ({
+      listId: 'fruit',
+      label: 'Fruit',
+      columns: COLUMNS,
+      defaultColumns: ['name', 'kind'],
+      source: sourceFor(ring),
+      sourceKey: ring,
+      getRowId: (row) => row.id,
+      testId: 'fruit-list',
+    });
+    const view = render(<ObjectList {...props('ring-a')} />);
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    view.rerender(<ObjectList {...props('ring-b')} />);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.query.preset).toBe('ring-b');
+    // A new key counts the total again rather than reusing the previous source's.
+    expect(calls[1]!.query.includeTotal).toBe(true);
+    expect(screen.queryByText('Fruit 0')).toBeNull();
+  });
+
   it('a page turn of the same source keeps its rows on screen while the next page loads', async () => {
     const calls: Deferred[] = [];
     renderRing(calls);
