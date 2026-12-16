@@ -13,6 +13,9 @@ on:
     paths:
       - apps/api/src/services/agentPresence.ts
       - apps/api/src/services/agentCommand*
+      - apps/api/src/services/agentRouting*
+      - apps/api/src/services/agentDisconnectSubscriber.ts
+      - apps/api/src/services/agentSocketRecheck.ts
       - apps/api/src/services/instanceRegistry.ts
       - apps/api/src/services/remoteSessionAuth.ts
       - apps/api/src/routes/*Ws.ts

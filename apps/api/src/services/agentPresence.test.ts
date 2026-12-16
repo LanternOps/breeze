@@ -24,6 +24,7 @@ import {
   readAgentPresenceBatch,
   releaseAgentPresence,
   setAgentPresence,
+  takeAgentDisconnectFence,
   writeAgentPresenceFenced,
   type AgentPresenceIdentity,
 } from './agentPresence';
@@ -117,6 +118,32 @@ describe('agentPresence', () => {
     await expect(fixAgentPresenceEpoch(s)).resolves.toBeUndefined();
     expect(s.epoch).toBeNull();
     warn.mockRestore();
+  });
+
+  it('takeAgentDisconnectFence takes its value from the same script and key as a socket accept (#13656 W2c)', async () => {
+    redisMock.eval.mockResolvedValue(1765843200000124);
+    await fixAgentPresenceEpoch(acceptAgentSocket());
+    expect(await takeAgentDisconnectFence()).toBe(1765843200000124);
+    expect(redisMock.eval.mock.calls[1]).toEqual(redisMock.eval.mock.calls[0]);
+  });
+
+  it('takeAgentDisconnectFence answers null, in bounded time, when Redis does not', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    redisMock.eval.mockRejectedValueOnce(new Error('OOM command not allowed'));
+    expect(await takeAgentDisconnectFence()).toBeNull();
+    vi.mocked(getRedis).mockReturnValueOnce(null as never);
+    expect(await takeAgentDisconnectFence()).toBeNull();
+    vi.useFakeTimers();
+    try {
+      redisMock.eval.mockReturnValueOnce(new Promise(() => {}));
+      let fence: number | null | undefined;
+      void takeAgentDisconnectFence().then((value) => { fence = value; });
+      await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EPOCH_WAIT_MS);
+      expect(fence).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      warn.mockRestore();
+    }
   });
 
   // What the scripts do is tested on real Redis: agentPresenceLifecycle.integration.test.ts.

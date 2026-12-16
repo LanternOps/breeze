@@ -530,6 +530,7 @@ const EXEMPT: Record<string, string> = {
   'services/fixMemory/signatureLoader.ts': 'derived: looks up the OS of the one device named on the source alert/anomaly row being signed',
   'services/outcomeProbes.ts': 'derived: probes status/lastSeen of the one device named on an existing watch row; reads and decides, never selects work',
   'services/remoteRevocationLease.ts': 'request path: All queries keyed to one sessionId/deviceId from live session/start-capability checks, no enumeration',
+  'services/agentRouting.ts': 'lifecycle (#13656 W2c): disconnectWhere closes the sockets of the agents enrolled in orgs its caller names (a tenant sever); a parked device never holds a socket, and a close delivers nothing; teardown, not selection',
   'services/remoteSessionTeardown.ts': 'lifecycle: Resolves agentId for device ids of sessions already marked disconnected; teardown, not selection',
   'services/remoteWsAuthorization.ts': 'request path: Single session lookup by consumed ticket\'s sessionId for WS connect authorization',
   'services/resilienceSiteAuthorization.ts': 'request path: resolveLineage checks one resource id + caller-given orgId; authorization only, no enumeration',
