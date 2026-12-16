@@ -18,6 +18,19 @@ export interface WhatsNewEntry {
  */
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
   {
+    version: '0.133.0',
+    date: '2026-12-17',
+    title: 'A new Devices list, ticket reply notifications and reviewed device groups',
+    highlights: [
+      'The Devices list now loads one page at a time instead of your whole fleet, and filters, sorts and searches across every device you can see. Select all matching picks every device the filter finds, and a copied link opens the same view. For this release the old list is still there under More actions → Use the classic list.',
+      'When a customer replies to a ticket by email or in the portal, the technician assigned to it gets a notification. Filter tickets by Unread replies or Waiting for technician, and see whether the requester, a technician or the AI assistant wrote each message.',
+      'Device groups whose rules use details a computer reports about itself, such as its hostname or tags, can now be targets for scripts, automations and policies. Choose the group on the Devices list and admit the devices it may run on. Until you do, it runs on none.',
+      'On the Compliance tab of the Patches page, tick devices or select all matching, then scan them or install their approved patches. An install takes up to 100 devices at a time.',
+      'Start chat replaces the Chat tab on a device. It opens a ticket that the person answers in Breeze Assist, so Breeze Assist requests have to be turned on first. It needs this release’s agent and Breeze Assist. Send message still works without requests.',
+    ],
+    learnMoreUrl: 'https://breezermm.com/release-notes',
+  },
+  {
     version: '0.132.0',
     date: '2026-12-10',
     title: 'Disk space over time, printer supplies, device groups and a new Breeze Assist',
