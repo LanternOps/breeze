@@ -272,7 +272,7 @@ describe('FindingDrawer members inside the shared Drawer', () => {
     render(<FindingDrawer findingId={FINDING_A} onClose={vi.fn()} />);
     const t = await table();
     const rowId = `agent:${uuid(1)}`;
-    expect(within(t).queryByTestId(`${LIST}-action-start-chat-${rowId}`)).toBeNull();
+    // Start chat lives in the row menu, and it is the menu's only item.
     expect(within(t).queryByTestId(`${LIST}-menu-${rowId}`)).toBeNull();
   });
 });

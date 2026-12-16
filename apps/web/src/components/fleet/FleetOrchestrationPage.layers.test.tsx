@@ -76,13 +76,16 @@ beforeEach(() => {
 async function openRunOverDrawer() {
   render(<FleetOrchestrationPage />);
   const remediate = await screen.findByTestId('finding-remediate');
+  // A real click focuses the button; the remediation dialog hands focus back
+  // to it when the run starts.
+  remediate.focus();
   fireEvent.click(remediate);
   fireEvent.click(await screen.findByTestId('fix-picker-start'));
   await screen.findByTestId('run-progress-backdrop');
-  // Focus is back on Remediate, inside the drawer, as the dialog leaves it.
-  remediate.focus();
   return remediate;
 }
+
+const escape = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 
 const findRunPanel = () => document.querySelector('[role="dialog"][aria-label="Remediation run"]');
 const runPanel = () => {
@@ -110,13 +113,29 @@ describe('the run-progress panel over the finding drawer', () => {
     expect(screen.getByTestId('finding-drawer')).toBeInTheDocument();
   });
 
+  it('takes focus when it opens, so the keyboard reaches it', async () => {
+    await openRunOverDrawer();
+    expect(document.activeElement).toBe(runPanel());
+  });
+
   it('Escape closes the panel first and the drawer next', async () => {
     const remediate = await openRunOverDrawer();
     expect(runPanel()).toBeInTheDocument();
-    fireEvent.keyDown(remediate, { key: 'Escape' });
+    escape();
     expect(findRunPanel()).toBeNull();
     expect(screen.getByTestId('finding-drawer')).toBeInTheDocument();
-    fireEvent.keyDown(remediate, { key: 'Escape' });
+    // Focus is back where it was, inside the drawer.
+    expect(document.activeElement).toBe(remediate);
+    escape();
+    await waitFor(() => expect(screen.queryByTestId('finding-drawer')).toBeNull());
+  });
+
+  it('after a backdrop click closes the panel, Escape still closes the drawer', async () => {
+    const remediate = await openRunOverDrawer();
+    fireEvent.click(screen.getByTestId('run-progress-backdrop'));
+    expect(findRunPanel()).toBeNull();
+    expect(document.activeElement).toBe(remediate);
+    escape();
     await waitFor(() => expect(screen.queryByTestId('finding-drawer')).toBeNull());
   });
 });

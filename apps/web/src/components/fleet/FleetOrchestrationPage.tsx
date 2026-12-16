@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -231,6 +231,20 @@ export default function FleetOrchestrationPage() {
   // (not in the drawer) so the progress panel survives closing the drawer.
   const [remediationTarget, setRemediationTarget] = useState<FleetFindingDetail | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const runPanelRef = useRef<HTMLElement>(null);
+
+  // The run-progress panel opens over the finding drawer, whose focus trap
+  // would otherwise keep the keyboard out of it: it takes focus when it opens
+  // and hands it back when it closes (Remediate, inside the drawer), so the
+  // next Escape reaches the drawer however the panel was closed.
+  useEffect(() => {
+    if (!activeRunId) return;
+    const returnTo = document.activeElement;
+    runPanelRef.current?.focus();
+    return () => {
+      if (returnTo instanceof HTMLElement && returnTo.isConnected) returnTo.focus();
+    };
+  }, [activeRunId]);
 
   const loadStats = async () => {
     try {
@@ -443,10 +457,12 @@ export default function FleetOrchestrationPage() {
             aria-hidden="true"
           />
           <aside
+            ref={runPanelRef}
             role="dialog"
             aria-modal="true"
             aria-label={t('longTail.fleet.RunProgress.heading')}
-            className="fixed right-0 top-0 z-50 h-full w-full max-w-2xl shadow-2xl"
+            tabIndex={-1}
+            className="fixed right-0 top-0 z-50 h-full w-full max-w-2xl shadow-2xl focus:outline-hidden"
           >
             <RunProgressPanel runId={activeRunId} onClose={() => setActiveRunId(null)} />
           </aside>
