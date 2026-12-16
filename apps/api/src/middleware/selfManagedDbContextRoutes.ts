@@ -1,3 +1,5 @@
+import { isUploadDirShared } from '../config/sharedStorage';
+
 // #1448 — routes that opt OUT of the auto request-transaction.
 //
 // The auth middlewares (auth.ts, portal/auth.ts) normally wrap the entire
@@ -25,9 +27,19 @@
 interface SelfManagedRoute {
   method: string;
   pattern: RegExp;
+  /** Applies only while this is true; otherwise the route keeps the request transaction. */
+  when?: () => boolean;
 }
 
+const UPLOAD_SESSION = String.raw`^\/api\/v1\/software\/catalog\/[^/]+\/versions\/uploads\/[^/]+`;
+
 const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
+  // #14253 — with a shared upload directory these take a Redis lock BEFORE any
+  // transaction opens and release it only AFTER the write has committed, so a
+  // second process never reads a stale bytesReceived (routes/softwareUploads.ts).
+  { method: 'PUT', pattern: new RegExp(`${UPLOAD_SESSION}\\/chunks\\/?$`), when: isUploadDirShared },
+  { method: 'POST', pattern: new RegExp(`${UPLOAD_SESSION}\\/complete\\/?$`), when: isUploadDirShared },
+  { method: 'DELETE', pattern: new RegExp(`${UPLOAD_SESSION}\\/?$`), when: isUploadDirShared },
   // Human override of a failed script review (#10954). The proposal claim, the
   // audit row and the execution rows must all COMMIT before any command is sent
   // (#7103: an agent can otherwise answer a row the result path cannot see).
@@ -810,6 +822,6 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
 export function isSelfManagedDbContextRoute(method: string, path: string): boolean {
   const upper = method.toUpperCase();
   return SELF_MANAGED_DB_CONTEXT_ROUTES.some(
-    (route) => route.method === upper && route.pattern.test(path)
+    (route) => route.method === upper && route.pattern.test(path) && (route.when?.() ?? true)
   );
 }

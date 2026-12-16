@@ -35,6 +35,9 @@ const SDK_CHILD_ENV_ALLOWLIST = [
   'SSL_CERT_DIR',
   'PATH',
   'HOME',
+  // The transcript directory, when set (#14253): the child must write where
+  // `resolveProjectsDir` and the SDK's in-process session calls read.
+  'CLAUDE_CONFIG_DIR',
   'USERPROFILE',
   'TMPDIR',
   'TEMP',

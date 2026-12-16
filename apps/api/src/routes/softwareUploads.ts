@@ -14,12 +14,13 @@
  * Each chunk is its own short request carrying a fresh token, so the 15m
  * TTL is never the binding constraint regardless of file size/link speed.
  *
- * DESIGN CONSTRAINT — single API instance per deployment: chunks append to
- * ONE temp file on the local filesystem (join(tmpdir(), 'breeze-uploads')),
- * exactly where the legacy multipart route stages its uploads. All chunks of
- * an upload must reach the same process. True for Breeze's per-region
- * droplet; a horizontally-scaled deployment would need shared partial
- * storage (out of scope). The sha256 is computed by streaming the completed
+ * DESIGN CONSTRAINT — chunks append to ONE temp file (`uploadDir()`, by
+ * default join(tmpdir(), 'breeze-uploads')), exactly where the legacy multipart
+ * route stages its uploads. By default that directory is the process's own, so
+ * all chunks of an upload must reach the same process. When it is declared
+ * shared (#14253, config/sharedStorage.ts) any API process on the host may take
+ * any request, serialized by a Redis lock per session; several hosts would need
+ * object storage (out of scope). The sha256 is computed by streaming the completed
  * temp file once at /complete — no in-process hash state survives between
  * requests, so an API restart mid-upload only costs a resume, never a
  * corrupt checksum.
@@ -60,7 +61,13 @@ import {
   removeUploadSessionTempFile,
   uploadSessionTempPath,
 } from '../jobs/softwareUploadSessionCleanup';
-import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import {
+  authMiddleware, requireMfa, requirePermission, requireScope, withAuthDbAccessContext, type AuthContext,
+} from '../middleware/auth';
+import { isUploadDirShared } from '../config/sharedStorage';
+import {
+  UploadLockUnavailableError, withUploadSessionRedisLock, type UploadLockLease,
+} from '../services/uploadSessionLock';
 import { PERMISSIONS } from '../services/permissions';
 import { writeRouteAudit } from '../services/auditEvents';
 import { captureException } from '../services/sentry';
@@ -218,6 +225,50 @@ export async function withSessionLock<T>(uploadId: string, fn: () => Promise<T>)
   } finally {
     if (sessionLocks.get(uploadId) === tail) sessionLocks.delete(uploadId);
   }
+}
+
+// ---------------------------------------------------------------------------
+// The cross-process gate (#14253), only with a shared upload directory. The
+// in-process lock above stays the first gate. Order, per locked phase: take the
+// Redis lock, THEN open the DB context, commit, THEN release — so no Redis call
+// is awaited inside a transaction and the next holder reads committed state.
+// Without a shared directory there is no Redis command and the route runs in the
+// middleware's request transaction as before.
+// ---------------------------------------------------------------------------
+
+class UploadLockLostError extends Error {}
+
+const LOCAL_LEASE: UploadLockLease = { isHeld: () => true, signal: new AbortController().signal };
+
+/** The caller's DB context: the request's own, or a short one when this route manages its own. */
+function inUploadContext<T>(c: Context, fn: () => Promise<T>): Promise<T> {
+  return isUploadDirShared() ? withAuthDbAccessContext(c.get('auth') as AuthContext, fn) : fn();
+}
+
+function lockUnavailable(c: Context, message: string) {
+  c.header('Retry-After', '2');
+  return c.json({ error: 'upload_lock_unavailable', message }, 503);
+}
+
+function lockLost(c: Context) {
+  return lockUnavailable(c, 'The upload session lock was lost; retry the request.');
+}
+
+async function withUploadLock(
+  c: Context,
+  uploadId: string,
+  fn: (lease: UploadLockLease) => Promise<Response>,
+): Promise<Response> {
+  return withSessionLock(uploadId, async () => {
+    if (!isUploadDirShared()) return fn(LOCAL_LEASE);
+    try {
+      return await withUploadSessionRedisLock(uploadId, (lease) => inUploadContext(c, () => fn(lease)));
+    } catch (err) {
+      if (!(err instanceof UploadLockUnavailableError)) throw err;
+      if (err.reason === 'redis') captureException(err, c);
+      return lockUnavailable(c, `Retry the request: ${err.message}.`);
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -503,7 +554,7 @@ softwareUploadRoutes.put(
     // The temp file lives on the process that created the session; another
     // process can never append to it. Fail fast and non-retryably instead of
     // letting the client burn its 409-resync budget on an unwinnable loop.
-    const loaded = await loadAuthorizedSession(c, catalogId, uploadId);
+    const loaded = await inUploadContext(c, () => loadAuthorizedSession(c, catalogId, uploadId));
     if ('refused' in loaded) return loaded.refused;
     const { session: owned, owner } = loaded;
     // Only the session's creator writes its bytes. The creator passed the
@@ -515,7 +566,7 @@ softwareUploadRoutes.put(
     if ((owned.createdBy ?? null) !== callerUserId) {
       return c.json({ error: 'Upload session not found' }, 404);
     }
-    if (owned.ownerInstanceId !== PROCESS_INSTANCE_ID) {
+    if (!isUploadDirShared() && owned.ownerInstanceId !== PROCESS_INSTANCE_ID) {
       return c.json(
         {
           error: 'upload_instance_mismatch',
@@ -526,7 +577,7 @@ softwareUploadRoutes.put(
       );
     }
 
-    return withSessionLock(uploadId, async () => {
+    return withUploadLock(c, uploadId, async (lease) => {
       // Re-read INSIDE the lock so bytesReceived reflects the previous append.
       const [session] = await db.select().from(softwareUploadSessions)
         .where(ownedSessionCondition(owner, uploadId, catalogId));
@@ -589,10 +640,18 @@ softwareUploadRoutes.put(
       }
       // existingSize === offset: already exactly where we want it, no-op.
 
+      // Everything above may have rewritten the file; so may the next step.
+      if (!lease.isHeld()) return lockLost(c);
+
       const maxChunkBytes = Math.min(session.chunkSize, session.fileSize - offset);
       let written = 0;
       const counter = new Transform({
         transform(chunk: Buffer, _enc, cb) {
+          // Asked before every write: after a stall the session may be another process's.
+          if (!lease.isHeld()) {
+            cb(new UploadLockLostError());
+            return;
+          }
           written += chunk.length;
           if (written > maxChunkBytes) {
             cb(new ChunkTooLargeError());
@@ -607,8 +666,12 @@ softwareUploadRoutes.put(
           Readable.fromWeb(body as Parameters<typeof Readable.fromWeb>[0]),
           counter,
           createWriteStream(session.tempPath, { flags: 'a' }),
+          { signal: lease.signal },
         );
       } catch (err) {
+        // A holder that lost the lock must not touch the file again: the next
+        // holder cuts the tail at its own offset.
+        if (!lease.isHeld()) return lockLost(c);
         // Roll the file back so disk and DB agree on bytesReceived.
         await truncate(session.tempPath, offset).catch(() => {});
         if (err instanceof ChunkTooLargeError) {
@@ -620,6 +683,7 @@ softwareUploadRoutes.put(
       if (written === 0) return c.json({ error: 'Chunk body is empty' }, 400);
 
       const newBytesReceived = offset + written;
+      if (!lease.isHeld()) return lockLost(c);
       // CAS: only advance from the offset we validated against. Under the
       // in-process lock this can only lose to an out-of-band write (should
       // never happen single-instance) — roll back the file and resync.
@@ -631,7 +695,7 @@ softwareUploadRoutes.put(
         ))
         .returning({ bytesReceived: softwareUploadSessions.bytesReceived });
       if (!updated) {
-        await truncate(session.tempPath, offset).catch(() => {});
+        if (lease.isHeld()) await truncate(session.tempPath, offset).catch(() => {});
         const [fresh] = await db
           .select({ bytesReceived: softwareUploadSessions.bytesReceived })
           .from(softwareUploadSessions)
@@ -695,17 +759,17 @@ softwareUploadRoutes.post(
     // Instance-ownership guard — BEFORE the lock and before any S3/db work
     // (same contract as the chunk route; complete reads the temp file, which
     // only exists on the owning process).
-    const loaded = await loadAuthorizedSession(c, catalogId, uploadId);
+    const loaded = await inUploadContext(c, () => loadAuthorizedSession(c, catalogId, uploadId));
     if ('refused' in loaded) return loaded.refused;
     const { session: owned, owner } = loaded;
-    if (owned.ownerInstanceId !== PROCESS_INSTANCE_ID) {
+    if (!isUploadDirShared() && owned.ownerInstanceId !== PROCESS_INSTANCE_ID) {
       return c.json(
         { error: 'upload_instance_mismatch', message: INSTANCE_MISMATCH_MESSAGE },
         409,
       );
     }
 
-    return withSessionLock(uploadId, async () => {
+    return withUploadLock(c, uploadId, async (lease) => {
       // Re-read INSIDE the lock so bytesReceived reflects the last append.
       const [session] = await db.select().from(softwareUploadSessions)
         .where(ownedSessionCondition(owner, uploadId, catalogId));
@@ -863,6 +927,11 @@ softwareUploadRoutes.post(
         );
       }
 
+      if (!lease.isHeld()) {
+        await deleteBinary(s3Key).catch((cleanupErr) => captureException(cleanupErr, c));
+        return lockLost(c);
+      }
+
       let versionRecord: Awaited<ReturnType<typeof insertLatestSoftwareVersion>> | null = null;
       try {
         versionRecord = await insertLatestSoftwareVersion(catalogId, {
@@ -944,11 +1013,12 @@ softwareUploadRoutes.delete(
   zValidator('param', uploadParamSchema),
   async (c) => {
     const { id: catalogId, uploadId } = c.req.valid('param');
-    return withSessionLock(uploadId, async () => {
+    return withUploadLock(c, uploadId, async (lease) => {
       const loaded = await loadAuthorizedSession(c, catalogId, uploadId);
       if ('refused' in loaded) return loaded.refused;
       const { session } = loaded;
 
+      if (!lease.isHeld()) return lockLost(c);
       // A failed unlink is reported; the cleanup job's orphan sweep retries it.
       await removeUploadSessionTempFile(session.tempPath, `aborted upload session ${uploadId}`);
       await db.delete(softwareUploadSessions)

@@ -45,6 +45,10 @@
  * naming scheme is considered: the legacy multipart route's `<uuid>.upload`
  * staging files and anything else in the directory are never touched.
  *
+ * Shared directory (#14253, `SOFTWARE_UPLOAD_DIR_SHARED`): every API process
+ * sees the files, so the reap and sweep take the session's upload lock first and
+ * any process's tick is as good as another's.
+ *
  * Placement: both the reap's unlinks and the sweep act on the directory of the
  * process that runs the job, so the job is registered `socket-owner` and runs
  * on the api container that wrote the files (BREEZE_ROLE=all or api), never in
@@ -76,12 +80,14 @@ import { and, inArray, lt, or } from 'drizzle-orm';
 import { lstat, opendir, unlink } from 'node:fs/promises';
 import type { Dir } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { db, withSystemDbAccessContext } from '../db';
 import { softwareUploadSessions } from '../db/schema';
 import { captureException } from '../services/sentry';
 import { getBullMQConnection } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
+import { removeSchedules } from './stableSchedule';
+import { isUploadDirShared, uploadDir } from '../config/sharedStorage';
+import { UploadLockUnavailableError, withUploadSessionRedisLock } from '../services/uploadSessionLock';
 
 const QUEUE_NAME = 'software-upload-session-cleanup';
 const JOB_NAME = 'software-upload-session-cleanup';
@@ -119,9 +125,9 @@ function getMaxAgeHours(): number {
   return readPositiveIntEnv('SOFTWARE_UPLOAD_SESSION_MAX_AGE_HOURS', DEFAULT_MAX_AGE_HOURS);
 }
 
-/** Staging directory shared with the legacy multipart route (routes/software.ts). */
+/** Staging directory, also used by the legacy multipart route (routes/software.ts). */
 export function uploadSessionTempDir(): string {
-  return join(tmpdir(), 'breeze-uploads');
+  return uploadDir();
 }
 
 /**
@@ -235,9 +241,92 @@ async function removeUnreferencedTempFiles(
     }
     if (!info.isFile()) continue;
     if (info.mtimeMs >= idleCutoff.getTime()) continue;
-    if (await removeUploadSessionTempFile(path, `orphan upload session ${id}`)) removed += 1;
+    if (await unlessSessionBusy(id, false, () => removeUploadSessionTempFile(path, `orphan upload session ${id}`))) {
+      removed += 1;
+    }
   }
   return removed;
+}
+
+export async function runSoftwareUploadSessionCleanup(): Promise<{
+  deletedCount: number;
+  orphanFilesRemoved: number;
+  durationMs: number;
+}> {
+  const startedAt = Date.now();
+  const idleTtlHours = getIdleTtlHours();
+  const maxAgeHours = getMaxAgeHours();
+  const idleCutoff = new Date(Date.now() - idleTtlHours * 3_600_000);
+  const maxAgeCutoff = new Date(Date.now() - maxAgeHours * 3_600_000);
+
+  // Two independent ceilings, OR'd: idle (no chunk activity) and absolute
+  // lifetime (created too long ago, however warm). Built once and reused
+  // verbatim in the DELETE so the SELECT and DELETE agree on the cutoffs.
+  const reapCondition = or(
+    lt(softwareUploadSessions.lastActivityAt, idleCutoff),
+    lt(softwareUploadSessions.createdAt, maxAgeCutoff),
+  );
+  const selectStale = () => db
+    .select({ id: softwareUploadSessions.id })
+    .from(softwareUploadSessions)
+    .where(reapCondition);
+
+  const deletedCount = isUploadDirShared()
+    ? await reapUnderSessionLocks(await withSystemDbAccessContext(selectStale), reapCondition)
+    : await withSystemDbAccessContext(async () => {
+      const stale = await selectStale();
+      return stale.length === 0 ? 0 : reapStaleSessions(stale.map((s) => s.id), reapCondition);
+    });
+
+  // The orphan sweep runs after the reap's transaction has committed (the
+  // reap has already removed the deleted rows' files, so nothing the sweep
+  // does may roll those deletes back), and holds no transaction across its
+  // filesystem work: it opens one per row lookup.
+  const orphanFilesRemoved = await sweepOrphanUploadTempFiles(idleCutoff);
+
+  const durationMs = Date.now() - startedAt;
+  if (deletedCount > 0 || orphanFilesRemoved > 0) {
+    console.log(
+      `[SoftwareUploadSessionCleanup] Deleted ${deletedCount} stale upload session(s) (idle>${idleTtlHours}h or age>${maxAgeHours}h) and ${orphanFilesRemoved} orphan temp file(s) in ${durationMs}ms`,
+    );
+  }
+  return { deletedCount, orphanFilesRemoved, durationMs };
+}
+
+/**
+ * Run `work` holding a session's lock when the directory is shared. A session
+ * another process is writing is skipped: a later run reaches it.
+ */
+async function unlessSessionBusy<T>(uploadId: string, skipped: T, work: () => Promise<T>): Promise<T> {
+  if (!isUploadDirShared()) return work();
+  try {
+    return await withUploadSessionRedisLock(uploadId, work, { waitMs: 0 });
+  } catch (err) {
+    if (!(err instanceof UploadLockUnavailableError)) throw err;
+    if (err.reason === 'redis') {
+      console.warn(`[SoftwareUploadSessionCleanup] Skipping session ${uploadId}: ${err.message}`);
+    }
+    return skipped;
+  }
+}
+
+/** Shared directory: one lock and one short transaction per session, no Redis call inside it. */
+async function reapUnderSessionLocks(
+  stale: Array<{ id: string }>,
+  reapCondition: ReturnType<typeof or>,
+): Promise<number> {
+  let deleted = 0;
+  for (const { id } of stale) {
+    deleted += await unlessSessionBusy(id, 0, async () => {
+      const rows = await withSystemDbAccessContext(() => db
+        .delete(softwareUploadSessions)
+        .where(and(inArray(softwareUploadSessions.id, [id]), reapCondition))
+        .returning({ id: softwareUploadSessions.id, tempPath: softwareUploadSessions.tempPath }));
+      for (const row of rows) await removeUploadSessionTempFile(row.tempPath, `session ${row.id}`);
+      return rows.length;
+    });
+  }
+  return deleted;
 }
 
 let cleanupQueue: Queue | null = null;
@@ -258,46 +347,7 @@ export function createSoftwareUploadSessionCleanupWorker(): Worker {
         console.warn(`[SoftwareUploadSessionCleanup] Ignoring unknown job name: ${job.name}`);
         return { deletedCount: 0, skipped: true };
       }
-      const startedAt = Date.now();
-      const idleTtlHours = getIdleTtlHours();
-      const maxAgeHours = getMaxAgeHours();
-      const idleCutoff = new Date(Date.now() - idleTtlHours * 3_600_000);
-      const maxAgeCutoff = new Date(Date.now() - maxAgeHours * 3_600_000);
-
-      const deletedCount = await withSystemDbAccessContext(async () => {
-        // Two independent ceilings, OR'd: idle (no chunk activity) and
-        // absolute lifetime (created too long ago, however warm). Built once
-        // and reused verbatim in the DELETE below so the SELECT and DELETE
-        // agree on exactly the same cutoffs.
-        const reapCondition = or(
-          lt(softwareUploadSessions.lastActivityAt, idleCutoff),
-          lt(softwareUploadSessions.createdAt, maxAgeCutoff),
-        );
-
-        const stale = await db
-          .select({
-            id: softwareUploadSessions.id,
-            tempPath: softwareUploadSessions.tempPath,
-          })
-          .from(softwareUploadSessions)
-          .where(reapCondition);
-
-        return stale.length === 0 ? 0 : reapStaleSessions(stale.map((s) => s.id), reapCondition);
-      });
-
-      // The orphan sweep runs after the reap's transaction has committed (the
-      // reap has already removed the deleted rows' files, so nothing the sweep
-      // does may roll those deletes back), and holds no transaction across its
-      // filesystem work: it opens one per row lookup.
-      const orphanFilesRemoved = await sweepOrphanUploadTempFiles(idleCutoff);
-
-      const durationMs = Date.now() - startedAt;
-      if (deletedCount > 0 || orphanFilesRemoved > 0) {
-        console.log(
-          `[SoftwareUploadSessionCleanup] Deleted ${deletedCount} stale upload session(s) (idle>${idleTtlHours}h or age>${maxAgeHours}h) and ${orphanFilesRemoved} orphan temp file(s) in ${durationMs}ms`,
-        );
-      }
-      return { deletedCount, orphanFilesRemoved, durationMs };
+      return runSoftwareUploadSessionCleanup();
     },
     { connection: getBullMQConnection(), concurrency: 1 },
   );
@@ -334,28 +384,20 @@ async function reapStaleSessions(
 export async function scheduleSoftwareUploadSessionCleanup(
   queue: Queue = getSoftwareUploadSessionCleanupQueue(),
 ): Promise<void> {
-  const existingJobs = await queue.getRepeatableJobs();
-  for (const job of existingJobs) {
-    if (job.name === JOB_NAME) {
-      await queue.removeRepeatableByKey(job.key);
-    }
-  }
   if (!isCleanupEnabled()) {
+    // The queue is this job's own, so every entry on it is this schedule.
+    await removeSchedules(queue, () => true);
     console.log(
       '[SoftwareUploadSessionCleanup] SOFTWARE_UPLOAD_SESSION_CLEANUP_ENABLED=false — skipping schedule registration',
     );
     return;
   }
-  await queue.add(
-    JOB_NAME,
-    {},
-    {
-      jobId: REPEAT_JOB_ID,
-      repeat: { pattern: HOURLY_CRON },
-      removeOnComplete: { count: 10 },
-      removeOnFail: { count: 25 },
-    },
+  await queue.upsertJobScheduler(
+    REPEAT_JOB_ID,
+    { pattern: HOURLY_CRON },
+    { name: JOB_NAME, data: {}, opts: { removeOnComplete: { count: 10 }, removeOnFail: { count: 25 } } },
   );
+  await removeSchedules(queue, (key) => key !== REPEAT_JOB_ID);
   console.log(
     `[SoftwareUploadSessionCleanup] Scheduled hourly cleanup (cron "${HOURLY_CRON}", jobId=${REPEAT_JOB_ID})`,
   );
