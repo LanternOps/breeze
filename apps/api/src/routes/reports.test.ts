@@ -2245,6 +2245,11 @@ describe('reports routes', () => {
     expect(body.report?.id).toBe('report-1');
   });
 
+  const restrictedToAllowedSite = {
+    ok: true,
+    authority: { scope: { version: 1, kind: 'restricted', orgId: ORG_ID, siteIds: [SITE_ALLOWED] } }
+  };
+
   describe('GET /reports/data/device-inventory site scope', () => {
     const rows = [
       { id: DEVICE_ALLOWED, siteId: SITE_ALLOWED, hostname: 'allowed-device' },
@@ -2252,7 +2257,7 @@ describe('reports routes', () => {
     ];
 
     it('returns 403 when a site-restricted caller requests an out-of-scope siteId', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockDeviceInventoryQueries(rows);
 
       const res = await app.request(`/reports/data/device-inventory?siteId=${SITE_DENIED}`);
@@ -2261,7 +2266,7 @@ describe('reports routes', () => {
     });
 
     it('narrows the device list to the caller allowed sites', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockDeviceInventoryQueries(rows);
 
       const res = await app.request('/reports/data/device-inventory');
@@ -2292,7 +2297,7 @@ describe('reports routes', () => {
     ];
 
     it('returns 403 when a site-restricted caller requests an out-of-scope siteId', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockSoftwareInventoryQueries(rows);
 
       const res = await app.request(`/reports/data/software-inventory?siteId=${SITE_DENIED}`);
@@ -2301,7 +2306,7 @@ describe('reports routes', () => {
     });
 
     it('narrows the software list, count, and summary to the caller allowed sites', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockSoftwareInventoryQueries(rows);
 
       const res = await app.request('/reports/data/software-inventory');
@@ -2336,11 +2341,6 @@ describe('reports routes', () => {
       { deviceId: DEVICE_ALLOWED, hostname: 'allowed-device', cpuPercent: 20, ramPercent: 30, diskPercent: 40, timestamp: new Date() },
       { deviceId: DEVICE_DENIED, hostname: 'denied-device', cpuPercent: 90, ramPercent: 80, diskPercent: 70, timestamp: new Date() }
     ];
-
-    const restrictedToAllowedSite = {
-      ok: true,
-      authority: { scope: { version: 1, kind: 'restricted', orgId: ORG_ID, siteIds: [SITE_ALLOWED] } }
-    };
 
     it('returns 403 when a site-restricted caller requests an out-of-scope siteId', async () => {
       siteScopeState.result = restrictedToAllowedSite;

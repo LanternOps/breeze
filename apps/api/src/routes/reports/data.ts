@@ -9,9 +9,9 @@ import {
   alerts,
   alertRules
 } from '../../db/schema';
-import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
+import { authMiddleware, requirePermission, requireScope, type AuthContext } from '../../middleware/auth';
 import { latest, reportRange, sampleAverages, type TenantScope } from '../../services/metricsStore';
-import { PERMISSIONS, canAccessSite, type UserPermissions } from '../../services/permissions';
+import { PERMISSIONS } from '../../services/permissions';
 import {
   resolveRequestReportAuthority,
   resolveRequestReportAuthorityMap,
@@ -93,6 +93,76 @@ function devicesInScopes(scopes: readonly OrgAxisLiveSiteScopeV1[]): SQL {
   return branches.length === 1 ? branches[0]! : or(...branches)!;
 }
 
+type ReportDeviceScope =
+  | { kind: 'denied'; error: string }
+  | { kind: 'empty' }
+  | {
+      kind: 'allowed';
+      /** Null is a system caller naming no organization, which is not limited. */
+      scopes: OrgAxisLiveSiteScopeV1[] | null;
+    };
+
+/**
+ * The caller's live site scope in each organization a device report covers,
+ * from the same report authority `/data/alerts-summary` uses.
+ *
+ * The route checks organization access itself, before calling this. This only
+ * resolves the scope: `reportDeviceConditions` applies it.
+ */
+async function resolveReportDeviceScope(
+  auth: AuthContext,
+  query: { orgId?: string; siteId?: string },
+  orgIds: readonly string[] | null,
+): Promise<ReportDeviceScope> {
+  const { siteId } = query;
+  let scopes: OrgAxisLiveSiteScopeV1[] | null = null;
+  const exactOrgId =
+    query.orgId ?? (auth.scope === 'organization' ? auth.orgId ?? undefined : undefined);
+
+  if (exactOrgId) {
+    const result = await resolveRequestReportAuthority(auth, exactOrgId, 'export');
+    if (result.ok) {
+      const { scope } = result.authority;
+      if (scope.kind === 'legacy_unscoped' || scope.kind === 'partner_wide') {
+        return { kind: 'denied', error: 'Access to this organization denied' };
+      }
+      scopes = [scope];
+    } else if (result.reason === 'empty_scope') {
+      scopes = [];
+    } else {
+      return { kind: 'denied', error: 'Access to this organization denied' };
+    }
+  } else if (auth.scope === 'partner') {
+    scopes = [];
+    for (const result of (await resolveRequestReportAuthorityMap(auth, orgIds ?? [], 'export')).values()) {
+      if (!result.ok) continue;
+      const { scope } = result.authority;
+      if (scope.kind === 'legacy_unscoped' || scope.kind === 'partner_wide') continue;
+      scopes.push(scope);
+    }
+  } else if (auth.scope === 'organization') {
+    // Organization token without an organization: nothing is authorized.
+    scopes = [];
+  }
+
+  if (scopes) {
+    if (siteId && !scopes.some((scope) => scopeAdmitsSite(scope, siteId))) {
+      return { kind: 'denied', error: 'Device not found or access denied' };
+    }
+    scopes = scopes.filter((scope) => scope.kind === 'unrestricted' || scope.siteIds.length > 0);
+    if (scopes.length === 0) return { kind: 'empty' };
+  }
+  return { kind: 'allowed', scopes };
+}
+
+/** The resolved scope and the requested site, as predicates over `devices`. */
+function reportDeviceConditions(scopes: readonly OrgAxisLiveSiteScopeV1[] | null, siteId?: string): SQL[] {
+  return [
+    ...(scopes ? [devicesInScopes(scopes)] : []),
+    ...(siteId ? [eq(devices.siteId, siteId)] : []),
+  ];
+}
+
 function emptyMetricsData() {
   return {
     data: {
@@ -112,7 +182,6 @@ dataRoutes.get(
   zValidator('query', dataQuerySchema),
   async (c) => {
     const auth = c.get('auth');
-    const perms = c.get('permissions') as UserPermissions | undefined;
     const query = c.req.valid('query');
 
     const orgIds = await getOrgIdsForAuth(auth);
@@ -136,17 +205,14 @@ dataRoutes.get(
       conditions.push(inArray(devices.orgId, orgIds));
     }
 
-    if (query.siteId) {
-      if (perms?.allowedSiteIds && !canAccessSite(perms, query.siteId)) {
-        return c.json({ error: 'Device not found or access denied' }, 403);
-      }
-      conditions.push(eq(devices.siteId, query.siteId));
-    } else if (perms?.allowedSiteIds) {
-      if (perms.allowedSiteIds.length === 0) {
-        return c.json({ data: [], total: 0 });
-      }
-      conditions.push(inArray(devices.siteId, perms.allowedSiteIds));
+    const deviceScope = await resolveReportDeviceScope(auth, query, orgIds);
+    if (deviceScope.kind === 'denied') {
+      return c.json({ error: deviceScope.error }, 403);
     }
+    if (deviceScope.kind === 'empty') {
+      return c.json({ data: [], total: 0 });
+    }
+    conditions.push(...reportDeviceConditions(deviceScope.scopes, query.siteId));
 
     const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
 
@@ -205,7 +271,6 @@ dataRoutes.get(
   zValidator('query', dataQuerySchema),
   async (c) => {
     const auth = c.get('auth');
-    const perms = c.get('permissions') as UserPermissions | undefined;
     const query = c.req.valid('query');
 
     const orgIds = await getOrgIdsForAuth(auth);
@@ -226,17 +291,14 @@ dataRoutes.get(
       conditions.push(inArray(devices.orgId, orgIds));
     }
 
-    if (query.siteId) {
-      if (perms?.allowedSiteIds && !canAccessSite(perms, query.siteId)) {
-        return c.json({ error: 'Device not found or access denied' }, 403);
-      }
-      conditions.push(eq(devices.siteId, query.siteId));
-    } else if (perms?.allowedSiteIds) {
-      if (perms.allowedSiteIds.length === 0) {
-        return c.json({ data: [], summary: [], total: 0 });
-      }
-      conditions.push(inArray(devices.siteId, perms.allowedSiteIds));
+    const deviceScope = await resolveReportDeviceScope(auth, query, orgIds);
+    if (deviceScope.kind === 'denied') {
+      return c.json({ error: deviceScope.error }, 403);
     }
+    if (deviceScope.kind === 'empty') {
+      return c.json({ data: [], summary: [], total: 0 });
+    }
+    conditions.push(...reportDeviceConditions(deviceScope.scopes, query.siteId));
 
     const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
 
@@ -472,7 +534,6 @@ dataRoutes.get(
   zValidator('query', dataQuerySchema),
   async (c) => {
     const auth = c.get('auth');
-    const perms = c.get('permissions') as UserPermissions | undefined;
     const query = c.req.valid('query');
 
     const orgIds = await getOrgIdsForAuth(auth);
@@ -481,7 +542,7 @@ dataRoutes.get(
     }
 
     // Build conditions
-    const conditions: ReturnType<typeof eq>[] = [eq(devices.isEphemeral, false), notParkedDeviceCondition()];
+    const conditions: SQL[] = [eq(devices.isEphemeral, false), notParkedDeviceCondition()];
 
     if (query.orgId) {
       const hasAccess = await ensureOrgAccess(query.orgId, auth);
@@ -493,17 +554,14 @@ dataRoutes.get(
       conditions.push(inArray(devices.orgId, orgIds));
     }
 
-    if (query.siteId) {
-      if (perms?.allowedSiteIds && !canAccessSite(perms, query.siteId)) {
-        return c.json({ error: 'Device not found or access denied' }, 403);
-      }
-      conditions.push(eq(devices.siteId, query.siteId));
-    } else if (perms?.allowedSiteIds) {
-      if (perms.allowedSiteIds.length === 0) {
-        return c.json({ data: { overview: {}, byOsType: [], agentVersions: [], issues: [] } });
-      }
-      conditions.push(inArray(devices.siteId, perms.allowedSiteIds));
+    const deviceScope = await resolveReportDeviceScope(auth, query, orgIds);
+    if (deviceScope.kind === 'denied') {
+      return c.json({ error: deviceScope.error }, 403);
     }
+    if (deviceScope.kind === 'empty') {
+      return c.json({ data: { overview: {}, byOsType: [], agentVersions: [], issues: [] } });
+    }
+    conditions.push(...reportDeviceConditions(deviceScope.scopes, query.siteId));
 
     const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
 
@@ -644,52 +702,14 @@ dataRoutes.get(
       deviceConditions.push(inArray(devices.orgId, orgIds));
     }
 
-    // The caller's live site scope in each organization. Null is a system
-    // caller naming no organization, which is not limited.
-    let scopes: OrgAxisLiveSiteScopeV1[] | null = null;
-    const exactOrgId =
-      query.orgId ?? (auth.scope === 'organization' ? auth.orgId ?? undefined : undefined);
-
-    if (exactOrgId) {
-      const result = await resolveRequestReportAuthority(auth, exactOrgId, 'export');
-      if (result.ok) {
-        const { scope } = result.authority;
-        if (scope.kind === 'legacy_unscoped' || scope.kind === 'partner_wide') {
-          return c.json({ error: 'Access to this organization denied' }, 403);
-        }
-        scopes = [scope];
-      } else if (result.reason === 'empty_scope') {
-        scopes = [];
-      } else {
-        return c.json({ error: 'Access to this organization denied' }, 403);
-      }
-    } else if (auth.scope === 'partner') {
-      scopes = [];
-      for (const result of (await resolveRequestReportAuthorityMap(auth, orgIds ?? [], 'export')).values()) {
-        if (!result.ok) continue;
-        const { scope } = result.authority;
-        if (scope.kind === 'legacy_unscoped' || scope.kind === 'partner_wide') continue;
-        scopes.push(scope);
-      }
-    } else if (auth.scope === 'organization') {
-      // Organization token without an organization: nothing is authorized.
-      scopes = [];
+    const deviceScope = await resolveReportDeviceScope(auth, query, orgIds);
+    if (deviceScope.kind === 'denied') {
+      return c.json({ error: deviceScope.error }, 403);
     }
-
-    if (scopes) {
-      if (query.siteId && !scopes.some((scope) => scopeAdmitsSite(scope, query.siteId!))) {
-        return c.json({ error: 'Device not found or access denied' }, 403);
-      }
-      scopes = scopes.filter((scope) => scope.kind === 'unrestricted' || scope.siteIds.length > 0);
-      if (scopes.length === 0) {
-        return c.json(emptyMetricsData());
-      }
-      deviceConditions.push(devicesInScopes(scopes));
+    if (deviceScope.kind === 'empty') {
+      return c.json(emptyMetricsData());
     }
-
-    if (query.siteId) {
-      deviceConditions.push(eq(devices.siteId, query.siteId));
-    }
+    deviceConditions.push(...reportDeviceConditions(deviceScope.scopes, query.siteId));
 
     const deviceWhereCondition = deviceConditions.length > 0 ? and(...deviceConditions) : undefined;
 
@@ -709,7 +729,7 @@ dataRoutes.get(
     // With a site list in any organization, the sample reads keep to the sites
     // of the devices just resolved: one list cannot say "every site" for one
     // organization and "these sites" for another.
-    const siteLimited = query.siteId !== undefined || scopes?.some((s) => s.kind === 'restricted');
+    const siteLimited = query.siteId !== undefined || deviceScope.scopes?.some((s) => s.kind === 'restricted');
     const scope: TenantScope = {
       orgIds: [...new Set(orgDevices.map((d) => d.orgId))],
       siteIds: siteLimited ? [...new Set(orgDevices.map((d) => d.siteId))] : undefined,
