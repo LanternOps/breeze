@@ -209,17 +209,24 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
   const orgRequired = requiresOrg && ctx.scope === 'all';
   const scopeKey = `${ctx.scope}:${ctx.orgId ?? ''}`;
+  // The rows loaded are of this organization scope and this source: a change
+  // of either is another set of rows, never shown as the next one's. Kept
+  // apart from `scopeKey`, which the selection's reset key reads on its own.
+  const dataKey = JSON.stringify([scopeKey, sourceKey]);
+  // In the render where the source changes, the page-1 reset above has not
+  // run yet: the query asks for page 1 already, so the change sends one request.
+  const sourceChanging = shownSourceKey.current !== sourceKey;
   const queryState: ListQueryState = {
     filter: hash.filter,
     search: hash.search,
     sort,
-    page: hash.page,
+    page: sourceChanging ? 1 : hash.page,
     pageSize,
     cls: hash.cls ?? undefined,
     groupIds: hash.groupIds.length > 0 ? hash.groupIds : undefined,
     columns: shown.map((c) => c.id),
   };
-  const data = useListData({ source, state: queryState, columns, scopeKey, enabled: hashReady && !orgRequired });
+  const data = useListData({ source, state: queryState, columns, dataKey, enabled: hashReady && !orgRequired });
   const pageRows = useMemo(() => (liveRow ? data.rows.map(liveRow) : data.rows), [data.rows, liveRow]);
 
   const userFiltered =
