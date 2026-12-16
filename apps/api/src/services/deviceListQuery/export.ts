@@ -288,7 +288,7 @@ export function exportableColumns(columns: readonly DeviceListColumnId[]): Expor
  * at `projectionColumns.<i>` otherwise).
  */
 export function exportProjectionColumns(
-  include: ReadonlyArray<{ name: string }> | undefined,
+  include: ReadonlyArray<{ name: string; args?: unknown }> | undefined,
   requested: readonly ExportProjectionColumn[] | undefined,
 ): ExportProjectionColumn[] {
   const included = new Set((include ?? []).map((entry) => entry.name));
