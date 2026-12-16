@@ -12,8 +12,10 @@ import type {
   FilterConditionGroup,
 } from '@breeze/shared';
 import { formatRelativeTime } from '@/lib/utils';
+import { replaceUrl } from '@/lib/replaceUrl';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { ListColumn } from '../shared/list/types';
+import { EMPTY_LIST_HASH_STATE, writeListHash } from '../shared/list/useListHashState';
 
 // Keys are namespace-qualified (`common:`) so the key-usage guard resolves them.
 type T = TFunction<'common'>;
@@ -103,4 +105,17 @@ export function findingMemberColumns(t: T): ListColumn<DeviceRow>[] {
       },
     },
   ];
+}
+
+/**
+ * Removes the members list's keys from the URL, keeping the finding id and
+ * every other key. Each finding is its own list: a filter, sort or page of the
+ * last one must not carry over to the next.
+ */
+export function clearFindingMembersHash(): void {
+  if (typeof window === 'undefined') return;
+  const next = writeListHash(window.location.hash, EMPTY_LIST_HASH_STATE, { hashPrefix: FINDING_MEMBERS_HASH_PREFIX });
+  if (next !== window.location.hash) {
+    replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
+  }
 }

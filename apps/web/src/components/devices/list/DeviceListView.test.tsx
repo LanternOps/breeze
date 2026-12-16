@@ -24,7 +24,7 @@ vi.mock('../deviceAttentionCounts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../deviceAttentionCounts')>()),
   useDeviceAttentionCounts: vi.fn(() => () => ({ state: 'loading' })),
 }));
-const grants = vi.hoisted(() => ({ can: (_resource: string, _action: string) => true }));
+const grants = vi.hoisted(() => ({ can: (_resource: string, _action: string): boolean => true }));
 vi.mock('../../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (resource: string, action: string) => grants.can(resource, action) }),
 }));

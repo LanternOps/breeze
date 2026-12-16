@@ -191,18 +191,26 @@ describe('FindingDrawer members on the shared device list', () => {
     expect(within(t).getByText('host-1')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId(`${LIST}-pager-next`));
     await waitFor(() => expect(lastQuery(server).page).toBe(2));
+    fireEvent.click(await screen.findByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
+    expect(await screen.findByTestId(`${LIST}-bulk`)).toBeInTheDocument();
 
-    window.history.replaceState(null, '', `/fleet#${FINDING_B}`);
+    // The URL still carries the previous finding's list state beside the new id.
+    window.history.replaceState(null, '', `/fleet#${FINDING_B}&members.page=2&members.sort=fleetFinding.sourceKind.asc`);
     view.rerender(<FindingDrawer findingId={FINDING_B} onClose={vi.fn()} />);
     await waitFor(() => expect(findingOf(lastQuery(server))).toBe(FINDING_B));
-    expect(lastQuery(server).page).toBe(1);
+    expect(server.queries.filter((q) => findingOf(q) === FINDING_B).map((q) => [q.page, q.sort])).toEqual([
+      [1, { key: 'fleetFinding.lastSeenAt', dir: 'desc' }],
+    ]);
     expect(lastQuery(server).scope).toEqual({ orgIds: [ORG_A] });
+    expect(window.location.hash).not.toMatch(/members\.(page|sort)=(2|fleetFinding\.sourceKind)/);
     // Waiting for the new finding's rows: none of the previous finding's.
     expect(screen.queryByText('host-1')).toBeNull();
     expect(screen.queryByText('host-2')).toBeNull();
     release();
     expect(within(await table()).getByText('host-7')).toBeInTheDocument();
     expect(screen.queryByText('host-1')).toBeNull();
+    // The selection of the previous finding's rows is gone.
+    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
   });
 
   it("a finding in another organization reads that organization's devices", async () => {

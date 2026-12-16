@@ -1778,7 +1778,7 @@ table. Order and treatment (amended 2026-12-12, #13867):
    - No table, column, index, policy or registration change. No C6 benchmark case in this PR (the
      plan-work test bounds each sort and filter); the owner decides whether the O1 run needs one.
 
-   **As built (web, #13868).** `components/fleet/FindingMembersList.tsx` and `findingMembersList.tsx`:
+   **As built (web, #13868).** `components/fleet/FindingMembersList.tsx` and `findingMembers.tsx`:
    `listId 'fleet.finding-members'`, hash prefix `members` (the hash's first token stays the open
    finding's id, `#<id>&members.sort=…`; `FindingsFeed` reads only that token), `include: fleetFinding
    { findingId }`, locked preset `fleetFinding.member equals true` with no "Open in Devices" link
@@ -1787,7 +1787,7 @@ table. Order and treatment (amended 2026-12-12, #13867):
    finding" as `extraColumns`. No page or bulk action: the drawer's actions are the finding's
    (remediate, acknowledge, dismiss, reopen). The drawer shows a finding's details and members only
    once that finding's details are loaded, so the list of another finding is never shown under a new
-   id. The drawer keeps its own overlay (still in the `no-fixed-inset-overlay` baseline). C5 change:
+   id, and a change of finding clears the previous list's `members.*` keys from the URL. The drawer keeps its own overlay (still in the `no-fixed-inset-overlay` baseline). C5 change:
    `DeviceListView` shows the "no permission to run bulk actions" hint only when the page offers a bulk
    action the user's permissions remove, not on a list whose page offers none.
 7. **Deferred group B**, each closed with a written reason and no move until its rule compiles to

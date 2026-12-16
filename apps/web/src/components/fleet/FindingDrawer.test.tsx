@@ -255,6 +255,27 @@ describe('FindingDrawer lifecycle', () => {
     expect(screen.getByTestId('finding-remediate-disabled-reason')).toBeTruthy();
   });
 
+  it("a lifecycle answer for a finding left meanwhile does not replace the open finding's details", async () => {
+    const OTHER_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    let answer: (d: FleetFindingDetail) => void = () => undefined;
+    patchFindingMock.mockImplementation(() => new Promise<FleetFindingDetail>((resolve) => { answer = resolve; }));
+    const onStatusChange = vi.fn();
+    const view = render(<FindingDrawer findingId={FINDING_ID} onClose={vi.fn()} onStatusChange={onStatusChange} />);
+    await waitFor(() => expect(screen.getByTestId('finding-ack')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('finding-ack'));
+
+    getFindingMock.mockResolvedValue(detail({ id: OTHER_ID, title: 'Another finding' }));
+    view.rerender(<FindingDrawer findingId={OTHER_ID} onClose={vi.fn()} onStatusChange={onStatusChange} />);
+    await waitFor(() => expect(screen.getByText('Another finding')).toBeTruthy());
+
+    answer(detail({ id: FINDING_ID, status: 'acknowledged' }));
+    // The feed still hears about the finding that changed.
+    await waitFor(() => expect(onStatusChange).toHaveBeenCalledWith(expect.objectContaining({ id: FINDING_ID })));
+    expect(screen.getByText('Another finding')).toBeTruthy();
+    expect(screen.getByTestId('finding-members-stub').getAttribute('data-finding')).toBe(OTHER_ID);
+    expect(screen.getByTestId('finding-ack')).toBeTruthy();
+  });
+
   it('routes a lifecycle failure through handleActionError rather than swallowing it', async () => {
     patchFindingMock.mockRejectedValue(new Error('server said no'));
     render(<FindingDrawer findingId={FINDING_ID} onClose={vi.fn()} />);

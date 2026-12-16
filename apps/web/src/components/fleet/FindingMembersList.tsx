@@ -11,7 +11,7 @@ import {
   findingMemberColumns,
   findingMembersInclude,
   findingMembersPreset,
-} from './findingMembersList';
+} from './findingMembers';
 
 export interface FindingMembersListProps {
   findingId: string;
