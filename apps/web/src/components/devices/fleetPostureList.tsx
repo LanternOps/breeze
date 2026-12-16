@@ -25,7 +25,7 @@ import { EMPTY_LIST_HASH_STATE, writeListHash } from '../shared/list/useListHash
 type T = TFunction<'devices'>;
 
 /** Preference key of the drill-down list. */
-export const FLEET_POSTURE_LIST_ID = 'devices.fleetPosture';
+export const FLEET_POSTURE_LIST_ID = 'devices.fleet-posture';
 
 /** Prefix of the list's hash keys: the report's category is the hash's tab. */
 export const FLEET_POSTURE_HASH_PREFIX = 'posture';
