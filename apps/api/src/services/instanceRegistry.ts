@@ -12,7 +12,8 @@
  * unchanged, and there is one liveness clock, not two.
  *
  * What the registry is for: dispatch decisions (a relay producer sends only to
- * an instance whose key exists) and metrics. What it is NOT for: taking an
+ * an instance whose key exists), metrics, and telling whether another API
+ * process is certainly running (provenPeerInstances). What it is NOT for: taking an
  * agent presence lease over. A registry miss does not prove a process is dead
  * (the relay consumer keeps consuming while its key has lapsed during a Redis
  * outage); presence ownership is ordered by the per-agent epoch alone
@@ -30,7 +31,7 @@
  * shard module can both import it.
  */
 import { Gauge } from 'prom-client';
-import { breezeRole } from '../config/env';
+import { breezeInstanceSlot, breezeRole } from '../config/env';
 import { API_VERSION } from '../version';
 import { INSTANCE_ID } from './instanceIdentity';
 import { metricsRegistry } from './metricsRegistry';
@@ -49,6 +50,9 @@ export const INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS = 10_000;
  * instance id and briefly sees its predecessor).
  */
 export const UNSUPPORTED_TOPOLOGY_GRACE_MS = 40_000;
+
+/** A listing older than this (two checks missed) says nothing about who is live now. */
+export const PEER_VIEW_MAX_AGE_MS = 2.5 * INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS;
 
 /** Captured once per process. */
 const PROCESS_STARTED_AT = new Date().toISOString();
@@ -79,7 +83,7 @@ export interface InstanceRecord {
   role: string | null;
   version: string | null;
   startedAt: string | null;
-  /** The process's stable slot name; `null` until slots exist (W3a1). */
+  /** The process's stable slot name (`BREEZE_INSTANCE_SLOT`), or `null`. Not proof of identity: a restart keeps it. */
   slot: string | null;
 }
 
@@ -96,7 +100,7 @@ export function encodeInstanceRecord(token: string): string {
     role: breezeRole(),
     version: API_VERSION,
     startedAt: PROCESS_STARTED_AT,
-    slot: null,
+    slot: breezeInstanceSlot(),
   });
 }
 
@@ -137,6 +141,21 @@ export async function readInstanceLiveness(instanceId: string): Promise<boolean 
   const redis = getRedis();
   if (!redis) return null;
   return (await redis.exists(instanceOwnerKey(instanceId))) === 1;
+}
+
+/** Whether any of `instanceIds` holds its owner key. One command. Rejects when the read fails. */
+export async function anyInstanceLive(instanceIds: string[]): Promise<boolean> {
+  const redis = getRedis();
+  if (!redis) throw new Error('[instanceRegistry] Redis unavailable: cannot read instance liveness');
+  return (await redis.exists(...instanceIds.map(instanceOwnerKey))) > 0;
+}
+
+/** The slot `instanceId` registered, or `null` (none, or not live). Rejects when the read fails. */
+export async function readInstanceSlot(instanceId: string): Promise<string | null> {
+  const redis = getRedis();
+  if (!redis) throw new Error('[instanceRegistry] Redis unavailable: cannot read a slot');
+  const raw = await redis.get(instanceOwnerKey(instanceId));
+  return raw ? parseInstanceRecord(instanceId, raw).slot : null;
 }
 
 /** Every instance whose owner key exists. Throws when Redis cannot answer. */
@@ -200,6 +219,36 @@ let unsupportedTopologyLogged = false;
 let registryReadFailing = false;
 let overlapSince: number | null = null;
 
+/** The other instances in the latest listing, each with the time of the first listing in a row that had it. */
+let peers = new Map<string, number>();
+/** When that listing was read; `null` after a failed read. */
+let peersReadAt: number | null = null;
+
+function notePeers(live: InstanceRecord[], now: number): void {
+  const previous = peersReadAt !== null && now - peersReadAt <= PEER_VIEW_MAX_AGE_MS ? peers : new Map<string, number>();
+  peers = new Map(
+    live.filter((instance) => instance.instanceId !== INSTANCE_ID)
+      .map((instance) => [instance.instanceId, previous.get(instance.instanceId) ?? now]),
+  );
+  peersReadAt = now;
+}
+
+/**
+ * The other API processes known to be running, from the topology checks alone:
+ * no Redis call. An instance is listed here once its record has been seen for
+ * {@link UNSUPPORTED_TOPOLOGY_GRACE_MS}, which outlives the key a dead process
+ * leaves behind: it has been refreshed since it was first seen, so a
+ * predecessor that was already dead never counts. A peer that dies later still
+ * counts until its key expires (30 s) and a check notices. Doubt is never
+ * evidence of a peer: before the grace, after a failed read, or with no recent
+ * one, the answer is empty. (#13656 W3a1)
+ */
+export function provenPeerInstances(now: number = Date.now()): string[] {
+  if (peersReadAt === null || now - peersReadAt > PEER_VIEW_MAX_AGE_MS) return [];
+  const readAt = peersReadAt;
+  return [...peers].filter(([, since]) => readAt - since >= UNSUPPORTED_TOPOLOGY_GRACE_MS).map(([id]) => id);
+}
+
 /**
  * `overlap`: more than one live `all` record, not yet for longer than
  * {@link UNSUPPORTED_TOPOLOGY_GRACE_MS}. `unknown`: the registry could not be read.
@@ -211,13 +260,15 @@ export type InstanceTopology = 'supported' | 'overlap' | 'unsupported' | 'unknow
  * process multiplies the global loops (topology, retention, event dispatch),
  * which run in every `all` process: once that has lasted past the grace, the
  * gauge goes to 1 and one error line is logged per episode. A failed read
- * changes nothing and answers `unknown`.
+ * changes neither and answers `unknown`. Every check also updates
+ * {@link provenPeerInstances}, which a failed read empties.
  */
 export async function checkInstanceTopology(now: number = Date.now()): Promise<InstanceTopology> {
   let live: InstanceRecord[];
   try {
     live = await listLiveInstances();
   } catch (err) {
+    peersReadAt = null;
     if (!registryReadFailing) {
       registryReadFailing = true;
       console.warn('[instanceRegistry] topology check skipped until the registry can be read:', err instanceof Error ? err.message : err);
@@ -226,6 +277,7 @@ export async function checkInstanceTopology(now: number = Date.now()): Promise<I
   }
   if (registryReadFailing) console.warn('[instanceRegistry] the registry can be read again; topology checks resumed');
   registryReadFailing = false;
+  notePeers(live, now);
   const byRole = new Map<string, number>();
   for (const instance of live) {
     const role = instance.role ?? 'unknown';

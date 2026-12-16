@@ -81,8 +81,15 @@ describe('two-process API test topology (#13656 W5a0)', () => {
     expect(worker!.profiles ?? []).toEqual([]);
   });
 
-  it('gives both API processes the same environment', () => {
-    expect(project.services['api-2']!.environment).toEqual(project.services.api!.environment);
+  it('gives both API processes the same environment but for their slot', () => {
+    const { BREEZE_INSTANCE_SLOT: slot1, ...env1 } = project.services.api!.environment!;
+    const { BREEZE_INSTANCE_SLOT: slot2, ...env2 } = project.services['api-2']!.environment!;
+    expect([slot1, slot2]).toEqual(['api-1', 'api-2']);
+    expect(env2).toEqual(env1);
+    // On here before any release turns it on (plan, W3a1).
+    expect(env1.BREEZE_REMOTE_TICKET_V3).toBe('true');
+    // The worker owns no agent socket, so it has no slot to route to.
+    expect(project.services.worker!.environment).not.toHaveProperty('BREEZE_INSTANCE_SLOT');
   });
 
   it('cannot collide with, or be mistaken for, a shipped stack on the same host', () => {

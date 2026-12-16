@@ -7,6 +7,8 @@ import { remoteSessions, devices, users } from '../db/schema';
 import { consumeWsTicket } from '../services/remoteSessionAuth';
 import { commitDesktopTerminalIntent } from '../services/remoteDesktopTerminalIntent';
 import { sendCommandToAgent, isAgentConnected } from './agentWs';
+import { holdsTicketSocket } from './remoteTicketSocket';
+import { recordTicketRefusal, type RemoteTicketOwner } from '../services/remoteTicketOwner';
 import { checkRemoteAccess } from '../services/remoteAccessPolicy';
 import { getRedis } from '../services/redis';
 import { rateLimiter } from '../services/rate-limit';
@@ -168,7 +170,7 @@ async function validateTerminalAccess(
   sessionId: string,
   ticket: string | undefined,
   caller: { ip: string; userAgent: string }
-): Promise<{ valid: boolean; error?: string; session?: typeof remoteSessions.$inferSelect; device?: typeof devices.$inferSelect; userId?: string }> {
+): Promise<{ valid: boolean; error?: string; session?: typeof remoteSessions.$inferSelect; device?: typeof devices.$inferSelect; userId?: string; owner?: RemoteTicketOwner }> {
   if (!ticket) {
     return { valid: false, error: 'Missing connection ticket' };
   }
@@ -256,7 +258,7 @@ async function validateTerminalAccess(
       return { valid: false, error: policyCheck.reason ?? 'Remote tools disabled by policy' };
     }
 
-    return { valid: true, session, device, userId: user.id };
+    return { valid: true, session, device, userId: user.id, owner: ticketRecord.version === 3 ? ticketRecord.owner : undefined };
   });
 }
 
@@ -559,6 +561,7 @@ async function validateTerminalUpgradeContext(
   return {
     valid: true,
     userId: authorization.userId,
+    owner: authorization.owner,
     session: {
       id: authorization.sessionId,
       type: 'terminal',
@@ -633,7 +636,7 @@ function createTerminalWsHandlers(
           return;
         }
 
-        const { session, device, userId } = validationResult;
+        const { session, device, userId, owner } = validationResult;
         if (!session || !device || !userId) {
           await releaseOpeningReservation();
           ws.close(4001, 'Invalid session data');
@@ -655,6 +658,20 @@ function createTerminalWsHandlers(
             ws.close(4403, decision.code);
             return;
           }
+        }
+
+        // The agent may have reconnected since the ticket was redeemed. Answered
+        // like any refused ticket: the viewer mints another (#13656 W3a1).
+        if (owner && !holdsTicketSocket(owner, device.agentId)) {
+          recordTicketRefusal('generation_mismatch');
+          await releaseOpeningReservation();
+          ws.send(JSON.stringify({
+            type: 'error',
+            code: 'AUTH_FAILED',
+            message: 'Invalid or expired connection ticket'
+          }));
+          ws.close(4001, 'Authentication failed');
+          return;
         }
 
         // Check if agent is connected

@@ -26,6 +26,15 @@
 
 name: breeze-multi-api
 
+# What both API processes add to the shipped `api` service. Their slot, the one
+# thing that tells them apart, is set per service (#13656 W3a1).
+x-api-process: &api-process
+  BREEZE_ROLE: api
+  DB_POOL_MAX: ${MULTI_API_DB_POOL_MAX:-15}
+  BINARY_SOURCE: disabled
+  # Off in every release so far; on here and in the perf lab first.
+  BREEZE_REMOTE_TICKET_V3: "true"
+
 services:
   # The suites run no agent binaries; see docker-compose.override.yml.ci.
   binaries-init:
@@ -35,14 +44,12 @@ services:
     entrypoint: ["sh", "-c", "mkdir -p /target/agent /target/viewer /target/helper && echo '0.0.0-dev' > /target/VERSION"]
 
   # Slot 1. Keeps the service name `api`: web, portal and the proxy address it.
-  # BREEZE_INSTANCE_SLOT joins this block when W3a1 adds it.
   api:
     container_name: breeze-multi-api-1
     restart: "no" # the suite kills a process and must see it stay down
-    environment: &api-process
-      BREEZE_ROLE: api
-      DB_POOL_MAX: ${MULTI_API_DB_POOL_MAX:-15}
-      BINARY_SOURCE: disabled
+    environment:
+      <<: *api-process
+      BREEZE_INSTANCE_SLOT: api-1
     ports:
       - "${MULTI_API_BIND_ADDR:-127.0.0.1}:${MULTI_API_1_PORT:-13001}:3001"
 
@@ -55,7 +62,9 @@ services:
       service: api
     container_name: breeze-multi-api-2
     restart: "no"
-    environment: *api-process
+    environment:
+      <<: *api-process
+      BREEZE_INSTANCE_SLOT: api-2
     ports:
       - "${MULTI_API_BIND_ADDR:-127.0.0.1}:${MULTI_API_2_PORT:-13002}:3001"
     depends_on:

@@ -19,6 +19,7 @@ import {
   consumeWsTicket,
   type ConsumeWsTicketResult,
 } from './remoteSessionAuth';
+import type { RemoteTicketOwner } from './remoteTicketOwner';
 import { getRedis } from './redis';
 import { isTimestampRevoked } from './tokenRevocation';
 import { rateLimiter } from './rate-limit';
@@ -59,6 +60,8 @@ export interface ValidatedRemoteWsContext {
     | { kind: 'legacy_viewer_compatibility'; mfaSatisfied?: never }
     | { kind: 'legacy_unversioned_v0'; mfaSatisfied?: never };
   ticketJti: string | null;
+  /** The agent socket a V3 ticket names; the route re-proves it before using the local socket. */
+  owner?: RemoteTicketOwner;
   connection: RemoteConnectionIdentity;
 }
 
@@ -68,6 +71,7 @@ export interface ConsumedRemoteWsTicketContext {
   userId: string;
   ticketAssurance: ValidatedRemoteWsContext['ticketAssurance'];
   ticketJti: string | null;
+  owner?: RemoteTicketOwner;
 }
 
 export type RemoteWsTicketIntakeResult =
@@ -128,7 +132,7 @@ export const REMOTE_WS_LIVE_AUTHORIZATION_TIMEOUT_MS = 2_000;
 export type RemoteSessionContinuationResult =
   | {
       ok: true;
-      context: Omit<ValidatedRemoteWsContext, 'connection' | 'ticketAssurance' | 'ticketJti'>;
+      context: Omit<ValidatedRemoteWsContext, 'connection' | 'ticketAssurance' | 'ticketJti' | 'owner'>;
     }
   | Exclude<RemoteWsAuthorizationResult, { ok: true }>;
 
@@ -141,7 +145,7 @@ function ticketAssurance(
     sessionType: result.sessionType as RemoteWsKind,
     userId: result.userId,
   };
-  if (result.version === 2) {
+  if (result.version === 2 || result.version === 3) {
     if (result.mfaSatisfied !== true) {
       return { ok: false, status: 403, reason: 'mfa_unassured' };
     }
@@ -151,6 +155,7 @@ function ticketAssurance(
         ...base,
         ticketAssurance: { kind: 'mfa_v2', mfaSatisfied: true },
         ticketJti: result.ticketJti,
+        ...(result.version === 3 ? { owner: result.owner } : {}),
       },
     };
   }
@@ -198,6 +203,9 @@ export async function consumeRemoteWsUpgradeTicket(input: {
     return { ok: false, status: 503, reason: 'authorization_unavailable' };
   }
   if (!consumed.ok) {
+    if (consumed.reason === 'owner_unavailable') {
+      return { ok: false, status: 503, reason: 'authorization_unavailable' };
+    }
     return { ok: false, status: 401, reason: 'ticket_invalid' };
   }
   if (
@@ -549,6 +557,7 @@ export async function authorizeConsumedRemoteWsTicket(
       ...authorized.context,
       ticketAssurance: consumed.ticketAssurance,
       ticketJti: consumed.ticketJti,
+      ...(consumed.owner ? { owner: consumed.owner } : {}),
     },
   };
 }

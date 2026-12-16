@@ -4001,6 +4001,28 @@ describe('BREEZE_ROLE ↔ APP_ENCRYPTION_KEY_ID pairing (wave 3.5b, #4084)', () 
   });
 });
 
+describe('BREEZE_INSTANCE_SLOT and BREEZE_REMOTE_TICKET_V3 (#13656 W3a1)', () => {
+  it.each(['API-1', 'api/1', 'api_1', '-api', 'a'.repeat(33)])('refuses boot with BREEZE_INSTANCE_SLOT=%j', (slot) => {
+    withEnv({ ...validEnv, BREEZE_INSTANCE_SLOT: slot }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_INSTANCE_SLOT/);
+    });
+  });
+
+  it('refuses boot with a BREEZE_REMOTE_TICKET_V3 that is not a boolean', () => {
+    withEnv({ ...validEnv, BREEZE_REMOTE_TICKET_V3: 'ture' }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_REMOTE_TICKET_V3/);
+    });
+  });
+
+  it.each<Record<string, string>>([
+    {}, { BREEZE_INSTANCE_SLOT: '', BREEZE_REMOTE_TICKET_V3: '' }, { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true' },
+  ])('accepts %j', (env) => {
+    withEnv({ ...validEnv, ...env }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+});
+
 describe('BREEZE_ROLE must be a known role', () => {
   it.each(['foo', 'workers', 'api,worker', 'both'])('refuses boot with BREEZE_ROLE=%j', (role) => {
     withEnv({ ...validEnv, BREEZE_ROLE: role }, () => {

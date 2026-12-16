@@ -1771,6 +1771,23 @@ describe('remote sessions — site-scope enforcement', () => {
     });
   });
 
+  it('a WebSocket ticket names the agent and returns what the mint returned, slot URL included (#13656 W3a1)', async () => {
+    getSessionWithOrgCheck.mockResolvedValue({
+      session: { id: SESSION_ID, type: 'terminal', status: 'active', deviceId: DEVICE_IN_ALLOWED, userId: 'user-1' },
+      device: { id: DEVICE_IN_ALLOWED, siteId: ALLOWED_SITE, orgId: ORG_ID, agentId: 'agent-1', status: 'online' },
+    });
+    const issued = { ticket: 'tkt', expiresInSeconds: 60, slotUrl: '/i/api-2' };
+    vi.mocked(createWsTicket).mockResolvedValueOnce(issued);
+
+    const res = await app.request(`/remote/sessions/${SESSION_ID}/ws-ticket`, {
+      method: 'POST', headers: { Authorization: 'Bearer t' },
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(issued);
+    expect(createWsTicket).toHaveBeenCalledWith(expect.objectContaining({ sessionId: SESSION_ID, agentId: 'agent-1' }));
+  });
+
   it('passes the parked-device code through when a live session\'s device is parked', async () => {
     getSessionWithOrgCheck.mockResolvedValue({
       session: { id: SESSION_ID, type: 'desktop', status: 'active', deviceId: DEVICE_IN_ALLOWED, userId: 'user-1' },
