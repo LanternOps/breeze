@@ -249,6 +249,15 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(href).toContain(encodeFilterToHash(combined));
   });
 
+  it('a preset the Devices page cannot read (openInDevicesFilter null) has no "Open in Devices" link, but still filters', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView({ preset: { filter: WINDOWS, label: 'Windows devices', openInDevicesFilter: null } });
+    await findRow('host-1');
+    expect(screen.getByTestId(`${LIST}-preset`)).toHaveTextContent('Windows devices');
+    expect(queries[0]!.filter).toEqual(WINDOWS);
+    expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
+  });
+
   it('without a preset there is no "Open in Devices" link', async () => {
     serve(() => ({ rows: [summary(1)], total: 1 }));
     renderView();
