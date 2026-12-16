@@ -323,6 +323,11 @@ const CLASSIFICATION: Record<string, Classification> = {
     reason: 'Defines the cross-process facade; both legs end in sendCommandToAgent',
     defines: /export async function dispatchCommandToAgent\(/,
   },
+  'services/agentRouting.ts': {
+    kind: 'primitive',
+    reason: 'The routing module (#13656 W2c): its dispatch is the relay facade dispatchCommandToAgent, unchanged',
+    defines: /export function dispatch\(/,
+  },
   'jobs/agentCommandRelayWorker.ts': {
     kind: 'primitive',
     reason: 'The relay leg: opens the sealed envelope and hands it to sendCommandToAgent on the socket owner',
@@ -452,9 +457,10 @@ const GUARDS: Array<{ name: string; file: string; anchor: string; markers: strin
     markers: ['isUnassignedPoolOrgType(device.organizationType)'],
   },
   {
+    // The decision both the per-frame and the batched re-check (#13656 W2c) apply.
     name: 'the periodic socket re-check refuses a parked device',
     file: 'routes/agentWs.ts',
-    anchor: 'export async function isAgentDeviceStillAuthorized(',
+    anchor: 'function decideAgentAuthorization(',
     markers: ['isUnassignedPoolOrgType(row.orgType)'],
   },
   {

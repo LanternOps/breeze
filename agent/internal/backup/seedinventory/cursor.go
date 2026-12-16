@@ -10,10 +10,17 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
 func (s *store) restore() error {
-	b, err := os.ReadFile(filepath.Join(s.Dir, "cursor"))
+	if _, err := s.StateRoot.Lstat("cursor"); errors.Is(err, os.ErrNotExist) {
+		return s.reset()
+	} else if err != nil {
+		return err
+	}
+	b, err := securefs.ReadRegularInRoot(s.StateRoot, "cursor")
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
