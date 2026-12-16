@@ -26,7 +26,7 @@ vi.mock('../services/agentPresence', async (importOriginal) => ({
   readAgentPresence: vi.fn(async () => null),
   probeAgentPresence: vi.fn(async () => ({ present: false })),
   setAgentPresence: vi.fn(async () => {}),
-  clearAgentPresence: vi.fn(async () => 'cleared' as const),
+  releaseAgentPresence: vi.fn(async () => 'released' as const),
 }));
 
 vi.mock('../config/env', async (importOriginal) => ({
@@ -57,7 +57,7 @@ import {
   type AgentCommand,
 } from './agentWs';
 import type { DatabaseClockReading, OneShotBinding, OneShotWriteOutcome } from '../services/agentCommandOneShot';
-import { clearAgentPresence } from '../services/agentPresence';
+import { releaseAgentPresence } from '../services/agentPresence';
 import { breezeRole } from '../config/env';
 import { partnerTrustMode } from '../config/partnerTrustMode';
 import { evaluateCapability } from '../services/partnerTrust';
@@ -231,7 +231,7 @@ const ROWS: OnceRow[] = [
 ];
 
 describe('sendCommandToAgentOnce', () => {
-  it.each(ROWS.map((r) => [r.row, r] as const))('%s', async (_name, r) => {
+  it.each(ROWS.map((r) => [r.row, r] as const))('%s', (_name, r) => {
     const { agentId, ws, bind, clock } = r.arrange();
     const cmd = command(r.type);
     expect(sendCommandToAgentOnce(binding(agentId, bind), cmd, clock ?? clockNow())).toEqual(r.outcome);
@@ -240,10 +240,9 @@ describe('sendCommandToAgentOnce', () => {
       if (r.write) expect(ws.send).toHaveBeenCalledWith(JSON.stringify(cmd));
     }
     expect(isAgentConnected(agentId)).toBe(r.connectedAfter);
-    // An evicted socket's lease is cleared fenced by its own token (#13656 W2a),
-    // under the agent's lifecycle lock (so a moment later).
+    // Fenced by the evicted connection's own identity (#13656 W2a).
     if (ws && !r.connectedAfter) {
-      await vi.waitFor(() => expect(clearAgentPresence).toHaveBeenCalledWith(agentId, expect.any(String)));
+      expect(releaseAgentPresence).toHaveBeenCalledWith(agentId, expect.objectContaining({ connectionToken: expect.any(String) }));
     }
   });
 

@@ -79,7 +79,7 @@ vi.mock('./agentPresence', async (importOriginal) => ({
   readAgentPresence: vi.fn(async () => null),
   probeAgentPresence: vi.fn(async () => ({ present: false })),
   setAgentPresence: vi.fn(async () => {}),
-  clearAgentPresence: vi.fn(async () => 'cleared' as const),
+  releaseAgentPresence: vi.fn(async () => 'released' as const),
 }));
 
 vi.mock('../db', async (importOriginal) => ({
@@ -139,7 +139,7 @@ import {
   type AgentCommand,
 } from '../routes/agentWs';
 import { RELAY_EVICT_JOB_NAME } from './agentCommandRelayEvict';
-import { clearAgentPresence, readAgentPresence } from './agentPresence';
+import { readAgentPresence, releaseAgentPresence } from './agentPresence';
 import { createInstrumentedQueue } from './bullmqQueue';
 import { hasDbAccessContext } from '../db';
 import { breezeRole } from '../config/env';
@@ -979,7 +979,7 @@ const SEND_ROWS: SendRow[] = [
 ];
 
 describe('baseline 3: sendCommandToAgent, one row per branch', () => {
-  it.each(SEND_ROWS.map((r) => [r.row, r] as const))('%s', async (_name, r) => {
+  it.each(SEND_ROWS.map((r) => [r.row, r] as const))('%s', (_name, r) => {
     const { agentId, ws } = r.arrange();
     const cmd = command(`cmd-${agentId}`, r.type ?? 'script');
 
@@ -999,9 +999,8 @@ describe('baseline 3: sendCommandToAgent, one row per branch', () => {
     expect(isAgentConnected(agentId)).toBe(r.connectedAfter);
     expect(vi.mocked(evaluateCapability).mock.calls.length > 0).toBe(r.shadowEvaluated === true);
     if (ws && !r.connectedAfter) {
-      // Fenced by the evicted connection's own token (#13656 W2a), under the
-      // agent's lifecycle lock (so a moment later).
-      await vi.waitFor(() => expect(clearAgentPresence).toHaveBeenCalledWith(agentId, expect.any(String)));
+      // Fenced by the evicted connection's own identity (#13656 W2a).
+      expect(releaseAgentPresence).toHaveBeenCalledWith(agentId, expect.objectContaining({ connectionToken: expect.any(String) }));
     }
   });
 });

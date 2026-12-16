@@ -154,14 +154,8 @@ import { markCommandResultProcessingFailed } from '../services/commandResultProc
 import { QUEUED_BACKUP_WORKLOAD_COMMAND_TYPES } from '../services/commandTypes';
 import { redactResultAgainstCommandSecrets } from '../services/commandSecretRedaction';
 import { INSTANCE_ID } from '../services/instanceIdentity';
-import {
-  clearAgentPresence,
-  createAgentPresenceHolder,
-  nextAgentPresenceEpoch,
-  type AgentPresenceClearResult,
-  type AgentPresenceHolder,
-  type AgentPresenceRenewResult,
-} from '../services/agentPresence';
+import { acceptAgentSocket, fixAgentPresenceEpoch, releaseAgentPresence, type AgentPresenceIdentity } from '../services/agentPresence';
+import { createAgentSocketPresence, type AgentSocketPresence } from '../services/agentSocketPresence';
 import {
   ORPHANED_RESULT_EXPECTATION_TTL_MS,
   consumeOrphanedResultExpectation,
@@ -198,7 +192,13 @@ import { beginAgentUpdateStatusWrite, finishAgentUpdateStatusWrite } from '../se
 import { createLatestFrameRunner } from '../services/latestFrameRunner';
 import { sniffCommandId, sniffTerminalMessageType } from '../services/agentWsTerminalMessageSniff';
 import { registerConnectedAgentSource } from '../services/capacityMetrics';
-import { recordAgentWsCredentialClose, recordAgentWsCredentialRecheck } from '../services/agentWsCredentialMetrics';
+import {
+  recordAgentWsCredentialClose,
+  recordAgentWsCredentialRecheck,
+  recordAgentWsOnlineWriteFailure,
+  type AgentWsOnlineWrite,
+} from '../services/agentWsCredentialMetrics';
+import { sqlTimestamp } from '../db/sqlValues';
 import { runWithPoolLane } from '../db/poolLane';
 import { withPoolLane } from '../middleware/poolLane';
 /** Capabilities advertised to agents in the post-connect `connected` message. */
@@ -357,12 +357,8 @@ interface ActiveAgentConnection {
    * eviction can never close a newer connection (#4142).
    */
   connectionToken: string;
-  /**
-   * This connection's presence lease (#13656 W2a): renewed on open, pong and
-   * heartbeat, released by close, error or eviction. Absent only on sockets
-   * installed by the test-only registerConnection.
-   */
-  presence?: AgentPresenceHolder;
+  /** This connection's presence lifecycle. Absent only on registerConnection's test sockets. */
+  presence?: AgentSocketPresence;
 }
 
 // Store active WebSocket connections and their connect-time trust snapshot by agentId.
@@ -410,11 +406,9 @@ export const AGENT_IDENTITY_CHANGED_CLOSE_REASON = 'Device identity changed, rec
 /** Close code for a definitive credential/lifecycle denial (abnormal backoff on the agent). */
 const AGENT_CREDENTIAL_DENIED_CLOSE_CODE = 4001;
 /**
- * #13656 W2a: this socket's presence lease is held by a newer socket for the
- * same agent (a higher epoch), usually on another API process. The agent has
- * moved on; this socket is a leftover (often half-open) and closes itself
- * rather than fight for the lease. The Go agent treats any code but
- * 1000/1001/4040 as abnormal and backs off before redialing.
+ * #13656 W2a: a newer socket for the same agent, usually on another API
+ * process, holds the presence lease, so this leftover closes itself. The Go
+ * agent treats any code but 1000/1001/4040 as abnormal and backs off.
  */
 export const AGENT_LEASE_SUPERSEDED_CLOSE_CODE = 4042;
 export const AGENT_LEASE_SUPERSEDED_CLOSE_REASON = 'superseded';
@@ -709,76 +703,18 @@ function evictAgentSocket(agentId: string): void {
   const evicted = activeConnections.get(agentId);
   activeConnections.delete(agentId);
   agentSocketEpochs.delete(agentId);
-  if (!evicted) return;
-  // Fenced by the evicted connection's own token (#13656 W2a): a newer socket's
-  // lease, here or on another process, is never touched. Under the agent's
-  // lifecycle lock, so a close that follows here sees the release done.
-  withAgentLifecycleLock(agentId, () => (evicted.presence
-    ? evicted.presence.release()
-    : clearAgentPresence(agentId, evicted.connectionToken)))
-    .catch((err: unknown) => console.error(`[AgentWs] Presence release on evict failed for agent ${agentId}:`, err));
-}
-
-/**
- * One agent's presence lifecycle on this process, serialized (#13656 W2a):
- * the open section (lease write, DB online write, install in
- * `activeConnections`), the close section (status read, lease release,
- * offline CAS), an online repair and an eviction's release run one at a time
- * per agent, in call order. Without it a socket closing during its own open,
- * or a replaced socket's release still in flight, can leave the device online
- * with no socket, or offline with one. Nothing inside a section takes the lock
- * again. The map entry is dropped once the chain is idle.
- */
-const agentLifecycleTails = new Map<string, Promise<void>>();
-
-function withAgentLifecycleLock<T>(agentId: string, section: () => Promise<T>): Promise<T> {
-  const previous = agentLifecycleTails.get(agentId) ?? Promise.resolve();
-  const run = previous.then(section, section);
-  const tail = run.then(() => undefined, () => undefined);
-  agentLifecycleTails.set(agentId, tail);
-  void tail.then(() => {
-    if (agentLifecycleTails.get(agentId) === tail) agentLifecycleTails.delete(agentId);
-  });
-  return run;
-}
-
-/**
- * How long onOpen waits for the socket's first lease write before it writes
- * the device online anyway (#13656 W2a). A write still pending then, or one
- * that failed, leaves an online repair owed: the first later write that lands
- * re-asserts online, so an offline written meanwhile by another socket's close
- * is undone without waiting for an HTTP heartbeat.
- */
-export const AGENT_PRESENCE_OPEN_WAIT_MS = 2_000;
-
-/**
- * Whether a close may write the device offline, from its presence release
- * (#13656 W2a). `cleared` and `absent` (the lease expired or was never
- * written) are the old behaviour. `not_owner`: another connection, here or on
- * another process, holds the lease and the agent may be online through it.
- * `displaced`: a connection this one displaced has not closed yet; its own
- * close writes offline. `error`: Redis could not say; the offline detector
- * ages the device out.
- */
-function presenceReleaseAllowsOffline(result: AgentPresenceClearResult): boolean {
-  return result === 'cleared' || result === 'absent';
-}
-
-function waitBounded<T>(promise: Promise<T>, ms: number): Promise<T | 'timeout'> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<'timeout'>((resolve) => {
-    timer = setTimeout(() => resolve('timeout'), ms);
-    timer.unref?.();
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  // Fenced by the evicted connection's own identity (#13656 W2a): a newer
+  // socket's lease, here or on another process, is never touched.
+  if (evicted?.presence) evicted.presence.release();
+  else if (evicted) void releaseAgentPresence(agentId, { connectionToken: evicted.connectionToken, acceptedAt: 0, epoch: null });
 }
 
 /**
  * The presence epoch of the socket this process holds for `agentId`, or
- * `null` (no socket here, or its epoch is not taken yet). #13656 W2a.
+ * `null` (no socket here, or Redis has not given it one yet). #13656 W2a.
  */
 export function getAgentPresenceEpoch(agentId: string): number | null {
-  return activeConnections.get(agentId)?.presence?.epoch ?? null;
+  return activeConnections.get(agentId)?.presence?.identity.epoch ?? null;
 }
 
 // Track per-agent ping/pong state for stale connection detection
@@ -1650,54 +1586,51 @@ const TERMINAL_DEVICE_STATUSES = ['decommissioned', 'quarantined'] as const;
  * ('decommissioned' → 'offline' makes the row visible again).
  */
 interface UpdateDeviceStatusOptions {
-  /**
-   * #13656 W2a: move lastSeenAt strictly forward (at least 1 ms past the
-   * stored value), so a close's offline CAS on the lastSeenAt it read before
-   * this write can never match after it, even within one millisecond or with
-   * a clock behind the other process's.
-   */
-  advanceLastSeen?: boolean;
-  /**
-   * #13656 W2a online repair: flip `offline` back to `online` and advance
-   * lastSeenAt; any other status (`updating`, `maintenance`, ...) is kept.
-   */
-  repair?: boolean;
+  /** Which write this is, for breeze_agent_ws_online_write_failures_total. */
+  write: AgentWsOnlineWrite;
+  /** Runs immediately before the UPDATE is sent; `false` means do not send it. */
+  beforeSend?: () => boolean;
 }
 
-/** `false` when the write failed (logged); `true` otherwise, also when it matched no row. */
+/** `false` when the write failed (counted and logged); `true` otherwise, also when it matched no row. */
 async function updateDeviceStatus(
   agent: OwnDeviceRowIdentity,
-  status: 'online' | 'offline',
-  opts: UpdateDeviceStatusOptions = {},
+  status: 'online',
+  { write, beforeSend }: UpdateDeviceStatusOptions,
 ): Promise<boolean> {
   try {
     const now = new Date();
-    const lastSeenAt = opts.advanceLastSeen || opts.repair
-      ? sql`GREATEST(${now}, ${devices.lastSeenAt} + interval '1 millisecond')`
-      : now;
-    const nextStatus = opts.repair
-      ? sql`CASE WHEN ${devices.status} = 'offline' THEN 'online' ELSE ${devices.status} END`
-      : status;
     // #8318 §6.4: id + agent_id as the socket authenticated them, so a socket
     // of a superseded install matches 0 rows (updateOwnDeviceRow).
     // A savepoint, so this catch survives: every caller holds a context (#11225).
-    const [written] = await withDbTransaction(() => updateOwnDeviceRow(
-      db,
-      agent,
-      {
-        status: nextStatus,
-        lastSeenAt,
-        updatedAt: now
-      },
-      {
-        where: notInArray(devices.status, [...TERMINAL_DEVICE_STATUSES]),
-        returning: { orgId: devices.orgId, previousStatus: previousDeviceStatus() },
-      },
-    ));
+    const [written] = await withDbTransaction(async () => {
+      if (beforeSend && !beforeSend()) return [];
+      return updateOwnDeviceRow(
+        db,
+        agent,
+        {
+          // A repair changes only an offline status ('updating' stays).
+          status: write === 'repair'
+            ? sql`CASE WHEN ${devices.status} = 'offline' THEN 'online' ELSE ${devices.status} END`
+            : status,
+          // #13656 W2a: at open and repair, strictly past the stored value, so
+          // a close that read the row before this write can never match after
+          // it, even within one millisecond or with this process's clock
+          // behind. sqlTimestamp: a bare Date in a template fails at Bind.
+          lastSeenAt: write === 'heartbeat'
+            ? now
+            : sql`GREATEST(${sqlTimestamp(now)}, ${devices.lastSeenAt} + interval '1 millisecond')`,
+          updatedAt: now,
+        },
+        {
+          where: notInArray(devices.status, [...TERMINAL_DEVICE_STATUSES]),
+          returning: { orgId: devices.orgId, previousStatus: previousDeviceStatus() },
+        },
+      );
+    });
     // Groups whose rule uses `status`, after the caller's transaction commits;
-    // nothing when the device already had this status. A repair changes only
-    // an offline status.
-    if (written && (!opts.repair || written.previousStatus === 'offline')) {
+    // nothing when the device already had this status.
+    if (written && (write !== 'repair' || written.previousStatus === 'offline')) {
       requestStatusTransitionReevaluation({
         deviceId: agent.deviceId,
         orgId: written.orgId,
@@ -1705,12 +1638,13 @@ async function updateDeviceStatus(
         to: status,
       });
     }
-    if (opts.repair && written?.previousStatus === 'offline') {
+    if (write === 'repair' && written?.previousStatus === 'offline') {
       console.warn(`[AgentWs] Agent ${agent.agentId}: device was offline while its socket is live; repaired to online`);
     }
     return true;
   } catch (error) {
-    console.error(`Failed to update device status for ${agent.agentId}:`, error);
+    recordAgentWsOnlineWriteFailure(write);
+    console.error(`Failed to update device status for ${agent.agentId} (${write}):`, error);
     return false;
   }
 }
@@ -3307,7 +3241,7 @@ async function processCommandResult(
  * Authentication is done BEFORE the WebSocket upgrade in the HTTP middleware,
  * so onOpen no longer needs to validate the token.
  */
-function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext, presenceEpoch: number) {
+function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext, socket: AgentPresenceIdentity) {
   const agentDb = preValidatedAgent;
 
   /**
@@ -3361,7 +3295,7 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
 
     // Update last seen timestamp
     await runWithAgentDbAccess('agentWs.heartbeat', async () => {
-      await updateDeviceStatus(agentDb, 'online');
+      await updateDeviceStatus(agentDb, 'online', { write: 'heartbeat' });
       if (heartbeatMessage.ipHistoryUpdate) {
         if (heartbeatMessage.ipHistoryUpdate.deviceId && heartbeatMessage.ipHistoryUpdate.deviceId !== agentDb.deviceId) {
           console.warn(`[AgentWs] rejecting mismatched ipHistoryUpdate.deviceId from ${agentId}: sent=${heartbeatMessage.ipHistoryUpdate.deviceId} expected=${agentDb.deviceId}`);
@@ -3434,27 +3368,16 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
   // installed. Zero until then, which never matches a live epoch.
   let socketEpoch = 0;
 
-  // Fencing token for this connection's presence lease (wave 3.5b, #4084).
-  // Generated once per handler set so a superseded socket's delayed
-  // onClose/onError can never delete a newer connection's lease — the
-  // server-side Lua compare-and-delete only acts when the token matches.
-  const connectionToken = randomUUID();
-  // #13656 W2a: the lease is ordered by the epoch fixed when this socket's
-  // upgrade request was accepted (before authorization), so an older socket,
-  // here or on another process, can never take it back.
-  const presence = createAgentPresenceHolder(agentId, INSTANCE_ID, connectionToken, presenceEpoch);
-  // Set by onClose/onError; the open section checks it after every await.
+  // This socket's presence lease (wave 3.5b, #4084) and the device status that
+  // goes with it (#13656 W2a): services/agentSocketPresence.ts.
+  let openedWs: WSContext | null = null;
+  // Set first thing by onClose and onError: from then on this socket is never
+  // installed and writes nothing online.
   let socketClosed = false;
-  // An online write may have been undone while this socket's lease was not
-  // confirmed (its write failed, timed out or lost its reply): the next write
-  // that lands re-asserts online. Cleared only by a repair that committed.
-  let onlineRepairOwed = false;
-  let onlineRepairPending = false;
-
-  const closeSuperseded = (ws: WSContext, why: string): void => {
-    // Closing from here on: a repair already queued must not write online.
-    socketClosed = true;
-    console.warn(`[AgentWs] Agent ${agentId} ${why}; closing this connection`);
+  const isLiveSocket = (): boolean =>
+    !socketClosed && openedWs !== null && activeConnections.get(agentId)?.ws === openedWs;
+  const closeSuperseded = (ws: WSContext): void => {
+    console.warn(`[AgentWs] Agent ${agentId}: a newer connection holds the agent; closing this one`);
     recordAgentWsCredentialClose('superseded');
     try {
       ws.close(AGENT_LEASE_SUPERSEDED_CLOSE_CODE, AGENT_LEASE_SUPERSEDED_CLOSE_REASON);
@@ -3462,127 +3385,58 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
       // Already torn down.
     }
   };
-
-  const isLiveSocket = (ws: WSContext): boolean => !socketClosed && activeConnections.get(agentId)?.ws === ws;
-
-  // Re-assert online after this socket's lease came back (the lease had lapsed
-  // or was never confirmed). Under the lifecycle lock, and only while this is
-  // still the live socket, so a closed socket never writes online.
-  const scheduleOnlineRepair = (ws: WSContext): void => {
-    if (onlineRepairPending) return;
-    onlineRepairPending = true;
-    withAgentLifecycleLock(agentId, async () => {
+  const presence = createAgentSocketPresence(agentId, INSTANCE_ID, socket, {
+    isLive: isLiveSocket,
+    closeSuperseded: () => closeSuperseded(openedWs!),
+    // #6607: this MUST NOT be allowed to reject. At open it is the first DB
+    // call, and the WS adapter drops the promise onOpen returns: an unguarded
+    // rejection (observed: a `DbAccessContextPrologueTimeoutError` during a
+    // 21-second Postgres stall) escaped as a process-level unhandled rejection
+    // AND skipped every side effect after it: no device.online event, no
+    // welcome frame, no ping loop, on a socket that was nonetheless open and
+    // serving messages. Count, log, report and continue: the next pong's
+    // repair or the HTTP heartbeat marks the device online, and the stall is
+    // the DB's problem, not the agent's, so the socket stays up.
+    writeOnline: async (write, beforeSend) => {
+      const label = write === 'open' ? 'agentWs.onOpen.markOnline' : 'agentWs.presence.repairOnline';
       try {
-        if (!isLiveSocket(ws)) return;
-        const repaired = await runWithAgentDbAccess('agentWs.presence.repairOnline', () =>
-          updateDeviceStatus(agentDb, 'online', { repair: true }));
-        if (repaired) onlineRepairOwed = false;
-      } finally {
-        onlineRepairPending = false;
+        return await runWithAgentDbAccess(label, () => updateDeviceStatus(agentDb, 'online', { write, beforeSend }));
+      } catch (err) {
+        recordAgentWsOnlineWriteFailure(write);
+        console.error(`[AgentWs] ${label} failed for agent ${agentId}; the next pong or heartbeat will correct status:`, err);
+        captureException(err instanceof Error ? err : new Error(String(err)));
+        return false;
       }
-    }).catch((err: unknown) => console.error(`[AgentWs] Online repair failed for agent ${agentId}:`, err));
-  };
-
-  // A renew's answer, for pong and heartbeat renews (and a first write that
-  // outlived onOpen's bounded wait). `superseded`: a newer socket holds the
-  // lease, so this one closes itself. `error`: nothing is known, so a repair
-  // is owed. `created` (the lease had lapsed) or any write while a repair is
-  // owed: re-assert online.
-  const onRenewResult = (ws: WSContext, result: AgentPresenceRenewResult): void => {
-    if (result === 'superseded') {
-      if (activeConnections.get(agentId)?.ws === ws) closeSuperseded(ws, 'presence lease is held by a newer connection');
-      return;
-    }
-    if (result === 'error') {
-      onlineRepairOwed = true;
-      return;
-    }
-    if ((result === 'created' || result === 'refreshed') && (onlineRepairOwed || result === 'created') && isLiveSocket(ws)) {
-      scheduleOnlineRepair(ws);
-    }
-  };
-
-  const renewPresence = (ws: WSContext): void => {
-    presence.renew()
-      .then((result) => onRenewResult(ws, result))
-      .catch((err: unknown) => console.error(`[AgentWs] Presence renew failed for agent ${agentId}:`, err));
-  };
-
-  /**
-   * The close section (#13656 W2a), run under the lifecycle lock by onClose
-   * and onError for this process's current socket. In this order: read the
-   * device's status and lastSeenAt, release this socket's lease, then write
-   * offline only if the release allows it (presenceReleaseAllowsOffline) and
-   * only by a CAS on the lastSeenAt read before the release. A socket that
-   * opens meanwhile anywhere writes its lease before its online write: either
-   * the release finds that lease (no offline) or the online write comes after
-   * the read and moves lastSeenAt (the CAS misses). A failed read falls back
-   * to a transition fenced by the time this close started (an online write
-   * after it carries a later lastSeenAt); a failed release leaves the flip to
-   * the offline detector. Never throws.
-   */
-  const offlineAfterClose = async (kind: 'close' | 'error'): Promise<void> => {
-    const handler = kind === 'close' ? 'onClose' : 'onError';
-    const closeStartedAt = new Date();
+    },
     // W08: in enforce mode, admission may leave the offline flip to the
-    // offline detector — lastSeenAt still ages out within 5 min — instead of
-    // two pool permits per socket at the moment hundreds drop at once: always
-    // at level 1+, and past a small in-flight cap at level 0, so a planned
-    // drain's own writes cannot escalate the level (#9520). The lease is
-    // released either way.
-    const releaseOfflineWrite = agentDb ? beginOfflineTransition(kind) : null;
-    try {
-      let observed: { status: string; lastSeenAt: Date | null } | undefined;
-      let readFailed = false;
-      if (releaseOfflineWrite) {
-        // #6836: wrap the whole context call, so a failed context prologue
-        // (a Postgres stall) is logged, not an unhandled rejection.
-        try {
-          [observed] = await runWithAgentDbAccess(`agentWs.${handler}.readStatus`, () => withDbTransaction(() => db
-            .select({ status: devices.status, lastSeenAt: devices.lastSeenAt })
-            .from(devices)
-            .where(eq(devices.agentId, agentId))
-            .limit(1)));
-        } catch (err) {
-          readFailed = true;
-          console.error(`[AgentWs] Failed to read status for ${agentId} on ${kind}, falling back to offline fenced by the close time:`, err);
-          captureException(err instanceof Error ? err : new Error(String(err)));
-        }
-      }
-      const presenceResult = await presence.release();
-      if (!presenceReleaseAllowsOffline(presenceResult)) {
-        console.log(`[AgentWs] Agent ${agentId}: not writing offline on ${kind} (presence ${presenceResult}${presenceResult === 'error' ? '; the offline detector will' : ': another connection may hold the agent'})`);
-        return;
-      }
-      if (!releaseOfflineWrite) return;
-      if (readFailed) {
-        // The #11225 fallback, fenced: no observed lastSeenAt, so only a row
-        // not seen since this close started flips (an 'updating' row never
-        // does: the transition is from 'online' only).
-        await transitionDeviceOffline(agentId, ['online'], { seenAtOrBefore: closeStartedAt });
-        return;
-      }
-      if (!observed) {
-        console.warn(`[AgentWs] Device not found for agent ${agentId} on ${kind}, skipping status update`);
-        return;
-      }
-      if (observed.status === 'updating') {
-        console.log(`[AgentWs] Preserving 'updating' status for agent ${agentId} on ${kind}`);
-        return;
-      }
-      if (observed.status !== 'online') return;
-      // No publishEvent('device.offline') here: when the row actually flips,
-      // transitionDeviceOffline persists an 'offline-event' effect whose worker
-      // publishes it (offlineTransitionEffects.ts). Publishing here too fired
-      // webhooks/automations twice (#6566).
-      await transitionDeviceOffline(agentId, ['online'], { observedLastSeenAt: observed.lastSeenAt });
-    } catch (err) {
-      console.error(`[AgentWs] Failed to mark agent ${agentId} offline on ${kind}; offline detector will correct status:`, err);
+    // offline detector — lastSeenAt still ages out within 5 min — instead
+    // of two pool permits per socket at the moment hundreds drop at once:
+    // always at level 1+, and past a small in-flight cap at level 0, so a
+    // planned drain's own writes cannot escalate the level (#9520). The lease
+    // is released either way, so command routing treats the agent as gone.
+    admitOfflineWrite: (kind) => (agentDb ? beginOfflineTransition(kind) : null),
+    readStatus: async (kind) => {
+      const [current] = await runWithAgentDbAccess(`agentWs.${kind === 'close' ? 'onClose' : 'onError'}.markOffline`, () =>
+        withDbTransaction(() => db
+          .select({ status: devices.status, lastSeenAt: devices.lastSeenAt })
+          .from(devices)
+          .where(eq(devices.agentId, agentId))
+          .limit(1)));
+      return current;
+    },
+    // No publishEvent('device.offline') here: when the row actually flips,
+    // transitionDeviceOffline persists an 'offline-event' effect whose worker
+    // publishes it (offlineTransitionEffects.ts). Publishing here too fired
+    // webhooks/automations twice (#6566).
+    transitionOffline: (observedLastSeenAt) => transitionDeviceOffline(agentId, ['online'], { observedLastSeenAt }),
+    // #6836: a rejection here would surface as an unhandled one. A failed read
+    // writes nothing (#13656 W2a): without the row's lastSeenAt an offline
+    // write cannot tell whether the agent has already reconnected.
+    reportCloseFailure: (kind, step, err) => {
+      console.error(`[AgentWs] ${step === 'read' ? 'Failed to read status' : 'Failed to write offline'} for agent ${agentId} on ${kind}; the offline detector will correct it:`, err);
       captureException(err instanceof Error ? err : new Error(String(err)));
-    } finally {
-      releaseOfflineWrite?.();
-    }
-  };
+    },
+  });
 
   // Credential lease (#5474, #8838). `credentialValidUntil` is the end of the
   // current confirmed lease; `credentialConfirmedAt` is when the DB last
@@ -3769,125 +3623,68 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
         }
       }
 
-      // #13656 W2a: the open section, under the agent's lifecycle lock, in this
-      // order: (1) this socket's presence lease, (2) the device online in the
-      // DB, (3) install in activeConnections. A close of another socket for
-      // this agent, here or on another process, either finds this lease (and
-      // writes no offline) or released before it landed, in which case the
-      // online write below comes after that close's status read and its
-      // offline CAS on lastSeenAt cannot apply over it. A first write that does
-      // not answer within AGENT_PRESENCE_OPEN_WAIT_MS (or failed) leaves an
-      // online repair owed.
-      const installed = await withAgentLifecycleLock(agentId, async (): Promise<boolean> => {
-        if (socketClosed) return false;
-        const firstWrite = presence.renew();
-        const first = await waitBounded(firstWrite, AGENT_PRESENCE_OPEN_WAIT_MS);
-        if (first === 'timeout') {
-          onlineRepairOwed = true;
-          firstWrite
-            .then((result) => onRenewResult(ws, result))
-            .catch((err: unknown) => console.error(`[AgentWs] Presence renew failed for agent ${agentId}:`, err));
-        } else if (first === 'superseded') {
-          closeSuperseded(ws, 'presence lease is held by a newer connection at open');
-          return false;
-        } else if (first !== 'created' && first !== 'refreshed') {
-          onlineRepairOwed = true;
-        }
-        if (socketClosed) return false;
-
-        // Update device status under tenant DB context. Pending commands are
-        // deliberately NOT claimed here (#2407): no agent version has ever
-        // parsed `pendingCommands` out of the welcome frame
-        // (handleConnectedMessage negotiates capabilities only), so claiming
-        // them marked rows 'sent' that were never delivered or executed —
-        // they sat falsely 'sent' until the stale-command reaper flipped them
-        // to 'failed' with a misleading agent-timeout error. Queued commands
-        // stay 'pending' and reach the agent through the working paths: the
-        // HTTP heartbeat claim (the agent heartbeats immediately on startup)
-        // and executeCommand's direct per-command push while the socket is
-        // live.
-        //
-        // #6607: this MUST NOT be allowed to reject. It is the first DB call in
-        // onOpen, and the WS adapter drops the promise onOpen returns — an
-        // unguarded rejection (observed: a `DbAccessContextPrologueTimeoutError`
-        // during a 21-second Postgres stall) escaped as a process-level
-        // unhandled rejection AND skipped every side effect below: the device
-        // stayed 'offline' in the DB, no device.online event was published, and
-        // the agent never got a welcome frame or the ping loop on a socket that
-        // was nonetheless open and serving messages. Log, report, and continue:
-        // the HTTP heartbeat marks the device online within seconds, so this is
-        // self-healing, and the stall is the DB's problem — not the agent's, so
-        // the socket stays up.
+      // From here to the lease write nothing is awaited, so the socket the lease
+      // names is always the one this process routes to (#13656 W2a).
+      if (socketClosed) return;
+      const previous = activeConnections.get(agentId);
+      // Accepted before the socket already installed here, but slower to open:
+      // it must not replace the newer one (whose lease it could not take).
+      if (previous?.presence && previous.presence.identity.acceptedAt > socket.acceptedAt) {
+        closeSuperseded(ws);
+        return;
+      }
+      // Finding #4: enforce the one-socket-per-agent invariant. A second socket
+      // for the same agentId would otherwise overwrite the map entry WITHOUT
+      // closing the previous socket, leaving an orphaned-but-authorized socket
+      // whose onMessage handler + captured authorization keep working while
+      // revocation/disconnect (which only act on the mapped socket) miss it.
+      // Close the previous socket before replacing it so `activeConnections`
+      // stays authoritative and disconnectAgent can never miss a live socket.
+      if (previous && previous.ws !== ws) {
         try {
-          await runWithAgentDbAccess('agentWs.onOpen.markOnline', async () => {
-            await updateDeviceStatus(agentDb, 'online', { advanceLastSeen: true });
-          });
-        } catch (err) {
-          console.error(`[AgentWs] agentWs.onOpen.markOnline failed for agent ${agentId}; heartbeat will correct status:`, err);
-          captureException(err instanceof Error ? err : new Error(String(err)));
+          previous.ws.close(4002, 'Superseded by newer connection');
+        } catch {
+          // Best-effort: the orphan may already be torn down.
         }
-        // Closed while going online: the online write may have outlived the
-        // close, so this section runs the close path's offline decision.
-        if (socketClosed) {
-          await offlineAfterClose('close');
-          return false;
-        }
+      }
 
-        // Finding #4: enforce the one-socket-per-agent invariant. A second socket
-        // for the same agentId would otherwise overwrite the map entry WITHOUT
-        // closing the previous socket, leaving an orphaned-but-authorized socket
-        // whose onMessage handler + captured authorization keep working while
-        // revocation/disconnect (which only act on the mapped socket) miss it.
-        // Close the previous socket before replacing it so `activeConnections`
-        // stays authoritative and disconnectAgent can never miss a live socket.
-        // Decided here, synchronously with the install: an older socket (lower
-        // epoch) that finishes opening after a newer one closes itself instead.
-        const previous = activeConnections.get(agentId);
-        if (previous && previous.ws !== ws && (previous.presence?.epoch ?? 0) > presence.epoch) {
-          closeSuperseded(ws, 'has a newer connection on this process at open');
-          await presence.release();
-          return false;
-        }
-        if (previous && previous.ws !== ws) {
-          try {
-            previous.ws.close(4002, 'Superseded by newer connection');
-          } catch {
-            // Best-effort: the orphan may already be torn down.
-          }
-        }
+      // Clean up any existing ping state from a previous connection
+      const existingPingState = agentPingStates.get(agentId);
+      if (existingPingState) {
+        clearInterval(existingPingState.pingInterval);
+        agentPingStates.delete(agentId);
+      }
 
-        // Clean up any existing ping state from a previous connection
-        const existingPingState = agentPingStates.get(agentId);
-        if (existingPingState) {
-          clearInterval(existingPingState.pingInterval);
-          agentPingStates.delete(agentId);
-        }
-
-        // Store connection and stamp this socket's delivery epoch.
-        activeConnections.set(agentId, {
-          ws,
-          partnerId,
-          trustState,
-          credentialTokenHash: agentDb.credentialTokenHash,
-          credentialRevoked: false,
-          parked: agentDb.parked === true,
-          connectionToken,
-          presence,
-        });
-        socketEpoch = installAgentSocketEpoch(agentId);
-        // The replaced socket's lease and displaced-list entry go before this
-        // section ends, so a close of this socket that follows sees them gone.
-        if (previous && previous.ws !== ws && previous.connectionToken !== connectionToken) {
-          await (previous.presence ? previous.presence.release() : clearAgentPresence(agentId, previous.connectionToken))
-            .catch((err: unknown) => console.error(`[AgentWs] Presence release of the replaced socket failed for agent ${agentId}:`, err));
-        }
-        return true;
+      // Store connection and stamp this socket's delivery epoch.
+      activeConnections.set(agentId, {
+        ws,
+        partnerId,
+        trustState,
+        credentialTokenHash: agentDb.credentialTokenHash,
+        credentialRevoked: false,
+        parked: agentDb.parked === true,
+        connectionToken: socket.connectionToken,
+        presence,
       });
-      if (!installed) return;
-
+      socketEpoch = installAgentSocketEpoch(agentId);
+      openedWs = ws;
+      const markedOnline = presence.open(previous?.presence);
       // Tunnels survive a socket reconnect; a later drop starts a new grace.
       noteTunnelAgentReconnected(agentId);
       console.log(`Agent ${agentId} connected via WebSocket. Active connections: ${activeConnections.size}`);
+
+      // Update device status under tenant DB context. Pending commands are
+      // deliberately NOT claimed here (#2407): no agent version has ever
+      // parsed `pendingCommands` out of the welcome frame
+      // (handleConnectedMessage negotiates capabilities only), so claiming
+      // them marked rows 'sent' that were never delivered or executed —
+      // they sat falsely 'sent' until the stale-command reaper flipped them
+      // to 'failed' with a misleading agent-timeout error. Queued commands
+      // stay 'pending' and reach the agent through the working paths: the
+      // HTTP heartbeat claim (the agent heartbeats immediately on startup)
+      // and executeCommand's direct per-command push while the socket is
+      // live.
+      await markedOnline;
 
       // Publish device.online event for real-time UI updates
       if (agentDb) {
@@ -3975,6 +3772,11 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
         capabilities: [...AGENT_WS_CAPABILITIES],
       }));
 
+      // Replaced or closed while onOpen was still running: no ping loop. Its
+      // interval would act on the newer socket's ping state, whose pongs renew
+      // the lease (#13656 W2a).
+      if (!isLiveSocket()) return;
+
       // Start server-side ping/pong for stale connection detection
       const now = Date.now();
       const pingInterval = setInterval(() => {
@@ -3999,13 +3801,6 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
           agentPingStates.delete(agentId);
         }
       }, AGENT_PING_INTERVAL_MS);
-      // #13656 W2a: replaced or closed while onOpen was still running: no
-      // ping loop. Its interval would otherwise own (and on a failed send,
-      // delete) the newer socket's ping state, whose pongs renew the lease.
-      if (!isLiveSocket(ws)) {
-        clearInterval(pingInterval);
-        return;
-      }
       agentPingStates.set(agentId, { pingInterval, lastPongAt: now, ws });
     },
 
@@ -4119,9 +3914,7 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
           const state = agentPingStates.get(agentId);
           if (state) {
             state.lastPongAt = Date.now();
-            // Refresh, or re-take after a lapse, only while this is still the
-            // live socket here; the fenced write refuses an older epoch.
-            if (activeConnections.get(agentId)?.ws === ws) renewPresence(ws);
+            if (isLiveSocket()) void presence.renew();
           }
           return;
         }
@@ -4131,7 +3924,7 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
           const state = agentPingStates.get(agentId);
           if (state) {
             state.lastPongAt = Date.now();
-            if (activeConnections.get(agentId)?.ws === ws) renewPresence(ws);
+            if (isLiveSocket()) void presence.renew();
           }
         }
 
@@ -5247,20 +5040,18 @@ onClose: async (_event: unknown, ws: WSContext) => {
         // does not reconnect within the grace (routes/tunnelRelayState.ts).
         noteTunnelAgentDisconnected(agentId);
         console.log(`Agent ${agentId} disconnected. Active connections: ${activeConnections.size}`);
-        // #13656 W2a: the close section (offlineAfterClose) under the lock.
-        await withAgentLifecycleLock(agentId, () => offlineAfterClose('close'));
+
+        // Gives up the lease and writes the device offline, unless another
+        // connection holds the agent.
+        await presence.close('close');
       } else {
         console.log(`Agent ${agentId} stale connection closed (newer connection active). Active connections: ${activeConnections.size}`);
-        // Token-fenced: removes only this socket's own lease, if any, and its
-        // displaced-list entry; never writes offline (another socket is, or
-        // was, current here).
-        presence.release().catch((err: unknown) => console.error(`[AgentWs] Presence release failed for agent ${agentId} on close:`, err));
       }
     },
 
     onError: (event: unknown, ws: WSContext) => {
-      console.error(`WebSocket error for agent ${agentId}:`, event);
       socketClosed = true;
+      console.error(`WebSocket error for agent ${agentId}:`, event);
       // Clean up ping interval — ONLY this ws's own ping state (Finding #4), so a
       // superseded orphan erroring out can't clobber the live socket's state.
       const pingState = agentPingStates.get(agentId);
@@ -5268,21 +5059,16 @@ onClose: async (_event: unknown, ws: WSContext) => {
         clearInterval(pingState.pingInterval);
         agentPingStates.delete(agentId);
       }
-      if (activeConnections.get(agentId)?.ws !== ws) {
-        // As in onClose: a stale socket releases its own lease only. (It used
-        // to write offline unconditionally.)
-        presence.release().catch((err: unknown) => console.error(`[AgentWs] Presence release failed for agent ${agentId} on error:`, err));
-        return;
+      const current = activeConnections.get(agentId);
+      if (current?.ws === ws) {
+        activeConnections.delete(agentId);
+        if (agentSocketEpochs.get(agentId) === socketEpoch) {
+          agentSocketEpochs.delete(agentId);
+        }
+        noteTunnelAgentDisconnected(agentId);
       }
-      activeConnections.delete(agentId);
-      if (agentSocketEpochs.get(agentId) === socketEpoch) {
-        agentSocketEpochs.delete(agentId);
-      }
-      noteTunnelAgentDisconnected(agentId);
-      // #13656 W2a: the same close section as onClose.
-      withAgentLifecycleLock(agentId, () => offlineAfterClose('error')).catch((err: unknown) => {
-        console.error(`[AgentWs] Close section failed for agent ${agentId} on error:`, err);
-      });
+      // Another socket is installed here: the agent has moved on (#13656 W2a).
+      if (!current || current.ws === ws) void presence.close('error');
     }
   };
 }
@@ -5311,11 +5097,10 @@ export function createAgentWsHandlers(
   agentId: string,
   preValidatedAgent: AgentDbContext,
   setupSlot?: WsSetupSlot,
-  /** #13656 W2a: the presence epoch fixed when the upgrade request was accepted. */
-  presenceEpoch: number = nextAgentPresenceEpoch(),
+  socket: AgentPresenceIdentity = acceptAgentSocket(),
 ): ReturnType<typeof buildAgentWsHandlers> {
   const handlers = onAgentPoolLane(
-    buildAgentWsHandlers(agentId, preValidatedAgent, presenceEpoch),
+    buildAgentWsHandlers(agentId, preValidatedAgent, socket),
     preValidatedAgent.orgId,
   );
   if (!setupSlot) return handlers;
@@ -5953,12 +5738,16 @@ export function __installAgentSocketForTest(agentId: string, ws: { send(data: st
   registerConnection(agentId, ws);
 }
 
+const AGENT_WS_SOCKET_KEY = 'agentWsAcceptedSocket';
+interface AcceptedAgentSocket {
+  socket: AgentPresenceIdentity;
+  epochFixed: Promise<void>;
+}
+
 /**
  * Create the agent WebSocket routes
  * The upgradeWebSocket function must be passed from the main app
  */
-const AGENT_WS_PRESENCE_EPOCH_KEY = 'agentWsPresenceEpoch';
-
 export function createAgentWsRoutes(upgradeWebSocket: Function): Hono {
   const app = new Hono();
 
@@ -5969,13 +5758,7 @@ export function createAgentWsRoutes(upgradeWebSocket: Function): Hono {
     // #8840: the pre-upgrade validation, rate check and upgrade run on the
     // agent lane. No tenant yet: like the credential re-check, the device
     // lookup is never held back by a tenant ceiling.
-    // #13656 W2a: the socket's presence epoch is fixed here, before any
-    // await, so a request that stalls in validation or authorization keeps
-    // the rank of the moment it arrived.
-    (c, next) => {
-      c.set(AGENT_WS_PRESENCE_EPOCH_KEY as never, nextAgentPresenceEpoch() as never);
-      return withPoolLane(c, 'agent', () => next(), { tenantKey: null });
-    },
+    (c, next) => withPoolLane(c, 'agent', () => next(), { tenantKey: null }),
     // Authentication middleware — validates BEFORE WebSocket upgrade
     async (c, next) => {
       const agentId = c.req.param('id');
@@ -5996,6 +5779,11 @@ export function createAgentWsRoutes(upgradeWebSocket: Function): Hono {
       // this flow with header access), and hand the parsed result to
       // validateAgentToken so the binding decision runs before the upgrade.
       const certAssertion = readAgentCertificateAssertion(c);
+      // #13656 W2a: the socket's place in the agent's acceptance order is asked
+      // for before anything is awaited, so a request that stalls below keeps
+      // the rank of its arrival. Waited for just before the upgrade.
+      const socket = acceptAgentSocket();
+      c.set(AGENT_WS_SOCKET_KEY as never, { socket, epochFixed: fixAgentPresenceEpoch(socket) } as never);
       const result = await validateAgentToken(agentId, token, certAssertion);
       if (!result.ok) {
         if (result.reason === 're_enrollment_required') {
@@ -6031,14 +5819,16 @@ export function createAgentWsRoutes(upgradeWebSocket: Function): Hono {
         // Best-effort breadcrumb so we can detect Redis blips affecting agent fleets.
         c.set('agentWsRateLimitDegraded' as never, true as never);
       }
+      // Runs since accept, alongside the checks above, and gives up 250 ms after it.
+      await (c.get(AGENT_WS_SOCKET_KEY as never) as AcceptedAgentSocket).epochFixed;
       return next();
     },
     upgradeWebSocket((c: { req: { param: (key: string) => string }; get: (key: string) => unknown }) => {
       const agentId = c.req.param('id');
       const agentCtx = c.get('agentDb') as AgentDbContext;
       const setupSlot = c.get('admissionWsSetupSlot') as WsSetupSlot | undefined;
-      const presenceEpoch = c.get(AGENT_WS_PRESENCE_EPOCH_KEY) as number | undefined;
-      return createAgentWsHandlers(agentId, agentCtx, setupSlot, presenceEpoch ?? nextAgentPresenceEpoch());
+      const { socket } = c.get(AGENT_WS_SOCKET_KEY) as AcceptedAgentSocket;
+      return createAgentWsHandlers(agentId, agentCtx, setupSlot, socket);
     })
   );
 

@@ -330,30 +330,30 @@ describe('agent socket catches inside the message transaction (real PostgreSQL)'
     expect(socket.sent.map((frame) => frame.type)).toContain('heartbeat_ack');
   });
 
-  runDb('onClose: a failed status read falls back to offline and reports once, not again at commit', async () => {
+  // #13656 W2a: without the row's lastSeenAt nothing proves the agent has not
+  // reconnected already, so a close that cannot read it writes nothing and the
+  // offline detector decides.
+  runDb('onClose: a failed status read writes nothing and reports once, not again at commit', async () => {
     const device = await deviceFixture();
     const socket = await openSocket(device);
-    // #13656 W2a: the close section's read (status, lastSeenAt) before the release.
     faults.selectWithField = 'lastSeenAt';
     await socket.handlers.onClose({}, socket.ws);
     faults.selectWithField = null;
     expect(faults.selectHits).toBe(1);
-    expect((await readDevice(device.deviceId)).status).toBe('offline');
+    expect((await readDevice(device.deviceId)).status).toBe('online');
     expect(vi.mocked(captureException)).toHaveBeenCalledTimes(1);
   });
 
-  runDb('onError: a failed status read falls back to offline with no commit failure', async () => {
+  runDb('onError: a failed status read writes nothing, with no commit failure', async () => {
     const device = await deviceFixture();
     const socket = await openSocket(device);
     faults.selectWithField = 'status';
     socket.handlers.onError({}, socket.ws);
-    await vi.waitFor(async () => {
-      expect((await readDevice(device.deviceId)).status).toBe('offline');
-    }, { timeout: 10_000 });
+    await vi.waitFor(() => expect(vi.mocked(captureException)).toHaveBeenCalled(), { timeout: 10_000 });
     await new Promise((resolve) => setTimeout(resolve, 50));
     faults.selectWithField = null;
     expect(faults.selectHits).toBeGreaterThan(0);
-    // Reported once, as onClose's (#13656 W2a: one close section), never again at commit.
+    expect((await readDevice(device.deviceId)).status).toBe('online');
     expect(vi.mocked(captureException)).toHaveBeenCalledTimes(1);
   });
 });

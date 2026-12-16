@@ -301,7 +301,7 @@ describe('transitionDeviceOffline (#6503 — WS close/error handlers)', () => {
       .resolves.toEqual({ transitioned: true });
   });
 
-  it('#13656 W2a: with seenAtOrBefore, a row seen after that instant is not transitioned', async () => {
+  it('#13656 W2a: an enqueue that never answers does not hold the caller once the transition committed', async () => {
     const device = {
       id: '00000000-0000-4000-8000-000000000005', orgId: '10000000-0000-4000-8000-000000000005', status: 'online',
       lastSeenAt: new Date('2026-09-16T10:00:05.000Z'), hostname: 'host-5', siteId: null, isEphemeral: false,
@@ -312,12 +312,13 @@ describe('transitionDeviceOffline (#6503 — WS close/error handlers)', () => {
     vi.mocked(db.update).mockReturnValue({
       set: () => ({ where: vi.fn(() => ({ returning: vi.fn(async () => [{ ...device, previousStatus: 'online' }]) })) }),
     } as never);
+    vi.mocked(persistOfflineTransition).mockResolvedValueOnce(['effect-hung'] as never);
+    const addBulk = vi.mocked(getOfflineQueue().addBulk);
+    addBulk.mockClear();
+    addBulk.mockImplementationOnce(() => new Promise(() => {}));
 
-    await expect(transitionDeviceOffline('agent-fence', ['online'], { seenAtOrBefore: new Date('2026-09-16T10:00:04.999Z') }))
-      .resolves.toEqual({ transitioned: false });
-    expect(persistOfflineTransition).not.toHaveBeenCalled();
-    await expect(transitionDeviceOffline('agent-fence', ['online'], { seenAtOrBefore: new Date('2026-09-16T10:00:05.000Z') }))
-      .resolves.toEqual({ transitioned: true });
+    await expect(transitionDeviceOffline('agent-hung')).resolves.toEqual({ transitioned: true });
+    expect(addBulk).toHaveBeenCalledTimes(1);
   });
 
   it('does not transition or persist anything when the device is not in an allowed source status', async () => {

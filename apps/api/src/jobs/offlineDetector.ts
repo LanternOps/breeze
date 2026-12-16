@@ -19,7 +19,7 @@ import { envInt } from '../utils/envInt';
 import { createAuditLogAsync } from '../services/auditService';
 import { ANONYMOUS_ACTOR_ID } from '../services/auditEvents';
 import { DEFAULT_OFFLINE_THRESHOLD_MINUTES } from '../services/deviceLiveness';
-import { captureMessage } from '../services/sentry';
+import { captureException, captureMessage } from '../services/sentry';
 import { throttledReporter } from '../services/sentryThrottle';
 import { EDITION_MIGRATION_SETTLE_INTERVAL } from '../services/editionMigrationWindow';
 import { previousDeviceStatus, requestDeviceGroupReevaluation, requestStatusTransitionReevaluation } from './deviceGroupJobs';
@@ -551,13 +551,6 @@ export interface TransitionDeviceOfflineOptions {
    * landed after that read (another socket for the agent) is never overwritten.
    */
   observedLastSeenAt?: Date | null;
-  /**
-   * #13656 W2a: the WS close's fallback when it could not read lastSeenAt:
-   * transition only a row whose lastSeenAt is not after this instant (the
-   * close's start), so an online write that came after it is never
-   * overwritten.
-   */
-  seenAtOrBefore?: Date;
 }
 
 export async function transitionDeviceOffline(
@@ -578,9 +571,6 @@ export async function transitionDeviceOffline(
     if (!current) return { transitioned: false, effectIds: [] as string[] };
     if (options.observedLastSeenAt !== undefined
       && (current.lastSeenAt?.getTime() ?? null) !== (options.observedLastSeenAt?.getTime() ?? null)) {
-      return { transitioned: false, effectIds: [] as string[] };
-    }
-    if (options.seenAtOrBefore && current.lastSeenAt && current.lastSeenAt.getTime() > options.seenAtOrBefore.getTime()) {
       return { transitioned: false, effectIds: [] as string[] };
     }
 
@@ -619,7 +609,12 @@ export async function transitionDeviceOffline(
   // processMarkOffline) — fan-out happens outside the DB context since
   // getOfflineQueue()/addBulk talks to Redis, not Postgres, and a failed
   // immediate enqueue is retried by the independent periodic recovery scan.
-  await enqueueOfflineEffects(outcome.effectIds);
+  // Not awaited (#13656 W2a): an enqueue that hangs with Redis would hold the
+  // closing socket's offline-write admission slot.
+  enqueueOfflineEffects(outcome.effectIds).catch((err: unknown) => {
+    console.error(`[OfflineDetector] Failed to enqueue offline effects for agent ${agentId}; the recovery scan retries:`, err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  });
   return { transitioned: true };
 }
 

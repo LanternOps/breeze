@@ -47,9 +47,31 @@ const closedTotal: Counter<'reason'> =
     registers: [metricsRegistry],
   });
 
+/**
+ * #13656 W2a: a failed `online` write is survivable (the next pong or heartbeat
+ * writes again), so its callers swallow it; this series is how a write that
+ * fails on every call is noticed.
+ */
+export type AgentWsOnlineWrite = 'open' | 'repair' | 'heartbeat';
+export const AGENT_WS_ONLINE_WRITE_FAILURES_METRIC = 'breeze_agent_ws_online_write_failures_total';
+const onlineWriteFailuresTotal: Counter<'write'> =
+  existing<Counter<'write'>>(AGENT_WS_ONLINE_WRITE_FAILURES_METRIC)
+  ?? new Counter({
+    name: AGENT_WS_ONLINE_WRITE_FAILURES_METRIC,
+    help: 'Agent WS device online writes that failed, by write: socket open, repair after a presence lease was re-created, or heartbeat frame (#13656 W2a)',
+    labelNames: ['write'],
+    registers: [metricsRegistry],
+  });
+
 // Pre-seed every series at 0 so rate()/alerts see a zero, not an absent series.
 for (const result of ['authorized', 'denied', 'identity_changed', 'unknown'] as const) recheckTotal.inc({ result }, 0);
 for (const reason of ['denied', 'unverified_grace_expired', 'revoked', 'identity_changed', 'superseded'] as const) closedTotal.inc({ reason }, 0);
+
+for (const write of ['open', 'repair', 'heartbeat'] as const) onlineWriteFailuresTotal.inc({ write }, 0);
+
+export function recordAgentWsOnlineWriteFailure(write: AgentWsOnlineWrite): void {
+  onlineWriteFailuresTotal.inc({ write });
+}
 
 export function recordAgentWsCredentialRecheck(result: AgentWsCredentialRecheckResult): void {
   recheckTotal.inc({ result });

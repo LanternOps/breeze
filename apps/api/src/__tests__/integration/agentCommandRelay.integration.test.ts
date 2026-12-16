@@ -52,7 +52,7 @@ import { closeRedis, getRedis } from '../../services/redis';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 import {
   AGENT_PRESENCE_TTL_MS,
-  clearAgentPresence,
+  releaseAgentPresence,
   readAgentPresence,
   writeAgentPresenceFenced,
   setAgentPresence,
@@ -127,33 +127,34 @@ describe('agent command relay — real Redis (wave 3.5b, #4084)', () => {
     await setAgentPresence(id, { instanceId: 'inst-a', connectionToken: 'tok-a' });
     expect(await readAgentPresence(id)).toEqual({ instanceId: 'inst-a', connectionToken: 'tok-a' });
 
-    // Wrong token never clears (fencing).
-    expect(await clearAgentPresence(id, 'wrong-token')).toBe('not_owner');
+    const holder = { connectionToken: 'tok-a', acceptedAt: performance.now(), epoch: null as number | null };
+    expect((await writeAgentPresenceFenced(id, 'inst-a', holder)).result).toBe('created');
+    const older = { connectionToken: 'tok-older', acceptedAt: 0, epoch: holder.epoch! - 1 };
+
+    // An older connection never clears (fencing).
+    expect(await releaseAgentPresence(id, older)).toBe('superseded');
     expect(await readAgentPresence(id)).not.toBeNull();
 
     // Shrink the TTL first so a refresh has something to measure — otherwise
-    // the initial setAgentPresence's own PX 90000 would satisfy the same
-    // bounds regardless of whether the refresh actually ran.
+    // the write's own PX 90000 would satisfy the same bounds regardless of
+    // whether the refresh actually ran.
     const key = 'agent-presence:' + id;
     const redis = getRedis();
     expect(redis).not.toBeNull();
     await redis!.pexpire(key, 3_000);
 
-    // Another connection with an epoch no newer than the holder's must NOT
-    // extend the shrunk TTL (fencing survives refresh too). The held lease
-    // has no epoch (an old writer), so it counts as 0; on an equal epoch the
-    // larger token ranks higher ('another-token' < 'tok-a').
-    expect(await writeAgentPresenceFenced(id, { instanceId: 'inst-b', connectionToken: 'another-token', epoch: 0 })).toBe('superseded');
+    // An older connection must NOT extend the shrunk TTL either.
+    expect((await writeAgentPresenceFenced(id, 'inst-b', older)).result).toBe('superseded');
     expect(await redis!.pttl(key)).toBeLessThanOrEqual(3_000);
 
-    // The holder's own token refreshes — and actually extends the lease back out.
-    expect(await writeAgentPresenceFenced(id, { instanceId: 'inst-a', connectionToken: 'tok-a', epoch: 1 })).toBe('refreshed');
+    // The holder refreshes — and actually extends the lease back out.
+    expect((await writeAgentPresenceFenced(id, 'inst-a', holder)).result).toBe('refreshed');
     const pttl = await redis!.pttl(key);
     expect(pttl).toBeGreaterThan(AGENT_PRESENCE_TTL_MS - 5_000);
     expect(pttl).toBeLessThanOrEqual(AGENT_PRESENCE_TTL_MS);
 
-    // Right token clears.
-    expect(await clearAgentPresence(id, 'tok-a')).toBe('cleared');
+    // The holder clears.
+    expect(await releaseAgentPresence(id, holder)).toBe('released');
     expect(await readAgentPresence(id)).toBeNull();
   });
 
