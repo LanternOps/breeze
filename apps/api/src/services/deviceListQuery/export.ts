@@ -103,7 +103,7 @@ export const deviceListExportBodySchema = z
   .object({
     query: deviceListQuerySchema,
     columns: z
-      .array(z.union([z.enum(DEVICE_LIST_COLUMN_IDS), z.string().regex(CUSTOM_COLUMN_PATTERN)]))
+      .array(z.union([z.enum(DEVICE_LIST_COLUMN_IDS), z.custom<CustomExportColumn>((v) => typeof v === 'string' && CUSTOM_COLUMN_PATTERN.test(v))]))
       .min(1)
       .max(DEVICE_LIST_COLUMN_IDS.length + 100) // the catalog plus custom-field columns
       .superRefine((columns, ctx) => {
