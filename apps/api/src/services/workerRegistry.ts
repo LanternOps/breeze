@@ -1454,7 +1454,7 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
   },
   {
     // global: hourly, converts saved filters into dynamic org groups (#13184 C7).
-    // SAVED_FILTER_CONVERSION_MODE: off | report (default, writes nothing) | enforce.
+    // SAVED_FILTER_CONVERSION_MODE: off | report (writes nothing) | enforce (default).
     name: 'savedFilterConversion',
     placement: 'global',
     load: async () => {
@@ -1484,6 +1484,14 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     load: async () => {
       const m = await import('../jobs/backupSlaWorker');
       return { init: m.initializeBackupSlaWorker, shutdown: m.shutdownBackupSlaWorker };
+    },
+  },
+  {
+    name: 'backupSeedMonitor',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/backupSeedMonitor');
+      return { init: m.initializeBackupSeedMonitor, shutdown: m.closeBackupSeedMonitor };
     },
   },
   {

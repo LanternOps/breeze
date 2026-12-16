@@ -40,6 +40,7 @@ export interface NotificationPrefsState {
 }
 
 const initialState: NotificationPrefsState = {
+  // Keep the pre-load switches aligned with normalization on older servers that omit repliesEnabled.
   prefs: { ...TICKET_PUSH_PREFERENCE_DEFAULTS },
   status: 'idle',
   saving: false,

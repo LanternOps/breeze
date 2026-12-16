@@ -4,7 +4,8 @@ import PamAuditTab, { buildAuditCsv } from './PamAuditTab';
 import { fetchWithAuth } from '../../stores/auth';
 import type { ElevationRequest } from './types';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
 
@@ -232,5 +233,21 @@ describe('buildAuditCsv', () => {
     expect(line).toContain('"\'=cmd()|/C calc"');
     expect(line).toContain('"\'+HYPERLINK(');
     expect(line).toContain('"\'@SUM(1+1)"');
+  });
+});
+
+describe('PamAuditTab device cell', () => {
+  it('links the device by hostname, or by id when the row has no hostname', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse({
+        success: true,
+        requests: [decided, { ...decided, id: 'aud-2', deviceId: 'dev-2', deviceHostname: null }],
+        pagination: { page: 1, limit: 50, total: 2 },
+      }),
+    );
+    render(<PamAuditTab liveTick={0} />);
+
+    expect(await screen.findByRole('link', { name: 'WS-CHARLIE' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByRole('link', { name: 'dev-2' })).toHaveAttribute('href', '/devices/dev-2');
   });
 });

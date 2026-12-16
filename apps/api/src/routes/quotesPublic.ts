@@ -102,7 +102,7 @@ async function loadLiveAssetQuote(claims: { quoteId: string }, orgIds: string[])
   return quote;
 }
 
-// GET /:token — view. Stamps first_viewed_at + sent→viewed. Customer-visible content only.
+// GET /:token — view. Stamps first_viewed_at + sent→viewed (never on HEAD). Customer-visible content only.
 quotesPublicRoutes.get('/:token', zValidator('param', tokenParam), async (c) => {
   const { token } = c.req.valid('param');
   const resolved = await resolve(c);
@@ -133,7 +133,11 @@ quotesPublicRoutes.get('/:token', zValidator('param', tokenParam), async (c) => 
       // Cosmetic view-stamping only — must never fail the render. Mirrors the
       // authenticated counterpart in portal/quotes.ts. After assembly, so a
       // proposal that failed to render is not recorded as viewed.
-      try { await markQuoteViewed(quote.id, quote.orgId); } catch (err) { console.error('[quotesPublic] quote markViewed failed', { id: quote.id, err }); }
+      // Hono runs this handler for HEAD, which is a link scanner's probe and
+      // not a view (#13926): same response, no stamp.
+      if (c.req.method !== 'HEAD') {
+        try { await markQuoteViewed(quote.id, quote.orgId); } catch (err) { console.error('[quotesPublic] quote markViewed failed', { id: quote.id, err }); }
+      }
       const { theme, pageSize } = doc.branding;
       return { owner: { partnerId: quote.partnerId }, payload: {
         quote: doc.quote, blocks: doc.blocks, lines: doc.lines,

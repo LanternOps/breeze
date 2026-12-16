@@ -60,6 +60,7 @@ const SCHEMA_EXCLUSIONS: Record<string, string> = {
   'mobile_sessions.refresh_token': 'no writer in the tree',
   'oauth_refresh_tokens.successor_sealed': 'sealed under a key derived from the row\'s own raw token, not the application key',
   'partner_sending_domains.ownership_verify_token': 'public DNS ownership token published in a TXT record',
+  'partner_ai_models.token_limit_field': 'name of an LLM request field (max_tokens / max_completion_tokens), not a credential',
   'pax8_integrations.token_url': 'OAuth endpoint URL',
   'portal_access_policies.password_mode': 'policy enum',
   'portal_session_revocations.token_digest': 'one-way digest',

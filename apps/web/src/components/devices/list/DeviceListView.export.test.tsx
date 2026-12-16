@@ -1,0 +1,243 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DeviceListQuery, FilterConditionGroup } from '@breeze/shared';
+
+import '../../../lib/i18n';
+import { downloadBlob } from '../../../lib/downloadBlob';
+import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
+import { useOrgStore } from '../../../stores/orgStore';
+import { showToast } from '../../shared/Toast';
+import { DeviceListView, type DeviceListViewProps } from './DeviceListView';
+import { serveDeviceList, summary, uuid } from './deviceListTestKit';
+
+vi.mock('../../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
+vi.mock('../../../lib/listPreferences', () => ({
+  saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
+}));
+vi.mock('../../../lib/downloadBlob', () => ({ downloadBlob: vi.fn() }));
+vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('../deviceAttentionCounts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../deviceAttentionCounts')>()),
+  useDeviceAttentionCounts: vi.fn(() => () => ({ state: 'loading' })),
+}));
+vi.mock('../../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: () => true }),
+}));
+vi.mock('../DeviceFilterToolbar', () => ({
+  DeviceFilterToolbar: ({ value }: { value: FilterConditionGroup | null }) => (
+    <div data-testid="toolbar-stub" data-filter={JSON.stringify(value)} />
+  ),
+}));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const LIST = 'devices-list-v2';
+
+type ExportBody = { query: DeviceListQuery; columns: string[]; rowIds?: string[] };
+
+function csv(status = 200, body = 'Device\r\nhost-1\r\n') {
+  return new Response(status === 200 ? body : JSON.stringify({ error: 'Too many rows', code: 'EXPORT_TOO_LARGE' }), {
+    status,
+    headers:
+      status === 200
+        ? { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="devices-2026-12-13.csv"' }
+        : { 'Content-Type': 'application/json' },
+  });
+}
+
+function serve(total: number, exportStatus = 200) {
+  const rows = [summary(1), summary(2), summary(3)];
+  return serveDeviceList(fetchMock, () => ({ rows, total }), (url) => (url === '/devices/query/export' ? csv(exportStatus) : undefined));
+}
+
+const exportBodies = (server: ReturnType<typeof serve>) =>
+  server.calls.filter((c) => c.url === '/devices/query/export').map((c) => c.body as ExportBody);
+
+function renderView(overrides: Partial<DeviceListViewProps> = {}) {
+  const props: DeviceListViewProps = { context: { scope: 'all' }, handlers: {}, messagingEnabled: false, ...overrides };
+  return render(<DeviceListView {...props} />);
+}
+
+async function openExport() {
+  await screen.findByTestId(`${LIST}-table`);
+  fireEvent.click(screen.getByTestId(`${LIST}-export`));
+}
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.mocked(downloadBlob).mockReset();
+  vi.mocked(showToast).mockReset();
+  window.history.replaceState(null, '', '/devices');
+  window.localStorage.clear();
+  useAuthStore.setState({
+    user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] },
+  } as never);
+  useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never);
+});
+
+describe('DeviceListView: CSV export', () => {
+  it('exports this page through the server export, for the page rows and the visible columns', async () => {
+    const server = serve(3);
+    renderView();
+    await openExport();
+    fireEvent.click(await screen.findByTestId(`${LIST}-export-page`));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
+    const [body] = exportBodies(server);
+    expect(body!.rowIds).toEqual([`agent:${uuid(1)}`, `agent:${uuid(2)}`, `agent:${uuid(3)}`]);
+    expect(body!.query).toEqual(server.queries.at(-1));
+    // The visible default columns, Attention among them (the server reads its counts, #14049).
+    expect(body!.columns).toContain('hostname');
+    expect(body!.columns).toContain('status');
+    expect(body!.columns).toContain('attention');
+    expect(body!.columns).not.toContain('diskUsage');
+    expect(vi.mocked(downloadBlob).mock.calls[0]![1]).toBe('devices-2026-12-13.csv');
+  });
+
+  it('exports the ticked rows by id', async () => {
+    const server = serve(3);
+    renderView();
+    await screen.findByTestId(`${LIST}-table`);
+    const table = screen.getByTestId(`${LIST}-table`);
+    fireEvent.click(within(table).getByTestId(`${LIST}-table-select-agent:${uuid(2)}`));
+    fireEvent.click(within(table).getByTestId(`${LIST}-table-select-agent:${uuid(3)}`));
+    await openExport();
+    fireEvent.click(await screen.findByTestId(`${LIST}-export-selection`));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
+    expect(exportBodies(server)[0]!.rowIds).toEqual([`agent:${uuid(2)}`, `agent:${uuid(3)}`]);
+  });
+
+  it('with nothing ticked the selection item is disabled and says why', async () => {
+    serve(3);
+    renderView();
+    await openExport();
+    const item = await screen.findByTestId(`${LIST}-export-selection`);
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('exports everything matching the filter without row ids', async () => {
+    const server = serve(3214);
+    renderView();
+    await openExport();
+    fireEvent.click(await screen.findByTestId(`${LIST}-export-matching`));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
+    expect(exportBodies(server)[0]!.rowIds).toBeUndefined();
+  });
+
+  it('over 10,000 matching rows the all-matching item is disabled with the reason', async () => {
+    const server = serve(12_000);
+    renderView();
+    await openExport();
+    const item = await screen.findByTestId(`${LIST}-export-matching`);
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(item).toHaveTextContent(/10,000/);
+    fireEvent.click(item);
+    expect(exportBodies(server)).toHaveLength(0);
+  });
+
+  it('a refused export says why and downloads nothing', async () => {
+    serve(3, 422);
+    renderView();
+    await openExport();
+    fireEvent.click(await screen.findByTestId(`${LIST}-export-page`));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Too many rows' })));
+    expect(downloadBlob).not.toHaveBeenCalled();
+  });
+});
+
+describe('DeviceListView: CSV export guards', () => {
+  it('with nothing matching, the all-matching item is disabled', async () => {
+    const server = serveDeviceList(fetchMock, () => ({ rows: [], total: 0 }));
+    renderView({ emptyState: <p>empty</p> });
+    await screen.findByText('empty');
+    fireEvent.click(screen.getByTestId(`${LIST}-export`));
+    const item = await screen.findByTestId(`${LIST}-export-matching`);
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(item);
+    expect(server.calls.filter((c) => c.url === '/devices/query/export')).toHaveLength(0);
+  });
+
+  it('a second export while one downloads sends nothing', async () => {
+    let release: (r: Response) => void = () => {};
+    const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 1 }), (url) =>
+      url === '/devices/query/export' ? new Promise<Response>((r) => (release = r)) : undefined,
+    );
+    renderView();
+    await openExport();
+    fireEvent.click(await screen.findByTestId(`${LIST}-export-page`));
+    await waitFor(() => expect(server.calls.filter((c) => c.url === '/devices/query/export')).toHaveLength(1));
+    fireEvent.click(screen.getByTestId(`${LIST}-export`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-export-page`));
+    expect(server.calls.filter((c) => c.url === '/devices/query/export')).toHaveLength(1);
+    release(csv());
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('DeviceListView: CSV export of an all-matching selection', () => {
+  async function selectAllMatching() {
+    await screen.findByTestId(`${LIST}-table`);
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-select-all-matching`));
+  }
+
+  it('exports the matching set as a query, without row ids', async () => {
+    const server = serve(3214);
+    renderView();
+    await selectAllMatching();
+    await openExport();
+    fireEvent.click(await screen.findByTestId(`${LIST}-export-selection`));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
+    expect(exportBodies(server)[0]!.rowIds).toBeUndefined();
+  });
+
+  it('with a row unticked since, the selection item is disabled and posts nothing', async () => {
+    const server = serve(3214);
+    renderView();
+    await selectAllMatching();
+    fireEvent.click(within(screen.getByTestId(`${LIST}-table`)).getByTestId(`${LIST}-table-select-agent:${uuid(2)}`));
+    await openExport();
+    const item = await screen.findByTestId(`${LIST}-export-selection`);
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(item);
+    expect(exportBodies(server)).toHaveLength(0);
+  });
+});
+
+describe('DeviceListView: CSV export network failure', () => {
+  it('a network failure says the export failed, not the browser\'s raw message', async () => {
+    serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 1 }), (url) => {
+      if (url === '/devices/query/export') throw new TypeError('Failed to fetch');
+      return undefined;
+    });
+    renderView();
+    await openExport();
+    fireEvent.click(await screen.findByTestId(`${LIST}-export-page`));
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'The export failed. Try again.' })),
+    );
+    expect(downloadBlob).not.toHaveBeenCalled();
+  });
+});
+
+describe('DeviceListView: grid view', () => {
+  it('draws the same page as cards from the same source, with the pager', async () => {
+    const server = serve(120);
+    renderView({
+      gridCard: (row) => (
+        <div key={row.rowId} data-testid={`card-${row.hostname}`}>
+          {row.hostname}
+        </div>
+      ),
+    });
+    expect(await screen.findByTestId('card-host-1')).toBeInTheDocument();
+    expect(screen.getByTestId('card-host-3')).toBeInTheDocument();
+    expect(screen.queryByTestId(`${LIST}-table`)).toBeNull();
+    expect(screen.getByTestId(`${LIST}-pager-range`)).toHaveTextContent(/120/);
+    expect(server.queries).toHaveLength(1);
+    expect(server.queries[0]).toMatchObject({ page: 1, class: 'agent' });
+  });
+});
+

@@ -72,6 +72,7 @@ import { purgeClientAiSessionsForUsers } from '../../services/clientAiSessionSto
 import { portalSessionRevokedSql, revokePortalSessionDurably } from '../../services/portal/sessionRevocation';
 import { ANONYMOUS_ACTOR_ID, writeAuditEventAsync } from '../../services/auditEvents';
 import { portalLoginEmailEquals, portalLoginEmailMatchIsAmbiguous } from '../../services/portalLoginEmail';
+import { withPoolLane } from '../../middleware/poolLane';
 
 export const authRoutes = new Hono();
 const ALLOW_IN_MEMORY_PORTAL_STATE = !PORTAL_USE_REDIS;
@@ -202,6 +203,10 @@ async function isPortalPasswordResetEnabled(orgId: string): Promise<boolean> {
 const portalOrgNameSql = () => sql<string | null>`(select o.name from organizations o where o.id = ${portalUsers.orgId})`;
 
 export async function portalAuthMiddleware(c: Context, next: Next) {
+  return withPoolLane(c, 'interactive', () => portalAuthMiddlewareOnPoolLane(c, next));
+}
+
+async function portalAuthMiddlewareOnPoolLane(c: Context, next: Next) {
   sweepPortalState();
 
   const authHeader = c.req.header('Authorization');

@@ -132,16 +132,25 @@ func (b *Broker) reportBackupHelperDeath(session *Session) (redispatch []string)
 	superseded := bh.session != nil && bh.session != session
 	var executing, neverStarted []string
 	var queued []*backupRun
+	// Runs the agent stopped for a restart (#13812): ended by the agent,
+	// whatever the session's end says, and a queued one is not re-sent.
+	restartStopped := map[string]bool{}
 	stillTracked := len(bh.activeRuns)
 	if !superseded {
 		for id, run := range bh.activeRuns {
 			switch run.state {
 			case backupRunExecuting:
 				executing = append(executing, id)
+				if run.stoppedForRestart {
+					restartStopped[id] = true
+				}
 				delete(bh.activeRuns, id)
 			case backupRunQueued:
-				if bh.stopping || run.redispatches >= maxBackupRunRedispatches {
+				if bh.stopping || run.stoppedForRestart || run.redispatches >= maxBackupRunRedispatches {
 					neverStarted = append(neverStarted, id)
+					if run.stoppedForRestart {
+						restartStopped[id] = true
+					}
 					delete(bh.activeRuns, id)
 					continue
 				}
@@ -176,8 +185,8 @@ func (b *Broker) reportBackupHelperDeath(session *Session) (redispatch []string)
 	sort.Strings(neverStarted)
 	sort.Slice(queued, func(i, j int) bool { return queued[i].admitted < queued[j].admitted })
 
-	failure := executingRunEndedError(session, stopping)
 	for _, commandID := range executing {
+		failure := executingRunEndedError(session, stopping || restartStopped[commandID])
 		backupLog.Warn("backup helper session ended with a run in flight, failing the job",
 			"sessionId", session.SessionID,
 			"commandId", commandID,
@@ -187,8 +196,8 @@ func (b *Broker) reportBackupHelperDeath(session *Session) (redispatch []string)
 	}
 
 	if len(neverStarted) > 0 {
-		failure := queuedRunLostFailure(session, stopping)
 		for _, commandID := range neverStarted {
+			failure := queuedRunLostFailure(session, stopping || restartStopped[commandID])
 			backupLog.Warn("backup helper session ended with a queued run, failing the job",
 				"sessionId", session.SessionID, "commandId", commandID, "error", failure)
 			b.reportSyntheticBackupFailure(session, commandID, failure, "-never-started")

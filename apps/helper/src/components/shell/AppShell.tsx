@@ -28,6 +28,7 @@ export function parseRequestSupportHash(hash: string): { locale: string; session
   return m ? { locale: m[1]!, sessionId: m[2]! } : null;
 }
 
+const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const inTauri = () => '__TAURI_INTERNALS__' in window;
 
 /**
@@ -104,6 +105,7 @@ export default function AppShell() {
 
   // Tray "This computer", "Send a request" (the form, or the assistant when
   // requests are off), "My requests" and "Notifications (N)" (the tray shows the window),
+  // a tray or notice click targeting a thread (`open-request`),
   // and a click on the first-run notice (`show-welcome`: Rust shows the
   // window on Welcome, notify.rs `register_notice_click`).
   // These events only exist inside Tauri.
@@ -119,6 +121,14 @@ export default function AppShell() {
     void on('show-notifications', 'notifications');
     // Tray "My requests ({open})" and a click on a reply notice (W08).
     void on('show-requests', 'requests');
+    void keep(
+      listen<{ requestId?: unknown }>('open-request', ({ payload }) => {
+        const id = payload?.requestId;
+        if (typeof id !== 'string' || !REQUEST_ID.test(id)) return;
+        go('requests');
+        void useRequestsStore.getState().open(id.toLowerCase());
+      }),
+    );
     void keep(listen('show-welcome', () => showWelcome()));
     return () => {
       live = false;

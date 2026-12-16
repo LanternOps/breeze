@@ -51,7 +51,8 @@ export type FilterFieldCategory =
   | 'software'
   | 'hierarchy'
   | 'custom'
-  | 'computed';
+  | 'computed'
+  | 'patches'; // fields of the device list's `patch` projection, not in the catalog
 
 /**
  * Field data types that determine available operators
@@ -75,6 +76,8 @@ export interface FilterFieldDefinition {
   type: FilterFieldType;
   operators: FilterOperator[];
   enumValues?: string[];
+  /** Display text per enum value, when the value is an id. */
+  enumLabels?: Record<string, string>;
   description?: string;
   computed?: boolean;
 }

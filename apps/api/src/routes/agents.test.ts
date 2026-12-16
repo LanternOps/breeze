@@ -1558,16 +1558,19 @@ describe('agent routes', () => {
 
   describe('PUT /agents/:id/patches', () => {
     it('accepts installed patches with empty installedAt values', async () => {
+      // `.limit()` is the device read. Awaited directly, the same `where` is the
+      // catalog pre-read, which runs on `db` before the store transaction
+      // (#13958) and finds no existing row, so the key needs a grant.
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue(Object.assign(Promise.resolve([]), {
             limit: vi.fn().mockResolvedValue([{
               id: 'device-123',
               agentId: 'agent-123',
               osType: 'windows',
               orgId: 'org-123'
             }])
-          })
+          }))
         })
       } as any);
 
@@ -1593,7 +1596,7 @@ describe('agent routes', () => {
         // installed-path version-aware flip (#2736) falls back to the global
         // patches.version, which this fixture (installedAt-null handling) does
         // not otherwise exercise. Awaited directly, the same `where` is the
-        // catalog pre-read (#13150), which finds no existing row.
+        // catalog read (#13150) repeated after the grant; still no existing row.
         select: vi.fn().mockReturnValue({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue(Object.assign(Promise.resolve([]), {

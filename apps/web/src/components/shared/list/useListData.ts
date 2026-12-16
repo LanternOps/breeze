@@ -1,0 +1,235 @@
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import type { ListColumn, ListLoadError, ListQueryState, ListSource } from './types';
+
+/** Filter and search wait this long after the last change before they reach the server. */
+export const QUERY_DEBOUNCE_MS = 300;
+/** A total is reused across page turns of the same query for this long. */
+export const TOTAL_REUSE_MS = 30_000;
+
+export interface ListData<Row, Q> {
+  rows: Row[];
+  total: number | null;
+  /** False until the first page arrived (or the list is not loading at all). */
+  loaded: boolean;
+  /** A load is running; with `loaded`, it is a refetch over the rows shown. */
+  loading: boolean;
+  error: ListLoadError | null;
+  /** The server query of the rows shown, as sent. Null for a static source. */
+  query: Q | null;
+  /** The list state the rows shown were loaded for (sort, page, …); null before the first page. */
+  shownState: ListQueryState | null;
+  /** The list state of the request `error` answers; null without an error. */
+  errorState: ListQueryState | null;
+  retry(): void;
+}
+
+const LOAD_ERROR_KINDS = new Set<ListLoadError['kind']>(['forbidden', 'timeout', 'invalid', 'network']);
+
+function toLoadError(err: unknown): ListLoadError {
+  if (typeof err === 'object' && err !== null) {
+    const { kind, message, refused } = err as { kind?: unknown; message?: unknown; refused?: unknown };
+    if (typeof kind === 'string' && LOAD_ERROR_KINDS.has(kind as ListLoadError['kind'])) {
+      return {
+        kind: kind as ListLoadError['kind'],
+        message: typeof message === 'string' ? message : '',
+        ...(refused === 'sort' ? { refused: 'sort' as const } : {}),
+      };
+    }
+  }
+  // Not a typed load error: a fault in the source itself, so keep a trace of it.
+  console.error('[list] the list source rejected with an unexpected error', err);
+  return { kind: 'network', message: err instanceof Error ? err.message : '' };
+}
+
+function isAbort(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError';
+}
+
+/**
+ * `state` as the server should see it: a change to filter or search waits
+ * until they have been still for `QUERY_DEBOUNCE_MS` (and holds every other
+ * change with it, so a page reset does not fetch the old search); anything
+ * else applies at once. Before the list is live (and in the render where it
+ * goes live) nothing is held, so the state adopted from the URL loads at once.
+ */
+function useSettledState(state: ListQueryState, live: boolean): ListQueryState {
+  const settledRef = useRef(state);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const wasLive = useRef(false);
+  const [, bump] = useReducer((n: number) => n + 1, 0);
+
+  const textOf = (s: ListQueryState) => JSON.stringify([s.filter, s.search]);
+  if (!live || !wasLive.current || textOf(state) === textOf(settledRef.current)) settledRef.current = state;
+  const pending = textOf(state) !== textOf(settledRef.current);
+  const key = JSON.stringify(state);
+
+  useEffect(() => {
+    wasLive.current = live;
+  }, [live]);
+
+  useEffect(() => {
+    if (!pending) return undefined;
+    const timer = setTimeout(() => {
+      settledRef.current = stateRef.current;
+      bump();
+    }, QUERY_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [pending, key]);
+
+  return settledRef.current;
+}
+
+function compareValues(a: string | number | null, b: string | number | null): number {
+  if (a === b) return 0;
+  if (a === null) return 1; // blanks last
+  if (b === null) return -1;
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+}
+
+/**
+ * Loads the list's page. A server source gets one request at a time (a new
+ * query aborts the old one), filter and search debounced, and the last total
+ * reused for `TOTAL_REUSE_MS` across page turns of the same query. A static
+ * source is sorted by the column's `exportValue` and sliced in the browser.
+ */
+export function useListData<Row, Q>({
+  source,
+  state,
+  columns,
+  scopeKey,
+  enabled,
+}: {
+  source: ListSource<Row, Q>;
+  state: ListQueryState;
+  columns: readonly ListColumn<Row>[];
+  /** Organization scope; a change reloads. */
+  scopeKey: string;
+  enabled: boolean;
+}): ListData<Row, Q> {
+  const settled = useSettledState(state, enabled);
+  const [reloadToken, setReloadToken] = useState(0);
+  const [result, setResult] = useState<{
+    rows: Row[];
+    total: number | null;
+    query: Q | null;
+    state: ListQueryState;
+    scopeKey: string;
+  } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failure, setFailure] = useState<{ error: ListLoadError; state: ListQueryState } | null>(null);
+  const error = failure?.error ?? null;
+  const totalCache = useRef<{ key: string; total: number; at: number } | null>(null);
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
+
+  const server = source.kind === 'server' ? source : null;
+  // Keyed on the query the source builds, so a preset change reloads too.
+  const queryKey = server ? JSON.stringify(server.toServerQuery({ ...settled, includeTotal: true })) : '';
+  const totalKey = server
+    ? JSON.stringify([scopeKey, server.toServerQuery({ ...settled, page: 1, sort: null, includeTotal: true })])
+    : '';
+
+  useEffect(() => {
+    const current = sourceRef.current;
+    if (!enabled || current.kind !== 'server') return undefined;
+    const cached = totalCache.current;
+    const reuse = cached !== null && cached.key === totalKey && Date.now() - cached.at < TOTAL_REUSE_MS;
+    const query = current.toServerQuery({ ...settled, includeTotal: !reuse });
+    const controller = new AbortController();
+    setLoading(true);
+    setFailure(null);
+    current.load(query, controller.signal).then(
+      (page) => {
+        if (controller.signal.aborted) return;
+        let total = page.total;
+        if (total === null && reuse) total = cached.total;
+        else if (total !== null) totalCache.current = { key: totalKey, total, at: Date.now() };
+        setResult({ rows: page.rows, total, query, state: settled, scopeKey });
+        setFailure(null);
+        setLoading(false);
+      },
+      (err: unknown) => {
+        if (controller.signal.aborted || isAbort(err)) return;
+        setFailure({ error: toLoadError(err), state: settled });
+        setLoading(false);
+      },
+    );
+    return () => controller.abort();
+    // `settled` and `source` are left out on purpose: `queryKey` covers the part of
+    // `settled` the server sees, and the source object may be rebuilt every render.
+  }, [enabled, queryKey, totalKey, scopeKey, reloadToken]);
+
+  const staticRows = source.kind === 'static' ? source.rows : null;
+  const warned = useRef(false);
+  useEffect(() => {
+    if (!staticRows || warned.current || staticRows.length <= state.pageSize) return;
+    warned.current = true;
+    if (import.meta.env.DEV) {
+      console.warn(
+        `[list] a static source holds ${staticRows.length} rows, more than one page (${state.pageSize}); give the list a server source so it sorts and pages on the server.`,
+      );
+    }
+  }, [staticRows, state.pageSize]);
+
+  const staticPage = useMemo(() => {
+    if (!staticRows) return null;
+    let rows = staticRows;
+    const sortColumn = state.sort ? columns.find((c) => c.sortKey === state.sort?.key && c.exportValue) : undefined;
+    if (state.sort && sortColumn?.exportValue) {
+      const value = sortColumn.exportValue;
+      const sign = state.sort.dir === 'asc' ? 1 : -1;
+      rows = [...rows].sort((a, b) => {
+        const va = value(a);
+        const vb = value(b);
+        // Blanks stay last in both directions.
+        if (va === null || vb === null) return compareValues(va, vb);
+        return sign * compareValues(va, vb);
+      });
+    }
+    const start = (state.page - 1) * state.pageSize;
+    return { rows: rows.slice(start, start + state.pageSize), total: staticRows.length };
+  }, [columns, staticRows, state.page, state.pageSize, state.sort]);
+
+  const retry = () => {
+    // A static source is loaded by its page, so the page retries.
+    if (sourceRef.current.kind === 'static') {
+      sourceRef.current.onRetry?.();
+      return;
+    }
+    // A retry is also how a page refreshes after a change, so it counts again.
+    totalCache.current = null;
+    setReloadToken((n) => n + 1);
+  };
+
+  if (staticPage && source.kind === 'static') {
+    const staticLoading = source.loading === true;
+    const staticError = source.error ?? null;
+    return {
+      rows: staticPage.rows,
+      total: staticPage.total,
+      // The first fetch has not answered yet: the loading state, not "empty".
+      loaded: !(staticLoading && source.rows.length === 0),
+      loading: staticLoading,
+      error: staticError,
+      query: null,
+      shownState: state,
+      errorState: staticError ? state : null,
+      retry,
+    };
+  }
+  // Rows of another organization scope are never shown as this one's.
+  const current = result !== null && result.scopeKey === scopeKey ? result : null;
+  return {
+    rows: current?.rows ?? [],
+    total: current?.total ?? null,
+    loaded: current !== null,
+    loading: enabled && loading,
+    error,
+    query: current?.query ?? null,
+    shownState: current?.state ?? null,
+    errorState: failure?.state ?? null,
+    retry,
+  };
+}

@@ -1,3 +1,4 @@
+import { neverAutoPrepare } from '../../db/autoPrepare';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { and, eq, inArray, sql, asc, desc, type SQL, type Column } from 'drizzle-orm';
@@ -356,9 +357,13 @@ listRoutes.get(
     // `deviceScope` already carries ?orgId= and the site restriction. System
     // scope can read every tenant's devices and keeps the whole catalog,
     // narrowed only by an explicit ?orgId=.
-    const catalogPage = auth.scope === 'system'
-      ? await loadSystemCatalogPage({ deviceScope, orgId: query.orgId, severity: query.severity, sourcePredicate, osPredicate, sortBy: query.sortBy, orderByClause, limit, offset })
-      : await loadScopedCatalogPage({ deviceScope, severity: query.severity, source: query.source, osPredicate, sortBy: query.sortBy, orderByClause, limit, offset });
+    //
+    // #13913: never automatically prepared. These statements bind the caller's
+    // whole org list as one `ANY($n::uuid[])`, so a one-org caller and a large
+    // MSP share SQL text, and a generic plan cannot fit both.
+    const catalogPage = await neverAutoPrepare(() => auth.scope === 'system'
+      ? loadSystemCatalogPage({ deviceScope, orgId: query.orgId, severity: query.severity, sourcePredicate, osPredicate, sortBy: query.sortBy, orderByClause, limit, offset })
+      : loadScopedCatalogPage({ deviceScope, severity: query.severity, source: query.source, osPredicate, sortBy: query.sortBy, orderByClause, limit, offset }));
     const { patchList, counts, total } = catalogPage;
 
     // Resolve approval statuses (optionally ring-scoped). Approvals are

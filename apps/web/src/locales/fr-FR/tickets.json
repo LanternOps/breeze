@@ -1,4 +1,30 @@
 {
+  "requesterPicker": {
+    "contacts": "Contacts de l’organisation",
+    "saveContact": "Enregistrer le demandeur comme contact de l’organisation",
+    "saveContactHint": "Une adresse e-mail est requise. Aucun compte de portail ni aucune invitation ne sont créés. Si le contact est lié à un compte de portail existant, ce compte peut voir ce ticket.",
+    "limitHint": "Jusqu’à 100 contacts de l’organisation sont affichés. Pour un autre contact, saisissez son nom et son e-mail manuellement.",
+    "notLinked": "Ticket enregistré, mais le demandeur n’a pas pu être associé à un contact accessible unique. Sélectionnez explicitement le contact si nécessaire."
+  },
+  "ticketReply": {
+    "osAccount": "Compte système",
+    "closeLive": "Quitter le direct et fermer « Réponse au ticket » ?",
+    "live": "En direct",
+    "notifyHolder": "Cette personne sera avertie.",
+    "stillLive": "Vous êtes toujours en direct sur <ticket/>.",
+    "otherTicket": "un autre ticket",
+    "leaveThere": "Quitter le direct sur ce ticket",
+    "newTicket": "le nouveau ticket",
+    "closed": "Ce ticket est fermé.",
+    "merged": "Ce ticket a été fusionné avec un autre.",
+    "continued": "La conversation s’est poursuivie dans un autre ticket.",
+    "noPermission": "Vous n’avez plus accès à ce ticket.",
+    "putAway": "Masquer",
+    "loadFailed": "Impossible de charger ce ticket.",
+    "viaAssist": "depuis Breeze Assist",
+    "open": "Ouvrir le ticket",
+    "attachAgain": "L’envoi de certains fichiers est incomplet. Joignez-les à nouveau avant d’envoyer votre réponse."
+  },
   "source": {
     "portal": "Depuis le portail",
     "email": "Par e-mail",
@@ -44,6 +70,12 @@
     "button": "Réponse préfabriquée"
   },
   "deviceTicketsTab": {
+    "earlierChats": {
+      "title": "Chats précédents",
+      "empty": "Aucun chat précédent.",
+      "readOnly": "Les chats précédents sont en lecture seule. Sélectionnez « Démarrer le chat » pour lancer une nouvelle conversation.",
+      "ended": "Terminé"
+    },
     "loading": "Chargement des tickets...",
     "loadFailed": "Les tickets n’ont pas été chargés.",
     "empty": "Pas de contraventions pour cet appareil.",
@@ -63,6 +95,10 @@
     }
   },
   "ticketQueueList": {
+    "unreadReplies_one": "{{count}} réponse non lue",
+    "unreadReplies_other": "{{count}} réponses non lues",
+    "emptyUnreadReplies": "Aucun ticket ne contient de réponse non lue.",
+    "clearUnreadReplies": "Afficher tous les tickets",
     "empty": "Match sans tickets.",
     "clearFilters": "Effacer les filtres",
     "ariaLabel": "File d’attente pour les tickets",
@@ -133,6 +169,13 @@
     }
   },
   "ticketComposer": {
+    "replyVia": {
+      "assist": "Répondre à {{name}} · via Breeze Assist",
+      "email": "Répondre à {{name}} · par e-mail"
+    },
+    "pendingSend": "Envoi en cours…",
+    "failedSend": "Échec de l’envoi : {{error}}",
+    "dismissSend": "Fermer",
     "reply": "Réponse",
     "internalNote": "Note interne",
     "internalBanner": "Interne : non visible pour le demandeur",
@@ -166,11 +209,18 @@
     },
     "modeLabel": "Visibilité du commentaire",
     "recipient": {
-      "emails": "Envoyé par e-mail à {{recipient}}",
       "none": "Aucune adresse e-mail du demandeur enregistrée. La réponse est enregistrée dans le ticket, sans envoi d'e-mail."
     }
   },
   "ticketFeed": {
+    "channel": {
+      "assist": "Breeze Assist",
+      "email": "E-mail",
+      "portal": "Portail"
+    },
+    "startedRequest": "{{name}} a ouvert cette demande",
+    "startedRequestUnnamed": "Un technicien a ouvert cette demande",
+    "showEarlier": "Afficher les messages précédents",
     "aiReplyBadge": "Assistant IA",
     "aiReplyApprovedBy": "approuvé par {{name}}",
     "empty": "Pas encore d’activité.",
@@ -351,6 +401,8 @@
     "selectPlaceholder": "Sélectionner..."
   },
   "ticketsPage": {
+    "unreadReplies": "Réponses non lues",
+    "waitingForTechnician": "En attente d’un technicien",
     "title": "Tickets",
     "createTicket": "Créer un ticket",
     "reviewQueue": "File d’attente pour les révisions",
@@ -747,9 +799,18 @@
       "open": "Ouvrir {{number}}"
     },
     "assistLive": {
+      "keepOpen": "Garder la réponse ouverte",
+      "held": "{{name}} est en direct",
+      "takeOver": "Prendre le relais en direct",
+      "confirmTakeOver": "Prendre le relais de {{name}} en direct ?",
+      "elsewhere": "Vous êtes en direct sur {{number}}.",
+      "elsewhereLink": "Vous êtes en direct sur",
+      "elsewhereUnknown": "Vous êtes en direct sur un autre ticket.",
+      "switchHere": "Quitter ce ticket et rejoindre le direct ici",
+      "continueHere": "Continuer en direct ici",
       "join": "Rejoindre en direct",
       "joining": "Connexion…",
-      "leave": "Quitter",
+      "leave": "Quitter le direct",
       "status": "Vous êtes en direct avec {{name}}. Vos réponses publiques s'affichent immédiatement dans Assist.",
       "statusUnnamed": "Vous êtes en direct. Vos réponses publiques s'affichent immédiatement dans Assist.",
       "internalNote": "Les notes internes restent internes.",
@@ -770,6 +831,10 @@
         "unavailable": "Vous n'êtes plus en direct : la présence en direct n'est pas disponible pour le moment. Reconnectez-vous dans un instant.",
         "connection": "Vous n'êtes plus en direct : la connexion à Breeze a été perdue. Reconnectez-vous une fois qu'elle est rétablie.",
         "away": "Vous n'êtes plus en direct, car cet onglet est resté en arrière-plan pendant un moment.",
+        "presence_moved": "Vous avez continué en direct sur un autre appareil.",
+        "scope_changed": "Vous n’êtes plus en direct, car vous avez changé d’organisation.",
+        "ticket_merged": "Vous n’êtes plus en direct, car ce ticket a été fusionné avec un autre.",
+        "ticket_continued": "Vous n’êtes plus en direct, car la conversation a été déplacée vers un autre ticket.",
         "presence_taken": "{{name}} a rejoint la demande en direct. Vous n'êtes plus en direct."
       }
     }

@@ -81,7 +81,7 @@ Below the fields, live **CPU**, **memory**, and **disk** metrics are retrieved f
 
 The Systems tab's **Active Issues** list is not alerts alone. It also rolls up your fleet's open [Fleet Hygiene findings](/features/fleet-hygiene/) -- the same VSS, Universal Print, Intel ME, and SCEP checks the AI assistant's fleet-findings tool reports -- as one summary row per organization, appended below the alert rows: **"N open findings"** with the org name underneath.
 
-A findings row is display-only for now: there's no severity dot (a small "Finding" tag instead) and no swipe-to-acknowledge or tap-through to a findings detail screen -- act on a finding from the AI chat or the web dashboard's Fleet Hygiene page. Findings still count toward the top-of-screen issue total and the "N issues across M organizations" summary, so an org with open findings but no active alerts still shows up there.
+A findings row is display-only for now: there's no severity dot (a small "Finding" tag instead) and no swipe-to-acknowledge or tap-through to a findings detail screen -- act on a finding from Breeze AI or the web dashboard's Fleet Hygiene page. Findings still count toward the top-of-screen issue total and the "N issues across M organizations" summary, so an org with open findings but no active alerts still shows up there.
 
 <Aside type="note">
   The findings counts endpoint (`GET /fleet/findings/counts`) doesn't exist on servers older than v0.111.0. Against an older server the findings row is silently omitted rather than shown as an error -- everything else on the Systems tab (alerts, devices, orgs) still loads normally.
@@ -109,6 +109,8 @@ Both actions publish events (`alert.acknowledged`, `alert.resolved`) through the
 
 The **Tickets** tab puts the service desk queue in a technician's pocket. The list filters by **Open / Closed** and **Mine / All**, so you can jump straight to what is assigned to you.
 
+Tap **Unread replies** to find tickets with reply notifications you haven't read, or **Waiting for technician** for open tickets where the requester or another participant wrote the latest public message. Tap the selected filter again to clear it. A dot marks tickets with unread replies. Opening a ticket marks its reply notifications as read.
+
 Tapping a ticket opens the detail view, which shows the full activity stream -- comments alongside status changes, assignment changes, and logged time. From there a technician can:
 
 - Post a **public** comment that the requester sees.
@@ -120,6 +122,19 @@ Tapping a ticket opens the detail view, which shows the full activity stream -- 
 Time tracking keeps working without a signal: a timer started offline is held on the phone and submitted with its real start and end times once you reconnect, rather than being stamped with the time the phone came back.
 
 The app can also suggest time entries from remote sessions you have just finished -- a partner setting that is off by default, and the one place that feature appears. See [Suggested time entries](/features/ticketing/#suggested-time-entries).
+
+#### Start chat from a device
+
+1. Open the device and tap **Start chat**.
+2. Choose the **OS account** you want to reach. Accounts that used Breeze Assist on this device in the last 30 days are eligible. If there's only one, it's selected for you.
+3. Write your message (up to 10,000 characters). The first nonblank line fills in the subject, which you can edit up to 120 characters.
+4. Tap **Send and join**. Breeze creates a request, assigns the ticket to you and opens it in **Reply** mode. The phone tries to join live.
+
+#### Go live on a Breeze Assist ticket
+
+Tap **Join live** on an open request. The thread refreshes every 3 seconds. You can be live on one ticket at a time across the console and your phone. Use **Continue live here** to move your session to the phone or switch tickets. If someone else is live, tap **Take over live** and confirm. The other technician leaves live.
+
+Tap **Leave live** to finish. Closing the ticket screen or sending the app to the background also ends live. If another screen covers the ticket for 25 seconds, the phone leaves live.
 
 ### Arrival suggestions
 
@@ -227,14 +242,17 @@ The notification service exposes listeners for:
 
 ### Ticket Notifications
 
-Technicians receive two categories of ticket push on iOS:
+Technicians can receive three categories of ticket push.
 
 | Category | Sent when | Governed by |
 |----------|-----------|-------------|
 | **Assigned to me** | A ticket is assigned to you by someone else (self-assignment never pushes) | `assignedEnabled` |
+| **A person replies** | You receive a [reply notification](/features/ticketing/#reply-notifications) on phone app 1.0.8 or later | `repliesEnabled` |
 | **SLA breach** | A ticket misses its response or resolution SLA | `slaScope` |
 
-Tapping either notification opens that ticket's detail screen, from a cold start as well as from the background.
+Tapping a notification opens that ticket's detail screen, from a cold start as well as from the background. A reply notification takes you to the message without joining live. If the composer is empty, it switches to **Reply**. An unsent **Internal note** stays internal.
+
+On a phone registered for push, open **Settings** and use **A person replies** to turn reply pushes on or off. It's on by default. Turning it off leaves your console bell notifications in place.
 
 Notification bodies are lock-screen safe: they carry the ticket number and the customer organization only, never the ticket subject. The subject loads after you unlock and the app authenticates.
 
@@ -263,11 +281,12 @@ Ticket push categories are a **per-user** preference (they follow you across eve
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/users/me/ticket-push-preferences` | Read the caller's ticket push preferences. Returns defaults when nothing has been saved |
-| PATCH | `/users/me/ticket-push-preferences` | Update one or both settings |
+| PATCH | `/users/me/ticket-push-preferences` | Update one or more settings |
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `assignedEnabled` | `boolean` | `true` | Push when a ticket is assigned to you |
+| `repliesEnabled` | `boolean` | `true` | Push when a person replies to a ticket |
 | `slaScope` | `"off" \| "owned" \| "any"` | `"owned"` | `off` = no SLA pushes; `owned` = tickets assigned to you; `any` = every ticket in your MSP you have access to |
 
 Both endpoints act on the authenticated caller only -- there is no way to read or write another user's preferences, and a `userId` in the request body is rejected.

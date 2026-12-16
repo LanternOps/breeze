@@ -62,10 +62,12 @@ A **partial snapshot**, where some data could not be read, is shown with a note 
 
 ## Fleet filters
 
-Two fields are available in the device filter bar, saved filters and dynamic groups:
+Two fields are available in the device filter bar:
 
 - **Hosts workloads**: yes or no.
 - **Workload runtimes**: contains a runtime, for example Docker.
+
+To keep a filter built on them, open the **Groups** menu on the Devices list and select **Save as group** to save it as a dynamic device group (see [Saving a filter as a group](/features/device-groups/#saving-a-filter-as-a-group)).
 
 <Aside type="caution" title="Not usable for script targeting">
   These values are reported by the agent, so they are not trusted for targeting. Filters and groups built on them are refused when selecting devices to run scripts or other commands on.

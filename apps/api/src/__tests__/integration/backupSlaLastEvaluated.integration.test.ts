@@ -49,7 +49,7 @@ vi.mock('../../middleware/auth', async (importOriginal) => ({
 
 import { getTestDb } from './setup';
 import { withSystemDbAccessContext } from '../../db';
-import { backupConfigs, backupJobs, backupSlaConfigs } from '../../db/schema';
+import { backupConfigs, backupJobs, backupSeedSeries, backupSlaConfigs, backupSlaEvents } from '../../db/schema';
 import { backupRoutes } from '../../routes/backup';
 import { checkCompliance } from '../../jobs/backupSlaWorker';
 import { createDevice, createIntegrationTestClient, type IntegrationTestClient } from './db-utils';
@@ -136,6 +136,23 @@ describe('backup SLA last_evaluated_at (#13573)', () => {
       compliantConfigs: 0,
       compliancePercent: null,
     });
+  });
+
+  it('an open first seed holds the RPO notification while the dashboard still reports 0% compliance', async () => {
+    const tdb = getTestDb();
+    const deviceId = neverBackedUpDevice;
+    const slaConfigId = await seedSlaConfig(orgId, [deviceId]);
+    const [config] = await tdb.select({ id: backupConfigs.id }).from(backupConfigs)
+      .where(eq(backupConfigs.orgId, orgId)).limit(1);
+    await tdb.insert(backupSeedSeries).values({
+      orgId, deviceId, configId: config!.id, phase: 'inventorying', storageIdentity: 'example',
+      layoutFingerprint: 'a'.repeat(64), filterFingerprint: 'b'.repeat(64),
+    });
+    await runPass();
+    await runPass();
+    const events = await tdb.select().from(backupSlaEvents).where(eq(backupSlaEvents.slaConfigId, slaConfigId));
+    expect(events).toMatchObject([{ deviceId, eventType: 'rpo_breach', notificationHeld: true, resolvedAt: null }]);
+    expect(await dashboard()).toMatchObject({ measuredConfigs: 1, compliantConfigs: 0, compliancePercent: 0 });
   });
 
   it('an evaluated config with no breach reads 100%', async () => {

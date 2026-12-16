@@ -174,6 +174,9 @@ const ipEntrySchema = z.object({
 // and negatives fail .min(0), so bad input is caught either way.
 const uint64Counter = z.number().min(0).refine(Number.isInteger, 'expected integer');
 
+// The largest epoch-ms a JS Date can hold; past it toISOString throws.
+const MAX_DATE_MS = 8_640_000_000_000_000;
+
 const agentHealthStateSchema = z.enum(['healthy', 'warning', 'error', 'unknown']);
 const agentHealthComponentSchema = z.object({
   state: agentHealthStateSchema,
@@ -336,6 +339,8 @@ export const heartbeatSchema = z.object({
   // number / absent contract; an explicit null differs: it clears the stored
   // value instead of keeping it (hypervCheckpointProtocolColumnWrite).
   backupHypervCheckpointProtocolVersion: z.number().int().nullable().optional().catch(undefined),
+  backupSeedProtocolVersion: z.number().int().nullable().optional().catch(undefined),
+  backupManifestProtocolVersion: z.number().int().nullable().optional().catch(undefined),
   // partialRecord: zod 4's z.record with enum keys requires every key, and the
   // agent leaves out components that are not installed.
   rollbackComponentVersions: z.partialRecord(
@@ -396,10 +401,18 @@ export const heartbeatSchema = z.object({
     // the heartbeat or drop the schedule it rides on.
     lastUserAction: z.object({
       action: z.enum(['postponed', 'restart_now']),
-      atUnixMs: z.number().int().nonnegative(),
+      atUnixMs: z.number().int().nonnegative().max(MAX_DATE_MS),
       renderer: z.enum(['assist', 'native', 'headless']),
     }).optional().catch(undefined),
   }).nullish().catch(undefined),
+  // #12833 — a pending restart the agent's restore did not perform. Re-sent on
+  // every beat for 24 h; an audit INPUT deduped per atUnixMs
+  // (services/rebootUserActionAudit.ts), never a stored column.
+  rebootDropped: z.object({
+    reason: z.enum(['expired', 'audit_log_disabled']),
+    scheduledAt: z.string().datetime({ offset: true }),
+    atUnixMs: z.number().int().nonnegative().max(MAX_DATE_MS),
+  }).optional().catch(undefined),
   lastUser: z.string().max(255).optional().catch(undefined),
   uptime: z.number().int().min(0).optional().catch(undefined),
   deviceRole: z.enum(DEVICE_ROLES).optional().catch(undefined),
@@ -610,6 +623,12 @@ export const heartbeatSchema = z.object({
     observedAt: z.string().datetime({ offset: true }),
     errorCode: z.string().min(1).max(128).regex(/^[a-z0-9_]+$/).optional().catch(undefined),
   }).optional().catch(undefined),
+  // #12321 — the agent's BitLocker restart events, at most 20 per beat. Each
+  // item is validated on its own by services/restartBitLockerEvents.ts, so a
+  // malformed event with a readable id is acknowledged with a rejection
+  // receipt instead of blocking the agent's queue. A malformed array drops
+  // this field alone; the agent resends.
+  restartBitLockerEvents: z.array(z.unknown()).max(20).optional().catch(undefined),
   // Migration-banner Task 2 — self-reported install edition + whether the
   // agent believes it needs to migrate hosted↔self-host. Since #4072 this is
   // NOT merely informational: a reported edition is the capability signal

@@ -32,7 +32,8 @@ const KEY_ALLOWED: Record<string, string> = {
 
 /** Insert lanes that take a caller's payload and apply the fence: path -> insert count. */
 const FENCED_INSERTS: Record<string, number> = {
-  // queueCommand (fenced) and insertPreparedCommand (fenced in the executeCommand precheck).
+  // queueCommand and insertPreparedCommand each call the fence themselves; the
+  // executeCommand precheck also refuses it first, with a clean result.
   'apps/api/src/services/commandQueue.ts': 2,
   // insertQueuedCommandInTransaction (fenced).
   'apps/api/src/services/commandQueueInsert.ts': 1,
@@ -40,6 +41,18 @@ const FENCED_INSERTS: Record<string, number> = {
   // earlier command's payload and is fenced before its raw insert.
   'apps/api/src/routes/agents/helpers.ts': 2,
 };
+
+/**
+ * The functions that write a caller's payload, each of which must call the
+ * fence in its own body — not merely somewhere in its file, where another
+ * check that happens to run first would hide its removal (#13063 review).
+ */
+const FENCED_FUNCTIONS: Array<{ file: string; fn: string }> = [
+  { file: 'apps/api/src/services/commandQueue.ts', fn: 'queueCommand' },
+  { file: 'apps/api/src/services/commandQueue.ts', fn: 'insertPreparedCommand' },
+  { file: 'apps/api/src/services/commandQueueInsert.ts', fn: 'insertQueuedCommandInTransaction' },
+  { file: 'apps/api/src/services/dispatchDeviceCommand.ts', fn: 'prepareDeviceCommand' },
+];
 
 /** Insert sites whose payload the server builds itself: path -> insert count. */
 const FIXED_PAYLOAD_INSERTS: Record<string, number> = {
@@ -52,6 +65,7 @@ const FIXED_PAYLOAD_INSERTS: Record<string, number> = {
   'apps/api/src/services/tenantOffboarding.ts': 1, // self_uninstall with { removeConfig: true }
   'apps/api/src/services/wakeOnLan.ts': 1, // wake_on_lan relay payload built from device MACs
   'apps/api/scripts/recover-stuck-agents.ts': 1, // operator recovery command with a fixed marker payload
+  'apps/api/scripts/device-list-query-benchmark.ts': 1, // synthetic install_patches history for the benchmark's own seeded devices; fixed payload
 };
 
 // Case-insensitive, like the fence itself (#13063 review).
@@ -110,6 +124,19 @@ describe('contract: suspendBitLocker is server-only (#12321)', () => {
       'a new device_commands insert must refuse suspendBitLocker (services/restartSuspendFence.ts) or build its '
         + 'payload server-side; review it, then list it here with its insert count',
     ).toEqual(expected);
+  });
+
+  it('every fenced function calls the fence in its own body', () => {
+    const missing = FENCED_FUNCTIONS.filter(({ file, fn }) => {
+      const text = files.find((f) => f.rel === file)?.text ?? '';
+      const start = text.search(new RegExp(`\\bfunction ${fn}\\(`));
+      if (start < 0) return true;
+      // Top-level functions here end at the first closing brace in column 0.
+      const end = text.indexOf('\n}\n', start);
+      const body = text.slice(start, end < 0 ? undefined : end);
+      return !/\b(?:assertNoRestartSuspendKey|payloadCarriesRestartSuspendKey)\(/.test(body);
+    }).map(({ file, fn }) => `${file}: ${fn}`);
+    expect(missing, 'a payload-writing function lost its own call to the suspendBitLocker fence').toEqual([]);
   });
 
   it('the fenced lanes still apply the fence', () => {

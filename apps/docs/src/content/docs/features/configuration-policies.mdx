@@ -455,9 +455,20 @@ A policy can reach a device and still not decide a feature there: a policy assig
 
 - **Outranked on N devices:** the open feature shows how many of the devices this policy reaches get that feature from another policy. The same count follows the feature's state in the feature list on the left, for example **Set here · Outranked on 3 devices**.
 - **Nothing shown:** no other policy wins the feature on any device this policy reaches, or the count could not be read. The page never shows "outranked on 0 devices" for a count it does not have.
+- **Applies as a restriction on N devices:** a Remote Access or Containment policy assigned to a group that matches on details the device reports, or a Peripheral Control policy assigned to a group the device is a member of but does not run in (it waits for admission, was dismissed, or the group is skipped as an execution target), only makes the device stricter there. Those devices are counted here, not as outranked. For Peripheral Control the line also says how many of them are not admitted yet: the policy applies to them in full once they are (see [Peripheral Control](/features/peripheral-control/#device-groups-that-need-review)).
 - **Too many devices to count:** on a very large fleet the page does not guess a number. Open a device's **Configuration** tab to see which policy won each feature there and why (see [Viewing effective configuration](#viewing-effective-configuration)).
 
 The count covers only devices you can see, and it counts a feature this policy inherits from its [parent](#parent-policies) as well as its own. It includes other policies you cannot open, such as one managed by your MSP, without naming them. An inactive policy is counted as if it were active, so you can see what activating it would change.
+
+### Policies on reviewed device groups
+
+A policy feature that runs something (automations, scripts and the other execution-gated features) assigned to a [reviewed device group](/features/device-groups/#reviewed-groups) applies to the group's admitted devices. For the group's other members, the broader assignment (site, organization or partner) decides.
+
+A scheduled policy automation on a reviewed group records how many of the group's devices were not admitted. When none is admitted, the slot is recorded as skipped with reason `no_admitted_members`: the policy runs on a reviewed device group and no device of it is admitted yet; admit devices from the group's review list.
+
+A software policy assigned to a reviewed group installs and removes software only on the group's admitted devices. The devices it applies to (the compliance check and its **Applies to** count) and each device's winning software policy are both decided over the groups the device runs in, so they agree. The same winner decides PAM elevation rules that come from a software policy. A configuration-policy maintenance window assigned to a reviewed group applies to its admitted devices in the same way. A member that is waiting or dismissed takes its software policy and maintenance window from the next assignment that applies to it: another group it runs in, or its site, organization or partner. If that policy is enforced with automatic install or uninstall, it acts on the device; admit the devices a group policy should govern.
+
+Patch policies are protective: a group assignment reaches every stored member and, for a reviewed group, its admitted devices too. A device's winning patch policy is decided over the same groups. Scheduled security scans, peripheral control and the Wake-on-LAN status list also keep covering every stored member of a group.
 
 ## Per-device compliance status
 
@@ -565,7 +576,7 @@ All paths are relative to `/api/v1`.
 | POST | `/configuration-policies/:id/assignments/apply` | Staged Apply: `add`, `update` (priority and filters) and `remove` in one all-or-nothing change, each list capped at 200. `dryRun: true` writes nothing and returns `{ dryRun: true, delta: { added, removed, partial? } }`. A changed or colliding row answers `409 { error: "assignment_conflict", message, entry }` and nothing is applied. |
 | GET | `/configuration-policies/:id/reach` | Device counts for one policy: `{ direct, throughChildren, organizations, partial? }`, counting only devices the caller can see. `partial: true` means each number is a lower bound. |
 | GET | `/configuration-policies/reach?ids=…` | The same counts for up to 100 policies: `{ data: { [policyId]: reach } }`. Policies the caller cannot read are absent. |
-| GET | `/configuration-policies/:id/precedence` | Where another policy wins each feature: `{ capped: false, features: { [featureType]: { reached, outranked } } }`, counting only devices the caller can see, or `{ capped: true }` with no numbers when there are too many devices to count. A feature absent from `features` has no count. |
+| GET | `/configuration-policies/:id/precedence` | Where another policy wins each feature: `{ capped: false, features: { [featureType]: { reached, outranked } } }`, counting only devices the caller can see, or `{ capped: true }` with no numbers when there are too many devices to count. A feature absent from `features` has no count. `remote_access`, `containment` and `peripheral_control` also carry `restricting` and `restrictingGroups`; `peripheral_control` carries `awaitingAdmission`. |
 | DELETE | `/configuration-policies/:id/assignments/:aid` | Unassign |
 | GET | `/configuration-policies/effective/:deviceId` | Resolve effective config for a device |
 | POST | `/configuration-policies/effective/:deviceId/diff` | Preview change diff |

@@ -179,6 +179,7 @@
   "requests.form.cancel": "Cancel",
   "requests.thread.back": "All requests",
   "requests.thread.sent": "You sent this request · {time} · {number}",
+  "requests.thread.startedBy": "{name} started this request · {time} · {number}",
   "requests.thread.staff": "{name} · {partnerName} · {time}",
   "requests.thread.staffGeneric": "{name} · {time}",
   "requests.thread.staffUnnamed": "Your IT team",

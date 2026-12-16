@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Wrench, X, XCircle } from 'lucide-react';
 import { cn, formatRelativeTime } from '@/lib/utils';
@@ -13,10 +13,14 @@ import {
   RUN_STATUS_CHIP_CLASSES, RUN_STATUS_LABEL_KEYS, STATUS_CHIP_CLASSES, STATUS_LABEL_KEYS,
 } from './findingLabels';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { FindingMembersList } from './FindingMembersList';
+import { clearFindingMembersHash } from './findingMembers';
 
 /** Evidence blobs are producer-authored JSON of unbounded shape; render them
  *  preformatted and capped rather than trying to pretty-print every variant. */
 const EVIDENCE_MAX_CHARS = 4000;
+
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 function formatEvidence(evidence: unknown): string {
   if (evidence == null) return '';
@@ -42,7 +46,11 @@ export default function FindingDrawer({
 }: FindingDrawerProps) {
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [finding, setFinding] = useState<FleetFindingDetail | null>(null);
+  // The details with the id they were read for: another finding's details (and
+  // its members list) never show under this id while this one loads, and the
+  // lifecycle buttons act on `findingId`.
+  const [loaded, setLoaded] = useState<{ forId: string; detail: FleetFindingDetail } | null>(null);
+  const finding = loaded?.forId === findingId ? loaded.detail : null;
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<FleetFindingLifecycleAction | null>(null);
@@ -65,11 +73,11 @@ export default function FindingDrawer({
     getFinding(findingId)
       .then((detail) => {
         if (cancelled) return;
-        setFinding(detail);
+        setLoaded({ forId: findingId, detail });
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setFinding(null);
+        setLoaded(null);
         setError(
           err instanceof Error && err.message
             ? err.message
@@ -82,6 +90,15 @@ export default function FindingDrawer({
 
     return () => { cancelled = true; };
   }, [findingId, stableT]);
+
+  // Another finding is another list: its members start on page one with the
+  // default order, whatever the previous finding's list left in the URL.
+  const shownFindingId = useRef(findingId);
+  useIsomorphicLayoutEffect(() => {
+    if (shownFindingId.current === findingId) return;
+    shownFindingId.current = findingId;
+    clearFindingMembersHash();
+  }, [findingId]);
 
   const drawerRef = useRef<HTMLElement | null>(null);
 
@@ -112,8 +129,11 @@ export default function FindingDrawer({
           ? await patchFinding(findingId, action)
           : await patchFinding(findingId, action, notes);
         if (!mounted.current) return;
-        // Merge onto the loaded detail so members/runs survive the transition.
-        setFinding((prev) => (prev ? { ...prev, ...updated } : prev));
+        // Merge onto the loaded detail so members/runs survive the transition;
+        // never onto another finding's, opened while the request ran.
+        setLoaded((prev) =>
+          prev && prev.forId === findingId ? { forId: findingId, detail: { ...prev.detail, ...updated } } : prev
+        );
         setShowDismiss(false);
         setDismissNotes('');
         onStatusChange?.(updated);
@@ -279,48 +299,7 @@ export default function FindingDrawer({
                 <h3 className="mb-2 text-sm font-semibold">
                   {t('longTail.fleet.FindingDrawer.membersHeading')}
                 </h3>
-                {finding.members.length === 0 ? (
-                  <p className="text-sm text-muted-foreground" data-testid="finding-members-empty">
-                    {t('longTail.fleet.FindingDrawer.membersEmpty')}
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto rounded-md border">
-                    <table className="w-full text-sm">
-                      <thead className="bg-muted/50 text-xs text-muted-foreground">
-                        <tr>
-                          <th className="p-2 text-left font-medium">
-                            {t('longTail.fleet.FindingDrawer.table.device')}
-                          </th>
-                          <th className="p-2 text-left font-medium">
-                            {t('longTail.fleet.FindingDrawer.table.source')}
-                          </th>
-                          <th className="p-2 text-left font-medium">
-                            {t('longTail.fleet.FindingDrawer.table.lastSeen')}
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y">
-                        {finding.members.map((m) => (
-                          <tr key={m.deviceId} data-testid={`finding-member-${m.deviceId}`}>
-                            <td className="p-2">
-                              <a
-                                href={`/devices/${m.deviceId}`}
-                                data-testid={`finding-member-link-${m.deviceId}`}
-                                className="text-primary hover:underline"
-                              >
-                                {m.displayName || m.hostname}
-                              </a>
-                            </td>
-                            <td className="p-2 text-muted-foreground">{m.sourceKind}</td>
-                            <td className="p-2 text-muted-foreground">
-                              {formatRelativeTime(new Date(m.lastSeenAt))}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                <FindingMembersList findingId={finding.id} orgId={finding.orgId} />
               </section>
 
               <section>

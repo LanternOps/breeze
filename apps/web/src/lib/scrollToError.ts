@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useEffect, useRef, type RefObject } from 'react';
 
 /**
@@ -19,11 +20,7 @@ export function scrollErrorIntoView(el: HTMLElement | null | undefined): void {
     }
     return;
   }
-  // jsdom (unit tests) doesn't implement scrollIntoView — guard so tests that
-  // don't stub it don't crash a passive effect.
-  if (typeof el.scrollIntoView === 'function') {
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }
+  scrollWithinNearest(el, { block: 'center', behavior: 'smooth' });
   if (el.getAttribute('tabindex') == null) {
     el.setAttribute('tabindex', '-1');
   }

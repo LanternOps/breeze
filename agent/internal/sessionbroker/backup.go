@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -306,6 +308,11 @@ type backupRun struct {
 	redispatches int
 	// admitted orders runs by when they were forwarded.
 	admitted uint64
+	// stoppedForRestart records that the agent sent this run backup_stop
+	// because it is about to restart the machine (StopBackupRunsForRestart,
+	// #13812). Its end is then reported as stopped by the agent, not as a plain
+	// cancel or a crash, and a queued run is not re-sent.
+	stoppedForRestart bool
 }
 
 // GetOrSpawnBackupHelper returns the existing backup helper session or spawns a new one.
@@ -951,19 +958,19 @@ func (b *Broker) forwardTrackedBackupRun(bh *backupHelper, session *Session, req
 		// before this goroutine resumed: the run never started, exactly as a
 		// queued run the death path finds (#12193). Same rules: re-send it
 		// within the bound, otherwise it never started.
-		if !bh.stopping && run.redispatches < maxBackupRunRedispatches {
+		if !bh.stopping && !run.stoppedForRestart && run.redispatches < maxBackupRunRedispatches {
 			run.state = backupRunRedispatching
 			bh.mu.Unlock()
 			go b.redispatchQueuedBackupRuns(session, []string{commandID})
 			return env, nil
 		}
 		delete(bh.activeRuns, commandID)
-		stopping := bh.stopping
+		stopping := bh.stopping || run.stoppedForRestart
 		bh.mu.Unlock()
 		return env, &backupRunTerminalError{msg: queuedRunLostFailure(session, stopping)}
 	case run.state == backupRunDoomed:
 		delete(bh.activeRuns, commandID)
-		stopping := bh.stopping
+		stopping := bh.stopping || run.stoppedForRestart
 		bh.mu.Unlock()
 		return env, &backupRunTerminalError{msg: executingRunEndedError(session, stopping)}
 	case started || run.started:
@@ -1127,6 +1134,136 @@ func (b *Broker) noteBackupRunResult(env *ipc.Envelope) {
 	}
 
 	bh.mu.Lock()
+	run := bh.activeRuns[result.CommandID]
+	stoppedForRestart := run != nil && run.stoppedForRestart
 	delete(bh.activeRuns, result.CommandID)
 	bh.mu.Unlock()
+
+	if stoppedForRestart && !result.Success {
+		recordRestartStop(env, result.Stderr)
+	}
+}
+
+// StopBackupRunsForRestart asks the backup helper to stop every run it is
+// tracking, with the job-targeted backup_stop (#13812): the agent is about to
+// restart the machine. It returns how many runs it marked (and, with a live
+// helper session, sent a stop), without waiting for them to drain; the caller
+// polls the idle signal (StopBackupHelperIfIdle) for that, bounded by the
+// helper's own drain.
+//
+// Each run is marked first, so its end is reported with the agent-restart text
+// (backupStoppedByAgentError) when it ends by the stop: the helper's own
+// "backup stopped…" result (recordRestartStop), or the helper's death when the
+// restart takes it down before it drained. A run that completes or fails for
+// another reason meanwhile keeps its own result.
+//
+// The marks are not withdrawn if the restart is then cancelled: the stop has
+// already ended those runs. A run dispatched after this call is not marked or
+// stopped; if it is still running when the bounded drain ends, the restart
+// ends it and it is reported through the helper's shutdown notice (#13804).
+func (b *Broker) StopBackupRunsForRestart() int {
+	b.mu.RLock()
+	bh := b.backup
+	b.mu.RUnlock()
+	if bh == nil {
+		return 0
+	}
+
+	bh.mu.Lock()
+	session := bh.session
+	ids := make([]string, 0, len(bh.activeRuns))
+	for id, run := range bh.activeRuns {
+		run.stoppedForRestart = true
+		ids = append(ids, id)
+	}
+	bh.mu.Unlock()
+	if len(ids) == 0 {
+		return 0
+	}
+	sort.Strings(ids)
+	if session == nil {
+		// The runs are already ending with their session; the marks decide how.
+		backupLog.Warn("backup runs to stop for a restart have no helper session", "runs", len(ids))
+		return len(ids)
+	}
+	for _, id := range ids {
+		backupLog.Info("stopping a backup run for a restart", "commandId", id)
+		go sendBackupStopForRestart(session, id)
+	}
+	return len(ids)
+}
+
+// sendBackupStopForRestart sends one job-targeted backup_stop. The helper
+// joins the run's unwind for up to BackupStopDrainTimeout before it replies.
+func sendBackupStopForRestart(session *Session, commandID string) {
+	payload, err := json.Marshal(struct {
+		JobID string `json:"jobId"`
+	}{JobID: commandID})
+	if err != nil {
+		backupLog.Warn("failed to marshal backup_stop for a restart", "commandId", commandID, "error", err.Error())
+		return
+	}
+	stopID := fmt.Sprintf("%s-restart-stop-%d", commandID, time.Now().UnixNano())
+	req := backupipc.BackupCommandRequest{
+		CommandID:   stopID,
+		CommandType: "backup_stop",
+		Payload:     payload,
+		TimeoutMs:   backupipc.BackupStopForwardTimeout.Milliseconds(),
+	}
+	env, err := session.SendCommand(stopID, backupipc.TypeBackupCommand, req, backupipc.BackupStopForwardTimeout)
+	if err != nil {
+		backupLog.Warn("backup_stop for a restart failed", "commandId", commandID, "error", err.Error())
+		return
+	}
+	var result backupipc.BackupCommandResult
+	if err := json.Unmarshal(env.Payload, &result); err != nil {
+		backupLog.Warn("unparseable backup_stop reply for a restart", "commandId", commandID, "error", err.Error())
+		return
+	}
+	if !result.Success {
+		backupLog.Warn("backup_stop for a restart was not accepted", "commandId", commandID, "stderr", result.Stderr)
+		return
+	}
+	var state struct {
+		Stopped bool `json:"stopped"`
+		Drained bool `json:"drained"`
+	}
+	if err := json.Unmarshal([]byte(result.Stdout), &state); err != nil {
+		backupLog.Warn("unexpected backup_stop reply for a restart", "commandId", commandID, "error", err.Error())
+		return
+	}
+	if state.Stopped && !state.Drained {
+		backupLog.Warn("backup run still unwinding after backup_stop for a restart", "commandId", commandID)
+	}
+}
+
+// recordRestartStop rewrites the failure of a run stopped for a restart to the
+// agent-restart text (#13804's cause and wording), keeping the helper's own
+// detail after it. Only the helper's stop is rewritten ("backup stopped…"): a
+// run that failed for another reason meanwhile keeps its own failure. Only the
+// stderr member is replaced, so the job body in stdout travels as it was.
+func recordRestartStop(env *ipc.Envelope, stderr string) {
+	stderr = strings.TrimSpace(stderr)
+	if !strings.HasPrefix(strings.ToLower(stderr), "backup stopped") ||
+		strings.HasPrefix(stderr, backupStoppedByAgentError) {
+		return
+	}
+	text := backupStoppedByAgentError
+	if !strings.EqualFold(stderr, "backup stopped") {
+		text += " (" + stderr + ")"
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(env.Payload, &fields); err != nil {
+		backupLog.Warn("could not record a restart stop on a backup result; it keeps the helper's text",
+			"error", err.Error())
+		return
+	}
+	encoded, _ := json.Marshal(text) // a string always marshals
+	fields["stderr"] = encoded
+	payload, err := json.Marshal(fields)
+	if err != nil {
+		backupLog.Warn("failed to record a restart stop on a backup result", "error", err.Error())
+		return
+	}
+	env.Payload = payload
 }

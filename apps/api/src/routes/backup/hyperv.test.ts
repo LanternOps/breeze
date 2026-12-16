@@ -905,6 +905,14 @@ describe('hyperv routes', () => {
       body: JSON.stringify({ deviceId: DEVICE_ID, snapshotId: '55555555-5555-4555-8555-555555555555', vmName: 'Recovered VM' }),
     });
 
+    it('refuses a seed checkpoint before dispatch', async () => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, coverageKind: 'seed_checkpoint' }]));
+      const res = await post();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'checkpoint_selective_only' });
+      expect(dispatchTrackedDbRestoreMock).not.toHaveBeenCalled();
+    });
+
     it('answers an integrity refusal and queues nothing', async () => {
       snapshotRow();
       integrityGate.gate.mockResolvedValueOnce({ ok: false, status: 409, body: { code: 'attestation_pending', error: 'wait' } });

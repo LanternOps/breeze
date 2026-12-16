@@ -486,6 +486,7 @@ vi.mock('../services/sentry', async (importOriginal) => {
 });
 
 import { db, runOutsideDbContext, withSystemDbAccessContext, withDbAccessContext } from '../db';
+import { getPoolLaneStore, type PoolLaneStore } from '../db/poolLane';
 import { devices, deviceCommands, discoveryJobs, scriptExecutions, supportSessions } from '../db/schema';
 import { captureException, captureMessage } from '../services/sentry';
 import { dispatchBackupCatchUpJobs } from '../jobs/backupCatchUp';
@@ -4283,6 +4284,86 @@ describe('backup command_result non-terminal guards (guard ordering integration)
   const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
   const jobId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   const backupJobRow = { id: jobId, orgId: 'org-123', deviceId: 'device-123', agentId: 'agent-123' };
+
+  async function enqueueRunResult(stdout: object) {
+    vi.mocked(isRedisAvailable).mockReturnValue(true);
+    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
+      .mockReturnValueOnce(selectAgentDevice([]) as any)
+      .mockReturnValueOnce(selectWithInnerJoin([backupJobRow]) as any);
+    vi.mocked(consumeDispatchedExpectation).mockResolvedValue({ ok: true });
+    await handlers.onMessage({
+      data: JSON.stringify({
+        type: 'command_result', commandId: jobId, status: 'completed', result: JSON.stringify(stdout),
+      }),
+    } as any, ws as any);
+    expect(enqueueBackupResults).toHaveBeenCalledOnce();
+    return JSON.stringify(vi.mocked(enqueueBackupResults).mock.calls[0]![3]);
+  }
+
+  // Outbox Flush resends the original CommandResult, including its JSON string.
+  // Exercise both schemas and the hand-maintained forwarding literal.
+  it.each(['outbox', 'tier 3', 'tier 4', 'declined'] as const)('forwards seed result through Redis (%s)', async (transport) => {
+    const { backupProcessResultSchema } = await import('../jobs/queueSchemas');
+    const { backupCommandResultSchema, pickSeedResult } = await import('./backup/resultSchemas');
+    const seed = {
+      seedCoverageKind: 'seed_checkpoint', seedSeriesId: jobId, seedOrdinal: 2, seedBaseEpoch: 1,
+      seedCaptureStartedAt: '2026-12-08T10:00:00Z', seedCaptureEndedAt: '2026-12-08T11:00:00Z',
+      seedCutoffAt: '2026-12-08T10:00:00Z', seedFilesCovered: 5, seedBytesCovered: 100,
+      seedFilesInventoried: 6, seedBytesInventoried: 120, seedFilesCarried: 4, seedFilesReplaced: 1,
+      seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 0, seedBytesRemaining: 20,
+      seedInventoryComplete: true, seedStopReason: 'slice_time', seedUnknownSubtrees: 0,
+      seedOutstandingFiles: 1, seedLiveRoots: 0,
+    };
+    const snapshot = { id: 'snap-2', timestamp: seed.seedCaptureEndedAt, size: 100, formatVersion: 3, baseSnapshotId: 'snap-1' };
+    const summary = { id: jobId, startedAt: seed.seedCaptureStartedAt, completedAt: seed.seedCaptureEndedAt,
+      filesBackedUp: 5, bytesBackedUp: 100, status: 'completed' };
+    const decline = { seedDeclinedReason: 'unsupported_destination' };
+    const stdout = {
+      outbox: { ...summary, ...seed, snapshot, attestation: { statement: 'signed' } },
+      declined: { ...summary, ...decline, snapshot },
+      // reduceToScalars keeps snapshotIdentityKeys and clears the files array.
+      'tier 3': { ...summary, ...seed, snapshot: { ...snapshot, files: [] },
+        warning: 'detail field(s) omitted (attestation, snapshot): the result exceeded the 4934464 byte server result budget' },
+      // lastResortStdout promotes snapshot.id and drops every seed scalar.
+      'tier 4': { id: jobId, status: 'completed', snapshotId: snapshot.id,
+        warning: 'backup result exceeded the 4934464 byte server result budget and was reduced to a terminal status; detail was dropped' },
+    }[transport]!;
+    const queued = backupProcessResultSchema.parse(JSON.parse(await enqueueRunResult(stdout)));
+    const result = backupCommandResultSchema.parse(queued);
+    if (transport === 'outbox' || transport === 'tier 3') expect(result).toMatchObject(seed);
+    if (transport === 'declined') expect(result).toMatchObject(decline);
+    expect(pickSeedResult(result)).toStrictEqual(transport === 'declined' ? decline : transport === 'tier 4' ? {} : seed);
+    if (transport === 'tier 4') expect(result.snapshotId).toBe(snapshot.id);
+    if (transport === 'tier 3') expect(result.snapshot).toEqual({ ...snapshot, files: [] });
+  });
+
+  it('rejects malformed seed result fields at both ingress and queue boundaries', async () => {
+    const { backupProcessResultSchema } = await import('../jobs/queueSchemas');
+    const { backupCommandResultSchema } = await import('./backup/resultSchemas');
+    for (const schema of [backupCommandResultSchema, backupProcessResultSchema]) {
+      for (const invalid of [
+        { seedOrdinal: 0 }, { seedFilesCarried: -1 }, { seedBytesCovered: 1.5 }, { seedBaseEpoch: '1' },
+        { seedCoverageKind: 'completed' }, { seedSeriesId: 'bogus' }, { seedCaptureEndedAt: 'not-a-date' },
+        { seedDeclinedReason: 'unknown' }, { seedStopReason: {} }, { seedInventoryComplete: 1 },
+      ]) {
+        expect(schema.safeParse({ status: 'completed', ...invalid }).success).toBe(false);
+      }
+    }
+  });
+
+  it.each(['off', 'on'])('ordinary backup without capability keeps queue bytes (flag %s)', async (flag) => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
+    try {
+      const bytes = await enqueueRunResult({
+        status: 'partial', snapshotId: 'snap-1', filesBackedUp: 2, bytesBackedUp: 18, errorCount: 1,
+      });
+      expect(bytes).toBe('{"status":"completed","agentStatus":"partial","snapshotId":"snap-1","filesBackedUp":2,"bytesBackedUp":18,"errorCount":1}');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -9816,5 +9897,130 @@ describe('#4757: restore-point outcome ingest after the WS terminal CAS', () => 
       errorSpy.mockRestore();
     }
     expect(captureException).toHaveBeenCalled();
+  });
+});
+
+describe('#8840 pool lanes on the agent WebSocket', () => {
+  const snapshot = (store: PoolLaneStore | undefined) =>
+    store ? { lane: store.lane, tenantKey: store.tenantKey } : undefined;
+
+  afterEach(() => {
+    vi.mocked(withSystemDbAccessContext).mockImplementation((fn: any) => fn());
+    vi.mocked(withDbAccessContext).mockImplementation((_ctx: any, fn: any) => fn());
+  });
+
+  it('the pre-upgrade validator and the upgrade run on the agent lane, with no tenant', async () => {
+    const TOKEN = 'brz_pool_lane_token';
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn(() => ({
+        innerJoin: vi.fn(() => ({
+          where: vi.fn(() => ({
+            limit: vi.fn().mockResolvedValue([{
+              id: 'device-lane',
+              orgId: 'org-lane',
+              partnerId: 'partner-lane',
+              agentId: 'agent-lane',
+              siteId: 'site-lane',
+              installIncarnation: 1,
+              agentTokenHash: createHash('sha256').update(TOKEN).digest('hex'),
+              previousTokenHash: null,
+              previousTokenExpiresAt: null,
+              watchdogTokenHash: null,
+              previousWatchdogTokenHash: null,
+              previousWatchdogTokenExpiresAt: null,
+              status: 'online',
+              agentTokenSuspendedAt: null,
+              organizationType: 'customer',
+            }]),
+          })),
+        })),
+      })),
+    } as any);
+    const lookups: Array<ReturnType<typeof snapshot>> = [];
+    vi.mocked(withSystemDbAccessContext).mockImplementation((fn: any) => {
+      lookups.push(snapshot(getPoolLaneStore()));
+      return fn();
+    });
+    let upgradeStore: ReturnType<typeof snapshot>;
+    const app = createAgentWsRoutes((() => async (c: any) => {
+      upgradeStore = snapshot(getPoolLaneStore());
+      return c.text('upgraded');
+    }) as any);
+
+    const res = await app.request('/agent-lane/ws', { headers: { Authorization: `Bearer ${TOKEN}` } });
+
+    expect(res.status).toBe(200);
+    expect(lookups.length).toBeGreaterThan(0);
+    expect(lookups.every((store) => store?.lane === 'agent' && store.tenantKey === null)).toBe(true);
+    expect(upgradeStore).toEqual({ lane: 'agent', tenantKey: null });
+  });
+
+  it('every handler createAgentWsHandlers returns runs on the agent lane, charged to the agent org', async () => {
+    const seen: Record<string, ReturnType<typeof snapshot>> = {};
+    let current = '';
+    vi.mocked(withDbAccessContext).mockImplementation((_ctx: any, fn: any) => {
+      seen[current] ??= snapshot(getPoolLaneStore());
+      return fn();
+    });
+    vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
+    vi.mocked(db.update).mockReturnValue(updateResult() as any);
+    const socket = (agentId: string) => ({
+      handlers: createAgentWsHandlers(agentId, {
+        agentId,
+        siteId: 'site-test',
+        installIncarnation: 1,
+        deviceId: `device-${agentId}`,
+        orgId: 'org-lane-handlers',
+        partnerId: 'partner-lane-handlers',
+      }, { release: vi.fn() } as any),
+      ws: wsMock(),
+    });
+    // onError and onClose each mark the socket offline once, so one socket each.
+    const closing = socket('agent-lane-close');
+    const erroring = socket('agent-lane-error');
+
+    expect(getPoolLaneStore()).toBeUndefined();
+    current = 'onOpen';
+    await closing.handlers.onOpen({}, closing.ws as any);
+    await erroring.handlers.onOpen({}, erroring.ws as any);
+    // An ordinary frame, not the credential re-check: its write is the tenant's own.
+    current = 'onMessage';
+    await closing.handlers.onMessage(
+      { data: JSON.stringify({ type: 'update_status', targetVersion: '1.2.3' }) } as any,
+      closing.ws as any,
+    );
+    current = 'onClose';
+    await closing.handlers.onClose({}, closing.ws as any);
+    current = 'onError';
+    erroring.handlers.onError({}, erroring.ws as any);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const expected = { lane: 'agent', tenantKey: 'org-lane-handlers' };
+    expect(seen).toEqual({ onOpen: expected, onMessage: expected, onError: expected, onClose: expected });
+    expect(getPoolLaneStore()).toBeUndefined();
+  });
+
+  it('the credential re-check runs on the agent lane with no tenant, so a tenant ceiling can never block it', async () => {
+    const rechecks: Array<ReturnType<typeof snapshot>> = [];
+    vi.mocked(withSystemDbAccessContext).mockImplementation((fn: any) => {
+      rechecks.push(snapshot(getPoolLaneStore()));
+      return fn();
+    });
+    vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
+    vi.mocked(db.update).mockReturnValue(updateResult() as any);
+    const handlers = createAgentWsHandlers('agent-lane-recheck', {
+      agentId: 'agent-lane-recheck',
+      siteId: 'site-test',
+      installIncarnation: 1,
+      deviceId: 'device-lane-recheck',
+      orgId: 'org-lane-recheck',
+      partnerId: 'partner-lane-recheck',
+      credentialTokenHash: createHash('sha256').update('brz_recheck').digest('hex'),
+    });
+
+    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, wsMock() as any);
+
+    expect(rechecks.length).toBeGreaterThan(0);
+    expect(rechecks[0]).toEqual({ lane: 'agent', tenantKey: null });
   });
 });

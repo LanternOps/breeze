@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { withFilterBounds } from './filterBounds';
 
 // ============================================
 // Filter Operator Schemas
@@ -116,26 +117,40 @@ export const filterConditionSchema = z.object({
   value: filterValueSchema.optional()
 });
 
-// Recursive schema for nested groups
-export const filterConditionGroupSchema: z.ZodType<{
+type FilterConditionGroupShape = {
   operator: 'AND' | 'OR';
   conditions: Array<
     | { field: string; operator: string; value?: unknown }
     | { operator: 'AND' | 'OR'; conditions: unknown[] }
   >;
-}> = z.lazy(() =>
+};
+
+/**
+ * The shape of a group of conditions and nested groups, with no size limit.
+ * For reading a stored document (a flow step, a saved target), which is read
+ * as it was stored. A request takes `filterConditionGroupSchema` instead.
+ */
+export const filterConditionGroupShapeSchema: z.ZodType<FilterConditionGroupShape> = z.lazy(() =>
   z.object({
     operator: z.enum(['AND', 'OR']),
     conditions: z
-      .array(z.union([filterConditionSchema, filterConditionGroupSchema]))
+      .array(z.union([filterConditionSchema, filterConditionGroupShapeSchema]))
       .min(1)
   })
 );
 
-export const filterRootSchema = z.union([
+/**
+ * A group of conditions as a request carries it: at most
+ * `MAX_FILTER_CONDITIONS` conditions and `MAX_FILTER_DEPTH` levels deep,
+ * checked before the recursive parse (see `filterBounds.ts`).
+ */
+export const filterConditionGroupSchema: z.ZodType<FilterConditionGroupShape> =
+  withFilterBounds(filterConditionGroupShapeSchema);
+
+export const filterRootSchema = withFilterBounds(z.union([
   filterConditionSchema,
-  filterConditionGroupSchema
-]);
+  filterConditionGroupShapeSchema
+]));
 
 // ============================================
 // Saved Filter Schemas
@@ -274,10 +289,21 @@ export const rolloutConfigSchema = z.object({
   })
 });
 
+/**
+ * A target config as stored. Flow steps are read with it at save and again at
+ * run time, so its filter has no limit of its own (a flow document's size and
+ * input depth are limited by `flows/structure.ts`); an automation or
+ * deployment request takes `deploymentTargetConfigRequestSchema`.
+ */
 export const deploymentTargetConfigSchema = z.object({
   type: z.enum(['devices', 'groups', 'filter', 'all']),
   deviceIds: z.array(z.string().guid()).optional(),
   groupIds: z.array(z.string().guid()).optional(),
+  filter: filterConditionGroupShapeSchema.optional()
+});
+
+/** `deploymentTargetConfigSchema` as a request takes it: the filter within the filter limits. */
+export const deploymentTargetConfigRequestSchema = deploymentTargetConfigSchema.extend({
   filter: filterConditionGroupSchema.optional()
 });
 
@@ -298,7 +324,7 @@ export const scriptRunGroupTargetSchema = z.object({
  * a target config: without it an empty `groupIds` or a missing `filter` persists
  * and the run quietly targets nothing.
  */
-export const automationTargetConfigSchema = deploymentTargetConfigSchema.superRefine((target, ctx) => {
+export const automationTargetConfigSchema = deploymentTargetConfigRequestSchema.superRefine((target, ctx) => {
   const need = (ok: boolean, path: string, message: string) => {
     if (!ok) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
   };
@@ -352,7 +378,7 @@ export const createDeploymentSchema = z.object({
   name: z.string().min(1).max(200),
   type: z.enum(['script', 'patch', 'software', 'policy']),
   payload: deploymentPayloadSchema,
-  targetConfig: deploymentTargetConfigSchema,
+  targetConfig: deploymentTargetConfigRequestSchema,
   schedule: deploymentScheduleSchema.optional(),
   rolloutConfig: rolloutConfigSchema
 });

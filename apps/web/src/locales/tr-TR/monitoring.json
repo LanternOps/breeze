@@ -388,6 +388,7 @@
     "selectMonitor": "Bir monitör seçin",
     "noMonitorsForPartnerGroup": "Bu grubu hiçbir monitör izleyemez. İş ortağı genelindeki bir grup yalnızca iş ortağı genelindeki monitörleri kabul eder ve hiç yok.",
     "noMonitorsForOrganizationGroup": "Bu grubu hiçbir monitör izleyemez. Bir kuruluş grubu yalnızca o kuruluşun monitörlerini ve iş ortağı genelindeki monitörleri kabul eder ve hiç yok.",
+    "partnerWideMonitorsHidden": "İş ortağı genelindeki monitörler listelenmez: Birini dağıtmak için tam iş ortağı erişimi gerekir.",
     "existingPolicy": "Mevcut bir yapılandırma politikasına ekle",
     "newPolicy": "Şunun için bir politika oluştur:",
     "levels": {

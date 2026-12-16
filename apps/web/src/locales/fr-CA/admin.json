@@ -210,6 +210,7 @@
       },
       "table": {
         "hostname": "Nom d’hôte",
+        "agentId": "ID de l'agent",
         "os": "OS",
         "quarantinedAt": "Mise en quarantaine à",
         "reason": "Raison",
@@ -227,7 +228,6 @@
         "descriptionPrefix": "Êtes-vous sûr de vouloir refuser",
         "descriptionSuffix": "Cela mettra définitivement l’appareil hors service et révoquera son certificat. L’agent cessera de transmettre ses données et l’appareil ne sera plus géré.",
         "cancel": "Annuler",
-        "denying": "Nier...",
         "confirm": "Refuser et mettre hors service"
       }
     },
@@ -973,7 +973,10 @@
       "unifi.controller.register": "Contrôleur UniFi enregistré",
       "unifi.controller.remove": "Contrôleur UniFi supprimé",
       "unifi.site.map": "Site UniFi associé",
-      "unifi.site.unmap": "Association du site UniFi retirée"
+      "unifi.site.unmap": "Association du site UniFi retirée",
+      "unifi.key.add": "Clé API UniFi ajoutée",
+      "unifi.key.update": "Clé API UniFi mise à jour",
+      "unifi.key.remove": "Clé API UniFi retirée"
     },
     "resourceTypes": {
       "abuse_signal": "Signal d'abus",
@@ -1028,6 +1031,7 @@
       "backup_provider_connection": "Connexion du fournisseur de sauvegarde",
       "backup_provider_customer": "Client du fournisseur de sauvegarde",
       "backup_provider_device": "Appareil du fournisseur de sauvegarde",
+      "backup_seed_series": "Série de sauvegarde initiale",
       "backup_sla_config": "SLA de sauvegarde",
       "backup_snapshot": "Instantané de sauvegarde",
       "backup_storage_credential": "Identifiants de stockage de sauvegarde",
@@ -1150,6 +1154,7 @@
       "partner_service_principal": "Principal de service du partenaire",
       "partner_service_principal_key": "Secret du principal de service du partenaire",
       "patch": "Correctif",
+      "patch_job": "Tâche de correctifs",
       "patch_compliance_report": "Rapport de conformité des correctifs",
       "pax8_company_mapping": "Correspondance d'entreprise Pax8",
       "pax8_integration": "Intégration Pax8",
@@ -1249,6 +1254,7 @@
       "tunnel_allowlist": "Liste autorisée du tunnel",
       "tunnel_session": "Session de tunnel",
       "unifi_collector": "Contrôleur UniFi",
+      "unifi_integration_key": "Clé API UniFi",
       "unifi_site_mapping": "Correspondance de site UniFi",
       "update_ring": "Anneau de mise à jour",
       "user": "Utilisateur",

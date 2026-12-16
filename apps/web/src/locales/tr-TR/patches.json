@@ -131,7 +131,9 @@
     },
     "status": {
       "ok": "Tamam",
-      "outstanding": "{{count}} olağanüstü"
+      "outstanding": "{{count}} olağanüstü",
+      "imagesBehind_one": "{{count}} güncel olmayan imaj",
+      "imagesBehind_other": "{{count}} güncel olmayan imaj"
     },
     "reboot": {
       "offlineTitle": "Cihaz çevrimdışı — bu, son check-in sırasındaki işletim sistemi durumunu yansıtır ve eski olabilir.",
@@ -157,15 +159,54 @@
       "title": "Filo işlemini onaylayın",
       "selectedOrganization": "seçilen kuruluş",
       "scanAction": "Yamaları tarayın",
-      "installAction": "Yamaları yükleyin\n__BREEZE_TOKEN_2__ içindeki __BREEZE_TOKEN_1__ cihazında ",
-      "messageOne": "{{action}}?\n{{org}} içindeki {{count}} cihazlarda ",
-      "messageMany": "{{action}}?\n{{org}} kuruluşlardaki {{count}} cihazlarda ",
+      "installAction": "Yamaları yükleyin",
+      "messageOne": "{{action}}: {{org}} içindeki {{count}} cihazda uygulansın mı?",
+      "messageMany": "{{action}}: {{org}} içindeki {{count}} cihazda uygulansın mı?",
       "messageMultiOrg": "{{action}}, {{orgNames}} dahil {{orgCount}} kuruluşta bulunan {{count}} cihazda uygulansın mı?"
     },
     "pager": {
       "range": "{{from}}–{{to}} / {{total}}",
       "previous": "Önceki sayfa",
       "next": "Sonraki sayfa"
+    },
+    "quickFilters": {
+      "needsPatches": "Bekleyen Yamalar",
+      "critical": "Kritik",
+      "failed": "Başarısız Kurulumlar",
+      "reboot": "Yeniden Başlatma Bekleniyor",
+      "thirdParty": "3. Taraf Beklemede",
+      "compliant": "Uyumlu"
+    },
+    "fields": {
+      "compliant": "Yama uyumlu",
+      "pending": "Bekleyen yamalar",
+      "approved": "Onaylanan yamalar",
+      "awaitingApproval": "Onay bekleyen yamalar",
+      "failed": "Başarısız yama kurulumları",
+      "os": "İşletim sistemi yamaları",
+      "thirdParty": "3. taraf yamalar",
+      "critical": "Kritik yamalar",
+      "important": "Önemli yamalar",
+      "staleImages": "Güncel olmayan konteyner imajları",
+      "lastActivity": "Son yama etkinliği",
+      "lastInstalledAt": "Son yama kurulumu",
+      "lastScannedAt": "Son yama taraması"
+    },
+    "install": {
+      "queued_one": "Yama kurulumu {{count}} cihazda sıraya alındı.",
+      "queued_other": "Yama kurulumu {{count}} cihazda sıraya alındı.",
+      "skippedNoApproved": "{{count}} atlandı: kurulacak onaylı yama yok",
+      "skippedUnavailable": "{{count}} atlandı: bulunamadı veya erişim yok",
+      "skippedRemoved": "{{count}} atlandı: Breeze’den kaldırıldı",
+      "ringNote": "Her cihaz, güncelleme halkasının izin verdiğini kurar; bu nedenle iş bazı cihazları yine de atlayabilir. Her cihazı görmek için sonuçları açın.",
+      "viewResults": "Sonuçları görüntüle",
+      "viewResultsFor": "{{org}} için sonuçları görüntüle",
+      "dismiss": "Kapat",
+      "failed": "Yama kurulumu sıraya alınamadı",
+      "noneQueued": "Hiçbir şey sıraya alınmadı: seçilen cihazlarda kurulacak onaylı yama yok",
+      "notStarted": "{{total}} yama işinden {{count}} tanesi oluşturuldu ancak henüz başlatılmadı. Breeze otomatik olarak yeniden dener.",
+      "nothingApproved": "Kurulacak onaylı yama yok",
+      "busy": "Bir yama taraması veya kurulumu hâlâ gönderiliyor. Bitmesini bekleyin."
     }
   },
   "patchInstallHistory": {
@@ -352,6 +393,10 @@
     "title": "Yama Yönetimi",
     "description": "Güncelleme halkalarını, onayları, uyumluluğu ve yama dağıtımlarını yönetin.",
     "ringScopeHint": "Güncelleme halkaları iş ortağı düzeyinde yönetilir",
+    "partnerWideAccess": {
+      "approvals": "Yamaları onaylamak, reddetmek veya ertelemek için tüm kuruluşlara erişim gerekir.",
+      "rings": "Güncelleme halkalarını oluşturmak, düzenlemek veya silmek için tüm kuruluşlara erişim gerekir."
+    },
     "loadingRings": "Güncelleme halkaları yükleniyor...",
     "tabs": {
       "compliance": "Uyumluluk",
@@ -688,13 +733,8 @@
   },
   "vendorUpdates": {
     "description": "Her üreticinin kendi güncelleme aracı, bir Yapılandırma Politikası ile zamanlanmış şekilde çalışır durumda tutulur. Böyle bir politikanın ulaşmadığı cihazlar Yönetilmiyor olarak görünür.",
-    "loadError": "Üretici güncellemeleri yüklenemedi.",
     "retry": "Tekrar dene",
-    "pickOrganization": "Üretici güncellemelerini görmek için bir kuruluş seçin.",
-    "loading": "Üretici güncellemeleri yükleniyor",
     "empty": "Bu filtreyle eşleşen cihaz yok.",
-    "vendorFilter": "Üretici",
-    "allVendors": "Tüm üreticiler",
     "state": {
       "upToDate": "Güncel",
       "overdue": "Gecikmiş",
@@ -702,12 +742,10 @@
       "notSupported": "Desteklenmiyor",
       "notManaged": "Yönetilmiyor",
       "waitingForReboot": "Yeniden başlatma bekleniyor",
-      "rebootOverdue": "Yeniden başlatma gecikmiş"
+      "rebootOverdue": "Yeniden başlatma gecikmiş",
+      "pendingRefresh": "Değerlendiriliyor"
     },
     "columns": {
-      "device": "Cihaz",
-      "organization": "Kuruluş",
-      "site": "Konum",
       "vendor": "Üretici",
       "state": "Durum",
       "lastRun": "Son çalıştırma",
@@ -715,8 +753,14 @@
     },
     "never": "Hiçbir zaman",
     "scheduleNotHandedBack": "Breeze üretici aracının zamanlamasını geri veremedi",
-    "range": "{{from}}–{{to}} / {{total}}",
-    "previous": "Önceki",
-    "next": "Sonraki"
+    "pendingRefreshHint": "Breeze bu cihazın üretici güncelleme politikasını henüz belirlemedi. Durumu yenileme bittiğinde görünür.",
+    "pendingNotice_one": "{{count}} cihaz hâlâ değerlendiriliyor ve bitene kadar Değerlendiriliyor olarak görünür. Bittiğinde geri kalanını görmek için Yenile’ye basın.",
+    "pendingNotice_other": "{{count}} cihaz hâlâ değerlendiriliyor ve bitene kadar Değerlendiriliyor olarak görünür. Bittiğinde geri kalanını görmek için Yenile’ye basın.",
+    "refresh": "Yenile",
+    "actions": {
+      "view": "Üretici güncellemelerini görüntüle"
+    },
+    "pickOrganizationToRefresh": "Değerlendiriliyor olarak görünen cihazların üretici güncelleme politikasını belirlemek için bir kuruluş seçin.",
+    "refreshError": "Üretici güncelleme durumları yenilenemedi. Sayılar kullanılamıyor."
   }
 }

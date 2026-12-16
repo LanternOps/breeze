@@ -1,4 +1,30 @@
 {
+  "requesterPicker": {
+    "contacts": "Organization contacts",
+    "saveContact": "Save requester as an organization contact",
+    "saveContactHint": "Requires an email address. No portal account or invitation is created. If linked to an existing portal login, that login can see this ticket.",
+    "limitHint": "Up to 100 organization contacts are listed. For another contact, enter their name and email manually.",
+    "notLinked": "Ticket saved, but the requester could not be linked to a unique accessible contact. Select the contact explicitly if needed."
+  },
+  "ticketReply": {
+    "osAccount": "OS account",
+    "closeLive": "Leave live and close Ticket reply?",
+    "live": "Live",
+    "notifyHolder": "They will be told.",
+    "stillLive": "You are still live on <ticket/>.",
+    "otherTicket": "another ticket",
+    "leaveThere": "Leave live there",
+    "newTicket": "the new ticket",
+    "closed": "This ticket is closed.",
+    "merged": "This ticket was merged.",
+    "continued": "This conversation continued on another ticket.",
+    "noPermission": "You no longer have access to this ticket.",
+    "putAway": "Put away",
+    "loadFailed": "Couldn't load this ticket.",
+    "viaAssist": "via Breeze Assist",
+    "open": "Open ticket",
+    "attachAgain": "Some files didn’t finish uploading. Attach them again before sending."
+  },
   "source": {
     "portal": "Portal",
     "email": "Email",
@@ -44,6 +70,12 @@
     "button": "Canned response"
   },
   "deviceTicketsTab": {
+    "earlierChats": {
+      "title": "Earlier chats",
+      "empty": "No earlier chats.",
+      "readOnly": "Earlier chats are read-only. Use Start chat for a new conversation.",
+      "ended": "Ended"
+    },
     "loading": "Loading tickets...",
     "loadFailed": "Tickets failed to load.",
     "empty": "No tickets for this device.",
@@ -63,6 +95,10 @@
     }
   },
   "ticketQueueList": {
+    "unreadReplies_one": "{{count}} unread reply",
+    "unreadReplies_other": "{{count}} unread replies",
+    "emptyUnreadReplies": "No tickets have unread replies.",
+    "clearUnreadReplies": "Show all tickets",
     "empty": "No tickets match.",
     "clearFilters": "Clear filters",
     "ariaLabel": "Ticket queue",
@@ -133,6 +169,13 @@
     }
   },
   "ticketComposer": {
+    "replyVia": {
+      "assist": "Reply to {{name}} · via Breeze Assist",
+      "email": "Reply to {{name}} · via email"
+    },
+    "pendingSend": "Sending…",
+    "failedSend": "Not sent: {{error}}",
+    "dismissSend": "Dismiss",
     "reply": "Reply",
     "internalNote": "Internal note",
     "internalBanner": "Internal: not visible to requester",
@@ -166,11 +209,18 @@
     },
     "modeLabel": "Comment visibility",
     "recipient": {
-      "emails": "Emails {{recipient}}",
       "none": "No requester email on file. The reply is saved to the ticket and nobody is emailed."
     }
   },
   "ticketFeed": {
+    "channel": {
+      "assist": "Breeze Assist",
+      "email": "Email",
+      "portal": "Portal"
+    },
+    "startedRequest": "{{name}} started this request",
+    "startedRequestUnnamed": "A technician started this request",
+    "showEarlier": "Show earlier",
     "aiReplyBadge": "AI assistant",
     "aiReplyApprovedBy": "approved by {{name}}",
     "empty": "No activity yet.",
@@ -351,6 +401,8 @@
     "selectPlaceholder": "Select…"
   },
   "ticketsPage": {
+    "unreadReplies": "Unread replies",
+    "waitingForTechnician": "Waiting for technician",
     "title": "Tickets",
     "createTicket": "Create ticket",
     "reviewQueue": "Review queue",
@@ -747,9 +799,18 @@
       "open": "Open {{number}}"
     },
     "assistLive": {
+      "keepOpen": "Keep reply open",
+      "held": "{{name}} is live",
+      "takeOver": "Take over live",
+      "confirmTakeOver": "Take over live from {{name}}?",
+      "elsewhere": "You are live on {{number}}.",
+      "elsewhereLink": "You are live on",
+      "elsewhereUnknown": "You are live on another ticket.",
+      "switchHere": "Leave it and join here",
+      "continueHere": "Continue live here",
       "join": "Join live",
       "joining": "Joining…",
-      "leave": "Leave",
+      "leave": "Leave live",
       "status": "You are live with {{name}}. Your public replies appear in Assist right away.",
       "statusUnnamed": "You are live. Your public replies appear in Assist right away.",
       "internalNote": "Internal notes stay internal.",
@@ -770,6 +831,10 @@
         "unavailable": "You are no longer live: live presence is unavailable right now. Join again in a moment.",
         "connection": "You are no longer live: the connection to Breeze was lost. Join again once it is back.",
         "away": "You are no longer live because this tab was in the background for a while.",
+        "presence_moved": "You continued live on another device.",
+        "scope_changed": "You are no longer live because you changed organizations.",
+        "ticket_merged": "You are no longer live because this ticket was merged.",
+        "ticket_continued": "You are no longer live because the conversation moved to another ticket.",
         "presence_taken": "{{name}} joined live. You are no longer live."
       }
     }

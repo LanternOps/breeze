@@ -35,6 +35,11 @@ const { selectMock, updateMock, executeMock, deviceCommandsTable, restoreJobsTab
     id: 'backup_jobs.id',
     deviceId: 'backup_jobs.device_id',
     status: 'backup_jobs.status',
+    seedOrdinal: 'backup_jobs.seed_ordinal',
+    seedResult: 'backup_jobs.seed_result',
+    verifiedFiles: 'backup_jobs.verified_files',
+    verifiedSize: 'backup_jobs.verified_size',
+    fileCount: 'backup_jobs.file_count',
     lastProgressAt: 'backup_jobs.last_progress_at',
     lastKeepaliveAt: 'backup_jobs.last_keepalive_at',
     totalSize: 'backup_jobs.total_size',
@@ -1421,6 +1426,55 @@ describe('reapStaleBackupJobs — liveness vs progress (#2798)', () => {
     updateMock.mockImplementation(() => ({ set: setMock }));
     return setMock;
   }
+
+  it.each(['off', 'on'])('preserves ordinary backup reaping without seed capability (%s)', async (flag) => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
+    try {
+      const set = captureSet();
+      const startedAt = new Date(T - 13 * 60 * MIN);
+      selectMock.mockReturnValueOnce(selectChain([
+        liveRow(20 * MIN, { id: 'healthy', startedAt }),
+        liveRow(121 * MIN, { id: 'stuck', startedAt }),
+      ])).mockReturnValueOnce(selectChain([]));
+      expect(await reapStaleBackupJobs()).toBe(1);
+      expect(set).toHaveBeenCalledWith({
+        status: 'failed', completedAt: new Date(T), updatedAt: new Date(T),
+        errorLog: '[stale-backup-reaper] Backup stalled: no data transferred or verified for 2h 1m while the agent was still responding (limit 2h)',
+      });
+      expect(queueBackupStopCommandMock).toHaveBeenCalledWith('device-live', { jobId: 'stuck' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([
+    { name: 'at 12h despite fresh progress', elapsed: 12 * 60 * MIN, extra: {}, expected: 1 },
+    { name: 'before the bound', elapsed: 12 * 60 * MIN - 1, extra: {}, expected: 0 },
+    { name: 'after verification work', elapsed: 13 * 60 * MIN, extra: { verifiedFiles: 1 }, expected: 0 },
+    { name: 'after transfer', elapsed: 13 * 60 * MIN, extra: { transferredSize: 1 }, expected: 0 },
+    { name: 'with no inventory yet', elapsed: 13 * 60 * MIN, extra: { seedResult: {} }, expected: 0 },
+  ])('seed inventory timeout $name', async ({ elapsed, extra, expected }) => {
+    const set = captureSet();
+    const running = selectChain([liveRow(MIN, {
+      seedOrdinal: 1, seedResult: { seedFilesInventoried: 400 },
+      startedAt: new Date(T - elapsed), createdAt: new Date(T - elapsed - MIN), ...extra,
+    })]);
+    selectMock.mockReturnValueOnce(running).mockReturnValueOnce(selectChain([]));
+    expect(await reapStaleBackupJobs()).toBe(expected);
+    if (expected === 1) {
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({
+        status: 'failed', errorLog: '[stale-backup-reaper] seed_inventory_timeout',
+      }));
+      expect(queueBackupStopCommandMock).toHaveBeenCalledWith('device-live', { jobId: 'job-live' });
+      // The SQL candidate filter must let through inventory-only jobs even
+      // when their last_progress_at was updated moments ago.
+      const filter = new PgDialect().sqlToQuery(running.where.mock.calls[0][0]);
+      expect(filter.params).toContain('backup_jobs.seed_ordinal');
+      expect(filter.params).toContain(new Date(T - elapsed).toISOString());
+    } else {
+      expect(set).not.toHaveBeenCalled();
+    }
+  });
 
   it('does NOT reap a live agent whose counters have not moved for 20 minutes (one large file still uploading)', async () => {
     // Before #2798 last_progress_at was liveness, so 20 minutes without a bump

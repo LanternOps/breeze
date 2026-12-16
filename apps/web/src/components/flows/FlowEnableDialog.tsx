@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import type { FlowDetailDto, FlowValidationResult } from '@breeze/shared';
+import { flowTriggerViews, type FlowDetailDto, type FlowValidationResult } from '@breeze/shared';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
@@ -71,9 +71,10 @@ export function FlowEnableDialog({
 
   const tier3 = validation.steps.filter((s) => s.tier === 3);
   const eligibility = flow.preApprovalEligibility ?? {};
-  // A webhook run never honours a pre-approval (Flows spec §6.5), so a webhook
-  // flow offers none and sends none.
-  const isWebhook = flow.definition.trigger.type === 'webhook';
+  // A webhook run never honours a pre-approval (Flows spec §6.5), so a flow
+  // that only a webhook starts offers none and sends none.
+  const triggers = flowTriggerViews(flow.definition);
+  const isWebhook = triggers.every((trigger) => trigger.type === 'webhook');
   const partnerWide = flow.ownerScope === 'partner';
 
   // The one list both the payload and the Confirm gate are computed from: a
@@ -138,7 +139,7 @@ export function FlowEnableDialog({
         <h2 className="text-lg font-semibold">{t('enable.title')}</h2>
         <p className="text-sm text-muted-foreground">{t('enable.body')}</p>
 
-        {flow.definition.trigger.type === 'event' && (
+        {triggers.some((trigger) => trigger.type === 'event') && (
           <p className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm" data-testid="flow-enable-event-scope">
             {t('enable.eventScope')}
           </p>

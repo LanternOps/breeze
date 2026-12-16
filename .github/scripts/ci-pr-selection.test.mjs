@@ -77,10 +77,12 @@ test('floor file: every entry classifies integration=true on a PR', () => {
     assert.equal(out.code, 'true', path);
   }
 });
-test('a PR changing only the integration pair runner schedules integration-test', () => {
-  const { code, app, integration } = classifyPr(['.github/scripts/run-integration-pair.py']);
-  assert.deepEqual([code, app, integration], ['true', 'true', 'true']);
-});
+for (const script of ['prepare-integration.sh', 'run-integration-pair.py']) {
+  test(`a PR changing only ${script} schedules integration-test`, () => {
+    const { code, app, integration } = classifyPr([`.github/scripts/${script}`]);
+    assert.deepEqual([code, app, integration], ['true', 'true', 'true']);
+  });
+}
 test('floor: applied independently of the exclusion rules', () => withPolicies((dir) => {
   writeFileSync(join(dir, 'integration-floor-paths.txt'), 'apps/web/src/floor-probe.ts\n');
   assert.equal(classifyPr(['apps/web/src/floor-probe.ts'], dir).integration, 'true');
@@ -357,6 +359,16 @@ test('the seven agent jobs are gated on agent_code; recovery-media-e2e is unchan
   }
   assert.match(job('recovery-media-e2e'), /^    if: needs\.changes\.outputs\.code == 'true' && needs\.changes\.outputs\.agent == 'true'$/mu);
 });
+test('Windows agent tests and lint can run in parallel and both feed CI Success', () => {
+  const needs = (name) => job(name).match(/^    needs: \[([^\]]+)\]$/mu)?.[1].split(/,\s*/u);
+  const dependencies = needs('ci-success');
+  for (const name of ['lint', 'test-agent-windows']) {
+    assert.deepEqual(needs(name), ['changes'], name);
+    assert.ok(dependencies?.includes(name), `CI Success must wait for ${name}`);
+  }
+  assert.match(summary, /^          LINT_RESULT: \$\{\{ needs\.lint\.result \}\}$/mu);
+  assert.match(summary, /^          TEST_AGENT_WINDOWS_RESULT: \$\{\{ needs\.test-agent-windows\.result \}\}$/mu);
+});
 test('ci-success asserts each agent job with the three-branch pattern and the waiver is gone', () => {
   for (const rv of Object.keys(agentResults('success'))) assert.match(summaryScript, triState('AGENT_CODE_CHANGED', rv));
   assert.doesNotMatch(summary, /6943|waived/u);
@@ -372,7 +384,9 @@ const appPassing = () => ({
 for (const IS_PR of ['true', 'false']) {
   for (const [label, flag, results, passes] of [
     ['agent green', 'true', agentResults('success'), true],
+    ['agent green with lint failure', 'true', { ...agentResults('success'), LINT_RESULT: 'failure' }, false],
     ['agent Windows failure', 'true', { ...agentResults('success'), TEST_AGENT_WINDOWS_RESULT: 'failure' }, false],
+    ['agent Windows skipped without reuse', 'true', { ...agentResults('success'), TEST_AGENT_WINDOWS_RESULT: 'skipped', THIN_SKIP: '' }, false],
     ['non-agent skipped', 'false', agentResults('skipped'), true],
     ['non-agent build ran', 'false', { ...agentResults('skipped'), BUILD_AGENT_RESULT: 'success' }, false],
     ['non-agent Windows failed', 'false', { ...agentResults('skipped'), TEST_AGENT_WINDOWS_RESULT: 'failure' }, false],

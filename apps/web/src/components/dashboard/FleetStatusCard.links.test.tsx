@@ -11,8 +11,9 @@ vi.mock('../../lib/navVisibility', async (orig) => ({
 }));
 
 import FleetStatusCard from './FleetStatusCard';
-import { decodeFilterFromHash } from '../devices/filterUrl';
-import { readDeviceClassFromHash } from '../devices/deviceClassFilter';
+import { parseListHash } from '../shared/list/useListHashState';
+const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
+const readDeviceClassFromHash = (hash: string) => parseListHash(hash).cls;
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import type { DeviceStats, OfflineDevice } from './types';
 
@@ -57,7 +58,7 @@ describe('FleetStatusCard links', () => {
   it('title links to agent devices with data-testid', () => {
     renderCard();
     const link = screen.getByTestId('dashboard-fleet-title-link');
-    expect(link.getAttribute('href')).toBe('/devices#deviceClass=agent');
+    expect(link.getAttribute('href')).toBe('/devices#class=agent');
   });
 
   it('legend Online / Offline decode to status equals + agent', () => {

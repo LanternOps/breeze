@@ -24,6 +24,7 @@ import {
   type EdrStatusSummary,
 } from "../../lib/edrProviders";
 import { edrDetectionToIncident, promoteToIncident } from "../../lib/incidents";
+import { DeviceCell } from "../shared/list";
 
 const PAGE_SIZE = 50;
 
@@ -428,13 +429,12 @@ export default function OtherEdrDetectionList({
                     </td>
                     <td className="px-4 py-3">
                       {d.breezeDeviceId ? (
-                        <a
-                          data-testid={`other-edr-device-link-${d.id}`}
-                          href={`/devices/${d.breezeDeviceId}`}
-                          className="font-medium text-primary hover:underline"
-                        >
-                          {d.deviceName ?? d.breezeDeviceId}
-                        </a>
+                        <div data-testid={`other-edr-device-link-${d.id}`}>
+                          <DeviceCell
+                            device={{ id: d.breezeDeviceId, name: d.deviceName ?? d.breezeDeviceId }}
+                            showOrg={false}
+                          />
+                        </div>
                       ) : (
                         <span className="inline-flex items-center gap-2">
                           <span>{d.deviceName ?? "-"}</span>

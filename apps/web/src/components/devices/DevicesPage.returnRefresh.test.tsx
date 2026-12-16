@@ -17,6 +17,13 @@ import DevicesPage from './DevicesPage';
 import { useOrgStore, type Organization } from '../../stores/orgStore';
 import { useAuthStore } from '../../stores/auth';
 
+// The old list (`#list=classic`, kept for one release by #13852 W3a4): these
+// cases drive it. W3b removes the old list and ports or drops them.
+vi.mock('./list/classicList', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./list/classicList')>()),
+  useClassicDeviceList: () => ({ classic: true, showClassic: () => {}, showNew: () => {} }),
+}));
+
 vi.mock('@/lib/featureFlags', () => ({
   ENABLE_NETWORK_DEVICES_IN_LIST: false,
   ENABLE_ENDPOINT_AV_FEATURES: false,
