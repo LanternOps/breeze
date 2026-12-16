@@ -43,7 +43,10 @@ export function ConditionRow({
 
   // A value is kept across operators that take the same shape of value
   // (equals → contains); otherwise it starts over at the new operator's
-  // default, which is what the value input then shows.
+  // default (getDefaultValue). The value input does not always show that
+  // default as held: a date or date-time default is the current instant in
+  // UTC, and the input shows its first characters as local time, so the time
+  // shown differs from the time held by the user's UTC offset.
   const handleOperatorChange = (operator: FilterOperator) => {
     const shape = valueShape(operator);
     const keep = shape === valueShape(value.operator) || !selectedField || selectedField.key === 'software.version';
