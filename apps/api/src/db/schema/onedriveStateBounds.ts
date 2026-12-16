@@ -9,7 +9,7 @@
  * report is stored. A version over its length is stored as no version.
  *
  * Stored counts (`ONEDRIVE_STATE_COUNT_SQL`, generated columns added by
- * migration `2027-02-19-170000-onedrive-device-state-counts.sql`): each is the
+ * migration `2027-02-19-230000-onedrive-device-state-counts.sql`): each is the
  * exact entry count of its map or list, NULL when the stored value is JSON
  * `null` (unknown), and 0 for any other value that is not an object (the map)
  * or an array (a list). No bound is applied to a stored count: a row written

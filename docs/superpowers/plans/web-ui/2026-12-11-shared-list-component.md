@@ -1718,7 +1718,7 @@ table. Order and treatment (amended 2026-12-12, #13867):
    the page shows counts, and the signed-in accounts are never read. The counts are generated
    columns of the state row (`kfm_folder_count`, `kfm_redirected_count`, `mounted_library_count`,
    `entitled_library_count`, `drift_entry_count`; migration
-   `2027-02-19-170000-onedrive-device-state-counts.sql`, expressions in
+   `2027-02-19-230000-onedrive-device-state-counts.sql`, expressions in
    `db/schema/onedriveStateBounds.ts`), computed when the row is written: no value, sort or filter
    reads the stored JSON, so a device's work does not depend on what it stored, compressed or not.
    Counts are exact, with no bound inside them: a row stored before the heartbeat's bounds reads

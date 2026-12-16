@@ -439,7 +439,7 @@ Breeze Assist becomes a first-class app for the people at managed computers. End
 
 ## Migrations
 
-- `2027-02-19-170000-onedrive-device-state-counts.sql` (#13868): adds five stored generated integer columns to `onedrive_device_state` (`kfm_folder_count`, `kfm_redirected_count`, `mounted_library_count`, `entitled_library_count`, `drift_entry_count`) in one `ALTER TABLE`, which rewrites the table once under an exclusive lock when the API starts; the table has one row per device that reports OneDrive state, and OneDrive heartbeat writes wait until it commits. Writes no rows itself, idempotent. The counts are exported with tenant data; the JSON columns stay excluded.
+- `2027-02-19-230000-onedrive-device-state-counts.sql` (#13868): adds five stored generated integer columns to `onedrive_device_state` (`kfm_folder_count`, `kfm_redirected_count`, `mounted_library_count`, `entitled_library_count`, `drift_entry_count`) in one `ALTER TABLE`, which rewrites the table once under an exclusive lock when the API starts; the table has one row per device that reports OneDrive state, and OneDrive heartbeat writes wait until it commits. Writes no rows itself, idempotent. The counts are exported with tenant data; the JSON columns stay excluded.
 
 - `2027-02-19-160000-device-process-samples-timestamp-idx.sql` (#14166): builds a btree index on `device_process_samples ("timestamp")` with `CREATE INDEX CONCURRENTLY`, so agents keep reporting during the build. It reads the whole table once: about 15 seconds for 7.4 million rows (9.6 GB) on a fast local disk, longer on slow storage, and the index took 158 MB there. If the build is interrupted, drop the index with `DROP INDEX CONCURRENTLY device_process_samples_timestamp_idx` and start again.
 

@@ -7,7 +7,7 @@ import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core';
 import { onedriveDeviceState } from './onedriveHelper';
 import { ONEDRIVE_STATE_COUNT_SQL } from './onedriveStateBounds';
 
-const MIGRATION = join(dirname(fileURLToPath(import.meta.url)), '../../../migrations/2027-02-19-170000-onedrive-device-state-counts.sql');
+const MIGRATION = join(dirname(fileURLToPath(import.meta.url)), '../../../migrations/2027-02-19-230000-onedrive-device-state-counts.sql');
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 describe('onedrive_device_state stored counts', () => {
