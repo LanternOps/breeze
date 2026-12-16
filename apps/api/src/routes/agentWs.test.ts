@@ -5208,6 +5208,46 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     expect(isAgentConnected('agent-order')).toBe(true);
   });
 
+  it('the online write at open moves lastSeenAt strictly forward (GREATEST(now, stored + 1 ms)), so a pending offline CAS cannot match', async () => {
+    const sets: Array<Record<string, unknown>> = [];
+    vi.mocked(db.update).mockImplementation((() => {
+      const result = updateResult();
+      const set = result.set;
+      result.set = vi.fn((values: Record<string, unknown>) => { sets.push(values); return set(values); }) as any;
+      return result;
+    }) as any);
+
+    await createAgentWsHandlers('agent-advance', agent('agent-advance')).onOpen({}, wsMock() as any);
+
+    expect(sets).toHaveLength(1);
+    expect(sets[0]!.lastSeenAt).not.toBeInstanceOf(Date);
+    expect(JSON.stringify((sets[0]!.lastSeenAt as { queryChunks?: unknown }).queryChunks ?? '')).toContain('GREATEST');
+    expect(sets[0]!.status).toBe('online');
+  });
+
+  it('an online repair flips only an offline status back (CASE), keeping updating or maintenance', async () => {
+    presenceRenewMock.mockResolvedValueOnce('error');
+    const sets: Array<Record<string, unknown>> = [];
+    vi.mocked(db.update).mockImplementation((() => {
+      const result = updateResult();
+      const set = result.set;
+      result.set = vi.fn((values: Record<string, unknown>) => { sets.push(values); return set(values); }) as any;
+      return result;
+    }) as any);
+    const handlers = createAgentWsHandlers('agent-case', agent('agent-case'));
+    const ws = wsMock();
+    await handlers.onOpen({}, ws as any);
+    presenceRenewMock.mockResolvedValueOnce('refreshed');
+    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws as any);
+    await flush();
+    await flush();
+
+    expect(sets).toHaveLength(2);
+    const repairStatus = JSON.stringify((sets[1]!.status as { queryChunks?: unknown }).queryChunks ?? sets[1]!.status);
+    expect(repairStatus).toContain('CASE WHEN');
+    expect(repairStatus).toContain("'offline'");
+  });
+
   it('a first lease write that fails leaves an online repair owed: the next write that lands re-asserts online', async () => {
     presenceRenewMock.mockResolvedValueOnce('error');
     const handlers = createAgentWsHandlers('agent-repair', agent('agent-repair'));
