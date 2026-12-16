@@ -4122,11 +4122,12 @@
     "colDetectionStatus": "Stato del rilevamento",
     "colDevices": "Dispositivi",
     "colFresh": "Scansioni recenti",
-    "colHostname": "Nome host",
-    "colOrganization": "Organizzazione",
     "colDetectedVersion": "Versione rilevata",
     "colScannedAt": "Ultima scansione",
-    "loadMore": "Carica altro"
+    "presetDetected": "{{product}} rilevato ({{status}})",
+    "fieldDetected": "Prodotto rilevato",
+    "drilldownUnavailable": "Questo stato di rilevamento non può essere elencato.",
+    "drilldownEmpty": "Nessun dispositivo di questa organizzazione segnala attualmente questo prodotto con questo stato."
   },
   "uninstallState": {
     "pending": "Disinstallazione dell'agent in coda — scade {{when}}",

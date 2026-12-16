@@ -1481,8 +1481,10 @@ describe('analytics routes', () => {
         headers: { Authorization: 'Bearer token' }
       });
       expect(live.status).toBe(200);
+      // metricsStore takes resolved org ids (#14216): the selection intersected
+      // with the token's reach, so only the selected org, and never the rest.
       expect(whereOf(1)).toContain(selectedOrg(ORG_A, 'metricRollups.orgId'));
-      expect(whereOf(1)).toContain(tokenReach('metricRollups.orgId'));
+      expect(whereOf(1)).not.toContain(tokenReach('metricRollups.orgId'));
 
       vi.mocked(db.select).mockClear();
       mockSelectOnce([]); // no stored predictions

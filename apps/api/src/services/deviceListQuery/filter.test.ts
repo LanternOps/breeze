@@ -127,3 +127,49 @@ describe('compileDeviceListFilter with projection fields', () => {
     expect(dialect.sqlToQuery(compileDeviceListFilter(filter, unused))).toEqual(dialect.sqlToQuery(compileDeviceListFilter(filter)));
   });
 });
+
+describe('compileDeviceListFilter with conditions that share a read', () => {
+  const dialect = new PgDialect();
+  const leaf = (name: string) => (operator: string, value: unknown) => sql`${sql.raw(name)}(${operator}, ${String(value)})`;
+  const read = sql`LEFT JOIN LATERAL (SELECT 1) shared_a ON true`;
+  const otherRead = sql`LEFT JOIN LATERAL (SELECT 2) shared_b ON true`;
+  const fields = new Map([['a.one', leaf('a_one')], ['a.two', leaf('a_two')], ['b.one', leaf('b_one')], ['own', leaf('own')]]);
+  const reads = new Map([['a.one', read], ['a.two', read], ['b.one', otherRead]]);
+  const condition = (field: string, value = 'x') => ({ field, operator: 'equals', value });
+  const render = (filter: FilterConditionGroup) =>
+    dialect.sqlToQuery(compileDeviceListFilter(filter, fields, reads)).sql.replace(/\s+/g, ' ');
+  const of = (conditions: unknown[], operator: 'AND' | 'OR' = 'AND') => group(conditions as FilterConditionGroup['conditions'], operator);
+  const count = (text: string, part: string) => text.split(part).length - 1;
+
+  it('reads once for every condition of an AND, and leaves the other conditions outside the read', () => {
+    const out = render(of([condition('a.one'), condition('own'), condition('a.two'), ...Array.from({ length: 10 }, () => condition('a.one'))]));
+    expect(out).toMatch(/^own\(\$1, \$2\) AND \(SELECT a_one\(.*\) AND a_two\(.* FROM \(SELECT 1\) filter_row LEFT JOIN LATERAL \(SELECT 1\) shared_a ON true\)$/);
+    expect(count(out, 'shared_a ON true')).toBe(1);
+  });
+
+  it('treats an AND inside an AND as its own conditions', () => {
+    const out = render(of([of([condition('own'), condition('a.one')]), condition('a.two')]));
+    expect(out).toMatch(/^own\(.*\) AND \(SELECT a_one\(.*\) AND a_two\(/);
+    expect(count(out, 'LATERAL')).toBe(1);
+  });
+
+  it('evaluates an OR that has such a condition whole inside the read', () => {
+    const out = render(of([condition('own'), of([condition('a.one'), condition('own'), of([condition('a.two'), condition('own')])], 'OR')]));
+    expect(out).toMatch(/^own\([^)]*\) AND \(SELECT \(a_one\([^)]*\) OR own\([^)]*\) OR a_two\([^)]*\) AND own\([^)]*\)\) FROM \(SELECT 1\) filter_row LEFT JOIN/);
+    expect(count(out, 'LATERAL')).toBe(1);
+    expect(render(of([condition('a.one'), condition('own')], 'OR'))).toMatch(/^\(SELECT \(a_one\([^)]*\) OR own\([^)]*\)\) FROM/);
+  });
+
+  it('joins each projection\'s read once, and only those the filter uses', () => {
+    const out = render(of([condition('a.one'), condition('b.one'), condition('b.one')]));
+    expect([count(out, 'shared_a ON true'), count(out, 'shared_b ON true')]).toEqual([1, 1]);
+    expect(render(of([condition('b.one')]))).not.toContain('shared_a');
+    expect(render(of([condition('own'), condition('own')]))).not.toContain('filter_row');
+  });
+
+  it('names the condition a projection refuses, inside a nested AND too', () => {
+    const refuse = () => { throw new FilterValueError('no'); };
+    expect(() => compileDeviceListFilter(of([condition('own'), of([condition('own'), condition('a.one')])]), new Map([...fields, ['a.one', refuse]]), reads))
+      .toThrow(expect.objectContaining({ status: 400, details: { path: ['filter', 'conditions', 1, 'conditions', 1] } }));
+  });
+});

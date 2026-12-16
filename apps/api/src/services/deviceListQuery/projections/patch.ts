@@ -128,7 +128,7 @@ const COUNT_OPERATORS: Record<string, string> = {
 };
 const INT_MAX = 2 ** 31 - 1;
 
-function countValue(field: string, operator: string, value: unknown): { symbol: string; n: number } {
+export function countValue(field: string, operator: string, value: unknown): { symbol: string; n: number } {
   const symbol = COUNT_OPERATORS[operator];
   if (!symbol) throw new FilterValueError(`${field} does not take the ${operator} operator`);
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > INT_MAX) {

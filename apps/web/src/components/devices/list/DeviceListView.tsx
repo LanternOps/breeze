@@ -146,8 +146,9 @@ export interface DeviceListViewProps {
     /**
      * The filter "Open in Devices" carries when the preset's own field exists only
      * with a projection the Devices page does not read (a catalog equivalent).
+     * Null when the catalog has no equivalent: the list then offers no link.
      */
-    openInDevicesFilter?: FilterConditionGroup;
+    openInDevicesFilter?: FilterConditionGroup | null;
   };
   /**
    * The rows themselves, for a list bounded by construction and below one page
@@ -819,7 +820,7 @@ export function DeviceListView(props: DeviceListViewProps) {
           {...toolbarOptions}
         />
       </div>
-      {preset && (
+      {preset && preset.openInDevicesFilter !== null && (
         <a
           href={openInDevicesHref(preset.openInDevicesFilter ?? preset.filter, api.filter, api.search)}
           className="text-sm font-medium text-primary underline-offset-2 hover:underline"

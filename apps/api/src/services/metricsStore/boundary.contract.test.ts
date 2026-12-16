@@ -48,21 +48,6 @@ const MODEL = 'Drizzle model of the current tables';
 
 /** Files that named a metric table on 2026-12-15, and the wave (plan key) that removes each. */
 const FROZEN_ALLOWLIST: Record<string, { reason: string; removedBy: Wave }> = {
-  'routes/analytics.ts': { reason: READS, removedBy: 'W2a-2' },
-  'routes/devices/metrics.ts': { reason: READS, removedBy: 'W2a-2' },
-  'routes/metrics.ts': { reason: READS, removedBy: 'W2a-2' },
-  'services/aiToolsAnalytics.ts': { reason: READS, removedBy: 'W2a-2' },
-  'services/aiToolsPerformance.ts': { reason: READS, removedBy: 'W2a-2' },
-  'services/alertCorrelationRca.ts': { reason: READS, removedBy: 'W2a-2' },
-  'services/portal/performanceReadModel.ts': { reason: READS, removedBy: 'W2a-2' },
-  'services/volumeForecastInputs.ts': { reason: READS, removedBy: 'W2a-2' },
-
-  'jobs/alertWorker.ts': { reason: 'unused import of the model', removedBy: 'W2a-4' },
-  'routes/agents/heartbeat.ts': { reason: 'writes the raw device sample', removedBy: 'W2a-4' },
-  'routes/agents/processSample.ts': { reason: 'writes the raw process sample', removedBy: 'W2a-4' },
-  'services/aiToolsExportDatasets/metrics.ts': { reason: READS, removedBy: 'W2a-4' },
-  'services/outcomeProbes.ts': { reason: 'probes a table chosen at run time', removedBy: 'W2a-4' },
-
   'services/metricRollups.ts': { reason: 'rollup SQL', removedBy: 'W2b-2' },
 
   'services/metricAnomalies.ts': { reason: 'detector SQL', removedBy: 'W2b-3' },
@@ -84,8 +69,6 @@ const FROZEN_ALLOWLIST: Record<string, { reason: string; removedBy: Wave }> = {
 
 /** Entries per wave. A number here may only go down; a wave that empties its row deletes it. */
 const FROZEN_COUNTS: Partial<Record<Wave, number>> = {
-  'W2a-2': 8,
-  'W2a-4': 5,
   'W2b-2': 1,
   'W2b-3': 2,
   'W3b': 2,
@@ -97,6 +80,7 @@ const FROZEN_COUNTS: Partial<Record<Wave, number>> = {
  * a Drizzle model or a SQL clause in one of them fails.
  */
 const LOGICAL_NAME_ALLOWLIST: Record<string, string> = {
+  'services/outcomeProbes.ts': 'logical source name: the episode key prefix, and the source a probe asks the module about',
   'services/metricAnomalyEpisodeKeys.ts': 'logical source name: keys by the CHECK-backed `source_table` value',
   'services/retentionMetrics.ts': 'prose: the help text of a maintenance metric',
 };

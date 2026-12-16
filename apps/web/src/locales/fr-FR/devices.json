@@ -4122,11 +4122,12 @@
     "colDetectionStatus": "Statut de détection",
     "colDevices": "Appareils",
     "colFresh": "Analyses récentes",
-    "colHostname": "Nom d'hôte",
-    "colOrganization": "Organisation",
     "colDetectedVersion": "Version détectée",
     "colScannedAt": "Dernière analyse",
-    "loadMore": "Charger plus"
+    "presetDetected": "{{product}} détecté ({{status}})",
+    "fieldDetected": "Produit détecté",
+    "drilldownUnavailable": "Cet état de détection ne peut pas être listé.",
+    "drilldownEmpty": "Aucun appareil de cette organisation ne signale actuellement ce produit avec cet état."
   },
   "uninstallState": {
     "pending": "Désinstallation de l'agent en file d'attente — expire {{when}}",
