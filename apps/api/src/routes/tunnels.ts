@@ -1265,6 +1265,7 @@ tunnelRoutes.post(
       sessionType: 'tunnel',
       userId: auth.user.id,
       mfaSatisfied: true,
+      agentId: liveAuthority.context.agentId,
       // Task 16: bind to issuer's trusted IP + UA.
       ip: getTrustedClientIp(c),
       userAgent: c.req.header('user-agent') ?? '',
@@ -1343,6 +1344,7 @@ tunnelRoutes.post(
       sessionType: 'tunnel-http',
       userId: auth.user.id,
       mfaSatisfied: true,
+      agentId: liveAuthority.context.agentId,
       ip: getTrustedClientIp(c),
       userAgent: c.req.header('user-agent') ?? '',
       ttlMs: HTTP_TICKET_TTL_MS,
@@ -1542,6 +1544,7 @@ vncExchangeRoutes.post(
       sessionType: 'tunnel',
       userId: record.userId,
       mfaSatisfied: true,
+      agentId: liveAuthority.context.agentId,
       // Task 16: bind to the exchanging viewer's IP + UA — they will
       // open the WS within seconds from the same browser.
       ip: getTrustedClientIp(c),
@@ -1913,6 +1916,7 @@ vncViewerRoutes.post('/downgrade-to-vnc', async (c) => {
     sessionType: 'tunnel',
     userId: bound.userId,
     mfaSatisfied: true,
+    agentId: bound.agentId,
     // Task 16: bind to the requester's IP + UA.
     ip: getTrustedClientIp(c),
     userAgent: c.req.header('user-agent') ?? '',

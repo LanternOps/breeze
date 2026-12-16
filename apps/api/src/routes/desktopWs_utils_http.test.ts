@@ -1101,6 +1101,7 @@ describe('desktopWs', () => {
         sessionId: SESSION_ID,
         sessionType: 'desktop',
         mfaSatisfied: true,
+        agentId: AGENT_ID,
       }));
       expect(createLegacyViewerCompatibilityWsTicket).not.toHaveBeenCalled();
     });

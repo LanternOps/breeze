@@ -511,6 +511,7 @@ import { dispatchBackupCatchUpJobs } from '../jobs/backupCatchUp';
 import {
   createAgentWsHandlers,
   createAgentWsRoutes,
+  findAgentSocketByToken,
   getAgentPresenceEpoch,
   AGENT_LEASE_SUPERSEDED_CLOSE_CODE,
   AGENT_LEASE_SUPERSEDED_CLOSE_REASON,
@@ -5079,6 +5080,8 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     expect(db.update).toHaveBeenCalledTimes(1);
     expect(getAgentPresenceEpoch('agent-p1')).toBe(4242);
     expect(getAgentPresenceEpoch('agent-never-connected')).toBeNull();
+    expect(findAgentSocketByToken(socket.connectionToken)).toEqual({ agentId: 'agent-p1', epoch: 4242 });
+    expect(findAgentSocketByToken('no-such-token')).toBeNull();
   });
 
   it('the upgrade route asks for the epoch before validation, waits for it, and builds the socket it was given to', async () => {

@@ -14,6 +14,7 @@ on:
       - apps/api/src/services/agentPresence.ts
       - apps/api/src/services/agentCommand*
       - apps/api/src/services/instanceRegistry.ts
+      - apps/api/src/services/remoteSessionAuth.ts
       - apps/api/src/routes/*Ws.ts
       - docker/*multi-api*
       - apps/api/src/__tests__/multiApi/**

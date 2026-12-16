@@ -145,6 +145,10 @@ async function handleEnter(c: Context, tunnelId: string, frameAncestor: string):
   }
 
   const consumed = await consumeWsTicket(ticket, { ip: getTrustedClientIp(c), userAgent: c.req.header('user-agent') ?? '' });
+  if (!consumed.ok && consumed.reason === 'owner_unavailable') {
+    recordTunnelHttpOutcome('host', 'owner_unavailable');
+    return c.text('Service unavailable', 503);
+  }
   if (!consumed.ok || consumed.sessionId !== tunnelId || consumed.sessionType !== 'tunnel-http') return authFailed(c);
 
   const liveAuthority = await authorizeTunnelContinuation(tunnelId, consumed.userId);
