@@ -20,6 +20,12 @@
  *     `policy-reconciliation-<deviceId>`. A device that flaps hostname three
  *     times in one second re-evaluates once, with the union of the changed
  *     fields — a burst can never fan out into a burst of evaluations.
+ *   - That merge is a read-then-write on the job, so requests from different
+ *     processes can overwrite or swallow each other. Each request therefore
+ *     first records its fields in Redis (`deviceGroupReevaluationPending.ts`),
+ *     and the fixed-id job evaluates that record together with its payload
+ *     (#14248). The fixed-id job is the record's only reader: whatever is
+ *     queued under any other id carries its whole request in its payload.
  *   - `requestDeviceGroupReevaluation` is FIRE-AND-FORGET on purpose: it
  *     returns a promise the caller must not await, so not even the enqueue's
  *     own Redis round trips happen while the request transaction is open, and
@@ -55,6 +61,12 @@ import {
   emitDeviceChange,
   initializeDeviceEventHandlers,
 } from '../events/deviceEvents';
+import {
+  clearPendingReevaluation,
+  readPendingReevaluation,
+  recordPendingReevaluation,
+  type PendingTokens,
+} from './deviceGroupReevaluationPending';
 import { referencingGroupBusy, waitForReferencingGroupKeys } from '../services/deviceMembershipReferences';
 import {
   forgetStatusGroupsAbsent,
@@ -160,7 +172,30 @@ export interface DeviceGroupReevaluationRequest {
 }
 
 /**
+ * Queue a request as a job of its own, under a unique id no existing record
+ * can swallow. The payload carries the whole request, so its entries in the
+ * pending record (`recorded`) are released once the job exists: the fixed-id
+ * job need not evaluate them again.
+ */
+async function enqueueOwnJob(
+  targetQueue: Queue<DeviceGroupReevaluationJobData>,
+  payload: DeviceGroupReevaluationJobData,
+  recorded: PendingTokens | null,
+): Promise<string> {
+  const job = await targetQueue.add(JOB_NAME, payload, {
+    ...jobOptions(),
+    jobId: `${deviceGroupReevaluationJobId(payload.deviceId)}-follow-up-${randomUUID()}`,
+  });
+  if (recorded) await clearPendingReevaluation(targetQueue, payload.deviceId, recorded);
+  return String(job.id);
+}
+
+/**
  * Enqueue (or coalesce into) the re-evaluation job for one device.
+ *
+ * The request is recorded BEFORE the fixed-id job is looked up. So when the
+ * merge or the add below loses a race with another process, the job that won
+ * was not yet running at that look-up, and it reads the record when it starts.
  *
  * Throws on Redis failure — callers on a request path must use
  * `requestDeviceGroupReevaluation` instead, which swallows and logs.
@@ -181,6 +216,10 @@ export async function scheduleDeviceGroupReevaluation(
     queuedAt: new Date().toISOString(),
   };
 
+  const recorded = await recordPendingReevaluation(targetQueue, request.deviceId, payload);
+  // Not recorded: nothing would catch a lost merge, so do not merge.
+  if (!recorded) return enqueueOwnJob(targetQueue, payload, null);
+
   const existing = await targetQueue.getJob(jobId);
   if (existing) {
     const state = await existing.getState();
@@ -189,11 +228,7 @@ export async function scheduleDeviceGroupReevaluation(
         // Already running: its snapshot of the device predates this change, so
         // coalescing into it would drop the change entirely. Queue a distinct
         // follow-up instead (same shape as schedulePeripheralPolicyDevice).
-        const followUp = await targetQueue.add(JOB_NAME, payload, {
-          ...jobOptions(),
-          jobId: `${jobId}-follow-up-${randomUUID()}`,
-        });
-        return String(followUp.id);
+        return enqueueOwnJob(targetQueue, payload, recorded);
       }
       const merged = mergeReevaluationRequests(existing.data, payload);
       await (existing as Job<DeviceGroupReevaluationJobData>).updateData({
@@ -206,9 +241,12 @@ export async function scheduleDeviceGroupReevaluation(
     }
     // A `failed`/`completed` record under this jobId would silently swallow
     // every future add (see services/bullmqUtils.ts) — drop it and re-add.
-    await existing.remove().catch((error) => {
+    try {
+      await existing.remove();
+    } catch (error) {
       console.error(`[DeviceGroupJobs] Failed to remove stale re-evaluation job ${jobId}:`, error);
-    });
+      return enqueueOwnJob(targetQueue, payload, recorded);
+    }
   }
 
   const job = await targetQueue.add(JOB_NAME, payload, { ...jobOptions(), jobId });
@@ -302,9 +340,9 @@ const afterCommitEnqueueChains = new Map<string, Promise<unknown>>();
  * same tick after commit. `scheduleDeviceGroupReevaluation` is a
  * read-then-write (getJob, then add or updateData), so racing it, both calls
  * see "no job", both `add` under the same jobId, and BullMQ keeps only the
- * first — dropping the second request's changed fields. Chained, the second
- * finds the first's job and merges into it. (Cross-process races were already
- * possible for the heartbeat path and are unchanged.)
+ * first. Chained, the second finds the first's job and merges into it. Requests
+ * that race anyway (other processes, the heartbeat path) are kept by the
+ * pending record (#14248); the chain only spares them the race.
  *
  * `runAfterDbContextCommit` is looked up on the module object at call time for
  * the same reason as `runWithSystemDbAccess`.
@@ -611,13 +649,53 @@ async function evaluateWaitingForReferencingGroupSaves(
 }
 
 /**
+ * One queued job. The fixed-id job also evaluates everything recorded for the
+ * device when it starts, and removes from the record only that, only after the
+ * evaluation succeeded: a failed job finds the same entries on its retry.
+ *
+ * Entries that remain were recorded while this job ran, by a producer that has
+ * not queued a job for them (it may have died). They get a follow-up, under a
+ * unique id: this job still holds the fixed one, which would swallow it. If
+ * that add fails the job fails, and its retry evaluates them.
+ */
+async function processQueuedReevaluation(
+  job: Job<DeviceGroupReevaluationJobData>,
+): Promise<{ evaluated: boolean; orgId: string | null }> {
+  const { data } = job;
+  if (job.id !== deviceGroupReevaluationJobId(data.deviceId)) return runDeviceGroupReevaluationJob(data);
+
+  const targetQueue = getDeviceGroupReevaluationQueue();
+  const pending = await readPendingReevaluation(targetQueue, data.deviceId);
+  if (!pending) {
+    // Other requests' fields may be recorded and cannot be known: evaluate
+    // every group, which covers them all.
+    return runDeviceGroupReevaluationJob({ ...data, eventType: 'device.created' });
+  }
+
+  const result = await runDeviceGroupReevaluationJob({ ...data, ...mergeReevaluationRequests(data, pending) });
+
+  const remaining = await clearPendingReevaluation(targetQueue, data.deviceId, pending.tokens);
+  if (Object.keys(remaining.tokens).length > 0) {
+    await enqueueOwnJob(targetQueue, {
+      ...data,
+      orgId: result.orgId ?? data.orgId,
+      eventType: remaining.eventType,
+      changedFields: remaining.changedFields,
+      reason: 'recorded_during_evaluation',
+      queuedAt: new Date().toISOString(),
+    }, remaining.tokens);
+  }
+  return result;
+}
+
+/**
  * Exported for the integration suite, which drives a REAL BullMQ worker against
  * real Redis + Postgres to prove the delay actually closes the commit race.
  */
 export function createDeviceGroupReevaluationWorker(): Worker<DeviceGroupReevaluationJobData> {
   return new Worker<DeviceGroupReevaluationJobData>(
     DEVICE_GROUP_REEVALUATION_QUEUE,
-    async (job: Job<DeviceGroupReevaluationJobData>) => runDeviceGroupReevaluationJob(job.data),
+    processQueuedReevaluation,
     {
       connection: getBullMQConnection(),
       concurrency: 4,
