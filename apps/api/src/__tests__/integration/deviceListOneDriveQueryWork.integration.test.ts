@@ -292,7 +292,7 @@ describe('POST /devices/query: the work of a onedrive sort and a onedrive filter
   }
 
   type Row = { id: string; hostname: string; projections: { onedrive: DeviceListOneDriveProjection } };
-  const rowOf = (result: { data: unknown }, hostname = 'odl-1') => (result.data as Row[]).find((row) => row.hostname === hostname)!;
+  const rowOf = (result: { data: unknown }, hostname = 'odl-1') => (result.data as unknown as Row[]).find((row) => row.hostname === hostname)!;
   const MB = 1024 * 1024;
   const COUNTS = ['kfmFolders', 'kfmRedirected', 'mountedCount', 'entitledCount', 'driftCount'] as const;
 
@@ -345,7 +345,7 @@ describe('POST /devices/query: the work of a onedrive sort and a onedrive filter
         VALUES (${f.p1.orgA}::uuid, ${f.p1.siteA1}::uuid, gen_random_uuid()::text, 'odl-none', 'windows', '11', 'amd64', '1')`);
       for (const key of ['kfmRedirected', 'mountedCount', 'entitledCount', 'driftCount']) {
         for (const dir of ['asc', 'desc']) {
-          const names = ((await listPlans(f, { sort: { key: `onedrive.${key}`, dir } })).result.data as Row[]).map((row) => row.hostname);
+          const names = ((await listPlans(f, { sort: { key: `onedrive.${key}`, dir } })).result.data as unknown as Row[]).map((row) => row.hostname);
           expect(names, `${key} ${dir}`).toHaveLength(7);
           const blank = [names.indexOf('odl-1'), names.indexOf('odl-none')].sort();
           expect([[0, 1], [5, 6]], `${key} ${dir} ${names.join()}`).toContainEqual(blank);
@@ -356,13 +356,13 @@ describe('POST /devices/query: the work of a onedrive sort and a onedrive filter
       for (const name of COUNTS) {
         for (const [operator, value] of [['equals', 0], ['notEquals', 0], ['notEquals', 1_000_000], ['greaterThan', 0], ['greaterThanOrEquals', 0], ['lessThan', 1_000_000], ['lessThanOrEquals', 1_000_000]] as const) {
           const found = (await listPlans(f, filter(`onedrive.${name}`, operator, value))).result;
-          if ((found.data as Row[]).some((row) => row.id === device.id)) matches.push(`${name} ${operator} ${value}`);
+          if ((found.data as unknown as Row[]).some((row) => row.id === device.id)) matches.push(`${name} ${operator} ${value}`);
           if (operator === 'greaterThanOrEquals') expect(found.pagination.total, name).toBe(5);
         }
       }
       for (const [operator, value] of [['equals', true], ['equals', false], ['notEquals', true], ['notEquals', false]] as const) {
         const found = (await listPlans(f, filter('onedrive.kfmProtected', operator, value))).result;
-        if ((found.data as Row[]).some((row) => row.id === device.id)) matches.push(`kfmProtected ${operator} ${value}`);
+        if ((found.data as unknown as Row[]).some((row) => row.id === device.id)) matches.push(`kfmProtected ${operator} ${value}`);
       }
       expect(matches).toEqual([]);
       // It did report.
