@@ -38,6 +38,7 @@ describe('DEVICE_LIST_SORT', () => {
       'patch.lastActivity',
       'patch.lastInstalledAt',
       'patch.lastScannedAt',
+      'quarantine.at',
       'managementPosture.status',
       'managementPosture.version',
       'managementPosture.scannedAt',

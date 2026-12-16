@@ -4,7 +4,6 @@ components/admin/AccountDeletionRequestDetail.tsx
 components/admin/AiKillSwitch.tsx
 components/admin/LlmProviderCatalog.tsx
 components/admin/OrgConnectedAppsPage.tsx
-components/admin/QuarantinedDevices.tsx
 components/admin/ThirdPartyCatalogEditor.tsx
 components/admin/UserDevicesPage.tsx
 components/agreements/SignedAgreementsPage.tsx

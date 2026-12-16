@@ -190,6 +190,8 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(await findRow('host-1')).toBeInTheDocument();
     expect(within(table()).getByText('host-2')).toBeInTheDocument();
     expect(queries[0]).toMatchObject({ scope: { orgIds: ['org-1'] }, class: 'agent', page: 1 });
+    // No defaultSort given: the query carries no sort.
+    expect(queries[0]!.sort).toBeUndefined();
     expect(screen.getByTestId(LIST)).toBeInTheDocument();
   });
 
