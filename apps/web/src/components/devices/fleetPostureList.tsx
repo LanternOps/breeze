@@ -37,6 +37,16 @@ export function isPostureStatus(value: string): value is DeviceListManagementPos
   return (STATUSES as readonly string[]).includes(value);
 }
 
+/** The scan's status as the report shows it; a status the scan does not define reads as itself. */
+export function postureStatusLabel(t: T, status: string): string {
+  switch (status) {
+    case 'active': return t('devices:fleetPosture.statusActive');
+    case 'installed': return t('devices:fleetPosture.statusInstalled');
+    case 'unknown': return t('devices:fleetPosture.statusUnknown');
+    default: return status;
+  }
+}
+
 /** The projection request for one product row of the report. */
 export function postureInclude(
   category: CategoryKey,
@@ -59,7 +69,7 @@ export function posturePreset(t: T, product: string, status: string) {
   };
   return {
     filter,
-    label: t('devices:fleetPosture.presetDetected', { product, status }),
+    label: t('devices:fleetPosture.presetDetected', { product, status: postureStatusLabel(t, status) }),
     openInDevicesFilter: null,
   };
 }
@@ -123,7 +133,7 @@ export function postureColumns(t: T): ListColumn<DeviceRow>[] {
         if (!status) return <span className="text-muted-foreground" data-testid={`posture-${row.id}-status`}>{DASH}</span>;
         return (
           <span className={`rounded border px-1.5 py-0.5 text-xs ${badgeClass(status)}`} data-testid={`posture-${row.id}-status`}>
-            {status}
+            {postureStatusLabel(t, status)}
           </span>
         );
       },

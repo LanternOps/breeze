@@ -277,7 +277,8 @@ export function Chip({ condition, onChange, onRemove, orgs, sites, groups, softw
   const { t } = useTranslation('devices');
   const [open, setOpen] = useState(defaultOpen);
   const ref = useRef<HTMLDivElement>(null);
-  const field = useFilterFieldLookup().get(condition.field);
+  const fieldLookup = useFilterFieldLookup();
+  const field = fieldLookup.get(condition.field);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const wasOpen = useRef(open);
@@ -330,7 +331,7 @@ export function Chip({ condition, onChange, onRemove, orgs, sites, groups, softw
 
       {open && (
         <div className="absolute left-0 top-7 z-30 w-72 rounded-md border bg-popover p-3 shadow-lg" role="dialog">
-          <div className="mb-2 text-sm font-semibold">{t(/* i18n-dynamic */ `filterChipBar.fields.${field.key}`, { defaultValue: field.label })}</div>
+          <div className="mb-2 text-sm font-semibold">{fieldLookup.translatesLabel(field.key) ? t(/* i18n-dynamic */ `filterChipBar.fields.${field.key}`, { defaultValue: field.label }) : field.label}</div>
           <FilterValueEditor
             field={field}
             condition={condition}

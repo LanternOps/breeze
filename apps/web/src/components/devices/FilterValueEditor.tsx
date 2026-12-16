@@ -411,6 +411,9 @@ export function summarizeCondition(field: FilterFieldDefinition, c: FilterCondit
 }): string {
   const op = operatorLabel(c.operator);
   if (NO_VALUE_OPERATORS.includes(c.operator)) return `${field.label} ${op}`;
+  // An enum value reads as the label its field gives it (a page's fields carry
+  // the column's labels: "Method is BitLocker", not "bitlocker").
+  const valueLabel = (val: string) => field.enumLabels?.[val] ?? CHIP_VALUE_DISPLAY_OVERRIDES[val] ?? val;
   let v: string;
   const lookupTable = !lookups ? undefined
     : field.key === 'orgId' ? lookups.orgs
@@ -423,7 +426,7 @@ export function summarizeCondition(field: FilterFieldDefinition, c: FilterCondit
       const byId = new Map(lookupTable.map(o => [o.id, o.name]));
       display = display.map(id => byId.get(id) ?? id.slice(0, 8));
     }
-    display = display.map(val => CHIP_VALUE_DISPLAY_OVERRIDES[val] ?? val);
+    display = display.map(val => valueLabel(val));
     v = display.length <= 2 ? display.join(', ') : `${display.length} values`;
   } else if (typeof c.value === 'object' && c.value && 'name' in c.value && 'version' in c.value) {
     v = `${c.value.name} ${c.value.version}`.trim();
@@ -441,7 +444,7 @@ export function summarizeCondition(field: FilterFieldDefinition, c: FilterCondit
     const named = lookupTable?.find(o => o.id === raw)?.name;
     // A yes/no value can arrive as the text 'true' / 'false' (an older link).
     const yesNo = field.type === 'boolean' && (raw === 'true' || raw === 'false') ? raw === 'true' : c.value;
-    v = named ?? CHIP_VALUE_DISPLAY_OVERRIDES[raw] ?? (typeof yesNo === 'boolean' ? (yesNo ? 'Yes' : 'No') : raw);
+    v = named ?? (typeof yesNo === 'boolean' ? (yesNo ? 'Yes' : 'No') : valueLabel(raw));
   }
   // "Software installed: any of 7-Zip" reads as a sentence; "Software installed has any of 7-Zip" did not.
   if (field.key.startsWith('software.') && (c.operator === 'hasAny' || c.operator === 'hasAll')) {
