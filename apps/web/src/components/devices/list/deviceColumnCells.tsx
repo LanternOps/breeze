@@ -42,8 +42,6 @@ import type { CustomFieldDefinition } from '../../../stores/customFieldDefinitio
 
 export type DeviceRow = DeviceSummary;
 
-/** The list response does not include custom-field values yet; a later wave adds them. */
-export type DeviceRowWithCustomFields = DeviceRow & { customFields?: Record<string, unknown> };
 
 export interface CellEnv {
   t: TFunction;
@@ -618,7 +616,7 @@ export function customFieldText(t: TFunction, def: CustomFieldDefinition, value:
 }
 
 export function customFieldCell(env: CellEnv, row: DeviceRow, def: CustomFieldDefinition): ReactNode {
-  const value = (row as DeviceRowWithCustomFields).customFields?.[def.fieldKey];
+  const value = row.customFields?.[def.fieldKey];
   const text = customFieldText(env.t, def, value);
   return (
     <span className={`block max-w-[200px] truncate ${MUTED}`} data-testid={`device-${row.id}-custom-${def.fieldKey}`}>

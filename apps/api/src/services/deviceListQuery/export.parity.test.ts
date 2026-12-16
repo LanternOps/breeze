@@ -124,6 +124,21 @@ describe('custom-field columns and unknown metrics (#14305, #14306)', () => {
     ].join('\n'));
   });
 
+  it("heads a custom column with the field's name and writes a dropdown's choice label, per the row's organization", () => {
+    const [frontDesk, mac] = FLEET;
+    const otherOrg = '00000000-0000-4000-8000-0000000000a2';
+    const csv = devicesToCsv(exportableColumns(['custom.tier']), [
+      { ...frontDesk!, customFields: { tier: 'g1' } },
+      { ...mac!, orgId: otherOrg, customFields: { tier: 'g1' } },
+    ], {
+      definitions: [
+        { fieldKey: 'tier', name: 'Support Tier', type: 'dropdown', orgId: null, options: { choices: [{ label: 'Gold', value: 'g1' }] } },
+        { fieldKey: 'tier', name: 'Tier (Org B)', type: 'dropdown', orgId: otherOrg, options: { choices: [{ label: 'Bronze', value: 'g1' }] } },
+      ],
+    });
+    expect(csv).toBe('"Device","Support Tier"\n"Front Desk","Gold"\n"mac-02","Bronze"');
+  });
+
   it('writes a boolean custom field as Yes/No', () => {
     const csv = devicesToCsv(exportableColumns(['custom.retired']), [row(8, 'agent', { hostname: 'b', status: 'online', customFields: { retired: false } })]);
     expect(csv).toBe('"Device","retired"\n"b","No"');

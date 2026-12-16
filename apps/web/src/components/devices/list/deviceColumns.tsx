@@ -62,10 +62,9 @@ import {
   warrantyCell,
   type CellEnv,
   type DeviceRow,
-  type DeviceRowWithCustomFields,
 } from './deviceColumnCells';
 
-export type { DeviceRow, DeviceRowWithCustomFields };
+export type { DeviceRow };
 
 /** Default columns of the Devices page and of the organization record's Devices tab. */
 export const DEVICE_LIST_DEFAULT_COLUMNS: ReadonlyArray<DeviceListColumnId> = DEFAULT_VISIBLE_COLUMNS;
@@ -259,7 +258,7 @@ function customColumn(env: CellEnv, def: CustomFieldDefinition): ListColumn<Devi
     testId: `device-col-${id}`,
     // Values arrive with `fields: ['customFields']`, which the list asks for while a custom column is visible.
     exportValue: (row) => {
-      const value = (row as DeviceRowWithCustomFields).customFields?.[def.fieldKey];
+      const value = row.customFields?.[def.fieldKey];
       if (typeof value === 'number') return value;
       return customFieldText(env.t, def, value) ?? null;
     },

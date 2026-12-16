@@ -9,7 +9,7 @@ import { getTestDb } from './setup';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { softwareInventory } from '../../db/schema';
+import { customFieldDefinitions, deviceCustomFieldValues, softwareInventory } from '../../db/schema';
 import {
   insertDevices, insertManualAssets, insertNetworkAssets, listQuery, orgCaller, partnerCaller, seedTwoPartners,
 } from './deviceListQuery.fixtures';
@@ -67,10 +67,56 @@ describe('POST /devices/query/export', () => {
     expect(res.headers.get('content-disposition')).toMatch(/^attachment; filename="devices-\d{4}-\d{2}-\d{2}\.csv"$/);
     expect((await res.text()).split('\n')).toEqual([
       '"Device","Status","OS","OS Version","Role","Headless","Pending Reboot","CPU %","RAM %","VPN"',
-      // An online agent with no metric sample is 0, as the list shows it; connected VPNs first.
-      '"a-online","Online","macOS","macOS 14.4.1","Server","Yes","Yes","0","0","Tailscale, ZeroTier"',
+      // An online agent with no metric sample is blank, as the list shows it (#14306); connected VPNs first.
+      '"a-online","Online","macOS","macOS 14.4.1","Server","Yes","Yes","","","Tailscale, ZeroTier"',
       '"b-offline","Offline","Linux","Test","Unknown","No","","","",""',
     ]);
+  });
+
+  runDb('writes custom-field columns from stored values, and the list returns them when asked (#14305)', async () => {
+    const f = await seedTwoPartners();
+    const [a, b] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'a-valued' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'b-blank' },
+    ]);
+    const fields = [
+      { fieldKey: 'qa_text', name: 'QA Text', type: 'text' as const, value: { valueText: 'TAG-001' } },
+      { fieldKey: 'qa_num', name: 'QA Number', type: 'number' as const, value: { valueNumber: 4.5 } },
+      { fieldKey: 'qa_bool', name: 'QA Bool', type: 'boolean' as const, value: { valueBool: false } },
+      { fieldKey: 'qa_date', name: 'QA Date', type: 'date' as const, value: { valueDate: '2026-12-01' } },
+      { fieldKey: 'qa_pick', name: 'QA Pick', type: 'dropdown' as const, value: { valueText: 'g1' } },
+    ];
+    for (const field of fields) {
+      // Partner-wide definitions, as the sweep used (#14305).
+      const [definition] = await getTestDb().insert(customFieldDefinitions).values({
+        partnerId: f.p1.id, fieldKey: field.fieldKey, name: field.name, type: field.type,
+        options: field.type === 'dropdown' ? { choices: [{ label: 'Gold', value: 'g1' }] } : null,
+      }).returning();
+      await getTestDb().insert(deviceCustomFieldValues).values({
+        orgId: f.p1.orgA, deviceId: a!, definitionId: definition!.id, fieldKey: field.fieldKey, source: 'manual', ...field.value,
+      });
+    }
+    const columns = fields.map((field) => `custom.${field.fieldKey}`);
+    const expected = [
+      '"Device","QA Text","QA Number","QA Bool","QA Date","QA Pick"',
+      '"a-valued","TAG-001","4.5","No","2026-12-01","Gold"',
+      '"b-blank","","","","",""',
+    ];
+    const orgUser = await orgCaller(f.p1.id, f.p1.orgA);
+    for (const caller of [await partnerCaller(f.p1.id), orgUser]) {
+      const res = await caller.post({ query: listQuery({ sort: { key: 'hostname', dir: 'asc' } }), columns }, '/query/export');
+      expect(res.status).toBe(200);
+      expect((await res.text()).split('\n')).toEqual(expected);
+    }
+    for (const cls of ['agent', 'all'] as const) {
+      const res = await orgUser.post(listQuery({ class: cls, fields: ['customFields'], sort: { key: 'hostname', dir: 'asc' } }));
+      expect(res.status).toBe(200);
+      const { data } = (await res.json()) as { data: Array<{ id: string; customFields?: Record<string, unknown> }> };
+      expect(data.map((row) => [row.id, row.customFields])).toEqual([
+        [a, { qa_text: 'TAG-001', qa_num: 4.5, qa_bool: false, qa_date: '2026-12-01', qa_pick: 'g1' }],
+        [b, {}],
+      ]);
+    }
   });
 
   runDb('rowIds outside the query scope are dropped, and a site-restricted user exports only the allowlist', async () => {
