@@ -15,6 +15,10 @@ vi.mock('../../components/shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../devices/list/useDeviceListPreview', () => ({
   useDeviceListPreview: () => ({ available: false, settled: true }),
 }));
+// The Vendor updates tab's shared list, as a stub: VendorUpdatesView.test.tsx covers it.
+vi.mock('../devices/list/DeviceListView', () => ({
+  DeviceListView: (props: { testId?: string }) => <div data-testid={props.testId} />,
+}));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: null }) }));
 vi.mock('../../stores/orgStore', () => {
   const read = () => ({ currentOrgId: null, organizations: [{ id: 'org-1', name: 'Acme Corp' }] });
@@ -29,6 +33,7 @@ import PatchesPage from './PatchesPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 import { useFeaturesStore } from '../../stores/featuresStore';
+import { decodeListFilter } from '../shared/list/useListHashState';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, ok = true, status = ok ? 200 : 500) =>
@@ -133,6 +138,11 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
 
   describe('the Vendor updates tab (#11074)', () => {
     const fleetCalls = () => fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith('/oem-updates/fleet'));
+    const listFilter = () => {
+      const raw = new URLSearchParams(window.location.hash.slice(1)).get('vendor.filters');
+      return raw ? decodeListFilter(raw) : null;
+    };
+    const overdue = { operator: 'AND', conditions: [{ field: 'oemUpdate.state', operator: 'equals', value: 'overdue' }] };
 
     beforeEach(() => {
       const compliance = fetchMock.getMockImplementation();
@@ -156,18 +166,24 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
       expect(window.location.hash).toBe('#vendor-updates');
     });
 
-    it('a deep link keeps its filter, and the page does not rewrite it away', async () => {
+    it('a deep link keeps its filter, as the list’s own', async () => {
       window.history.replaceState({}, '', '/patches#vendor-updates&state=overdue');
       render(<PatchesPage />);
-      await waitFor(() => expect(fleetCalls().some((u) => u.includes('state=overdue'))).toBe(true));
-      expect(window.location.hash).toBe('#vendor-updates&state=overdue');
+      await screen.findByTestId('vendor-updates-list');
+      await waitFor(() => expect(fleetCalls().length).toBeGreaterThan(0));
+      expect(listFilter()).toEqual(overdue);
+      expect(window.location.hash).toMatch(/^#vendor-updates&vendor\.filters=/);
     });
 
     it('offers the tab and its filter to an org switch', async () => {
       window.history.replaceState({}, '', '/patches#vendor-updates&state=failing');
       render(<PatchesPage />);
-      await waitFor(() => expect(activeTabText().trim()).toMatch(/vendor updates/i));
-      expect(orgSwitchKeptHash()).toBe('vendor-updates&state=failing');
+      await screen.findByTestId('vendor-updates-list');
+      const kept = orgSwitchKeptHash();
+      expect(kept).toMatch(/^vendor-updates&vendor\.filters=/);
+      expect(decodeListFilter(new URLSearchParams(kept!.slice('vendor-updates&'.length)).get('vendor.filters')!)).toEqual({
+        operator: 'AND', conditions: [{ field: 'oemUpdate.state', operator: 'equals', value: 'failing' }],
+      });
     });
 
     it('a deep link survives /config still being in flight, then selects the tab (#11249)', async () => {
@@ -187,8 +203,8 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
 
       release();
       await waitFor(() => expect(activeTabText().trim()).toMatch(/vendor updates/i));
-      await waitFor(() => expect(fleetCalls().some((u) => u.includes('state=overdue'))).toBe(true));
-      expect(window.location.hash).toBe('#vendor-updates&state=overdue');
+      await waitFor(() => expect(fleetCalls().length).toBeGreaterThan(0));
+      expect(listFilter()).toEqual(overdue);
     });
 
     it('does not load the fleet on the other tabs', async () => {

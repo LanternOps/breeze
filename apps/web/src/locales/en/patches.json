@@ -735,11 +735,7 @@
     "description": "Each maker's own update tool, kept running on a schedule by a configuration policy. Devices no such policy reaches show as Not managed.",
     "loadError": "Could not load vendor updates.",
     "retry": "Try again",
-    "pickOrganization": "Select an organization to see its vendor updates.",
-    "loading": "Loading vendor updates",
     "empty": "No devices match this filter.",
-    "vendorFilter": "Vendor",
-    "allVendors": "All vendors",
     "state": {
       "upToDate": "Up to date",
       "overdue": "Overdue",
@@ -747,12 +743,10 @@
       "notSupported": "Not supported",
       "notManaged": "Not managed",
       "waitingForReboot": "Waiting for restart",
-      "rebootOverdue": "Restart overdue"
+      "rebootOverdue": "Restart overdue",
+      "pendingRefresh": "Being evaluated"
     },
     "columns": {
-      "device": "Device",
-      "organization": "Organization",
-      "site": "Site",
       "vendor": "Vendor",
       "state": "State",
       "lastRun": "Last run",
@@ -760,8 +754,12 @@
     },
     "never": "Never",
     "scheduleNotHandedBack": "Breeze could not hand the vendor tool's schedule back",
-    "range": "{{from}}–{{to}} of {{total}}",
-    "previous": "Previous",
-    "next": "Next"
+    "pendingRefreshHint": "Breeze has not worked out this device's vendor update policy yet. It shows its state once the refresh finishes.",
+    "pendingNotice_one": "{{count}} device is still being evaluated and shows as Being evaluated until that finishes.",
+    "pendingNotice_other": "{{count}} devices are still being evaluated and show as Being evaluated until that finishes.",
+    "refresh": "Refresh",
+    "actions": {
+      "view": "View vendor updates"
+    }
   }
 }

@@ -1,281 +1,343 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DeviceListOemUpdateProjection, DeviceSummary } from '@breeze/shared';
+
 import '@/lib/i18n';
+import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
+import { decodeListFilter } from '../shared/list/useListHashState';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
+import { useOrgStore } from '@/stores/orgStore';
+import { navigateTo } from '@/lib/navigation';
+import { showToast } from '../shared/Toast';
 
-// #11074: the Vendor updates tab, against the JSON GET /oem-updates/fleet returns.
+// The Vendor updates tab on the shared device list (#13868): the `oemUpdate`
+// projection, with `GET /oem-updates/fleet` kept as the refresh trigger and the
+// source of the state counts.
 
-const org = vi.hoisted(() => ({ currentOrgId: null as string | null }));
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
+vi.mock('@/lib/listPreferences', () => ({
+  saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
+}));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
-vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: org.currentOrgId }) }));
-
-import { fetchWithAuth } from '../../stores/auth';
 import VendorUpdatesView from './VendorUpdatesView';
 
 const fetchMock = vi.mocked(fetchWithAuth);
+const LIST = 'vendor-updates-list';
+const ORG_A = 'aaaaaaaa-0000-4000-8000-000000000001';
+const ORG_B = 'bbbbbbbb-0000-4000-8000-000000000001';
 
 const COUNTS = { up_to_date: 12, overdue: 3, failing: 2, not_supported: 4, not_managed: 40, waiting_for_reboot: 5, reboot_overdue: 1 };
 
-const device = (overrides: Record<string, unknown> = {}) => ({
-  deviceId: 'device-1',
-  hostname: 'LAPTOP-01',
-  orgId: 'org-1',
-  orgName: 'Acme',
-  siteId: 'site-1',
-  siteName: 'Main',
-  deviceStatus: 'online',
-  lane: 'dell',
-  displayState: 'overdue',
-  lastOutcome: 'failed',
-  lastAttemptAt: '2027-02-20T02:00:00.000Z',
-  lastSuccessAt: null,
-  rebootPendingSince: null,
-  scheduleNotHandedBack: false,
-  ...overrides,
+const oem = (over: Partial<DeviceListOemUpdateProjection> = {}): DeviceListOemUpdateProjection => ({
+  state: 'overdue', lane: 'dell', lastOutcome: 'failed', lastAttemptAt: '2027-02-20T02:00:00.000Z', lastSuccessAt: null,
+  rebootPendingSince: null, scheduleNotHandedBack: false, pendingRefresh: false, ...over,
 });
+const device = (n: number, p: Partial<DeviceListOemUpdateProjection> = {}, over: Partial<DeviceSummary> = {}) =>
+  summary(n, { orgId: ORG_A, orgName: 'Alpha Org', siteName: 'Main', projections: { oemUpdate: oem(p) }, ...over });
 
-const respond = (body: unknown, status = 200) =>
-  ({ ok: status < 400, status, statusText: 'x', json: vi.fn().mockResolvedValue(body) }) as unknown as Response;
+type Answer = (url: string) => Response | Promise<Response> | undefined;
+type Fleet = { counts?: Record<string, number>; pendingRefresh?: number };
 
-const fleetCalls = () => fetchMock.mock.calls.map((call) => new URL(String(call[0]), 'http://x'));
-const lastCall = () => fleetCalls().at(-1)!;
+function serve(opts: { rows?: () => DeviceSummary[]; fleet?: Answer } = {}) {
+  const rows = opts.rows ?? (() => [device(1)]);
+  return serveDeviceList(fetchMock, () => {
+    const page = rows();
+    return { rows: page, total: page.length };
+  }, (url) => {
+    if (url.startsWith('/oem-updates/fleet')) return opts.fleet?.(url) ?? json(fleetBody());
+    return json({ data: [] });
+  });
+}
+const fleetBody = (over: Fleet = {}) => ({ counts: over.counts ?? COUNTS, total: 1, devices: [], ...(over.pendingRefresh ? { pendingRefresh: over.pendingRefresh } : {}) });
+
+/** A trigger answer the test releases by hand. */
+function deferred() {
+  let release!: (response: Response) => void;
+  const promise = new Promise<Response>((resolve) => { release = resolve; });
+  return { promise, release };
+}
+
+const fleetCalls = (server: ReturnType<typeof serve>) => server.calls.filter((c) => c.url.startsWith('/oem-updates/fleet'));
+const table = () => screen.findByTestId(`${LIST}-table`);
+const lastQuery = (server: ReturnType<typeof serve>) => server.queries[server.queries.length - 1];
+const hashFilter = () => {
+  const raw = new URLSearchParams(window.location.hash.slice(1)).get('vendor.filters');
+  return raw ? decodeListFilter(raw) : null;
+};
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  org.currentOrgId = null;
-  window.history.replaceState({}, '', '/patches#vendor-updates');
-  fetchMock.mockImplementation(async () => respond({ counts: COUNTS, total: 1, devices: [device()] }));
+  fetchMock.mockReset();
+  vi.mocked(showToast).mockReset();
+  vi.mocked(navigateTo).mockReset();
+  window.history.replaceState(null, '', '/patches#vendor-updates');
+  window.localStorage.clear();
+  useAuthStore.setState({
+    user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] },
+  } as never);
+  useOrgStore.setState({
+    currentOrgId: null, allOrgs: true,
+    organizations: [{ id: ORG_A, name: 'Alpha Org' }, { id: ORG_B, name: 'Beta Org' }],
+  } as never);
 });
 
-describe('VendorUpdatesView', () => {
-  it.each([
-    ['up_to_date', 'Up to date', '12'],
-    ['overdue', 'Overdue', '3'],
-    ['failing', 'Failing', '2'],
-    ['not_supported', 'Not supported', '4'],
-    ['not_managed', 'Not managed', '40'],
-    ['waiting_for_reboot', 'Waiting for restart', '5'],
-    ['reboot_overdue', 'Restart overdue', '1'],
-  ])('shows the count for %s', async (state, label, count) => {
+describe('VendorUpdatesView on the shared device list', () => {
+  it('reads the oemUpdate projection of every organization, in the tab’s state order', async () => {
+    const server = serve();
     render(<VendorUpdatesView />);
-    const tile = await screen.findByTestId(`vendor-updates-count-${state}`);
-    expect(tile).toHaveTextContent(label);
-    await waitFor(() => expect(tile).toHaveTextContent(count));
+    await table();
+    expect(server.queries[0]).toMatchObject({
+      scope: {},
+      class: 'agent',
+      include: [{ name: 'oemUpdate', args: {} }],
+      sort: { key: 'oemUpdate.state', dir: 'asc' },
+    });
+    expect(server.queries[0].filter).toBeUndefined();
   });
 
-  it('asks the fleet route for the first page with no filter', async () => {
+  it('pins the list to the organization in the switcher', async () => {
+    useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
+    const server = serve();
     render(<VendorUpdatesView />);
-    await screen.findByText('LAPTOP-01');
-    expect(lastCall().pathname).toBe('/oem-updates/fleet');
-    expect(lastCall().searchParams.get('offset')).toBe('0');
-    expect(lastCall().searchParams.get('limit')).toBe('50');
-    expect(lastCall().searchParams.has('state')).toBe(false);
-    expect(lastCall().searchParams.has('lane')).toBe(false);
+    await table();
+    expect(server.queries[0].scope).toEqual({ orgIds: [ORG_A] });
   });
 
-  it('a row links to the device', async () => {
+  it('draws the columns the old table had, each sorting on the server by the projection', async () => {
+    const server = serve();
     render(<VendorUpdatesView />);
-    const link = await screen.findByRole('link', { name: /LAPTOP-01/ });
-    expect(link).toHaveAttribute('href', '/devices/device-1');
+    const t = await table();
+    const headers = within(t).getAllByRole('columnheader').map((h) => h.textContent?.trim()).join('|');
+    for (const name of ['Device', 'Organization', 'Site', 'Vendor', 'State', 'Last run', 'Last success']) {
+      expect(headers).toContain(name);
+    }
+    for (const [name, key] of [
+      ['Vendor', 'oemUpdate.lane'], ['Last run', 'oemUpdate.lastAttemptAt'], ['Last success', 'oemUpdate.lastSuccessAt'],
+    ]) {
+      const header = within(await table()).getByRole('columnheader', { name: new RegExp(`^${name}`) });
+      fireEvent.click(within(header).getByRole('button'));
+      await waitFor(() => expect(lastQuery(server).sort?.key).toBe(key));
+    }
+    // State is the default sort: one click turns it the other way.
+    const state = within(await table()).getByRole('columnheader', { name: /^State/ });
+    fireEvent.click(within(state).getByRole('button'));
+    await waitFor(() => expect(lastQuery(server).sort?.key).toBe('oemUpdate.state'));
   });
 
-  it('a row shows its organization, site, vendor and state', async () => {
+  it('a row shows its vendor, state, runs, and links to the device', async () => {
+    serve({ rows: () => [device(1, { lastAttemptAt: null })] });
     render(<VendorUpdatesView />);
-    const row = await screen.findByTestId('vendor-updates-row-device-1');
-    expect(row).toHaveTextContent('Acme');
+    const t = await table();
+    const row = within(t).getByText('host-1').closest('tr')!;
+    expect(row).toHaveTextContent('Alpha Org');
     expect(row).toHaveTextContent('Main');
-    expect(row).toHaveTextContent('Dell');
-    expect(within(row).getByTestId('vendor-updates-row-state')).toHaveAttribute('data-state', 'overdue');
+    expect(within(row).getByTestId(`vendor-updates-${uuid(1)}-lane`)).toHaveTextContent('Dell');
+    const state = within(row).getByTestId(`vendor-updates-${uuid(1)}-state`);
+    expect(state).toHaveAttribute('data-state', 'overdue');
+    expect(state).toHaveTextContent('Overdue');
+    expect(within(row).getByTestId(`vendor-updates-${uuid(1)}-last-run`)).toHaveTextContent('Never');
+    expect(within(row).getByTestId(`vendor-updates-${uuid(1)}-last-success`)).toHaveTextContent('Never');
+    expect(within(row).getByRole('link', { name: 'host-1' })).toHaveAttribute('href', `/devices/${uuid(1)}`);
+    expect(within(row).queryByTestId(`vendor-updates-${uuid(1)}-schedule-note`)).toBeNull();
   });
 
   it('a schedule Breeze could not hand back says so on the row', async () => {
-    fetchMock.mockResolvedValue(respond({ counts: COUNTS, total: 1, devices: [device({ scheduleNotHandedBack: true })] }));
+    serve({ rows: () => [device(1, { scheduleNotHandedBack: true })] });
     render(<VendorUpdatesView />);
-    expect(await screen.findByTestId('vendor-updates-row-schedule-note')).toBeInTheDocument();
+    await table();
+    expect(screen.getAllByTestId(`vendor-updates-${uuid(1)}-schedule-note`)[0]).toHaveTextContent('could not hand');
   });
 
-  it('a row with no schedule problem has no such note', async () => {
+  it('a device whose policy is not worked out yet reads as being evaluated, not as not managed', async () => {
+    serve({ rows: () => [device(1, { state: 'not_managed', pendingRefresh: true }), device(2, { state: 'not_managed' })] });
     render(<VendorUpdatesView />);
-    await screen.findByText('LAPTOP-01');
-    expect(screen.queryByTestId('vendor-updates-row-schedule-note')).toBeNull();
+    await table();
+    const pending = screen.getAllByTestId(`vendor-updates-${uuid(1)}-state`)[0];
+    expect(pending).toHaveAttribute('data-state', 'pending');
+    expect(pending).toHaveTextContent('Being evaluated');
+    expect(pending).not.toHaveTextContent('Not managed');
+    expect(screen.getAllByTestId(`vendor-updates-${uuid(2)}-state`)[0]).toHaveTextContent('Not managed');
   });
 
-  describe('the filter lives in the hash', () => {
-    it('clicking a count filters, and writes the hash, never a query param', async () => {
-      render(<VendorUpdatesView />);
-      fireEvent.click(await screen.findByTestId('vendor-updates-count-overdue'));
-      await waitFor(() => expect(lastCall().searchParams.get('state')).toBe('overdue'));
-      expect(window.location.hash).toBe('#vendor-updates&state=overdue');
-      expect(window.location.search).toBe('');
-    });
-
-    it('clicking the selected count clears the filter', async () => {
-      window.history.replaceState({}, '', '/patches#vendor-updates&state=overdue');
-      render(<VendorUpdatesView />);
-      fireEvent.click(await screen.findByTestId('vendor-updates-count-overdue'));
-      await waitFor(() => expect(lastCall().searchParams.has('state')).toBe(false));
-      expect(window.location.hash).toBe('#vendor-updates');
-    });
-
-    it('a deep link lands filtered', async () => {
-      window.history.replaceState({}, '', '/patches#vendor-updates&state=failing&lane=hp');
-      render(<VendorUpdatesView />);
-      await waitFor(() => {
-        expect(lastCall().searchParams.get('state')).toBe('failing');
-        expect(lastCall().searchParams.get('lane')).toBe('hp');
-      });
-      expect(screen.getByTestId('vendor-updates-count-failing')).toHaveAttribute('aria-pressed', 'true');
-      expect(screen.getByTestId('vendor-updates-lane-filter')).toHaveValue('hp');
-    });
-
-    it('an unknown value in the hash is ignored', async () => {
-      window.history.replaceState({}, '', '/patches#vendor-updates&state=bogus&lane=acer');
-      render(<VendorUpdatesView />);
-      await screen.findByText('LAPTOP-01');
-      expect(lastCall().searchParams.has('state')).toBe(false);
-      expect(lastCall().searchParams.has('lane')).toBe(false);
-    });
-
-    it('the vendor filter writes the hash and keeps the state', async () => {
-      window.history.replaceState({}, '', '/patches#vendor-updates&state=overdue');
-      render(<VendorUpdatesView />);
-      fireEvent.change(await screen.findByTestId('vendor-updates-lane-filter'), { target: { value: 'dell' } });
-      await waitFor(() => expect(lastCall().searchParams.get('lane')).toBe('dell'));
-      expect(window.location.hash).toBe('#vendor-updates&state=overdue&lane=dell');
-    });
-
-    it('follows a hash changed from outside', async () => {
-      render(<VendorUpdatesView />);
-      await screen.findByText('LAPTOP-01');
-      await act(async () => {
-        window.history.replaceState({}, '', '/patches#vendor-updates&state=reboot_overdue');
-        window.dispatchEvent(new HashChangeEvent('hashchange'));
-      });
-      await waitFor(() => expect(lastCall().searchParams.get('state')).toBe('reboot_overdue'));
-    });
-  });
-
-  describe('paging', () => {
-    const many = (total: number) => respond({ counts: COUNTS, total, devices: [device()] });
-
-    it('next and previous move by a page, and a new filter goes back to the first', async () => {
-      fetchMock.mockResolvedValue(many(120));
-      render(<VendorUpdatesView />);
-      const next = await screen.findByTestId('vendor-updates-next');
-      await waitFor(() => expect(next).toBeEnabled());
-      expect(screen.getByTestId('vendor-updates-previous')).toBeDisabled();
-
-      fireEvent.click(next);
-      await waitFor(() => expect(lastCall().searchParams.get('offset')).toBe('50'));
-      await waitFor(() => expect(screen.getByTestId('vendor-updates-previous')).toBeEnabled());
-
-      fireEvent.click(screen.getByTestId('vendor-updates-count-overdue'));
-      await waitFor(() => {
-        expect(lastCall().searchParams.get('state')).toBe('overdue');
-        expect(lastCall().searchParams.get('offset')).toBe('0');
-      });
-    });
-
-    it('no next on the last page', async () => {
-      fetchMock.mockResolvedValue(many(1));
-      render(<VendorUpdatesView />);
-      await screen.findByText('LAPTOP-01');
-      expect(screen.getByTestId('vendor-updates-next')).toBeDisabled();
-    });
-  });
-
-  it('refetches when the header org changes', async () => {
-    const { rerender } = render(<VendorUpdatesView />);
-    await screen.findByText('LAPTOP-01');
-    const before = fetchMock.mock.calls.length;
-    org.currentOrgId = 'org-2';
-    rerender(<VendorUpdatesView />);
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(before));
-  });
-
-  it('another org\'s rows and counts do not stay on screen while the new org loads', async () => {
-    const { rerender } = render(<VendorUpdatesView />);
-    await screen.findByText('LAPTOP-01');
-
-    let answer: (value: Response) => void = () => {};
-    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
-    org.currentOrgId = 'org-2';
-    rerender(<VendorUpdatesView />);
-
-    expect(screen.queryByText('LAPTOP-01')).toBeNull();
-    expect(screen.getByTestId('vendor-updates-count-overdue')).not.toHaveTextContent('3');
-
-    await act(async () => {
-      answer(respond({ counts: COUNTS, total: 1, devices: [device({ deviceId: 'other', hostname: 'OTHER-ORG' })] }));
-    });
-    expect(await screen.findByText('OTHER-ORG')).toBeInTheDocument();
-  });
-
-  it('says it is loading while a new filter is on its way, and stops when it lands', async () => {
+  it('shows nothing for a row that is not an agent device', async () => {
+    serve({ rows: () => [summary(7, { class: 'network', projections: { oemUpdate: oem() } })] });
     render(<VendorUpdatesView />);
-    await screen.findByText('LAPTOP-01');
-    await waitFor(() => expect(screen.getByTestId('vendor-updates-view')).toHaveAttribute('aria-busy', 'false'));
+    await table();
+    expect(screen.queryByTestId(`vendor-updates-${uuid(7)}-state`)).toBeNull();
+  });
 
-    let answer: (value: Response) => void = () => {};
-    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
-    fireEvent.click(screen.getByTestId('vendor-updates-count-overdue'));
+  it('View opens the device on its Patches tab, where its vendor updates are', async () => {
+    serve();
+    render(<VendorUpdatesView />);
+    await table();
+    fireEvent.click(screen.getAllByTestId(`${LIST}-inline-view-vendor-updates-agent:${uuid(1)}`)[0]);
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`/devices/${uuid(1)}#patches`));
+  });
 
-    await waitFor(() => expect(screen.getByTestId('vendor-updates-view')).toHaveAttribute('aria-busy', 'true'));
-    await act(async () => {
-      answer(respond({ counts: COUNTS, total: 1, devices: [device()] }));
+  it('says so when nothing matches', async () => {
+    serve({ rows: () => [] });
+    render(<VendorUpdatesView />);
+    expect(await screen.findByText('No devices match this filter.')).toBeInTheDocument();
+  });
+});
+
+describe('VendorUpdatesView refresh trigger', () => {
+  it('asks the fleet route once, for one row, so it computes the pending policies', async () => {
+    const server = serve();
+    render(<VendorUpdatesView />);
+    await table();
+    await waitFor(() => expect(fleetCalls(server)).toHaveLength(1));
+    const url = new URL(fleetCalls(server)[0].url, 'http://x');
+    expect(url.pathname).toBe('/oem-updates/fleet');
+    expect(url.searchParams.get('limit')).toBe('1');
+    expect(url.searchParams.has('state')).toBe(false);
+    expect(url.searchParams.has('lane')).toBe(false);
+  });
+
+  it('re-reads the list once the refresh has computed the pending devices it showed', async () => {
+    const trigger = deferred();
+    let pending = true;
+    const server = serve({
+      rows: () => [device(1, { state: 'not_managed', pendingRefresh: pending })],
+      fleet: () => trigger.promise,
     });
-    await waitFor(() => expect(screen.getByTestId('vendor-updates-view')).toHaveAttribute('aria-busy', 'false'));
+    render(<VendorUpdatesView />);
+    await table();
+    expect(screen.getAllByTestId(`vendor-updates-${uuid(1)}-state`)[0]).toHaveTextContent('Being evaluated');
+    expect(server.queries).toHaveLength(1);
+
+    pending = false;
+    await act(async () => trigger.release(json(fleetBody())));
+    await waitFor(() => expect(server.queries).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByTestId(`vendor-updates-${uuid(1)}-state`)[0]).toHaveTextContent('Not managed'));
+    // One re-read per refresh, even if the device is still pending.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(server.queries).toHaveLength(2);
   });
 
-  it('a slow answer for an old filter does not overwrite the new one', async () => {
-    let answerOld: (value: Response) => void = () => {};
-    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { answerOld = resolve; }));
-    fetchMock.mockImplementation(async () => respond({ counts: COUNTS, total: 1, devices: [device({ deviceId: 'new', hostname: 'NEW-ONE' })] }));
-
+  it('re-reads a page that arrives pending after the refresh had already answered', async () => {
+    let pending = true;
+    const server = serve({ rows: () => [device(1, { state: 'not_managed', pendingRefresh: pending })] });
     render(<VendorUpdatesView />);
-    fireEvent.click(await screen.findByTestId('vendor-updates-count-overdue'));
-    await screen.findByText('NEW-ONE');
+    await waitFor(() => expect(fleetCalls(server)).toHaveLength(1));
+    await table();
+    pending = false;
+    await waitFor(() => expect(server.queries).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(server.queries).toHaveLength(2);
+  });
 
-    await act(async () => {
-      answerOld(respond({ counts: COUNTS, total: 1, devices: [device({ hostname: 'OLD-ONE' })] }));
+  it('does not re-read a list that showed no pending device', async () => {
+    const trigger = deferred();
+    const server = serve({ fleet: () => trigger.promise });
+    render(<VendorUpdatesView />);
+    await table();
+    await act(async () => trigger.release(json(fleetBody())));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(server.queries).toHaveLength(1);
+  });
+
+  it('says how many devices the worker is still evaluating, and Refresh asks again and re-reads', async () => {
+    let answer = fleetBody({ pendingRefresh: 700 });
+    const server = serve({ fleet: () => json(answer) });
+    render(<VendorUpdatesView />);
+    await table();
+    expect(await screen.findByTestId('vendor-updates-pending-notice')).toHaveTextContent('700');
+
+    answer = fleetBody();
+    fireEvent.click(screen.getByTestId('vendor-updates-refresh'));
+    await waitFor(() => expect(fleetCalls(server)).toHaveLength(2));
+    await waitFor(() => expect(server.queries).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByTestId('vendor-updates-pending-notice')).toBeNull());
+  });
+
+  it('a failed refresh says so and can be retried; the list still shows', async () => {
+    let fail = true;
+    const server = serve({ fleet: () => (fail ? json({ error: 'x' }, 500) : json(fleetBody())) });
+    render(<VendorUpdatesView />);
+    await table();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load vendor updates.');
+    fail = false;
+    fireEvent.click(screen.getByTestId('vendor-updates-retry'));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(fleetCalls(server)).toHaveLength(2);
+  });
+
+  it('asks again for the organization the switcher moves to, and drops the old counts', async () => {
+    const second = deferred();
+    let calls = 0;
+    const server = serve({ fleet: () => (++calls === 1 ? json(fleetBody()) : second.promise) });
+    render(<VendorUpdatesView />);
+    await table();
+    expect(await screen.findByRole('button', { name: 'Overdue (3)' })).toBeInTheDocument();
+    act(() => useOrgStore.setState({ currentOrgId: ORG_B, allOrgs: false } as never));
+    await waitFor(() => expect(fleetCalls(server)).toHaveLength(2));
+    expect(await screen.findByRole('button', { name: 'Overdue' })).toBeInTheDocument();
+    await act(async () => second.release(json(fleetBody({ counts: { ...COUNTS, overdue: 9 } }))));
+    expect(await screen.findByRole('button', { name: 'Overdue (9)' })).toBeInTheDocument();
+  });
+});
+
+describe('VendorUpdatesView filters', () => {
+  it.each([
+    ['up_to_date', 'Up to date (12)'],
+    ['overdue', 'Overdue (3)'],
+    ['failing', 'Failing (2)'],
+    ['not_supported', 'Not supported (4)'],
+    ['not_managed', 'Not managed (40)'],
+    ['waiting_for_reboot', 'Waiting for restart (5)'],
+    ['reboot_overdue', 'Restart overdue (1)'],
+  ])('the %s chip carries the fleet count and filters on the projection’s state', async (state, label) => {
+    const server = serve();
+    render(<VendorUpdatesView />);
+    await table();
+    fireEvent.click(await screen.findByRole('button', { name: label }));
+    const condition = { field: 'oemUpdate.state', operator: 'equals', value: state };
+    await waitFor(() => expect(lastQuery(server).filter).toEqual({ operator: 'AND', conditions: [condition] }));
+    expect(hashFilter()).toEqual({ operator: 'AND', conditions: [condition] });
+    expect(window.location.search).toBe('');
+  });
+
+  it('a link with state and lane lands filtered from the first request, as the list’s own filter', async () => {
+    window.history.replaceState(null, '', '/patches#vendor-updates&state=failing&lane=hp');
+    const server = serve();
+    render(<VendorUpdatesView />);
+    await table();
+    const filter = {
+      operator: 'AND',
+      conditions: [
+        { field: 'oemUpdate.state', operator: 'equals', value: 'failing' },
+        { field: 'oemUpdate.lane', operator: 'equals', value: 'hp' },
+      ],
+    };
+    expect(server.queries[0].filter).toEqual(filter);
+    expect(window.location.hash).toMatch(/^#vendor-updates&/);
+    expect(window.location.hash).not.toMatch(/(^|&)(state|lane)=/);
+    expect(hashFilter()).toEqual(filter);
+  });
+
+  it('adopts a link followed while the tab is open', async () => {
+    const server = serve();
+    render(<VendorUpdatesView />);
+    await table();
+    act(() => {
+      window.history.replaceState(null, '', '/patches#vendor-updates&lane=lenovo');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    expect(screen.queryByText('OLD-ONE')).toBeNull();
-    expect(screen.getByText('NEW-ONE')).toBeInTheDocument();
+    await waitFor(() => expect(lastQuery(server).filter).toEqual({
+      operator: 'AND', conditions: [{ field: 'oemUpdate.lane', operator: 'equals', value: 'lenovo' }],
+    }));
   });
 
-  it('shows a load failure with a way to retry, and no zero counts as if they were true', async () => {
-    fetchMock.mockResolvedValueOnce(respond({ error: 'nope' }, 500));
+  it('ignores a link value outside the vocabulary', async () => {
+    window.history.replaceState(null, '', '/patches#vendor-updates&state=bogus');
+    const server = serve();
     render(<VendorUpdatesView />);
-    const retry = await screen.findByTestId('vendor-updates-retry');
-    expect(screen.queryByTestId('vendor-updates-count-overdue')).toBeNull();
-    fireEvent.click(retry);
-    expect(await screen.findByText('LAPTOP-01')).toBeInTheDocument();
-  });
-
-  it('a network failure is a load failure too', async () => {
-    fetchMock.mockRejectedValueOnce(new Error('offline'));
-    render(<VendorUpdatesView />);
-    expect(await screen.findByTestId('vendor-updates-retry')).toBeInTheDocument();
-  });
-
-  it('a platform admin with no org selected is asked to pick one', async () => {
-    fetchMock.mockResolvedValue(respond({ error: 'orgId is required' }, 400));
-    render(<VendorUpdatesView />);
-    expect(await screen.findByTestId('vendor-updates-pick-org')).toBeInTheDocument();
-    expect(screen.queryByTestId('vendor-updates-retry')).toBeNull();
-  });
-
-  it('says so when a filter matches nothing', async () => {
-    fetchMock.mockResolvedValue(respond({ counts: COUNTS, total: 0, devices: [] }));
-    render(<VendorUpdatesView />);
-    expect(await screen.findByTestId('vendor-updates-empty')).toBeInTheDocument();
-  });
-
-  it('makes no mutating request', async () => {
-    render(<VendorUpdatesView />);
-    await screen.findByText('LAPTOP-01');
-    for (const call of fetchMock.mock.calls) {
-      expect((call[1] as RequestInit | undefined)?.method ?? 'GET').toBe('GET');
-    }
+    await table();
+    expect(server.queries[0].filter).toBeUndefined();
   });
 });

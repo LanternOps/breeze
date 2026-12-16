@@ -735,11 +735,7 @@
     "description": "Das Update-Tool des jeweiligen Herstellers, per Konfigurationsrichtlinie nach Zeitplan am Laufen gehalten. Geräte, die keine solche Richtlinie erreicht, erscheinen als „Nicht verwaltet“.",
     "loadError": "Hersteller-Updates konnten nicht geladen werden.",
     "retry": "Erneut versuchen",
-    "pickOrganization": "Wählen Sie eine Organisation aus, um deren Hersteller-Updates zu sehen.",
-    "loading": "Hersteller-Updates werden geladen",
     "empty": "Kein Gerät entspricht diesem Filter.",
-    "vendorFilter": "Hersteller",
-    "allVendors": "Alle Hersteller",
     "state": {
       "upToDate": "Auf dem neuesten Stand",
       "overdue": "Überfällig",
@@ -747,12 +743,10 @@
       "notSupported": "Nicht unterstützt",
       "notManaged": "Nicht verwaltet",
       "waitingForReboot": "Wartet auf Neustart",
-      "rebootOverdue": "Neustart überfällig"
+      "rebootOverdue": "Neustart überfällig",
+      "pendingRefresh": "Wird ausgewertet"
     },
     "columns": {
-      "device": "Gerät",
-      "organization": "Organisation",
-      "site": "Standort",
       "vendor": "Hersteller",
       "state": "Status",
       "lastRun": "Letzte Ausführung",
@@ -760,8 +754,12 @@
     },
     "never": "Nie",
     "scheduleNotHandedBack": "Breeze konnte den Zeitplan des Hersteller-Tools nicht zurückgeben",
-    "range": "{{from}}–{{to}} von {{total}}",
-    "previous": "Zurück",
-    "next": "Weiter"
+    "pendingRefreshHint": "Breeze hat die Hersteller-Update-Richtlinie dieses Geräts noch nicht ermittelt. Der Status erscheint, sobald die Aktualisierung abgeschlossen ist.",
+    "pendingNotice_one": "{{count}} Gerät wird noch ausgewertet und erscheint bis dahin als „Wird ausgewertet“.",
+    "pendingNotice_other": "{{count}} Geräte werden noch ausgewertet und erscheinen bis dahin als „Wird ausgewertet“.",
+    "refresh": "Aktualisieren",
+    "actions": {
+      "view": "Hersteller-Updates anzeigen"
+    }
   }
 }
