@@ -637,6 +637,8 @@ interface SubscriberState {
   retryDelayMs: number;
   revalidateTimer: ReturnType<typeof setInterval> | null;
   revalidating: Promise<void> | null;
+  /** The bounded wait of the SUBSCRIBE in flight: a second trigger joins it. */
+  attempting: Promise<SubscribeAttemptResult> | null;
 }
 
 let subscriberState: SubscriberState | null = null;
@@ -686,6 +688,7 @@ async function startSubscriberUnguarded(): Promise<'subscribed' | 'unavailable' 
     retryDelayMs: AGENT_DISCONNECT_SUBSCRIBE_RETRY_MIN_MS,
     revalidateTimer: null,
     revalidating: null,
+    attempting: null,
   };
   subscriberState = state;
   setAgentRoutingSubscriberUp(false);
@@ -723,8 +726,19 @@ async function startSubscriberUnguarded(): Promise<'subscribed' | 'unavailable' 
  * runs the re-check (a resubscribe ends a window in which messages were lost).
  * A failure or a timeout schedules the next attempt with backoff.
  */
-async function attemptSubscribe(state: SubscriberState): Promise<SubscribeAttemptResult> {
-  if (state.stopped) return 'failed';
+function attemptSubscribe(state: SubscriberState): Promise<SubscribeAttemptResult> {
+  if (state.stopped) return Promise.resolve('failed');
+  // ioredis's first `ready` arrives while the start's own attempt is pending:
+  // one SUBSCRIBE, one count, one log.
+  if (state.attempting) return state.attempting;
+  const attempt = runSubscribeAttempt(state).finally(() => {
+    if (state.attempting === attempt) state.attempting = null;
+  });
+  state.attempting = attempt;
+  return attempt;
+}
+
+async function runSubscribeAttempt(state: SubscriberState): Promise<SubscribeAttemptResult> {
   let pending: Promise<unknown>;
   try {
     pending = state.subscriber.subscribe(AGENT_DISCONNECT_CHANNEL);
@@ -732,23 +746,25 @@ async function attemptSubscribe(state: SubscriberState): Promise<SubscribeAttemp
     pending = Promise.reject(err);
   }
   const confirmed = pending.then(() => {
-      if (state.stopped || subscriberState !== state) return;
-      if (state.retryTimer) clearTimeout(state.retryTimer);
-      state.retryTimer = null;
-      state.retryDelayMs = AGENT_DISCONNECT_SUBSCRIBE_RETRY_MIN_MS;
-      if (state.up) return;
-      state.up = true;
-      setAgentRoutingSubscriberUp(true);
-      void revalidateAgentSockets('resubscribe');
+    if (state.stopped || subscriberState !== state) return;
+    if (state.retryTimer) clearTimeout(state.retryTimer);
+    state.retryTimer = null;
+    state.retryDelayMs = AGENT_DISCONNECT_SUBSCRIBE_RETRY_MIN_MS;
+    if (state.up) return;
+    state.up = true;
+    setAgentRoutingSubscriberUp(true);
+    void revalidateAgentSockets('resubscribe');
   });
   try {
     const answer = await beforeTransportDeadline(confirmed, Date.now() + AGENT_DISCONNECT_SUBSCRIBE_TIMEOUT_MS);
+    if (state.stopped) return 'failed';
     if (answer !== TRANSPORT_DEADLINE) return 'subscribed';
     recordAgentRoutingSubscribeFailure('timeout');
     logRelayRedisFailure('agent disconnect subscribe (deaf; retrying)', 'timed out');
     scheduleSubscribeRetry(state);
     return 'timeout';
   } catch (err) {
+    if (state.stopped) return 'failed';
     recordAgentRoutingSubscribeFailure('failed');
     logRelayRedisFailure('agent disconnect subscribe (deaf; retrying)', err);
     scheduleSubscribeRetry(state);
@@ -799,20 +815,25 @@ export async function revalidateAgentSockets(trigger: AgentSocketRevalidationTri
   const state = subscriberState;
   if (state?.revalidating) return state.revalidating;
   const run = (async () => {
-    const sockets = localAgentSockets();
-    if (!sockets || sockets.getConnectedAgentCount() === 0) return;
-    if (!(await anotherSocketOwnerLive())) {
-      recordAgentRoutingRevalidation(trigger, 'alone');
-      return;
-    }
     try {
+      const sockets = localAgentSockets();
+      if (!sockets || sockets.getConnectedAgentCount() === 0) return;
+      if (!(await anotherSocketOwnerLive())) {
+        recordAgentRoutingRevalidation(trigger, 'alone');
+        return;
+      }
       const outcome = await sockets.revalidateLocalAgentSockets();
       recordAgentRoutingRevalidation(trigger, outcome.unknown > 0 ? 'partial' : 'checked', outcome.closed);
       if (outcome.closed > 0) {
         console.warn(`[agentRouting] socket re-check (${trigger}) closed ${outcome.closed} of ${outcome.checked} socket(s)`);
       }
     } catch (err) {
-      recordAgentRoutingRevalidation(trigger, 'failed');
+      // Run from a timer and from a subscribe confirmation: it must never reject.
+      try {
+        recordAgentRoutingRevalidation(trigger, 'failed');
+      } catch {
+        // A metrics fault must not turn into an unhandled rejection either.
+      }
       logRelayDispatchIssue('agent socket re-check failed; none closed', err);
     }
   })();
@@ -830,6 +851,7 @@ export async function stopAgentDisconnectSubscriber(): Promise<void> {
   subscriberState = null;
   if (!state) return;
   state.stopped = true;
+  setAgentRoutingSubscriberUp(false);
   if (state.retryTimer) clearTimeout(state.retryTimer);
   if (state.revalidateTimer) clearInterval(state.revalidateTimer);
   const subscriber = state.subscriber;

@@ -401,6 +401,38 @@ describe('startAgentDisconnectSubscriber: never silently absent (finding 2)', ()
   });
 });
 
+describe('subscriber review fixes (#13656 W2c fix round)', () => {
+  afterEach(() => stopAgentDisconnectSubscriber());
+
+  it('the first ready while the start\'s own SUBSCRIBE is pending joins it: one SUBSCRIBE, one failure count', async () => {
+    vi.useFakeTimers();
+    const subscriber = fakeSubscriber(() => new Promise(() => {}));
+    redisMock.duplicate.mockReturnValue(subscriber);
+    const before = await counter(AGENT_ROUTING_SUBSCRIBE_FAILURES_METRIC, { reason: 'timeout' });
+
+    const starting = startAgentDisconnectSubscriber();
+    subscriber.emit('ready');
+    await vi.advanceTimersByTimeAsync(AGENT_DISCONNECT_SUBSCRIBE_TIMEOUT_MS + 1);
+    expect(await starting).toBe('timeout');
+    expect(subscriber.subscribe).toHaveBeenCalledTimes(1);
+    expect(await counter(AGENT_ROUTING_SUBSCRIBE_FAILURES_METRIC, { reason: 'timeout' })).toBe(before + 1);
+  });
+
+  it('a stopped subscriber reads deaf on the gauge', async () => {
+    redisMock.duplicate.mockReturnValue(fakeSubscriber(async () => 1));
+    await startAgentDisconnectSubscriber();
+    expect(await gauge(AGENT_ROUTING_SUBSCRIBER_UP_METRIC)).toBe(1);
+    await stopAgentDisconnectSubscriber();
+    expect(await gauge(AGENT_ROUTING_SUBSCRIBER_UP_METRIC)).toBe(0);
+  });
+
+  it('the re-check never rejects, whatever throws inside it', async () => {
+    sockets.getConnectedAgentCount.mockImplementation(() => { throw new Error('map fault'); });
+    await expect(revalidateAgentSockets('interval')).resolves.toBeUndefined();
+    sockets.getConnectedAgentCount.mockReturnValue(0);
+  });
+});
+
 describe('revalidateAgentSockets: the wall-clock backstop (finding 3)', () => {
   afterEach(() => stopAgentDisconnectSubscriber());
 
