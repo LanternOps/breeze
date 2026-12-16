@@ -59,6 +59,9 @@ describe('fleetCountsView', () => {
     expect(fleetCountsView(listHash([{ ...hp, operator: 'in', value: ['hp', 'dell'] }]))).toEqual(all);
     expect(fleetCountsView(listHash([failing, { ...hp, operator: 'in', value: ['hp', 'dell', 'lenovo'] }]))).toEqual(all);
     expect(fleetCountsView(`#vendor-updates&vendor.filters=${encodeListFilter({ operator: 'OR', conditions: [hp, dell] } as never)}`)).toEqual(all);
+    // One vendor however the filter spells it.
+    expect(fleetCountsView(`#vendor-updates&vendor.filters=${encodeListFilter({ operator: 'OR', conditions: [hp] } as never)}`)).toEqual({ apply: true, lane: 'hp' });
+    expect(fleetCountsView(`#vendor-updates&vendor.filters=${encodeListFilter({ operator: 'OR', conditions: [hp, hp] } as never)}`)).toEqual({ apply: true, lane: 'hp' });
   });
 
   it('shows no counts for any other filter, a search, a group or another class', () => {
@@ -68,6 +71,7 @@ describe('fleetCountsView', () => {
     expect(fleetCountsView(listHash([{ ...hp, value: 'acer' }]))).toEqual(hidden);
     // Lanes that leave none between them.
     expect(fleetCountsView(listHash([hp, dell]))).toEqual(hidden);
+    expect(fleetCountsView(listHash([{ operator: 'AND', conditions: [hp] }]))).toEqual(hidden);
     // A lane or a state: neither the lane's counts nor every lane's describe it.
     expect(fleetCountsView(`#vendor-updates&vendor.filters=${encodeListFilter({ operator: 'OR', conditions: [failing, hp] } as never)}`)).toEqual(hidden);
     expect(fleetCountsView(`${listHash([hp])}&vendor.q=lap`)).toEqual(hidden);

@@ -602,6 +602,32 @@ describe('VendorUpdatesView state counts for one vendor', () => {
     error.mockRestore();
   });
 
+  it('a new vendor whose first page shows devices being evaluated is re-read once its refresh has computed them', async () => {
+    const dell = deferred();
+    let pending = false;
+    const server = serve({
+      rows: () => [device(1, { state: 'not_managed', pendingRefresh: pending })],
+      fleet: (url) => (laneOf(url) === 'dell' ? dell.promise : byLane(url)),
+    });
+    render(<VendorUpdatesView />);
+    await table();
+    expect(await screen.findByRole('button', { name: 'Overdue (3)' })).toBeInTheDocument();
+    pending = true;
+    follow('#vendor-updates&lane=dell');
+    await waitFor(() => expect(laneOf(fleetCalls(server).at(-1)!.url)).toBe('dell'));
+    await waitFor(() => expect(screen.getAllByTestId(`vendor-updates-${uuid(1)}-state`)[0]).toHaveTextContent('Being evaluated'));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    // The first read, then the new vendor's: nothing re-reads before its refresh answers.
+    expect(server.queries).toHaveLength(2);
+    const readsBefore = server.queries.length;
+    pending = false;
+    await act(async () => dell.release(json(fleetBody({ counts: DELL }))));
+    await waitFor(() => expect(server.queries).toHaveLength(readsBefore + 1));
+    await waitFor(() => expect(screen.getAllByTestId(`vendor-updates-${uuid(1)}-state`)[0]).toHaveTextContent('Not managed'));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(server.queries).toHaveLength(readsBefore + 1);
+  });
+
   it('keeps the worker notice for a vendor’s refresh', async () => {
     window.history.replaceState(null, '', '/patches#vendor-updates&lane=hp');
     serve({ fleet: () => json(fleetBody({ counts: HP, pendingRefresh: 700 })) });

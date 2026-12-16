@@ -107,6 +107,8 @@ export default function VendorUpdatesView() {
   const [needsOrg, setNeedsOrg] = useState(false);
   const [countsView, setCountsView] = useState<FleetCountsView>(initialCountsView);
   const countsLane = countsView.lane;
+  // The lane the next trigger is for, as `handleRowsLoaded` last decided it.
+  const nextLane = useRef(countsLane);
   const [refreshing, setRefreshing] = useState(true);
   const [listKey, setListKey] = useState(0);
   const triggerSeq = useRef(0);
@@ -114,6 +116,8 @@ export default function VendorUpdatesView() {
   // whether it has answered (and how many it left to the worker), and whether
   // the list was re-read for it. One re-read per trigger at most.
   const cycle = useRef({ seenPending: false, done: false, leftToWorker: 0, reread: false });
+  // A page of a new vendor showed a pending device: the trigger for that vendor starts having seen it.
+  const carrySeenPending = useRef(false);
 
   const reread = useCallback(() => {
     cycle.current.reread = true;
@@ -122,7 +126,8 @@ export default function VendorUpdatesView() {
 
   const runTrigger = useCallback(async (force: boolean) => {
     const seq = ++triggerSeq.current;
-    cycle.current = { seenPending: false, done: false, leftToWorker: 0, reread: false };
+    cycle.current = { seenPending: carrySeenPending.current, done: false, leftToWorker: 0, reread: false };
+    carrySeenPending.current = false;
     setRefreshing(true);
     setTriggerFailed(false);
     setNeedsOrg(false);
@@ -174,10 +179,17 @@ export default function VendorUpdatesView() {
   const handleRowsLoaded = useCallback((rows: DeviceRow[]) => {
     for (const row of rows) seenRows.current.set(row.rowId, row);
     // The list has written its filter, search and class to the URL by the time a page arrives.
-    // A new vendor sends the trigger again, for that lane (`runTrigger` follows `countsLane`).
     const view = fleetCountsView(window.location.hash);
     setCountsView((prev) => (prev.apply === view.apply && prev.lane === view.lane ? prev : view));
-    if (!rows.some((row) => oemUpdateProjection(row)?.pendingRefresh)) return;
+    const hasPending = rows.some((row) => oemUpdateProjection(row)?.pendingRefresh);
+    if (view.lane !== nextLane.current) {
+      // A new vendor sends the trigger again, for that lane (`runTrigger` follows
+      // `countsLane`): that trigger, not the one before it, re-reads this page.
+      nextLane.current = view.lane;
+      carrySeenPending.current = hasPending;
+      return;
+    }
+    if (!hasPending) return;
     const current = cycle.current;
     current.seenPending = true;
     // A page read before the refresh committed: read it again, once. Devices the
