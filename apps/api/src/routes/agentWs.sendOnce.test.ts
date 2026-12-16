@@ -26,9 +26,7 @@ vi.mock('../services/agentPresence', async (importOriginal) => ({
   readAgentPresence: vi.fn(async () => null),
   probeAgentPresence: vi.fn(async () => ({ present: false })),
   setAgentPresence: vi.fn(async () => {}),
-  refreshAgentPresence: vi.fn(async () => true),
-  clearAgentPresence: vi.fn(async () => true),
-  clearAgentPresenceUnfenced: vi.fn(async () => {}),
+  clearAgentPresence: vi.fn(async () => 'cleared' as const),
 }));
 
 vi.mock('../config/env', async (importOriginal) => ({
@@ -59,7 +57,7 @@ import {
   type AgentCommand,
 } from './agentWs';
 import type { DatabaseClockReading, OneShotBinding, OneShotWriteOutcome } from '../services/agentCommandOneShot';
-import { clearAgentPresenceUnfenced } from '../services/agentPresence';
+import { clearAgentPresence } from '../services/agentPresence';
 import { breezeRole } from '../config/env';
 import { partnerTrustMode } from '../config/partnerTrustMode';
 import { evaluateCapability } from '../services/partnerTrust';
@@ -242,7 +240,8 @@ describe('sendCommandToAgentOnce', () => {
       if (r.write) expect(ws.send).toHaveBeenCalledWith(JSON.stringify(cmd));
     }
     expect(isAgentConnected(agentId)).toBe(r.connectedAfter);
-    if (ws && !r.connectedAfter) expect(clearAgentPresenceUnfenced).toHaveBeenCalledWith(agentId);
+    // An evicted socket's lease is cleared fenced by its own token (#13656 W2a).
+    if (ws && !r.connectedAfter) expect(clearAgentPresence).toHaveBeenCalledWith(agentId, expect.any(String));
   });
 
   it('throws in the worker role, like sendCommandToAgent, and writes nothing', () => {

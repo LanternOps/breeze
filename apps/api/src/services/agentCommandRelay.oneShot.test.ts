@@ -54,9 +54,7 @@ vi.mock('./agentPresence', async (importOriginal) => ({
   }),
   probeAgentPresence: vi.fn(async () => ({ present: false })),
   setAgentPresence: vi.fn(async () => {}),
-  refreshAgentPresence: vi.fn(async () => true),
-  clearAgentPresence: vi.fn(async () => true),
-  clearAgentPresenceUnfenced: vi.fn(async () => {}),
+  clearAgentPresence: vi.fn(async () => 'cleared' as const),
 }));
 
 // The database clock: by default the database agrees with this process's

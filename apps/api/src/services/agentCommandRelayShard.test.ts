@@ -50,6 +50,7 @@ import {
   RELAY_QUEUE_REGISTRY_KEY,
   sweepDeadRelayShards,
 } from './agentCommandRelayShard';
+import { INSTANCE_INDEX_KEY } from './instanceRegistry';
 
 type FakeQueue = {
   qualifiedName: string;
@@ -129,9 +130,11 @@ describe('shard owner key (the second-consumer guard)', () => {
     await expect(refreshRelayShard('inst-1', 'tok-1')).resolves.toBe('lost');
     const [, numKeys, key, token, ttl] = redisMock.eval.mock.calls[0]!;
     expect([numKeys, key, token, ttl]).toEqual([1, 'agent-relay-shard:inst-1', 'tok-1', String(RELAY_SHARD_OWNER_TTL_MS)]);
-    // Every refresh that holds the key re-registers the queue; a lost one does not.
-    expect(redisMock.sadd).toHaveBeenCalledTimes(2);
+    // Every refresh that holds the key re-registers the queue and the instance
+    // (the live-instance registry's discovery set, #13656 W2a); a lost one does not.
+    expect(redisMock.sadd).toHaveBeenCalledTimes(4);
     expect(redisMock.sadd).toHaveBeenCalledWith(RELAY_QUEUE_REGISTRY_KEY, 'agent-command-relay-inst-1');
+    expect(redisMock.sadd).toHaveBeenCalledWith(INSTANCE_INDEX_KEY, 'inst-1');
   });
 
   it('a failed re-registration after a reacquire is logged, and the shard is still reacquired', async () => {

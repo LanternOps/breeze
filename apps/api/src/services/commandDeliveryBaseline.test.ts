@@ -79,9 +79,7 @@ vi.mock('./agentPresence', async (importOriginal) => ({
   readAgentPresence: vi.fn(async () => null),
   probeAgentPresence: vi.fn(async () => ({ present: false })),
   setAgentPresence: vi.fn(async () => {}),
-  refreshAgentPresence: vi.fn(async () => true),
-  clearAgentPresence: vi.fn(async () => true),
-  clearAgentPresenceUnfenced: vi.fn(async () => {}),
+  clearAgentPresence: vi.fn(async () => 'cleared' as const),
 }));
 
 vi.mock('../db', async (importOriginal) => ({
@@ -141,7 +139,7 @@ import {
   type AgentCommand,
 } from '../routes/agentWs';
 import { RELAY_EVICT_JOB_NAME } from './agentCommandRelayEvict';
-import { clearAgentPresenceUnfenced, readAgentPresence } from './agentPresence';
+import { clearAgentPresence, readAgentPresence } from './agentPresence';
 import { createInstrumentedQueue } from './bullmqQueue';
 import { hasDbAccessContext } from '../db';
 import { breezeRole } from '../config/env';
@@ -1001,7 +999,8 @@ describe('baseline 3: sendCommandToAgent, one row per branch', () => {
     expect(isAgentConnected(agentId)).toBe(r.connectedAfter);
     expect(vi.mocked(evaluateCapability).mock.calls.length > 0).toBe(r.shadowEvaluated === true);
     if (ws && !r.connectedAfter) {
-      expect(clearAgentPresenceUnfenced).toHaveBeenCalledWith(agentId);
+      // Fenced by the evicted connection's own token (#13656 W2a).
+      expect(clearAgentPresence).toHaveBeenCalledWith(agentId, expect.any(String));
     }
   });
 });

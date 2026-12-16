@@ -23,6 +23,7 @@ import { notFoundResponse } from './middleware/notFoundResponse';
 import { agentAdmission } from './middleware/agentAdmission';
 import { publicAuthPoolLane } from './middleware/poolLane';
 import { startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
+import { startInstanceRegistry, stopInstanceRegistry } from './services/instanceRegistry';
 import { createGlobalBodyLimitMiddleware } from './middleware/bodyLimitGate';
 import { globalRateLimit, registerGlobalRateLimitSkipPrefix } from './middleware/globalRateLimit';
 import { exceptTunnelSurface, isTunnelSurface, tunnelHostClassifier, tunnelHostDispatch } from './middleware/tunnelHostDispatch';
@@ -1550,6 +1551,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   // process that is deliberately winding down and no longer serving traffic.
   stopEventLoopMonitor();
   stopAdmissionControl();
+  stopInstanceRegistry();
   // #3214. Also already unref'd, so this is tidiness — but it additionally stops
   // the watchdog opening a fresh probe connection while the pool is draining,
   // which would report `database-unreachable` about a process that is simply
@@ -2162,6 +2164,10 @@ async function bootstrap(): Promise<void> {
   // it in a presence lease (producers answer `offline` for a shard without an
   // owner). The consumer itself starts in initializeWorkers(). Never throws.
   if (breezeRole() !== 'worker' && startupChecks.redisOk) await claimAgentCommandRelayShard();
+  // #13656 W2a: the shard owner key just claimed is this process's entry in
+  // the live-instance registry; this loop only reads the registry and
+  // publishes the topology (a second live BREEZE_ROLE=all process is flagged).
+  if (breezeRole() !== 'worker') startInstanceRegistry();
 
   // W08: start sampling only after migrations and boot work, so their stalls
   // never enter the controller's history. Admission never affects /ready.

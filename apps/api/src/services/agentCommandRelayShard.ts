@@ -30,6 +30,7 @@
  * per process.
  */
 import { getRedis } from './redis';
+import { registerInstance } from './instanceRegistry';
 import { createInstrumentedQueue } from './bullmqQueue';
 import {
   agentCommandRelayQueueName,
@@ -53,10 +54,13 @@ export const RELAY_DRAIN_MAX_ACKS = 1_000;
 export const RELAY_QUEUE_REGISTRY_KEY = 'agent-relay-queues';
 const SCAN_COUNT = 500;
 
-// A plain SADD, not part of the owner-key scripts: the registry and an owner
+// Plain SADDs, not part of the owner-key scripts: the registries and an owner
 // key live in different Redis Cluster slots, so one script cannot touch both.
+// The second adds the instance to the live-instance registry's discovery set
+// (instanceRegistry.ts), whose entry is this owner key (#13656 W2a).
 async function registerRelayQueue(instanceId: string): Promise<void> {
   await getRedis()?.sadd(RELAY_QUEUE_REGISTRY_KEY, agentCommandRelayQueueName(instanceId));
+  await registerInstance(instanceId);
 }
 
 export type RelayShardAcquireResult = 'acquired' | 'held' | 'unavailable';

@@ -205,7 +205,11 @@ describe('agent command relay shards — two API instances, real Redis (#4134)',
     const redis = redisA.getRedis()!;
     const ownerKey = relayShardOwnerKey(A.id);
     const token = await redis.get(ownerKey);
-    expect(token).toMatch(UUID);
+    // The owner key's value is A's live-instance registry record (#13656 W2a):
+    // a random fencing token plus A's identity.
+    const record = JSON.parse(token!) as Record<string, unknown>;
+    expect(record).toMatchObject({ v: 1, instanceId: A.id, role: 'all', slot: null });
+    expect(record.token).toMatch(UUID);
     const pttl = await redis.pttl(ownerKey);
     expect(pttl).toBeGreaterThan(0);
     expect(pttl).toBeLessThanOrEqual(RELAY_SHARD_OWNER_TTL_MS);
