@@ -19,7 +19,16 @@ import {
   hypervStagingHelperRefusal,
 } from './backupWriteHelperGate';
 import { restoreIntegrityHelperRefusal } from './backupRestoreGate';
-import { payloadCarriesRestartSuspendKey, RESTART_SUSPEND_NOT_ALLOWED_MESSAGE } from './restartSuspendFence';
+import {
+  payloadCarriesRestartSuspendKey,
+  RESTART_SUSPEND_NOT_ALLOWED_MESSAGE,
+  withRestartSuspendKey,
+} from './restartSuspendFence';
+import {
+  bitLockerAgentTooOldMessage,
+  BITLOCKER_SUSPEND_DELAY_MESSAGE,
+  decideRestartBitLocker,
+} from './restartBitLocker';
 import { captureException } from './sentry';
 import { CommandTypes } from './commandTypes';
 import {
@@ -115,6 +124,12 @@ export type DispatchDeviceCommandResult =
         /** #12321: the payload carries the server-only BitLocker-suspend key. */
         | 'bitlocker_suspend_not_allowed'
         /**
+         * #13202: the device's patch policy suspends BitLocker before restarts,
+         * and this `reboot` / `reboot_safe_mode` carries a non-zero `delay`,
+         * which the agent refuses to combine with a suspend.
+         */
+        | 'bitlocker_suspend_delay'
+        /**
          * #13624: a `script` command whose requester the delivery-time check
          * would cancel for (no membership granting scripts:execute on the
          * device). See scriptRequesterAuthority.ts.
@@ -122,6 +137,17 @@ export type DispatchDeviceCommandResult =
         | typeof REQUESTER_NO_SCRIPT_AUTHORITY_REASON;
       error: string;
       trust?: { capability: 'device_execute'; reason: string };
+    }
+  | {
+      ok: false;
+      /**
+       * #13202: the device's patch policy suspends BitLocker before restarts,
+       * and its agent is below the minimum that can: the restart is not sent.
+       */
+      code: 'bitlocker_agent_too_old';
+      error: string;
+      agentVersion: string | null;
+      minAgentVersion: string;
     };
 
 /**
@@ -299,15 +325,44 @@ async function prepareDeviceCommand(
     return { ok: false, code: 'backup_helper_update_required', error: helperRefusal };
   }
 
+  // #13202: whether this restart asks the device to suspend BitLocker first
+  // (services/restartBitLocker.ts). After the fence above (a caller's payload
+  // never carries the key) and every other refusal, so the policy is read only
+  // for a restart that would otherwise go out. The key is added by
+  // `queueCommand` behind its own fence, from the server-only option; the
+  // returned payload carries it too, for the push below.
+  const bitlocker = await decideRestartBitLocker(device, input.type, payload);
+  if (bitlocker.kind === 'delay_not_allowed') {
+    return { ok: false, code: 'bitlocker_suspend_delay', error: BITLOCKER_SUSPEND_DELAY_MESSAGE };
+  }
+  if (bitlocker.kind === 'agent_too_old') {
+    return {
+      ok: false,
+      code: 'bitlocker_agent_too_old',
+      error: bitLockerAgentTooOldMessage(bitlocker.minAgentVersion),
+      agentVersion: bitlocker.agentVersion,
+      minAgentVersion: bitlocker.minAgentVersion,
+    };
+  }
+  const bitlockerSuspend = bitlocker.kind === 'suspend';
+
   const deliverBy = deliverByFor(policy);
   const command = await queueCommand(input.deviceId, input.type, payload, input.userId, {
     ...(input.commandId ? { commandId: input.commandId } : {}),
     deliverBy,
     submittedOrgId: device.orgId,
     ...(input.aiOrigin ? { aiOrigin: input.aiOrigin } : {}),
+    ...(bitlockerSuspend ? { bitlockerSuspend: true } : {}),
   });
 
-  return { ok: true, device, online, payload, command, deliverBy };
+  return {
+    ok: true,
+    device,
+    online,
+    payload: bitlockerSuspend ? withRestartSuspendKey(payload) : payload,
+    command,
+    deliverBy,
+  };
 }
 
 async function deliverPreparedDeviceCommand(

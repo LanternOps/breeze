@@ -196,6 +196,16 @@ describe('executeReboot', () => {
     expect(res).toEqual({ success: false, error: 'Device is offline, cannot execute command' });
   });
 
+  // #13202: a restart the BitLocker policy kept from being sent is a result,
+  // not an exception, and carries its class so the caller can tell it apart.
+  it('surfaces the dispatch refusal class with the error, without throwing', async () => {
+    vi.mocked(queueCommandForExecution).mockResolvedValue({
+      error: 'agent too old', refusal: 'bitlocker_agent_too_old',
+    } as never);
+    const res = await executeReboot('dev-1', 'reason', { delayMinutes: 15 });
+    expect(res).toEqual({ success: false, error: 'agent too old', refusal: 'bitlocker_agent_too_old' });
+  });
+
   // #11065 W04: a vendor update run's reboot says where it came from, and is
   // queued from outside any DB context, committed before the socket push.
   it('carries the caller\'s source and commits before delivery when asked', async () => {

@@ -758,6 +758,15 @@ async function evaluateRebootForResult(params: {
   const partialSuffix = overallSuccess
     ? ''
     : ' (job partially failed; successfully installed patches still require a reboot)';
+  if (!rebootResult.success && rebootResult.refusal === 'bitlocker_agent_too_old') {
+    // #13202: the device's patch policy suspends BitLocker before restarts and
+    // its agent is too old to, so the restart was not sent. An expected
+    // outcome until the agent updates, not a fault: no tracker event.
+    console.log(
+      `${rebootLog}: restart not sent — the agent is too old to suspend BitLocker as the patch policy requires`,
+    );
+    return;
+  }
   if (!rebootResult.success) {
     // captureException, not just a console line: a failure here leaves the
     // device patched but never restarted while the job still records success.

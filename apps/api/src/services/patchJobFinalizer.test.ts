@@ -64,6 +64,7 @@ vi.mock('./patchAlerts', () => ({
 import { db } from '../db';
 import { patchJobResults, patchJobs } from '../db/schema';
 import { evaluateRebootPolicy, executeReboot } from './patchRebootHandler';
+import { captureException } from './sentry';
 import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
 import { emitPatchJobFailureAlert } from './patchAlerts';
 import {
@@ -670,6 +671,45 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
     });
 
     expect(emitPatchJobFailureAlert).not.toHaveBeenCalled();
+  });
+
+  // #13202: a restart the BitLocker policy kept from being sent (the agent is
+  // too old to suspend) is an expected outcome, not a fault: no exception, no
+  // tracker event. Any other refusal is still reported.
+  describe('#13202: a restart the BitLocker policy did not send', () => {
+    const rebootNeeded = () => {
+      vi.mocked(db.select)
+        .mockImplementationOnce(() => whereChain([]) as any)
+        .mockImplementationOnce(() => limitChain([]) as any);
+      vi.mocked(evaluateRebootPolicy).mockResolvedValue({
+        shouldReboot: true, reason: 'policy always', deferred: false, windowEndsAt: null,
+      } as any);
+    };
+    const finalize = () => finalizePatchJobDevice({
+      patchJobId: JOB,
+      deviceId: DEVICE,
+      commandId: COMMAND,
+      terminal: successResult(),
+      completedAt: new Date(),
+      source: { kind: 'synchronous', context: CONTEXT },
+    });
+
+    it('bitlocker_agent_too_old: finalises without throwing and reports nothing to the tracker', async () => {
+      rebootNeeded();
+      vi.mocked(executeReboot).mockResolvedValue({
+        success: false, error: 'agent too old', refusal: 'bitlocker_agent_too_old',
+      } as any);
+      await expect(finalize()).resolves.toEqual({ applied: true });
+      expect(executeReboot).toHaveBeenCalled();
+      expect(captureException).not.toHaveBeenCalled();
+    });
+
+    it('any other refusal is still reported', async () => {
+      rebootNeeded();
+      vi.mocked(executeReboot).mockResolvedValue({ success: false, error: 'offline', refusal: 'device_offline' } as any);
+      await expect(finalize()).resolves.toEqual({ applied: true });
+      expect(captureException).toHaveBeenCalledTimes(1);
+    });
   });
 
   // #6910: winget "no applicable upgrade" (0x8A15002B) and a WUA update that

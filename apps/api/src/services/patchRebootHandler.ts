@@ -5,7 +5,11 @@
  * reboot commands via the existing command queue infrastructure.
  */
 
-import { queueCommandForExecution, queueCommandForExecutionWithSystemPrecheck } from './commandQueue';
+import {
+  queueCommandForExecution,
+  queueCommandForExecutionWithSystemPrecheck,
+  type CommandDispatchRefusal,
+} from './commandQueue';
 import { checkDeviceMaintenanceWindow, resolvePatchConfigForDevice } from './featureConfigResolver';
 import { captureException } from './sentry';
 import { rebootPromptTextSchemas } from '@breeze/shared/validators';
@@ -344,6 +348,12 @@ export interface RebootEvaluation {
 export interface RebootResult {
   success: boolean;
   error?: string;
+  /**
+   * The dispatch seam's refusal class, when it refused (#13202). Lets a caller
+   * tell an expected skip (`bitlocker_agent_too_old`: the device's patch policy
+   * suspends BitLocker before restarts and its agent cannot) from a fault.
+   */
+  refusal?: CommandDispatchRefusal;
   /** The delay actually dispatched, so the caller can record it on the job. */
   delayMinutes?: number;
 }
@@ -520,7 +530,7 @@ export async function executeReboot(
       });
 
   if (result.error) {
-    return { success: false, error: result.error };
+    return { success: false, error: result.error, ...(result.refusal ? { refusal: result.refusal } : {}) };
   }
 
   return { success: true, delayMinutes };

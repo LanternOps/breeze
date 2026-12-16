@@ -697,6 +697,35 @@ describe('device commands routes', () => {
       });
     });
 
+    it('#13202: reports the BitLocker restart refusals per device', async () => {
+      const oldId = '33333333-3333-3333-3333-333333333333';
+      const delayedId = '44444444-4444-4444-4444-444444444444';
+      vi.mocked(getDeviceWithOrgCheck)
+        .mockResolvedValueOnce({ id: oldId, orgId: 'org-123', hostname: 'pc', status: 'online' } as never)
+        .mockResolvedValueOnce({ id: delayedId, orgId: 'org-123', hostname: 'pc2', status: 'online' } as never);
+      dispatchDeviceCommandMock
+        .mockResolvedValueOnce({
+          ok: false, code: 'bitlocker_agent_too_old', error: 'agent too old',
+          agentVersion: '0.139.0', minAgentVersion: '0.140.0',
+        } as never)
+        .mockResolvedValueOnce({ ok: false, code: 'bitlocker_suspend_delay', error: 'no delay' } as never);
+
+      const res = await app.request('/devices/bulk/commands', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ deviceIds: [oldId, delayedId], type: 'reboot', payload: { delay: 5 } }),
+      });
+
+      expect(res.status).toBe(201);
+      expect(await res.json()).toMatchObject({
+        commands: [],
+        failed: [
+          { deviceId: oldId, code: 'AGENT_UPGRADE_REQUIRED', message: 'agent too old' },
+          { deviceId: delayedId, code: 'BITLOCKER_SUSPEND_DELAY', message: 'no delay' },
+        ],
+      });
+    });
+
     it('bulk refresh_inventory dedups already-pending devices, skips silently (caught by @xxiaoxiong on #831)', async () => {
       // Two devices: A has a pending refresh_inventory already, B does not.
       // Expected: A is silently skipped (not added to `failed`), B gets a
@@ -1406,6 +1435,48 @@ describe('device commands routes', () => {
 
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: 'refused by the fence', code: 'BITLOCKER_SUSPEND_NOT_ALLOWED' });
+    });
+
+    it('#13202: answers an agent too old to suspend BitLocker with 409 AGENT_UPGRADE_REQUIRED', async () => {
+      vi.mocked(getDeviceWithOrgCheck).mockResolvedValueOnce({
+        id: 'device-a', orgId: 'org-123', hostname: 'host-a', status: 'online',
+      } as never);
+      dispatchDeviceCommandMock.mockResolvedValueOnce({
+        ok: false, code: 'bitlocker_agent_too_old', error: 'agent too old',
+        agentVersion: '0.139.0', minAgentVersion: '0.140.0',
+      } as never);
+
+      const res = await app.request('/devices/device-a/commands', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ type: 'reboot', payload: {} }),
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        error: 'agent too old',
+        code: 'AGENT_UPGRADE_REQUIRED',
+        agentVersion: '0.139.0',
+        minAgentVersion: '0.140.0',
+      });
+    });
+
+    it('#13202: answers a delayed restart under the BitLocker policy with 400 BITLOCKER_SUSPEND_DELAY', async () => {
+      vi.mocked(getDeviceWithOrgCheck).mockResolvedValueOnce({
+        id: 'device-a', orgId: 'org-123', hostname: 'host-a', status: 'online',
+      } as never);
+      dispatchDeviceCommandMock.mockResolvedValueOnce({
+        ok: false, code: 'bitlocker_suspend_delay', error: 'no delay',
+      } as never);
+
+      const res = await app.request('/devices/device-a/commands', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ type: 'reboot', payload: { delay: 5 } }),
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'no delay', code: 'BITLOCKER_SUSPEND_DELAY' });
     });
 
     const sendSingle = (headers: Record<string, string> = {}) => app.request('/devices/device-a/commands', {
