@@ -12,48 +12,61 @@ import { PROCESS_LOCAL_STATE, type StateClass } from './processLocalState.regist
  * map live in `processLocalState.registry.ts`.
  *
  * The scanner parses each non-test `.ts` file with the TypeScript parser (no
- * type checker) and reports five shapes. Each has a fixture below that fails
- * unclassified, and `each detector rule is load-bearing` drops one rule at a
- * time to prove that rule, and no other, is what catches its fixture.
+ * type checker) and reports five shapes. Each has a fixture below that the
+ * scanner reports and `check` calls unclassified, and `each detector rule is
+ * load-bearing` drops one rule at a time to prove that rule is what catches
+ * its fixture.
  *
- *   collection       a top-level `const` holding `new Map|Set|WeakMap|WeakSet`
- *                    that starts empty, or that starts filled and is mutated
- *                    (`.set/.add/.delete/.clear` on that name in any scanned
- *                    file). A filled, never-mutated lookup table is a constant
- *                    and is not reported.
- *   empty-literal    a top-level `const` initialized with `[]` or `{}` (with
- *                    `as`/`satisfies` allowed): an empty literal at module
- *                    level only exists to be filled later.
- *   let              every top-level `let`/`var` declarator: reassignable by
- *                    definition, whatever it holds.
- *   set-interval     every `setInterval(...)` call anywhere in the file (also
- *                    `globalThis.setInterval`), anchored to the top-level
- *                    declaration that contains it. A timer started in a
- *                    function still runs once per process that calls it.
- *   singleton-field  a top-level `const x = new C(...)` where `C` is a class
- *                    declared in the same file or imported from a relative
- *                    path: each mutable field of `C` (not `readonly`, or
- *                    `readonly` holding a collection/array/object) is a
- *                    binding `x.field`. This is how `streamingSessionManager`'s
- *                    `sessions` map is seen.
+ *   collection     a top-level `const` holding `new Map|Set|WeakMap|WeakSet`
+ *                  (or `new EventEmitter()`) that starts empty, or that starts
+ *                  filled and is mutated (`.set/.add/.delete/.clear` on a
+ *                  receiver of that name in any scanned file); also such a
+ *                  container held as a property of a top-level object
+ *                  literal (`x.prop`). A filled lookup table that nothing
+ *                  mutates by that name is a constant and is not reported.
+ *   empty-literal  a top-level `const` initialized with `[]` or `{}` (with
+ *                  `as`/`satisfies` allowed): an empty literal at module
+ *                  level only exists to be filled later.
+ *   let            every top-level `let`/`var` declarator: reassignable by
+ *                  definition, whatever it holds.
+ *   set-interval   every call of a bare `setInterval(...)` or any
+ *                  `<expr>.setInterval(...)`, anywhere in the file, anchored
+ *                  to the top-level declaration that contains it (`:2`… by
+ *                  position for repeats). A timer started in a function still
+ *                  runs once per process that calls it.
+ *   class-field    a top-level `const x = new C(...)` (or `export default new
+ *                  C(...)`) where `C` is declared in the same file or reached
+ *                  by a named or default relative import: each mutable field
+ *                  of `C`, constructor parameter properties included, is a
+ *                  binding `x.field` (not `readonly`, or `readonly` holding a
+ *                  container). Also every mutable `static` field of a
+ *                  top-level class, as `C.field`. This is how
+ *                  `streamingSessionManager`'s `sessions` map is seen.
  *
  * Not seen (stated, not hidden): state built inside a function and returned;
  * fields of a class instantiated lazily into a `let` (the `let` is seen);
- * instances of package classes (Hono apps, prom-client metrics, BullMQ queues,
- * AsyncLocalStorage), whose state lives in the library or its store; mutation
- * of a filled `const` array or object literal; recursive `setTimeout` loops.
+ * inherited fields, and classes reached through a namespace import or a
+ * re-export; instances of package classes (Hono apps, prom-client metrics,
+ * BullMQ queues, AsyncLocalStorage), whose state lives in the library or its
+ * store; mutation of a filled `const` array or object literal, or of a filled
+ * collection through an alias; a container wrapped in a call
+ * (`Object.freeze(new Map())`); `let` nested in a top-level block; recursive
+ * `setTimeout` loops; `.js` files.
  *
  * Named caches classified by `processLocalCaches.contract.test.ts` are skipped
- * here (read from that file's map), so one binding has one classification.
+ * here (its map's keys, read from that file's source; a singleton's fields are
+ * skipped with it), so one binding has one classification.
  */
 
-type Rule = 'collection' | 'empty-literal' | 'let' | 'set-interval' | 'singleton-field';
+type Rule = 'collection' | 'empty-literal' | 'let' | 'set-interval' | 'class-field';
 
-const ALL_RULES: readonly Rule[] = ['collection', 'empty-literal', 'let', 'set-interval', 'singleton-field'];
+const ALL_RULES: readonly Rule[] = ['collection', 'empty-literal', 'let', 'set-interval', 'class-field'];
 
 interface ClassInfo {
-  /** Field names that hold mutable state on an instance. */
+  /** Instance field names (incl. constructor parameter properties) that hold mutable state. */
   mutableFields: string[];
+  /** Static field names that hold mutable state: process-wide whether or not an instance exists. */
+  mutableStatics: string[];
 }
 
 interface ParsedSource {
@@ -64,7 +77,7 @@ interface ParsedSource {
 
 interface ScanContext {
   rules: ReadonlySet<Rule>;
-  /** Identifiers that some scanned file mutates with `.set/.add/.delete/.clear(`. */
+  /** Names some scanned file mutates with `.set/.add/.delete/.clear(`: `x.set(…)` and `a.x.set(…)` both record `x`. */
   mutatedNames: ReadonlySet<string>;
   /** Top-level classes by file path, then class name. */
   classes: ReadonlyMap<string, ReadonlyMap<string, ClassInfo>>;
@@ -73,6 +86,8 @@ interface ScanContext {
 }
 
 const COLLECTIONS = new Set(['Map', 'Set', 'WeakMap', 'WeakSet']);
+/** Constructors whose instance is state whatever its arguments (listener lists). */
+const ALWAYS_STATE = new Set(['EventEmitter']);
 const COLLECTION_TYPE = /\b(?:Map|Set|WeakMap|WeakSet|Array|ReadonlyArray|Record)\b|\[\]/;
 const MUTATORS = new Set(['set', 'add', 'delete', 'clear']);
 
@@ -109,10 +124,12 @@ function isEmptyLiteral(expr: ts.Expression): boolean {
     || (ts.isObjectLiteralExpression(inner) && inner.properties.length === 0);
 }
 
-/** `new Map|Set|WeakMap|WeakSet(...)`: 'empty', 'filled', or null when it is not one. */
+/** `new Map|Set|WeakMap|WeakSet(...)` (or `new EventEmitter()`): 'empty', 'filled', or null when it is not one. */
 function collectionInit(expr: ts.Expression): 'empty' | 'filled' | null {
   const inner = unwrap(expr);
-  if (!ts.isNewExpression(inner) || !ts.isIdentifier(inner.expression) || !COLLECTIONS.has(inner.expression.text)) return null;
+  if (!ts.isNewExpression(inner) || !ts.isIdentifier(inner.expression)) return null;
+  if (ALWAYS_STATE.has(inner.expression.text)) return 'empty';
+  if (!COLLECTIONS.has(inner.expression.text)) return null;
   const args = inner.arguments ?? [];
   if (args.length === 0) return 'empty';
   const first = unwrap(args[0]!);
@@ -120,50 +137,67 @@ function collectionInit(expr: ts.Expression): 'empty' | 'filled' | null {
   return 'filled';
 }
 
-function classMutableFields(node: ts.ClassDeclaration, sf: ts.SourceFile): string[] {
-  const fields: string[] = [];
-  for (const member of node.members) {
-    if (!ts.isPropertyDeclaration(member)) continue;
-    if (hasModifier(member, ts.SyntaxKind.StaticKeyword) || hasModifier(member, ts.SyntaxKind.DeclareKeyword)) continue;
-    const name = member.name;
-    const fieldName = ts.isIdentifier(name) || ts.isPrivateIdentifier(name) || ts.isStringLiteral(name) ? name.text : null;
-    if (!fieldName) continue;
-    const init = member.initializer ? unwrap(member.initializer) : undefined;
-    if (init && (ts.isArrowFunction(init) || ts.isFunctionExpression(init))) continue; // a bound method, not state
-    const readonly = hasModifier(member, ts.SyntaxKind.ReadonlyKeyword);
-    if (!readonly) {
-      fields.push(fieldName);
-      continue;
-    }
-    const holdsContainer = init
-      ? collectionInit(init) !== null || ts.isArrayLiteralExpression(init) || ts.isObjectLiteralExpression(init)
-      : member.type !== undefined && COLLECTION_TYPE.test(member.type.getText(sf));
-    if (holdsContainer) fields.push(fieldName);
-  }
-  return fields;
+/** Whether a field holds state: not `readonly`, or `readonly` holding a container. */
+function fieldIsState(node: ts.PropertyDeclaration | ts.ParameterDeclaration, sf: ts.SourceFile): boolean {
+  const init = node.initializer ? unwrap(node.initializer) : undefined;
+  if (init && (ts.isArrowFunction(init) || ts.isFunctionExpression(init))) return false; // a bound method, not state
+  if (!hasModifier(node, ts.SyntaxKind.ReadonlyKeyword)) return true;
+  return init
+    ? collectionInit(init) !== null || ts.isArrayLiteralExpression(init) || ts.isObjectLiteralExpression(init)
+    : node.type !== undefined && COLLECTION_TYPE.test(node.type.getText(sf));
 }
 
-/** Top-level classes in one parsed file, by name. */
+function memberName(name: ts.PropertyName | ts.BindingName): string | null {
+  return ts.isIdentifier(name) || ts.isPrivateIdentifier(name) || ts.isStringLiteral(name) ? name.text : null;
+}
+
+const PARAMETER_PROPERTY = [
+  ts.SyntaxKind.PrivateKeyword, ts.SyntaxKind.ProtectedKeyword, ts.SyntaxKind.PublicKeyword, ts.SyntaxKind.ReadonlyKeyword,
+];
+
+function classInfo(node: ts.ClassLikeDeclaration, sf: ts.SourceFile): ClassInfo {
+  const mutableFields: string[] = [];
+  const mutableStatics: string[] = [];
+  for (const member of node.members) {
+    if (ts.isConstructorDeclaration(member)) {
+      for (const param of member.parameters) {
+        const name = memberName(param.name);
+        if (name && PARAMETER_PROPERTY.some((kind) => hasModifier(param, kind)) && fieldIsState(param, sf)) mutableFields.push(name);
+      }
+      continue;
+    }
+    if (!ts.isPropertyDeclaration(member) || hasModifier(member, ts.SyntaxKind.DeclareKeyword)) continue;
+    const name = memberName(member.name);
+    if (!name || !fieldIsState(member, sf)) continue;
+    (hasModifier(member, ts.SyntaxKind.StaticKeyword) ? mutableStatics : mutableFields).push(name);
+  }
+  return { mutableFields, mutableStatics };
+}
+
+/** Top-level classes in one parsed file, by name; a default-exported class is also under `default`. */
 function collectClasses(parsed: ParsedSource): Map<string, ClassInfo> {
   const out = new Map<string, ClassInfo>();
   for (const statement of parsed.sf.statements) {
-    if (ts.isClassDeclaration(statement) && statement.name) {
-      out.set(statement.name.text, { mutableFields: classMutableFields(statement, parsed.sf) });
-    }
+    if (!ts.isClassDeclaration(statement)) continue;
+    const info = classInfo(statement, parsed.sf);
+    if (statement.name) out.set(statement.name.text, info);
+    if (hasModifier(statement, ts.SyntaxKind.DefaultKeyword)) out.set('default', info);
   }
   return out;
 }
 
-/** Identifiers mutated with `.set/.add/.delete/.clear(` anywhere in one file. */
+/**
+ * Names mutated with `.set/.add/.delete/.clear(` anywhere in one file: the
+ * receiver's own name, so `x.set(…)`, `this.x.set(…)` and `ns.x.set(…)` all
+ * record `x`. Matching is by name across files: a shared name over-reports
+ * (fails loudly), and only a mutation through an alias is missed.
+ */
 function collectMutatedNames(parsed: ParsedSource, into: Set<string>): void {
   const visit = (node: ts.Node): void => {
-    if (
-      ts.isCallExpression(node)
-      && ts.isPropertyAccessExpression(node.expression)
-      && MUTATORS.has(node.expression.name.text)
-      && ts.isIdentifier(node.expression.expression)
-    ) {
-      into.add(node.expression.expression.text);
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && MUTATORS.has(node.expression.name.text)) {
+      const receiver = unwrap(node.expression.expression);
+      if (ts.isIdentifier(receiver)) into.add(receiver.text);
+      else if (ts.isPropertyAccessExpression(receiver)) into.add(receiver.name.text);
     }
     ts.forEachChild(node, visit);
   };
@@ -186,21 +220,28 @@ function statementAnchor(statement: ts.Statement): string {
   return '<module>';
 }
 
-/** Resolve the class a top-level `new C(...)` constructs, if it is in-repo. */
+/** Resolve the class a top-level `new C(...)` constructs, if it is declared in-repo (same file, named or default import). */
 function resolveClass(parsed: ParsedSource, className: string, ctx: ScanContext): ClassInfo | null {
   const local = ctx.classes.get(parsed.path)?.get(className);
   if (local) return local;
   for (const statement of parsed.sf.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-    const bindings = statement.importClause?.namedBindings;
-    if (!bindings || !ts.isNamedImports(bindings)) continue;
-    const element = bindings.elements.find((el) => el.name.text === className);
-    if (!element) continue;
+    const clause = statement.importClause;
+    const bindings = clause?.namedBindings;
+    const element = bindings && ts.isNamedImports(bindings) ? bindings.elements.find((el) => el.name.text === className) : undefined;
+    const exported = element ? (element.propertyName?.text ?? className) : clause?.name?.text === className ? 'default' : null;
+    if (!exported) continue;
     const resolved = ctx.resolveImport(parsed.path, statement.moduleSpecifier.text);
-    if (!resolved) return null;
-    return ctx.classes.get(resolved)?.get(element.propertyName?.text ?? className) ?? null;
+    return resolved ? ctx.classes.get(resolved)?.get(exported) ?? null : null;
   }
   return null;
+}
+
+/** Mutable fields of the in-repo class a `new C(...)` expression constructs, or []. */
+function singletonFields(parsed: ParsedSource, expr: ts.Expression, ctx: ScanContext): string[] {
+  const inner = unwrap(expr);
+  if (!ts.isNewExpression(inner) || !ts.isIdentifier(inner.expression)) return [];
+  return resolveClass(parsed, inner.expression.text, ctx)?.mutableFields ?? [];
 }
 
 /** Every module-level mutable binding in one parsed file, as registry keys. */
@@ -230,9 +271,30 @@ function scanParsed(parsed: ParsedSource, ctx: ScanContext): string[] {
         continue;
       }
       const inner = unwrap(init);
-      if (on('singleton-field') && ts.isNewExpression(inner) && ts.isIdentifier(inner.expression)) {
-        const info = resolveClass(parsed, inner.expression.text, ctx);
-        if (info) found.push(...info.mutableFields.map((field) => `${path}#${name}.${field}`));
+      if (ts.isObjectLiteralExpression(inner)) {
+        // `const registry = { pending: new Map() }`: a container held one level down.
+        for (const property of inner.properties) {
+          if (!ts.isPropertyAssignment(property)) continue;
+          const key = memberName(property.name);
+          const held = collectionInit(property.initializer);
+          if (on('collection') && key && (held === 'empty' || (held === 'filled' && ctx.mutatedNames.has(key)))) {
+            found.push(`${path}#${name}.${key}`);
+          }
+        }
+        continue;
+      }
+      if (on('class-field')) found.push(...singletonFields(parsed, init, ctx).map((field) => `${path}#${name}.${field}`));
+    }
+  }
+
+  if (on('class-field')) {
+    for (const statement of sf.statements) {
+      if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
+        found.push(...singletonFields(parsed, statement.expression, ctx).map((field) => `${path}#default.${field}`));
+      }
+      if (ts.isClassDeclaration(statement)) {
+        const className = statement.name?.text ?? 'default';
+        found.push(...classInfo(statement, sf).mutableStatics.map((field) => `${path}#${className}.${field}`));
       }
     }
   }
@@ -325,7 +387,7 @@ function scanRepo(): string[] {
 /** Keys `processLocalCaches.contract.test.ts` classifies (read from its map's source). */
 function cacheContractKeys(): Set<string> {
   const source = readFileSync(join(SRC_ROOT, '__tests__', 'processLocalCaches.contract.test.ts'), 'utf8');
-  return new Set([...source.matchAll(/^\s*'((?:apps|ee)\/[^'#]+#[^']+)':\s*\{/gm)].map((match) => match[1]!));
+  return new Set([...source.matchAll(/^\s*'((?:apps|ee)\/[^'#]+#[^']+)':/gm)].map((match) => match[1]!));
 }
 
 // ── tests ───────────────────────────────────────────────────────────────────
@@ -335,7 +397,7 @@ const FIXTURES: Record<Rule, { source: string; key: string }> = {
   'empty-literal': { source: 'export const typeHolds: Record<string, () => boolean> = {};\n', key: 'fixture.ts#typeHolds' },
   let: { source: 'let lastSeenAt = 0;\n', key: 'fixture.ts#lastSeenAt' },
   'set-interval': { source: 'setInterval(() => sweep(), 1_000);\n', key: 'fixture.ts#setInterval@<module>' },
-  'singleton-field': {
+  'class-field': {
     source: [
       'export class SessionManager {',
       '  private sessions = new Map<string, number>();',
@@ -354,11 +416,17 @@ describe('process-local state scanner (W4a #14246)', () => {
     const found = scanSources({ 'fixture.ts': FIXTURES.collection.source });
     expect(check(found, {}).unclassified).toEqual(['fixture.ts#pending']);
     expect(check(found, { 'fixture.ts#pending': { kind: 'per-process-ok', reason: 'fixture' } }).unclassified).toEqual([]);
+    // The same container one level down in an object literal, and a listener list.
+    expect(scanSources({
+      'fixture.ts': "export const registry = { pending: new Set<string>(), label: 'x' };\nexport const bus = new EventEmitter();\n",
+    })).toEqual(['fixture.ts#registry.pending', 'fixture.ts#bus']);
   });
 
   it('a module-level let holding mutable state fails', () => {
-    const found = scanSources({ 'fixture.ts': 'let lastSeenAt = 0;\nexport let client: { n: number } | null = null, other = 1;\n' });
-    expect(check(found, {}).unclassified).toEqual(['fixture.ts#client', 'fixture.ts#lastSeenAt', 'fixture.ts#other']);
+    const found = scanSources({
+      'fixture.ts': 'let lastSeenAt = 0;\nexport let client: { n: number } | null = null, other = 1;\nvar legacy = 2;\n',
+    });
+    expect(check(found, {}).unclassified).toEqual(['fixture.ts#client', 'fixture.ts#lastSeenAt', 'fixture.ts#legacy', 'fixture.ts#other']);
   });
 
   it('a module-level setInterval fails', () => {
@@ -380,26 +448,34 @@ describe('process-local state scanner (W4a #14246)', () => {
   });
 
   it('a module-level empty literal that is filled later fails', () => {
-    const found = scanSources({ 'fixture.ts': FIXTURES['empty-literal'].source });
-    expect(check(found, {}).unclassified).toEqual(['fixture.ts#typeHolds']);
+    const found = scanSources({ 'fixture.ts': `${FIXTURES['empty-literal'].source}const queue = [] as string[];\n` });
+    expect(check(found, {}).unclassified).toEqual(['fixture.ts#queue', 'fixture.ts#typeHolds']);
   });
 
   it('a stale registry key fails', () => {
     const found = scanSources({ 'fixture.ts': 'const pending = new Map();\n' });
     const registry: Record<string, StateClass> = {
       'fixture.ts#pending': { kind: 'per-process-ok', reason: 'fixture' },
-      'fixture.ts#removed': { kind: 'constant' },
+      'fixture.ts#removed': { kind: 'constant', reason: 'fixture' },
     };
     expect(check(found, registry)).toEqual({ unclassified: [], stale: ['fixture.ts#removed'] });
   });
 
   it('a class field on an exported singleton (streamingSessionManager) is covered by an explicit entry', () => {
-    expect(scanSources({ 'fixture.ts': FIXTURES['singleton-field'].source })).toEqual(['fixture.ts#sessionManager.sessions']);
+    expect(scanSources({ 'fixture.ts': FIXTURES['class-field'].source })).toEqual(['fixture.ts#sessionManager.sessions']);
     // The class may live in another file; the singleton's file owns the key.
     expect(scanSources({
-      'a.ts': FIXTURES['singleton-field'].source.replace(/\nexport const sessionManager.*$/, ''),
+      'a.ts': FIXTURES['class-field'].source.replace(/\nexport const sessionManager.*$/, ''),
       'fixture.ts': "import { SessionManager } from './a';\nexport const sessionManager = new SessionManager();\n",
     })).toEqual(['fixture.ts#sessionManager.sessions']);
+    // Default import and `export default new`; constructor parameter properties; static fields of any class.
+    expect(scanSources({
+      'a.ts': 'export default class Pool {\n  constructor(private slots: number, private readonly name: string) {}\n}\n',
+      'fixture.ts': "import Pool from './a';\nexport default new Pool(4, 'x');\n",
+    })).toEqual(['fixture.ts#default.slots']);
+    expect(scanSources({
+      'fixture.ts': 'export class Registry {\n  static instances = new Map<string, number>();\n  static readonly KIND = \'r\';\n}\n',
+    })).toEqual(['fixture.ts#Registry.instances']);
     expect(PROCESS_LOCAL_STATE['apps/api/src/services/streamingSessionManager.ts#streamingSessionManager.sessions']?.kind)
       .toBe('owner-routed');
   });
@@ -421,10 +497,10 @@ describe('process-local state scanner (W4a #14246)', () => {
 
   it('a filled collection that some file mutates is state', () => {
     const found = scanSources({
-      'a.ts': "export const registry = new Map([['x', 1]]);\n",
-      'b.ts': "import { registry } from './a';\nregistry.set('y', 2);\n",
+      'a.ts': "export const registry = new Map([['x', 1]]);\nexport const kinds = new Set(['a']);\n",
+      'b.ts': "import { registry } from './a';\nimport * as a from './a';\nregistry.set('y', 2);\na.kinds.add('b');\n",
     });
-    expect(found).toEqual(['a.ts#registry']);
+    expect(found).toEqual(['a.ts#registry', 'a.ts#kinds']);
   });
 
   it('each detector rule is load-bearing: dropping it lets its fixture through', () => {
@@ -442,10 +518,11 @@ const REASON_TOO_THIN = /^(?:safe|fine|ok|okay|n\/a|none|todo|tbd|per-process)\.
 const TRACKING = /^(?:#\d+|W\d[\w.-]*)(?:\b|$)/;
 
 /** The rule each class must satisfy; returns a problem or null. */
-function classProblem(entry: StateClass): string | null {
+function classProblem(key: string, entry: StateClass): string | null {
   switch (entry.kind) {
     case 'constant':
-      return null;
+      if (key.includes('#setInterval@')) return 'a timer is never a constant';
+      return entry.reason.trim().length < 10 ? 'constant needs a reason (what builds it once)' : null;
     case 'per-process-ok':
       return entry.reason.trim().length < 20 || REASON_TOO_THIN.test(entry.reason.trim())
         ? 'per-process-ok needs a reason that states the bound with N processes'
@@ -501,7 +578,7 @@ describe('module-level mutable state is classified for N API processes (W4a #142
 
   it('each entry states what its class requires', () => {
     const problems = Object.entries(PROCESS_LOCAL_STATE)
-      .map(([key, entry]) => [key, classProblem(entry)] as const)
+      .map(([key, entry]) => [key, classProblem(key, entry)] as const)
       .filter(([, problem]) => problem !== null)
       .map(([key, problem]) => `${key}: ${problem}`);
     expect(problems).toEqual([]);

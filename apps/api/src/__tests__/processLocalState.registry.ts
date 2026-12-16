@@ -15,6 +15,7 @@
  *
  * Classes, and what each must state:
  *   constant        built once from code or config; no request changes it.
+ *                   `reason` says what builds it. Never a timer.
  *   per-process-ok  metrics, log dedupe, bounded memos, local timers. `reason`
  *                   states the bound with N API processes.
  *   cluster-shared  Redis or Postgres is the store; the binding is a client,
@@ -25,11 +26,12 @@
  *                   (`#123`) or the plan wave (`W4e`) that fixes it.
  *
  * Append-only for parallel waves: add your entries in your directory's block,
- * sorted by key. The second PR to merge resolves the conflict.
+ * sorted by key in plain string order (as `Array.prototype.sort` orders them).
+ * The second PR to merge resolves the conflict.
  */
 
 export type StateClass =
-  | { kind: 'constant'; reason?: string }
+  | { kind: 'constant'; reason: string }
   | { kind: 'per-process-ok'; reason: string }
   | { kind: 'cluster-shared'; store: string; reason?: string }
   | { kind: 'owner-routed'; wave: string; reason: string }
@@ -692,7 +694,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/middleware/security.ts#redirectLastWarnAt': { kind: 'per-process-ok', reason: 'log throttle per peer: at most N duplicate warnings per window' },
 
   // ── apps/api/src/oauth ────────────────────────────────────────────────────────
-  'apps/api/src/oauth/adapter.ts#inMemory': { kind: 'cluster-unsafe', tracking: 'W4e', reason: 'OAuth models without a Postgres branch (pushed authorization requests, replay detection) live in this process only and diverge per process' },
+  'apps/api/src/oauth/adapter.ts#inMemory': { kind: 'cluster-unsafe', tracking: 'W4e', reason: 'provider models without a Postgres branch are kept in this process only; W4e moves every model that is read back to Postgres or Redis' },
   'apps/api/src/oauth/adapter.ts#inMemorySweepTimer': { kind: 'per-process-ok', reason: 'handle of this process\'s own sweep timer for its in-memory store' },
   'apps/api/src/oauth/adapter.ts#lastCapacityScanAt': { kind: 'per-process-ok', reason: 'scan throttle for this process\'s own in-memory store; moves with that store in W4e' },
   'apps/api/src/oauth/adapter.ts#setInterval@ensureInMemorySweep': { kind: 'per-process-ok', reason: 'sweeps expired entries from this process\'s own in-memory store' },
@@ -711,7 +713,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/routes/agentWs.ts#agentCredentialSubscriber': { kind: 'cluster-shared', store: 'Redis (pub/sub agent credential channel)', reason: 'each process holds its own subscriber handle to the shared channel' },
   'apps/api/src/routes/agentWs.ts#agentCredentialSubscriptionPromise': LOCAL_GUARD,
   'apps/api/src/routes/agentWs.ts#agentPingStates': { kind: 'owner-routed', wave: 'W2c', reason: 'ping timer state for sockets owned by this process' },
-  'apps/api/src/routes/agentWs.ts#agentSocketEpochs': { kind: 'owner-routed', wave: 'W2c', reason: 'local epoch fence for the agent socket held by this process; compared only against the local activeConnections entry' },
+  'apps/api/src/routes/agentWs.ts#agentSocketEpochs': { kind: 'owner-routed', wave: 'W2c', reason: 'local epoch of the agent socket held by this process, compared only with this process\'s own epoch map and activeConnections entry' },
   'apps/api/src/routes/agentWs.ts#crossTenantDrops': { kind: 'per-process-ok', reason: 'per-agent probe counter keyed by the agent id, kept on the process holding that agent socket; a reconnect to another process restarts the window, so thresholds multiply by at most N' },
   'apps/api/src/routes/agentWs.ts#lastAgentSocketEpoch': { kind: 'owner-routed', wave: 'W2c', reason: 'local monotonic counter feeding agentSocketEpochs for sockets owned by this process; not comparable across processes' },
   'apps/api/src/routes/agentWs.ts#missingBearerCountTimer': TIMER_HANDLE,
@@ -824,7 +826,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/routes/terminalWs.ts#activeTerminalSessions': { kind: 'owner-routed', wave: 'W3a2', reason: 'live terminal viewer sockets exist only on the process that accepted the viewer connection' },
   'apps/api/src/routes/terminalWs.ts#setInterval@createTerminalWsHandlers': { kind: 'per-process-ok', reason: 'lease renewal timer for a terminal socket owned by this process' },
   'apps/api/src/routes/terminalWs.ts#setInterval@createTerminalWsHandlers:2': { kind: 'per-process-ok', reason: 'ping timer for a terminal socket owned by this process' },
-  'apps/api/src/routes/terminalWs.ts#terminalCommandSeq': { kind: 'owner-routed', wave: 'W3a2', reason: 'terminal command ids are unique only within one process and the agent dedupes by id; unique per agent once every terminal session for an agent runs on its owner process' },
+  'apps/api/src/routes/terminalWs.ts#terminalCommandSeq': { kind: 'owner-routed', wave: 'W3a2', reason: 'terminal command ids are a timestamp plus this process\'s counter and the agent dedupes by id; across processes uniqueness rests on the timestamp alone, and once every terminal session for an agent runs on its owner one counter serves that agent' },
   'apps/api/src/routes/terminalWs.ts#terminalOutputCallbacks': { kind: 'owner-routed', wave: 'W3a2', reason: 'output callbacks deliver agent frames to a viewer socket held by this process' },
   'apps/api/src/routes/terminalWs.ts#testLeaseGeneration': TEST_SEAM,
   'apps/api/src/routes/tunnelRelayState.ts#deviceBufferedBytes': { kind: 'per-process-ok', reason: 'per-device early-frame byte cap that protects this process\'s memory; with N processes a device is capped on its owner process' },
@@ -880,6 +882,9 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/agentRollback.ts#EMPTY_VERSION_SET': { kind: 'constant', reason: 'shared empty read-only set sentinel' },
   'apps/api/src/services/agentUpdateStatusCoalescer.ts#absorbedCount': PROCESS_METRIC,
   'apps/api/src/services/agentUpdateStatusCoalescer.ts#entries': { kind: 'per-process-ok', reason: '15 s per-agent dedupe window for update-status writes, bounded at 10k agents; an agent talks to one process, and with N processes at most N writes per agent per window' },
+  'apps/api/src/services/agentWsMessageBudget.ts#BUCKET_MAPS.command_result': { kind: 'per-process-ok', reason: 'message budget per agent socket, keyed by the socket object; a socket lives on one process, so each budget is exact with N processes' },
+  'apps/api/src/services/agentWsMessageBudget.ts#BUCKET_MAPS.general': { kind: 'per-process-ok', reason: 'message budget per agent socket, keyed by the socket object; a socket lives on one process, so each budget is exact with N processes' },
+  'apps/api/src/services/agentWsMessageBudget.ts#BUCKET_MAPS.update_status': { kind: 'per-process-ok', reason: 'message budget per agent socket, keyed by the socket object; a socket lives on one process, so each budget is exact with N processes' },
   'apps/api/src/services/agentWsMessageBudget.ts#totalClosedConnections': PROCESS_METRIC,
   'apps/api/src/services/agentWsMessageBudget.ts#totalThrottledMessages': PROCESS_METRIC,
   'apps/api/src/services/agreementEvents.ts#queue': BULLMQ_QUEUE,
@@ -889,6 +894,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/aiAgents/actVerify.ts#_commandQueue': LAZY_HANDLE,
   'apps/api/src/services/aiAgents/narrativeProfile.ts#NARRATIVE_TOOL_ALLOWLIST': { kind: 'constant', reason: 'empty read-only const tuple built at import' },
   'apps/api/src/services/aiAgents/playbookActExecutor.ts#_commandQueue': LAZY_HANDLE,
+  'apps/api/src/services/aiAgents/researchSubmission.ts#DRAFT_LANGUAGES.windows': { kind: 'constant', reason: 'read-only language set built from code; reported because another file mutates a different binding named windows' },
   'apps/api/src/services/aiAgents/runLoop.ts#resourceScopeRecheckClock': TEST_SEAM,
   'apps/api/src/services/aiAgents/runLoop.ts#runStopPollMs': TEST_SEAM,
   'apps/api/src/services/aiAgents/runLoop.ts#stopDeferralBoundMs': TEST_SEAM,
@@ -1083,6 +1089,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/fcm.ts#firebaseApp': LAZY_HANDLE,
   'apps/api/src/services/featureConfigResolver.ts#warnedUnparseableSecurityAgentsLinks': LOG_DEDUPE,
   'apps/api/src/services/featureConfigResolver.ts#warnedUnparseableWakeOnLanLinks': LOG_DEDUPE,
+  'apps/api/src/services/fixMemory/catalog.ts#TEMPLATE_LANGUAGES_BY_OS.windows': { kind: 'constant', reason: 'read-only language set built from code; reported because another file mutates a different binding named windows' },
   'apps/api/src/services/flows/conversion/claims.ts#reported': LOG_DEDUPE,
   'apps/api/src/services/flows/runLease.ts#setInterval@startLeaseHeartbeat': { kind: 'cluster-shared', store: 'Postgres (flow run lease row renewed by this heartbeat for a run executing in this process)' },
   'apps/api/src/services/gmailMarkHandledQueue.ts#queue': BULLMQ_QUEUE,
@@ -1223,9 +1230,9 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/remoteAccessPolicy.ts#clampWarned': LOG_DEDUPE,
   'apps/api/src/services/remoteAccessPolicy.ts#setInterval@<module>': { kind: 'per-process-ok', reason: 'sweeps expired entries from this process\'s own resolution cache every 60 s; unref\'d timer' },
   'apps/api/src/services/remoteDesktopTerminalIntent.ts#warnedEndReasonCheckOutdated': LOG_DEDUPE,
-  'apps/api/src/services/remoteSessionAuth.ts#desktopConnectCodes': { kind: 'cluster-shared', store: 'Redis (remote:desktop_code:*); in-process Map only in development and test', reason: 'production and staging require Redis; the Map is the dev/test backing' },
-  'apps/api/src/services/remoteSessionAuth.ts#vncConnectCodes': { kind: 'cluster-shared', store: 'Redis (vnc-connect:*); in-process Map only in development and test', reason: 'production and staging require Redis; the Map is the dev/test backing' },
-  'apps/api/src/services/remoteSessionAuth.ts#wsTickets': { kind: 'cluster-shared', store: 'Redis (remote:ws_ticket:*); in-process Map only in development and test', reason: 'production and staging require Redis; the Map is the dev/test backing and purged on expiry' },
+  'apps/api/src/services/remoteSessionAuth.ts#desktopConnectCodes': { kind: 'cluster-shared', store: 'Redis (remote:desktop_code:*)', reason: 'Redis is required in production and staging; the Map backs development and test, or an explicit WS_TICKETS_REQUIRE_REDIS=false override, and with N processes is correct only on the process that minted the record' },
+  'apps/api/src/services/remoteSessionAuth.ts#vncConnectCodes': { kind: 'cluster-shared', store: 'Redis (vnc-connect:*)', reason: 'Redis is required in production and staging; the Map backs development and test, or an explicit WS_TICKETS_REQUIRE_REDIS=false override, and with N processes is correct only on the process that minted the record' },
+  'apps/api/src/services/remoteSessionAuth.ts#wsTickets': { kind: 'cluster-shared', store: 'Redis (remote:ws_ticket:*)', reason: 'Redis is required in production and staging; the Map backs development and test, or an explicit WS_TICKETS_REQUIRE_REDIS=false override, and with N processes is correct only on the process that minted the record' },
   'apps/api/src/services/remoteWsSharedLease.ts#sharedLeaseManager': { kind: 'cluster-shared', store: 'Redis (remote WS shared lease keys)', reason: 'lazily created manager bound to the shared Redis client; holds no lease data of its own beyond handles' },
   'apps/api/src/services/remoteWsSharedLease.ts#sharedLeaseRedis': { kind: 'cluster-shared', store: 'Redis (client handle for the shared lease manager)', reason: 'handle used to detect a replaced Redis client; holds no data' },
   'apps/api/src/services/reportRegistry.ts#NO_EXTRA_PERMISSIONS': { kind: 'constant', reason: 'empty frozen-by-convention list shared by code registry entries; never mutated' },
@@ -1276,6 +1283,10 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/ticketImport/testing/fakeModule.ts#SOURCES': TEST_SEAM,
   'apps/api/src/services/ticketMailbox/arcSeal.ts#knownSelectors': { kind: 'per-process-ok', reason: 'bounded memo of DNS selectors seen resolving, used to mark a lookup failure retryable; each process learns its own' },
   'apps/api/src/services/ticketMailbox/markIngestedGmailHandled.ts#lookupFailureReportedAt': LOG_DEDUPE,
+  'apps/api/src/services/ticketMerge/eligibility.ts#EMPTY_FACTS.assistOwners': { kind: 'constant', reason: 'empty read-only sentinel passed to the evaluator; never filled' },
+  'apps/api/src/services/ticketMerge/eligibility.ts#EMPTY_FACTS.openOrHiddenWindowIds': { kind: 'constant', reason: 'empty read-only sentinel passed to the evaluator; never filled' },
+  'apps/api/src/services/ticketMerge/eligibility.ts#EMPTY_FACTS.pinnedTicketIds': { kind: 'constant', reason: 'empty read-only sentinel passed to the evaluator; never filled' },
+  'apps/api/src/services/ticketMerge/eligibility.ts#EMPTY_FACTS.ticketsWithApprovalRequests': { kind: 'constant', reason: 'empty read-only sentinel passed to the evaluator; never filled' },
   'apps/api/src/services/ticketPush.ts#warnedApnsUnconfigured': LOG_DEDUPE,
   'apps/api/src/services/timeEntryEvents.ts#queue': BULLMQ_QUEUE,
   'apps/api/src/services/timeSync/expectedTimezone.ts#warned': LOG_DEDUPE,
@@ -1287,6 +1298,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/topology/diagnosticDispatch.ts#NO_VERSIONS': { kind: 'constant', reason: 'empty read-only default map built at import' },
   'apps/api/src/services/topology/graph.ts#metadata': { kind: 'per-process-ok', reason: 'WeakMap carrying an etag for a response object; entries die with the object' },
   'apps/api/src/services/topology/physicalFixtures.ts#runTag': { kind: 'per-process-ok', reason: 'id counter for test fixtures only' },
+  'apps/api/src/services/topology/presenceInputs.ts#LOGICAL_EXPOSURE.excluded': { kind: 'constant', reason: 'empty read-only exclusion set for the logical view; never filled' },
   'apps/api/src/services/topology/telemetryPollDelivery.ts#NO_VERSIONS': { kind: 'constant', reason: 'empty read-only default map built at import' },
   'apps/api/src/services/trustPage/attestationKeys.ts#store': TEST_SEAM,
   'apps/api/src/services/trustPage/servingSet.ts#rebuildInFlight': { kind: 'per-process-ok', reason: 'in-process single-flight; across processes a 60 s Redis NX lock allows one rebuild' },
