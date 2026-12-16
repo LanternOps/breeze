@@ -117,7 +117,8 @@ Inputs a happy-path test does not reach. Each has a test in the wave named.
 5. **Two processes reporting changed fields for one device in the same tick**, with the job delayed,
    active, and completed. Both field sets reach a group evaluation. (W4b)
 6. **A rolling replacement at 2,000 agents** with the connection budget at its limit: the overlap
-   process connects, nothing is refused, and no process exceeds 2× its steady accept rate. (W5p, W5c, L2)
+   process connects, nothing is refused, and with drain no process exceeds 2× its steady accept rate.
+   (W5p, W5c, L2, L2d)
 
 ---
 
@@ -144,10 +145,11 @@ yet; they are registered from this table after Gate B.
 | W3a1 | Slot identity and generation-bound viewer tickets | amended (spec W3a, API half) | to register | W2a | Opus | none |
 | W3a2 | Proxy slot routes and clients that follow the minted URL | amended (spec W3a, routing half) | to register | W3a1, W5a0 | Opus | L2 |
 | W3b | Move-aware teardown of remote sessions | kept | to register | W3a2 | Opus | L2 |
-| L2 | Two and three real API processes in the perf lab at 1,000 and 2,000 agents: steady state, kill one, rolling replacement | new | — | W2a–W2d, W3a2, W4a–W4f, W5a0, W5p | operator | **gate** for any live second API process |
+| L2 | Two and three real API processes in the perf lab at 1,000 and 2,000 agents: steady state, kill one, rolling replacement without drain | new | — | W2a–W2d, W3a2, W3b, W4a–W4f, W5a0, W5p, #8840 PR-E (corrected, A§5.3 item 4) | operator | **gate** for any live second API process |
+| L2d | L2's rolling replacement repeated with server-paced drain | new | — | W5c | operator | **gate** for routine rolling deploys (R-d): no process above 2× steady accept rate |
 | W5a | Shipped multi-API topology: compose override `api-1..N`, proxy upstreams, active health checks | amended (spec W5a, shipped half) | to register | L2 | Sonnet; Opus review | L2 passed |
 | W5b | Trusted-proxy list generated from compose and checked at boot | kept | to register | W5a | Sonnet; Opus review | none |
-| W5c | Server-paced drain and rolling deploy | kept | to register; #8641, #9520 | W5a | Opus | L2 rerun with drain |
+| W5c | Server-paced drain and rolling deploy | kept | to register; #8641, #9520 | W5a | Opus | L2d |
 | W6 | Docs: topology page, budget rule, sizing table | new | #13655 (sizing) + to register | W5a, L2 | Sonnet | uses L1/L2 numbers |
 | L3 | Pooler validation at 5,000 agents | new (A D6) | — | W5e code | operator | **gate** for M2 claims |
 | W5e | Connection pooler in transaction mode | split from spec W5d | to register | W5p; before 5,000 agents | Opus | L3 |
@@ -171,11 +173,17 @@ Branches: one per wave, `feature/13656-api-scale-out/wave-<sub-issue#>` once reg
 4. **After W2a:** W2b, W2c and W3a1 start in parallel (file-disjoint except `routes/agentWs.ts`, see
    "File ownership"). W2d follows W2c. W4d follows W2d.
 5. **After W5a0:** W3a2 can merge (its two-process test needs the harness). W3b follows W3a2.
-6. **L2 runs when** W2a–W2d, W3a2, W4a–W4f, W5a0 and W5p are merged and deployed to the perf lab. No
-   hosted or self-hosted environment runs a second API process before L2 passes (spec §9 item 2,
-   tightened: W2d, W4b–W4f are added to the spec's W2a–c, W3a, W4-contract list because each is a
-   correctness hole that L2 would otherwise hit).
-7. **After L2:** W5a (shipped topology), then W5b and W5c in parallel, then W6.
+6. **L2 runs when** W2a–W2d, W3a2, W3b, W4a–W4f, W5a0 and W5p are merged and deployed to the perf
+   lab, and #8840 PR-E has landed with the A§5.3 item 4 correction (a deferred task that dispatches
+   commits first and delivers after; its test asserts no DB context is held at dispatch). Today the
+   audit-policy follow-up dispatches inside a system context and the filesystem continuation asks for
+   immediate delivery during result processing (`routes/agents/commands.ts:838-853`,
+   `routes/agents/helpers.ts:2009-2017`, reported by review); with a second process the relay refuses
+   both. No hosted or self-hosted environment runs a second API process before L2 passes (spec §9
+   item 2, tightened: W2d, W3b, W4b–W4f and PR-E are added to the spec's W2a–c, W3a, W4-contract list
+   because each is a correctness hole that L2 would otherwise hit). L2 records the rolling replacement
+   without drain; the 2× accept-rate criterion belongs to L2d, after W5c.
+7. **After L2:** W5a (shipped topology), then W5b and W5c in parallel, then W6. L2d after W5c.
 8. **W5e (pooler)** is built and L3 passes before any environment exceeds 5,000 agents or fails the
    budget rule, whichever is first (A D6, approved timing). W5d and L4 come before 10,000.
 
@@ -197,8 +205,8 @@ matters is enabling, not shipping:
 |---|---|---|
 | R-a | W2a, W4a, W4b, W5p (budget check in `warn`) | nothing user-visible; W5p's `max_connections` variable is available |
 | R-b | W2b, W2c, W2d, W3a1, W3a2, W3b, W4c–W4f | L2 on a release build |
-| R-c | W5a, W5b, W6, after L2 | self-hosters may run `api-1..N` (Beta, `ha_scale_out` stays `beta`); hosted may add a second API |
-| R-d | W5c | routine rolling deploys with N > 1 |
+| R-c | W5a, W5b, W6, V3 ticket minting switched on (W3a1 reader shipped in R-b), after L2 | self-hosters may run `api-1..N` (Beta, `ha_scale_out` stays `beta`); hosted may add a second API |
+| R-d | W5c, after L2d | routine rolling deploys with N > 1 |
 | R-e | W5e, then W5d | 5,000 and 10,000 agents |
 
 Until R-d, a deploy of an N-container topology recreates each API container in turn with no drain:
@@ -209,8 +217,8 @@ acceptable for R-c and is stated in W6's docs.
 
 - **Going back to one API process** is always the first step: stop `api-2..N`, set the upstream list
   to one entry, keep the image. Agents on removed processes reconnect to the survivor through
-  admission (A§4 reconnect table). Leases of stopped processes are ignored once their registry key
-  expires (W2a) and expire themselves within 90 s (`services/agentPresence.ts:10`, verified). Their
+  admission (A§4 reconnect table). Dispatchers treat leases of stopped processes as offline once their
+  registry key expires (W2a) and the leases expire themselves within 90 s (`services/agentPresence.ts:10`, verified). Their
   relay queues are reaped after two sweeps (`services/agentCommandRelayShard.ts:19-23`, reported).
 - **Never revert a wave's code while N > 1.** Drop to N = 1, then revert. W2a, W2d, W3a1 change what
   processes accept from each other; a mixed revert can reintroduce lease flapping or refuse tickets.
@@ -240,8 +248,13 @@ This section is the sizing rule the task asks for. It becomes executable in W5p.
   **Boot only:** migrations `max: 1` (`db/autoMigrate.ts:782`), app-role check `max: 1`
   (`db/ensureAppRole.ts:37`), built-in extensions `max: 1–2` (`extensions/builtinExtensions.ts:393, :431, :478`).
   Steady side allowance **s = 4** per process (6 with the audit-admin pool); up to 4 more during a boot.
-  How many side connections are open at once is **not measured** (A§13); L2 measures it from
-  `pg_stat_activity` by `application_name`.
+  **s is an allowance, not a proven peak.** Review found more transient openers: the pool-health scan
+  and the abandoned-slot reclaim can overlap (`db/dbPoolHealthMonitor.ts:822-834`,
+  `db/abandonedSlotReclaim.ts:159`), the predicate pass's cancellation opens another connection
+  (`db/policyPredicatePass.ts:337-345`), and the upgrade preflight opens its own client
+  (`upgrade/upgradePreflightRunner.ts:28-33`) (all reported). How many are open at once is **not
+  measured** (A§13); L2 measures it from `pg_stat_activity` by `application_name`, and W5p raises s if
+  the measured peak exceeds 4.
 - **Lanes inside the permits** (`db/poolAdmission.ts:29-60, :108-128`): nested reserve N = 1 from 3
   permits; interactive reserve R = `max(2, round(0.2 P))` from 10 permits (1 for 5–9, 0 below 5);
   shared S = P − N − R; pre-auth sign-in slots capped at `max(1, floor(R / 2))`. A `worker` process
@@ -296,16 +309,17 @@ s_i     = 4, or 6 with the audit-admin pool
 
 Worked examples [inferred; P_api = 15 and P_worker = 30 unless stated; overlap counted from W5c on]:
 
-| Topology | Σ (P + s) | + overlap | `max_connections` needed | Ship |
+| Topology | Σ (P + s) | Needed, API overlap (+19 or +16) | Needed, worker overlap (+34) | Ship |
 |---|---:|---:|---:|---|
-| One `all` container (default) | 34 | 0 | 43 | 100 (unchanged) |
-| Today's split: `api` 30 + `worker` 30 | 68 | 0 | 85 | 100 (unchanged) |
-| 2 × `api` + 1 `worker` | 72 | 19 | 114 | 200 |
-| 3 × `api` + 1 `worker` | 91 | 19 | 138 | 200 |
-| 4 × `api` + 2 `worker` | 144 | 19 | 204 | 250 |
-| 16 × `api` (P 12) + 3 `worker` | 358 | 16 | 468 | pooler (W5e) |
+| One `all` container (default) | 34 | 43 (no overlap) | — | 100 (unchanged) |
+| Today's split: `api` 30 + `worker` 30 | 68 | 85 (no overlap) | — | 100 (unchanged) |
+| 2 × `api` + 1 `worker` | 72 | 114 | 133 | 200 |
+| 3 × `api` + 1 `worker` | 91 | 138 | 157 | 200 |
+| 4 × `api` + 2 `worker` | 144 | 204 | 223 | 250 |
+| 16 × `api` (P 12) + 3 `worker` | 358 | 468 | 490 | pooler (W5e) |
 
-The amendment's §4 table differs slightly (it counts a 34-connection overlap); either way the
+The budget script takes the larger overlap of the process types the deploy replaces first. The
+amendment's §4 table uses the worker overlap; the review confirmed both columns. Either way the
 10,000-agent topology needs the pooler, as approved.
 
 ### Sizing rule for `DB_POOL_MAX` per API process (W5p item; L2 confirms)
@@ -346,11 +360,20 @@ API process.
 | OAuth provider models kept in memory | `oauth/adapter.ts:53` `inMemory`, used for models without a Postgres branch (`:645-655`, verified) | Diverge per process | W4e |
 | Event WS tickets | `routes/eventWs.ts:90` memory store, Redis only when `NODE_ENV=production` (`:92-94`, verified) | A multi-process non-production stack loses tickets | W4e |
 | Integration settings maps | `routes/integrations.ts:33-36` (verified), the only store; read by `apps/web/src/lib/orgReadiness.ts` (verified by grep) | Settings diverge per process; already lost on every restart | W4e (Gate B Q3) |
+| Upload session locks | `routes/softwareUploads.ts:206` `sessionLocks` (reported) serializes append, complete and abort in one process | With shared storage, two processes can append at once and a losing update can truncate the winner's bytes | W4c |
 | Per-process caps | `services/toolSources/inFlightCap.ts:27`, `services/tunnelHttpBudget.ts:98-100`, `services/publicDownloadResponses.ts:55`, `routes/mcpServer.ts:3094` (reported) | Limits multiply by N | W4e (classify; Redis only where the limit protects a shared resource) |
 | Rate-limit fallbacks | `services/rate-limit.ts` fails closed without Redis (reported); `middleware/rateLimitBudget.ts:39` falls back to per-process counters (reported) | Only with Redis down: limits multiply by N | W4a classifies; W6 states it |
 | Boot seeds without a lock | `ensureSystemLibraryScripts` (select then insert), `bootstrapPlatformAdmins`, `seedDefaultAuditBaselines`, the C2C secret backfill, legacy alerting retirement (`index.ts:1945-2385`, reported) | N concurrent boots can race | W4f |
 | `socket-owner` sweepers | `aiTranscriptSweeper`, the upload reaper, `deviceBulkPurge`, `removedDevicePurge` (`services/workerRegistry.ts:349, :928, :1004, :1018`, verified) run on every `api` process | Each sees only its own disk today | W4c (shared storage makes them correct; W4f makes concurrent sweeps idempotent) |
 | Cluster cache subscriber start | no retry after a failed boot (#8638) | One process serves stale cache until restart | W4e |
+| Superseded socket's close side effects | the close and error handlers clear presence and write the device offline when the socket is still in this process's map (`routes/agentWs.ts:4917-4945, :5005-5020`, verified) | A superseded socket on A closing writes "offline" for a device that is online on B | W2a |
+| Ambiguous relay `offline` | the relay consumer acks `offline` and releases the claim when the socket write threw (`jobs/agentCommandRelayWorker.ts:159-163`, verified), and a throwing write "may have been partly written" (`routes/agentWs.ts:5864-5880`, verified) | A retry of that outcome could send twice | W2b |
+| Legacy MCP SSE response queues | `routes/mcpServer.ts:469` `sseSessionQueues` (verified) | A POST on B answers inline while A's SSE client waits | W4e |
+| Script-library categories | `routes/scriptLibrary.ts:103` (verified), mounted at `index.ts:881` (verified); deprecated (reported) | A category created on A is 404 on B | W4e (delete, Gate B Q3) |
+| Backup readiness hysteresis | `routes/backup/readinessCalculator.ts:179` `lowReadinessState` (verified) | A remembers "low" while B handles the recovery; A then suppresses the next real low alert | W4e |
+| Dev push downloads | `routes/devPush.ts:50-56` `pendingDownloads` (verified); a development feature | The agent's download on B misses A's token and file | W4a classifies `per-process-ok` with a stated single-API requirement; W6 states it |
+| Portal sessions outside production | Redis is used when `PORTAL_STATE_BACKEND=redis` or `NODE_ENV=production` (`services/portal/rateLimit.ts:16-18`, verified) | A multi-process non-production stack loses portal sessions | W4e (same rule as event WS tickets) |
+| Script-builder and client AI sessions | interrupt via `streamingSessionManager` in `routes/scriptAi.ts:460` (verified); add-in sessions in `routes/clientAi/sessions.ts` (reported) | As AI streaming sessions | W4d |
 | **Already done, dropped from W4** | tenant disconnect fans out through the relay facade (`services/tenantLifecycle.ts:142-190`, reported); orphaned result expectations are in Redis with a memory fallback only when Redis is down (`services/orphanedResultExpectations.ts:11-27`, reported); credential-generation disconnects already publish over Redis besides the local close (verified at all four callers) | — | — |
 | **Timers** | topology loops and other `global` workers run only in the worker under `BREEZE_ROLE=api` (verified, Global Constraints) | Multiply only with N `all` processes or worker replicas | out of scope (#4144) |
 
@@ -371,7 +394,8 @@ environment names).
 |---|---|---|---|---|---|
 | L1 (P1) | now | one host, `api` + one `worker` | 500, 1,000, 2,000; socket-only run at 2,000 | API CPU-ms per agent-minute (fixed vs marginal), event-loop utilization and lag p99, permits in use per lane, Postgres CPU and waits, `idle in transaction` count, Redis main-thread CPU, **marginal socket-owner CPU-ms per agent-minute** | A§10 limit table and decision table; decides C1 |
 | L1b (P1b) | only if L1 says "API CPU is the limit and B cannot land in time" | as L1 + a lab-only second container for standard and bulk routes; total permits constant (15 + 15), then with the reserve pinned | 2,000 | as L1 | restores A§10 acceptance in every repeat → register C1 |
-| L2 | after the waves in "Sequencing" step 6 | N = 2 and N = 3 `api` + one `worker`, W5a0 topology, W5p budget enforced | 1,000 and 2,000 | as L1 per process, plus relay outcomes (`sent`, `owner_mismatch`, `offline`, `expired`, `indeterminate`), lease flaps, reconnect curve, side connections open at once, Redis connections per process | A§10 acceptance (heartbeat p95 ≤ 300 ms, ≤ 1 s in failover; console p95 < 1 s; no lost command; no double send; no new refusals); kill one process: survivors re-admit within the A§4 time; rolling replacement: no process above 2× steady accept rate |
+| L2 | after the waves in "Sequencing" step 6 | N = 2 and N = 3 `api` + one `worker`, W5a0 topology, W5p budget enforced | 1,000 and 2,000 | as L1 per process, plus relay outcomes (`sent`, `owner_mismatch`, `offline`, `send_failed`, `expired`, `indeterminate`), lease flaps, false offline transitions, reconnect curve, side connections open at once, Redis connections per process with real console and workspace traffic (the event WS holds one pattern subscriber per process, `services/eventDispatcher.ts:85-96`; workspace watches hold one per watched organization per process, `services/workspace/chatRunBridge.ts:190-217`, reported by review) | A§10 acceptance (heartbeat p95 ≤ 300 ms, ≤ 1 s in failover; console p95 < 1 s; no lost command; no double send; no new refusals); kill one process: survivors re-admit within the A§4 time; rolling replacement without drain: recorded, not gated |
+| L2d | after W5c | as L2 | 2,000 | rolling replacement with drain | no process above 2× its steady accept rate (spec G6); heartbeat p95 ≤ 1 s throughout |
 | L3 | before 5,000 agents in any environment | N `api` sized by W5p, pooler (W5e) | 5,000 | as L2 plus pooler queue wait, backend count, prepared-statement hit rate, reclaim behaviour behind the pooler (A§13) | A§10 acceptance; console p95 holds with agents saturating; no connection refusal |
 | L4 (P2) | before 10,000 | multi-host (W5d), pooler, N per L3 | 10,000, realistic tenant spread and one dominant tenant | as L3 | M3 targets (spec §2 G1–G6); **D7**: fewest socket owners whose survivors carry the fleet after one loss |
 
@@ -391,24 +415,43 @@ if it calls the unfenced clear (not checked); create `services/instanceRegistry.
 `services/metricsRegistry.ts` (lease and registry metrics); create
 `__tests__/integration/agentPresenceFencing.integration.test.ts`.
 
-**State removed:** unconditional re-writes and the unfenced delete (table above).
+**State removed:** unconditional re-writes, the unfenced delete, and unfenced close side effects
+(table above).
 
-### Task 1: Fenced re-acquire
+**Design rule: ownership is ordered by a per-agent epoch, not by the registry.** A registry miss does
+not prove an instance is dead: the relay consumer keeps consuming while its owner key has lapsed during
+a Redis outage (`jobs/agentCommandRelayWorker.ts:453-466`, verified). And the initial lease write
+swallows its failure (`services/agentPresence.ts:41-50`, verified), so "the key holds another token"
+does not prove this socket is older. So: onOpen takes `epoch = INCR agent-presence-epoch:<agentId>`
+(TTL a day, refreshed on use) and the lease value gains `epoch` (additive; old readers ignore it). Every
+lease write is a Lua compare: write when the key is absent or holds a lower epoch; otherwise answer
+`superseded`. The registry is used for dispatch decisions and metrics only, never to take a lease over.
 
-- [ ] Red, `services/agentPresence.test.ts` against real Redis in the integration suite
-  (`agentPresenceFencing.integration.test.ts`): `a refresh with a stale token returns superseded and
-  writes nothing`; `re-acquire succeeds only when the key is absent (SET NX)`; `re-acquire over a lease
-  whose instance is not in the registry replaces it with a compare-and-set on the observed value`;
-  `clearAgentPresenceUnfenced no longer exists` (an import test).
-- [ ] Implement `reacquireAgentPresence(agentId, lease)` returning `acquired | superseded | error`,
-  one Lua script: absent → set; present with a dead instance (registry miss) and value unchanged since
-  read → set; otherwise → `superseded`. Keep the lease JSON shape; add no required field.
-- [ ] Replace the two self-heal calls (`routes/agentWs.ts:3800-3802`, `:3814-3816`): `superseded` closes
-  the socket with a new close code and reason `superseded` (add it to the WS close accounting), never
-  writes. A Redis error keeps today's behaviour (no close, retry on the next pong).
+### Task 1: Epoch-fenced lease writes
+
+- [ ] Red, against real Redis in `__tests__/integration/agentPresenceFencing.integration.test.ts`:
+  `a refresh from a lower epoch returns superseded and writes nothing`; `re-acquire succeeds when the
+  key is absent or holds a lower epoch`; `a socket whose initial write failed still wins over an older
+  socket at its first pong`; `a registry miss never lets a lower epoch take the lease`; `a lease without
+  epoch (written by an old process) is treated as epoch 0`; `clearAgentPresenceUnfenced no longer
+  exists` (an import test).
+- [ ] Implement `writeAgentPresenceFenced(agentId, lease)` returning `written | superseded | error`, one
+  Lua script; the onOpen set (`routes/agentWs.ts:3537`) and both self-heal calls
+  (`:3800-3802`, `:3814-3816`) use it. `superseded` closes the socket with a new close code and reason
+  `superseded` (added to the WS close accounting). A Redis error keeps today's behaviour (no close,
+  retry on the next pong).
 - [ ] Replace the evict path's unfenced clear (`routes/agentWs.ts:686-690`) with the fenced clear using
-  the evicted connection's own token (the evicting process holds that socket locally).
-- [ ] Green; commit `fix(api): fence agent presence re-acquire; remove the unfenced clear (#13656 W2a)`.
+  the evicted connection's own token.
+- [ ] Green; commit `fix(api): epoch-fenced agent presence; remove the unfenced clear (#13656 W2a)`.
+
+### Task 1b: Fenced close side effects
+
+- [ ] Red: `a superseded socket's close on A does not write offline while the lease names B`; `the last
+  socket's close still writes offline` (both through two module graphs); `a close during a Redis outage
+  leaves the offline flip to the offline detector` (it already ages devices out, `jobs/offlineDetector.ts`).
+- [ ] The close and error handlers (`routes/agentWs.ts:4917-4945, :5005-5020`) write offline only when
+  the fenced clear removed this socket's own lease (the clear's result says so); otherwise they skip
+  the write.
 
 ### Task 2: Live-instance registry
 
@@ -438,16 +481,16 @@ Revert only at N = 1.
 
 ### Execution split and parallelism (W2a)
 
-Task 1 then Task 3; Task 2 in parallel with Task 1 (different files except `index.ts`, which only
-Task 2 edits). **Opus** for all three (concurrency, agent auth adjacency).
+Task 1, then Task 1b, then Task 3; Task 2 in parallel with Task 1 (different files except
+`index.ts`, which only Task 2 edits). **Opus** for all (concurrency, agent auth adjacency).
 
 ## W5a0 — Two real API processes in CI and the perf lab (test only)
 
 **Goal:** a reproducible two-process topology that waves W2a, W2b, W2d, W3a2, W3b and L2 test against.
 Not shipped to operators.
 
-**Files:** create `docker/docker-compose.multi-api.test.yml` (override: `api-1`, `api-2` from a YAML
-anchor, `BREEZE_ROLE=api`, `BREEZE_INSTANCE_SLOT` once W3a1 exists, one `worker`, Postgres
+**Files:** create `docker/docker-compose.multi-api.test.yml` (override: the existing `api` service as
+slot 1 plus `api-2` from a YAML anchor, as W5a will ship; the W4c shared volume; `BREEZE_ROLE=api`, `BREEZE_INSTANCE_SLOT` once W3a1 exists, one `worker`, Postgres
 `max_connections` per W5p), `docker/Caddyfile.multi-api.test` (two upstreams, `least_conn`, active
 health checks on `/ready`), `apps/api/src/__tests__/multiApi/` (a small Vitest suite that drives the
 stack over HTTP and WS with the simulator's enrollment helpers), a CI workflow job `multi-api` and
@@ -532,8 +575,8 @@ add the alert rule and its test under `monitoring/rules/`.
 
 ### Task 1: Budget check
 
-- [ ] Red, `scripts/check-db-connection-budget.test.mjs`: the five topologies of the worked-example table
-  produce the "needed" column; `an override with 2 api at 30 and max_connections 100 fails`; `the
+- [ ] Red, `scripts/check-db-connection-budget.test.mjs`: the topologies of the worked-example table
+  produce both "needed" columns; `an override with 2 api at 30 and max_connections 100 fails`; `the
   default compose passes`.
 - [ ] Implement; `warn` by default, `--enforce` for deploy tooling.
 
@@ -546,8 +589,11 @@ add the alert rule and its test under `monitoring/rules/`.
 
 - [ ] Red, `db/poolAdmission.test.ts`: `a non-worker process with DB_POOL_MAX below 10 warns that the
   pre-auth cap is 1 and R is below 2` (extends the existing warning at `db/index.ts:101-112`).
-- [ ] Do **not** change `interactiveReserveFor`. The minimum is enforced by the budget script (it
-  fails an `api` service with P < 10) and documented in W6.
+- [ ] Do **not** change `interactiveReserveFor`. The minimum is enforced by the budget script on the
+  **effective** reserve: it fails an `api` service whose P < 10, or whose explicit
+  `DB_POOL_INTERACTIVE_RESERVE` gives R < 2 (an explicit value overrides the default,
+  `db/poolAdmission.ts:137-169`, and R = 0 also removes the pre-auth cap, `:126-128`, verified).
+  Documented in W6.
 
 **Self-hosters:** defaults unchanged (100 connections, P = 30). **Rollback:** revert; the variable is
 optional.
@@ -566,12 +612,25 @@ consumer `jobs/agentCommandRelayWorker.ts:395`), shard owner key and dead-queue 
 **Files:** modify `services/agentCommandRelay.ts` (+ tests), `jobs/agentCommandRelayWorker.ts`,
 `services/metricsRegistry.ts`, `monitoring/rules/` (relay alerts, #4136) + tests.
 
+### Task 0: Split the outcomes first
+
+- [ ] Red: `a socket write that throws acks send_failed, not offline, and keeps the claim as
+  indeterminate`. Today the consumer acks `offline` and releases the claim after a throwing write
+  (`jobs/agentCommandRelayWorker.ts:159-163`, verified), although the frame may have been partly
+  written (`routes/agentWs.ts:5864-5880`, verified). Only `offline` before the claim
+  (`jobs/agentCommandRelayWorker.ts:107`) and `owner_mismatch` (`:109-117`) are pre-send.
+- [ ] The local fast path (`services/agentCommandRelay.ts:671-678`) sends to a local socket without
+  reading the lease. After W2a a superseded socket closes itself within one ping; the fast path also
+  skips a local socket already marked superseded.
+- [ ] Not checked: whether the agent de-duplicates a command id it receives twice. The plan does not rely
+  on it.
+
 ### Task 1: Pre-send retry
 
 - [ ] Red: `a pre-send owner_mismatch re-reads the lease, re-seals for the new owner and keeps the
-  commandId and the original 5 s deadline`; `retries are bounded with jitter`; `an indeterminate send is
-  never replayed`; `a stalled job that runs twice sends once (the claim)`; `offline with no lease
-  releases the claim for the heartbeat as today`.
+  commandId and the original 5 s deadline`; `retries are bounded with jitter`; `send_failed and
+  indeterminate are never replayed`; `a stalled job that runs twice sends once (the claim)`; `pre-claim
+  offline with no lease releases the claim for the heartbeat as today`.
 - [ ] Implement per spec §6 W2 "Retry semantics".
 
 ### Task 2: Metrics and alerts (#4136)
@@ -583,7 +642,7 @@ consumer `jobs/agentCommandRelayWorker.ts:395`), shard owner key and dead-queue 
 
 ### Execution split and parallelism (W2b)
 
-Task 1 (**Opus**), Task 2 (**Sonnet**) in parallel.
+Task 0 then Task 1 (**Opus**); Task 2 (**Sonnet**) in parallel.
 
 ## W2c — One routing module
 
@@ -596,7 +655,8 @@ through one module, enforced by a contract test over all of `apps/api/src`.
 `jobs/agentDispatchBoundary.contract.test.ts` with `services/agentRouting.contract.test.ts` scanning
 all non-test files, allowlist {`routes/agentWs.ts`, `jobs/agentCommandRelayWorker.ts`,
 `services/agentCommandRelay.ts`, `services/agentCommandRelayEvict.ts`, `services/agentRouting.ts`} plus
-an `owner-local` list that W3 empties.
+an `owner-local` list that W3 empties, and a temporary entry for `services/agentCommandAwait.ts`
+(`:68`) that W2d removes when it migrates the await.
 
 **Callers (reported per-file counts; A§5.2 counting rule):**
 
@@ -617,6 +677,11 @@ catch references, not only calls.
   reference (not a call) to a socket-local function fails`; `disconnectGeneration closes locally and
   publishes once`.
 - [ ] Implement the module over the relay facade.
+- [ ] `disconnect`, `disconnectWhere` and eviction reach **every live API process**, not only the
+  process the lease names, and a successful local close does not end the fan-out (spec W2c: "the
+  cluster-wide operations fan out over pub/sub; eviction today is built for one socket owner,
+  `services/agentCommandRelayEvict.ts:260-310`). Red: `a disconnectWhere for an org closes that org's
+  sockets on all three module graphs`.
 
 ### Task 2: Migrate callers
 
@@ -661,16 +726,22 @@ One agent, **Opus**.
 worker, not checked); create `__tests__/integration/deviceGroupReevaluationMerge.integration.test.ts`.
 
 **Design (reversible; the wave may choose another with the same tests):** changed fields go into a
-per-device Redis set with a TTL (`SADD`, atomic) before the job is added under the fixed job id (a
-duplicate add is a no-op). The processor takes the set atomically at start (`MULTI` read + delete).
-After it finishes, a non-empty set re-adds the job. The in-process chain stays as a cheap
-de-duplicator.
+per-device Redis set with a TTL (`SADD`, atomic) before the job is added under the fixed job id. The
+processor reads a snapshot of the set at start and removes **only the members it evaluated, after the
+evaluation succeeds** (`SREM` of the snapshot), so a failed evaluation leaves its fields for the retry.
+If members remain afterwards, it adds a follow-up under a unique job id, because a re-add under the fixed
+id can be swallowed by a retained completed or failed record (the code already removes such records
+before re-adding, `jobs/deviceGroupJobs.ts:206-214`, verified). The event precedence the merge applies
+today (`mergeReevaluationRequests`, including `device.created`, reported `:136-151`) is kept in the set's
+companion fields. The in-process chain stays as a cheap de-duplicator.
 
 ### Task 1
 
 - [ ] Red: `two producers in separate module graphs racing on one device keep both field sets`;
   `a request while the job is active is evaluated by a follow-up`; `a completed record does not swallow
-  a later request`; `a Redis error on SADD falls back to a full evaluation request, never drops`.
+  a later request`; `a failed evaluation keeps its fields for the retry`; `a device.created request
+keeps its precedence over a later field change`; `a Redis error on SADD falls back to a full
+evaluation request, never drops`.
 - [ ] Implement; green; the group evaluation integration suites stay green.
 
 ### Execution split and parallelism (W4b)
@@ -694,8 +765,18 @@ reported) for the transcript directory; `services/workerRegistry.ts` comments fo
   file and /complete verifies`; `the upload-instance check is skipped only when the directory is
   declared shared`; `two sweepers running at once never fail on ENOENT`; `a screenshot written by one
   process is read by another`.
-- [ ] Single-container default: the volume is mounted for the one `api` service too, so behaviour is
-  identical; the files survive restarts (today they live in tmpfs).
+- [ ] **Opt-in.** The volume and the configured directories exist only in the multi-API override
+  (W5a0, W5a). The single-container default keeps today's paths and tmpfs, unchanged.
+- [ ] **Cross-process upload lock.** `sessionLocks` (`routes/softwareUploads.ts:206`, reported) only
+  serializes one process. With the directory shared, append, complete, abort and cleanup take a Redis
+  lock per upload session (token-fenced, TTL longer than the longest chunk write). Red: `two processes
+  appending the same chunk offset at once write it once and the file verifies`; `abort during an append
+  on another process leaves no partial file`.
+- [ ] **Schedules.** With shared storage the sweepers no longer need to run per container. Move
+  `aiTranscriptSweeper`, the upload reaper and `removedDevicePurge` to stable schedules registered
+  atomically (no remove-then-recreate gap, which the upload cleanup and removed-device purge use today,
+  reported `jobs/softwareUploadSessionCleanup.ts:337-355`, `jobs/removedDevicePurge.ts:546-566`), and
+  keep their `socket-owner` placement only while the single-container default has no shared volume.
 - [ ] Multi-host (W5d) needs object storage; out of scope here.
 
 ### Execution split and parallelism (W4c)
@@ -711,13 +792,18 @@ honest `unavailable` (spec W4 AI row). Pending Gate B Q2.
 `services/clientAiToolBridge.ts`, `services/clientSessionTools.ts`, `routes/helper/index.ts`, the
 proxy files (if cookie affinity is chosen).
 
-**Recommended design:** helper tool callbacks and session control use W2d's `clusterWaiters`
-(publish to the owner by session id; the owner acts and answers). Attach and the SSE stream route to
-the owner by browser affinity on the console handle (proxy cookie), with `unavailable` and re-attach
-when the owner is gone.
+**Recommended design:** each live AI session has one owner, claimed in Redis (`SET NX` with a renewed
+TTL, keyed by session id) by the process that runs it; a second process that receives a new turn,
+add-in event or message for that session forwards it to the owner instead of starting its own run.
+Helper tool callbacks and session control (interrupt, pause, plan approve and abort, the script builder's
+interrupt in `routes/scriptAi.ts:460`, add-in sessions in `routes/clientAi/sessions.ts`) use W2d's
+`clusterWaiters` to reach the owner. Browser cookie affinity on the console handle is an optimization
+for attach and the SSE stream only; it does not establish ownership, because separate clients can
+reach different processes. When the owner is gone, attach answers `unavailable` and the client
+re-attaches.
 
-- [ ] Red: `interrupt, pause, approve-plan and abort-plan sent to a non-owner act on the owner's
-  session`; `a helper POST on a non-owner resolves the owner's waiter`; `attach on a non-owner answers
+- [ ] Red: `two processes receiving turns for one session run one turn at a time on the owner`;
+  `interrupt, pause, approve-plan and abort-plan sent to a non-owner act on the owner's session`; `a helper POST on a non-owner resolves the owner's waiter`; `attach on a non-owner answers
   unavailable, never 500`.
 
 ### Execution split and parallelism (W4d)
@@ -729,9 +815,12 @@ One agent, **Opus**.
 **Goal:** the rest of the "Breaks with N" table, each moved, routed or accepted with a bound.
 
 **Files:** `oauth/adapter.ts` (every provider model that is read back moves to Postgres or Redis with
-its TTL), `routes/eventWs.ts` (use Redis whenever Redis is configured, not only in production, as
-`services/remoteSessionAuth.ts` already does in staging, reported `:95-98`), `routes/integrations.ts`
-(Gate B Q3), the per-process caps (classify; move to Redis only where the cap protects a shared
+its TTL), `routes/eventWs.ts` and the portal state switch (`services/portal/rateLimit.ts:16-18`): use
+Redis whenever Redis is configured, not only in production, as `services/remoteSessionAuth.ts` already
+does in staging (reported `:95-98`); `routes/mcpServer.ts:469` (legacy SSE response queues: deliver
+through Redis to the process holding the SSE client, or answer that the legacy transport needs a single
+API); `routes/backup/readinessCalculator.ts:179` (hysteresis state to Redis with a TTL);
+`routes/integrations.ts` and `routes/scriptLibrary.ts` (Gate B Q3), the per-process caps (classify; move to Redis only where the cap protects a shared
 resource), `services/clusterCacheBus.ts` (#8638 start retry).
 
 - [ ] Red, one per item: `a provider model written on A is read on B` (two module graphs, real Redis or
@@ -767,16 +856,24 @@ names the owner generation it was minted for.
 
 **Files:** `config/env.ts` (`BREEZE_INSTANCE_SLOT`, optional; validated name), `services/instanceRegistry.ts`
 (slot field), `services/remoteSessionAuth.ts` (ticket V3: adds `ownerInstanceId`,
-`ownerConnectionToken` and `slot`), the ticket mint routes (`routes/remote/sessions.ts` and the tunnel
-ticket path, not checked), `routes/terminalWs.ts`, `routes/desktopWs.ts`, `routes/tunnelWs.ts`,
+`ownerConnectionToken`, `ownerEpoch` and `slot`), ticket intake (`services/remoteWsAuthorization.ts:135-180`,
+`services/remoteWsUpgrade.ts:114-150`, reported: they recognize V2 and legacy versions today; V3 is
+verified there before the shared lease is acquired), the ticket mint routes (`routes/remote/sessions.ts`
+and the tunnel ticket path, not checked), `routes/terminalWs.ts`, `routes/desktopWs.ts`, `routes/tunnelWs.ts`,
 `routes/tunnelHttpCore.ts` (verify the generation before the local socket check).
 
 - [ ] Red: `a V3 ticket for another generation is refused`; `a V2 ticket is accepted only while this
   process is the only live API instance in the registry`; `the mint returns the owner's slot URL`;
   `a slot never authorizes on its own` (A§8 invariant 5).
+- [ ] **Reader first.** The release that carries W3a1 accepts V3 but still mints V2; minting V3 is a
+  switch (`BREEZE_REMOTE_TICKET_V3`, default off, on in the perf lab) turned on in the next release
+  (R-c). Old consumers delete a ticket before parsing it (reported, `services/remoteSessionAuth.ts:195-208,
+  235-259`), so a V3 ticket presented to an old process is consumed and refused: the viewer re-mints.
+  Test: `a mixed old/new pair re-mints and connects within one retry`. Persistent remote generation and
+  finalization keys (`services/remoteWsSharedLease.ts:58-63, :123-146`, reported) keep their format.
 - [ ] **Mixed-version rule:** during a rolling deploy an old process mints V2; a new process with N > 1
   refuses it and the viewer re-mints (60 s WS TTL, 300 s HTTP tunnel TTL, reported
-  `services/remoteSessionAuth.ts:7-8`). Rolling back: old processes refuse V3; viewers re-mint.
+  `services/remoteSessionAuth.ts:7-8`).
 
 ### Execution split and parallelism (W3a1)
 
@@ -794,6 +891,14 @@ terminal, desktop and tunnel sessions (`apps/web`, paths not checked), `apps/vie
 - [ ] Red: W5a0 Task 3 case `viewer on the non-owner entry reaches the owner`; `with no slots
   configured the proxy file renders exactly as today` (a rendered-config snapshot).
 - [ ] Both existing client-certificate header stages apply to slot handles (A§7.3 "Routing").
+- [ ] **Owner discovery before setup.** Ticket minting is too late for three paths that act before a
+  ticket exists or after it: tunnel creation checks and sends to the agent locally
+  (`routes/tunnels.ts:423-424, :510-525`, reported); the native viewer tries WebRTC signalling before the
+  WS fallback (`apps/viewer/src/components/DesktopViewer.tsx:1359-1372`, `routes/desktopWs.ts:2181-2202`,
+  reported); host-mode tunnel navigation drops a path prefix (`routes/tunnelHost.ts:116-117, :207`,
+  reported). The session-create APIs answer with the owner's slot URL and the client repeats the setup
+  there (or the API runs setup on the owner through the routing module); host-mode tunnels carry the slot
+  in their host or cookie, decided in the wave. Red: one two-process case per path.
 
 ### Execution split and parallelism (W3a2)
 
@@ -801,16 +906,25 @@ Proxy (**Opus**), web and viewer clients (**Sonnet**) after the proxy contract i
 
 ## W3b — Move-aware teardown
 
-As spec W3b. **Files:** `routes/terminalWs.ts`, `desktopWs.ts`, `tunnelWs.ts`, `services/remoteWsSharedLease.ts`.
-Red: `forced agent reconnect mid-terminal: the viewer is back within 5 s` (W5a0). **Opus.**
+As spec W3b, with a concrete protocol: **a move ends the session and the viewer starts a new one**
+(fresh session id and ticket on the new owner). No lease handoff: the shared remote-session lease lives
+30 s and refuses a second owner (`services/remoteWsSharedLease.ts:7-10, :87-105`, reported), and normal
+teardown can make the old session ineligible for another ticket (`routes/terminalWs.ts:410-429`,
+`routes/remote/sessions.ts:829-834`, reported). **Files:** `routes/terminalWs.ts`, `desktopWs.ts`,
+`tunnelWs.ts`, the web and viewer reconnect paths. Red: `forced agent reconnect mid-terminal: the viewer
+is back on a new session within 5 s` (W5a0). **Opus.**
 
 ## W5a — Shipped multi-API topology
 
 **Goal:** self-hosters and hosted can run `api-1..N` on one host from shipped files. After L2.
 
-**Files:** create `deploy/docker-compose.multi-api.yml` (override: `api-1..N` from an anchor, each with
-`BREEZE_ROLE=api`, `BREEZE_INSTANCE_SLOT`, `DB_POOL_MAX=15`; the default `api` service scaled to 0 or
-replaced, decided in the PR; Postgres `max_connections=200`), `docker/Caddyfile.prod` (upstream list from
+**Files:** create `deploy/docker-compose.multi-api.yml` (override: the existing `api` service stays and
+becomes slot `api-1`; the override adds `api-2..N` from an anchor; every API service gets
+`BREEZE_ROLE=api`, `BREEZE_INSTANCE_SLOT` and `DB_POOL_MAX=15`; the `worker` profile is switched on;
+Postgres `max_connections=200`; the shared volume of W4c). Keeping `api` matters: the proxy, web and
+portal services depend on its health and web SSR addresses it (`docker-compose.yml:1107-1113, 1194-1199,
+1244-1247, 1262-1264, 1290-1296`, reported). The wave decides whether internal callers keep `api:3001`
+(slot 1 only) or go through the proxy; `docker/Caddyfile.prod` (upstream list from
 `BREEZE_API_UPSTREAMS`, default `api:3001`; `lb_policy least_conn` and active health checks on `/ready`
 only when more than one upstream is set; `stream_close_delay` for reloads), the budget script in
 `--enforce` for the override.
@@ -835,8 +949,11 @@ As spec W5c. **Files:** `index.ts` shutdown (`:1614-1698`, reported: no agent dr
 `routes/agentWs.ts` (send `drain {reconnectWithinMs}`, close in rate-limited batches), readiness,
 `services/admission/*` (#9520: a self-initiated drain must not escalate admission and refuse its own
 redials), the simulator storm (#8641), deploy runbook (`docs/agents/merge-and-deploy.md`: the service
-list includes every `api-*` and the version-parity assertion covers them). **Opus.** Lab: L2 rerun with
-drain; G6 (no process above 2× steady accept rate).
+list includes every `api-*` and the version-parity assertion covers them). The drain window (default 5
+minutes) is longer than the containers' stop grace (`stop_grace_period: 90s`, `docker-compose.yml:1186`,
+verified; the production file sets its own, reported `deploy/docker-compose.prod.yml:1104`): deploy
+tooling starts the drain through the API before stopping the container, and the stop grace is raised in
+the multi-API override only. **Opus.** Lab: L2d.
 
 ## W5e — Connection pooler
 
@@ -877,6 +994,37 @@ hold at boot (W4a guard test, run against its entry). Not registered as a wave u
 
 `pnpm test` runs neither the integration nor the `multi-api` suites (`docs/agents/testing.md`).
 
+## Advisor review
+
+One independent read-only review (Codex `gpt-6.3-astra`, `xhigh`) of the draft, asked for ordering
+errors, missed per-process state, WebSocket and affinity assumptions, BullMQ and Redis assumptions,
+connection arithmetic and rollback hazards. Its code claims were checked before adoption; the ones the
+author re-read are marked verified above, the rest reported.
+
+**Adopted:** W3b and corrected PR-E as L2 prerequisites, and the drain criterion moved to L2d; Gate B Q7
+moved from R-b to R-c; the temporary W2c allowlist entry for the await; keeping `api` as slot 1 in W5a;
+five missed state items (legacy MCP SSE queues, script-library categories, backup readiness hysteresis,
+dev push downloads, portal state outside production) and the script-builder and add-in AI paths;
+epoch-ordered lease fencing instead of a registry-miss takeover, and fenced close side effects (W2a);
+the `send_failed` outcome and the fast-path check (W2b); owner discovery before setup, V3 ticket
+intake, reader-first ticket rollout and a new-session protocol for moves (W3); a W4b design that keeps
+fields until evaluation succeeds; the cross-process upload lock, stable schedules and an opt-in shared
+volume (W4c); a Redis owner claim for AI sessions with affinity as an optimization only (W4d); the
+effective-reserve check, the extra transient connection openers and the worker-overlap column (W5p);
+drain longer than the stop grace (W5c); Redis subscriber counts in L2.
+
+**Disagreements (both positions):**
+
+1. **Side-connection allowance.** Review: four side connections is not a proven peak; the transient
+   openers can overlap. Plan: keep s = 4 as the planning allowance and raise it only on L2's measured
+   peak, because every 2 added per process moves the 16-process topology by about 48 connections on an
+   unmeasured guess. Both agree the budget script must take s as a parameter.
+2. **Dev push downloads.** Review lists them as state to fix. Plan classifies them `per-process-ok`
+   with a stated single-API requirement: a development feature, off in production builds (not checked:
+   how it is gated in production).
+3. **Script-library categories.** Review lists them as state to make shared. Plan recommends deleting the
+   deprecated routes (Gate B Q3) rather than persisting them.
+
 ## Gate B questions for the owner
 
 1. **Shared storage for screenshots, uploads and AI transcripts on one host (W4c):** a named volume
@@ -885,16 +1033,17 @@ hold at boot (W4a guard test, run against its entry). Not registered as a wave u
 2. **AI session control, attach and helper callbacks (W4d):** Redis waiters to the owner plus console
    cookie affinity for attach and the stream (recommended), or slot routing for all of them (more
    proxy surface), or accept `unavailable` on non-owners until later.
-3. **In-memory integration settings (`routes/integrations.ts`):** delete the write routes and have
-   readiness read real integration state (recommended if no shipped UI writes them), or persist them
-   (needs a table and tenancy registration).
+3. **In-memory integration settings (`routes/integrations.ts`) and script-library categories
+   (`routes/scriptLibrary.ts`, deprecated):** delete the write routes and have readiness read real
+   integration state (recommended if no shipped UI writes them), or persist them (needs a table and
+   tenancy registration).
 4. **Shipped `max_connections`:** default stays 100 for the single container; the multi-API override sets
    200 (recommended, A D5).
 5. **Default `DB_POOL_MAX` for `api-N` in the override:** 15 (recommended), confirmed at L2.
 6. **`multi-api` CI job:** non-blocking and path-filtered on PRs, nightly on `main`, blocking in the merge
    queue after two stable weeks (recommended), or blocking from the start.
-7. **First live second API:** a hosted region after L2 and a release carrying R-b (recommended), or a
-   self-hosted volunteer first.
+7. **First live second API:** a hosted region after L2 and a release carrying R-c, which includes the
+   shipped topology and proxy checks (recommended), or a self-hosted volunteer first.
 8. **If L1 fires the contingency rule:** pull C1 forward before 1.0 (A D4), or accept the headroom gap
    until W5a. Recommended: decide on the L1 numbers; default no.
 
