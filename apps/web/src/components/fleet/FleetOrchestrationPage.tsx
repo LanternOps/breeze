@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Shield, Rocket, Package, FolderTree, Clock, Zap, Bell,
@@ -429,10 +430,14 @@ export default function FleetOrchestrationPage() {
         />
       )}
 
-      {activeRunId && (
+      {/* Into the body like the finding drawer it opens over, and after it:
+          the later layer at the same z-index is the one on top, so the panel
+          and its backdrop cover the drawer (a backdrop click closes the panel
+          alone). */}
+      {activeRunId && typeof document !== 'undefined' && createPortal(
         <>
           <div
-            className="fixed inset-0 z-40 bg-black/40"
+            className="fixed inset-0 z-50 bg-black/40"
             onClick={() => setActiveRunId(null)}
             data-testid="run-progress-backdrop"
             aria-hidden="true"
@@ -445,7 +450,8 @@ export default function FleetOrchestrationPage() {
           >
             <RunProgressPanel runId={activeRunId} onClose={() => setActiveRunId(null)} />
           </aside>
-        </>
+        </>,
+        document.body,
       )}
 
       {/* Quick Actions */}

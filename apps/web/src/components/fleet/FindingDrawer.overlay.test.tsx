@@ -1,0 +1,183 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import '@/lib/i18n';
+
+// The finding drawer as an overlay on the shared Drawer (#13852): width,
+// Escape order under the run-progress panel, focus trap and return, backdrop,
+// and the scrolling body.
+
+const { getFindingMock, getRunMock } = vi.hoisted(() => ({ getFindingMock: vi.fn(), getRunMock: vi.fn() }));
+vi.mock('@/services/fleetFindings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/fleetFindings')>()),
+  listFindings: vi.fn(),
+  getFinding: getFindingMock,
+  patchFinding: vi.fn(),
+  getRun: getRunMock,
+}));
+
+vi.mock('./FindingMembersList', () => ({
+  FindingMembersList: ({ findingId }: { findingId: string }) => (
+    <div data-testid="finding-members-stub" data-finding={findingId}>
+      <button type="button" data-testid="member-control">member</button>
+    </div>
+  ),
+}));
+
+import FindingDrawer from './FindingDrawer';
+import RunProgressPanel from './RunProgressPanel';
+import type { FleetFindingDetail } from '@/services/fleetFindings';
+
+const FINDING_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+function detail(over: Partial<FleetFindingDetail> = {}): FleetFindingDetail {
+  return {
+    id: FINDING_ID,
+    orgId: '11111111-1111-4111-8111-111111111111',
+    orgName: 'Org One',
+    kind: 'reliability_offenders',
+    semanticKey: 'crash_loop',
+    status: 'open',
+    severity: 'error',
+    title: 'Repeat crashers in the fleet',
+    summary: 'Three devices crashed this week.',
+    evidence: { window: '7d' },
+    deviceCount: 3,
+    revision: 1,
+    firstSeenAt: '2026-12-01T10:00:00.000Z',
+    lastSeenAt: '2026-12-07T10:00:00.000Z',
+    acknowledgedAt: null,
+    acknowledgedBy: null,
+    dismissedAt: null,
+    dismissedBy: null,
+    dismissNotes: null,
+    resolvedAt: null,
+    resolutionReason: null,
+    members: [],
+    runs: [],
+    ...over,
+  } as FleetFindingDetail;
+}
+
+beforeEach(() => {
+  getFindingMock.mockReset();
+  getFindingMock.mockResolvedValue(detail());
+  getRunMock.mockReset();
+  getRunMock.mockReturnValue(new Promise(() => undefined));
+});
+
+const drawer = () => screen.getByTestId('finding-drawer');
+const loaded = () => screen.findByTestId('finding-remediate');
+
+describe('FindingDrawer on the shared Drawer', () => {
+  it('is the shared Drawer at max-w-4xl, named by the finding title', async () => {
+    render(<FindingDrawer findingId={FINDING_ID} onClose={vi.fn()} />);
+    await loaded();
+    const panel = drawer();
+    expect(panel).toHaveAttribute('role', 'dialog');
+    expect(panel).toHaveAttribute('aria-modal', 'true');
+    expect(panel.className).toContain('max-w-4xl');
+    expect(panel.className).toContain('drawer-panel');
+    expect(screen.getByRole('dialog', { name: 'Repeat crashers in the fleet' })).toBe(panel);
+    // The header holds the title and the close button; the status line sits under it.
+    expect(within(panel).getByTestId('finding-drawer-close')).toBeInTheDocument();
+    expect(within(panel).getByTestId('finding-drawer-meta')).toHaveTextContent('Org One');
+  });
+
+  it('closes on Escape', async () => {
+    const onClose = vi.fn();
+    render(<FindingDrawer findingId={FINDING_ID} onClose={onClose} />);
+    fireEvent.keyDown(await loaded(), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('while the run-progress panel is open, Escape closes that panel first and the drawer next', async () => {
+    const onDrawerClose = vi.fn();
+    function Harness() {
+      const [runOpen, setRunOpen] = useState(true);
+      return (
+        <>
+          <FindingDrawer findingId={FINDING_ID} onClose={onDrawerClose} />
+          {runOpen && (
+            <aside role="dialog" aria-modal="true" aria-label="Run progress" data-testid="run-aside">
+              <RunProgressPanel runId="run-1" onClose={() => setRunOpen(false)} />
+            </aside>
+          )}
+        </>
+      );
+    }
+    render(<Harness />);
+    // Focus stays in the drawer when the panel opens over it (the remediation
+    // dialog hands it back to Remediate).
+    const remediate = await loaded();
+    remediate.focus();
+    fireEvent.keyDown(remediate, { key: 'Escape' });
+    expect(screen.queryByTestId('run-aside')).toBeNull();
+    expect(onDrawerClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(remediate, { key: 'Escape' });
+    expect(onDrawerClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('traps Tab inside the drawer', async () => {
+    render(<FindingDrawer findingId={FINDING_ID} onClose={vi.fn()} />);
+    await loaded();
+    const close = screen.getByTestId('finding-drawer-close');
+    const lastControl = screen.getByTestId('finding-dismiss');
+    lastControl.focus();
+    fireEvent.keyDown(lastControl, { key: 'Tab' });
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(lastControl);
+  });
+
+  it('returns focus to the control that opened it when it closes', async () => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" data-testid="opener" onClick={() => setOpen(true)}>open</button>
+          {open && <FindingDrawer findingId={FINDING_ID} onClose={() => setOpen(false)} />}
+        </>
+      );
+    }
+    render(<Harness />);
+    const opener = screen.getByTestId('opener');
+    opener.focus();
+    fireEvent.click(opener);
+    await loaded();
+    await waitFor(() => expect(drawer().contains(document.activeElement)).toBe(true));
+    fireEvent.click(screen.getByTestId('finding-drawer-close'));
+    expect(screen.queryByTestId('finding-drawer')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('closes on a backdrop click and not on a click inside the panel', async () => {
+    const onClose = vi.fn();
+    render(<FindingDrawer findingId={FINDING_ID} onClose={onClose} />);
+    await loaded();
+    fireEvent.click(screen.getByTestId('finding-evidence'));
+    fireEvent.click(drawer());
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('finding-drawer-backdrop'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('scrolls the members inside the body while the header and the finding actions stay put', async () => {
+    render(<FindingDrawer findingId={FINDING_ID} onClose={vi.fn()} />);
+    await loaded();
+    const body = screen.getByTestId('finding-drawer-body');
+    expect(body.className.split(' ')).toEqual(expect.arrayContaining(['flex-1', 'min-h-0', 'overflow-y-auto']));
+    expect(body.parentElement?.closest('[data-testid="finding-drawer"]')).toBe(drawer());
+    expect(body).toContainElement(screen.getByTestId('finding-members-stub'));
+    // Header and actions are outside the scrolling body.
+    expect(body).not.toContainElement(screen.getByTestId('finding-drawer-close'));
+    expect(body).not.toContainElement(screen.getByTestId('finding-remediate'));
+    // The list's bulk bar sticks to the top of the scrolling body.
+    const members = screen.getByTestId('finding-drawer-members');
+    expect(body).toContainElement(members);
+    expect(members.className).toContain('[&_[data-testid=finding-members-list-bulk]]:sticky');
+    expect(members.className).toContain('[&_[data-testid=finding-members-list-bulk]]:top-0');
+  });
+});

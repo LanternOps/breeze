@@ -34,6 +34,14 @@ export interface DrawerProps {
    * it after the body changes underneath the reader.
    */
   headingRef?: Ref<HTMLHeadingElement>;
+  /**
+   * For a drawer another modal can open over without taking focus from it
+   * (a panel that listens for Escape on `window`): while any other modal
+   * dialog is in the document, Escape is left to that layer — neither handled
+   * nor swallowed here — so the topmost layer closes first. Off by default:
+   * every other drawer owns Escape whatever else is open.
+   */
+  yieldEscapeToModalsAbove?: boolean;
   children: ReactNode;
 }
 
@@ -46,6 +54,7 @@ export function Drawer({
   closeDisabled = false,
   closeDisabledReason,
   headingRef,
+  yieldEscapeToModalsAbove = false,
   children,
 }: DrawerProps) {
   const { t } = useTranslation('common');
@@ -84,6 +93,14 @@ export function Drawer({
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
       if (e.key === 'Escape') {
+        if (
+          yieldEscapeToModalsAbove &&
+          Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).some(
+            (el) => el !== panelRef.current,
+          )
+        ) {
+          return;
+        }
         // Still swallowed while blocked: the drawer is modal either way, and
         // letting Escape bubble to an outer dialog would close the WRONG thing.
         e.stopPropagation();
@@ -104,7 +121,7 @@ export function Drawer({
         }
       }
     },
-    [onClose, closeDisabled],
+    [onClose, closeDisabled, yieldEscapeToModalsAbove],
   );
 
   const handleBackdropClick = useCallback(

@@ -156,6 +156,52 @@ describe('Drawer', () => {
     expect(document.getElementById(describedBy!)).toHaveTextContent('Finish the unsaved schedule first.');
   });
 
+  it('with yieldEscapeToModalsAbove, lets Escape through to a modal dialog layered above it', () => {
+    const onClose = vi.fn();
+    const onWindowEscape = vi.fn();
+    const listener = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') onWindowEscape(); };
+    window.addEventListener('keydown', listener);
+    try {
+      const view = render(
+        <>
+          <Drawer open onClose={onClose} title="T" dataTestId="my-drawer" yieldEscapeToModalsAbove>
+            <button type="button">inner</button>
+          </Drawer>
+          <div role="dialog" aria-modal="true" data-testid="above">above</div>
+        </>,
+      );
+      fireEvent.keyDown(screen.getByText('inner'), { key: 'Escape' });
+      expect(onClose).not.toHaveBeenCalled();
+      // Not swallowed: the layer above (listening on window) gets it.
+      expect(onWindowEscape).toHaveBeenCalledTimes(1);
+
+      view.rerender(
+        <Drawer open onClose={onClose} title="T" dataTestId="my-drawer" yieldEscapeToModalsAbove>
+          <button type="button">inner</button>
+        </Drawer>,
+      );
+      fireEvent.keyDown(screen.getByText('inner'), { key: 'Escape' });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(onWindowEscape).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('keydown', listener);
+    }
+  });
+
+  it('without yieldEscapeToModalsAbove, closes on Escape whatever else is open', () => {
+    const onClose = vi.fn();
+    render(
+      <>
+        <Drawer open onClose={onClose} title="T" dataTestId="my-drawer">
+          <button type="button">inner</button>
+        </Drawer>
+        <div role="dialog" aria-modal="true">above</div>
+      </>,
+    );
+    fireEvent.keyDown(screen.getByText('inner'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('does not mark the close button disabled when closing is allowed', () => {
     render(
       <Drawer open onClose={() => {}} title="T" dataTestId="my-drawer">
