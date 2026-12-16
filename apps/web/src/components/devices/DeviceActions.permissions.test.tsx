@@ -58,6 +58,7 @@ describe('DeviceActions Wake is permission-gated (#7215)', () => {
 
   it('hides the compact-menu Wake without devices:execute while the menu opens', async () => {
     h.granted.add('devices:read');
+    h.granted.add('remote:access');
     render(<DeviceActions device={offlineDevice} compact />);
     await userEvent.click(screen.getByTestId('device-actions-menu'));
     expect(screen.getByRole('menuitem', { name: /clear sessions/i })).toBeInTheDocument();
@@ -93,6 +94,7 @@ describe('DeviceActions Remote Tools is permission-gated (live device inspection
 
   it('hides the compact-menu Remote Tools without devices:execute while the menu opens', async () => {
     h.granted.add('devices:read');
+    h.granted.add('remote:access');
     render(<DeviceActions device={onlineDevice} compact />);
     await userEvent.click(screen.getByTestId('device-actions-menu'));
     expect(screen.getByRole('menuitem', { name: /clear sessions/i })).toBeInTheDocument();
@@ -408,23 +410,81 @@ describe('DeviceActions Refresh, Edit details and Clear Sessions follow their pe
     clear: screen.queryByRole('menuitem', { name: /clear sessions/i }),
   });
 
-  it.each([true, false])('offers none of the three without their permissions (compact: %s)', async (compact) => {
-    await open(compact);
+  it('offers none of the three without their permissions', async () => {
+    await open(true);
     expect(items()).toEqual({ refresh: null, edit: null, clear: null });
   });
 
-  it('offers Refresh and Clear Sessions with devices:execute and devices:read', async () => {
+  it('offers Refresh with devices:execute', async () => {
     h.granted.add('devices:execute');
-    h.granted.add('devices:read');
     await open(true);
-    const found = items();
-    expect(found.refresh).not.toBeNull();
-    expect(found.clear).not.toBeNull();
+    expect(items().refresh).not.toBeNull();
   });
 
   it('offers Edit details with devices:write', async () => {
     h.granted.add('devices:write');
     await open(false);
     expect(items().edit).not.toBeNull();
+  });
+});
+
+describe('DeviceActions Clear Sessions and Install Homebrew follow the permissions their routes require (#14309)', () => {
+  const macDevice: Device = { ...offlineDevice, os: 'macos', osVersion: '15' };
+  const originalMatchMedia = window.matchMedia;
+  afterEach(() => { window.matchMedia = originalMatchMedia; });
+
+  const LAYOUTS = ['compact', 'desktop', 'phone'] as const;
+  const open = async (layout: (typeof LAYOUTS)[number]) => {
+    if (layout === 'phone') {
+      window.matchMedia = ((query: string) => ({
+        matches: query.includes('max-width: 767px'),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })) as unknown as typeof window.matchMedia;
+    }
+    render(<DeviceActions device={macDevice} compact={layout === 'compact'} />);
+    await userEvent.click(
+      screen.getByTestId(layout === 'phone' ? 'device-actions-sheet-trigger' : 'device-actions-menu'),
+    );
+  };
+  const clear = () => screen.queryByRole('menuitem', { name: /clear sessions/i });
+
+  // Every /remote route requires remote:access; DELETE /remote/sessions/stale adds devices:read.
+  it.each(LAYOUTS)('hides Clear Sessions from a role without remote:access (%s)', async (layout) => {
+    h.granted.add('devices:read');
+    h.granted.add('devices:write'); // keeps the desktop menu populated
+    await open(layout);
+    expect(clear()).toBeNull();
+  });
+
+  it.each(LAYOUTS)('offers Clear Sessions with devices:read and remote:access (%s)', async (layout) => {
+    h.granted.add('devices:read');
+    h.granted.add('remote:access');
+    await open(layout);
+    expect(clear()).toBeInTheDocument();
+  });
+
+  // POST /devices/:id/homebrew-bootstrap requires devices:execute.
+  it.each(LAYOUTS)('hides Install Homebrew without devices:execute (%s)', async (layout) => {
+    h.granted.add('devices:read');
+    h.granted.add('devices:write');
+    h.granted.add('remote:access');
+    await open(layout);
+    expect(clear()).toBeInTheDocument();
+    expect(screen.queryByTestId('device-install-homebrew')).toBeNull();
+  });
+
+  it.each(LAYOUTS)('offers Install Homebrew with devices:execute (%s)', async (layout) => {
+    h.granted.add('devices:execute');
+    await open(layout);
+    expect(screen.getByTestId('device-install-homebrew')).toBeInTheDocument();
+  });
+
+  it('draws no More actions button when the role has nothing to put in it', () => {
+    h.granted.add('devices:read');
+    render(<DeviceActions device={macDevice} />);
+    expect(screen.getByRole('button', { name: /^connect desktop/i })).toBeInTheDocument();
+    expect(screen.queryByTestId('device-actions-menu')).toBeNull();
   });
 });
