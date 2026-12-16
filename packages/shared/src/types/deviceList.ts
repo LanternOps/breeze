@@ -88,9 +88,9 @@ export interface DeviceListQuarantineProjection {
  * The `onedrive` projection takes no args. A device with no reported state has
  * `reported: false` and every other field null.
  *
- * A device that did report can also have a null: the folder map (`kfm*`) and
- * each library or drift list is read only up to a stored size (4 KB and 32 KB),
- * well above ordinary reports. Over it the value is null, not read.
+ * A device that did report can also have a null count: a folder map of more
+ * than 64 folders, or a library or drift list of more than 1000 entries (more
+ * than the agent's heartbeat is accepted with) counts as null.
  */
 export interface DeviceListOneDriveProjection {
   /** The device has reported a OneDrive state. */
@@ -98,22 +98,21 @@ export interface DeviceListOneDriveProjection {
   signedIn: boolean | null;
   filesOnDemandOn: boolean | null;
   oneDriveVersion: string | null;
-  /** Known Folder Move folders the device reports, at most 64. */
+  /** Known Folder Move folders the device reports; null over 64. */
   kfmFolders: number | null;
   /** Of those, the folders reported as redirected. */
   kfmRedirected: number | null;
   /** At least one folder reported and every one redirected. */
   kfmProtected: boolean | null;
-  /** Libraries mounted on the device. */
+  /** Libraries mounted on the device; null over 1000. */
   mountedCount: number | null;
-  /** Libraries the device's user is entitled to. */
+  /** Libraries the device's user is entitled to; null over 1000. */
   entitledCount: number | null;
-  /** Mount drift entries. */
+  /** Mount drift entries; null over 1000. */
   driftCount: number | null;
   /** When the state was last reported (ISO 8601, UTC). */
   lastReportedAt: string | null;
 }
-
 
 /** Args of the `admission` projection: the reviewed device group whose review list the rows' states come from. */
 export interface DeviceListAdmissionProjectionArgs {
