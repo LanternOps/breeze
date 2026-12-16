@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RecoveryBootstrapTab from './RecoveryBootstrapTab';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
   restoreAccessTokenFromCookie: vi.fn(async () => true),
   apiGetMfaEnrollmentOptions: vi.fn(async () => ({ success: true, options: { allowedMethods: { totp: true, sms: true, passkey: true }, phoneConfigured: false } })),
@@ -861,5 +862,41 @@ describe('RecoveryBootstrapTab', () => {
       expect(await screen.findByText('Bootstrap bundle')).toBeInTheDocument();
       expect(screen.queryByTestId('preview-unavailable-reason')).toBeNull();
     });
+  });
+});
+
+describe('RecoveryBootstrapTab token table device cell', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  const serve = (deviceId: string | null) =>
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/bmr/tokens?limit=100') {
+        return makeJsonResponse({
+          data: [{ id: 'token-row', deviceId, snapshotId: 'snapshot-1', restoreType: 'full', status: 'active', createdAt: '2026-03-31T10:00:00Z', expiresAt: '2026-04-01T10:00:00Z' }],
+        });
+      }
+      return makeJsonResponse({ data: [] });
+    });
+
+  const tokenRow = async () => (await screen.findByText('token-row', { selector: 'td p' })).closest('tr') as HTMLElement;
+
+  it('links the token device to the device record', async () => {
+    serve('device-1');
+    render(<RecoveryBootstrapTab />);
+    const link = within(await tokenRow()).getByRole('link', { name: 'device-1' });
+    expect(link).toHaveAttribute('href', '/devices/device-1');
+    expect(link).not.toHaveAttribute('tabindex');
+  });
+
+  it('keeps the placeholder as plain text when the token has no device', async () => {
+    serve(null);
+    render(<RecoveryBootstrapTab />);
+    const row = await tokenRow();
+    expect(within(row).getByText('-')).toBeTruthy();
+    expect(within(row).queryByRole('link')).toBeNull();
   });
 });

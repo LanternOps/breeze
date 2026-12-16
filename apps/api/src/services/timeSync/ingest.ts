@@ -117,7 +117,11 @@ export async function ingestTimeStatusSnapshot(
   return withDbTransaction(async () => {
     // Parent first: serializes the empty-row case and matches device deletion lock order.
     const [owner] = await db
-      .select({ id: devices.id, siteId: devices.siteId })
+      .select({
+        id: devices.id,
+        siteId: devices.siteId,
+        isVirtual: devices.isVirtual,
+      })
       .from(devices)
       .where(and(eq(devices.id, args.deviceId), eq(devices.orgId, args.orgId)))
       .for('update');
@@ -164,6 +168,7 @@ export async function ingestTimeStatusSnapshot(
     const resolved = resolveTimeFindings(effectiveArgs.snapshot, {
       expectedTimezone: expected,
       previousEventMarks: previous?.eventMarks ?? {},
+      deviceIsVirtual: owner.isVirtual,
       enforcementSettings: {
         enforceNtp: resolvedTimeSettings.settings.enforceNtp,
         timezoneAutoFix: resolvedTimeSettings.settings.timezone.autoFix,

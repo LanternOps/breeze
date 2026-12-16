@@ -112,3 +112,27 @@ describe('FlowDraftCard', () => {
     expect(screen.queryByTestId('flow-draft-review')).toBeNull();
   });
 });
+
+describe('FlowDraftCard — a document with several triggers (#13824)', () => {
+  const v2 = (triggers: unknown) => {
+    const out = { saved: true, ...payload() } as { flow: { definition: Record<string, unknown> } };
+    const { trigger: _v1, ...rest } = out.flow.definition;
+    out.flow.definition = { ...rest, version: 2, quietPeriodMinutes: 60, triggers };
+    return out;
+  };
+
+  it('shows every trigger', () => {
+    const parsed = parseFlowToolResult('draft_flow', v2([
+      { id: '11111111-1111-4111-8111-000000000001', kind: 'schedule', cron: '15 6 * * *', timezone: 'UTC' },
+      { id: '11111111-1111-4111-8111-000000000002', kind: 'event', eventType: 'device.online', filter: {} },
+    ]))!;
+    render(<FlowDraftCard {...parsed} />);
+    const card = screen.getByTestId('flow-draft-card');
+    expect(card).toHaveTextContent('15 6 * * *');
+    expect(card).toHaveTextContent('device.online');
+  });
+
+  it('a malformed triggers list falls back to the default card', () => {
+    for (const bad of ['x', [null], [{ id: 1 }]]) expect(parseFlowToolResult('draft_flow', v2(bad))).toBeNull();
+  });
+});

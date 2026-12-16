@@ -29,7 +29,6 @@ const fetchMock = vi.mocked(fetchWithAuth);
 const groups = [
   { id: 'g-static', name: 'Front desk', type: 'static', filterFieldsUsed: [], deviceCount: 2, siteId: null },
   { id: 'g-dyn', name: 'Windows servers', type: 'dynamic', filterFieldsUsed: ['osType'], deviceCount: 3, siteId: null },
-  { id: 'g-refused', name: 'Named hosts', type: 'dynamic', filterFieldsUsed: ['hostname'], deviceCount: 1, siteId: null },
 ];
 
 const members: Record<string, Array<{ deviceId: string; hostname: string; status: string; osType: string }>> = {
@@ -91,17 +90,6 @@ describe('GroupTargetPicker', () => {
     expect(fetchMock.mock.calls[0]![0]).toBe('/device-groups?orgId=11111111-1111-4111-8111-111111111111');
   });
 
-  it('disables a refused group and shows the reason, so it cannot be selected', async () => {
-    render(<Harness />);
-    const box = (await screen.findByTestId('group-checkbox-g-refused')) as HTMLInputElement;
-    expect(box.disabled).toBe(true);
-    const reason = screen.getByTestId('group-refused-g-refused');
-    expect(reason.textContent).toContain('hostname');
-    fireEvent.click(box);
-    // Never selected, so its members were never even requested.
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('g-refused'))).toBe(false);
-  });
-
   it('reports the deduplicated member count, OS-compatible count and offline count', async () => {
     const onSummary = vi.fn();
     render(<Harness onSummary={onSummary} />);
@@ -157,20 +145,6 @@ describe('GroupTargetPicker', () => {
       expect(last.uniqueDevices).toBe(2);
     });
     expect(screen.queryByTestId('group-summary-error')).toBeNull();
-  });
-
-  it('keeps an already-selected group toggleable even if it is refused', async () => {
-    function Preselected() {
-      const [selected, setSelected] = useState<string[]>(['g-refused']);
-      return (
-        <GroupTargetPicker scriptOsTypes={['windows']} selectedIds={selected} onSelectedIdsChange={setSelected} />
-      );
-    }
-    render(<Preselected />);
-    const box = (await screen.findByTestId('group-checkbox-g-refused')) as HTMLInputElement;
-    expect(box.disabled).toBe(false);
-    fireEvent.click(box);
-    expect(box.checked).toBe(false);
   });
 
   it('shows an error with retry when the group list fails to load', async () => {

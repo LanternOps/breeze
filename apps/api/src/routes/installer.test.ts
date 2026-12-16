@@ -966,6 +966,22 @@ describe("POST /api/v1/installer/bootstrap", () => {
     expect(res.status).toBe(404);
     expect(db.select).toHaveBeenCalled();
   });
+
+  // #13820: HEAD runs the GET handler in Hono, so a HEAD on the legacy route
+  // would redeem the token and drop the child key with the body.
+  it("never redeems a token on HEAD of the legacy GET bootstrap", async () => {
+    process.env.MACOS_INSTALLER_ALLOW_LEGACY_GET_BOOTSTRAP = "true";
+    vi.mocked(db.select).mockReturnValue({
+      from: () => ({ where: () => ({ limit: () => Promise.resolve([]) }) }),
+    } as any);
+
+    const app = makeApp();
+    const res = await app.request("/api/v1/installer/bootstrap/EEEEEEEEEE", { method: "HEAD" });
+    expect(res.status).toBe(405);
+    expect(res.headers.get("allow")).toBe("GET");
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /api/v1/installer/bootstrap — trusted client IP (SR2-16)", () => {

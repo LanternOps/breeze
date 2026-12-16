@@ -26,6 +26,10 @@ type PatchApprovalModalProps = {
   onClose: () => void;
   onSubmit?: (patchId: string, action: PatchApprovalAction, notes: string) => void | Promise<void>;
   loading?: boolean;
+  /** Set when the viewer is a partner user the API refuses approvals for
+   *  (org access is not "all", #14047): submit is disabled and this is the
+   *  visible reason. */
+  partnerWideDeniedReason?: string;
 };
 
 const actionConfig: Record<PatchApprovalAction, { labelKey: string; descriptionKey: string; color: string; icon: typeof CheckCircle }> = {
@@ -65,7 +69,8 @@ export default function PatchApprovalModal({
   initialAction,
   onClose,
   onSubmit,
-  loading
+  loading,
+  partnerWideDeniedReason
 }: PatchApprovalModalProps) {
   const { t } = useTranslation('patches');
   const [action, setAction] = useState<PatchApprovalAction>('approve');
@@ -119,7 +124,12 @@ export default function PatchApprovalModal({
   // two without reading both.
   const jwt = useJwtClaims();
   const approvalAccess: 'unresolved' | 'allowed' | 'denied' =
-    jwt.status === 'unresolved' ? 'unresolved' : jwt.claims.scope === 'organization' ? 'denied' : 'allowed';
+    jwt.status === 'unresolved'
+      ? 'unresolved'
+      : jwt.claims.scope === 'organization' || partnerWideDeniedReason !== undefined
+        ? 'denied'
+        : 'allowed';
+  const deniedReason = partnerWideDeniedReason ?? t('patchApprovalModal.errors.partnerLevel');
   const canSubmit = useMemo(() => {
     if (isSubmitting) return false;
     if (approvalAccess !== 'allowed') return false;
@@ -139,6 +149,10 @@ export default function PatchApprovalModal({
     const { scope } = getJwtClaims();
     if (scope === 'organization') {
       setSubmitError(t('patchApprovalModal.errors.partnerLevel'));
+      return;
+    }
+    if (partnerWideDeniedReason !== undefined) {
+      setSubmitError(partnerWideDeniedReason);
       return;
     }
     // Gate approve behind a scope-naming confirm dialog.
@@ -317,7 +331,7 @@ export default function PatchApprovalModal({
             className="mt-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-foreground"
           >
             {approvalAccess === 'denied'
-              ? t('patchApprovalModal.errors.partnerLevel')
+              ? deniedReason
               : t('patchApprovalModal.checkingAccess')}
           </div>
         )}
@@ -344,7 +358,7 @@ export default function PatchApprovalModal({
             data-testid="patch-approval-submit"
             title={
               approvalAccess === 'denied'
-                ? t('patchApprovalModal.errors.partnerLevel')
+                ? deniedReason
                 : approvalAccess === 'unresolved'
                   ? t('patchApprovalModal.checkingAccess')
                   : undefined

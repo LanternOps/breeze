@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import '@/lib/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Bot, Check, CheckCheck, Layers, Loader2, Search, ShieldCheck, X } from 'lucide-react';
@@ -734,12 +735,8 @@ export default function ApprovalsInbox() {
       return;
     }
     setHighlightedIntentId(hashIntentId);
-    // jsdom has no layout and so no `scrollIntoView` implementation —
-    // optional-call it (matches TimezoneSelect/DeviceFilesystemTab).
-    document.getElementById(`intent-${hashIntentId}`)?.scrollIntoView?.({
-      behavior: 'smooth',
-      block: 'center',
-    });
+    const intent = document.getElementById(`intent-${hashIntentId}`);
+    if (intent) scrollWithinNearest(intent, { block: 'center', behavior: 'smooth' });
     const timer = setTimeout(() => setHighlightedIntentId(null), INTENT_HIGHLIGHT_DURATION_MS);
     return () => clearTimeout(timer);
   }, [loading, hashIntentId, approvals]);
@@ -759,9 +756,8 @@ export default function ApprovalsInbox() {
     setIntentGoneNotice(false);
     setHighlightedApprovalId(hashApprovalId);
     // The id is a validated uuid, so it is safe inside the selector.
-    document
-      .querySelector(`[data-testid="approval-row-${hashApprovalId}"]`)
-      ?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    const row = document.querySelector<HTMLElement>(`[data-testid="approval-row-${hashApprovalId}"]`);
+    if (row) scrollWithinNearest(row, { block: 'center', behavior: 'smooth' });
     const timer = setTimeout(() => setHighlightedApprovalId(null), INTENT_HIGHLIGHT_DURATION_MS);
     return () => clearTimeout(timer);
   }, [loading, loadError, hashApprovalId, approvals]);

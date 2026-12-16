@@ -1,10 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Membership writers take the org export lock first; it is a database call
-// this file's mocked db cannot run. Each writer's lock order is checked on
-// real Postgres by its own race in groupMembershipWriteOrder.integration.test.ts.
+// The route's mock database cannot execute membership or export locks.
+// Save ordering is covered by deviceGroupSave.membershipKeys.test.ts and
+// deviceGroupSaveJobOrdering.integration.test.ts against real Postgres.
+// Group admissions (#13824) are deleted and audited against real Postgres in
+// deviceGroupAdmissionsLifecycle.integration.test.ts; stubbed here.
+vi.mock('../../services/deviceGroupAdmissionEnd', () => ({
+  deleteDeviceAdmissions: vi.fn(async () => []),
+  deleteDeviceAdmissionsOutsideSite: vi.fn(async () => []),
+  deleteGroupAdmissionsOutsideSite: vi.fn(async () => []),
+  auditEndedAdmissions: vi.fn(),
+}));
+
 vi.mock('../../services/deviceGroupOwnership', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../services/deviceGroupOwnership')>(),
+  acquireGroupOrgMembershipLocks: vi.fn(async () => {}),
   acquireMembershipExportOrgLock: vi.fn(async () => {}),
 }));
 
@@ -49,6 +59,16 @@ vi.mock('../../db', () => ({
   },
 }));
 
+// Review-change reads and row locks hit the database, which this unit test mocks
+// with ordered queues; stub them so they consume nothing.
+vi.mock('../../services/deviceGroupRowLocks', () => ({ lockGroupRows: vi.fn(async () => []) }));
+vi.mock('../../services/deviceGroupReviewChange', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../services/deviceGroupReviewChange')>(),
+  readReviewSnapshot: vi.fn(async () => ({ kinds: new Map(), revisions: new Map(), members: new Map(), admitted: new Map() })),
+  clearGroupAdmissions: vi.fn(async () => new Map()),
+  auditAppliedReviewChanges: vi.fn(),
+}));
+
 vi.mock('../../db/schema', () => ({
   devices: { id: 'id', orgId: 'orgId', siteId: 'siteId' },
   deviceGroups: { id: 'id', orgId: 'orgId', siteId: 'siteId', name: 'name' },
@@ -57,6 +77,8 @@ vi.mock('../../db/schema', () => ({
 }));
 
 vi.mock('../../middleware/auth', () => ({
+  requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
+  isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((_c: any, next: any) => next()),
   requireScope: vi.fn(() => (_c: any, next: any) => next()),
   requirePermission: vi.fn((resource: string, action: string) => async (c: any, next: any) => {

@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID } from 'crypto';
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { switchedConvertedAutomationCondition } from './flows/conversion/claims';
-import { automationActionSchema, scriptParametersSchema, alertTriggerKey, buildTriggerKey, interpolateAlertTemplate, type RemediationTrigger, type DeploymentTargetConfig } from '@breeze/shared';
+import { automationActionSchema, scriptParametersSchema, alertTriggerKey, buildTriggerKey, interpolateAlertTemplate, isFiveFieldCron, type AutomationRunSkipReason, type RemediationTrigger, type DeploymentTargetConfig } from '@breeze/shared';
 import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
+import { AutomationValidationError } from './automationValidationError';
 import {
   automationActionResults,
   automations,
@@ -12,7 +13,6 @@ import {
   configPolicyAutomations,
   configPolicyEffectiveFeatureLinks,
   configurationPolicies,
-  deviceGroupMemberships,
   deviceGroups as deviceGroupsTable,
   devices,
   notificationChannels,
@@ -22,6 +22,7 @@ import {
 } from '../db/schema';
 import type { NotificationChannelWithConfig } from './notificationChannelConfig';
 import { resolveDeploymentTargets } from './deploymentEngine';
+import { storedGroupIdsForDevices } from './executionGroupMembers';
 import { resolveDeploymentTargetsWithWarnings } from './deploymentTargetResolver';
 import { checkLegacyConditionGroups, legacyConditionGroupIds } from './automationRuntimeConditionGroups';
 import { resolvePartnerAutomationGroupTargets } from './automationRuntimePartnerGroups';
@@ -91,8 +92,12 @@ import {
 // import graph into partial-mock test suites at module-load time.
 
 const ALERT_SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
-/** What a runner reports back to its caller (#3525 W05 added `cancelled`). */
-export type AutomationRunOutcomeStatus = 'running' | 'completed' | 'failed' | 'partial' | 'cancelled';
+/**
+ * What a runner reports back to its caller (#3525 W05 added `cancelled`).
+ * `skipped` (#9900 A1a) is never computed by a runner; it is here because a
+ * run that is already over reports its stored status (`terminalRunOutcome`).
+ */
+export type AutomationRunOutcomeStatus = 'running' | 'completed' | 'failed' | 'partial' | 'cancelled' | 'skipped';
 type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type AutomationOwnerAxes = { orgId: string | null; partnerId: string | null };
 
@@ -436,12 +441,9 @@ type AutomationLogEntry = {
   details?: Record<string, unknown>;
 };
 
-export class AutomationValidationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'AutomationValidationError';
-  }
-}
+// Defined in its own module (light callers extend it); re-exported here so
+// every existing import and instanceof check sees the same class.
+export { AutomationValidationError };
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -557,9 +559,12 @@ function normalizeLegacyConditions(input: unknown): Array<Record<string, unknown
   return input.filter((item): item is Record<string, unknown> => isPlainRecord(item));
 }
 
+// The five-field rule lives in @breeze/shared (validators/automationTriggers.ts)
+// so the config-policy trigger list and flows check schedules the same way.
+export { isFiveFieldCron };
+
 function validateCronExpression(cronExpression: string): void {
-  const parts = cronExpression.trim().split(/\s+/);
-  if (parts.length !== 5) {
+  if (!isFiveFieldCron(cronExpression)) {
     throw new AutomationValidationError('schedule trigger cron expression must have 5 fields');
   }
 }
@@ -1024,21 +1029,12 @@ async function resolveLegacyConditionTargets(
     .where(and(inArray(devices.orgId, orgIds), onlyDevice));
 
   const deviceIds = orgDevices.map((device) => device.id);
-  const groupMembers = deviceIds.length > 0
-    ? await db
-      .select({
-        deviceId: deviceGroupMemberships.deviceId,
-        groupId: deviceGroupMemberships.groupId,
-      })
-      .from(deviceGroupMemberships)
-      .where(inArray(deviceGroupMemberships.deviceId, deviceIds))
-    : [];
-
+  // Stored groups through the shared member reader. A `group` condition names
+  // only groups the condition check accepted (`automationRuntimeConditionGroups.ts`).
+  const storedGroups = deviceIds.length > 0 ? await storedGroupIdsForDevices(deviceIds) : new Map<string, string[]>();
   const groupsByDevice = new Map<string, Set<string>>();
-  for (const member of groupMembers) {
-    const bucket = groupsByDevice.get(member.deviceId) ?? new Set<string>();
-    bucket.add(member.groupId);
-    groupsByDevice.set(member.deviceId, bucket);
+  for (const [deviceId, groupIds] of storedGroups) {
+    if (groupIds.length > 0) groupsByDevice.set(deviceId, new Set(groupIds));
   }
 
   const matchesCondition = (
@@ -5188,6 +5184,8 @@ async function admitConfigPolicyAutomationRun(
     details?: Record<string, unknown>;
     /** #3189 — see `createAutomationRunRecord`'s `occurrenceKey`. */
     occurrenceKey?: string;
+    /** Stored members of the reviewed groups it targets that no person admitted (#13824); null when it targets none. */
+    devicesNotAdmitted?: number | null;
   },
   actions: readonly AutomationAction[] | null,
   requireOwner: boolean,
@@ -5261,11 +5259,13 @@ async function admitConfigPolicyAutomationRun(
         automationId: null,
         configPolicyId: context.configPolicyId,
         configItemName: options.automation.name,
+        configItemKey: options.automation.itemKey,
         triggeredBy: options.triggeredBy,
         status: 'running',
         devicesTargeted: admittedTargetIds.length,
         devicesSucceeded: 0,
         devicesFailed: 0,
+        devicesNotAdmitted: options.devicesNotAdmitted ?? null,
         occurrenceKey: options.occurrenceKey ?? null,
         targetDeviceIds: admittedTargetIds,
         targetDeviceIncarnations: targetDeviceIncarnationsSql(admittedTargetIds),
@@ -5327,9 +5327,9 @@ async function admitConfigPolicyAutomationRun(
  * row can never be returned as the reused run of a later attempt that does
  * run (a stall replay after a transient refusal), which would otherwise
  * short-circuit it as already finished.
- * There is no `skipped` run status (adding one is a migration), so a
- * deliberate skip is `completed` with zero devices and a warning log; an error
- * is `failed`.
+ * A deliberate skip is `skipped` with its `skip_reason`, no failed devices and
+ * a warning log (#9900 A1a); an error is `failed` with every targeted device
+ * failed, an error log and no skip reason.
  */
 export const CONFIG_POLICY_NOT_RUN_SUFFIX = ':not-run';
 
@@ -5353,14 +5353,18 @@ function configPolicyAdmissionFailureReason(error: unknown): string {
 }
 
 export async function recordConfigPolicyAutomationRunNotStarted(options: {
-  automation: Pick<ConfigPolicyAutomationRow, 'id' | 'name'>;
+  automation: Pick<ConfigPolicyAutomationRow, 'id' | 'name' | 'itemKey'>;
   configPolicyId: string;
   triggeredBy: string;
-  status: 'completed' | 'failed';
+  status: 'skipped' | 'failed';
+  /** Stored only on a `skipped` row; a `failed` row's `skip_reason` stays NULL. */
+  skipReason?: AutomationRunSkipReason;
   reason: string;
   targetDeviceIds?: readonly string[];
   occurrenceKey?: string;
   details?: Record<string, unknown>;
+  /** See `admitConfigPolicyAutomationRun`. */
+  devicesNotAdmitted?: number | null;
 }): Promise<AutomationRunRow | null> {
   const devicesTargeted = options.targetDeviceIds?.length ?? 0;
   const failed = options.status === 'failed';
@@ -5371,11 +5375,14 @@ export async function recordConfigPolicyAutomationRunNotStarted(options: {
         automationId: null,
         configPolicyId: options.configPolicyId,
         configItemName: options.automation.name,
+        configItemKey: options.automation.itemKey,
         triggeredBy: options.triggeredBy,
         status: options.status,
+        skipReason: failed ? null : options.skipReason ?? null,
         devicesTargeted,
         devicesSucceeded: 0,
         devicesFailed: failed ? devicesTargeted : 0,
+        devicesNotAdmitted: options.devicesNotAdmitted ?? null,
         occurrenceKey: options.occurrenceKey
           ? `${options.occurrenceKey}${CONFIG_POLICY_NOT_RUN_SUFFIX}`
           : null,
@@ -5482,6 +5489,8 @@ export async function recordConfigPolicyAutomationRun(options: {
   targetDeviceIds: string[];
   triggeredBy: string;
   occurrenceKey: string;
+  /** See `admitConfigPolicyAutomationRun`. */
+  devicesNotAdmitted?: number | null;
 }): Promise<{ runId: string; reused: boolean }> {
   const admission = await withAutomationRuntimeDb(() => admitConfigPolicyAutomationRun(options, null, true));
   return { runId: admission.run.id, reused: admission.reused };
@@ -5666,10 +5675,10 @@ export async function executeConfigPolicyAutomationRun(
       .from(devices)
       .where(inArray(devices.id, deniedDeviceIds)))
     : [];
-  // #3525 W05 fence — see the standalone runner. Config-policy runs are out of
-  // scope for the cancel ROUTE (OD10-B: automation_runs' config-policy RLS arm
-  // makes partner-owned policy runs invisible), but the fence is unconditional
-  // so a run cancelled through any future door still stops here.
+  // #3525 W05 fence — see the standalone runner. The cancel ROUTE does not
+  // act on config-policy runs (they have no automation row to authorize a
+  // stop against), but the fence is unconditional so a run cancelled through
+  // any future door still stops here.
   try {
     await assertRunNotCancelledInRuntime(run.id);
   } catch (err) {

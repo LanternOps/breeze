@@ -66,6 +66,15 @@ const COMPOSE_SCHEMA = CORE_SCHEMA.withTags([
  */
 const DOTTED_DIRECTORY_SOURCES: Record<string, string> = {};
 
+/**
+ * Overlays kept outside the root that are only ever applied on top of the root
+ * docker-compose.yml. Compose resolves every relative path against the project
+ * directory, which is the FIRST `-f` file's, so their sources are
+ * root-relative. A standalone file (deploy/docker-compose.prod.yml) is its own
+ * project directory and must not be listed.
+ */
+const ROOT_OVERLAYS = new Set(['docker/docker-compose.multi-api.test.yml']);
+
 interface Mount {
   composeFile: string; // repo-root-relative
   rawSource: string; // exactly as written in the YAML
@@ -101,7 +110,7 @@ function shortSyntaxSource(entry: string): string | null {
 
 function collectMounts(composeFile: string): Mount[] {
   const abs = path.join(REPO_ROOT, composeFile);
-  const composeDir = path.dirname(abs);
+  const composeDir = ROOT_OVERLAYS.has(composeFile) ? REPO_ROOT : path.dirname(abs);
   const doc = load(readFileSync(abs, 'utf8'), { schema: COMPOSE_SCHEMA }) as {
     services?: Record<string, { volumes?: unknown }>;
   } | null;
@@ -167,6 +176,10 @@ describe('Compose bind-mount sources', () => {
     // `../docker/Caddyfile.prod` — a repo file the production stack depends on.
     const caddyfile = path.join(REPO_ROOT, 'docker/Caddyfile.prod');
     expect(allMounts.map((m) => m.resolved)).toContain(caddyfile);
+
+    // A listed overlay that was moved or deleted must leave the list too.
+    expect(composeFiles).toEqual(expect.arrayContaining([...ROOT_OVERLAYS]));
+    expect(allMounts.map((m) => m.resolved)).toContain(path.join(REPO_ROOT, 'docker/Caddyfile.multi-api.test'));
   });
 
   it('mounts every file-shaped source from a file that actually exists', () => {

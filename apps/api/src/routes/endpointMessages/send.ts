@@ -40,6 +40,7 @@ import {
   type PersistDeviceInput,
 } from '../../services/endpointMessaging/persistence';
 import { withdrawCommand } from '../../services/endpointMessaging/retract';
+import { warningsForRefusedExecutionGroups } from '../../services/executionTargetGating';
 import { resolveTargetsDetailed, type TargetGroup } from './resolveTargets';
 import { isTenantInactiveRefusal, TENANT_INACTIVE_COMMAND_REFUSAL_CODE } from '../../services/tenantWorkEligibility';
 
@@ -68,6 +69,8 @@ export interface SendSuccessBody {
   batchId: string;
   deviceCount: number;
   results: DeviceSendResult[];
+  /** One line per requested device group refused as a target (it reached no device); absent when none. */
+  warnings?: string[];
 }
 
 /** Everything a send needs from its caller; the HTTP route, resend and the AI tool each build one. */
@@ -111,12 +114,13 @@ async function handleSend(ctx: EndpointMessageSendContext, input: EndpointMessag
   const { auth, permissions } = ctx;
   const startedAt = Date.now();
 
-  const { groups, denied } = await resolveTargetsDetailed(auth, input.targets, { permissions });
+  const { groups, denied, refusedGroups } = await resolveTargetsDetailed(auth, input.targets, { permissions });
   const resolvedDevices = groups.flatMap((g) => g.devices.map((d) => ({ ...d, orgId: g.orgId })));
   const deviceCount = resolvedDevices.length;
+  const warnings = warningsForRefusedExecutionGroups(refusedGroups);
 
   if (deviceCount === 0 && denied.length === 0) {
-    return { status: 400, body: { error: 'no_devices_resolved' } };
+    return { status: 400, body: { error: 'no_devices_resolved', ...(warnings.length > 0 ? { warnings } : {}) } };
   }
   if (deviceCount > ENDPOINT_MESSAGE_LIMITS.maxDevices) {
     return { status: 400, body: { error: 'cap_exceeded', deviceCount } };
@@ -393,7 +397,7 @@ async function handleSend(ctx: EndpointMessageSendContext, input: EndpointMessag
     });
   }
 
-  return { status: 200, body: { batchId, deviceCount: results.length, results } };
+  return { status: 200, body: { batchId, deviceCount: results.length, results, ...(warnings.length > 0 ? { warnings } : {}) } };
 }
 
 /**

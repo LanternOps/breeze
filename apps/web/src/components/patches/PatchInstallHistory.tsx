@@ -435,6 +435,7 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
               type="button"
               onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
               disabled={currentPage === 1}
+              aria-label={t('common:actions.previousPage')}
               className="inline-flex h-8 w-8 items-center justify-center rounded-md border disabled:opacity-50"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -446,6 +447,7 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
               type="button"
               onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
               disabled={currentPage === totalPages}
+              aria-label={t('common:actions.nextPage')}
               className="inline-flex h-8 w-8 items-center justify-center rounded-md border disabled:opacity-50"
             >
               <ChevronRight className="h-4 w-4" />

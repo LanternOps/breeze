@@ -665,6 +665,7 @@ export default function DeploymentWizard({
         status?: string;
         message?: string;
         deployments?: unknown[];
+        warnings: string[];
       }>({
         request: () =>
           fetchWithAuth("/software/deployments", {
@@ -675,11 +676,14 @@ export default function DeploymentWizard({
           "policies:software.deploymentWizard.deploymentFailed",
         ),
         parseSuccess: (data) => {
-          const raw = data as { data?: unknown; deployments?: unknown[] };
+          const raw = data as { data?: unknown; deployments?: unknown[]; warnings?: unknown };
           const d = raw?.data ?? data;
           return {
             ...((d ?? {}) as { id?: string; status?: string; message?: string }),
             deployments: raw?.deployments,
+            warnings: Array.isArray(raw?.warnings)
+              ? raw.warnings.filter((w): w is string => typeof w === "string")
+              : [],
           };
         },
       });
@@ -709,6 +713,16 @@ export default function DeploymentWizard({
             : i18n.t("policies:software.deploymentWizard.deploymentStarted"),
         type: "success",
       });
+      if (result?.warnings.length) {
+        showToast({
+          message: i18n.t("policies:software.deploymentWizard.savedWithNotes", {
+            notes: result.warnings.join(" "),
+          }),
+          type: "warning",
+          // The completion view does not repeat these; keep them until dismissed.
+          duration: 0,
+        });
+      }
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       const msg = err instanceof Error ? err.message : "Deployment failed";
@@ -1085,6 +1099,7 @@ export default function DeploymentWizard({
               onChange={handleTargetConfigChange}
               modes={["all", "manual", "groups", "filter"]}
               showPreview={true}
+              executionTarget
               orgId={orgScope.scope === "org" ? orgScope.orgId : undefined}
               onCanSubmitChange={setAdvancedTargetsReady}
             />

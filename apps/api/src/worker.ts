@@ -686,6 +686,11 @@ export async function bootWorker(): Promise<void> {
   // module's header for why a boot module's import graph has to stay thin.
   logAiAgentsSubsystemState('worker', AI_AGENTS_ENABLED);
 
+  // #13913: DB_AUTO_PREPARE=on counts executions from here, after the
+  // migration-parity wait and extension boot, before any job runs. A no-op
+  // when the flag is off. Imported lazily like the db module that installs it.
+  (await import('./db/autoPrepare')).startAutoPrepareCounting();
+
   await startRegisteredWorkers('worker', {
     onResult: (name, ok, error) => {
       workerStatus[name] = ok;

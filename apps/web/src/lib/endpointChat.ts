@@ -1,5 +1,4 @@
 import {
-  agentSupportsEndpointChat,
   type EndpointChatDirection,
   type EndpointConversationStatus,
 } from '@breeze/shared';
@@ -12,6 +11,8 @@ export interface ChatConversation {
   id: string;
   orgId: string;
   deviceId: string;
+  /** Added to list results in W03-10 (#13966). Hide chats until the server confirms text exists. */
+  hasText?: boolean;
   status: ChatStatus;
   allowUserReply: boolean;
   targetUsername: string | null;
@@ -48,21 +49,6 @@ export interface ChatCloseResponse {
   alreadyClosed?: boolean;
   /** False when the agent could not be told, so the user's window may linger. */
   agentNotified?: boolean;
-}
-
-export type ChatCapability = { supported: true } | { supported: false; reason: 'platform' | 'agent_version' };
-
-/**
- * Chat needs the Assist helper in a Windows console session, and an agent that
- * understands chat commands (the same shared gate the API enforces).
- */
-export function deviceChatCapability(device: {
-  osType: 'windows' | 'macos' | 'linux' | string;
-  agentVersion: string | null | undefined;
-}): ChatCapability {
-  if (device.osType !== 'windows') return { supported: false, reason: 'platform' };
-  if (!agentSupportsEndpointChat(device.agentVersion)) return { supported: false, reason: 'agent_version' };
-  return { supported: true };
 }
 
 /** Newest `updatedAt ?? createdAt` over the messages, or undefined for none. */
@@ -124,25 +110,6 @@ type MutationOptions<T> = Pick<
   RunActionOptions<T>,
   'errorFallback' | 'friendly' | 'suppressErrorToast' | 'onUnauthorized' | 'successMessage'
 >;
-
-/**
- * POST /conversations. `conversationId` is client-generated: a retry with the
- * same id never opens a second chat.
- */
-export function openConversation(
-  input: { conversationId: string; deviceId: string; body: string },
-  opts: MutationOptions<ChatSnapshot>,
-): Promise<ChatSnapshot> {
-  return runAction<ChatSnapshot>({
-    ...opts,
-    request: () =>
-      fetchWithAuth(BASE, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      }),
-  });
-}
 
 /** POST /conversations/:id/messages. A retry with the same `messageId` is a no-op replay. */
 export function sendChatMessage(

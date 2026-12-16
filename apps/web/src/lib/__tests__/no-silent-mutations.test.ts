@@ -35,6 +35,13 @@ const FIXTURE_ROOT = resolve(__dirname, 'fixtures/no-silent-mutations/src');
 // To guard a file, add its line here; there is no total to bump (#10030).
 // MIN_GUARDED_FILES below is a floor that additions never touch.
 const TARGET_GLOBS = [
+  // Reviewed group membership A3b (#13833): admission decisions go through runAction.
+  'src/components/devices/admissions/admissionApi.ts',
+  // Conversation phase 1 W06 (#13969): start chat through runAction.
+  'src/lib/assistRecipients.ts',
+  // Conversation phase 1 W05 (#13968): guard ticket replies, attachments and live presence.
+  'src/stores/ticketSessionStore.ts',
+  'src/lib/assistLiveSession.ts',
   // Tool Catalog W4 (#5219): flow enable/disable/run/cancel mutations go through runAction.
   'src/components/flows/api.ts',
   // Trust Center W1 (#8768): publish/unpublish/preview/partner-home are the public-exposure
@@ -203,6 +210,8 @@ const TARGET_GLOBS = [
   'src/components/settings/LoginBrandingCard.tsx',
   'src/components/settings/ConnectSsoCard.tsx',
   'src/components/patches/PatchesPage.tsx',
+  // Bulk scan (aggregate outcome, exempt by marker) and bulk install (runAction).
+  'src/components/patches/patchBulkRequests.ts',
   'src/components/settings/RolesPage.tsx',
   // AI agent policy rows: a bare fetchWithAuth POST here would silently ship
   // an unreported failure on the surface that governs autonomous agents.
@@ -393,7 +402,8 @@ const TARGET_GLOBS = [
   'src/components/configurationPolicies/ConfigurationPoliciesPage.tsx',
   // #3531: destructive confirmations whose failures rendered behind the z-50 modal.
   'src/components/settings/ApiKeysPage.tsx',
-  'src/components/admin/QuarantinedDevices.tsx',
+  // Approve and Deny moved here from QuarantinedDevices.tsx (#13866), shared by its list and table.
+  'src/components/admin/quarantineActions.tsx',
   'src/components/automations/AutomationsPage.tsx',
   // #5313: create-monitor and site-edit saves confirmed nothing on 2xx.
   'src/components/monitors/NetworkCheckConversionBanner.tsx',
@@ -689,6 +699,8 @@ const TARGET_GLOBS = [
   'src/components/devices/DeviceGroupFormDialog.tsx',
   // #13184 W3a: group Refresh (POST /device-groups/:id/evaluate) goes through runAction.
   'src/components/devices/GroupEvaluationStatus.tsx',
+  // #13856: the shared list writes per-list preferences (PATCH /users/me/preferences/lists/:listId) through runAction.
+  'src/lib/listPreferences.ts',
 ];
 
 // Ratchet floor, not a total: adding an entry above never touches this line.

@@ -37,14 +37,22 @@ import {
 import {
   classifyPoolSlotSettlement,
   createPoolAdmission,
+  nestedReserveFor,
   registerRequestPoolAdmission,
+  resolvePoolLaneConfig,
   type PoolSlot,
 } from './poolAdmission';
+import { effectivePoolLane, getPoolLaneStore, onPoolLaneSettled } from './poolLane';
 import { createAbandonedSlotReclaimScheduler } from './abandonedSlotReclaim';
 import { getDbPoolMax } from './poolSize';
 import { countDbContext } from './dbContextCounts';
 import { getDbRequestStatementTimeoutMs } from './requestStatementTimeout';
 import { getRequestStatementBudgetMs, runDetachedFromRequest } from './requestStatementBudget';
+import {
+  installProcessAutoPrepareAdmission,
+  resolveAutoPrepareConfig,
+  stopAutoPrepareLog,
+} from './autoPrepare';
 
 const requestDatabaseConfig = resolveRequestDatabaseConfig();
 logRequestDatabaseConfigSource(requestDatabaseConfig);
@@ -78,8 +86,30 @@ const client = postgres(requestDatabaseConfig.url, {
 
 // #8143. One permit per outermost transaction, DB_POOL_MAX of them, granted
 // inside #8229's acquire budget. See db/poolAdmission.ts.
-const requestPoolAdmission = createPoolAdmission({ permits: requestPoolMax });
+// #8840: R of them are an interactive reserve that agent and background work
+// never take (DB_POOL_INTERACTIVE_RESERVE; 0 = kill switch; always 0 in a
+// BREEZE_ROLE=worker process, which serves no console traffic).
+const requestPoolLaneConfig = resolvePoolLaneConfig(process.env, requestPoolMax, nestedReserveFor(requestPoolMax));
+for (const warning of requestPoolLaneConfig.warnings) console.warn(warning);
+const requestPoolAdmission = createPoolAdmission({
+  permits: requestPoolMax,
+  interactiveReserve: requestPoolLaneConfig.interactiveReserve,
+});
 registerRequestPoolAdmission(requestPoolAdmission);
+// #8840: work still queued when its response finishes has no claim on the reserve.
+onPoolLaneSettled((store) => requestPoolAdmission.demoteLaneOwner(store));
+if (
+  requestPoolAdmission.snapshot().interactiveReserve === 0
+  && (process.env.BREEZE_ROLE ?? '').trim().toLowerCase() !== 'worker'
+) {
+  console.warn(
+    ((process.env.DB_POOL_INTERACTIVE_RESERVE ?? '').trim() === '0'
+      ? '[database] DB_POOL_INTERACTIVE_RESERVE=0: the interactive reserve is disabled (kill switch). '
+      : `[database] DB_POOL_MAX=${requestPoolMax} leaves no interactive reserve (needs DB_POOL_MAX >= 5). `)
+      + 'Console and API requests queue in arrival order behind agent traffic for the same permits, '
+      + 'so a saturated agent load can starve the web console (#8840).',
+  );
+}
 if (requestPoolAdmission.snapshot().nestedReserve === 0) {
   console.warn(
     `[database] DB_POOL_MAX=${requestPoolMax} leaves no nested-escalation reserve (needs >= 3): `
@@ -146,7 +176,17 @@ export async function assertRequestDatabaseRoleSafe(): Promise<RequestDatabaseRo
 // for every table (~570) each time it constructs a `PgDatabase` — on every
 // transaction and savepoint — and no production code uses `db.query.*` /
 // `tx.query.*`. Use the core builder (`db.select().from(...)`) instead.
-const baseDb = drizzle(client);
+//
+// #13913: DB_AUTO_PREPARE=on passes an admission callback (db/autoPrepare.ts)
+// that the patched drizzle adapter consults at execution, here and in every
+// transaction and savepoint session it opens. Off (the default) calls
+// drizzle exactly as before. This is the only drizzle instance given one: the
+// audit-admin pool (auditAdminPool.ts) and the raw migration / extension
+// clients never see it (autoPrepareScope.test.ts).
+const autoPrepareAdmission = installProcessAutoPrepareAdmission(resolveAutoPrepareConfig());
+const baseDb = autoPrepareAdmission.callback
+  ? drizzle(client, { autoPrepare: autoPrepareAdmission.callback })
+  : drizzle(client);
 const dbContextStorage = new AsyncLocalStorage<typeof baseDb>();
 // Parallel store holding the DbAccessContext METADATA (scope + allowlists) for
 // the active request transaction. Kept separate from dbContextStorage (which
@@ -637,12 +677,26 @@ function runInPoolSlot<T>(
   const label = prologueLabel(opener, context);
   const parent = poolSlotStorage.getStore();
   const nested = parent !== undefined && !parent.released;
+  // #8840: a nested acquisition is charged to its PARENT's lane, so an agent
+  // request's escalation can never reach the interactive reserve through a
+  // store opened beneath it. Top level: the request's lane (no store, or a
+  // settled interactive store, is background).
+  const laneStore = nested ? undefined : getPoolLaneStore();
+  const lane = nested ? parent.lane : effectivePoolLane(laneStore);
+  const unauthenticated = lane === 'interactive' && laneStore?.unauthenticated === true;
   // Bound before the prologue clock can start (acquired() runs inside `open`).
   let boundSlot: PoolSlot | undefined;
   return withAcquireAndPrologueDeadline(
     label,
     async (acquisition) => {
-      const slot = await requestPoolAdmission.acquire(label, { nested, signal: acquisition.signal });
+      const slot = await requestPoolAdmission.acquire(label, {
+        nested,
+        parent: nested ? parent : undefined,
+        lane,
+        unauthenticated,
+        laneOwner: laneStore,
+        signal: acquisition.signal,
+      });
       boundSlot = slot;
       if (acquisition.signal.aborted) {
         // Granted in the same turn the acquire budget expired: the caller has
@@ -1379,6 +1433,19 @@ export async function withDbTransaction<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /**
+ * Runs ambient-`db` services on a transaction the caller already opened from
+ * the held context (`db.transaction(tx => …)`, `withFilterStatementTimeout`),
+ * so their statements run inside it and not on its parent. Like
+ * `withDbTransaction` it rebinds only the executor: the RLS GUCs and the access
+ * metadata are the held context's. `tx` must be open and must come from that
+ * context.
+ */
+export function runOnDbTransaction<T>(tx: Parameters<Parameters<typeof baseDb.transaction>[0]>[0], fn: () => Promise<T>): Promise<T> {
+  assertInTransaction('runOnDbTransaction');
+  return dbContextStorage.run(tx as unknown as typeof baseDb, fn);
+}
+
+/**
  * `withDbTransaction` for code that may run with no context held, such as a
  * helper shared by routes and workers. With none held, statements autocommit on
  * the bare pool, so a caught failure poisons nothing and `fn` just runs. It never
@@ -1792,6 +1859,7 @@ export async function closeDb(): Promise<void> {
   // No reclaim passes against a pool that is shutting down (#8143). stop() is
   // idempotent; a later abandonment would re-arm it, as before close.
   abandonedSlotReclaimScheduler.stop();
+  stopAutoPrepareLog();
   // Drain the dedicated audit-admin pool (#915) alongside the main pool so a
   // graceful shutdown doesn't leak its connection.
   await Promise.all([client.end(), closeAuditAdminPoolInternal()]);

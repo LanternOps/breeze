@@ -675,6 +675,7 @@ async function insertTimeEntryFeedComment(
   if (!ticketId) return;
   try {
     await withDbTransactionIfHeld(() => db.insert(ticketComments).values({
+      channel: 'console', authorRole: 'system',
       ticketId,
       userId: actor.userId,
       authorName: actor.name ?? null,

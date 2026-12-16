@@ -189,6 +189,26 @@ groups:
       # Until then, mass closes are only visible as a drop in
       # breeze_agent_ws_connections.
 
+      # --- #8840 A ---
+      # Pool lanes: agent and background work never take the interactive
+      # reserve, and interactive work may also use idle shared capacity. An
+      # interactive request therefore waits only when (a) the top-level capacity
+      # is full and console load exceeds the reserve, or (b) pre-auth sign-in
+      # requests are held by their sub-cap (max(1, floor(reserve / 2)) permits).
+      # Nested interactive escalations count as interactive waiters too. Agent
+      # waiting is expected under load and is not alerted here. breeze-worker is
+      # excluded by the job matcher (it runs with no reserve and serves no
+      # console traffic). Tests:
+      # monitoring/rules/tests/breeze-tenant-isolation-alerts.test.yml.
+      - alert: ApiDbPoolInteractiveWaiting
+        expr: max by (job, instance) (breeze_db_pool_lane_waiting{job=~"breeze-api.*",lane="interactive"}) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Console requests are queueing for DB permits on {{ $labels.instance }}"
+          description: "{{ $value }} interactive (console/API) request(s) have waited for a transaction permit for 2m on {{ $labels.job }}. Either the pool is full and console load exceeds the interactive reserve (breeze_db_pool_interactive_reserve; 0 means the reserve is disabled), or pre-auth sign-in requests are held by their sub-cap. Split breeze_db_pool_lane_in_use by lane: interactive well above the reserve means console/API load itself fills the pool; interactive at or below the reserve points at a sign-in flood."
+
   - name: breeze-infrastructure-alerts
     interval: 30s
     rules:
@@ -511,6 +531,46 @@ groups:
         annotations:
           summary: "Alert processing backlog detected"
           description: "{{ $value }} alerts waiting to be processed"
+
+      # Cleanup normally runs every six hours. Allow an hour of scheduling
+      # drift and cover both split workers and combined API deployments.
+      - alert: BackupGcUnitBlocked
+        expr: |
+          sum by (job, reason) (
+            increase(breeze_backup_gc_units_total{job=~"breeze-(worker|api).*",outcome="blocked"}[7h])
+          ) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Backup garbage collection blocked on {{ $labels.job }}"
+          description: "At least one backup sweep unit was blocked in the last 7 hours ({{ $labels.reason }}). Check BackupGC logs for the affected storage and resolve the cause before unreclaimed data accumulates."
+
+      # Other identities can sweep on the same job. Allow two hours of drift
+      # for daily cleanup and keep storage identities out of metric labels.
+      - alert: BackupGcUnitDeferred
+        expr: |
+          sum by (job, reason) (
+            increase(breeze_backup_gc_units_total{job=~"breeze-(worker|api).*",outcome="deferred"}[26h])
+          ) > 0
+        # One increment stays visible for nearly the entire lookback.
+        for: 26h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Backup garbage collection deferred on {{ $labels.job }}"
+          description: >-
+            {{ if eq $labels.reason "fence_unresolved" -}}
+            Reclamation is halted on at least one storage identity behind an unresolved erasure fence.
+            Find the identity in the API/worker log and Sentry event by searching for
+            "[BackupGC] Erasure-fenced manifest unreadable, all deletes on this identity deferred" or
+            "[BackupGC] Erasure-fenced snapshot has no single readable key root, all deletes on this identity deferred".
+            The deferral clears when the fenced snapshot's manifest becomes readable or the fence rows are fixed.
+            {{- else -}}
+            Check BackupGC logs for repeated v4 deferrals ({{ $labels.reason }}). Reads restart each cycle.
+            For legitimate work raise
+            {{ if eq $labels.reason "manifest_bytes" }}BACKUP_MANIFEST_MAX_DECODED_BYTES{{ else if eq $labels.reason "manifest_time" }}BACKUP_MANIFEST_TIME_BUDGET_MS{{ else }}BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS{{ end }}.
+            {{- end }}
 
       - alert: BackupDispatchFailuresDetected
         expr: |

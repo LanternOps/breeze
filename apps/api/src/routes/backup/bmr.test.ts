@@ -642,6 +642,39 @@ describe('bmr routes', () => {
     expect(insertMock).not.toHaveBeenCalled();
   });
 
+  it.each(['full', 'bare_metal', 'selective'])('refuses a %s recovery token even for a promoted checkpoint', async (restoreType) => {
+    selectMock.mockReturnValueOnce(chainMock([{
+      id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: DEVICE_ID, bareMetalRestorable: true,
+      coverageKind: 'seed_checkpoint', seedPromotedAt: new Date(), seedDroppedAt: null, fileIndexStatus: 'complete',
+    }]));
+    insertMock.mockReturnValueOnce(chainMock([makeTokenSummary({ deviceId: DEVICE_ID })]));
+    const res = await app.request('/backup/bmr/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({
+        snapshotId: SNAPSHOT_ID, restoreType, expiresInHours: 24,
+        targetConfig: { targetPaths: { '/home/a.txt': '/restore/a.txt' } },
+      }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'checkpoint_selective_only' });
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it.each([null, 'selection_complete'])('still issues a selective token for ordinary coverage %s', async (coverageKind) => {
+    selectMock.mockReturnValueOnce(chainMock([{
+      id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: DEVICE_ID, bareMetalRestorable: false, coverageKind,
+    }]));
+    insertMock.mockReturnValueOnce(chainMock([makeTokenSummary({ restoreType: 'selective' })]));
+    const res = await app.request('/backup/bmr/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ snapshotId: SNAPSHOT_ID, restoreType: 'selective' }),
+    });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ restoreType: 'selective' });
+  });
+
   it('POST /bmr/tokens bare_metal: a restorable snapshot still mints a token', async () => {
     selectMock.mockReturnValueOnce(chainMock([
       {
@@ -1080,7 +1113,7 @@ describe('bmr routes', () => {
     });
   });
 
-  const authenticateRows = () => {
+  const authenticateRows = (snapshot: Record<string, unknown> = {}) => {
     selectMock
       .mockReturnValueOnce(chainMock([{
         id: TOKEN_ID, orgId: ORG_ID, deviceId: DEVICE_ID, snapshotId: SNAPSHOT_ID,
@@ -1093,7 +1126,7 @@ describe('bmr routes', () => {
         configId: null, snapshotId: 'snap-ext-001', label: 'Backup', location: null,
         timestamp: new Date('2026-03-29T12:34:56.000Z'), size: 1234, fileCount: 12,
         metadata: { providerType: 's3' }, backupType: 'file', isIncremental: false,
-        hardwareProfile: null, systemStateManifest: null,
+        hardwareProfile: null, systemStateManifest: null, ...snapshot,
       }]))
       .mockReturnValueOnce(chainMock([{ configId: null }]))
       .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, hostname: 'srv-01', osType: 'windows' }]));
@@ -1131,6 +1164,22 @@ describe('bmr routes', () => {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token: VALID_RECOVERY_TOKEN }),
+  });
+
+  it('authenticate refuses v4 before authenticating the token', async () => {
+    authenticateRows({ metadata: { manifestFormatVersion: 4 } });
+    const res = await authenticate();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'client_manifest_segments_required' });
+    expect(updateMock).toHaveBeenCalledTimes(1); // stale-token sweep only
+  });
+
+  it('authenticate refuses a previously issued token for a dropped checkpoint before updating it', async () => {
+    authenticateRows({ coverageKind: 'seed_checkpoint', seedDroppedAt: new Date() });
+    const res = await authenticate();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'checkpoint_selective_only' });
+    expect(updateMock).toHaveBeenCalledTimes(1); // stale-token sweep only
   });
 
   it('authenticate (#7081): a prefixed snapshot gets a token-mode download with the logical path and no raw destination config', async () => {

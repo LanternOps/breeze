@@ -2,8 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SitesPage from './SitesPage';
-import { decodeFilterFromHash } from '../devices/filterUrl';
-import { readDeviceClassFromHash } from '../devices/deviceClassFilter';
+import { parseListHash } from '../shared/list/useListHashState';
+const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
+const readDeviceClassFromHash = (hash: string) => parseListHash(hash).cls;
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore, type Organization } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
@@ -198,7 +199,7 @@ describe('SitesPage (#9794)', () => {
     const link = (await screen.findAllByTestId(`sites-device-count-link-${SITE_B.id}`))[0]!;
     expect(link).toHaveTextContent('5');
     const href = link.getAttribute('href')!;
-    expect(href.startsWith(`/devices#orgId=${ORG_B}&deviceClass=agent&filtersV2=`)).toBe(true);
+    expect(href.startsWith(`/devices#orgId=${ORG_B}&filters=`)).toBe(true);
     const hash = href.slice(href.indexOf('#'));
     expect(decodeFilterFromHash(hash)).toEqual({
       operator: 'AND',

@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { optionalJsonValidator, zValidator } from '../../lib/validation';
-import { and, asc, eq, gte, ne, sql, desc, inArray, type SQL } from 'drizzle-orm';
+import { and, asc, eq, ne, sql, inArray, type SQL } from 'drizzle-orm';
 import { deviceSearchCondition } from './searchFilter';
 import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
 import { createHash, randomBytes, randomUUID } from 'crypto';
@@ -11,6 +11,7 @@ import { onboardingServerUrl } from '../../services/onboardingServerUrl';
 import { invalidateOrgDeviceCount } from '../../services/agentOrgRateLimit';
 import { CLEARED_AGENT_CREDENTIALS } from '../../services/agentCredentialHashes';
 import { revokePrincipalTokens } from '../../services/helperPrincipalTokens';
+import { deviceSampleWindow, latest, lookback, recentSamples } from '../../services/metricsStore';
 import { reliabilityProvisionalSql } from '../../services/reliabilityBaselineQueries';
 import {
   devices,
@@ -20,7 +21,6 @@ import {
   deviceReliability,
   deviceWarranty,
   deviceNetwork,
-  deviceMetrics,
   deviceGroupMemberships,
   deviceGroups,
   sites,
@@ -280,7 +280,7 @@ const CORE_DEVICE_ORG_DENORMALIZED_TABLES = [
   'agent_health_observations', 'agent_logs', 'ai_screenshots', 'ai_sessions', 'alerts', 'asset_checkouts', 'asset_physical_placements',
   'audit_baseline_results', 'audit_policy_states',
   'automation_action_results', 'automation_run_device_results',
-  'backup_chains', 'backup_jobs', 'backup_restore_authorizations', 'backup_sla_events', 'backup_snapshot_attestations', 'backup_snapshot_id_reservations',
+  'backup_chains', 'backup_jobs', 'backup_restore_authorizations', 'backup_seed_series', 'backup_sla_events', 'backup_snapshot_attestations', 'backup_snapshot_id_reservations',
   'backup_snapshot_retirements', 'backup_snapshots', 'backup_storage_session_uploads', 'backup_storage_sessions', 'backup_tree_checkpoints',
   'backup_verifications', 'bare_metal_recoveries',
   'brain_device_context', 'browser_extensions', 'browser_policy_violations',
@@ -293,7 +293,7 @@ const CORE_DEVICE_ORG_DENORMALIZED_TABLES = [
   'device_filesystem_cleanup_runs', 'device_filesystem_scan_state',
   'device_filesystem_snapshots',
   'device_function_assessments',
-  'device_group_memberships', 'device_hardware',
+  'device_group_admissions', 'device_group_memberships', 'device_hardware',
   'device_hardware_components', 'device_hardware_events', 'device_hardware_health',
   'device_ip_history', 'device_memory_modules',
   'device_metrics', 'device_mtls_certificates', 'device_network', 'device_patches',
@@ -333,6 +333,9 @@ const CORE_DEVICE_ORG_DENORMALIZED_TABLES = [
   // breeze_cascade_device_org_id() trigger then restamps both tables, so this
   // loop's UPDATE normally matches nothing.
   'endpoint_message_deliveries', 'endpoint_message_receipts',
+  // BitLocker restart event receipts (#12321): restamped by
+  // breeze_cascade_device_org_id() with the device.
+  'restart_bitlocker_event_receipts',
   'fleet_finding_devices',
   'group_membership_log',
   'huntress_agents', 'huntress_incidents', 'hyperv_vms', 'local_vaults',
@@ -462,6 +465,7 @@ export const CORE_DEVICE_ORG_MOVE_DELETE_TABLES: readonly string[] = [
   // breeze_device_moved_backup_tree_checkpoints deletes it once the devices UPDATE's database cascade has
   // restamped backup_snapshots (whose tenancy reset clears every pointer to it), so this loop is the fallback.
   'backup_tree_checkpoints',
+  'backup_seed_series', // The config stays with the source org.
 ];
 
 export function getDeviceOrgMoveDeleteTables(): readonly string[] {
@@ -1191,7 +1195,7 @@ coreRoutes.get(
     const latestMetricsByDevice = new Map<string, {
       cpuPercent: number;
       ramPercent: number;
-      timestamp: Date;
+      timestamp: Date | string;
     }>();
 
     // Best current LAN address per device for the opt-in list column (#2503);
@@ -1208,48 +1212,24 @@ coreRoutes.get(
     }>>();
 
     if (deviceIds.length > 0) {
-      // Per-device latest-row lookup via LATERAL + LIMIT 1 against the
-      // (device_id, timestamp) primary key. Index-scan-backward returns
-      // one row per device in O(log n) per device. Replaces a
-      // GROUP BY MAX + self-join shape that scanned every metric row
-      // per device to compute the max timestamp — quadratic in metric
-      // history depth, observed at ~1 s on a 70-device fleet with
-      // ~8.8k rows/device.
-      //
-      // Build a VALUES tuple list so each id is bound as its own $N::uuid
-      // parameter. Drizzle's sql template spreads a JS array into N
-      // positional params (not a single uuid[]), which breaks the
-      // natural-looking `unnest(${ids}::uuid[])` form at runtime —
-      // PostgresError: cannot cast type record to uuid[]. The VALUES
-      // form sidesteps that.
+      // One statement for the whole page, one index probe per device.
+      const latestSamples = await latest(
+        { orgIds: [...new Set(deviceList.map((d) => d.orgId))], siteIds: allowedSiteIds, deviceIds },
+        deviceIds,
+        ['cpuPercent', 'ramPercent'],
+        deviceSampleWindow(),
+      );
+      for (const { deviceId, ...sample } of latestSamples) latestMetricsByDevice.set(deviceId, sample);
+
+      // Each id is bound as its own $N::uuid parameter in a VALUES tuple list.
+      // Drizzle's sql template spreads a JS array into N positional params (not
+      // a single uuid[]), which breaks the natural-looking
+      // `unnest(${ids}::uuid[])` form at runtime — PostgresError: cannot cast
+      // type record to uuid[]. The VALUES form sidesteps that.
       const idTuples = sql.join(
         deviceIds.map((id) => sql`(${id}::uuid)`),
         sql`, `
       );
-      const metricsRows = await db.execute<{
-        device_id: string;
-        cpu_percent: number;
-        ram_percent: number;
-        timestamp: Date;
-      }>(sql`
-        SELECT d.device_id, m.cpu_percent, m.ram_percent, m.timestamp
-        FROM (VALUES ${idTuples}) AS d(device_id)
-        INNER JOIN LATERAL (
-          SELECT cpu_percent, ram_percent, timestamp
-          FROM ${deviceMetrics}
-          WHERE device_id = d.device_id
-          ORDER BY timestamp DESC
-          LIMIT 1
-        ) AS m ON true
-      `);
-
-      for (const row of metricsRows) {
-        latestMetricsByDevice.set(row.device_id, {
-          cpuPercent: row.cpu_percent,
-          ramPercent: row.ram_percent,
-          timestamp: row.timestamp,
-        });
-      }
 
       // LAN IP for the opt-in list column (#2503). One batched query for the
       // whole page rather than a correlated subquery per row, and NOT a
@@ -1503,18 +1483,11 @@ coreRoutes.get(
       .where(eq(deviceNetwork.deviceId, deviceId));
 
     // Get recent metrics (last 24 hours, sampled)
-    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const recentMetricsRaw = await db
-      .select()
-      .from(deviceMetrics)
-      .where(
-        and(
-          eq(deviceMetrics.deviceId, deviceId),
-          gte(deviceMetrics.timestamp, oneDayAgo)
-        )
-      )
-      .orderBy(desc(deviceMetrics.timestamp))
-      .limit(288); // ~5 min intervals for 24 hours
+    const recentMetricsRaw = await recentSamples(
+      { deviceId, orgId: device.orgId },
+      lookback(24 * 60 * 60 * 1000),
+      { limit: 288 }, // ~5 min intervals for 24 hours
+    );
 
     // Convert BigInt fields to numbers for JSON serialization
     const recentMetrics = recentMetricsRaw.map(m => ({

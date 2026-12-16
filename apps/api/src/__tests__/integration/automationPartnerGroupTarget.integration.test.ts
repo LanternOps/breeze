@@ -20,7 +20,8 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 import { eq, sql } from 'drizzle-orm';
 
 // publishEvent writes to a Redis stream; nothing here asserts on it.
@@ -270,6 +271,11 @@ describe('a partner-wide automation on its partner\'s group', () => {
 });
 
 describe('a partner group the execution-target gate refuses', () => {
+  // A hostname group is refused only while reviewed groups do not run; these
+  // tests turn them off (the test switch) to cover the refusal path.
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   it('resolves no devices and fails the run visibly, with the gate\'s warning and audit entry', async () => {
     const automation = await partnerWide(f.gRefused);
 
@@ -356,10 +362,24 @@ describe('the owner check runs before any membership is read', () => {
 
 describe('save-time validation in the partner caller\'s own context', () => {
   const validate = (groupIds: string[]) => withDbAccessContext(partnerContext(f.partnerId, [f.orgA, f.orgB]), () =>
-    validateAutomationTargetConditions({ owner: { orgId: null, partnerId: f.partnerId }, conditions: { type: 'groups', groupIds } }));
+    validateAutomationTargetConditions({
+      caller: {
+        scope: 'partner', orgId: null, partnerId: f.partnerId, partnerOrgAccess: 'all',
+        accessibleOrgIds: [f.orgA, f.orgB], canAccessOrg: (id: string) => id === f.orgA || id === f.orgB,
+      },
+      owner: { orgId: null, partnerId: f.partnerId },
+      conditions: { type: 'groups', groupIds },
+    }));
 
-  it('accepts the partner\'s own groups', async () => {
-    await expect(validate([f.gPartner, f.gRefused])).resolves.toEqual({ ok: true });
+  it('accepts the partner\'s own groups, warning about one refused only for a device-reported field', async () => {
+    await expect(validate([f.gPartner, f.gRefused])).resolves.toEqual({
+      ok: true,
+      warnings: [
+        `Device group ${f.gRefused} was excluded from this execution target because its rules match on ` +
+          'agent-reported field(s) (hostname) that the device reports about itself; a device group used as an ' +
+          'execution target must key on server-controlled or low-risk agent-reported fields only.',
+      ],
+    });
   });
 
   it('accepts an owned group written with uppercase hex', async () => {

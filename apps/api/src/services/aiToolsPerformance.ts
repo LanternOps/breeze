@@ -11,8 +11,8 @@
  */
 
 import { db } from '../db';
-import { devices, deviceMetrics, deviceSessions, deviceBootMetrics, metricRollups } from '../db/schema';
-import { eq, and, desc, gte, inArray, SQL, sql } from 'drizzle-orm';
+import { devices, deviceSessions, deviceBootMetrics } from '../db/schema';
+import { eq, and, desc, gte, inArray, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 import { SITE_SCOPE_EMPTY_NOTE , runFrozenDeviceIds, deviceScopeCondition } from './aiToolsSiteScope';
@@ -27,6 +27,16 @@ import {
 import { aiExecuteCommand } from './aiDispatch';
 import { requestsLiveDeviceRead } from './aiLiveDeviceReads';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
+import {
+  analysisRollups,
+  fleetRollupsByDevice,
+  METRIC_READ_SOURCE,
+  openEndedTo,
+  recentRawSamples,
+  scopeOrgIds,
+  type RawDeviceMetricRow,
+  type TenantScope,
+} from './metricsStore';
 
 type AiToolTier = 1 | 2 | 3 | 4;
 type MetricPoint = {
@@ -39,14 +49,6 @@ type MetricPoint = {
   sampleCount?: number;
 };
 
-const PERFORMANCE_ROLLUP_METRICS = [
-  'cpu_percent',
-  'ram_percent',
-  'ram_used_mb',
-  'disk_percent',
-  'disk_used_gb',
-] as const;
-
 // Real rollup metric names written by services/metricRollups.ts's
 // DERIVED_METRIC_DEFS for `device_metrics` (see analytics.ts's metricRollups
 // table). Note: the task brief's `memory_percent` does not exist as a rollup
@@ -54,7 +56,6 @@ const PERFORMANCE_ROLLUP_METRICS = [
 // avoids a tool that would silently return zero rows for every "memory"
 // query.
 const FLEET_METRIC_NAME_VALUES = ['cpu_percent', 'ram_percent', 'disk_percent'] as const;
-type FleetMetricName = (typeof FLEET_METRIC_NAME_VALUES)[number];
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -154,66 +155,8 @@ function summarizeMetrics(metrics: MetricPoint[]) {
   };
 }
 
-function rollupWeightedAvg(metricName: (typeof PERFORMANCE_ROLLUP_METRICS)[number]) {
-  return sql<number>`
-    coalesce(
-      sum(${metricRollups.avgValue} * ${metricRollups.sampleCount})
-        filter (where ${metricRollups.metricName} = ${metricName})
-      / nullif(
-        sum(${metricRollups.sampleCount})
-          filter (where ${metricRollups.metricName} = ${metricName}),
-        0
-      ),
-      0
-    )
-  `;
-}
-
-function rollupSampleCountSql() {
-  return sql<number>`
-    greatest(
-      coalesce(max(${metricRollups.sampleCount}) filter (where ${metricRollups.metricName} = 'cpu_percent'), 0),
-      coalesce(max(${metricRollups.sampleCount}) filter (where ${metricRollups.metricName} = 'ram_percent'), 0),
-      coalesce(max(${metricRollups.sampleCount}) filter (where ${metricRollups.metricName} = 'disk_percent'), 0)
-    )
-  `;
-}
-
 function rollupBucketSeconds(aggregation: 'hourly' | 'daily'): 3600 | 86400 {
   return aggregation === 'hourly' ? 3600 : 86400;
-}
-
-async function queryMetricRollupsForAnalysis(
-  orgId: string,
-  deviceId: string,
-  since: Date,
-  aggregation: 'hourly' | 'daily'
-): Promise<MetricPoint[]> {
-  return db
-    .select({
-      timestamp: metricRollups.bucketStart,
-      cpuPercent: rollupWeightedAvg('cpu_percent'),
-      ramPercent: rollupWeightedAvg('ram_percent'),
-      ramUsedMb: rollupWeightedAvg('ram_used_mb'),
-      diskPercent: rollupWeightedAvg('disk_percent'),
-      diskUsedGb: rollupWeightedAvg('disk_used_gb'),
-      sampleCount: rollupSampleCountSql(),
-    })
-    .from(metricRollups)
-    .where(
-      and(
-        eq(metricRollups.orgId, orgId),
-        eq(metricRollups.deviceId, deviceId),
-        eq(metricRollups.sourceTable, 'device_metrics'),
-        eq(metricRollups.bucketSeconds, rollupBucketSeconds(aggregation)),
-        inArray(metricRollups.metricName, [...PERFORMANCE_ROLLUP_METRICS]),
-        sql`${metricRollups.sampleCount} > 0`,
-        gte(metricRollups.bucketStart, since)
-      )
-    )
-    .groupBy(metricRollups.bucketStart)
-    .orderBy(desc(metricRollups.bucketStart))
-    .limit(METRIC_WINDOW_ROW_CAP);
 }
 
 // #6745: analyze_metrics point paging + projection. The summary is computed
@@ -226,7 +169,7 @@ const METRIC_POINTS_MAX_LIMIT = 500;
 const METRIC_WINDOW_ROW_CAP = 500;
 
 type MetricSelector = 'cpu' | 'ram' | 'disk' | 'network' | 'all';
-type RawMetricRow = typeof deviceMetrics.$inferSelect;
+type RawMetricRow = RawDeviceMetricRow;
 // Per-metric raw columns. `all` keeps the headline percentages + bandwidth and
 // leaves the absolute ramUsedMb/diskUsedGb to the summary; the jsonb
 // interfaceStats/customMetrics columns and the cumulative byte/op counters are
@@ -320,8 +263,14 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
         ? input.metric as MetricSelector
         : 'all';
 
+      // The access check above resolved the device's org and site.
+      const deviceScope: TenantScope = { orgIds: [access.device.orgId], deviceIds: [deviceId] };
+      const window = { from: since, to: openEndedTo() };
       if (aggregation === 'hourly' || aggregation === 'daily') {
-        const rollupMetrics = await queryMetricRollupsForAnalysis(access.device.orgId, deviceId, since, aggregation);
+        const rollupMetrics = await analysisRollups(deviceScope, window, {
+          bucketSeconds: rollupBucketSeconds(aggregation),
+          limit: METRIC_WINDOW_ROW_CAP,
+        });
         if (rollupMetrics.length > 0) {
           const summary = summarizeMetrics(rollupMetrics);
           const buckets = rollupMetrics.map((metric) => ({
@@ -335,24 +284,14 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
           return JSON.stringify({
             summary,
             aggregation,
-            source: 'metric_rollups',
+            source: METRIC_READ_SOURCE.rollups,
             buckets: buckets.slice(0, limit),
             ...pointPageMeta(buckets.length, limit),
           }, (_, v) => typeof v === 'bigint' ? Number(v) : v);
         }
       }
 
-      const metrics = await db
-        .select()
-        .from(deviceMetrics)
-        .where(
-          and(
-            eq(deviceMetrics.deviceId, deviceId),
-            gte(deviceMetrics.timestamp, since)
-          )
-        )
-        .orderBy(desc(deviceMetrics.timestamp))
-        .limit(METRIC_WINDOW_ROW_CAP);
+      const metrics = await recentRawSamples(deviceScope, window, METRIC_WINDOW_ROW_CAP);
 
       if (metrics.length === 0) {
         return JSON.stringify({ message: 'No metrics found for the specified time range', deviceId, hoursBack });
@@ -376,7 +315,7 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
       return JSON.stringify({
         summary,
         aggregation,
-        source: 'device_metrics',
+        source: METRIC_READ_SOURCE.raw,
         buckets: buckets.slice(0, limit),
         ...pointPageMeta(buckets.length, limit),
       }, (_, v) => typeof v === 'bigint' ? Number(v) : v);
@@ -457,69 +396,23 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
         });
       }
 
-      const conditions: SQL[] = [
-        eq(metricRollups.metricName, metricName as FleetMetricName),
-        eq(metricRollups.sourceTable, 'device_metrics'),
-        eq(metricRollups.bucketSeconds, bucketSeconds),
-        gte(metricRollups.bucketStart, since),
-        sql`${metricRollups.sampleCount} > 0`,
-      ];
-      const orgCondition = orgId ? eq(metricRollups.orgId, orgId) : auth.orgCondition(metricRollups.orgId);
-      if (orgCondition) conditions.push(orgCondition);
-      // Site is an app-layer authz axis only (RLS does not cover it) — join
-      // devices and narrow by siteId for a site-restricted caller.
-      if (isSiteRestricted) conditions.push(inArray(devices.siteId, auth.allowedSiteIds!));
-      // W04 (#5715): the device-LESS analysis run's frozen set — it has no site
-      // axis, so the narrowing above does nothing for it.
+      // Site is an app-layer authz axis only (RLS does not cover it): the
+      // module narrows by the joined device's site. W04 (#5715): the
+      // device-LESS analysis run's frozen set has no site axis, so it is
+      // applied as a device restriction of its own.
+      const fleetOrgIds = await scopeOrgIds(auth, orgId);
       const frozenDeviceIds = runFrozenDeviceIds(auth);
-      if (frozenDeviceIds) conditions.push(inArray(devices.id, frozenDeviceIds));
-
-      // The per-device fold runs in Postgres, not here. Selecting raw rollup
-      // rows materialized (org devices) x (buckets in window) — a 168h window
-      // at the hourly tier is 168 rows PER DEVICE, and the 24h/5-minute tier
-      // is 288 — only to collapse them to one object per device in JS. The
-      // GROUP BY below returns exactly one row per device, and the ORDER BY /
-      // LIMIT means the ranked page never leaves the database either.
-      const perDeviceSubquery = db
-        .select({
-          deviceId: metricRollups.deviceId,
-          hostname: devices.hostname,
-          // Sample-count-weighted numerator; divided by totalSamples below.
-          weightedAvgSum: sql<number | string | null>`SUM(${metricRollups.avgValue} * ${metricRollups.sampleCount})`.as('weighted_avg_sum'),
-          totalSamples: sql<number | string | null>`SUM(${metricRollups.sampleCount})`.as('total_samples'),
-          maxValue: sql<number | string | null>`MAX(${metricRollups.maxValue})`.as('max_value'),
-          // Each device's PEAK per-bucket p95 — a MAX, not a re-aggregated
-          // percentile (see the caveat comment above this tool).
-          peakP95: sql<number | string | null>`MAX(${metricRollups.p95Value})`.as('peak_p95'),
-        })
-        .from(metricRollups)
-        .innerJoin(devices, eq(metricRollups.deviceId, devices.id))
-        .where(and(...conditions))
-        .groupBy(metricRollups.deviceId, devices.hostname)
-        .as('per_device');
-
-      const topRows = await db
-        .select()
-        .from(perDeviceSubquery)
-        // NULLS LAST, not the default: Postgres sorts NULL first under DESC,
-        // so a device with no p95 at all would otherwise head the
-        // worst-offenders list.
-        .orderBy(sql`${perDeviceSubquery.peakP95} DESC NULLS LAST`)
-        .limit(topN);
-
-      // Fleet summary over EVERY device in scope, not just the topN page —
-      // aggregated from the same grouped rows so it never materializes them.
-      const [fleetRow] = await db
-        .select({
-          deviceCount: sql<number | string>`COUNT(*)`,
-          weightedAvgSum: sql<number | string | null>`SUM(${perDeviceSubquery.weightedAvgSum})`,
-          totalSamples: sql<number | string | null>`SUM(${perDeviceSubquery.totalSamples})`,
-          maxValue: sql<number | string | null>`MAX(${perDeviceSubquery.maxValue})`,
-          // AVG of the per-device peaks — the documented approximation, not a
-          // fleet-wide percentile.
-          avgPeakP95: sql<number | string | null>`AVG(${perDeviceSubquery.peakP95})`,
-        })
-        .from(perDeviceSubquery);
+      const { topRows, fleetRow } = fleetOrgIds.length === 0
+        ? { topRows: [], fleetRow: undefined }
+        : await fleetRollupsByDevice(
+            {
+              orgIds: fleetOrgIds,
+              ...(isSiteRestricted ? { siteIds: auth.allowedSiteIds! } : {}),
+              ...(frozenDeviceIds ? { deviceIds: frozenDeviceIds } : {}),
+            },
+            { from: since, to: openEndedTo() },
+            { metricName, bucketSeconds, topN },
+          );
 
       const perDevice = topRows.map((row) => {
         const totalSamples = toNumber(row.totalSamples) ?? 0;

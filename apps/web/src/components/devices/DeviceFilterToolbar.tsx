@@ -23,6 +23,7 @@ import { FilterSentenceBuilder } from "./FilterSentenceBuilder";
 import { FilterAddDropdown } from "./FilterAddDropdown";
 import { Chip, defaultConditionForField } from "./FilterChipBar";
 import { useSyncCustomFilterFields } from "./customFilterFieldsSync";
+import { useFilterFieldLookup, type FilterFieldLookup } from "./pageFilterFields";
 import { QUICK_ADD_CHIPS } from "./QuickAddChips";
 import { DeviceGroupMenu } from "./DeviceGroupMenu";
 import { DeviceGroupFormDialog } from "./DeviceGroupFormDialog";
@@ -33,6 +34,7 @@ import type { ListFilters } from "./deviceListFilters";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { usePermissions } from "../../lib/permissions";
+import { formatNumber } from "../../lib/i18n/format";
 
 type Org = { id: string; name: string };
 type Site = { id: string; name: string };
@@ -58,6 +60,35 @@ export interface DeviceFilterToolbarProps {
   onSoftwareSearch?: (q: string) => void;
   // The list's device class segment, for Save as group's "not saved" list.
   deviceClass?: DeviceClassFilter;
+  // Field keys the Add filter picker leaves out (an org-pinned list: orgId).
+  hiddenFields?: readonly string[];
+  // The page's own one-click filters, in place of the standard set.
+  quickFilters?: readonly QuickFilter[];
+}
+
+/** A one-click filter a page draws in the bar, in place of the standard chips. */
+export interface QuickFilter {
+  id: string;
+  /** Already translated. */
+  label: string;
+  /** How many devices it matches, when the page knows. */
+  count?: number;
+  condition: FilterCondition;
+}
+
+/**
+ * Whether a condition built for a field just added says anything yet: an
+ * empty text, an empty list or a software version without a name does not,
+ * and applying it would filter on nothing (#14049).
+ */
+export function conditionHasValue(cond: FilterCondition): boolean {
+  const { value } = cond;
+  if (typeof value === "string") return value.trim().length > 0;
+  if (Array.isArray(value)) return value.length > 0;
+  if (value && typeof value === "object" && "name" in value) {
+    return typeof value.name === "string" && value.name.trim().length > 0;
+  }
+  return true;
 }
 
 type GroupDialogState = {
@@ -181,6 +212,7 @@ function isConcrete(v: unknown): boolean {
 // advanced sentence keeps its meaning.
 function normalizeGroup(
   group: FilterConditionGroup | null,
+  pageField: FilterFieldLookup["pageField"],
 ): FilterConditionGroup | null {
   if (!group || group.operator !== "AND") return group;
   const concreteCount = new Map<string, number>();
@@ -196,6 +228,9 @@ function normalizeGroup(
   let acc: FilterConditionGroup | null = group;
   for (const [field, count] of concreteCount) {
     if (count < 2) continue; // single value (plus any blank rows) → leave as-is
+    // A page's own field that takes no `in` (a count, a yes/no) cannot be merged into one.
+    const own = pageField(field);
+    if (own && !own.operators.includes("in")) continue;
     const vals: unknown[] = [];
     for (const v of fieldEqualsValues(acc, field)) {
       if (isConcrete(v) && !vals.some((x) => sameValue(x, v))) vals.push(v);
@@ -216,8 +251,12 @@ export function DeviceFilterToolbar({
   softwareOptions,
   onSoftwareSearch,
   deviceClass,
+  hiddenFields,
+  quickFilters,
 }: DeviceFilterToolbarProps) {
   const { t } = useTranslation("devices");
+  const fieldLookup = useFilterFieldLookup();
+  const usesPageFields = fieldLookup.usesPageFields(value);
   // Save as group and New group (#13184 W3b): the shared group dialog, opened
   // in place with the list's filter. Mounted only while open, so each opening
   // starts from the list as it is then.
@@ -235,6 +274,11 @@ export function DeviceFilterToolbar({
   // fields to be selectable and chip labels to resolve on the real page.
   useSyncCustomFilterFields();
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  // A field just added whose condition has no value yet: drawn with its
+  // editor open, applied when the editor closes with a value, dropped without.
+  const [draft, setDraft] = useState<FilterCondition | null>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
 
   // Scroll-edge state for the chip row: with the scrollbar hidden, a right/left
   // gradient is the only cue that more chips exist off-screen. Recomputed on
@@ -279,7 +323,7 @@ export function DeviceFilterToolbar({
   // entry points (preset toggle already produces merged output; chip edit and
   // the Advanced drawer would not without this).
   const onChange = (next: FilterConditionGroup | null) =>
-    rawOnChange(normalizeGroup(next));
+    rawOnChange(normalizeGroup(next, fieldLookup.pageField));
 
   const patch = (next: Partial<ListFilters>) =>
     onListFiltersChange({ ...listFilters, ...next });
@@ -345,6 +389,14 @@ export function DeviceFilterToolbar({
     );
   };
 
+  const quickChips = quickFilters
+    ? quickFilters.map(({ id, label, count, condition }) => ({
+        id,
+        condition,
+        label: count === undefined ? label : `${label} (${formatNumber(count)})`,
+      }))
+    : QUICK_ADD_CHIPS.map((chip) => ({ id: chip.id, condition: chip.condition, label: t(/* i18n-dynamic */ chip.translationKey) }));
+
   const activeConditions = topLevelConditions(value);
   const hasSearch = listFilters.search.trim().length > 0;
   const hasChips = activeConditions.length > 0;
@@ -360,7 +412,7 @@ export function DeviceFilterToolbar({
   // (Save as group is unavailable in that state.)
   const openGroupDialog = () =>
     setGroupDialog({
-      initialFilter: value && value.conditions.length > 0 && referencedGroupId(value) === null ? value : null,
+      initialFilter: value && value.conditions.length > 0 && referencedGroupId(value) === null && !usesPageFields ? value : null,
       notSaved: activeListStateNotSaved({ listFilters, deviceClass, hash: window.location.hash })
         .map((key) => notSavedLabel(t, key)),
     });
@@ -375,7 +427,7 @@ export function DeviceFilterToolbar({
   };
 
   return (
-    <div data-testid="device-filter-toolbar" className="flex flex-col gap-2">
+    <div data-testid="device-filter-toolbar" className="flex min-w-0 flex-col gap-2">
       {/* Unified filter bar — one surface holding the live device search, the
           quick-preset chips, and the "+ Add filter" picker. The bar itself owns
           the border + focus ring; everything inside is borderless/chip-light so
@@ -395,6 +447,7 @@ export function DeviceFilterToolbar({
             aria-label={t("deviceFilterToolbar.searchDevices")}
             value={listFilters.search}
             onChange={(e) => patch({ search: e.target.value })}
+            data-testid="device-filter-search"
             className="w-full appearance-none border-0 bg-transparent p-0 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-0"
           />
         </div>
@@ -413,7 +466,7 @@ export function DeviceFilterToolbar({
             role="group"
             aria-label={t("deviceFilterToolbar.quickFilters")}
           >
-            {QUICK_ADD_CHIPS.map((chip) => {
+            {quickChips.map((chip) => {
               const active = presetActive(chip.condition);
               return (
                 <button
@@ -429,7 +482,7 @@ export function DeviceFilterToolbar({
                   }`}
                 >
                   {active && <Check className="h-3 w-3" />}
-                  {t(/* i18n-dynamic */ chip.translationKey)}
+                  {chip.label}
                 </button>
               );
             })}
@@ -479,7 +532,12 @@ export function DeviceFilterToolbar({
           <FilterAddDropdown
             align="right"
             onCreateGroup={canCreateGroup ? openGroupDialog : undefined}
-            onSelect={(field) => addCondition(defaultConditionForField(field))}
+            hiddenFields={hiddenFields}
+            onSelect={(field) => {
+              const cond = defaultConditionForField(field);
+              if (conditionHasValue(cond)) addCondition(cond);
+              else setDraft(cond);
+            }}
             renderTrigger={({ open, toggle }) => (
               <button
                 type="button"
@@ -509,6 +567,7 @@ export function DeviceFilterToolbar({
             // `normalizeGroup` would change what a stored rule matches.
             onApply={rawOnChange}
             onSaveAsGroup={canCreateGroup ? openGroupDialog : undefined}
+            ruleBlockedReason={usesPageFields ? t("deviceGroupMenu.saveAsGroupPageFields") : undefined}
             reloadKey={groupsReloadKey}
           />
 
@@ -531,8 +590,8 @@ export function DeviceFilterToolbar({
         </div>
       </div>
 
-      {/* Active editable-chip row — only when the group has chips. */}
-      {hasChips && (
+      {/* Active editable-chip row — only when the group has chips or a field is being added. */}
+      {(hasChips || draft) && (
         <div
           data-testid="active-filter-chips"
           className="flex flex-wrap items-center gap-2"
@@ -550,6 +609,25 @@ export function DeviceFilterToolbar({
               onSoftwareSearch={onSoftwareSearch}
             />
           ))}
+          {draft && (
+            <Chip
+              key={`draft-${draft.field}`}
+              condition={draft}
+              defaultOpen
+              onChange={setDraft}
+              onRemove={() => setDraft(null)}
+              onClose={() => {
+                const pending = draftRef.current;
+                setDraft(null);
+                if (pending && conditionHasValue(pending)) addCondition(pending);
+              }}
+              orgs={orgs as NamedRef[]}
+              sites={sites as NamedRef[]}
+              groups={groups as NamedRef[]}
+              softwareOptions={softwareOptions}
+              onSoftwareSearch={onSoftwareSearch}
+            />
+          )}
           {hasAnyActive && (
             <button
               type="button"
@@ -588,6 +666,7 @@ export function DeviceFilterToolbar({
             groups={groups as NamedRef[]}
             softwareOptions={softwareOptions}
             onSoftwareSearch={onSoftwareSearch}
+            hiddenFields={hiddenFields}
           />
         </div>
       )}

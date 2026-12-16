@@ -24,9 +24,14 @@ type WallpaperState struct {
 	WallpaperPath string `json:"wallpaperPath"`
 	DesktopEnv    string `json:"desktopEnv,omitempty"` // Linux only
 	Suppressed    bool   `json:"suppressed"`
-	// RecoveryAttempts counts process starts whose recovery Restore failed;
-	// the record is dropped at maxWallpaperRecoveryAttempts.
+	// RecoveryAttempts counts process starts whose recovery Restore failed,
+	// other than for want of an interactive desktop (#13043); the record is
+	// dropped at maxWallpaperRecoveryAttempts.
 	RecoveryAttempts int `json:"recoveryAttempts,omitempty"`
+	// OwnerSID is, on Windows, the SID of the user whose wallpaper this is
+	// (#13043). A record is restored only for that user; off Windows records
+	// have no owner and it is empty.
+	OwnerSID string `json:"ownerSid,omitempty"`
 }
 
 // WallpaperManager provides refcounted wallpaper suppression with crash recovery.
@@ -36,6 +41,9 @@ type WallpaperManager struct {
 	savedState   *WallpaperState
 	backend      wallpaperBackend
 	recoveryPath string
+	// owner is the SID the record belongs to on Windows (wallpaperRecordOwner);
+	// "" off Windows.
+	owner string
 	// pendingRecovery is a crash-recovery record whose startup Restore
 	// failed (on macOS, no main screen yet at login). The record file is
 	// kept so the next start retries, and the next Suppress saves this
@@ -48,13 +56,15 @@ var (
 	wallpaperMgrInstance *WallpaperManager
 )
 
-// wallpaperRecoveryFile is the crash-recovery record's name inside the
-// process's state dir.
+// wallpaperRecoveryFile is the crash-recovery record's shared name inside the
+// process's state dir: the live name off Windows, and on Windows the name of
+// a record written before records were per user (see wallpaperRecordName).
 const wallpaperRecoveryFile = "wallpaper_state.json"
 
 // maxWallpaperRecoveryAttempts bounds how many process starts retry a
 // recovery whose Restore keeps failing (for example, the original image was
-// deleted) before the record is dropped.
+// deleted) before the record is dropped. A failure for want of an interactive
+// desktop is not counted (#13043).
 const maxWallpaperRecoveryAttempts = 5
 
 // wallpaperStateDir resolves where the recovery record lives. It is the
@@ -63,12 +73,16 @@ const maxWallpaperRecoveryAttempts = 5
 // the console user and cannot write the root-only data dir (#10870), so its
 // record lives under ~/Library/Application Support/Breeze. Every process
 // that writes the record also reads it back on its next start through this
-// same resolver. Swapped in tests.
+// same resolver. On Windows the record is named for the session's user, and
+// a process that cannot restore writes none (wallpaperRecordOwner, #13043).
+// Swapped in tests.
 var wallpaperStateDir = config.ProcessDataDir
 
 // GetWallpaperManager returns the package-level singleton WallpaperManager.
 // On first call, it checks for a leftover recovery file and restores the
 // wallpaper if this process (or an earlier run of it) crashed mid-session.
+// A process that cannot restore a wallpaper (the Windows service, #13043)
+// skips that and leaves every record for a process that can.
 func GetWallpaperManager() *WallpaperManager {
 	wallpaperMgrOnce.Do(func() {
 		wallpaperMgrInstance = newWallpaperManager(newWallpaperBackend())
@@ -77,11 +91,21 @@ func GetWallpaperManager() *WallpaperManager {
 }
 
 // newWallpaperManager builds a manager whose recovery record lives in the
-// resolved state dir and runs crash recovery from it.
+// resolved state dir, named for the record's owner, and runs crash recovery
+// from it. A process that cannot restore gets no record path at all: it
+// neither reads, counts, rewrites nor writes a record (#13043).
 func newWallpaperManager(backend wallpaperBackend) *WallpaperManager {
-	mgr := &WallpaperManager{
-		backend:      backend,
-		recoveryPath: filepath.Join(wallpaperStateDir(), wallpaperRecoveryFile),
+	mgr := &WallpaperManager{backend: backend}
+	owner, canRestore := wallpaperRecordOwner()
+	if !canRestore {
+		slog.Info("Wallpaper crash recovery skipped: this process has no signed-in user desktop to restore to (Windows service or logon screen); a helper in the user's session recovers it")
+		return mgr
+	}
+	dir := wallpaperStateDir()
+	mgr.owner = owner
+	mgr.recoveryPath = filepath.Join(dir, wallpaperRecordName(owner))
+	if owner != "" {
+		adoptLegacyWallpaperRecord(dir, mgr.recoveryPath, owner)
 	}
 	mgr.recoverIfNeeded()
 	return mgr
@@ -117,7 +141,9 @@ func (m *WallpaperManager) Suppress() error {
 	state.Suppressed = true
 	m.savedState = state
 
-	if err := m.writeRecoveryFile(state); err != nil {
+	if m.recoveryPath == "" {
+		slog.Info("Suppressing wallpaper without a crash-recovery record: this process has no signed-in user to record it for")
+	} else if err := m.writeRecoveryFile(state); err != nil {
 		slog.Warn("Failed to write wallpaper recovery file", "error", err.Error())
 		// Continue — suppression still works, just no crash recovery
 	}
@@ -182,7 +208,12 @@ func (m *WallpaperManager) Restore() error {
 // recoverIfNeeded checks for a leftover recovery file from a crash and
 // restores the wallpaper if found. A failed Restore keeps the record (the
 // next start retries) and remembers the original for the next Suppress.
+// A failure caused by this process having no interactive desktop is not an
+// attempt: the record is left exactly as it was (#13043).
 func (m *WallpaperManager) recoverIfNeeded() {
+	if m.recoveryPath == "" {
+		return
+	}
 	data, err := os.ReadFile(m.recoveryPath)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -199,6 +230,13 @@ func (m *WallpaperManager) recoverIfNeeded() {
 		return
 	}
 
+	if state.OwnerSID != m.owner {
+		slog.Warn("Wallpaper recovery record belongs to another user; removing it without restoring",
+			"path", m.recoveryPath, "recordOwner", state.OwnerSID, "owner", m.owner)
+		m.removeRecoveryRecord()
+		return
+	}
+
 	if !state.Suppressed {
 		m.removeRecoveryRecord()
 		return
@@ -206,6 +244,12 @@ func (m *WallpaperManager) recoverIfNeeded() {
 
 	slog.Info("Recovering wallpaper from previous crash", "path", state.WallpaperPath)
 	if err := m.backend.Restore(&state); err != nil {
+		if errors.Is(err, errWallpaperNoInteractiveDesktop) {
+			slog.Warn("Cannot recover wallpaper: this process has no interactive desktop; keeping the record, uncounted, for a process that can",
+				"path", m.recoveryPath, "attempts", state.RecoveryAttempts, "error", err.Error())
+			m.pendingRecovery = &state
+			return
+		}
 		state.RecoveryAttempts++
 		if state.RecoveryAttempts >= maxWallpaperRecoveryAttempts {
 			slog.Warn("Failed to recover wallpaper; giving up and removing the record",
@@ -228,23 +272,41 @@ func (m *WallpaperManager) recoverIfNeeded() {
 // removeRecoveryRecord deletes the record, warning when it cannot: a record
 // that will not go away is re-restored on every start.
 func (m *WallpaperManager) removeRecoveryRecord() {
+	if m.recoveryPath == "" {
+		return
+	}
 	if err := os.Remove(m.recoveryPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		slog.Warn("Failed to remove wallpaper recovery record", "path", m.recoveryPath, "error", err.Error())
 	}
 }
 
+// writeRecoveryFile is a no-op for a manager with no record path: a process
+// that cannot restore writes no record (#13043). The record carries the
+// manager's owner.
 func (m *WallpaperManager) writeRecoveryFile(state *WallpaperState) error {
+	if m.recoveryPath == "" {
+		return nil
+	}
+	rec := *state
+	rec.OwnerSID = m.owner
+	return writeWallpaperRecord(m.recoveryPath, &rec)
+}
+
+// writeWallpaperRecord writes state to path, creating its directory.
+func writeWallpaperRecord(path string, state *WallpaperState) error {
 	data, err := json.Marshal(state)
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(m.recoveryPath)
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
-	return os.WriteFile(m.recoveryPath, data, 0600)
+	return os.WriteFile(path, data, 0600)
 }
 
 func (m *WallpaperManager) deleteRecoveryFile() error {
+	if m.recoveryPath == "" {
+		return nil
+	}
 	return os.Remove(m.recoveryPath)
 }

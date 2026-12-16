@@ -16,6 +16,8 @@ vi.mock('./orgStore', () => ({ useOrgStore: { getState: () => ({ currentOrgId: n
 
 import { fetchWithAuth } from './auth';
 import { useAiStore } from './aiStore';
+import { useHelpStore } from './helpStore';
+import { useDockStore } from './dockStore';
 import { abortAllAttaches } from './aiSessionAttach';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -89,6 +91,70 @@ beforeEach(() => {
 });
 
 afterEach(() => { abortAllAttaches(); });
+
+describe('dock handoff', () => {
+  beforeEach(() => {
+    useDockStore.setState({ active: null });
+    useHelpStore.setState({ isOpen: false });
+  });
+
+  afterEach(() => {
+    useHelpStore.getState().close();
+    useAiStore.getState().close();
+  });
+
+  it('closes Breeze AI synchronously when Help opens', () => {
+    useAiStore.getState().open();
+    expect(useAiStore.getState().isOpen).toBe(true);
+
+    useHelpStore.getState().open();
+    expect(useAiStore.getState().isOpen).toBe(false);
+    expect(useDockStore.getState().active).toBe('help');
+  });
+
+  it('closes Help synchronously when Breeze AI opens', () => {
+    useHelpStore.getState().open();
+    expect(useHelpStore.getState().isOpen).toBe(true);
+
+    useAiStore.getState().open();
+    expect(useHelpStore.getState().isOpen).toBe(false);
+    expect(useDockStore.getState().active).toBe('ai');
+    useAiStore.getState().close();
+    expect(useDockStore.getState().active).toBeNull();
+  });
+
+  it('claims the dock synchronously for the picked tab and yields when Help reopens', async () => {
+    useHelpStore.getState().open();
+    const opening = useAiStore.getState().openOnPickedTab();
+    expect(useHelpStore.getState().isOpen).toBe(false);
+    expect(useDockStore.getState().active).toBe('ai');
+    expect(useAiStore.getState().isOpen).toBe(true);
+
+    useHelpStore.getState().open();
+    await opening;
+    expect(useAiStore.getState().isOpen).toBe(false);
+    expect(useDockStore.getState().active).toBe('help');
+  });
+
+  it('claims and releases the dock when toggling Breeze AI', () => {
+    useHelpStore.getState().toggle();
+    useAiStore.getState().toggle();
+    expect(useHelpStore.getState().isOpen).toBe(false);
+    expect(useDockStore.getState().active).toBe('ai');
+    useAiStore.getState().toggle();
+    expect(useDockStore.getState().active).toBeNull();
+  });
+
+  it('claims the dock for a device task and releases it on composer focus', async () => {
+    useHelpStore.getState().open();
+    const task = useAiStore.getState().startDeviceTask('dev-1', { type: 'device', id: 'dev-1', hostname: 'host-1' });
+    expect(useHelpStore.getState().isOpen).toBe(false);
+    expect(useDockStore.getState().active).toBe('ai');
+    await task;
+    useAiStore.getState().focusWispPageComposer();
+    expect(useDockStore.getState().active).toBeNull();
+  });
+});
 
 describe('composerDraft', () => {
   it('setComposerDraft holds the text in the store and it is not persisted', () => {

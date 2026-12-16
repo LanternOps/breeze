@@ -63,7 +63,8 @@ const CATEGORY_LABEL: Record<string, string> = {
   software: 'Software',
   hierarchy: 'Hierarchy',
   computed: 'Computed',
-  custom: 'Custom Fields'
+  custom: 'Custom Fields',
+  patches: 'Patches'
 };
 
 export function fieldCategoryLabel(category: string): string {

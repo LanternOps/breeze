@@ -48,6 +48,9 @@ var brokeredWriteCommands = map[string]bool{
 	"hyperv_backup": true,
 }
 
+// Version 1 reads segmented snapshot manifests across all helper readers.
+const backupManifestProtocolVersion = 1
+
 // printProtocolInfo writes the protocol versions this helper implements as a
 // single JSON object (breeze-backup --protocol-info). The main agent reads it
 // from the installed binary and reports it in its heartbeat.
@@ -58,6 +61,7 @@ func printProtocolInfo(w io.Writer) error {
 		BackupWriteProtocolVersion:     storagesession.WriteProtocolVersion,
 		// Advertised only by a build that restores what it backs up.
 		BackupHypervCheckpointProtocolVersion: hypervCheckpointProtocolVersion,
+		BackupManifestProtocolVersion:         backupManifestProtocolVersion,
 	})
 }
 
@@ -299,4 +303,10 @@ func resolveBrokeredMSSQLArtifact(instance string, provider providers.BackupProv
 		return "", nil, nil, err
 	}
 	return artifact, cleanup, append(warnings, fileWarnings...), nil
+}
+
+// The helper resolves backup_staging_dir once at startup. All readers,
+// including brokered reads without a manager, share that staging volume.
+func init() {
+	providers.ManifestStagingDir = func() string { return helperStagingDir }
 }

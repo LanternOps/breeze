@@ -235,20 +235,8 @@ func privateDirInfo(path string) (os.FileInfo, error) {
 		return nil, err
 	}
 	defer func() { _ = unix.Close(fd) }()
-	var stat unix.Stat_t
-	if err := unix.Fstat(fd, &stat); err != nil {
+	if err := checkPrivateDirFD(fd); err != nil {
 		return nil, err
-	}
-	if stat.Uid != uint32(os.Geteuid()) {
-		return nil, fmt.Errorf("private directory owner does not match the service account")
-	}
-	if stat.Mode&0o077 != 0 {
-		return nil, fmt.Errorf("directory grants access to another account (mode %04o)", stat.Mode&0o777)
-	}
-	if hasACL, err := dirHasExtendedACL(fd); err != nil {
-		return nil, fmt.Errorf("inspect directory access control list: %w", err)
-	} else if hasACL {
-		return nil, fmt.Errorf("directory carries an extended or default access control list")
 	}
 	duplicate, err := unix.Dup(fd)
 	if err != nil {
@@ -257,6 +245,30 @@ func privateDirInfo(path string) (os.FileInfo, error) {
 	file := os.NewFile(uintptr(duplicate), path)
 	defer func() { _ = file.Close() }()
 	return file.Stat()
+}
+
+func checkPrivateDirHandle(handle uintptr) error { return checkPrivateDirFD(int(handle)) }
+
+func checkPrivateDirFD(fd int) error {
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		return err
+	}
+	if stat.Mode&unix.S_IFMT != unix.S_IFDIR {
+		return fmt.Errorf("private directory is not a directory")
+	}
+	if stat.Uid != uint32(os.Geteuid()) {
+		return fmt.Errorf("private directory owner does not match the service account")
+	}
+	if stat.Mode&0o077 != 0 {
+		return fmt.Errorf("directory grants access to another account (mode %04o)", stat.Mode&0o777)
+	}
+	if hasACL, err := dirHasExtendedACL(fd); err != nil {
+		return fmt.Errorf("inspect directory access control list: %w", err)
+	} else if hasACL {
+		return fmt.Errorf("directory carries an extended or default access control list")
+	}
+	return nil
 }
 
 func ensurePrivateDirInRoot(root *os.Root, relative string) error {

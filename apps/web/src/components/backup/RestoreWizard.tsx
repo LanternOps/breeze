@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -598,7 +599,9 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
           <span>{restoreSuccess}</span>
           <button
             type="button"
-            onClick={() => latestRestoreRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })}
+            onClick={() => {
+              if (latestRestoreRef.current) scrollWithinNearest(latestRestoreRef.current, { block: 'start', behavior: 'smooth' });
+            }}
             className="text-xs font-medium underline underline-offset-2 hover:no-underline"
           >
             {t('restoreWizard.viewProgress')}

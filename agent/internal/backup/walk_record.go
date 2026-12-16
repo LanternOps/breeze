@@ -1,0 +1,108 @@
+package backup
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"os"
+	"time"
+)
+
+const walkPathLimit = 1 << 20
+
+var errInvalidWalkRecord = errors.New("invalid backup walk record")
+var walkOrder = binary.LittleEndian
+
+// The snapshot path comes first so comparisons never decode the payload.
+func walkKey(b []byte) []byte {
+	if len(b) < 4 {
+		return nil
+	}
+	n := walkOrder.Uint32(b)
+	if uint64(n) > uint64(len(b)-4) {
+		return nil
+	}
+	return b[4 : 4+n]
+}
+
+func walkLess(a, b []byte) bool { return bytes.Compare(walkKey(a), walkKey(b)) < 0 }
+
+func encodeWalkRecord(f backupFile, seq uint64) ([]byte, error) {
+	fields := [...]string{f.snapshotPath, f.sourcePath, f.originalPath, f.linkTarget, f.kind}
+	size := 4*len(fields) + 24 + 12 + 1 + 4 + len(f.sd)
+	if f.owner != nil {
+		size += 16
+	}
+	for _, s := range fields {
+		if len(s) > walkPathLimit {
+			return nil, errInvalidWalkRecord
+		}
+		size += len(s)
+	}
+	b := make([]byte, 0, size)
+	for _, s := range fields {
+		b = walkOrder.AppendUint32(b, uint32(len(s)))
+		b = append(b, s...)
+	}
+	b = walkOrder.AppendUint64(b, seq)
+	b = walkOrder.AppendUint64(b, uint64(f.size))
+	b = walkOrder.AppendUint64(b, uint64(f.modTime.UnixNano()))
+	b = walkOrder.AppendUint32(b, uint32(f.mode))
+	b = walkOrder.AppendUint32(b, f.modeBits)
+	b = walkOrder.AppendUint32(b, f.winAttrs)
+	var flags byte
+	if f.owner != nil {
+		flags |= 1
+	}
+	if f.placeholder {
+		flags |= 2
+	}
+	if f.sd != nil {
+		flags |= 4
+	}
+	b = append(b, flags)
+	if f.owner != nil {
+		b = walkOrder.AppendUint64(b, uint64(f.owner.UID))
+		b = walkOrder.AppendUint64(b, uint64(f.owner.GID))
+	}
+	b = walkOrder.AppendUint32(b, uint32(len(f.sd)))
+	return append(b, f.sd...), nil
+}
+
+func decodeWalkRecord(b []byte) (backupFile, uint64, error) {
+	var f backupFile
+	for _, dst := range []*string{&f.snapshotPath, &f.sourcePath, &f.originalPath, &f.linkTarget, &f.kind} {
+		field := walkKey(b)
+		if field == nil || len(field) > walkPathLimit {
+			return backupFile{}, 0, errInvalidWalkRecord
+		}
+		*dst = string(field)
+		b = b[4+len(field):]
+	}
+	if len(b) < 41 {
+		return backupFile{}, 0, errInvalidWalkRecord
+	}
+	seq := walkOrder.Uint64(b)
+	f.size = int64(walkOrder.Uint64(b[8:]))
+	f.modTime = time.Unix(0, int64(walkOrder.Uint64(b[16:])))
+	f.mode = os.FileMode(walkOrder.Uint32(b[24:]))
+	f.modeBits = walkOrder.Uint32(b[28:])
+	f.winAttrs = walkOrder.Uint32(b[32:])
+	flags := b[36]
+	f.placeholder = flags&2 != 0
+	b = b[37:]
+	if flags&1 != 0 {
+		if len(b) < 20 {
+			return backupFile{}, 0, errInvalidWalkRecord
+		}
+		f.owner = &FileOwner{UID: int(walkOrder.Uint64(b)), GID: int(walkOrder.Uint64(b[8:]))}
+		b = b[16:]
+	}
+	if int(walkOrder.Uint32(b)) != len(b)-4 || flags > 7 || flags&4 == 0 && len(b) > 4 {
+		return backupFile{}, 0, errInvalidWalkRecord
+	}
+	if flags&4 != 0 {
+		f.sd = bytes.Clone(b[4:])
+	}
+	return f, seq, nil
+}

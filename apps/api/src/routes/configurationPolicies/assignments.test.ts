@@ -336,7 +336,7 @@ describe('configurationPolicies assignment routes', () => {
     });
 
     expect(res.status).toBe(201);
-    expect(groupWarningsMock).toHaveBeenCalledWith(POLICY_ID, [{ level: 'device_group', targetId: GROUP_ID }]);
+    expect(groupWarningsMock).toHaveBeenCalledWith(POLICY_ID, [{ level: 'device_group', targetId: GROUP_ID }], expect.objectContaining({ scope: expect.any(String) }));
     // Worked out before the write, so it can never undo a written assignment.
     expect(groupWarningsMock.mock.invocationCallOrder[0]).toBeLessThan(assignPolicyMock.mock.invocationCallOrder[0]!);
     const body = await res.json();

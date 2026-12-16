@@ -18,6 +18,7 @@ export const BACKUP_FAILURE_CATEGORIES = [
   'timeout',
   'storage',
   'staging_volume_low',
+  'device_disk_low',
   'agent',
   'configuration',
   'source_access',
@@ -58,6 +59,16 @@ const RULES: ReadonlyArray<{ category: BackupFailureCategory; pattern: RegExp }>
     // Not storage: that is the backup destination, this is the host's own disk.
     category: 'staging_volume_low',
     pattern: /\bstaging_volume_low\b/,
+  },
+  {
+    // A spool write can also quote storage's "no space left on device".
+    category: 'device_disk_low',
+    pattern: /\bdisk_full: /,
+  },
+  {
+    // A publish or helper error can wrap the server's manifest size limit.
+    category: 'configuration',
+    pattern: /\bmanifest_over_server_cap\b/i,
   },
   {
     category: 'device_offline',

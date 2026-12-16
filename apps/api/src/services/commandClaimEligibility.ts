@@ -1,3 +1,4 @@
+import { neverAutoPrepare } from '../db/autoPrepare';
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { runAfterDbContextExit, type db } from '../db';
 import { deviceCommands } from '../db/schema';
@@ -533,7 +534,9 @@ export async function prepareCommandRevalidations(
   const types = Object.keys(commandRevalidationPreparers).filter((type) => !allowlist || allowlist.includes(type));
   if (types.length === 0) return NO_PREPARATION;
 
-  const rows: CommandRevalidationRow[] = await reader
+  // #13913: never automatically prepared. `status` is bound, and only a
+  // custom plan can prove the pending-only partial index usable for it.
+  const rows: CommandRevalidationRow[] = await neverAutoPrepare(reader
     .select({
       id: deviceCommands.id,
       type: deviceCommands.type,
@@ -555,7 +558,7 @@ export async function prepareCommandRevalidations(
       ),
     )
     .orderBy(deviceCommands.createdAt)
-    .limit(PREPARE_ROW_LIMIT);
+    .limit(PREPARE_ROW_LIMIT));
   if (rows.length === 0) return NO_PREPARATION;
 
   const prepared = new Map<string, unknown>();

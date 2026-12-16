@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { AuditResult } from '@breeze/shared';
+import { checkpointRestoreRefusal, type AuditResult } from '@breeze/shared';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
 import { and, desc, eq, inArray } from 'drizzle-orm';
@@ -116,7 +116,7 @@ const BMR_AUTHENTICATE_REFUSED_TOKEN_LIMIT = BMR_AUTHENTICATE_TOKEN_LIMIT;
 // integrity gate: the token itself is proven valid, so not counting them as
 // first sign-ins tells the caller nothing a token holder does not already
 // know. A guessed or unknown token never gets this far.
-const REFUND_TO_REFUSED_BUCKET: ReadonlySet<string> = new Set(['capability_downgrade', 'client_capability_required']);
+const REFUND_TO_REFUSED_BUCKET: ReadonlySet<string> = new Set(['capability_downgrade', 'client_capability_required', 'client_manifest_segments_required']);
 // D13: getAuthenticatedRecoveryDownloadTarget is fetched ONE OBJECT PER FILE, so
 // a legitimate bare-metal recovery of a 10,000+-file snapshot makes that many
 // requests against this per-token limit in the course of a normal restore — a
@@ -711,6 +711,7 @@ bmrRoutes.post(
         deviceId: backupSnapshots.deviceId,
         referencedFiles: backupJobs.referencedFiles,
         storageIdentity: backupSnapshots.storageIdentity,
+        coverageKind: backupSnapshots.coverageKind,
         bareMetalRestorable: backupSnapshots.bareMetalRestorable,
         bareMetalReasons: backupSnapshots.bareMetalReasons,
       })
@@ -721,6 +722,13 @@ bmrRoutes.post(
 
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
+    }
+
+    // Even a selective recovery token grants snapshot-wide downloads.
+    // targetConfig is a client hint, not an enforced list of indexed files.
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      const refusal = checkpointRestoreRefusal(snapshot, 'full');
+      return c.json({ error: refusal.code, reasons: [refusal.error] }, 409);
     }
 
     // #6470: this route mints a token directly, without going through
@@ -1407,6 +1415,20 @@ bmrPublicRoutes.post(
         return c.json({ error: `Token is ${row.status}` }, 401);
       }
 
+      if (snapshot.coverageKind === 'seed_checkpoint') {
+        const refusal = checkpointRestoreRefusal(snapshot, 'full');
+        writeAuditEvent(c, {
+          orgId: row.orgId,
+          action: 'bmr.recovery.authenticate',
+          resourceType: 'recovery_token',
+          resourceId: row.id,
+          details: { snapshotId: row.snapshotId, reason: refusal.code },
+          result: 'failure',
+          errorMessage: refusal.error,
+        });
+        return c.json({ error: refusal.code, message: refusal.error }, 409);
+      }
+
       const [device] = await db
         .select({
           id: devices.id,
@@ -1475,6 +1497,7 @@ bmrPublicRoutes.post(
         ? normalizeStorageIdentity(resolvedSnapshot.providerType, asRecord(resolvedSnapshot?.providerConfig))
         : null;
       const negotiation = negotiateRecoveryCapabilities({
+        manifestFormatVersion: asRecord(snapshot.metadata).manifestFormatVersion === 4 ? 4 : null,
         clientCapabilities,
         previouslyNegotiated: row.negotiatedCapabilities ?? null,
         referencedFiles: indexState?.referencedFiles ?? null,

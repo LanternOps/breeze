@@ -449,17 +449,11 @@ test('ci-success asserts recovery-media-e2e with the three-branch AGENT_CHANGED 
 });
 
 // ─── Item 2: Test API sharded 8 ways ─────────────────────────────────
-// ~2470 vitest files import-time dominated, ~26-34 min unsharded. Only the
-// main `test:run` invocation is actually split; every other named step in
-// this job (extension-sdk, ee/workspace, tz, load-static, compat fixture,
-// site-scope/integration-suite coverage, rls) is a single-DB-independent
-// contract check that must run exactly once, so it is pinned to shard 1.
-
+// Check the named step exactly once, including any single-shard guard.
 const testApiStep = (name) => {
-  const body = job('test-api');
-  const match = body.match(new RegExp(`- name: ${name}\\n([\\s\\S]*?)(?=\\n      - name:|\\n\\n  [a-z]|$)`, 'u'));
-  assert.ok(match, `Missing test-api step "${name}"`);
-  return match[1];
+  const matches = job('test-api').split(/^      - name: /mu).filter(step => step.startsWith(name + '\n'));
+  assert.equal(matches.length, 1, `expected a single test-api step "${name}"`);
+  return matches[0];
 };
 
 test('test-api has an 8-way shard matrix', () => {
@@ -478,28 +472,30 @@ test('test-api runs the main vitest split with --shard and no bare "--"', () => 
   assert.doesNotMatch(step, /pnpm --filter=@breeze\/api test:run -- /u, 'a bare "--" makes pnpm forward it literally and vitest silently ignores --shard');
 });
 
-test('test-api pins every non-sharded step to shard 1', () => {
-  for (const name of [
-    'Test extension SDK',
-    'Type-check extension SDK',
-    'Test workspace \\(ee\\)',
-    'Type-check workspace \\(ee\\)',
-    'Run API tests \\(auth/SSO, pinned non-UTC TZ\\)',
-    'Run load-test static contract tests',
-    'Gate SDK v1 compatibility fixture',
-    'Run site-scope coverage contract test',
-    'Run integration-suite coverage contract test',
-    'Run RLS session-context contract test',
-  ]) {
+test('test-api runs each extra check on exactly one shard', () => {
+  const checks = {
+    'Test extension SDK': 1,
+    'Type-check extension SDK': 1,
+    'Test workspace (ee)': 1,
+    'Type-check workspace (ee)': 1,
+    'Run API tests (auth/SSO, pinned non-UTC TZ)': 3,
+    'Run load-test static contract tests': 1,
+    'Gate SDK v1 compatibility fixture': 1,
+    'Run site-scope coverage contract test': 2,
+    'Run integration-suite coverage contract test': 1,
+    'Run RLS session-context contract test': 1,
+    'Run S3-compatibility smoke test (RustFS)': 2,
+  };
+  for (const [name, shard] of Object.entries(checks)) {
     const step = testApiStep(name);
-    assert.match(step, /^        if: matrix\.shard == 1$/mu, `${name} must be pinned to shard 1`);
+    assert.deepEqual(step.match(/^        if:.*$/gmu), [`        if: matrix.shard == ${shard}`], name);
+    assert.doesNotMatch(step, /^        continue-on-error:/mu, name);
   }
 });
 
-test('test-api setup steps run on every shard (no shard-1 guard)', () => {
-  for (const name of ['Checkout', 'Setup pnpm', 'Setup Node\\.js', 'Install dependencies']) {
-    const step = testApiStep(name);
-    assert.doesNotMatch(step, /if: matrix\.shard == 1/u, `${name} must run on every shard`);
+test('test-api setup and unit tests run on every shard', () => {
+  for (const name of ['Checkout', 'Setup pnpm', 'Setup Node.js', 'Install dependencies', 'Run API tests']) {
+    assert.doesNotMatch(testApiStep(name), /^        if:/mu, `${name} must run on every shard`);
   }
 });
 
@@ -697,6 +693,7 @@ for (const path of [
   '.github/scripts/mobile-native-ci.test.mjs',
   // its drift test (agent/cmd/breeze-backup/ci_gate_test.go) runs in test-agent.
   '.github/scripts/qemu-gate-paths.txt',
+  '.github/scripts/prepare-integration.sh',
   '.github/scripts/run-integration-pair.py',
   // apps/api/vitest.integration.config.ts imports it: it shards integration-test (W07a, #10751).
   '.github/scripts/shard-partition.mjs',
@@ -723,6 +720,7 @@ test('every explicit app=true carve-out in the classifier is still referenced by
     '.github/scripts/qemu-gate-paths.txt',
     '.github/scripts/shard-partition.mjs',
     '.github/scripts/shard-partition.d.mts',
+    '.github/scripts/prepare-integration.sh',
     '.github/scripts/run-integration-pair.py',
     'scripts/security/check-agent-binary-signatures.sh',
     'scripts/release/verify-release-images.sh',
