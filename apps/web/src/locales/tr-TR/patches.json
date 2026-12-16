@@ -760,6 +760,7 @@
     "refresh": "Yenile",
     "actions": {
       "view": "Üretici güncellemelerini görüntüle"
-    }
+    },
+    "pickOrganizationToRefresh": "Değerlendiriliyor olarak görünen cihazların üretici güncelleme politikasını belirlemek için bir kuruluş seçin."
   }
 }

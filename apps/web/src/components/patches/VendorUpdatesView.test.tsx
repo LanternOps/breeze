@@ -62,6 +62,18 @@ function deferred() {
   return { promise, release };
 }
 
+/** Holds the list's reads until `open()`: the trigger then answers before the first page. */
+function holdListReads() {
+  const served = fetchMock.getMockImplementation()!;
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => { open = resolve; });
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === '/devices/query') await gate;
+    return served(url, init);
+  });
+  return { open };
+}
+
 const fleetCalls = (server: ReturnType<typeof serve>) => server.calls.filter((c) => c.url.startsWith('/oem-updates/fleet'));
 const table = () => screen.findByTestId(`${LIST}-table`);
 const lastQuery = (server: ReturnType<typeof serve>) => server.queries[server.queries.length - 1];
@@ -219,16 +231,83 @@ describe('VendorUpdatesView refresh trigger', () => {
     expect(server.queries).toHaveLength(2);
   });
 
-  it('re-reads a page that arrives pending after the refresh had already answered', async () => {
+  it('re-reads, once, a page that arrives pending after the refresh had already answered', async () => {
     let pending = true;
     const server = serve({ rows: () => [device(1, { state: 'not_managed', pendingRefresh: pending })] });
+    const held = holdListReads();
     render(<VendorUpdatesView />);
     await waitFor(() => expect(fleetCalls(server)).toHaveLength(1));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+    held.open();
     await table();
-    pending = false;
     await waitFor(() => expect(server.queries).toHaveLength(2));
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    // Still pending after the re-read (another refresh is due): no further read.
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(server.queries).toHaveLength(2);
+    pending = false;
+  });
+
+  it('does not re-read for devices the refresh left to the worker', async () => {
+    const server = serve({
+      rows: () => [device(1, { state: 'not_managed', pendingRefresh: true })],
+      fleet: () => json(fleetBody({ pendingRefresh: 700 })),
+    });
+    const held = holdListReads();
+    render(<VendorUpdatesView />);
+    await waitFor(() => expect(fleetCalls(server)).toHaveLength(1));
+    expect(await screen.findByTestId('vendor-updates-pending-notice')).toHaveTextContent('700');
+    held.open();
+    await table();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.queries).toHaveLength(1);
+  });
+
+  it('re-reads at most once per refresh while the list keeps showing a pending device', async () => {
+    const trigger = deferred();
+    const server = serve({
+      rows: () => [device(1, { state: 'not_managed', pendingRefresh: true })],
+      fleet: () => trigger.promise,
+    });
+    render(<VendorUpdatesView />);
+    await table();
+    await act(async () => trigger.release(json(fleetBody())));
+    await waitFor(() => expect(server.queries).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.queries).toHaveLength(2);
+  });
+
+  it('ignores the answer for the organization the user has left', async () => {
+    const first = deferred();
+    const second = deferred();
+    let calls = 0;
+    const server = serve({
+      rows: () => [device(1, { state: 'not_managed', pendingRefresh: true })],
+      fleet: () => (++calls === 1 ? first.promise : second.promise),
+    });
+    render(<VendorUpdatesView />);
+    await table();
+    act(() => useOrgStore.setState({ currentOrgId: ORG_B, allOrgs: false } as never));
+    await waitFor(() => expect(fleetCalls(server)).toHaveLength(2));
+    const readsBefore = server.queries.length;
+    await act(async () => first.release(json(fleetBody({ counts: { ...COUNTS, overdue: 77 } }))));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.queries).toHaveLength(readsBefore);
+    expect(screen.queryByRole('button', { name: 'Overdue (77)' })).toBeNull();
+    await act(async () => second.release(json(fleetBody({ counts: { ...COUNTS, overdue: 9 } }))));
+    expect(await screen.findByRole('button', { name: 'Overdue (9)' })).toBeInTheDocument();
+  });
+
+  it('a caller the route needs an organization from is told so, and Refresh still re-reads the list', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const server = serve({ fleet: () => json({ error: 'orgId is required' }, 400) });
+    render(<VendorUpdatesView />);
+    await table();
+    expect(await screen.findByTestId('vendor-updates-pick-org')).toHaveTextContent('Select an organization');
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByTestId('vendor-updates-refresh'));
+    await waitFor(() => expect(server.queries).toHaveLength(2));
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('does not re-read a list that showed no pending device', async () => {
@@ -318,6 +397,25 @@ describe('VendorUpdatesView filters', () => {
     expect(window.location.hash).toMatch(/^#vendor-updates&/);
     expect(window.location.hash).not.toMatch(/(^|&)(state|lane)=/);
     expect(hashFilter()).toEqual(filter);
+  });
+
+  it('shows the counts only while the list is narrowed by its state chips alone', async () => {
+    window.history.replaceState(null, '', '/patches#vendor-updates&lane=hp');
+    serve();
+    render(<VendorUpdatesView />);
+    await table();
+    // The counts are the whole scope's: beside HP devices only, they would mislead.
+    expect(await screen.findByRole('button', { name: 'Overdue' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Overdue (3)' })).toBeNull();
+  });
+
+  it('keeps the counts beside a state chip', async () => {
+    serve();
+    render(<VendorUpdatesView />);
+    await table();
+    fireEvent.click(await screen.findByRole('button', { name: 'Failing (2)' }));
+    await waitFor(() => expect(hashFilter()).not.toBeNull());
+    expect(await screen.findByRole('button', { name: 'Overdue (3)' })).toBeInTheDocument();
   });
 
   it('adopts a link followed while the tab is open', async () => {

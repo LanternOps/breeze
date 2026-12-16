@@ -760,6 +760,7 @@
     "refresh": "Aktualisieren",
     "actions": {
       "view": "Hersteller-Updates anzeigen"
-    }
+    },
+    "pickOrganizationToRefresh": "Wählen Sie eine Organisation aus, um die Hersteller-Update-Richtlinie der Geräte mit „Wird ausgewertet“ zu ermitteln."
   }
 }

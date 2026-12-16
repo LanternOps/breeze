@@ -760,6 +760,7 @@
     "refresh": "Atualizar",
     "actions": {
       "view": "Ver atualizações do fabricante"
-    }
+    },
+    "pickOrganizationToRefresh": "Selecione uma organização para determinar a política de atualizações do fabricante dos dispositivos mostrados Em avaliação."
   }
 }

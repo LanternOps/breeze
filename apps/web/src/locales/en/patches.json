@@ -760,6 +760,7 @@
     "refresh": "Refresh",
     "actions": {
       "view": "View vendor updates"
-    }
+    },
+    "pickOrganizationToRefresh": "Select an organization to work out the vendor update policy of devices shown as Being evaluated."
   }
 }

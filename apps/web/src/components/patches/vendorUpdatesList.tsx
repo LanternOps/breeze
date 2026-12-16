@@ -25,7 +25,8 @@ import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
 import { OEM_VENDOR_NAMES } from '../devices/vendorUpdatesApi';
 import type { ListColumn } from '../shared/list/types';
-import { encodeListFilter } from '../shared/list/useListHashState';
+import { listClassFromHash } from '../devices/list/DeviceListView';
+import { encodeListFilter, parseListHash } from '../shared/list/useListHashState';
 import { PATCHES_TABS, VENDOR_UPDATES_LIST_HASH_PREFIX, parsePatchesHash } from './patchesHash';
 
 // Keys are namespace-qualified (`patches:`) so the key-usage guard resolves them;
@@ -153,12 +154,29 @@ export function vendorUpdatesFilterFields(t: T): FilterFieldDefinition[] {
 }
 
 /**
+ * Whether the fleet route's state counts describe what the list shows: they
+ * count every agent device of the scope per state, so they fit a list narrowed
+ * by its state quick filters alone, and no other filter, group or search.
+ */
+export function countsDescribeList(hash: string): boolean {
+  const opts = { hashPrefix: VENDOR_UPDATES_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS };
+  const { filter, groupIds, search } = parseListHash(hash, opts);
+  if (search.trim() !== '' || groupIds.length > 0) return false;
+  if (listClassFromHash(hash, VENDOR_UPDATES_LIST_HASH_PREFIX) !== 'agent') return false;
+  return (filter?.conditions ?? []).every(
+    (condition) => !('conditions' in condition) && condition.field === 'oemUpdate.state' && condition.operator === 'equals',
+  );
+}
+
+/**
  * The hash with a link's `state=` and `lane=` turned into the list's own
  * filter, or null when the hash names neither. The link's filter replaces one
  * the list had (and its page); every other key stays.
  */
 export function adoptVendorUpdatesLink(hash: string): string | null {
-  const { params } = parseHashGrammar(hash, PATCHES_TABS);
+  const { tab, params } = parseHashGrammar(hash, PATCHES_TABS);
+  // Only a link into this tab: a hash change towards another tab is that tab's.
+  if (tab !== 'vendor-updates') return null;
   if (params.state === undefined && params.lane === undefined) return null;
   const { vendorState, vendorLane } = parsePatchesHash(hash);
   const conditions = [

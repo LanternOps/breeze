@@ -20,6 +20,7 @@ import {
   VENDOR_UPDATES_INCLUDE,
   VENDOR_UPDATES_LIST_ID,
   adoptVendorUpdatesLink,
+  countsDescribeList,
   oemUpdateProjection,
   vendorUpdatesColumns,
   vendorUpdatesFilterFields,
@@ -91,6 +92,9 @@ export default function VendorUpdatesView() {
   const [fleet, setFleet] = useState<FleetCounts | null>(null);
   const [stillPending, setStillPending] = useState(0);
   const [triggerFailed, setTriggerFailed] = useState(false);
+  // The route needs one organization (a system caller with none picked): nothing computed.
+  const [needsOrg, setNeedsOrg] = useState(false);
+  const [countsApply, setCountsApply] = useState(true);
   const [refreshing, setRefreshing] = useState(true);
   const [listKey, setListKey] = useState(0);
   const triggerSeq = useRef(0);
@@ -109,14 +113,18 @@ export default function VendorUpdatesView() {
     cycle.current = { seenPending: false, done: false, leftToWorker: 0, reread: false };
     setRefreshing(true);
     setTriggerFailed(false);
+    setNeedsOrg(false);
     try {
       // The org scope is ambient: fetchWithAuth adds the switcher's organization.
       const response = await fetchWithAuth('/oem-updates/fleet?limit=1');
       if (seq !== triggerSeq.current) return;
       // A system caller with no organization picked: the route needs one; the list does not.
       if (response.status === 400) {
+        console.warn('[VendorUpdatesView] the refresh needs one organization (400)');
         setFleet(null);
         setStillPending(0);
+        setNeedsOrg(true);
+        if (force) reread();
         return;
       }
       if (!response.ok) throw new Error(`vendor updates refresh failed: ${response.status}`);
@@ -148,6 +156,8 @@ export default function VendorUpdatesView() {
   const seenRows = useRef(new Map<string, DeviceRow>());
   const handleRowsLoaded = useCallback((rows: DeviceRow[]) => {
     for (const row of rows) seenRows.current.set(row.rowId, row);
+    // The list has written its filter, search and class to the URL by the time a page arrives.
+    setCountsApply(countsDescribeList(window.location.hash));
     if (!rows.some((row) => oemUpdateProjection(row)?.pendingRefresh)) return;
     const current = cycle.current;
     current.seenPending = true;
@@ -179,7 +189,7 @@ export default function VendorUpdatesView() {
 
   const columns = useMemo(() => vendorUpdatesColumns(t), [t]);
   const filterFields = useMemo(() => vendorUpdatesFilterFields(t), [t]);
-  const counts = fleet && fleet.orgId === currentOrgId ? fleet.counts : null;
+  const counts = countsApply && fleet && fleet.orgId === currentOrgId ? fleet.counts : null;
   const quickFilters = useMemo(() => vendorUpdatesQuickFilters(t, counts), [t, counts]);
 
   return (
@@ -209,6 +219,11 @@ export default function VendorUpdatesView() {
           >
             {t('vendorUpdates.retry')}
           </button>
+        </div>
+      )}
+      {needsOrg && (
+        <div role="status" data-testid="vendor-updates-pick-org" className="rounded-md border bg-muted/40 px-4 py-2 text-sm text-muted-foreground">
+          {t('vendorUpdates.pickOrganizationToRefresh')}
         </div>
       )}
       {!triggerFailed && stillPending > 0 && (
