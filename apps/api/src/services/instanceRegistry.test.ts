@@ -18,6 +18,7 @@ import { agentCommandRelayQueueName, relayShardOwnerKey } from './agentCommandRe
 import {
   INSTANCE_INDEX_KEY,
   INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS,
+  PEER_VIEW_MAX_AGE_MS,
   UNSUPPORTED_TOPOLOGY_GRACE_MS,
   UNSUPPORTED_TOPOLOGY_METRIC,
   checkInstanceTopology,
@@ -25,6 +26,7 @@ import {
   instanceOwnerKey,
   listLiveInstances,
   parseInstanceRecord,
+  provenPeerInstances,
   readInstanceLiveness,
   readInstanceSlot,
   registerInstance,
@@ -196,4 +198,51 @@ describe('instanceRegistry', () => {
     redisMock.mget.mockReset();
   });
 
+  describe('provenPeerInstances: another process, on evidence only', () => {
+    const STEP = INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS;
+    const GRACE = UNSUPPORTED_TOPOLOGY_GRACE_MS;
+    let t0 = 0;
+    /** One check at `at` that finds this process and `ids` live. */
+    const check = async (at: number, ...ids: string[]) => {
+      const all = [INSTANCE_ID, ...ids].sort();
+      redisMock.smembers.mockResolvedValueOnce(all).mockResolvedValueOnce([]);
+      redisMock.mget.mockResolvedValueOnce(all.map(() => record('api')));
+      await checkInstanceTopology(at);
+    };
+    // Far enough after the previous test that nothing it saw still counts.
+    beforeEach(() => { t0 += 10_000_000; });
+
+    it('counts a process once its record has outlived what a dead one leaves behind, and never this one', async () => {
+      for (let at = 0; at < GRACE; at += STEP) {
+        await check(t0 + at, 'peer');
+        expect(provenPeerInstances(t0 + at)).toEqual([]);
+      }
+      // The clock alone proves nothing: the record must still be there at the grace.
+      expect(provenPeerInstances(t0 + GRACE)).toEqual([]);
+      await check(t0 + GRACE, 'peer', 'newcomer');
+      expect(provenPeerInstances(t0 + GRACE)).toEqual(['peer']);
+      await check(t0 + GRACE + STEP, 'newcomer');
+      expect(provenPeerInstances(t0 + GRACE + STEP)).toEqual([]);
+    });
+
+    it('forgets every process on a failed read, and when checks stop', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      for (let at = 0; at <= GRACE; at += STEP) await check(t0 + at, 'peer');
+      const last = t0 + GRACE;
+      expect(provenPeerInstances(last + PEER_VIEW_MAX_AGE_MS)).toEqual(['peer']);
+      expect(provenPeerInstances(last + PEER_VIEW_MAX_AGE_MS + 1)).toEqual([]);
+      // After such a gap it starts over: nobody watched in between.
+      await check(last + PEER_VIEW_MAX_AGE_MS + 1 + GRACE, 'peer');
+      expect(provenPeerInstances(last + PEER_VIEW_MAX_AGE_MS + 1 + GRACE)).toEqual([]);
+
+      t0 += 1_000_000;
+      for (let at = 0; at <= GRACE; at += STEP) await check(t0 + at, 'peer');
+      redisMock.smembers.mockRejectedValueOnce(new Error('down') as never);
+      await checkInstanceTopology(t0 + GRACE + STEP);
+      expect(provenPeerInstances(t0 + GRACE + STEP)).toEqual([]);
+      await check(t0 + GRACE + 2 * STEP, 'peer');
+      expect(provenPeerInstances(t0 + GRACE + 2 * STEP)).toEqual([]);
+      warn.mockRestore();
+    });
+  });
 });

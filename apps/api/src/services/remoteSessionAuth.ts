@@ -6,6 +6,7 @@ import {
   readTicketOwner,
   refuseOwnedTicket,
   refuseUnboundTicket,
+  unboundTicketsInDoubt,
   type RemoteTicketOwner,
   type TicketOwnerRefusal,
 } from './remoteTicketOwner';
@@ -393,6 +394,44 @@ export async function createLegacyViewerCompatibilityWsTicket(input: {
   return { ticket, expiresInSeconds: WS_TICKET_TTL_SECONDS };
 }
 
+/** What makes a stored ticket unusable for this caller, whoever redeems it; `null` when nothing does. */
+function ticketRecordRefusal(
+  record: RemoteWsTicketRecord,
+  caller: { ip: string; userAgent: string },
+): 'expired' | 'ip_mismatch' | 'ua_mismatch' | null {
+  if (isExpired(record.expiresAt)) return 'expired';
+
+  // IP binding — only enforced if (a) the env flag is on (default) AND
+  // (b) the stored record actually carries an IP. consumeWsTicket has already
+  // deleted the record, so a probe with corrected IP/UA after a mismatch hits
+  // "not_found".
+  if (shouldBindTicketIp() && record.ip && record.ip !== caller.ip) return 'ip_mismatch';
+
+  // UA binding — always enforced when the stored record carries a hash.
+  if (record.uaHash && record.uaHash !== hashUa(caller.userAgent)) return 'ua_mismatch';
+
+  return null;
+}
+
+/**
+ * Whether the ticket names no owner and must be refused because another API
+ * process is live (#13656 W3a1). Asked before the ticket is claimed, since
+ * nothing is wrong with the ticket itself: it stays in the store. Anything else
+ * answers false, a failed read included, and the claim decides.
+ */
+async function isRefusedUnspent(ticket: string, caller: { ip: string; userAgent: string }): Promise<boolean> {
+  let record: RemoteWsTicketRecord | null;
+  try {
+    const raw = await getRedis()?.get(`${REDIS_KEY_PREFIX_WS_TICKET}${ticket}`);
+    record = raw ? parseRemoteWsTicketRecord(JSON.parse(raw)) : null;
+  } catch (err) {
+    console.warn('[session-auth] Could not read a ticket before claiming it:', err instanceof Error ? err.message : err);
+    return false;
+  }
+  if (!record || record.version === 3 || ticketRecordRefusal(record, caller)) return false;
+  return (await refuseUnboundTicket()) !== null;
+}
+
 /**
  * One-time consumption of a WS ticket. On any caller-binding mismatch the
  * ticket is deleted (so an attacker cannot probe through different
@@ -416,6 +455,9 @@ export async function consumeWsTicket(
   let record: RemoteWsTicketRecord | null = null;
 
   if (shouldUseRedis()) {
+    if (unboundTicketsInDoubt() && await isRefusedUnspent(ticket, caller)) {
+      return { ok: false, reason: 'not_sole_instance' };
+    }
     try {
       const rawRecord = await redisConsumeJson<unknown>(`${REDIS_KEY_PREFIX_WS_TICKET}${ticket}`);
       record = parseRemoteWsTicketRecord(rawRecord);
@@ -438,26 +480,12 @@ export async function consumeWsTicket(
     return { ok: false, reason: 'not_found' };
   }
 
-  if (isExpired(record.expiresAt)) {
-    return { ok: false, reason: 'expired' };
-  }
+  const unusable = ticketRecordRefusal(record, caller);
+  if (unusable) return { ok: false, reason: unusable };
 
-  // IP binding — only enforced if (a) the env flag is on (default) AND
-  // (b) the stored record actually carries an IP. The record is already
-  // gone (atomic DEL above), so a probe with corrected IP/UA after a
-  // mismatch hits "not_found".
-  if (shouldBindTicketIp() && record.ip && record.ip !== caller.ip) {
-    return { ok: false, reason: 'ip_mismatch' };
-  }
-
-  // UA binding — always enforced when the stored record carries a hash.
-  if (record.uaHash && record.uaHash !== hashUa(caller.userAgent)) {
-    return { ok: false, reason: 'ua_mismatch' };
-  }
-
-  // Only the process that holds the agent's socket may go on (#13656 W3a1).
-  // Last, so the refusals above keep their reasons. The ticket is already
-  // deleted: a refused one cannot be replayed on its owner.
+  // Only the process that holds the agent's socket may redeem a ticket that
+  // names one (#13656 W3a1). Last, so the refusals above keep their reasons.
+  // The ticket is already deleted: a refused one cannot be replayed on its owner.
   const owner: RemoteTicketOwner | null = record.version === 3
     ? {
         instanceId: record.ownerInstanceId,
@@ -466,11 +494,7 @@ export async function consumeWsTicket(
         slot: record.slot,
       }
     : null;
-  // An unbound ticket from this process's own memory needs no registry: no
-  // other process could have minted it or can redeem it.
-  const refusal = owner
-    ? await refuseOwnedTicket(owner)
-    : shouldUseRedis() ? await refuseUnboundTicket() : null;
+  const refusal = owner ? await refuseOwnedTicket(owner) : null;
   if (refusal) return { ok: false, reason: refusal };
 
   const base = {

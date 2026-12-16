@@ -908,7 +908,9 @@ export function breezeInstanceSlot(): string | null {
 /**
  * Whether viewer tickets are minted as V3, bound to the agent socket's owner
  * (#13656 W3a1). Every process reads V3 whatever this says; it may be on only
- * once no process of a release without the V3 reader is left.
+ * once no process of a release without the V3 reader is left. On, it also makes
+ * this process refuse tickets that name no owner while another API process is
+ * proven live (services/remoteTicketOwner.ts); off, those are redeemed as always.
  */
 export function remoteTicketV3Enabled(): boolean {
   return envFlag('BREEZE_REMOTE_TICKET_V3', false);

@@ -203,7 +203,7 @@ export async function consumeRemoteWsUpgradeTicket(input: {
     return { ok: false, status: 503, reason: 'authorization_unavailable' };
   }
   if (!consumed.ok) {
-    if (consumed.reason === 'registry_unavailable') {
+    if (consumed.reason === 'owner_unavailable') {
       return { ok: false, status: 503, reason: 'authorization_unavailable' };
     }
     return { ok: false, status: 401, reason: 'ticket_invalid' };

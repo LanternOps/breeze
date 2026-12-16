@@ -308,14 +308,14 @@ describe('V3 tickets (#13656 W3a1)', () => {
     }
   });
 
-  it('answers 503, not 401, when the registry could not be read: nothing is known to be wrong with the ticket', async () => {
+  it('answers 503, not 401, when the owner cannot prove itself yet: nothing is known to be wrong with the ticket', async () => {
     const intake = async (reason: string) => {
       mocks.consumeWsTicket.mockResolvedValueOnce({ ok: false, reason });
       return consumeRemoteWsUpgradeTicket({
         sessionId: SESSION_ID, expectedType: 'terminal', ticket: 'x', mode: 'pre_upgrade', caller: { ip: '', userAgent: '' },
       });
     };
-    expect(await intake('registry_unavailable')).toEqual({ ok: false, status: 503, reason: 'authorization_unavailable' });
+    expect(await intake('owner_unavailable')).toEqual({ ok: false, status: 503, reason: 'authorization_unavailable' });
     for (const reason of ['owner_mismatch', 'generation_mismatch', 'not_sole_instance']) {
       expect(await intake(reason)).toEqual({ ok: false, status: 401, reason: 'ticket_invalid' });
     }

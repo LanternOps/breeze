@@ -15,6 +15,11 @@ const PROCESSES = [
   { name: 'api-1', owner: API_1, other: API_2 },
   { name: 'api-2', owner: API_2, other: API_1 },
 ];
+/**
+ * How long a process must have watched the other one before it refuses a ticket
+ * that names no owner: UNSUPPORTED_TOPOLOGY_GRACE_MS, one check and a margin.
+ */
+const PEER_PROVEN_AFTER_MS = 55_000;
 const terminalPath = (sessionId: string, ticket: string) => `/api/v1/remote/sessions/${sessionId}/ws?ticket=${ticket}`;
 
 /** The HTTP status that answers a WebSocket upgrade which must be refused (the body never reaches the wire). */
@@ -40,7 +45,7 @@ function refusedUpgrade(base: string, path: string): Promise<number> {
   });
 }
 
-/** Every refusal answers 401; the process counts why. */
+/** The refusals here answer 401; the process counts why. */
 const refusals = (base: string, reason: string) =>
   metric(base, `breeze_remote_ticket_owner_refusals_total{reason="${reason}"}`);
 
@@ -64,6 +69,7 @@ describe('viewer tickets on two real API processes', () => {
   let redis: Redis;
   let admin: Admin;
   let key: string;
+  let bothReadyAt = 0;
   const agents: SimAgent[] = [];
   const viewers: WebSocket[] = [];
   const sessions: string[] = [];
@@ -92,6 +98,7 @@ describe('viewer tickets on two real API processes', () => {
       // The smoke file may just have restarted api-2.
       await eventually(`${base}/ready`, 120_000, async () => (await isReady(base)) || undefined);
     }
+    bothReadyAt = Date.now();
     admin = await Admin.login(API_1);
     key = await admin.enrollmentKey(API_1);
   });
@@ -148,7 +155,8 @@ describe('viewer tickets on two real API processes', () => {
     viewers.push(await openViewer(API_1, terminalPath(sessionId, (await mint(API_1)).ticket)));
   });
 
-  it('a V2 ticket from a process of an older release is refused while two processes are live, even by the owner', async () => {
+  it('a V2 ticket from a process of an older release is refused while two processes are live, even by the owner, and not spent', async () => {
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, bothReadyAt + PEER_PROVEN_AFTER_MS - Date.now())));
     const { sessionId, mint } = await terminalOn(API_2);
     const { ticket } = await mint(API_2);
     const ticketKey = `remote:ws_ticket:${ticket}`;
@@ -158,6 +166,7 @@ describe('viewer tickets on two real API processes', () => {
     const before = await refusals(API_2, 'not_sole_instance');
     expect(await refusedUpgrade(API_2, terminalPath(sessionId, ticket))).toBe(401);
     expect(await refusals(API_2, 'not_sole_instance')).toBe(before + 1);
+    expect(await redis.exists(ticketKey), 'nothing is wrong with the ticket itself').toBe(1);
     viewers.push(await openViewer(API_2, terminalPath(sessionId, (await mint(API_2)).ticket)));
-  });
+  }, 120_000);
 });

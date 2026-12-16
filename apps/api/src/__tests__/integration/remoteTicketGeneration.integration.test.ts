@@ -192,43 +192,166 @@ describe('one process, switch off: every ticket path is what it was', () => {
   });
 });
 
-describe('unbound tickets and the live-instance registry', () => {
-  runDb('a V2 ticket is accepted only while this process is the only live API instance in the registry', async () => {
-    await boot(A);
-    const device = await deviceFixture();
-    await connect(A, device);
-    const alone = await mint(A, device.agentId);
-    expect(await consume(A, alone.ticket)).toMatchObject({ ok: true, version: 2 });
+/** A process of the previous release, live in Redis: a bare-token owner key, found only through its relay queue. */
+async function oldProcess() {
+  const id = randomUUID();
+  await getTestRedis().sadd('agent-relay-queues', `agent-command-relay-${id}`);
+  await getTestRedis().set(`agent-relay-shard:${id}`, 'bare-token', 'PX', 30_000);
+  return id;
+}
+/** A V1 compatibility ticket: what a viewer without MFA assurance still gets. */
+const mintV1 = (instance: Instance) => as(instance, () => instance.auth.createLegacyViewerCompatibilityWsTicket({
+  mode: 'post_upgrade', sessionId: 'session-1', sessionType: 'desktop', userId: 'user-1', ...CALLER,
+}));
+const UNBOUND: Array<[string, (instance: Instance) => Promise<{ ticket: string }>]> = [
+  ['V2 terminal', (instance) => mint(instance, 'agent-1', 'terminal')],
+  ['V2 tunnel-http', (instance) => mint(instance, 'agent-1', 'tunnel-http')],
+  ['V1 desktop', mintV1],
+];
+/** The Redis commands `act` sends through the client of `instance`. */
+async function commandsOf<T>(instance: Instance, act: () => Promise<T>): Promise<{ result: T; commands: string[] }> {
+  const spy = vi.spyOn(instance.redis.getRedis()!, 'sendCommand');
+  try {
+    const result = await act();
+    return { result, commands: spy.mock.calls.map(([command]) => command.name) };
+  } finally {
+    spy.mockRestore();
+  }
+}
+/** Run the registry's own 10 s checks over the grace that ends now, as a process up that long has. */
+async function watchRegistry(instance: Instance, forMs = instance.registry.UNSUPPORTED_TOPOLOGY_GRACE_MS) {
+  const now = Date.now();
+  for (let ago = forMs; ago >= 0; ago -= instance.registry.INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS) {
+    await instance.registry.checkInstanceTopology(now - ago);
+  }
+}
 
-    const minted = await mint(A, device.agentId);
-    await boot(B);
-    // Even on the process that holds the agent's socket.
-    expect(await consume(A, minted.ticket)).toEqual({ ok: false, reason: 'not_sole_instance' });
-    expect(await consume(A, minted.ticket), 'burned by the refusal').toEqual({ ok: false, reason: 'not_found' });
+describe('switch off: redemption does not depend on the instance registry', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
 
-    // B's key lapses (30 s after it dies): A is alone again.
-    const again = await mint(A, device.agentId);
-    await getTestRedis().del(`agent-relay-shard:${B.id}`);
-    expect(await consume(A, again.ticket)).toMatchObject({ ok: true, version: 2 });
-  });
-
-  runDb('a process of the previous release, known only by its relay queue, also counts as live', async () => {
-    await boot(A);
-    const old = randomUUID();
-    await getTestRedis().sadd('agent-relay-queues', `agent-command-relay-${old}`);
-    await getTestRedis().set(`agent-relay-shard:${old}`, 'bare-token', 'PX', 30_000);
-    const { ticket } = await mint(A, 'agent-1');
-    expect(await consume(A, ticket)).toEqual({ ok: false, reason: 'not_sole_instance' });
-    await getTestRedis().del(`agent-relay-shard:${old}`);
-  });
-
-  runDb('a V1 compatibility ticket names no owner either, so it is refused as a V2 one is', async () => {
-    await boot(A);
-    await boot(B);
-    const { ticket } = await A.auth.createLegacyViewerCompatibilityWsTicket({
-      mode: 'post_upgrade', sessionId: 'session-1', sessionType: 'desktop', userId: 'user-1', ...CALLER,
+  describe.each(UNBOUND)('%s', (_name, mintUnbound) => {
+    runDb('a registry that answers with an error', async () => {
+      await boot(A);
+      const { ticket } = await mintUnbound(A);
+      await getTestRedis().del('api-instances');
+      await getTestRedis().set('api-instances', 'not a set'); // WRONGTYPE for every listing
+      await expect(A.registry.listLiveInstances()).rejects.toThrow(/WRONGTYPE/);
+      expect(await consume(A, ticket)).toMatchObject({ ok: true });
     });
+
+    runDb('a registry that never answers', async () => {
+      await boot(A);
+      const { ticket } = await mintUnbound(A);
+      vi.spyOn(A.redis.getRedis()!, 'smembers').mockReturnValue(new Promise(() => {}) as never);
+      expect(await consume(A, ticket)).toMatchObject({ ok: true });
+    });
+
+    runDb('the entry a dead process left behind', async () => {
+      const dead = await oldProcess();
+      await getTestRedis().sadd('api-instances', dead);
+      await boot(A);
+      await A.registry.checkInstanceTopology();
+      const { ticket } = await mintUnbound(A);
+      expect(await consume(A, ticket)).toMatchObject({ ok: true });
+      expect(await getTestRedis().exists(`agent-relay-shard:${dead}`), 'still listed at that moment').toBe(1);
+    });
+
+    runDb('an old process that drains, and refreshes its entry for longer than the grace, while the new one serves', async () => {
+      const token = B.registry.encodeInstanceRecord(randomUUID());
+      expect(await B.shard.acquireRelayShard(B.id, token)).toBe('acquired');
+      await boot(A);
+      await watchRegistry(A);
+      expect(await B.shard.refreshRelayShard(B.id, token)).toBe('refreshed');
+      const { ticket } = await mintUnbound(A);
+      expect(await consume(A, ticket)).toMatchObject({ ok: true });
+    });
+  });
+
+  runDb('costs the one command it always did, to mint and to redeem, alone or beside another process', async () => {
+    await boot(A);
+    for (const beside of [false, true]) {
+      if (beside) {
+        await boot(B);
+        await watchRegistry(A);
+      }
+      for (const [, mintUnbound] of UNBOUND) {
+        const minted = await commandsOf(A, () => mintUnbound(A));
+        expect(minted.commands).toEqual(['setex']);
+        const redeemed = await commandsOf(A, () => consume(A, minted.result.ticket));
+        expect(redeemed.result).toMatchObject({ ok: true });
+        expect(redeemed.commands).toEqual(['eval']);
+      }
+    }
+  });
+});
+
+describe('switch on: a ticket that names no owner', () => {
+  beforeEach(() => { process.env.BREEZE_REMOTE_TICKET_V3 = 'true'; });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  runDb.each(UNBOUND)('%s: redeemed on the one live process, with the one command it always cost', async (_name, mintUnbound) => {
+    await boot(A);
+    await watchRegistry(A);
+    const { ticket } = await mintUnbound(A);
+    const { result, commands } = await commandsOf(A, () => consume(A, ticket));
+    expect(result).toMatchObject({ ok: true });
+    expect(commands).toEqual(['eval']);
+  });
+
+  runDb.each(UNBOUND)('%s: refused while another process is proven live, and not spent by that', async (_name, mintUnbound) => {
+    await boot(A);
+    await boot(B);
+    await watchRegistry(A);
+    const { ticket } = await mintUnbound(A);
     expect(await consume(A, ticket)).toEqual({ ok: false, reason: 'not_sole_instance' });
+    expect(await getTestRedis().exists(ticketKey(ticket))).toBe(1);
+
+    // B goes: its record is gone before A's next registry check.
+    await getTestRedis().del(`agent-relay-shard:${B.id}`);
+    expect(await consume(A, ticket)).toMatchObject({ ok: true });
+    expect(await consume(A, ticket)).toEqual({ ok: false, reason: 'not_found' });
+  });
+
+  runDb('another process counts only once its record has outlived what a dead one leaves behind', async () => {
+    await oldProcess();
+    await boot(A);
+    const { registry } = A;
+    await watchRegistry(A, registry.UNSUPPORTED_TOPOLOGY_GRACE_MS - registry.INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS);
+    expect(await consume(A, (await mint(A, 'agent-1')).ticket)).toMatchObject({ ok: true, version: 2 });
+    await registry.checkInstanceTopology(Date.now() + registry.INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS); // the next check
+    expect(await consume(A, (await mint(A, 'agent-1')).ticket)).toEqual({ ok: false, reason: 'not_sole_instance' });
+  });
+
+  runDb('a registry error or silence is no evidence of another process: redeemed', async () => {
+    await boot(A);
+    await boot(B);
+    await watchRegistry(A);
+    const client = A.redis.getRedis()!;
+
+    // The read that would confirm the other process fails, or never answers.
+    vi.spyOn(client, 'exists').mockRejectedValueOnce(new Error('redis down'));
+    expect(await consume(A, (await mint(A, 'agent-1')).ticket)).toMatchObject({ ok: true });
+    vi.spyOn(client, 'exists').mockReturnValueOnce(new Promise(() => {}) as never);
+    expect(await consume(A, (await mint(A, 'agent-1')).ticket)).toMatchObject({ ok: true });
+    expect(await consume(A, (await mint(A, 'agent-1')).ticket), 'answers again').toEqual({ ok: false, reason: 'not_sole_instance' });
+
+    // The registry itself can no longer be listed.
+    await getTestRedis().del('api-instances');
+    await getTestRedis().set('api-instances', 'not a set');
+    expect(await A.registry.checkInstanceTopology()).toBe('unknown');
+    expect(await consume(A, (await mint(A, 'agent-1')).ticket)).toMatchObject({ ok: true });
+  });
+
+  runDb.each([
+    ['ip_mismatch', { ...CALLER, ip: '203.0.113.8' }],
+    ['ua_mismatch', { ...CALLER, userAgent: 'other/1.0' }],
+  ])('a caller that does not match still spends it, beside another process too: %s', async (reason, caller) => {
+    await boot(A);
+    await boot(B);
+    await watchRegistry(A);
+    const { ticket } = await mint(A, 'agent-1');
+    expect(await as(A, () => A.auth.consumeWsTicket(ticket, caller))).toEqual({ ok: false, reason });
+    expect(await getTestRedis().exists(ticketKey(ticket))).toBe(0);
   });
 });
 
@@ -306,7 +429,8 @@ describe('V3 tickets', () => {
     // The socket here has no epoch yet (its first lease write has not answered).
     const epoch = socket.epoch;
     socket.epoch = null;
-    expect(await consume(A, await storeV3({ ...named, ownerEpoch: epoch }))).toEqual({ ok: false, reason: 'generation_mismatch' });
+    expect(await consume(A, await storeV3({ ...named, ownerEpoch: epoch })), 'this is the owner, but it cannot prove that yet')
+      .toEqual({ ok: false, reason: 'owner_unavailable' });
     expect(await consume(A, await storeV3({ ...named, ownerEpoch: null })), 'not a V3 record').toEqual({ ok: false, reason: 'not_found' });
   });
 
@@ -355,10 +479,11 @@ describe('V3 tickets', () => {
       expect(await consume(A, alone.ticket), 'one process: as before').toMatchObject({ ok: true, version: 2 });
     }
     await boot(B);
+    await watchRegistry(A);
     expect(await consume(A, (await mint(A, device.agentId)).ticket)).toEqual({ ok: false, reason: 'not_sole_instance' });
   });
 
-  runDb('the upgrade intake passes the owner on, and answers every refusal 401', async () => {
+  runDb('the upgrade intake passes the owner on, answers a wrong owner 401 and an owner that cannot prove itself 503', async () => {
     await boot(A);
     await boot(B);
     const device = await deviceFixture();
@@ -377,48 +502,60 @@ describe('V3 tickets', () => {
       },
     });
     expect(await intake(B)).toEqual({ ok: false, status: 401, reason: 'ticket_invalid' });
+    socket.epoch = null;
+    expect(await intake(A)).toEqual({ ok: false, status: 503, reason: 'authorization_unavailable' });
   });
 });
 
+/**
+ * Two processes at once, one of them of the previous release: what each ticket
+ * gets, and whether it was spent. The previous release is imitated: it stores
+ * V2 records, and consumes with GET+DEL first, then accepts versions 0 to 2
+ * wherever it runs. `new` is A, which holds the agent's socket.
+ */
 describe('a rolling deploy', () => {
-  /** The previous release's consumer: GET+DEL first, then versions 0 to 2 only. */
-  async function oldProcessConsume(ticket: string): Promise<{ ok: boolean }> {
+  async function oldMint(): Promise<string> {
+    const ticket = `old-${randomUUID()}`;
+    await getTestRedis().setex(ticketKey(ticket), 60, JSON.stringify({
+      version: 2, jti: randomUUID(), sessionId: 's', sessionType: 'terminal', userId: 'user-1', mfaSatisfied: true,
+      expiresAt: Date.now() + 60_000, ip: CALLER.ip, uaHash: createHash('sha256').update(CALLER.userAgent).digest('hex').slice(0, 16),
+    }));
+    return ticket;
+  }
+  async function oldConsume(ticket: string): Promise<{ ok: boolean; reason?: string }> {
     const raw = await getTestRedis().getdel(ticketKey(ticket));
     const record = raw ? JSON.parse(raw) as { version?: number } : null;
-    return { ok: record !== null && [undefined, 1, 2].includes(record.version) };
+    return record !== null && [undefined, 1, 2].includes(record.version) ? { ok: true } : { ok: false, reason: 'not_found' };
   }
+  const redeemed = { ok: true, spent: true };
 
-  runDb('a mixed old/new pair re-mints and connects within one retry', async () => {
+  // `seen`: how long the redeeming process has seen the other one live.
+  runDb.each([
+    { v3: false, seen: 'long', mintedBy: 'old', redeemedBy: 'new', expected: redeemed },
+    { v3: false, seen: 'long', mintedBy: 'new', redeemedBy: 'old', expected: redeemed },
+    { v3: false, seen: 'long', mintedBy: 'new', redeemedBy: 'new', expected: redeemed },
+    { v3: false, seen: 'long', mintedBy: 'new', redeemedBy: 'the other new', expected: redeemed },
+    { v3: true, seen: 'just now', mintedBy: 'old', redeemedBy: 'new', expected: redeemed },
+    { v3: true, seen: 'long', mintedBy: 'old', redeemedBy: 'new', expected: { ok: false, reason: 'not_sole_instance', spent: false } },
+    { v3: true, seen: 'long', mintedBy: 'new', redeemedBy: 'old', expected: { ok: false, reason: 'not_found', spent: true } },
+    { v3: true, seen: 'long', mintedBy: 'new', redeemedBy: 'new', expected: redeemed },
+    { v3: true, seen: 'long', mintedBy: 'new', redeemedBy: 'the other new', expected: { ok: false, reason: 'owner_mismatch', spent: true } },
+  ])('switch $v3, other process seen $seen: minted by $mintedBy, redeemed by $redeemedBy', async ({ v3, seen, mintedBy, redeemedBy, expected }) => {
+    process.env.BREEZE_REMOTE_TICKET_V3 = String(v3);
     await boot(A);
-    await boot(B);
+    if (redeemedBy === 'the other new') await boot(B);
+    else await oldProcess();
+    const redeemer = redeemedBy === 'the other new' ? B : A;
+    await watchRegistry(redeemer, seen === 'long' ? undefined : 0);
     const device = await deviceFixture();
     await connect(A, device);
-    /** The viewer: mint, redeem, and on a refusal do both once more. */
-    async function viewer(steps: Array<{ mintV3: boolean; redeem: (ticket: string) => Promise<{ ok: boolean }> }>) {
-      const outcomes: boolean[] = [];
-      for (const { mintV3, redeem } of steps) {
-        process.env.BREEZE_REMOTE_TICKET_V3 = String(mintV3);
-        outcomes.push((await redeem((await mint(B, device.agentId)).ticket)).ok);
-        if (outcomes.at(-1)) break;
-      }
-      return outcomes;
-    }
-    const onOwner = (ticket: string) => consume(A, ticket);
 
-    // The old process mints V2; the new owner refuses it; the second mint is served by a new process.
-    expect(await viewer([{ mintV3: false, redeem: onOwner }, { mintV3: true, redeem: onOwner }])).toEqual([false, true]);
-    // A new process mints V3; an old one consumes and refuses it; the second try reaches the new owner.
-    expect(await viewer([{ mintV3: true, redeem: oldProcessConsume }, { mintV3: true, redeem: onOwner }])).toEqual([false, true]);
-  });
-
-  runDb('a V3 ticket presented to an old process is consumed, so it cannot be replayed on the owner', async () => {
-    process.env.BREEZE_REMOTE_TICKET_V3 = 'true';
-    await boot(A);
-    const device = await deviceFixture();
-    await connect(A, device);
-    const { ticket } = await mint(A, device.agentId);
-    expect((await stored(ticket)).version).toBe(3);
-    expect(await oldProcessConsume(ticket)).toEqual({ ok: false });
-    expect(await consume(A, ticket)).toEqual({ ok: false, reason: 'not_found' });
+    const ticket = mintedBy === 'old' ? await oldMint() : (await mint(A, device.agentId)).ticket;
+    const outcome = redeemedBy === 'old' ? await oldConsume(ticket) : await consume(redeemer, ticket);
+    expect({
+      ok: outcome.ok,
+      ...('reason' in outcome ? { reason: outcome.reason } : {}),
+      spent: await getTestRedis().exists(ticketKey(ticket)) === 0,
+    }).toEqual(expected);
   });
 });

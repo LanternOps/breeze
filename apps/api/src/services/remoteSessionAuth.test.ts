@@ -346,9 +346,6 @@ describe('Wave 4 ticket version and assurance compatibility', () => {
         values.delete(key);
         return value;
       }),
-      // The live-instance registry: this process alone, not registered yet.
-      smembers: vi.fn(async () => []),
-      mget: vi.fn(async () => []),
     };
   }
 

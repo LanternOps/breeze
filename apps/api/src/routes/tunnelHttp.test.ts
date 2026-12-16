@@ -277,6 +277,16 @@ describe('tunnelHttp auth: ticket + cookie', () => {
     expect(res.status).toBe(401);
   });
 
+  it('returns 503, never 401, when the owner of the ticket cannot prove itself yet; a wrong owner stays 401', async () => {
+    const app = makeApp();
+    for (const [reason, status] of [
+      ['owner_unavailable', 503], ['owner_mismatch', 401], ['generation_mismatch', 401], ['not_sole_instance', 401],
+    ] as const) {
+      consumeWsTicketMock.mockResolvedValueOnce({ ok: false, reason });
+      expect((await app.request(`${BASE}/?__bzt=t`)).status, reason).toBe(status);
+    }
+  });
+
   it('returns 401 when ticket sessionType is not tunnel-http', async () => {
     consumeWsTicketMock.mockResolvedValueOnce({
       ok: true,

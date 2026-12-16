@@ -9,26 +9,31 @@
  * ticket first, a refused one is gone: the viewer mints another, which names
  * the current owner.
  *
- * Older ticket versions name no owner, so they are redeemed only while this
- * process is the only live API instance in the registry (instanceRegistry.ts).
+ * Older ticket versions name no owner. With BREEZE_REMOTE_TICKET_V3 off they
+ * are redeemed as they always were, and nothing here is asked. With it on they
+ * are refused while another API process is proven live (instanceRegistry.ts),
+ * before the ticket is spent.
  *
- * Every doubt refuses. At mint, a lease that cannot name a generation (none,
- * no epoch because an older process wrote it, or no answer) yields a V2 ticket,
- * and that rule decides. At redemption, an unreadable registry, or a local
- * socket without an epoch yet, refuses.
+ * Doubt counts for an unbound ticket and against a bound one. An unbound one is
+ * refused only on evidence of another process: not on a registry that fails or
+ * stays silent, nor on a record a dead process may have left. A V3 ticket that
+ * names this process is refused while the local socket has no epoch yet.
+ *
+ * At mint, a lease that cannot name a generation (none, no epoch because an
+ * older process wrote it, or no answer) yields a V2 ticket.
  *
  * `slot` is the owner's stable name (BREEZE_INSTANCE_SLOT). It only says where
  * to send the viewer. It is never compared here: a restarted process keeps its
  * slot and holds none of its predecessor's sockets.
  */
 import { Counter } from 'prom-client';
-import { breezeInstanceSlot } from '../config/env';
+import { breezeInstanceSlot, remoteTicketV3Enabled } from '../config/env';
 import { readAgentPresenceLease } from './agentPresence';
 import { INSTANCE_ID } from './instanceIdentity';
-import { listLiveInstances, readInstanceSlot } from './instanceRegistry';
+import { anyInstanceLive, provenPeerInstances, readInstanceSlot } from './instanceRegistry';
 import { metricsRegistry } from './metricsRegistry';
 
-/** Longest wait for the registry or a lease while a viewer connects. */
+/** Longest wait for the registry or a lease while a viewer connects or a ticket is minted. */
 export const TICKET_OWNER_READ_TIMEOUT_MS = 2_000;
 
 export interface RemoteTicketOwner {
@@ -41,12 +46,14 @@ export interface RemoteTicketOwner {
 
 /**
  * `owner_mismatch`: the ticket names another process. `generation_mismatch`:
- * it names this one, which no longer (or not yet provably) holds that socket.
- * `not_sole_instance`: it names no owner and another API process is live.
- * `registry_unavailable`: it names no owner and the registry did not answer.
+ * it names this one, which does not hold that socket. `not_sole_instance`: it
+ * names no owner and another API process is live.
+ * `owner_unavailable`: it names a socket held here whose epoch is not known,
+ * because no lease write has been answered yet. Nothing is wrong with the
+ * ticket or its bearer, so every transport answers 503 and never 401.
  */
 export type TicketOwnerRefusal =
-  | 'owner_mismatch' | 'generation_mismatch' | 'not_sole_instance' | 'registry_unavailable';
+  | 'owner_mismatch' | 'generation_mismatch' | 'not_sole_instance' | 'owner_unavailable';
 
 export const TICKET_REFUSALS_METRIC = 'breeze_remote_ticket_owner_refusals_total';
 export const TICKET_DEGRADED_MINTS_METRIC = 'breeze_remote_ticket_degraded_mints_total';
@@ -62,7 +69,7 @@ const refusalsTotal: Counter<'reason'> =
     labelNames: ['reason'],
     registers: [metricsRegistry],
   });
-for (const reason of ['owner_mismatch', 'generation_mismatch', 'not_sole_instance', 'registry_unavailable'] as const) {
+for (const reason of ['owner_mismatch', 'generation_mismatch', 'not_sole_instance', 'owner_unavailable'] as const) {
   refusalsTotal.inc({ reason }, 0);
 }
 
@@ -142,23 +149,38 @@ async function ownerSlot(instanceId: string): Promise<string | null> {
 export async function refuseOwnedTicket(owner: RemoteTicketOwner): Promise<TicketOwnerRefusal | null> {
   if (owner.instanceId !== INSTANCE_ID) return recordTicketRefusal('owner_mismatch');
   // Loaded here because agentWs.ts imports the routes that redeem tickets.
-  const { holdsTicketSocket } = await import('../routes/remoteTicketSocket');
-  return holdsTicketSocket(owner) ? null : recordTicketRefusal('generation_mismatch');
+  const { ticketSocketRefusal } = await import('../routes/remoteTicketSocket');
+  const refusal = ticketSocketRefusal(owner);
+  return refusal && recordTicketRefusal(refusal);
 }
 
-/** Why this process must not redeem a ticket that names no owner, or `null`. */
-export async function refuseUnboundTicket(): Promise<TicketOwnerRefusal | null> {
-  let live: Awaited<ReturnType<typeof listLiveInstances>>;
+/**
+ * Whether a ticket that names no owner may have to be refused: the switch is on
+ * and another API process has been seen running. No Redis call, so redemption
+ * costs nothing extra with the switch off, or on one process.
+ */
+export function unboundTicketsInDoubt(): boolean {
+  return remoteTicketV3Enabled() && provenPeerInstances().length > 0;
+}
+
+/**
+ * Why this process must not redeem a ticket that names no owner, or `null`.
+ * Confirms that a process seen running still has its record; no answer means
+ * there is no evidence, and the ticket is redeemed.
+ */
+export async function refuseUnboundTicket(): Promise<'not_sole_instance' | null> {
+  if (!unboundTicketsInDoubt()) return null;
+  let live: boolean;
   try {
-    live = await withinDeadline(listLiveInstances());
+    live = await withinDeadline(anyInstanceLive(provenPeerInstances()));
   } catch (err) {
-    noteFailure('reading the instance registry at redemption', err);
-    return recordTicketRefusal('registry_unavailable');
+    noteFailure('confirming another live API process at redemption', err);
+    return null;
   }
-  failing.delete('reading the instance registry at redemption');
-  // This process need not be listed: it is alive, and its own key may not be
-  // written yet or may have lapsed.
-  return live.some((instance) => instance.instanceId !== INSTANCE_ID) ? recordTicketRefusal('not_sole_instance') : null;
+  failing.delete('confirming another live API process at redemption');
+  if (!live) return null;
+  recordTicketRefusal('not_sole_instance');
+  return 'not_sole_instance';
 }
 
 /** Count a refusal. Also called by the session routes, whose later check can refuse too. */

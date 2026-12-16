@@ -183,6 +183,17 @@ describe('/__bz/enter', () => {
     expect(metricMock).toHaveBeenCalledWith('host', 'auth_failed');
   });
 
+  it('answers 503, never 401, when the owner of the ticket cannot prove itself yet; a wrong owner stays 401', async () => {
+    consumeWsTicketMock.mockResolvedValueOnce({ ok: false, reason: 'owner_unavailable' });
+    expect((await req('/__bz/enter?t=TKT')).status).toBe(503);
+    expect(metricMock).toHaveBeenCalledWith('host', 'owner_unavailable');
+    expect(metricMock).not.toHaveBeenCalledWith('host', 'auth_failed');
+    for (const reason of ['owner_mismatch', 'generation_mismatch', 'not_sole_instance']) {
+      consumeWsTicketMock.mockResolvedValueOnce({ ok: false, reason });
+      expect((await req('/__bz/enter?t=TKT')).status, reason).toBe(401);
+    }
+  });
+
   it('does not reopen a closed session (exchange after or racing Close)', async () => {
     joinRow = row('disconnected');
     ticketOk();

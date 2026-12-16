@@ -30,7 +30,7 @@ vi.mock('../services/desktopSessionFinalization', async (importOriginal) => ({
 }));
 
 import { createDesktopWsRoutes } from './desktopWs';
-import { holdsTicketSocket } from './remoteTicketSocket';
+import { holdsTicketSocket, ticketSocketRefusal } from './remoteTicketSocket';
 import { createTerminalWsRoutes } from './terminalWs';
 import { createTunnelWsRoutes } from './tunnelWs';
 
@@ -38,14 +38,15 @@ const OWNER = { instanceId: 'instance-1', connectionToken: 'token-1', epoch: 100
 
 describe('holdsTicketSocket', () => {
   it.each([
-    ['the named socket', { agentId: 'agent-1', epoch: 100 }, true],
-    ['no such socket here', null, false],
-    ['the socket under another epoch', { agentId: 'agent-1', epoch: 101 }, false],
-    ['a socket whose epoch is not known yet', { agentId: 'agent-1', epoch: null }, false],
-    ["another agent's socket", { agentId: 'agent-2', epoch: 100 }, false],
-  ])('%s', (_name, socket, held) => {
+    ['the named socket', { agentId: 'agent-1', epoch: 100 }, null],
+    ['no such socket here', null, 'generation_mismatch'],
+    ['the socket under another epoch', { agentId: 'agent-1', epoch: 101 }, 'generation_mismatch'],
+    ['a socket whose epoch is not known yet', { agentId: 'agent-1', epoch: null }, 'owner_unavailable'],
+    ["another agent's socket", { agentId: 'agent-2', epoch: 100 }, 'generation_mismatch'],
+  ])('%s', (_name, socket, refusal) => {
     findAgentSocketByToken.mockReturnValue(socket);
-    expect(holdsTicketSocket(OWNER, 'agent-1')).toBe(held);
+    expect(ticketSocketRefusal(OWNER, 'agent-1')).toBe(refusal);
+    expect(holdsTicketSocket(OWNER, 'agent-1')).toBe(refusal === null);
     expect(findAgentSocketByToken).toHaveBeenCalledWith('token-1');
   });
 });
