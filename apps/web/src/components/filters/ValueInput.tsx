@@ -124,13 +124,19 @@ export function ValueInput({
 
   // Boolean select
   if (field?.type === 'boolean') {
+    // Show Yes or No only when the condition holds it; a select left on its
+    // first option would show "Yes" for a value that is not there.
+    const current = value === true || value === 'true' ? 'true' : value === false || value === 'false' ? 'false' : '';
     return (
       <select
         data-testid="value-boolean-select"
-        value={String(value)}
+        value={current}
         onChange={(e) => onChange(e.target.value === 'true')}
         className={`w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}
       >
+        {current === '' && (
+          <option value="" disabled>{t('filters.value.selectValue')}</option>
+        )}
         <option value="true">{t('labels.yes')}</option>
         <option value="false">{t('labels.no')}</option>
       </select>
@@ -245,31 +251,34 @@ function DateRangeInput({
   className?: string;
 }) {
   const { t } = useTranslation('common');
-  const safeValue = value && typeof value === 'object' && 'from' in value
-    ? value
-    : { from: new Date(), to: new Date() };
-
-  const fromStr = safeValue.from instanceof Date
-    ? safeValue.from.toISOString().slice(0, 10)
-    : String(safeValue.from).slice(0, 10);
-
-  const toStr = safeValue.to instanceof Date
-    ? safeValue.to.toISOString().slice(0, 10)
-    : String(safeValue.to).slice(0, 10);
+  // An empty value shows empty dates; the first date picked fills both ends,
+  // so the range holds what the inputs show.
+  const range = value && typeof value === 'object' && 'from' in value && 'to' in value ? value : null;
+  const dateStr = (d: Date | string | undefined) => {
+    if (d instanceof Date) return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+    return typeof d === 'string' ? d.slice(0, 10) : '';
+  };
+  const set = (end: 'from' | 'to', picked: string) => {
+    if (!picked) return;
+    const date = new Date(picked);
+    onChange(range ? { ...range, [end]: date } : { from: date, to: date });
+  };
 
   return (
     <div className={`flex items-center gap-2 ${className}`}>
       <input
         type="date"
-        value={fromStr}
-        onChange={(e) => onChange({ ...safeValue, from: new Date(e.target.value) })}
+        data-testid="value-range-from"
+        value={dateStr(range?.from)}
+        onChange={(e) => set('from', e.target.value)}
         className="rounded-md border bg-background px-2 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
       />
       <span className="text-sm text-muted-foreground">{t('filters.value.to')}</span>
       <input
         type="date"
-        value={toStr}
-        onChange={(e) => onChange({ ...safeValue, to: new Date(e.target.value) })}
+        data-testid="value-range-to"
+        value={dateStr(range?.to)}
+        onChange={(e) => set('to', e.target.value)}
         className="rounded-md border bg-background px-2 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
       />
     </div>

@@ -41,12 +41,18 @@ export function ConditionRow({
     }
   };
 
+  // A value is kept across operators that take the same shape of value
+  // (equals → contains); otherwise it starts over at the new operator's
+  // default, which is what the value input then shows.
   const handleOperatorChange = (operator: FilterOperator) => {
-    const needsValue = !['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty'].includes(operator);
+    const shape = valueShape(operator);
+    const keep = shape === valueShape(value.operator) || !selectedField || selectedField.key === 'software.version';
     onChange({
       ...value,
       operator,
-      value: needsValue ? value.value : ''
+      value: shape === 'none'
+        ? ''
+        : keep ? value.value : getDefaultValue(selectedField.type, operator, selectedField.enumValues)
     });
   };
 
@@ -89,6 +95,16 @@ export function ConditionRow({
       </button>
     </div>
   );
+}
+
+type ValueShape = 'none' | 'list' | 'duration' | 'range' | 'scalar';
+
+function valueShape(operator: FilterOperator): ValueShape {
+  if (['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty'].includes(operator)) return 'none';
+  if (operator === 'in' || operator === 'notIn' || operator === 'hasAny' || operator === 'hasAll') return 'list';
+  if (operator === 'withinLast' || operator === 'notWithinLast') return 'duration';
+  if (operator === 'between') return 'range';
+  return 'scalar';
 }
 
 function getDefaultValue(type: string, operator: FilterOperator, enumValues?: string[]): FilterValue {

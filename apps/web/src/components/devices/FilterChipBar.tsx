@@ -16,6 +16,7 @@ import type {
   FilterFieldDefinition
 } from '@breeze/shared';
 import { useFilterFieldLookup } from './pageFilterFields';
+import { defaultConditionForField } from './defaultFilterValue';
 import { useSyncCustomFilterFields } from './customFilterFieldsSync';
 import { FilterAddDropdown } from './FilterAddDropdown';
 import { FilterValueEditor, summarizeCondition, type NamedRef } from './FilterValueEditor';
@@ -46,17 +47,7 @@ export interface FilterChipBarProps {
 
 const EMPTY_GROUP: FilterConditionGroup = { operator: 'AND', conditions: [] };
 
-export function defaultConditionForField(field: FilterFieldDefinition): FilterCondition {
-  const op = field.operators[0];
-  let value: FilterCondition['value'] = '';
-  if (field.key === 'software.version') value = { name: '', version: '' };
-  else if (op === 'in' || op === 'notIn' || op === 'hasAny' || op === 'hasAll') value = [];
-  else if (op === 'withinLast' || op === 'notWithinLast') value = { amount: 7, unit: 'days' };
-  else if (field.type === 'number') value = 0;
-  else if (field.category === 'patches' && field.type === 'boolean') value = true;
-  else if (field.type === 'enum' && field.enumValues?.length) value = field.enumValues[0];
-  return { field: field.key, operator: op, value };
-}
+export { defaultConditionForField };
 
 export function FilterChipBar({
   value, onChange, orgs, sites, groups, softwareOptions, softwareOptionCounts, onSoftwareSearch, onSaveRequested
