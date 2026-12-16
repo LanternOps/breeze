@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEVICE_LIST_COLUMN_IDS } from '@breeze/shared';
 import type { ListColumn } from '../../shared/list/types';
-import type { DeviceRow } from '../../../lib/deviceList/deviceListClient';
+import type { DeviceRow } from '../../../lib/deviceList/types';
 import { onedriveColumns } from '../../onedrive/onedriveDeviceList';
 import { antivirusColumns } from '../../security/antivirusDeviceList';
 import { encryptionColumns } from '../../security/EncryptionPage';
