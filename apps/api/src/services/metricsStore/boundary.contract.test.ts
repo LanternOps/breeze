@@ -6,14 +6,16 @@
  * module decides which table a read or write goes to.
  *
  *  - What it collects, in every non-test file of apps/api/src: the Drizzle
- *    models (`deviceMetrics`, `schema.metricRollups`, …) as identifiers, and
- *    the physical names inside string and template literals (raw SQL,
+ *    models (`deviceMetrics`, `schema.metricRollups`, `schema['metricRollups']`)
+ *    and the physical names inside string and template literals (raw SQL,
  *    `sql.identifier('device_metrics')`) or as object keys. The names of the
  *    planned tables count too. Comments and the `ml.metric_rollups.enabled`
  *    flag do not.
  *  - When it fails: a file outside the module names a metric table. Call the
  *    module instead. Do NOT add the file to FROZEN_ALLOWLIST: those are the
- *    files that did so on 2026-12-15, and the list only shrinks.
+ *    files that did so on 2026-12-15, and the list only shrinks. A file that
+ *    uses the words without touching a table (a `source_table` value, prose)
+ *    belongs in LOGICAL_NAME_ALLOWLIST.
  *  - It also fails when an allowlisted file no longer names one (delete its
  *    entry and lower its wave's count in FROZEN_COUNTS).
  *
@@ -145,12 +147,13 @@ function mentions(source: string): Mention[] {
       node.kind === ts.SyntaxKind.TemplateTail
     ) {
       const { text } = node as ts.LiteralLikeNode;
+      if (MODEL_NAMES.has(text) && ts.isElementAccessExpression(node.parent)) out.push({ kind: 'model', text });
       const match = TABLE_NAME.exec(text);
       if (match) out.push({ kind: SQL_CLAUSE.test(text) ? 'sql' : 'name', text: match[0] });
     }
     ts.forEachChild(node, visit);
   };
-  visit(ts.createSourceFile('scan.ts', source, ts.ScriptTarget.Latest, false));
+  visit(ts.createSourceFile('scan.ts', source, ts.ScriptTarget.Latest, true));
   return out;
 }
 
@@ -178,7 +181,11 @@ describe('only metricsStore names a metric table (#14216 W01)', () => {
     const offenders = [...FOUND]
       .filter(([rel]) => !(rel in FROZEN_ALLOWLIST) && !(rel in LOGICAL_NAME_ALLOWLIST))
       .map(([rel, found]) => `${rel}: ${[...new Set(found.map((mention) => mention.text))].join(', ')}`);
-    expect(offenders, 'go through services/metricsStore; do not extend FROZEN_ALLOWLIST').toEqual([]);
+    expect(
+      offenders,
+      'call services/metricsStore instead; do not extend FROZEN_ALLOWLIST. ' +
+        'Only a `source_table` value or prose? Add the file to LOGICAL_NAME_ALLOWLIST with the reason.',
+    ).toEqual([]);
   });
 
   it('the frozen list has not grown', () => {
@@ -213,6 +220,7 @@ describe('what the scan counts as naming a table', () => {
   it.each([
     ["import { deviceMetrics } from '../db/schema';", 'model'],
     ['db.select().from(schema.metricRollups);', 'model'],
+    ["db.select().from(schema['metricRollups']);", 'model'],
     ['const q = sql`SELECT 1 FROM device_process_samples dps`;', 'sql'],
     ['const q = sql`SELECT ${x} FROM public.metric_rollups WHERE ${y}`;', 'sql'],
     ["sql.identifier('device_metrics');", 'name'],

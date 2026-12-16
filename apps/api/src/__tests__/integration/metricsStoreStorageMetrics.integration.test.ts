@@ -62,6 +62,21 @@ async function treeBytes(root: string): Promise<{ bytes: number; relations: stri
   return { bytes, relations, depth };
 }
 
+/**
+ * The published sizes beside the test's own, read while nothing moved: autovacuum
+ * can grow a table between two reads, so measure again until both sides agree.
+ */
+async function settledSizes(tables: string[]) {
+  const measure = async () => Promise.all(tables.map((table) => treeBytes(table)));
+  for (let attempt = 0; ; attempt += 1) {
+    const before = await measure();
+    const published = await publishedSizes();
+    const after = await measure();
+    const still = before.every((tree, i) => tree.bytes === after[i]!.bytes);
+    if (still || attempt === 4) return { published, trees: after };
+  }
+}
+
 async function rowsWritten(table: string): Promise<number> {
   const { values } = await (metricsRegistry.getSingleMetric(METRIC_ROWS_WRITTEN_METRIC) as Counter<'table'>).get();
   return values.find((sample) => sample.labels.table === table)?.value ?? 0;
@@ -90,11 +105,12 @@ async function createDevice() {
 
 describe('metricsStore storage metrics (#14216 W01)', () => {
   it('metric_rollups is the parent plus every partition below it', async () => {
-    const tree = await treeBytes('metric_rollups');
+    const { published, trees } = await settledSizes(['metric_rollups']);
+    const tree = trees[0]!;
     // Two levels (month, then bucket size): a query that stopped at the first would read about 0.
     expect(tree.depth).toBeGreaterThanOrEqual(2);
     expect(tree.bytes).toBeGreaterThan(0);
-    expect((await publishedSizes()).get('metric_rollups')).toBe(tree.bytes);
+    expect(published.get('metric_rollups')).toBe(tree.bytes);
   });
 
   it('publishes every metric table that exists, and no label for a planned one that does not', async () => {
@@ -108,9 +124,10 @@ describe('metricsStore storage metrics (#14216 W01)', () => {
     }
     expect(existing).toEqual(expect.arrayContaining(['device_metrics', 'device_process_samples']));
 
-    const sizes = await publishedSizes();
-    expect([...sizes.keys()].sort()).toEqual(existing.sort());
-    for (const name of existing) expect(sizes.get(name), name).toBe((await treeBytes(name)).bytes);
+    const { published, trees } = await settledSizes(existing);
+    expect(Object.fromEntries(published)).toEqual(
+      Object.fromEntries(existing.map((name, i) => [name, trees[i]!.bytes])),
+    );
   });
 
   it('counts the rollup rows a pass wrote, inserted and then updated', async () => {

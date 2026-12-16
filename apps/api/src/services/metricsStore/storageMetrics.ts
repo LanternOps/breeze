@@ -11,9 +11,11 @@
  *       committed. Registered at import, per process: samples are counted on
  *       the API's endpoint, rollup rows on the worker's.
  *
- * A failed sample keeps the last sizes. There is no staleness series here: the
- * database size sampler (services/dbStorageMetrics.ts) runs on the same clock
- * against the same database and publishes one.
+ * A failed sample keeps the last sizes and logs one warning per distinct
+ * failure. There is no staleness series: a flat gauge can mean failing samples,
+ * and the `[metric-storage]` warning is what tells them apart. A database that
+ * cannot be reached at all also shows in
+ * breeze_db_storage_last_sample_timestamp_seconds (services/dbStorageMetrics.ts).
  */
 import { Counter, Gauge, type Registry } from 'prom-client';
 import { sql } from 'drizzle-orm';
@@ -29,9 +31,11 @@ export const METRIC_STORAGE_SAMPLE_INTERVAL_MS = 5 * 60_000;
 /**
  * pg_total_relation_size() takes ACCESS SHARE on each partition, so partition
  * maintenance can block it. Give the connection back rather than wait; the next
- * sample is five minutes away.
+ * sample is five minutes away. The statement limit also keeps one stuck query
+ * from stopping the sampler, which never runs two samples at once.
  */
 const SAMPLE_LOCK_TIMEOUT = '2s';
+const SAMPLE_STATEMENT_TIMEOUT = '30s';
 
 // ── rows written ─────────────────────────────────────────────────────────────
 
@@ -150,7 +154,10 @@ export async function queryMetricTableSizes(): Promise<MetricTableSize[]> {
   );
   return parseMetricTableSizes(
     await withSystemDbAccessContext(async () => {
-      await db.execute(sql`select set_config('lock_timeout', ${SAMPLE_LOCK_TIMEOUT}, true)`);
+      await db.execute(sql`
+        select set_config('lock_timeout', ${SAMPLE_LOCK_TIMEOUT}, true),
+               set_config('statement_timeout', ${SAMPLE_STATEMENT_TIMEOUT}, true)
+      `);
       return db.execute(sql`
         with recursive tree as (
           select c.relname::text as table_name, c.oid as relid

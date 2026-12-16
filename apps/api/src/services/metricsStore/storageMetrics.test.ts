@@ -11,6 +11,8 @@ import {
   parseMetricTableSizes,
   recordMetricRowsWritten,
   registerMetricStorageGauge,
+  startMetricStorageSampler,
+  stopMetricStorageSampler,
 } from './storageMetrics';
 
 const rowsWritten = () => metricsRegistry.getSingleMetric(METRIC_ROWS_WRITTEN_METRIC) as Counter<'table'>;
@@ -104,6 +106,20 @@ describe('breeze_metric_table_bytes (#14216 W01)', () => {
     expect(querySizes).toHaveBeenCalledTimes(1);
     release([{ table: 'metric_rollups', bytes: 1 }]);
     await first;
+  });
+
+  it('starts one timer however often it is started, and can start again after a stop', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const setTimer = vi.spyOn(globalThis, 'setInterval');
+    startMetricStorageSampler();
+    startMetricStorageSampler();
+    expect(setTimer).toHaveBeenCalledTimes(1);
+    expect(metricsRegistry.getSingleMetric(METRIC_TABLE_BYTES_METRIC)).toBeDefined();
+    stopMetricStorageSampler();
+    // Registering the gauge a second time would throw.
+    expect(() => startMetricStorageSampler()).not.toThrow();
+    expect(setTimer).toHaveBeenCalledTimes(2);
+    stopMetricStorageSampler();
   });
 
   it('reads the bare row array and the { rows } wrapper, sizes as text', () => {
