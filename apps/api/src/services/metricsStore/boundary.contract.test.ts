@@ -48,17 +48,6 @@ const MODEL = 'Drizzle model of the current tables';
 
 /** Files that named a metric table on 2026-12-15, and the wave (plan key) that removes each. */
 const FROZEN_ALLOWLIST: Record<string, { reason: string; removedBy: Wave }> = {
-  'routes/devices/diagnose.ts': { reason: READS, removedBy: 'W2a-3' },
-  'routes/devices/processSamples.ts': { reason: READS, removedBy: 'W2a-3' },
-  'routes/reports/data.ts': { reason: READS, removedBy: 'W2a-3' },
-  'services/aiToolsDevice.ts': { reason: READS, removedBy: 'W2a-3' },
-  'services/aiToolsDeviceInventory.ts': { reason: READS, removedBy: 'W2a-3' },
-  'services/alertConditions/utils.ts': { reason: READS, removedBy: 'W2a-3' },
-  'services/deviceListQuery/rows.ts': { reason: READS, removedBy: 'W2a-3' },
-  'services/deviceListQuery/sort.ts': { reason: READS, removedBy: 'W2a-3' },
-  'services/filterEngine.ts': { reason: READS, removedBy: 'W2a-3' },
-  'services/reportGenerationService.ts': { reason: READS, removedBy: 'W2a-3' },
-
   'services/metricRollups.ts': { reason: 'rollup SQL', removedBy: 'W2b-2' },
 
   'services/metricAnomalies.ts': { reason: 'detector SQL', removedBy: 'W2b-3' },
@@ -69,7 +58,7 @@ const FROZEN_ALLOWLIST: Record<string, { reason: string; removedBy: Wave }> = {
 
   'db/schema/analytics.ts': { reason: MODEL, removedBy: 'W4a' },
   'db/schema/devices.ts': { reason: MODEL, removedBy: 'W4a' },
-  'routes/devices/core.ts': { reason: `${REGISTRATION}; its reads move in W2a-3`, removedBy: 'W4a' },
+  'routes/devices/core.ts': { reason: REGISTRATION, removedBy: 'W4a' },
   'services/deviceCascadeTables.ts': { reason: REGISTRATION, removedBy: 'W4a' },
   'services/deviceInstallBoundary/classification.ts': { reason: REGISTRATION, removedBy: 'W4a' },
   'services/metricRollupMaintenance.ts': { reason: 'partition maintenance of the old rollups', removedBy: 'W4a' },
@@ -80,7 +69,6 @@ const FROZEN_ALLOWLIST: Record<string, { reason: string; removedBy: Wave }> = {
 
 /** Entries per wave. A number here may only go down; a wave that empties its row deletes it. */
 const FROZEN_COUNTS: Partial<Record<Wave, number>> = {
-  'W2a-3': 10,
   'W2b-2': 1,
   'W2b-3': 2,
   'W3b': 2,

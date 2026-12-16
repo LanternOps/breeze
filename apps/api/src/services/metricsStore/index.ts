@@ -15,7 +15,12 @@ import type { Grain, TenantScope, TimeRange } from './types';
 export type { Grain, TenantScope, TimeRange } from './types';
 export type { DeviceTelemetryColumn, TelemetrySource } from './tables';
 export { recordMetricRowsWritten, startMetricStorageSampler, stopMetricStorageSampler } from './storageMetrics';
-export { recordProcessSample, recordSample, type DeviceSample, type MetricWrite, type ProcessSample } from './write/raw';
+export { isSampleColumn, latest, latestSampleSelect, recentSamples } from './read/latest';
+export type { DeviceSample } from './read/latest';
+export { hasProcessSample, processSampleTimes, processSnapshot } from './read/processSnapshot';
+export { sampleAverages, sampleSummaryByDevice } from './read/sampleSummary';
+export { closedRange, deviceSampleWindow, lookback, reportRange } from './read/window';
+export { recordProcessSample, recordSample, type MetricWrite, type ProcessSample } from './write/raw';
 export { processSnapshotNearest } from './read/processSnapshotNearest';
 export { exportSamplesPage } from './read/rawExport';
 export { telemetryFreshness } from './read/telemetryFreshness';
@@ -60,15 +65,6 @@ export type { MetricRollupResult, WriteRollupsOptions } from './write/rollups';
 
 /** Planned readers. Every one takes a tenant scope, and a window or an instant that bounds it. */
 export interface MetricsStoreReads {
-  /** Each device's newest sample no older than `lookbackMs`. */
-  latest(
-    scope: TenantScope,
-    deviceIds: readonly string[],
-    metrics: readonly string[],
-    options: { lookbackMs: number },
-  ): Promise<unknown>;
   series(scope: TenantScope, range: TimeRange, grain: Grain, metrics: readonly string[]): Promise<unknown>;
   fleetAggregate(scope: TenantScope, range: TimeRange, grain: Grain, metrics: readonly string[]): Promise<unknown>;
-  /** The newest process sample at or before `at`, bounded below by process-sample retention. */
-  processSnapshot(scope: TenantScope, deviceId: string, at: Date): Promise<unknown>;
 }

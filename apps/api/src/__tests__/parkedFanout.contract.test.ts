@@ -174,6 +174,8 @@ const VISIBILITY_MODULES: Record<string, string> = {
   'services/portal/vulnerabilityDetailReadModel.ts': 'read model: portal vulnerability detail',
   'services/portal/securityReadModel.ts': 'read model: portal security',
   'services/reportGenerationService.ts': 'report: per-org report builders',
+  'services/metricsStore/read/latest.ts': 'read model (#14216): latest and recent samples of devices the caller names (device list, reports, diagnose, alert evaluation); reads `devices` only to apply a site restriction; selects no fan-out targets',
+  'services/metricsStore/read/sampleSummary.ts': 'report (#14216): sample averages and peaks under the caller\'s TenantScope, whose device ids already leave parked devices out; selects no fan-out targets',
   'services/securityComplianceReport.ts': 'report: the posture report counts the org\'s managed devices (managedDeviceConditions, parked excluded) to state how many its site filter left out (#12044); selects no targets',
   'services/reportScope.ts': 'report: scope (already excludes the holding org)',
   'services/reportSeries/combine.ts': 'report: multi-org series Combine candidates, series-eligible orgs only (hidden org types excluded)',
