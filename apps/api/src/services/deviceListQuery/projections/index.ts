@@ -15,7 +15,6 @@ import type { FilterQueryTx } from '../../filterEngine';
 import type { DeviceListAuth, DeviceListPermissions } from '../scope';
 import { admissionProjection } from './admission';
 import { managementPostureProjection } from './managementPosture';
-import { onedriveProjection } from './onedrive';
 import { fleetFindingProjection } from './fleetFinding';
 import { oemUpdateProjection } from './oemUpdate';
 import { patchProjection } from './patch';
@@ -132,7 +131,6 @@ export const DEVICE_LIST_PROJECTIONS: Readonly<Record<string, DeviceListProjecti
   patch: patchProjection,
   admission: admissionProjection,
   managementPosture: managementPostureProjection,
-  onedrive: onedriveProjection,
   fleetFinding: fleetFindingProjection,
   securityStatus: securityStatusProjection,
   oemUpdate: oemUpdateProjection,

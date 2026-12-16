@@ -1699,29 +1699,7 @@ table. Order and treatment (amended 2026-12-12, #13867):
    | `device_recovery_keys` | org axis, forced | the same, `status = 'active'`, existence only |
    | `devices` | org axis, forced | the base row; a posture sort joins the candidate's own row for its status |
 4. `onedrive/OneDriveFleetPage`: API PR first for `onedrive`, preset "has a reported state".
-   **As built (API, #13868).** `projections/onedrive.ts`, no args. Reads `onedrive_device_state`
-   (org axis, forced RLS; keyed by `device_id`) pinned to the listed device and its organization
-   (`ods.org_id IS NOT DISTINCT FROM devices.org_id`). `projections.onedrive`
-   (`DeviceListOneDriveProjection`): `reported`, `signedIn`, `filesOnDemandOn`, `oneDriveVersion`,
-   `kfmFolders`, `kfmRedirected`, `kfmProtected`, `mountedCount`, `entitledCount`, `driftCount`,
-   `lastReportedAt`; with no state row, `reported: false` and the rest null. Counts, not the lists:
-   the page shows counts, and the signed-in accounts are never read. Sort keys (`candidateSortKeys`,
-   one join of `list_candidates` to the state rows; blanks last): `onedrive.signedIn`,
-   `filesOnDemandOn`, `kfmRedirected`, `mountedCount`, `entitledCount`, `driftCount`,
-   `lastReportedAt`. The folder map is read to its first 64 entries (`KFM_ENTRIES_READ`). A map stored
-   in more than 4 KB (`KFM_MAP_BYTES`) and a list stored in more than 32 KB (`LIST_BYTES`) are not read
-   at all: their values are null on a device with `reported: true`, blank in sorts and filters. Filter fields, each an `EXISTS` on the device's
-   row, or for the folder and list values a test of one read shared by the filter's conditions
-   (`filterRead`); a blank matches no comparison: `onedrive.reported`, `signedIn`, `filesOnDemandOn`, `kfmProtected` (equals,
-   notEquals), the five counts (the six comparisons), `lastReportedAt` (before, after, withinLast,
-   notWithinLast, isNull, isNotNull). `deviceReported` true for every field, `lastReportedAt` too:
-   the server stamps it, but only when the agent sends a state. Read permission: the list's own `devices:read` in organization, partner or system
-   scope, as `GET /onedrive/state`; no `verifyArgs`. The page's preset is
-   `onedrive.reported equals true`; its tiles are `signedIn equals true`, `kfmProtected equals false`
-   (the KFM gap) and `driftCount greaterThan 0`. Population differences from `GET /onedrive/state`:
-   the list leaves out Quick Support and parked devices, decommissioned devices unless requested, and
-   a device whose state row still carries a previous organization. No C6 benchmark case; plan-work
-   bounds per sort and filter in `deviceListOneDriveQueryWork.integration.test.ts`.
+   W6b item 4 (`onedrive`): moved to its own PR with an ingest cap.
 5. `devices/FleetPostureReport` drill-down: API PR first for `managementPosture`.
    **As built (API, #13868).** `projections/managementPosture.ts`, args `{ category, product, status? }`
    (strict; the drill-down's own bounds). `projections.managementPosture = { detected, status, version,

@@ -26,7 +26,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { eq, sql } from 'drizzle-orm';
 import { DEVICE_LIST_SECURITY_STATUS_SORT_KEYS, type DeviceListSecurityStatusProjection } from '@breeze/shared';
-import { deviceRecoveryKeys, devices, organizationUsers, securityStatus } from '../../db/schema';
+import { deviceOemUpdateStatus, deviceRecoveryKeys, devices, organizationUsers, securityStatus } from '../../db/schema';
 import { deviceRoutes } from '../../routes/devices';
 import { securityRoutes } from '../../routes/security';
 import { createAccessToken } from '../../services/jwt';
@@ -491,6 +491,45 @@ describe('POST /devices/query: the securityStatus projection', () => {
     ] } });
     const expected = (rows as Array<Row & { os: string }>).filter((r) => r.projections.securityStatus.status === 'offline' || r.os === 'macos');
     expect(sorted(both.map((r) => r.id))).toEqual(sorted(expected.map((r) => r.id)));
+  });
+
+  runDb('conditions that share a read, beside other conditions, in AND and OR, and beside another projection\'s', async () => {
+    for (const [name, lane] of [['healthy-windows', 'dell'], ['never-reported-linux', 'dell'], ['odd-shapes', 'hp']] as const) {
+      await getTestDb().insert(deviceOemUpdateStatus).values({ deviceId: s.corpus[name]!, orgId: s.f.p1.orgA, applicability: 'applicable', lane, lastOutcome: 'success' });
+    }
+    type Mixed = { id: string; hostname: string; os: string; projections: { securityStatus: Value; oemUpdate: { lane: string | null } } };
+    const c = await partnerClient(s.f.p1.id);
+    const list = async (body: Record<string, unknown> = {}) => {
+      const res = await c.list({ include: [{ name: 'securityStatus' }, { name: 'oemUpdate' }], ...body });
+      if (res.status !== 200) throw new Error(`list: ${res.status} ${await res.text()}`);
+      return (await res.json()) as { data: Mixed[]; pagination: { total: number } };
+    };
+    const is = (field: string, value: unknown, operator = 'equals') => ({ field, operator, value });
+    const and = (...conditions: unknown[]) => ({ operator: 'AND', conditions });
+    const or = (...conditions: unknown[]) => ({ operator: 'OR', conditions });
+    const sec = (row: Mixed) => row.projections.securityStatus;
+    const cases: Array<[unknown, (row: Mixed) => boolean]> = [
+      [and(is('securityStatus.passwordPolicyCompliant', true), is('osType', 'windows')), (r) => sec(r).passwordPolicyCompliant && r.os === 'windows'],
+      [and(is('securityStatus.passwordPolicyCompliant', false), is('securityStatus.localAccounts', 1, 'greaterThan'), is('securityStatus.firewallEnabled', false)),
+        (r) => !sec(r).passwordPolicyCompliant && sec(r).localAccounts > 1 && sec(r).firewallEnabled === false],
+      [or(is('securityStatus.passwordPolicyCompliant', true), is('osType', 'macos')), (r) => sec(r).passwordPolicyCompliant || r.os === 'macos'],
+      [or(is('securityStatus.encryptionMethod', 'bitlocker'), is('securityStatus.adminAccounts', 2)), (r) => sec(r).encryptionMethod === 'bitlocker' || sec(r).adminAccounts === 2],
+      [and(is('osType', 'linux', 'notEquals'), or(is('securityStatus.status', 'offline'), is('securityStatus.localAccounts', 3, 'greaterThan'))),
+        (r) => r.os !== 'linux' && (sec(r).status === 'offline' || sec(r).localAccounts > 3)],
+      [and(and(is('securityStatus.encryptionMethod', 'none', 'notEquals'), is('hostname', 'sec-n', 'startsWith')), is('securityStatus.passwordPolicyCompliant', false)),
+        (r) => sec(r).encryptionMethod !== 'none' && r.hostname.startsWith('sec-n') && !sec(r).passwordPolicyCompliant],
+      [and(is('oemUpdate.lane', 'dell'), is('securityStatus.adminAccounts', 0)), (r) => r.projections.oemUpdate.lane === 'dell' && sec(r).adminAccounts === 0],
+      [or(is('securityStatus.passwordPolicyCompliant', true), is('oemUpdate.lane', 'dell'), is('osType', 'macos')),
+        (r) => sec(r).passwordPolicyCompliant || r.projections.oemUpdate.lane === 'dell' || r.os === 'macos'],
+    ];
+    const all = (await list()).data;
+    for (const [filter, matches] of cases) {
+      const expected = sorted(all.filter(matches).map((r) => r.id));
+      // The condition decides: neither every device nor none.
+      expect({ filter, some: expected.length > 0, every: expected.length === all.length }).toEqual({ filter, some: true, every: false });
+      const got = await list({ filter });
+      expect({ filter, ids: sorted(got.data.map((r) => r.id)), total: got.pagination.total }).toEqual({ filter, ids: expected, total: expected.length });
+    }
   });
 
   runDb('a filter or a sort adds no device: each caller gets only its own', async () => {

@@ -528,6 +528,19 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
     expect(misses).toEqual([]);
   }, 180_000);
 
+  // Control: cutting an unbounded walk still builds every entry, and the spill
+  // counter says so where the row counter does not.
+  runDb('the spill counter reports a walk that is only cut after it ran', async () => {
+    const f = await seedLarge(LARGE);
+    const { plans } = await withDbAccessContext(partner(f).context, async () => {
+      await db.execute(sql`SELECT set_config('work_mem', '512kB', true)`);
+      return plansOf(() => db.execute(sql`
+        SELECT (SELECT count(*) FROM (SELECT * FROM jsonb_array_elements(ss.encryption_details -> 'volumes') LIMIT 100) v) AS control FROM security_status ss`), /AS control/);
+    });
+    expect(entriesRead(plans[0]!)).toBeLessThanOrEqual(6 * 100);
+    expect(spilled(plans[0]!)).toBeGreaterThan(0);
+  }, 120_000);
+
   // Control: the projection joined to every device runs once per device, and
   // the counters say so, above every bound used here.
   runDb('the counters report per-device projection work', async () => {
