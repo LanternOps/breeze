@@ -17,7 +17,6 @@ import {
   deviceDisks,
   deviceHardware,
   deviceHardwareHealth,
-  deviceMetrics,
   deviceReliability,
   devices,
   deviceWarranty,
@@ -29,6 +28,7 @@ import {
 import { maskOidShapedModel } from '../assetIdentity';
 import type { Reachability } from '../assetReachability';
 import { reachabilityToListStatus } from '../assetReachability';
+import { latestSampleSelect } from '../metricsStore';
 import { lanIpSql } from './sort';
 
 export type DeviceListField = 'disks' | 'warranty';
@@ -103,11 +103,7 @@ export function agentRowJoins(fields: ReadonlySet<DeviceListField>): SQL {
       LEFT JOIN ${deviceHardwareHealth} ON ${deviceHardwareHealth.deviceId} = ${devices.id}
       ${fields.has('warranty') ? sql`LEFT JOIN ${deviceWarranty} ON ${deviceWarranty.deviceId} = ${devices.id}` : sql``}
       LEFT JOIN LATERAL (
-        SELECT ${deviceMetrics.cpuPercent} AS cpu_percent, ${deviceMetrics.ramPercent} AS ram_percent
-          FROM ${deviceMetrics}
-         WHERE ${deviceMetrics.deviceId} = ${devices.id}
-         ORDER BY ${deviceMetrics.timestamp} DESC
-         LIMIT 1
+        ${latestSampleSelect(devices.id, ['cpuPercent', 'ramPercent'])}
       ) list_metric ON true
       ${fields.has('disks') ? sql`LEFT JOIN LATERAL (
         SELECT coalesce(jsonb_agg(jsonb_build_object(

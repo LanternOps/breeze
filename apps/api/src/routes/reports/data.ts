@@ -5,13 +5,13 @@ import { db } from '../../db';
 import {
   devices,
   deviceSoftware,
-  deviceMetrics,
   deviceHardware,
   alerts,
   alertRules
 } from '../../db/schema';
-import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
-import { PERMISSIONS, canAccessSite, type UserPermissions } from '../../services/permissions';
+import { authMiddleware, requirePermission, requireScope, type AuthContext } from '../../middleware/auth';
+import { latest, reportRange, sampleAverages, type TenantScope } from '../../services/metricsStore';
+import { PERMISSIONS } from '../../services/permissions';
 import {
   resolveRequestReportAuthority,
   resolveRequestReportAuthorityMap,
@@ -84,6 +84,85 @@ function scopeAdmitsSite(scope: OrgAxisLiveSiteScopeV1, siteId: string): boolean
   return scope.kind === 'unrestricted' || scope.siteIds.includes(siteId);
 }
 
+/** `(org = X AND site in X's list)` branches over devices, one per organization scope. */
+function devicesInScopes(scopes: readonly OrgAxisLiveSiteScopeV1[]): SQL {
+  const branches = scopes.map((scope) => and(
+    eq(devices.orgId, scope.orgId),
+    scope.kind === 'restricted' ? inArray(devices.siteId, normalizeSiteIdList(scope.siteIds)) : undefined,
+  )!);
+  return branches.length === 1 ? branches[0]! : or(...branches)!;
+}
+
+type ReportDeviceScope =
+  | { kind: 'denied'; error: string }
+  | { kind: 'empty' }
+  | {
+      kind: 'allowed';
+      /** Null is a system caller naming no organization, which is not limited. */
+      scopes: OrgAxisLiveSiteScopeV1[] | null;
+    };
+
+/**
+ * The caller's live site scope in each organization a device report covers,
+ * from the same report authority `/data/alerts-summary` uses.
+ *
+ * The route checks organization access itself, before calling this. This only
+ * resolves the scope: `reportDeviceConditions` applies it.
+ */
+async function resolveReportDeviceScope(
+  auth: AuthContext,
+  query: { orgId?: string; siteId?: string },
+  orgIds: readonly string[] | null,
+): Promise<ReportDeviceScope> {
+  const { siteId } = query;
+  let scopes: OrgAxisLiveSiteScopeV1[] | null = null;
+  const exactOrgId =
+    query.orgId ?? (auth.scope === 'organization' ? auth.orgId ?? undefined : undefined);
+
+  if (exactOrgId) {
+    const result = await resolveRequestReportAuthority(auth, exactOrgId, 'export');
+    if (result.ok) {
+      const { scope } = result.authority;
+      if (scope.kind === 'legacy_unscoped' || scope.kind === 'partner_wide') {
+        return { kind: 'denied', error: 'Access to this organization denied' };
+      }
+      scopes = [scope];
+    } else if (result.reason === 'empty_scope') {
+      scopes = [];
+    } else {
+      return { kind: 'denied', error: 'Access to this organization denied' };
+    }
+  } else if (auth.scope === 'partner') {
+    scopes = [];
+    for (const result of (await resolveRequestReportAuthorityMap(auth, orgIds ?? [], 'export')).values()) {
+      if (!result.ok) continue;
+      const { scope } = result.authority;
+      if (scope.kind === 'legacy_unscoped' || scope.kind === 'partner_wide') continue;
+      scopes.push(scope);
+    }
+  } else if (auth.scope === 'organization') {
+    // Organization token without an organization: nothing is authorized.
+    scopes = [];
+  }
+
+  if (scopes) {
+    if (siteId && !scopes.some((scope) => scopeAdmitsSite(scope, siteId))) {
+      return { kind: 'denied', error: 'Device not found or access denied' };
+    }
+    scopes = scopes.filter((scope) => scope.kind === 'unrestricted' || scope.siteIds.length > 0);
+    if (scopes.length === 0) return { kind: 'empty' };
+  }
+  return { kind: 'allowed', scopes };
+}
+
+/** The resolved scope and the requested site, as predicates over `devices`. */
+function reportDeviceConditions(scopes: readonly OrgAxisLiveSiteScopeV1[] | null, siteId?: string): SQL[] {
+  return [
+    ...(scopes ? [devicesInScopes(scopes)] : []),
+    ...(siteId ? [eq(devices.siteId, siteId)] : []),
+  ];
+}
+
 function emptyMetricsData() {
   return {
     data: {
@@ -103,7 +182,6 @@ dataRoutes.get(
   zValidator('query', dataQuerySchema),
   async (c) => {
     const auth = c.get('auth');
-    const perms = c.get('permissions') as UserPermissions | undefined;
     const query = c.req.valid('query');
 
     const orgIds = await getOrgIdsForAuth(auth);
@@ -127,17 +205,14 @@ dataRoutes.get(
       conditions.push(inArray(devices.orgId, orgIds));
     }
 
-    if (query.siteId) {
-      if (perms?.allowedSiteIds && !canAccessSite(perms, query.siteId)) {
-        return c.json({ error: 'Device not found or access denied' }, 403);
-      }
-      conditions.push(eq(devices.siteId, query.siteId));
-    } else if (perms?.allowedSiteIds) {
-      if (perms.allowedSiteIds.length === 0) {
-        return c.json({ data: [], total: 0 });
-      }
-      conditions.push(inArray(devices.siteId, perms.allowedSiteIds));
+    const deviceScope = await resolveReportDeviceScope(auth, query, orgIds);
+    if (deviceScope.kind === 'denied') {
+      return c.json({ error: deviceScope.error }, 403);
     }
+    if (deviceScope.kind === 'empty') {
+      return c.json({ data: [], total: 0 });
+    }
+    conditions.push(...reportDeviceConditions(deviceScope.scopes, query.siteId));
 
     const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
 
@@ -196,7 +271,6 @@ dataRoutes.get(
   zValidator('query', dataQuerySchema),
   async (c) => {
     const auth = c.get('auth');
-    const perms = c.get('permissions') as UserPermissions | undefined;
     const query = c.req.valid('query');
 
     const orgIds = await getOrgIdsForAuth(auth);
@@ -217,17 +291,14 @@ dataRoutes.get(
       conditions.push(inArray(devices.orgId, orgIds));
     }
 
-    if (query.siteId) {
-      if (perms?.allowedSiteIds && !canAccessSite(perms, query.siteId)) {
-        return c.json({ error: 'Device not found or access denied' }, 403);
-      }
-      conditions.push(eq(devices.siteId, query.siteId));
-    } else if (perms?.allowedSiteIds) {
-      if (perms.allowedSiteIds.length === 0) {
-        return c.json({ data: [], summary: [], total: 0 });
-      }
-      conditions.push(inArray(devices.siteId, perms.allowedSiteIds));
+    const deviceScope = await resolveReportDeviceScope(auth, query, orgIds);
+    if (deviceScope.kind === 'denied') {
+      return c.json({ error: deviceScope.error }, 403);
     }
+    if (deviceScope.kind === 'empty') {
+      return c.json({ data: [], summary: [], total: 0 });
+    }
+    conditions.push(...reportDeviceConditions(deviceScope.scopes, query.siteId));
 
     const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
 
@@ -463,7 +534,6 @@ dataRoutes.get(
   zValidator('query', dataQuerySchema),
   async (c) => {
     const auth = c.get('auth');
-    const perms = c.get('permissions') as UserPermissions | undefined;
     const query = c.req.valid('query');
 
     const orgIds = await getOrgIdsForAuth(auth);
@@ -472,7 +542,7 @@ dataRoutes.get(
     }
 
     // Build conditions
-    const conditions: ReturnType<typeof eq>[] = [eq(devices.isEphemeral, false), notParkedDeviceCondition()];
+    const conditions: SQL[] = [eq(devices.isEphemeral, false), notParkedDeviceCondition()];
 
     if (query.orgId) {
       const hasAccess = await ensureOrgAccess(query.orgId, auth);
@@ -484,17 +554,14 @@ dataRoutes.get(
       conditions.push(inArray(devices.orgId, orgIds));
     }
 
-    if (query.siteId) {
-      if (perms?.allowedSiteIds && !canAccessSite(perms, query.siteId)) {
-        return c.json({ error: 'Device not found or access denied' }, 403);
-      }
-      conditions.push(eq(devices.siteId, query.siteId));
-    } else if (perms?.allowedSiteIds) {
-      if (perms.allowedSiteIds.length === 0) {
-        return c.json({ data: { overview: {}, byOsType: [], agentVersions: [], issues: [] } });
-      }
-      conditions.push(inArray(devices.siteId, perms.allowedSiteIds));
+    const deviceScope = await resolveReportDeviceScope(auth, query, orgIds);
+    if (deviceScope.kind === 'denied') {
+      return c.json({ error: deviceScope.error }, 403);
     }
+    if (deviceScope.kind === 'empty') {
+      return c.json({ data: { overview: {}, byOsType: [], agentVersions: [], issues: [] } });
+    }
+    conditions.push(...reportDeviceConditions(deviceScope.scopes, query.siteId));
 
     const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
 
@@ -615,7 +682,6 @@ dataRoutes.get(
   zValidator('query', dataQuerySchema),
   async (c) => {
     const auth = c.get('auth');
-    const perms = c.get('permissions') as UserPermissions | undefined;
     const query = c.req.valid('query');
 
     const orgIds = await getOrgIdsForAuth(auth);
@@ -636,23 +702,19 @@ dataRoutes.get(
       deviceConditions.push(inArray(devices.orgId, orgIds));
     }
 
-    if (query.siteId) {
-      if (perms?.allowedSiteIds && !canAccessSite(perms, query.siteId)) {
-        return c.json({ error: 'Device not found or access denied' }, 403);
-      }
-      deviceConditions.push(eq(devices.siteId, query.siteId));
-    } else if (perms?.allowedSiteIds) {
-      if (perms.allowedSiteIds.length === 0) {
-        return c.json(emptyMetricsData());
-      }
-      deviceConditions.push(inArray(devices.siteId, perms.allowedSiteIds));
+    const deviceScope = await resolveReportDeviceScope(auth, query, orgIds);
+    if (deviceScope.kind === 'denied') {
+      return c.json({ error: deviceScope.error }, 403);
     }
+    if (deviceScope.kind === 'empty') {
+      return c.json(emptyMetricsData());
+    }
+    deviceConditions.push(...reportDeviceConditions(deviceScope.scopes, query.siteId));
 
     const deviceWhereCondition = deviceConditions.length > 0 ? and(...deviceConditions) : undefined;
 
-    // Get device IDs for the org
     const orgDevices = await db
-      .select({ id: devices.id })
+      .select({ id: devices.id, orgId: devices.orgId, siteId: devices.siteId, hostname: devices.hostname })
       .from(devices)
       .where(deviceWhereCondition);
 
@@ -664,83 +726,40 @@ dataRoutes.get(
       });
     }
 
-    // Build time range conditions
-    const metricsConditions: ReturnType<typeof eq>[] = [
-      inArray(deviceMetrics.deviceId, deviceIds)
-    ];
+    // With a site list in any organization, the sample reads keep to the sites
+    // of the devices just resolved: one list cannot say "every site" for one
+    // organization and "these sites" for another.
+    const siteLimited = query.siteId !== undefined || deviceScope.scopes?.some((s) => s.kind === 'restricted');
+    const scope: TenantScope = {
+      orgIds: [...new Set(orgDevices.map((d) => d.orgId))],
+      siteIds: siteLimited ? [...new Set(orgDevices.map((d) => d.siteId))] : undefined,
+      deviceIds,
+    };
+    const range = reportRange(
+      query.startDate ? new Date(query.startDate) : null,
+      query.endDate ? new Date(query.endDate) : null,
+    );
 
-    if (query.startDate) {
-      metricsConditions.push(gte(deviceMetrics.timestamp, new Date(query.startDate)));
-    }
+    const averages = await sampleAverages(scope, range);
 
-    if (query.endDate) {
-      metricsConditions.push(lte(deviceMetrics.timestamp, new Date(query.endDate)));
-    }
-
-    const metricsWhereCondition = and(...metricsConditions);
-
-    // Get average metrics
-    const averages = await db
-      .select({
-        avgCpu: sql<number>`avg(${deviceMetrics.cpuPercent})`,
-        avgRam: sql<number>`avg(${deviceMetrics.ramPercent})`,
-        avgDisk: sql<number>`avg(${deviceMetrics.diskPercent})`
-      })
-      .from(deviceMetrics)
-      .where(metricsWhereCondition);
-
-    // Get latest metrics per device for top consumers
-    const latestMetrics = await db
-      .select({
-        deviceId: deviceMetrics.deviceId,
-        hostname: devices.hostname,
-        cpuPercent: deviceMetrics.cpuPercent,
-        ramPercent: deviceMetrics.ramPercent,
-        diskPercent: deviceMetrics.diskPercent,
-        timestamp: deviceMetrics.timestamp
-      })
-      .from(deviceMetrics)
-      .innerJoin(devices, eq(deviceMetrics.deviceId, devices.id))
-      .where(inArray(deviceMetrics.deviceId, deviceIds))
-      .orderBy(desc(deviceMetrics.timestamp))
-      .limit(100);
-
-    // Get unique latest metrics per device
-    const latestPerDevice = new Map<string, typeof latestMetrics[0]>();
-    for (const metric of latestMetrics) {
-      if (!latestPerDevice.has(metric.deviceId)) {
-        latestPerDevice.set(metric.deviceId, metric);
-      }
-    }
-
-    const latestArray = Array.from(latestPerDevice.values());
-
-    // Sort by each metric to get top consumers
-    const topCpu = [...latestArray]
-      .sort((a, b) => b.cpuPercent - a.cpuPercent)
+    // Top consumers: each device's latest sample in the range, then the highest.
+    const hostnames = new Map(orgDevices.map((d) => [d.id, d.hostname]));
+    const samples = await latest(scope, deviceIds, ['cpuPercent', 'ramPercent', 'diskPercent'], range);
+    const top = (metric: 'cpuPercent' | 'ramPercent' | 'diskPercent') => [...samples]
+      .sort((a, b) => b[metric] - a[metric])
       .slice(0, 10)
-      .map(m => ({ deviceId: m.deviceId, hostname: m.hostname, value: m.cpuPercent }));
-
-    const topRam = [...latestArray]
-      .sort((a, b) => b.ramPercent - a.ramPercent)
-      .slice(0, 10)
-      .map(m => ({ deviceId: m.deviceId, hostname: m.hostname, value: m.ramPercent }));
-
-    const topDisk = [...latestArray]
-      .sort((a, b) => b.diskPercent - a.diskPercent)
-      .slice(0, 10)
-      .map(m => ({ deviceId: m.deviceId, hostname: m.hostname, value: m.diskPercent }));
+      .map((s) => ({ deviceId: s.deviceId, hostname: hostnames.get(s.deviceId) ?? '', value: s[metric] }));
 
     return c.json({
       data: {
         averages: {
-          cpu: Math.round((averages[0]?.avgCpu ?? 0) * 10) / 10,
-          ram: Math.round((averages[0]?.avgRam ?? 0) * 10) / 10,
-          disk: Math.round((averages[0]?.avgDisk ?? 0) * 10) / 10
+          cpu: Math.round((averages.avgCpu ?? 0) * 10) / 10,
+          ram: Math.round((averages.avgRam ?? 0) * 10) / 10,
+          disk: Math.round((averages.avgDisk ?? 0) * 10) / 10
         },
-        topCpu,
-        topRam,
-        topDisk
+        topCpu: top('cpuPercent'),
+        topRam: top('ramPercent'),
+        topDisk: top('diskPercent')
       }
     });
   }
