@@ -270,6 +270,9 @@ func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any,
 			return err
 		}
 		resp, err := p.controlRequest(ctx, op, body)
+		if seedLimit(err) {
+			return err
+		}
 		var wait time.Duration
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
@@ -1605,7 +1608,7 @@ func (p *WriteProvider) CheckDigests(ctx context.Context, keys []string, expecte
 				matches, err := p.headBatch(ctx, batch, expected)
 				mu.Lock()
 				defer mu.Unlock()
-				if first == nil && (errors.Is(err, ErrSessionUnavailable) || errors.Is(err, providers.ErrDestinationRefused)) {
+				if first == nil && (seedLimit(err) || errors.Is(err, ErrSessionUnavailable) || errors.Is(err, providers.ErrDestinationRefused)) {
 					first = err
 					stop()
 				}
@@ -1627,7 +1630,7 @@ func (p *WriteProvider) headBatch(ctx context.Context, keys []string, expected f
 	var wire struct {
 		Objects, Denied []json.RawMessage
 	}
-	if err := p.call(ctx, "objects:head", map[string]any{"keys": keys}, &wire); err != nil {
+	if err := p.call(ctx, "objects:head", headBody{Keys: keys}, &wire); err != nil {
 		return nil, err
 	}
 	matches := make(map[string]bool, len(keys))

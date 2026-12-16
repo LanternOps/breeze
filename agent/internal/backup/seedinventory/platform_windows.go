@@ -12,14 +12,22 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func available(dir string) (uint64, uint64, error) {
-	p, err := windows.UTF16PtrFromString(dir)
-	if err != nil {
-		return 0, 0, err
+var queryVolume = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtQueryVolumeInformationFile")
+
+func available(dir *os.File) (uint64, uint64, error) {
+	const fileFsFullSizeInformation = 7
+	var info struct {
+		Total, CallerAvailable, ActualAvailable int64
+		SectorsPerUnit, BytesPerSector          uint32
 	}
-	var free, total uint64
-	err = windows.GetDiskFreeSpaceEx(p, &free, &total, nil)
-	return free, total, err
+	var iosb windows.IO_STATUS_BLOCK
+	status, _, _ := queryVolume.Call(dir.Fd(), uintptr(unsafe.Pointer(&iosb)), uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info), fileFsFullSizeInformation)
+	runtime.KeepAlive(dir)
+	if status != 0 {
+		return 0, 0, windows.NTStatus(status)
+	}
+	unit := uint64(info.SectorsPerUnit) * uint64(info.BytesPerSector)
+	return uint64(info.CallerAvailable) * unit, uint64(info.Total) * unit, nil
 }
 
 func isFull(err error) bool {
