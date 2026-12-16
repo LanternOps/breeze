@@ -11,7 +11,7 @@ import { findDueOfflineEffects, persistOfflineTransition, pruneOfflineEffects } 
 import { processOfflineEffect } from '../services/offlineTransitionEffects';
 import * as dbModule from '../db';
 import { devices } from '../db/schema';
-import { eq, and, lt, gt, asc, inArray, or, isNull, notInArray, sql, getTableColumns } from 'drizzle-orm';
+import { eq, and, lt, gt, asc, inArray, or, isNull, notInArray, sql, getTableColumns, type SQL } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { bullmqJobId, isReusableState } from '../services/bullmqUtils';
 import { attachWorkerObservability } from './workerObservability';
@@ -499,6 +499,25 @@ export async function processMarkOffline(data: MarkOfflineJobData): Promise<{
 }
 
 /**
+ * The version of a `devices` row: its `xmin`, the transaction that wrote it.
+ * Every UPDATE of the row changes it, whatever the UPDATE sets, so a
+ * compare-and-set on it misses after any write since the read. (`last_seen_at`
+ * cannot do that: two processes' clocks can write one value twice.)
+ */
+export function deviceRowVersion(): SQL<string> {
+  return sql<string>`${sql.raw('"devices"."xmin"')}::text`;
+}
+
+export interface TransitionDeviceOfflineOptions {
+  /**
+   * #13656 W2a: the {@link deviceRowVersion} the WS close read before it gave
+   * its presence lease up. The transition applies only to that version, so an
+   * online write by another socket since then is never overwritten.
+   */
+  observedVersion?: string;
+}
+
+/**
  * Atomically transition a device from `online` (or `updating`, if the caller
  * opts in) to `offline` and persist the same durable
  * `offline_transition_effects` rows the sweep-driven `processMarkOffline`
@@ -543,16 +562,6 @@ export async function processMarkOffline(data: MarkOfflineJobData): Promise<{
  * own scope (`processDetectOffline` only ever selects `online`/`updating`)
  * rather than the old WS-only carve-out.
  */
-export interface TransitionDeviceOfflineOptions {
-  /**
-   * #13656 W2a: the lastSeenAt the caller read before deciding (the WS close
-   * reads it before releasing its presence lease). The transition applies only
-   * while lastSeenAt still equals it (ms precision), so an online write that
-   * landed after that read (another socket for the agent) is never overwritten.
-   */
-  observedLastSeenAt?: Date | null;
-}
-
 export async function transitionDeviceOffline(
   agentId: string,
   fromStatuses: readonly ('online' | 'updating')[] = ['online'],
@@ -569,10 +578,6 @@ export async function transitionDeviceOffline(
       .where(and(eq(devices.agentId, agentId), inArray(devices.status, fromStatuses)))
       .limit(1);
     if (!current) return { transitioned: false, effectIds: [] as string[] };
-    if (options.observedLastSeenAt !== undefined
-      && (current.lastSeenAt?.getTime() ?? null) !== (options.observedLastSeenAt?.getTime() ?? null)) {
-      return { transitioned: false, effectIds: [] as string[] };
-    }
 
     const observedLastSeenAt = canonicalTimestamp(current.lastSeenAt?.toISOString() || '', 'observedLastSeenAt');
     const transitionId = offlineTransitionId(current.orgId, current.id, observedLastSeenAt);
@@ -589,6 +594,7 @@ export async function transitionDeviceOffline(
       // Same ms-precision CAS guard as processMarkOffline (#6024): the write
       // must be against the exact heartbeat observation just read.
       sql`date_trunc('milliseconds', ${devices.lastSeenAt}) = ${observedLastSeenAt}`,
+      options.observedVersion === undefined ? undefined : sql`${deviceRowVersion()} = ${options.observedVersion}`,
     )).returning({ ...getTableColumns(devices), previousStatus: previousDeviceStatus() });
     if (!row) return { transitioned: false, effectIds: [] as string[] };
     const { previousStatus, ...device } = row;

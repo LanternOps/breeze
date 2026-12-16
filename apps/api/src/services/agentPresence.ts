@@ -209,11 +209,15 @@ export async function fixAgentPresenceEpoch(socket: AgentPresenceIdentity): Prom
     if (!redis) return;
     const epoch = await Promise.race([
       redis.eval(TAKE_EPOCH_LUA, 1, AGENT_PRESENCE_EPOCH_KEY),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`no answer within ${AGENT_PRESENCE_EPOCH_WAIT_MS} ms`)), AGENT_PRESENCE_EPOCH_WAIT_MS);
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), AGENT_PRESENCE_EPOCH_WAIT_MS);
       }),
     ]);
-    if (typeof epoch === 'number') socket.epoch = epoch;
+    // The age, not only the timer: after an event-loop stall a late answer can
+    // still win the race.
+    const age = performance.now() - socket.acceptedAt;
+    if (typeof epoch !== 'number' || age > AGENT_PRESENCE_EPOCH_WAIT_MS) throw new Error(`no answer within ${AGENT_PRESENCE_EPOCH_WAIT_MS} ms`);
+    socket.epoch = epoch;
   } catch (err) {
     warnPresenceFailure('epoch', socket.connectionToken, err);
   } finally {

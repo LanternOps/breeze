@@ -6,16 +6,20 @@
  * Nothing here is shared between sockets and nothing is locked: a socket whose
  * database or Redis call hangs delays only itself.
  *
- * Why a close never leaves a live device offline. X closes while S, accepted
- * later on any process, is live. X reads lastSeenAt, then asks Redis to release
- * its lease, then writes offline by a compare-and-set on the lastSeenAt it read.
+ * Why a close never writes a live device offline. X closes while S, accepted
+ * later on any process, is live. X reads the device row with its version, then
+ * asks Redis to release its lease, then writes offline only if the row still
+ * has that version.
  *   - S's lease landed before that release: Redis answers `superseded`, and X
  *     writes nothing.
- *   - It landed after: S owes an online write sent after its lease was
- *     confirmed, so after X's read. That write moves lastSeenAt. If it commits
- *     first, X's compare misses; if it commits second, the device is online.
- *   - S's lease was lost (flush, expiry) when X asked: S's next lease has
- *     another `since`, and the online write is owed again.
+ *   - It landed after: S sends its online write only once its lease is
+ *     confirmed, so after X's read, and the write changes the row's version. If
+ *     it commits first, X's write misses; if it commits second, the device is
+ *     online.
+ * Only a Redis fault breaks the order (no answer to S's lease write in time, or
+ * S's lease lost when X asks). Then the device can go offline, and S's next
+ * confirmed renewal repairs it: the lease has another `since` than the one the
+ * last online write was sent under.
  * An older socket that is still alive when a newer one closes is covered by the
  * same rule: the release deleted its lease, so its next pong creates one.
  */
@@ -27,6 +31,13 @@ import {
   type AgentPresenceIdentity,
 } from './agentPresence';
 
+/**
+ * How long a connect's online write waits for the answer to its lease write.
+ * One Redis round trip when Redis is healthy; the wait holds no database
+ * connection, and the socket is installed and routable before it starts.
+ */
+export const AGENT_PRESENCE_LEASE_WAIT_MS = 250;
+
 export type AgentOnlineWriteKind = 'open' | 'repair';
 export type AgentSocketCloseKind = 'close' | 'error';
 
@@ -36,30 +47,31 @@ export interface AgentSocketPresenceEffects {
   /** A newer socket holds the lease: close this one (4042). */
   closeSuperseded(): void;
   /**
-   * Write the device online and move lastSeenAt strictly forward. `open`: any
-   * status becomes online. `repair`: only `offline` does. `beforeSend` runs
-   * immediately before the UPDATE is sent; `false` means do not send it.
+   * Write the device online. `open`: any status becomes online. `repair`:
+   * only `offline` does. `beforeSend` runs immediately before the UPDATE is
+   * sent.
    * Resolves `true` once committed, `false` on a failure it has counted and
    * logged. Never rejects.
    */
-  writeOnline(kind: AgentOnlineWriteKind, beforeSend: () => boolean): Promise<boolean>;
+  writeOnline(kind: AgentOnlineWriteKind, beforeSend: () => void): Promise<boolean>;
   /** The W08 admission gate: null leaves the offline flip to the offline detector. */
   admitOfflineWrite(kind: AgentSocketCloseKind): (() => void) | null;
-  readStatus(kind: AgentSocketCloseKind): Promise<{ status: string; lastSeenAt: Date | null } | undefined>;
-  /** Compare-and-set to offline, only while lastSeenAt is still `observed`. */
-  transitionOffline(observed: Date | null): Promise<unknown>;
+  /** The device's status and row version. */
+  readStatus(kind: AgentSocketCloseKind): Promise<{ status: string; version: string } | undefined>;
+  /** Write offline only while the row still has this version: any write since the read wins. */
+  transitionOffline(version: string): Promise<unknown>;
   reportCloseFailure(kind: AgentSocketCloseKind, step: 'read' | 'transition', err: unknown): void;
   /** Redis; replaced only by the interleaving explorer. */
   writeLease?(): Promise<AgentPresenceWrite>;
   releaseLease?(): Promise<AgentPresenceReleaseResult>;
+  leaseWait?(): Promise<void>;
 }
 
 export interface AgentSocketPresence {
   readonly identity: AgentPresenceIdentity;
   /**
-   * Right after the socket is installed: send the lease write and write the
-   * device online. Resolves when the online write ends; the lease write is not
-   * waited for. `replaced` is the socket this one replaced in this process.
+   * Right after the socket is installed: send the lease write, wait for its
+   * answer (bounded), write the device online. `replaced` is the socket this one replaced in this process.
    */
   open(replaced?: AgentSocketPresence): Promise<void>;
   /** Pong or heartbeat: refresh the lease, and repair `online` when it is owed. */
@@ -79,13 +91,17 @@ export function createAgentSocketPresence(
   effects: AgentSocketPresenceEffects,
 ): AgentSocketPresence {
   const writeLease = effects.writeLease ?? (() => writeAgentPresenceFenced(agentId, instanceId, identity));
+  const leaseWait = effects.leaseWait ?? (() => new Promise<void>((resolve) => {
+    setTimeout(resolve, AGENT_PRESENCE_LEASE_WAIT_MS).unref();
+  }));
   const releaseLease = effects.releaseLease ?? (() => releaseAgentPresence(agentId, identity));
 
   // `since` of the lease Redis last confirmed to this socket.
   let leaseSince: number | null = null;
   // `since` of the lease that was confirmed when the last successful online
-  // write was sent. While the two differ, an online write is owed. A failed
-  // write changes nothing, so it stays owed until one succeeds.
+  // write was sent. While the two differ, an online write is owed, and each
+  // renewal tries one. A failed write changes nothing, so it stays owed until
+  // one succeeds.
   let onlineSince: number | null = null;
   let onlineWrite: Promise<void> | null = null;
   let replacedSocketWrites: Promise<unknown> | null = null;
@@ -94,26 +110,29 @@ export function createAgentSocketPresence(
     let sentUnder: number | null = null;
     onlineWrite = effects.writeOnline(kind, () => {
       sentUnder = leaseSince;
-      return effects.isLive();
     }).then((committed) => {
-      if (committed) onlineSince = sentUnder;
-    }).finally(() => {
       onlineWrite = null;
+      if (committed) onlineSince = sentUnder;
     });
     return onlineWrite;
   };
 
-  const renew = async (): Promise<void> => {
+  /** Send the lease write and act on its answer. `true`: the lease is this live socket's. */
+  const confirmLease = async (): Promise<boolean> => {
     const answer = await writeLease();
     // `error` changes nothing: `since` in the next answer tells whether the
     // lease survived.
-    if (answer.result === 'error' || !effects.isLive()) return;
+    if (answer.result === 'error' || !effects.isLive()) return false;
     if (answer.result === 'superseded') {
       effects.closeSuperseded();
-      return;
+      return false;
     }
     leaseSince = answer.since;
-    if (onlineSince !== leaseSince && !onlineWrite) await writeOnline('repair');
+    return true;
+  };
+
+  const renew = async (): Promise<void> => {
+    if (await confirmLease() && onlineSince !== leaseSince && !onlineWrite) await writeOnline('repair');
   };
 
   // Resolves to nothing, so a long line of reconnects keeps no chain of results.
@@ -121,10 +140,10 @@ export function createAgentSocketPresence(
 
   return {
     identity,
-    open(replaced) {
+    async open(replaced) {
       replacedSocketWrites = replaced?.onlineWritesSettled() ?? null;
-      void renew();
-      return writeOnline('open');
+      await Promise.race([confirmLease(), leaseWait()]);
+      if (effects.isLive()) await writeOnline('open');
     },
     renew,
     release() {
@@ -157,7 +176,7 @@ export function createAgentSocketPresence(
           return;
         }
         step = 'transition';
-        await effects.transitionOffline(observed.lastSeenAt);
+        await effects.transitionOffline(observed.version);
       } catch (err) {
         effects.reportCloseFailure(kind, step, err);
       } finally {

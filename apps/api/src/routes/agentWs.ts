@@ -36,7 +36,7 @@ import { enqueueBackupResults } from '../jobs/backupWorker';
 import { deviceHasBackupCatchUp, dispatchBackupCatchUpJobs } from '../jobs/backupCatchUp';
 import { enqueueSnmpPollResults, type SnmpMetricResult } from '../jobs/snmpWorker';
 import { enqueueMonitorCheckResult, recordMonitorCheckResult, type MonitorCheckResult } from '../jobs/monitorWorker';
-import { transitionDeviceOffline } from '../jobs/offlineDetector';
+import { deviceRowVersion, transitionDeviceOffline } from '../jobs/offlineDetector';
 import { getRedis, isRedisAvailable } from '../services/redis';
 import { isIP } from 'node:net';
 import { checkIpHistoryNewRowBudget, processDeviceIPHistoryUpdate, recordIpHistoryNewRows } from '../services/deviceIpHistory';
@@ -198,7 +198,6 @@ import {
   recordAgentWsOnlineWriteFailure,
   type AgentWsOnlineWrite,
 } from '../services/agentWsCredentialMetrics';
-import { sqlTimestamp } from '../db/sqlValues';
 import { runWithPoolLane } from '../db/poolLane';
 import { withPoolLane } from '../middleware/poolLane';
 /** Capabilities advertised to agents in the post-connect `connected` message. */
@@ -1588,8 +1587,8 @@ const TERMINAL_DEVICE_STATUSES = ['decommissioned', 'quarantined'] as const;
 interface UpdateDeviceStatusOptions {
   /** Which write this is, for breeze_agent_ws_online_write_failures_total. */
   write: AgentWsOnlineWrite;
-  /** Runs immediately before the UPDATE is sent; `false` means do not send it. */
-  beforeSend?: () => boolean;
+  /** Runs immediately before the UPDATE is sent. */
+  beforeSend?: () => void;
 }
 
 /** `false` when the write failed (counted and logged); `true` otherwise, also when it matched no row. */
@@ -1599,12 +1598,11 @@ async function updateDeviceStatus(
   { write, beforeSend }: UpdateDeviceStatusOptions,
 ): Promise<boolean> {
   try {
-    const now = new Date();
     // #8318 §6.4: id + agent_id as the socket authenticated them, so a socket
     // of a superseded install matches 0 rows (updateOwnDeviceRow).
     // A savepoint, so this catch survives: every caller holds a context (#11225).
     const [written] = await withDbTransaction(async () => {
-      if (beforeSend && !beforeSend()) return [];
+      beforeSend?.();
       return updateOwnDeviceRow(
         db,
         agent,
@@ -1613,14 +1611,8 @@ async function updateDeviceStatus(
           status: write === 'repair'
             ? sql`CASE WHEN ${devices.status} = 'offline' THEN 'online' ELSE ${devices.status} END`
             : status,
-          // #13656 W2a: at open and repair, strictly past the stored value, so
-          // a close that read the row before this write can never match after
-          // it, even within one millisecond or with this process's clock
-          // behind. sqlTimestamp: a bare Date in a template fails at Bind.
-          lastSeenAt: write === 'heartbeat'
-            ? now
-            : sql`GREATEST(${sqlTimestamp(now)}, ${devices.lastSeenAt} + interval '1 millisecond')`,
-          updatedAt: now,
+          lastSeenAt: new Date(),
+          updatedAt: new Date(),
         },
         {
           where: notInArray(devices.status, [...TERMINAL_DEVICE_STATUSES]),
@@ -3372,7 +3364,7 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
   // goes with it (#13656 W2a): services/agentSocketPresence.ts.
   let openedWs: WSContext | null = null;
   // Set first thing by onClose and onError: from then on this socket is never
-  // installed and writes nothing online.
+  // installed and starts no online write.
   let socketClosed = false;
   const isLiveSocket = (): boolean =>
     !socketClosed && openedWs !== null && activeConnections.get(agentId)?.ws === openedWs;
@@ -3418,7 +3410,7 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
     readStatus: async (kind) => {
       const [current] = await runWithAgentDbAccess(`agentWs.${kind === 'close' ? 'onClose' : 'onError'}.markOffline`, () =>
         withDbTransaction(() => db
-          .select({ status: devices.status, lastSeenAt: devices.lastSeenAt })
+          .select({ status: devices.status, version: deviceRowVersion() })
           .from(devices)
           .where(eq(devices.agentId, agentId))
           .limit(1)));
@@ -3428,10 +3420,10 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
     // transitionDeviceOffline persists an 'offline-event' effect whose worker
     // publishes it (offlineTransitionEffects.ts). Publishing here too fired
     // webhooks/automations twice (#6566).
-    transitionOffline: (observedLastSeenAt) => transitionDeviceOffline(agentId, ['online'], { observedLastSeenAt }),
+    transitionOffline: (observedVersion) => transitionDeviceOffline(agentId, ['online'], { observedVersion }),
     // #6836: a rejection here would surface as an unhandled one. A failed read
-    // writes nothing (#13656 W2a): without the row's lastSeenAt an offline
-    // write cannot tell whether the agent has already reconnected.
+    // writes nothing (#13656 W2a): without the row's version an offline write
+    // cannot tell whether the agent has already reconnected.
     reportCloseFailure: (kind, step, err) => {
       console.error(`[AgentWs] ${step === 'read' ? 'Failed to read status' : 'Failed to write offline'} for agent ${agentId} on ${kind}; the offline detector will correct it:`, err);
       captureException(err instanceof Error ? err : new Error(String(err)));
@@ -5059,16 +5051,16 @@ onClose: async (_event: unknown, ws: WSContext) => {
         clearInterval(pingState.pingInterval);
         agentPingStates.delete(agentId);
       }
-      const current = activeConnections.get(agentId);
-      if (current?.ws === ws) {
+      // Only the installed socket, as in onClose: one that was replaced, evicted
+      // or never installed says nothing about the agent (#13656 W2a).
+      if (activeConnections.get(agentId)?.ws === ws) {
         activeConnections.delete(agentId);
         if (agentSocketEpochs.get(agentId) === socketEpoch) {
           agentSocketEpochs.delete(agentId);
         }
         noteTunnelAgentDisconnected(agentId);
+        void presence.close('error');
       }
-      // Another socket is installed here: the agent has moved on (#13656 W2a).
-      if (!current || current.ws === ws) void presence.close('error');
     }
   };
 }

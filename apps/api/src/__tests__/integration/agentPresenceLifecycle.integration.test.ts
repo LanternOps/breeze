@@ -182,15 +182,6 @@ describe('device status statements on real PostgreSQL', () => {
     expect(after.lastSeenAt!.getTime()).toBeGreaterThan(before.getTime());
   });
 
-  runDb('the online write at open moves lastSeenAt strictly forward even when this process\'s clock is behind the stored value', async () => {
-    const ahead = new Date(Date.now() + 3_600_000);
-    const device = await deviceFixture({ status: 'offline', lastSeenAt: ahead });
-    await connect(A, device);
-    const after = await row(device);
-    expect(after.status).toBe('online');
-    expect(after.lastSeenAt!.getTime()).toBe(ahead.getTime() + 1);
-  });
-
   runDb('a device with no lastSeenAt yet goes online', async () => {
     const device = await deviceFixture({ status: 'offline', lastSeenAt: null });
     await connect(A, device);
@@ -289,12 +280,72 @@ describe('two API processes', () => {
     expect((await lease(device))?.instanceId).toBe(B.id);
   });
 
-  runDb('B connects after A\'s lease was given up, before A writes offline: the compare-and-set misses', async () => {
+  runDb('B connects after A\'s lease was given up, before A writes offline: the row version no longer matches', async () => {
     const device = await deviceFixture();
     const older = await connect(A, device);
     atEval(A, confirmingRelease, 'answer', async () => { await connect(B, device); });
     await older.close();
     expect((await row(device)).status).toBe('online');
+  });
+
+  runDb('B\'s online write is in flight when A writes offline: A\'s statement waits for the row, then misses', async () => {
+    const device = await deviceFixture();
+    const older = await connect(A, device);
+    // B's write, uncommitted, with the very values the row already has.
+    let commit!: () => void;
+    const held = new Promise<void>((resolve) => { commit = resolve; });
+    let written!: () => void;
+    const pending = new Promise<void>((resolve) => { written = resolve; });
+    let newerWrite!: Promise<void>;
+    atEval(A, confirmingRelease, 'answer', async () => {
+      const { lastSeenAt, updatedAt } = await row(device);
+      newerWrite = getTestDb().transaction(async (tx) => {
+        await tx.update(devices).set({ status: 'online', lastSeenAt, updatedAt }).where(eq(devices.id, device.deviceId));
+        written();
+        await held;
+      });
+      await pending;
+    });
+    let settled = false;
+    const closing = older.close().then(() => { settled = true; });
+    await vi.waitFor(() => expect(newerWrite).toBeDefined());
+    await pending;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(settled).toBe(false); // waiting for the row
+    commit();
+    await Promise.all([newerWrite, closing]);
+    expect((await row(device)).status).toBe('online');
+    expect(await getTestDb().select().from(offlineTransitionEffects).where(eq(offlineTransitionEffects.deviceId, device.deviceId))).toEqual([]);
+  });
+
+  runDb('B\'s lease write is slow: its online write waits, so A\'s close never sees it without B\'s lease', async () => {
+    const device = await deviceFixture();
+    const older = await connect(A, device);
+    let act!: () => void;
+    const gate = new Promise<void>((resolve) => { act = resolve; });
+    const newer = await accept(B, device);
+    atEval(B, (script) => script.includes('PEXPIRE'), 'send', () => gate);
+    const opening = newer.open();
+    const before = (await row(device)).lastSeenAt!.getTime();
+    setTimeout(act, 100);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((await row(device)).lastSeenAt!.getTime()).toBe(before);
+    await Promise.all([opening, older.close()]);
+    await vi.waitFor(async () => expect((await row(device)).status).toBe('online'));
+    expect((await lease(device))?.instanceId).toBe(B.id);
+  });
+
+  runDb('a socket that fails before it is installed on B takes nothing from the live socket on A', async () => {
+    const device = await deviceFixture();
+    const live = await connect(A, device);
+    const failed = await accept(B, device);
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    failed.error();
+    await failed.close();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    spy.mockRestore();
+    expect((await row(device)).status).toBe('online');
+    expect((await lease(device))?.connectionToken).toBe(live.socket.connectionToken);
   });
 
   runDb('the newer socket closes first: offline at once; the older one, if it is alive, is online again at its next pong', async () => {
@@ -466,7 +517,7 @@ describe('finding 3: a stuck close never holds up the agent\'s next connection',
 });
 
 describe('cost on the hot path', () => {
-  runDb('a healthy pong is one Redis EVAL and nothing else; connect and close add none beyond the stated ones', async () => {
+  runDb('a healthy pong is one Redis EVAL on the presence keys; connect and close add none beyond the stated ones', async () => {
     const device = await deviceFixture();
     const client = redisA.getRedis()!;
     const commands: string[] = [];

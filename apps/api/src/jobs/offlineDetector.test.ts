@@ -274,31 +274,29 @@ describe('transitionDeviceOffline (#6503 — WS close/error handlers)', () => {
     await expect(transitionDeviceOffline('agent-parked', ['online'])).resolves.toEqual({ transitioned: true });
   });
 
-  it('#13656 W2a: with observedLastSeenAt, transitions only while lastSeenAt still equals it (a later online write wins)', async () => {
-    const deviceId = '00000000-0000-4000-8000-000000000004';
-    const orgId = '10000000-0000-4000-8000-000000000004';
-    const readBeforeRelease = new Date('2026-09-16T10:00:00.000Z');
+  it('#13656 W2a: with observedVersion the UPDATE also compares the row version', async () => {
     const device = {
-      id: deviceId, orgId, status: 'online', lastSeenAt: new Date('2026-09-16T10:00:05.000Z'),
-      hostname: 'host-4', siteId: null, isEphemeral: false,
+      id: '00000000-0000-4000-8000-000000000004', orgId: '10000000-0000-4000-8000-000000000004', status: 'online',
+      lastSeenAt: new Date('2026-09-16T10:00:05.000Z'), hostname: 'host-4', siteId: null, isEphemeral: false,
     };
     vi.mocked(db.select).mockReturnValue({
       from: () => ({ where: () => ({ limit: vi.fn(async () => [device]) }) }),
     } as never);
-    const updateCallsBefore = vi.mocked(db.update).mock.calls.length;
-
-    // Another socket's online write moved lastSeenAt after the close read it.
-    await expect(transitionDeviceOffline('agent-moved', ['online'], { observedLastSeenAt: readBeforeRelease }))
-      .resolves.toEqual({ transitioned: false });
-    expect(vi.mocked(db.update).mock.calls.length).toBe(updateCallsBefore);
-    expect(persistOfflineTransition).not.toHaveBeenCalled();
-
-    // Unchanged since the read: the transition applies.
+    const conditions: unknown[] = [];
     vi.mocked(db.update).mockReturnValue({
-      set: () => ({ where: vi.fn(() => ({ returning: vi.fn(async () => [{ ...device, previousStatus: 'online' }]) })) }),
+      set: () => ({ where: vi.fn((condition: unknown) => {
+        conditions.push(condition);
+        return { returning: vi.fn(async () => []) };
+      }) }),
     } as never);
-    await expect(transitionDeviceOffline('agent-moved', ['online'], { observedLastSeenAt: new Date(device.lastSeenAt) }))
-      .resolves.toEqual({ transitioned: true });
+
+    // The statement itself runs in agentPresenceLifecycle.integration.test.ts.
+    await expect(transitionDeviceOffline('agent-moved', ['online'], { observedVersion: '4711' })).resolves.toEqual({ transitioned: false });
+    await transitionDeviceOffline('agent-moved');
+    const [versioned, plain] = conditions.map((condition) => new PgDialect().sqlToQuery(condition as SQL));
+    expect(versioned!.sql).toMatch(/"devices"\."xmin"::text = \$\d+/);
+    expect(versioned!.params).toContain('4711');
+    expect(plain!.sql).not.toContain('xmin');
   });
 
   it('#13656 W2a: an enqueue that never answers does not hold the caller once the transition committed', async () => {

@@ -99,6 +99,15 @@ describe('agentPresence', () => {
     }
   });
 
+  it('fixAgentPresenceEpoch ignores an answer older than its bound even when it beats the timer (an event-loop stall)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    redisMock.eval.mockResolvedValueOnce(42);
+    const s = { ...acceptAgentSocket(), acceptedAt: performance.now() - AGENT_PRESENCE_EPOCH_WAIT_MS - 100 };
+    await fixAgentPresenceEpoch(s);
+    expect(s.epoch).toBeNull();
+    warn.mockRestore();
+  });
+
   it('fixAgentPresenceEpoch leaves the epoch unknown when Redis fails or is absent', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     redisMock.eval.mockRejectedValueOnce(new Error('boom'));

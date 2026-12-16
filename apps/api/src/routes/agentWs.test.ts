@@ -73,6 +73,7 @@ const { transitionDeviceOfflineMock } = vi.hoisted(() => ({
 }));
 vi.mock('../jobs/offlineDetector', () => ({
   transitionDeviceOffline: transitionDeviceOfflineMock,
+  deviceRowVersion: () => 'row-version',
 }));
 
 const { beginOfflineTransitionMock, releaseOfflineWriteMock } = vi.hoisted(() => {
@@ -560,6 +561,7 @@ import {
   partnerIdForDevice,
 } from '../services/partnerTrust';
 import { acceptAgentSocket } from '../services/agentPresence';
+import { AGENT_PRESENCE_LEASE_WAIT_MS } from '../services/agentSocketPresence';
 import { INSTANCE_ID } from '../services/instanceIdentity';
 import { checkAgentCertificateBinding } from '../services/agentCertificateBinding';
 import { claimPendingCommandsForDevice } from '../services/commandDispatch';
@@ -5005,7 +5007,7 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
 
   const agent = (id: string) => ({ agentId: id, siteId: 'site-test', installIncarnation: 1, deviceId: `device-${id}`, orgId: `org-${id}`, partnerId: `partner-${id}` });
   const pong = { data: JSON.stringify({ type: 'pong' }) } as any;
-  const SEEN_AT = new Date('2026-12-16T00:00:00.000Z');
+  const VERSION = '4711';
 
   function connectionTokenFromRenewCall(callIndex = 0): string {
     const call = presenceRenewMock.mock.calls[callIndex];
@@ -5041,7 +5043,7 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     presenceReleaseMock.mockImplementation(async () => { events.push('release'); return 'released'; });
     vi.mocked(db.select).mockImplementation((() => {
       events.push('read');
-      return selectAgentDevice([{ status: 'online', lastSeenAt: SEEN_AT }]);
+      return selectAgentDevice([{ status: 'online', version: VERSION }]);
     }) as any);
     transitionDeviceOfflineMock.mockImplementation(async () => { events.push('transition'); return { transitioned: true }; });
     return events;
@@ -5160,8 +5162,6 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
 
   it('healthy hot path: a pong is one lease write and no database query; a heartbeat adds one lease write to its status update', async () => {
     const { handlers, ws } = await connect('agent-hot');
-    await handlers.onMessage(pong, ws as any); // pays for an online write sent before the first lease answer, if any
-    await settle();
     const count = () => [presenceRenewMock, presenceReleaseMock, db.select, db.update, withDbAccessContext]
       .map((f) => vi.mocked(f as any).mock.calls.length);
     const before = count();
@@ -5190,6 +5190,34 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     expect(presenceRenewMock).toHaveBeenCalledTimes(3);
     expect(ws.close).not.toHaveBeenCalled();
     expect(isAgentConnected('agent-p3')).toBe(true);
+  });
+
+  it('the online write at open waits for the lease answer, with the socket already installed; after 250 ms it goes ahead', async () => {
+    const answer = deferred<{ result: 'created'; since: number }>();
+    presenceRenewMock.mockReturnValueOnce(answer.promise);
+    const prompt = createAgentWsHandlers('agent-wait', agent('agent-wait')).onOpen({}, wsMock() as any);
+    await settle();
+    expect(isAgentConnected('agent-wait')).toBe(true);
+    expect(db.update).not.toHaveBeenCalled();
+    answer.resolve({ result: 'created', since: 9_003 });
+    await prompt;
+    expect(db.update).toHaveBeenCalledTimes(1);
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      vi.mocked(db.update).mockClear();
+      presenceRenewMock.mockReturnValueOnce(new Promise(() => {}));
+      const ws = wsMock();
+      const stalled = createAgentWsHandlers('agent-wait-hung', agent('agent-wait-hung')).onOpen({}, ws as any);
+      await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_LEASE_WAIT_MS - 1);
+      expect(db.update).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await stalled;
+      expect(db.update).toHaveBeenCalledTimes(1);
+      expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"connected"'));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a superseded lease closes the socket with 4042 "superseded" and counts the close', async () => {
@@ -5221,11 +5249,9 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
   it('a re-created lease owes one online write, which keeps a status other than offline; a kept lease owes nothing', async () => {
     const sets = recordSets();
     const { handlers, ws } = await connect('agent-repair');
-    await handlers.onMessage(pong, ws as any);
-    await settle();
     const settled = sets.length;
-    expect(sets[0]!.status).toBe('online');
-    expect(sqlText(sets[0]!.lastSeenAt)).toContain('GREATEST');
+    expect(settled).toBe(1);
+    expect(sets[0]).toEqual({ status: 'online', lastSeenAt: expect.any(Date), updatedAt: expect.any(Date) });
 
     // A failed answer, then the same lease: it never lapsed.
     presenceRenewMock.mockResolvedValueOnce({ result: 'error' });
@@ -5362,13 +5388,13 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
   });
 
   describe('close', () => {
-    it('gives the lease up at once, reads lastSeenAt, asks for the lease again, then writes offline against what it read', async () => {
+    it('gives the lease up at once, reads the row version, asks for the lease again, then writes offline against what it read', async () => {
       const { handlers, ws, token } = await connect('agent-p5');
       const events = recordClose();
       await handlers.onClose({}, ws as any);
       expect(events).toEqual(['release', 'read', 'release', 'transition']);
       expect(presenceReleaseMock.mock.calls.map(([id, s]) => [id, s.connectionToken])).toEqual([['agent-p5', token], ['agent-p5', token]]);
-      expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-p5', ['online'], { observedLastSeenAt: SEEN_AT });
+      expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-p5', ['online'], { observedVersion: VERSION });
       expect(releaseOfflineWriteMock).toHaveBeenCalledTimes(1);
       expect(isAgentConnected('agent-p5')).toBe(false);
     });
@@ -5444,6 +5470,16 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
       spy.mockRestore();
       expect(events).toEqual([]);
       expect(isAgentConnected('agent-p6')).toBe(true);
+    });
+
+    it('an error on a socket that was never installed says nothing about the agent', async () => {
+      const handlers = createAgentWsHandlers('agent-p7n', agent('agent-p7n'));
+      const events = recordClose();
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      handlers.onError({}, wsMock() as any);
+      await settle();
+      spy.mockRestore();
+      expect(events).toEqual([]);
     });
 
     it('onError of the current socket runs the same steps, and the close event after it adds none', async () => {
@@ -6007,10 +6043,6 @@ describe('Finding #3 — lifecycle recheck on sensitive operations', () => {
     const handlers = createAgentWsHandlers('agent-d', preValidatedAgent);
     const ws = wsMock();
     await handlers.onOpen({}, ws as any);
-    // The mocked database answers before the mocked Redis, so the first renewal
-    // owes one online write (#13656 W2a); let it run before the test starts.
-    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws as any);
-    await new Promise((resolve) => setImmediate(resolve));
     vi.mocked(ws.close).mockClear();
     vi.mocked(db.update).mockClear();
 
@@ -6543,10 +6575,6 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
     const handlers = createAgentWsHandlers('agent-hb-unknown', preValidatedAgent);
     const ws = wsMock();
     await handlers.onOpen({}, ws as any);
-    // The mocked database answers before the mocked Redis, so the first renewal
-    // owes one online write (#13656 W2a); let it run before the test starts.
-    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws as any);
-    await new Promise((resolve) => setImmediate(resolve));
     vi.mocked(db.update).mockClear();
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

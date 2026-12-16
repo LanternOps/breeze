@@ -330,13 +330,13 @@ describe('agent socket catches inside the message transaction (real PostgreSQL)'
     expect(socket.sent.map((frame) => frame.type)).toContain('heartbeat_ack');
   });
 
-  // #13656 W2a: without the row's lastSeenAt nothing proves the agent has not
+  // #13656 W2a: without the row's version nothing proves the agent has not
   // reconnected already, so a close that cannot read it writes nothing and the
   // offline detector decides.
   runDb('onClose: a failed status read writes nothing and reports once, not again at commit', async () => {
     const device = await deviceFixture();
     const socket = await openSocket(device);
-    faults.selectWithField = 'lastSeenAt';
+    faults.selectWithField = 'version';
     await socket.handlers.onClose({}, socket.ws);
     faults.selectWithField = null;
     expect(faults.selectHits).toBe(1);

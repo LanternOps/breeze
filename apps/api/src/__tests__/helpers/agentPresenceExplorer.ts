@@ -9,9 +9,10 @@
  *    connection, and sending, executing and answering a command are separate
  *    steps. Faults: a command is answered too late (the caller gets an error,
  *    the command stays queued and runs), is discarded, or is executed a second
- *    time after a reconnect; all keys are lost; the epoch call at accept fails.
- *  - Postgres, as one device row. An online write has three steps (its
- *    transaction opens, the UPDATE is sent, it commits). Faults: a statement
+ *    time after a reconnect; all keys are lost; the epoch call at accept fails;
+ *    an open gives up waiting for the answer to its lease write.
+ *  - Postgres, as one device row. An online write has four steps (its
+ *    transaction opens, the UPDATE is sent, it commits, its answer arrives). Faults: a statement
  *    fails, or commits and is reported as failed.
  *  - The process's socket map and the install, close, error and evict handlers
  *    of routes/agentWs.ts, reduced to the lines that touch presence. These are
@@ -76,7 +77,7 @@ export interface ExploreOptions {
   /** Also let sockets end in onError, not only in onClose. */
   errors?: boolean;
   /** Break one rule of the lifecycle's surroundings, to show the checker sees it. */
-  sabotage?: 'local-clocks' | 'no-last-seen-advance' | 'no-observed-cas' | 'release-ignores-order' | 'no-creation-id' | 'no-wait-for-replaced-writes';
+  sabotage?: 'local-clocks' | 'no-row-version' | 'no-lease-wait' | 'release-ignores-order' | 'no-creation-id' | 'no-wait-for-replaced-writes';
   maxStates?: number;
 }
 
@@ -103,10 +104,10 @@ interface RedisCommand {
 interface DbStatement {
   socket: number;
   kind: 'online' | 'read' | 'cas';
-  stage: 'open' | 'sent';
+  stage: 'open' | 'sent' | 'committed';
   write?: 'open' | 'repair';
-  observed?: number;
-  beforeSend?: () => boolean;
+  observed?: string;
+  beforeSend?: () => void;
   resolve(value: never): void;
   reject(err: Error): void;
 }
@@ -125,6 +126,8 @@ interface SimSocket {
   heard: string[];
   /** Its close section has ended: it does nothing more. */
   finished: boolean;
+  /** Ends the open's wait for the first lease answer. */
+  stopWaiting: (() => void) | null;
 }
 
 const token = (k: number) => `tok-${k}`;
@@ -132,7 +135,8 @@ const acceptTime = (k: number) => (k + 1) * 10;
 
 class World {
   redis: SimRedis = { lease: null, counter: 0 };
-  row = { status: 'offline', seen: 0 };
+  /** `by`: the socket whose online write is the row's latest. */
+  row: { status: string; version: number; by: number | null } = { status: 'offline', version: 0, by: null };
   sockets: SimSocket[] = [];
   installed: Array<number | null>;
   queues: RedisCommand[][];
@@ -181,7 +185,7 @@ class World {
     const identity: AgentPresenceIdentity = { connectionToken: token(k), acceptedAt: acceptTime(k), epoch };
     const s: SimSocket = {
       identity, process: options.processes[k]!, phase: 'accepted', closing: false, superseded: false,
-      evicted: false, pongs: 0, heard: [], finished: false, presence: undefined as never,
+      evicted: false, pongs: 0, heard: [], finished: false, stopWaiting: null, presence: undefined as never,
     };
     const hear = (what: string) => { s.heard.push(what); };
     const effects: AgentSocketPresenceEffects = {
@@ -194,12 +198,15 @@ class World {
         this.statement<boolean>({ socket: k, kind: 'online', stage: 'open', write, beforeSend })
           .then((ok) => { hear(`online:${ok}`); return ok; }),
       admitOfflineWrite: () => () => { s.finished = true; },
-      readStatus: () => this.statement<{ status: string; lastSeenAt: Date }>({ socket: k, kind: 'read', stage: 'sent' })
-        .then((r) => { hear(`read:${r.status}:${r.lastSeenAt.getTime()}`); return r; }, (e: Error) => { hear('read:failed'); throw e; }),
-      transitionOffline: (observed) => this.statement({ socket: k, kind: 'cas', stage: 'sent', observed: observed!.getTime() })
+      readStatus: () => this.statement<{ status: string; version: string }>({ socket: k, kind: 'read', stage: 'sent' })
+        .then((r) => { hear(`read:${r.status}:${r.version}`); return r; }, (e: Error) => { hear('read:failed'); throw e; }),
+      transitionOffline: (observed) => this.statement({ socket: k, kind: 'cas', stage: 'sent', observed })
         .then(() => hear('cas'), (e: Error) => { hear('cas:failed'); throw e; }),
       reportCloseFailure: () => {},
-      writeLease: () => this.send<AgentPresenceWrite>(k, 'write').then((a) => { hear(`w:${a.result}:${'since' in a ? `#${a.since}` : ''}`); return a; }),
+      leaseWait: () => (options.sabotage === 'no-lease-wait' ? Promise.resolve() : new Promise<void>((resolve) => {
+        s.stopWaiting = () => { s.stopWaiting = null; hear('waited'); resolve(); };
+      })),
+      writeLease: () => this.send<AgentPresenceWrite>(k, 'write').then((a) => { s.stopWaiting = null; hear(`w:${a.result}:${'since' in a ? `#${a.since}` : ''}`); return a; }),
       releaseLease: () => this.send<AgentPresenceReleaseResult>(k, 'release').then((a) => { hear(`r:${a}`); return a; }),
     };
     s.presence = createAgentSocketPresence('agent', `process-${s.process}`, identity, effects);
@@ -225,7 +232,8 @@ class World {
     s.phase = 'open';
     this.installed[s.process] = k;
     if (prev !== null) this.sockets[prev]!.heard.push('replaced');
-    s.heard.push('open');
+    // Which socket it replaced is something the lifecycle is told, too.
+    s.heard.push(`open over ${prev}`);
     void s.presence.open(prev === null || this.options.sabotage === 'no-wait-for-replaced-writes' ? undefined : this.sockets[prev]!.presence);
   }
 
@@ -237,7 +245,7 @@ class World {
     s.closing = false;
     if (current === k) this.installed[s.process] = null;
     s.heard.push(kind);
-    if (current === k || (kind === 'error' && current === null)) void s.presence.close(kind);
+    if (current === k) void s.presence.close(kind);
   }
 
   evict(k: number): void {
@@ -287,15 +295,20 @@ class World {
   }
 
   private commit(d: DbStatement): unknown {
-    if (d.kind === 'read') return { status: this.row.status, lastSeenAt: new Date(this.row.seen) };
+    if (d.kind === 'read') return { status: this.row.status, version: String(this.row.version) };
     if (d.kind === 'cas') {
-      if (this.row.status === 'online' && (this.options.sabotage === 'no-observed-cas' || this.row.seen === d.observed)) this.row.status = 'offline';
+      if (this.row.status !== 'online' || (this.options.sabotage !== 'no-row-version' && String(this.row.version) !== d.observed)) return undefined;
+      // Even if a repair follows, the transition has already raised its alerts.
+      const { by } = this.row;
+      if (this.faults === 0 && by !== null && by > d.socket && this.isLive(by) && !this.sockets[by]!.closing) {
+        this.broken.push('a close wrote offline over a newer live socket, without any fault');
+      }
+      this.row = { status: 'offline', version: this.row.version + 1, by: null };
       return undefined;
     }
     const from = this.sockets[d.socket]!.process;
     if (this.sockets.some((o, k) => k > d.socket && o.process !== from && o.heard.some((h) => h.startsWith('read:')))) this.slowWrite = true;
-    if (d.write === 'open' || this.row.status === 'offline') this.row.status = 'online';
-    if (this.options.sabotage !== 'no-last-seen-advance') this.row.seen += 1;
+    this.row = { status: 'online', version: this.row.version + 1, by: d.socket };
     return true;
   }
 
@@ -316,6 +329,7 @@ class World {
         if (s.pongs < options.pongs && !s.closing) out.push(`pong ${k}`);
         if (options.evict && !s.closing) out.push(`evict ${k}`);
       }
+      if (mayFault && s.stopWaiting) out.push(`!waited ${k}`);
     });
     this.queues.forEach((q, p) => {
       if (q.some((c) => !c.executed)) out.push(`execute ${p}`);
@@ -329,8 +343,8 @@ class World {
     this.db.forEach((d, i) => {
       out.push(`db ${i}`);
       if (!mayFault) return;
-      out.push(`!dbfail ${i}`);
-      if (d.stage === 'sent' && d.kind === 'online') out.push(`!dblost ${i}`);
+      if (d.stage !== 'committed') out.push(`!dbfail ${i}`);
+      if (d.stage === 'committed') out.push(`!dblost ${i}`);
     });
     if (mayFault && (this.redis.lease || this.redis.counter)) out.push('!flush');
     return out;
@@ -352,26 +366,30 @@ class World {
       case '!timeout': return this.fail(this.queues[x]!.find((c) => !c.settled)!);
       case '!discard': return this.fail(this.queues[x]!.splice(Number(b), 1)[0]!);
       case '!reconnect': this.queues[x]!.forEach((c) => { c.executed = false; }); return;
+      case '!waited': return this.sockets[x]!.stopWaiting!();
       case '!flush': this.redis = { lease: null, counter: 0 }; return;
       case 'db': {
         const d = this.db[x]!;
         if (d.stage === 'open') {
           this.sockets[d.socket]!.heard.push(`send#${this.sockets[d.socket]!.phase}`);
-          if (d.beforeSend!()) { d.stage = 'sent'; return; }
-          this.db.splice(x, 1);
-          return d.resolve(true as never);
+          d.beforeSend!();
+          d.stage = 'sent';
+          return;
+        }
+        if (d.kind === 'online' && d.stage === 'sent') {
+          this.commit(d);
+          d.stage = 'committed';
+          return;
         }
         this.db.splice(x, 1);
-        return d.resolve(this.commit(d) as never);
+        return d.resolve((d.stage === 'committed' ? true : this.commit(d)) as never);
       }
       case '!dbfail': {
         const d = this.db.splice(x, 1)[0]!;
         return d.kind === 'online' ? d.resolve(false as never) : d.reject(new Error('injected'));
       }
       case '!dblost': {
-        const d = this.db.splice(x, 1)[0]!;
-        this.commit(d);
-        return d.resolve(false as never);
+        return this.db.splice(x, 1)[0]!.resolve(false as never);
       }
       default: throw new Error(`unknown step ${step}`);
     }
@@ -387,7 +405,7 @@ class World {
     const names = new Map<string, number>();
     const raw = JSON.stringify([
       this.redis.lease && { ...this.redis.lease, since: `#${this.redis.lease.since}` }, this.redis.counter, this.row, this.installed, this.faults, this.derivedLate, this.slowWrite,
-      this.sockets.map((s, k) => [s.phase, s.closing, s.superseded, s.evicted, s.pongs, s.identity.epoch, this.idle(k) ? 'finished' : s.heard]),
+      this.sockets.map((s, k) => [s.phase, s.closing, s.superseded, s.evicted, s.pongs, s.identity.epoch, s.stopWaiting !== null, this.idle(k) ? 'finished' : s.heard]),
       this.queues.map((q) => q.map((c) => [c.socket, c.kind, c.epoch, c.epoch === null ? c.acceptsAtSend : 0, c.executed, c.settled,
         c.executed && c.kind === 'write' ? { ...(c.answer as object), since: `#${(c.answer as { since: number }).since}` } : c.answer ?? null])),
       this.db.map((d) => [d.socket, d.kind, d.stage, d.write, d.observed]),
@@ -469,7 +487,7 @@ async function checkAtRest(world: World): Promise<{ broken: string[]; detector: 
   return { broken, detector };
 }
 
-const ESTABLISHED = ['accept', 'open 0', 'execute 0', 'answer 0', 'db 0', 'db 0'];
+const ESTABLISHED = ['accept', 'open 0', 'execute 0', 'answer 0', 'db 0', 'db 0', 'db 0'];
 
 export async function explore(options: ExploreOptions): Promise<ExploreResult> {
   const seen = new Set<string>();

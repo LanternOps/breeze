@@ -7,6 +7,8 @@
  * Rules checked:
  *  - always: a live socket the lease names is the one its process routes to;
  *  - always: no socket is superseded by one accepted before it;
+ *  - always, without a fault: no close writes offline over a newer live
+ *    socket's online write (a later repair would not take its alerts back);
  *  - at rest, without a fault: a live newest socket has an online device, and
  *    when every socket has closed the device is offline;
  *  - at rest, after any faults and then two healthy pong rounds: exactly one
@@ -31,10 +33,11 @@ const violations = (result: ExploreResult) =>
 describe('agent socket presence: every interleaving', () => {
   it.each<[string, ExploreOptions, number]>([
     ['one socket, one pong, one fault', { processes: [0], pongs: 1, faults: 1 }, 10_000],
-    ['one process: two sockets from their accept on', { processes: [0, 0], pongs: 0, faults: 0 }, 100_000],
-    ['one process: a reconnect over an established socket, one fault', { processes: [0, 0], pongs: 0, faults: 1, established: true }, 40_000],
-    ['two processes: a reconnect over an established socket', { processes: [0, 1], pongs: 0, faults: 0, established: true }, 10_000],
-    ['two processes: a reconnect over an established socket, one fault', { processes: [0, 1], pongs: 0, faults: 1, established: true }, 100_000],
+    ['one process: two sockets from their accept on', { processes: [0, 0], pongs: 0, faults: 0, errors: true, evict: true }, 10_000],
+    ['one process: a reconnect over an established socket, one fault', { processes: [0, 0], pongs: 0, faults: 1, established: true }, 20_000],
+    ['two processes: two sockets from their accept on', { processes: [0, 1], pongs: 0, faults: 0 }, 50_000],
+    ['two processes: a reconnect over an established socket, errors and evictions', { processes: [0, 1], pongs: 0, faults: 0, established: true, errors: true, evict: true }, 30_000],
+    ['two processes: a reconnect over an established socket, one fault', { processes: [0, 1], pongs: 0, faults: 1, established: true }, 50_000],
   ])('%s', async (_name, options, atLeast) => {
     const result = await explore(options);
     expect(violations(result)).toEqual([]);
@@ -46,6 +49,7 @@ describe('agent socket presence: every interleaving', () => {
     ['one process, three faults, three pongs', { processes: [0, 0], pongs: 3, faults: 3, errors: true, evict: true }],
     ['two processes, three faults, three pongs', { processes: [0, 1], pongs: 3, faults: 3, errors: true, evict: true }],
     ['three sockets over two processes', { processes: [0, 1, 0], pongs: 2, faults: 2, errors: true, evict: true }],
+    ['three sockets on one process', { processes: [0, 0, 0], pongs: 2, faults: 2, errors: true, evict: true }],
     ['three sockets over three processes', { processes: [0, 1, 2], pongs: 2, faults: 2, errors: true, evict: true }],
   ])('random walks beyond those bounds: %s', async (_name, options) => {
     expect(violations(await walk(options, 60_000, 14_274))).toEqual([]);
@@ -61,10 +65,10 @@ describe('the explorer sees a broken rule', () => {
     expect([...result.violations.keys()]).toContain('a socket was superseded by one accepted before it');
   });
 
-  it.each(['no-last-seen-advance', 'no-observed-cas', 'release-ignores-order'] as const)(
-    '%s: a live device goes offline without any fault', async (sabotage) => {
+  it.each(['no-row-version', 'no-lease-wait', 'release-ignores-order'] as const)(
+    '%s: a close writes offline over a live device without any fault', async (sabotage) => {
       const result = await reconnect([0, 1], 0, sabotage);
-      expect([...result.violations.keys()]).toContain('the newest socket is live and the device is offline, without any fault');
+      expect([...result.violations.keys()]).toContain('a close wrote offline over a newer live socket, without any fault');
     });
 
   it('no lease creation id: after a Redis flush the repair is never owed', async () => {
