@@ -1,0 +1,222 @@
+/**
+ * Client side of the two-process test stack (#13656 W5a0): where its processes
+ * are, an admin session, and a simulated agent that can be pointed at one
+ * process or at the proxy. Later waves add their two-process cases beside
+ * twoProcesses.smoke.test.ts and reuse this file.
+ *
+ * The agent mirrors what agent/tools/agentsim does on the wire (sim/enroll.go,
+ * sim/ws.go). It is not the Go simulator because these cases must choose the
+ * process for every single request; load runs still use the simulator.
+ */
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
+import Redis from 'ioredis';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../..');
+
+/** The stack's own values; an exported variable wins, as it does for Compose. */
+const fileEnv = parseEnv(readFileSync(path.join(REPO_ROOT, 'docker/multi-api.test.env'), 'utf8'));
+function setting(name: string, fallback?: string): string {
+  const value = process.env[name] || fileEnv[name] || fallback;
+  if (!value) throw new Error(`${name} is not set and docker/multi-api.test.env has no value for it`);
+  return value;
+}
+
+const HOST = setting('MULTI_API_HOST', '127.0.0.1');
+export const PROXY = `http://${HOST}:${setting('MULTI_API_PROXY_PORT', '13080')}`;
+export const API_1 = `http://${HOST}:${setting('MULTI_API_1_PORT', '13001')}`;
+export const API_2 = `http://${HOST}:${setting('MULTI_API_2_PORT', '13002')}`;
+export const API_2_CONTAINER = 'breeze-multi-api-2';
+
+export function docker(...args: string[]): string {
+  return execFileSync('docker', args, { encoding: 'utf8', timeout: 60_000 }).trim();
+}
+
+export function openRedis(): Redis {
+  return new Redis({
+    host: HOST,
+    port: Number(setting('MULTI_API_REDIS_PORT', '16379')),
+    password: setting('REDIS_PASSWORD'),
+    maxRetriesPerRequest: 2,
+  });
+}
+
+export const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+
+/**
+ * Poll until `probe` returns a value other than undefined. On timeout the error
+ * carries the last failure, so a red run says what was still wrong.
+ */
+export async function eventually<T>(
+  what: string, timeoutMs: number, probe: () => Promise<T | undefined>,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  let last: unknown = 'the probe never threw; its condition was simply not met';
+  for (;;) {
+    try {
+      const value = await probe();
+      if (value !== undefined) return value;
+    } catch (err) {
+      last = err instanceof Error ? err.message : err;
+    }
+    if (Date.now() >= deadline) throw new Error(`timed out after ${timeoutMs} ms waiting for ${what}: ${String(last)}`);
+    await sleep(250);
+  }
+}
+
+async function json<T>(res: Response, what: string, ok: readonly number[] = [200]): Promise<T> {
+  const text = await res.text();
+  if (!ok.includes(res.status)) throw new Error(`${what}: HTTP ${res.status}: ${text.slice(0, 400)}`);
+  return JSON.parse(text) as T;
+}
+
+export async function isReady(base: string): Promise<boolean> {
+  const res = await fetch(`${base}/ready`, { signal: AbortSignal.timeout(5_000) });
+  return res.status === 200 && ((await res.json()) as { ready?: boolean }).ready === true;
+}
+
+/** One un-labelled sample from a process's own metrics. */
+export async function metric(base: string, name: string): Promise<number> {
+  const res = await fetch(`${base}/metrics/scrape`, {
+    headers: { authorization: `Bearer ${setting('METRICS_SCRAPE_TOKEN')}` },
+  });
+  const body = await res.text();
+  if (res.status !== 200) throw new Error(`scrape ${base}: HTTP ${res.status}`);
+  const line = body.split('\n').find((l) => l.startsWith(`${name} `));
+  if (!line) throw new Error(`scrape ${base}: no ${name}`);
+  return Number(line.slice(name.length + 1));
+}
+
+/** The instance whose process owns the agent's socket, from the presence lease. */
+export async function ownerOf(redis: Redis, agentId: string): Promise<string | undefined> {
+  const raw = await redis.get(`agent-presence:${agentId}`);
+  return raw ? (JSON.parse(raw) as { instanceId: string }).instanceId : undefined;
+}
+
+export interface CommandRow { id: string; type: string; status: string }
+
+export class Admin {
+  private constructor(private readonly token: string) {}
+
+  static async login(base: string): Promise<Admin> {
+    const body = JSON.stringify({
+      email: setting('BREEZE_BOOTSTRAP_ADMIN_EMAIL'), password: setting('BREEZE_BOOTSTRAP_ADMIN_PASSWORD'),
+    });
+    // A login without the browser-binding cookie is refused; a browser
+    // bootstraps one first (routes/auth/binding.ts).
+    const binding = await fetch(`${base}/api/v1/auth/browser-binding/bootstrap`, { method: 'POST' });
+    if (binding.status !== 204) throw new Error(`auth binding bootstrap: HTTP ${binding.status}`);
+    const cookie = binding.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const res = await fetch(`${base}/api/v1/auth/login`, {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie }, body,
+    });
+    const { tokens } = await json<{ tokens?: { accessToken?: string } }>(res, 'admin login');
+    if (!tokens?.accessToken) throw new Error('admin login returned no access token');
+    return new Admin(tokens.accessToken);
+  }
+
+  async call<T>(base: string, method: 'GET' | 'POST', route: string, body?: unknown, ok?: readonly number[]): Promise<T> {
+    const res = await fetch(`${base}/api/v1${route}`, {
+      method,
+      headers: { authorization: `Bearer ${this.token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    return json<T>(res, `${method} ${route}`, ok);
+  }
+
+  /** An enrollment key on the first site of the seeded organization. */
+  async enrollmentKey(base: string): Promise<string> {
+    const { data: sites } = await this.call<{ data: Array<{ id: string; orgId: string }> }>(base, 'GET', '/orgs/sites');
+    const site = sites[0];
+    if (!site) throw new Error('the seeded database has no site');
+    const created = await this.call<{ key?: string }>(base, 'POST', '/enrollment-keys', {
+      orgId: site.orgId, siteId: site.id, name: 'multi-api', maxUsage: 1000,
+    }, [200, 201]);
+    if (!created.key) throw new Error('enrollment-key create returned no key');
+    return created.key;
+  }
+
+  /** Queue a command through one process. `delivery` says how it was handed over. */
+  dispatch(base: string, deviceId: string): Promise<CommandRow & { delivery: string }> {
+    return this.call(base, 'POST', `/devices/${deviceId}/commands`, { type: 'refresh_inventory' }, [201]);
+  }
+
+  async command(base: string, deviceId: string, commandId: string): Promise<CommandRow | undefined> {
+    const { data } = await this.call<{ data: CommandRow[] }>(base, 'GET', `/devices/${deviceId}/commands`);
+    return data.find((row) => row.id === commandId);
+  }
+}
+
+export interface CommandFrame { id: string; type: string }
+
+export class SimAgent {
+  /** Every command that reached this agent, over the socket or a heartbeat. */
+  readonly received: CommandFrame[] = [];
+  private socket: WebSocket | null = null;
+
+  private constructor(
+    readonly agentId: string, readonly deviceId: string, private readonly token: string,
+  ) {}
+
+  static async enroll(base: string, enrollmentKey: string): Promise<SimAgent> {
+    const hostname = `multi-api-${randomUUID().slice(0, 8)}`;
+    const res = await fetch(`${base}/api/v1/agents/enroll`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        enrollmentKey, enrollmentSecret: setting('AGENT_ENROLLMENT_SECRET'), hostname,
+        osType: 'linux', osVersion: 'multi-api test', architecture: 'amd64', agentVersion: '0.0.0',
+        hardwareInfo: { serialNumber: hostname, manufacturer: 'Breeze', model: 'multi-api', systemUuid: randomUUID() },
+      }),
+    });
+    const out = await json<{ agentId: string; deviceId: string; authToken: string }>(res, `enroll ${hostname}`, [200, 201]);
+    return new SimAgent(out.agentId, out.deviceId, out.authToken);
+  }
+
+  get connected(): boolean { return this.socket?.readyState === WebSocket.OPEN; }
+
+  /** Open the agent socket and wait for the server's welcome frame. */
+  async connect(base: string): Promise<void> {
+    const url = `${base.replace(/^http/, 'ws')}/api/v1/agent-ws/${this.agentId}/ws`;
+    // Node's WebSocket takes request headers here; the DOM type only knows protocols.
+    const init = { headers: { authorization: `Bearer ${this.token}` } } as unknown as string[];
+    const socket = new WebSocket(url, init);
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => { socket.close(); reject(new Error(`no welcome frame from ${url}`)); }, 15_000);
+      const fail = (why: string) => { clearTimeout(timer); reject(new Error(`agent socket ${url}: ${why}`)); };
+      socket.addEventListener('error', () => fail('failed before the welcome frame'));
+      socket.addEventListener('close', (event) => fail(`closed with ${event.code} before the welcome frame`));
+      socket.addEventListener('message', (event) => {
+        const frame = JSON.parse(String(event.data)) as { type?: string; id?: string };
+        if (frame.type === 'connected') { clearTimeout(timer); resolve(); return; }
+        if (frame.type === 'ping') { socket.send(JSON.stringify({ type: 'pong', timestamp: Date.now() })); return; }
+        if (frame.id) this.received.push({ id: frame.id, type: frame.type ?? '' });
+      });
+    });
+    this.socket = socket;
+  }
+
+  async heartbeat(base: string): Promise<void> {
+    const res = await fetch(`${base}/api/v1/agents/${this.agentId}/heartbeat`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        metrics: { cpuPercent: 5, ramPercent: 40, ramUsedMb: 4096, diskPercent: 30, diskUsedGb: 100 },
+        status: 'ok', agentVersion: '0.0.0',
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const body = await json<{ commands?: CommandFrame[] }>(res, `heartbeat via ${base}`);
+    this.received.push(...(body.commands ?? []).map(({ id, type }) => ({ id, type })));
+  }
+
+  complete(commandId: string): void {
+    this.socket!.send(JSON.stringify({ type: 'command_result', commandId, status: 'completed', exitCode: 0, stdout: '' }));
+  }
+
+  close(): void { this.socket?.close(); }
+}
