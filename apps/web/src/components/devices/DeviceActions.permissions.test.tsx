@@ -481,6 +481,26 @@ describe('DeviceActions Clear Sessions and Install Homebrew follow the permissio
     expect(screen.getByTestId('device-install-homebrew')).toBeInTheDocument();
   });
 
+  it.each(LAYOUTS)('hides Clear Sessions from remote:access without devices:read (%s)', async (layout) => {
+    h.granted.add('remote:access');
+    h.granted.add('devices:write');
+    await open(layout);
+    expect(clear()).toBeNull();
+  });
+
+  // Each grant that puts one item in the desktop "…" menu still draws it.
+  it.each([
+    ['devices:execute', /refresh/i],
+    ['devices:recover_agent', /restart agent/i],
+    ['devices:write', /edit details/i],
+  ])('draws More actions for %s alone', async (grant, item) => {
+    h.granted.add(grant);
+    // Online, so devices:execute does not also add Reboot to the menu.
+    render(<DeviceActions device={{ ...offlineDevice, status: 'online' }} />);
+    await userEvent.click(screen.getByTestId('device-actions-menu'));
+    expect(screen.getByRole('menuitem', { name: item })).toBeInTheDocument();
+  });
+
   it('draws no More actions button when the role has nothing to put in it', () => {
     h.granted.add('devices:read');
     render(<DeviceActions device={macDevice} />);
