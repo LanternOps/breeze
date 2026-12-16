@@ -2,6 +2,38 @@
 
 Tracking file for post-implementation feature verification results. Entries are logged most-recent-first.
 
+## Device-move IdP MFA: maintainer review revisions (#14206) — 2026-12-15
+
+**Branch:** `feat/11880-oidc-device-move-step-up`
+**Commit:** See the commit containing this entry.
+**Tested by:** Copilot
+**Result:** PASS for the targeted checks and all 57 required pre-PR gates; exact-head hosted CI remains a separate gate.
+
+### Changes covered
+- Require `max_age=0`, fresh signed `auth_time` through `assertFreshIdpAuthentication`, and exact signed ACR/accepted MFA method together. Share the existing bounded Entra re-auth tolerance; do not substitute `iat` for authentication freshness.
+- Add the default-disabled partner-only `security.allowIdpStepUp` policy in the existing Partner Settings security home and resolve it through `getEffectiveMfaPolicy`. Re-read policy at discovery, start, callback and polling, including after token verification.
+- Record the existing step-up granted/failed actions with provider, method and partner attribution, including callbacks without request auth context.
+- Refuse ambiguous user/provider links at discovery/start and when rechecking pinned authority; replace shared guard-list assertions with per-route SSO mutation permission tests.
+- Cover the real callback dispatch and domain-separated HMAC, token-exchange unavailability, five-minute popup expiry, retryable polls and cancellation without an error toast.
+
+### What was tested
+- [x] Core API: 999 tests passed across device ceremony, SSO routes, partner settings and MFA policy (two opt-in Redis skips in that run).
+- [x] API contracts: 819 tests passed across permission/MCP/database-context contracts, existing SSO helpers, MFA controls and partner settings inheritance.
+- [x] Existing-auth regressions: 614 tests passed across login, passkeys, SMS, auth middleware and device ceremony (runs overlap; two Redis skips).
+- [x] Audit writer: all 107 tests passed, including partner attribution without callback auth context.
+- [x] Private real Redis: all 70 device ceremony tests passed, including concurrent callback claims and one-time poll delivery.
+- [x] Web: 208 focused policy, popup, move-dialog and localization tests passed. The added inheritance badge required updating its exact badge-list assertion; that regression now passes.
+- [x] Shared catalog: all 14 tests passed, including classification and complete field coverage.
+- [x] API CI project-reference typecheck, changed-web production typecheck and changed-file ESLint passed. Typed policy fixtures explicitly default the new proof method off.
+- [x] Required `pnpm pre-pr`: 57 passed, 0 failed, 0 skipped, including API, docs, web and shared typechecks. The final run used command-local `safe.bareRepository=all` for the suites' generated bare Git fixtures; no global Git configuration was changed.
+
+### Notes
+- Hosted CI on the preceding repair head `007348116b` was fully green (run `49696910629`). This revision still needs its own hosted run and maintainer approval.
+- The first pre-PR run caught an async audit-test mock returning `void`; it now returns a resolved promise. Two unrelated fixture suites also hit this host's `safe.bareRepository=explicit`; both passed with the command-local fixture setting above, without changes to those suites.
+- The previous live development build remains unchanged. Its contributor-reported OTP-only behavior does not verify this stricter revision, which may require Keycloak credentials again. No manual Keycloak pass is claimed for the review revision.
+- The private Redis helper was removed. No development upgrade, database migration, Keycloak change or production action was performed.
+- The new policy and provider ACR have distinct, single settings homes; all eight locale catalogs include the policy copy. Non-English text is machine-drafted pending native review.
+
 ## Device-move IdP MFA: hosted CI contract repair (#14206) — 2026-12-15
 
 **Branch:** `feat/11880-oidc-device-move-step-up`

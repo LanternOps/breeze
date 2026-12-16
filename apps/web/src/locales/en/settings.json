@@ -1062,6 +1062,8 @@
     "sessionTimeout": "Session Timeout (minutes)",
     "maxSessions": "Max Concurrent Sessions",
     "requireMfa": "Require MFA for all users",
+    "allowIdpStepUp": "Allow identity-provider MFA for device moves",
+    "allowIdpStepUpHelp": "Partner technicians may verify device moves with fresh MFA from an explicitly trusted, linked OIDC provider. Disabled by default. Breeze enrollment and other sensitive actions are unchanged.",
     "ipAllowlist": "IP Allowlist",
     "inactiveWarning": "Allowlist configured but <strong>inactive</strong> — the API isn’t seeing real client IPs. Configure proxy trust (<first>TRUST_PROXY_HEADERS</first> + <second>TRUSTED_PROXY_CIDRS</second>) for it to take effect.",
     "statusUnavailable": "Couldn’t verify allowlist status. The server still enforces any saved allowlist — double-check your own IP is covered before saving.",

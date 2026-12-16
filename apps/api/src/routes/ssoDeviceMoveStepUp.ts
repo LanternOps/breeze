@@ -12,13 +12,15 @@ import { getRedis } from '../services/redis';
 import { rateLimiter } from '../services/rate-limit';
 import {
   buildAuthorizationUrl, exchangeCodeForTokens, generateNonce, generatePKCEChallenge,
-  idpAssertedMfa, verifyIdTokenSignature, type IDTokenClaims, type OIDCConfig,
+  assertFreshIdpAuthentication, idpAssertedMfa, REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS,
+  verifyIdTokenSignature, type IDTokenClaims, type OIDCConfig,
 } from '../services/sso';
+import { getEffectiveMfaPolicy } from '../services/mfaPolicy';
 import { mintStepUpGrant, moveOrgResourceDigest, stepUpGrantTtlSeconds } from '../services/mfaStepUpGrant';
 import { authorizationResponseIssuerMatches } from '../services/ssoCallbackBinding';
 import { checkSsoCallbackAddress, readSharedCallbackCutoff } from '../services/ssoCallbackAddress';
 import { moveOrgStepUpResource } from './auth/schemas';
-import { getCookieValue } from './auth/helpers';
+import { getCookieValue, writeAuthAudit } from './auth/helpers';
 
 type Provider = typeof ssoProviders.$inferSelect;
 type Binding = Pick<typeof ssoSessions.$inferSelect,
@@ -91,17 +93,14 @@ function eligible(provider: Provider, partnerId: string): boolean {
 
 function validTokenTimes(claims: IDTokenClaims, startedAt: number): boolean {
   const now = Math.floor(Date.now() / 1000);
-  // iat binds issuance to this nonce-bound response, not the factor's age.
-  // Fresh MFA depends on the opted-in ACR's mandatory, non-reusable IdP flow;
-  // auth_time can still describe the original reusable password login.
+  // Match re-auth's bounded Entra leeway; auth_time independently proves freshness.
   return Number.isSafeInteger(claims.iat)
-    && claims.iat >= Math.floor(startedAt / 1000) - TOKEN_CLOCK_SKEW_SECONDS
+    && claims.iat >= Math.floor(startedAt / 1000) - REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS
     && claims.iat <= now + TOKEN_CLOCK_SKEW_SECONDS
-    && Number.isFinite(claims.exp) && claims.exp > now && claims.exp > claims.iat
-    && (claims.auth_time === undefined || (
-      Number.isSafeInteger(claims.auth_time) && claims.auth_time >= 0
-      && claims.auth_time <= claims.iat + TOKEN_CLOCK_SKEW_SECONDS
-    ));
+    && Number.isFinite(claims.exp) && claims.exp > now - REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS
+    && claims.exp > claims.iat
+    && Number.isSafeInteger(claims.auth_time)
+    && assertFreshIdpAuthentication(claims, startedAt).ok;
 }
 
 function cookie(state: string, value: string, maxAge: number): string {
@@ -151,14 +150,33 @@ export function createDeviceMoveSsoStepUp(deps: Dependencies) {
   const system = <T>(fn: () => Promise<T>) =>
     runOutsideDbContext(() => withSystemDbAccessContext(fn));
 
+  async function policyAllows(userId: string, partnerId: string): Promise<boolean> {
+    const policy = await getEffectiveMfaPolicy(
+      { scope: 'partner', userId, partnerId, orgId: null },
+      { failClosed: true, failClosedMethods: true },
+    );
+    return policy.idpStepUpAllowed === true;
+  }
+
+  function audit(c: Context, actor: { userId: string; partnerId: string; providerId?: string },
+    granted: boolean, reason?: string) {
+    writeAuthAudit(c, {
+      userId: actor.userId, partnerId: actor.partnerId,
+      action: granted ? 'auth.mfa.stepup.granted' : 'auth.mfa.stepup.failed',
+      result: granted ? 'success' : 'failure', reason,
+      details: { providerId: actor.providerId, method: 'idp_step_up', operation: 'device_move_org' },
+    });
+  }
+
   async function providerAndLink(providerId: string, userId: string) {
     // Providers/links can be hidden from the partner request's RLS view.
     // Admission below still requires the exact authenticated partner axis.
     return system(async () => {
       const [provider] = await db.select().from(ssoProviders).where(eq(ssoProviders.id, providerId)).limit(1);
-      const [identity] = await db.select().from(userSsoIdentities).where(and(
+      const identities = await db.select().from(userSsoIdentities).where(and(
         eq(userSsoIdentities.providerId, providerId), eq(userSsoIdentities.userId, userId),
-      )).limit(1);
+      )).limit(2);
+      const identity = identities.length === 1 ? identities[0] : undefined;
       return { provider, identity };
     });
   }
@@ -180,6 +198,7 @@ export function createDeviceMoveSsoStepUp(deps: Dependencies) {
   }
 
   async function pinnedAuthority(attempt: Attempt): Promise<Provider | null> {
+    if (!await policyAllows(attempt.userId, attempt.partnerId)) return null;
     const { provider, identity } = await providerAndLink(attempt.providerId, attempt.userId);
     if (!provider || !eligible(provider, attempt.partnerId)
       || provider.configVersion !== attempt.providerVersion || provider.issuer !== attempt.issuer
@@ -192,12 +211,16 @@ export function createDeviceMoveSsoStepUp(deps: Dependencies) {
     const auth = c.get('auth') as AuthContext;
     if (auth.scope !== 'partner' || !auth.partnerId) return c.json({ providers: [] });
     try {
+      if (!await policyAllows(auth.user.id, auth.partnerId)) return c.json({ providers: [] });
       const providers = await system(async () => db.select({ provider: ssoProviders })
         .from(ssoProviders).innerJoin(userSsoIdentities, and(
           eq(userSsoIdentities.providerId, ssoProviders.id),
           eq(userSsoIdentities.userId, auth.user.id),
         )).where(eq(ssoProviders.partnerId, auth.partnerId!)));
-      return c.json({ providers: providers.filter(({ provider }) => eligible(provider, auth.partnerId!))
+      const counts = new Map<string, number>();
+      for (const { provider } of providers) counts.set(provider.id, (counts.get(provider.id) ?? 0) + 1);
+      return c.json({ providers: providers.filter(({ provider }) =>
+        counts.get(provider.id) === 1 && eligible(provider, auth.partnerId!))
         .map(({ provider }) => ({ id: provider.id, name: provider.name })) });
     } catch {
       return failure(c, 'Verification service unavailable', 503);
@@ -208,24 +231,32 @@ export function createDeviceMoveSsoStepUp(deps: Dependencies) {
     const auth = c.get('auth') as AuthContext;
     const body = await c.req.json().catch(() => null);
     const parsed = startSchema.safeParse(body);
-    if (!parsed.success) return failure(c, 'Invalid device move verification request', 400);
+    const reject = (error: string, status: 400 | 401 | 403 | 429 | 503) => {
+      audit(c, { userId: auth.user.id, partnerId: auth.partnerId!,
+        providerId: parsed.success ? parsed.data.providerId : undefined }, false, error);
+      return failure(c, error, status);
+    };
+    if (!parsed.success) return reject('Invalid device move verification request', 400);
     try {
+      if (!await policyAllows(auth.user.id, auth.partnerId!)) {
+        return reject('Identity provider step-up is disabled by partner policy', 403);
+      }
       const redis = getRedis();
-      if (!redis) return failure(c, 'Verification service unavailable', 503);
+      if (!redis) return reject('Verification service unavailable', 503);
       const rate = await runOutsideDbContext(() => rateLimiter(redis, `sso:device-move:start:${auth.user.id}`, 5, 5 * 60, 1, {
         onStoreUnavailable: () => { throw new Error('Verification throttle unavailable'); },
       }));
-      if (!rate.allowed) return failure(c, 'Too many verification attempts', 429);
+      if (!rate.allowed) return reject('Too many verification attempts', 429);
       const { provider, identity } = await providerAndLink(parsed.data.providerId, auth.user.id);
       if (!provider || !eligible(provider, auth.partnerId!) || !identity) {
-        return failure(c, 'Provider is not eligible for device move verification', 403);
+        return reject('Provider is not eligible for device move verification', 403);
       }
       if (!auth.token?.sid || auth.token.aep == null || auth.token.mep == null) {
-        return failure(c, 'Live session required', 401);
+        return reject('Live session required', 401);
       }
       const state = `${PREFIX}${randomHandle()}`;
       const signature = deps.signState(state);
-      if (!signature) return failure(c, 'Verification service unavailable', 503);
+      if (!signature) return reject('Verification service unavailable', 503);
       const pkce = generatePKCEChallenge();
       const attempt: Attempt = {
         state, requestId: randomHandle(), userId: auth.user.id, sid: auth.token.sid,
@@ -237,11 +268,11 @@ export function createDeviceMoveSsoStepUp(deps: Dependencies) {
         startedAt: Date.now(), expiresAt: Date.now() + TTL * 1000, result: { status: 'pending' },
       };
       if (!await withAuthDbAccessContext(auth, () => liveBinding(attempt, provider))) {
-        return failure(c, 'Live session required', 401);
+        return reject('Live session required', 401);
       }
       const authUrl = buildAuthorizationUrl({
         config: deps.getOIDCConfig(provider), state, nonce: attempt.nonce,
-        redirectUri: attempt.redirectUri, pkce,
+        redirectUri: attempt.redirectUri, pkce, maxAge: 0,
         acrValues: attempt.acr,
         claims: { id_token: { acr: { essential: true, value: attempt.acr }, amr: { essential: true } } },
       });
@@ -250,7 +281,7 @@ export function createDeviceMoveSsoStepUp(deps: Dependencies) {
       c.header('Set-Cookie', cookie(state, signature, TTL), { append: true });
       return c.json({ authUrl, requestId: attempt.requestId });
     } catch {
-      return failure(c, 'Verification service unavailable', 503);
+      return reject('Verification service unavailable', 503);
     }
   });
 
@@ -319,9 +350,19 @@ export function createDeviceMoveSsoStepUp(deps: Dependencies) {
       // Keep the claim through the absolute deadline, even when exchange fails.
       const claim = await redis.set(`${stateKey(state)}:claimed`, '1', 'EX', TTL, 'NX');
       if (claim !== 'OK') return c.text('Verification already completed.', 409);
-      recordUnavailable = () => redis.eval(compareReplace, 1, resultKey(requestId), raw,
-        JSON.stringify({ ...attempt, result: { status: 'failed', unavailable: true } }));
-      const fail = async (status: 400 | 403 | 410 | 503) => {
+      let audited = false;
+      const recordAudit = (granted: boolean, reason?: string) => {
+        if (audited) return;
+        audit(c, attempt, granted, reason);
+        audited = true;
+      };
+      recordUnavailable = () => {
+        recordAudit(false, 'verification_unavailable');
+        return redis.eval(compareReplace, 1, resultKey(requestId), raw,
+          JSON.stringify({ ...attempt, result: { status: 'failed', unavailable: true } }));
+      };
+      const fail = async (status: 400 | 403 | 410 | 503, reason = 'verification_rejected') => {
+        recordAudit(false, reason);
         attempt.result = { status: 'failed', unavailable: status === 503 };
         await redis.eval(compareReplace, 1, resultKey(requestId), raw, JSON.stringify(attempt));
         return c.text(status === 503 ? 'Verification service unavailable.' : 'Identity provider verification failed.', status);
@@ -337,18 +378,25 @@ export function createDeviceMoveSsoStepUp(deps: Dependencies) {
         || c.req.query('error') || !c.req.query('code')) return await fail(400);
 
       // No request/system DB context spans the IdP's network calls.
+      const config = deps.getOIDCConfig(provider);
+      let tokens;
+      try {
+        tokens = await runOutsideDbContext(() => exchangeCodeForTokens({
+          config, code: c.req.query('code')!, redirectUri: attempt.redirectUri, codeVerifier: attempt.codeVerifier,
+        }));
+      } catch {
+        return await fail(503, 'token_exchange_unavailable');
+      }
+      const idToken = tokens.id_token;
+      if (!idToken) return await fail(403, 'id_token_missing');
       let claims;
       try {
-        claims = await runOutsideDbContext(async () => {
-          const config = deps.getOIDCConfig(provider);
-          const tokens = await exchangeCodeForTokens({
-            config, code: c.req.query('code')!, redirectUri: attempt.redirectUri, codeVerifier: attempt.codeVerifier,
-          });
-          if (!tokens.id_token) throw new Error('Missing signed identity token');
-          return verifyIdTokenSignature(tokens.id_token, config, attempt.nonce);
-        });
+        claims = await runOutsideDbContext(() => verifyIdTokenSignature(
+          idToken, config, attempt.nonce,
+          { clockToleranceSeconds: REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS, mode: 'reauth' },
+        ));
       } catch {
-        return await fail(403);
+        return await fail(403, 'id_token_rejected');
       }
       if (claims.sub !== attempt.externalId || claims.iss !== attempt.issuer
         || !validTokenTimes(claims, attempt.startedAt)
@@ -366,8 +414,10 @@ export function createDeviceMoveSsoStepUp(deps: Dependencies) {
       attempt.expiresAt = Math.min(attempt.expiresAt, Date.now() + stepUpGrantTtlSeconds('device_move_org') * 1000);
       attempt.result = { status: 'complete', stepUpGrantId };
       if (!await redis.eval(compareReplace, 1, resultKey(requestId), raw, JSON.stringify(attempt))) {
+        recordAudit(false, 'verification_expired');
         return c.text('Verification expired.', 410);
       }
+      recordAudit(true);
       return c.text('Verification complete. You can close this window.');
     } catch {
       // A database/provider failure should terminate the opener's pending

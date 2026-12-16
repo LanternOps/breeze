@@ -315,6 +315,9 @@ export function idpAssertedMfa(claims: Pick<IDTokenClaims, 'amr'>): boolean {
 /** Tolerance for an IdP clock running ahead of ours. */
 const AUTH_TIME_SKEW_SECONDS = 120;
 
+/** Re-auth only: bounded leeway for Entra tokens backdated under max_age=0. */
+export const REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS = 300;
+
 /**
  * Verify the IdP actually re-authenticated the user for THIS transaction.
  *

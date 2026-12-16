@@ -1,14 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }));
+const { fetchMock, toastMock } = vi.hoisted(() => ({ fetchMock: vi.fn(), toastMock: vi.fn() }));
 vi.mock('../stores/auth', () => ({ fetchWithAuth: fetchMock }));
-vi.mock('./runAction', () => ({
-  runAction: async (opts: { request: () => Promise<Response>; parseSuccess: (value: unknown) => unknown }) => {
-    const response = await opts.request();
-    if (!response.ok) throw new Error('Start failed');
-    return opts.parseSuccess(await response.json());
-  },
-}));
+vi.mock('../components/shared/Toast', () => ({ showToast: toastMock }));
 
 import { discoverDeviceMoveSsoProviders, mintDeviceMoveSsoGrant } from './deviceMoveSsoStepUp';
 
@@ -84,6 +78,67 @@ describe('device move SSO step-up', () => {
     await rejected;
     await vi.advanceTimersByTimeAsync(5000);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(popup.close).toHaveBeenCalled();
+  });
+
+  it('cancels during start without displaying an error toast', async () => {
+    const controller = new AbortController();
+    fetchMock.mockImplementationOnce((_path: string, opts: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        opts.signal!.addEventListener('abort', () => reject(opts.signal!.reason), { once: true });
+      }));
+    const result = mintDeviceMoveSsoGrant({ providerId: 'idp', resource, signal: controller.signal });
+    const rejected = expect(result).rejects.toMatchObject({ name: 'AbortError' });
+    controller.abort();
+    await rejected;
+    expect(toastMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(popup.close).toHaveBeenCalled();
+  });
+
+  it.each([429, 503])('retries a transient HTTP %s poll without abandoning the verification', async status => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValueOnce(json({ authUrl: 'https://idp.example.com/auth', requestId: 'poll' }))
+      .mockResolvedValueOnce(new Response('Temporarily unavailable', { status }))
+      .mockResolvedValueOnce(json({ stepUpGrantId: 'grant' }));
+    const resolved = expect(mintDeviceMoveSsoGrant({
+      providerId: 'idp', resource, signal: new AbortController().signal,
+    })).resolves.toBe('grant');
+    await vi.advanceTimersByTimeAsync(1500);
+    await resolved;
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not retry a terminal unavailable verification result', async () => {
+    fetchMock.mockResolvedValueOnce(json({ authUrl: 'https://idp.example.com/auth', requestId: 'poll' }))
+      .mockResolvedValueOnce(json({ code: 'SSO_DEVICE_MOVE_VERIFICATION_FAILED' }, 503));
+    await expect(mintDeviceMoveSsoGrant({
+      providerId: 'idp', resource, signal: new AbortController().signal,
+    })).rejects.toThrow(/fresh MFA/i);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports server expiry explicitly rather than an invalid-factor failure', async () => {
+    fetchMock.mockResolvedValueOnce(json({ authUrl: 'https://idp.example.com/auth', requestId: 'poll' }))
+      .mockResolvedValueOnce(json({ code: 'SSO_DEVICE_MOVE_EXPIRED' }, 410));
+    await expect(mintDeviceMoveSsoGrant({
+      providerId: 'idp', resource, signal: new AbortController().signal,
+    })).rejects.toThrow(/expired/i);
+  });
+
+  it('limits pending polling to the server five-minute window', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementation(async (path: string) => path.endsWith('/start')
+      ? json({ authUrl: 'https://idp.example.com/auth', requestId: 'poll' })
+      : json({ status: 'pending' }, 202));
+    const rejected = expect(mintDeviceMoveSsoGrant({
+      providerId: 'idp', resource, signal: new AbortController().signal,
+    })).rejects.toThrow(/expired/i);
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    await rejected;
+    const calls = fetchMock.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60 * 1000);
+    expect(fetchMock).toHaveBeenCalledTimes(calls);
     expect(popup.close).toHaveBeenCalled();
   });
 

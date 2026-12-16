@@ -1062,6 +1062,8 @@
     "sessionTimeout": "Sitzungs-Timeout (Minuten)",
     "maxSessions": "Max. gleichzeitige Sitzungen",
     "requireMfa": "Erfordert MFA für alle Benutzer",
+    "allowIdpStepUp": "MFA des Identitätsanbieters für Geräteverschiebungen zulassen",
+    "allowIdpStepUpHelp": "Partnertechniker können Geräteverschiebungen mit frischer MFA eines ausdrücklich vertrauenswürdigen, verknüpften OIDC-Anbieters bestätigen. Standardmäßig deaktiviert. Breeze-Registrierung und andere sensible Aktionen bleiben unverändert.",
     "ipAllowlist": "IP-Zulassungsliste",
     "inactiveWarning": "Zulassungsliste konfiguriert, aber <strong>inaktiv</strong> – der API sieht keine echten Client-IPs. Konfigurieren Sie die Proxy-Vertrauensstellung (<first>TRUST_PROXY_HEADERS</first> + <second>TRUSTED_PROXY_CIDRS</second>), damit sie wirksam wird.",
     "statusUnavailable": "Der Status der Zulassungsliste konnte nicht überprüft werden. Der Server erzwingt weiterhin alle gespeicherten Zulassungslisten. Überprüfen Sie vor dem Speichern noch einmal, ob Ihre eigene IP abgedeckt ist.",

@@ -688,6 +688,8 @@ export interface InheritableSecuritySettings {
   complexity?: 'standard' | 'strict' | 'passphrase';
   expirationDays?: number;
   requireMfa?: boolean;
+  /** Partner-only opt-in for fresh IdP proof of sensitive device moves. */
+  allowIdpStepUp?: boolean;
   allowedMethods?: { totp?: boolean; sms?: boolean };
   sessionTimeout?: number;
   maxSessions?: number;

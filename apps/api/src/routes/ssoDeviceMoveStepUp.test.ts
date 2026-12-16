@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   store: new Map<string, string>(), select: vi.fn(), binding: vi.fn(),
   redisAvailable: true, throttled: false, throttleDown: false, authenticated: true,
   permissions: true, mfa: true, mint: vi.fn(), evalFails: false,
+  policy: vi.fn(), audit: vi.fn(), ambiguousIdentity: false,
   realRedis: null as import('ioredis').default | null,
 }));
 
@@ -64,6 +65,7 @@ vi.mock('../services/mfaStepUpGrant', async (importOriginal) => ({
   ...await importOriginal<typeof import('../services/mfaStepUpGrant')>(),
   mintStepUpGrant: mocks.mint,
 }));
+vi.mock('../services/mfaPolicy', () => ({ getEffectiveMfaPolicy: mocks.policy }));
 vi.mock('../services/sso', async (importOriginal) => ({
   ...await importOriginal<typeof import('../services/sso')>(),
   buildAuthorizationUrl: vi.fn((await importOriginal<typeof import('../services/sso')>()).buildAuthorizationUrl),
@@ -71,6 +73,7 @@ vi.mock('../services/sso', async (importOriginal) => ({
   verifyIdTokenSignature: vi.fn(),
 }));
 vi.mock('./auth/helpers', () => ({
+  writeAuthAudit: mocks.audit,
   getCookieValue: (header: string | undefined, name: string) =>
     header?.split(';').map(v => v.trim()).find(v => v.startsWith(`${name}=`))?.slice(name.length + 1),
 }));
@@ -102,6 +105,8 @@ beforeEach(() => {
   mocks.store.clear();
   mocks.redisAvailable = mocks.authenticated = mocks.permissions = mocks.mfa = true;
   mocks.throttled = mocks.throttleDown = mocks.evalFails = false;
+  mocks.ambiguousIdentity = false;
+  mocks.policy.mockResolvedValue({ idpStepUpAllowed: true });
   mocks.realRedis = null;
   mocks.auth = {
     principal: { kind: 'user_session' }, user: { id: id.user }, token: { sid: id.sid, aep: 3, mep: 7 },
@@ -122,11 +127,14 @@ beforeEach(() => {
   mocks.select.mockImplementation(() => ({
     from: (table: unknown) => {
       const rows = table === ssoProviders ? (mocks.provider ? [mocks.provider] : [])
-        : table === userSsoIdentities ? (mocks.identity ? [mocks.identity] : [])
+        : table === userSsoIdentities ? (mocks.identity
+          ? mocks.ambiguousIdentity ? [mocks.identity, { ...mocks.identity, id: 'second', externalId: 'other' }] : [mocks.identity]
+          : [])
           : table === refreshTokenFamilies ? (mocks.family ? [mocks.family] : []) : [];
       return {
-        where: () => ({ limit: async () => rows }),
-        innerJoin: () => ({ where: async () => mocks.provider && mocks.identity ? [{ provider: mocks.provider }] : [] }),
+        where: () => ({ limit: async (limit: number) => rows.slice(0, limit) }),
+        innerJoin: () => ({ where: async () => mocks.provider && mocks.identity
+          ? Array.from({ length: mocks.ambiguousIdentity ? 2 : 1 }, () => ({ provider: mocks.provider })) : [] }),
       };
     },
   }));
@@ -239,7 +247,7 @@ describe('device-move OIDC step-up', () => {
     const attempt = await ceremony();
     const url = new URL(attempt.authUrl);
     expect(url.searchParams.has('prompt')).toBe(false);
-    expect(url.searchParams.has('max_age')).toBe(false);
+    expect(url.searchParams.get('max_age')).toBe('0');
     expect(url.searchParams.get('acr_values')).toBe('urn:example:mfa');
     expect(JSON.parse(url.searchParams.get('claims')!)).toEqual({
       id_token: { acr: { essential: true, value: 'urn:example:mfa' }, amr: { essential: true } },
@@ -250,11 +258,16 @@ describe('device-move OIDC step-up', () => {
     const response = await callback(attempt);
     expect(response.status).toBe(200);
     expect(await response.text()).not.toContain('grant');
-    expect(verifyIdTokenSignature).toHaveBeenCalledWith('signed', config, expect.any(String));
+    expect(verifyIdTokenSignature).toHaveBeenCalledWith('signed', config, expect.any(String),
+      { clockToleranceSeconds: 300, mode: 'reauth' });
     expect(mocks.mint).toHaveBeenCalledExactlyOnceWith({
       operation: 'device_move_org', userId: id.user, sid: id.sid, authEpoch: 3, mfaEpoch: 7,
       resourceDigest: moveOrgResourceDigest(resource),
     });
+    expect(mocks.audit).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({
+      action: 'auth.mfa.stepup.granted', result: 'success', userId: id.user, partnerId: id.partner,
+      details: { providerId: id.provider, method: 'idp_step_up', operation: 'device_move_org' },
+    }));
     expect(await (await poll(attempt.requestId)).json()).toEqual({ stepUpGrantId: 'grant' });
     expect((await poll(attempt.requestId)).status).toBe(410);
     expect((await callback(attempt)).status).toBe(410);
@@ -321,15 +334,90 @@ describe('device-move OIDC step-up', () => {
     });
   });
 
-  it.each([undefined, 1])('accepts fresh ACR verification with reusable-session auth_time %s', async authTime => {
+  it.each([undefined, 1])('rejects fresh tokens and ACR with missing or stale auth_time %s', async authTime => {
     const attempt = await ceremony();
     const claims = await vi.mocked(verifyIdTokenSignature).getMockImplementation()!('signed', config, 'nonce');
     vi.mocked(verifyIdTokenSignature).mockResolvedValue({ ...claims, auth_time: authTime });
-    expect((await callback(attempt)).status).toBe(200);
-    expect(await (await poll(attempt.requestId)).json()).toEqual({ stepUpGrantId: 'grant' });
+    expect((await callback(attempt)).status).toBe(403);
+    expect((await poll(attempt.requestId)).status).toBe(403);
     expect((await poll(attempt.requestId)).status).toBe(410);
     expect((await callback(attempt)).status).toBe(410);
+    expect(mocks.mint).not.toHaveBeenCalled();
+    expect(mocks.audit).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({
+      action: 'auth.mfa.stepup.failed', result: 'failure', userId: id.user, partnerId: id.partner,
+      details: { providerId: id.provider, method: 'idp_step_up', operation: 'device_move_org' },
+    }));
+  });
+
+  it('accepts the bounded Entra re-auth clock quirk only with fresh auth_time', async () => {
+    const attempt = await ceremony();
+    const claims = await vi.mocked(verifyIdTokenSignature).getMockImplementation()!('signed', config, 'nonce');
+    const now = Math.floor(Date.now() / 1000);
+    vi.mocked(verifyIdTokenSignature).mockResolvedValue({ ...claims, iat: now - 299, exp: now - 2 });
+    expect((await callback(attempt)).status).toBe(200);
     expect(mocks.mint).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, undefined])('requires explicit partner policy approval (%s)', async idpStepUpAllowed => {
+    mocks.policy.mockResolvedValue({ idpStepUpAllowed });
+    expect(await (await app.request('/sso/step-up/device-move/options')).json()).toEqual({ providers: [] });
+    expect((await start()).status).toBe(403);
+    expect(mocks.store.size).toBe(0);
+    expect(mocks.audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'auth.mfa.stepup.failed', details: expect.objectContaining({ providerId: id.provider, method: 'idp_step_up' }),
+    }));
+  });
+
+  it.each(['callback', 'exchange', 'poll'])('rechecks policy revocation at %s', async phase => {
+    const attempt = await ceremony();
+    if (phase === 'poll') expect((await callback(attempt)).status).toBe(200);
+    if (phase === 'exchange') {
+      vi.mocked(exchangeCodeForTokens).mockImplementationOnce(async () => {
+        mocks.policy.mockResolvedValue({ idpStepUpAllowed: false });
+        return { access_token: 'access', token_type: 'Bearer', id_token: 'signed' };
+      });
+    } else mocks.policy.mockResolvedValue({ idpStepUpAllowed: false });
+    expect((await (phase === 'poll' ? poll(attempt.requestId) : callback(attempt))).status).toBe(403);
+    if (phase !== 'poll') expect(mocks.mint).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the policy service is unavailable', async () => {
+    const attempt = await ceremony();
+    mocks.policy.mockRejectedValue(new Error('policy unavailable'));
+    expect((await app.request('/sso/step-up/device-move/options')).status).toBe(503);
+    expect((await start()).status).toBe(503);
+    expect((await callback(attempt)).status).toBe(503);
+    expect((await poll(attempt.requestId)).status).toBe(503);
+    expect(mocks.mint).not.toHaveBeenCalled();
+  });
+
+  it.each(['start', 'callback', 'exchange', 'poll'])('refuses ambiguous linked identities at %s', async phase => {
+    const attempt = phase === 'start' ? null : await ceremony();
+    if (phase === 'poll') expect((await callback(attempt!)).status).toBe(200);
+    if (phase === 'exchange') {
+      vi.mocked(exchangeCodeForTokens).mockImplementationOnce(async () => {
+        mocks.ambiguousIdentity = true;
+        return { access_token: 'access', token_type: 'Bearer', id_token: 'signed' };
+      });
+    } else mocks.ambiguousIdentity = true;
+    if (phase !== 'exchange') {
+      expect(await (await app.request('/sso/step-up/device-move/options')).json()).toEqual({ providers: [] });
+    }
+    const response = phase === 'start' ? await start()
+      : phase === 'poll' ? await poll(attempt!.requestId) : await callback(attempt!);
+    expect(response.status).toBe(403);
+    if (phase !== 'poll') expect(mocks.mint).not.toHaveBeenCalled();
+  });
+
+  it('reports a token endpoint outage as unavailable rather than an invalid proof', async () => {
+    const attempt = await ceremony();
+    vi.mocked(exchangeCodeForTokens).mockRejectedValue(new Error('upstream unavailable'));
+    expect((await callback(attempt)).status).toBe(503);
+    expect((await poll(attempt.requestId)).status).toBe(503);
+    expect(mocks.audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'auth.mfa.stepup.failed', reason: 'token_exchange_unavailable',
+    }));
+    expect(mocks.mint).not.toHaveBeenCalled();
   });
 
   it('rejects a token expiring before its issuance despite valid clock skew', async () => {

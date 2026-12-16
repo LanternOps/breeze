@@ -1062,6 +1062,8 @@
     "sessionTimeout": "Temps mort de la session (minutes)",
     "maxSessions": "Sessions simultanées Max",
     "requireMfa": "Exiger MFA pour tous les utilisateurs",
+    "allowIdpStepUp": "Autoriser la MFA du fournisseur d'identité pour déplacer des appareils",
+    "allowIdpStepUpHelp": "Les techniciens du partenaire peuvent vérifier les déplacements avec une MFA récente d'un fournisseur OIDC lié et explicitement approuvé. Désactivé par défaut. L'inscription Breeze et les autres actions sensibles restent inchangées.",
     "ipAllowlist": "IP Liste des autorisés",
     "inactiveWarning": "Allowlist configuré mais <strong>inactive</strong> — le API ne voit pas de vraies IP clients. Configurez le proxy trust (<first>TRUST_PROXY_HEADERS</first> + <second>TRUSTED_PROXY_CIDRS</second>) pour qu’il prenne effet.",
     "statusUnavailable": "Je n’ai pas pu vérifier le statut de liste autorisée. Le serveur applique toujours toute liste d’autorisation enregistrée — vérifiez que votre propre IP est couvert avant d’enregistrer.",

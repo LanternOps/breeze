@@ -33,6 +33,7 @@ import {
   discoverOIDCConfig,
   assertSafeOidcEndpoint,
   assertFreshIdpAuthentication,
+  REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS,
   PROVIDER_PRESETS,
   type OIDCConfig,
   type EmailVerifiedClaim,
@@ -135,7 +136,7 @@ export const ssoRoutes = new Hono();
 const deviceMoveStepUp = createDeviceMoveSsoStepUp({
   getOIDCConfig,
   validateSessionBinding,
-  signState: buildSsoStateCookieValue,
+  signState: state => buildSsoStateCookieValue(state, 'sso-device-move-state'),
   callbackUri: buildSsoStartCallbackUri,
 });
 ssoRoutes.route('/step-up/device-move', deviceMoveStepUp.routes);
@@ -176,7 +177,7 @@ function buildSsoCookieSecuritySuffix(): string {
  * separation (same rationale as the M365 consent cookie). The label prefix
  * `sso-login-state:` further separates this key usage from any other HMAC.
  */
-function buildSsoStateCookieValue(state: string): string | null {
+function buildSsoStateCookieValue(state: string, label = 'sso-login-state'): string | null {
   const secret =
     process.env.APP_ENCRYPTION_KEY?.trim()
     || process.env.SECRET_ENCRYPTION_KEY?.trim();
@@ -185,7 +186,7 @@ function buildSsoStateCookieValue(state: string): string | null {
     return null;
   }
 
-  return createHmac('sha256', secret).update(`sso-login-state:${state}`).digest('hex');
+  return createHmac('sha256', secret).update(`${label}:${state}`).digest('hex');
 }
 
 function buildSsoStateCookie(state: string): string | null {
@@ -714,14 +715,6 @@ async function revalidateSsoDefaultRole(params: {
 }
 
 type SsoCallbackMode = 'login' | 'link' | 'reauth' | 'test';
-
-/**
- * #8862: clock leeway (seconds) on the RE-AUTH id_token only. Microsoft Entra
- * answers `max_age=0` with a token whose `exp` is already past on arrival.
- * 300s matches Microsoft's own token validator default. Login and link
- * verification take none.
- */
-const REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS = 300;
 
 /** Values of IdTokenVerificationError.failureKind allowed onto the audit row. */
 const ID_TOKEN_FAILURE_KINDS: ReadonlySet<string> = new Set<IdTokenVerifyFailureKind>([

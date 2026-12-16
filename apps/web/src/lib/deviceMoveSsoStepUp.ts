@@ -6,7 +6,7 @@ import { runAction } from './runAction';
 export interface DeviceMoveSsoProvider { id: string; name: string }
 
 const BASE = '/sso/step-up/device-move';
-const TIMEOUT_MS = 10 * 60 * 1000;
+const TIMEOUT_MS = 5 * 60 * 1000;
 
 function message(key: string): string {
   return i18n.t(/* i18n-dynamic */ `devices:moveDeviceOrgDialog.${key}`);
@@ -56,7 +56,8 @@ export async function mintDeviceMoveSsoGrant(opts: {
   popup.opener = null;
   const close = () => popup.close();
   opts.signal.addEventListener('abort', close, { once: true });
-  const signal = AbortSignal.any([opts.signal, AbortSignal.timeout(TIMEOUT_MS)]);
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  const signal = AbortSignal.any([opts.signal, timeout]);
   const deadline = Date.now() + TIMEOUT_MS;
   try {
     const start = await runAction<{ authUrl: string; requestId: string }>({
@@ -66,6 +67,7 @@ export async function mintDeviceMoveSsoGrant(opts: {
         signal,
       }),
       errorFallback: message('ssoUnavailable'),
+      suppressErrorToast: () => opts.signal.aborted || timeout.aborted,
       parseSuccess: (data) => {
         if (!record(data) || typeof data.authUrl !== 'string' || typeof data.requestId !== 'string') {
           throw new Error(message('ssoUnavailable'));
@@ -84,9 +86,15 @@ export async function mintDeviceMoveSsoGrant(opts: {
         signal,
       });
       signal.throwIfAborted();
-      const data: unknown = await response.json();
+      const data: unknown = await response.json().catch(() => null);
       if (response.status === 200 && record(data) && typeof data.stepUpGrantId === 'string' && data.stepUpGrantId) {
         return data.stepUpGrantId;
+      }
+      if (response.status === 410) throw new Error(message('ssoExpired'));
+      if (response.status === 429 || (response.status === 503
+        && (!record(data) || data.code !== 'SSO_DEVICE_MOVE_VERIFICATION_FAILED'))) {
+        await pause(signal);
+        continue;
       }
       if (response.status !== 202 || !record(data) || data.status !== 'pending') {
         throw new Error(message('ssoFailed'));
@@ -97,6 +105,10 @@ export async function mintDeviceMoveSsoGrant(opts: {
       await pause(signal);
     }
     throw new Error(message('ssoExpired'));
+  } catch (error) {
+    if (opts.signal.aborted) throw opts.signal.reason;
+    if (timeout.aborted || Date.now() >= deadline) throw new Error(message('ssoExpired'));
+    throw error;
   } finally {
     opts.signal.removeEventListener('abort', close);
     popup.close();

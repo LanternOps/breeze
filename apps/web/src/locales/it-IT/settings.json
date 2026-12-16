@@ -1062,6 +1062,8 @@
     "sessionTimeout": "Timeout sessione (minuti)",
     "maxSessions": "Sessioni simultanee massime",
     "requireMfa": "Richiedi MFA per tutti gli utenti",
+    "allowIdpStepUp": "Consenti MFA del provider di identità per spostare i dispositivi",
+    "allowIdpStepUpHelp": "I tecnici del partner possono verificare gli spostamenti con MFA recente di un provider OIDC collegato ed esplicitamente attendibile. Disattivato per impostazione predefinita. La registrazione Breeze e le altre azioni sensibili restano invariate.",
     "ipAllowlist": "Allowlist IP",
     "inactiveWarning": "Allowlist configurata ma <strong>inattiva</strong> — l'API non vede gli IP client reali. Configura la fiducia del proxy (<first>TRUST_PROXY_HEADERS</first> + <second>TRUSTED_PROXY_CIDRS</second>) affinché abbia effetto.",
     "statusUnavailable": "Impossibile verificare lo stato dell'allowlist. Il server applica comunque qualsiasi allowlist salvata — verifica che il tuo IP sia incluso prima di salvare.",
