@@ -71,11 +71,8 @@ import {
   type DeviceReattachIntent,
   type DeviceReattachment,
 } from '../../db/schema';
-import {
-  disconnectAgentCredentialGeneration,
-  publishAgentCredentialRevocation,
-  type AgentCredentialRevocationCloseCode,
-} from '../../routes/agentWs';
+import type { AgentCredentialRevocationCloseCode } from '../../routes/agentWs';
+import { disconnectGeneration } from '../agentRouting';
 import { revokePrincipalTokens } from '../helperPrincipalTokens';
 import { CLEARED_AGENT_CREDENTIALS, collectAgentCredentialHashes, sha256Hex } from '../agentCredentialHashes';
 import {
@@ -515,13 +512,13 @@ async function afterConfirmCommit(committed: CommittedConfirm): Promise<void> {
   ];
   for (const { agentId, hashes, closeCode, reason } of revocations) {
     if (hashes.length === 0) continue;
+    // This process's sockets now, every other process's through the
+    // revocation channel (with this close code and reason).
     try {
-      disconnectAgentCredentialGeneration(agentId, hashes, reason, closeCode);
+      await disconnectGeneration(agentId, hashes, reason, closeCode);
     } catch (err) {
-      report('local credential disconnect', err);
+      report('credential disconnect', err);
     }
-    void publishAgentCredentialRevocation({ agentId, revokedTokenHashes: hashes, closeCode, closeReason: reason })
-      .catch((err) => report('revocation broadcast', err));
   }
 
   await clearReattachSourceMarker(intent.sourceDeviceId, intent.id);

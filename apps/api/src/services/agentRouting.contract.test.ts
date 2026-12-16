@@ -68,10 +68,6 @@ const OWNER_LOCAL = new Set([
 const TEMPORARY_SOCKET_LOCAL = new Map([
   ['services/agentCommandAwait.ts', 'W2d moves the command-result waiter across processes'],
   // W2c's own callers, removed group by group as each moves to agentRouting.
-  ['routes/agents/enrollment.ts', 'W2c credential disconnects'],
-  ['routes/agents/enrollmentDeployKey.ts', 'W2c credential disconnects'],
-  ['routes/devices/core.ts', 'W2c credential disconnects'],
-  ['services/deviceReattach/confirm.ts', 'W2c credential disconnects'],
   ['routes/agents/mtls.ts', 'W2c mtls quarantine'],
   ['routes/monitors.ts', 'W2c other callers'],
   ['services/wakeOnLan.ts', 'W2c other callers'],

@@ -91,11 +91,7 @@ import { captureException } from '../../services/sentry';
 import type { InheritableRemoteAccessSettings } from '@breeze/shared';
 import { ERROR_CODES } from '@breeze/shared';
 import { hashEnrollmentKey } from '../../services/enrollmentKeySecurity';
-import {
-  disconnectAgent,
-  disconnectAgentCredentialGeneration,
-  publishAgentCredentialRevocation,
-} from '../agentWs';
+import { disconnect, disconnectGeneration } from '../../services/agentRouting';
 import { terminateDeviceRemoteSessions, TEARDOWN_FAILED } from '../../services/remoteSessionTeardown';
 import { decommissionDeviceInTransaction } from '../../services/deviceDecommission';
 import { NetworkIsolationUnresolvedError } from '../../services/networkIsolation/lifecycle';
@@ -2226,21 +2222,12 @@ coreRoutes.post(
     // The device update holds the mint lock through this request transaction.
     await revokePrincipalTokens(updated.id, { reason: 'rotated' });
 
-    // The DB generation check in agentWs is cluster-authoritative; this local
-    // close is the low-latency path for a socket owned by this API instance.
+    // The DB generation check in agentWs is cluster-authoritative; this is
+    // the low-latency path: this process's socket now, the others through the
+    // revocation channel. The audit records this process's close.
     const agentWsDisconnect = device.agentId
-      ? disconnectAgentCredentialGeneration(
-          device.agentId,
-          revokedTokenHashes,
-          'Agent credentials rotated',
-        )
+      ? await disconnectGeneration(device.agentId, revokedTokenHashes, 'Agent credentials rotated')
       : 'not-connected';
-    if (device.agentId && revokedTokenHashes.length > 0) {
-      void publishAgentCredentialRevocation({
-        agentId: device.agentId,
-        revokedTokenHashes,
-      });
-    }
 
     writeRouteAudit(c, {
       orgId: device.orgId,
@@ -2365,13 +2352,14 @@ coreRoutes.delete(
 
     // Same connect-time-only gap applies to the agent's own WS control
     // channel (#2230): a connected agent would keep its full command channel
-    // after decommission. Force-close it; the handshake gate
+    // after decommission. Force-close it, here now and on every other API
+    // process after this request commits (#13656 W2c); the handshake gate
     // (validateAgentToken) rejects the reconnect for decommissioned devices.
     // ('close-failed' means the channel may still be live — recorded in the
     // audit trail below. Quarantine flows don't force-close the socket; they
     // rely on the terminal-status write guard in agentWs.updateDeviceStatus.)
     const agentWsDisconnect = device.agentId
-      ? disconnectAgent(device.agentId, 4041, 'Device decommissioned')
+      ? await disconnect(device.agentId, 4041, 'Device decommissioned')
       : 'not-connected';
 
     writeRouteAudit(c, {

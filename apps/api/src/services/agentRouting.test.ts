@@ -84,7 +84,7 @@ describe('disconnectGeneration', () => {
 
     expect(result).toBe('closed');
     expect(disconnectAgentCredentialGeneration).toHaveBeenCalledTimes(1);
-    expect(disconnectAgentCredentialGeneration).toHaveBeenCalledWith('agent-1', [HASH_A, HASH_B], 'Agent credentials rotated', undefined);
+    expect(disconnectAgentCredentialGeneration).toHaveBeenCalledWith('agent-1', [HASH_A, HASH_B], 'Agent credentials rotated');
     expect(publishAgentCredentialRevocation).toHaveBeenCalledTimes(1);
     expect(publishAgentCredentialRevocation).toHaveBeenCalledWith({ agentId: 'agent-1', revokedTokenHashes: [HASH_A, HASH_B] });
     // The local close runs before the publish, as every caller did on main.

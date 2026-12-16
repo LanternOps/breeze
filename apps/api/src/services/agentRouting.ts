@@ -148,7 +148,11 @@ export async function disconnectGeneration(
   const ws = await import('../routes/agentWs');
   let local: AgentWsDisconnectResult;
   try {
-    local = ws.disconnectAgentCredentialGeneration(agentId, revokedTokenHashes, reason, closeCode);
+    // Without a close code the call is the three-argument one the callers made
+    // on main, so the receiver's default (4001) applies.
+    local = closeCode === undefined
+      ? ws.disconnectAgentCredentialGeneration(agentId, revokedTokenHashes, reason)
+      : ws.disconnectAgentCredentialGeneration(agentId, revokedTokenHashes, reason, closeCode);
   } catch (err) {
     console.error(`[agentRouting] local credential disconnect for ${agentId.slice(0, 12)} threw:`, err);
     captureException(err instanceof Error ? err : new Error(String(err)));
