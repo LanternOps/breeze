@@ -16,8 +16,10 @@
  *
  * Doubt counts for an unbound ticket and against a bound one. An unbound one is
  * refused only on evidence of another process: not on a registry that fails or
- * stays silent, nor on a record a dead process may have left. A V3 ticket that
- * names this process is refused while the local socket has no epoch yet.
+ * stays silent, nor on what a process that was gone before this one started
+ * left behind. (One that dies while this one runs counts until its record
+ * expires, 30 s at most.) A V3 ticket that names this process is refused while
+ * the local socket has no epoch yet.
  *
  * At mint, a lease that cannot name a generation (none, no epoch because an
  * older process wrote it, or no answer) yields a V2 ticket.
@@ -50,7 +52,8 @@ export interface RemoteTicketOwner {
  * names no owner and another API process is live.
  * `owner_unavailable`: it names a socket held here whose epoch is not known,
  * because no lease write has been answered yet. Nothing is wrong with the
- * ticket or its bearer, so every transport answers 503 and never 401.
+ * bearer, so every transport answers 503 and never 401. The ticket is spent all
+ * the same, like every V3 refusal: to try again is to mint another.
  */
 export type TicketOwnerRefusal =
   | 'owner_mismatch' | 'generation_mismatch' | 'not_sole_instance' | 'owner_unavailable';

@@ -237,9 +237,11 @@ function notePeers(live: InstanceRecord[], now: number): void {
  * The other API processes known to be running, from the topology checks alone:
  * no Redis call. An instance is listed here once its record has been seen for
  * {@link UNSUPPORTED_TOPOLOGY_GRACE_MS}, which outlives the key a dead process
- * leaves behind: it has been refreshed since it was first seen. Doubt is never
- * evidence of a peer: before that, after a failed read, or with no recent one,
- * the answer is empty. (#13656 W3a1)
+ * leaves behind: it has been refreshed since it was first seen, so a
+ * predecessor that was already dead never counts. A peer that dies later still
+ * counts until its key expires (30 s) and a check notices. Doubt is never
+ * evidence of a peer: before the grace, after a failed read, or with no recent
+ * one, the answer is empty. (#13656 W3a1)
  */
 export function provenPeerInstances(now: number = Date.now()): string[] {
   if (peersReadAt === null || now - peersReadAt > PEER_VIEW_MAX_AGE_MS) return [];
