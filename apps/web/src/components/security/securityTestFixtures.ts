@@ -44,7 +44,7 @@ export function notReportedFixture(recoveryKeyEscrowed = false): DeviceListSecur
 export const COUNTS_URL = '/devices/query/counts';
 
 /** A counts request as the page sent it. */
-export type CountsCall = DeviceListCountsRequest & { counts: Array<{ key: string; filter?: { operator: string; conditions: FilterCondition[] } }> };
+export type CountsCall = Omit<DeviceListCountsRequest, 'counts'> & { counts: Array<{ key: string; filter?: { operator: string; conditions: FilterCondition[] } }> };
 
 /**
  * Answers `POST /devices/query/counts` with each count by its key, or, for a

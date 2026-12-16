@@ -536,7 +536,7 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
         if (value && listed !== null) {
           expect(value).toMatchObject({ encryptionMethod: 'bitlocker', passwordPolicyCompliant: true, localAccounts: listed, adminAccounts: listed });
           expect(value.encryptionVolumes).toHaveLength(listed);
-          expect(value.encryptionVolumes[listed - 1]).toEqual({ drive: `V${listed}`, encrypted: true, method: 'xtsaes128', status: 'FullyEncrypted', percentEncrypted: 100 });
+          expect(value.encryptionVolumes![listed - 1]).toEqual({ drive: `V${listed}`, encrypted: true, method: 'xtsaes128', status: 'FullyEncrypted', percentEncrypted: 100 });
           expect(value.passwordPolicyChecks).toHaveLength(listed);
         }
       }

@@ -545,7 +545,7 @@ describe('POST /devices/query: the securityStatus projection', () => {
     const or = (...conditions: unknown[]) => ({ operator: 'OR', conditions });
     const sec = (row: Mixed) => row.projections.securityStatus;
     const cases: Array<[unknown, (row: Mixed) => boolean]> = [
-      [and(is('securityStatus.passwordPolicyCompliant', true), is('osType', 'windows')), (r) => sec(r).passwordPolicyCompliant && r.os === 'windows'],
+      [and(is('securityStatus.passwordPolicyCompliant', true), is('osType', 'windows')), (r) => sec(r).passwordPolicyCompliant === true && r.os === 'windows'],
       [and(is('securityStatus.passwordPolicyCompliant', false), is('securityStatus.localAccounts', 1, 'greaterThan'), is('securityStatus.firewallEnabled', false)),
         (r) => sec(r).passwordPolicyCompliant === false && sec(r).localAccounts! > 1 && sec(r).firewallEnabled === false],
       [or(is('securityStatus.passwordPolicyCompliant', true), is('osType', 'macos')), (r) => sec(r).passwordPolicyCompliant || r.os === 'macos'],

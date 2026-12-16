@@ -106,7 +106,7 @@ describe('the securityStatus projection', () => {
 
   it('every report value is masked by reported: null on a device with no report row', () => {
     const select = securityStatusProjection.select;
-    expect(render(select.reported).sql).toBe('list_proj_security_status.reported');
+    expect(render(select.reported!).sql).toBe('list_proj_security_status.reported');
     expect(render(securityStatusProjection.lateral({})).sql).toContain('(ss.device_id IS NOT NULL) AS reported');
     const fromReport = Object.keys(select).filter((key) => !['reported', 'recoveryKeyEscrowed'].includes(key)
       // Plain columns of the report row: NULL without one already.
@@ -114,9 +114,9 @@ describe('the securityStatus projection', () => {
     expect(fromReport.sort()).toEqual(['adminAccounts', 'encryptionMethod', 'encryptionStatus', 'encryptionVolumes', 'localAccounts',
       'passwordPolicyChecks', 'passwordPolicyCompliant', 'provider', 'riskLevel', 'status', 'threatsDetected']);
     for (const key of fromReport) {
-      expect(render(select[key as keyof typeof select]).sql, key).toMatch(/^\(CASE WHEN list_proj_security_status\.reported THEN /);
+      expect(render(select[key as keyof typeof select]!).sql, key).toMatch(/^\(CASE WHEN list_proj_security_status\.reported THEN /);
     }
-    expect(render(select.recoveryKeyEscrowed).sql).toBe('list_proj_security_status.escrowed');
+    expect(render(select.recoveryKeyEscrowed!).sql).toBe('list_proj_security_status.escrowed');
   });
 });
 
