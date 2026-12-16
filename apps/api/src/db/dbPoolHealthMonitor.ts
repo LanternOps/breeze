@@ -59,6 +59,11 @@ import {
 } from '../services/dbConnectTimeoutStats';
 import { resolveRequestDatabaseConfig } from './requestDatabaseConfig';
 import {
+  __resetConnectionBudgetForTests,
+  maybeRefreshConnectionBudget,
+  type SideClientRunner,
+} from './connectionBudget';
+import {
   WEDGED_BACKEND_PROLOGUE_QUERY_PREFIX,
   WEDGED_BACKEND_SCANNER_RECLAIM_MIN_AGE_MS,
   getWedgedBackendMinAgeMs,
@@ -230,16 +235,19 @@ export class DbPoolProbeTimedOutError extends Error {
 }
 
 /**
- * Opens a single-use postgres.js client, runs `select 1`, and closes it.
+ * Opens a single-use postgres.js client (max 1), runs `fn` on it, and closes it.
  *
  * MUST NOT reuse the main pool — that is the entire diagnostic. A fresh client
  * builds fresh connection closures, so it is unaffected by a poisoned slot in
  * the main pool and can therefore prove the database is reachable while the pool
- * cannot reach it.
+ * cannot reach it. The same property makes it the right place for other reads
+ * that must not queue behind (or spend a slot of) the request pool, such as the
+ * connection-budget read (#14247).
  */
-export async function probeFreshDatabaseConnection(
+export async function withPoolHealthSideClient<T>(
+  fn: (sql: postgres.Sql) => Promise<T>,
   timeoutMs: number = getDbPoolHealthProbeTimeoutMs(),
-): Promise<void> {
+): Promise<T> {
   let client: ReturnType<typeof postgres>;
   try {
     const { url } = resolveRequestDatabaseConfig();
@@ -268,8 +276,8 @@ export async function probeFreshDatabaseConnection(
     // ourselves — otherwise a probe against a saturated server could outlive the
     // watchdog interval and overlap the next tick.
     let timer: NodeJS.Timeout | undefined;
-    await Promise.race([
-      client`select 1`.then(() => undefined),
+    return await Promise.race([
+      fn(client),
       new Promise<never>((_, reject) => {
         timer = setTimeout(
           () => reject(new DbPoolProbeTimedOutError(`pool-health probe exceeded ${timeoutMs}ms`)),
@@ -304,6 +312,13 @@ export async function probeFreshDatabaseConnection(
         );
       });
   }
+}
+
+/** Opens a single-use client and runs `select 1` on it. See `withPoolHealthSideClient`. */
+export async function probeFreshDatabaseConnection(
+  timeoutMs: number = getDbPoolHealthProbeTimeoutMs(),
+): Promise<void> {
+  await withPoolHealthSideClient((sql) => sql`select 1`.then(() => undefined), timeoutMs);
 }
 
 let probeCloseFailures = 0;
@@ -460,6 +475,23 @@ export async function assessDbPoolHealth(
 let timer: NodeJS.Timeout | null = null;
 let activeIntervalMs: number | null = null;
 let checkInFlight = false;
+
+type ConnectionBudgetRefresher = (run: SideClientRunner) => Promise<void>;
+let connectionBudgetRefresher: ConnectionBudgetRefresher = (run) => maybeRefreshConnectionBudget(run);
+
+/** Test seam: lets lifecycle tests run the timer without opening a real socket. */
+export function __setConnectionBudgetRefresherForTests(fn: ConnectionBudgetRefresher): void {
+  connectionBudgetRefresher = fn;
+}
+
+/** Never rejects: the budget read is best-effort and must not wedge `checkInFlight`. */
+function refreshBudgetOnSideClient(): Promise<void> {
+  try {
+    return connectionBudgetRefresher(withPoolHealthSideClient).catch(() => {});
+  } catch {
+    return Promise.resolve();
+  }
+}
 let lastAssessment: DbPoolHealthAssessment | null = null;
 let checkFailures = 0;
 let lastCaptureAtByKey = new Map<string, number>();
@@ -618,12 +650,21 @@ export function startDbPoolHealthMonitor(): number | null {
       return;
     }
     checkInFlight = true;
-    void runDbPoolHealthCheck().finally(() => {
-      checkInFlight = false;
-    });
+    // The budget refresh (#14247) runs AFTER the check settles and inside this
+    // guard, so at most one side connection from this module is open at a time.
+    void runDbPoolHealthCheck()
+      .then(() => refreshBudgetOnSideClient())
+      .finally(() => {
+        checkInFlight = false;
+      });
   }, activeIntervalMs);
   // Unref'd: the watchdog must never be the reason the process stays alive.
   timer.unref?.();
+  // Boot read (#14247): do not wait a whole interval for the first ratio.
+  checkInFlight = true;
+  void refreshBudgetOnSideClient().finally(() => {
+    checkInFlight = false;
+  });
   return activeIntervalMs;
 }
 
@@ -639,6 +680,8 @@ export function __resetDbPoolHealthMonitorForTests(): void {
   stopDbPoolHealthMonitor();
   __resetWedgedBackendMonitorForTests();
   checkInFlight = false;
+  connectionBudgetRefresher = (run) => maybeRefreshConnectionBudget(run);
+  __resetConnectionBudgetForTests();
   lastAssessment = null;
   checkFailures = 0;
   probeCloseFailures = 0;
