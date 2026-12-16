@@ -242,23 +242,30 @@ func (pair *resultPair) write(t *testing.T, output *json.Encoder) {
 	}
 }
 
-// uploadWorkerLogs are the messages an upload worker logs from its own
-// goroutine (upload_pool.go). Every other line comes from the run's
-// coordinator, in walk order.
+// uploadWorkerLogs are the messages logged only from an upload worker's
+// own goroutine (upload_pool.go and the upload attempts it calls).
+// TestCanonicalRunLogs checks each one still exists.
 var uploadWorkerLogs = []string{
 	"file upload failed permanently, skipping without retry",
 	"file upload failed, retrying once",
 	"file was modified while being backed up, recorded as volatile",
+	"an earlier writer of this snapshot is still active; waiting before sending the file again",
 }
 
-// canonicalRunLogs orders a run's log lines for comparison. A worker logs
-// while the coordinator accounts for earlier files, and the in-memory pass
-// starts the next upload before it accounts for the head, so how the two
-// streams interleave is scheduling, not behaviour. Coordinator lines keep
-// their exact order, then worker lines follow: in their own order with one
-// worker, whose uploads are serial, and sorted with several. A message not
-// listed above counts as a coordinator line and keeps its exact position.
+// canonicalRunLogs orders a run's log lines for comparison. With several
+// workers, uploads finish in any order, so the lines are sorted. With one
+// worker, uploads are serial, but the worker logs from its own goroutine
+// while the coordinator accounts for earlier files: the in-memory pass
+// starts the next upload before it accounts for the head, so a worker line
+// for file k+1 can land before or after the coordinator's line for file k.
+// Only that interleaving is scheduling. Coordinator lines keep their exact
+// order, followed by worker lines in their exact order. A message not
+// listed above keeps its exact position among the coordinator lines.
 func canonicalRunLogs(lines []string, workers int) []string {
+	if workers > 1 {
+		slices.Sort(lines)
+		return lines
+	}
 	var coordinator, worker []string
 	for _, line := range lines {
 		if slices.ContainsFunc(uploadWorkerLogs, func(msg string) bool { return strings.Contains(line, `"msg":"`+msg+`"`) }) {
@@ -266,9 +273,6 @@ func canonicalRunLogs(lines []string, workers int) []string {
 		} else {
 			coordinator = append(coordinator, line)
 		}
-	}
-	if workers > 1 {
-		slices.Sort(worker)
 	}
 	return append(coordinator, worker...)
 }
@@ -936,7 +940,24 @@ func TestCanonicalRunLogs(t *testing.T) {
 	if !same(serial, []string{retryB, skipA, retryA, skipB}, 4) {
 		t.Error("parallel workers' completion order is a difference")
 	}
-	if same(serial, []string{retryA, skipA, skipB}, 4) || same(serial, []string{retryA, skipA, retryA, skipB}, 4) {
-		t.Error("a missing or changed worker line was not compared")
+	for _, workers := range []int{1, 4} {
+		if same(serial, []string{retryA, skipA, skipB}, workers) || same(serial, []string{retryA, skipA, retryA, skipB}, workers) {
+			t.Errorf("%d workers: a missing or changed worker line was not compared", workers)
+		}
+	}
+	// A renamed message would quietly move its lines to exact comparison
+	// and bring the flake back; fail here instead.
+	var source []byte
+	for _, name := range []string{"upload_pool.go", "snapshot.go"} {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source = append(source, b...)
+	}
+	for _, msg := range uploadWorkerLogs {
+		if !bytes.Contains(source, []byte(`"`+msg+`"`)) {
+			t.Errorf("worker log message %q not found", msg)
+		}
 	}
 }
