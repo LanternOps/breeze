@@ -73,10 +73,15 @@ const PROJECTION_ROW = 'ss';
 /** JSON lists the projection may walk per page row (volumes, checks, accounts). */
 const LISTS_PER_ROW = 10;
 
+/** The report row's device key: unique, on `device_id` alone (`expectDeviceKey`). */
+const DEVICE_KEY = 'security_status_device_id_unique';
+
 interface PlanNode {
   'Node Type': string;
   'Relation Name'?: string;
   Alias?: string;
+  'Index Name'?: string;
+  'Index Cond'?: string;
   'Actual Rows'?: number;
   'Actual Loops'?: number;
   'Rows Removed by Filter'?: number;
@@ -89,16 +94,43 @@ interface PlanNode {
 
 const nodesOf = (node: PlanNode): PlanNode[] => [node, ...(node.Plans ?? []).flatMap(nodesOf)];
 
+/** A scan that looks up one device's report by the unique device key: each loop reads at most one row. */
+const probesDeviceKey = (node: PlanNode): boolean => node['Node Type'] === 'Index Scan'
+  && node['Index Name'] === DEVICE_KEY && /^\(device_id = [\w.]+\)$/.test(node['Index Cond'] ?? '');
+
 /**
  * Rows the plan's scans of `table` read: returned or filtered out, over all
- * loops. EXPLAIN rounds both to whole rows per loop, so a scan that finds a row
- * in few of its loops counts as none: `scansOf` says whether it ran.
+ * loops. EXPLAIN reports each figure per loop, rounded: Postgres 16 prints
+ * `Actual Rows` and the removed rows as whole numbers, so a scan that finds a
+ * row in few of its loops counts as none (`scansOf` says whether it ran);
+ * Postgres 18 prints `Actual Rows` to two decimals and the removed rows still
+ * whole. A device-key lookup that returns its row in a third of its loops and
+ * filters it out in the rest reads one row per loop; 16 shows that as 0 + 1,
+ * 18 as 0.33 + 1. Such a lookup reads at most one row per loop, so its figure
+ * counts as at most 1: a second read of a device's report is a second loop
+ * (or a second scan) and still counts.
  */
 function rowsRead(plan: PlanNode, table: string): number {
   return Math.round(nodesOf(plan)
     .filter((node) => node['Relation Name'] === table && node['Node Type'] !== 'Bitmap Index Scan')
-    .reduce((sum, node) => sum + ((node['Actual Rows'] ?? 0) + (node['Rows Removed by Filter'] ?? 0)
-      + (node['Rows Removed by Index Recheck'] ?? 0)) * (node['Actual Loops'] ?? 0), 0));
+    .reduce((sum, node) => {
+      const perLoop = (node['Actual Rows'] ?? 0) + (node['Rows Removed by Filter'] ?? 0) + (node['Rows Removed by Index Recheck'] ?? 0);
+      return sum + (probesDeviceKey(node) ? Math.min(perLoop, 1) : perLoop) * (node['Actual Loops'] ?? 0);
+    }, 0));
+}
+
+/**
+ * `index` is unique, whole-table, and keyed on the `device_id` column alone (one
+ * key column, no expression): what `rowsRead` relies on for a device-key lookup.
+ */
+async function expectDeviceKey(index: string): Promise<void> {
+  const rows = await getTestDb().execute(sql`
+    SELECT i.indisunique AS "unique", i.indpred IS NULL AS "whole", i.indexprs IS NULL AS "plain", i.indnkeyatts::int AS "keys",
+           (SELECT array_agg(a.attname::text ORDER BY a.attnum) FROM pg_attribute a
+             WHERE a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)) AS "columns"
+      FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+     WHERE c.relname = ${index} AND c.relnamespace = 'public'::regnamespace`);
+  expect(Array.from(rows)).toEqual([{ unique: true, whole: true, plain: true, keys: 1, columns: ['device_id'] }]);
 }
 
 /** How many times the plan scanned `table`. */
@@ -195,6 +227,7 @@ async function seed(): Promise<TwoPartners> {
   for (const table of ['devices', 'security_status', 'device_recovery_keys', 'organizations']) {
     await admin.execute(sql.raw(`ANALYZE public.${table}`));
   }
+  await expectDeviceKey(DEVICE_KEY);
   return f;
 }
 

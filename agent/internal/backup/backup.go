@@ -86,6 +86,7 @@ var collectLayout = layout.Collect
 
 // BackupConfig defines backup configuration settings.
 type BackupConfig struct {
+	Seed               *SeedConfig
 	Provider           providers.BackupProvider
 	Paths              []string
 	Excludes           []string // Glob exclusion patterns for file-mode backups (see excludeMatcher)
@@ -205,6 +206,7 @@ type BaseAttestation struct {
 // `bytesBackedUp`, `filesBackedUp`). Without tags Go emits PascalCase and the
 // server can't record snapshot id / size (total_size stays null).
 type BackupJob struct {
+	*SeedDecline
 	ID          string    `json:"id"`
 	StartedAt   time.Time `json:"startedAt"`
 	CompletedAt time.Time `json:"completedAt"`
@@ -564,6 +566,17 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	m.mu.Lock()
 	progressFn := m.progressFn
 	m.mu.Unlock()
+	// Only inventory emits alongside this ticker. Preserve the callback's
+	// single-caller contract while retaining liveness during a slow walk.
+	if cfg := m.config.Seed; cfg != nil && cfg.Block != nil && progressFn != nil {
+		report := progressFn
+		var progressMu sync.Mutex
+		progressFn = func(p RunProgress) {
+			progressMu.Lock()
+			defer progressMu.Unlock()
+			report(p)
+		}
+	}
 	stopRunKeepalive := startRunKeepalive(runCtx, progressFn)
 	defer stopRunKeepalive()
 
@@ -599,6 +612,16 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		job.CompletedAt = time.Now().UTC()
 		job.Error = err
 		return job, err
+	}
+	var seedDir *seedState
+	if cfg := m.config.Seed; cfg != nil {
+		seedDir, err = m.beginSeedRun(cfg)
+		if err != nil {
+			return failRun(err)
+		}
+		if seedDir != nil {
+			defer seedDir.close()
+		}
 	}
 	var fallback bool
 	var selectionErr error
@@ -859,6 +882,18 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	if journal != nil {
 		// Best effort, like every journal write.
 		_ = journal.StartAttempt()
+	}
+	// Probing writes to the reservation. Journal adoption and the writer
+	// fence must have settled before the first probe.
+	var seed *SeedBlock
+	if cfg := m.config.Seed; cfg != nil && cfg.Block != nil {
+		seed, err = m.prepareSeed(runCtx, job, seedDir)
+		if err != nil {
+			if runCtx.Err() != nil {
+				return stopBackupRun()
+			}
+			return failRun(err)
+		}
 	}
 	// VSS: create shadow copy on Windows for application-consistent backup
 	var vssSession *vss.VSSSession
@@ -1123,6 +1158,18 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 
 	if err := runCtx.Err(); err != nil {
 		return stopBackupRun()
+	}
+	if seed != nil {
+		var shadows map[string]string
+		if vssSession != nil {
+			shadows = vssSession.ShadowPaths
+		}
+		if err := m.inventorySeed(runCtx, seedDir, seed, excludes, shadows, progressFn); err != nil {
+			if runCtx.Err() != nil {
+				return stopBackupRun()
+			}
+			return failRun(err)
+		}
 	}
 	// The tree walk emits nothing of its own and can run for many minutes on a
 	// large volume, so without a bounding pair of log lines it is
@@ -2029,6 +2076,7 @@ func dirNeedsEntry(info os.FileInfo, owner *FileOwner, empty, sdCapture bool) bo
 // inventoryRequest is opt-in. A seed walk streams records to visit without
 // allocating a backupFile slice. No ordinary run supplies this request.
 type inventoryRequest struct {
+	stateRoot                *os.Root
 	ctx                      context.Context
 	stateDir, layout, filter string
 	excludes                 []string
@@ -2039,14 +2087,23 @@ type inventoryRequest struct {
 }
 
 func (m *BackupManager) collectInventory(req *inventoryRequest) error {
-	dir := inventoryDir(req.stateDir, req.layout)
-	release, err := lockInventoryLayout(req.stateDir, dir)
+	state := req.stateRoot
+	if state == nil {
+		root, err := openStateRoot(req.stateDir)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = root.Close() }()
+		state = root
+	}
+	dir, release, err := lockInventoryLayout(state, req.layout)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = dir.Close() }()
 	defer release()
 	for _, name := range seedinventory.StateFiles() {
-		if _, err := LstatRegularOrMissing(filepath.Join(dir, name)); err != nil {
+		if _, err := stateFileExists(dir, name); err != nil {
 			return err
 		}
 	}
@@ -2069,7 +2126,7 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 		filter = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q %q", filter, excludes)))
 	}
 	return seedinventory.RunDetailed(req.ctx, seedinventory.Options{
-		Dir: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
+		Dir: dir.Name(), StateRoot: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
 		Roots: roots, LiveRoots: m.config.Paths, StateDirs: append(dirs, shadows...), Exclude: newExcludeMatcher(excludes).matches,
 		Done: req.done, Progress: req.progress, EnterWalk: m.enterBackupWalk,
 		Skip: func(path string, info os.FileInfo) bool {
