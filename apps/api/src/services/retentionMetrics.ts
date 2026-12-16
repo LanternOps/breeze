@@ -77,6 +77,7 @@ export const RETENTION_JOB_NAMES = [
   'remote_session_retention',
   'removed_device_purge',
   'report_run_retention',
+  'restart_bitlocker_event_receipt_retention',
   'restore_point_attempt_retention',
   'script_execution_batch_retention',
   'script_execution_output_retention',

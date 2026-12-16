@@ -700,6 +700,7 @@ const envObjectSchema = z
     SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE: z.string().optional(),
     FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE: z.string().optional(),
     USER_NOTIFICATION_READ_RETENTION_ENFORCE: z.string().optional(),
+    RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE: z.string().optional(),
     TICKET_IMPORT_MAX_BYTES_PER_HOUR: z
       .string()
       .optional()
@@ -3113,6 +3114,8 @@ export const RETENTION_ENFORCE_BY_DEFAULT_FLAGS = [
   'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE',
   'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE',
   'USER_NOTIFICATION_READ_RETENTION_ENFORCE',
+  // #13202: receipts that only dedupe the agent's resent BitLocker events.
+  'RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE',
 ] as const;
 
 // ---------------------------------------------------------------------------

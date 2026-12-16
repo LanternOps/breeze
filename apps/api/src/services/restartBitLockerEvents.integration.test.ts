@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { withDbAccessContext, withDbTransaction, type DbAccessContext } from '../db';
 import { createOrganization, createPartner } from '../__tests__/integration/db-utils';
@@ -11,6 +11,22 @@ import {
   recordRestartBitLockerEvents,
   type RestartBitLockerIngestContext,
 } from './restartBitLockerEvents';
+
+// #13202 review: a hold that fails with a real SQL error (the statement aborts
+// the transaction it runs in). Off by default: the real hold runs.
+const holdFault = vi.hoisted(() => ({ on: false }));
+vi.mock('./patchRestartHold', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./patchRestartHold')>();
+  return {
+    ...actual,
+    holdPatchRestartForFailedSuspend: async (...args: Parameters<typeof actual.holdPatchRestartForFailedSuspend>) => {
+      if (!holdFault.on) return actual.holdPatchRestartForFailedSuspend(...args);
+      const { db } = await import('../db');
+      await db.execute(sql`select 1 / 0`);
+      throw new Error('the failing statement should have thrown');
+    },
+  };
+});
 
 type Fixture = { orgId: string; deviceId: string };
 
@@ -185,24 +201,72 @@ describe('restartBitLockerEvents (real Postgres)', () => {
     expect((await receipts(f.deviceId)).map((r) => r.event_id).sort()).toEqual([good.id, alsoGood.id].sort());
   });
 
-  it('keeps the batch when one event in it has a broken device link', async () => {
+  // #14163 review: a direct fixture instead of a context whose device id
+  // changed per read. The context names another organization's existing device
+  // with the own organization's id: RLS passes (the row's org_id is the own
+  // org), so only the composite device FK can refuse it.
+  //
+  // The heartbeat passes one context per beat, so every event of a beat has
+  // the same device link and a real beat cannot have one broken event among
+  // good ones; per-event FK isolation inside one beat cannot be shown without
+  // that getter. The entry point keeps the FK IMMEDIATE as defence in depth
+  // (see recordRestartBitLockerEvents); the next test pins that line.
+  it('acknowledges and persists nothing for a beat whose device link is broken', async () => {
+    const own = await createFixture();
+    const other = await createFixture();
+    const raws = [event(), event({ outcome: 'resumed_by_windows' })];
+    const ctx: RestartBitLockerIngestContext = { ...ctxFor(own), deviceId: other.deviceId };
+    await expect(recordRestartBitLockerEvents(agentContext(own.orgId), ctx, raws)).resolves.toEqual([]);
+    expect(await receipts(other.deviceId)).toHaveLength(0);
+    expect(await receipts(own.deviceId)).toHaveLength(0);
+    expect(await audits(other.deviceId)).toHaveLength(0);
+    const [count] = await getTestDb().execute(sql`
+      SELECT count(*)::int AS n FROM restart_bitlocker_event_receipts WHERE org_id = ${own.orgId}
+    `) as unknown as Array<{ n: number }>;
+    expect(count?.n).toBe(0);
+  });
+
+  // #13202 review: pins the `SET CONSTRAINTS ... IMMEDIATE` line. Without it
+  // the deferred FK is checked at the beat's COMMIT: every event "succeeds",
+  // the commit fails, and the beat is lost as one (the outer catch). With it,
+  // each event fails inside its own savepoint (the inner catch) and the beat's
+  // transaction commits. The acknowledgements are the same either way (none),
+  // so the test tells the two apart by which catch saw the error.
+  it('a broken device link fails each event in its own savepoint, not the beat at commit', async () => {
+    const own = await createFixture();
+    const other = await createFixture();
+    const raws = [event(), event({ outcome: 'resumed_by_windows' })];
+    const ctx: RestartBitLockerIngestContext = { ...ctxFor(own), deviceId: other.deviceId };
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(recordRestartBitLockerEvents(agentContext(own.orgId), ctx, raws)).resolves.toEqual([]);
+      const logged = error.mock.calls.map((args) => String(args[0]));
+      expect(logged.filter((m) => m.includes('] event not recorded'))).toHaveLength(2);
+      expect(logged.filter((m) => m.includes('] events not recorded'))).toEqual([]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  // #13202 review: the hold runs in its own savepoint with the catch outside
+  // it. A hold that fails with a SQL error must not roll back the event's
+  // receipt and audit row, or the agent would resend the event forever.
+  it('keeps the receipt and the audit row and acknowledges when the patch hold fails', async () => {
     const f = await createFixture();
-    const good = event();
-    const orphan = event();
-    // The heartbeat passes one context for the beat. To break the device link
-    // of the middle event only, the id is read per access: the first event
-    // reads it twice (receipt, then audit row), so the third read is the
-    // middle event's receipt.
-    let call = 0;
-    const ctx: RestartBitLockerIngestContext = {
-      ...ctxFor(f),
-      get deviceId() { call += 1; return call === 3 ? randomUUID() : f.deviceId; },
-    } as RestartBitLockerIngestContext;
-    const acked = await recordRestartBitLockerEvents(agentContext(f.orgId), ctx, [good, orphan, event()]);
-    expect(acked).toHaveLength(2);
-    expect(acked).toContain(good.id);
-    expect(acked).not.toContain(orphan.id);
-    expect(await receipts(f.deviceId)).toHaveLength(2);
+    const failed = event({ outcome: 'failed', error: 'access denied' });
+    const after = event({ outcome: 'resumed_no_restart' });
+    holdFault.on = true;
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(recordRestartBitLockerEvents(agentContext(f.orgId), ctxFor(f), [failed, after]))
+        .resolves.toEqual([failed.id, after.id]);
+    } finally {
+      holdFault.on = false;
+      error.mockRestore();
+    }
+    expect((await receipts(f.deviceId)).map((r) => r.event_id).sort()).toEqual([failed.id, after.id].sort());
+    expect((await audits(f.deviceId)).map((r) => r.action).sort())
+      .toEqual(['device.reboot.bitlocker_resumed', 'device.reboot.bitlocker_suspend_failed']);
   });
 
   it('refuses a receipt for another organization\'s device (RLS)', async () => {

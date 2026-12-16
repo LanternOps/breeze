@@ -84,6 +84,14 @@ vi.mock('./configPolicyPamLink', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./configPolicyPamLink')>()),
   policyEffectivelyCarriesPamLink: pamLink.carries,
 }));
+const { bitLocker } = vi.hoisted(() => ({
+  // policyEffectivelyArmsPatchBitLocker: the found policy's patch settings in
+  // effect (own or inherited) turn BitLocker suspension on (#13202).
+  bitLocker: { arms: vi.fn(async (_id: string) => false) },
+}));
+vi.mock('./configurationPolicy', () => ({
+  policyEffectivelyArmsPatchBitLocker: bitLocker.arms,
+}));
 vi.mock('./configPolicyCodeAuthoring', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./configPolicyCodeAuthoring')>()),
   codeAuthorityForToolCaller: vi.fn(async () => pamLink.authority.value),
@@ -600,6 +608,109 @@ describe('the re-link judges what it wrote', () => {
     arrange({ link: true, assignment: true }, false);
     result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
     expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
+    expect(savepoint.rolledBack).toBe(0);
+  });
+});
+
+// #13202: the default config policy is found by name and assigned to the whole
+// organization. When its patch settings in effect (own or inherited) turn
+// BitLocker suspension before restarts on, that assignment puts suspension
+// into effect on the org's Windows devices: it needs devices.execute and MFA,
+// the assistant is always refused, and the judgement is made inside the
+// savepoint that holds the link and assignment writes, so a refusal rolls both
+// back.
+describe('the re-link and BitLocker suspension before restarts', () => {
+  const NONE = { scriptsExecute: false, pamManagePolicy: false, mfaSatisfied: true, canAccessOrg: () => true };
+  const EXECUTE = { ...NONE, devicesExecute: true };
+  const savepoint = (dbModule as unknown as { savepoint: { rolledBack: number } }).savepoint;
+
+  /** An existing default list and default config policy whose patch settings turn suspension on. */
+  function arrange(written: { link?: boolean; assignment?: boolean }) {
+    mockLockedSelect([{ id: 'p1', name: 'Default Allowlist', rules: { software: [] } }], vi.fn());
+    vi.mocked(db.update).mockReturnValueOnce({ set: vi.fn().mockReturnValue({ where: () => Promise.resolve() }) } as any);
+    mockSelect([{ id: 'cfg-1' }], true); // the named default config policy
+    bitLocker.arms.mockResolvedValue(true);
+    return vi.mocked(db.insert).mockReturnValue(upserts(written));
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    emptyReadsByDefault();
+    savepoint.rolledBack = 0;
+    execRules.inForce.mockReset().mockResolvedValue(false);
+  });
+
+  afterEach(() => {
+    pamLink.authority.value = NONE;
+    bitLocker.arms.mockReset().mockResolvedValue(false);
+    for (const fn of [db.select, db.insert, db.update]) vi.mocked(fn).mockReset();
+  });
+
+  it('a person with devices.execute and MFA assigns it', async () => {
+    pamLink.authority.value = EXECUTE;
+    arrange({ assignment: true });
+    const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+    expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
+    expect(bitLocker.arms).toHaveBeenCalledWith('cfg-1');
+    expect(savepoint.rolledBack).toBe(0);
+  });
+
+  it('REST: a person without devices.execute gets the entry saved, the assignment rolled back, and why', async () => {
+    arrange({ assignment: true });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+      expect(result.status).toBe(200);
+      expect(result.body).toMatchObject({
+        success: true,
+        policyId: 'p1',
+        defaultConfigPolicyLink: { linked: false, code: 'patch_bitlocker_execute_required' },
+      });
+      expect(String((result.body.defaultConfigPolicyLink as { error: string }).error)).toMatch(/BitLocker/);
+      expect(savepoint.rolledBack).toBe(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('REST: without MFA the answer names MFA', async () => {
+    pamLink.authority.value = { ...EXECUTE, mfaSatisfied: false };
+    arrange({ assignment: true });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const result = await denyInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+      expect(result.body).toMatchObject({ success: true, defaultConfigPolicyLink: { linked: false, code: 'MFA_REQUIRED' } });
+      expect(savepoint.rolledBack).toBe(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('AI: refused even for a person with devices.execute and MFA', async () => {
+    pamLink.authority.value = EXECUTE;
+    arrange({ assignment: true });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const result = await approveInventorySoftware({
+        auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, actor: 'ai', audit: vi.fn(),
+      });
+      expect(result.status).toBe(403);
+      expect(result.body).toMatchObject({ code: 'patch_bitlocker_execute_required', policyId: 'p1' });
+      expect(String(result.body.error)).toMatch(/saved/);
+      expect(savepoint.rolledBack).toBe(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it.each([
+    ['the assignment was already in place', { link: true }],
+    ['nothing was written', {}],
+  ])('not judged when %s: suspension was already in effect there', async (_label, written) => {
+    arrange(written);
+    const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+    expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
+    expect(bitLocker.arms).not.toHaveBeenCalled();
     expect(savepoint.rolledBack).toBe(0);
   });
 });

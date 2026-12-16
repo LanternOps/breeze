@@ -39,6 +39,7 @@ import {
   codeAuthorityFor,
   codeAuthorityForToolCaller,
   codeRunningReferences,
+  handoffCandidatePolicyIds,
 } from './configPolicyCodeAuthoring';
 
 const ORG_A = '11111111-1111-4111-8111-111111111111';
@@ -811,5 +812,64 @@ describe('assertCodeHandoffAllowed: OS and role filters', () => {
       ownAssignments: [{ configPolicyId: H_SOURCE, level: 'site', targetId: H_SITE, priority: 10, osFilter: ['windows'], roleFilter: null }],
     });
     await expect(assertCodeHandoffAllowed(handoffExecutor(w), H_SOURCE, { scopes: 'all' }, noScripts)).resolves.toBeUndefined();
+  });
+});
+
+/**
+ * #13202: the candidates the assistant's assignment-removal door judges for
+ * BitLocker suspension. The same takeover targets as the handoff check (the
+ * group's peer groups, its members' site and organization), every active
+ * policy assigned there but the source, without the priority and filter
+ * refinements. The fake renders the assignment read's WHERE.
+ */
+describe('handoffCandidatePolicyIds', () => {
+  const SOURCE = '33333333-3333-4333-8333-333333333333';
+  const PEER_POLICY = '66666666-6666-4666-8666-666666666661';
+  const ORG_POLICY = '66666666-6666-4666-8666-666666666662';
+  const GROUP = '88888888-8888-4888-8888-888888888881';
+  const PEER_GROUP = '88888888-8888-4888-8888-888888888882';
+  const SITE = '55555555-5555-4555-8555-555555555555';
+  const dialect = new PgDialect();
+
+  function executor() {
+    return {
+      select: () => {
+        let table: unknown;
+        let joinOnlyActive = false;
+        let joined = false;
+        const chain: any = {};
+        chain.from = (t: unknown) => { table = t; return chain; };
+        chain.innerJoin = (_t: unknown, on?: SQL) => {
+          joined = true;
+          if (on) joinOnlyActive = dialect.sqlToQuery(on).params.includes('active');
+          return chain;
+        };
+        chain.where = (condition: SQL) => {
+          let rows: unknown[] = [];
+          if (table === deviceGroupMemberships) {
+            rows = joined ? [{ orgId: ORG_A, siteId: SITE }] : [{ groupId: PEER_GROUP }, { groupId: GROUP }];
+          } else if (table === organizations) rows = [{ partnerId: null }];
+          else if (table === configPolicyAssignments) {
+            if (!joinOnlyActive) throw new Error('the candidate read must keep active policies alone');
+            const params = dialect.sqlToQuery(condition).params;
+            rows = [
+              ...(params.includes(PEER_GROUP) ? [{ configPolicyId: PEER_POLICY }, { configPolicyId: PEER_POLICY }] : []),
+              ...(params.includes(ORG_A) ? [{ configPolicyId: ORG_POLICY }] : []),
+              // The read excludes the source's own rows; a fake that ignores that must not leak it.
+              { configPolicyId: SOURCE },
+            ];
+          }
+          const result: any = Promise.resolve(rows);
+          result.limit = () => Promise.resolve(rows);
+          return result;
+        };
+        return chain;
+      },
+    } as any;
+  }
+
+  it('names every other active policy assigned where it can take over, once each', async () => {
+    const ids = await handoffCandidatePolicyIds(executor(), SOURCE, { level: 'device_group', targetId: GROUP });
+    expect([...ids].sort()).toEqual([PEER_POLICY, ORG_POLICY].sort());
   });
 });
