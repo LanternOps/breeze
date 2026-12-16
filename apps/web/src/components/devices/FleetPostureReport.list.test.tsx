@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DeviceListManagementPostureProjection, DeviceSummary } from '@breeze/shared';
+import type { DeviceListManagementPostureProjection, DeviceListQuery, DeviceSummary } from '@breeze/shared';
 
 import '@/lib/i18n';
 import { json, serveDeviceList, summary, uuid } from './list/deviceListTestKit';
@@ -9,11 +9,8 @@ import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 
-// The Fleet posture report's drill-down on the shared device list
-// (`device_list_v2` on, #13868).
+// The Fleet posture report's drill-down on the shared device list (#13868).
 
-const preview = vi.hoisted(() => ({ available: true, settled: true }));
-vi.mock('./list/useDeviceListPreview', () => ({ useDeviceListPreview: () => preview }));
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: vi.fn(),
@@ -60,9 +57,9 @@ const ROWS = () => [
   }),
 ];
 
-function serve(opts: { rows?: DeviceSummary[] } = {}) {
+function serve(opts: { rows?: DeviceSummary[]; page?: (q: DeviceListQuery) => Response | undefined } = {}) {
   const rows = opts.rows ?? ROWS();
-  return serveDeviceList(fetchMock, () => ({ rows, total: rows.length }), (url) => {
+  return serveDeviceList(fetchMock, (q) => opts.page?.(q) ?? { rows, total: rows.length }, (url) => {
     if (url.startsWith('/devices/management-posture/summary')) {
       const category = new URLSearchParams(url.split('?')[1]).get('category') ?? 'rmm';
       return json(SUMMARY(category));
@@ -84,8 +81,6 @@ const legacyCalls = (server: ReturnType<typeof serve>) =>
 
 beforeEach(() => {
   fetchMock.mockReset();
-  preview.available = true;
-  preview.settled = true;
   window.history.replaceState(null, '', '/devices/posture');
   window.localStorage.clear();
   useAuthStore.setState({
@@ -95,29 +90,6 @@ beforeEach(() => {
     currentOrgId: null, allOrgs: true,
     organizations: [{ id: ORG_A, name: 'Alpha Org' }, { id: ORG_B, name: 'Beta Org' }],
   } as never);
-});
-
-describe('FleetPostureReport drill-down: which list', () => {
-  it('reads neither list until the preview answer is known', async () => {
-    preview.settled = false;
-    const server = serve();
-    render(<FleetPostureReport />);
-    fireEvent.click((await productRows())[0]!);
-    expect(await screen.findByTestId('posture-drilldown-pending')).toBeInTheDocument();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(server.queries).toHaveLength(0);
-    expect(legacyCalls(server)).toHaveLength(0);
-  });
-
-  it('keeps the current drill-down, and never asks the device list, while the preview is off', async () => {
-    preview.available = false;
-    const server = serve();
-    render(<FleetPostureReport />);
-    fireEvent.click((await productRows())[0]!);
-    expect(await screen.findByTestId('posture-drilldown')).toBeInTheDocument();
-    await waitFor(() => expect(legacyCalls(server)).toHaveLength(1));
-    expect(server.queries).toHaveLength(0);
-  });
 });
 
 describe('FleetPostureReport drill-down on the shared device list', () => {
@@ -132,7 +104,20 @@ describe('FleetPostureReport drill-down on the shared device list', () => {
       filter: { operator: 'AND', conditions: [{ field: 'managementPosture.detected', operator: 'equals', value: true }] },
     });
     expect(legacyCalls(server)).toHaveLength(0);
-    expect(screen.getByTestId(`${LIST}-preset`)).toHaveTextContent('Datto RMM');
+    expect(screen.getByTestId(`${LIST}-preset`)).toHaveTextContent('Datto RMM (active)');
+  });
+
+  it('a failed read says so with a retry that reads again', async () => {
+    let fail = true;
+    const server = serve({ page: () => (fail ? json({ error: 'boom' }, 500) : undefined) });
+    render(<FleetPostureReport />);
+    fireEvent.click((await productRows())[0]!);
+    const retry = await screen.findByTestId(`${LIST}-state-retry`);
+    const before = server.queries.length;
+    fail = false;
+    fireEvent.click(retry);
+    expect(within(await table()).getByText('host-1')).toBeInTheDocument();
+    expect(server.queries.length).toBeGreaterThan(before);
   });
 
   it('draws detection status, version and last scan, each sorting on the server', async () => {
