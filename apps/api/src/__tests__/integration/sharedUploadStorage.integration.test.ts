@@ -32,7 +32,8 @@ vi.mock('../../services/auditEvents', async (importOriginal) => ({
 
 import { getTestDb } from './setup';
 import { createDevice, setupTestEnvironment } from './db-utils';
-import { softwareCatalog, softwareUploadSessions } from '../../db/schema';
+import { softwareCatalog, softwareUploadSessions, softwareVersions } from '../../db/schema';
+import { deleteBinary, uploadBinary } from '../../services/s3Storage';
 
 const CHUNK = 256 * 1024;
 const FILE = Buffer.alloc(CHUNK * 2 + 1000);
@@ -247,6 +248,7 @@ describe('chunked uploads across two API processes (#14253)', () => {
     const redis = A.redis.getRedis()!;
     const [, previous] = (await redis.config('GET', 'maxmemory')) as [string, string];
     // Writes are refused (OOM) while reads, which authentication needs, work.
+    expect(((await redis.config('GET', 'maxmemory-policy')) as string[])[1]).toBe('noeviction');
     await redis.config('SET', 'maxmemory', '1');
     let res: Response;
     try {
@@ -404,6 +406,50 @@ describe('files written by one process, used by another (#14253)', () => {
     expect(await session(id)).toBeUndefined();
     expect(existsSync(path.join(root, 'uploads', `session-${id}.part`))).toBe(false);
     expect(existsSync(orphan)).toBe(false);
+  });
+
+  runDb('the reaper and orphan sweep leave a session alone while its lock is held', async () => {
+    const { create, put, session } = await seed();
+    const id = await create(A);
+    expect((await put(A, id, 0)).status).toBe(200);
+    await getTestDb().execute(sql`UPDATE software_upload_sessions SET last_activity_at = now() - interval '3 days' WHERE id = ${id}`);
+    const orphanId = randomUUID();
+    const orphan = path.join(root, 'uploads', `session-${orphanId}.part`);
+    await writeFile(orphan, 'x');
+    const old = new Date(Date.now() - 3 * 86_400_000);
+    await utimes(orphan, old, old);
+    const file = path.join(root, 'uploads', `session-${id}.part`);
+    const redis = A.redis.getRedis()!;
+    for (const held of [id, orphanId]) await redis.set(A.lock.uploadLockKey(held), 'a-writer', 'PX', 30_000);
+
+    expect(await B.cleanup.runSoftwareUploadSessionCleanup()).toMatchObject({ deletedCount: 0, orphanFilesRemoved: 0 });
+    expect(await session(id)).toBeDefined();
+    expect([existsSync(file), existsSync(orphan)]).toEqual([true, true]);
+
+    await redis.del(A.lock.uploadLockKey(id), A.lock.uploadLockKey(orphanId));
+    expect(await B.cleanup.runSoftwareUploadSessionCleanup()).toMatchObject({ deletedCount: 1, orphanFilesRemoved: 1 });
+    expect([existsSync(file), existsSync(orphan)]).toEqual([false, false]);
+  });
+
+  runDb('a completion whose lease lapsed during the storage upload records no version', async () => {
+    const { create, put, call, session } = await seed();
+    const id = await create(A);
+    for (const offset of [0, CHUNK, CHUNK * 2]) expect((await put(A, id, offset)).status).toBe(200);
+    const real = performance.now.bind(performance);
+    let stalled: ReturnType<typeof vi.spyOn> | undefined;
+    vi.mocked(uploadBinary).mockImplementationOnce(async () => {
+      stalled = vi.spyOn(performance, 'now').mockImplementation(() => real() + 60_000);
+    });
+    let res: Response;
+    try {
+      res = await call(A, `/${id}/complete`, { method: 'POST' });
+    } finally {
+      stalled?.mockRestore();
+    }
+    expect(res.status).toBe(503);
+    expect(deleteBinary).toHaveBeenCalledTimes(1);
+    expect(await getTestDb().select().from(softwareVersions)).toEqual([]);
+    expect(await session(id)).toBeDefined();
   });
 
   runDb('two transcript sweepers running at once never fail on ENOENT', async () => {
