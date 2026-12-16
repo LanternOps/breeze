@@ -2295,9 +2295,8 @@
         "membersHeading": "Dispositivos afectados",
         "membersEmpty": "No hay dispositivos registrados para este hallazgo.",
         "table": {
-          "device": "Dispositivo",
           "source": "Origen",
-          "lastSeen": "Visto por última vez"
+          "memberLastSeen": "Visto en el hallazgo por última vez"
         },
         "runsHeading": "Historial de remediación",
         "runsEmpty": "Todavía no se ha ejecutado ninguna remediación para este hallazgo.",

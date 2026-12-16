@@ -2295,9 +2295,8 @@
         "membersHeading": "Betroffene Geräte",
         "membersEmpty": "Für diesen Befund sind keine Geräte erfasst.",
         "table": {
-          "device": "Gerät",
           "source": "Quelle",
-          "lastSeen": "Zuletzt gesehen"
+          "memberLastSeen": "Zuletzt im Befund gesehen"
         },
         "runsHeading": "Behebungsverlauf",
         "runsEmpty": "Für diesen Befund wurde noch keine Behebung ausgeführt.",
