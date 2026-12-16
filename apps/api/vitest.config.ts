@@ -252,6 +252,7 @@ export default defineConfig({
       'src/services/agentRollback.integration.test.ts',
       'src/services/agentRollbackResult.integration.test.ts',
       'src/services/restartBitLockerEvents.integration.test.ts',
+      'src/services/patchRestartHold.integration.test.ts',
       'src/services/patchRollback.integration.test.ts',
       // Enrollment-key cleanup sweep real-DB test (#2775 live-bootstrap-token
       // exemption): imports `__tests__/integration/setup` (real postgres pool

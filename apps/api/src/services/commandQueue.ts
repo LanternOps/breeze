@@ -329,6 +329,8 @@ export interface QueueCommandForExecutionResult {
    */
   refusal?: CommandDispatchRefusal;
   trust?: { capability: 'device_execute'; reason: string };
+  /** #13202: on a `bitlocker_agent_too_old` refusal, the versions it compared. */
+  bitlockerAgent?: { agentVersion: string | null; minAgentVersion: string };
   /**
    * #5128. `delivered` = pushed over the live socket. `indeterminate` = the
    * push may have reached the agent; the row stays `sent` and the result or
@@ -1278,6 +1280,13 @@ export async function queueCommandForExecutionWithSystemPrecheck(
 /** The dispatch seam's result in the shape both queueCommandForExecution entry points return. */
 function toQueueCommandForExecutionResult(res: DispatchDeviceCommandResult): QueueCommandForExecutionResult {
   if (!res.ok) {
+    if (res.code === 'bitlocker_agent_too_old') {
+      return {
+        error: res.error,
+        refusal: res.code,
+        bitlockerAgent: { agentVersion: res.agentVersion, minAgentVersion: res.minAgentVersion },
+      };
+    }
     return res.code === 'trust_denied' && res.trust
       ? { error: res.error, refusal: res.code, trust: res.trust }
       : { error: res.error, refusal: res.code };

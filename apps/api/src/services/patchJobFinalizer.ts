@@ -34,6 +34,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { patchJobResults, patchJobs, patches, deviceCommands } from '../db/schema';
 import { evaluateRebootPolicy, executeReboot } from './patchRebootHandler';
+import { recordPatchRestartNotSent } from './patchRestartHold';
 import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
 import { registerTypeHold } from './commandClaimEligibility';
 import { captureException } from './sentry';
@@ -754,6 +755,8 @@ async function evaluateRebootForResult(params: {
     // #3207: a reboot fired inside a maintenance window may not be postponed
     // past the close of that window. Null for every other policy.
     windowEndsAt: rebootEval.windowEndsAt,
+    // #13202: the agent's BitLocker report on this restart is recorded on the job.
+    patchJobId,
   });
   const partialSuffix = overallSuccess
     ? ''
@@ -761,10 +764,27 @@ async function evaluateRebootForResult(params: {
   if (!rebootResult.success && rebootResult.refusal === 'bitlocker_agent_too_old') {
     // #13202: the device's patch policy suspends BitLocker before restarts and
     // its agent is too old to, so the restart was not sent. An expected
-    // outcome until the agent updates, not a fault: no tracker event.
+    // outcome until the agent updates, not a fault: no tracker event. The job
+    // records it (reason + one audit entry, in their own transaction: the
+    // finalizer's has committed before any restart is evaluated). A failure
+    // to record it must not fail the finalize that already committed.
     console.log(
       `${rebootLog}: restart not sent — the agent is too old to suspend BitLocker as the patch policy requires`,
     );
+    try {
+      await recordPatchRestartNotSent({
+        patchJobId,
+        deviceId,
+        orgId,
+        agentVersion: rebootResult.bitlockerAgent?.agentVersion ?? null,
+        minAgentVersion: rebootResult.bitlockerAgent?.minAgentVersion ?? null,
+      });
+    } catch (err) {
+      console.warn(
+        `[PatchJobExecutor] could not record the held restart for job ${patchJobId} device ${deviceId}: ${String(err)}`,
+      );
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
     return;
   }
   if (!rebootResult.success) {
@@ -853,11 +873,15 @@ export async function finalizePatchDeviceForCommand(params: {
 
   const executor: PatchFinalizerExecutor = params.executor ?? db;
   const [row] = await executor
-    .select({ deviceId: deviceCommands.deviceId })
+    .select({ deviceId: deviceCommands.deviceId, type: deviceCommands.type })
     .from(deviceCommands)
     .where(eq(deviceCommands.id, params.commandId))
     .limit(1);
   if (!row?.deviceId) return { applied: false };
+  // Only an install closes the device out. A patch job's restart
+  // (`schedule_reboot`, #13202) carries the job id too, and its timeout or
+  // cancel must not reach the install's rows.
+  if (row.type !== 'install_patches') return { applied: false };
 
   return finalizePatchJobDevice({
     patchJobId,

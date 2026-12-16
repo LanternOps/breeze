@@ -354,6 +354,8 @@ export interface RebootResult {
    * suspends BitLocker before restarts and its agent cannot) from a fault.
    */
   refusal?: CommandDispatchRefusal;
+  /** On a `bitlocker_agent_too_old` refusal, the versions it compared (#13202). */
+  bitlockerAgent?: { agentVersion: string | null; minAgentVersion: string };
   /** The delay actually dispatched, so the caller can record it on the job. */
   delayMinutes?: number;
 }
@@ -458,6 +460,13 @@ export async function executeReboot(
     deadlineAction?: 'hold';
     /** Echoed back on the heartbeat as `rebootStatus.source`. Defaults to `patch_job`. */
     source?: 'patch_job' | 'oem_updates';
+    /**
+     * #13202. The patch job this restart finishes, added to the payload as
+     * `patchJobId` so the agent's BitLocker report on the restart can be
+     * recorded on the job (services/patchRestartHold.ts). Only the patch job
+     * finalizer passes it; other callers' payloads carry no key.
+     */
+    patchJobId?: string;
   } & (
     | { commitBeforeDelivery?: false }
     | {
@@ -520,6 +529,9 @@ export async function executeReboot(
     ...rebootPromptPayload(promptText),
     // #11065 W06. Additive and only present for a hold.
     ...(hold ? { deadlineAction: 'hold' as const } : {}),
+    // #13202. Additive and only present for a patch job's restart; the agent
+    // ignores it.
+    ...(options.patchJobId ? { patchJobId: options.patchJobId } : {}),
   };
   const result = options.commitBeforeDelivery
     ? await queueCommandForExecutionWithSystemPrecheck(deviceId, 'schedule_reboot', payload, {
@@ -530,7 +542,12 @@ export async function executeReboot(
       });
 
   if (result.error) {
-    return { success: false, error: result.error, ...(result.refusal ? { refusal: result.refusal } : {}) };
+    return {
+      success: false,
+      error: result.error,
+      ...(result.refusal ? { refusal: result.refusal } : {}),
+      ...(result.bitlockerAgent ? { bitlockerAgent: result.bitlockerAgent } : {}),
+    };
   }
 
   return { success: true, delayMinutes };

@@ -19,6 +19,7 @@ import { captureException } from './sentry';
 import { auditLogs, restartBitLockerEventReceipts } from '../db/schema';
 import { buildAuditLogParams, type RequestLike } from './auditEvents';
 import { markRequestAuditWritten } from './auditRequestTracking';
+import { holdPatchRestartForFailedSuspend } from './patchRestartHold';
 
 /** The outcomes the agent reports (agent/internal/restartsuspend/guard.go). */
 export const RESTART_BITLOCKER_OUTCOMES = [
@@ -106,6 +107,9 @@ export interface RestartBitLockerIngestContext {
  * Records one event. Call it inside `withDbTransaction` (one per event), with
  * the catch outside. Returns the id to acknowledge, or null when there is
  * nothing to acknowledge (an unreadable event).
+ *
+ * A new `failed` event whose owner is a patch job's restart also records the
+ * hold on the job (services/patchRestartHold.ts), in the same transaction.
  */
 export async function ingestRestartBitLockerEvent(
   ctx: RestartBitLockerIngestContext,
@@ -152,6 +156,10 @@ export async function ingestRestartBitLockerEvent(
     });
     await db.insert(auditLogs).values({ ...row, actorType: row.actorType ?? 'agent' });
     markRequestAuditWritten();
+
+    if (ev.outcome === 'failed' && ev.owner) {
+      await holdPatchRestartForFailedSuspend({ deviceId: ctx.deviceId, orgId: ctx.orgId }, ev.owner);
+    }
   }
   return { ack: eventId };
 }

@@ -5,32 +5,42 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // every event with the agent. Real Postgres covers the rest
 // (restartBitLockerEvents.integration.test.ts).
 
-const state = vi.hoisted(() => ({ commitFails: false, inserted: 0 }));
+const state = vi.hoisted(() => ({ commitFails: false, inserted: 0, duplicate: false, calls: [] as string[] }));
 
 vi.mock('../db', () => {
   const returning = vi.fn(async () => {
+    if (state.duplicate) return [];
     state.inserted += 1;
     return [{ id: `receipt-${state.inserted}` }];
   });
   return {
     db: {
-      insert: vi.fn(() => ({ values: vi.fn(() => ({ onConflictDoNothing: vi.fn(() => ({ returning })), then: (r: (v: unknown) => void) => r(undefined) })) })),
+      insert: vi.fn(() => ({
+        values: vi.fn(() => ({
+          onConflictDoNothing: vi.fn(() => ({ returning })),
+          then: (r: (v: unknown) => void) => { state.calls.push('audit-insert'); r(undefined); },
+        })),
+      })),
       execute: vi.fn(async () => []),
     },
     withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
     withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => {
       const result = await fn();
       if (state.commitFails) throw new Error('could not serialize access: audit chain seal');
+      state.calls.push('commit');
       return result;
     }),
   };
 });
 
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
-vi.mock('./auditRequestTracking', () => ({ markRequestAuditWritten: vi.fn() }));
+vi.mock('./auditRequestTracking', () => ({ markRequestAuditWritten: vi.fn(() => { state.calls.push('mark'); }) }));
+vi.mock('./patchRestartHold', () => ({ holdPatchRestartForFailedSuspend: vi.fn(async () => true) }));
 
-const { recordRestartBitLockerEvents } = await import('./restartBitLockerEvents');
+const { recordRestartBitLockerEvents, ingestRestartBitLockerEvent, parseRestartBitLockerEvent } = await import('./restartBitLockerEvents');
 const { requestLikeFromSnapshot } = await import('./auditEvents');
+const { markRequestAuditWritten } = await import('./auditRequestTracking');
+const { holdPatchRestartForFailedSuspend } = await import('./patchRestartHold');
 
 const access = { scope: 'organization' as const, orgId: 'org-1', accessibleOrgIds: ['org-1'], accessiblePartnerIds: [], userId: null };
 const ctx = { deviceId: '11111111-1111-4111-8111-111111111111', orgId: 'org-1', agentId: 'agent-1', c: requestLikeFromSnapshot({}) };
@@ -38,8 +48,11 @@ const event = (c: string) => ({ id: c.repeat(32), outcome: 'suspended', atUnixMs
 
 describe('recordRestartBitLockerEvents', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     state.commitFails = false;
     state.inserted = 0;
+    state.duplicate = false;
+    state.calls = [];
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
@@ -59,5 +72,38 @@ describe('recordRestartBitLockerEvents', () => {
     vi.mocked(withDbAccessContext).mockClear();
     await expect(recordRestartBitLockerEvents(access, ctx, ['junk', { outcome: 'x' }])).resolves.toEqual([]);
     expect(withDbAccessContext).not.toHaveBeenCalled();
+  });
+});
+
+// #13202 Task 3b.5: a failed suspend on a patch job's restart is recorded on
+// the job, in the event's own transaction.
+describe('a failed suspend on a restart', () => {
+  const owner = '9d0662ea-7fc2-4b77-a08b-b45b53acbd6a';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.commitFails = false;
+    state.duplicate = false;
+    state.calls = [];
+  });
+
+  it('holds the patch job restart the event names', async () => {
+    await ingestRestartBitLockerEvent(ctx, parseRestartBitLockerEvent({ ...event('1'), outcome: 'failed', owner }));
+    expect(holdPatchRestartForFailedSuspend).toHaveBeenCalledWith({ deviceId: ctx.deviceId, orgId: ctx.orgId }, owner);
+  });
+
+  it.each([
+    ['another outcome', { outcome: 'suspended', owner }],
+    ['a failed event with no owner', { outcome: 'failed' }],
+    ['a failed switch-back', { outcome: 'resume_failed', owner }],
+  ])('ignores %s', async (_name, overrides) => {
+    await ingestRestartBitLockerEvent(ctx, parseRestartBitLockerEvent({ ...event('1'), ...overrides }));
+    expect(holdPatchRestartForFailedSuspend).not.toHaveBeenCalled();
+  });
+
+  it('ignores a resent event (no new receipt)', async () => {
+    state.duplicate = true;
+    await ingestRestartBitLockerEvent(ctx, parseRestartBitLockerEvent({ ...event('1'), outcome: 'failed', owner }));
+    expect(holdPatchRestartForFailedSuspend).not.toHaveBeenCalled();
   });
 });
