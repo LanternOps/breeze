@@ -141,15 +141,13 @@ func TestDoJittersServerRetryAfter(t *testing.T) {
 	}
 
 	var wg sync.WaitGroup
-	for i := 0; i < callers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range callers {
+		wg.Go(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			// Expected to fail: the server always 429s.
 			_, _ = Do(ctx, srv.Client(), "GET", srv.URL, nil, nil, cfg)
-		}()
+		})
 	}
 	wg.Wait()
 
