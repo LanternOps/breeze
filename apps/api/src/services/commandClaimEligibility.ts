@@ -26,7 +26,7 @@ import { PARKED_DEVICE_CANCEL_REASON } from './unassignedPool/deliveryEligibilit
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { commandStampIsCurrent, SUPERSEDED_BY_REATTACH_REASON } from './commandIncarnation';
-import { payloadCarriesRestartSuspendKey, RESTART_SUSPEND_CLAIM_CANCEL_REASON } from './restartSuspendFence';
+import { payloadCarriesRestartSuspendKey, restartSuspendClaimRefusal } from './restartSuspendFence';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -53,11 +53,17 @@ export type ClaimCancelReason =
    */
   | 'requested_patches_no_longer_eligible'
   /**
-   * #12321: the row carries the server-only BitLocker-suspend key, which no
-   * rule may yet put on a command (services/restartSuspendFence.ts). Covers a
-   * row queued before the write-time fence was deployed.
+   * #12321: the row carries the server-only BitLocker-suspend key without the
+   * server's say-so: not marked `bitlocker_suspend`, not a restart, or the
+   * device no longer Windows (services/restartSuspendFence.ts). Covers a row
+   * queued before the write-time fence was deployed.
    */
   | 'restart_suspend_not_allowed'
+  /**
+   * #13202: a restart the server marked to suspend BitLocker, for a device
+   * whose current agent cannot (downgraded since it was queued).
+   */
+  | 'restart_suspend_agent_too_old'
   | 'isolation_episode_mismatch'
   | 'network-isolation-version-floor'
   /**
@@ -119,6 +125,14 @@ export type ClaimEligibilityDevice = {
    * install's work.
    */
   installIncarnation: number;
+  /**
+   * `devices.os_type` and `devices.agent_version` (#13202). Required for the
+   * same reason: a restart the server marked to suspend BitLocker is delivered
+   * only to a Windows device whose CURRENT agent can do it, so a claim path
+   * that forgot to read them must not compile.
+   */
+  osType: string;
+  agentVersion: string | null;
 };
 
 export type ClaimCandidate = {
@@ -137,6 +151,12 @@ export type ClaimCandidate = {
    * column's Drizzle type is; it is narrowed at the one place it is read.
    */
   payload: unknown;
+  /**
+   * `device_commands.bitlocker_suspend` (#13202): the server's restart decision
+   * put the BitLocker-suspend key on this row. A row carrying the key without
+   * it is cancelled.
+   */
+  bitlockerSuspend: boolean;
 };
 
 /**
@@ -766,10 +786,15 @@ export async function partitionClaimable(
     }
 
     // #12321: ahead of the drain and teardown exemptions, so no command type
-    // can carry the server-only BitLocker-suspend key to an agent.
+    // can carry the server-only BitLocker-suspend key to an agent. #13202: the
+    // one exception is a restart the server marked, for a Windows device whose
+    // current agent can suspend; it then goes through every check below.
     if (payloadCarriesRestartSuspendKey(row.payload)) {
-      cancelled.push({ id: row.id, reason: RESTART_SUSPEND_CLAIM_CANCEL_REASON });
-      continue;
+      const refusal = restartSuspendClaimRefusal(device, row);
+      if (refusal) {
+        cancelled.push({ id: row.id, reason: refusal });
+        continue;
+      }
     }
 
     // Checked FIRST among the rest, ahead of every other cancel: see DRAIN_EXEMPT_TYPES above.

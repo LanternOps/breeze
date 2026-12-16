@@ -103,6 +103,19 @@ describe('aiDispatch adapter (#5022 W01)', () => {
     expect(executeCommand).not.toHaveBeenCalled();
   });
 
+  // #13202 review: `bitlockerSuspend` is server-only (the restart decision
+  // sets it inside prepareDeviceCommand). The AI's bare queue lane neither
+  // types it nor forwards it.
+  it('aiQueueCommand never forwards bitlockerSuspend to queueCommand', async () => {
+    await aiQueueCommand(withOrigin, 'manage_alerts', 'dev-1', 'reboot', {}, 'user-1', {
+      // @ts-expect-error bitlockerSuspend is not an AI lane option
+      bitlockerSuspend: true,
+    });
+    const options = vi.mocked(queueCommand).mock.calls.at(-1)?.[4] as Record<string, unknown>;
+    expect(options).toMatchObject({ aiOrigin: AGENT_ORIGIN });
+    expect(options).not.toHaveProperty('bitlockerSuspend');
+  });
+
   it('fails closed: it never silently dispatches an unattributed command', () => {
     expect.assertions(1);
     try {

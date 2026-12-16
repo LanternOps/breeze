@@ -68,6 +68,35 @@ const FIXED_PAYLOAD_INSERTS: Record<string, number> = {
   'apps/api/scripts/device-list-query-benchmark.ts': 1, // synthetic install_patches history for the benchmark's own seeded devices; fixed payload
 };
 
+/**
+ * #13202 — the server-only marker (`device_commands.bitlocker_suspend`, the
+ * `bitlockerSuspend` column / queueCommand option / claim candidate field).
+ * Only these files may name it, so no route schema, validator, AI tool or
+ * other caller can map an input onto it. Scanned in the API roots above and
+ * in `packages/shared/src` (where route input schemas live).
+ */
+const MARKER_ALLOWED: Record<string, string> = {
+  'apps/api/src/db/schema/devices.ts': 'the column',
+  'apps/api/src/services/commandQueue.ts': 'the queueCommand option and its insert',
+  'apps/api/src/services/dispatchDeviceCommand.ts': 'prepareDeviceCommand passes the option on the decision',
+  'apps/api/src/routes/mobile.ts': 'the mobile reboot\'s raw insert, on the decision',
+  'apps/api/src/services/restartBitLocker.ts': 'the decision (documentation only)',
+  'apps/api/src/services/restartSuspendFence.ts': 'the claim-time rule',
+  'apps/api/src/services/commandClaimEligibility.ts': 'the claim candidate field',
+  'apps/api/src/services/commandDispatch.ts': 'the push claim reads the column',
+  'apps/api/src/services/aiDispatch.ts': 'aiQueueCommand omits the option from its type and drops it (never sets it)',
+};
+
+/** The only places that SET the marker, each on the decision's say-so. */
+const MARKER_SETTERS: Record<string, string> = {
+  'apps/api/src/services/commandQueue.ts': 'its own insert, from the option',
+  'apps/api/src/services/dispatchDeviceCommand.ts': 'prepareDeviceCommand, from decideRestartBitLocker',
+  'apps/api/src/routes/mobile.ts': 'runNonScriptQuickAction, from decideRestartBitLocker',
+};
+
+const MARKER_WORD = /(?<![A-Za-z0-9_])(?:bitlockerSuspend|bitlocker_suspend)(?![A-Za-z0-9_])/;
+const MARKER_SET = /\bbitlockerSuspend\s*:\s*true\b/;
+
 // Case-insensitive, like the fence itself (#13063 review).
 const KEY_WORD = /(?<![A-Za-z0-9_])suspendbitlocker(?![A-Za-z0-9_])/i;
 /**
@@ -94,6 +123,19 @@ const files = ROOTS.flatMap((root) => walk(join(REPO, root))).map((file) => ({
   rel: relative(REPO, file).replaceAll('\\', '/'),
   text: readFileSync(file, 'utf8'),
 }));
+
+const sharedFiles = walk(join(REPO, 'packages/shared/src')).map((file) => ({
+  rel: relative(REPO, file).replaceAll('\\', '/'),
+  text: readFileSync(file, 'utf8'),
+}));
+
+/** The body of a top-level function: from its declaration to the first closing brace in column 0. */
+function functionBody(text: string, fn: string): string | null {
+  const start = text.search(new RegExp(`\\bfunction ${fn}\\(`));
+  if (start < 0) return null;
+  const end = text.indexOf('\n}\n', start);
+  return text.slice(start, end < 0 ? undefined : end);
+}
 
 function insertCount(text: string): number {
   return text.match(INSERT)?.length ?? 0;
@@ -149,6 +191,45 @@ describe('contract: suspendBitLocker is server-only (#12321)', () => {
 
   it('no file imports deviceCommands under an alias the insert scan would miss', () => {
     expect(files.filter((f) => ALIASED_IMPORT.test(f.text)).map((f) => f.rel)).toEqual([]);
+  });
+
+  it('#13202: the server-only marker is named only in the allowlisted files', () => {
+    const offenders = [...files, ...sharedFiles]
+      .filter((f) => MARKER_WORD.test(f.text) && !(f.rel in MARKER_ALLOWED))
+      .map((f) => f.rel);
+    expect(
+      offenders,
+      'bitlocker_suspend is set only by the restart decision; no route, validator or tool may name it',
+    ).toEqual([]);
+    const stale = Object.keys(MARKER_ALLOWED).filter((rel) => !MARKER_WORD.test(files.find((f) => f.rel === rel)?.text ?? ''));
+    expect(stale).toEqual([]);
+  });
+
+  it('#13202: the marker is set only on the decision path', () => {
+    const setters = [...files, ...sharedFiles].filter((f) => MARKER_SET.test(f.text)).map((f) => f.rel).sort();
+    expect(setters).toEqual(Object.keys(MARKER_SETTERS).sort());
+
+    // Inside the functions that ask the decision, not elsewhere in their files.
+    for (const [file, fn] of [
+      ['apps/api/src/services/dispatchDeviceCommand.ts', 'prepareDeviceCommand'],
+      ['apps/api/src/routes/mobile.ts', 'runNonScriptQuickAction'],
+    ] as const) {
+      const text = files.find((f) => f.rel === file)?.text ?? '';
+      const body = functionBody(text, fn) ?? '';
+      expect(body, `${file}: ${fn} sets the marker`).toMatch(MARKER_SET);
+      expect(body, `${file}: ${fn} asks the decision`).toMatch(/\bdecideRestartBitLocker\(/);
+      const outside = text.replace(body, '');
+      expect(MARKER_SET.test(outside), `${file}: the marker is set outside ${fn}`).toBe(false);
+    }
+  });
+
+  // #13202 review: the AI's bare queue lane neither types nor forwards the
+  // option (the runtime half is in services/aiDispatch.test.ts).
+  it('#13202: aiQueueCommand omits bitlockerSuspend from its options', () => {
+    const text = files.find((f) => f.rel === 'apps/api/src/services/aiDispatch.ts')?.text ?? '';
+    const body = functionBody(text, 'aiQueueCommand') ?? '';
+    expect(text).toMatch(/options: Omit<Parameters<typeof queueCommand>\[4\] & object, 'aiOrigin' \| 'bitlockerSuspend'>/);
+    expect(body).toMatch(/bitlockerSuspend: _serverOnly, \.\.\.forwarded/);
   });
 
   it('has no stale key allowlist entries', () => {

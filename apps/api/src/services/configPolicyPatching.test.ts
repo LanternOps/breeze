@@ -316,6 +316,30 @@ describe('loadPolicyLocalPatchConfig', () => {
     expect(result?.settings.exclusiveWindowsUpdate).toBe(true);
   });
 
+  it('surfaces rebootSuspendBitLocker from the normalized column (#12321)', async () => {
+    vi.mocked(db.select).mockReturnValueOnce(selectJoinLimitRows([{
+      configPolicyId: 'policy-1',
+      configPolicyName: 'Policy 1',
+      orgId: 'org-1',
+      featureLinkId: 'link-1',
+      featurePolicyId: null,
+      storedInlineSettings: { sources: ['os'] },
+      patchSettings: {
+        sources: ['os'],
+        scheduleFrequency: 'weekly',
+        scheduleTime: '02:00',
+        scheduleDayOfWeek: 'sun',
+        scheduleDayOfMonth: 1,
+        rebootPolicy: 'if_required',
+        rebootSuspendBitLocker: true,
+      },
+    }]) as any);
+
+    const result = await loadPolicyLocalPatchConfig('policy-1');
+
+    expect(result?.settings.rebootSuspendBitLocker).toBe(true);
+  });
+
   it('falls back to defaults with a warn and Sentry report when inline JSON is malformed and no patchSettings row exists', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 

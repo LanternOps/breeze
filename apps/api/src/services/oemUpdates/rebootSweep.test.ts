@@ -260,6 +260,19 @@ describe('runOemRebootSweep: overnight', () => {
     expect(state.updates).toEqual([]);
   });
 
+  // #13202: the device's patch policy suspends BitLocker before restarts and
+  // its agent is too old to. Expected every night until the agent updates, so
+  // not a tracker event; the row stays owed like any refusal.
+  it('a restart the BitLocker policy kept back does not reach Sentry, and the row stays owed', async () => {
+    seed([row()]);
+    vi.mocked(executeReboot).mockResolvedValue({
+      success: false, error: 'agent too old', refusal: 'bitlocker_agent_too_old',
+    });
+    await expect(runOemRebootSweep(TONIGHT)).resolves.toBeUndefined();
+    expect(captureException).not.toHaveBeenCalled();
+    expect(state.updates).toEqual([]);
+  });
+
   it('a throw for one device does not stop the others', async () => {
     seed([row({ deviceId: D1 }), row({ deviceId: D2 })]);
     vi.mocked(executeReboot).mockRejectedValueOnce(new Error('boom'));

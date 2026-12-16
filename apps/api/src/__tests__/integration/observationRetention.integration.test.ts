@@ -14,6 +14,7 @@ import { vi } from 'vitest';
 vi.hoisted(() => {
   process.env.AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE = 'true';
   process.env.SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE = 'true';
+  process.env.RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE = 'true';
 });
 
 import './setup';
@@ -28,6 +29,7 @@ import {
   deviceAgentHealthLatest,
   deviceSoftwareInventoryState,
   deviceVulnerabilities,
+  restartBitLockerEventReceipts,
   softwareInventory,
   softwareInventoryObservations,
   vulnerabilities,
@@ -40,9 +42,10 @@ import { getTestDb } from './setup';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 const NOW = Date.now();
-/** Default windows: health 30 d, software inventory 90 d. */
+/** Default windows: health 30 d, software inventory 90 d, BitLocker receipts 30 d. */
 const HEALTH_WINDOW = 30;
 const SOFTWARE_WINDOW = 90;
+const RECEIPT_WINDOW = 30;
 const daysAgo = (d: number) => new Date(NOW - d * DAY_MS);
 /** One hour either side of a cutoff: pins the strict `<`. */
 const justPast = (days: number) => new Date(NOW - days * DAY_MS - HOUR_MS);
@@ -311,6 +314,50 @@ describe('observation retention (#11737, real Postgres)', () => {
       expect(left.has(pointed), 'the latest pointer should survive').toBe(true);
       expect(left.has(unpointed), 'an unpointed row on a NULL-pointer device should be deleted').toBe(false);
       expect(run.affected).toBe(1);
+    });
+  });
+
+  // ── restart_bitlocker_event_receipts (#13202) ────────────────────────────
+
+  async function receipt(device: string, receivedAt: Date): Promise<string> {
+    const [row] = await getTestDb().insert(restartBitLockerEventReceipts).values({
+      orgId,
+      deviceId: device,
+      eventId: randomUUID().replaceAll('-', ''),
+      outcome: 'suspended',
+      receivedAt,
+    }).returning({ id: restartBitLockerEventReceipts.id });
+    return row!.id;
+  }
+
+  async function survivingReceipts(ids: string[]): Promise<Set<string>> {
+    const rows = await getTestDb().select({ id: restartBitLockerEventReceipts.id }).from(restartBitLockerEventReceipts)
+      .where(inArray(restartBitLockerEventReceipts.id, ids));
+    return new Set(rows.map((r) => r.id));
+  }
+
+  describe('restart_bitlocker_event_receipts', () => {
+    it('deletes receipts received before the window and keeps the rest', async () => {
+      const ids = {
+        old200: await receipt(deviceId, daysAgo(200)),
+        old45: await receipt(otherDeviceId, daysAgo(45)),
+        justPast: await receipt(deviceId, justPast(RECEIPT_WINDOW)),
+        justInside: await receipt(deviceId, justInside(RECEIPT_WINDOW)),
+        recent: await receipt(otherDeviceId, daysAgo(1)),
+      };
+      const all = Object.values(ids);
+
+      const report = result(await runObservationRetention({ batchSize: 2, maxBatches: 50, forceReport: true }), 'restart_bitlocker_event_receipts');
+      expect((await survivingReceipts(all)).size).toBe(all.length);
+
+      const run = enforced(result(await runObservationRetention({ batchSize: 2, maxBatches: 50 }), 'restart_bitlocker_event_receipts'));
+      const left = await survivingReceipts(all);
+      const deleted = ['old200', 'old45', 'justPast'] as const;
+      for (const k of deleted) expect(left.has(ids[k]), `${k} should be deleted`).toBe(false);
+      for (const k of ['justInside', 'recent'] as const) expect(left.has(ids[k]), `${k} should survive`).toBe(true);
+      expect(run.affected).toBe(deleted.length);
+      expect(run.hasMore).toBe(false);
+      expect(eligible(report)).toBe(run.affected);
     });
   });
 });
