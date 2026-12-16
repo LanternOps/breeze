@@ -28,6 +28,7 @@ var (
 
 const (
 	mbYesNo         = 0x00000004
+	mbDefButton2    = 0x00000100 // No is the default, so Enter denies
 	mbIconWarning   = 0x00000030
 	mbSystemModal   = 0x00001000
 	mbSetForeground = 0x00010000
@@ -91,7 +92,7 @@ func showSystemPromptOS(ctx context.Context, m nativePromptModel, presented func
 func showPamMessageBox(req ipc.PamRequestDialog) ipc.PamDialogResult {
 	title := syscall.StringToUTF16Ptr(pamDialogTitle)
 	body := syscall.StringToUTF16Ptr(buildPamDialogBody(req))
-	flags := uintptr(mbYesNo | mbIconWarning | mbTopMost | mbSystemModal | mbSetForeground)
+	flags := uintptr(mbYesNo | mbDefButton2 | mbIconWarning | mbTopMost | mbSystemModal | mbSetForeground)
 
 	ret, _, _ := procMessageBoxW.Call(0, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), flags)
 	if ret == idYes {

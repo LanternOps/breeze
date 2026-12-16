@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { SCRIPT_LANGUAGES } from '../constants';
 import type { RiskTier } from '../utils/assuranceLevel';
-import { validateRegexSafety } from './clientAiDlp';
+import { validateRegexSafety, type PatternCheckIssueParams } from './clientAiDlp';
 
 /**
  * `RiskTier` is the SAME type the assurance-floor module already exports (the
@@ -66,10 +66,17 @@ export const scriptVerificationClaimSchema = z.discriminatedUnion('kind', [
     // socket-owner verification worker three minutes later — this proposal
     // stage is self-approvable at low/medium risk tier, so schema rejection
     // is the only gate between an author and that sink.
-    regex: z.string().min(1).max(512).refine(
-      (value) => validateRegexSafety(value).ok,
-      { message: 'regex must compile and pass pattern-complexity checks' },
-    ),
+    regex: z.string().min(1).max(512).superRefine((value, ctx) => {
+      const verdict = validateRegexSafety(value);
+      if (verdict.ok) return;
+      ctx.addIssue({
+        code: 'custom',
+        message: 'regex must compile and pass pattern-complexity checks',
+        // Lets a caller tell a refusal for a spent probe budget (retryable)
+        // from a refusal of the pattern itself.
+        params: { patternCheck: verdict.reason } satisfies PatternCheckIssueParams,
+      });
+    }),
   }),
 ]);
 export type ScriptVerificationClaim = z.infer<typeof scriptVerificationClaimSchema>;

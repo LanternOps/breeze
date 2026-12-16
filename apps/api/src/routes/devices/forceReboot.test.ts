@@ -439,11 +439,31 @@ describe('POST /devices/:id/force-reboot (#8729)', () => {
     ['device_offline', 409, 'DEVICE_OFFLINE'],
     ['device_pending_assignment', 409, undefined],
     ['device_decommissioned', 400, undefined],
+    ['tenant_inactive', 409, 'TENANT_INACTIVE'],
   ] as const)('maps a %s refusal from the enqueue seam, leaving the grant unspent', async (code, status, bodyCode) => {
     dispatchDeviceCommandMock.mockResolvedValue({ ok: false, code, error: 'refused' });
     const res = await post();
     expect(res.status).toBe(status);
     if (bodyCode) expect(await res.json()).toMatchObject({ code: bodyCode });
+    expect(consumeStepUpGrant).not.toHaveBeenCalled();
+    expect(writeRouteAudit).not.toHaveBeenCalled();
+  });
+
+  // #13202: the device's patch policy suspends BitLocker before restarts and
+  // its agent is too old to; the restart is not sent and the grant stays unspent.
+  it('maps a bitlocker_agent_too_old refusal to 409 AGENT_UPGRADE_REQUIRED, leaving the grant unspent', async () => {
+    dispatchDeviceCommandMock.mockResolvedValue({
+      ok: false, code: 'bitlocker_agent_too_old', error: 'agent too old',
+      agentVersion: '0.139.0', minAgentVersion: '0.140.0',
+    });
+    const res = await post();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'agent too old',
+      code: 'AGENT_UPGRADE_REQUIRED',
+      agentVersion: '0.139.0',
+      minAgentVersion: '0.140.0',
+    });
     expect(consumeStepUpGrant).not.toHaveBeenCalled();
     expect(writeRouteAudit).not.toHaveBeenCalled();
   });

@@ -438,3 +438,110 @@ describe('approving a row linked to an AI tool execution', () => {
     expect(await rowStatus(approvalId)).toBe('approved');
   });
 });
+
+describe('the organization of a row linked to an AI tool execution (#12939)', () => {
+  /** The chat requester: a member of org X (partner P, the AI session's) and of org Y (partner Q). */
+  let x: Session;
+  let y: Session;
+  let orgXName: string;
+  /** A member of partner Q's org Y only: another partner's user. */
+  let outsider: Session;
+
+  beforeEach(async () => {
+    const partnerP = await createPartner();
+    const partnerQ = await createPartner();
+    const orgX = await createOrganization({ partnerId: partnerP.id, name: `Chat Org ${randomUUID().slice(0, 8)}` });
+    const orgY = await createOrganization({ partnerId: partnerQ.id });
+    orgXName = orgX!.name;
+    const roleX = await createRole({ scope: 'organization', orgId: orgX!.id });
+    const roleY = await createRole({ scope: 'organization', orgId: orgY!.id });
+    const user = await createUser({
+      partnerId: partnerP.id,
+      orgId: orgX!.id,
+      email: `chat-owner-${randomUUID()}@intentless.test`,
+      mfaEnabled: true,
+    });
+    await assignUserToOrganization(user.id, orgX!.id, roleX.id);
+    await assignUserToOrganization(user.id, orgY!.id, roleY.id);
+    const u = { id: user.id, email: user.email };
+    x = { user: u, partnerId: partnerP.id, orgId: orgX!.id, roleId: roleX.id };
+    y = { user: u, partnerId: partnerQ.id, orgId: orgY!.id, roleId: roleY.id };
+
+    const other = await createUser({
+      partnerId: partnerQ.id,
+      orgId: orgY!.id,
+      email: `other-partner-${randomUUID()}@intentless.test`,
+      mfaEnabled: true,
+    });
+    await assignUserToOrganization(other.id, orgY!.id, roleY.id);
+    outsider = { user: { id: other.id, email: other.email }, partnerId: partnerQ.id, orgId: orgY!.id, roleId: roleY.id };
+  });
+
+  /** A chat-raised request: an AI session in org X, a pending execution and the owner's approval row. */
+  async function seedChatRow(status: 'pending' | 'denied' = 'pending'): Promise<string> {
+    return withSystemDbAccessContext(async () => {
+      const [session] = await db
+        .insert(aiSessions)
+        .values({ orgId: x.orgId, userId: x.user.id, model: 'test-model' })
+        .returning({ id: aiSessions.id });
+      const [execution] = await db
+        .insert(aiToolExecutions)
+        .values({ sessionId: session!.id, toolName: 'manage_alerts', toolInput: { action: 'acknowledge' }, status: 'pending' })
+        .returning({ id: aiToolExecutions.id });
+      const [row] = await db
+        .insert(approvalRequests)
+        .values({
+          userId: x.user.id,
+          executionId: execution!.id,
+          requestingClientLabel: 'Breeze AI',
+          actionLabel: 'Manage alerts: acknowledge',
+          actionToolName: 'manage_alerts',
+          actionArguments: { action: 'acknowledge' },
+          riskTier: 'medium',
+          riskSummary: 'acknowledges an alert',
+          status,
+          expiresAt: new Date(Date.now() + 5 * 60_000),
+          ...(status === 'pending' ? {} : { decidedAt: new Date() }),
+        })
+        .returning({ id: approvalRequests.id });
+      return row!.id;
+    });
+  }
+
+  async function listed(
+    session: Session,
+    path: string,
+  ): Promise<Array<{ id: string; orgId: string | null; orgName: string | null }>> {
+    const res = await get(session, path);
+    expect(res.status).toBe(200);
+    return (await res.json()).approvals;
+  }
+
+  runDb("the pending list names the AI session's organization to its owner", async () => {
+    const approvalId = await seedChatRow();
+
+    const row = (await listed(x, '/approvals/pending')).find((a) => a.id === approvalId);
+    expect(row).toMatchObject({ orgId: x.orgId, orgName: orgXName });
+  });
+
+  runDb('the Recent list names it too', async () => {
+    const approvalId = await seedChatRow('denied');
+
+    const row = (await listed(x, '/approvals/pending?view=recent')).find((a) => a.id === approvalId);
+    expect(row).toMatchObject({ orgId: x.orgId, orgName: orgXName });
+  });
+
+  runDb('a user of a different partner does not get the row', async () => {
+    const approvalId = await seedChatRow();
+
+    expect((await listed(outsider, '/approvals/pending')).map((a) => a.id)).not.toContain(approvalId);
+    expect((await listed(outsider, '/approvals/pending?view=recent')).map((a) => a.id)).not.toContain(approvalId);
+  });
+
+  runDb('the owner signed in to another partner still gets the row, with no organization that session cannot read', async () => {
+    const approvalId = await seedChatRow();
+
+    const row = (await listed(y, '/approvals/pending')).find((a) => a.id === approvalId);
+    expect(row).toMatchObject({ orgId: null, orgName: null });
+  });
+});

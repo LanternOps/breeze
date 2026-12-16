@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { open as openExternal } from '@tauri-apps/plugin-shell';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { type ConnectionParams } from '../lib/protocol';
 import { exchangeDesktopConnectCode, exchangeVncConnectCode } from '../lib/api';
@@ -343,6 +344,10 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
   const keyNameMode = keyNameModeFor(remoteOs);
   const [connectedAt, setConnectedAt] = useState<Date | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Setup/troubleshooting link for a never-connected WebRTC stop. Kept with
+  // the message it explains, so it shows only while that message does.
+  const [errorDocs, setErrorDocs] = useState<{ message: string; url: string } | null>(null);
+  const errorDocsUrl = errorDocs && errorDocs.message === errorMessage ? errorDocs.url : null;
   // #10421: an ended session is terminal (no Retry); any other error is not.
   // Only enterSessionEnded sets 'session_ended'; leaving 'error' resets it.
   const [errorKind, setErrorKind] = useState<ErrorCardKind>('error');
@@ -375,6 +380,10 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
   const [cursorStreamActive, setCursorStreamActive] = useState(false);
   const [monitors, setMonitors] = useState<Array<{ index: number; name: string; width: number; height: number; isPrimary: boolean }>>([]);
   const [activeMonitor, setActiveMonitor] = useState(0);
+  // Multi-display picker is a hidden feature (remote_multi_monitor): the server lists it in the connect
+  // exchange's previewFeatures. Absent (older API) means hidden, and the display list is never requested.
+  const [multiMonitorAvailable, setMultiMonitorAvailable] = useState(false);
+  const multiMonitorAvailableRef = useRef(false);
   const [sessions, setSessions] = useState<Array<{ sessionId: number; username: string; state: string; type: string; helperConnected: boolean }>>([]);
   const [activeSessionId, setActiveSessionId] = useState<number | null>(
     params.mode === 'desktop' ? (params.targetSessionId ?? null) : null
@@ -1027,6 +1036,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
           setStatus('error');
           setConnectedAt(null);
           setErrorMessage(decision.message);
+          setErrorDocs({ message: decision.message, url: decision.docsUrl });
           onError(decision.message);
         },
       },
@@ -1342,6 +1352,9 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
         if (exchange.osType) {
           setRemoteOs(exchange.osType);
         }
+        const multiMonitor = exchange.previewFeatures?.includes('remote_multi_monitor') ?? false;
+        multiMonitorAvailableRef.current = multiMonitor;
+        setMultiMonitorAvailable(multiMonitor);
 
         // Try WebRTC first — unless this WebView has no WebRTC at all, in which
         // case skip straight to WebSocket rather than paying a doomed signalling
@@ -1608,7 +1621,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
 	    if (!ch) return;
 
 	    const onOpen = () => {
-	      ch.send(JSON.stringify({ type: 'list_monitors' }));
+	      if (multiMonitorAvailableRef.current) ch.send(JSON.stringify({ type: 'list_monitors' }));
 	      ch.send(JSON.stringify({ type: 'list_sessions' }));
 	      // Ask what this agent can do with pasted text. An agent that predates
 	      // type_text has no case for this and no default branch, so it simply
@@ -2665,6 +2678,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
   }, []);
 
   const handleSwitchMonitor = useCallback((index: number) => {
+    if (!multiMonitorAvailableRef.current) return;
     const ch = webrtcRef.current?.controlChannel;
     if (ch && ch.readyState === 'open') {
       ch.send(JSON.stringify({ type: 'switch_monitor', value: index }));
@@ -3127,6 +3141,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
         desktopState={desktopState}
         onSwitchTransport={(target) => switchTransport(target, 'user')}
         capabilities={capabilities}
+        multiMonitorAvailable={multiMonitorAvailable}
         viewOnly={viewOnly}
         onViewOnlyChange={handleViewOnlyChange}
         viewScaling={viewScaling}
@@ -3330,6 +3345,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
                 {errorCard.showRetry && <button
                   onClick={() => {
                     setErrorMessage(null);
+                    setErrorDocs(null);
                     userDisconnectRef.current = false;
                     iceBudgetRef.current.resetFailures();
                     startReconnectRef.current();
@@ -3337,6 +3353,14 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
                   className="px-4 py-2 bg-accent hover:bg-accent-hover rounded text-white"
                 >
                   Retry
+                </button>}
+                {errorDocsUrl && <button
+                  onClick={() => {
+                    openExternal(errorDocsUrl).catch((err) => console.warn('Could not open the docs link:', err));
+                  }}
+                  className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded text-white"
+                >
+                  Setup guide
                 </button>}
                 <button
                   onClick={onDisconnect}

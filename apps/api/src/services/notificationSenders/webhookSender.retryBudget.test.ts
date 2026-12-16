@@ -70,6 +70,19 @@ describe('webhook sender retry budget', () => {
     expect(webhookTotalAttempts({ retryCount })).toBe(attempts);
   });
 
+  it('names a refused connection by kind only, without the address or port', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    safeFetchMock.mockRejectedValueOnce(
+      Object.assign(new Error('connect ECONNREFUSED 203.0.113.9:443'), { code: 'ECONNREFUSED' }),
+    );
+
+    const result = await sendWebhookNotification({ url: 'https://example.com/hook' }, payload);
+
+    expect(result).toMatchObject({ success: false, retryable: true });
+    expect(result.error).toContain('the connection was refused');
+    expect(result.error).not.toContain('203.0.113.9');
+  });
+
   it('marks 4xx configuration failures non-retryable', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     safeFetchMock.mockImplementation(async () => new Response('not found', { status: 404 }));

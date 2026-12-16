@@ -98,8 +98,6 @@ const ROWS: Row[] = [
   { route: 'routes/deployments.ts', method: 'post', path: '/:id/pause', tool: 'manage_deployments', actions: ['pause'] },
   { route: 'routes/deployments.ts', method: 'post', path: '/:id/resume', tool: 'manage_deployments', actions: ['resume'] },
   { route: 'routes/devices/core.ts', method: 'patch', path: '/:id', tool: 'manage_tags', actions: ['add', 'remove'] },
-  { route: 'routes/filters.ts', method: 'post', path: '/', tool: 'manage_saved_filters', actions: ['create'] },
-  { route: 'routes/filters.ts', method: 'delete', path: '/:id', tool: 'manage_saved_filters', actions: ['delete'] },
   { route: 'routes/monitorDefinitions.ts', method: 'post', path: '/:id/devices/:deviceId/reset', tool: 'reset_monitor_escalation', actions: [undefined] },
   { route: 'routes/flows.ts', method: 'post', path: '/runs/:runId/cancel', tool: 'cancel_flow_run', actions: [undefined] },
 ];
@@ -222,7 +220,6 @@ describe('AI tool actions mirroring a requireMfa() route are MFA-gated', () => {
     ['manage_automations', 'list'],
     ['manage_deployments', 'list'],
     ['manage_tags', 'list'],
-    ['manage_saved_filters', 'list'],
   ];
 
   it.each(ungated)('%s action=%s is not MFA-gated and passes the gate', async (tool, action) => {

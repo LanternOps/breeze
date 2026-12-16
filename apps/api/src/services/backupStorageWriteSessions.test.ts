@@ -1,10 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { ListPartsCommand, S3Client } from '@aws-sdk/client-s3';
-import { AGENT_STORAGE_SESSION_RATE_LIMIT } from './agentStorageSessionRateLimit';
-import { STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
+import { STORAGE_SESSION_CALLS_PER_MINUTE, STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import * as roots from './backupOriginKeyRoots';
+import { manifestSegmentsEnabledForOrg } from './backupManifestSegmentsFlag';
+import * as provider from './backupProviderConfig';
+import { normalizeStorageIdentity } from './backupStorageIdentity';
+import { drizzleBrokeredReadStore } from './backupStorageSessionStore';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_ORPHAN_MANIFEST_MAX_AGE_MS_DEFAULT } from './backupGcKnobs';
 import { MAX_WRITE_URL_TTL_SECONDS } from './backupStoragePresign';
 import { SNAPSHOT_TAKEOVER_MAX_AGE_MS } from './backupSnapshotIdReservations';
@@ -15,19 +19,117 @@ import {
   appliedEncryptionOf,
   authorizeWriteKey,
   buildWriteEnvelope,
+  defaultWriteSessionDeps,
+  resolveWriteSessionObjects,
   decideResumeTarget,
   decideWriteBrokering,
+  headWriteSessionObjects,
   helperStorageIdentity,
   isAllowedWriteListPrefix,
   logStorageFailure,
   resolveMintKeyRoot,
   urlExpiresIn,
+  validateCompletedParts,
   writeDeleteDecision,
   type ResumeTargetView,
 } from './backupStorageWriteSessions';
 
 const ID = 'snapshot-20261108T120000Z-0123456789abcdef01234567';
 const OTHER = 'snapshot-20261108T120000Z-fedcba9876543210fedcba98';
+
+describe('headWriteSessionObjects', () => {
+  const providerConfig = { bucket: 'tenant-bucket', region: 'us-east-1' };
+  const session = {
+    id: 'session-1', storageIdentity: normalizeStorageIdentity('s3', providerConfig),
+  } as Parameters<typeof headWriteSessionObjects>[0];
+  const reservation = {
+    snapshotId: ID, keyLayout: 'prefixed_flat', keyPrefix: 'tenant',
+  } as Parameters<typeof headWriteSessionObjects>[1];
+  const key = `snapshots/${ID}/files/a`;
+  const metadata = { size: 4, etag: '"e"', sha256: null };
+  const head = vi.fn();
+  const read = (keys: string[]) => headWriteSessionObjects(session, reservation, keys, fn => fn(), () => head);
+
+  beforeEach(() => {
+    head.mockReset().mockResolvedValue(metadata);
+    vi.spyOn(provider, 'resolveBackupWriteCommandDestination').mockResolvedValue(
+      provider.buildBackupWriteCommandDestination({ provider: 's3', providerConfig, encryption: false }),
+    );
+    vi.spyOn(drizzleBrokeredReadStore, 'consumeBudget').mockResolvedValue({
+      kind: 'granted', next: { callCount: 1, resolvedObjectCount: 1, rateCallsAvailable: 1, rateObjectsAvailable: 1, rateRefilledAt: new Date() },
+    });
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('refuses a legacy-flat base segment when no row belongs to the session org', async () => {
+    const key = `snapshots/${OTHER}/manifest-parts/000511-${'a'.repeat(64)}.bin`;
+    vi.spyOn(roots, 'loadOriginKeyRootRows').mockResolvedValue(new Map());
+    const presignGet = vi.fn().mockResolvedValue('signed');
+    const result = await resolveWriteSessionObjects(
+      { ...session, orgId: 'tenant', deadline: new Date(Date.now() + 60_000), controlKeys: [`snapshots/${OTHER}/manifest.json`] },
+      { ...reservation, state: 'reserved', keyLayout: 'legacy_flat', keyPrefix: null },
+      [{ method: 'GET', key }],
+      { ...defaultWriteSessionDeps, storage: { ...defaultWriteSessionDeps.storage, presignGet } },
+    );
+    expect(result).toMatchObject({ status: 409, code: 'base_key_root_invalid' });
+    expect(presignGet).not.toHaveBeenCalled();
+  });
+
+  it('grants only GETs of manifest segments for the pinned base under the same physical root', async () => {
+    const key = `snapshots/${OTHER}/manifest-parts/000000-${'a'.repeat(64)}.bin`;
+    const rejected = [
+      key.replace(OTHER, 'another-base'), key.replace(OTHER, 'another-org'), key.replace('000000-', '00000-'),
+      key.replace('000000-', '000512-'), key.replace('aa', 'AA'), key + '.gz', key.replace('manifest-parts', 'other'),
+    ];
+    const load = vi.spyOn(roots, 'loadOriginKeyRootRows').mockResolvedValue(new Map([[OTHER, reservation]]));
+    const presignGet = vi.fn().mockResolvedValue('signed');
+    const result = await resolveWriteSessionObjects(
+      { ...session, orgId: 'tenant', deadline: new Date(Date.now() + 60_000), controlKeys: [`snapshots/${OTHER}/manifest.json`] },
+      { ...reservation, state: 'reserved' },
+      [{ method: 'GET', key }, ...rejected.map(k => ({ method: 'GET' as const, key: k })), { method: 'PUT', key, size: 5 }],
+      { ...defaultWriteSessionDeps, storage: { ...defaultWriteSessionDeps.storage, presignGet } },
+    );
+    expect(result).toMatchObject({ status: 200, body: {
+      objects: [{ method: 'GET', key }],
+      denied: [...rejected.map(k => ({ method: 'GET', key: k })), { method: 'PUT', key }],
+    } });
+    expect(load).toHaveBeenCalledWith({ orgId: 'tenant', storageIdentity: session.storageIdentity, originSnapshotIds: [OTHER] });
+    expect(presignGet).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'tenant/' + key, expect.any(Number));
+  });
+
+  it('charges a provider 403 like a miss and returns forbidden alongside hits', async () => {
+    head.mockRejectedValueOnce({ $metadata: { httpStatusCode: 403 } }).mockResolvedValueOnce(null);
+    expect(await read([key, key + 'b', key + 'c'])).toEqual({ status: 200, body: {
+      objects: [{ key: key + 'c', ...metadata }],
+      denied: [{ key, code: 'forbidden' }, { key: key + 'b', code: 'not_found' }],
+    } });
+    expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledExactlyOnceWith(
+      session.id, { calls: 1, objects: 3 }, expect.any(Date));
+  });
+
+  it('discards earlier hits on provider failure after charging all authorized keys before I/O', async () => {
+    const keys = Array.from({ length: 18 }, (_, i) => key + i);
+    head.mockImplementation(async (physical: string) => {
+      if (physical.endsWith('/a9')) throw { $metadata: { httpStatusCode: 503 } };
+      return metadata;
+    });
+    expect(await read([...keys, 'invalid'])).toEqual({ status: 502, code: 'storage_error' });
+    expect(head).toHaveBeenCalledWith('tenant/' + keys[9]);
+    expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledExactlyOnceWith(
+      session.id, { calls: 1, objects: keys.length }, expect.any(Date));
+    expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledBefore(head);
+  });
+
+  it('denies key_too_long when the reservation prefix pushes the physical key over 1024 bytes', async () => {
+    const long = key.padEnd(1024, 'x');
+    expect(await read([long])).toEqual({ status: 200, body: {
+      objects: [], denied: [{ key: long, code: 'key_too_long' }],
+    } });
+    expect(head).not.toHaveBeenCalled();
+    expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledExactlyOnceWith(
+      session.id, { calls: 1, objects: 0 }, expect.any(Date));
+  });
+});
 
 describe('authorizeWriteKey (exact-key rule)', () => {
   it.each([
@@ -138,8 +240,29 @@ describe('decideWriteBrokering', () => {
 });
 
 describe('buildWriteEnvelope', () => {
-  it('matches the wire contract', () => {
+  it.each([
+    [undefined, false], ['off', false], ['on', true], ['canary', true],
+  ] as const)('offers manifest segments only when enabled for the job org (%s)', (setting, offered) => {
+    const org = '11111111-1111-4111-8111-111111111111';
+    vi.stubEnv('BACKUP_MANIFEST_SEGMENTS', setting);
+    vi.stubEnv('BACKUP_MANIFEST_SEGMENTS_ORG_IDS', org);
+    const envelope = (orgId: string) => buildWriteEnvelope({
+      sessionId: ID, token: 'token', baseUrl: 'https://api.example', expiresAt: new Date(),
+      deadline: new Date(), snapshotId: ID, conditionalWrites: true, storageIdentity: 's3', now: new Date(),
+      manifestSegments: manifestSegmentsEnabledForOrg(orgId),
+    });
+    expect(envelope(org).capabilities).toEqual([...STORAGE_WRITE_CAPABILITIES, ...(offered ? ['manifest_segments_v1'] : [])]);
+    expect(envelope('22222222-2222-4222-8222-222222222222').capabilities)
+      .toEqual([...STORAGE_WRITE_CAPABILITIES, ...(setting === 'on' ? ['manifest_segments_v1'] : [])]);
+    expect(STORAGE_WRITE_CAPABILITIES).not.toContain('manifest_segments_v1');
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(['off', 'on'])('matches the wire contract for an ordinary backup (flag %s)', (flag) => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
     const envelope = buildWriteEnvelope({
+      manifestSegments: false,
       sessionId: '11111111-1111-4111-8111-111111111111',
       token: 'T'.repeat(43),
       baseUrl: 'https://api.breeze.example',
@@ -150,7 +273,7 @@ describe('buildWriteEnvelope', () => {
       storageIdentity: 's3|https://storage.example|us-east-1|bucket-a',
       now: new Date('2026-11-08T12:00:00Z'),
     });
-    expect(envelope).toEqual({
+    expect(envelope).toStrictEqual({
       version: 1,
       scope: 'snapshot_write',
       sessionId: '11111111-1111-4111-8111-111111111111',
@@ -161,7 +284,7 @@ describe('buildWriteEnvelope', () => {
       deadline: '2026-11-09T12:00:00Z',
       deadlineIn: 86400,
       snapshotId: ID,
-      capabilities: ['resolve_batch', 'renew', 'put', 'multipart', 'list', 'delete', 'resume'],
+      capabilities: ['resolve_batch', 'renew', 'put', 'multipart', 'list', 'delete', 'resume', 'digest_put', 'head'],
       maxBatch: 100,
       partSizeBytes: 64 * 1024 * 1024,
       conditionalWrites: true,
@@ -169,15 +292,33 @@ describe('buildWriteEnvelope', () => {
       controlRate: { perMinute: 600, burst: 600 },
     });
     expect(envelope.controlRate).toEqual({
-      perMinute: AGENT_STORAGE_SESSION_RATE_LIMIT,
+      perMinute: STORAGE_SESSION_CALLS_PER_MINUTE,
       burst: STORAGE_SESSION_CALL_BURST,
     });
     expect(STORAGE_WRITE_CAPABILITIES).toContain('resume');
     expect(STORAGE_WRITE_PART_SIZE_BYTES).toBe(64 * 1024 * 1024);
   });
 
+  it('offers both lifetime ceilings to a seed slice', () => {
+    const envelope = buildWriteEnvelope({
+      manifestSegments: false,
+      sessionId: '11111111-1111-4111-8111-111111111111',
+      token: 'T'.repeat(43),
+      baseUrl: 'https://api.breeze.example',
+      expiresAt: new Date('2026-11-08T12:15:00Z'),
+      deadline: new Date('2026-11-09T12:00:00Z'),
+      snapshotId: ID,
+      conditionalWrites: true,
+      storageIdentity: 's3|https://storage.example|us-east-1|bucket-a',
+      now: new Date('2026-11-08T12:00:00Z'),
+      seedSlice: true,
+    });
+    expect(envelope.limits).toEqual({ maxCalls: 200_000, maxResolvedObjects: 2_000_000 });
+  });
+
   it('never reports negative seconds remaining once now has passed the target', () => {
     const envelope = buildWriteEnvelope({
+      manifestSegments: false,
       sessionId: '11111111-1111-4111-8111-111111111111',
       token: 'T'.repeat(43),
       baseUrl: 'https://api.breeze.example',
@@ -458,3 +599,16 @@ describe('logStorageFailure', () => {
   });
 });
 
+
+describe('digest completion parts', () => {
+  const first = { partNumber: 1, etag: 'a', sha256: Buffer.alloc(32).toString('base64') };
+  it('retains each checksum for storage', () => {
+    expect(validateCompletedParts([first])).toEqual([first]);
+  });
+  it('refuses gaps, partial evidence, malformed digests and multipart MD5', () => {
+    for (const parts of [[{ ...first, partNumber: 2 }], [first, { partNumber: 2, etag: 'b' }],
+      [{ ...first, sha256: 'bad' }], [{ partNumber: 1, etag: 'a', md5: Buffer.alloc(16).toString('base64') }]]) {
+      expect(validateCompletedParts(parts)).toBeNull();
+    }
+  });
+});

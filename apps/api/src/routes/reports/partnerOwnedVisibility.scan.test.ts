@@ -204,6 +204,17 @@ const AUD_SERIES = 'series children carry their series type, and assertSeriesTyp
 const SERIES_CHILD_PIN = 'series children are org-owned by construction (reports_series_child_shape_chk: series_id IS NULL OR org_id IS NOT NULL), so no series_id predicate can reach a partner-owned row';
 
 const SITE_ALLOWLIST: SiteAllowlist = new Map<string, Map<string, AllowEntry>>([
+  ['src/routes/reports/recipientRestamp.ts', new Map([
+    ['lockReportForRecipientChange', pinned(1, 'row lock (SELECT id, series_id ... FOR UPDATE) on a definition its caller already loaded through the owner-aware gate (getReportWithOrgCheck via loadOrgOwnedDefinition); returns only series_id, which the writer uses to pick its series-override or standalone path', AUD_CALLER_AUTHORIZED)],
+    ['planRecipientRestamp', pinned(1, 'locks and re-reads the execution columns of a definition its caller reached through a recipient writer (owner-aware gate) or through a contact the caller may edit (RLS-visible recipient row); keyed on reports.id AND the owner-axis condition; decides the stamp only after resolveReportOwnerAuthority(auth, owner, write) and the stored-scope subset check; returns no column to any caller', 'returns only an outcome and the stamp to write; no definition column leaves the function')],
+    ['applyRecipientRestamp', pinned(1, 'writes the stamp planRecipientRestamp decided under the same row lock; keyed on reports.id AND the owner-axis condition AND series_id IS NULL; returns no column', 'writes only the execution columns and returns none; the schedule worker re-checks the stamped user\'s type permissions and audience before every run, so a stamp never discloses a definition')],
+    ['callerCoversReportScope', pinned(1, 'locks and reads the execution columns of a report a contact the caller may edit receives (RLS-visible, org-pinned by the contact guard); keyed on reports.id AND the owner-axis condition; answers only whether resolveReportOwnerAuthority(auth, owner, write) covers the stored scope; returns no column', 'returns a boolean only; no definition column leaves the function')],
+  ])],
+  ['src/services/contacts/reportRecipientAddress.ts', new Map([
+    ['receivingScheduledReports', pinned(2, `which scheduled reports of ONE organization a contact receives: every read pins eq(reports.orgId, orgId) (the contact's own org, which the contact writer already resolved for the caller); returns report ids and series ids only, used for the address-change decision; ${ORG_PIN}`, 'returns no definition to any caller; the ids feed only the refusal and the re-stamp, which re-checks live write authority')],
+    ['guardContactAddressChange', pinned(1, `row lock only (SELECT id ... FOR UPDATE) on the report ids receivingScheduledReports found, pinned eq(reports.orgId, orgId); returns no column; ${ORG_PIN}`, 'returns no definition to any caller')],
+    ['guardContactSeriesRecipientGrowth', pinned(1, `lists the series children of ONE organization (id, series_id only), pinned eq(reports.orgId, orgId) AND series_id IS NOT NULL, to decide whether a planned contact write adds a recipient; returns nothing to the caller; ${SERIES_CHILD_PIN}`, AUD_SERIES)],
+  ])],
   ['src/routes/aiAgents.ts', new Map([
     ['GET /runs/:runId', pinned(4, `AI-agent run artifact reads join reports and pin eq(reports.orgId, run.orgId) AND auth.orgCondition(reports.orgId); ${ORG_PIN}`, AUD_AI_AGENT_ARTIFACT)],
   ])],

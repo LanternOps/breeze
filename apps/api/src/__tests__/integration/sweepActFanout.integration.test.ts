@@ -606,7 +606,10 @@ describe('#4442 W05 — the sweep-lane graduation counter against live rows', ()
     const evaluation = await withSystemDbAccessContext(
       () => evaluateGraduation(s.orgId, s.agentId, OP_KEY),
     );
-    expect(evaluation.window.executed).toBe(2);
+    // W02 (#12956): a lane counts only evidence with positive provenance, so
+    // the row above, which names no intent, counts toward no lane; the sweep
+    // intent's own row is the one ordinary execution.
+    expect(evaluation.window.executed).toBe(1);
     expect(evaluation.window.sweepExecuted).toBe(1);
     expect(evaluation.window.sweepVerified).toBe(0);
 

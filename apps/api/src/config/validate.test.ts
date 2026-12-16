@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ENV_SCHEMA_KEYS, buildEnvParseInput, validateConfig } from './validate';
+import { ENV_SCHEMA_KEYS, RETENTION_ENFORCE_BY_DEFAULT_FLAGS, buildEnvParseInput, validateConfig } from './validate';
 
 function withEnv(overrides: Record<string, string>, fn: () => void) {
   const original: Record<string, string | undefined> = {};
@@ -57,6 +57,103 @@ const validEnv = {
 };
 
 describe('validateConfig', () => {
+  describe('BREEZE_PREVIEW_FEATURES (feature maturity registry)', () => {
+    const previewWarnings = (spy: { mock: { calls: unknown[][] } }): string[] =>
+      spy.mock.calls
+        .flat()
+        .filter((m): m is string => typeof m === 'string' && m.includes('BREEZE_PREVIEW_FEATURES'));
+
+    it('emits no preview warning when unset', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: '' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        expect(previewWarnings(warnSpy)).toHaveLength(0);
+      });
+      warnSpy.mockRestore();
+    });
+
+    it('warns once, naming the key, for a hidden feature key', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: 'asset_circuits' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        const w = previewWarnings(warnSpy);
+        expect(w).toHaveLength(1);
+        expect(w[0]).toContain('Unsupported preview features enabled: asset_circuits');
+      });
+      warnSpy.mockRestore();
+    });
+
+    it('warns about unknown and non-hidden tokens without refusing boot', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: 'nope,dr_plans' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        const w = previewWarnings(warnSpy).filter((m) => m.includes('ignored unknown or non-hidden keys'));
+        expect(w).toHaveLength(1);
+        expect(w[0]).toContain('nope');
+        expect(w[0]).toContain('dr_plans');
+      });
+      warnSpy.mockRestore();
+    });
+
+    it('bounds what an ignored token can put in the log (control characters, length, count)', () => {
+      const secret = `sk_live_${'x'.repeat(200)}`;
+      const many = Array.from({ length: 12 }, (_, i) => `nope${i}`).join(',');
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: `${secret},bad\u001b[31mred,${many}` }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        const w = previewWarnings(warnSpy).filter((m) => m.includes('ignored unknown or non-hidden keys'));
+        expect(w).toHaveLength(1);
+        expect(w[0]).not.toContain(secret);
+        expect(w[0]).not.toContain('x'.repeat(40));
+        // Not even a prefix of something that is not shaped like a key.
+        expect(w[0]).not.toContain('sk_live');
+        expect(w[0]).not.toContain('bad');
+        expect(w[0]).toContain('nope0');
+        expect(w[0]).not.toMatch(/[\u0000-\u001f\u007f]/);
+        expect(w[0]).toMatch(/\(\d+ more\)/);
+        expect(w[0]!.length).toBeLessThan(600);
+      });
+      warnSpy.mockRestore();
+    });
+
+    it('emits no preview warning when the variable is absent', () => {
+      const saved = process.env.BREEZE_PREVIEW_FEATURES;
+      delete process.env.BREEZE_PREVIEW_FEATURES;
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        withEnv({ ...validEnv }, () => {
+          expect(() => validateConfig()).not.toThrow();
+          expect(previewWarnings(warnSpy)).toHaveLength(0);
+        });
+      } finally {
+        warnSpy.mockRestore();
+        if (saved !== undefined) process.env.BREEZE_PREVIEW_FEATURES = saved;
+      }
+    });
+
+    // A graduated or mistyped key left in an operator's .env must never fail an upgrade, in any
+    // deployment shape (production is where the boot refusals live).
+    it.each([
+      { shape: 'production, hosted', NODE_ENV: 'production', IS_HOSTED: 'true' },
+      { shape: 'production, self-hosted', NODE_ENV: 'production', IS_HOSTED: 'false' },
+      { shape: 'development, self-hosted', NODE_ENV: 'development', IS_HOSTED: 'false' },
+    ])('still boots and warns ($shape)', ({ NODE_ENV, IS_HOSTED }) => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({
+        ...validEnv,
+        NODE_ENV,
+        IS_HOSTED,
+        CORS_ALLOWED_ORIGINS: 'https://app.breeze.io',
+        TRUST_PROXY_HEADERS: 'true',
+        BREEZE_PREVIEW_FEATURES: 'asset_circuits,graduated_key,*',
+      }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        expect(previewWarnings(warnSpy)).toHaveLength(2);
+      });
+      warnSpy.mockRestore();
+    });
+  });
+
   afterEach(() => {
     // Reset singleton between tests by reimporting is not practical,
     // but validateConfig() can be called multiple times safely
@@ -70,6 +167,28 @@ describe('validateConfig', () => {
       expect(config.NODE_ENV).toBe('development');
       expect(config.API_PORT).toBe(3001);
       expect(config.REDIS_URL).toBe('redis://localhost:6379');
+    });
+  });
+
+  describe('SSO_SHARED_CALLBACK_CUTOFF', () => {
+    it('accepts an unset value, an ISO date, and an ISO date-time with a time zone', () => {
+      withEnv(validEnv, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+      withEnv({ ...validEnv, SSO_SHARED_CALLBACK_CUTOFF: '2030-02-01' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+      withEnv({ ...validEnv, SSO_SHARED_CALLBACK_CUTOFF: '2030-02-01T00:00:00Z' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+
+    it('refuses to start with a value that is not an unambiguous date', () => {
+      for (const value of ['soon', '2030-02-01T00:00:00', '02/01/2030']) {
+        withEnv({ ...validEnv, SSO_SHARED_CALLBACK_CUTOFF: value }, () => {
+          expect(() => validateConfig()).toThrow(/SSO_SHARED_CALLBACK_CUTOFF/);
+        });
+      }
     });
   });
 
@@ -87,6 +206,34 @@ describe('validateConfig', () => {
     it('treats an empty value as unset on a hosted deployment', () => {
       withEnv({ ...validEnv, IS_HOSTED: 'true', BACKUP_LOCAL_ROOT: '' }, () => {
         expect(() => validateConfig()).not.toThrow();
+      });
+    });
+  });
+
+  describe('Assist rollout stages (#13240 W04)', () => {
+    it('boots with the stages unset or blank', () => {
+      withEnv({ ...validEnv, ASSIST_IDENTITY_ROLLOUT: '', ASSIST_REQUESTS_ROLLOUT: '' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+    it('accepts canary with a partner list', () => {
+      withEnv({
+        ...validEnv,
+        ASSIST_IDENTITY_ROLLOUT: 'canary',
+        ASSIST_IDENTITY_PARTNER_IDS: '11111111-1111-4111-8111-111111111111',
+        ASSIST_REQUESTS_ROLLOUT: 'off',
+      }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+    it.each(['ASSIST_IDENTITY_ROLLOUT', 'ASSIST_REQUESTS_ROLLOUT'])('validate rejects %s=maybe at boot', (key) => {
+      withEnv({ ...validEnv, [key]: 'maybe' }, () => {
+        expect(() => validateConfig()).toThrow(new RegExp(key));
+      });
+    });
+    it.each(['ASSIST_IDENTITY_PARTNER_IDS', 'ASSIST_REQUESTS_PARTNER_IDS'])('rejects a non-UUID entry in %s', (key) => {
+      withEnv({ ...validEnv, [key]: 'not-a-uuid' }, () => {
+        expect(() => validateConfig()).toThrow(new RegExp(key));
       });
     });
   });
@@ -1437,6 +1584,73 @@ describe('validateConfig', () => {
     warnSpy.mockRestore();
   });
 
+  // Retention enforce-by-default (the operational-telemetry jobs): the boot
+  // log must say what the unset default now does, and how to opt out.
+  const ENFORCE_BY_DEFAULT_RETENTION = [
+    'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE',
+    'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE',
+    'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE',
+    'USER_NOTIFICATION_READ_RETENTION_ENFORCE',
+    'RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE',
+  ];
+  const retentionLines = (warnSpy: { mock: { calls: unknown[][] } }) =>
+    warnSpy.mock.calls.map((args) => String(args[0])).filter((line) => line.includes('RETENTION_ENFORCE'));
+
+  it('states at boot, naming each variable, that unset retention flags ENFORCE by default and how to opt out', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    withEnv({ ...validEnv }, () => {
+      validateConfig();
+      const lines = retentionLines(warnSpy);
+      expect(lines).toHaveLength(1);
+      for (const name of ENFORCE_BY_DEFAULT_RETENTION) expect(lines[0]).toContain(name);
+      expect(lines[0]).toContain('ENFORCE by default');
+      expect(lines[0]).toContain('<NAME>=false');
+    });
+    warnSpy.mockRestore();
+  });
+
+  it('lists only the retention flags still on the enforcing default', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    withEnv({ ...validEnv, FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE: 'false', USER_NOTIFICATION_READ_RETENTION_ENFORCE: '1' }, () => {
+      validateConfig();
+      const lines = retentionLines(warnSpy);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE');
+      expect(lines[0]).not.toContain('FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE');
+      expect(lines[0]).not.toContain('USER_NOTIFICATION_READ_RETENTION_ENFORCE');
+    });
+    warnSpy.mockRestore();
+  });
+
+  it('is silent when every enforcing-default retention flag is set explicitly', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const explicit = Object.fromEntries(ENFORCE_BY_DEFAULT_RETENTION.map((name) => [name, 'false']));
+    withEnv({ ...validEnv, ...explicit }, () => {
+      validateConfig();
+      expect(retentionLines(warnSpy)).toHaveLength(0);
+    });
+    warnSpy.mockRestore();
+  });
+
+  it('names the same flags the code enforces by default', () => {
+    expect([...RETENTION_ENFORCE_BY_DEFAULT_FLAGS]).toEqual(ENFORCE_BY_DEFAULT_RETENTION);
+  });
+
+  it.each(ENFORCE_BY_DEFAULT_RETENTION.flatMap((name) => ['yes', 'on', 'no'].map((value) => [name, value])))(
+    'warns that %s=%j runs report-only despite the enforcing default',
+    (name, value) => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, [name]: value }, () => {
+        validateConfig();
+        const lines = retentionLines(warnSpy).filter((l) => l.includes(`"${value}"`));
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain(name);
+        expect(lines[0]).toContain('report-only');
+      });
+      warnSpy.mockRestore();
+    },
+  );
+
   it.each(['2147483648', '52428800', ''])('does not warn about TICKET_IMPORT_MAX_BYTES_PER_HOUR=%j', (value) => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     withEnv({ ...validEnv, TICKET_IMPORT_MAX_BYTES_PER_HOUR: value }, () => {
@@ -1444,6 +1658,43 @@ describe('validateConfig', () => {
       expect(warnSpy.mock.calls.some((args) => String(args[0]).includes('TICKET_IMPORT_MAX_BYTES_PER_HOUR'))).toBe(false);
     });
     warnSpy.mockRestore();
+  });
+
+  // Network Proxy rewrite size bound (routes/tunnelHttpRewriteBody.ts).
+  it.each([
+    ['TUNNEL_REWRITE_MAX_BYTES', '2MiB', /not a plain positive integer/],
+    ['TUNNEL_REWRITE_MAX_BYTES', '0', /not a plain positive integer/],
+    ['TUNNEL_REWRITE_MAX_BYTES', '1024', /below the minimum of 65536/],
+    ['TUNNEL_REWRITE_MAX_BYTES', '67108864', /above the maximum of 33554432/],
+    ['TUNNEL_REWRITE_OVERSIZE', 'block', /not passthrough or refuse/],
+  ])('warns at boot when %s=%j', (key, value, message) => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    withEnv({ ...validEnv, [key]: value }, () => {
+      validateConfig();
+      const lines = warnSpy.mock.calls.map((args) => String(args[0])).filter((line) => line.includes(key));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(message);
+    });
+    warnSpy.mockRestore();
+  });
+
+  it.each([
+    ['TUNNEL_REWRITE_MAX_BYTES', '2097152'],
+    ['TUNNEL_REWRITE_MAX_BYTES', ''],
+    ['TUNNEL_REWRITE_OVERSIZE', 'passthrough'],
+    ['TUNNEL_REWRITE_OVERSIZE', 'Refuse'],
+    ['TUNNEL_REWRITE_OVERSIZE', ''],
+  ])('does not warn about %s=%j', (key, value) => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    withEnv({ ...validEnv, [key]: value }, () => {
+      validateConfig();
+      expect(warnSpy.mock.calls.some((args) => String(args[0]).includes(key))).toBe(false);
+    });
+    warnSpy.mockRestore();
+  });
+
+  it('declares the rewrite size bound settings in the schema', () => {
+    expect(ENV_SCHEMA_KEYS).toEqual(expect.arrayContaining(['TUNNEL_REWRITE_MAX_BYTES', 'TUNNEL_REWRITE_OVERSIZE']));
   });
 
   // #8313 W4: the ticket import worker's knobs.
@@ -2823,6 +3074,16 @@ describe('validateConfig', () => {
       expect(calls.join('\n')).toMatch(/TURN_TLS_DIR is set but TURN_TLS_HOST is not/);
     });
 
+    it('names the configured TURN_TLS_PORT in the warnings, not a fixed 5349 (#11838)', () => {
+      const hostOnly = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_HOST: 'turn.example.com', TURN_TLS_PORT: '443' });
+      expect(hostOnly.join('\n')).toMatch(/will not bind 443\b/);
+      expect(hostOnly.join('\n')).not.toContain('5349');
+      const dirOnly = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_DIR: '/opt/breeze/coturn-tls', TURN_TLS_PORT: '443' });
+      expect(dirOnly.join('\n')).toMatch(/serve TURNS on 443\b/);
+      const defaults = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_HOST: 'turn.example.com' });
+      expect(defaults.join('\n')).toMatch(/will not bind 5349\b/);
+    });
+
     it('warns when TURN_TLS_HOST is set but TURN_HOST is empty (no TURN advertised at all)', () => {
       const calls = turnWarnings({
         TURN_HOST: '',
@@ -3225,6 +3486,49 @@ describe('validateConfig', () => {
   it('rejects a non-boolean BREEZE_WISP_ENABLED', () => {
     withEnv({ ...validEnv, BREEZE_WISP_ENABLED: 'maybe' }, () => {
       expect(() => validateConfig()).toThrow(/BREEZE_WISP_ENABLED must be a boolean/);
+    });
+  });
+
+  // Wisp acting (#12956 W03b): a typo in the flag or the org list must refuse
+  // the boot, not silently leave acting off (or aimed at the wrong tenant).
+  it('rejects a non-boolean BREEZE_WISP_ASSESSMENT_ACT_ENABLED', () => {
+    withEnv({ ...validEnv, BREEZE_WISP_ASSESSMENT_ACT_ENABLED: 'tru' }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_WISP_ASSESSMENT_ACT_ENABLED must be a boolean/);
+    });
+  });
+
+  it.each(['true', 'false', '1', '0', 'yes', 'no', 'on', 'off', 'TRUE', ''])(
+    'accepts BREEZE_WISP_ASSESSMENT_ACT_ENABLED=%j',
+    (value) => {
+      withEnv({ ...validEnv, BREEZE_WISP_ASSESSMENT_ACT_ENABLED: value }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    },
+  );
+
+  it('accepts a valid BREEZE_WISP_ACT_ORG_IDS list, with spaces and a trailing comma', () => {
+    withEnv({
+      ...validEnv,
+      BREEZE_WISP_ACT_ORG_IDS: '11111111-1111-4111-8111-111111111111, 22222222-2222-4222-8222-222222222222,',
+    }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+
+  it('accepts an empty BREEZE_WISP_ACT_ORG_IDS', () => {
+    withEnv({ ...validEnv, BREEZE_WISP_ACT_ORG_IDS: '' }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+
+  it('rejects BREEZE_WISP_ACT_ORG_IDS with one bad entry', () => {
+    withEnv({
+      ...validEnv,
+      BREEZE_WISP_ACT_ORG_IDS: '11111111-1111-4111-8111-111111111111,not-a-uuid',
+    }, () => {
+      expect(() => validateConfig()).toThrow(
+        /BREEZE_WISP_ACT_ORG_IDS must be a comma-separated list of organization UUIDs/,
+      );
     });
   });
 
@@ -3693,6 +3997,20 @@ describe('BREEZE_ROLE ↔ APP_ENCRYPTION_KEY_ID pairing (wave 3.5b, #4084)', () 
       withoutEnv(['APP_ENCRYPTION_KEY_ID'], () => {
         expect(() => validateConfig()).not.toThrow();
       });
+    });
+  });
+});
+
+describe('BREEZE_ROLE must be a known role', () => {
+  it.each(['foo', 'workers', 'api,worker', 'both'])('refuses boot with BREEZE_ROLE=%j', (role) => {
+    withEnv({ ...validEnv, BREEZE_ROLE: role }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_ROLE must be one of all, api or worker/);
+    });
+  });
+
+  it.each(['', 'all', 'api', 'worker', 'API', ' Worker '])('accepts BREEZE_ROLE=%j', (role) => {
+    withEnv({ ...validEnv, BREEZE_ROLE: role }, () => {
+      expect(() => validateConfig()).not.toThrow();
     });
   });
 });
@@ -4471,6 +4789,30 @@ describe('execution-plane env (W01): BREEZE_REGION / BREEZE_AI_WORKSPACE_ENABLED
       expect(() => validateConfig()).not.toThrow();
     });
   });
+
+  describe('tunnel origin separation with a desktop app origin in CORS_ALLOWED_ORIGINS', () => {
+    const tunnelProdEnv = {
+      ...validEnv,
+      NODE_ENV: 'production',
+      TRUST_PROXY_HEADERS: 'true',
+      EVENT_PERMISSION_EPOCH_MODE: 'enforce',
+      PUBLIC_APP_URL: 'https://app.example.com',
+      TUNNEL_ORIGIN_TEMPLATE: 'https://{id}.tunnel.example.net',
+      TUNNEL_FRAME_ANCESTOR: 'https://app.example.com',
+    };
+
+    it('boots in production with tauri://localhost in CORS_ALLOWED_ORIGINS', () => {
+      withEnv({ ...tunnelProdEnv, CORS_ALLOWED_ORIGINS: 'https://app.example.com,tauri://localhost' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+
+    it('still refuses boot in production with http://localhost in CORS_ALLOWED_ORIGINS', () => {
+      withEnv({ ...tunnelProdEnv, CORS_ALLOWED_ORIGINS: 'https://app.example.com,http://localhost:4321' }, () => {
+        expect(() => validateConfig()).toThrow(/cannot verify separation from CORS_ALLOWED_ORIGINS entry "http:\/\/localhost:4321"/);
+      });
+    });
+  });
 });
 
 // #7640: compose maps these as `${VAR:-}`, so the key is always injected, as ''
@@ -4534,4 +4876,41 @@ describe('INTERNAL_SERVICE_CIDRS validation (#9700)', () => {
       expect(() => validateConfig()).toThrow(/INTERNAL_API_HOSTS/);
     });
   });
+});
+
+// #3363: EMAIL_REPLY_TO is checked at boot, but never refuses it. A bad value is
+// ignored by the mail service, so the boot warning is the operator's one signal.
+describe('EMAIL_REPLY_TO (#3363)', () => {
+  const replyToWarnings = (spy: { mock: { calls: unknown[][] } }): string[] =>
+    spy.mock.calls
+      .flat()
+      .filter((m): m is string => typeof m === 'string' && m.includes('EMAIL_REPLY_TO'));
+
+  it('is declared in the env schema', () => {
+    expect(ENV_SCHEMA_KEYS).toContain('EMAIL_REPLY_TO');
+  });
+
+  it.each(['', 'support@example.com'])('boots with no warning for %j', (value) => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    withEnv({ ...validEnv, EMAIL_REPLY_TO: value }, () => {
+      expect(() => validateConfig()).not.toThrow();
+      expect(replyToWarnings(warnSpy)).toHaveLength(0);
+    });
+    warnSpy.mockRestore();
+  });
+
+  it.each(['not-an-email', 'support@example.com, other@example.com', 'Support <support@example.com>'])(
+    'boots, and warns once without echoing the value, for %j',
+    (value) => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, EMAIL_REPLY_TO: value }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        const w = replyToWarnings(warnSpy);
+        expect(w).toHaveLength(1);
+        expect(w[0]).toContain('ignored');
+        expect(w[0]).not.toContain(value);
+      });
+      warnSpy.mockRestore();
+    },
+  );
 });

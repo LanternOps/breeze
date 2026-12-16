@@ -68,6 +68,22 @@ describe('DiscoveryProfileForm', () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
+  it('rejects a blank profile name inline, focuses the field and does not submit (#12859)', () => {
+    const onSubmit = vi.fn();
+    const { container } = render(<DiscoveryProfileForm initialValues={{ ...baseProfile, name: '  ' }} sites={[]} onSubmit={onSubmit} />);
+
+    fireEvent.submit(container.querySelector('form')!);
+
+    expect(screen.getByText('Enter a profile name.')).toBeInTheDocument();
+    expect(container.querySelector('input[aria-invalid="true"]')).toHaveFocus();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(container.querySelector('input[aria-invalid="true"]')!, { target: { value: 'HQ' } });
+    expect(screen.queryByText('Enter a profile name.')).not.toBeInTheDocument();
+    fireEvent.submit(container.querySelector('form')!);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   describe('site move (edit mode)', () => {
     const sites = [{ id: 'site-1', name: 'HQ' }, { id: 'site-2', name: 'Branch' }];
     const siteSelect = () => screen.getByTestId('discovery-profile-site-select');
@@ -251,3 +267,12 @@ describe('DiscoveryProfileForm topology note (site location W2)', () => {
 });
 
 import '@/lib/i18n';
+
+describe('DiscoveryProfileForm field labels (#12858)', () => {
+  it('ties each label to its control and links subnet errors', () => {
+    render(<DiscoveryProfileForm initialValues={{ ...baseProfile, subnets: ['999.1.1.0/99'] }} sites={[]} onSubmit={vi.fn()} />);
+    for (const name of [/Profile name/i, /Subnets/i, /^Time$/i]) {
+      expect(screen.getByLabelText(name)).toBeInTheDocument();
+    }
+  });
+});

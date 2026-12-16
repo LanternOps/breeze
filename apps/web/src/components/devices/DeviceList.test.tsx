@@ -1,7 +1,10 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import DeviceList, { type Device } from './DeviceList';
+import { fetchWithAuth } from '../../stores/auth';
+import { useFeaturesStore } from '../../stores/featuresStore';
+import { resetPartnerPreviewsCache, setPartnerPreviewsSignedIn } from '../../lib/partnerPreviewsCache';
 import { COLUMN_IDS } from './columnVisibility';
 import {
   DECOMMISSION_BLOCKED_BULK_ACTIONS,
@@ -17,6 +20,14 @@ vi.mock('../../stores/auth', () => ({
 // Fleet view by default so the Organization column (fleet-only) is available
 // to the column/sort tests; individual tests flip this to org scope.
 const orgScopeState = { currentOrgId: null as string | null, allOrgs: true };
+// The previewable list is pinned here so these cases do not depend on which keys ship as previewable.
+vi.mock('@breeze/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared')>();
+  return {
+    ...actual,
+    PARTNER_PREVIEWABLE_FEATURE_KEYS: Object.freeze(['device_compare'] as const),
+  };
+});
 vi.mock('@/stores/orgStore', () => ({
   useOrgStore: (selector: (s: typeof orgScopeState) => unknown) => selector(orgScopeState),
 }));
@@ -43,6 +54,12 @@ const baseDevice: Device = {
   agentVersion: '0.67.0',
   tags: [],
 };
+
+// Compare is a hidden feature: every case below covers the list once it is previewed, except the
+// gate case in the Compare describe.
+beforeEach(() => {
+  useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['device_compare'] });
+});
 
 describe('DeviceList — OS version display', () => {
   beforeEach(() => {
@@ -666,10 +683,10 @@ describe('DeviceList — sortable columns (every column sorts on header click)',
     expect(screen.getByTestId('device-e2e2e2e2-0000-0000-0000-000000000002-helper-version')).toHaveTextContent('0.9.0');
     expect(screen.getByTestId('device-e2e2e2e2-0000-0000-0000-000000000003-helper-version')).toHaveTextContent('N/A');
 
-    clickHeader('Sort by helper version');
+    clickHeader('Sort by Assist version');
     expect(rowOrder(container)).toEqual(['host-nine', 'host-ten', 'host-none']);
 
-    clickHeader('Sort by helper version');
+    clickHeader('Sort by Assist version');
     expect(rowOrder(container)).toEqual(['host-ten', 'host-nine', 'host-none']);
   });
 
@@ -1460,7 +1477,9 @@ describe('DeviceList — row-menu action gating (#2426)', () => {
   // target an offline device. Guards against a future "gate every row-menu
   // action" sweep killing the one action that's only useful when offline.
   it('leaves Wake enabled on an offline device, and renders it only when offline', () => {
-    render(<DeviceList devices={[{ ...baseDevice, status: 'offline' }]} />);
+    render(<DeviceList devices={[{ ...baseDevice, status: 'offline',
+      wakeAvailability: { show: true, mode: 'always', state: 'ready', testWakeAllowed: false, flaggedTimeouts: false },
+    }]} />);
     openRowMenu();
     expect(screen.getByRole('button', { name: /^wake$/i })).toBeEnabled();
 
@@ -1822,6 +1841,59 @@ describe('DeviceList — Compare bulk action gating', () => {
     expect((onBulkAction.mock.calls[0]![1] as Device[])).toHaveLength(4);
   });
 
+  it('hides Compare for a 2-device selection while device_compare is hidden', () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    render(<DeviceList devices={fleet(2)} onBulkAction={vi.fn()} />);
+    selectAllAndOpenMenu();
+    expect(screen.queryByTestId('bulk-compare')).toBeNull();
+  });
+
+  it('the Compare bulk item shows for a partner granted device_compare and not for another partner', async () => {
+    const answerAs = (partnerPreviews: Array<{ key: string; enabledAt: string }>) => {
+      vi.mocked(fetchWithAuth).mockImplementation((async (url: string) => {
+        const payload = url === '/config' ? { previewFeatures: [] }
+          : url === '/config/preview-features' ? { partnerPreviews }
+          : {};
+        return { ok: true, status: 200, json: async () => payload } as unknown as Response;
+      }) as never);
+    };
+    const signInAsNewPartner = () => {
+      setPartnerPreviewsSignedIn(true);
+      resetPartnerPreviewsCache();
+      useFeaturesStore.setState({
+        loaded: false,
+        configOk: false,
+        serverPreviewFeatures: [],
+        partnerPreviews: [],
+        partnerPreviewsSettled: false,
+        previewFeatures: [],
+      });
+    };
+
+    try {
+      // Partner A holds the grant.
+      answerAs([{ key: 'device_compare', enabledAt: '2026-12-01T10:00:00.000Z' }]);
+      signInAsNewPartner();
+      const first = render(<DeviceList devices={fleet(2)} onBulkAction={vi.fn()} />);
+      selectAllAndOpenMenu();
+      expect(await screen.findByTestId('bulk-compare')).toBeInTheDocument();
+      first.unmount();
+
+      // Partner B signs in on the same document with no grant and no server-wide preview.
+      answerAs([]);
+      signInAsNewPartner();
+      render(<DeviceList devices={fleet(2)} onBulkAction={vi.fn()} />);
+      selectAllAndOpenMenu();
+      await waitFor(() => {
+        expect(useFeaturesStore.getState().partnerPreviewsSettled).toBe(true);
+      });
+      expect(screen.queryByTestId('bulk-compare')).toBeNull();
+    } finally {
+      vi.mocked(fetchWithAuth).mockReset();
+      setPartnerPreviewsSignedIn(false);
+    }
+  });
+
   it('hides Compare for a single-device selection', () => {
     render(<DeviceList devices={fleet(1)} onBulkAction={vi.fn()} />);
     selectAllAndOpenMenu();
@@ -1876,25 +1948,25 @@ describe('DeviceList — row-menu maintenance mode (#4936)', () => {
   const maintenanceBtn = (id: string = baseDevice.id) =>
     screen.getByTestId(`device-${id}-action-maintenance`);
 
-  it('offers Enter Maintenance on an online device and dispatches for that one device', () => {
+  it('offers Enable maintenance on an online device and dispatches for that one device', () => {
     const onAction = vi.fn();
     render(<DeviceList devices={[baseDevice]} onAction={onAction} />);
     openRowMenu();
 
     expect(maintenanceBtn()).toBeEnabled();
-    expect(maintenanceBtn()).toHaveTextContent('Enter Maintenance');
+    expect(maintenanceBtn()).toHaveTextContent('Enable maintenance');
     fireEvent.click(maintenanceBtn());
     expect(onAction).toHaveBeenCalledWith('maintenance', baseDevice);
   });
 
-  it('flips to Exit Maintenance for a device already in maintenance', () => {
+  it('flips to Disable maintenance for a device already in maintenance', () => {
     const onAction = vi.fn();
     const device: Device = { ...baseDevice, status: 'maintenance' };
     render(<DeviceList devices={[device]} onAction={onAction} />);
     openRowMenu();
 
     expect(maintenanceBtn()).toBeEnabled();
-    expect(maintenanceBtn()).toHaveTextContent('Exit Maintenance');
+    expect(maintenanceBtn()).toHaveTextContent('Disable maintenance');
     fireEvent.click(maintenanceBtn());
     expect(onAction).toHaveBeenCalledWith('maintenance', device);
   });
@@ -1922,15 +1994,14 @@ describe('DeviceList — row-menu maintenance mode (#4936)', () => {
   // The one status the API genuinely refuses: commands.ts returns 400 "Cannot
   // change maintenance mode for a decommissioned device". #3994 established the
   // principle that no surface should offer an action the API rejects.
-  it('disables maintenance for a removed device, with a tooltip saying why', () => {
+  it('hides maintenance for a removed device', () => {
     const onAction = vi.fn();
     const device: Device = { ...baseDevice, status: 'decommissioned' };
     render(<DeviceList devices={[device]} onAction={onAction} includeDecommissioned />);
     openRowMenu();
 
-    expect(maintenanceBtn()).toBeDisabled();
-    expect(maintenanceBtn()).toHaveAttribute('title', 'Device is removed');
-    fireEvent.click(maintenanceBtn());
+    expect(screen.queryByTestId(`device-${device.id}-action-maintenance`)).toBeNull();
+    expect(screen.getByTestId(`device-${device.id}-action-gate-hint`)).toHaveTextContent(/removed/i);
     expect(onAction).not.toHaveBeenCalled();
   });
 
@@ -2035,9 +2106,9 @@ describe('DeviceList — row menu wake availability (#10838)', () => {
     expect(wakeItem()).not.toBeNull();
   });
 
-  it('shows Wake when the API predates wakeAvailability', () => {
+  it('hides Wake until the row has a server availability answer', () => {
     render(<DeviceList devices={[off({})]} onAction={vi.fn()} />);
     open();
-    expect(wakeItem()).not.toBeNull();
+    expect(wakeItem()).toBeNull();
   });
 });

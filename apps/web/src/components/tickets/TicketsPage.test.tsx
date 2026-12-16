@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import TicketsPage from './TicketsPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
@@ -11,6 +12,12 @@ import { claimSamePageHashClick } from '../../lib/samePageHashClick';
 import { installAstroClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 import { resetTypingCadence } from '@/lib/keyboard/bareKeyGuard';
 import { useUiStore } from '../../stores/uiStore';
+import { announceTicketRepliesArrived } from '@/lib/notificationsChanged';
+
+vi.mock('../../stores/ticketSessionStore', async () => {
+  const { create } = await import('zustand');
+  return { useTicketSessionStore: create(() => ({ repliesRead: null })) };
+});
 
 // Mutable grant set the mocked auth store reads from. usePermissions() reads
 // `user.permissions` via the selector form; assignMe reads `getState().user.id`.
@@ -54,6 +61,7 @@ vi.mock('../../lib/authScope', () => ({
 // Extended to accept refreshToken so the pane-refresh assertion can inspect props.
 type WorkbenchProps = {
   ticketId: string;
+  focusCommentId?: string | null;
   refreshToken?: number;
   onTicketPatched?: (id: string, patch: Partial<TicketSummary>) => void;
   onChanged?: () => void;
@@ -201,6 +209,94 @@ describe('TicketsPage', () => {
     fetchConfigMock.mockResolvedValue(null);
     // Focus is in place at every width; a wide window keeps the old fixtures honest.
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1280 });
+  });
+
+  it('keeps a reply marked while the queue request was in flight', async () => {
+    mockListApi([]);
+    const fallback = fetchMock.getMockImplementation()!;
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    fetchMock.mockImplementation((url, init) => String(url).startsWith('/tickets?') ? pending : fallback(url, init));
+    render(<TicketsPage />);
+    await waitFor(() => expect(ticketFetchUrls().length).toBeGreaterThan(0));
+    act(() => useTicketSessionStore.setState({ repliesRead: { ticketId: healthy.id, at: Date.now() } }));
+    finish(makeJsonResponse({ data: [{ ...healthy, unreadReplies: 2 }] }));
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
+  });
+
+  it('clears only the marked ticket’s unread reply count', async () => {
+    mockListApi([{ ...healthy, unreadReplies: 2 }, { ...atRisk, unreadReplies: 1 }]);
+    render(<TicketsPage />);
+    expect(await screen.findByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('2');
+    act(() => useTicketSessionStore.setState({ repliesRead: { ticketId: healthy.id, at: Date.now() } }));
+    expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
+    expect(screen.getByTestId('ticket-row-unread-tk-risk')).toHaveTextContent('1');
+  });
+
+  describe('unread-reply badge when a reply arrives (#14032)', () => {
+    afterEach(() => { act(() => useTicketSessionStore.setState({ pageTicketId: null, carried: null } as never)); });
+
+    it('shows the badge on the open list at once, takes the server count, and clears it when read', async () => {
+      let listed: TicketSummary[] = [healthy, { ...atRisk, unreadReplies: 2 }];
+      mockListApi(() => listed);
+      render(<TicketsPage />);
+      await screen.findByTestId('ticket-row-tk-healthy');
+      expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
+      const fetches = ticketFetchUrls().length;
+
+      listed = [{ ...healthy, unreadReplies: 1 }, { ...atRisk, unreadReplies: 3 }];
+      act(() => announceTicketRepliesArrived({ 'tk-healthy': 1, 'tk-risk': 1, 'tk-elsewhere': 3 }));
+      expect(screen.getByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('1');
+      expect(screen.getByTestId('ticket-row-unread-tk-risk')).toHaveTextContent('3');
+      expect(ticketFetchUrls()).toHaveLength(fetches);
+      await waitFor(() => expect(ticketFetchUrls()).toHaveLength(fetches + 1));
+      expect(screen.getByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('1');
+
+      act(() => useTicketSessionStore.setState({ repliesRead: { ticketId: healthy.id, at: Date.now() } }));
+      expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
+    });
+
+    it('settles on the server count when the list already included the reply', async () => {
+      mockListApi([{ ...healthy, unreadReplies: 1 }]);
+      render(<TicketsPage />);
+      expect(await screen.findByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('1');
+      act(() => announceTicketRepliesArrived({ 'tk-healthy': 1 }));
+      expect(screen.getByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('2');
+      await waitFor(() => expect(screen.getByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('1'));
+    });
+
+    it.each(['page', 'dock'])('leaves the ticket open in the %s to mark its own replies read', async (surface) => {
+      mockListApi([healthy, atRisk]);
+      render(<TicketsPage />);
+      await screen.findByTestId('ticket-row-tk-healthy');
+      act(() => useTicketSessionStore.setState(
+        (surface === 'page' ? { pageTicketId: healthy.id } : { carried: { ticketId: healthy.id } }) as never,
+      ));
+      const fetches = ticketFetchUrls().length;
+      act(() => announceTicketRepliesArrived({ 'tk-healthy': 1 }));
+      expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
+      act(() => announceTicketRepliesArrived({ 'tk-healthy': 1, 'tk-risk': 1 }));
+      expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
+      expect(screen.getByTestId('ticket-row-unread-tk-risk')).toHaveTextContent('1');
+      // Only the arrival for another ticket reconciles.
+      await waitFor(() => expect(ticketFetchUrls()).toHaveLength(fetches + 1));
+    });
+
+    it('brings a newly replied ticket into the Unread replies view', async () => {
+      window.location.hash = '#unreadReplies=1';
+      let listed: TicketSummary[] = [{ ...atRisk, unreadReplies: 1 }];
+      mockListApi(() => listed);
+      render(<TicketsPage />);
+      await screen.findByTestId('ticket-row-tk-risk');
+      const fetches = ticketFetchUrls().length;
+      listed = [{ ...atRisk, unreadReplies: 2 }, { ...healthy, unreadReplies: 1 }];
+      act(() => announceTicketRepliesArrived({ 'tk-healthy': 1, 'tk-risk': 1 }));
+      expect(screen.getByTestId('ticket-row-unread-tk-risk')).toHaveTextContent('2');
+      expect(await screen.findByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('1');
+      expect(ticketFetchUrls()).toHaveLength(fetches + 1);
+      expect(ticketFetchUrls().at(-1)).toContain('unreadReplies=true');
+    });
   });
 
   it('shows "Import tickets" only to a partner-scope, partner-wide admin (#8313)', async () => {
@@ -384,6 +480,19 @@ describe('TicketsPage', () => {
   });
 
   describe('queue sort control', () => {
+    it('passes the comment anchor to the focused workbench and clears it on sort', async () => {
+      window.location.hash = '#T-2026-0001&comment=c1';
+      mockListApi([healthy]);
+      render(<TicketsPage />);
+
+      await waitFor(() => expect(lastWorkbenchProps()).toMatchObject({
+        ticketId: healthy.id, focusCommentId: 'c1'
+      }));
+      fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'newest' } });
+      await waitFor(() => expect(window.location.hash).toBe('#T-2026-0001&sort=newest'));
+      expect(lastWorkbenchProps().focusCommentId).toBeNull();
+    });
+
     it('sort select passes sort=newest to the API and persists in the location hash', async () => {
       mockListApi([healthy, atRisk, breached]);
       render(<TicketsPage />);
@@ -1376,6 +1485,17 @@ describe('TicketsPage', () => {
       expect(screen.getByTestId('tickets-tab-review-count')).toHaveTextContent('3');
     });
 
+    it('organization scope never probes the review queue and shows no Review tab (#13578)', async () => {
+      mockGetJwtClaims.mockReturnValue({ scope: 'organization', orgId: 'o-1', partnerId: null });
+      mockListApi([healthy], { reviewTotal: 3 });
+      render(<TicketsPage />);
+      await screen.findByTestId('ticket-row-tk-healthy');
+      await waitFor(() => { openMore(); expect(screen.getByTestId('tickets-tab-open')).toBeInTheDocument(); });
+      expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith('/ticket-config/email-inbound'))).toBe(false);
+      expect(screen.queryByTestId('tickets-tab-review')).toBeNull();
+      expect(fetchConfigMock).not.toHaveBeenCalled();
+    });
+
     it('omits the badge when there is nothing pending', async () => {
       mockListApi([healthy], { reviewTotal: 0 });
       render(<TicketsPage />);
@@ -1558,6 +1678,111 @@ describe('TicketsPage — merged tickets (#8972)', () => {
     expect(ticketFetchUrls().at(-1)).not.toContain('imported');
     expect(window.location.hash).not.toContain('imported=');
     expect(screen.getByTestId('ticket-list-imported-only')).not.toBeChecked();
+  });
+
+  it.each([
+    ['unreadReplies', 'ticket-filter-unread-replies'],
+    ['waitingForTechnician', 'ticket-filter-waiting-for-technician'],
+  ])('writes %s to the hash and request and resets it with Clear filters', async (flag, id) => {
+    mockListApi((url) => url.includes(`${flag}=true`) ? [] : [healthy]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(ticketFetchUrls().at(-1)).not.toContain(flag);
+    fireEvent.click(screen.getByTestId(id));
+    await screen.findByTestId('tickets-queue-empty');
+    expect(screen.queryByTestId('tickets-empty')).toBeNull();
+    expect(screen.getByTestId(id)).toBeChecked();
+    expect(window.location.hash).toBe(`#${flag}=1`);
+    expect(ticketFetchUrls().at(-1)).toContain(`${flag}=true`);
+
+    fireEvent.click(screen.getByTestId('tickets-filters-clear'));
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(screen.getByTestId(id)).not.toBeChecked();
+    expect(window.location.hash).toBe('');
+    expect(ticketFetchUrls().at(-1)).not.toContain(flag);
+  });
+
+  it('offers to clear only unread replies and drops the one-time comment anchor', async () => {
+    window.location.hash = '#sort=due&unreadReplies=1&waitingForTechnician=1&comment=c1';
+    mockListApi((url) => url.includes('unreadReplies=true') ? [] : [healthy]);
+    render(<TicketsPage />);
+    const empty = await screen.findByTestId('tickets-queue-empty');
+    expect(empty).toHaveTextContent('No tickets have unread replies.');
+    const clear = screen.getByTestId('ticket-empty-clear-unread-replies');
+    expect(clear).toHaveAccessibleName('Show all tickets');
+    fireEvent.click(clear);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(window.location.hash).toBe('#sort=due&waitingForTechnician=1');
+    expect(ticketFetchUrls().at(-1)).toContain('waitingForTechnician=true');
+    expect(ticketFetchUrls().at(-1)).not.toContain('unreadReplies');
+    expect(screen.getByTestId('ticket-filter-waiting-for-technician')).toBeChecked();
+    expect(screen.getByTestId('ticket-filter-unread-replies')).not.toBeChecked();
+  });
+
+  it('the filter adds wantsPerson=true to the query and wantsPerson=1 to the hash; off removes both (#13240 W07)', async () => {
+    mockListApi([healthy, atRisk]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    const toggle = screen.getByTestId('ticket-list-wants-person');
+    expect(toggle).not.toBeChecked();
+    expect(ticketFetchUrls().every((u) => !u.includes('wantsPerson'))).toBe(true);
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('wantsPerson=true'));
+    expect(window.location.hash).toBe('#wantsPerson=1');
+
+    // Other hash writers keep the segment, and it composes with the other filters.
+    fireEvent.click(screen.getByTestId('ticket-list-imported-only'));
+    await waitFor(() => expect(window.location.hash).toBe('#imported=1&wantsPerson=1'));
+    expect(ticketFetchUrls().at(-1)).toContain('wantsPerson=true');
+    fireEvent.click(screen.getByTestId('ticket-list-imported-only'));
+    await waitFor(() => expect(window.location.hash).toBe('#wantsPerson=1'));
+    fireEvent.click(screen.getByTestId('ticket-row-tk-healthy'));
+    await waitFor(() => expect(window.location.hash).toBe('#T-2026-0001&wantsPerson=1'));
+
+    fireEvent.click(screen.getByTestId('ticket-list-wants-person'));
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).not.toContain('wantsPerson'));
+    expect(window.location.hash).toBe('#T-2026-0001');
+  });
+
+  it('the sort, type and Show merged writers keep wantsPerson=1 (#13240 W07)', async () => {
+    window.location.hash = '#wantsPerson=1';
+    mockListApi([healthy]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+
+    fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'newest' } });
+    await waitFor(() => expect(window.location.hash).toBe('#sort=newest&wantsPerson=1'));
+    fireEvent.change(screen.getByTestId('tickets-filter-type'), { target: { value: 'problem' } });
+    await waitFor(() => expect(window.location.hash).toBe('#sort=newest&type=problem&wantsPerson=1'));
+    fireEvent.click(screen.getByTestId('ticket-list-show-merged'));
+    await waitFor(() => expect(window.location.hash).toBe('#sort=newest&type=problem&merged=1&wantsPerson=1'));
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('wantsPerson=true'));
+    expect(ticketFetchUrls().at(-1)).toContain('showMerged=true');
+    expect(screen.getByTestId('ticket-list-wants-person')).toBeChecked();
+  });
+
+  it('Wants a person counts as a filter, and clearing the filters turns it off (#13240 W07)', async () => {
+    window.location.hash = '#wantsPerson=1';
+    mockListApi((url) => (url.includes('wantsPerson=true') ? [] : [healthy]));
+    render(<TicketsPage />);
+    await screen.findByTestId('tickets-queue-empty');
+    expect(screen.queryByTestId('tickets-empty')).toBeNull();
+    fireEvent.click(screen.getByTestId('tickets-filters-clear'));
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(ticketFetchUrls().at(-1)).not.toContain('wantsPerson');
+    expect(window.location.hash).not.toContain('wantsPerson=');
+    expect(screen.getByTestId('ticket-list-wants-person')).not.toBeChecked();
+  });
+
+  it('a reload with #wantsPerson=1 restores the filter and is not read as a selection (#13240 W07)', async () => {
+    window.location.hash = '#wantsPerson=1';
+    mockListApi([healthy]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('wantsPerson=true'));
+    expect(screen.getByTestId('ticket-list-wants-person')).toBeChecked();
+    expect(screen.queryByTestId('tickets-focus')).toBeNull();
   });
 
   it('a reload with #imported=1 restores the filter and is not read as a selection (#8313)', async () => {

@@ -14,6 +14,12 @@ const m = vi.hoisted(() => ({
   validateFeaturePolicyExists: vi.fn(),
   parentPolicyEnablesHpCmslCollection: vi.fn(),
   parentPolicyArmsOemUpdates: vi.fn(),
+  parentPolicyArmsPatchBitLocker: vi.fn(),
+  parentPolicyArmsSecurityAgents: vi.fn(),
+  parentPolicyCarriesPamLink: vi.fn(),
+  parentPolicyRunsDeviceActingAutomation: vi.fn(),
+  parentPolicyBringsExecutableRules: vi.fn(),
+  softwarePolicyExecutableRulesInForce: vi.fn(),
   resolvePartnerIdForOrg: vi.fn(),
   getMonitorDefinition: vi.fn(),
   isMonitorAttachableToOwner: vi.fn(),
@@ -55,8 +61,16 @@ vi.mock('./configurationPolicy', async (importOriginal) => {
     validateFeaturePolicyExists: m.validateFeaturePolicyExists,
     parentPolicyEnablesHpCmslCollection: m.parentPolicyEnablesHpCmslCollection,
     parentPolicyArmsOemUpdates: m.parentPolicyArmsOemUpdates,
+    parentPolicyArmsPatchBitLocker: m.parentPolicyArmsPatchBitLocker,
+    parentPolicyArmsSecurityAgents: m.parentPolicyArmsSecurityAgents,
+    parentPolicyCarriesPamLink: m.parentPolicyCarriesPamLink,
+    parentPolicyRunsDeviceActingAutomation: m.parentPolicyRunsDeviceActingAutomation,
+    parentPolicyBringsExecutableRules: m.parentPolicyBringsExecutableRules,
   };
 });
+vi.mock('./configPolicyExecutableRules', () => ({
+  softwarePolicyExecutableRulesInForce: m.softwarePolicyExecutableRulesInForce,
+}));
 vi.mock('../routes/patches/helpers', () => ({ resolvePartnerIdForOrg: m.resolvePartnerIdForOrg }));
 vi.mock('./monitors/monitorService', () => ({ getMonitorDefinition: m.getMonitorDefinition }));
 vi.mock('./monitors/monitorAttachability', () => ({ isMonitorAttachableToOwner: m.isMonitorAttachableToOwner }));
@@ -78,10 +92,12 @@ vi.mock('./securityAgents/managedPolicyOwnerCatalog', async (importOriginal) => 
 });
 
 import { copyConfigPolicy, ConfigPolicyCopyRefusedError } from './configPolicyCopy';
+import { projectFeatureLinksForReader } from './configPolicyLinkProjection';
 import { AutomationReferenceAuthorizationError } from './automationReferenceAuthorization';
 import { SecurityAgentsLinkWriteError } from './securityAgents/securityAgentsLinkWrite';
 import { BackupDestinationNotInOrgError, InvalidParentPolicyError, WarrantyConsentError } from './configurationPolicy';
 import type { AuthContext } from '../middleware/auth';
+
 
 const PARTNER = 'aaaaaaaa-0000-4000-8000-000000000001';
 const OTHER_PARTNER = 'aaaaaaaa-0000-4000-8000-000000000002';
@@ -160,6 +176,12 @@ beforeEach(() => {
   m.validateFeaturePolicyExists.mockResolvedValue({ valid: true });
   m.parentPolicyEnablesHpCmslCollection.mockResolvedValue(false);
   m.parentPolicyArmsOemUpdates.mockResolvedValue(false);
+  m.parentPolicyArmsPatchBitLocker.mockResolvedValue(false);
+  m.parentPolicyArmsSecurityAgents.mockResolvedValue(false);
+  m.parentPolicyCarriesPamLink.mockResolvedValue(false);
+  m.parentPolicyRunsDeviceActingAutomation.mockResolvedValue(false);
+  m.parentPolicyBringsExecutableRules.mockResolvedValue(false);
+  m.softwarePolicyExecutableRulesInForce.mockResolvedValue(false);
   m.resolvePartnerIdForOrg.mockResolvedValue(PARTNER);
   m.getMonitorDefinition.mockResolvedValue({ id: MONITOR });
   m.isMonitorAttachableToOwner.mockResolvedValue(true);
@@ -460,6 +482,28 @@ describe('copyConfigPolicy', () => {
       expect(options.executionAuthority?.executionAuthorityUserId).toBe('user-1');
     });
 
+    it('a device-acting automation needs devices.execute + MFA; a notification-only one does not', async () => {
+      const commandItem = { name: 'Nightly', enabled: true, triggerType: 'schedule', cronExpression: '0 2 * * *', actions: [{ type: 'execute_command', command: 'whoami' }] };
+      const notifyItem = { name: 'Ping', actions: [{ type: 'send_notification', notificationChannelId: 'chan-1' }] };
+      setLinks([link('automation', null, { items: [commandItem] })]);
+
+      const denied = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: WRITE_ONLY }));
+      expect(denied.status).toBe(403);
+      expect(denied.body).toMatchObject({ code: 'AUTOMATION_EXECUTE_REQUIRED' });
+      expect(m.createConfigPolicy).not.toHaveBeenCalled();
+
+      const noMfa = await refusal(copyConfigPolicy(partnerAuth({ token: { scope: 'partner', mfa: false } }), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: ALL }));
+      expect(noMfa.body).toMatchObject({ code: 'MFA_REQUIRED' });
+
+      await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: ALL });
+      expect(m.addFeatureLink.mock.calls.map((c) => c[1])).toEqual(['automation']);
+
+      m.addFeatureLink.mockClear();
+      setLinks([link('automation', null, { items: [notifyItem] })]);
+      await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: WRITE_ONLY });
+      expect(m.addFeatureLink.mock.calls.map((c) => c[1])).toEqual(['automation']);
+    });
+
     it('vendor updates and security agents arm only for devices.execute', async () => {
       setLinks([
         link('security_agents', null, { version: 1, agents: [{ vendor: 'sentinelone', enabled: true, platforms: ['windows'] }] }),
@@ -485,10 +529,207 @@ describe('copyConfigPolicy', () => {
       expect(m.createConfigPolicy).not.toHaveBeenCalled();
     });
 
+    it('a parent whose security agents link enables a vendor is gated like a create', async () => {
+      m.getConfigPolicy.mockImplementation(async (id: string) => {
+        if (id === SOURCE) return source({ parentPolicyId: PARENT });
+        if (id === PARENT) return { id: PARENT, orgId: ORG_A, partnerId: null, parentPolicyId: null, featureLinks: [] };
+        return null;
+      });
+      m.parentPolicyArmsSecurityAgents.mockResolvedValue(true);
+      const denied = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: WRITE_ONLY }));
+      expect(denied.status).toBe(403);
+      expect(denied.body).toMatchObject({ code: 'security_agents_execute_required' });
+      expect(m.parentPolicyArmsSecurityAgents).toHaveBeenCalledWith(PARENT);
+      expect(m.createConfigPolicy).not.toHaveBeenCalled();
+    });
+
+    it('a carried pam link needs pam.manage_policy, in both modes; with it the write carries the caller authority', async () => {
+      setLinks([link('pam', null, { uacInterceptionEnabled: true })]);
+      const PAM_WRITE = { permissions: [{ resource: 'devices', action: 'write' }, { resource: 'pam', action: 'manage_policy' }] } as never;
+
+      for (const dryRun of [true, false]) {
+        const denied = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A, dryRun }, { permissions: WRITE_ONLY }));
+        expect(denied.status).toBe(403);
+        expect(denied.body).toMatchObject({ code: 'PAM_MANAGE_POLICY_REQUIRED' });
+      }
+      expect(m.createConfigPolicy).not.toHaveBeenCalled();
+
+      await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: PAM_WRITE });
+      expect(m.addFeatureLink).toHaveBeenCalledTimes(1);
+      expect(m.addFeatureLink.mock.calls[0]![1]).toBe('pam');
+      expect(m.addFeatureLink.mock.calls[0]![6]).toMatchObject({ codeAuthority: expect.objectContaining({ pamManagePolicy: true, mfaSatisfied: true }) });
+    });
+
+    it('a copy of a policy with no pam link is unaffected for a caller without pam.manage_policy', async () => {
+      setLinks([link('patch', RING, { scheduleFrequency: 'daily' })]);
+      const result = await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: WRITE_ONLY });
+      expect(result).toMatchObject({ dryRun: false, policyId: NEW_ID });
+      expect(m.addFeatureLink.mock.calls[0]![6]).toEqual({});
+    });
+
+    it('a parent that carries a pam link is gated like a create', async () => {
+      m.getConfigPolicy.mockImplementation(async (id: string) => {
+        if (id === SOURCE) return source({ parentPolicyId: PARENT });
+        if (id === PARENT) return { id: PARENT, orgId: ORG_A, partnerId: null, parentPolicyId: null, featureLinks: [] };
+        return null;
+      });
+      m.parentPolicyCarriesPamLink.mockResolvedValue(true);
+      const denied = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: WRITE_ONLY }));
+      expect(denied.status).toBe(403);
+      expect(denied.body).toMatchObject({ code: 'PAM_MANAGE_POLICY_REQUIRED' });
+      expect(m.parentPolicyCarriesPamLink).toHaveBeenCalledWith(PARENT);
+      expect(m.createConfigPolicy).not.toHaveBeenCalled();
+    });
+
+    // #13622 (Strix, round 2): a copy under a parent inherits the parent's
+    // automation link whole, like a child create.
+    it('a parent whose automation runs a script or command is gated like a create', async () => {
+      m.getConfigPolicy.mockImplementation(async (id: string) => {
+        if (id === SOURCE) return source({ parentPolicyId: PARENT });
+        if (id === PARENT) return { id: PARENT, orgId: ORG_A, partnerId: null, parentPolicyId: null, featureLinks: [] };
+        return null;
+      });
+      m.parentPolicyRunsDeviceActingAutomation.mockResolvedValue(true);
+      const denied = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: WRITE_ONLY }));
+      expect(denied.status).toBe(403);
+      expect(denied.body).toMatchObject({ code: 'AUTOMATION_EXECUTE_REQUIRED' });
+      expect(m.parentPolicyRunsDeviceActingAutomation).toHaveBeenCalledWith(PARENT);
+
+      // The dialog's dry run must be refused the same way, before it reports anything.
+      const dry = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A, dryRun: true }, { permissions: WRITE_ONLY }));
+      expect(dry.body).toMatchObject({ code: 'AUTOMATION_EXECUTE_REQUIRED' });
+
+      const noMfa = await refusal(copyConfigPolicy(partnerAuth({ token: { scope: 'partner', mfa: false } }), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: ALL }));
+      expect(noMfa.body).toMatchObject({ code: 'MFA_REQUIRED' });
+      expect(m.createConfigPolicy).not.toHaveBeenCalled();
+
+      const allowed = await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: ALL });
+      expect(allowed).toMatchObject({ dryRun: false });
+
+      m.parentPolicyRunsDeviceActingAutomation.mockResolvedValue(false);
+      const plain = await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'Y', ownerScope: 'organization', orgId: ORG_A }, { permissions: WRITE_ONLY });
+      expect(plain).toMatchObject({ dryRun: false });
+    });
+
+    // A software_policy link whose software policy has executable allow/deny
+    // rules in force decides elevation requests wherever the copy is applied.
+    it('a carried software policy link with executable rules in force needs pam.manage_policy, in both modes', async () => {
+      setLinks([link('software_policy', SW)]);
+      m.softwarePolicyExecutableRulesInForce.mockResolvedValue(true);
+      const PAM_WRITE = { permissions: [{ resource: 'devices', action: 'write' }, { resource: 'pam', action: 'manage_policy' }] } as never;
+
+      for (const dryRun of [true, false]) {
+        const denied = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A, dryRun }, { permissions: WRITE_ONLY }));
+        expect(denied.status).toBe(403);
+        expect(denied.body).toMatchObject({ code: 'PAM_MANAGE_POLICY_REQUIRED' });
+      }
+      expect(m.softwarePolicyExecutableRulesInForce).toHaveBeenCalledWith(SW);
+      expect(m.createConfigPolicy).not.toHaveBeenCalled();
+
+      const allowed = await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: PAM_WRITE });
+      expect(allowed).toMatchObject({ dryRun: false, dropped: [] });
+
+      m.softwarePolicyExecutableRulesInForce.mockResolvedValue(false);
+      const plain = await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'Y', ownerScope: 'organization', orgId: ORG_A }, { permissions: WRITE_ONLY });
+      expect(plain).toMatchObject({ dryRun: false, dropped: [] });
+    });
+
+    it('a parent whose software policy link brings executable rules is gated like a create', async () => {
+      m.getConfigPolicy.mockImplementation(async (id: string) => {
+        if (id === SOURCE) return source({ parentPolicyId: PARENT });
+        if (id === PARENT) return { id: PARENT, orgId: ORG_A, partnerId: null, parentPolicyId: null, featureLinks: [] };
+        return null;
+      });
+      m.parentPolicyBringsExecutableRules.mockResolvedValue(true);
+      for (const dryRun of [true, false]) {
+        const denied = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A, dryRun }, { permissions: WRITE_ONLY }));
+        expect(denied.status).toBe(403);
+        expect(denied.body).toMatchObject({ code: 'PAM_MANAGE_POLICY_REQUIRED' });
+      }
+      expect(m.parentPolicyBringsExecutableRules).toHaveBeenCalledWith(PARENT);
+      expect(m.createConfigPolicy).not.toHaveBeenCalled();
+
+      const allowed = await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: ALL });
+      expect(allowed).toMatchObject({ dryRun: false });
+    });
+
+    it('a copy that carries its own software policy link does not inherit the parent\'s, so the parent\'s rules need nothing', async () => {
+      m.getConfigPolicy.mockImplementation(async (id: string) => {
+        if (id === SOURCE) return source({ parentPolicyId: PARENT });
+        if (id === PARENT) return { id: PARENT, orgId: ORG_A, partnerId: null, parentPolicyId: null, featureLinks: [] };
+        return null;
+      });
+      setLinks([link('software_policy', SW)]);
+      m.parentPolicyBringsExecutableRules.mockResolvedValue(true);
+      m.softwarePolicyExecutableRulesInForce.mockResolvedValue(false);
+
+      const dry = await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A, dryRun: true }, { permissions: WRITE_ONLY });
+      expect(dry).toMatchObject({ dryRun: true, carried: ['software_policy'], dropped: [] });
+
+      // Left behind, the copy would follow the parent's link: still gated.
+      setLinks([]);
+      const denied = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A, dryRun: true }, { permissions: WRITE_ONLY }));
+      expect(denied.body).toMatchObject({ code: 'PAM_MANAGE_POLICY_REQUIRED' });
+    });
+
     it('fails closed when permissions were not resolved', async () => {
       setLinks([link('security_agents', null, { version: 1, agents: [{ vendor: 'sentinelone', enabled: true, platforms: ['windows'] }] })]);
       const err = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, {}));
       expect(err.status).toBe(403);
+    });
+  });
+
+  describe('links that run code need the copier\'s scripts:execute', () => {
+    const SCRIPT = 'eeeeeeee-0000-4000-8000-00000000000b';
+    const runScript = { items: [{ name: 'fix', actions: [{ type: 'run_script', scriptId: SCRIPT }] }] };
+    const remediation = { items: [{ name: 'c', rules: [{ type: 'required_software', softwareName: 'x', remediation: { type: 'script', scriptId: SCRIPT } }] }] };
+
+    // A device-acting automation also needs devices:execute + MFA (its own
+    // gate, which answers first); the automation cases hold that, so the
+    // refusal here is the scripts:execute one.
+    const EXECUTE_NO_SCRIPTS = { permissions: [{ resource: 'devices', action: 'write' }, { resource: 'devices', action: 'execute' }] } as never;
+
+    it.each([
+      ['an automation that runs a script', 'automation', runScript, EXECUTE_NO_SCRIPTS],
+      ['an automation that runs a command', 'automation', { items: [{ name: 'cmd', actions: [{ type: 'execute_command', command: 'whoami' }] }] }, EXECUTE_NO_SCRIPTS],
+      ['a compliance rule set with a remediation script', 'compliance', remediation, WRITE_ONLY],
+    ])('%s is refused for a copier without it, in both modes', async (_label, featureType, settings, permissions) => {
+      setLinks([link(featureType, null, settings)]);
+      for (const dryRun of [true, false]) {
+        const denied = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_B, dryRun }, { permissions }));
+        expect(denied.status).toBe(403);
+        expect(denied.body).toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+      }
+      expect(m.createConfigPolicy).not.toHaveBeenCalled();
+    });
+
+    it('is carried for a copier with it, and the write carries the copier\'s authority', async () => {
+      setLinks([link('automation', null, runScript)]);
+      m.dbRows = [[{ id: SCRIPT, orgId: ORG_A, isSystem: false }]];
+      const result = await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_B }, { permissions: ALL });
+      expect(result).toMatchObject({ dropped: [] });
+      const options = m.addFeatureLink.mock.calls[0]![6] as { codeAuthority?: { scriptsExecute: boolean } };
+      expect(options.codeAuthority?.scriptsExecute).toBe(true);
+    });
+
+    it('an automation that deploys software is refused for a copier without devices:execute, in both modes', async () => {
+      setLinks([link('automation', null, { items: [{ name: 'install', actions: [{ type: 'deploy_software', catalogId: 'eeeeeeee-0000-4000-8000-00000000000c' }] }] })]);
+      const scriptsOnly = { permissions: [{ resource: 'devices', action: 'write' }, { resource: 'scripts', action: 'execute' }] } as never;
+      for (const dryRun of [true, false]) {
+        const denied = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_B, dryRun }, { permissions: scriptsOnly }));
+        expect(denied.status).toBe(403);
+        // The device-acting automation gate (devices:execute + MFA) answers
+        // before the shared write path's software-deploy check.
+        expect(denied.body).toMatchObject({ code: 'AUTOMATION_EXECUTE_REQUIRED' });
+      }
+      expect(m.createConfigPolicy).not.toHaveBeenCalled();
+    });
+
+    it('an automation that runs no code needs nothing extra', async () => {
+      setLinks([link('automation', null, { items: [{ name: 'note', actions: [{ type: 'create_alert', alertMessage: 'hi' }] }] })]);
+      const result = await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_B }, { permissions: WRITE_ONLY });
+      expect(result).toMatchObject({ dropped: [] });
+      expect(m.addFeatureLink).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -614,6 +855,62 @@ describe('copyConfigPolicy', () => {
       expect(closed).toEqual({ dryRun: true, carried: [], dropped: [{ featureType: 'oem_updates', reason: 'settings_not_valid' }], notices: [] });
     });
 
+    it('BitLocker suspension (#13202): a parent whose patch link has it on is gated like a create', async () => {
+      m.getConfigPolicy.mockImplementation(async (id: string) => {
+        if (id === SOURCE) return source({ parentPolicyId: PARENT });
+        if (id === PARENT) return { id: PARENT, orgId: ORG_A, partnerId: null, parentPolicyId: null, featureLinks: [] };
+        return null;
+      });
+      m.parentPolicyArmsPatchBitLocker.mockResolvedValue(true);
+      const denied = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: WRITE_ONLY }));
+      expect(denied.status).toBe(403);
+      expect(denied.body).toMatchObject({ code: 'patch_bitlocker_execute_required' });
+      expect(m.parentPolicyArmsPatchBitLocker).toHaveBeenCalledWith(PARENT);
+      expect(m.createConfigPolicy).not.toHaveBeenCalled();
+
+      const noMfa = await refusal(copyConfigPolicy(partnerAuth({ token: { scope: 'partner', mfa: false } }), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: ALL }));
+      expect(noMfa.status).toBe(403);
+      expect(m.createConfigPolicy).not.toHaveBeenCalled();
+
+      const allowed = await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: ALL });
+      expect(allowed).toMatchObject({ dryRun: false, policyId: NEW_ID });
+    });
+
+    it('BitLocker suspension (#13202): a carried patch link with it on needs devices.execute, compared with the NEW parent\'s link', async () => {
+      const ON = { rebootPolicy: 'always', rebootSuspendBitLocker: true };
+      setLinks([link('patch', null, ON)]);
+      const input = { name: 'X', ownerScope: 'organization' as const, orgId: ORG_A };
+
+      for (const dryRun of [true, false]) {
+        const denied = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { ...input, dryRun }, { permissions: WRITE_ONLY }));
+        expect(denied.status).toBe(403);
+        expect(denied.body).toMatchObject({ code: 'patch_bitlocker_execute_required' });
+      }
+      expect(m.createConfigPolicy).not.toHaveBeenCalled();
+
+      await copyConfigPolicy(partnerAuth(), SOURCE, input, { permissions: ALL });
+      expect(m.addFeatureLink.mock.calls[0]![1]).toBe('patch');
+      expect(m.addFeatureLink.mock.calls[0]![6]).toEqual({ patchBitLockerArmAuthorized: true });
+
+      // Under a new parent whose patch link already has it on, carrying it turns
+      // nothing on. (The parent door itself is left open here; the case above pins it.)
+      m.addFeatureLink.mockClear();
+      m.getConfigPolicy.mockImplementation(async (id: string) => {
+        if (id === SOURCE) return source();
+        if (id === PARENT) return { id: PARENT, orgId: ORG_A, partnerId: null, parentPolicyId: null, featureLinks: [link('patch', null, ON)] };
+        return null;
+      });
+      const kept = await copyConfigPolicy(partnerAuth(), SOURCE, { ...input, parentPolicyId: PARENT }, { permissions: WRITE_ONLY });
+      expect(kept).toMatchObject({ dryRun: false, policyId: NEW_ID });
+      expect(m.addFeatureLink.mock.calls[0]![6]).toEqual({});
+
+      // A carried link with it off is never gated.
+      m.addFeatureLink.mockClear();
+      setLinks([link('patch', null, { ...ON, rebootSuspendBitLocker: false })]);
+      await copyConfigPolicy(partnerAuth(), SOURCE, input, { permissions: WRITE_ONLY });
+      expect(m.addFeatureLink.mock.calls[0]![6]).toEqual({});
+    });
+
     it('security agents: a package missing from the catalog is left behind; an armed carry says so', async () => {
       const agents = { version: 1, agents: [{ vendor: 'huntress', enabled: true, platforms: ['windows'] }] };
       setLinks([link('security_agents', null, agents)]);
@@ -648,5 +945,39 @@ describe('copyConfigPolicy', () => {
       // Every attempt ran inside the one transaction.
       expect(m.withDbTransaction).toHaveBeenCalledTimes(cases.length + 2);
     });
+  });
+});
+
+describe('an organization copy of an MSP-managed policy', () => {
+  const mspSource = () => source({ orgId: null, partnerId: PARTNER });
+  const rawLinks = () => [
+    link('automation', null, { items: [{ name: 'Fix', actions: [{ type: 'execute_command', command: 'net user svc x /add', shell: 'cmd' }] }] }),
+    link('helper', null, { enabled: true }),
+  ];
+
+  it('leaves a link whose MSP-kept values were withheld behind, says why, and never writes the values', async () => {
+    // What the organization reads: the source's links through the read projection.
+    setLinks(projectFeatureLinksForReader(rawLinks(), null, orgAuth()));
+    m.getConfigPolicy.mockImplementation(async (id: string) => (id === SOURCE ? mspSource() : null));
+
+    for (const dryRun of [true, false]) {
+      m.addFeatureLink.mockClear();
+      const result = await copyConfigPolicy(orgAuth(), SOURCE, { name: 'Ours', ownerScope: 'organization', dryRun }, { permissions: ALL });
+      expect(result.dropped).toEqual([{ featureType: 'automation', reason: 'protected_values_withheld' }]);
+      if (result.dryRun) expect(result.carried).toEqual(['helper']);
+      else expect(m.addFeatureLink.mock.calls.map((call) => call[1])).toEqual(['helper']);
+      expect(JSON.stringify(m.addFeatureLink.mock.calls)).not.toContain('execute_command');
+    }
+  });
+
+  it("the MSP's own copy carries the same links in full", async () => {
+    setLinks(projectFeatureLinksForReader(rawLinks(), null, partnerAuth()));
+    m.getConfigPolicy.mockImplementation(async (id: string) => (id === SOURCE ? mspSource() : null));
+
+    const result = await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'Ours', ownerScope: 'organization', orgId: ORG_A }, { permissions: ALL });
+
+    expect(result.dropped).toEqual([]);
+    expect(m.addFeatureLink.mock.calls.map((call) => call[1]).sort()).toEqual(['automation', 'helper']);
+    expect(JSON.stringify(m.addFeatureLink.mock.calls)).toContain('net user svc x /add');
   });
 });

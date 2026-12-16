@@ -5,6 +5,7 @@ import { dirname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { TimingLogError, WARN_BELOW, buildTable, coverageOf, parseJobLog, refresh, shardOverhead, serializeTable, writeTable } from './test-timings.mjs';
+import { processProfile, profileSummary } from './integration-profile.mjs';
 import { STALE_BELOW, TIMINGS_PATH, integrationTestFiles, loadTimings } from './shard-partition.mjs';
 
 const REPO_ROOT = normalize(join(dirname(fileURLToPath(import.meta.url)), '../..'));
@@ -51,6 +52,27 @@ test('reads only the sharded integration step of a job with several vitest steps
   });
   const noStep = shard1Log.replace(/test:integration --shard=/g, 'test:integration --other=');
   assert.throws(() => parseJobLog(noStep), e => e instanceof TimingLogError && /no `test:integration --shard` step/.test(e.message));
+});
+
+const pairedLog = readFileSync(join(FIXTURES, 'paired-job-log.txt'), 'utf8');
+
+test('refresh reads both replay clocks and excludes live lines and follow-up steps', () => {
+  const files = { 'apps/api/src/a.test.ts': 8, 'apps/api/src/b.test.ts': 8, 'apps/api/src/c.test.ts': 9, 'apps/api/src/d.test.ts': 15 };
+  assert.deepEqual(parseJobLog(pairedLog), { count: 4, files });
+  const runs = [{ id: 10, createdAt: '2026-12-08T12:00:00Z', jobs: [{ ...job(1, true), name: 'Integration Tests (shard 1/1)' }] }];
+  const table = refresh({ gh: fakeGh({ runs, logs: { 1: pairedLog } }).gh, repo: 'o/r', runIds: [10], present: new Set(Object.keys(files)), log: () => {} });
+  assert.deepEqual(table.files, files);
+  const lines = writeTable(table, { present: Object.keys(files), out: 'unused', write() {} });
+  assert.match(lines.join('\n'), /projected 32-shard/);
+});
+
+test('a missing, retried, overlapping or misassigned process rejects the pair', () => {
+  assert.throws(() => parseJobLog(pairedLog.replace('integration-process-end integration-1-b', 'truncated')), /two complete/);
+  assert.throws(() => parseJobLog(pairedLog.replace('src/d.test.ts', 'src/b.test.ts')), /reported twice/);
+  assert.throws(() => parseJobLog(pairedLog.replace('shard=2/32', 'shard=4/32')), /consecutive odd\/even/);
+  assert.throws(() => parseJobLog(pairedLog, { jobIndex: 2 }), /for this job/);
+  const retried = pairedLog.replace(/^(.*Test Files  2 passed.*)$/m, '$1\n$1');
+  assert.throws(() => parseJobLog(retried), /2 vitest summaries/);
 });
 
 test('stdout and slow-test lines that name a file are not file results', () => {
@@ -107,7 +129,7 @@ const job = (shard, extra) => ({
 });
 
 test('shard overhead is the steps only that shard runs', () => {
-  assert.deepEqual(shardOverhead([job(1, true), job(2, false), job(3, false)]), { 1: 42 });
+  assert.deepEqual(shardOverhead([job(1, true), job(2, false), job(3, false)]), { 1: 42, 2: 42 });
   assert.deepEqual(shardOverhead([job(1, false), job(2, false), job(3, false)]), {});
 });
 
@@ -156,7 +178,8 @@ function fakeGh({ runs, logs }) {
     }
     const runPath = args.find(a => /\/actions\/runs\/\d+$/.test(a));
     if (args[0] === 'api' && runPath) return `${runs.find(r => r.id === Number(runPath.match(/(\d+)$/)[1])).createdAt}\n`;
-    if (args[0] === 'run' && args[1] === 'view') return logs[args[args.indexOf('--job') + 1]];
+    const jobLog = args.at(-1).match(/\/actions\/jobs\/(\d+)\/logs$/);
+    if (args[0] === 'api' && jobLog) return logs[jobLog[1]];
     throw new Error(`unexpected gh ${args.join(' ')}`);
   };
   return { gh, calls };
@@ -176,7 +199,7 @@ test('refresh: picks fully-green runs, skips a run missing shards, builds the ta
   const table = refresh({ gh, repo: 'o/r', runs: 2, present, log: m => messages.push(m) });
   assert.deepEqual(table.runs, [10, 20]);
   assert.deepEqual(table.files, REAL);
-  assert.deepEqual(table.overhead, { 1: 42 });
+  assert.deepEqual(table.overhead, { 1: 42, 2: 42 });
   assert.ok(calls[0].startsWith('run list -R o/r --workflow CI --event merge_group --status success'), calls[0]);
   assert.match(messages.join('\n'), /run 30: skipped, integration shards 1,2 of 3/);
 });
@@ -263,6 +286,8 @@ test('weekly report workflow is read-only, fork-guarded and never writes', () =>
   assert.match(wf, /test-timings\.mjs coverage/);
   assert.match(wf, /test-timings\.mjs refresh/);
   assert.match(wf, /GITHUB_STEP_SUMMARY/);
+  assert.match(wf, /--profile "\$RUNNER_TEMP\/refreshed\/profile\.json"/);
+  assert.match(wf, /refreshed\/\*\.json/);
   assert.match(wf, /actions\/upload-artifact@[0-9a-f]{40}/);
   // The maintainer's `git commit` is printed into the summary by an echo; nothing else may write.
   const executed = wf.split('\n').filter(l => !/^\s*echo\b/.test(l)).join('\n');
@@ -276,4 +301,60 @@ test('lint runs this suite', () => {
   const lint = ci.match(/^  lint:\n([\s\S]*?)(?=^  [a-z][\w-]*:\n)/m)?.[1];
   assert.ok(lint, 'lint job not found');
   assert.match(lint, /^        run: node --test --test-timeout=\d+ \.github\/scripts\/test-timings\.test\.mjs$/m);
+});
+
+test('optional weekly profiles reuse the clean pair logs without changing partition weights', () => {
+  const createdAt = '2026-12-08T12:00:00Z';
+  const jobs = [
+    { id: 1, name: 'Integration Tests (shard 1/1)', conclusion: 'success', head_sha: 'c'.repeat(40), run_attempt: 1,
+      created_at: createdAt, started_at: '2026-12-08T12:00:06Z', completed_at: '2026-12-08T12:00:40Z' },
+    { id: 2, name: 'Detect Code Changes' },
+    { id: 3, name: 'CI Success', conclusion: 'success', completed_at: '2026-12-08T12:00:45Z' },
+  ];
+  const record = { schema: 1, attempt: 1, resetMs: 124, resets: 4, catalogMs: 21, snapshots: 2, importMs: 13, testsMs: 401, durationMs: 608 };
+  const log = pairedLog.replace(/^(\S+) integration-process-end (.+)$/gm, (line, stamp, label) =>
+    `${stamp} [1796731225250]  Tests  2 passed | 1 skipped (3)\n${stamp} [1796731225300] integration-profile: ${JSON.stringify({ ...record, label, extra: 'ignored' })}\n${line}`);
+  const runs = [{ id: 101, createdAt, jobs }];
+  const logs = { 1: log, 2: 'queue-thin: mode=full reason=gate:base_too_old gate_run=1234 waited_s=4' };
+  const { gh, calls } = fakeGh({ runs, logs });
+  const options = { gh, repo: 'o/r', runs: 1, present: new Set(Object.keys(parseJobLog(pairedLog).files)), log: () => {} };
+  const baseline = refresh(options);
+  assert.equal(calls.filter(c => c.includes('/jobs/2/logs')).length, 0);
+  const profiles = [];
+  assert.deepEqual(refresh({ ...options, onProfile: p => profiles.push(p) }), baseline);
+  assert.equal(calls.filter(c => c.includes('/jobs/1/logs')).length, 2);
+  assert.equal(profiles.length, 1);
+  const [profile] = profiles;
+  assert.equal(profile.sha, 'c'.repeat(40));
+  assert.equal(profile.fileCount, 4);
+  assert.deepEqual(profile.tests, { passed: 4, total: 6 });
+  assert.match(profile.filesDigest, /^[a-f0-9]{64}$/);
+  assert.equal(profile.ciSuccessSeconds, 45);
+  assert.equal(profile.runnerSeconds, 34);
+  assert.equal(profile.shards[0].waitSeconds, 6);
+  assert.deepEqual(profile.shards[0].processes.map(p => [p.shard, p.resetMs, p.catalogMs]), [[1, 124, 21], [2, 124, 21]]);
+  assert.deepEqual(profile.selection, { mode: 'full', reason: 'gate:base_too_old' });
+  assert.doesNotMatch(JSON.stringify(profile), /ignored/);
+  assert.match(profileSummary(profiles), /45 \| 6 \| 34 \| 34 \| 2 \| 124 \| 21 \| 13 \| 401/);
+
+  logs[1] = log.replace('"resetMs":124', '"resetMs":-3').replace('"label":"integration-1-b"', '"label":"wrong"');
+  logs[2] = 'queue-thin: mode=thin reason=|injected gate_run=123';
+  jobs[0].started_at = null;
+  assert.deepEqual(refresh({ ...options, onProfile: p => profiles.push(p) }), baseline);
+  assert.equal(profiles[1].selection, null);
+  assert.equal(profiles[1].runnerSeconds, null);
+  assert.deepEqual(profiles[1].shards[0].processes, [null, null]);
+  assert.match(profileSummary(profiles.slice(1)), /45 \| — \| — \| — \| 0 \| — \| — \| — \| —/);
+});
+
+test('profile parser ignores absent, malformed, ambiguous and retried measurements', () => {
+  const record = { schema: 1, attempt: 1, label: 'job-a', resetMs: null, resets: null, catalogMs: null, snapshots: null, importMs: 13, testsMs: 401, durationMs: 608 };
+  const line = (data = record) => ({ body: 'integration-profile: ' + JSON.stringify(data) });
+  const parse = (...lines) => processProfile({ label: 'job-a', shard: 1, lines });
+  assert.equal(parse(), null);
+  assert.equal(parse(line(), line()), null);
+  assert.equal(parse({ body: 'integration-profile: {' }), null);
+  assert.equal(parse(line({ ...record, attempt: 2 })), null);
+  assert.equal(parse(line()).testsMs, 401);
+  assert.equal(parse(line()).resetMs, null);
 });

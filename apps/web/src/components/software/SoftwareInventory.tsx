@@ -13,6 +13,13 @@ import {
 import { fetchWithAuth } from "../../stores/auth";
 import { showToast } from "../shared/Toast";
 import DeviceDrawer from "./DeviceDrawer";
+import {
+  closeDrawerHash,
+  readDrawerHash,
+  writeDrawerHash,
+} from "./softwareDeviceList";
+import { replaceUrl } from "@/lib/replaceUrl";
+import { useHashState } from "@/lib/useHashState";
 import { navigateTo } from "@/lib/navigation";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
@@ -93,7 +100,29 @@ export default function SoftwareInventory({
   >("deviceCount");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const limit = 50;
-  const [drawer, setDrawer] = useState<DrawerState>(null);
+  // The open drawer lives in the hash (`#inventory&app=<name>&vendor=<vendor>`),
+  // so it survives a reload and can be linked.
+  const [drawer, setDrawerState] = useHashState<DrawerState>(null, (hash) => {
+    const open = readDrawerHash(hash);
+    return open ? { softwareName: open.name, vendor: open.vendor } : null;
+  });
+  const setDrawer = useCallback(
+    (next: DrawerState) => {
+      setDrawerState(next);
+      if (typeof window === "undefined") return;
+      if (next) {
+        window.location.hash = writeDrawerHash(window.location.hash, {
+          name: next.softwareName,
+          vendor: next.vendor,
+        });
+      } else {
+        replaceUrl(
+          `${window.location.pathname}${window.location.search}${closeDrawerHash(window.location.hash)}`,
+        );
+      }
+    },
+    [setDrawerState],
+  );
   const [actionMenu, setActionMenu] = useState<ActionMenu>(null);
   // Debounce search
   useEffect(() => {
@@ -165,7 +194,10 @@ export default function SoftwareInventory({
         ? i18n.t("policies:software.softwareInventory.failedToApprove")
         : i18n.t("policies:software.softwareInventory.failedToDeny");
     try {
-      const result = await runAction<{ overrides?: SoftwarePolicyCompetitor[] }>({
+      const result = await runAction<{
+        overrides?: SoftwarePolicyCompetitor[];
+        defaultConfigPolicyLink?: { linked: boolean; error?: string };
+      }>({
         request: () =>
           fetchWithAuth(`/software-inventory/${action}`, {
             method: "POST",
@@ -188,6 +220,18 @@ export default function SoftwareInventory({
           message: i18n.t("policies:software.softwareInventory.nowOverridesPolicies", {
             policy: listName,
             names: competitorList(result.overrides),
+          }),
+        });
+      }
+      // The entry is saved; the org's default configuration policy may not be
+      // linked to it (the API says why, e.g. it carries Privileged Access settings).
+      const link = result?.defaultConfigPolicyLink;
+      if (link && link.linked === false) {
+        showToast({
+          type: "warning",
+          message: i18n.t("policies:software.softwareInventory.defaultListNotLinked", {
+            policy: listName,
+            reason: link.error ?? "",
           }),
         });
       }

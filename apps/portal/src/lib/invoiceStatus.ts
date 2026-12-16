@@ -11,6 +11,7 @@ export const STATUS_LABELS: Record<InvoiceStatus, string> = {
   overdue: 'Overdue',
   paid: 'Paid',
   void: 'Void',
+  refunded: 'Refunded',
 };
 
 // Keyed by the SSOT InvoiceStatus (not a switch/default) so adding a status is a
@@ -28,6 +29,7 @@ const STATUS_TONES: Record<InvoiceStatus, MarkTone> = {
   overdue: 'destructive',
   paid: 'success',
   void: 'neutral',
+  refunded: 'neutral',
 };
 
 export function statusTone(status: InvoiceStatus): MarkTone {

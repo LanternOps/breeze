@@ -156,7 +156,7 @@ func TestExecHypervBackup_DigestsEveryExportFileAndAttestsTheManifest(t *testing
 	)
 	payload, _ := json.Marshal(map[string]any{"jobId": attestTestJobID, "vmName": "Accounting VM", "consistencyType": "application"})
 
-	result := execHypervBackup(payload, mgr)
+	result := execHypervBackup(context.Background(), payload, mgr)
 	if !result.Success {
 		t.Fatalf("expected success, got %q", result.Stderr)
 	}
@@ -223,7 +223,7 @@ func TestProviderBackedBackupFilesAreUploadedAsUnchangingSources(t *testing.T) {
 	}
 	stubHypervSeams(t, func(string) (int64, error) { return 1 * gib, nil }, constFree(100*gib), nil, fakeExport(false))
 	hv, _ := json.Marshal(map[string]any{"jobId": attestTestJobID, "vmName": "VM", "consistencyType": "application"})
-	if r := execHypervBackup(hv, mgr); !r.Success {
+	if r := execHypervBackup(context.Background(), hv, mgr); !r.Success {
 		t.Fatalf("hyperv: %s", r.Stderr)
 	}
 	dataFiles := 0

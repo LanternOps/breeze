@@ -309,3 +309,67 @@ describe('TdSynnexSftpPanel', () => {
     expect(screen.queryByTestId('td-synnex-sftp-products-empty')).toBeNull();
   });
 });
+
+describe('TdSynnexSftpPanel server host key', () => {
+  const FP_A = `SHA256:${'a'.repeat(43)}`;
+  const FP_B = `SHA256:${'b'.repeat(43)}`;
+  let acceptResponse: Response;
+  let currentStatus: Response;
+
+  const withKeys = (keys: Record<string, unknown>) => ({ data: { ...statusPayload.data, ...keys } });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    acceptResponse = jsonResponse(withKeys({
+      hostKey: { host: 'sftp.tdsynnex.example', fingerprint: FP_B, pinnedAt: '2026-12-03T00:00:00.000Z', acceptedBy: 'u1' },
+      hostKeyPresented: null,
+    }));
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/td-synnex-sftp/host-key/accept')) return Promise.resolve(acceptResponse);
+      if (typeof url === 'string' && url.includes('/td-synnex-sftp/products')) return Promise.resolve(jsonResponse({ data: [] }));
+      return Promise.resolve(currentStatus);
+    });
+  });
+
+  it('shows the pinned server key fingerprint read-only', async () => {
+    currentStatus = jsonResponse(withKeys({
+      hostKey: { host: 'sftp.tdsynnex.example', fingerprint: FP_A, pinnedAt: '2026-12-01T00:00:00.000Z' },
+      hostKeyPresented: null,
+    }));
+    render(<TdSynnexSftpPanel />);
+    await screen.findByTestId('td-synnex-sftp-panel');
+
+    expect(screen.getByTestId('td-synnex-sftp-host-key').textContent).toContain(FP_A);
+    expect(screen.queryByTestId('td-synnex-sftp-host-key-changed')).toBeNull();
+  });
+
+  it('says the key is pinned on the first connection when none is pinned yet', async () => {
+    currentStatus = jsonResponse(withKeys({ hostKey: null, hostKeyPresented: null }));
+    render(<TdSynnexSftpPanel />);
+    await screen.findByTestId('td-synnex-sftp-panel');
+
+    expect(screen.getByTestId('td-synnex-sftp-host-key').textContent).toMatch(/first successful connection/i);
+  });
+
+  it('shows both fingerprints after a refused key and accepts the presented one', async () => {
+    currentStatus = jsonResponse(withKeys({
+      hostKey: { host: 'sftp.tdsynnex.example', fingerprint: FP_A, pinnedAt: '2026-12-01T00:00:00.000Z' },
+      hostKeyPresented: { host: 'sftp.tdsynnex.example', fingerprint: FP_B, seenAt: '2026-12-02T00:00:00.000Z' },
+    }));
+    render(<TdSynnexSftpPanel />);
+    const warning = await screen.findByTestId('td-synnex-sftp-host-key-changed');
+    expect(warning.textContent).toContain(FP_A);
+    expect(warning.textContent).toContain(FP_B);
+
+    fireEvent.click(within(warning).getByTestId('td-synnex-sftp-host-key-accept'));
+
+    await waitFor(() => {
+      expect(fetchWithAuth).toHaveBeenCalledWith(
+        '/catalog/distributors/td-synnex-sftp/host-key/accept',
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ fingerprint: FP_B }) })
+      );
+    });
+    await waitFor(() => expect(screen.queryByTestId('td-synnex-sftp-host-key-changed')).toBeNull());
+    expect(screen.getByTestId('td-synnex-sftp-host-key').textContent).toContain(FP_B);
+  });
+});

@@ -30,7 +30,10 @@ beforeEach(() => {
   recordOutcome.mockResolvedValue(true);
   m.enqueue.mockResolvedValue('job');
   webhook = { id: webhookId, orgId: 'org-1', partnerId: null, status: 'active', approvalGeneration: 3, url: 'https://hooks.example.com', events: [] };
-  m.select.mockReturnValue({ from: () => ({ where: () => ({ limit: async () => [webhook] }) }) });
+  m.select.mockReturnValue({ from: () => ({
+    where: () => ({ limit: async () => [webhook] }),
+    innerJoin: () => ({ where: () => ({ limit: async () => [{ editedSinceRecorded: webhook.editedSinceRecorded ?? false }] }) }),
+  }) });
   m.fetch.mockResolvedValue(new Response('error', { status: 503 }));
 });
 afterEach(() => {
@@ -39,6 +42,33 @@ afterEach(() => {
 });
 it('requires execution callbacks before processing', async () => {
   await expect(mod.processWebhookAttemptJob(job(), 'token')).rejects.toThrow(/configureWebhookDeliveryExecution/);
+});
+
+describe('the stored generation decides, never the queued job', () => {
+  beforeEach(() => mod.configureWebhookDeliveryExecution({ claim, recordOutcome, releaseClaim: vi.fn() }));
+  const legacyJob = (generation: number) => ({ data: { deliveryId, webhookId, generation, attemptsMade: 0 } } as Job);
+
+  it('a row recorded without a generation is judged against the current webhook, whatever generation the job carries', async () => {
+    claim.mockResolvedValue({ claimed: true, delivery: { ...row, webhookGeneration: null } });
+    await mod.processWebhookAttemptJob(legacyJob(2), 'token');
+    expect(m.fetch).toHaveBeenCalledOnce();
+    expect(recordOutcome).toHaveBeenCalledWith(expect.not.objectContaining({ superseded: true }));
+  });
+
+  it('a row recorded without a generation is superseded once its webhook changed after the row was recorded', async () => {
+    claim.mockResolvedValue({ claimed: true, delivery: { ...row, webhookGeneration: null } });
+    webhook.editedSinceRecorded = true;
+    await mod.processWebhookAttemptJob(legacyJob(3), 'token');
+    expect(m.fetch).not.toHaveBeenCalled();
+    expect(recordOutcome).toHaveBeenCalledWith(expect.objectContaining({ superseded: true, supersededReason: 'superseded' }));
+  });
+
+  it('a row recorded at an older generation is superseded even when the job carries the current one', async () => {
+    claim.mockResolvedValue({ claimed: true, delivery: { ...row, webhookGeneration: 2 } });
+    await mod.processWebhookAttemptJob(legacyJob(3), 'token');
+    expect(m.fetch).not.toHaveBeenCalled();
+    expect(recordOutcome).toHaveBeenCalledWith(expect.objectContaining({ superseded: true, supersededReason: 'superseded' }));
+  });
 });
 
 describe('webhook attempt outcomes', () => {

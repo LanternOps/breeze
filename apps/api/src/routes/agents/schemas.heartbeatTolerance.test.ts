@@ -250,6 +250,20 @@ describe('heartbeatSchema — Layer A tolerance', () => {
     if (malformed.success) expect(malformed.data.rollbackComponentVersions).toBeUndefined();
   });
 
+  it('keeps an inventory that names only the components installed on the device', () => {
+    // The agent leaves out a component that is not installed (no Assist, no
+    // user helper on macOS/Linux). Such an inventory is complete, not malformed.
+    for (const inventory of [
+      { agent: '2.0.0' },
+      { agent: '2.0.0', watchdog: '2.0.0', backup: '2.0.0' },
+      { agent: '2.0.0', helper: '2.0.0', 'user-helper': '2.0.0' },
+    ]) {
+      const parsed = heartbeatSchema.safeParse({ ...minimal, rollbackComponentVersions: inventory });
+      expect(parsed.success).toBe(true);
+      if (parsed.success) expect(parsed.data.rollbackComponentVersions).toEqual(inventory);
+    }
+  });
+
   it('parses a full battery snapshot (#2142)', () => {
     const result = heartbeatSchema.safeParse({
       ...minimal,
@@ -658,6 +672,76 @@ describe('heartbeatSchema — onedriveDeviceState signedInUpns bounds', () => {
     });
     expect(result.success).toBe(true);
     expect((result as { success: true; data: { onedriveDeviceState?: { signedInUpns: string[] } } }).data.onedriveDeviceState?.signedInUpns).toEqual([]);
+  });
+});
+
+// Each list, map and string of onedriveDeviceState is bounded: a field over its
+// bound degrades alone (a map or list to null, stored as unknown; the version to
+// none), and the rest of the state block is kept. A report at every bound keeps everything.
+describe('heartbeatSchema — onedriveDeviceState field bounds', () => {
+  const minimal = { status: 'ok' as const, agentVersion: '0.65.15' };
+  const folders = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`F${i}`, 'redirected']));
+  const strings = (n: number, length = 8) => Array.from({ length: n }, (_, i) => `${i}`.padStart(length, 'x'));
+  const drift = (n: number) => Array.from({ length: n }, (_, i) => ({ libraryId: `lib-${i}`, displayName: `Library ${i}`, reason: 'not_mounted' }));
+  const report = {
+    signedIn: true,
+    filesOnDemandOn: true,
+    oneDriveVersion: '24.1.0.1',
+    kfmFolderStates: { Desktop: 'redirected', Documents: 'not_redirected', Pictures: 'unknown' },
+    mountedLibraries: ['C:\\Users\\u\\Contoso\\Finance'],
+    entitledLibraries: ['lib-1'],
+    driftEntries: [{ libraryId: 'lib-2', displayName: 'HR', reason: 'not_mounted' }],
+    signedInUpns: ['u@contoso.com'],
+  };
+  type State = typeof report;
+  const parse = (overrides: Record<string, unknown>): State => {
+    const result = heartbeatSchema.safeParse({ ...minimal, onedriveDeviceState: { ...report, ...overrides } });
+    expect(result.success).toBe(true);
+    const state = (result as { success: true; data: { onedriveDeviceState?: State } }).data.onedriveDeviceState;
+    expect(state, 'the state block is kept').toBeDefined();
+    return state!;
+  };
+  const rest = (state: State, field: keyof State) => {
+    const { [field]: _dropped, ...kept } = state;
+    const { [field]: _reported, ...expected } = report;
+    return { kept, expected };
+  };
+
+  it('keeps a report at every bound', () => {
+    const atBound = {
+      oneDriveVersion: 'v'.repeat(64),
+      kfmFolderStates: { ...folders(63), ['n'.repeat(256)]: 's'.repeat(64) },
+      mountedLibraries: [...strings(19_999), 'm'.repeat(1024)],
+      entitledLibraries: [...strings(999), 'e'.repeat(1024)],
+      driftEntries: [
+        ...drift(999),
+        Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`${i}`.padStart(64, 'k'), 'd'.repeat(1024)])),
+      ],
+    };
+    expect(parse(atBound)).toEqual({ ...report, ...atBound });
+  });
+
+  const oversized: Array<[keyof State, unknown, unknown]> = [
+    ['oneDriveVersion', 'v'.repeat(65), undefined],
+    ['kfmFolderStates', folders(65), null],
+    ['kfmFolderStates', { Desktop: 's'.repeat(65) }, null],
+    ['kfmFolderStates', { ['n'.repeat(257)]: 'redirected' }, null],
+    ['kfmFolderStates', ['Desktop'], null],
+    ['mountedLibraries', strings(20_001), null],
+    ['mountedLibraries', ['m'.repeat(1025)], null],
+    ['entitledLibraries', strings(1001), null],
+    ['entitledLibraries', ['e'.repeat(1025)], null],
+    ['driftEntries', drift(1001), null],
+    ['driftEntries', [{ libraryId: 'l'.repeat(1025) }], null],
+    ['driftEntries', [{ ['k'.repeat(65)]: 'x' }], null],
+    ['driftEntries', [Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`k${i}`, 'x']))], null],
+    ['driftEntries', [{ libraryId: { nested: 'x'.repeat(10_000) } }], null],
+  ];
+  it.each(oversized)('%s over its bound is dropped alone (a map or list as null: unknown); the rest of the report is kept', (field, value, dropped) => {
+    const state = parse({ [field]: value });
+    expect(state[field]).toEqual(dropped);
+    const { kept, expected } = rest(state, field);
+    expect(kept).toEqual(expected);
   });
 });
 
@@ -1217,6 +1301,31 @@ describe('heartbeatSchema — controlPlaneBlock tolerance (#8868)', () => {
   });
 });
 
+describe('heartbeatSchema — Hyper-V checkpoint capability (#13125 W05a)', () => {
+  const base = { status: 'ok' as const, agentVersion: '0.65.15' };
+
+  it('keeps a number and an explicit null; a malformed value reads as absent', () => {
+    for (const v of [1, 0, null]) {
+      const r = heartbeatSchema.safeParse({ ...base, backupHypervCheckpointProtocolVersion: v });
+      expect(r.success).toBe(true);
+      if (r.success) expect(r.data.backupHypervCheckpointProtocolVersion).toBe(v);
+    }
+    for (const bad of ['1', 1.5, true, {}]) {
+      const r = heartbeatSchema.safeParse({ ...base, backupHypervCheckpointProtocolVersion: bad });
+      expect(r.success).toBe(true);
+      if (r.success) expect(r.data.backupHypervCheckpointProtocolVersion).toBeUndefined();
+    }
+  });
+
+  // What a server without this wave does with the new field: the plain
+  // z.object drops a key it does not know, and the beat still parses.
+  it('the heartbeat schema strips a key it does not know', () => {
+    const r = heartbeatSchema.parse({ ...base, backupWriteProtocolVersion: 2, backupFutureProtocolVersion: 1 });
+    expect(Object.hasOwn(r, 'backupFutureProtocolVersion')).toBe(false);
+    expect(r.backupWriteProtocolVersion).toBe(2);
+  });
+});
+
 describe('heartbeatSchema — ECH keys (#8869)', () => {
   const base = { status: 'ok' as const, agentVersion: '0.65.15' };
 
@@ -1258,5 +1367,100 @@ describe('heartbeatSchema — ECH keys (#8869)', () => {
       expect(r.data.echActive).toBeUndefined();
       expect(r.data.filterSignatureSeenAt).toBeUndefined();
     }
+  });
+});
+
+// Free-text fields stored per beat (device_metrics.interface_stats, the
+// watchdog restart log row) carry a length bound like every other string.
+describe('heartbeatSchema — stored string bounds', () => {
+  const minimal = { status: 'ok' as const, agentVersion: '0.65.15' };
+  const iface = (name: string) => ({
+    name,
+    inBytesPerSec: 1,
+    outBytesPerSec: 1,
+    inBytes: 1,
+    outBytes: 1,
+    inPackets: 1,
+    outPackets: 1,
+    inErrors: 0,
+    outErrors: 0,
+  });
+  const withIfaces = (names: string[]) => ({
+    ...minimal,
+    metrics: {
+      cpuPercent: 1,
+      ramPercent: 1,
+      ramUsedMb: 1,
+      diskPercent: 1,
+      diskUsedGb: 1,
+      interfaceStats: names.map(iface),
+    },
+  });
+
+  it('keeps interface stats with ordinary names', () => {
+    const r = heartbeatSchema.safeParse(
+      withIfaces(['Ethernet', 'Intel(R) Ethernet Connection (7) I219-V #2', 'x'.repeat(256)]),
+    );
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.metrics?.interfaceStats).toHaveLength(3);
+  });
+
+  it('drops interface stats carrying a 10,000-character name and keeps the beat', () => {
+    const r = heartbeatSchema.safeParse(withIfaces(['Ethernet', 'x'.repeat(10_000)]));
+    expect(r.success).toBe(true);
+    if (r.success) {
+      expect(r.data.metrics).toBeDefined();
+      expect(r.data.metrics?.interfaceStats).toBeUndefined();
+    }
+  });
+
+  it('keeps every watchdog state the watchdog sends', () => {
+    for (const state of ['CONNECTING', 'MONITORING', 'RECOVERING', 'STANDBY', 'FAILOVER']) {
+      const r = heartbeatSchema.safeParse({ ...minimal, role: 'watchdog', watchdogState: state });
+      expect(r.success).toBe(true);
+      if (r.success) expect(r.data.watchdogState).toBe(state);
+    }
+  });
+
+  it('drops a 10,000-character watchdog state and keeps the beat', () => {
+    const r = heartbeatSchema.safeParse({ ...minimal, role: 'watchdog', watchdogState: 'F'.repeat(10_000) });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.watchdogState).toBeUndefined();
+  });
+});
+
+describe('heartbeatSchema — rebootDropped (#12833)', () => {
+  const minimal = { status: 'ok' as const, agentVersion: '0.65.15' };
+
+  function parse(rebootDropped: unknown) {
+    const result = heartbeatSchema.safeParse({ ...minimal, rebootDropped });
+    expect(result.success).toBe(true);
+    if (!result.success) throw new Error('unreachable');
+    return result.data;
+  }
+
+  it('accepts both reasons', () => {
+    for (const reason of ['expired', 'audit_log_disabled'] as const) {
+      const value = { reason, scheduledAt: '2026-09-02T13:00:00.000Z', atUnixMs: 1_788_000_000_000 };
+      expect(parse(value).rebootDropped).toEqual(value);
+    }
+  });
+
+  it('degrades a malformed report to undefined without failing the beat', () => {
+    expect(parse({ reason: 'cancelled', scheduledAt: '2026-09-02T13:00:00.000Z', atUnixMs: 1 }).rebootDropped)
+      .toBeUndefined();
+    expect(parse({ reason: 'expired', scheduledAt: 'soon', atUnixMs: 1 }).rebootDropped).toBeUndefined();
+  });
+
+  it('drops an atUnixMs past the Date range, here and on lastUserAction, and keeps the beat', () => {
+    const atUnixMs = 8_640_000_000_000_001;
+    expect(parse({ reason: 'expired', scheduledAt: '2026-09-02T13:00:00.000Z', atUnixMs }).rebootDropped)
+      .toBeUndefined();
+    const r = heartbeatSchema.safeParse({
+      ...minimal,
+      rebootStatus: { lastUserAction: { action: 'postponed', atUnixMs, renderer: 'assist' } },
+    });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.rebootStatus?.lastUserAction).toBeUndefined();
   });
 });

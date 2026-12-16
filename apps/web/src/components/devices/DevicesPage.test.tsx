@@ -18,6 +18,13 @@ const flagState = vi.hoisted(() => ({
   ENABLE_NETWORK_DEVICES_IN_LIST: true,
   ENABLE_ENDPOINT_AV_FEATURES: false,
 }));
+// The old list (`#list=classic`, kept for one release by #13852 W3a4): these
+// cases drive it. W3b removes the old list and ports or drops them.
+vi.mock('./list/classicList', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./list/classicList')>()),
+  useClassicDeviceList: () => ({ classic: true, showClassic: () => {}, showNew: () => {} }),
+}));
+
 vi.mock('@/lib/featureFlags', () => flagState);
 
 // ---------------------------------------------------------------------------
@@ -172,8 +179,8 @@ vi.mock('./AddDeviceModal', () => ({
 vi.mock('./AddNetworkAssetModal', () => ({ default: () => null }));
 vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 vi.mock('./DeviceFilterToolbar', () => ({
-  DeviceFilterToolbar: ({ createGroupHref }: { createGroupHref?: string }) => (
-    <div data-testid="device-filter-toolbar-stub" data-create-group-href={createGroupHref ?? ''} />
+  DeviceFilterToolbar: ({ deviceClass }: { deviceClass?: string }) => (
+    <div data-testid="device-filter-toolbar-stub" data-device-class={deviceClass ?? ''} />
   ),
 }));
 vi.mock('../shared/ProgressBar', () => ({ default: () => null }));
@@ -256,7 +263,7 @@ vi.mock('./DeviceList', () => ({
           clear filters
         </button>
       )}
-      {['maintenance-on', 'maintenance-off', 'decommission', 'reboot', 'run-script', 'link-vm-host', 'wake', 'deploy-software', 'compare', 'restore', 'permanent-delete'].map(action => (
+      {['maintenance-on', 'maintenance-off', 'decommission', 'reboot', 'run-script', 'link-vm-host', 'link-multiboot', 'wake', 'deploy-software', 'compare', 'restore', 'permanent-delete'].map(action => (
         <button
           key={action}
           type="button"
@@ -476,17 +483,14 @@ describe('DevicesPage — optional warranty loading', () => {
   });
 });
 
-describe('DevicesPage — Add filter "New group…" shortcut (#9865)', () => {
-  // The page's own create modal made empty static groups with no org owner;
-  // the shortcut now links to the Device Groups page, which opens its create
-  // dialog on `#create` (DeviceGroupsPage CREATE_HASH).
-  it('links the toolbar shortcut to the Device Groups create flow', async () => {
+describe('DevicesPage — Save as group list state (#13184 W3b)', () => {
+  // New group and Save as group open the shared group dialog inside the
+  // toolbar; the page hands it the device class so the dialog can say the
+  // class is not saved with the group.
+  it('passes the list device class to the toolbar', async () => {
     render(<DevicesPage />);
 
-    expect(await screen.findByTestId('device-filter-toolbar-stub')).toHaveAttribute(
-      'data-create-group-href',
-      '/devices/groups#create',
-    );
+    expect(await screen.findByTestId('device-filter-toolbar-stub')).toHaveAttribute('data-device-class', 'all');
   });
 });
 
@@ -876,6 +880,32 @@ describe('DevicesPage — multi-select run script keeps its target devices', () 
     expect(toastTypes).toContain('error');
     expect(toastTypes).not.toContain('success');
   });
+
+  // #12887 review: the partial-success toast was a hardcoded English string.
+  it('toasts the translated partial-admission copy when some targets are refused', async () => {
+    const { executeScript } = await import('../../services/deviceActions');
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(executeScript).mockResolvedValue({
+      requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      status: 'queued',
+      targets: [
+        { requestedDeviceId: DEV_1, admission: 'admitted', executionId: 'execution-1' },
+        { requestedDeviceId: DEV_2, admission: 'admitted', executionId: 'execution-2' },
+        { requestedDeviceId: DEV_3, admission: 'denied', reasonCode: 'site_access_denied' },
+      ],
+    } as never);
+
+    await renderAgentFleet();
+    fireEvent.click(screen.getByTestId('bulk-run-script'));
+    fireEvent.click(await screen.findByTestId('pick-script'));
+    fireEvent.click(await screen.findByTestId('confirm-fleet-action'));
+
+    await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'warning', message: expect.stringMatching(/^2 of 3 devices queued; 1 not admitted \(.+\)\.$/) }),
+    ));
+    const warning = vi.mocked(showToast).mock.calls.find(([toast]) => toast.type === 'warning')![0];
+    expect(warning.message).not.toContain('site_access_denied');
+  });
 });
 
 // #1322 specialist-panel HIGH: network rows (deviceClass='network', whose id is
@@ -1193,10 +1223,11 @@ describe('DevicesPage — device class segment filter (#1424)', () => {
     const list = await renderMixedFleetRaw();
     await waitFor(() => expect(list.getAttribute('data-device-count')).toBe('1'));
 
-    // "Add network asset" replaces the whole hash; closing the modal clears it.
+    // "Add network asset" puts its token first and keeps the list's keys (#13862);
+    // an outside writer may still clear the whole hash, as below.
     fireEvent.click(screen.getByTestId('devices-page-add-menu-trigger'));
     fireEvent.click(screen.getByTestId('devices-page-add-menu-network-asset'));
-    expect(window.location.hash).toBe('#add-network-asset');
+    expect(window.location.hash).toBe('#add-network-asset&deviceClass=network');
     await act(async () => { await new Promise(r => setTimeout(r, 20)); });
     window.location.hash = '';
     await act(async () => { await new Promise(r => setTimeout(r, 20)); });
@@ -1481,6 +1512,151 @@ describe('DevicesPage — vm_host bulk link chain (#2308)', () => {
     });
     // Modal stays open — the user can pick again or cancel.
     expect(screen.getByTestId('vm-host-modal')).toBeInTheDocument();
+  });
+});
+
+// -----------------------------------------------------------------------------
+// #13493: a selection holding devices of ONE existing link group plus unlinked
+// devices extends that group (PATCH addDeviceIds) instead of a create that the
+// API answers with 409 "already part of a link group".
+// -----------------------------------------------------------------------------
+describe('DevicesPage — add to an existing link group (#13493)', () => {
+  function linkPatchCalls() {
+    return vi.mocked(fetchWithAuth).mock.calls.filter(
+      ([url, init]) => String(url).startsWith('/devices/link-groups/') && init?.method === 'PATCH',
+    );
+  }
+
+  it('link-vm-host with an existing host + unlinked VMs PATCHes addDeviceIds and opens no host picker', async () => {
+    const { linkDevicesVmHost } = await import('../../services/deviceActions');
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), linkGroupId: 'g-vm', linkGroupRole: 'host' },
+        rawDevice(DEV_2, 'host-beta'),
+        rawDevice(DEV_3, 'host-gamma'),
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    const fetchCountBefore = vi.mocked(fetchAllDevices).mock.calls.length;
+    fireEvent.click(screen.getByTestId('bulk-link-vm-host'));
+
+    await waitFor(() => expect(linkPatchCalls()).toHaveLength(1));
+    // Success refetches the fleet so the new guest nests under its host.
+    await waitFor(() => expect(vi.mocked(fetchAllDevices).mock.calls.length).toBeGreaterThan(fetchCountBefore));
+    const [url, init] = linkPatchCalls()[0]!;
+    expect(url).toBe('/devices/link-groups/g-vm');
+    expect(JSON.parse(String(init!.body))).toEqual({ addDeviceIds: [DEV_2, DEV_3] });
+    expect(linkDevicesVmHost).not.toHaveBeenCalled();
+    // The host is fixed by the group — no picker offering a contradicting choice.
+    expect(screen.queryByTestId('vm-host-modal')).toBeNull();
+  });
+
+  it('link-multiboot with an existing profile + an unlinked device PATCHes addDeviceIds', async () => {
+    const { linkDevicesMultiboot } = await import('../../services/deviceActions');
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), linkGroupId: 'g-mb', linkGroupRole: null },
+        { ...rawDevice(DEV_2, 'host-beta'), linkGroupId: 'g-mb', linkGroupRole: null },
+        rawDevice(DEV_3, 'host-gamma'),
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('bulk-link-multiboot'));
+
+    await waitFor(() => expect(linkPatchCalls()).toHaveLength(1));
+    const [url, init] = linkPatchCalls()[0]!;
+    expect(url).toBe('/devices/link-groups/g-mb');
+    expect(JSON.parse(String(init!.body))).toEqual({ addDeviceIds: [DEV_3] });
+    expect(linkDevicesMultiboot).not.toHaveBeenCalled();
+  });
+
+  it('link-multiboot on a fresh selection still creates the group', async () => {
+    const { linkDevicesMultiboot } = await import('../../services/deviceActions');
+    vi.mocked(linkDevicesMultiboot).mockResolvedValue({ id: 'g-new' } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('bulk-link-multiboot'));
+
+    await waitFor(() => expect(linkDevicesMultiboot).toHaveBeenCalledWith([DEV_1, DEV_2, DEV_3]));
+    expect(linkPatchCalls()).toHaveLength(0);
+  });
+
+  it('a selection spanning two groups errors by device NAME and sends nothing', async () => {
+    const { linkDevicesVmHost } = await import('../../services/deviceActions');
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), linkGroupId: 'g-1', linkGroupRole: 'host' },
+        { ...rawDevice(DEV_2, 'host-beta'), linkGroupId: 'g-2', linkGroupRole: 'host' },
+        rawDevice(DEV_3, 'host-gamma'),
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('bulk-link-vm-host'));
+
+    await waitFor(() => {
+      expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', message: expect.stringMatching(/host-alpha.*host-beta/) }),
+      );
+    });
+    const message = vi.mocked(showToast).mock.calls.at(-1)![0].message;
+    expect(message).not.toContain(DEV_1);
+    expect(linkPatchCalls()).toHaveLength(0);
+    expect(linkDevicesVmHost).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('vm-host-modal')).toBeNull();
+  });
+
+  it('link-vm-host onto a multiboot group is refused with the multi-boot message, by name', async () => {
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), linkGroupId: 'g-mb', linkGroupRole: null },
+        rawDevice(DEV_2, 'host-beta'),
+        rawDevice(DEV_3, 'host-gamma'),
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('bulk-link-vm-host'));
+
+    await waitFor(() => {
+      expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', message: expect.stringMatching(/multi-boot profiles: host-alpha/) }),
+      );
+    });
+    expect(linkPatchCalls()).toHaveLength(0);
+  });
+
+  it('link-multiboot over devices all in the group already says there is nothing to add', async () => {
+    const { linkDevicesMultiboot } = await import('../../services/deviceActions');
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), linkGroupId: 'g-mb', linkGroupRole: null },
+        { ...rawDevice(DEV_2, 'host-beta'), linkGroupId: 'g-mb', linkGroupRole: null },
+        { ...rawDevice(DEV_3, 'host-gamma'), linkGroupId: 'g-mb', linkGroupRole: null },
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('bulk-link-multiboot'));
+
+    await waitFor(() => {
+      expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', message: expect.stringContaining('already in this link group') }),
+      );
+    });
+    expect(linkPatchCalls()).toHaveLength(0);
+    expect(linkDevicesMultiboot).not.toHaveBeenCalled();
   });
 });
 

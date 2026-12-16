@@ -168,9 +168,18 @@ function refusalForEnqueueCode(code: Extract<DispatchDeviceCommandResult, { ok: 
       return 'decommissioned';
     case 'device_pending_assignment':
       return 'parked';
+    case 'tenant_inactive':
+      return 'tenant_inactive';
     case 'trust_denied':
       return 'trust_denied';
     case 'backup_helper_update_required':
+    // #12321: an observe payload never carries the BitLocker-suspend key.
+    case 'bitlocker_suspend_not_allowed':
+    // #13624: only a `script` command is refused for its requester's authority.
+    case 'requester_no_authority':
+    // #13202: the BitLocker restart refusals apply to restart commands only.
+    case 'bitlocker_agent_too_old':
+    case 'bitlocker_suspend_delay':
       return 'not_applicable';
   }
 }

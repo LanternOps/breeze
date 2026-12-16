@@ -11,6 +11,12 @@ vi.mock('../../stores/auth', () => ({
   useAuthStore: (sel: (s: { tokens: null; user: undefined }) => unknown) => sel({ tokens: null, user: undefined }),
 }));
 vi.mock('@/lib/moveOrgCapability', () => ({ useCanMoveDeviceOrg: () => false }));
+// A technician with every grant: the record actions are offered by permission
+// (the device list's registry), and these tests exercise the menus they fill.
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: () => true }),
+  hasPermission: () => true,
+}));
 vi.mock('../shared/Toast', async () => {
   const actual = await vi.importActual<typeof import('../shared/Toast')>('../shared/Toast');
   return { ...actual, showToast: vi.fn() };

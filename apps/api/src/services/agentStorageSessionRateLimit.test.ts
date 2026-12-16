@@ -9,7 +9,12 @@ import {
   agentStorageSessionRateKeys,
   checkAgentStorageSessionRateLimit,
 } from './agentStorageSessionRateLimit';
-import { STORAGE_SESSION_CALLS_PER_MINUTE, STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
+import {
+  STORAGE_SESSION_CALLS_PER_MINUTE,
+  STORAGE_SESSION_CALL_BURST,
+  evaluateStorageSessionBudget,
+  storageSessionControlRate,
+} from './backupStorageSessionBudget';
 import { DEFAULT_AGENT_ORG_RATE_LIMIT_MAX } from './agentOrgRateLimit';
 
 const DEVICE = '3f0c2a1e-8b7d-4c6e-9a5f-1d2c3b4a5e6f';
@@ -41,20 +46,101 @@ beforeEach(() => {
 });
 
 describe('storage-session limiter sizing', () => {
-  it('sizes the per-session gate to the session budget and the device ceiling to two full-rate sessions', () => {
+  it('sizes the per-session gate to everything the advertised budget admits in one window, and the device ceiling to two such sessions', () => {
     expect(AGENT_STORAGE_RATE_WINDOW_SECONDS).toBe(60);
-    // One call per multipart part: 600/min is 10 parts/s, i.e. ~50 MiB/s even at
-    // the 5 MiB storage minimum part size, and 640 MiB/s at the 64 MiB part size
-    // the server issues.
-    expect(AGENT_STORAGE_SESSION_RATE_LIMIT).toBe(600);
-    expect(AGENT_STORAGE_DEVICE_RATE_LIMIT).toBe(1200);
+    // The session's token bucket (and the controlRate advertised to the helper):
+    // a burst of 600, then 600/min — one call per multipart part, 10 parts/s,
+    // ~50 MiB/s even at the 5 MiB storage minimum part size.
+    expect(storageSessionControlRate()).toEqual({ perMinute: 600, burst: 600 });
+    // Over any 60 s window that bucket admits its burst plus a full window of
+    // refill, so the sliding-window gate is sized to exactly that (#13060).
+    expect(AGENT_STORAGE_SESSION_RATE_LIMIT).toBe(
+      STORAGE_SESSION_CALL_BURST + STORAGE_SESSION_CALLS_PER_MINUTE * (AGENT_STORAGE_RATE_WINDOW_SECONDS / 60),
+    );
+    expect(AGENT_STORAGE_SESSION_RATE_LIMIT).toBe(1200);
+    expect(AGENT_STORAGE_DEVICE_RATE_LIMIT).toBe(2 * AGENT_STORAGE_SESSION_RATE_LIMIT);
+    expect(AGENT_STORAGE_DEVICE_RATE_LIMIT).toBe(2400);
     // A whole org: the platform ceiling of the general per-org agent bucket.
     expect(AGENT_STORAGE_ORG_RATE_LIMIT).toBe(20_000);
     expect(AGENT_STORAGE_ORG_RATE_LIMIT).toBe(DEFAULT_AGENT_ORG_RATE_LIMIT_MAX);
-    // The session's own token bucket admits the same rate, so neither layer
-    // throttles a helper the other would admit.
-    expect(STORAGE_SESSION_CALLS_PER_MINUTE).toBe(AGENT_STORAGE_SESSION_RATE_LIMIT);
-    expect(STORAGE_SESSION_CALL_BURST).toBe(AGENT_STORAGE_SESSION_RATE_LIMIT);
+  });
+});
+
+describe('a helper pacing to the advertised controlRate (#13060)', () => {
+  const { perMinute, burst } = storageSessionControlRate();
+  const intervalMs = 60_000 / perMinute;
+
+  /**
+   * The helper's pacer is a token bucket of `burst` refilling at `perMinute`:
+   * it may spend the whole burst at once and then one call per interval. Over
+   * any 60 s window that is burst + perMinute calls, so the gate must admit it.
+   */
+  async function paced(sessionId: string, start: number, durationMs: number, deviceId = DEVICE) {
+    const refusedAt: number[] = [];
+    for (let i = 0; i < burst; i += 1) {
+      if (!(await call(deviceId, sessionId, start)).allowed) refusedAt.push(start);
+    }
+    for (let t = start + intervalMs; t <= start + durationMs; t += intervalMs) {
+      if (!(await call(deviceId, sessionId, t)).allowed) refusedAt.push(t);
+    }
+    return refusedAt;
+  }
+
+  it('never refuses a full burst followed by calls at the advertised rate', async () => {
+    expect(await paced(S1, T0, 2 * WINDOW_MS)).toEqual([]);
+  });
+
+  it('never refuses every call a session token bucket with the advertised numbers grants', async () => {
+    // A greedy helper: whenever its own bucket (the server's bucket arithmetic,
+    // fed the advertised numbers) holds a token it spends it, with idle gaps
+    // that let the bucket refill to a full burst again mid-run.
+    let state = {
+      callCount: 0,
+      resolvedObjectCount: 0,
+      maxCalls: Number.MAX_SAFE_INTEGER,
+      maxResolvedObjects: Number.MAX_SAFE_INTEGER,
+      rateCallsAvailable: burst,
+      rateObjectsAvailable: 1_000,
+      rateRefilledAt: new Date(T0),
+    };
+    let granted = 0;
+    for (let t = T0; t <= T0 + 4 * WINDOW_MS; t += 10) {
+      const idle = t >= T0 + 70_000 && t < T0 + 140_000;
+      if (idle) continue;
+      for (;;) {
+        const decision = evaluateStorageSessionBudget(state, { calls: 1, objects: 0 }, new Date(t));
+        if (decision.kind !== 'granted') break;
+        state = { ...state, ...decision.next };
+        granted += 1;
+        expect((await call(DEVICE, S1, t)).allowed).toBe(true);
+      }
+    }
+    // Two full bursts plus the paced calls between them were exercised.
+    expect(granted).toBeGreaterThan(2 * burst + perMinute);
+  });
+
+  it('lets two sessions of one device both pace at the advertised rate', async () => {
+    const refused: string[] = [];
+    for (let i = 0; i < burst; i += 1) {
+      for (const s of [S1, S2]) if (!(await call(DEVICE, s, T0)).allowed) refused.push(`${s}@${T0}`);
+    }
+    for (let t = T0 + intervalMs; t <= T0 + 2 * WINDOW_MS; t += intervalMs) {
+      for (const s of [S1, S2]) if (!(await call(DEVICE, s, t)).allowed) refused.push(`${s}@${t}`);
+    }
+    expect(refused).toEqual([]);
+  });
+
+  it('still refuses a helper calling faster than the advertised rate', async () => {
+    // Full burst, then twice the advertised rate: the window fills before it rolls.
+    let admitted = 0;
+    let firstRefusal: number | null = null;
+    for (let i = 0; i < burst; i += 1) if ((await call(DEVICE, S1, T0)).allowed) admitted += 1;
+    for (let t = T0 + intervalMs / 2; t < T0 + WINDOW_MS && firstRefusal === null; t += intervalMs / 2) {
+      if ((await call(DEVICE, S1, t)).allowed) admitted += 1;
+      else firstRefusal = t;
+    }
+    expect(firstRefusal).not.toBeNull();
+    expect(admitted).toBe(AGENT_STORAGE_SESSION_RATE_LIMIT);
   });
 });
 
@@ -125,10 +211,10 @@ describe('checkAgentStorageSessionRateLimit refusals', () => {
   });
 
   it('answers Retry-After with the time until capacity actually returns', async () => {
-    // 300 calls at T0, 300 at T0+20s; a refused call at T0+25s can only be
-    // admitted once the T0 entries leave the window at T0+60s.
-    await fill(DEVICE, S1, 300, T0);
-    await fill(DEVICE, S1, 300, T0 + 20_000);
+    // Half the limit at T0, half at T0+20s; a refused call at T0+25s can only
+    // be admitted once the T0 entries leave the window at T0+60s.
+    await fill(DEVICE, S1, AGENT_STORAGE_SESSION_RATE_LIMIT / 2, T0);
+    await fill(DEVICE, S1, AGENT_STORAGE_SESSION_RATE_LIMIT / 2, T0 + 20_000);
     const refused = await call(DEVICE, S1, T0 + 25_000);
     expect(refused).toEqual({ allowed: false, retryAfterSeconds: 35 });
     // Honouring it works; one millisecond early does not.

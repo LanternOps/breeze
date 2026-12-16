@@ -3,7 +3,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
-vi.mock('@/stores/auth', () => ({ fetchWithAuth }));
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth,
+}));
 
 import VulnerabilitiesPage from './VulnerabilitiesPage';
 import { encodeThreatsHash, parseThreatsHash } from './threatsHash';

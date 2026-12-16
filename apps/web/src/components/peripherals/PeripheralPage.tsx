@@ -3,6 +3,7 @@ import { Usb, ShieldCheck, Activity } from "lucide-react";
 import PeripheralPoliciesList from "./PeripheralPoliciesList";
 import PeripheralActivityLog from "./PeripheralActivityLog";
 import { useTranslation } from "react-i18next";
+import MaturityBadge from '../shared/MaturityBadge';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
@@ -38,7 +39,7 @@ export default function PeripheralPage({
       <div className="flex items-center gap-3">
         <Usb className="h-6 w-6 text-primary" />
         <h1 className="text-xl font-semibold tracking-tight">
-          {t("peripheralPage.title")}
+          {t("peripheralPage.title")} <MaturityBadge feature="peripheral_control" />
         </h1>
       </div>
 

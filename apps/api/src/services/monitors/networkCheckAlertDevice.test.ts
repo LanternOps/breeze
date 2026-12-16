@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * configuration-policy attachment actually reaches.
  */
 const { selectResults, selectMock, resolveMonitorsMock } = vi.hoisted(() => {
-  const selectResults: Array<{ rows: unknown[]; where?: (w: unknown) => void }> = [];
+  const selectResults: Array<{ rows: unknown[]; where?: (w: unknown) => void; join?: (on: unknown) => void }> = [];
   const next = () => selectResults.shift() ?? { rows: [] };
   return {
     selectResults,
@@ -19,7 +19,15 @@ const { selectResults, selectMock, resolveMonitorsMock } = vi.hoisted(() => {
           orderBy: () => ({ limit: () => Promise.resolve(step.rows) }),
         };
       };
-      return { from: () => ({ where: (w: unknown) => done(w) }) };
+      return {
+        from: () => ({
+          where: (w: unknown) => done(w),
+          leftJoin: (_table: unknown, on: unknown) => {
+            step.join?.(on);
+            return { where: (w: unknown) => done(w) };
+          },
+        }),
+      };
     }),
     resolveMonitorsMock: vi.fn(),
   };
@@ -69,14 +77,24 @@ beforeEach(() => {
 });
 
 describe('resolveNetworkCheckAlertDevice — the legacy rule', () => {
-  it('returns the asset\'s linked device when it has one, without reading devices at all', async () => {
+  it('returns the asset\'s linked device when it has one, in a single read', async () => {
     let assetWhere: unknown;
-    selectResults.push({ rows: [{ linkedDeviceId: 'device-linked', siteId: 'site-1' }], where: (w) => { assetWhere = w; } });
+    let linkJoin: unknown;
+    selectResults.push({
+      rows: [{ linkedDeviceId: 'device-linked', siteId: 'site-1' }],
+      where: (w) => { assetWhere = w; },
+      join: (on) => { linkJoin = on; },
+    });
 
     expect(await resolveNetworkCheckAlertDevice({ orgId: ORG, assetId: 'asset-1' })).toBe('device-linked');
     expect(selectMock).toHaveBeenCalledTimes(1);
     // The asset read is scoped to the RUNNING org, not just the asset id.
     expect(JSON.stringify(assetWhere)).toContain(ORG);
+    // The linked device counts only when it is in the running org too.
+    const join = JSON.stringify(linkJoin);
+    expect(join).toContain('discovered_assets.linkedDeviceId');
+    expect(join).toContain('devices.orgId');
+    expect(join).toContain(ORG);
   });
 
   it('falls back to the most recently seen device in the asset\'s site when the asset is unlinked', async () => {

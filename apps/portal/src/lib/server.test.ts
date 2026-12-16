@@ -230,3 +230,31 @@ describe('publicServerApiConfig', () => {
     expect(config.redirectOnUnauthorized).toBe(false);
   });
 });
+
+describe('server-side API configs relay the end client', () => {
+  it('adds the remembered peer and forwarded address to both config builders', async () => {
+    const { rememberSsrClientPeer } = await import('./ssrClient');
+    const { buildServerApiConfig, publicServerApiConfig } = await import('./server');
+    const request = new Request('https://portal.example/portal/quote/abc', {
+      headers: { 'x-forwarded-for': '203.0.113.7, 172.30.0.10', cookie: 'breeze_portal_session=x' }
+    });
+    rememberSsrClientPeer(request, '172.30.0.11');
+
+    for (const config of [publicServerApiConfig(request), buildServerApiConfig(request)]) {
+      const headers = new Headers(config.headers);
+      expect(headers.get('x-breeze-ssr-peer')).toBe('172.30.0.11');
+      expect(headers.get('x-breeze-ssr-x-forwarded-for')).toBe('203.0.113.7, 172.30.0.10');
+      expect(headers.has('x-forwarded-for')).toBe(false);
+    }
+  });
+
+  it('adds nothing for a request whose peer was never recorded', async () => {
+    const { publicServerApiConfig } = await import('./server');
+    const request = new Request('https://portal.example/portal/quote/abc', {
+      headers: { 'x-forwarded-for': '203.0.113.7', 'x-breeze-ssr-peer': '192.0.2.1' }
+    });
+    const headers = new Headers(publicServerApiConfig(request).headers);
+    expect(headers.has('x-breeze-ssr-peer')).toBe(false);
+    expect(headers.has('x-breeze-ssr-x-forwarded-for')).toBe(false);
+  });
+});

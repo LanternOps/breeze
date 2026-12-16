@@ -127,12 +127,15 @@ const ALLOWED = ['p', 'strong', 'em', 'ul', 'ol', 'li', 'a', 'img', 'br', 'code'
 export function MessageMarkdown({
   body,
   plain = false,
+  maxLength = MESSAGE_BODY_MAX,
 }: {
   body: string;
   /** Render as plain text regardless (oversize/invalid content). */
   plain?: boolean;
+  /** Longer bodies render as plain text (endpoint messages: `MESSAGE_BODY_MAX`). */
+  maxLength?: number;
 }) {
-  if (plain || body.length > MESSAGE_BODY_MAX) {
+  if (plain || body.length > maxLength) {
     return <p className="helper-message-plain">{body}</p>;
   }
   return (

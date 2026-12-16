@@ -124,3 +124,15 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
     expect(screen.getByTestId('automation-toggle-automation-1')).toBeChecked();
   });
 });
+
+describe('AutomationsPage run history', () => {
+  it('opens the history from the row menu and reads that automation\'s runs', async () => {
+    routeFetch({ status: 200, payload: { data: [], pagination: { page: 1, limit: 50, total: 0 } } });
+    render(<AutomationsPage />);
+    await screen.findByText('Nightly cleanup');
+    fireEvent.click(screen.getByTestId('automation-menu-automation-1'));
+    fireEvent.click(screen.getByRole('button', { name: /history/i }));
+    expect(await screen.findByTestId('run-history-empty')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/automations/automation-1/runs');
+  });
+});

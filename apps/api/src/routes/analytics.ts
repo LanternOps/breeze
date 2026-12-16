@@ -1,19 +1,17 @@
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
-import { and, eq, sql, gte, lt, lte, ne, inArray, isNull, or, desc, type SQL } from 'drizzle-orm';
+import { and, eq, sql, gte, ne, inArray, isNull, or, desc, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import {
   analyticsDashboards,
   dashboardWidgets,
   capacityPredictions,
   capacityThresholds,
-  deviceMetrics,
   mlFeedbackEvents,
   metricAnomalyCandidates,
   metricAnomalies,
   metricAnomalyEpisodes,
-  metricRollups,
   devices,
   deviceGroupMemberships,
   slaDefinitions as slaDefinitionsTable
@@ -25,11 +23,25 @@ import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/pe
 import { normalizeSiteAllowlist } from '../services/siteAllowlist';
 import { slaDefinitionOutOfScope, slaScopeNarrowed, type SlaTargetShape } from '../services/slaSiteScope';
 import { isDeviceInMaintenance } from '../services/maintenanceService';
+import { createExecutionTargetScan } from '../services/executionTargetGating';
 import { METRIC_ANOMALY_V1_SHADOW_VERSION } from '../services/metricAnomalies';
+import {
+  dailyRollupAverage,
+  inclusiveEnd,
+  isRollupAggregation,
+  openEndedTo,
+  rawDailyAverage,
+  rawSeries,
+  rollupSeries,
+  scopeOrgIds,
+  type RawMetricField,
+  type TenantScope,
+} from '../services/metricsStore';
 
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { dateFromSqlValue } from '../services/portal/sqlTimestamp';
 import { resolveAnalyticsDateWindow, resolveAnalyticsOrgScope } from './analyticsQueryScope';
+import { analyticsStorageRunwayRoutes } from './analyticsStorageRunway';
 export const analyticsRoutes = new Hono();
 const requireAnalyticsRead = requirePermission(
   PERMISSIONS.DEVICES_READ.resource,
@@ -184,35 +196,22 @@ const timeSeriesQuerySchema = z.object({
 // (apps/web/src/components/analytics/QueryBuilder.tsx) never offers a metric
 // name with no entry here — see the "QueryBuilder metric picker vs
 // metricColumnMap (#6832)" describe block in analytics.test.ts.
-export const metricColumnMap: Record<string, any> = {
-  cpu_usage: deviceMetrics.cpuPercent,
-  cpu: deviceMetrics.cpuPercent,
-  'CPU Utilization': deviceMetrics.cpuPercent,
-  memory_usage: deviceMetrics.ramPercent,
-  memory: deviceMetrics.ramPercent,
-  ram: deviceMetrics.ramPercent,
-  'Memory Utilization': deviceMetrics.ramPercent,
-  disk_usage: deviceMetrics.diskPercent,
-  disk: deviceMetrics.diskPercent,
-  'Disk Usage': deviceMetrics.diskPercent,
-  network_in: deviceMetrics.networkInBytes,
-  network_out: deviceMetrics.networkOutBytes,
-  'Network Throughput': deviceMetrics.bandwidthInBps,
-  process_count: deviceMetrics.processCount,
+export const metricColumnMap: Record<string, RawMetricField> = {
+  cpu_usage: 'cpuPercent',
+  cpu: 'cpuPercent',
+  'CPU Utilization': 'cpuPercent',
+  memory_usage: 'ramPercent',
+  memory: 'ramPercent',
+  ram: 'ramPercent',
+  'Memory Utilization': 'ramPercent',
+  disk_usage: 'diskPercent',
+  disk: 'diskPercent',
+  'Disk Usage': 'diskPercent',
+  network_in: 'networkInBytes',
+  network_out: 'networkOutBytes',
+  'Network Throughput': 'bandwidthInBps',
+  process_count: 'processCount',
 };
-
-function aggregationSql(col: any, agg: string) {
-  switch (agg) {
-    case 'avg': return sql<number>`avg(${col})`;
-    case 'min': return sql<number>`min(${col})`;
-    case 'max': return sql<number>`max(${col})`;
-    case 'sum': return sql<number>`sum(${col})`;
-    case 'count': return sql<number>`count(${col})`;
-    case 'p95': return sql<number>`percentile_cont(0.95) within group (order by ${col})`;
-    case 'p99': return sql<number>`percentile_cont(0.99) within group (order by ${col})`;
-    default: throw new Error(`Unsupported aggregation type: ${agg}`);
-  }
-}
 
 function metricRollupNameForQuery(metricType: string): string | undefined {
   const normalized = metricType.trim().toLowerCase();
@@ -232,21 +231,6 @@ function rollupBucketSeconds(interval: string): number | undefined {
   if (interval === 'hour') return 3600;
   if (interval === 'day') return 86400;
   return undefined;
-}
-
-function rollupAggregationSql(agg: string) {
-  switch (agg) {
-    case 'avg':
-      return sql<number>`sum(${metricRollups.avgValue} * ${metricRollups.sampleCount}) / nullif(sum(${metricRollups.sampleCount}), 0)`;
-    case 'min':
-      return sql<number>`min(${metricRollups.minValue})`;
-    case 'max':
-      return sql<number>`max(${metricRollups.maxValue})`;
-    case 'count':
-      return sql<number>`sum(${metricRollups.sampleCount})`;
-    default:
-      return undefined;
-  }
 }
 
 const listDashboardsSchema = z.object({
@@ -458,6 +442,11 @@ const executiveSummarySchema = z.object({
 
 analyticsRoutes.use('*', authMiddleware);
 
+// GET /storage-runway (disk space over time, spec §7.2): mounted after the
+// auth middleware so it inherits authentication; it applies its own scope,
+// permission and site/device restrictions.
+analyticsRoutes.route('/', analyticsStorageRunwayRoutes);
+
 // ============================================
 // ANALYTICS QUERIES
 // ============================================
@@ -503,13 +492,13 @@ analyticsRoutes.post(
     }
 
     const interval = data.interval;
-    const metricMap: Record<string, any> = {
+    const metricMap: Record<string, RawMetricField> = {
       ...metricColumnMap,
-      ram_used_mb: deviceMetrics.ramUsedMb,
-      disk_used_gb: deviceMetrics.diskUsedGb,
-      bandwidth_in: deviceMetrics.bandwidthInBps,
-      bandwidth_out: deviceMetrics.bandwidthOutBps,
-      'network throughput': deviceMetrics.bandwidthInBps,
+      ram_used_mb: 'ramUsedMb',
+      disk_used_gb: 'diskUsedGb',
+      bandwidth_in: 'bandwidthInBps',
+      bandwidth_out: 'bandwidthOutBps',
+      'network throughput': 'bandwidthInBps',
     };
 
     const series: Array<{
@@ -518,6 +507,8 @@ analyticsRoutes.post(
       interval: string;
       data: Array<{ timestamp: string; value: number | null }>;
     }> = [];
+    // The token's org reach (system scope: every org). No org reachable: every series is empty.
+    const queryOrgIds = await scopeOrgIds(auth);
 
     for (const metricType of data.metricTypes) {
       const normalizedMetricType = metricType.trim();
@@ -536,74 +527,29 @@ analyticsRoutes.post(
 
       const rollupMetricName = metricRollupNameForQuery(normalizedMetricType);
       const bucketSeconds = rollupBucketSeconds(interval);
-      const rollupValue = rollupAggregationSql(data.aggregation);
+      // `endTime` is inclusive; the device ids were checked against the site allowlist above.
+      const window = { from: startTime, to: inclusiveEnd(endTime) };
+      const scope: TenantScope = { orgIds: queryOrgIds, deviceIds: data.deviceIds };
       let rows: Array<{ bucket: Date | string; value: number | null }> = [];
 
-      if (rollupMetricName && bucketSeconds && rollupValue) {
-        const rollupBucket = metricRollups.bucketStart;
-        const rollupOrgCondition =
-          typeof auth?.orgCondition === 'function'
-            ? auth.orgCondition(metricRollups.orgId)
-            : auth?.orgId
-              ? eq(metricRollups.orgId, auth.orgId)
-              : undefined;
-        rows = await db
-          .select({
-            bucket: rollupBucket,
-            value: rollupValue
-          })
-          .from(metricRollups)
-          .where(
-            and(
-              inArray(metricRollups.deviceId, data.deviceIds),
-              eq(metricRollups.sourceTable, 'device_metrics'),
-              eq(metricRollups.bucketSeconds, bucketSeconds),
-              eq(metricRollups.metricName, rollupMetricName),
-              sql`${metricRollups.sampleCount} > 0`,
-              ...(rollupOrgCondition ? [rollupOrgCondition] : []),
-              gte(metricRollups.bucketStart, startTime),
-              lte(metricRollups.bucketStart, endTime)
-            )
-          )
-          .groupBy(rollupBucket)
-          .orderBy(rollupBucket);
+      if (queryOrgIds.length > 0 && rollupMetricName && bucketSeconds && isRollupAggregation(data.aggregation)) {
+        rows = await rollupSeries(scope, window, {
+          bucketSeconds,
+          metricName: rollupMetricName,
+          aggregation: data.aggregation,
+        });
       }
 
-      // Inline the unit as a literal: a bound parameter makes SELECT and GROUP BY
-      // distinct $n placeholders, which Postgres rejects ("must appear in GROUP BY").
-      // Assert allowlist membership immediately before sql.raw.
       if (!(DATE_TRUNC_UNITS as readonly string[]).includes(interval)) {
         return c.json({ error: 'Invalid interval' }, 400);
       }
-      const bucket = sql<Date>`date_trunc(${sql.raw(`'${interval}'`)}, ${deviceMetrics.timestamp})`;
-      const value = aggregationSql(metricColumn, data.aggregation);
 
-      // Org-scope: join devices table to ensure deviceIds belong to the user's org
-      const orgCondition =
-        typeof auth?.orgCondition === 'function'
-          ? auth.orgCondition(devices.orgId)
-          : auth?.orgId
-            ? eq(devices.orgId, auth.orgId)
-            : undefined;
-
-      if (rows.length === 0) {
-        rows = await db
-          .select({
-            bucket,
-            value
-          })
-          .from(deviceMetrics)
-          .innerJoin(devices, eq(deviceMetrics.deviceId, devices.id))
-          .where(
-            and(
-              inArray(deviceMetrics.deviceId, data.deviceIds),
-              ...(orgCondition ? [orgCondition] : []),
-              gte(deviceMetrics.timestamp, startTime),
-              lte(deviceMetrics.timestamp, endTime)
-            )
-          )
-          .groupBy(bucket)
-          .orderBy(bucket);
+      if (queryOrgIds.length > 0 && rows.length === 0) {
+        rows = await rawSeries(scope, window, {
+          field: metricColumn,
+          aggregation: data.aggregation,
+          interval,
+        });
       }
 
       series.push({
@@ -1590,9 +1536,6 @@ analyticsRoutes.get(
 
     const { since: rangeStart, until: rangeEnd } = dateWindow;
 
-    const metricsOrgCondition = orgScope.orgCondition(devices.orgId);
-    const rollupsOrgCondition = orgScope.orgCondition(metricRollups.orgId);
-
     // device_metrics.deviceId is NOT NULL — constrain the broad (no-deviceId)
     // query to the in-scope device set when site-restricted, and short-circuit
     // when none are in scope.
@@ -1600,60 +1543,30 @@ analyticsRoutes.get(
       return c.json({ currentValue: 0, predictions: [], thresholds: undefined });
     }
 
-    const rollupsWhere = and(
-      eq(metricRollups.sourceTable, 'device_metrics'),
-      eq(metricRollups.bucketSeconds, 86400),
-      eq(metricRollups.metricName, capacityRollupMetricName(metricType)),
-      gte(metricRollups.bucketStart, rangeStart),
-      ...(rangeEnd ? [lt(metricRollups.bucketStart, rangeEnd)] : []),
-      sql`${metricRollups.sampleCount} > 0`,
-      sql`${metricRollups.avgValue} IS NOT NULL`,
-      ...(rollupsOrgCondition ? [rollupsOrgCondition] : []),
-      ...(query.deviceId ? [eq(metricRollups.deviceId, query.deviceId)] : []),
-      ...(allowedDeviceIds !== null && !query.deviceId && allowedDeviceIds.length > 0
-        ? [inArray(metricRollups.deviceId, allowedDeviceIds)]
-        : [])
-    );
+    // The selected org (`?orgId=`) only narrows the token's reach.
+    const capacityOrgIds = await scopeOrgIds(auth, orgScope.orgId);
+    if (capacityOrgIds.length === 0) {
+      return c.json({ currentValue: 0, predictions: [], thresholds: undefined });
+    }
+    const capacityScope: TenantScope = {
+      orgIds: capacityOrgIds,
+      // An explicit device was checked against the site allowlist above.
+      ...(query.deviceId
+        ? { deviceIds: [query.deviceId] }
+        : allowedDeviceIds !== null
+          ? { deviceIds: allowedDeviceIds }
+          : {}),
+    };
+    const capacityWindow = { from: rangeStart, to: rangeEnd ?? openEndedTo() };
 
-    const rollupRows = await db
-      .select({
-        timestamp: metricRollups.bucketStart,
-        value: sql<number>`sum(${metricRollups.avgValue} * ${metricRollups.sampleCount}) / nullif(sum(${metricRollups.sampleCount}), 0)`
-      })
-      .from(metricRollups)
-      .where(rollupsWhere)
-      .groupBy(metricRollups.bucketStart)
-      .orderBy(metricRollups.bucketStart);
-
-    const metricColumn =
-      metricType === 'cpu'
-        ? deviceMetrics.cpuPercent
-        : metricType === 'memory'
-          ? deviceMetrics.ramPercent
-          : deviceMetrics.diskPercent;
-
-    const metricsWhere = and(
-      gte(deviceMetrics.timestamp, rangeStart),
-      ...(rangeEnd ? [lt(deviceMetrics.timestamp, rangeEnd)] : []),
-      ...(metricsOrgCondition ? [metricsOrgCondition] : []),
-      ...(query.deviceId ? [eq(deviceMetrics.deviceId, query.deviceId)] : []),
-      ...(allowedDeviceIds !== null && !query.deviceId && allowedDeviceIds.length > 0
-        ? [inArray(deviceMetrics.deviceId, allowedDeviceIds)]
-        : [])
-    );
-
+    const rollupRows = await dailyRollupAverage(capacityScope, capacityWindow, capacityRollupMetricName(metricType));
     const actualRows = rollupRows.length > 0
       ? rollupRows
-      : await db
-          .select({
-            timestamp: sql<Date>`date_trunc('day', ${deviceMetrics.timestamp})`,
-            value: sql<number>`avg(${metricColumn})`
-          })
-          .from(deviceMetrics)
-          .innerJoin(devices, eq(deviceMetrics.deviceId, devices.id))
-          .where(metricsWhere)
-          .groupBy(sql`date_trunc('day', ${deviceMetrics.timestamp})`)
-          .orderBy(sql`date_trunc('day', ${deviceMetrics.timestamp})`);
+      : await rawDailyAverage(
+          capacityScope,
+          capacityWindow,
+          metricType === 'cpu' ? 'cpuPercent' : metricType === 'memory' ? 'ramPercent' : 'diskPercent'
+        );
 
     const actuals = actualRows.map((row) => ({
       timestamp: row.timestamp instanceof Date ? row.timestamp.toISOString() : String(row.timestamp),
@@ -1946,10 +1859,14 @@ analyticsRoutes.get(
       } else {
         maintenanceWindows = 'applied';
         const inMaintenance = new Set<string>();
+        // One scan for this request: every device is in the definition's org and
+        // each check runs in system scope, so a group read whole for the
+        // device-group gate is read once, not once per device.
+        const scan = createExecutionTargetScan();
         try {
           for (let i = 0; i < targetDevices.length; i += 10) {
             const chunk = targetDevices.slice(i, i + 10);
-            const statuses = await Promise.all(chunk.map((d) => isDeviceInMaintenance(d.id)));
+            const statuses = await Promise.all(chunk.map((d) => isDeviceInMaintenance(d.id, { scan })));
             statuses.forEach((st, idx) => {
               if (st.active) inMaintenance.add(chunk[idx]!.id);
             });

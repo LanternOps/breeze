@@ -181,6 +181,7 @@ const upsertConcern = vi.hoisted(() => vi.fn(async () => ({ id: 'c-new', created
 vi.mock('../wisp/concerns', () => ({
   upsertConcern,
   updateConcern: vi.fn(async () => undefined),
+  stampConcernsAssessed: vi.fn(async () => undefined),
   resolveConcern: vi.fn(async () => undefined),
   recordNudge: vi.fn(),
   getConcernForCeiling: vi.fn(async () => null),
@@ -259,6 +260,7 @@ function seedRows(run: { profile: 'assessment' | 'triage'; grant: boolean; reaso
 
 function ceiling(): GrantCeiling {
   return {
+    assessmentAutonomy: { pinned: null, live: 'ask' },
     grantId: GRANT_ID, revisionId: REVISION_ID, partnerId: PARTNER_ID, grantorUserId: GRANTOR,
     scopeOrgId: null, partnerWide: true, orgIds: new Set([ORG_ID]), siteIds: null,
     permissionKeys: new Set(['*:*']), toolAllowlist: null, deniedTools: new Set(), orgTerms: new Map(),

@@ -1,14 +1,21 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Inbox, RefreshCw } from 'lucide-react';
+import { Inbox, KeyRound, MonitorSmartphone, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePreAssignmentGate } from '../../stores/featuresStore';
 import { navigateTo } from '../../lib/navigation';
-import AccessDenied from '../shared/AccessDenied';
+import { OrgRequiredState } from '../shared/OrgRequiredState';
+import PreAssignmentDenied, { readPreAssignmentDenial, type PreAssignmentDenial } from './PreAssignmentDenied';
+import { usePreAssignmentPartner } from '../../lib/preAssignmentPartner';
+import { preAssignmentPath } from '../../lib/preAssignmentPath';
 import AssignParkedDeviceDialog, { type ParkedDeviceSummary } from './AssignParkedDeviceDialog';
 import { useHashState } from '../../lib/useHashState';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
+import DeployKeysPanel from './deployKeys/DeployKeysPanel';
 import '../../lib/i18n';
 import { replaceUrl } from '../../lib/replaceUrl';
+import { useDeviceListPreview } from './list/useDeviceListPreview';
+import { MAX_BATCH, UnassignedDevicesList } from './UnassignedDevicesList';
 
 /** One row of GET /pre-assignment/devices. Identity fields are device-reported. */
 export interface ParkedDeviceRow extends ParkedDeviceSummary {
@@ -19,27 +26,59 @@ export interface ParkedDeviceRow extends ParkedDeviceSummary {
   deployKeyName: string | null;
 }
 
-/** The largest batch POST /pre-assignment/devices/assign-bulk accepts. */
-const MAX_BATCH = 50;
+/**
+ * The page's two tabs (#8318 wave D-2). The hash leads with `deploy-keys` on
+ * the key tab; on the device tab it leads with the device whose assign dialog
+ * is open. The shared list's own keys (`sort=…`, `size=…`) follow after `&`.
+ */
+const TABS = ['devices', 'deploy-keys'] as const;
+type UnassignedTab = (typeof TABS)[number];
+const DEPLOY_KEYS_TAB: UnassignedTab = 'deploy-keys';
+const TAB_TEST_ID_PREFIX = 'unassigned-tab-';
+
+/** The hash's leading segment (before the first `&`), unless it is a `key=value` pair. */
+function leadingToken(hash: string): string {
+  const first = hash.replace(/^#/, '').split('&', 1)[0] ?? '';
+  if (first.includes('=')) return '';
+  try {
+    return decodeURIComponent(first);
+  } catch {
+    return '';
+  }
+}
 
 /** The hash names the device whose assign dialog is open (URL state convention). */
 function parseHashDeviceId(hash: string): string | null | undefined {
-  return hash.length > 0 ? decodeURIComponent(hash) : undefined;
+  const token = leadingToken(hash);
+  if (token === DEPLOY_KEYS_TAB) return null;
+  return token.length > 0 ? token : undefined;
 }
 
-function writeHash(deviceId: string | null) {
+function parseHashTab(hash: string): UnassignedTab | undefined {
+  return leadingToken(hash) === DEPLOY_KEYS_TAB ? DEPLOY_KEYS_TAB : undefined;
+}
+
+/**
+ * Sets the hash's leading segment (a device id or the key tab), keeping the
+ * `key=value` pairs after it. Opening something pushes a history entry, as
+ * before; clearing it replaces the current one.
+ */
+function writeHash(token: string | null) {
   if (typeof window === 'undefined') return;
-  if (deviceId) {
-    window.location.hash = encodeURIComponent(deviceId);
+  const pairs = window.location.hash.replace(/^#/, '').split('&').filter((seg) => seg.includes('='));
+  if (token) {
+    window.location.hash = [encodeURIComponent(token), ...pairs].join('&');
   } else if (window.location.hash) {
-    replaceUrl(window.location.pathname + window.location.search);
+    const rest = pairs.join('&');
+    replaceUrl(window.location.pathname + window.location.search + (rest ? `#${rest}` : ''));
   }
 }
 
 /**
  * Devices enrolled with a partner deploy key wait in the partner's holding
  * area until a full partner admin assigns them. Only full partner admins reach
- * this page (the API refuses everyone else with 403).
+ * this page (the API refuses everyone else with 403). The second tab manages
+ * the partner's deploy-key switch and its deploy keys (#8318 wave D-2).
  */
 /**
  * The Unassigned Devices surface exists only while the platform's
@@ -58,45 +97,72 @@ export default function UnassignedDevicesPage() {
 
 function UnassignedDevicesContent() {
   const { t } = useTranslation('devices');
-  const [devices, setDevices] = useState<ParkedDeviceRow[]>([]);
+  // The rows with the partner they were read for: rows of another partner are never shown.
+  const [loaded, setLoaded] = useState<{ partnerId: string | null; rows: ParkedDeviceRow[] } | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [activeId, setActiveId] = useHashState<string | null>(null, parseHashDeviceId);
   const [bulkOpen, setBulkOpen] = useState(false);
-  // A 403 is a permission state, not a transient failure: show AccessDenied
+  // The batch chosen in the shared list.
+  const [batchIds, setBatchIds] = useState<string[] | null>(null);
+  // Bumped when an assignment completes: the shared list starts again with nothing ticked.
+  const [listGeneration, setListGeneration] = useState(0);
+  const [tab, setTab] = useHashState<UnassignedTab>('devices', parseHashTab);
+  // The shared list is always shown now; the page table is unreachable and goes in W3b (#13852).
+  const preview = useDeviceListPreview();
+  // A 403 is a permission (or MFA) state, not a transient failure: show it
   // instead of the page chrome and a raw server error.
-  const [accessDenied, setAccessDenied] = useState(false);
+  const [denial, setDenial] = useState<PreAssignmentDenial | null>(null);
+  const partner = usePreAssignmentPartner();
+  const partnerId = partner.status === 'ready' ? partner.partnerId : null;
+  const devices = useMemo(
+    () => (loaded !== null && loaded.partnerId === partnerId ? loaded.rows : []),
+    [loaded, partnerId],
+  );
 
+  // Only the latest read may change the page: an answer for an earlier partner is dropped.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    // Bumped also when there is no partner to read for, so a read still in flight is dropped.
+    const seq = ++loadSeq.current;
+    if (partner.status !== 'ready') return;
+    const current = () => seq === loadSeq.current;
     setLoading(true);
     setLoadError(null);
     try {
-      const response = await fetchWithAuth('/pre-assignment/devices');
+      const response = await fetchWithAuth(preAssignmentPath('/pre-assignment/devices', partner.partnerId));
+      if (!current()) return;
       if (response.status === 403) {
-        setAccessDenied(true);
+        const denied = await readPreAssignmentDenial(response);
+        if (current()) setDenial(denied);
         return;
       }
-      setAccessDenied(false);
+      setDenial(null);
       if (!response.ok) {
         const body = await response.json().catch(() => null);
         throw new Error(typeof body?.error === 'string' ? body.error : t('unassignedDevices.loadFailed'));
       }
       const body = await response.json();
+      if (!current()) return;
       const list: ParkedDeviceRow[] = Array.isArray(body?.devices) ? body.devices : [];
-      setDevices(list);
+      setLoaded({ partnerId: partner.partnerId, rows: list });
       setSelected((prev) => new Set([...prev].filter((id) => list.some((d) => d.id === id))));
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : t('unassignedDevices.loadFailed'));
+      if (current()) setLoadError(err instanceof Error ? err.message : t('unassignedDevices.loadFailed'));
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
-  }, [t]);
+  }, [partner, t]);
 
   useEffect(() => { void load(); }, [load]);
 
   const activeDevice = useMemo(() => devices.find((d) => d.id === activeId) ?? null, [devices, activeId]);
   const selectedDevices = useMemo(() => devices.filter((d) => selected.has(d.id)), [devices, selected]);
+  const batchDevices = useMemo(
+    () => (batchIds === null ? [] : devices.filter((d) => batchIds.includes(d.id))),
+    [devices, batchIds],
+  );
   const allSelected = devices.length > 0 && selected.size === Math.min(devices.length, MAX_BATCH);
 
   const atCap = selected.size >= MAX_BATCH;
@@ -107,43 +173,95 @@ function UnassignedDevicesContent() {
     return next;
   });
 
-  const openSingle = (id: string) => { setActiveId(id); writeHash(id); };
+  const openSingle = useCallback((id: string) => { setActiveId(id); writeHash(id); }, [setActiveId]);
   const closeSingle = () => { setActiveId(null); writeHash(null); };
-  const completed = () => { setSelected(new Set()); void load(); };
+  const openBatch = useCallback((ids: string[]) => setBatchIds(ids), []);
+  const completed = () => {
+    setSelected(new Set());
+    setBatchIds(null);
+    setListGeneration((n) => n + 1);
+    void load();
+  };
 
   const formatDate = (value: string | null) => (value ? new Date(value).toLocaleString() : t('unassignedDevices.never'));
 
-  if (accessDenied) {
-    return <AccessDenied testId="unassigned-devices-denied" />;
+  const changeTab = (next: string) => {
+    const chosen = next === DEPLOY_KEYS_TAB ? DEPLOY_KEYS_TAB : 'devices';
+    setTab(chosen);
+    setActiveId(null);
+    writeHash(chosen === DEPLOY_KEYS_TAB ? DEPLOY_KEYS_TAB : null);
+  };
+
+  const onDevicesTab = partner.status === 'ready' && tab !== DEPLOY_KEYS_TAB;
+
+  if (denial) {
+    return <PreAssignmentDenied denial={denial} testId="unassigned-devices-denied" />;
   }
 
   return (
     <div className="space-y-4" data-testid="unassigned-devices-page">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-foreground">{t('unassignedDevices.title')}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t('unassignedDevices.description')}</p>
-        </div>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted"
-            data-testid="parked-devices-refresh"
-          >
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            {t('unassignedDevices.refresh')}
-          </button>
-          <button
-            type="button"
-            onClick={() => setBulkOpen(true)}
-            disabled={selectedDevices.length < 2}
-            className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
-            data-testid="parked-devices-bulk-assign"
-          >
-            {t('unassignedDevices.bulkAssign', { count: selectedDevices.length })}
-          </button>
-        </div>
+      <div>
+        <h1 className="text-2xl font-semibold text-foreground">{t('unassignedDevices.title')}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">{t('unassignedDevices.description')}</p>
+      </div>
+
+      <OverflowTabs
+        tabs={[
+          { id: 'devices', label: t('unassignedDevices.tabs.devices'), icon: <MonitorSmartphone className="h-4 w-4" aria-hidden="true" /> },
+          { id: DEPLOY_KEYS_TAB, label: t('unassignedDevices.tabs.deployKeys'), icon: <KeyRound className="h-4 w-4" aria-hidden="true" /> },
+        ]}
+        activeTab={tab}
+        onTabChange={changeTab}
+        testIdPrefix={TAB_TEST_ID_PREFIX}
+      />
+
+      <div
+        role="tabpanel"
+        id={overflowPanelId(tab, TAB_TEST_ID_PREFIX)}
+        aria-labelledby={overflowTabId(tab, TAB_TEST_ID_PREFIX)}
+        className="space-y-4"
+      >
+      {partner.status === 'needsOrg' ? (
+        <OrgRequiredState description={t('unassignedDevices.partnerRequired')} />
+      ) : partner.status === 'pending' ? (
+        <p className="text-sm text-muted-foreground" data-testid="unassigned-devices-pending">{t('unassignedDevices.loading')}</p>
+      ) : tab === DEPLOY_KEYS_TAB ? <DeployKeysPanel partnerId={partnerId} /> : preview.available ? (
+      <>
+      <p className="text-xs text-muted-foreground" data-testid="parked-devices-reported-caption">
+        {t('unassignedDevices.reportedCaption')}
+      </p>
+
+      <UnassignedDevicesList
+        key={`${partnerId ?? ''}:${listGeneration}`}
+        devices={devices}
+        loading={loading}
+        loadError={loadError}
+        onRefresh={() => void load()}
+        onAssign={openSingle}
+        onAssignBatch={openBatch}
+      />
+      </>
+      ) : (
+      <>
+      <div className="flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted"
+          data-testid="parked-devices-refresh"
+        >
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          {t('unassignedDevices.refresh')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setBulkOpen(true)}
+          disabled={selectedDevices.length < 2}
+          className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+          data-testid="parked-devices-bulk-assign"
+        >
+          {t('unassignedDevices.bulkAssign', { count: selectedDevices.length })}
+        </button>
       </div>
 
       {atCap && (
@@ -230,23 +348,39 @@ function UnassignedDevicesContent() {
         </div>
       )}
 
-      {activeDevice && (
+      </>
+      )}
+
+      {/* The assign dialogs belong to the device tab, whichever list it shows. */}
+      {onDevicesTab && activeDevice && (
         <AssignParkedDeviceDialog
           open
           devices={[activeDevice]}
+          partnerId={partnerId}
           onClose={closeSingle}
           onCompleted={completed}
           offerReattach
         />
       )}
-      {bulkOpen && selectedDevices.length > 1 && (
+      {onDevicesTab && !preview.available && bulkOpen && selectedDevices.length > 1 && (
         <AssignParkedDeviceDialog
           open
           devices={selectedDevices}
+          partnerId={partnerId}
           onClose={() => setBulkOpen(false)}
           onCompleted={completed}
         />
       )}
+      {onDevicesTab && preview.available && batchDevices.length > 1 && (
+        <AssignParkedDeviceDialog
+          open
+          devices={batchDevices}
+          partnerId={partnerId}
+          onClose={() => setBatchIds(null)}
+          onCompleted={completed}
+        />
+      )}
+      </div>
     </div>
   );
 }

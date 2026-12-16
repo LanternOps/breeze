@@ -1,4 +1,4 @@
-import type { SupportUsageDto } from '@breeze/shared';
+import { customerTicketNumber, type SupportUsageDto } from '@breeze/shared';
 import {
   and,
   eq,
@@ -18,6 +18,7 @@ import { allocateBlockCoverage, isHeldByBlock } from './hourBlockWindows';
 
 type UsageRow = {
   ticketNumber: string;
+  internalNumber?: string | null;
   title: string | null;
   durationMinutes: number | null;
   /** Billed quantity after the card's minimum/rounding (#4628 §3.5); NULL on pre-feature rows. */
@@ -75,6 +76,7 @@ export async function supportUsageForOrg(args: {
       const rows = (await db
         .select({
           ticketNumber: tickets.ticketNumber,
+          internalNumber: tickets.internalNumber,
           title: sql<string | null>`
             CASE
               WHEN ${tickets.submittedBy} = ${args.portalUserId}
@@ -135,8 +137,11 @@ export async function supportUsageForOrg(args: {
     // per-ticket accumulators for them use it, so a customer's hours match
     // their invoice.
     const billedQuantity = row.billableMinutes ?? minutes;
-    const ticket = ticketsByNumber.get(row.ticketNumber) ?? {
-      ticketNumber: row.ticketNumber,
+    // #12865: the number customers see everywhere else in the portal. Unique
+    // within one org (T-numbers are unique per partner), so it keys the rows.
+    const number = customerTicketNumber(row);
+    const ticket = ticketsByNumber.get(number) ?? {
+      ticketNumber: number,
       title: row.title,
       billedMinutes: 0,
       toBeBilledMinutes: 0,
@@ -181,7 +186,7 @@ export async function supportUsageForOrg(args: {
       ticket.toBeBilledMinutes += billedQuantity;
     }
 
-    ticketsByNumber.set(row.ticketNumber, ticket);
+    ticketsByNumber.set(number, ticket);
   }
 
   let coveredByBlock = 0;

@@ -1,6 +1,6 @@
 import { createHmac } from 'crypto';
 import { DelayedError, type Job, Worker } from 'bullmq';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { parseQueueJobData } from '../services/bullmqValidation';
 import { webhookAttemptJobDataSchema, type WebhookAttemptJobData } from '../jobs/queueSchemas';
@@ -15,16 +15,26 @@ import { formatHttpFailure, readResponseTextPrefix, RESPONSE_PREFIX_MAX_BYTES } 
 import { collectChannelSecretStrings } from '../services/notificationChannelSecrets';
 import { captureException } from '../services/sentry';
 import * as dbModule from '../db';
-import { organizations, webhooks as webhooksTable, webhookDeliveryStatusEnum } from '../db/schema';
+import { organizations, webhookDeliveries, webhooks as webhooksTable, webhookDeliveryStatusEnum } from '../db/schema';
+import { webhookEditedSinceRecorded } from '../services/webhookDeliveryEditedSince';
 import { partnerFanoutOrgCondition } from '../services/partnerFanoutOrgs';
 import { toWebhookConfig } from '../services/webhookConfig';
 import { scrubUrlsInText } from '../utils/endpointDisplay';
+import { outboundFailureMessage } from '../services/outboundFailureMessage';
 import { isSelfDeliveryOfHealthEvent } from '../services/connectionHealth/eventPayload';
 import { buildWebhookEnvelope } from '../services/webhookPayload/envelope';
 import { isAlertV2EventType } from '../services/webhookPayload/alertV2';
 import { buildAlertWebhookProjections } from '../services/webhookPayload/alertEnrichment';
 
 const { db } = dbModule;
+
+function urlHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).host;
+  } catch {
+    return '(unparsable URL)';
+  }
+}
 
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
   const withSystem = dbModule.withSystemDbAccessContext;
@@ -57,7 +67,13 @@ export interface WebhookDeliveryJob {
   orgId: string | null;
   id: string;
   webhookId: string;
-  generation: number;
+  /**
+   * The approval generation recorded on the delivery row. Null only for a row
+   * recorded before deliveries carried one: it is sent only while the webhook
+   * has not changed since the row was recorded (the upgrade backfill's and the
+   * legacy cutover's test); otherwise it is superseded.
+   */
+  generation: number | null;
   payloadVersion: 1 | 2;
   replayOf?: string | null;
   attempts: number;
@@ -143,6 +159,22 @@ const SUPERSEDED_MESSAGES: Record<WebhookDeliverySupersededReason, string> = {
   org_inactive: 'superseded_by_edit: organization is not active for partner-wide delivery',
 };
 
+/**
+ * A row recorded without a generation names no configuration of its own, so it
+ * may go only to the webhook as it was when the row was recorded. True when the
+ * webhook changed after that, or when the row cannot be read.
+ */
+async function webhookChangedSinceUnpinnedRow(job: WebhookDeliveryJob): Promise<boolean> {
+  const [recorded] = await runWithSystemDbAccess(() =>
+    db.select({ editedSinceRecorded: webhookEditedSinceRecorded })
+      .from(webhookDeliveries)
+      .innerJoin(webhooksTable, eq(webhooksTable.id, webhookDeliveries.webhookId))
+      .where(and(eq(webhookDeliveries.id, job.id), eq(webhookDeliveries.webhookId, job.webhookId)))
+      .limit(1)
+  );
+  return !recorded || recorded.editedSinceRecorded !== false;
+}
+
 /** Reload and decrypt at send time so queued jobs never store credentials. */
 async function resolveDeliveryWebhookConfig(job: WebhookDeliveryJob): Promise<ResolveDeliveryWebhookConfigOutcome> {
   const [row] = await runWithSystemDbAccess(() =>
@@ -155,7 +187,10 @@ async function resolveDeliveryWebhookConfig(job: WebhookDeliveryJob): Promise<Re
   if (row.status !== 'active') {
     return { status: 'superseded' };
   }
-  if (row.approvalGeneration !== job.generation) {
+  if (job.generation !== null && row.approvalGeneration !== job.generation) {
+    return { status: 'superseded' };
+  }
+  if (job.generation === null && await webhookChangedSinceUnpinnedRow(job)) {
     return { status: 'superseded' };
   }
 
@@ -326,7 +361,16 @@ async function deliverWebhook(job: WebhookDeliveryJob): Promise<WebhookDeliveryR
       if (err.name === 'AbortError') {
         errorMessage = `Timeout after ${WEBHOOK_TIMEOUT_MS}ms`;
       } else {
-        errorMessage = err.message;
+        // The configured host, like the other outbound callers: the error
+        // itself names only the resolved address. Host only — the URL can
+        // carry credentials in its userinfo, path or query.
+        console.warn('[webhookDelivery] transport failure', {
+          deliveryId,
+          webhookId: webhook.id,
+          host: urlHost(webhook.url),
+          error: err
+        });
+        errorMessage = outboundFailureMessage(err);
       }
     } else {
       errorMessage = 'Unknown error';
@@ -398,7 +442,9 @@ export async function processWebhookAttemptJob(job: Job<WebhookAttemptJobData>, 
   }
 
   const row = outcome.delivery;
-  const generation = row.webhookGeneration ?? jobGeneration;
+  // The stored row decides which webhook configuration this delivery may use;
+  // the queued job's generation is never trusted for that.
+  const generation = row.webhookGeneration;
   let result: WebhookDeliveryResult;
   try {
     result = await deliverWebhook({
@@ -453,7 +499,8 @@ export async function processWebhookAttemptJob(job: Job<WebhookAttemptJobData>, 
   }
   if (nextAttemptAt && recorded) {
     try {
-      await enqueueWebhookAttempt({ deliveryId, webhookId, generation, attemptsMade: result.attempts }, nextAttemptAt);
+      // The job's generation is informational; the next attempt reads the row again.
+      await enqueueWebhookAttempt({ deliveryId, webhookId, generation: generation ?? jobGeneration, attemptsMade: result.attempts }, nextAttemptAt);
     } catch (err) {
       // Postgres retains the schedule; recovery replaces a missing wake-up.
       captureException(err instanceof Error ? err : new Error(String(err)));

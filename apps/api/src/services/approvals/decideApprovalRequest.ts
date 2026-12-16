@@ -1,4 +1,4 @@
-import { and, eq, exists, gt, inArray, ne, sql } from 'drizzle-orm';
+import { and, eq, exists, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { hasSatisfiedMfa, isInteractiveUserSession, type AuthContext } from '../../middleware/auth';
@@ -21,6 +21,7 @@ import {
   ReauthRequiredError,
   type AssuranceDecision,
 } from '../authenticatorAssurance';
+import { stepUpRequiredBody } from '../stepUpRequiredBody';
 import {
   isApprovalDecideGrantEligible,
   mintApprovalDecideGrant,
@@ -74,7 +75,13 @@ import { enqueuePamRequestNotify } from '../pamRequestNotify';
 import { resolvePamTechnicianName } from '../pamTechnicianName';
 import { publishIntentTerminalOutbox } from '../aiOperator/taskOutbox';
 import { loadFlowIntentPeople } from '../flows/intentRun';
-import { PERMISSION_GRANTS, requiredAssurance, type RiskTier, type ApprovalProof } from '@breeze/shared';
+import {
+  APPROVAL_TARGET_REMOVED_REASON,
+  PERMISSION_GRANTS,
+  requiredAssurance,
+  type RiskTier,
+  type ApprovalProof,
+} from '@breeze/shared';
 import { scriptProposals } from '../../db/schema/scriptProposals';
 import { loadProposalRow } from '../scriptProposals/queries';
 import { resolveStrictAcknowledgement } from './strictAcknowledgement';
@@ -578,6 +585,38 @@ export type DecideApprovalResult = { httpStatus: number; body: Record<string, un
 
 type ApprovalRequestRow = typeof approvalRequests.$inferSelect;
 
+/** The answer for a row whose window ended: 410 Expired. */
+function expiredRefusal(): DecideApprovalResult {
+  return { httpStatus: 410, body: { error: 'Expired', finalStatus: 'expired' } };
+}
+
+/**
+ * The answer for a row closed because its target (PAM elevation, diagnostic
+ * grant or AI tool execution) was removed: the same 410 Expired, naming the
+ * reason so a client can say why. The assertion-challenge route gives the
+ * same answer for such a row (#13572), so an approve that starts with a
+ * verification ceremony says why too.
+ */
+export function targetRemovedRefusal(): DecideApprovalResult {
+  return {
+    httpStatus: 410,
+    body: { error: 'Expired', finalStatus: 'expired', reason: APPROVAL_TARGET_REMOVED_REASON },
+  };
+}
+
+/**
+ * Whether a closed row is an expired row whose target was removed
+ * (`target_removed_at` set). Usually the removal ended its window and the
+ * reaper then set it to 'expired'; its 409 names the reason, so a client says
+ * why whether or not the reaper has run yet. The marker does not record which
+ * came first, so a row that expired normally and lost its target later also
+ * names it. A decided row whose target was removed later was decided, so it
+ * names none.
+ */
+function expiredByTargetRemoval(row: Pick<ApprovalRequestRow, 'status' | 'targetRemovedAt'>): boolean {
+  return row.status === 'expired' && !!row.targetRemovedAt;
+}
+
 /**
  * The first checks of every decide. They read only the caller's own approval
  * row: the caller is a person in an interactive session, and the row is the
@@ -615,13 +654,20 @@ export async function loadDecidableApprovalRow(
     return {
       refusal: {
         httpStatus: 409,
-        body: { error: `Already ${existing.status}`, finalStatus: existing.status },
+        body: {
+          error: `Already ${existing.status}`,
+          finalStatus: existing.status,
+          ...(expiredByTargetRemoval(existing) ? { reason: APPROVAL_TARGET_REMOVED_REASON } : {}),
+        },
       },
     };
   }
-  if (existing.expiresAt <= new Date()) {
-    return { refusal: { httpStatus: 410, body: { error: 'Expired', finalStatus: 'expired' } } };
-  }
+  // A row whose target was removed had its window ended in the same
+  // statement (approval_requests_close_on_target_removal), so this is the
+  // expiry refusal, naming why; checked on the marker first, so the answer
+  // does not depend on this server's clock agreeing with the database's.
+  if (existing.targetRemovedAt) return { refusal: targetRemovedRefusal() };
+  if (existing.expiresAt <= new Date()) return { refusal: expiredRefusal() };
   return { row: existing };
 }
 
@@ -671,7 +717,7 @@ export async function decideApprovalRequest(
   // below (which only re-check on 'approved', because a deny there is
   // harmless), denying a PAM elevation is itself a PAM decision and requires
   // the same authority as approving one. Resolved the same way
-  // `routes/approvals.ts`'s `makeOrgDecideAuthorizer` does: a bare
+  // `makeOrgDecideAuthorizer` (`services/approvals/liveAuthorization.ts`) does: a bare
   // `withSystemDbAccessContext` from inside the ambient request context is a
   // no-op passthrough (db/index.ts), so `runOutsideDbContext` is required to
   // actually elevate.
@@ -680,8 +726,8 @@ export async function decideApprovalRequest(
   // for every linked row: from the elevation, the diagnostic grant or the
   // intent in the branches below, and from the AI session for a row linked to
   // an AI tool execution. A row with no link leaves it null: a dev seed or a
-  // test approval, which no org owns, or a row whose target was deleted
-  // (deleting it clears the link, and approving such a row acts on nothing).
+  // test approval, which no org owns. A row whose target was deleted never
+  // gets here (`loadDecidableApprovalRow` refuses it as expired).
   let rowOrgId: string | null = null;
 
   if (existing.elevationRequestId && !existing.intentId) {
@@ -701,9 +747,9 @@ export async function decideApprovalRequest(
       }),
     );
     if (!elevationTarget) {
-      // Should be unreachable (ON DELETE SET NULL leaves elevationRequestId
-      // null rather than dangling), but fail closed rather than proceed blind.
-      return { httpStatus: 404, body: { error: 'elevation_not_found' } };
+      // The elevation was deleted after the row was read: the removal closed
+      // the row, so this is the expiry refusal.
+      return targetRemovedRefusal();
     }
     const elevationOrgId = elevationTarget.orgId;
     rowOrgId = elevationOrgId;
@@ -785,7 +831,8 @@ export async function decideApprovalRequest(
         return row ?? null;
       }),
     );
-    if (!target) return { httpStatus: 404, body: { error: 'diagnostic_access_grant_not_found' } };
+    // Deleted after the row was read: the removal closed the row.
+    if (!target) return targetRemovedRefusal();
     diagnosticTarget = { orgId: target.orgId, deviceId: target.deviceId };
     rowOrgId = target.orgId;
     if (target.deviceOrgId !== target.orgId) {
@@ -856,7 +903,8 @@ export async function decideApprovalRequest(
         return row ?? null;
       }),
     );
-    if (!executionOrg) return { httpStatus: 404, body: { error: 'execution_not_found' } };
+    // Deleted after the row was read: the removal closed the row.
+    if (!executionOrg) return targetRemovedRefusal();
     rowOrgId = executionOrg.orgId;
   }
 
@@ -1257,10 +1305,10 @@ export async function decideApprovalRequest(
         // WebAuthn challenge. Gated to `approved` only — a deny stays available
         // in every case, since denying only cancels the action.
         if (linkedIntent.requestedByUserId === userId) {
-          // A PAM elevation intent can never be
+          // A PAM elevation intent or a Wisp-lane promotion can never be
           // self-approved, even by a genuine sole operator. The fan-out never
           // creates the requester-owned row for these; this refuses anyway.
-          if (isSoleOperatorSelfApprovalForbidden(linkedIntent.actionName)) {
+          if (isSoleOperatorSelfApprovalForbidden(linkedIntent.actionName, linkedIntent.arguments)) {
             recordActionIntentEvent({
               orgId: linkedIntent.orgId,
               intentId: linkedIntent.id,
@@ -1528,7 +1576,7 @@ export async function decideApprovalRequest(
       });
     } catch (err) {
       if (err instanceof StepUpRequiredError) {
-        return { httpStatus: 403, body: { error: 'step_up_required', requiredLevel: err.requiredLevel } };
+        return { httpStatus: 403, body: stepUpRequiredBody(err) };
       }
       if (err instanceof ReauthRequiredError) {
         // Critical (L4) approve with a valid signature but no fresh re-auth — tell
@@ -1671,7 +1719,7 @@ export async function decideApprovalRequest(
   // Push dispatch and any other network I/O stay OUTSIDE this transaction
   // (#1105 — never hold a txn across network I/O); there is none in this path.
   type DecideWriteResult =
-    | { lostRace: true }
+    | { lostRace: true; targetRemoved?: boolean; expiredByTargetRemoval?: boolean }
     | {
         lostRace: false;
         updated: typeof approvalRequests.$inferSelect;
@@ -1740,8 +1788,13 @@ export async function decideApprovalRequest(
                   eq(approvalRequests.id, id),
                   eq(approvalRequests.userId, userId),
                   eq(approvalRequests.status, 'pending'),
+                  // A row closed by its elevation's removal is left to the
+                  // expiry reaper, which records why it expired.
+                  isNull(approvalRequests.targetRemovedAt),
                 ));
-              return { lostRace: true };
+              // No elevation under the lock: it was deleted, which closed
+              // this row, so nobody decided it.
+              return { lostRace: true, targetRemoved: !elevation };
             }
           }
 
@@ -1778,6 +1831,8 @@ export async function decideApprovalRequest(
                 eq(approvalRequests.userId, userId),
                 eq(approvalRequests.status, 'pending'),
                 gt(approvalRequests.expiresAt, new Date()),
+                // A target removed after the pre-fetch: the row is closed.
+                isNull(approvalRequests.targetRemovedAt),
               )
             )
             .returning();
@@ -1785,8 +1840,21 @@ export async function decideApprovalRequest(
           if (casRows.length === 0) {
             // Lost a concurrent decide/expiry race between the pre-fetch and
             // the CAS. Not a failure — the transaction still commits (nothing
-            // was written), and the caller gets a plain 409 below.
-            return { lostRace: true };
+            // was written), and the caller gets a plain 409 below — unless the
+            // row's target was removed in between and the row is still
+            // pending: nobody decided it, so the caller gets the pre-check's
+            // answer instead. A row already closed (decided, or set to expired
+            // by the reaper) gets the 409, as the pre-check would give it.
+            const [current] = await tx
+              .select({ status: approvalRequests.status, targetRemovedAt: approvalRequests.targetRemovedAt })
+              .from(approvalRequests)
+              .where(and(eq(approvalRequests.id, id), eq(approvalRequests.userId, userId)));
+            const closedByRemoval = !!current?.targetRemovedAt && current.status === 'pending';
+            return {
+              lostRace: true,
+              targetRemoved: closedByRemoval,
+              expiredByTargetRemoval: !!current && expiredByTargetRemoval(current),
+            };
           }
           let updated = casRows[0]!;
 
@@ -2103,7 +2171,18 @@ export async function decideApprovalRequest(
   }
 
   if (writeResult.lostRace) {
-    return { httpStatus: 409, body: { error: 'Already decided', finalStatus: 'expired' } };
+    // The target was removed while this decide ran: the removal closed the
+    // row and nobody decided it, so answer as the pre-check would.
+    if (writeResult.targetRemoved) return targetRemovedRefusal();
+    // The reaper closed the row after its target was removed: still name why.
+    return {
+      httpStatus: 409,
+      body: {
+        error: 'Already decided',
+        finalStatus: 'expired',
+        ...(writeResult.expiredByTargetRemoval ? { reason: APPROVAL_TARGET_REMOVED_REASON } : {}),
+      },
+    };
   }
 
   const { updated, wonIntent, enforcementStatus, refusalReason } = writeResult;

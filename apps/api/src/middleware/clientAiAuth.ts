@@ -1,6 +1,8 @@
 import type { Context, Next } from 'hono';
 import { and, eq } from 'drizzle-orm';
-import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../db';
+import { db, withDbAccessContext, withRequestDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../db';
+import { runWithRequestStatementBudget } from '../db/requestStatementBudget';
+import { getDbRequestStatementTimeoutMs } from '../db/requestStatementTimeout';
 import { isSelfManagedDbContextRoute } from './selfManagedDbContextRoutes';
 import { portalUsers, organizations, partners } from '../db/schema';
 import { getRedis } from '../services/redis';
@@ -12,6 +14,7 @@ import {
   CLIENT_AI_SESSION_TTL_SECONDS,
   type ClientAiSessionPayload,
 } from '../routes/clientAi/schemas';
+import { withPoolLane } from './poolLane';
 
 /**
  * Auth middleware for the /client-ai surface (Excel add-in end-users).
@@ -28,6 +31,10 @@ import {
  * transaction is never held across slow I/O (#1105).
  */
 export async function clientAiAuthMiddleware(c: Context, next: Next) {
+  return withPoolLane(c, 'interactive', () => clientAiAuthMiddlewareOnPoolLane(c, next));
+}
+
+async function clientAiAuthMiddlewareOnPoolLane(c: Context, next: Next) {
   const authHeader = c.req.header('Authorization');
   let token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
   if (!token && c.req.method === 'GET') {
@@ -152,11 +159,16 @@ export async function clientAiAuthMiddleware(c: Context, next: Next) {
   // #3127 — the chat message-send route owns its DB context (it waits on a
   // blocked turn between two short ones; see selfManagedDbContextRoutes.ts), so
   // it must not inherit a request transaction held across that wait.
-  if (isSelfManagedDbContextRoute(c.req.method, c.req.path)) {
-    return next();
-  }
+  // The default per-statement limit applies on both branches: the
+  // request-long transaction below, and every context the self-managed route
+  // opens for itself (requestStatementBudget.ts).
+  return runWithRequestStatementBudget(getDbRequestStatementTimeoutMs(), () => {
+    if (isSelfManagedDbContextRoute(c.req.method, c.req.path)) {
+      return next();
+    }
 
-  return withDbAccessContext(clientAiDbAccessContext(user.orgId), () => next());
+    return withRequestDbAccessContext(clientAiDbAccessContext(user.orgId), () => next());
+  });
 }
 
 /**

@@ -107,13 +107,27 @@ describe('resolveEmailRequester', () => {
     expect(calls[1]!.kind).toBe('select');
   });
 
+  it('a contact created by inbound email is stamped email', async () => {
+    selectRowsMock.mockReturnValue([]);
+    createContactMock.mockResolvedValue({ id: 'ct-new' });
+
+    await resolveEmailRequester(ORG, 'stamp@acme.test', 'Stamp Person');
+
+    expect(createContactMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ createdVia: 'email' }),
+      expect.anything(),
+    );
+  });
+
   it('creates a contact (and no portal_users row) when the sender is unknown', async () => {
     selectRowsMock.mockReturnValue([]);
     createContactMock.mockResolvedValue({ id: 'ct-new' });
 
     const result = await resolveEmailRequester(ORG, 'NEW@acme.test', 'New Person');
 
-    expect(result).toEqual({ kind: 'contact', contactId: 'ct-new' });
+    // W03: a contact this message created is never requester-trusted.
+    expect(result).toEqual({ kind: 'contact', contactId: 'ct-new', created: true, trustedOrigin: false });
     expect(createContactMock).toHaveBeenCalledTimes(1);
     const [, input, actor] = createContactMock.mock.calls[0]!;
     expect(input).toMatchObject({ orgId: ORG, email: 'new@acme.test', name: 'New Person', roles: [] });
@@ -144,10 +158,28 @@ describe('resolveEmailRequester', () => {
 
     const result = await resolveEmailRequester(ORG, 'jane@acme.test', 'Jane');
 
-    expect(result).toEqual({ kind: 'contact', contactId: 'ct-1' });
+    expect(result).toMatchObject({ kind: 'contact', contactId: 'ct-1', created: false });
     const locking = calls.filter((c) => c.forShare === 'key share');
     expect(locking).toHaveLength(1);
     expect(locking[0]!.params).toEqual(expect.arrayContaining(['ct-1']));
+  });
+
+  it.each([
+    ['a staff row', { createdVia: 'staff', requesterConfirmedBy: null }, true],
+    ['an unconfirmed email row', { createdVia: 'email', requesterConfirmedBy: null }, false],
+    ['an unconfirmed unknown row', { createdVia: 'unknown', requesterConfirmedBy: null }, false],
+    ['a confirmed email row', { createdVia: 'email', requesterConfirmedBy: '22222222-2222-4222-8222-222222222222' }, true],
+  ])('W03: a single match on %s reports trustedOrigin=%s, read from the matched row in its org', async (_n, origin, trusted) => {
+    selectRowsMock
+      .mockReturnValueOnce([{ id: 'ct-1' }]) // probe
+      .mockReturnValueOnce([{ id: 'ct-1' }]) // FOR KEY SHARE pin
+      .mockReturnValueOnce([origin]); // origin read
+    const result = await resolveEmailRequester(ORG, 'jane@acme.test', 'Jane');
+    expect(result).toEqual({ kind: 'contact', contactId: 'ct-1', created: false, trustedOrigin: trusted });
+    const originRead = calls.filter((c) => c.kind === 'select').at(-1)!;
+    expect(originRead.sql).toMatch(/"contacts"\."org_id" = \$\d/);
+    expect(originRead.params).toEqual(expect.arrayContaining(['ct-1', ORG]));
+    expect(createContactMock).not.toHaveBeenCalled();
   });
 
   it("returns none/'shared-mailbox' for a shared mailbox and creates nothing", async () => {

@@ -24,6 +24,14 @@ vi.mock('../services/pamActuationResult', async (importOriginal) => {
   return { ...original, recordPamActuationResult: recordPamActuationResultMock };
 });
 
+const { requestStatusTransitionReevaluationMock } = vi.hoisted(() => ({
+  requestStatusTransitionReevaluationMock: vi.fn(),
+}));
+vi.mock('../jobs/deviceGroupJobs', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../jobs/deviceGroupJobs')>();
+  return { ...original, requestStatusTransitionReevaluation: requestStatusTransitionReevaluationMock };
+});
+
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   db: {
@@ -65,6 +73,7 @@ const { transitionDeviceOfflineMock } = vi.hoisted(() => ({
 }));
 vi.mock('../jobs/offlineDetector', () => ({
   transitionDeviceOffline: transitionDeviceOfflineMock,
+  deviceRowVersion: () => 'row-version',
 }));
 
 const { beginOfflineTransitionMock, releaseOfflineWriteMock } = vi.hoisted(() => {
@@ -93,7 +102,7 @@ vi.mock('../services/desktopUserEnd', () => ({
 }));
 
 vi.mock('../db/schema', () => ({
-  snmpDevices: { id: 'snmpDevices.id', orgId: 'snmpDevices.orgId' },
+  snmpDevices: { id: 'snmpDevices.id', orgId: 'snmpDevices.orgId', pendingPollId: 'snmpDevices.pendingPollId' },
   // #4673 W02 — validateAgentToken innerJoins organizations to resolve the
   // owning MSP's partnerId; the query is fully mocked at each call site, but
   // the module still evaluates `organizations.partnerId` when building the
@@ -264,6 +273,12 @@ vi.mock('./tunnelWs', () => ({
   registerTunnelOwnership: vi.fn(),
 }));
 
+vi.mock('./tunnelRelayState', () => ({
+  releaseTunnelRelayState: vi.fn(() => true),
+  noteTunnelAgentDisconnected: vi.fn(),
+  noteTunnelAgentReconnected: vi.fn(),
+}));
+
 vi.mock('../jobs/discoveryWorker', () => ({
   enqueueDiscoveryResults: vi.fn()
 }));
@@ -301,15 +316,32 @@ vi.mock('../services/partnerTrust', () => ({
   partnerIdForDevice: vi.fn(async () => 'p1'),
 }));
 
-// Wave 3.5b (#4084): presence lifecycle wiring. Defaults are chosen so every
-// OTHER describe block in this file — which never asserts on presence — sees
-// harmless, non-throwing behaviour: refresh "succeeds" so the self-heal branch
-// never fires unless a test explicitly arms it otherwise.
-vi.mock('../services/agentPresence', () => ({
-  setAgentPresence: vi.fn(async () => {}),
-  refreshAgentPresence: vi.fn(async () => true),
-  clearAgentPresence: vi.fn(async () => true),
-  clearAgentPresenceUnfenced: vi.fn(async () => {}),
+// Wave 3.5b (#4084) / #13656 W2a: the two Redis calls of the presence
+// lifecycle; services/agentSocketPresence.ts itself runs for real. Defaults are
+// chosen so every OTHER describe block in this file, which never asserts on
+// presence, sees harmless behaviour: a socket's first write creates its lease,
+// later ones refresh it, and a release succeeds (so the close and error
+// handlers still write the device offline).
+const { presenceRenewMock, presenceReleaseMock, presenceEpochMock } = vi.hoisted(() => {
+  type Socket = { connectionToken: string; acceptedAt: number; epoch: number | null };
+  type Write = { result: 'created' | 'refreshed'; since: number } | { result: 'superseded' | 'error' };
+  const since = new Map<string, number>();
+  return {
+    presenceRenewMock: vi.fn(async (_agentId: string, _instanceId: string, socket: Socket): Promise<Write> => {
+      const known = since.get(socket.connectionToken);
+      if (known !== undefined) return { result: 'refreshed', since: known };
+      since.set(socket.connectionToken, since.size + 1);
+      return { result: 'created', since: since.size };
+    }),
+    presenceReleaseMock: vi.fn(async (_agentId: string, _socket: Socket): Promise<string> => 'released'),
+    presenceEpochMock: vi.fn(async (_socket: Socket): Promise<void> => undefined),
+  };
+});
+vi.mock('../services/agentPresence', async (importOriginal) => ({
+  acceptAgentSocket: (await importOriginal<typeof import('../services/agentPresence')>()).acceptAgentSocket,
+  fixAgentPresenceEpoch: presenceEpochMock,
+  writeAgentPresenceFenced: presenceRenewMock,
+  releaseAgentPresence: presenceReleaseMock,
   readAgentPresence: vi.fn(async () => null),
 }));
 
@@ -389,9 +421,16 @@ vi.mock('../services/auditEvents', () => ({
   requestLikeFromSnapshot: vi.fn(() => ({ req: { header: () => undefined } })),
 }));
 
-vi.mock('../services/tenantStatus', () => ({
-  getAgentTenantState: vi.fn(async () => 'active'),
-}));
+vi.mock('../services/tenantStatus', async () => {
+  // The tenant rule itself is pure: the real functions, as plain functions so
+  // vi.resetAllMocks() in a describe's beforeEach cannot blank them.
+  const actual = await vi.importActual<typeof import('../services/tenantStatus')>('../services/tenantStatus');
+  return {
+    getAgentTenantState: vi.fn(async () => 'active'),
+    agentTenantStateFromRow: actual.agentTenantStateFromRow,
+    isTenantStateActive: actual.isTenantStateActive,
+  };
+});
 
 vi.mock('../services/commandDispatch', () => ({
   claimPendingCommandForDelivery: vi.fn(),
@@ -465,15 +504,20 @@ vi.mock('../services/sentry', async (importOriginal) => {
 });
 
 import { db, runOutsideDbContext, withSystemDbAccessContext, withDbAccessContext } from '../db';
+import { getPoolLaneStore, type PoolLaneStore } from '../db/poolLane';
 import { devices, deviceCommands, discoveryJobs, scriptExecutions, supportSessions } from '../db/schema';
 import { captureException, captureMessage } from '../services/sentry';
 import { dispatchBackupCatchUpJobs } from '../jobs/backupCatchUp';
 import {
   createAgentWsHandlers,
   createAgentWsRoutes,
+  getAgentPresenceEpoch,
+  AGENT_LEASE_SUPERSEDED_CLOSE_CODE,
+  AGENT_LEASE_SUPERSEDED_CLOSE_REASON,
   validateAgentToken,
   disconnectAgent,
   disconnectAgentConnection,
+  disconnectAgentCredentialGeneration,
   isAgentConnected,
   sendCommandToAgent,
   handleTrustChanged,
@@ -492,6 +536,9 @@ import {
   AGENT_CREDENTIAL_SUBSCRIBE_TIMEOUT_MS,
   AGENT_IDENTITY_CHANGED_CLOSE_CODE,
   AGENT_IDENTITY_CHANGED_CLOSE_REASON,
+  MISSING_BEARER_WARN_MAX_TRACKED,
+  __missingBearerWarnStateSizeForTests,
+  __resetMissingBearerWarnStateForTests,
 } from './agentWs';
 import { metricsRegistry } from '../services/metricsRegistry';
 import { sendCommandToAgentAwaitResult } from '../services/agentCommandAwait';
@@ -504,6 +551,7 @@ import {
 } from '../services/softwareDeploymentResult';
 import { getRedis, isRedisAvailable } from '../services/redis';
 import { orphanedResultExpectationKey } from '../services/orphanedResultExpectations';
+import { openServerSealedGrant } from '../services/serverSealedGrant';
 import { MAX_AGENT_COMMAND_ID_LENGTH } from './agents/schemas';
 import { BACKUP_SNAPSHOT_ID_MAX_LENGTH } from '../db/schema/backupConstants';
 import { partnerTrustMode } from '../config/partnerTrustMode';
@@ -512,12 +560,8 @@ import {
   loadTrustState,
   partnerIdForDevice,
 } from '../services/partnerTrust';
-import {
-  clearAgentPresence,
-  clearAgentPresenceUnfenced,
-  refreshAgentPresence,
-  setAgentPresence,
-} from '../services/agentPresence';
+import { acceptAgentSocket } from '../services/agentPresence';
+import { AGENT_PRESENCE_LEASE_WAIT_MS } from '../services/agentSocketPresence';
 import { INSTANCE_ID } from '../services/instanceIdentity';
 import { checkAgentCertificateBinding } from '../services/agentCertificateBinding';
 import { claimPendingCommandsForDevice } from '../services/commandDispatch';
@@ -539,6 +583,11 @@ import {
 import { consumeWsTicket } from '../services/remoteSessionAuth';
 import { createAuditLogAsync } from '../services/auditService';
 import { registerTunnelOwnership } from './tunnelWs';
+import {
+  noteTunnelAgentDisconnected,
+  noteTunnelAgentReconnected,
+  releaseTunnelRelayState,
+} from './tunnelRelayState';
 import { handleDesktopFrame, settleDesktopStreamStart, closeDesktopRelayForStop, isDesktopSessionOwnedByAgent } from './desktopWs';
 import { processBackupVerificationResult } from './backup/verificationService';
 import { updateRestoreJobFromResult } from '../services/restoreResultPersistence';
@@ -557,12 +606,25 @@ import { enqueueBackupResults } from '../jobs/backupEnqueue';
 import { encryptSensitivePayloadFields } from '../services/sensitiveCommandPayload';
 import { resetAgentUpdateStatusCoalescerForTests } from '../services/agentUpdateStatusCoalescer';
 
-function wsMock() {
+// `readyState` as the ws library reports it: 1 OPEN, 2 CLOSING, 3 CLOSED.
+function wsMock(readyState = 1) {
   return {
+    readyState,
     send: vi.fn(),
     close: vi.fn()
   };
 }
+
+async function counterValue(name: string, label: string, value: string): Promise<number> {
+  const metric = metricsRegistry.getSingleMetric(name) as unknown as
+    | { get: () => Promise<{ values: Array<{ labels: Record<string, string | number>; value: number }> }> }
+    | undefined;
+  if (!metric) return 0;
+  const { values } = await metric.get();
+  return values.find((v) => v.labels[label] === value)?.value ?? 0;
+}
+const supersededCloses = () => counterValue('breeze_agent_ws_closed_total', 'reason', 'superseded');
+const onlineWriteFailures = (write: string) => counterValue('breeze_agent_ws_online_write_failures_total', 'write', write);
 
 /**
  * Establish an agent socket the way the real upgrade path does, then wipe the
@@ -743,6 +805,24 @@ describe('partner-trust WebSocket fast path', () => {
     expect(fakeWs.send).not.toHaveBeenCalled();
   });
 
+  // The ws library discards a write to a closing socket without an error, so a
+  // send there would be reported as delivered with nothing written (a 4042
+  // superseded close, a credential close, a pong timeout: each leaves the
+  // socket mapped until its onClose).
+  it.each([['closing', 2], ['closed', 3]] as const)('a %s socket (readyState %s) is not sent to: offline, nothing written', async (_state, readyState) => {
+    const agentId = `not-open-agent-${readyState}`;
+    const fakeWs = wsMock(readyState);
+    registerConnection(agentId, fakeWs, { partnerId: 'p1', trustState: 'trusted' });
+
+    expect(sendCommandToAgent(agentId, { id: 'c1', type: 'script', payload: {} })).toBe(false);
+    await expect(
+      dispatchCommandToAgent(agentId, { id: 'c2', type: 'snmp_poll', payload: {} }),
+    ).resolves.toEqual({ status: 'offline' });
+    expect(fakeWs.send).not.toHaveBeenCalled();
+    // Left to its own onClose, as every close path leaves it.
+    expect(isAgentConnected(agentId)).toBe(true);
+  });
+
   it('a partner-trust:changed message updates every cached connection for that partner', async () => {
     const firstWs = wsMock();
     const secondWs = wsMock();
@@ -793,6 +873,7 @@ describe('agent credential revocation cluster signal', () => {
       pendingTokenHash: null,
       pendingWatchdogTokenHash: null,
       pendingTokenExpiresAt: null,
+      ...ACTIVE_TENANT_COLUMNS,
     };
     vi.mocked(db.select).mockReturnValue(selectAgentDevice([authorizedRow]) as any);
     vi.mocked(db.update).mockReturnValue(updateResult() as any);
@@ -817,10 +898,7 @@ describe('agent credential revocation cluster signal', () => {
     expect(firstSubscriber.disconnect).toHaveBeenCalledTimes(1);
     expect(db.select).toHaveBeenCalled();
     expect(firstWs.close).not.toHaveBeenCalledWith(4001, expect.any(String));
-    expect(setAgentPresence).toHaveBeenCalledWith(
-      'agent-subscribe-timeout',
-      expect.objectContaining({ instanceId: INSTANCE_ID }),
-    );
+    expect(presenceRenewMock).toHaveBeenCalledWith('agent-subscribe-timeout', INSTANCE_ID, expect.anything());
 
     // Timeout reset the shared startup promise, so the next connection gets a
     // fresh duplicate. A prompt subscription rejection is also disposed and
@@ -871,6 +949,7 @@ describe('agent credential revocation cluster signal', () => {
       pendingTokenHash: null,
       pendingWatchdogTokenHash: null,
       pendingTokenExpiresAt: null,
+      ...ACTIVE_TENANT_COLUMNS,
     }]);
 
     expect(handleAgentCredentialRevocation({
@@ -922,6 +1001,7 @@ describe('agent credential revocation cluster signal', () => {
         previousTokenHash: null, previousTokenExpiresAt: null, watchdogTokenHash: null,
         previousWatchdogTokenHash: null, previousWatchdogTokenExpiresAt: null,
         pendingTokenHash: null, pendingWatchdogTokenHash: null, pendingTokenExpiresAt: null,
+        ...ACTIVE_TENANT_COLUMNS,
       }]);
       return ws;
     };
@@ -968,6 +1048,7 @@ describe('agent credential revocation cluster signal', () => {
       previousTokenHash: null, previousTokenExpiresAt: null, watchdogTokenHash: null,
       previousWatchdogTokenHash: null, previousWatchdogTokenExpiresAt: null,
       pendingTokenHash: null, pendingWatchdogTokenHash: null, pendingTokenExpiresAt: null,
+      ...ACTIVE_TENANT_COLUMNS,
     }]);
 
     const newHandlers = createAgentWsHandlers('agent-revocation-race', {
@@ -983,6 +1064,7 @@ describe('agent credential revocation cluster signal', () => {
       previousTokenHash: null, previousTokenExpiresAt: null, watchdogTokenHash: null,
       previousWatchdogTokenHash: null, previousWatchdogTokenExpiresAt: null,
       pendingTokenHash: null, pendingWatchdogTokenHash: null, pendingTokenExpiresAt: null,
+      ...ACTIVE_TENANT_COLUMNS,
     }]);
     vi.mocked(newWs.close).mockClear();
 
@@ -1083,14 +1165,15 @@ describe('validateAgentToken — tenant-status gate', () => {
   // Pre-assignment — a device parked in its partner's
   // holding org gets credential rotation and nothing else, and a WS socket is a
   // fully-capable control channel. The upgrade is refused at authentication,
-  // with the same opaque refusal as a draining tenant.
+  // with its own reason (#8318 D-1a) so the route can answer the REST parked
+  // refusal instead of an opaque 401.
   it('refuses the upgrade for a device parked in a holding org', async () => {
     queueDeviceSelect({ ...deviceRow, organizationType: 'unassigned_pool' });
     const logSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     const result = await validateAgentToken('agent-1', TOKEN);
 
-    expect(result).toEqual({ ok: false, reason: 'unauthorized' });
+    expect(result).toEqual({ ok: false, reason: 'pending_assignment' });
     expect(logSpy.mock.calls.some((call) => String(call[0]).includes('agent_ws_refused_pending_assignment'))).toBe(true);
     logSpy.mockRestore();
   });
@@ -1115,16 +1198,34 @@ describe('validateAgentToken — tenant-status gate', () => {
 
     const res = await app.request('/agent-1/ws', { headers: { Authorization: `Bearer ${TOKEN}` } });
 
-    expect(res.status).toBe(401);
+    // #8318 D-1a: the REST parked refusal, so the agent waits for assignment
+    // instead of redialing. An older agent treats any non-101 alike.
+    expect(res.status).toBe(403);
+    // The header is what survives a real upgrade (node-ws drops the body).
+    expect(res.headers.get('x-breeze-refusal')).toBe('device_pending_assignment');
+    expect(await res.json()).toEqual({ error: 'device_pending_assignment' });
     expect(upgradeHandler).not.toHaveBeenCalled();
     logSpy.mockRestore();
+  });
+
+  it('keeps the opaque 401 for a credential refusal (positive control for the parked 403)', async () => {
+    queueDeviceSelect({ ...deviceRow, status: 'quarantined' });
+    const upgradeHandler = vi.fn(async () => new Response('ws', { status: 101 }));
+    const app = createAgentWsRoutes((() => upgradeHandler) as any);
+
+    const res = await app.request('/agent-1/ws', { headers: { Authorization: `Bearer ${TOKEN}` } });
+
+    expect(res.status).toBe(401);
+    expect(res.headers.get('x-breeze-refusal')).toBeNull();
+    expect(await res.json()).toEqual({ error: 'Unauthorized' });
+    expect(upgradeHandler).not.toHaveBeenCalled();
   });
 
   function queueRecheckSelect(orgType: string) {
     vi.mocked(db.select).mockReturnValueOnce({
       from: vi.fn(() => ({
         where: vi.fn(() => ({
-          limit: vi.fn().mockResolvedValue([{ ...deviceRow, orgType }]),
+          limit: vi.fn().mockResolvedValue([{ ...deviceRow, ...ACTIVE_TENANT_COLUMNS, orgType }]),
         })),
       })),
     } as any);
@@ -1352,6 +1453,15 @@ function selectOwnedCommandResult(rows: unknown[]) {
     })
   };
 }
+
+// The tenant columns the lease re-check reads, for an active organization
+// under an active partner. A re-check row without them is refused.
+const ACTIVE_TENANT_COLUMNS = {
+  orgStatus: 'active',
+  orgDeletedAt: null,
+  partnerStatus: 'active',
+  partnerDeletedAt: null,
+} as const;
 
 function selectAgentDevice(rows: unknown[]) {
   return {
@@ -1583,14 +1693,14 @@ describe('validateAgentToken — negative cache for terminal rejections (#8050)'
     expect((await validateAgentToken('agent-1', TOKEN)).ok).toBe(true);
   });
 
-  const nonTerminalCases: Array<{ name: string; row: unknown; certRows?: unknown[]; setup?: () => void }> = [
+  const nonTerminalCases: Array<{ name: string; row: unknown; certRows?: unknown[]; setup?: () => void; reason?: string }> = [
     { name: 'quarantined', row: { ...deviceRow, status: 'quarantined' } },
     {
       name: 'draining (offboarding) tenant',
       row: deviceRow,
       setup: () => vi.mocked(getAgentTenantState).mockResolvedValue('draining'),
     },
-    { name: 'parked (holding org)', row: { ...deviceRow, organizationType: 'unassigned_pool' } },
+    { name: 'parked (holding org)', row: { ...deviceRow, organizationType: 'unassigned_pool' }, reason: 'pending_assignment' },
     {
       // enforce mode, an active certificate on file, and no assertion
       // presented: the binding check fails closed.
@@ -1609,9 +1719,10 @@ describe('validateAgentToken — negative cache for terminal rejections (#8050)'
       tc.setup?.();
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
-      expect(await validateAgentToken('agent-1', TOKEN)).toEqual({ ok: false, reason: 'unauthorized' });
+      const reason = tc.reason ?? 'unauthorized';
+      expect(await validateAgentToken('agent-1', TOKEN)).toEqual({ ok: false, reason });
       const firstSelects = vi.mocked(db.select).mock.calls.length;
-      expect(await validateAgentToken('agent-1', TOKEN)).toEqual({ ok: false, reason: 'unauthorized' });
+      expect(await validateAgentToken('agent-1', TOKEN)).toEqual({ ok: false, reason });
       expect(vi.mocked(db.select).mock.calls.length).toBe(firstSelects * 2);
       warnSpy.mockRestore();
     });
@@ -1709,7 +1820,8 @@ describe('WS lifecycle status writes — terminal-status guard (#2230)', () => {
     const handlers = createAgentWsHandlers('agent-123', preValidatedAgent);
     await handlers.onOpen({}, wsMock() as any);
 
-    expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ status: 'online' }));
+    // Online unless 'updating' (agentPresenceLifecycle.integration runs it on Postgres).
+    expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ status: expect.anything() }));
     expect(whereMock).toHaveBeenCalledWith(
       and(OWN_ROW('device-123', 'agent-test'), TERMINAL_GUARD)
     );
@@ -1791,7 +1903,8 @@ describe('WS lifecycle status writes — terminal-status guard (#2230)', () => {
 
     await handlers.onClose({}, ws as any);
 
-    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online']);
+    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object));
+    expect(noteTunnelAgentDisconnected).toHaveBeenCalledWith('agent-123');
   });
 
   it('does not publish device.offline itself on disconnect — the offline-event effect owns it (#6566 double publish)', async () => {
@@ -1817,7 +1930,7 @@ describe('WS lifecycle status writes — terminal-status guard (#2230)', () => {
 
     await handlers.onClose({}, ws as any);
 
-    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online']);
+    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object));
     expect(vi.mocked(publishEvent).mock.calls.filter(([type]) => type === 'device.offline')).toEqual([]);
   });
 
@@ -1868,7 +1981,7 @@ describe('WS lifecycle status writes — terminal-status guard (#2230)', () => {
     // flush the microtask queue so its awaited select + transitionDeviceOffline call land.
     await new Promise((r) => setImmediate(r));
 
-    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online']);
+    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object));
   });
 
   it('never calls transitionDeviceOffline on a WS error while the device is updating (#6503)', async () => {
@@ -1908,6 +2021,106 @@ describe('WS lifecycle status writes — terminal-status guard (#2230)', () => {
       and(OWN_ROW('device-123', 'agent-test'), TERMINAL_GUARD)
     );
     expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"heartbeat_ack"'));
+    // The guarded write matched no row, so no status changed.
+    expect(requestStatusTransitionReevaluationMock).not.toHaveBeenCalled();
+  });
+
+  it('a WS heartbeat requests a status re-evaluation with the status the same UPDATE replaced', async () => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+    const whereMock = vi.fn().mockReturnValue({
+      returning: vi.fn().mockResolvedValue([{ orgId: 'org-123', previousStatus: 'offline' }]),
+    });
+    vi.mocked(db.update).mockReturnValue({ set: vi.fn().mockReturnValue({ where: whereMock }) } as any);
+    vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
+
+    const handlers = createAgentWsHandlers('agent-123', preValidatedAgent);
+    await handlers.onMessage({
+      data: JSON.stringify({ type: 'heartbeat', timestamp: 1234567890 }),
+    } as any, wsMock() as any);
+
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith({
+      deviceId: 'device-123', orgId: 'org-123', from: 'offline', to: 'online',
+    });
+  });
+
+  it('runs at most one heartbeat write per socket at a time and folds the frames that arrive meanwhile into one', async () => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+    rigStatusUpdateCapture();
+    vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let heartbeatContexts = 0;
+    const releases: Array<() => void> = [];
+    vi.mocked(withDbAccessContext).mockImplementation((async (ctx: any, fn: any) => {
+      if (ctx?.label !== 'agentWs.heartbeat') return fn();
+      heartbeatContexts += 1;
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise<void>((resolve) => releases.push(resolve));
+      try {
+        return await fn();
+      } finally {
+        inFlight -= 1;
+      }
+    }) as any);
+
+    const handlers = createAgentWsHandlers('agent-123', preValidatedAgent);
+    const ws = wsMock();
+    const frame = { data: JSON.stringify({ type: 'heartbeat', timestamp: 1 }) } as any;
+
+    // The socket library does not await onMessage, so frames overlap.
+    const pending = Array.from({ length: 6 }, () => handlers.onMessage(frame, ws as any));
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    await settle();
+    while (releases.length > 0) {
+      releases.shift()!();
+      await settle();
+    }
+    await Promise.all(pending);
+
+    expect(maxInFlight).toBe(1);
+    // The first frame runs; the five that arrived while it ran become one more.
+    expect(heartbeatContexts).toBe(2);
+    const acks = vi.mocked(ws.send).mock.calls.filter(([raw]) => String(raw).includes('"heartbeat_ack"'));
+    expect(acks).toHaveLength(2);
+  });
+
+  it('drops a heartbeat frame still waiting when its socket closes, so it cannot mark the device online again', async () => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+    rigStatusUpdateCapture();
+    vi.mocked(db.update).mockReturnValue({ set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }) } as any);
+    vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
+
+    let heartbeatContexts = 0;
+    const releases: Array<() => void> = [];
+    vi.mocked(withDbAccessContext).mockImplementation((async (ctx: any, fn: any) => {
+      if (ctx?.label !== 'agentWs.heartbeat') return fn();
+      heartbeatContexts += 1;
+      await new Promise<void>((resolve) => releases.push(resolve));
+      return fn();
+    }) as any);
+
+    const handlers = createAgentWsHandlers('agent-123', preValidatedAgent);
+    const ws = wsMock();
+    const frame = { data: JSON.stringify({ type: 'heartbeat', timestamp: 1 }) } as any;
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+
+    const running = handlers.onMessage(frame, ws as any);
+    await settle();
+    const waiting = handlers.onMessage(frame, ws as any);
+    await settle();
+    expect(heartbeatContexts).toBe(1);
+
+    await handlers.onClose({}, ws as any);
+    while (releases.length > 0) {
+      releases.shift()!();
+      await settle();
+    }
+    await Promise.all([running, waiting]);
+
+    // Only the frame already running when the socket closed reached the DB.
+    expect(heartbeatContexts).toBe(1);
   });
 
   it('refuses a heartbeat whose ipHistoryUpdate.deviceId is longer than a device id, without logging it', async () => {
@@ -2065,7 +2278,7 @@ describe('agent websocket command results', () => {
   describe('late caller_verify rejection (#6354 W02)', () => {
     const commandId = '44444444-4444-4444-8444-444444444444';
     const owned = { id: commandId, type: 'caller_verify', targetRole: 'agent', status: 'completed', deviceId: 'device-123', payload: {} };
-    const authorizedDevice = [{ status: 'online', agentTokenSuspendedAt: null, orgType: 'customer' }];
+    const authorizedDevice = [{ status: 'online', agentTokenSuspendedAt: null, orgType: 'customer', ...ACTIVE_TENANT_COLUMNS }];
     const notMe = { type: 'command_result', commandId, status: 'completed', result: { delivered: true, choice: 'not_me' } };
 
     it.each(['completed', 'failed', 'cancelled'])('honours a rejection after the command was %s', async (status) => {
@@ -2099,7 +2312,7 @@ describe('agent websocket command results', () => {
       vi.mocked(db.select)
         .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
         .mockReturnValueOnce(selectWithInnerJoin([{ command: owned, deviceId: 'device-123' }]) as any)
-        .mockReturnValueOnce(selectAgentDevice([{ status: 'decommissioned', agentTokenSuspendedAt: null, orgType: 'customer' }]) as any);
+        .mockReturnValueOnce(selectAgentDevice([{ status: 'decommissioned', agentTokenSuspendedAt: null, orgType: 'customer', ...ACTIVE_TENANT_COLUMNS }]) as any);
       await handlers.onMessage({ data: JSON.stringify(notMe) } as any, ws as any);
       expect(callerReceiptMock).not.toHaveBeenCalled();
       expect(callerLateDecisionMock).not.toHaveBeenCalled();
@@ -2487,8 +2700,61 @@ describe('agent websocket command results', () => {
       })
     } as any, ws as any);
 
-    expect(registerTunnelOwnership).toHaveBeenCalledWith('44444444-4444-4444-8444-444444444444', 'agent-123');
+    expect(registerTunnelOwnership).toHaveBeenCalledWith('44444444-4444-4444-8444-444444444444', 'agent-123', 'device-123');
     expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
+  });
+
+  it('releases tunnel relay state when the agent reports the tunnel open failed', async () => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
+    vi.mocked(db.update).mockReturnValue(updateResult([
+      { id: '44444444-4444-4444-8444-444444444444', deviceId: 'device-123' }
+    ]) as any);
+
+    await handlers.onMessage({
+      data: JSON.stringify({
+        type: 'command_result',
+        commandId: 'tun-open-44444444-4444-4444-8444-444444444444',
+        status: 'failed',
+        error: 'connection refused',
+      })
+    } as any, ws as any);
+
+    expect(releaseTunnelRelayState).toHaveBeenCalledWith('44444444-4444-4444-8444-444444444444');
+  });
+
+  it('releases tunnel relay state when the agent reports the tunnel closed', async () => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
+    vi.mocked(db.update).mockReturnValue(updateResult([
+      { id: '44444444-4444-4444-8444-444444444444', deviceId: 'device-123' }
+    ]) as any);
+
+    await handlers.onMessage({
+      data: JSON.stringify({
+        type: 'command_result',
+        commandId: 'tun-closed-44444444-4444-4444-8444-444444444444',
+        status: 'completed',
+      })
+    } as any, ws as any);
+
+    expect(releaseTunnelRelayState).toHaveBeenCalledWith('44444444-4444-4444-8444-444444444444');
+  });
+
+  it('leaves tunnel relay state alone when a close report is not DB-bound to the authenticated device', async () => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
+    vi.mocked(db.update).mockReturnValue(updateResult([]) as any);
+
+    await handlers.onMessage({
+      data: JSON.stringify({
+        type: 'command_result',
+        commandId: 'tun-closed-44444444-4444-4444-8444-444444444444',
+        status: 'completed',
+      })
+    } as any, ws as any);
+
+    expect(releaseTunnelRelayState).not.toHaveBeenCalled();
   });
 
   it('rejects unexpected orphaned monitor results without a recorded dispatch', async () => {
@@ -3905,6 +4171,108 @@ describe('agent websocket command results', () => {
     expect(rateLimiter).not.toHaveBeenCalled();
   });
 
+  describe('missing-Bearer warning state', () => {
+    afterEach(() => {
+      __resetMissingBearerWarnStateForTests();
+    });
+
+    it('keeps the warned-agent map at or below its cap over a long run of distinct ids', async () => {
+      __resetMissingBearerWarnStateForTests();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const app = createAgentWsRoutes((() => async () => new Response('ok')) as any);
+      const total = MISSING_BEARER_WARN_MAX_TRACKED * 3;
+      for (let i = 0; i < total; i += 1) {
+        expect((await app.request(`/agent-distinct-${i}/ws`)).status).toBe(401);
+        expect(__missingBearerWarnStateSizeForTests()).toBeLessThanOrEqual(MISSING_BEARER_WARN_MAX_TRACKED);
+      }
+      warn.mockRestore();
+    });
+
+    it('does not write a long or unusual URL id into the log or the map key', async () => {
+      __resetMissingBearerWarnStateForTests();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const app = createAgentWsRoutes((() => async () => new Response('ok')) as any);
+      const longId = 'a'.repeat(4000);
+      expect((await app.request(`/${longId}/ws`)).status).toBe(401);
+      expect((await app.request(`/bad%0Aline/ws`)).status).toBe(401);
+      const logged = warn.mock.calls.map((args) => args.join(' ')).join('\n');
+      expect(logged).not.toContain(longId);
+      expect(logged).not.toContain('bad\nline');
+      expect(__missingBearerWarnStateSizeForTests()).toBeLessThanOrEqual(1);
+      warn.mockRestore();
+    });
+
+    it('writes at most the tracked-id cap of missing-Bearer lines per period, however many distinct ids arrive', async () => {
+      __resetMissingBearerWarnStateForTests();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const app = createAgentWsRoutes((() => async () => new Response('ok')) as any);
+      const total = MISSING_BEARER_WARN_MAX_TRACKED * 3;
+      for (let i = 0; i < total; i += 1) {
+        await app.request(`/agent-volume-${i}/ws`);
+      }
+      const lines = warn.mock.calls.filter((args) => String(args[0]).includes('without Authorization: Bearer'));
+      expect(lines.length).toBeLessThanOrEqual(MISSING_BEARER_WARN_MAX_TRACKED);
+      warn.mockRestore();
+    });
+
+    it('reports the number of suppressed missing-Bearer lines once the period ends', async () => {
+      __resetMissingBearerWarnStateForTests();
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        vi.setSystemTime(new Date('2026-12-05T00:00:00Z'));
+        const app = createAgentWsRoutes((() => async () => new Response('ok')) as any);
+        const total = MISSING_BEARER_WARN_MAX_TRACKED + 40;
+        for (let i = 0; i < total; i += 1) {
+          await app.request(`/agent-suppressed-${i}/ws`);
+        }
+        vi.setSystemTime(new Date('2026-12-05T01:00:01Z'));
+        await app.request('/agent-after-period/ws');
+        const logged = warn.mock.calls.map((args) => args.join(' '));
+        expect(logged.some((line) => /suppressed 40 /.test(line))).toBe(true);
+        expect(logged.some((line) => line.includes('agent-after-period'))).toBe(true);
+      } finally {
+        warn.mockRestore();
+        vi.useRealTimers();
+      }
+    });
+
+    it('reports the suppressed count when the period ends even if no later warning arrives', async () => {
+      __resetMissingBearerWarnStateForTests();
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        vi.setSystemTime(new Date('2026-12-05T00:00:00Z'));
+        const app = createAgentWsRoutes((() => async () => new Response('ok')) as any);
+        for (let i = 0; i < MISSING_BEARER_WARN_MAX_TRACKED + 7; i += 1) {
+          await app.request(`/agent-quiet-after-${i}/ws`);
+        }
+        const countLines = () => warn.mock.calls.map((args) => args.join(' ')).filter((line) => /suppressed \d+ /.test(line));
+        expect(countLines()).toEqual([]);
+        vi.advanceTimersByTime(60 * 60 * 1000 + 1);
+        expect(countLines()).toHaveLength(1);
+        expect(countLines()[0]).toMatch(/suppressed 7 /);
+        // Written once: a later warning does not repeat it.
+        await app.request('/agent-quiet-later/ws');
+        expect(countLines()).toHaveLength(1);
+      } finally {
+        warn.mockRestore();
+        vi.useRealTimers();
+      }
+    });
+
+    it('still warns once per well-formed agent id within the debounce window', async () => {
+      __resetMissingBearerWarnStateForTests();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const app = createAgentWsRoutes((() => async () => new Response('ok')) as any);
+      await app.request('/agent-repeat/ws');
+      await app.request('/agent-repeat/ws');
+      const hits = warn.mock.calls.filter((args) => String(args[0]).includes('agent-repeat'));
+      expect(hits).toHaveLength(1);
+      warn.mockRestore();
+    });
+  });
+
   it('leaves the device connection budget untouched for a missing or wrong credential while the budget store is up', async () => {
     const { getRedis } = await import('../services/redis');
     vi.mocked(getRedis).mockReturnValue({} as any);
@@ -3963,6 +4331,86 @@ describe('backup command_result non-terminal guards (guard ordering integration)
   const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
   const jobId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   const backupJobRow = { id: jobId, orgId: 'org-123', deviceId: 'device-123', agentId: 'agent-123' };
+
+  async function enqueueRunResult(stdout: object) {
+    vi.mocked(isRedisAvailable).mockReturnValue(true);
+    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
+      .mockReturnValueOnce(selectAgentDevice([]) as any)
+      .mockReturnValueOnce(selectWithInnerJoin([backupJobRow]) as any);
+    vi.mocked(consumeDispatchedExpectation).mockResolvedValue({ ok: true });
+    await handlers.onMessage({
+      data: JSON.stringify({
+        type: 'command_result', commandId: jobId, status: 'completed', result: JSON.stringify(stdout),
+      }),
+    } as any, ws as any);
+    expect(enqueueBackupResults).toHaveBeenCalledOnce();
+    return JSON.stringify(vi.mocked(enqueueBackupResults).mock.calls[0]![3]);
+  }
+
+  // Outbox Flush resends the original CommandResult, including its JSON string.
+  // Exercise both schemas and the hand-maintained forwarding literal.
+  it.each(['outbox', 'tier 3', 'tier 4', 'declined'] as const)('forwards seed result through Redis (%s)', async (transport) => {
+    const { backupProcessResultSchema } = await import('../jobs/queueSchemas');
+    const { backupCommandResultSchema, pickSeedResult } = await import('./backup/resultSchemas');
+    const seed = {
+      seedCoverageKind: 'seed_checkpoint', seedSeriesId: jobId, seedOrdinal: 2, seedBaseEpoch: 1,
+      seedCaptureStartedAt: '2026-12-08T10:00:00Z', seedCaptureEndedAt: '2026-12-08T11:00:00Z',
+      seedCutoffAt: '2026-12-08T10:00:00Z', seedFilesCovered: 5, seedBytesCovered: 100,
+      seedFilesInventoried: 6, seedBytesInventoried: 120, seedFilesCarried: 4, seedFilesReplaced: 1,
+      seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 0, seedBytesRemaining: 20,
+      seedInventoryComplete: true, seedStopReason: 'slice_time', seedUnknownSubtrees: 0,
+      seedOutstandingFiles: 1, seedLiveRoots: 0,
+    };
+    const snapshot = { id: 'snap-2', timestamp: seed.seedCaptureEndedAt, size: 100, formatVersion: 3, baseSnapshotId: 'snap-1' };
+    const summary = { id: jobId, startedAt: seed.seedCaptureStartedAt, completedAt: seed.seedCaptureEndedAt,
+      filesBackedUp: 5, bytesBackedUp: 100, status: 'completed' };
+    const decline = { seedDeclinedReason: 'unsupported_destination' };
+    const stdout = {
+      outbox: { ...summary, ...seed, snapshot, attestation: { statement: 'signed' } },
+      declined: { ...summary, ...decline, snapshot },
+      // reduceToScalars keeps snapshotIdentityKeys and clears the files array.
+      'tier 3': { ...summary, ...seed, snapshot: { ...snapshot, files: [] },
+        warning: 'detail field(s) omitted (attestation, snapshot): the result exceeded the 4934464 byte server result budget' },
+      // lastResortStdout promotes snapshot.id and drops every seed scalar.
+      'tier 4': { id: jobId, status: 'completed', snapshotId: snapshot.id,
+        warning: 'backup result exceeded the 4934464 byte server result budget and was reduced to a terminal status; detail was dropped' },
+    }[transport]!;
+    const queued = backupProcessResultSchema.parse(JSON.parse(await enqueueRunResult(stdout)));
+    const result = backupCommandResultSchema.parse(queued);
+    if (transport === 'outbox' || transport === 'tier 3') expect(result).toMatchObject(seed);
+    if (transport === 'declined') expect(result).toMatchObject(decline);
+    expect(pickSeedResult(result)).toStrictEqual(transport === 'declined' ? decline : transport === 'tier 4' ? {} : seed);
+    if (transport === 'tier 4') expect(result.snapshotId).toBe(snapshot.id);
+    if (transport === 'tier 3') expect(result.snapshot).toEqual({ ...snapshot, files: [] });
+  });
+
+  it('rejects malformed seed result fields at both ingress and queue boundaries', async () => {
+    const { backupProcessResultSchema } = await import('../jobs/queueSchemas');
+    const { backupCommandResultSchema } = await import('./backup/resultSchemas');
+    for (const schema of [backupCommandResultSchema, backupProcessResultSchema]) {
+      for (const invalid of [
+        { seedOrdinal: 0 }, { seedFilesCarried: -1 }, { seedBytesCovered: 1.5 }, { seedBaseEpoch: '1' },
+        { seedCoverageKind: 'completed' }, { seedSeriesId: 'bogus' }, { seedCaptureEndedAt: 'not-a-date' },
+        { seedDeclinedReason: 'unknown' }, { seedStopReason: {} }, { seedInventoryComplete: 1 },
+      ]) {
+        expect(schema.safeParse({ status: 'completed', ...invalid }).success).toBe(false);
+      }
+    }
+  });
+
+  it.each(['off', 'on'])('ordinary backup without capability keeps queue bytes (flag %s)', async (flag) => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
+    try {
+      const bytes = await enqueueRunResult({
+        status: 'partial', snapshotId: 'snap-1', filesBackedUp: 2, bytesBackedUp: 18, errorCount: 1,
+      });
+      expect(bytes).toBe('{"status":"completed","agentStatus":"partial","snapshotId":"snap-1","filesBackedUp":2,"bytesBackedUp":18,"errorCount":1}');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -4560,128 +5008,590 @@ describe('Finding #4 — one-socket-per-agent invariant', () => {
   });
 });
 
-// Wave 3.5b (#4084) — fenced presence leases maintained from the WS lifecycle.
-// A lease is an ADMISSION HINT for the command relay (services/agentCommandRelay.ts);
-// these tests pin only that the lifecycle calls the right presence primitive
-// with the right (agentId, connectionToken) pair — fencing/TTL semantics
-// themselves are covered in agentPresence.test.ts.
-describe('presence lifecycle (wave 3.5b #4084)', () => {
+// Wave 3.5b (#4084) / #13656 W2a: the presence lease and the device status,
+// maintained from the WS lifecycle. These tests pin how routes/agentWs.ts wires
+// a socket to services/agentSocketPresence.ts, which runs for real here with
+// its two Redis calls mocked. The interleavings are covered by
+// services/agentSocketPresence.test.ts, the scripts and SQL statements by
+// __tests__/integration/agentPresenceLifecycle.integration.test.ts.
+describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(setAgentPresence).mockResolvedValue(undefined);
-    vi.mocked(refreshAgentPresence).mockResolvedValue(true);
-    vi.mocked(clearAgentPresence).mockResolvedValue(true);
-    vi.mocked(clearAgentPresenceUnfenced).mockResolvedValue(undefined);
+    beginOfflineTransitionMock.mockReturnValue(releaseOfflineWriteMock);
+    transitionDeviceOfflineMock.mockResolvedValue({ transitioned: true });
     vi.mocked(db.update).mockReturnValue(updateResult() as any);
     vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
   });
 
-  function connectionTokenFromSetCall(callIndex = 0): string {
-    const call = vi.mocked(setAgentPresence).mock.calls[callIndex];
-    if (!call) throw new Error(`no setAgentPresence call at index ${callIndex}`);
-    return call[1].connectionToken;
+  /** Let every microtask chain in flight finish. */
+  const settle = () => new Promise<void>((resolve) => { setImmediate(resolve); });
+
+  const agent = (id: string) => ({ agentId: id, siteId: 'site-test', installIncarnation: 1, deviceId: `device-${id}`, orgId: `org-${id}`, partnerId: `partner-${id}` });
+  const pong = { data: JSON.stringify({ type: 'pong' }) } as any;
+  const VERSION = '4711';
+
+  function connectionTokenFromRenewCall(callIndex = 0): string {
+    const call = presenceRenewMock.mock.calls[callIndex];
+    if (!call) throw new Error(`no presence renew call at index ${callIndex}`);
+    return call[2].connectionToken;
   }
 
-  it('onOpen sets a fenced presence lease bound to this instance with a fresh token', async () => {
-    const handlers = createAgentWsHandlers('agent-p1', { agentId: 'agent-p1', siteId: 'site-test', installIncarnation: 1, deviceId: 'device-p1', orgId: 'org-p1', partnerId: 'partner-p1' });
-
-    await handlers.onOpen({}, wsMock() as any);
-
-    expect(setAgentPresence).toHaveBeenCalledTimes(1);
-    const [agentId, lease] = vi.mocked(setAgentPresence).mock.calls[0]!;
-    expect(agentId).toBe('agent-p1');
-    expect(lease.instanceId).toBe(INSTANCE_ID);
-    expect(typeof lease.connectionToken).toBe('string');
-    expect(lease.connectionToken.length).toBeGreaterThan(0);
-  });
-
-  it("a pong message refreshes the presence lease with this connection's token", async () => {
-    const handlers = createAgentWsHandlers('agent-p2', { agentId: 'agent-p2', siteId: 'site-test', installIncarnation: 1, deviceId: 'device-p2', orgId: 'org-p2', partnerId: 'partner-p2' });
+  async function connect(id: string, socket?: ReturnType<typeof acceptAgentSocket>) {
+    const handlers = createAgentWsHandlers(id, agent(id), undefined, socket);
     const ws = wsMock();
     await handlers.onOpen({}, ws as any);
-    const token = connectionTokenFromSetCall();
+    await settle();
+    return { handlers, ws, token: connectionTokenFromRenewCall(presenceRenewMock.mock.calls.length - 1) };
+  }
 
-    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws as any);
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => { resolve = r; });
+    return { promise, resolve };
+  }
 
-    expect(refreshAgentPresence).toHaveBeenCalledWith('agent-p2', token);
+  /** The next `devices` UPDATE does not answer until `finish()`. */
+  function holdNextUpdate() {
+    const gate = deferred<unknown[]>();
+    const returning = vi.fn().mockReturnValue(gate.promise);
+    vi.mocked(db.update).mockReturnValueOnce({ set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning }) }) } as any);
+    return { finish: () => gate.resolve([]) };
+  }
+
+  /** Records lease releases, device reads and offline transitions in order. */
+  function recordClose(): string[] {
+    const events: string[] = [];
+    presenceReleaseMock.mockImplementation(async () => { events.push('release'); return 'released'; });
+    vi.mocked(db.select).mockImplementation((() => {
+      events.push('read');
+      return selectAgentDevice([{ status: 'online', version: VERSION }]);
+    }) as any);
+    transitionDeviceOfflineMock.mockImplementation(async () => { events.push('transition'); return { transitioned: true }; });
+    return events;
+  }
+
+  it('onOpen writes a lease for this instance and this socket, once', async () => {
+    const socket = { ...acceptAgentSocket(), epoch: 4242 };
+    await connect('agent-p1', socket);
+
+    expect(presenceRenewMock).toHaveBeenCalledTimes(1);
+    expect(presenceRenewMock).toHaveBeenCalledWith('agent-p1', INSTANCE_ID, socket);
+    expect(db.update).toHaveBeenCalledTimes(1);
+    expect(getAgentPresenceEpoch('agent-p1')).toBe(4242);
+    expect(getAgentPresenceEpoch('agent-never-connected')).toBeNull();
   });
 
-  it('a heartbeat message also refreshes the presence lease', async () => {
-    const handlers = createAgentWsHandlers('agent-p2b', { agentId: 'agent-p2b', siteId: 'site-test', installIncarnation: 1, deviceId: 'device-p2b', orgId: 'org-p2b', partnerId: 'partner-p2b' });
+  it('the upgrade route asks for the epoch before validation, waits for it, and builds the socket it was given to', async () => {
+    const events: string[] = [];
+    const deviceRow = {
+      id: 'ws-epoch-device', orgId: 'ws-epoch-org', partnerId: 'ws-epoch-partner', siteId: 'site-test', status: 'online', orgType: 'customer',
+      agentTokenHash: createHash('sha256').update('brz_route_epoch').digest('hex'), previousTokenHash: null,
+      previousTokenExpiresAt: null, watchdogTokenHash: null, previousWatchdogTokenHash: null,
+      previousWatchdogTokenExpiresAt: null, agentTokenSuspendedAt: null, ...ACTIVE_TENANT_COLUMNS,
+    };
+    const epoch = deferred<void>();
+    presenceEpochMock.mockImplementation((socket) => {
+      events.push('epoch asked');
+      return epoch.promise.then(() => { socket.epoch = 99; });
+    });
+    vi.mocked(getAgentTenantState).mockResolvedValue('active');
+    vi.mocked(rateLimiter).mockResolvedValue({ allowed: true, remaining: 5, resetAt: new Date() });
+    vi.mocked(db.select).mockImplementationOnce((() => {
+      events.push('validation');
+      return { from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [deviceRow] }) }) }) };
+    }) as any);
+    let built: ReturnType<typeof createAgentWsHandlers> | undefined;
+    const app = createAgentWsRoutes(((f: (c: unknown) => ReturnType<typeof createAgentWsHandlers>) => async (c: any) => {
+      events.push('upgrade');
+      built = f(c);
+      return new Response('ws', { status: 200 });
+    }) as any);
+
+    const request = app.request('/agent-route-epoch/ws', { headers: { Authorization: 'Bearer brz_route_epoch' } });
+    await settle();
+    await settle();
+    expect(events).toEqual(['epoch asked', 'validation']);
+    epoch.resolve();
+    expect((await request).status).toBe(200);
+
+    vi.mocked(db.select).mockReturnValue(selectAgentDevice([deviceRow]) as any);
+    await built!.onOpen({}, wsMock() as any);
+    expect(getAgentPresenceEpoch('agent-route-epoch')).toBe(99);
+  });
+
+  describe('a reconnect: the lease never names a socket this process does not route to', () => {
+    /** An established socket, and a second one whose online write has not answered: mid-open. */
+    async function midOpen(id: string) {
+      const first = await connect(id);
+      const held = holdNextUpdate();
+      let installedWhenLeaseWritten: boolean | undefined;
+      const ws = wsMock();
+      const socket = acceptAgentSocket();
+      const write = presenceRenewMock.getMockImplementation()!;
+      presenceRenewMock.mockImplementationOnce((...args) => {
+        installedWhenLeaseWritten = disconnectAgentConnection(id, 'not-this-token', 4040, 'x') === 'token_mismatch'
+          && sendCommandToAgent(id, { id: 'cmd-at-lease', type: 'network_ping', payload: {} } as any)
+          && ws.send.mock.calls.length === 1;
+        return write(...args);
+      });
+      const handlers = createAgentWsHandlers(id, { ...agent(id), credentialTokenHash: undefined }, undefined, socket);
+      const opening = handlers.onOpen({}, ws as any);
+      await settle();
+      return { first, ws, socket, opening, held, installedWhenLeaseWritten: () => installedWhenLeaseWritten };
+    }
+
+    it('relay send reaches the new socket from the moment its lease is written, while its online write hangs', async () => {
+      const s = await midOpen('agent-mid-send');
+      expect(s.installedWhenLeaseWritten()).toBe(true);
+      s.first.ws.send.mockClear();
+      s.ws.send.mockClear();
+      expect(sendCommandToAgent('agent-mid-send', { id: 'cmd-mid', type: 'network_ping', payload: {} } as any)).toBe(true);
+      expect(s.ws.send).toHaveBeenCalledWith(expect.stringContaining('cmd-mid'));
+      expect(s.first.ws.send).not.toHaveBeenCalled();
+      s.held.finish();
+      await s.opening;
+    });
+
+    it('a tenant sever carrying the new lease\'s token closes the new socket', async () => {
+      const s = await midOpen('agent-mid-sever');
+      expect(disconnectAgentConnection('agent-mid-sever', s.socket.connectionToken, 4001, 'Tenant suspended')).toBe('closed');
+      expect(s.ws.close).toHaveBeenCalledWith(4001, 'Tenant suspended');
+      s.held.finish();
+      await s.opening;
+    });
+
+    it('a credential rotation revokes the new socket', async () => {
+      const id = 'agent-mid-rotate';
+      const hash = createHash('sha256').update('rotated').digest('hex');
+      await connect(id);
+      const held = holdNextUpdate();
+      vi.mocked(db.select).mockReturnValue(selectAgentDevice([{
+        status: 'online', agentTokenSuspendedAt: null, agentTokenHash: hash, previousTokenHash: null, previousTokenExpiresAt: null,
+        ...ACTIVE_TENANT_COLUMNS, orgType: 'customer', id: `device-${id}`, orgId: `org-${id}`, siteId: 'site-test', partnerId: `partner-${id}`,
+      }]) as any);
+      const ws = wsMock();
+      const handlers = createAgentWsHandlers(id, { ...agent(id), credentialTokenHash: hash, credentialValidatedAtMs: Date.now() } as any);
+      const opening = handlers.onOpen({}, ws as any);
+      await vi.waitFor(() => expect(db.update).toHaveBeenCalledTimes(2));
+
+      expect(disconnectAgentCredentialGeneration(id, [hash], 'Agent credentials revoked')).toBe('closed');
+      expect(ws.close).toHaveBeenCalledWith(4001, 'Agent credentials revoked');
+      held.finish();
+      await opening;
+    });
+  });
+
+  it('healthy hot path: a pong is one lease write and no database query; a heartbeat adds one lease write to its status update', async () => {
+    const { handlers, ws } = await connect('agent-hot');
+    const count = () => [presenceRenewMock, presenceReleaseMock, db.select, db.update, withDbAccessContext]
+      .map((f) => vi.mocked(f as any).mock.calls.length);
+    const before = count();
+    for (let i = 0; i < 3; i += 1) {
+      await handlers.onMessage(pong, ws as any);
+      await settle();
+    }
+    expect(count().map((n, i) => n - before[i]!)).toEqual([3, 0, 0, 0, 0]);
+
+    const beforeBeat = count();
+    await handlers.onMessage({ data: JSON.stringify({ type: 'heartbeat', timestamp: 123 }) } as any, ws as any);
+    await vi.waitFor(() => expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('heartbeat_ack')));
+    await settle();
+    const beat = count().map((n, i) => n - beforeBeat[i]!);
+    expect(beat[0]).toBe(1);
+    expect(beat[3]).toBe(1);
+  });
+
+  it('a Redis error on renew keeps the socket open, and the next pong asks again', async () => {
+    const { handlers, ws } = await connect('agent-p3');
+    presenceRenewMock.mockResolvedValueOnce({ result: 'error' });
+    await handlers.onMessage(pong, ws as any);
+    await settle();
+    await handlers.onMessage(pong, ws as any);
+    await settle();
+    expect(presenceRenewMock).toHaveBeenCalledTimes(3);
+    expect(ws.close).not.toHaveBeenCalled();
+    expect(isAgentConnected('agent-p3')).toBe(true);
+  });
+
+  it('the online write at open waits for the lease answer, with the socket already installed; after 250 ms it goes ahead', async () => {
+    const answer = deferred<{ result: 'created'; since: number }>();
+    presenceRenewMock.mockReturnValueOnce(answer.promise);
+    const prompt = createAgentWsHandlers('agent-wait', agent('agent-wait')).onOpen({}, wsMock() as any);
+    await settle();
+    expect(isAgentConnected('agent-wait')).toBe(true);
+    expect(db.update).not.toHaveBeenCalled();
+    answer.resolve({ result: 'created', since: 9_003 });
+    await prompt;
+    expect(db.update).toHaveBeenCalledTimes(1);
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      vi.mocked(db.update).mockClear();
+      presenceRenewMock.mockReturnValueOnce(new Promise(() => {}));
+      const ws = wsMock();
+      const stalled = createAgentWsHandlers('agent-wait-hung', agent('agent-wait-hung')).onOpen({}, ws as any);
+      await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_LEASE_WAIT_MS - 1);
+      expect(db.update).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await stalled;
+      expect(db.update).toHaveBeenCalledTimes(1);
+      expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"connected"'));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a superseded lease closes the socket with 4042 "superseded" and counts the close', async () => {
+    const { handlers, ws } = await connect('agent-p3s');
+    const before = await supersededCloses();
+    presenceRenewMock.mockResolvedValueOnce({ result: 'superseded' });
+
+    await handlers.onMessage(pong, ws as any);
+    await settle();
+
+    expect(ws.close).toHaveBeenCalledWith(AGENT_LEASE_SUPERSEDED_CLOSE_CODE, AGENT_LEASE_SUPERSEDED_CLOSE_REASON);
+    expect([AGENT_LEASE_SUPERSEDED_CLOSE_CODE, AGENT_LEASE_SUPERSEDED_CLOSE_REASON]).toEqual([4042, 'superseded']);
+    expect(await supersededCloses()).toBe(before + 1);
+  });
+
+  it.each([
+    ['superseded by its first lease answer', async (_handlers: ReturnType<typeof createAgentWsHandlers>, _ws: ReturnType<typeof wsMock>) => {}, 'superseded'],
+    ['closed while it waits for its first lease answer', async (handlers: ReturnType<typeof createAgentWsHandlers>, ws: ReturnType<typeof wsMock>) => {
+      void handlers.onClose({}, ws as any);
+    }, 'created'],
+  ] as const)('a socket %s writes nothing online and announces nothing', async (name, act, result) => {
+    const id = `agent-open-${result}`;
+    const answer = deferred<any>();
+    presenceRenewMock.mockReturnValueOnce(answer.promise);
+    vi.mocked(db.select).mockReturnValue(selectAgentDevice([{ id: 'd', siteId: 's', hostname: 'h', agentVersion: '1', status: 'online' }]) as any);
+    const handlers = createAgentWsHandlers(id, agent(id));
     const ws = wsMock();
-    await handlers.onOpen({}, ws as any);
-    const token = connectionTokenFromSetCall();
-
-    await handlers.onMessage({ data: JSON.stringify({ type: 'heartbeat' }) } as any, ws as any);
-
-    expect(refreshAgentPresence).toHaveBeenCalledWith('agent-p2b', token);
+    const opening = handlers.onOpen({}, ws as any);
+    await settle();
+    vi.mocked(publishEvent).mockClear();
+    await act(handlers, ws);
+    answer.resolve({ result, since: 9_004 });
+    await opening;
+    await settle();
+    expect(db.update, name).not.toHaveBeenCalled();
+    expect(publishEvent).not.toHaveBeenCalled();
+    expect(ws.send).not.toHaveBeenCalled();
   });
 
-  it('self-heals by re-setting the lease when refresh fails but this socket is still live', async () => {
-    vi.mocked(refreshAgentPresence).mockResolvedValue(false);
-    const handlers = createAgentWsHandlers('agent-p3', { agentId: 'agent-p3', siteId: 'site-test', installIncarnation: 1, deviceId: 'device-p3', orgId: 'org-p3', partnerId: 'partner-p3' });
-    const ws = wsMock();
-    await handlers.onOpen({}, ws as any);
-    const token = connectionTokenFromSetCall();
-    vi.mocked(setAgentPresence).mockClear();
+  /** Every `set()` of a devices UPDATE. */
+  function recordSets(): Array<Record<string, unknown>> {
+    const sets: Array<Record<string, unknown>> = [];
+    vi.mocked(db.update).mockImplementation((() => {
+      const result = updateResult();
+      const set = result.set;
+      result.set = vi.fn((values: Record<string, unknown>) => { sets.push(values); return set(values); }) as any;
+      return result;
+    }) as any);
+    return sets;
+  }
+  const sqlText = (value: unknown) => JSON.stringify((value as { queryChunks?: unknown }).queryChunks ?? value);
 
-    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws as any);
-    // the refresh->self-heal chain is fire-and-forget (`void ...then(...)`) —
-    // flush microtasks so its callback has run before asserting.
-    await Promise.resolve();
-    await Promise.resolve();
+  it('a re-created lease owes one online write, which keeps a status other than offline; a kept lease owes nothing', async () => {
+    const sets = recordSets();
+    const { handlers, ws } = await connect('agent-repair');
+    const settled = sets.length;
+    expect(settled).toBe(1);
+    // The open keeps 'updating' (agentPresenceLifecycle.integration runs it on Postgres).
+    expect(sets[0]).toEqual({ status: expect.anything(), lastSeenAt: expect.any(Date), updatedAt: expect.any(Date) });
+    expect(sqlText(sets[0]!.status)).toContain("= 'updating' THEN");
 
-    expect(setAgentPresence).toHaveBeenCalledWith('agent-p3', { instanceId: INSTANCE_ID, connectionToken: token });
+    // A failed answer, then the same lease: it never lapsed.
+    presenceRenewMock.mockResolvedValueOnce({ result: 'error' });
+    await handlers.onMessage(pong, ws as any);
+    await handlers.onMessage(pong, ws as any);
+    await settle();
+    expect(sets).toHaveLength(settled);
+
+    // The same socket, another lease. `refreshed`: the answer that created it was lost.
+    presenceRenewMock.mockResolvedValue({ result: 'refreshed', since: 9_000 });
+    await handlers.onMessage(pong, ws as any);
+    await settle();
+    expect(sets).toHaveLength(settled + 1);
+    expect(sqlText(sets.at(-1)!.status)).toContain("= 'offline' THEN 'online'");
+    await handlers.onMessage(pong, ws as any);
+    await settle();
+    expect(sets).toHaveLength(settled + 1);
   });
 
-  it('does NOT self-heal when the pong arrives on a superseded socket', async () => {
-    vi.mocked(refreshAgentPresence).mockResolvedValue(false);
-    const handlers = createAgentWsHandlers('agent-p4', { agentId: 'agent-p4', siteId: 'site-test', installIncarnation: 1, deviceId: 'device-p4', orgId: 'org-p4', partnerId: 'partner-p4' });
-    const ws1 = wsMock();
-    const ws2 = wsMock();
-    await handlers.onOpen({}, ws1 as any);
-    await handlers.onOpen({}, ws2 as any); // supersedes ws1
-    vi.mocked(setAgentPresence).mockClear();
+  it('finding 7: a repair that fails stays owed, is counted, and is retried by each pong until one succeeds', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { handlers, ws } = await connect('agent-owed');
+    await handlers.onMessage(pong, ws as any);
+    await settle();
+    vi.mocked(db.update).mockClear();
+    const failures = await onlineWriteFailures('repair');
+    vi.mocked(db.update).mockImplementation((() => { throw new Error('write failed'); }) as any);
+    presenceRenewMock.mockResolvedValue({ result: 'refreshed', since: 9_001 });
 
-    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws1 as any);
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(setAgentPresence).not.toHaveBeenCalled();
+    for (let i = 0; i < 2; i += 1) {
+      await handlers.onMessage(pong, ws as any);
+      await settle();
+    }
+    expect(db.update).toHaveBeenCalledTimes(2);
+    expect(await onlineWriteFailures('repair')).toBe(failures + 2);
+    vi.mocked(db.update).mockImplementation((() => updateResult()) as any);
+    for (let i = 0; i < 2; i += 1) {
+      await handlers.onMessage(pong, ws as any);
+      await settle();
+    }
+    expect(db.update).toHaveBeenCalledTimes(3);
+    error.mockRestore();
   });
 
-  it('onClose clears the presence lease for the current socket', async () => {
-    const handlers = createAgentWsHandlers('agent-p5', { agentId: 'agent-p5', siteId: 'site-test', installIncarnation: 1, deviceId: 'device-p5', orgId: 'org-p5', partnerId: 'partner-p5' });
-    const ws = wsMock();
-    await handlers.onOpen({}, ws as any);
-    const token = connectionTokenFromSetCall();
+  it('a failed online write at open is counted and leaves the socket up', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failures = await onlineWriteFailures('open');
+    vi.mocked(db.update).mockImplementationOnce((() => { throw new Error('write failed'); }) as any);
+    const { ws } = await connect('agent-open-fails');
+    expect(await onlineWriteFailures('open')).toBe(failures + 1);
+    expect(isAgentConnected('agent-open-fails')).toBe(true);
+    expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"connected"'));
+    error.mockRestore();
+  });
 
+  it('a socket closing as superseded writes nothing online any more', async () => {
+    const { handlers, ws } = await connect('agent-sup-repair');
+    await handlers.onMessage(pong, ws as any);
+    await settle();
+    vi.mocked(db.update).mockClear();
+    const slow = deferred<{ result: 'created'; since: number }>();
+    presenceRenewMock.mockReturnValueOnce(slow.promise);
+    await handlers.onMessage(pong, ws as any);
     await handlers.onClose({}, ws as any);
-
-    expect(clearAgentPresence).toHaveBeenCalledWith('agent-p5', token);
+    slow.resolve({ result: 'created', since: 9_002 });
+    await settle();
+    expect(db.update).not.toHaveBeenCalled();
   });
 
-  it("onClose of a superseded (orphan) socket does NOT clear the live socket's lease", async () => {
-    const handlers = createAgentWsHandlers('agent-p6', { agentId: 'agent-p6', siteId: 'site-test', installIncarnation: 1, deviceId: 'device-p6', orgId: 'org-p6', partnerId: 'partner-p6' });
-    const ws1 = wsMock();
-    const ws2 = wsMock();
-    await handlers.onOpen({}, ws1 as any);
-    await handlers.onOpen({}, ws2 as any); // supersedes ws1
+  it('a socket replaced while its onOpen is still running never takes or deletes the live socket\'s ping state', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const gate = deferred<unknown[]>();
+      const ws1 = wsMock();
+      // The first socket pauses on its first read after install (the device lookup).
+      vi.mocked(db.select).mockImplementationOnce((() => ({ from: () => ({ where: () => ({ limit: () => gate.promise }) }) })) as any);
+      const opening = createAgentWsHandlers('agent-ping', agent('agent-ping')).onOpen({}, ws1 as any);
+      await settle();
+      expect(isAgentConnected('agent-ping')).toBe(true);
+      const second = await connect('agent-ping'); // replaces the first
+      gate.resolve([]);
+      await opening; // the first socket's onOpen finishes after the replacement
+      ws1.send.mockImplementation(() => { throw new Error('socket closed'); });
 
-    await handlers.onClose({}, ws1 as any); // orphan's late close
+      await vi.advanceTimersByTimeAsync(2 * 30_000 + 1);
+      presenceRenewMock.mockClear();
+      await second.handlers.onMessage(pong, second.ws as any);
 
-    expect(clearAgentPresence).not.toHaveBeenCalled();
+      expect(second.ws.send).toHaveBeenCalledWith(expect.stringContaining('"type":"ping"'));
+      expect(presenceRenewMock).toHaveBeenCalledTimes(1); // the live socket still renews on its pongs
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('onError clears the presence lease for the current socket', async () => {
-    const handlers = createAgentWsHandlers('agent-p7', { agentId: 'agent-p7', siteId: 'site-test', installIncarnation: 1, deviceId: 'device-p7', orgId: 'org-p7', partnerId: 'partner-p7' });
+  it('does NOT renew when the pong arrives on a socket replaced in this process', async () => {
+    const first = await connect('agent-p4');
+    await connect('agent-p4');
+    expect(first.ws.close).toHaveBeenCalledWith(4002, 'Superseded by newer connection');
+    presenceRenewMock.mockClear();
+    await first.handlers.onMessage(pong, first.ws as any);
+    await settle();
+    expect(presenceRenewMock).not.toHaveBeenCalled();
+  });
+
+  it('an older socket that finishes opening after a newer one on this process closes itself and writes nothing', async () => {
+    const olderSocket = acceptAgentSocket();
+    await settle();
+    const newerSocket = { ...acceptAgentSocket(), acceptedAt: olderSocket.acceptedAt + 1 };
+    const newer = await connect('agent-late', newerSocket);
+    vi.mocked(db.update).mockClear();
+    presenceRenewMock.mockClear();
+    const older = wsMock();
+
+    await createAgentWsHandlers('agent-late', agent('agent-late'), undefined, olderSocket).onOpen({}, older as any);
+
+    expect(older.close).toHaveBeenCalledWith(4042, 'superseded');
+    expect(newer.ws.close).not.toHaveBeenCalled();
+    expect(presenceRenewMock).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+    expect(disconnectAgentConnection('agent-late', newerSocket.connectionToken, 4040, 'x')).toBe('closed');
+  });
+
+  it('a socket closed before onOpen reaches the install is never installed', async () => {
+    const handlers = createAgentWsHandlers('agent-early', agent('agent-early'));
+    const ws = wsMock();
+    const opening = handlers.onOpen({}, ws as any);
+    await handlers.onClose({}, ws as any);
+    await opening;
+    await settle();
+    expect(isAgentConnected('agent-early')).toBe(false);
+    expect(presenceRenewMock).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  describe('close', () => {
+    it('gives the lease up at once, reads the row version, asks for the lease again, then writes offline against what it read', async () => {
+      const { handlers, ws, token } = await connect('agent-p5');
+      const events = recordClose();
+      await handlers.onClose({}, ws as any);
+      expect(events).toEqual(['release', 'read', 'release', 'transition']);
+      expect(presenceReleaseMock.mock.calls.map(([id, s]) => [id, s.connectionToken])).toEqual([['agent-p5', token], ['agent-p5', token]]);
+      expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-p5', ['online'], { observedVersion: VERSION });
+      expect(releaseOfflineWriteMock).toHaveBeenCalledTimes(1);
+      expect(isAgentConnected('agent-p5')).toBe(false);
+    });
+
+    it('writes nothing when the release after the read answers superseded', async () => {
+      const { handlers, ws } = await connect('agent-p5-superseded');
+      recordClose();
+      presenceReleaseMock.mockResolvedValueOnce('released').mockResolvedValueOnce('superseded');
+      await handlers.onClose({}, ws as any);
+      expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
+      expect(releaseOfflineWriteMock).toHaveBeenCalledTimes(1); // the admission slot is returned
+      expect(isAgentConnected('agent-p5-superseded')).toBe(false);
+      expect(noteTunnelAgentDisconnected).toHaveBeenCalledWith('agent-p5-superseded');
+    });
+
+    // Main wrote offline whatever Redis said; only a definite "another socket
+    // holds the agent" skips the write.
+    it.each([
+      ['the release after the read', ['released', 'error']],
+      ['both releases', ['error', 'error']],
+    ] as const)('Redis does not answer %s: writes offline against what it read, as before presence leases', async (_label, answers) => {
+      const { handlers, ws } = await connect(`agent-p5-error-${answers[0]}`);
+      recordClose();
+      presenceReleaseMock.mockResolvedValueOnce(answers[0]).mockResolvedValueOnce(answers[1]);
+      await handlers.onClose({}, ws as any);
+      expect(presenceReleaseMock).toHaveBeenCalledTimes(2);
+      expect(transitionDeviceOfflineMock).toHaveBeenCalledWith(`agent-p5-error-${answers[0]}`, ['online'], { observedVersion: VERSION });
+      expect(releaseOfflineWriteMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('a deferred offline write still gives the lease up', async () => {
+      const { handlers, ws } = await connect('agent-p5-defer');
+      const events = recordClose();
+      beginOfflineTransitionMock.mockReturnValue(null);
+      await handlers.onClose({}, ws as any);
+      expect(events).toEqual(['release']);
+    });
+
+    it('waits for the socket\'s own online write, so an offline write cannot be undone by it', async () => {
+      const held = holdNextUpdate();
+      const handlers = createAgentWsHandlers('agent-mid', agent('agent-mid'));
+      const ws = wsMock();
+      const opening = handlers.onOpen({}, ws as any);
+      await settle();
+      expect(db.update).toHaveBeenCalledTimes(1);
+      const events = recordClose();
+      const closing = handlers.onClose({}, ws as any);
+      await settle();
+      expect(events).toEqual(['release']);
+      held.finish();
+      await Promise.all([opening, closing]);
+      expect(events.filter((e) => e !== 'read').at(-1)).toBe('transition');
+    });
+
+    it('finding 3: a close stuck in its offline write never holds up the next connection', async () => {
+      const first = await connect('agent-stuck');
+      recordClose();
+      transitionDeviceOfflineMock.mockImplementation(() => new Promise(() => {}));
+      void first.handlers.onClose({}, first.ws as any);
+      await settle();
+      expect(transitionDeviceOfflineMock).toHaveBeenCalled();
+
+      vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
+      const second = await connect('agent-stuck');
+      expect(isAgentConnected('agent-stuck')).toBe(true);
+      expect(second.ws.send).toHaveBeenCalledWith(expect.stringContaining('"connected"'));
+    });
+
+    it('finding 3: a close stuck in its status read never holds up the next connection', async () => {
+      const first = await connect('agent-stuck-read');
+      vi.mocked(db.select).mockReturnValue({ from: () => ({ where: () => ({ limit: () => new Promise(() => {}) }) }) } as any);
+      void first.handlers.onClose({}, first.ws as any);
+      await settle();
+
+      vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
+      const second = await connect('agent-stuck-read');
+      expect(second.ws.send).toHaveBeenCalledWith(expect.stringContaining('"connected"'));
+    });
+
+    it("a replaced (orphan) socket's close or error touches neither the lease nor the status", async () => {
+      const first = await connect('agent-p6');
+      await connect('agent-p6');
+      const events = recordClose();
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      first.handlers.onError({}, first.ws as any);
+      await first.handlers.onClose({}, first.ws as any);
+      await settle();
+      spy.mockRestore();
+      expect(events).toEqual([]);
+      expect(isAgentConnected('agent-p6')).toBe(true);
+    });
+
+    it('an error on a socket that was never installed says nothing about the agent', async () => {
+      const handlers = createAgentWsHandlers('agent-p7n', agent('agent-p7n'));
+      const events = recordClose();
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      handlers.onError({}, wsMock() as any);
+      await settle();
+      spy.mockRestore();
+      expect(events).toEqual([]);
+    });
+
+    it('onError of the current socket runs the same steps, and the close event after it adds none', async () => {
+      const { handlers, ws } = await connect('agent-p7');
+      const events = recordClose();
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      handlers.onError({}, ws as any);
+      await handlers.onClose({}, ws as any);
+      await settle();
+      spy.mockRestore();
+      expect(events).toEqual(['release', 'read', 'release', 'transition']);
+      expect(beginOfflineTransitionMock).toHaveBeenCalledWith('error');
+      expect(isAgentConnected('agent-p7')).toBe(false);
+    });
+  });
+
+  it('evicting a socket gives up its own lease, and its later pong never takes it back', async () => {
+    const { handlers, ws, token } = await connect('agent-p-evict');
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    ws.send.mockImplementation(() => { throw new Error('gone'); });
+    expect(sendCommandToAgent('agent-p-evict', { id: 'cmd-evict', type: 'network_ping', payload: {} } as any)).toBe(false);
+    spy.mockRestore();
+
+    expect(isAgentConnected('agent-p-evict')).toBe(false);
+    expect(presenceReleaseMock).toHaveBeenCalledTimes(1);
+    expect(presenceReleaseMock).toHaveBeenCalledWith('agent-p-evict', expect.objectContaining({ connectionToken: token }));
+    presenceRenewMock.mockClear();
+    await handlers.onMessage(pong, ws as any);
+    expect(presenceRenewMock).not.toHaveBeenCalled();
+  });
+
+  it('onError of the current socket starts the tunnel reconnect grace', async () => {
+    const handlers = createAgentWsHandlers('agent-p8', { agentId: 'agent-p8', siteId: 'site-test', installIncarnation: 1, deviceId: 'device-p8', orgId: 'org-p8', partnerId: 'partner-p8' });
     const ws = wsMock();
     await handlers.onOpen({}, ws as any);
-    const token = connectionTokenFromSetCall();
+    vi.mocked(noteTunnelAgentDisconnected).mockClear();
 
     handlers.onError({}, ws as any);
 
-    expect(clearAgentPresence).toHaveBeenCalledWith('agent-p7', token);
+    expect(noteTunnelAgentDisconnected).toHaveBeenCalledWith('agent-p8');
+  });
+
+  it('a socket that connects clears any tunnel disconnect recorded for the agent', async () => {
+    const handlers = createAgentWsHandlers('agent-p9', { agentId: 'agent-p9', siteId: 'site-test', installIncarnation: 1, deviceId: 'device-p9', orgId: 'org-p9', partnerId: 'partner-p9' });
+    const ws = wsMock();
+    vi.mocked(noteTunnelAgentReconnected).mockClear();
+
+    await handlers.onOpen({}, ws as any);
+
+    expect(noteTunnelAgentReconnected).toHaveBeenCalledWith('agent-p9');
   });
   // #4142 W2: the relay-evict consumer closes a socket only when it is the
   // exact connection the producer's presence lease named.
@@ -4690,7 +5600,7 @@ describe('presence lifecycle (wave 3.5b #4084)', () => {
       const handlers = createAgentWsHandlers('agent-f1', { agentId: 'agent-f1', siteId: 'site-test', installIncarnation: 1, deviceId: 'device-f1', orgId: 'org-f1', partnerId: 'partner-f1' });
       const ws = wsMock();
       await handlers.onOpen({}, ws as any);
-      const token = connectionTokenFromSetCall();
+      const token = connectionTokenFromRenewCall();
 
       expect(disconnectAgentConnection('agent-f1', token, 4041, 'quick support session ended')).toBe('closed');
       expect(ws.close).toHaveBeenCalledWith(4041, 'quick support session ended');
@@ -4701,11 +5611,11 @@ describe('presence lifecycle (wave 3.5b #4084)', () => {
       const first = wsMock();
       const replacement = wsMock();
       await handlers.onOpen({}, first as any);
-      const staleToken = connectionTokenFromSetCall(0);
+      const staleToken = connectionTokenFromRenewCall(0);
       // A second handler set is a new connection with its own token.
       const replacementHandlers = createAgentWsHandlers('agent-f2', { agentId: 'agent-f2', siteId: 'site-test', installIncarnation: 1, deviceId: 'device-f2', orgId: 'org-f2', partnerId: 'partner-f2' });
       await replacementHandlers.onOpen({}, replacement as any);
-      expect(connectionTokenFromSetCall(1)).not.toBe(staleToken);
+      expect(connectionTokenFromRenewCall(1)).not.toBe(staleToken);
 
       expect(disconnectAgentConnection('agent-f2', staleToken, 4001, 'Tenant suspended')).toBe('token_mismatch');
       expect(replacement.close).not.toHaveBeenCalled();
@@ -4721,7 +5631,7 @@ describe('presence lifecycle (wave 3.5b #4084)', () => {
       const ws = wsMock();
       ws.close.mockImplementation(() => { throw new Error('socket gone'); });
       await handlers.onOpen({}, ws as any);
-      const token = connectionTokenFromSetCall();
+      const token = connectionTokenFromRenewCall();
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       expect(disconnectAgentConnection('agent-f3', token, 4040, 'orgId changed')).toBe('close-failed');
@@ -4815,8 +5725,9 @@ describe('Finding #3 — lifecycle recheck on sensitive operations', () => {
         pendingTokenHash: null,
         pendingWatchdogTokenHash: null,
         pendingTokenExpiresAt: null,
+        ...ACTIVE_TENANT_COLUMNS,
       }]);
-      vi.mocked(refreshAgentPresence).mockClear();
+      vi.mocked(presenceRenewMock).mockClear();
       now += AGENT_CREDENTIAL_RECHECK_TTL_MS + 1;
 
       vi.mocked(db.select).mockReturnValue(selectAgentDevice([{
@@ -4831,12 +5742,13 @@ describe('Finding #3 — lifecycle recheck on sensitive operations', () => {
         pendingTokenHash: null,
         pendingWatchdogTokenHash: null,
         pendingTokenExpiresAt: null,
+        ...ACTIVE_TENANT_COLUMNS,
       }]) as any);
 
       await handlers.onMessage({ data: JSON.stringify({ type, timestamp: 123 }) } as any, ws as any);
 
       expect(ws.close).toHaveBeenCalledWith(4001, 'Device no longer authorized');
-      expect(refreshAgentPresence).not.toHaveBeenCalled();
+      expect(presenceRenewMock).not.toHaveBeenCalled();
       expect(db.update).not.toHaveBeenCalled();
     },
   );
@@ -4865,15 +5777,60 @@ describe('Finding #3 — lifecycle recheck on sensitive operations', () => {
       pendingTokenHash: null,
       pendingWatchdogTokenHash: null,
       pendingTokenExpiresAt: null,
+      ...ACTIVE_TENANT_COLUMNS,
     }]);
-    vi.mocked(refreshAgentPresence).mockClear();
+    vi.mocked(presenceRenewMock).mockClear();
     now += AGENT_CREDENTIAL_RECHECK_TTL_MS + 1;
     vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
 
     await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws as any);
 
     expect(ws.close).toHaveBeenCalledWith(4001, 'Device no longer authorized');
-    expect(refreshAgentPresence).not.toHaveBeenCalled();
+    expect(presenceRenewMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['its partner is no longer active', { partnerStatus: 'pending' }],
+    ['its organization is no longer active', { orgStatus: 'suspended' }],
+  ])('closes the socket at the next lease re-check when %s', async (_label, change) => {
+    const credentialHash = createHash('sha256').update('tenant-agent-token').digest('hex');
+    const handlers = createAgentWsHandlers('agent-tenant-recheck', {
+      agentId: 'agent-tenant-recheck',
+      siteId: 'site-test',
+      installIncarnation: 1,
+      deviceId: 'device-tenant-recheck',
+      orgId: 'org-tenant-recheck',
+      partnerId: 'partner-tenant-recheck',
+      credentialTokenHash: credentialHash,
+    });
+    const liveRow = {
+      status: 'online',
+      agentTokenSuspendedAt: null,
+      agentTokenHash: credentialHash,
+      previousTokenHash: null,
+      previousTokenExpiresAt: null,
+      watchdogTokenHash: null,
+      previousWatchdogTokenHash: null,
+      previousWatchdogTokenExpiresAt: null,
+      pendingTokenHash: null,
+      pendingWatchdogTokenHash: null,
+      pendingTokenExpiresAt: null,
+      orgStatus: 'active',
+      orgDeletedAt: null,
+      partnerStatus: 'active',
+      partnerDeletedAt: null,
+    };
+    const ws = wsMock();
+    await connectAgentSocket(handlers, ws, [liveRow]);
+    expect(ws.close).not.toHaveBeenCalled();
+    vi.mocked(presenceRenewMock).mockClear();
+    now += AGENT_CREDENTIAL_RECHECK_TTL_MS + 1;
+    vi.mocked(db.select).mockReturnValue(selectAgentDevice([{ ...liveRow, ...change }]) as any);
+
+    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws as any);
+
+    expect(ws.close).toHaveBeenCalledWith(4001, 'Device no longer authorized');
+    expect(presenceRenewMock).not.toHaveBeenCalled();
   });
 
   it('fails closed at onOpen when the first bounded query does not return and no upgrade validation was recorded', async () => {
@@ -4903,7 +5860,7 @@ describe('Finding #3 — lifecycle recheck on sensitive operations', () => {
     expect(ws.close).toHaveBeenCalledWith(4001, 'Device authorization could not be verified');
     expect(ws.close).not.toHaveBeenCalledWith(4001, 'Device no longer authorized');
     expect(isAgentConnected('agent-generation-timeout')).toBe(false);
-    expect(setAgentPresence).not.toHaveBeenCalled();
+    expect(presenceRenewMock).not.toHaveBeenCalled();
     expect(db.update).not.toHaveBeenCalled();
 
     // The failed decision is terminal for this socket. Frames queued before
@@ -4936,12 +5893,13 @@ describe('Finding #3 — lifecycle recheck on sensitive operations', () => {
       pendingTokenHash: null,
       pendingWatchdogTokenHash: null,
       pendingTokenExpiresAt: null,
+      ...ACTIVE_TENANT_COLUMNS,
     }]) as any);
 
     await handlers.onOpen({}, ws as any);
 
     expect(ws.close).toHaveBeenCalledWith(4001, 'Device no longer authorized');
-    expect(setAgentPresence).not.toHaveBeenCalled();
+    expect(presenceRenewMock).not.toHaveBeenCalled();
     expect(db.update).not.toHaveBeenCalled();
   });
 
@@ -4971,6 +5929,7 @@ describe('Finding #3 — lifecycle recheck on sensitive operations', () => {
         pendingTokenHash: null,
         pendingWatchdogTokenHash: null,
         pendingTokenExpiresAt: null,
+        ...ACTIVE_TENANT_COLUMNS,
       }]);
       vi.mocked(handleTerminalOutput).mockClear();
       vi.mocked(handleDesktopFrame).mockClear();
@@ -4987,6 +5946,7 @@ describe('Finding #3 — lifecycle recheck on sensitive operations', () => {
         pendingTokenHash: null,
         pendingWatchdogTokenHash: null,
         pendingTokenExpiresAt: null,
+        ...ACTIVE_TENANT_COLUMNS,
       }]) as any);
 
       const sessionId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -5025,6 +5985,7 @@ describe('Finding #3 — lifecycle recheck on sensitive operations', () => {
       pendingTokenHash: null,
       pendingWatchdogTokenHash: null,
       pendingTokenExpiresAt: null,
+      ...ACTIVE_TENANT_COLUMNS,
     }]);
 
     await Promise.all(Array.from({ length: 10_000 }, () =>
@@ -5063,6 +6024,7 @@ describe('Finding #3 — lifecycle recheck on sensitive operations', () => {
       pendingTokenHash: null,
       pendingWatchdogTokenHash: null,
       pendingTokenExpiresAt: null,
+      ...ACTIVE_TENANT_COLUMNS,
     }]);
     now += AGENT_CREDENTIAL_RECHECK_TTL_MS + 1;
     vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
@@ -5183,6 +6145,7 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
       pendingTokenHash: null,
       pendingWatchdogTokenHash: null,
       pendingTokenExpiresAt: null,
+      ...ACTIVE_TENANT_COLUMNS,
       orgType: 'customer',
       ...overrides,
     };
@@ -5232,7 +6195,7 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
     });
     const ws = wsMock();
     await connectAgentSocket(handlers, ws, [generationRow()]);
-    vi.mocked(refreshAgentPresence).mockClear();
+    vi.mocked(presenceRenewMock).mockClear();
     return { handlers, ws };
   }
 
@@ -5268,13 +6231,13 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
     await handlers.onMessage(pong(), ws as any);
 
     expect(ws.close).not.toHaveBeenCalled();
-    expect(refreshAgentPresence).toHaveBeenCalledTimes(1);
+    expect(presenceRenewMock).toHaveBeenCalledTimes(1);
 
     // The next frame is still processed. Inside the retry backoff it does not
     // re-query (a fast-failing outage must not query on every frame)...
     await handlers.onMessage(pong(), ws as any);
     expect(ws.close).not.toHaveBeenCalled();
-    expect(refreshAgentPresence).toHaveBeenCalledTimes(2);
+    expect(presenceRenewMock).toHaveBeenCalledTimes(2);
     expect(db.select).toHaveBeenCalledTimes(1);
 
     // ...and after it, the check is retried: an indeterminate result never
@@ -5282,7 +6245,7 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
     now += AGENT_CREDENTIAL_RECHECK_UNKNOWN_RETRY_MS;
     await handlers.onMessage(pong(), ws as any);
     expect(ws.close).not.toHaveBeenCalled();
-    expect(refreshAgentPresence).toHaveBeenCalledTimes(3);
+    expect(presenceRenewMock).toHaveBeenCalledTimes(3);
     expect(db.select).toHaveBeenCalledTimes(2);
   });
 
@@ -5297,7 +6260,7 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
     await Promise.all(frames);
 
     expect(db.select).toHaveBeenCalledTimes(1);
-    expect(refreshAgentPresence).toHaveBeenCalledTimes(2);
+    expect(presenceRenewMock).toHaveBeenCalledTimes(2);
     expect(ws.close).not.toHaveBeenCalled();
   });
 
@@ -5344,7 +6307,7 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
 
     expect(ws.close).not.toHaveBeenCalled();
     expect(db.select).toHaveBeenCalledTimes(1);
-    expect(refreshAgentPresence).toHaveBeenCalledTimes(2);
+    expect(presenceRenewMock).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the socket open when the re-check exceeds its bounded wait, without piling up DB queries', async () => {
@@ -5360,13 +6323,13 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
     await frame;
 
     expect(ws.close).not.toHaveBeenCalled();
-    expect(refreshAgentPresence).toHaveBeenCalledTimes(1);
+    expect(presenceRenewMock).toHaveBeenCalledTimes(1);
 
     // While the first query is still waiting for a pooled connection, later
     // frames proceed at once and do not queue another query behind it.
     await handlers.onMessage(pong(), ws as any);
     expect(ws.close).not.toHaveBeenCalled();
-    expect(refreshAgentPresence).toHaveBeenCalledTimes(2);
+    expect(presenceRenewMock).toHaveBeenCalledTimes(2);
     expect(db.select).toHaveBeenCalledTimes(1);
   });
 
@@ -5388,9 +6351,9 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
     })]);
 
     await vi.waitFor(() => expect(ws.close).toHaveBeenCalledWith(4001, DENIED));
-    vi.mocked(refreshAgentPresence).mockClear();
+    vi.mocked(presenceRenewMock).mockClear();
     await handlers.onMessage(pong(), ws as any);
-    expect(refreshAgentPresence).not.toHaveBeenCalled();
+    expect(presenceRenewMock).not.toHaveBeenCalled();
   });
 
   it('fails closed with a distinct reason once indeterminate results outlast the grace window', async () => {
@@ -5405,14 +6368,14 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
     now += AGENT_CREDENTIAL_RECHECK_GRACE_MS;
     await handlers.onMessage(pong(), ws as any);
     expect(ws.close).not.toHaveBeenCalled();
-    expect(refreshAgentPresence).toHaveBeenCalledTimes(1);
+    expect(presenceRenewMock).toHaveBeenCalledTimes(1);
 
     now += 1;
     await handlers.onMessage(pong(), ws as any);
 
     expect(ws.close).toHaveBeenCalledWith(4001, UNVERIFIED);
     expect(ws.close).not.toHaveBeenCalledWith(4001, DENIED);
-    expect(refreshAgentPresence).toHaveBeenCalledTimes(1);
+    expect(presenceRenewMock).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(
       new RegExp(`agent-grace-expired.*${AGENT_CREDENTIAL_RECHECK_GRACE_MS + 1}ms`),
     ));
@@ -5423,7 +6386,7 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
     const selectsAtClose = vi.mocked(db.select).mock.calls.length;
     await handlers.onMessage(pong(), ws as any);
     expect(vi.mocked(db.select).mock.calls.length).toBe(selectsAtClose);
-    expect(refreshAgentPresence).toHaveBeenCalledTimes(1);
+    expect(presenceRenewMock).toHaveBeenCalledTimes(1);
     expect(ws.close).toHaveBeenLastCalledWith(4001, UNVERIFIED);
   });
 
@@ -5446,7 +6409,7 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
     await handlers.onMessage(pong(), ws as any);
 
     expect(ws.close).not.toHaveBeenCalled();
-    expect(refreshAgentPresence).toHaveBeenCalledTimes(3);
+    expect(presenceRenewMock).toHaveBeenCalledTimes(3);
   });
 
   it('a definitive denial still closes immediately, even while inside an indeterminate grace window', async () => {
@@ -5466,7 +6429,7 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
     await handlers.onMessage(pong(), ws as any);
 
     expect(ws.close).toHaveBeenCalledWith(4001, DENIED);
-    expect(refreshAgentPresence).toHaveBeenCalledTimes(1);
+    expect(presenceRenewMock).toHaveBeenCalledTimes(1);
     expect(await counterValue('breeze_agent_ws_credential_recheck_total', { result: 'unknown' })).toBe(unknownBefore + 1);
     expect(await counterValue('breeze_agent_ws_credential_recheck_total', { result: 'denied' })).toBe(deniedBefore + 1);
   });
@@ -5493,7 +6456,7 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
     expect(AGENT_IDENTITY_CHANGED_CLOSE_CODE).toBe(4040);
     expect(ws.close).toHaveBeenCalledWith(4040, AGENT_IDENTITY_CHANGED_CLOSE_REASON);
     expect(ws.close).not.toHaveBeenCalledWith(4001, expect.anything());
-    expect(refreshAgentPresence).not.toHaveBeenCalled();
+    expect(presenceRenewMock).not.toHaveBeenCalled();
     expect(await counterValue('breeze_agent_ws_closed_total', { reason: 'identity_changed' })).toBe(closedIdentityBefore + 1);
     expect(await counterValue('breeze_agent_ws_closed_total', { reason: 'denied' })).toBe(closedDeniedBefore);
     expect(await counterValue('breeze_agent_ws_credential_recheck_total', { result: 'identity_changed' })).toBe(recheckIdentityBefore + 1);
@@ -5504,7 +6467,7 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
     const selectsAtClose = vi.mocked(db.select).mock.calls.length;
     await handlers.onMessage(pong(), ws as any);
     expect(vi.mocked(db.select).mock.calls.length).toBe(selectsAtClose);
-    expect(refreshAgentPresence).not.toHaveBeenCalled();
+    expect(presenceRenewMock).not.toHaveBeenCalled();
     expect(ws.close).toHaveBeenLastCalledWith(4040, AGENT_IDENTITY_CHANGED_CLOSE_REASON);
     expect(ws.close).not.toHaveBeenCalledWith(4001, expect.anything());
   });
@@ -5538,9 +6501,9 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
     })).toBe(true);
     expect(ws.close).toHaveBeenCalledWith(4001, 'Agent credentials revoked');
 
-    vi.mocked(refreshAgentPresence).mockClear();
+    vi.mocked(presenceRenewMock).mockClear();
     await handlers.onMessage(pong(), ws as any);
-    expect(refreshAgentPresence).not.toHaveBeenCalled();
+    expect(presenceRenewMock).not.toHaveBeenCalled();
   });
 
   describe('onOpen: the upgrade validation is the first confirmation', () => {
@@ -5568,7 +6531,7 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
 
       expect(ws.close).not.toHaveBeenCalled();
       expect(isAgentConnected('agent-open-throws')).toBe(true);
-      expect(setAgentPresence).toHaveBeenCalledWith('agent-open-throws', expect.anything());
+      expect(presenceRenewMock).toHaveBeenCalledWith('agent-open-throws', INSTANCE_ID, expect.anything());
     });
 
     it('an onOpen re-check that exceeds its bounded wait keeps the socket and completes setup', async () => {
@@ -5585,7 +6548,7 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
 
       expect(ws.close).not.toHaveBeenCalled();
       expect(isAgentConnected('agent-open-timeout')).toBe(true);
-      expect(setAgentPresence).toHaveBeenCalledWith('agent-open-timeout', expect.anything());
+      expect(presenceRenewMock).toHaveBeenCalledWith('agent-open-timeout', INSTANCE_ID, expect.anything());
     });
 
     it('a definitive denial at onOpen still closes 4001 before any setup', async () => {
@@ -5599,7 +6562,7 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
 
       expect(ws.close).toHaveBeenCalledWith(4001, DENIED);
       expect(isAgentConnected('agent-open-denied')).toBe(false);
-      expect(setAgentPresence).not.toHaveBeenCalled();
+      expect(presenceRenewMock).not.toHaveBeenCalled();
       expect(db.update).not.toHaveBeenCalled();
     });
 
@@ -5621,13 +6584,14 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
       now = validatedAt + AGENT_CREDENTIAL_RECHECK_GRACE_MS;
       await handlers.onMessage(pong(), ws as any);
       expect(ws.close).not.toHaveBeenCalled();
-      expect(refreshAgentPresence).toHaveBeenCalledTimes(1);
+      // One renew at open, one for this pong (#13656 W2a: one renew primitive).
+      expect(presenceRenewMock).toHaveBeenCalledTimes(2);
 
       // ...and closed with the unverified reason just after it.
       now = validatedAt + AGENT_CREDENTIAL_RECHECK_GRACE_MS + 1;
       await handlers.onMessage(pong(), ws as any);
       expect(ws.close).toHaveBeenCalledWith(4001, UNVERIFIED);
-      expect(refreshAgentPresence).toHaveBeenCalledTimes(1);
+      expect(presenceRenewMock).toHaveBeenCalledTimes(2);
       expect(warn).toHaveBeenCalledWith(expect.stringMatching(
         new RegExp(`agent-open-outage.*${AGENT_CREDENTIAL_RECHECK_GRACE_MS + 1}ms`),
       ));
@@ -5697,7 +6661,7 @@ describe('#8838 — indeterminate credential re-check keeps the socket inside a 
 
 describe('#8838 — isAgentDeviceStillAuthorized is tri-state', () => {
   const tokenHash = createHash('sha256').update('tri-state-token').digest('hex');
-  const row = {
+  const credentialRow = {
     status: 'online',
     agentTokenSuspendedAt: null,
     agentTokenHash: tokenHash,
@@ -5711,6 +6675,7 @@ describe('#8838 — isAgentDeviceStillAuthorized is tri-state', () => {
     pendingTokenExpiresAt: null,
     orgType: 'customer',
   };
+  const row = { ...credentialRow, ...ACTIVE_TENANT_COLUMNS };
 
   function queueRows(rows: unknown[]) {
     vi.mocked(db.select).mockReturnValueOnce(selectAgentDevice(rows) as any);
@@ -5809,6 +6774,100 @@ describe('#8838 — isAgentDeviceStillAuthorized is tri-state', () => {
       watchdogTokenHash: tokenHash,
     }]);
     await expect(isAgentDeviceStillAuthorized('agent-t', tokenHash)).resolves.toBe('denied');
+  });
+
+  describe('the tenant rule the connection upgrade applies', () => {
+    // Written out, not derived: every organization status × every partner
+    // status (the enums in db/schema/orgs.ts). A connection stays open only for
+    // an active or trial organization under an active partner.
+    const ORG_STATUSES = ['active', 'suspended', 'trial', 'churned', 'offboarding', 'merging', 'archived', 'purging'];
+    const PARTNER_STATUSES = ['pending', 'active', 'suspended', 'churned', 'offboarding'];
+    const STAYS_OPEN = new Set(['active/active', 'trial/active']);
+    const tenant = { orgStatus: 'active', orgDeletedAt: null, partnerStatus: 'active', partnerDeletedAt: null };
+    const identity = { deviceId: 'dev-1', orgId: 'org-1', siteId: 'site-1', partnerId: 'partner-1' };
+    const located = { id: 'dev-1', orgId: 'org-1', siteId: 'site-1', partnerId: 'partner-1' };
+
+    const pairs = ORG_STATUSES.flatMap((orgStatus) => PARTNER_STATUSES.map((partnerStatus) => ({
+      orgStatus,
+      partnerStatus,
+      expected: STAYS_OPEN.has(`${orgStatus}/${partnerStatus}`) ? 'authorized' : 'denied',
+    })));
+
+    it('covers every organization and partner status pair', () => {
+      expect(pairs).toHaveLength(40);
+      expect(pairs.filter((p) => p.expected === 'authorized')).toHaveLength(2);
+    });
+
+    it.each(pairs)('$orgStatus organization under a $partnerStatus partner → $expected', async ({ orgStatus, partnerStatus, expected }) => {
+      queueRows([{ ...row, ...located, ...tenant, orgStatus, partnerStatus }]);
+      await expect(isAgentDeviceStillAuthorized('agent-t', tokenHash, identity)).resolves.toBe(expected);
+    });
+
+    it.each(pairs)('a soft-deleted $orgStatus organization under a $partnerStatus partner → denied', async ({ orgStatus, partnerStatus }) => {
+      queueRows([{ ...row, ...located, ...tenant, orgStatus, partnerStatus, orgDeletedAt: new Date('2026-11-01T00:00:00Z') }]);
+      await expect(isAgentDeviceStillAuthorized('agent-t', tokenHash, identity)).resolves.toBe('denied');
+    });
+
+    it.each([
+      ['the organization row is missing', { orgStatus: null, orgDeletedAt: null, partnerStatus: null, partnerDeletedAt: null }],
+      ['the partner row is missing', { partnerStatus: null, partnerDeletedAt: null }],
+      ['the partner is soft-deleted', { partnerDeletedAt: new Date('2026-11-01T00:00:00Z') }],
+    ] as const)('denies when %s', async (_label, overrides) => {
+      queueRows([{ ...row, ...located, ...tenant, ...overrides }]);
+      await expect(isAgentDeviceStillAuthorized('agent-t', tokenHash, identity)).resolves.toBe('denied');
+    });
+
+    it('applies the rule on the hash-less lifecycle seam too', async () => {
+      queueRows([{ ...row, ...tenant, partnerStatus: 'pending' }]);
+      await expect(isAgentDeviceStillAuthorized('agent-t')).resolves.toBe('denied');
+      queueRows([{ ...row, ...tenant, orgStatus: 'trial' }]);
+      await expect(isAgentDeviceStillAuthorized('agent-t')).resolves.toBe('authorized');
+    });
+
+    it('a tenant that is no longer active is a denial, not an identity change', async () => {
+      queueRows([{ ...row, ...located, ...tenant, orgId: 'org-2', partnerStatus: 'suspended' }]);
+      await expect(isAgentDeviceStillAuthorized('agent-t', tokenHash, identity)).resolves.toBe('denied');
+    });
+
+    it('reads the tenant status in the same single query as the credential', async () => {
+      queueRows([{ ...row, ...located, ...tenant, partnerStatus: 'pending' }]);
+      await expect(isAgentDeviceStillAuthorized('agent-t', tokenHash, identity)).resolves.toBe('denied');
+      queueRows([{ ...row, ...located, ...tenant }]);
+      await expect(isAgentDeviceStillAuthorized('agent-t', tokenHash, identity)).resolves.toBe('authorized');
+      // One statement per re-check, each projecting the tenant columns.
+      expect(db.select).toHaveBeenCalledTimes(2);
+      for (const [projection] of vi.mocked(db.select).mock.calls) {
+        expect(Object.keys(projection as object)).toEqual(
+          expect.arrayContaining(['orgStatus', 'orgDeletedAt', 'partnerStatus', 'partnerDeletedAt']),
+        );
+      }
+    });
+
+    it('a failed read stays unknown (the socket keeps its grace), never a tenant denial', async () => {
+      queueRejection(new Error('connection terminated unexpectedly'));
+      await expect(isAgentDeviceStillAuthorized('agent-t', tokenHash, identity)).resolves.toBe('unknown');
+      expect(db.select).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a row that carries no tenant columns on an authenticated connection', async () => {
+      queueRows([{ ...credentialRow, ...located }]);
+      await expect(isAgentDeviceStillAuthorized('agent-t', tokenHash, identity)).resolves.toBe('denied');
+    });
+
+    it.each(['orgStatus', 'orgDeletedAt', 'partnerStatus', 'partnerDeletedAt'] as const)(
+      'refuses an active tenant row that lacks the %s column',
+      async (column) => {
+        const partial: Record<string, unknown> = { ...credentialRow, ...located, ...tenant };
+        delete partial[column];
+        queueRows([partial]);
+        await expect(isAgentDeviceStillAuthorized('agent-t', tokenHash, identity)).resolves.toBe('denied');
+      },
+    );
+
+    it('refuses a row that carries no tenant columns on the hash-less seam too', async () => {
+      queueRows([{ ...credentialRow }]);
+      await expect(isAgentDeviceStillAuthorized('agent-t')).resolves.toBe('denied');
+    });
   });
 
   it.each([
@@ -7920,7 +8979,7 @@ describe('orphaned SNMP poll outcomes (#6021)', () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const result = { type: 'command_result' as const, commandId, status: 'failed' as const, error: 'walk timeout' };
     await processOrphanedCommandResult('agent-snmp-errors', deviceId, result);
-    expect(set).toHaveBeenCalledWith({ lastError: 'walk timeout', lastErrorAt: expect.any(Date), lastStatus: 'warning' });
+    expect(set).toHaveBeenCalledWith({ lastError: 'walk timeout', lastErrorAt: expect.any(Date), lastStatus: 'warning', pendingPollId: null });
     expect(warning).toHaveBeenCalledWith('[AgentWs] SNMP poll failed', { deviceId, orgId, snmpDeviceId, error: 'walk timeout' });
     await processOrphanedCommandResult('agent-snmp-errors', deviceId, result);
     expect(set).toHaveBeenCalledTimes(1);
@@ -7948,6 +9007,41 @@ describe('orphaned SNMP poll outcomes (#6021)', () => {
     });
     expect(set).toHaveBeenCalledWith({ lastError: null, lastErrorAt: null });
     expect(enqueueSnmpPollResults).not.toHaveBeenCalled();
+  });
+
+  async function dispatchCapturingWhere(commandId: string) {
+    await dispatch(commandId);
+    const where = vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ orgId }]) }));
+    const set = vi.fn(() => ({ where }));
+    vi.mocked(db.update).mockClear().mockReturnValue({ set } as any);
+    return { set, where };
+  }
+  const pendingPollWhere = (commandId: string) =>
+    and(eq('snmpDevices.id' as never, snmpDeviceId), eq('snmpDevices.pendingPollId' as never, commandId));
+
+  it('matches a failure on the poll pending for the device, and clears it', async () => {
+    const commandId = 'snmp-pending-failure-test';
+    const { set, where } = await dispatchCapturingWhere(commandId);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await processOrphanedCommandResult('agent-snmp-errors', deviceId, {
+      type: 'command_result', commandId, status: 'failed', error: 'walk timeout',
+    });
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ pendingPollId: null }));
+    expect(where).toHaveBeenCalledWith(pendingPollWhere(commandId));
+  });
+
+  it.each([true, false])('matches a success status write on the poll pending for the device (Redis: %s)', async (redisAvailable) => {
+    const commandId = `snmp-pending-success-test-${redisAvailable}`;
+    const { where } = await dispatchCapturingWhere(commandId);
+    vi.mocked(isRedisAvailable).mockReturnValue(redisAvailable);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await processOrphanedCommandResult('agent-snmp-errors', deviceId, {
+      type: 'command_result', commandId, status: 'completed', result: {
+        deviceId: snmpDeviceId, metrics: [{ oid: '1.3.6.1.2.1.1.3.0', name: 'uptime', value: 42 }],
+      },
+    });
+    expect(where).toHaveBeenCalledTimes(1);
+    expect(where).toHaveBeenCalledWith(pendingPollWhere(commandId));
   });
 
   it('rejects failure from another agent and a mismatched target', async () => {
@@ -8034,7 +9128,8 @@ describe('orphaned result expectations are shared across replicas (#4135)', () =
     expect(mode).toBe('PX');
     expect(ttlMs).toBeGreaterThan(29 * 60 * 1000);
     expect(ttlMs).toBeLessThanOrEqual(30 * 60 * 1000);
-    expect(JSON.parse(value)).toMatchObject({ agentId, kind: 'snmp', targetId: snmpDeviceId });
+    const opened = openServerSealedGrant('orphaned-result-expectation', key, value);
+    expect(opened.ok && opened.claims).toMatchObject({ agentId, kind: 'snmp', targetId: snmpDeviceId });
   });
 
   it('honors a result whose dispatch record exists only in Redis, exactly once', async () => {
@@ -8047,7 +9142,7 @@ describe('orphaned result expectations are shared across replicas (#4135)', () =
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       await processOrphanedCommandResult(agentId, deviceId, failedPoll('snmp-replica-consume'));
-      expect(set).toHaveBeenCalledWith({ lastError: 'walk timeout', lastErrorAt: expect.any(Date), lastStatus: 'warning' });
+      expect(set).toHaveBeenCalledWith({ lastError: 'walk timeout', lastErrorAt: expect.any(Date), lastStatus: 'warning', pendingPollId: null });
       expect(receiver.getdel).toHaveBeenCalledWith(dispatchedKey(dispatcher));
       expect(receiver.entries.size).toBe(0);
 
@@ -8154,7 +9249,9 @@ describe('cleanup supplemental command results', () => {
       const command = { id: commandId, deviceId: 'device-cleanup', type: 'file_delete', status, targetRole: 'agent',
         payload: { cleanupRunId: 'stored-run', path: '/tmp/a' }, result: { status } };
       const where = vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([command]) });
-      vi.mocked(db.select).mockReturnValue({ from: vi.fn().mockReturnValue({ where }) } as never);
+      vi.mocked(db.select)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where }) } as never)
+        .mockReturnValue(selectAgentDevice([{ status: 'online', agentTokenSuspendedAt: null, orgType: 'customer', ...ACTIVE_TENANT_COLUMNS }]) as never);
       await handlers.onMessage({ data: JSON.stringify({ type: 'command_result', commandId, status: 'failed', error: 'password=secret-value' }) } as never, ws as never);
       const lookup = new PgDialect().sqlToQuery(where.mock.calls[0]![0]);
       expect(lookup.params).toEqual(expect.arrayContaining([commandId, 'device-cleanup', 'agent', 'file_delete']));
@@ -8260,7 +9357,7 @@ describe('#6836 — onClose survives a markOffline context-prologue failure', ()
     vi.mocked(withDbAccessContext).mockImplementation((async (_ctx: any, fn: any) => fn()) as never);
   });
 
-  it('resolves (does not reject) and reports the failure, leaving the row for the offline detector', async () => {
+  it('resolves (does not reject), reports the failure, and leaves the offline flip to the detector', async () => {
     const markOfflineFailure = new Error(
       'RLS GUC prologue for withDbAccessContext(agentWs.onClose.markOffline) did not complete within 15000ms',
     );
@@ -8291,8 +9388,8 @@ describe('#6836 — onClose survives a markOffline context-prologue failure', ()
     // drops as a process-level unhandled rejection.
     await expect(handlers.onClose({}, ws as never)).resolves.toBeUndefined();
 
-    // The offline detector remains the fallback — no transition attempted
-    // here since the context never opened to run the body.
+    // #13656 W2a: without the row's lastSeenAt nothing proves the agent has not
+    // already reconnected, so nothing is written.
     expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
 
     // The failure is reported, not swallowed.
@@ -8471,6 +9568,17 @@ describe('update_status write coalescing', () => {
     expect(setMock).toHaveBeenCalledTimes(1);
     expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ status: 'updating' }));
     expect(vi.mocked(withDbAccessContext)).toHaveBeenCalledTimes(1);
+  });
+
+  it('an update_status write requests a status re-evaluation with the status the same UPDATE replaced', async () => {
+    rigUpdate(async () => [{ orgId: 'org-123', previousStatus: 'online' }]);
+
+    const handlers = createAgentWsHandlers('agent-upd-status', preValidatedAgent);
+    await handlers.onMessage(frame('3.0.0'), wsMock() as any);
+
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith({
+      deviceId: 'device-upd', orgId: 'org-123', from: 'online', to: 'updating',
+    });
   });
 
   it('sequential repeats of the same target version write once', async () => {
@@ -9075,7 +10183,7 @@ describe('W08 admission integration', () => {
     await openThenClose(createAgentWsHandlers('agent-123', preValidatedAgent), wsMock());
     expect(beginOfflineTransitionMock).toHaveBeenCalledWith('close');
     expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
-    expect(vi.mocked(clearAgentPresence)).toHaveBeenCalled(); // presence still cleared at once
+    expect(presenceReleaseMock).toHaveBeenCalled(); // presence still cleared at once
   });
 
   it('flips offline at once when admission admits the write, and returns the write slot after it', async () => {
@@ -9084,7 +10192,7 @@ describe('W08 admission integration', () => {
       return { transitioned: true };
     });
     await openThenClose(createAgentWsHandlers('agent-123', preValidatedAgent), wsMock());
-    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online']);
+    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object));
     expect(releaseOfflineWriteMock).toHaveBeenCalledTimes(1);
   });
 
@@ -9114,12 +10222,12 @@ describe('W08 admission integration', () => {
     await openThenError(createAgentWsHandlers('agent-123', preValidatedAgent), wsMock());
     expect(beginOfflineTransitionMock).toHaveBeenCalledWith('error');
     expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
-    expect(vi.mocked(clearAgentPresence)).toHaveBeenCalled();
+    expect(presenceReleaseMock).toHaveBeenCalled();
   });
 
   it('onError flips offline at once when admission admits the write, and returns the write slot after it', async () => {
     await openThenError(createAgentWsHandlers('agent-123', preValidatedAgent), wsMock());
-    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online']);
+    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object));
     expect(releaseOfflineWriteMock).toHaveBeenCalledTimes(1);
   });
 
@@ -9278,5 +10386,130 @@ describe('#4757: restore-point outcome ingest after the WS terminal CAS', () => 
       errorSpy.mockRestore();
     }
     expect(captureException).toHaveBeenCalled();
+  });
+});
+
+describe('#8840 pool lanes on the agent WebSocket', () => {
+  const snapshot = (store: PoolLaneStore | undefined) =>
+    store ? { lane: store.lane, tenantKey: store.tenantKey } : undefined;
+
+  afterEach(() => {
+    vi.mocked(withSystemDbAccessContext).mockImplementation((fn: any) => fn());
+    vi.mocked(withDbAccessContext).mockImplementation((_ctx: any, fn: any) => fn());
+  });
+
+  it('the pre-upgrade validator and the upgrade run on the agent lane, with no tenant', async () => {
+    const TOKEN = 'brz_pool_lane_token';
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn(() => ({
+        innerJoin: vi.fn(() => ({
+          where: vi.fn(() => ({
+            limit: vi.fn().mockResolvedValue([{
+              id: 'device-lane',
+              orgId: 'org-lane',
+              partnerId: 'partner-lane',
+              agentId: 'agent-lane',
+              siteId: 'site-lane',
+              installIncarnation: 1,
+              agentTokenHash: createHash('sha256').update(TOKEN).digest('hex'),
+              previousTokenHash: null,
+              previousTokenExpiresAt: null,
+              watchdogTokenHash: null,
+              previousWatchdogTokenHash: null,
+              previousWatchdogTokenExpiresAt: null,
+              status: 'online',
+              agentTokenSuspendedAt: null,
+              organizationType: 'customer',
+            }]),
+          })),
+        })),
+      })),
+    } as any);
+    const lookups: Array<ReturnType<typeof snapshot>> = [];
+    vi.mocked(withSystemDbAccessContext).mockImplementation((fn: any) => {
+      lookups.push(snapshot(getPoolLaneStore()));
+      return fn();
+    });
+    let upgradeStore: ReturnType<typeof snapshot>;
+    const app = createAgentWsRoutes((() => async (c: any) => {
+      upgradeStore = snapshot(getPoolLaneStore());
+      return c.text('upgraded');
+    }) as any);
+
+    const res = await app.request('/agent-lane/ws', { headers: { Authorization: `Bearer ${TOKEN}` } });
+
+    expect(res.status).toBe(200);
+    expect(lookups.length).toBeGreaterThan(0);
+    expect(lookups.every((store) => store?.lane === 'agent' && store.tenantKey === null)).toBe(true);
+    expect(upgradeStore).toEqual({ lane: 'agent', tenantKey: null });
+  });
+
+  it('every handler createAgentWsHandlers returns runs on the agent lane, charged to the agent org', async () => {
+    const seen: Record<string, ReturnType<typeof snapshot>> = {};
+    let current = '';
+    vi.mocked(withDbAccessContext).mockImplementation((_ctx: any, fn: any) => {
+      seen[current] ??= snapshot(getPoolLaneStore());
+      return fn();
+    });
+    vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
+    vi.mocked(db.update).mockReturnValue(updateResult() as any);
+    const socket = (agentId: string) => ({
+      handlers: createAgentWsHandlers(agentId, {
+        agentId,
+        siteId: 'site-test',
+        installIncarnation: 1,
+        deviceId: `device-${agentId}`,
+        orgId: 'org-lane-handlers',
+        partnerId: 'partner-lane-handlers',
+      }, { release: vi.fn() } as any),
+      ws: wsMock(),
+    });
+    // onError and onClose each mark the socket offline once, so one socket each.
+    const closing = socket('agent-lane-close');
+    const erroring = socket('agent-lane-error');
+
+    expect(getPoolLaneStore()).toBeUndefined();
+    current = 'onOpen';
+    await closing.handlers.onOpen({}, closing.ws as any);
+    await erroring.handlers.onOpen({}, erroring.ws as any);
+    // An ordinary frame, not the credential re-check: its write is the tenant's own.
+    current = 'onMessage';
+    await closing.handlers.onMessage(
+      { data: JSON.stringify({ type: 'update_status', targetVersion: '1.2.3' }) } as any,
+      closing.ws as any,
+    );
+    current = 'onClose';
+    await closing.handlers.onClose({}, closing.ws as any);
+    current = 'onError';
+    erroring.handlers.onError({}, erroring.ws as any);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const expected = { lane: 'agent', tenantKey: 'org-lane-handlers' };
+    expect(seen).toEqual({ onOpen: expected, onMessage: expected, onError: expected, onClose: expected });
+    expect(getPoolLaneStore()).toBeUndefined();
+  });
+
+  it('the credential re-check runs on the agent lane with no tenant, so a tenant ceiling can never block it', async () => {
+    const rechecks: Array<ReturnType<typeof snapshot>> = [];
+    vi.mocked(withSystemDbAccessContext).mockImplementation((fn: any) => {
+      rechecks.push(snapshot(getPoolLaneStore()));
+      return fn();
+    });
+    vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
+    vi.mocked(db.update).mockReturnValue(updateResult() as any);
+    const handlers = createAgentWsHandlers('agent-lane-recheck', {
+      agentId: 'agent-lane-recheck',
+      siteId: 'site-test',
+      installIncarnation: 1,
+      deviceId: 'device-lane-recheck',
+      orgId: 'org-lane-recheck',
+      partnerId: 'partner-lane-recheck',
+      credentialTokenHash: createHash('sha256').update('brz_recheck').digest('hex'),
+    });
+
+    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, wsMock() as any);
+
+    expect(rechecks.length).toBeGreaterThan(0);
+    expect(rechecks[0]).toEqual({ lane: 'agent', tenantKey: null });
   });
 });

@@ -112,13 +112,16 @@ function isCacheEntry(value: unknown): value is CacheEntry {
 /**
  * The device's cached value for `orgId`, or null on a miss, an entry bound to
  * another org, a malformed entry, or a Redis error (logged; never thrown).
- * `parse` may validate; a parse error is treated as a miss.
+ * `parse` validates the cached value against the shape the reader serves;
+ * it is required, so no reader serves an entry it has not checked. A parse
+ * error is treated as a miss (the resolver runs and its write replaces the
+ * entry).
  */
 export async function readDevicePolicyCache<T>(
   feature: DevicePolicyCacheFeature,
   deviceId: string,
   orgId: string | null,
-  parse: (settings: unknown) => T = (settings) => settings as T,
+  parse: (settings: unknown) => T,
 ): Promise<T | null> {
   if (!orgId) return null;
   let raw: string | null;

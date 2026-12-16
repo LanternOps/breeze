@@ -17,6 +17,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import type { Baseline } from './BaselineFormModal';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
+import { DeviceCell } from '../shared/list';
 
 type ApplyApproval = {
   id: string;
@@ -30,13 +31,27 @@ type ApplyApproval = {
     baselineId?: string;
     deviceIds?: string[];
     eligibleDeviceIds?: string[];
+    baselineDigest?: string;
+    baselineSnapshot?: {
+      name?: string;
+      osType?: string;
+      profile?: string;
+      settings?: Record<string, unknown>;
+    };
   };
+  /** Whether the baseline still matches what the request recorded; only a match can be approved or applied. */
+  baselineMatch?: 'matches' | 'changed' | 'not_recorded';
   expiresAt: string;
   approvedAt: string | null;
   consumedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
+
+function settingValueText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value);
+}
 
 type Props = {
   baseline?: Baseline;
@@ -319,7 +334,11 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                   {dryRunResult.skipped.map((s) => (
                     <div key={s.deviceId} className="flex items-center gap-2 rounded-md border bg-yellow-500/5 px-3 py-2 text-xs">
                       <AlertTriangle className="h-3.5 w-3.5 text-yellow-600" />
-                      <span className="font-medium">{s.hostname}</span>
+                      <DeviceCell
+                        device={{ id: s.deviceId, name: s.hostname }}
+                        showOrg={false}
+                        className="[&_span]:text-xs"
+                      />
                       <span className="text-muted-foreground">{s.reason}</span>
                     </div>
                   ))}
@@ -410,6 +429,12 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
               const StatusIcon = sc.icon;
               const deviceCount = approval.requestPayload?.deviceIds?.length ?? 0;
               const isExpired = new Date(approval.expiresAt) <= new Date();
+              const isOpen = approval.status === 'pending' || (approval.status === 'approved' && !approval.consumedAt);
+              const baselineMismatch = isOpen && approval.baselineMatch !== undefined && approval.baselineMatch !== 'matches';
+              const recordedSettings = approval.requestPayload?.baselineSnapshot?.settings;
+              const recordedEntries = recordedSettings && typeof recordedSettings === 'object'
+                ? Object.entries(recordedSettings)
+                : null;
 
               return (
                 <tr key={approval.id} className="border-b last:border-0 hover:bg-muted/20">
@@ -433,6 +458,40 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                       <StatusIcon className="h-3 w-3" />
                       {t(/* i18n-dynamic */ `auditBaselinesBaselineApplyTab.status.${sc.labelKey}`)}
                     </span>
+                    {baselineMismatch && (
+                      <p
+                        data-testid={`apply-request-baseline-changed-${approval.id}`}
+                        className="mt-1 flex max-w-xs items-start gap-1 text-xs text-yellow-700"
+                      >
+                        <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                        <span>
+                          {approval.baselineMatch === 'changed'
+                            ? t('auditBaselinesBaselineApplyTab.baselineState.changed')
+                            : t('auditBaselinesBaselineApplyTab.baselineState.notRecorded')}
+                        </span>
+                      </p>
+                    )}
+                    {recordedEntries && (
+                      <details data-testid={`apply-request-settings-${approval.id}`} className="mt-1 text-xs">
+                        <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+                          {t('auditBaselinesBaselineApplyTab.recordedSettings.summary', { count: recordedEntries.length })}
+                        </summary>
+                        <p data-testid={`apply-request-target-${approval.id}`} className="mt-1 text-muted-foreground">
+                          {t('auditBaselinesBaselineApplyTab.recordedSettings.target', {
+                            osType: approval.requestPayload?.baselineSnapshot?.osType ?? '—',
+                            profile: approval.requestPayload?.baselineSnapshot?.profile ?? '—',
+                          })}
+                        </p>
+                        <dl className="mt-1 max-h-48 space-y-0.5 overflow-auto rounded-md border bg-muted/20 p-2">
+                          {recordedEntries.map(([key, value]) => (
+                            <div key={key} className="flex gap-2">
+                              <dt className="font-mono">{key}</dt>
+                              <dd className="text-muted-foreground">{settingValueText(value)}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </details>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-right">{deviceCount}</td>
                   <td className="px-4 py-3 text-muted-foreground">
@@ -449,6 +508,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                     <div className="flex items-center justify-end gap-1">
                       {approval.status === 'pending' && !isExpired && (
                         <>
+                          {!baselineMismatch && (
                           <button
                             type="button"
                             onClick={() => handleDecision(approval.id, 'approved')}
@@ -462,6 +522,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                             )}
                             {t('auditBaselinesBaselineApplyTab.actions.approve')}
                           </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleDecision(approval.id, 'rejected')}
@@ -473,7 +534,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                           </button>
                         </>
                       )}
-                      {approval.status === 'approved' && !approval.consumedAt && (
+                      {approval.status === 'approved' && !approval.consumedAt && !baselineMismatch && (
                         <button
                           type="button"
                           onClick={() => handleExecuteApply(approval)}

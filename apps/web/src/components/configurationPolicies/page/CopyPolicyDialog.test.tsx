@@ -9,6 +9,7 @@ import { fetchWithAuth } from '../../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../../shared/Toast';
 import { i18n } from '@/lib/i18n';
+import { useFeaturesStore } from '../../../stores/featuresStore';
 import CopyPolicyDialog from './CopyPolicyDialog';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -36,6 +37,8 @@ const copyBodies = () =>
     .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>);
 
 beforeEach(() => {
+  // HP warranty collection is a hidden feature; most tests preview it.
+  useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['hp_warranty_collection'] });
   fetchMock.mockReset();
   vi.mocked(navigateTo).mockReset();
   route = () => undefined;
@@ -93,6 +96,25 @@ describe('CopyPolicyDialog', () => {
     ]);
   });
 
+  it('says why a feature whose MSP-kept values were withheld is not copied', async () => {
+    route = (url, body) =>
+      url.endsWith('/copy') && body?.dryRun
+        ? res(200, {
+            dryRun: true,
+            carried: ['patch'],
+            dropped: [{ featureType: 'automation', reason: 'protected_values_withheld' }],
+          })
+        : undefined;
+
+    open({ source: { id: 'pol-1', name: 'Workstations', orgId: null, parentPolicyId: null }, creator: 'organization' } as never);
+
+    const dropped = await screen.findByTestId('config-policy-copy-dropped');
+    const text = i18n.t('policies:configurationPolicies.copyPolicy.reasons.protected_values_withheld');
+    expect(text).not.toBe('policies:configurationPolicies.copyPolicy.reasons.protected_values_withheld');
+    expect(text).not.toBe(i18n.t('policies:configurationPolicies.copyPolicy.reasons.settings_not_valid'));
+    expect(dropped).toHaveTextContent(text);
+  });
+
   it('says before copying that HP\'s licence must be accepted again', async () => {
     route = (url, body) =>
       url.endsWith('/copy') && body?.dryRun
@@ -104,6 +126,20 @@ describe('CopyPolicyDialog', () => {
     expect(notices).toHaveTextContent('Warranty');
     expect(notices).toHaveTextContent(i18n.t('policies:configurationPolicies.copyPolicy.notices.consent_required'));
     expect(screen.queryByTestId('config-policy-copy-dropped')).toBeNull();
+  });
+
+  it('when HP warranty collection is not previewed, the notice does not tell the user to tick a switch that is not shown', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    route = (url, body) =>
+      url.endsWith('/copy') && body?.dryRun
+        ? res(200, { dryRun: true, carried: ['warranty'], dropped: [], notices: [{ featureType: 'warranty', code: 'consent_required' }] })
+        : undefined;
+    open();
+
+    const notices = await screen.findByTestId('config-policy-copy-notices');
+    expect(notices).toHaveTextContent(i18n.t('policies:configurationPolicies.copyPolicy.notices.consent_required_not_offered'));
+    expect(notices).toHaveTextContent('copied switched off');
+    expect(notices).not.toHaveTextContent(/Tick it/);
   });
 
   it('a real copy reports a licence notice the check did not show, in the same words', async () => {
@@ -173,6 +209,17 @@ describe('CopyPolicyDialog', () => {
 
     expect(await screen.findByTestId('config-policy-copy-preview-error')).toHaveTextContent(
       i18n.t('policies:configurationPolicies.copyPolicy.executeRequired'),
+    );
+    expect(screen.getByTestId('config-policy-copy-confirm')).toBeDisabled();
+  });
+
+  it('a dry run refused for a device-acting automation says why (#13622)', async () => {
+    route = (url, body) =>
+      url.endsWith('/copy') && body?.dryRun ? res(403, { error: 'x', code: 'AUTOMATION_EXECUTE_REQUIRED' }) : undefined;
+    open();
+
+    expect(await screen.findByTestId('config-policy-copy-preview-error')).toHaveTextContent(
+      i18n.t('policies:configurationPolicies.copyPolicy.automationExecuteRequired'),
     );
     expect(screen.getByTestId('config-policy-copy-confirm')).toBeDisabled();
   });

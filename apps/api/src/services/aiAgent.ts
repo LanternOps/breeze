@@ -6,7 +6,7 @@
  * via streamingSessionManager.ts and aiAgentSdkTools.ts.
  */
 
-import { db, withSystemDbAccessContext, runAfterDbContextCommit } from '../db';
+import { db, withSystemDbAccessContext, runAfterDbContextCommit, runOutsideDbContext } from '../db';
 import { captureException } from './sentry';
 import { requestLikeFromSnapshot, writeAuditEventAsync } from './auditEvents';
 import { aiSessions, aiMessages, aiToolExecutions, approvalRequests, delegantM365Connections, devices } from '../db/schema';
@@ -20,6 +20,7 @@ import type { ActiveSession } from './streamingSessionManager';
 import type { ToolExposure } from './aiModels/toolExposure';
 import { escapeLike } from '../utils/sql';
 import { getActiveDeviceContext } from './brainDeviceContext';
+import { olderDeviceNotesLine } from './deviceNoteBounds';
 import { resolveEntityForCaller, resolveEntityRef, isResolveFailure } from './wisp/entityRefs';
 import { ceilingAdmitsTool, type GrantCeiling } from './wisp/grantAuthority';
 import {
@@ -463,8 +464,8 @@ async function anchorWispSession(
  *
  * `allowAnyOwnerInOrg: true` relaxes the owner check to an org-only lookup. It is
  * ONLY for genuine admin/moderation routes (unflag) and internal callers that
- * re-assert authorization themselves (`handleApproval`, which independently
- * asserts owner for SR5-10). Never pass it from an ordinary user-facing route.
+ * re-assert authorization themselves (`loadSelfDecidableExecution`, which
+ * independently asserts the session owner). Never pass it from an ordinary user-facing route.
  */
 export async function getSession(
   sessionId: string,
@@ -764,7 +765,7 @@ async function closeOutApprovalWait(
       const result = await withSystemDbAccessContext(async () => {
         // Lock order (#12084 review): the linked mobile approval_requests
         // rows first, then the execution row, as the mobile decide, the
-        // approval-expiry reaper and handleApproval take them. Taking the
+        // approval-expiry reaper and the chat deny take them. Taking the
         // execution row first deadlocked with a mobile decide that had
         // already CAS'd its request and was about to mirror onto this row.
         // Helper/PAM rows have no approval_requests row; this locks nothing.
@@ -888,7 +889,7 @@ async function closeOutApprovalWait(
  * close-out (`closeOutApprovalWait`), so one row has one outcome. On a
  * timeout a decision made before the close-out wins, an approval included,
  * which then returns `true`. On a settle the stop wins and nothing runs. Once
- * the close-out has closed the row nothing can approve it: `handleApproval`
+ * the close-out has closed the row nothing can approve it: the chat decision
  * requires a pending execution row, and the mobile decide requires a pending
  * `approval_requests` row, which the close-out expires in the same
  * transaction.
@@ -957,50 +958,56 @@ export async function waitForApproval(
 }
 
 /**
- * Approve or reject a pending tool execution.
+ * The execution a chat decision may act on: still pending, not bound to an
+ * action intent, owned by the route's session, in a session the caller owns.
+ * Null (with a server-side log for the security-relevant refusals) for
+ * anything else; the routes answer that with their generic responses.
+ *
+ * Shared by both chat decisions: the deny below and the approve in
+ * services/approvals/chatToolApproval.ts. Reads only and takes no lock, so the
+ * approve can hand the decision to the decide core's own transaction.
  */
-export async function handleApproval(
+export async function loadSelfDecidableExecution(
   executionId: string,
-  approved: boolean,
   auth: AuthContext,
-  expectedSessionId?: string
-): Promise<boolean> {
+  expectedSessionId?: string,
+): Promise<typeof aiToolExecutions.$inferSelect | null> {
   const [execution] = await db
     .select()
     .from(aiToolExecutions)
     .where(eq(aiToolExecutions.id, executionId))
     .limit(1);
 
-  if (!execution || execution.status !== 'pending') return false;
+  if (!execution || execution.status !== 'pending') return null;
 
   if (execution.intentId) {
     // Intent-backed (Tier-3 durable action-intents flow, spec §6.1): this
     // execution's real approval state lives on action_intents.status, decided
     // by services/actionIntents/intentService.ts's approver fan-out — NOT by
-    // this route. Flipping ai_tool_executions here would report success while
-    // nothing was actually decided (whole-branch review CRITICAL-3): the chat
-    // flow blocks on waitForIntentDecision reading action_intents.status, so
-    // a bare status flip is a silent no-op that times the session out.
+    // the chat routes. Flipping ai_tool_executions here would report success
+    // while nothing was actually decided (whole-branch review CRITICAL-3): the
+    // chat flow blocks on waitForIntentDecision reading action_intents.status,
+    // so a bare status flip is a silent no-op that times the session out.
     //
-    // This also must NOT fall through to the SR5-10 owner-only check below —
+    // This also must NOT fall through to the owner-only check below —
     // the intents model is a FOUR-EYES approval (the requester is usually NOT
     // an eligible approver of their own intent), the opposite of the
-    // session-owner self-approval this function otherwise implements. Decide
-    // via the /approvals surface (mobile push or the Approvals queue)
-    // instead. Route callers use isIntentBackedExecution() to turn this
-    // `false` into an honest "pending" response instead of a bare 404.
+    // session-owner self-approval the chat routes implement. Decide via the
+    // /approvals surface (mobile push or the Approvals queue) instead. Route
+    // callers use isIntentBackedExecution() to turn this refusal into an
+    // honest "pending" response instead of a bare 404.
     console.warn(
       '[AI] Self-approve attempt on intent-backed execution rejected (four-eyes model):',
       JSON.stringify({ executionId, intentId: execution.intentId, actorId: auth.user.id }),
     );
-    return false;
+    return null;
   }
 
   if (expectedSessionId && execution.sessionId !== expectedSessionId) {
-    // SECURITY: a caller approved an execution via a session route that does not
-    // own it (cross-session approval-forgery attempt). We keep returning `false`
-    // so the route response stays a generic 404 (no enumeration), but the
-    // mismatch is security-relevant and must not be silent — log it server-side.
+    // SECURITY: a caller decided an execution via a session route that does not
+    // own it (cross-session approval-forgery attempt). The route response stays
+    // a generic 404 (no enumeration), but the mismatch is security-relevant and
+    // must not be silent — log it server-side.
     console.warn(
       '[AI] Cross-session approval mismatch rejected:',
       JSON.stringify({
@@ -1010,15 +1017,15 @@ export async function handleApproval(
         actorId: auth.user.id,
       }),
     );
-    return false;
+    return null;
   }
 
   // Internal org-scoped lookup (owner is asserted explicitly below, so this must
   // NOT owner-bind — otherwise a valid owner-check couldn't read session.userId).
   const session = await getSession(execution.sessionId, auth, { allowAnyOwnerInOrg: true });
-  if (!session) return false;
+  if (!session) return null;
 
-  // SR5-10 (SECURITY-CRITICAL): the approver MUST be the session owner. Approving
+  // The decider MUST be the session owner. Approving
   // resumes the paused tool under the ORIGINAL (queuing user's) session
   // authorization; letting an org peer approve would execute a privileged action
   // the victim queued, laundering it through the victim's grants/MFA/site scope.
@@ -1034,16 +1041,37 @@ export async function handleApproval(
         actorId: auth.user.id,
       }),
     );
-    return false;
+    return null;
   }
+
+  return execution;
+}
+
+/** The decision reason recorded on an approval request decided from chat. */
+export const CHAT_DECISION_REASON = 'Decided inline in chat by the session owner';
+
+/**
+ * Deny a pending tool execution from chat. A deny needs no factor and no
+ * approval-security policy (a technician must always be able to refuse), and
+ * it works whether or not the execution has a linked approval request.
+ *
+ * An approve never comes here: it goes through the decide core
+ * (services/approvals/chatToolApproval.ts → decideApprovalRequest), which
+ * applies the approval-security policy the Approvals page applies.
+ */
+export async function rejectChatToolExecution(
+  executionId: string,
+  auth: AuthContext,
+  expectedSessionId?: string,
+): Promise<boolean> {
+  const execution = await loadSelfDecidableExecution(executionId, auth, expectedSessionId);
+  if (!execution) return false;
 
   // CAS, not a blind update: the pre-check SELECT above races the settle
   // paths (#3089 — settleApprovalWaits marks a settled wait's row 'rejected'
   // the moment a new message/interrupt arrives) and the waitForApproval
-  // timeout writer. Without the status guard, an Approve click landing just
-  // after a settle would flip 'rejected' back to a stranded 'approved' that
-  // nothing will ever execute — while this function reports success to the
-  // UI. Zero rows updated means we lost such a race: report failure honestly.
+  // timeout writer. Zero rows updated means we lost such a race: report
+  // failure honestly.
   //
   // #12084 review: lock the linked mobile request first, the order the
   // wait's close-out and the mobile decide take these rows, so a click
@@ -1052,7 +1080,7 @@ export async function handleApproval(
   const [updated] = await db
     .update(aiToolExecutions)
     .set({
-      status: approved ? 'approved' : 'rejected',
+      status: 'rejected',
       approvedBy: auth.user.id,
       approvedAt: new Date()
     })
@@ -1064,34 +1092,31 @@ export async function handleApproval(
 
   if (!updated) return false;
   // #12421: a human deny is the chat path's main `rejected` write.
-  if (!approved) noteToolCall('rejected');
+  noteToolCall('rejected');
 
   // Mirror the decision onto the mobile-bridge approval_requests row (#3094).
   // The Tier-2 per_step flow creates BOTH ledgers (aiAgentSdk.ts
   // createSessionPreToolUse): ai_tool_executions (which waitForApproval polls)
-  // and an approval_requests row for the mobile /approvals surface. The
-  // /approvals decide route mirrors its decision back onto ai_tool_executions,
-  // but this inline web-chat path historically flipped only ai_tool_executions
-  // — leaving the bridge row 'pending' until its 5-minute TTL lapsed, which
-  // reads as an unattended-expired approval next to a recorded success in any
-  // audit review. The execution row above is the source of truth the SDK poll
-  // unblocks on. Deliberately no savepoint (#11225): with a context held, a failed
-  // mirror still fails the commit and rolls the decision back, so an approval is
-  // never recorded on one ledger and pending on the other. The catch only reports.
+  // and an approval_requests row for the mobile /approvals surface. Without
+  // this mirror the bridge row would stay 'pending' until its TTL lapsed,
+  // which reads as an unattended-expired approval in any audit review.
+  // Deliberately no savepoint (#11225): with a context held, a failed mirror
+  // still fails the commit and rolls the decision back, so a deny is never
+  // recorded on one ledger and pending on the other. The catch only reports.
   try {
     await db
       .update(approvalRequests)
       .set({
-        status: approved ? 'approved' : 'denied',
+        status: 'denied',
         decidedAt: new Date(),
-        decisionReason: 'Decided inline in chat by the session owner',
+        decisionReason: CHAT_DECISION_REASON,
       })
       .where(and(
         eq(approvalRequests.executionId, executionId),
         eq(approvalRequests.status, 'pending'),
       ));
   } catch (err) {
-    console.error('[AI] Failed to mirror chat approval onto approval_requests:', executionId, err);
+    console.error('[AI] Failed to mirror chat denial onto approval_requests:', executionId, err);
   }
 
   return true;
@@ -1100,11 +1125,10 @@ export async function handleApproval(
 /**
  * Whether a tool execution is bound to a durable action_intents row (Tier-3
  * chat flow — services/actionIntents/intentService.ts's createActionIntent).
- * Used by the sessions-approve routes to turn a `handleApproval` `false`
- * into an honest "pending, decide via /approvals" response instead of a bare
- * "not found" 404 when the false was actually due to the four-eyes guard
- * above (whole-branch review CRITICAL-3), without changing handleApproval's
- * boolean contract for the (unrelated, unchanged) non-intent paths.
+ * Used by the sessions-approve routes to turn a refused chat decision into an
+ * honest "pending, decide via /approvals" response instead of a bare
+ * "not found" 404 when the refusal was actually due to the four-eyes guard
+ * in loadSelfDecidableExecution (whole-branch review CRITICAL-3).
  */
 export async function isIntentBackedExecution(executionId: string): Promise<boolean> {
   const [execution] = await db
@@ -1117,11 +1141,11 @@ export async function isIntentBackedExecution(executionId: string): Promise<bool
 }
 
 /**
- * #9431: after a refused `handleApproval`, whether the refusal is because this
+ * #9431: after a refused chat decision, whether the refusal is because this
  * session's execution was ALREADY decided (in another window, in Approvals, on
  * mobile, or by a timeout) — so the approve route can answer a stale card
- * with "already decided" (or "expired", #12079) instead of the generic 404. The CAS in
- * handleApproval is what refuses the second decision; this only explains it.
+ * with "already decided" (or "expired", #12079) instead of the generic 404. The decision's
+ * CAS is what refuses the second decision; this only explains it.
  *
  * Null for anything the route must keep answering generically: a missing row,
  * another session's row (no cross-session disclosure — the route has already
@@ -1163,28 +1187,80 @@ export async function getDecidedExecutionOutcome(
 // ============================================
 
 /**
- * Wait for plan approval via in-memory promise.
- * The resolver is stored on session.planApprovalResolver and called
- * when the user clicks Approve/Reject on the plan review card.
- * 10-minute timeout (longer than per-step 5-min).
+ * Wait for an action plan's approval.
+ *
+ * Rule: a plan starts only when its approval request is approved, which only
+ * the decide core does (from the chat card through `decideChatToolExecution`,
+ * or on the Approvals page), after evaluating the approval-security policy.
+ * The core mirrors the decision onto the plan's approval execution row, and
+ * this wait polls that row (`waitForApproval`), so an approve made on the
+ * Approvals page or on mobile releases the plan as well.
+ *
+ * `session.planApprovalResolver` is the in-memory side: `false` ends the wait
+ * as not approved (a reject, an abort, a pause); the stop wins over an approve
+ * that lands at the same time, and the close-out expires the request so it
+ * can no longer be approved. `true` decides nothing: it only checks the row
+ * now instead of at the next poll.
+ *
+ * On timeout the row is closed out the same way; an approve that beat the
+ * close-out still counts.
  */
 export function waitForPlanApproval(
-  planId: string,
   session: ActiveSession,
+  executionId: string,
   timeoutMs = 600_000,
 ): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
-    const timer = setTimeout(() => {
-      session.planApprovalResolver = null;
-      resolve(false);
-    }, timeoutMs);
-
-    session.planApprovalResolver = (approved: boolean) => {
-      clearTimeout(timer);
-      session.planApprovalResolver = null;
+    const stop = new AbortController();
+    let settled = false;
+    const finish = (approved: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (session.planApprovalResolver === resolver) session.planApprovalResolver = null;
       resolve(approved);
     };
+    const resolver = (approved: boolean) => {
+      if (!approved) {
+        stop.abort();
+        finish(false);
+        return;
+      }
+      void readExecutionStatus(executionId).then(
+        (status) => { if (status === 'approved') finish(true); },
+        (err) => console.warn('[AI] Plan approval check failed; the poll continues:', executionId, err),
+      );
+    };
+    session.planApprovalResolver = resolver;
+
+    waitForApproval(executionId, timeoutMs, stop.signal).then(
+      (approved) => finish(approved),
+      (err) => {
+        console.error('[AI] Plan approval wait failed:', executionId, err);
+        captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
+          component: 'ai_plan_approval_wait',
+          executionId,
+        });
+        finish(false);
+      },
+    );
   });
+}
+
+/**
+ * The wake comes from a route, inside its request transaction: read on our
+ * own connection so a failure here can never touch that transaction.
+ */
+async function readExecutionStatus(executionId: string): Promise<string | null> {
+  const [row] = await runOutsideDbContext(() =>
+    withSystemDbAccessContext(() =>
+      db
+        .select({ status: aiToolExecutions.status })
+        .from(aiToolExecutions)
+        .where(eq(aiToolExecutions.id, executionId))
+        .limit(1),
+    ),
+  );
+  return row?.status ?? null;
 }
 
 
@@ -1315,7 +1391,7 @@ export async function buildSystemPrompt(
         // a failed check we simply skip loading rather than throwing.
         try {
           if (await canLoadDeviceContext(pageContext.id, auth)) {
-            const context = await getActiveDeviceContext(pageContext.id, auth);
+            const { entries: context, olderCount } = await getActiveDeviceContext(pageContext.id, auth);
             if (context.length > 0) {
               // Device memory is persisted untrusted text/JSON. Render it inside
               // a delimited untrusted-data block so it is treated as data, not
@@ -1330,6 +1406,11 @@ export async function buildSystemPrompt(
                   `- [${sanitizeUntrustedText(c.contextType, 40, memoryFlags).toUpperCase()}] ${sanitizeUntrustedText(c.summary, UNTRUSTED_FIELD_MAX_LENGTH, memoryFlags)}${detail}`
                 );
               }
+              // The reader returns the newest notes; say how many older ones it
+              // left out (#11986). A number computed here, never note text.
+              // First, so the block's size cap cuts the oldest notes, never this line.
+              const olderLine = olderDeviceNotesLine(olderCount);
+              if (olderLine) lines.unshift(olderLine);
               const memoryBlock = wrapUntrustedData('device_memory', lines.join('\n'), memoryFlags);
               if (memoryFlags.length > 0) {
                 // Same rationale as the page-context flags above: the content is

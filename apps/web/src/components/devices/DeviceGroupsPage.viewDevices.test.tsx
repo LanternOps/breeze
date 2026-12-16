@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import DeviceGroupsPage from './DeviceGroupsPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
-import { decodeFilterFromHash } from './filterUrl';
+import { parseListHash } from '../shared/list/useListHashState';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../stores/auth')>(),
@@ -49,8 +49,8 @@ describe('DeviceGroupsPage — view devices link', () => {
     const link = await waitFor(() => screen.getByTestId('group-view-devices-group-1'));
     expect(link.tagName).toBe('A');
     const href = link.getAttribute('href') ?? '';
-    expect(href.startsWith('/devices#filtersV2=')).toBe(true);
-    const group = decodeFilterFromHash(href.slice('/devices#'.length));
+    expect(href.startsWith('/devices#filters=')).toBe(true);
+    const group = parseListHash(href.slice('/devices'.length)).filter;
     expect(group).toEqual({
       operator: 'AND',
       conditions: [{ field: 'groupId', operator: 'in', value: ['group-1'] }],

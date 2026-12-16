@@ -50,6 +50,7 @@ import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import IslandErrorBoundary from "../shared/IslandErrorBoundary";
 import { revealDeviceTab } from "./revealDeviceTab";
+import { admissionReasonMessage } from "../scripts/admissionReason";
 
 type DeviceDetailPageProps = {
   deviceId: string;
@@ -866,7 +867,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
       } else {
         showToast({
           type: "error",
-          message: `${t("deviceDetailPage.failedToQueueScript")}: ${target?.reasonCode ?? target?.admission ?? "not_admitted"}`,
+          message: `${t("deviceDetailPage.failedToQueueScript")}: ${admissionReasonMessage(t, target?.reasonCode ?? target?.admission ?? "not_admitted")}`,
         });
       }
     } catch (err) {

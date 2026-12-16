@@ -1,0 +1,99 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useOrgStore } from '../../../stores/orgStore';
+import { DeviceCell } from './DeviceCell';
+import type { ObjectAction } from './types';
+
+vi.mock('../Toast', () => ({ showToast: vi.fn() }));
+
+interface Ref {
+  id: string;
+  status: string;
+}
+const ref: Ref = { id: 'dev-1', status: 'online' };
+const device = { id: 'dev-1', name: 'HOST-1', status: 'online', orgId: 'org-1', orgName: 'Org one' };
+
+function action(id: string, extra: Partial<ObjectAction<Ref, unknown>> = {}): ObjectAction<Ref, unknown> {
+  return { id, label: id, appliesTo: () => true, run: vi.fn().mockResolvedValue(undefined), surfaces: ['row'], ...extra };
+}
+
+function setScope(scope: 'all' | 'org') {
+  useOrgStore.setState(
+    scope === 'all'
+      ? ({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never)
+      : ({ currentOrgId: 'org-1', allOrgs: false, error: null, organizationsLoaded: true, organizations: [] } as never),
+  );
+}
+
+beforeEach(() => setScope('all'));
+
+describe('DeviceCell', () => {
+  it('names the device with a link to its record', () => {
+    render(<DeviceCell device={device} />);
+    const link = screen.getByRole('link', { name: 'HOST-1' });
+    expect(link).toHaveAttribute('href', '/devices/dev-1');
+  });
+
+  it('shows the status as a dot with a text label for assistive tech', () => {
+    render(<DeviceCell device={device} />);
+    const dot = screen.getByTestId('device-cell-status-dev-1');
+    expect(dot).toHaveAttribute('data-status', 'online');
+    expect(dot).toHaveTextContent('Online');
+  });
+
+  it('draws no dot when the row has no status', () => {
+    render(<DeviceCell device={{ ...device, status: undefined }} />);
+    expect(screen.queryByTestId('device-cell-status-dev-1')).toBeNull();
+  });
+
+  it('links the organization in the all-organizations view', () => {
+    render(<DeviceCell device={device} />);
+    expect(screen.getByRole('link', { name: 'Org one' })).toHaveAttribute('href', '/organizations/org-1');
+  });
+
+  it('leaves the organization out when one organization is selected', () => {
+    setScope('org');
+    render(<DeviceCell device={device} />);
+    expect(screen.queryByText('Org one')).toBeNull();
+  });
+
+  it('leaves the organization out when the row carries none', () => {
+    render(<DeviceCell device={{ ...device, orgName: undefined }} />);
+    expect(screen.queryByRole('link', { name: 'Org one' })).toBeNull();
+  });
+
+  it('renders the registry row actions in the same menu as a list row', async () => {
+    const user = userEvent.setup();
+    const run = vi.fn().mockResolvedValue(undefined);
+    render(
+      <DeviceCell
+        device={device}
+        rowActions={{ row: ref, actions: [action('reboot', { run, permission: 'devices:execute' }), action('compare', { surfaces: ['bulk'] })], permits: () => true }}
+      />,
+    );
+    const trigger = screen.getByTestId('device-cell-menu-dev-1');
+    expect(trigger).toHaveAccessibleName('Actions for HOST-1');
+    await user.click(trigger);
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['reboot']);
+    await user.click(screen.getByRole('menuitem', { name: 'reboot' }));
+    expect(run).toHaveBeenCalledWith({ mode: 'ids', ids: ['dev-1'], facts: [] });
+  });
+
+  it('renders no menu when no action is left for the viewer', () => {
+    render(<DeviceCell device={device} rowActions={{ row: ref, actions: [action('reboot', { permission: 'devices:execute' })], permits: () => false }} />);
+    expect(screen.queryByTestId('device-cell-menu-dev-1')).toBeNull();
+  });
+
+  it('a click on the cell does not reach the row', async () => {
+    const user = userEvent.setup();
+    const onRow = vi.fn();
+    render(
+      <div onClick={onRow}>
+        <DeviceCell device={device} rowActions={{ row: ref, actions: [action('reboot')], permits: () => true }} />
+      </div>,
+    );
+    await user.click(screen.getByTestId('device-cell-menu-dev-1'));
+    expect(onRow).not.toHaveBeenCalled();
+  });
+});

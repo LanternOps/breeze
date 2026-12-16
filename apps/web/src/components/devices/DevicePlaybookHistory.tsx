@@ -13,6 +13,7 @@ import {
   Ban,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import MaturityBadge from '../shared/MaturityBadge';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -236,6 +237,7 @@ export default function DevicePlaybookHistory({ deviceId, timezone }: DevicePlay
         <h2 className="text-lg font-semibold flex items-center gap-2">
           <PlayCircle className="h-5 w-5" />
           {t('devicePlaybookHistory.title')}
+          <MaturityBadge feature="playbooks" />
         </h2>
         <button
           type="button"

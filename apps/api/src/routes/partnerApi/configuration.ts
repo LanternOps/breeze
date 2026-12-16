@@ -41,7 +41,7 @@ interface DesiredConfigurationRow extends Record<string, unknown> {
 }
 
 // Exactly the keys breeze_partner_export_policy_settings_pre_patch emits for a
-// patch link (latest definition: 2026-12-31-160000-drop-policy-patch-auto-approve.sql).
+// patch link (latest definition: 2027-02-19-170000-patch-reboot-suspend-bitlocker.sql).
 // The retired policy-level approval keys are not here (#8188): a projection
 // that still emits one fails the policy closed below.
 const PATCH_NORMALIZED_MATERIAL_KEYS = [
@@ -59,6 +59,7 @@ const PATCH_NORMALIZED_MATERIAL_KEYS = [
   'rebootPromptTitle',
   'rebootPromptBody',
   'rebootPromptButton',
+  'rebootSuspendBitLocker',
   'exclusiveWindowsUpdate',
 ] as const;
 const PATCH_NORMALIZED_MATERIAL_KEY_SET = new Set<string>(PATCH_NORMALIZED_MATERIAL_KEYS);

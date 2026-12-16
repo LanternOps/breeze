@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { i18n } from '@/lib/i18n';
 import type { TFunction } from 'i18next';
 import { Trans, useTranslation } from 'react-i18next';
@@ -787,8 +788,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
   const passkeyCardRef = useCallback((node: HTMLDivElement | null) => {
     if (!node || !passkeyReauthReturn || passkeyLandingDone.current) return;
     passkeyLandingDone.current = true;
-    // jsdom has no layout and so no `scrollIntoView`; optional-call it.
-    node.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    scrollWithinNearest(node, { block: 'start', behavior: 'smooth' });
     if (passkeyReauthReturn === 'delete') {
       node.querySelector<HTMLButtonElement>('[data-testid="passkey-delete"]')?.focus();
     }

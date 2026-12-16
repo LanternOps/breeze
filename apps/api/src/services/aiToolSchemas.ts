@@ -1,4 +1,4 @@
-import { AI_AGENT_RUN_STATUSES, utf8MaxBytes } from '@breeze/shared';
+import { AI_AGENT_RUN_STATUSES, TICKET_REPLY_CLASSES, utf8MaxBytes, WISP_PROMOTION_LANES } from '@breeze/shared';
 import { EXPORT_DATASETS } from './aiToolsExportDatasetNames';
 /**
  * AI Tool Input Schemas
@@ -51,6 +51,7 @@ import {
 import { WORKLOAD_RUNTIMES, WORKLOAD_STATES, ACTOR_TYPES, assignPolicySchema, AI_AGENT_ACTING_KINDS, INVOICE_STATUSES, QUOTE_ACCEPT_ON_BEHALF_METHODS, currencyCodeSchema, monitorKindSchema, ticketLinkTypeSchema, ticketTypeSchema } from '@breeze/shared';
 import {
   backupProfileSelectionsSchema,
+  onlyRetryablePatternCheckIssues,
   proposeScriptInputSchema,
   ringAutoApproveSchema,
   ringAppRulesSchema,
@@ -61,6 +62,7 @@ import {
   SYSTEM_CLEANUP_ACTION_IDS,
 } from '@breeze/shared/validators';
 import { aiRunContextInputShape } from './scriptRunRequest';
+import { ticketReplyIntentSchema } from './ticketReply/replyIntentSchema';
 import { findUnknownInputKeys, formatUnknownKeyFinding, unknownKeysCovered } from './aiToolUnknownKeys';
 import { SPECIALIST_KINDS, type SpecialistKind } from './wisp/specialistPolicy';
 import { keysetZodShape, pageZodShape } from './aiToolPagination';
@@ -158,7 +160,7 @@ export const deliveryToolShape = {
   severity: z.enum(['critical','high','medium','low','info']).optional(), kind: monitorKindSchema.optional(),
   siteId: uuid.optional(), monitorId: uuid.optional(), data: z.record(z.string(), z.unknown()).optional(),
 };
-const routingSource = z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai']);
+const routingSource = z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']);
 const routingPriority = z.enum(['low', 'normal', 'high', 'urgent']);
 /**
  * ioc_hunt (#6263 W05, #6268): one flat shape over seven actions; the
@@ -555,11 +557,16 @@ export const wispSpecialistRequestSchema = z.strictObject({
   pinnedDigest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 });
 
+// AI-run helpdesk loop W06 (#4176): the ticket_ai_reply carrier's arguments.
+export { ticketReplyIntentSchema };
+
 // Tool schemas
 export const toolInputSchemas: Record<string, z.ZodType> = {
   // Wisp W07 specialists.
   launch_specialist: launchSpecialistInputSchema,
   wisp_specialist_request: wispSpecialistRequestSchema,
+  // AI-run helpdesk loop W06: the human-only reply approval carrier.
+  ticket_ai_reply: ticketReplyIntentSchema,
   // Wisp W03 memory (services/wisp/memoryTools.ts).
   recall: z.object(recallShape),
   remember: rememberInputSchema,
@@ -884,6 +891,10 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     ...pageZodShape(18, 100),
     // draft (P2-4): which ticket_drafts kind this proposal is.
     kind: z.enum(['reply', 'resolution_note']).optional(),
+    // draft (W01, #4176): what a reply draft does. The triage finisher passes
+    // the proposal's class through (already coerced to the closed list);
+    // a missing one stores 'other'. Ignored on a resolution note.
+    replyClass: z.enum(TICKET_REPLY_CLASSES).optional(),
     isPublic: z.boolean().optional(),
     pendingReason: z.string().max(500).optional(),
     timeEntryId: uuid.optional(),
@@ -1047,13 +1058,24 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   // Creation sets it from the authenticated org and rejects
   // `args.orgId !== intent.orgId`; the executor re-asserts the same equality
   // under the graduation lock before writing. See aiToolsAiAgentGovernance.ts.
-  // Keys mirror the tool's advertised input_schema exactly; a key Zod does not
-  // know is refused as an unknown argument (#11861; was stripped, #2814).
+  // Keys mirror the tool's advertised input_schema, plus the server-only
+  // `lane` (set by the promote route, re-validated at release, never
+  // advertised; a model that sends it is told where to request a Wisp
+  // promotion, aiSdkToolArgGuard.ts). A key Zod does not know is refused as
+  // an unknown argument (#11861; was stripped, #2814).
   manage_ai_agents: z.object({
     action: z.enum(['authorize_supervised_key']),
     kind: z.enum(AI_AGENT_ACTING_KINDS),
     opKey: z.string().min(3).max(120),
     orgId: uuid,
+    // #12956 W03a (plan D7): the promotion lane, carried in the intent's
+    // arguments. The release re-validates the stored arguments here, so a
+    // Wisp-lane intent (`lane: 'wisp'`) must pass. Absent = the ordinary lane;
+    // the promote route adds it only for the Wisp lane. Validated, never
+    // advertised (aiToolsAiAgentGovernance.ts, aiAgentSdkTools.ts): only the
+    // promote route may file a Wisp lane (createActionIntent refuses it from
+    // any tool call).
+    lane: z.enum(WISP_PROMOTION_LANES).optional(),
   }),
 
   // operator_plan (Recipe Library spec 6.4): never model-callable; the schema
@@ -2190,7 +2212,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   list_ticket_routing_rules: z.object({ orgId: uuid.optional(), limit: z.number().int().min(0).max(200).optional() }),
   test_ticket_routing_rule: z.object({
     orgId: uuid,
-    source: z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai']),
+    source: z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']),
     subject: z.string().min(1).max(255),
     requesterEmail: z.string().max(320).nullable(),
     categoryId: uuid.optional(),
@@ -2557,20 +2579,6 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     { message: 'name, type, and config are required for create' },
   ),
 
-  manage_saved_filters: z.object({
-    action: z.enum(['list', 'get', 'create', 'delete']),
-    filterId: uuid.optional(),
-    name: z.string().min(1).max(255).optional(),
-    description: z.string().max(2000).optional(),
-    conditions: z.record(z.string(), z.unknown()).optional(),
-  }).refine(
-    (d) => !['get', 'delete'].includes(d.action) || !!d.filterId,
-    { message: 'filterId is required for get/delete actions' },
-  ).refine(
-    (d) => d.action !== 'create' || (!!d.name && !!d.conditions),
-    { message: 'name and conditions are required for create' },
-  ),
-
   query_custom_fields: z.object({
     action: z.enum(['list_definitions', 'get_device_values']),
     deviceId: uuid.optional(),
@@ -2839,6 +2847,9 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   ...m365ToolSchemas,
 };
 
+/** The answer for an input refused only because pattern checks were busy (retryable). */
+export const PATTERN_CHECK_BUSY_MESSAGE = 'Pattern checks are busy. Try again in a moment with the same input.';
+
 /**
  * Validate tool input against the registered schema.
  * Returns { success: true } if valid, or { success: false, error } with details.
@@ -2870,6 +2881,12 @@ export function validateToolInput(
   const zodIssues = result.success
     ? []
     : result.error.issues.filter((i) => !(i.code === 'unrecognized_keys' && unknownKeysCovered(unknown, i.path, i.keys)));
+
+  // A pattern check refused only because the shared per-turn probe budget was
+  // spent says nothing about the input: the same call can pass in a moment.
+  if (unknown.length === 0 && onlyRetryablePatternCheckIssues(zodIssues)) {
+    return { success: false, error: PATTERN_CHECK_BUSY_MESSAGE };
+  }
 
   // Object-level refinements (e.g. "install requires patchIds and deviceIds")
   // carry an empty `path`, so prefixing every message with `${path}: ` yields a

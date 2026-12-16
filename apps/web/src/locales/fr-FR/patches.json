@@ -131,7 +131,9 @@
     },
     "status": {
       "ok": "OK",
-      "outstanding": "{{count}} exceptionnel"
+      "outstanding": "{{count}} exceptionnel",
+      "imagesBehind_one": "{{count}} image en retard",
+      "imagesBehind_other": "{{count}} images en retard"
     },
     "reboot": {
       "offlineTitle": "L’appareil est hors ligne — cela reflète l’état du système d’exploitation lors de son dernier check-in et peut être obsolète.",
@@ -166,6 +168,45 @@
       "range": "{{from}}–{{to}} sur {{total}}",
       "previous": "Page précédente",
       "next": "Page suivante"
+    },
+    "quickFilters": {
+      "needsPatches": "Correctifs en attente",
+      "critical": "Critique",
+      "failed": "Installations échouées",
+      "reboot": "Redémarrage en attente",
+      "thirdParty": "En attente de tiers",
+      "compliant": "Conforme"
+    },
+    "fields": {
+      "compliant": "Conforme aux correctifs",
+      "pending": "Correctifs en attente",
+      "approved": "Correctifs approuvés",
+      "awaitingApproval": "Correctifs en attente d’approbation",
+      "failed": "Installations de correctifs échouées",
+      "os": "Correctifs du système d’exploitation",
+      "thirdParty": "Correctifs de tiers",
+      "critical": "Correctifs critiques",
+      "important": "Correctifs importants",
+      "staleImages": "Images de conteneur en retard",
+      "lastActivity": "Dernière activité de correctifs",
+      "lastInstalledAt": "Dernière installation de correctifs",
+      "lastScannedAt": "Dernière analyse de correctifs"
+    },
+    "install": {
+      "queued_one": "Installation des correctifs en file d’attente sur {{count}} appareil.",
+      "queued_other": "Installation des correctifs en file d’attente sur {{count}} appareils.",
+      "skippedNoApproved": "{{count}} ignorés : aucun correctif approuvé à installer",
+      "skippedUnavailable": "{{count}} ignorés : introuvables ou sans accès",
+      "skippedRemoved": "{{count}} ignorés : retirés de Breeze",
+      "ringNote": "Chaque appareil installe ce que permet son anneau de mise à jour ; la tâche peut donc encore en ignorer certains. Ouvrez les résultats pour voir chaque appareil.",
+      "viewResults": "Voir les résultats",
+      "viewResultsFor": "Voir les résultats pour {{org}}",
+      "dismiss": "Fermer",
+      "failed": "Impossible de mettre l’installation des correctifs en file d’attente",
+      "noneQueued": "Rien n’a été mis en file d’attente : aucun correctif approuvé à installer sur les appareils sélectionnés",
+      "notStarted": "{{count}} tâches de correctifs sur {{total}} ont été créées, mais pas encore démarrées. Breeze réessaie automatiquement.",
+      "nothingApproved": "Aucun correctif approuvé à installer",
+      "busy": "Une analyse ou une installation de correctifs est encore en cours d’envoi. Attendez qu’elle se termine."
     }
   },
   "patchInstallHistory": {
@@ -352,6 +393,10 @@
     "title": "Gestion des correctifs",
     "description": "Gérer les anneaux de mise à jour, les approbations, la conformité et les déploiements de correctifs.",
     "ringScopeHint": "Les anneaux de mise à jour sont gérés au niveau du partenaire",
+    "partnerWideAccess": {
+      "approvals": "L’approbation, le refus ou le report de correctifs nécessite l’accès à toutes les organisations.",
+      "rings": "La création, la modification ou la suppression d’anneaux de mise à jour nécessite l’accès à toutes les organisations."
+    },
     "loadingRings": "Chargement des anneaux de mise à jour...",
     "tabs": {
       "compliance": "Conformité",
@@ -570,6 +615,7 @@
     "featureUpdates": {
       "title": "Mises à jour de fonctionnalités Windows",
       "description": "Si les appareils de cet anneau reçoivent les versions de fonctionnalités Windows (par exemple 25H2). Breeze ne les installe que par les règles d'approbation ci-dessous ; ajoutez une exception Mises à jour des fonctionnalités pour les approuver automatiquement.",
+      "windowsOnly": "Ces réglages s'appliquent à Windows. Les mises à niveau majeures de macOS nécessitent toujours une approbation manuelle.",
       "modeBlock": "Bloquer",
       "modeAllow": "Autoriser la version la plus récente",
       "modePin": "Épingler à une version",
@@ -687,13 +733,8 @@
   },
   "vendorUpdates": {
     "description": "L’outil de mise à jour de chaque fabricant, maintenu en exécution selon une planification par une politique de configuration. Les appareils qu’aucune politique de ce type ne couvre s’affichent comme Non géré.",
-    "loadError": "Impossible de charger les mises à jour des fabricants.",
     "retry": "Réessayer",
-    "pickOrganization": "Sélectionnez une organisation pour voir ses mises à jour de fabricants.",
-    "loading": "Chargement des mises à jour des fabricants",
     "empty": "Aucun appareil ne correspond à ce filtre.",
-    "vendorFilter": "Fabricant",
-    "allVendors": "Tous les fabricants",
     "state": {
       "upToDate": "À jour",
       "overdue": "En retard",
@@ -701,12 +742,10 @@
       "notSupported": "Non pris en charge",
       "notManaged": "Non géré",
       "waitingForReboot": "En attente de redémarrage",
-      "rebootOverdue": "Redémarrage en retard"
+      "rebootOverdue": "Redémarrage en retard",
+      "pendingRefresh": "En cours d’évaluation"
     },
     "columns": {
-      "device": "Appareil",
-      "organization": "Organisation",
-      "site": "Site",
       "vendor": "Fabricant",
       "state": "Statut",
       "lastRun": "Dernière exécution",
@@ -714,8 +753,14 @@
     },
     "never": "Jamais",
     "scheduleNotHandedBack": "Breeze n’a pas pu rendre la planification de l’outil du fabricant",
-    "range": "{{from}}–{{to}} sur {{total}}",
-    "previous": "Précédent",
-    "next": "Suivant"
+    "pendingRefreshHint": "Breeze n'a pas encore déterminé la stratégie de mises à jour du fabricant de cet appareil. Son état s'affiche une fois l'actualisation terminée.",
+    "pendingNotice_one": "{{count}} appareil est encore en cours d’évaluation et s'affiche comme tel jusqu'à la fin. Cliquez sur Actualiser pour voir le reste une fois terminé.",
+    "pendingNotice_other": "{{count}} appareils sont encore en cours d’évaluation et s'affichent comme tels jusqu'à la fin. Cliquez sur Actualiser pour voir le reste une fois terminé.",
+    "refresh": "Actualiser",
+    "actions": {
+      "view": "Voir les mises à jour des fabricants"
+    },
+    "pickOrganizationToRefresh": "Sélectionnez une organisation pour déterminer la stratégie de mises à jour des fabricants des appareils affichés En cours d’évaluation.",
+    "refreshError": "Impossible d’actualiser les états des mises à jour des fabricants. Les décomptes ne sont pas disponibles."
   }
 }

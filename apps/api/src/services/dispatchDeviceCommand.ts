@@ -13,14 +13,35 @@ import { deliverByFor, resolveOfflinePolicy, type OfflinePolicy } from './comman
 import { queueCommand, type CommandPayload, type QueuedCommand } from './commandQueue';
 import { assertDeviceExecuteAllowed, TrustDeniedError } from './partnerTrust.commands';
 import { backupReadHelperRefusal } from './backupReadHelperGate';
-import { backupWriteHelperRefusal } from './backupWriteHelperGate';
+import {
+  backupWriteHelperRefusal,
+  hypervCheckpointHelperRefusal,
+  hypervStagingHelperRefusal,
+} from './backupWriteHelperGate';
 import { restoreIntegrityHelperRefusal } from './backupRestoreGate';
+import {
+  payloadCarriesRestartSuspendKey,
+  RESTART_SUSPEND_NOT_ALLOWED_MESSAGE,
+  withRestartSuspendKey,
+} from './restartSuspendFence';
+import {
+  bitLockerAgentTooOldMessage,
+  BITLOCKER_SUSPEND_DELAY_MESSAGE,
+  decideRestartBitLocker,
+} from './restartBitLocker';
 import { captureException } from './sentry';
+import { CommandTypes } from './commandTypes';
+import {
+  findDevicesOutsideRequesterScriptAuthority,
+  REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
+  REQUESTER_NO_SCRIPT_AUTHORITY_REASON,
+} from './scriptRequesterAuthority';
 import {
   isParkedDeliverableCommandType,
   isParkedDevice,
   PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE,
 } from './unassignedPool/deliveryEligibility';
+import { deviceTenantAcceptsCommand, TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
 import { decryptCommandForDelivery, toAgentCommandFrame } from './sensitiveCommandPayload';
 
 import type { AiOriginRef } from '@breeze/shared';
@@ -96,10 +117,37 @@ export type DispatchDeviceCommandResult =
         | 'device_decommissioned'
         /** The device is parked in a holding org: lifecycle removal only. */
         | 'device_pending_assignment'
+        /** The device's organization or partner is not active: removal and teardown only. */
+        | 'tenant_inactive'
         | 'trust_denied'
-        | 'backup_helper_update_required';
+        | 'backup_helper_update_required'
+        /** #12321: the payload carries the server-only BitLocker-suspend key. */
+        | 'bitlocker_suspend_not_allowed'
+        /**
+         * #13202: the device's patch policy suspends BitLocker before restarts,
+         * and this `reboot` / `reboot_safe_mode` carries a `delay` above 0,
+         * which the agent refuses to combine with a suspend.
+         */
+        | 'bitlocker_suspend_delay'
+        /**
+         * #13624: a `script` command whose requester the delivery-time check
+         * would cancel for (no membership granting scripts:execute on the
+         * device). See scriptRequesterAuthority.ts.
+         */
+        | typeof REQUESTER_NO_SCRIPT_AUTHORITY_REASON;
       error: string;
       trust?: { capability: 'device_execute'; reason: string };
+    }
+  | {
+      ok: false;
+      /**
+       * #13202: the device's patch policy suspends BitLocker before restarts,
+       * and its agent is below the minimum that can: the restart is not sent.
+       */
+      code: 'bitlocker_agent_too_old';
+      error: string;
+      agentVersion: string | null;
+      minAgentVersion: string;
     };
 
 /**
@@ -187,6 +235,11 @@ async function prepareDeviceCommand(
   input: DispatchDeviceCommandInput,
   policy: OfflinePolicy,
 ): Promise<PreparedDeviceCommand | Extract<DispatchDeviceCommandResult, { ok: false }>> {
+  // #12321: refused before the device read, for every type, so a caller's
+  // payload can never reach the table with the BitLocker-suspend key.
+  if (payloadCarriesRestartSuspendKey(input.payload)) {
+    return { ok: false, code: 'bitlocker_suspend_not_allowed', error: RESTART_SUSPEND_NOT_ALLOWED_MESSAGE };
+  }
   const [device] = await db.select().from(devices).where(eq(devices.id, input.deviceId)).limit(1);
   if (!device) return { ok: false, code: 'device_not_found', error: 'Device not found' };
 
@@ -215,6 +268,12 @@ async function prepareDeviceCommand(
     return { ok: false, code: 'device_pending_assignment', error: PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE };
   }
 
+  // A device of a tenant that is not active receives removal and teardown
+  // only. Same place and reason as the parked refusal above.
+  if (!(await deviceTenantAcceptsCommand({ deviceId: input.deviceId, commandType: input.type }))) {
+    return { ok: false, code: 'tenant_inactive', error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE };
+  }
+
   // OFFLINE-REJECT COMES BEFORE TRUST, deliberately (#5128 review round 2, M).
   // Four backup routes classify a failure by the `Device is <status>, cannot
   // execute command` prefix (routes/backup/vmrestore.ts, restore.ts,
@@ -236,6 +295,17 @@ async function prepareDeviceCommand(
     throw e;
   }
 
+  // #13624: a `script` command is revalidated at delivery against its
+  // requester's live authority (scriptCommandRevalidation.ts). Apply the same
+  // rule now, before the row exists, so a requester it would cancel for is
+  // told why instead of getting a command that is cancelled on delivery.
+  if (input.type === CommandTypes.SCRIPT && input.userId) {
+    const outside = await findDevicesOutsideRequesterScriptAuthority(input.userId, [device]);
+    if (outside.size > 0) {
+      return { ok: false, code: REQUESTER_NO_SCRIPT_AUTHORITY_REASON, error: REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE };
+    }
+  }
+
   const payload = input.payload ?? {};
 
   // A storage read or a backup to S3 storage for a helper that cannot use a
@@ -248,10 +318,33 @@ async function prepareDeviceCommand(
   // snapshot attestation (services/backupRestoreGate.ts); delivery re-checks.
   const helperRefusal = backupReadHelperRefusal(input.type, payload, device.backupReadProtocolVersion)
     ?? backupWriteHelperRefusal(input.type, payload, device.backupWriteProtocolVersion)
-    ?? restoreIntegrityHelperRefusal(input.type, device.backupIntegrityProtocolVersion);
+    ?? restoreIntegrityHelperRefusal(input.type, device.backupIntegrityProtocolVersion)
+    ?? hypervStagingHelperRefusal(input.type, payload, device.backupWriteProtocolVersion)
+    ?? hypervCheckpointHelperRefusal(input.type, payload, device.backupHypervCheckpointProtocolVersion);
   if (helperRefusal) {
     return { ok: false, code: 'backup_helper_update_required', error: helperRefusal };
   }
+
+  // #13202: whether this restart asks the device to suspend BitLocker first
+  // (services/restartBitLocker.ts). After the fence above (a caller's payload
+  // never carries the key) and every other refusal, so the policy is read only
+  // for a restart that would otherwise go out. The key is added by
+  // `queueCommand` behind its own fence, from the server-only option; the
+  // returned payload carries it too, for the push below.
+  const bitlocker = await decideRestartBitLocker(device, input.type, payload);
+  if (bitlocker.kind === 'delay_not_allowed') {
+    return { ok: false, code: 'bitlocker_suspend_delay', error: BITLOCKER_SUSPEND_DELAY_MESSAGE };
+  }
+  if (bitlocker.kind === 'agent_too_old') {
+    return {
+      ok: false,
+      code: 'bitlocker_agent_too_old',
+      error: bitLockerAgentTooOldMessage(bitlocker.minAgentVersion),
+      agentVersion: bitlocker.agentVersion,
+      minAgentVersion: bitlocker.minAgentVersion,
+    };
+  }
+  const bitlockerSuspend = bitlocker.kind === 'suspend';
 
   const deliverBy = deliverByFor(policy);
   const command = await queueCommand(input.deviceId, input.type, payload, input.userId, {
@@ -259,9 +352,17 @@ async function prepareDeviceCommand(
     deliverBy,
     submittedOrgId: device.orgId,
     ...(input.aiOrigin ? { aiOrigin: input.aiOrigin } : {}),
+    ...(bitlockerSuspend ? { bitlockerSuspend: true } : {}),
   });
 
-  return { ok: true, device, online, payload, command, deliverBy };
+  return {
+    ok: true,
+    device,
+    online,
+    payload: bitlockerSuspend ? withRestartSuspendKey(payload) : payload,
+    command,
+    deliverBy,
+  };
 }
 
 async function deliverPreparedDeviceCommand(

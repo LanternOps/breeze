@@ -140,6 +140,9 @@ onedriveRoutes.get(
       ? allRows.filter((r) => typeof r.siteId === 'string' && canAccessSite(perms, r.siteId))
       : allRows;
 
+    // A folder map or list the heartbeat stored as unknown (JSON null, over its
+    // bound) is null here: neither protected nor drifting, as the device list's
+    // `onedrive` projection reads it (blank, matching no comparison).
     const kfmProtected = (kfm: unknown) => {
       const entries = Object.values((kfm ?? {}) as Record<string, string>);
       return entries.length > 0 && entries.every((v) => v === 'redirected');

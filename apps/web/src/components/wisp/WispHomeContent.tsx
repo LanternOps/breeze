@@ -1,8 +1,10 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Brain, MessagesSquare, Sparkles } from 'lucide-react';
-import { LIVE_CONCERN_STATUSES, type CurrentActivity, type WispHomePayload, type WispThreadLink } from '@breeze/shared';
+import type { CurrentActivity, WispThreadLink } from '@breeze/shared';
 import { FeatureLock } from '@/components/shared/FeatureLock';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import { useEntitlement } from '@/hooks/useEntitlement';
 import { useAiStore, type WispState } from '@/stores/aiStore';
 import { useOrgStore } from '@/stores/orgStore';
@@ -11,7 +13,7 @@ import WispCompanionShell from './WispCompanionShell';
 import WispHomeThread from './WispHomeThread';
 import WispRail from './WispRail';
 import { detectBrowserTimezone } from '@/lib/wispGrant';
-import { fetchWispHome, fetchWispPartnerEnabled, homeSectionFromHash, saveBrowserTimezone } from './wispHome';
+import { fetchWispHome, fetchWispPartnerEnabled, homeSectionFromHash, saveBrowserTimezone, type HomePayload } from './wispHome';
 
 type Wisp = NonNullable<WispState>;
 type View =
@@ -21,7 +23,8 @@ type View =
   | { kind: 'forbidden' }
   /** No usable grant: `partnerEnabled` false shows why there is no start button. */
   | { kind: 'start'; partnerEnabled: boolean }
-  | { kind: 'ready'; payload: WispHomePayload; wisp: Wisp; current: CurrentActivity; links: WispThreadLink[]; stale: boolean };
+  /** `needsYouCount`: the server's count (#12946), from the payload and then from each reload of the rail's list. */
+  | { kind: 'ready'; payload: HomePayload; wisp: Wisp; current: CurrentActivity; links: WispThreadLink[]; needsYouCount: number | null; stale: boolean };
 
 /** The live line, spend meter and links refresh at this cadence while the tab is visible (as the thread page, w00 A31). */
 const POLL_MS = 30_000;
@@ -30,9 +33,6 @@ const STALE_AFTER_FAILED_POLLS = 2;
 const CHATS_HREF = '/ai/chat';
 const MEMORY_HREF = '/settings/wisp-memory';
 const SETTINGS_HREF = '/settings/ai-agents';
-
-/** What the needs-you count shows: the same live rule `WispNeedsYou` lists by. */
-const LIVE_STATUSES: readonly string[] = LIVE_CONCERN_STATUSES;
 
 /**
  * The Wisp home's body (W08 Task 9; W01 #10211, companion spec §4.1): one read
@@ -90,7 +90,10 @@ export default function WispHomeContent() {
         if (token === loadToken.current) setView({ kind: 'start', partnerEnabled });
         return;
       }
-      setView({ kind: 'ready', payload: home.payload, wisp: home.wisp, current: home.payload.current, links: home.payload.links, stale: false });
+      setView({
+        kind: 'ready', payload: home.payload, wisp: home.wisp, current: home.payload.current, links: home.payload.links,
+        needsYouCount: home.payload.needsYouCount?.total ?? null, stale: false,
+      });
     } catch (err) {
       console.error('[WispHomeContent] loading the Wisp home failed', err);
       if (token !== loadToken.current) return;
@@ -171,7 +174,8 @@ export default function WispHomeContent() {
       const section = homeSectionFromHash(window.location.hash);
       // Briefs are posts in the thread now, not a section of their own.
       const id = section === 'brief' ? 'thread' : section;
-      if (id) document.getElementById(id)?.scrollIntoView?.({ block: 'start' });
+      const target = id ? document.getElementById(id) : null;
+      if (target) scrollWithinNearest(target, { block: 'start' });
     };
     scroll();
     window.addEventListener('hashchange', scroll);
@@ -229,7 +233,7 @@ export default function WispHomeContent() {
     );
   }
 
-  const { payload, wisp, current, links, stale } = view;
+  const { payload, wisp, current, links, needsYouCount, stale } = view;
   const ownsStore = storeWisp?.threadId === wisp.threadId;
   const orgName = wisp.scopeOrgId ? ((organizations ?? []).find((o) => o.id === wisp.scopeOrgId)?.name ?? null) : null;
 
@@ -252,14 +256,15 @@ export default function WispHomeContent() {
   };
 
   const scopeLabel = wisp.scopeOrgId === null ? t('wisp.header.scopeAll') : (orgName ?? '');
-  const liveNeedsYouCount = payload.needsYou.filter((c) => LIVE_STATUSES.includes(c.status)).length;
+  // #12946: the strip and the rail show the server's one count; a reload of the rail's list brings the new one.
+  const onNeedsYouCountChange = (total: number) => setView((v) => (v.kind === 'ready' ? { ...v, needsYouCount: total } : v));
 
   return (
     <WispCompanionShell
       testId="wisp-home"
       wisp={wisp}
       current={current}
-      needsYouCount={liveNeedsYouCount}
+      needsYouCount={needsYouCount ?? 0}
       banners={
         <>
           {stale && (
@@ -289,6 +294,8 @@ export default function WispHomeContent() {
           orgName={orgName}
           current={current}
           needsYou={payload.needsYou}
+          needsYouCount={needsYouCount}
+          onNeedsYouCountChange={onNeedsYouCountChange}
           links={links}
           onLinksChange={onLinksChange}
           onWispChange={onWispChange}
@@ -309,7 +316,8 @@ function HomeFrame({ children, links = true }: { children: React.ReactNode; link
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="flex items-center gap-2 text-lg font-semibold">
           <Sparkles className="h-5 w-5 text-primary" aria-hidden="true" />
-          {t('pages:titles.wisp')}
+          {t('pages:titles.wisp')}{' '}
+          <MaturityBadge feature="wisp" />
         </h1>
         {links && (
           <nav className="flex items-center gap-1 text-sm" aria-label={t('pages:titles.wisp')}>

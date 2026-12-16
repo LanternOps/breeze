@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  decodeErrorState,
   groupSupplies,
   lowestSupply,
   PRINTER_OIDS,
@@ -66,29 +65,6 @@ describe('readPageCount', () => {
 
   it('returns null when the OID is unsupported on this printer', () => {
     expect(readPageCount({ ...xerox, oids: xerox.oids.filter((o) => o.baseOid !== PRINTER_OIDS.lifeCount) })).toBeNull();
-  });
-});
-
-describe('decodeErrorState', () => {
-  it('decodes a hex bitmask, MSB-first per RFC 3805 BITS', () => {
-    // 0x80 = bit 0 = lowPaper
-    expect(decodeErrorState('0x80')).toEqual(['lowPaper']);
-    // 0x24 = bits 2 and 5 = lowToner + jammed
-    expect(decodeErrorState('0x24')).toEqual(['lowToner', 'jammed']);
-    // Second byte: 0x0020 -> bit 10 = markerSupplyMissing
-    expect(decodeErrorState('0x0020')).toEqual(['markerSupplyMissing']);
-  });
-
-  it('accepts spaced hex and a bare decimal byte', () => {
-    expect(decodeErrorState('24 00')).toEqual(['lowToner', 'jammed']);
-    expect(decodeErrorState('128')).toEqual(['lowPaper']);
-  });
-
-  it('returns [] for no errors, an empty value, or an unparseable one', () => {
-    expect(decodeErrorState('0x00')).toEqual([]);
-    expect(decodeErrorState('')).toEqual([]);
-    expect(decodeErrorState(null)).toEqual([]);
-    expect(decodeErrorState('not-a-bitmask')).toEqual([]);
   });
 });
 

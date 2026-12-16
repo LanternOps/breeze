@@ -131,7 +131,9 @@
     },
     "status": {
       "ok": "Okay",
-      "outstanding": "{{count}} ausstehend"
+      "outstanding": "{{count}} ausstehend",
+      "imagesBehind_one": "{{count}} veraltetes Image",
+      "imagesBehind_other": "{{count}} veraltete Images"
     },
     "reboot": {
       "offlineTitle": "Das Gerät ist offline – dies entspricht dem Betriebssystemstatus bei der letzten Rückmeldung und ist möglicherweise veraltet.",
@@ -166,6 +168,45 @@
       "range": "{{from}}–{{to}} von {{total}}",
       "previous": "Vorherige Seite",
       "next": "Nächste Seite"
+    },
+    "quickFilters": {
+      "needsPatches": "Ausstehende Patches",
+      "critical": "Kritisch",
+      "failed": "Fehlgeschlagene Installationen",
+      "reboot": "Ausstehender Neustart",
+      "thirdParty": "Ausstehende Drittanbieter-Patches",
+      "compliant": "Konform"
+    },
+    "fields": {
+      "compliant": "Patch-konform",
+      "pending": "Ausstehende Patches",
+      "approved": "Freigegebene Patches",
+      "awaitingApproval": "Patches mit ausstehender Freigabe",
+      "failed": "Fehlgeschlagene Patch-Installationen",
+      "os": "OS-Patches",
+      "thirdParty": "Drittanbieter-Patches",
+      "critical": "Kritische Patches",
+      "important": "Wichtige Patches",
+      "staleImages": "Veraltete Container-Images",
+      "lastActivity": "Letzte Patch-Aktivität",
+      "lastInstalledAt": "Letzte Patch-Installation",
+      "lastScannedAt": "Letzter Patch-Scan"
+    },
+    "install": {
+      "queued_one": "Patch-Installation auf {{count}} Gerät in die Warteschlange eingereiht.",
+      "queued_other": "Patch-Installation auf {{count}} Geräten in die Warteschlange eingereiht.",
+      "skippedNoApproved": "{{count}} übersprungen: keine freigegebenen Patches zu installieren",
+      "skippedUnavailable": "{{count}} übersprungen: nicht gefunden oder kein Zugriff",
+      "skippedRemoved": "{{count}} übersprungen: aus Breeze entfernt",
+      "ringNote": "Jedes Gerät installiert, was sein Update-Ring zulässt; der Job kann daher noch Geräte überspringen. Öffnen Sie die Ergebnisse, um jedes Gerät zu sehen.",
+      "viewResults": "Ergebnisse anzeigen",
+      "viewResultsFor": "Ergebnisse für {{org}} anzeigen",
+      "dismiss": "Schließen",
+      "failed": "Die Patch-Installation konnte nicht in die Warteschlange eingereiht werden",
+      "noneQueued": "Nichts eingereiht: Auf den ausgewählten Geräten gibt es keine freigegebenen Patches zu installieren",
+      "notStarted": "{{count}} von {{total}} Patch-Jobs wurden erstellt, aber noch nicht gestartet. Breeze versucht es automatisch erneut.",
+      "nothingApproved": "Keine freigegebenen Patches zu installieren",
+      "busy": "Ein Patch-Scan oder eine Patch-Installation wird noch gesendet. Warten Sie, bis der Vorgang abgeschlossen ist."
     }
   },
   "patchInstallHistory": {
@@ -352,6 +393,10 @@
     "title": "Patch-Management",
     "description": "Updateringe, Freigaben, Compliance und Patch-Bereitstellungen verwalten.",
     "ringScopeHint": "Updateringe werden auf Partnerebene verwaltet",
+    "partnerWideAccess": {
+      "approvals": "Zum Genehmigen, Ablehnen oder Zurückstellen von Patches ist Zugriff auf alle Organisationen erforderlich.",
+      "rings": "Zum Erstellen, Bearbeiten oder Löschen von Updateringen ist Zugriff auf alle Organisationen erforderlich."
+    },
     "loadingRings": "Updateringe werden geladen...",
     "tabs": {
       "compliance": "Compliance",
@@ -570,6 +615,7 @@
     "featureUpdates": {
       "title": "Windows-Funktionsupdates",
       "description": "Ob Geräte in diesem Ring Windows-Funktionsversionen erhalten (zum Beispiel 25H2). Breeze installiert sie nur über die Freigaberegeln unten; fügen Sie eine Überschreibung für Funktionsupdates hinzu, um sie automatisch freizugeben.",
+      "windowsOnly": "Diese Einstellungen gelten für Windows. macOS-Hauptversions-Upgrades erfordern immer eine manuelle Freigabe.",
       "modeBlock": "Blockieren",
       "modeAllow": "Neueste Version zulassen",
       "modePin": "An eine Version anheften",
@@ -687,13 +733,8 @@
   },
   "vendorUpdates": {
     "description": "Das Update-Tool des jeweiligen Herstellers, per Konfigurationsrichtlinie nach Zeitplan am Laufen gehalten. Geräte, die keine solche Richtlinie erreicht, erscheinen als „Nicht verwaltet“.",
-    "loadError": "Hersteller-Updates konnten nicht geladen werden.",
     "retry": "Erneut versuchen",
-    "pickOrganization": "Wählen Sie eine Organisation aus, um deren Hersteller-Updates zu sehen.",
-    "loading": "Hersteller-Updates werden geladen",
     "empty": "Kein Gerät entspricht diesem Filter.",
-    "vendorFilter": "Hersteller",
-    "allVendors": "Alle Hersteller",
     "state": {
       "upToDate": "Auf dem neuesten Stand",
       "overdue": "Überfällig",
@@ -701,12 +742,10 @@
       "notSupported": "Nicht unterstützt",
       "notManaged": "Nicht verwaltet",
       "waitingForReboot": "Wartet auf Neustart",
-      "rebootOverdue": "Neustart überfällig"
+      "rebootOverdue": "Neustart überfällig",
+      "pendingRefresh": "Wird ausgewertet"
     },
     "columns": {
-      "device": "Gerät",
-      "organization": "Organisation",
-      "site": "Standort",
       "vendor": "Hersteller",
       "state": "Status",
       "lastRun": "Letzte Ausführung",
@@ -714,8 +753,14 @@
     },
     "never": "Nie",
     "scheduleNotHandedBack": "Breeze konnte den Zeitplan des Hersteller-Tools nicht zurückgeben",
-    "range": "{{from}}–{{to}} von {{total}}",
-    "previous": "Zurück",
-    "next": "Weiter"
+    "pendingRefreshHint": "Breeze hat die Hersteller-Update-Richtlinie dieses Geräts noch nicht ermittelt. Der Status erscheint, sobald die Aktualisierung abgeschlossen ist.",
+    "pendingNotice_one": "{{count}} Gerät wird noch ausgewertet und erscheint bis dahin als „Wird ausgewertet“. Klicken Sie danach auf „Aktualisieren“, um den Rest zu sehen.",
+    "pendingNotice_other": "{{count}} Geräte werden noch ausgewertet und erscheinen bis dahin als „Wird ausgewertet“. Klicken Sie danach auf „Aktualisieren“, um den Rest zu sehen.",
+    "refresh": "Aktualisieren",
+    "actions": {
+      "view": "Hersteller-Updates anzeigen"
+    },
+    "pickOrganizationToRefresh": "Wählen Sie eine Organisation aus, um die Hersteller-Update-Richtlinie der Geräte mit „Wird ausgewertet“ zu ermitteln.",
+    "refreshError": "Die Hersteller-Update-Status konnten nicht aktualisiert werden. Die Anzahlen sind nicht verfügbar."
   }
 }

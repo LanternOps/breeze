@@ -68,7 +68,7 @@ Only **one level** of inheritance is supported — a baseline policy cannot itse
 Open any feature on a child policy. If the feature comes from the parent, the feature list shows **From parent**, the feature says **From &lt;parent&gt;** with a link to it, and the settings are locked, showing the parent's configuration:
 
 - Click **Change for this policy** to unlock the form. Nothing is written until you click **Save**, which saves the policy's own settings for that feature; future parent changes then no longer affect this policy for that feature.
-- Click **Reset to parent** on a feature the policy changed to delete its own settings and fall back to the parent's again.
+- Click **Reset to parent** on a feature the policy changed to delete its own settings and fall back to the parent's again. When the parent's **Automation** or **Compliance Rules** run a script, a command or a software deployment, this needs the permissions saving them needs (see [Automation](#security-monitoring-automation)).
 - Click **Remove from this policy** on a feature set only here (the parent does not have it) to return it to **Not set**.
 
 Remove and Reset to parent ask first, and say how many devices the change reaches.
@@ -98,14 +98,14 @@ A policy can bundle multiple feature types:
 | **Security** | Security policy settings |
 | **Monitors** | Attaches [monitors](/features/monitors/) -- objects that bundle a condition, severity, delivery, and response actions -- to this policy's scope |
 | **Automation** | Event triggers, cron schedules, bulk actions |
-| **Privileged Access** | Windows UAC elevation prompt capture for [privileged access management](/features/pam/) |
+| **Privileged Access** | Windows UAC elevation prompt capture for [privileged access management](/features/pam/). Adding, changing or removing it, and assigning, unassigning, activating, deactivating, archiving, deleting or copying a policy that carries it (its own or its parent's), needs `pam:manage_policy` with MFA |
 | **Vulnerability Scanning** | Turns on daily CVE correlation for the scope (off by default) -- see [vulnerability management](/features/vulnerability-management/) |
 | **Event Log Forwarding** | Destination and filters for shipping device event logs to an external store -- see [Event Log Forwarding](/features/event-log-forwarding/) |
 | **Software Policy** | Allowlist/blocklist/audit enforcement evaluated during software inventory scans -- see [Software Policies](/features/software-policies/) |
 | **Sensitive Data Discovery** | Scan schedule and rules for PII, credentials, and other sensitive data on endpoints -- see [Sensitive Data Discovery](/features/sensitive-data/) |
 | **Peripheral Control** | USB, Bluetooth, and Thunderbolt device allow/block rules -- see [Peripheral Control](/features/peripheral-control/) |
 | **Warranty** | Warning and critical expiry thresholds that raise alerts before a device's warranty lapses -- see [Warranty Tracking](/features/warranty-tracking/) |
-| **Breeze Helper** | Tray icon and menu options (portal link, device info, request support) for the [Breeze Helper](/agents/helper/) app |
+| **Breeze Assist** | Deployment, tray menu options (portal link, **This computer**, **Requests in Assist**, custom links), the **Assistant** switch, the tab that opens first, the first-run notice and branding for the [Breeze Assist](/agents/helper/#assist-policy-settings) app (installed as Breeze Helper) |
 | **Remote Access** | MFA and consent requirements for Remote Desktop and Remote Terminal sessions -- see [Remote Access](/features/remote-access/) |
 | **Wake on LAN** | When the Wake button shows (always, or only on devices verified ready), plus a read-only readiness panel (v0.130.0+) -- see [Wake-on-LAN policy and readiness](/features/remote-access/#wake-on-lan-policy-and-readiness-v01300) |
 | **OneDrive Helper** | Silent sign-in, Files On-Demand, Known Folder Move, and SharePoint library auto-mount -- see [OneDrive Helper](/features/onedrive-helper/) |
@@ -189,8 +189,8 @@ What a copy carries:
   - **Only a policy managed by one organization can set this feature**: OneDrive Helper, when copying to your MSP.
   - **It uses an item the new owner cannot use**: for example one organization's own software policy, monitor, script or backup destination, or the Microsoft 365 tenant and libraries OneDrive Helper names, when copying to another organization or to your MSP.
   - **Its saved settings no longer pass today's checks.**
-- **HP warranty collection is copied switched off.** A copy never accepts HP's licence on anyone's behalf, so before you copy, the dialog says the licence must be accepted again. The warranty thresholds are copied as they are. To collect again, tick **Collect HP warranty from the device** in the copy, which accepts HP's licence as you, as setting it on any policy does.
-- A copy that would turn on a feature which installs software or moves files on devices (IOC auto-quarantine, security agents, vendor updates) needs the `devices:execute` permission and MFA, as setting that feature directly does. So does choosing a parent that collects HP warranty data, as creating a policy under that parent does. The auto-quarantine approval is recorded for you, not carried from the original.
+- A copy that would turn on a feature which installs software or moves files on devices (IOC auto-quarantine, security agents, vendor updates) needs the `devices:execute` permission and MFA, as setting that feature directly does. So does choosing a parent that collects HP warranty data, as creating a policy under that parent does. A copy that carries an automation or compliance feature that runs a script or a command needs `scripts:execute`, and one with a software deployment action needs `devices:execute` and MFA, as saving it directly does. The auto-quarantine approval is recorded for you, not carried from the original.
+- A copy that carries **Privileged Access** settings, or chooses a parent that carries them, needs the `pam:manage_policy` permission and MFA, as setting them directly does (see [Privileged access management](/features/pam/#who-can-approve-and-manage-pam)).
 
 ## Activating a policy
 
@@ -200,6 +200,8 @@ A policy is **Active** or **Inactive**. Only an active policy's settings reach t
 - **Activate** on a new policy, or on one that applies nowhere yet, asks where it applies first. The **Applies to** editor opens with nothing pre-selected; the organization selected in the switcher is offered first. Add at least one target and click **Activate · reaches N devices**: the targets are saved, then the policy is activated. If the targets cannot be saved, nothing is activated and the policy stays inactive. Or click **Don't apply yet**: the policy is saved inactive and applies nowhere.
 - **Deactivate** asks first and says how many devices stop receiving the policy's settings. Policies based on it keep its settings either way.
 - An inactive policy can be **Archived**; **Restore** brings it back as Inactive.
+- Activating a policy whose automation or compliance rules run a script, a command or a software deployment needs the permissions saving those settings needs (see [Automation](#security-monitoring-automation)).
+- Activating, deactivating, archiving or deleting a policy that carries **Privileged Access** settings, its own or its parent's, needs the `pam:manage_policy` permission and MFA. So do removing one of its assignments and changing an assignment's priority or filters: a device follows the Privileged Access settings of its winning policy, so taking that policy away hands the device to the next policy's settings or the organization's own setting, which can switch capture on or off.
 
 ## Adding features to a policy
 
@@ -245,7 +247,7 @@ blocked or unconvertible row deliberately.
 | **Rule definition** | The desired-state condition to evaluate |
 | **Enforcement level** | `monitor`, `warn`, or `enforce` |
 | **Check interval** | How often to re-evaluate (minutes) |
-| **Remediation script** | Script to run when `enforce` mode detects non-compliance |
+| **Remediation script** | Script to run when `enforce` mode detects non-compliance. Choosing one needs the `scripts:execute` permission and access to that script (see [Automation](#security-monitoring-automation)) |
 
 ### Backup
 
@@ -262,6 +264,9 @@ Backup feature links use **inline settings** stored in the `config_policy_backup
 | **Retention** | JSONB | `keepDaily`, `keepWeekly`, `keepMonthly` snapshot counts |
 | **Paths** | JSONB array | Directories to include (file mode only) |
 | **Targets** | JSONB | Mode-specific targeting with optional exclude lists (Hyper-V and MSSQL modes) |
+| **Method** (`targets.method`) | enum | Hyper-V only. `export` (default) or `checkpoint`. Preview, not available yet: with the rollout switch off a policy set to `checkpoint` runs the export method. See [Checkpoint method](/backup/hyperv/#checkpoint-method-preview). A backup profile's Hyper-V selection (`selections.hyperv.method`) carries the same field |
+| **Crash-consistent fallback** (`targets.crashConsistentFallback`) | boolean | Hyper-V checkpoint method only; default `false`. Lets the agent take a crash-consistent checkpoint when a production checkpoint is refused. May not be offered by your agents yet. A backup profile's Hyper-V selection carries the same field |
+| **Staging location** (`stagingDir`) | string | Hyper-V only. A local Windows path such as `D:\BackupStaging` where the agent stages the VM export. Top-level key in the backup link's `inlineSettings`, for custom and profile-linked links. Empty means not set. See [Where the export is staged](/backup/hyperv/#where-the-export-is-staged) |
 
 **Backup modes:**
 
@@ -281,6 +286,10 @@ When a backup feature is linked to a configuration policy, the schedule, retenti
 ### Security, Monitoring, Automation
 
 Configure security policy settings for **Security**; check intervals and targets for **Monitoring**; and event triggers, cron schedules, and action chains for **Automation**.
+
+Saving **Automation** settings that run a script or a command (a **Run script** or **Execute command** action), or **Compliance Rules** that name a remediation script, needs the `scripts:execute` permission, the same permission running that script directly needs, and the script must be one you can run: a built-in script, an MSP-wide script, or one owned by an organization you can access. A **Deploy software** action needs the `devices:execute` permission and MFA, as starting a software deployment directly does. The rule applies to the policy editor, the AI assistant and MCP tool, and copying a policy. It is checked on save, against what the save keeps: a save that removes every script, command and deployment needs nothing extra, and existing settings keep running until someone edits them.
+
+The same permissions apply when a policy that already carries such settings, its own or its parent's, starts reaching devices it did not reach before: adding a target in **Applies to** (or through the AI assistant or MCP tool), raising a target's priority or widening its role or OS filter, activating the policy, and removing a child policy's own **Automation** or **Compliance Rules** so the parent's apply (**Reset to parent**). Removing a target, deactivating, lowering a priority, narrowing a filter, and anything on a policy that runs no script, command or deployment need nothing extra.
 
 Saving **Security** settings with IOC auto-quarantine turned on needs `devices:execute` and MFA, and scheduled scans quarantine only under a user who still holds that permission; otherwise they run detect-only. See [Auto-quarantine runs under an approving user](/features/security/#auto-quarantine-runs-under-an-approving-user).
 
@@ -302,7 +311,7 @@ What happens after you save:
 - A device that moves from covered to **Gap** raises a medium alert ("*Vendor* coverage gap on *device*"); a device the vendor reports under a different organization raises one too. Nothing is reinstalled automatically in the mismatched case — reassign the agent in the vendor console. Both alerts resolve on their own when coverage is restored.
 - macOS devices show **Not applicable** for Huntress (it needs MDM approval, so Breeze does not install it automatically) and are not supported for SentinelOne. Linux is not supported for either.
 
-Saving the tab with a vendor turned on needs permission to run commands on devices, with MFA. The save is refused with a link to **Connect the integration** when that vendor's integration is not set up for your partner. **SentinelOne** also needs the built-in SentinelOne package to have a Windows MSI as its **latest** version, with install arguments that include `SITE_TOKEN={s1_site_token}`; otherwise the save is refused with a link to the package's **Versions** tab (**Software → Deployment → SentinelOne**). Breeze does not provide the installer. If that installer later goes away (the latest version is removed or changed so it is no longer a deployable MSI), nothing is installed and every reached Windows device that does not have SentinelOne yet reads **Not applicable · Installer not uploaded** (devices already running it keep their coverage state), with an **Upload the installer** link to that **Versions** tab. An organization with no SentinelOne site mapping reads **Organization not mapped to the vendor**.
+Saving the tab with a vendor turned on needs permission to run commands on devices, with MFA. The same applies to every other change that starts installs from a policy whose Security Agents settings (its own, or the ones it inherits) turn a vendor on: assigning the policy, setting it **Active**, creating or copying a policy under it, and removing a child policy's own Security Agents settings so that the parent's apply again. Setting a policy that collects HP warranty data **Active** needs the same permission. The save is refused with a link to **Connect the integration** when that vendor's integration is not set up for your partner. **SentinelOne** also needs the built-in SentinelOne package to have a Windows MSI as its **latest** version, with install arguments that include `SITE_TOKEN={s1_site_token}`; otherwise the save is refused with a link to the package's **Versions** tab (**Software → Deployment → SentinelOne**). Breeze does not provide the installer. If that installer later goes away (the latest version is removed or changed so it is no longer a deployable MSI), nothing is installed and every reached Windows device that does not have SentinelOne yet reads **Not applicable · Installer not uploaded** (devices already running it keep their coverage state), with an **Upload the installer** link to that **Versions** tab. An organization with no SentinelOne site mapping reads **Organization not mapped to the vendor**.
 
 Turning a vendor off stops enforcement but never uninstalls the agent. With no vendor enabled, devices reached by the policy are opted out of every security agent. A policy assigned closer to a device (site, group or device, or an inheriting child policy) that has its own Security Agents settings replaces these settings entirely for those devices; a vendor left out there is not enforced. The tab can be set on a **partner-wide (all orgs)** policy.
 
@@ -436,15 +445,30 @@ To apply one policy to several device groups at once, select the groups on **Dev
   A device-level assignment always takes precedence over all group, site, organization, and partner assignments, regardless of priority number. An **All organizations** assignment is the broadest scope and is overridden by any more-specific assignment.
 </Aside>
 
+<Aside type="caution" title="An empty Automations or Compliance list still wins (v0.131.0)">
+  A closer policy that carries the **Automations** or **Compliance** feature with an empty list wins that feature, like any other feature. The broader policy's automations or compliance rules do not run on the devices it covers, and their open compliance alerts close. Before v0.131.0 an empty list was skipped and the next policy up applied. To let the broader list apply, remove the feature from the closer policy instead of leaving it empty. An Automations list whose items have all been retired is still skipped.
+</Aside>
+
 ### Where another policy wins a feature
 
 A policy can reach a device and still not decide a feature there: a policy assigned closer to the device, or at the same level with a lower priority number (or, on an exact tie, assigned earlier), wins that feature instead. The policy page says where this happens, feature by feature:
 
 - **Outranked on N devices:** the open feature shows how many of the devices this policy reaches get that feature from another policy. The same count follows the feature's state in the feature list on the left, for example **Set here · Outranked on 3 devices**.
 - **Nothing shown:** no other policy wins the feature on any device this policy reaches, or the count could not be read. The page never shows "outranked on 0 devices" for a count it does not have.
+- **Applies as a restriction on N devices:** a Remote Access or Containment policy assigned to a group that matches on details the device reports, or a Peripheral Control policy assigned to a group the device is a member of but does not run in (it waits for admission, was dismissed, or the group is skipped as an execution target), only makes the device stricter there. Those devices are counted here, not as outranked. For Peripheral Control the line also says how many of them are not admitted yet: the policy applies to them in full once they are (see [Peripheral Control](/features/peripheral-control/#device-groups-that-need-review)).
 - **Too many devices to count:** on a very large fleet the page does not guess a number. Open a device's **Configuration** tab to see which policy won each feature there and why (see [Viewing effective configuration](#viewing-effective-configuration)).
 
 The count covers only devices you can see, and it counts a feature this policy inherits from its [parent](#parent-policies) as well as its own. It includes other policies you cannot open, such as one managed by your MSP, without naming them. An inactive policy is counted as if it were active, so you can see what activating it would change.
+
+### Policies on reviewed device groups
+
+A policy feature that runs something (automations, scripts and the other execution-gated features) assigned to a [reviewed device group](/features/device-groups/#reviewed-groups) applies to the group's admitted devices. For the group's other members, the broader assignment (site, organization or partner) decides.
+
+A scheduled policy automation on a reviewed group records how many of the group's devices were not admitted. When none is admitted, the slot is recorded as skipped with reason `no_admitted_members`: the policy runs on a reviewed device group and no device of it is admitted yet; admit devices from the group's review list.
+
+A software policy assigned to a reviewed group installs and removes software only on the group's admitted devices. The devices it applies to (the compliance check and its **Applies to** count) and each device's winning software policy are both decided over the groups the device runs in, so they agree. The same winner decides PAM elevation rules that come from a software policy. A configuration-policy maintenance window assigned to a reviewed group applies to its admitted devices in the same way. A member that is waiting or dismissed takes its software policy and maintenance window from the next assignment that applies to it: another group it runs in, or its site, organization or partner. If that policy is enforced with automatic install or uninstall, it acts on the device; admit the devices a group policy should govern.
+
+Patch policies are protective: a group assignment reaches every stored member and, for a reviewed group, its admitted devices too. A device's winning patch policy is decided over the same groups. Scheduled security scans, peripheral control and the Wake-on-LAN status list also keep covering every stored member of a group.
 
 ## Per-device compliance status
 
@@ -541,7 +565,7 @@ All paths are relative to `/api/v1`.
 | GET | `/configuration-policies/eligible-parents` | List baseline policies eligible as a parent for a given ownership scope (`?ownerScope=organization&orgId=…` or `?ownerScope=partner`) |
 | GET | `/configuration-policies/:id` | Get policy — includes `parentPolicyId`, an embedded `parentPolicy` (read-only, with its own feature links), `childPolicies`, and `access: { canEdit, reason }`, which says why the caller can only read it |
 | PATCH | `/configuration-policies/:id` | Update metadata |
-| POST | `/configuration-policies/:id/copy` | Copy a policy: `{ name, ownerScope: "organization" \| "partner", orgId?, parentPolicyId?, dryRun? }`. The copy is always inactive with no assignments. Omitting `parentPolicyId` keeps the source's parent; `null` copies with none. Answers `201 { dryRun: false, policyId, orgId, dropped, notices }`, or with `dryRun: true` `200 { dryRun: true, carried, dropped, notices }` and nothing written. Each `dropped` entry is `{ featureType, reason }`, where `reason` is `org_only_feature`, `linked_item_unavailable` or `settings_not_valid`. Each `notices` entry is `{ featureType, code }` for a feature copied in a different state; `consent_required` means HP warranty collection was copied switched off and HP's licence must be accepted again. A source the caller cannot read is `404`; an owner the caller cannot write to, or a feature or parent the copy would arm without `devices:execute`, is `403`. |
+| POST | `/configuration-policies/:id/copy` | Copy a policy: `{ name, ownerScope: "organization" \| "partner", orgId?, parentPolicyId?, dryRun? }`. The copy is always inactive with no assignments. Omitting `parentPolicyId` keeps the source's parent; `null` copies with none. Answers `201 { dryRun: false, policyId, orgId, dropped, notices }`, or with `dryRun: true` `200 { dryRun: true, carried, dropped, notices }` and nothing written. Each `dropped` entry is `{ featureType, reason }`, where `reason` is `org_only_feature`, `linked_item_unavailable`, `settings_not_valid` or `protected_values_withheld` (an organization copying an MSP-managed policy does not see the MSP's command text, script parameters, request details or delivery ids, so a feature holding any of them is not copied). Each `notices` entry is `{ featureType, code }` for a feature copied in a different state; `consent_required` means HP warranty collection was copied switched off and HP's licence must be accepted again. A source the caller cannot read is `404`; an owner the caller cannot write to, or a feature or parent the copy would arm without `devices:execute`, is `403`. |
 | DELETE | `/configuration-policies/:id` | Delete (cascades to features and assignments). Returns `409` with the list of dependent policies if any policy still inherits from this one. |
 | GET | `/configuration-policies/:id/features` | List feature links |
 | POST | `/configuration-policies/:id/features` | Add feature |
@@ -552,7 +576,7 @@ All paths are relative to `/api/v1`.
 | POST | `/configuration-policies/:id/assignments/apply` | Staged Apply: `add`, `update` (priority and filters) and `remove` in one all-or-nothing change, each list capped at 200. `dryRun: true` writes nothing and returns `{ dryRun: true, delta: { added, removed, partial? } }`. A changed or colliding row answers `409 { error: "assignment_conflict", message, entry }` and nothing is applied. |
 | GET | `/configuration-policies/:id/reach` | Device counts for one policy: `{ direct, throughChildren, organizations, partial? }`, counting only devices the caller can see. `partial: true` means each number is a lower bound. |
 | GET | `/configuration-policies/reach?ids=…` | The same counts for up to 100 policies: `{ data: { [policyId]: reach } }`. Policies the caller cannot read are absent. |
-| GET | `/configuration-policies/:id/precedence` | Where another policy wins each feature: `{ capped: false, features: { [featureType]: { reached, outranked } } }`, counting only devices the caller can see, or `{ capped: true }` with no numbers when there are too many devices to count. A feature absent from `features` has no count. |
+| GET | `/configuration-policies/:id/precedence` | Where another policy wins each feature: `{ capped: false, features: { [featureType]: { reached, outranked } } }`, counting only devices the caller can see, or `{ capped: true }` with no numbers when there are too many devices to count. A feature absent from `features` has no count. `remote_access`, `containment` and `peripheral_control` also carry `restricting` and `restrictingGroups`; `peripheral_control` carries `awaitingAdmission`. |
 | DELETE | `/configuration-policies/:id/assignments/:aid` | Unassign |
 | GET | `/configuration-policies/effective/:deviceId` | Resolve effective config for a device |
 | POST | `/configuration-policies/effective/:deviceId/diff` | Preview change diff |

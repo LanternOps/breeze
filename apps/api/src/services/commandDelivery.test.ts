@@ -23,6 +23,11 @@ vi.mock('./s3Storage', () => ({
   isS3Configured: () => isS3ConfiguredMock(),
 }));
 
+const checkSeedDeliveryMock = vi.fn(async () => 'helper_downgraded');
+vi.mock('./backupProgressiveSeedingFlag', () => ({
+  checkSeedDelivery: (...args: unknown[]) => checkSeedDeliveryMock(...(args as [])),
+}));
+
 const captureExceptionMock = vi.fn();
 vi.mock('./sentry', () => ({
   captureException: (...args: unknown[]) => captureExceptionMock(...(args as [])),
@@ -47,6 +52,7 @@ const { deviceAgentRowsMock, deviceWhereArgs, executionUpdateMock } = vi.hoisted
 }));
 vi.mock('../db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../db')>()),
+  withSystemDbAccessContextIsolated: (fn: () => Promise<unknown>) => fn(),
   db: {
     select: () => ({
       from: () => ({
@@ -540,6 +546,33 @@ describe('storage-destination delivery refreshers', () => {
     }
   });
 
+  const vaultClaim = {
+    id: 'cmd-vault', type: 'vault_sync', deviceId: CLAIM_DEVICE, executedAt: claimedAt,
+    payload: { vaultId: 'vault', snapshotId: 'selected', vaultPath: '/vault' },
+  };
+
+  it('delivers an existing single-object vault sync unchanged', async () => {
+    deviceAgentRowsMock.mockResolvedValue([]);
+    const delivered = await prepareClaimedCommandsForDelivery([vaultClaim]);
+    expect(delivered.map(cmd => cmd.payload)).toEqual([vaultClaim.payload]);
+  });
+
+  it.each([
+    { stored: 1, reported: 0, outcome: 'refuse' },
+    { stored: 1, reported: null, outcome: 'defer' },
+    { stored: 0, reported: undefined, outcome: 'refuse' },
+    { stored: 0, reported: 1, outcome: 'deliver' },
+    { stored: 1, reported: undefined, outcome: 'deliver' },
+  ])('checks v4 vault delivery with stored $stored and reported $reported', async ({ stored, reported, outcome }) => {
+    deviceAgentRowsMock.mockResolvedValue([{ version: stored }]);
+    const delivered = await prepareClaimedCommandsForDelivery(
+      [vaultClaim], { reportedBackupManifestProtocolVersion: reported },
+    );
+    expect(delivered).toHaveLength(outcome === 'deliver' ? 1 : 0);
+    expect(expireRefusedClaimedCommandDeliveryMock).toHaveBeenCalledTimes(outcome === 'refuse' ? 1 : 0);
+    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledTimes(outcome === 'defer' ? 1 : 0);
+  });
+
   // #11858: vault_sync persists a destination reference; only the plain
   // destination refresher resolves it (no storage session, no integrity gate).
   it('resolves a vault sync destination reference with the destination refresher', async () => {
@@ -562,6 +595,39 @@ describe('storage-destination delivery refreshers', () => {
     for (const type of ['backup_run', 'mssql_backup', 'hyperv_backup']) {
       expect(deliveryRefreshers[type], type).toBe(deliverBackupWriteCommand);
     }
+  });
+
+  it.each(['off', 'on'])('preserves ordinary backup delivery bytes without seed capability (%s)', async (flag) => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
+    try {
+      deliveryRefreshers.backup_run = async (p) => ({ ...p, storageSession: { version: 1 } });
+      const delivered = await prepareClaimedCommandsForDelivery([{
+        id: 'cmd-b', deviceId: CLAIM_DEVICE, type: 'backup_run', executedAt: claimedAt,
+        payload: { provider: 's3', baseSnapshotId: null },
+      }]);
+      expect(JSON.stringify(delivered)).toBe(
+        '[{"id":"cmd-b","type":"backup_run","deviceId":"99999999-9999-4999-8999-999999999999","payload":{"provider":"s3","baseSnapshotId":null,"storageSession":{"version":1}}}]',
+      );
+      expect(deviceAgentRowsMock).not.toHaveBeenCalled();
+      expect(executionUpdateMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([0, null])('refuses a seed command after a %p beat without dropping siblings', async (reported) => {
+    const refresh = vi.fn(async (payload: Record<string, unknown>) => payload);
+    deliveryRefreshers.backup_run = refresh;
+    const jobId = '88888888-8888-4888-8888-888888888888';
+    const cmd = { id: 'cmd-seed', deviceId: CLAIM_DEVICE, type: 'backup_run', executedAt: claimedAt,
+      payload: { jobId, seed: { protocolVersion: 1 } } };
+    const result = await prepareClaimedCommandsForDelivery([
+      cmd, { ...cmd, id: 'cmd-other', payload: { provider: 'local' } },
+    ], { reportedBackupSeedProtocolVersion: reported });
+    expect(result.map((c) => c.id)).toEqual(['cmd-other']);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(checkSeedDeliveryMock).toHaveBeenCalledWith(jobId, CLAIM_DEVICE, reported);
+    expect(expireRefusedClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-seed', claimedAt, 'helper_downgraded');
   });
 
   it('hands the helper protocol this heartbeat reported to the refresher', async () => {
@@ -603,6 +669,30 @@ describe('storage-destination delivery refreshers', () => {
         reportedBackupIntegrityProtocolVersion: 2,
         reportedBackupWriteProtocolVersion: 1,
       },
+    ]);
+  });
+
+  it.each([
+    { reported: 1, expected: { reportedBackupHypervCheckpointProtocolVersion: 1 } },
+    { reported: 0, expected: { reportedBackupHypervCheckpointProtocolVersion: 0 } },
+    // A null beat is carried through (it defers a checkpoint command) rather
+    // than dropped to "no report", which would fall back to the stored column.
+    { reported: null, expected: { reportedBackupHypervCheckpointProtocolVersion: null } },
+    { reported: undefined, expected: {} },
+  ])('hands the Hyper-V checkpoint capability $reported to the refresher (#13125 W05a)', async ({ reported, expected }) => {
+    const seen: unknown[] = [];
+    deliveryRefreshers.hyperv_backup = async (p, ctx) => {
+      seen.push(ctx);
+      return p;
+    };
+
+    await prepareClaimedCommandsForDelivery(
+      [{ id: 'cmd-h', type: 'hyperv_backup', deviceId: CLAIM_DEVICE, payload: {}, executedAt: claimedAt }],
+      { reportedBackupHypervCheckpointProtocolVersion: reported },
+    );
+
+    expect(seen).toEqual([
+      { commandId: 'cmd-h', deviceId: CLAIM_DEVICE, type: 'hyperv_backup', claimedAt, ...expected },
     ]);
   });
 

@@ -6,7 +6,7 @@
 // referenced OLDER snapshot's provenance before marking the index complete.
 // See docs/superpowers/plans/backup/_w09-part0.md §3 for the full algorithm.
 import { createHash } from 'node:crypto';
-import type { Writable } from 'node:stream';
+import { Readable, type Writable } from 'node:stream';
 import { z } from 'zod';
 import { and, eq, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
@@ -22,12 +22,13 @@ import { asRecord, getStringValue, resolveSnapshotProviderConfig } from './recov
 import { normalizeStorageIdentity } from '../jobs/backupRetention';
 import { backupSnapshotManifestKey, isBackupObjectNotFound, isBackupObjectTooLarge, MANIFEST_STREAM_MAX_BYTES, openBackupObjectStream } from './backupSnapshotStorage';
 import { ManifestScanError, scanManifest } from './backupManifestScanner';
+import { ManifestBudgetError, ManifestSourceError, fileIndexSpoolMaxBytes, manifestReadOptions, openManifestSource } from './backupManifestSource';
 import { spoolManifest, type ManifestSpool } from './backupManifestSpool';
 import { parseBackupObjectKey } from './backupObjectKey';
 import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestations';
 import { indexMatchesAttestation } from './backupRestoreIntegrity';
 import { physicalKeyFor, sameKeyRoot, snapshotKeyRootOf, type SnapshotKeyRoot } from './backupKeyLayout';
-import { recordSnapshotFileIndex } from './backupMetrics';
+import { recordSnapshotFileIndex, recordSnapshotIndexDeltaRatio } from './backupMetrics';
 import { refreshCheckpointEntriesStatistics, refreshSnapshotFileIndexStatistics } from './backupSnapshotFileIndexStatistics';
 import { resolveDeltaPublishMode } from './backupIndexDeltaFlag';
 import {
@@ -65,6 +66,10 @@ export type HydrationOutcome =
       rowsWritten: number;
       /** Entries written to a new checkpoint by this publish; 0 when none was written. */
       checkpointEntriesWritten: number;
+      /** What this publish wrote, for telemetry (#12741): `checkpoint` is a delta publish that wrote a new checkpoint. */
+      publishKind: 'rows' | 'delta' | 'checkpoint';
+      /** `(adds + tombstones) / checkpoint entries` of a delta publish against an existing checkpoint; null otherwise or for an empty checkpoint. */
+      deltaRatio: number | null;
       externalCount: number;
       originSnapshotIds: string[];
     }
@@ -73,7 +78,7 @@ export type HydrationOutcome =
 
 export type HydrationDeps = {
   /** The manifest's bytes. W03 passes a device upload through this same seam. */
-  openManifest: (args: { orgId?: string; configId?: string; provider: string; providerConfig: Record<string, unknown>; key: string }) => Promise<NodeJS.ReadableStream>;
+  openManifest: (args: { orgId?: string; configId?: string; provider: string; providerConfig: Record<string, unknown>; key: string; maxBytes?: number }) => Promise<NodeJS.ReadableStream>;
   now?: () => Date;
   /** Test seams for the spool: where it goes, its cap, and a failing disk. */
   spoolBaseDir?: string;
@@ -153,7 +158,7 @@ function describeEntryIssue(error: z.ZodError, entry: unknown, index: number): s
 
 function defaultDeps(): HydrationDeps {
   return {
-    openManifest: (args) => openBackupObjectStream({ ...args, maxBytes: MANIFEST_STREAM_MAX_BYTES }),
+    openManifest: (args) => openBackupObjectStream({ ...args, maxBytes: args.maxBytes ?? MANIFEST_STREAM_MAX_BYTES }),
   };
 }
 
@@ -513,7 +518,7 @@ type FileRowJson = IndexRowJson;
 /** What pass 1 learned about a spooled manifest. The rows stay on disk until pass 2. */
 type ParsedManifest = {
   manifestSha256: string;
-  spool: ManifestSpool;
+  spool: HydrationSpool;
   /**
    * Entries that become rows: every entry, content-less dirs and symlinks
    * included (#11235), so the index lists the tree the manifest records.
@@ -522,35 +527,135 @@ type ParsedManifest = {
   originCounts: Map<string, number>;
 };
 
+type HydrationSpool = ManifestSpool & {
+  // A single object is already the logical document. A segmented spool
+  // contains only the stored parts. Keep its validated, bounded root in RAM.
+  root?: { bytes: Buffer; id: string; sha256: string };
+};
+
+type StoredPart = { bytes: number; sha256: string };
+
+/** Bound each download independently before writing its bytes to the private spool. */
+async function* storedSegments(
+  open: (key: string, maxBytes: number) => Promise<NodeJS.ReadableStream>,
+  keys: string[],
+  parts: StoredPart[],
+  deadline: number,
+  spoolRemaining: number,
+) {
+  for (const [ordinal, key] of keys.entries()) {
+    const part = parts[ordinal]!;
+    const hash = createHash('sha256');
+    let remaining = part.bytes;
+    try {
+      if (Date.now() >= deadline) throw new ManifestBudgetError('manifest_time');
+      for await (const chunk of await open(key, part.bytes)) {
+        if (Date.now() >= deadline) throw new ManifestBudgetError('manifest_time');
+        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        remaining -= bytes.length;
+        if (part.bytes - remaining > spoolRemaining) throw new ManifestSourceError('too_large');
+        if (remaining < 0) throw new ManifestSourceError('segment_size_mismatch');
+        hash.update(bytes);
+        yield bytes;
+      }
+    } catch (err) {
+      if (isBackupObjectNotFound(err)) throw new ManifestSourceError('segment_missing', err);
+      if (isBackupObjectTooLarge(err)) {
+        if (err.sizeBytes > spoolRemaining) throw err;
+        throw new ManifestSourceError('segment_size_mismatch', err);
+      }
+      throw err;
+    }
+    spoolRemaining -= part.bytes;
+    if (remaining !== 0) throw new ManifestSourceError('segment_size_mismatch');
+    if (hash.digest('hex') !== part.sha256) throw new ManifestSourceError('segment_digest_mismatch');
+  }
+}
+
+function sourceFailure(err: ManifestSourceError): HydrationFailure {
+  if (err instanceof ManifestBudgetError && err.reason === 'manifest_time') return 'provider_error';
+  switch (err.kind) {
+    case 'too_large':
+    case 'over_limit': return 'manifest_too_large';
+    case 'not_found': return 'manifest_missing';
+    case 'transport': return 'provider_error';
+    default: return 'manifest_invalid';
+  }
+}
+
 /**
  * Phase 2a (no DB context held): copy the manifest to disk, hashing as it
  * arrives. This is the network round trip, sized only by
- * MANIFEST_STREAM_MAX_BYTES, and it must not pin a pooled connection for however
- * long it takes.
+ * MANIFEST_STREAM_MAX_BYTES for a single object or the compressed spool cap
+ * for v4, and it must not pin a pooled connection for however long it takes.
  */
 async function spoolManifestForHydration(
   snapshot: ClaimedSnapshot,
   providerType: string,
   providerConfig: Record<string, unknown>,
   deps: HydrationDeps,
-): Promise<{ outcome: HydrationOutcome } | { spool: ManifestSpool }> {
+): Promise<{ outcome: HydrationOutcome } | { spool: HydrationSpool }> {
+  const options = manifestReadOptions();
+  const deadline = Date.now() + options.budget.maxMs;
+  const open = (key: string, maxBytes?: number) => deps.openManifest({
+    provider: providerType,
+    orgId: snapshot.orgId,
+    configId: snapshot.localConfigId,
+    providerConfig,
+    key: physicalKeyFor(snapshot.keyRoot, key),
+    ...(maxBytes === undefined ? {} : { maxBytes }),
+  });
+  // ManifestSource classifies before it fetches a part. Save only the
+  // classification window, never a large single-object manifest.
+  const chunks: Buffer[] = [];
+  let download: (NodeJS.ReadableStream & { destroy?: () => void }) | undefined;
+  async function* captureRoot(input: NodeJS.ReadableStream) {
+    let size = 0;
+    for await (const chunk of input) {
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += bytes.length;
+      if (bytes.length && size <= options.limits.rootBytes) chunks.push(bytes);
+      yield bytes;
+    }
+  }
   try {
-    const source = await deps.openManifest({
-      provider: providerType,
-      orgId: snapshot.orgId,
-      configId: snapshot.localConfigId,
-      providerConfig,
-      key: physicalKeyFor(snapshot.keyRoot, backupSnapshotManifestKey(snapshot.snapshotId)),
-    });
-    const spool = await spoolManifest(source, {
-      maxBytes: deps.spoolMaxBytes ?? MANIFEST_STREAM_MAX_BYTES,
+    const source = await openManifestSource({
+      open: async (key) => {
+        download = await open(key);
+        return Readable.from(captureRoot(download));
+      },
+    }, snapshot.snapshotId, options);
+    const spoolOptions = {
       ...(deps.spoolBaseDir ? { baseDir: deps.spoolBaseDir } : {}),
       ...(deps.openSpoolWriter ? { openWriter: deps.openSpoolWriter } : {}),
+    };
+    if (source.format === 'single') {
+      return { spool: await spoolManifest(source.stream, {
+        ...spoolOptions, maxBytes: deps.spoolMaxBytes ?? MANIFEST_STREAM_MAX_BYTES,
+      }) };
+    }
+    source.stream.destroy();
+    const refusal = attestationRefusal(snapshot.attestation, source.root.sha256);
+    if (refusal) return { outcome: await failOutsideContext(snapshot, refusal.failure, refusal.reason) };
+
+    const root = { bytes: Buffer.concat(chunks), id: snapshot.snapshotId, sha256: source.root.sha256 };
+    // Only inspect sizes after ManifestSource has validated the exact schema.
+    // All keys come from the source, never from a path supplied by the root.
+    const { files } = JSON.parse(root.bytes.toString()) as { files: { parts: StoredPart[]; decodedBytes: number } };
+    if (files.decodedBytes > options.budget.maxBytes) throw new ManifestBudgetError('manifest_bytes');
+    const total = files.parts.reduce((n, part) => n + part.bytes, 0);
+    const maxBytes = deps.spoolMaxBytes ?? fileIndexSpoolMaxBytes();
+    if (total > maxBytes) throw new ManifestSourceError('too_large');
+    const spool = await spoolManifest(Readable.from(storedSegments(open, source.segmentKeys, files.parts, deadline, maxBytes)), {
+      ...spoolOptions, maxBytes,
     });
-    return { spool };
+    return { spool: { ...spool, root } };
   } catch (err) {
-    if (isBackupObjectNotFound(err)) {
+    if (isBackupObjectNotFound(err) || (err instanceof ManifestSourceError && err.kind === 'not_found')) {
       return { outcome: await failOutsideContext(snapshot, 'manifest_missing', 'manifest object not found in storage') };
+    }
+    if (err instanceof ManifestSourceError) {
+      return { outcome: await failOutsideContext(snapshot, sourceFailure(err), err.message) };
     }
     if (isBackupObjectTooLarge(err)) {
       return { outcome: await failOutsideContext(snapshot, 'manifest_too_large', err.message) };
@@ -558,6 +663,48 @@ async function spoolManifestForHydration(
     // A broken download and a full spool disk are both worth another try, and
     // neither has touched the existing rows.
     return { outcome: await failOutsideContext(snapshot, 'provider_error', err instanceof Error ? err.message : String(err)) };
+  } finally {
+    // If spool creation fails, the lazy single-object replay has not
+    // started and destroying it alone cannot close the provider stream.
+    download?.destroy?.();
+  }
+}
+
+/** Both passes replay the validated root against local bytes only. The
+ * source asks for the parts in ordinal order, with their exact stored sizes.
+ * It checks each digest before inflating and verifies the logical stream.
+ */
+async function* decodedSpoolBytes(spool: HydrationSpool): AsyncGenerator<Buffer> {
+  if (!spool.root) {
+    yield* verifiedSpoolBytes(spool);
+    return;
+  }
+  const root = spool.root;
+  const stored = verifiedSpoolBytes(spool);
+  let tail: Buffer = Buffer.alloc(0);
+  async function* nextPart(remaining: number) {
+    while (remaining > 0) {
+      if (!tail.length) {
+        const chunk = await stored.next();
+        if (chunk.done) throw new ManifestSourceError('segment_size_mismatch');
+        tail = chunk.value;
+      }
+      const take = Math.min(remaining, tail.length);
+      yield tail.subarray(0, take);
+      tail = tail.subarray(take);
+      remaining -= take;
+    }
+  }
+  try {
+    const source = await openManifestSource({
+      open: async (key, bytes) => key === backupSnapshotManifestKey(root.id)
+        ? Readable.from([root.bytes])
+        : Readable.from(nextPart(bytes)),
+    }, root.id, manifestReadOptions());
+    yield* source.stream;
+    if (tail.length || !(await stored.next()).done) throw new ManifestSourceError('segment_size_mismatch');
+  } finally {
+    await stored.return(undefined);
   }
 }
 
@@ -568,11 +715,12 @@ async function spoolManifestForHydration(
  */
 async function validateSpooledManifest(
   snapshot: ClaimedSnapshot,
-  spool: ManifestSpool,
+  spool: HydrationSpool,
 ): Promise<{ outcome: HydrationOutcome } | { manifest: ParsedManifest }> {
   // Checked again under the snapshot row lock when the index is published; this
   // early check only avoids reading a manifest that could never be published.
-  const refusal = attestationRefusal(snapshot.attestation, spool.sha256);
+  const manifestSha256 = spool.root?.sha256 ?? spool.sha256;
+  const refusal = attestationRefusal(snapshot.attestation, manifestSha256);
   if (refusal) {
     return { outcome: await failOutsideContext(snapshot, refusal.failure, refusal.reason) };
   }
@@ -587,7 +735,7 @@ async function validateSpooledManifest(
 
   let scanned: Awaited<ReturnType<typeof scanManifest>>;
   try {
-    scanned = await scanManifest(spool.open(), {
+    scanned = await scanManifest(spool.root ? decodedSpoolBytes(spool) : spool.open(), {
       onEntry: (entry, index) => {
         const result = hydrationEntrySchema.safeParse(entry);
         if (!result.success) {
@@ -619,6 +767,9 @@ async function validateSpooledManifest(
       },
     });
   } catch (err) {
+    if (err instanceof ManifestSourceError) {
+      return { outcome: await failOutsideContext(snapshot, sourceFailure(err), err.message) };
+    }
     if (err instanceof ManifestScanError) {
       const failure = err.kind === 'limit' ? 'manifest_too_large' : 'manifest_invalid';
       return { outcome: await failOutsideContext(snapshot, failure, err.message) };
@@ -658,7 +809,7 @@ async function validateSpooledManifest(
     return { outcome: await failOutsideContext(snapshot, 'manifest_invalid', `manifest references more than ${MAX_MANIFEST_ORIGINS} other snapshots`) };
   }
 
-  return { manifest: { manifestSha256: spool.sha256, spool, eligibleEntries, originCounts } };
+  return { manifest: { manifestSha256, spool, eligibleEntries, originCounts } };
 }
 
 /** The spool's bytes, held to the digest pass 1 accepted as they pass. */
@@ -859,7 +1010,7 @@ async function verifyOriginsAndWrite(
         inserted += extractRowCount(written);
         batch = [];
       };
-      await scanManifest(verifiedSpoolBytes(spool), {
+      await scanManifest(decodedSpoolBytes(spool), {
         onEntry: async (entry) => {
           // Pass 1 validated these same bytes, and verifiedSpoolBytes holds
           // them to it.
@@ -922,6 +1073,10 @@ async function verifyOriginsAndWrite(
         entryCount: inserted,
         rowsWritten: published ? published.adds + published.tombstones : inserted,
         checkpointEntriesWritten: published?.checkpointWritten ? published.checkpointEntries : 0,
+        publishKind: !published ? 'rows' : published.checkpointWritten ? 'checkpoint' : 'delta',
+        deltaRatio: published && !published.checkpointWritten && published.checkpointEntries > 0
+          ? (published.adds + published.tombstones) / published.checkpointEntries
+          : null,
         externalCount,
         originSnapshotIds: [...originCounts.keys()],
       };
@@ -956,7 +1111,26 @@ export async function hydrateSnapshotFileIndex(
     'hydration',
     outcome.status === 'failed' ? outcome.failure : outcome.status === 'skipped' ? outcome.reason : outcome.status,
   );
+  if (outcome.status === 'complete') recordPublishTelemetry(outcome);
   return outcome;
+}
+
+/**
+ * Called after the publish transaction has committed. A metric must never
+ * fail a publish that is already durable, so a recorder that throws is logged.
+ */
+function recordPublishTelemetry(outcome: Extract<HydrationOutcome, { status: 'complete' }>): void {
+  try {
+    // A new checkpoint's rows are its entries; any other publish's are its own rows.
+    recordSnapshotFileIndex(
+      'publish',
+      outcome.publishKind,
+      outcome.publishKind === 'checkpoint' ? outcome.checkpointEntriesWritten : outcome.rowsWritten,
+    );
+    if (outcome.deltaRatio !== null) recordSnapshotIndexDeltaRatio(outcome.deltaRatio);
+  } catch (err) {
+    console.error('[backupSnapshotFileIndex] Could not record publish telemetry:', err);
+  }
 }
 
 async function runHydration(
@@ -994,6 +1168,10 @@ async function runHydration(
     }
     outcome = await verifyOriginsAndWrite(snapshotDbId, snapshot, validated.manifest);
   } catch (err) {
+    // A source failure in pass 2 has already rolled back the publish transaction.
+    if (err instanceof ManifestSourceError) {
+      return await failOutsideContext(snapshot, sourceFailure(err), err.message);
+    }
     try {
       await failOutsideContext(snapshot, 'provider_error', err instanceof Error ? err.message : String(err));
     } catch (recordErr) {

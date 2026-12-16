@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // #12726: every integration behind these fixtures' agent rows is connected.
 // The disconnected case runs on real Postgres in
@@ -27,6 +27,7 @@ vi.mock('./securityComplianceReportBackupProviders', () => ({ loadBackupProvider
 vi.mock('./authenticatorPolicy', async (orig) => ({ ...(await orig<typeof import('./authenticatorPolicy')>()), loadPartnerPolicy: vi.fn(async () => null) }));
 
 import { db } from '../db';
+import { c2cConnections, organizations } from '../db/schema';
 import { loadBackupConnectionFreshness } from './backupConnectionFreshness';
 import { loadPostureEvidence, postureEvidencePolicyFromReportConfig, TRUST_PAGE_EVIDENCE_POLICY } from './postureEvidence';
 import { securityCompliancePostureConfigSchema } from './reportConfigSchemas';
@@ -70,13 +71,34 @@ function mockQueries(over: Partial<Record<number, unknown[]>> = {}, opts: { edrS
   m.mockReturnValue(selectChain([]));
 }
 
+/** Position-independent db.select mock: rows are chosen by the table handed to from(), and every table read is recorded. */
+function mockQueriesByTable(rowsFor: (table: unknown) => unknown[]): unknown[] {
+  const tables: unknown[] = [];
+  const m = vi.mocked(db.select); m.mockReset();
+  m.mockImplementation((() => {
+    let rows: unknown[] = [];
+    const p: any = { then: (ok: any, fail: any) => Promise.resolve(rows).then(ok, fail) };
+    for (const k of ['where', 'innerJoin', 'leftJoin', 'orderBy', 'groupBy', 'limit']) p[k] = () => p;
+    p.from = (table: unknown) => { tables.push(table); rows = rowsFor(table); return p; };
+    return p;
+  }) as never);
+  return tables;
+}
+
 describe('loadPostureEvidence', () => {
   beforeEach(() => {
+    // Cloud Backup (c2c_backup) is hidden by default in the feature maturity registry, and the
+    // c2c read (slot 9) runs only while it is previewed. The positional sequence above includes
+    // slot 9, so these cases run with it previewed; the not-previewed cases stub the env back.
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'c2c_backup');
     mockQueries();
     vi.mocked(loadBackupConnectionFreshness).mockResolvedValue(new Map([
       ['connection-1', { isActive: true, lastSyncAt: AS_OF, syncIntervalMinutes: 30 }],
       ['connection-2', { isActive: true, lastSyncAt: AS_OF, syncIntervalMinutes: 30 }],
     ]));
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it('counts eligible/assessed/passing per control from the same facts the report uses', async () => {
@@ -185,6 +207,32 @@ describe('loadPostureEvidence', () => {
     )) as never);
     const ev = await loadPostureEvidence({ version: 1, kind: 'unrestricted', orgId: ORG }, TRUST_PAGE_EVIDENCE_POLICY, AS_OF);
     expect(ev.report.orgWide?.providerSaasBackups).toEqual([]);
+  });
+
+  describe('Cloud Backup in the feature maturity registry', () => {
+    const rowsFor = (table: unknown) =>
+      table === organizations ? [{ id: ORG, name: 'Acme', partnerId: 'p1' }]
+        : table === c2cConnections ? [{ status: 'active', provider: 'm365' }]
+          : [];
+    const saasBackup = { product: 'SaaS backup (m365)', category: 'backup', active: true, lastSyncStatus: null };
+
+    it('hidden by default (not previewed): no c2c_connections read and no SaaS backup entry', async () => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+      const tables = mockQueriesByTable(rowsFor);
+      const ev = await loadPostureEvidence({ version: 1, kind: 'unrestricted', orgId: ORG }, TRUST_PAGE_EVIDENCE_POLICY, AS_OF);
+      expect(tables).toContain(organizations); // the mock saw the reads
+      expect(tables).not.toContain(c2cConnections);
+      expect(ev.report.productEvidence.filter((p) => p.product.startsWith('SaaS backup ('))).toEqual([]);
+      expect(ev.report.orgWide?.c2c).toBeUndefined();
+    });
+
+    it('previewed: reads c2c_connections and lists the SaaS backup entry', async () => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'c2c_backup');
+      const tables = mockQueriesByTable(rowsFor);
+      const ev = await loadPostureEvidence({ version: 1, kind: 'unrestricted', orgId: ORG }, TRUST_PAGE_EVIDENCE_POLICY, AS_OF);
+      expect(tables.filter((t) => t === c2cConnections)).toHaveLength(1);
+      expect(ev.report.productEvidence).toContainEqual(saasBackup);
+    });
   });
 
   it('the trust-page policy IS the report default configuration', () => {

@@ -62,27 +62,28 @@ export async function upsertNudgePrefs(userId: string, partnerId: string, patch:
   return toPrefs(row);
 }
 
-async function stamp(userId: string, partnerId: string, field: 'lastDigestAt' | 'lastBriefAt', at: Date): Promise<void> {
+async function stamp(userId: string, partnerId: string, fields: { lastDigestAt?: Date; lastDigestFingerprint?: string; lastBriefAt?: Date }): Promise<void> {
   await inSystemContext(async () => {
     await db.insert(wispNudgePreferences)
-      .values({ userId, partnerId, [field]: at })
-      .onConflictDoUpdate({ target: wispNudgePreferences.userId, set: { [field]: at, updatedAt: sql`now()` } });
+      .values({ userId, partnerId, ...fields })
+      .onConflictDoUpdate({ target: wispNudgePreferences.userId, set: { ...fields, updatedAt: sql`now()` } });
   });
 }
 
-/** Stamp `last_digest_at` after a delivered digest (system context; inserts a defaults row when missing). */
-export async function markDigestSent(userId: string, partnerId: string, at: Date): Promise<void> {
-  await stamp(userId, partnerId, 'lastDigestAt', at);
+/** Stamp `last_digest_at`, plus the delivered set's fingerprint when given (system context; inserts a defaults row when missing). */
+export async function markDigestSent(userId: string, partnerId: string, at: Date, fingerprint?: string): Promise<void> {
+  await stamp(userId, partnerId, { lastDigestAt: at, ...(fingerprint !== undefined && { lastDigestFingerprint: fingerprint }) });
 }
 
 /** Stamp `last_brief_at` after a delivered brief (system context; inserts a defaults row when missing). */
 export async function markBriefSent(userId: string, partnerId: string, at: Date): Promise<void> {
-  await stamp(userId, partnerId, 'lastBriefAt', at);
+  await stamp(userId, partnerId, { lastBriefAt: at });
 }
 
 export type NudgeBookkeeping = {
   prefs: WispNudgePreferences;
   lastDigestAt: Date | null;
+  lastDigestFingerprint: string | null;
   lastBriefAt: Date | null;
   browserTimezone: string | null;
 };
@@ -97,6 +98,7 @@ export async function loadNudgeBookkeeping(userIds: string[]): Promise<Map<strin
       ...prefColumns,
       userId: wispNudgePreferences.userId,
       lastDigestAt: wispNudgePreferences.lastDigestAt,
+      lastDigestFingerprint: wispNudgePreferences.lastDigestFingerprint,
       lastBriefAt: wispNudgePreferences.lastBriefAt,
       browserTimezone: wispNudgePreferences.browserTimezone,
     })
@@ -106,6 +108,7 @@ export async function loadNudgeBookkeeping(userIds: string[]): Promise<Map<strin
     out.set(r.userId, {
       prefs: toPrefs(r),
       lastDigestAt: r.lastDigestAt ?? null,
+      lastDigestFingerprint: r.lastDigestFingerprint ?? null,
       lastBriefAt: r.lastBriefAt ?? null,
       browserTimezone: r.browserTimezone ?? null,
     });

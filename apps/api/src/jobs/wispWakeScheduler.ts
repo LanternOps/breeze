@@ -39,7 +39,9 @@
  *      4d. reconcileRunningCheckIns (W07 #11496) — a `running` run check-in
  *         whose run settled without its post gets it now
  *         (services/wisp/checkInRuns.ts).
- *      5. pollStaleTickets, 6. pollTicketClusters, 7. correlateIncidents,
+ *      5. pollStaleTickets, 6. pollTicketClusters, 6b. wakeSnoozedConcerns
+ *         (a concern whose every snooze ended reads `open` again, #12944),
+ *         7. correlateIncidents,
  *      8. rollupDeviceConcerns (#11426: ≥ 3 device concerns of one org
  *         sharing a pattern → one org-level parent; services/wisp/concernRollup.ts).
  *  - `assess` — the debounced per-(grant, org) job requestAssessment adds;
@@ -76,6 +78,7 @@ import { reconcilePartnerDisabled } from '../services/wisp/partnerSettings';
 import { setWispGrantsActive } from '../services/wispMetrics';
 import { correlateIncidents } from '../services/wisp/incidentCorrelator';
 import { rollupDeviceConcerns } from '../services/wisp/concernRollup';
+import { wakeSnoozedConcerns } from '../services/wisp/concerns';
 import { pollStaleTickets, pollTicketClusters } from '../services/wisp/pollers';
 import { claimDueWatches, recordWatchHits, stopWatchesForInactiveGrants } from '../services/wisp/watches';
 import { evaluateWatchHits, parseWatchHitRecord, watchHitChange, type WatchHitSet } from '../services/wisp/watchHits';
@@ -463,6 +466,9 @@ export async function processWakeTick(now: Date = new Date()): Promise<WakeTickR
   });
   await section('pollTicketClusters', async () => {
     result.ticketClustersOpened = (await pollTicketClusters(now)).clustersOpened;
+  });
+  await section('wakeSnoozedConcerns', async () => {
+    await wakeSnoozedConcerns();
   });
   await section('correlateIncidents', async () => {
     result.incidentsOpened = (await correlateIncidents(now)).partnerIncidentsOpened;

@@ -124,6 +124,15 @@ describe('createBareMetalRecovery', () => {
     });
   });
 
+  it('refuses a checkpoint even when assessed as bare-metal restorable', async () => {
+    selectMock.mockReturnValueOnce(chainMock([{ ...restorableSnapshot, coverageKind: 'seed_checkpoint' }]));
+    await expectRecoveryError(
+      createBareMetalRecovery({ orgId: ORG_ID, snapshotId: SNAPSHOT_ID, identity: 'original', createdBy: USER_ID, source: 'route' }),
+      'checkpoint_selective_only', 409,
+    );
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
   it('refuses a snapshot the guard marked non-restorable (409) naming the reasons', async () => {
     selectMock.mockReturnValueOnce(chainMock([{ ...restorableSnapshot, bareMetalRestorable: false, bareMetalReasons: ['LVM volumes are not supported'] }]));
     const err = await expectRecoveryError(

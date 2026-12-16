@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// #13261: the built-in backup monitor attach has its own integration test
+// (builtInBackupMonitorAttach.integration.test.ts); these suites drive only
+// the backup settings write, so the attach is stubbed out of their mocked tx.
+vi.mock('./monitors/builtInBackupMonitorAttach', () => ({
+  attachBuiltInBackupMonitorsToPolicy: vi.fn(async () => []),
+}));
+
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),
@@ -36,7 +43,8 @@ function selectChain(rows: unknown[]) {
   chain.from = vi.fn(() => chain);
   chain.innerJoin = vi.fn(() => chain);
   chain.where = vi.fn(() => chain);
-  chain.limit = vi.fn(() => Promise.resolve(rows));
+  // updateFeatureLink reads its link with .limit(1).for('update').
+  chain.limit = vi.fn(() => Object.assign(Promise.resolve(rows), { for: vi.fn(() => Promise.resolve(rows)) }));
   return chain;
 }
 

@@ -6,6 +6,7 @@ import {
   type CoveFetchImpl,
 } from './client';
 import { ProviderRequestError } from '../types';
+import { SsrfBlockedError } from '../../urlSafety';
 import loginSuccess from './__fixtures__/login-success.json';
 import loginRejected from './__fixtures__/login-rejected.json';
 import visaExpired from './__fixtures__/visa-expired.json';
@@ -243,6 +244,26 @@ describe('CoveJsonRpcClient.call — transport failures', () => {
       code: 'network',
       reauth: false,
     });
+  });
+
+  it('names a refused connection by kind only, without the address or port', async () => {
+    const refused = () => Object.assign(new Error('connect ECONNREFUSED 203.0.113.9:443'), { code: 'ECONNREFUSED' });
+    const { client } = makeClient([loginSuccess, refused(), refused(), refused(), refused()]);
+    await client.login(CREDS);
+    const error = (await client.call('EnumeratePartners', {}).catch((e: unknown) => e)) as Error & { code?: string };
+    expect(error).toMatchObject({ code: 'network', reauth: false });
+    expect(error.message).toContain('the connection was refused');
+    expect(error.message).not.toContain('203.0.113.9');
+  });
+
+  it('keeps the reason of an address-policy refusal', async () => {
+    const blocked = () => new SsrfBlockedError('all resolved IPs for api.backup.management are private/loopback/link-local');
+    const { client } = makeClient([loginSuccess, blocked(), blocked(), blocked(), blocked()]);
+    await client.login(CREDS);
+    const error = (await client.call('EnumeratePartners', {}).catch((e: unknown) => e)) as Error;
+    expect(error.message).toBe(
+      'Cove EnumeratePartners request failed: all resolved IPs for api.backup.management are private/loopback/link-local'
+    );
   });
 
   it('raises malformed_response, not a JSON parse error, on a non-JSON body', async () => {

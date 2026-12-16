@@ -1,3 +1,4 @@
+import { neverAutoPrepare } from '../db/autoPrepare';
 import { and, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../db';
 import { deviceCommands, devices, organizations, peripheralPolicyDeviceStates } from '../db/schema';
@@ -35,6 +36,9 @@ import './oemUpdates/revalidation';
 // Side-effect import: registers the `install_patches` delivery eligibility
 // re-check for jobs that name their patches (#12493).
 import './installPatchesRevalidation';
+// Side-effect import: registers the requester re-check for reboot, shutdown,
+// containment and software install.
+import './deviceActionCommandRevalidation';
 
 type DeviceCommandRow = typeof deviceCommands.$inferSelect;
 
@@ -141,6 +145,11 @@ async function claimInSavepoint(
         // #8318 §6.4: the identity the push is addressed to, read with the
         // incarnation it is compared against — never one read before the claim.
         deviceAgentId: devices.agentId,
+        // #13202: a marked BitLocker-suspend restart goes only to a Windows
+        // device whose CURRENT agent can suspend.
+        deviceOsType: devices.osType,
+        deviceAgentVersion: devices.agentVersion,
+        bitlockerSuspend: deviceCommands.bitlockerSuspend,
         orgType: organizations.type,
       })
       .from(deviceCommands)
@@ -183,6 +192,8 @@ async function claimInSavepoint(
         status: candidate.deviceStatus,
         orgType: candidate.orgType,
         installIncarnation: candidate.deviceInstallIncarnation,
+        osType: candidate.deviceOsType,
+        agentVersion: candidate.deviceAgentVersion,
       },
       [
         {
@@ -193,6 +204,7 @@ async function claimInSavepoint(
           submittedOrgId: candidate.submittedOrgId,
           deliverBy: candidate.deliverBy,
           payload: candidate.payload,
+          bitlockerSuspend: candidate.bitlockerSuspend,
         },
       ],
       { inFlight, prepared },
@@ -481,13 +493,17 @@ export async function claimPendingCommandsForDevice(
           status: devices.status,
           orgType: organizations.type,
           installIncarnation: devices.installIncarnation,
+          osType: devices.osType,
+          agentVersion: devices.agentVersion,
         })
         .from(devices)
         .innerJoin(organizations, eq(organizations.id, devices.orgId))
         .where(eq(devices.id, deviceId))
         .limit(1);
       if (parkedDevice && isUnassignedPoolOrgType(parkedDevice.orgType)) {
-        const refused = await tx
+        // #13913: never automatically prepared (bound `status`, pending-only
+        // partial index), like the claim scan below.
+        const refused = await neverAutoPrepare(tx
           .select()
           .from(deviceCommands)
           .where(
@@ -500,7 +516,7 @@ export async function claimPendingCommandsForDevice(
           )
           .orderBy(deviceCommands.createdAt)
           .limit(PARKED_REFUSED_CANCEL_BATCH)
-          .for('update', { skipLocked: true });
+          .for('update', { skipLocked: true }));
         if (refused.length > 0) {
           await partitionClaimable(tx, parkedDevice, refused);
         }
@@ -508,7 +524,10 @@ export async function claimPendingCommandsForDevice(
     }
 
     const now = new Date();
-    const pendingCommands = await tx
+    // #13913: never automatically prepared. `status` is bound, and only a
+    // custom plan can prove idx_device_commands_target_role (WHERE status =
+    // 'pending') usable for it.
+    const pendingCommands = await neverAutoPrepare(tx
       .select()
       .from(deviceCommands)
       .where(
@@ -526,7 +545,7 @@ export async function claimPendingCommandsForDevice(
       )
       .orderBy(deviceCommands.createdAt)
       .limit(limit)
-      .for('update', { skipLocked: true });
+      .for('update', { skipLocked: true }));
 
     // #5128 §G: re-check eligibility at the moment of delivery. A queued
     // command may have been requested days ago, so the device's org, lifecycle,
@@ -545,6 +564,8 @@ export async function claimPendingCommandsForDevice(
           status: devices.status,
           orgType: organizations.type,
           installIncarnation: devices.installIncarnation,
+          osType: devices.osType,
+          agentVersion: devices.agentVersion,
         })
         .from(devices)
         .innerJoin(organizations, eq(organizations.id, devices.orgId))

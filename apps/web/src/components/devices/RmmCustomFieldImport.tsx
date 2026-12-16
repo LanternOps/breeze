@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { X } from 'lucide-react';
-import { useHashTab } from '../../lib/useHashState';
+import { useHashState } from '../../lib/useHashState';
+import { dialogInHash, setDevicesDialogHash } from './devicesDialogHash';
 import CustomFieldDefinitionImportStep, { type ImportSystem } from './CustomFieldDefinitionImportStep';
 import CustomFieldValueImportStep from './CustomFieldValueImportStep';
 
@@ -28,11 +29,15 @@ interface Props {
 
 export default function RmmCustomFieldImport({ organizationId, onClose }: Props) {
   const { t } = useTranslation('devices');
-  const [step, setStep] = useHashTab<WizardStep>(STEPS, 'import-definitions');
+  // The step is the Devices page's dialog token; the list's own hash keys stay beside it (#13862).
+  const [step, setStep] = useHashState<WizardStep>('import-definitions', (hash) => {
+    const token = dialogInHash(hash);
+    return (STEPS as readonly string[]).includes(token ?? '') ? (token as WizardStep) : undefined;
+  });
   const [source, setSource] = useState<ImportSystem>('datto_rmm');
 
   function goToStep(next: WizardStep) {
-    window.location.hash = next;
+    setDevicesDialogHash(next);
     setStep(next);
   }
 

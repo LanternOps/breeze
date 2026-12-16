@@ -20,7 +20,7 @@ const res = (payload: unknown, ok = true): Response =>
 const customer = (o: Partial<BackupProviderCustomer> = {}): BackupProviderCustomer => ({
   id: "cust-1", vendorCustomerId: "9001", vendorCustomerName: "Acme North", vendorLevel: "EndCustomer",
   vendorExternalCode: null, orgId: null, mappingSource: null, deviceCount: 12, unmappedDeviceCount: 12,
-  lastSeenAt: "2026-09-15T11:50:00.000Z", ...o,
+  lastSeenAt: "2026-09-15T11:50:00.000Z", countState: "ready", ...o,
 });
 
 const onChanged = vi.fn();
@@ -116,7 +116,128 @@ describe("BackupProviderCustomerMapping", () => {
   });
 });
 
-it.each([["dropsuite", "Workloads", "workloads"], ["cove", "Devices", "devices"]])("uses %s inventory wording", (provider, heading, noun) => {
+it("shows a real zero as 0 when the count is current", () => {
+  render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ deviceCount: 0 })]} onChanged={onChanged} />);
+  expect(screen.getByTestId("backup-mapping-devices-cust-1").textContent).toBe("0");
+});
+
+it("says a remapped customer is waiting for the next sync instead of showing 0", () => {
+  render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ deviceCount: 0, countState: "pending_sync" })]} onChanged={onChanged} />);
+  expect(screen.getByTestId("backup-mapping-devices-cust-1").textContent).toBe("Waiting for next sync");
+});
+
+it("says a customer skipped by the last sync failed instead of showing a stale count", () => {
+  render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ deviceCount: 0, countState: "last_sync_failed" })]} onChanged={onChanged} />);
+  expect(screen.getByTestId("backup-mapping-devices-cust-1").textContent).toBe("Last sync failed");
+});
+
+it("shows the count when an older API sends no countState", () => {
+  render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ deviceCount: 5, countState: undefined })]} onChanged={onChanged} />);
+  expect(screen.getByTestId("backup-mapping-devices-cust-1").textContent).toBe("5");
+});
+
+describe("BackupProviderCustomerMapping name-match suggestions (#12933)", () => {
+  const ACCEPT_URL = "/backup/providers/connections/conn-1/customers/accept-suggestions";
+  const match = { status: "match" as const, orgId: "org-1", orgName: "Acme", tier: "normalized" as const, matchKey: "acme" };
+  const ambiguous = {
+    status: "ambiguous" as const,
+    candidates: [{ orgId: "org-2", orgName: "Globex" }],
+    tier: "normalized" as const,
+    matchKey: "globex",
+  };
+
+  it("shows the suggested org with an Accept button that sends only the ids", async () => {
+    render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ suggestion: match })]} onChanged={onChanged} />);
+    expect(screen.getByTestId("backup-mapping-suggestion-cust-1")).toHaveTextContent("Acme");
+
+    fireEvent.click(screen.getByTestId("backup-mapping-suggestion-cust-1-accept"));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    const [url, init] = fetchMock.mock.calls.at(-1)!;
+    expect(url).toBe(ACCEPT_URL);
+    expect((init as RequestInit).method).toBe("POST");
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual({ items: [{ customerId: "cust-1", orgId: "org-1" }] });
+  });
+
+  it("offers no Accept for an ambiguous match and narrows the dropdown to its candidates", () => {
+    render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ suggestion: ambiguous })]} onChanged={onChanged} />);
+    expect(screen.getByTestId("backup-mapping-suggestion-cust-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("backup-mapping-suggestion-cust-1-accept")).toBeNull();
+    const options = [...(screen.getByTestId("backup-mapping-select-cust-1") as HTMLSelectElement).options].map((o) => o.value);
+    expect(options).toContain("org-2");
+    expect(options).not.toContain("org-1");
+  });
+
+  it("shows no suggestion on a mapped row", () => {
+    render(
+      <BackupProviderCustomerMapping
+        connectionId="conn-1"
+        customers={[customer({ orgId: "org-2", mappingSource: "manual", suggestion: match })]}
+        onChanged={onChanged}
+      />,
+    );
+    expect(screen.queryByTestId("backup-mapping-suggestion-cust-1")).toBeNull();
+  });
+
+  it("reviews and accepts every suggested match in one request", async () => {
+    render(
+      <BackupProviderCustomerMapping
+        connectionId="conn-1"
+        customers={[
+          customer({ id: "cust-1", suggestion: match }),
+          customer({ id: "cust-2", vendorCustomerName: "Globex", suggestion: ambiguous }),
+          customer({ id: "cust-3", vendorCustomerName: "Initech", suggestion: { ...match, orgId: "org-3", orgName: "Initech" } }),
+        ]}
+        onChanged={onChanged}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("backup-mapping-review-suggestions"));
+    expect(screen.getByTestId("backup-mapping-review-blocked-cust-2")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("backup-mapping-review-confirm"));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    const [url, init] = fetchMock.mock.calls.at(-1)!;
+    expect(url).toBe(ACCEPT_URL);
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual({
+      items: [
+        { customerId: "cust-1", orgId: "org-1" },
+        { customerId: "cust-3", orgId: "org-3" },
+      ],
+    });
+  });
+
+  it("cannot submit an empty batch when the list reloads under an open review", () => {
+    const { rerender } = render(
+      <BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ suggestion: match })]} onChanged={onChanged} />,
+    );
+    fireEvent.click(screen.getByTestId("backup-mapping-review-suggestions"));
+    rerender(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ suggestion: null })]} onChanged={onChanged} />);
+    expect(screen.getByTestId("backup-mapping-review-confirm")).toBeDisabled();
+  });
+
+  it("hides the review button when nothing is suggested", () => {
+    render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ suggestion: ambiguous })]} onChanged={onChanged} />);
+    expect(screen.queryByTestId("backup-mapping-review-suggestions")).toBeNull();
+  });
+
+  it.each([
+    [409, "NOT_SUGGESTED"],
+    [409, "ALREADY_MAPPED"],
+    [404, "NOT_FOUND"],
+  ])("reloads with a warning, not an error, on %s %s", async (status, code) => {
+    fetchMock.mockResolvedValue({
+      ok: false, status, statusText: "Conflict",
+      json: vi.fn().mockResolvedValue({ error: "changed", code, customerIds: ["cust-1"] }),
+    } as unknown as Response);
+    render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ suggestion: match })]} onChanged={onChanged} />);
+    fireEvent.click(screen.getByTestId("backup-mapping-suggestion-cust-1-accept"));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: "warning" }));
+    expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+  });
+});
+
+it.each([["dropsuite", "Workload types", "workloads"], ["cove", "Devices", "devices"]])("uses %s inventory wording", (provider, heading, noun) => {
   render(<BackupProviderCustomerMapping connectionId="conn-1" provider={provider} customers={[customer()]} onChanged={onChanged} />);
   expect(screen.getByTestId("backup-mapping-count-heading")).toHaveTextContent(heading);
   expect(screen.getByTestId("backup-mapping-summary")).toHaveTextContent(noun);

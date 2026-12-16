@@ -41,8 +41,16 @@ vi.mock('../services', async () => {
   return {
     getRedis: vi.fn(() => redisHolder.current),
     rateLimiter: actual.rateLimiter,
+    refundRateLimitEntries: actual.refundRateLimitEntries,
   };
 });
+
+// The per-source budget charged before the device lookup; its keying and
+// sizing are covered by services/credentialLookupSourceLimit.test.ts.
+vi.mock('../services/credentialLookupSourceLimit', () => ({
+  AGENT_LANE_SOURCE_LIMIT: { limit: 30000, windowSeconds: 60 },
+  chargeCredentialLookupSource: vi.fn(async () => ({ refusal: null, refund: async () => undefined })),
+}));
 
 vi.mock('../services/auditService', () => ({ createAuditLogAsync: vi.fn(async () => undefined) }));
 
@@ -95,16 +103,25 @@ const AGENT = 'agent-1';
 const ROUTE_LIMIT = 1024;
 const ROUTE_TOO_LARGE = 'Connections report too large (route limit)';
 
+/**
+ * The device auth select ends `.limit(1).prepare(name).execute()` (#13884).
+ * The joined chain's `.limit()` returns no promise, so a lookup that skipped
+ * `.prepare` fails here instead of passing.
+ */
+function preparedLookup(rows: unknown[]) {
+  return { prepare: vi.fn(() => ({ execute: vi.fn().mockResolvedValue(rows) })) };
+}
+
 function mockDeviceLookup() {
-  const terminal = { where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{
+  const terminal = { where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue(preparedLookup([{
     id: 'device-1', agentId: AGENT, orgId: 'org-1', siteId: 'site-1', partnerId: 'partner-1',
     agentTokenHash: createHash('sha256').update(TOKEN).digest('hex'),
     previousTokenHash: null, previousTokenExpiresAt: null, watchdogTokenHash: null,
     previousWatchdogTokenHash: null, previousWatchdogTokenExpiresAt: null,
     status: 'active', hostname: 'box-1', lastSeenIp: '203.0.113.5',
-  }]) }) };
+  }])) }) };
   vi.mocked(db.select).mockReturnValue({
-    from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue(terminal), ...terminal }),
+    from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue(terminal) }),
   } as never);
 }
 
@@ -115,18 +132,23 @@ const handled = vi.fn();
 function buildApp() {
   const app = new Hono();
   app.use('/api/v1/agents/:id/*', agentAuthMiddleware);
-  // A wrapped route shaped exactly like routes/agents/connections.ts.
-  app.put(
-    '/api/v1/agents/:id/connections',
-    bodyLimit({ maxSize: ROUTE_LIMIT, onError: (c) => c.json({ error: ROUTE_TOO_LARGE }, 413) }),
-    zValidator('json', connectionsSchema),
-    (c) => {
-      events.log.push('handler');
-      const data = c.req.valid('json');
-      handled(data);
-      return c.json({ received: data.connections.length });
-    },
-  );
+  // A route shaped exactly like routes/agents/connections.ts. Since #13612
+  // `connections` opens its own short org context (self-managed) but keeps
+  // the body buffer; `hardware-health` is the same shape on a route that still
+  // runs inside the request-long org wrap.
+  for (const action of ['connections', 'hardware-health']) {
+    app.put(
+      `/api/v1/agents/:id/${action}`,
+      bodyLimit({ maxSize: ROUTE_LIMIT, onError: (c) => c.json({ error: ROUTE_TOO_LARGE }, 413) }),
+      zValidator('json', connectionsSchema),
+      (c) => {
+        events.log.push('handler');
+        const data = c.req.valid('json');
+        handled(data);
+        return c.json({ received: data.connections.length });
+      },
+    );
+  }
   // A wrapped route that reads the raw bytes itself, like routes/agents/logs.ts.
   app.on(['POST', 'PATCH'], '/api/v1/agents/:id/logs', async (c) => {
     const raw = Buffer.from(await c.req.arrayBuffer());
@@ -264,7 +286,7 @@ describe('agentAuthMiddleware — request body is received before the org contex
 
   it('(b) a normal JSON body reaches the handler through bodyLimit + zValidator unchanged (Content-Length)', async () => {
     const payload = { connections: [{ port: 443 }, { port: 22 }] };
-    const res = await buildApp().request(`/api/v1/agents/${AGENT}/connections`, {
+    const res = await buildApp().request(`/api/v1/agents/${AGENT}/hardware-health`, {
       method: 'PUT',
       headers: { ...auth, 'content-type': 'application/json' },
       body: JSON.stringify(payload),
@@ -446,11 +468,26 @@ describe('agentAuthMiddleware — request body is received before the org contex
     process.env.AGENT_BODY_RECEIVE_TIMEOUT_MS = '2000';
     const res = await streamRequest(
       buildApp(),
-      'connections',
+      'hardware-health',
       delayedStream(['{"connections":', '[{"port":1}]}'], 20),
     );
     expect(res.status).toBe(200);
     expect(events.log).toEqual(['body-done', 'context-opened', 'handler']);
+  });
+
+  // #13612 — the report routes that open their own short org context keep
+  // the #8839 receive deadlines: their body is still read in full by the
+  // middleware, but the middleware opens no org context around the handler.
+  it('(f) a self-managed report route (connections) is still buffered, and the middleware opens no org context', async () => {
+    process.env.AGENT_BODY_RECEIVE_TIMEOUT_MS = '2000';
+    const res = await streamRequest(
+      buildApp(),
+      'connections',
+      delayedStream(['{"connections":', '[{"port":1}]}'], 20),
+    );
+    expect(res.status).toBe(200);
+    expect(events.log).toEqual(['body-done', 'handler']);
+    expect(withDbAccessContext).not.toHaveBeenCalled();
   });
 
   it('a client that aborts mid-body gets the decode error, is logged with heldMs=0, and opens no context', async () => {
@@ -533,7 +570,7 @@ describe('agentAuthMiddleware — stalled upload over a real node-server socket 
 
   function head(contentLength: number, extra: string[] = []): string {
     return [
-      `PUT /api/v1/agents/${AGENT}/connections HTTP/1.1`,
+      `PUT /api/v1/agents/${AGENT}/hardware-health HTTP/1.1`,
       'Host: localhost',
       `Authorization: Bearer ${TOKEN}`,
       'Content-Type: application/json',

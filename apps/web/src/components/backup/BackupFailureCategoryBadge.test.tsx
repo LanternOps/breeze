@@ -17,6 +17,14 @@ const EN_COPY: Record<BackupFailureCategory, { label: string; hint: string }> = 
     label: 'Storage problem',
     hint: 'Breeze could not write to the backup destination, or the upload authorization expired. Test the storage configuration and check its credentials and free space.',
   },
+  staging_volume_low: {
+    label: 'Staging drive low on space',
+    hint: 'The Hyper-V host ran out of room for the temporary copy it makes of each VM before uploading. Free up space on the volume named in the message, or move staging to a volume with more room (see the Hyper-V backup docs).',
+  },
+  device_disk_low: {
+    label: 'Device low on disk space',
+    hint: "The device ran out of disk space for the backup's working files. Free up space on the drive named in the message. The next backup will resume.",
+  },
   agent: {
     label: 'Agent problem',
     hint: "The backup component on the device stopped unexpectedly. Update the agent and run the backup again. If it keeps happening, check the device's agent logs.",
@@ -47,6 +55,13 @@ describe('BackupFailureCategoryBadge (#11027)', () => {
     expect(badge.getAttribute('data-category')).toBe(category);
     expect(badge.textContent).toBe(EN_COPY[category].label);
     expect(badge.getAttribute('title')).toBe(EN_COPY[category].hint);
+  });
+
+  it.each(['staging_volume_low', 'device_disk_low'] as const)('uses the destructive tone for %s', category => {
+    render(<BackupFailureCategoryBadge category={category} />);
+    expect([...screen.getByTestId('backup-failure-category').classList]).toEqual(
+      expect.arrayContaining(['border-destructive/30', 'bg-destructive/10', 'text-destructive']),
+    );
   });
 
   it('keeps the hint out of the visible text unless showHint is set', () => {
@@ -119,3 +134,45 @@ describe('BackupFailureCategoryBadge cause (#11768)', () => {
   });
 });
 
+
+describe('BackupFailureCategoryBadge skipped', () => {
+  it('shows a neutral Skipped badge with its own explanation instead of the Cancelled copy', () => {
+    render(<BackupFailureCategoryBadge category="cancelled" skipped showHint />);
+
+    const badge = screen.getByTestId('backup-failure-category');
+    expect(badge.textContent).toBe('Skipped');
+    expect(badge.getAttribute('data-category')).toBe('skipped');
+    expect(badge.className).not.toContain('destructive');
+    expect(
+      screen.getByText(/A previous backup of this selection was still running, so this scheduled run was skipped\. Nothing failed\./),
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toContain('Stopped by a user');
+  });
+
+  it('keeps the plain Cancelled presentation without the skipped flag', () => {
+    render(<BackupFailureCategoryBadge category="cancelled" showHint />);
+
+    expect(screen.getByTestId('backup-failure-category').textContent).toBe('Cancelled');
+    expect(screen.getByText(EN_COPY.cancelled.hint)).toBeTruthy();
+  });
+});
+
+describe('BackupFailureCategoryBadge agent restart (#13804)', () => {
+  it('labels a run the agent restart ended as an interruption, not an agent problem', () => {
+    render(<BackupFailureCategoryBadge category="cancelled" cause="agent_restarted" showHint />);
+
+    const badge = screen.getByTestId('backup-failure-category');
+    expect(badge.textContent).toBe('Interrupted by an agent restart');
+    expect(badge.getAttribute('data-category')).toBe('cancelled');
+    expect(badge.getAttribute('data-cause')).toBe('agent_restarted');
+    expect(badge.className).not.toContain('destructive');
+    expect(document.body.textContent).not.toContain(EN_COPY.agent.label);
+    expect(screen.getByText(/next run continues from where this one stopped/)).toBeTruthy();
+  });
+
+  it('keeps the crash presentation for a helper that stopped on its own', () => {
+    render(<BackupFailureCategoryBadge category="agent" cause="helper_stopped" />);
+
+    expect(screen.getByTestId('backup-failure-category').textContent).toBe(EN_COPY.agent.label);
+  });
+});

@@ -44,6 +44,11 @@ vi.mock('../../middleware/auth', () => ({
   hasSatisfiedMfa: vi.fn(() => mfaState.satisfied),
 }));
 
+const { executableRulesInForceMock } = vi.hoisted(() => ({ executableRulesInForceMock: vi.fn(async () => false) }));
+vi.mock('../../services/configPolicyExecutableRules', () => ({
+  softwarePolicyExecutableRulesInForce: executableRulesInForceMock,
+}));
+
 import { assignmentRoutes } from './assignments';
 
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
@@ -149,5 +154,126 @@ describe('POST /:id/assignments — oem_updates gate (#11070)', () => {
     const res = await assign();
     expect(res.status).toBe(403);
     expect(assignPolicyMock).not.toHaveBeenCalled();
+  });
+});
+
+// The same door for a policy whose security_agents link enables a vendor:
+// assigning it installs the agent on every device the assignment reaches.
+describe('POST /:id/assignments — security agents gate', () => {
+  const agents = (enabled: boolean) => ({
+    id: 'agents-link', featureType: 'security_agents',
+    inlineSettings: { version: 1, agents: [{ vendor: 'huntress', enabled }] },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mfaState.satisfied = true;
+    validateAssignmentTargetMock.mockResolvedValue({ valid: true });
+    authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
+    assignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
+  });
+
+  it('a devices.write-only caller is refused, and nothing is written', async () => {
+    permState.permissions = WRITE_ONLY;
+    getConfigPolicyMock.mockResolvedValue(policy({ featureLinks: [agents(true)] }));
+    const res = await assign();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'security_agents_execute_required' });
+    expect(assignPolicyMock).not.toHaveBeenCalled();
+  });
+
+  it('devices.execute without MFA is refused; with MFA it passes', async () => {
+    permState.permissions = EXECUTE;
+    getConfigPolicyMock.mockResolvedValue(policy({ featureLinks: [agents(true)] }));
+    mfaState.satisfied = false;
+    const refused = await assign();
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'MFA_REQUIRED' });
+    mfaState.satisfied = true;
+    expect((await assign()).status).toBe(201);
+  });
+
+  it('an enabled link inherited from the parent is gated; a disabled own link is not', async () => {
+    permState.permissions = WRITE_ONLY;
+    getConfigPolicyMock.mockResolvedValue(policy({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [agents(true)] } }));
+    expect((await assign()).status).toBe(403);
+    getConfigPolicyMock.mockResolvedValue(policy({ featureLinks: [agents(false)] }));
+    expect((await assign()).status).toBe(201);
+  });
+});
+
+// A linked software policy whose executable allow/deny rules are in force
+// decides elevation requests on every device the assignment reaches.
+describe('POST /:id/assignments — executable rules gate', () => {
+  const SW_LINK = { id: 'sw-link', featureType: 'software_policy', featurePolicyId: '77777777-7777-7777-7777-777777777777' };
+  const PAM_EXECUTE = { permissions: [{ resource: 'devices', action: 'execute' }, { resource: 'pam', action: 'manage_policy' }] } as any;
+  
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mfaState.satisfied = true;
+    validateAssignmentTargetMock.mockResolvedValue({ valid: true });
+    authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
+    assignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
+    executableRulesInForceMock.mockResolvedValue(true);
+    getConfigPolicyMock.mockResolvedValue(policy({ featureLinks: [SW_LINK] }));
+  });
+
+  it('devices.execute without pam.manage_policy is refused, and nothing is written', async () => {
+    permState.permissions = EXECUTE;
+    const res = await assign();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'PAM_MANAGE_POLICY_REQUIRED' });
+    expect(assignPolicyMock).not.toHaveBeenCalled();
+  });
+
+  it('pam.manage_policy with MFA passes; rules not in force need nothing more', async () => {
+    permState.permissions = PAM_EXECUTE;
+    expect((await assign()).status).toBe(201);
+    permState.permissions = EXECUTE;
+    executableRulesInForceMock.mockResolvedValue(false);
+    expect((await assign()).status).toBe(201);
+  });
+});
+
+// A pam link decides whether elevation requests are captured on every device
+// the assignment reaches: assigning a policy that carries one (own or
+// inherited) needs pam.manage_policy and MFA.
+describe('POST /:id/assignments — pam link gate', () => {
+  const pamLink = { id: 'pam-link', featureType: 'pam', featurePolicyId: null, inlineSettings: { uacInterceptionEnabled: true } };
+  const PAM_WRITE = { permissions: [{ resource: 'devices', action: 'write' }, { resource: 'pam', action: 'manage_policy' }] } as any;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mfaState.satisfied = true;
+    permState.permissions = WRITE_ONLY;
+    validateAssignmentTargetMock.mockResolvedValue({ valid: true });
+    authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
+    assignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
+    executableRulesInForceMock.mockResolvedValue(false);
+  });
+
+  it('devices.write and MFA without pam.manage_policy is refused for an own or inherited pam link, and nothing is written', async () => {
+    getConfigPolicyMock.mockResolvedValue(policy({ featureLinks: [pamLink] }));
+    const res = await assign();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'PAM_MANAGE_POLICY_REQUIRED' });
+    getConfigPolicyMock.mockResolvedValue(policy({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [pamLink] } }));
+    expect((await assign()).status).toBe(403);
+    expect(assignPolicyMock).not.toHaveBeenCalled();
+  });
+
+  it('pam.manage_policy with MFA passes; without MFA it is refused', async () => {
+    getConfigPolicyMock.mockResolvedValue(policy({ featureLinks: [pamLink] }));
+    permState.permissions = PAM_WRITE;
+    expect((await assign()).status).toBe(201);
+    mfaState.satisfied = false;
+    const res = await assign();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'MFA_REQUIRED' });
+  });
+
+  it('a policy with no pam link is assigned as before', async () => {
+    getConfigPolicyMock.mockResolvedValue(policy({ featureLinks: [{ id: 'l', featureType: 'device_lifecycle', inlineSettings: {} }] }));
+    expect((await assign()).status).toBe(201);
   });
 });

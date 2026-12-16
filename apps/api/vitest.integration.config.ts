@@ -164,6 +164,11 @@ export default defineConfig({
       // Real PostgreSQL proof for restart-safe rollback observation ingestion,
       // append-only dedupe, and terminal projection truth.
       'src/services/agentRollbackResult.integration.test.ts',
+      'src/services/restartBitLockerEvents.integration.test.ts',
+      // #13202: why a patch job's restart was held, on the job's summary row.
+      'src/services/patchRestartHold.integration.test.ts',
+      // #13202: an org user's restart reads a partner-wide patch policy's switch.
+      'src/services/restartBitLocker.integration.test.ts',
       // #12492: AI and REST patch rollback leave the same rows.
       'src/services/patchRollback.integration.test.ts',
       // Co-located real-DB integration test for the curated CPE map seed loader.
@@ -191,6 +196,10 @@ export default defineConfig({
       // the mocked `changes.test.ts` unit suite, so this drives the real
       // `changesRoutes` handler + RLS insert/select policies against Postgres.
       'src/routes/agents/changes.integration.test.ts',
+      // Reported registry/config state through the real `stateRoutes`
+      // handlers: the per-device lock serializing concurrent merges, merges on
+      // a device above the row limit, and over-long values stored truncated.
+      'src/routes/agents/state.integration.test.ts',
       // Co-located real-DB integration test for enrollment idempotency (#2764):
       // hostname-collision fresh-row enrollment leaving the colliding row
       // byte-identical, the uninstall-intent -> reap -> re-enroll lifecycle,
@@ -300,6 +309,10 @@ export default defineConfig({
       // (real Redis; no Postgres fixtures used). Belongs to
       // vitest.integration.config.ts, not the no-Redis unit runner.
       'src/services/mfaStepUpGrant.integration.test.ts',
+      // Real-Redis test of spending one second-factor step-up grant from many
+      // concurrent requests (exactly one wins). Imports
+      // `__tests__/integration/setup` (real Redis); not for the unit runner.
+      'src/middleware/provenSecondFactor.integration.test.ts',
       // Real-Redis test of the per-org script-review concurrency slot Lua
       // scripts (#5637): cap, release, TTL self-heal, idempotent release.
       'src/services/scriptProposals/reviewConcurrency.integration.test.ts',

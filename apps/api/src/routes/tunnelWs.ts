@@ -38,6 +38,14 @@ import {
   requireRemoteWsUpgrade,
   type RemoteWsUpgradeContext,
 } from '../services/remoteWsUpgrade';
+import {
+  bufferTunnelEarlyFrame,
+  getTunnelRelayOwner,
+  registerTunnelRelay,
+  releaseTunnelRelayState,
+  takeTunnelEarlyFramesOnAttach,
+  TUNNEL_EARLY_DATA_LIMIT_REASON,
+} from './tunnelRelayState';
 
 // Store active tunnel connections: Map<tunnelId, TunnelConnection>
 interface TunnelConnection extends RemoteConnectionLease {
@@ -61,18 +69,14 @@ const activeTunnelConnections = new Map<string, TunnelConnection>();
 type TunnelDataCallback = (data: Uint8Array) => void;
 const tunnelDataCallbacks = new Map<string, TunnelDataCallback>();
 
-// Tunnel ownership: tracks which agent owns each tunnel (populated on tunnel_open, before browser connects)
-// Separate from activeTunnelConnections which is only populated when the browser WS attaches.
-const tunnelAgentOwnership = new Map<string, string>(); // tunnelId → agentId
-
-// Buffer for early frames: data arriving from agent before the browser WS connects.
-// VNC servers send the RFB banner immediately on TCP connect, before the browser attaches.
-const MAX_BUFFER_SIZE = 512 * 1024; // 512KB max buffer per tunnel
+// Tunnel ownership and early frames (data the agent sends before the browser
+// WS attaches, e.g. the VNC RFB banner) live in ./tunnelRelayState, separate
+// from activeTunnelConnections, which is only populated when the browser WS
+// attaches. Every path that ends a tunnel releases them there.
 const MAX_TUNNEL_FRAME_BYTES = 1_000_000;
 const MAX_TUNNEL_TEXT_MESSAGE_BYTES = Math.ceil(MAX_TUNNEL_FRAME_BYTES / 3) * 4 + 512;
 const MAX_TUNNEL_BASE64_BYTES = Math.ceil(MAX_TUNNEL_FRAME_BYTES / 3) * 4;
 const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
-const earlyFrameBuffers = new Map<string, Uint8Array[]>();
 
 // Server-side ping/pong constants
 const PING_INTERVAL_MS = 30_000;
@@ -140,11 +144,14 @@ export function validateTunnelTextRelayFrame(text: string): { ok: true; data: st
 }
 
 /**
- * Register tunnel ownership (called when tunnel_open succeeds, before browser connects).
+ * Register tunnel ownership (called when tunnel_open succeeds). The browser
+ * may already be attached on this process; then nothing is buffered and the
+ * attach deadline does not apply.
  */
-export function registerTunnelOwnership(tunnelId: string, agentId: string): void {
-  tunnelAgentOwnership.set(tunnelId, agentId);
-  earlyFrameBuffers.set(tunnelId, []);
+export function registerTunnelOwnership(tunnelId: string, agentId: string, deviceId: string): void {
+  registerTunnelRelay(tunnelId, agentId, deviceId, {
+    attached: tunnelDataCallbacks.has(tunnelId),
+  });
 }
 
 /**
@@ -159,14 +166,9 @@ export function handleTunnelDataFromAgent(tunnelId: string, data: Uint8Array): v
   }
 
   // Browser not connected yet — buffer early frames (e.g., VNC RFB banner).
-  const buf = earlyFrameBuffers.get(tunnelId);
-  if (buf) {
-    const totalSize = buf.reduce((s, b) => s + b.length, 0) + data.length;
-    if (totalSize <= MAX_BUFFER_SIZE) {
-      buf.push(new Uint8Array(data));
-    }
-    // Silently drop if buffer is full — better than crashing.
-  }
+  // Dropped when the tunnel has ended or a per-tunnel, per-device or
+  // per-process byte cap is reached.
+  bufferTunnelEarlyFrame(tunnelId, data);
 }
 
 /**
@@ -175,7 +177,7 @@ export function handleTunnelDataFromAgent(tunnelId: string, data: Uint8Array): v
  * (which is only populated when the browser WS connects).
  */
 export function isTunnelOwnedByAgent(tunnelId: string, agentId: string): boolean {
-  const owner = tunnelAgentOwnership.get(tunnelId);
+  const owner = getTunnelRelayOwner(tunnelId);
   if (owner) return owner === agentId;
   // Fallback to active connections for backwards compat
   const conn = activeTunnelConnections.get(tunnelId);
@@ -286,8 +288,7 @@ function cleanupTunnelConnection(tunnelId: string, expected?: TunnelConnection) 
   }
   activeTunnelConnections.delete(tunnelId);
   tunnelDataCallbacks.delete(tunnelId);
-  tunnelAgentOwnership.delete(tunnelId);
-  earlyFrameBuffers.delete(tunnelId);
+  releaseTunnelRelayState(tunnelId);
 }
 
 function closeTunnelLifecycle(
@@ -331,8 +332,8 @@ function closeTunnelLifecycle(
       // installed so the same owner can retry beginClose.  Treating an
       // indeterminate Redis result as success would strand the shared lease
       // and its agent callback without a future teardown attempt.
+      // Ownership stays for the retry; an attached tunnel buffers nothing.
       tunnelDataCallbacks.delete(tunnelId);
-      earlyFrameBuffers.delete(tunnelId);
       try {
         conn.userWs?.close(1011, 'Tunnel ownership unavailable');
       } catch {
@@ -356,8 +357,7 @@ function closeTunnelLifecycle(
     });
     await revokeViewerSession(tunnelId);
     tunnelDataCallbacks.delete(tunnelId);
-    earlyFrameBuffers.delete(tunnelId);
-    tunnelAgentOwnership.delete(tunnelId);
+    releaseTunnelRelayState(tunnelId);
     if (options.notifyAgent) {
       sendCommandToAgent(conn.agentId, {
         id: `tun-close-${tunnelId}-${conn.generation}`,
@@ -402,10 +402,18 @@ function closeTunnelInBackground(
   });
 }
 
-/** Close the exact live tunnel socket owned by this API instance, if any. */
+/**
+ * Close the exact live tunnel socket owned by this API instance, if any.
+ * Callers have already ended the session row; with no browser socket here the
+ * tunnel's ownership and early frames are released and false is returned, so
+ * the caller still signals the agent.
+ */
 export async function closeTunnelSession(tunnelId: string): Promise<boolean> {
   const conn = activeTunnelConnections.get(tunnelId);
-  if (!conn || !conn.userWs) return false;
+  if (!conn || !conn.userWs) {
+    releaseTunnelRelayState(tunnelId);
+    return false;
+  }
   const ws = conn.userWs;
   await closeTunnelLifecycle(tunnelId, {
     expectedWs: ws,
@@ -789,8 +797,21 @@ function createTunnelWsHandlers(
 
         // Flush any early frames buffered before the browser connected
         // (e.g., VNC RFB banner sent by the server on TCP connect).
-        const buffered = earlyFrameBuffers.get(tunnelId);
-        if (buffered && buffered.length > 0) {
+        const buffered = takeTunnelEarlyFramesOnAttach(tunnelId);
+        if (buffered === null) {
+          // Early frames passed a limit and were dropped; relaying the rest
+          // would hand the viewer a stream with a gap.
+          ws.send(JSON.stringify({ type: 'error', message: TUNNEL_EARLY_DATA_LIMIT_REASON }));
+          await closeTunnelLifecycle(tunnelId, {
+            expectedWs: ws,
+            connection: connectionIdentity,
+            notifyAgent: true,
+            reason: TUNNEL_EARLY_DATA_LIMIT_REASON,
+          });
+          ws.close(4005, 'Relay error');
+          return;
+        }
+        if (buffered.length > 0) {
           for (const frame of buffered) {
             if (
               !connectionIdentity
@@ -806,7 +827,6 @@ function createTunnelWsHandlers(
             try { ws.send(frame as Uint8Array<ArrayBuffer>); } catch { break; }
           }
         }
-        earlyFrameBuffers.delete(tunnelId);
 
         // Server-side ping to detect stale connections
         connection.pingInterval = setInterval(() => {

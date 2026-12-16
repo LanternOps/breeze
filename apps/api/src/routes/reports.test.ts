@@ -134,11 +134,18 @@ vi.mock('drizzle-orm', () => ({
   notInArray: (column: unknown, values: unknown[]) => ({ op: 'notInArray', column, values }),
   gte: (column: unknown, value: unknown) => ({ op: 'gte', column, value }),
   lte: (column: unknown, value: unknown) => ({ op: 'lte', column, value }),
+  lt: (column: unknown, value: unknown) => ({ op: 'lt', column, value }),
   desc: (column: unknown) => ({ op: 'desc', column }),
   // #4622 W03 — the device_inventory manual branch excludes retired assets.
   isNull: (column: unknown) => ({ op: 'isNull', column }),
   isNotNull: (column: unknown) => ({ op: 'isNotNull', column }),
-  sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings, values })
+  sql: Object.assign(
+    (strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings, values }),
+    {
+      join: (values: unknown[]) => ({ op: 'join', values }),
+      raw: (text: string) => ({ op: 'raw', text }),
+    },
+  )
 }));
 
 vi.mock('../db', () => ({
@@ -165,7 +172,8 @@ vi.mock('../db', () => ({
     delete: vi.fn(() => ({
       where: vi.fn(() => Promise.resolve())
     })),
-    transaction: vi.fn()
+    transaction: vi.fn(),
+    execute: vi.fn()
   },
   runOutsideDbContext: vi.fn((fn: () => any) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => any) => fn())
@@ -319,6 +327,9 @@ vi.mock('../services/permissions', () => ({
     REPORTS_EXPORT: { resource: 'reports', action: 'export' },
     REPORTS_DELETE: { resource: 'reports', action: 'delete' }
   },
+  hasPermission: (perms: any, resource: string, action: string) =>
+    (perms?.permissions ?? []).some((p: any) =>
+      (p.resource === resource || p.resource === '*') && (p.action === action || p.action === '*')),
   canAccessSite: (perms: any, siteId: string) =>
     !perms?.allowedSiteIds || perms.allowedSiteIds.includes(siteId)
 }));
@@ -478,18 +489,21 @@ function mockMetricsQueries(
           }]);
         })
       })
-    } as any)
-    .mockReturnValueOnce({
-      from: vi.fn().mockReturnValue({
-        innerJoin: vi.fn().mockReturnValue({
-          where: vi.fn((condition) => ({
-            orderBy: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue(filterByDeviceIds(metricRows, condition, 'deviceMetrics.deviceId'))
-            })
-          }))
-        })
-      })
     } as any);
+  // Top consumers: one latest-sample probe per device id the statement binds.
+  vi.mocked(db.execute).mockImplementationOnce(((statement: unknown) => Promise.resolve(
+    metricRows.filter((row) => sqlBinds(statement, row.deviceId)).map((row) => ({
+      device_id: row.deviceId, cpu_percent: row.cpuPercent, ram_percent: row.ramPercent,
+      disk_percent: row.diskPercent, timestamp: row.timestamp,
+    })),
+  )) as any);
+}
+
+/** Whether a mocked `sql` tree binds `value` anywhere in it. */
+function sqlBinds(node: unknown, value: string): boolean {
+  if (node === value) return true;
+  const values = (node as { values?: unknown[] } | null)?.values;
+  return Array.isArray(values) && values.some((child) => sqlBinds(child, value));
 }
 
 type SummaryAlert = {
@@ -2231,6 +2245,11 @@ describe('reports routes', () => {
     expect(body.report?.id).toBe('report-1');
   });
 
+  const restrictedToAllowedSite = {
+    ok: true,
+    authority: { scope: { version: 1, kind: 'restricted', orgId: ORG_ID, siteIds: [SITE_ALLOWED] } }
+  };
+
   describe('GET /reports/data/device-inventory site scope', () => {
     const rows = [
       { id: DEVICE_ALLOWED, siteId: SITE_ALLOWED, hostname: 'allowed-device' },
@@ -2238,7 +2257,7 @@ describe('reports routes', () => {
     ];
 
     it('returns 403 when a site-restricted caller requests an out-of-scope siteId', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockDeviceInventoryQueries(rows);
 
       const res = await app.request(`/reports/data/device-inventory?siteId=${SITE_DENIED}`);
@@ -2247,7 +2266,7 @@ describe('reports routes', () => {
     });
 
     it('narrows the device list to the caller allowed sites', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockDeviceInventoryQueries(rows);
 
       const res = await app.request('/reports/data/device-inventory');
@@ -2278,7 +2297,7 @@ describe('reports routes', () => {
     ];
 
     it('returns 403 when a site-restricted caller requests an out-of-scope siteId', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockSoftwareInventoryQueries(rows);
 
       const res = await app.request(`/reports/data/software-inventory?siteId=${SITE_DENIED}`);
@@ -2287,7 +2306,7 @@ describe('reports routes', () => {
     });
 
     it('narrows the software list, count, and summary to the caller allowed sites', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockSoftwareInventoryQueries(rows);
 
       const res = await app.request('/reports/data/software-inventory');
@@ -2324,7 +2343,7 @@ describe('reports routes', () => {
     ];
 
     it('returns 403 when a site-restricted caller requests an out-of-scope siteId', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockMetricsQueries(deviceRows, metricRows);
 
       const res = await app.request(`/reports/data/metrics?siteId=${SITE_DENIED}`);
@@ -2333,7 +2352,7 @@ describe('reports routes', () => {
     });
 
     it('narrows metrics to devices in caller allowed sites', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockMetricsQueries(deviceRows, metricRows);
 
       const res = await app.request('/reports/data/metrics');
@@ -2342,6 +2361,24 @@ describe('reports routes', () => {
       const body = await res.json();
       expect(body.data.topCpu).toHaveLength(1);
       expect(body.data.topCpu[0].deviceId).toBe(DEVICE_ALLOWED);
+      expect(resolveRequestReportAuthority).toHaveBeenCalledWith(expect.anything(), ORG_ID, 'export');
+      // The sample read is limited to the site as well, not to the device ids alone.
+      const statement = JSON.stringify(vi.mocked(db.execute).mock.calls[0]![0]);
+      expect(statement).toContain(SITE_ALLOWED);
+      expect(statement).not.toContain(SITE_DENIED);
+    });
+
+    it('answers empty, with no query, for a caller with an empty site list', async () => {
+      siteScopeState.result = { ok: false, reason: 'empty_scope' };
+
+      const res = await app.request('/reports/data/metrics');
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        data: { averages: { cpu: 0, ram: 0, disk: 0 }, topCpu: [], topRam: [], topDisk: [] }
+      });
+      expect(db.select).not.toHaveBeenCalled();
+      expect(db.execute).not.toHaveBeenCalled();
     });
 
     it('does not narrow for an unrestricted caller', async () => {
@@ -3481,5 +3518,128 @@ describe('report run immutable scope enforcement', () => {
       expect(conditionValues(condition, 'reportRuns.status'))
         .toContain('completed');
     }
+  });
+});
+
+describe('PUT /reports/:id re-stamps who the report runs as when its recipients change', () => {
+  const REPORT_ID = '99999999-9999-4999-8999-999999999999';
+  const CREATOR = '66666666-6666-4666-8666-666666666666';
+  const EDITOR = '77777777-7777-4777-8777-777777777777';
+  const SITE_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const STORED_AT = new Date('2026-07-25T12:00:00.000Z');
+  const EXPORT_HOLDER = { permissions: [{ resource: '*', action: '*' }] };
+  const WRITE_ONLY = { permissions: [{ resource: 'reports', action: 'read' }, { resource: 'reports', action: 'write' }] };
+
+  const stored = (overrides: Record<string, unknown> = {}) => ({
+    id: REPORT_ID,
+    orgId: ORG_ID,
+    partnerId: null,
+    type: 'device_inventory',
+    seriesId: null,
+    portalSelfService: false,
+    executionScopeVersion: 1,
+    executionScopeKind: 'unrestricted',
+    executionScopeSiteIds: null,
+    executionScopeUserId: CREATOR,
+    executionScopeFingerprint: 'f'.repeat(64),
+    executionScopeCapturedAt: STORED_AT,
+    executionScopePrincipalKind: 'user',
+    ...overrides,
+  });
+
+  let setValues: Array<Record<string, unknown>>;
+  function arrange(row = stored(), storedConfig: Record<string, unknown> = { emailRecipients: ['ops@example.com'] }) {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectChain([row]))
+      .mockReturnValueOnce(selectChain([row]))
+      .mockReturnValueOnce(selectChain([{ config: storedConfig }]));
+  }
+  const put = (body: Record<string, unknown>) => new Hono().route('/reports', reportRoutes).request(`/reports/${REPORT_ID}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    permissionState.deny = false;
+    permissionState.permissions = EXPORT_HOLDER as any;
+    authState.auth = { ...authState.makeDefault(), user: { id: EDITOR, email: 'editor@example.com' } };
+    siteScopeState.result = {
+      ok: true,
+      authority: {
+        principalKind: 'user',
+        scope: { version: 1, kind: 'unrestricted', orgId: ORG_ID },
+        principalUserId: EDITOR,
+        capturedAt: new Date(),
+        fingerprint: 'f'.repeat(64),
+      },
+    };
+    vi.mocked(db.transaction).mockImplementation(async (callback: any) => callback(db as any));
+    setValues = [];
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn((value: Record<string, unknown>) => {
+        setValues.push(value);
+        return { where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: REPORT_ID, name: 'R' }]) }) };
+      }),
+    } as any);
+  });
+
+  it('an export holder who changes the recipient list becomes the execution user; the stored scope is kept', async () => {
+    arrange(stored({ executionScopeKind: 'restricted', executionScopeSiteIds: [SITE_A], executionScopeFingerprint: 'a'.repeat(64) }));
+    const res = await put({ config: { emailRecipients: ['ops@example.com', 'cfo@example.com'] } });
+    expect(res.status).toBe(200);
+    expect(setValues[0]).toMatchObject({
+      executionScopeUserId: EDITOR,
+      executionScopePrincipalKind: 'user',
+      executionScopeKind: 'restricted',
+      executionScopeSiteIds: [SITE_A],
+    });
+    expect(setValues[0]!.executionScopeCapturedAt).not.toEqual(STORED_AT);
+  });
+
+  it('an export holder who removes every typed recipient also becomes the execution user', async () => {
+    arrange();
+    const res = await put({ config: {} });
+    expect(res.status).toBe(200);
+    expect(setValues[0]).toMatchObject({ executionScopeUserId: EDITOR });
+  });
+
+  it('a config that repeats the stored list (any case or order) keeps the stamp', async () => {
+    arrange(stored(), { emailRecipients: ['ops@example.com', 'cfo@example.com'] });
+    const res = await put({ config: { emailRecipients: ['CFO@example.com', 'ops@example.com'] } });
+    expect(res.status).toBe(200);
+    expect(setValues[0]).not.toHaveProperty('executionScopeUserId');
+  });
+
+  it('a user without export who edits another field keeps the stamp and cannot change who receives', async () => {
+    permissionState.permissions = WRITE_ONLY as any;
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectChain([stored()]))
+      .mockReturnValueOnce(selectChain([stored()]));
+    const renamed = await put({ name: 'Renamed', schedule: 'weekly' });
+    expect(renamed.status).toBe(200);
+    expect(setValues[0]).toMatchObject({ name: 'Renamed', schedule: 'weekly' });
+    expect(setValues[0]).not.toHaveProperty('executionScopeUserId');
+
+    const widened = await put({ config: { emailRecipients: ['ops@example.com', 'outside@example.net'] } });
+    expect(widened.status).toBe(403);
+    expect(setValues).toHaveLength(1);
+  });
+
+  it('a user without export who drops the typed list does not take over the stamp', async () => {
+    permissionState.permissions = WRITE_ONLY as any;
+    arrange();
+    const res = await put({ config: {} });
+    expect(res.status).toBe(200);
+    expect(setValues[0]).not.toHaveProperty('executionScopeUserId');
+  });
+
+  it('a legacy definition with no stamp is not stamped by a recipient change', async () => {
+    arrange(stored({ executionScopeVersion: null, executionScopeKind: null, executionScopeUserId: null, executionScopePrincipalKind: null }));
+    const res = await put({ config: { emailRecipients: ['cfo@example.com'] } });
+    expect([200, 404]).toContain(res.status);
+    for (const value of setValues) expect(value).not.toHaveProperty('executionScopeUserId');
   });
 });

@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
 
-vi.mock('@/stores/auth', () => ({
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
 }));
 
@@ -86,5 +87,15 @@ describe('SecurityScanManager history outcome', () => {
     expect(expired.textContent).toBe('Expired');
     const kinds = screen.getAllByTestId('scan-history-outcome').map((el) => el.getAttribute('data-outcome'));
     expect(kinds.sort()).toEqual(['cancelled', 'expired']);
+  });
+});
+
+describe('SecurityScanManager history device cell', () => {
+  it('links the device of each scan', async () => {
+    mockScans([scan('s1', 'completed', 0)]);
+    render(<SecurityScanManager />);
+
+    const link = await screen.findByRole('link', { name: 'Workstation 1' });
+    expect(link).toHaveAttribute('href', '/devices/dev-1');
   });
 });

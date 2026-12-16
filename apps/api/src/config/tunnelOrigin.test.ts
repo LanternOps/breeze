@@ -102,6 +102,65 @@ describe('parseTunnelOriginConfig', () => {
     })).toEqual({ scheme: 'https', suffix: 'us.breezetunnel.test', port: '', frameAncestor: 'https://us.breeze-app.test' });
   });
 
+  describe('custom-scheme app origins (desktop/mobile app webviews)', () => {
+    const APP: TunnelOriginEnv = {
+      NODE_ENV: 'production',
+      PUBLIC_APP_URL: 'https://app.example.com',
+      PUBLIC_API_URL: 'https://app.example.com',
+      TUNNEL_ORIGIN_TEMPLATE: 'https://{id}.tunnel.example.net',
+    };
+    const OK = { scheme: 'https', suffix: 'tunnel.example.net', port: '', frameAncestor: 'https://app.example.com' };
+
+    it.each(['tauri://localhost', 'capacitor://localhost', 'chrome-extension://abcdefghijklmnopabcdefghijklmnop'])(
+      'boots in production with %s in CORS_ALLOWED_ORIGINS', (entry) => {
+        expect(issueText({ ...APP, CORS_ALLOWED_ORIGINS: `https://app.example.com,${entry}` })).toBe('');
+        expect(config({ ...APP, CORS_ALLOWED_ORIGINS: `https://app.example.com,${entry}` })).toEqual(OK);
+      });
+
+    it.each(['http://localhost:4321', 'http://api:3001'])(
+      'still refuses %s in production (no registrable domain)', (entry) => {
+        expect(issueText({ ...APP, CORS_ALLOWED_ORIGINS: `https://app.example.com,${entry}` }))
+          .toMatch(new RegExp(`cannot verify separation from CORS_ALLOWED_ORIGINS entry "${entry}": host has no registrable domain`));
+      });
+
+    // `localhost:4321` parses as scheme `localhost:` with no host: a missing
+    // scheme, not an app origin, so it must not ride the custom-scheme skip.
+    it.each(['localhost:4321', 'app.example.com:443'])(
+      'still refuses the scheme-less entry %s in production', (entry) => {
+        expect(issueText({ ...APP, CORS_ALLOWED_ORIGINS: `https://app.example.com,${entry}` }))
+          .toMatch(/cannot verify separation from CORS_ALLOWED_ORIGINS entry .*host has no registrable domain/);
+      });
+
+    it('still refuses an unparseable entry next to a custom-scheme entry', () => {
+      expect(issueText({ ...APP, CORS_ALLOWED_ORIGINS: 'tauri://localhost,not a url' }))
+        .toMatch(/cannot verify .*"not a url": not a parseable origin/);
+    });
+
+    it('does not let a custom-scheme entry mask a shared registrable domain in another entry', () => {
+      expect(issueText({
+        ...APP, CORS_ALLOWED_ORIGINS: 'https://app.example.com,tauri://localhost,https://portal.tunnel.example.net',
+      })).toMatch(/shares a registrable domain with CORS_ALLOWED_ORIGINS origin https:\/\/portal\.tunnel\.example\.net/);
+    });
+
+    it.each(['ws://x.tunnel.example.net', 'wss://x.tunnel.example.net'])(
+      'still compares the %s entry by registrable domain', (entry) => {
+        expect(issueText({ ...APP, CORS_ALLOWED_ORIGINS: `https://app.example.com,${entry}` }))
+          .toMatch(/shares a registrable domain/);
+      });
+
+    // Only CORS_ALLOWED_ORIGINS legitimately holds app-shell origins; a wrong
+    // scheme on a single-valued app URL is a typo and must still be compared.
+    it.each([
+      ['PUBLIC_APP_URL', 'htps://app.tunnel.example.net'],
+      ['PUBLIC_PORTAL_URL', 'ftp://portal.tunnel.example.net'],
+      ['WEBAUTHN_ORIGIN', 'tauri://login.tunnel.example.net'],
+    ] as const)('still compares a non-web-scheme %s by registrable domain', (key, value) => {
+      expect(issueText({
+        ...APP, TUNNEL_FRAME_ANCESTOR: 'https://app.example.com', CORS_ALLOWED_ORIGINS: 'https://app.example.com', [key]: value,
+      })).toMatch(new RegExp(`shares a registrable domain with ${key} origin`));
+    });
+  });
+
   it.each(['PUBLIC_PORTAL_URL', 'PUBLIC_WEB_URL', 'PUBLIC_URL', 'API_URL', 'WEBAUTHN_ORIGIN'] as const)(
     'rejects a %s on the tunnel registrable domain', (key) => {
       expect(issueText({ ...PROD, [key]: 'https://portal.breezetunnel.test', TUNNEL_ORIGIN_TEMPLATE: TEMPLATE }))

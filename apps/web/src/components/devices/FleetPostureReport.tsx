@@ -10,7 +10,6 @@ import {
 } from "lucide-react";
 
 import { friendlyFetchError } from "../../lib/utils";
-import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { toCsv } from "../../lib/csvExport";
@@ -18,6 +17,9 @@ import { downloadBlob } from "../../lib/downloadBlob";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { useHashState } from "../../lib/useHashState";
+import { parseHashGrammar } from "../../lib/hashParams";
+import { FleetPostureDrillDown } from "./FleetPostureDrillDown";
+import { clearPostureListHash } from "./fleetPostureList";
 import {
   CATEGORY_LABELS,
   STATUS_BADGE,
@@ -59,19 +61,6 @@ type Summary = {
   orgs: OrgSummary[];
 };
 
-type DrillDevice = {
-  id: string;
-  orgId: string;
-  hostname: string;
-  displayName: string | null;
-  status: string;
-  osType: string;
-  lastSeenAt: string | null;
-  collectedAt: string | null;
-  detectionStatus: string;
-  detectionVersion: string | null;
-};
-
 // ── Constants (same conventions as DeviceManagementTab) ──────────────
 
 const CATEGORY_ORDER: CategoryKey[] = [
@@ -106,142 +95,6 @@ function statusBadgeClass(status: string): string {
   return STATUS_BADGE[(status as keyof typeof STATUS_BADGE)] ?? STATUS_BADGE.unknown;
 }
 
-function formatDateTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return formatUserDateTime(date, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-// ── Drill-down device list ───────────────────────────────────────────
-
-function DrillDownList({
-  category,
-  product,
-  status,
-  stalenessDays,
-  orgId,
-  orgNames,
-}: {
-  category: CategoryKey;
-  product: string;
-  status: string;
-  stalenessDays: number;
-  /** The org whose count this drill-down explains. Passed explicitly: in
-   *  "All organizations" mode fetchWithAuth injects no orgId, and without it
-   *  the list would span every accessible org under one org's heading. */
-  orgId: string;
-  orgNames: Map<string, string>;
-}) {
-  const { t } = useTranslation("devices");
-  const [devices, setDevices] = useState<DrillDevice[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-
-  const fetchPage = useCallback(
-    async (nextPage: number, append: boolean) => {
-      setLoading(true);
-      setError(undefined);
-      try {
-        const params = new URLSearchParams({
-          category,
-          product,
-          status,
-          orgId,
-          stalenessDays: String(stalenessDays),
-          page: String(nextPage),
-          limit: "50",
-        });
-        const response = await fetchWithAuth(
-          `/devices/management-posture/devices?${params.toString()}`
-        );
-        if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-        const body = await response.json();
-        setTotal(body.data.total ?? 0);
-        setDevices((prev) => (append ? [...prev, ...body.data.devices] : body.data.devices));
-        setPage(nextPage);
-      } catch (err) {
-        setError(friendlyFetchError(err));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [category, product, status, stalenessDays, orgId]
-  );
-
-  useEffect(() => {
-    fetchPage(1, false);
-  }, [fetchPage]);
-
-  return (
-    <div className="border-t border-border bg-muted/30 p-3" data-testid="posture-drilldown">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="text-left text-xs text-muted-foreground">
-            <th className="py-1 pr-3 font-medium">{t("fleetPosture.colHostname")}</th>
-            <th className="py-1 pr-3 font-medium">{t("fleetPosture.colOrganization")}</th>
-            <th className="py-1 pr-3 font-medium">{t("fleetPosture.colDetectedVersion")}</th>
-            <th className="py-1 pr-3 font-medium">{t("fleetPosture.colScannedAt")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {devices.map((d) => (
-            <tr key={d.id} className="border-t border-border/50" data-testid="posture-drilldown-row">
-              <td className="py-1.5 pr-3">
-                <a href={`/devices/${d.id}`} className="text-primary hover:underline">
-                  {d.displayName || d.hostname}
-                </a>
-              </td>
-              <td className="py-1.5 pr-3">{orgNames.get(d.orgId) ?? d.orgId}</td>
-              <td className="py-1.5 pr-3">{d.detectionVersion ?? "—"}</td>
-              <td className="py-1.5 pr-3">
-                {d.collectedAt ? formatDateTime(d.collectedAt) : "—"}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {loading && (
-        <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          {t("fleetPosture.loading")}
-        </div>
-      )}
-      {/* Errors render inline so an already-loaded page of rows survives a
-          failed "Load more"; retrying refetches only the failed page. */}
-      {error && !loading && (
-        <div className="flex items-center gap-2 py-2 text-sm text-destructive" data-testid="posture-drilldown-error">
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => fetchPage(page + (devices.length > 0 ? 1 : 0), devices.length > 0)}
-            className="rounded-md border border-border px-2 py-0.5 text-xs hover:bg-muted"
-          >
-            {t("fleetPosture.retry")}
-          </button>
-        </div>
-      )}
-      {!loading && !error && devices.length < total && (
-        <button
-          type="button"
-          onClick={() => fetchPage(page + 1, true)}
-          className="mt-2 rounded-md border border-border px-3 py-1 text-sm hover:bg-muted"
-          data-testid="posture-drilldown-more"
-        >
-          {t("fleetPosture.loadMore")}
-        </button>
-      )}
-    </div>
-  );
-}
-
 // ── Main component ───────────────────────────────────────────────────
 
 export default function FleetPostureReport() {
@@ -250,19 +103,27 @@ export default function FleetPostureReport() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
 
   // SSR-safe hash-derived tab state (#2421): starts from the default and
-  // adopts the hash pre-paint. isCategoryKey does an own-property check — a
-  // plain `raw in CATEGORY_LABELS` would also match inherited keys like
-  // '#toString' and wedge the page on an invalid category.
-  const [category, setCategory] = useHashState<CategoryKey>("rmm", (raw) =>
-    isCategoryKey(raw) ? raw : undefined
-  );
+  // adopts the hash pre-paint. The category is the hash's tab: the drill-down
+  // list writes its own `posture.*` keys after it. isCategoryKey does an
+  // own-property check — a plain `raw in CATEGORY_LABELS` would also match
+  // inherited keys like '#toString' and wedge the page on an invalid category.
+  const [category, setCategory] = useHashState<CategoryKey>("rmm", (raw) => {
+    const tab = parseHashGrammar(raw, CATEGORY_ORDER).tab;
+    return tab !== null && isCategoryKey(tab) ? tab : undefined;
+  });
   const [stalenessDays, setStalenessDays] = useState(7);
   const [summary, setSummary] = useState<Summary>();
   const [remoteAccess, setRemoteAccess] = useState<Summary>();
   const [raUnavailable, setRaUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  const [expanded, setExpanded] = useState<string>();
+  const [expanded, setExpandedState] = useState<string>();
+  // Each drill-down is its own list: opening, switching or closing one drops
+  // the previous list's filter, sort and page from the URL.
+  const setExpanded = useCallback((next: string | undefined) => {
+    clearPostureListHash();
+    setExpandedState(next);
+  }, []);
   // Out-of-order guard: rapid category/window switches fire overlapping
   // fetches; only the latest request may commit state, otherwise a slower
   // older response would render under the newer selection.
@@ -304,7 +165,7 @@ export default function FleetPostureReport() {
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
-  }, [category, stalenessDays, currentOrgId]);
+  }, [category, stalenessDays, currentOrgId, setExpanded]);
 
   useEffect(() => {
     fetchSummary();
@@ -577,9 +438,7 @@ export default function FleetPostureReport() {
                           onToggle={() => setExpanded(isOpen ? undefined : key)}
                           product={p}
                           category={summary.category}
-                          stalenessDays={summary.stalenessDays}
                           orgId={org.orgId}
-                          orgNames={orgNames}
                         />
                       );
                     })}
@@ -623,17 +482,13 @@ function FragmentRow({
   onToggle,
   product,
   category,
-  stalenessDays,
   orgId,
-  orgNames,
 }: {
   isOpen: boolean;
   onToggle: () => void;
   product: ProductRow;
   category: CategoryKey;
-  stalenessDays: number;
   orgId: string;
-  orgNames: Map<string, string>;
 }) {
   const { t } = useTranslation("devices");
   return (
@@ -667,13 +522,11 @@ function FragmentRow({
       {isOpen && (
         <tr>
           <td colSpan={5} className="p-0">
-            <DrillDownList
+            <FleetPostureDrillDown
               category={category}
               product={product.product}
               status={product.status}
-              stalenessDays={stalenessDays}
               orgId={orgId}
-              orgNames={orgNames}
             />
           </td>
         </tr>

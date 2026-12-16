@@ -24,6 +24,7 @@ import {
   MAX_REMEDIATION_DEVICES,
   implicitRemediationConditions,
   queryRemediationPreview,
+  remediationCoveredDeviceIds,
 } from '../services/softwarePolicyRemediationPreview';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
@@ -202,16 +203,17 @@ function softwarePolicyAccessCondition(auth: AuthContext): SQL | undefined {
   return orgCond;
 }
 
-async function getPolicyWithAccess(policyId: string, auth: AuthContext) {
+async function getPolicyWithAccess(policyId: string, auth: AuthContext, options?: { forUpdate?: boolean }) {
   const conditions: SQL[] = [eq(softwarePolicies.id, policyId)];
   const accessCondition = softwarePolicyAccessCondition(auth);
   if (accessCondition) conditions.push(accessCondition);
 
-  const [policy] = await db
+  const query = db
     .select()
     .from(softwarePolicies)
     .where(and(...conditions))
     .limit(1);
+  const [policy] = options?.forUpdate ? await query.for('update') : await query;
 
   return policy ?? null;
 }
@@ -638,7 +640,10 @@ softwarePoliciesRoutes.patch(
     const { id } = c.req.valid('param');
     const payload = c.req.valid('json');
 
-    const policy = await getPolicyWithAccess(id, auth);
+    // Locked for the rest of the request transaction: every gate below judges
+    // the policy as it stands when this update lands, not an earlier version
+    // a concurrent edit (e.g. adding executable rules) has since replaced.
+    const policy = await getPolicyWithAccess(id, auth, { forUpdate: true });
     if (!policy) {
       return c.json({ error: 'Policy not found' }, 404);
     }
@@ -675,15 +680,16 @@ softwarePoliciesRoutes.patch(
       }
     }
 
-    // PAM authority (#5480): setting/changing rules.executable[], or
-    // switching mode on a policy that carries executable[], feeds the PAM
+    // PAM authority (#5480): setting/changing rules.executable[], switching
+    // mode on a policy that carries executable[], or setting such a policy
+    // active again (an inactive or deleted one) feeds the PAM
     // auto-approve/auto-deny bridge — needs pam.manage_policy on top of the
     // devices:write this route already carries.
     const storedRules = policy.rules as { executable?: unknown[] } | null | undefined;
     const execRulesDenied = await assertMayManageExecutableRules(
       c,
-      { mode: policy.mode, executable: storedRules?.executable },
-      { mode: payload.mode, executable: normalizedRules?.executable }
+      { mode: policy.mode, executable: storedRules?.executable, isActive: policy.isActive },
+      { mode: payload.mode, executable: normalizedRules?.executable, isActive: payload.isActive }
     );
     if (execRulesDenied) return execRulesDenied;
 
@@ -1023,6 +1029,8 @@ softwarePoliciesRoutes.post(
     }
 
     let targetDeviceIds = parsed.data.deviceIds ?? [];
+    /** Named devices in the caller's scope that the policy does not cover when this runs. */
+    let notCovered = 0;
 
     // Site is an app-layer-only authz axis (RLS does not defend it). A
     // site-restricted org user must not remediate devices in sites outside
@@ -1053,7 +1061,9 @@ softwarePoliciesRoutes.post(
         .select({ id: devices.id })
         .from(devices)
         .where(and(...deviceConditions));
-      targetDeviceIds = allowedDevices.map((device) => device.id);
+      // Only devices the policy covers when this runs (the preview selected the same way).
+      targetDeviceIds = await remediationCoveredDeviceIds(policy.id, allowedDevices.map((device) => device.id));
+      notCovered = allowedDevices.length - targetDeviceIds.length;
     } else {
       // Legacy empty-body path: the server resolves the set on its own. The
       // web UI no longer uses it (#3616) — it previews via GET
@@ -1062,6 +1072,7 @@ softwarePoliciesRoutes.post(
         policy.id,
         auth.orgCondition(devices.orgId),
         siteAllowedDeviceIds,
+        await remediationCoveredDeviceIds(policy.id),
       );
       if (!complianceConditions) {
         return c.json({ message: 'No matching violating devices found for remediation', queued: 0 });
@@ -1078,7 +1089,7 @@ softwarePoliciesRoutes.post(
     }
 
     if (targetDeviceIds.length === 0) {
-      return c.json({ message: 'No matching violating devices found for remediation', queued: 0 });
+      return c.json({ message: 'No matching violating devices found for remediation', queued: 0, notCovered });
     }
 
     let queued: number;
@@ -1124,6 +1135,7 @@ softwarePoliciesRoutes.post(
       actorId: auth.user.id,
       details: {
         requestedCount: targetDeviceIds.length,
+        notCovered,
         queued,
       },
     }).catch((err) => {
@@ -1138,6 +1150,7 @@ softwarePoliciesRoutes.post(
       resourceName: policy.name,
       details: {
         requestedCount: targetDeviceIds.length,
+        notCovered,
         queued,
       },
     });
@@ -1146,6 +1159,7 @@ softwarePoliciesRoutes.post(
       message: `Remediation scheduled for ${queued} device(s)`,
       queued,
       deviceIds: targetDeviceIds,
+      notCovered,
     });
   }
 );

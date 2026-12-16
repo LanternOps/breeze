@@ -97,6 +97,9 @@ async function seedDevicePatch(opts: {
     orgId: opts.orgId,
     patchId: patch.id,
     status: opts.status,
+    // The device's own report: the shared severity is not read on Windows
+    // Update, Apple, Linux or custom rows (services/patchSeverityOverlay.ts).
+    reportedSeverity: opts.severity ?? null,
     lastCheckedAt: new Date(),
   });
 }

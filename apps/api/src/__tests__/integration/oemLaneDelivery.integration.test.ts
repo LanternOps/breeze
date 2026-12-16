@@ -153,16 +153,15 @@ async function seedDeliveringStatus(
 async function scan(orgId: string, device: { id: string; agentId: string }, reported: Array<Record<string, unknown>>) {
   const app = new Hono();
   app.use('*', async (c, next) => {
-    c.set('agent', { orgId, agentId: device.agentId, role: 'agent' } as never);
+    c.set('agent', { orgId, agentId: device.agentId, partnerId: null, role: 'agent' } as never);
     await next();
   });
   app.route('/agents', patchesRoutes);
-  return withDbAccessContext(agentContext(orgId), async () =>
-    app.request(`/agents/${device.agentId}/patches/pending`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: 'microsoft', patches: reported }),
-    }));
+  return app.request(`/agents/${device.agentId}/patches/pending`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: 'microsoft', patches: reported }),
+  });
 }
 
 async function devicePatchRow(deviceId: string, externalId: string) {

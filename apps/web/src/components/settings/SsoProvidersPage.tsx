@@ -3,11 +3,14 @@ import { useTranslation } from 'react-i18next';
 import { useState, useEffect, useCallback } from 'react';
 import SsoProviderList, { type SsoProvider } from './SsoProviderList';
 import SsoProviderForm, { type SsoProviderFormValues, type ProviderPreset, type Role } from './SsoProviderForm';
+import SsoCallbackAddressPanel from './SsoCallbackAddressPanel';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { getJwtClaims } from '../../lib/authScope';
 import { getOrgScope, useOrgScope } from '@/hooks/useOrgScope';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
+import { replaceUrl } from '../../lib/replaceUrl';
 
 type ModalMode = 'closed' | 'add' | 'edit' | 'delete' | 'test';
 
@@ -48,6 +51,19 @@ export default function SsoProvidersPage() {
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedProvider, setSelectedProvider] = useState<SsoProvider | null>(null);
   const [selectedProviderDetails, setSelectedProviderDetails] = useState<any>(null);
+  // Outcome of a test sign-in on a provider's own redirect URI. The callback
+  // returns to this page with ?ssoCallbackTest=passed|failed; read it once and
+  // drop it from the address bar so a reload does not repeat the banner.
+  const [callbackTestResult, setCallbackTestResult] = useState<'passed' | 'failed' | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get('ssoCallbackTest');
+    if (result !== 'passed' && result !== 'failed') return;
+    setCallbackTestResult(result);
+    params.delete('ssoCallbackTest');
+    const query = params.toString();
+    replaceUrl(`${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+  }, []);
   const [submitting, setSubmitting] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
@@ -57,6 +73,10 @@ export default function SsoProvidersPage() {
   const [enforcePreflight, setEnforcePreflight] = useState<EnforcementPreflight | null>(null);
   const [pendingEnforceAction, setPendingEnforceAction] = useState<PendingEnforceAction | null>(null);
   const [lockoutAcknowledged, setLockoutAcknowledged] = useState(false);
+  // An edit that changes the issuer or type of a provider still on the shared
+  // redirect URI moves it to its own redirect URI on save (the API does this in
+  // the same write). Hold the values until the administrator confirms.
+  const [pendingRepoint, setPendingRepoint] = useState<SsoProviderFormValues | null>(null);
 
   // Partner-scope viewers additionally own partner-wide (technician-login)
   // providers. Gate on the JWT scope, never partners.length (known-broken).
@@ -347,6 +367,26 @@ export default function SsoProvidersPage() {
   };
 
   const handleSubmit = async (values: SsoProviderFormValues) => {
+    const repointsSharedProvider = modalMode === 'edit'
+      && selectedProviderDetails?.callback?.redirectUriMode === 'shared'
+      && (
+        (values.issuer || '') !== (selectedProviderDetails?.issuer || '')
+        || values.type !== selectedProviderDetails?.type
+      );
+    if (repointsSharedProvider) {
+      setPendingRepoint(values);
+      return;
+    }
+    await continueSubmit(values);
+  };
+
+  const handleConfirmRepoint = async () => {
+    const values = pendingRepoint;
+    setPendingRepoint(null);
+    if (values) await continueSubmit(values);
+  };
+
+  const continueSubmit = async (values: SsoProviderFormValues) => {
     // #4068: enabling Enforce SSO on an EDIT (newly — keeping it on isn't a
     // transition) can lock out every unlinked user on the axis. Preflight and
     // demand explicit confirmation naming them before the save goes out.
@@ -387,6 +427,11 @@ export default function SsoProvidersPage() {
         if (!payload.clientSecret) delete payload.clientSecret;
         // ownerScope is create-only (the update schema omits it); never PATCH it.
         delete payload.ownerScope;
+        // New providers are always created as OIDC, and a provider's type is
+        // immutable, so it is never PATCHed. The form's value is always 'oidc',
+        // which would be refused for a provider stored as SAML before SAML
+        // setup was removed; omitting it keeps those providers editable.
+        delete payload.type;
         // #4068: confirm-through for the API's lockout guard. Only PATCH (and
         // the status route) accept it — a create can't lock anyone out because
         // providers are born inactive.
@@ -524,6 +569,29 @@ export default function SsoProvidersPage() {
         </div>
       )}
 
+      {callbackTestResult && (
+        <div
+          data-testid="sso-callback-test-result"
+          role="status"
+          className={callbackTestResult === 'passed'
+            ? 'flex items-start justify-between gap-3 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-200'
+            : 'flex items-start justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive'}
+        >
+          <span>
+            {callbackTestResult === 'passed'
+              ? t('ssoCallbackAddress.testPassed')
+              : t('ssoCallbackAddress.testFailed')}
+          </span>
+          <button
+            type="button"
+            onClick={() => setCallbackTestResult(null)}
+            className="shrink-0 text-xs font-medium underline-offset-2 hover:underline"
+          >
+            {t('common:actions.close')}
+          </button>
+        </div>
+      )}
+
       <SsoProviderList
         providers={providers}
         onEdit={handleEdit}
@@ -546,6 +614,21 @@ export default function SsoProvidersPage() {
                   : t('ssoProvidersPage.updateTheSSOProviderConfiguration')}
               </p>
             </div>
+            {modalMode === 'add' && (
+              <p className="mb-4 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+                {t('ssoCallbackAddress.newProviderNote')}
+              </p>
+            )}
+            {modalMode === 'edit' && selectedProvider && selectedProviderDetails?.callback && (
+              <SsoCallbackAddressPanel
+                providerId={selectedProvider.id}
+                callback={selectedProviderDetails.callback}
+                onSwitched={(callback) => {
+                  setSelectedProviderDetails((prev: any) => (prev ? { ...prev, callback } : prev));
+                  void fetchProviders();
+                }}
+              />
+            )}
             <SsoProviderForm
               onSubmit={handleSubmit}
               onCancel={handleCloseModal}
@@ -556,7 +639,6 @@ export default function SsoProvidersPage() {
                 selectedProviderDetails
                   ? {
                       name: selectedProviderDetails.name,
-                      type: selectedProviderDetails.type,
                       preset: selectedProviderDetails.preset || '',
                       issuer: selectedProviderDetails.issuer || '',
                       clientId: selectedProviderDetails.clientId || '',
@@ -710,6 +792,27 @@ export default function SsoProvidersPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingRepoint !== null}
+        onClose={() => setPendingRepoint(null)}
+        onConfirm={handleConfirmRepoint}
+        title={t('ssoCallbackAddress.confirmTitle')}
+        message={(
+          <span className="block space-y-2">
+            <span className="block">{t('ssoCallbackAddress.repointMoves')}</span>
+            <code className="block break-all rounded-md border bg-muted/40 px-2 py-1 font-mono text-xs">
+              {selectedProviderDetails?.callback?.providerCallbackUrl}
+            </code>
+            <span className="block">{t('ssoCallbackAddress.confirmBody')}</span>
+          </span>
+        )}
+        confirmLabel={t('common:actions.save')}
+        variant="warning"
+        isLoading={submitting}
+        dialogTestId="sso-repoint-confirm-dialog"
+        confirmTestId="sso-repoint-confirm"
+      />
 
       {/* #4068: Enforce-SSO lockout confirmation. Rendered ABOVE any open
           modal (z-60 > z-50) so the add/edit form keeps its state when the

@@ -15,7 +15,7 @@
  *   cd apps/api
  *   export DATABASE_URL="postgresql://breeze_test:breeze_test@localhost:5433/breeze_test"
  *   export DATABASE_URL_APP="postgresql://breeze_app:breeze_test@localhost:5433/breeze_test"
- *   export REDIS_URL="redis://localhost:6380"
+ *   export REDIS_URL="redis://:breeze_test@localhost:6380"
  *   export NODE_ENV=test
  *   pnpm exec vitest run --config vitest.integration.config.ts \
  *     src/__tests__/integration/silent-write-contract.integration.test.ts

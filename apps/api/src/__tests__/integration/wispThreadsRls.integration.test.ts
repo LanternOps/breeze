@@ -559,6 +559,7 @@ describe('wisp_thread_attachments RLS (shape 1)', () => {
         .where(eq(wispGrants.id, f.grantA.grantId)))[0]!.u);
       const thread = { ...row, summary: row.summary ?? '' };
       const ceiling = {
+        assessmentAutonomy: { pinned: null, live: 'ask' as const },
         grantId: f.grantA.grantId, revisionId: f.grantA.revisionId, partnerId: f.partnerA, grantorUserId: grantor,
         scopeOrgId: null, partnerWide: true, orgIds: new Set([f.orgA1, f.orgA2]), siteIds: null,
         permissionKeys: new Set(['ai_sessions:use']), toolAllowlist: null, deniedTools: new Set<string>(),

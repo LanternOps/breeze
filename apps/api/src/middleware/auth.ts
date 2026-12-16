@@ -7,7 +7,9 @@ import { normalizeSiteAllowlist } from '../services/siteAllowlist';
 import { isTokenIssuedBeforePasswordChange, isUserTokenRevoked } from '../services/tokenRevocation';
 import { runPreContextChecks } from './preContextChecks';
 import { chargeUserRateBudget } from './rateLimitBudget';
-import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext, type DbAccessScope } from '../db';
+import { db, runOutsideDbContext, withDbAccessContext, withRequestDbAccessContext, withSystemDbAccessContext, type DbAccessContext, type DbAccessScope } from '../db';
+import { runWithRequestStatementBudget } from '../db/requestStatementBudget';
+import { getDbRequestStatementTimeoutMs } from '../db/requestStatementTimeout';
 import { users, partnerUsers, organizations } from '../db/schema';
 import { UNASSIGNED_POOL_ORG_TYPE } from '../services/unassignedPool/orgType';
 import { orderAccessibleOrgIds } from './accessibleOrgOrder';
@@ -30,6 +32,7 @@ import {
   EMPTY_REPORT_HISTORY_REACH,
   type ReportHistoryReach,
 } from '../services/reportHistoryAccess';
+import { withPoolLane } from './poolLane';
 
 /**
  * The transports/actors that can produce an AuthContext.
@@ -66,7 +69,12 @@ export type PrincipalKind =
   // id: consumers that resolve `apiKeyId` against api_keys must check
   // isPartnerServicePrincipal() first. `auth.user` is the principal's owner,
   // borrowed for per-tool RBAC only; it never reaches breeze.user_id.
-  | { kind: 'api_key'; apiKeyId?: string; partnerServicePrincipalId?: string }
+  // `servicePrincipalId` is set only for an org service-principal key
+  // (api_keys.principal_type = 'service') on the MCP endpoint. `auth.user` is
+  // then the user recorded as the key's creator (whoever adopted or last
+  // rotated it), whose role the per-tool check reads; that check also requires
+  // the user to still be an active member (aiGuardrails).
+  | { kind: 'api_key'; apiKeyId?: string; partnerServicePrincipalId?: string; servicePrincipalId?: string }
   | { kind: 'oauth_grant'; grantId?: string }
   | { kind: 'agent'; deviceId?: string }
   | { kind: 'helper'; deviceId?: string }
@@ -650,6 +658,10 @@ export function withAuthDbAccessContext<T>(auth: AuthContext, fn: () => Promise<
 }
 
 export async function authMiddleware(c: Context, next: Next): Promise<void | Response> {
+  return withPoolLane(c, 'interactive', () => authMiddlewareOnPoolLane(c, next));
+}
+
+async function authMiddlewareOnPoolLane(c: Context, next: Next): Promise<void | Response> {
   // Avoid double-verification when authMiddleware is applied both globally and per-route.
   const existing = c.get('auth') as AuthContext | undefined;
   if (existing) {
@@ -949,25 +961,30 @@ export async function authMiddleware(c: Context, next: Next): Promise<void | Res
       c.res = preContextDenied;
       return;
     }
-    if (isSelfManagedDbContextRoute(c.req.method, c.req.path)) {
-      return next();
-    }
-    // Built via buildDbAccessContext (the single source of truth) so the
-    // request context can never drift from the one bulk handlers re-enter
-    // per item. `currentPartnerId` (own-partner read visibility) and
-    // `accessiblePartnerIds` (partner-axis access grant) are both derived
-    // there from scope+partnerId.
-    return withDbAccessContext(
-      buildDbAccessContext({
-        scope: payload.scope,
-        orgId: payload.orgId,
-        accessibleOrgIds,
-        partnerId: payload.partnerId,
-        userId: user.id,
-        reportHistoryOrgIds: reportHistory?.orgIds,
-      }),
-      next
-    );
+    // The default per-statement limit applies on both branches: the
+    // request-long transaction below, and every context a self-managed
+    // handler opens for itself (requestStatementBudget.ts).
+    return runWithRequestStatementBudget(getDbRequestStatementTimeoutMs(), () => {
+      if (isSelfManagedDbContextRoute(c.req.method, c.req.path)) {
+        return next();
+      }
+      // Built via buildDbAccessContext (the single source of truth) so the
+      // request context can never drift from the one bulk handlers re-enter
+      // per item. `currentPartnerId` (own-partner read visibility) and
+      // `accessiblePartnerIds` (partner-axis access grant) are both derived
+      // there from scope+partnerId.
+      return withRequestDbAccessContext(
+        buildDbAccessContext({
+          scope: payload.scope,
+          orgId: payload.orgId,
+          accessibleOrgIds,
+          partnerId: payload.partnerId,
+          userId: user.id,
+          reportHistoryOrgIds: reportHistory?.orgIds,
+        }),
+        next
+      );
+    });
   };
 
   // The allowlist read uses its own short system transaction. Run it before

@@ -1,0 +1,137 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent as ReactFocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
+} from 'react';
+
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
+const FOCUSABLE = 'a[href],button,input,select,textarea,[tabindex]';
+const ROW = 'tr[data-row-index]';
+
+/** Keys a text entry or a select uses for itself; the list leaves them alone there. */
+const OWN_KEYS_TARGET = 'select,textarea,input:not([type="checkbox"]):not([type="radio"])';
+
+export interface RovingRows {
+  tbodyRef: RefObject<HTMLTableSectionElement | null>;
+  onBodyKeyDown(event: ReactKeyboardEvent<HTMLElement>): void;
+  onBodyFocus(event: ReactFocusEvent<HTMLElement>): void;
+  activeIndex: number;
+}
+
+function rowsOf(body: HTMLElement | null): HTMLElement[] {
+  return body ? Array.from(body.querySelectorAll<HTMLElement>(ROW)) : [];
+}
+
+function focusablesOf(row: Element): HTMLElement[] {
+  return Array.from(row.querySelectorAll<HTMLElement>(FOCUSABLE));
+}
+
+/** The row's name link, or its first control when it has none. */
+function nameTarget(row: Element): HTMLElement | null {
+  const nameCell = row.querySelector('[data-name-cell]');
+  const inName = nameCell ? focusablesOf(nameCell)[0] : undefined;
+  if (inName) return inName;
+  return focusablesOf(row).find((el) => !el.hasAttribute('disabled')) ?? null;
+}
+
+/**
+ * One active row instead of one tab stop per row: only the active row's
+ * controls are in the tab order, Up/Down/Home/End move the active row and focus
+ * its name link, and a row that disappears under focus hands focus to the row
+ * that took its place. The rows are `tr[data-row-index]` inside `tbodyRef`.
+ */
+export function useRovingRows({ rowKeys }: { rowKeys: readonly string[] }): RovingRows {
+  const tbodyRef = useRef<HTMLTableSectionElement | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const lastFocused = useRef<{ key: string; index: number } | null>(null);
+  const rowCount = rowKeys.length;
+  const clamped = rowCount === 0 ? 0 : Math.min(activeIndex, rowCount - 1);
+
+  const applyTabStops = useCallback((active: number) => {
+    rowsOf(tbodyRef.current).forEach((row, index) => {
+      const tabIndex = index === active ? 0 : -1;
+      for (const el of focusablesOf(row)) el.tabIndex = tabIndex;
+    });
+  }, []);
+
+  const focusRow = useCallback(
+    (index: number) => {
+      const row = rowsOf(tbodyRef.current)[index];
+      if (!row) return;
+      applyTabStops(index);
+      setActiveIndex(index);
+      nameTarget(row)?.focus();
+    },
+    [applyTabStops],
+  );
+
+  // Runs after every render: cell content is rendered by callers and can bring
+  // new controls at any time, so their tab stops are set from the DOM.
+  useIsomorphicLayoutEffect(() => {
+    applyTabStops(clamped);
+    if (clamped !== activeIndex) setActiveIndex(clamped);
+
+    const last = lastFocused.current;
+    if (!last || rowCount === 0) return;
+    const active = document.activeElement;
+    const focusLost = !active || active === document.body;
+    if (focusLost && !rowKeys.includes(last.key)) {
+      lastFocused.current = null;
+      focusRow(Math.min(last.index, rowCount - 1));
+    }
+  });
+
+  const onBodyFocus = useCallback(
+    (event: ReactFocusEvent<HTMLElement>) => {
+      const row = (event.target as HTMLElement).closest<HTMLElement>(ROW);
+      if (!row || !tbodyRef.current?.contains(row)) return;
+      const index = Number(row.dataset.rowIndex);
+      if (!Number.isInteger(index)) return;
+      lastFocused.current = { key: rowKeys[index] ?? '', index };
+      if (index !== activeIndex) {
+        applyTabStops(index);
+        setActiveIndex(index);
+      }
+    },
+    [activeIndex, applyTabStops, rowKeys],
+  );
+
+  const onBodyKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLElement>) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const target = event.target as HTMLElement;
+      if (target.matches(OWN_KEYS_TARGET)) return;
+      const row = target.closest<HTMLElement>(ROW);
+      if (!row) return;
+      const current = Number(row.dataset.rowIndex);
+      let next: number;
+      switch (event.key) {
+        case 'ArrowDown':
+          next = Math.min(current + 1, rowCount - 1);
+          break;
+        case 'ArrowUp':
+          next = Math.max(current - 1, 0);
+          break;
+        case 'Home':
+          next = 0;
+          break;
+        case 'End':
+          next = rowCount - 1;
+          break;
+        default:
+          return;
+      }
+      event.preventDefault();
+      focusRow(next);
+    },
+    [focusRow, rowCount],
+  );
+
+  return { tbodyRef, onBodyKeyDown, onBodyFocus, activeIndex: clamped };
+}

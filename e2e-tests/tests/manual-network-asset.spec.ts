@@ -40,7 +40,8 @@ test.describe('manual network asset — website target', () => {
       );
     });
 
-    await authedPage.goto('/devices');
+    // The old list (kept one release by #13852 W3a4) carries the source cell this checks; W3b ports it.
+    await authedPage.goto('/devices#list=classic');
     await authedPage.getByTestId('devices-page-add-menu-trigger').waitFor();
     await authedPage.getByTestId('devices-page-add-menu-trigger').click();
     await authedPage.getByTestId('devices-page-add-menu-network-asset').click();

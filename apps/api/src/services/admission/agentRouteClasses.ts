@@ -42,6 +42,9 @@ export const AGENT_ROUTE_ADMISSION_CLASSES: Readonly<Record<string, RouteClass>>
   'POST /:id/pam/elevation-unable': 'protected',
   'POST /:id/rotate-token': 'protected',
   'POST /:id/rotate-token/confirm': 'protected',
+  // Interactive credential issuance and session-end revocation, like token rotation.
+  'POST /:id/assist-credentials': 'protected',
+  'POST /:id/assist-credentials/revoke': 'protected',
   'POST /:id/uninstall-intent': 'protected',
   'POST /:id/elevation-requests': 'protected',
   // #8971: the user's decline of a pending elevation. Interactive and
@@ -80,6 +83,7 @@ export const AGENT_ROUTE_ADMISSION_CLASSES: Readonly<Record<string, RouteClass>>
   // logo sha (the agent caches it); a shed fetch only delays the logo, the
   // prompt still draws with the MSP name, and the agent retries.
   'GET /:id/prompt-identity/logo': 'standard',
+  'GET /:id/prompt-identity/tray-icon': 'standard',
   'PUT /:id/sessions': 'standard',
   'PUT /:id/changes': 'standard',
   'PUT /:id/patches': 'standard',

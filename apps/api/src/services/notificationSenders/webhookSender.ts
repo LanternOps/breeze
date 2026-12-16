@@ -23,6 +23,7 @@ import {
   RESPONSE_PREFIX_MAX_BYTES
 } from '../httpFailureMessage';
 import { collectChannelSecretStrings } from '../notificationChannelSecrets';
+import { outboundFailureMessage } from '../outboundFailureMessage';
 
 export function redactUrlForLogs(rawUrl: string): string {
   try {
@@ -391,8 +392,9 @@ export async function sendWebhookNotification(
         lastError = 'Request timed out';
         lastErrorDetail = lastError;
       } else {
-        lastError = error.message;
-        lastErrorDetail = lastError;
+        // The result is shown to the tenant; the log line keeps the full detail.
+        lastError = outboundFailureMessage(error);
+        lastErrorDetail = error.message;
       }
     } else {
       lastError = 'Unknown error';

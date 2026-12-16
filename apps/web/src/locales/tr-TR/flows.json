@@ -552,7 +552,7 @@
       },
       "partner_wide_group_target": {
         "title": "Tüm kuruluşlar işi gruplara hedefliyor",
-        "line": "Cihaz grupları tek bir kuruluşa aittir, bu yüzden tüm kuruluşlar işi onları hedefleyemez."
+        "line": "Tüm kuruluşlar için akışlar henüz cihaz gruplarını hedefleyemez, bu nedenle bu iş bir akışa dönüştürülemez."
       },
       "run_as_elevated": {
         "title": "Yükseltilmiş olarak çalışıyor",
@@ -601,6 +601,10 @@
       "approval_each_run": {
         "title": "Her web kancası çalıştırmasında onay",
         "line": "Ön onay web kancası çalıştırmalarında hiç geçerli olmaz, bu yüzden her çalıştırma bir kişiyi bekler."
+      },
+      "approval_not_preapprovable": {
+        "title": "Her çalıştırmada onay",
+        "line": "Bu işteki bir adım önceden onaylanamaz, bu yüzden her çalıştırma bir kişiyi bekler."
       },
       "command_becomes_script": {
         "title": "Komut betiğe dönüşür",

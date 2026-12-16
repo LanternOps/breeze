@@ -32,7 +32,8 @@
     "./entitlements": "./src/entitlements/index.ts",
     "./promptHost": "./src/promptHost/index.ts",
     "./promptCatalog": "./src/promptCatalog/index.ts",
-    "./utils/brandContrast": "./src/utils/brandContrast.ts"
+    "./utils/brandContrast": "./src/utils/brandContrast.ts",
+    "./featureOwnership": "./src/featureOwnership/index.ts"
   },
   "scripts": {
     "test": "vitest",
@@ -46,7 +47,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "typescript": "^5.7.2",
     "vitest": "^4.1.12"
   }

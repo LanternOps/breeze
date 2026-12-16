@@ -233,6 +233,28 @@ describe('buildOrgOptions', () => {
     ]);
   });
 
+  // #12939: a chat-raised row (no intent, linked to an AI tool execution)
+  // carries its AI session's organization, so it counts under that org.
+  it('counts a chat-raised row under its organization', () => {
+    const chat = makeApproval({
+      intentId: null,
+      executionId: 'exec-1',
+      approvalScope: null,
+      origin: 'human',
+      agentName: null,
+      orgId: 'org-b',
+      orgName: 'Beta',
+    });
+    const rows = [makeApproval({ orgId: 'org-a', orgName: 'Acme' }), chat, makeApproval({ orgId: 'org-b', orgName: 'Beta' })];
+    expect(buildOrgOptions(rows, 'Unknown organization')).toEqual([
+      { key: 'org-a', name: 'Acme', count: 1 },
+      { key: 'org-b', name: 'Beta', count: 2 },
+    ]);
+    expect(clusterByOrg(rows).map((r) => r.orgId)).toEqual(['org-a', 'org-b', 'org-b']);
+    // Naming its org does not make it batchable: it is not a supervised agent card.
+    expect(isGroupable(chat)).toBe(false);
+  });
+
   it('folds null-org rows under one synthetic option', () => {
     const rows = [makeApproval({ orgId: null, orgName: null }), makeApproval({ orgId: null, orgName: null })];
     expect(buildOrgOptions(rows, 'Unknown organization')).toEqual([

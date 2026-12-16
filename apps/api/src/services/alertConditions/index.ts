@@ -33,6 +33,7 @@ import { networkCheckHandler } from './handlers/networkCheck';
 import { hardwareHealthHandler } from './handlers/hardwareHealth';
 import { timeSyncHandler } from './handlers/timeSync';
 import { containerImageCurrencyHandler } from './handlers/containerImageCurrency';
+import { diskRunwayHandler } from './handlers/diskRunway';
 
 conditionRegistry.register(thresholdHandler);
 conditionRegistry.register(offlineHandler);
@@ -54,6 +55,7 @@ conditionRegistry.register(networkCheckHandler);
 conditionRegistry.register(hardwareHealthHandler);
 conditionRegistry.register(timeSyncHandler);
 conditionRegistry.register(containerImageCurrencyHandler);
+conditionRegistry.register(diskRunwayHandler);
 
 // Re-export types for backward compatibility
 export type {
@@ -63,6 +65,7 @@ export type {
   HardwareHealthComponentFilter,
   TimeSyncCondition,
   ContainerImageCurrencyCondition,
+  DiskRunwayCondition,
   ComparisonOperator,
   MetricName,
   ThresholdCondition,

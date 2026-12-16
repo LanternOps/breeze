@@ -78,6 +78,7 @@ import {
   pollEdrActionStatus,
   requestFromRow,
 } from './actionStatus';
+import { EdrProviderRequestError } from './types';
 
 const NOW = new Date('2026-10-13T12:00:00Z');
 const ago = (msAgo: number) => new Date(NOW.getTime() - msAgo);
@@ -335,8 +336,198 @@ describe('pollEdrActionStatus — settle open actions, never re-send', () => {
     it('stops at the run budget; the rows it did not reach are the least recently checked next run', async () => {
       h.state.selects = [[connection], many(50, 0), [tenant], many(50, 50), [tenant]];
       h.reconcileAction.mockResolvedValue('unknown');
-      expect((await pollEdrActionStatus('c1', NOW, { budgetMs: 0 })).checked).toBe(50);
-      expect(h.reconcileAction).toHaveBeenCalledTimes(50);
+      // A spent budget still lets one row through, so every run makes progress.
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        expect((await pollEdrActionStatus('c1', NOW, { budgetMs: 0 })).checked).toBe(1);
+        expect(h.reconcileAction).toHaveBeenCalledTimes(1);
+        // Only the row read is stamped: the 49 others keep their place at the front.
+        const stamps = h.state.updates.filter((u) => !('status' in u.set));
+        expect(stamps).toHaveLength(1);
+        expect(JSON.stringify(stamps[0]!.where)).toContain('"act-0"');
+        expect(JSON.stringify(stamps[0]!.where)).not.toContain('"act-1"');
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('run budget spent after 1 rows'));
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
+  describe('#12809: the run budget is checked before each row, not only between pages', () => {
+    const many = (n: number, from = 0) => Array.from({ length: n }, (_, i) => row({
+      id: `act-${from + i}`, action: 'isolate', status: 'submitted', vendorActionId: null, submittedAt: ago(10 * 60_000),
+      requestedAt: ago(10 * 60_000), endpointId: `ep-${from + i}`,
+    }));
+    let warn: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      h.reconcileAction.mockReset();
+      warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      warn.mockRestore();
+    });
+
+    it('a budget that runs out on page 2 stops after the row in progress there; page 3 is never loaded', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      h.state.selects = [[connection], many(50, 0), [tenant], many(50, 50), [tenant], many(50, 100), [tenant]];
+      let calls = 0;
+      h.reconcileAction.mockImplementation(async () => {
+        calls += 1;
+        if (calls === 51) vi.setSystemTime(Date.now() + 60_000); // the first read of page 2 is slow
+        return 'unknown';
+      });
+      expect(await pollEdrActionStatus('c1', NOW, { budgetMs: 30_000 })).toEqual({ checked: 51, settled: 0 });
+      expect(h.reconcileAction).toHaveBeenCalledTimes(51);
+      const pageTwoStamp = JSON.stringify(h.state.updates.filter((u) => !('status' in u.set))[1]!.where);
+      expect(pageTwoStamp).toContain('"act-50"');
+      expect(pageTwoStamp).not.toContain('"act-51"');
+      // connection + two pages with their tenants: page 3 is never loaded.
+      expect(h.db.select).toHaveBeenCalledTimes(5);
+    });
+
+    it('a budget spent exactly between pages does not load the next page', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      h.state.selects = [[connection], many(50, 0), [tenant], many(50, 50), [tenant]];
+      let calls = 0;
+      h.reconcileAction.mockImplementation(async () => {
+        calls += 1;
+        if (calls === 50) vi.setSystemTime(Date.now() + 60_000);
+        return 'unknown';
+      });
+      expect(await pollEdrActionStatus('c1', NOW, { budgetMs: 30_000 })).toEqual({ checked: 50, settled: 0 });
+      expect(h.db.select).toHaveBeenCalledTimes(3);
+    });
+
+    it('a vendor read that outlasts the budget ends the run after that row; the rows not reached are not stamped, so they lead the next run', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      h.state.selects = [[connection], many(5), [tenant]];
+      h.reconcileAction.mockImplementation(async () => {
+        vi.setSystemTime(Date.now() + 60_000); // a slow vendor: this one read takes longer than the whole budget
+        return 'unknown';
+      });
+      expect(await pollEdrActionStatus('c1', NOW, { budgetMs: 30_000 })).toEqual({ checked: 1, settled: 0 });
+      expect(h.reconcileAction).toHaveBeenCalledTimes(1);
+      const stamps = h.state.updates.filter((u) => !('status' in u.set));
+      expect(stamps).toHaveLength(1);
+      expect(JSON.stringify(stamps[0]!.where)).toContain('"act-0"');
+      for (const id of ['act-1', 'act-2', 'act-3', 'act-4']) expect(JSON.stringify(stamps[0]!.where)).not.toContain(`"${id}"`);
+    });
+
+    it('the row in progress when the budget runs out is still settled', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      h.state.selects = [[connection], many(3), [tenant]];
+      h.reconcileAction.mockImplementation(async () => {
+        vi.setSystemTime(Date.now() + 60_000);
+        return 'applied';
+      });
+      expect(await pollEdrActionStatus('c1', NOW, { budgetMs: 30_000 })).toEqual({ checked: 1, settled: 1 });
+      expect(settles()).toHaveLength(1);
+      expect(JSON.stringify(settles()[0]!.where)).toContain('"act-0"');
+    });
+
+    it('within budget every row of the page is read', async () => {
+      h.state.selects = [[connection], many(5), [tenant]];
+      h.reconcileAction.mockResolvedValue('unknown');
+      expect(await pollEdrActionStatus('c1', NOW, { budgetMs: 60_000 })).toEqual({ checked: 5, settled: 0 });
+    });
+  });
+
+  describe('#12809: a connection-wide vendor failure ends the run', () => {
+    const connErr = (code: string, reauth = false) =>
+      new EdrProviderRequestError(`GravityZone: ${code}`, { code, reauth, scope: 'connection' });
+    const many = (n: number, from = 0, over: Record<string, unknown> = {}) => Array.from({ length: n }, (_, i) => row({
+      id: `act-${from + i}`, endpointId: `ep-${from + i}`, ...over,
+    }));
+    const stamped = () => h.state.updates.filter((u) => !('status' in u.set)).map((u) => JSON.stringify(u.where)).join(' ');
+    let warn: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      h.reconcileAction.mockReset();
+      h.getActionStatus.mockReset();
+      warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    });
+    afterEach(() => { warn.mockRestore(); });
+
+    it.each([
+      ['authentication rejected', connErr('auth', true)],
+      ['rate limited', connErr('rate_limited')],
+      ['local request budget spent', connErr('rate_budget_exhausted')],
+    ])('%s on the first row → no further vendor calls; the rows behind it are untouched and lead the next run', async (_label, err) => {
+      h.state.selects = [[connection], many(5), [tenant]];
+      h.reconcileAction.mockRejectedValue(err);
+      expect(await pollEdrActionStatus('c1', NOW)).toEqual({ checked: 1, settled: 0 });
+      expect(h.reconcileAction).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('connection c1'), expect.objectContaining({ code: err.code }));
+      // The row read is stamped; the four behind it keep their place at the front.
+      expect(stamped()).toContain('"act-0"');
+      for (const id of ['act-1', 'act-2', 'act-3', 'act-4']) expect(stamped()).not.toContain(`"${id}"`);
+    });
+
+    it('no row is given up on without a read of its own: rows past their give-up behind the failure stay open', async () => {
+      h.state.selects = [[connection], [
+        row({ id: 'act-0' }),
+        row({ id: 'act-1', requestedAt: ago(EDR_ACTION_UNKNOWN_GIVEUP_MS + 1000) }),
+        row({ id: 'act-2', action: 'scan', status: 'submitted', vendorActionId: 'task-2', submittedAt: ago(EDR_ACTION_SUBMITTED_TIMEOUT_MS + 1) }),
+      ], [tenant]];
+      h.reconcileAction.mockRejectedValue(connErr('rate_limited'));
+      expect(await pollEdrActionStatus('c1', NOW)).toEqual({ checked: 1, settled: 0 });
+      expect(h.getActionStatus).not.toHaveBeenCalled();
+      expect(settles()).toHaveLength(0);
+    });
+
+    it('the row whose read failed still gets the outcome a failed read gets (its own give-up)', async () => {
+      h.state.selects = [[connection], [row({ id: 'act-0', requestedAt: ago(EDR_ACTION_UNKNOWN_GIVEUP_MS + 1000) }), row({ id: 'act-1' })], [tenant]];
+      h.reconcileAction.mockRejectedValue(connErr('auth', true));
+      expect(await pollEdrActionStatus('c1', NOW)).toEqual({ checked: 1, settled: 1 });
+      expect(settles()[0]!.set).toMatchObject({ status: 'failed', error: 'outcome_unknown_reissue_manually' });
+      expect(JSON.stringify(settles()[0]!.where)).toContain('"act-0"');
+    });
+
+    it('a submitted isolate whose live read hit a connection-wide failure does not also query the task', async () => {
+      h.state.selects = [[connection], [row({ status: 'submitted', vendorActionId: 'task-1', submittedAt: ago(60_000) })], [tenant]];
+      h.reconcileAction.mockRejectedValue(connErr('auth', true));
+      await pollEdrActionStatus('c1', NOW);
+      expect(h.getActionStatus).not.toHaveBeenCalled();
+    });
+
+    it('a connection-wide failure from getActionStatus ends the run too', async () => {
+      const scan = (id: string) => row({ id, action: 'scan', status: 'submitted', vendorActionId: `task-${id}`, submittedAt: ago(60_000) });
+      h.state.selects = [[connection], [scan('act-0'), scan('act-1'), row({ id: 'act-2' })], [tenant]];
+      h.getActionStatus.mockRejectedValue(connErr('auth', true));
+      expect(await pollEdrActionStatus('c1', NOW)).toEqual({ checked: 1, settled: 0 });
+      expect(h.getActionStatus).toHaveBeenCalledTimes(1);
+      expect(h.reconcileAction).not.toHaveBeenCalled();
+    });
+
+    it('a full first page that hits the failure does not load the next page', async () => {
+      h.state.selects = [[connection], many(50), [tenant], many(50, 50), [tenant]];
+      h.reconcileAction.mockRejectedValueOnce(connErr('rate_limited')).mockResolvedValue('unknown');
+      expect(await pollEdrActionStatus('c1', NOW)).toEqual({ checked: 1, settled: 0 });
+      // connection + page 1 + its tenants: no second page query.
+      expect(h.db.select).toHaveBeenCalledTimes(3);
+    });
+
+    it.each([
+      ['tenant-scoped not_found', new EdrProviderRequestError('not found', { code: 'not_found', reauth: false, scope: 'tenant' })],
+      ['operation-scoped upstream_error (5xx / network after retries)', new EdrProviderRequestError('HTTP 503', { code: 'upstream_error', reauth: false, scope: 'operation' })],
+      ['a plain Error that carries a connection-like code', Object.assign(new Error('ETIMEDOUT'), { code: 'rate_limited' })],
+    ])('a %s does not stop the other rows', async (_label, err) => {
+      h.state.selects = [[connection], many(3), [tenant]];
+      h.reconcileAction.mockRejectedValueOnce(err).mockResolvedValue('unknown');
+      expect(await pollEdrActionStatus('c1', NOW)).toEqual({ checked: 3, settled: 0 });
+      expect(h.reconcileAction).toHaveBeenCalledTimes(3);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('left unchanged'), expect.anything());
+    });
+
+    it('the breaker lasts one run: the next run reads the vendor again', async () => {
+      h.state.selects = [[connection], many(2), [tenant]];
+      h.reconcileAction.mockRejectedValueOnce(connErr('rate_limited'));
+      await pollEdrActionStatus('c1', NOW);
+      expect(h.reconcileAction).toHaveBeenCalledTimes(1);
+      h.state.selects = [[connection], many(2), [tenant]];
+      h.reconcileAction.mockResolvedValue('unknown');
+      expect(await pollEdrActionStatus('c1', NOW)).toEqual({ checked: 2, settled: 0 });
+      expect(h.reconcileAction).toHaveBeenCalledTimes(3);
     });
   });
 

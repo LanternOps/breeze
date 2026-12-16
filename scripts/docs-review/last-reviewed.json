@@ -1,5 +1,5 @@
 {
-  "lastReviewedRef": "v0.130.0",
-  "reviewedAt": "2026-11-21",
-  "notes": "v0.130.0 diff sweep (v0.129.0..v0.130.0; no separate v0.129.0 sweep was recorded). Feature PRs shipped most docs (ticket-import wizard, reattach in devices.mdx, portal-entra-scim, portal-directory-deprovisioning, reclaiming-disk-after-retention, PostgreSQL 16 to 18 runbook, retention env rows). This sweep added: upgrades.mdx v0.130.0 version notes (six concurrent index builds + INVALID index recovery, upgrade order, behaviour changes, env vars, 25 migrations, known gaps) and v0.130.0 Compose entry; relabelled the shipped 'Unreleased' Compose entries to v0.129.0 / v0.130.0; environment.mdx rows for BREEZE_VENDOR_CANARY_PARTNER_IDS, BREEZE_VENDOR_CANARY_DISABLED, TPM_ATTESTATION_ENABLED; remote-access.mdx Wake-on-LAN policy and readiness; configuration-policies.mdx Wake on LAN tab row; worker-split.mdx /metrics/worker route; docsMapping /tickets/import. Gap: upgrades.mdx still has no v0.129.0 version-specific notes section."
+  "lastReviewedRef": "v0.132.1",
+  "reviewedAt": "2026-12-11",
+  "notes": "v0.132.1 diff sweep (v0.132.0..v0.132.1). The release PRs already shipped the Requests availability (#13789), AI agent no_evidence skip (#13711), LM Studio (#13761) and Go 1.26.12 (#13784) docs. This sweep added: upgrades.mdx v0.132.1 version notes; helper.mdx assistant uses the support contact, Linux caution (settings readable, still no agent connection), Open Breeze Portal default, settings file ownership (macOS/Linux 0600), troubleshooting per-person sign-in wording; tls.mdx 502 behind your own proxy (130 s idle); end-user page mentions asking how to reach IT."
 }

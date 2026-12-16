@@ -3,6 +3,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import OrgSignInRegistrationCard from './OrgSignInRegistrationCard';
 import { makePolicyView } from './viewFixture';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 const fetchWithAuthMock = vi.fn();
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
@@ -187,8 +190,6 @@ describe('OrgSignInRegistrationCard', () => {
     mockRoutes({ pending: [request('r1'), request('r2')] });
     const target = document.createElement('section');
     target.id = 'portal-access-requests';
-    const scrollIntoView = vi.fn();
-    target.scrollIntoView = scrollIntoView;
     document.body.appendChild(target);
     try {
       renderCard();
@@ -196,7 +197,8 @@ describe('OrgSignInRegistrationCard', () => {
       expect(button).toHaveTextContent('Requests (2)');
       const hashBefore = window.location.hash;
       fireEvent.click(button);
-      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+      expect(scrollWithinNearest).toHaveBeenCalledWith(target, { block: 'start', behavior: 'smooth' });
       expect(window.location.hash).toBe(hashBefore);
     } finally {
       target.remove();

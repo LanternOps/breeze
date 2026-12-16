@@ -110,7 +110,7 @@ describe('orphaned result expectations across replicas — real Redis (#4135)', 
   it('the agent socket send path records into Redis for the other replica to honor', async () => {
     const id = agentId('send');
     const frames: string[] = [];
-    __installAgentSocketForTest(id, { send: (data: string) => frames.push(data) });
+    __installAgentSocketForTest(id, { readyState: 1, send: (data: string) => frames.push(data) });
     const commandId = randomUUID();
 
     expect(sendCommandToAgent(id, {

@@ -28,6 +28,8 @@ vi.mock('../db/schema', () => ({
     payload: 'deviceCommands.payload',
     completedAt: 'deviceCommands.completedAt',
     result: 'deviceCommands.result',
+    deviceIncarnation: 'deviceCommands.deviceIncarnation',
+    bitlockerSuspend: 'deviceCommands.bitlockerSuspend',
   },
   peripheralPolicyDeviceStates: {
     deviceId: 'peripheralPolicyDeviceStates.deviceId',
@@ -39,6 +41,9 @@ vi.mock('../db/schema', () => ({
     status: 'devices.status',
     partnerId: 'devices.partnerId',
     agentId: 'devices.agentId',
+    installIncarnation: 'devices.installIncarnation',
+    osType: 'devices.osType',
+    agentVersion: 'devices.agentVersion',
   },
   users: {
     id: 'users.id',
@@ -85,6 +90,7 @@ vi.mock('./commandClaimEligibility', () => ({
   // services/topology/diagnosticDispatch; here it defaults to "deliver" so the
   // existing dispatch assertions keep exercising the claim path itself.
   registerCommandRevalidation: vi.fn(),
+  auditClaimCancels: vi.fn(),
   revalidateCommandForDelivery: revalidateCommandForDeliveryMock,
 }));
 
@@ -813,6 +819,78 @@ describe('command dispatch helpers', () => {
     expect(partitionClaimableMock).toHaveBeenCalledWith(tx, parkedDevice, refusedRows);
     expect(vi.mocked(notInArray)).toHaveBeenCalledWith('deviceCommands.type', ['self_uninstall']);
     expect(claimed.map((c: any) => c.id)).toEqual(['cmd-uninstall']);
+  });
+
+  // #13202 — a restart the server marked to suspend BitLocker is delivered only
+  // to a Windows device whose CURRENT agent can suspend, so every claim path
+  // reads the device's OS and agent version, and the push path the marker.
+  describe('#13202: every claim path reads os type and agent version for eligibility', () => {
+    const selectedShapes = (select: ReturnType<typeof vi.fn>) =>
+      select.mock.calls
+        .map((c) => c[0] as Record<string, unknown> | undefined)
+        .filter((shape): shape is Record<string, unknown> => shape !== undefined);
+
+    it('the push claim selects the device os/agent version and the row marker, and hands them on', async () => {
+      stubSingleClaimCandidate({
+        type: 'reboot', deviceOsType: 'windows', deviceAgentVersion: '0.140.0', bitlockerSuspend: true,
+      });
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'cmd-1' }]) }),
+        }),
+      } as any);
+
+      await claimPendingCommandForDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'));
+
+      expect(selectedShapes(vi.mocked(db.select) as any)[0]).toMatchObject({
+        deviceOsType: 'devices.osType',
+        deviceAgentVersion: 'devices.agentVersion',
+        bitlockerSuspend: 'deviceCommands.bitlockerSuspend',
+      });
+      const [, device, rows] = partitionClaimableMock.mock.calls[0]!;
+      expect(device).toMatchObject({ osType: 'windows', agentVersion: '0.140.0' });
+      expect(rows).toEqual([expect.objectContaining({ id: 'cmd-1', bitlockerSuspend: true })]);
+    });
+
+    it('the heartbeat batch claim reads os type and agent version on its device read', async () => {
+      const pendingRows = [{ id: 'cmd-1', deviceId: 'dev-1', status: 'pending', createdAt: new Date() }];
+      const tx = {
+        select: selectChain(pendingRows),
+        update: vi.fn().mockReturnValue({
+          set: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) }),
+          }),
+        }),
+      };
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+
+      await claimPendingCommandsForDevice(
+        { deviceId: 'dev-1', agentId: 'agent-1', installIncarnation: 1 }, 10, 'agent', undefined, { peripheralPolicyProtocolVersion: 2 },
+      );
+
+      const deviceRead = selectedShapes(tx.select).find((shape) => 'orgType' in shape);
+      expect(deviceRead).toMatchObject({ osType: 'devices.osType', agentVersion: 'devices.agentVersion' });
+    });
+
+    it('the parked-device path reads os type and agent version on its device read', async () => {
+      const parkedDevice = { ...DEVICE_ROW, orgType: 'unassigned_pool' };
+      const forMock = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+      const limit = vi.fn().mockResolvedValueOnce([parkedDevice]);
+      const where = vi.fn(() => ({ orderBy: vi.fn(() => ({ limit: vi.fn(() => ({ for: forMock })) })), limit }));
+      const tx = {
+        select: vi.fn((_shape?: unknown) => ({ from: vi.fn(() => ({ where, innerJoin: vi.fn(() => ({ where })) })) })),
+        update: vi.fn(),
+      };
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+
+      await claimPendingCommandsForDevice(
+        { deviceId: 'dev-1', agentId: 'agent-1', installIncarnation: 1 }, 10, 'agent', ['self_uninstall'], { peripheralPolicyProtocolVersion: 2 },
+      );
+
+      expect(selectedShapes(tx.select)[0]).toMatchObject({
+        orgType: 'organizations.type', osType: 'devices.osType', agentVersion: 'devices.agentVersion',
+      });
+    });
   });
 
   it('a drain allowlist on a device in an ordinary org leaves refused rows alone', async () => {

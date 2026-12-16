@@ -14,6 +14,7 @@ import {
   safeFetchFollowingRedirects,
   SsrfBlockedError,
   ResponseTooLargeError,
+  DEFAULT_USER_AGENT,
   __setLookupForTests
 } from './urlSafety';
 
@@ -399,6 +400,36 @@ describe('safeFetch — SSRF policy', () => {
       Host: 'tenant.example.test',
       'X-Test': 'ok'
     });
+    requestSpy.mockRestore();
+  });
+
+  it('sends a default User-Agent, and keeps a caller-supplied one', async () => {
+    __setLookupForTests(async () => [{ address: '8.8.8.8', family: 4 }]);
+    const captured: Array<Record<string, unknown> | undefined> = [];
+    const requestSpy = vi.spyOn(http, 'request').mockImplementation((options: any, callback?: any) => {
+      captured.push(options.headers);
+      const req = new EventEmitter() as any;
+      req.write = vi.fn();
+      req.destroy = vi.fn();
+      req.setTimeout = vi.fn();
+      req.end = vi.fn(() => {
+        const res = new EventEmitter() as any;
+        res.statusCode = 200;
+        res.statusMessage = 'OK';
+        res.headers = {};
+        callback?.(res);
+        res.emit('end');
+      });
+      return req;
+    });
+
+    // Axcient's CloudFront WAF answers 403 to a request with no User-Agent.
+    await safeFetch('http://vendor.example.test/x', { headers: { 'X-Api-Key': 'k' } });
+    await safeFetch('http://vendor.example.test/x', { headers: { 'user-agent': 'Custom/1.0' } });
+
+    expect(captured[0]).toMatchObject({ 'User-Agent': DEFAULT_USER_AGENT, 'X-Api-Key': 'k' });
+    expect(captured[1]).toMatchObject({ 'user-agent': 'Custom/1.0' });
+    expect(Object.keys(captured[1] ?? {}).filter((k) => k.toLowerCase() === 'user-agent')).toHaveLength(1);
     requestSpy.mockRestore();
   });
 

@@ -87,8 +87,13 @@ vi.mock('../wisp/standingInstructionRelease', () => ({
   checkStandingInstructionsForRelease: (...args: unknown[]) => standingState.check(...args),
 }));
 
+// #4176 W04: the ticket_work admission re-check before a card releases.
+const ticketWorkState = vi.hoisted(() => ({ resolveTicketWorkAdmission: vi.fn() }));
+vi.mock('../aiAgents/ticketWorkAdmission', () => ({ resolveTicketWorkAdmission: ticketWorkState.resolveTicketWorkAdmission }));
+
 import { AI_AGENT_LIMIT_DEFAULTS, type AiAgentPolicy } from '@breeze/shared';
 import type { ActionIntent } from '../../db/schema/actionIntents';
+import { TicketServiceError } from '../ticketService';
 import { checkAgentReleaseAuthority } from './agentReleaseAuthority';
 // Real (unmocked) module — checkAgentReleaseAuthority now imports it for
 // real (Wave-5A review fix, #3827), driven through the `../../db` mock's
@@ -904,5 +909,60 @@ describe('checkAgentReleaseAuthority', () => {
       grantState.resolveGrantCeiling.mockResolvedValue(ceiling({ orgIds: new Set(['another-org']) }));
       await expect(checkAgentReleaseAuthority(intentFixture())).resolves.toMatchObject({ errorCode: 'grant_ceiling_violation' });
     });
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// AI-run helpdesk loop W04 (#4176) — a ticket_work card re-checks the
+// ticket's admission (W03) before it releases.
+// ---------------------------------------------------------------------------
+describe('ticket_work admission re-check (#4176 W04)', () => {
+  const helpdeskAgent = { id: 'agent-1', orgId: 'org-1', partnerId: null, name: 'Helpdesk', kind: 'helpdesk' };
+  const ticketWorkRun = (over: Record<string, unknown> = {}) => ({
+    ...runRow(), profile: 'ticket_work', ticketId: 'ticket-1', deviceId: 'dev-1', modeAtStart: 'shadow', ...over,
+  });
+  const seed = (over: Record<string, unknown> = {}) => seedHappyRows({ run: ticketWorkRun(over), agent: helpdeskAgent });
+
+  beforeEach(() => {
+    ticketWorkState.resolveTicketWorkAdmission.mockReset();
+    ticketWorkState.resolveTicketWorkAdmission.mockResolvedValue({ admit: true, ground: 'technician_attestation', deviceId: 'dev-1' });
+  });
+
+  it('refuses a ticket_work card when the stage was turned off', async () => {
+    seed();
+    ticketWorkState.resolveTicketWorkAdmission.mockResolvedValue({ admit: false, reason: 'stage_disabled' });
+    expect(await checkAgentReleaseAuthority(intentFixture())).toMatchObject({
+      ok: false, errorCode: 'ticket_work_admission_lost', details: { reason: 'stage_disabled' },
+    });
+  });
+
+  it('refuses when admission now resolves to another device', async () => {
+    seed();
+    ticketWorkState.resolveTicketWorkAdmission.mockResolvedValue({ admit: true, ground: 'technician_attestation', deviceId: 'dev-2' });
+    expect(await checkAgentReleaseAuthority(intentFixture())).toMatchObject({
+      ok: false, errorCode: 'ticket_work_admission_lost', details: { reason: 'device_changed' },
+    });
+  });
+
+  it('a deleted ticket is ticket_not_found', async () => {
+    seed();
+    ticketWorkState.resolveTicketWorkAdmission.mockRejectedValue(new TicketServiceError('Ticket not found', 404));
+    expect(await checkAgentReleaseAuthority(intentFixture())).toMatchObject({
+      ok: false, errorCode: 'ticket_work_admission_lost', details: { reason: 'ticket_not_found' },
+    });
+  });
+
+  it('calls the re-check with the run id; an admitted card on its device passes it', async () => {
+    seed();
+    const result = await checkAgentReleaseAuthority(intentFixture());
+    expect(ticketWorkState.resolveTicketWorkAdmission).toHaveBeenCalledWith({ orgId: 'org-1', ticketId: 'ticket-1', runId: 'run-1' });
+    expect(result).not.toMatchObject({ errorCode: 'ticket_work_admission_lost' });
+  });
+
+  it('never re-checks for another profile', async () => {
+    seedHappyRows({ run: { ...runRow(), profile: 'device_troubleshooting', ticketId: null } });
+    await checkAgentReleaseAuthority(intentFixture());
+    expect(ticketWorkState.resolveTicketWorkAdmission).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __setReviewedGroupsExecuteForTest } from '../../executionGroupMembers';
 import { PgDialect } from 'drizzle-orm/pg-core';
+
+// These tests predate reviewed groups running (#13824); they pin the switch off so their db mocks stay exact.
+beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+afterEach(() => __setReviewedGroupsExecuteForTest(null));
 
 /**
  * #12418 W02 — the run-org resolve of a `fleetFilter` selector. The query

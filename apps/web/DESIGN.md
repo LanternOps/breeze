@@ -447,6 +447,7 @@ There is no shared Button, Input, Card, or Badge component; those primitives are
 - **Priority and type:** neutral, ranked by weight and fill instead of hue. On the ticket board Urgent is a solid foreground tag, High an outline, Normal is not shown, and Low is faint.
 - **Scope badge** (`shared/ScopeBadge.tsx`): a 12px icon plus a label; organization is neutral, partner-wide is a primary tint, system is neutral with a package icon.
 - **Count badge:** fully round, `warning/15` fill, `warning-strong` tabular text (`shared/OverflowTabs.tsx`).
+- **Beta** (`shared/MaturityBadge.tsx`): the only maturity label. `feature` key from `@breeze/shared` `FEATURE_MATURITY`; never hand-write a Beta/Alpha/Preview chip.
 - **Filter chips** (`devices/FilterChipBar.tsx`): bordered `muted` pills inside a bordered `bg-card` well; the chip/advanced mode toggle is a segmented control whose selected half fills primary.
 
 ### Cards / Containers

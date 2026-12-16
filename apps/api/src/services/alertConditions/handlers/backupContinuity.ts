@@ -7,7 +7,8 @@
  * depend on another worker's schedule rather than on the raw job history.
  *
  * `backup_status` (pgEnum) is 'pending' | 'running' | 'completed' | 'failed' |
- * 'cancelled' | 'partial' | 'completed_with_errors'. Success is 'completed' or
+ * 'cancelled' | 'partial' | 'completed_with_errors' | 'checkpointed'.
+ * A checkpoint is seeding in progress. Success is 'completed' or
  * 'completed_with_errors' (#5396: a restore point that had file failures under
  * the partial threshold — it has its own `completed_with_errors` check so an
  * operator can choose to page on it). 'partial' is treated as a non-success
@@ -109,7 +110,7 @@ export const backupContinuityHandler: ConditionHandler = {
       // outcome yet, and a cancelled run is a deliberate stop, not evidence
       // either way. Failed/partial newest runs are owned by the other checks.
       const latest = jobs.find(
-        (j) => j.status !== 'running' && j.status !== 'pending' && j.status !== 'cancelled'
+        (j) => j.status !== 'running' && j.status !== 'pending' && j.status !== 'cancelled' && j.status !== 'checkpointed'
       );
       const passed = latest?.status === 'completed_with_errors';
       return {
@@ -139,16 +140,11 @@ export const backupContinuityHandler: ConditionHandler = {
     const failureCount = cond.failureCount ?? 1;
     let consecutive = 0;
     for (const job of jobs) {
-      if (job.status === 'cancelled' || job.status === 'partial' || job.status === 'running' || job.status === 'pending') {
-        continue;
-      }
+      if (SUCCESS_STATUSES.has(job.status)) break;
       if (job.status === 'failed') {
         consecutive += 1;
         if (consecutive >= failureCount) break;
-        continue;
       }
-      // 'completed' / 'completed_with_errors' — a success breaks the streak.
-      break;
     }
 
     const passed = consecutive >= failureCount;

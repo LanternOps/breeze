@@ -7,6 +7,7 @@ import { ActionMenu, type ActionMenuItem } from '../shared/ActionMenu';
 import { EntityLink } from '@/components/shared/EntityLink';
 import { activeStatusesByCore, type TicketConfig } from '../../lib/ticketConfigApi';
 import SlaChip from './SlaChip';
+import WantsPersonChip from './WantsPersonChip';
 import { nameInitials, NEUTRAL_CHIP_TEXT, statusConfig, priorityConfig, ticketDisplayNumber, type TicketDetail, type TicketPriority, type TicketStatus } from './ticketConfig';
 import { PRIORITY_OPTIONS, STATUS_OPTIONS, translatedPriorityLabel, type UserOption } from './ticketWorkbenchTypes';
 
@@ -81,15 +82,12 @@ export default function TicketFocusHeader({
   ];
 
   return (
-    <header className="border-b px-4 py-3" data-testid="ticket-focus-header">
+    <header className="border-b px-4 py-3 max-sm:py-2" data-testid="ticket-focus-header">
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1 basis-80">
           <div className="flex min-w-0 items-start gap-2">
+            {/* The number the customer sees too (#12865), so no second "customer number" beside it. */}
             <span className="shrink-0 pt-1 font-mono text-sm text-muted-foreground" data-testid="ticket-workbench-number">{ticketDisplayNumber(ticket)}</span>
-            {ticket.ticketNumber && ticket.ticketNumber !== ticketDisplayNumber(ticket) && (
-              // The number the customer reads in the portal and the acknowledgement (#CODE), so a technician can confirm a match.
-              <span className="shrink-0 pt-1 font-mono text-sm text-muted-foreground" data-testid="ticket-workbench-customer-number">#{ticket.ticketNumber}</span>
-            )}
             {editingSubject ? (
               <input
                 type="text"
@@ -117,7 +115,7 @@ export default function TicketFocusHeader({
                 <h2
                   id={TICKET_FOCUS_SUBJECT_ID}
                   tabIndex={-1}
-                  className={cn('min-w-0 line-clamp-2 break-words text-lg font-semibold leading-snug focus:outline-none', closed && 'text-muted-foreground')}
+                  className={cn('min-w-0 line-clamp-2 break-words text-lg font-semibold leading-snug focus:outline-none max-sm:text-base', closed && 'text-muted-foreground')}
                   title={ticket.subject}
                   data-testid="ticket-workbench-subject"
                 >
@@ -138,7 +136,7 @@ export default function TicketFocusHeader({
               </>
             )}
           </div>
-          <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" data-testid="ticket-workbench-meta">
+          <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground" data-testid="ticket-workbench-meta">
             <EntityLink kind="org" id={ticket.orgId} name={ticket.orgName ?? ''} tone="muted" className="min-w-0 max-w-[50%] shrink" />
             {requester && (
               <>
@@ -146,19 +144,24 @@ export default function TicketFocusHeader({
                 <span className="min-w-0 truncate">{requester}</span>
               </>
             )}
+            {ticket.assist?.wantsPerson && (
+              // #13240 W07: the one place the focus view says it (the requester block does not repeat it).
+              <WantsPersonChip testId="ticket-workbench-wants-person" className="max-w-full" />
+            )}
             {ticket.migrationWindowId && (
               // #8313: imported through a migration window.
-              <span className="shrink-0 rounded-md border bg-muted px-1.5 py-0.5 font-medium" data-testid="ticket-workbench-imported">
+              <span className="max-w-full shrink-0 whitespace-nowrap rounded-md border bg-muted px-1.5 py-0.5 font-medium" data-testid="ticket-workbench-imported">
                 {t('ticketQueueList.imported')}
               </span>
             )}
           </p>
         </div>
 
-        {/* Status and its live SLA lead. On a phone the native selects get
-            fixed widths (they size to their widest option otherwise) and the
-            assignee is an avatar, so the row holds Status, SLA, Priority,
-            assignee and More. */}
+        {/* Status and its live SLA lead. On a phone the native selects size
+            to the chosen value (field-sizing; a browser without it sizes them
+            to their widest option, and the row wraps), never cutting a label
+            mid-word (#14081), and the assignee is an avatar, so the row holds
+            Status, SLA, Priority, assignee and More. */}
         <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:gap-2">
           <span className="inline-flex min-w-0 items-center gap-1.5">
             {statusColor && (
@@ -171,7 +174,7 @@ export default function TicketFocusHeader({
                 value={statusValue}
                 onChange={(e) => onCustomStatusChange(e.target.value)}
                 disabled={merged}
-                className={cn(SELECT, 'max-sm:w-[5.5rem]', statusConfig[ticket.status].color)}
+                className={cn(SELECT, 'max-sm:[field-sizing:content]', statusConfig[ticket.status].color)}
                 data-testid="ticket-workbench-status"
                 aria-label={t('common:labels.status')}
               >
@@ -188,7 +191,7 @@ export default function TicketFocusHeader({
                 value={statusValue}
                 onChange={(e) => onStatusChange(e.target.value as TicketStatus)}
                 disabled={merged}
-                className={cn(SELECT, 'max-sm:w-[5.5rem]', statusConfig[ticket.status].color)}
+                className={cn(SELECT, 'max-sm:[field-sizing:content]', statusConfig[ticket.status].color)}
                 data-testid="ticket-workbench-status"
                 aria-label={t('common:labels.status')}
               >
@@ -201,7 +204,7 @@ export default function TicketFocusHeader({
           <select
             value={ticket.priority}
             onChange={(e) => onPriorityChange(e.target.value as TicketPriority)}
-            className={cn(SELECT, 'max-sm:w-[4.75rem]', priorityConfig[ticket.priority].color)}
+            className={cn(SELECT, 'max-sm:[field-sizing:content]', priorityConfig[ticket.priority].color)}
             disabled={merged}
             data-testid="ticket-workbench-priority"
             aria-label={t('ticketWorkbench.priorityLabel')}

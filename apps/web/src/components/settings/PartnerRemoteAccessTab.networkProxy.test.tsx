@@ -44,3 +44,21 @@ describe('PartnerRemoteAccessTab — dedicated tunnel origin', () => {
     expect(screen.getByTestId('partner-settings-badge-networkProxy.dedicatedTunnelOrigin')).toHaveTextContent('Partner-wide');
   });
 });
+
+describe('PartnerRemoteAccessTab — provider field labels (#12858)', () => {
+  it('names every provider input and links the URL error to its control', () => {
+    render(
+      <PartnerRemoteAccessTab
+        data={{ providers: [{ id: 'p1', name: 'X', urlTemplate: 'javascript:alert(1)', customFieldKey: '', password: '', enabled: true }], defaultProviderId: 'p1' }}
+        onChange={vi.fn()}
+        networkProxy={{}}
+        onNetworkProxyChange={vi.fn()}
+      />,
+    );
+    const url = screen.getByRole('textbox', { name: /URL template/i });
+    expect(screen.getByRole('textbox', { name: /Display name/i })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Custom field key/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Preset password/i)).toBeInTheDocument();
+    expect(url).toHaveAccessibleDescription(/not permitted/i);
+  });
+});

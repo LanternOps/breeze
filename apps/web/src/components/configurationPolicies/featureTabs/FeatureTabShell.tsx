@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Loader2, Trash2, RotateCcw, PenLine } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -7,7 +8,23 @@ import { FeatureDirtyContext, FeatureDirtyReporterContext, useFeatureReadOnly } 
 import { featureStateLabel } from "../page/featureState";
 import { deviceCountPhrase, policyCountPhrase, reachPhrase, saveReach } from "../page/ReachLine";
 import { useFeaturePolicy } from "./featurePolicyContext";
+import MaturityBadge from "@/components/shared/MaturityBadge";
+import type { FeatureKey } from "@breeze/shared";
+import type { FeatureType } from "./types";
+
+/**
+ * Policy features that carry a maturity registry key, by feature type. The one
+ * map for the rail item and the tab heading.
+ */
+export const POLICY_FEATURE_MATURITY: Partial<Record<FeatureType, FeatureKey>> = {
+  pam: "pam",
+  peripheral_control: "peripheral_control",
+  wake_on_lan: "wol_policy",
+};
+
 type FeatureTabShellProps = {
+  /** The policy feature this tab edits; a Beta feature shows the Beta badge by its title. */
+  featureType?: FeatureType;
   title: string;
   description: string;
   icon: ReactNode;
@@ -47,6 +64,7 @@ type FeatureTabShellProps = {
   children: ReactNode;
 };
 export default function FeatureTabShell({
+  featureType,
   title,
   description,
   icon,
@@ -253,7 +271,7 @@ export default function FeatureTabShell({
     if (!focusTarget.hasAttribute("tabindex") && !/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(focusTarget.tagName)) {
       focusTarget.setAttribute("tabindex", "-1");
     }
-    focusTarget.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    scrollWithinNearest(focusTarget, { block: 'center', behavior: 'smooth' });
     focusTarget.focus({ preventScroll: true });
     // Only re-run per Save click, not on every error text change.
   }, [revealTick]);
@@ -284,7 +302,12 @@ export default function FeatureTabShell({
               {icon}
             </div>
             <div>
-              <h2 className="text-lg font-semibold">{title}</h2>
+              <h2 className="text-lg font-semibold">
+                {title}
+                {featureType && POLICY_FEATURE_MATURITY[featureType] && (
+                  <> <MaturityBadge feature={POLICY_FEATURE_MATURITY[featureType]} /></>
+                )}
+              </h2>
               <p className="text-sm text-muted-foreground">{description}</p>
               {isInherited && policyInfo?.parent && (
                 <p data-testid="feature-tab-from-parent" className="mt-1 text-sm text-muted-foreground">

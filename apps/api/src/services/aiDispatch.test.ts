@@ -103,6 +103,19 @@ describe('aiDispatch adapter (#5022 W01)', () => {
     expect(executeCommand).not.toHaveBeenCalled();
   });
 
+  // #13202 review: `bitlockerSuspend` is server-only (the restart decision
+  // sets it inside prepareDeviceCommand). The AI's bare queue lane neither
+  // types it nor forwards it.
+  it('aiQueueCommand never forwards bitlockerSuspend to queueCommand', async () => {
+    await aiQueueCommand(withOrigin, 'manage_alerts', 'dev-1', 'reboot', {}, 'user-1', {
+      // @ts-expect-error bitlockerSuspend is not an AI lane option
+      bitlockerSuspend: true,
+    });
+    const options = vi.mocked(queueCommand).mock.calls.at(-1)?.[4] as Record<string, unknown>;
+    expect(options).toMatchObject({ aiOrigin: AGENT_ORIGIN });
+    expect(options).not.toHaveProperty('bitlockerSuspend');
+  });
+
   it('fails closed: it never silently dispatches an unattributed command', () => {
     expect.assertions(1);
     try {
@@ -291,12 +304,13 @@ describe('aiDispatch refuses raw network-isolation commands (#10919)', () => {
   };
 
   it.each(RAW_COMMANDS)('aiExecuteCommand refuses %s %j', async (type, payload) => {
-    expect(await aiExecuteCommand(auth, 't', 'device', type, payload)).toEqual({ status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES });
+    expect(await aiExecuteCommand(auth, 't', 'device', type, payload))
+      .toEqual({ status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES, provenance: 'refused_before_send' });
     expectNothingDispatched();
   });
   it.each(RAW_COMMANDS)('aiExecuteCommandWithSystemPrecheck refuses %s %j', async (type, payload) => {
     expect(await aiExecuteCommandWithSystemPrecheck(auth, 't', 'device', type, payload, {} as never))
-      .toEqual({ status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES });
+      .toEqual({ status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES, provenance: 'refused_before_send' });
     expectNothingDispatched();
   });
   it.each(RAW_COMMANDS)('aiQueueCommandForExecution refuses %s %j', async (type, payload) => {

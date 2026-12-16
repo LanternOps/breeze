@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { selectMock, systemDepth, selectDepths, systemStats } = vi.hoisted(() => ({
+const { selectMock, systemDepth, selectDepths, systemStats, storedMembersMock } = vi.hoisted(() => ({
   selectMock: vi.fn(),
+  // A device_group assignment's stored members, from the shared member reader.
+  storedMembersMock: vi.fn(),
   // Depth of the simulated system DB access context, and the depth each
   // db.select() ran at — lets a test prove a query executed INSIDE
   // withSystemDbAccessContext (the only way RLS shows partner-wide rows).
@@ -209,6 +211,11 @@ vi.mock('drizzle-orm', () => {
     SQL: class SQL {},
   };
 });
+
+vi.mock('./executionGroupMembers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./executionGroupMembers')>()),
+  storedDeviceIdsForGroups: storedMembersMock,
+}));
 
 import * as dbModule from '../db';
 import {
@@ -523,6 +530,115 @@ describe('resolveBackupConfigForDevice partner-wide visibility', () => {
     expect(selectDepths).toEqual([0, 0, 0, 0, 0, 1]);
     expect(systemDepth.value).toBe(0);
   });
+
+  it('copies the winning link staging location onto the profile hyperv spec (#13128)', async () => {
+    selectMock
+      .mockReturnValueOnce(
+        makeSelectChain([
+          { id: 'device-1', orgId: 'org-a', siteId: 'site-1', deviceRole: 'server', osType: 'windows' },
+        ])
+      )
+      .mockReturnValueOnce(makeSelectChain([{ partnerId: 'partner-1' }]))
+      .mockReturnValueOnce(makeSelectChain([]))
+      .mockReturnValueOnce(
+        makeSelectChain([
+          {
+            backupSettings: {
+              schedule: { frequency: 'daily', time: '01:00' },
+              destinationConfigId: 'config-1',
+              backupProfileId: 'profile-1',
+              targets: { stagingDir: 'D:\\S' },
+            },
+            featureLinkId: 'feature-1',
+            featurePolicyId: 'profile-1',
+            inlineSettings: null,
+            profileSelections: { hyperv: { enabled: true } },
+            assignmentLevel: 'organization',
+            assignmentPriority: 1,
+            assignmentCreatedAt: new Date('2026-04-01T00:00:00Z'),
+          },
+        ])
+      )
+      .mockReturnValueOnce(
+        makeSelectChain([{ siteTimezone: null, orgSettings: { timezone: 'UTC' }, partnerId: 'partner-1' }])
+      )
+      .mockReturnValueOnce(makeSelectChain([{ timezone: 'UTC', settings: {} }]));
+
+    const resolved = await resolveBackupConfigForDevice('device-1');
+
+    expect(resolved?.selectionSpecs).toEqual([
+      {
+        backupMode: 'hyperv',
+        targets: {
+          consistencyType: 'application',
+          excludeVms: [],
+          method: 'export',
+          crashConsistentFallback: false,
+          stagingDir: 'D:\\S',
+        },
+      },
+    ]);
+  });
+});
+
+describe('resolveAllBackupAssignedDevices Hyper-V staging location (#13128)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    selectMock.mockReset();
+    systemDepth.value = 0;
+    selectDepths.length = 0;
+    systemStats.maxDepth = 0;
+  });
+
+  it('copies the link staging location onto the profile hyperv spec', async () => {
+    selectMock
+      .mockReturnValueOnce(makeSelectChain([{ partnerId: 'partner-1' }]))
+      .mockReturnValueOnce(
+        makeSelectChain([
+          {
+            backupSettings: {
+              schedule: { frequency: 'daily', time: '01:00' },
+              backupProfileId: 'profile-1',
+              targets: { stagingDir: 'E:\\Stage' },
+            },
+            featureLinkId: 'feature-1',
+            featurePolicyId: 'profile-1',
+            profileSelections: { hyperv: { enabled: true } },
+            assignmentLevel: 'organization',
+            assignmentTargetId: 'org-a',
+            assignmentPriority: 1,
+            assignmentCreatedAt: new Date('2026-04-01T00:00:00Z'),
+          },
+        ])
+      )
+      .mockReturnValueOnce(makeSelectChain([]))
+      .mockReturnValueOnce(makeSelectChain([{ id: 'device-1' }]))
+      .mockImplementation(() =>
+        makeSelectChain([{
+          siteTimezone: null,
+          orgSettings: { timezone: 'UTC' },
+          partnerId: 'partner-1',
+          timezone: 'UTC',
+          settings: {},
+        }])
+      );
+
+    const result = await resolveAllBackupAssignedDevices('org-a');
+
+    expect(result).toHaveLength(1);
+    expect(result[0]!.selectionSpecs).toEqual([
+      {
+        backupMode: 'hyperv',
+        targets: {
+          consistencyType: 'application',
+          excludeVms: [],
+          method: 'export',
+          crashConsistentFallback: false,
+          stagingDir: 'E:\\Stage',
+        },
+      },
+    ]);
+  });
 });
 
 // A decommissioned device is a soft-deleted one (routes/devices/core.ts's
@@ -537,6 +653,8 @@ describe('resolveAllBackupAssignedDevices excludes decommissioned and ephemeral 
   beforeEach(() => {
     vi.clearAllMocks();
     selectMock.mockReset();
+    storedMembersMock.mockReset();
+    storedMembersMock.mockImplementation(async (ids: string[]) => new Map(ids.map((id) => [id, ['device-live']])));
     systemDepth.value = 0;
     selectDepths.length = 0;
     systemStats.maxDepth = 0;
@@ -610,8 +728,7 @@ describe('resolveAllBackupAssignedDevices excludes decommissioned and ephemeral 
       .mockReturnValueOnce(
         makeSelectChain((condition: unknown) => {
           captured = condition;
-          // `device_group` selects `deviceId`, every other branch selects `id`.
-          return [{ id: 'device-live', deviceId: 'device-live' }];
+          return [{ id: 'device-live' }];
         })
       )
       .mockImplementation(() =>
@@ -676,4 +793,37 @@ describe('resolveAllBackupAssignedDevices excludes decommissioned and ephemeral 
       expect(predicate).toContain('devices.orgId = "org-a"');
     }
   );
+
+  it('reads a device_group assignment\'s stored members through the shared reader, then re-tenants them', async () => {
+    const predicate = await captureDeviceExpansionPredicate('device_group', 'group-1');
+
+    expect(storedMembersMock).toHaveBeenCalledWith(['group-1']);
+    expect(predicate).toMatch(/devices\.id = ANY\(\{"op":"param","value":\["device-live"\]\}::uuid\[\]\)/);
+  });
+
+  it('a device_group with no stored members reads no devices and assigns none', async () => {
+    storedMembersMock.mockImplementation(async (ids: string[]) => new Map(ids.map((id) => [id, []])));
+    selectMock
+      .mockReturnValueOnce(makeSelectChain([{ partnerId: 'partner-1' }]))
+      .mockReturnValueOnce(
+        makeSelectChain([
+          {
+            backupSettings: { schedule: { frequency: 'daily', time: '01:00' } },
+            featureLinkId: 'feature-1',
+            featurePolicyId: 'config-1',
+            profileSelections: null,
+            assignmentLevel: 'device_group',
+            assignmentTargetId: 'group-empty',
+            assignmentPriority: 1,
+            assignmentCreatedAt: new Date('2026-04-01T00:00:00Z'),
+          },
+        ])
+      )
+      .mockReturnValueOnce(makeSelectChain([]))
+      .mockImplementation(() => makeSelectChain([{ id: 'device-should-not-appear' }]));
+
+    expect(await resolveAllBackupAssignedDevices('org-a')).toEqual([]);
+    expect(storedMembersMock).toHaveBeenCalledWith(['group-empty']);
+    expect(selectMock).toHaveBeenCalledTimes(3);
+  });
 });

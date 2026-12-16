@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Provider } from 'oidc-provider';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { oauthAuthorizationCodes, oauthClients, oauthInteractions, oauthRefreshTokens } from '../db/schema';
+import * as adapterModule from './adapter';
 import {
   BreezeOidcAdapter,
   refreshTokenStorageId,
@@ -1299,5 +1300,82 @@ describe('BreezeOidcAdapter refresh rotation grace window (#10301)', () => {
       await expect(new BreezeOidcAdapter('RefreshToken').upsert(SUCCESSOR_RAW, payload, 3600))
         .rejects.toMatchObject({ error: 'invalid_grant' });
     });
+  });
+});
+
+describe('in-memory model store bounds', () => {
+  // Read through the module namespace so a missing helper fails the
+  // assertion instead of the whole file at import time.
+  const count = (model: string): number =>
+    (adapterModule as unknown as { _inMemoryEntryCountForTests: (m: string) => number })
+      ._inMemoryEntryCountForTests(model);
+  const reset = () =>
+    (adapterModule as unknown as { _resetInMemoryStoreForTests?: () => void })
+      ._resetInMemoryStoreForTests?.();
+  const CAP = 10_000;
+
+  beforeEach(() => reset());
+  afterEach(() => {
+    vi.useRealTimers();
+    reset();
+  });
+
+  it('sweeps expired entries on a timer without waiting for a lookup', async () => {
+    vi.useFakeTimers();
+    const adapter = new BreezeOidcAdapter('PushedAuthorizationRequest');
+    await adapter.upsert('par-short', { client_id: 'c1' }, 30);
+    await adapter.upsert('par-long', { client_id: 'c1' }, 3600);
+    expect(count('PushedAuthorizationRequest')).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+    expect(count('PushedAuthorizationRequest')).toBe(1);
+    await expect(adapter.find('par-long')).resolves.toEqual({ client_id: 'c1' });
+  });
+
+  it('keeps each model under its size cap by dropping the oldest entries first', async () => {
+    const adapter = new BreezeOidcAdapter('PushedAuthorizationRequest');
+    for (let i = 0; i <= CAP; i += 1) {
+      await adapter.upsert(`par-${i}`, { n: i }, 600);
+    }
+
+    await expect(adapter.find('par-0')).resolves.toBeUndefined();
+    await expect(adapter.find(`par-${CAP}`)).resolves.toEqual({ n: CAP });
+    await expect(adapter.find(`par-${CAP - 1}`)).resolves.toEqual({ n: CAP - 1 });
+  });
+
+  it('at capacity, checks the whole model for expired entries at most once a second', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-09T00:00:00Z'));
+    const adapter = new BreezeOidcAdapter('ReplayDetection');
+    await adapter.upsert('jti-short', { iss: 'c1' }, 0.2);
+    for (let i = 1; i < CAP; i += 1) {
+      await adapter.upsert(`jti-${i}`, { iss: 'c1' }, 600);
+    }
+    expect(count('ReplayDetection')).toBe(CAP);
+    // At capacity: this insert checks the model; nothing has expired yet.
+    await adapter.upsert('jti-next-1', { iss: 'c1' }, 600);
+    expect(count('ReplayDetection')).toBe(CAP + 1);
+
+    // jti-short has expired, but the last check was under a second ago, so
+    // this insert does not walk the model again; the timer sweep removes it.
+    vi.setSystemTime(new Date('2026-12-09T00:00:00.500Z'));
+    await adapter.upsert('jti-next-2', { iss: 'c1' }, 600);
+    expect(count('ReplayDetection')).toBe(CAP + 2);
+
+    // A second later the next insert at capacity checks again.
+    vi.setSystemTime(new Date('2026-12-09T00:00:01.100Z'));
+    await adapter.upsert('jti-next-3', { iss: 'c1' }, 600);
+    expect(count('ReplayDetection')).toBe(CAP + 2);
+    await expect(adapter.find('jti-short')).resolves.toBeUndefined();
+  });
+
+  it('never drops a live replay-detection entry to make room', async () => {
+    const adapter = new BreezeOidcAdapter('ReplayDetection');
+    for (let i = 0; i <= CAP; i += 1) {
+      await adapter.upsert(`jti-${i}`, { iss: 'c1' }, 600);
+    }
+
+    await expect(adapter.find('jti-0')).resolves.toEqual({ iss: 'c1' });
   });
 });

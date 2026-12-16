@@ -5,7 +5,8 @@ import BackupJobList from './BackupJobList';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
 
@@ -1290,6 +1291,69 @@ describe('BackupJobList', () => {
     });
   });
 
+  const mockJobs = (job: Record<string, unknown>) =>
+    fetchMock.mockImplementation(async (input) => {
+      if (String(input) === '/backup/jobs') return makeJsonResponse({ data: [job] });
+      return makeJsonResponse({ error: 'Not found' }, false, 404);
+    });
+
+  it('shows a skipped scheduled backup as Skipped, neutral, with a formatted timestamp', async () => {
+    mockJobs(
+      partialJob({
+        status: 'cancelled',
+        failureCategory: 'cancelled',
+        errorCount: 0,
+        errorLog: 'Skipped: previous run still running (started 2026-12-08T06:02:50.069Z)',
+      }),
+    );
+    render(<BackupJobList />);
+
+    const row = (await screen.findByText('Gamma Laptop')).closest('tr') as HTMLElement;
+    expect(within(row).getByTestId('backup-failure-category').textContent).toBe('Skipped');
+    const summary = within(row).getByTestId('backup-job-error-summary');
+    expect(summary.className).not.toContain('text-destructive');
+    expect(summary.getAttribute('title')).not.toContain('2026-12-08T06:02:50.069Z');
+    expect(summary.getAttribute('title')).toContain('Skipped: previous run still running (started ');
+    expect(within(row).getByTestId('backup-failure-category').getAttribute('title')).not.toContain('Stopped by a user');
+  });
+
+  it('keeps a plain cancelled job as Cancelled', async () => {
+    mockJobs(partialJob({ status: 'cancelled', failureCategory: 'cancelled', errorCount: 0, errorLog: 'backup stopped' }));
+    render(<BackupJobList />);
+
+    const row = (await screen.findByText('Gamma Laptop')).closest('tr') as HTMLElement;
+    expect(within(row).getByTestId('backup-failure-category').textContent).toBe('Cancelled');
+    expect(within(row).getByTestId('backup-job-error-summary').className).toContain('text-destructive');
+  });
+
+  it('shows warning text on a completed job in the warning style, not the error style', async () => {
+    mockJobs(
+      partialJob({
+        status: 'completed',
+        errorCount: 0,
+        errorLog: 'VSS shadow copy could not be created, so every path was read from the live volume',
+      }),
+    );
+    render(<BackupJobList />);
+
+    const row = (await screen.findByText('Gamma Laptop')).closest('tr') as HTMLElement;
+    const summary = within(row).getByTestId('backup-job-error-summary');
+    expect(summary.getAttribute('data-severity')).toBe('warning');
+    expect(summary.className).toContain('text-warning');
+    expect(summary.className).not.toContain('text-destructive');
+    expect(summary.textContent).toContain('Warning');
+  });
+
+  it('keeps a failed job error text in the error style', async () => {
+    mockJobs(partialJob({ status: 'failed', errorCount: 0, errorLog: 'dispatch failed: queue unavailable' }));
+    render(<BackupJobList />);
+
+    const row = (await screen.findByText('Gamma Laptop')).closest('tr') as HTMLElement;
+    const summary = within(row).getByTestId('backup-job-error-summary');
+    expect(summary.className).toContain('text-destructive');
+    expect(summary.getAttribute('data-severity')).toBe('error');
+  });
+
   it('strips the internal reaper tag prefix from the displayed error summary', async () => {
     fetchMock.mockImplementation(async (input) => {
       if (String(input) === '/backup/jobs') {
@@ -1498,5 +1562,35 @@ describe('BackupJobList', () => {
 
     const stopButton = await screen.findByRole('button', { name: /Stop backup for Beta Server/i });
     expect(stopButton.textContent).toContain('Stop');
+  });
+});
+
+describe('BackupJobList device cell', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const serve = (rows: unknown[]) =>
+    fetchMock.mockImplementation(async (input) =>
+      String(input) === '/backup/jobs' ? makeJsonResponse({ data: rows }) : makeJsonResponse({}, false, 404),
+    );
+
+  it('links the device of a job to the device record', async () => {
+    serve([partialJob()]);
+    render(<BackupJobList />);
+    expect(await screen.findByRole('link', { name: 'Gamma Laptop' })).toHaveAttribute('href', '/devices/device-2');
+  });
+
+  it('keeps the shortened id as the link text when the job has no device name', async () => {
+    serve([partialJob({ deviceId: 'abcdef1234567890', deviceName: null })]);
+    render(<BackupJobList />);
+    expect(await screen.findByRole('link', { name: 'abcdef12' })).toHaveAttribute('href', '/devices/abcdef1234567890');
+  });
+
+  it('keeps the placeholder as plain text when the job has no device id', async () => {
+    serve([partialJob({ deviceId: null, deviceName: null, configName: 'Weekly' })]);
+    render(<BackupJobList />);
+    await screen.findByRole('button', { name: /View details for -- backup/i });
+    expect(screen.queryByTestId('device-record-link')).toBeNull();
   });
 });

@@ -107,9 +107,15 @@ describe('portal access after a merge (#8972 D1(b), real RLS)', () => {
 
   runDb('the source requester reads the survivor\'s PUBLIC thread only (no internal note, no merge copy)', async () => {
     const s = await seed();
+    await getTestDb().execute(sql`
+      INSERT INTO ticket_comments (ticket_id, author_type, content, is_public)
+      VALUES (${s.survivor}, 'email', 'Unmatched email', true)`);
     const res = await get(s, s.tokenA, `/tickets/${s.survivor}`);
     expect(res.status).toBe(200);
     const body = await res.json();
+    expect(body.ticket.comments).toContainEqual(expect.objectContaining({
+      content: 'Unmatched email', authorRole: 'participant', senderPortalUserId: null,
+    }));
     const contents = body.ticket.comments.map((c: { content: string }) => c.content);
     expect(contents).toContain('survivor public reply');
     expect(contents).not.toContain('survivor internal note');
@@ -186,13 +192,15 @@ describe('portal access after a merge (#8972 D1(b), real RLS)', () => {
     const s = await seed();
     const res = await get(s, s.tokenA, `/tickets/${s.source}`);
     expect(res.status).toBe(200);
-    const num = await one<{ portal: string; staff: string }>(
-      sql`SELECT ticket_number AS portal, internal_number AS staff FROM tickets WHERE id = ${s.survivor}::uuid`,
+    const num = await one<{ code: string; tnumber: string | null }>(
+      sql`SELECT ticket_number AS code, internal_number AS tnumber FROM tickets WHERE id = ${s.survivor}::uuid`,
     );
     const body = await res.json();
-    // #10072: the requester-facing number, never the staff-side internal one.
-    expect(body).toEqual({ merged: true, mergedInto: { id: s.survivor, ticketNumber: num.portal }, mergedAt: body.mergedAt });
-    expect(JSON.stringify(body)).not.toContain(num.staff);
+    // #12865: the number customers see everywhere (customerTicketNumber): the
+    // T-number, else the 10-character code. One number, never both.
+    const shown = num.tnumber ?? num.code;
+    expect(body).toEqual({ merged: true, mergedInto: { id: s.survivor, ticketNumber: shown }, mergedAt: body.mergedAt });
+    if (num.tnumber) expect(JSON.stringify(body)).not.toContain(num.code);
     expect(typeof body.mergedAt).toBe('string');
   }, T);
 

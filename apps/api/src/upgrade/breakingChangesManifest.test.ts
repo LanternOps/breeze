@@ -9,6 +9,12 @@ import {
   RETIRED_LABOUR_PRICING_FIELDS,
   ticketCategoryInputSchema,
 } from '@breeze/shared';
+import { browserSecurityRoutes } from '../routes/browserSecurity';
+import { integrationRoutes } from '../routes/integrations';
+import { patchPolicyRoutes } from '../routes/patchPolicies';
+import { pluginRoutes } from '../routes/plugins';
+import { psaRoutes } from '../routes/psa';
+import { scriptLibraryRoutes } from '../routes/scriptLibrary';
 import rawManifest from './breaking-changes.json';
 import { BREAKING_CHANGES_MANIFEST, parseBreakingChangesManifest } from './breakingChangesManifest';
 
@@ -26,6 +32,13 @@ const RECORDED_ENTRY_IDS = [
   'ai-script-policy-reviewer-model',
   'client-ai-policy-allowed-models',
   'ai-agent-policy-model',
+  'integrations-settings-endpoints',
+  'script-library-endpoints',
+  'patch-policies-endpoints',
+  'plugins-endpoints',
+  'browser-security-endpoints',
+  'psa-connection-sync-endpoint',
+  'sso-provider-saml-type',
 ] as const;
 
 describe('breaking-changes.json', () => {
@@ -131,5 +144,76 @@ describe('retired AI model fields match their message (#7606)', () => {
     expect(retiredAiModelFieldMessage(field)).toContain(`retired in v${removed.major}.${removed.minor}`);
     expect(entry.surfaces.length).toBeGreaterThan(0);
     for (const surface of entry.surfaces) expect(surface.fields).toEqual([field]);
+  });
+});
+
+describe('announced endpoint retirements (#13306)', () => {
+  const find = (id: string) => BREAKING_CHANGES_MANIFEST.entries.find((e) => e.id === id)!;
+
+  // The router's real registrations, so a missed or extra surface fails.
+  // `ALL` rows are `.use()` middleware; one route repeats once per handler.
+  const registrations = (router: { routes: Array<{ method: string; path: string }> }, mount: string) =>
+    [...new Set(
+      router.routes
+        .filter((r) => r.method !== 'ALL')
+        .map((r) => `${r.method} /api/v1${mount}${r.path === '/' ? '' : r.path}`),
+    )].sort();
+
+  const wholeRouters = [
+    ['integrations-settings-endpoints', integrationRoutes, '/integrations'],
+    ['script-library-endpoints', scriptLibraryRoutes, '/script-library'],
+    ['patch-policies-endpoints', patchPolicyRoutes, '/patch-policies'],
+    ['plugins-endpoints', pluginRoutes, '/plugins'],
+    ['browser-security-endpoints', browserSecurityRoutes, '/browser-security'],
+  ] as const;
+
+  const SYNC = 'POST /api/v1/psa/connections/:id/sync';
+  const announced = [...wholeRouters.map(([id]) => id), 'psa-connection-sync-endpoint'];
+
+  it.each(announced)('%s is announced, not removed', (id) => {
+    expect(find(id), id).toBeDefined();
+    expect(find(id)).toMatchObject({
+      kind: 'api-endpoint',
+      deprecatedIn: '0.132.0',
+      deprecatedOn: '2026-12-05',
+      earliestRemovalDate: '2026-12-22',
+      removedIn: null,
+    });
+    for (const surface of find(id).surfaces) expect(surface.fields).toEqual([]);
+  });
+
+  // Still served: the title must not tell an operator it is already gone.
+  it.each(announced)('%s is titled as deprecated, not retired', (id) => {
+    expect(find(id).title).toMatch(/deprecated/);
+    expect(find(id).title).not.toMatch(/retired|removed/);
+  });
+
+  it.each(wholeRouters)('%s lists exactly the routes its router registers', (id, router, mount) => {
+    const real = registrations(router, mount);
+    expect(real.length).toBeGreaterThan(0);
+    expect(find(id).surfaces.map((s) => s.endpoint).sort()).toEqual(real);
+  });
+
+  it('psa-connection-sync-endpoint lists only the sync route, which is still registered', () => {
+    expect(registrations(psaRoutes, '/psa')).toContain(SYNC);
+    expect(find('psa-connection-sync-endpoint').surfaces.map((s) => s.endpoint)).toEqual([SYNC]);
+  });
+
+  it('sso-provider-saml-type retires the type field on create and update', () => {
+    expect(find('sso-provider-saml-type')).toMatchObject({
+      kind: 'api-request-field',
+      deprecatedIn: '0.132.0',
+      removedIn: '0.132.0',
+      surfaces: [
+        { endpoint: 'POST /api/v1/sso/providers', fields: ['type'] },
+        { endpoint: 'PATCH /api/v1/sso/providers/:id', fields: ['type'] },
+      ],
+    });
+  });
+
+  it('rejects an invalid deprecation date', () => {
+    const bad = structuredClone(rawManifest) as { entries: Array<Record<string, unknown>> };
+    bad.entries[0]!.deprecatedOn = '2026-13-40';
+    expect(parseBreakingChangesManifest(bad).success).toBe(false);
   });
 });

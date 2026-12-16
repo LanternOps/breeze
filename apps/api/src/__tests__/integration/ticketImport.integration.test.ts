@@ -72,6 +72,9 @@ import {
   auditLogs,
   migrationWindows,
   partnerServicePrincipals,
+  partnerUsers,
+  permissions,
+  rolePermissions,
   ticketComments,
   ticketExternalRefs,
   ticketOutbox,
@@ -132,7 +135,7 @@ async function seed() {
     currentPartnerId: partner.id,
     userId: owner.id,
   });
-  return { partner, orgA, orgB, orgOutside, owner, formerAgent, agent, principal: principal!, ownerContext };
+  return { partner, orgA, orgB, orgOutside, owner, role: role!, formerAgent, agent, principal: principal!, ownerContext };
 }
 
 type Fx = Awaited<ReturnType<typeof seed>>;
@@ -386,6 +389,73 @@ describe('ticket import mode (real Postgres, as breeze_app)', () => {
     expect(await admin.select({ id: tickets.id }).from(tickets).where(eq(tickets.orgId, fx.orgA.id))).toHaveLength(before.length);
   });
 
+  runDb("each write re-checks the opener's standing: narrowed org access or a role downgrade refuses the next write, and nothing is written", async () => {
+    const fx = await seed();
+    const window = await openWindow(fx);
+    const admin = getTestDb();
+    const ticketsOfWindow = async () => admin.select({ id: tickets.id }).from(tickets).where(eq(tickets.migrationWindowId, window.id));
+
+    // Honest path: a partner-wide opener holding the open permissions.
+    expect(await importTicket(window.id, source(fx, { comments: [] }), { partnerId: fx.partner.id })).toMatchObject({ outcome: 'created' });
+    expect(await ticketsOfWindow()).toHaveLength(1);
+
+    // The opener's org access is narrowed from 'all': the very next write is refused.
+    const opener = and(eq(partnerUsers.userId, fx.owner.id), eq(partnerUsers.partnerId, fx.partner.id));
+    await admin.update(partnerUsers).set({ orgAccess: 'selected', orgIds: [fx.orgA.id] }).where(opener);
+    await expect(importTicket(window.id, source(fx, { comments: [] }), { partnerId: fx.partner.id }))
+      .rejects.toMatchObject({ code: 'MIGRATION_WINDOW_NOT_OPEN', status: 409, details: { reason: 'opener_inactive' } });
+    expect(await ticketsOfWindow()).toHaveLength(1);
+
+    // Restored, the window (no sweep has closed it) writes again.
+    await admin.update(partnerUsers).set({ orgAccess: 'all', orgIds: null }).where(opener);
+    expect(await importTicket(window.id, source(fx, { comments: [] }), { partnerId: fx.partner.id })).toMatchObject({ outcome: 'created' });
+    expect(await ticketsOfWindow()).toHaveLength(2);
+
+    // The opener's role loses organizations:write: refused again.
+    const [orgWrite] = await admin.select({ id: permissions.id }).from(permissions)
+      .where(and(eq(permissions.resource, 'organizations'), eq(permissions.action, 'write')));
+    await admin.delete(rolePermissions)
+      .where(and(eq(rolePermissions.roleId, fx.role.id), eq(rolePermissions.permissionId, orgWrite!.id)));
+    await expect(importTicket(window.id, source(fx, { comments: [] }), { partnerId: fx.partner.id }))
+      .rejects.toMatchObject({ code: 'MIGRATION_WINDOW_NOT_OPEN', details: { reason: 'opener_inactive' } });
+    expect(await ticketsOfWindow()).toHaveLength(2);
+  });
+
+  runDb('a demotion between two transactions of one import keeps what landed before it and refuses what comes after', async () => {
+    const fx = await seed();
+    const window = await openWindow(fx);
+    const admin = getTestDb();
+    const opener = and(eq(partnerUsers.userId, fx.owner.id), eq(partnerUsers.partnerId, fx.partner.id));
+    const comments = Array.from({ length: 3 }, (_, i) => ({
+      sourceId: uniq(`article-${i}`),
+      createdAt: minutes(10 + i),
+      isPublic: true,
+      author: { kind: 'staff' as const, name: 'Former Agent' },
+      content: `Article ${i}`,
+    }));
+    const ticket = source(fx, { comments, assigneeUserId: undefined });
+
+    // Transactions: header (create + ref), then the comment chunks. The first
+    // write's check runs before the demotion commits; the second's after it.
+    chargeHook.before = async (call) => {
+      if (call === 2) await admin.update(partnerUsers).set({ orgAccess: 'selected', orgIds: [fx.orgA.id] }).where(opener);
+    };
+    await expect(importTicket(window.id, ticket, { chunkSize: 2, partnerId: fx.partner.id }))
+      .rejects.toMatchObject({ code: 'MIGRATION_WINDOW_NOT_OPEN', details: { reason: 'opener_inactive' } });
+    chargeHook.before = null;
+
+    const [header] = await admin.select().from(tickets).where(eq(tickets.migrationWindowId, window.id));
+    expect(header).toMatchObject({ status: 'new' });
+    const written = await admin.select({ id: ticketComments.id }).from(ticketComments)
+      .where(and(eq(ticketComments.ticketId, header!.id), sql`${ticketComments.importSourceId} IS NOT NULL`));
+    expect(written).toHaveLength(0);
+
+    // Standing restored: the same window resumes and finishes the ticket.
+    await admin.update(partnerUsers).set({ orgAccess: 'all', orgIds: null }).where(opener);
+    expect(await importTicket(window.id, ticket, { chunkSize: 2, partnerId: fx.partner.id }))
+      .toMatchObject({ ticketId: header!.id, outcome: 'resumed', commentsWritten: 3 });
+  });
+
   runDb("another partner's org is refused by the window check, and by RLS under the window's context", async () => {
     const fx = await seed();
     const window = await openWindow(fx);
@@ -445,6 +515,25 @@ describe('ticket import mode (real Postgres, as breeze_app)', () => {
     expect(await search(`${customerNumber}ZZ`, [fx.orgA.id])).toEqual([]);
     // Org scoping is the caller's `tickets.orgId` filter (routes/tickets/tickets.ts), as for subject and internal_number.
     expect(await search(customerNumber, [fx.orgB.id])).toEqual([]);
+  });
+
+  // #12865: customers now read the T-number (`#T-2026-0003` in the portal);
+  // older tickets' customers still quote the 10-character code. Both find the
+  // same ticket, and neither reaches it from another organization's scope.
+  runDb('the staff search finds a ticket by its T-number as the portal shows it, and still by its old code', async () => {
+    const fx = await seed();
+    const window = await openWindow(fx);
+    const imported = await importTicket(window.id, source(fx, { subject: 'Unrelated subject', comments: [] }), { partnerId: fx.partner.id });
+    const [row] = await getTestDb().select({ ticketNumber: tickets.ticketNumber, internalNumber: tickets.internalNumber })
+      .from(tickets).where(eq(tickets.id, imported.ticketId));
+    expect(row!.internalNumber).toMatch(/^T-\d{4}-\d{4,}$/);
+    const search = (term: string, orgIds: string[]) => withDbAccessContext(fx.ownerContext(), () => db
+      .select({ id: tickets.id }).from(tickets)
+      .where(and(inArray(tickets.orgId, orgIds), ticketSearchCondition(term, orgIds))));
+    for (const term of [`#${row!.internalNumber}`, `  #${row!.internalNumber} `, row!.internalNumber!.toLowerCase(), `#${row!.ticketNumber}`]) {
+      expect(await search(term, [fx.orgA.id]), term).toEqual([{ id: imported.ticketId }]);
+    }
+    expect(await search(`#${row!.internalNumber}`, [fx.orgB.id])).toEqual([]);
   });
 
   runDb('the throughput bucket refuses past writes_per_hour, refunds the refused attempt, and writes nothing', async () => {

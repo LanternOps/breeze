@@ -55,10 +55,13 @@ import {
   assertAiRemoteToolsAllowed,
   checkAiRemoteToolsPolicy,
   REMOTE_TOOLS_DISABLED_BY_POLICY,
+  RemoteToolsDisabledByPolicyError,
+  type AiRemoteToolsDecision,
 } from './aiRemoteToolsPolicy';
 import type { AiOriginRef } from '@breeze/shared';
 import { isNetworkIsolationCommand, USE_NETWORK_ISOLATION_ROUTES } from './networkIsolation/bypass';
 import { hasDbAccessContext } from '../db';
+import { reportCommandResult } from './deviceCommandReports';
 import { dbAccessContextFromAuth, type AuthContext } from '../middleware/auth';
 
 /**
@@ -122,15 +125,21 @@ export async function aiExecuteCommand(
   options: Omit<ExecuteCommandOptions, 'aiOrigin'> = {},
 ): Promise<CommandResult> {
   const aiOrigin = requireAiOrigin(auth, toolName);
-  if (refuseRawNetworkIsolation(type, payload)) return { status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES };
-  const policy = await checkAiRemoteToolsPolicy(deviceId, type);
-  if (!policy.allowed) return { status: 'failed', error: policy.error };
-  if (!hasDbAccessContext()) {
-    return executeCommandWithCallerPrecheck(
-      deviceId, type, payload, dbAccessContextFromAuth(auth), { ...options, aiOrigin },
-    );
+  // Both refusals return before any command row exists (#12956 W02: a Wisp
+  // attempt's disposition reads `provenance`, never the error text). Every
+  // result is reported to an open device-command report scope (a Wisp
+  // release; deviceCommandReports.ts), so the handler need not.
+  if (refuseRawNetworkIsolation(type, payload)) {
+    return reportCommandResult({ status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES, provenance: 'refused_before_send' });
   }
-  return executeCommand(deviceId, type, payload, { ...options, aiOrigin });
+  const policy = await checkAiRemoteToolsPolicy(deviceId, type);
+  if (!policy.allowed) return reportCommandResult({ status: 'failed', error: policy.error, provenance: 'refused_before_send' });
+  if (!hasDbAccessContext()) {
+    return reportCommandResult(await executeCommandWithCallerPrecheck(
+      deviceId, type, payload, dbAccessContextFromAuth(auth), { ...options, aiOrigin },
+    ));
+  }
+  return reportCommandResult(await executeCommand(deviceId, type, payload, { ...options, aiOrigin }));
 }
 
 /** Context-free dispatch with a short, tenant-bound device precheck. */
@@ -143,10 +152,12 @@ export async function aiExecuteCommandWithSystemPrecheck(
   options: Omit<Parameters<typeof executeCommandWithSystemPrecheck>[3], 'aiOrigin'>,
 ): Promise<CommandResult> {
   const aiOrigin = requireAiOrigin(auth, toolName);
-  if (refuseRawNetworkIsolation(type, payload)) return { status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES };
+  if (refuseRawNetworkIsolation(type, payload)) {
+    return reportCommandResult({ status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES, provenance: 'refused_before_send' });
+  }
   const policy = await checkAiRemoteToolsPolicy(deviceId, type);
-  if (!policy.allowed) return { status: 'failed', error: policy.error };
-  return executeCommandWithSystemPrecheck(deviceId, type, payload, { ...options, aiOrigin });
+  if (!policy.allowed) return reportCommandResult({ status: 'failed', error: policy.error, provenance: 'refused_before_send' });
+  return reportCommandResult(await executeCommandWithSystemPrecheck(deviceId, type, payload, { ...options, aiOrigin }));
 }
 
 export async function aiQueueCommandForExecution(
@@ -177,12 +188,15 @@ export async function aiQueueCommand(
   type: CommandType | string,
   payload: CommandPayload = {},
   userId?: string,
-  options: Omit<Parameters<typeof queueCommand>[4] & object, 'aiOrigin'> = {},
+  // #13202: `bitlockerSuspend` is server-only (the restart decision sets it in
+  // prepareDeviceCommand), so this lane neither types nor forwards it.
+  options: Omit<Parameters<typeof queueCommand>[4] & object, 'aiOrigin' | 'bitlockerSuspend'> = {},
 ): Promise<QueuedCommand> {
   const aiOrigin = requireAiOrigin(auth, toolName);
   if (refuseRawNetworkIsolation(type, payload)) throw new RawNetworkIsolationCommandError(toolName);
   await assertAiRemoteToolsAllowed(deviceId, type);
-  return queueCommand(deviceId, type, payload, userId, { ...options, aiOrigin });
+  const { bitlockerSuspend: _serverOnly, ...forwarded } = options as typeof options & { bitlockerSuspend?: unknown };
+  return queueCommand(deviceId, type, payload, userId, { ...forwarded, aiOrigin });
 }
 
 /** `dispatchDeviceCommand`'s result, plus the remote-tools policy refusal. */
@@ -232,10 +246,27 @@ export async function aiInsertQueuedCommandInTransaction(
   origin: AiOriginRef,
   tx: CommandQueueTx,
   input: Omit<QueuedCommandInput, 'aiOrigin'>,
+  options: {
+    /**
+     * #12956 W03b (plan B6): a remote-tools decision the caller already
+     * resolved UNCACHED on this same transaction
+     * (`checkAiRemoteToolsPolicyUncached`). When given it is enforced in place
+     * of the cache-backed `assertAiRemoteToolsAllowed` lookup; a refusal still
+     * throws `RemoteToolsDisabledByPolicyError` before any insert. Every other
+     * caller passes nothing and keeps today's check.
+     */
+    remoteToolsDecision?: AiRemoteToolsDecision;
+  } = {},
 ): Promise<QueuedCommand> {
   // Joins the caller's transaction context (the lookup is a plain read); only
   // remote-tools command types reach the database at all.
   if (refuseRawNetworkIsolation(input.type, input.payload)) throw new RawNetworkIsolationCommandError(origin.kind);
-  await assertAiRemoteToolsAllowed(input.deviceId, input.type);
+  if (options.remoteToolsDecision) {
+    if (!options.remoteToolsDecision.allowed) {
+      throw new RemoteToolsDisabledByPolicyError(input.deviceId, input.type, options.remoteToolsDecision.reason);
+    }
+  } else {
+    await assertAiRemoteToolsAllowed(input.deviceId, input.type);
+  }
   return insertQueuedCommandInTransaction(tx, { ...input, aiOrigin: origin });
 }

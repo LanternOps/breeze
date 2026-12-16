@@ -167,3 +167,37 @@ describe('ManualAssetModal — edit + link control', () => {
     expect(screen.getByTestId('manual-asset-location')).toHaveValue('Closet B');
   });
 });
+
+// #13578: DevicesPage keeps this modal mounted while closed. The contacts read
+// must wait for the modal to open, or every Devices page load asks for the
+// org's contacts (a 403 for a caller without organizations:read).
+describe('ManualAssetModal — contacts load only when open', () => {
+  function element(isOpen: boolean) {
+    return (
+      <ManualAssetModal
+        isOpen={isOpen}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+        organizationId={ORG_ID}
+        orgs={ORGS}
+        sites={ONE_SITE}
+        existing={null}
+        linkableDevices={[]}
+      />
+    );
+  }
+  const contactCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/contacts'));
+
+  it('makes no contacts request while closed', async () => {
+    render(element(false));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(contactCalls()).toHaveLength(0);
+  });
+
+  it('loads the org contacts once it opens', async () => {
+    const { rerender } = render(element(false));
+    rerender(element(true));
+    await waitFor(() => expect(contactCalls()).toHaveLength(1));
+    expect(String(contactCalls()[0]![0])).toBe(`/orgs/organizations/${ORG_ID}/contacts?limit=200`);
+  });
+});

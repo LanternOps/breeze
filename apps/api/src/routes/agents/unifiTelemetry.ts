@@ -11,6 +11,7 @@ import {
   listCollectorsForDevice,
 } from '../../services/unifi/unifiCollectorService';
 import { enqueueUnifiTelemetry } from '../../jobs/unifiTelemetryWorker';
+import { unifiTelemetryPollShape } from '../../services/unifi/unifiTelemetrySchemas';
 import { redactOptionalSecretText } from '../../services/secretRedaction';
 import { captureException } from '../../services/sentry';
 import { adaptUnifiTopology, type UnifiTopologyReceipt } from '../../services/topology/unifiAdapter';
@@ -31,46 +32,8 @@ export const unifiTelemetryRoutes = new Hono();
 unifiTelemetryRoutes.use('/:id/unifi-collectors', requireAgentRole);
 unifiTelemetryRoutes.use('/:id/unifi-telemetry', requireAgentRole);
 
-const deviceDto = z.object({
-  // Non-empty: the telemetry upsert key is (collectorId, unifiDeviceId); an empty
-  // id would collapse multiple devices to one row, last-write-wins.
-  unifiDeviceId: z.string().min(1),
-  unifiSiteId: z.string().nullable().optional(),
-  mac: z.string().nullable().optional(),
-  name: z.string().nullable().optional(),
-  uptimeSeconds: z.number().nullable().optional(),
-  cpuPct: z.number().nullable().optional(),
-  memPct: z.number().nullable().optional(),
-  txBytes: z.number().nullable().optional(),
-  rxBytes: z.number().nullable().optional(),
-  numClients: z.number().nullable().optional(),
-  poePorts: z.unknown().optional(),
-  raw: z.unknown(),
-});
-const clientDto = z.object({
-  mac: z.string(),
-  unifiSiteId: z.string().nullable().optional(),
-  hostname: z.string().nullable().optional(),
-  ip: z.string().nullable().optional(),
-  connectedDeviceId: z.string().nullable().optional(),
-  uplinkPortIdx: z.number().nullable().optional(),
-  isWired: z.boolean().nullable().optional(),
-  ssid: z.string().nullable().optional(),
-  vlan: z.number().nullable().optional(),
-  signalDbm: z.number().nullable().optional(),
-  txBytes: z.number().nullable().optional(),
-  rxBytes: z.number().nullable().optional(),
-  uptimeSeconds: z.number().nullable().optional(),
-  raw: z.unknown(),
-});
 const telemetrySchema = z.object({
-  collectorId: z.string().min(1),
-  polledAt: z.string(),
-  firmwareOk: z.boolean(),
-  devices: z.array(deviceDto),
-  clients: z.array(clientDto),
-  sites: z.array(z.object({ id: z.string().min(1), name: z.string().nullable().optional() })).optional(),
-  error: z.string().optional(),
+  ...unifiTelemetryPollShape,
   // Optional typed companion (M2 Task 5). Validated separately with the shared
   // unifiTopologyV1 wire schema (size-bounded) so a malformed companion is
   // rejected in its own receipt and never costs the legacy telemetry.
@@ -184,10 +147,17 @@ unifiTelemetryRoutes.post('/:id/unifi-telemetry', zValidator('json', telemetrySc
   // unifi_collectors.lastPollError and rendered in the collectors UI — a
   // controller HTTP error can embed the controller API key / bearer token, so
   // redact at this trust boundary before it is enqueued.
+  //
+  // #7271: per-port PoE comes from the device-detail endpoint, which the agent
+  // reads only alongside a topology companion and in a window that rotates
+  // across polls. Derived here from the companion's presence (the schema strips
+  // any client-sent value) so the worker keeps a device's stored PoE when this
+  // poll did not visit it.
   await enqueueUnifiTelemetry({
     ...payload,
     error: redactOptionalSecretText(payload.error),
     deviceId: agent.deviceId,
+    poeDetailWindow: topologyV1 !== undefined || topologyV2 !== undefined,
   });
   return c.json({ accepted: true, ...(topology ? { topology } : {}) }, 202);
 });

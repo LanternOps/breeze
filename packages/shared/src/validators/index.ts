@@ -22,11 +22,14 @@ import { canonicalizeTimezone, isValidIanaTimezone, UTC_TIMEZONE } from '../util
 
 // #5289 — moved to a leaf module to break a barrel cycle; see that file's header.
 export * from './automationActions';
+export * from './automationTriggers';
+export * from './listPreferences';
 
 export * from './reliability';
 export * from './businessEmail';
 export * from './sendingDomains';
 export * from './remoteAccessLauncherScheme';
+export * from './helperPolicySettings';
 export * from './httpUrl';
 export * from './securityLimits';
 export * from './currency';
@@ -191,7 +194,7 @@ export const updateDeviceSchema = z.object({
 });
 
 export const createDeviceGroupSchema = z.object({
-  name: z.string().min(1).max(255),
+  name: z.string().trim().min(1, 'Group name is required').max(255),
   siteId: z.string().guid().optional(),
   type: z.enum(['static', 'dynamic']),
   rules: z.record(z.string(), z.unknown()).optional(),
@@ -489,6 +492,7 @@ export const vpnPresenceIngestSchema = z
 // ============================================
 
 export * from './filters';
+export * from './filterBounds';
 
 // ============================================
 // Audit Validators
@@ -549,8 +553,16 @@ export type CopyConfigPolicyInput = z.infer<typeof copyConfigPolicySchema>;
  * - org_only_feature: the feature cannot be set on an MSP-managed policy.
  * - linked_item_unavailable: it uses an item the new owner cannot link.
  * - settings_not_valid: its stored settings no longer pass today's checks.
+ * - protected_values_withheld: an organization copying an MSP-managed policy
+ *   does not see the MSP's command text, script parameters, request details
+ *   or delivery ids, so a feature that holds any of them is not copied.
  */
-export const CONFIG_POLICY_COPY_DROP_REASONS = ['org_only_feature', 'linked_item_unavailable', 'settings_not_valid'] as const;
+export const CONFIG_POLICY_COPY_DROP_REASONS = [
+  'org_only_feature',
+  'linked_item_unavailable',
+  'settings_not_valid',
+  'protected_values_withheld',
+] as const;
 export type ConfigPolicyCopyDropReason = (typeof CONFIG_POLICY_COPY_DROP_REASONS)[number];
 
 /**
@@ -956,6 +968,11 @@ export const patchInlineSettingsSchema = z.object({
   rebootPromptTitle: rebootPromptTextSchemas.title,
   rebootPromptBody: rebootPromptTextSchemas.body,
   rebootPromptButton: rebootPromptTextSchemas.button,
+  // #12321: suspend BitLocker on the system drive just before every restart
+  // Breeze sends to a Windows PC with a startup PIN or startup key, for up to
+  // two restarts. Off by default. Turning it on is gated like vendor updates
+  // (devices.execute + MFA; refused for AI tools).
+  rebootSuspendBitLocker: z.boolean().default(false),
   // #1872: enforce Breeze as the sole patch source on Windows endpoints. When
   // true the agent suppresses the native Windows Update automatic-install
   // channel (NoAutoUpdate=1); Breeze's own WUA-driven installs are unaffected.
@@ -1191,6 +1208,7 @@ export * from './fleetDesignApply';
 export * from './aiPatchPlan';
 export * from './remediationResearch';
 export * from './ticketTriage';
+export * from './ticketWork';
 export * from './aiAgentImpact';
 export * from './aiAgentImpactMeasured';
 
@@ -1220,11 +1238,13 @@ export * from './ticketConfig';
 export * from './retiredLabourPricing';
 export * from './retiredAiModelFields';
 export * from './partnerTicketingSettings';
+export * from './aiReplyDisclosure';
 export * from './ticketApproval';
 export * from './siteLocation';
 export * from './auditRetention';
 export * from './ticketPushPreferences';
 export * from './clientAiDlp';
+export * from './boundedRegex';
 export * from './quickSupport';
 
 // ============================================
@@ -1235,6 +1255,11 @@ export {
   backupExcludePatternsSchema,
   fileTargetsSchema,
   hypervTargetsSchema,
+  HYPERV_BACKUP_METHODS,
+  type HypervBackupMethod,
+  hypervStagingDirSchema,
+  isValidHypervStagingDir,
+  HYPERV_STAGING_DIR_MAX_LENGTH,
   mssqlTargetsSchema,
   systemImageTargetsSchema,
   backupModeSchema,
@@ -1255,6 +1280,24 @@ export {
   type CreateBackupProfileInput,
   type UpdateBackupProfileInput,
 } from './backupTargets';
+export {
+  HYPERV_BACKUP_KINDS,
+  HYPERV_CHECKPOINT_SCHEMA_VERSION,
+  HYPERV_CHECKPOINT_FILE_ROLES,
+  isHypervBackupKind,
+  hypervCheckpointManifestSchema,
+  hypervCheckpointDiskSchema,
+  hypervCheckpointAttachmentSchema,
+  hypervCheckpointFileSchema,
+  hypervCheckpointGraphErrors,
+  hypervDiskFileNameProblem,
+  type HypervBackupKind,
+  type HypervCheckpointFileRole,
+  type HypervCheckpointManifest,
+  type HypervCheckpointDisk,
+  type HypervCheckpointAttachment,
+  type HypervCheckpointFile,
+} from './hypervCheckpointManifest';
 export * from './backupDestinationPrefix';
 export {
   deliverableCadenceSchema,
@@ -1593,3 +1636,4 @@ export * from './oemObserve';
 export * from './hpWarrantyObserve';
 export * from './unitLength';
 export * from './migrationWindows';
+export * from './deviceList';

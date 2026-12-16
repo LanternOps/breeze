@@ -154,19 +154,23 @@ export function mountInviteLandingRoutes(app: Hono): void {
     // Best-effort invite-click tracking. A short code may exist without a
     // matching deployment_invites row (e.g. legacy admin-created links
     // that happen to be reached through `/i/`), so a no-op update is fine.
-    try {
-      // Wrap in system DB context — /i/:shortCode is unauthenticated and
-      // has no request-scoped tenant context, so RLS on deployment_invites
-      // would otherwise match zero rows and silently drop the update.
-      await withSystemDbAccessContext(async () => {
-        await db
-          .update(deploymentInvites)
-          .set({ status: 'clicked', clickedAt: new Date() })
-          .where(eq(deploymentInvites.enrollmentKeyId, peeked.id));
-      });
-    } catch (err) {
-      // Don't fail the landing page over an audit-side update.
-      console.error('[invite-landing] Failed to mark invite clicked:', err instanceof Error ? err.message : err);
+    // A HEAD is a link scanner or prefetch, not the recipient, so it does
+    // not count as a click (#13820); Hono runs this handler for HEAD.
+    if (c.req.method !== 'HEAD') {
+      try {
+        // Wrap in system DB context — /i/:shortCode is unauthenticated and
+        // has no request-scoped tenant context, so RLS on deployment_invites
+        // would otherwise match zero rows and silently drop the update.
+        await withSystemDbAccessContext(async () => {
+          await db
+            .update(deploymentInvites)
+            .set({ status: 'clicked', clickedAt: new Date() })
+            .where(eq(deploymentInvites.enrollmentKeyId, peeked.id));
+        });
+      } catch (err) {
+        // Don't fail the landing page over an audit-side update.
+        console.error('[invite-landing] Failed to mark invite clicked:', err instanceof Error ? err.message : err);
+      }
     }
 
     const detected = detectOs(c.req.header('user-agent'));
@@ -207,6 +211,16 @@ export function mountInviteLandingRoutes(app: Hono): void {
           + 'Contact your administrator for manual install instructions.',
         501,
       );
+    }
+
+    // A HEAD never redeems the code, spends its signing budget or builds an
+    // installer (#13820): Hono runs this handler for HEAD, and a link
+    // scanner's probe would otherwise take the recipient's use.
+    if (c.req.method === 'HEAD') {
+      c.header('Content-Type', 'application/zip');
+      c.header('Content-Disposition', 'attachment');
+      c.header('Cache-Control', 'no-store');
+      return c.body(null, 200);
     }
 
     const signSpendDenied = await checkInstallerSignSpend(c, shortCode);

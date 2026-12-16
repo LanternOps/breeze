@@ -2,10 +2,11 @@ import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { bodyLimit } from 'hono/body-limit';
 import { bodyLimitOnError } from '../../middleware/bodyLimitGate';
-import { db } from '../../db';
-import { deviceProcessSamples } from '../../db/schema';
+import { withDbAccessContext } from '../../db';
 import { type AgentAuthContext } from '../../middleware/agentAuth';
+import { agentOrgDbContext } from '../../middleware/agentOrgDbContext';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
+import { recordMetricRowsWritten, recordProcessSample } from '../../services/metricsStore';
 import { processSampleSchema } from './schemas';
 
 const PROCESS_SAMPLE_MAX_BODY_BYTES = 256 * 1024;
@@ -41,13 +42,17 @@ processSampleRoutes.post(
       return c.json({ error: 'Forbidden' }, 403);
     }
 
-    await db.insert(deviceProcessSamples).values({
-      deviceId: agent.deviceId,
-      orgId: agent.orgId,
-      timestamp: new Date(),                       // server receive time
-      agentTimestamp: new Date(data.timestamp),    // agent-reported, forensic
-      topProcesses: data.processes
-    });
+    // Self-managed (#13612): one short org-scoped context around the insert
+    // only; agentAuthMiddleware opens no request-long one for this route.
+    const written = await withDbAccessContext(agentOrgDbContext(agent), () =>
+      recordProcessSample({
+        deviceId: agent.deviceId,
+        orgId: agent.orgId,
+        timestamp: new Date(),                       // server receive time
+        agentTimestamp: new Date(data.timestamp),    // agent-reported, forensic
+        topProcesses: data.processes
+      }));
+    recordMetricRowsWritten(written.table, written.rows);
 
     return c.json({ success: true }, 201);
   }

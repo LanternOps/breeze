@@ -1,13 +1,19 @@
-import { flowDocumentV1Schema, type FlowDocumentV1 } from '../../validators/flows';
+import { flowDocumentSchema, flowDocumentV1Schema, type FlowDocument, type FlowDocumentV1 } from '../../validators/flows';
 
 /**
- * A stored document that fails the schema is not a document; the form and the
+ * A stored v1 document that fails the schema is not a document; the form and the
  * recognizer treat it as absent. `safeParse` also fills step defaults
  * (`approval`, `onFailure`, `timeoutSec`, `forEach.as`, ...), so two documents
  * that differ only in omitted defaults normalize to the same value.
  */
 export function normalizeFlowDocument(doc: unknown): FlowDocumentV1 | null {
   const parsed = flowDocumentV1Schema.safeParse(doc);
+  return parsed.success ? parsed.data : null;
+}
+
+/** `normalizeFlowDocument` for either document version. */
+function normalizeAnyFlowDocument(doc: unknown): FlowDocument | null {
+  const parsed = flowDocumentSchema.safeParse(doc);
   return parsed.success ? parsed.data : null;
 }
 
@@ -38,7 +44,7 @@ export function structurallyEqual(a: unknown, b: unknown): boolean {
 
 /** Both sides normalized with the document schema, then structurally compared. False when either is not a valid document. */
 export function sameFlowDocument(a: unknown, b: unknown): boolean {
-  const na = normalizeFlowDocument(a);
-  const nb = normalizeFlowDocument(b);
+  const na = normalizeAnyFlowDocument(a);
+  const nb = normalizeAnyFlowDocument(b);
   return na !== null && nb !== null && structurallyEqual(na, nb);
 }

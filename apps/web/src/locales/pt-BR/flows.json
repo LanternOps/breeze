@@ -552,7 +552,7 @@
       },
       "partner_wide_group_target": {
         "title": "Job de todas as organizações aponta para grupos",
-        "line": "Grupos de dispositivos pertencem a uma organização, então um job de todas as organizações não pode usá-los como destino."
+        "line": "Fluxos de todas as organizações ainda não podem ter grupos de dispositivos como alvo, então este job não pode se tornar um fluxo."
       },
       "run_as_elevated": {
         "title": "Executa com privilégios elevados",
@@ -601,6 +601,10 @@
       "approval_each_run": {
         "title": "Aprovação em toda execução por webhook",
         "line": "A pré-aprovação nunca vale para execuções por webhook, então cada execução espera uma pessoa."
+      },
+      "approval_not_preapprovable": {
+        "title": "Aprovação em toda execução",
+        "line": "Uma etapa deste trabalho não pode ser pré-aprovada, então cada execução espera uma pessoa."
       },
       "command_becomes_script": {
         "title": "O comando vira um script",

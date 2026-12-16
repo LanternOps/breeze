@@ -22,6 +22,7 @@ import {
   requestTarget,
   requestToRuleDraft,
 } from './types';
+import RemediationApprovalSummary from './RemediationApprovalSummary';
 import {
   EmptyState,
   ErrorAlert,
@@ -43,6 +44,7 @@ import {
   rowClass,
 } from './ui';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { DeviceCell } from '../shared/list';
 
 const STATUS_OPTIONS: Array<ElevationStatus | ''> = [
   '',
@@ -303,7 +305,9 @@ export default function PamRequestsTab({ liveTick }: { liveTick: number }) {
                     <td className={`${tdClass} whitespace-nowrap tabular-nums text-muted-foreground`}>
                       {formatDateTime(r.requestedAt)}
                     </td>
-                    <td className={`${tdClass} font-medium`}>{r.deviceHostname ?? r.deviceId}</td>
+                    <td className={`${tdClass} font-medium`}>
+                    <DeviceCell device={{ id: r.deviceId, name: r.deviceHostname ?? r.deviceId }} showOrg={false} />
+                  </td>
                     <td className={tdClass}>{r.subjectUsername}</td>
                     <td className={`${tdClass} max-w-[260px]`}>
                       <div className="flex items-center gap-1.5">
@@ -325,6 +329,13 @@ export default function PamRequestsTab({ liveTick }: { liveTick: number }) {
                         <div className="mt-0.5 truncate text-xs text-muted-foreground" title={r.reason}>
                           {r.reason}
                         </div>
+                      )}
+                      {r.remediationApproval && (
+                        <RemediationApprovalSummary
+                          record={r.remediationApproval}
+                          matchesCurrent={r.remediationApprovalMatchesCurrent ?? null}
+                          compact
+                        />
                       )}
                       {r.targetExecutableSigner && (
                         <div className="mt-0.5 truncate text-xs text-muted-foreground">

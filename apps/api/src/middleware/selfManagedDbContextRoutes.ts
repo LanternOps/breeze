@@ -63,6 +63,12 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   { method: 'POST', pattern: /^\/api\/v1\/google\/connection\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/unifi\/(?:connect|test)\/?$/ },
   { method: 'GET', pattern: /^\/api\/v1\/unifi\/hosts\/?$/ },
+  // UniFi key add and replace validate the key against UniFi first; the key
+  // test reads with it (#11808 W3). Rename, enable and delete need no call
+  // but share the PATCH path, so they open their own short context too.
+  { method: 'POST', pattern: /^\/api\/v1\/unifi\/keys\/?$/ },
+  { method: 'PATCH', pattern: /^\/api\/v1\/unifi\/keys\/[0-9a-f-]{36}\/?$/i },
+  { method: 'POST', pattern: /^\/api\/v1\/unifi\/keys\/[0-9a-f-]{36}\/test\/?$/i },
   { method: 'POST', pattern: /^\/api\/v1\/pax8\/integration\/test\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/integrations\/monitoring\/test\/?$/ },
   // Catalog image import downloads a caller-supplied URL between a short
@@ -334,6 +340,16 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // transactions each open their own system context.
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/switch\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/[^/]+\/expire-devices\/?$/ },
+  // Deploy keys (#8318 wave D-1). Mint and rotate create the holding org in
+  // its own system context and then run one system transaction (holding-area
+  // lock, step-up consumption); revoke commits the revocation and then runs
+  // the per-device expiry transactions; the list is a partner-scoped system
+  // read. Under the ambient request transaction each would pin a second
+  // pooled connection while the request's sat idle (#1105).
+  { method: 'GET', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/[^/]+\/rotate\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/[^/]+\/revoke\/?$/ },
   // Reinstall reattach (#8318 wave 2-2). The request reads Redis (target
   // liveness) before any lock, then runs one system transaction that holds the
   // holding-area lock and both device rows while it consumes the step-up grant
@@ -700,6 +716,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // writes the job row(s) in a short withAuthDbAccessContext block and
   // enqueues each one strictly after that block commits.
   { method: 'POST', pattern: /^\/api\/v1\/configuration-policies\/[^/]+\/patch-job\/?$/ },
+  // Bulk patch install (#13852 W6a2): the same shape for the patch jobs it
+  // writes, one per organization, each enqueued strictly after the block that
+  // wrote it commits.
+  { method: 'POST', pattern: /^\/api\/v1\/patches\/install\/?$/ },
   // #6593 — Gmail inbound connect. createGmailConnection reads the org + Google
   // Workspace credential in short withSystemDbAccessContext blocks, then makes a
   // domain-wide-delegation probe to Google (Gmail history + OpenID identity, a
@@ -730,6 +750,14 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   { method: 'POST', pattern: /^\/api\/v1\/ai\/script-builder\/sessions\/[^/]+\/messages\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/client-ai\/sessions\/[^/]+\/messages\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/helper\/chat\/sessions\/[^/]+\/messages\/?$/ },
+  // Assist thread and console presence release their scoped connection before contacting Redis.
+  { method: 'GET', pattern: /^\/api\/v1\/helper\/requests\/[0-9a-f-]{36}\/?$/i },
+  { method: 'HEAD', pattern: /^\/api\/v1\/helper\/requests\/[0-9a-f-]{36}\/?$/i },
+  { method: 'PUT', pattern: /^\/api\/v1\/tickets\/[0-9a-f-]{36}\/assist-presence\/?$/i },
+  { method: 'DELETE', pattern: /^\/api\/v1\/tickets\/[0-9a-f-]{36}\/assist-presence\/?$/i },
+  // Assist mutations finish their credential-scoped read before opening the writing transaction.
+  { method: 'POST', pattern: /^\/api\/v1\/helper\/requests(?:\/[^/]+\/(?:read|replies|attachments))?\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/helper\/requests\/[^/]+\/attachments\/[^/]+\/?$/ },
   // #10190 W04: the helper config names the caller-verify logo by the sha the
   // heartbeat's promptIdentity block carries, through the heartbeat's own
   // resolver. On a device-cache miss that resolver opens a short system read
@@ -756,6 +784,20 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // which opens its own short context; the handler itself is read-only and
   // touches no table, so it needs no ambient request transaction.
   { method: 'GET', pattern: /^\/api\/v1\/backup\/bmr\/boot-media\/?$/ },
+  // Wisp autonomy ladder W03b (#12956): the trust report and the canary report
+  // each read in ONE repeatable-read, READ ONLY transaction they open
+  // themselves in the reader's own access context (the grant check, the
+  // counts, the promotion and the graduation from one snapshot; the few reads
+  // that need system visibility are raised on that same transaction, see
+  // `withSystemReadInReadOnlyTransaction`). Under the ambient request
+  // transaction that would hold a second pooled connection (#1105 / #2417).
+  // The handlers check org access and the site rule from the auth context
+  // before the report opens. HEAD runs the GET handler (Hono), so it opts out
+  // too. `/suspensions` and `/acknowledge` keep the ambient tx.
+  { method: 'GET', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/?$/ },
+  { method: 'HEAD', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/canary\/?$/ },
+  { method: 'HEAD', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/canary\/?$/ },
 ];
 
 /**

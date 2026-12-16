@@ -9,12 +9,34 @@ vi.mock('../db', () => ({
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
 }));
+const { managedOrgRefusal } = vi.hoisted(() => ({
+  managedOrgRefusal: vi.fn(async (_orgId: string): Promise<{ error: string; code: string } | null> => null),
+}));
+vi.mock('./unassignedPool/protectedOrg', () => ({ managedOrgRefusal }));
 vi.mock('./auditEvents', () => ({
   writeAuditEvent: vi.fn(),
   requestLikeFromSnapshot: vi.fn(() => ({})),
 }));
+// One ordered log of the revocation's transaction boundaries and the status
+// write, so a test can say whether the status is written before or after the
+// revocation commits.
+const txLog = vi.hoisted(() => [] as string[]);
 vi.mock('./tenantLifecycle', () => ({
-  revokeOrganizationTenantAccess: vi.fn(async () => undefined),
+  revokeOrganizationTenantAccess: vi.fn(async () => {
+    txLog.push('revocation begins');
+    txLog.push('revocation commits');
+    return undefined;
+  }),
+  // The status write runs inside the revocation's transaction: the double runs
+  // the callback it is handed between the two boundaries.
+  revokeOrganizationTenantAccessAroundStatusChange: vi.fn(
+    async (_orgId: string, applyStatusChange: () => Promise<unknown>) => {
+      txLog.push('revocation begins');
+      const statusChange = await applyStatusChange();
+      txLog.push('revocation commits');
+      return { statusChange, revocation: statusChange === undefined ? null : {} };
+    }
+  ),
   restoreOrganizationTenantAccess: vi.fn(async () => undefined),
 }));
 vi.mock('./tenantOffboarding', () => ({
@@ -22,10 +44,11 @@ vi.mock('./tenantOffboarding', () => ({
   // double here must actually run the callback it is handed (a stub returning
   // a canned result would make every update_org status test see no org row).
   abortOrganizationOffboardingAroundStatusChange: vi.fn(
-    async (_orgId: string, applyStatusChange: () => Promise<unknown>) => ({
-      statusChange: await applyStatusChange(),
-      abort: { aborted: false, uninstallsCancelled: 0 },
-    })
+    async (_orgId: string, applyStatusChange: () => Promise<unknown>) => {
+      const statusChange = await applyStatusChange();
+      txLog.push('status write');
+      return { statusChange, abort: { aborted: false, uninstallsCancelled: 0 } };
+    }
   ),
 }));
 // add_contact delegates to the shared contact CRUD service (#3258) rather than
@@ -39,18 +62,24 @@ vi.mock('./contacts/crud', async (orig) => {
   const actual = await orig<typeof import('./contacts/crud')>();
   return { ...actual, createContact: vi.fn() };
 });
+// The caller's live permission set, for the scheduled-report recipient rule.
+const CALLER_PERMS = vi.hoisted(() => ({ permissions: [{ resource: 'reports', action: 'export' }] }));
+vi.mock('./aiToolCallerPermissions', () => ({ aiCallerPermissions: vi.fn(async () => CALLER_PERMS) }));
 
 import { and, eq, ilike, inArray, isNull, ne } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { organizations, sites } from '../db/schema';
 import { writeAuditEvent } from './auditEvents';
 import {
   revokeOrganizationTenantAccess,
+  revokeOrganizationTenantAccessAroundStatusChange,
   restoreOrganizationTenantAccess,
 } from './tenantLifecycle';
 import { abortOrganizationOffboardingAroundStatusChange } from './tenantOffboarding';
 import { registerOrgTools, slugifyOrgName, generateUniqueOrgSlug } from './aiToolsOrgs';
 import { createContact, ContactValidationError } from './contacts/crud';
+import { ContactReceivesScheduledReportsError } from './contacts/reportRecipientAddress';
 import type { AiTool } from './aiTools';
 import type { AuthContext } from '../middleware/auth';
 import { validateToolInput } from './aiToolSchemas';
@@ -164,7 +193,9 @@ function getTools(): { list: AiTool; manage: AiTool } {
 }
 
 beforeEach(() => {
+  managedOrgRefusal.mockReset().mockResolvedValue(null);
   vi.clearAllMocks();
+  txLog.length = 0;
   selectQueue.length = 0;
   insertQueue.length = 0;
   updateQueue.length = 0;
@@ -519,10 +550,41 @@ describe('manage_organizations update_org', () => {
     expect(restoreOrganizationTenantAccess).not.toHaveBeenCalled();
   });
 
+  it('a suspension writes the status inside the revocation transaction, before it commits', async () => {
+    updateQueue.push([{ id: ORG_1, name: 'Acme', slug: 'acme', status: 'suspended' }]);
+    const out = JSON.parse(
+      await getTools().manage.handler({ action: 'update_org', orgId: ORG_1, status: 'suspended' }, partnerAuth())
+    );
+    expect(out.organization.status).toBe('suspended');
+    // A revocation that committed before the status write could leave an
+    // active org with its credentials cut, or interleave with a concurrent
+    // reactivation and leave a suspended org with live agents.
+    expect(txLog).toEqual(['revocation begins', 'status write', 'revocation commits']);
+  });
+
+  it('scopes a suspension status write to the partner caller\'s own accessible orgs', async () => {
+    // canAccessOrg says yes, but the caller's accessible set does not hold the
+    // org: the status write runs in the revocation's system transaction, so its
+    // WHERE must carry the caller's scope itself.
+    updateQueue.push([]);
+    const out = JSON.parse(
+      await getTools().manage.handler(
+        { action: 'update_org', orgId: ORG_1, status: 'suspended' },
+        partnerAuth({ accessibleOrgIds: [ORG_2], canAccessOrg: () => true })
+      )
+    );
+    expect(out.error).toMatch(/not found or access denied/i);
+    const statusWhere = new PgDialect().sqlToQuery(whereSpy.mock.calls.at(-1)![0]);
+    expect(statusWhere.sql).toMatch(/"organizations"\."partner_id" = /);
+    expect(statusWhere.params).toContain(PARTNER_ID);
+    expect(statusWhere.params).toContain(ORG_2);
+  });
+
   it('suspending an org severs tenant access; reactivating restores it', async () => {
     updateQueue.push([{ id: ORG_1, name: 'Acme', slug: 'acme', status: 'suspended' }]);
     await getTools().manage.handler({ action: 'update_org', orgId: ORG_1, status: 'suspended' }, partnerAuth());
-    expect(revokeOrganizationTenantAccess).toHaveBeenCalledWith(ORG_1);
+    expect(revokeOrganizationTenantAccessAroundStatusChange).toHaveBeenCalledWith(ORG_1, expect.any(Function));
+    expect(revokeOrganizationTenantAccess).not.toHaveBeenCalled();
     // #3996 — this tool is a second writer of org status, so it carries the
     // same ordering contract as the PATCH route: the status write goes THROUGH
     // the abort (which locks the drain's uninstalls first and cancels them in
@@ -556,6 +618,40 @@ describe('manage_organizations update_org', () => {
       await getTools().manage.handler({ action: 'update_org', orgId: ORG_1, name: 'Ghost' }, partnerAuth())
     );
     expect(out.error).toMatch(/not found or access denied/i);
+  });
+});
+
+// ── manage_organizations: Breeze-managed orgs ────────────────────────────────
+
+describe('manage_organizations on a Breeze-managed org (Quick Support / holding area)', () => {
+  const QS_REFUSAL = {
+    error: 'The Quick Support organization is managed by Breeze and cannot be changed here',
+    code: 'ORG_PROTECTED',
+  };
+
+  it.each([
+    [{ name: 'Renamed' }],
+    [{ status: 'suspended' }],
+  ])('update_org %o is refused with ORG_PROTECTED and writes nothing', async (patch) => {
+    managedOrgRefusal.mockResolvedValue(QS_REFUSAL);
+    const out = JSON.parse(
+      await getTools().manage.handler({ action: 'update_org', orgId: ORG_1, ...patch }, partnerAuth())
+    );
+    expect(out.code).toBe('ORG_PROTECTED');
+    expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_1);
+    expect(mockDb.update).not.toHaveBeenCalled();
+    expect(revokeOrganizationTenantAccess).not.toHaveBeenCalled();
+    expect(revokeOrganizationTenantAccessAroundStatusChange).not.toHaveBeenCalled();
+  });
+
+  it('create_site is refused with ORG_PROTECTED and inserts nothing', async () => {
+    managedOrgRefusal.mockResolvedValue(QS_REFUSAL);
+    const out = JSON.parse(
+      await getTools().manage.handler({ action: 'create_site', orgId: ORG_2, name: 'Extra' }, partnerAuth())
+    );
+    expect(out.code).toBe('ORG_PROTECTED');
+    expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_2);
+    expect(mockDb.insert).not.toHaveBeenCalled();
   });
 });
 
@@ -708,9 +804,14 @@ describe('manage_organizations add_contact', () => {
       db,
       {
         orgId: ORG_1, siteId: undefined, name: 'Pat Lee', email: 'pat@customer.example',
-        phone: undefined, mobile: undefined, title: 'Office Manager', roles: ['billing'], isPrimary: false,
+        phone: undefined, mobile: undefined, title: 'Office Manager', roles: ['billing'], isPrimary: false, createdVia: 'ai',
       },
-      { userId: PARTNER_USER_ID, destinationSource: 'ai_tool' }
+      {
+        userId: PARTNER_USER_ID,
+        destinationSource: 'ai_tool',
+        // The AI caller's own live authority judges a contact a report series would name.
+        reportRecipientAuthority: { auth: expect.objectContaining({ user: expect.objectContaining({ id: PARTNER_USER_ID }) }), permissions: CALLER_PERMS },
+      }
     );
     // Reaches the customer PII write through createContact, never a bare insert.
     expect(mockDb.insert).not.toHaveBeenCalled();
@@ -725,6 +826,31 @@ describe('manage_organizations add_contact', () => {
       resourceId: CONTACT_ID, resourceName: 'Pat Lee',
       details: { isPrimary: false, roles: ['billing'] },
     });
+  });
+
+  it('answers a scheduled-report refusal as a structured tool error', async () => {
+    mockCreateContact.mockRejectedValueOnce(new ContactReceivesScheduledReportsError('adds_recipient'));
+
+    const out = JSON.parse(
+      await getTools().manage.handler(
+        { action: 'add_contact', orgId: ORG_1, name: 'Pat Lee', email: 'pat@customer.example', isPrimary: true },
+        partnerAuth()
+      )
+    );
+    expect(out.code).toBe('contact_receives_scheduled_reports');
+    expect(writeAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it('refuses to add a contact to the partner\'s Quick Support org', async () => {
+    managedOrgRefusal.mockResolvedValueOnce({ error: 'The Quick Support organization is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' });
+
+    const out = JSON.parse(
+      await getTools().manage.handler({ action: 'add_contact', orgId: ORG_1, name: 'Pat Lee' }, partnerAuth())
+    );
+
+    expect(out.code).toBe('ORG_PROTECTED');
+    expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_1);
+    expect(mockCreateContact).not.toHaveBeenCalled();
   });
 
   it('passes optional site/contact fields through untouched, including isPrimary', async () => {
@@ -744,9 +870,9 @@ describe('manage_organizations add_contact', () => {
       db,
       {
         orgId: ORG_1, siteId: SITE_1, name: 'Site Contact', email: undefined,
-        phone: '555-0100', mobile: '555-0199', title: 'Manager', roles: ['site'], isPrimary: true,
+        phone: '555-0100', mobile: '555-0199', title: 'Manager', roles: ['site'], isPrimary: true, createdVia: 'ai',
       },
-      { userId: PARTNER_USER_ID, destinationSource: 'ai_tool' }
+      { userId: PARTNER_USER_ID, destinationSource: 'ai_tool', reportRecipientAuthority: { auth: expect.anything(), permissions: CALLER_PERMS } }
     );
   });
 
@@ -815,7 +941,7 @@ describe('manage_organizations add_contact', () => {
     );
     expect(ok.contact.orgId).toBe(ORG_1);
     expect(mockCreateContact).toHaveBeenCalledWith(
-      db, expect.objectContaining({ orgId: ORG_1 }), { userId: ORG_USER_ID, destinationSource: 'ai_tool' }
+      db, expect.objectContaining({ orgId: ORG_1 }), expect.objectContaining({ userId: ORG_USER_ID, destinationSource: 'ai_tool' })
     );
 
     const denied = JSON.parse(
@@ -872,7 +998,7 @@ describe('manage_organizations add_contact', () => {
     expect(mockCreateContact).toHaveBeenCalledWith(
       db,
       expect.objectContaining({ orgId: ORG_1, name: undefined, email: 'nameless@customer.example' }),
-      { userId: PARTNER_USER_ID, destinationSource: 'ai_tool' }
+      expect.objectContaining({ userId: PARTNER_USER_ID, destinationSource: 'ai_tool' })
     );
   });
 
@@ -904,6 +1030,32 @@ describe('manage_organizations add_contact', () => {
     );
     expect(out.code).toBe('invalid-role');
     expect(out.error).toMatch(/unknown contact role/i);
+    expect(writeAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it('hands the caller and their live permissions to the recipient rule for a primary or role-holding contact', async () => {
+    mockCreateContact.mockResolvedValueOnce(contactRow());
+    const auth = partnerAuth();
+    await getTools().manage.handler(
+      { action: 'add_contact', orgId: ORG_1, name: 'Pat', email: 'pat@customer.example', isPrimary: true },
+      auth
+    );
+    const actor = mockCreateContact.mock.calls[0]![2] as { reportRecipientAuthority?: { auth: unknown; permissions: unknown } };
+    expect(actor.reportRecipientAuthority?.auth).toBe(auth);
+    expect(actor.reportRecipientAuthority?.permissions).toBe(CALLER_PERMS);
+  });
+
+  it('surfaces a scheduled-report recipient refusal as a structured tool error', async () => {
+    const { ContactReceivesScheduledReportsError } = await import('./contacts/reportRecipientAddress');
+    mockCreateContact.mockRejectedValueOnce(new ContactReceivesScheduledReportsError('adds_recipient'));
+    const out = JSON.parse(
+      await getTools().manage.handler(
+        { action: 'add_contact', orgId: ORG_1, name: 'Pat', email: 'pat@customer.example', isPrimary: true },
+        partnerAuth()
+      )
+    );
+    expect(out.code).toBe('contact_receives_scheduled_reports');
+    expect(out.error).toMatch(/recipient of a scheduled report/i);
     expect(writeAuditEvent).not.toHaveBeenCalled();
   });
 

@@ -12,6 +12,7 @@ import { ANONYMOUS_ACTOR_ID, requestLikeFromSnapshot, writeAuditEvent } from './
 import { captureException } from './sentry';
 import {
   disconnectLiveAgentSocketsForOrgIds,
+  liftSupersededTenantSuspensionsForDrain,
   prepareAgentDrainForOrgIds,
   revokeOrganizationTenantAccess,
   revokePartnerTenantAccess,
@@ -30,6 +31,7 @@ import { UNINSTALL_REASON_TENANT_OFFBOARDING } from './deviceUninstallDrain';
 import { isReusableState } from './bullmqUtils';
 import { envInt } from '../utils/envInt';
 import { enqueueTenantErasure } from '../jobs/tenantErasure';
+import { clearLapsedOrgJobRequestConfirmations, ensureSystemErasureRequest } from './orgJobRequests';
 import { getOrgMergeQueue } from '../jobs/orgMerge';
 import { MERGE_PRIOR_STATUS_KEY } from './orgMerge';
 import {
@@ -453,34 +455,79 @@ async function queueDrainUninstalls(
   });
 }
 
-export async function beginOrganizationOffboarding(
+/**
+ * Offboarding entry, in two steps a caller runs around its own status write:
+ *
+ *   1. revoke{Organization,Partner}AccessForOffboarding: the credential
+ *      cutoff, on its own short system transactions (bounded lock waits,
+ *      retried whole, idempotent; see tenantLifecycle.ts). It never writes the
+ *      tenant row; the caller runs it after its status write, inside that
+ *      write's transaction, holding only the tenant row FOR NO KEY UPDATE.
+ *   2. queue{Organization,Partner}OffboardingDrain: in the caller's
+ *      transaction, the tenant row locked FOR NO KEY UPDATE and re-read; then,
+ *      only if it is still `offboarding`, the drain stamp, the lift of the
+ *      tenant suspensions the drain supersedes (#2785) and the queued
+ *      `self_uninstall` rows. It returns null, having changed nothing, when the
+ *      tenant is not offboarding (gone, merged, archived, or moved on by a
+ *      reactivation or another status write since the caller's status write).
+ *
+ * The status routes run the status write, then 1 inside that write's
+ * transaction and only when it matched a row, then 2. A revocation that fails
+ * therefore rolls the status write back, with no suspension lifted and
+ * nothing queued, and a status write that loses a race revokes, lifts and
+ * queues nothing: uninstalls queued, or suspensions lifted, on a tenant that is not
+ * offboarding would be ordinary claimable commands and live agents. The
+ * status re-check in 2 covers callers whose status write committed in an
+ * earlier transaction (the suspended-organization override) and every future
+ * caller. Callers that write the status and the drain in one transaction
+ * (archive entry) may use the composed begin{Organization,Partner}Offboarding.
+ */
+export async function revokeOrganizationAccessForOffboarding(
   orgId: string,
-  actorUserId: string | null,
-  options: OrganizationOffboardingOptions = {}
-): Promise<OffboardingEntryResult> {
-  const target = options.target ?? 'churn';
-  const purgeAt = options.purgeAt ?? null;
+  options: Pick<OrganizationOffboardingOptions, 'target'> = {}
+): Promise<TenantRevocationResult> {
   // Churn hard-revokes user/API/OAuth access immediately. Archive leaves all
   // one-way credential surfaces untouched and prepares only the agent delivery
   // channel; the offboarding status gate blocks the preserved credentials.
-  // This runs on its own short system contexts BEFORE the ambient-transaction
-  // work below: it never writes the organizations row (no lock conflict with
-  // the route's held request transaction), and its non-DB side effects
-  // (session/WS teardown, Redis) could not be transactional anyway. It is
-  // idempotent, so a rollback of the request transaction is recoverable by
-  // retrying the PATCH (or by reactivation's restore path).
-  const revocation = target === 'archive'
-    ? await prepareAgentDrainForOrgIds([orgId], { preserveEnrollmentKeys: true }).then(() => ({
+  // Its non-DB side effects (session/WS teardown, Redis) could not be
+  // transactional anyway. It is idempotent, so a caller that fails after it
+  // recovers by asking again (or by reactivation's restore path).
+  if ((options.target ?? 'churn') === 'archive') {
+    await prepareAgentDrainForOrgIds([orgId], { preserveEnrollmentKeys: true });
+    return {
       apiKeysRevoked: 0,
       userSessionsRevoked: 0,
       oauthGrantsRevoked: 0,
       oauthRefreshTokensRevoked: 0,
       agentTokensSuspended: 0,
       enrollmentKeysInvalidated: 0,
-    }))
-    : await revokeOrganizationTenantAccess(orgId, { agentChannel: 'drain' });
+    };
+  }
+  return revokeOrganizationTenantAccess(orgId, { agentChannel: 'drain' });
+}
 
+export async function queueOrganizationOffboardingDrain(
+  orgId: string,
+  actorUserId: string | null,
+  revocation: TenantRevocationResult,
+  options: OrganizationOffboardingOptions = {}
+): Promise<OffboardingEntryResult | null> {
+  const target = options.target ?? 'churn';
+  const purgeAt = options.purgeAt ?? null;
   return inCallerOrSystemDbContext({ orgId }, async () => {
+    // The tenant row first (lock order), and nothing unless it is offboarding.
+    const [row] = await db
+      .select({ status: organizations.status })
+      .from(organizations)
+      .where(and(eq(organizations.id, orgId), isNull(organizations.deletedAt)))
+      .for('no key update');
+    if (row?.status !== 'offboarding') {
+      console.warn(
+        `[tenantOffboarding] organization ${orgId} is ${row?.status ?? 'gone'}, not offboarding — no drain queued`
+      );
+      return null;
+    }
+
     // Preserve the original start on re-entry so a repeated PATCH can't
     // extend the drain window indefinitely.
     await db
@@ -493,21 +540,48 @@ export async function beginOrganizationOffboarding(
       })
       .where(and(eq(organizations.id, orgId), isNull(organizations.offboardingStartedAt)));
 
+    await liftSupersededTenantSuspensionsForDrain([orgId]);
     const queued = await queueDrainUninstalls([orgId], actorUserId);
     return { revocation, ...queued };
   });
 }
 
-export async function beginPartnerOffboarding(
-  partnerId: string,
-  actorUserId: string | null
-): Promise<OffboardingEntryResult> {
-  const revocation = await revokePartnerTenantAccess(partnerId, { agentChannel: 'drain' });
+export async function beginOrganizationOffboarding(
+  orgId: string,
+  actorUserId: string | null,
+  options: OrganizationOffboardingOptions = {}
+): Promise<OffboardingEntryResult | null> {
+  const revocation = await revokeOrganizationAccessForOffboarding(orgId, options);
+  return queueOrganizationOffboardingDrain(orgId, actorUserId, revocation, options);
+}
 
+export async function revokePartnerAccessForOffboarding(partnerId: string): Promise<TenantRevocationResult> {
+  return revokePartnerTenantAccess(partnerId, { agentChannel: 'drain' });
+}
+
+export async function queuePartnerOffboardingDrain(
+  partnerId: string,
+  actorUserId: string | null,
+  revocation: TenantRevocationResult
+): Promise<OffboardingEntryResult | null> {
   // Ambient-path RLS note: the partner status routes are system-scope only
   // (requireScope('system')), so the org enumeration below sees every org
   // under the partner even when run on the request transaction.
   return inCallerOrSystemDbContext({ partnerId }, async () => {
+    // The partner row first (lock order), never stronger than FOR NO KEY
+    // UPDATE, and nothing unless it is offboarding.
+    const [row] = await db
+      .select({ status: partners.status })
+      .from(partners)
+      .where(and(eq(partners.id, partnerId), isNull(partners.deletedAt)))
+      .for('no key update');
+    if (row?.status !== 'offboarding') {
+      console.warn(
+        `[tenantOffboarding] partner ${partnerId} is ${row?.status ?? 'gone'}, not offboarding — no drain queued`
+      );
+      return null;
+    }
+
     await db
       .update(partners)
       .set({ offboardingStartedAt: DB_NOW, updatedAt: new Date() })
@@ -517,10 +591,20 @@ export async function beginPartnerOffboarding(
       .select({ id: organizations.id })
       .from(organizations)
       .where(eq(organizations.partnerId, partnerId));
+    const orgIds = orgRows.map((r) => r.id);
 
-    const queued = await queueDrainUninstalls(orgRows.map((row) => row.id), actorUserId);
+    await liftSupersededTenantSuspensionsForDrain(orgIds);
+    const queued = await queueDrainUninstalls(orgIds, actorUserId);
     return { revocation, ...queued };
   });
+}
+
+export async function beginPartnerOffboarding(
+  partnerId: string,
+  actorUserId: string | null
+): Promise<OffboardingEntryResult | null> {
+  const revocation = await revokePartnerAccessForOffboarding(partnerId);
+  return queuePartnerOffboardingDrain(partnerId, actorUserId, revocation);
 }
 
 /**
@@ -784,7 +868,7 @@ async function withBoundedLockWaits<T>(scope: string, fn: () => Promise<T>): Pro
  * tenant reads as non-draining while its uninstalls are still claimable.
  *
  * Lock ORDER is deliberate and must not be reshuffled: tenant row first, then
- * the command rows, matching entry (`beginOrganizationOffboarding` →
+ * the command rows, matching entry (`queueOrganizationOffboardingDrain` →
  * `queueDrainUninstalls`, which UPDATEs `organizations` then locks `devices`
  * before inserting). Locking the commands first would invert the order
  * against a concurrent entry and make an abort/entry pair deadlockable.
@@ -793,8 +877,16 @@ async function withBoundedLockWaits<T>(scope: string, fn: () => Promise<T>): Pro
  * (non-`undefined`). A 0-row status write means the caller lost a race — most
  * sharply into the lifecycle-frozen set, where an `archived`/`merging` tenant
  * may have a legitimately live archive drain — and cancelling that tenant's
- * uninstalls would be wrong. The pure `FOR UPDATE` select mutates nothing, so
+ * uninstalls would be wrong. The pure lock select mutates nothing, so
  * the miss path leaves no trace beyond releasing its locks at commit.
+ *
+ * The tenant row is taken FOR NO KEY UPDATE, the mode the status UPDATE
+ * itself takes: it serializes status writers, but it does not block the
+ * KEY SHARE that an insert referencing the row takes (an org merge's event
+ * row references its partner). FOR UPDATE would block that insert, and a
+ * merge that already holds rows this request then waits on in another
+ * transaction of its own would wait on it forever (step 0 in the lock
+ * order, `tenantLifecycle.ts`).
  *
  * Cost: the lock select waits on any in-flight agent claim transaction for
  * the same row (short-lived — a heartbeat handler). Waiting is the point: the
@@ -813,7 +905,7 @@ export async function abortOrganizationOffboardingAroundStatusChange<T>(
         .from(organizations)
         .where(eq(organizations.id, orgId))
         .limit(1)
-        .for('update');
+        .for('no key update');
       await lockDrainUninstallsForOrgIds([orgId]);
     });
 
@@ -836,7 +928,7 @@ export async function abortPartnerOffboardingAroundStatusChange<T>(
         .from(partners)
         .where(eq(partners.id, partnerId))
         .limit(1)
-        .for('update');
+        .for('no key update');
       const orgRows = await db
         .select({ id: organizations.id })
         .from(organizations)
@@ -1362,14 +1454,17 @@ export async function repairIncompleteEntry(
     `[tenantOffboarding] ${scope} ${scopeId} is offboarding with no drain stamp — completing the entry`
   );
 
-  // Drain prep FIRST, matching begin*Offboarding: #2785 made this step the one
-  // that lifts a superseded token suspension, so queueing before it would leave
-  // a window where the uninstall exists but the fleet is still 401ing.
+  // Drain prep FIRST, matching begin*Offboarding, then the lift of a
+  // superseded token suspension (#2785) under the tenant row lock taken above
+  // and after the status re-check, as the queue step does; queueing before it
+  // would leave a window where the uninstall exists but the fleet is still
+  // 401ing.
   if (target === 'archive') {
     await prepareAgentDrainForOrgIds(orgIds, { preserveEnrollmentKeys: true });
   } else {
     await prepareAgentDrainForOrgIds(orgIds);
   }
+  await liftSupersededTenantSuspensionsForDrain(orgIds);
   const queued = await queueDrainUninstalls(orgIds, null);
 
   // DB_NOW, not the sweep's JS `now`, for the same clock-skew reason as
@@ -1397,6 +1492,21 @@ export async function repairIncompleteEntry(
     result: 'success',
     details: { uninstallsQueued: queued.uninstallsQueued, devicesTargeted: queued.devicesTargeted },
   });
+}
+
+/**
+ * Every system-initiated erasure hand-off goes through here: the sweeper has
+ * just read the organization's state from the database (merged-away shell,
+ * claimed archive purge, released evidence-hold shell), so it records a
+ * request for that erasure first and the job names only that record. The
+ * erasure worker refuses a job without a claimable record.
+ */
+async function handOffSystemErasure(
+  orgId: string,
+  basis: 'merge_shell' | 'archive_purge' | 'evidence_hold_release',
+): Promise<{ id: string }> {
+  const request = await ensureSystemErasureRequest(orgId, basis);
+  return enqueueTenantErasure({ orgId, requestId: request.id, performedBy: ANONYMOUS_ACTOR_ID });
 }
 
 /**
@@ -1437,6 +1547,17 @@ export async function sweepOffboardingTenants(
   let archivePurgesEnqueued = 0;
   let purgingRecoveryReenqueued = 0;
   let purgingRecoveryExhausted = 0;
+
+  // Erasure and merge request rows that lapsed without closing keep no typed
+  // confirmation. Own transaction; a failure is counted and the pass goes on.
+  try {
+    const cleared = await clearLapsedOrgJobRequestConfirmations();
+    if (cleared > 0) console.log(`[tenantOffboarding] cleared the confirmation of ${cleared} lapsed request record(s)`);
+  } catch (err) {
+    failures++;
+    console.error('[tenantOffboarding] Failed to clear lapsed request confirmations:', err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
 
   const [
     offboardingOrgs,
@@ -1633,10 +1754,10 @@ export async function sweepOffboardingTenants(
           }
           // Belt-and-braces: kill any socket that was established in the race
           // between the status commit and the entry's teardown. A WS session
-          // is authorized once at upgrade and never re-checked, so without
-          // this re-sweep a single racing connect would hold a fully-capable
-          // channel (terminal/desktop/tunnel pushes bypass device_commands)
-          // for the whole drain window instead of at most one sweep interval.
+          // is re-checked against its tenant only at its next lease; until
+          // then it holds a fully-capable channel (terminal/desktop/tunnel
+          // pushes bypass device_commands), so this re-sweep closes it here
+          // as well.
           await disconnectLiveAgentSocketsForOrgIds([org.id], 'Tenant offboarding');
 
           const outstanding = await countOutstandingUninstalls([org.id]);
@@ -1709,7 +1830,7 @@ export async function sweepOffboardingTenants(
       // `ANONYMOUS_ACTOR_ID` — not a sweeper-synthesized string — because this
       // flows into the erasure worker's OWN audit rows as a uuid `actor_id`
       // column; anything else would abort that worker's first audit write.
-      await enqueueTenantErasure({ orgId: org.id, performedBy: ANONYMOUS_ACTOR_ID });
+      await handOffSystemErasure(org.id, 'merge_shell');
       mergeErasureReenqueued++;
     } catch (err) {
       failures++;
@@ -1824,7 +1945,7 @@ export async function sweepOffboardingTenants(
       // Same idempotent handoff case 1 uses: jobId `tenant-erasure-<orgId>`
       // collapses a duplicate, and ANONYMOUS_ACTOR_ID is a real uuid because
       // it lands in the erasure worker's own `actor_id` column.
-      await enqueueTenantErasure({ orgId: org.id, performedBy: ANONYMOUS_ACTOR_ID });
+      await handOffSystemErasure(org.id, 'merge_shell');
       mergeShellsStamped++;
       writeAuditEvent(requestLikeFromSnapshot({}), {
         orgId: null,
@@ -1878,7 +1999,7 @@ export async function sweepOffboardingTenants(
         },
       });
       try {
-        await enqueueTenantErasure({ orgId: hold.loserOrgId, performedBy: ANONYMOUS_ACTOR_ID });
+        await handOffSystemErasure(hold.loserOrgId, 'evidence_hold_release');
       } catch (err) {
         failures++;
         console.error(`[tenantOffboarding] Failed to enqueue erasure for released evidence-hold shell ${hold.loserOrgId}:`, err);
@@ -1899,10 +2020,7 @@ export async function sweepOffboardingTenants(
       )) as unknown as Array<{ id: string }>;
       if (claimed.length === 0) continue;
 
-      const erasureJob = await enqueueTenantErasure({
-        orgId: org.id,
-        performedBy: ANONYMOUS_ACTOR_ID,
-      });
+      const erasureJob = await handOffSystemErasure(org.id, 'archive_purge');
       archivePurgesEnqueued++;
       writeAuditEvent(requestLikeFromSnapshot({}), {
         orgId: null,
@@ -1969,10 +2087,7 @@ export async function sweepOffboardingTenants(
         continue;
       }
 
-      await enqueueTenantErasure({
-        orgId: org.id,
-        performedBy: ANONYMOUS_ACTOR_ID,
-      });
+      await handOffSystemErasure(org.id, 'archive_purge');
       purgingRecoveryReenqueued++;
       writeAuditEvent(requestLikeFromSnapshot({}), {
         orgId: null,

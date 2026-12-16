@@ -12,8 +12,8 @@ import type { EndSupportSessionResult } from '../services/quickSupportEnd';
 const { endSupportSession, deleteDeviceCascade, hasProtectedBackupSnapshots } = vi.hoisted(() => ({
   endSupportSession: vi.fn(async (..._args: unknown[]): Promise<EndSupportSessionResult> => (
     { ended: true, disconnect: null, commandDelivered: true })),
-  deleteDeviceCascade: vi.fn(async () => undefined),
-  hasProtectedBackupSnapshots: vi.fn(async () => false),
+  deleteDeviceCascade: vi.fn(async (..._args: unknown[]) => undefined),
+  hasProtectedBackupSnapshots: vi.fn(async (..._args: unknown[]) => false),
 }));
 
 vi.mock('bullmq', () => ({ Queue: class {}, Worker: class {}, Job: class {} }));
@@ -24,7 +24,14 @@ vi.mock('../services/redis', () => ({
 
 vi.mock('../services/quickSupportEnd', () => ({ endSupportSession }));
 vi.mock('../services/deviceDeletion', () => ({ deleteDeviceCascade }));
-vi.mock('../services/deviceLifecycle', () => ({ hasProtectedBackupSnapshots }));
+// The locked purge (services/deviceLifecycle.ts purgeEphemeralDevice) takes the
+// devices row lock, re-checks the flag and the holds under it, then cascades;
+// its own order is pinned in deviceLifecycle.test.ts. Here it is played by the
+// two fakes above so the reaper's handling of each outcome stays visible.
+const { purgeEphemeralDevice } = vi.hoisted(() => ({
+  purgeEphemeralDevice: vi.fn(),
+}));
+vi.mock('../services/deviceLifecycle', () => ({ hasProtectedBackupSnapshots, purgeEphemeralDevice }));
 
 /**
  * Operators become inspectable tokens so the tests can assert the WHERE
@@ -161,6 +168,12 @@ beforeEach(() => {
     purgedDeviceIds.push(String(args[1]));
     return undefined;
   });
+  purgeEphemeralDevice.mockImplementation(async (tx: unknown, deviceId: string) => {
+    callOrder.push(`locked-purge:${deviceId}`);
+    if (await hasProtectedBackupSnapshots(tx, deviceId)) return 'backup_protected';
+    await deleteDeviceCascade(tx, deviceId);
+    return 'purged';
+  });
   errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -281,6 +294,31 @@ describe('reapOnce — pass (e) purge', () => {
 
     expect(deleteDeviceCascade).not.toHaveBeenCalled();
   });
+
+  it('purges through the locked device purge, which checks holds only once it holds the row lock', async () => {
+    selectResults.push([], [], [{ id: 'sess-d', deviceId: 'dev-1' }]);
+    selectResults.push([{ id: 'dev-1', isEphemeral: true }]);
+
+    await reapOnce();
+
+    expect(purgeEphemeralDevice).toHaveBeenCalledWith({ isTx: true }, 'dev-1');
+    expect(callOrder.slice(-2)).toEqual(['transaction', 'locked-purge:dev-1']);
+    expect(purgedDeviceIds).toEqual(['dev-1']);
+  });
+
+  it.each(['not_ephemeral', 'gone'] as const)(
+    'deletes nothing when the locked re-read finds the device %s',
+    async (outcome) => {
+      selectResults.push([], [], [{ id: 'sess-d', deviceId: 'dev-1' }]);
+      selectResults.push([{ id: 'dev-1', isEphemeral: true }]);
+      purgeEphemeralDevice.mockResolvedValueOnce(outcome);
+
+      await reapOnce();
+
+      expect(deleteDeviceCascade).not.toHaveBeenCalled();
+      expect(purgedDeviceIds).toEqual([]);
+    },
+  );
 
   it('refuses to purge a device with a backup snapshot under legal hold or immutability', async () => {
     selectResults.push([], [], [{ id: 'sess-held', deviceId: 'dev-held' }]);

@@ -55,7 +55,7 @@ vi.mock('../../services/ingestQuota', () => ({
   checkAndConsumeIngestQuota: vi.fn().mockResolvedValue({ allowed: true, rowsUsed: 0, bytesUsed: 0 }),
 }));
 
-import { db, withDbTransaction } from '../../db';
+import { db, withDbAccessContext, withDbTransaction } from '../../db';
 import { checkAndConsumeIngestQuota } from '../../services/ingestQuota';
 import { changesRoutes } from './changes';
 
@@ -413,8 +413,6 @@ describe('changes routes', () => {
     });
 
     it('should handle empty changes array', async () => {
-      mockDeviceFound();
-
       const res = await app.request(`/agents/${AGENT_ID}/changes`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -612,23 +610,26 @@ describe('changes routes', () => {
       expect(body.error).toContain('Device not found');
     });
 
-    it('prevents cross-org data injection by scoping orgId from device lookup', async () => {
-      // Device found with its own orgId - the route uses the device's orgId,
-      // not a user-supplied one, preventing cross-org data injection
+    it('stamps rows with the authenticated device and org, never with ids from the body', async () => {
       mockDeviceFound();
-      mockInsertSuccess(1);
+      const values = vi.fn().mockReturnValue({
+        onConflictDoNothing: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'change-0' }]) }),
+      });
+      vi.mocked(db.insert).mockReturnValue({ values } as any);
 
       const res = await app.request(`/agents/${AGENT_ID}/changes`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          changes: [makeChangePayload()],
+          changes: [makeChangePayload({ orgId: 'other-org', deviceId: 'other-device' })],
         }),
       });
 
       expect(res.status).toBe(200);
-      // The insert should use the device's orgId (ORG_ID), not any user-supplied value
-      expect(vi.mocked(db.insert)).toHaveBeenCalled();
+      expect(values.mock.calls[0]![0]).toEqual([expect.objectContaining({ orgId: ORG_ID, deviceId: DEVICE_ID })]);
+      expect(vi.mocked(withDbAccessContext).mock.calls.map(([ctx]) => ctx)).toEqual([
+        expect.objectContaining({ scope: 'organization', orgId: ORG_ID, accessibleOrgIds: [ORG_ID] }),
+      ]);
     });
   });
 
@@ -638,7 +639,6 @@ describe('changes routes', () => {
 
   describe('daily ingest budget', () => {
     it('drops the batch with 429 once the per-device quota is exceeded', async () => {
-      mockDeviceFound();
       mockInsertSuccess(1);
       vi.mocked(checkAndConsumeIngestQuota).mockResolvedValueOnce({
         allowed: false,
@@ -653,11 +653,49 @@ describe('changes routes', () => {
       });
 
       expect(res.status).toBe(429);
+      // Refused before any database work (#13958).
+      expect(db.select).not.toHaveBeenCalled();
       expect(db.insert).not.toHaveBeenCalled();
     });
 
-    it('drops the batch with 429 once the per-org quota is exceeded', async () => {
+    it('a device past its own budget charges nothing to the org budget', async () => {
+      mockInsertSuccess(1);
+      vi.mocked(checkAndConsumeIngestQuota).mockResolvedValueOnce({
+        allowed: false,
+        rowsUsed: 500_100,
+        bytesUsed: 1000,
+      });
+
+      const res = await app.request(`/agents/${AGENT_ID}/changes`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ changes: [makeChangePayload()] }),
+      });
+
+      expect(res.status).toBe(429);
+      // Refused before any database work (#13958).
+      expect(db.select).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+      const scopes = vi.mocked(checkAndConsumeIngestQuota).mock.calls.map(([p]) => p.scope);
+      expect(scopes).toEqual(['device']);
+    });
+
+    it('a device within its own budget is charged to the org budget as well', async () => {
       mockDeviceFound();
+      mockInsertSuccess(1);
+
+      const res = await app.request(`/agents/${AGENT_ID}/changes`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ changes: [makeChangePayload()] }),
+      });
+
+      expect(res.status).toBe(200);
+      const calls = vi.mocked(checkAndConsumeIngestQuota).mock.calls.map(([p]) => [p.scope, p.id]);
+      expect(calls).toEqual([['device', DEVICE_ID], ['org', ORG_ID]]);
+    });
+
+    it('drops the batch with 429 once the per-org quota is exceeded', async () => {
       mockInsertSuccess(1);
       vi.mocked(checkAndConsumeIngestQuota)
         .mockResolvedValueOnce({ allowed: true, rowsUsed: 10, bytesUsed: 100 }) // device check
@@ -670,6 +708,8 @@ describe('changes routes', () => {
       });
 
       expect(res.status).toBe(429);
+      // Refused before any database work (#13958).
+      expect(db.select).not.toHaveBeenCalled();
       expect(db.insert).not.toHaveBeenCalled();
     });
 
@@ -688,8 +728,6 @@ describe('changes routes', () => {
     });
 
     it('does not check the quota for an empty change batch', async () => {
-      mockDeviceFound();
-
       const res = await app.request(`/agents/${AGENT_ID}/changes`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },

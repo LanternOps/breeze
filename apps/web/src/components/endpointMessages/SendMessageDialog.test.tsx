@@ -88,6 +88,25 @@ describe('SendMessageDialog', () => {
     await screen.findByTestId('send-message-result');
   });
 
+  it('still sends on a non-secure origin where crypto.randomUUID is undefined (#12802)', async () => {
+    const real = globalThis.crypto;
+    vi.stubGlobal('crypto', { getRandomValues: real.getRandomValues.bind(real), subtle: real.subtle });
+    try {
+      fetchMock.mockResolvedValue(json(okResponse()));
+      const ds = devices(1);
+      render(<SendMessageDialog open onClose={() => {}} targets={{ deviceIds: ds.map((d) => d.id) }} devices={ds} />);
+      await compose();
+      await userEvent.click(screen.getByTestId('send-message-submit'));
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(fetchMock.mock.calls[0]![0]).toBe('/endpoint-messages');
+      expect(lastBody().messageId).toMatch(UUID);
+      await screen.findByTestId('send-message-result');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('preview shows exactly the submitted title and body', async () => {
     fetchMock.mockResolvedValue(json(okResponse()));
     const ds = devices(1);
@@ -189,6 +208,28 @@ describe('SendMessageDialog', () => {
     const row = await screen.findByTestId('send-message-result-d2');
     expect(row.getAttribute('data-error-code')).toBe('agent_unsupported');
     expect(row.textContent).toContain('agent');
+    fireEvent.click(screen.getByTestId('send-message-close'));
+  });
+
+  it('explains a device whose organization or partner is not active in the result list', async () => {
+    fetchMock.mockResolvedValue(
+      json({
+        batchId: 'b',
+        deviceCount: 2,
+        results: [
+          { deviceId: 'd1', orgId: 'o', status: 'queued', commandId: 'c' },
+          { deviceId: 'd2', orgId: 'o', status: 'failed', errorCode: 'TENANT_INACTIVE' },
+        ],
+      }),
+    );
+    const ds = devices(2);
+    render(<SendMessageDialog open onClose={() => {}} targets={{ deviceIds: ds.map((d) => d.id) }} devices={ds} />);
+    await compose();
+    await userEvent.click(screen.getByTestId('send-message-submit'));
+    const row = await screen.findByTestId('send-message-result-d2');
+    expect(row.getAttribute('data-error-code')).toBe('TENANT_INACTIVE');
+    expect(row.textContent).toContain('organization or partner is not active');
+    expect(row.textContent).not.toContain('Try again');
     fireEvent.click(screen.getByTestId('send-message-close'));
   });
 

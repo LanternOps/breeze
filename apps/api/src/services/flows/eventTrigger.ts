@@ -30,9 +30,16 @@
  *     liveness (`liveOrgCondition`: active/trial, not deleted; read once per
  *     event, only when an org-owned flow would start): a suspended or deleted
  *     org's own flows stop with it, its org type does not matter (the type
- *     exclusions are partner-wide fan-out only). Then `createFlowRun` with
+ *     exclusions are partner-wide fan-out only). An alert event whose rule
+ *     reached the device through a group starts a flow only for the group's
+ *     execution members (`alertRuleGroupReach.ts`). Then `createFlowRun` with
  *     dedupe `event:<event.id>` — a redelivered event is a duplicate, never a
- *     second run.
+ *     second run;
+ *  5. a v2 document only (#13824, quietPeriod.ts): the event's device must not
+ *     be held by another run of the flow (its quiet period, or a run still
+ *     active), and a flow starts at most 60 event runs a minute per org. Both
+ *     are handled outcomes: counted and logged, never retried; the next
+ *     schedule occurrence reaches the device.
  * Throws on DB failure (the queue retries; dedupe makes the retry idempotent
  * per flow), never on a non-match. A full queue is logged and counted
  * (`flow_event_admission_refused_total`), not retried.
@@ -47,10 +54,19 @@ import type { BreezeEvent } from '../eventBus';
 import { liveOrgCondition, partnerFanoutOrgCondition } from '../partnerFanoutOrgs';
 import type { DurableEventSubscriber } from '../eventSubscriberRegistry';
 import { MAX_FLOW_CHAIN_DEPTH } from './flowExecutionContext';
-import { isFlowAdmissionRefusal } from '@breeze/shared';
+import { isFlowAdmissionRefusal, QUIET_PERIOD_MINUTES } from '@breeze/shared';
 import { recordAlertDeviceConsumerSkipped } from '../alertDeviceConsumerMetrics';
-import { recordFlowChainDepthRefused, recordFlowEventAdmissionRefused } from './flowTriggerMetrics';
+import { ALERT_RULE_GROUP_SKIP_REASON, alertRuleGroupReach, type AlertRuleGroupReach } from '../alertRuleGroupReach';
+import {
+  recordFlowChainDepthRefused,
+  recordFlowEventAdmissionRefused,
+  recordFlowEventCovered,
+  recordFlowEventRateLimited,
+} from './flowTriggerMetrics';
+import { hasEventTrigger } from './definitionSql';
+import { triggerInstant } from './deviceGate';
 import { nullFlowInputs } from './inputDefaults';
+import { claimFlowDevices, takeFlowEventRunSlot, type FlowDeviceClaim } from './quietPeriod';
 import { createFlowRun } from './runService';
 import { eventInstant, eventOccurrenceKey } from './conversion/claims';
 import { buildTriggerScope, type FlowTriggerScope } from './triggerScope';
@@ -90,7 +106,11 @@ interface CandidateFlow {
   id: string;
   orgId: string | null;
   partnerId: string | null;
+  /** v1: the document's one trigger. */
   trigger: unknown;
+  /** v2 (#13824): the document's triggers and quiet period; null on a v1 document. */
+  triggers: unknown;
+  quietPeriodMinutes: unknown;
   inputs: unknown;
 }
 
@@ -107,14 +127,15 @@ function loadCandidateFlows(event: BreezeEvent): Promise<CandidateFlow[]> {
         orgId: flows.orgId,
         partnerId: flows.partnerId,
         trigger: sql<unknown>`${flowVersions.definition}->'trigger'`,
+        triggers: sql<unknown>`${flowVersions.definition}->'triggers'`,
+        quietPeriodMinutes: sql<unknown>`${flowVersions.definition}->'quietPeriodMinutes'`,
         inputs: sql<unknown>`${flowVersions.definition}->'inputs'`,
       })
       .from(flows)
       .innerJoin(flowVersions, and(eq(flowVersions.flowId, flows.id), eq(flowVersions.publicationSeq, flows.enabledPublicationSeq)))
       .where(and(
         eq(flows.status, 'enabled'),
-        sql`${flowVersions.definition}->'trigger'->>'type' = 'event'`,
-        sql`${flowVersions.definition}->'trigger'->>'event' = ${String(event.type)}`,
+        hasEventTrigger(flowVersions.definition, String(event.type)),
         or(
           eq(flows.orgId, event.orgId),
           // Partner-wide: only when the event's org is one the partner-wide
@@ -156,6 +177,22 @@ async function isLiveOrg(orgId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+interface MatchedTrigger {
+  /** The trigger id of a v2 document; null for a v1 flow, which has no quiet period and no rate limit either. */
+  id: string | null;
+  quietMinutes: number;
+  trigger: unknown;
+}
+
+/** The trigger of this flow that listens for the event (a v2 list holds at most one per event type). */
+function matchedTrigger(flow: CandidateFlow, eventType: string): MatchedTrigger | null {
+  if (!Array.isArray(flow.triggers)) return { id: null, quietMinutes: 0, trigger: flow.trigger };
+  const trigger = (flow.triggers as unknown[]).find((t) => isPlainContainer(t) && t.kind === 'event' && t.eventType === eventType);
+  if (!isPlainContainer(trigger) || typeof trigger.id !== 'string') return null;
+  const quiet = flow.quietPeriodMinutes;
+  return { id: trigger.id, quietMinutes: typeof quiet === 'number' ? quiet : QUIET_PERIOD_MINUTES.default, trigger };
+}
+
 function eventFilterOf(trigger: unknown): Record<string, string | number | boolean | null> | null {
   if (!isPlainContainer(trigger)) return null;
   const filter = (trigger as { filter?: unknown }).filter;
@@ -191,12 +228,14 @@ export async function handleFlowEventTrigger(event: BreezeEvent): Promise<void> 
   const occurrenceEventKey = eventOccurrenceKey(event.id);
   const occurrenceAt = eventInstant(event.metadata?.timestamp);
   let orgLive: boolean | null = null;
+  let alertReach: AlertRuleGroupReach | undefined;
   let firstError: unknown = null;
   for (const flow of candidates) {
     // No self-trigger, whatever the event type (Decision 14).
     if (causingFlowId && flow.id === causingFlowId) continue;
-    const filter = eventFilterOf(flow.trigger);
-    if (!filter) {
+    const matched = matchedTrigger(flow, String(event.type));
+    const filter = matched && eventFilterOf(matched.trigger);
+    if (!matched || !filter) {
       console.warn(`${LOG} flow ${flow.id} has a malformed trigger filter; not started for event ${event.id} (${event.type})`);
       continue;
     }
@@ -214,6 +253,20 @@ export async function handleFlowEventTrigger(event: BreezeEvent): Promise<void> 
       recordAlertDeviceConsumerSkipped('flow');
       continue;
     }
+    // An alert whose rule reached the device through a group starts a flow
+    // only for the group's execution members (alertRuleGroupReach.ts). Judged
+    // once per event, and only once a flow would start.
+    if (String(event.type).startsWith('alert.')) {
+      const payload = event.payload as { alertId?: unknown; deviceId: string };
+      alertReach ??= await system(() => alertRuleGroupReach(payload.alertId, payload.deviceId), 'flows.eventTrigger.alertRuleGroup');
+      if (!alertReach.acts) {
+        console.warn(`${LOG} Skipping flow ${flow.id}: ${ALERT_RULE_GROUP_SKIP_REASON}`, {
+          reason: ALERT_RULE_GROUP_SKIP_REASON, flowId: flow.id, eventId: event.id, orgId: event.orgId,
+          deviceId: payload.deviceId, ruleId: alertReach.ruleId, groupId: alertReach.groupId, why: alertReach.why,
+        });
+        continue;
+      }
+    }
     if (chainDepth > MAX_FLOW_CHAIN_DEPTH) {
       console.warn(`${LOG} chain depth ${chainDepth} > ${MAX_FLOW_CHAIN_DEPTH}: flow ${flow.id} not started for event ${event.id} (caused by run ${causedByRunId})`);
       recordFlowChainDepthRefused();
@@ -226,18 +279,41 @@ export async function handleFlowEventTrigger(event: BreezeEvent): Promise<void> 
       orgLive ??= await isLiveOrg(event.orgId);
       if (!orgLive) continue;
     }
+    let claim: FlowDeviceClaim | null = null;
     try {
       if (!scope) {
         const { kind: _kind, orgId: _orgId, ...rest } = await buildTriggerScope({ kind: 'event', orgId: event.orgId, event });
         scope = rest;
       }
+      const dedupeKey = `event:${event.id}`;
+      // #13824 (v2): one run per device and quiet period, whichever trigger
+      // started it. The device is the event's, verified in the run org. The
+      // claim is made under the run's own dedupe key, so a redelivered event
+      // meets its own claim and goes on to the dedupe below.
+      if (matched.quietMinutes > 0 && scope.device) {
+        claim = await claimFlowDevices({
+          flowId: flow.id, orgId: event.orgId, token: dedupeKey, deviceIds: [scope.device.id], quietMinutes: matched.quietMinutes,
+          now: triggerInstant(scope.firedAt),
+        });
+        if (claim.covered.length > 0) {
+          console.log(`${LOG} flow ${flow.id}: device ${scope.device.id} is covered by run ${claim.covered[0]!.by}; not started for event ${event.id}`);
+          recordFlowEventCovered();
+          continue;
+        }
+      }
+      if (matched.id !== null && !(await takeFlowEventRunSlot(flow.id, event.orgId))) {
+        console.warn(`${LOG} rate limit: flow ${flow.id} not started for event ${event.id} in org ${event.orgId}`);
+        recordFlowEventRateLimited();
+        await claim?.release();
+        continue;
+      }
       const result = await createFlowRun({
         triggerKind: 'event',
         flowId: flow.id,
         orgId: event.orgId,
-        scope,
+        scope: matched.id === null ? scope : { ...scope, id: matched.id },
         inputs: nullFlowInputs(flow.inputs),
-        dedupeKey: `event:${event.id}`,
+        dedupeKey,
         chainDepth,
         causedByRunId,
         // #5221 B2 (Decision 6): the same `event:<id>` the legacy engine claims
@@ -246,6 +322,8 @@ export async function handleFlowEventTrigger(event: BreezeEvent): Promise<void> 
         // a key gives no key, so a switched flow leaves that event to legacy.
         occurrence: { keys: occurrenceEventKey ? [occurrenceEventKey] : [], at: occurrenceAt },
       });
+      // No run of this flow has the device: the next trigger may run it.
+      if (!result.created && result.reason !== 'duplicate') await claim?.release();
       // Already admitted by the legacy engine (or another generation): handled, not retried.
       if (!result.created && result.reason === 'occurrence_claimed') continue;
       // Active-run cap or a monthly cap (W5): handled, never retried — a retry
@@ -255,6 +333,7 @@ export async function handleFlowEventTrigger(event: BreezeEvent): Promise<void> 
         recordFlowEventAdmissionRefused(result.reason);
       }
     } catch (err) {
+      await claim?.release();
       console.error(`${LOG} run creation failed (flow=${flow.id}, event=${event.id})`, err);
       firstError ??= err;
     }

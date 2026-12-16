@@ -72,6 +72,16 @@ vi.mock('./agentOsFloorCommands', async (importOriginal) => ({
 // The isolation upgrade floor (its own suite) reads tables this file does not
 // mock; the update_agent cases below are about the OS floor only.
 vi.mock('./networkIsolation/upgradeFloor', () => ({ isolationUpgradeFloorRefusal: async () => null }));
+// #13202 — the shipped BitLocker-suspend minimum is null (no agent release
+// yet); these cases set one so a supported agent exists.
+const bitlockerMin = vi.hoisted(() => ({ value: '0.140.0' as string | null }));
+vi.mock('@breeze/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared')>();
+  return {
+    ...actual,
+    agentSupportsBitLockerSuspend: (v: string | null | undefined) => actual.agentVersionAtLeast(v, bitlockerMin.value),
+  };
+});
 
 import {
   POWER_STATE_BARRIER_TYPES,
@@ -91,7 +101,10 @@ const ORG = '22222222-2222-4222-8222-222222222222';
 const OTHER_ORG = '33333333-3333-4333-8333-333333333333';
 const USER = '44444444-4444-4444-8444-444444444444';
 const OTHER_USER = '55555555-5555-4555-8555-555555555555';
-const device = { id: 'd1', orgId: ORG, status: 'online', orgType: 'customer', installIncarnation: 1 };
+const device = {
+  id: 'd1', orgId: ORG, status: 'online', orgType: 'customer', installIncarnation: 1,
+  osType: 'windows', agentVersion: '0.140.0',
+};
 
 type Row = Parameters<typeof partitionClaimable>[2][number];
 const row = (over: Partial<Row> = {}): Row => ({
@@ -102,6 +115,7 @@ const row = (over: Partial<Row> = {}): Row => ({
   submittedOrgId: ORG,
   deliverBy: null,
   payload: null,
+  bitlockerSuspend: false,
   ...over,
 });
 
@@ -136,6 +150,13 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
     requesterActiveMock.mockResolvedValue([{ active: true }]);
     __resetTypeHoldsForTests();
     __resetEligibilityFaultThrottleForTests();
+    // Power-state and containment rows carry a registered requester re-check in
+    // production (deviceActionCommandRevalidation.ts); these cases are about the
+    // barrier and the other gates, so it passes here.
+    __resetCommandRevalidationsForTests();
+    for (const type of ['reboot', 'shutdown', 'reboot_safe_mode', 'force_reboot', 'execute_containment', 'software_install']) {
+      registerCommandRevalidation(type, async () => null);
+    }
   });
 
   it('#12169: a queued update_agent / update_watchdog above the Mac\'s minimum OS is cancelled at delivery', async () => {
@@ -162,6 +183,84 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
     const r = await partitionClaimable(tx(), device, [row({ type: 'update_agent', payload: { version: '9.0.0' } })]);
     expect(r.claimable.map((x) => x.id)).toEqual(['c1']);
     expect(r.cancelled).toEqual([]);
+  });
+
+  // #12321 — a row carrying the BitLocker-suspend key is never handed to an
+  // agent: not a row queued before the write-time fence existed, not one that
+  // reached the table some other way. Checked ahead of the drain and teardown
+  // exemptions, so no command type can carry it past this point.
+  it('#12321: cancels every row whose payload carries suspendBitLocker, the drain and teardown types included', async () => {
+    const r = await partitionClaimable(tx(), device, [
+      row({ id: 'reboot', type: 'reboot', payload: { suspendBitLocker: true } }),
+      row({ id: 'scheduled', type: 'schedule_reboot', payload: { delayMinutes: 15, suspendBitLocker: false } }),
+      row({ id: 'uninstall', type: 'self_uninstall', payload: { suspendBitLocker: true } }),
+      row({ id: 'teardown', type: 'terminal_stop', payload: { suspendBitLocker: true } }),
+      row({ id: 'cased', type: 'force_reboot', payload: { SuspendBitLocker: true } }),
+      row({ id: 'plain-reboot', type: 'reboot', payload: { delay: 0 } }),
+    ]);
+    expect(r.cancelled).toEqual([
+      { id: 'reboot', reason: 'restart_suspend_not_allowed' },
+      { id: 'scheduled', reason: 'restart_suspend_not_allowed' },
+      { id: 'uninstall', reason: 'restart_suspend_not_allowed' },
+      { id: 'teardown', reason: 'restart_suspend_not_allowed' },
+      { id: 'cased', reason: 'restart_suspend_not_allowed' },
+    ]);
+    expect(r.claimable.map((x) => x.id)).toEqual(['plain-reboot']);
+    // Cancelled inside the claim transaction, never left pending for a later claim.
+    expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ status: 'cancelled' }));
+  });
+
+  // #13202 — the server's decision marks a restart it put the key on. Only
+  // such a row reaches the agent, and only while the device is Windows and its
+  // CURRENT agent can suspend.
+  it('#13202: a marked restart for a supported Windows agent is claimable', async () => {
+    // One at a time: the power-state barrier claims a single restart per batch.
+    for (const [type, payload] of [
+      ['reboot', { suspendBitLocker: true }],
+      ['schedule_reboot', { delayMinutes: 15, suspendBitLocker: true }],
+    ] as const) {
+      const r = await partitionClaimable(tx(), device, [row({ id: type, type, payload, bitlockerSuspend: true })]);
+      expect(r.cancelled).toEqual([]);
+      expect(r.claimable.map((x) => x.id)).toEqual([type]);
+    }
+  });
+
+  it('#13202: a marked restart for an agent downgraded since is cancelled as too old', async () => {
+    const r = await partitionClaimable(tx(), { ...device, agentVersion: '0.139.2' }, [
+      row({ id: 'reboot', type: 'reboot', payload: { suspendBitLocker: true }, bitlockerSuspend: true }),
+    ]);
+    expect(r.cancelled).toEqual([{ id: 'reboot', reason: 'restart_suspend_agent_too_old' }]);
+    expect(r.claimable).toEqual([]);
+  });
+
+  it('#13202: a marked non-restart row, or a marked row for a non-Windows device, is cancelled', async () => {
+    const r = await partitionClaimable(tx(), device, [
+      row({ id: 'script', type: 'script', payload: { suspendBitLocker: true }, bitlockerSuspend: true }),
+      row({ id: 'uninstall', type: 'self_uninstall', payload: { suspendBitLocker: true }, bitlockerSuspend: true }),
+    ]);
+    expect(r.cancelled).toEqual([
+      { id: 'script', reason: 'restart_suspend_not_allowed' },
+      { id: 'uninstall', reason: 'restart_suspend_not_allowed' },
+    ]);
+    const mac = await partitionClaimable(tx(), { ...device, osType: 'macos' }, [
+      row({ id: 'reboot', type: 'reboot', payload: { suspendBitLocker: true }, bitlockerSuspend: true }),
+    ]);
+    expect(mac.cancelled).toEqual([{ id: 'reboot', reason: 'restart_suspend_not_allowed' }]);
+  });
+
+  it('#13202: a marked row without the key is an ordinary restart', async () => {
+    const r = await partitionClaimable(tx(), { ...device, agentVersion: '0.1.0' }, [
+      row({ id: 'reboot', type: 'reboot', payload: { delay: 0 }, bitlockerSuspend: true }),
+    ]);
+    expect(r.cancelled).toEqual([]);
+    expect(r.claimable.map((x) => x.id)).toEqual(['reboot']);
+  });
+
+  it('#13202: a marked carrier still passes the later checks (a moved device cancels it)', async () => {
+    const r = await partitionClaimable(tx(), device, [
+      row({ id: 'reboot', type: 'reboot', payload: { suspendBitLocker: true }, bitlockerSuspend: true, submittedOrgId: OTHER_ORG }),
+    ]);
+    expect(r.cancelled).toEqual([{ id: 'reboot', reason: 'device_moved_org' }]);
   });
 
   it('passes an ordinary row through and writes nothing', async () => {

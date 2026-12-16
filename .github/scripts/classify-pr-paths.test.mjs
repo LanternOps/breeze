@@ -47,11 +47,11 @@ test('classifier: docs-only path sets report code=false docs=true agent=false ap
     const run = classify(paths);
     assert.equal(run.status, 0, run.stderr);
     const readers = paths.includes('apps/docs/src/content/docs/agent.mdx')
-      ? 'apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts'
+      ? 'apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts apps/web/src/lib/__tests__/maturityDocs.test.ts'
       : paths.includes('README.md')
         ? 'apps/api/src/db/bootstrapDocs.test.ts'
         : paths.includes('apps/docs/astro.config.mjs')
-          ? 'apps/web/src/components/devices/hardware/hardwareMonitoringDocs.test.ts apps/web/src/components/devices/time/timeSyncDocs.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts'
+          ? 'apps/web/src/components/devices/hardware/hardwareMonitoringDocs.test.ts apps/web/src/components/devices/time/timeSyncDocs.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts apps/web/src/lib/__tests__/maturityDocs.test.ts'
           : '';
     assert.equal(run.stdout.trim(), 'code=false\ndocs=true\nagent=false\napp=false\napi=false\nweb=false\nportal=false\naddins=false\nm365=false\nrust=false\ntopology_browser=false\nagent_code=false\nintegration=false\npath_readers=' + (readers ? 'true' : 'false') + '\nreader_tests=' + readers, paths.join(', '));
   }
@@ -261,7 +261,7 @@ test('merge_group: a docs-only entry is classified docs-only', () => {
     { seed: { 'docs/guide.md': 'a\n', 'apps/docs/src/content/docs/agent.mdx': 'b\n', 'README.md': 'c\n' } },
   );
   assert.equal(execution.status, 0, execution.stdout + execution.stderr);
-  assert.equal(output, 'code=false\ndocs=true\nagent=false\napp=false\napi=false\nweb=false\nportal=false\naddins=false\nm365=false\nrust=false\ntopology_browser=false\nagent_code=false\nintegration=false\npath_readers=true\nreader_tests=apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/api/src/db/bootstrapDocs.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts');
+  assert.equal(output, 'code=false\ndocs=true\nagent=false\napp=false\napi=false\nweb=false\nportal=false\naddins=false\nm365=false\nrust=false\ntopology_browser=false\nagent_code=false\nintegration=false\npath_readers=true\nreader_tests=apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/api/src/db/bootstrapDocs.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts apps/web/src/lib/__tests__/maturityDocs.test.ts');
 });
 
 test('merge_group: a mixed entry is classified as code', () => {
@@ -449,17 +449,11 @@ test('ci-success asserts recovery-media-e2e with the three-branch AGENT_CHANGED 
 });
 
 // ─── Item 2: Test API sharded 8 ways ─────────────────────────────────
-// ~2470 vitest files import-time dominated, ~26-34 min unsharded. Only the
-// main `test:run` invocation is actually split; every other named step in
-// this job (extension-sdk, ee/workspace, tz, load-static, compat fixture,
-// site-scope/integration-suite coverage, rls) is a single-DB-independent
-// contract check that must run exactly once, so it is pinned to shard 1.
-
+// Check the named step exactly once, including any single-shard guard.
 const testApiStep = (name) => {
-  const body = job('test-api');
-  const match = body.match(new RegExp(`- name: ${name}\\n([\\s\\S]*?)(?=\\n      - name:|\\n\\n  [a-z]|$)`, 'u'));
-  assert.ok(match, `Missing test-api step "${name}"`);
-  return match[1];
+  const matches = job('test-api').split(/^      - name: /mu).filter(step => step.startsWith(name + '\n'));
+  assert.equal(matches.length, 1, `expected a single test-api step "${name}"`);
+  return matches[0];
 };
 
 test('test-api has an 8-way shard matrix', () => {
@@ -478,28 +472,30 @@ test('test-api runs the main vitest split with --shard and no bare "--"', () => 
   assert.doesNotMatch(step, /pnpm --filter=@breeze\/api test:run -- /u, 'a bare "--" makes pnpm forward it literally and vitest silently ignores --shard');
 });
 
-test('test-api pins every non-sharded step to shard 1', () => {
-  for (const name of [
-    'Test extension SDK',
-    'Type-check extension SDK',
-    'Test workspace \\(ee\\)',
-    'Type-check workspace \\(ee\\)',
-    'Run API tests \\(auth/SSO, pinned non-UTC TZ\\)',
-    'Run load-test static contract tests',
-    'Gate SDK v1 compatibility fixture',
-    'Run site-scope coverage contract test',
-    'Run integration-suite coverage contract test',
-    'Run RLS session-context contract test',
-  ]) {
+test('test-api runs each extra check on exactly one shard', () => {
+  const checks = {
+    'Test extension SDK': 1,
+    'Type-check extension SDK': 1,
+    'Test workspace (ee)': 1,
+    'Type-check workspace (ee)': 1,
+    'Run API tests (auth/SSO, pinned non-UTC TZ)': 3,
+    'Run load-test static contract tests': 1,
+    'Gate SDK v1 compatibility fixture': 1,
+    'Run site-scope coverage contract test': 2,
+    'Run integration-suite coverage contract test': 1,
+    'Run RLS session-context contract test': 1,
+    'Run S3-compatibility smoke test (RustFS)': 2,
+  };
+  for (const [name, shard] of Object.entries(checks)) {
     const step = testApiStep(name);
-    assert.match(step, /^        if: matrix\.shard == 1$/mu, `${name} must be pinned to shard 1`);
+    assert.deepEqual(step.match(/^        if:.*$/gmu), [`        if: matrix.shard == ${shard}`], name);
+    assert.doesNotMatch(step, /^        continue-on-error:/mu, name);
   }
 });
 
-test('test-api setup steps run on every shard (no shard-1 guard)', () => {
-  for (const name of ['Checkout', 'Setup pnpm', 'Setup Node\\.js', 'Install dependencies']) {
-    const step = testApiStep(name);
-    assert.doesNotMatch(step, /if: matrix\.shard == 1/u, `${name} must run on every shard`);
+test('test-api setup and unit tests run on every shard', () => {
+  for (const name of ['Checkout', 'Setup pnpm', 'Setup Node.js', 'Install dependencies', 'Run API tests']) {
+    assert.doesNotMatch(testApiStep(name), /^        if:/mu, `${name} must run on every shard`);
   }
 });
 
@@ -520,7 +516,7 @@ test('integration-test has a 16-way shard matrix and does not wait on lint/typec
   assert.match(body, /^    needs: \[changes\]$/mu, 'integration-test must not needs: lint or typecheck — that added ~8 min to the critical path and a lint failure still fails CI Success via ci-success');
   // Room for a whole-shard retry (W1, #10744): 2 × 24.3 min slowest step + setup.
   assert.match(body, /^    timeout-minutes: 55$/mu);
-  assert.match(body, /run: node \.github\/scripts\/retry-shard\.mjs --runner vitest --label integration-\$\{\{ matrix\.shard \}\} --budget-minutes 50 --stall-minutes 10 -- pnpm --filter=@breeze\/api test:integration --shard=\$\{\{ matrix\.shard \}\}\/16$/mu);
+  assert.match(body, /run: python3 \.github\/scripts\/run-integration-pair\.py \$\{\{ matrix\.shard \}\} node \.github\/scripts\/retry-shard\.mjs --runner vitest --label integration-\$\{\{ matrix\.shard \}\} --budget-minutes 50 --stall-minutes 10 -- pnpm --filter=@breeze\/api test:integration$/mu);
 });
 
 // Execute the real summary shell. The bypass may only fire on the literal
@@ -594,7 +590,7 @@ const heavyResultVars = [
   'TYPECHECK_RESULT', 'TEST_API_RESULT', 'TEST_M365_GRAPH_READ_EXECUTOR_RESULT',
   'TEST_M365_GRAPH_ACTIONS_EXECUTOR_RESULT', 'TEST_M365_COMMUNICATIONS_EXECUTOR_RESULT',
   'TEST_WEB_RESULT', 'TEST_MOBILE_RESULT', 'MOBILE_NATIVE_CHANGES_RESULT',
-  'TEST_PORTAL_RESULT', 'TEST_VIEWER_RESULT', 'TEST_SHARED_RESULT', 'TEST_OFFICE_ADDIN_CORE_RESULT',
+  'TEST_PORTAL_RESULT', 'TEST_VIEWER_RESULT', 'TEST_HELPER_RESULT', 'TEST_SHARED_RESULT', 'TEST_OFFICE_ADDIN_CORE_RESULT',
   'TEST_EXCEL_ADDIN_RESULT', 'TEST_WORD_ADDIN_RESULT', 'TEST_POWERPOINT_ADDIN_RESULT',
   'TEST_OUTLOOK_ADDIN_RESULT', 'BUILD_API_RESULT', 'BUILD_M365_GRAPH_READ_EXECUTOR_RESULT',
   'BUILD_M365_GRAPH_ACTIONS_EXECUTOR_RESULT', 'BUILD_M365_COMMUNICATIONS_EXECUTOR_RESULT',
@@ -697,6 +693,8 @@ for (const path of [
   '.github/scripts/mobile-native-ci.test.mjs',
   // its drift test (agent/cmd/breeze-backup/ci_gate_test.go) runs in test-agent.
   '.github/scripts/qemu-gate-paths.txt',
+  '.github/scripts/prepare-integration.sh',
+  '.github/scripts/run-integration-pair.py',
   // apps/api/vitest.integration.config.ts imports it: it shards integration-test (W07a, #10751).
   '.github/scripts/shard-partition.mjs',
   // ...and typecheck (tsconfig.tests.json) checks that import against these types.
@@ -722,6 +720,8 @@ test('every explicit app=true carve-out in the classifier is still referenced by
     '.github/scripts/qemu-gate-paths.txt',
     '.github/scripts/shard-partition.mjs',
     '.github/scripts/shard-partition.d.mts',
+    '.github/scripts/prepare-integration.sh',
+    '.github/scripts/run-integration-pair.py',
     'scripts/security/check-agent-binary-signatures.sh',
     'scripts/release/verify-release-images.sh',
   ]) {

@@ -93,15 +93,47 @@ describe('webhook delivery worker', () => {
     expect(validateWebhookUrlSafetyWithDnsMock).not.toHaveBeenCalled();
   });
 
-  it('stores a transport error with URLs reduced to scheme + host', async () => {
-    safeFetchMock.mockRejectedValueOnce(new Error(
+  it('stores a transport error as fixed text with no URL or credentials', async () => {
+    safeFetchMock.mockRejectedValueOnce(Object.assign(new Error(
       'request to https://ops:hunter2@hooks.example.test/services/T1/B1/abc123?token=xyz789 failed, reason: ECONNRESET',
-    ));
+    ), { code: 'ECONNRESET' }));
 
     const result = await deliverWebhook(makeJob());
 
     expect(result.success).toBe(false);
-    expect(result.errorMessage).toBe('request to https://hooks.example.test failed, reason: ECONNRESET');
+    expect(result.errorMessage).toBe('the connection was closed before the request completed');
+  });
+
+  it('stores a refused connection by kind only, without the address or port', async () => {
+    safeFetchMock.mockRejectedValueOnce(
+      Object.assign(new Error('connect ECONNREFUSED 203.0.113.9:443'), { code: 'ECONNREFUSED' }),
+    );
+
+    const result = await deliverWebhook(makeJob());
+
+    expect(result.success).toBe(false);
+    expect(result.errorMessage).toContain('the connection was refused');
+    expect(result.errorMessage).not.toContain('203.0.113.9');
+  });
+
+  // #12853: like the other outbound callers, the log line names the
+  // configured host — the resolved address alone does not say which receiver
+  // failed. Only the host: a webhook URL can carry credentials.
+  it('logs a transport failure with the configured host, not only the resolved address', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const err = Object.assign(new Error('connect ECONNREFUSED 203.0.113.9:443'), { code: 'ECONNREFUSED' });
+      safeFetchMock.mockRejectedValueOnce(err);
+
+      await deliverWebhook(makeJob());
+
+      const call = warn.mock.calls.find(([msg]) => typeof msg === 'string' && msg.includes('transport failure'));
+      expect(call).toBeDefined();
+      expect(call![1]).toMatchObject({ host: 'hooks.example.test', error: err });
+      expect(JSON.stringify(call![1])).not.toContain('signing-secret');
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('does not re-resolve the URL before delivering — one pinned lookup only', async () => {

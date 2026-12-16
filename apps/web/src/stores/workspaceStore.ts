@@ -21,8 +21,8 @@ import {
   type PendingPlan,
   type ActivePlan,
   type ChatRunState,
-  alreadyDecidedOutcome,
 } from './processStreamEvent';
+import { decideChatPlan, decideChatToolExecution } from '@/lib/chatToolApproval';
 import {
   closeAiNotification,
   noteAiStreamFailure,
@@ -31,6 +31,7 @@ import {
   type AiNotifyContext,
   type AiNotifySurface,
 } from '@/lib/aiNotifications';
+import { randomUuid } from '@/lib/randomUuid';
 
 export const MAX_TABS = 5;
 
@@ -174,7 +175,7 @@ interface TabAttachAttempt {
 
 function createEmptyTab(title?: string): TabState {
   return {
-    id: crypto.randomUUID(),
+    id: randomUuid(),
     sessionId: null,
     title: title ?? 'New Chat',
     isTitleCustom: false,
@@ -920,7 +921,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             : undefined;
           const retry = retriedBubble !== undefined && retriedBubble.content === trimmed;
 
-          const userMsgId = retry ? retriedBubble!.id : crypto.randomUUID();
+          const userMsgId = retry ? retriedBubble!.id : randomUuid();
           const userMsg: AiMessage = {
             id: userMsgId,
             role: 'user',
@@ -1155,30 +1156,25 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const tab = getTab(tabId);
           if (!tab?.sessionId) return;
 
-          try {
-            const res = await fetchWithAuth(`/ai/sessions/${tab.sessionId}/approve/${executionId}`, {
-              method: 'POST',
-              body: JSON.stringify({ approved }),
-            });
-            if (!res.ok) {
-              const data = await res.json().catch(() => null);
-              // #9431: decided elsewhere first — show that decision on the card.
-              const decided = alreadyDecidedOutcome(res.status, data);
-              if (decided) {
-                const current = getTab(tabId)?.pendingApproval;
-                if (current?.executionId === executionId) {
-                  updateTab(tabId, { pendingApproval: { ...current, resolution: decided }, hasApprovalPending: false });
-                }
-                return;
-              }
-              updateTab(tabId, { error: extractApiError(data, 'Failed to process approval. It may have timed out.') });
-              return;
-            }
+          const result = await decideChatToolExecution(
+            `/ai/sessions/${tab.sessionId}/approve/${executionId}`,
+            approved,
+            'Failed to process approval. It may have timed out.',
+          );
+          if (result.kind === 'decided') {
             updateTab(tabId, { pendingApproval: null, hasApprovalPending: false });
-          } catch (err) {
-            console.error('[Workspace] Approval failed:', err);
-            updateTab(tabId, { error: 'Failed to process approval' });
+            return;
           }
+          const current = getTab(tabId)?.pendingApproval;
+          if (current?.executionId !== executionId) return;
+          if (result.kind === 'already_decided') {
+            // #9431: decided elsewhere first — show that decision on the card.
+            updateTab(tabId, { pendingApproval: { ...current, resolution: result.outcome }, hasApprovalPending: false });
+          } else if (result.kind === 'policy_refused') {
+            // Still pending: the card links it to the Approvals page.
+            updateTab(tabId, { pendingApproval: { ...current, policyRefusal: result.refusal } });
+          }
+          // Any other failure was already toasted.
         },
 
         clearPendingApproval: (tabId: string) => {
@@ -1199,33 +1195,35 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const tab = getTab(tabId);
           if (!tab?.sessionId) return;
 
-          try {
-            const res = await fetchWithAuth(`/ai/sessions/${tab.sessionId}/approve-plan`, {
-              method: 'POST',
-              body: JSON.stringify({ approved }),
+          const result = await decideChatPlan(
+            `/ai/sessions/${tab.sessionId}/approve-plan`,
+            approved,
+            'Failed to process plan approval',
+          );
+          if (result.kind === 'policy_refused') {
+            // The organization's approval policy refused the approve: the plan
+            // is still waiting, and the card links to its request on the
+            // Approvals page.
+            const current = getTab(tabId)?.pendingPlan;
+            if (current && current.planId === tab.pendingPlan?.planId) {
+              updateTab(tabId, { pendingPlan: { ...current, policyRefusal: result.refusal } });
+            }
+            return;
+          }
+          if (result.kind === 'failed') return;
+          if (approved && tab.pendingPlan) {
+            updateTab(tabId, {
+              pendingPlan: null,
+              hasApprovalPending: false,
+              activePlan: {
+                planId: tab.pendingPlan.planId,
+                steps: tab.pendingPlan.steps,
+                currentStepIndex: 0,
+                status: 'executing',
+              },
             });
-            if (!res.ok) {
-              const data = await res.json().catch(() => null);
-              updateTab(tabId, { error: extractApiError(data, 'Failed to process plan approval') });
-              return;
-            }
-            if (approved && tab.pendingPlan) {
-              updateTab(tabId, {
-                pendingPlan: null,
-                hasApprovalPending: false,
-                activePlan: {
-                  planId: tab.pendingPlan.planId,
-                  steps: tab.pendingPlan.steps,
-                  currentStepIndex: 0,
-                  status: 'executing',
-                },
-              });
-            } else {
-              updateTab(tabId, { pendingPlan: null, hasApprovalPending: false });
-            }
-          } catch (err) {
-            console.error('[Workspace] Plan approval failed:', err);
-            updateTab(tabId, { error: 'Failed to process plan approval' });
+          } else {
+            updateTab(tabId, { pendingPlan: null, hasApprovalPending: false });
           }
         },
 

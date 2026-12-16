@@ -26,7 +26,8 @@ vi.mock('../services/userRiskScoring', () => ({
   listUserRiskEvents: vi.fn(),
   getOrCreateUserRiskPolicy: vi.fn(),
   updateUserRiskPolicy: vi.fn(),
-  assignSecurityTraining: vi.fn()
+  assignSecurityTraining: vi.fn(),
+  UserRiskSubjectNotMemberError: class UserRiskSubjectNotMemberError extends Error {}
 }));
 
 vi.mock('../services/mlFeedbackEmitters', () => ({
@@ -42,7 +43,8 @@ import {
   getUserRiskOrgMembership,
   listUserRiskEvents,
   listUserRiskScores,
-  updateUserRiskPolicy
+  updateUserRiskPolicy,
+  UserRiskSubjectNotMemberError
 } from '../services/userRiskScoring';
 import { resolveOrgAccess } from '../middleware/auth';
 import { emitUserRiskFeedback } from '../services/mlFeedbackEmitters';
@@ -490,6 +492,21 @@ describe('userRiskRoutes', () => {
       eventType: 'training.assigned',
       outcome: 'assigned'
     }));
+  });
+
+  it('POST /assign-training returns 404 for a member whose account is not active', async () => {
+    vi.mocked(getUserRiskOrgMembership).mockResolvedValue(true);
+    vi.mocked(assignSecurityTraining).mockRejectedValue(new UserRiskSubjectNotMemberError());
+
+    const app = buildApp();
+    const res = await app.request('/user-risk/assign-training', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: USER_ID })
+    });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'User not found in this organization' });
+    expect(emitUserRiskFeedback).not.toHaveBeenCalled();
   });
 });
 

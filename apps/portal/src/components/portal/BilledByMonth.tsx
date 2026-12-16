@@ -17,8 +17,8 @@ export interface BilledMonth {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** Drafts were never sent; a void was withdrawn. Neither is a bill. */
-const NOT_BILLED = new Set<InvoiceSummary['status']>(['draft', 'void']);
+/** Drafts were never sent; a void was withdrawn; a refunded invoice's money was returned. None is a bill. */
+const NOT_BILLED = new Set<InvoiceSummary['status']>(['draft', 'void', 'refunded']);
 
 export function billedByMonth(invoices: InvoiceSummary[], now: Date = new Date()): BilledMonth[] {
   const months: BilledMonth[] = [];

@@ -40,7 +40,7 @@ describe("IntegrationsPage — EDR providers sub-tab", () => {
     window.location.hash = "#security";
     render(<IntegrationsPage />);
     expect(screen.getByTestId("stub-security")).toBeTruthy();
-    fireEvent.click(screen.getByRole("link", { name: "EDR providers" }));
+    fireEvent.click(screen.getByRole("link", { name: /^EDR providers\s*\(Beta\)$/ }));
     expect(window.location.hash).toBe("#edr");
     expect(screen.getByTestId("stub-edr")).toBeTruthy();
   });

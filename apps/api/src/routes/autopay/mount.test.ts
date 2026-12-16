@@ -339,7 +339,7 @@ it('Charge now authorizes before collection and closes its read context',async()
  chargeRows();h.collect.mockImplementation(async input=>{expect(h.context).toBe(false);return {outcome:'created',attemptId:'attempt'};});
  expect((await charge()).status).toBe(200);
  expect(h.access).toHaveBeenCalled();
- expect(h.collect).toHaveBeenCalledWith({invoiceId:id,scheduleId:'schedule-1',initiatedBy:'msp_charge_now'});
+ expect(h.collect).toHaveBeenCalledWith({invoiceId:id,scheduleId:'schedule-1',initiatedBy:'msp_charge_now',initiatedByUserId:'user'});
 });
 it('Charge now requires auth, invoice write, rollout and a UUID',async()=>{
  expect((await charge({authorization:''})).status).toBe(401);

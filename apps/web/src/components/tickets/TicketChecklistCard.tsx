@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
 import {
@@ -51,6 +52,9 @@ const FRIENDLY: Record<string, string> = {
 export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsChange, canSavePartnerWide = false, readOnly = false }: Props) {
   const { t } = useTranslation('checklists');
   const [items, setItems] = useState<ChecklistItem[]>([]);
+  // Checklists are partner-only on the API; an organization-scope token would
+  // only collect 403s (#13578), so the card makes no request and renders nothing.
+  const orgScope = useIsOrganizationScope();
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -85,6 +89,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
   );
 
   const refresh = useCallback(async () => {
+    if (orgScope) return;
     setLoading(true);
     try {
       const summary = await listChecklist(fetchWithAuth, ticketId);
@@ -102,7 +107,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
     } finally {
       setLoading(false);
     }
-  }, [ticketId]);
+  }, [ticketId, orgScope]);
 
   useEffect(() => {
     void refresh();
@@ -154,10 +159,10 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
   // one case fetches eagerly. A ticket that already has a checklist stays at
   // one request until the technician actually opens the picker.
   useEffect(() => {
-    if (!compactMode && !loading && !loadFailed && total === 0 && templates === null) {
+    if (!orgScope && !compactMode && !loading && !loadFailed && total === 0 && templates === null) {
       void loadTemplates();
     }
-  }, [compactMode, loading, loadFailed, total, templates, loadTemplates]);
+  }, [orgScope, compactMode, loading, loadFailed, total, templates, loadTemplates]);
 
   // Held in a ref so a caller passing an inline lambda cannot make this effect
   // re-fire on every render (the parent's own setState would then loop). The
@@ -348,6 +353,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
   // A ticket with no checklist gains no clutter — unless a template exists, in
   // which case the card is the only reachable way to get one. A ticket whose
   // checklist FAILED to load is neither, and must not disappear silently.
+  if (orgScope) return null;
   const hasTemplates = Array.isArray(templates) && templates.length > 0;
   // `templatesFailed` keeps the card mounted: "we could not find out" must not
   // render identically to "there are none".

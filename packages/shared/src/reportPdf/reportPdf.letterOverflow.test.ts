@@ -93,6 +93,26 @@ const summary: HardwareLifecycleSummary = {
     'Plan replacements for SAM4 this quarter, starting with SAM4 (7 years old).',
     'LAW-SRV is covered by warranty until November 2026; budget to replace it when coverage ends.',
   ],
+  // The Storage section (#13090): a 255-character Linux mount point and a
+  // 63-character device name (the hostname limit) must stay inside the page.
+  storage: (() => {
+    const GiB = 2 ** 30;
+    const mount = `/srv/${'archive-volume-'.repeat(17)}`.slice(0, 255);
+    const longName = 'FILESERVER-ACCOUNTING-AND-PAYROLL-ARCHIVE-PRIMARY-NODE-0123456';
+    const drive = (volumeId: string, projectedFullOn: string | null, over: Record<string, unknown> = {}) => ({
+      volumeId, deviceId: `d-${volumeId}`, deviceName: longName, site: 'Main Office - Building 4 West Wing',
+      mountPoint: mount, totalBytes: 8e12, inUseBytes: 7.6e12, paceBytesPerDay: 9 * GiB,
+      projectedFullOn, needBytes1y: 1.1e13, needBytes3y: 1.8e13, estimated: true, ...over,
+    });
+    return {
+      forecastsComputedFor: '2026-06-09',
+      within90: [drive('a', '2026-06-01'), drive('b', '2026-07-14', { estimated: false })],
+      within180: [drive('c', '2026-10-01', { totalBytes: 1.82 * 2 ** 40, inUseBytes: 1.82 * 2 ** 40, needBytes1y: 14.71 * 2 ** 40, needBytes3y: 14.71 * 2 ** 40 })],
+      fastestGrowers: [drive('d', null, { paceBytesPerDay: 0.2 * GiB })],
+      totals: { within90: 30, within180: 1, fastestGrowers: 1 },
+      gatheringCount: 4,
+    };
+  })(),
 };
 
   return summary;
@@ -107,6 +127,7 @@ function row(partial: Partial<BackupHealthRow> & { key: string; name: string }):
     lastSuccessAt: null, lastSessionAt: null, selectedBytes: null, usedBytes: null, errorsCount: 0,
     dataSources: [], history28d: [], agentOnline: null,
     verifiedBootableAt: null, verifiedBootable: null, verifiedBootableFailedChecks: null,
+    lastTestRestoreAt: null, lastTestRestoreStatus: null,
     ...partial,
   } as BackupHealthRow;
 }

@@ -8,7 +8,7 @@ import './setup';
 
 import { createHash, randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const faults = vi.hoisted(() => ({
@@ -16,6 +16,8 @@ const faults = vi.hoisted(() => ({
   selectWithField: null as string | null,
   /** How many selects the fault hit, so a case cannot pass by never reaching it. */
   selectHits: 0,
+  /** Stop failing after this many hits (null: fail every matching select). */
+  selectMaxHits: null as number | null,
   approvers: null as string[] | null,
   /** Elevation ingest refuses a device with UAC capture off, the default. */
   pamEnabled: false,
@@ -42,7 +44,8 @@ vi.mock('../../db', async (importOriginal) => {
         const value = (target as unknown as Record<string | symbol, unknown>)[prop];
         if (prop !== 'select') return value;
         return (fields?: Record<string, unknown>) => {
-          if (faults.selectWithField && fields && faults.selectWithField in fields) {
+          if (faults.selectWithField && fields && faults.selectWithField in fields
+            && (faults.selectMaxHits === null || faults.selectHits < faults.selectMaxHits)) {
             faults.selectHits += 1;
             return failingQuery();
           }
@@ -83,16 +86,19 @@ vi.mock('../../services/pamApprovers', async (importOriginal) => {
 import {
   agentLogs,
   approvalRequests,
+  auditLogs,
   deviceEventLogs,
   devices,
   deviceIpHistory,
   elevationRequests,
   onedriveDeviceState,
+  partners,
 } from '../../db/schema';
 import { elevationRequestsRoutes } from '../../routes/agents/elevationRequests';
 import { eventLogsRoutes } from '../../routes/agents/eventlogs';
 import { heartbeatRoutes } from '../../routes/agents/heartbeat';
 import { createAgentWsHandlers } from '../../routes/agentWs';
+import * as calendars from '../../services/businessCalendars/resolve';
 import { captureException } from '../../services/sentry';
 import { clearStatementFaults, failWritesOn } from './caughtQueryFaults';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
@@ -166,6 +172,31 @@ describe('heartbeat catches inside the request transaction (real PostgreSQL)', (
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ status: 'ok', agentVersion: '1.0.0-test', metricsAvailable: false, ...body }),
     });
+
+  runDb('a failed hours query preserves the device identity and the heartbeat write', async () => {
+    const device = await deviceFixture();
+    const before = (await readDevice(device.deviceId)).lastSeenAt!;
+    await getTestDb().update(partners).set({
+      name: 'Example Support', settings: { contact: { phone: '555-0100' } },
+    }).where(eq(partners.id, device.partnerId));
+    const hours = vi.spyOn(calendars, 'resolvePartnerSupportHours').mockImplementationOnce(async (db) => {
+      await db.execute(sql`SELECT 1/0`);
+      return null;
+    });
+    try {
+      const res = await beat(device, 'agent', {
+        securityCapabilities: { promptIdentityProtocolVersion: 1, promptIdentitySupportVersion: 1 },
+      });
+      expect(res.status, await res.clone().text()).toBe(200);
+      const { promptIdentity } = await res.json() as { promptIdentity?: { support?: unknown } };
+      expect(hours).toHaveBeenCalledOnce();
+      expect(promptIdentity).toMatchObject({ partnerName: 'Example Support', support: { phone: '555-0100' } });
+      expect(promptIdentity?.support).toEqual({ phone: '555-0100' });
+      expect((await readDevice(device.deviceId)).lastSeenAt!.getTime()).toBeGreaterThan(before.getTime());
+    } finally {
+      hours.mockRestore();
+    }
+  });
 
   runDb('CONTROL: a watchdog beat with restart activity writes its trail row', async () => {
     const device = await deviceFixture();
@@ -299,29 +330,31 @@ describe('agent socket catches inside the message transaction (real PostgreSQL)'
     expect(socket.sent.map((frame) => frame.type)).toContain('heartbeat_ack');
   });
 
-  runDb('onClose: a failed status read falls back to offline and reports once, not again at commit', async () => {
+  // #13656 W2a: without the row's version nothing proves the agent has not
+  // reconnected already, so a close that cannot read it writes nothing and the
+  // offline detector decides.
+  runDb('onClose: a failed status read writes nothing and reports once, not again at commit', async () => {
     const device = await deviceFixture();
     const socket = await openSocket(device);
-    faults.selectWithField = 'hostname';
+    faults.selectWithField = 'version';
     await socket.handlers.onClose({}, socket.ws);
     faults.selectWithField = null;
     expect(faults.selectHits).toBe(1);
-    expect((await readDevice(device.deviceId)).status).toBe('offline');
+    expect((await readDevice(device.deviceId)).status).toBe('online');
     expect(vi.mocked(captureException)).toHaveBeenCalledTimes(1);
   });
 
-  runDb('onError: a failed status read falls back to offline with no commit failure', async () => {
+  runDb('onError: a failed status read writes nothing, with no commit failure', async () => {
     const device = await deviceFixture();
     const socket = await openSocket(device);
     faults.selectWithField = 'status';
     socket.handlers.onError({}, socket.ws);
-    await vi.waitFor(async () => {
-      expect((await readDevice(device.deviceId)).status).toBe('offline');
-    }, { timeout: 10_000 });
+    await vi.waitFor(() => expect(vi.mocked(captureException)).toHaveBeenCalled(), { timeout: 10_000 });
     await new Promise((resolve) => setTimeout(resolve, 50));
     faults.selectWithField = null;
     expect(faults.selectHits).toBeGreaterThan(0);
-    expect(vi.mocked(captureException)).not.toHaveBeenCalled();
+    expect((await readDevice(device.deviceId)).status).toBe('online');
+    expect(vi.mocked(captureException)).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -390,6 +423,7 @@ describe('elevation request catches inside their transactions (real PostgreSQL)'
   afterEach(async () => {
     faults.pamEnabled = false;
     faults.selectWithField = null;
+    faults.selectMaxHits = null;
     faults.approvers = null;
     await clearStatementFaults();
   });
@@ -436,5 +470,47 @@ describe('elevation request catches inside their transactions (real PostgreSQL)'
     expect(res.status, await res.clone().text()).toBe(201);
     const rows = await getTestDb().select().from(approvalRequests).where(inArray(approvalRequests.userId, [first.id, second.id]));
     expect(rows.map((row) => row.userId)).toEqual([second.id]);
+  });
+
+  runDb('a failed push-token lookup for one approver keeps every approval row (#12889)', async () => {
+    const device = await deviceFixture();
+    const first = await createUser({ partnerId: device.partnerId, orgId: device.orgId, email: `first-${randomUUID()}@example.com` });
+    const second = await createUser({ partnerId: device.partnerId, orgId: device.orgId, email: `second-${randomUUID()}@example.com` });
+    faults.approvers = [first.id, second.id];
+    faults.selectHits = 0;
+    faults.selectMaxHits = 1;
+    faults.selectWithField = 'fcm';
+    const res = await elevation(device);
+    faults.selectWithField = null;
+    expect(faults.selectHits).toBe(1);
+    expect(res.status, await res.clone().text()).toBe(201);
+    const rows = await getTestDb().select().from(approvalRequests).where(inArray(approvalRequests.userId, [first.id, second.id]));
+    expect(rows.map((row) => row.userId).sort()).toEqual([first.id, second.id].sort());
+  });
+
+  runDb('a failed approver lookup commits cleanly and is audited as approver_lookup_failed (#12889)', async () => {
+    const device = await deviceFixture();
+    faults.selectHits = 0;
+    faults.selectMaxHits = 1;
+    // The resolver's first read: the role ids holding pam:approve.
+    faults.selectWithField = 'roleId';
+    const res = await elevation(device);
+    faults.selectWithField = null;
+    expect(faults.selectHits).toBe(1);
+    expect(res.status, await res.clone().text()).toBe(201);
+    const { id } = await res.json() as { id: string };
+    // Written only after the fan-out's system context commits; a rethrow at commit skips it.
+    let audits: Array<{ details: unknown }> = [];
+    await vi.waitFor(async () => {
+      audits = await getTestDb().select({ details: auditLogs.details }).from(auditLogs)
+        .where(and(eq(auditLogs.resourceId, id), eq(auditLogs.action, 'agent.elevation_request.no_approver')));
+      expect(audits).toHaveLength(1);
+    }, { timeout: 5_000, interval: 50 });
+    expect(audits[0]!.details).toMatchObject({
+      flow_type: 'uac_intercept',
+      reason: 'approver_lookup_failed',
+      permission_holders: null,
+      with_notifying_device: null,
+    });
   });
 });

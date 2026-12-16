@@ -153,6 +153,15 @@ describe('scanManifest', () => {
     expect((failure as ManifestScanError).kind).toBe('limit');
   });
 
+  it.each([
+    ['{"extra":', 1],
+    ['{"files":[{"owner":', 3],
+  ] as const)('stops at container 33 in %s', async (prefix, depth) => {
+    const scanner = createManifestScanner({ onEntry: vi.fn() });
+    await scanner.write(prefix + '['.repeat(32 - depth));
+    await expect(scanner.write('[')).rejects.toMatchObject({ kind: 'limit' });
+  });
+
   it('refuses an entry nested too deeply as a limit', async () => {
     const depth = 200;
     const failure = await scan(`{"id":"s","files":[${'['.repeat(depth)}${']'.repeat(depth)}]}`).catch((err: unknown) => err);
@@ -258,7 +267,7 @@ describe('scanManifest top-level fields (#11233)', () => {
   });
 
   it('refuses a request for a key it cannot match or already owns', () => {
-    expect(() => createManifestScanner({ onEntry: () => {} }, { fields: ['aKeyLongerThanSixteen'] })).toThrow();
+    expect(() => createManifestScanner({ onEntry: () => {} }, { fields: ['aKeyThatIsLongerThanThirtyTwoChars'] })).toThrow();
     expect(() => createManifestScanner({ onEntry: () => {} }, { fields: ['files'] })).toThrow();
     expect(() => createManifestScanner({ onEntry: () => {} }, { fields: ['id'] })).toThrow();
   });

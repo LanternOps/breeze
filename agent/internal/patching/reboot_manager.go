@@ -19,6 +19,7 @@
 package patching
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,6 +30,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/config"
 	"github.com/breeze-rmm/agent/internal/flashguard"
+	"github.com/breeze-rmm/agent/internal/restartsuspend"
 )
 
 const (
@@ -65,6 +67,9 @@ type RebootState struct {
 	// now" and "the reboot failed and the machine is still up", which left a
 	// failed reboot visible only in agent logs. Cleared by the next Schedule.
 	LastError string `json:"lastError,omitempty"`
+	// SuspendBitLocker reports that the scheduled restart will suspend
+	// BitLocker immediately before it runs (#12321).
+	SuspendBitLocker bool `json:"suspendBitLocker,omitempty"`
 
 	// Deferral budget for the current schedule (#3207). Zero-valued when the
 	// policy did not enable it, which is the default and reproduces the
@@ -89,6 +94,22 @@ type RebootState struct {
 	DeadlineAction string    `json:"deadlineAction,omitempty"`
 	Held           bool      `json:"held,omitempty"`
 	HeldAt         time.Time `json:"heldAt,omitempty"`
+
+	// OSCountdownArmed reports that the restart has been handed to the OS and
+	// its countdown is still running (#12796): RebootScheduled is false from
+	// that moment, but the machine has not gone down yet. The heartbeat keeps
+	// reporting the restart, and the person's last decision with it, while
+	// this is true. Not on the wire: the heartbeat's RebootStatusReport is the
+	// contract, and the reboot-status command result stays as it was.
+	OSCountdownArmed bool `json:"-"`
+
+	// WaitingForBackup reports a due restart waiting for a running backup to
+	// finish (#13812); BackupWaitUntil is when it stops waiting, stops the
+	// backup and restarts. LastError carries the same, prefixed
+	// RebootWaitingForBackupReason. On the get_reboot_status result only: the
+	// heartbeat's RebootStatusReport is unchanged.
+	WaitingForBackup bool      `json:"waitingForBackup,omitempty"`
+	BackupWaitUntil  time.Time `json:"backupWaitUntil,omitzero"`
 }
 
 // RebootOptions carries everything about a schedule that is not part of the
@@ -103,6 +124,11 @@ type RebootOptions struct {
 	// DeadlineAction is what a restart that cannot begin by the deadline does
 	// (reboot_hold.go). The zero value is today's force.
 	DeadlineAction DeadlineAction
+	// SuspendBitLocker asks for BitLocker to be suspended immediately before
+	// the OS restart (#12321); SuspendOwner is the command that asked. Both
+	// are carried across a postponement, Restart now and an agent restart.
+	SuspendBitLocker bool
+	SuspendOwner     string
 }
 
 // NotifyFunc is called to send a notification to the logged-in user.
@@ -168,6 +194,14 @@ type RebootManager struct {
 	// flashHeld is true while this schedule's OS invocation is held for a
 	// firmware update. Cleared by every schedule and cancellation (cancelLocked).
 	flashHeld bool
+	// backupGate is the backup helper (#13812, reboot_backup_gate.go); nil
+	// restarts without asking. backupDelayed is set once this schedule's OS
+	// invocation has waited for, or stopped, a backup, so the restart is
+	// announced again before it goes ahead. backupStopAt is when backup_stop
+	// was sent; zero when none is in flight. Both cleared by cancelLocked.
+	backupGate    BackupGate
+	backupDelayed bool
+	backupStopAt  time.Time
 	// generation identifies the current schedule. time.Timer.Stop() does not
 	// wait for an AfterFunc callback that has already started — those run on
 	// their own goroutines — so stopping the timers is not enough on its own:
@@ -193,6 +227,14 @@ type RebootManager struct {
 	// Schedule and carried across a postponement and Restart now, like
 	// promptText: a click must never turn a hold restart into a forced one.
 	deadlineAction DeadlineAction
+
+	// suspendBitLocker and suspendOwner are the current schedule's BitLocker
+	// request (#12321), reset and carried exactly like deadlineAction.
+	suspendBitLocker bool
+	suspendOwner     string
+	// beforeRestart is the BitLocker restart step; nil means
+	// restartsuspend.Default(). A seam for tests.
+	beforeRestart func(ctx context.Context, owner, source string, grace time.Duration) (*restartsuspend.Ticket, restartsuspend.Event, error)
 
 	// surface is the restart card (#10190 W05; nil = today's ladder only).
 	// campaign identifies the operator's restart the card belongs to: set by
@@ -227,6 +269,9 @@ type RebootManager struct {
 	// reannounce is the restored campaign still owed an announcement to the
 	// first session that connects (#12827); zero when none is owed.
 	reannounce uint64
+	// dropped is the pending restart the restore refused (#12833); nil when
+	// none was.
+	dropped *DroppedRestart
 	// dueAnchor is the time a restored restart was first due, carried across
 	// restores that moved it (#12827); zero for a time an operator or the
 	// person set. The 24-hour cutoff counts from it.
@@ -272,6 +317,9 @@ func (r *RebootManager) State() RebootState {
 	pending, _ := DetectPendingReboot()
 	r.state.PendingReboot = pending
 	st := r.state
+	// osAborting is left out: Cancel has already cleared ScheduledAt by then,
+	// so the heartbeat reports nothing either way.
+	st.OSCountdownArmed = r.osCountdownRunningLocked()
 	if r.lastUserAction != nil {
 		a := *r.lastUserAction
 		st.LastUserAction = &a
@@ -402,6 +450,8 @@ func (r *RebootManager) scheduleLockedAt(now time.Time, delay time.Duration, dea
 	r.deferralsUsed = 0
 	r.promptText = opts.Prompt
 	r.deadlineAction = opts.DeadlineAction
+	r.suspendBitLocker = opts.SuspendBitLocker
+	r.suspendOwner = opts.SuspendOwner
 	if opts.Deferral.Allowed {
 		// Resume a count from a previous process lifetime, but only for THIS
 		// campaign (same deadline). Best-effort: a missing ledger means zero,
@@ -423,6 +473,7 @@ func (r *RebootManager) scheduleLockedAt(now time.Time, delay time.Duration, dea
 		MaxDeferrals:         opts.Deferral.MaxDeferrals,
 		DeferralMinutes:      opts.Deferral.DeferralMinutes,
 		DeadlineAction:       string(opts.DeadlineAction),
+		SuspendBitLocker:     opts.SuspendBitLocker,
 		// LastError intentionally omitted: a fresh schedule clears any previous
 		// failure, so the field describes only the most recent attempt.
 	}
@@ -539,6 +590,7 @@ func (r *RebootManager) deferSchedule(gen *uint64) (time.Duration, error) {
 	policy := r.deferral
 	promptText := r.promptText
 	action := r.deadlineAction
+	suspend, owner := r.suspendBitLocker, r.suspendOwner
 
 	// Re-schedule under the same options: it cancels the in-flight timers, bumps
 	// the generation and emits a fresh lead notification quoting the new time —
@@ -546,7 +598,8 @@ func (r *RebootManager) deferSchedule(gen *uint64) (time.Duration, error) {
 	// warns WITHOUT opening a dialog (#4941): it fires at offset zero, so a
 	// prompt there would hand back the question the user just answered.
 	if err := r.scheduleLockedAt(now, outcome.NewDelay, deadline, reason, source,
-		RebootOptions{Deferral: policy, Prompt: promptText, DeadlineAction: action}, leadRungWarnsOnly); err != nil {
+		RebootOptions{Deferral: policy, Prompt: promptText, DeadlineAction: action,
+			SuspendBitLocker: suspend, SuspendOwner: owner}, leadRungWarnsOnly); err != nil {
 		return 0, err
 	}
 
@@ -633,6 +686,8 @@ func (r *RebootManager) Cancel() error {
 	r.deferralsUsed = 0
 	r.promptText = RebootPromptText{}
 	r.deadlineAction = DeadlineActionForce
+	r.suspendBitLocker, r.suspendOwner = false, ""
+	r.state.SuspendBitLocker = false
 	r.state.DeadlineAction = ""
 	r.state.DeferralAllowed = false
 	r.state.DeferralsUsed = 0
@@ -770,6 +825,23 @@ func (r *RebootManager) cancelLocked() {
 		r.flashHeld = false
 		r.state.LastError = ""
 	}
+	if r.backupDelayed || !r.backupStopAt.IsZero() {
+		r.clearBackupDelayLocked()
+		r.state.LastError = ""
+	}
+}
+
+// recentRebootsLocked counts the restarts in the 24 hours before now, the
+// number the circuit breaker compares to maxRebootsPerDay. Callers hold r.mu.
+func (r *RebootManager) recentRebootsLocked(now time.Time) int {
+	cutoff := now.Add(-24 * time.Hour)
+	n := 0
+	for _, t := range r.rebootHistory {
+		if t.After(cutoff) {
+			n++
+		}
+	}
+	return n
 }
 
 // emitNotification delivers one rung of the warning ladder, as an interactive
@@ -793,6 +865,14 @@ func (r *RebootManager) emitNotification(gen uint64, rung rebootRung) {
 		held := r.dropHeldLocked(now)
 		r.mu.Unlock()
 		held.announce(r)
+		return
+	}
+	// The closing rung fires with the OS timer, which will refuse a restart the
+	// breaker blocks and say so. Presenting "Restarting now" beside that message
+	// contradicts it, so the closing rung stands down. Once the OS path has
+	// committed, the count includes this restart and the warning must show.
+	if rung.final && !r.osInvoking && !r.osInvoked && r.recentRebootsLocked(r.nowFn()) >= r.maxRebootsPerDay {
+		r.mu.Unlock()
 		return
 	}
 	notifyFn := r.notifyFn
@@ -925,7 +1005,8 @@ func (r *RebootManager) restartNow(gen uint64) error {
 	}
 	if err := r.scheduleLockedAt(r.nowFn(), MinRebootDelay, r.state.Deadline,
 		r.state.Reason, r.state.Source,
-		RebootOptions{Deferral: r.deferral, Prompt: r.promptText, DeadlineAction: r.deadlineAction}, leadRungPrompts); err != nil {
+		RebootOptions{Deferral: r.deferral, Prompt: r.promptText, DeadlineAction: r.deadlineAction,
+			SuspendBitLocker: r.suspendBitLocker, SuspendOwner: r.suspendOwner}, leadRungPrompts); err != nil {
 		return err
 	}
 	// scheduleLockedAt reloaded the count from the ledger, which agrees with
@@ -951,7 +1032,14 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 		held.announce(r)
 		return
 	}
+	gate := r.backupGate
 	r.mu.Unlock()
+
+	// A running backup is waited for, then stopped, before the OS is told
+	// (#13812). Asked on every restart; false means the next check is armed.
+	if gate != nil && !r.backupGateAdmits(gen, grace, gate) {
+		return
+	}
 
 	// Admission touches the disk, so it runs outside the lock; the checks above
 	// are repeated once it returns. It is held through the OS invocation below,
@@ -997,16 +1085,15 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 		r.flashHeld = false
 		r.state.LastError = ""
 	}
+	resumingFromBackup := r.backupDelayed
+	if resumingFromBackup {
+		r.clearBackupDelayLocked()
+		r.state.LastError = ""
+	}
 
 	// Circuit breaker: check reboot frequency
 	now := r.nowFn()
-	cutoff := now.Add(-24 * time.Hour)
-	recentCount := 0
-	for _, t := range r.rebootHistory {
-		if t.After(cutoff) {
-			recentCount++
-		}
-	}
+	recentCount := r.recentRebootsLocked(now)
 
 	if recentCount >= r.maxRebootsPerDay {
 		r.state.RebootScheduled = false
@@ -1016,7 +1103,9 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 		r.dropPendingLocked("the circuit breaker blocking a restart")
 		notifyFn := r.notifyFn
 		maxPerDay := r.maxRebootsPerDay
+		surface, campaign := r.surface, r.campaign
 		r.mu.Unlock()
+		r.tellCancelled(surface, campaign)
 
 		log.Warn("reboot blocked by circuit breaker",
 			"recentReboots", recentCount, "maxPerDay", maxPerDay)
@@ -1028,6 +1117,51 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 				"critical")
 		}
 		return
+	}
+
+	// #12321: the BitLocker step runs at the restart itself — after the flash
+	// guard's admission and the circuit breaker, before the attempt counts —
+	// so a refusal is neither a restart attempt nor a "restarted" entry.
+	var ticket *restartsuspend.Ticket
+	if r.suspendBitLocker {
+		owner := r.suspendOwner
+		before := r.beforeRestart
+		if before == nil {
+			before = restartsuspend.Default().BeforeRestart
+		}
+		r.mu.Unlock()
+		t, _, stepErr := before(context.Background(), owner, "schedule_reboot", grace)
+		r.mu.Lock()
+		// The step ran outside the lock: the schedule may have been cancelled or
+		// replaced meanwhile. Checked before the refusal, so a refusal never
+		// clears a replacement schedule whose timer is still armed.
+		if r.stopped || gen != r.generation {
+			r.mu.Unlock()
+			if stepErr == nil {
+				t.Failed(context.Background())
+			}
+			return
+		}
+		if stepErr != nil {
+			r.state.RebootScheduled = false
+			r.state.LastError = "restart refused: " + stepErr.Error()
+			r.dropPendingLocked("BitLocker suspend refusing the restart")
+			surface, campaign := r.surface, r.campaign
+			r.mu.Unlock()
+			r.tellOSRestartFailed(surface, campaign)
+			log.Warn("scheduled restart refused: BitLocker could not be suspended", "error", stepErr.Error())
+			return
+		}
+		ticket = t
+		// A hold may also have run past its window while the step ran.
+		if stepNow := r.nowFn(); r.holdOverdueLocked(stepNow.Add(grace)) {
+			held := r.dropHeldLocked(stepNow)
+			r.mu.Unlock()
+			ticket.Failed(context.Background())
+			held.announce(r)
+			return
+		}
+		now = r.nowFn()
 	}
 
 	// Record this reboot
@@ -1051,8 +1185,13 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 
 	// The ladder's closing notice may be hours old by now, and no reboot is ever
 	// silent.
-	if resumingFromHold && resumeNotifyFn != nil {
-		resumeNotifyFn(flashHoldResumeTitle, flashHoldResumeBody, "critical")
+	if resumeNotifyFn != nil {
+		switch {
+		case resumingFromHold:
+			resumeNotifyFn(flashHoldResumeTitle, flashHoldResumeBody, "critical")
+		case resumingFromBackup:
+			resumeNotifyFn(backupResumeTitle, backupResumeBody, "critical")
+		}
 	}
 
 	// The restart now belongs to the OS. Clear the record before the command
@@ -1081,6 +1220,7 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 		r.finishOSInvokeLocked()
 		r.state.LastError = "no OS reboot implementation for this platform"
 		r.mu.Unlock()
+		ticket.Failed(context.Background())
 		r.tellOSRestartFailed(surface, campaign)
 		return
 	}
@@ -1090,6 +1230,7 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 	if err != nil {
 		r.state.LastError = fmt.Sprintf("OS reboot invocation failed: %v", err)
 		r.mu.Unlock()
+		ticket.Failed(context.Background())
 		r.tellOSRestartFailed(surface, campaign)
 		// A failed shutdown invocation used to be discarded entirely: the old
 		// code called exec.Command(...).Run() and ignored the error, so a
@@ -1100,6 +1241,7 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 	r.osInvoked = true
 	r.osCountdownEnds = now.Add(grace + flashguard.CountdownSlack)
 	r.mu.Unlock()
+	ticket.Issued()
 }
 
 // OSCountdownArmed reports whether the OS has been, or is being, told to go down,
@@ -1108,10 +1250,17 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 func (r *RebootManager) OSCountdownArmed() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.osInvoking || r.osAborting {
+	if r.osAborting {
 		return true
 	}
-	return r.osInvoked && r.nowFn().Before(r.osCountdownEnds)
+	return r.osCountdownRunningLocked()
+}
+
+// osCountdownRunningLocked: the OS is being, or has been, told to go down and
+// that countdown has not run out (osCountdownEnds bounds a countdown aborted
+// outside Breeze). Callers must hold r.mu.
+func (r *RebootManager) osCountdownRunningLocked() bool {
+	return r.osInvoking || (r.osInvoked && r.nowFn().Before(r.osCountdownEnds))
 }
 
 // finishOSInvokeLocked releases the invocation window: it clears osInvoking and

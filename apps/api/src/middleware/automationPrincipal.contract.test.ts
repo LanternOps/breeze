@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { HIDDEN_FEATURE_KEYS } from '@breeze/shared';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { aiTools } from '../services/aiTools';
@@ -46,6 +47,10 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   'middleware/auth.ts:if (isAutomationPrincipal(auth)) {': 'automation',
   'middleware/auth.ts:if (auth && isAutomationPrincipal(auth)) {': 'automation',
 
+  // Own-organization read gate (#13578): a machine principal never takes the
+  // own-org path; it gets the strict organizations:read gate, which refuses it.
+  "middleware/orgReadOrOwnOrgRead.ts:if (auth.scope !== 'organization' || !auth.orgId || isAutomationPrincipal(auth)) {": 'automation',
+
   // --- RBAC / human-only / MFA gates ---------------------------------------
   // No role: the token-less fallbacks would grant everything.
   'services/aiGuardrails.ts:if (isAutomationPrincipal(auth)) {': 'automation',
@@ -76,7 +81,10 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   // #9528: the name-level org-list fallback for a partner caller without
   // organizations:read is for people; a machine principal gets the strict gate.
   "routes/orgs.ts:if (auth.scope !== 'partner' || isAutomationPrincipal(auth)) return requireOrgRead(c, next);": 'automation',
-  'services/aiToolsCompliance.ts:if (isAutomationPrincipal(auth)) return EXECUTABLE_RULES_MANAGE_POLICY_DENIED_MESSAGE;': 'automation',
+  'services/configPolicyCodeAuthoring.ts:if (isAutomationPrincipal(auth)) {': 'automation',
+  'services/softwarePolicyExecutableRulesAuthorization.ts:if (isAutomationPrincipal(auth)) return denied;': 'automation',
+  // A device-acting policy automation needs a person's devices:execute; a machine principal has no role.
+  'services/aiToolsConfigPolicy.ts:if (isAutomationPrincipal(auth)) {': 'automation',
   'services/aiToolsRestoreAuthorization.ts:if (isAutomationPrincipal(auth)) return fallback;': 'automation',
   'services/securityScanSweepTargets.ts:if (isAutomationPrincipal(auth)) return Promise.resolve(null);': 'automation',
   'services/aiAgents/access.ts:if (isAutomationPrincipal(auth)) {': 'automation',
@@ -85,7 +93,6 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   "services/aiToolsDiagnosticAccess.ts:if (isAutomationPrincipal(auth)) return refuseAgentPrincipal('revoke_diagnostic_access');": 'automation',
   "services/aiToolsMessaging.ts:if (isAutomationPrincipal(auth)) return jsonError('send_endpoint_message is not available to autonomous agents or flows');": 'automation',
   'services/aiToolsNetwork.ts:return isAutomationPrincipal(auth);': 'automation',
-  'services/aiToolsUI.ts:return isAutomationPrincipal(auth);': 'automation',
   'services/aiToolsDns.ts:return isAutomationPrincipal(auth);': 'automation',
   'services/aiToolsPam.ts:return isAutomationPrincipal(auth);': 'automation',
   'services/aiToolsFleet.ts:return isAutomationPrincipal(auth);': 'automation',
@@ -140,6 +147,12 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   "services/actionIntents/intentService.ts:if (auth.principal.kind === 'ai_agent') {": 'agent_only',
   "services/actionIntents/intentService.ts:auth.principal?.kind !== 'ai_agent'": 'agent_only',
   "services/actionIntents/intentService.ts:const agentTier2 = auth.principal.kind === 'ai_agent' && guardrail.tier === 2;": 'agent_only',
+  // #12956 W01: the wispAssessment input belongs to the assessment run's own
+  // ai_agent principal; every other principal (a flow included) is refused.
+  "services/actionIntents/intentService.ts:if (auth.principal.kind !== 'ai_agent') {": 'agent_only',
+  // #12956 W01: a refused assessment proposal is recorded only by the
+  // ai_agent principal of its own run (its run id and agent id).
+  "services/actionIntents/closedProposal.ts:if (principal.kind !== 'ai_agent' || principal.runId !== input.run.id || principal.agentId !== input.run.agentId) {": 'agent_only',
 };
 
 /**
@@ -195,6 +208,12 @@ const AGENT_ONLY_FLOW_HANDLING: Record<string, { reachableVia: readonly string[]
     reachableVia: ['restore_c2c_items'],
     flowGuard: "case 'flow':",
   },
+  "services/actionIntents/closedProposal.ts:if (principal.kind !== 'ai_agent' || principal.runId !== input.run.id || principal.agentId !== input.run.agentId) {": {
+    // Only the Wisp assessment finalizer calls recordRefusedProposal, for a
+    // proposed tool such as manage_services; a flow principal is refused.
+    reachableVia: ['manage_services'],
+    flowGuard: "if (principal.kind === 'flow') invalid('A flow run cannot record a Wisp assessment proposal');",
+  },
   ...Object.fromEntries(
     [
       "services/actionIntents/intentService.ts:const isAgentIntent = auth.principal.kind === 'ai_agent';",
@@ -203,6 +222,7 @@ const AGENT_ONLY_FLOW_HANDLING: Record<string, { reachableVia: readonly string[]
       "services/actionIntents/intentService.ts:if (auth.principal.kind === 'ai_agent') {",
       "services/actionIntents/intentService.ts:auth.principal?.kind !== 'ai_agent'",
       "services/actionIntents/intentService.ts:const agentTier2 = auth.principal.kind === 'ai_agent' && guardrail.tier === 2;",
+      "services/actionIntents/intentService.ts:if (auth.principal.kind !== 'ai_agent') {",
     ].map((key) => [
       key,
       {
@@ -224,6 +244,7 @@ const AUTOMATION_KIND_SETS: Record<string, string> = {
 
 /** Lines that are not a principal branch at all. Explicit, reviewed. */
 const OUT_OF_SCOPE_SITES: Record<string, string> = {
+  "services/wisp/unattendedAudit.ts:const { actorType = 'ai_agent', partnerId: _partnerId, trigger: _trigger, ...row } = buildAuditLogParams(": 'W03b: the audit actor type of the decision audit row (a destructure default), not a principal branch',
   "services/flows/toolRuns.ts:agent_tier1: 'ai_agent',": 'W5 PR C: triggerer kind → flow_runs.triggered_via value, not a principal branch',
   "services/flows/agentFlowTools.ts:return startToolRun(gated, args, 'ai_agent', { kind: 'agent_tier1', agentRunId: run.id, orgId: run.orgId }, { parentAgentRunId: run.id });":
     'W5 PR C: the flow_runs.triggered_via lane value of an agent-started run, not a principal branch',
@@ -240,9 +261,16 @@ const OUT_OF_SCOPE_SITES: Record<string, string> = {
   "services/aiOriginSummary.ts:} else if (kind === 'ai_agent' && row.aiAgentRunId) {": 'AiInitiatorKind, not the principal',
   "services/actionIntents/actorContext.ts:case 'ai_agent':": 'stored origin_principal_kind switch (its flow arm is Task A5)',
   "services/aiToolsFilesystem.ts:actorType: requestedBy ? 'user' as const : 'ai_agent' as const,": 'audit actorType value',
+  "services/wisp/actionReports.ts:const { actorType = 'ai_agent', partnerId: _partnerId, trigger: _trigger, ...row } = buildAuditLogParams(":
+    'audit actorType default of a W03b report-phase audit row, not a principal branch',
   "services/ticketService.ts:case 'ai_agent': return actor.runId ? { agentRunId: actor.runId } : {};": 'TicketActor discriminant',
   "services/ticketService.ts:case 'ai_agent':": 'TicketActor discriminant',
   "services/ticketService.ts:case 'ai_agent': return 'ai_agent';": 'TicketActor discriminant',
+  // #13964: the comment author role of an ai_agent TicketActor. A flow principal is never
+  // mapped to that actor (aiToolsTicketing actorFrom) and its manage_tickets comment is refused.
+  "services/ticketService.ts:case 'ai_agent': return 'ai_assistant';": 'TicketActor discriminant',
+  // AI-run helpdesk loop W06 (#4176): addTicketComment's reply-intent gate.
+  "services/ticketService.ts:const aiAuthor = actor.kind === 'ai_agent' ? actor : null;": 'TicketActor discriminant',
 };
 
 /** Value shapes tagged ai_agent — records, not principal branches. */
@@ -300,6 +328,16 @@ function isOutOfScope(hit: Hit): boolean {
   if (hit.key in REVIEWED_AI_AGENT_SITES) return false;
   return OUT_OF_SCOPE_SHAPES.some(({ re }) => re.test(hit.text));
 }
+
+// This classification covers every registered tool. Tools owned by a hidden feature (feature
+// maturity registry) leave the catalog until previewed; aiToolFeatureMaturity.contract.test.ts
+// covers that, so this file previews every hidden feature.
+beforeAll(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', HIDDEN_FEATURE_KEYS.join(','));
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('automation principal sweep (tool catalog W04, #5219)', () => {
   it('scans a real inventory (an empty walk can never read green)', () => {

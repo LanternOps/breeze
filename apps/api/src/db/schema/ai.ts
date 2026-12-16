@@ -207,8 +207,8 @@ export const aiToolExecutions = pgTable('ai_tool_executions', {
   // created for (Tier-3 chat flow only — services/actionIntents/intentService.ts's
   // createActionIntent). NULL for legacy Tier-2 per_step / helper-PAM
   // executions, which never go through the intents layer. Set in
-  // 2026-07-18-c-ai-executions-intent-id.sql; used by handleApproval
-  // (services/aiAgent.ts) to detect intent-backed executions and refuse to
+  // 2026-07-18-c-ai-executions-intent-id.sql; used by
+  // loadSelfDecidableExecution (services/aiAgent.ts) to detect intent-backed executions and refuse to
   // report a self-approval success for them (whole-branch review CRITICAL-3).
   intentId: uuid('intent_id').references(() => actionIntents.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').defaultNow().notNull(),

@@ -135,6 +135,7 @@ const GRANT_REF = { grantId: GRANT, grantRevisionId: REV, requestedByRunId: RUN 
 /** A full live GrantCeiling over ORG (W02: the analysis launcher evaluates export grants against it). */
 function liveCeiling(o: Partial<GrantCeiling> = {}): GrantCeiling {
   return {
+    assessmentAutonomy: { pinned: null, live: 'ask' },
     grantId: GRANT, revisionId: REV, partnerId: PARTNER, grantorUserId: GRANTOR, scopeOrgId: null, partnerWide: true,
     orgIds: new Set([ORG]), siteIds: null, permissionKeys: new Set(['*:*']), toolAllowlist: null,
     deniedTools: new Set(), orgTerms: new Map(), status: 'active', ...o,

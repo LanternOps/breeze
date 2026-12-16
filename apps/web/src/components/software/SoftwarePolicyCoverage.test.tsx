@@ -193,3 +193,53 @@ describe("SoftwareInventory Deny refused by the API (#9635)", () => {
     );
   });
 });
+
+describe("SoftwareInventory Approve whose default list was saved but not linked", () => {
+  const REASON = "This policy carries privileged access management (PAM) settings; pam.manage_policy is required.";
+  const answerWith = (defaultConfigPolicyLink?: unknown) => async (url: string, init?: RequestInit) => {
+    if (url === "/software-inventory/approve" && init?.method === "POST") {
+      return json({ success: true, policyId: "p-new", ...(defaultConfigPolicyLink ? { defaultConfigPolicyLink } : {}) }, 201);
+    }
+    return json({
+      data: [
+        { name: "Zoom", vendor: null, deviceCount: 4, versions: [], firstSeen: null, lastSeen: null, policyStatus: "no_policy" },
+      ],
+      pagination: { total: 1 },
+    });
+  };
+
+  it("shows the saved entry and one warning that the default list was not linked, with the API's reason", async () => {
+    fetchMock.mockImplementation(answerWith({ linked: false, error: REASON, code: "PAM_MANAGE_POLICY_REQUIRED" }));
+
+    render(<SoftwareInventory />);
+
+    fireEvent.click(await screen.findByTestId("software-inventory-actions-Zoom"));
+    fireEvent.click(screen.getByTestId("software-inventory-approve"));
+
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "warning" })),
+    );
+    const toasts = showToast.mock.calls.map((c) => c[0] as { type: string; message: string });
+    expect(toasts).toContainEqual(expect.objectContaining({ type: "success", message: expect.stringContaining('"Zoom" added to allowlist') }));
+    const warnings = toasts.filter((t) => t.type === "warning");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]!.message).toContain('"Default Allowlist"');
+    expect(warnings[0]!.message).toContain("not linked");
+    expect(warnings[0]!.message).toContain(REASON);
+  });
+
+  it("shows plain success when the default list was linked", async () => {
+    fetchMock.mockImplementation(answerWith({ linked: true }));
+
+    render(<SoftwareInventory />);
+
+    fireEvent.click(await screen.findByTestId("software-inventory-actions-Zoom"));
+    fireEvent.click(screen.getByTestId("software-inventory-approve"));
+
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })),
+    );
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([u]) => String(u).startsWith("/software-inventory?")).length).toBeGreaterThan(1));
+    expect(showToast.mock.calls.map((c) => (c[0] as { type: string }).type)).not.toContain("warning");
+  });
+});

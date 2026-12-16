@@ -139,6 +139,8 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   'topology_node_bindings',
   // Learned networks (#12369 W01a): device memberships; also ON DELETE CASCADE from devices.
   'learned_network_devices',
+  // Breeze Assist credentials (#13240 W04); also ON DELETE CASCADE from devices.
+  'helper_principal_tokens',
   'topology_device_presence',
   'topology_device_presence_days',
   'bare_metal_recoveries',
@@ -163,6 +165,7 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   // #11736: snapshots reference the checkpoint header (ON DELETE RESTRICT), so it goes after backup_snapshots.
   // Its entries table has no device_id and cascades from the header.
   'backup_tree_checkpoints',
+  'backup_seed_series',
   'backup_jobs', 'backup_snapshot_retirements',
   // Application backup & DR
   'sql_instances', 'local_vaults', 'hyperv_vms',
@@ -176,7 +179,7 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   // (ON DELETE SET NULL), so delete the state rows before the episodes.
   'monitor_device_state', 'monitor_episodes',
   'agent_health_observations', 'software_inventory_observations',
-  'device_group_memberships', 'group_membership_log',
+  'device_group_admissions', 'device_group_memberships', 'group_membership_log',
   'device_hardware',
   'device_hardware_components',
   'device_hardware_events',
@@ -197,6 +200,11 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   // Vendor update status (#11068) — FK (device_id, org_id) -> devices(id, org_id)
   // ON DELETE CASCADE; leaf table, no children.
   'device_oem_update_status',
+  // Per-volume disk history (#13090) — both FK (device_id, org_id) -> devices(id, org_id)
+  // ON DELETE CASCADE. The history row also FKs its catalog row ((volume_id, device_id)
+  // -> device_volumes(id, device_id) ON DELETE CASCADE), so it is listed first.
+  'device_volume_usage_daily',
+  'device_volumes',
   // Network-isolation episodes (#10089) — FK (device_id, org_id) -> devices(id, org_id) ON DELETE CASCADE;
   // leaf table, no children. Device delete with an unresolved episode is refused upstream (W1c).
   'device_network_isolations',
@@ -207,9 +215,9 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   'device_workload_runtimes', 'device_workloads',
   // Administrator-approved diagnostic read grants — FK device_id -> devices.id
   // plus a deferred composite (device_id, org_id) -> devices(id, org_id), both
-  // without cascade. approval_requests rows reference it ON DELETE SET NULL;
-  // a BEFORE DELETE trigger expires their pending cards first. Grants for a
-  // deleted device are void.
+  // without cascade. approval_requests rows reference it ON DELETE SET NULL,
+  // and approval_requests_close_on_target_removal closes and marks each one.
+  // Grants for a deleted device are void.
   'diagnostic_access_grants',
   // Durable external-system identity (#3257 W06) — FK (device_id, org_id) ->
   // devices(id, org_id) ON DELETE CASCADE; leaf table, no children.
@@ -270,6 +278,8 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   // Endpoint messaging (#8742 W02): receipts before deliveries (receipts ->
   // deliveries FK, ON DELETE CASCADE either way).
   'endpoint_message_receipts', 'endpoint_message_deliveries',
+  // BitLocker restart event receipts (#12321).
+  'restart_bitlocker_event_receipts',
   // Endpoint live chat (#8743 W03): messages before conversations (messages ->
   // conversations FK, ON DELETE CASCADE either way).
   'endpoint_conversation_messages', 'endpoint_conversations',

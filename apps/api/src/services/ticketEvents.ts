@@ -42,13 +42,21 @@ export type TicketEvent = TicketEventEnvelope & (
   // worker's resolved-email branch now reads it from the ticket row instead.
   | { type: 'ticket.status_changed'; payload: { from: TicketStatus; to: TicketStatus } }
   | { type: 'ticket.assigned'; payload: { assigneeId: string | null } }
+  | { type: 'ticket.requester_replied'; payload: {
+      commentId: string | null;
+      previousTicketId: string | null;
+      channel: 'assist' | 'email' | 'portal';
+      liveUserId: string | null;
+    } }
   // `inbound` marks a comment that originated from an inbound customer email. The
   // notify worker's ticket.commented branch skips the requester echo when
   // event.payload.inbound is set (guard: `isPublic && !inbound`), so the email is
   // never bounced back to the same sender — preventing a mail loop.
   // verificationId: set when the comment is a caller-verification system
   // effect (#6354); emitted post-commit by ticketOutboxPublisher.
-  | { type: 'ticket.commented'; payload: { commentId: string; isPublic: boolean; inbound?: boolean; verificationId?: string } }
+  // aiReplyIntentId (W07 #4176): set on a published AI reply; the notify
+  // worker mails that intent's pinned recipient with the disclosure.
+  | { type: 'ticket.commented'; payload: { commentId: string; isPublic: boolean; inbound?: boolean; verificationId?: string; aiReplyIntentId?: string } }
   | { type: 'ticket.updated'; payload: { changed: string[] } }
   | { type: 'ticket.sla_breached'; payload: { target: 'response' | 'resolution'; internalNumber: string | null; subject: string; assigneeId: string | null } }
   // One-time autoresponse acknowledgement for an email-created ticket (spec §5).

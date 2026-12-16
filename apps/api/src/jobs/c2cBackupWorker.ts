@@ -23,6 +23,7 @@ import {
   type RunSyncData,
 } from './c2cEnqueue';
 import { createC2cSyncJobIfIdle } from '../services/c2cJobCreation';
+import { isFeatureVisible } from '../services/featureMaturity';
 import {
   authorizeAndFinalizeC2cQueuedWork,
   type C2cQueuedAuthorizationDependencies,
@@ -48,6 +49,13 @@ type C2cJobData = CheckSchedulesData | RunSyncData | ProcessRestoreData;
 // ── Worker ───────────────────────────────────────────────────────────────────
 
 export function createC2cWorker(): Worker<C2cJobData> {
+  // Visibility is fixed for the life of the process, so one line at start-up is the operator's
+  // signal that saved schedules are not running (the tick itself returns quietly).
+  if (!isFeatureVisible('c2c_backup')) {
+    console.warn(
+      '[C2CBackupWorker] Cloud Backup is not enabled on this server (add c2c_backup to BREEZE_PREVIEW_FEATURES); saved schedules start no syncs.',
+    );
+  }
   return new Worker<C2cJobData>(
     C2C_QUEUE,
     async (job: Job<C2cJobData>) => {
@@ -84,7 +92,13 @@ type C2cSchedule = {
   dayOfWeek?: number;
 };
 
-async function processCheckSchedules(): Promise<{ enqueued: number }> {
+/**
+ * Cloud Backup is a hidden feature (feature maturity registry): while it is, saved schedules stay
+ * stored but start nothing. run-sync and process-restore jobs queued earlier are not gated, so each
+ * still reaches a terminal state (a skipped one would stay pending and block later syncs).
+ */
+async function processCheckSchedules(): Promise<{ enqueued: number; skipped?: 'feature_hidden' }> {
+  if (!isFeatureVisible('c2c_backup')) return { skipped: 'feature_hidden', enqueued: 0 };
   const now = new Date();
 
   // Find active configs with schedules

@@ -26,7 +26,9 @@ async function seedDevice(orgId: string, siteId: string, marker: string, isEphem
 
 async function seedPatch(title: string, severity: 'critical' | 'important' | 'moderate' | 'low' | 'unknown' = 'unknown') {
   const [patch] = await getTestDb().insert(patches).values({
-    source: 'custom', externalId: `ext-${randomUUID()}`, title, severity,
+    // A shared severity is trusted only where the curated catalog can set
+    // one (third-party rows); it is never read on custom-source rows.
+    source: 'third_party', externalId: `ext-${randomUUID()}`, title, severity,
     version: '9.9', kbArticleUrl: 'https://example.test/kb/1',
   }).returning();
   return patch!.id;

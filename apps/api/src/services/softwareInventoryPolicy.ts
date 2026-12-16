@@ -12,7 +12,7 @@
  */
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { db } from '../db';
+import { db, withDbTransaction } from '../db';
 import {
   configPolicyAssignments,
   configPolicyFeatureLinks,
@@ -20,10 +20,23 @@ import {
   softwarePolicies,
 } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
+import {
+  assertConfigPolicyCodeInEffectAllowed,
+  codeAuthorityForToolCaller,
+  type ConfigPolicyCodeAuthority,
+} from './configPolicyCodeAuthoring';
 import type { RouteAuditInput } from './auditEvents';
 import { recordSoftwarePolicyAudit } from './softwarePolicyService';
 import { bumpApprovalGeneration } from './approvalGeneration';
 import { checkDefaultListPlacement, type SoftwarePolicyCompetitor } from './softwarePolicyCoverage';
+import { defaultListLinkBringsExecutableRules, softwarePolicyExecutableRulesInForce } from './configPolicyExecutableRules';
+import {
+  aiCallerPamManagePolicyRefusal,
+  EXECUTABLE_RULES_MFA_REQUIRED_MESSAGE,
+} from './softwarePolicyExecutableRulesAuthorization';
+import { assertPamAuthority, PamLinkWriteError, policyEffectivelyCarriesPamLink } from './configPolicyPamLink';
+import { policyEffectivelyArmsPatchBitLocker } from './configurationPolicy';
+import { PATCH_BITLOCKER_EXECUTE_REQUIRED_CODE } from './patchBitLockerLinkWrite';
 
 export * from './softwareInventoryReads';
 
@@ -82,10 +95,30 @@ export async function ensureDefaultConfigPolicyLink(
   orgId: string,
   softwarePolicyId: string,
   configPolicyName: string,
-  userId: string | null
+  userId: string | null,
+  /**
+   * Resolves the approving person's authority. Called only when the found
+   * policy carries PAM settings, when the write brings the list's
+   * executable rules into force, or when the new org-level assignment puts
+   * BitLocker suspension into effect; absent means no person is judged (refused).
+   */
+  resolveAuthority?: () => Promise<ConfigPolicyCodeAuthority | null>,
+  /** The write is the assistant's: refused whenever the assignment puts BitLocker suspension into effect. */
+  viaAssistant = false,
 ): Promise<void> {
   // Find or create the named config policy for this org
   let configPolicy = await findDefaultConfigPolicy(orgId, configPolicyName);
+
+  // The policy is found by name, and this flow assigns it to the whole
+  // organization. One that runs a script, a command or a software deployment
+  // (its own links or its parent's) is never put into effect from here: that
+  // needs a person with the authority to author the code. One that carries
+  // PAM settings (its own or its parent's) is put into effect only for a
+  // person with pam.manage_policy and MFA (PamLinkWriteError otherwise).
+  if (configPolicy && await policyEffectivelyCarriesPamLink(configPolicy.id)) {
+    assertPamAuthority(resolveAuthority ? await resolveAuthority() : null);
+  }
+  if (configPolicy) await assertConfigPolicyCodeInEffectAllowed(db, configPolicy.id, null);
 
   if (!configPolicy) {
     [configPolicy] = await db
@@ -101,34 +134,129 @@ export async function ensureDefaultConfigPolicyLink(
   }
 
   if (!configPolicy) return;
+  const configPolicyId = configPolicy.id;
 
-  // Upsert the software_policy feature link
-  await db
-    .insert(configPolicyFeatureLinks)
-    .values({
-      configPolicyId: configPolicy.id,
-      featureType: 'software_policy',
-      featurePolicyId: softwarePolicyId,
-    })
-    .onConflictDoUpdate({
-      target: [configPolicyFeatureLinks.configPolicyId, configPolicyFeatureLinks.featureType],
-      set: {
+  // The link and the assignment are written, then judged on what the write
+  // did, inside one savepoint so a refusal rolls both back. The unique
+  // conflicts make "was missing" atomic, so an unassign or unlink that lands
+  // after the caller's pre-write check (inventoryRelinkRefusal) is still
+  // caught here.
+  await withDbTransaction(async () => {
+    // Upsert the software_policy feature link. A row comes back only when the
+    // link is new or now names this list.
+    const linkWritten = await db
+      .insert(configPolicyFeatureLinks)
+      .values({
+        configPolicyId,
+        featureType: 'software_policy',
         featurePolicyId: softwarePolicyId,
-        updatedAt: new Date(),
-      },
-    });
+      })
+      .onConflictDoUpdate({
+        target: [configPolicyFeatureLinks.configPolicyId, configPolicyFeatureLinks.featureType],
+        set: {
+          featurePolicyId: softwarePolicyId,
+          updatedAt: new Date(),
+        },
+        setWhere: sql`${configPolicyFeatureLinks.featurePolicyId} IS DISTINCT FROM ${softwarePolicyId}`,
+      })
+      .returning({ id: configPolicyFeatureLinks.id });
 
-  // Ensure an org-level assignment exists
-  await db
-    .insert(configPolicyAssignments)
-    .values({
-      configPolicyId: configPolicy.id,
-      level: 'organization',
-      targetId: orgId,
-      priority: 0,
-      assignedBy: userId,
-    })
-    .onConflictDoNothing();
+    // Ensure an org-level assignment exists. A row comes back only when it was missing.
+    const assignmentWritten = await db
+      .insert(configPolicyAssignments)
+      .values({
+        configPolicyId,
+        level: 'organization',
+        targetId: orgId,
+        priority: 0,
+        assignedBy: userId,
+      })
+      .onConflictDoNothing()
+      .returning({ id: configPolicyAssignments.id });
+
+    if (linkWritten.length === 0 && assignmentWritten.length === 0) return;
+
+    // #13202: a new org-level assignment of a policy whose patch settings in
+    // effect (own or inherited) turn BitLocker suspension before restarts on
+    // puts it into effect on the org's Windows devices: devices.execute and
+    // MFA, as on the assignment routes; the assistant is always refused. The
+    // software_policy link alone changes no patch setting, so an assignment
+    // already in place is not judged.
+    if (assignmentWritten.length > 0 && await policyEffectivelyArmsPatchBitLocker(configPolicyId)) {
+      assertBitLockerAuthority(viaAssistant ? null : resolveAuthority ? await resolveAuthority() : null);
+    }
+
+    if (!(await softwarePolicyExecutableRulesInForce(softwarePolicyId))) return;
+    assertRelinkAuthority(resolveAuthority ? await resolveAuthority() : null);
+  });
+}
+
+/** The re-link assigned a policy that suspends BitLocker before restarts, for a caller without the authority. */
+export class DefaultListBitLockerRefusedError extends Error {
+  readonly status = 403 as const;
+  readonly body: { error: string; code: typeof PATCH_BITLOCKER_EXECUTE_REQUIRED_CODE | 'MFA_REQUIRED' };
+
+  constructor(code: typeof PATCH_BITLOCKER_EXECUTE_REQUIRED_CODE | 'MFA_REQUIRED') {
+    super(INVENTORY_BITLOCKER_MESSAGE);
+    this.name = 'DefaultListBitLockerRefusedError';
+    this.body = { error: INVENTORY_BITLOCKER_MESSAGE, code };
+  }
+}
+
+/** devices.execute and MFA, as checkPatchBitLockerArmAllowed judges them; an agent or flow run is refused. */
+function assertBitLockerAuthority(authority: ConfigPolicyCodeAuthority | null): void {
+  if (!authority || authority.automationRun || authority.devicesExecute !== true) {
+    throw new DefaultListBitLockerRefusedError(PATCH_BITLOCKER_EXECUTE_REQUIRED_CODE);
+  }
+  if (authority.mfaSatisfied !== true) throw new DefaultListBitLockerRefusedError('MFA_REQUIRED');
+}
+
+export const INVENTORY_BITLOCKER_MESSAGE =
+  'This assigns the organization\'s default software configuration policy to the whole organization, and its patch '
+  + 'settings suspend BitLocker on Windows devices before each restart Breeze sends. That needs a signed-in person '
+  + 'with the devices.execute permission and MFA.';
+
+/** The re-link brought the list's executable rules into force for a person without the authority. */
+export class DefaultListRelinkRefusedError extends Error {
+  readonly status = 403 as const;
+  readonly body: { error: string; code: 'PAM_MANAGE_POLICY_REQUIRED' | 'MFA_REQUIRED' };
+
+  constructor(code: 'PAM_MANAGE_POLICY_REQUIRED' | 'MFA_REQUIRED') {
+    const error = code === 'MFA_REQUIRED' ? EXECUTABLE_RULES_MFA_REQUIRED_MESSAGE : INVENTORY_EXECUTABLE_RULES_MESSAGE;
+    super(error);
+    this.name = 'DefaultListRelinkRefusedError';
+    this.body = { error, code };
+  }
+}
+
+/** pam.manage_policy and MFA, as aiCallerPamManagePolicyRefusal judges them; an agent or flow run is refused. */
+function assertRelinkAuthority(authority: ConfigPolicyCodeAuthority | null): void {
+  if (!authority || authority.automationRun || authority.pamManagePolicy !== true) {
+    throw new DefaultListRelinkRefusedError('PAM_MANAGE_POLICY_REQUIRED');
+  }
+  if (authority.mfaSatisfied !== true) throw new DefaultListRelinkRefusedError('MFA_REQUIRED');
+}
+
+export const INVENTORY_EXECUTABLE_RULES_MESSAGE =
+  'This re-links the organization\'s default software list, whose executable allow/deny rules decide elevation '
+  + 'requests on every device in the organization. That requires the pam.manage_policy permission.';
+
+/**
+ * Approve/deny re-creates the default list's link and org-level assignment.
+ * When that brings the list's executable rules back into force, the person
+ * needs pam.manage_policy and MFA. Checked before any write, so a refused
+ * person saves nothing; ensureDefaultConfigPolicyLink judges again from what
+ * its write did, which a concurrent unassign or unlink cannot slip past.
+ */
+async function inventoryRelinkRefusal(
+  auth: AuthContext,
+  orgId: string,
+  mode: 'allowlist' | 'blocklist',
+): Promise<InventoryPolicyResult | null> {
+  const policyName = mode === 'allowlist' ? 'Default Allowlist' : 'Default Blocklist';
+  if (!(await defaultListLinkBringsExecutableRules(orgId, mode, policyName, `${policyName} Config`))) return null;
+  const refusal = await aiCallerPamManagePolicyRefusal(auth, INVENTORY_EXECUTABLE_RULES_MESSAGE);
+  return refusal ? { status: 403, body: refusal } : null;
 }
 
 export const FOREIGN_DEFAULT_CONFIG_LINK_ERROR =
@@ -209,10 +337,75 @@ function listWriteSuccess(created: boolean, policyId: string, overrides: Softwar
   return { status: created ? 201 : 200, body };
 }
 
+/**
+ * Re-links the org's default list (ensureDefaultConfigPolicyLink). A failure
+ * never undoes the saved entry; the answer says the link was not written, and
+ * why when the person lacks the authority for PAM settings the default config
+ * policy carries.
+ */
+async function relinkDefaultList(
+  params: InventoryPolicyWriteParams,
+  softwarePolicyId: string,
+  configPolicyName: string,
+): Promise<{ linked: true } | { linked: false; error: string; code?: string }> {
+  try {
+    await ensureDefaultConfigPolicyLink(
+      params.orgId, softwarePolicyId, configPolicyName, params.actorUserId,
+      () => codeAuthorityForToolCaller(params.auth),
+      (params.actor ?? 'user') === 'ai',
+    );
+    return { linked: true };
+  } catch (err) {
+    console.warn(`[softwareInventory] Failed to auto-link config policy ${configPolicyName}:`, err);
+    if (
+      err instanceof PamLinkWriteError
+      || err instanceof DefaultListRelinkRefusedError
+      || err instanceof DefaultListBitLockerRefusedError
+    ) {
+      return { linked: false, ...err.body };
+    }
+    return { linked: false, error: DEFAULT_LINK_FAILED_MESSAGE };
+  }
+}
+
+const DEFAULT_LINK_FAILED_MESSAGE =
+  'The entry was saved, but the organization\'s default configuration policy could not be linked to it.';
+
+/** The approve / deny answer when the re-link did not happen. */
+function linkNotWritten(
+  params: InventoryPolicyWriteParams,
+  success: InventoryPolicyResult,
+  link: { linked: false; error: string; code?: string },
+  listName: string,
+  policyId: string,
+): InventoryPolicyResult {
+  if ((params.actor ?? 'user') !== 'ai') {
+    // REST keeps its success answer for the saved entry, and says what was not done.
+    return { status: success.status, body: { ...success.body, defaultConfigPolicyLink: link } };
+  }
+  // W12 review: the AI path must not report success when devices will never
+  // receive the policy (the entry and its audit rows are written; the org link
+  // is what failed).
+  if (link.code) {
+    return {
+      status: 403,
+      body: {
+        error: `The ${listName} entry was saved but not linked to the organization: ${link.error}`,
+        code: link.code,
+        policyId,
+      },
+    };
+  }
+  return { status: 503, body: { error: `The ${listName} entry was saved but could not be linked to the organization; retry the same request`, policyId } };
+}
+
 /** POST /approve — add the title to the org's "Default Allowlist" (find or create). */
 export async function approveInventorySoftware(params: InventoryListWriteParams): Promise<InventoryPolicyResult> {
   const { orgId, softwareName, vendor, actorUserId, audit } = params;
   const actor = params.actor ?? 'user';
+
+  const relinkRefusal = await inventoryRelinkRefusal(params.auth, orgId, 'allowlist');
+  if (relinkRefusal) return relinkRefusal;
 
   // #9635: refuse rather than feed a list that would govern no device.
   const placement = await checkDefaultListPlacement({
@@ -238,6 +431,12 @@ export async function approveInventorySoftware(params: InventoryListWriteParams)
       )
       .limit(1)
       .for('update');
+
+    // Judged again on the locked row: an edit that put the list's executable
+    // rules in force after the first check (above) committed before this lock,
+    // or waits on it until the re-link below has been written.
+    const lockedRefusal = await inventoryRelinkRefusal(params.auth, orgId, 'allowlist');
+    if (lockedRefusal) return { refusal: lockedRefusal };
 
     if (
       params.refuseForeignConfigLink &&
@@ -291,6 +490,7 @@ export async function approveInventorySoftware(params: InventoryListWriteParams)
     return { policy: created!, created: true };
   });
 
+  if ('refusal' in outcome && outcome.refusal) return outcome.refusal;
   if ('refused' in outcome) {
     return { status: 409, body: { error: FOREIGN_DEFAULT_CONFIG_LINK_ERROR } };
   }
@@ -298,13 +498,7 @@ export async function approveInventorySoftware(params: InventoryListWriteParams)
 
   // Ensure config policy link exists (auto-link a new policy so devices can
   // receive it)
-  let linkFailed = false;
-  try {
-    await ensureDefaultConfigPolicyLink(orgId, policy.id, 'Default Allowlist Config', actorUserId);
-  } catch (err) {
-    console.warn('[softwareInventory] Failed to auto-link config policy for Default Allowlist:', err);
-    linkFailed = true;
-  }
+  const link = await relinkDefaultList(params, policy.id, 'Default Allowlist Config');
 
   const details = created
     ? { softwareName, vendor: vendor || null, mode: 'allowlist', created: true }
@@ -330,19 +524,17 @@ export async function approveInventorySoftware(params: InventoryListWriteParams)
     details,
   });
 
-  // W12 review: the AI path must not report success when devices will never receive the policy (the entry and its
-  // audit rows are written; the org link is what failed). REST keeps its historical success answer.
-  if (linkFailed && params.actor === 'ai') {
-    return { status: 503, body: { error: 'The allowlist entry was saved but could not be linked to the organization; retry the same request', policyId: policy.id } };
-  }
-
-  return listWriteSuccess(created, policy.id, placement.overrides);
+  const success = listWriteSuccess(created, policy.id, placement.overrides);
+  return link.linked ? success : linkNotWritten(params, success, link, 'allowlist', policy.id);
 }
 
 /** POST /deny — add the title to the org's "Default Blocklist" (find or create). */
 export async function denyInventorySoftware(params: InventoryListWriteParams): Promise<InventoryPolicyResult> {
   const { orgId, softwareName, vendor, actorUserId, audit } = params;
   const actor = params.actor ?? 'user';
+
+  const relinkRefusal = await inventoryRelinkRefusal(params.auth, orgId, 'blocklist');
+  if (relinkRefusal) return relinkRefusal;
 
   // #9635: refuse rather than feed a list that would govern no device.
   const placement = await checkDefaultListPlacement({
@@ -367,6 +559,12 @@ export async function denyInventorySoftware(params: InventoryListWriteParams): P
       )
       .limit(1)
       .for('update');
+
+    // Judged again on the locked row: an edit that put the list's executable
+    // rules in force after the first check (above) committed before this lock,
+    // or waits on it until the re-link below has been written.
+    const lockedRefusal = await inventoryRelinkRefusal(params.auth, orgId, 'blocklist');
+    if (lockedRefusal) return { refusal: lockedRefusal };
 
     if (
       params.refuseForeignConfigLink &&
@@ -417,6 +615,7 @@ export async function denyInventorySoftware(params: InventoryListWriteParams): P
     return { policy: created!, created: true };
   });
 
+  if ('refusal' in outcome && outcome.refusal) return outcome.refusal;
   if ('refused' in outcome) {
     return { status: 409, body: { error: FOREIGN_DEFAULT_CONFIG_LINK_ERROR } };
   }
@@ -424,13 +623,7 @@ export async function denyInventorySoftware(params: InventoryListWriteParams): P
 
   // Ensure config policy link exists (auto-link a new policy so devices can
   // receive it)
-  let linkFailed = false;
-  try {
-    await ensureDefaultConfigPolicyLink(orgId, policy.id, 'Default Blocklist Config', actorUserId);
-  } catch (err) {
-    console.warn('[softwareInventory] Failed to auto-link config policy for Default Blocklist:', err);
-    linkFailed = true;
-  }
+  const link = await relinkDefaultList(params, policy.id, 'Default Blocklist Config');
 
   const details = created
     ? { softwareName, vendor: vendor || null, mode: 'blocklist', created: true }
@@ -456,13 +649,8 @@ export async function denyInventorySoftware(params: InventoryListWriteParams): P
     details,
   });
 
-  // W12 review: the AI path must not report success when devices will never receive the policy (the entry and its
-  // audit rows are written; the org link is what failed). REST keeps its historical success answer.
-  if (linkFailed && params.actor === 'ai') {
-    return { status: 503, body: { error: 'The blocklist entry was saved but could not be linked to the organization; retry the same request', policyId: policy.id } };
-  }
-
-  return listWriteSuccess(created, policy.id, placement.overrides);
+  const success = listWriteSuccess(created, policy.id, placement.overrides);
+  return link.linked ? success : linkNotWritten(params, success, link, 'blocklist', policy.id);
 }
 
 /** POST /clear — remove the title from the org's Default Allowlist and Default Blocklist. */

@@ -4,6 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DR_STEP_TYPES, normalizeDrStepType } from '@breeze/shared';
 import DRPlanEditor from './DRPlanEditor';
 import { fetchWithAuth } from '../../stores/auth';
+import { useFeaturesStore } from '../../stores/featuresStore';
+
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -17,6 +21,17 @@ const deviceOptionsPayload = {
   ],
   page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '' },
 };
+
+// Two DR step types belong to hidden features in the feature maturity registry
+// (vm_restore_from_backup, vm_instant_boot); these tests preview both so every
+// step type stays selectable.
+beforeEach(() => {
+  useFeaturesStore.setState({
+    loaded: true,
+    configOk: true,
+    previewFeatures: ['backup_vm_restore_new', 'backup_instant_boot'],
+  });
+});
 
 describe('DRPlanEditor device options', () => {
   beforeEach(() => {
@@ -54,32 +69,24 @@ describe('DRPlanEditor step type', () => {
 
   it('scrolls to the error banner on every repeat submit, even when the same validation error recurs', async () => {
     fetchMock.mockResolvedValue(makeJsonResponse(deviceOptionsPayload));
-    // jsdom has no scrollIntoView implementation; stub it inline, and undo the
-    // stub afterward — a global HTMLElement.prototype mutation left in place
-    // leaks into every later test in this file (order-dependent pollution).
-    HTMLElement.prototype.scrollIntoView = vi.fn();
-    try {
-      render(<DRPlanEditor open planId={null} onClose={vi.fn()} onSaved={vi.fn()} />);
-      const save = screen.getByText('Save plan').closest('button')!;
-      await waitFor(() => expect(save).not.toBeDisabled());
+    render(<DRPlanEditor open planId={null} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const save = screen.getByText('Save plan').closest('button')!;
+    await waitFor(() => expect(save).not.toBeDisabled());
 
-      // First submit with an empty plan name: handleSave sets the error from
-      // undefined -> 'Plan name is required.', a genuine transition, so this
-      // scroll has always worked.
-      fireEvent.click(save);
-      expect(await screen.findByText('Plan name is required.')).toBeInTheDocument();
-      await waitFor(() => expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1));
+    // First submit with an empty plan name: handleSave sets the error from
+    // undefined -> 'Plan name is required.', a genuine transition, so this
+    // scroll has always worked.
+    fireEvent.click(save);
+    expect(await screen.findByText('Plan name is required.')).toBeInTheDocument();
+    await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(1));
+    expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByText('Plan name is required.'), { block: 'center', behavior: 'smooth' });
 
-      // Second submit still has an empty name: handleSave calls setError(undefined)
-      // then setError('Plan name is required.') in the same handler — React
-      // batches those into one commit, so useScrollToError never observes the
-      // transition through `undefined` and must not skip the re-scroll.
-      fireEvent.click(save);
-      await waitFor(() => expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(2));
-    } finally {
-      // @ts-expect-error restoring jsdom's actual lack of scrollIntoView
-      delete HTMLElement.prototype.scrollIntoView;
-    }
+    // Second submit still has an empty name: handleSave calls setError(undefined)
+    // then setError('Plan name is required.') in the same handler — React
+    // batches those into one commit, so useScrollToError never observes the
+    // transition through `undefined` and must not skip the re-scroll.
+    fireEvent.click(save);
+    await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(2));
   });
 
   it('serialises BARE_METAL_REBUILD options into restoreConfig on save', async () => {
@@ -336,11 +343,6 @@ describe('DRPlanEditor save atomicity (#6382)', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    // jsdom has no scrollIntoView implementation; stub it inline (not
-    // through a separately-typed variable, which loses the prototype's own
-    // call signature and fails astro check's ts(2322)).
-    HTMLElement.prototype.scrollIntoView = vi.fn();
-
     const { save } = await renderEditor();
     fireEvent.change(screen.getByLabelText('Plan name'), { target: { value: 'Renamed plan' } });
     fireEvent.change(screen.getByTestId('dr-group-rebuild-output-dir'), {
@@ -350,7 +352,7 @@ describe('DRPlanEditor save atomicity (#6382)', () => {
 
     const banner = await screen.findByText(/output directory must be an absolute path/i);
     await waitFor(() =>
-      expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
+      expect(scrollWithinNearest).toHaveBeenCalledWith(banner, { block: 'center', behavior: 'smooth' })
     );
     await waitFor(() => expect(banner).toHaveFocus());
   });
@@ -536,5 +538,64 @@ describe('DRPlanEditor rebuild output dir platforms (W06d)', () => {
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(groupPatchBody()?.restoreConfig.outputDir).toBe('/var/lib/breeze/rebuild/out');
+  });
+});
+
+// #12860: with many recovery groups the body grew past the panel and the
+// footer (Cancel / Save plan) was clipped; the empty-name error scrolled
+// before its banner existed and never pointed at the name field.
+describe('DRPlanEditor layout and name validation (#12860)', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(makeJsonResponse(deviceOptionsPayload));
+  });
+
+  const renderNewPlan = async () => {
+    render(<DRPlanEditor open planId={null} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const save = screen.getByText('Save plan').closest('button')!;
+    await waitFor(() => expect(save).not.toBeDisabled());
+    // Let the Dialog's initial focus land first so it cannot steal focus later.
+    await waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
+    return save;
+  };
+
+  it('scrolls the body between a fixed header and footer, with the save buttons outside the scroll region', async () => {
+    const save = await renderNewPlan();
+    const panel = screen.getByRole('dialog');
+    const body = screen.getByLabelText('Plan name').closest('.overflow-y-auto') as HTMLElement;
+
+    // jsdom has no layout, so assert the flex contract that bounds the body.
+    expect(panel).toHaveClass('flex', 'flex-col', 'max-h-[92vh]', 'overflow-hidden');
+    expect(body.parentElement).toBe(panel);
+    expect(body).toHaveClass('min-h-0', 'flex-1');
+    expect(body).not.toContainElement(save);
+    expect(body).not.toContainElement(screen.getByText('Cancel').closest('button'));
+    expect(save.closest('.border-t')).toHaveClass('shrink-0');
+    expect(screen.getByText('Create Recovery Plan', { selector: 'h2' }).closest('.border-b')).toHaveClass('shrink-0');
+  });
+
+  it('marks the empty plan name invalid, focuses it, and scrolls to the banner without a null-ref warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const save = await renderNewPlan();
+    const nameInput = screen.getByLabelText('Plan name');
+    expect(nameInput).not.toHaveAttribute('aria-invalid');
+
+    fireEvent.click(save);
+    expect(await screen.findByText('Plan name is required.')).toBeInTheDocument();
+    await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(1));
+    expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByText('Plan name is required.'), { block: 'center', behavior: 'smooth' });
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('[scrollErrorIntoView]'));
+    expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+    await waitFor(() => expect(document.activeElement).toBe(nameInput));
+
+    // A repeat of the same failure still scrolls and refocuses the field (#6494).
+    save.focus();
+    fireEvent.click(save);
+    await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(document.activeElement).toBe(nameInput));
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('[scrollErrorIntoView]'));
+
+    fireEvent.change(nameInput, { target: { value: 'Plan A' } });
+    expect(nameInput).not.toHaveAttribute('aria-invalid');
   });
 });

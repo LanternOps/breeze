@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// Policy state reads (bounded per device) are their own module; its SQL is
+// compiled and checked in devicePolicyState.test.ts.
+vi.mock('./devicePolicyState', () => ({
+  loadDeviceRegistryStateRows: vi.fn(async () => []),
+  loadDeviceConfigStateRows: vi.fn(async () => []),
+}));
+
 // #3413: both remediation triggers inserted an automation_runs row and then
 // flipped it to 'completed' on a setTimeout without ever dispatching, so policy
 // drift showed "remediated" while the device was never touched. The observable
@@ -31,6 +38,13 @@ vi.mock('./featureConfigResolver', () => ({
   scanDueComplianceChecks: vi.fn(),
 }));
 
+import {
+  automationTenantReadError,
+  automationTenantReads,
+  tenantOrgByDevice,
+  tenantStateByDevice,
+  tenantStatusByOrg,
+} from '../__tests__/tenantWorkFixture';
 import {
   __remediationAfterCommit,
   __triggerConfigPolicyRemediation,
@@ -296,7 +310,10 @@ describe('evaluatePolicy deferEnqueue end to end (#7347)', () => {
     remediationScriptId: SCRIPT_ID,
   };
 
-  /** Queue the 11 selects `evaluatePolicy` issues, in call order, for one org-owned policy + one target device. */
+  /**
+   * Queue the 9 selects `evaluatePolicy` issues, in call order, for one org-owned policy + one target device.
+   * Registry and config state come from the mocked ./devicePolicyState readers.
+   */
   function queueEvaluatePolicySelects() {
     queueSelects(
       [DEVICE],                                                                     // 1. resolveTargetDevices
@@ -304,12 +321,10 @@ describe('evaluatePolicy deferEnqueue end to end (#7347)', () => {
       [],                                                                            // 3. diskRows
       [],                                                                            // 4. installed softwareRows
       [],                                                                            // 5. softwareInventory rows
-      [],                                                                            // 6. registryRows
-      [],                                                                            // 7. configRows
-      [{ partnerId: null }],                                                        // 8. org lookup (resolvePolicyRemediationAutomationIdForOrg)
-      [{ id: AUTOMATION_ID, actions: [{ scriptId: SCRIPT_ID }], orgId: DEVICE.orgId, partnerId: null }], // 9. candidate automations
-      [{ partnerId: null }],                                                        // 10. org lookup (triggerRemediationAutomation)
-      [{ id: AUTOMATION_ID, enabled: true, orgId: DEVICE.orgId, partnerId: null, retiredAt: null }],     // 11. the automation row
+      [{ partnerId: null }],                                                        // 6. org lookup (resolvePolicyRemediationAutomationIdForOrg)
+      [{ id: AUTOMATION_ID, actions: [{ scriptId: SCRIPT_ID }], orgId: DEVICE.orgId, partnerId: null }], // 7. candidate automations
+      [{ partnerId: null }],                                                        // 8. org lookup (triggerRemediationAutomation)
+      [{ id: AUTOMATION_ID, enabled: true, orgId: DEVICE.orgId, partnerId: null, retiredAt: null }],     // 9. the automation row
     );
   }
 
@@ -354,5 +369,105 @@ describe('evaluatePolicy deferEnqueue end to end (#7347)', () => {
 
     expect(enqueueAutomationRunMock).toHaveBeenCalledTimes(1);
     expect(enqueueAutomationRunMock).toHaveBeenCalledWith(RUN_ID, [DEVICE.id]);
+  });
+});
+
+// An automation runs only for a tenant that is active. Both remediation
+// triggers check the evaluated device's organization and partner before the
+// run record is written; the tenant statuses come from the unit-test fixture.
+describe('policy remediation for a device whose tenant is not active', () => {
+  const CONFIG_RULE = {
+    id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+    name: 'BitLocker enabled',
+    remediationScriptId: SCRIPT_ID,
+    featureLinkId: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
+  };
+
+  it('standalone-policy remediation creates no run and enqueues nothing', async () => {
+    tenantStateByDevice.set(DEVICE.id, null);
+    queueSelects(
+      [{ partnerId: null }],
+      [{ id: AUTOMATION_ID, enabled: true }],
+    );
+
+    const result = await __triggerRemediationAutomation(
+      { id: 'policy-1', name: 'Policy' } as never,
+      DEVICE as never,
+      'non_compliant',
+      AUTOMATION_ID,
+    );
+
+    expect(result).toBeNull();
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(enqueueAutomationRunMock).not.toHaveBeenCalled();
+  });
+
+  it('config-policy remediation creates no run and enqueues nothing', async () => {
+    tenantStateByDevice.set(DEVICE.id, 'draining');
+    queueSelects(
+      [{ orgId: DEVICE.orgId }],
+      [{ partnerId: null }],
+      [{ id: AUTOMATION_ID, actions: [{ scriptId: SCRIPT_ID }] }],
+      [{ id: AUTOMATION_ID, enabled: true }],
+    );
+
+    const result = await __triggerConfigPolicyRemediation(CONFIG_RULE as never, DEVICE as never);
+
+    expect(result).toBe(false);
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(enqueueAutomationRunMock).not.toHaveBeenCalled();
+  });
+
+  it('a failed tenant read creates no run and surfaces the error', async () => {
+    automationTenantReadError.current = new Error('tenant read failed');
+    queueSelects(
+      [{ partnerId: null }],
+      [{ id: AUTOMATION_ID, enabled: true }],
+    );
+
+    await expect(__triggerRemediationAutomation(
+      { id: 'policy-1', name: 'Policy' } as never,
+      DEVICE as never,
+      'non_compliant',
+      AUTOMATION_ID,
+    )).rejects.toThrow('tenant read failed');
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it('a device of an organization on trial is remediated as before', async () => {
+    tenantOrgByDevice.set(DEVICE.id, DEVICE.orgId);
+    tenantStatusByOrg.set(DEVICE.orgId, { orgStatus: 'trial' });
+    queueSelects(
+      [{ partnerId: null }],
+      [{ id: AUTOMATION_ID, enabled: true }],
+    );
+
+    const result = await __triggerRemediationAutomation(
+      { id: 'policy-1', name: 'Policy' } as never,
+      DEVICE as never,
+      'non_compliant',
+      AUTOMATION_ID,
+    );
+
+    expect(result).toBe(RUN_ID);
+    expect(insertMock).toHaveBeenCalled();
+  });
+
+  it('an active tenant is remediated as before, with one tenant read', async () => {
+    queueSelects(
+      [{ partnerId: null }],
+      [{ id: AUTOMATION_ID, enabled: true }],
+    );
+
+    const result = await __triggerRemediationAutomation(
+      { id: 'policy-1', name: 'Policy' } as never,
+      DEVICE as never,
+      'non_compliant',
+      AUTOMATION_ID,
+    );
+
+    expect(result).toBe(RUN_ID);
+    expect(automationTenantReads).toEqual([{ kind: 'devices', ids: [DEVICE.id] }]);
   });
 });

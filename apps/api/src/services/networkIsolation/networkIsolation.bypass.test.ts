@@ -14,8 +14,11 @@ vi.mock('../agentOsFloorCommands', async (importOriginal) => ({
   agentOsFloorRefusal: vi.fn(async () => null),
 }));
 import { partitionClaimable, revalidateCommandForDelivery } from '../commandClaimEligibility';
+// Containment rows carry the requester re-check in production; these rows have
+// no requester, so it passes them and the isolation checks decide.
+import '../deviceActionCommandRevalidation';
 import { agentVersions, deviceNetworkIsolations } from '../../db/schema';
-const device = { id: '11111111-1111-4111-8111-111111111111', orgId: '22222222-2222-4222-8222-222222222222', status: 'online', orgType: 'customer', installIncarnation: 1 };
+const device = { id: '11111111-1111-4111-8111-111111111111', orgId: '22222222-2222-4222-8222-222222222222', status: 'online', orgType: 'customer', installIncarnation: 1, osType: 'windows', agentVersion: '1.0.0' };
 const isolationId = '33333333-3333-4333-8333-333333333333';
 const episode = { id: isolationId, deviceId: device.id, state: 'verified', desiredState: 'isolated', generation: 2, commandId: 'command', releaseCommandId: null as string | null };
 function reader(rows: unknown[]) {
@@ -27,7 +30,7 @@ function reader(rows: unknown[]) {
   return { tx, chain };
 }
 function row(parameters: unknown) {
-  return { id: 'command', type: 'execute_containment', deviceId: device.id, payload: { actionType: 'network_isolation', parameters }, deviceIncarnation: 1, createdBy: null, submittedOrgId: device.orgId, deliverBy: null };
+  return { id: 'command', type: 'execute_containment', deviceId: device.id, payload: { actionType: 'network_isolation', parameters }, deviceIncarnation: 1, createdBy: null, submittedOrgId: device.orgId, deliverBy: null, bitlockerSuspend: false };
 }
 beforeEach(() => vi.clearAllMocks());
 describe('network isolation command bypasses', () => {

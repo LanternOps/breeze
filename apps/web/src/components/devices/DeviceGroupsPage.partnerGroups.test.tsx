@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceGroupsPage from './DeviceGroupsPage';
@@ -7,6 +7,8 @@ import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { useCustomFieldDefinitionsStore } from '@/stores/customFieldDefinitions';
 import { i18n } from '@/lib/i18n';
+import { GROUP_REFRESH_POLL_INTERVAL_MS } from './GroupEvaluationStatus';
+import { summary } from './list/deviceListTestKit';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({ ...await importOriginal<typeof import('@/stores/auth')>(), fetchWithAuth: vi.fn() }));
 vi.mock('@/hooks/useFilterPreview', () => ({ useFilterPreview: () => ({ preview: null, loading: false, error: null, refresh: vi.fn() }) }));
@@ -25,6 +27,11 @@ function serve(groups: unknown[] = [partner, organization], failEdit = false) {
     if (options?.method === 'POST') return response({ data: { id: 'new-group' } });
     if (path === '/device-groups') return response({ data: groups });
     if (path.endsWith('/devices') && path.startsWith('/device-groups/')) return response({ data: [{ deviceId: 'device-1', orgId: 'org-1', hostname: 'web-1', displayName: 'Web server', status: 'online' }] });
+    // A partner-wide group's members are the shared device list (#13852 W3a4).
+    if (path === '/devices/query') {
+      const query = JSON.parse(String(options?.body ?? '{}'));
+      return response({ data: [summary(1, { hostname: 'web-1', orgName: 'Customer One' })], pagination: { page: 1, pageSize: query.pageSize ?? 25, total: 1 }, appliedSort: null, evaluatedAt: new Date(0).toISOString() });
+    }
     return response({ data: [], total: 0 });
   });
 }
@@ -43,9 +50,14 @@ describe('partner device groups', () => {
     expect(mockFetch).toHaveBeenCalledWith('/device-groups?includeMemberships=true&ownerScope=all');
     expect(screen.getByTestId('group-evaluation-partner-group')).toHaveTextContent('Last evaluated');
     await userEvent.click(screen.getByTestId('partner-group-members-toggle-partner-group'));
-    const table = await screen.findByTestId('partner-group-members-partner-group');
-    expect(within(table).getByText('Organization')).toBeInTheDocument();
-    expect(await within(table).findByText('Customer One')).toBeInTheDocument();
+    // The members are the shared device list fixed to the group (columns: PartnerGroupDetails.list.test.tsx).
+    expect(await screen.findByTestId('partner-group-members-partner-group')).toBeInTheDocument();
+    await waitFor(() => {
+      const scopes = mockFetch.mock.calls
+        .filter(([url]) => String(url) === '/devices/query')
+        .map(([, init]) => JSON.parse(String(init?.body ?? '{}')).scope);
+      expect(scopes).toContainEqual({ groupIds: ['partner-group'] });
+    });
   });
   it.each(['pending', 'partial'])('shows %s evaluation status', async (state) => {
     serve([{ ...partner, evaluation: { ...partner.evaluation, state, failedOrgs: 2 } }]); render(<DeviceGroupsPage />);
@@ -97,6 +109,18 @@ describe('partner device groups', () => {
     auth('partner', false); serve([partner]); render(<DeviceGroupsPage />); await screen.findByText('Partner servers');
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
   });
+  it('does not offer "Monitor this group" on a partner-wide group without partner-wide write', async () => {
+    auth('partner', false); serve([partner, { ...organization, orgId: 'org-1' }]); render(<DeviceGroupsPage />); await screen.findByText('Partner servers');
+    expect(screen.queryByTestId('group-monitor-partner-group')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('group-actions-partner-group')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('group-actions-org-group'));
+    expect(screen.getByTestId('group-monitor-org-group')).toBeInTheDocument();
+  });
+  it('offers "Monitor this group" on a partner-wide group with partner-wide write', async () => {
+    serve([partner]); render(<DeviceGroupsPage />); await screen.findByText('Partner servers');
+    await userEvent.click(screen.getByTestId('group-actions-partner-group'));
+    expect(screen.getByTestId('group-monitor-partner-group')).toBeInTheDocument();
+  });
   it('shows the provider note and hides rules and write actions for redacted org viewers', async () => {
     auth('organization'); serve([{ ...partner, filterConditions: null, evaluation: null }]); render(<DeviceGroupsPage />);
     expect(await screen.findByTestId('group-managed-by-partner-partner-group')).toHaveTextContent('Managed by your service provider');
@@ -143,5 +167,35 @@ describe('partner device groups', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText(i18n.t('errors:PARTNER_GROUP_FILTER_UNSUPPORTED'))).toBeInTheDocument();
+  });
+  it('follows a saved partner group until its evaluation lands, with no reload (#13569)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const evaluated = { state: 'current', evaluatedAt: '2026-10-01T12:05:00Z', failedOrgs: 0 };
+      let listed: unknown = partner;
+      mockFetch.mockImplementation(async (url, options) => {
+        const path = url.split('?')[0];
+        if (options?.method === 'PATCH') {
+          listed = { ...partner, deviceCount: 0, evaluation: { ...partner.evaluation, state: 'pending' } };
+          return response({ data: listed });
+        }
+        if (path === '/device-groups') return response({ data: [listed] });
+        if (path === '/device-groups/partner-group') {
+          listed = { ...partner, deviceCount: 2, evaluation: evaluated };
+          return response({ data: listed });
+        }
+        return response({ data: [], total: 0 });
+      });
+      render(<DeviceGroupsPage />); await screen.findByText('Partner servers');
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(screen.getByRole('button', { name: 'Edit' }));
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      await waitFor(() => expect(screen.getByTestId('group-evaluation-partner-group')).toHaveTextContent('Evaluating'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(GROUP_REFRESH_POLL_INTERVAL_MS); });
+      await waitFor(() => expect(screen.getByTestId('group-evaluation-partner-group')).toHaveTextContent('Last evaluated'));
+      expect(mockFetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

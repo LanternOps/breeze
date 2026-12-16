@@ -45,7 +45,7 @@ func TestShipBatch_SkipsWhenAuthDead(t *testing.T) {
 	})
 
 	// Drain the shipper's buffer so we can observe re-buffering.
-	s.shipBatch([]LogEntry{
+	_ = s.shipBatch([]LogEntry{
 		{Timestamp: time.Now(), Level: "info", Message: "entry1"},
 		{Timestamp: time.Now(), Level: "info", Message: "entry2"},
 	})
@@ -82,7 +82,7 @@ func TestShipBatch_RecordsAuthFailureOn401(t *testing.T) {
 		AuthMonitor: auth,
 	})
 
-	s.shipBatch([]LogEntry{
+	_ = s.shipBatch([]LogEntry{
 		{Timestamp: time.Now(), Level: "info", Message: "entry1"},
 	})
 
@@ -110,7 +110,7 @@ func TestShipBatch_RecordsSuccessOn200(t *testing.T) {
 		AuthMonitor: auth,
 	})
 
-	s.shipBatch([]LogEntry{
+	_ = s.shipBatch([]LogEntry{
 		{Timestamp: time.Now(), Level: "info", Message: "entry1"},
 	})
 
@@ -147,7 +147,7 @@ func TestShipBatch_SkipDropsWhenStopping(t *testing.T) {
 		{Timestamp: time.Now(), Level: "info", Message: "e2"},
 		{Timestamp: time.Now(), Level: "info", Message: "e3"},
 	}
-	s.shipBatch(entries)
+	_ = s.shipBatch(entries)
 
 	if len(s.buffer) != 0 {
 		t.Fatalf("expected buffer empty (entries dropped on shutdown drain), got %d buffered", len(s.buffer))

@@ -15,6 +15,7 @@ import {
   L4_TRUSTED_PLATFORM_BOUND_BASES,
 } from './authenticatorAssurance';
 import type { AssuranceDecision } from './authenticatorAssurance';
+import { stepUpRequiredBody } from './stepUpRequiredBody';
 import type { PlatformBoundBasis } from '../db/schema/authenticatorDevices';
 import * as anomalyMetrics from './anomalyMetrics';
 
@@ -724,6 +725,28 @@ describe('assertApprovalAssurance — L3 recency + L4 re-auth (no PIN)', () => {
         ),
       ).rejects.toThrow(StepUpRequiredError);
       expect(mockRecordL4Basis).toHaveBeenCalledWith('legacy_unattested', 'denied');
+    });
+
+    // #13278: the 403 must let a client tell "registered but not attested"
+    // from "not registered". The reason is the case distinction and nothing else.
+    it.each([
+      ['untrusted basis', { isPlatformBound: true, platformBoundBasis: 'legacy_unattested', attestationVerifiedAt: null }],
+      ['not platform-bound', { isPlatformBound: false, platformBoundBasis: 'ios_se_p256_app_attest', attestationVerifiedAt: new Date() }],
+    ] as const)('tags the step-up refusal device_not_attested (%s)', async (_label, device) => {
+      const err = await assertApprovalAssurance(criticalCtx({ reauth: true, ...device })).catch((e) => e);
+      expect(err).toBeInstanceOf(StepUpRequiredError);
+      expect(err).toMatchObject({ requiredLevel: 4, achievedLevel: 3, reason: 'device_not_attested' });
+      expect(stepUpRequiredBody(err)).toEqual({
+        error: 'step_up_required',
+        requiredLevel: 4,
+        reason: 'device_not_attested',
+      });
+    });
+
+    it('carries no reason when the approve had no device proof at all (not registered)', async () => {
+      const err = new StepUpRequiredError(4, 1);
+      expect(err.reason).toBeUndefined();
+      expect(stepUpRequiredBody(err)).toEqual({ error: 'step_up_required', requiredLevel: 4 });
     });
 
     it('records an allowed outcome for a trusted basis', async () => {

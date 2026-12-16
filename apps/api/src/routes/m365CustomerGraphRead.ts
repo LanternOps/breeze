@@ -46,8 +46,7 @@ import { ON_DEMAND_SYNC_DOMAINS, requestOnDemandSync } from '../services/m365Syn
 import { consumeOnDemandSyncSlot, releaseOnDemandSyncSlot } from '../services/m365Sync/onDemandLimiter';
 import { loadSyncSummary, type M365SyncSummary } from '../services/m365Sync/summary';
 
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 const PROFILE_ID = 'customer-graph-read' as const;
 const PROFILE_DISPLAY_NAME = 'Customer Graph Read';
 const profileManifest = M365_PERMISSION_PROFILES[PROFILE_ID];
@@ -266,8 +265,11 @@ m365CustomerGraphReadRoutes.post(
     const resolved = mutationOrg(c);
     if (resolved instanceof Response) return resolved;
     if (!('orgId' in resolved)) return c.json({ error: 'Connection not found' }, 404);
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(resolved.orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(resolved.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     if (!isM365CustomerGraphReadOnboardingEnabledForOrg(resolved.orgId)) {
       return c.json({ error: 'Customer Graph Read onboarding is not enabled' }, 404);
     }
@@ -352,8 +354,11 @@ m365CustomerGraphReadRoutes.post(
   async (c) => {
     const resolved = confirmTenantGate(c);
     if (resolved instanceof Response) return resolved;
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(resolved.orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(resolved.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     const auth = c.get('auth');
     try {
       const continued = await continueCustomerGraphReadConsent({
@@ -438,6 +443,8 @@ m365CustomerGraphReadRoutes.post(
     const resolved = mutationOrg(c);
     if (resolved instanceof Response) return resolved;
     if (!('orgId' in resolved)) return c.json({ error: 'Connection not found' }, 404);
+    const managedOrg = await managedOrgRefusal(resolved.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     const { id } = c.req.valid('param');
     try {
       const correlationId = randomUUID();

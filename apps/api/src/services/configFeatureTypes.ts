@@ -28,4 +28,6 @@ export {
   CONFIG_POLICY_FEATURE_TRUST_TIER,
   EXECUTION_GATED_FEATURE_TYPES,
   isExecutionGatedFeatureType,
+  SELF_REPORTED_GROUP_RESTRICT_ONLY_FEATURE_TYPES,
+  isRestrictOnlyFromSelfReportedGroup,
 } from '@breeze/shared/constants';

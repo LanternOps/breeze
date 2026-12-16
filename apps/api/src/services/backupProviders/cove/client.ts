@@ -1,4 +1,5 @@
 import { safeFetch } from '../../urlSafety';
+import { outboundFailureMessage } from '../../outboundFailureMessage';
 import { ProviderRequestError, type VendorCustomer, type VendorDevice } from '../types';
 import { COVE_STATISTIC_COLUMNS, coveRowToVendorDevice, type CoveStatisticsRow } from './columns';
 
@@ -120,6 +121,14 @@ function asText(value: unknown): string | null {
  *
  * Nothing in this class ever logs the password or a visa.
  */
+function coveHost(baseUrl: string): string {
+  try {
+    return new URL(baseUrl).host;
+  } catch {
+    return '(unparsable URL)';
+  }
+}
+
 export class CoveJsonRpcClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: CoveFetchImpl;
@@ -330,8 +339,13 @@ export class CoveJsonRpcClient {
             cause: error,
           });
         }
+        console.warn(`[cove] ${method} request failed`, { host: coveHost(this.baseUrl), error });
+        // A policy refusal keeps its own reason; a transport failure is named by its kind.
+        const reason = error instanceof Error && error.name === 'SsrfBlockedError'
+          ? error.message
+          : outboundFailureMessage(error);
         lastTransportError = new ProviderRequestError(
-          `Cove ${method} request failed: ${error instanceof Error ? error.message : String(error)}`,
+          `Cove ${method} request failed: ${reason}`,
           { code: 'network', reauth: false, cause: error },
         );
         continue;

@@ -4,6 +4,7 @@
 package installer
 
 import (
+	"html"
 	"os"
 	"regexp"
 	"strings"
@@ -153,15 +154,26 @@ func customConditions(t *testing.T, wxs string) map[string]string {
 // enrolled. The agent itself is idempotent (both `enroll` and `bootstrap` exit 0
 // without contacting the server when agent_id is already set), so the CAs must
 // run on every non-uninstall path.
+//
+// On an installed product the retry must be started by an administrator or
+// SYSTEM (AdminUser); the condition is evaluated for that run.
 func TestEnrollmentActionsRunInMaintenanceMode(t *testing.T) {
 	conds := customConditions(t, readWxs(t))
+	retry := map[string]map[string]string{
+		"EnrollAgent":     {"Installed": "00:00:00", "AdminUser": "1", "SERVER_URL": "https://rmm.example.com", "ENROLLMENT_KEY": "k"},
+		"BootstrapEnroll": {"Installed": "00:00:00", "AdminUser": "1"},
+	}
 	for _, ca := range []string{"EnrollAgent", "BootstrapEnroll"} {
 		c, ok := conds[ca]
 		if !ok {
 			t.Fatalf("no <Custom Action=%q> scheduled", ca)
 		}
-		if strings.Contains(c, "NOT Installed") {
-			t.Errorf("%s condition %q skips maintenance-mode reruns (same-file retry can never enroll)", ca, c)
+		runs, err := evalMsiCondition(html.UnescapeString(c), retry[ca])
+		if err != nil {
+			t.Fatalf("%s condition %q: %v", ca, c, err)
+		}
+		if !runs {
+			t.Errorf("%s condition %q skips an administrator's maintenance-mode rerun (same-file retry can never enroll)", ca, c)
 		}
 		if !strings.Contains(c, "NOT REMOVE") {
 			t.Errorf("%s condition %q must exclude uninstall (NOT REMOVE)", ca, c)

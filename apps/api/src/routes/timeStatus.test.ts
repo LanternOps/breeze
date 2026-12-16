@@ -48,6 +48,10 @@ vi.mock('../services/timeSync/exports', async (original) => ({
   exportHistoryTimeCsv: m.history,
 }));
 import { timeStatusRoutes } from './timeStatus';
+import {
+  getRequestStatementBudgetMs,
+  runWithRequestStatementBudget,
+} from '../db/requestStatementBudget';
 // Stand-in for the global app.onError in index.ts: the only place that logs,
 // diagnoses and reports an unexpected error to Sentry.
 const app = new Hono()
@@ -159,6 +163,21 @@ it('streams both exports inside fresh caller contexts', async () => {
   expect(m.context).toHaveBeenCalled();
   for (const [context] of m.context.mock.calls)
     expect(context).toEqual({ scope: 'organization', orgId: m.org });
+});
+it.each([
+  ['the request limit', 4321],
+  ['an explicit 0 (limit off)', 0],
+])('passes the statement limit captured when the response was created to every later page: %s', async (_label, ms) => {
+  // The response is created inside the request (with its statement budget);
+  // the client's later reads, and so the later pages, run outside it.
+  const response = await runWithRequestStatementBudget(ms, () =>
+    app.request('/time-status/export'),
+  );
+  expect(getRequestStatementBudgetMs()).toBeUndefined();
+  expect(await response.text()).toBe('header\r\ncurrent 1\r\ncurrent 2\r\n');
+  expect(m.context).toHaveBeenCalled();
+  for (const call of m.context.mock.calls)
+    expect(call[2]).toEqual({ statementTimeoutMs: ms });
 });
 it('rejects missing dates and overlong/future ranges', async () => {
   for (const query of [

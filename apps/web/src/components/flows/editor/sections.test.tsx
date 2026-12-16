@@ -45,6 +45,7 @@ describe('TargetSection', () => {
       />,
     );
     expect(screen.getByTestId('mock-target-selector')).toHaveAttribute('data-modes', 'all,filter');
+    expect(screen.getByTestId('mock-target-selector')).toHaveAttribute('data-execution-target', 'true');
   });
 
   it('an organization flow offers every target mode', () => {

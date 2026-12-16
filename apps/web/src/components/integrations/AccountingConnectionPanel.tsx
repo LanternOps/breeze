@@ -35,6 +35,7 @@ import {
   type AccountingProviderId,
 } from "../../lib/accountingProviders";
 import { replaceUrl } from '../../lib/replaceUrl';
+import MaturityBadge from '../shared/MaturityBadge';
 
 type ConnectionStatus =
   | "connected"
@@ -962,7 +963,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
 
       {status && caps.paymentPush && (
         <section className="space-y-3 rounded-lg border bg-card p-5" data-testid={`${provider}-owed-operations`} aria-labelledby={`${provider}-owed-heading`}>
-          <h2 id={`${provider}-owed-heading`} className="font-semibold">{t("accountingConnection.owedTitle", { provider: providerName })}</h2>
+          <h2 id={`${provider}-owed-heading`} className="font-semibold">{t("accountingConnection.owedTitle", { provider: providerName })}{provider === "xero" && <MaturityBadge feature="accounting_xero" className="ml-2 align-middle" />}</h2>
           {owedError ? (
             <p role="alert" className="text-sm text-destructive" data-testid={`${provider}-owed-error`}>{t("accountingConnection.owedLoadError", { provider: providerName })}</p>
           ) : !owed ? (

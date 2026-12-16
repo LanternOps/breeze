@@ -8,7 +8,7 @@ import { navigateTo } from '@/lib/navigation';
 import { asList } from '@/lib/asList';
 import { deviceScriptsHref } from '@/lib/deviceScriptsLink';
 import { RunContextSelect, RunContextChip, type RunContextChoice, type RunContextValue } from '../common/RunContext';
-import { fetchLiveSessions, type LiveSession } from '@/services/deviceActions';
+import { fetchLiveSessions, scriptTargetSessions, type LiveSession } from '@/services/deviceActions';
 import { usePermissions } from '@/lib/permissions';
 import { OutputSection, CustomFieldWriteSummarySection } from './ExecutionDetails';
 import type { ScriptCustomFieldWriteResult } from './ExecutionHistory';
@@ -311,7 +311,7 @@ export default function ScriptTestRunner({
     (async () => {
       try {
         const sessions = await fetchLiveSessions(selectedDeviceId);
-        if (!cancelled) setLiveSessions(sessions);
+        if (!cancelled) setLiveSessions(scriptTargetSessions(sessions));
       } catch {
         // A probe failure is not a run failure — offering only "any active
         // session" is a working degrade, and the run itself will report the

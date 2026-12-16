@@ -10,7 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // Runtime Helper branding (Phase 2, OD3). The server sends a decision on the
@@ -196,8 +196,13 @@ func readBranding(path string) (*Branding, error) {
 // local and does not need the control plane (re-enrollment, OD3).
 func ClearBranding(baseDir string) error {
 	paths := []string{filepath.Join(baseDir, "helper_config.yaml")}
-	if matches, err := filepath.Glob(filepath.Join(baseDir, "sessions", "*", "helper_config.yaml")); err == nil {
-		paths = append(paths, matches...)
+	sessionsDir := filepath.Join(baseDir, "sessions")
+	if entries, err := os.ReadDir(sessionsDir); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				paths = append(paths, filepath.Join(sessionsDir, e.Name(), "helper_config.yaml"))
+			}
+		}
 	}
 	var errs []error
 	for _, p := range paths {
@@ -228,25 +233,11 @@ func stripBranding(path string) error {
 	if err != nil {
 		return fmt.Errorf("marshal %s: %w", path, err)
 	}
-	// Unique temp name: re-enrollment runs in a separate CLI process, so it must
-	// not share a temp file with the service's own writes. CreateTemp is 0600.
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp for %s: %w", path, err)
-	}
-	tmp := f.Name()
-	if _, err := f.Write(out); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return fmt.Errorf("write %s: %w", tmp, err)
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("close %s: %w", tmp, err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("rename %s: %w", path, err)
+	// The service's own writer: a unique exclusive temp (re-enrollment runs in a
+	// separate CLI process, so it must not share a temp file with the service),
+	// mode 0600, and the file stays with the session user (#13233).
+	if err := writeHelperConfigFile(path, out, 0o600); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
 }

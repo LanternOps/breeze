@@ -1,8 +1,51 @@
 import { defineConfig } from 'vitest/config';
+import { BaseSequencer, type TestSpecification } from 'vitest/node';
+import { hash } from 'node:crypto';
 import { availableParallelism } from 'node:os';
 import path from 'path';
 
+// The API matrix has eight jobs. On recent merge groups the 90th percentile
+// of unit work plus the extra checks was ~1,000s on 1 and 6, ~940s elsewhere.
+// Give each of those two 4% fewer files. Keep the existing hash order so only
+// files at the boundaries move. See docs/agents/testing.md for recalibration.
+const unitShardWeights = [18, 19, 19, 19, 19, 18, 19, 19];
+const totalWeight = unitShardWeights.reduce((sum, weight) => sum + weight, 0);
+
+class ApiUnitSequencer extends BaseSequencer {
+  override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
+    const { root, shard } = this.ctx.config;
+    if (!shard) return files;
+    if (shard.count !== unitShardWeights.length || files.length < totalWeight) {
+      return super.shard(files);
+    }
+
+    // Vitest 4 orders by SHA-1 of the slash-prefixed path relative to root.
+    // Use the same order on every runner, independent of checkout location.
+    const ordered = files.map(spec => {
+      const name = '/' + path.relative(root, spec.moduleId).split(path.sep).join('/');
+      return { spec, key: hash('sha1', name) };
+    }).sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+
+    // Round shared boundaries, never individual lengths, to avoid gaps.
+    const boundary = (end: number) => {
+      const weight = unitShardWeights.slice(0, end).reduce((sum, value) => sum + value, 0);
+      return Math.round(files.length * weight / totalWeight);
+    };
+    return ordered.slice(boundary(shard.index - 1), boundary(shard.index)).map(({ spec }) => spec);
+  }
+}
+
 export default defineConfig({
+  plugins: [{
+    name: 'api-unit-shards',
+    configureVitest({ vitest }) {
+      // Let Vitest resolve explicit file shuffling or a custom sequencer first.
+      const { sequence, shard } = vitest.config;
+      if (shard?.count === unitShardWeights.length && sequence.sequencer === BaseSequencer) {
+        sequence.sequencer = ApiUnitSequencer;
+      }
+    }
+  }],
   resolve: {
     alias: {
       '@breeze/shared': path.resolve(import.meta.dirname, '../../packages/shared/src'),
@@ -16,6 +59,10 @@ export default defineConfig({
     maxWorkers: Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2))),
     include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
     exclude: [
+      // Real object-store smoke test (#8350): vitest.config.storage.ts.
+      'src/**/*.storage.test.ts',
+      // Two real API processes (#13656 W5a0): vitest.config.multi-api.ts.
+      'src/__tests__/multiApi/**',
       'src/services/accounting/accountingFeePush.integration.test.ts',
       'src/index.autopay.integration.test.ts',
       'src/db/schema/autopaySetupAttempts.integration.test.ts',
@@ -89,6 +136,10 @@ export default defineConfig({
       // beforeAll), so the unit runner's no-DB environment fails the suite on
       // connect. Belongs to vitest.integration.config.ts.
       'src/routes/agents/changes.integration.test.ts',
+      // Reported registry/config state real-DB test: the per-device lock and
+      // merges past the row limit need real Postgres. Belongs to
+      // vitest.integration.config.ts.
+      'src/routes/agents/state.integration.test.ts',
       // Fleet posture report real-DB test (#3244): the mixed
       // never-scanned/stale/clean/detected fixture needs real Postgres (the
       // shared integration setup + system DB context), so the no-DB unit
@@ -193,12 +244,18 @@ export default defineConfig({
       // list). NOT the same file as the co-located mocked unit suite
       // `mfaStepUpGrant.test.ts`, which stays on this runner.
       'src/services/mfaStepUpGrant.integration.test.ts',
+      // Real-Redis second-factor grant spend race; owned by
+      // vitest.integration.config.ts.
+      'src/middleware/provenSecondFactor.integration.test.ts',
       // Track D real-PostgreSQL suites. These import the shared integration
       // setup and are owned by vitest.integration.config.ts.
       'src/services/peripheralEffectivePolicy.integration.test.ts',
       'src/services/peripheralPolicyState.integration.test.ts',
       'src/services/agentRollback.integration.test.ts',
       'src/services/agentRollbackResult.integration.test.ts',
+      'src/services/restartBitLockerEvents.integration.test.ts',
+      'src/services/patchRestartHold.integration.test.ts',
+      'src/services/restartBitLocker.integration.test.ts',
       'src/services/patchRollback.integration.test.ts',
       // Enrollment-key cleanup sweep real-DB test (#2775 live-bootstrap-token
       // exemption): imports `__tests__/integration/setup` (real postgres pool

@@ -354,17 +354,16 @@ async function acceptTopologyDiagnosticRun(
     throw new TopologyOperationError('topology_site_not_found', 404);
   }
 
-  // M3-D13: a routed trace carries its requester authority so every later
-  // boundary (enqueue, delivery, result publication) can re-derive it live.
-  // A scheduled occurrence carries it too: its requester is the policy's
-  // arming actor, re-derived at every later boundary (generalized M3-D13).
-  // A scheduled occurrence pins the arming actor's version it was verified
-  // at; a live trace request re-verifies its grants at the frozen generation.
-  const requesterAuthority = plan.recipeId === 'trace_route' || occurrence
-    ? options.requesterPermissionVersion !== undefined
-      ? await freezeTopologyTraceRequester(ctx, { permissionVersion: async () => options.requesterPermissionVersion! })
-      : await freezeVerifiedRequesterAuthority(ctx)
-    : null;
+  // Every run carries its requester authority, whatever the recipe, so every
+  // later boundary (enqueue, delivery, result publication) re-derives it live
+  // (M3-D13, generalized): a requester who loses access, or is signed out,
+  // between acceptance and dispatch never has a command minted on their
+  // behalf. A scheduled occurrence's requester is the policy's arming actor
+  // and pins the version it was verified at; a live request re-verifies its
+  // grants at the frozen generation.
+  const requesterAuthority = options.requesterPermissionVersion !== undefined
+    ? await freezeTopologyTraceRequester(ctx, { permissionVersion: async () => options.requesterPermissionVersion! })
+    : await freezeVerifiedRequesterAuthority(ctx);
 
   const inserted = await db.transaction(async (tx) => {
     // The budget is a check-then-insert, so it only holds if nothing else can

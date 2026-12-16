@@ -23,6 +23,7 @@ import { decryptForColumn } from './secretCrypto';
 import { describeEndpointUrl, type EndpointUrlView } from '../utils/endpointDisplay';
 import { enqueueWebhookAttempt } from '../jobs/webhookDeliveryQueue';
 import { canManagePartnerWidePolicies } from './partnerWideAccess';
+import { storedOutboundFailureText } from './outboundFailureMessage';
 import { captureException } from './sentry';
 
 // webhooks.url is encrypted at rest, and for chat-provider endpoints the PATH
@@ -177,7 +178,15 @@ export function registerIntegrationTools(aiTools: Map<string, AiTool>): void {
             .orderBy(desc(webhookDeliveries.createdAt))
             .limit(10);
 
-          return { ...webhook, recentDeliveries: deliveries };
+          // A row written before #12851 can hold the raw socket text (address,
+          // port); the webhooks API reduces it to its kind, so this tool does too.
+          return {
+            ...webhook,
+            recentDeliveries: deliveries.map((delivery) => ({
+              ...delivery,
+              errorMessage: storedOutboundFailureText(delivery.errorMessage),
+            })),
+          };
         }),
       );
 

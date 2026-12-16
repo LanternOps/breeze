@@ -363,6 +363,30 @@ pub struct PromptLogo {
     pub data: String,
 }
 
+/// The partner's tray icon (#13240 W03): a PNG as padded standard base64,
+/// sent only to a renderer that advertised identity v3. Checked and decoded
+/// by `crate::tray_icon`; never shown in a webview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptTrayIcon {
+    pub sha256: String,
+    pub bytes: u32,
+    pub data: String,
+}
+
+/// `trayIcon` as [`PromptTrayIcon`], or `None` for null or any other shape.
+/// The log line never quotes the value.
+fn tray_icon_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<PromptTrayIcon>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(value.and_then(|v| match serde_json::from_value(v) {
+        Ok(icon) => Some(icon),
+        Err(_) => {
+            eprintln!("[helper] tray icon refused (Malformed); showing the Breeze icon");
+            None
+        }
+    }))
+}
+
 /// `prompt_branding_sync`: the effective MSP identity, or `cleared: true`.
 /// One flat struct; `cleared` is always serialized (contract: required).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -378,7 +402,45 @@ pub struct PromptBrandingSync {
     pub primary_color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logo: Option<PromptLogo>,
+    /// A `trayIcon` of any other shape reads as absent: the identity is
+    /// kept and the tray shows the Breeze icon.
+    #[serde(default, deserialize_with = "tray_icon_or_none", skip_serializing_if = "Option::is_none")]
+    pub tray_icon: Option<PromptTrayIcon>,
+    /// The partner's support contact (#13240 W02): sent only to a renderer
+    /// that advertised identity v2, absent when the partner has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub support: Option<PromptSupport>,
     pub locale: String,
+}
+
+/// The partner's support phone, email and hours
+/// (`packages/shared/src/promptCatalog/support.ts`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptSupport {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hours: Option<PromptSupportHours>,
+}
+
+/// Support hours in an IANA timezone; at most 14 windows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptSupportHours {
+    pub timezone: String,
+    pub days: Vec<PromptSupportDay>,
+}
+
+/// One window: ISO weekday (Monday = 1) and `HH:MM` times; a close may be `24:00`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptSupportDay {
+    pub day: u8,
+    pub open: String,
+    pub close: String,
 }
 
 /// The three fields every agent -> renderer prompt message carries; decoded on
@@ -649,8 +711,9 @@ pub struct PromptView {
 }
 
 /// The MSP identity for the webview's header, with the tracker's change
-/// counter (a window keeps the highest). `state` is `set` or `none` (never
-/// synced on this session, or `cleared`). The logo is the agent's bytes
+/// counter (a window keeps the highest). `state` is `set`, `cleared` (the
+/// agent synced that it has no identity for this device) or `none` (never
+/// synced on this session, or the connection ended). The logo is the agent's bytes
 /// (base64), drawn from a local Blob URL; no remote URL is ever involved.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -660,6 +723,8 @@ pub struct PromptIdentityView {
     pub partner_name: Option<String>,
     pub primary_color: Option<String>,
     pub logo: Option<PromptLogo>,
+    /// The partner's support contact, or null (#13240 W02).
+    pub support: Option<PromptSupport>,
     pub locale: Option<String>,
 }
 
@@ -677,6 +742,7 @@ pub struct VersionNotice {
 }
 
 /// The `prompt-identity-updated` payload (W03 name): a [`VersionNotice`].
+#[cfg(test)]
 pub type PromptIdentityNotice = VersionNotice;
 
 /// The synced MSP logo for the caller-verify window (W04): the bytes (base64)
@@ -732,9 +798,20 @@ pub struct PromptTracker {
     focus: FocusLimiter,
     /// The MSP identity from the last `prompt_branding_sync`; never a cleared one.
     identity: Option<PromptBrandingSync>,
+    /// The agent's last sync on this session was `cleared` (it has no identity
+    /// for this device, for example after a re-enrolment). Reset on disconnect.
+    identity_cleared: bool,
     /// The negotiated locale of the last valid branding sync (set or cleared).
     /// Kept across a disconnect so the tray does not flip language.
     sync_locale: Option<String>,
+    /// The partner's tray icon from the last applied branding sync, as PNG
+    /// bytes that passed `tray_icon::verify_frame`; `None` is the Breeze
+    /// icon. Only a sync frame changes it: kept across a disconnect, so the
+    /// tray does not flip while the agent restarts.
+    tray_icon: Option<Vec<u8>>,
+    /// When the agent connection went away, while it stays away; `None`
+    /// while connected. See `tray_icon::TRAY_ICON_AWAY_LIMIT`.
+    away_since: Option<std::time::Instant>,
     seq: u64,
     /// Bumped by every `&mut self` method; stamped on every view.
     version: u64,
@@ -767,7 +844,10 @@ impl PromptTracker {
             closed_revs: HashMap::new(),
             focus: FocusLimiter::default(),
             identity: None,
+            identity_cleared: false,
             sync_locale: None,
+            tray_icon: None,
+            away_since: None,
             seq: 0,
             version: 0,
             request_support: None,
@@ -1166,6 +1246,7 @@ impl PromptTracker {
         self.prompts.clear();
         self.closed_revs.clear();
         self.identity = None;
+        self.identity_cleared = false;
         self.request_support = None;
         cards
     }
@@ -1243,13 +1324,51 @@ impl PromptTracker {
     /// identity header (W03). `cleared: true` drops the identity (the cards
     /// then show the localized generic name); its locale still applies. A sync
     /// that is neither `cleared` nor a complete identity is ignored.
-    pub fn on_branding_sync(&mut self, b: PromptBrandingSync) -> bool {
+    pub fn on_branding_sync(&mut self, mut b: PromptBrandingSync) -> bool {
         self.version += 1;
         if !valid_branding(&b) {
             return false;
         }
+        // A malformed support block never costs the person the identity.
+        if b.support.as_ref().is_some_and(|s| !valid_support(s)) {
+            b.support = None;
+        }
+        // A set frame without a trayIcon, a cleared frame, or an icon that
+        // fails its checks: the Breeze icon. The bytes are kept once, here.
+        self.tray_icon = b.tray_icon.take().filter(|_| !b.cleared).and_then(|icon| {
+            crate::tray_icon::verify_frame(&icon)
+                .inspect_err(|why| eprintln!("[helper] tray icon refused ({why:?}); showing the Breeze icon"))
+                .ok()
+        });
         self.sync_locale = Some(b.locale.clone());
+        self.identity_cleared = b.cleared;
         self.identity = if b.cleared { None } else { Some(b) };
+        true
+    }
+
+    /// The tray icon's PNG bytes; `None` is the Breeze icon.
+    pub fn tray_icon_png(&self) -> Option<&[u8]> {
+        self.tray_icon.as_deref()
+    }
+
+    /// The agent connection went away at `now` (kept from the first loss
+    /// while it stays away).
+    pub fn mark_away(&mut self, now: std::time::Instant) {
+        self.away_since.get_or_insert(now);
+    }
+
+    /// An authenticated session is up again.
+    pub fn mark_connected(&mut self) {
+        self.away_since = None;
+    }
+
+    /// Drop the partner's tray icon once the connection has been away for
+    /// `TRAY_ICON_AWAY_LIMIT`. True when it was dropped now.
+    pub fn lapse_tray_icon(&mut self, now: std::time::Instant) -> bool {
+        if self.tray_icon.is_none() || !crate::tray_icon::tray_icon_lapsed(self.away_since, now) {
+            return false;
+        }
+        self.tray_icon = None;
         true
     }
 
@@ -1288,10 +1407,15 @@ impl PromptTracker {
         let id = self.identity.as_ref();
         PromptIdentityView {
             version: self.version,
-            state: if id.is_some() { "set" } else { "none" },
+            state: match (id.is_some(), self.identity_cleared) {
+                (true, _) => "set",
+                (false, true) => "cleared",
+                (false, false) => "none",
+            },
             partner_name: id.and_then(|b| b.partner_name.clone()),
             primary_color: id.and_then(|b| b.primary_color.clone()),
             logo: id.and_then(|b| b.logo.clone()),
+            support: id.and_then(|b| b.support.clone()),
             locale: self.sync_locale.clone(),
         }
     }
@@ -1486,6 +1610,44 @@ fn logo_bytes_match(l: &PromptLogo) -> bool {
     }
 }
 
+/// Plain single-line text: no control, bidi or zero-width characters.
+fn plain_text(s: &str) -> bool {
+    !s.chars().any(|c| {
+        c.is_control()
+            || matches!(c, '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+    })
+}
+
+/// `HH:MM` on a 24-hour clock; `24:00` only where `allow_end_of_day`.
+fn valid_hhmm(t: &str, allow_end_of_day: bool) -> bool {
+    if allow_end_of_day && t == "24:00" {
+        return true;
+    }
+    let b = t.as_bytes();
+    b.len() == 5
+        && b[2] == b':'
+        && [b[0], b[1], b[3], b[4]].iter().all(u8::is_ascii_digit)
+        && (b[0] - b'0') * 10 + (b[1] - b'0') < 24
+        && b[3] < b'6'
+}
+
+/// The support block's limits (`support.ts`): phone 1..=50, email 1..=255
+/// with an `@`, at most 14 windows, weekday 1..=7.
+fn valid_support(s: &PromptSupport) -> bool {
+    let phone_ok = s.phone.as_deref().is_none_or(|p| (1..=50).contains(&chars(p)) && plain_text(p));
+    let email_ok = s
+        .email
+        .as_deref()
+        .is_none_or(|e| (3..=255).contains(&chars(e)) && e.contains('@') && plain_text(e) && !e.contains(char::is_whitespace));
+    let hours_ok = s.hours.as_ref().is_none_or(|h| {
+        (1..=64).contains(&chars(&h.timezone))
+            && h.timezone.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '+'))
+            && h.days.len() <= 14
+            && h.days.iter().all(|d| (1..=7).contains(&d.day) && valid_hhmm(&d.open, false) && valid_hhmm(&d.close, true))
+    });
+    phone_ok && email_ok && hours_ok
+}
+
 fn valid_branding(b: &PromptBrandingSync) -> bool {
     if !valid_locale(&b.locale) {
         return false;
@@ -1605,9 +1767,13 @@ pub struct PromptBridge {
     /// Told whenever the identity a window may show has changed (lib.rs wires
     /// it to `desktop::publish_prompt_identity`). Called with no lock held.
     identity_notifier: Mutex<Option<IdentityNotifier>>,
+    /// Told the tray icon's PNG after every applied branding sync (lib.rs
+    /// wires it to `tray_icon::apply_tray_icon`). Called with no lock held.
+    tray_icon_notifier: Mutex<Option<TrayIconNotifier>>,
 }
 
 type IdentityNotifier = Box<dyn Fn() + Send + Sync>;
+type TrayIconNotifier = std::sync::Arc<dyn Fn(Option<&[u8]>) + Send + Sync>;
 
 /// What a dismiss did, for the caller that owns the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1645,7 +1811,12 @@ impl PromptBridge {
     /// A bridge around a given tracker (tests advertise kinds W02 does not).
     #[cfg(test)]
     pub fn with_tracker(tracker: PromptTracker) -> Self {
-        Self { tracker: Mutex::new(tracker), sender: Mutex::new(None), identity_notifier: Mutex::new(None) }
+        Self {
+            tracker: Mutex::new(tracker),
+            sender: Mutex::new(None),
+            identity_notifier: Mutex::new(None),
+            tray_icon_notifier: Mutex::new(None),
+        }
     }
 
     /// Lock the tracker. Never hold the guard across an `.await` or a window call.
@@ -1659,6 +1830,30 @@ impl PromptBridge {
         }
     }
 
+    pub fn set_tray_icon_notifier(&self, f: impl Fn(Option<&[u8]>) + Send + Sync + 'static) {
+        if let Ok(mut g) = self.tray_icon_notifier.lock() {
+            *g = Some(std::sync::Arc::new(f));
+        }
+    }
+
+    /// Calls the notifier with its mutex released.
+    fn notify_tray_icon(&self, png: Option<&[u8]>) {
+        let notifier = self.tray_icon_notifier.lock().ok().and_then(|g| g.clone());
+        if let Some(f) = notifier {
+            f(png);
+        }
+    }
+
+    /// The 60 s tick: back to the Breeze icon once the agent connection has
+    /// been away for `TRAY_ICON_AWAY_LIMIT`. True when the icon changed.
+    pub fn lapse_tray_icon(&self, now: std::time::Instant) -> bool {
+        let lapsed = self.tracker().lapse_tray_icon(now);
+        if lapsed {
+            self.notify_tray_icon(None);
+        }
+        lapsed
+    }
+
     fn notify_identity(&self) {
         if let Ok(g) = self.identity_notifier.lock() {
             if let Some(f) = g.as_ref() {
@@ -1670,9 +1865,14 @@ impl PromptBridge {
     /// `prompt_branding_sync`: store it (see [`PromptTracker::on_branding_sync`])
     /// and, when it was applied, tell the windows. False when it was ignored.
     pub fn branding_sync(&self, sync: PromptBrandingSync) -> bool {
-        let stored = self.tracker().on_branding_sync(sync);
+        let (stored, tray_icon) = {
+            let mut t = self.tracker();
+            let stored = t.on_branding_sync(sync);
+            (stored, t.tray_icon_png().map(<[u8]>::to_vec))
+        };
         if stored {
             self.notify_identity();
+            self.notify_tray_icon(tray_icon.as_deref());
         }
         stored
     }
@@ -1684,6 +1884,7 @@ impl PromptBridge {
         let (had_identity, cards) = {
             let mut t = self.tracker();
             let had = t.identity().is_some();
+            t.mark_away(std::time::Instant::now());
             (had, t.on_disconnect())
         };
         if had_identity {
@@ -1692,10 +1893,13 @@ impl PromptBridge {
         cards
     }
 
+    /// An authenticated session is up: its frames go to `tx`, and the agent
+    /// connection counts as back for the tray icon.
     pub fn set_sender(&self, tx: tokio::sync::mpsc::UnboundedSender<Outbound>) {
         if let Ok(mut g) = self.sender.lock() {
             *g = Some(tx);
         }
+        self.tracker().mark_connected();
     }
 
     pub fn clear_sender(&self) {
@@ -3595,14 +3799,22 @@ mod tests {
         assert!(t.on_branding_sync(cleared));
         assert!(t.identity().is_none(), "cleared drops the identity");
         let view = t.identity_view();
-        assert_eq!(view.state, "none");
+        // `cleared` (the agent has no identity for this device) is told apart
+        // from `none` (no connection), so Assist forgets a cached contact.
+        assert_eq!(view.state, "cleared");
         assert!(view.partner_name.is_none() && view.primary_color.is_none() && view.logo.is_none());
         // ...but its locale still drives the chrome.
         assert_eq!(view.locale.as_deref(), Some("en"));
         assert_eq!(t.chrome_locale(), Some("en"));
         let json = serde_json::to_value(&view).unwrap();
-        assert_eq!(json["state"], "none");
+        assert_eq!(json["state"], "cleared");
         assert!(json["version"].as_u64().unwrap() > 0);
+        // A later disconnect is "none" again; a later set sync is "set".
+        t.on_disconnect();
+        assert_eq!(t.identity_view().state, "none");
+        let set: PromptBrandingSync = serde_json::from_str(BRANDING_SET).unwrap();
+        assert!(t.on_branding_sync(set));
+        assert_eq!(t.identity_view().state, "set");
     }
 
     // ----- decoding -----
@@ -3784,6 +3996,197 @@ mod tests {
             .filter_map(|l| l.split_once(':').map(|(k, _)| k.trim_end_matches('?').to_string()))
             .filter(|k| k.chars().all(|c| c.is_ascii_alphanumeric()))
             .collect()
+    }
+
+    // #13240 W03: the partner's tray icon rides the identity sync (identity
+    // v3). Only a sync frame changes it; `crate::tray_icon` decodes it.
+    const BRANDING_TRAY_ICON: &str =
+        include_str!("../../../../../packages/shared/src/fixtures/prompt-host/v3/branding_sync.tray_icon.json");
+
+    #[test]
+    fn branding_sync_keeps_the_verified_tray_icon() {
+        round_trip::<PromptBrandingSync>("v3/branding_sync.tray_icon", BRANDING_TRAY_ICON);
+        let fixture: PromptBrandingSync = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+        let mut t = tracker();
+        assert_eq!(t.tray_icon_png(), None, "nothing synced: the Breeze icon");
+        assert!(t.on_branding_sync(fixture.clone()));
+        let png = t.tray_icon_png().expect("the fixture's icon is kept").to_vec();
+        assert_eq!(png.len(), 136);
+        assert_eq!(&png[1..4], b"PNG");
+        // The webview never receives the icon.
+        assert!(serde_json::to_value(t.identity_view()).unwrap().get("trayIcon").is_none());
+        assert!(t.identity().unwrap().tray_icon.is_none(), "stored once, as bytes");
+    }
+
+    #[test]
+    fn a_sync_without_tray_icon_restores_the_breeze_icon() {
+        let fixture: PromptBrandingSync = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+        let mut t = tracker();
+        assert!(t.on_branding_sync(fixture.clone()));
+        assert!(t.tray_icon_png().is_some());
+        // A set frame with no trayIcon.
+        assert!(t.on_branding_sync(serde_json::from_str(BRANDING_SET).unwrap()));
+        assert_eq!(t.tray_icon_png(), None);
+        // A cleared frame.
+        assert!(t.on_branding_sync(fixture.clone()));
+        assert!(t.on_branding_sync(serde_json::from_str(BRANDING_CLEARED).unwrap()));
+        assert_eq!(t.tray_icon_png(), None);
+    }
+
+    #[test]
+    fn a_bad_tray_icon_is_dropped_and_the_identity_kept() {
+        let mut t = tracker();
+        let mut bad: PromptBrandingSync = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+        bad.tray_icon.as_mut().unwrap().sha256 = "0".repeat(64);
+        assert!(t.on_branding_sync(bad));
+        assert_eq!(t.tray_icon_png(), None);
+        assert_eq!(t.identity().unwrap().partner_name.as_deref(), Some("Example IT Services"));
+    }
+
+    #[test]
+    fn only_a_sync_frame_changes_the_tray_icon() {
+        let fixture: PromptBrandingSync = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+        let mut t = tracker();
+        assert!(t.on_branding_sync(fixture.clone()));
+        // A session end keeps it: the next session's sync decides.
+        t.on_disconnect();
+        assert!(t.tray_icon_png().is_some());
+        // An ignored (incomplete) sync keeps it.
+        let mut incomplete = fixture;
+        incomplete.partner_name = None;
+        assert!(!t.on_branding_sync(incomplete));
+        assert!(t.tray_icon_png().is_some());
+    }
+
+    #[test]
+    fn bridge_tells_the_tray_on_every_applied_sync() {
+        let bridge = PromptBridge::default();
+        let seen: std::sync::Arc<Mutex<Vec<Option<usize>>>> = Default::default();
+        let log = seen.clone();
+        bridge.set_tray_icon_notifier(move |png| log.lock().unwrap().push(png.map(|p| p.len())));
+        let fixture: PromptBrandingSync = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+        assert!(bridge.branding_sync(fixture.clone()));
+        assert!(bridge.branding_sync(serde_json::from_str(BRANDING_SET).unwrap()));
+        let mut incomplete = fixture;
+        incomplete.partner_name = None;
+        assert!(!bridge.branding_sync(incomplete));
+        bridge.disconnect();
+        assert_eq!(*seen.lock().unwrap(), vec![Some(136), None], "ignored syncs and session ends leave the icon");
+    }
+
+    #[test]
+    fn a_wrong_shape_tray_icon_keeps_the_identity() {
+        let fixture: PromptBrandingSync = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+        let bad_shapes = [
+            serde_json::json!("oops"),
+            serde_json::json!(42),
+            serde_json::json!([]),
+            serde_json::json!({ "sha256": "a", "bytes": -1, "data": "" }),
+            serde_json::json!({ "sha256": "0".repeat(64), "bytes": 4_294_967_296u64, "data": "" }),
+            serde_json::json!({ "bytes": 136, "data": "AAAA" }),
+        ];
+        for bad in bad_shapes {
+            let mut v: serde_json::Value = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+            v["trayIcon"] = bad.clone();
+            let frame = serde_json::to_string(&v).unwrap();
+            let b: PromptBrandingSync =
+                serde_json::from_str(&frame).unwrap_or_else(|e| panic!("trayIcon {bad}: the frame is refused: {e}"));
+            assert!(b.tray_icon.is_none(), "trayIcon {bad}");
+            let mut t = tracker();
+            assert!(t.on_branding_sync(fixture.clone()));
+            assert!(t.tray_icon_png().is_some());
+            assert!(t.on_branding_sync(b), "trayIcon {bad}");
+            assert_eq!(t.tray_icon_png(), None, "trayIcon {bad}: the Breeze icon");
+            assert_eq!(t.identity().unwrap().partner_name.as_deref(), Some("Example IT Services"), "trayIcon {bad}");
+        }
+        // null is the same as absent.
+        let mut v: serde_json::Value = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+        v["trayIcon"] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<PromptBrandingSync>(v).unwrap().tray_icon.is_none());
+    }
+
+    #[test]
+    fn the_tray_icon_returns_to_breeze_after_five_minutes_away() {
+        use std::time::{Duration, Instant};
+        let fixture: PromptBrandingSync = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+        let bridge = PromptBridge::default();
+        let seen: std::sync::Arc<Mutex<Vec<Option<usize>>>> = Default::default();
+        let log = seen.clone();
+        bridge.set_tray_icon_notifier(move |png| log.lock().unwrap().push(png.map(|p| p.len())));
+        assert!(bridge.branding_sync(fixture.clone()));
+        let later = |secs| Instant::now() + Duration::from_secs(secs);
+
+        // Connected: nothing lapses.
+        assert!(!bridge.lapse_tray_icon(later(3_600)));
+        // A short disconnect keeps the icon.
+        bridge.disconnect();
+        assert!(!bridge.lapse_tray_icon(later(240)));
+        // A reconnect before five minutes changes nothing.
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        bridge.set_sender(tx);
+        assert!(!bridge.lapse_tray_icon(later(600)));
+        assert_eq!(*seen.lock().unwrap(), vec![Some(136)]);
+        // Five continuous minutes away: the Breeze icon, once.
+        bridge.clear_sender();
+        bridge.disconnect();
+        assert!(bridge.lapse_tray_icon(later(301)));
+        assert!(!bridge.lapse_tray_icon(later(400)), "already the Breeze icon");
+        assert_eq!(*seen.lock().unwrap(), vec![Some(136), None]);
+        assert_eq!(bridge.tracker().tray_icon_png(), None);
+        // The next applied sync decides the icon again.
+        assert!(bridge.branding_sync(fixture));
+        assert_eq!(*seen.lock().unwrap(), vec![Some(136), None, Some(136)]);
+    }
+
+    // #13240 W02: the partner's support contact rides the identity sync (the
+    // agent sends it only to a renderer that advertised identity v2) and
+    // reaches the main window's contact card.
+    const BRANDING_SUPPORT: &str =
+        include_str!("../../../../../packages/shared/src/fixtures/prompt-host/v2/branding_sync.support.json");
+
+    #[test]
+    fn branding_sync_keeps_support_contact() {
+        round_trip::<PromptBrandingSync>("v2/branding_sync.support", BRANDING_SUPPORT);
+        let mut t = tracker();
+        assert!(t.on_branding_sync(serde_json::from_str(BRANDING_SUPPORT).unwrap()));
+        let view = serde_json::to_value(t.identity_view()).unwrap();
+        assert_eq!(view["support"]["phone"], "+1 555 0100");
+        assert_eq!(view["support"]["email"], "help@example.test");
+        assert_eq!(view["support"]["hours"]["timezone"], "America/Chicago");
+        assert_eq!(view["support"]["hours"]["days"].as_array().unwrap().len(), 5);
+        assert_eq!(view["support"]["hours"]["days"][4], serde_json::json!({ "day": 5, "open": "08:00", "close": "16:00" }));
+
+        // A sync without support (an older agent) shows none; the v1 fixture is unchanged.
+        assert!(t.on_branding_sync(serde_json::from_str(BRANDING_SET).unwrap()));
+        assert!(serde_json::to_value(t.identity_view()).unwrap()["support"].is_null());
+
+        // Hours may be absent while the contact is present; a 24:00 close is valid.
+        let mut b: PromptBrandingSync = serde_json::from_str(BRANDING_SUPPORT).unwrap();
+        b.support.as_mut().unwrap().hours.as_mut().unwrap().days[0].close = "24:00".into();
+        assert!(t.on_branding_sync(b.clone()));
+        assert_eq!(t.identity().unwrap().support.as_ref().unwrap().hours.as_ref().unwrap().days[0].close, "24:00");
+        b.support.as_mut().unwrap().hours = None;
+        assert!(t.on_branding_sync(b.clone()));
+        assert_eq!(t.identity().unwrap().support.as_ref().unwrap().phone.as_deref(), Some("+1 555 0100"));
+
+        // A malformed support block is dropped; the identity itself is kept.
+        for bad in [
+            serde_json::json!({ "phone": "1".repeat(51) }),
+            serde_json::json!({ "email": "e".repeat(256) }),
+            serde_json::json!({ "phone": "1\u{202E}2" }),
+            serde_json::json!({ "phone": "1", "hours": { "timezone": "UTC", "days": [{ "day": 8, "open": "08:00", "close": "17:00" }] } }),
+            serde_json::json!({ "phone": "1", "hours": { "timezone": "UTC", "days": [{ "day": 1, "open": "8:00", "close": "17:00" }] } }),
+            serde_json::json!({ "phone": "1", "hours": { "timezone": "UTC", "days": [{ "day": 1, "open": "24:00", "close": "17:00" }] } }),
+            serde_json::json!({ "phone": "1", "hours": { "timezone": "", "days": [] } }),
+            serde_json::json!({ "phone": "1", "hours": { "timezone": "UTC", "days": vec![serde_json::json!({ "day": 1, "open": "08:00", "close": "17:00" }); 15] } }),
+        ] {
+            let mut v: serde_json::Value = serde_json::from_str(BRANDING_SUPPORT).unwrap();
+            v["support"] = bad.clone();
+            let b: PromptBrandingSync = serde_json::from_value(v).unwrap();
+            assert!(t.on_branding_sync(b), "the identity is kept: {bad}");
+            assert!(t.identity().unwrap().support.is_none(), "support dropped: {bad}");
+            assert_eq!(t.identity().unwrap().partner_name.as_deref(), Some("Example IT Services"));
+        }
     }
 
     #[test]

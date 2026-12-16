@@ -1,17 +1,19 @@
+import { commentAuthorRoleSql, commentChannelSql } from '../../services/ticketCommentProvenance';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
-import { db } from '../../db';
-import { tickets, ticketComments, ticketAlertLinks, devices, organizations, users, alerts, ticketStatuses } from '../../db/schema';
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
+import { db, withDbTransaction } from '../../db';
+import { tickets, ticketComments, ticketAlertLinks, devices, organizations, users, alerts, ticketStatuses, contacts, actionIntents } from '../../db/schema';
 import { requireScope, requirePermission } from '../../middleware/auth';
 import { alertInSiteScope, deviceInSiteScope, ticketSiteScopeCondition } from './siteScope';
+import { unreadRepliesCondition, unreadReplyCounts, waitingForTechnicianCondition } from './replyFilters';
 import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
 import { ticketSearchCondition } from '../../services/ticketSearch';
 import { checklistCountsForTickets } from '../../services/ticketChecklistService';
 import { withBusinessMinutesRemaining } from '../../services/businessCalendars/remaining';
 import {
-  createTicketSchema, updateTicketSchema, changeTicketStatusSchema,
+  changeTicketStatusSchema,
   assignTicketSchema, addTicketCommentSchema, listTicketsQuerySchema,
   editCommentSchema,
   ERROR_CODES,
@@ -24,7 +26,13 @@ import {
   softDeleteTicket, restoreTicket,
   TicketServiceError
 } from '../../services/ticketService';
-import { ticketMergedResponse } from '../../services/ticketMerge/errors';
+import { assertTicketNotMerged, ticketMergedResponse } from '../../services/ticketMerge/errors';
+import { lockTicketForWrite } from '../../services/ticketRowLock';
+import { writeContactAudit } from '../../services/contacts/audit';
+import {
+  createStaffTicketSchema, updateStaffTicketSchema,
+  assertRequesterContactSiteAccess, saveManualRequesterContact,
+} from './requesterContacts';
 import {
   evaluateTicketTriage,
   getTicketTriageSuggestion,
@@ -33,6 +41,8 @@ import { emitTicketTriageFeedback } from '../../services/mlFeedbackEmitters';
 import { ATTACHMENT_META_COLUMNS, ticketAttachments } from '../../db/schema/ticketAttachments';
 import type { TicketAttachmentMeta } from '@breeze/shared';
 import type { AuthContext } from '../../middleware/auth';
+import { staffRouteDeviceLinkSource } from '../../services/ticketLinkProvenance';
+import { loadAssistBlocks, loadAssistLive, loadContinuedAs, wantsPersonCondition, type TicketAssistDetailBlock } from './assistProjection';
 
 // NOTE: authMiddleware is applied by the hub router in ./index.ts (alerts pattern) —
 // requireScope/requirePermission below depend on c.get('auth') being populated there.
@@ -352,6 +362,12 @@ ticketsRoutes.get(
     if (!q.showMerged) conditions.push(isNull(tickets.mergedIntoTicketId));
     // #8313: the ticket list's "Imported" filter (`#imported=1` in the web hash).
     if (q.imported) conditions.push(isNotNull(tickets.migrationWindowId));
+    // #13240 W07: the "Wants a person" filter (`#wantsPerson=1` in the web hash).
+    if (q.wantsPerson !== undefined) conditions.push(wantsPersonCondition(q.wantsPerson));
+    if (q.unreadReplies !== undefined) conditions.push(unreadRepliesCondition(auth.user.id, q.unreadReplies));
+    if (q.waitingForTechnician !== undefined) {
+      conditions.push(waitingForTechnicianCondition(OPEN_STATUSES, q.waitingForTechnician));
+    }
     if (q.status) conditions.push(eq(tickets.status, q.status));
     else if (q.statusGroup === 'open') conditions.push(inArray(tickets.status, [...OPEN_STATUSES]));
     else if (q.statusGroup === 'closed') conditions.push(inArray(tickets.status, [...CLOSED_STATUSES]));
@@ -439,7 +455,13 @@ ticketsRoutes.get(
       .offset(offset);
     // #8973 W4: business minutes remaining, server-side, only for rows on a
     // calendar (one batch load per page); with none the client counts wall-clock.
-    const data = await withBusinessMinutesRemaining(db, rows);
+    const withRemaining = await withBusinessMinutesRemaining(db, rows);
+    // #13240 W05: the Assist request block, one batched lookup for the page.
+    const assistBlocks = await loadAssistBlocks(withRemaining, auth);
+    const unread = await unreadReplyCounts(auth.user.id, withRemaining.map(t => t.id));
+    const data = withRemaining.map((t) => ({
+      ...t, assist: assistBlocks.get(t.id)?.block ?? null, unreadReplies: unread.get(t.id) ?? 0,
+    }));
 
     const countRows = await db
       .select({ count: sql<number>`count(*)` })
@@ -464,10 +486,10 @@ ticketsRoutes.post(
   '/',
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.TICKETS_WRITE.resource, PERMISSIONS.TICKETS_WRITE.action),
-  zValidator('json', createTicketSchema),
+  zValidator('json', createStaffTicketSchema),
   async (c) => {
     const auth = c.get('auth');
-    const body = c.req.valid('json');
+    const { saveRequesterContact, ...body } = c.req.valid('json');
 
     // Mirror the alerts/rules convention: verify the caller can reach the target org.
     if (!auth.canAccessOrg(body.orgId)) {
@@ -482,8 +504,22 @@ ticketsRoutes.post(
     }
 
     try {
-      const ticket = await createTicket({ ...body, source: 'manual' }, actorFrom(c));
-      return c.json({ data: ticket }, 201);
+      await assertRequesterContactSiteAccess(auth, body.orgId, body.requesterContactId);
+      // W03: technician for an interactive session, api for a key or MCP token.
+      const save = async () => {
+        const contact = saveRequesterContact ? await saveManualRequesterContact(auth, body.orgId, body) : null;
+        const ticket = await createTicket(
+          { ...body, ...(contact?.contactId ? { requesterContactId: contact.contactId } : {}),
+            source: 'manual', deviceLinkSource: staffRouteDeviceLinkSource(auth) },
+          actorFrom(c),
+        );
+        if (contact?.outcome === 'created' && contact.contactId) {
+          writeContactAudit(c, { orgId: body.orgId, action: 'contact.create', contactId: contact.contactId,
+            contactName: body.submitterName, details: { source: 'ticket_requester', roles: [], isPrimary: false } });
+        }
+        return { data: ticket, ...(contact ? { requesterContactLinked: contact.contactId !== null } : {}) };
+      };
+      return c.json(saveRequesterContact ? await withDbTransaction(save) : await save(), 201);
     } catch (err) {
       return handleServiceError(c, err);
     }
@@ -510,6 +546,40 @@ ticketsRoutes.get(
 );
 
 // GET /tickets/:id — full detail (ticket + comments + alert links)
+/**
+ * W03 (#4176): who confirmed the ticket's device, and whether its requester
+ * contact is requester-trusted (W00 C5). The other provenance columns ride on
+ * the ticket row itself. Each read runs only when the ticket names the row.
+ */
+async function loadTicketProvenanceDecoration(ticket: {
+  orgId: string;
+  deviceLinkConfirmedBy?: string | null;
+  requesterContactId?: string | null;
+}): Promise<{
+  deviceLinkConfirmedByName: string | null;
+  requesterContactTrust: { createdVia: string; confirmed: boolean } | null;
+}> {
+  let deviceLinkConfirmedByName: string | null = null;
+  if (ticket.deviceLinkConfirmedBy) {
+    const [confirmer] = await db
+      .select({ name: users.name })
+      .from(users)
+      .where(eq(users.id, ticket.deviceLinkConfirmedBy))
+      .limit(1);
+    deviceLinkConfirmedByName = confirmer?.name ?? null;
+  }
+  let requesterContactTrust: { createdVia: string; confirmed: boolean } | null = null;
+  if (ticket.requesterContactId) {
+    const [contact] = await db
+      .select({ createdVia: contacts.createdVia, requesterConfirmedBy: contacts.requesterConfirmedBy })
+      .from(contacts)
+      .where(and(eq(contacts.id, ticket.requesterContactId), eq(contacts.orgId, ticket.orgId)))
+      .limit(1);
+    if (contact) requesterContactTrust = { createdVia: contact.createdVia, confirmed: contact.requesterConfirmedBy !== null };
+  }
+  return { deviceLinkConfirmedByName, requesterContactTrust };
+}
+
 ticketsRoutes.get(
   '/:id',
   requireScope('organization', 'partner', 'system'),
@@ -544,10 +614,23 @@ ticketsRoutes.get(
       .where(eq(tickets.id, ticket.id))
       .limit(1);
     const { orgName = null, deviceHostname = null, assigneeName = null, statusName = null, statusColor = null } = decorationRows[0] ?? {};
+    const { deviceLinkConfirmedByName, requesterContactTrust } = await loadTicketProvenanceDecoration(ticket);
+    // #13240 W05: present only for a ticket with an Assist request row.
+    // continuedAs names the live ticket only when this caller can open it.
+    const assistRow = (await loadAssistBlocks([ticket], auth)).get(ticket.id);
+    const live = assistRow ? await loadAssistLive(ticket.id, auth.user.id) : null;
+    const continuedAs = assistRow?.folded
+      ? await loadContinuedAs(ticket, (headId) => getScopedTicketOr404(auth, headId))
+      : null;
 
     const commentRows = await db
-      .select()
+      .select({
+        ...getTableColumns(ticketComments),
+        channel: commentChannelSql(ticketComments),
+        authorRole: commentAuthorRoleSql(ticketComments, tickets),
+      })
       .from(ticketComments)
+      .innerJoin(tickets, eq(tickets.id, ticketComments.ticketId))
       .where(eq(ticketComments.ticketId, id))
       .orderBy(asc(ticketComments.createdAt));
     // W08 #3902: one extra query, grouped in memory — a join onto commentRows
@@ -568,8 +651,28 @@ ticketsRoutes.get(
       else attachmentsByComment.set(row.commentId, [row as unknown as TicketAttachmentMeta]);
     }
 
+    // W07: who approved a reviewed AI reply. A second small query (not a join
+    // on the comment select) keyed by the page's reply_intent_ids and pinned to
+    // the ticket's org, returning only the decider's name, so the staff read
+    // never depends on the viewer being able to see the whole intent row.
+    const replyIntentIds = [...new Set(commentRows
+      .filter((row) => row.originPrincipalKind === 'ai_agent' && row.replyIntentId)
+      .map((row) => row.replyIntentId as string))];
+    const approverByIntent = new Map<string, string | null>();
+    if (replyIntentIds.length > 0) {
+      const approverRows = await db
+        .select({ id: actionIntents.id, name: users.name })
+        .from(actionIntents)
+        .leftJoin(users, eq(users.id, actionIntents.decidedByUserId))
+        .where(and(inArray(actionIntents.id, replyIntentIds), eq(actionIntents.orgId, ticket.orgId)));
+      for (const r of approverRows) approverByIntent.set(r.id, r.name ?? null);
+    }
+
     const comments = commentRows.map((row) => ({
       ...row,
+      replyApprovedByName: row.originPrincipalKind === 'ai_agent' && row.replyIntentId
+        ? (approverByIntent.get(row.replyIntentId) ?? null)
+        : null,
       // #8313: who wrote an imported comment in its source (display only).
       originalAuthor: row.originalAuthorKind
         ? { name: row.authorName ?? null, email: row.originalAuthorEmail ?? null, kind: row.originalAuthorKind }
@@ -596,7 +699,7 @@ ticketsRoutes.get(
 
     // #8973 W4: non-null only when the ticket carries a calendar revision.
     const [withRemaining] = await withBusinessMinutesRemaining(db, [ticket]);
-    return c.json({ data: { ...ticket, slaBusinessMinutesRemaining: withRemaining!.slaBusinessMinutesRemaining, orgName, deviceHostname, assigneeName, statusName, statusColor, comments, alertLinks } });
+    return c.json({ data: { ...ticket, slaBusinessMinutesRemaining: withRemaining!.slaBusinessMinutesRemaining, orgName, deviceHostname, assigneeName, statusName, statusColor, deviceLinkConfirmedByName, requesterContactTrust, assist: assistRow ? ({ ...assistRow.block, live } satisfies TicketAssistDetailBlock) : null, continuedAs, comments, alertLinks } });
   }
 );
 
@@ -730,11 +833,11 @@ ticketsRoutes.patch(
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.TICKETS_WRITE.resource, PERMISSIONS.TICKETS_WRITE.action),
   zValidator('param', idParam),
-  zValidator('json', updateTicketSchema),
+  zValidator('json', updateStaffTicketSchema),
   async (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
-    const body = c.req.valid('json');
+    const { saveRequesterContact, ...body } = c.req.valid('json');
     // zod strips unknown keys, so status/assignee changes sent here would silently
     // vanish — reject them outright and point at the dedicated routes.
     // c.req.json() re-reads Hono's memoized body (zValidator already consumed the
@@ -769,8 +872,29 @@ ticketsRoutes.patch(
     }
 
     try {
-      const ticket = await updateTicketFields(id, body, actorFrom(c));
-      return c.json({ data: ticket });
+      await assertRequesterContactSiteAccess(auth, found.orgId, body.requesterContactId);
+      // W03: technician for an interactive session, api for a key or MCP token.
+      const save = async () => {
+        // Contacts precede tickets: deleting a contact updates its linked tickets through the FK.
+        // A failed ticket recheck rolls this resolution back with the enclosing savepoint.
+        const contact = saveRequesterContact ? await saveManualRequesterContact(auth, found.orgId, body) : null;
+        if (saveRequesterContact) {
+          const locked = await lockTicketForWrite(db, id);
+          if (!locked || locked.deletedAt || locked.orgId !== found.orgId || !(await getScopedTicketOr404(auth, id))) {
+            throw new TicketServiceError('Ticket not found', 404);
+          }
+          assertTicketNotMerged(locked);
+        }
+        const ticket = await updateTicketFields(id, { ...body, ...(contact ? { submittedBy: null, requesterContactId: contact.contactId } : {}) }, actorFrom(c), undefined, {
+          deviceLinkSource: staffRouteDeviceLinkSource(auth),
+        });
+        if (contact?.outcome === 'created' && contact.contactId) {
+          writeContactAudit(c, { orgId: found.orgId, action: 'contact.create', contactId: contact.contactId,
+            contactName: body.submitterName, details: { source: 'ticket_requester', roles: [], isPrimary: false } });
+        }
+        return { data: ticket, ...(contact ? { requesterContactLinked: contact.contactId !== null } : {}) };
+      };
+      return c.json(saveRequesterContact ? await withDbTransaction(save) : await save());
     } catch (err) {
       return handleServiceError(c, err);
     }

@@ -2,11 +2,16 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/stores/auth', () => ({
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+// The table under test is the one shown while the device_list_v2 preview is off.
+vi.mock('../devices/list/useDeviceListPreview', () => ({
+  useDeviceListPreview: () => ({ available: false, settled: true }),
+}));
 
 import QuarantinedDevices from './QuarantinedDevices';
 import { fetchWithAuth } from '@/stores/auth';
@@ -101,5 +106,18 @@ describe('QuarantinedDevices deny confirmation (#3531)', () => {
       expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Approve blew up' })),
     );
     expect(listFetches()).toBe(1);
+  });
+
+  it('Refresh reads the list again', async () => {
+    routeFetch({ status: 200, payload: { success: true } });
+    render(<QuarantinedDevices />);
+    await screen.findByText('ROGUE-LAPTOP');
+    expect(listFetches()).toBe(1);
+    // The button is enabled once the table reports its first read finished (a passive effect after the rows render).
+    const refresh = screen.getByTestId('quarantined-devices-refresh');
+    await waitFor(() => expect(refresh).not.toBeDisabled());
+
+    fireEvent.click(refresh);
+    await waitFor(() => expect(listFetches()).toBe(2));
   });
 });

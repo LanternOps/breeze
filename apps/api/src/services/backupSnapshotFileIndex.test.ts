@@ -938,8 +938,7 @@ describe('hydration telemetry (#11026)', () => {
     arrange();
     const bytes = manifestBytes([{ sourcePath: '/b', backupPath: 'snapshots/snap-current/files/b.gz', size: 20 }]);
     await hydrateSnapshotFileIndex(SNAPSHOT_DB_ID, { deps: { openManifest: openOf(bytes) } });
-    expect(onSnapshotFileIndex).toHaveBeenCalledTimes(1);
-    expect(onSnapshotFileIndex).toHaveBeenCalledWith('hydration', 'complete', 1);
+    expect(onSnapshotFileIndex.mock.calls.filter(([event]) => event === 'hydration')).toEqual([['hydration', 'complete', 1]]);
   });
 
   it('counts a failure by its code, never its reason text', async () => {
@@ -1208,6 +1207,100 @@ describe('publish format (#11736 step 2)', () => {
     }
   });
 
+  describe('publish telemetry (#12741)', () => {
+    const onSnapshotFileIndex = vi.fn();
+    const onSnapshotIndexDeltaRatio = vi.fn();
+    beforeEach(() => {
+      onSnapshotFileIndex.mockClear();
+      onSnapshotIndexDeltaRatio.mockClear();
+      setBackupMetricsRecorder({ onSnapshotFileIndex, onSnapshotIndexDeltaRatio });
+    });
+    afterEach(() => setBackupMetricsRecorder(null));
+
+    const publishCalls = () => onSnapshotFileIndex.mock.calls.filter(([event]) => event === 'publish');
+    const run = () => hydrateSnapshotFileIndex(SNAPSHOT_DB_ID, { deps: { openManifest: openOf(manifestBytes(entries)) } });
+
+    it('counts a rows publish by the rows it wrote and records no ratio', async () => {
+      delete process.env.BACKUP_INDEX_DELTA_PUBLISH;
+      arrange();
+      fence.override = lineageRow;
+      await run();
+      expect(publishCalls()).toEqual([['publish', 'rows', 300]]);
+      expect(onSnapshotIndexDeltaRatio).not.toHaveBeenCalled();
+    });
+
+    it('counts a publisher fallback to rows as rows', async () => {
+      process.env.BACKUP_INDEX_DELTA_PUBLISH = 'on';
+      arrange();
+      fence.override = lineageRow;
+      publishDeltaIndexMock.mockResolvedValueOnce({ format: 'rows', rows: 300, reason: 'unreferenced_checkpoint_bound' });
+      await run();
+      expect(publishCalls()).toEqual([['publish', 'rows', 300]]);
+      expect(onSnapshotIndexDeltaRatio).not.toHaveBeenCalled();
+    });
+
+    it('counts a delta publish by adds plus tombstones and records its ratio to the checkpoint', async () => {
+      process.env.BACKUP_INDEX_DELTA_PUBLISH = 'on';
+      arrange();
+      fence.override = lineageRow;
+      publishDeltaIndexMock.mockResolvedValueOnce({
+        format: 'delta', checkpointId: 'checkpoint-1', checkpointWritten: false, adds: 4, tombstones: 6, checkpointEntries: 200,
+      });
+      await run();
+      expect(publishCalls()).toEqual([['publish', 'delta', 10]]);
+      expect(onSnapshotIndexDeltaRatio).toHaveBeenCalledTimes(1);
+      expect(onSnapshotIndexDeltaRatio).toHaveBeenCalledWith(10 / 200);
+    });
+
+    it('counts a publish that wrote a checkpoint by the entries written and records no ratio', async () => {
+      process.env.BACKUP_INDEX_DELTA_PUBLISH = 'on';
+      arrange();
+      fence.override = lineageRow;
+      publishDeltaIndexMock.mockResolvedValueOnce({
+        format: 'delta', checkpointId: 'checkpoint-2', checkpointWritten: true, adds: 0, tombstones: 0, checkpointEntries: 300,
+      });
+      await run();
+      expect(publishCalls()).toEqual([['publish', 'checkpoint', 300]]);
+      expect(onSnapshotIndexDeltaRatio).not.toHaveBeenCalled();
+    });
+
+    it('records no ratio when the checkpoint has no entries to divide by', async () => {
+      process.env.BACKUP_INDEX_DELTA_PUBLISH = 'on';
+      arrange();
+      fence.override = lineageRow;
+      publishDeltaIndexMock.mockResolvedValueOnce({
+        format: 'delta', checkpointId: 'checkpoint-3', checkpointWritten: false, adds: 4, tombstones: 0, checkpointEntries: 0,
+      });
+      await run();
+      expect(onSnapshotIndexDeltaRatio).not.toHaveBeenCalled();
+    });
+
+    it('emits nothing for a run that did not publish', async () => {
+      selectMock.mockReturnValueOnce(chainMock([snapshotRow({ fileIndexStatus: 'complete' })]));
+      selectMock.mockReturnValueOnce(chainMock([{ referencedFiles: 5 }]));
+      await hydrateSnapshotFileIndex(SNAPSHOT_DB_ID);
+      expect(publishCalls()).toEqual([]);
+      expect(onSnapshotIndexDeltaRatio).not.toHaveBeenCalled();
+    });
+
+    it('never fails a committed publish when a metric recorder throws', async () => {
+      process.env.BACKUP_INDEX_DELTA_PUBLISH = 'on';
+      arrange();
+      fence.override = lineageRow;
+      publishDeltaIndexMock.mockResolvedValueOnce({
+        format: 'delta', checkpointId: 'checkpoint-4', checkpointWritten: false, adds: 1, tombstones: 1, checkpointEntries: 100,
+      });
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      setBackupMetricsRecorder({
+        onSnapshotFileIndex: (event: string) => { if (event === 'publish') throw new Error('registry broke'); },
+        onSnapshotIndexDeltaRatio: () => { throw new Error('registry broke'); },
+      });
+      const outcome = await run();
+      consoleError.mockRestore();
+      expect(outcome).toMatchObject({ status: 'complete', rowsWritten: 2 });
+    });
+  });
+
   it('a loaded count that is not the manifest\'s fails the publish before the publisher runs', async () => {
     process.env.BACKUP_INDEX_DELTA_PUBLISH = 'on';
     arrange();
@@ -1222,5 +1315,55 @@ describe('publish format (#11736 step 2)', () => {
       .rejects.toThrow(/expected to write 300 file rows but wrote 299/);
     expect(publishDeltaIndexMock).not.toHaveBeenCalled();
     expect(publishSet()).toBeUndefined();
+  });
+});
+
+// #13226 (W05a Task 3): a Hyper-V checkpoint manifest is a file manifest whose
+// entries carry two extra keys (`role`, `nodeId`). Hydration must index every
+// entry, ancestor disks included, and treat the extra keys as unknown fields.
+describe('hyperv_checkpoint manifest hydration (#13226)', () => {
+  const CHECKPOINT_SNAPSHOT_ID = 'hyperv-app01-1764867000-a1b2c3d4';
+  const EXPECTED_CHECKPOINT_KEYS = [
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/APP01.vhdx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/APP01_6E1D2C3B-4A59-4F68-9C7B-8D0E1F2A3B4C.avhdx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/data.vhdx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/data~3.vhdx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.vmcx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.vmgs',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.VMRS',
+  ];
+  const fixtureBytes = readFileSync(
+    new URL('../../../../packages/shared/src/validators/__fixtures__/hyperv-checkpoint-manifest.v1.json', import.meta.url),
+  );
+
+  it('hydrates every file of a hyperv_checkpoint manifest into the index', async () => {
+    const fixture = JSON.parse(fixtureBytes.toString('utf8')) as {
+      id: string;
+      files: Array<{ backupPath: string; role?: string; nodeId?: string }>;
+    };
+    // The fixture must carry the extra keys this test claims are ignored.
+    expect(fixture.id).toBe(CHECKPOINT_SNAPSHOT_ID);
+    expect(fixture.files.every((f) => typeof f.role === 'string')).toBe(true);
+    expect(fixture.files.some((f) => typeof f.nodeId === 'string')).toBe(true);
+
+    selectMock
+      .mockReturnValueOnce(chainMock([snapshotRow({ snapshotId: CHECKPOINT_SNAPSHOT_ID, referencedFiles: 7 })]))
+      .mockReturnValueOnce(chainMock([{ referencedFiles: 7 }]));
+    const deps = { openManifest: openOf(new Uint8Array(fixtureBytes)) };
+
+    const outcome = await hydrateSnapshotFileIndex(SNAPSHOT_DB_ID, { deps });
+
+    expect(outcome).toMatchObject({ status: 'complete', entryCount: fixture.files.length, externalCount: 0 });
+    const insertedRows = executeMock.mock.calls.flatMap((c) => batchRows(c[0]));
+    expect(insertedRows).toHaveLength(fixture.files.length);
+    expect(insertedRows).toHaveLength(7);
+    expect(insertedRows.map((r) => r.backup_path).sort()).toEqual([...EXPECTED_CHECKPOINT_KEYS].sort());
+    // The extra entry keys are not carried into the index rows.
+    for (const row of insertedRows) {
+      expect(row).not.toHaveProperty('role');
+      expect(row).not.toHaveProperty('nodeId');
+      expect(row).not.toHaveProperty('node_id');
+      expect(row.kind).toBeNull();
+    }
   });
 });

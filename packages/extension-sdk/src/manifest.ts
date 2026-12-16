@@ -98,6 +98,19 @@ const absoluteWebPath = z
   .string()
   .regex(/^\/[a-zA-Z0-9\-_./]*$/, { message: 'must be an absolute web path' })
   .refine((value) => !value.split('/').includes('..'), { message: 'must not traverse parent paths' });
+/**
+ * A `web.pages[].path` or `web.navigation[].path`. It is relative to the
+ * extension: `/sources` is served at `/extensions/<name>/sources`, and the
+ * host adds the `/extensions/<name>` prefix itself (sidebar links) or strips
+ * it (the page route). A path whose first segment is `extensions` repeats
+ * that prefix, so it is rejected (#13372).
+ */
+const extensionRelativeWebPath = absoluteWebPath.refine(
+  (value) => value.split('/')[1] !== 'extensions',
+  {
+    message: 'must be relative to the extension (e.g. "/dashboard"); the host adds the /extensions/<name> prefix',
+  },
+);
 
 function uniqueBy<T>(values: readonly T[], key: (value: T) => string | undefined): boolean {
   const seen = new Set<string>();
@@ -186,14 +199,14 @@ const tenancySchema = z.object({
 
 const pageSchema = z.object({
   id: identifier.optional(),
-  path: absoluteWebPath,
+  path: extensionRelativeWebPath,
   element: z.string().regex(CUSTOM_ELEMENT_RE),
 }).strict();
 
 const navigationSchema = z.object({
   id: identifier.optional(),
   label: nonemptyString,
-  path: absoluteWebPath,
+  path: extensionRelativeWebPath,
   order: z.number().int().finite().optional(),
 }).strict();
 

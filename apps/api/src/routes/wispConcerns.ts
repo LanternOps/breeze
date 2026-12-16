@@ -60,6 +60,7 @@ import {
   dismissConcern,
   getConcernForCeiling,
   listConcernsForCeiling,
+  needsYouCountForCeiling,
   markAnswered,
   recordFeedback,
   resolveConcern,
@@ -186,7 +187,9 @@ wispConcernsRoutes.get('/', zValidator('query', listConcernsQuerySchema), async 
   const access = await grantCeilingFor(c, grantId, 'reader', { allowPaused: true });
   if (!access.ok) return access.response;
   const concerns = await listConcernsForCeiling(access.ceiling, { status, orgId });
-  return c.json({ concerns });
+  // #12946: the rail shows this, not concerns.length (capped, unfolded, and filtered by status).
+  const needsYouCount = await needsYouCountForCeiling(access.ceiling, { orgId });
+  return c.json({ concerns, needsYouCount });
 });
 
 wispConcernsRoutes.get('/:id', zValidator('query', concernGrantQuerySchema), async (c) => {

@@ -35,6 +35,13 @@ const FIXTURE_ROOT = resolve(__dirname, 'fixtures/no-silent-mutations/src');
 // To guard a file, add its line here; there is no total to bump (#10030).
 // MIN_GUARDED_FILES below is a floor that additions never touch.
 const TARGET_GLOBS = [
+  // Reviewed group membership A3b (#13833): admission decisions go through runAction.
+  'src/components/devices/admissions/admissionApi.ts',
+  // Conversation phase 1 W06 (#13969): start chat through runAction.
+  'src/lib/assistRecipients.ts',
+  // Conversation phase 1 W05 (#13968): guard ticket replies, attachments and live presence.
+  'src/stores/ticketSessionStore.ts',
+  'src/lib/assistLiveSession.ts',
   // Tool Catalog W4 (#5219): flow enable/disable/run/cancel mutations go through runAction.
   'src/components/flows/api.ts',
   // Trust Center W1 (#8768): publish/unpublish/preview/partner-home are the public-exposure
@@ -70,10 +77,9 @@ const TARGET_GLOBS = [
   'src/components/settings/BusinessHoursForm.tsx',
   'src/components/settings/BusinessHoursHolidays.tsx',
   'src/components/settings/BusinessHoursApplyDialog.tsx',
-  // #8330: saved-filter create/edit/delete surface the API's error text.
-  'src/components/filters/SavedFilterList.tsx',
-  // #11879: the Devices toolbar "Views" save/delete go through runAction.
-  'src/components/devices/SavedViewsMenu.tsx',
+  // #13184 W3b: the Devices toolbar Groups menu (Make partner-wide, Update group) goes through runAction.
+  'src/components/devices/DeviceGroupMenu.tsx',
+  'src/components/devices/DeviceGroupMenuConfirm.tsx',
   // Endpoint messaging W1 (#8741): the send POST goes through runAction from birth.
   'src/lib/endpointMessages.ts',
   'src/components/endpointMessages/SendMessageDialog.tsx',
@@ -86,6 +92,8 @@ const TARGET_GLOBS = [
   'src/components/monitoring/conversion/NeedsConversionPanel.tsx',
   'src/components/monitoring/conversion/ConversionPendingBanner.tsx',
   'src/components/admin/MonitorConversionAdmin.tsx',
+  // #13604: preview features per partner, PUT/DELETE with a reason through runAction.
+  'src/components/admin/PreviewFeaturesAdmin.tsx',
   'src/components/ai/AiContinuationPrompt.tsx', // W05 #7603: POST /ai/sessions/:id/continue via runAction
   // Wisp W04b (#9916): grant create/refresh/revoke/settings and thread attachments go through runAction.
   'src/components/ai/WispGrantStepUpModal.tsx',
@@ -202,6 +210,8 @@ const TARGET_GLOBS = [
   'src/components/settings/LoginBrandingCard.tsx',
   'src/components/settings/ConnectSsoCard.tsx',
   'src/components/patches/PatchesPage.tsx',
+  // Bulk scan (aggregate outcome, exempt by marker) and bulk install (runAction).
+  'src/components/patches/patchBulkRequests.ts',
   'src/components/settings/RolesPage.tsx',
   // AI agent policy rows: a bare fetchWithAuth POST here would silently ship
   // an unreported failure on the surface that governs autonomous agents.
@@ -229,6 +239,14 @@ const TARGET_GLOBS = [
   // guard's TARGET_GLOBS is a literal file list, not directory-wide, so the
   // drawer needs its own entry or its mutations are invisible to it.
   'src/components/aiAgents/ImpactWeightsDrawer.tsx',
+  // Wisp autonomy ladder W02 (#12956): acknowledging failures re-arms a paused
+  // fix; a silent failure would leave a person believing it was acknowledged.
+  // The section is listed too, so a mutation added there is caught.
+  'src/components/aiAgents/WispTrustAcknowledgeDialog.tsx',
+  'src/components/aiAgents/WispTrustSection.tsx',
+  // W03a (#12956): requesting and removing a Wisp promotion; a silent failure
+  // would leave a person believing a promotion was requested or removed.
+  'src/components/aiAgents/WispTrustPromotion.tsx',
   'src/components/devices/DeviceInfoTab.tsx',
   // Metric anomaly episodes W04: card actions (dismiss/resolve/promote/unsnooze)
   // are the only mutation surface for the rewritten panel.
@@ -282,6 +300,8 @@ const TARGET_GLOBS = [
   'src/components/tickets/TicketMoveOrgDialog.tsx',
   'src/components/tickets/TicketInvoiceAction.tsx',
   'src/components/tickets/useTicketAiAssist.ts',
+  // Join live (#13240 W08): join/leave through runAction; the heartbeat and the automatic clears carry reasoned markers.
+  'src/components/tickets/useAssistLive.ts',
   'src/components/clientAi/OrgsTab.tsx',
   'src/components/clientAi/PolicyEditor.tsx',
   'src/components/clientAi/SessionsTab.tsx',
@@ -382,14 +402,14 @@ const TARGET_GLOBS = [
   'src/components/configurationPolicies/ConfigurationPoliciesPage.tsx',
   // #3531: destructive confirmations whose failures rendered behind the z-50 modal.
   'src/components/settings/ApiKeysPage.tsx',
-  'src/components/admin/QuarantinedDevices.tsx',
+  // Approve and Deny moved here from QuarantinedDevices.tsx (#13866), shared by its list and table.
+  'src/components/admin/quarantineActions.tsx',
   'src/components/automations/AutomationsPage.tsx',
   // #5313: create-monitor and site-edit saves confirmed nothing on 2xx.
   'src/components/monitors/NetworkCheckConversionBanner.tsx',
   'src/components/monitors/NetworkMonitorList.tsx',
   'src/components/monitors/MonitorDetailModal.tsx',
   'src/components/settings/SiteDetailPage.tsx',
-  'src/components/automations/PoliciesPage.tsx',
   // #3531 sweep: the same hidden-failure pattern (destructive action behind an
   // open overlay, or console-only failure) found outside the original four.
   'src/components/auditBaselines/BaselineList.tsx',
@@ -670,6 +690,17 @@ const TARGET_GLOBS = [
   'src/components/ticketImport/MigrationWindows.tsx',
   'src/components/ticketImport/CreatedContactsPanel.tsx',
   'src/components/ticketImport/TicketImportPage.tsx',
+  // #12951: stopping an AI agent run (POST /ai/agents/runs/:runId/cancel) goes through runAction from birth;
+  // both run pages are listed so a mutation added there later cannot go silent.
+  'src/components/aiAgents/StopRunControl.tsx',
+  'src/components/aiAgents/RunDetailPage.tsx',
+  'src/components/aiAgents/RunsListPage.tsx',
+  // #13184 W3a: the shared device group create/edit dialog saves the group and its static membership through runAction.
+  'src/components/devices/DeviceGroupFormDialog.tsx',
+  // #13184 W3a: group Refresh (POST /device-groups/:id/evaluate) goes through runAction.
+  'src/components/devices/GroupEvaluationStatus.tsx',
+  // #13856: the shared list writes per-list preferences (PATCH /users/me/preferences/lists/:listId) through runAction.
+  'src/lib/listPreferences.ts',
 ];
 
 // Ratchet floor, not a total: adding an entry above never touches this line.

@@ -71,6 +71,17 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+}));
+
+// Review-change reads and row locks hit the database, which this unit test mocks
+// with ordered queues; stub them so they consume nothing.
+vi.mock('../services/deviceGroupRowLocks', () => ({ lockGroupRows: vi.fn(async () => []) }));
+vi.mock('../services/deviceGroupReviewChange', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../services/deviceGroupReviewChange')>(),
+  readReviewSnapshot: vi.fn(async () => ({ kinds: new Map(), revisions: new Map(), members: new Map(), admitted: new Map() })),
+  clearGroupAdmissions: vi.fn(async () => new Map()),
+  auditAppliedReviewChanges: vi.fn(),
 }));
 
 vi.mock('../db/schema', () => ({
@@ -134,6 +145,8 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../middleware/auth', () => ({
+  requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
+  isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((c: any, next: any) => {
     c.set('auth', {
       user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
@@ -191,10 +204,10 @@ function makeGroup(overrides: Record<string, unknown> = {}) {
 
 function query(rows: unknown[]) {
   const chain = {
-    from: vi.fn(), where: vi.fn(), innerJoin: vi.fn(), leftJoin: vi.fn(), groupBy: vi.fn(), offset: vi.fn(), orderBy: vi.fn(), limit: vi.fn(),
+    from: vi.fn(), where: vi.fn(), innerJoin: vi.fn(), leftJoin: vi.fn(), groupBy: vi.fn(), offset: vi.fn(), orderBy: vi.fn(), limit: vi.fn(), for: vi.fn(),
     then: (resolve: (rows: unknown[]) => unknown) => Promise.resolve(rows).then(resolve),
   };
-  for (const method of ['from', 'where', 'innerJoin', 'leftJoin', 'groupBy', 'offset', 'orderBy', 'limit'] as const) chain[method].mockReturnValue(chain);
+  for (const method of ['from', 'where', 'innerJoin', 'leftJoin', 'groupBy', 'offset', 'orderBy', 'limit', 'for'] as const) chain[method].mockReturnValue(chain);
   return chain;
 }
 
@@ -202,7 +215,7 @@ describe('partner-owned groups W3', () => {
   let app: Hono;
   const setScope = (scope: 'organization' | 'partner' | 'system', access = 'all', partnerId: string | null = PARTNER_ID, siteRestricted: boolean | string[] = false, denyWrite = false) => {
     vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
-      c.set('auth', { scope, orgId: ORG_ID, partnerId: scope === 'organization' ? null : partnerId, partnerOrgAccess: access, accessibleOrgIds: [ORG_ID], canAccessOrg: (id: string) => id === ORG_ID });
+      c.set('auth', { user: { id: 'user-123', email: 'test@example.com', name: 'Test User' }, scope, orgId: ORG_ID, partnerId: scope === 'organization' ? null : partnerId, partnerOrgAccess: access, accessibleOrgIds: [ORG_ID], canAccessOrg: (id: string) => id === ORG_ID });
       if (siteRestricted || denyWrite) c.set('permissions', { ...(siteRestricted ? {allowedSiteIds: Array.isArray(siteRestricted) ? siteRestricted : [SITE_ID]} : {}), denyWrite });
       return next();
     });
@@ -221,6 +234,13 @@ describe('partner-owned groups W3', () => {
     vi.mocked(readPartnerGroupsForOrgSession).mockResolvedValue([{id, partnerId, name, type, createdAt, updatedAt}] as never);
     vi.mocked(validateFilter).mockReturnValue({ valid: true, errors: [] });
     app = new Hono(); app.route('/groups', groupRoutes);
+  });
+  it('POST /groups/execution-verdicts reaches the verdicts route behind the auth middleware', async () => {
+    const res = await request('POST', '/execution-verdicts', { groupIds: [GROUP_ID_2] });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: [{ groupId: GROUP_ID_2, execution: { source: 'refused', reason: 'unavailable', memberCount: 0 } }] });
+    expect(authMiddleware).toHaveBeenCalled();
+    expect((await request('POST', '/execution-verdicts', { groupIds: [] })).status).toBe(400);
   });
   it.each(['selected', 'none'])('POST partner denies %s before validation', async access => {
     setScope('partner', access);
@@ -255,6 +275,18 @@ describe('partner-owned groups W3', () => {
     expect(writeRouteAudit).not.toHaveBeenCalled();
     expect(requestPartnerGroupEvaluationAfterCommit).not.toHaveBeenCalled();
   });
+  it.each([
+    {access: 'all', allowedSiteIds: [SITE_ID] as string[] | false, error: 'Access to this site denied'},
+    {access: 'all', allowedSiteIds: [] as string[] | false, error: 'Access to this site denied'},
+    {access: 'selected', allowedSiteIds: false as string[] | false, error: PARTNER_WIDE_WRITE_DENIED_MESSAGE},
+  ])('PATCH partner ($access, sites $allowedSiteIds) refuses before comparing a stale expectedUpdatedAt', async ({access, allowedSiteIds, error}) => {
+    setScope('partner', access, PARTNER_ID, allowedSiteIds);
+    vi.mocked(db.select).mockReturnValueOnce(query([makeGroup()]) as never);
+    const res = await request('PATCH', '/'+GROUP_ID, {name: 'Changed', expectedUpdatedAt: '2000-01-01T00:00:00.000Z'});
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({error});
+    expect(db.update).not.toHaveBeenCalled();
+  });
   it('POST partner stamps token owner and enqueues evaluation', async () => {
     const values=insert();
     const res=await request('POST', '?orgId='+ORG_ID_2, {ownerScope:'partner',partnerId:ORG_ID_2,name:'Fleet',type:'dynamic',filterConditions:makeGroup().filterConditions});
@@ -283,6 +315,8 @@ describe('partner-owned groups W3', () => {
   });
   it.each([false,true])('PATCH filter changed=%s bumps only filter edits', async changed => {
     vi.mocked(db.select).mockReturnValueOnce(query([makeGroup()]) as never);
+    // A rule change reads the stored rule and field list under a row lock.
+    if (changed) vi.mocked(db.select).mockReturnValueOnce(query([makeGroup()]) as never);
     const set=vi.fn().mockReturnValue({where:vi.fn().mockReturnValue({returning:vi.fn().mockResolvedValue([makeGroup()])})});
     vi.mocked(db.update).mockReturnValue({set} as never);
     const res=await request('PATCH','/'+GROUP_ID,{name:'New',ownerScope:'organization',...(changed?{filterConditions:makeGroup().filterConditions}:{})});
@@ -393,7 +427,7 @@ describe('partner-owned groups W3', () => {
   });
   it.each([['pending',2,1,3],['partial',2,2,3],['current',2,2,0]] as const)('evaluation state %s',async(state,filterRevision,evaluatedRevision,evaluationFailedOrgs)=>{
     vi.mocked(db.select).mockReturnValueOnce(query([makeGroup({filterRevision,evaluatedRevision,evaluationFailedOrgs})]) as never);
-    const res=await request('GET','/'+GROUP_ID);expect((await res.json()).data.evaluation).toEqual({state,evaluatedAt:null,failedOrgs:evaluationFailedOrgs});
+    const res=await request('GET','/'+GROUP_ID);expect((await res.json()).data.evaluation).toEqual({state,evaluatedAt:null,failedOrgs:evaluationFailedOrgs,failedAt:null});
   });
   it('partner siteId filter is permitted',async()=>{
     insert();const res=await request('POST','',{ownerScope:'partner',name:'Sites',type:'dynamic',filterConditions:{operator:'AND',conditions:[{field:'siteId',operator:'equals',value:SITE_ID}]}});expect(res.status).toBe(201);

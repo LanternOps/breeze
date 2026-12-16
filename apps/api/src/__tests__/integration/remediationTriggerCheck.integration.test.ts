@@ -5,10 +5,21 @@
  * `action_intents`, `script_executions`, and `automation_action_results`:
  *
  *   - `<table>_trigger_kind_chk`  — `trigger_kind` must be NULL or one of the
- *     eleven `REMEDIATION_TRIGGER_KINDS` values.
+ *     twelve `REMEDIATION_TRIGGER_KINDS` values (the eleven of that migration
+ *     plus `wisp_assessment`, added by
+ *     `2027-02-02-120000-wisp-assessment-trigger-kind.sql`, #12956).
  *   - `<table>_trigger_shape_chk` — a `trigger_ref_id`/`trigger_key` without a
  *     `trigger_kind` is an unreadable half-record; both must be NULL unless
  *     `trigger_kind` is set.
+ *
+ * The #12956 migration also adds, on `action_intents` only:
+ *
+ *   - `action_intents_assessment_autonomy_chk` / `_reason_chk` /
+ *     `_origin_chk` — a `wisp_assessment` row carries a level and a reason,
+ *     and no other row carries either;
+ *   - `action_intents_wisp_proposal_uq` — one row per (org, run, key) for
+ *     `wisp_assessment`, in every status (unlike the live-only
+ *     `action_intents_org_idem_uniq`).
  *
  * Review fix (PR #5780, "CHECK constraints have no runtime coverage") — the
  * migration and the Drizzle schema both declare these, but nothing before
@@ -29,8 +40,11 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
 import {
   actionIntents,
+  aiAgentRuns,
+  aiAgents,
   automationActionResults,
   automationRuns,
   devices,
@@ -91,6 +105,26 @@ async function expectCheckViolation(insert: Promise<unknown>): Promise<void> {
   }
   expect(caught, 'expected a CHECK constraint violation').toBeDefined();
   expect(sqlState(caught)).toBe('23514');
+}
+
+/** The violated constraint's name, from the error or its `.cause`. */
+function constraintName(err: unknown): string | undefined {
+  const direct = (err as { constraint_name?: string })?.constraint_name;
+  if (direct) return direct;
+  return ((err as { cause?: { constraint_name?: string } })?.cause)?.constraint_name;
+}
+
+/** Each call is one autocommit INSERT, so every expected failure is its own transaction. */
+async function expectViolation(insert: Promise<unknown>, code: string, constraint: string): Promise<void> {
+  let caught: unknown;
+  try {
+    await insert;
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught, `expected ${constraint} to refuse the INSERT`).toBeDefined();
+  expect(sqlState(caught)).toBe(code);
+  expect(constraintName(caught)).toBe(constraint);
 }
 
 describe('remediation trigger CHECK constraints (live DB)', () => {
@@ -155,6 +189,166 @@ describe('remediation trigger CHECK constraints (live DB)', () => {
     });
   });
 
+  // #12956 (2027-02-02-120000): Wisp assessment proposals. A realistic
+  // proposal is agent-originated, so the fixture seeds an ai_agent run and
+  // every row names it. That matters for the identity index: its columns are
+  // (org_id, requesting_agent_run_id, idempotency_key), and NULLs are
+  // distinct, so a NULL run id would never collide and the uniqueness case
+  // would pass vacuously.
+  describe('action_intents wisp_assessment proposals', () => {
+    interface AgentFixture extends Fixture {
+      agentId: string;
+      runId: string;
+    }
+
+    async function seedAgentFixture(): Promise<AgentFixture> {
+      const fx = await seedFixture();
+      const sfx = randomUUID().slice(0, 8);
+      const [agent] = await getTestDb().insert(aiAgents).values({
+        orgId: fx.orgId, partnerId: null, kind: 'triage', name: 'Wisp proposal check', createdBy: fx.userId,
+      }).returning({ id: aiAgents.id });
+      const [run] = await getTestDb().insert(aiAgentRuns).values({
+        agentId: agent!.id,
+        orgId: fx.orgId,
+        triggerKind: 'alert',
+        dedupeKey: `wisp-proposal-check-${sfx}`,
+        modeAtStart: 'shadow',
+        policySnapshot: { schemaVersion: 1 } as never,
+      }).returning({ id: aiAgentRuns.id });
+      if (!agent || !run) throw new Error('agent fixture seeding failed');
+      return { ...fx, agentId: agent.id, runId: run.id };
+    }
+
+    function insertIntent(fx: AgentFixture, overrides: Partial<NewActionIntent>, db: Pick<ReturnType<typeof getTestDb>, 'insert'> = getTestDb()) {
+      const sfx = randomUUID().slice(0, 8);
+      return db.insert(actionIntents).values({
+        orgId: fx.orgId,
+        partnerId: fx.partnerId,
+        requestedByUserId: null,
+        requestingApiKeyId: null,
+        requestingAgentRunId: fx.runId,
+        source: 'ai_agent',
+        originPrincipalKind: 'ai_agent',
+        originPrincipalId: fx.agentId,
+        actionName: 'run_script',
+        actionVersion: 1,
+        arguments: { deviceId: fx.deviceId },
+        argumentDigest: 'a'.repeat(64),
+        targetSummary: 'Restart a service',
+        impactSummary: 'The service restarts',
+        reason: 'Assessment found the service stopped',
+        riskTier: 3,
+        idempotencyKey: `idem-${sfx}`,
+        correlationId: randomUUID(),
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        ...overrides,
+      }).returning({ id: actionIntents.id });
+    }
+
+    const ALL_STATUSES = [
+      'pending_approval', 'approved', 'executing', 'completed',
+      'failed', 'rejected', 'expired', 'cancelled',
+    ] as const;
+
+    it('accepts the wisp_assessment kind with a level and reason', async () => {
+      const fx = await seedAgentFixture();
+      const rows = await insertIntent(fx, {
+        triggerKind: 'wisp_assessment', assessmentAutonomy: 'ask', assessmentAutonomyReason: 'grant_live:ask',
+      });
+      expect(rows).toHaveLength(1);
+      const [stored] = await getTestDb()
+        .select({ level: actionIntents.assessmentAutonomy, reason: actionIntents.assessmentAutonomyReason })
+        .from(actionIntents)
+        .where(eq(actionIntents.id, rows[0]!.id));
+      expect(stored).toEqual({ level: 'ask', reason: 'grant_live:ask' });
+    });
+
+    it('pairs the level and reason with wisp_assessment, both ways', async () => {
+      const fx = await seedAgentFixture();
+      // A wisp_assessment row without a level.
+      await expectViolation(
+        insertIntent(fx, { triggerKind: 'wisp_assessment', assessmentAutonomy: null, assessmentAutonomyReason: null }),
+        '23514', 'action_intents_assessment_autonomy_origin_chk',
+      );
+      // A level on any other kind, and on a row with no kind at all.
+      await expectViolation(
+        insertIntent(fx, { triggerKind: 'alert', assessmentAutonomy: 'ask', assessmentAutonomyReason: 'x' }),
+        '23514', 'action_intents_assessment_autonomy_origin_chk',
+      );
+      await expectViolation(
+        insertIntent(fx, { triggerKind: null, assessmentAutonomy: 'ask', assessmentAutonomyReason: 'x' }),
+        '23514', 'action_intents_assessment_autonomy_origin_chk',
+      );
+      // A level without its reason, and a reason without its level.
+      await expectViolation(
+        insertIntent(fx, { triggerKind: 'wisp_assessment', assessmentAutonomy: 'ask', assessmentAutonomyReason: null }),
+        '23514', 'action_intents_assessment_autonomy_origin_chk',
+      );
+      await expectViolation(
+        insertIntent(fx, { triggerKind: 'alert', assessmentAutonomy: null, assessmentAutonomyReason: 'x' }),
+        '23514', 'action_intents_assessment_autonomy_origin_chk',
+      );
+      // A level that is not on the ladder.
+      await expectViolation(
+        insertIntent(fx, { triggerKind: 'wisp_assessment', assessmentAutonomy: 'bogus' as never, assessmentAutonomyReason: 'x' }),
+        '23514', 'action_intents_assessment_autonomy_chk',
+      );
+      // A reason one past ASSESSMENT_AUTONOMY_REASON_MAX (200); 200 itself fits.
+      await expectViolation(
+        insertIntent(fx, { triggerKind: 'wisp_assessment', assessmentAutonomy: 'ask', assessmentAutonomyReason: 'x'.repeat(201) }),
+        '23514', 'action_intents_assessment_autonomy_reason_chk',
+      );
+      await expect(
+        insertIntent(fx, { triggerKind: 'wisp_assessment', assessmentAutonomy: 'record_only', assessmentAutonomyReason: 'x'.repeat(200) }),
+      ).resolves.toHaveLength(1);
+      // Every level on the ladder is storable; the API, not the column, limits what a person may select.
+      for (const level of ['record_only', 'ask', 'act_within_policy', 'full_auto'] as const) {
+        await expect(
+          insertIntent(fx, { triggerKind: 'wisp_assessment', assessmentAutonomy: level, assessmentAutonomyReason: `r:${level}` }),
+        ).resolves.toHaveLength(1);
+      }
+    });
+
+    it('one row per (org, run, key) for wisp_assessment, in every status', async () => {
+      const fx = await seedAgentFixture();
+      const row = {
+        triggerKind: 'wisp_assessment', assessmentAutonomy: 'record_only', assessmentAutonomyReason: 'r',
+        idempotencyKey: `wisp-proposal:${fx.runId}:0`, status: 'cancelled',
+      } as const;
+      await insertIntent(fx, row);
+      await expectViolation(insertIntent(fx, row), '23505', 'action_intents_wisp_proposal_uq');
+
+      // Whatever status the first row reached, a second closed row for the
+      // same identity is refused. The live-only action_intents_org_idem_uniq
+      // cannot be the refuser: the second row is 'cancelled', outside its
+      // predicate.
+      for (const [ordinal, status] of ALL_STATUSES.entries()) {
+        const key = `wisp-proposal:${fx.runId}:${ordinal + 1}`;
+        // A Wisp row that has already run (executing, completed, failed) is
+        // written only by system scope (action_intents_wisp_lifecycle_guard),
+        // so the first row of each status is inserted the way the release
+        // worker writes it.
+        await getTestDb().transaction(async (tx) => {
+          await tx.execute(sql`SELECT set_config('breeze.scope', 'system', true)`);
+          await insertIntent(fx, { ...row, idempotencyKey: key, status }, tx);
+        });
+        await expectViolation(
+          insertIntent(fx, { ...row, idempotencyKey: key, status: 'cancelled' }),
+          '23505', 'action_intents_wisp_proposal_uq',
+        );
+      }
+    });
+
+    it('the identity index ignores every other trigger kind', async () => {
+      const fx = await seedAgentFixture();
+      for (const triggerKind of ['alert', null] as const) {
+        const row = { triggerKind, idempotencyKey: `k-${triggerKind ?? 'none'}`, status: 'cancelled' } as const;
+        await insertIntent(fx, row);
+        await expect(insertIntent(fx, row)).resolves.toHaveLength(1);
+      }
+    });
+  });
+
   describe('script_executions', () => {
     async function seedScript(fx: Fixture) {
       const unique = randomUUID().slice(0, 8);
@@ -168,6 +362,19 @@ describe('remediation trigger CHECK constraints (live DB)', () => {
       if (!script) throw new Error('script seeding failed');
       return script.id;
     }
+
+    it('accepts the wisp_assessment kind (#12956: a released proposal carries its trigger)', async () => {
+      const fx = await seedFixture();
+      const scriptId = await seedScript(fx);
+      await expect(
+        getTestDb().insert(scriptExecutions).values({
+          scriptId,
+          deviceId: fx.deviceId,
+          orgId: fx.orgId,
+          triggerKind: 'wisp_assessment',
+        }).returning({ id: scriptExecutions.id }),
+      ).resolves.toHaveLength(1);
+    });
 
     it('rejects an invalid trigger_kind (script_executions_trigger_kind_chk)', async () => {
       const fx = await seedFixture();
@@ -220,6 +427,21 @@ describe('remediation trigger CHECK constraints (live DB)', () => {
       return run.id;
     }
 
+    it('accepts the wisp_assessment kind (#12956)', async () => {
+      const fx = await seedFixture();
+      const runId = await seedRun();
+      await expect(
+        getTestDb().insert(automationActionResults).values({
+          runId,
+          deviceId: fx.deviceId,
+          orgId: fx.orgId,
+          actionIndex: 0,
+          actionType: 'restart_service',
+          triggerKind: 'wisp_assessment',
+        }).returning({ id: automationActionResults.id }),
+      ).resolves.toHaveLength(1);
+    });
+
     it('rejects an invalid trigger_kind (automation_action_results_trigger_kind_chk)', async () => {
       const fx = await seedFixture();
       const runId = await seedRun();
@@ -266,5 +488,26 @@ describe('remediation trigger CHECK constraints (live DB)', () => {
         }),
       );
     });
+  });
+
+  // 2027-02-02-120000 adds these CHECKs NOT VALID (no scan under ACCESS
+  // EXCLUSIVE on agent-hot tables); 2027-02-02-120300 validates them in its own
+  // transaction. A constraint left NOT VALID would never prove existing rows.
+  it('every CHECK the wisp_assessment migration adds is validated once all migrations apply', async () => {
+    const names = [
+      'action_intents_trigger_kind_chk',
+      'action_intents_assessment_autonomy_chk',
+      'action_intents_assessment_autonomy_reason_chk',
+      'action_intents_assessment_autonomy_origin_chk',
+      'script_executions_trigger_kind_chk',
+      'automation_action_results_trigger_kind_chk',
+    ];
+    const rows = (await getTestDb().execute(sql`
+      SELECT conname, convalidated FROM pg_constraint
+       WHERE contype = 'c' AND conname IN (${sql.join(names.map((n) => sql`${n}`), sql`, `)})
+       ORDER BY conname
+    `)) as unknown as Array<{ conname: string; convalidated: boolean }>;
+    expect(rows.map((r) => r.conname)).toEqual([...names].sort());
+    expect(rows.filter((r) => !r.convalidated).map((r) => r.conname)).toEqual([]);
   });
 });

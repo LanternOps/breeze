@@ -44,7 +44,10 @@ import {
   ResilienceAuthorizationError,
   type ResilienceResourceRef,
 } from './resilienceSiteAuthorization';
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { DR_STEP_TYPES, normalizeDrStepType } from '@breeze/shared/constants';
+import { isFeatureVisible } from './featureMaturity';
+import { DR_STEP_FEATURE, DR_STEP_TYPE_UNAVAILABLE, isDrStepTypeHidden } from './drStepFeature';
 import {
   DR_BARE_METAL_REBUILD_DEFAULT_OUTPUT_DIR,
   DR_STEP_BARE_METAL_REBUILD,
@@ -510,7 +513,8 @@ export type DrPlanDefinitionErrorCode =
   | 'plan_archived'
   | 'dr_plan_changed'
   | 'dr_plan_execution_in_progress'
-  | 'backup_write_required';
+  | 'backup_write_required'
+  | 'step_type_unavailable';
 
 const DR_PLAN_DEFINITION_ERROR_STATUS: Record<DrPlanDefinitionErrorCode, 400 | 403 | 404 | 409> = {
   plan_not_found: 404,
@@ -518,6 +522,7 @@ const DR_PLAN_DEFINITION_ERROR_STATUS: Record<DrPlanDefinitionErrorCode, 400 | 4
   dr_plan_changed: 409,
   dr_plan_execution_in_progress: 409,
   backup_write_required: 403,
+  step_type_unavailable: 400,
 };
 
 export class DrPlanDefinitionError extends Error {
@@ -585,21 +590,31 @@ type DrAuthorizationRefDependencies = {
   resolveLatestRestorableSnapshotId?(orgId: string, deviceId: string): Promise<string | null>;
 };
 
-function defaultAuthorizationRefDependencies(tx?: DrDb): DrAuthorizationRefDependencies {
+function defaultAuthorizationRefDependencies(tx?: DrDb) {
+  // Resolve identity first. Never disclose coverage until every source and
+  // target in the plan (or the current reconciliation group) is authorized.
+  let checkpoint: { coverageKind: string } | undefined;
   return {
-    resolveProviderSnapshotId: (ownerOrgId, snapshotId) => resolveProviderSnapshotIdWithDb(ownerOrgId, snapshotId, tx),
-    resolveLatestRestorableSnapshotId: (ownerOrgId, deviceId) =>
+    async resolveProviderSnapshotId(ownerOrgId: string, snapshotId: string) {
+      const row = await resolveProviderSnapshotWithDb(ownerOrgId, snapshotId, tx);
+      if (row.coverageKind === 'seed_checkpoint') checkpoint = { coverageKind: row.coverageKind };
+      return row.id;
+    },
+    assertRestorable() {
+      if (checkpoint) throw new DrRecoveryAuthorizationDeniedError(checkpointRestoreRefusal(checkpoint, 'full').code);
+    },
+    resolveLatestRestorableSnapshotId: (ownerOrgId: string, deviceId: string) =>
       resolveLatestRestorableSnapshotIdWithDb(ownerOrgId, deviceId, tx),
   };
 }
 
-async function resolveProviderSnapshotIdWithDb(
+async function resolveProviderSnapshotWithDb(
   orgId: string,
   snapshotId: string,
   tx: DrDb = db,
-): Promise<string> {
+) {
   const rows = await tx
-    .select({ id: backupSnapshots.id, snapshotId: backupSnapshots.snapshotId })
+    .select({ id: backupSnapshots.id, snapshotId: backupSnapshots.snapshotId, coverageKind: backupSnapshots.coverageKind })
     .from(backupSnapshots)
     .where(and(
       eq(backupSnapshots.orgId, orgId),
@@ -609,14 +624,14 @@ async function resolveProviderSnapshotIdWithDb(
     ));
 
   const internal = rows.filter((row) => row.id === snapshotId);
-  if (internal.length === 1) return internal[0]!.id;
+  if (internal.length === 1) return internal[0]!;
   const external = rows.filter((row) => row.snapshotId === snapshotId);
   if (external.length !== 1) {
     throw new DrRecoveryAuthorizationDeniedError(
       external.length > 1 ? 'ambiguous_snapshot_reference' : 'resource_not_found',
     );
   }
-  return external[0]!.id;
+  return external[0]!;
 }
 
 /**
@@ -631,7 +646,7 @@ async function resolveProviderSnapshotIdWithDb(
 async function resolveDrStepStorageReference(
   orgId: string,
   payload: Record<string, unknown>,
-): Promise<{ reference: ReturnType<typeof backupReadCredentialPayload>; snapshotDbId: string } | null> {
+): Promise<{ reference: ReturnType<typeof backupReadCredentialPayload>; snapshotDbId: string } | { refusal: string } | null> {
   const snapshotRef =
     typeof payload.snapshotId === 'string' && payload.snapshotId.trim()
       ? payload.snapshotId
@@ -644,6 +659,7 @@ async function resolveDrStepStorageReference(
     .select({
       id: backupSnapshots.id,
       snapshotId: backupSnapshots.snapshotId,
+      coverageKind: backupSnapshots.coverageKind,
       configId: backupSnapshots.configId,
       provider: backupConfigs.provider,
     })
@@ -662,6 +678,10 @@ async function resolveDrStepStorageReference(
   const internal = rows.filter((row) => row.id === snapshotRef);
   const matches = internal.length === 1 ? internal : rows.filter((row) => row.snapshotId === snapshotRef);
   if (matches.length !== 1 || !matches[0]!.configId) return null;
+  if (matches[0]!.coverageKind === 'seed_checkpoint') {
+    const refusal = checkpointRestoreRefusal(matches[0]!, 'full');
+    return { refusal: `${refusal.code}: ${refusal.error}` };
+  }
   return {
     reference: backupReadCredentialPayload(matches[0]!.configId, orgId, matches[0]!.provider),
     snapshotDbId: matches[0]!.id,
@@ -767,17 +787,19 @@ export async function resolveDrGroupAuthorizationRefs(
   return refs;
 }
 
-async function resolveAllExecutionRefs(
+async function authorizeDrGroups(
+  subject: RecoveryAuthorizationSubjectRow,
   groups: readonly DrPlanGroupRecord[],
   orgId: string,
   tx: DrDb,
-): Promise<ResilienceResourceRef[]> {
+): Promise<void> {
   const refs: ResilienceResourceRef[] = [];
   const deps = defaultAuthorizationRefDependencies(tx);
   for (const group of groups) {
     refs.push(...await resolveDrGroupAuthorizationRefs(group, orgId, deps));
   }
-  return refs;
+  await authorizeQueuedRecoveryWork(subject, orgId, refs, DR_RECOVERY_AUTHORIZATION_INTENT);
+  deps.assertRestorable();
 }
 
 /**
@@ -842,9 +864,12 @@ export async function createDrExecutionAndEnqueue(input: {
   const execution = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     const tx = db;
     const groups = await captureExecutionDefinition(input.planId, input.orgId, input.verifiedDefinition, tx);
+    // A plan with a step type of a hidden feature is refused before any group runs, so a failover
+    // never completes its earlier groups and then halts on that one. Dispatch checks again for
+    // executions already running when the feature is hidden.
+    if (groups.some((group) => drStepFeatureHidden(group))) throw new DrPlanDefinitionError(DR_STEP_TYPE_UNAVAILABLE);
     await input.validateDefinition?.(groups);
-    const refs = await resolveAllExecutionRefs(groups, input.orgId, tx);
-    await authorizeQueuedRecoveryWork(subject, input.orgId, refs, DR_RECOVERY_AUTHORIZATION_INTENT);
+    await authorizeDrGroups(subject, groups, input.orgId, tx);
     const definition: DrExecutionDefinition = {
       version: 1,
       planId: input.planId,
@@ -1117,6 +1142,11 @@ async function dispatchBareMetalRebuildGroup(
   return { results: nextResults, pending };
 }
 
+/** True when the group's step type belongs to a hidden feature this server does not preview. */
+function drStepFeatureHidden(group: DrPlanGroupRecord): boolean {
+  return isDrStepTypeHidden(group.restoreConfig);
+}
+
 /** @internal Exported for tests; reconcile is the only production caller. */
 export async function dispatchGroup(
   execution: DrExecutionRecord,
@@ -1173,6 +1203,21 @@ export async function dispatchGroup(
     return { results: nextResults, pending: [] };
   }
 
+  // Two step types belong to hidden features (feature maturity registry). A saved group keeps its
+  // step type; dispatch records it as not available instead of queuing a command.
+  const stepFeature = DR_STEP_FEATURE[commandType];
+  if (stepFeature && !isFeatureVisible(stepFeature)) {
+    nextResults.failedDispatches.push({
+      groupId: group.id,
+      groupName: group.name,
+      commandType,
+      error: 'Step type not available on this server',
+    });
+    nextResults.dispatchStatus = 'failed';
+    nextResults.haltReason = `Group ${group.name} uses a step type that is not available on this server`;
+    return { results: nextResults, pending: [] };
+  }
+
   if (deviceIds.length === 0) {
     nextResults.failedDispatches.push({
       groupId: group.id,
@@ -1214,8 +1259,10 @@ export async function dispatchGroup(
   let stepSnapshotDbId: string | null = null;
   if (DR_STORAGE_DESTINATION_COMMAND_TYPES.has(commandType)) {
     const resolved = await resolveDrStepStorageReference(execution.orgId, payload);
-    storageReference = resolved?.reference ?? null;
-    stepSnapshotDbId = resolved?.snapshotDbId ?? null;
+    if (resolved && 'reference' in resolved) {
+      storageReference = resolved.reference;
+      stepSnapshotDbId = resolved.snapshotDbId;
+    }
     if (!storageReference) {
       for (const deviceId of deviceIds) {
         if (alreadyQueued.has(deviceId)) continue;
@@ -1224,7 +1271,8 @@ export async function dispatchGroup(
           groupName: group.name,
           deviceId,
           commandType,
-          error: 'The step snapshot has no tracked backup destination; set payload.snapshotId to a snapshot of this organization',
+          error: resolved && 'refusal' in resolved ? resolved.refusal
+            : 'The step snapshot has no tracked backup destination; set payload.snapshotId to a snapshot of this organization',
         });
       }
     }
@@ -1506,13 +1554,7 @@ export async function persistDrAuthorizationDenial(
 }
 
 async function authorizeDrGroup(execution: DrExecutionRecord, group: DrPlanGroupRecord): Promise<Date> {
-  const refs = await resolveDrGroupAuthorizationRefs(group, execution.orgId);
-  await authorizeQueuedRecoveryWork(
-    execution as RecoveryAuthorizationSubjectRow,
-    execution.orgId,
-    refs,
-    DR_RECOVERY_AUTHORIZATION_INTENT,
-  );
+  await authorizeDrGroups(execution as RecoveryAuthorizationSubjectRow, [group], execution.orgId, db);
   return new Date();
 }
 

@@ -1,8 +1,12 @@
 import { useState, useEffect, useCallback } from "react";
-import { X, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
+import { Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { formatDate } from "@/lib/dateTimeFormat";
+import { Drawer } from "../shared/Drawer";
+import { useDeviceListPreview } from "../devices/list/useDeviceListPreview";
+import ApplicationDevicesDrawer from "./ApplicationDevicesDrawer";
 type DeviceRow = {
   deviceId: string;
   hostname: string;
@@ -16,7 +20,26 @@ type DeviceDrawerProps = {
   vendor?: string | null;
   onClose: () => void;
 };
-export default function DeviceDrawer({
+/**
+ * The Software Inventory application drawer: the shared device list. The list
+ * below is unreachable now and goes in W3b (#13852).
+ */
+export default function DeviceDrawer(props: DeviceDrawerProps) {
+  const preview = useDeviceListPreview();
+  if (!preview.settled) {
+    return (
+      <Drawer open onClose={props.onClose} dataTestId="software-app-devices-drawer" title={props.softwareName}>
+        <div className="flex items-center justify-center py-12">
+          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        </div>
+      </Drawer>
+    );
+  }
+  if (preview.available) return <ApplicationDevicesDrawer {...props} />;
+  return <LegacyDeviceDrawer {...props} />;
+}
+
+function LegacyDeviceDrawer({
   softwareName,
   vendor,
   onClose,
@@ -57,36 +80,27 @@ export default function DeviceDrawer({
   const totalPages = Math.ceil(total / limit);
   const currentPage = Math.floor(offset / limit) + 1;
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      {/* Backdrop */}
-      <div className="absolute inset-0 bg-background/60" onClick={onClose} />
-
-      {/* Drawer */}
-      <div className="relative z-10 flex w-full max-w-lg flex-col border-l bg-card shadow-xl">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b px-6 py-4">
-          <div className="min-w-0">
-            <h2 className="truncate text-lg font-semibold">
-              {i18n.t("policies:software.deviceDrawer.devicesWith", {
-                name: softwareName,
-              })}
-            </h2>
-            {vendor && (
-              <p className="text-sm text-muted-foreground">
-                {i18n.t("policies:software.deviceDrawer.by", { vendor })}
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:bg-muted"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        {/* Content */}
+    <Drawer
+      open
+      onClose={onClose}
+      width="max-w-lg"
+      dataTestId="software-app-devices-drawer"
+      title={
+        <span className="block min-w-0">
+          <span className="block truncate">
+            {i18n.t("policies:software.deviceDrawer.devicesWith", {
+              name: softwareName,
+            })}
+          </span>
+          {vendor && (
+            <span className="block truncate text-sm font-normal text-muted-foreground">
+              {i18n.t("policies:software.deviceDrawer.by", { vendor })}
+            </span>
+          )}
+        </span>
+      }
+    >
+      <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex-1 overflow-y-auto">
           {loading ? (
             <div className="flex items-center justify-center py-12">
@@ -134,9 +148,7 @@ export default function DeviceDrawer({
                       {d.version ?? "-"}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
-                      {d.lastSeen
-                        ? new Date(d.lastSeen).toLocaleDateString()
-                        : "-"}
+                      {d.lastSeen ? formatDate(d.lastSeen) : "-"}
                     </td>
                   </tr>
                 ))}
@@ -177,6 +189,6 @@ export default function DeviceDrawer({
           </div>
         )}
       </div>
-    </div>
+    </Drawer>
   );
 }
