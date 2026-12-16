@@ -336,6 +336,24 @@ describe('DeviceListView: actions', () => {
     expect(reboot.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(1), uuid(3)]);
   });
 
+  it('Wake and Disable maintenance hand the page only the rows the menu counted as eligible (#14307)', async () => {
+    serve(() => ({
+      rows: [summary(1, { status: 'online' }), summary(2, { status: 'offline' }), summary(3, { status: 'maintenance' })],
+      total: 3,
+    }));
+    const wake = vi.fn();
+    const maintenanceOff = vi.fn();
+    renderView({ handlers: { wake, 'maintenance-off': maintenanceOff } });
+    await findRow('host-1');
+    for (const n of [1, 2, 3]) fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(n)}`));
+    fireEvent.click(screen.getByTestId(`${LIST}-bulk-action-wake`));
+    await waitFor(() => expect(wake).toHaveBeenCalledTimes(1));
+    expect(wake.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(2), uuid(3)]);
+    fireEvent.click(screen.getByTestId(`${LIST}-bulk-action-maintenance-off`));
+    await waitFor(() => expect(maintenanceOff).toHaveBeenCalledTimes(1));
+    expect(maintenanceOff.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(3)]);
+  });
+
   it('page actions are added after the standard ones and cannot replace one', async () => {
     serve(() => ({ rows: [summary(1)], total: 1 }));
     const reboot = vi.fn();
