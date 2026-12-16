@@ -104,7 +104,6 @@ type seedDispatch struct {
 	grace          time.Duration
 	order          *seedOrder
 	reason         string
-	startedUpload  time.Time
 }
 
 func startSeedDispatch(ctx context.Context, b *SeedBlock, provider providers.BackupProvider) (*seedDispatch, func()) {
@@ -209,20 +208,16 @@ func (c *seedCheckpoint) selectFile(d fileDecision) (bool, error) {
 		run.reason = why
 		return false, errSliceEnd
 	}
-	if err := c.crashes.begin(key); err != nil {
-		return false, err
-	}
-	run.startedUpload = run.now()
 	return true, nil
+}
+
+func (out fileUploadOutcome) committed() bool {
+	return out.err == nil && !out.stopped && out.endRun == nil && out.sourceGone == nil && out.writerStillActive == nil
 }
 
 func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 	run := c.dispatch
-	if err := c.crashes.end(); err != nil {
-		return err
-	}
-	if out.err == nil && !out.stopped && out.endRun == nil && out.sourceGone == nil && out.writerStillActive == nil {
-		run.observe(out.stored.Size, run.now().Sub(run.startedUpload))
+	if out.committed() {
 		return nil
 	}
 	if reason := run.interrupted(); reason != "" && out.writerStillActive == nil && out.sourceGone == nil && out.endRun == nil {
@@ -247,4 +242,143 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 func seedSourceFailure(err error, source string) bool {
 	e, ok := errors.AsType[*os.PathError](err)
 	return ok && e.Path == source && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
+}
+
+// dispatchBatch consumes the ordinary spooled plan one resolve at a time.
+// Each grant is drained before replacement. A flight marker covers at most
+// one worker window within that grant, including queued small files.
+func (c *seedCheckpoint) dispatchBatch(ctx context.Context, batch []fileDecision, planner providers.UploadPlanner, window int, visit func(fileDecision) error, flush func() error) error {
+	for len(batch) > 0 {
+		if c.stop != nil {
+			return c.stop
+		}
+		n, plan, err := c.nextSeedPlan(batch, planner, window)
+		if err != nil {
+			return err
+		}
+		if planner != nil && len(plan) > 0 {
+			planner.PrepareUploads(plan)
+		}
+		grant := batch[:n]
+		batch = batch[n:]
+		for len(grant) > 0 {
+			part := grant[:min(window, len(grant))]
+			grant = grant[len(part):]
+			if err := c.runFlight(ctx, part, len(plan) > 0, visit, flush); err != nil {
+				return err
+			}
+			if c.stop != nil {
+				return c.stop
+			}
+		}
+	}
+	return nil
+}
+
+func (c *seedCheckpoint) nextSeedPlan(batch []fileDecision, planner providers.UploadPlanner, window int) (int, []providers.PlannedUpload, error) {
+	run := c.dispatch
+	limit := window
+	if p, ok := planner.(interface{ SeedPlanLimit() int }); ok {
+		limit = p.SeedPlanLimit()
+		// Before measuring throughput, risk only one worker window.
+		if run.files == 0 {
+			limit = min(window, limit)
+		}
+	}
+	var plan []providers.PlannedUpload
+	remaining := run.deadline().Sub(run.now().Round(0)).Seconds()
+	var seconds float64
+	var firstSize int64
+	windowEnd := 0
+	n := 0
+	for _, d := range batch {
+		if d.kind == slotUpload {
+			key := journalLookupKey(d.file)
+			reason, err := c.crashes.reason(key)
+			if err != nil {
+				return 0, nil, err
+			}
+			if reason != "" || !utf8.ValidString(key) || !utf8.ValidString(d.file.snapshotPath) {
+				if n == 0 {
+					n++
+				}
+				break
+			}
+			if limit == 0 {
+				if n > 0 {
+					break
+				}
+				run.reason = run.check()
+				return 0, nil, errSliceEnd
+			}
+			suspect := c.crashes.suspect(key)
+			if suspect && n > 0 {
+				break
+			}
+			// During bootstrap sample similarly sized files together. A size
+			// jump needs the first observation before deciding on a dedicated slice.
+			if len(plan) == 0 {
+				firstSize = d.file.size
+			}
+			if len(plan) > 0 && run.files == 0 && d.file.size/max(1, firstSize) > int64(max(1, uploadConcurrency)) {
+				break
+			}
+			seconds += run.cost(d.file.size)
+			if len(plan) > 0 && seconds >= remaining {
+				break
+			}
+			plan = append(plan, providers.PlannedUpload{LocalPath: d.file.sourcePath, Key: d.key})
+			if len(plan) == window {
+				windowEnd = n + 1
+			}
+			if suspect || len(plan) >= limit || run.files == 0 && run.priorRate > 0 && float64(d.file.size)/run.priorRate >= run.span.Seconds() {
+				n++
+				break
+			}
+		}
+		n++
+	}
+	// Near the deadline, remeasure after each worker window. Use a
+	// full resolve batch only with room for another at the observed rate.
+	if len(plan) > window && seconds*2 >= remaining {
+		return windowEnd, plan[:window], nil
+	}
+	return n, plan, nil
+}
+
+// Keep a single coordinator for settlement, pending positions and the
+// bounded outstanding sample. Uploads may finish in any order.
+func (c *seedCheckpoint) runFlight(ctx context.Context, part []fileDecision, marked bool, visit func(fileDecision) error, flush func() error) error {
+	var keys []string
+	for _, d := range part {
+		if d.kind == slotUpload && marked {
+			keys = append(keys, journalLookupKey(d.file))
+		}
+	}
+	if len(keys) > 0 {
+		if err := c.crashes.begin(keys...); err != nil {
+			return err
+		}
+	}
+	var err error
+	for _, d := range part {
+		if ctx.Err() != nil {
+			err = errBackupStopped
+			break
+		}
+		if err = visit(d); err != nil {
+			break
+		}
+	}
+	if err == nil || errors.Is(err, errSliceEnd) || seedBudgetStop(err) {
+		if drainErr := flush(); drainErr != nil {
+			err = drainErr
+		}
+	}
+	if len(keys) > 0 {
+		if endErr := c.crashes.end(); endErr != nil {
+			return endErr
+		}
+	}
+	return err
 }

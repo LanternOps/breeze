@@ -2826,9 +2826,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	window := workers * uploadWindowPerWorker
 	uploadParent := ctx
 	if slice != nil {
-		// The rate sample and durable flight marker belong to one transfer.
-		// Do not plan or launch a later transfer until this one commits.
-		workers, window = 1, 1
+		// The rate sample and durable flight marker cover a bounded batch.
 		uploadParent = slice.work
 		if slice.reserve > 0 {
 			uploadParent = providers.WithSeedAbortTimeout(uploadParent, min(slice.reserve, slice.grace))
@@ -2858,6 +2856,14 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		uploadsInFlight--
 		done := slots[d.index]
 		done.done, done.outcome = true, d.outcome
+		if slice != nil {
+			o := d.outcome
+			stored := int64(-1)
+			if o.committed() {
+				stored = o.stored.Size
+			}
+			slice.complete(done.charged, stored, slice.now())
+		}
 		stagedBytes -= done.charged
 		done.charged = 0
 		if o := d.outcome; o.writerStillActive != nil || o.sourceGone != nil || o.endRun != nil || o.stopped {
@@ -3081,15 +3087,19 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	}
 	decisions.beforePlan = flush
 	var position uint64
-	planner := decisions.planner
 	if slice != nil {
-		decisions.planner = nil
+		decisions.seedBatch = func(batch []fileDecision, visit func(fileDecision) error) error {
+			return seed.dispatchBatch(ctx, batch, decisions.planner, window, visit, flush)
+		}
 	}
 	err = decisions.emit(ctx, func(d fileDecision) error {
 		file := d.file
 		charge := max(file.size, 0)
 		for next-head >= window || uploadsInFlight >= workers || runEnding || d.kind == slotUpload && stagedBytes > 0 && charge > uploadStagedBytesBudget-stagedBytes {
 			if head == next {
+				if slice != nil && slice.interrupted() != "" {
+					return errSliceEnd
+				}
 				if seed != nil && seed.stop != nil {
 					return seed.stop
 				}
@@ -3122,9 +3132,6 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			if !ok {
 				return nil
 			}
-			if d.kind == slotUpload && planner != nil {
-				planner.PrepareUploads([]providers.PlannedUpload{{LocalPath: file.sourcePath, Key: d.key}})
-			}
 		}
 		if d.hashed && !d.examined {
 			markVerified(file.size)
@@ -3153,15 +3160,15 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			uploadCtx, progressSlot := inFlight.track(workerCtx, file.size)
 			slot.charged, slot.progress = charge, progressSlot
 			stagedBytes += charge
+			if slice != nil {
+				slice.launch(charge)
+			}
 			uploadsInFlight++
 			go func(index int, task fileUploadTask) {
 				doneCh <- uploadDone{index: index, outcome: uploader.upload(uploadCtx, task)}
 			}(next, fileUploadTask{file: file, backupPath: d.key})
 		}
 		next++
-		if slice != nil {
-			return flush()
-		}
 		return nil
 	})
 	if err == nil {
@@ -3173,7 +3180,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		err = flush()
 	}
 	if slice != nil {
-		decisions.planner = planner
+		decisions.seedBatch = nil
 		if errors.Is(err, errSliceEnd) {
 			err = nil
 			seed.stop = errSliceEnd

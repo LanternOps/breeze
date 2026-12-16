@@ -164,3 +164,19 @@ func (p *WriteProvider) SeedAdmissionError() error {
 	}
 	return nil
 }
+
+// SeedPlanLimit bounds a new lookahead grant to one resolve. The caller
+// drains the previous grant first. Charges include outstanding requests,
+// even before their responses arrive, and retries still pay individually.
+func (p *WriteProvider) SeedPlanLimit() int {
+	b := &p.budget
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.enabled {
+		return p.desc.MaxBatch
+	}
+	if b.calls >= b.maxCalls-b.reserveCalls {
+		return 0
+	}
+	return min(p.desc.MaxBatch, int(max(0, b.maxObjects-b.reserveObjects-b.objects)))
+}

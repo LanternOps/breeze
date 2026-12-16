@@ -11,13 +11,13 @@ import (
 	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
-// The layout lock covers the serial seed uploader. Only a file whose marker
+// The layout lock covers the seed upload coordinator. Only a file whose marker
 // survives until the next slice was in flight at an abnormal end. Consume the
 // marker on open so an intervening clean slice (even an empty one) breaks the
 // streak. Keep paths as bytes, including names JSON strings cannot represent.
 type seedCrashes struct {
 	dir      *os.Root
-	previous string
+	previous map[string]bool
 	rate     float64
 	log      *os.File
 	size     int64
@@ -92,22 +92,52 @@ func (c *seedCrashes) restore() error {
 	if err != nil {
 		return err
 	}
-	var last seedFlight
-	if err := json.Unmarshal(data, &last); err != nil {
-		return err
-	}
-	if last.Repeated {
-		if err := c.record(string(last.Path), "set_aside_after_crashes"); err != nil {
+	var last []seedFlight
+	if len(data) > 0 && data[0] == '{' {
+		// Accept the original single-file marker after a binary upgrade.
+		last = make([]seedFlight, 1)
+		if err := json.Unmarshal(data, &last[0]); err != nil {
 			return err
 		}
-	} else {
-		c.previous = string(last.Path)
+	} else if err := json.Unmarshal(data, &last); err != nil {
+		return err
+	}
+	if len(last) == 0 || len(last) > max(1, uploadConcurrency)*uploadWindowPerWorker {
+		return errors.New("invalid seed flight marker size")
+	}
+	c.previous = make(map[string]bool, len(last))
+	for _, item := range last {
+		if item.Repeated {
+			if err := c.record(string(item.Path), "set_aside_after_crashes"); err != nil {
+				return err
+			}
+			if err := c.log.Sync(); err != nil {
+				return err
+			}
+		} else {
+			c.previous[string(item.Path)] = true
+		}
 	}
 	return c.end()
 }
 
-func (c *seedCrashes) begin(path string) error {
-	return c.replace("flight", seedFlight{[]byte(path), path == c.previous})
+func (c *seedCrashes) suspect(path string) bool { return c.previous[path] }
+
+// A batch can include healthy neighbours of a crashed upload. Retry each
+// suspect in isolation so only the culprit can appear in both markers.
+func (c *seedCrashes) begin(paths ...string) error {
+	if len(paths) == 0 || len(paths) > max(1, uploadConcurrency)*uploadWindowPerWorker {
+		return errors.New("invalid seed flight batch size")
+	}
+	batch := make([]seedFlight, len(paths))
+	for i, path := range paths {
+		repeated := c.suspect(path)
+		if repeated && len(paths) != 1 {
+			return errors.New("seed crash suspect requires isolated upload")
+		}
+		batch[i] = seedFlight{[]byte(path), repeated}
+	}
+	return c.replace("flight", batch)
 }
 
 func (c *seedCrashes) end() error { return c.dir.Remove("flight") }
@@ -133,7 +163,7 @@ func (c *seedCrashes) replace(name string, value any) error {
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(json.NewEncoder(f).Encode(value), f.Close()); err != nil {
+	if err := errors.Join(json.NewEncoder(f).Encode(value), f.Sync(), f.Close()); err != nil {
 		return err
 	}
 	return c.dir.Rename(tmp, name)

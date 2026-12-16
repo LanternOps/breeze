@@ -24,6 +24,9 @@ type seedAdmission struct {
 
 	priorRate, transferred float64
 	elapsed                time.Duration
+	activeSince            time.Time
+	inFlight               []int64
+	files                  int
 }
 
 func newSeedAdmission(block *SeedBlock, provider any, now func() time.Time) *seedAdmission {
@@ -108,6 +111,45 @@ func (a *seedAdmission) observe(size int64, elapsed time.Duration) {
 	}
 }
 
+// Count the union of active intervals, never the sum of worker times.
+// Aggregate byteRate = committed bytes / active wall seconds. Estimate
+// each file as max(size / byteRate, per-file worker cost / concurrency).
+// Active seconds / committed files already includes that division.
+func (a *seedAdmission) cost(size int64) float64 {
+	var seconds float64
+	if rate := a.rate(); rate > 0 {
+		seconds = float64(max(size, 0)) / rate
+	}
+	if a.files > 0 {
+		seconds = max(seconds, a.elapsed.Seconds()/float64(a.files))
+	}
+	return seconds
+}
+
+func (a *seedAdmission) launch(size int64) {
+	if len(a.inFlight) == 0 {
+		a.activeSince = a.now()
+	}
+	a.inFlight = append(a.inFlight, size)
+}
+
+// Release the walk-time charge, but count the bytes actually stored.
+// A negative stored size denotes an unsuccessful upload.
+func (a *seedAdmission) complete(charge, stored int64, now time.Time) {
+	for i, n := range a.inFlight {
+		if n == charge {
+			a.inFlight = append(a.inFlight[:i], a.inFlight[i+1:]...)
+			break
+		}
+	}
+	a.elapsed += now.Sub(a.activeSince)
+	a.activeSince = now
+	if stored >= 0 {
+		a.files++
+		a.transferred += float64(stored)
+	}
+}
+
 func (a *seedAdmission) rate() float64 {
 	if a.elapsed == 0 {
 		return 0
@@ -153,10 +195,13 @@ func (a *seedAdmission) decide(size int64, check bool) string {
 	// A previous slice's rate only selects a dedicated first transfer.
 	rate := a.rate()
 	dedicated := false
-	if rate > 0 {
-		need := float64(size) / rate
+	if rate > 0 || a.files > 0 {
+		need := a.cost(size)
 		if need >= a.capacity.Seconds() {
 			return "too_large_for_session"
+		}
+		for _, n := range a.inFlight {
+			need += a.cost(n)
 		}
 		if need >= session.Sub(now).Seconds() {
 			return "session_time"

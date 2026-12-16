@@ -36,6 +36,7 @@ func (d *fileDecision) decide() {
 
 type decisionSpool struct {
 	ranked                                   bool
+	seedBatch                                func([]fileDecision, func(fileDecision) error) error
 	beforePlan                               func() error
 	resumedCount                             int
 	resumedBytes                             int64
@@ -221,6 +222,11 @@ func (s *decisionSpool) emit(ctx context.Context, visit func(fileDecision) error
 	var plan []providers.PlannedUpload
 	var size, retained int64
 	flush := func() error {
+		if s.seedBatch != nil {
+			err := s.seedBatch(batch, visit)
+			batch, plan, size, retained = nil, nil, 0, 0
+			return err
+		}
 		if len(plan) > 0 {
 			if s.beforePlan != nil {
 				if err := s.beforePlan(); err != nil {
@@ -257,7 +263,7 @@ func (s *decisionSpool) emit(ctx context.Context, visit func(fileDecision) error
 				d.key = natural
 			}
 		}
-		if s.planner == nil {
+		if s.planner == nil && s.seedBatch == nil {
 			return visit(d)
 		}
 		charge := int64(0)

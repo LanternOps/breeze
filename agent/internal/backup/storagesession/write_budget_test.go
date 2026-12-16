@@ -164,3 +164,20 @@ func TestSeedAdmissionErrorAtLowWater(t *testing.T) {
 		}
 	}
 }
+
+func TestSeedPlanLimit(t *testing.T) {
+	p, _ := budgetWriter(t, 10, 10)
+	if err := p.EnableSeedBudget(.1); err != nil {
+		t.Fatal(err)
+	}
+	p.desc.MaxBatch = 5
+	for _, tc := range []struct {
+		calls, objects int64
+		want           int
+	}{{0, 0, 5}, {8, 7, 2}, {9, 0, 0}, {0, 9, 0}} {
+		p.budget.calls, p.budget.objects = tc.calls, tc.objects
+		if got := p.SeedPlanLimit(); got != tc.want {
+			t.Fatalf("%+v got %d", tc, got)
+		}
+	}
+}

@@ -175,6 +175,11 @@ func TestSliceCrashResumeAndSample(t *testing.T) {
 		if err != nil || ok != (i < 2) {
 			t.Fatalf("attempt %d admitted %v: %v", i, ok, err)
 		}
+		if ok {
+			if err := c.begin(journalLookupKey(file)); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if i == 2 {
 			for j := range coverageSampleLimit + 1 {
 				f := backupFile{sourcePath: fmt.Sprintf("bad-%d-\xff", j)}

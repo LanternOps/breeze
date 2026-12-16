@@ -1,9 +1,18 @@
 package backup
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
 func TestSeedCrashes(t *testing.T) {
@@ -147,5 +156,98 @@ func TestSeedCrashesRejectLink(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Fatal("accepted a linked outstanding file")
+	}
+}
+
+type poisonSession struct {
+	*checkpointSession
+	first   bool
+	entered atomic.Int32
+	full    chan struct{}
+}
+
+func (p *poisonSession) UploadWithDigest(ctx context.Context, local, key string) (providers.UploadDigest, error) {
+	if strings.Contains(key, "/files/") {
+		if p.first {
+			if p.entered.Add(1) == 8 {
+				close(p.full)
+			}
+			// All eight uploads must be active when the poison file crashes.
+			<-p.full
+		}
+		if strings.HasSuffix(key, "/a.gz") {
+			os.Exit(41)
+		}
+		if p.first {
+			<-ctx.Done()
+			return providers.UploadDigest{}, ctx.Err()
+		}
+	}
+	return p.checkpointSession.UploadWithDigest(ctx, local, key)
+}
+
+func TestSeedPoisonBatch(t *testing.T) {
+	defer setUploadConcurrencyForTest(8)()
+	m, p, root := checkpointManager(t)
+	if attempt := os.Getenv("BREEZE_TEST_POISON_ATTEMPT"); attempt != "" {
+		m.config.Paths = []string{os.Getenv("BREEZE_TEST_POISON_ROOT")}
+		m.config.StagingDir = os.Getenv("BREEZE_TEST_POISON_STAGE")
+		m.config.Provider = &poisonSession{checkpointSession: p, first: attempt == "1", full: make(chan struct{})}
+		_, err := m.RunBackupContext(t.Context(), nil)
+		t.Fatalf("poison file failed to crash process: %v", err)
+	}
+	for _, name := range []string{"a", "b", "c", "d", "e", "f", "g"} {
+		createTempFile(t, root, name, "abc")
+	}
+	for attempt := 1; attempt <= 2; attempt++ {
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSeedPoisonBatch$")
+		// os.Exit skips the helper's deferred test directory cleanup.
+		tmp := t.TempDir()
+		cmd.Env = append(os.Environ(), "TMPDIR="+tmp, "TMP="+tmp, "TEMP="+tmp,
+			fmt.Sprintf("BREEZE_TEST_POISON_ATTEMPT=%d", attempt),
+			"BREEZE_TEST_POISON_ROOT="+root, "BREEZE_TEST_POISON_STAGE="+m.GetStagingDir())
+		out, err := cmd.CombinedOutput()
+		cancel()
+		if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 41 {
+			t.Fatalf("attempt %d: %v %s", attempt, err, out)
+		}
+	}
+	job, err := m.RunBackupContext(t.Context(), nil)
+	if err != nil || job.Snapshot == nil || job.FilesBackedUp != 7 {
+		t.Fatalf("healthy neighbours failed to commit: %+v %v", job, err)
+	}
+	want := SeedOutstanding{Path: filepath.Join(root, "a"), Reason: "set_aside_after_crashes"}
+	if got := job.Snapshot.Coverage.Outstanding; len(got) != 1 || got[0] != want {
+		t.Fatalf("want only poison file set aside, got %+v", got)
+	}
+}
+
+func TestSeedCrashBatchIsolation(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	for i := range 2 {
+		c, err := openSeedCrashes(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			if err := c.begin("a", "b\xff"); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			if !c.suspect("a") || !c.suspect("b\xff") || c.suspect("b") {
+				t.Fatal("wrong suspect set")
+			}
+			if err := c.begin("a", "b\xff"); err == nil {
+				t.Fatal("suspects must be isolated")
+			}
+		}
+		if err := c.close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
