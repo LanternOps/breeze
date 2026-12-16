@@ -348,6 +348,7 @@
     "keyMissing": "Anahtar eksik",
     "linux": "Linux",
     "luks": "LUKS",
+    "zfs": "ZFS",
     "macos": "macOS",
     "method": "Yöntem",
     "missing": "Eksik",

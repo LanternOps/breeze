@@ -291,3 +291,25 @@ export interface DeviceListPage {
   appliedSort: { key: DeviceListSortKey; dir: DeviceListSortDir } | null;
   evaluatedAt: string;
 }
+
+/**
+ * One count of `POST /devices/query/counts`: the list's total for its query
+ * with `filter` ANDed in (no filter: the list's own total).
+ */
+export interface DeviceListCountRequest {
+  /** Names the count in the answer: a letter, then letters and digits (at most 32). */
+  key: string;
+  filter?: FilterConditionGroup;
+}
+
+/** The body of `POST /devices/query/counts`: the list's query (its page, sort and fields are not read) and up to 8 counts. */
+export interface DeviceListCountsRequest {
+  query: DeviceListQuery;
+  counts: DeviceListCountRequest[];
+}
+
+/** The answer of `POST /devices/query/counts`: each count by key, read in one statement. */
+export interface DeviceListCounts {
+  counts: Record<string, number>;
+  evaluatedAt: string;
+}

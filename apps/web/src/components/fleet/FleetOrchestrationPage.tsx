@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Shield, Rocket, Package, FolderTree, Clock, Zap, Bell,
@@ -8,7 +8,7 @@ import {
 import { cn, widthPercentClass } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
 import { fetchWithAuth } from '../../stores/auth';
-import { getOrgScope } from '@/hooks/useOrgScope';
+import { getOrgScope, orgScopeKey, useOrgScope } from '@/hooks/useOrgScope';
 import { useAiStore } from '@/stores/aiStore';
 import { usePermissions } from '@/lib/permissions';
 import FindingsFeed from './FindingsFeed';
@@ -229,14 +229,36 @@ export default function FleetOrchestrationPage() {
   // request, and the progress panel takes over once a run exists. Kept here
   // (not in the drawer) so the progress panel survives closing the drawer.
   const [remediationTarget, setRemediationTarget] = useState<FleetFindingDetail | null>(null);
-  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  // The run with the organization of the finding it was started for.
+  const [activeRun, setActiveRun] = useState<{ id: string; orgId: string } | null>(null);
+  const activeRunId = activeRun?.id ?? null;
+
+  // The page follows the organization switcher (#13852): the stat strip
+  // reloads for the switcher's organization, and an open remediation of
+  // another organization's finding closes. On "All organizations" every
+  // finding belongs, so nothing closes.
+  const orgScope = useOrgScope();
+  const scopeKey = orgScopeKey(orgScope);
+  const switcherOrgId = orgScope.scope === 'org' ? orgScope.orgId : null;
+  useEffect(() => {
+    if (!switcherOrgId) return;
+    setRemediationTarget((cur) => (cur && cur.orgId !== switcherOrgId ? null : cur));
+    setActiveRun((cur) => (cur && cur.orgId !== switcherOrgId ? null : cur));
+  }, [switcherOrgId]);
+
+  // A monotonic load id: an answer for an organization the switcher has since
+  // left is dropped instead of overwriting the current one's stats.
+  const statsSeq = useRef(0);
 
   const loadStats = async () => {
+    const seq = ++statsSeq.current;
+    const isCurrent = () => seq === statsSeq.current;
     try {
       setIsLoading(true);
       setError(null);
       setWarnings([]);
       const { stats: data, failedEndpoints } = await fetchFleetStats();
+      if (!isCurrent()) return;
       setStats(data);
       if (failedEndpoints.length > 0) {
         setWarnings(failedEndpoints);
@@ -262,15 +284,19 @@ export default function FleetOrchestrationPage() {
         },
       });
     } catch (err) {
+      if (!isCurrent()) return;
       setError(err instanceof Error ? err.message : t('longTail.fleet.FleetOrchestrationPage.errors.loadFailed'));
     } finally {
-      setIsLoading(false);
+      if (isCurrent()) setIsLoading(false);
     }
   };
 
+  // Loads once the switcher has resolved, and again on every switch. The
+  // requests take the switcher's organization from fetchWithAuth.
   useEffect(() => {
+    if (orgScope.status === 'loading') return;
     loadStats();
-  }, []);
+  }, [scopeKey]);
 
   // #6396: the assistant sidebar is unmounted for roles without
   // ai_sessions:use, so every AI launcher on this page is gated on it too —
@@ -423,8 +449,8 @@ export default function FleetOrchestrationPage() {
           finding={remediationTarget}
           onClose={() => setRemediationTarget(null)}
           onRunStarted={(runId) => {
+            setActiveRun({ id: runId, orgId: remediationTarget.orgId });
             setRemediationTarget(null);
-            setActiveRunId(runId);
           }}
         />
       )}
@@ -433,7 +459,7 @@ export default function FleetOrchestrationPage() {
         <>
           <div
             className="fixed inset-0 z-40 bg-black/40"
-            onClick={() => setActiveRunId(null)}
+            onClick={() => setActiveRun(null)}
             data-testid="run-progress-backdrop"
             aria-hidden="true"
           />
@@ -443,7 +469,7 @@ export default function FleetOrchestrationPage() {
             aria-label={t('longTail.fleet.RunProgress.heading')}
             className="fixed right-0 top-0 z-50 h-full w-full max-w-2xl shadow-2xl"
           >
-            <RunProgressPanel runId={activeRunId} onClose={() => setActiveRunId(null)} />
+            <RunProgressPanel runId={activeRunId} onClose={() => setActiveRun(null)} />
           </aside>
         </>
       )}

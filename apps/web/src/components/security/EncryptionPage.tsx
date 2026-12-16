@@ -133,7 +133,10 @@ export function encryptionColumns(t: T): ListColumn<DeviceRow>[] {
   ];
 }
 
-const ENCRYPTION_METHODS = ["bitlocker", "filevault", "luks", "none", "unknown"] as const;
+// Every device-level method the server stores (#13852): what an agent reports
+// (bitlocker on Windows, filevault on macOS, luks or zfs on Linux) plus the
+// server's none and unknown.
+const ENCRYPTION_METHODS = ["bitlocker", "filevault", "luks", "zfs", "none", "unknown"] as const;
 
 /**
  * The projection's status, method and escrow fields. The method is offered as

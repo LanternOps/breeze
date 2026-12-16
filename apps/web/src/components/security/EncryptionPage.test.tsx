@@ -334,11 +334,39 @@ describe('EncryptionPage on the shared device list', () => {
     expect(screen.queryByTestId(`${LIST}-table`)).toBeNull();
   });
 
-  it('offers the method filter as the known methods, as the server compares them', async () => {
+  // Every device-level method the server can store (#13852): the agent's
+  // encryption collectors report `bitlocker` (Windows), `filevault` (macOS)
+  // and, per protected volume, `luks` or `zfs` (Linux, linux_encryption.go);
+  // the server stores `none` for an unencrypted device and `unknown` when no
+  // method can be read (deriveEncryptionMethod, securityStatusValues.ts).
+  const AGENT_REPORTED_METHODS = ['bitlocker', 'filevault', 'luks', 'zfs', 'none', 'unknown'];
+
+  it('offers the method filter as every method an agent reports, as the server compares them', async () => {
     const { encryptionFilterFields } = await import('./EncryptionPage');
     const { i18n } = await import('@/lib/i18n');
     const method = encryptionFilterFields(i18n.getFixedT('en', 'security')).find((f) => f.key === 'securityStatus.encryptionMethod');
-    expect(method).toMatchObject({ type: 'enum', enumValues: ['bitlocker', 'filevault', 'luks', 'none', 'unknown'] });
-    expect(method!.enumLabels!.bitlocker).toBe('BitLocker');
+    expect(method).toMatchObject({ type: 'enum' });
+    expect([...method!.enumValues!].sort()).toEqual([...AGENT_REPORTED_METHODS].sort());
+    expect(method!.enumLabels).toEqual({
+      bitlocker: 'BitLocker', filevault: 'FileVault', luks: 'LUKS', zfs: 'ZFS', none: 'None', unknown: 'Unknown',
+    });
+  });
+
+  it('labels ZFS as "ZFS" in the method filter in every locale', async () => {
+    const { encryptionFilterFields } = await import('./EncryptionPage');
+    const { i18n, loadLocale } = await import('@/lib/i18n');
+    for (const locale of ['en', 'pt-BR', 'es-419', 'fr-FR', 'fr-CA', 'de-DE', 'it-IT', 'tr-TR'] as const) {
+      await loadLocale(locale);
+      // The locale's own catalog carries it, not an English fallback.
+      expect(i18n.getResource(locale, 'security', 'securityEncryptionPage.zfs'), locale).toBe('ZFS');
+      const method = encryptionFilterFields(i18n.getFixedT(locale, 'security')).find((f) => f.key === 'securityStatus.encryptionMethod');
+      expect(method!.enumLabels!.zfs, locale).toBe('ZFS');
+    }
+  });
+
+  it('labels a ZFS device "ZFS" in the Method column', async () => {
+    serve({ rows: [device(5, { encryptionStatus: 'encrypted', encryptionMethod: 'zfs', recoveryKeyEscrowed: false }, { os: 'linux' })] });
+    render(<EncryptionPage />);
+    expect(within(await table()).getByTestId(`encryption-method-${uuid(5)}`)).toHaveTextContent(/^ZFS$/);
   });
 });

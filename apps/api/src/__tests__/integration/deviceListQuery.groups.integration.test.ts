@@ -35,6 +35,27 @@ describe('POST /devices/query: groups', () => {
     expect(await idsOf(await user.post(listQuery({ filter: groupCondition('notIn', [g]) })))).toEqual({ ids: [outside], total: 1 });
   });
 
+  runDb('groupId equals and notEquals take one id or several, as a scalar, a one-item list or a longer list', async () => {
+    const f = await seedTwoPartners();
+    const [inOne, inTwo, inNone] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1 }, { orgId: f.p1.orgA, siteId: f.p1.siteA1 }, { orgId: f.p1.orgA, siteId: f.p1.siteA1 },
+    ]);
+    const g1 = await group({ orgId: f.p1.orgA, name: 'One' });
+    const g2 = await group({ orgId: f.p1.orgA, name: 'Two' });
+    await members(g1, [{ deviceId: inOne!, orgId: f.p1.orgA }]);
+    await members(g2, [{ deviceId: inTwo!, orgId: f.p1.orgA }]);
+    const user = await orgCaller(f.p1.id, f.p1.orgA);
+    const ids = async (operator: string, value: unknown) =>
+      (await idsOf(await user.post(listQuery({ filter: { operator: 'AND', conditions: [{ field: 'groupId', operator, value }] } })))).ids.sort();
+    const sorted = (...list: Array<string | undefined>) => (list as string[]).sort();
+    expect(await ids('equals', g1)).toEqual([inOne]);
+    expect(await ids('equals', [g1])).toEqual([inOne]);
+    expect(await ids('equals', [g1, g2])).toEqual(sorted(inOne, inTwo));
+    expect(await ids('notEquals', g1)).toEqual(sorted(inTwo, inNone));
+    expect(await ids('notEquals', [g1])).toEqual(sorted(inTwo, inNone));
+    expect(await ids('notEquals', [g1, g2])).toEqual([inNone]);
+  });
+
   runDb('an org-scoped caller reading a partner-wide group of its own partner sees only its org\'s members', async () => {
     const f = await seedTwoPartners();
     const [memberA] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
