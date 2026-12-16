@@ -280,6 +280,8 @@ while IFS= read -r path; do
     apps/api/src/services/filterEngine.ts) web=true ;;
     # filters/filterFields.apiParity.test.ts reads the API field catalog to keep the web copy in step.
     apps/api/src/services/filterFieldCatalog.ts) web=true ;;
+    # security/antivirusProviders.apiParity.test.ts reads the API provider catalog to keep the web copy in step.
+    apps/api/src/routes/security/schemas.ts) web=true ;;
   esac
   case "${path}" in
     .github/workflows/ci.yml|.github/scripts/classify-pr-paths.sh|.github/scripts/qemu-gate-paths.txt) agent=true ;;
