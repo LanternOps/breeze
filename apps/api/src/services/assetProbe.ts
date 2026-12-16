@@ -12,15 +12,22 @@
  *     ip/site changed since dispatch updates zero rows and is dropped.
  *
  *  2. WAIT, briefly. The route wants to answer inline when the agent is fast.
- *     The registry below is per-process and best-effort: in a multi-instance
- *     deployment the result lands on whichever instance holds the agent socket,
- *     the route times out, and the page picks the answer up by re-fetching the
- *     asset (spec §5.4). The DURABLE write does not depend on the wait.
+ *     The result lands on whichever API process holds the agent socket. When
+ *     the waiter is on that process it gets the agent's outcome directly, in
+ *     the same call, with no Redis command. Otherwise (#13656 W2d) the owner
+ *     announces the command id after its write commits, and the waiter re-reads
+ *     the asset row under its own DB context: only the id crosses Redis, and
+ *     the waiter learns only what its caller may read. The row holds no error
+ *     text, so a remote answer carries `error: null`. A missed announcement
+ *     leaves the route to time out and the page to pick the answer up by
+ *     re-fetching the asset (spec §5.4). The DURABLE write does not depend on
+ *     the wait.
  */
 
 import { and, eq, sql } from 'drizzle-orm';
-import { db } from '../db';
+import { db, withDbTransactionIfHeld } from '../db';
 import { discoveredAssets } from '../db/schema';
+import { createClusterWaiters, type ClusterWaitOutcome } from './clusterWaiters';
 
 export const PROBE_WAIT_MS = 8_000;
 /** One in-flight probe per asset; a `pending` older than this is not in flight. */
@@ -52,23 +59,47 @@ export function parseProbeCommandId(commandId: string): string | null {
   return assetId;
 }
 
-const waiters = new Map<string, (outcome: ProbeOutcome) => void>();
+/** The owner writes the result to `discovered_assets`, so another process can read it: remote resolve. */
+const waiters = createClusterWaiters<ProbeOutcome>('asset-probe', { remoteResolve: true });
 
+/**
+ * Wait for the probe `commandId`. Registers synchronously, so call it before
+ * the dispatch. Answers the outcome, or null at the timeout.
+ */
 export function awaitProbeResult(commandId: string, timeoutMs: number): Promise<ProbeOutcome | null> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      // Always clear our own entry, never someone else's: a later probe for the
-      // same asset has a different command id, so the key cannot collide.
-      if (waiters.get(commandId) === settle) waiters.delete(commandId);
-      resolve(null);
-    }, timeoutMs);
-    const settle = (outcome: ProbeOutcome) => {
-      clearTimeout(timer);
-      waiters.delete(commandId);
-      resolve(outcome);
-    };
-    waiters.set(commandId, settle);
+  // The `then` runs in the caller's async context, so a re-read after a remote
+  // answer uses the caller's DB context, never the subscriber's.
+  return new Promise<ClusterWaitOutcome<ProbeOutcome>>((resolve) => {
+    waiters.register(commandId, timeoutMs, resolve);
+  }).then((outcome) => {
+    if (outcome.kind === 'local') return outcome.value;
+    if (outcome.kind === 'remote') return readAppliedProbeOutcome(commandId);
+    return null;
   });
+}
+
+/**
+ * The outcome another process wrote for `commandId`, read under the caller's
+ * DB context: null when the caller cannot see the asset, or the row does not
+ * hold this probe's answer (still pending, or superseded). A failed read is
+ * null too (the route answers 202 and the page re-fetches); with a context
+ * held it runs in a nested transaction, so the caller's transaction lives on.
+ */
+async function readAppliedProbeOutcome(commandId: string): Promise<ProbeOutcome | null> {
+  const assetId = parseProbeCommandId(commandId);
+  if (!assetId) return null;
+  try {
+    const [row] = await withDbTransactionIfHeld(() => db
+      .select({ status: discoveredAssets.lastProbeStatus, responseMs: discoveredAssets.lastProbeResponseMs })
+      .from(discoveredAssets)
+      .where(and(eq(discoveredAssets.id, assetId), eq(discoveredAssets.lastProbeRef, commandId)))
+      .limit(1));
+    if (!row || (row.status !== 'ok' && row.status !== 'failed')) return null;
+    return { status: row.status, responseMs: row.responseMs, error: null };
+  } catch (err) {
+    console.warn(`[AssetProbe] Re-reading probe ${commandId} after another process applied it failed:`, err);
+    return null;
+  }
 }
 
 /**
@@ -108,6 +139,9 @@ export async function applyProbeResult(input: {
 
   if (updated.length === 0) return false;
 
-  waiters.get(input.commandId)?.({ status: input.status, responseMs: input.responseMs, error: input.error });
+  const outcome: ProbeOutcome = { status: input.status, responseMs: input.responseMs, error: input.error };
+  // A waiter here gets the agent's outcome at once (no Redis). Otherwise the
+  // waiter may be on another process: send it the id, after this write commits.
+  if (!waiters.resolveLocal(input.commandId, outcome)) waiters.announceResolved(input.commandId);
   return true;
 }

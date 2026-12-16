@@ -12,18 +12,24 @@
  * processCommandResult dispatcher whenever a command_result message arrives,
  * so any in-flight awaited command resolves automatically.
  *
- * This module is API-ROLE-AFFINE BY DESIGN (wave 3.5b, #4084): `pending` is an
- * in-process correlation map keyed by command id, resolved only by a
- * command_result arriving on THIS process's WebSocket. There is no
- * cross-process equivalent — a worker-role process could enqueue a relay send
- * via dispatchCommandToAgent, but it could never observe the result, so this
- * helper is never given a cross-process path. Its callers never leave the api
- * role (see the plan's Global Constraints — "no cross-process
- * agentCommandAwait" is a deliberate scope cut, not an oversight).
+ * This module is API-ROLE-AFFINE BY DESIGN (wave 3.5b, #4084): a waiter is
+ * resolved only by a command_result arriving on THIS process's WebSocket, and
+ * the command goes out only on a socket this process holds. A command result
+ * never crosses processes (#13656 W2d: results stay where they are today;
+ * agent stdout such as a proxied page or a session list is not put on Redis).
+ * When the agent's socket is on another API process, the await answers
+ * "agent offline" at once, as it does for an agent with no socket. Routing the
+ * request to the socket owner is W3a2 (#14257).
+ *
+ * What does cross is a cancel by id prefix (tunnel Close): it settles the
+ * matching waiters here at once and, after commit, on every other API process
+ * (services/clusterWaiters.ts; ids and a fixed code only). With one API
+ * process no Redis command is issued on any path of this module.
  */
 
 import { sendCommandToAgent } from '../routes/agentWs';
 import { breezeRole } from '../config/env';
+import { createClusterWaiters, type ClusterWaitOutcome } from './clusterWaiters';
 
 export type AgentCommandAwaitResult = {
   status: string;
@@ -35,12 +41,20 @@ export type AgentCommandAwaitResult = {
   error?: string;
 };
 
-type PendingEntry = {
-  resolve: (value: AgentCommandAwaitResult) => void;
-  timer: ReturnType<typeof setTimeout>;
-};
+/** Results stay in memory on the socket owner: no remote resolve. */
+const pending = createClusterWaiters<AgentCommandAwaitResult>('agent-command', { remoteResolve: false });
 
-const pending = new Map<string, PendingEntry>();
+function toResult(outcome: ClusterWaitOutcome<AgentCommandAwaitResult>): AgentCommandAwaitResult {
+  switch (outcome.kind) {
+    case 'local': return outcome.value;
+    case 'cancelled': return { status: 'failed', error: outcome.code };
+    case 'timeout': return { status: 'failed', error: 'timeout waiting for agent command result' };
+    // Unreachable: this waiter set rejects remote resolves (a result cannot cross).
+    case 'remote':
+      console.error('[agentCommandAwait] a command waiter was settled from another process; command results never cross');
+      return { status: 'failed', error: 'agent command result unavailable' };
+  }
+}
 
 /**
  * Send a command to an agent and await its result.
@@ -71,13 +85,7 @@ export function sendCommandToAgentAwaitResult(
   }
 
   return new Promise<AgentCommandAwaitResult>((resolve) => {
-    const timer = setTimeout(() => {
-      if (pending.delete(command.id)) {
-        resolve({ status: 'failed', error: 'timeout waiting for agent command result' });
-      }
-    }, timeoutMs);
-
-    pending.set(command.id, { resolve, timer });
+    pending.register(command.id, timeoutMs, (outcome) => resolve(toResult(outcome)));
   });
 }
 
@@ -98,31 +106,23 @@ export function resolvePendingAgentCommand(
   commandId: string,
   result: AgentCommandAwaitResult,
 ): boolean {
-  const entry = pending.get(commandId);
-  if (!entry) return false;
-  clearTimeout(entry.timer);
-  pending.delete(commandId);
-  entry.resolve(result);
-  return true;
+  // Local only, synchronous, no Redis: an unmatched id is the common case
+  // (every fire-and-forget command) and is never announced.
+  return pending.resolveLocal(commandId, result);
 }
 
 /**
  * Resolve every in-flight awaited command whose id starts with `prefix` as
  * `{status:'failed', error}`. Used by tunnel Close (spec 2026-10-06 §4) to
- * cancel that tunnel's proxied requests. Process-local like the rest of this
- * module: a request in flight on ANOTHER api replica is not reached here.
- * Requests that have passed their gates but not yet been sent are refused by
- * the status re-read in `dispatchTunnelHttpRequest` (routes/tunnelHttpCore.ts),
- * which holds across replicas.
+ * cancel that tunnel's proxied requests. Settles this process's waiters at once
+ * and answers how many; the waiters of other API processes are settled after
+ * the surrounding transaction commits (#13656 W2d), best-effort: a process that
+ * misses it waits out its timeout. `error` reaches other processes only when it
+ * is a fixed code such as `tunnel_closed`. Requests that have passed their
+ * gates but not yet been sent are refused by the status re-read in
+ * `dispatchTunnelHttpRequest` (routes/tunnelHttpCore.ts), which holds across
+ * replicas.
  */
 export function cancelPendingAgentCommandsByPrefix(prefix: string, error: string): number {
-  let cancelled = 0;
-  for (const [id, entry] of pending) {
-    if (!id.startsWith(prefix)) continue;
-    clearTimeout(entry.timer);
-    pending.delete(id);
-    entry.resolve({ status: 'failed', error });
-    cancelled += 1;
-  }
-  return cancelled;
+  return pending.cancelByPrefix(prefix, error);
 }
