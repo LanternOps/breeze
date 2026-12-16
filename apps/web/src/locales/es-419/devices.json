@@ -3107,6 +3107,12 @@
       "guestsAdded_other": "Se agregaron {{count}} VM invitadas bajo {{host}}.",
       "profilesAdded_one": "Se agregó {{count}} perfil de arranque al grupo vinculado.",
       "profilesAdded_other": "Se agregaron {{count}} perfiles de arranque al grupo vinculado."
+    },
+    "moreActions": "Más acciones",
+    "listMode": {
+      "useClassic": "Usar la lista clásica",
+      "useClassicDescription": "La lista de dispositivos anterior, disponible durante una versión más.",
+      "useNew": "Usar la lista nueva"
     }
   },
   "filterAddDropdown": {

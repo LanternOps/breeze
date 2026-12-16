@@ -3107,6 +3107,12 @@
       "guestsAdded_other": "{{count}} Gast-VMs unter {{host}} hinzugefügt.",
       "profilesAdded_one": "{{count}} Boot-Profil zur verknüpften Gruppe hinzugefügt.",
       "profilesAdded_other": "{{count}} Boot-Profile zur verknüpften Gruppe hinzugefügt."
+    },
+    "moreActions": "Weitere Aktionen",
+    "listMode": {
+      "useClassic": "Klassische Liste verwenden",
+      "useClassicDescription": "Die bisherige Geräteliste, noch für ein weiteres Release verfügbar.",
+      "useNew": "Neue Liste verwenden"
     }
   },
   "filterAddDropdown": {

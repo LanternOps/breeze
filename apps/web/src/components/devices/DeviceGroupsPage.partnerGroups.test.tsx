@@ -8,6 +8,7 @@ import { useOrgStore } from '@/stores/orgStore';
 import { useCustomFieldDefinitionsStore } from '@/stores/customFieldDefinitions';
 import { i18n } from '@/lib/i18n';
 import { GROUP_REFRESH_POLL_INTERVAL_MS } from './GroupEvaluationStatus';
+import { summary } from './list/deviceListTestKit';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({ ...await importOriginal<typeof import('@/stores/auth')>(), fetchWithAuth: vi.fn() }));
 vi.mock('@/hooks/useFilterPreview', () => ({ useFilterPreview: () => ({ preview: null, loading: false, error: null, refresh: vi.fn() }) }));
@@ -26,6 +27,11 @@ function serve(groups: unknown[] = [partner, organization], failEdit = false) {
     if (options?.method === 'POST') return response({ data: { id: 'new-group' } });
     if (path === '/device-groups') return response({ data: groups });
     if (path.endsWith('/devices') && path.startsWith('/device-groups/')) return response({ data: [{ deviceId: 'device-1', orgId: 'org-1', hostname: 'web-1', displayName: 'Web server', status: 'online' }] });
+    // A partner-wide group's members are the shared device list (#13852 W3a4).
+    if (path === '/devices/query') {
+      const query = JSON.parse(String(options?.body ?? '{}'));
+      return response({ data: [summary(1, { hostname: 'web-1', orgName: 'Customer One' })], pagination: { page: 1, pageSize: query.pageSize ?? 25, total: 1 }, appliedSort: null, evaluatedAt: new Date(0).toISOString() });
+    }
     return response({ data: [], total: 0 });
   });
 }
@@ -44,9 +50,14 @@ describe('partner device groups', () => {
     expect(mockFetch).toHaveBeenCalledWith('/device-groups?includeMemberships=true&ownerScope=all');
     expect(screen.getByTestId('group-evaluation-partner-group')).toHaveTextContent('Last evaluated');
     await userEvent.click(screen.getByTestId('partner-group-members-toggle-partner-group'));
-    const table = await screen.findByTestId('partner-group-members-partner-group');
-    expect(within(table).getByText('Organization')).toBeInTheDocument();
-    expect(await within(table).findByText('Customer One')).toBeInTheDocument();
+    // The members are the shared device list fixed to the group (columns: PartnerGroupDetails.list.test.tsx).
+    expect(await screen.findByTestId('partner-group-members-partner-group')).toBeInTheDocument();
+    await waitFor(() => {
+      const scopes = mockFetch.mock.calls
+        .filter(([url]) => String(url) === '/devices/query')
+        .map(([, init]) => JSON.parse(String(init?.body ?? '{}')).scope);
+      expect(scopes).toContainEqual({ groupIds: ['partner-group'] });
+    });
   });
   it.each(['pending', 'partial'])('shows %s evaluation status', async (state) => {
     serve([{ ...partner, evaluation: { ...partner.evaluation, state, failedOrgs: 2 } }]); render(<DeviceGroupsPage />);

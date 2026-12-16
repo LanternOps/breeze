@@ -3107,6 +3107,12 @@
       "guestsAdded_other": "Added {{count}} guest VMs under {{host}}.",
       "profilesAdded_one": "Added {{count}} boot profile to the linked group.",
       "profilesAdded_other": "Added {{count}} boot profiles to the linked group."
+    },
+    "moreActions": "More actions",
+    "listMode": {
+      "useClassic": "Use the classic list",
+      "useClassicDescription": "The previous Devices list, kept for one more release.",
+      "useNew": "Use the new list"
     }
   },
   "filterAddDropdown": {
