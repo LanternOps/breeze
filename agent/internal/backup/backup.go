@@ -2131,9 +2131,7 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 	if req.coverage != nil {
 		joinRoots = make([]string, len(roots))
 		for i, root := range roots {
-			f := []backupFile{{sourcePath: root}}
-			originalPathsForVSS(f, req.shadows)
-			joinRoots[i] = journalLookupKey(f[0])
+			joinRoots[i] = livePathForVSS(root, req.shadows)
 		}
 	}
 	return seedinventory.RunDetailed(req.ctx, seedinventory.Options{
@@ -2330,11 +2328,8 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 			add = func(f backupFile) error {
 				// The mapping can be an identity. Only an unmatched path
 				// leaves originalPath empty, as in originalPathsForVSS.
-				for vol, shadow := range r.shadows {
-					if shadow != "" && (f.sourcePath == shadow || strings.HasPrefix(f.sourcePath, shadow+string(filepath.Separator))) {
-						f.originalPath = vol + f.sourcePath[len(shadow):]
-						break
-					}
+				if live, matched := mappedPathForVSS(f.sourcePath, r.shadows); matched {
+					f.originalPath = live
 				}
 				return sink.add(f)
 			}
@@ -2788,24 +2783,9 @@ func originalPathsForVSS(files []backupFile, shadowPaths map[string]string) {
 	if len(shadowPaths) == 0 {
 		return
 	}
-	shadowToVolume := make(map[string]string, len(shadowPaths))
-	for vol, shadow := range shadowPaths {
-		if shadow == "" {
-			continue
-		}
-		shadowToVolume[shadow] = vol
-	}
 	for i := range files {
-		p := files[i].sourcePath
-		for shadow, vol := range shadowToVolume {
-			if p == shadow {
-				files[i].originalPath = vol
-				break
-			}
-			if strings.HasPrefix(p, shadow+string(filepath.Separator)) {
-				files[i].originalPath = vol + p[len(shadow):]
-				break
-			}
+		if live, matched := mappedPathForVSS(files[i].sourcePath, shadowPaths); matched {
+			files[i].originalPath = live
 		}
 	}
 }

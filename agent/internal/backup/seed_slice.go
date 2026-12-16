@@ -202,6 +202,12 @@ func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *
 	if err != nil {
 		return err
 	}
+	// Coverage marks done records before visiting the pending ones.
+	// Slice selection and upload do not consume pending records yet.
+	visit := func(seedinventory.Record) error { return nil }
+	if stream != nil && stream.seedVisit != nil {
+		visit = stream.seedVisit
+	}
 	return m.collectInventory(&inventoryRequest{
 		coverage: coverage, ctx: ctx, stateDir: state.config.Name(), stateRoot: state.config, layout: b.LayoutFingerprint, filter: b.FilterFingerprint, excludes: excludes, shadows: shadows,
 		progress: func(p seedinventory.Progress) {
@@ -214,7 +220,6 @@ func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *
 				})
 			}
 		},
-		// Task 2 will consume these records in the exact coverage merge.
-		visit: func(seedinventory.Record) error { return nil },
+		visit: visit,
 	})
 }

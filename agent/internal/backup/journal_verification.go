@@ -912,7 +912,7 @@ func (v *resumeVerifier) metadataMatch(ctx context.Context, key string, e Snapsh
 		}
 	}
 	check := v.checker.CheckDigests
-	if c, ok := v.checker.(seedDigestChecker); ok && v.seed && v.journal.appendOnly {
+	if c, ok := v.checker.(seedDigestChecker); ok && v.seed {
 		check = c.CheckSeedDigests
 	}
 	results, err := check(ctx, keys, func(k string) (int64, string, string) {

@@ -1,14 +1,18 @@
 package backup
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
 )
 
@@ -79,9 +83,29 @@ func TestSeedCoverageBounded(t *testing.T) {
 			t.Error(err)
 		}
 	}()
+	// Observe only coverage writes, independently of any base spills.
+	path := filepath.Join(t.TempDir(), "coverage")
+	coverageDir := testSpoolAt(t, path)
 	done := make([]byte, n/8)
-	err = seedCoverage(t.Context(), dir, 32<<10, base)(done, func(add func(string, int) error) error {
+	err = seedCoverage(t.Context(), coverageDir, 32<<10, base)(done, func(add func(string, int) error) error {
 		for i := range n {
+			// 400 short keys fit in 32 KiB but exceed the join share.
+			if i == 400 {
+				runs, err := filepath.Glob(filepath.Join(path, ".breeze-run-*"))
+				if err != nil {
+					return err
+				}
+				if len(runs) == 0 {
+					return errors.New("coverage did not spill within its budget share")
+				}
+				info, err := os.Stat(runs[0])
+				if err != nil {
+					return err
+				}
+				if info.Size() == 0 {
+					return errors.New("coverage spill is empty")
+				}
+			}
 			if err := add(fmt.Sprint(n-1-i), i); err != nil {
 				return err
 			}
@@ -101,10 +125,66 @@ func TestSeedCoverageBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ast.Inspect(file, func(node ast.Node) bool {
-		if _, ok := node.(*ast.MapType); ok {
-			t.Error("coverage must not allocate a map")
+	check := func(node ast.Node, scan bool) {
+		ast.Inspect(node, func(node ast.Node) bool {
+			switch n := node.(type) {
+			case *ast.MapType:
+				t.Error("coverage must not allocate a map")
+			case *ast.CallExpr:
+				// The only retained scan state is one flag per root.
+				if id, ok := n.Fun.(*ast.Ident); scan && ok && (id.Name == "append" || id.Name == "make") && types.ExprString(n) != "make([]bool, len(s.Roots))" {
+					t.Errorf("unexpected collection in scan: %s", types.ExprString(n))
+				}
+			}
+			return true
+		})
+	}
+	check(file, false)
+	scan, err := parser.ParseFile(token.NewFileSet(), "seedinventory/sort.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, d := range scan.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok {
+			continue
 		}
-		return true
-	})
+		switch fn.Name.Name {
+		case "scanKeys", "scanRecords":
+			found++
+			check(fn, true)
+		}
+	}
+	if found != 2 {
+		t.Fatal("missing inventory scan functions")
+	}
+}
+
+func TestSeedCoverageProjection(t *testing.T) {
+	forceSplitVolumes(t)
+	const rows = 2
+	regular := projectWorkspaceSpool(rows, 0, 0)
+	for _, tc := range []struct {
+		seed  bool
+		extra uint64
+		full  bool
+	}{
+		{false, 0, false}, {true, rows*(128+12) - 1, true}, {true, rows * (128 + 12), false},
+	} {
+		cfg := BackupConfig{Provider: newMockProvider(), Paths: []string{"a", "b"}, StagingDir: t.TempDir()}
+		if tc.seed {
+			cfg.Seed = &SeedConfig{Block: &SeedBlock{}}
+		}
+		run := streamRun{workspace: &fileSpool{path: t.TempDir(), free: func(path string) (uint64, uint64, error) {
+			if path == os.TempDir() {
+				return rows * 600, 0, nil
+			}
+			return regular + tc.extra, 0, nil
+		}}}
+		err := run.prepare(t.Context(), NewBackupManager(cfg))
+		if errors.Is(err, extsort.ErrDiskFull) != tc.full || err != nil && !tc.full {
+			t.Errorf("%+v: %v", tc, err)
+		}
+	}
 }

@@ -26,7 +26,7 @@ func (m *BackupManager) seedBaseCoverage(ctx context.Context, b *SeedBlock, stre
 // the base replayable for the checkpoint and holds duplicate walk matches.
 func seedCoverage(ctx context.Context, dir *extsort.Dir, budget int, base *baseSpool) seedinventory.Coverage {
 	return func(done []byte, scan func(func(string, int) error) error) (err error) {
-		sorted := dir.New(budget, walkLess)
+		sorted := dir.New(joinSortBudget(budget), walkLess)
 		defer func() { err = errors.Join(err, sorted.Close()) }()
 		if err := scan(func(key string, index int) error {
 			record := make([]byte, 0, 12+len(key))
