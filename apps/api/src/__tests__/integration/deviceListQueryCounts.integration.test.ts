@@ -95,7 +95,7 @@ async function tiles(caller: Caller, orgId?: string): Promise<Record<string, num
 /** The list the page shows under one quick filter (none: the preset alone): its total and ids. */
 async function listed(caller: Caller, orgId: string | undefined, condition?: unknown): Promise<{ ids: string[]; total: number | null }> {
   const base = pageQuery(orgId);
-  const res = await caller.post({ ...base, pageSize: 200, filter: condition ? where(REPORTED, condition) : base.filter });
+  const res = await caller.post({ ...base, pageSize: 200, filter: condition ? where(REPORTED, condition) : where(REPORTED) });
   if (res.status !== 200) throw new Error(`expected 200, got ${res.status}: ${await res.text()}`);
   const body = await res.json() as { data: Array<{ id: string }>; pagination: { total: number | null } };
   return { ids: body.data.map((row) => row.id).sort(), total: body.pagination.total };
