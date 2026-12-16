@@ -240,6 +240,38 @@ describe('backup result persistence', () => {
     findForeignSnapshotClaimMock.mockResolvedValue(null);
   });
 
+  it('rejects a claimed full fallback that still references a parent', async () => {
+    const echoes = {seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0};
+    const job = {...echoes, id: 'job-1', orgId: 'org-1', status: 'running', seedSliceKind: 'seed', baseSnapshotId: 'base'};
+    txSelect.mockReturnValueOnce(chainMock([job]));
+    const write = chainMock([job]);
+    vi.mocked(db.update).mockReturnValue(write as any);
+    vi.mocked(db.select).mockReturnValue(chainMock([]) as any);
+    vi.mocked(db.insert).mockReturnValue(chainMock([]) as any);
+    await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed',
+      result: {...echoes, seedStopReason: 'base_unavailable', snapshot: {id: 'snap', baseSnapshotId: 'base'}},
+    });
+    expect(write.set).toHaveBeenCalledWith(expect.objectContaining({status: 'failed', errorLog: 'seed_result_mismatch'}));
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('ends a validated empty job like a deferral without inserting a snapshot', async () => {
+    const echoes = {seedSeriesId: '00000000-0000-4000-8000-000000000001', seedOrdinal: 1, seedBaseEpoch: 0};
+    txSelect.mockReturnValueOnce(chainMock([{...echoes, status: 'running', seedSliceKind: 'seed'}]));
+    const write = chainMock([{id: 'job-1', orgId: 'org-1'}]);
+    vi.mocked(db.update).mockReturnValue(write as any);
+    const result = {...echoes, seedStopReason: 'slice_time' as const};
+    const outcome = await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed', result,
+    });
+    expect(write.set).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'failed', errorLog: 'seed_empty_slice', seedResult: {...result, emptySlice: true},
+    }));
+    expect(outcome.snapshotDbId).toBeNull();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['seed_result_missing', { id: 'job-1', status: 'completed', snapshotId: 'snap',
       warning: 'backup result exceeded the 4934464 byte server result budget and was reduced to a terminal status; detail was dropped' }],

@@ -524,6 +524,85 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
       }
     });
 
+    it.each([true, false])('checks echoes on an early failed stop (matching %s)', async matches => {
+      const f = await open();
+      const dispatch = await enable(f);
+      try {
+        const {jobId} = await slice(f);
+        await withSystemDbAccessContext(() => applyBackupCommandResultToJob({
+          jobId, deviceId: f.deviceId, orgId: f.orgId, resultStatus: 'failed',
+          result: {seedSeriesId: f.seriesId, seedOrdinal: matches ? 1 : 2, seedBaseEpoch: 0, seedStopReason: 'stop_requested'},
+        }));
+        await processSeedMonitor();
+        expect(await series(f)).toMatchObject({consecutiveFailures: matches ? 0 : 1, nextOrdinal: 1});
+      } finally {
+        dispatch.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('retries empty slices once per job, ignores stops and resets the streak on promotion', async () => {
+      const f = await open();
+      const dispatch = await enable(f);
+      try {
+        for (const [seedStopReason, failures] of [
+          ['slice_time', 0], ['stop_requested', 0], ['calls', 0], ['objects', 1], ['hard_stop', 2],
+        ] as const) {
+          const a = await slice(f);
+          const empty = {seedSeriesId: f.seriesId, seedOrdinal: 1, seedBaseEpoch: 0, seedStopReason};
+          expect(await a.publish(empty)).toMatchObject({applied: true, snapshotDbId: null});
+          expect((await a.publish(empty)).applied).toBe(false);
+          const job = await row(a.jobId);
+          expect(job).toMatchObject({status: 'failed', errorLog: 'seed_empty_slice'});
+          await processSeedMonitor();
+          await processSeedMonitor();
+          expect(await series(f)).toMatchObject({
+            epoch: 0, nextOrdinal: 1, baseSnapshotDbId: null, pendingSnapshotDbId: null,
+            consecutiveFailures: failures,
+            nextEligibleAt: new Date(+job.completedAt! + (failures === 2 ? 30 : 15) * 60000),
+          });
+          await withSystemDbAccessContext(async () => {
+            await db.update(backupJobs).set({completedAt: new Date(+job.completedAt! - 3600000)})
+              .where(eq(backupJobs.id, a.jobId));
+            await db.update(backupSeedSeries).set({nextEligibleAt: new Date(Date.now() - 1000)})
+              .where(eq(backupSeedSeries.id, f.seriesId));
+          });
+        }
+        expect(await withSystemDbAccessContext(() => db.select().from(backupSnapshots)
+          .where(eq(backupSnapshots.deviceId, f.deviceId)))).toHaveLength(0);
+        const first = await slice(f);
+        const id = (await first.publish()).snapshotDbId!;
+        await decide(id, 'verified');
+        const next = await slice(f, first.snapshotId);
+        await next.publish({seedSeriesId: f.seriesId, seedOrdinal: 2, seedBaseEpoch: 1, seedStopReason: 'calls'});
+        await processSeedMonitor();
+        expect(await series(f)).toMatchObject({epoch: 1, nextOrdinal: 2, baseSnapshotDbId: id, consecutiveFailures: 0});
+      } finally {
+        dispatch.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('records a later full fallback as an ordinary snapshot without opening a series', async () => {
+      const f = await seedFixture();
+      const jobId = await seedJob(f, 'running', new Date());
+      const echoes = {seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0};
+      await withSystemDbAccessContext(() => db.update(backupJobs).set({
+        ...echoes, seedSliceKind: 'seed', storageIdentity, baseSnapshotId: 'missing',
+      }).where(eq(backupJobs.id, jobId)));
+      const snapshotId = 'full-' + jobId;
+      const outcome = await withSystemDbAccessContext(() => applyBackupCommandResultToJob({
+        jobId, deviceId: f.deviceId, orgId: f.orgId, resultStatus: 'completed',
+        result: {...echoes, snapshot: {id: snapshotId}, seedStopReason: 'base_unavailable'},
+      }));
+      expect(await row(jobId)).toMatchObject({status: 'completed', seedResult: {...echoes, seedStopReason: 'base_unavailable'}});
+      await withSystemDbAccessContext(async () => {
+        expect(await db.select().from(backupSnapshots).where(eq(backupSnapshots.jobId, jobId)))
+          .toMatchObject([{id: outcome.snapshotDbId, snapshotId, coverageKind: null, seedSeriesId: null, parentSnapshotId: null}]);
+        expect(await db.select().from(backupSeedSeries).where(eq(backupSeedSeries.deviceId, f.deviceId))).toHaveLength(0);
+      });
+    });
+
     it('retries ordinal one, doubles once per failure, defers without incrementing and resets on promotion', async () => {
       const f = await open();
       const dispatch = await enable(f);

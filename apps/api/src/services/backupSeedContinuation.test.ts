@@ -28,3 +28,19 @@ it('clears automatic holds only when both gates and the window recover', () => {
     expect(seedHold(current, false, false, false)).toEqual(current);
   }
 });
+
+it('defers two validated empties and backs off from the third until progress', () => {
+  const empty = {emptySlice: true, seedStopReason: 'calls'};
+  for (const previous of [0, 1, 2]) {
+    expect(retryFields(2, completed, empty, previous)).toEqual({
+      consecutiveFailures: previous < 2 ? 2 : 3,
+      nextEligibleAt: new Date(+completed + (previous < 2 ? 15 : 60) * 60000),
+    });
+  }
+  expect(retryFields(2, completed, {seedStopReason: 'calls'}).consecutiveFailures).toBe(3);
+});
+
+it('never charges a validated stop request even after repeated empty slices', () => {
+  expect(retryFields(2, completed, {emptySlice: true, seedStopReason: 'stop_requested'}, 2))
+    .toEqual({consecutiveFailures: 2, nextEligibleAt: new Date(+completed + 900000)});
+});

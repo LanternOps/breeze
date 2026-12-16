@@ -18,7 +18,7 @@ export const seedPublishSchema = seedResultSchema.omit({
 });
 export type SeedPublish = ReturnType<typeof seedPublishSchema.parse>;
 
-export function checkSeedResult(job: Stamp, result: SeedResult) {
+export function checkSeedResult(job: Stamp & {baseSnapshotId?: string | null}, result: SeedResult, hasSnapshot = false) {
   if (result.seedDeclinedReason && !result.seedCoverageKind) {
     if (result.seedSeriesId !== undefined && result.seedSeriesId !== job.seedSeriesId ||
         result.seedOrdinal !== undefined && result.seedOrdinal !== job.seedOrdinal ||
@@ -27,7 +27,21 @@ export function checkSeedResult(job: Stamp, result: SeedResult) {
     }
     return null;
   }
-  if (!result.seedCoverageKind) return 'seed_result_missing';
+  if (!result.seedCoverageKind) {
+    if (!result.seedStopReason || result.seedSeriesId === undefined ||
+        result.seedOrdinal === undefined || result.seedBaseEpoch === undefined) return 'seed_result_missing';
+    if (job.seedSeriesId !== result.seedSeriesId || job.seedOrdinal !== result.seedOrdinal ||
+        job.seedBaseEpoch !== result.seedBaseEpoch) return 'seed_result_mismatch';
+    // A later run starts with an ordinary pinned base, before a series exists.
+    const later = job.seedSeriesId === null && job.seedSliceKind === 'seed' &&
+      job.seedOrdinal === 1 && job.seedBaseEpoch === 0 && !!job.baseSnapshotId;
+    if (hasSnapshot) return later && result.seedStopReason === 'base_unavailable' ? null : 'seed_result_missing';
+    if ((!job.seedSeriesId && !later) || !job.seedSliceKind ||
+        result.seedStopReason === 'base_unavailable' || result.seedStopReason === 'disk_full') {
+      return 'seed_result_missing';
+    }
+    return null;
+  }
   if (result.seedDeclinedReason || job.seedSeriesId !== result.seedSeriesId ||
       job.seedOrdinal !== result.seedOrdinal || job.seedBaseEpoch !== result.seedBaseEpoch) {
     return 'seed_result_mismatch';
