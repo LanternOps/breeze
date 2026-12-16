@@ -63,6 +63,7 @@ import {
   type DeviceRowsHandler,
 } from './list/DeviceListView';
 import { useClassicDeviceList } from './list/classicList';
+import { dialogInHash, setDevicesDialogHash } from './devicesDialogHash';
 import { ActionMenu } from '../shared/ActionMenu';
 import { gatingActionId, type DeviceActionId } from './list/deviceActions';
 import { deviceRowToLegacyDevice } from './list/deviceRowToLegacyDevice';
@@ -387,24 +388,24 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
   const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number; label: string } | null>(null);
   // The three hash-seeded states below adopt the hash post-mount via
   // useHashState so the first client render matches the SSR markup (#2421).
-  const [showAddDevice, setShowAddDevice] = useHashState<boolean>(false, (h) => (h === 'add-device' ? true : undefined));
+  const [showAddDevice, setShowAddDevice] = useHashState<boolean>(false, (h) => (dialogInHash(h) === 'add-device' ? true : undefined));
   // Manual asset add/edit modal (#4622 W04). Add is hash-seeded like every
   // other modal on this page; editing an EXISTING asset carries the full row
   // (needed for the form fields) so it is plain component state, not hash —
   // the hash only needs to say "the add flow is open", never which asset.
-  const [showAddManualAsset, setShowAddManualAsset] = useHashState<boolean>(false, (h) => (h === 'add-manual-asset' ? true : undefined));
+  const [showAddManualAsset, setShowAddManualAsset] = useHashState<boolean>(false, (h) => (dialogInHash(h) === 'add-manual-asset' ? true : undefined));
   const [editingManualAsset, setEditingManualAsset] = useState<Device | null>(null);
   // Manual network asset (#5213 W02) — the third item of the shared
   // AddAssetMenu below. Its own hash entry (not nested under showAddDevice),
   // same shape as the manual-asset flow above.
   const [showAddNetworkAsset, setShowAddNetworkAsset] = useHashState<boolean>(false, (h) =>
-    h === 'add-network-asset' ? true : undefined,
+    dialogInHash(h) === 'add-network-asset' ? true : undefined,
   );
   // "Import from another RMM" (#3257 W09): the wizard owns its OWN step hash
   // (#import-definitions / #import-values) internally, so this only tracks
   // whether either of those hashes means the wizard is open at all.
   const [showRmmImport, setShowRmmImport] = useHashState<boolean>(false, (h) =>
-    h === 'import-definitions' || h === 'import-values' ? true : undefined,
+    dialogInHash(h) === 'import-definitions' || dialogInHash(h) === 'import-values' ? true : undefined,
   );
   const [scriptPickerOpen, setScriptPickerOpen] = useState(false);
   // Non-null = MaintenanceModeDialog is open for exactly these devices. Holding
@@ -516,8 +517,8 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
     // mutation changed a filtered attribute. Every post-mutation refresh below
     // goes through `refreshDevices`, which re-resolves the id set as well.
     refetch: refetchAdvancedFilterIds,
-    // device_list_v2: the new list filters on the server, and nothing is resolved
-    // before the preview answers (a filtered link would otherwise resolve first).
+    // The new list filters on the server, so the page resolves no id set; the
+    // old list at `#list=classic` does.
   } = useAdvancedFilterIds(listV2Mode ? null : advancedFilter, orgScopeKey);
   const advancedFilterBlocked = advancedFilterLoading || advancedFilterState === 'error' || advancedFilterError;
 
@@ -1031,7 +1032,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
   }, [stableT]);
 
   /**
-   * With the new list (device_list_v2) the page reads only what its filter
+   * With the new list the page reads only what its filter
    * toolbar and Agent Version column need: organizations, sites and groups
    * (without memberships). The rows themselves are the list's own reads.
    */
@@ -1137,7 +1138,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
     void fetchDevices(undefined, { background: true });
   }, [warrantyRequested, diskUsageRequested, rowsHaveWarranty, rowsHaveDisks, loading, error, fetchDevices, orgScopeResolving, orgContextFailed, listV2Mode]);
 
-  // The new list (device_list_v2) hears this page's device events and decides
+  // The new list hears this page's device events and decides
   // itself what to patch in place and when to offer a refresh.
   const listV2LiveListeners = useRef(new Set<(event: DeviceLiveEvent) => void>());
   const listV2LiveEvents = useMemo<DeviceLiveSource>(
@@ -1218,7 +1219,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
     // Same #4147 gate as the mount effect: a return before the org scope
     // resolves must not issue an unscoped request.
     if (orgScopeResolving || orgContextFailed) return;
-    // The new list (device_list_v2) is re-read by its Refresh, not on every return to the tab.
+    // The new list is re-read by its Refresh, not on every return to the tab.
     if (listV2Mode) return;
     // A foreground load is still walking the fleet (a large fleet can take
     // longer than the freshness window). Superseding it would discard its
@@ -2583,7 +2584,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
   // The new list has no fleet fetch; it shows its own empty state.
   const listIsEmpty = !listV2Mode && devices.length === 0;
 
-  // The new list (device_list_v2) reads its own rows and hands each page here,
+  // The new list reads its own rows and hands each page here,
   // so this page's handlers and dialogs act on them as they do on the old list's.
   const listV2Context = useMemo(
     () =>
@@ -2690,7 +2691,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
     <AddNetworkAssetModal
       isOpen={showAddNetworkAsset}
       onClose={() => {
-        window.location.hash = '';
+        setDevicesDialogHash(null);
         setShowAddNetworkAsset(false);
       }}
       onCreated={() => { void refreshDevices(); }}
@@ -2819,7 +2820,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
               type="button"
               data-testid="devices-page-import-rmm"
               onClick={() => {
-                window.location.hash = 'import-definitions';
+                setDevicesDialogHash('import-definitions');
                 setShowRmmImport(true);
               }}
               title={t('devicesPage.importFromRmm')}
@@ -2838,7 +2839,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
               onInstallAgent={() => setShowAddDevice(true)}
               onAddManualAsset={() => setShowAddManualAsset(true)}
               onAddNetworkAsset={() => {
-                window.location.hash = 'add-network-asset';
+                setDevicesDialogHash('add-network-asset');
                 setShowAddNetworkAsset(true);
               }}
             />
@@ -2980,7 +2981,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
                 onInstallAgent={() => setShowAddDevice(true)}
                 onAddManualAsset={() => setShowAddManualAsset(true)}
                 onAddNetworkAsset={() => {
-                  window.location.hash = 'add-network-asset';
+                  setDevicesDialogHash('add-network-asset');
                   setShowAddNetworkAsset(true);
                 }}
               />
@@ -3027,7 +3028,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
                   onInstallAgent={() => setShowAddDevice(true)}
                   onAddManualAsset={() => setShowAddManualAsset(true)}
                   onAddNetworkAsset={() => {
-                    window.location.hash = 'add-network-asset';
+                    setDevicesDialogHash('add-network-asset');
                     setShowAddNetworkAsset(true);
                   }}
                 />
@@ -3148,7 +3149,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
         onClose={() => {
           setShowAddManualAsset(false);
           setEditingManualAsset(null);
-          if (window.location.hash === '#add-manual-asset') window.location.hash = '';
+          if (dialogInHash(window.location.hash) === 'add-manual-asset') setDevicesDialogHash(null);
         }}
         onSaved={refreshDevices}
         organizationId={orgScope.status === 'resolved' && orgScope.scope !== 'all' ? orgScope.orgId : null}
@@ -3162,7 +3163,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
         <RmmCustomFieldImport
           organizationId={orgScope.status === 'resolved' && orgScope.scope !== 'all' ? orgScope.orgId : null}
           onClose={() => {
-            window.location.hash = '';
+            setDevicesDialogHash(null);
             setShowRmmImport(false);
           }}
         />

@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import OrgDevicesTab from './OrgDevicesTab';
 import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
+import { navigateTo } from '@/lib/navigation';
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
@@ -67,6 +68,7 @@ describe('OrgDevicesTab', () => {
   beforeEach(() => {
     window.localStorage.clear();
     applyOrgSwitchMock.mockReset();
+    vi.mocked(navigateTo).mockReset();
     granted.clear();
     granted.add('organizations:write');
     listFetch.mockReset();
@@ -120,6 +122,24 @@ describe('OrgDevicesTab', () => {
     render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" />);
     expect(await screen.findByTestId('org-devices-add')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('org-devices-add'));
-    expect(applyOrgSwitchMock).toHaveBeenCalled();
+    expect(applyOrgSwitchMock).toHaveBeenCalledWith(RECORD_ORG, 'Switched to Acme', '/devices#add-device');
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it('just navigates (no switch, no "Switched to" toast) when the workspace already is this org', async () => {
+    useOrgStore.setState({ currentOrgId: RECORD_ORG, allOrgs: false } as never);
+    serveQuery([]);
+    render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" />);
+    fireEvent.click(await screen.findByTestId('org-devices-add'));
+    expect(navigateTo).toHaveBeenCalledWith('/devices#add-device');
+    expect(applyOrgSwitchMock).not.toHaveBeenCalled();
+  });
+
+  it('withholds "Add device" from a role that cannot mint an enrolment key', async () => {
+    granted.clear();
+    serveQuery([]);
+    render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" />);
+    expect(await screen.findByTestId('org-devices-empty')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-devices-add')).toBeNull();
   });
 });

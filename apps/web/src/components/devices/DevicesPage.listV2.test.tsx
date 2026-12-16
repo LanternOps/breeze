@@ -178,7 +178,10 @@ vi.mock('./ScriptPickerModal', () => ({
 vi.mock('./AddDeviceModal', () => ({
   default: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div data-testid="add-device-modal-stub" /> : null),
 }));
-vi.mock('./AddNetworkAssetModal', () => ({ default: () => null }));
+vi.mock('./AddNetworkAssetModal', () => ({
+  default: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) =>
+    isOpen ? <button type="button" data-testid="network-asset-modal-close" onClick={onClose}>close</button> : null,
+}));
 vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 vi.mock('./DeviceFilterToolbar', () => ({
   DeviceFilterToolbar: ({ deviceClass }: { deviceClass?: string }) => (
@@ -375,6 +378,26 @@ describe('DevicesPage — the new list is the default (#13852 W3a4)', () => {
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     expect(await screen.findByTestId('device-list')).toBeInTheDocument();
+  });
+
+  it('opening and closing a dialog keeps the new list\'s keys and the org in the hash', async () => {
+    setPreview('off');
+    history.replaceState(null, '', '/devices#filters=abc&page=3&size=50&orgId=org-1');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    fireEvent.click(screen.getByTestId('devices-page-add-menu-trigger'));
+    fireEvent.click(await screen.findByTestId('devices-page-add-menu-network-asset'));
+    expect(window.location.hash).toBe('#add-network-asset&filters=abc&page=3&size=50&orgId=org-1');
+    fireEvent.click(await screen.findByTestId('network-asset-modal-close'));
+    expect(window.location.hash).toBe('#filters=abc&page=3&size=50&orgId=org-1');
+    expect(screen.queryByTestId('network-asset-modal-close')).toBeNull();
+  });
+
+  it('a dialog link with list keys after it still opens the dialog', async () => {
+    setPreview('off');
+    history.replaceState(null, '', '/devices#add-network-asset&filters=abc');
+    render(<DevicesPage />);
+    expect(await screen.findByTestId('network-asset-modal-close')).toBeInTheDocument();
   });
 
   it('the old list stays when a later hash write drops list=classic (a dialog clearing the hash)', async () => {

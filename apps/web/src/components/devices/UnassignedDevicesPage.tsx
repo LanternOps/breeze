@@ -104,12 +104,12 @@ function UnassignedDevicesContent() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [activeId, setActiveId] = useHashState<string | null>(null, parseHashDeviceId);
   const [bulkOpen, setBulkOpen] = useState(false);
-  // The batch chosen in the shared list (`device_list_v2` on).
+  // The batch chosen in the shared list.
   const [batchIds, setBatchIds] = useState<string[] | null>(null);
   // Bumped when an assignment completes: the shared list starts again with nothing ticked.
   const [listGeneration, setListGeneration] = useState(0);
   const [tab, setTab] = useHashState<UnassignedTab>('devices', parseHashTab);
-  // The page table stays until the preview answer says otherwise (`available` is false while unknown).
+  // The shared list is always shown now; the page table is unreachable and goes in W3b (#13852).
   const preview = useDeviceListPreview();
   // A 403 is a permission (or MFA) state, not a transient failure: show it
   // instead of the page chrome and a raw server error.

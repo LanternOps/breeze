@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { encodeListFilter } from '../../shared/list/useListHashState';
 import { hashForClassicList, hashForNewList, isClassicListHash } from './classicList';
 
@@ -36,5 +36,37 @@ describe('classic list hash', () => {
 
   it('an empty result is an empty hash', () => {
     expect(hashForNewList('#list=classic')).toBe('');
+  });
+});
+
+describe('useClassicDeviceList', () => {
+  it('is null on the first server render, then reads the hash', async () => {
+    const { renderToString } = await import('react-dom/server');
+    const { createElement } = await import('react');
+    const { useClassicDeviceList } = await import('./classicList');
+    function Probe() {
+      const { classic } = useClassicDeviceList();
+      return createElement('span', null, String(classic));
+    }
+    expect(renderToString(createElement(Probe))).toContain('null');
+  });
+
+  it('switches to classic on an in-place URL rewrite that adds list=classic, and stops listening on unmount', async () => {
+    const { renderHook, act } = await import('@testing-library/react');
+    const { replaceUrl } = await import('../../../lib/replaceUrl');
+    const { useClassicDeviceList } = await import('./classicList');
+    window.history.replaceState(null, '', '/devices');
+    const { result, unmount } = renderHook(() => useClassicDeviceList());
+    expect(result.current.classic).toBe(false);
+    act(() => replaceUrl('/devices#list=classic'));
+    expect(result.current.classic).toBe(true);
+    act(() => result.current.showNew());
+    expect(result.current.classic).toBe(false);
+    expect(window.location.hash).toBe('');
+    unmount();
+    const add = vi.spyOn(window, 'removeEventListener');
+    renderHook(() => useClassicDeviceList()).unmount();
+    expect(add.mock.calls.map(([type]) => type)).toEqual(expect.arrayContaining(['hashchange', 'breeze:urlchange']));
+    add.mockRestore();
   });
 });

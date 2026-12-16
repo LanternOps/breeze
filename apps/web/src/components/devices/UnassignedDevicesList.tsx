@@ -33,7 +33,7 @@ export interface UnassignedDevicesListProps {
 
 /**
  * The holding area's devices on the shared list core (`ObjectList`), shown
- * with the `device_list_v2` preview on. The rows are the page's own read of
+ * on the Devices tab. The rows are the page's own read of
  * GET /pre-assignment/devices, never the device list's query: parked devices
  * are not in the device list, and the page keeps its own access rules. The
  * whole holding area is at most 50 devices, so the list sorts and pages it in

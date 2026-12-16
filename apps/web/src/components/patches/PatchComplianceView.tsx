@@ -51,9 +51,8 @@ type PatchComplianceViewProps = {
 };
 
 /**
- * The Patches page's Compliance tab: the shared device list when the
- * `device_list_v2` preview is on, otherwise the table below. Nothing is read
- * until the preview answer is known.
+ * The Patches page's Compliance tab: the shared device list. The table below
+ * is unreachable now and goes in W3b (#13852).
  */
 export default function PatchComplianceView(props: PatchComplianceViewProps) {
   const preview = useDeviceListPreview();
