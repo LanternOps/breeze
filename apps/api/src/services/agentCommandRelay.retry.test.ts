@@ -239,6 +239,27 @@ describe('pre-send retry (#13656 W2b Task 1)', () => {
     expect(worst).toBeLessThan(200);
   });
 
+  it('the retry waits its jittered delay before the second relay', async () => {
+    vi.useFakeTimers();
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5); // 20 + floor(0.5 * 30) = 35 ms
+    try {
+      leases(A, B);
+      acks = [{ status: 'owner_mismatch' }, { status: 'sent', via: 'relay' }];
+      const pending = dispatchCommandToAgent('agent-1', COMMAND);
+      await vi.waitFor(() => expect(enqueued).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(110); // the ack poll answers on its first read; the wait starts after it
+      const firstAt = Date.now();
+      while (enqueued.length < 2 && Date.now() - firstAt < 100) await vi.advanceTimersByTimeAsync(1);
+      expect(enqueued).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(200);
+      await expect(pending).resolves.toEqual({ status: 'sent', via: 'relay' });
+      expect(random).toHaveBeenCalled();
+    } finally {
+      random.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('every relay attempt is counted under its own outcome, send_failed included', async () => {
     leases(A, B);
     acks = [{ status: 'owner_mismatch' }, { status: 'send_failed' }];

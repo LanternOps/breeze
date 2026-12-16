@@ -33,6 +33,12 @@ vi.mock('../db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../db')>()),
   hasDbAccessContext: vi.fn(() => false),
 }));
+// Another API process known: the lease would be read outside a DB context.
+const peers = vi.hoisted(() => ({ ids: [] as string[] }));
+vi.mock('./instanceRegistry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./instanceRegistry')>()),
+  provenPeerInstances: vi.fn(() => peers.ids),
+}));
 vi.mock('../config/env', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../config/env')>()),
   breezeRole: vi.fn(() => 'all'),
@@ -189,6 +195,28 @@ describe('one API process: sendIfConnected answers as isAgentConnected + sendCom
     expect(result).toBe(!connected ? 'not_connected' : sent ? 'delivered' : 'not_delivered');
     expect(routed.ws?.send.mock.calls ?? []).toEqual(direct.ws?.send.mock.calls ?? []);
     expect(readAgentPresence).not.toHaveBeenCalled();
+  });
+});
+
+// #13656 W2b: the Wake-on-LAN relay selection (and any sender) inside the
+// caller's transaction: even with another API process known, no lease read
+// and no relay: only this process's sockets.
+describe('inside a held DB context sendIfConnected waits on no Redis', () => {
+  it('an agent not connected here is not_connected, with no lease read, even with another API process known', async () => {
+    peers.ids = ['peer-1'];
+    vi.mocked(hasDbAccessContext).mockReturnValue(true);
+    vi.mocked(readAgentPresence).mockClear();
+    vi.mocked(readAgentPresence).mockResolvedValue({ instanceId: 'peer-1', connectionToken: 't' } as never);
+    try {
+      const { agentId } = agentWith({ absent: true });
+      expect(await sendIfConnected(agentId, command())).toBe('not_connected');
+      expect(await isOnline(agentId)).toBe(false);
+      expect(readAgentPresence).not.toHaveBeenCalled();
+    } finally {
+      peers.ids = [];
+      vi.mocked(hasDbAccessContext).mockReturnValue(false);
+      vi.mocked(readAgentPresence).mockResolvedValue(null);
+    }
   });
 });
 

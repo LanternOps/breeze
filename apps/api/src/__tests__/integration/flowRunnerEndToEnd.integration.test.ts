@@ -41,7 +41,7 @@ vi.mock('../../routes/agentWs', async (importOriginal) => {
     sendCommandToAgent: h.sendCommandToAgent,
     // The relay facade's local write (#13656 W2b), answered by the same mock.
     writeCommandToLocalSocket: (...args: Parameters<typeof actual.sendCommandToAgent>) =>
-      (h.sendCommandToAgent(...args) ? 'written' : 'not_connected'),
+      ((h.sendCommandToAgent as (...a: typeof args) => boolean)(...args) ? 'written' : 'not_connected'),
   };
 });
 vi.mock('../../services/commandQueue', async (importOriginal) => {
