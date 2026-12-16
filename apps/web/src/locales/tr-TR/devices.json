@@ -4120,7 +4120,11 @@
     "colOrganization": "Organizasyon",
     "colDetectedVersion": "Algılanan sürüm",
     "colScannedAt": "Son tarama",
-    "loadMore": "Daha fazlasını yükle"
+    "loadMore": "Daha fazlasını yükle",
+    "presetDetected": "{{product}} ({{status}})",
+    "fieldDetected": "Ürün algılandı",
+    "drilldownUnavailable": "Bu algılama durumu listelenemez.",
+    "drilldownEmpty": "Bu kuruluştaki hiçbir cihaz şu anda bu ürünü bu durumla bildirmiyor."
   },
   "uninstallState": {
     "pending": "Aracı kaldırma sıraya alındı — {{when}} sona eriyor",

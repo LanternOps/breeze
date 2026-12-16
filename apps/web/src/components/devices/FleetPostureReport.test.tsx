@@ -8,6 +8,12 @@ vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
 }));
 
+// The report's own drill-down table: the `device_list_v2` preview is off here
+// (the shared list is covered in FleetPostureReport.list.test.tsx).
+vi.mock('./list/useDeviceListPreview', () => ({
+  useDeviceListPreview: () => ({ available: false, settled: true }),
+}));
+
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: unknown) => unknown) =>
     selector({

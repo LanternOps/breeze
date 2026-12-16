@@ -18,6 +18,9 @@ import { downloadBlob } from "../../lib/downloadBlob";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { useHashState } from "../../lib/useHashState";
+import { parseHashGrammar } from "../../lib/hashParams";
+import { FleetPostureDrillDown } from "./FleetPostureDrillDown";
+import { clearPostureListHash } from "./fleetPostureList";
 import {
   CATEGORY_LABELS,
   STATUS_BADGE,
@@ -118,7 +121,7 @@ function formatDateTime(value: string): string {
   });
 }
 
-// ── Drill-down device list ───────────────────────────────────────────
+// ── Drill-down device list (while the `device_list_v2` preview is off) ──
 
 function DrillDownList({
   category,
@@ -250,19 +253,27 @@ export default function FleetPostureReport() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
 
   // SSR-safe hash-derived tab state (#2421): starts from the default and
-  // adopts the hash pre-paint. isCategoryKey does an own-property check — a
-  // plain `raw in CATEGORY_LABELS` would also match inherited keys like
-  // '#toString' and wedge the page on an invalid category.
-  const [category, setCategory] = useHashState<CategoryKey>("rmm", (raw) =>
-    isCategoryKey(raw) ? raw : undefined
-  );
+  // adopts the hash pre-paint. The category is the hash's tab: the drill-down
+  // list writes its own `posture.*` keys after it. isCategoryKey does an
+  // own-property check — a plain `raw in CATEGORY_LABELS` would also match
+  // inherited keys like '#toString' and wedge the page on an invalid category.
+  const [category, setCategory] = useHashState<CategoryKey>("rmm", (raw) => {
+    const tab = parseHashGrammar(raw, CATEGORY_ORDER).tab;
+    return tab !== null && isCategoryKey(tab) ? tab : undefined;
+  });
   const [stalenessDays, setStalenessDays] = useState(7);
   const [summary, setSummary] = useState<Summary>();
   const [remoteAccess, setRemoteAccess] = useState<Summary>();
   const [raUnavailable, setRaUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  const [expanded, setExpanded] = useState<string>();
+  const [expanded, setExpandedState] = useState<string>();
+  // Each drill-down is its own list: opening, switching or closing one drops
+  // the previous list's filter, sort and page from the URL.
+  const setExpanded = useCallback((next: string | undefined) => {
+    clearPostureListHash();
+    setExpandedState(next);
+  }, []);
   // Out-of-order guard: rapid category/window switches fire overlapping
   // fetches; only the latest request may commit state, otherwise a slower
   // older response would render under the newer selection.
@@ -304,7 +315,7 @@ export default function FleetPostureReport() {
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
-  }, [category, stalenessDays, currentOrgId]);
+  }, [category, stalenessDays, currentOrgId, setExpanded]);
 
   useEffect(() => {
     fetchSummary();
@@ -667,13 +678,21 @@ function FragmentRow({
       {isOpen && (
         <tr>
           <td colSpan={5} className="p-0">
-            <DrillDownList
+            <FleetPostureDrillDown
               category={category}
               product={product.product}
               status={product.status}
-              stalenessDays={stalenessDays}
               orgId={orgId}
-              orgNames={orgNames}
+              legacy={
+                <DrillDownList
+                  category={category}
+                  product={product.product}
+                  status={product.status}
+                  stalenessDays={stalenessDays}
+                  orgId={orgId}
+                  orgNames={orgNames}
+                />
+              }
             />
           </td>
         </tr>

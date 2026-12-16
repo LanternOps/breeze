@@ -4120,7 +4120,11 @@
     "colOrganization": "Organisation",
     "colDetectedVersion": "Erkannte Version",
     "colScannedAt": "Letzter Scan",
-    "loadMore": "Mehr laden"
+    "loadMore": "Mehr laden",
+    "presetDetected": "{{product}} ({{status}})",
+    "fieldDetected": "Produkt erkannt",
+    "drilldownUnavailable": "Dieser Erkennungsstatus kann nicht aufgelistet werden.",
+    "drilldownEmpty": "Kein Gerät in dieser Organisation meldet dieses Produkt derzeit mit diesem Status."
   },
   "uninstallState": {
     "pending": "Agent-Deinstallation in Warteschlange — läuft {{when}} ab",

@@ -4120,7 +4120,11 @@
     "colOrganization": "Organização",
     "colDetectedVersion": "Versão detectada",
     "colScannedAt": "Última verificação",
-    "loadMore": "Carregar mais"
+    "loadMore": "Carregar mais",
+    "presetDetected": "{{product}} ({{status}})",
+    "fieldDetected": "Produto detectado",
+    "drilldownUnavailable": "Este status de detecção não pode ser listado.",
+    "drilldownEmpty": "Nenhum dispositivo desta organização informa este produto com este status no momento."
   },
   "uninstallState": {
     "pending": "Desinstalação do agente na fila — expira {{when}}",
