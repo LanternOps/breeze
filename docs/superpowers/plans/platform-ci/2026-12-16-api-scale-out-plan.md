@@ -1,6 +1,6 @@
 ---
 tracking_issue: LanternOps/breeze#13656
-status: draft, awaiting owner review (Gate B)
+status: approved by the owner (Gate B, 2026-12-16)
 date: 2026-12-16
 ---
 
@@ -124,8 +124,9 @@ Inputs a happy-path test does not reach. Each has a test in the wave named.
 
 ## Waves
 
-Plan keys follow the spec's names. "New" means not in the spec's §6 table. No wave has a sub-issue
-yet; they are registered from this table after Gate B.
+Plan keys follow the spec's names. "New" means not in the spec's §6 table. Gate B is approved
+(2026-12-16); the waves are registered from this table as sub-issues of #13656, which is promoted in
+place to the feature parent.
 
 | Key | Title | vs spec | Issue | Depends on (merged) | Model | Lab gate |
 |---|---|---|---|---|---|---|
@@ -138,9 +139,9 @@ yet; they are registered from this table after Gate B.
 | W2c | One routing module; contract test over all of `apps/api/src`; migrate direct callers | amended | to register | W2a | Opus (module, disconnect and auth callers); Codex medium (mechanical callers) | none |
 | W2d | Waiters across processes (command results, cancel by prefix, other waiter maps) | kept, widened | to register | W2c | Opus | L2 |
 | W4b | Group re-evaluation: atomic merge across processes | new (review finding 1) | to register | — | Opus | none |
-| W4c | Per-host shared storage for screenshots, chunked uploads and AI transcripts | new | to register | Gate B Q1 | Sonnet; Opus review | none |
-| W4d | AI session control, attach and client AI tool callbacks across processes | amended (spec W4 AI row) | to register | W2d, Gate B Q2 | Opus | none |
-| W4e | Remaining per-process stores: OAuth provider models, event WS tickets, integration settings, per-process caps, cluster cache start retry | amended | to register; #8638 | W4a, Gate B Q3 | Opus (OAuth, tickets); Sonnet (caps, docs) | none |
+| W4c | Per-host shared storage for screenshots, chunked uploads and AI transcripts | new | to register | — (Gate B D1) | Sonnet; Opus review | none |
+| W4d | AI session control, attach and client AI tool callbacks across processes | amended (spec W4 AI row) | to register | W2d | Opus | none |
+| W4e | Remaining per-process stores: OAuth provider models, event WS tickets, integration settings, per-process caps, cluster cache start retry | amended | to register; #8638 | W4a | Opus (OAuth, tickets); Sonnet (caps, docs) | none |
 | W4f | Boot seeds and per-API duties safe with N concurrent boots | new (A§5.3 "Background duties") | to register | W4a | Sonnet; Opus review | none |
 | W3a1 | Slot identity and generation-bound viewer tickets | amended (spec W3a, API half) | to register | W2a | Opus | none |
 | W3a2 | Proxy slot routes and clients that follow the minted URL | amended (spec W3a, routing half) | to register | W3a1, W5a0 | Opus | L2 |
@@ -169,7 +170,8 @@ Branches: one per wave, `feature/13656-api-scale-out/wave-<sub-issue#>` once reg
    (partitioning). #13958 is done (#14208); #14166 is done. PR-B carries a requirement from this plan
    (see "Pool lanes with N processes").
 3. **After L1:** apply the A§10 decision table. Default outcome: no ingest role, B in order. If the rule
-   selects the contingency, run L1b and, if it passes, register C1 (Gate B Q8).
+   selects the contingency, run L1b and bring the numbers to the owner, who decides whether C1 is built
+   (Gate B D8: decided on the L1 numbers, default no).
 4. **After W2a:** W2b, W2c and W3a1 start in parallel (file-disjoint except `routes/agentWs.ts`, see
    "File ownership"). W2d follows W2c. W4d follows W2d.
 5. **After W5a0:** W3a2 can merge (its two-process test needs the harness). W3b follows W3a2.
@@ -359,7 +361,7 @@ API process.
 | AI SDK transcripts | under the SDK child's home or `CLAUDE_CONFIG_DIR` on the container (reported, location inferred) | Resume on another process finds no transcript | W4c |
 | OAuth provider models kept in memory | `oauth/adapter.ts:53` `inMemory`, used for models without a Postgres branch (`:645-655`, verified) | Diverge per process | W4e |
 | Event WS tickets | `routes/eventWs.ts:90` memory store, Redis only when `NODE_ENV=production` (`:92-94`, verified) | A multi-process non-production stack loses tickets | W4e |
-| Integration settings maps | `routes/integrations.ts:33-36` (verified), the only store; read by `apps/web/src/lib/orgReadiness.ts` (verified by grep) | Settings diverge per process; already lost on every restart | W4e (Gate B Q3) |
+| Integration settings maps | `routes/integrations.ts:33-36` (verified), the only store; read by `apps/web/src/lib/orgReadiness.ts` (verified by grep) | Settings diverge per process; already lost on every restart | W4e (delete, Gate B D3) |
 | Upload session locks | `routes/softwareUploads.ts:206` `sessionLocks` (reported) serializes append, complete and abort in one process | With shared storage, two processes can append at once and a losing update can truncate the winner's bytes | W4c |
 | Per-process caps | `services/toolSources/inFlightCap.ts:27`, `services/tunnelHttpBudget.ts:98-100`, `services/publicDownloadResponses.ts:55`, `routes/mcpServer.ts:3094` (reported) | Limits multiply by N | W4e (classify; Redis only where the limit protects a shared resource) |
 | Rate-limit fallbacks | `services/rate-limit.ts` fails closed without Redis (reported); `middleware/rateLimitBudget.ts:39` falls back to per-process counters (reported) | Only with Redis down: limits multiply by N | W4a classifies; W6 states it |
@@ -369,7 +371,7 @@ API process.
 | Superseded socket's close side effects | the close and error handlers clear presence and write the device offline when the socket is still in this process's map (`routes/agentWs.ts:4917-4945, :5005-5020`, verified) | A superseded socket on A closing writes "offline" for a device that is online on B | W2a |
 | Ambiguous relay `offline` | the relay consumer acks `offline` and releases the claim when the socket write threw (`jobs/agentCommandRelayWorker.ts:159-163`, verified), and a throwing write "may have been partly written" (`routes/agentWs.ts:5864-5880`, verified) | A retry of that outcome could send twice | W2b |
 | Legacy MCP SSE response queues | `routes/mcpServer.ts:469` `sseSessionQueues` (verified) | A POST on B answers inline while A's SSE client waits | W4e |
-| Script-library categories | `routes/scriptLibrary.ts:103` (verified), mounted at `index.ts:881` (verified); deprecated (reported) | A category created on A is 404 on B | W4e (delete, Gate B Q3) |
+| Script-library categories | `routes/scriptLibrary.ts:103` (verified), mounted at `index.ts:881` (verified); deprecated (reported) | A category created on A is 404 on B | W4e (delete, Gate B D3) |
 | Backup readiness hysteresis | `routes/backup/readinessCalculator.ts:179` `lowReadinessState` (verified) | A remembers "low" while B handles the recovery; A then suppresses the next real low alert | W4e |
 | Dev push downloads | `routes/devPush.ts:50-56` `pendingDownloads` (verified); a development feature | The agent's download on B misses A's token and file | W4a classifies `per-process-ok` with a stated single-API requirement; W6 states it |
 | Portal sessions outside production | Redis is used when `PORTAL_STATE_BACKEND=redis` or `NODE_ENV=production` (`services/portal/rateLimit.ts:16-18`, verified) | A multi-process non-production stack loses portal sessions | W4e (same rule as event WS tickets) |
@@ -518,7 +520,7 @@ stack over HTTP and WS with the simulator's enrollment helpers), a CI workflow j
 
 **CI:** non-blocking on PRs, path-filtered to `services/agentPresence.ts`, `services/agentCommand*`,
 `routes/*Ws.ts`, `services/instanceRegistry.ts`, `docker/*multi-api*`; nightly on `main`; blocking in the
-merge queue once stable for two weeks (Gate B Q6).
+merge queue once stable for two weeks (Gate B D6).
 
 ### Execution split and parallelism (W5a0)
 
@@ -572,6 +574,10 @@ Task 1 (**Opus**: scanner rules decide what counts), then Task 2 split by direct
 create `db/connectionBudget.ts` (+ test): at boot, read `SHOW max_connections` and the count of
 `breeze-api` backends, export `breeze_db_connection_budget_ratio`, and warn when the ratio passes 0.8;
 add the alert rule and its test under `monitoring/rules/`.
+
+On an install where a pooler already sits in front of Postgres (hosted may; not checked), the budget
+rule counts the pooler's server connections against `max_connections`, and the API's prepared
+statements need the pooler's prepared-statement support (W5e).
 
 ### Task 1: Budget check
 
@@ -751,7 +757,7 @@ One agent, **Opus** (cross-process concurrency).
 ## W4c — Per-host shared storage
 
 **Goal:** files any API process may need to read live where every API process on the host sees them.
-Pending Gate B Q1; the recommended design is below.
+Gate B D1: a named volume shared by the API containers on one host; object storage only at W5d.
 
 **Files:** modify `docker-compose.yml` and `deploy/docker-compose.prod.yml` (one named volume, e.g.
 `breeze-api-shared`, mounted into the API service at fixed paths), `services/screenshotFiles.ts` and
@@ -786,13 +792,14 @@ One agent, **Sonnet**, **Opus** review (upload checks are integrity checks).
 ## W4d — AI sessions and client AI tools across processes
 
 **Goal:** session control, attach and helper tool callbacks work from any process, or answer an
-honest `unavailable` (spec W4 AI row). Pending Gate B Q2.
+honest `unavailable` (spec W4 AI row). Gate B D2: Redis owner claim and cross-process waiters to the
+owner; console cookie affinity only as an optimization for attach and the stream.
 
 **Files:** `services/streamingSessionManager.ts`, `routes/ai.ts`, `routes/aiAttach.ts`,
 `services/clientAiToolBridge.ts`, `services/clientSessionTools.ts`, `routes/helper/index.ts`, the
 proxy files (if cookie affinity is chosen).
 
-**Recommended design:** each live AI session has one owner, claimed in Redis (`SET NX` with a renewed
+**Design (Gate B D2):** each live AI session has one owner, claimed in Redis (`SET NX` with a renewed
 TTL, keyed by session id) by the process that runs it; a second process that receives a new turn,
 add-in event or message for that session forwards it to the owner instead of starting its own run.
 Helper tool callbacks and session control (interrupt, pause, plan approve and abort, the script builder's
@@ -820,7 +827,9 @@ Redis whenever Redis is configured, not only in production, as `services/remoteS
 does in staging (reported `:95-98`); `routes/mcpServer.ts:469` (legacy SSE response queues: deliver
 through Redis to the process holding the SSE client, or answer that the legacy transport needs a single
 API); `routes/backup/readinessCalculator.ts:179` (hysteresis state to Redis with a TTL);
-`routes/integrations.ts` and `routes/scriptLibrary.ts` (Gate B Q3), the per-process caps (classify; move to Redis only where the cap protects a shared
+`routes/integrations.ts` and `routes/scriptLibrary.ts` (Gate B D3: delete the write routes and have
+readiness read real integration state; first confirm no shipped UI writes them, and if one does, stop
+and amend the plan, because persisting needs a table and tenancy registration), the per-process caps (classify; move to Redis only where the cap protects a shared
 resource), `services/clusterCacheBus.ts` (#8638 start retry).
 
 - [ ] Red, one per item: `a provider model written on A is read on B` (two module graphs, real Redis or
@@ -961,7 +970,9 @@ At the approved timing (A D6). Transaction mode; `max_prepared_statements` above
 prepares its lookup even with `DB_AUTO_PREPARE` off (`middleware/agentAuth.ts:784-802`, verified;
 A§7.2 cited `:767`); migrations, the predicate pass and W4f's boot lock keep direct connections; the backend
 pool rule from "Pool lanes with N processes" item 7; the abandoned-slot reclaim behaviour behind a
-pooler is measured at L3 (A§13). **Opus.**
+pooler is measured at L3 (A§13). On an install where a pooler already sits in front of Postgres (hosted
+may; not checked), this wave validates that pooler instead of adding one: its server connections count
+in the budget rule, and the agent auth lookup needs its prepared-statement support. **Opus.**
 
 ## W5d — Multi-host
 
@@ -1001,8 +1012,8 @@ errors, missed per-process state, WebSocket and affinity assumptions, BullMQ and
 connection arithmetic and rollback hazards. Its code claims were checked before adoption; the ones the
 author re-read are marked verified above, the rest reported.
 
-**Adopted:** W3b and corrected PR-E as L2 prerequisites, and the drain criterion moved to L2d; Gate B Q7
-moved from R-b to R-c; the temporary W2c allowlist entry for the await; keeping `api` as slot 1 in W5a;
+**Adopted:** W3b and corrected PR-E as L2 prerequisites, and the drain criterion moved to L2d; the first
+live second API moved from R-b to R-c (now Gate B D7); the temporary W2c allowlist entry for the await; keeping `api` as slot 1 in W5a;
 five missed state items (legacy MCP SSE queues, script-library categories, backup readiness hysteresis,
 dev push downloads, portal state outside production) and the script-builder and add-in AI paths;
 epoch-ordered lease fencing instead of a registry-miss takeover, and fenced close side effects (W2a);
@@ -1023,29 +1034,30 @@ drain longer than the stop grace (W5c); Redis subscriber counts in L2.
    with a stated single-API requirement: a development feature, off in production builds (not checked:
    how it is gated in production).
 3. **Script-library categories.** Review lists them as state to make shared. Plan recommends deleting the
-   deprecated routes (Gate B Q3) rather than persisting them.
+   deprecated routes (Gate B D3) rather than persisting them.
 
-## Gate B questions for the owner
+## Gate B decisions (approved 2026-12-16)
 
-1. **Shared storage for screenshots, uploads and AI transcripts on one host (W4c):** a named volume
-   shared by the API containers (recommended: smallest change; object storage only at W5d), or object
-   storage now, or Postgres large objects.
-2. **AI session control, attach and helper callbacks (W4d):** Redis waiters to the owner plus console
-   cookie affinity for attach and the stream (recommended), or slot routing for all of them (more
-   proxy surface), or accept `unavailable` on non-owners until later.
-3. **In-memory integration settings (`routes/integrations.ts`) and script-library categories
-   (`routes/scriptLibrary.ts`, deprecated):** delete the write routes and have readiness read real
-   integration state (recommended if no shipped UI writes them), or persist them (needs a table and
-   tenancy registration).
-4. **Shipped `max_connections`:** default stays 100 for the single container; the multi-API override sets
-   200 (recommended, A D5).
-5. **Default `DB_POOL_MAX` for `api-N` in the override:** 15 (recommended), confirmed at L2.
-6. **`multi-api` CI job:** non-blocking and path-filtered on PRs, nightly on `main`, blocking in the merge
-   queue after two stable weeks (recommended), or blocking from the start.
-7. **First live second API:** a hosted region after L2 and a release carrying R-c, which includes the
-   shipped topology and proxy checks (recommended), or a self-hosted volunteer first.
-8. **If L1 fires the contingency rule:** pull C1 forward before 1.0 (A D4), or accept the headroom gap
-   until W5a. Recommended: decide on the L1 numbers; default no.
+The owner approved the plan with every recommendation as written.
+
+| # | Question | Decision | Waves |
+|---|---|---|---|
+| D1 | Shared storage for screenshots, uploads and AI transcripts on one host | A named volume shared by the API containers, opt-in in the multi-API override; object storage only at W5d | W4c, W5a0, W5a, W5d |
+| D2 | AI session control, attach and helper callbacks | A Redis owner claim per session and cross-process waiters to the owner; console cookie affinity only as an optimization for attach and the stream | W4d |
+| D3 | In-memory integration settings and script-library categories | Delete the write routes and have readiness read real integration state, after confirming no shipped UI writes them (otherwise stop and amend) | W4e |
+| D4 | Shipped `max_connections` | Default stays 100 for the single container; the multi-API override sets 200 | W5p, W5a |
+| D5 | `DB_POOL_MAX` for each API container in the override | 15, confirmed at L2 | W5p, W5a, L2 |
+| D6 | `multi-api` CI job | Non-blocking and path-filtered on PRs, nightly on `main`, blocking in the merge queue after two stable weeks | W5a0 |
+| D7 | First live second API | A hosted region, after L2, on a release carrying R-c | L2, R-c |
+| D8 | If L1 fires the contingency rule | Decide on the L1 numbers; default is no ingest role | L1, L1b, C1 |
+
+## Recorded alternative, not evaluated
+
+A message broker (for example NATS or MQTT) owning agent connections was not weighed by either spec or
+either independent review. It would replace the fencing, relay and waiter waves (W2a–W2d, much of W3),
+at the cost of a new required service for every self-hosted install, a new agent transport on every
+device and a rewrite of the agent socket auth path. The per-process state waves (W4a–W4f) are needed
+under either design. The owner accepted this plan with the alternative noted.
 
 ## Unverified items (each wave confirms before relying on it)
 
