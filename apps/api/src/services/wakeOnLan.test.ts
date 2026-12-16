@@ -121,7 +121,11 @@ vi.mock('./commandDispatch', () => ({
   claimPendingCommandForDelivery: vi.fn(async () => ({ status: 'claimed', agentId: 'relay-agent' })),
   releaseClaimedCommandDelivery: vi.fn(),
 }));
-vi.mock('../routes/agentWs', () => ({ isAgentConnected: vi.fn(() => true), sendCommandToAgent: vi.fn(() => true) }));
+vi.mock('./agentRouting', () => ({
+  isOnline: vi.fn(async () => true),
+  otherSocketOwnersKnown: vi.fn(() => false),
+  sendIfConnected: vi.fn(async () => 'delivered'),
+}));
 vi.mock('./commandQueue', () => ({ CommandTypes: { WAKE_ON_LAN: 'wake_on_lan' } }));
 vi.mock('./wakeAvailability', async () => ({
   ...(await vi.importActual<typeof import('./wakeAvailability')>('./wakeAvailability')),
@@ -129,9 +133,9 @@ vi.mock('./wakeAvailability', async () => ({
 }));
 import { resolveWakeAvailability, WAKE_LOOKUP_FAILED_AVAILABILITY, type WakeAvailability } from './wakeAvailability';
 import { openOrJoinWakeAttempt, applyWakeRelayResult, recordWakeRefusal } from './wakeAttempts';
-import { claimPendingCommandForDelivery } from './commandDispatch';
+import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from './commandDispatch';
 import { dispatchWake } from './wakeOnLan';
-import { sendCommandToAgent } from '../routes/agentWs';
+import { isOnline, otherSocketOwnersKnown, sendIfConnected } from './agentRouting';
 import { deviceStatusEnum } from '../db/schema/devices';
 
 function chain(rows: unknown[]) {
@@ -178,7 +182,7 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
     expect(await wake()).toMatchObject({ ok: false, code: 'TARGET_ONLINE' });
     expect(selectMock).toHaveBeenCalledTimes(1);
     expect(insertMock).not.toHaveBeenCalled();
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(sendIfConnected).not.toHaveBeenCalled();
   });
 
   it.each([119_999, 120_000, 120_001, null])('only refuses a recent online target (age %s)', async age => {
@@ -187,7 +191,7 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
     seedWake('online', [networkMac], [], age === null ? null : new Date(Date.now() - age));
     const recent = age !== null && age <= 120_000;
     expect(await wake()).toMatchObject(recent ? { ok: false, code: 'TARGET_ONLINE' } : { ok: true });
-    expect(sendCommandToAgent).toHaveBeenCalledTimes(recent ? 0 : 1);
+    expect(sendIfConnected).toHaveBeenCalledTimes(recent ? 0 : 1);
   });
 
   it('keeps all live MACs even when there are more than eight', async () => {
@@ -199,9 +203,50 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
   it.each([false, true])('preserves an existing attempt on failed WebSocket send (joined %s)', async joined => {
     seedWake('offline', [networkMac]);
     vi.mocked(openOrJoinWakeAttempt).mockResolvedValueOnce({ attemptId: 'attempt', joined });
-    vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
+    vi.mocked(sendIfConnected).mockResolvedValueOnce('not_delivered');
     expect(await wake()).toMatchObject({ ok: false, code: 'WS_SEND_FAILED' });
     expect(applyWakeRelayResult).toHaveBeenCalledTimes(joined ? 0 : 1);
+  });
+
+  // #13656 W2b: every send outcome. Not connected and not delivered are main's
+  // one answer (attempt send_failed, claim released). `uncertain` (a relay to
+  // another API process that could not confirm the write) is never recorded as
+  // sent: the attempt stays pending and the claim is kept, for the relay's
+  // result or the attempt sweep to settle.
+  it.each([
+    ['delivered', { ok: true }, 0, 0],
+    ['not_connected', { ok: false, code: 'WS_SEND_FAILED', message: 'Relay agent went offline before the command could be sent. Try again.' }, 1, 1],
+    ['not_delivered', { ok: false, code: 'WS_SEND_FAILED', message: 'Relay agent went offline before the command could be sent. Try again.' }, 1, 1],
+    ['uncertain', { ok: false, code: 'WS_SEND_FAILED' }, 0, 0],
+  ] as const)('send %s → its result, attempt and claim', async (outcome, result, attemptFailed, claimReleased) => {
+    seedWake('offline', [networkMac]);
+    vi.mocked(sendIfConnected).mockResolvedValueOnce(outcome);
+    const answered = await wake();
+    expect(answered).toMatchObject(result);
+    if (outcome === 'uncertain') expect((answered as { message: string }).message).not.toMatch(/went offline|Try again/);
+    expect(applyWakeRelayResult).toHaveBeenCalledTimes(attemptFailed);
+    if (attemptFailed) expect(applyWakeRelayResult).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', false);
+    expect(releaseClaimedCommandDelivery).toHaveBeenCalledTimes(claimReleased);
+  });
+
+  // Selection runs inside the caller's transaction, so it sees this process's
+  // sockets only (no Redis, #1105). With one API process that is main's
+  // answer; with another known, an online relay not connected here stands in
+  // and delivery, after commit, reaches it through routing.
+  it.each([
+    ['one API process', false, { ok: false, code: 'RELAY_OVERRIDE_INVALID' }],
+    ['another API process known', true, { ok: true }],
+  ] as const)('an override relay not connected here: %s', async (_label, others, expected) => {
+    seedWake('offline', [networkMac]);
+    vi.mocked(isOnline).mockResolvedValue(false);
+    vi.mocked(otherSocketOwnersKnown).mockReturnValue(others);
+    try {
+      expect(await wake()).toMatchObject(expected);
+      expect(sendIfConnected).toHaveBeenCalledTimes(others ? 1 : 0);
+    } finally {
+      vi.mocked(isOnline).mockResolvedValue(true);
+      vi.mocked(otherSocketOwnersKnown).mockReturnValue(false);
+    }
   });
 
   it.each([false, true])('preserves an existing attempt on command cancellation (joined %s)', async joined => {
@@ -230,10 +275,10 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
     const result = await dispatchWake('target', 'user', { relayDeviceIdOverride: 'relay' });
     expect(result.ok).toBe(true);
     expect(claimPendingCommandForDelivery).not.toHaveBeenCalled();
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(sendIfConnected).not.toHaveBeenCalled();
     if (!result.ok) throw new Error('Expected prepared wake');
     expect(await result.deliver()).toMatchObject({ ok: true, commandId: 'command' });
-    expect(sendCommandToAgent).toHaveBeenCalledTimes(1);
+    expect(sendIfConnected).toHaveBeenCalledTimes(1);
   });
 
   it.each([false, true])('records the command reference only for the first send (joined %s)', async joined => {
@@ -249,7 +294,7 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
   it.each(deviceStatusEnum.enumValues.filter(status => status !== 'online'))('still sends for status %s', async status => {
     seedWake(status, [networkMac]);
     expect(await wake()).toMatchObject({ ok: true, macs: [networkMac.mac] });
-    expect(sendCommandToAgent).toHaveBeenCalledTimes(1);
+    expect(sendIfConnected).toHaveBeenCalledTimes(1);
   });
 
   it('keeps primary then newest network MACs and skips rivals for network-only history', async () => {
@@ -280,7 +325,7 @@ describe('dispatchWake Wake-on-LAN policy gate', () => {
     seedWake('offline', [networkMac]);
     expect(await wake()).toMatchObject({ ok: false, code: 'WAKE_NOT_READY' });
     expect(recordWakeRefusal).toHaveBeenCalledWith(expect.objectContaining({ deviceId: 'target', code: 'WAKE_NOT_READY' }));
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(sendIfConnected).not.toHaveBeenCalled();
     // Only the target read ran: no MAC/subnet/relay work.
     expect(selectMock).toHaveBeenCalledTimes(1);
   });
@@ -290,7 +335,7 @@ describe('dispatchWake Wake-on-LAN policy gate', () => {
     seedWake('offline', [networkMac]);
     expect(await wake()).toMatchObject({ ok: false, code: 'WAKE_LOOKUP_FAILED' });
     expect(recordWakeRefusal).not.toHaveBeenCalled();
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(sendIfConnected).not.toHaveBeenCalled();
   });
 
   it('fails closed when the device is missing from the availability map', async () => {

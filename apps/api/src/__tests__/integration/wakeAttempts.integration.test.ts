@@ -9,13 +9,17 @@ import { getTestDb } from './setup';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { insertDevice, seedHoldingOrg, seedParkedDevice } from './unassignedPoolFixtures';
 
-vi.mock('../../routes/agentWs', () => ({ isAgentConnected: vi.fn(() => true), sendCommandToAgent: vi.fn(() => true) }));
+vi.mock('../../services/agentRouting', () => ({
+  isOnline: vi.fn(async () => true),
+  otherSocketOwnersKnown: vi.fn(() => false),
+  sendIfConnected: vi.fn(async () => 'delivered'),
+}));
 vi.mock('../../services/commandDispatch', () => ({
   claimPendingCommandForDelivery: vi.fn(async () => ({ status: 'claimed', agentId: 'relay-agent' })),
   releaseClaimedCommandDelivery: vi.fn(),
 }));
-import { sendCommandToAgent } from '../../routes/agentWs';
-import { claimPendingCommandForDelivery } from '../../services/commandDispatch';
+import { sendIfConnected } from '../../services/agentRouting';
+import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
 import { runBulkIsolated } from '../../lib/bulkOps';
 import { commandResultHandlers } from '../../services/commandResultHandlers';
 import { dispatchWake } from '../../services/wakeOnLan';
@@ -32,7 +36,7 @@ describe('wake attempts (real Postgres)', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    vi.mocked(sendCommandToAgent).mockReturnValue(true);
+    vi.mocked(sendIfConnected).mockResolvedValue('delivered');
     vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: randomUUID(), agentId: 'relay-agent', executedAt: new Date() });
     partnerId = (await createPartner()).id;
     orgId = (await createOrganization({ partnerId })).id;
@@ -160,7 +164,7 @@ describe('wake attempts (real Postgres)', () => {
       expect(command!.payload).toMatchObject({ wakeAttemptId: first.wakeAttemptId });
     }
     expect(await rows()).toMatchObject([{ id: first.wakeAttemptId, deviceCommandId: first.commandId, sendCount: 2, outcome: 'pending' }]);
-    expect(sendCommandToAgent).toHaveBeenCalledTimes(2);
+    expect(sendIfConnected).toHaveBeenCalledTimes(2);
   });
 
   it('commits each bulk attempt and command before delivery and the next dispatch', async () => {
@@ -170,13 +174,13 @@ describe('wake attempts (real Postgres)', () => {
     let enterSecond!: () => void;
     const secondEntered = new Promise<void>(resolve => { enterSecond = resolve; });
     const observations: Promise<void>[] = [];
-    vi.mocked(sendCommandToAgent).mockImplementation((_agentId, command) => {
+    vi.mocked(sendIfConnected).mockImplementation(async (_agentId, command) => {
       observations.push((async () => {
         const [persistedCommand] = await getTestDb().select().from(deviceCommands).where(eq(deviceCommands.id, command.id));
         expect(persistedCommand).toBeDefined();
         expect(await rows()).toMatchObject([{ deviceCommandId: command.id }]);
       })());
-      return true;
+      return 'delivered';
     });
     const context = { scope: 'organization' as const, orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [], userId: requestedBy, currentPartnerId: partnerId };
     const bulk = runBulkIsolated(context, [target, 'later-device'], async deviceId => {
@@ -195,7 +199,7 @@ describe('wake attempts (real Postgres)', () => {
     });
     try {
       await secondEntered;
-      expect(sendCommandToAgent).toHaveBeenCalledTimes(1);
+      expect(sendIfConnected).toHaveBeenCalledTimes(1);
       await Promise.all(observations);
       const [attempt] = await rows();
       expect(attempt!.deviceCommandId).not.toBeNull();
@@ -283,9 +287,20 @@ describe('wake attempts (real Postgres)', () => {
     expect(await rows()).toMatchObject([{ bulkId, outcome: 'refused', refusalCode: 'NO_MACS' }]);
   });
 
+  // #13656 W2b: a relay to another API process that could not confirm the
+  // write. Never recorded as sent, nor as failed: the attempt stays pending
+  // and the command claim is kept, for the relay's result or the sweep.
+  it('an uncertain send leaves the attempt pending and keeps the command claim', async () => {
+    await seedNetwork();
+    vi.mocked(sendIfConnected).mockResolvedValue('uncertain');
+    expect(await wake()).toMatchObject({ ok: false, code: 'WS_SEND_FAILED' });
+    expect(await rows()).toMatchObject([{ outcome: 'pending', resolvedAt: null }]);
+    expect(releaseClaimedCommandDelivery).not.toHaveBeenCalled();
+  });
+
   it.each(['WS_SEND_FAILED', 'COMMAND_CANCELLED'] as const)('%s closes pending but preserves a joined sent attempt', async code => {
     await seedNetwork();
-    if (code === 'WS_SEND_FAILED') vi.mocked(sendCommandToAgent).mockReturnValue(false);
+    if (code === 'WS_SEND_FAILED') vi.mocked(sendIfConnected).mockResolvedValue('not_delivered');
     else vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'cancelled', id: randomUUID(), reason: 'device_pending_assignment' });
     expect(await wake()).toMatchObject({ ok: false, code });
     expect(await rows()).toMatchObject([{ outcome: 'send_failed', resolvedAt: expect.any(Date) }]);

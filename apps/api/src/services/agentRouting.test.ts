@@ -50,6 +50,7 @@ vi.mock('../db', () => {
   };
 });
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
+vi.mock('./instanceRegistry', () => ({ provenPeerInstances: vi.fn(() => [] as string[]) }));
 
 import {
   disconnect,
@@ -57,6 +58,7 @@ import {
   disconnectWhere,
   dispatch,
   isOnline,
+  otherSocketOwnersKnown,
 } from './agentRouting';
 
 const { disconnectAgentCredentialGeneration, disconnectAgent } = local.sockets;
@@ -65,6 +67,7 @@ import { dispatchCommandToAgent, isAgentConnectedAnywhere } from './agentCommand
 import { broadcastAgentDisconnect } from './agentCommandRelayEvict';
 import { hasDbAccessContext, runAfterDbContextCommit, withDbTransaction } from '../db';
 import { captureException } from './sentry';
+import { provenPeerInstances } from './instanceRegistry';
 import { metricsRegistry } from './metricsRegistry';
 import { AGENT_ROUTING_FANOUT_METRIC } from './agentRoutingMetrics';
 
@@ -85,6 +88,7 @@ beforeEach(() => {
   dbRows.fail = null;
   local.registered = true;
   vi.mocked(hasDbAccessContext).mockReturnValue(false);
+  vi.mocked(provenPeerInstances).mockReturnValue([]);
   disconnectAgentCredentialGeneration.mockReturnValue('closed');
   publishAgentCredentialRevocation.mockResolvedValue('published');
   disconnectAgent.mockReturnValue('closed');
@@ -248,15 +252,31 @@ describe('dispatch and isOnline', () => {
     expect(isAgentConnectedAnywhere).not.toHaveBeenCalled();
   });
 
-  it('isOnline reads the presence lease for an agent not connected here, outside a DB context', async () => {
+  // #13656 W2b: one API process holds every socket, so its map is the whole
+  // answer, as the direct isAgentConnected call's was: no Redis read.
+  it('with one API process, an agent not connected here is offline without reading the lease', async () => {
+    vi.mocked(isAgentConnectedAnywhere).mockResolvedValue(true);
+    expect(await isOnline('agent-1')).toBe(false);
+    expect(isAgentConnectedAnywhere).not.toHaveBeenCalled();
+  });
+
+  it('with another API process known, isOnline reads the lease for an agent not connected here, outside a DB context', async () => {
+    vi.mocked(provenPeerInstances).mockReturnValue(['peer-1']);
     vi.mocked(isAgentConnectedAnywhere).mockResolvedValue(true);
     expect(await isOnline('agent-1')).toBe(true);
     vi.mocked(isAgentConnectedAnywhere).mockResolvedValue(false);
     expect(await isOnline('agent-2')).toBe(false);
   });
 
+  it('otherSocketOwnersKnown is the instance registry\'s proven peers, nothing else', () => {
+    expect(otherSocketOwnersKnown()).toBe(false);
+    vi.mocked(provenPeerInstances).mockReturnValue(['peer-1']);
+    expect(otherSocketOwnersKnown()).toBe(true);
+  });
+
   it('inside a held DB context isOnline answers as the local map did and reads no lease (#1105)', async () => {
     vi.mocked(hasDbAccessContext).mockReturnValue(true);
+    vi.mocked(provenPeerInstances).mockReturnValue(['peer-1']);
     vi.mocked(isAgentConnectedAnywhere).mockResolvedValue(true);
     expect(await isOnline('agent-elsewhere')).toBe(false);
     expect(isAgentConnectedAnywhere).not.toHaveBeenCalled();

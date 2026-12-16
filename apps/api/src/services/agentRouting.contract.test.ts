@@ -27,6 +27,7 @@ const SRC = fileURLToPath(new URL('..', import.meta.url));
 
 const SOCKET_LOCAL = new Set([
   'sendCommandToAgent',
+  'writeCommandToLocalSocket',
   'sendCommandToAgentOnce',
   'sendDesktopIceCandidateToAgent',
   'isAgentConnected',
@@ -50,8 +51,8 @@ const SOCKET_OWNER = 'routes/agentWs.ts';
  */
 const ROUTING = 'routing implementation (permanent)';
 const ALLOWLIST = new Map<string, { names: ReadonlySet<string>; why: string }>([
-  ['jobs/agentCommandRelayWorker.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent', 'sendCommandToAgentOnce', 'disconnectAgentConnection']), why: ROUTING }],
-  ['services/agentCommandRelay.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent', 'sendCommandToAgentOnce', 'disconnectAgent']), why: ROUTING }],
+  ['jobs/agentCommandRelayWorker.ts', { names: new Set(['isAgentConnected', 'writeCommandToLocalSocket', 'sendCommandToAgentOnce', 'disconnectAgentConnection']), why: ROUTING }],
+  ['services/agentCommandRelay.ts', { names: new Set(['isAgentConnected', 'writeCommandToLocalSocket', 'sendCommandToAgentOnce', 'disconnectAgent']), why: ROUTING }],
   ['services/agentRouting.ts', { names: new Set(['isAgentConnected', 'disconnectAgent', 'disconnectAgentCredentialGeneration', 'publishAgentCredentialRevocation']), why: ROUTING }],
   ['services/agentCommandRelayEvict.ts', { names: new Set(['disconnectAgent']), why: ROUTING }],
   ['services/localAgentSockets.ts', { names: new Set(['isAgentConnected', 'disconnectAgent', 'disconnectAgentCredentialGeneration']), why: ROUTING }],
@@ -64,14 +65,9 @@ const ALLOWLIST = new Map<string, { names: ReadonlySet<string>; why: string }>([
  *
  * Remote sessions (owner-local) run on the process that owns the agent's
  * socket; W3 routes the viewer to that process and then removes them.
- *
- * The three direct sends (monitor test, dev push, Wake-on-LAN) go to routing
- * with the relay that gives a send to another process its delivery semantics:
- * plan wave W2b (#14249).
  */
 const W3 = 'W3: remote sessions run on the socket owner';
 const W2D = 'W2d: command-result waiters across processes';
-const W2B = 'W2b (#14249): owns the relay and what a send through it reports';
 const EXEMPT = new Map<string, { names: ReadonlySet<string>; why: string }>([
   ['routes/tunnels.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: W3 }],
   ['routes/terminalWs.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: W3 }],
@@ -80,9 +76,6 @@ const EXEMPT = new Map<string, { names: ReadonlySet<string>; why: string }>([
   ['routes/tunnelRelayState.ts', { names: new Set(['isAgentConnected']), why: W3 }],
   ['routes/tunnelHttpCore.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgentAwaitResult']), why: W3 }],
   ['routes/remote/sessions.ts', { names: new Set(['sendCommandToAgent', 'sendDesktopIceCandidateToAgent']), why: W3 }],
-  ['routes/monitors.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: W2B }],
-  ['routes/devPush.ts', { names: new Set(['sendCommandToAgent']), why: W2B }],
-  ['services/wakeOnLan.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: W2B }],
   ['services/agentCommandAwait.ts', { names: new Set(['sendCommandToAgent', 'sendCommandToAgentAwaitResult']), why: W2D }],
   ['routes/devices/sessions.ts', { names: new Set(['sendCommandToAgentAwaitResult']), why: W2D }],
 ]);

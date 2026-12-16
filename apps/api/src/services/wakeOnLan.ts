@@ -12,7 +12,7 @@ import {
 import { CommandTypes } from './commandQueue';
 import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from './commandDispatch';
 import { cancelledCommandError } from './commandCancelMessage';
-import { isAgentConnected, sendCommandToAgent } from '../routes/agentWs';
+import { isOnline, otherSocketOwnersKnown, sendIfConnected } from './agentRouting';
 import { isParkedDevice, PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE } from './unassignedPool/deliveryEligibility';
 import { deviceTenantAcceptsCommand, TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
 import { markRequestAuditWritten } from './auditRequestTracking';
@@ -335,23 +335,36 @@ async function selectRelay(
     if (!newestByDevice.has(row.deviceId)) newestByDevice.set(row.deviceId, row);
   }
 
-  let best: RelayCandidate | null = null;
+  // Selection runs inside the caller's transaction, where `isOnline` answers
+  // from this process's sockets only: no Redis wait (#1105). With one API
+  // process that is every socket, as on main. When another API process is
+  // known (#13656 W2b), a relay connected there cannot be confirmed here, so
+  // an online device on the subnet stands in for it when no relay is
+  // connected here; delivery, after commit, reaches it through routing or
+  // answers WS_SEND_FAILED.
+  const elsewhereAllowed = otherSocketOwnersKnown();
+  let bestHere: RelayCandidate | null = null;
+  let bestElsewhere: RelayCandidate | null = null;
   for (const row of newestByDevice.values()) {
     if (!row.ip) continue;
     const computed = computeBroadcast(row.ip, row.mask || FALLBACK_MASK_24);
     if (!computed || computed.network !== targetNetwork) continue;
-    if (!isAgentConnected(row.agentId)) continue;
+    const here = await isOnline(row.agentId);
+    if (!here && !elsewhereAllowed) continue;
+    const best = here ? bestHere : bestElsewhere;
     if (!best || row.lastSeen.getTime() > best.lastSeen.getTime()) {
-      best = {
+      const candidate: RelayCandidate = {
         deviceId: row.deviceId,
         agentId: row.agentId,
         hostname: row.hostname,
         network: computed.network,
         lastSeen: row.lastSeen,
       };
+      if (here) bestHere = candidate;
+      else bestElsewhere = candidate;
     }
   }
-  return best;
+  return bestHere ?? bestElsewhere;
 }
 
 interface DispatchWakeOptions {
@@ -446,7 +459,11 @@ export async function dispatchWake(
       .from(devices)
       .where(eq(devices.id, options.relayDeviceIdOverride))
       .limit(1);
-    if (!override || override.siteId !== target.siteId || override.status !== 'online' || override.id === target.id || !isAgentConnected(override.agentId)) {
+    // Inside the caller's transaction: this process's sockets only (see selectRelay).
+    const overrideReachable = override?.agentId
+      ? (await isOnline(override.agentId)) || otherSocketOwnersKnown()
+      : false;
+    if (!override || override.siteId !== target.siteId || override.status !== 'online' || override.id === target.id || !overrideReachable) {
       return refuse({ ok: false, code: 'RELAY_OVERRIDE_INVALID', message: 'Override relay must be a different online device at the target\'s site with a live agent connection.' });
     }
     // Override: use the first candidate subnet (best-guess broadcast).
@@ -600,14 +617,29 @@ export async function dispatchWake(
 
     // #8318 §6.4: to the relay's agent_id read IN the claim, not the one the
     // relay selection read before it (a reattach or re-enroll may have
-    // committed since).
-    const sent = sendCommandToAgent(claimed.agentId, {
+    // committed since). Through agent routing (#13656 W2b): a relay agent
+    // connected to another API process is reached there. This runs after the
+    // caller's commit; inside a held DB context routing would neither wait on
+    // Redis nor relay. With one API process an agent not connected here is
+    // answered without a send, as the direct send answered it.
+    const result = await sendIfConnected(claimed.agentId, {
       id: command.id,
       type: CommandTypes.WAKE_ON_LAN,
       payload,
     });
 
-    if (!sent) {
+    if (result === 'uncertain') {
+      // The command may have reached the relay agent: never recorded or
+      // reported as sent, and not as failed either. The claim is kept (no
+      // second delivery) and the attempt stays `pending`; the relay's result
+      // or the attempt sweep resolves both.
+      return {
+        ok: false,
+        code: 'WS_SEND_FAILED',
+        message: 'The wake command was handed to the relay agent\'s server, but its delivery could not be confirmed. The wake attempt updates when the relay reports back.',
+      };
+    }
+    if (result !== 'delivered') {
       if (!joined) await withSystemDbAccessContext(() => applyWakeRelayResult(wakeAttemptId, false));
       await releaseClaimedCommandDelivery(command.id, claimed.executedAt);
       return { ok: false, code: 'WS_SEND_FAILED', message: 'Relay agent went offline before the command could be sent. Try again.' };

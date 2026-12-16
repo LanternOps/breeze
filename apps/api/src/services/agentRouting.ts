@@ -1,8 +1,8 @@
 /**
  * Agent routing (#13656 W2c): the one module an agent disconnect outside the
  * socket owner's own code goes through, and the one sends and online checks
- * move to. `dispatch` and `isOnline` have no production caller yet: the direct
- * sends move with the relay work (W2b, #14249).
+ * move to. The monitor test, dev push and Wake-on-LAN sends moved here with
+ * the relay work (W2b, #14249).
  *
  * The socket map lives in routes/agentWs.ts and holds THIS process's sockets
  * only. With more than one API process (and on the worker role, which holds
@@ -18,6 +18,10 @@
  *     they read the presence lease; inside one they answer as the local map
  *     did (no Redis wait inside a transaction, #1105). `dispatch` yields before
  *     it looks at the local socket, which the direct call does not.
+ *   - `isOnline` reads the lease only when this process holds no socket map
+ *     (the worker role) or knows of another API process
+ *     ({@link otherSocketOwnersKnown}). With one API process its own map is
+ *     the whole answer, as on main: no Redis call.
  *   - `disconnect`, `disconnectGeneration` and (after its read)
  *     `disconnectWhere` are synchronous: this process's socket is closed
  *     inside the call, in the caller's tick, exactly as the direct call did.
@@ -34,10 +38,11 @@ import { and, inArray, isNotNull } from 'drizzle-orm';
 import { db, hasDbAccessContext, runAfterDbContextCommit, withDbTransaction } from '../db';
 import { devices } from '../db/schema';
 import { captureException } from './sentry';
-import { dispatchCommandToAgent, isAgentConnectedAnywhere } from './agentCommandRelay';
+import { dispatchCommandToAgent, dispatchDisposition, isAgentConnectedAnywhere, type DispatchDisposition } from './agentCommandRelay';
 import { broadcastAgentDisconnect, type AgentEvictCloseCode, type EvictRequest } from './agentCommandRelayEvict';
 import { recordAgentRoutingFanout } from './agentRoutingMetrics';
 import { localAgentSockets } from './localAgentSockets';
+import { provenPeerInstances } from './instanceRegistry';
 import { publishAgentCredentialRevocation } from './agentCredentialRevocation';
 import type {
   AgentCommand,
@@ -76,9 +81,41 @@ export function dispatch(
  * local map is the whole answer.
  */
 export async function isOnline(agentId: string): Promise<boolean> {
-  if (localAgentSockets()?.isAgentConnected(agentId)) return true;
+  const local = localAgentSockets();
+  if (local?.isAgentConnected(agentId)) return true;
   if (hasDbAccessContext()) return false;
+  // One socket-owning process: its own map holds every socket (#13656 W2b).
+  if (local && !otherSocketOwnersKnown()) return false;
   return isAgentConnectedAnywhere(agentId);
+}
+
+/**
+ * Send a command to an agent that is connected (#13656 W2b): {@link isOnline},
+ * then {@link dispatch}. `not_connected`: no API process holds the agent, so
+ * nothing was sent, which is how a caller that checked `isAgentConnected`
+ * before its send answered. Otherwise the send's disposition: `uncertain`
+ * means the relay could not confirm the write, and must never be reported as
+ * sent. Inside a held DB context only this process's sockets are considered
+ * and nothing is relayed (#1105).
+ */
+export async function sendIfConnected(
+  agentId: string,
+  command: AgentCommand,
+): Promise<'not_connected' | DispatchDisposition> {
+  if (!(await isOnline(agentId))) return 'not_connected';
+  return dispatchDisposition(await dispatch(agentId, command));
+}
+
+/**
+ * Whether another API process is known to be running, from this process's
+ * instance-registry checks alone: no Redis call, so it may be asked inside a
+ * held DB context. False with one API process, and also for the first
+ * grace (`UNSUPPORTED_TOPOLOGY_GRACE_MS`, 40 s) after another one starts, or while the
+ * registry cannot be read: doubt is never evidence of a peer
+ * (`provenPeerInstances`, services/instanceRegistry.ts).
+ */
+export function otherSocketOwnersKnown(): boolean {
+  return provenPeerInstances().length > 0;
 }
 
 /**

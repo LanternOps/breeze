@@ -53,9 +53,10 @@ import {
   isAgentConnected,
   registerConnection,
   sendCommandToAgent,
+  writeCommandToLocalSocket,
   type AgentCommand,
 } from '../routes/agentWs';
-import { disconnect, disconnectGeneration, dispatch, dispatchDisposition, isOnline } from './agentRouting';
+import { disconnect, disconnectGeneration, dispatch, dispatchDisposition, isOnline, sendIfConnected } from './agentRouting';
 import { metricsRegistry } from './metricsRegistry';
 import { hasDbAccessContext } from '../db';
 import { readAgentPresence } from './agentPresence';
@@ -71,6 +72,7 @@ interface Setup {
   readyState?: number;
   parked?: boolean;
   closeThrows?: boolean;
+  sendThrows?: boolean;
 }
 
 let seq = 0;
@@ -84,6 +86,7 @@ function agentWith(setup: Setup): { agentId: string; ws: FakeWs | null } {
     close: vi.fn<(code?: number, reason?: string) => void>(),
   };
   if (setup.closeThrows) ws.close.mockImplementation(() => { throw new Error('close threw'); });
+  if (setup.sendThrows) ws.send.mockImplementation(() => { throw new Error('send threw'); });
   registerConnection(agentId, ws, { partnerId: 'partner-1', trustState: 'trusted', parked: setup.parked });
   return { agentId, ws };
 }
@@ -109,6 +112,7 @@ const SEND_CASES: Array<[string, Setup, boolean, boolean]> = [
   ['no socket', { absent: true }, false, false],
   ['a closing socket', { readyState: 2 }, false, true],
   ['a parked socket and a command it may not receive', { parked: true }, false, true],
+  ['a socket whose write throws', { sendThrows: true }, false, true],
 ];
 
 describe('one API process: dispatch answers as sendCommandToAgent did', () => {
@@ -132,6 +136,59 @@ describe('one API process: isOnline answers as isAgentConnected did', () => {
     const routed = agentWith(setup);
     expect(isAgentConnected(direct.agentId)).toBe(expectedConnected);
     expect(await isOnline(routed.agentId)).toBe(expectedConnected);
+  });
+});
+
+/**
+ * #13656 W2b: what a local write did, on the real socket map. Only `written`
+ * put a frame on the wire without a throw; `write_failed` attempted one.
+ */
+describe('writeCommandToLocalSocket outcomes (#13656 W2b)', () => {
+  it.each<[string, Setup & { superseded?: boolean }, string, number]>([
+    ['an open socket', {}, 'written', 1],
+    ['no socket', { absent: true }, 'not_connected', 0],
+    ['a closing socket', { readyState: 2 }, 'not_connected', 0],
+    ['a parked socket', { parked: true }, 'refused', 0],
+    ['a socket whose write throws', { sendThrows: true }, 'write_failed', 1],
+  ])('%s → %s', (_label, setup, expected, attempts) => {
+    const { agentId, ws } = agentWith(setup);
+    expect(writeCommandToLocalSocket(agentId, command())).toBe(expected);
+    expect(ws?.send.mock.calls.length ?? 0).toBe(attempts);
+  });
+
+  it('a socket marked superseded (a newer connection holds the lease elsewhere) is skipped, even while still OPEN', () => {
+    seq += 1;
+    const agentId = `superseded-${seq}`;
+    const ws = { readyState: 1, send: vi.fn<(data: string) => void>() };
+    registerConnection(agentId, ws, { partnerId: 'partner-1', trustState: 'trusted', superseded: true });
+    expect(writeCommandToLocalSocket(agentId, command())).toBe('superseded');
+    expect(sendCommandToAgent(agentId, command())).toBe(false);
+    expect(ws.send).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #13656 W2b: the monitor test, dev push and Wake-on-LAN sends go through
+ * `sendIfConnected`. On main each asked `isAgentConnected` and then (or only)
+ * `sendCommandToAgent`; what each then answered its caller is asserted in its
+ * own suite (monitors_actions, devPush, wakeOnLan), from these three results.
+ * No Redis read either way: with one API process its socket map is the whole
+ * answer.
+ */
+describe('one API process: sendIfConnected answers as isAgentConnected + sendCommandToAgent did', () => {
+  it.each(SEND_CASES)('%s', async (_label, setup, expectedSent, expectedConnected) => {
+    const direct = agentWith(setup);
+    const connected = isAgentConnected(direct.agentId);
+    const sent = connected && sendCommandToAgent(direct.agentId, command());
+    expect([connected, sent]).toEqual([expectedConnected, expectedSent]);
+
+    vi.mocked(readAgentPresence).mockClear();
+    const routed = agentWith(setup);
+    const result = await sendIfConnected(routed.agentId, command());
+
+    expect(result).toBe(!connected ? 'not_connected' : sent ? 'delivered' : 'not_delivered');
+    expect(routed.ws?.send.mock.calls ?? []).toEqual(direct.ws?.send.mock.calls ?? []);
+    expect(readAgentPresence).not.toHaveBeenCalled();
   });
 });
 

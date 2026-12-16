@@ -28,6 +28,12 @@ interface SelfManagedRoute {
 }
 
 const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
+  // Monitor test (#13656 W2b): the probe command goes through agent routing,
+  // which relays to the API process holding the agent's socket and waits up
+  // to its transport deadline for the answer. The relay refuses inside a held
+  // DB context (#1105), so the handler reads in short caller-scoped contexts
+  // and sends outside them.
+  { method: 'POST', pattern: /^\/api\/v1\/monitors\/[0-9a-f-]{36}\/test\/?$/i },
   // Human override of a failed script review (#10954). The proposal claim, the
   // audit row and the execution rows must all COMMIT before any command is sent
   // (#7103: an agent can otherwise answer a row the result path cannot see).

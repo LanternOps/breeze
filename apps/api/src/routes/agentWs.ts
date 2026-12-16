@@ -365,6 +365,12 @@ interface ActiveAgentConnection {
   /** This connection's presence lifecycle. Absent only on registerConnection's test sockets. */
   presence?: AgentSocketPresence;
   /**
+   * A newer connection for the agent holds its presence lease (on another
+   * process), and this socket is closing itself. It stays mapped until its
+   * onClose; a command send skips it (#13656 W2b).
+   */
+  superseded?: true;
+  /**
    * The device identity this socket cached at its handshake, for the batched
    * re-check (#13656 W2c, {@link revalidateLocalAgentSockets}). Absent only on
    * registerConnection's test sockets that do not give one.
@@ -3373,6 +3379,8 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
     !socketClosed && openedWs !== null && activeConnections.get(agentId)?.ws === openedWs;
   const closeSuperseded = (ws: WSContext): void => {
     socketClosed = true;
+    const conn = activeConnections.get(agentId);
+    if (conn?.ws === ws) conn.superseded = true;
     console.warn(`[AgentWs] Agent ${agentId}: a newer connection holds the agent; closing this one`);
     recordAgentWsCredentialClose('superseded');
     try {
@@ -5723,6 +5731,8 @@ export function registerConnection(
     identity?: AgentSocketIdentity;
     /** A presence epoch for the socket (fan-out fence tests); no lease is written. */
     presenceEpoch?: number;
+    /** The socket closed itself for a newer connection elsewhere (#13656 W2b). */
+    superseded?: boolean;
   } = {
     partnerId: 'test-partner',
     trustState: 'trusted',
@@ -5737,6 +5747,7 @@ export function registerConnection(
     trustState: trust.trustState,
     credentialRevoked: false,
     parked: trust.parked === true,
+    ...(trust.superseded ? { superseded: true as const } : {}),
     connectionToken: trust.connectionToken ?? randomUUID(),
     ...(trust.credentialTokenHash !== undefined ? { credentialTokenHash: trust.credentialTokenHash } : {}),
     ...(trust.identity !== undefined ? { identity: trust.identity } : {}),
@@ -5876,6 +5887,24 @@ function assertSocketLocalDispatchAllowed(fn: string): void {
  * Returns true if the command was sent, false if agent is not connected
  */
 export function sendCommandToAgent(agentId: string, command: AgentCommand): boolean {
+  return writeCommandToLocalSocket(agentId, command) === 'written';
+}
+
+/**
+ * What a command write to this process's socket for the agent did (#13656 W2b):
+ *   - `written`: the socket was OPEN and the write did not throw.
+ *   - `not_connected`: no OPEN socket here. Nothing was written.
+ *   - `superseded`: the socket here is closing because a newer connection
+ *     holds the agent's lease elsewhere. Nothing was written.
+ *   - `refused`: the parked or partner-trust gate refused the command.
+ *     Nothing was written.
+ *   - `write_failed`: `ws.send` (or the expectation record after it) threw.
+ *     The frame may have been partly written; the socket is evicted.
+ * {@link sendCommandToAgent} is this, answered as `written` or not.
+ */
+export type LocalCommandWrite = 'written' | 'not_connected' | 'superseded' | 'refused' | 'write_failed';
+
+export function writeCommandToLocalSocket(agentId: string, command: AgentCommand): LocalCommandWrite {
   assertSocketLocalDispatchAllowed('sendCommandToAgent');
   // Every stop_desktop — End, teardown, revocation — passes through here on
   // the instance that holds the agent's socket (directly, or via the relay
@@ -5887,13 +5916,12 @@ export function sendCommandToAgent(agentId: string, command: AgentCommand): bool
     if (typeof stopSessionId === 'string') closeDesktopRelayForStop(stopSessionId);
   }
   const conn = activeConnections.get(agentId);
-  if (!conn || !isSocketOpen(conn)) {
-    return false;
-  }
+  if (conn?.superseded) return 'superseded';
+  if (!conn || !isSocketOpen(conn)) return 'not_connected';
 
-  if (commandSendRefusal(conn, command) !== null) return false;
+  if (commandSendRefusal(conn, command) !== null) return 'refused';
 
-  return writeCommandFrame(agentId, conn, command);
+  return writeCommandFrame(agentId, conn, command) ? 'written' : 'write_failed';
 }
 
 /**
