@@ -613,11 +613,14 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		job.Error = err
 		return job, err
 	}
-	var seedDir string
+	var seedDir *seedState
 	if cfg := m.config.Seed; cfg != nil {
 		seedDir, err = m.beginSeedRun(cfg)
 		if err != nil {
 			return failRun(err)
+		}
+		if seedDir != nil {
+			defer seedDir.close()
 		}
 	}
 	var fallback bool
@@ -2073,6 +2076,7 @@ func dirNeedsEntry(info os.FileInfo, owner *FileOwner, empty, sdCapture bool) bo
 // inventoryRequest is opt-in. A seed walk streams records to visit without
 // allocating a backupFile slice. No ordinary run supplies this request.
 type inventoryRequest struct {
+	stateRoot                *os.Root
 	ctx                      context.Context
 	stateDir, layout, filter string
 	excludes                 []string
@@ -2083,14 +2087,23 @@ type inventoryRequest struct {
 }
 
 func (m *BackupManager) collectInventory(req *inventoryRequest) error {
-	dir := inventoryDir(req.stateDir, req.layout)
-	release, err := lockInventoryLayout(req.stateDir, dir)
+	state := req.stateRoot
+	if state == nil {
+		root, err := openStateRoot(req.stateDir)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = root.Close() }()
+		state = root
+	}
+	dir, release, err := lockInventoryLayout(state, req.layout)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = dir.Close() }()
 	defer release()
 	for _, name := range seedinventory.StateFiles() {
-		if _, err := LstatRegularOrMissing(filepath.Join(dir, name)); err != nil {
+		if _, err := stateFileExists(dir, name); err != nil {
 			return err
 		}
 	}
@@ -2113,7 +2126,7 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 		filter = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q %q", filter, excludes)))
 	}
 	return seedinventory.RunDetailed(req.ctx, seedinventory.Options{
-		Dir: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
+		Dir: dir.Name(), StateRoot: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
 		Roots: roots, LiveRoots: m.config.Paths, StateDirs: append(dirs, shadows...), Exclude: newExcludeMatcher(excludes).matches,
 		Done: req.done, Progress: req.progress, EnterWalk: m.enterBackupWalk,
 		Skip: func(path string, info os.FileInfo) bool {

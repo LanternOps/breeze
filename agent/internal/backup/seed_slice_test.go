@@ -26,7 +26,7 @@ func TestOrdinarySeedCompatibility(t *testing.T) {
 func TestSeedInventoryLifecycle(t *testing.T) {
 	for _, end := range []string{"withdraw", "decline", "supersede", "replace", "protect"} {
 		t.Run(end, func(t *testing.T) {
-			root, state := t.TempDir(), t.TempDir()
+			root, state := t.TempDir(), privateStreamStage(t, t.TempDir())
 			createTempFile(t, root, "file", "abc")
 			id := "series"
 			seed := &SeedBlock{SeriesID: &id, LayoutFingerprint: strings.Repeat("a", 64), FilterFingerprint: strings.Repeat("b", 64), LowWaterFraction: 0.1}
@@ -109,7 +109,7 @@ func TestSeedInventoryProgressSerialized(t *testing.T) {
 	root := t.TempDir()
 	createTempFile(t, root, "file", "abc")
 	p := &digestIssuer{fakeIssuer: newFakeIssuer(brokeredIssuedID), t: t, single: "B"}
-	m := brokeredManager(p, root, t.TempDir(), "job")
+	m := brokeredManager(p, root, privateStreamStage(t, t.TempDir()), "job")
 	m.config.Seed = &SeedConfig{ConfigID: "cfg", Block: &SeedBlock{LayoutFingerprint: "layout", FilterFingerprint: "filter"}}
 	var reporting, overlap atomic.Bool
 	m.SetProgressFn(func(r RunProgress) {
@@ -130,7 +130,7 @@ func TestSeedInventoryProgressSerialized(t *testing.T) {
 }
 
 func TestSeedInventoryLaterSeries(t *testing.T) {
-	root, state := t.TempDir(), t.TempDir()
+	root, state := t.TempDir(), privateStreamStage(t, t.TempDir())
 	createTempFile(t, root, "first", "abc")
 	run := func(config string, block SeedBlock) (RunProgress, int) {
 		p := &digestIssuer{fakeIssuer: newFakeIssuer(brokeredIssuedID), identity: "same-destination", t: t, single: "B"}

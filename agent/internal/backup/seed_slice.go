@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
+	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
 // SeedConfig is present only on capable helpers. A nil block withdraws a
@@ -69,34 +70,32 @@ func (o inventoryOwner) matches(b *SeedBlock) bool {
 // finishSeedInventory is the reconciliation publisher's cleanup hook.
 // A delayed completion must leave a superseding series alone.
 func finishSeedInventory(dir string, seed *SeedBlock) error {
-	return updateSeedInventory(dir, nil, seed)
+	state, err := openSeedState(dir, false)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer state.close()
+	return updateSeedInventory(state.config, nil, seed)
 }
 
 // With no next block, retire the active inventory. With a block, record its
 // ownership before the first walk, so even an interrupted walk can be retired.
-func updateSeedInventory(dir string, next, finishing *SeedBlock) error {
-	if next == nil {
-		if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
-			return nil
-		} else if err != nil {
-			return err
-		}
-	}
-	if _, err := TrustedStateDir(dir); err != nil {
-		return err
-	}
-	unlock, err := AcquireFileLock(filepath.Join(dir, "series.lock"))
+func updateSeedInventory(dir *os.Root, next, finishing *SeedBlock) error {
+	unlock, err := lockSeedFile(dir, "series.lock")
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	marker := filepath.Join(dir, "active.json")
-	found, err := LstatRegularOrMissing(marker)
+	marker := "active.json"
+	found, err := stateFileExists(dir, marker)
 	if err != nil {
 		return err
 	}
 	if found {
-		data, err := os.ReadFile(marker)
+		data, err := securefs.ReadRegularInRoot(dir, marker)
 		if err != nil {
 			return err
 		}
@@ -108,10 +107,10 @@ func updateSeedInventory(dir string, next, finishing *SeedBlock) error {
 			return nil
 		}
 		if !prior.matches(next) {
-			if err := RemoveInventory(dir, prior.Layout); err != nil {
+			if err := removeInventory(dir, prior.Layout); err != nil {
 				return err
 			}
-			if err := os.Remove(marker); err != nil {
+			if err := dir.Remove(marker); err != nil {
 				return err
 			}
 		} else if prior.SeriesID != nil || next.SeriesID == nil {
@@ -122,17 +121,26 @@ func updateSeedInventory(dir string, next, finishing *SeedBlock) error {
 		return nil
 	}
 	tmp := marker + ".tmp"
-	if _, err := LstatRegularOrMissing(tmp); err != nil {
+	if stale, err := stateFileExists(dir, tmp); err != nil {
 		return err
+	} else if stale {
+		if err := dir.Remove(tmp); err != nil {
+			return err
+		}
 	}
 	data, err := json.Marshal(inventoryOwner{next.LayoutFingerprint, next.SeriesID})
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
+	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, marker)
+	_, err = f.Write(data)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return dir.Rename(tmp, marker)
 }
 
 type seedBudgetController interface {
@@ -142,38 +150,34 @@ type seedBudgetController interface {
 
 // Start accounting before streaming preflight downloads the base or
 // journal binding attempts to resume a reservation.
-func (m *BackupManager) beginSeedRun(cfg *SeedConfig) (string, error) {
+func (m *BackupManager) beginSeedRun(cfg *SeedConfig) (*seedState, error) {
 	journalDir, ok := resolveJournalDir(m.GetStagingDir())
 	if !ok {
 		if cfg.Block == nil {
-			return "", nil
+			return nil, nil
 		}
-		return "", errors.New("seed inventory requires a private state directory")
+		return nil, errors.New("seed inventory requires a private state directory")
 	}
 	dir := seedStateDir(journalDir, cfg.ConfigID)
 	if cfg.Block == nil {
-		if err := updateSeedInventory(dir, nil, nil); err != nil {
+		if err := finishSeedInventory(dir, nil); err != nil {
 			log.Warn("failed to retire withdrawn seed inventory", "error", err)
 		}
-		return "", nil
+		return nil, nil
 	}
 	if budget, ok := unwrapProvider(m.config.Provider).(seedBudgetController); ok {
 		if err := budget.EnableSeedBudget(cfg.Block.LowWaterFraction); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
-	return dir, nil
+	return openSeedState(dir, true)
 }
 
-func (m *BackupManager) prepareSeed(ctx context.Context, job *BackupJob, dir string) (*SeedBlock, error) {
+func (m *BackupManager) prepareSeed(ctx context.Context, job *BackupJob, state *seedState) (*SeedBlock, error) {
 	block := m.config.Seed.Block
 	// Share the probe across configs using the same storage identity,
 	// while keeping their inventory ownership independent.
-	probeDir := filepath.Dir(dir)
-	if _, err := TrustedStateDir(probeDir); err != nil {
-		return nil, err
-	}
-	reason, err := prepareSeedDigests(ctx, m.config.Provider, probeDir, time.Now())
+	reason, err := prepareSeedDigests(ctx, m.config.Provider, state.probe, time.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +188,7 @@ func (m *BackupManager) prepareSeed(ctx context.Context, job *BackupJob, dir str
 		job.SeedDecline = &SeedDecline{SeedDeclinedReason: reason, SeedSeriesID: block.SeriesID}
 		block = nil
 	}
-	if err := updateSeedInventory(dir, block, nil); err != nil {
+	if err := updateSeedInventory(state.config, block, nil); err != nil {
 		if block != nil {
 			return nil, err
 		}
@@ -193,9 +197,9 @@ func (m *BackupManager) prepareSeed(ctx context.Context, job *BackupJob, dir str
 	return block, nil
 }
 
-func (m *BackupManager) inventorySeed(ctx context.Context, dir string, b *SeedBlock, excludes []string, shadows map[string]string, progress ProgressFn) error {
+func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *SeedBlock, excludes []string, shadows map[string]string, progress ProgressFn) error {
 	return m.collectInventory(&inventoryRequest{
-		ctx: ctx, stateDir: dir, layout: b.LayoutFingerprint, filter: b.FilterFingerprint, excludes: excludes, shadows: shadows,
+		ctx: ctx, stateDir: state.config.Name(), stateRoot: state.config, layout: b.LayoutFingerprint, filter: b.FilterFingerprint, excludes: excludes, shadows: shadows,
 		progress: func(p seedinventory.Progress) {
 			if progress != nil {
 				progress(RunProgress{
