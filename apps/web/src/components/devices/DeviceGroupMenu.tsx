@@ -30,6 +30,7 @@ import { usePermissions } from '../../lib/permissions';
 import { DeviceGroupMenuConfirm, type GroupMenuConfirmation } from './DeviceGroupMenuConfirm';
 import { groupReference, referencedGroupId, sameFilter, type MenuGroup } from './deviceGroupMenuData';
 import { useMenuGroups } from './useMenuGroups';
+import { useListOptionsOrgId } from './listOptionsOrg';
 
 const DEFAULT_GROUP_KEY = 'breeze.devices.defaultView';
 
@@ -79,10 +80,15 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReas
   const canWriteDevices = can('devices', 'write');
   const saveAsGroup = canWriteDevices ? onSaveAsGroup : undefined;
   const orgScope = useOrgScope();
+  // The organization of the list the menu is in, when the list is scoped to one
+  // (#14214): a list pinned to an organization lists that organization's groups
+  // and saved filters, whatever the switcher points at.
+  const listOrgId = useListOptionsOrgId();
   const [confirmation, setConfirmation] = useState<GroupMenuConfirmation | null>(null);
-  // Keyed on the organization switcher, as the Devices list is: the menu re-reads
-  // its groups when the list does.
-  const { groups, status, legacyFilters, reload } = useMenuGroups(reloadKey, orgScopeKey(orgScope));
+  // Keyed on the list's organization scope, as the list's rows are: the menu
+  // re-reads its groups when the list does.
+  const scopeKey = listOrgId ? `org:${listOrgId}` : orgScopeKey(orgScope);
+  const { groups, status, legacyFilters, reload } = useMenuGroups(reloadKey, scopeKey, listOrgId);
   const { refresh, refreshingIds, retryAfterSeconds } = useGroupRefresh(() => void reload(true));
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -161,6 +167,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReas
   // and a partner group has no site, so the copy would match every site of
   // every organization.
   const canMakePartnerWide = (group: MenuGroup) =>
+    listOrgId === null &&
     orgScope.scope === 'all' &&
     canWriteDevices &&
     canCreatePartnerGroup &&
