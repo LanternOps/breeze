@@ -4,7 +4,7 @@
  *
  * Source: `onedrive_device_state` (`ods`), keyed by `device_id`, so a device
  * has at most one row. Every read is pinned to the listed device and to its
- * organization (`ods.org_id = devices.org_id`): a row stamped with another
+ * organization (`ods.org_id IS NOT DISTINCT FROM devices.org_id`): a row stamped with another
  * organization (the device moved since its last report) never counts, as if
  * nothing were reported. No args.
  *
@@ -110,8 +110,8 @@ const VALUES: Readonly<Record<ValueName, (from: Source) => SQL>> = {
 /**
  * The listed device's state row under `alias`. The key is device_id: at most
  * one row, and the left join keeps a device with none. `OFFSET 0` keeps it one
- * read: the planner neither repeats a column's expression where the statement
- * uses it twice nor computes one it does not use.
+ * read per device: the planner does not pull the subquery up and repeat the row
+ * lookup where the statement tests several of its columns.
  */
 function stateRead(alias: string): SQL {
   const columns = (Object.keys(COLUMNS) as Column[]).map((name) => sql`${COLUMNS[name]()} AS ${sql.raw(name)}`);

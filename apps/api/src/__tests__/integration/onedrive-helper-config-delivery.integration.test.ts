@@ -885,7 +885,7 @@ describe('heartbeat ingest: onedriveDeviceState', () => {
 
 // ============================================================================
 // Heartbeat ingest: every list, map and string of onedriveDeviceState is
-// bounded (services/onedriveStateBounds.ts). A field over its bound is stored
+// bounded (db/schema/onedriveStateBounds.ts). A field over its bound is stored
 // empty and the rest of the report is stored; a report at every bound is
 // stored whole, and the stored counts read it.
 // ============================================================================

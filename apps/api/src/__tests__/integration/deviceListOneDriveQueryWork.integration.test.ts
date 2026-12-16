@@ -166,6 +166,9 @@ function partner(f: TwoPartners): { auth: DeviceListAuth; context: DbAccessConte
   };
 }
 
+/** The stored JSON of a state row. */
+const JSON_COLUMNS = /kfm_folder_states|mounted_libraries|entitled_libraries|drift_entries|signed_in_upns/;
+
 const PAGE = /WITH list_/;
 const COUNT = /AS agent_count/;
 
@@ -174,8 +177,10 @@ async function listPlans(f: TwoPartners, request: Record<string, unknown>) {
   const query = listQuery({ pageSize: PAGE_SIZE, include: [{ name: 'onedrive' }], ...request }) as DeviceListQueryInput;
   return withDbAccessContext(context, async () => {
     const { value, plans } = await plansOf(() => runDeviceListQuery(auth, undefined, query), new RegExp(`${PAGE.source}|${COUNT.source}`));
-    const kinds = recorder.statements.filter((s) => PAGE.test(s.query) || COUNT.test(s.query)).map((s) => (COUNT.test(s.query) ? 'count' : 'page'));
-    expect(kinds).toEqual(['page', 'count']);
+    const sent = recorder.statements.filter((s) => PAGE.test(s.query) || COUNT.test(s.query));
+    expect(sent.map((s) => (COUNT.test(s.query) ? 'count' : 'page'))).toEqual(['page', 'count']);
+    // Neither statement names a stored folder map or list: only the counts stored beside them.
+    for (const statement of sent) expect(statement.query).not.toMatch(JSON_COLUMNS);
     return { result: value, page: plans[0]!, count: plans[1]! };
   });
 }
