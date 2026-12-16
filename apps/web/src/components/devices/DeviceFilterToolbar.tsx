@@ -1,4 +1,3 @@
-import { NO_VALUE_OPERATORS } from "./filterMigration";
 // DeviceFilterToolbar — the single, unified filter surface for the Devices
 // page, in the chip-centric model. EVERY structured filter is an editable chip
 // living in one server-resolved FilterConditionGroup; the only standing inline
@@ -22,6 +21,7 @@ import type { FilterCondition, FilterConditionGroup } from "@breeze/shared";
 import { type NamedRef } from "./FilterValueEditor";
 import { FilterSentenceBuilder } from "./FilterSentenceBuilder";
 import { FilterAddDropdown } from "./FilterAddDropdown";
+import { NO_VALUE_OPERATORS } from "./filterMigration";
 import { Chip, defaultConditionForField } from "./FilterChipBar";
 import { useSyncCustomFilterFields } from "./customFilterFieldsSync";
 import { useFilterFieldLookup, type FilterFieldLookup } from "./pageFilterFields";
