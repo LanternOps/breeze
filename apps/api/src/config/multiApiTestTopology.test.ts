@@ -81,8 +81,15 @@ describe('two-process API test topology (#13656 W5a0)', () => {
     expect(worker!.profiles ?? []).toEqual([]);
   });
 
-  it('gives both API processes the same environment', () => {
-    expect(project.services['api-2']!.environment).toEqual(project.services.api!.environment);
+  it('gives both API processes the same environment but for their slot', () => {
+    const { BREEZE_INSTANCE_SLOT: slot1, ...env1 } = project.services.api!.environment!;
+    const { BREEZE_INSTANCE_SLOT: slot2, ...env2 } = project.services['api-2']!.environment!;
+    expect([slot1, slot2]).toEqual(['api-1', 'api-2']);
+    expect(env2).toEqual(env1);
+    // On here before any release turns it on (plan, W3a1).
+    expect(env1.BREEZE_REMOTE_TICKET_V3).toBe('true');
+    // The worker owns no agent socket, so it has no slot to route to.
+    expect(project.services.worker!.environment).not.toHaveProperty('BREEZE_INSTANCE_SLOT');
   });
 
   it('cannot collide with, or be mistaken for, a shipped stack on the same host', () => {
@@ -124,6 +131,27 @@ describe('two-process API test topology (#13656 W5a0)', () => {
     expect(Object.keys(caddy.depends_on!).sort()).toEqual(['api', 'api-2']);
     // Never empty: Caddy would then start with no upstream and no error.
     expect(caddy.environment!.MULTI_API_UPSTREAMS).toBe('api:3001 api-2:3001');
+  });
+  it('gives every process the shared upload, screenshot and transcript directories (#14253)', () => {
+    const shared = '/var/lib/breeze-shared';
+    for (const name of ['api', 'api-2', 'worker']) {
+      const service = project.services[name]!;
+      expect(service.volumes, name).toContainEqual(expect.objectContaining({ source: 'api_shared', target: shared }));
+      expect(service.environment, name).toMatchObject({
+        SOFTWARE_UPLOAD_DIR: `${shared}/uploads`,
+        SOFTWARE_UPLOAD_DIR_SHARED: 'true',
+        SCREENSHOT_STORAGE_DIR: `${shared}/screenshots`,
+        CLAUDE_CONFIG_DIR: `${shared}/claude`,
+        AI_TRANSCRIPT_DIR_SHARED: 'true',
+      });
+    }
+  });
+
+  it('keeps shared storage out of the shipped compose files (#14253)', () => {
+    for (const file of ['docker-compose.yml', 'deploy/docker-compose.prod.yml']) {
+      const text = readFileSync(path.join(REPO_ROOT, file), 'utf8');
+      expect(text, file).not.toMatch(/api_shared|SOFTWARE_UPLOAD_DIR|AI_TRANSCRIPT_DIR_SHARED|SCREENSHOT_STORAGE_DIR/);
+    }
   });
 });
 
@@ -203,4 +231,5 @@ describe('docker/Caddyfile.multi-api.test against docker/Caddyfile.prod', () => 
     expect(pool).toContain('health_uri /ready');
     expect(test.filter((l) => /^reverse_proxy .*\bapi(-2)?:/.test(l))).toEqual([]);
   });
+
 });

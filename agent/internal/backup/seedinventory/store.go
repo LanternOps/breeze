@@ -33,7 +33,17 @@ type Progress struct {
 	SeedInventoryComplete bool   `json:"seedInventoryComplete,omitempty"`
 }
 
+// Coverage fills the inventory bitmap by physical run ordinal before admission.
+// The scan supplies live source paths, including the root itself for file roots.
+type Coverage func(done []byte, scan func(add func(string, int) error) error) error
+
 type Options struct {
+	Coverage  Coverage
+	JoinRoots []string
+
+	// StateRoot is borrowed from the layout lock holder. Dir remains the
+	// display name and exclusion path when this handle is supplied.
+	StateRoot                                 *os.Root
 	Dir, LayoutFingerprint, FilterFingerprint string
 	Roots, LiveRoots, StateDirs               []string
 	EnterWalk                                 func() func()
@@ -68,7 +78,7 @@ func (s *stream) Write(p []byte) (int, error) {
 	}
 	n, err := s.File.Write(p)
 	s.hash.Write(p[:n])
-	return n, extsort.WriteError(filepath.Dir(s.Name()), uint64(len(p)-n), err)
+	return n, extsort.WriteErrorWithFreeSpace(filepath.Dir(s.Name()), uint64(len(p)-n), err, func(string) (uint64, uint64, error) { return available(s.File) })
 }
 
 type store struct {
@@ -94,19 +104,44 @@ func Run(ctx context.Context, o Options, visit func(Record) error) (err error) {
 
 // RunDetailed retains the operator-facing space diagnostic for backup runs.
 func RunDetailed(ctx context.Context, o Options, visit func(Record) error) (err error) {
-	defer func() {
-		if isFull(err) && !errors.Is(err, ErrDiskFull) {
-			err = extsort.WriteError(o.Dir, 1, err)
-		}
-	}()
 	if o.LayoutFingerprint == "" || o.FilterFingerprint == "" || len(o.Roots) == 0 || visit == nil {
 		return errors.New("incomplete inventory options")
 	}
-	if err := securefs.CheckPrivateDir(o.Dir); err != nil {
+	var checked os.FileInfo
+	if o.StateRoot == nil {
+		checked, err = securefs.PrivateDirInfo(o.Dir)
+		if err != nil {
+			return err
+		}
+		o.StateRoot, err = os.OpenRoot(o.Dir)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = o.StateRoot.Close() }()
+	}
+	base, err := o.StateRoot.Open(".")
+	if err != nil {
 		return err
 	}
+	defer func() { _ = base.Close() }()
+	got, err := securefs.PrivateDirFileInfo(base)
+	if err != nil {
+		return err
+	}
+	if checked != nil && !os.SameFile(checked, got) {
+		return errors.New("inventory directory changed during open")
+	}
+	if o.free == nil {
+		o.free = func(string) (uint64, uint64, error) { return available(base) }
+	}
+	defer func() {
+		if isFull(err) && !errors.Is(err, ErrDiskFull) {
+			err = extsort.WriteErrorWithFreeSpace(o.Dir, 1, err, o.free)
+		}
+	}()
+	existing := make(map[string]bool)
 	for _, name := range StateFiles() {
-		fi, e := os.Lstat(filepath.Join(o.Dir, name))
+		fi, e := o.StateRoot.Lstat(name)
 		if errors.Is(e, os.ErrNotExist) {
 			continue
 		}
@@ -116,6 +151,7 @@ func RunDetailed(ctx context.Context, o Options, visit func(Record) error) (err 
 		if !fi.Mode().IsRegular() || reparse(fi) {
 			return errors.New("unsafe inventory state file")
 		}
+		existing[name] = true
 	}
 	if len(o.LiveRoots) == 0 {
 		o.LiveRoots = o.Roots
@@ -143,9 +179,7 @@ func RunDetailed(ctx context.Context, o Options, visit func(Record) error) (err 
 	if o.segmentSize == 0 {
 		o.segmentSize = 32768
 	}
-	if o.free == nil {
-		o.free = available
-	}
+
 	if o.readDir == nil {
 		o.readDir = (*os.File).ReadDir
 	}
@@ -160,7 +194,13 @@ func RunDetailed(ctx context.Context, o Options, visit func(Record) error) (err 
 	}
 	s := &store{Options: o, ctx: ctx}
 	for name, dst := range map[string]*stream{"segments": &s.data, "directories": &s.queue, "skipped": &s.skipped} {
-		f, e := os.OpenFile(filepath.Join(o.Dir, name), os.O_CREATE|os.O_RDWR, 0600)
+		var f *os.File
+		var e error
+		if existing[name] {
+			f, e = securefs.OpenRegularInRoot(o.StateRoot, name, true)
+		} else {
+			f, e = o.StateRoot.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+		}
 		if e != nil {
 			return e
 		}
@@ -170,6 +210,11 @@ func RunDetailed(ctx context.Context, o Options, visit func(Record) error) (err 
 			}
 		}()
 		*dst = stream{f, sha256.New(), s.checkSpace}
+	}
+	if existing["cursor.tmp"] {
+		if err := o.StateRoot.Remove("cursor.tmp"); err != nil {
+			return err
+		}
 	}
 	if err := s.restore(); err != nil {
 		return err
@@ -234,8 +279,8 @@ func (s *store) commit() error {
 	if err := s.checkSpace(len(body) + sha256.Size); err != nil {
 		return err
 	}
-	tmp := filepath.Join(s.Dir, "cursor.tmp")
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	const tmp = "cursor.tmp"
+	f, err := s.StateRoot.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
@@ -250,7 +295,7 @@ func (s *store) commit() error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if err = os.Rename(tmp, filepath.Join(s.Dir, "cursor")); err != nil {
+	if err = s.StateRoot.Rename(tmp, "cursor"); err != nil {
 		return err
 	}
 	s.report()

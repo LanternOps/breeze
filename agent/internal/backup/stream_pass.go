@@ -14,6 +14,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
+	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
 )
 
 // streamPass borrows the walk's workspace and the open journal. Only the
@@ -332,6 +333,13 @@ func (w *joinWalk) resume(ctx context.Context, p streamPass, s *decisionSpool) (
 	})
 }
 
+func joinSortBudget(budget int) int {
+	if budget <= 0 {
+		budget = extsort.DefaultBudget
+	}
+	return max(1, budget/4)
+}
+
 func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (_ *decisionSpool, err error) {
 	if ctx.Err() != nil {
 		return nil, errBackupStopped
@@ -339,10 +347,7 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 	if p.hash == nil {
 		p.hash = foldedPathHash
 	}
-	if p.budget <= 0 {
-		p.budget = extsort.DefaultBudget
-	}
-	p.budget = max(1, p.budget/4)
+	p.budget = joinSortBudget(p.budget)
 	s := &decisionSpool{sorted: p.dir.New(p.budget, walkLess), prefix: path.Join(snapshotRootDir, p.id)}
 	s.planner, _ = unwrapProvider(p.provider).(providers.UploadPlanner)
 	defer func() {
@@ -424,7 +429,8 @@ func WithResultConsumer(ctx context.Context, consume func(*BackupJob, error, Res
 
 // streamRun owns resources through command serialization.
 type streamRun struct {
-	source       func(*walkSink) error // synthetic walk for the whole-run memory gate
+	seedVisit    func(seedinventory.Record) error // test observer for pending inventory records
+	source       func(*walkSink) error            // synthetic walk for the whole-run memory gate
 	budget       int
 	consume      func(*BackupJob, error, ResultFileIndex)
 	workspace    *fileSpool
@@ -493,6 +499,7 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager) error {
 	}
 	// A fresh dispatch has no prior walk count. Use at least one row per
 	// configured root, then recheck with the exact walk before joining.
+	r.workspace.seedCoverage = m.config.Seed != nil && m.config.Seed.Block != nil
 	return r.workspace.checkProjection(uint64(len(m.config.Paths)), count, size)
 }
 

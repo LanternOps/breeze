@@ -97,14 +97,22 @@ const KNOWN_STATUSES = new Set([
   'online', 'offline', 'maintenance', 'decommissioned', 'quarantined', 'updating', 'pending', 'unknown',
 ]);
 
-export function hostnameCell(env: CellEnv, row: DeviceRow): ReactNode {
+export function hostnameCell(_env: CellEnv, row: DeviceRow): ReactNode {
+  return deviceNameCell(row);
+}
+
+/**
+ * The device column's cell. `hash` opens a tab of the device's page (the
+ * OneDrive page's list opens `#onedrive`).
+ */
+export function deviceNameCell(row: DeviceRow, hash?: string): ReactNode {
   const hasDisplayName = !!row.displayName && row.displayName !== row.hostname;
   const primary = row.displayName || row.hostname;
   return (
     <div className="min-w-0">
       <span className="block truncate font-medium" title={primary}>
         {/* Network and manual rows have no device page (the network one is /devices/network/:id). */}
-        {isAgent(row) ? <EntityLink kind="device" id={row.id} name={primary} tabIndex={-1} /> : primary}
+        {isAgent(row) ? <EntityLink kind="device" id={row.id} name={primary} hash={hash} tabIndex={-1} /> : primary}
       </span>
       {hasDisplayName && (
         <span className="block truncate text-xs text-muted-foreground" title={row.hostname}>

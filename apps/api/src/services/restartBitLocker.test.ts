@@ -4,8 +4,7 @@ const { resolvePolicyMock, withDbTransactionMock, writeAuditMock, minVersion } =
   resolvePolicyMock: vi.fn(),
   withDbTransactionMock: vi.fn(),
   writeAuditMock: vi.fn(),
-  // The agent side has no release yet, so the shared minimum is null. Tests
-  // that need a supported agent set one here; the constant itself stays null.
+  // Stands in for the shipped minimum, so these tests do not move with it.
   minVersion: { value: null as string | null },
 }));
 
@@ -51,9 +50,11 @@ describe('decideRestartBitLocker (#13202)', () => {
     minVersion.value = '0.140.0';
   });
 
-  it('the shipped minimum is still null (no agent release carries the suspend yet)', async () => {
+  it('the shipped minimum is 0.133.0, the first agent release with the suspend (#13259)', async () => {
     const actual = await vi.importActual<typeof import('@breeze/shared')>('@breeze/shared');
-    expect(actual.BITLOCKER_SUSPEND_MIN_AGENT_VERSION).toBeNull();
+    expect(actual.BITLOCKER_SUSPEND_MIN_AGENT_VERSION).toBe('0.133.0');
+    expect(actual.agentSupportsBitLockerSuspend('0.132.1')).toBe(false);
+    expect(actual.agentSupportsBitLockerSuspend('0.133.0')).toBe(true);
     // The mock above stands in for it.
     expect(BITLOCKER_SUSPEND_MIN_AGENT_VERSION).toBe('0.140.0');
   });

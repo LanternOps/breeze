@@ -28,10 +28,6 @@ export type OneDriveDeviceState = {
   lastReportedAt: string;
 };
 
-export type OneDriveFleetRow = OneDriveDeviceState & { hostname: string };
-
-export type OneDriveFleetStats = { total: number; signedIn: number; kfmProtected: number; withDrift: number };
-
 function orgQuery(orgId?: string): string {
   return orgId ? `?orgId=${encodeURIComponent(orgId)}` : '';
 }
@@ -72,16 +68,4 @@ export async function fetchDeviceOneDriveState(deviceId: string): Promise<OneDri
   if (!res.ok) throw new Error(await extractError(res));
   const data = (await res.json()) as { state?: OneDriveDeviceState | null };
   return data.state ?? null;
-}
-
-export async function fetchOneDriveFleetState(
-  orgId?: string,
-): Promise<{ devices: OneDriveFleetRow[]; stats: OneDriveFleetStats }> {
-  const res = await fetchWithAuth(`/onedrive/state${orgQuery(orgId)}`);
-  if (!res.ok) throw new Error(await extractError(res));
-  const data = (await res.json()) as { devices?: OneDriveFleetRow[]; stats?: OneDriveFleetStats };
-  return {
-    devices: data.devices ?? [],
-    stats: data.stats ?? { total: 0, signedIn: 0, kfmProtected: 0, withDrift: 0 },
-  };
 }

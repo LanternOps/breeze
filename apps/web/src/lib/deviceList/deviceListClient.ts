@@ -3,7 +3,8 @@
  * `POST /devices/query` body and maps the response (or failure) back for the list.
  */
 import { isDeviceListSortKey } from '@breeze/shared';
-import type { DeviceListClass, FilterConditionGroup } from '@breeze/shared';
+import type { DeviceListClass, DeviceListCountsRequest, FilterConditionGroup } from '@breeze/shared';
+import { throwIfNotOk } from '@/lib/httpError';
 import type { ListLoadError, ListQueryState, ListSource, Page } from '@/components/shared/list/types';
 import { i18n } from '@/lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
@@ -194,6 +195,33 @@ export async function loadDevicePage(query: DeviceListQuery, signal: AbortSignal
   };
   if (body.classCounts) page.classCounts = body.classCounts;
   return page;
+}
+
+/**
+ * `POST /devices/query/counts`: each count over the list's matching set for
+ * `request.query`, by key. Throws an `HttpError` for a refused answer (a 403
+ * stays a 403) and an Error for an answer without every count.
+ */
+export async function loadDeviceListCounts(
+  request: DeviceListCountsRequest,
+  signal: AbortSignal,
+): Promise<Record<string, number>> {
+  const res = await fetchWithAuth('/devices/query/counts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+    signal,
+    skipOrgIdInjection: true, // the org scope is in the body
+  });
+  throwIfNotOk(res);
+  const counts = ((await readJson(res)) as { counts?: Record<string, unknown> } | null)?.counts;
+  const out: Record<string, number> = {};
+  for (const { key } of request.counts) {
+    const value = counts?.[key];
+    if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`The device counts answer has no count for ${key}`);
+    out[key] = value;
+  }
+  return out;
 }
 
 export function createDeviceListSource(

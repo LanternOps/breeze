@@ -1195,7 +1195,9 @@ tunnelRoutes.delete(
     runAfterDbContextCommit('tunnels.close.releaseRelayState', () => releaseTunnelRelayState(id));
 
     // Spec §4: Close cancels this tunnel's in-flight proxied requests so no
-    // device response lands after the user saw "disconnected".
+    // device response lands after the user saw "disconnected": here at once,
+    // and, best effort, on the other API processes once this close commits
+    // (#13656 W2d; the status re-read in tunnelHttpCore.ts still gates sends).
     cancelPendingAgentCommandsByPrefix(tunnelHttpCommandPrefix(id), TUNNEL_CLOSED_ERROR);
 
     // Revoke any viewer JWTs minted for this tunnel. The service logs if Redis
@@ -1265,6 +1267,7 @@ tunnelRoutes.post(
       sessionType: 'tunnel',
       userId: auth.user.id,
       mfaSatisfied: true,
+      agentId: liveAuthority.context.agentId,
       // Task 16: bind to issuer's trusted IP + UA.
       ip: getTrustedClientIp(c),
       userAgent: c.req.header('user-agent') ?? '',
@@ -1343,6 +1346,7 @@ tunnelRoutes.post(
       sessionType: 'tunnel-http',
       userId: auth.user.id,
       mfaSatisfied: true,
+      agentId: liveAuthority.context.agentId,
       ip: getTrustedClientIp(c),
       userAgent: c.req.header('user-agent') ?? '',
       ttlMs: HTTP_TICKET_TTL_MS,
@@ -1542,6 +1546,7 @@ vncExchangeRoutes.post(
       sessionType: 'tunnel',
       userId: record.userId,
       mfaSatisfied: true,
+      agentId: liveAuthority.context.agentId,
       // Task 16: bind to the exchanging viewer's IP + UA — they will
       // open the WS within seconds from the same browser.
       ip: getTrustedClientIp(c),
@@ -1913,6 +1918,7 @@ vncViewerRoutes.post('/downgrade-to-vnc', async (c) => {
     sessionType: 'tunnel',
     userId: bound.userId,
     mfaSatisfied: true,
+    agentId: bound.agentId,
     // Task 16: bind to the requester's IP + UA.
     ip: getTrustedClientIp(c),
     userAgent: c.req.header('user-agent') ?? '',

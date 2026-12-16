@@ -251,6 +251,7 @@ complianceRoutes.get(
           bitlocker: devicesData.filter((device) => device.encryptionMethod === 'bitlocker').length,
           filevault: devicesData.filter((device) => device.encryptionMethod === 'filevault').length,
           luks: devicesData.filter((device) => device.encryptionMethod === 'luks').length,
+          zfs: devicesData.filter((device) => device.encryptionMethod === 'zfs').length,
           none: devicesData.filter((device) => device.encryptionMethod === 'none').length,
           unknown: devicesData.filter((device) => device.encryptionMethod === 'unknown').length
         }

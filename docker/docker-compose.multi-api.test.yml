@@ -26,36 +26,58 @@
 
 name: breeze-multi-api
 
+# What both API processes add to the shipped `api` service. Their slot, the one
+# thing that tells them apart, is set per service (#13656 W3a1).
+x-api-process: &api-process
+  BREEZE_ROLE: api
+  DB_POOL_MAX: ${MULTI_API_DB_POOL_MAX:-15}
+  BINARY_SOURCE: disabled
+  # Off in every release so far; on here and in the perf lab first.
+  BREEZE_REMOTE_TICKET_V3: "true"
+  # Per-host shared storage (#14253): opt-in, set only in this overlay.
+  SOFTWARE_UPLOAD_DIR: /var/lib/breeze-shared/uploads
+  SOFTWARE_UPLOAD_DIR_SHARED: "true"
+  SCREENSHOT_STORAGE_DIR: /var/lib/breeze-shared/screenshots
+  CLAUDE_CONFIG_DIR: /var/lib/breeze-shared/claude
+  AI_TRANSCRIPT_DIR_SHARED: "true"
+
 services:
   # The suites run no agent binaries; see docker-compose.override.yml.ci.
   binaries-init:
     container_name: breeze-multi-api-binaries-init
     image: alpine:3.24
     pull_policy: missing
-    entrypoint: ["sh", "-c", "mkdir -p /target/agent /target/viewer /target/helper && echo '0.0.0-dev' > /target/VERSION"]
+    # Also hands the shared volume to the API image's user (uid 1001).
+    entrypoint: ["sh", "-c", "mkdir -p /target/agent /target/viewer /target/helper && echo '0.0.0-dev' > /target/VERSION && chown 1001:1001 /shared"]
+    volumes:
+      - api_shared:/shared
 
   # Slot 1. Keeps the service name `api`: web, portal and the proxy address it.
-  # BREEZE_INSTANCE_SLOT joins this block when W3a1 adds it.
   api:
     container_name: breeze-multi-api-1
     restart: "no" # the suite kills a process and must see it stay down
-    environment: &api-process
-      BREEZE_ROLE: api
-      DB_POOL_MAX: ${MULTI_API_DB_POOL_MAX:-15}
-      BINARY_SOURCE: disabled
+    environment:
+      <<: *api-process
+      BREEZE_INSTANCE_SLOT: api-1
+    volumes:
+      - api_shared:/var/lib/breeze-shared
     ports:
       - "${MULTI_API_BIND_ADDR:-127.0.0.1}:${MULTI_API_1_PORT:-13001}:3001"
 
   # Slot 2. `api_data` (/data) is already shared, being one named volume;
-  # per-container /tmp paths (screenshots, chunked uploads) stay private to each
-  # process until W4c gives them a shared directory.
+  # screenshots, chunked uploads and AI transcripts are shared through
+  # `api_shared` (#14253).
   api-2:
     extends:
       file: docker-compose.yml
       service: api
     container_name: breeze-multi-api-2
     restart: "no"
-    environment: *api-process
+    environment:
+      <<: *api-process
+      BREEZE_INSTANCE_SLOT: api-2
+    volumes:
+      - api_shared:/var/lib/breeze-shared
     ports:
       - "${MULTI_API_BIND_ADDR:-127.0.0.1}:${MULTI_API_2_PORT:-13002}:3001"
     depends_on:
@@ -67,6 +89,15 @@ services:
   worker:
     container_name: breeze-multi-api-worker
     profiles: !reset []
+    # Global jobs delete files the API processes wrote (screenshot expiry).
+    environment:
+      SOFTWARE_UPLOAD_DIR: /var/lib/breeze-shared/uploads
+      SOFTWARE_UPLOAD_DIR_SHARED: "true"
+      SCREENSHOT_STORAGE_DIR: /var/lib/breeze-shared/screenshots
+      CLAUDE_CONFIG_DIR: /var/lib/breeze-shared/claude
+      AI_TRANSCRIPT_DIR_SHARED: "true"
+    volumes:
+      - api_shared:/var/lib/breeze-shared
     depends_on:
       # The API migrates and seeds the database.
       api:
@@ -109,6 +140,9 @@ services:
     profiles: [console]
   coturn:
     container_name: breeze-multi-api-coturn
+
+volumes:
+  api_shared:
 
 networks:
   breeze:

@@ -44,6 +44,8 @@ import { releaseDesktopStartInFlight } from '../services/desktopStartInFlight';
 import { webrtcOfferSchema } from './remote/schemas';
 import { resolveDesktopIcePlan } from './remote/desktopRelayPolicy';
 import { sendCommandToAgent, sendDesktopIceCandidateToAgent, isAgentConnected } from './agentWs';
+import { holdsTicketSocket } from './remoteTicketSocket';
+import { recordTicketRefusal, type RemoteTicketOwner } from '../services/remoteTicketOwner';
 import {
   agentIceCandidatesForViewer,
   submitViewerIceCandidate,
@@ -400,7 +402,7 @@ async function validateDesktopAccess(
   sessionId: string,
   ticket: string | undefined,
   caller: { ip: string; userAgent: string }
-): Promise<{ valid: boolean; error?: string; session?: typeof remoteSessions.$inferSelect; device?: typeof devices.$inferSelect; userId?: string }> {
+): Promise<{ valid: boolean; error?: string; session?: typeof remoteSessions.$inferSelect; device?: typeof devices.$inferSelect; userId?: string; owner?: RemoteTicketOwner }> {
   if (!ticket) {
     return { valid: false, error: 'Missing connection ticket' };
   }
@@ -477,7 +479,7 @@ async function validateDesktopAccess(
       return { valid: false, error: policyCheck.reason ?? 'Remote desktop disabled by policy' };
     }
 
-    return { valid: true, session, device, userId: user.id };
+    return { valid: true, session, device, userId: user.id, owner: ticketRecord.version === 3 ? ticketRecord.owner : undefined };
   });
 }
 
@@ -719,6 +721,7 @@ async function validateDesktopUpgradeContext(
   return {
     valid: true,
     userId: authorization.userId,
+    owner: authorization.owner,
     session: {
       id: authorization.sessionId,
       type: 'desktop',
@@ -794,10 +797,24 @@ function createDesktopWsHandlers(
           return;
         }
 
-        const { session, device, userId } = validationResult;
+        const { session, device, userId, owner } = validationResult;
         if (!session || !device || !userId) {
           await releaseOpeningReservation();
           ws.close(4001, 'Invalid session data');
+          return;
+        }
+
+        // The agent may have reconnected since the ticket was redeemed. Answered
+        // like any refused ticket: the viewer mints another (#13656 W3a1).
+        if (owner && !holdsTicketSocket(owner, device.agentId)) {
+          recordTicketRefusal('generation_mismatch');
+          await releaseOpeningReservation();
+          ws.send(JSON.stringify({
+            type: 'error',
+            code: 'AUTH_FAILED',
+            message: 'Invalid or expired connection ticket'
+          }));
+          ws.close(4001, 'Authentication failed');
           return;
         }
 
@@ -1944,6 +1961,7 @@ export function createDesktopWsRoutes(
           sessionId: access.session.id,
           sessionType: 'desktop' as const,
           userId: access.user.id,
+          agentId: access.device.agentId,
           ip: getTrustedClientIp(c),
           userAgent: c.req.header('user-agent') ?? '',
         };

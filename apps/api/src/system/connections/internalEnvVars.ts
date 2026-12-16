@@ -63,6 +63,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   AI_TRANSCRIPT_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   AI_TRANSCRIPT_RETENTION_ENFORCE: 'retention enforcement switch',
   AI_TRANSCRIPT_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
+  AI_TRANSCRIPT_DIR_SHARED: 'multi-process test topology: transcript directory is mounted by every API process',
   AI_TRANSCRIPT_SWEEPER_CRON: 'job schedule override',
   AI_TRANSCRIPT_SWEEPER_ENABLED: 'job toggle',
   AI_TRANSCRIPT_SWEEPER_GRACE_HOURS: 'transcript sweep grace window',
@@ -703,6 +704,8 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   SNMP_METRICS_RETENTION_DAYS: 'data retention window',
   SNMP_METRICS_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
   // SOFTWARE_*
+  SOFTWARE_UPLOAD_DIR: 'filesystem path',
+  SOFTWARE_UPLOAD_DIR_SHARED: 'multi-process test topology: upload directory is mounted by every API process',
   SOFTWARE_INSTALL_REMEDIATION_MAX_ATTEMPTS: 'remediation retry limit',
   SOFTWARE_INSTALL_REMEDIATION_MAX_PER_PASS: 'worker throughput knob',
   SOFTWARE_INVENTORY_OBSERVATION_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
@@ -779,4 +782,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // WS_*
   WS_TICKETS_REQUIRE_REDIS: 'remote access strictness flag',
   WS_TICKET_BIND_IP: 'remote access ticket binding flag',
+  // Several API processes (#13656 W3a1); documented when that topology ships
+  BREEZE_INSTANCE_SLOT: 'stable name of one API process among several (unset with one)',
+  BREEZE_REMOTE_TICKET_V3: 'rollout switch: bind viewer tickets to the API process that owns the agent socket',
 };

@@ -28,6 +28,12 @@ vi.mock('bullmq', () => ({
     add = h.queueAdd;
     getJob = h.queueGetJob;
     close = vi.fn().mockResolvedValue(undefined);
+    // The pending record (#14248): accepts every write, holds nothing. The real
+    // one is covered by deviceGroupReevaluationMerge.integration.test.ts.
+    client = Promise.resolve({
+      multi: () => ({ hset: () => ({ pexpire: () => ({ exec: async () => [[null, 1], [null, 1]] }) }) }),
+      eval: async () => [],
+    });
   },
   Worker: class {
     on = vi.fn();

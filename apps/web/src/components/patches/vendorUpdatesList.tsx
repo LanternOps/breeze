@@ -17,6 +17,7 @@ import {
   type FilterFieldDefinition,
   type FilterOperator,
   type OemDisplayState,
+  type OemLane,
 } from '@breeze/shared';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { cn } from '@/lib/utils';
@@ -154,18 +155,63 @@ export function vendorUpdatesFilterFields(t: T): FilterFieldDefinition[] {
 }
 
 /**
- * Whether the fleet route's state counts describe what the list shows: they
- * count every agent device of the scope per state, so they fit a list narrowed
- * by its state quick filters alone, and no other filter, group or search.
+ * Which state counts of the fleet route describe what the list shows, if any.
+ * `apply` is false when none do: the chips then show no number. `lane` is the
+ * one lane the counts are asked for (`GET /oem-updates/fleet?lane=`), or null
+ * for every lane's.
  */
-export function countsDescribeList(hash: string): boolean {
+export interface FleetCountsView {
+  apply: boolean;
+  lane: OemLane | null;
+}
+
+const HIDDEN: FleetCountsView = { apply: false, lane: null };
+const isLane = (value: unknown): value is OemLane => (OEM_LANES as readonly unknown[]).includes(value);
+
+/** The lanes one `oemUpdate.lane` condition keeps, or null when it is not a choice of known lanes. */
+function lanesOf(condition: FilterCondition): OemLane[] | null {
+  const values = condition.operator === 'equals'
+    ? [condition.value]
+    : condition.operator === 'in' && Array.isArray(condition.value) ? condition.value : null;
+  if (!values || values.length === 0 || !values.every(isLane)) return null;
+  return [...new Set(values)];
+}
+
+/**
+ * The route counts every agent device of the scope per state, in one lane or in
+ * all, so its counts fit a list narrowed by its state chips (`equals`) and by a
+ * choice of vendors, and no other filter, group or search. Filtered to exactly
+ * one vendor, the counts are that vendor's, so a chip's number is the list's
+ * total once the chip is applied too; with more than one vendor chosen, they are
+ * every vendor's (owner ruling, #13852).
+ */
+export function fleetCountsView(hash: string): FleetCountsView {
   const opts = { hashPrefix: VENDOR_UPDATES_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS };
   const { filter, groupIds, search } = parseListHash(hash, opts);
-  if (search.trim() !== '' || groupIds.length > 0) return false;
-  if (listClassFromHash(hash, VENDOR_UPDATES_LIST_HASH_PREFIX) !== 'agent') return false;
-  return (filter?.conditions ?? []).every(
-    (condition) => !('conditions' in condition) && condition.field === 'oemUpdate.state' && condition.operator === 'equals',
-  );
+  if (search.trim() !== '' || groupIds.length > 0) return HIDDEN;
+  if (listClassFromHash(hash, VENDOR_UPDATES_LIST_HASH_PREFIX) !== 'agent') return HIDDEN;
+  const conditions = filter?.conditions ?? [];
+  let hasState = false;
+  const laneChoices: OemLane[][] = [];
+  for (const condition of conditions) {
+    if ('conditions' in condition) return HIDDEN;
+    if (condition.field === 'oemUpdate.state' && condition.operator === 'equals') {
+      hasState = true;
+      continue;
+    }
+    const lanes = condition.field === 'oemUpdate.lane' ? lanesOf(condition) : null;
+    if (!lanes) return HIDDEN;
+    laneChoices.push(lanes);
+  }
+  if (laneChoices.length === 0) return { apply: true, lane: null };
+  const any = filter?.operator === 'OR' && conditions.length > 1;
+  // A state or a lane: neither one lane's counts nor every lane's describe the list.
+  if (any && hasState) return HIDDEN;
+  const lanes = any
+    ? [...new Set(laneChoices.flat())]
+    : laneChoices.reduce((kept, choice) => kept.filter((lane) => choice.includes(lane)));
+  if (lanes.length === 0) return HIDDEN;
+  return { apply: true, lane: lanes.length === 1 ? lanes[0] : null };
 }
 
 /**

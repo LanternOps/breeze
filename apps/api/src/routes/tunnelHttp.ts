@@ -426,6 +426,10 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
       ip: getTrustedClientIp(c),
       userAgent: c.req.header('user-agent') ?? '',
     });
+    if (!consumed.ok && consumed.reason === 'owner_unavailable') {
+      recordTunnelHttpOutcome('path', 'owner_unavailable');
+      return c.text('Service unavailable', 503);
+    }
     if (
       !consumed.ok ||
       consumed.sessionId !== tunnelId ||
