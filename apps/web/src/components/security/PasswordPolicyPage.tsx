@@ -295,6 +295,7 @@ export default function PasswordPolicyPage() {
         quickFilters={quickFilters}
         pageActions={pageActions}
         refreshKey={listKey}
+        onDevicesChanged={reload}
         onAccessDenied={setListDenied}
         onRowsLoaded={onRowsLoaded}
         emptyText={t("securityPasswordPolicyPage.noDevicesFound")}

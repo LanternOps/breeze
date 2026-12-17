@@ -41,6 +41,9 @@ describe('RecoveryBootstrapTab', () => {
         return makeJsonResponse({
           data: [
             {
+              id: 'seed', label: 'Earlier', coverageKind: 'seed_checkpoint',
+            },
+            {
               id: 'snapshot-1',
               label: 'Nightly Snapshot',
               timestamp: '2026-03-28T10:00:00Z',
@@ -265,6 +268,10 @@ describe('RecoveryBootstrapTab', () => {
 
     await screen.findByText('Manual recovery environment');
     await screen.findByText('Nightly Snapshot');
+    const partial = screen.getByRole('option', { name: /Earlier/ });
+    expect(partial).toBeDisabled();
+    expect(partial).toHaveTextContent('Incomplete backup');
+    expect(partial.closest('select')).toHaveValue('snapshot-1');
     expect(screen.queryByText(/media builder/i)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /Create token/i }));

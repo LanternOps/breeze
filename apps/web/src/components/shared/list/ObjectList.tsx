@@ -55,6 +55,11 @@ export interface ObjectListProps<Row, Q = unknown> {
   getRowLabel?(row: Row): string;
   getRowFacts?(row: Row): RowFacts;
   isSelectable?(row: Row): true | { reason: string };
+  /**
+   * False for a list whose rows take no bulk action: no row checkboxes, no
+   * "select all matching" and no bulk bar. Row actions stay.
+   */
+  rowSelection?: boolean;
   /** Shown in the bulk bar when it has no action to offer the viewer (say why, instead of a bare count). */
   bulkEmptyHint?: string;
   /** Row and bulk surfaces. */
@@ -135,6 +140,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     getRowId,
     getRowFacts,
     isSelectable,
+    rowSelection = true,
     bulkEmptyHint,
     actions = [],
     toolbar,
@@ -411,6 +417,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     onTogglePage: () => selection.togglePage(pageRows),
     rowLabel,
   };
+  // What the table and cards draw checkboxes from; none when the list takes no selection.
+  const drawnSelection = rowSelection ? listSelection : undefined;
 
   // A row with no visible action gets null, so a phone card draws no empty action bar.
   const renderRowActions = hasRowActions
@@ -430,6 +438,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
   const selectableOnPage = pageRows.filter((row) => selection.selectableReason(row) === null).length;
   const offerMatching =
+    rowSelection &&
     source.kind === 'server' &&
     data.query !== null &&
     selection.selection.mode === 'ids' &&
@@ -493,7 +502,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         </p>
       )}
 
-      {selection.selectedCount > 0 && !forbidden && (
+      {rowSelection && selection.selectedCount > 0 && !forbidden && (
         <BulkBar
           selectedLabel={selectedLabel}
           actions={selection.selection.mode === 'matching' ? matchingActions : bulkActions}
@@ -527,7 +536,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           onSort={setSort}
           total={data.total}
           offset={(hash.page - 1) * pageSize}
-          selection={listSelection}
+          selection={drawnSelection}
           renderRowActions={renderRowActions}
           busy={dimmed}
           tbodyRef={roving.tbodyRef}
@@ -540,7 +549,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
               getRowId={getRowId}
               sort={sort}
               onSortChange={setCardSort}
-              selection={listSelection}
+              selection={drawnSelection}
               renderRowActions={renderRowActions}
               testId={`${testId}-cards`}
             />

@@ -89,7 +89,15 @@ export default function QuarantinedDevices() {
   );
 }
 
-/** The shared device list: quarantined devices only, with when and why, and Approve and Deny on each row. */
+/**
+ * The shared device list: quarantined devices only, with when and why, and
+ * Approve and Deny on each row. Rows are not selectable (#13852): Approve and
+ * Deny are per row only, and no Devices-list bulk action is valid for a
+ * quarantined device (its commands are not delivered until it is approved,
+ * Enable maintenance refuses it, Disable maintenance, Restore and Permanent
+ * delete have nothing to act on, and Remove would be Deny by another name).
+ * "Export all matching" stays.
+ */
 function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; onChanged: () => void }) {
   const { t } = useTranslation('admin');
   const { approve, requestDeny, denyDialog } = useQuarantineActions(onChanged);
@@ -195,6 +203,7 @@ function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; 
         extraColumns={extraColumns}
         defaultColumns={QUARANTINED_DEFAULT_COLUMNS}
         handlers={{}}
+        rowSelection={false}
         pageActions={pageActions}
         messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
         refreshKey={refreshKey}

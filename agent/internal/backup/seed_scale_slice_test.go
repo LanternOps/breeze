@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/backup/storagesession"
@@ -38,8 +37,8 @@ type seedScaleSlice struct {
 type scaleStore struct {
 	seedScaleTransport
 	resolves, uploads atomic.Int64
-	lastUpload        atomic.Pointer[time.Time]
-	published         time.Time
+	lastUpload        atomic.Pointer[seedScaleStamp]
+	published         seedScaleStamp
 	workspace         string
 	publishWorkspace  int64
 	part              int
@@ -94,13 +93,13 @@ func (s *scaleStore) RoundTrip(r *http.Request) (*http.Response, error) {
 			io.Closer
 		}{io.TeeReader(r.Body, f), r.Body}
 		res, err := s.seedScaleTransport.RoundTrip(r)
-		s.published = time.Now()
+		s.published = seedScaleNow()
 		return res, errors.Join(err, f.Close())
 	}
 	res, err := s.seedScaleTransport.RoundTrip(r)
 	if err == nil && r.Method == http.MethodPut {
 		s.uploads.Add(1)
-		now := time.Now()
+		now := seedScaleNow()
 		s.lastUpload.Store(&now)
 	}
 	return res, err
@@ -258,7 +257,7 @@ func measureSeedSlice(t *testing.T, count int) seedScaleResult {
 	s.Uploads = int(store.uploads.Load())
 	s.ResolveCalls = int(store.resolves.Load())
 	if last := store.lastUpload.Load(); last != nil {
-		s.PublishSeconds = store.published.Sub(*last).Seconds()
+		s.PublishSeconds = seedScaleSeconds(*last, store.published)
 	}
 	if s.Uploads != quota || s.ResolveCalls == 0 || s.PublishSeconds <= 0 || s.ManifestBytes == 0 || s.HeapBytes == 0 || s.PeakRSSBytes == 0 || count >= 20000 && s.PeakWorkspaceBytes == 0 {
 		t.Fatalf("want %d uploads and complete measurements: %+v", quota, s)

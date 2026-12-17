@@ -184,6 +184,36 @@ describe('SLADashboard breach event device cell', () => {
     expect(await screen.findByRole('link', { name: text })).toHaveAttribute('href', '/devices/abcdef1234567890');
   });
 
+  it.each([
+    ['rpo_breach', 'RPO Breach'],
+    ['rto_breach', 'RTO Breach'],
+    ['missed_backup', 'Missed Backup'],
+  ])('labels a worker %s event', async (eventType, label) => {
+    serve({ eventType });
+    render(<SLADashboard />);
+    expect(await screen.findByText(label)).toHaveAttribute('data-testid', `sla-event-${eventType}`);
+  });
+
+  it('keeps a held RPO breach active while seeding', async () => {
+    serve({ eventType: 'rpo_breach', notificationHeld: true });
+    render(<SLADashboard />);
+    const badge = await screen.findByTestId('sla-seeding');
+    expect(badge).toHaveTextContent('Seeding (recovery point target not met)');
+    expect(screen.getByTestId('sla-notification-held')).toHaveTextContent('Notification on hold');
+    expect(badge.closest('tr')).toHaveTextContent('Active');
+  });
+
+  it.each([
+    { notificationHeld: false, resolvedAt: null },
+    { notificationHeld: true, resolvedAt: '2026-04-02T00:00:00Z' },
+  ])('does not infer seeding for a released or resolved RPO breach %j', async (event) => {
+    serve({ eventType: 'rpo_breach', ...event });
+    render(<SLADashboard />);
+    expect(await screen.findByText('RPO Breach')).toBeInTheDocument();
+    expect(screen.queryByTestId('sla-seeding')).toBeNull();
+    expect(screen.queryByTestId('sla-notification-held')).toBeNull();
+  });
+
   it('keeps the placeholder as plain text when the event has no device', async () => {
     serve({ deviceId: null, deviceName: null });
     render(<SLADashboard />);

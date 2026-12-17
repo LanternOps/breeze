@@ -67,11 +67,15 @@ export default function AntivirusPage() {
   );
   const [listDenied, setListDenied] = useListAccessDenied();
   const [listKey, setListKey] = useState(0);
-  const refresh = useCallback(() => {
+  // The tiles and provider counts; after a bulk action the list reads again on its own.
+  const reloadCounts = useCallback(() => {
     reloadTiles();
     reloadProviders();
-    setListKey((key) => key + 1);
   }, [reloadTiles, reloadProviders]);
+  const refresh = useCallback(() => {
+    reloadCounts();
+    setListKey((key) => key + 1);
+  }, [reloadCounts]);
 
   const columns = useMemo(() => antivirusColumns(t), [t]);
   const filterFields = useMemo(() => antivirusFilterFields(t), [t]);
@@ -199,6 +203,7 @@ export default function AntivirusPage() {
             filterFields={filterFields}
             quickFilters={quickFilters}
             refreshKey={listKey}
+            onDevicesChanged={reloadCounts}
             onAccessDenied={setListDenied}
             emptyText={t("securityAntivirusPage.noDevicesFound")}
             testId={LIST_TEST_ID}

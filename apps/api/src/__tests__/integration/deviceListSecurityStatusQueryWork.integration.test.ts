@@ -479,31 +479,40 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
 
   /**
    * `seedLarge`'s six devices; the first one's three JSON columns then hold
-   * `STORED` entries each of random text, near the ingest limit of a column.
+   * `STORED` entries each of deterministic padding, near the ingest limit of a column.
    * `listed` of them are in the list the projection walks and the rest under a key
    * it does not read, so the stored size is the same whatever `listed` is.
-   * `listed` null leaves the columns empty.
+   * `listed` null tests empty columns, then sets one small inline password check.
    */
   const STORED = 100;
-  async function seedStored(listed: number | null) {
-    const f = await seedLarge(2);
+  async function storeReport(f: TwoPartners, listed: number | null) {
     const admin = getTestDb();
-    // `n * 0` ties the text to its entry, so each entry's is its own and the column does not compress.
-    const list = (from: number, to: number, entry: ReturnType<typeof sql>) =>
-      sql`(SELECT coalesce(jsonb_agg(${entry} || jsonb_build_object('note', (SELECT string_agg(gen_random_uuid()::text, '') FROM generate_series(1, 14 + n * 0))) ORDER BY n), '[]'::jsonb)
+    // Same 504 bytes per entry in both reports, varied enough to keep the columns out of line.
+    const list = (key: string, from: number, to: number, entry: ReturnType<typeof sql>) =>
+      sql`(SELECT coalesce(jsonb_agg(${entry} || jsonb_build_object('note', (
+               SELECT string_agg(md5(${key}::text || ':' || n || ':' || part)::uuid::text, '' ORDER BY part)
+                 FROM generate_series(1, 14) part
+             )) ORDER BY n), '[]'::jsonb)
              FROM generate_series(${from}::int, ${to}::int) n)`;
     const doc = (key: string, entry: ReturnType<typeof sql>) => listed === null
       ? sql`NULL::jsonb`
-      : sql`jsonb_build_object(${key}::text, ${list(1, listed, entry)}, 'unread', ${list(listed + 1, STORED, entry)})`;
+      : sql`jsonb_build_object(${key}::text, ${list(key, 1, listed, entry)}, 'unread', ${list(key, listed + 1, STORED, entry)})`;
     await admin.execute(sql`
       UPDATE security_status SET
         encryption_details = ${doc('volumes', sql`jsonb_build_object('mount', 'V' || n, 'method', '6', 'status', 1, 'protected', true, 'percentEncrypted', 100)`)} || '{"source": "BitLocker"}'::jsonb,
         password_policy_summary = ${doc('checks', sql`jsonb_build_object('key', 'c' || n, 'pass', true)`)},
         local_admin_summary = ${doc('accounts', sql`jsonb_build_object('username', 'u' || n)`)}
       WHERE device_id = (SELECT id FROM devices WHERE org_id = ${f.p1.orgA}::uuid AND hostname = 'large-1')`);
-    // Vacuumed, so a block count holds no dead rows of the tests before.
+    if (listed === null) {
+      // With no checks on large-1, all six devices fail. Test that case first,
+      // then let the baseline page project large-1 without an out-of-line read.
+      const compliant = one('passwordPolicyCompliant', 'notEquals', false);
+      expect((await listPlans(f, compliant)).result.pagination.total).toBe(0);
+      await admin.execute(sql`
+        UPDATE security_status SET password_policy_summary = '{"checks":[{"key":"c1","pass":true}]}'::jsonb
+        WHERE device_id = (SELECT id FROM devices WHERE org_id = ${f.p1.orgA}::uuid AND hostname = 'large-1')`);
+    }
     for (const table of ['devices', 'security_status', 'organizations']) await admin.execute(sql.raw(`VACUUM (ANALYZE) public.${table}`));
-    return f;
   }
   /** Blocks of one statement over the stored reports. */
   const controlBlocks = async (f: TwoPartners, read: ReturnType<typeof sql>) => {
@@ -524,15 +533,18 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
       { columns: 2, page: 5, request: conditions('AND', 20, LIST_FIELDS) },
       { columns: 2, page: 6, request: { ...conditions('AND', 20, LIST_FIELDS), sort: { key: 'securityStatus.passwordPolicyCompliant', dir: 'desc' } } },
     ];
+    // Keep the same tenant, devices and row identities under all three plans.
+    const f = await seedLarge(2);
     const blocks = new Map<number | null, number[]>();
     let once = 0;
     for (const listed of [null, 1, STORED]) {
-      const f = await seedStored(listed);
+      await storeReport(f, listed);
       const row: number[] = [];
       for (const { request } of requests) {
         const { result, page, count } = await listPlans(f, request);
         row.push(blocksRead(page), blocksRead(count));
         const value = rowsOf(result).find((r) => r.hostname === 'large-1')?.projections.securityStatus;
+        expect(value, JSON.stringify(request)).toBeTruthy();
         if (value && listed !== null) {
           expect(value).toMatchObject({ encryptionMethod: 'bitlocker', passwordPolicyCompliant: true, localAccounts: listed, adminAccounts: listed });
           expect(value.encryptionVolumes).toHaveLength(listed);
