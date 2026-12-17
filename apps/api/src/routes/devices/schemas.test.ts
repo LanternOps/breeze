@@ -170,8 +170,8 @@ describe('command schemas: bitLockerChoice', () => {
     for (const r of [single({ type, bitLockerChoice: 'none' }), bulk({ type, bitLockerChoice: 'none' })]) {
       expect(r.success).toBe(false);
       if (!r.success) {
-        expect(r.error.issues[0].path).toEqual(['bitLockerChoice']);
-        expect(r.error.issues[0].message).toContain('restart');
+        expect(r.error.issues[0]?.path).toEqual(['bitLockerChoice']);
+        expect(r.error.issues[0]?.message).toContain('restart');
       }
     }
   });

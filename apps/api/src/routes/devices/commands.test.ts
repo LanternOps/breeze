@@ -748,7 +748,7 @@ describe('device commands routes', () => {
         expect((await res.json()).bitLockerChoice).toBe('none');
         const audits = queueAudits();
         expect(audits).toHaveLength(1);
-        expect(audits[0].details.bitLockerChoice).toBe('none');
+        expect(audits[0]?.details.bitLockerChoice).toBe('none');
       });
 
       it('passes and echoes policy but does not put it in the audit details', async () => {
@@ -757,7 +757,7 @@ describe('device commands routes', () => {
         expect(res.status).toBe(201);
         expect(dispatchDeviceCommandMock).toHaveBeenCalledWith(expect.objectContaining({ bitLockerChoice: 'policy' }));
         expect((await res.json()).bitLockerChoice).toBe('policy');
-        expect(queueAudits()[0].details).not.toHaveProperty('bitLockerChoice');
+        expect(queueAudits()[0]?.details).not.toHaveProperty('bitLockerChoice');
       });
 
       it('leaves the body, the audit and the dispatch input unchanged when the choice is absent', async () => {
@@ -765,8 +765,8 @@ describe('device commands routes', () => {
         const res = await send({ type: 'reboot' });
         expect(res.status).toBe(201);
         expect(await res.json()).not.toHaveProperty('bitLockerChoice');
-        expect(queueAudits()[0].details).not.toHaveProperty('bitLockerChoice');
-        expect(dispatchDeviceCommandMock.mock.calls[0][0].bitLockerChoice).toBeUndefined();
+        expect(queueAudits()[0]?.details).not.toHaveProperty('bitLockerChoice');
+        expect((dispatchDeviceCommandMock.mock.calls[0]?.[0] as { bitLockerChoice?: string } | undefined)?.bitLockerChoice).toBeUndefined();
       });
 
       it.each([
@@ -1621,7 +1621,7 @@ describe('device commands routes', () => {
         expect((await res.json()).bitLockerChoice).toBe('none');
         const audits = queueAudits();
         expect(audits).toHaveLength(1);
-        expect(audits[0].details.bitLockerChoice).toBe('none');
+        expect(audits[0]?.details.bitLockerChoice).toBe('none');
       });
 
       it('passes and echoes policy but does not put it in the audit details', async () => {
@@ -1630,7 +1630,7 @@ describe('device commands routes', () => {
         expect(res.status).toBe(201);
         expect(dispatchDeviceCommandMock).toHaveBeenCalledWith(expect.objectContaining({ bitLockerChoice: 'policy' }));
         expect((await res.json()).bitLockerChoice).toBe('policy');
-        expect(queueAudits()[0].details).not.toHaveProperty('bitLockerChoice');
+        expect(queueAudits()[0]?.details).not.toHaveProperty('bitLockerChoice');
       });
 
       it('leaves the body, the audit and the dispatch input unchanged when the choice is absent', async () => {
@@ -1638,8 +1638,8 @@ describe('device commands routes', () => {
         const res = await send({ type: 'reboot' });
         expect(res.status).toBe(201);
         expect(await res.json()).not.toHaveProperty('bitLockerChoice');
-        expect(queueAudits()[0].details).not.toHaveProperty('bitLockerChoice');
-        expect(dispatchDeviceCommandMock.mock.calls[0][0].bitLockerChoice).toBeUndefined();
+        expect(queueAudits()[0]?.details).not.toHaveProperty('bitLockerChoice');
+        expect((dispatchDeviceCommandMock.mock.calls[0]?.[0] as { bitLockerChoice?: string } | undefined)?.bitLockerChoice).toBeUndefined();
       });
 
       it.each([
