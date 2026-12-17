@@ -318,6 +318,15 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
       expect(queueCommandMock).not.toHaveBeenCalled();
     });
 
+    it.each(['none', 'policy'] as const)('refuses the choice %s on schedule_reboot (policy only)', async (choice) => {
+      selectReturning(WINDOWS);
+      const res = await dispatchDeviceCommand({
+        deviceId: DEVICE, type: 'schedule_reboot', payload: {}, bitLockerChoice: choice,
+      });
+      expect(res).toMatchObject({ ok: false, code: 'bitlocker_choice_not_applicable' });
+      expect(queueCommandMock).not.toHaveBeenCalled();
+    });
+
     it.each(['none', 'policy'] as const)('refuses the choice %s when an AI decided the command', async (choice) => {
       selectReturning(WINDOWS);
       const res = await dispatchDeviceCommand({

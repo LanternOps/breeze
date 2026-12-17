@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isKnownWindowsZone, isRestartCommandType, RESTART_BITLOCKER_CHOICES } from '@breeze/shared';
+import { isKnownWindowsZone, isOperatorRestartType, RESTART_BITLOCKER_CHOICES } from '@breeze/shared';
 import { DEVICES_SORT_KEYS } from './cursor';
 import { discoveredAssetTypeEnum } from '../../db/schema/discovery';
 import { MAINTENANCE_MAX_BULK_DEVICES, MAINTENANCE_MAX_DURATION_HOURS } from '../../services/maintenanceStepUpLimits';
@@ -376,11 +376,12 @@ function refuseChoiceOnNonRestart(
   value: { type: string; bitLockerChoice?: string },
   ctx: z.RefinementCtx,
 ): void {
-  if (value.bitLockerChoice !== undefined && !isRestartCommandType(value.type)) {
+  if (value.bitLockerChoice !== undefined && !isOperatorRestartType(value.type)) {
     ctx.addIssue({
       code: 'custom',
       path: ['bitLockerChoice'],
       message: BITLOCKER_CHOICE_RESTART_ONLY_MESSAGE,
+      params: { code: 'BITLOCKER_CHOICE_NOT_APPLICABLE' },
     });
   }
 }

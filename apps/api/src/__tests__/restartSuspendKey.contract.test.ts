@@ -97,19 +97,16 @@ const MARKER_SETTERS: Record<string, string> = {
 };
 
 /**
- * #13203 — the operator's per-restart choice (`bitLockerChoice`). Listed
- * files may not all exist yet (later tasks add the routes); an absent file
- * simply cannot offend.
+ * #13203 — the operator's per-restart choice (`bitLockerChoice`). Every
+ * listed file names the field; a stale-entry test below fails when one stops.
  */
 const CHOICE_ALLOWED: Record<string, string> = {
   'apps/api/src/routes/devices/commands.ts': 'the console reboot route',
   'apps/api/src/routes/devices/schemas.ts': 'the console command body schema',
   'apps/api/src/routes/devices/forceReboot.ts': 'the console force-reboot route',
   'apps/api/src/routes/devices/bitLockerChoiceGuard.ts': 'the route-side shared guard',
-  'apps/api/src/routes/mobile.ts': 'the mobile quick action refuses it',
   'apps/api/src/openapi.ts': 'the published request schema',
   'apps/api/src/services/dispatchDeviceCommand.ts': 'the dispatch seam consumes it',
-  'apps/api/src/services/restartBitLocker.ts': 'the decision',
   'apps/api/src/services/aiDispatch.ts': 'the AI lane omits it and drops it',
 };
 
@@ -267,6 +264,13 @@ describe('contract: suspendBitLocker is server-only (#12321)', () => {
       offenders,
       'bitLockerChoice is an operator decision on the console restart routes; no other lane may name it',
     ).toEqual([]);
+  });
+
+  it('has no stale choice allowlist entries', () => {
+    const stale = Object.keys(CHOICE_ALLOWED).filter(
+      (rel) => !CHOICE_WORD.test([...files, ...sharedFiles].find((f) => f.rel === rel)?.text ?? ''),
+    );
+    expect(stale).toEqual([]);
   });
 
   it('has no stale key allowlist entries', () => {

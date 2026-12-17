@@ -2982,7 +2982,9 @@ describe('mobile routes', () => {
           });
 
           expect(res.status).toBe(400);
-          expect(((await res.json()) as { error: string }).error).toContain('POST /devices/:id/commands');
+          const json = (await res.json()) as { error: string; code?: string };
+          expect(json.error).toContain('POST /devices/:id/commands');
+          expect(json.code).toBe('BITLOCKER_CHOICE_NOT_ACCEPTED');
           expect(db.insert).not.toHaveBeenCalled();
           expect(decideRestartBitLockerMock).not.toHaveBeenCalled();
           expect(writeRouteAuditMock).not.toHaveBeenCalled();

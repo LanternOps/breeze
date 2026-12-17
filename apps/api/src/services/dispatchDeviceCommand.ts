@@ -47,7 +47,7 @@ import {
 import { deviceTenantAcceptsCommand, TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
 import { decryptCommandForDelivery, toAgentCommandFrame } from './sensitiveCommandPayload';
 
-import { isRestartCommandType, type AiOriginRef, type RestartBitLockerChoice } from '@breeze/shared';
+import { isOperatorRestartType, type AiOriginRef, type RestartBitLockerChoice } from '@breeze/shared';
 
 export type DispatchDeviceCommandInput = {
   deviceId: string;
@@ -256,7 +256,7 @@ async function prepareDeviceCommand(
     return { ok: false, code: 'bitlocker_suspend_not_allowed', error: RESTART_SUSPEND_NOT_ALLOWED_MESSAGE };
   }
   // #13203: the operator's choice belongs to an operator's restart only.
-  if (input.bitLockerChoice !== undefined && (input.aiOrigin || !isRestartCommandType(input.type))) {
+  if (input.bitLockerChoice !== undefined && (input.aiOrigin || !isOperatorRestartType(input.type))) {
     return { ok: false, code: 'bitlocker_choice_not_applicable', error: BITLOCKER_CHOICE_NOT_APPLICABLE_MESSAGE };
   }
   const [device] = await db.select().from(devices).where(eq(devices.id, input.deviceId)).limit(1);

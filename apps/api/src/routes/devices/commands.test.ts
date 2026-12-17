@@ -784,6 +784,20 @@ describe('device commands routes', () => {
         const res = await send(reqBody);
         expect(res.status).toBe(400);
         expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
+        const code = ((await res.json()) as { code?: string }).code;
+        if (_name === 'a script' || _name === 'a shutdown') expect(code).toBe('BITLOCKER_CHOICE_NOT_APPLICABLE');
+        if (['a wrong-case key', 'a short key', 'a payload copy'].includes(_name)) expect(code).toBe('BITLOCKER_CHOICE_MISPLACED');
+      });
+
+      it.each([
+        ['bitLocker', { type: 'reboot', payload: { bitLocker: 'none' } }],
+        ['skipBitLocker', { type: 'reboot_safe_mode', payload: { skipBitLocker: true } }],
+      ])('refuses a BitLocker-like payload key (%s) on a restart with 400', async (_n, reqBody) => {
+        device();
+        const res = await send(reqBody);
+        expect(res.status).toBe(400);
+        expect(((await res.json()) as { code?: string }).code).toBe('BITLOCKER_CHOICE_MISPLACED');
+        expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
       });
 
       it('maps bitlocker_choice_not_applicable to a per-device BITLOCKER_CHOICE_NOT_APPLICABLE failure', async () => {
@@ -1656,6 +1670,20 @@ describe('device commands routes', () => {
         device();
         const res = await send(reqBody);
         expect(res.status).toBe(400);
+        expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
+        const code = ((await res.json()) as { code?: string }).code;
+        if (_name === 'a script' || _name === 'a shutdown') expect(code).toBe('BITLOCKER_CHOICE_NOT_APPLICABLE');
+        if (['a wrong-case key', 'a short key', 'a payload copy'].includes(_name)) expect(code).toBe('BITLOCKER_CHOICE_MISPLACED');
+      });
+
+      it.each([
+        ['bitLocker', { type: 'reboot', payload: { bitLocker: 'none' } }],
+        ['skipBitLocker', { type: 'reboot_safe_mode', payload: { skipBitLocker: true } }],
+      ])('refuses a BitLocker-like payload key (%s) on a restart with 400', async (_n, reqBody) => {
+        device();
+        const res = await send(reqBody);
+        expect(res.status).toBe(400);
+        expect(((await res.json()) as { code?: string }).code).toBe('BITLOCKER_CHOICE_MISPLACED');
         expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
       });
 

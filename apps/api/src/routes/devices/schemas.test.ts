@@ -172,6 +172,7 @@ describe('command schemas: bitLockerChoice', () => {
       if (!r.success) {
         expect(r.error.issues[0]?.path).toEqual(['bitLockerChoice']);
         expect(r.error.issues[0]?.message).toContain('restart');
+        expect((r.error.issues[0] as { params?: { code?: string } }).params?.code).toBe('BITLOCKER_CHOICE_NOT_APPLICABLE');
       }
     }
   });

@@ -39,6 +39,17 @@ export function isRestartCommandType(type: string): type is RestartCommandType {
   return (RESTART_COMMAND_TYPES as readonly string[]).includes(type);
 }
 
+/**
+ * The restarts an operator can choose for (#13203): the console restart routes
+ * and force reboot. Patch, maintenance and vendor-update restarts
+ * (`schedule_reboot`) follow the policy only.
+ */
+export const OPERATOR_RESTART_TYPES = ['reboot', 'reboot_safe_mode', 'force_reboot'] as const;
+
+export function isOperatorRestartType(type: string): boolean {
+  return (OPERATOR_RESTART_TYPES as readonly string[]).includes(type);
+}
+
 /** The per-restart BitLocker choices an operator can make (#13203). */
 export const RESTART_BITLOCKER_CHOICES = ['policy', 'none'] as const;
 

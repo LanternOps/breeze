@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
+import { RESTART_SUSPEND_PAYLOAD_KEY } from '../../services/restartSuspendFence';
 import { refuseBitLockerChoiceMisuse } from './bitLockerChoiceGuard';
 
 const appFor = (mode: 'restart-route' | 'refuse-all') => {
@@ -35,7 +36,27 @@ describe('refuseBitLockerChoiceMisuse restart-route', () => {
   ])('refuses %j with 400', async (body) => {
     const res = await post(app, JSON.stringify(body));
     expect(res.status).toBe(400);
-    expect((await res.json()).error).toContain('bitLockerChoice');
+    const json = await res.json();
+    expect(json.error).toContain('bitLockerChoice');
+    expect(json.code).toBe('BITLOCKER_CHOICE_MISPLACED');
+  });
+  it.each([
+    [{ type: 'reboot', payload: { bitLocker: 'none' } }],
+    [{ type: 'reboot', payload: { skipBitLocker: true } }],
+    [{ type: 'reboot_safe_mode', payload: { skip_bitlocker: true } }],
+  ])('refuses any BitLocker-like payload key on a restart: %j', async (body) => {
+    const res = await post(app, JSON.stringify(body));
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe('BITLOCKER_CHOICE_MISPLACED');
+  });
+  it('leaves the agent suspend key to the suspend-key fence', async () => {
+    expect((await post(app, JSON.stringify({ type: 'reboot', payload: { [RESTART_SUSPEND_PAYLOAD_KEY]: true } }))).status).toBe(200);
+  });
+  it.each([
+    [{ type: 'script', payload: { bitLocker: 'none' } }],
+    [{ type: 'script', payload: { skipBitLocker: true } }],
+  ])('leaves a BitLocker-like payload key on a non-restart to the guard: %j', async (body) => {
+    expect((await post(app, JSON.stringify(body))).status).toBe(200);
   });
   it('tolerates an unparseable or non-object body', async () => {
     expect((await post(app, '{nope')).status).toBe(200);
@@ -62,7 +83,9 @@ describe('refuseBitLockerChoiceMisuse refuse-all', () => {
   ])('refuses %j and points at the console route', async (body) => {
     const res = await post(app, JSON.stringify(body));
     expect(res.status).toBe(400);
-    expect((await res.json()).error).toContain('POST /devices/:id/commands');
+    const json = await res.json();
+    expect(json.error).toContain('POST /devices/:id/commands');
+    expect(json.code).toBe('BITLOCKER_CHOICE_NOT_ACCEPTED');
   });
   it('tolerates an unparseable body', async () => {
     expect((await post(app, '{nope')).status).toBe(200);

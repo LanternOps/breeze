@@ -14,8 +14,8 @@ import { withDbAccessContext, type DbAccessContext } from '../db';
 import { createOrganization, createPartner, createUser } from '../__tests__/integration/db-utils';
 import { getTestDb } from '../__tests__/integration/setup';
 
-// The shipped minimum is null until the agent side releases; the decision is
-// then always `unchanged`. Stand in a minimum so the policy read is exercised.
+// Pin the minimum agent version (shipped: 0.133.0) so the device fixtures'
+// agentVersion is above it whatever the shipped value becomes.
 vi.mock('@breeze/shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@breeze/shared')>();
   return { ...actual, BITLOCKER_SUSPEND_MIN_AGENT_VERSION: '0.140.0' };
