@@ -13,9 +13,10 @@
  * series of transactions owned by the conversion APIs, each of which takes the
  * partner's conversion lock and waits for it. The sweep's own first transaction
  * for a partner asks for that same lock without waiting: if it is held, another
- * process is converting the partner now, and this pass skips it. Nothing is
- * handed over, so a process that dies mid-sweep leaves its partners to the next
- * pass of any other.
+ * process (or an operator's "Convert everything") is converting the partner now,
+ * and this pass skips it. Nothing is handed over, so a process that dies
+ * mid-sweep leaves its partners to the next pass of any other. If a partner is
+ * still taken on the last pass, this process does not count; the boot log says so.
  */
 import { eq, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../../db';

@@ -221,7 +221,7 @@ describe('several processes sweeping at once (#13656 W4f)', () => {
         ['[legacy-alerting-retirement] 1 failure(s); retrying in 60s'],
         ['[legacy-alerting-retirement] 1 failure(s); retrying in 300s'],
       ]);
-      expect(error.mock.calls.map(([m]) => m)).toEqual([
+      expect(error.mock.calls.map((call: unknown[]) => call[0])).toEqual([
         '[legacy-alerting-retirement] partner p1 failed:', '[legacy-alerting-retirement] partner p1 failed:']);
       const { db } = await import('../../../db');
       expect(db.select).toHaveBeenCalledTimes(1);
