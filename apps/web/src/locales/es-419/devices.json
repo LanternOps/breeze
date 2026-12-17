@@ -3277,6 +3277,13 @@
       "logShippingFailing": "Envío de registros con fallas",
       "networkIsolation": {
         "active": "Aislado"
+      },
+      "helperVersion": "Versión de Assist",
+      "deviceFunction": "Función del dispositivo",
+      "hostsWorkloads": "Aloja cargas de trabajo",
+      "workloadRuntimes": "Entornos de ejecución de cargas de trabajo",
+      "warranty": {
+        "status": "Estado de la garantía"
       }
     }
   },
@@ -4127,7 +4134,10 @@
     "presetDetected": "{{product}} detectado ({{status}})",
     "fieldDetected": "Producto detectado",
     "drilldownUnavailable": "Este estado de detección no se puede listar.",
-    "drilldownEmpty": "Ningún dispositivo de esta organización informa este producto con este estado en este momento."
+    "drilldownEmpty": "Ningún dispositivo de esta organización informa este producto con este estado en este momento.",
+    "statusActive": "Activo",
+    "statusInstalled": "Instalado",
+    "statusUnknown": "Desconocido"
   },
   "uninstallState": {
     "pending": "Desinstalación del agente en cola — vence {{when}}",

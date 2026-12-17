@@ -10,7 +10,7 @@ import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
 import type { ListColumn } from '../shared/list/types';
 import { ANTIVIRUS_PROVIDERS } from './antivirusProviders';
-import { Blank, NOT_REPORTED_CONDITION, Pill, osQuickFilters, quickFilter, securityFilterField, securityStatusOf, type PillTone } from './securityDeviceList';
+import { Blank, NOT_REPORTED_CONDITION, Pill, osQuickFilters, quickFilter, securityFilterField, securityReportFilterField, securityStatusOf, type PillTone } from './securityDeviceList';
 import { MAX_TILES_PER_REQUEST, securityTilesRequest, type TileConditions } from './securityTiles';
 
 // Keys are namespace-qualified (`security:`) so the key-usage guard resolves them;
@@ -127,6 +127,7 @@ export function antivirusFilterFields(t: T): FilterFieldDefinition[] {
       labels: Object.fromEntries(ANTIVIRUS_STATES.map((state) => [state, stateLabel(t, state)])),
     }),
     securityFilterField('realTimeProtection', t('security:securityAntivirusPage.realTime'), 'boolean'),
+    securityReportFilterField(t),
   ];
 }
 

@@ -1087,6 +1087,18 @@ describe('device commands routes', () => {
         }
       });
 
+      it('answers an unconfirmed delivery as sent, with the attempt id and delivery: "unconfirmed"', async () => {
+        vi.mocked(dispatchWake).mockResolvedValueOnce({ ...prepared, deliver: async () => ({ ...prepared, delivery: 'unconfirmed' as const }) });
+        const res = await send();
+        expect(res.status).toBe(202);
+        expect(await res.json()).toMatchObject({ id: 'cmd', status: 'sent', wakeAttemptId: 'attempt', delivery: 'unconfirmed' });
+      });
+
+      it('a confirmed delivery carries no delivery field', async () => {
+        vi.mocked(dispatchWake).mockResolvedValueOnce({ ...prepared, deliver: async () => prepared });
+        expect(await (await send()).json()).not.toHaveProperty('delivery');
+      });
+
       it('returns 412 when delivery fails after the commit', async () => {
         vi.mocked(dispatchWake).mockResolvedValueOnce({ ...prepared, deliver: async () => (
           { ok: false as const, code: 'WS_SEND_FAILED' as const, message: 'Relay agent went offline' }
@@ -1166,6 +1178,25 @@ describe('device commands routes', () => {
         } finally {
           vi.mocked(withDbAccessContext).mockImplementation(async (_ctx, fn) => fn());
         }
+      });
+
+      it('lists an unconfirmed delivery as succeeded, marked, and never as failed', async () => {
+        const ids = ['11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222'];
+        vi.mocked(getDeviceWithOrgCheck).mockImplementation(async id => onlineDevice(id));
+        vi.mocked(dispatchWake).mockImplementation(async (id) => {
+          const result = { ok: true as const, commandId: id, wakeAttemptId: `attempt-${id}`, targetDeviceId: id,
+            targetHostname: 'target', relayDeviceId: 'relay', relayHostname: 'relay', network: '192.0.2.0',
+            broadcast: '192.0.2.255', maskSource: 'agent' as const, macs: ['02:00:00:00:00:01'] };
+          return { ...result, deliver: async () => (id === ids[0] ? { ...result, delivery: 'unconfirmed' as const } : result) };
+        });
+        const res = await app.request('/devices/bulk/commands', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceIds: ids, type: 'wake' }),
+        });
+        expect(res.status).toBe(202);
+        const body = await res.json();
+        expect(body.failed).toEqual([]);
+        expect(body.succeeded[0]).toMatchObject({ deviceId: ids[0], wakeAttemptId: `attempt-${ids[0]}`, delivery: 'unconfirmed' });
+        expect(body.succeeded[1]).not.toHaveProperty('delivery');
       });
 
       it('iterates dispatchWake per device and returns per-device outcomes with a shared bulkId', async () => {

@@ -34,6 +34,12 @@ interface SelfManagedRoute {
 const UPLOAD_SESSION = String.raw`^\/api\/v1\/software\/catalog\/[^/]+\/versions\/uploads\/[^/]+`;
 
 const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
+  // Monitor test (#13656 W2b): the probe command goes through agent routing,
+  // which relays to the API process holding the agent's socket and waits up
+  // to its transport deadline for the answer. The relay refuses inside a held
+  // DB context (#1105), so the handler reads in short caller-scoped contexts
+  // and sends outside them.
+  { method: 'POST', pattern: /^\/api\/v1\/monitors\/[0-9a-f-]{36}\/test\/?$/i },
   // #14253 — with a shared upload directory these take a Redis lock BEFORE any
   // transaction opens and release it only AFTER the write has committed, so a
   // second process never reads a stale bytesReceived (routes/softwareUploads.ts).

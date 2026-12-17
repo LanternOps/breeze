@@ -81,8 +81,9 @@ async function counts(caller: Caller, conditions: Record<string, Condition | nul
 }
 
 /** The list the page shows under one quick filter (none: the whole list). */
-async function listed(caller: Caller, orgId: string | undefined, condition: Condition | null): Promise<{ ids: string[]; total: number }> {
-  const res = await caller.post({ ...pageQuery(orgId), pageSize: 200, ...(condition ? { filter: where(condition) } : {}) });
+async function listed(caller: Caller, orgId: string | undefined, condition: Condition | Condition[] | null): Promise<{ ids: string[]; total: number }> {
+  const conditions = condition === null ? [] : Array.isArray(condition) ? condition : [condition];
+  const res = await caller.post({ ...pageQuery(orgId), pageSize: 200, ...(conditions.length ? { filter: where(...conditions) } : {}) });
   if (res.status !== 200) throw new Error(`list: ${res.status} ${await res.text()}`);
   const body = await res.json() as { data: Array<{ id: string }>; pagination: { total: number } };
   return { ids: body.data.map((row) => row.id).sort(), total: body.pagination.total };
@@ -217,6 +218,18 @@ describe('the security pages\' tiles count what their lists show', () => {
         expect({ page, key, unreported: ids.filter((id) => unreported.includes(id)) }).toEqual({ page, key, unreported: [] });
       }
     }
+    // Encryption's Key missing chip (no escrowed key, and its requirements: not
+    // unencrypted, not Linux) lists the encrypted Windows and macOS devices with
+    // no key, never a device with no report: the status requirement holds only
+    // on a report.
+    const KEY_MISSING = [
+      is('recoveryKeyEscrowed', false),
+      { field: 'securityStatus.encryptionStatus', operator: 'notEquals', value: 'unencrypted' },
+      { field: 'osType', operator: 'notEquals', value: 'linux' },
+    ];
+    expect((await listed(partner, f.p1.orgA, is('recoveryKeyEscrowed', false))).ids).toEqual(expect.arrayContaining(unreported));
+    expect((await listed(partner, f.p1.orgA, KEY_MISSING)).ids).toEqual([d.bitlocker, d.filevaultOffline].sort());
+
     // Never counted, whatever the tile: Quick Support, decommissioned, partner 2.
     const shown = new Set((await listed(partner, undefined, null)).ids);
     for (const id of [d.quickSupport, d.decommissioned, d.otherPartner]) expect(shown.has(id), id).toBe(false);

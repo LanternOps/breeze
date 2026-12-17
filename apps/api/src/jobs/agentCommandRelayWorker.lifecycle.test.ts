@@ -24,7 +24,7 @@ vi.mock('../services/workerReadinessRegistry', () => ({
   workerReadinessRegistry: { recordInitializationFailure: vi.fn() },
 }));
 vi.mock('../services/agentPresence', () => ({ readAgentPresence: vi.fn() }));
-vi.mock('../routes/agentWs', () => ({ isAgentConnected: vi.fn(), sendCommandToAgent: vi.fn() }));
+vi.mock('../routes/agentWs', () => ({ isAgentConnected: vi.fn(), writeCommandToLocalSocket: vi.fn() }));
 vi.mock('../services/agentCommandRelay', () => ({
   agentCommandRelayQueueName: (id: string) => `agent-command-relay-${id}`,
   claimRelaySend: vi.fn(),

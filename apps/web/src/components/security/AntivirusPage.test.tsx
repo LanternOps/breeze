@@ -174,7 +174,7 @@ describe('AntivirusPage filter fields', () => {
   it('offers the status and real-time fields', () => {
     const fields = antivirusFilterFields(t);
     expect(fields.map((f) => f.key)).toEqual([
-      'securityStatus.provider', 'securityStatus.status', 'securityStatus.realTimeProtection',
+      'securityStatus.provider', 'securityStatus.status', 'securityStatus.realTimeProtection', 'securityStatus.reported',
     ]);
     expect(fields[1]!.enumValues).toEqual(['protected', 'offline', 'at_risk', 'unprotected']);
   });

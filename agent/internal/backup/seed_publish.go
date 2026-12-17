@@ -18,6 +18,12 @@ import (
 type seedPublishTime struct {
 	Inputs string
 	Ended  time.Time
+	// The manifest has capped samples. Keep exact counts with its stable
+	// timestamp for same-job adoption after a lost publish acknowledgement.
+	SnapshotID                                        string
+	StopReason                                        string
+	Outcomes                                          seedOutcomes
+	Inventoried, InventoryBytes, Unknown, Outstanding int64
 }
 
 func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time) (err error) {
@@ -64,7 +70,12 @@ func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time)
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(json.NewEncoder(f).Encode(seedPublishTime{inputs, ended}), f.Sync(), f.Close()); err != nil {
+	record := seedPublishTime{Inputs: inputs, Ended: ended, SnapshotID: s.ID, Outcomes: c.outcomes,
+		Inventoried: c.inventoried, InventoryBytes: c.inventoryBytes, Unknown: c.unknownCount, Outstanding: c.outstandingCount}
+	if c.dispatch != nil {
+		record.StopReason = c.dispatch.reason
+	}
+	if err := errors.Join(json.NewEncoder(f).Encode(record), f.Sync(), f.Close()); err != nil {
 		return err
 	}
 	if err := dir.Rename(tmp, name); err != nil {
@@ -98,3 +109,30 @@ func (c *seedCheckpoint) unknown(dir *os.Root) (err error) {
 	}
 	return nil
 }
+
+// A mismatched local record cannot vouch for a checkpoint's base balance.
+// Fail before retiring the journal instead of returning an ordinary success.
+func (r *SeedResult) adopt(state *seedState, s *Snapshot, count int) error {
+	if state == nil || s.Coverage == nil || s.CoverageKind != checkpointKind || s.Coverage.Ordinal != r.Block.Ordinal ||
+		!sameSeedSeries(s.Coverage.SeriesID, r.Block.SeriesID) {
+		return errors.New("seed checkpoint does not match dispatch")
+	}
+	data, err := securefs.ReadRegularInRoot(state.config, "publish-time.json")
+	if err != nil {
+		return err
+	}
+	var record seedPublishTime
+	if err := json.Unmarshal(data, &record); err != nil {
+		return err
+	}
+	if record.SnapshotID != s.ID || !record.Ended.Equal(s.Coverage.CaptureEndedAt) || record.StopReason == "" {
+		return errors.New("missing seed checkpoint counts")
+	}
+	r.StopReason = record.StopReason
+	r.FilesInventoried, r.BytesInventoried = record.Inventoried, record.InventoryBytes
+	r.UnknownSubtrees, r.OutstandingFiles = record.Unknown, record.Outstanding
+	r.published(s, count, record.Outcomes)
+	return nil
+}
+
+func sameSeedSeries(a, b *string) bool { return a == b || a != nil && b != nil && *a == *b }

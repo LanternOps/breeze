@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
+import type { FilterFieldDefinition } from "@breeze/shared";
 import { CircleDashed, KeyRound } from "lucide-react";
 import { formatNumber } from "@/lib/utils";
 import type { DeviceRow } from "../../lib/deviceList/types";
@@ -19,6 +20,7 @@ import {
   osQuickFilters,
   quickFilter,
   securityFilterField,
+  securityReportFilterField,
   securityStatusOf,
   useSecuritySummary,
   useListAccessDenied,
@@ -63,6 +65,16 @@ export const PASSWORD_POLICY_DEFAULT_COLUMNS: readonly string[] = [
 ];
 
 /** Compliance and the account counts, sorted on the server by the projection's keys. */
+/** The projection's compliance and account-count fields. */
+export function passwordPolicyFilterFields(t: T): FilterFieldDefinition[] {
+  return [
+    securityFilterField("passwordPolicyCompliant", t("security:securityPasswordPolicyPage.compliance"), "boolean"),
+    securityFilterField("localAccounts", t("security:securityPasswordPolicyPage.localAccts"), "count"),
+    securityFilterField("adminAccounts", t("security:securityPasswordPolicyPage.adminAccts"), "count"),
+    securityReportFilterField(t),
+  ];
+}
+
 export function passwordPolicyColumns(t: T): ListColumn<DeviceRow>[] {
   const count = (id: "localAccounts" | "adminAccounts", label: string, testPrefix: string): ListColumn<DeviceRow> => ({
     id,
@@ -139,14 +151,7 @@ export default function PasswordPolicyPage() {
   }, []);
 
   const columns = useMemo(() => passwordPolicyColumns(t), [t]);
-  const filterFields = useMemo(
-    () => [
-      securityFilterField("passwordPolicyCompliant", t("securityPasswordPolicyPage.compliance"), "boolean"),
-      securityFilterField("localAccounts", t("securityPasswordPolicyPage.localAccts"), "count"),
-      securityFilterField("adminAccounts", t("securityPasswordPolicyPage.adminAccts"), "count"),
-    ],
-    [t],
-  );
+  const filterFields = useMemo(() => passwordPolicyFilterFields(t), [t]);
   const quickFilters = useMemo(
     () => [
       quickFilter("compliance-compliant", t("securityPasswordPolicyPage.compliant"), {

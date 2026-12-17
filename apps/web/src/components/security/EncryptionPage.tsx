@@ -21,6 +21,7 @@ import {
   osQuickFilters,
   quickFilter,
   securityFilterField,
+  securityReportFilterField,
   securityStatusOf,
   useListAccessDenied,
   type PillTone,
@@ -162,6 +163,7 @@ export function encryptionFilterFields(t: T): FilterFieldDefinition[] {
       labels: Object.fromEntries(ENCRYPTION_METHODS.map((method) => [method, encryptionMethodLabel(method, t)])),
     }),
     securityFilterField("recoveryKeyEscrowed", t("security:securityEncryptionPage.recoveryKey"), "boolean"),
+    securityReportFilterField(t),
   ];
 }
 
@@ -204,11 +206,20 @@ export default function EncryptionPage() {
         operator: "equals",
         value: true,
       }),
-      quickFilter("escrow-missing", t("securityEncryptionPage.keyMissing"), {
-        field: "securityStatus.recoveryKeyEscrowed",
-        operator: "equals",
-        value: false,
-      }),
+      // The rows whose Recovery Key cell reads Missing: no escrowed key where
+      // one is expected, which is on an encrypted or partial device that is
+      // not Linux (the column's rule). "Not unencrypted" is encrypted or
+      // partial (the projection has no other state). Both are notEquals, so
+      // the status and OS chips' own choices stay theirs.
+      quickFilter(
+        "escrow-missing",
+        t("securityEncryptionPage.keyMissing"),
+        { field: "securityStatus.recoveryKeyEscrowed", operator: "equals", value: false },
+        [
+          { field: "securityStatus.encryptionStatus", operator: "notEquals", value: "unencrypted" },
+          { field: "osType", operator: "notEquals", value: "linux" },
+        ],
+      ),
     ],
     [t],
   );

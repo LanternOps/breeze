@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useCallback, useMemo, useState } from "react";
 import type { TFunction } from "i18next";
+import type { FilterFieldDefinition } from "@breeze/shared";
 import { CircleDashed, Shield, ShieldOff } from "lucide-react";
 import { formatNumber, widthPercentClass } from "@/lib/utils";
 import type { DeviceRow } from "../../lib/deviceList/types";
@@ -16,6 +17,7 @@ import {
   osQuickFilters,
   quickFilter,
   securityFilterField,
+  securityReportFilterField,
   securityStatusOf,
   useListAccessDenied,
 } from "./securityDeviceList";
@@ -46,6 +48,14 @@ export const FIREWALL_DEFAULT_COLUMNS: readonly string[] = ["hostname", "os", "f
  * reading the device did not give stays blank. The old table's profiles and
  * rule count are not carried by the projection and are not shown.
  */
+/** The projection's firewall field. */
+export function firewallFilterFields(t: T): FilterFieldDefinition[] {
+  return [
+    securityFilterField("firewallEnabled", t("security:securityFirewallPage.firewall"), "boolean"),
+    securityReportFilterField(t),
+  ];
+}
+
 export function firewallColumns(t: T): ListColumn<DeviceRow>[] {
   return [
     {
@@ -81,10 +91,7 @@ export default function FirewallPage() {
   }, [reload]);
 
   const columns = useMemo(() => firewallColumns(t), [t]);
-  const filterFields = useMemo(
-    () => [securityFilterField("firewallEnabled", t("securityFirewallPage.firewall"), "boolean")],
-    [t],
-  );
+  const filterFields = useMemo(() => firewallFilterFields(t), [t]);
   const quickFilters = useMemo(
     () => [
       quickFilter("firewall-enabled", t("securityFirewallPage.enabled"), {

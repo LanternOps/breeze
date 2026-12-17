@@ -230,6 +230,7 @@ func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *
 		progress: func(p seedinventory.Progress) {
 			if checkpoint != nil {
 				checkpoint.coverage.InventoryComplete = p.SeedInventoryComplete
+				checkpoint.inventoried, checkpoint.inventoryBytes, checkpoint.unknownCount = p.SeedFilesInventoried, p.SeedBytesInventoried, p.UnknownSubtrees
 			}
 			if progress != nil {
 				progress(RunProgress{

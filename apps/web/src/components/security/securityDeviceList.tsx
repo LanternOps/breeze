@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type {
   DeviceListQuery,
   DeviceListSecurityStatusProjection,
@@ -142,8 +143,13 @@ export function useListAccessDenied(): [denied: boolean, onAccessDenied: (denied
 // ---------------------------------------------------------------------------
 
 /** A one-click filter: `equals` presets on one field are single-select in the toolbar. */
-export function quickFilter(id: string, label: string, condition: FilterCondition): QuickFilter {
-  return { id, label, condition };
+export function quickFilter(
+  id: string,
+  label: string,
+  condition: FilterCondition,
+  requires?: readonly FilterCondition[],
+): QuickFilter {
+  return requires ? { id, label, condition, requires } : { id, label, condition };
 }
 
 /** The operating system quick filters, on the catalog's `osType`. */
@@ -172,6 +178,14 @@ export function securityFilterField(
   if (kind === 'boolean') return { ...base, type: 'boolean', operators: BOOLEAN_OPERATORS };
   if (kind === 'count') return { ...base, type: 'number', operators: COUNT_OPERATORS };
   return { ...base, type: 'enum', operators: ENUM_OPERATORS, enumValues: [...kind.values], enumLabels: kind.labels };
+}
+
+/**
+ * Whether the device sent a security report (#13852): the field of the "Not
+ * reported" quick filter, last among every security page's filter fields.
+ */
+export function securityReportFilterField(t: TFunction<'security'>): FilterFieldDefinition {
+  return securityFilterField('reported', t('security:securityDeviceList.securityReport'), 'boolean');
 }
 
 // ---------------------------------------------------------------------------
@@ -230,8 +244,8 @@ export interface SecurityDeviceListProps {
  * One row per device in the organization switcher's scope (every organization
  * the user can read when it is on "All"), with the `securityStatus`
  * projection. Search, filters, sort and paging run on the server. Every page
- * gets the "Not reported" quick filter after its own, and the projection's
- * `reported` field among its filter fields.
+ * gets the "Not reported" quick filter after its own; its field is
+ * `securityReportFilterField`, which each page's filter fields end with.
  */
 export function SecurityDeviceList({
   listId,
@@ -261,10 +275,6 @@ export function SecurityDeviceList({
     ],
     [quickFilters, t],
   );
-  const allFilterFields = useMemo(
-    () => [...filterFields, securityFilterField('reported', t('security:securityDeviceList.securityReport'), 'boolean')],
-    [filterFields, t],
-  );
   return (
     <DeviceListView
       listId={listId}
@@ -274,7 +284,7 @@ export function SecurityDeviceList({
       defaultSort={defaultSort}
       extraColumns={columns}
       defaultColumns={defaultColumns}
-      filterFields={allFilterFields}
+      filterFields={filterFields}
       quickFilters={allQuickFilters}
       handlers={{}}
       pageActions={pageActions}
