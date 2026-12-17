@@ -70,6 +70,13 @@ func (o inventoryOwner) matches(b *SeedBlock) bool {
 // finishSeedInventory retires a matching series or checks ordinary-job expiry.
 // A delayed completion must leave a superseding series alone.
 func finishSeedInventory(dir string, seed *SeedBlock, cutoff *time.Time) error {
+	if cutoff != nil {
+		// Ordinary jobs normally have no seed state. This lookup by name only
+		// decides to skip the work. Everything else uses the verified folder.
+		if _, err := os.Lstat(filepath.Join(dir, "active.json")); errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+	}
 	state, err := openSeedState(dir, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

@@ -63,6 +63,7 @@ type seriesWriter struct {
 	capture      func() error
 	timed        bool
 	deadline     bool
+	pace         time.Duration
 }
 
 type seriesReceiptKey struct{}
@@ -95,6 +96,7 @@ func (p *seriesWriter) UploadWithDigest(ctx context.Context, local, key string) 
 		if p.deadline && path.Base(key) == "f001.gz" {
 			return providers.UploadDigest{}, context.DeadlineExceeded
 		}
+		time.Sleep(p.pace)
 		if p.timed {
 			delay := time.Second
 			if path.Base(key) == "large.gz" {
@@ -148,6 +150,9 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 		p.deadline = true
 	case "timed":
 		p.timed = true
+	case "paced":
+		// Longer than a tick of the Windows clock, so a rate is measured.
+		p.pace = 40 * time.Millisecond
 	case "window", "session", "stop":
 		end := time.Now().Add(20 * time.Second)
 

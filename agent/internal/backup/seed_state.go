@@ -112,7 +112,7 @@ func openStateRoot(path string) (*os.Root, error) {
 		return nil, localWriteError(err)
 	}
 	if err != nil {
-		return nil, &StateDirError{Path: path, Reason: "Cannot use this backup folder. Ask your administrator to check that the backup service owns it and only the service and administrators can access it."}
+		return nil, &StateDirError{Path: path, Reason: "Cannot use this backup folder. Ask your administrator to check that the backup service owns it and only the service and administrators can access it. (reason: " + err.Error() + ")"}
 	}
 	return root, nil
 }

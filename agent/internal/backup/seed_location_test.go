@@ -44,7 +44,7 @@ func TestSeedSharedStageResume(t *testing.T) {
 	segments := filepath.Join(inventoryDir(cfg, s.next.LayoutFingerprint), "segments")
 	var first os.FileInfo
 	for i := range 2 {
-		job, err := s.run(t, 3, "")
+		job, err := s.run(t, 3, "paced")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -111,7 +111,7 @@ func TestSeedRefuseSharedState(t *testing.T) {
 	m.seedJournalForTest = ""
 	_, err := m.RunBackupContext(t.Context(), nil)
 	refusal, ok := errors.AsType[*StateDirError](err)
-	if !ok || refusal.Path != state || !errors.Is(err, ErrUntrustedStateDir) || !strings.Contains(err.Error(), state) || !strings.Contains(err.Error(), "administrator") {
+	if !ok || refusal.Path != state || !errors.Is(err, ErrUntrustedStateDir) || !strings.Contains(err.Error(), state) || !strings.Contains(err.Error(), "administrator") || !strings.Contains(err.Error(), "(reason: ") {
 		t.Fatalf("refusal: %v", err)
 	}
 	verify()
@@ -122,6 +122,22 @@ func TestSeedRefuseSharedState(t *testing.T) {
 	entries, err := os.ReadDir(cfg)
 	if err != nil || len(entries) != 1 {
 		t.Fatal(entries, err)
+	}
+}
+
+// Every ordinary backup looks for old seed state. Without any, a journal
+// folder that older versions left shared must not cause a warning each time.
+func TestSeedOrdinaryCleanupWithoutState(t *testing.T) {
+	state := seedTestHome(t, t.TempDir())
+	if err := os.MkdirAll(state, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(state, 0755); err != nil {
+		t.Fatal(err)
+	}
+	cutoff := time.Now()
+	if err := finishSeedInventory(seedStateDir(state, "cfg"), nil, &cutoff); err != nil {
+		t.Fatal(err)
 	}
 }
 

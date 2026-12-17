@@ -74,7 +74,8 @@ func prepareSeedDigests(ctx context.Context, provider providers.BackupProvider, 
 	return "", p.EnableDigests(rec.Single, rec.Multipart)
 }
 
-// A failed cache write only costs a repeat probe. Never expose half a result.
+// A failed cache write only costs a repeat probe, except on a full volume or
+// an untrusted folder, which end the run. Never expose half a result.
 func (r probeRecord) save(root *os.Root, name string) error {
 	tmp := ".digest-" + rand.Text()
 	return writeSeedRecord(root, tmp, name, r, false)
