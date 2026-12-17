@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEVICE_STATUSES,
   DEVICE_BULK_ACTIONS,
   DEVICE_PAGE_BULK_ACTION_IDS,
   DEVICE_STANDARD_BULK_ACTION_IDS,
@@ -208,7 +209,10 @@ describe('device action registry', () => {
   });
 
   it('agrees with the server limits on which statuses each action skips', () => {
-    for (const id of BULK_IDS) {
+    // Wake and Disable maintenance skip by a single status rule, not by the
+    // removed-device gating sets; their limits are asserted in the shared package
+    // and on the row verdicts below (#14307).
+    for (const id of BULK_IDS.filter((x) => x !== 'wake' && x !== 'maintenance-off')) {
       const gid = gatingActionId(id);
       const skips = DEVICE_BULK_ACTIONS[id].excludeStatuses;
       expect({ id, skipsRemoved: skips.includes('decommissioned') })
@@ -220,6 +224,15 @@ describe('device action registry', () => {
 });
 
 describe('appliesTo', () => {
+  it('agrees with the server limits on which statuses Wake and Disable maintenance skip (#14307)', () => {
+    for (const status of DEVICE_STATUSES) {
+      expect({ status, wake: action('wake').appliesTo(row({ status })) === true })
+        .toEqual({ status, wake: !DEVICE_BULK_ACTIONS.wake.excludeStatuses.includes(status) });
+      expect({ status, off: action('maintenance-off').appliesTo(row({ status })) === true })
+        .toEqual({ status, off: !DEVICE_BULK_ACTIONS['maintenance-off'].excludeStatuses.includes(status) });
+    }
+  });
+
   const agentOnly = t('deviceList.agentOnlyBulkAction');
 
   it('limits agent actions to agent rows, with the agent-only reason', () => {

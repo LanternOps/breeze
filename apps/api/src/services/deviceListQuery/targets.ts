@@ -10,6 +10,8 @@
  *   - `excluded`: the user unticked it (`excluded` row ids);
  *   - `notAgent` / `notManual`: its class is not one the action takes;
  *   - `decommissioned` / `status`: its status is one the action skips;
+ *   - `admissionState`: a group decision (`group-admit`, `group-dismiss`) does
+ *     not apply to its state in the group's review list;
  *   - otherwise eligible.
  *
  * Preflight (`countOnly`) counts the eligible rows of every requested action
@@ -21,11 +23,19 @@
  * minimum), no id is returned. The bulk endpoint then receives the ids and
  * applies its own checks, as for ticked rows.
  *
+ * A group decision names its group only through the query's `admission`
+ * projection (a 400 without one), so it is resolved against the review list the
+ * caller may read and nothing else. Its resolution also returns the group
+ * revision the set was read at, which the decision sends back, and the resolved
+ * devices with what a person checks before deciding (`reviewDevices`):
+ * the decision is made on those devices, not on whatever is proposed later.
+ *
  * `deviceReportedFields` names the fields devices report about themselves
  * (`isExecutionRefusedFilterField`, and a projection's filter fields declared
  * `deviceReported`) that chose the set: from the filter, from the search, and
  * from the stored rules of every dynamic group the request names, following
- * the groups those rules reference.
+ * the groups those rules reference. A set chosen by its review state is chosen
+ * by the reviewed group's rule, so that group's fields are named.
  *
  * `query.include` is accepted: a projection's filter fields and sort key mean
  * here what they mean on the list, so the set is the rows the user saw. Its
@@ -41,25 +51,27 @@ import {
   type DeviceBulkActionId,
   type DeviceBulkActionLimits,
   type DeviceListQueryInput,
+  type DeviceListReviewTarget,
+  type GroupAdmissionState,
 } from '@breeze/shared';
-import { deviceGroups, devices, discoveredAssets, manualAssets } from '../../db/schema';
+import { deviceGroups, devices, discoveredAssets, manualAssets, organizations, sites } from '../../db/schema';
 import { canListGroupMembers } from '../deviceGroupReadAccess';
 import { groupSiteAllowed } from '../groupSiteAccess';
 import { MAX_JUDGED_GROUPS } from '../deviceGroupTargetJudge';
 import { isExecutionRefusedFilterField } from '../filterEngine';
 import { invalidListQuery } from './errors';
 import { requestedGroupIds } from './groups';
+import type { DeviceListReview } from './projections';
 import {
-  assertCompiledGroupsReadable,
   boundedRead,
-  compileDeviceListQuery,
   DEVICE_LIST_REQUEST_DEADLINE_MS,
+  prepareDeviceListQuery,
   type CompiledDeviceListQuery,
 } from './run';
 import type { DeviceListAuth, DeviceListPermissions } from './scope';
 
 export type BlockReason = 'mixedOrg' | 'belowMin';
-export type SkipReason = 'excluded' | 'notAgent' | 'notManual' | 'decommissioned' | 'status';
+export type SkipReason = 'excluded' | 'notAgent' | 'notManual' | 'decommissioned' | 'status' | 'admissionState';
 
 export interface MatchingCount {
   eligible: number;
@@ -77,6 +89,10 @@ export interface MatchingResolution {
   /** Move site only: each eligible device's current site (the bulk move's expected site). */
   moveFacts?: Array<{ id: string; siteId: string }>;
   deviceReportedFields: string[];
+  /** A group decision only: the group's revision the set was resolved at. Absent when the caller has no review list for the group. */
+  groupRevision?: number;
+  /** A group decision only: the devices of `eligibleIds`, by organization and name. */
+  reviewDevices?: DeviceListReviewTarget[];
 }
 
 /** The fields the list search matches on an agent device (`deviceSearchCondition(…, 'list')`). */
@@ -92,24 +108,46 @@ export function matchingAction(id: string, path: Array<string | number>): { id: 
   return { id: id as DeviceBulkActionId, limits };
 }
 
+/**
+ * The review list the query's `admission` projection names, when one of
+ * `actions` is a group decision; the 400 when there is none.
+ */
+function reviewFor(
+  compiled: CompiledDeviceListQuery,
+  actions: ReadonlyArray<{ id: DeviceBulkActionId; limits: DeviceBulkActionLimits }>,
+): DeviceListReview | null {
+  const decision = actions.find(({ limits }) => limits.admissionStates);
+  if (!decision) return null;
+  const { review } = compiled.projections;
+  if (!review) throw invalidListQuery(`Bulk action ${decision.id} needs the admission projection, which names the device group`, ['query', 'include']);
+  return review;
+}
+
 // ---------------------------------------------------------------------------
 // Statements
 
-/** One row per matching row of the requested classes: class, id, organization, site, status. */
-function matchingRows(compiled: CompiledDeviceListQuery): SQL {
+/**
+ * One row per matching row of the requested classes: class, id, organization,
+ * site, status, and with `review` the row's state in that review list.
+ */
+function matchingRows(compiled: CompiledDeviceListQuery, review: DeviceListReview | null): SQL {
+  const state = (value: SQL): SQL => (review ? sql`, ${value} AS admission_state` : sql``);
   const branches = compiled.classes.map((cls) => {
     if (cls === 'agent') {
       return sql`SELECT 'agent'::text AS cls, ${devices.id} AS id, ${devices.orgId} AS org_id, ${devices.siteId} AS site_id,
-          ${devices.status}::text AS status FROM ${devices} WHERE ${compiled.where.agent}`;
+          ${devices.status}::text AS status${state(review?.state ?? sql`NULL::text`)} FROM ${devices} WHERE ${compiled.where.agent}`;
     }
     const table = cls === 'network' ? discoveredAssets : manualAssets;
     // A network asset's status is derived at read time and a manual asset's is
     // always unknown: neither is an agent status an action can skip on.
     return sql`SELECT ${cls}::text AS cls, ${table.id} AS id, ${table.orgId} AS org_id, ${table.siteId} AS site_id,
-        NULL::text AS status FROM ${table} WHERE ${compiled.where[cls]}`;
+        NULL::text AS status${state(sql`NULL::text`)} FROM ${table} WHERE ${compiled.where[cls]}`;
   });
   return sql.join(branches, sql` UNION ALL `);
 }
+
+/** A row's review state is looked up once, however many arms of the classification read it. */
+const onceRead = (review: DeviceListReview | null): SQL => (review ? sql`MATERIALIZED ` : sql``);
 
 const textList = (values: readonly string[]): SQL => sql.join(values.map((value) => sql`${value}`), sql`, `);
 
@@ -125,42 +163,69 @@ function skipReason(limits: DeviceBulkActionLimits, excluded: readonly string[])
     arms.push(sql`WHEN matching.status IN (${textList(limits.excludeStatuses)})
       THEN CASE WHEN matching.status = 'decommissioned' THEN 'decommissioned' ELSE 'status' END`);
   }
+  if (limits.admissionStates) {
+    arms.push(sql`WHEN matching.admission_state IS NULL OR matching.admission_state NOT IN (${textList(limits.admissionStates)}) THEN 'admissionState'`);
+  }
   return sql`(CASE ${sql.join(arms, sql` `)} END)`;
 }
 
 /**
  * Resolution in one statement: one row per skip reason (NULL: eligible) with
  * its count and, for the eligible rows, how many organizations they span;
- * then at most `maxTargets + 1` eligible ids with their sites.
+ * then at most `maxTargets + 1` eligible ids with their sites. A group decision
+ * (`review`) also reads each eligible device as the confirmation lists it, in
+ * the same statement, so the devices listed are exactly the ids returned, with
+ * the organization and site the scope matched them in.
  */
-export function resolutionStatement(compiled: CompiledDeviceListQuery, limits: DeviceBulkActionLimits, excluded: readonly string[]): SQL {
+export function resolutionStatement(
+  compiled: CompiledDeviceListQuery,
+  limits: DeviceBulkActionLimits,
+  excluded: readonly string[],
+  review: DeviceListReview | null = null,
+): SQL {
   return sql`
-    WITH matching AS (${matchingRows(compiled)}),
+    WITH matching AS ${onceRead(review)}(${matchingRows(compiled, review)}),
     classified AS (
-      SELECT matching.id, matching.org_id, matching.site_id, ${skipReason(limits, excluded)} AS skip FROM matching
+      SELECT matching.id, matching.org_id, matching.site_id, ${review ? sql`matching.admission_state` : sql`NULL::text`} AS state, ${skipReason(limits, excluded)} AS skip FROM matching
     )
     SELECT 'count'::text AS kind, classified.skip AS skip, count(*)::int AS n,
-           count(DISTINCT classified.org_id)::int AS orgs, NULL::uuid AS id, NULL::uuid AS site_id
+           count(DISTINCT classified.org_id)::int AS orgs, NULL::uuid AS id, NULL::uuid AS site_id, NULL::text AS state${review ? sql`,
+           NULL::text AS name, NULL::text AS org_name, NULL::text AS site_name, NULL::text AS enrolled_at` : sql``}
       FROM classified GROUP BY classified.skip
     UNION ALL
-    (SELECT 'id'::text, NULL::text, NULL::int, NULL::int, classified.id, classified.site_id
-       FROM classified WHERE classified.skip IS NULL
+    (SELECT 'id'::text, NULL::text, NULL::int, NULL::int, classified.id, classified.site_id, classified.state${review ? reviewDeviceColumns : sql``}
+       FROM classified${review ? reviewDeviceJoins : sql``} WHERE classified.skip IS NULL
       ORDER BY classified.id
       LIMIT ${limits.maxTargets + 1})`;
 }
+
+/**
+ * What the confirmation of a group decision shows of a device: its name, and
+ * what a person checks a proposal by (organization, site and enrollment time,
+ * which the device does not report). `enrolled_at` is stored in UTC.
+ */
+const reviewDeviceColumns = sql`,
+           coalesce(nullif(btrim(review_device.display_name), ''), review_device.hostname)::text AS name,
+           review_org.name::text AS org_name, review_site.name::text AS site_name,
+           to_char(review_device.enrolled_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS enrolled_at`;
+const reviewDeviceJoins = sql`
+       JOIN ${devices} review_device ON review_device.id = classified.id
+       LEFT JOIN ${organizations} review_org ON review_org.id = classified.org_id
+       LEFT JOIN ${sites} review_site ON review_site.id = classified.site_id`;
 
 /** Preflight in one statement: each action's eligible count and the organizations it spans. */
 export function preflightStatement(
   compiled: CompiledDeviceListQuery,
   actions: ReadonlyArray<{ limits: DeviceBulkActionLimits }>,
   excluded: readonly string[],
+  review: DeviceListReview | null = null,
 ): SQL {
   const columns = actions.map(({ limits }, i) => {
     const eligible = sql`${skipReason(limits, excluded)} IS NULL`;
     return sql`count(*) FILTER (WHERE ${eligible})::int AS ${sql.raw(`eligible_${i}`)},
       count(DISTINCT matching.org_id) FILTER (WHERE ${eligible})::int AS ${sql.raw(`orgs_${i}`)}`;
   });
-  return sql`WITH matching AS (${matchingRows(compiled)}) SELECT ${sql.join(columns, sql`, `)} FROM matching`;
+  return sql`WITH matching AS ${onceRead(review)}(${matchingRows(compiled, review)}) SELECT ${sql.join(columns, sql`, `)} FROM matching`;
 }
 
 function verdict(limits: DeviceBulkActionLimits, eligible: number, orgs: number): MatchingCount {
@@ -189,11 +254,11 @@ export async function preflightMatchingTargets(
 ): Promise<{ counts: Record<string, MatchingCount> }> {
   const deadline = clock() + DEVICE_LIST_REQUEST_DEADLINE_MS;
   const actions = [...new Set(request.actions)].map((id, i) => matchingAction(id, ['actions', i]));
-  const compiled = compileDeviceListQuery(auth, permissions, request.query);
-  await assertCompiledGroupsReadable(compiled, auth, permissions, deadline, clock);
+  const compiled = await prepareDeviceListQuery(auth, permissions, request.query, deadline, clock);
+  const review = reviewFor(compiled, actions);
   const excluded = normalizeExcluded(request.excluded);
   const [row] = await boundedRead(deadline, clock, (tx) =>
-    tx.execute<Record<string, unknown>>(preflightStatement(compiled, actions, excluded)));
+    tx.execute<Record<string, unknown>>(preflightStatement(compiled, actions, excluded, review)));
   const counts: Record<string, MatchingCount> = {};
   actions.forEach(({ id, limits }, i) => {
     counts[id] = verdict(limits, Number(row?.[`eligible_${i}`] ?? 0), Number(row?.[`orgs_${i}`] ?? 0));
@@ -209,24 +274,36 @@ export async function resolveMatchingTargets(
 ): Promise<MatchingResolution> {
   const deadline = clock() + DEVICE_LIST_REQUEST_DEADLINE_MS;
   const { id: actionId, limits } = matchingAction(request.action, ['action']);
-  const compiled = compileDeviceListQuery(auth, permissions, request.query);
-  await assertCompiledGroupsReadable(compiled, auth, permissions, deadline, clock);
+  const compiled = await prepareDeviceListQuery(auth, permissions, request.query, deadline, clock);
+  const review = reviewFor(compiled, [{ id: actionId, limits }]);
   const deviceReportedFields = await readDeviceReportedFields(
-    auth, permissions, request.query, compiled.projections.deviceReportedFields, deadline, clock,
+    auth, permissions, request.query, compiled.projections, review !== null, deadline, clock,
   );
 
-  const statement = resolutionStatement(compiled, limits, normalizeExcluded(request.excluded));
+  const statement = resolutionStatement(compiled, limits, normalizeExcluded(request.excluded), review);
   const rows = await boundedRead(deadline, clock, (tx) => tx.execute<{
-    kind: 'count' | 'id'; skip: SkipReason | null; n: unknown; orgs: unknown; id: string | null; site_id: string | null;
+    kind: 'count' | 'id'; skip: SkipReason | null; n: unknown; orgs: unknown; id: string | null; site_id: string | null; state: GroupAdmissionState | null;
+    name?: string | null; org_name?: string | null; site_name?: string | null; enrolled_at?: string | null;
   }>(statement));
 
   const skipped: Partial<Record<SkipReason, number>> = {};
   let eligibleCount = 0;
   let eligibleOrgs = 0;
   const ids: Array<{ id: string; siteId: string }> = [];
+  const reviewDevices: DeviceListReviewTarget[] = [];
   for (const row of rows) {
     if (row.kind === 'id') {
       ids.push({ id: String(row.id), siteId: String(row.site_id) });
+      if (review) {
+        reviewDevices.push({
+          id: String(row.id),
+          name: row.name ?? '',
+          orgName: row.org_name ?? '',
+          siteName: row.site_name ?? null,
+          enrolledAt: row.enrolled_at ?? null,
+          state: row.state!,
+        });
+      }
     } else if (row.skip === null) {
       eligibleCount = Number(row.n);
       eligibleOrgs = Number(row.orgs);
@@ -246,8 +323,14 @@ export async function resolveMatchingTargets(
     skipped,
     ...(actionId === 'move-site' ? { moveFacts: returned } : {}),
     deviceReportedFields,
+    ...(review ? { reviewDevices: returned.length === 0 ? [] : reviewDevices.sort(byOrgThenName) } : {}),
+    ...(review && review.revision !== null ? { groupRevision: review.revision } : {}),
   };
 }
+
+/** The confirmation's order: by organization, then name. */
+const byOrgThenName = (a: DeviceListReviewTarget, b: DeviceListReviewTarget): number =>
+  a.orgName.localeCompare(b.orgName) || a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 // ---------------------------------------------------------------------------
 // Device-reported fields
@@ -298,8 +381,9 @@ async function readDeviceReportedFields(
   auth: DeviceListAuth,
   permissions: DeviceListPermissions,
   query: DeviceListQueryInput,
-  /** The included projections' filter fields whose values devices report. */
-  projectionReported: ReadonlySet<string>,
+  projections: Pick<CompiledDeviceListQuery['projections'], 'deviceReportedFields' | 'review'>,
+  /** The action takes devices by their review state. */
+  byReviewState: boolean,
   deadline: number,
   clock: () => number,
 ): Promise<string[]> {
@@ -307,18 +391,24 @@ async function readDeviceReportedFields(
   const addRefused = (fields: readonly string[]) => {
     for (const field of fields) if (isExecutionRefusedFilterField(field)) reported.add(field);
   };
+  const { review } = projections;
+  let reviewed = byReviewState;
   if (query.filter) {
     const { fields } = walkRules(query.filter);
+    if (review && fields.includes(review.field)) reviewed = true;
     addRefused(fields);
     // Only the request's own filter can name a projection field: stored group
     // rules are checked against the catalog, which has none.
-    for (const field of fields) if (projectionReported.has(field)) reported.add(field);
+    for (const field of fields) if (projections.deviceReportedFields.has(field)) reported.add(field);
   }
   if (query.search) addRefused(LIST_SEARCH_FIELDS);
 
   let hidden = false;
   const visited = new Set<string>();
   let frontier = requestedGroupIds(query.scope.groupIds, query.filter);
+  // Only a group the caller reviews: one it does not chose nothing, and says nothing.
+  const reviewGroupId = reviewed ? review?.groupId?.toLowerCase() : undefined;
+  if (reviewGroupId && !frontier.includes(reviewGroupId)) frontier.push(reviewGroupId);
   while (frontier.length > 0) {
     if (visited.size + frontier.length > MAX_JUDGED_GROUPS) {
       hidden = true;

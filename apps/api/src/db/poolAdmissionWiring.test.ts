@@ -449,6 +449,13 @@ describe('#8143 pool admission wiring', () => {
     expect(lines.filter((l) => l.includes('no nested-escalation reserve'))).toHaveLength(1);
   });
 
+  it('warns once at startup when a console-serving pool is below 10 (#13656 W5p)', async () => {
+    process.env.DB_POOL_MAX = '9';
+    await import('./index');
+    const lines = vi.mocked(console.warn).mock.calls.map((c) => String(c[0]));
+    expect(lines.filter((l) => l.includes('console-serving process') && l.includes('pre-auth cap 1'))).toHaveLength(1);
+  });
+
   it('does not warn about the nested reserve at the default pool size', async () => {
     delete process.env.DB_POOL_MAX;
     await import('./index');
@@ -476,5 +483,176 @@ describe('#8143 pool admission wiring', () => {
     // Well past eligibility (prologue budget + margin): nothing may fire.
     await vi.advanceTimersByTimeAsync(120_000);
     expect(requestWedgedBackendReclaim).not.toHaveBeenCalled();
+  });
+  describe('#8840 pool lanes', () => {
+    it('charges a top-level context to the lane store, a nested one to its parent, and no store to background', async () => {
+      process.env.DB_POOL_MAX = '10';
+      transactionImpl.mockImplementation(runCallback(okTx()));
+      const db = await import('./index');
+      const { runWithPoolLane, markPoolLaneSettled, getPoolLaneStore } = await import('./poolLane');
+      const lanes: Array<[string, string | undefined, boolean | undefined]> = [];
+      const acquire = vi.spyOn(db.getRequestPoolAdmission()!, 'acquire');
+      const record = () => {
+        const call = acquire.mock.calls.at(-1)!;
+        lanes.push([call[0], call[1]?.lane, call[1]?.nested]);
+      };
+
+      await db.withSystemDbAccessContext(async () => 'bg');
+      record();
+      await runWithPoolLane('interactive', () => db.withSystemDbAccessContext(async () => {
+        record();
+        // A nested escalation from an interactive parent, opened from an agent store:
+        // the PARENT's lane wins.
+        await runWithPoolLane('agent', () => db.runOutsideDbContext(() => db.withSystemDbAccessContext(async () => 'n')));
+        record();
+      }));
+      await runWithPoolLane('agent', () => db.withSystemDbAccessContext(async () => 'a'));
+      record();
+      await runWithPoolLane('interactive', async () => {
+        markPoolLaneSettled(getPoolLaneStore());
+        await db.withSystemDbAccessContext(async () => 'detached');
+      });
+      record();
+      await runWithPoolLane('interactive', () => db.withSystemDbAccessContext(async () => 'login'), { unauthenticated: true });
+      const login = acquire.mock.calls.at(-1)![1];
+
+      expect(lanes.map(([, lane, nested]) => [lane, nested])).toEqual([
+        ['background', false],
+        ['interactive', false],
+        ['interactive', true],
+        ['agent', false],
+        ['background', false],
+      ]);
+      expect(login).toMatchObject({ lane: 'interactive', unauthenticated: true, nested: false });
+    });
+
+    it('a context still queued when its response closes loses the interactive lane; live and nested work keep theirs', async () => {
+      process.env.DB_POOL_MAX = '10';
+      transactionImpl.mockImplementation(runCallback(okTx()));
+      const db = await import('./index');
+      const { runWithPoolLane, markPoolLaneSettled, getPoolLaneStore } = await import('./poolLane');
+      const gate = db.getRequestPoolAdmission()!;
+      const order: string[] = [];
+      const run = (label: string) => db.withSystemDbAccessContext(async () => { order.push(label); });
+
+      // A live interactive request holds one permit; its nested escalation queues below.
+      let openNested!: () => void;
+      const nestedGo = new Promise<void>((resolve) => { openNested = resolve; });
+      let closingStore: ReturnType<typeof getPoolLaneStore>;
+      const parent = runWithPoolLane('interactive', () => {
+        closingStore = getPoolLaneStore();
+        return db.withSystemDbAccessContext(async () => {
+          await nestedGo;
+          await db.runOutsideDbContext(() => run('nested'));
+        });
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const held = [];
+      for (let i = 0; i < 8; i += 1) held.push(await gate.acquire(`ui-${i}`, { lane: 'interactive' }));
+      held.push(await gate.acquire('nested-held', { lane: 'interactive', nested: true }));
+      expect(gate.snapshot()).toMatchObject({ inUse: 10, waiting: 0 });
+      openNested();
+
+      const agent = runWithPoolLane('agent', () => run('agent'));
+      // Fire-and-forget work (an audit write) whose response is about to close.
+      let detachedStore: ReturnType<typeof getPoolLaneStore>;
+      const detached = runWithPoolLane('interactive', () => {
+        detachedStore = getPoolLaneStore();
+        return run('detached');
+      });
+      const live = runWithPoolLane('interactive', () => run('live'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(gate.snapshot().lanes).toMatchObject({ interactive: { waiting: 3 }, agent: { waiting: 1 } });
+
+      markPoolLaneSettled(detachedStore);
+      markPoolLaneSettled(closingStore);
+      expect(gate.snapshot().lanes).toMatchObject({
+        interactive: { waiting: 2 }, // the nested escalation and the live request
+        agent: { waiting: 1 },
+        background: { waiting: 1 },
+      });
+
+      for (const slot of held) slot.release('resolved');
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.all([parent, agent, detached, live]);
+      expect(order).toEqual(['nested', 'live', 'agent', 'detached']);
+    });
+
+    it.each(['parent commits first', 'response closes first'])('un-awaited nested work left queued by a finished request goes behind the live console (%s)', async (first) => {
+      process.env.DB_POOL_MAX = '5';
+      transactionImpl.mockImplementation(runCallback(okTx()));
+      const db = await import('./index');
+      const { runWithPoolLane, markPoolLaneSettled, getPoolLaneStore } = await import('./poolLane');
+      const gate = db.getRequestPoolAdmission()!;
+      const order: string[] = [];
+      let finishAudit!: () => void;
+      const auditGo = new Promise<void>((resolve) => { finishAudit = resolve; });
+
+      const agents = [];
+      for (let i = 0; i < 3; i += 1) agents.push(await gate.acquire(`agent-${i}`, { lane: 'agent' }));
+      agents.push(await gate.acquire('agent-nested', { lane: 'agent', nested: true }));
+      // A bulk route: one audit write per device, none awaited, each opening its own nested context.
+      let store: ReturnType<typeof getPoolLaneStore>;
+      let commit!: () => void;
+      const commitGo = new Promise<void>((resolve) => { commit = resolve; });
+      const audits: Promise<void>[] = [];
+      const bulk = runWithPoolLane('interactive', () => {
+        store = getPoolLaneStore();
+        return db.withSystemDbAccessContext(async () => {
+          for (const label of ['audit-1', 'audit-2']) {
+            audits.push(db.runOutsideDbContext(() => db.withSystemDbAccessContext(async () => {
+              order.push(label);
+              await auditGo;
+            })));
+          }
+          await commitGo;
+        });
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const live = runWithPoolLane('interactive', () => db.withSystemDbAccessContext(async () => { order.push('console'); }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(gate.snapshot()).toMatchObject({ inUse: 5, lanes: { interactive: { waiting: 3 } } });
+
+      if (first === 'response closes first') markPoolLaneSettled(store);
+      commit();
+      await bulk;
+      await vi.advanceTimersByTimeAsync(0);
+      if (first === 'parent commits first') markPoolLaneSettled(store);
+      finishAudit();
+      await vi.advanceTimersByTimeAsync(0);
+      await live;
+      expect(order).toEqual(first === 'parent commits first' ? ['audit-1', 'console'] : ['console']);
+
+      for (const slot of agents) slot.release('resolved');
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.all(audits);
+      expect(order).toHaveLength(3);
+      expect(gate.snapshot()).toMatchObject({ inUse: 0, waiting: 0 });
+    });
+
+    it('sizes the interactive reserve from DB_POOL_INTERACTIVE_RESERVE, warning on a bad value', async () => {
+      process.env.DB_POOL_MAX = '35';
+      process.env.DB_POOL_INTERACTIVE_RESERVE = 'lots';
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const db = await import('./index');
+      expect(db.getRequestPoolAdmission()!.snapshot()).toMatchObject({ interactiveReserve: 7, sharedCapacity: 27 });
+      expect(warn.mock.calls.some(([line]) => String(line).includes('DB_POOL_INTERACTIVE_RESERVE'))).toBe(true);
+
+      vi.resetModules();
+      process.env.DB_POOL_INTERACTIVE_RESERVE = '0';
+      warn.mockClear();
+      const killSwitched = await import('./index');
+      expect(killSwitched.getRequestPoolAdmission()!.snapshot()).toMatchObject({ interactiveReserve: 0, sharedCapacity: 34 });
+      expect(warn.mock.calls.some(([line]) => String(line).includes('interactive reserve is disabled'))).toBe(true);
+    });
+
+    it('a worker-role process keeps the whole pool shared, without a warning', async () => {
+      process.env.DB_POOL_MAX = '35';
+      process.env.BREEZE_ROLE = 'worker';
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const db = await import('./index');
+      expect(db.getRequestPoolAdmission()!.snapshot()).toMatchObject({ interactiveReserve: 0, sharedCapacity: 34 });
+      expect(warn.mock.calls.some(([line]) => String(line).includes('interactive reserve'))).toBe(false);
+    });
   });
 });

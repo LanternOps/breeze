@@ -393,6 +393,7 @@
     "title": "Gestion des correctifs",
     "description": "Gérer les anneaux de mise à jour, les approbations, la conformité et les déploiements de correctifs.",
     "ringScopeHint": "Les anneaux de mise à jour sont gérés au niveau du partenaire",
+    "approvalsPermissionRequired": "L’approbation, le refus ou le report de correctifs nécessite la permission devices:execute.",
     "partnerWideAccess": {
       "approvals": "L’approbation, le refus ou le report de correctifs nécessite l’accès à toutes les organisations.",
       "rings": "La création, la modification ou la suppression d’anneaux de mise à jour nécessite l’accès à toutes les organisations."
@@ -733,13 +734,8 @@
   },
   "vendorUpdates": {
     "description": "L’outil de mise à jour de chaque fabricant, maintenu en exécution selon une planification par une politique de configuration. Les appareils qu’aucune politique de ce type ne couvre s’affichent comme Non géré.",
-    "loadError": "Impossible de charger les mises à jour des fabricants.",
     "retry": "Réessayer",
-    "pickOrganization": "Sélectionnez une organisation pour voir ses mises à jour de fabricants.",
-    "loading": "Chargement des mises à jour des fabricants",
     "empty": "Aucun appareil ne correspond à ce filtre.",
-    "vendorFilter": "Fabricant",
-    "allVendors": "Tous les fabricants",
     "state": {
       "upToDate": "À jour",
       "overdue": "En retard",
@@ -747,12 +743,10 @@
       "notSupported": "Non pris en charge",
       "notManaged": "Non géré",
       "waitingForReboot": "En attente de redémarrage",
-      "rebootOverdue": "Redémarrage en retard"
+      "rebootOverdue": "Redémarrage en retard",
+      "pendingRefresh": "En évaluation"
     },
     "columns": {
-      "device": "Appareil",
-      "organization": "Organisation",
-      "site": "Site",
       "vendor": "Fabricant",
       "state": "Statut",
       "lastRun": "Dernière exécution",
@@ -760,8 +754,14 @@
     },
     "never": "Jamais",
     "scheduleNotHandedBack": "Breeze n’a pas pu rendre la planification de l’outil du fabricant",
-    "range": "{{from}}–{{to}} sur {{total}}",
-    "previous": "Précédent",
-    "next": "Suivant"
+    "pendingRefreshHint": "Breeze n'a pas encore déterminé la politique de mises à jour du fabricant de cet appareil. Son état s'affiche une fois l'actualisation terminée.",
+    "pendingNotice_one": "{{count}} appareil est encore en évaluation et s'affiche comme En évaluation jusqu'à la fin. Cliquez sur Actualiser pour voir le reste une fois terminé.",
+    "pendingNotice_other": "{{count}} appareils sont encore en évaluation et s'affichent comme En évaluation jusqu'à la fin. Cliquez sur Actualiser pour voir le reste une fois terminé.",
+    "refresh": "Actualiser",
+    "actions": {
+      "view": "Voir les mises à jour des fabricants"
+    },
+    "pickOrganizationToRefresh": "Sélectionnez une organisation pour déterminer la politique de mises à jour des fabricants des appareils affichés En évaluation.",
+    "refreshError": "Impossible d’actualiser les états des mises à jour des fabricants. Les décomptes ne sont pas disponibles."
   }
 }

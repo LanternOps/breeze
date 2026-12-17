@@ -393,6 +393,7 @@
     "title": "Gestión de parches",
     "description": "Administre anillos de actualización, aprobaciones, cumplimiento e implementaciones de parches.",
     "ringScopeHint": "Los anillos de actualización se gestionan a nivel de socio",
+    "approvalsPermissionRequired": "Para aprobar, rechazar o aplazar parches se necesita el permiso devices:execute.",
     "partnerWideAccess": {
       "approvals": "Para aprobar, rechazar o aplazar parches se necesita acceso a todas las organizaciones.",
       "rings": "Para crear, editar o eliminar anillos de actualización se necesita acceso a todas las organizaciones."
@@ -733,13 +734,8 @@
   },
   "vendorUpdates": {
     "description": "La herramienta de actualización de cada fabricante, mantenida en ejecución con una programación mediante una política de configuración. Los dispositivos a los que no llega ninguna política así aparecen como No administrado.",
-    "loadError": "No se pudieron cargar las actualizaciones de fabricante.",
     "retry": "Intentar de nuevo",
-    "pickOrganization": "Selecciona una organización para ver sus actualizaciones de fabricante.",
-    "loading": "Cargando actualizaciones de fabricante",
     "empty": "Ningún dispositivo coincide con este filtro.",
-    "vendorFilter": "Fabricante",
-    "allVendors": "Todos los fabricantes",
     "state": {
       "upToDate": "Al día",
       "overdue": "Vencido",
@@ -747,12 +743,10 @@
       "notSupported": "No admitido",
       "notManaged": "No administrado",
       "waitingForReboot": "Esperando reinicio",
-      "rebootOverdue": "Reinicio vencido"
+      "rebootOverdue": "Reinicio vencido",
+      "pendingRefresh": "En evaluación"
     },
     "columns": {
-      "device": "Dispositivo",
-      "organization": "Organización",
-      "site": "Sitio",
       "vendor": "Fabricante",
       "state": "Estado",
       "lastRun": "Última ejecución",
@@ -760,8 +754,14 @@
     },
     "never": "Nunca",
     "scheduleNotHandedBack": "Breeze no pudo devolver la programación de la herramienta del fabricante",
-    "range": "{{from}}–{{to}} de {{total}}",
-    "previous": "Anterior",
-    "next": "Siguiente"
+    "pendingRefreshHint": "Breeze aún no ha determinado la política de actualizaciones del fabricante de este dispositivo. Su estado aparece cuando termina la actualización.",
+    "pendingNotice_one": "{{count}} dispositivo sigue en evaluación y aparece como En evaluación hasta que termine. Pulsa Actualizar para ver el resto cuando termine.",
+    "pendingNotice_other": "{{count}} dispositivos siguen en evaluación y aparecen como En evaluación hasta que termine. Pulsa Actualizar para ver el resto cuando termine.",
+    "refresh": "Actualizar",
+    "actions": {
+      "view": "Ver actualizaciones de fabricante"
+    },
+    "pickOrganizationToRefresh": "Selecciona una organización para determinar la política de actualizaciones de fabricante de los dispositivos que aparecen En evaluación.",
+    "refreshError": "No se pudieron actualizar los estados de las actualizaciones de fabricante. Los recuentos no están disponibles."
   }
 }

@@ -1,4 +1,9 @@
 import type { DeviceRowClass } from '../types/deviceList';
+import {
+  GROUP_ADMISSION_ACTION_STATES,
+  MAX_GROUP_ADMISSION_DEVICE_IDS,
+  type GroupAdmissionState,
+} from '../types/deviceGroupExecution';
 
 /**
  * Bulk actions the device list's bulk bar offers, with the target limits the
@@ -27,14 +32,16 @@ export type DeviceBulkActionId =
   | 'restore'
   | 'permanent-delete'
   | 'patch-scan'
-  | 'patch-install';
+  | 'patch-install'
+  | 'group-admit'
+  | 'group-dismiss';
 
 /**
  * Bulk actions only the page that offers them adds (`DeviceListView`
  * `pageActions`), never the standard bulk bar of every device list. They still
  * resolve "all matching" through `/devices/query/targets` like any other id.
  */
-export const DEVICE_PAGE_BULK_ACTION_IDS = ['patch-scan', 'patch-install'] as const satisfies readonly DeviceBulkActionId[];
+export const DEVICE_PAGE_BULK_ACTION_IDS = ['patch-scan', 'patch-install', 'group-admit', 'group-dismiss'] as const satisfies readonly DeviceBulkActionId[];
 export type DevicePageBulkActionId = typeof DEVICE_PAGE_BULK_ACTION_IDS[number];
 /** The bulk actions every device list's standard registry offers. */
 export type DeviceStandardBulkActionId = Exclude<DeviceBulkActionId, DevicePageBulkActionId>;
@@ -53,6 +60,11 @@ export interface DeviceBulkActionLimits {
   excludeStatuses: string[];
   /** All targets must belong to one organization. */
   sameOrg?: true;
+  /**
+   * An admission decision: the states of the group's review list it takes. The
+   * group is the one the query's `admission` projection names.
+   */
+  admissionStates?: readonly GroupAdmissionState[];
   /** Whether the action may target "all matching the filter" instead of a page selection. */
   matching: boolean;
 }
@@ -61,12 +73,22 @@ export interface DeviceBulkActionLimits {
 // on removed devices.
 const NOT_REMOVED = ['online', 'offline', 'maintenance', 'quarantined', 'updating', 'pending'];
 
+// Wake has nothing to do for a device already online; Disable maintenance acts
+// only on a device in maintenance. Both skip the rest, so "all matching" counts
+// the same devices the ticked-row menu does (#14307).
+const NOT_IN_MAINTENANCE = [...NOT_REMOVED.filter((s) => s !== 'maintenance'), 'decommissioned'];
+
 const command = (maxTargets = 500): DeviceBulkActionLimits => ({
   minTargets: 1,
   maxTargets,
   classes: ['agent'],
   excludeStatuses: ['decommissioned'],
   matching: true,
+});
+
+const admission = (action: 'admit' | 'dismiss'): DeviceBulkActionLimits => ({
+  ...command(MAX_GROUP_ADMISSION_DEVICE_IDS),
+  admissionStates: GROUP_ADMISSION_ACTION_STATES[action],
 });
 
 export const DEVICE_BULK_ACTIONS: Record<DeviceBulkActionId, DeviceBulkActionLimits> = {
@@ -79,11 +101,11 @@ export const DEVICE_BULK_ACTIONS: Record<DeviceBulkActionId, DeviceBulkActionLim
   'run-script': command(),
   'deploy-software': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: [], matching: true },
   'maintenance-on': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: [], matching: true },
-  'maintenance-off': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: [], matching: true },
+  'maintenance-off': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: NOT_IN_MAINTENANCE, matching: true },
   'move-site': { minTargets: 1, maxTargets: 100, classes: ['agent'], excludeStatuses: [], sameOrg: true, matching: true },
   'add-to-group': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: [], sameOrg: true, matching: true },
   'remove-from-group': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: [], sameOrg: true, matching: true },
-  wake: { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: [], matching: true },
+  wake: { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: ['online'], matching: true },
   'link-multiboot': { minTargets: 2, maxTargets: 10, classes: ['agent'], excludeStatuses: [], matching: false },
   'link-vm-host': { minTargets: 2, maxTargets: 10, classes: ['agent'], excludeStatuses: [], matching: false },
   decommission: command(),
@@ -95,6 +117,9 @@ export const DEVICE_BULK_ACTIONS: Record<DeviceBulkActionId, DeviceBulkActionLim
   // smaller set finishes inside the job's waiting period.
   'patch-scan': command(),
   'patch-install': command(100),
+  // POST /groups/:id/admissions, for the group the list reviews.
+  'group-admit': admission('admit'),
+  'group-dismiss': admission('dismiss'),
 };
 
 /** The standard registry's ids, in registry order. */

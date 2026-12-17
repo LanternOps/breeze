@@ -37,6 +37,7 @@ export function visibleRowActions<Row, Q>(
 }
 
 function reasonFor<Row, Q>(action: ObjectAction<Row, Q>, row: Row): string | null {
+  if (action.blockedReason) return action.blockedReason;
   const verdict = action.appliesTo(row);
   return verdict === true ? null : verdict.reason;
 }

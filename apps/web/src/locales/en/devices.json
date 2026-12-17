@@ -3107,6 +3107,12 @@
       "guestsAdded_other": "Added {{count}} guest VMs under {{host}}.",
       "profilesAdded_one": "Added {{count}} boot profile to the linked group.",
       "profilesAdded_other": "Added {{count}} boot profiles to the linked group."
+    },
+    "moreActions": "More actions",
+    "listMode": {
+      "useClassic": "Use the classic list",
+      "useClassicDescription": "The previous Devices list, kept for one more release.",
+      "useNew": "Use the new list"
     }
   },
   "filterAddDropdown": {
@@ -4144,11 +4150,12 @@
     "colDetectionStatus": "Detection status",
     "colDevices": "Devices",
     "colFresh": "Fresh scans",
-    "colHostname": "Host name",
-    "colOrganization": "Organization",
     "colDetectedVersion": "Detected version",
     "colScannedAt": "Last scan",
-    "loadMore": "Load more"
+    "presetDetected": "{{product}} ({{status}})",
+    "fieldDetected": "Product detected",
+    "drilldownUnavailable": "This detection status cannot be listed.",
+    "drilldownEmpty": "No device in this organization reports this product with this status now."
   },
   "uninstallState": {
     "pending": "Agent uninstall queued — expires {{when}}",
@@ -5815,8 +5822,10 @@
         "notAgent": "Not agent devices: {{formatted}}",
         "notManual": "Not manual assets: {{formatted}}",
         "decommissioned": "Removed: {{formatted}}",
-        "status": "In a status this action skips: {{formatted}}"
+        "status": "In a status this action skips: {{formatted}}",
+        "admissionState": "Review state does not allow this action: {{formatted}}"
       },
+      "devices": "Devices this decision covers",
       "deviceReported": "Selected by {{fields}}, which devices report about themselves.",
       "groupHidden": "Selected by a device group whose rule may use values devices report about themselves.",
       "projectionFields": {
@@ -5835,7 +5844,8 @@
       "tooMany": "An export holds up to {{max}} rows. Narrow the filter.",
       "totalUnknown": "The number of matching rows is not known yet.",
       "failed": "The export failed. Try again.",
-      "nothing": "Nothing matches the filter."
+      "nothing": "Nothing matches the filter.",
+      "omitted": "Not in the file (no export for these columns): {{columns}}"
     },
     "live": {
       "changed": "The list has changed.",
@@ -5855,6 +5865,7 @@
       "remove": "Remove",
       "keep": "Keep admitted",
       "undismiss": "Undo dismissal",
+      "notInState": "This decision does not apply to the device's review state.",
       "confirmAdmitTitle_one": "Admit {{count}} device to {{group}}?",
       "confirmAdmitTitle_other": "Admit {{count}} devices to {{group}}?",
       "confirmAdmitMessage_one": "Jobs on this group will run on it.",

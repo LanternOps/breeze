@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Wrench, X, XCircle } from 'lucide-react';
+import { Loader2, Wrench, XCircle } from 'lucide-react';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
 import { handleActionError } from '@/lib/runAction';
@@ -13,10 +13,19 @@ import {
   RUN_STATUS_CHIP_CLASSES, RUN_STATUS_LABEL_KEYS, STATUS_CHIP_CLASSES, STATUS_LABEL_KEYS,
 } from './findingLabels';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { FindingMembersList } from './FindingMembersList';
+import { clearFindingMembersHash } from './findingMembers';
+import { Drawer } from '../shared/Drawer';
 
 /** Evidence blobs are producer-authored JSON of unbounded shape; render them
  *  preformatted and capped rather than trying to pretty-print every variant. */
 const EVIDENCE_MAX_CHARS = 4000;
+
+/** Spelled out in full: Tailwind only generates classes it finds literally. */
+const MEMBERS_SECTION =
+  'sm:[&_[data-testid=finding-members-list-bulk]]:sticky sm:[&_[data-testid=finding-members-list-bulk]]:top-0 sm:[&_[data-testid=finding-members-list-bulk]]:z-10';
+
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 function formatEvidence(evidence: unknown): string {
   if (evidence == null) return '';
@@ -35,20 +44,31 @@ interface FindingDrawerProps {
   onStatusChange?: (finding: FleetFinding) => void;
   /** Task 10 supplies the remediation action picker; default is a no-op. */
   onRemediate?: (finding: FleetFindingDetail) => void;
+  /** Called with each loaded detail, so the feed learns which organization the
+   *  open finding belongs to (a hash deep link carries only its id). */
+  onLoaded?: (finding: FleetFindingDetail) => void;
 }
 
 export default function FindingDrawer({
-  findingId, onClose, onStatusChange, onRemediate,
+  findingId, onClose, onStatusChange, onRemediate, onLoaded,
 }: FindingDrawerProps) {
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [finding, setFinding] = useState<FleetFindingDetail | null>(null);
+  // The details with the id they were read for: another finding's details (and
+  // its members list) never show under this id while this one loads, and the
+  // lifecycle buttons act on `findingId`.
+  const [loaded, setLoaded] = useState<{ forId: string; detail: FleetFindingDetail } | null>(null);
+  const finding = loaded?.forId === findingId ? loaded.detail : null;
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<FleetFindingLifecycleAction | null>(null);
   const [showDismiss, setShowDismiss] = useState(false);
   const [dismissNotes, setDismissNotes] = useState('');
   const mounted = useRef(true);
+  // Latest callback without making it a load dependency: a parent passing an
+  // inline function must not refetch the finding on every render.
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
 
   useEffect(() => {
     mounted.current = true;
@@ -65,11 +85,12 @@ export default function FindingDrawer({
     getFinding(findingId)
       .then((detail) => {
         if (cancelled) return;
-        setFinding(detail);
+        setLoaded({ forId: findingId, detail });
+        onLoadedRef.current?.(detail);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setFinding(null);
+        setLoaded(null);
         setError(
           err instanceof Error && err.message
             ? err.message
@@ -83,24 +104,14 @@ export default function FindingDrawer({
     return () => { cancelled = true; };
   }, [findingId, stableT]);
 
-  const drawerRef = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      // This listener is on `window`, so it stays armed while the run-progress
-      // panel is layered over the drawer — Escape was closing the drawer
-      // underneath instead of the panel the operator was actually looking at.
-      // Defer to any modal dialog above us; each owns its own Escape.
-      const layeredAbove = Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).some(
-        (el) => el !== drawerRef.current
-      );
-      if (layeredAbove) return;
-      onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  // Another finding is another list: its members start on page one with the
+  // default order, whatever the previous finding's list left in the URL.
+  const shownFindingId = useRef(findingId);
+  useIsomorphicLayoutEffect(() => {
+    if (shownFindingId.current === findingId) return;
+    shownFindingId.current = findingId;
+    clearFindingMembersHash();
+  }, [findingId]);
 
   const runLifecycle = useCallback(
     async (action: FleetFindingLifecycleAction, notes?: string) => {
@@ -112,8 +123,11 @@ export default function FindingDrawer({
           ? await patchFinding(findingId, action)
           : await patchFinding(findingId, action, notes);
         if (!mounted.current) return;
-        // Merge onto the loaded detail so members/runs survive the transition.
-        setFinding((prev) => (prev ? { ...prev, ...updated } : prev));
+        // Merge onto the loaded detail so members/runs survive the transition;
+        // never onto another finding's, opened while the request ran.
+        setLoaded((prev) =>
+          prev && prev.forId === findingId ? { forId: findingId, detail: { ...prev.detail, ...updated } } : prev
+        );
         setShowDismiss(false);
         setDismissNotes('');
         onStatusChange?.(updated);
@@ -141,64 +155,46 @@ export default function FindingDrawer({
   const busy = pendingAction !== null;
 
   return (
-    <>
-      <div
-        className="fixed inset-0 z-40 bg-black/40"
-        onClick={onClose}
-        data-testid="finding-drawer-backdrop"
-        aria-hidden="true"
-      />
-      <aside
-        ref={drawerRef}
-        data-testid="finding-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label={finding?.title ?? t('longTail.fleet.FindingDrawer.heading')}
-        className="fixed right-0 top-0 z-50 flex h-full w-full max-w-2xl flex-col border-l bg-card text-card-foreground shadow-2xl"
-      >
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b p-4">
-          <div className="min-w-0">
-            <h2 className="truncate text-base font-semibold">
-              {finding?.title ?? t('longTail.fleet.FindingDrawer.heading')}
-            </h2>
-            {finding && (
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span
-                  className={cn(
-                    'rounded-full px-2 py-0.5 font-medium',
-                    STATUS_CHIP_CLASSES[finding.status]
-                  )}
-                >
-                  {t(/* i18n-dynamic */ STATUS_LABEL_KEYS[finding.status])}
-                </span>
-                {finding.orgName && <span>{finding.orgName}</span>}
-                <span>
-                  {t('longTail.fleet.FindingDrawer.meta.firstSeen', {
-                    when: formatRelativeTime(new Date(finding.firstSeenAt)),
-                  })}
-                </span>
-                <span>
-                  {t('longTail.fleet.FindingDrawer.meta.lastSeen', {
-                    when: formatRelativeTime(new Date(finding.lastSeenAt)),
-                  })}
-                </span>
-              </div>
+    <Drawer
+      open
+      onClose={onClose}
+      width="max-w-4xl"
+      dataTestId="finding-drawer"
+      // The run-progress panel opens over this drawer while focus stays here
+      // (the remediation dialog hands it back to Remediate) and listens for
+      // Escape on `window`: Escape closes that panel first, then this drawer.
+      yieldEscapeToModalsAbove
+      title={<span className="block truncate">{finding?.title ?? t('longTail.fleet.FindingDrawer.heading')}</span>}
+    >
+      {finding && (
+        <div
+          className="flex flex-wrap items-center gap-2 border-b px-5 py-2 text-xs text-muted-foreground"
+          data-testid="finding-drawer-meta"
+        >
+          <span
+            className={cn(
+              'rounded-full px-2 py-0.5 font-medium',
+              STATUS_CHIP_CLASSES[finding.status]
             )}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            data-testid="finding-drawer-close"
-            aria-label={t('actions.close')}
-            className="rounded-md border p-1.5 text-muted-foreground transition-colors hover:bg-muted"
           >
-            <X className="h-4 w-4" />
-          </button>
+            {t(/* i18n-dynamic */ STATUS_LABEL_KEYS[finding.status])}
+          </span>
+          {finding.orgName && <span>{finding.orgName}</span>}
+          <span>
+            {t('longTail.fleet.FindingDrawer.meta.firstSeen', {
+              when: formatRelativeTime(new Date(finding.firstSeenAt)),
+            })}
+          </span>
+          <span>
+            {t('longTail.fleet.FindingDrawer.meta.lastSeen', {
+              when: formatRelativeTime(new Date(finding.lastSeenAt)),
+            })}
+          </span>
         </div>
+      )}
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4" data-testid="finding-drawer-body">
           {isLoading && (
             <div className="flex items-center justify-center p-10" data-testid="finding-drawer-loading">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -275,52 +271,15 @@ export default function FindingDrawer({
                 </pre>
               </section>
 
-              <section>
+              {/* The list's bulk bar sticks to the top of this scrolling body
+                  (from sm up; below it the bar is pinned to the viewport
+                  bottom), so a selection's actions stay in view while the
+                  rows scroll. */}
+              <section data-testid="finding-drawer-members" className={MEMBERS_SECTION}>
                 <h3 className="mb-2 text-sm font-semibold">
                   {t('longTail.fleet.FindingDrawer.membersHeading')}
                 </h3>
-                {finding.members.length === 0 ? (
-                  <p className="text-sm text-muted-foreground" data-testid="finding-members-empty">
-                    {t('longTail.fleet.FindingDrawer.membersEmpty')}
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto rounded-md border">
-                    <table className="w-full text-sm">
-                      <thead className="bg-muted/50 text-xs text-muted-foreground">
-                        <tr>
-                          <th className="p-2 text-left font-medium">
-                            {t('longTail.fleet.FindingDrawer.table.device')}
-                          </th>
-                          <th className="p-2 text-left font-medium">
-                            {t('longTail.fleet.FindingDrawer.table.source')}
-                          </th>
-                          <th className="p-2 text-left font-medium">
-                            {t('longTail.fleet.FindingDrawer.table.lastSeen')}
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y">
-                        {finding.members.map((m) => (
-                          <tr key={m.deviceId} data-testid={`finding-member-${m.deviceId}`}>
-                            <td className="p-2">
-                              <a
-                                href={`/devices/${m.deviceId}`}
-                                data-testid={`finding-member-link-${m.deviceId}`}
-                                className="text-primary hover:underline"
-                              >
-                                {m.displayName || m.hostname}
-                              </a>
-                            </td>
-                            <td className="p-2 text-muted-foreground">{m.sourceKind}</td>
-                            <td className="p-2 text-muted-foreground">
-                              {formatRelativeTime(new Date(m.lastSeenAt))}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                <FindingMembersList findingId={finding.id} orgId={finding.orgId} />
               </section>
 
               <section>
@@ -372,7 +331,7 @@ export default function FindingDrawer({
 
         {/* Actions */}
         {finding && !error && (
-          <div className="border-t p-4">
+          <div className="border-t px-5 py-4">
             {showDismiss && (
               <div className="mb-3 rounded-md border bg-muted/30 p-3" data-testid="finding-dismiss-popover">
                 <label
@@ -486,7 +445,6 @@ export default function FindingDrawer({
             </div>
           </div>
         )}
-      </aside>
-    </>
+    </Drawer>
   );
 }

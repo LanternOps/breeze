@@ -63,6 +63,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   AI_TRANSCRIPT_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   AI_TRANSCRIPT_RETENTION_ENFORCE: 'retention enforcement switch',
   AI_TRANSCRIPT_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
+  AI_TRANSCRIPT_DIR_SHARED: 'multi-process test topology: transcript directory is mounted by every API process',
   AI_TRANSCRIPT_SWEEPER_CRON: 'job schedule override',
   AI_TRANSCRIPT_SWEEPER_ENABLED: 'job toggle',
   AI_TRANSCRIPT_SWEEPER_GRACE_HOURS: 'transcript sweep grace window',
@@ -224,6 +225,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   DB_POOL_HEALTH_WINDOW_MS: 'database pool/watchdog tuning',
   DB_REQUEST_STATEMENT_TIMEOUT_MS: 'database pool/watchdog tuning',
   DB_POOL_MAX: 'database pool/watchdog tuning',
+  DB_POOL_INTERACTIVE_RESERVE: 'database pool: permits reserved for console/API requests (#8840); 0 disables',
   DB_POLICY_STATEMENT_CONTEXT_DISABLED: 'database maintenance switch',
   DB_AUTO_PREPARE: 'database pool tuning: automatic statement preparation (#13913), off by default',
   DB_AUTO_PREPARE_MIN_HITS: 'database pool tuning: automatic statement preparation threshold (#13913)',
@@ -566,6 +568,11 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // REQUIRE_*
   REQUIRE_DB_ON_STARTUP: 'boot strictness flag',
   REQUIRE_REDIS_ON_STARTUP: 'boot strictness flag',
+  // RESTART_*
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_DAYS: 'data retention window',
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE: 'retention enforcement switch',
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
   // RESTORE_*
   RESTORE_POINT_ATTEMPT_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   RESTORE_POINT_ATTEMPT_RETENTION_DAYS: 'data retention window',
@@ -697,6 +704,8 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   SNMP_METRICS_RETENTION_DAYS: 'data retention window',
   SNMP_METRICS_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
   // SOFTWARE_*
+  SOFTWARE_UPLOAD_DIR: 'filesystem path',
+  SOFTWARE_UPLOAD_DIR_SHARED: 'multi-process test topology: upload directory is mounted by every API process',
   SOFTWARE_INSTALL_REMEDIATION_MAX_ATTEMPTS: 'remediation retry limit',
   SOFTWARE_INSTALL_REMEDIATION_MAX_PER_PASS: 'worker throughput knob',
   SOFTWARE_INVENTORY_OBSERVATION_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
@@ -773,4 +782,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // WS_*
   WS_TICKETS_REQUIRE_REDIS: 'remote access strictness flag',
   WS_TICKET_BIND_IP: 'remote access ticket binding flag',
+  // Several API processes (#13656 W3a1); documented when that topology ships
+  BREEZE_INSTANCE_SLOT: 'stable name of one API process among several (unset with one)',
+  BREEZE_REMOTE_TICKET_V3: 'rollout switch: bind viewer tickets to the API process that owns the agent socket',
 };

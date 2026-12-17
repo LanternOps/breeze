@@ -393,6 +393,7 @@
     "title": "Gestione patch",
     "description": "Gestisci anelli di aggiornamento, approvazioni, conformità e distribuzioni patch.",
     "ringScopeHint": "Gli anelli di aggiornamento sono gestiti a livello di partner",
+    "approvalsPermissionRequired": "Per approvare, rifiutare o rinviare le patch è necessaria l’autorizzazione devices:execute.",
     "partnerWideAccess": {
       "approvals": "Per approvare, rifiutare o rinviare le patch è necessario l’accesso a tutte le organizzazioni.",
       "rings": "Per creare, modificare o eliminare gli anelli di aggiornamento è necessario l’accesso a tutte le organizzazioni."
@@ -733,13 +734,8 @@
   },
   "vendorUpdates": {
     "description": "Lo strumento di aggiornamento di ciascun produttore, mantenuto in esecuzione con una pianificazione tramite un criterio di configurazione. I dispositivi che nessun criterio di questo tipo raggiunge risultano Non gestiti.",
-    "loadError": "Impossibile caricare gli aggiornamenti del produttore.",
     "retry": "Riprova",
-    "pickOrganization": "Seleziona un’organizzazione per vedere i suoi aggiornamenti del produttore.",
-    "loading": "Caricamento degli aggiornamenti del produttore",
     "empty": "Nessun dispositivo corrisponde a questo filtro.",
-    "vendorFilter": "Produttore",
-    "allVendors": "Tutti i produttori",
     "state": {
       "upToDate": "Aggiornato",
       "overdue": "In ritardo",
@@ -747,12 +743,10 @@
       "notSupported": "Non supportato",
       "notManaged": "Non gestito",
       "waitingForReboot": "In attesa del riavvio",
-      "rebootOverdue": "Riavvio in ritardo"
+      "rebootOverdue": "Riavvio in ritardo",
+      "pendingRefresh": "In valutazione"
     },
     "columns": {
-      "device": "Dispositivo",
-      "organization": "Organizzazione",
-      "site": "Sede",
       "vendor": "Produttore",
       "state": "Stato",
       "lastRun": "Ultima esecuzione",
@@ -760,8 +754,14 @@
     },
     "never": "Mai",
     "scheduleNotHandedBack": "Breeze non è riuscito a restituire la pianificazione dello strumento del produttore",
-    "range": "{{from}}–{{to}} di {{total}}",
-    "previous": "Precedente",
-    "next": "Avanti"
+    "pendingRefreshHint": "Breeze non ha ancora determinato il criterio degli aggiornamenti del produttore per questo dispositivo. Lo stato compare al termine dell’aggiornamento.",
+    "pendingNotice_one": "{{count}} dispositivo è ancora in valutazione e appare come In valutazione fino al termine. Premi Aggiorna per vedere il resto al termine.",
+    "pendingNotice_other": "{{count}} dispositivi sono ancora in valutazione e appaiono come In valutazione fino al termine. Premi Aggiorna per vedere il resto al termine.",
+    "refresh": "Aggiorna",
+    "actions": {
+      "view": "Visualizza aggiornamenti del produttore"
+    },
+    "pickOrganizationToRefresh": "Seleziona un’organizzazione per determinare il criterio degli aggiornamenti del produttore dei dispositivi mostrati In valutazione.",
+    "refreshError": "Impossibile aggiornare gli stati degli aggiornamenti del produttore. I conteggi non sono disponibili."
   }
 }

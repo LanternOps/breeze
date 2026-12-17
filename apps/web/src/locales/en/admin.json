@@ -210,6 +210,7 @@
       },
       "table": {
         "hostname": "Hostname",
+        "agentId": "Agent ID",
         "os": "OS",
         "quarantinedAt": "Quarantined At",
         "reason": "Reason",
@@ -227,7 +228,6 @@
         "descriptionPrefix": "Are you sure you want to deny",
         "descriptionSuffix": "This will permanently decommission the device and revoke its certificate. The agent will stop reporting and the device will no longer be managed.",
         "cancel": "Cancel",
-        "denying": "Denying...",
         "confirm": "Deny & Decommission"
       }
     },
@@ -1536,10 +1536,6 @@
       "remote_multi_monitor": {
         "name": "Display picker (viewer)",
         "description": "Choose which display to view in the remote desktop viewer."
-      },
-      "device_list_v2": {
-        "name": "New device list",
-        "description": "The Devices page list that filters, sorts and pages on the server."
       }
     }
   }

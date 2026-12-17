@@ -18,6 +18,13 @@ const flagState = vi.hoisted(() => ({
   ENABLE_NETWORK_DEVICES_IN_LIST: true,
   ENABLE_ENDPOINT_AV_FEATURES: false,
 }));
+// The old list (`#list=classic`, kept for one release by #13852 W3a4): these
+// cases drive it. W3b removes the old list and ports or drops them.
+vi.mock('./list/classicList', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./list/classicList')>()),
+  useClassicDeviceList: () => ({ classic: true, showClassic: () => {}, showNew: () => {} }),
+}));
+
 vi.mock('@/lib/featureFlags', () => flagState);
 
 // ---------------------------------------------------------------------------
@@ -32,7 +39,7 @@ vi.mock('../../stores/auth', () => ({
 
 // #7217 — "Install agent…" is offered only to a role that can mint enrollment
 // keys (organizations:write). Mutable so a case can drop the grant.
-const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write']) }));
+const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write', 'devices:write']) }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({
     permissions: [],
@@ -1216,10 +1223,11 @@ describe('DevicesPage — device class segment filter (#1424)', () => {
     const list = await renderMixedFleetRaw();
     await waitFor(() => expect(list.getAttribute('data-device-count')).toBe('1'));
 
-    // "Add network asset" replaces the whole hash; closing the modal clears it.
+    // "Add network asset" puts its token first and keeps the list's keys (#13862);
+    // an outside writer may still clear the whole hash, as below.
     fireEvent.click(screen.getByTestId('devices-page-add-menu-trigger'));
     fireEvent.click(screen.getByTestId('devices-page-add-menu-network-asset'));
-    expect(window.location.hash).toBe('#add-network-asset');
+    expect(window.location.hash).toBe('#add-network-asset&deviceClass=network');
     await act(async () => { await new Promise(r => setTimeout(r, 20)); });
     window.location.hash = '';
     await act(async () => { await new Promise(r => setTimeout(r, 20)); });
@@ -3979,7 +3987,7 @@ describe('DevicesPage — header "Add" split menu (#5213)', () => {
   });
 
   it('does not offer "Install agent…" to a role that cannot mint enrollment keys (#7217)', async () => {
-    permState.grants = new Set();
+    permState.grants = new Set(['devices:write']);
     try {
       render(<DevicesPage />);
       await screen.findByTestId('device-list');
@@ -3990,7 +3998,7 @@ describe('DevicesPage — header "Add" split menu (#5213)', () => {
       // The asset entries do not need enrollment keys and stay available.
       expect(screen.getByTestId('devices-page-add-menu-add-manual-asset')).toBeTruthy();
     } finally {
-      permState.grants = new Set(['organizations:write']);
+      permState.grants = new Set(['organizations:write', 'devices:write']);
     }
   });
 
@@ -4246,14 +4254,14 @@ describe('DevicesPage — empty states (#9036)', () => {
   });
 
   it('(a) hides Install agent for a role that cannot mint enrollment keys', async () => {
-    permState.grants = new Set();
+    permState.grants = new Set(['devices:write']);
     try {
       selectOrg('Acme Dental');
       await renderEmpty();
       await screen.findByTestId('devices-empty-org');
       expect(screen.queryByTestId('devices-empty-install-agent')).toBeNull();
     } finally {
-      permState.grants = new Set(['organizations:write']);
+      permState.grants = new Set(['organizations:write', 'devices:write']);
     }
   });
 

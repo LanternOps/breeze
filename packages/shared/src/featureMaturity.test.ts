@@ -29,7 +29,6 @@ const PINNED_HIDDEN = [
   'backup_instant_boot',
   'hp_warranty_collection',
   'remote_multi_monitor',
-  'device_list_v2',
 ];
 
 const PINNED_BETA = [
@@ -93,7 +92,7 @@ describe('feature maturity registry', () => {
 
   it('lists every key exactly once across hidden and beta', () => {
     expect([...FEATURE_KEYS]).toEqual([...PINNED_HIDDEN, ...PINNED_BETA]);
-    expect(Object.keys(FEATURE_MATURITY)).toHaveLength(55);
+    expect(Object.keys(FEATURE_MATURITY)).toHaveLength(54);
   });
 
   it('pins the docs-only keys, all of them beta', () => {
@@ -209,9 +208,12 @@ describe('partner-previewable keys', () => {
     expect(barrel.PARTNER_PREVIEWABLE_FEATURE_KEYS).toBe(PARTNER_PREVIEWABLE_FEATURE_KEYS);
   });
 
-  it('the new device list (device_list_v2) is hidden and can be previewed per partner', () => {
-    expect(FEATURE_MATURITY.device_list_v2).toBe('hidden');
-    expect(isPartnerPreviewable('device_list_v2')).toBe(true);
+  it('the new device list (device_list_v2) is generally available: no registry entry, not previewable (#13852 W3a4)', () => {
+    expect(isFeatureKey('device_list_v2')).toBe(false);
+    expect(isPartnerPreviewable('device_list_v2')).toBe(false);
+    expect(PARTNER_PREVIEWABLE_FEATURE_KEYS as readonly string[]).not.toContain('device_list_v2');
+    // A stored grant left over from the preview adds nothing.
+    expect(effectivePreviewKeys([], ['device_list_v2'])).toEqual([]);
   });
 
   it('isPartnerPreviewable is false for beta, GA, unknown and prototype names', () => {

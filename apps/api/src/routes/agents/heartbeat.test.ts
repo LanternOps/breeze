@@ -8199,6 +8199,34 @@ describe('POST /agents/:id/heartbeat — agentRuntime gauges (#2389)', () => {
     expect(metricsInsert?.customMetrics).toBeNull();
   });
 
+  // The counter is bumped from what the writer returned, after the org
+  // transaction: a beat that rolls back must not count (#14216).
+  it('counts the stored sample once, after the org transaction has ended', async () => {
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+    const { metricsRegistry } = await import('../../services/metricsRegistry');
+    const written = async () => {
+      const metric = await metricsRegistry.getSingleMetric('breeze_metric_rows_written_total')!.get();
+      return metric.values.find((v) => v.labels.table === 'device_metrics')?.value ?? 0;
+    };
+    const before = await written();
+    const atTransactionEnd: number[] = [];
+    withDbAccessContextMock.mockImplementationOnce(async (_context: unknown, fn: () => Promise<unknown>) => {
+      const result = await fn();
+      atTransactionEnd.push(await written());
+      return result;
+    });
+
+    const resp = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(minimalHeartbeatBody),
+    });
+
+    expect(resp.status).toBe(200);
+    expect(atTransactionEnd).toEqual([before]);
+    expect(await written()).toBe(before + 1);
+  });
+
   // NOTE: schema-level tolerance (malformed agentRuntime dropped via .catch)
   // is covered in schemas.heartbeatTolerance.test.ts — this route test mocks
   // zValidator out, so the handler never sees schema-dropped fields.

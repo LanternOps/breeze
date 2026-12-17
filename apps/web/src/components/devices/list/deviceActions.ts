@@ -70,7 +70,8 @@ import {
 export const START_CHAT_ACTION_ID = 'start-chat';
 const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'terminal', START_CHAT_ACTION_ID, 'edit-details'] as const;
 export type RowOnlyDeviceActionId = typeof ROW_ONLY_IDS[number];
-// The page-only bulk actions (patch scan and install, `DEVICE_PAGE_BULK_ACTION_IDS`)
+// The page-only bulk actions (patch scan and install, group admit and dismiss,
+// `DEVICE_PAGE_BULK_ACTION_IDS`)
 // are not in this registry: the page that offers them passes them to
 // `DeviceListView` as `pageActions`.
 export type DeviceActionId = DeviceStandardBulkActionId | RowOnlyDeviceActionId;
@@ -168,7 +169,9 @@ export const DEVICE_ACTION_PERMISSIONS: Record<
 
 /**
  * The permission each page-only bulk action's API route requires (UX gate; the
- * API re-checks): POST /patches/scan and POST /patches/install.
+ * API re-checks): POST /patches/scan, POST /patches/install and
+ * POST /groups/:id/admissions, which needs `devices:write` too
+ * (`useDeviceListReview` offers a decision only with both).
  */
 export const DEVICE_PAGE_ACTION_PERMISSIONS: Record<
   DevicePageBulkActionId,
@@ -176,6 +179,8 @@ export const DEVICE_PAGE_ACTION_PERMISSIONS: Record<
 > = {
   'patch-scan': { resource: 'devices', action: 'execute' },
   'patch-install': { resource: 'devices', action: 'execute' },
+  'group-admit': { resource: 'devices', action: 'execute' },
+  'group-dismiss': { resource: 'devices', action: 'execute' },
 };
 
 /** `resource:action` of a page-only bulk action, as `ObjectAction.permission` names it. */
@@ -337,7 +342,7 @@ function bulkEligibility(id: DeviceStandardBulkActionId, t: DeviceTranslation): 
     // Wake and Disable maintenance act on a status: a device already online has
     // nothing to wake, and one not in maintenance has nothing to disable. The row
     // counts as skipped in the bar hint and the confirmation. The shared limits'
-    // `excludeStatuses` is the server's own set and stays as it is.
+    // `excludeStatuses` carries the same rule for "all matching" (#14307).
     if (id === 'wake' && facts.status === 'online') {
       return { reason: t('devices:deviceListV2.actions.reasons.alreadyOnline') };
     }

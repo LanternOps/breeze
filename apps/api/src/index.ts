@@ -21,7 +21,9 @@ import { exceptPathPrefix } from './middleware/pathExemption';
 import { requestPathLogger } from './middleware/requestPathLogger';
 import { notFoundResponse } from './middleware/notFoundResponse';
 import { agentAdmission } from './middleware/agentAdmission';
+import { publicAuthPoolLane } from './middleware/poolLane';
 import { startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
+import { startInstanceRegistry, stopInstanceRegistry } from './services/instanceRegistry';
 import { createGlobalBodyLimitMiddleware } from './middleware/bodyLimitGate';
 import { globalRateLimit, registerGlobalRateLimitSkipPrefix } from './middleware/globalRateLimit';
 import { exceptTunnelSurface, isTunnelSurface, tunnelHostClassifier, tunnelHostDispatch } from './middleware/tunnelHostDispatch';
@@ -356,6 +358,9 @@ import {
   shutdownAgentCommandRelayWorker,
 } from './jobs/agentCommandRelayWorker';
 import { shutdownAgentCommandRelayQueue } from './services/agentCommandRelay';
+import { startAgentDisconnectSubscriber, stopAgentDisconnectSubscriber } from './services/agentDisconnectSubscriber';
+import { startClusterWaiterSubscriber, stopClusterWaiterSubscriber } from './services/clusterWaiters';
+import { startAgentSocketRecheck, stopAgentSocketRecheck } from './services/agentSocketRecheck';
 import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeRole, eventDispatchMode } from './config/env';
 import { wispActingInputsSummary, wispEnabled } from './config/env';
 import { installWispGrantHooks } from './services/wisp/grantLifecycle';
@@ -378,6 +383,7 @@ import { initializeDatabaseForStartup } from './db/databaseStartup';
 import { observeReadOnlyProbeResult, TRANSACTION_READ_ONLY_PROBE_SQL } from './db/readOnlyDatabase';
 import { installReadOnlyLogThrottle } from './db/readOnlyLogThrottle';
 import { startDbStorageSampler, stopDbStorageSampler } from './services/dbStorageMetrics';
+import { startMetricStorageSampler, stopMetricStorageSampler } from './services/metricsStore';
 import { clearPermissionCache } from './services/permissions';
 import { loadBuiltinExtensions } from './extensions/builtinExtensions';
 import { extensionContributionRegistry } from './extensions/contributionRegistry';
@@ -537,6 +543,13 @@ app.use('*', agentAdmission());
 // tunnel-site assertion. Runs after metrics/logging (they cover tunnel traffic)
 // and before every app header/CORS middleware (those skip tunnel surfaces).
 app.use('*', tunnelHostClassifier());
+// #8840: pre-auth sign-in routes (/api/v1/auth/*: login, refresh, MFA; public
+// SSO; portal login) take the interactive lane, sub-capped, so sign-in still
+// works while agent ingest saturates the DB pool. Authenticated routes get their lane from their
+// auth middleware; anything else is background (middleware/poolLane.ts).
+// After the classifier, because it matches on method + path only: on a tunnel
+// host those are the device's own paths, and they stay background.
+app.use('*', exceptTunnelSurface(publicAuthPoolLane()));
 
 // The tunnel-http proxy route (routes/tunnelHttp.ts) sets its own response
 // headers on every request — a restrictive sandboxed CSP that intentionally
@@ -1541,6 +1554,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   // process that is deliberately winding down and no longer serving traffic.
   stopEventLoopMonitor();
   stopAdmissionControl();
+  stopInstanceRegistry();
   // #3214. Also already unref'd, so this is tidiness — but it additionally stops
   // the watchdog opening a fresh probe connection while the pool is draining,
   // which would report `database-unreachable` about a process that is simply
@@ -1549,6 +1563,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   stopWedgedBackendMonitor();
   stopReadOnlySessionRecovery();
   stopDbStorageSampler();
+  stopMetricStorageSampler();
   // #11741: deferred startup writes (CIS catalog seed, patch-settings repair)
   // must not retry against a pool that is draining.
   stopDeferredWrites();
@@ -1648,6 +1663,12 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
         shutdownEventDispatchWorker,
         shutdownEventDispatchQueue,
         shutdownAgentCommandRelayWorker,
+        // #13656 W2c: agent sockets can stay open until the process exits, so
+        // these stop only now, before Redis and the DB pool do.
+        stopAgentDisconnectSubscriber,
+        // #13656 W2d: waiters can be settled from other processes until exit.
+        stopClusterWaiterSubscriber,
+        stopAgentSocketRecheck,
         // #4134: per-instance producer handles (shared connection; hygiene).
         shutdownAgentCommandRelayQueue,
       ],
@@ -1893,6 +1914,8 @@ async function bootstrap(): Promise<void> {
   // #11732: database size + DB_STORAGE_LIMIT_GB for the storage headroom
   // alerts. One pg_database_size() per 5 minutes.
   startDbStorageSampler();
+  // #14216: bytes per metric table, one catalog query per 5 minutes.
+  startMetricStorageSampler();
   // Migrations may have changed role_permissions (W02 seeded agreements:* and
   // back-filled it onto every role holding the equivalent contracts grant), and
   // the permission resolver caches UserPermissions for CACHE_TTL = 5 minutes
@@ -2150,6 +2173,10 @@ async function bootstrap(): Promise<void> {
   // it in a presence lease (producers answer `offline` for a shard without an
   // owner). The consumer itself starts in initializeWorkers(). Never throws.
   if (breezeRole() !== 'worker' && startupChecks.redisOk) await claimAgentCommandRelayShard();
+  // #13656 W2a: the shard owner key just claimed is this process's entry in
+  // the live-instance registry; this loop only reads the registry and
+  // publishes the topology (a second live BREEZE_ROLE=all process is flagged).
+  if (breezeRole() !== 'worker') startInstanceRegistry();
 
   // W08: start sampling only after migrations and boot work, so their stalls
   // never enter the controller's history. Admission never affects /ready.
@@ -2174,6 +2201,13 @@ async function bootstrap(): Promise<void> {
   });
 
   injectWebSocket(server);
+  // #13656 W2c: from the first socket on, whatever Redis or the workers below
+  // do: the periodic re-check needs neither, and the subscriber retries until
+  // Redis answers. Neither blocks boot; both are no-ops on the worker role.
+  startAgentSocketRecheck();
+  startAgentDisconnectSubscriber();
+  // #13656 W2d: waiters across processes; the same retrying loop, it does not block boot and is a no-op on the worker role.
+  startClusterWaiterSubscriber();
 
   console.log(`Breeze API running at http://localhost:${port}`);
   console.log(`WebSocket endpoint available at ws://localhost:${port}/api/v1/agent-ws/:id/ws`);

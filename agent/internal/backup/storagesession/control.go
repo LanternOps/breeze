@@ -21,6 +21,7 @@ import (
 // providers: the validated descriptor, the agent credential, the lease and
 // its renewal, and the "session lost" state. Safe for concurrent use.
 type sessionControl struct {
+	budget  seedBudget
 	base    context.Context
 	cancel  context.CancelFunc
 	done    chan struct{}
@@ -360,6 +361,11 @@ func (c *sessionControl) controlRequest(ctx context.Context, op string, body any
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.creds.AgentToken)
 	req.Header.Set(SessionHeader, c.desc.Token)
+	if c.desc.Scope == ScopeSnapshotWrite {
+		if err := c.chargeSeedRequest(op, body); err != nil {
+			return nil, err
+		}
+	}
 	resp, err := c.control.Do(req)
 	if err == nil {
 		c.observeServerDate(resp.Header.Get("Date"), c.now())
@@ -470,6 +476,9 @@ func (c *sessionControl) renewIfDue(ctx context.Context, force, afterBackoff boo
 		return c.renewNotBefore.Sub(now), nil
 	}
 	resp, err := c.controlRequest(ctx, renewOp, map[string]any{})
+	if seedLimit(err) {
+		return 0, err
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return 0, fmt.Errorf("storage session: renew cancelled: %w", ctx.Err())
@@ -481,13 +490,17 @@ func (c *sessionControl) renewIfDue(ctx context.Context, force, afterBackoff boo
 	switch status := resp.StatusCode; {
 	case status == http.StatusOK:
 		var wire struct {
-			ExpiresAt string `json:"expiresAt"`
+			ExpiresAt string          `json:"expiresAt"`
+			Usage     json.RawMessage `json:"usage"`
 			// ExpiresIn, when present, is the lease's remaining lifetime in
 			// whole seconds; it needs no clock agreement at all.
 			ExpiresIn *int64 `json:"expiresIn"`
 		}
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&wire); err != nil {
 			return backoff(renewFailureBackoff), nil
+		}
+		if wire.Usage != nil && c.desc.Scope == ScopeSnapshotWrite {
+			c.budget.observeUsage(wire.Usage)
 		}
 		now = c.serverNow() // the answer may have taught the skew
 		expiresAt, err := time.Parse(time.RFC3339, wire.ExpiresAt)

@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -8,11 +9,15 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/securefs"
+	"github.com/breeze-rmm/agent/internal/volinfo"
 )
 
 // projectFileSpool estimates peak disk use from the last available counts.
@@ -52,16 +57,19 @@ type fileSpool struct {
 	// path names the run directory in errors and is where free space is
 	// measured. It is set only once the run directory is ours, so Close
 	// never removes a run directory it did not verify.
-	path    string
-	name    string
-	release func()
-	free    extsort.FreeSpace
+	path         string
+	name         string
+	release      func()
+	free         extsort.FreeSpace
+	seedCoverage bool
+	seedMerge    bool
 }
 
-// Only an open failure can fall back. Once the journal has been
-// opened, replaying the run with a different pass is unsafe.
+// Before journal replay and the walk, any workspace failure (including
+// projection plus min(1 GiB, 2% of volume) not fitting) selects in-memory.
+// After that boundary, never switch passes: a shortfall aborts with disk_full.
 func fallbackOnWorkspaceError(err error) bool {
-	return err != nil && !errors.Is(err, extsort.ErrDiskFull) && !extsort.IsFull(err)
+	return err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
 }
 
 // openWalkSpool is only for spill-enabled walks. The caller projects the
@@ -105,7 +113,7 @@ func openFileSpool(staging string, projected uint64, free extsort.FreeSpace, onS
 	// Close only removes a run directory after we have verified ownership.
 	s.path = path
 	if err := s.checkSpace(projected); err != nil {
-		return nil, extsort.WriteError(path, projected, err)
+		return nil, err
 	}
 	// Only external sort writes use this probe. Workspace preflights
 	// and the ordinary manifest writer must not mark a small run spilled.
@@ -116,7 +124,7 @@ func openFileSpool(staging string, projected uint64, free extsort.FreeSpace, onS
 		}
 		probe = func(dir string) (uint64, uint64, error) { onSpill[0](); return free(dir) }
 	}
-	s.Dir, err = extsort.OpenInRoot(s.run, path, probe)
+	s.Dir, err = extsort.OpenInRoot(s.run, path, sortSpace(probe))
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +284,66 @@ func privateSpoolDir(path string) (os.FileInfo, error) {
 
 // Free space is measured by path: statfs writes and deletes nothing, so a
 // swapped name can at worst misreport space, never redirect a write.
-func (s *fileSpool) checkSpace(need uint64) error { return extsort.CheckSpace(s.path, need, s.free) }
+func (s *fileSpool) checkSpace(need uint64) error { return s.checkVolume(s.path, need) }
+
+func fileSpace(dir string, free extsort.FreeSpace) (available, reserve uint64, err error) {
+	if free == nil {
+		free = extsort.Available
+	}
+	available, total, err := free(dir)
+	return available, min(uint64(1<<30), total/50), err
+}
+
+// Keep the projection details separate from the retry advice. The latter
+// applies only after the pass has committed to streaming.
+type spoolShortfall struct {
+	detail string
+	bytes  uint64
+}
+
+func (e *spoolShortfall) Error() string {
+	return "disk_full: " + e.detail + "; nothing was published and the next run resumes"
+}
+func (e *spoolShortfall) Unwrap() error { return extsort.ErrDiskFull }
+
+func warnWorkspaceFallback(cause, cleanup error) {
+	var short *uint64
+	if e, ok := errors.AsType[*spoolShortfall](cause); ok {
+		short = &e.bytes
+		cause = errors.New(e.detail)
+	}
+	log.Warn("backup workspace unavailable, using in-memory backup pass", "reason", errors.Join(cause, cleanup), "bytesShort", short)
+}
+
+func (s *fileSpool) checkVolume(dir string, need uint64) error {
+	n, reserve, err := fileSpace(dir, s.free)
+	if err != nil {
+		return extsort.WriteError(dir, need, err)
+	}
+	if n >= reserve && n-reserve >= need {
+		return nil
+	}
+	short := need - min(n, need)
+	if n >= need {
+		short = reserve - (n - need)
+	} else {
+		short += min(math.MaxUint64-short, reserve)
+	}
+	return &spoolShortfall{detail: fmt.Sprintf("%s needs %d bytes plus reserve (%d bytes short), %d bytes free", dir, need, short, n), bytes: short}
+}
+
+// The shared sorter subtracts at least 1 GiB and requires strictly more
+// than need. Translate our inclusive budget without changing inventory policy.
+func sortSpace(probe extsort.FreeSpace) extsort.FreeSpace {
+	return func(dir string) (uint64, uint64, error) {
+		n, reserve, err := fileSpace(dir, probe)
+		if err != nil || n < reserve {
+			return n, 0, localWriteError(err)
+		}
+		const offset = 1<<30 + 1
+		return min(n-reserve, uint64(math.MaxUint64-offset)) + offset, 0, nil
+	}
+}
 
 // Close removes run through the leaf handle, so it deletes the directory it
 // verified wherever that now is, and never follows a name swapped since.
@@ -334,6 +401,8 @@ func projectStreamSpool(previous, base, journalBytes uint64) uint64 {
 	return workspace + temp
 }
 
+const projectedKeyBytes = 128
+
 // projectWorkspaceSpool adds the joined pass to the original walk, decision,
 // manifest, base and journal estimates. Budget six concurrent sorts (walk,
 // keyed walk, base, replay, decisions and claims), a decision-size merge
@@ -341,7 +410,7 @@ func projectStreamSpool(previous, base, journalBytes uint64) uint64 {
 // JSON is per walk row: even one matched entry can repeat across roots.
 // These are estimates; exact run lengths still gate every sort write.
 func projectWorkspaceSpool(previous, base, journalBytes uint64) uint64 {
-	const walk, key, metadata, jsonEntry, verifiedLine = 260, 128, 128, 600, 960
+	const walk, key, metadata, jsonEntry, verifiedLine = 260, projectedKeyBytes, 128, 600, 960
 	const framing, claim, repeat = 16, 17, len(repeatProof{})
 	decision := uint64(walk + metadata + framing)
 	if base != 0 {
@@ -372,19 +441,92 @@ func projectWorkspaceSpool(previous, base, journalBytes uint64) uint64 {
 	return needed
 }
 
+// Windows mount points need not be drive letters. Unix Stat_t.Dev is
+// signed on Darwin and unsigned on Linux, and absent on Windows.
+var spoolVolume = func(dir string) (string, error) {
+	if runtime.GOOS == "windows" {
+		root, err := volinfo.VolumeRoot(dir)
+		return strings.ToUpper(root), err
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return "", err
+	}
+	dev := reflect.Indirect(reflect.ValueOf(info.Sys())).FieldByName("Dev")
+	if !dev.IsValid() {
+		return "", errors.New("missing spool device id")
+	}
+	return fmt.Sprint(dev.Interface()), nil
+}
+
 // The pinned manifest stays in the workspace. Path-based publication
 // makes a second private copy under os.TempDir, possibly on another disk.
 func (s *fileSpool) checkProjection(previous, base, journalBytes uint64) error {
 	workspace, temp := streamSpoolVolumes(previous, base, journalBytes)
+	a, err := spoolVolume(s.path)
+	if err != nil {
+		return err
+	}
+	b, err := spoolVolume(os.TempDir())
+	if err != nil {
+		return err
+	}
+	if a == b {
+		workspace = projectStreamSpool(previous, base, journalBytes)
+	}
+	if s.seedCoverage {
+		// Coverage stores the key length, live key and inventory ordinal.
+		const row = 4 + projectedKeyBytes + 8
+		if count := max(previous, base); count > (math.MaxUint64-workspace)/row {
+			workspace = math.MaxUint64
+		} else {
+			workspace += count * row
+		}
+	}
+	if s.seedMerge {
+		// Sort input and compaction output can coexist. The ordinary estimate
+		// already includes max(walk,base) manifest rows on both volumes.
+		add := func(n, count, row uint64) uint64 {
+			if count > (math.MaxUint64-n)/row {
+				return math.MaxUint64
+			}
+			return n + count*row
+		}
+		workspace = add(workspace, previous, 2*(600+2*projectedKeyBytes+32))
+		workspace = add(workspace, base, projectedKeyBytes+4)
+		extra := min(previous, base)
+		workspace = add(workspace, extra, 600)
+		if a == b {
+			workspace = add(workspace, extra, 600)
+		} else {
+			temp = add(temp, extra, 600)
+		}
+	}
+	if a == b {
+		temp = workspace
+	}
 	if err := s.checkSpace(workspace); err != nil {
 		return err
 	}
-	return extsort.CheckSpace(os.TempDir(), temp, s.free)
+	return s.checkVolume(os.TempDir(), temp)
+}
+
+func localDiskFull(err error) bool {
+	// Windows ERROR_DISK_QUOTA_EXCEEDED is distinct from ERROR_DISK_FULL.
+	return extsort.IsFull(err) || runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(1295))
 }
 
 // Preserve the contract's leading token across stage and cleanup wrappers.
 // Only classify workspace errors. A provider can report a full destination
 // independently of our local disk.
+func localWriteError(err error) error {
+	if !errors.Is(err, extsort.ErrDiskFull) && localDiskFull(err) {
+		return fmt.Errorf("%w: %w", extsort.ErrDiskFull, err)
+	}
+	return err
+}
+
+// Run errors include provider failures. Only normalize an already classified shortfall.
 func (s *fileSpool) spoolError(err error) error {
 	if !errors.Is(err, extsort.ErrDiskFull) {
 		return err

@@ -210,6 +210,7 @@
       },
       "table": {
         "hostname": "Nom d’hôte",
+        "agentId": "ID de l'agent",
         "os": "OS",
         "quarantinedAt": "Mise en quarantaine à",
         "reason": "Raison",
@@ -227,7 +228,6 @@
         "descriptionPrefix": "Êtes-vous sûr de vouloir refuser",
         "descriptionSuffix": "Cela mettra définitivement l’appareil hors service et révoquera son certificat. L’agent cessera de transmettre ses données et l’appareil ne sera plus géré.",
         "cancel": "Annuler",
-        "denying": "Nier...",
         "confirm": "Refuser et mettre hors service"
       }
     },
@@ -1536,10 +1536,6 @@
       "remote_multi_monitor": {
         "name": "Sélecteur d’écran (visionneuse)",
         "description": "Choisir l’écran à afficher dans la visionneuse du bureau à distance."
-      },
-      "device_list_v2": {
-        "name": "Nouvelle liste d'appareils",
-        "description": "La liste de la page Appareils, filtrée, triée et paginée sur le serveur."
       }
     }
   }

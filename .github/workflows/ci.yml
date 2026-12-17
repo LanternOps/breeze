@@ -429,6 +429,14 @@ jobs:
           node scripts/check-tauri-versions.mjs
         timeout-minutes: 10
 
+      # #13656 W5p: the Postgres connection budget rule and the minimum reserve
+      # of console-serving processes. Renders the shipped compose file (and the
+      # multi-API test overlay) with Docker, so it also guards the default
+      # max_connections of 100.
+      - name: Test DB connection budget checker
+        run: node --test --test-timeout=300000 scripts/check-db-connection-budget.test.mjs
+        timeout-minutes: 10
+
       # The deploy runbook runs this checker against each hosted region's live
       # Caddyfile (#11647); keep it able to parse the current repo file.
       - name: Test Caddy route parity checker
@@ -535,6 +543,13 @@ jobs:
       # release.yml only runs for releases, so this is the PR-time check.
       - name: Test viewer Windows updater packaging
         run: node --test --test-timeout=300000 scripts/release/package-viewer-windows-updater.test.mjs
+        timeout-minutes: 10
+
+      # A custom Tauri WiX template whose [#file] reference crosses components
+      # fails ICE69 when light.exe links the MSI, and only release.yml builds
+      # MSIs, so the tag build was the first to see it (#14295).
+      - name: Test Tauri WiX template file references
+        run: node --test --test-timeout=300000 scripts/release/tauri-wix-file-refs.test.mjs
         timeout-minutes: 10
 
       # The classifier fast-tracks changes to OTHER workflow files (app=false), and
@@ -1504,6 +1519,7 @@ jobs:
 
       - name: Compile unsigned iOS simulator app
         working-directory: apps/mobile/ios
+        # Use the hosted Mac's three cores and skip the IDE index on this clean build.
         run: |
           set -o pipefail
           xcodebuild \
@@ -1513,7 +1529,9 @@ jobs:
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/breeze-ios-derived-data" \
-            -jobs 2 \
+            -jobs 3 \
+            -showBuildTimingSummary \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=NO \
             build 2>&1 | tee "$RUNNER_TEMP/breeze-ios-build.log"
 
@@ -2669,7 +2687,7 @@ jobs:
   test-agent-windows:
     name: Test Agent (Windows)
     runs-on: windows-latest
-    needs: [lint, changes]
+    needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-agent-windows,')
     timeout-minutes: 20
     steps:
@@ -2864,11 +2882,15 @@ jobs:
       # GetVolumePathNameW and the system volume through the Windows directory;
       # its windows-tagged tests run only here. Its dependencies are x/sys and
       # gopsutil, no cgo.
+      # ./internal/backup/extsort (#13547 H2) is the external sort and the free-space
+      # and disk-full classification under the streaming file pass. Its Windows
+      # half (locking, GetDiskFreeSpaceEx, ERROR_DISK_FULL / quota codes) ran on no
+      # Windows runner before the pass became the default.
       - name: Run Windows Go tests
         working-directory: agent
         env:
           CGO_ENABLED: "0"
-        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./cmd/breeze-watchdog
+        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/backup/extsort ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./cmd/breeze-watchdog
 
       # The step above runs without -v, so a t.Skip is indistinguishable from a
       # pass in its output. That matters here more than usual: elevaccount's two
@@ -3874,7 +3896,7 @@ jobs:
   # ─── Go agent race tests (broad) ──────────────────────────────────────
   # test-agent runs the suite CGO-off (no race detector). This job races the
   # ENTIRE agent tree so new concurrency-heavy packages are covered
-  # automatically without a hand-maintained list (~80s). The race detector
+  # automatically without a hand-maintained list. The race detector
   # requires CGO; it runs on macOS to match the repo's only cgo agent build
   # (build-agent darwin) — the linux agent is never cgo-built in CI, and the
   # concurrency logic under test is platform-independent. Windows-only
@@ -3884,11 +3906,12 @@ jobs:
     runs-on: macos-latest
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true'
-    # Room for a package retry (W1, #10744): "go test -race" measured 16.5 min
-    # median / 19.2 max, setup ≤ 2.1 min, across six CI runs 2026-10-29..30
-    # (macOS runners vary ~2×). 2 × 19.2 + 5 ≈ 43. retry-shard's
-    # --budget-minutes is this minus a 5-min setup allowance.
-    timeout-minutes: 50
+    # Room for a whole-run retry (W1, #10744). "go test -race" first attempts took
+    # 23.2 and 27.6 min on 2026-12-16 (16.5 median / 19.2 max in late October;
+    # macOS runners vary ~2×), and the 45-min budget refused both retries.
+    # 2 × 27.6 = 55.2, so a 60-min budget fits one (first attempt up to 30 min).
+    # retry-shard's --budget-minutes is this minus a 5-min setup allowance.
+    timeout-minutes: 65
     # The flaky ledger is read from the BASE commit, never the PR head
     # (retry-shard + flaky-ledger.mjs, W1 #10744). Empty for other events →
     # nothing quarantined.
@@ -3931,11 +3954,12 @@ jobs:
         working-directory: agent
         run: go mod download
 
-      # A failed shard re-runs once, uncached, via retry-shard (W1, #10744).
+      # Start the two slow yarascan packages early so they overlap other tests.
+      # Go runs each package once per attempt, even when both patterns match.
       - name: go test -race ./...
         env:
           CGO_LDFLAGS_ALLOW: '-weak_framework|ScreenCaptureKit'
-        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race --budget-minutes 45 -- go test -race -count=1 -timeout 20m ./...
+        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race --budget-minutes 60 -- go test -race -count=1 -timeout 20m ./internal/yarascan/... ./...
 
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
       - name: Upload flake report

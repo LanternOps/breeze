@@ -3,6 +3,7 @@ package securefs
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -252,4 +253,39 @@ func StatFile(base, relative string) (os.FileInfo, error) {
 		return nil, err
 	}
 	return statFile(base, clean)
+}
+
+// OpenRegularInRoot opens one existing file without following even links
+// whose targets are inside root. Root.OpenFile alone permits those links.
+func OpenRegularInRoot(root *os.Root, name string, writable bool) (*os.File, error) {
+	if clean, err := CleanRelative(name); err != nil || clean != name || filepath.Base(name) != name {
+		return nil, os.ErrInvalid
+	}
+	base, err := root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = base.Close() }()
+	f, err := openRegularAt(base, name, writable)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("%q is not a regular file", name)
+	}
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	return f, nil
+}
+
+// ReadRegularInRoot reads a single no-follow file through its pinned parent.
+func ReadRegularInRoot(root *os.Root, name string) ([]byte, error) {
+	f, err := OpenRegularInRoot(root, name, false)
+	if err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(f)
+	return data, errors.Join(err, f.Close())
 }

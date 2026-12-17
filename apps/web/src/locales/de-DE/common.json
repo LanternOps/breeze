@@ -2295,9 +2295,8 @@
         "membersHeading": "Betroffene Geräte",
         "membersEmpty": "Für diesen Befund sind keine Geräte erfasst.",
         "table": {
-          "device": "Gerät",
           "source": "Quelle",
-          "lastSeen": "Zuletzt gesehen"
+          "memberLastSeen": "Zuletzt im Befund gesehen"
         },
         "runsHeading": "Behebungsverlauf",
         "runsEmpty": "Für diesen Befund wurde noch keine Behebung ausgeführt.",
@@ -2907,6 +2906,40 @@
       "saving": "Wird gespeichert …",
       "saved": "MCP-Werkzeugliste gespeichert",
       "saveFailed": "Die MCP-Werkzeugliste konnte nicht gespeichert werden"
+    },
+    "onedrive": {
+      "presetLabel": "Meldet OneDrive-Status",
+      "empty": "Noch keine Geräte melden einen OneDrive-Status. Aktivieren Sie die Funktion OneDrive Helper in einer Konfigurationsrichtlinie und weisen Sie sie Ihren Geräten zu — sie melden sich mit dem nächsten Heartbeat, nachdem die Richtlinie angewendet wurde.",
+      "tiles": {
+        "devicesReporting": "Meldende Geräte",
+        "devicesWithState": "Geräte mit OneDrive-Status",
+        "ofReporting": "von {{total}} meldenden",
+        "devicesWithDrift": "Geräte mit Einbindungsabweichung"
+      },
+      "columns": {
+        "signIn": "Anmeldung",
+        "filesOnDemand": "Dateien bei Bedarf",
+        "kfm": "Verschieben bekannter Ordner",
+        "mounted": "Eingebunden",
+        "entitled": "Berechtigt",
+        "drift": "Abweichung",
+        "lastReported": "Zuletzt gemeldet"
+      },
+      "values": {
+        "signedIn": "Angemeldet",
+        "notSignedIn": "Nicht angemeldet",
+        "on": "Ein",
+        "off": "Aus",
+        "noFolders": "Keine Ordner",
+        "redirected": "{{redirected}}/{{total}} umgeleitet"
+      },
+      "filters": {
+        "kfmProtected": "KFM-geschützt",
+        "kfmGap": "KFM-Lücke",
+        "hasDrift": "Mit Abweichung",
+        "kfmFolders": "Gemeldete KFM-Ordner",
+        "kfmRedirected": "Umgeleitete KFM-Ordner"
+      }
     }
   },
   "whatsNew": {

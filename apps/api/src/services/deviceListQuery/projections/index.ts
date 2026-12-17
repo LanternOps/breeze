@@ -12,9 +12,15 @@
 import type { SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { FilterQueryTx } from '../../filterEngine';
-import type { DeviceListAuth } from '../scope';
+import type { DeviceListAuth, DeviceListPermissions } from '../scope';
+import { admissionProjection } from './admission';
 import { managementPostureProjection } from './managementPosture';
+import { onedriveProjection } from './onedrive';
+import { fleetFindingProjection } from './fleetFinding';
+import { oemUpdateProjection } from './oemUpdate';
 import { patchProjection } from './patch';
+import { quarantineProjection } from './quarantine';
+import { securityStatusProjection } from './securityStatus';
 import { softwareProjection } from './software';
 
 export interface DeviceListProjectionFilterField {
@@ -26,10 +32,14 @@ export interface DeviceListProjectionFilterField {
   deviceReported: boolean;
   /**
    * One self-contained condition on `devices` for the parsed args: it also
-   * runs in the count statement, which has no projection join. Throws
+   * runs in the count statement, which has no projection join. With
+   * `sharedRead` it tests the columns of the projection's `filterRead` instead,
+   * which the filter joins around it. Throws
    * `FilterValueError` for an operator or value it does not take (a 400).
    */
   compile(operator: string, value: unknown, args: unknown): SQL;
+  /** The condition tests a column of `filterRead`, so any number of such conditions read the device once. */
+  sharedRead?: true;
 }
 
 /**
@@ -39,6 +49,21 @@ export interface DeviceListProjectionFilterField {
  * 404 for anything the caller cannot read.
  */
 export type DeviceListArgsCheck = (tx: FilterQueryTx, auth: DeviceListAuth) => Promise<void>;
+
+/**
+ * A device group's review list as a projection reads it (`admission`): what the
+ * group decisions of the targets endpoint resolve against.
+ */
+export interface DeviceListReview {
+  /** The device's review state as one text value on `devices`, NULL when it has none. */
+  state: SQL;
+  /** The projection's filter field that selects by that state. */
+  field: string;
+  /** The group whose rule decides the states, or null when the caller has no review list for the one it named. */
+  groupId: string | null;
+  /** The group's `filter_revision` the states were compiled for. */
+  revision: number | null;
+}
 
 export interface DeviceListProjection {
   name: string;
@@ -76,16 +101,43 @@ export interface DeviceListProjection {
   sortKeyTypes?: Record<string, string>;
   filterFields?: Record<string, DeviceListProjectionFilterField>;
   /**
+   * `LEFT JOIN LATERAL (...) <alias> ON true`, at most one row per device: the
+   * values the `sharedRead` filter fields test, for values that cost more than
+   * a plain column to read (a stored JSON document, another table's rows). A
+   * condition that made such a read itself would make it once per condition,
+   * and a request may carry many. A filter joins it once around all of
+   * its conditions that test it (`../filter.ts`), so the read runs once per
+   * device however many there are. Its alias is not the lateral's.
+   */
+  filterRead?(args: unknown): SQL;
+  /**
    * The read check the parsed args need, or `undefined` when they name
    * nothing to check (then the projection adds no read). Called while
    * compiling, which stays free of reads; the check itself runs in the
    * request's first read.
    */
   verifyArgs?(args: unknown): DeviceListArgsCheck | undefined;
+  /**
+   * Reads what the projection's SQL needs from the database (`admission`: the
+   * group, its rule, and whether the caller may read its review list). Runs on
+   * the ambient `db` inside the request's reference read; its answer replaces
+   * the parsed args and the request is compiled again with it. Before that, and
+   * when the caller may not read what the args name, the projection compiles to
+   * its empty value and its filter fields to FALSE.
+   */
+  resolveArgs?(args: unknown, auth: DeviceListAuth, permissions: DeviceListPermissions): Promise<unknown>;
+  /** The review list this projection reads, for the group decisions of the targets endpoint. */
+  review?(args: unknown): DeviceListReview;
 }
 
 export const DEVICE_LIST_PROJECTIONS: Readonly<Record<string, DeviceListProjection>> = Object.freeze({
   software: softwareProjection,
   patch: patchProjection,
+  quarantine: quarantineProjection,
+  admission: admissionProjection,
   managementPosture: managementPostureProjection,
+  onedrive: onedriveProjection,
+  fleetFinding: fleetFindingProjection,
+  securityStatus: securityStatusProjection,
+  oemUpdate: oemUpdateProjection,
 });

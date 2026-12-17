@@ -189,6 +189,26 @@ groups:
       # Until then, mass closes are only visible as a drop in
       # breeze_agent_ws_connections.
 
+      # --- #8840 A ---
+      # Pool lanes: agent and background work never take the interactive
+      # reserve, and interactive work may also use idle shared capacity. An
+      # interactive request therefore waits only when (a) the top-level capacity
+      # is full and console load exceeds the reserve, or (b) pre-auth sign-in
+      # requests are held by their sub-cap (max(1, floor(reserve / 2)) permits).
+      # Nested interactive escalations count as interactive waiters too. Agent
+      # waiting is expected under load and is not alerted here. breeze-worker is
+      # excluded by the job matcher (it runs with no reserve and serves no
+      # console traffic). Tests:
+      # monitoring/rules/tests/breeze-tenant-isolation-alerts.test.yml.
+      - alert: ApiDbPoolInteractiveWaiting
+        expr: max by (job, instance) (breeze_db_pool_lane_waiting{job=~"breeze-api.*",lane="interactive"}) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Console requests are queueing for DB permits on {{ $labels.instance }}"
+          description: "{{ $value }} interactive (console/API) request(s) have waited for a transaction permit for 2m on {{ $labels.job }}. Either the pool is full and console load exceeds the interactive reserve (breeze_db_pool_interactive_reserve; 0 means the reserve is disabled), or pre-auth sign-in requests are held by their sub-cap. Split breeze_db_pool_lane_in_use by lane: interactive well above the reserve means console/API load itself fills the pool; interactive at or below the reserve points at a sign-in flood."
+
   - name: breeze-infrastructure-alerts
     interval: 30s
     rules:
@@ -810,3 +830,21 @@ groups:
       # workspace crawl-config poll the simulator also models).
       - record: breeze:agent_requests_per_agent_minute:region
         expr: 60 * sum by (region) (rate(http_requests_total{job=~"breeze-api.*", route=~"/api/v1/agents/.*|/api/v1/workspace/agent/.*"}[5m])) / (breeze:agent_ws_connections:region > 0)
+
+  # Connection budget (#14247, #13656 W5p). Budget rule: Σ(P + s) + overlap
+  # ≤ 0.8 × max_connections. The ratio is cluster-wide (every API and worker
+  # process reports the same backends / max_connections), so max() collapses the
+  # per-process copies instead of alerting once per instance. The series is
+  # ABSENT, not zero, when the read fails, so an outage of the read never
+  # satisfies or clears this rule.
+  - name: breeze-db-connection-budget
+    interval: 1m
+    rules:
+      - alert: BreezeDbConnectionBudgetHigh
+        expr: max(breeze_db_connection_budget_ratio) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "breeze-api connections exceed 80% of Postgres max_connections"
+          description: "breeze-api backends are at {{ $value | humanizePercentage }} of max_connections for 10m, past the connection budget rule (Σ(P+s)+overlap ≤ 0.8 × max_connections). Rolling deploys overlap two generations, so there is little headroom left before new connections are refused. Lower DB_POOL_MAX or the process count, or raise POSTGRES_MAX_CONNECTIONS (see docs deploy/environment)."

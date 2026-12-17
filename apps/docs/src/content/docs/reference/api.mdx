@@ -160,7 +160,7 @@ When Start chat is unavailable, the lookup returns `200 { available: false, reas
 | `POST` | `/groups/:id/devices/:deviceId/pin` | Pin device to dynamic group |
 | `DELETE` | `/groups/:id/devices/:deviceId/pin` | Unpin device |
 | `GET` | `/groups/:id/membership-log` | Group membership change log |
-| `GET` | `/groups/:id/admissions` | The review list of a [reviewed group](/features/device-groups/#reviewed-groups). Query: `state` (`admitted`, `proposed`, `removal_proposed`, `dismissed`, `pinned_unmatched`), `cursor`, `limit`. Requires `devices:read`. Returns `{ data, nextCursor, counts, groupRevision }` |
+| `GET` | `/groups/:id/admissions` | The review list of a [reviewed group](/features/device-groups/#reviewed-groups). Query: `state` (`admitted`, `proposed`, `removal_proposed`, `dismissed`, `pinned_unmatched`), `cursor`, `limit`. Requires `devices:read`. Returns `{ data, nextCursor, counts, groupRevision }`, and `orgCounts` (per organization) for a partner-wide group |
 | `POST` | `/groups/:id/admissions` | Admit, dismiss, remove, undismiss or keep devices of a reviewed group; body `{ action, deviceIds (1 to 1000), groupRevision }`. Requires a signed-in person (not an API key), MFA, `devices:write` and `devices:execute`. Answers `{ results: [{ deviceId, outcome }] }`; a stale `groupRevision` answers `409` `GROUP_REVISION_CHANGED`, a group that is not reviewed `409` `GROUP_NOT_REVIEWED`. On a partner-wide group, decisions need a partner user with access to all organizations; the review list needs a partner session of the group's partner |
 | `POST` | `/groups/execution-verdicts` | What an execution feature does with each of up to 20 groups; body `{ groupIds, policyId? }`. Requires `devices:read` |
 

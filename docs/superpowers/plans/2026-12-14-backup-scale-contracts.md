@@ -213,6 +213,7 @@ no path cleaning, no separator rewriting.
 | **Emission order** | `snapshotPath` of the walked file (the manifest entry's position) | the walk sorts by it, `agent/internal/backup/backup.go:2302-2304` | manifest `files[]` order of every ordinary run (including the reconciliation slice that ends a seed series), decision spool, upload loop, streaming writer |
 | **Join order** | `journalEntryKey`: `OriginalPath` if non-empty, else `SourcePath` | `agent/internal/backup/snapshot.go:461-466` | walk spool × journal spool × base spool join |
 | **Checkpoint order** | join key, then `BackupPath`, then source (an entry carried from the base before an entry of the current slice), each compared as raw bytes | new (W04b) | manifest `files[]` order of a seed checkpoint (`coverageKind: "seed_checkpoint"`) only |
+| `files[].seedRoot` | string, `path_N` for the zero-based configured root that produced the entry | omitted in ordinary manifests | distinguishes overlapping roots so checkpoint carries apply excludes relative to the correct root |
 
 - A manifest's `files[]` order is therefore emission order for an ordinary run and checkpoint order
   for a seed checkpoint. No reader may infer which one from the order. A checkpoint's merge keeps

@@ -597,6 +597,32 @@ function targetPairs(ids: TargetIds): SQL[] {
     .map((level) => and(eq(configPolicyAssignments.level, level), inArray(configPolicyAssignments.targetId, [...ids[level]]))!);
 }
 
+/**
+ * The other active policies with an assignment that can take a feature over on
+ * a device `scope` reaches once that assignment of `configPolicyId` stops
+ * applying: every assignment at the targets {@link takeoverTargets} names. A
+ * superset of the policy next in line: the priority and role/OS filter
+ * refinements of {@link successorsPassedOver} are not applied, so a caller
+ * that refuses when any of them carries something errs on the strict side.
+ * Read in the caller's context; what it cannot see adds nothing.
+ */
+export async function handoffCandidatePolicyIds(
+  executor: DbExecutor,
+  configPolicyId: string,
+  scope: { level: string; targetId: string },
+): Promise<string[]> {
+  const targets = await takeoverTargets(executor, { level: scope.level as AssignmentLevel, targetId: scope.targetId }, false);
+  const rows = await executor
+    .select({ configPolicyId: configPolicyAssignments.configPolicyId })
+    .from(configPolicyAssignments)
+    .innerJoin(configurationPolicies, and(
+      eq(configurationPolicies.id, configPolicyAssignments.configPolicyId),
+      eq(configurationPolicies.status, 'active'),
+    ))
+    .where(and(ne(configPolicyAssignments.configPolicyId, configPolicyId), or(...targetPairs(targets))));
+  return [...new Set(rows.map((row) => row.configPolicyId))].filter((id) => id !== configPolicyId);
+}
+
 type SuccessorRow = {
   configPolicyId: string;
   level: string;

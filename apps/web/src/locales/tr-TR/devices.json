@@ -3107,6 +3107,12 @@
       "guestsAdded_other": "{{host}} altına {{count}} konuk VM eklendi.",
       "profilesAdded_one": "Bağlı gruba {{count}} önyükleme profili eklendi.",
       "profilesAdded_other": "Bağlı gruba {{count}} önyükleme profili eklendi."
+    },
+    "moreActions": "Diğer işlemler",
+    "listMode": {
+      "useClassic": "Klasik listeyi kullan",
+      "useClassicDescription": "Önceki Cihazlar listesi, bir sürüm daha kullanılabilir.",
+      "useNew": "Yeni listeyi kullan"
     }
   },
   "filterAddDropdown": {
@@ -4124,11 +4130,12 @@
     "colDetectionStatus": "Algılama durumu",
     "colDevices": "Cihazlar",
     "colFresh": "Yeni taramalar",
-    "colHostname": "Ana bilgisayar adı",
-    "colOrganization": "Organizasyon",
     "colDetectedVersion": "Algılanan sürüm",
     "colScannedAt": "Son tarama",
-    "loadMore": "Daha fazlasını yükle"
+    "presetDetected": "{{product}} algılandı ({{status}})",
+    "fieldDetected": "Ürün algılandı",
+    "drilldownUnavailable": "Bu algılama durumu listelenemez.",
+    "drilldownEmpty": "Bu kuruluştaki hiçbir cihaz şu anda bu ürünü bu durumla bildirmiyor."
   },
   "uninstallState": {
     "pending": "Aracı kaldırma sıraya alındı — {{when}} sona eriyor",
@@ -5815,8 +5822,10 @@
         "notAgent": "Agent cihazı olmayan: {{formatted}}",
         "notManual": "Manuel varlık olmayan: {{formatted}}",
         "decommissioned": "Çıkarılan: {{formatted}}",
-        "status": "Bu işlemin atladığı bir durumda: {{formatted}}"
+        "status": "Bu işlemin atladığı bir durumda: {{formatted}}",
+        "admissionState": "İnceleme durumu bu işleme izin vermiyor: {{formatted}}"
       },
+      "devices": "Bu kararın kapsadığı cihazlar",
       "deviceReported": "Cihazların kendileri hakkında bildirdiği değerler olan {{fields}} ile seçildi.",
       "groupHidden": "Kuralı, cihazların kendileri hakkında bildirdiği değerleri kullanabilen bir cihaz grubu tarafından seçildi.",
       "projectionFields": {
@@ -5835,7 +5844,8 @@
       "tooMany": "Bir dışa aktarma en fazla {{max}} satır içerir. Filtreyi daraltın.",
       "totalUnknown": "Eşleşen satır sayısı henüz bilinmiyor.",
       "failed": "Dışa aktarma başarısız oldu. Yeniden deneyin.",
-      "nothing": "Filtreyle eşleşen bir şey yok."
+      "nothing": "Filtreyle eşleşen bir şey yok.",
+      "omitted": "Dosyada yok (bu sütunlar dışa aktarılamıyor): {{columns}}"
     },
     "live": {
       "changed": "Liste değişti.",
@@ -5855,6 +5865,7 @@
       "remove": "Kaldır",
       "keep": "Kabul edilmiş kalsın",
       "undismiss": "Reddi geri al",
+      "notInState": "Bu karar cihazın inceleme durumu için geçerli değil.",
       "confirmAdmitTitle_one": "{{count}} cihaz {{group}} grubuna kabul edilsin mi?",
       "confirmAdmitTitle_other": "{{count}} cihaz {{group}} grubuna kabul edilsin mi?",
       "confirmAdmitMessage_one": "Bu gruptaki işler bu cihazda çalışacak.",

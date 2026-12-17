@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import FleetPostureReport from './FleetPostureReport';
 import { fetchWithAuth } from '../../stores/auth';
@@ -168,76 +168,7 @@ describe('FleetPostureReport', () => {
     expect(callout.textContent).toContain('Globex');
   });
 
-  it('drills down into the device list behind a count', async () => {
-    mockSummaries(
-      summaryPayload({
-        totals: {
-          totalDevices: 3, neverScanned: 0, stale: 0,
-          scannedNoneDetected: 1, detectedDevices: 2, freshDetectedDevices: 2,
-        },
-        orgs: [
-          {
-            orgId: 'org-1', totalDevices: 3, neverScanned: 0, stale: 0,
-            scannedNoneDetected: 1, detectedDevices: 2, freshDetectedDevices: 2,
-            products: [
-              { product: 'NinjaOne', status: 'installed', deviceCount: 2, freshDeviceCount: 2 },
-            ],
-          },
-        ],
-      })
-    );
-    fetchWithAuthMock.mockImplementation(async (url: string) => {
-      if (url.includes('/management-posture/devices')) {
-        expect(url).toContain('product=NinjaOne');
-        expect(url).toContain('status=installed');
-        // The drill-down must pin the org whose count it explains — in
-        // All-organizations mode nothing else scopes the request.
-        expect(url).toContain('orgId=org-1');
-        return makeJsonResponse({
-          data: {
-            total: 1,
-            page: 1,
-            limit: 50,
-            devices: [
-              {
-                id: 'dev-1', orgId: 'org-1', hostname: 'PC-01', displayName: null,
-                status: 'online', osType: 'windows', lastSeenAt: null,
-                collectedAt: '2026-08-07T12:00:00Z',
-                detectionStatus: 'installed', detectionVersion: '5.0',
-              },
-            ],
-          },
-        });
-      }
-      if (url.includes('category=remoteAccess')) return makeJsonResponse(raEmpty);
-      return makeJsonResponse(
-        summaryPayload({
-          orgs: [
-            {
-              orgId: 'org-1', totalDevices: 3, neverScanned: 0, stale: 0,
-              scannedNoneDetected: 1, detectedDevices: 2, freshDetectedDevices: 2,
-              products: [
-                { product: 'NinjaOne', status: 'installed', deviceCount: 2, freshDeviceCount: 2 },
-              ],
-            },
-          ],
-        })
-      );
-    });
-
-    render(<FleetPostureReport />);
-
-    await waitFor(() => {
-      expect(screen.getByTestId('posture-product-row')).toBeTruthy();
-    });
-    fireEvent.click(screen.getByTestId('posture-product-row'));
-
-    await waitFor(() => {
-      expect(screen.getAllByTestId('posture-drilldown-row')).toHaveLength(1);
-    });
-    expect(screen.getByText('PC-01')).toBeTruthy();
-    expect(screen.getByText('5.0')).toBeTruthy();
-  });
+  // The drill-down behind a count is the shared device list: FleetPostureReport.list.test.tsx.
 
   it('keeps the main report when the best-effort remote-access fetch rejects, with an explicit unavailable note', async () => {
     fetchWithAuthMock.mockImplementation(async (url: string) => {

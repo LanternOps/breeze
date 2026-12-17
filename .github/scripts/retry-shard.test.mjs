@@ -883,14 +883,15 @@ test('CLI go: a quarantined test failing twice in an untouched package → exit 
 // SETUP_ALLOWANCE covers the steps before and after the wrapped one: measured
 // at most 1.3 min before and 1.4 min after (test-api / integration shard 1,
 // six CI runs 2026-10-29..30); 5 leaves room for a cold pnpm/Go cache.
-// MAX_STEP_MIN is the slowest successful wrapped step in those runs.
+// MAX_STEP_MIN is the slowest successful wrapped step in those runs, except
+// test-agent-race: the slowest first attempt seen since (2026-12-16).
 
 const SETUP_ALLOWANCE = 5;
 const MAX_STEP_MIN = {
   'test-api': 11.7,
   'test-web': 11.9,
   'test-agent': 5.9,
-  'test-agent-race': 19.2,
+  'test-agent-race': 27.6,
   'integration-test': 24.3,
 };
 const ciYml = readFileSync(new URL('../workflows/ci.yml', import.meta.url), 'utf8');
@@ -919,6 +920,11 @@ test('ci.yml: every retry-shard job has a timeout and passes --budget-minutes = 
     const need = 2 * MAX_STEP_MIN[name] + SETUP_ALLOWANCE;
     assert.ok(timeout >= need, `${name}: timeout ${timeout} < 2 × ${MAX_STEP_MIN[name]} + ${SETUP_ALLOWANCE} — a retry cannot fit`);
   }
+});
+
+test('ci.yml: agent race tests start the slow packages first and still cover the entire module', () => {
+  const run = ciJobs().get('test-agent-race').match(/^ +run: CGO_ENABLED=1 .*retry-shard\.mjs .* -- (go test .+)$/m);
+  assert.equal(run?.[1], 'go test -race -count=1 -timeout 20m ./internal/yarascan/... ./...');
 });
 
 test('ci.yml: every flake-report upload overwrites (a "re-run failed jobs" attempt reuses the name)', () => {

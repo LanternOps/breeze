@@ -1,0 +1,149 @@
+# TEST ONLY, NOT A SUPPORTED DEPLOYMENT (#13656, wave W5a0).
+#
+# Two real `api`-role processes (`api`, `api-2`) and one `worker` behind a
+# least-connections proxy, for the `multi-api` CI job and the perf lab. It is an
+# overlay on the shipped docker-compose.yml and changes nothing in it. Running
+# more than one API process is not supported outside this file yet: per-process
+# state still breaks for remote sessions, uploads, AI sessions and others.
+#
+# From the repo root (the overlay's relative paths resolve there):
+#
+#   MA="docker compose --env-file docker/multi-api.test.env -f docker-compose.yml -f docker/docker-compose.multi-api.test.yml"
+#   docker build -f docker/Dockerfile.api -t breeze-api:multi-api-test .
+#   eval "$MA up -d --wait caddy worker"
+#   pnpm --filter @breeze/api test:multi-api     # kills and restarts api-2
+#   eval "$MA down -v --remove-orphans"
+#
+# Entry points (loopback; MULTI_API_BIND_ADDR opens another interface, and then
+# the public secrets in multi-api.test.env must be replaced as well):
+#   proxy :13080, api :13001, api-2 :13002, redis :16379
+# A test that needs a particular process uses its own port; agents and the
+# console use the proxy.
+#
+# `api-2` uses `extends` because a YAML anchor cannot cross files: it inherits
+# every variable, secret and volume of the shipped `api` service, so the two
+# processes can only differ in what this file says.
+
+name: breeze-multi-api
+
+# What both API processes add to the shipped `api` service. Their slot, the one
+# thing that tells them apart, is set per service (#13656 W3a1).
+x-api-process: &api-process
+  BREEZE_ROLE: api
+  DB_POOL_MAX: ${MULTI_API_DB_POOL_MAX:-15}
+  BINARY_SOURCE: disabled
+  # Off in every release so far; on here and in the perf lab first.
+  BREEZE_REMOTE_TICKET_V3: "true"
+  # Per-host shared storage (#14253): opt-in, set only in this overlay.
+  SOFTWARE_UPLOAD_DIR: /var/lib/breeze-shared/uploads
+  SOFTWARE_UPLOAD_DIR_SHARED: "true"
+  SCREENSHOT_STORAGE_DIR: /var/lib/breeze-shared/screenshots
+  CLAUDE_CONFIG_DIR: /var/lib/breeze-shared/claude
+  AI_TRANSCRIPT_DIR_SHARED: "true"
+
+services:
+  # The suites run no agent binaries; see docker-compose.override.yml.ci.
+  binaries-init:
+    container_name: breeze-multi-api-binaries-init
+    image: alpine:3.24
+    pull_policy: missing
+    # Also hands the shared volume to the API image's user (uid 1001).
+    entrypoint: ["sh", "-c", "mkdir -p /target/agent /target/viewer /target/helper && echo '0.0.0-dev' > /target/VERSION && chown 1001:1001 /shared"]
+    volumes:
+      - api_shared:/shared
+
+  # Slot 1. Keeps the service name `api`: web, portal and the proxy address it.
+  api:
+    container_name: breeze-multi-api-1
+    restart: "no" # the suite kills a process and must see it stay down
+    environment:
+      <<: *api-process
+      BREEZE_INSTANCE_SLOT: api-1
+    volumes:
+      - api_shared:/var/lib/breeze-shared
+    ports:
+      - "${MULTI_API_BIND_ADDR:-127.0.0.1}:${MULTI_API_1_PORT:-13001}:3001"
+
+  # Slot 2. `api_data` (/data) is already shared, being one named volume;
+  # screenshots, chunked uploads and AI transcripts are shared through
+  # `api_shared` (#14253).
+  api-2:
+    extends:
+      file: docker-compose.yml
+      service: api
+    container_name: breeze-multi-api-2
+    restart: "no"
+    environment:
+      <<: *api-process
+      BREEZE_INSTANCE_SLOT: api-2
+    volumes:
+      - api_shared:/var/lib/breeze-shared
+    ports:
+      - "${MULTI_API_BIND_ADDR:-127.0.0.1}:${MULTI_API_2_PORT:-13002}:3001"
+    depends_on:
+      # One boot at a time: migrations take a lock, the boot seeds do not (W4f).
+      api:
+        condition: service_healthy
+
+  # An `api` process starts no global workers, so exactly one worker is required.
+  worker:
+    container_name: breeze-multi-api-worker
+    profiles: !reset []
+    # Global jobs delete files the API processes wrote (screenshot expiry).
+    environment:
+      SOFTWARE_UPLOAD_DIR: /var/lib/breeze-shared/uploads
+      SOFTWARE_UPLOAD_DIR_SHARED: "true"
+      SCREENSHOT_STORAGE_DIR: /var/lib/breeze-shared/screenshots
+      CLAUDE_CONFIG_DIR: /var/lib/breeze-shared/claude
+      AI_TRANSCRIPT_DIR_SHARED: "true"
+    volumes:
+      - api_shared:/var/lib/breeze-shared
+    depends_on:
+      # The API migrates and seeds the database.
+      api:
+        condition: service_healthy
+
+  caddy:
+    container_name: breeze-multi-api-caddy
+    environment:
+      CADDY_SITE_ADDRESS: ":80"
+      # Space-separated. The default belongs here: Caddy's own {$VAR:default}
+      # ignores a set-but-empty variable and then adapts to NO upstreams.
+      MULTI_API_UPSTREAMS: ${MULTI_API_UPSTREAMS:-api:3001 api-2:3001}
+    ports: !override
+      - "${MULTI_API_BIND_ADDR:-127.0.0.1}:${MULTI_API_PROXY_PORT:-13080}:80"
+    volumes:
+      # Replaces the shipped file: Compose merges volumes by target path.
+      - ./docker/Caddyfile.multi-api.test:/etc/caddy/Caddyfile:ro
+    depends_on: !override
+      api:
+        condition: service_healthy
+      api-2:
+        condition: service_healthy
+
+  postgres:
+    container_name: breeze-multi-api-postgres
+    command: ['postgres', '-c', 'max_connections=200']
+
+  # Published so the suite can read presence leases, which name the owner.
+  redis:
+    container_name: breeze-multi-api-redis
+    ports:
+      - "${MULTI_API_BIND_ADDR:-127.0.0.1}:${MULTI_API_REDIS_PORT:-16379}:6379"
+
+  # Not needed by the suite; the lab adds them with `--profile console`.
+  web:
+    container_name: breeze-multi-api-web
+    profiles: [console]
+  portal:
+    container_name: breeze-multi-api-portal
+    profiles: [console]
+  coturn:
+    container_name: breeze-multi-api-coturn
+
+volumes:
+  api_shared:
+
+networks:
+  breeze:
+    name: breeze-multi-api

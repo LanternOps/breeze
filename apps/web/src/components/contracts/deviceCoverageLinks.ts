@@ -1,9 +1,8 @@
-// The one producer of coverage-notice deep links (#3205 W06). Built from the
-// devices list's OWN hash format so producer and consumer cannot drift:
-// `#orgId=…` (orgHash.ts) + `#filtersV2=…` (filterUrl.ts, DevicesPage.tsx:195).
-import { encodeFilterToHash } from '../devices/filterUrl';
+// The one producer of coverage-notice deep links (#3205 W06). Built with the
+// devices list's OWN hash writer so producer and consumer cannot drift:
+// `#orgId=…` (the org switcher's) + the list's `filters` and `class` (C8).
+import { devicesListHref } from '../devices/list/devicesHref';
 import { isOrgIdForHash } from '../devices/orgIdShape';
-import { encodeDeviceClassToHash } from '../devices/deviceClassFilter';
 import { DEVICE_ROLES } from '@/lib/deviceRoles';
 
 /** The agent-class devices list pinned to one org and filtered to one site
@@ -14,12 +13,11 @@ import { DEVICE_ROLES } from '@/lib/deviceRoles';
  *  the three known fragments ever reach the anchor's href. */
 export function siteDevicesHref(orgId: string, siteId: string): string | null {
   if (!isOrgIdForHash(orgId) || !isOrgIdForHash(siteId)) return null;
-  const encoded = encodeFilterToHash({
-    operator: 'AND',
-    conditions: [{ field: 'siteId', operator: 'equals', value: siteId }],
+  return devicesListHref({
+    orgId,
+    cls: 'agent',
+    filter: { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: siteId }] },
   });
-  if (!encoded) return null;
-  return `/devices#orgId=${encodeURIComponent(orgId)}&${encodeDeviceClassToHash('agent')}&${encoded}`;
 }
 
 /** The devices list filtered to one device role, in one org. Returns null for a
@@ -30,10 +28,8 @@ export function siteDevicesHref(orgId: string, siteId: string): string | null {
 export function devicesUrlForRole(role: string, orgId: string | null): string | null {
   if (!(DEVICE_ROLES as readonly string[]).includes(role)) return null;
   if (orgId !== null && !isOrgIdForHash(orgId)) return null;
-  const encoded = encodeFilterToHash({
-    operator: 'AND',
-    conditions: [{ field: 'deviceRole', operator: 'equals', value: role }],
+  return devicesListHref({
+    orgId,
+    filter: { operator: 'AND', conditions: [{ field: 'deviceRole', operator: 'equals', value: role }] },
   });
-  if (!encoded) return null;
-  return orgId ? `/devices#orgId=${encodeURIComponent(orgId)}&${encoded}` : `/devices#${encoded}`;
 }

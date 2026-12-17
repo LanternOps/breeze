@@ -3107,6 +3107,12 @@
       "guestsAdded_other": "{{count}} VM invitées ajoutées sous {{host}}.",
       "profilesAdded_one": "{{count}} profil de démarrage ajouté au groupe lié.",
       "profilesAdded_other": "{{count}} profils de démarrage ajoutés au groupe lié."
+    },
+    "moreActions": "Plus d’actions",
+    "listMode": {
+      "useClassic": "Utiliser la liste classique",
+      "useClassicDescription": "L’ancienne liste des appareils, conservée pendant une version de plus.",
+      "useNew": "Utiliser la nouvelle liste"
     }
   },
   "filterAddDropdown": {
@@ -4124,11 +4130,12 @@
     "colDetectionStatus": "Statut de détection",
     "colDevices": "Appareils",
     "colFresh": "Analyses récentes",
-    "colHostname": "Nom d'hôte",
-    "colOrganization": "Organisation",
     "colDetectedVersion": "Version détectée",
     "colScannedAt": "Dernière analyse",
-    "loadMore": "Charger plus"
+    "presetDetected": "{{product}} détecté ({{status}})",
+    "fieldDetected": "Produit détecté",
+    "drilldownUnavailable": "Cet état de détection ne peut pas être listé.",
+    "drilldownEmpty": "Aucun appareil de cette organisation ne signale actuellement ce produit avec cet état."
   },
   "uninstallState": {
     "pending": "Désinstallation de l'agent en file d'attente — expire {{when}}",
@@ -5815,8 +5822,10 @@
         "notAgent": "Pas des appareils avec agent : {{formatted}}",
         "notManual": "Pas des actifs manuels : {{formatted}}",
         "decommissioned": "Retirés : {{formatted}}",
-        "status": "Dans un état que cette action ignore : {{formatted}}"
+        "status": "Dans un état que cette action ignore : {{formatted}}",
+        "admissionState": "L’état de révision ne permet pas cette action : {{formatted}}"
       },
+      "devices": "Appareils concernés par cette décision",
       "deviceReported": "Sélectionnés par {{fields}}, des valeurs que les appareils déclarent eux-mêmes.",
       "groupHidden": "Sélectionnés par un groupe d’appareils dont la règle peut utiliser des valeurs que les appareils déclarent eux-mêmes.",
       "projectionFields": {
@@ -5835,7 +5844,8 @@
       "tooMany": "Une exportation contient au plus {{max}} lignes. Affinez le filtre.",
       "totalUnknown": "Le nombre de lignes correspondantes n’est pas encore connu.",
       "failed": "L’exportation a échoué. Réessayez.",
-      "nothing": "Rien ne correspond au filtre."
+      "nothing": "Rien ne correspond au filtre.",
+      "omitted": "Absentes du fichier (ces colonnes ne sont pas exportables) : {{columns}}"
     },
     "live": {
       "changed": "La liste a changé.",
@@ -5855,6 +5865,7 @@
       "remove": "Retirer",
       "keep": "Garder admis",
       "undismiss": "Annuler le rejet",
+      "notInState": "Cette décision ne s’applique pas à l’état de révision de l’appareil.",
       "confirmAdmitTitle_one": "Admettre {{count}} appareil dans {{group}} ?",
       "confirmAdmitTitle_other": "Admettre {{count}} appareils dans {{group}} ?",
       "confirmAdmitMessage_one": "Les tâches de ce groupe s’exécuteront sur cet appareil.",

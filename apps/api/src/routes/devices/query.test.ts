@@ -161,4 +161,11 @@ describe('POST /devices/query', () => {
     const res = await post(QUERY);
     expect(res.status).toBe(500);
   });
+
+  it('a scalar operand for in is 400 at its value, before any read (real service)', async () => {
+    run.impl = null;
+    const res = await post({ ...QUERY, filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'in', value: 'x' }] } });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: ['filter', 'conditions', 0, 'value'] } });
+  });
 });

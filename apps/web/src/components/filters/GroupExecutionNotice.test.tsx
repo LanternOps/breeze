@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { GroupExecutionVerdict } from '@breeze/shared';
 
 import { GroupExecutionNotice } from './GroupExecutionNotice';
-import { decodeFilterFromHash } from '../devices/filterUrl';
+import { parseListHash } from '../shared/list/useListHashState';
+const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
 import { referencedGroupId } from '../devices/deviceGroupMenuData';
 import { readAdmissionStateFromHash } from '../devices/admissions/admissionHash';
 

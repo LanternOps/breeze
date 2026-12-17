@@ -237,6 +237,13 @@ async function rebootTonight(row: OwedRow & { lane: OemLane }, link: ResolvedOem
     commitBeforeDelivery: true,
   });
   if (!queued.success) {
+    // #13202: the device's patch policy suspends BitLocker before restarts and
+    // its agent is too old to. Expected every night until the agent updates:
+    // a console line, not a tracker event. The row stays owed either way.
+    if (queued.refusal === 'bitlocker_agent_too_old') {
+      console.log(`[OemUpdates] reboot not sent for device ${row.deviceId}: ${queued.error}`);
+      return false;
+    }
     report(new Error(queued.error ?? 'schedule_reboot was refused'), row);
     return false;
   }

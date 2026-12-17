@@ -2295,9 +2295,8 @@
         "membersHeading": "Dispositivos afetados",
         "membersEmpty": "Nenhum dispositivo registrado para esta descoberta.",
         "table": {
-          "device": "Dispositivo",
           "source": "Origem",
-          "lastSeen": "Visto por último"
+          "memberLastSeen": "Visto na descoberta pela última vez"
         },
         "runsHeading": "Histórico de remediação",
         "runsEmpty": "Nenhuma remediação foi executada para esta descoberta ainda.",
@@ -2907,6 +2906,40 @@
       "saving": "Salvando…",
       "saved": "Lista de ferramentas MCP salva",
       "saveFailed": "Não foi possível salvar a lista de ferramentas MCP"
+    },
+    "onedrive": {
+      "presetLabel": "Informa estado do OneDrive",
+      "empty": "Nenhum dispositivo informa o estado do OneDrive ainda. Ative o recurso OneDrive Helper em uma política de configuração e atribua-a aos seus dispositivos — eles informarão no próximo heartbeat após a aplicação da política.",
+      "tiles": {
+        "devicesReporting": "Dispositivos informando",
+        "devicesWithState": "dispositivos com estado do OneDrive",
+        "ofReporting": "de {{total}} informando",
+        "devicesWithDrift": "dispositivos com desvio de montagem"
+      },
+      "columns": {
+        "signIn": "Conexão",
+        "filesOnDemand": "Arquivos sob demanda",
+        "kfm": "Movimentação de pastas conhecidas",
+        "mounted": "Montadas",
+        "entitled": "Com direito",
+        "drift": "Desvio",
+        "lastReported": "Último relatório"
+      },
+      "values": {
+        "signedIn": "Conectado",
+        "notSignedIn": "Não conectado",
+        "on": "Ativado",
+        "off": "Desativado",
+        "noFolders": "Nenhuma pasta",
+        "redirected": "{{redirected}}/{{total}} redirecionadas"
+      },
+      "filters": {
+        "kfmProtected": "Protegido por KFM",
+        "kfmGap": "Lacuna de KFM",
+        "hasDrift": "Com desvio",
+        "kfmFolders": "Pastas KFM informadas",
+        "kfmRedirected": "Pastas KFM redirecionadas"
+      }
     }
   },
   "whatsNew": {

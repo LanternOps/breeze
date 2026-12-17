@@ -26,6 +26,7 @@ import {
 import { checkHpCmslWriteAllowed, policyStartsHpCmslCollection } from './hpCmslGate';
 import { checkExecutableRulesArmAllowed, policyBringsExecutableRules } from './executableRulesGate';
 import { checkOemUpdatesArmAllowed, policyArmsOemUpdates } from './oemUpdatesGate';
+import { checkPatchBitLockerArmAllowed, policyArmsPatchBitLocker } from './patchBitLockerGate';
 import { checkSecurityAgentsArmAllowed, policyArmsSecurityAgents } from './securityAgentsGate';
 import { checkPamLinkWriteAllowed, policyCarriesPamLink } from './pamLinkGate';
 import { checkAutomationReachAllowed, policyRunsDeviceActingAutomation } from './automationExecuteGate';
@@ -81,6 +82,9 @@ export function checkAddLevel(policy: LoadedPolicy, level: ConfigAssignmentLevel
  *   unresolvable parent fails CLOSED: "can't tell" must not read as "no parent".
  * - #11070, vendor updates: an armed oem_updates link (own, else inherited
  *   whole) needs devices.execute + MFA. Unresolvable parent fails closed.
+ * - #13202, BitLocker suspension before restarts: a patch link (own, else
+ *   inherited whole) with rebootSuspendBitLocker on needs devices.execute +
+ *   MFA, the same as vendor updates. Unresolvable parent fails closed.
  * - #13622 (Strix, round 2), automations: an enabled automation that runs a
  *   script or command or deploys software (own link, else inherited whole)
  *   needs devices:execute + MFA. Unresolvable parent fails closed.
@@ -109,13 +113,14 @@ export type GatedFeaturePolicyLike = {
 
 /**
  * True when assigning this policy would put any feature `checkAddArming` gates
- * into force: the same six readings, with no caller to judge. For doors with
+ * into force: the same seven readings, with no caller to judge. For doors with
  * no person behind them (setup flows), which then do not assign the policy.
  * Keep the two lists the same.
  */
 export async function policyArmsGatedFeature(policy: GatedFeaturePolicyLike): Promise<boolean> {
   return policyStartsHpCmslCollection(policy)
     || policyArmsOemUpdates(policy)
+    || policyArmsPatchBitLocker(policy)
     || policyArmsSecurityAgents(policy)
     || (await policyBringsExecutableRules(policy))
     || policyCarriesPamLink(policy)
@@ -134,6 +139,11 @@ export async function checkAddArming(
 
   if (policyArmsOemUpdates(policy)) {
     const gate = checkOemUpdatesArmAllowed(auth, permissions);
+    if (!gate.allowed) return { ok: false, status: 403, body: gate.body };
+  }
+
+  if (policyArmsPatchBitLocker(policy)) {
+    const gate = checkPatchBitLockerArmAllowed(auth, permissions);
     if (!gate.allowed) return { ok: false, status: 403, body: gate.body };
   }
 

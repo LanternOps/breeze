@@ -37,8 +37,28 @@ vi.mock('./unassignedPool/deliveryEligibility', async () => ({
   isParkedDevice: vi.fn(async (_reader: unknown, deviceId: string) => parkedDeviceIds.has(deviceId)),
 }));
 
+// #13202 — the restart decision's inputs. The minimum agent version is null
+// here (the decision is off); cases that need a supported agent set one.
+const { resolvePolicyMock, writeAuditMock, bitlockerMin } = vi.hoisted(() => ({
+  resolvePolicyMock: vi.fn(),
+  writeAuditMock: vi.fn(),
+  bitlockerMin: { value: null as string | null },
+}));
+vi.mock('@breeze/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared')>();
+  return { ...actual, get BITLOCKER_SUSPEND_MIN_AGENT_VERSION() { return bitlockerMin.value; } };
+});
+vi.mock('./featureConfigResolver', () => ({
+  resolvePatchConfigPolicyForDevice: (...a: unknown[]) => resolvePolicyMock(...a),
+}));
+vi.mock('./auditEvents', () => ({
+  writeAuditEvent: (...a: unknown[]) => writeAuditMock(...a),
+  requestLikeFromSnapshot: () => ({ req: { header: () => undefined } }),
+}));
+
 vi.mock('../db', () => ({
   db: { select: (...a: unknown[]) => selectMock(...(a as [])) },
+  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContextIsolated: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -173,6 +193,114 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     const res = await dispatchDeviceCommand({ deviceId: DEVICE, type, payload: {}, userId, deferDelivery: true });
     expect(res).toMatchObject({ ok: true });
     expect(outsideAuthorityMock).not.toHaveBeenCalled();
+  });
+
+  describe('#13202: the BitLocker restart decision', () => {
+    const WINDOWS = { ...deviceRow('online'), osType: 'windows', agentVersion: '0.140.0', hostname: 'pc-1' };
+    beforeEach(() => {
+      bitlockerMin.value = '0.140.0';
+      resolvePolicyMock.mockResolvedValue({ settings: { rebootSuspendBitLocker: true } });
+    });
+
+    it('the fence still refuses a client payload carrying the key, with the policy on', async () => {
+      selectReturning(WINDOWS);
+      const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'reboot', payload: { suspendBitLocker: true } });
+      expect(res).toMatchObject({ ok: false, code: 'bitlocker_suspend_not_allowed' });
+      expect(queueCommandMock).not.toHaveBeenCalled();
+      expect(resolvePolicyMock).not.toHaveBeenCalled();
+    });
+
+    it('policy on + supported Windows agent: queued with the server option, delivered with the key', async () => {
+      selectReturning(WINDOWS);
+      claimMock.mockResolvedValue({ status: 'claimed', executedAt: new Date(), agentId: 'agent-1' });
+      sendMock.mockReturnValue(true);
+      const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'reboot', payload: { delay: 0 } });
+      expect(res).toMatchObject({ ok: true, delivery: 'delivered' });
+      // The caller's payload goes in untouched; queueCommand adds the key behind its own fence.
+      expect(queueCommandMock).toHaveBeenCalledWith(
+        DEVICE, 'reboot', { delay: 0 }, undefined, expect.objectContaining({ bitlockerSuspend: true }),
+      );
+      // The push carries the key the row carries.
+      expect(refreshMock).toHaveBeenCalledWith('reboot', { delay: 0, suspendBitLocker: true }, expect.anything());
+    });
+
+    it('policy on + old agent: refused with the minimum, nothing queued', async () => {
+      selectReturning({ ...WINDOWS, agentVersion: '0.139.0' });
+      const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'schedule_reboot', payload: { delayMinutes: 15 } });
+      expect(res).toEqual({
+        ok: false,
+        code: 'bitlocker_agent_too_old',
+        error: expect.stringMatching(/0\.140\.0/),
+        agentVersion: '0.139.0',
+        minAgentVersion: '0.140.0',
+      });
+      expect(queueCommandMock).not.toHaveBeenCalled();
+    });
+
+    it.each(['reboot', 'reboot_safe_mode'])('policy on: %s with a delay is refused, nothing queued', async (type) => {
+      selectReturning(WINDOWS);
+      const res = await dispatchDeviceCommand({ deviceId: DEVICE, type, payload: { delay: 5 } });
+      expect(res).toEqual({ ok: false, code: 'bitlocker_suspend_delay', error: expect.stringMatching(/without a delay/) });
+      expect(queueCommandMock).not.toHaveBeenCalled();
+    });
+
+    it('policy on: schedule_reboot with delayMinutes is allowed and suspended', async () => {
+      selectReturning(WINDOWS);
+      const res = await dispatchDeviceCommand({
+        deviceId: DEVICE, type: 'schedule_reboot', payload: { delayMinutes: 15 }, deferDelivery: true,
+      });
+      expect(res).toMatchObject({ ok: true });
+      expect(queueCommandMock).toHaveBeenCalledWith(
+        DEVICE, 'schedule_reboot', { delayMinutes: 15 }, undefined, expect.objectContaining({ bitlockerSuspend: true }),
+      );
+    });
+
+    it('the policy read throws: restarted as today, one audit entry, nothing throws', async () => {
+      selectReturning(WINDOWS);
+      resolvePolicyMock.mockRejectedValue(new Error('redis down'));
+      const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'reboot', payload: { delay: 5 }, deferDelivery: true });
+      expect(res).toMatchObject({ ok: true });
+      const opts = queueCommandMock.mock.calls[0]![4] as Record<string, unknown>;
+      expect(opts.bitlockerSuspend).toBeUndefined();
+      expect(writeAuditMock).toHaveBeenCalledTimes(1);
+      expect(writeAuditMock.mock.calls[0]![1]).toMatchObject({ action: 'device.reboot.bitlocker_policy_unavailable' });
+    });
+
+    it('policy off: never asks for a suspend (no option, never a false key)', async () => {
+      selectReturning(WINDOWS);
+      resolvePolicyMock.mockResolvedValue({ settings: { rebootSuspendBitLocker: false } });
+      await dispatchDeviceCommand({ deviceId: DEVICE, type: 'reboot', payload: {}, deferDelivery: true });
+      const [, , payload, , opts] = queueCommandMock.mock.calls[0]!;
+      expect(payload).toEqual({});
+      expect((opts as Record<string, unknown>).bitlockerSuspend).toBeUndefined();
+    });
+
+    it('null minimum: restarts go out as today, nothing refused, policy not read', async () => {
+      bitlockerMin.value = null;
+      selectReturning({ ...WINDOWS, agentVersion: '0.1.0' });
+      const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'reboot', payload: { delay: 5 }, deferDelivery: true });
+      expect(res).toMatchObject({ ok: true });
+      expect(queueCommandMock).toHaveBeenCalledWith(DEVICE, 'reboot', { delay: 5 }, undefined, expect.anything());
+      expect((queueCommandMock.mock.calls[0]![4] as Record<string, unknown>).bitlockerSuspend).toBeUndefined();
+      expect(resolvePolicyMock).not.toHaveBeenCalled();
+    });
+
+    it('a non-restart command never reads the policy', async () => {
+      selectReturning(WINDOWS);
+      await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory', payload: {}, deferDelivery: true });
+      expect(resolvePolicyMock).not.toHaveBeenCalled();
+    });
+
+    it('decides after the other refusals: a trust denial is reported, not the agent version', async () => {
+      selectReturning({ ...WINDOWS, agentVersion: '0.1.0' });
+      const { TrustDeniedError } = await import('./partnerTrust.commands');
+      assertAllowedMock.mockRejectedValueOnce(
+        new (TrustDeniedError as any)('TRUST_RESTRICTED', 'partner_suspended', DEVICE, 'reboot'),
+      );
+      const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'reboot', payload: {} });
+      expect(res).toMatchObject({ ok: false, code: 'trust_denied' });
+      expect(resolvePolicyMock).not.toHaveBeenCalled();
+    });
   });
 
   it('#12321: dispatches a restart without the key as before', async () => {

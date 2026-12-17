@@ -24,8 +24,9 @@ vi.mock('../deviceAttentionCounts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../deviceAttentionCounts')>()),
   useDeviceAttentionCounts: vi.fn(() => () => ({ state: 'loading' })),
 }));
+const grants = vi.hoisted(() => ({ can: (_resource: string, _action: string): boolean => true }));
 vi.mock('../../../lib/permissions', () => ({
-  usePermissions: () => ({ permissions: [], can: () => true }),
+  usePermissions: () => ({ permissions: [], can: (resource: string, action: string) => grants.can(resource, action) }),
 }));
 // The real toolbar is covered by its own suites; this stand-in exposes the
 // filter and search the list hands it.
@@ -171,6 +172,7 @@ const findRow = async (hostname: string) => {
 beforeEach(() => {
   fetchMock.mockReset();
   vi.mocked(showToast).mockReset();
+  grants.can = () => true;
   window.history.replaceState(null, '', '/devices');
   window.localStorage.clear();
   useAuthStore.setState({
@@ -190,6 +192,8 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(await findRow('host-1')).toBeInTheDocument();
     expect(within(table()).getByText('host-2')).toBeInTheDocument();
     expect(queries[0]).toMatchObject({ scope: { orgIds: ['org-1'] }, class: 'agent', page: 1 });
+    // No defaultSort given: the query carries no sort.
+    expect(queries[0]!.sort).toBeUndefined();
     expect(screen.getByTestId(LIST)).toBeInTheDocument();
   });
 
@@ -247,6 +251,15 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(href).toContain(encodeFilterToHash(combined));
   });
 
+  it('a preset the Devices page cannot read (openInDevicesFilter null) has no "Open in Devices" link, but still filters', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView({ preset: { filter: WINDOWS, label: 'Windows devices', openInDevicesFilter: null } });
+    await findRow('host-1');
+    expect(screen.getByTestId(`${LIST}-preset`)).toHaveTextContent('Windows devices');
+    expect(queries[0]!.filter).toEqual(WINDOWS);
+    expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
+  });
+
   it('without a preset there is no "Open in Devices" link', async () => {
     serve(() => ({ rows: [summary(1)], total: 1 }));
     renderView();
@@ -282,12 +295,24 @@ describe('DeviceListView: the shared list with the device preset', () => {
 describe('DeviceListView: actions', () => {
   it('the bulk bar says why it offers nothing when the user may run no bulk action', async () => {
     serve(() => ({ rows: [summary(1)], total: 1 }));
-    renderView({ handlers: {} });
+    // The page offers reboot and run script; this user may only read devices.
+    grants.can = (resource, action) => resource === 'devices' && action === 'read';
+    renderView({ handlers: { reboot: vi.fn(), 'run-script': vi.fn() } });
     await findRow('host-1');
     fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
     expect(await screen.findByTestId(`${LIST}-bulk-empty-hint`)).toHaveTextContent(
       'You do not have permission to run bulk actions on devices.',
     );
+  });
+
+  it('a list whose page offers no bulk action does not blame the permissions', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView({ handlers: {} });
+    await findRow('host-1');
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
+    // Control: the bar is drawn (ticking still feeds Export selection), only the hint is not.
+    expect(await screen.findByTestId(`${LIST}-bulk`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`${LIST}-bulk-empty-hint`)).toBeNull();
   });
 
   it('the bulk bar carries no hint when an action is offered', async () => {
@@ -309,6 +334,24 @@ describe('DeviceListView: actions', () => {
     fireEvent.click(screen.getByTestId(`${LIST}-bulk-action-reboot`));
     await waitFor(() => expect(reboot).toHaveBeenCalledTimes(1));
     expect(reboot.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(1), uuid(3)]);
+  });
+
+  it('Wake and Disable maintenance hand the page only the rows the menu counted as eligible (#14307)', async () => {
+    serve(() => ({
+      rows: [summary(1, { status: 'online' }), summary(2, { status: 'offline' }), summary(3, { status: 'maintenance' })],
+      total: 3,
+    }));
+    const wake = vi.fn();
+    const maintenanceOff = vi.fn();
+    renderView({ handlers: { wake, 'maintenance-off': maintenanceOff } });
+    await findRow('host-1');
+    for (const n of [1, 2, 3]) fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(n)}`));
+    fireEvent.click(screen.getByTestId(`${LIST}-bulk-action-wake`));
+    await waitFor(() => expect(wake).toHaveBeenCalledTimes(1));
+    expect(wake.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(2), uuid(3)]);
+    fireEvent.click(screen.getByTestId(`${LIST}-bulk-action-maintenance-off`));
+    await waitFor(() => expect(maintenanceOff).toHaveBeenCalledTimes(1));
+    expect(maintenanceOff.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(3)]);
   });
 
   it('page actions are added after the standard ones and cannot replace one', async () => {

@@ -270,6 +270,9 @@ func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any,
 			return err
 		}
 		resp, err := p.controlRequest(ctx, op, body)
+		if seedLimit(err) {
+			return err
+		}
 		var wait time.Duration
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
@@ -1010,7 +1013,7 @@ func (p *WriteProvider) uploadParts(ctx context.Context, file io.ReaderAt, key s
 	}
 	uploadID := created.UploadID
 	abort := func() {
-		abortCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), abortTimeout)
+		abortCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), providers.SeedAbortTimeout(ctx, abortTimeout))
 		defer cancel()
 		if err := p.call(abortCtx, "multipart:abort", map[string]any{"key": key, "uploadId": uploadID}, nil); err != nil {
 			slog.Warn("storage session: multipart abort failed; the control plane cleans it up", "error", err.Error())
@@ -1582,6 +1585,16 @@ func (p *WriteProvider) matchesDigest(ctx context.Context, key string, size int6
 // the current reservation. Only a positive match permits reuse. A failed
 // batch leaves its entries false unless the session or caller stopped.
 func (p *WriteProvider) CheckDigests(ctx context.Context, keys []string, expected func(string) (int64, string, string)) (map[string]bool, error) {
+	return p.checkDigests(ctx, keys, expected, false)
+}
+
+// CheckSeedDigests omits keys in failed HEAD batches so streaming seed
+// resume can distinguish an incomplete check from a completed mismatch.
+func (p *WriteProvider) CheckSeedDigests(ctx context.Context, keys []string, expected func(string) (int64, string, string)) (map[string]bool, error) {
+	return p.checkDigests(ctx, keys, expected, true)
+}
+
+func (p *WriteProvider) checkDigests(ctx context.Context, keys []string, expected func(string) (int64, string, string), seedLookahead bool) (map[string]bool, error) {
 	ctx, stop := p.merge(ctx)
 	defer stop()
 	results := make(map[string]bool, len(keys))
@@ -1602,12 +1615,17 @@ func (p *WriteProvider) CheckDigests(ctx context.Context, keys []string, expecte
 			batch := keys[:n]
 			keys = keys[n:]
 			wg.Go(func() {
-				matches, err := p.headBatch(ctx, batch, expected)
+				matches, err := p.headBatch(ctx, headBody{Keys: batch, seedLookahead: seedLookahead}, expected)
 				mu.Lock()
 				defer mu.Unlock()
-				if first == nil && (errors.Is(err, ErrSessionUnavailable) || errors.Is(err, providers.ErrDestinationRefused)) {
+				if first == nil && (seedLimit(err) || errors.Is(err, ErrSessionUnavailable) || errors.Is(err, providers.ErrDestinationRefused)) {
 					first = err
 					stop()
+				}
+				if err != nil && seedLookahead {
+					for _, k := range batch {
+						delete(results, k)
+					}
 				}
 				maps.Copy(results, matches)
 			})
@@ -1623,13 +1641,14 @@ func (p *WriteProvider) CheckDigests(ctx context.Context, keys []string, expecte
 	return results, ctx.Err()
 }
 
-func (p *WriteProvider) headBatch(ctx context.Context, keys []string, expected func(string) (int64, string, string)) (map[string]bool, error) {
+func (p *WriteProvider) headBatch(ctx context.Context, body headBody, expected func(string) (int64, string, string)) (map[string]bool, error) {
 	var wire struct {
 		Objects, Denied []json.RawMessage
 	}
-	if err := p.call(ctx, "objects:head", map[string]any{"keys": keys}, &wire); err != nil {
+	if err := p.call(ctx, "objects:head", body, &wire); err != nil {
 		return nil, err
 	}
+	keys := body.Keys
 	matches := make(map[string]bool, len(keys))
 	for _, key := range keys {
 		matches[key] = false
@@ -1754,7 +1773,7 @@ func (p *WriteProvider) probeTier(ctx context.Context, tier string, multi bool) 
 			return false, nil
 		}
 		// A transient HEAD failure must not be cached as lack of support.
-		matches, err := p.headBatch(ctx, []string{key}, func(string) (int64, string, string) {
+		matches, err := p.headBatch(ctx, headBody{Keys: []string{key}}, func(string) (int64, string, string) {
 			return int64(len(data)), tier, sum
 		})
 		_ = p.deleteContext(ctx, key)

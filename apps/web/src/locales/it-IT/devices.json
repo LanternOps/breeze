@@ -3107,6 +3107,12 @@
       "guestsAdded_other": "{{count}} VM guest aggiunte sotto {{host}}.",
       "profilesAdded_one": "{{count}} profilo di avvio aggiunto al gruppo collegato.",
       "profilesAdded_other": "{{count}} profili di avvio aggiunti al gruppo collegato."
+    },
+    "moreActions": "Altre azioni",
+    "listMode": {
+      "useClassic": "Usa l’elenco classico",
+      "useClassicDescription": "Il precedente elenco dei dispositivi, disponibile ancora per una versione.",
+      "useNew": "Usa il nuovo elenco"
     }
   },
   "filterAddDropdown": {
@@ -4124,11 +4130,12 @@
     "colDetectionStatus": "Stato del rilevamento",
     "colDevices": "Dispositivi",
     "colFresh": "Scansioni recenti",
-    "colHostname": "Nome host",
-    "colOrganization": "Organizzazione",
     "colDetectedVersion": "Versione rilevata",
     "colScannedAt": "Ultima scansione",
-    "loadMore": "Carica altro"
+    "presetDetected": "{{product}} rilevato ({{status}})",
+    "fieldDetected": "Prodotto rilevato",
+    "drilldownUnavailable": "Questo stato di rilevamento non può essere elencato.",
+    "drilldownEmpty": "Nessun dispositivo di questa organizzazione segnala attualmente questo prodotto con questo stato."
   },
   "uninstallState": {
     "pending": "Disinstallazione dell'agent in coda — scade {{when}}",
@@ -5815,8 +5822,10 @@
         "notAgent": "Non dispositivi con agente: {{formatted}}",
         "notManual": "Non asset manuali: {{formatted}}",
         "decommissioned": "Rimossi: {{formatted}}",
-        "status": "In uno stato che questa azione salta: {{formatted}}"
+        "status": "In uno stato che questa azione salta: {{formatted}}",
+        "admissionState": "Lo stato di revisione non consente questa azione: {{formatted}}"
       },
+      "devices": "Dispositivi a cui si applica questa decisione",
       "deviceReported": "Selezionati in base a {{fields}}, valori che i dispositivi riportano su sé stessi.",
       "groupHidden": "Selezionati da un gruppo di dispositivi la cui regola può usare valori che i dispositivi riportano su sé stessi.",
       "projectionFields": {
@@ -5835,7 +5844,8 @@
       "tooMany": "Un'esportazione contiene al massimo {{max}} righe. Restringi il filtro.",
       "totalUnknown": "Il numero di righe corrispondenti non è ancora noto.",
       "failed": "Esportazione non riuscita. Riprova.",
-      "nothing": "Nulla corrisponde al filtro."
+      "nothing": "Nulla corrisponde al filtro.",
+      "omitted": "Non presenti nel file (queste colonne non sono esportabili): {{columns}}"
     },
     "live": {
       "changed": "L'elenco è cambiato.",
@@ -5855,6 +5865,7 @@
       "remove": "Rimuovi",
       "keep": "Mantieni ammesso",
       "undismiss": "Annulla scarto",
+      "notInState": "Questa decisione non si applica allo stato di revisione del dispositivo.",
       "confirmAdmitTitle_one": "Ammettere {{count}} dispositivo in {{group}}?",
       "confirmAdmitTitle_other": "Ammettere {{count}} dispositivi in {{group}}?",
       "confirmAdmitMessage_one": "I job di questo gruppo verranno eseguiti su di esso.",

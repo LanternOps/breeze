@@ -35,6 +35,7 @@ import {
   parseEventPermissionEpochMode,
   parseApproverAssuranceDefaultEnforceFrom,
   parseOAuthAuthEpochEnforceAfter,
+  isValidInstanceSlot,
 } from './env';
 
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -700,6 +701,7 @@ const envObjectSchema = z
     SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE: z.string().optional(),
     FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE: z.string().optional(),
     USER_NOTIFICATION_READ_RETENTION_ENFORCE: z.string().optional(),
+    RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE: z.string().optional(),
     TICKET_IMPORT_MAX_BYTES_PER_HOUR: z
       .string()
       .optional()
@@ -1047,6 +1049,12 @@ const envObjectSchema = z
     // 'all', and this is NOT required-in-production in this wave (that lands
     // with 3.5d once the split is actually exercised in prod topology).
     BREEZE_ROLE: z.string().optional(),
+
+    // Stable name of this API process among several, and the V3 viewer-ticket
+    // mint switch (#13656 W3a1). Read at runtime by breezeInstanceSlot() and
+    // remoteTicketV3Enabled() in env.ts; checked in the superRefine below.
+    BREEZE_INSTANCE_SLOT: z.string().optional(),
+    BREEZE_REMOTE_TICKET_V3: z.string().optional(),
 
     // M365 Tier-3 write-action AI tools (the ten M365_HEADLESS_ACTIONS tools, e.g. m365_disable_user)
     // and the action-intents release worker's headless dispatch. Dark by
@@ -2995,6 +3003,26 @@ const envSchema = envObjectSchema
         message: `BREEZE_ROLE must be one of all, api or worker (got "${breezeRoleRaw}"). In Docker Compose it is set from BREEZE_API_ROLE.`,
       });
     }
+    // #13656 W3a1. A slot that cannot be routed to, or a mistyped switch, would
+    // otherwise read as unset and show only as viewers that cannot connect.
+    const instanceSlotRaw = (data.BREEZE_INSTANCE_SLOT ?? '').trim();
+    if (instanceSlotRaw && !isValidInstanceSlot(instanceSlotRaw)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BREEZE_INSTANCE_SLOT'],
+        message: 'BREEZE_INSTANCE_SLOT must be 1 to 32 lowercase letters, digits or inner hyphens (for example api-1) when set.',
+      });
+    }
+    const remoteTicketV3Raw = (data.BREEZE_REMOTE_TICKET_V3 ?? '').trim().toLowerCase();
+    if (remoteTicketV3Raw && !boolValues.has(remoteTicketV3Raw)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BREEZE_REMOTE_TICKET_V3'],
+        message:
+          'BREEZE_REMOTE_TICKET_V3 must be a boolean (true/false, 1/0, yes/no, on/off) when set. ' +
+          'Defaults to false (viewer tickets are minted in the V2 format).',
+      });
+    }
     if (
       (breezeRoleRaw === 'api' || breezeRoleRaw === 'worker')
       && !data.APP_ENCRYPTION_KEY_ID?.trim()
@@ -3113,6 +3141,8 @@ export const RETENTION_ENFORCE_BY_DEFAULT_FLAGS = [
   'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE',
   'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE',
   'USER_NOTIFICATION_READ_RETENTION_ENFORCE',
+  // #13202: receipts that only dedupe the agent's resent BitLocker events.
+  'RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE',
 ] as const;
 
 // ---------------------------------------------------------------------------

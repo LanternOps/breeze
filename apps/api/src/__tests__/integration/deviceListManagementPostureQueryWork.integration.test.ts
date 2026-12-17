@@ -1,9 +1,12 @@
 /**
  * The work a `managementPosture` sort or filter of `POST /devices/query` does
  * (feature #13852 W6b), against real Postgres as `breeze_app`: every value is
- * an expression on the device row the list already reads, so a sort or filter
- * is one pass over the matching devices, with no per-device lateral, subquery
- * or join; the projection's values are read for the page's rows only.
+ * an expression on the device row the list already reads, so a sort is one pass
+ * over the matching devices, with no per-device lateral, subquery or join. A
+ * filter is one pass too; the one thing it adds per device is the read its
+ * conditions share, which takes the scan from the row once however many
+ * conditions test it and reads no table. The projection's values are read for
+ * the page's rows only.
  *
  * The bounds count plan work, not time (as #14027 and
  * deviceListPatchQueryWork.integration.test.ts): each statement the list sends
@@ -64,6 +67,8 @@ interface PlanNode {
   'Rows Removed by Filter'?: number;
   'Rows Removed by Join Filter'?: number;
   'Rows Removed by Index Recheck'?: number;
+  'Shared Hit Blocks'?: number;
+  'Shared Read Blocks'?: number;
   Plans?: PlanNode[];
 }
 
@@ -93,6 +98,9 @@ function functionScans(plan: PlanNode): number {
   return nodesOf(plan).filter((node) => node['Node Type'] === 'Function Scan').reduce((sum, node) => sum + (node['Actual Loops'] ?? 0), 0);
 }
 
+/** Blocks the plan read, scans stored out of line included: each time one is read again, its blocks count again. */
+const blocksRead = (plan: PlanNode): number => (plan['Shared Hit Blocks'] ?? 0) + (plan['Shared Read Blocks'] ?? 0);
+
 /** How many times the plan scanned `devices`. */
 function deviceScans(plan: PlanNode): number {
   return nodesOf(plan).filter((node) => node['Relation Name'] === 'devices').reduce((sum, node) => sum + (node['Actual Loops'] ?? 0), 0);
@@ -101,7 +109,7 @@ function deviceScans(plan: PlanNode): number {
 async function explain(statement: Captured): Promise<PlanNode> {
   const client = (db as unknown as { session: { client: postgres.Sql } }).session.client;
   const parameters = statement.parameters.map((p, i) => (statement.types[i] ? client.typed(p as never, statement.types[i]!) : p));
-  const [row] = await client.unsafe(`EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) ${statement.query}`, parameters as never[]);
+  const [row] = await client.unsafe(`EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) ${statement.query}`, parameters as never[]);
   const raw = (row as Record<string, unknown>)['QUERY PLAN'];
   return ((typeof raw === 'string' ? JSON.parse(raw) : raw) as Array<{ Plan: PlanNode }>)[0]!.Plan;
 }
@@ -190,8 +198,15 @@ async function baseline(f: TwoPartners): Promise<{ loopy: Set<string>; work: num
   return { loopy: new Set([...loopyNodes(page, LOOP_BOUND), ...loopyNodes(count, LOOP_BOUND)]), work: Math.max(planWork(page), planWork(count)) };
 }
 
-function checkPlan(name: string, plan: PlanNode, base: { loopy: Set<string>; work: number }): string[] {
-  const added = [...loopyNodes(plan, LOOP_BOUND)].filter((node) => !base.loopy.has(node));
+/**
+ * The nodes of the read a filter's conditions share (`filterRead`), which runs
+ * once per device: the join of its one row and the two levels of its
+ * expressions. None of them scans a table or walks a set.
+ */
+const SHARED_READ_NODES: ReadonlySet<string> = new Set(['Nested Loop::', 'Result::', 'Subquery Scan::stored']);
+
+function checkPlan(name: string, plan: PlanNode, base: { loopy: Set<string>; work: number }, allowed: ReadonlySet<string> = new Set()): string[] {
+  const added = [...loopyNodes(plan, LOOP_BOUND)].filter((node) => !base.loopy.has(node) && !allowed.has(node));
   return [
     ...over(`${name} work`, planWork(plan), base.work + WORK_BOUND),
     ...added.map((node) => `${name} runs ${node} once per device`),
@@ -234,7 +249,62 @@ describe('POST /devices/query: the work of a managementPosture sort and filter',
       const name = `${field} ${operator}`;
       const { result, page, count } = await listPlans(f, { ...filter(field, operator, value), sort: { key: 'managementPosture.version', dir: 'desc' } });
       expect({ name, total: result.pagination.total }).toEqual({ name, total });
-      misses.push(...checkPlan(`${name} page`, page, base), ...checkPlan(`${name} count`, count, base));
+      misses.push(...checkPlan(`${name} page`, page, base, SHARED_READ_NODES), ...checkPlan(`${name} count`, count, base, SHARED_READ_NODES));
+    }
+    expect(misses).toEqual([]);
+  }, 120_000);
+
+  /** Organization A with STORED devices whose scan is stored out of line: large text that does not compress. */
+  const STORED = 40;
+  const CONDITIONS = 20;
+  async function seedStored(): Promise<TwoPartners> {
+    const f = await seedTwoPartners();
+    const admin = getTestDb();
+    await admin.execute(sql`
+      INSERT INTO devices (org_id, site_id, agent_id, hostname, os_type, os_version, architecture, agent_version, management_posture)
+      SELECT ${f.p1.orgA}::uuid, ${f.p1.siteA1}::uuid, gen_random_uuid()::text, 'mps-' || lpad(n::text, 5, '0'), 'windows', '11', 'amd64', '1',
+        jsonb_build_object('collectedAt', '2026-12-01T00:00:00Z', 'categories', jsonb_build_object(
+          'rmm', jsonb_build_array(jsonb_build_object('name', ${PRODUCT}::text, 'status', 'active', 'version', '1')),
+          'mdm', (SELECT jsonb_agg(jsonb_build_object('name', gen_random_uuid()::text || gen_random_uuid()::text, 'status', 'active')) FROM generate_series(1, 400 + n * 0) e)))
+      FROM generate_series(1, ${STORED}) n`);
+    await admin.execute(sql.raw('VACUUM (ANALYZE) public.devices'));
+    return f;
+  }
+  /** Conditions that hold for every stored device (AND) or for none (OR), so each is evaluated. */
+  const many = (operator: 'AND' | 'OR', fields: readonly string[], n: number) => ({
+    filter: { operator, conditions: Array.from({ length: n }, (_, i) => {
+      const field = fields[i % fields.length]!;
+      return field === 'managementPosture.detected'
+        ? { field, operator: 'equals', value: operator === 'AND' }
+        : { field, operator: operator === 'AND' ? 'before' : 'after', value: `2099-01-${String(i + 1).padStart(2, '0')}` };
+    }) },
+  });
+
+  runDb('20 conditions read each device\'s stored scan as often as one condition per field does', async () => {
+    const f = await seedStored();
+    const misses: string[] = [];
+    const both = ['managementPosture.detected', 'managementPosture.scannedAt'];
+    const control = async (read: ReturnType<typeof sql>) => blocksRead((await withDbAccessContext(partner(f).context, () => plansOf(() => db.execute(sql`
+      SELECT count(${read}) AS control FROM devices d`), /AS control/))).plans[0]!);
+    const none = await control(sql`pg_column_size(d.management_posture)`);
+    /** Blocks of one read of every device's scan, and what two reads in one expression add: the counter sees each. */
+    const once = await control(sql`d.management_posture ->> 'collectedAt'`) - none;
+    expect(once).toBeGreaterThanOrEqual(STORED * 2);
+    expect(await control(sql`(d.management_posture ->> 'collectedAt') || (d.management_posture ->> 'other') || (d.management_posture ->> 'collectedAt')`) - none)
+      .toBeGreaterThanOrEqual(2 * once);
+    const unfiltered = blocksRead((await listPlans(f, {})).count);
+    for (const operator of ['AND', 'OR'] as const) {
+      for (const fields of [[both[0]!], [both[1]!], both]) {
+        const few = await listPlans(f, many(operator, fields, fields.length));
+        const twenty = await listPlans(f, many(operator, fields, CONDITIONS));
+        const total = operator === 'AND' ? STORED : 0;
+        expect([few.result.pagination.total, twenty.result.pagination.total]).toEqual([total, total]);
+        for (const kind of ['page', 'count'] as const) {
+          misses.push(...over(`${operator} ${fields.join()} ${kind} blocks`, blocksRead(twenty[kind]), blocksRead(few[kind]) + once / 4));
+        }
+        // The filter reads each stored scan once, whatever it takes from it: the count reads nothing else of it.
+        misses.push(...over(`${operator} ${fields.join()} count blocks over no filter`, blocksRead(twenty.count) - unfiltered, 1.25 * once));
+      }
     }
     expect(misses).toEqual([]);
   }, 120_000);
