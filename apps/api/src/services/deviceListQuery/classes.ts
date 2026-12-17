@@ -54,7 +54,7 @@ import {
   organizations,
   sites,
 } from '../../db/schema';
-import { applyOperator, escapeLikePattern } from '../filterEngine';
+import { applyOperator, escapeLikePattern, tagsContainsSQL } from '../filterEngine';
 import { candidateKeysCtes, LIST_KEYS, listKeyId, listKeyValue } from './candidates';
 import { invalidListQuery } from './errors';
 import { projectionColumns, type CompiledDeviceListProjections, type CompiledProjectionSortKey } from './projections/compile';
@@ -145,6 +145,10 @@ function compileGroup(group: FilterConditionGroup, fields: Record<string, SQL>):
 
 function compileLeaf(condition: FilterCondition, fields: Record<string, SQL>): SQL {
   if (!Object.prototype.hasOwnProperty.call(fields, condition.field)) return sql`FALSE`;
+  // #14329: ILIKE has no operator for the text[] tags column (Postgres 42883).
+  if (condition.field === 'tags' && condition.operator === 'contains') {
+    return tagsContainsSQL(fields.tags!, condition.value);
+  }
   return sql`coalesce(${applyOperator(fields[condition.field]!, condition.operator, condition.value)}, false)`;
 }
 
