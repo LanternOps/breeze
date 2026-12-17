@@ -909,6 +909,18 @@ terminal, desktop and tunnel sessions (`apps/web`, paths not checked), `apps/vie
   there (or the API runs setup on the owner through the routing module); host-mode tunnels carry the slot
   in their host or cookie, decided in the wave. Red: one two-process case per path.
 
+**As built (#14257).** The contract is in `services/apiSlots.ts`.
+
+- `docker/Caddyfile.prod` is unchanged. `docker/render-caddy-api-slots.sh` prints it with one route per
+  slot of `BREEZE_API_SLOTS`, derived from its own `handle @api`, and prints it unchanged with none. W5a
+  ships the script, runs it when the proxy starts (as `docker-compose.multi-api.test.yml` does), gives
+  the proxy and every API process the same `BREEZE_API_SLOTS`, and adds a network alias so that each slot
+  name resolves to its process on port 3001.
+- `BREEZE_API_SLOTS` needs `BREEZE_INSTANCE_SLOT` (a listed name, 25 characters at most) and
+  `BREEZE_REMOTE_TICKET_V3=true`; boot refuses anything else.
+- A setup request on the wrong process is refused with the owner's slot URL, and the client repeats it
+  there. Host-mode tunnels carry the slot in their host: `<tunnel id>--<slot>.<suffix>`.
+
 ### Execution split and parallelism (W3a2)
 
 Proxy (**Opus**), web and viewer clients (**Sonnet**) after the proxy contract is fixed.
