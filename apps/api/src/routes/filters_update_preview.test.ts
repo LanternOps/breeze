@@ -22,6 +22,7 @@ vi.mock('../services/filterEngine', () => ({
   FilterQueryTimeoutError: class FilterQueryTimeoutError extends Error {
     readonly code = 'filter_query_timeout';
   },
+  FilterValueError: class FilterValueError extends Error {},
   // /preview now validates conditions up front (#1044); default to valid.
   validateFilter: vi.fn(() => ({ valid: true, errors: [] })),
   // idsOnly path — returns the complete uncapped id set.
@@ -87,7 +88,7 @@ vi.mock('../middleware/auth', () => ({
 
 import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
-import { evaluateFilter, evaluateFilterWithPreview, FilterQueryTimeoutError } from '../services/filterEngine';
+import { evaluateFilter, evaluateFilterWithPreview, FilterQueryTimeoutError, FilterValueError, validateFilter } from '../services/filterEngine';
 import { writeRouteAudit } from '../services/auditEvents';
 
 function makeFilter(overrides: Record<string, unknown> = {}) {
@@ -285,6 +286,26 @@ describe('filter routes', () => {
       );
     });
 
+    it('answers 400 naming the field when the stored rule holds a value its column cannot read (#14387)', async () => {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([makeFilter()])
+          })
+        })
+      } as any);
+      const message = 'siteId equals takes an id; "" is not one';
+      vi.mocked(evaluateFilterWithPreview).mockRejectedValueOnce(new FilterValueError(message));
+
+      const res = await app.request(`/filters/${FILTER_ID_1}/preview`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' }
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Invalid filter conditions', details: [message] });
+    });
+
     it('refuses with 400 a stored rule nested deeper than a rule may be, without evaluating it (#13435)', async () => {
       let deep: unknown = { field: 'hostname', operator: 'equals', value: 'x' };
       for (let i = 0; i < 20_000; i++) deep = { operator: 'AND', conditions: [deep] };
@@ -328,6 +349,46 @@ describe('filter routes', () => {
   // POST /preview - Ad-hoc filter preview
   // ----------------------------------------------------------------
   describe('POST /filters/preview', () => {
+    // #14387: a value its column cannot read (a "Site is" chip with no site
+    // picked) is a 400 that names the field, never a 500.
+    describe('a value its column cannot read', () => {
+      const MESSAGE = 'siteId equals takes an id; "" is not one';
+      const CONDITIONS = {
+        operator: 'AND',
+        conditions: [
+          { field: 'status', operator: 'equals', value: 'online' },
+          { field: 'siteId', operator: 'equals', value: '' },
+        ],
+      };
+      const preview = (body: Record<string, unknown>) => app.request('/filters/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ conditions: CONDITIONS, ...body }),
+      });
+
+      it('answers 400 naming the field when validateFilter refuses it', async () => {
+        vi.mocked(validateFilter).mockReturnValueOnce({ valid: false, errors: [MESSAGE] });
+        const res = await preview({});
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: 'Invalid filter', details: [MESSAGE] });
+        expect(evaluateFilterWithPreview).not.toHaveBeenCalled();
+      });
+
+      it('answers 400 naming the field when the engine refuses it on the enriched preview', async () => {
+        vi.mocked(evaluateFilterWithPreview).mockRejectedValueOnce(new FilterValueError(MESSAGE));
+        const res = await preview({});
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: 'Invalid filter', details: [MESSAGE] });
+      });
+
+      it('answers 400 naming the field when the engine refuses it on the idsOnly preview', async () => {
+        vi.mocked(evaluateFilter).mockRejectedValueOnce(new FilterValueError(MESSAGE));
+        const res = await preview({ idsOnly: true });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: 'Invalid filter', details: [MESSAGE] });
+      });
+    });
+
     it('should evaluate ad-hoc filter conditions', async () => {
       const res = await app.request('/filters/preview', {
         method: 'POST',

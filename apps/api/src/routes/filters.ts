@@ -24,7 +24,7 @@ import { deviceGroups, savedFilters } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import type { UserPermissions } from '../services/permissions';
 import { groupSiteAllowed } from './groups';
-import { evaluateFilter, evaluateFilterWithPreview, validateFilter, FilterQueryTimeoutError, FilterConditionGroup } from '../services/filterEngine';
+import { evaluateFilter, evaluateFilterWithPreview, validateFilter, FilterQueryTimeoutError, FilterValueError, FilterConditionGroup } from '../services/filterEngine';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../services/filterPreviewTimeout';
 import { writeRouteAudit } from '../services/auditEvents';
 import { MAX_STORED_RULE_DEPTH, storedRuleForResponse, storedRuleTooDeep } from '../services/deviceGroupFilterShape';
@@ -332,6 +332,8 @@ filterRoutes.post(
           deviceIds.push(...result.deviceIds);
         }
       } catch (error) {
+        // The engine refuses the value before any statement runs (#14387).
+        if (error instanceof FilterValueError) return c.json({ error: 'Invalid filter', details: [error.message] }, 400);
         if (!(error instanceof FilterQueryTimeoutError)) throw error;
         reportFilterPreviewTimeout(evaluatingOrgId);
         return c.json(FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS);
@@ -373,6 +375,8 @@ filterRoutes.post(
         allDevices.push(...preview.devices);
       }
     } catch (error) {
+      // The engine refuses the value before any statement runs (#14387).
+      if (error instanceof FilterValueError) return c.json({ error: 'Invalid filter', details: [error.message] }, 400);
       if (!(error instanceof FilterQueryTimeoutError)) throw error;
       reportFilterPreviewTimeout(evaluatingOrgId);
       return c.json(FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS);
@@ -710,6 +714,8 @@ filterRoutes.post(
         { orgId: filter.orgId, previewLimit: query.limit, allowedSiteIds: auth.allowedSiteIds }
       );
     } catch (error) {
+      // A stored rule holding a value the engine refuses (#14387).
+      if (error instanceof FilterValueError) return c.json({ error: 'Invalid filter conditions', details: [error.message] }, 400);
       if (!(error instanceof FilterQueryTimeoutError)) throw error;
       reportFilterPreviewTimeout(filter.orgId);
       return c.json(FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS);

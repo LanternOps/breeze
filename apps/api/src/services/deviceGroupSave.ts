@@ -367,7 +367,8 @@ export async function planOrgGroupUpdate(
   } else if (typeBecameDynamic && !isRuleLessDynamicGroup(effectiveType, group.filterConditions)) {
     const stored = parseGroupFilterShape(group.filterConditions);
     if (!stored.ok) return invalidRule(MALFORMED_RULE);
-    const validation = validateFilter(stored.filter);
+    // The stored rule, unchanged: read as it was accepted (#14387).
+    const validation = validateFilter(stored.filter, { storedRule: true });
     if (!validation.valid) return invalidRule(validation.errors);
     filterFieldsUsed = extractFieldsFromFilter(stored.filter);
     activated = stored.filter;
@@ -926,7 +927,8 @@ export async function checkConvertedOrgGroup(
   const shape = parseGroupFilterShape(input.filterConditions);
   if (!shape.ok) return refusedConversion('invalid_filter', MALFORMED_RULE);
   const filter = shape.filter;
-  const validation = validateFilter(filter);
+  // A stored saved filter's rule: read as it was accepted (#14387).
+  const validation = validateFilter(filter, { storedRule: true });
   if (!validation.valid) return refusedConversion('invalid_filter', validation.errors);
 
   const refs = collectGroupRefs(filter);

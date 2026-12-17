@@ -393,6 +393,10 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
   }
 
   const fieldInfo = getColumnForField(field);
+  // Refused here too (#14387): some callers compile without validateFilter,
+  // and Postgres would otherwise fail the whole query on the value.
+  const unreadable = unreadableColumnValueMessage(field, operator, value);
+  if (unreadable) throw new FilterValueError(unreadable);
 
   // Installed-software predicates use an EXISTS subquery against
   // software_inventory — the table the agent inventory ingest actually
@@ -614,6 +618,124 @@ function pgEnumValuesForField(field: string): readonly string[] | undefined {
   if (info.table === 'hardware') return pgEnumValues(deviceHardware[info.column as keyof typeof deviceHardware]);
   if (info.table === 'network') return pgEnumValues(deviceNetwork[info.column as keyof typeof deviceNetwork]);
   return undefined;
+}
+
+/**
+ * How a typed column reads a filter value (#14387). Postgres raises 22P02,
+ * 22007 or 22008 for a value its column cannot read (an empty site id, a word
+ * for a number, a blank date), which failed the whole query with a 500. A
+ * value Postgres reads keeps working: the checks below take every form the
+ * columns' input functions take that the app or a stored rule can carry.
+ */
+type ColumnValueKind = 'id' | 'wholeNumber' | 'number' | 'dateTime' | 'yesNo';
+
+// uuid_in: 32 hex digits, a hyphen allowed after any group of four, optionally in braces.
+const PG_UUID_INPUT = /^(?:\{[0-9a-f]{4}(?:-?[0-9a-f]{4}){7}\}|[0-9a-f]{4}(?:-?[0-9a-f]{4}){7})$/i;
+const WHOLE_NUMBER_TEXT = /^\s*[+-]?\d+\s*$/;
+const NUMBER_TEXT = /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?\s*$/i;
+// boolin: any unambiguous prefix of true/false/yes/no, on/off and 1/0, any case.
+const PG_BOOLEAN_TEXT = /^\s*(?:t|tr|tru|true|y|ye|yes|on|1|f|fa|fal|fals|false|n|no|of|off|0)\s*$/i;
+// Special date/time inputs Postgres reads that Date.parse does not.
+const PG_DATE_WORDS = new Set(['now', 'today', 'tomorrow', 'yesterday', 'epoch', 'infinity', '-infinity']);
+const DURATION_UNITS: ReadonlySet<string> = new Set(['minutes', 'hours', 'days', 'weeks', 'months']);
+
+const KIND_OF_COLUMN_TYPE: Record<string, ColumnValueKind> = {
+  PgUUID: 'id',
+  PgSmallInt: 'wholeNumber', PgInteger: 'wholeNumber', PgBigInt53: 'wholeNumber', PgBigInt64: 'wholeNumber',
+  PgReal: 'number', PgDoublePrecision: 'number', PgNumeric: 'number',
+  PgTimestamp: 'dateTime', PgTimestampString: 'dateTime', PgDate: 'dateTime', PgDateString: 'dateTime',
+  PgBoolean: 'yesNo',
+};
+
+const VALUE_KIND_TEXT: Record<ColumnValueKind, string> = {
+  id: 'an id',
+  wholeNumber: 'a whole number',
+  number: 'a number',
+  dateTime: 'a date',
+  yesNo: 'yes or no',
+};
+
+// The kind of value a field's column reads, or null for a field that reads any
+// value (text, enums, arrays, the yes/no predicates that read a polarity word,
+// software, group membership, custom fields).
+function columnValueKind(field: string): ColumnValueKind | null {
+  const definition = getFieldDefinition(field);
+  if (!definition || definition.category === 'custom') return null;
+  let info: ReturnType<typeof getColumnForField>;
+  try {
+    info = getColumnForField(field);
+  } catch {
+    return null;
+  }
+  if (info.table === 'software' || info.table === 'groups') return null;
+  const table = info.table === 'devices' ? devices : info.table === 'hardware' ? deviceHardware : info.table === 'network' ? deviceNetwork : null;
+  if (!info.computed && table) {
+    const col = table[info.column as keyof typeof table] as { columnType?: string } | undefined;
+    const kind = col?.columnType ? KIND_OF_COLUMN_TYPE[col.columnType] : undefined;
+    if (kind) return kind;
+  }
+  // Computed expressions and the latest metric sample: the catalog type.
+  if (definition.type === 'number') return 'number';
+  if (definition.type === 'date' || definition.type === 'datetime') return 'dateTime';
+  return null;
+}
+
+function readsAs(kind: ColumnValueKind, value: unknown): boolean {
+  switch (kind) {
+    case 'id':
+      return typeof value === 'string' && PG_UUID_INPUT.test(value);
+    case 'wholeNumber':
+      return (typeof value === 'number' && Number.isInteger(value)) || (typeof value === 'string' && WHOLE_NUMBER_TEXT.test(value));
+    case 'number':
+      return (typeof value === 'number' && Number.isFinite(value)) || (typeof value === 'string' && NUMBER_TEXT.test(value));
+    case 'dateTime':
+      if (value instanceof Date) return Number.isFinite(value.getTime());
+      return typeof value === 'string' && value.trim() !== ''
+        && (Number.isFinite(Date.parse(value)) || PG_DATE_WORDS.has(value.trim().toLowerCase()));
+    case 'yesNo':
+      return typeof value === 'boolean' || (typeof value === 'string' && PG_BOOLEAN_TEXT.test(value));
+  }
+}
+
+/** The scalars an operator hands its column, or null for an operator whose value is not a column value. */
+// A value of the wrong shape for its operator (a list for greaterThan, a
+// scalar for between) is not read here: the operand-shape checks word it.
+function columnScalars(operator: FilterOperator, value: FilterValue): unknown[] | null {
+  const isRecord = value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date);
+  switch (operator) {
+    case 'equals': case 'notEquals':
+    case 'greaterThan': case 'greaterThanOrEquals': case 'lessThan': case 'lessThanOrEquals':
+    case 'before': case 'after':
+      return Array.isArray(value) || isRecord ? null : [value];
+    case 'in': case 'notIn':
+      return Array.isArray(value) ? (value as unknown[]) : null;
+    case 'between':
+      return isRecord && 'from' in value && 'to' in value ? [value.from, value.to] : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Why a condition's value cannot be read by its column, naming the field, or
+ * null when it can (#14387). `validateFilter` reports it so the preview, the
+ * device list and the group routes answer 400; `buildConditionSQL` throws it
+ * as a FilterValueError for callers that compile without validating.
+ */
+function unreadableColumnValueMessage(field: string, operator: FilterOperator, value: FilterValue): string | null {
+  const kind = columnValueKind(field);
+  if (!kind) return null;
+  if (operator === 'withinLast' || operator === 'notWithinLast') {
+    if (!value || typeof value !== 'object' || !('amount' in value) || !('unit' in value)) return null;
+    const { amount, unit } = value as { amount?: unknown; unit?: unknown };
+    const n = typeof amount === 'number' ? amount : typeof amount === 'string' && amount.trim() !== '' ? Number(amount) : Number.NaN;
+    if (Number.isFinite(n) && n > 0 && typeof unit === 'string' && DURATION_UNITS.has(unit)) return null;
+    return `${field} ${operator} takes an amount above 0 and a unit (minutes, hours, days, weeks or months)`;
+  }
+  const scalars = columnScalars(operator, value) ?? [];
+  const at = scalars.findIndex((v) => !readsAs(kind, v));
+  if (at < 0) return null;
+  return `${field} ${operator} takes ${VALUE_KIND_TEXT[kind]}; ${JSON.stringify(scalars[at] ?? null)} is not one`;
 }
 
 // Build a SQL predicate applying an operator to a column expression. The
@@ -1255,11 +1377,28 @@ export function extractFieldsFromFilter(filter: FilterConditionGroup | FilterCon
 /**
  * Validate a filter structure
  */
-export function validateFilter(filter: FilterConditionGroup | FilterCondition): { valid: boolean; errors: string[] } {
+export interface ValidateFilterOptions {
+  /**
+   * The rule is one already stored (a group's rule read for targeting, a
+   * stored rule a save puts into effect, a saved filter being converted). A
+   * value its column cannot read is then left to evaluation, which fails on
+   * it as it always did, so such a rule does not newly fail to load or be
+   * edited (#14387). A rule being written or previewed is checked in full.
+   */
+  storedRule?: boolean;
+}
+
+export function validateFilter(
+  filter: FilterConditionGroup | FilterCondition,
+  options: ValidateFilterOptions = {},
+): { valid: boolean; errors: string[] } {
   return validateFilterDefinition(filter, (condition) => {
     // Same check buildConditionSQL enforces, reported here so the preview and
     // group write routes answer 400 instead of failing at evaluation (#8773 sweep).
     const enumValues = pgEnumValuesForField(condition.field);
-    return (enumValues && unknownEnumValueMessage(condition.field, enumValues, condition.operator, condition.value)) || null;
+    return (enumValues && unknownEnumValueMessage(condition.field, enumValues, condition.operator, condition.value))
+      // A value its column cannot read (an empty site id), #14387.
+      || (options.storedRule ? null : unreadableColumnValueMessage(condition.field, condition.operator, condition.value))
+      || null;
   });
 }

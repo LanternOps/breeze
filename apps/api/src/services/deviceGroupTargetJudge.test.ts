@@ -24,6 +24,12 @@ describe('judgeGroupGraph', () => {
     expect(await verdictOf(1, link(1, 2), group(2, { filterConditions: all(rule('siteId')) }))).toEqual({ allowed: true });
   });
 
+  // #14387: a value its column cannot read is refused when a rule is written,
+  // not when a stored one is read, so such a group is judged as it was before.
+  it('judges a stored rule holding an empty site id as it did before', async () => {
+    expect(await verdictOf(1, group(1, { filterConditions: all(rule('osType'), rule('siteId', '')) }))).toEqual({ allowed: true });
+  });
+
   it('refuses a group on its current rules whatever the stored field list says, naming the fields', async () => {
     for (const filterFieldsUsed of [[], null, ['osType']]) {
       expect(await verdictOf(1, group(1, { filterFieldsUsed, filterConditions: all(rule('hostname')) })))
