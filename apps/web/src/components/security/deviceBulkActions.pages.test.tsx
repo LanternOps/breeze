@@ -267,3 +267,119 @@ describe.each(PAGES.filter((p) => p.include === SECURITY_INCLUDE))('$name page: 
     expect(resolve.excluded).toEqual([]);
   });
 });
+
+// With an organization chosen in the switcher (#13852 review): "all matching"
+// carries the organization and the typed search, and a one-organization action
+// runs on the resolved devices through the Devices page's own dialog.
+const GROUP = { id: 'g-laptops', name: 'Laptops', orgId: ORG_A, siteId: null, type: 'static', ownerScope: 'organization' };
+
+describe.each(PAGES.filter((p) => p.name === 'Encryption' || p.name === 'OneDrive'))('$name page with an organization selected', (page) => {
+  const { list, Component } = page;
+
+  beforeEach(() => {
+    useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
+  });
+
+  function serveWithGroups() {
+    const rows = Array.from({ length: 10 }, (_, i) => page.row(i + 1));
+    return serveDeviceList(fetchMock, () => ({ rows, total: TOTAL }), (url, body) => {
+      if (url === '/devices/query/counts') {
+        const keys = (body as { counts: Array<{ key: string }> }).counts.map((c) => c.key);
+        return json({ counts: Object.fromEntries(keys.map((k) => [k, 1])), evaluatedAt: new Date(0).toISOString() });
+      }
+      if (url === '/devices/query/targets') {
+        const b = body as TargetsBody;
+        if (b.countOnly) {
+          return json({ counts: Object.fromEntries((b.actions ?? []).map((id) => [id, { eligible: 2, overCap: false, blockReason: null }])) });
+        }
+        return json({ eligibleIds: [uuid(1), uuid(2)], eligibleCount: 2, maxTargets: 500, overCap: false, blockReason: null, skipped: {}, deviceReportedFields: [] });
+      }
+      if (url.startsWith('/device-groups?')) return json({ data: [GROUP] });
+      if (url === `/device-groups/${GROUP.id}/devices`) return json({ data: { added: 2, skipped: 0, total: 2 } });
+      return json({ data: [] });
+    });
+  }
+
+  async function selectAllMatchingWithSearch(server: ReturnType<typeof serveWithGroups>) {
+    await screen.findByTestId(`${list}-table`);
+    fireEvent.change(screen.getByTestId('device-filter-search'), { target: { value: 'host' } });
+    await waitFor(() => expect(server.queries[server.queries.length - 1].search).toBe('host'));
+    await screen.findByTestId(`${list}-table`);
+    fireEvent.click(await screen.findByTestId(`${list}-table-select-page`));
+    fireEvent.click(await screen.findByTestId(`${list}-select-all-matching`));
+  }
+
+  /** The action's button, inline or under More. */
+  async function action(id: string): Promise<HTMLElement> {
+    const bar = await screen.findByTestId(`${list}-bulk`);
+    const inline = within(bar).queryByTestId(`${list}-bulk-action-${id}`);
+    if (inline) return inline;
+    fireEvent.click(within(bar).getByTestId(`${list}-bulk-more`));
+    return screen.findByTestId(`${list}-bulk-action-${id}`);
+  }
+
+  it('the targets request carries the organization and the search', async () => {
+    const server = serveWithGroups();
+    render(<Component />);
+    await selectAllMatchingWithSearch(server);
+    await waitFor(() => expect(targetsCalls(server).some((b) => b.countOnly)).toBe(true));
+    const preflight = targetsCalls(server).find((b) => b.countOnly)!;
+    expect(preflight.query.scope).toEqual({ orgIds: [ORG_A] });
+    expect(preflight.query.search).toBe('host');
+    expect(preflight.query.include).toEqual(page.include);
+    if (page.preset) expect(preflight.query.filter?.conditions).toContainEqual(page.preset);
+  });
+
+  it('Add to group runs over "select all matching" on the resolved devices', async () => {
+    const server = serveWithGroups();
+    render(<Component />);
+    await selectAllMatchingWithSearch(server);
+    const add = await action('add-to-group');
+    await waitFor(() => expect(add).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(add);
+    fireEvent.click(await screen.findByTestId(`${list}-matching-confirm-button`));
+    const resolve = targetsCalls(server).find((b) => b.action === 'add-to-group')!;
+    expect(resolve.query).toMatchObject({ scope: { orgIds: [ORG_A] }, search: 'host', include: page.include });
+    // The Devices page's own group dialog, for the list's organization.
+    const select = await screen.findByTestId('bulk-group-select');
+    await waitFor(() => expect(within(select).getByRole('option', { name: GROUP.name })).toBeInTheDocument());
+    expect(server.calls.some((c) => c.url.startsWith('/device-groups?') && c.url.includes(`orgId=${ORG_A}`))).toBe(true);
+    fireEvent.change(select, { target: { value: GROUP.id } });
+    fireEvent.click(screen.getByTestId('bulk-group-submit'));
+    await waitFor(() => {
+      const post = server.calls.find((c) => c.url === `/device-groups/${GROUP.id}/devices`);
+      expect(post?.body).toEqual({ deviceIds: [uuid(1), uuid(2)] });
+    });
+  });
+});
+
+describe('Antivirus page: after an action that changes devices', () => {
+  it('reloads its provider counts with its tiles', async () => {
+    vi.mocked(exitMaintenanceMode).mockResolvedValue({} as never);
+    const page = PAGES.find((p) => p.name === 'Antivirus')!;
+    const server = serve(page, 'maintenance');
+    render(<AntivirusPage />);
+    await screen.findByTestId(`${page.list}-table`);
+    const providerCalls = () =>
+      server.calls.filter(
+        (c) =>
+          c.url === '/devices/query/counts' &&
+          (c.body as { counts: Array<{ filter?: { conditions: FilterCondition[] } }> }).counts.some(
+            (count) => count.filter?.conditions.some((cond) => cond.field === 'securityStatus.provider'),
+          ),
+      ).length;
+    await waitFor(() => expect(providerCalls()).toBeGreaterThan(0));
+    const before = providerCalls();
+    fireEvent.click(await screen.findByTestId(`${page.list}-table-select-agent:${uuid(1)}`));
+    const bar = await screen.findByTestId(`${page.list}-bulk`);
+    const off = within(bar).queryByTestId(`${page.list}-bulk-action-maintenance-off`);
+    if (off) fireEvent.click(off);
+    else {
+      fireEvent.click(within(bar).getByTestId(`${page.list}-bulk-more`));
+      fireEvent.click(await screen.findByTestId(`${page.list}-bulk-action-maintenance-off`));
+    }
+    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+    await waitFor(() => expect(exitMaintenanceMode).toHaveBeenCalledWith(uuid(1)));
+    await waitFor(() => expect(providerCalls()).toBeGreaterThan(before));
+  });
+});
