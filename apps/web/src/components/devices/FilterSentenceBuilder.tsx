@@ -15,12 +15,11 @@ import { useTranslation } from 'react-i18next';
 import type {
   FilterCondition,
   FilterConditionGroup,
-  FilterFieldDefinition,
-  FilterOperator,
-  FilterValue
+  FilterOperator
 } from '@breeze/shared';
 import { operatorLabel } from './filterFields';
 import { useFilterFieldLookup } from './pageFilterFields';
+import { defaultConditionForField } from './defaultFilterValue';
 import { FilterValueEditor, type NamedRef } from './FilterValueEditor';
 import { FilterPreviewFooter } from './FilterPreviewFooter';
 
@@ -38,18 +37,6 @@ export interface FilterSentenceBuilderProps {
   onSaveRequested?: (group: FilterConditionGroup) => void;
   /** Field keys the field select leaves out (the pinned organization tab hides `orgId`). */
   hiddenFields?: readonly string[];
-}
-
-function defaultConditionForField(field: FilterFieldDefinition): FilterCondition {
-  const op = field.operators[0];
-  let value: FilterValue = '';
-  if (field.key === 'software.version') value = { name: '', version: '' };
-  else if (op === 'in' || op === 'notIn' || op === 'hasAny' || op === 'hasAll') value = [];
-  else if (op === 'withinLast' || op === 'notWithinLast') value = { amount: 7, unit: 'days' };
-  else if (field.type === 'number') value = 0;
-  else if (field.category === 'patches' && field.type === 'boolean') value = true;
-  else if (field.type === 'enum' && field.enumValues?.length) value = field.enumValues[0];
-  return { field: field.key, operator: op, value };
 }
 
 // A condition is chip-renderable iff it lives at the top AND-level — anything
@@ -291,7 +278,7 @@ function ConditionRow({ condition, onChange, onRemove, orgs, sites, groups, soft
         className="rounded border bg-background px-1 py-0.5 text-xs"
       >
         {allFields.map(f => (
-          <option key={f.key} value={f.key}>{t(/* i18n-dynamic */ `filterSentenceBuilder.fields.${f.key}`, { defaultValue: f.label })}</option>
+          <option key={f.key} value={f.key}>{fieldLookup.translatesLabel(f.key) ? t(/* i18n-dynamic */ `filterSentenceBuilder.fields.${f.key}`, { defaultValue: f.label }) : f.label}</option>
         ))}
       </select>
       {/* operator label preview — actual operator picker lives inside the value editor */}

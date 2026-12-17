@@ -126,13 +126,113 @@ describe('EncryptionPage on the shared device list', () => {
     ['macOS', { field: 'osType', operator: 'equals', value: 'macos' }],
     ['Linux', { field: 'osType', operator: 'equals', value: 'linux' }],
     ['Key escrowed', { field: 'securityStatus.recoveryKeyEscrowed', operator: 'equals', value: true }],
-    ['Key missing', { field: 'securityStatus.recoveryKeyEscrowed', operator: 'equals', value: false }],
   ])('the %s quick filter asks the server for the matching devices', async (label, condition) => {
     const server = serve();
     render(<EncryptionPage />);
     await table();
     fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: label }));
     await waitFor(() => expect(lastQuery(server).filter).toEqual({ operator: 'AND', conditions: [condition] }));
+  });
+
+  describe('Key missing lists exactly the rows whose Recovery Key reads Missing (#13852)', () => {
+    const KEY_MISSING = [
+      { field: 'securityStatus.recoveryKeyEscrowed', operator: 'equals', value: false },
+      { field: 'securityStatus.encryptionStatus', operator: 'notEquals', value: 'unencrypted' },
+      { field: 'osType', operator: 'notEquals', value: 'linux' },
+    ];
+
+    // The server's reading of an equals / notEquals condition on one row.
+    const fieldOf = (row: DeviceSummary, field: string): unknown =>
+      field === 'osType'
+        ? row.os
+        : (row.projections?.securityStatus as Record<string, unknown> | undefined)?.[field.replace('securityStatus.', '')];
+    const holds = (row: DeviceSummary, c: { field: string; operator: string; value: unknown }) =>
+      c.operator === 'equals' ? fieldOf(row, c.field) === c.value : fieldOf(row, c.field) !== c.value;
+
+    it('matches the cell: an encrypted Linux device with no key is neither', async () => {
+      const server = serve();
+      render(<EncryptionPage />);
+      const t = await table();
+      const rows = ROWS();
+      const missing = rows.filter((r) => within(t).getByTestId(`encryption-escrow-${r.id}`).textContent === 'Missing').map((r) => r.id);
+      // The fixture's Linux device is encrypted with no escrowed key.
+      expect(rows.find((r) => r.os === 'linux')).toMatchObject({ projections: { securityStatus: { encryptionStatus: 'encrypted', recoveryKeyEscrowed: false } } });
+
+      fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: 'Key missing' }));
+      await waitFor(() => expect(lastQuery(server).filter).toBeDefined());
+      const conditions = lastQuery(server).filter!.conditions as Array<{ field: string; operator: string; value: unknown }>;
+      expect(rows.filter((r) => conditions.every((c) => holds(r, c))).map((r) => r.id)).toEqual(missing);
+      expect(missing).toEqual([uuid(2)]);
+    });
+    const chip = (name: string) => within(screen.getByTestId('quick-add-chips')).getByRole('button', { name });
+
+    it('asks the server for no escrowed key on an encrypted or partial device, and clears both', async () => {
+      const server = serve();
+      render(<EncryptionPage />);
+      await table();
+      fireEvent.click(chip('Key missing'));
+      await waitFor(() => expect(lastQuery(server).filter).toEqual({ operator: 'AND', conditions: KEY_MISSING }));
+      expect(chip('Key missing')).toHaveAttribute('aria-pressed', 'true');
+
+      fireEvent.click(chip('Key missing'));
+      await waitFor(() => expect(lastQuery(server).filter).toBeUndefined());
+      expect(chip('Key missing')).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('leaves the status chips to their own choice, and keeps it when turned off', async () => {
+      const server = serve();
+      render(<EncryptionPage />);
+      await table();
+      fireEvent.click(chip('Key missing'));
+      await waitFor(() => expect(lastQuery(server).filter).toEqual({ operator: 'AND', conditions: KEY_MISSING }));
+      expect(chip('Encrypted')).toHaveAttribute('aria-pressed', 'false');
+      expect(chip('Partial')).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.click(chip('Encrypted'));
+      const ENCRYPTED = { field: 'securityStatus.encryptionStatus', operator: 'equals', value: 'encrypted' };
+      await waitFor(() => expect(lastQuery(server).filter).toEqual({ operator: 'AND', conditions: [...KEY_MISSING, ENCRYPTED] }));
+      expect(chip('Key missing')).toHaveAttribute('aria-pressed', 'true');
+
+      fireEvent.click(chip('Key missing'));
+      await waitFor(() => expect(lastQuery(server).filter).toEqual({ operator: 'AND', conditions: [ENCRYPTED] }));
+      expect(chip('Encrypted')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('keeps an OS chip picked with it when turned off', async () => {
+      const server = serve();
+      render(<EncryptionPage />);
+      await table();
+      fireEvent.click(chip('Key missing'));
+      fireEvent.click(chip('Windows'));
+      const WINDOWS = { field: 'osType', operator: 'equals', value: 'windows' };
+      await waitFor(() => expect(lastQuery(server).filter).toEqual({ operator: 'AND', conditions: [...KEY_MISSING, WINDOWS] }));
+      expect(chip('Key missing')).toHaveAttribute('aria-pressed', 'true');
+      expect(chip('Linux')).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.click(chip('Key missing'));
+      await waitFor(() => expect(lastQuery(server).filter).toEqual({ operator: 'AND', conditions: [WINDOWS] }));
+      expect(chip('Windows')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('is off once one of its conditions is changed, and Key escrowed replaces it', async () => {
+      const server = serve();
+      render(<EncryptionPage />);
+      await table();
+      fireEvent.click(chip('Key missing'));
+      await waitFor(() => expect(lastQuery(server).filter).toEqual({ operator: 'AND', conditions: KEY_MISSING }));
+
+      fireEvent.click(chip('Key escrowed'));
+      await waitFor(() => expect(lastQuery(server).filter).toEqual({
+        operator: 'AND',
+        conditions: [
+          { field: 'securityStatus.recoveryKeyEscrowed', operator: 'equals', value: true },
+          KEY_MISSING[1],
+          KEY_MISSING[2],
+        ],
+      }));
+      expect(chip('Key missing')).toHaveAttribute('aria-pressed', 'false');
+      expect(chip('Key escrowed')).toHaveAttribute('aria-pressed', 'true');
+    });
   });
 
   it('searches on the server with the list search', async () => {
@@ -192,6 +292,28 @@ describe('EncryptionPage on the shared device list', () => {
       expect.stringMatching(/^D:NoNone-$/),
     ]);
     expect(within(drawer).getByTestId('recovery-keys-stub')).toHaveTextContent(uuid(1));
+  });
+
+  it('Details draws each volume once, two volumes with no mount point included (#13852)', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    serve({ rows: [device(1, {
+      encryptionStatus: 'partial',
+      encryptionMethod: 'bitlocker',
+      encryptionVolumes: [
+        { drive: '', encrypted: true, method: 'BitLocker', status: 'encrypted', percentEncrypted: 100 },
+        { drive: '', encrypted: false, method: 'None', status: null, percentEncrypted: null },
+      ],
+    })] });
+    render(<EncryptionPage />);
+    await table();
+    fireEvent.click(screen.getAllByTestId(`${LIST}-inline-security-details-agent:${uuid(1)}`)[0]!);
+    const drawer = await screen.findByTestId('encryption-details');
+    expect(within(drawer).getAllByTestId(/^encryption-volume-/).map((r) => r.textContent)).toEqual([
+      expect.stringMatching(/^YesBitLockerEncrypted \(100%\)$/),
+      expect.stringMatching(/^NoNone-$/),
+    ]);
+    expect(error.mock.calls.filter(([msg]) => String(msg).includes('same key'))).toEqual([]);
+    error.mockRestore();
   });
 
   it('Refresh reads the summary and the list again', async () => {
