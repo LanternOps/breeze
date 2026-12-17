@@ -86,6 +86,21 @@ describe('monitor compiler builders (#5289)', () => {
     expect(t.category).toBe(PATCH_ALERT_CATEGORY);
   });
 
+  it('a script monitor template includes the monitor name in its title', () => {
+    const t = buildCompiledTemplate({
+      ...def,
+      kind: 'script',
+      name: 'Backup jobs failed',
+      condition: {
+        scriptId: '00000000-0000-4000-8000-000000000099',
+        intervalMinutes: 60,
+        timeoutSeconds: 300,
+        breachOnNonZeroExit: true,
+      },
+    });
+    expect(t.titleTemplate).toBe('{{ruleName}} on {{deviceName}}');
+  });
+
   it('rule targets the monitor and carries delivery overrides', () => {
     const r = buildCompiledRule(def, 't0000000-0000-4000-8000-000000000001');
     expect(r.targetType).toBe('monitor');

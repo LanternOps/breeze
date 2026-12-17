@@ -35,7 +35,7 @@ export const scriptKind: MonitorKindSpec<C> = {
   overridableKeys: ['intervalMinutes', 'timeoutSeconds'],
   defaultSeverity: 'medium',
   agentDelivered: false,
-  titleTemplate: 'Script Monitor on {{deviceName}}',
+  titleTemplate: '{{ruleName}} on {{deviceName}}',
   messageTemplate: '{{ruleName}}: {{description}}',
   // `ctx.monitorId` is `monitor_definitions.id` (see `MonitorCompileContext`,
   // kinds/types.ts) — required here because the handler's evidence
