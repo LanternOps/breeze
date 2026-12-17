@@ -75,6 +75,17 @@ Breeze's storage cleanup is the only process that deletes backup objects, and it
 - An object that no backup points to is deleted once it is more than 48 hours old.
 - The objects of an unfinished run are kept until the newest of them is 9 days old, which is longer than a journal can be resumed.
 
+## Working files on the device (v0.133.0)
+
+From agent 0.133.0, a file backup writes its list of files to working files on the device's disk as it goes, instead of holding the whole list in memory. This is on by default and uses much less memory on computers with millions of files.
+
+The working files go in a `.breeze-file-spool` folder inside the folder that holds the checkpoint journal: the directory set as `backup_staging_dir` in the agent's `agent.yaml`, or, when that is not set, a private folder of the backup component. They are removed when the run ends. How much space a run needs is estimated from the number of files in the backup it builds on and the size of any checkpoint journal, plus a reserve of 2% of the volume or 1 GiB, whichever is smaller.
+
+- **Not enough space, or the folder cannot be used, before the run starts.** The run falls back to the old in-memory method and the agent logs the warning `backup workspace unavailable, using in-memory backup pass`. The backup still runs.
+- **The disk fills during the run.** The run does not switch methods part-way. It fails with a message starting `disk_full:` that names the folder, and says that nothing was published and the next run resumes. Free space on that volume (or point `backup_staging_dir` at a volume with more room); the next run continues from the checkpoint journal.
+
+To return one computer to the old in-memory method, set the environment variable `BREEZE_BACKUP_FILE_PASS=inmemory` in the environment the backup helper runs in. The agent logs which method each run used (`selected backup file pass`).
+
 ## Reading a job's Uploaded and Reused numbers
 
 The **Size** column in the job list and on the device's **Backup** tab shows, for a run that ended **Completed**, **Completed with errors** or **Partial**:

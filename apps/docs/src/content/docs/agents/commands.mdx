@@ -318,7 +318,7 @@ The command result reports `force: true` and the exact `argv` that ran.
 For Windows PCs with a BitLocker **startup PIN or startup key**, a restart stops at the PIN prompt until someone is at the keyboard. `reboot`, `reboot_safe_mode`, `force_reboot` and `schedule_reboot` accept `suspendBitLocker: true`, which makes the agent suspend BitLocker on the system drive immediately before the OS restart and switch it back on afterwards ([#12321](https://github.com/LanternOps/breeze/issues/12321)).
 
 <Aside type="caution">
-  **No server rule sends this key yet.** This section describes the agent side only; the policy setting that will send it is planned ([#13202](https://github.com/LanternOps/breeze/issues/13202)). Until then the API refuses the key in any payload a client supplies, and cancels every queued command that carries it. The agent reads it at the top level of the payload only, and accepts only the JSON value `true`: any other value fails the command.
+  **Only the server adds this key.** From v0.133.0 Breeze adds it to the restarts it sends to a Windows device whose patch policy has `rebootSuspendBitLocker` on; see [Suspending BitLocker before a restart](/features/patch-management/#suspending-bitlocker-before-a-restart) for the policy setting. The API still refuses the key in any payload a client supplies, and cancels a queued command that carries it without the server's own marker. The agent reads it at the top level of the payload only, and accepts only the JSON value `true`: any other value fails the command.
 </Aside>
 
 What the agent does, immediately before the OS restart. It calls BitLocker in process through WMI (`Win32_EncryptableVolume`), never through PowerShell:

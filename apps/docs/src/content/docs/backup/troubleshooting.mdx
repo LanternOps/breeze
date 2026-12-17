@@ -133,6 +133,16 @@ A backup is also stopped and marked failed if the device moves to another organi
 
 ---
 
+## File backup fails with `disk_full:`
+
+**Symptom:** A file backup fails with a message starting `disk_full:` that names a folder on the device and ends "nothing was published and the next run resumes".
+
+**Cause:** From agent 0.133.0 a file backup keeps its list of files in working files on the device's disk. The volume holding them filled up during the run. See [Working files on the device](/backup/incremental-backups/#working-files-on-the-device-v01330).
+
+**Fix:** Free space on the volume named in the message, or set `backup_staging_dir` in the agent's `agent.yaml` to a directory on a volume with more room, then let the next run continue from where this one stopped. To go back to the old in-memory method on that computer, set `BREEZE_BACKUP_FILE_PASS=inmemory` in the backup helper's environment.
+
+---
+
 ## Backup waits for the backup component to report
 
 **Symptom:** A backup or restore stays queued with a note naming the backup component, or a backup fails with "The backup was not started because the backup component on this device hasn't reported which storage features it supports yet. If the device is online, update or reinstall the Breeze agent, then run the backup again."
