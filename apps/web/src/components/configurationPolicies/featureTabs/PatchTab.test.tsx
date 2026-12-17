@@ -897,8 +897,11 @@ describe('PatchTab', () => {
       fireEvent.click(await screen.findByRole('button', { name: /new ring/i }));
       fireEvent.change(screen.getByPlaceholderText('e.g. Pilot, Broad'), { target: { value: 'Broad' } });
       fireEvent.click(screen.getByRole('button', { name: /create ring/i }));
-      await waitFor(() => expect(screen.getByTestId('approval-ring-select')).toHaveValue('ring-9'));
-      expect(reporter).toHaveBeenCalledWith(true);
+      // The shell reports dirty in an effect after React commits the new selection.
+      await waitFor(() => {
+        expect(screen.getByTestId('approval-ring-select')).toHaveValue('ring-9');
+        expect(reporter).toHaveBeenCalledWith(true);
+      });
     });
   });
 });
