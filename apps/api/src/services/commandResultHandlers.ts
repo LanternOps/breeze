@@ -92,7 +92,8 @@ export type CommandResultHandlerOutcome =
   | void;
 
 /**
- * Queue work a handler owes once the transport's transaction has COMMITTED (#12502). The handler's transaction may
+ * Work a handler owes once the transport's transaction has COMMITTED: queue work (#12502), or the delivery of a
+ * follow-up command (#14401, `followUpAfterCommit`). The handler's transaction may
  * hold a lock that must never wait on Redis, so the handler returns the work instead of doing it. The WebSocket
  * transport awaits `run` after its finalize transaction commits and before it acknowledges the agent; the REST
  * transport registers it with `runAfterDbContextCommit` once its savepoint returned 'recorded', so it starts when
@@ -1235,7 +1236,7 @@ async function handleFilesystemAnalysisResult({
   result,
   resolvedDeviceId,
   commandId,
-}: Parameters<CommandResultHandler>[0]): Promise<void> {
+}: Parameters<CommandResultHandler>[0]): Promise<CommandResultHandlerOutcome> {
   const { handleFilesystemAnalysisCommandResult } = await import('../routes/agents/helpers');
   const [device] = await db
     .select({ orgId: devices.orgId })
@@ -1255,7 +1256,7 @@ async function handleFilesystemAnalysisResult({
     });
     return;
   }
-  await handleFilesystemAnalysisCommandResult(command, result, device.orgId);
+  return handleFilesystemAnalysisCommandResult(command, result, device.orgId);
 }
 
 /** Both transports authorize the command before invoking this registry. */

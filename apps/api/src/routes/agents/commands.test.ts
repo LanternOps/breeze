@@ -22,6 +22,12 @@ const withSystemDbAccessContextMock = vi.fn(async (fn: () => any) => {
     insideSystemDbContext = prior;
   }
 });
+// What the route leaves for after the request transaction. Nothing commits here:
+// a test that wants the work done runs it.
+const afterCommitTasks: Array<() => unknown> = [];
+const runAfterCommitTasks = async () => {
+  for (const task of afterCommitTasks.splice(0)) await task();
+};
 const updateRestoreJobByCommandIdMock = vi.fn().mockResolvedValue(true);
 const claimPendingCommandsForDeviceMock = vi.fn();
 const applyCommandAutomationTerminalMock = vi.fn().mockResolvedValue(true);
@@ -64,6 +70,7 @@ vi.mock('../../db', () => ({
     withSystemDbAccessContextMock(...(args as [any])),
   withDbTransaction: (...args: unknown[]) => withDbTransactionMock(...(args as [any])),
   withDbTransactionIfHeld: (fn: () => unknown) => fn(),
+  runAfterDbContextCommit: (_label: string, work: () => unknown) => { afterCommitTasks.push(work); },
 }));
 
 const writeAuditEventMock = vi.fn();
@@ -223,7 +230,7 @@ vi.mock('../../services/sentry', () => ({
 import { captureMessage } from '../../services/sentry';
 import { captureException } from '../../services/sentry';
 import { CommandTypes, queueCommandForExecution } from '../../services/commandQueue';
-import { handleCisCommandResult } from './helpers';
+import { handleCisCommandResult, handleFilesystemAnalysisCommandResult } from './helpers';
 import { commandsRoutes } from './commands';
 import { and, eq } from 'drizzle-orm';
 import { deploymentResults } from '../../db/schema';
@@ -240,6 +247,7 @@ describe('agent commands routes', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    afterCommitTasks.length = 0;
     secretGateContexts.length = 0;
     secretGateWithholds = false;
     insideSystemDbContext = false;
@@ -398,13 +406,15 @@ describe('agent commands routes', () => {
       const debugSpy = vi.spyOn(console, 'debug').mockImplementation(() => {});
 
       const res = await postApplyResult();
+      expect(queueCommandForExecution).not.toHaveBeenCalled();
+      await runAfterCommitTasks();
       const errorCalls = errorSpy.mock.calls.map((call) => String(call[0]));
       const debugCalls = debugSpy.mock.calls.map((call) => String(call[0]));
       errorSpy.mockRestore();
       debugSpy.mockRestore();
 
       expect(res.status).toBe(200);
-      expect(queueCommandForExecution).toHaveBeenCalledWith('device-1', 'collect_audit_policy', {}, { preferHeartbeat: false });
+      expect(queueCommandForExecution).toHaveBeenCalledWith('device-1', 'collect_audit_policy', {}, { preferHeartbeat: false, deferDelivery: true });
       expect(debugCalls.some((m) => m.includes('post-apply audit policy collection'))).toBe(true);
       expect(errorCalls.filter((m) => m.includes('post-apply audit policy collection'))).toEqual([]);
       expect(captureException).not.toHaveBeenCalled();
@@ -415,12 +425,78 @@ describe('agent commands routes', () => {
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const res = await postApplyResult();
+      await runAfterCommitTasks();
       const errorCalls = errorSpy.mock.calls.map((call) => String(call[0]));
       errorSpy.mockRestore();
 
       expect(res.status).toBe(200);
       expect(errorCalls.some((m) => m.includes('post-apply audit policy collection'))).toBe(true);
       expect(captureException).toHaveBeenCalledTimes(1);
+    });
+
+    it('an enqueue that throws is logged and captured, and never reaches the agent\'s answer', async () => {
+      vi.mocked(queueCommandForExecution).mockRejectedValueOnce(new Error('database unavailable'));
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const res = await postApplyResult();
+      await runAfterCommitTasks();
+      const errorCalls = errorSpy.mock.calls.map((call) => String(call[0]));
+      errorSpy.mockRestore();
+
+      expect(res.status).toBe(200);
+      expect(errorCalls.some((m) => m.includes('post-apply verification enqueue failed'))).toBe(true);
+      expect(captureException).toHaveBeenCalledTimes(1);
+    });
+
+    it('writes the row in a system context and delivers it after that has closed (#14401)', async () => {
+      const contexts: Record<string, boolean> = {};
+      vi.mocked(queueCommandForExecution).mockImplementationOnce(async () => {
+        contexts.queue = insideSystemDbContext;
+        return {
+          command: { id: 'collect-1' },
+          deliver: async () => { contexts.deliver = insideSystemDbContext; },
+        } as never;
+      });
+
+      await postApplyResult();
+      await runAfterCommitTasks();
+
+      expect(contexts).toEqual({ queue: true, deliver: false });
+    });
+  });
+
+  describe('work a handler owes after commit (#12502, #14401)', () => {
+    const owed = { kind: 'afterCommit' as const, label: 'follow-up', run: vi.fn(async () => {}) };
+    const postFilesystemResult = () => {
+      selectMock.mockReturnValueOnce(chainMock([
+        { id: commandId, deviceId: 'device-1', type: 'filesystem_analysis', status: 'sent', payload: {} },
+      ]));
+      updateMock.mockReturnValue(chainMock([{ id: commandId }]));
+      vi.mocked(handleFilesystemAnalysisCommandResult).mockResolvedValueOnce(owed);
+      return app.request(`/agents/${agentId}/commands/${commandId}/result`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commandId, status: 'completed', exitCode: 0, stdout: '{}' }),
+      });
+    };
+
+    it('the filesystem continuation is delivered once the request has committed, not before', async () => {
+      expect((await postFilesystemResult()).status).toBe(200);
+      expect(owed.run).not.toHaveBeenCalled();
+      await runAfterCommitTasks();
+      expect(owed.run).toHaveBeenCalledTimes(1);
+    });
+
+    it('a savepoint that rolls back leaves nothing to deliver, although the request still commits', async () => {
+      vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+      withDbTransactionMock.mockImplementationOnce(async (fn: () => any) => {
+        await fn();
+        throw new Error('the savepoint did not release');
+      });
+
+      expect((await postFilesystemResult()).status).toBe(500);
+      expect(handleFilesystemAnalysisCommandResult).toHaveBeenCalledTimes(1);
+      expect(afterCommitTasks).toEqual([]);
     });
   });
 

@@ -318,7 +318,7 @@ vi.mock('../services/commandDispatch', () => ({
   claimPendingCommandsForDevice: vi.fn().mockResolvedValue([]),
 }));
 
-import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
+import { db, runAfterDbContextCommit, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import {
   devices as devicesTable,
   automationPolicies as automationPoliciesTable,
@@ -1487,7 +1487,7 @@ describe('agent routes', () => {
       expect(sfPayload).toEqual(expect.any(Object));
     });
 
-    it('queues post-apply audit policy collection outside request transaction', async () => {
+    it('queues post-apply audit policy collection after the request transaction', async () => {
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
@@ -1536,22 +1536,24 @@ describe('agent routes', () => {
       });
 
       expect(res.status).toBe(200);
-      // runOutsideDbContext is called twice: the command lookup and the
-      // audit-policy re-collect enqueue. #3530 moved the terminal
+      // runOutsideDbContext is called once, by the command lookup. #3530 moved the terminal
       // device_commands compare-and-set off its own outside+system transaction
       // and into the request-context savepoint it shares with the per-type
       // persistence (withDbTransaction) — still an explicit context, so the
       // #1375 invariant (no contextless device_commands write) holds.
-      expect(vi.mocked(runOutsideDbContext)).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(runOutsideDbContext)).toHaveBeenCalledTimes(1);
       expect(vi.mocked(withDbTransaction)).toHaveBeenCalledTimes(1);
-      // The follow-up enqueue still escapes the request transaction into its
-      // own system context so the new row commits before the agent can answer.
+      // #14401: the follow-up is left for after the commit, then written in its
+      // own system context, so the new row commits before the agent can answer.
+      expect(vi.mocked(queueCommandForExecution)).not.toHaveBeenCalled();
+      const [, followUp] = vi.mocked(runAfterDbContextCommit).mock.calls.find(([label]) => label === 'commandResult.auditPolicyCollect')!;
+      await followUp();
       expect(vi.mocked(withSystemDbAccessContext)).toHaveBeenCalledTimes(1);
       expect(vi.mocked(queueCommandForExecution)).toHaveBeenCalledWith(
         'device-123',
         'collect_audit_policy',
         {},
-        { preferHeartbeat: false }
+        { preferHeartbeat: false, deferDelivery: true }
       );
     });
   });

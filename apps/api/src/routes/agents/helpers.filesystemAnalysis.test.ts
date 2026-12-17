@@ -54,6 +54,7 @@ vi.mock('../../db', () => ({
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
 }));
 
 vi.mock('../../db/schema', () => new Proxy({}, {
@@ -402,6 +403,30 @@ describe('handleFilesystemAnalysisCommandResult — scan-path keying (spec §5.1
     // And the continuation records its OWN generation, or its result is
     // dropped as superseded the moment it comes back.
     expect(setFilesystemScanGeneration).toHaveBeenCalledWith(DEVICE_ID, ORG_ID, 'D:\\', 'resume-1');
+  });
+
+  it('hands the continuation\'s delivery to the transport and pushes nothing itself (#14401)', async () => {
+    const deliver = vi.fn(async () => ({}) as never);
+    vi.mocked(queueCommandForExecution).mockResolvedValueOnce({ command: { id: 'resume-1' }, deliver } as never);
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue([{ path: 'D:\\deep', depth: 3 }]);
+    selectQueue.push([{ osType: 'windows' }], [], []);
+
+    const outcome = await handleFilesystemAnalysisCommandResult(windowsCommand('D:\\', true), result(), ORG_ID);
+
+    expect(deliver).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({ kind: 'afterCommit' });
+    await outcome!.run();
+    expect(deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it('owes no delivery when the device is not online: the row waits for its heartbeat', async () => {
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue([{ path: 'D:\\deep', depth: 3 }]);
+    selectQueue.push([{ osType: 'windows' }], [], []);
+
+    expect(await handleFilesystemAnalysisCommandResult(windowsCommand('D:\\', true), result(), ORG_ID)).toBeUndefined();
+    expect(queueCommandForExecution).toHaveBeenCalledTimes(1);
   });
 
   it('writes nothing at all when the device row cannot be resolved', async () => {

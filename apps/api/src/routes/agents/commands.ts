@@ -555,7 +555,7 @@ commandsRoutes.post(
         ? commandPayload.drExecutionId
         : null;
     let pamAcknowledgement: PamResultAcknowledgement | undefined;
-    // #12502: queue work a handler owes once the request transaction commits.
+    // #12502, #14401: work a handler owes once the request transaction commits.
     let afterCommit: CommandResultAfterCommit | undefined;
 
     let finalized: 'stale' | 'queue_ack' | 'rejected' | 'recorded';
@@ -639,7 +639,8 @@ commandsRoutes.post(
         }
 
         if (command.type === filesystemAnalysisCommandType) {
-          await handleFilesystemAnalysisCommandResult(command, normalizedData, agent.orgId);
+          const owed = await handleFilesystemAnalysisCommandResult(command, normalizedData, agent.orgId);
+          if (owed) afterCommit = owed;
         }
 
         if (
@@ -865,31 +866,36 @@ commandsRoutes.post(
     if (command.type === CommandTypes.APPLY_AUDIT_POLICY_BASELINE && normalizedData.status === 'completed') {
       // Best-effort follow-up (#3530 classification): this enqueues a NEW
       // verification command; it persists nothing about this result.
-      try {
-        // Break out of the request-scoped transaction so the follow-up command
-        // row is committed before the agent can submit its result.
-        const collectResult = await runOutsideDbContext(() =>
-          withSystemDbAccessContext(() =>
+      //
+      // #14401: started only once the request transaction has committed, and
+      // dropped if it rolls back. Its row commits in its own transaction, so
+      // the agent cannot answer a row nobody can see, and is delivered after
+      // that with no DB context held, as the relay to another API process
+      // requires. The agent's answer waits for none of it.
+      runAfterDbContextCommit('commandResult.auditPolicyCollect', async () => {
+        try {
+          const collectResult = await withSystemDbAccessContext(() =>
             queueCommandForExecution(
               command.deviceId,
               CommandTypes.COLLECT_AUDIT_POLICY,
               {},
-              { preferHeartbeat: false }
+              { preferHeartbeat: false, deferDelivery: true }
             )
-          )
-        );
-        if (!collectResult.command && isTenantInactiveRefusal(collectResult)) {
-          // Expected while the device's organization or partner is not active.
-          console.debug(`[agents] post-apply audit policy collection not queued for ${commandId}: tenant not active`);
-        } else if (!collectResult.command) {
-          const errMsg = `failed to enqueue post-apply audit policy collection for ${commandId}: ${collectResult.error ?? 'unknown error'}`;
-          console.error(`[agents] ${errMsg}`);
-          captureException(new Error(errMsg));
+          );
+          if (!collectResult.command && isTenantInactiveRefusal(collectResult)) {
+            // Expected while the device's organization or partner is not active.
+            console.debug(`[agents] post-apply audit policy collection not queued for ${commandId}: tenant not active`);
+          } else if (!collectResult.command) {
+            const errMsg = `failed to enqueue post-apply audit policy collection for ${commandId}: ${collectResult.error ?? 'unknown error'}`;
+            console.error(`[agents] ${errMsg}`);
+            captureException(new Error(errMsg));
+          }
+          await collectResult.deliver?.();
+        } catch (err) {
+          console.error(`[agents] post-apply verification enqueue failed for ${commandId}:`, err);
+          captureException(err);
         }
-      } catch (err) {
-        console.error(`[agents] post-apply verification enqueue failed for ${commandId}:`, err);
-        captureException(err);
-      }
+      });
     }
 
     // Topology ingestion stays best-effort and outside the savepoint (#3530

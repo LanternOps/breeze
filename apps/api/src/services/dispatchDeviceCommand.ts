@@ -217,6 +217,10 @@ async function deliverCommittedDeviceCommand(
     // Persistence already committed. Returning failure would orphan the
     // caller's run even though heartbeat delivery or the reaper can still
     // finish this command. Retain its identity for result reconciliation.
+    console.error('[dispatchDeviceCommand] delivery after commit failed; the command waits for the heartbeat or the reaper', {
+      commandId: prepared.command.id, type: input.type, deviceId: input.deviceId,
+      error: error instanceof Error ? error.message : String(error),
+    });
     captureException(error instanceof Error ? error : new Error(String(error)));
     return { ok: true, command: prepared.command, delivery: 'queued_live', deliverBy: prepared.deliverBy };
   }

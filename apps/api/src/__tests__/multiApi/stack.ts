@@ -277,6 +277,17 @@ export class SimAgent {
     this.received.push(...(body.commands ?? []).map(({ id, type }) => ({ id, type })));
   }
 
+  /** A command's result over HTTP, to any process: how an agent reports one while its socket is down. */
+  async postResult(base: string, commandId: string, result: object): Promise<unknown> {
+    const res = await fetch(`${base}/api/v1/agents/${this.agentId}/commands/${commandId}/result`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(result),
+      signal: AbortSignal.timeout(10_000),
+    });
+    return json(res, `result of ${commandId} via ${base}`);
+  }
+
   complete(commandId: string): void {
     this.socket!.send(JSON.stringify({ type: 'command_result', commandId, status: 'completed', exitCode: 0, stdout: '' }));
   }

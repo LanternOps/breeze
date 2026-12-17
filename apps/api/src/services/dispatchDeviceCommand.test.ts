@@ -476,6 +476,7 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     it('a deliver() whose transport throws resolves queued_live instead of rejecting (the row is committed)', async () => {
       selectReturning(deviceRow('online'));
       claimMock.mockRejectedValue(new Error('pool exhausted'));
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory', deferDelivery: true });
       const delivered = await (res.ok ? res.deliver! : async () => { throw new Error('no deliver'); })();
@@ -483,6 +484,11 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
       expect(delivered.ok && delivered.delivery).toBe('queued_live');
       expect(delivered.ok && delivered.command.id).toBe('cmd-1');
       expect(captureExceptionMock).toHaveBeenCalled();
+      // #14401: no caller sees this failure, so the log line names the command.
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('delivery after commit failed'), {
+        commandId: 'cmd-1', type: 'refresh_inventory', deviceId: DEVICE, error: 'pool exhausted',
+      });
+      errorSpy.mockRestore();
     });
 
     it('a deliver() whose relay is unconfirmed resolves indeterminate and keeps the claim (#4142)', async () => {

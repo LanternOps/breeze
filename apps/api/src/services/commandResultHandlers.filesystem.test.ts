@@ -88,6 +88,19 @@ describe('filesystem_analysis result handler registration', () => {
     expect(handleFilesystemAnalysisCommandResult).toHaveBeenCalledWith(command, result, 'org-123');
   });
 
+  it('returns the delivery the handler owes, so the WebSocket transport runs it after commit (#14401)', async () => {
+    const owed = { kind: 'afterCommit' as const, label: 'continuation', run: async () => {} };
+    vi.mocked(handleFilesystemAnalysisCommandResult).mockResolvedValueOnce(owed);
+    await expect(commandResultHandlers['filesystem_analysis']!({
+      agentId: 'agent-1',
+      command: { id: 'cmd-1', deviceId: 'dev-1', type: 'filesystem_analysis', payload: {} } as never,
+      commandId: 'cmd-1',
+      result: { status: 'completed', stdout: '{"path":"/"}' } as never,
+      resolvedDeviceId: 'dev-1',
+      stdout: '{"path":"/"}',
+    })).resolves.toBe(owed);
+  });
+
   // An unknown device was warned about and silently dropped, with no Sentry
   // trail — an on-call engineer had only the console log (which most
   // deployments don't ship) to notice a scan result was orphaned.
