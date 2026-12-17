@@ -19,6 +19,13 @@ const isNumber = (v: unknown): boolean =>
   (typeof v === 'number' && Number.isFinite(v)) ||
   (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)));
 
+/**
+ * The yes/no texts the server reads on a yes/no field, besides true and false:
+ * `buildConditionSQL` (services/filterEngine.ts) reads 'no' and 'false' as the
+ * negative, and the quick chips store 'yes' (QuickAddChips.tsx).
+ */
+const YES_NO_TEXTS: readonly string[] = ['yes', 'no', 'true', 'false'];
+
 const isDateField = (field: FilterFieldDefinition | undefined): boolean =>
   field?.type === 'date' || field?.type === 'datetime';
 
@@ -29,9 +36,9 @@ const isDateField = (field: FilterFieldDefinition | undefined): boolean =>
  * values.
  *
  * With the condition's field definition, the value must also suit the field
- * and operator: a number field needs a number, a yes/no field true or false, a
- * date or date-time field a readable date, a range both ends and a duration an
- * amount and a unit. Without one (the device list's query), only the shape of
+ * and operator: a number field needs a number, a yes/no field true, false or
+ * one of the yes/no texts, a date or date-time field a readable date, a range
+ * both ends and a duration an amount and a unit. Without one (the device list's query), only the shape of
  * the value is read, so the list keeps sending what it always sent.
  */
 export function conditionIsComplete(c: FilterCondition, field?: FilterFieldDefinition): boolean {
@@ -50,7 +57,7 @@ export function conditionIsComplete(c: FilterCondition, field?: FilterFieldDefin
     }
     if (field.key !== 'software.version') {
       if (field.type === 'number') return isNumber(v);
-      if (field.type === 'boolean') return v === true || v === false;
+      if (field.type === 'boolean') return v === true || v === false || YES_NO_TEXTS.includes(v as string);
       if (isDateField(field)) return isReadableDate(v);
     }
   }
