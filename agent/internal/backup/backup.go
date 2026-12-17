@@ -1350,8 +1350,13 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 				}
 				return failRun(err)
 			}
-			if err := stream.result.limits.project(projected); err != nil {
-				return failRun(err)
+			if seedPrefix != "" {
+				if err := stream.result.limits.project(projected); err != nil {
+					if scanErr != nil {
+						log.Warn("backup file scan completed with errors", "count", stream.scanCount, "error", scanErr.Error())
+					}
+					return failRun(joinManifestError(scanErr, err))
+				}
 			}
 			fileCount = stream.result.total
 			if c := stream.seed; c != nil && c.reconcile != nil {

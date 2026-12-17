@@ -65,10 +65,24 @@ func projectedEntryBytes(prefix string, f backupFile) (int64, error) {
 	return int64(len(data) + 1), err // include the array separator
 }
 
-// Keep the machine-readable code first even on partial scans and source loss.
+// The server reads the last line first. Even on one line, paths in the
+// logged scan or source errors can contain staging_volume_low or disk_full:
+// and outrank the cap. Keep those errors available only through Unwrap.
+type manifestCapError struct{ causes error }
+
+func (e manifestCapError) Error() string { return errManifestOverCap.Error() }
+func (e manifestCapError) Unwrap() error { return e.causes }
+
 func joinManifestError(detail, publish error) error {
 	if errors.Is(publish, errManifestOverCap) {
-		return errors.Join(publish, detail)
+		return manifestCapError{errors.Join(publish, detail)}
 	}
 	return errors.Join(detail, publish)
+}
+
+func failedPartialManifest(snapshot *Snapshot, detail, publish error) (*Snapshot, error) {
+	if errors.Is(publish, errManifestOverCap) {
+		snapshot = nil
+	}
+	return snapshot, joinManifestError(detail, publish)
 }
