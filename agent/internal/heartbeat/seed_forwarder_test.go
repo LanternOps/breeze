@@ -1,6 +1,9 @@
 package heartbeat
 
 import (
+	"encoding/json"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -63,5 +66,35 @@ func TestSeedForwardingAcrossRestartSchedule(t *testing.T) {
 	got := forwardToBackupHelper(h, cmd, time.Minute)
 	if got.Status != "completed" || stopped != 1 || !gate.BackupIdle() {
 		t.Fatalf("seed handoff: %+v, post-admission stops %d, in flight %d", got, stopped, h.seedForwarding.Load())
+	}
+}
+
+func TestSeedForwardAfterUpdate(t *testing.T) {
+	broker := newFakeBackupForwarder()
+	h := &Heartbeat{backupForwarderOverride: broker}
+	cmd := Command{Type: tools.CmdBackupRun, Payload: map[string]any{"seed": map[string]any{"ordinal": 2, "baseEpoch": 1, "seriesId": "series"}}}
+	h.upgradeInProgress.Store(true)
+	if got := forwardToBackupHelper(h, cmd, time.Minute); got.Status != "failed" || !strings.Contains(got.Stdout, "deferred_for_update") || broker.forwardCount() != 0 {
+		t.Fatalf("pending update: %+v", got)
+	}
+	h.upgradeInProgress.Store(false)
+	if got := forwardToBackupHelper(h, cmd, time.Minute); got.Status != "completed" || broker.forwardCount() != 1 {
+		t.Fatalf("after update: %+v", got)
+	}
+}
+
+// The backup series test consumes the same wire result.
+func TestSeedUpdateEcho(t *testing.T) {
+	h := &Heartbeat{}
+	cmd := Command{Type: tools.CmdBackupRun, upgradeOffered: true, Payload: map[string]any{"seed": map[string]any{"seriesId": "0b7f3c2e-5a1d-4c8e-9f60-000000000001", "ordinal": 2, "baseEpoch": 1}}}
+	got := handleBackupRun(h, cmd)
+	data, err := os.ReadFile("../backup/testdata/seed-update.json")
+	var want, actual map[string]any
+	if err != nil || got.Status != "failed" || json.Unmarshal(data, &want) != nil || json.Unmarshal([]byte(got.Stdout), &actual) != nil || !reflect.DeepEqual(actual, want) {
+		t.Fatalf("deferral %v: %+v", err, got)
+	}
+	cmd.upgradeOffered = false
+	if h.seedDeferral(cmd) != nil {
+		t.Fatal("deferral persisted after offer withdrawn")
 	}
 }
