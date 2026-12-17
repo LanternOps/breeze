@@ -37,7 +37,7 @@ const slotRoutingTotal: Counter<'outcome'> =
   (metricsRegistry.getSingleMetric(SLOT_ROUTING_METRIC) as Counter<'outcome'> | undefined)
   ?? new Counter({
     name: SLOT_ROUTING_METRIC,
-    help: 'Requests refused because their slot or agent belongs to another API process, by what the answer named (#13656 W3a2)',
+    help: 'Requests for another API process: sent to the wrong slot, or for an agent not connected here by whether the answer could name its owner (#13656 W3a2)',
     labelNames: ['outcome'],
     registers: [metricsRegistry],
   });
@@ -92,13 +92,13 @@ export function apiSlotRouting(): MiddlewareHandler {
     const lookup = c.get('agentOwnerLookup');
     if (!lookup || (lookup.answer === 'refuse') === c.res.ok) return;
     const slotUrl = await readOwnerSlotUrl(lookup.agentId);
-    // The lease can name this very slot: the agent connected here meanwhile, or
-    // two processes share the name. Sending the client back would gain nothing.
-    const elsewhere = slotUrl !== null && slotUrl !== apiSlotUrl(breezeInstanceSlot());
     if (lookup.answer === 'name_slot') {
       if (slotUrl) c.res = c.json({ ...(await c.res.json() as object), slotUrl }, c.res.status as ContentfulStatusCode);
       return;
     }
+    // The lease can name this very slot: the agent connected here meanwhile, or
+    // two processes share the name. Sending the client back would gain nothing.
+    const elsewhere = slotUrl !== null && slotUrl !== apiSlotUrl(breezeInstanceSlot());
     slotRoutingTotal.inc({ outcome: elsewhere ? 'owner_named' : 'owner_unknown' });
     if (!elsewhere) return;
     c.res = c.json({

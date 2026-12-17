@@ -35,14 +35,16 @@
  *      refused before any route runs: 409 `API_SLOT_MISMATCH`. A setup request
  *      for an agent whose socket another process holds is refused after its
  *      authorization and before any side effect: 409 `AGENT_ON_OTHER_SLOT`
- *      with `slotUrl`. Both are `retryable`. A ticket for another socket
+ *      with `slotUrl`. When no other owner can be named, the route's ordinary
+ *      refusal goes out. Both are `retryable`. A ticket for another socket
  *      generation is refused at the upgrade (401) and is spent; the client
  *      mints another, which names the current owner.
  *   6. Clients. They send each request as they always did. On
  *      `AGENT_ON_OTHER_SLOT` they repeat it once under `slotUrl`, and they open
  *      a ticket's URL under the `slotUrl` that came with the ticket. They never
- *      make a slot URL themselves, never keep one for a later request, and
- *      ignore one that is not exactly `/i/<slot>`.
+ *      make a slot URL themselves, never keep one for a later connection (the
+ *      viewer posts the late ICE candidates of one offer where that offer was
+ *      accepted), and ignore one that is not exactly `/i/<slot>`.
  *
  * With BREEZE_API_SLOTS unset, which is every one-process install, none of this
  * exists: no answer carries a slot URL and nothing is asked of Redis.

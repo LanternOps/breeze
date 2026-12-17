@@ -9,7 +9,7 @@
 # prints nothing on stdout.
 #
 # Caddy expands {$VAR} as text and has no loop, hence a renderer. It needs only
-# sh and awk, so it runs inside the stock Caddy image at container start.
+# a POSIX shell, awk, sed and tr, so it runs in the stock Caddy image at start.
 #
 # What a slot route does is the contract in apps/api/src/services/apiSlots.ts.
 # In short: `/i/<slot>` is removed and the request goes to <slot>:3001, for the

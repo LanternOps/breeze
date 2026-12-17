@@ -917,7 +917,7 @@ terminal, desktop and tunnel sessions (`apps/web`, paths not checked), `apps/vie
   the proxy and every API process the same `BREEZE_API_SLOTS`, and adds a network alias so that each slot
   name resolves to its process on port 3001.
 - `BREEZE_API_SLOTS` needs `BREEZE_INSTANCE_SLOT` (a listed name, 25 characters at most) and
-  `BREEZE_REMOTE_TICKET_V3=true`; boot refuses anything else.
+  `BREEZE_REMOTE_TICKET_V3=true` on every API process; boot refuses anything else. A worker needs neither.
 - A setup request on the wrong process is refused with the owner's slot URL, and the client repeats it
   there. Host-mode tunnels carry the slot in their host: `<tunnel id>--<slot>.<suffix>`.
 

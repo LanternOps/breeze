@@ -4,7 +4,7 @@
 # least-connections proxy, for the `multi-api` CI job and the perf lab. It is an
 # overlay on the shipped docker-compose.yml and changes nothing in it. Running
 # more than one API process is not supported outside this file yet: per-process
-# state still breaks for remote sessions, uploads, AI sessions and others.
+# state still breaks for uploads, AI sessions and others.
 #
 # From the repo root (the overlay's relative paths resolve there):
 #

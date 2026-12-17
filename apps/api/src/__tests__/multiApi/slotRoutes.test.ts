@@ -153,10 +153,10 @@ describe('slot routes on two real API processes', () => {
     for (const agent of agents.splice(0)) agent.close();
   });
 
-  afterAll(async () => {
-    sql("UPDATE partners SET settings = settings - 'networkProxy'");
-    await redis?.quit();
-  });
+  afterAll(async () => { await redis?.quit(); });
+
+  /** Every partner of this throwaway stack; reset first, as an earlier run may have been cut short. */
+  const hostMode = (on: boolean) => sql(`UPDATE partners SET settings = COALESCE(settings, '{}'::jsonb) || '{"networkProxy":{"dedicatedTunnelOrigin":${on}}}'::jsonb`);
 
   describe.each(SIDES)('viewer on the non-owner entry reaches the owner $name', ({ name, owner, other }) => {
     it('terminal', async () => {
@@ -231,6 +231,7 @@ describe('slot routes on two real API processes', () => {
     });
 
     it('a path-mode proxied page stays on the owner: ticket, redirect, cookie and links', async () => {
+      hostMode(false);
       const agent = await agentOn(API_2);
       agent.respond = ({ type }) => (type === 'http_request' ? JSON.stringify({
         status: 200, headers: { 'Content-Type': ['text/html'] },
@@ -257,7 +258,7 @@ describe('slot routes on two real API processes', () => {
     });
 
     it('a host-mode proxied page stays on the owner: the slot is in the tunnel host', async () => {
-      sql(`UPDATE partners SET settings = COALESCE(settings, '{}'::jsonb) || '{"networkProxy":{"dedicatedTunnelOrigin":true}}'::jsonb`);
+      hostMode(true);
       const agent = await agentOn(API_2);
       agent.respond = ({ type }) => (type === 'http_request'
         ? JSON.stringify({ status: 200, headers: { 'Content-Type': ['text/plain'] }, bodyB64: Buffer.from('device page').toString('base64') })
@@ -341,19 +342,20 @@ describe('slot routes on two real API processes', () => {
     });
   });
 
-  it('a viewer of an older release, which ignores slot URLs, connects by minting again', async () => {
+  it('a viewer of an older release, which ignores slot URLs, is refused on the wrong process and connects by minting again', async () => {
     const agent = await agentOn(API_2);
     const { id } = await session(VIA_1, agent, 'desktop');
     const token = await viewerToken(PROXY, id);
-    const statuses: number[] = [];
-    for (let attempt = 0; attempt < 30 && statuses.at(-1) !== 101; attempt += 1) {
-      // Its WebSocket fallback: one new ticket for each attempt, no slot in the URL.
+    // Its WebSocket fallback: one new ticket for each attempt, no slot in the URL.
+    const attempt = async (entry: string) => {
       const minted = await asViewer(token, `/desktop-ws/${id}/viewer/ws-ticket`)(PROXY);
       const { ticket } = await minted.json() as Ticket;
-      statuses.push((await upgrade(`${PROXY}/api/v1/desktop-ws/${id}/ws?ticket=${ticket}`)).status);
-    }
+      return (await upgrade(`${entry}/api/v1/desktop-ws/${id}/ws?ticket=${ticket}`)).status;
+    };
+    expect(await attempt(VIA_1), 'when the proxy picks the wrong process').toBe(401);
+    const statuses: number[] = [];
+    while (statuses.length < 30 && statuses.at(-1) !== 101) statuses.push(await attempt(PROXY));
     expect(statuses.at(-1), `attempts: ${statuses.join(' ')}`).toBe(101);
-    expect(new Set(statuses.slice(0, -1)).size, 'any refusal is the ticket one').toBeLessThanOrEqual(1);
-    expect([101, 401]).toContain(statuses[0]);
+    expect(statuses.slice(0, -1).filter((status) => status !== 401), 'any other attempt was refused for its ticket').toEqual([]);
   });
 });

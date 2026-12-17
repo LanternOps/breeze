@@ -1760,6 +1760,36 @@ describe('with slots configured, an agent that is not connected here (#13656 W3a
     expect(sendCommandToAgent).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['without the permission', { 'x-deny-permission': 'remote:access' }, 403],
+    ['without access to the device', {}, 404],
+  ])('a caller %s is told nothing about the owner', async (_name, headers, status) => {
+    vi.mocked(db.select).mockReset();
+    vi.mocked(db.select).mockReturnValue(makeSelectChain([]) as any);
+    const res = await app.request('/tunnels', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...headers as Record<string, string> },
+      body: JSON.stringify({ deviceId: DEVICE_ID, type: 'vnc' }),
+    });
+    expect(res.status).toBe(status);
+    expect(asked).toEqual([undefined]);
+  });
+
+  it('the viewer switch to VNC is refused before any write or send, and asks for the owner', async () => {
+    app.route('/vnc-viewer', vncViewerRoutes);
+    vi.mocked(verifyViewerAccessToken).mockResolvedValueOnce({
+      sub: USER_ID, email: 'test@example.com', sessionId: SESSION_ID, purpose: 'viewer', jti: 'viewer-jti-slot',
+      mfaSatisfied: true, assuranceAbsoluteExpiresAt: Date.now() + 60_000,
+    } as never);
+    vi.mocked(db.select).mockReturnValueOnce(makeJoinedSelectChain([{
+      userId: USER_ID, orgId: ORG_ID, deviceId: DEVICE_ID, deviceStatus: 'online', agentId: 'agent-abc', userEmail: 'test@example.com',
+    }]) as any);
+    const res = await app.request('/vnc-viewer/downgrade-to-vnc', { method: 'POST', headers: { Authorization: 'Bearer viewer-token' } });
+    expect(res.status).toBe(400);
+    expect(asked).toEqual([{ agentId: 'agent-abc', answer: 'refuse' }]);
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(sendCommandToAgent).not.toHaveBeenCalled();
+  });
+
   it('a close is never refused: the command goes to the owner once the close has committed', async () => {
     afterCommitWork.length = 0;
     vi.mocked(isAgentConnected).mockReturnValueOnce(false);

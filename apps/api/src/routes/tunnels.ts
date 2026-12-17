@@ -1188,11 +1188,14 @@ tunnelRoutes.delete(
         payload: { tunnelId: id },
       });
     } else if (device?.agentId && apiSlotsConfigured()) {
-      // Closing is never refused for the slot it was sent to: the process that
-      // holds the agent sends the command, once this close has committed.
+      // A close is not sent back to the client to repeat: it is relayed to the
+      // process that holds the agent, once it has committed. If the relay fails,
+      // the owner's ping check ends an attached tunnel (tunnelWs.ts) and the
+      // agent reaps an idle one.
       const { agentId } = device;
       runAfterDbContextCommit('tunnels.close.agent', async () => {
-        await dispatch(agentId, { id: `tun-close-${randomUUID()}`, type: 'tunnel_close', payload: { tunnelId: id } });
+        const { status } = await dispatch(agentId, { id: `tun-close-${randomUUID()}`, type: 'tunnel_close', payload: { tunnelId: id } });
+        if (status !== 'sent' && status !== 'offline') console.warn(`[tunnels] tunnel_close for ${id} was not confirmed by the agent's process: ${status}`);
       });
     }
 

@@ -3,7 +3,9 @@
  * that use them run against two real processes in
  * __tests__/multiApi/slotRoutes.test.ts; here are the states those cannot hold.
  */
+import { readFileSync } from 'node:fs';
 import { Hono } from 'hono';
+import { cors } from 'hono/cors';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const redisMock = vi.hoisted(() => ({ get: vi.fn() }));
@@ -81,6 +83,24 @@ describe('apiSlotRouting', () => {
     });
     expect(events, 'Redis is read once the transaction has ended').toEqual(['transaction ended', 'redis', 'redis']);
     expect(await counted('owner_named')).toBe(before + 1);
+  });
+
+  it('keeps the CORS headers on the refusal, so a viewer on another origin can read it', async () => {
+    ownedBy('other', 'api-2');
+    const outer = new Hono();
+    outer.use('*', cors({ origin: 'tauri://localhost', credentials: true }));
+    outer.route('/', app().hono);
+    const res = await outer.request(`/setup/${ELSEWHERE}`, { method: 'POST', headers: { origin: 'tauri://localhost' } });
+    expect(res.status).toBe(409);
+    expect(res.headers.get('access-control-allow-origin')).toBe('tauri://localhost');
+    expect(res.headers.get('access-control-allow-credentials')).toBe('true');
+    expect(res.headers.get('content-type')).toMatch(/^application\/json/);
+  });
+
+  it('is the first middleware of the API, outside every DB transaction', () => {
+    const index = readFileSync(new URL('../index.ts', import.meta.url), 'utf8');
+    expect(/^api\.use\(.*$/m.exec(index)?.[0]).toBe("api.use('*', apiSlotRouting());");
+    expect(index.indexOf('\napi.route(')).toBeGreaterThan(index.indexOf("api.use('*', apiSlotRouting());"));
   });
 
   it('runs the route, and asks nothing, for an agent connected here', async () => {

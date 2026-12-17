@@ -780,15 +780,15 @@ function fallbackAuditEligible(path: string): boolean {
   return path.startsWith('/api/v1/');
 }
 
+// #13656 W3a2. Outermost on the API: it looks an agent's owner up after the
+// route's DB transaction has ended. A pass-through with BREEZE_API_SLOTS unset.
+api.use('*', apiSlotRouting());
+
 // Generic partner status guard — blocks non-active partners.
 // IMPORTANT: every branch MUST `return` the next()/partnerGuard() promise so
 // any Response (403 PARTNER_INACTIVE, 403 PARTNER_NOT_FOUND, 503 PARTNER_LOOKUP_UNAVAILABLE)
 // propagates back through Hono's compose chain. Discarding the return causes
 // Hono to throw "Context is not finalized" and the request collapses to 500.
-// #13656 W3a2. Outermost on the API: it looks an agent's owner up after the
-// route's DB transaction has ended. A pass-through with BREEZE_API_SLOTS unset.
-api.use('*', apiSlotRouting());
-
 api.use('*', partnerGuardWithExemptions);
 
 api.use('*', async (c, next) => {

@@ -72,6 +72,7 @@ vi.mock('./helpers', () => ({
 }));
 
 import { sessionsRoutes } from './sessions';
+import { registerLocalAgentSockets, type LocalAgentSockets } from '../../services/localAgentSockets';
 
 function grants(...specs: string[]) {
   return {
@@ -137,7 +138,11 @@ describe('GET /devices/:id/sessions/live permission', () => {
       const res = await app().request(`/devices/${DEVICE_ID}/sessions/live`);
       expect({ status: res.status, body: await res.json() }).toEqual({ status: 502, body: { error: 'agent offline' } });
       expect(sendCommandMock).not.toHaveBeenCalled();
+
+      registerLocalAgentSockets({ isAgentConnected: (id: string) => id === 'agent-1' } as unknown as LocalAgentSockets);
+      expect((await app().request(`/devices/${DEVICE_ID}/sessions/live`)).status, 'connected here').toBe(200);
     } finally {
+      registerLocalAgentSockets({ isAgentConnected: () => false } as unknown as LocalAgentSockets);
       vi.unstubAllEnvs();
     }
   });

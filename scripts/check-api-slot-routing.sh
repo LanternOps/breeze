@@ -86,11 +86,17 @@ VERIFIED=(-H "Cf-Client-Cert-Verified: true" -H "Cf-Client-Cert-Serial: 0A1B")
 
 expect "slot 1: prefix removed, slot asserted"     "200 api-1|/api/v1/tunnels|api-1|false|||"  "${APP}" /i/api-1/api/v1/tunnels
 expect "slot 2"                                    "200 api-2|/api/v1/remote/sessions/x/ws|api-2|false|||" "${APP}" '/i/api-2/api/v1/remote/sessions/x/ws?ticket=t'
+for family in remote/sessions desktop-ws/d/ws tunnel-ws/t/ws tunnel-http/t/x vnc-viewer/downgrade-to-vnc; do
+  expect "slot: /${family}"                        "200 api-1|/api/v1/${family}|api-1|false|||" "${APP}" "/i/api-1/api/v1/${family}"
+done
 expect "slot: the live session list"               "200 api-2|/api/v1/devices/d/sessions/live|api-2|false|||" "${APP}" /i/api-2/api/v1/devices/d/sessions/live
 expect "slot: a client cannot assert a slot, a certificate or a tunnel" "200 api-1|/api/v1/tunnels|api-1|false|||" "${APP}" /i/api-1/api/v1/tunnels "${FORGED[@]}"
 expect "slot: a verified certificate is normalized as on the API route" "200 api-1|/api/v1/tunnels|api-1|true|0A1B||" "${APP}" /i/api-1/api/v1/tunnels "${VERIFIED[@]}"
 expect "API route: the same certificate result"    "200 api|/api/v1/tunnels||true|0A1B||"      "${APP}" /api/v1/tunnels "${VERIFIED[@]}"
 expect "API route: a client's slot is removed"     "200 api|/api/v1/tunnels||false|||"         "${APP}" /api/v1/tunnels "${FORGED[@]}"
+
+expect "streaming route: a client's slot is removed" "200 api|/api/v1/mcp/sse|||||"               "${APP}" /api/v1/mcp/sse "${FORGED[@]}"
+expect "OAuth route: a client's slot is removed"   "200 api|/oauth/token|||||"                   "${APP}" /oauth/token "${FORGED[@]}"
 
 expect "unknown slot"                              "${NOT_FOUND}" "${APP}" /i/api-9/api/v1/tunnels
 expect "a slot that is another host and port"      "${NOT_FOUND}" "${APP}" /i/web:4321/api/v1/tunnels
@@ -103,6 +109,7 @@ expect "an agent socket is not routed by slot"     "${NOT_FOUND}" "${APP}" "/i/a
 expect "nor through a dot segment"                 "${NOT_FOUND}" "${APP}" "/i/api-1/api/v1/tunnels/../agents/${AGENT}/heartbeat"
 expect "nor through an encoded dot segment"        "${NOT_FOUND}" "${APP}" "/i/api-1/api/v1/tunnels/%2e%2e/agents/${AGENT}/heartbeat"
 expect "nor any other API route"                   "${NOT_FOUND}" "${APP}" /i/api-1/api/v1/users/me
+expect "nor another device route"                  "${NOT_FOUND}" "${APP}" /i/api-1/api/v1/devices/d/sessions/active
 expect "a slot under a slot is no slot route (the API has no such path)" "200 api|/i/api-1/i/api-2/api/v1/tunnels||false|||" "${APP}" /i/api-1/i/api-2/api/v1/tunnels
 expect "the invite landing page keeps its route"   "200 api|/i/api-1||false|||"                "${APP}" /i/api-1
 expect "and its download link"                     "200 api|/i/Ab3/download/win||false|||"     "${APP}" /i/Ab3/download/win
