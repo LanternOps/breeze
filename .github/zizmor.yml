@@ -3,6 +3,14 @@ rules:
     config:
       policies:
         "*": hash-pin
+  dangerous-triggers:
+    # Accepted (2026-12): hide-lure-comments.yml must run on issue_comment to
+    # hide a "download and run this" comment as it is posted. It checks out
+    # only its own script from main, never head code, reads the comment text
+    # from the event file, and never passes it through an expression or a
+    # shell. Keep this to that one file.
+    ignore:
+      - hide-lure-comments.yml
   cache-poisoning:
     # Accepted tradeoff (2026-06): the release workflow uses setup-node /
     # rust-cache / go caches while producing signed artifacts. Disabling
