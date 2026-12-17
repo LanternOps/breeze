@@ -38,3 +38,12 @@ export type RestartCommandType = (typeof RESTART_COMMAND_TYPES)[number];
 export function isRestartCommandType(type: string): type is RestartCommandType {
   return (RESTART_COMMAND_TYPES as readonly string[]).includes(type);
 }
+
+/** The per-restart BitLocker choices an operator can make (#13203). */
+export const RESTART_BITLOCKER_CHOICES = ['policy', 'none'] as const;
+
+export type RestartBitLockerChoice = (typeof RESTART_BITLOCKER_CHOICES)[number];
+
+export function isRestartBitLockerChoice(value: unknown): value is RestartBitLockerChoice {
+  return typeof value === 'string' && (RESTART_BITLOCKER_CHOICES as readonly string[]).includes(value);
+}
