@@ -628,7 +628,7 @@ function unknownEnumValueMessage(field: string, known: readonly string[], operat
   const values = Array.isArray(value) ? (value as unknown[]) : [value];
   const unknown = values.find((v) => typeof v !== 'string' || !known.includes(v));
   if (unknown === undefined) return null;
-  return `Unknown value ${JSON.stringify(unknown)} for ${field}; expected one of ${known.join(', ')}`;
+  return `Unknown value ${shownValue(unknown)} for ${field}; expected one of ${known.join(', ')}`;
 }
 
 function assertKnownEnumValues(col: unknown, field: string, operator: FilterOperator, value: FilterValue): void {
@@ -670,7 +670,9 @@ const PG_UUID_INPUT = /^(?:\{[0-9a-f]{4}(?:-?[0-9a-f]{4}){7}\}|[0-9a-f]{4}(?:-?[
 // int4in (Postgres 16): decimal, hex, octal or binary, an underscore allowed between digits.
 const WHOLE_NUMBER_TEXT = /^\s*[+-]?(?:\d+(?:_\d+)*|0x[0-9a-f]+(?:_[0-9a-f]+)*|0o[0-7]+(?:_[0-7]+)*|0b[01]+(?:_[01]+)*)\s*$/i;
 // The forms both numeric_in and float4in read, the special values included.
-const NUMBER_TEXT = /^\s*(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|nan|[+-]?infinity)\s*$/i;
+// One way to split any digit run: `\d+(?:\.\d*)?` cannot re-split it the way
+// `\d+\.?\d*` could (security review, #14387).
+const NUMBER_TEXT = /^\s*(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|nan|[+-]?infinity)\s*$/i;
 // boolin: any unambiguous prefix of true/false/yes/no, on/off and 1/0, any case.
 const PG_BOOLEAN_TEXT = /^\s*(?:t|tr|tru|true|y|ye|yes|on|1|f|fa|fal|fals|false|n|no|of|off|0)\s*$/i;
 // Special date/time inputs Postgres reads that Date.parse does not.
@@ -679,7 +681,12 @@ const PG_DATE_WORDS = new Set(['now', 'today', 'tomorrow', 'yesterday', 'epoch',
 // or four digits ("+05", "+0530"), ISO basic ("20260101T100000Z") and a zone
 // name after the time ("2026-01-01 10:00 America/New_York").
 const ISO_BASIC_DATE_TIME = /^(\d{4})(\d{2})(\d{2})(?:T?(\d{2})(\d{2})(\d{2})?(\.\d+)?)?(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
-const ZONE_NAME_SUFFIX = /\s+[a-z_]+(?:\/[a-z0-9_+-]+)+$/i;
+// A zone name ("America/New_York"), matched against the last blank-separated
+// token alone (see `withoutZoneName`), never searched for across the text.
+const ZONE_NAME = /^[a-z_]+(?:\/[a-z0-9_+-]+)+$/i;
+// A zone of four digits ("+0530") or two ("+05") at the end of a time.
+const SHORT_ZONE_FOUR_DIGITS = /([+-]\d{2})(\d{2})$/;
+const SHORT_ZONE_TWO_DIGITS = /(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*[+-]\d{2})$/;
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 // The calendar date a text names, where it names one by numbers (ISO, ISO
@@ -708,6 +715,14 @@ function isLeapYear(year: number): boolean {
   return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
 }
 
+/** The text without a trailing zone name ("2026-01-01 10:00 America/New_York"). */
+function withoutZoneName(value: string): string {
+  let at = value.length;
+  while (at > 0 && !/\s/.test(value[at - 1]!)) at--;
+  if (at === 0 || !ZONE_NAME.test(value.slice(at))) return value;
+  return value.slice(0, at).trimEnd();
+}
+
 function readsAsDateTime(text: string): boolean {
   const value = text.trim();
   if (value === '') return false;
@@ -717,12 +732,49 @@ function readsAsDateTime(text: string): boolean {
   const basic = ISO_BASIC_DATE_TIME.exec(value);
   const normalized = basic
     ? `${basic[1]}-${basic[2]}-${basic[3]}${basic[4] ? `T${basic[4]}:${basic[5]}:${basic[6] ?? '00'}${basic[7] ?? ''}` : ''}${basic[8] ?? ''}`
-    : value.replace(ZONE_NAME_SUFFIX, '');
+    : withoutZoneName(value);
   const zoned = normalized
-    .replace(/([+-]\d{2})(\d{2})$/, '$1:$2')
-    .replace(/(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*[+-]\d{2})$/, '$1:00');
+    .replace(SHORT_ZONE_FOUR_DIGITS, '$1:$2')
+    .replace(SHORT_ZONE_TWO_DIGITS, '$1:00');
   return Number.isFinite(Date.parse(zoned));
 }
+
+/**
+ * The longest text a typed column's value may be (security review, #14387).
+ * Generous for every form the columns read (a uuid in braces is 38, a date and
+ * time with a zone name well under 64), and measured before any pattern,
+ * BigInt, Date.parse, trim or replace reads the value, in validation and
+ * compilation alike. Each item of a list and each end of a range is measured.
+ * Text columns are not measured here.
+ */
+export const MAX_COLUMN_VALUE_LENGTH = 128;
+
+function tooLongForColumn(value: unknown): boolean {
+  return typeof value === 'string' && value.length > MAX_COLUMN_VALUE_LENGTH;
+}
+
+// How a refused value is shown in a message: whole when short, else a short
+// prefix and its length, so a message never carries a long value.
+const SHOWN_VALUE_PREFIX = 32;
+function shownValue(value: unknown): string {
+  if (typeof value === 'string' && value.length > SHOWN_VALUE_PREFIX) {
+    return `"${JSON.stringify(value.slice(0, SHOWN_VALUE_PREFIX)).slice(1, -1)}…" (${value.length} characters)`;
+  }
+  if (typeof value === 'string') return JSON.stringify(value);
+  const text = JSON.stringify(value ?? null) ?? String(value);
+  return text.length > SHOWN_VALUE_PREFIX ? `${text.slice(0, SHOWN_VALUE_PREFIX)}…` : text;
+}
+
+/**
+ * The patterns the typed-column check runs, exported for the linear-time
+ * tests. Each is anchored or fixed-width where it can repeat, and no two of
+ * its quantifiers can take the same characters, so it scans in linear time
+ * whatever the input; the length cap is the first protection, not the only one.
+ */
+export const COLUMN_VALUE_PATTERNS: Readonly<Record<string, RegExp>> = Object.freeze({
+  PG_UUID_INPUT, WHOLE_NUMBER_TEXT, NUMBER_TEXT, PG_BOOLEAN_TEXT, ISO_BASIC_DATE_TIME,
+  ZONE_NAME, SHORT_ZONE_FOUR_DIGITS, SHORT_ZONE_TWO_DIGITS, NUMERIC_DATE, MONTH_NAME_DATE,
+});
 
 const DURATION_UNITS: ReadonlySet<string> = new Set(['minutes', 'hours', 'days', 'weeks', 'months']);
 
@@ -779,6 +831,8 @@ const WHOLE_NUMBER_BITS: Record<string, bigint> = { smallint: 16n, integer: 32n,
  * not a whole number at all is `readsAs`'s to refuse.
  */
 export function wholeNumberFitsColumn(sqlType: string | undefined, value: unknown): boolean {
+  // Measured before anything reads it.
+  if (tooLongForColumn(value)) return false;
   const bits = sqlType ? WHOLE_NUMBER_BITS[sqlType] : undefined;
   if (bits === undefined) return true;
   let n: bigint;
@@ -798,6 +852,7 @@ export function wholeNumberFitsColumn(sqlType: string | undefined, value: unknow
 }
 
 function readsAs(kind: ColumnValueKind, value: unknown): boolean {
+  if (tooLongForColumn(value)) return false;
   switch (kind) {
     case 'id':
       return typeof value === 'string' && PG_UUID_INPUT.test(value);
@@ -847,22 +902,31 @@ function unreadableColumnValueMessage(field: string, operator: FilterOperator, v
   if (operator === 'withinLast' || operator === 'notWithinLast') {
     if (!value || typeof value !== 'object' || !('amount' in value) || !('unit' in value)) return null;
     const { amount, unit } = value as { amount?: unknown; unit?: unknown };
+    const long = [amount, unit].find(tooLongForColumn);
+    if (long !== undefined) {
+      return `${field} ${operator} takes an amount and a unit of at most ${MAX_COLUMN_VALUE_LENGTH} characters; ${shownValue(long)} is not one`;
+    }
     const n = typeof amount === 'number' ? amount : typeof amount === 'string' && amount.trim() !== '' ? Number(amount) : Number.NaN;
     if (Number.isFinite(n) && n > 0 && typeof unit === 'string' && DURATION_UNITS.has(unit)) return null;
     return `${field} ${operator} takes an amount above 0 and a unit (minutes, hours, days, weeks or months)`;
   }
   const scalars = columnScalars(operator, value) ?? [];
+  // Measured first, each list item and range end on its own.
+  const long = scalars.findIndex(tooLongForColumn);
+  if (long >= 0) {
+    return `${field} ${operator} takes ${VALUE_KIND_TEXT[kind]} of at most ${MAX_COLUMN_VALUE_LENGTH} characters; ${shownValue(scalars[long])} is not one`;
+  }
   const unread = scalars.findIndex((v) => !readsAs(kind, v));
   const outOfRange = kind === 'wholeNumber' && sqlType && unread < 0
     ? scalars.findIndex((v) => !wholeNumberFitsColumn(sqlType, v))
     : -1;
   if (outOfRange >= 0) {
     const limit = 1n << (WHOLE_NUMBER_BITS[sqlType!]! - 1n);
-    return `${field} ${operator} takes a whole number from ${-limit} to ${limit - 1n}; ${JSON.stringify(scalars[outOfRange])} is not one`;
+    return `${field} ${operator} takes a whole number from ${-limit} to ${limit - 1n}; ${shownValue(scalars[outOfRange])} is not one`;
   }
   const at = unread;
   if (at < 0) return null;
-  return `${field} ${operator} takes ${VALUE_KIND_TEXT[kind]}; ${JSON.stringify(scalars[at] ?? null)} is not one`;
+  return `${field} ${operator} takes ${VALUE_KIND_TEXT[kind]}; ${shownValue(scalars[at] ?? null)} is not one`;
 }
 
 // Build a SQL predicate applying an operator to a column expression. The
