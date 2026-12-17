@@ -1497,7 +1497,8 @@ describe('agent routes', () => {
               type: 'apply_audit_policy_baseline',
               deviceId: 'device-123',
               createdAt: new Date()
-            }])
+            }]),
+            for: vi.fn().mockResolvedValue([]) // the device row's key lock
           })
         })
       } as any);
