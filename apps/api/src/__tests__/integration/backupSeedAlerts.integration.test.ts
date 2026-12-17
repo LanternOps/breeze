@@ -130,6 +130,9 @@ it('skips pauses before limiting the failure streak and keeps real failures on e
   const at = (n: number) => new Date(1700000000000 + n * 1000);
   await admin.insert(backupJobs).values({...seed, completedAt: at(1), seedResult: empty});
   expect((await evaluate(1)).passed).toBe(false);
+  // Every job was a deliberate stop: still a device that was never backed up.
+  expect(await withSystemDbAccessContext(() => backupContinuityHandler.evaluate(
+    {type: 'backup_continuity', check: 'no_successful_backup', maxAgeHours: 24}, deviceId))).toMatchObject({passed: true});
 
   await admin.insert(backupJobs).values([
     {...job, completedAt: at(2)},
@@ -145,10 +148,14 @@ it('skips pauses before limiting the failure streak and keeps real failures on e
     {...job, seedResult: deferred},
     {...job, seedResult: empty},
     {...seed, seedResult: null},
+    // A routine run on a seed-capable device is stamped without a series.
+    // Nothing else escalates its failures, so it always counts.
+    {...seed, seedSeriesId: null, seedResult: deferred},
+    {...seed, seedSeriesId: null, seedResult: empty},
     {...seed, seedResult: {seedStopReason: 'base_unavailable'}},
     {...seed, seedResult: deferred, errorLog: 'seed_result_missing'},
     {...seed, seedResult: deferred, errorLog: 'seed_result_mismatch'},
     {...seed, seedResult: empty, errorLog: '[stale-backup-reaper] stalled'},
   ].map((row, i) => ({...row, completedAt: at(28 + i)})));
-  expect(await evaluate(10)).toMatchObject({passed: false, actualValue: 9});
+  expect(await evaluate(12)).toMatchObject({passed: false, actualValue: 11});
 });

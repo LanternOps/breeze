@@ -12,10 +12,14 @@ export function emptySlice(result: unknown) {
 
 // Filter before ranking or limiting job history. The series owns escalation
 // for repeated empties. Refusals may retain an untrusted deferral in seed_result.
+// Require the open series, not only the dispatch stamp: routine runs on a
+// seed-capable device are stamped without one, and nothing else would escalate
+// failures that their agent reports as deferrals.
 export function intentionalSeedStop(alias: 'backup_jobs' | 'bj' | 'j' = 'backup_jobs') {
   const job = sql.identifier(alias);
   return sql<boolean>`(
-    ${job}.seed_ordinal IS NOT NULL
+    ${job}.seed_series_id IS NOT NULL
+    AND ${job}.seed_ordinal IS NOT NULL
     AND ${job}.status IN ('failed', 'cancelled')
     AND coalesce(${job}.error_log, '') NOT IN ('seed_result_missing', 'seed_result_mismatch')
     AND coalesce(${job}.error_log, '') NOT LIKE ${`%${STALE_BACKUP_REAP_MARKER}%`}
