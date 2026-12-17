@@ -22,6 +22,8 @@ import { cn } from '@/lib/utils';
 import type { TriggerType } from './AutomationList';
 import { type DeploymentTargetConfig, MONITOR_KINDS } from '@breeze/shared';
 import { DeviceTargetSelector } from '../filters/DeviceTargetSelector';
+import { targetFilterError } from '../filters/targetFilterCompleteness';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import ActionsEditor, {
   type Script,
   type NotificationChannel,
@@ -247,6 +249,25 @@ export default function AutomationForm({
   const [automationTargetConfig, setAutomationTargetConfig] = useState<DeploymentTargetConfig>(
     defaultValues?.targetConfig ?? { type: 'all' }
   );
+  // The stored target the form opened with: its filter, left as it was, saves as it is (#14360).
+  const [openedTargetConfig] = useState(defaultValues?.targetConfig ?? null);
+  // Why Save refused the advanced target's filter; cleared once the target changes.
+  const [targetFilterMessage, setTargetFilterMessage] = useState<string | null>(null);
+  // Save sits several sections below the target: each refusal brings the
+  // message into view and moves focus to it (as useSecondFactorStepUp reveals its prompt).
+  const targetFilterMessageRef = useRef<HTMLDivElement>(null);
+  const [targetFilterRefusals, setTargetFilterRefusals] = useState(0);
+  useEffect(() => {
+    if (targetFilterRefusals === 0) return;
+    const el = targetFilterMessageRef.current;
+    if (!el) return;
+    scrollWithinNearest(el, { block: 'center' });
+    el.focus({ preventScroll: true });
+  }, [targetFilterRefusals]);
+  const changeAutomationTargetConfig = (next: DeploymentTargetConfig) => {
+    setAutomationTargetConfig(next);
+    setTargetFilterMessage(null);
+  };
 
   const automationSchema = useMemo(() => createAutomationSchema(t), [t]);
   const triggerTypeOptions = useMemo(() => getTriggerTypeOptions(t), [t]);
@@ -341,6 +362,14 @@ export default function AutomationForm({
     <FormProvider {...methods}>
     <form
       onSubmit={handleSubmit(async values => {
+        if (conditionMode === 'advanced') {
+          const message = targetFilterError(automationTargetConfig, openedTargetConfig);
+          setTargetFilterMessage(message);
+          if (message) {
+            setTargetFilterRefusals((n) => n + 1);
+            return;
+          }
+        }
         await onSubmit?.({
           ...values,
           conditions: conditionMode === 'simple' ? (values.conditions ?? []) : values.conditions,
@@ -650,7 +679,7 @@ export default function AutomationForm({
               <div className="flex rounded-md border">
                 <button
                   type="button"
-                  onClick={() => setConditionMode('simple')}
+                  onClick={() => { setConditionMode('simple'); setTargetFilterMessage(null); }}
                   className={cn(
                     'px-3 py-1 text-xs font-medium rounded-l-md transition',
                     conditionMode === 'simple' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'
@@ -660,7 +689,7 @@ export default function AutomationForm({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setConditionMode('advanced')}
+                  onClick={() => { setConditionMode('advanced'); setTargetFilterMessage(null); }}
                   className={cn(
                     'px-3 py-1 text-xs font-medium rounded-r-md transition',
                     conditionMode === 'advanced' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'
@@ -725,7 +754,7 @@ export default function AutomationForm({
               <>
                 <DeviceTargetSelector
                   value={automationTargetConfig}
-                  onChange={setAutomationTargetConfig}
+                  onChange={changeAutomationTargetConfig}
                   modes={['all', 'groups', 'filter']}
                   showPreview={true}
                   orgId={partnerWide ? undefined : ownerOrgId}
@@ -740,6 +769,17 @@ export default function AutomationForm({
                     className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
                   >
                     {t('automationForm.partnerTargetBlocked')}
+                  </div>
+                )}
+                {targetFilterMessage && (
+                  <div
+                    role="alert"
+                    data-testid="automation-target-filter-incomplete"
+                    ref={targetFilterMessageRef}
+                    tabIndex={-1}
+                    className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {targetFilterMessage}
                   </div>
                 )}
                 {emptyGroupsTargetBlocked && (

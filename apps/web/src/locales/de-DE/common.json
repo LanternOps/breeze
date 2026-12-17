@@ -518,7 +518,10 @@
       "dynamic": "Dynamisch",
       "savedGroupNotSelected": "„{{name}}“ wurde als Gerätegruppe gespeichert, aber nicht ausgewählt: Das Ziel ist weiterhin dieser Filter.",
       "unavailableGroup": "Hier nicht als Ziel verfügbar (Gruppe {{id}}). Entfernen Sie das Häkchen, um sie zu entfernen.",
-      "savedGroupNotPartnerWide": "Hier können nur partnerweite Gerätegruppen Ziele sein."
+      "savedGroupNotPartnerWide": "Hier können nur partnerweite Gerätegruppen Ziele sein.",
+      "conditionRequired": "Fügen Sie mindestens eine Filterbedingung hinzu oder wählen Sie ein anderes Ziel.",
+      "conditionIncompleteNext": "Vervollständigen oder entfernen Sie die Bedingung „{{field}}“, bevor Sie fortfahren.",
+      "conditionGroupEmptyNext": "Fügen Sie der leeren Bedingungsgruppe eine Bedingung hinzu oder entfernen Sie die Gruppe, bevor Sie fortfahren."
     },
     "preview": {
       "title": "Übereinstimmende Geräte",
