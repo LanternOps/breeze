@@ -29,6 +29,8 @@ interface EventStreamOptions {
   onEvent: (event: EventStreamEvent) => void;
   onConnected?: () => void;
   onDisconnected?: () => void;
+  /** False keeps the stream closed (a list pinned to another organization than the stream's, #14310). */
+  enabled?: boolean;
 }
 
 export function useEventStream(options: EventStreamOptions) {
@@ -37,7 +39,8 @@ export function useEventStream(options: EventStreamOptions) {
   const currentOrgId = useOrgStore((state) => state.currentOrgId);
   const hasSelectedOrg = !!currentOrgId
     && (typeof window === 'undefined' || !isGlobalScopeRoute(window.location.pathname));
-  const enabled = jwt.status === 'resolved'
+  const enabled = options.enabled !== false
+    && jwt.status === 'resolved'
     && (jwt.claims.scope !== 'system' || !!partnerId || hasSelectedOrg || !!jwt.claims.orgId);
   const generationRef = useRef(0);
   const connectWsRef = useRef<() => void>(() => {});
