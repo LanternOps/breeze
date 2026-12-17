@@ -1,3 +1,4 @@
+import { refuseBitLockerChoiceMisuse } from './devices/bitLockerChoiceGuard';
 import { isDeviceOwned } from '../services/alertOwner';
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../lib/validation';
@@ -1501,6 +1502,8 @@ mobileRoutes.post(
   requireScope('organization', 'partner', 'system'),
   requireMobileDeviceExecute,
   requireMfa(),
+  // #13203: quick actions stay policy-only; refuse rather than strip the field.
+  refuseBitLockerChoiceMisuse('refuse-all'),
   zValidator('json', deviceActionSchema),
   requireScriptExecuteForRunScript,
   async (c) => {

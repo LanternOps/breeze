@@ -2966,6 +2966,28 @@ describe('mobile routes', () => {
         expect(db.insert).not.toHaveBeenCalled();
         expect(writeRouteAuditMock).not.toHaveBeenCalled();
       });
+
+      // #13203: this route stays policy-only; a BitLocker choice would be
+      // stripped by the non-strict schema, so it is refused instead.
+      describe.each([
+        ['top-level bitLockerChoice', { action: 'reboot', bitLockerChoice: 'none' }],
+        ['near-miss key', { action: 'reboot', bit_locker_choice: 'none' }],
+        ['copy inside payload', { action: 'reboot', payload: { bitLockerChoice: 'none' } }],
+      ])('refuses %s', (_label, body) => {
+        it('400 naming POST /devices/:id/commands; nothing inserted, decided or audited', async () => {
+          const res = await app.request(`/mobile/devices/${mobileDeviceId}/actions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+          });
+
+          expect(res.status).toBe(400);
+          expect(((await res.json()) as { error: string }).error).toContain('POST /devices/:id/commands');
+          expect(db.insert).not.toHaveBeenCalled();
+          expect(decideRestartBitLockerMock).not.toHaveBeenCalled();
+          expect(writeRouteAuditMock).not.toHaveBeenCalled();
+        });
+      });
     });
 
     // #3409 PR0 Task 3: the org-equality invariant itself now lives inside
