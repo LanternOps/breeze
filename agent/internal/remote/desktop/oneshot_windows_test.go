@@ -260,10 +260,30 @@ func TestDXGIOneShotFallbackMatchesDXGIPixels(t *testing.T) {
 			}
 		}
 		if dxgiImg == nil {
+			// This is the idle-desktop case the fallback exists for. There
+			// is no DXGI frame to compare pixels against, but the fallback
+			// must still answer with a frame of the DXGI capturer's size.
+			w, h, rot := dc.width, dc.height, dc.rotation
+			gdiImg, err := dc.captureCurrentFrame()
 			capturer.Close()
-			t.Logf("display %d: DXGI produced no frame in 20 reads, skipped", m.Index)
+			if err != nil || gdiImg == nil {
+				t.Fatalf("display %d (rotation %d): DXGI produced no frame in 20 reads and captureCurrentFrame = (%v, %v)",
+					m.Index, rot, gdiImg != nil, err)
+			}
+			got := gdiImg.Bounds()
+			captureImagePool.Put(gdiImg)
+			if got.Dx() != w || got.Dy() != h {
+				t.Fatalf("display %d (rotation %d): fallback frame %dx%d, DXGI capturer %dx%d", m.Index, rot, got.Dx(), got.Dy(), w, h)
+			}
+			t.Logf("display %d (rotation %d): DXGI produced no frame in 20 reads; fallback returned %dx%d, pixels not compared", m.Index, rot, w, h)
 			continue
 		}
+		// Rotation needs no handling in the fallback: GDI and DXGI both
+		// report the rotated (desktop) mode, and only the surface from
+		// AcquireNextFrame stays un-rotated (Microsoft Learn, "Desktop
+		// Duplication API", Rotating the desktop image). Log it so a run
+		// shows which geometries were actually covered.
+		t.Logf("display %d: rotation %d", m.Index, dc.rotation)
 		// DXGI Capture hands back BGRA; compare in RGBA like the fallback.
 		dxgiImg = normalizeOneShotFrame(capturer, dxgiImg)
 		gdiImg, err := dc.captureCurrentFrame()
