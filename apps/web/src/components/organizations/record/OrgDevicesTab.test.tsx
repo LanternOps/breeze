@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { useCustomFieldDefinitionsStore } from '@/stores/customFieldDefinitions';
 import { navigateTo } from '@/lib/navigation';
+import { FILTER_FIELDS } from '@/components/filters/filterFields';
 import { EMPTY_LIST_HASH_STATE, writeListHash } from '@/components/shared/list/useListHashState';
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -209,6 +210,53 @@ describe('OrgDevicesTab', () => {
       fireEvent.click(within(chips).getAllByRole('button')[0]!);
       expect(await screen.findByTestId(/-option-g-record$/)).toHaveTextContent('Record Group');
       expect(screen.queryByTestId(/-option-g-other$/)).toBeNull();
+    });
+
+    it.each([
+      ['another organization', { currentOrgId: OTHER_ORG, allOrgs: false }],
+      ['All organizations', { currentOrgId: null, allOrgs: true }],
+    ])("saves the filter as a group in the record organization, with its rule fields, while the switcher is on %s", async (_name, switcher) => {
+      useOrgStore.setState({
+        ...switcher,
+        organizationsLoaded: true,
+        organizations: [{ id: OTHER_ORG, partnerId: 'p1', name: 'Other' }, { id: RECORD_ORG, partnerId: 'p1', name: 'Acme' }],
+      } as never);
+      const definition = (orgId: string, name: string) => ({ id: `f-${orgId}`, orgId, partnerId: null, name, fieldKey: name.toLowerCase(), type: 'text', options: null, required: false, defaultValue: null, deviceTypes: null });
+      useCustomFieldDefinitionsStore.setState({ definitions: [], status: 'idle', byOrg: {} } as never);
+      serveQuery([summaryRow()]);
+      const base = listFetch.getMockImplementation()!;
+      listFetch.mockImplementation(async (url: string, init?: RequestInit & { orgIdOverride?: string }) => {
+        if (url === '/device-groups' && init?.method === 'POST') return jsonResponse({ data: { id: 'g-new', name: 'Windows', type: 'dynamic', orgId: RECORD_ORG } }, true, 201);
+        // Each read answers its own field, so the form shows which read it used.
+        // (The API answers every accessible organization's fields to both, #14348.)
+        if (url === '/custom-fields') {
+          return jsonResponse({ data: [init?.orgIdOverride === RECORD_ORG ? definition(RECORD_ORG, 'RecordField') : definition(OTHER_ORG, 'SwitcherField')] });
+        }
+        return base(url, init);
+      });
+      window.history.replaceState(null, '', `/${writeListHash(
+        '',
+        { ...EMPTY_LIST_HASH_STATE, filter: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] } },
+        { hashPrefix: 'devices' },
+      )}`);
+      render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" />);
+      await screen.findAllByText('acme-laptop-01');
+      fireEvent.click(screen.getByTestId('device-group-menu-button'));
+      fireEvent.click(await screen.findByTestId('device-group-menu-save-as-group'));
+      const dialog = await screen.findByTestId('device-group-form-dialog');
+
+      expect(within(dialog).queryByTestId('group-form-owner-org')).toBeNull();
+      // The rule builder's field picker.
+      fireEvent.click(within(dialog).getByRole('button', { name: FILTER_FIELDS.find((f) => f.key === 'osType')!.label }));
+      expect(await within(dialog).findByRole('button', { name: 'RecordField' })).toBeInTheDocument();
+
+      fireEvent.change(within(dialog).getByTestId('group-name-input'), { target: { value: 'Windows' } });
+      fireEvent.click(within(dialog).getByTestId('group-form-submit'));
+      await waitFor(() => {
+        const post = listFetch.mock.calls.find(([url, init]) => url === '/device-groups' && (init as RequestInit | undefined)?.method === 'POST');
+        expect(post).toBeDefined();
+        expect(JSON.parse(String((post![1] as RequestInit).body))).toMatchObject({ name: 'Windows', orgId: RECORD_ORG });
+      });
     });
 
     it("runs a script from the record organization's script library", async () => {
