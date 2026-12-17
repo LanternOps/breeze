@@ -23,6 +23,7 @@ type seriesServer struct {
 	seedNow                   func() time.Time
 	mountStat                 func(string) (os.FileInfo, error)
 	root, stage, base         string
+	defaultState              bool
 	extraRoots                []string
 	excludes                  []string
 	store                     *mockProvider
@@ -200,7 +201,10 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 			return providers.ResumeWrite, nil
 		}
 	}
-	m := brokeredManager(p, s.root, s.stage, fmt.Sprintf("0b7f3c2e-5a1d-4c8e-9f60-%012d", b.Ordinal))
+	m := seedFixtureManager(p, s.root, s.stage, fmt.Sprintf("0b7f3c2e-5a1d-4c8e-9f60-%012d", b.Ordinal))
+	if s.defaultState {
+		m.seedJournalForTest = ""
+	}
 	if mode == "takeover" || mode == "redispatch" {
 		m.config.JobID = brokeredOtherJob
 	}

@@ -304,3 +304,14 @@ func (s *store) commit() error {
 	s.report()
 	return nil
 }
+
+// CheckStateSpace applies the inventory reserve to related seed records.
+// Query the pinned directory, even if its name has since been replaced.
+func CheckStateSpace(root *os.Root, need uint64) error {
+	f, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	return extsort.CheckSpace(root.Name(), need, func(string) (uint64, uint64, error) { return available(f) })
+}
