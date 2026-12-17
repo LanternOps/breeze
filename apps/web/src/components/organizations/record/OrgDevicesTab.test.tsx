@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { useCustomFieldDefinitionsStore } from '@/stores/customFieldDefinitions';
 import { navigateTo } from '@/lib/navigation';
+import { EMPTY_LIST_HASH_STATE, writeListHash } from '@/components/shared/list/useListHashState';
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
@@ -14,7 +15,7 @@ vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: applyOrgSwitchMock }));
 
 const granted = vi.hoisted(() => new Set<string>(['organizations:write']));
 vi.mock('@/lib/permissions', () => ({
-  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => granted.has(`${r}:${a}`) }),
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => granted.has('*:*') || granted.has(`${r}:${a}`) }),
 }));
 
 const listFetch = vi.hoisted(() => vi.fn());
@@ -152,6 +153,92 @@ describe('OrgDevicesTab', () => {
     fireEvent.click(await screen.findByTestId('org-devices-add'));
     expect(navigateTo).toHaveBeenCalledWith('/devices#add-device');
     expect(applyOrgSwitchMock).not.toHaveBeenCalled();
+  });
+
+  describe('device actions (#14310)', () => {
+    const ROW_ID = 'agent:00000000-0000-4000-8000-000000000001';
+    const optionReads = () =>
+      listFetch.mock.calls.map(([url, init]) => ({ url: String(url), org: (init as { orgIdOverride?: string } | undefined)?.orgIdOverride }));
+
+    beforeEach(() => {
+      granted.add('*:*');
+      useOrgStore.setState({ currentOrgId: OTHER_ORG, allOrgs: false } as never);
+    });
+
+    it('offers the Devices page bulk actions for ticked rows', async () => {
+      serveQuery([summaryRow()]);
+      render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" />);
+      fireEvent.click(await screen.findByTestId(`org-devices-list-v2-table-select-${ROW_ID}`));
+      const bar = await screen.findByTestId('org-devices-list-v2-bulk');
+      for (const id of ['run-script', 'add-to-group', 'move-site']) {
+        expect(within(bar).getByTestId(`org-devices-list-v2-bulk-action-${id}`), id).toBeInTheDocument();
+      }
+    });
+
+    it("reads the record organization's sites and device groups for the filter value pickers", async () => {
+      serveQuery([summaryRow()]);
+      render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" />);
+      await screen.findAllByText('acme-laptop-01');
+      await waitFor(() => {
+        expect(optionReads()).toContainEqual({ url: '/device-groups', org: RECORD_ORG });
+        expect(optionReads().some(({ url, org }) => url.startsWith('/orgs/sites?') && org === RECORD_ORG)).toBe(true);
+      });
+    });
+
+    it("lists the record organization's groups in the Device Group value picker", async () => {
+      serveQuery([summaryRow()]);
+      const base = listFetch.getMockImplementation()!;
+      listFetch.mockImplementation(async (url: string, init?: RequestInit & { orgIdOverride?: string }) => {
+        if (url !== '/device-groups') return base(url, init);
+        return jsonResponse({
+          data: init?.orgIdOverride === RECORD_ORG
+            ? [{ id: 'g-record', name: 'Record Group', orgId: RECORD_ORG, type: 'static', deviceCount: 1 }]
+            : [{ id: 'g-other', name: 'Other Group', orgId: OTHER_ORG, type: 'static', deviceCount: 1 }],
+        });
+      });
+      window.history.replaceState(null, '', `/${writeListHash(
+        '',
+        {
+          ...EMPTY_LIST_HASH_STATE,
+          filter: { operator: 'AND', conditions: [{ field: 'groupId', operator: 'in', value: ['g-record'] }] },
+        },
+        { hashPrefix: 'devices' },
+      )}`);
+      render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" />);
+      const chips = await screen.findByTestId('active-filter-chips');
+      fireEvent.click(within(chips).getAllByRole('button')[0]!);
+      expect(await screen.findByTestId(/-option-g-record$/)).toHaveTextContent('Record Group');
+      expect(screen.queryByTestId(/-option-g-other$/)).toBeNull();
+    });
+
+    it("runs a script from the record organization's script library", async () => {
+      serveQuery([summaryRow()]);
+      render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" />);
+      fireEvent.click(await screen.findByTestId(`org-devices-list-v2-table-select-${ROW_ID}`));
+      fireEvent.click(await screen.findByTestId('org-devices-list-v2-bulk-action-run-script'));
+      await waitFor(() =>
+        expect(optionReads().some(({ url }) => url.startsWith('/scripts?') && url.includes(`orgId=${RECORD_ORG}`))).toBe(true),
+      );
+    });
+
+    it('leaves out Deploy software while the switcher points at another organization', async () => {
+      serveQuery([summaryRow()]);
+      render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" />);
+      fireEvent.click(await screen.findByTestId(`org-devices-list-v2-table-select-${ROW_ID}`));
+      await screen.findByTestId('org-devices-list-v2-bulk-action-run-script');
+      fireEvent.click(screen.getByTestId('org-devices-list-v2-bulk-more'));
+      expect(screen.queryByTestId('org-devices-list-v2-bulk-action-deploy-software')).toBeNull();
+    });
+
+    it('keeps Deploy software while the switcher is on All organizations', async () => {
+      useOrgStore.setState({ currentOrgId: null, allOrgs: true } as never);
+      serveQuery([summaryRow()]);
+      render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" />);
+      fireEvent.click(await screen.findByTestId(`org-devices-list-v2-table-select-${ROW_ID}`));
+      await screen.findByTestId('org-devices-list-v2-bulk-action-run-script');
+      fireEvent.click(screen.getByTestId('org-devices-list-v2-bulk-more'));
+      expect(await screen.findByTestId('org-devices-list-v2-bulk-action-deploy-software')).toBeInTheDocument();
+    });
   });
 
   it('withholds "Add device" from a role that cannot mint an enrolment key', async () => {
