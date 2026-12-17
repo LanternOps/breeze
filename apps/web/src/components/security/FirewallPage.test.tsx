@@ -102,6 +102,28 @@ describe('FirewallPage on the shared device list', () => {
     await waitFor(() => expect(lastQuery(server).filter).toEqual({ operator: 'AND', conditions: [condition] }));
   });
 
+  // Enabled, Disabled and Unknown are one choice: lighting two would AND to no
+  // device (#14388).
+  it('Enabled, Disabled and Unknown replace each other', async () => {
+    const server = serve();
+    render(<FirewallPage />);
+    await table();
+    const chip = (name: string) => within(screen.getByTestId('quick-add-chips')).getByRole('button', { name });
+    const only = (condition: Record<string, unknown>) => ({ operator: 'AND', conditions: [condition] });
+    const UNKNOWN = { field: 'securityStatus.firewallEnabled', operator: 'isNull' };
+    fireEvent.click(chip('Enabled'));
+    await waitFor(() => expect(lastQuery(server).filter).toEqual(only({ field: 'securityStatus.firewallEnabled', operator: 'equals', value: true })));
+    fireEvent.click(chip('Unknown'));
+    await waitFor(() => expect(lastQuery(server).filter).toEqual(only(UNKNOWN)));
+    expect(chip('Enabled')).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(chip('Disabled'));
+    await waitFor(() => expect(lastQuery(server).filter).toEqual(only({ field: 'securityStatus.firewallEnabled', operator: 'equals', value: false })));
+    expect(chip('Unknown')).toHaveAttribute('aria-pressed', 'false');
+    // A chip on another field stays beside it.
+    fireEvent.click(chip('Windows'));
+    await waitFor(() => expect(lastQuery(server).filter?.conditions).toHaveLength(2));
+  });
+
   it('reads the tiles as counts over the list\'s own query, each the condition of its quick filter (#13852)', async () => {
     const server = serve();
     const { container } = render(<FirewallPage />);

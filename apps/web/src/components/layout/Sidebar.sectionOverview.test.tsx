@@ -32,7 +32,7 @@ vi.mock('../extensions/useExtensionNavigation', () => ({
 vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner' }) }));
 vi.mock('./BrandHeader', () => ({ default: () => null }));
 
-import Sidebar from './Sidebar';
+import Sidebar, { sectionOverviewPaths } from './Sidebar';
 
 beforeEach(() => {
   fetchWithAuthMock.mockReset();
@@ -61,6 +61,12 @@ async function renderAt(path: string) {
 }
 
 describe('Sidebar: a section overview entry is lit on its own page only (#14388)', () => {
+  // The rule is worked out from the entries' paths. A new entry under another
+  // entry's path makes that entry an overview: this list says so in review.
+  it('the overview entries are exactly these', () => {
+    expect([...sectionOverviewPaths].sort()).toEqual([['/monitoring', 'fleet-management'], ['/security', 'security']]);
+  });
+
   it.each([
     '/security/encryption',
     '/security/firewall',

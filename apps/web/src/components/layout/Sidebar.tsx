@@ -676,7 +676,7 @@ function groupByHeading(items: NavItem[]): Array<{ heading?: NavHeadingId; items
  * entry keeps matching its child paths (a device record lights Devices).
  */
 const hrefPath = (href: string): string => href.split('#')[0]!;
-const sectionOverviewPaths: ReadonlyMap<string, string> = new Map(
+export const sectionOverviewPaths: ReadonlyMap<string, string> = new Map(
   navSections.flatMap((section) => {
     const paths = section.items.map((item) => hrefPath(item.href));
     return section.items

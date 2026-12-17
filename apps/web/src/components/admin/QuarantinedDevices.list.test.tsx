@@ -49,7 +49,7 @@ const HELD = summary(1, {
   hostname: 'ROGUE-LAPTOP',
   agentId: 'agent-abc',
   status: 'quarantined',
-  projections: { quarantine: { at: '2026-09-01T10:30:00.000Z', reason: 'mtls_cert_expired' } },
+  projections: { quarantine: { at: '2026-09-01T10:30:00.000Z', reason: 'mtls_cert_expired', agentId: 'agent-abc' } },
 });
 const rowId = `agent:${uuid(1)}`;
 
