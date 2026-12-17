@@ -3,6 +3,8 @@ import { Readable } from 'node:stream';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { Hono, type Context, type Next } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AuthContext } from '../../middleware/auth';
+import { querySeedSeries } from '../../services/aiToolsBackupSeed';
 import { finishOutstandingRead, seedSeriesRoutes } from './seedSeries';
 
 const orgId = 'aaaa1111-1111-4111-8111-111111111111';
@@ -21,6 +23,8 @@ vi.mock('../../services/redis', () => ({ getRedis: () => ({}) }));
 vi.mock('../../jobs/backupEnqueue', () => ({ removeQueuedBackupDispatch: removeDispatch }));
 vi.mock('../../db', () => ({
   db: { select, update },
+  hasDbAccessContext: () => false,
+  withDbAccessContext: (_ctx: unknown, fn: () => Promise<unknown>) => fn(),
   withDbTransaction: (fn: () => Promise<unknown>) => fn(),
 }));
 vi.mock('../../services/commandQueue', () => ({ queueBackupStopCommand: stop }));
@@ -31,6 +35,7 @@ vi.mock('../../services/backupSnapshotStorage', () => ({
   backupSnapshotManifestKey: (s: string) => 'snapshots/' + s + '/manifest.json',
 }));
 vi.mock('../../middleware/auth', () => ({
+  dbAccessContextFromAuth: vi.fn(),
   requireScope: () => (_c: Context, next: Next) => next(),
   requirePermission: (resource: string, action: string) => (c: Context, next: Next) =>
     c.req.header('grant') === resource + ':' + action ? next() : c.json({}, 403),
@@ -66,10 +71,13 @@ beforeEach(() => {
 
 describe('seed series', () => {
   it('lists only the requested device and omits storage internals', async () => {
-    select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(chain([series]));
+    const list = chain([series]);
+    select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(list);
     const res = await get('/seed-series?deviceId=' + deviceId);
     expect(res.status).toBe(200);
     const body = await res.json() as { data: object[] };
+    const query = new PgDialect().sqlToQuery(list.where.mock.calls[0]![0]);
+    expect(query.sql).toContain('"backup_seed_series"."device_id" = $' + (query.params.indexOf(deviceId) + 1));
     expect(body.data).toMatchObject([{ id, deviceId, phase: 'seeding', outstandingFiles: 1 }]);
     expect(body.data[0]).not.toHaveProperty('storageIdentity');
     expect(body.data[0]).not.toHaveProperty('layoutFingerprint');
@@ -250,6 +258,25 @@ describe('seed series', () => {
     manifest(Buffer.from('{"id":"snap","files":[],"coverage":{"outstanding":[]}}'), undefined, count);
     const res = await get(url + '/outstanding');
     expect(await res.json()).toEqual({ data: [], truncated: true });
+  });
+
+  it('shares the two checkpoint reads between the route and tool', async () => {
+    const counts = new Map<string, number>();
+    rateLimiter.mockImplementation(async (_redis, key, max) => {
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      return { allowed: count <= max, resetAt: new Date(Date.now() + 30000) };
+    });
+    const auth = { scope: 'organization', orgId, accessibleOrgIds: [orgId], user: { id: 'operator' } } as AuthContext;
+    const bytes = Buffer.from('{"id":"snap","files":[]}');
+    manifest(bytes);
+    expect((await get(url + '/outstanding')).status).toBe(200);
+    manifest(bytes);
+    const result = await querySeedSeries({ action: 'list_seed_outstanding', seriesId: id }, auth, 10);
+    expect(JSON.parse(result).data).toEqual([]);
+    manifest(bytes);
+    expect((await get(url + '/outstanding')).status).toBe(429);
+    expect(open).toHaveBeenCalledTimes(2);
   });
 
   it('limits bucket reads per org and user outside the request transaction', async () => {

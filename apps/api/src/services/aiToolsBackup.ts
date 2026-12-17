@@ -227,7 +227,7 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
     selfManagedDbContext: ['list_seed_outstanding'],
     definition: {
       name: 'query_backups',
-      description: 'Query backups. Actions: list_configs, list_jobs, list_policies, list_seed_series, list_seed_outstanding. List open first backups and stalls by device or organization, then use seriesId for omitted files and reasons. Truncated results are incomplete.',
+      description: 'Query backups: list_configs, list_jobs, list_policies. list_seed_series: first backups and stalls; empty means no first backup in progress, check list_jobs or get_backup_status. list_seed_outstanding: files left out, by seriesId, or no checkpoint yet. truncated: partial list. pathsClipped: cut paths',
       input_schema: {
         type: 'object' as const,
         properties: {

@@ -22,7 +22,7 @@ function page(rows: unknown[], limit: number, truncated = false) {
     if (remaining < 0 || data.length === limit) break;
     data.push(row);
   }
-  return JSON.stringify({ data, truncated: truncated || data.length < rows.length });
+  return { data, truncated: truncated || data.length < rows.length };
 }
 
 export async function querySeedSeries(input: Record<string, unknown>, auth: AuthContext, limit: number) {
@@ -35,7 +35,11 @@ export async function querySeedSeries(input: Record<string, unknown>, auth: Auth
   if (input.action === 'list_seed_series') {
     const rows = await listOpenSeedSeries(scope, input.deviceId as string | undefined, limit + 1);
     if (!rows) return JSON.stringify({ error: 'Device not found or access denied' });
-    return page(rows.map(row => ({ ...row, holdReason: clip(row.holdReason) })), limit);
+    if (!rows.length) return JSON.stringify({
+      data: [], truncated: false,
+      message: 'No first backup in progress. Use list_jobs or get_backup_status to check whether the device has backups.',
+    });
+    return JSON.stringify(page(rows.map(row => ({ ...row, holdReason: clip(row.holdReason) })), limit));
   }
 
   const seriesId = input.seriesId;
@@ -44,14 +48,17 @@ export async function querySeedSeries(input: Record<string, unknown>, auth: Auth
   const read = await inToolDbPhase(auth, async () => {
     const series = await findSeedSeries(scope, seriesId);
     if (!series || (input.deviceId && input.deviceId !== series.deviceId)) return { error: 'Series not found' };
+    if (series.epoch === 0) return { data: [], truncated: false, message: 'No checkpoint yet.' };
     return prepareOutstanding(series, auth.user.id);
   });
   if (typeof read !== 'function') return JSON.stringify(read);
   try {
     const { data, truncated } = await read();
-    return page(data.map(({ path, reason }) => ({ path: clip(path, MAX_PATH_CHARS), reason })), limit,
-      truncated || data.some(file => file.path.length > MAX_PATH_CHARS));
+    const result = page(data.map(({ path, reason }) => ({ path: clip(path, MAX_PATH_CHARS), reason })), limit, truncated);
+    const pathsClipped = data.slice(0, result.data.length).some(file => file.path.length > MAX_PATH_CHARS);
+    return JSON.stringify({ ...result, pathsClipped: pathsClipped || undefined });
   } catch (err) {
-    return JSON.stringify({ error: checkpointReadError(err).error });
+    const { error, retryAfter } = checkpointReadError(err);
+    return JSON.stringify({ error, retryAfter });
   }
 }
