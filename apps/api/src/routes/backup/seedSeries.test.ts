@@ -232,6 +232,18 @@ describe('seed series', () => {
     expect(await (await get(url + '/outstanding')).json()).toEqual({ data: outstanding, truncated: false, pendingRoots: [], pendingRootsTruncated: false });
   });
 
+  it.each(['before', 'after'])('caps the total size of pending folders and says so, with the agent flag %s the list', async where => {
+    const roots = [...Array.from({ length: 20 }, (_, i) => String(i).padEnd(32768, 'x')), 'short'];
+    const flag = { pendingRootsTruncated: false };
+    manifest(Buffer.from(JSON.stringify({
+      id: 'snap', files: [],
+      coverage: where === 'before' ? { ...flag, pendingRoots: roots } : { pendingRoots: roots, ...flag },
+    })));
+    const body = await (await get(url + '/outstanding')).json();
+    expect(body.pendingRoots).toEqual(roots.slice(0, 16));
+    expect(body.pendingRootsTruncated).toBe(true);
+  });
+
   it.each([true, false])('streams pending folders with the agent truncation flag %s', async pendingRootsTruncated => {
     const pendingRoots = ['/<b>✔</b>', 'x'.repeat(32768), ...Array(1998).fill('/folder')];
     const outstanding = [{ path: 'a', reason: 'unreadable' }];

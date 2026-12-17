@@ -117,6 +117,8 @@ export async function prepareOutstanding(series: Series, userId: string, { inclu
 
 const MAX_PATH_LENGTH = 32768;
 const MAX_PENDING_ROOTS = 2000; // agent/internal/backup/seed_checkpoint.go coverageSampleLimit
+// The manifest is device-written: the two limits above still allow 65 million characters.
+const MAX_PENDING_ROOT_CHARS = 512 * 1024;
 const entry = z.object({
   path: z.string().min(1).max(MAX_PATH_LENGTH),
   reason: z.enum(['too_large_for_session', 'unreadable', 'set_aside_after_crashes']),
@@ -138,6 +140,7 @@ async function outstanding(
   const data: z.infer<typeof entry>[] = [];
   const pendingRoots: string[] = [];
   let pendingRootsTruncated = false;
+  let rootCount = 0, rootChars = 0, rootsOverBudget = false;
   let pendingField: 'pendingRoots' | 'pendingRootsTruncated' | undefined;
   let readingRoots = false;
   let depth = 0, key = '', value = '', readingKey = false, coverage = false, files = false;
@@ -171,8 +174,13 @@ async function outstanding(
             if (value.length > MAX_PATH_LENGTH) throw Error('Invalid pending folder');
             break;
           case 'endString':
-            if (!value || pendingRoots.length >= MAX_PENDING_ROOTS) throw Error('Invalid pending folder');
-            pendingRoots.push(value);
+            if (!value || ++rootCount > MAX_PENDING_ROOTS) throw Error('Invalid pending folder');
+            // Kept apart from the agent's own flag, which may follow the list.
+            rootsOverBudget ||= rootChars + value.length > MAX_PENDING_ROOT_CHARS;
+            if (!rootsOverBudget) {
+              pendingRoots.push(value);
+              rootChars += value.length;
+            }
             break;
           case 'endArray':
             readingRoots = false;
@@ -249,5 +257,5 @@ async function outstanding(
   if (!hasFilesArray || Number(scanned.fields?.formatVersion) === 4) throw new UnsupportedManifest();
   if (scanned.id !== id || hash.digest('hex') !== digest) throw Error('Manifest mismatch');
   // Only a positive count from promotion can corroborate a complete list.
-  return { data, truncated: truncated || !count || count !== data.length, pendingRoots, pendingRootsTruncated };
+  return { data, truncated: truncated || !count || count !== data.length, pendingRoots, pendingRootsTruncated: pendingRootsTruncated || rootsOverBudget };
 }
