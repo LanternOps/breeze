@@ -167,6 +167,6 @@ const seedCodes = new Set([
 
 export function translateSeedLog(log: string | null | undefined, t: TFunction<'backup'>): string | null {
   return log?.replace(/^[a-z_]+$/gm, code =>
-    seedCodes.has(code) ? t(/* i18n-dynamic */ `seedJobs.${code}`) : code
+    seedCodes.has(code) ? t(/* i18n-dynamic */ `backup:seedJobs.${code}`) : code
   ) ?? null;
 }
