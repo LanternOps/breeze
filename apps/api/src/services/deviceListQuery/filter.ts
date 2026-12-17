@@ -10,7 +10,7 @@
  */
 import { sql, type SQL } from 'drizzle-orm';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
-import { buildConditionSQL, buildGroupSQL, FilterValueError, getFieldDefinition, validateFilter } from '../filterEngine';
+import { buildConditionSQL, buildGroupSQL, FilterValueError, getFieldDefinition, TAGS_CONTAINS_VALUE_MESSAGE, tagsContainsText, validateFilter } from '../filterEngine';
 import { getCustomFieldKey } from '../filterFieldCatalog';
 import { invalidListQuery } from './errors';
 import type { ProjectionLeafCompiler } from './projections/compile';
@@ -92,6 +92,8 @@ const NOT_ONE_VALUE_OPERATORS = new Set([...LIST_OPERATORS, ...NO_VALUE_OPERATOR
  * consumer of the list's filter (the list, targets, export and counts) checks
  * and compiles this tree, never the request's.
  *
+ * A list holding a list, an object or nothing is left as sent.
+ *
  * `groupId` keeps its list: the compiler reads one id or several for
  * `equals` and `notEquals` alike. `software.version` takes `{ name, version }`.
  */
@@ -103,6 +105,9 @@ export function withScalarOperands<T extends FilterConditionGroup>(filter: T): T
       if (isGroup(node)) return withScalarOperands(node);
       const { field, operator, value } = node as { field: string; operator: string; value?: unknown };
       if (!Array.isArray(value) || value.length !== 1) return node;
+      // Only a list holding one value reads as that value: `[['pos']]` stays
+      // as sent, never `['pos']`, so the operand check sees what was sent.
+      if (!isSingle(value[0])) return node;
       if (field === 'groupId' || field === 'software.version' || NOT_ONE_VALUE_OPERATORS.has(operator)) return node;
       return { ...node, value: value[0] };
     }),
@@ -131,6 +136,8 @@ const isSingle = (value: unknown): boolean =>
  * - `withinLast`, `notWithinLast`: `{ amount, unit }`, amount a positive number.
  * - `matches`: a string.
  * - every other operator: one value (not a list, an object or nothing).
+ * - `tags contains`: one text, a string or a list of one string
+ *   (`tagsContainsText`, which its compiler also reads).
  * - `software.version` takes `{ name, version }` (`validateFilter` checks it);
  *   the yes/no fields above take no value, or one.
  *
@@ -149,6 +156,10 @@ export function operandShapeError(condition: FilterCondition): string | null {
   const { field, operator, value } = condition as { field: string; operator: string; value?: unknown };
   // groupId: one id or several, for every operator (checked as device group ids above).
   if (NO_VALUE_OPERATORS.has(operator) || field === 'software.version' || field === 'groupId') return null;
+  // One text, read by the same helper the compiler uses (#14329).
+  if (field === 'tags' && operator === 'contains') {
+    return tagsContainsText(value) === null ? TAGS_CONTAINS_VALUE_MESSAGE : null;
+  }
   if (POLARITY_FIELDS.has(field)) {
     return value === undefined || isSingle(value) || Array.isArray(value) ? null : `${field} takes true or false, or no value`;
   }

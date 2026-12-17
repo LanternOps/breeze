@@ -11,8 +11,15 @@ import { getTestDb } from './setup';
 import { describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { withSystemDbAccessContext } from '../../db';
-import { deviceGroupMemberships, deviceGroups } from '../../db/schema';
+import { deviceGroupMemberships, deviceGroups, devices } from '../../db/schema';
 import { evaluateGroupMembership, resolveEffectiveGroupMembers } from '../../services/groupMembership';
+import { Hono } from 'hono';
+import { groupRoutes } from '../../routes/groups';
+import { filterRoutes } from '../../routes/filters';
+import { deviceRoutes } from '../../routes/devices';
+import { groupByName, mfaToken, seedDevice, unique } from './deviceGroupSaveFixtures';
+import { setupTestEnvironment } from './db-utils';
+import { TAGS_CONTAINS_ACCEPTED, TAGS_CONTAINS_REFUSED } from '../fixtures/tagsContainsValues.fixture';
 import {
   insertDevices,
   insertManualAssets,
@@ -188,5 +195,49 @@ describe('tags contains (#14329)', () => {
     // Several items: the group cannot be evaluated (an error, never a silent empty set).
     await expect(withSystemDbAccessContext(() => resolveEffectiveGroupMembers({ ...g!, filterConditions: tagsContains(['a', 'b']) }, x.f.p1.orgA)))
       .rejects.toMatchObject({ name: 'GroupEvaluationError', reason: 'engine_error' });
+  });
+
+  // The value is one text: a string, or a list of exactly one string. Every
+  // route that takes a filter refuses any other value with a 400, so none is
+  // stored or compiled (one table, shared with filterEngine.tagsContains.test.ts).
+  runDb('group save, filter preview, device list and counts: each refused value is a 400; each accepted value is served', async () => {
+    const env = await setupTestEnvironment();
+    await getTestDb().update(devices).set({ tags: ['Front-POS'] })
+      .where(eq(devices.id, await seedDevice(env.organization.id, env.site.id, `pos-${unique('t').slice(-8)}`)));
+    const app = new Hono();
+    app.route('/groups', groupRoutes);
+    app.route('/filters', filterRoutes);
+    app.route('/devices', deviceRoutes);
+    const token = await mfaToken(env);
+    const post = (path: string, body: unknown) => app.request(path, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const routes: Array<{ name: string; send: (value: unknown, name: string) => Promise<Response> }> = [
+      { name: 'POST /groups', send: (value, name) => post('/groups', { name, type: 'dynamic', filterConditions: tagsContains(value) }) },
+      { name: 'POST /filters/preview', send: (value) => post('/filters/preview', { conditions: tagsContains(value) }) },
+      ...(['agent', 'network', 'manual', 'all'] as const).map((cls) => ({
+        name: `POST /devices/query (${cls})`, send: (value: unknown) => post('/devices/query', listQuery({ class: cls, filter: tagsContains(value) })),
+      })),
+      { name: 'POST /devices/query/counts', send: (value) => post('/devices/query/counts', {
+        query: listQuery({ class: 'all', pageSize: 25 }), counts: [{ key: 'c', filter: tagsContains(value) }],
+      }) },
+    ];
+
+    for (const { label, value } of TAGS_CONTAINS_REFUSED) {
+      for (const route of routes) {
+        const name = unique(`refused ${label}`);
+        const res = await route.send(value, name);
+        expect(res.status, `${route.name}: ${label}`).toBe(400);
+        if (route.name === 'POST /groups') expect(await groupByName(env.organization.id, name), label).toEqual([]);
+      }
+    }
+    for (const { label, value } of TAGS_CONTAINS_ACCEPTED) {
+      for (const route of routes) {
+        const res = await route.send(value, unique(`accepted ${label}`));
+        expect([200, 201], `${route.name}: ${label}: ${res.status}`).toContain(res.status);
+      }
+    }
   });
 });

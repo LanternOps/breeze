@@ -1,7 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 vi.mock('../db', () => ({ db: {} }));
-import { buildConditionSQL, FilterValueError, isExecutionRefusedFilterField, validateFilter } from './filterEngine';
+import { buildConditionSQL, buildGroupSQL, FilterValueError, isExecutionRefusedFilterField, validateFilter, type FilterConditionGroup } from './filterEngine';
+import { buildGroupSQLForClass } from './deviceListQuery/classes';
+import { operandShapeError, validateDeviceListFilter, withScalarOperands } from './deviceListQuery/filter';
+import { DeviceListQueryError } from './deviceListQuery/errors';
+import { parseGroupFilterShape } from './deviceGroupFilterShape';
+import { TAGS_CONTAINS_ACCEPTED, TAGS_CONTAINS_REFUSED } from '../__tests__/fixtures/tagsContainsValues.fixture';
 
 // #14329: `contains` on the tags text array matches a device when at least one
 // of its tags contains the text, ignoring case, with LIKE wildcards escaped.
@@ -33,17 +38,6 @@ describe('tags contains (#14329)', () => {
     expect(q.params).toEqual(['%%']);
   });
 
-  it('stringifies a non-string scalar as the scalar contains does', () => {
-    expect(render(42).params).toEqual(['%42%']);
-  });
-
-  it.each([[[]], [['a', 'b']]])('refuses an array of other than one item (%j)', (value) => {
-    expect(() => render(value)).toThrow(FilterValueError);
-    // Reported up front too, so preview and group writes answer 400 rather than store it.
-    expect(validateFilter({ field: 'tags', operator: 'contains', value } as never))
-      .toEqual({ valid: false, errors: [expect.stringContaining('tags contains takes one text value')] });
-  });
-
   it('validates text and a one-item array', () => {
     for (const value of ['pos', '', ['pos']]) {
       expect(validateFilter({ field: 'tags', operator: 'contains', value } as never).valid, JSON.stringify(value)).toBe(true);
@@ -56,5 +50,77 @@ describe('tags contains (#14329)', () => {
     expect(dialect.sqlToQuery(buildConditionSQL({ field: 'tags', operator: 'hasAny', value: ['a'] })).sql)
       .toBe('"devices"."tags" && ARRAY[$1::text]::text[]');
     expect(isExecutionRefusedFilterField('tags')).toBe(true);
+  });
+});
+
+/**
+ * The value of `tags contains` is one text: a string, or a list of exactly one
+ * string. Validation (the group save path, the filter preview, the device list
+ * and its counts) and compilation (the shared engine and the device list's
+ * asset classes) read it through one helper, so they agree on every value of
+ * one table.
+ */
+describe('tags contains: validation and compilation agree on the value (#14329)', () => {
+  const group = (value: unknown) =>
+    ({ operator: 'AND', conditions: [{ field: 'tags', operator: 'contains', value }] }) as unknown as FilterConditionGroup;
+  const leaf = (value: unknown) => group(value).conditions[0] as never;
+
+  /** Every validation path that reports the value. */
+  function validationErrors(value: unknown): Record<string, unknown> {
+    const shape = parseGroupFilterShape(group(value));
+    const listFilter = withScalarOperands(group(value));
+    let list: unknown = null;
+    try {
+      validateDeviceListFilter(listFilter);
+    } catch (err) {
+      list = err instanceof DeviceListQueryError ? 'refused' : err;
+    }
+    return {
+      // Group save path and filter preview: the rule's shape, then validateFilter.
+      groupShape: shape.ok ? null : 'refused',
+      validateFilter: validateFilter(group(value)).valid ? null : 'refused',
+      // Device list and counts: the filter as the list reads it.
+      operandShape: operandShapeError(listFilter.conditions[0] as never) ? 'refused' : null,
+      deviceList: list,
+    };
+  }
+
+  /** Every compiler of the condition. */
+  const compilers: Record<string, (value: unknown) => unknown> = {
+    buildConditionSQL: (value) => buildConditionSQL(leaf(value)),
+    buildGroupSQL: (value) => buildGroupSQL(group(value)),
+    networkClass: (value) => buildGroupSQLForClass(group(value), 'network'),
+    manualClass: (value) => buildGroupSQLForClass(group(value), 'manual'),
+  };
+
+  it.each(TAGS_CONTAINS_ACCEPTED)('accepts $label everywhere and compiles it as that text', ({ value, text }) => {
+    const errors = validationErrors(value);
+    expect(errors.validateFilter).toBeNull();
+    expect(errors.operandShape).toBeNull();
+    expect(errors.deviceList).toBeNull();
+    const pattern = `%${text}%`;
+    for (const [name, compile] of Object.entries(compilers)) {
+      expect(dialect.sqlToQuery(compile(value) as never).params, name).toEqual([pattern]);
+    }
+  });
+
+  it.each(TAGS_CONTAINS_REFUSED)('refuses $label in every validation path and never compiles it', ({ value }) => {
+    const errors = validationErrors(value);
+    // The rule schema may already refuse the shape; validateFilter must refuse it either way.
+    expect(errors.validateFilter, 'validateFilter').toBe('refused');
+    expect(errors.operandShape, 'operandShapeError').toBe('refused');
+    expect(errors.deviceList, 'validateDeviceListFilter').toBe('refused');
+    if (!errors.groupShape) {
+      expect(validateFilter(group(value)).errors).toEqual([expect.stringContaining('tags contains takes one text value')]);
+    }
+    for (const [name, compile] of Object.entries(compilers)) {
+      expect(() => compile(value), name).toThrow(FilterValueError);
+    }
+  });
+
+  it('a one-item list holding a list is not unwrapped into a list by the device list', () => {
+    expect(withScalarOperands(group([['pos']])).conditions[0]).toMatchObject({ value: [['pos']] });
+    expect(withScalarOperands(group([[]])).conditions[0]).toMatchObject({ value: [[]] });
+    expect(withScalarOperands(group(['pos'])).conditions[0]).toMatchObject({ value: 'pos' });
   });
 });

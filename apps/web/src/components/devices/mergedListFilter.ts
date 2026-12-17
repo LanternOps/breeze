@@ -275,13 +275,20 @@ function compareScalar(operator: FilterOperator, actual: Scalar | string[], expe
 // #14329: `tags contains` as the server compiles it (filterEngine
 // `tagsContainsSQL`): any tag contains the text, ignoring case; the text is
 // literal (no wildcards); empty text matches any row with at least one tag; a
-// NULL element never matches. A one-item list reads as its value; several
-// values match nothing (the server refuses them). Only `tags`: other array
-// `contains` stays a whole-item match.
+// NULL element never matches. The value is one text, read as the server's
+// `tagsContainsText` reads it: a string, or a list of exactly one string. Any
+// other value (a nested list, null, an object, a number, a boolean, an empty
+// list, several items) matches nothing, as the server refuses it. Only `tags`:
+// other array `contains` stays a whole-item match.
+function tagsContainsText(value: unknown): string | null {
+  const item = Array.isArray(value) && value.length === 1 ? value[0] : value;
+  return typeof item === 'string' ? item : null;
+}
+
 function tagsContain(tags: Scalar | string[], expected: unknown): boolean {
   if (!Array.isArray(tags)) return false;
-  if (Array.isArray(expected) && expected.length !== 1) return false;
-  const text = String(Array.isArray(expected) ? expected[0] : expected).toLowerCase();
+  const text = tagsContainsText(expected)?.toLowerCase();
+  if (text === undefined) return false;
   return tags.some((tag) => tag != null && String(tag).toLowerCase().includes(text));
 }
 

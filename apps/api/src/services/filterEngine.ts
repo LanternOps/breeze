@@ -560,19 +560,35 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
   throw new Error(`Unsupported table: ${fieldInfo.table}`);
 }
 
+/** Why a `tags contains` value is refused (#14329). */
+export const TAGS_CONTAINS_VALUE_MESSAGE = 'tags contains takes one text value';
+
+/**
+ * The text a `tags contains` value reads as (#14329), or null when it is not
+ * one text. One text is a string, or a list of exactly one string; the empty
+ * string is a text (it matches every row with at least one tag). Anything else
+ * (a nested list, null, an object, a number, a boolean, an empty list, several
+ * items) is null. Validation (`validateFilter`, the device list's
+ * `operandShapeError`) and compilation (`tagsContainsSQL`) all read the value
+ * here, so they cannot disagree.
+ */
+export function tagsContainsText(value: unknown): string | null {
+  const item = Array.isArray(value) && value.length === 1 ? value[0] : value;
+  return typeof item === 'string' ? item : null;
+}
+
 /**
  * `tags contains` (#14329) on any text-array tags expression: true when at
  * least one tag contains the text, ignoring case, with the same pattern
  * (wildcards escaped) as the scalar `contains`. NULL or empty tags unnest to
- * no rows, so they never match. A one-item array reads as its value; any other
- * array is refused rather than guessed at. Exported for the device list's
- * network and manual asset classes (services/deviceListQuery/classes.ts).
+ * no rows, so they never match. A value that is not one text
+ * ({@link tagsContainsText}) is refused, never compiled. Exported for the
+ * device list's network and manual asset classes
+ * (services/deviceListQuery/classes.ts).
  */
 export function tagsContainsSQL(tags: SQL<unknown>, value: FilterValue): SQL<unknown> {
-  if (Array.isArray(value) && value.length !== 1) {
-    throw new FilterValueError('tags contains takes one text value');
-  }
-  const text = String(Array.isArray(value) ? value[0] : value);
+  const text = tagsContainsText(value);
+  if (text === null) throw new FilterValueError(TAGS_CONTAINS_VALUE_MESSAGE);
   return sql`EXISTS (SELECT 1 FROM unnest(${tags}) AS tag(value) WHERE tag.value ILIKE ${'%' + escapeLikePattern(text) + '%'})`;
 }
 
@@ -1279,9 +1295,8 @@ export function validateFilter(filter: FilterConditionGroup | FilterCondition): 
   return validateFilterDefinition(filter, (condition) => {
     // Same check buildConditionSQL enforces, reported here so the preview and
     // group write routes answer 400 instead of failing at evaluation (#8773 sweep).
-    if (condition.field === 'tags' && condition.operator === 'contains'
-      && Array.isArray(condition.value) && condition.value.length !== 1) {
-      return 'tags contains takes one text value';
+    if (condition.field === 'tags' && condition.operator === 'contains' && tagsContainsText(condition.value) === null) {
+      return TAGS_CONTAINS_VALUE_MESSAGE;
     }
     const enumValues = pgEnumValuesForField(condition.field);
     return (enumValues && unknownEnumValueMessage(condition.field, enumValues, condition.operator, condition.value)) || null;

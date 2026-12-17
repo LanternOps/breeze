@@ -76,3 +76,40 @@ describe('tags contains on network and manual rows matches the server (#14329)',
     }
   });
 });
+
+// The value is one text: a string, or a list of exactly one string. Anything
+// else matches nothing, as the server refuses it. Same table as
+// apps/api/src/__tests__/fixtures/tagsContainsValues.fixture.ts.
+describe('tags contains on network and manual rows reads one text, as the server does (#14329)', () => {
+  const tagged = rows.filter((d) => (d.tags ?? []).length > 0).map((d) => d.id);
+
+  it.each([
+    ['a string', 'Pos', ['netFront', 'netPromo', 'netDecoy', 'manFront', 'manPromo']],
+    ['a list of one string', ['Pos'], ['netFront', 'netPromo', 'netDecoy', 'manFront', 'manPromo']],
+    ['the empty string', '', tagged],
+    ['a list of the empty string', [''], tagged],
+  ])('accepts %s', (_label, value, expected) => {
+    expect(matching(value)).toEqual(expected);
+  });
+
+  it.each([
+    ['a list holding an empty list', [[]]],
+    ['a list holding a list of one string', [['pos']]],
+    ['a list holding a list of two strings', [['pos', 'lab']]],
+    ['a list holding null', [null]],
+    ['a list holding an object', [{ a: 1 }]],
+    ['a list holding a number', [7]],
+    ['a list holding a boolean', [true]],
+    ['null', null],
+    ['an object', { a: 1 }],
+    ['a number', 7],
+    ['a boolean', true],
+    ['an empty list', []],
+    ['a list of two strings', ['pos', 'lab']],
+  ])('matches nothing for %s', (_label, value) => {
+    expect(matching(value)).toEqual([]);
+    // A row with a tag for each text such a value would stringify to.
+    const trap = net('trap', ['null', '7', 'true', '[object Object]', 'pos,lab', 'pos']);
+    expect(evaluateNetworkAssetFilter(tagsContains(value), trap).matches).toBe(false);
+  });
+});
