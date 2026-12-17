@@ -2,6 +2,9 @@ package security
 
 import (
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -241,4 +244,53 @@ func TestApplyBitdefenderSource(t *testing.T) {
 			t.Fatalf("status=%+v tally=%+v", status, tally)
 		}
 	})
+}
+
+func TestLinuxRootProcessFromBinary(t *testing.T) {
+	const binary = "/opt/bitdefender-security-tools/bin/bdsecd"
+
+	mkproc := func(t *testing.T, root, pid, exe string, uid int) {
+		t.Helper()
+		dir := filepath.Join(root, pid)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(exe, filepath.Join(dir, "exe")); err != nil {
+			t.Fatal(err)
+		}
+		status := fmt.Sprintf("Name:\tbdsecd\nUid:\t%d\t%d\t%d\t%d\n", uid, uid, uid, uid)
+		if err := os.WriteFile(filepath.Join(dir, "status"), []byte(status), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cases := []struct {
+		name string
+		exe  string
+		uid  int
+		want bool
+	}{
+		{"vendor binary as root", binary, 0, true},
+		{"vendor binary replaced on disk (upgrade)", binary + " (deleted)", 0, true},
+		// Strix (#14409): a local user's look-alike must not read as protection.
+		{"look-alike named bdsecd as a user", "/home/mallory/bdsecd", 1000, false},
+		{"look-alike named bdsecd as root elsewhere", "/tmp/bdsecd", 0, false},
+		{"vendor binary as a non-root user", binary, 1000, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			mkproc(t, root, "4242", tc.exe, tc.uid)
+			if err := os.MkdirAll(filepath.Join(root, "self"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if got := linuxRootProcessFromBinary(root, binary); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+
+	if linuxRootProcessFromBinary(filepath.Join(t.TempDir(), "missing"), binary) {
+		t.Fatal("missing procRoot must read as not running")
+	}
 }

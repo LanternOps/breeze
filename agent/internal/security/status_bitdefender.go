@@ -2,8 +2,11 @@ package security
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -30,7 +33,8 @@ import (
 //   - /opt/bitdefender-security-tools/bin/bduitool — the local CLI;
 //     `bduitool get ps` prints "Product version: …" and
 //     "Antimalware status: On|Off" in plain text.
-//   - bdsecd — the security daemon, run by the bdsec.service unit.
+//   - bdsecd — the security daemon, run by the bdsec.service unit. Only a
+//     root-owned process running the vendor binary counts as running.
 //
 // Real-time protection comes from the product's own report where it exists
 // (bduitool on Linux). Otherwise it is the protection daemon running, as for
@@ -50,7 +54,10 @@ const (
 )
 
 // bitdefenderProbes injects the host probes so detection is unit-testable on
-// any OS. processRunning must only match root-owned processes on macOS.
+// any OS. processRunning must only match the vendor's own root-owned process:
+// on macOS a root-owned process with that name, on Linux a root-owned process
+// whose executable is the vendor binary (an unprivileged user can start a
+// look-alike named bdsecd, but cannot make it root or place it in /opt).
 type bitdefenderProbes struct {
 	fileExists     func(path string) bool
 	processRunning func(name string) bool
@@ -71,7 +78,9 @@ func defaultBitdefenderProbes() bitdefenderProbes {
 	if runtime.GOOS == "darwin" {
 		probes.processRunning = macRootProcessRunning
 	} else {
-		probes.processRunning = func(name string) bool { return linuxProcessRunning("/proc", name) }
+		probes.processRunning = func(string) bool {
+			return linuxRootProcessFromBinary("/proc", linuxBitdefenderDaemon)
+		}
 	}
 	return probes
 }
@@ -186,7 +195,7 @@ var bduitoolVersionPattern = regexp.MustCompile(`\d+(?:\.\d+)+`)
 // Keys are matched case-insensitively and values are trimmed.
 func parseBduitoolProductStatus(output string) bduitoolStatus {
 	var status bduitoolStatus
-	for _, line := range strings.Split(output, "\n") {
+	for line := range strings.SplitSeq(output, "\n") {
 		key, value, ok := strings.Cut(line, ":")
 		if !ok {
 			continue
@@ -245,4 +254,55 @@ func applyBitdefenderSource(status *SecurityStatus, tally *avTally, probe func()
 	if product.RealTimeProtection {
 		tally.realTime = true
 	}
+}
+
+// linuxRootProcessFromBinary reports whether a process owned by root runs
+// exactly binary, by scanning procRoot (normally /proc). /proc/<pid>/exe is
+// set by the kernel and cannot be forged by the process; a binary replaced
+// on disk reads as "<path> (deleted)" and still counts, since the daemon is
+// then mid-upgrade. Unreadable entries (other users' processes under
+// hidepid, races with exiting processes) are skipped.
+func linuxRootProcessFromBinary(procRoot, binary string) bool {
+	entries, err := os.ReadDir(procRoot)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if _, err := strconv.Atoi(entry.Name()); err != nil {
+			continue
+		}
+		dir := filepath.Join(procRoot, entry.Name())
+		exe, err := os.Readlink(filepath.Join(dir, "exe"))
+		if err != nil {
+			continue
+		}
+		if strings.TrimSuffix(exe, " (deleted)") != binary {
+			continue
+		}
+		if uid, ok := procOwnerUID(dir); ok && uid == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// procOwnerUID reads the real UID from /proc/<pid>/status ("Uid:\treal\t…").
+func procOwnerUID(procDir string) (int, bool) {
+	data, err := os.ReadFile(filepath.Join(procDir, "status"))
+	if err != nil {
+		return 0, false
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		rest, ok := strings.CutPrefix(line, "Uid:")
+		if !ok {
+			continue
+		}
+		fields := strings.Fields(rest)
+		if len(fields) == 0 {
+			return 0, false
+		}
+		uid, err := strconv.Atoi(fields[0])
+		return uid, err == nil
+	}
+	return 0, false
 }
