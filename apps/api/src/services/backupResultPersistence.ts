@@ -1396,7 +1396,13 @@ async function applyBackupCommandResult(params: {
         typeof currentJob.errorLog === 'string' &&
         currentJob.errorLog.includes(STALE_BACKUP_REAP_MARKER);
 
+      const isSeedJob = !!currentJob?.seedSliceKind || !!currentJob?.seedSeriesId || currentJob?.seedOrdinal != null;
       if (isReapedTerminal) {
+        // Without a snapshot there is nothing to publish. Preserve the stall
+        // diagnosis and completion time even if the publish lease has expired.
+        if (isSeedJob && providerSnapshotId === null) {
+          return {duplicate: true as const, snapshotDbId: null};
+        }
         const fence = await checkLateResultBaseFence(currentJob);
         if (!fence.ok) {
           const detail =
@@ -1416,7 +1422,7 @@ async function applyBackupCommandResult(params: {
         }
       }
 
-      if (currentJob?.seedSliceKind || currentJob?.seedSeriesId || currentJob?.seedOrdinal != null) {
+      if (isSeedJob) {
         if (!isReapedTerminal && !(IN_FLIGHT_BACKUP_JOB_STATUSES as readonly string[]).includes(currentJob.status)) {
           const [committed] = providerSnapshotId ? await tx.select({id: backupSnapshots.id})
             .from(backupSnapshots).where(and(eq(backupSnapshots.jobId, jobId),
@@ -1424,21 +1430,29 @@ async function applyBackupCommandResult(params: {
           return {duplicate: true as const, snapshotDbId: committed?.id ?? null};
         }
         const seedResult = pickSeedResult(result);
-        const refusal = checkSeedResult(currentJob, seedResult) ??
+        const hasSnapshot = providerSnapshotId !== null;
+        const invalid = checkSeedResult(currentJob, seedResult, hasSnapshot);
+        const withoutCoverage = !seedResult.seedCoverageKind && !seedResult.seedDeclinedReason;
+        const empty = !invalid && withoutCoverage && !hasSnapshot;
+        const refusal = invalid ??
+          (withoutCoverage && result.snapshot?.baseSnapshotId ? 'seed_result_mismatch' : null) ??
           (!providerSnapshotId || snapshotOwnershipConflict ? 'seed_result_missing' : null);
         if (refusal) {
+          // Like a deferral, an empty job is not a restore point. Only the
+          // server can add emptySlice after checking the locked dispatch stamp.
           await tx.update(backupJobs).set({
-            status: 'failed', errorLog: refusal, errorCount: 1, completedAt: now, updatedAt: now, seedResult,
+            status: 'failed', errorLog: empty ? 'seed_empty_slice' : refusal, errorCount: 1, completedAt: now, updatedAt: now,
+            seedResult: empty ? {...seedResult, emptySlice: true} : seedResult,
           }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), statusGuard));
           return { rejected: true as const };
         }
         updateData.seedResult = seedResult;
-        if (!seedResult.seedDeclinedReason) {
+        if (seedResult.seedCoverageKind) {
           // Releasing this savepoint retains the job row lock in the outer
           // request/worker transaction. Defer the UPDATE to the snapshot CTE.
           return {rejected: false as const, row: currentJob, publishing: currentJob};
         }
-        declined = currentJob;
+        if (seedResult.seedDeclinedReason) declined = currentJob;
       }
 
       // Not reaped-terminal, or the fence passed: proceed with the SAME
@@ -1462,7 +1476,16 @@ async function applyBackupCommandResult(params: {
   } else {
     if (source === 'agent' && Object.keys(result).some(key => key.startsWith('seed'))) {
       const scalars = pickSeedResult(result);
-      updateData.seedResult = sql`CASE WHEN ${backupJobs.seedOrdinal} IS NOT NULL THEN ${JSON.stringify(scalars)}::jsonb ELSE ${backupJobs.seedResult} END`;
+      // An early stop can arrive as a failed command. Keep the failure
+      // diagnostics, but exempt only a stop matching this row's dispatch.
+      const stopped = scalars.seedStopReason === 'stop_requested' && !scalars.seedCoverageKind &&
+        !scalars.seedDeclinedReason && providerSnapshotId === null && scalars.seedSeriesId &&
+        scalars.seedOrdinal !== undefined && scalars.seedBaseEpoch !== undefined;
+      const stored = stopped ? sql`CASE WHEN ${backupJobs.seedSeriesId} = ${scalars.seedSeriesId}
+        AND ${backupJobs.seedOrdinal} = ${scalars.seedOrdinal} AND ${backupJobs.seedBaseEpoch} = ${scalars.seedBaseEpoch}
+        THEN ${JSON.stringify({...scalars, emptySlice: true})}::jsonb ELSE ${JSON.stringify(scalars)}::jsonb END`
+        : sql`${JSON.stringify(scalars)}::jsonb`;
+      updateData.seedResult = sql`CASE WHEN ${backupJobs.seedOrdinal} IS NOT NULL THEN ${stored} ELSE ${backupJobs.seedResult} END`;
     }
     const [row] = await db
       .update(backupJobs)
