@@ -272,9 +272,23 @@ function compareScalar(operator: FilterOperator, actual: Scalar | string[], expe
   }
 }
 
+// #14329: `tags contains` as the server compiles it (filterEngine
+// `tagsContainsSQL`): any tag contains the text, ignoring case; the text is
+// literal (no wildcards); empty text matches any row with at least one tag; a
+// NULL element never matches. A one-item list reads as its value; several
+// values match nothing (the server refuses them). Only `tags`: other array
+// `contains` stays a whole-item match.
+function tagsContain(tags: Scalar | string[], expected: unknown): boolean {
+  if (!Array.isArray(tags)) return false;
+  if (Array.isArray(expected) && expected.length !== 1) return false;
+  const text = String(Array.isArray(expected) ? expected[0] : expected).toLowerCase();
+  return tags.some((tag) => tag != null && String(tag).toLowerCase().includes(text));
+}
+
 function evaluateCondition(c: FilterCondition, d: Device): NetworkFilterVerdict {
   const { applicable, value } = isManual(d) ? manualFieldValue(c.field, d) : networkFieldValue(c.field, d);
   if (!applicable) return { matches: false, inapplicableFields: [c.field] };
+  if (c.field === 'tags' && c.operator === 'contains') return { matches: tagsContain(value, c.value), inapplicableFields: [] };
   return { matches: compareScalar(c.operator, value, c.value), inapplicableFields: [] };
 }
 
