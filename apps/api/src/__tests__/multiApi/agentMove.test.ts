@@ -99,6 +99,8 @@ describe('an agent that moves during a remote session, on two real API processes
   const tunnels: string[] = [];
 
   const commands = (agent: SimAgent, type: string) => agent.received.filter((frame) => frame.type === type).map((frame) => frame.id);
+  /** The sessions whose shell the agent was told to stop. A repeated stop has its own id, `term-stop-<session>-r<n>`. */
+  const stopped = (agent: SimAgent) => commands(agent, 'terminal_stop').map((id) => id.replace(/^term-stop-/, '').replace(/-r\d+$/, ''));
 
   async function agentOn(owner: string): Promise<SimAgent> {
     const agent = await SimAgent.enroll(owner, key);
@@ -225,8 +227,8 @@ describe('an agent that moves during a remote session, on two real API processes
       expect(second.id).not.toBe(first.id);
 
       // The agent keeps its shells when its socket drops, so the old one must be stopped through the new owner.
-      await eventually('the old shell to be stopped', 5_000, async () => commands(agent, 'terminal_stop').includes(`term-stop-${first.id}`) || undefined);
-      expect(commands(agent, 'terminal_stop'), 'the new shell keeps running').toEqual([`term-stop-${first.id}`]);
+      await eventually('the old shell to be stopped', 5_000, async () => stopped(agent).includes(first.id) || undefined);
+      expect([...new Set(stopped(agent))], 'the new shell keeps running').toEqual([first.id]);
       await becomes('the old session row', 5_000, () => sessionState(first.id), 'disconnected/connection_lost');
       expect(sessionState(second.id)).toBe('active/');
       expect(second.viewer.closed).toBeNull();
@@ -451,6 +453,6 @@ describe('an agent that moves during a remote session, on two real API processes
     await sleep(6_000);
     expect(commands(agent, 'terminal_stop')).toEqual([]);
     await agent.connect(API_2);
-    await eventually('the shell to be stopped', 20_000, async () => commands(agent, 'terminal_stop').includes(`term-stop-${id}`) || undefined);
+    await eventually('the shell to be stopped', 20_000, async () => stopped(agent).includes(id) || undefined);
   }, 60_000);
 });
