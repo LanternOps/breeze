@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isCimdClientId } from './cimdHosts';
-import { errors } from 'oidc-provider';
+import { Provider, errors } from 'oidc-provider';
 import type { McpGrantableDomain, McpToolListMode } from '@breeze/shared';
 import { and, eq, gte, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
@@ -529,6 +529,17 @@ async function scrubStaleRotationSeals(clientId: string, now: Date): Promise<voi
   }
 }
 
+/**
+ * The access token this provider request already loaded (the revocation endpoint
+ * finds the token, then destroys it), or undefined outside such a request.
+ */
+function requestAccessToken(id: string): StoredPayload | undefined {
+  const ctx = Provider.ctx as unknown as { oidc?: { entities?: { AccessToken?: OidcPayload } } } | undefined;
+  const token = ctx?.oidc?.entities?.AccessToken;
+  if (!token || token.jti !== id) return undefined;
+  return { payload: { exp: token.exp, accountId: token.accountId }, expiresAt: null };
+}
+
 export class BreezeOidcAdapter {
   constructor(private readonly model: string) {}
 
@@ -977,9 +988,14 @@ export class BreezeOidcAdapter {
     // with the remaining TTL — bearer auth checks the cache on every request.
     if (this.model === 'AccessToken' || this.model === 'RefreshToken') {
       const inRedis = this.inRedis;
-      const accessToken = this.model === 'RefreshToken'
-        ? undefined
-        : inRedis ? await findRedisModel(this.model, id) : inMemory.get(this.model)?.get(id);
+      // Only an AccessToken is ever in Redis here. Its record names the owner and
+      // the expiry of the revocation marker. Take them from the token the request
+      // already loaded: if Redis has failed since, the marker is still queued in
+      // Postgres below, and only then is the request refused. The read is for a
+      // caller without such a request.
+      const accessToken = inRedis
+        ? requestAccessToken(id) ?? await findRedisModel(this.model, id)
+        : undefined;
       const retryQueued = await asSystem(async () => {
         const markerResults = await this.cacheRevocation(id, accessToken);
         if (this.model === 'RefreshToken') {
@@ -1076,8 +1092,8 @@ export class BreezeOidcAdapter {
           }
         }
       } else {
-        // An AccessToken has no row: the caller read its record.
-        const stored = accessToken;
+        // An AccessToken has no row: its record is the caller's (Redis) or in memory.
+        const stored = accessToken ?? inMemory.get(this.model)?.get(id);
         const payloadExp = (stored?.payload as { exp?: number } | undefined)?.exp;
         if (typeof payloadExp === 'number') {
           exp = payloadExp;

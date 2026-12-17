@@ -17,9 +17,15 @@
 import './setup';
 
 import { createHash, randomUUID } from 'crypto';
+import { once } from 'events';
+import { createServer } from 'http';
+import type { AddressInfo } from 'net';
+import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Provider } from 'oidc-provider';
-import { getTestRedis } from './setup';
+import { oauthRevocationRetries } from '../../db/schema';
+import { createPartner, createUser } from './db-utils';
+import { getTestDb, getTestRedis } from './setup';
 
 interface Instance {
   adapter: typeof import('../../oauth/adapter');
@@ -254,6 +260,68 @@ describe('through the provider library', () => {
     const value = await new (provider(A).RegistrationAccessToken)({ clientId: 'c1' }).save();
     await expect(provider(B).RegistrationAccessToken.find(value)).resolves.toMatchObject({ clientId: 'c1' });
   });
+});
+
+describe('an opaque AccessToken revoked while Redis fails', () => {
+  it('at the revocation endpoint: when Redis fails after the token was found, the revocation is queued in Postgres', async () => {
+    const broken = () => Promise.reject(new Error('Command timed out'));
+    const partner = await createPartner();
+    const user = await createUser({ partnerId: partner.id, email: `w4e-${randomUUID()}@example.test` });
+    const id = randomUUID();
+    const exp = Math.floor(Date.now() / 1000) + 600;
+    await adapter(A, 'AccessToken').upsert(id, {
+      jti: id, kind: 'AccessToken', iat: exp - 600, exp, accountId: user.id, clientId: 'c1', grantId: 'g1',
+    }, 600);
+    const provider = new Provider('http://issuer.example', {
+      adapter: A.adapter.BreezeOidcAdapter as never,
+      clients: [{ client_id: 'c1', token_endpoint_auth_method: 'none', redirect_uris: ['https://client.example/cb'] }],
+      features: { devInteractions: { enabled: false }, revocation: { enabled: true } },
+    });
+    provider.on('server_error', () => {});
+    const server = createServer(provider.callback()).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const redis = A.redis.getRedis()!;
+    const get = redis.get.bind(redis);
+    let found = false;
+    vi.spyOn(redis, 'get').mockImplementation((async (key: string) => {
+      if (found) return broken();
+      const value = await get(key);
+      found = value !== null;
+      return value;
+    }) as never);
+    vi.spyOn(redis, 'set').mockImplementation(broken as never);
+    vi.spyOn(redis, 'multi').mockImplementation(() => { throw new Error('Command timed out'); });
+    try {
+      const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/token/revocation`, {
+        method: 'POST',
+        body: new URLSearchParams({ token: id, token_type_hint: 'access_token', client_id: 'c1' }),
+      });
+      expect(found).toBe(true);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ error: 'temporarily_unavailable' });
+    } finally {
+      vi.restoreAllMocks();
+      server.close();
+    }
+    const queued = await getTestDb().select().from(oauthRevocationRetries).where(eq(oauthRevocationRetries.markerId, id));
+    expect(queued).toMatchObject([{ userId: user.id, markerType: 'jti', completedAt: null }]);
+    expect(Math.floor(queued[0]!.expiresAt.getTime() / 1000)).toBe(exp);
+  });
+});
+
+it('an AccessToken destroyed in a request that loaded another one is marked with its own expiry', async () => {
+  const id = randomUUID();
+  const now = Math.floor(Date.now() / 1000);
+  await adapter(A, 'AccessToken').upsert(id, { jti: id, exp: now + 600, accountId: randomUUID() }, 600);
+  const ctx = vi.spyOn(Provider, 'ctx', 'get').mockReturnValue({
+    oidc: { entities: { AccessToken: { jti: 'another', exp: now + 60, accountId: randomUUID() } } },
+  } as never);
+  try {
+    await adapter(A, 'AccessToken').destroy(id);
+  } finally {
+    ctx.mockRestore();
+  }
+  expect(await getTestRedis().ttl(`oauth:revoked:${id}`)).toBeGreaterThan(500);
 });
 
 describe('with Redis configured and not answering', () => {
