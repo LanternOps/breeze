@@ -3,6 +3,7 @@
 package heartbeat
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -16,8 +17,9 @@ func TestHandleLockOnThisPlatform_Windows(t *testing.T) {
 	if r.Status != "failed" || !strings.Contains(r.Error, "no Breeze user helper") {
 		t.Fatalf("no session: got %q %q", r.Status, r.Error)
 	}
+	stubLockState(t, lockState{locked: true, known: true})
 	s := &scriptedLockSender{t: t, replies: []lockReply{{exitCode: 0}}}
-	r = lockUserSessions([]sessionLockTarget{helperLockTarget("session 1 (ana)", s)})
+	r = lockUserSessions(context.Background(), []sessionLockTarget{helperLockTarget("session 1 (ana)", "1", s)})
 	if r.Status != "completed" {
 		t.Fatalf("with a session: got %q %q", r.Status, r.Error)
 	}

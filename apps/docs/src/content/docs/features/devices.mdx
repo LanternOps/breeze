@@ -62,7 +62,7 @@ The file has the columns you have visible, in the same order, with hostname firs
 
 Selecting several devices and choosing **Reboot**, **Reboot into safe mode**, **Shut down**, **Lock**, **Wake** or **End maintenance** from the bulk actions bar asks for confirmation first (v0.124.0). The dialog names the action and the device count, the organization (or how many organizations) the devices belong to, and splits the count into devices that are **online now** and devices that will be **queued for next check-in** — see [Queued Actions](#queued-actions).
 
-**Lock** locks the signed-in user's session on Windows and Linux devices running agent 0.134.0 or later. Other selected devices are skipped, and the list says how many and why (macOS is not supported; older agents need an update).
+**Lock** locks the signed-in user's session on Windows and Linux devices running agent 0.134.0 or later. Other selected devices are skipped, and the confirmation and the result say how many and why: macOS is not supported, other operating systems are not supported, and older agents need an update. When you select every device matching a filter, the count and the per-action limit cover only the devices that can be locked. A lock for an offline device waits at most 15 minutes for it to reconnect; after that it expires and never runs.
 
 ### Moving devices to another site
 

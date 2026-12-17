@@ -17,6 +17,7 @@
 package linuxsession
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -25,6 +26,13 @@ import (
 // Every returned session becomes a spawned dialog process, so an unbounded
 // count turns a pile of logins into a pile of zenity processes.
 const maxSessions = 8
+
+// maxEnumeratedSessions bounds how many logind sessions are QUERIED, as
+// distinct from how many graphical ones are returned (maxSessions). The two
+// differ on purpose: tty, ssh and greeter sessions are all enumerated and then
+// filtered out, so a single cap would let cheap non-graphical logins crowd the
+// real desktops out of the list.
+const maxEnumeratedSessions = 64
 
 // defaultWaylandDisplay is the socket every mainstream compositor opens in
 // XDG_RUNTIME_DIR. logind does not report it — its Display property is the X11
@@ -287,4 +295,55 @@ func (s GraphicalSession) XAuthorityCandidates() []string {
 		candidates = append(candidates, s.Home+"/.Xauthority")
 	}
 	return candidates
+}
+
+// parseSessionIDs reads the session ids from `loginctl list-sessions
+// --no-legend` output, capped at maxEnumeratedSessions; truncated is true when
+// more ids followed the cap.
+func parseSessionIDs(out string) (ids []string, truncated bool) {
+	for line := range strings.SplitSeq(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		// Capped at the ENUMERATION limit, not the graphical one. Capping the
+		// raw list at maxSessions would let a local user hide every real
+		// desktop behind eight tty or ssh logins, silently suppressing the
+		// reboot dialog for everyone else on the box.
+		if len(ids) >= maxEnumeratedSessions {
+			return ids, true
+		}
+		ids = append(ids, fields[0])
+	}
+	return ids, false
+}
+
+// LockableSessions queries each session id with show (logind's `show-session`
+// properties) and keeps the graphical sessions ParseLoginctlSessions accepts,
+// with no cap beyond the ids it is given. A session that cannot be queried is
+// skipped, as in List (it usually went away); an error is returned only when
+// every query failed, which is logind being broken rather than nobody signed in.
+func LockableSessions(ids []string, show func(id string) (string, error)) ([]GraphicalSession, error) {
+	sessions := make([]GraphicalSession, 0, len(ids))
+	failures := 0
+	for _, id := range ids {
+		out, err := show(id)
+		if err != nil {
+			failures++
+			continue
+		}
+		parsed := ParseLoginctlSessions(out)
+		if len(parsed) == 0 {
+			continue
+		}
+		s := parsed[0]
+		if s.ID == "" {
+			s.ID = id
+		}
+		sessions = append(sessions, s)
+	}
+	if len(sessions) == 0 && failures > 0 && failures == len(ids) {
+		return nil, fmt.Errorf("loginctl reported %d sessions but none could be queried", len(ids))
+	}
+	return sessions, nil
 }

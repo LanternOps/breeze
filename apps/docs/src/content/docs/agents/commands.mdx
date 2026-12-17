@@ -278,13 +278,21 @@ Platform behavior:
 ### `lock`
 
 No payload parameters. The agent locks every signed-in session (agent 0.134.0 and later):
-- **Windows**: the agent's service runs outside the user's session, so the Breeze user helper in each signed-in session runs `%SystemRoot%\System32\rundll32.exe user32.dll,LockWorkStation` as that session's user.
-- **Linux**: the agent asks logind to lock each graphical session by its session ID (`loginctl lock-session <id>`). The desktop's screen locker does the locking.
+- **Windows**: the agent's service runs outside the user's session, so the Breeze user helper in each signed-in session runs `%SystemRoot%\System32\rundll32.exe user32.dll,LockWorkStation` as that session's user. The agent then reads the session's lock state (`WTSSessionInfoEx`) for up to 3 seconds. A signed-in session with no user helper is reported as not locked.
+- **Linux**: the agent asks logind to lock each graphical session by its session ID (`loginctl lock-session <id>`). The desktop's screen locker does the locking. The agent reads up to 64 sessions; if logind lists more, the rest are reported as not locked.
 - **macOS**: not supported. The command fails with a "not supported on macOS" error.
 
-The command succeeds when a lock was requested in at least one signed-in session; the result lists `lockRequestedSessions`, and `failedSessions` with the reason for any session where the request failed. A request is not a confirmed lock: Windows and logind report that the request was accepted, not that the screen is locked. The command fails when nobody is signed in, or on Windows when no user helper is connected.
+Sessions are locked four at a time, and the whole command is bounded at 45 seconds; a session not reached in time is reported as not locked. The result lists, in a stable order:
 
-The API refuses `lock` for macOS devices (`LOCK_NOT_SUPPORTED`) and for agents older than 0.134.0 (`AGENT_UPGRADE_REQUIRED`). A bulk request lists those devices under `skipped` with the reason. Like `reboot`, a `lock` for an offline device is queued and expires after the power-state delivery window (24 hours by default).
+| Key | Meaning |
+|---|---|
+| `lockedSessions` | The lock was requested and the session reads as locked (Windows). |
+| `lockRequestedSessions` | The lock was requested, but its state could not be read. On Linux every session lands here: logind reports that it accepted the request, not that the screen locked. |
+| `failedSessions` | Each session that was not locked, with the reason; on Windows this includes "lock was requested but the session did not lock". |
+
+The command succeeds when at least one session is locked or requested, and fails when nobody is signed in, on Windows when no user helper is connected, or when no session could be locked.
+
+The API refuses `lock` for macOS and other unsupported devices (`LOCK_NOT_SUPPORTED`) and for agents older than 0.134.0 (`AGENT_UPGRADE_REQUIRED`). A bulk request lists those devices under `skipped`, with the reason. A `lock` for an offline device is queued for at most 15 minutes. If the device does not reconnect within that time, the lock expires and is never sent: its command history shows it failed with "Lock expired". A device that reconnects later does not receive it.
 
 ### `reboot_safe_mode`
 
