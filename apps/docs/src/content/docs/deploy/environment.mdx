@@ -979,7 +979,7 @@ with its own rollout gate. See [Rollout Modes](/deploy/rollout-modes/).
 | `ENABLE_2FA` | `true` | Enable two-factor authentication. With `false`, revealing disk-encryption recovery keys and creating bare-metal recovery tokens and codes are refused, because they need a proven second factor |
 | `ENABLE_API_DOCS_UI` | on outside production, off in production | Serve the interactive Swagger UI and OpenAPI spec at `/api/v1/docs`. The UI loads its scripts and styles from unpkg, which is why it defaults off in production. (The former `ENABLE_API_DOCS` variable was never read and has been removed.) |
 | `USE_AGENT_SDK` | — | Use Claude Agent SDK for AI chat |
-| `PORTAL_STATE_BACKEND` | `memory` | Portal state backend: `memory` or `redis` (auto `redis` in production) |
+| `PORTAL_STATE_BACKEND` | automatic | Portal state backend: `memory` or `redis`. Automatic means `redis` in production and wherever Redis is configured, otherwise `memory`. `memory` is ignored in production |
 | `PUBLIC_ENABLE_EDR_INTEGRATIONS` | `false` | Surface the EDR UI: the `/security/edr` fleet page, the device Security-tab EDR panel, and the Security dashboard summary cards. Set `true` at web image build time to enable. |
 | `BREEZE_EDR_ACTIONS_ENABLED` | `true` | **v0.123.0+.** Server-wide off switch for EDR response actions (isolate, release, scan). Each EDR connection must also be opted in by a partner admin with MFA, and that is off by default. Empty means on; `false` (or any value that is not a recognised true value) stops new actions after a restart. |
 | `GOOGLE_WORKSPACE_ENABLED` | `false` | Turns on the Google Workspace identity connector. While off, its screens and AI actions are unavailable. Passed to the API by both Compose files from v0.123.0. |
