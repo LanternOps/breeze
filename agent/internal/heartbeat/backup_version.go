@@ -366,7 +366,8 @@ func (h *Heartbeat) backupProtocols() (backupipc.ProtocolInfo, bool) {
 				"integrity", v.BackupIntegrityProtocolVersion,
 				"write", v.BackupWriteProtocolVersion,
 				"hypervCheckpoint", v.BackupHypervCheckpointProtocolVersion,
-				"manifest", v.BackupManifestProtocolVersion)
+				"manifest", v.BackupManifestProtocolVersion,
+				"seed", v.BackupSeedProtocolVersion)
 		} else {
 			log.Warn("backup helper protocols unknown; heartbeat reports them as unknown and retries",
 				"reason", strings.TrimPrefix(state, "unknown:"),
