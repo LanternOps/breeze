@@ -29,7 +29,10 @@ import { pgErrorCode } from '../utils/pgErrors';
  * transaction and hold the lock until it ends.
  */
 
-/** Longest one seed may add to a boot, and only while another process holds its lock. */
+/**
+ * Longest a boot waits for a seed's lock at one time, and only while another
+ * process holds it. The C2C backfill takes its lock once per batch.
+ */
 export const BOOT_SEED_LOCK_TIMEOUT_MS = 30_000;
 
 export type BootSeedResult<T> = { ran: true; value: T } | { ran: false };
