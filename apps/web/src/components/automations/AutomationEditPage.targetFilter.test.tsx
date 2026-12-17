@@ -5,7 +5,7 @@
  */
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeploymentTargetConfig, FilterConditionGroup } from '@breeze/shared';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
@@ -101,10 +101,14 @@ async function saveAndReadBody() {
 // jsdom draws no layout: record the scroll the form asks for.
 const scrollIntoView = vi.fn();
 
+const originalScrollIntoView = Element.prototype.scrollIntoView;
 beforeEach(() => {
   fetchMock.mockReset();
   scrollIntoView.mockReset();
   Element.prototype.scrollIntoView = scrollIntoView;
+});
+afterEach(() => {
+  Element.prototype.scrollIntoView = originalScrollIntoView;
 });
 
 describe('AutomationEditPage — a filter target needs complete conditions (#14360)', () => {
@@ -115,6 +119,8 @@ describe('AutomationEditPage — a filter target needs complete conditions (#143
 
   it('brings the message into view and moves focus to it, which is far from Save', async () => {
     await openWithFilter(BLANK);
+    // Nothing is scrolled or focused before a refusal.
+    expect(scrollIntoView).not.toHaveBeenCalled();
     await expectRefused(/"Hostname"/);
     const message = screen.getByTestId('automation-target-filter-incomplete');
     await waitFor(() => expect(document.activeElement).toBe(message));

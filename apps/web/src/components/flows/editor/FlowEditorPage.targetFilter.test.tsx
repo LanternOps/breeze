@@ -228,6 +228,27 @@ describe('FlowEditorPage — a filter target needs complete conditions (#14360)'
     expect(await saveAndReadDocument()).toEqual(typed);
   });
 
+  it('counts templated range and duration values as complete', async () => {
+    const filter: FilterConditionGroup = {
+      operator: 'AND',
+      conditions: [
+        { field: 'hardware.cpuCores', operator: 'between', value: { from: '{{inputs.min}}', to: '{{inputs.max}}' } as never },
+        { field: 'lastSeenAt', operator: 'withinLast', value: { amount: '{{inputs.days}}', unit: 'days' } as never },
+      ],
+    };
+    const typed = compileFlowForm(withFilter(filter));
+    await typeDocument(typed);
+    expect(await saveAndReadDocument()).toEqual(typed);
+  });
+
+  it('still refuses a templated range with a blank end', async () => {
+    await typeDocument(compileFlowForm(withFilter({
+      operator: 'AND',
+      conditions: [{ field: 'hardware.cpuCores', operator: 'between', value: { from: '{{inputs.min}}', to: '' } as never }],
+    })));
+    await expectRefused(/"CPU Cores"/);
+  });
+
   it('still refuses a blank condition beside a template value', async () => {
     await typeDocument(compileFlowForm(withFilter({
       operator: 'AND',

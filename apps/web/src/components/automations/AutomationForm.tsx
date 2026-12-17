@@ -775,7 +775,7 @@ export default function AutomationForm({
                     data-testid="automation-target-filter-incomplete"
                     ref={targetFilterMessageRef}
                     tabIndex={-1}
-                    className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                    className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {targetFilterMessage}
                   </div>

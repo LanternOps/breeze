@@ -13,7 +13,7 @@ import {
   type FilterCondition,
   type FilterFieldDefinition,
 } from '@breeze/shared';
-import { firstIncompleteRuleEntry } from '@/lib/filterConditionCompleteness';
+import { conditionIsComplete, firstIncompleteRuleEntry } from '@/lib/filterConditionCompleteness';
 import { i18n } from '@/lib/i18n';
 import { FILTER_FIELDS } from './filterFields';
 
@@ -25,16 +25,18 @@ export const sameTargetFilter = (a: DeploymentTargetConfig | null | undefined, b
   a?.type === 'filter' && structurallyEqual(a.filter ?? null, b.filter ?? null);
 
 /**
- * Whether the condition's whole value is one flow template (`{{inputs.cores}}`):
- * the run renders it to the referenced value with its type kept, and the
- * server's save-time validation masks type issues under it, so it is not
- * blank. A template with text around it renders to text and is read as text.
+ * A condition whose value holds a whole-value flow template (`{{inputs.cores}}`,
+ * or one end of a range): the run renders it to the referenced value with its
+ * type kept, and the server's save-time validation masks type issues under it.
+ * Such a value is read by its shape only, as the shared rule reads a condition
+ * without its field: nothing blank, every end and part present. A template
+ * with text around it renders to text and is read as text.
  */
-const isWholeValueTemplate = (c: FilterCondition): boolean =>
-  typeof c.value === 'string' && templateLeafKinds(c.value).get('') === 'exact';
+const isCompleteTemplatedCondition = (c: FilterCondition): boolean =>
+  [...templateLeafKinds(c.value).values()].includes('exact') && conditionIsComplete(c);
 
 export interface TargetFilterOptions {
-  /** A flow document: a value that is one flow template counts as complete. Nothing renders it elsewhere. */
+  /** A flow document: a condition whose value holds a whole-value flow template is read by its shape. Nothing renders it elsewhere. */
   templateValues?: boolean;
   /** The button the message answers: Save (default) or Next. */
   action?: 'save' | 'next';
@@ -61,7 +63,7 @@ export function targetFilterError(
   const filter = target.filter;
   if (!filter || filter.conditions.length === 0) return i18n.t('common:filters.targets.conditionRequired');
   const entry = firstIncompleteRuleEntry(filter, TARGET_FILTER_FIELDS, {
-    countsAsComplete: options.templateValues ? isWholeValueTemplate : undefined,
+    countsAsComplete: options.templateValues ? isCompleteTemplatedCondition : undefined,
   });
   if (!entry) return null;
   const next = options.action === 'next';
