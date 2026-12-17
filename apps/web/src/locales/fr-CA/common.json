@@ -518,7 +518,10 @@
       "dynamic": "Dynamique",
       "savedGroupNotSelected": "« {{name}} » a été enregistré comme groupe d'appareils, mais pas sélectionné : la cible reste ce filtre.",
       "unavailableGroup": "Non disponible comme cible ici (groupe {{id}}). Décochez-le pour le retirer.",
-      "savedGroupNotPartnerWide": "Seuls les groupes d'appareils à l'échelle du partenaire peuvent être des cibles ici."
+      "savedGroupNotPartnerWide": "Seuls les groupes d'appareils à l'échelle du partenaire peuvent être des cibles ici.",
+      "conditionRequired": "Ajoutez au moins une condition de filtre ou choisissez une autre cible.",
+      "conditionIncompleteNext": "Complétez ou retirez la condition « {{field}} » avant de continuer.",
+      "conditionGroupEmptyNext": "Ajoutez une condition au groupe de conditions vide ou retirez le groupe avant de continuer."
     },
     "preview": {
       "title": "Dispositifs de correspondance",

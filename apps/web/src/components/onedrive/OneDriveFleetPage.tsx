@@ -3,11 +3,10 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { AlertTriangle, CheckCircle2, Cloud, ShieldCheck } from 'lucide-react';
 
-import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { formatNumber } from '@/lib/utils';
 import { useOrgStore } from '../../stores/orgStore';
 import { loadDeviceListCounts, type DeviceListContext } from '../../lib/deviceList/deviceListClient';
-import { DeviceListView } from '../devices/list/DeviceListView';
+import { HostedDeviceList } from '../devices/DevicesPage';
 import AccessDenied from '../shared/AccessDenied';
 import SecurityStatCard from '../security/SecurityStatCard';
 import { useListAccessDenied, useSummaryRead } from '../security/securityDeviceList';
@@ -33,8 +32,11 @@ const LIST_TEST_ID = 'onedrive-list';
  * `onedrive.reported equals true`). The tiles count the list's own devices for
  * the switcher's scope (`POST /devices/query/counts`, the list's query): the
  * total is the list's total, and each other tile is the list's total under its
- * quick filter. The list's own filters and search do not narrow them. The page
- * offers no device action.
+ * quick filter. The list's own filters and search do not narrow them. Ticked
+ * rows (or "all matching", with the projection and preset) get the Devices
+ * list's bulk actions through the Devices page's own handlers
+ * (`HostedDeviceList`, #13852); after one the list reads again and so do the
+ * tiles.
  */
 export function OneDriveFleetPage() {
   const { t } = useTranslation('common');
@@ -59,6 +61,14 @@ export function OneDriveFleetPage() {
   const columns = useMemo(() => onedriveColumns(t), [t]);
   const filterFields = useMemo(() => onedriveFilterFields(t), [t]);
   const quickFilters = useMemo(() => onedriveQuickFilters(t), [t]);
+  const emptyState = useMemo(
+    () => (
+      <p className="px-6 py-8 text-center text-sm text-muted-foreground" data-testid="onedrive-empty">
+        {t('common:longTail.onedrive.empty')}
+      </p>
+    ),
+    [t],
+  );
 
   // A 403 is terminal for this user: no tiles, whose numbers they may not see.
   if (errorKind === 'denied' || listDenied) {
@@ -124,25 +134,22 @@ export function OneDriveFleetPage() {
         </div>
       )}
 
-      <DeviceListView
-        listId={ONEDRIVE_LIST_ID}
-        label={preset.label}
+      <HostedDeviceList
         context={context}
-        preset={preset}
-        include={ONEDRIVE_INCLUDE}
-        extraColumns={columns}
-        defaultColumns={ONEDRIVE_DEFAULT_COLUMNS}
-        filterFields={filterFields}
-        quickFilters={quickFilters}
-        handlers={{}}
-        onAccessDenied={setListDenied}
-        messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
-        emptyState={
-          <p className="px-6 py-8 text-center text-sm text-muted-foreground" data-testid="onedrive-empty">
-            {t('common:longTail.onedrive.empty')}
-          </p>
-        }
-        testId={LIST_TEST_ID}
+        onDevicesChanged={reload}
+        list={{
+          listId: ONEDRIVE_LIST_ID,
+          label: preset.label,
+          preset,
+          include: ONEDRIVE_INCLUDE,
+          extraColumns: columns,
+          defaultColumns: ONEDRIVE_DEFAULT_COLUMNS,
+          filterFields,
+          quickFilters,
+          onAccessDenied: setListDenied,
+          emptyState,
+          testId: LIST_TEST_ID,
+        }}
       />
     </div>
   );

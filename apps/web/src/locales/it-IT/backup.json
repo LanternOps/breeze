@@ -17,6 +17,16 @@
     "seed_epoch_conflict": "Lo stato di avanzamento del backup iniziale è cambiato prima della conferma del punto di controllo.",
     "seeding_disabled": "Il backup iniziale in più fasi è disattivato."
   },
+  "seedRestore": {
+    "completeRequired": "Per il ripristino bare metal o di una macchina virtuale è necessario un backup completo.",
+    "partial": "Backup incompleto",
+    "selective": "Puoi ripristinare solo i file elencati. Seleziona i file che ti servono. Per il ripristino bare metal o di una macchina virtuale è necessario un backup completo.",
+    "folders": "Cartelle non ancora incluse nel backup",
+    "loading": "Caricamento delle cartelle…",
+    "error": "Impossibile caricare le cartelle.",
+    "empty": "Nessuna cartella in elenco.",
+    "notReady": "Questo punto di controllo non è ancora pronto per il ripristino. Breeze deve prima confermarlo e completare l’elenco dei file."
+  },
   "seedSeries": {
     "title": "Backup iniziale",
     "inventorying": "Inventario dei file in corso",
@@ -43,7 +53,7 @@
     "mfa": "Accedi di nuovo con l’autenticazione a due fattori per modificare il backup iniziale.",
     "failed": "Impossibile modificare il backup iniziale.",
     "conflict": "Lo stato del backup iniziale è cambiato. Aggiorna la pagina e riprova.",
-    "outstanding": "File non inclusi nel backup",
+    "outstanding": "File che non è stato possibile salvare",
     "loading": "Caricamento dell’elenco dei file non inclusi nel backup…",
     "empty": "Nessun file è stato escluso dal backup.",
     "error": "Impossibile caricare l’elenco dei file non inclusi nel backup.",
@@ -660,6 +670,10 @@
     "cancelRestoreFailed": "Impossibile annullare il ripristino."
   },
   "sLAConfigDialog": {
+    "seedGrace": "Periodo di tolleranza per il backup iniziale (giorni)",
+    "seedGraceError": "Inserisci un numero intero da 1 a 365.",
+    "seedGraceHelp": "Durante il primo backup, le notifiche possono subire ritardi. Gli obiettivi non raggiunti vengono comunque conteggiati.",
+    "saveFailed": "Impossibile salvare la configurazione SLA.",
     "name": "Nome",
     "eGCriticalServersSla": "es. SLA server critici",
     "rpoTargetMinutes": "Obiettivo RPO (minuti)",
@@ -677,6 +691,11 @@
     "scopeRequired": "Scegli almeno un dispositivo o un gruppo di dispositivi."
   },
   "sLADashboard": {
+    "rpoBreach": "Violazione RPO",
+    "rtoBreach": "Violazione RTO",
+    "missedBackup": "Backup mancato",
+    "seeding": "Backup iniziale (obiettivo del punto di ripristino non raggiunto)",
+    "held": "Notifica in sospeso",
     "loadingSlaData": "Caricamento dati SLA...",
     "compliance": "Conformita",
     "activeBreaches": "Violazioni attive",

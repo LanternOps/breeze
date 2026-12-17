@@ -318,6 +318,17 @@ describe('snapshot routes', () => {
     expect(selectMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['seed_checkpoint', 'selection_complete', null])('includes coverage %s on list and detail without a series lookup', async (coverageKind) => {
+    const row = makeSnapshot({ coverageKind: coverageKind ?? undefined });
+    selectMock.mockReturnValueOnce(chainMock([row])).mockReturnValueOnce(chainMock([row]));
+    const headers = { Authorization: 'Bearer token' };
+    const list = await app.request('/backup/snapshots', { headers });
+    const detail = await app.request(`/backup/snapshots/${SNAPSHOT_ID}`, { headers });
+    expect((await list.json()).data[0]).toMatchObject({ id: SNAPSHOT_ID, coverageKind });
+    expect(await detail.json()).toMatchObject({ id: SNAPSHOT_ID, coverageKind });
+    expect(selectMock).toHaveBeenCalledTimes(2);
+  });
+
   it('returns the device-name-enriched snapshot rows (#7213)', async () => {
     attachNamesMock.mockImplementationOnce(async (_orgId, rows) =>
       (rows as Array<{ deviceId: string }>).map((r) => ({ ...r, deviceName: 'FRONT-DESK-01' })));

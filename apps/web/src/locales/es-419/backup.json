@@ -17,6 +17,16 @@
     "seed_epoch_conflict": "El progreso de la copia inicial cambió antes de que se pudiera confirmar el punto de control.",
     "seeding_disabled": "La copia inicial por etapas está desactivada."
   },
+  "seedRestore": {
+    "completeRequired": "Para restaurar en bare metal o restaurar una máquina virtual, se requiere una copia de seguridad completa.",
+    "partial": "Copia de seguridad incompleta",
+    "selective": "Solo se pueden restaurar los archivos de la lista. Seleccione los que necesite. Para restaurar en bare metal o restaurar una máquina virtual, se requiere una copia de seguridad completa.",
+    "folders": "Carpetas aún sin respaldo",
+    "loading": "Cargando carpetas…",
+    "error": "No se pudieron cargar las carpetas.",
+    "empty": "No hay carpetas en la lista.",
+    "notReady": "Este punto de control aún no está listo para la restauración. Primero, Breeze debe confirmarlo y terminar de generar la lista de archivos."
+  },
   "seedSeries": {
     "title": "Copia de seguridad inicial",
     "inventorying": "Creando inventario de archivos",
@@ -43,7 +53,7 @@
     "mfa": "Vuelve a iniciar sesión con autenticación de dos factores para modificar la copia inicial.",
     "failed": "No se pudo modificar la copia inicial.",
     "conflict": "Cambió el estado de la copia inicial. Actualiza la página y vuelve a intentarlo.",
-    "outstanding": "Archivos sin copia de seguridad",
+    "outstanding": "Archivos que no se pudieron respaldar",
     "loading": "Cargando la lista de archivos sin copia de seguridad…",
     "empty": "No se omitió ningún archivo en la copia de seguridad.",
     "error": "No se pudo cargar la lista de archivos sin copia de seguridad.",
@@ -660,6 +670,10 @@
     "cancelRestoreFailed": "No se pudo cancelar la restauración."
   },
   "sLAConfigDialog": {
+    "seedGrace": "Período de gracia de la copia de seguridad inicial (días)",
+    "seedGraceError": "Ingresa un número entero del 1 al 365.",
+    "seedGraceHelp": "Durante la primera copia de seguridad, las notificaciones pueden retrasarse. Los objetivos incumplidos se siguen contabilizando.",
+    "saveFailed": "No se pudo guardar la configuración del SLA.",
     "name": "Nombre",
     "eGCriticalServersSla": "p.ej. Servidores críticos SLA",
     "rpoTargetMinutes": "RPO Objetivo (minutos)",
@@ -677,6 +691,11 @@
     "scopeRequired": "Elija al menos un dispositivo o grupo de dispositivos."
   },
   "sLADashboard": {
+    "rpoBreach": "Incumplimiento del RPO",
+    "rtoBreach": "Incumplimiento del RTO",
+    "missedBackup": "Copia de seguridad omitida",
+    "seeding": "Copia de seguridad inicial (objetivo de punto de recuperación no cumplido)",
+    "held": "Notificación en espera",
     "loadingSlaData": "Cargando datos de SLA...",
     "compliance": "Cumplimiento",
     "activeBreaches": "Infracciones activas",

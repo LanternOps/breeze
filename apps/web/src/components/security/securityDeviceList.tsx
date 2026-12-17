@@ -16,7 +16,6 @@ import type {
   FilterFieldDefinition,
   FilterOperator,
 } from '@breeze/shared';
-import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { errorKindOf, throwIfNotOk, type LoadErrorKind } from '@/lib/httpError';
 import { friendlyFetchError } from '@/lib/utils';
 import { fetchWithAuth } from '@/stores/auth';
@@ -24,7 +23,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
-import { DeviceListView } from '../devices/list/DeviceListView';
+import { HostedDeviceList } from '../devices/DevicesPage';
 import type { DeviceAction } from '../devices/list/deviceActions';
 import type { ListColumn } from '../shared/list/types';
 
@@ -236,6 +235,8 @@ export interface SecurityDeviceListProps {
   /** Bumped by the page's refresh. */
   refreshKey: number;
   onAccessDenied(denied: boolean): void;
+  /** After a bulk action changed devices: the page reloads its tiles (the list reads again itself). */
+  onDevicesChanged(): void;
   emptyText: string;
   testId: string;
 }
@@ -246,6 +247,9 @@ export interface SecurityDeviceListProps {
  * projection. Search, filters, sort and paging run on the server. Every page
  * gets the "Not reported" quick filter after its own; its field is
  * `securityReportFilterField`, which each page's filter fields end with.
+ * Ticked rows (or "all matching", with this projection and the page's filter)
+ * get the Devices list's bulk actions through the Devices page's own handlers
+ * (`HostedDeviceList`, #13852).
  */
 export function SecurityDeviceList({
   listId,
@@ -259,6 +263,7 @@ export function SecurityDeviceList({
   onRowsLoaded,
   refreshKey,
   onAccessDenied,
+  onDevicesChanged,
   emptyText,
   testId,
 }: SecurityDeviceListProps) {
@@ -275,25 +280,30 @@ export function SecurityDeviceList({
     ],
     [quickFilters, t],
   );
+  const emptyState = useMemo(
+    () => <p className="px-6 py-8 text-center text-sm text-muted-foreground">{emptyText}</p>,
+    [emptyText],
+  );
   return (
-    <DeviceListView
-      listId={listId}
-      label={label}
+    <HostedDeviceList
       context={context}
-      include={SECURITY_STATUS_INCLUDE}
-      defaultSort={defaultSort}
-      extraColumns={columns}
-      defaultColumns={defaultColumns}
-      filterFields={filterFields}
-      quickFilters={allQuickFilters}
-      handlers={{}}
-      pageActions={pageActions}
-      onRowsLoaded={onRowsLoaded}
-      refreshKey={refreshKey}
-      onAccessDenied={onAccessDenied}
-      messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
-      emptyState={<p className="px-6 py-8 text-center text-sm text-muted-foreground">{emptyText}</p>}
-      testId={testId}
+      onDevicesChanged={onDevicesChanged}
+      list={{
+        listId,
+        label,
+        include: SECURITY_STATUS_INCLUDE,
+        defaultSort,
+        extraColumns: columns,
+        defaultColumns,
+        filterFields,
+        quickFilters: allQuickFilters,
+        pageActions,
+        onRowsLoaded,
+        refreshKey,
+        onAccessDenied,
+        emptyState,
+        testId,
+      }}
     />
   );
 }

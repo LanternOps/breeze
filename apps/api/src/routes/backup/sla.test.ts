@@ -292,6 +292,54 @@ describe('sla routes', () => {
     expect(selectMock).toHaveBeenCalledTimes(1);
   });
 
+  describe('seed overdue grace', () => {
+    const send = (method: 'POST' | 'PATCH', body: Record<string, unknown>) =>
+      app.request(method === 'POST' ? '/backup/sla/configs' : `/backup/sla/configs/${CONFIG_ID}`, {
+        method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(method === 'POST'
+          ? { name: 'SLA', rpoTargetMinutes: 60, rtoTargetMinutes: 120, targetDevices: [DEVICE_ID], ...body }
+          : body),
+      });
+
+    it.each([0, 366, 1.5, '7', null])('rejects %j on create and update', async (seedOverdueGraceDays) => {
+      expect((await send('POST', { seedOverdueGraceDays })).status).toBe(400);
+      expect((await send('PATCH', { seedOverdueGraceDays })).status).toBe(400);
+      expect(insertMock).not.toHaveBeenCalled();
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    it.each([1, 365])('writes and audits %i days on create and update', async (seedOverdueGraceDays) => {
+      const row = { id: CONFIG_ID, targetDevices: [DEVICE_ID], targetGroups: [], seedOverdueGraceDays };
+      const insert = chainMock([row]);
+      const update = chainMock([row]);
+      insertMock.mockReturnValueOnce(insert);
+      selectMock.mockReturnValueOnce(chainMock([row]));
+      updateMock.mockReturnValueOnce(update);
+      const grace = { seedOverdueGraceDays };
+      expect((await send('POST', grace)).status).toBe(201);
+      expect(insert.values).toHaveBeenCalledWith(expect.objectContaining(grace));
+      expect(writeRouteAuditMock).toHaveBeenLastCalledWith(expect.anything(),
+        expect.objectContaining({ details: expect.objectContaining(grace) }));
+      expect((await send('PATCH', grace)).status).toBe(200);
+      expect(update.set).toHaveBeenCalledWith(expect.objectContaining(grace));
+      expect(writeRouteAuditMock).toHaveBeenLastCalledWith(expect.anything(),
+        expect.objectContaining({ details: grace }));
+    });
+
+    it('leaves the database default and existing value alone when omitted', async () => {
+      const row = { id: CONFIG_ID, targetDevices: [DEVICE_ID], targetGroups: [], seedOverdueGraceDays: 14 };
+      const insert = chainMock([row]);
+      const update = chainMock([row]);
+      insertMock.mockReturnValueOnce(insert);
+      selectMock.mockReturnValueOnce(chainMock([row]));
+      updateMock.mockReturnValueOnce(update);
+      expect((await send('POST', {})).status).toBe(201);
+      expect(insert.values.mock.calls[0][0]).not.toHaveProperty('seedOverdueGraceDays');
+      expect((await send('PATCH', { name: 'renamed' })).status).toBe(200);
+      expect(update.set.mock.calls[0][0]).not.toHaveProperty('seedOverdueGraceDays');
+    });
+  });
+
   it('creates an SLA config', async () => {
     insertMock.mockReturnValueOnce(chainMock([{
       id: CONFIG_ID,

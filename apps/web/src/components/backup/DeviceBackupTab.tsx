@@ -43,6 +43,7 @@ import { loginPathWithNext } from '../../lib/authScope';
 import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupFailureCategoryBadge';
 import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import AlphaBadge from '../shared/AlphaBadge';
+import { isIncomplete } from './snapshotCoverage';
 import { useTranslation } from 'react-i18next';
 import { retentionBlockedMessageKey, type RetentionBlockedReason } from './retentionBlockedReason';
 import '../../lib/i18n';
@@ -113,6 +114,7 @@ type FinishedBackupJob = {
 const IN_FLIGHT_STATUSES: readonly string[] = ['pending', 'running'];
 
 type Snapshot = {
+  coverageKind?: string | null;
   id: string;
   deviceId: string;
   label: string | null;
@@ -1230,7 +1232,14 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                     )}
                     onClick={() => setSelectedSnapshotId(snap.id)}
                   >
-                    <td className="py-2 pr-4 text-foreground">{snap.label ?? snap.id}</td>
+                    <td className="py-2 pr-4 text-foreground">
+                      {snap.label ?? snap.id}
+                      {isIncomplete(snap) && (
+                        <div data-testid="restore-point-incomplete" className="text-xs text-warning-ink">
+                          {t('seedRestore.partial')}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-2 pr-4 text-muted-foreground">
                       {formatTime(snap.createdAt, effectiveZone)}
                     </td>

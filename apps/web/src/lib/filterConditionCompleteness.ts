@@ -94,10 +94,15 @@ export type IncompleteRuleEntry =
  * The first entry of a rule, in the order the builder shows it and at any
  * nesting level, that keeps it from being saved; null when every condition is
  * complete. The top-level group being empty is the caller's own question.
+ *
+ * `countsAsComplete` lets a caller whose rule is filled in later (a flow
+ * document, whose templates the run renders, #14360) pass a condition the
+ * rule here cannot read yet; it never refuses one.
  */
 export function firstIncompleteRuleEntry(
   group: FilterConditionGroup,
   fields: readonly FilterFieldDefinition[],
+  options: { countsAsComplete?: (condition: FilterCondition) => boolean } = {},
 ): IncompleteRuleEntry | null {
   const byKey = new Map(fields.map((f) => [f.key, f]));
   const walk = (g: FilterConditionGroup): IncompleteRuleEntry | null => {
@@ -108,6 +113,7 @@ export function firstIncompleteRuleEntry(
         if (inner) return inner;
       } else {
         const field = byKey.get(c.field);
+        if (options.countsAsComplete?.(c)) continue;
         if (!conditionIsComplete(c, field)) return { kind: 'condition', condition: c, field };
       }
     }

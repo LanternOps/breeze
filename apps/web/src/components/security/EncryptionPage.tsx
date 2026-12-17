@@ -350,6 +350,7 @@ export default function EncryptionPage() {
         quickFilters={quickFilters}
         pageActions={pageActions}
         refreshKey={listKey}
+        onDevicesChanged={reload}
         onAccessDenied={setListDenied}
         onRowsLoaded={onRowsLoaded}
         emptyText={t("securityEncryptionPage.noDevicesFound")}

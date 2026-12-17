@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DeviceListOneDriveProjection, DeviceListQuery, DeviceSummary } from '@breeze/shared';
+import { DEVICE_STANDARD_BULK_ACTION_IDS, type DeviceListOneDriveProjection, type DeviceListQuery, type DeviceSummary } from '@breeze/shared';
 
 import '@/lib/i18n';
 import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
@@ -317,16 +317,16 @@ describe('OneDriveFleetPage on the shared device list', () => {
     await waitFor(() => expect(screen.getByTestId('onedrive-stat-total')).toHaveTextContent('7'));
   });
 
-  it('offers no device action of its own: ticking rows offers only export, the row menu only the list\'s messaging', async () => {
+  it('adds no action of its own: ticked rows get only the Devices list bulk actions (#13852)', async () => {
     serve();
     render(<OneDriveFleetPage />);
     await table();
     fireEvent.click(await screen.findByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
     const bulk = await screen.findByTestId(`${LIST}-bulk`);
-    expect(within(bulk).queryAllByTestId(/-action-/)).toEqual([]);
-    expect(screen.queryAllByTestId(/-inline-/)).toEqual([]);
-    fireEvent.click(screen.getAllByTestId(`${LIST}-menu-agent:${uuid(1)}`)[0]!);
-    const items = (await screen.findAllByRole('menuitem')).map((m) => m.getAttribute('data-testid'));
-    expect(items).toEqual([`${LIST}-action-start-chat-agent:${uuid(1)}`]);
+    const offered = within(bulk)
+      .queryAllByTestId(new RegExp(`^${LIST}-bulk-action-`))
+      .map((el) => el.getAttribute('data-testid')!.slice(`${LIST}-bulk-action-`.length));
+    expect(offered.length).toBeGreaterThan(0);
+    for (const id of offered) expect(DEVICE_STANDARD_BULK_ACTION_IDS as readonly string[], id).toContain(id);
   });
 });
