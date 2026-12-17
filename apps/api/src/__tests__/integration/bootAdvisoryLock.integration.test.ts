@@ -11,7 +11,7 @@ import { BOOT_LOCK_APPLICATION_NAME, withBootAdvisoryLock } from '../../db/bootA
 const admin = postgres(process.env.DATABASE_URL ?? '', { max: 2 });
 afterAll(async () => { await admin.end({ timeout: 5 }); });
 
-const quiet = () => ({ log: vi.fn(), warn: vi.fn() });
+const quiet = () => ({ log: vi.fn(), warn: vi.fn(), error: vi.fn() });
 const gate = () => {
   let open!: () => void;
   const opened = new Promise<void>((r) => { open = r; });
