@@ -493,24 +493,27 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
   const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number; label: string } | null>(null);
   // The three hash-seeded states below adopt the hash post-mount via
   // useHashState so the first client render matches the SSR markup (#2421).
-  const [showAddDevice, setShowAddDevice] = useHashState<boolean>(false, (h) => (dialogInHash(h) === 'add-device' ? true : undefined));
+  // Inside another page (pinned or hosted) the hash is the host's: no dialog
+  // token opens a Devices page dialog there, and the hash is left as it is.
+  const dialogTokenIn = (h: string) => (inHost ? null : dialogInHash(h));
+  const [showAddDevice, setShowAddDevice] = useHashState<boolean>(false, (h) => (dialogTokenIn(h) === 'add-device' ? true : undefined));
   // Manual asset add/edit modal (#4622 W04). Add is hash-seeded like every
   // other modal on this page; editing an EXISTING asset carries the full row
   // (needed for the form fields) so it is plain component state, not hash —
   // the hash only needs to say "the add flow is open", never which asset.
-  const [showAddManualAsset, setShowAddManualAsset] = useHashState<boolean>(false, (h) => (dialogInHash(h) === 'add-manual-asset' ? true : undefined));
+  const [showAddManualAsset, setShowAddManualAsset] = useHashState<boolean>(false, (h) => (dialogTokenIn(h) === 'add-manual-asset' ? true : undefined));
   const [editingManualAsset, setEditingManualAsset] = useState<Device | null>(null);
   // Manual network asset (#5213 W02) — the third item of the shared
   // AddAssetMenu below. Its own hash entry (not nested under showAddDevice),
   // same shape as the manual-asset flow above.
   const [showAddNetworkAsset, setShowAddNetworkAsset] = useHashState<boolean>(false, (h) =>
-    dialogInHash(h) === 'add-network-asset' ? true : undefined,
+    dialogTokenIn(h) === 'add-network-asset' ? true : undefined,
   );
   // "Import from another RMM" (#3257 W09): the wizard owns its OWN step hash
   // (#import-definitions / #import-values) internally, so this only tracks
   // whether either of those hashes means the wizard is open at all.
   const [showRmmImport, setShowRmmImport] = useHashState<boolean>(false, (h) =>
-    dialogInHash(h) === 'import-definitions' || dialogInHash(h) === 'import-values' ? true : undefined,
+    dialogTokenIn(h) === 'import-definitions' || dialogTokenIn(h) === 'import-values' ? true : undefined,
   );
   const [scriptPickerOpen, setScriptPickerOpen] = useState(false);
   // Non-null = MaintenanceModeDialog is open for exactly these devices. Holding
@@ -2814,7 +2817,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
 
   const addNetworkAssetModal = (
     <AddNetworkAssetModal
-      isOpen={showAddNetworkAsset && canWriteDevices}
+      isOpen={showAddNetworkAsset && canWriteDevices && !inHost}
       onClose={() => {
         setDevicesDialogHash(null);
         setShowAddNetworkAsset(false);
@@ -3279,7 +3282,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
       {!inHost && <AddDeviceModal isOpen={showAddDevice} onClose={() => setShowAddDevice(false)} />}
 
       <ManualAssetModal
-        isOpen={(showAddManualAsset && canWriteDevices) || editingManualAsset != null}
+        isOpen={(showAddManualAsset && canWriteDevices && !inHost) || editingManualAsset != null}
         onClose={() => {
           setShowAddManualAsset(false);
           setEditingManualAsset(null);
@@ -3293,7 +3296,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
         linkableDevices={devices.filter((d) => (d.deviceClass ?? 'agent') !== 'manual')}
       />
 
-      {showRmmImport && canWriteDevices && (
+      {showRmmImport && canWriteDevices && !inHost && (
         <RmmCustomFieldImport
           organizationId={orgScope.status === 'resolved' && orgScope.scope !== 'all' ? orgScope.orgId : null}
           onClose={() => {
