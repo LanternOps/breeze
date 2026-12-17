@@ -5620,6 +5620,8 @@
     "notSavedTitle": "Grupla birlikte kaydedilmedi",
     "nameRequired": "Grup adı gereklidir.",
     "conditionRequired": "Dinamik bir gruba en az bir filtre koşulu ekleyin.",
+    "conditionIncomplete": "Kaydetmeden önce \"{{field}}\" koşulunu tamamlayın veya kaldırın.",
+    "conditionGroupEmpty": "Kaydetmeden önce boş koşul grubuna bir koşul ekleyin veya grubu kaldırın.",
     "reviewChange": {
       "title": "İnceleme değişikliğini onaylayın",
       "message": "Bu kayıt grupları incelemeye alıyor veya incelemeden çıkarıyor. İncelemedeki bir gruptaki işler yalnızca bir kişinin kabul ettiği cihazlarda çalışır.",

@@ -5620,6 +5620,8 @@
     "notSavedTitle": "Nicht mit der Gruppe gespeichert",
     "nameRequired": "Ein Gruppenname ist erforderlich.",
     "conditionRequired": "Fügen Sie einer dynamischen Gruppe mindestens eine Filterbedingung hinzu.",
+    "conditionIncomplete": "Vervollständigen oder entfernen Sie die Bedingung „{{field}}“ vor dem Speichern.",
+    "conditionGroupEmpty": "Fügen Sie der leeren Bedingungsgruppe eine Bedingung hinzu oder entfernen Sie die Gruppe vor dem Speichern.",
     "reviewChange": {
       "title": "Prüfungsänderung bestätigen",
       "message": "Dieses Speichern versetzt Gruppen in die Prüfung oder nimmt sie heraus. Aufträge auf einer Gruppe in Prüfung laufen nur auf den Geräten, die eine Person freigibt.",

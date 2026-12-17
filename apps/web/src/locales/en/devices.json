@@ -5620,6 +5620,8 @@
     "notSavedTitle": "Not saved with the group",
     "nameRequired": "Group name is required.",
     "conditionRequired": "Add at least one filter condition to a dynamic group.",
+    "conditionIncomplete": "Finish or remove the \"{{field}}\" condition before saving.",
+    "conditionGroupEmpty": "Add a condition to the empty condition group, or remove the group, before saving.",
     "reviewChange": {
       "title": "Confirm the review change",
       "message": "This save moves groups into or out of review. Jobs on a group in review run only on the devices a person admits.",

@@ -197,7 +197,7 @@ describe('DeviceGroupFormDialog', () => {
 
   it('says in the user language that a dynamic group needs a condition', async () => {
     serve();
-    render(<DeviceGroupFormDialog open mode="create" devices={[]} initialFilter={{ operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] }} onClose={vi.fn()} onSaved={vi.fn()} />);
+    render(<DeviceGroupFormDialog open mode="create" devices={[]} initialFilter={{ operator: 'AND', conditions: [] }} onClose={vi.fn()} onSaved={vi.fn()} />);
     await settle();
     await userEvent.type(screen.getByTestId('group-name-input'), 'Web');
     await userEvent.click(screen.getByTestId('group-form-submit'));
