@@ -97,7 +97,8 @@ func (s *manifestSink) Finish(snapshot *Snapshot) error {
 		return s.err
 	}
 	s.err = io.ErrClosedPipe
-	if s.count == 0 {
+	// A complete reconcile may prove that the last base entry was deleted.
+	if s.count == 0 && !snapshot.allowsEmptyReconcile() {
 		return errors.New("no files provided for snapshot")
 	}
 	header, tail, err := manifestEnvelope(*snapshot)

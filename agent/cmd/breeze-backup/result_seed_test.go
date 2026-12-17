@@ -181,3 +181,54 @@ func TestSeedResultTierFourStringBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestSeedResultReconcile(t *testing.T) {
+	id := "01234567-1234-4123-8123-123456789012"
+	start := time.Date(2026, 12, 16, 1, 2, 3, 0, time.UTC)
+	block := &backup.SeedBlock{SeriesID: &id, Ordinal: 4, BaseEpoch: 3, SliceKind: "reconcile"}
+	seed := &backup.SeedResult{Block: block, StopReason: "inventory_exhausted",
+		Coverage: &backup.SeedCoverage{CaptureStartedAt: start, CaptureEndedAt: start.Add(time.Second), CutoffAt: &start, InventoryComplete: true},
+	}
+	job := &backup.BackupJob{Snapshot: &backup.Snapshot{ID: "closing", CoverageKind: "selection_complete"}, SeedResult: seed}
+	check := func(status, remaining string) {
+		t.Helper()
+		got := (runBuilder{}).finishBackupRun(job, nil, nil).result
+		if !got.Success {
+			t.Fatal(got)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(got.Stdout), &fields); err != nil {
+			t.Fatal(err)
+		}
+		for key, want := range map[string]string{
+			"status": `"` + status + `"`, "seedCoverageKind": `"` + job.Snapshot.CoverageKind + `"`,
+			"seedCutoffAt": `"2026-12-16T01:02:03Z"`, "seedBytesRemaining": remaining,
+		} {
+			if string(fields[key]) != want {
+				t.Errorf("%s = %s, want %s", key, fields[key], want)
+			}
+		}
+	}
+	for _, status := range []string{"completed", "completed_with_errors", "partial"} {
+		job.Status = status
+		check(status, "0")
+	}
+	job.Snapshot.CoverageKind = "seed_checkpoint"
+	job.Status = "completed"
+	seed.StopReason = "calls"
+	seed.BytesRemaining = 123
+	check("partial", "123")
+	job.Snapshot.CoverageKind = "selection_complete"
+	block.SliceKind = "seed"
+	for _, block.Ordinal = range []int{1, 2, 4, 99} {
+		block.BaseEpoch = block.Ordinal - 1
+		if got := marshalSliceSummary(job, nil); got.Success || strings.Contains(got.Stdout, "selection_complete") {
+			t.Errorf("seed ordinal %d closed: %+v", block.Ordinal, got)
+		}
+	}
+}
+
+func TestSeedResultClosingTierFour(t *testing.T) {
+	const fields = `"seedCoverageKind":"selection_complete","filesBackedUp":45,"bytesBackedUp":56,"errorCount":2,"status":"partial","seedBytesRemaining":123,"seedCutoffAt":"2026-12-16T01:02:03Z"`
+	checkSeedResult(t, backupipc.BackupCommandResult{Stdout: lastResortStdout("{"+fields+"}", limitServerResult)}, fields)
+}

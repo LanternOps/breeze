@@ -8,6 +8,9 @@ import (
 // SeedResult is local bookkeeping. Only the command builder writes wire scalars.
 type SeedResult struct {
 	Block                                        *SeedBlock
+	BytesRemaining                               int64
+	adoptErrors                                  int
+	adoptPartial                                 bool
 	StopReason                                   string
 	Coverage                                     *SeedCoverage
 	FilesCovered, BytesCovered                   int64
@@ -19,8 +22,11 @@ type SeedResult struct {
 func (r *SeedResult) finish(job *BackupJob, c *seedCheckpoint) {
 	r.FilesInventoried, r.BytesInventoried = c.inventoried, c.inventoryBytes
 	r.UnknownSubtrees, r.OutstandingFiles = c.unknownCount, c.outstandingCount
-	if job.Snapshot == nil || job.Snapshot.CoverageKind != checkpointKind {
+	if job.Snapshot == nil || job.Snapshot.CoverageKind == "" {
 		return
+	}
+	if c.reconcile != nil {
+		r.BytesRemaining = c.reconcile.remaining
 	}
 	r.published(job.Snapshot, job.FilesBackedUp, c.outcomes)
 }

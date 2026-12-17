@@ -630,6 +630,13 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		}
 		if seedDir != nil {
 			defer seedDir.close()
+			defer func() {
+				if seedDir != nil && runErr == nil && job.Snapshot != nil && job.Snapshot.CoverageKind == selectionComplete {
+					if err := updateSeedInventory(seedDir.config, nil, cfg.Block); err != nil {
+						log.Warn("failed to retire completed seed inventory", "error", err)
+					}
+				}
+			}()
 		}
 	}
 	var fallback bool
@@ -835,6 +842,12 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			}
 			journalOwned = true
 			job.Status = jobStatusCompleted
+			if existing.CoverageKind == selectionComplete && job.SeedResult != nil {
+				job.ErrorCount = job.SeedResult.adoptErrors
+				if job.SeedResult.adoptPartial {
+					job.Status = jobStatusPartial
+				}
+			}
 			job.CompletedAt = time.Now().UTC()
 			job.Snapshot = existing
 			job.FilesBackedUp = count
@@ -924,7 +937,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		job.Status, job.CompletedAt = jobStatusCompleted, dispatch.now().UTC()
 		return job, nil
 	}
-	if seed != nil && seed.SliceKind != "reconcile" {
+	if seed != nil {
 		var releaseDispatch func()
 		dispatch, releaseDispatch = startSeedDispatch(runCtx, seed, m.config.Provider)
 		defer releaseDispatch()
@@ -937,7 +950,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 				job.SeedResult.finish(job, stream.seed)
 			}
 		}()
-		if why := dispatch.minimum(); why != "" {
+		if why := dispatch.minimum(); why != "" && seed.SliceKind != "reconcile" {
 			return finishEmptySlice(why)
 		}
 	}
@@ -1209,9 +1222,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		if stream == nil || journal == nil {
 			return failRun(errors.New("seed requires streaming workspace and journal"))
 		}
-		if seed.SliceKind == "reconcile" {
-			return failRun(errors.New("seed reconciliation unavailable"))
-		}
+
 		stream.seed = newSeedCheckpoint(stream.workspace.Dir, stream.budget, m.config.Paths, excludes)
 		if stream.base != nil && stream.seed.exclude != nil {
 			stream.base.excluded = stream.seed.excluded
@@ -1230,7 +1241,22 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		if vssSession != nil {
 			shadows = vssSession.ShadowPaths
 		}
-		if err := m.inventorySeed(dispatch.work, seedDir, seed, excludes, shadows, progressFn, stream); err != nil {
+		for i, root := range backupPaths {
+			if _, mapped := mappedPathForVSS(root, shadows); !mapped {
+				stream.seed.coverage.RootViews[fmt.Sprintf("path_%d", i)] = "live"
+			}
+		}
+		if seed.SliceKind == "reconcile" {
+			cutoff := dispatch.now().UTC()
+			if vssSession != nil && !vssSession.CreatedAt.IsZero() {
+				cutoff = vssSession.CreatedAt.UTC()
+			}
+			stream.seed.coverage.CutoffAt = &cutoff
+			if err := stream.seed.startReconcile(stream.workspace.Dir, stream.budget, seed.LayoutFingerprint); err != nil {
+				return failRun(err)
+			}
+			defer dispatch.watch()()
+		} else if err := m.inventorySeed(dispatch.work, seedDir, seed, excludes, shadows, progressFn, stream); err != nil {
 			if runCtx.Err() == nil && dispatch.work.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, errBackupStopped)) {
 				return finishEmptySlice(dispatch.interrupted())
 			}
@@ -1267,6 +1293,16 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		} else {
 			reparseSkipped, scanErr = m.walkBackupFiles(scanCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude, stream.walk, stream)
 		}
+		if stream.seed != nil && stream.seed.reconcile != nil && runCtx.Err() == nil {
+			if scanCtx.Err() != nil && (scanErr == nil || errors.Is(scanErr, errBackupStopped)) {
+				dispatch.reason = dispatch.interrupted()
+				stream.seed.stop = errSliceEnd
+				scanErr = nil
+			} else if scanErr == nil {
+				stream.seed.coverage.InventoryComplete = true
+			}
+			scanCtx = dispatch.publish
+		}
 		if dispatch != nil && runCtx.Err() == nil && scanCtx.Err() != nil && (scanErr == nil || errors.Is(scanErr, errBackupStopped)) {
 			return finishEmptySlice(dispatch.interrupted())
 		}
@@ -1282,6 +1318,11 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 				if scanCtx.Err() != nil {
 					return errBackupStopped
 				}
+				if c := stream.seed; c != nil && c.reconcile != nil {
+					if err := c.reconcile.mark(journalLookupKey(f), walkedPath); err != nil {
+						return err
+					}
+				}
 				stream.result.total++
 				stream.result.scanned += f.size
 				return nil
@@ -1295,6 +1336,13 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 				return failRun(err)
 			}
 			fileCount = stream.result.total
+			if c := stream.seed; c != nil && c.reconcile != nil {
+				c.inventoried, c.inventoryBytes = int64(fileCount), stream.result.scanned
+				c.reconcile.scanErrors = stream.scanCount
+				if progressFn != nil {
+					progressFn(RunProgress{SeedPhase: "inventorying", SeedFilesInventoried: c.inventoried, SeedBytesInventoried: c.inventoryBytes, SeedInventoryComplete: c.coverage.InventoryComplete})
+				}
+			}
 		}
 	}
 	if scanErr != nil {
@@ -1769,7 +1817,11 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	// downgrades only a DISPROPORTIONATE loss to `partial`; a handful of
 	// failures in a large run still completes, preserving the deliberate
 	// partial-success design above.
-	job.Status = classifyCompletionStatus(job.BytesBackedUp, scanned, job.ErrorCount, fileCount+scanCount)
+	protected := job.BytesBackedUp
+	if stream != nil && stream.seed != nil && stream.seed.reconcile != nil {
+		protected = stream.seed.reconcile.protected
+	}
+	job.Status = classifyCompletionStatus(protected, scanned, job.ErrorCount, fileCount+scanCount)
 	job.Error = scanErr
 	if stream != nil && scanCount > 0 && len(stream.directErrors) == scanCount {
 		job.Error = errors.Join(stream.directErrors...)
@@ -2189,16 +2241,8 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 	// A seed upload outlives the inventory scan. Transfer the layout
 	// lock and pinned handle together until the slice has drained.
 	if cp := req.checkpoint; cp != nil && req.stateRoot != nil {
-		crashes, openErr := openSeedCrashesWithReplay(dir, cp.replay)
-		if openErr != nil {
-			release()
-			return errors.Join(openErr, dir.Close())
-		}
-		cp.crashes = crashes
-		cp.closeCrashes = func() error {
-			closeErr := crashes.close()
-			release()
-			return errors.Join(closeErr, dir.Close())
+		if err := cp.holdLayout(dir, release); err != nil {
+			return err
 		}
 	} else {
 		defer func() { _ = dir.Close() }()
@@ -2428,11 +2472,15 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 	defer release()
 
 	var errs []error
+	unknown := func(string) error { return nil }
 	add := sink.add
 	report := func(err error) { errs = append(errs, err) }
 	if len(streaming) > 0 {
 		r := streaming[0]
 		report = r.recordScan
+		if r.seed != nil && r.seed.reconcile != nil {
+			unknown = func(name string) error { return r.seed.unknownPath(livePathForVSS(name, r.shadows)) }
+		}
 		if r.shadows != nil {
 			add = func(f backupFile) error {
 				// The mapping can be an identity. Only an unmatched path
@@ -2456,6 +2504,9 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 		cleanRoot := cleanBackupRoot(root)
 		info, err := os.Stat(cleanRoot)
 		if err != nil {
+			if err := unknown(cleanRoot); err != nil {
+				return skips, err
+			}
 			report(fmt.Errorf("failed to stat backup path %s: %w", cleanRoot, err))
 			continue
 		}
@@ -2538,12 +2589,12 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 			}
 			if walkErr != nil {
 				report(fmt.Errorf("walk error for %s: %w", path, walkErr))
-				return nil
+				return unknown(path)
 			}
 			relPath, relErr := filepath.Rel(cleanRoot, path)
 			if relErr != nil {
 				report(fmt.Errorf("failed to resolve relative path for %s: %w", path, relErr))
-				return nil
+				return unknown(path)
 			}
 			slashRel := filepath.ToSlash(relPath)
 			if entry.IsDir() {
@@ -2602,13 +2653,13 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 			info, err := entry.Info() // Lstat semantics: never follows the link
 			if err != nil {
 				report(fmt.Errorf("failed to read info for %s: %w", path, err))
-				return nil
+				return unknown(path)
 			}
 			if entry.Type()&os.ModeSymlink != 0 {
 				target, linkErr := os.Readlink(path)
 				if linkErr != nil {
 					report(fmt.Errorf("failed to read symlink %s: %w", path, linkErr))
-					return nil
+					return unknown(path)
 				}
 				return add(backupFile{
 					sourcePath: path, snapshotPath: snapshotPath, modTime: info.ModTime(), mode: info.Mode(),
@@ -2650,7 +2701,7 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 			dirs = dirs[:len(dirs)-1]
 			info, statErr := os.Lstat(d.path)
 			if statErr != nil {
-				return nil
+				return unknown(path)
 			}
 			owner := fileOwner(info)
 			// A forced (pattern-excluded — never the journal dir, see the
@@ -2665,6 +2716,14 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 			// them over a directory a customer may have deliberately
 			// reconfigured since the backup — see SnapshotFile.Placeholder.
 			if !d.forced && !dirNeedsEntry(info, owner, d.childCount == 0, m.config.CaptureSecurityDescriptors) {
+				// Restore creates this directory implicitly. A file at the same
+				// path in the base has changed kind, not vanished.
+				if len(streaming) > 0 {
+					r := streaming[0]
+					if r.seed != nil && r.seed.reconcile != nil {
+						return r.seed.reconcile.mark(livePathForVSS(path, r.shadows), implicitDir)
+					}
+				}
 				return nil
 			}
 			snapshotPath := filepath.ToSlash(filepath.Join(rootLabel, d.rel))

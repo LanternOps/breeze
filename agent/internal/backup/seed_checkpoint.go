@@ -45,6 +45,7 @@ type SeedOutstanding struct {
 type seedOutcomes struct{ Carried, Replaced, DroppedByFilter, DroppedDeleted int64 }
 
 type seedCheckpoint struct {
+	reconcile    *seedReconcile
 	dispatch     *seedDispatch
 	crashes      *seedCrashes
 	replay       *journalSpool
@@ -198,8 +199,22 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 		}
 		prior = *base.metadata
 	}
+	var lookup func(string) (byte, error)
+	if c.reconcile != nil && c.coverage.InventoryComplete {
+		prior.Junctions, err = c.reconcile.unknownJunctions(ctx, prior.Junctions)
+		if err != nil {
+			return err
+		}
+		var done func()
+		lookup, done = c.reconcile.presence(ctx)
+		defer done()
+	}
 	s.Junctions = c.junctions(prior.Junctions, s.Junctions)
 	s.CoverageKind, s.Coverage = checkpointKind, &c.coverage
+	closing := c.reconcile != nil && c.coverage.InventoryComplete && c.stop == nil && !c.reconcile.pending
+	if closing {
+		s.CoverageKind = selectionComplete
+	}
 	table := newSDTable()
 	emit := func(f SnapshotFile, carried bool) error {
 		if f.SDIndex != 0 {
@@ -244,6 +259,12 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 			result.referencedBytes += f.Size
 		}
 		s.Size += f.Size
+		if c.reconcile != nil && !carried {
+			c.reconcile.protected += f.Size
+		}
+		if closing {
+			return c.stageClosing(f)
+		}
 		return sink.Append(f)
 	}
 
@@ -284,9 +305,20 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 	var replaced string
 	advance := func() error {
 		key := journalEntryKey(held)
-		if key == replaced && replaced != "" {
+		kind := walkedPath
+		if lookup != nil {
+			var err error
+			kind, err = lookup(key)
+			if err != nil {
+				return err
+			}
+		}
+		switch {
+		case key == replaced && replaced != "" || kind == implicitDir:
 			c.outcomes.Replaced++
-		} else {
+		case kind == absentPath:
+			c.outcomes.DroppedDeleted++
+		default:
 			if err := emit(held, true); err != nil {
 				return err
 			}
@@ -380,6 +412,9 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 		return errors.New("checkpoint base entry count mismatch")
 	}
 	s.SecurityDescriptors = table.encoded()
+	if closing {
+		return c.reconcile.emit(ctx, sink)
+	}
 	return nil
 }
 
@@ -393,6 +428,10 @@ func (c *seedCheckpoint) liveDirectory(name string) string {
 }
 
 func (c *seedCheckpoint) pending(file backupFile) {
+	if c.reconcile != nil {
+		c.reconcile.pending = true
+		c.reconcile.remaining += max(0, file.size)
+	}
 	if c.coverage.PendingRootsTruncated {
 		return
 	}

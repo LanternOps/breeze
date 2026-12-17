@@ -93,6 +93,11 @@ func (o *seedOrder) reorder(ctx context.Context, p streamPass, s *decisionSpool)
 			if live == "" {
 				return errInvalidWalkRecord
 			}
+			// A later slice replays a frozen inventory. Absence there
+			// isn't an upload failure. Let the fresh walk settle it.
+			if p.seed.coverage.Ordinal > 1 {
+				return nil
+			}
 			return p.seed.outstanding(backupFile{sourcePath: live, snapshotPath: label}, "unreadable")
 		}
 		rank := walkOrder.Uint64(record[4+len(label):]) + 1
@@ -188,6 +193,13 @@ func (d *seedDispatch) interrupted() string {
 	return ""
 }
 
+func seedReportPath(key string) string {
+	if !utf8.ValidString(key) {
+		return fmt.Sprintf("%+q", key)
+	}
+	return key
+}
+
 func (c *seedCheckpoint) outstanding(file backupFile, reason string) error {
 	key := journalLookupKey(file)
 	if err := c.crashes.record(key, reason); err != nil {
@@ -195,10 +207,7 @@ func (c *seedCheckpoint) outstanding(file backupFile, reason string) error {
 	}
 	c.outstandingCount++
 	if len(c.coverage.Outstanding) < coverageSampleLimit {
-		if !utf8.ValidString(key) {
-			key = fmt.Sprintf("%+q", key)
-		}
-		c.coverage.Outstanding = append(c.coverage.Outstanding, SeedOutstanding{Path: key, Reason: reason})
+		c.coverage.Outstanding = append(c.coverage.Outstanding, SeedOutstanding{Path: seedReportPath(key), Reason: reason})
 	}
 	return nil
 }
@@ -229,6 +238,17 @@ func (d *seedDispatch) canLookAhead() bool {
 	return false
 }
 
+func (c *seedCheckpoint) uploadReason(key string) (string, error) {
+	reason, err := c.crashes.reason(key)
+	// A storage-side permission error or missing directory must never retire
+	// source files for the remainder of a series.
+	// Retry unreadable files against the fresh view at reconciliation.
+	if c.reconcile != nil && reason == "unreadable" {
+		return "", err
+	}
+	return reason, err
+}
+
 func (c *seedCheckpoint) selectFile(d fileDecision) (bool, error) {
 	run := c.dispatch
 	f := d.file
@@ -252,7 +272,7 @@ func (c *seedCheckpoint) selectFile(d fileDecision) (bool, error) {
 	if d.kind != slotUpload {
 		return true, nil
 	}
-	reason, err := c.crashes.reason(key)
+	reason, err := c.uploadReason(key)
 	if err != nil {
 		return false, err
 	}
@@ -317,10 +337,11 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 		}
 		return nil
 	}
-	// A storage-side permission error or missing directory must never retire
-	// source files for the remainder of a series.
-	e, ok := errors.AsType[*os.PathError](out.err)
-	if !ok || e.Path != f.sourcePath || errors.Is(out.err, context.Canceled) || errors.Is(out.err, context.DeadlineExceeded) || errors.Is(out.err, errBackupStopped) {
+	// Only file skips count. Slice cancellation, loss of the source view and
+	// session-wide failures have their own outcomes. A per-file deadline
+	// (normally converted to a plain error by the worker) does count.
+	if out.err == nil || out.stopped || out.sourceGone != nil || out.endRun != nil || out.writerStillActive != nil ||
+		errors.Is(out.err, context.Canceled) || errors.Is(out.err, errBackupStopped) {
 		return nil
 	}
 	if seedSourceMissing(out.err, f.sourcePath) {
@@ -331,8 +352,15 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 	key := journalLookupKey(f)
 	prior, err := c.crashes.lookup(key)
 	ordinal := c.coverage.Ordinal
-	if err != nil || prior.Reason != "" || prior.Ordinal == ordinal {
+	if err != nil {
 		return err
+	}
+	if prior.Reason == "unreadable" {
+		// A failed reconciliation retry is still outstanding in this view.
+		return c.outstanding(f, prior.Reason)
+	}
+	if prior.Reason != "" || prior.Ordinal == ordinal {
+		return nil
 	}
 	failures := 1
 	if prior.Ordinal == ordinal-1 {
@@ -437,7 +465,7 @@ func (c *seedCheckpoint) nextSeedPlan(batch []fileDecision, planner providers.Up
 	for _, d := range batch {
 		if d.kind == slotUpload {
 			key := journalLookupKey(d.file)
-			reason, err := c.crashes.reason(key)
+			reason, err := c.uploadReason(key)
 			if err != nil {
 				return 0, nil, err
 			}
