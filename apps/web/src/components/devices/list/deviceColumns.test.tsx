@@ -269,14 +269,23 @@ describe('metrics', () => {
     expect(screen.getByText('61%')).toBeTruthy();
   });
 
-  it('an online device with no sample shows 0%, as the grid card and the CSV write it (#14049)', () => {
+  it('an online device with no sample shows a dash, not 0%, and an empty CSV cell (#14306)', () => {
     cell('cpu', row({ status: 'online', cpuPercent: null }));
-    expect(screen.getByText('0%')).toBeTruthy();
+    expect(screen.queryByText('0%')).toBeNull();
+    expect(cellText()).toContain('—');
     cleanup();
     cell('ram', row({ status: 'online', ramPercent: null }));
-    expect(screen.getByText('0%')).toBeTruthy();
-    expect(col('cpu').exportValue?.(row({ status: 'online', cpuPercent: null }))).toBe(0);
+    expect(screen.queryByText('0%')).toBeNull();
+    expect(cellText()).toContain('—');
+    expect(col('cpu').exportValue?.(row({ status: 'online', cpuPercent: null }))).toBeNull();
+    expect(col('ram').exportValue?.(row({ status: 'online', ramPercent: null }))).toBeNull();
     expect(col('cpu').exportValue?.(row({ status: 'offline', cpuPercent: 12 }))).toBeNull();
+  });
+
+  it('a real 0 sample still shows 0% and writes 0', () => {
+    cell('cpu', row({ status: 'online', cpuPercent: 0 }));
+    expect(screen.getByText('0%')).toBeTruthy();
+    expect(col('cpu').exportValue?.(row({ status: 'online', cpuPercent: 0 }))).toBe(0);
   });
 
   it('shows a dash instead of a bar for an offline device and the placeholder for a network row', () => {
@@ -565,17 +574,36 @@ describe('inventory columns', () => {
     expect(screen.getByTitle(long).className).toContain('truncate');
   });
 
-  it('renders the placeholder for assetTag, location and source (the summary does not carry them yet)', () => {
+  it('shows the asset tag and location of a manual asset, and the source of a network asset (#14305)', () => {
+    cell('assetTag', row({ class: 'manual', assetTag: 'AT-QA-A-1' }));
+    expect(cellText()).toBe('AT-QA-A-1');
+    cleanup();
+    cell('location', row({ class: 'manual', location: 'Closet' }));
+    expect(cellText()).toBe('Closet');
+    cleanup();
+    cell('source', row({ class: 'network', source: 'unifi' }));
+    expect(cellText()).toBe('unifi');
+    expect(col('assetTag').exportValue?.(row({ class: 'manual', assetTag: 'AT-1' }))).toBe('AT-1');
+    expect(col('location').exportValue?.(row({ class: 'manual', location: 'Closet' }))).toBe('Closet');
+    expect(col('source').exportValue?.(row({ class: 'network', source: 'scan' }))).toBe('scan');
+  });
+
+  it('draws the placeholder for assetTag, location and source when the row has none', () => {
     for (const id of ['assetTag', 'location', 'source']) {
       cleanup();
-      cell(id, row({ class: 'manual' }));
+      cell(id, row({ class: 'agent' }));
       isPlaceholder();
     }
   });
 
-  it('shows type as the placeholder on agent rows', () => {
+  it('shows the asset type of a network or manual row, and the placeholder on agent rows (#14305)', () => {
+    cell('type', row({ class: 'manual', assetType: 'printer' }));
+    expect(cellText()).toBe('Printer');
+    expect(col('type').exportValue?.(row({ class: 'manual', assetType: 'printer' }))).toBe('Printer');
+    cleanup();
     cell('type', row());
     isPlaceholder();
+    expect(col('type').exportValue?.(row())).toBeNull();
   });
 });
 

@@ -205,7 +205,7 @@ export interface DeviceListQuery {
   include?: DeviceListProjectionRequest[]; // <= 3
   includeDecommissioned?: boolean;
   includeTotal?: boolean; // default true
-  fields?: Array<'disks' | 'warranty'>; // optional heavy fields
+  fields?: Array<'disks' | 'warranty' | 'customFields'>; // optional heavy fields
 }
 
 export interface DeviceSummary {
@@ -267,6 +267,8 @@ export interface DeviceSummary {
   /** Only with `fields: ['warranty']`. */
   warrantyEndDate?: string | null;
   warrantyStatus?: string | null;
+  /** Only with `fields: ['customFields']`: the device's custom-field values by field key (agent rows; asset rows get `{}`). */
+  customFields?: Record<string, unknown>;
   /** Network and manual rows only (W3a1): the asset's type (the discovered asset type enum). */
   assetType?: string;
   /** Network and manual rows only: what the scan or the person recorded. */

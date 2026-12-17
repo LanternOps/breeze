@@ -33,7 +33,7 @@ describe('deviceRowToLegacyDevice', () => {
       lastSeen: '2026-12-01T00:00:00.000Z',
       agentVersion: '1.2.3',
       cpuPercent: 12,
-      ramPercent: 0,
+      ramPercent: null, // no sample stays unknown, never 0 (#14306)
       isHeadless: true,
       pendingReboot: true,
       serialNumber: 'SN1',

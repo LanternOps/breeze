@@ -300,6 +300,40 @@ describe('DeviceGroupFormDialog from a target picker (organizationOnly)', () => 
     expect(JSON.parse(String(init?.body))).toEqual({ orgId: 'org-2', name: 'Web', type: 'dynamic', filterConditions: webFilter });
   });
 
+  it('reads the rule fields, groups and devices for the pinned org while the switcher is on another org', async () => {
+    useCustomFieldDefinitionsStore.setState({ definitions: [], status: 'idle' as never, byOrg: {} });
+    mockFetch.mockImplementation(async (url, options) => {
+      const pinned = options?.orgIdOverride === 'org-2';
+      if (url === '/device-groups') return response({ data: [pinned
+        ? { id: 'group-b', orgId: 'org-2', ownerScope: 'organization', name: 'Pinned org group' }
+        : { id: 'group-a', orgId: 'org-1', ownerScope: 'organization', name: 'Switcher org group' }], total: 1 });
+      return response({ data: [], total: 0 });
+    });
+    // Only this dialog's reads: the field store re-reads on the setup's own switcher changes.
+    mockFetch.mockClear();
+    render(<DeviceGroupFormDialog open mode="create" ownerOrgId="org-2"
+      initialFilter={{ operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: '' }] }}
+      onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(await screen.findByRole('option', { name: 'Pinned org group' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Switcher org group' })).not.toBeInTheDocument();
+    for (const path of ['/custom-fields', '/device-groups', '/devices']) {
+      const reads = mockFetch.mock.calls.filter(([url]) => url === path);
+      expect(reads.length, path).toBeGreaterThan(0);
+      for (const [, options] of reads) expect(options?.orgIdOverride, path).toBe('org-2');
+    }
+  });
+
+  it('names no organization in its reads when the owner is the switcher org or none is pinned', async () => {
+    serve();
+    const { unmount } = render(<DeviceGroupFormDialog open mode="create" ownerOrgId="org-1" initialFilter={webFilter} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    unmount();
+    render(<DeviceGroupFormDialog open mode="create" initialFilter={webFilter} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    expect(mockFetch.mock.calls.filter(([url]) => url === '/devices')).toHaveLength(2);
+    for (const [url, options] of mockFetch.mock.calls) expect(options?.orgIdOverride, String(url)).toBeUndefined();
+  });
+
   it('without a pinned org, hides the partner-wide choice and keeps the organization picker in the All-organizations view', async () => {
     serve();
     useOrgStore.setState({
