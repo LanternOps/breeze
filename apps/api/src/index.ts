@@ -361,6 +361,7 @@ import {
   shutdownAgentCommandRelayWorker,
 } from './jobs/agentCommandRelayWorker';
 import { shutdownAgentCommandRelayQueue } from './services/agentCommandRelay';
+import { stopAgentReconnectGrace } from './services/agentReconnectGrace';
 import { stopAgentStopDelivery } from './services/agentStopDelivery';
 import { startAgentDisconnectSubscriber, stopAgentDisconnectSubscriber } from './services/agentDisconnectSubscriber';
 import { startClusterWaiterSubscriber, stopClusterWaiterSubscriber } from './services/clusterWaiters';
@@ -1677,7 +1678,9 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
         // #13656 W2d: waiters can be settled from other processes until exit.
         stopClusterWaiterSubscriber,
         stopAgentSocketRecheck,
-        // #13656 W3b: pending retries of a session's stop; before the relay queues they use.
+        // #13656 W3b: sessions that wait for their agent, then the pending
+        // repeats of a session's stop; before the relay queues they use.
+        stopAgentReconnectGrace,
         stopAgentStopDelivery,
         // #4134: per-instance producer handles (shared connection; hygiene).
         shutdownAgentCommandRelayQueue,

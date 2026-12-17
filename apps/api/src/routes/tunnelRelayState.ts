@@ -26,6 +26,7 @@ import { tunnelSessions } from '../db/schema';
 import { revokeViewerSession } from '../services/viewerTokenRevocation';
 import { getRemoteAccessBaseline } from '../services/policyBaselineDefaults';
 import { dispatchCommandToAgent } from '../services/agentCommandRelay';
+import { deliverAgentStop, type AgentStopCommand } from '../services/agentStopDelivery';
 import { apiSlotsConfigured } from '../services/apiSlots';
 import { isAgentConnected } from './agentWs';
 import { holdsLiveAgentSocket } from './liveAgentSocket';
@@ -73,6 +74,8 @@ interface TunnelRelayEntry {
   deviceId: string;
   registeredAtMs: number;
   attached: boolean;
+  /** The open was sent and the agent has not answered it yet ({@link trackOpeningTunnel}). */
+  opening: boolean;
   frames: Uint8Array[];
   bufferedBytes: number;
   agentDisconnectedAtMs: number | null;
@@ -130,7 +133,9 @@ function stopSweepTimerIfIdle(): void {
 /**
  * Record that `agentId` opened `tunnelId` for `deviceId`. `attached` is true
  * when a browser socket for the tunnel already exists on this process (the
- * browser may attach before the agent's open report arrives).
+ * browser may attach before the agent's open report arrives). A tunnel tracked
+ * since its open was sent keeps what it has: the device's first bytes can come
+ * before the agent's answer, and an end of it may be in flight.
  */
 export function registerTunnelRelay(
   tunnelId: string,
@@ -139,12 +144,19 @@ export function registerTunnelRelay(
   options: { attached: boolean },
 ): void {
   const previous = entries.get(tunnelId);
+  if (previous?.opening && previous.agentId === agentId && previous.deviceId === deviceId) {
+    previous.opening = false;
+    previous.attached ||= options.attached;
+    previous.registeredAtMs = Date.now();
+    return;
+  }
   if (previous) freeBufferedBytes(previous);
   entries.set(tunnelId, {
     agentId,
     deviceId,
     registeredAtMs: Date.now(),
     attached: options.attached,
+    opening: false,
     frames: [],
     bufferedBytes: 0,
     agentDisconnectedAtMs: null,
@@ -221,26 +233,37 @@ export function releaseTunnelRelayState(tunnelId: string): boolean {
   return true;
 }
 
-/**
- * The agent's socket on this process closed; its tunnels may still come back
- * with it. Not with slots configured: a tunnel no browser has opened yet then
- * ends at once, with the frames held for it (#13656 W3b).
- */
+/** The agent's socket on this process closed; its tunnels may still come back with it. */
 export function noteTunnelAgentDisconnected(agentId: string, nowMs: number = Date.now()): void {
-  const endNow = apiSlotsConfigured();
-  for (const [tunnelId, entry] of entries) {
-    if (endNow && entry.agentId === agentId && !entry.attached && !entry.closePending) {
-      freeBufferedBytes(entry);
-      // Refuses later frames, and a browser that attaches meanwhile: it would get a stream with a gap.
-      entry.overflowed = true;
-      entry.endReason = AGENT_DISCONNECTED_REASON;
-      void endTunnelThenRelease(tunnelId, entry, entry.endReason);
-      continue;
-    }
+  for (const entry of entries.values()) {
     if (entry.agentId === agentId && entry.agentDisconnectedAtMs === null) {
       entry.agentDisconnectedAtMs = nowMs;
     }
   }
+}
+
+/** Whether a tunnel of the agent is held on this process. */
+export function holdsTunnelRelays(agentId: string): boolean {
+  for (const entry of entries.values()) if (entry.agentId === agentId) return true;
+  return false;
+}
+
+/**
+ * The agent has left this process (#13656 W3b): its tunnels that no browser has
+ * opened yet end at once, with the frames held for them. Called through
+ * routes/agentMoveTeardown.ts, only with slots configured.
+ */
+export function endUnattachedTunnelsOnAgentMove(agentId: string): void {
+  for (const [tunnelId, entry] of entries) if (entry.agentId === agentId) endMovedTunnel(tunnelId, entry);
+}
+
+function endMovedTunnel(tunnelId: string, entry: TunnelRelayEntry): void {
+  if (entry.attached || entry.closePending) return;
+  freeBufferedBytes(entry);
+  // Refuses later frames, and a browser that attaches meanwhile: it would get a stream with a gap.
+  entry.overflowed = true;
+  entry.endReason = AGENT_DISCONNECTED_REASON;
+  void endTunnelThenRelease(tunnelId, entry, entry.endReason);
 }
 
 /**
@@ -248,10 +271,18 @@ export function noteTunnelAgentDisconnected(agentId: string, nowMs: number = Dat
  * only from the agent's answer: when the agent moves in between, the answer goes
  * to another process and may never come, and the row would stay open. Call it
  * once the row is committed, and only with slots configured.
+ *
+ * `sentOn` is the connection token of the socket the open went out on. When that
+ * one has ended before the commit, nothing here saw it end, and the open may
+ * have been lost with it, also when the agent is connected here again: the
+ * tunnel ends now.
  */
-export function trackOpeningTunnel(tunnelId: string, agentId: string, deviceId: string): void {
-  if (!entries.has(tunnelId)) registerTunnelRelay(tunnelId, agentId, deviceId, { attached: false });
-  if (!holdsLiveAgentSocket(agentId)) noteTunnelAgentDisconnected(agentId);
+export function trackOpeningTunnel(tunnelId: string, agentId: string, deviceId: string, sentOn: string | null): void {
+  if (entries.has(tunnelId)) return;
+  registerTunnelRelay(tunnelId, agentId, deviceId, { attached: false });
+  const entry = entries.get(tunnelId)!;
+  entry.opening = true;
+  if (sentOn === null || !holdsLiveAgentSocket(agentId, sentOn)) endMovedTunnel(tunnelId, entry);
 }
 
 /** The agent connected to this process again; a later drop starts a new grace. */
@@ -300,14 +331,17 @@ async function endUnattachedTunnel(
     }
   }
   if (!entry.agentCloseSent) {
+    const stop: AgentStopCommand = { id: `tun-close-${tunnelId}`, type: 'tunnel_close', payload: { tunnelId } };
     try {
-      // The relay refuses to run inside a held DB context.
-      const outcome = await runOutsideDbContext(() => dispatchCommandToAgent(entry.agentId, {
-        id: `tun-close-${tunnelId}`,
-        type: 'tunnel_close',
-        payload: { tunnelId },
-      }));
-      entry.agentCloseSent = outcome.status === 'sent' || outcome.status === 'indeterminate';
+      if (apiSlotsConfigured()) {
+        // Repeats it until the agent answers, so there is nothing left to retry here.
+        deliverAgentStop(entry.agentId, stop);
+        entry.agentCloseSent = true;
+      } else {
+        // The relay refuses to run inside a held DB context.
+        const outcome = await runOutsideDbContext(() => dispatchCommandToAgent(entry.agentId, stop));
+        entry.agentCloseSent = outcome.status === 'sent' || outcome.status === 'indeterminate';
+      }
     } catch (err) {
       console.error(`[TunnelRelayState] failed to send the close for tunnel ${tunnelId.slice(0, 12)}:`, err);
     }

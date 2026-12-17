@@ -391,7 +391,10 @@ async function closeExactTerminalConnection(
     if (mayMutate) {
       const stop: AgentStopCommand = { id: `term-stop-${sessionId}`, type: 'terminal_stop', payload: { sessionId } };
       try {
-        if (apiSlotsConfigured()) deliverAgentStop(session.agentId, stop);
+        // Relayed and repeated only when this process is proven to own the
+        // session: with the store down, another one may have taken it over, and
+        // a stop that follows the agent would end its shell.
+        if (apiSlotsConfigured() && provenOwner) deliverAgentStop(session.agentId, stop);
         else sendCommandToAgent(session.agentId, stop);
       } catch (err) {
         console.error(`[TerminalWs] Failed to send terminal_stop for session ${sessionId}:`, err);
@@ -497,14 +500,22 @@ export async function closeTerminalSession(sessionId: string): Promise<boolean> 
   });
 }
 
+/** Whether a terminal of the agent runs on this process. */
+export function holdsTerminals(agentId: string): boolean {
+  for (const session of activeTerminalSessions.values()) if (session.agentId === agentId) return true;
+  return false;
+}
+
 /**
- * The agent's socket here ended (#13656 W3b): end its terminals and tell their
- * viewers, who start new ones. Called through routes/agentMoveTeardown.ts.
+ * The agent has left this process (#13656 W3b): end its terminals, or the one
+ * given, and tell their viewers, who start new ones. Called through
+ * routes/agentMoveTeardown.ts.
  */
-export function endTerminalsOnAgentMove(agentId: string): void {
+export function endTerminalsOnAgentMove(agentId: string, only?: string): void {
   for (const [sessionId, session] of activeTerminalSessions) {
     const ws = session.userWs;
     if (session.agentId !== agentId || !ws || session.state === 'closing') continue;
+    if (only !== undefined && sessionId !== only) continue;
     closeExactTerminalConnection(sessionId, identityOf(session), {
       expectedWs: ws,
       closeSocket: false,
@@ -520,10 +531,10 @@ export function endTerminalsOnAgentMove(agentId: string): void {
   }
 }
 
-/** A send to the agent failed: with slots, whether that is because its socket here is gone; then its terminals end now. */
-function endedByMove(agentId: string): boolean {
+/** The start could not be sent: with slots, whether that is because the agent's socket here is gone; then this terminal ends now. */
+function endedByMove(agentId: string, sessionId: string): boolean {
   if (!apiSlotsConfigured() || holdsLiveAgentSocket(agentId)) return false;
-  endTerminalsOnAgentMove(agentId);
+  endTerminalsOnAgentMove(agentId, sessionId);
   return true;
 }
 
@@ -926,7 +937,7 @@ function createTerminalWsHandlers(
         };
 
         const sent = sendCommandToAgent(device.agentId, startCommand);
-        if (!sent && endedByMove(device.agentId)) return;
+        if (!sent && endedByMove(device.agentId, sessionId)) return;
         if (!sent) {
           ws.send(JSON.stringify({
             type: 'error',

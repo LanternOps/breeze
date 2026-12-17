@@ -705,7 +705,9 @@ function reportRetainedDesktopCleanup(
     | 'lease_renewal'
     | 'start_not_streaming'
     | 'stop_requested'
-    | 'agent_moved',
+    | 'agent_moved'
+    | 'client_close'
+    | 'socket_error',
   error?: unknown,
 ): void {
   console.error('[DesktopWs] cleanup retained for durable recovery', {
@@ -1216,7 +1218,7 @@ function createDesktopWsHandlers(
         boundSession.streamAccepted = false;
         boundSession.connectedDevice = { hostname: device.hostname, osType: device.osType };
         const sent = sendCommandToAgent(device.agentId, startCommand);
-        if (!sent && endedByMove(device.agentId)) return;
+        if (!sent && endedByMove(device.agentId, sessionId)) return;
         if (!sent) {
           ws.send(JSON.stringify({
             type: 'error',
@@ -1538,7 +1540,7 @@ function createDesktopWsHandlers(
                 event: message.event
               }
             });
-            if (!sent && endedByMove(desktopSession.agentId)) return;
+            if (!sent && agentSocketGone(desktopSession.agentId)) return;
             if (!sent) {
               ws.send(JSON.stringify({
                 type: 'error',
@@ -1560,7 +1562,7 @@ function createDesktopWsHandlers(
                 ...(message.maxFps !== undefined && { maxFps: message.maxFps })
               }
             });
-            if (!sent && endedByMove(desktopSession.agentId)) return;
+            if (!sent && agentSocketGone(desktopSession.agentId)) return;
             if (!sent) {
               ws.send(JSON.stringify({
                 type: 'error',
@@ -1595,6 +1597,9 @@ function createDesktopWsHandlers(
         reason: 'client_close',
         terminalStatus: 'disconnected',
         notifyAgent: true,
+      }).catch((error: unknown) => {
+        // Nobody awaits this handler.
+        reportRetainedDesktopCleanup(sessionId, 'client_close', error);
       });
     },
 
@@ -1607,6 +1612,8 @@ function createDesktopWsHandlers(
         reason: 'socket_error',
         terminalStatus: 'failed',
         notifyAgent: true,
+      }).catch((error: unknown) => {
+        reportRetainedDesktopCleanup(sessionId, 'socket_error', error);
       });
     }
   };
@@ -1789,16 +1796,23 @@ export function closeDesktopRelayForStop(sessionId: string): void {
   });
 }
 
+/** Whether a WebSocket-fallback relay of the agent runs on this process. */
+export function holdsDesktopRelays(agentId: string): boolean {
+  for (const session of activeDesktopSessions.values()) if (session.agentId === agentId) return true;
+  return false;
+}
+
 /**
- * The agent's socket here ended (#13656 W3b): end its WebSocket-fallback relays
- * and tell their viewers. The stream stop is a durable command and reaches the
- * agent on its new process. WebRTC sessions have no relay here and go on.
- * Called through routes/agentMoveTeardown.ts.
+ * The agent has left this process (#13656 W3b): end its WebSocket-fallback
+ * relays, or the one given, and tell their viewers. The stream stop is a durable
+ * command and reaches the agent on its new process. WebRTC sessions have no
+ * relay here and go on. Called through routes/agentMoveTeardown.ts.
  */
-export function endDesktopRelaysOnAgentMove(agentId: string): void {
+export function endDesktopRelaysOnAgentMove(agentId: string, only?: string): void {
   for (const [sessionId, session] of activeDesktopSessions) {
     const ws = session.userWs;
     if (session.agentId !== agentId || !ws || session.detachComplete || session.state === 'closing') continue;
+    if (only !== undefined && sessionId !== only) continue;
     session.continuationAuthorized = false;
     closeDesktopSessionLifecycle(sessionId, {
       expectedWs: ws,
@@ -1814,11 +1828,20 @@ export function endDesktopRelaysOnAgentMove(agentId: string): void {
   }
 }
 
-/** A send to the agent failed: with slots, whether that is because its socket here is gone; then its relays end now. */
-function endedByMove(agentId: string): boolean {
-  if (!apiSlotsConfigured() || holdsLiveAgentSocket(agentId)) return false;
-  endDesktopRelaysOnAgentMove(agentId);
+/** The start could not be sent: with slots, whether that is because the agent's socket here is gone; then this relay ends now. */
+function endedByMove(agentId: string, sessionId: string): boolean {
+  if (!agentSocketGone(agentId)) return false;
+  endDesktopRelaysOnAgentMove(agentId, sessionId);
   return true;
+}
+
+/**
+ * With slots configured, whether the agent has no live socket here. It may be
+ * back in a moment (routes/agentMoveTeardown.ts), so input is dropped without a
+ * word: the viewer takes any error frame as the end of the session.
+ */
+function agentSocketGone(agentId: string): boolean {
+  return apiSlotsConfigured() && !holdsLiveAgentSocket(agentId);
 }
 
 /**

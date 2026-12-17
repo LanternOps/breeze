@@ -932,6 +932,40 @@ describe('read-only viewer failure diagnostics preserve live authority', () => {
   });
 });
 
+describe('a proxied page whose tunnel ended because its agent moved (#13656 W3b)', () => {
+  const moved = { type: 'proxy', status: 'disconnected', errorMessage: 'agent_moved' };
+  const ask = (mode?: 'ended-by-move') => authorizeRemoteSessionContinuation(consumed('tunnel'), [PERMISSIONS.REMOTE_ACCESS], ...(mode ? [mode] : []));
+  const denied = (reason: string) => ({ ok: false, status: 403, reason });
+
+  it('is recognised for a user who could still use it, also while the device is offline', async () => {
+    installAuthorizationRows({ kind: 'tunnel', session: moved, deviceStatus: 'offline' });
+    expect(await ask('ended-by-move')).toMatchObject({ ok: true });
+  });
+
+  it('is an ended session like any other on the live path', async () => {
+    installAuthorizationRows({ kind: 'tunnel', session: moved });
+    expect(await ask()).toEqual(denied('session_inactive'));
+  });
+
+  it.each([
+    ['another reason', { session: { ...moved, errorMessage: null } }, 'session_inactive'],
+    ['another user\'s tunnel', { session: { ...moved, userId: 'someone-else' } }, 'session_not_owned'],
+    ['no membership any more', { session: moved, orgMembership: false, partnerOrgAccess: 'none' as const }, 'session_not_owned'],
+    ['no access to the site any more', { session: moved, siteIds: [] }, 'site_denied'],
+    ['no permission any more', { session: moved, permissions: [] }, 'permission_denied'],
+    ['a suspended organization', { session: moved, organizationStatus: 'suspended' }, 'session_not_owned'],
+  ])('%s is refused', async (_name, rows, reason) => {
+    installAuthorizationRows({ kind: 'tunnel', ...rows });
+    expect(await ask('ended-by-move')).toEqual(denied(reason));
+  });
+
+  it('a policy that now refuses the proxy is a refusal', async () => {
+    installAuthorizationRows({ kind: 'tunnel', session: moved });
+    mocks.checkRemoteAccess.mockResolvedValueOnce({ allowed: false });
+    expect(await ask('ended-by-move')).toEqual(denied('policy_denied'));
+  });
+});
+
 describe('tunnel sessions re-prove partner trust on every authorization', () => {
   // Emulates the real decision so the test proves which trust row is read:
   // anything but a trusted owning partner is refused.

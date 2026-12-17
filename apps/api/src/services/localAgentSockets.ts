@@ -25,6 +25,8 @@ export interface LocalAgentSockets {
   isAgentConnected(agentId: string): boolean;
   /** The agent's socket here is open, not superseded, and carries `connectionToken` when one is given. Asked through routes/liveAgentSocket.ts. */
   hasLiveSocket(agentId: string, connectionToken?: string): boolean;
+  /** The connection token of the socket {@link hasLiveSocket} speaks of, or null. Names the socket a command is about to go out on. */
+  liveSocketToken(agentId: string): string | null;
   /** Writes the command to the agent's socket here, synchronously. False when it was not written (routes/agentWs.ts `sendCommandToAgent`). */
   sendCommandToAgent(agentId: string, command: AgentCommand): boolean;
   /** Unfenced close of the agent's one socket here (routes/agentWs.ts `disconnectAgent`). */

@@ -2,10 +2,21 @@
  * What a viewer is told when the agent of its session moves (#13656 W3b).
  *
  * A remote session lives on the API process that holds the agent's socket. When
- * that socket ends (closed, failed, superseded or replaced), the sessions bound
- * to it end too, and the client starts a new one: a fresh session, ticket and
- * slot URL through the same routes and checks. Nothing of the old session is
- * accepted again, and nothing is handed over.
+ * the agent leaves that process, its sessions there end, and the client starts a
+ * new one: a fresh session, ticket and slot URL through the same routes and
+ * checks. Nothing of the old session is accepted again, and nothing is handed
+ * over.
+ *
+ * When an agent has left:
+ *   - its socket here was superseded by one on another process: at once;
+ *   - its socket here ended in any other way: as soon as its presence lease
+ *     names another process (read every 0.5 s), or after 10 s without the agent
+ *     back here. One that comes back to this process in time finds its sessions
+ *     as they were, as with no slots. Meanwhile terminal and desktop input is
+ *     dropped, and a tunnel that has data to send ends, because a byte stream
+ *     cannot have a gap. (services/agentReconnectGrace.ts)
+ * A socket that goes silent without closing is noticed by the pong timeout, 60 s
+ * after its last pong at most, so a session outlives its agent by 70 s at most.
  *
  * Only with BREEZE_API_SLOTS set. With no slots a session outlives a reconnect
  * of its agent, as it always did, and nothing here is ever sent.

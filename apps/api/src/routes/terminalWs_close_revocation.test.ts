@@ -65,6 +65,7 @@ import {
   __resetTerminalWsForTest,
   closeTerminalSession,
   endTerminalsOnAgentMove,
+  holdsTerminals,
 } from './terminalWs';
 import { endRemoteSessionsOnAgentMove } from './agentMoveTeardown';
 import { deliverAgentStop } from '../services/agentStopDelivery';
@@ -346,6 +347,31 @@ describe('the agent of a terminal moves (#13656 W3b)', () => {
     expect(sendCommandToAgent, 'never only to the socket that ended').not.toHaveBeenCalled();
     expect(logSessionAudit).toHaveBeenCalledWith('terminal.session.summary', expect.any(String), 'org-1', expect.objectContaining({ sessionId }));
     expect(ws.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('when the store cannot prove whose session it is, the stop is main\'s one direct send: it does not follow the agent', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const sessionId = nextSessionId();
+    const { ws, handlers } = await openLiveSession(sessionId);
+    getActiveTerminalSession(sessionId)!.sharedLeases.beginClose = async () => { throw new Error('store down'); };
+    vi.mocked(sendCommandToAgent).mockClear();
+    await handlers.onClose({}, ws);
+    expect(sendCommandToAgent).toHaveBeenCalledExactlyOnceWith(AGENT_ID, stopOf(sessionId));
+    expect(deliverAgentStop).not.toHaveBeenCalled();
+  });
+
+  it('a start that fails because the agent has just left ends that terminal only: the others wait for the agent', async () => {
+    const running = nextSessionId();
+    const first = await openLiveSession(running);
+    let here = true;
+    registerLocalAgentSockets({ hasLiveSocket: () => here } as unknown as LocalAgentSockets);
+    const opening = openLiveSession(nextSessionId());
+    vi.mocked(sendCommandToAgent).mockImplementationOnce(() => { here = false; return false; });
+    expect((await opening).ws.close.mock.calls).toEqual([[4043, 'agent_moved']]);
+    expect(first.ws.close).not.toHaveBeenCalled();
+    expect(holdsTerminals(AGENT_ID)).toBe(true);
+    await closeTerminalSession(running);
+    expect(holdsTerminals(AGENT_ID)).toBe(false);
   });
 
   it('a viewer that leaves has its shell stopped the same way; with no slots by the one direct send of main', async () => {

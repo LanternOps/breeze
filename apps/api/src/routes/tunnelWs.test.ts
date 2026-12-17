@@ -215,6 +215,7 @@ import {
   __setTunnelConnectionForTest,
   createTunnelWsRoutes,
   endTunnelsOnAgentMove,
+  holdsTunnels,
   enforceTunnelRevocation,
   handleTunnelDataFromAgent,
   isUserTunnelWsRateLimited,
@@ -889,6 +890,35 @@ describe('the agent of a tunnel moves (#13656 W3b)', () => {
     live(false);
     await main.handlers.onMessage({ data } as never, main.ws as never);
     expect(main.ws.close.mock.calls).toEqual([[4002, 'Agent offline']]);
+  });
+
+  it('data that cannot be sent ends its own tunnel only: the others wait for the agent', async () => {
+    const quiet = makeFakeWs();
+    registerLiveConnection('tunnel-2', quiet, testSharedLeases(Number.MAX_SAFE_INTEGER));
+    const handlers = await captureTunnelHandlers(testSharedLeases(Number.MAX_SAFE_INTEGER));
+    const ws = makeFakeWs();
+    await handlers.onOpen({}, ws as never);
+    live(false);
+    vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
+    await handlers.onMessage({ data: new Uint8Array([1]) } as never, ws as never);
+    expect(ws.close.mock.calls).toEqual([[4043, 'agent_moved']]);
+    expect(quiet.close).not.toHaveBeenCalled();
+    expect(holdsTunnels('agent-1')).toBe(true);
+    expect(holdsTunnels('another-agent')).toBe(false);
+    __setTunnelConnectionForTest('tunnel-2', undefined);
+  });
+
+  it.each(['onClose', 'onError'] as const)('a cleanup that fails never rejects out of %s: nobody awaits it', async (event) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const leases = testSharedLeases(Number.MAX_SAFE_INTEGER);
+    const handlers = await captureTunnelHandlers(leases);
+    const ws = makeFakeWs();
+    await handlers.onOpen({}, ws as never);
+    vi.mocked(leases.beginClose).mockRejectedValueOnce(new Error('store down'));
+    endTunnelsOnAgentMove('agent-1');
+    await expect(handlers[event]({} as never, ws as never)).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledWith('[TunnelWs] cleanup retained for retry', expect.objectContaining({ trigger: event === 'onClose' ? 'viewer_close' : 'socket_error' }));
+    error.mockRestore();
   });
 
   it('a viewer is refused when the agent\'s socket here is not live', async () => {

@@ -11,7 +11,7 @@ vi.mock('drizzle-orm', () => ({
 }));
 vi.mock('../services/agentCommandAwait', () => ({ cancelPendingAgentCommandsByPrefix: h.cancel }));
 
-import { __resetHttpTunnelSessionsForTest, endHttpTunnelsOnAgentMove, noteHttpTunnelServed } from './tunnelHttpSessions';
+import { __resetHttpTunnelSessionsForTest, END_RETRY_WAITS_MS, endHttpTunnelsOnAgentMove, noteHttpTunnelServed, servesHttpTunnels } from './tunnelHttpSessions';
 
 const ended = () => h.where.mock.calls.map(([condition]) => (condition as unknown[][])[0]![2]);
 
@@ -19,7 +19,7 @@ describe('proxied-page tunnels of an agent that moves (#13656 W3b)', () => {
   beforeEach(() => { vi.clearAllMocks(); vi.useFakeTimers(); __resetHttpTunnelSessionsForTest(); vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2'); });
   afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
 
-  it('end with a typed reason, only while open, and what they wait for is given up', () => {
+  it('end with a typed reason, only while open, and what they wait for is given up', async () => {
     noteHttpTunnelServed('agent-1', 't1');
     noteHttpTunnelServed('agent-1', 't2');
     noteHttpTunnelServed('agent-2', 't3');
@@ -29,8 +29,37 @@ describe('proxied-page tunnels of an agent that moves (#13656 W3b)', () => {
       ['in', 'id', ['t1', 't2']], ['eq', 'type', 'proxy'], ['in', 'status', ['pending', 'connecting', 'active']],
     ]);
     expect(h.cancel.mock.calls.map(([, error]) => error)).toEqual(['agent_moved', 'agent_moved']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(servesHttpTunnels('agent-1')).toBe(false);
+    expect(servesHttpTunnels('agent-2')).toBe(true);
     endHttpTunnelsOnAgentMove('agent-1');
     expect(h.where, 'once').toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a database that fails for a moment leaves no row open: they are kept, and tried again until it answers', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    noteHttpTunnelServed('agent-1', 't1');
+    h.where.mockRejectedValueOnce(new Error('database down')).mockRejectedValueOnce(new Error('database down'));
+    endHttpTunnelsOnAgentMove('agent-1');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(servesHttpTunnels('agent-1')).toBe(true);
+    noteHttpTunnelServed('agent-1', 't2');
+    await vi.advanceTimersByTimeAsync(1_000 + 2_000);
+    expect(ended(), 'the same rows, not one opened since').toEqual([['t1'], ['t1'], ['t1']]);
+    endHttpTunnelsOnAgentMove('agent-1');
+    expect(ended()[3]).toEqual(['t2']);
+  });
+
+  it('a database that stays down is not asked for ever', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    noteHttpTunnelServed('agent-1', 't1');
+    h.where.mockRejectedValue(new Error('database down'));
+    endHttpTunnelsOnAgentMove('agent-1');
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(h.where).toHaveBeenCalledTimes(END_RETRY_WAITS_MS.length + 1);
+    expect(vi.getTimerCount()).toBe(0);
+    h.where.mockReset().mockResolvedValue(undefined);
   });
 
   it('an agent with none costs no statement, and with no slots nothing is remembered', () => {

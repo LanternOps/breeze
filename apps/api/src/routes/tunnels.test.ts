@@ -1843,13 +1843,15 @@ describe('with slots configured, an agent that is not connected here (#13656 W3a
 
   describe('the agent moves between the check and the open (#13656 W3b)', () => {
     let here = true;
+    let socket = 'socket-1';
     const viewerRow = { userId: USER_ID, orgId: ORG_ID, deviceId: DEVICE_ID, deviceStatus: 'online', agentId: 'agent-abc', userEmail: 'test@example.com' };
     const rows: unknown[] = [];
     beforeEach(() => {
       here = true;
       rows.length = 0;
       afterCommitWork.length = 0;
-      registerLocalAgentSockets({ hasLiveSocket: () => here } as unknown as LocalAgentSockets);
+      socket = 'socket-1';
+      registerLocalAgentSockets({ hasLiveSocket: () => here, liveSocketToken: () => socket } as unknown as LocalAgentSockets);
       app.route('/vnc-viewer', vncViewerRoutes);
       vi.mocked(db.select).mockReset();
       vi.mocked(db.insert).mockReturnValue(makeAuditAwareInsertChain([sessionRecord]) as any);
@@ -1886,11 +1888,11 @@ describe('with slots configured, an agent that is not connected here (#13656 W3a
       expect(asked).toEqual([undefined]);
     });
 
-    it.each([['tunnel create', create], ['the viewer switch to VNC', switchToVnc]])('%s: a tunnel whose open was sent is tracked once its row is committed, and only with slots', async (_name, send) => {
-      vi.mocked(sendCommandToAgent).mockReturnValue(true);
+    it.each([['tunnel create', create], ['the viewer switch to VNC', switchToVnc]])('%s: a tunnel whose open was sent is tracked once its row is committed, with the socket it went out on, and only with slots', async (_name, send) => {
+      vi.mocked(sendCommandToAgent).mockReset().mockReturnValue(true).mockImplementationOnce(() => { socket = 'replaced'; return true; });
       expect((await send()).ok).toBe(true);
       await commit();
-      expect(trackOpeningTunnel).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'agent-abc', DEVICE_ID);
+      expect(trackOpeningTunnel).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'agent-abc', DEVICE_ID, 'socket-1');
       vi.mocked(trackOpeningTunnel).mockClear();
       vi.stubEnv('BREEZE_API_SLOTS', '');
       vi.mocked(isAgentConnected).mockReturnValueOnce(true);

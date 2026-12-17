@@ -17,6 +17,8 @@ import { AGENT_MOVED_REASON } from '../services/remoteSessionMove';
 import { tunnelHttpCommandPrefix } from '../services/tunnelHttpCommandId';
 
 const OPEN = ['pending', 'connecting', 'active'] as const;
+/** Waits before the rows are tried again when the database failed. After the last, the next request of such a page ends its row (tunnelHttpCore.ts). */
+export const END_RETRY_WAITS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000] as const;
 /** Same as the absolute cap of a session (HTTP_TUNNEL_MAX_SESSION_HOURS, tunnelHttpCore.ts). */
 const FORGET_AFTER_MS = 12 * 60 * 60 * 1000;
 
@@ -34,6 +36,11 @@ export function noteHttpTunnelServed(agentId: string, tunnelId: string): void {
   served.set(agentId, tunnels);
 }
 
+/** Whether this process serves a proxied page of the agent. */
+export function servesHttpTunnels(agentId: string): boolean {
+  return served.has(agentId);
+}
+
 /** End rows that are still open. The page around the tunnel reads the reason and opens a new one. */
 export async function endMovedHttpTunnels(tunnelIds: string[]): Promise<void> {
   await withSystemDbAccessContext(async () => {
@@ -43,17 +50,25 @@ export async function endMovedHttpTunnels(tunnelIds: string[]): Promise<void> {
   });
 }
 
-/** The agent's socket here ended: so do its tunnels, and what they are waiting for. */
+/** The agent has left this process: its tunnels end, and what they are waiting for. They are forgotten once their rows have ended. */
 export function endHttpTunnelsOnAgentMove(agentId: string): void {
   const tunnels = served.get(agentId);
   if (!tunnels) return;
-  served.delete(agentId);
   const ids = [...tunnels.keys()];
-  endMovedHttpTunnels(ids).catch((err: unknown) => {
-    // The next request of such a page ends its row (tunnelHttpCore.ts).
-    console.error(`[tunnelHttpSessions] ending tunnels ${ids.join(', ')} of agent ${agentId.slice(0, 12)} failed:`, err);
-  });
+  endRows(agentId, ids, 0);
   for (const id of ids) cancelPendingAgentCommandsByPrefix(tunnelHttpCommandPrefix(id), AGENT_MOVED_REASON);
+}
+
+function endRows(agentId: string, ids: string[], tries: number): void {
+  endMovedHttpTunnels(ids).then(() => {
+    const tunnels = served.get(agentId);
+    for (const id of ids) tunnels?.delete(id);
+    if (tunnels?.size === 0) served.delete(agentId);
+  }, (err: unknown) => {
+    console.error(`[tunnelHttpSessions] ending tunnels ${ids.join(', ')} of agent ${agentId.slice(0, 12)} failed (attempt ${tries + 1}):`, err);
+    const wait = END_RETRY_WAITS_MS[tries];
+    if (wait !== undefined) setTimeout(() => endRows(agentId, ids, tries + 1), wait).unref?.();
+  });
 }
 
 export function __resetHttpTunnelSessionsForTest(): void {

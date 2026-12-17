@@ -198,7 +198,10 @@ import { createLatestFrameRunner } from '../services/latestFrameRunner';
 import { sniffCommandId, sniffTerminalMessageType } from '../services/agentWsTerminalMessageSniff';
 import { registerConnectedAgentSource } from '../services/capacityMetrics';
 import { registerLocalAgentSockets } from '../services/localAgentSockets';
-import { endRemoteSessionsOnAgentMove } from './agentMoveTeardown';
+import { agentReturnedHere } from '../services/agentReconnectGrace';
+import { deliverAgentStop, noteAgentStopAnswer } from '../services/agentStopDelivery';
+import { apiSlotsConfigured } from '../services/apiSlots';
+import { agentSocketEnded, endRemoteSessionsOnAgentMove } from './agentMoveTeardown';
 import {
   recordAgentWsCredentialClose,
   recordAgentWsCredentialRecheck,
@@ -248,7 +251,7 @@ async function updateTunnelSessionForAuthenticatedDevice(
   tunnelId: string,
   authenticatedDeviceId: string,
   values: Partial<typeof tunnelSessions.$inferInsert>,
-  statusGuard?: TunnelSessionStatus
+  statusGuard?: TunnelSessionStatus | readonly TunnelSessionStatus[]
 ): Promise<{ id: string; deviceId: string } | null> {
   if (!authenticatedDeviceId) return null;
 
@@ -257,7 +260,9 @@ async function updateTunnelSessionForAuthenticatedDevice(
     eq(tunnelSessions.deviceId, authenticatedDeviceId),
   ];
   if (statusGuard) {
-    conditions.push(eq(tunnelSessions.status, statusGuard));
+    conditions.push(typeof statusGuard === 'string'
+      ? eq(tunnelSessions.status, statusGuard)
+      : inArray(tunnelSessions.status, [...statusGuard]));
   }
 
   const [row] = await withSystemDbAccessContext(() =>
@@ -272,6 +277,30 @@ async function updateTunnelSessionForAuthenticatedDevice(
   );
 
   return row ?? null;
+}
+
+const OPEN_TUNNEL_STATUSES = ['pending', 'connecting', 'active'] as const satisfies readonly TunnelSessionStatus[];
+
+/**
+ * With slots configured, a result of the agent that comes late must not rewrite
+ * how, when and why a tunnel ended: the page around it reads the reason
+ * (#13656 W3b). With none, the statement of these results is unchanged.
+ */
+function firstVerdictOnly(): typeof OPEN_TUNNEL_STATUSES | undefined {
+  return apiSlotsConfigured() ? OPEN_TUNNEL_STATUSES : undefined;
+}
+
+/** With slots configured, whether this is a tunnel of the device and it has ended. False for a row not committed yet. */
+async function isEndedTunnelOfDevice(tunnelId: string, authenticatedDeviceId: string): Promise<boolean> {
+  if (!apiSlotsConfigured()) return false;
+  const [row] = await withSystemDbAccessContext(() =>
+    db
+      .select({ status: tunnelSessions.status })
+      .from(tunnelSessions)
+      .where(and(eq(tunnelSessions.id, tunnelId), eq(tunnelSessions.deviceId, authenticatedDeviceId)))
+      .limit(1)
+  );
+  return row !== undefined && !(OPEN_TUNNEL_STATUSES as readonly string[]).includes(row.status);
 }
 
 function extractDesktopSessionId(commandId: string, prefix: 'desk-disconnect-' | 'desk-clipsum-' | 'desk-userend-'): string | null {
@@ -675,7 +704,7 @@ function evictAgentSocket(agentId: string): void {
   // socket's lease, here or on another process, is never touched.
   if (evicted?.presence) evicted.presence.release();
   else if (evicted) void releaseAgentPresence(agentId, { connectionToken: evicted.connectionToken, acceptedAt: 0, epoch: null });
-  endRemoteSessionsOnAgentMove(agentId);
+  agentSocketEnded(agentId);
 }
 
 /**
@@ -1967,8 +1996,9 @@ export async function processOrphanedCommandResult(
           status: 'failed',
           errorMessage: result.error || result.stderr || 'Agent failed to open tunnel',
           endedAt: new Date(),
-        });
+        }, firstVerdictOnly());
         if (!updated) {
+          if (await isEndedTunnelOfDevice(tunnelId, authenticatedDeviceId)) return;
           console.warn(
             `[AgentWs] Rejected tunnel ${tunnelId} open failure from agent ${agentId}: ` +
             `authenticatedDevice=${authenticatedDeviceId}`
@@ -1993,6 +2023,11 @@ export async function processOrphanedCommandResult(
           // Register ownership so agent binary frames are accepted
           // and early data can be buffered before the browser connects.
           registerTunnelOwnership(tunnelId, agentId, updated.deviceId);
+        } else if (await isEndedTunnelOfDevice(tunnelId, authenticatedDeviceId)) {
+          // The tunnel was closed while the agent was still connecting it. The
+          // agent then drops the close and finishes the open, so nothing would
+          // end it. Not the id of the first close: the agent runs an id once.
+          deliverAgentStop(agentId, { id: `tun-close-${tunnelId}-late`, type: 'tunnel_close', payload: { tunnelId } });
         } else {
           console.warn(
             `[AgentWs] Rejected tunnel ${tunnelId} open success from agent ${agentId}: ` +
@@ -2006,8 +2041,10 @@ export async function processOrphanedCommandResult(
     return;
   }
 
-  // Tunnel close/data command results are fire-and-forget.
+  // Tunnel close/data command results are fire-and-forget, but for the close
+  // of a session that moved: that one is repeated until it is answered.
   if (result.commandId.startsWith('tun-close-') || result.commandId.startsWith('tun-data-')) {
+    noteAgentStopAnswer(agentId, result.commandId, result.status, result.error || result.stderr);
     return;
   }
 
@@ -2019,8 +2056,9 @@ export async function processOrphanedCommandResult(
         status: 'disconnected',
         endedAt: new Date(),
         errorMessage: result.error || null,
-      });
+      }, firstVerdictOnly());
       if (!updated) {
+        if (await isEndedTunnelOfDevice(tunnelId, authenticatedDeviceId)) return;
         console.warn(
           `[AgentWs] Rejected tunnel ${tunnelId} close from agent ${agentId}: ` +
           `authenticatedDevice=${authenticatedDeviceId}`
@@ -3655,7 +3693,6 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
         } catch {
           // Best-effort: the orphan may already be torn down.
         }
-        endRemoteSessionsOnAgentMove(agentId);
       }
 
       // Clean up any existing ping state from a previous connection
@@ -3682,6 +3719,8 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
       const markedOnline = presence.open(previous?.presence);
       // Tunnels survive a socket reconnect; a later drop starts a new grace.
       noteTunnelAgentReconnected(agentId);
+      // The same for every other session, with slots configured (#13656 W3b).
+      agentReturnedHere(agentId);
       console.log(`Agent ${agentId} connected via WebSocket. Active connections: ${activeConnections.size}`);
 
       // Update device status under tenant DB context. Pending commands are
@@ -3806,7 +3845,7 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
           ws.close(4008, 'Pong timeout');
           // An agent that moved off a half-open socket is noticed here first:
           // the close above waits for an answer that will not come.
-          if (activeConnections.get(agentId)?.ws === ws) endRemoteSessionsOnAgentMove(agentId);
+          if (activeConnections.get(agentId)?.ws === ws) agentSocketEnded(agentId);
           return;
         }
         try {
@@ -4292,7 +4331,8 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
           const fastResult: Record<string, unknown> | undefined =
             fastMsg.result as Record<string, unknown> | undefined;
           const fastError = fastMsg.error;
-          if (isTerm && fastStatus === 'failed') {
+          const answersStop = isTerm && noteAgentStopAnswer(agentId, fastCommandId, fastStatus, fastError);
+          if (isTerm && fastStatus === 'failed' && !answersStop) {
             // The start command id embeds the terminal connection generation
             // that issued it, so the failure is resolved against that exact
             // lease rather than against whatever currently holds the session
@@ -5055,7 +5095,7 @@ onClose: async (_event: unknown, ws: WSContext) => {
         // Tunnels not yet attached by a browser are released if the agent
         // does not reconnect within the grace (routes/tunnelRelayState.ts).
         noteTunnelAgentDisconnected(agentId);
-        endRemoteSessionsOnAgentMove(agentId);
+        agentSocketEnded(agentId);
         console.log(`Agent ${agentId} disconnected. Active connections: ${activeConnections.size}`);
 
         // Gives up the lease and writes the device offline, unless another
@@ -5084,7 +5124,7 @@ onClose: async (_event: unknown, ws: WSContext) => {
           agentSocketEpochs.delete(agentId);
         }
         noteTunnelAgentDisconnected(agentId);
-        endRemoteSessionsOnAgentMove(agentId);
+        agentSocketEnded(agentId);
         void presence.close('error');
       }
     }
@@ -6151,6 +6191,10 @@ function hasLiveSocket(agentId: string, connectionToken?: string): boolean {
     && (connectionToken === undefined || conn.connectionToken === connectionToken);
 }
 
+function liveSocketToken(agentId: string): string | null {
+  return hasLiveSocket(agentId) ? activeConnections.get(agentId)!.connectionToken : null;
+}
+
 /**
  * Get all connected agent IDs
  */
@@ -6283,6 +6327,7 @@ export async function revalidateLocalAgentSockets(): Promise<AgentSocketRevalida
 registerLocalAgentSockets({
   isAgentConnected,
   hasLiveSocket,
+  liveSocketToken,
   sendCommandToAgent,
   disconnectAgent,
   disconnectAgentCredentialGeneration,

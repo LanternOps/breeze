@@ -20,6 +20,7 @@ on:
       - apps/api/src/services/remoteSessionAuth.ts
       - apps/api/src/services/remoteTicketOwner.ts
       - apps/api/src/services/apiSlots.ts
+      - apps/api/src/services/agentReconnectGrace.ts
       - apps/api/src/services/agentStopDelivery.ts
       - apps/api/src/services/remoteSessionMove.ts
       - apps/api/src/middleware/apiSlotRouting.ts

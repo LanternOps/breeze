@@ -191,6 +191,7 @@ import {
   __resetDesktopWsForTest,
   closeDesktopSessionLifecycle,
   endDesktopRelaysOnAgentMove,
+  holdsDesktopRelays,
   settleDesktopStreamStart,
 } from './desktopWs';
 
@@ -941,22 +942,45 @@ describe('the agent of a WebSocket-fallback desktop moves (#13656 W3b)', () => {
     expect(await startFails()).toEqual(['AGENT_SEND_FAILED']);
   });
 
-  it('input that meets the dead socket first gets the typed end too; with no slots the answer of main', async () => {
-    const moved = await open();
+  it.each([['input', input], ['config', { data: JSON.stringify({ type: 'config', quality: 50 }) }]])('%s while the agent may come back is dropped without a word: an error frame ends the session in the viewer; with no slots the answer of main', async (_kind, message) => {
+    const waiting = await open();
     acceptPublishedStart();
     live(false);
     vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
-    await moved.handlers.onMessage(input, moved.ws);
-    expect(errors(moved.ws)).toEqual(['AGENT_MOVED']);
+    await waiting.handlers.onMessage(message, waiting.ws);
+    expect(errors(waiting.ws)).toEqual([]);
+    expect(waiting.ws.close).not.toHaveBeenCalled();
+    live(true);
+    vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
+    await waiting.handlers.onMessage(message, waiting.ws);
+    expect(errors(waiting.ws), 'refused by a socket that is here').toEqual(['AGENT_DISCONNECTED']);
 
     __resetDesktopWsForTest();
     vi.stubEnv('BREEZE_API_SLOTS', '');
     const main = await open();
     acceptPublishedStart();
     vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
-    await main.handlers.onMessage(input, main.ws);
+    await main.handlers.onMessage(message, main.ws);
     expect(errors(main.ws)).toEqual(['AGENT_DISCONNECTED']);
     expect(main.ws.close).not.toHaveBeenCalled();
+  });
+
+  it.each(['onClose', 'onError'] as const)('a cleanup that fails never rejects out of %s: nobody awaits it', async (event) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { handlers, ws } = await open();
+    acceptPublishedStart();
+    persistDesktopFinalizationIntentMock.mockRejectedValueOnce(new Error('store down'));
+    endDesktopRelaysOnAgentMove(AGENT_ID);
+    await expect(handlers[event]({}, ws)).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('cleanup retained'), expect.objectContaining({ trigger: event === 'onClose' ? 'client_close' : 'socket_error' }));
+    error.mockRestore();
+  });
+
+  it('a relay is found by its agent', async () => {
+    expect(holdsDesktopRelays(AGENT_ID)).toBe(false);
+    await open();
+    expect(holdsDesktopRelays(AGENT_ID)).toBe(true);
+    expect(holdsDesktopRelays('another-agent')).toBe(false);
   });
 
   it('a viewer is refused when the agent\'s socket here is not live', async () => {
