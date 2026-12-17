@@ -32,7 +32,7 @@ describe('values a column cannot read', () => {
     ['a malformed date', { field: 'enrolledAt', operator: 'after', value: '2026-13-45' }],
     ['a range with a blank end', { field: 'lastSeenAt', operator: 'between', value: { from: '2026-01-01', to: '' } as never }],
     ['a duration with no amount', { field: 'lastSeenAt', operator: 'withinLast', value: { amount: Number.NaN, unit: 'days' } }],
-    ['a duration with an unknown unit', { field: 'lastSeenAt', operator: 'withinLast', value: { amount: 3, unit: 'fortnights' } }],
+    ['a duration with an unknown unit', { field: 'lastSeenAt', operator: 'withinLast', value: { amount: 3, unit: 'fortnights' } as never }],
     ['an empty yes/no', { field: 'isHeadless', operator: 'equals', value: '' }],
     ['another word for yes/no', { field: 'hostsWorkloads', operator: 'equals', value: 'maybe' }],
       ['NaN for a whole number', { field: 'uptimeSeconds', operator: 'greaterThan', value: 'NaN' }],
