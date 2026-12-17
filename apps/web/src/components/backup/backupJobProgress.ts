@@ -3,6 +3,7 @@
  * (BackupJobList) and the device Backup tab (DeviceBackupActiveJobs) so the two
  * compute speed, ETA and stall state the same way (#11027).
  */
+import type { TFunction } from 'i18next';
 import type { ActiveBackupJob } from '@breeze/shared';
 
 /**
@@ -144,4 +145,25 @@ export function formatEta(ms: number): string {
   if (ms < HOUR_MS) return `${Math.floor(ms / MINUTE_MS)}m`;
   if (ms < DAY_MS) return `${Math.floor(ms / HOUR_MS)}h ${Math.floor((ms % HOUR_MS) / MINUTE_MS)}m`;
   return `${Math.floor(ms / DAY_MS)}d ${Math.floor((ms % DAY_MS) / HOUR_MS)}h`;
+}
+
+// Only translate whole diagnostic lines. An arbitrary file name or message
+// containing a code must survive unchanged.
+const seedCodes = new Set([
+  'seed_snapshot_dropped',
+  'seed_not_due',
+  'seed_window_closed',
+  'helper_downgraded',
+  'seed_result_missing',
+  'seed_result_mismatch',
+  'base_unavailable',
+  'seed_empty_slice',
+  'deferred_for_update',
+  'deferred_for_reboot',
+]);
+
+export function translateSeedLog(log: string | null | undefined, t: TFunction<'backup'>): string | null {
+  return log?.replace(/^[a-z_]+$/gm, code =>
+    seedCodes.has(code) ? t(/* i18n-dynamic */ `seedJobs.${code}`) : code
+  ) ?? null;
 }

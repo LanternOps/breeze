@@ -33,6 +33,24 @@ describe('DeviceBackupActiveJobs', () => {
     vi.useRealTimers();
   });
 
+  it('shows uploads separately without a percentage or ETA for the seeding mode only', () => {
+    render(<DeviceBackupActiveJobs seedModes={[null]} jobs={[
+      job(),
+      job({ id: 'image', backupMode: 'system_image' }),
+    ]} />);
+    const [seed, image] = screen.getAllByTestId('device-backup-active-job');
+    expect(within(seed!).getByText('Uploading')).toBeTruthy();
+    expect(seed!.textContent).not.toContain('%');
+    expect(within(seed!).queryByTestId('device-backup-active-job-eta')).toBeNull();
+    expect(within(image!).getByTestId('device-backup-active-job-eta')).toBeTruthy();
+  });
+
+  it('distinguishes a seed upload from a scan before the total is known', () => {
+    render(<DeviceBackupActiveJobs seedModes={['file']} jobs={[job({ totalSize: null })]} />);
+    expect(screen.getByText('Uploading')).toBeTruthy();
+    expect(screen.getByRole('progressbar').hasAttribute('aria-valuenow')).toBe(false);
+  });
+
   it('renders nothing without jobs', () => {
     const { container } = render(<DeviceBackupActiveJobs jobs={[]} />);
     expect(container.innerHTML).toBe('');

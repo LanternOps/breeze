@@ -7,6 +7,7 @@ import {
   Filter,
   Loader2,
   PauseCircle,
+  Save,
   Search,
   XCircle
 } from 'lucide-react';
@@ -26,7 +27,8 @@ import { asList } from '@/lib/asList';
 import ReparseSkipNotice from './ReparseSkipNotice';
 import BackupFailureCategoryBadge from './BackupFailureCategoryBadge';
 import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
-import { estimateRemainingMs, formatEta, nextSpeedSample, stallState, writerWaitRemainingMs } from './backupJobProgress';
+import type { TFunction } from 'i18next';
+import { translateSeedLog, estimateRemainingMs, formatEta, nextSpeedSample, stallState, writerWaitRemainingMs } from './backupJobProgress';
 import { splitReparseSkipNotice, stripInlineIndexDropNote, type BackupFailureCategory, type BackupFailureCause, type BackupJobDataAccounting } from '@breeze/shared';
 import { DeviceCell } from '../shared/list';
 
@@ -39,9 +41,10 @@ const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true 
 // snapshot with SOME file failures, under the `partial` threshold. It renders
 // amber too, but is a distinct, more-successful outcome than `partial` and
 // must never be laundered into the green `completed` bucket.
-type JobStatus = 'completed' | 'running' | 'failed' | 'queued' | 'cancelled' | 'partial' | 'completed_with_errors';
+type JobStatus = 'checkpointed' | 'completed' | 'running' | 'failed' | 'queued' | 'cancelled' | 'partial' | 'completed_with_errors';
 
 type BackupJobRaw = {
+  seedSeriesId?: string | null;
   id: string;
   type: string;
   deviceId: string;
@@ -76,6 +79,7 @@ type BackupJobRaw = {
 };
 
 type BackupJob = {
+  seeding: boolean;
   id: string;
   deviceId?: string | null;
   deviceName: string;
@@ -115,7 +119,7 @@ type BackupJob = {
 const POLL_MS = 5000;
 // Statuses a job can no longer leave — used to reconcile optimistic cancels
 // against a possibly-stale poll response.
-const TERMINAL_STATUSES: readonly JobStatus[] = ['completed', 'failed', 'cancelled', 'partial', 'completed_with_errors'];
+const TERMINAL_STATUSES: readonly JobStatus[] = ['checkpointed', 'completed', 'failed', 'cancelled', 'partial', 'completed_with_errors'];
 
 type BackupJobDetails = BackupJobRaw & {
   deviceName?: string | null;
@@ -123,6 +127,7 @@ type BackupJobDetails = BackupJobRaw & {
 };
 
 const statusConfig: Record<JobStatus, { icon: typeof CheckCircle2; className: string }> = {
+  checkpointed: { icon: Save, className: 'text-primary-ink bg-primary/10' },
   completed: {
     icon: CheckCircle2,
     className: 'text-success bg-success/10'
@@ -156,6 +161,7 @@ const statusConfig: Record<JobStatus, { icon: typeof CheckCircle2; className: st
 function normalizeStatus(status?: string): JobStatus {
   if (!status) return 'queued';
   const s = status.toLowerCase();
+  if (s === 'checkpointed') return 'checkpointed';
   if (s === 'running' || s.includes('progress')) return 'running';
   // `partial` must be tested before the completed/failed substring checks so a
   // future value like "partial_complete" can't be laundered into a clean green.
@@ -208,15 +214,16 @@ function cleanedJobLog(errorLog: string | null | undefined): string | null {
   return stripInlineIndexDropNote(errorLog ? stripInternalTagPrefix(errorLog) : null).warning;
 }
 
-function mapJob(raw: BackupJobRaw): BackupJob {
+function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
   // #9543: skipped reparse points are informational, not errors — keep them
   // out of the Errors column so the real failure text is what shows there.
   const status = normalizeStatus(raw.status);
   const rawErrorLog = splitReparseSkipNotice(cleanedJobLog(raw.errorLog)).diagnostic;
   const skipped = isSkippedBackupMessage(status, rawErrorLog);
-  const cleanedErrorLog = skipped && rawErrorLog ? formatSkipReason(rawErrorLog, formatTime) : rawErrorLog;
+  const cleanedErrorLog = skipped && rawErrorLog ? formatSkipReason(rawErrorLog, formatTime) : translateSeedLog(rawErrorLog, t);
   return {
     id: raw.id,
+    seeding: !!raw.seedSeriesId,
     deviceId: raw.deviceId,
     deviceName: raw.deviceName ?? raw.deviceId?.slice(0, 8) ?? '--',
     configName: raw.configName ?? '--',
@@ -236,7 +243,7 @@ function mapJob(raw: BackupJobRaw): BackupJob {
     errorCount: raw.errorCount ?? 0,
     errorDetail: cleanedErrorLog,
     skipped,
-    errorSeverity: skipped ? 'neutral' : status === 'completed' ? 'warning' : 'error',
+    errorSeverity: skipped || status === 'checkpointed' ? 'neutral' : status === 'completed' ? 'warning' : 'error',
     failureCategory: raw.failureCategory ?? null,
     failureCause: raw.failureCause ?? null,
     dataAccounting: raw.dataAccounting ?? null,
@@ -254,6 +261,7 @@ export default function BackupJobList() {
   // resolve against the active locale on every render instead of freezing
   // whatever language happened to be loaded at import time.
   const statusLabels: Record<JobStatus, string> = {
+    checkpointed: t('seedJobs.checkpointed'),
     completed: t('backupJobList.completed'),
     running: t('backupJobList.running'),
     failed: t('backupJobList.failed'),
@@ -302,7 +310,7 @@ export default function BackupJobList() {
       for (const [id, at] of cancelled) {
         if (now - at > POLL_MS * 2) cancelled.delete(id);
       }
-      const nextJobs = (Array.isArray(data) ? data : []).map(mapJob).map((job) => {
+      const nextJobs = (Array.isArray(data) ? data : []).map(raw => mapJob(raw, t)).map((job) => {
         if (!cancelled.has(job.id)) return job;
         if (TERMINAL_STATUSES.includes(job.status)) {
           // Server agrees the job has ended — accept its truth and stop overriding.
@@ -340,7 +348,7 @@ export default function BackupJobList() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     fetchJobs();
@@ -512,6 +520,7 @@ export default function BackupJobList() {
             <option value="all">{t('backupJobList.allStatus')}</option>
             <option value="running">{t('backupJobList.running')}</option>
             <option value="failed">{t('backupJobList.failed')}</option>
+            <option value="checkpointed" data-testid="backup-job-filter-checkpointed">{t('seedJobs.checkpointed')}</option>
             <option value="completed">{t('backupJobList.completed')}</option>
             <option value="completed_with_errors">{t('backupJobList.completedWithErrors')}</option>
             <option value="partial">{t('backupJobList.partial')}</option>
@@ -572,14 +581,14 @@ export default function BackupJobList() {
                 const isCancellable = job.status === 'running' || job.status === 'queued';
                 const isRunning = job.status === 'running';
                 // Percent only when totals are known; otherwise indeterminate.
-                const hasTotal = isRunning && (job.totalSizeBytes ?? 0) > 0;
+                const hasTotal = isRunning && !job.seeding && (job.totalSizeBytes ?? 0) > 0;
                 const percent = hasTotal
                   ? Math.min(100, ((job.transferredSize ?? 0) / (job.totalSizeBytes as number)) * 100)
                   : null;
                 const speedBps = isRunning ? speeds[job.id] : undefined;
                 const showFiles = isRunning && job.fileCount != null && job.totalFiles != null;
                 const { stalled: isStalled, minutes: stalledMinutes } = stallState(job, Date.now());
-                const etaMs = isRunning && !isStalled
+                const etaMs = isRunning && !job.seeding && !isStalled
                   ? estimateRemainingMs({ transferredSize: job.transferredSize, totalSize: job.totalSizeBytes }, speedBps)
                   : null;
                 const writerWaitMs = writerWaitRemainingMs(
@@ -587,7 +596,7 @@ export default function BackupJobList() {
                   Date.now(),
                 );
                 const details = jobDetails[job.id];
-                const detailNotes = splitReparseSkipNotice(cleanedJobLog(details?.errorLog));
+                const detailNotes = splitReparseSkipNotice(translateSeedLog(cleanedJobLog(details?.errorLog), t));
                 const detailSkipped = isSkippedBackupMessage(job.status, detailNotes.diagnostic);
                 const detailText = detailSkipped && detailNotes.diagnostic
                   ? formatSkipReason(detailNotes.diagnostic, formatTime)
@@ -615,7 +624,7 @@ export default function BackupJobList() {
                             <StatusIcon
                               className={cn('h-3.5 w-3.5', job.status === 'running' && 'animate-spin')}
                             />
-                            {statusLabel}
+                            {job.status === 'checkpointed' ? <span data-testid="backup-job-checkpointed">{statusLabel}</span> : statusLabel}
                           </span>
                           {job.errorCount > 0 && (
                             // Issue #3000: the failed-file count was only visible
@@ -667,6 +676,9 @@ export default function BackupJobList() {
                               />
                             </div>
                             <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                              {job.seeding && writerWaitMs == null && (
+                                <span data-testid="backup-job-uploading">{t('seedJobs.uploading')}</span>
+                              )}
                               {percent != null && (
                                 <span>{`${formatNumber(percent, { maximumFractionDigits: 0 })}%`}</span>
                               )}

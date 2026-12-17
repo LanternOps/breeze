@@ -25,6 +25,7 @@ const isKnownMode = (mode: string | null): mode is KnownMode =>
 
 type DeviceBackupActiveJobsProps = {
   jobs: ActiveBackupJob[];
+  seedModes?: readonly (string | null)[];
   /** Omit to hide the Stop button. */
   onStop?: (jobId: string) => void;
   /** The job whose stop request is in flight. Every Stop button is disabled until it ends. */
@@ -35,7 +36,7 @@ type DeviceBackupActiveJobsProps = {
  * "Backup in progress" cards for the device Backup tab (#11027): one card per
  * in-flight job, in the order the status endpoint returns them (running first).
  */
-export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: DeviceBackupActiveJobsProps) {
+export default function DeviceBackupActiveJobs({ jobs, seedModes = [], onStop, stoppingId }: DeviceBackupActiveJobsProps) {
   const { t } = useTranslation('backup');
 
   // Speed comes from consecutive polls. The samples a render reads are only
@@ -70,7 +71,12 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
           const { stalled, minutes } = stallState(job, progress.now);
           const bps = stalled ? undefined : progress.speeds.get(job.id);
           // No speed means no ETA: stalled above, and a resuming run has moved no bytes.
-          const etaMs = estimateRemainingMs(job, bps);
+          // The status endpoint exposes mode, but no series ID. A legacy
+          // single-selection file backup has a null mode.
+          const mode = job.backupMode ?? job.backupType;
+          const seeding = seedModes.some(m => (m ?? 'file') === (mode ?? 'file'));
+          const uploading = seeding && (phase === 'backing_up' || (phase === 'scanning' && !!job.transferredSize));
+          const etaMs = seeding ? null : estimateRemainingMs(job, bps);
           const total = job.totalSize ?? 0;
           const done = job.transferredSize ?? 0;
           // #13805: while the run checks data it already uploaded, no total
@@ -78,14 +84,13 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
           // shows the checked amount instead of "0% · 0 B of N processed".
           const checked = checkPassBytes(job);
           const percent =
-            checked == null && job.status === 'running' && total > 0 ? Math.min(100, (done / total) * 100) : null;
+            !seeding && checked == null && job.status === 'running' && total > 0 ? Math.min(100, (done / total) * 100) : null;
           const heardAt = job.lastKeepaliveAt ?? job.lastProgressAt;
-          const mode = job.backupMode ?? job.backupType;
           return (
             <li
               key={job.id}
               data-testid="device-backup-active-job"
-              data-phase={phase}
+              data-phase={uploading ? 'uploading' : phase}
               className="rounded-md border bg-background p-4"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -95,7 +100,9 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
                       className={cn('h-4 w-4 text-primary', job.status === 'running' && !stalled && 'animate-spin')}
                       aria-hidden="true"
                     />
-                    <span className="text-sm font-medium">{t(/* i18n-dynamic */ `deviceBackupTab.activePhase.${phase}`)}</span>
+                    <span data-testid="device-backup-active-job-phase" className="text-sm font-medium">
+                      {uploading ? t('seedJobs.uploading') : t(/* i18n-dynamic */ `deviceBackupTab.activePhase.${phase}`)}
+                    </span>
                     {stalled && (
                       <span
                         data-testid="device-backup-active-job-stalled"
