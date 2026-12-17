@@ -871,8 +871,9 @@ verified there before the shared lease is acquired), the ticket mint routes (`ro
 and the tunnel ticket path, not checked), `routes/terminalWs.ts`, `routes/desktopWs.ts`, `routes/tunnelWs.ts`,
 `routes/tunnelHttpCore.ts` (verify the generation before the local socket check).
 
-- [ ] Red: `a V3 ticket for another generation is refused`; `a V2 ticket is accepted only while this
-  process is the only live API instance in the registry`; `the mint returns the owner's slot URL`;
+- [ ] Red: `a V3 ticket for another generation is refused`; `with BREEZE_REMOTE_TICKET_V3 on, a V2
+  ticket is accepted only while this process is the only live API instance in the registry` (with it
+  off, as shipped, V2 tickets are redeemed as before); `the mint returns the owner's slot URL`;
   `a slot never authorizes on its own` (A§8 invariant 5).
 - [ ] **Reader first.** The release that carries W3a1 accepts V3 but still mints V2; minting V3 is a
   switch (`BREEZE_REMOTE_TICKET_V3`, default off, on in the perf lab) turned on in the next release
@@ -880,8 +881,8 @@ and the tunnel ticket path, not checked), `routes/terminalWs.ts`, `routes/deskto
   235-259`), so a V3 ticket presented to an old process is consumed and refused: the viewer re-mints.
   Test: `a mixed old/new pair re-mints and connects within one retry`. Persistent remote generation and
   finalization keys (`services/remoteWsSharedLease.ts:58-63, :123-146`, reported) keep their format.
-- [ ] **Mixed-version rule:** during a rolling deploy an old process mints V2; a new process with N > 1
-  refuses it and the viewer re-mints (60 s WS TTL, 300 s HTTP tunnel TTL, reported
+- [ ] **Mixed-version rule:** during a rolling deploy an old process mints V2; a new process with the
+  V3 switch on and N > 1 refuses it and the viewer re-mints (60 s WS TTL, 300 s HTTP tunnel TTL, reported
   `services/remoteSessionAuth.ts:7-8`).
 
 ### Execution split and parallelism (W3a1)
@@ -909,6 +910,42 @@ terminal, desktop and tunnel sessions (`apps/web`, paths not checked), `apps/vie
   there (or the API runs setup on the owner through the routing module); host-mode tunnels carry the slot
   in their host or cookie, decided in the wave. Red: one two-process case per path.
 
+**As built (#14257).** The contract is in `services/apiSlots.ts`.
+
+- `docker/Caddyfile.prod` is unchanged. `docker/render-caddy-api-slots.sh` prints it with one route per
+  slot of `BREEZE_API_SLOTS`, derived from its own `handle @api`, and prints it unchanged with none. W5a
+  ships the script, runs it when the proxy starts (as `docker-compose.multi-api.test.yml` does), gives
+  the proxy and every API process the same `BREEZE_API_SLOTS`, and adds a network alias so that each slot
+  name resolves to its process on port 3001.
+- `BREEZE_API_SLOTS` needs `BREEZE_INSTANCE_SLOT` (a listed name, 25 characters at most) and
+  `BREEZE_REMOTE_TICKET_V3=true` on every API process; boot refuses anything else. A worker needs neither.
+- A setup request on the wrong process is refused with the owner's slot URL, and the client repeats it
+  there. Host-mode tunnels carry the slot in their host: `<tunnel id>--<slot>.<suffix>`.
+- An accepted WebRTC offer names the process that took it, and the viewer posts its late ICE candidates
+  there. A tunnel close is relayed to the owner, whatever the receiving process knows of its peers.
+
+**Installed clients of an older release** ignore slot URLs and never repeat a refused request. Against a
+server with slots, when the proxy picks a process that does not hold the agent (about half of the
+attempts with two processes):
+
+| Client | What happens |
+| --- | --- |
+| Desktop viewer, first connection | The offer fails (409). The viewer falls back to WebSocket with one ticket, which is refused (401). It shows its handshake error and stops; it does not try again by itself |
+| Desktop viewer, Retry button or a dropped session | One attempt at once, then one every 3 s for 30 s, one at a time. It connects if the proxy picks the owner in one of them |
+| Desktop viewer, VNC from a deep link | Works: the server builds the whole WebSocket URL, slot included |
+| Desktop viewer, switch to VNC | Fails with an error (409) |
+| Cached web bundle: terminal, browser VNC | The WebSocket is refused (401) |
+| Cached web bundle: tunnel create, proxy connect, live session list | Fails with an error (409) |
+| Cached web bundle: Network Proxy page | Refuses every slot URL of the server as invalid, in both modes, also when the tunnel itself was created on the owner |
+
+**For W5a and W5c:** enable slots only once the release that carries these clients is the minimum
+supported viewer and web bundle. `BREEZE_API_SLOTS` is the switch; the W5a release notes and W6 docs must
+say so. An operator who enables it earlier sees remote sessions that fail at random for some technicians
+and work after a retry or a page reload, `breeze_api_slot_routing_total{outcome="owner_named"}` rising
+without the same number of repeated requests through `/i/<slot>/`, and
+`breeze_remote_ticket_owner_refusals_total` rising. Reloading the web app fixes the bundle; the viewer
+must be updated.
+
 ### Execution split and parallelism (W3a2)
 
 Proxy (**Opus**), web and viewer clients (**Sonnet**) after the proxy contract is fixed.
@@ -922,6 +959,30 @@ teardown can make the old session ineligible for another ticket (`routes/termina
 `routes/remote/sessions.ts:829-834`, reported). **Files:** `routes/terminalWs.ts`, `desktopWs.ts`,
 `tunnelWs.ts`, the web and viewer reconnect paths. Red: `forced agent reconnect mid-terminal: the viewer
 is back on a new session within 5 s` (W5a0). **Opus.**
+
+**As built (#14258), API and web console.** The contract is in `services/remoteSessionMove.ts`.
+
+- Only with `BREEZE_API_SLOTS` set. With no slots a session outlives a reconnect of its agent, as before.
+- `routes/agentWs.ts` reports every end of an agent socket in the same tick. Sessions end at once when the
+  socket was superseded by one on another process. Otherwise the process waits up to 10 s for the agent and
+  reads its presence lease every 0.5 s: they end when the lease names another process, or when the 10 s are
+  over. An agent that returns to the same process finds its sessions as they were.
+- Terminal, desktop fallback and tunnel viewers get the error
+  frame `AGENT_MOVED` and close code 4043 `agent_moved`. A proxied page has no socket: its row ends with
+  `agent_moved`, which the page reads with its 5 s poll. Live WebRTC sessions are left alone.
+- The web console then starts a new session by itself: up to 7 attempts in 60 s, the first after 1 s.
+- The agent keeps its shells when its socket drops, so `terminal_stop` and `tunnel_close` go to the
+  process that holds the agent now, and are repeated for 5 minutes until the agent answers that they are
+  done. At most 20 are attempted at once and 5,000 wait, per process.
+- **A move is noticed when the old socket ends.** An agent that closes its old socket is noticed within
+  0.5 s of its new lease; one whose old socket stays open at that socket's next lease check (30 s); a silent
+  one at the pong timeout (60 s after its last pong at most). A session outlives its agent by 70 s at most.
+
+**For W5c:** the desktop viewer app does not start over by itself. Its token is good for one session, so
+it shows "The connection to the device was interrupted and this session ended" and the technician starts
+the session again from Breeze. That is the desktop WebSocket fallback and VNC in the viewer; WebRTC
+desktop sessions go on. A drain also cannot stop the shells of a process that exits at once: their
+retries end with the process, so the drain must close agent sockets early enough. An automatic restart in the viewer is a separate wave.
 
 ## W5a — Shipped multi-API topology
 

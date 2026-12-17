@@ -42,7 +42,7 @@ const SOCKET_LOCAL = new Set([
 /**
  * The in-memory command-result waiter (services/agentCommandAwait.ts). The await
  * stays on the socket owner: W2d (#14252) kept command results off Redis, so
- * the request must reach the owner instead (W3a2, #14257).
+ * the request reaches the owner instead, through its slot route (W3a2, #14257).
  */
 const AWAIT_RESULT = new Set(['sendCommandToAgentAwaitResult']);
 
@@ -60,28 +60,35 @@ const ALLOWLIST = new Map<string, { names: ReadonlySet<string>; why: string }>([
   ['services/agentRouting.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent', 'disconnectAgent', 'disconnectAgentCredentialGeneration', 'publishAgentCredentialRevocation']), why: ROUTING }],
   ['services/agentCommandRelayEvict.ts', { names: new Set(['disconnectAgent']), why: ROUTING }],
   ['services/localAgentSockets.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent', 'disconnectAgent', 'disconnectAgentCredentialGeneration']), why: ROUTING }],
+  // Asks whether this process may answer, never whether the agent is online.
+  ['routes/liveAgentSocket.ts', { names: new Set(['isAgentConnected']), why: ROUTING }],
+  // Writes a session's stop here first, then relays it when the agent has moved.
+  ['services/agentStopDelivery.ts', { names: new Set(['sendCommandToAgent']), why: ROUTING }],
   ['services/agentCredentialRevocation.ts', { names: new Set(['publishAgentCredentialRevocation']), why: ROUTING }],
 ]);
 
 /**
  * Exempt references, by file and by name: a file may reference only the names
- * listed for it. Each entry names the wave that removes it.
+ * listed for it.
  *
- * Remote sessions (owner-local) run on the process that owns the agent's
- * socket; W3 routes the viewer to that process and then removes them.
+ * These are owner-local: they run on the process that holds the agent's socket,
+ * and a request for them that arrives elsewhere is sent there by its slot
+ * (services/apiSlots.ts, W3a2 #14257), so the local socket is the whole answer.
+ * A new entry must reach its owner the same way: call `agentOnAnotherProcess`
+ * before the first side effect.
  */
-const W3 = 'W3: remote sessions run on the socket owner';
-const W3A2_AWAIT = 'W3a2 (#14257): the await runs on the socket owner; the request is routed to it (W2d kept results off Redis)';
+const OWNER_LOCAL = 'owner-local: the remote session runs on the socket owner, reached through its slot (W3a2)';
+const OWNER_LOCAL_AWAIT = 'owner-local: the await runs on the socket owner, reached through its slot; no result crosses Redis (W2d, W3a2)';
 const EXEMPT = new Map<string, { names: ReadonlySet<string>; why: string }>([
-  ['routes/tunnels.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: W3 }],
-  ['routes/terminalWs.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: W3 }],
-  ['routes/desktopWs.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent', 'sendDesktopIceCandidateToAgent']), why: W3 }],
-  ['routes/tunnelWs.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: W3 }],
-  ['routes/tunnelRelayState.ts', { names: new Set(['isAgentConnected']), why: W3 }],
-  ['routes/tunnelHttpCore.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgentAwaitResult']), why: W3A2_AWAIT }],
-  ['routes/remote/sessions.ts', { names: new Set(['sendCommandToAgent', 'sendDesktopIceCandidateToAgent']), why: W3 }],
-  ['services/agentCommandAwait.ts', { names: new Set(['sendCommandToAgent', 'sendCommandToAgentAwaitResult']), why: W3A2_AWAIT }],
-  ['routes/devices/sessions.ts', { names: new Set(['sendCommandToAgentAwaitResult']), why: W3A2_AWAIT }],
+  ['routes/tunnels.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: OWNER_LOCAL }],
+  ['routes/terminalWs.ts', { names: new Set(['sendCommandToAgent']), why: OWNER_LOCAL }],
+  ['routes/desktopWs.ts', { names: new Set(['sendCommandToAgent', 'sendDesktopIceCandidateToAgent']), why: OWNER_LOCAL }],
+  ['routes/tunnelWs.ts', { names: new Set(['sendCommandToAgent']), why: OWNER_LOCAL }],
+  ['routes/tunnelRelayState.ts', { names: new Set(['isAgentConnected']), why: OWNER_LOCAL }],
+  ['routes/tunnelHttpCore.ts', { names: new Set(['sendCommandToAgentAwaitResult']), why: OWNER_LOCAL_AWAIT }],
+  ['routes/remote/sessions.ts', { names: new Set(['sendCommandToAgent', 'sendDesktopIceCandidateToAgent']), why: OWNER_LOCAL }],
+  ['services/agentCommandAwait.ts', { names: new Set(['sendCommandToAgent', 'sendCommandToAgentAwaitResult']), why: OWNER_LOCAL_AWAIT }],
+  ['routes/devices/sessions.ts', { names: new Set(['sendCommandToAgentAwaitResult']), why: OWNER_LOCAL_AWAIT }],
 ]);
 
 interface Reference {
@@ -243,7 +250,7 @@ describe('agent socket calls go through services/agentRouting.ts (#13656 W2c)', 
       + 'disconnectGeneration); sendCommandToAgentAwaitResult waits in this process only').toEqual([]);
   }, SCAN_TIMEOUT_MS);
 
-  it('the await-result ban is live: the real scan finds every current user of it, each admitted only by its W3a2 entry', () => {
+  it('the await-result ban is live: the real scan finds every current user of it, each admitted only by its owner-local entry', () => {
     const awaitUsers = rawReferences(BANNED)
       .filter((r) => r.name === 'sendCommandToAgentAwaitResult')
       .map((r) => r.path);
@@ -255,7 +262,7 @@ describe('agent socket calls go through services/agentRouting.ts (#13656 W2c)', 
       'services/agentCommandAwait.ts',
     ]);
     for (const path of new Set(awaitUsers)) {
-      expect(EXEMPT.get(path)?.why, `${path} uses the await without the wave that removes it`).toBe(W3A2_AWAIT);
+      expect(EXEMPT.get(path)?.why, `${path} uses the await without an owner-local entry`).toBe(OWNER_LOCAL_AWAIT);
     }
     // And with those exemptions taken away, the same scan fails.
     const withoutAwaitExemptions = new Map([...EXEMPT].map(([path, entry]) => [

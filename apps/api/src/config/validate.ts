@@ -35,7 +35,10 @@ import {
   parseEventPermissionEpochMode,
   parseApproverAssuranceDefaultEnforceFrom,
   parseOAuthAuthEpochEnforceAfter,
+  isRoutableSlot,
   isValidInstanceSlot,
+  ROUTED_SLOT_MAX_LENGTH,
+  splitApiSlots,
 } from './env';
 
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1055,6 +1058,8 @@ const envObjectSchema = z
     // remoteTicketV3Enabled() in env.ts; checked in the superRefine below.
     BREEZE_INSTANCE_SLOT: z.string().optional(),
     BREEZE_REMOTE_TICKET_V3: z.string().optional(),
+    // The slots the proxy routes (#13656 W3a2). Read by breezeApiSlots() in env.ts.
+    BREEZE_API_SLOTS: z.string().optional(),
 
     // M365 Tier-3 write-action AI tools (the ten M365_HEADLESS_ACTIONS tools, e.g. m365_disable_user)
     // and the action-intents release worker's headless dispatch. Dark by
@@ -3022,6 +3027,25 @@ const envSchema = envObjectSchema
           'BREEZE_REMOTE_TICKET_V3 must be a boolean (true/false, 1/0, yes/no, on/off) when set. ' +
           'Defaults to false (viewer tickets are minted in the V2 format).',
       });
+    }
+    // #13656 W3a2. Slot URLs are followed by browsers and viewers, so a list
+    // this process cannot serve is refused here and not found out by them.
+    const apiSlots = splitApiSlots(data.BREEZE_API_SLOTS);
+    if (apiSlots.length > 0) {
+      const refuse = (message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['BREEZE_API_SLOTS'], message });
+      if (!apiSlots.every(isRoutableSlot) || new Set(apiSlots).size !== apiSlots.length) {
+        refuse(
+          'BREEZE_API_SLOTS must list different slot names, separated by commas or spaces, each 1 to '
+          + `${ROUTED_SLOT_MAX_LENGTH} lowercase letters, digits or inner hyphens (for example "api-1,api-2").`,
+        );
+      } else if (breezeRoleRaw !== 'worker') {
+        if (!apiSlots.includes(instanceSlotRaw)) {
+          refuse('BREEZE_API_SLOTS must include this process\'s own BREEZE_INSTANCE_SLOT: the proxy has no route to it otherwise.');
+        }
+        if (!['true', '1', 'yes', 'on'].includes(remoteTicketV3Raw)) {
+          refuse('BREEZE_API_SLOTS needs BREEZE_REMOTE_TICKET_V3=true: only a V3 viewer ticket names the slot to connect to.');
+        }
+      }
     }
     if (
       (breezeRoleRaw === 'api' || breezeRoleRaw === 'worker')

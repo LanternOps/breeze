@@ -1,6 +1,7 @@
 import type { LockSkipReason } from '@breeze/shared';
 import { i18n } from '../lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
+import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
 import { extractApiError } from '../lib/apiError';
 import { createCancellableRequest } from '../lib/cancellableRequest';
 import type { ScriptAdmissionResult } from '@breeze/shared';
@@ -587,7 +588,7 @@ export function scriptTargetSessions(sessions: LiveSession[]): LiveSession[] {
  * failure loudly rather than showing an empty picker.
  */
 export async function fetchLiveSessions(deviceId: string): Promise<LiveSession[]> {
-  const response = await fetchWithAuth(`/devices/${deviceId}/sessions/live`);
+  const response = await fetchFromAgentOwner(`/devices/${deviceId}/sessions/live`);
   const body = await response.json().catch(() => null);
   if (!response.ok) {
     throw new Error((body as { error?: string } | null)?.error ?? 'Failed to list sessions');

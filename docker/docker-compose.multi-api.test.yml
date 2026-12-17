@@ -4,7 +4,7 @@
 # least-connections proxy, for the `multi-api` CI job and the perf lab. It is an
 # overlay on the shipped docker-compose.yml and changes nothing in it. Running
 # more than one API process is not supported outside this file yet: per-process
-# state still breaks for remote sessions, uploads, AI sessions and others.
+# state still breaks for uploads, AI sessions and others.
 #
 # From the repo root (the overlay's relative paths resolve there):
 #
@@ -34,6 +34,11 @@ x-api-process: &api-process
   BINARY_SOURCE: disabled
   # Off in every release so far; on here and in the perf lab first.
   BREEZE_REMOTE_TICKET_V3: "true"
+  # The slots the proxy routes; the caddy service below gets the same value.
+  BREEZE_API_SLOTS: &api-slots api-1,api-2
+  # Network Proxy host mode, so its slot routes are covered too. `.test` never
+  # resolves; the suite sends the Host header itself.
+  TUNNEL_ORIGIN_TEMPLATE: https://{id}.multi-api-tunnel.test
   # Per-host shared storage (#14253): opt-in, set only in this overlay.
   SOFTWARE_UPLOAD_DIR: /var/lib/breeze-shared/uploads
   SOFTWARE_UPLOAD_DIR_SHARED: "true"
@@ -63,6 +68,10 @@ services:
       - api_shared:/var/lib/breeze-shared
     ports:
       - "${MULTI_API_BIND_ADDR:-127.0.0.1}:${MULTI_API_1_PORT:-13001}:3001"
+    # The proxy reaches a slot by its name.
+    networks:
+      breeze:
+        aliases: [api-1]
 
   # Slot 2. `api_data` (/data) is already shared, being one named volume;
   # screenshots, chunked uploads and AI transcripts are shared through
@@ -110,11 +119,21 @@ services:
       # Space-separated. The default belongs here: Caddy's own {$VAR:default}
       # ignores a set-but-empty variable and then adapts to NO upstreams.
       MULTI_API_UPSTREAMS: ${MULTI_API_UPSTREAMS:-api:3001 api-2:3001}
+      BREEZE_API_SLOTS: *api-slots
+      TUNNEL_SITE_ADDRESS: http://*.multi-api-tunnel.test
+      TUNNEL_HOST_SUFFIX: multi-api-tunnel.test
+    # Adds the slot routes to the file. W5a ships the same two lines.
+    entrypoint: ["sh", "-ec"]
+    command:
+      - |
+        sh /etc/caddy/render-caddy-api-slots.sh /etc/caddy/Caddyfile > /tmp/Caddyfile
+        exec caddy run --config /tmp/Caddyfile --adapter caddyfile
     ports: !override
       - "${MULTI_API_BIND_ADDR:-127.0.0.1}:${MULTI_API_PROXY_PORT:-13080}:80"
     volumes:
       # Replaces the shipped file: Compose merges volumes by target path.
       - ./docker/Caddyfile.multi-api.test:/etc/caddy/Caddyfile:ro
+      - ./docker/render-caddy-api-slots.sh:/etc/caddy/render-caddy-api-slots.sh:ro
     depends_on: !override
       api:
         condition: service_healthy
