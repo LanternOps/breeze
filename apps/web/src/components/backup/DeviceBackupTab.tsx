@@ -835,7 +835,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                         ) : jStatus === 'pending' ? (
                           '-'
                         ) : job.dataAccounting ? (
-                          <BackupJobDataSummary accounting={job.dataAccounting} variant="cell" />
+                          <BackupJobDataSummary accounting={job.dataAccounting} variant="cell" checkpoint={job.status === 'checkpointed'} />
                         ) : (
                           formatBytes(job.totalSize, '-')
                         )}

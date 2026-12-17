@@ -198,7 +198,9 @@ describe('DeviceBackupTab', () => {
   });
 
   it('labels checkpoints in history and the last run, translating diagnostics and failure summaries', async () => {
-    const checkpoint = { id: 'one', status: 'checkpointed', errorLog: 'seed_snapshot_dropped' };
+    const checkpoint = { id: 'one', status: 'checkpointed', errorLog: 'seed_snapshot_dropped', dataAccounting: {
+      protectedBytes: null, uploadedBytes: null, reusedBytes: null, processedBytes: 1073741824, runKind: null, fullRunReason: null,
+    } };
     const failure = { id: 'two', status: 'failed', errorLog: 'base_unavailable', failureSummary: 'base_unavailable' };
     fetchMock.mockImplementation(async input => {
       if (input === '/backup/status/device-1') return makeJsonResponse({ data: { protected: true, lastJob: checkpoint } });
@@ -212,6 +214,7 @@ describe('DeviceBackupTab', () => {
     expect(screen.getAllByText('The checkpoint was discarded.')).toHaveLength(2);
     expect(screen.getByText('The previous backup is unavailable.')).toBeVisible();
     expect(screen.queryByText(/seed_snapshot_dropped|base_unavailable/)).toBeNull();
+    expect(screen.getByTestId('backup-job-data-summary')).toHaveTextContent(/^1(\.00)? GB$/);
   });
 
   it('runs a backup now and refreshes on success', async () => {

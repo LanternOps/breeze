@@ -89,6 +89,13 @@ describe('outstanding files', () => {
     expect(await screen.findByTestId('seed-truncated')).toHaveTextContent('This list may be incomplete.');
     expect(screen.queryByTestId('seed-empty')).toBeNull();
   });
+  it('does not deny left-out files when the list is empty but the count is not', async () => {
+    request.mockResolvedValue(Response.json({ data: [], truncated: false }));
+    render(row({ outstandingFiles: 3 }));
+    toggle();
+    expect(await screen.findByTestId('seed-truncated')).toHaveTextContent('This list may be incomplete.');
+    expect(screen.queryByTestId('seed-empty')).toBeNull();
+  });
   it('reports the limit when the truncated response contains 100 files', async () => {
     const data = Array.from({ length: 100 }, (_, i) => ({ path: String(i), reason: 'unreadable' }));
     request.mockResolvedValue(Response.json({ data, truncated: true }));
@@ -106,7 +113,7 @@ describe('outstanding files', () => {
   it.each([[200, /No files were left out/], [422, /multiple parts/], [502, /Could not load/], [429, /Try again/]] as const)(
     'handles %s', async (status, message) => {
       request.mockResolvedValue(Response.json({ data: [], truncated: false }, { status }));
-      render(row());
+      render(row({ outstandingFiles: null }));
       toggle();
       expect(await screen.findByText(message)).toBeVisible();
       toggle();

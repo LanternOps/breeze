@@ -701,7 +701,7 @@ export default function BackupJobList() {
                             </div>
                           </div>
                         ) : job.dataAccounting && job.status !== 'queued' ? (
-                          <BackupJobDataSummary accounting={job.dataAccounting} variant="cell" />
+                          <BackupJobDataSummary accounting={job.dataAccounting} variant="cell" checkpoint={job.status === 'checkpointed'} />
                         ) : (
                           job.size
                         )}
@@ -812,7 +812,7 @@ export default function BackupJobList() {
                               accounting={details.dataAccounting}
                               variant="detail"
                               resumedAt={details.resumedAt}
-                              inFlight={isRunning || job.status === 'queued'}
+                              inFlight={isRunning || job.status === 'queued' || job.status === 'checkpointed'}
                             />
                           )}
                           {detailNotes.reparseSkipped && (

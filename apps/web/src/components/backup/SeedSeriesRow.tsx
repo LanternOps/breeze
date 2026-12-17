@@ -83,7 +83,7 @@ function OutstandingFiles({ series }: Pick<Props, 'series'>) {
     if (typeof result === 'string') {
       return <p data-testid={`seed-${result}`} className="text-warning-ink">{t(/* i18n-dynamic */ `seedSeries.${result}`)}</p>;
     }
-    if (result.truncated) {
+    if (result.truncated || (!files.length && series.outstandingFiles)) {
       return <p data-testid="seed-truncated">{files.length === 100 ? t('seedSeries.truncated') : t('seedSeries.incomplete')}</p>;
     }
     if (!files.length) return <p data-testid="seed-empty">{t('seedSeries.empty')}</p>;
