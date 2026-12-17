@@ -11,7 +11,7 @@ const refresh = vi.fn();
 const series: SeedSeries = {
   id: 's1', deviceId: 'd1', backupMode: null, phase: 'seeding', hold: null, holdReason: null,
   inventoryComplete: true, bytesInventoried: 2048, bytesCovered: 1024, filesCovered: 12, filesInventoried: 24,
-  outstandingFiles: 3, lastAdvanceAt: null, nextEligibleAt: null, liveRoots: null, restartedFromBytes: null,
+  outstandingFiles: 3, lastAdvanceAt: '2026-01-01T12:00:00Z', nextEligibleAt: null, liveRoots: null, restartedFromBytes: null,
 };
 function row(changes: Partial<SeedSeries> = {}, canExecute = true) {
   return <SeedSeriesRow series={{ ...series, ...changes }} canExecute={canExecute} onRefresh={refresh} />;
@@ -40,10 +40,11 @@ describe('checkpoint coverage', () => {
     expect(screen.getByRole('heading', { name: /System image backup/ })).toBeVisible();
   });
   it('omits unknown totals and absent notices', () => {
-    const view = render(row({ inventoryComplete: false, phase: 'inventorying' }));
+    const view = render(row({ inventoryComplete: false, phase: 'inventorying', lastAdvanceAt: null }));
     expect(screen.getByText(/Counting files/)).toBeVisible();
     expect(view.container.textContent).not.toContain('%');
     for (const id of ['last', 'next', 'live', 'restarted']) expect(screen.queryByTestId('seed-' + id)).toBeNull();
+    expect(screen.queryByTestId('seed-outstanding')).toBeNull();
     view.rerender(row({ bytesInventoried: 0, phase: 'reconciling' }));
     expect(screen.getByText(/Checking for changes/)).toBeVisible();
     expect(view.container.textContent).not.toContain('%');

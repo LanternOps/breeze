@@ -188,7 +188,8 @@ export function SeedSeriesRow({ series, timezone, canExecute, onRefresh }: Props
       </div>
       {!!series.liveRoots && <p data-testid="seed-live" className="text-warning-ink">{t('seedSeries.live')}</p>}
       {series.restartedFromBytes != null && <p data-testid="seed-restarted">{t('seedSeries.restarted', { size: formatBytes(series.restartedFromBytes) })}</p>}
-      <OutstandingFiles key={lastAdvanceAt} series={series} />
+      {/* Before the first checkpoint nothing can tell which files are left out. */}
+      {lastAdvanceAt && <OutstandingFiles key={lastAdvanceAt} series={series} />}
     </section>
   );
 }

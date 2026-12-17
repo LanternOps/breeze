@@ -24,8 +24,7 @@ const isKnownMode = (mode: string | null): mode is KnownMode =>
   mode != null && (MODE_KEYS as readonly string[]).includes(mode);
 
 type DeviceBackupActiveJobsProps = {
-  // Older status endpoints omit the series id.
-  jobs: (ActiveBackupJob & { seedSeriesId?: string | null })[];
+  jobs: ActiveBackupJob[];
   /** Omit to hide the Stop button. */
   onStop?: (jobId: string) => void;
   /** The job whose stop request is in flight. Every Stop button is disabled until it ends. */
