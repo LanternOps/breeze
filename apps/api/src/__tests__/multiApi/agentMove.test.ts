@@ -249,7 +249,8 @@ describe('an agent that moves during a remote session, on two real API processes
       expect(second.id).not.toBe(first.id);
       await eventually('the new stream start', 5_000, async () => commands(agent, 'desktop_stream_start')[1]);
       await eventually('the old stream stop', 10_000, async () => commands(agent, 'desktop_stream_stop')[0]);
-      await becomes('the old session row', 40_000, () => sessionState(first.id), 'disconnected/connection_lost');
+      // Which of the two is a race: the new session ends a row whose stop the agent has not confirmed yet.
+      await eventually('the old session row', 40_000, async () => /^disconnected\/(connection_lost|superseded)$/.test(sessionState(first.id)) || undefined);
       expect(second.viewer.closed).toBeNull();
     }, 90_000);
 

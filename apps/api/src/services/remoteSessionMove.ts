@@ -31,7 +31,9 @@
  *     page around it reads with its ordinary poll, and a request to the old
  *     process answers 409.
  *   - Rows: terminal and desktop end `disconnected` / `connection_lost`. Tunnels
- *     end `disconnected`, as on any agent disconnect.
+ *     end `disconnected`, as on any agent disconnect. A desktop row ends only once
+ *     the agent has confirmed its stop, so the client's new session can be first:
+ *     then it ends `disconnected` / `superseded`, as when a user starts over.
  *   - Live WebRTC sessions are left alone: their media does not pass through
  *     the API.
  * The desktop viewer app shows the frame's message and does not start over by
