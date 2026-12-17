@@ -4,6 +4,9 @@
  * on the process that holds the agent now. The contract is in
  * services/remoteSessionMove.ts.
  *
+ * An agent that returns to its own process in time ends nothing: that is how it
+ * was with one process, and those cases are here too.
+ *
  * The client here is the web console: a signed-in administrator, who sends a
  * request where it always did, follows a typed refusal once, and after a typed
  * end starts over with the waits of apps/web/src/lib/agentMoved.ts. Nothing of
@@ -170,6 +173,25 @@ describe('an agent that moves during a remote session, on two real API processes
   const becomes = (what: string, ms: number, read: () => string, expected: string) =>
     eventually(what, ms, async () => { const now = read(); if (now !== expected) throw new Error(`it is ${now}`); return true; });
 
+  const proxied = (agent: SimAgent) => {
+    agent.respond = ({ type }) => (type === 'http_request' ? JSON.stringify({
+      status: 200, headers: { 'Content-Type': ['text/plain'] }, bodyB64: Buffer.from('device page').toString('base64'),
+    }) : undefined);
+    const create = () => createTunnel(PROXY, { deviceId: agent.deviceId, type: 'proxy', targetHost: TARGET, targetPort: 80 });
+    const openPage = async (existing?: string) => {
+      const id = existing ?? await create();
+      const { url } = await admin.call<{ url: string }>(PROXY, 'POST', `/tunnels/${id}/http-ticket`);
+      const entered = await get(`${PROXY}${url}`);
+      expect(entered.status, entered.body).toBe(302);
+      const cookie = (entered.headers['set-cookie'] ?? []).map((c) => c.split(';')[0]).join('; ');
+      const load = () => get(`${PROXY}${entered.headers.location}`, { cookie });
+      const page = await load();
+      if (page.status !== 200) throw new Error(`the proxied page answered ${page.status} ${page.body}`);
+      return { id, load };
+    };
+    return { create, openPage };
+  };
+
   beforeAll(async () => {
     redis = openRedis();
     await stackSettled();
@@ -241,25 +263,6 @@ describe('an agent that moves during a remote session, on two real API processes
       await eventually('the old tunnel to be closed on the agent', 5_000, async () => commands(agent, 'tunnel_close')[0]);
       expect(second.viewer.closed).toBeNull();
     });
-
-    const proxied = (agent: SimAgent) => {
-      agent.respond = ({ type }) => (type === 'http_request' ? JSON.stringify({
-        status: 200, headers: { 'Content-Type': ['text/plain'] }, bodyB64: Buffer.from('device page').toString('base64'),
-      }) : undefined);
-      const create = () => createTunnel(PROXY, { deviceId: agent.deviceId, type: 'proxy', targetHost: TARGET, targetPort: 80 });
-      const openPage = async (existing?: string) => {
-        const id = existing ?? await create();
-        const { url } = await admin.call<{ url: string }>(PROXY, 'POST', `/tunnels/${id}/http-ticket`);
-        const entered = await get(`${PROXY}${url}`);
-        expect(entered.status, entered.body).toBe(302);
-        const cookie = (entered.headers['set-cookie'] ?? []).map((c) => c.split(';')[0]).join('; ');
-        const load = () => get(`${PROXY}${entered.headers.location}`, { cookie });
-        const page = await load();
-        if (page.status !== 200) throw new Error(`the proxied page answered ${page.status} ${page.body}`);
-        return { id, load };
-      };
-      return { create, openPage };
-    };
 
     it('a proxied page that was not open yet when the agent moved opens on its new process', async () => {
       const agent = await agentOn(old);
@@ -351,21 +354,100 @@ describe('an agent that moves during a remote session, on two real API processes
     expect({ status: res.status, ...await res.json() as Refusal }).toMatchObject({ status: 409, code: 'AGENT_ON_OTHER_SLOT', slotUrl: '/i/api-2' });
   }, 90_000);
 
-  it('an agent that reconnects to the same process ends its sessions there too', async () => {
+  it.each([
+    ['its old socket closed first', async (agent: SimAgent) => { agent.close(); await sleep(3_000); await agent.connect(API_1); }],
+    ['the new socket replaced the old one', async (agent: SimAgent) => { await agent.connect(API_1); }],
+  ])('an agent that returns to the same process within the grace: terminal, desktop WebSocket and tunnel survive, and input flows (%s)', async (_name, reconnect) => {
     const agent = await agentOn(API_1);
-    const first = await openSession(PROXY, agent, 'terminal');
+    const terminal = await openSession(PROXY, agent, 'terminal');
+    const desktop = await openSession(PROXY, agent, 'desktop');
+    const start = await eventually('the stream start', 5_000, async () => commands(agent, 'desktop_stream_start')[0]);
+    agent.send({ type: 'command_result', commandId: start, status: 'completed', result: { sessionId: desktop.id, screenWidth: 800, screenHeight: 600 } });
+    await eventually('the desktop', 5_000, async () => desktop.viewer.frames.some(({ type }) => type === 'connected') || undefined);
+    const tunnel = await openVnc(PROXY, agent);
+    await reconnect(agent);
+    await online(agent);
+    terminal.viewer.socket.send(JSON.stringify({ type: 'data', data: 'ls' }));
+    desktop.viewer.socket.send(JSON.stringify({ type: 'input', event: { type: 'mouse_move', x: 1, y: 1 } }));
+    tunnel.viewer.socket.send(new Uint8Array([1, 2, 3]));
+    await eventually('the terminal input', 5_000, async () => commands(agent, 'terminal_data')[0]);
+    await eventually('the desktop input', 5_000, async () => commands(agent, 'desktop_input')[0]);
+    await eventually('the tunnel data', 5_000, async () => commands(agent, 'tunnel_data')[0]);
+    // Past the grace, so that nothing is still waiting to end them.
+    await sleep(11_000);
+    for (const { viewer } of [terminal, desktop, tunnel]) expect(viewer.closed).toBeNull();
+    expect([...commands(agent, 'terminal_stop'), ...commands(agent, 'tunnel_close'), ...commands(agent, 'desktop_stream_stop')]).toEqual([]);
+    expect(sessionState(terminal.id)).toBe('active/');
+    expect(tunnelState(tunnel.id)).toBe('active/');
+  }, 60_000);
+
+  it('a proxied page waits for an agent that returns to the same process: its tunnel goes on', async () => {
+    const agent = await agentOn(API_1);
+    const { openPage } = proxied(agent);
+    const page = await openPage();
+    agent.close();
+    await sleep(1_000);
+    expect((await page.load()).status, 'no answer while it is away, but not the end').toBeGreaterThanOrEqual(500);
+    expect(tunnelState(page.id)).toBe('active/');
     await agent.connect(API_1);
-    await first.viewer.movedWithin(5_000);
-    await eventually('the old shell to be stopped', 5_000, async () => commands(agent, 'terminal_stop').includes(`term-stop-${first.id}`) || undefined);
-    const second = await restart(() => openSession(PROXY, agent, 'terminal'));
-    expect(second.viewer.closed).toBeNull();
-  });
+    await online(agent);
+    expect((await page.load()).status).toBe(200);
+    expect(tunnelState(page.id)).toBe('active/');
+  }, 60_000);
+
+  it('an agent that does not return ends its sessions after the grace, not before', async () => {
+    const agent = await agentOn(API_1);
+    const { viewer } = await openSession(PROXY, agent, 'terminal');
+    const at = Date.now();
+    agent.close();
+    await viewer.movedWithin(15_000);
+    expect(viewer.closed!.at - at).toBeGreaterThanOrEqual(9_500);
+    expect(viewer.closed!.at - at).toBeLessThan(12_000);
+  }, 60_000);
+
+  it('a stop the agent refuses on its new process is repeated until it is done', async () => {
+    const agent = await agentOn(API_1);
+    const { id, viewer } = await openSession(PROXY, agent, 'terminal');
+    let refused = 0;
+    agent.refuse = ({ type }) => (type === 'terminal_stop' && refused++ === 0 ? 'command rejected, worker pool full' : undefined);
+    await move(agent, API_2);
+    await viewer.movedWithin(5_000);
+    await eventually('the stop to be repeated', 30_000, async () => commands(agent, 'terminal_stop')[1]);
+    expect(commands(agent, 'terminal_stop')).toEqual([`term-stop-${id}`, expect.stringMatching(new RegExp(`^term-stop-${id}-r\\d+$`))]);
+    await sleep(15_000);
+    expect(commands(agent, 'terminal_stop'), 'and not after the agent said it is done').toHaveLength(2);
+  }, 90_000);
+
+  it.each([
+    ['a late failure', (id: string) => ({ commandId: `tun-open-${id}`, status: 'failed', error: 'refused' })],
+    ['a late close', (id: string) => ({ commandId: `tun-closed-${id}`, status: 'completed' })],
+  ])('%s of the agent does not rewrite how a tunnel ended', async (_name, frame) => {
+    const agent = await agentOn(API_1);
+    const id = await createTunnel(PROXY, { deviceId: agent.deviceId, type: 'vnc' });
+    await move(agent, API_2);
+    await becomes('the tunnel row', 5_000, () => tunnelState(id), 'disconnected/Agent disconnected');
+    const end = () => value(`SELECT status || error_message || ended_at FROM tunnel_sessions WHERE id = '${id}'`);
+    const before = end();
+    agent.send({ type: 'command_result', ...frame(id) });
+    await sleep(2_000);
+    expect(end()).toBe(before);
+  }, 60_000);
+
+  it('a tunnel closed while the agent was still opening it is closed again once the agent says it is open', async () => {
+    const agent = await agentOn(API_1);
+    const id = await createTunnel(PROXY, { deviceId: agent.deviceId, type: 'vnc' });
+    const open = await eventually('the open', 5_000, async () => commands(agent, 'tunnel_open')[0]);
+    await admin.call(API_1, 'DELETE', `/tunnels/${id}`);
+    await eventually('the close', 5_000, async () => commands(agent, 'tunnel_close')[0]);
+    agent.send({ type: 'command_result', commandId: open, status: 'completed' });
+    await eventually('the second close', 5_000, async () => commands(agent, 'tunnel_close').includes(`tun-close-${id}-late`) || undefined);
+  }, 60_000);
 
   it('a shell is stopped even when the agent is connected nowhere for a while', async () => {
     const agent = await agentOn(API_1);
     const { id, viewer } = await openSession(PROXY, agent, 'terminal');
     agent.close();
-    await viewer.movedWithin(5_000);
+    await viewer.movedWithin(15_000);
     await sleep(6_000);
     expect(commands(agent, 'terminal_stop')).toEqual([]);
     await agent.connect(API_2);

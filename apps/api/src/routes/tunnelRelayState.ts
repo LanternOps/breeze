@@ -146,7 +146,6 @@ export function registerTunnelRelay(
   const previous = entries.get(tunnelId);
   if (previous?.opening && previous.agentId === agentId && previous.deviceId === deviceId) {
     previous.opening = false;
-    previous.attached ||= options.attached;
     previous.registeredAtMs = Date.now();
     return;
   }

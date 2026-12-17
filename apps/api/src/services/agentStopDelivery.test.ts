@@ -128,6 +128,7 @@ describe('what confirms a stop', () => {
     readAgentPresence.mockReturnValueOnce(new Promise((resolve) => { lease = resolve; }));
     deliverAgentStop('agent-1', STOP);
     noteAgentStopAnswer('agent-1', 'term-stop-1', 'failed', 'command rejected, worker pool full');
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(sendHere, 'one attempt at a time').toHaveBeenCalledTimes(1);
     lease(null);
     await vi.advanceTimersByTimeAsync(1_000);

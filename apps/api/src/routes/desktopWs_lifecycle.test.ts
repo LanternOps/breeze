@@ -304,12 +304,12 @@ function captureWsHandlers(sessionId: string, ticket?: string) {
  * Set up database + auth mocks so that onOpen succeeds.
  * Uses a unique user ID each time to avoid the in-memory rate limiter.
  */
-function setupSuccessfulValidation() {
+function setupSuccessfulValidation(sessionId = SESSION_ID) {
   const userId = nextUserId();
 
   const ticketRecord = {
     ok: true as const,
-    sessionId: SESSION_ID,
+    sessionId,
     sessionType: 'desktop' as const,
     userId,
     expiresAt: Date.now() + 60_000
@@ -319,7 +319,7 @@ function setupSuccessfulValidation() {
 
   const user = { id: userId, status: 'active' };
   const session = {
-    id: SESSION_ID,
+    id: sessionId,
     type: 'desktop',
     userId,
     status: 'pending',
@@ -959,8 +959,10 @@ describe('the agent of a WebSocket-fallback desktop moves (#13656 W3b)', () => {
     vi.stubEnv('BREEZE_API_SLOTS', '');
     const main = await open();
     acceptPublishedStart();
+    vi.mocked(isAgentConnected).mockReturnValue(false);
     vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
     await main.handlers.onMessage(message, main.ws);
+    vi.mocked(isAgentConnected).mockReturnValue(true);
     expect(errors(main.ws)).toEqual(['AGENT_DISCONNECTED']);
     expect(main.ws.close).not.toHaveBeenCalled();
   });
@@ -974,6 +976,20 @@ describe('the agent of a WebSocket-fallback desktop moves (#13656 W3b)', () => {
     await expect(handlers[event]({}, ws)).resolves.toBeUndefined();
     expect(error).toHaveBeenCalledWith(expect.stringContaining('cleanup retained'), expect.objectContaining({ trigger: event === 'onClose' ? 'client_close' : 'socket_error' }));
     error.mockRestore();
+  });
+
+  it('a start that fails because the agent has just left ends that relay only: the others wait for the agent', async () => {
+    const running = await open();
+    acceptPublishedStart();
+    let here = true;
+    registerLocalAgentSockets({ hasLiveSocket: () => here } as unknown as LocalAgentSockets);
+    setupSuccessfulValidation('session-other');
+    const handlers = captureWsHandlers('session-other', 'valid-ticket');
+    const ws = wsMock();
+    vi.mocked(sendCommandToAgent).mockImplementationOnce(() => { here = false; return false; });
+    await handlers.onOpen({}, ws);
+    expect(errors(ws)).toEqual(['AGENT_MOVED']);
+    expect(running.ws.close).not.toHaveBeenCalled();
   });
 
   it('a relay is found by its agent', async () => {
