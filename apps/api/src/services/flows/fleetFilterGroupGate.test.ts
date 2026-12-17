@@ -37,7 +37,8 @@ vi.mock('../executionGroupMembers', async (orig) => {
 const G = (n: number) => `bbbbbbbb-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ORG = '11111111-1111-4111-8111-111111111111';
 /** A value the group routes would accept for the field. */
-const valueFor = (field: string): unknown => (field === 'osType' ? 'windows' : 'x');
+const valueFor = (field: string): unknown =>
+  (field === 'osType' ? 'windows' : field === 'siteId' ? 'cccccccc-0000-4000-8000-000000000001' : 'x');
 const rule = (field: string, value: unknown = valueFor(field), operator = 'equals') => ({ field, operator, value });
 const dyn = (...conditions: unknown[]) => ({ operator: 'AND', conditions });
 const group = (id: string, over: Partial<GatedGroup> = {}): GatedGroup => ({ id, type: 'dynamic', siteId: null, filterFieldsUsed: [], filterConditions: null, hasRuleMembers: false, ...over });
@@ -63,6 +64,11 @@ describe('judgeFleetFilterGroup', () => {
     const or = (...c: unknown[]) => ({ operator: 'OR', conditions: c });
     expect(await classify(group(G(1), { filterConditions: or(rule('osType'), dyn(rule('siteId'))) }))).toBe('ok');
     expect(await classify(group(G(1), { filterConditions: dyn(rule('osType'), or(rule('osType'), rule('hostname'))) }))).toBe('refused');
+  });
+
+  // The engine refuses to compile a value its column cannot read (#14387).
+  it('a rule holding a value its column cannot read is refused', async () => {
+    expect(await classify(group(G(1), { filterConditions: dyn(rule('osType'), rule('siteId', '')) }))).toBe('refused');
   });
 
   it('a condition on an allowed field that also carries conditions is refused', async () => {
