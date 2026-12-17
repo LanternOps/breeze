@@ -1,5 +1,5 @@
 // apps/api/src/config/tunnelOrigin.test.ts
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildPathModeTicketUrl,
   buildTunnelEnterUrl,
