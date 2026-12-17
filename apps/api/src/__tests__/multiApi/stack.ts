@@ -91,6 +91,33 @@ export async function metric(base: string, name: string): Promise<number> {
   return Number(line.slice(name.length + 1));
 }
 
+/** A process that was frozen or overloaded steps its admission level down in about 35 s. */
+const SETTLE_TIMEOUT_MS = 120_000;
+
+/**
+ * Every file calls this first: the files share one stack and may run in any
+ * order, and an earlier one may have paused, killed or restarted api-2.
+ *
+ * `/ready` alone is not enough. A process that was paused sees the pause as a
+ * blocked event loop, goes to admission level 3 and from then on refuses most
+ * agent sockets (503 before the upgrade) while `/ready` answers 200 again. So
+ * this waits for level 0 too: both processes serve and admit agent sockets.
+ *
+ * It waits and repairs nothing: a file that stops a process starts it again
+ * itself, so a process that crashed fails the next file here.
+ */
+export async function stackSettled(): Promise<void> {
+  for (const base of [API_1, API_2]) {
+    await eventually(`${base} to be ready and admit agent sockets`, SETTLE_TIMEOUT_MS, async () => {
+      if (!(await isReady(base))) throw new Error('/ready does not answer ready');
+      const level = await metric(base, 'breeze_admission_level');
+      if (level !== 0) throw new Error(`admission level ${level}`);
+      return true;
+    });
+  }
+  await eventually(`${PROXY}/ready`, SETTLE_TIMEOUT_MS, async () => (await isReady(PROXY)) || undefined);
+}
+
 /** The instance whose process owns the agent's socket, from the presence lease. */
 export async function ownerOf(redis: Redis, agentId: string): Promise<string | undefined> {
   const raw = await redis.get(`agent-presence:${agentId}`);

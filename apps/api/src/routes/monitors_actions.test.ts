@@ -74,15 +74,17 @@ vi.mock('../middleware/auth', () => ({
   requireScope: vi.fn(() => async (_c: any, next: any) => next()),
   requirePermission: vi.fn(() => async (_c: any, next: any) => next()),
   requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
+  withAuthDbAccessContext: vi.fn(async (_auth: unknown, fn: () => Promise<unknown>) => fn()),
 }));
 
 vi.mock('../services/redis', () => ({
   isRedisAvailable: vi.fn().mockReturnValue(true),
 }));
 
-vi.mock('../routes/agentWs', () => ({
-  sendCommandToAgent: vi.fn().mockReturnValue(true),
-  isAgentConnected: vi.fn().mockReturnValue(true),
+vi.mock('../services/agentRouting', () => ({
+  isOnline: vi.fn(async () => true),
+  otherSocketOwnersKnown: vi.fn(() => false),
+  sendIfConnected: vi.fn(async () => 'delivered'),
 }));
 
 vi.mock('../services/auditEvents', () => ({
@@ -97,7 +99,8 @@ import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
 import { monitorRoutes, buildMonitorCommand } from './monitors';
 import { isRedisAvailable } from '../services/redis';
-import { sendCommandToAgent, isAgentConnected } from '../routes/agentWs';
+import { isOnline, sendIfConnected } from '../services/agentRouting';
+import { writeRouteAudit } from '../services/auditEvents';
 import { enqueueMonitorCheck } from '../jobs/monitorWorker';
 
 // ── Constants ──────────────────────────────────────────────────────
@@ -144,8 +147,8 @@ describe('monitors routes', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(isAgentConnected).mockReturnValue(true);
-    vi.mocked(sendCommandToAgent).mockReturnValue(true);
+    vi.mocked(isOnline).mockResolvedValue(true);
+    vi.mocked(sendIfConnected).mockResolvedValue('delivered');
     vi.mocked(isRedisAvailable).mockReturnValue(true);
     setAuth();
     app = makeApp();
@@ -246,7 +249,7 @@ describe('monitors routes', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(vi.mocked(sendCommandToAgent)).toHaveBeenCalledWith(
+      expect(vi.mocked(sendIfConnected)).toHaveBeenCalledWith(
         'site-agent-1',
         expect.objectContaining({ payload: expect.objectContaining({ monitorId: MONITOR_ID }) })
       );
@@ -288,7 +291,7 @@ describe('monitors routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.data.status).toBe('queued');
-      expect(vi.mocked(sendCommandToAgent)).toHaveBeenCalled();
+      expect(vi.mocked(sendIfConnected)).toHaveBeenCalled();
     });
 
     it('does not dispatch when the pinned executor is no longer eligible before dispatch', async () => {
@@ -303,7 +306,7 @@ describe('monitors routes', () => {
       const res = await app.request(`/monitors/${MONITOR_ID}/test`, { method: 'POST' });
       expect(res.status).toBe(200);
       expect((await res.json()).data.status).toBe('failed');
-      expect(sendCommandToAgent).not.toHaveBeenCalled();
+      expect(sendIfConnected).not.toHaveBeenCalled();
     });
 
     it('does not dispatch after the asset moves to a disallowed site', async () => {
@@ -323,20 +326,46 @@ describe('monitors routes', () => {
         .mockReturnValueOnce(rows([{ siteId: 'site-b' }]));
       const res = await scoped.request(`/monitors/${MONITOR_ID}/test`, { method: 'POST' });
       expect(res.status).toBe(403);
-      expect(sendCommandToAgent).not.toHaveBeenCalled();
+      expect(sendIfConnected).not.toHaveBeenCalled();
     });
 
     it('does not dispatch when transport disconnects after selection', async () => {
-      const monitor = { id: MONITOR_ID, orgId: ORG_ID, assetId: null };
+      const monitor = { id: MONITOR_ID, orgId: ORG_ID, assetId: null, monitorType: 'icmp_ping', target: '192.0.2.10', config: {}, timeout: 5 };
       vi.mocked(db.select)
         .mockReturnValueOnce(rows([monitor]))
         .mockReturnValueOnce(rows([{ agentId: 'agent-a' }]))
         .mockReturnValueOnce(rows([monitor]))
         .mockReturnValueOnce(rows([{ agentId: 'agent-a' }]));
-      vi.mocked(isAgentConnected).mockReturnValueOnce(true).mockReturnValueOnce(false);
+      vi.mocked(sendIfConnected).mockResolvedValueOnce('not_connected');
       const res = await app.request(`/monitors/${MONITOR_ID}/test`, { method: 'POST' });
-      expect((await res.json()).data.status).toBe('failed');
-      expect(sendCommandToAgent).not.toHaveBeenCalled();
+      const { data } = await res.json();
+      expect(data).toMatchObject({ status: 'failed', error: 'No online agent available' });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    // #13656 W2b: every send outcome, as main answered it. `uncertain` (a relay
+    // to another API process that could not confirm the write) is new: never
+    // reported as queued, answered like an agent that is not connected, and
+    // the attempt is audited.
+    it.each([
+      ['delivered', { status: 'queued', error: undefined }, { details: { queued: true }, result: 'success' }],
+      ['not_delivered', { status: 'failed', error: 'Failed to send test command to agent' }, { details: { queued: false }, result: 'failure' }],
+      ['uncertain', { status: 'failed', error: 'No online agent available' }, { details: { queued: false, delivery: 'unconfirmed' }, result: 'failure' }],
+    ] as const)('send %s → its response and audit', async (outcome, body, audit) => {
+      const monitor = { id: MONITOR_ID, orgId: ORG_ID, assetId: null, name: 'mon', monitorType: 'icmp_ping', target: '192.0.2.10', config: {}, timeout: 5 };
+      vi.mocked(db.select)
+        .mockReturnValueOnce(rows([monitor]))
+        .mockReturnValueOnce(rows([{ agentId: 'agent-a' }]))
+        .mockReturnValueOnce(rows([monitor]))
+        .mockReturnValueOnce(rows([{ agentId: 'agent-a' }]));
+      vi.mocked(sendIfConnected).mockResolvedValueOnce(outcome);
+      const res = await app.request(`/monitors/${MONITOR_ID}/test`, { method: 'POST' });
+      expect(res.status).toBe(200);
+      const { data } = await res.json();
+      expect(data.status).toBe(body.status);
+      expect(data.error).toBe(body.error);
+      expect(writeRouteAudit).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(writeRouteAudit).mock.calls[0]![1]).toMatchObject(audit);
     });
 
     it('rechecks monitor authorization before dispatch', async () => {
@@ -347,7 +376,7 @@ describe('monitors routes', () => {
         .mockReturnValueOnce(rows([]));
       const res = await app.request(`/monitors/${MONITOR_ID}/test`, { method: 'POST' });
       expect(res.status).toBe(404);
-      expect(sendCommandToAgent).not.toHaveBeenCalled();
+      expect(sendIfConnected).not.toHaveBeenCalled();
     });
 
     it('returns unavailable without fallback when no eligible agent exists in the site', async () => {
@@ -358,7 +387,7 @@ describe('monitors routes', () => {
       const res = await app.request(`/monitors/${MONITOR_ID}/test`, { method: 'POST' });
       expect((await res.json()).data.status).toBe('failed');
       expect(db.select).toHaveBeenCalledTimes(3);
-      expect(sendCommandToAgent).not.toHaveBeenCalled();
+      expect(sendIfConnected).not.toHaveBeenCalled();
     });
 
     it('denies a disallowed site before selecting an executor', async () => {
@@ -373,7 +402,7 @@ describe('monitors routes', () => {
         .mockReturnValueOnce(rows([{ siteId: 'site-a' }]));
       const res = await scoped.request(`/monitors/${MONITOR_ID}/test`, { method: 'POST' });
       expect(res.status).toBe(403);
-      expect(sendCommandToAgent).not.toHaveBeenCalled();
+      expect(sendIfConnected).not.toHaveBeenCalled();
     });
 
     it('returns failed when no online agent is available', async () => {

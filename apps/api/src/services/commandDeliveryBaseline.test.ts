@@ -440,6 +440,13 @@ const DISPATCH_ROWS: DispatchRow[] = [
     localWrite: false, presenceRead: true, enqueued: true,
   },
   {
+    // #13656 W2b: the owner's write threw; the frame may have gone out.
+    row: 'enqueued, ack send_failed → indeterminate, never relayed again',
+    arrange: () => { const r = remoteAgent('ack-send-failed'); ackOnAdd({ status: 'send_failed' }); return r; },
+    outcome: { status: 'indeterminate' },
+    localWrite: false, presenceRead: true, enqueued: true,
+  },
+  {
     row: 'enqueued, ack expired → expired (passed through)',
     arrange: () => { const r = remoteAgent('ack-expired'); ackOnAdd({ status: 'expired' }); return r; },
     outcome: { status: 'expired' },
@@ -663,9 +670,11 @@ const CONSUMER_ROWS: ConsumerRow[] = [
     write: false, claimAfter: undefined, claimTaken: false,
   },
   {
-    row: 'relay-send, no local connection → offline, no claim',
+    // #13656 W2b: marked as answered before the claim, so the producer may
+    // relay the command to the agent's new owner.
+    row: 'relay-send, no local connection → offline before the claim, no claim',
     arrange: () => relaySendJob('no-conn', { conn: null }),
-    ack: { status: 'offline' },
+    ack: { status: 'offline', beforeClaim: true },
     write: false, claimAfter: undefined, claimTaken: false,
   },
   {
@@ -769,14 +778,17 @@ const CONSUMER_ROWS: ConsumerRow[] = [
     write: false, claimAfter: undefined, claimTaken: true,
   },
   {
-    row: 'relay-send, sendCommandToAgent false (ws.send threw) → offline, claim RELEASED',
+    // #13656 W2b changed this row: a throwing write may have put part of the
+    // frame on the wire, so it is no longer answered `offline` with the claim
+    // released (which let the heartbeat send the command again).
+    row: 'relay-send, ws.send threw → send_failed, claim KEPT (the frame may be partly written)',
     arrange: () => {
       const r = relaySendJob('send-throws');
       r.ws.send.mockImplementation(() => { throw new Error('socket closed'); });
       return r;
     },
-    ack: { status: 'offline' },
-    write: true, claimAfter: undefined, claimTaken: true,
+    ack: { status: 'send_failed' },
+    write: true, claimAfter: 'claimed', claimTaken: true,
   },
 ];
 
