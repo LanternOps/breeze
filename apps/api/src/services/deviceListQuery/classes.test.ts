@@ -23,6 +23,22 @@ describe('buildGroupSQLForClass', () => {
     }
   });
 
+  // #14329: ILIKE on the text[] tags column is refused by Postgres (42883).
+  it('tags contains is an EXISTS over the unnested tags of each class, wildcards escaped', () => {
+    const group = (value: unknown): FilterConditionGroup =>
+      ({ operator: 'AND', conditions: [{ field: 'tags', operator: 'contains', value }] } as FilterConditionGroup);
+    const network = render(buildGroupSQLForClass(group('50%'), 'network'));
+    expect(network.sql).toBe(`(EXISTS (SELECT 1 FROM unnest(coalesce("discovered_assets"."tags", '{}'::text[])) AS tag(value) WHERE tag.value ILIKE $1))`);
+    expect(network.params).toEqual(['%50\\%%']);
+    const manual = render(buildGroupSQLForClass(group(['Pos']), 'manual'));
+    expect(manual.sql).toBe('(EXISTS (SELECT 1 FROM unnest("manual_assets"."tags") AS tag(value) WHERE tag.value ILIKE $1))');
+    expect(manual.params).toEqual(['%Pos%']);
+    expect(() => buildGroupSQLForClass(group(['a', 'b']), 'manual')).toThrow('tags contains takes one text value');
+    // Other tags operators keep the shared operator semantics.
+    expect(render(buildGroupSQLForClass({ operator: 'AND', conditions: [{ field: 'tags', operator: 'isEmpty', value: null }] } as FilterConditionGroup, 'manual')).sql)
+      .toBe(`(coalesce("manual_assets"."tags" = '{}'::text[], false))`);
+  });
+
   it("an OR keeps the other side, compared on the class's own column", () => {
     const group: FilterConditionGroup = {
       operator: 'OR',

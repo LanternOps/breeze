@@ -475,17 +475,9 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
     if (message) throw new FilterValueError(message);
     return applyOperator(fieldInfo.computed, operator, value);
   }
-  // #14329: `contains` on the tags text array matches a device when at least
-  // one tag contains the text, ignoring case, with the same pattern (wildcards
-  // escaped) as the scalar `contains`. NULL or empty tags unnest to no rows, so
-  // they never match. A one-item array (left over from a list operator) reads
-  // as its value; any other array is refused rather than guessed at.
+  // #14329: ILIKE has no operator for a text[] column (Postgres 42883).
   if (field === 'tags' && operator === 'contains') {
-    if (Array.isArray(value) && value.length !== 1) {
-      throw new FilterValueError('tags contains takes one text value');
-    }
-    const text = String(Array.isArray(value) ? value[0] : value);
-    return sql`EXISTS (SELECT 1 FROM unnest(${devices.tags}) AS tag(value) WHERE tag.value ILIKE ${'%' + escapeLikePattern(text) + '%'})`;
+    return tagsContainsSQL(sql`${devices.tags}`, value);
   }
   // Array semantics for the workload runtime array: the scalar fallback for
   // `contains` is ILIKE (errors on varchar[]), and a bare JS array interpolated
@@ -566,6 +558,22 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
     throw new Error(`Unsupported operator for groupId: ${operator}`);
   }
   throw new Error(`Unsupported table: ${fieldInfo.table}`);
+}
+
+/**
+ * `tags contains` (#14329) on any text-array tags expression: true when at
+ * least one tag contains the text, ignoring case, with the same pattern
+ * (wildcards escaped) as the scalar `contains`. NULL or empty tags unnest to
+ * no rows, so they never match. A one-item array reads as its value; any other
+ * array is refused rather than guessed at. Exported for the device list's
+ * network and manual asset classes (services/deviceListQuery/classes.ts).
+ */
+export function tagsContainsSQL(tags: SQL<unknown>, value: FilterValue): SQL<unknown> {
+  if (Array.isArray(value) && value.length !== 1) {
+    throw new FilterValueError('tags contains takes one text value');
+  }
+  const text = String(Array.isArray(value) ? value[0] : value);
+  return sql`EXISTS (SELECT 1 FROM unnest(${tags}) AS tag(value) WHERE tag.value ILIKE ${'%' + escapeLikePattern(text) + '%'})`;
 }
 
 /**
