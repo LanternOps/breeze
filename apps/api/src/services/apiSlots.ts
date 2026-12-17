@@ -41,6 +41,8 @@
  *      for another socket generation is refused at the upgrade (401); a new
  *      ticket names the current owner. Closing a tunnel is not refused: it is
  *      relayed to the owner.
+ *      One denial comes later, on the owner: the partner trust gate, which is
+ *      part of creating the session row.
  *      Four things do happen on, or before, the wrong process:
  *        - the fallback audit records the refused attempt as failed;
  *        - the viewer's switch to VNC has signed a token that nobody receives;

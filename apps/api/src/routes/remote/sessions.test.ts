@@ -290,7 +290,7 @@ vi.mock('../../services/desktopStartInFlight', () => ({
 import { sessionRoutes } from './sessions';
 import { db, runOutsideDbContext } from '../../db';
 import { buildRemoteSessionPromptPayload, logSessionAudit } from './helpers';
-import { RemoteSessionPromptPolicyError } from './consentGate';
+import { REMOTE_PROMPT_POLICY_UNAVAILABLE_CODE, RemoteSessionPromptPolicyError } from './consentGate';
 import { registerLocalAgentSockets, type LocalAgentSockets } from '../../services/localAgentSockets';
 
 const ORG_ID = 'org-111';
@@ -1489,7 +1489,7 @@ describe('remote sessions — site-scope enforcement', () => {
         it('a consent refusal is the answer before the process is', async () => {
           vi.mocked(buildRemoteSessionPromptPayload).mockRejectedValueOnce(new RemoteSessionPromptPolicyError(DEVICE_IN_ALLOWED, 'down'));
           const res = await offer();
-          expect((await res.json()).code).not.toBe('DEVICE_UNREACHABLE');
+          expect({ status: res.status, code: (await res.json()).code }).toEqual({ status: 503, code: REMOTE_PROMPT_POLICY_UNAVAILABLE_CODE });
         });
 
         it('refuses an ICE candidate for an agent that is not connected here before it is stored', async () => {
