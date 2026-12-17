@@ -86,8 +86,8 @@ describe('SLAConfigDialog API contract', () => {
     expect(w.url).toBe('/backup/sla/configs/c-1');
     expect(w.body).toMatchObject({
       rpoTargetMinutes: 30, rtoTargetMinutes: 90, isActive: false, alertOnBreach: false,
-      targetDevices: ['11111111-1111-4111-8111-111111111111'], targetGroups: [],
     });
+    expect(w.body).not.toHaveProperty('targetDevices');
   });
 
   it.each(['', '0', '1.5', '366'])('blocks invalid grace "%s" until corrected', async (value) => {
@@ -132,6 +132,36 @@ describe('SLAConfigDialog API contract', () => {
     fireEvent.click(create);
     expect(await screen.findByText('Choose at least one device or device group.')).toBeInTheDocument();
     expect(lastWrite()).toBeUndefined();
+  });
+
+  it('keeps devices and groups of a mixed scope when only another field changes', async () => {
+    const device = '11111111-1111-4111-8111-111111111111';
+    const config = {
+      id: 'c-2', name: 'Mixed', rpoTargetMinutes: 30, rtoTargetMinutes: 90, isActive: true, alertOnBreach: true,
+      targetDevices: [device], targetGroups: ['g-1'],
+    };
+    render(<SLAConfigDialog config={config} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('sla-seed-grace'), { target: { value: '14' } });
+    fireEvent.click(screen.getByRole('button', { name: /^update$/i }));
+    await waitFor(() => expect(lastWrite()).toBeDefined());
+    expect(lastWrite()!.body.seedOverdueGraceDays).toBe(14);
+    // Absent means "unchanged" to the API; an empty list would drop the device.
+    expect(lastWrite()!.body).not.toHaveProperty('targetDevices');
+    expect(lastWrite()!.body).not.toHaveProperty('targetGroups');
+  });
+
+  it('sends the scope once it changes', async () => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => Promise.resolve(ok(
+      init?.method === 'PATCH' ? { data: {} } : { data: [{ id: 'g-1', name: 'Servers' }, { id: 'g-2', name: 'Laptops' }] })));
+    const config = {
+      id: 'c-3', name: 'Groups', rpoTargetMinutes: 30, rtoTargetMinutes: 90, isActive: true, alertOnBreach: true,
+      targetDevices: [], targetGroups: ['g-1'],
+    };
+    render(<SLAConfigDialog config={config} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByLabelText(/Laptops/));
+    fireEvent.click(screen.getByRole('button', { name: /^update$/i }));
+    await waitFor(() => expect(lastWrite()).toBeDefined());
+    expect(lastWrite()!.body).toMatchObject({ targetDevices: [], targetGroups: ['g-1', 'g-2'] });
   });
 
   it('lets a legacy empty-scope row be retuned without sending targets, but refuses clearing a real scope', async () => {

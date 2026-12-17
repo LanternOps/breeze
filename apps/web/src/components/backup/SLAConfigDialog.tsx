@@ -34,6 +34,8 @@ type SLAConfigDialogProps = {
 
 type ScopeMode = 'devices' | 'groups';
 
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
+
 // ── Component ─────────────────────────────────────────────────────
 
 export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProps) {
@@ -113,6 +115,12 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
       return;
     }
 
+    // A row can target devices and groups at once, but this form shows one of
+    // the two. Leave an unchanged scope out, so the hidden half is kept.
+    const scopeUnchanged = isEdit
+      && sameIds(selectedDeviceIds, config?.targetDevices ?? [])
+      && sameIds(selectedGroupIds, config?.targetGroups ?? []);
+
     setSaving(true);
     try {
       const body = {
@@ -122,7 +130,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
         seedOverdueGraceDays,
         alertOnBreach,
         isActive: active,
-        ...(scopeEmpty
+        ...(scopeEmpty || scopeUnchanged
           ? {}
           : {
               targetDevices: scopeMode === 'devices' ? selectedDeviceIds : [],
