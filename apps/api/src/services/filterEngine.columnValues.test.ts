@@ -35,7 +35,11 @@ describe('values a column cannot read', () => {
     ['a duration with an unknown unit', { field: 'lastSeenAt', operator: 'withinLast', value: { amount: 3, unit: 'fortnights' } }],
     ['an empty yes/no', { field: 'isHeadless', operator: 'equals', value: '' }],
     ['another word for yes/no', { field: 'hostsWorkloads', operator: 'equals', value: 'maybe' }],
-  ];
+      ['NaN for a whole number', { field: 'uptimeSeconds', operator: 'greaterThan', value: 'NaN' }],
+    ['an underscore at the end of a number', { field: 'uptimeSeconds', operator: 'greaterThan', value: '1_' }],
+    ['a yes/no number other than 0 or 1', { field: 'isHeadless', operator: 'equals', value: 2 as never }],
+    ['a date with a word for a zone', { field: 'lastSeenAt', operator: 'before', value: '2026-01-01 nowhere' }],
+];
 
   it.each(unreadable)('validateFilter refuses %s and names the field', (_, condition) => {
     const result = validateFilter(and({ field: 'hostname', operator: 'contains', value: 'srv' }, condition));
@@ -66,6 +70,19 @@ describe('values a column cannot read', () => {
     ['a yes/no boolean', { field: 'isHeadless', operator: 'equals', value: false }],
     ['a yes/no text', { field: 'isHeadless', operator: 'equals', value: 'yes' }],
     ['a true/false text', { field: 'hostsWorkloads', operator: 'notEquals', value: 'false' }],
+    ['a whole number with underscores (Postgres 16)', { field: 'uptimeSeconds', operator: 'greaterThan', value: '1_000' }],
+    ...['0x1F', '0o17', '0b101'].map((value): [string, FilterCondition] =>
+      [`a whole number written ${value} (Postgres 16)`, { field: 'hardware.cpuCores', operator: 'equals', value }]),
+    ...['NaN', 'Infinity', '-infinity'].map((value): [string, FilterCondition] =>
+      [`${value} where the column takes it`, { field: 'metrics.cpuPercent', operator: 'greaterThan', value }]),
+    ['a date and time with a short zone', { field: 'lastSeenAt', operator: 'after', value: '2026-01-01T10:00:00+05' }],
+    ['a date and time with a zone in four digits', { field: 'lastSeenAt', operator: 'after', value: '2026-01-01 10:00:00+0530' }],
+    ['a date in ISO basic form', { field: 'enrolledAt', operator: 'before', value: '20260101' }],
+    ['a date and time in ISO basic form', { field: 'enrolledAt', operator: 'before', value: '20260101T100000Z' }],
+    ['a date and time with a zone name', { field: 'lastSeenAt', operator: 'before', value: '2026-01-01 10:00 America/New_York' }],
+    ['a yes/no number 0', { field: 'isHeadless', operator: 'equals', value: 0 as never }],
+    ['a yes/no number 1', { field: 'isHeadless', operator: 'equals', value: 1 as never }],
+    ['no value at all, left to the shape checks', { field: 'lastSeenAt', operator: 'before', value: null as never }],
     ['a value-less operator', { field: 'siteId', operator: 'isNull' as never, value: '' }],
     ['a virtual yes/no with any polarity word', { field: 'patches.pending', operator: 'equals', value: 'yes' }],
     ['a group name where an id belongs (dropped, #8760)', { field: 'groupId', operator: 'equals', value: 'Cash Registers' }],

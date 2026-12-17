@@ -68,6 +68,23 @@ describe('a value its column cannot read (#14387)', () => {
       expect(((await res.json()) as { details: string[] }).details.join(' ')).toContain(condition.field);
     }
 
+    // Every form Postgres reads keeps working against the real columns.
+    for (const condition of [
+      { field: 'uptimeSeconds', operator: 'greaterThan', value: '1_000' },
+      { field: 'hardware.cpuCores', operator: 'equals', value: '0x1F' },
+      { field: 'metrics.cpuPercent', operator: 'greaterThan', value: 'NaN' },
+      { field: 'metrics.cpuPercent', operator: 'lessThan', value: 'Infinity' },
+      { field: 'daysSinceLastSeen', operator: 'lessThan', value: 'Infinity' },
+      { field: 'lastSeenAt', operator: 'after', value: '2026-01-01T10:00:00+05' },
+      { field: 'lastSeenAt', operator: 'after', value: '20260101T100000Z' },
+      { field: 'enrolledAt', operator: 'before', value: '2026-01-01 10:00 America/New_York' },
+      { field: 'isHeadless', operator: 'equals', value: 0 },
+      { field: 'siteId', operator: 'equals', value: siteA.id.replace(/-/g, '').toUpperCase() },
+    ]) {
+      const res = await preview(where(ONLINE, condition));
+      expect(res.status, `${condition.field} ${JSON.stringify(condition.value)}: ${await res.clone().text()}`).toBe(200);
+    }
+
     // A complete filter previews as it did.
     const complete = where(ONLINE, { field: 'siteId', operator: 'equals', value: siteA.id });
     const full = await preview(complete);
@@ -115,6 +132,19 @@ describe('a value its column cannot read (#14387)', () => {
 
     const renamed = await client.patch(`/groups/${groupId}`, { name: 'Renamed half-built rule' });
     expect(renamed.status, await renamed.clone().text()).toBe(200);
+
+    // A save that sends the rule back evaluates it, which fails on the value:
+    // a 400 naming the field, not the evaluation's 500.
+    const resent = await client.patch(`/groups/${groupId}`, { name: 'Renamed again', type: 'dynamic', filterConditions: storedRule });
+    expect(resent.status, await resent.clone().text()).toBe(400);
+    expect(await resent.text()).toContain('siteId');
+
+    // A changed rule holding such a value is checked in full.
+    const changed = await client.patch(`/groups/${groupId}`, {
+      filterConditions: where({ field: 'siteId', operator: 'equals', value: '' }),
+    });
+    expect(changed.status, await changed.clone().text()).toBe(400);
+    expect(await changed.text()).toContain('siteId');
 
     // Evaluation fails on the value as it did before (engine_error), now
     // without sending it to Postgres.

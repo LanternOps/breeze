@@ -631,12 +631,34 @@ type ColumnValueKind = 'id' | 'wholeNumber' | 'number' | 'dateTime' | 'yesNo';
 
 // uuid_in: 32 hex digits, a hyphen allowed after any group of four, optionally in braces.
 const PG_UUID_INPUT = /^(?:\{[0-9a-f]{4}(?:-?[0-9a-f]{4}){7}\}|[0-9a-f]{4}(?:-?[0-9a-f]{4}){7})$/i;
-const WHOLE_NUMBER_TEXT = /^\s*[+-]?\d+\s*$/;
-const NUMBER_TEXT = /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?\s*$/i;
+// int4in (Postgres 16): decimal, hex, octal or binary, an underscore allowed between digits.
+const WHOLE_NUMBER_TEXT = /^\s*[+-]?(?:\d+(?:_\d+)*|0x[0-9a-f]+(?:_[0-9a-f]+)*|0o[0-7]+(?:_[0-7]+)*|0b[01]+(?:_[01]+)*)\s*$/i;
+// The forms both numeric_in and float4in read, the special values included.
+const NUMBER_TEXT = /^\s*(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|nan|[+-]?infinity)\s*$/i;
 // boolin: any unambiguous prefix of true/false/yes/no, on/off and 1/0, any case.
 const PG_BOOLEAN_TEXT = /^\s*(?:t|tr|tru|true|y|ye|yes|on|1|f|fa|fal|fals|false|n|no|of|off|0)\s*$/i;
 // Special date/time inputs Postgres reads that Date.parse does not.
 const PG_DATE_WORDS = new Set(['now', 'today', 'tomorrow', 'yesterday', 'epoch', 'infinity', '-infinity']);
+// Forms of a timestamp Postgres reads that Date.parse does not: a zone of two
+// or four digits ("+05", "+0530"), ISO basic ("20260101T100000Z") and a zone
+// name after the time ("2026-01-01 10:00 America/New_York").
+const ISO_BASIC_DATE_TIME = /^(\d{4})(\d{2})(\d{2})(?:T?(\d{2})(\d{2})(\d{2})?(\.\d+)?)?(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
+const ZONE_NAME_SUFFIX = /\s+[a-z_]+(?:\/[a-z0-9_+-]+)+$/i;
+
+function readsAsDateTime(text: string): boolean {
+  const value = text.trim();
+  if (value === '') return false;
+  if (PG_DATE_WORDS.has(value.toLowerCase()) || Number.isFinite(Date.parse(value))) return true;
+  const basic = ISO_BASIC_DATE_TIME.exec(value);
+  const normalized = basic
+    ? `${basic[1]}-${basic[2]}-${basic[3]}${basic[4] ? `T${basic[4]}:${basic[5]}:${basic[6] ?? '00'}${basic[7] ?? ''}` : ''}${basic[8] ?? ''}`
+    : value.replace(ZONE_NAME_SUFFIX, '');
+  const zoned = normalized
+    .replace(/([+-]\d{2})(\d{2})$/, '$1:$2')
+    .replace(/(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*[+-]\d{2})$/, '$1:00');
+  return Number.isFinite(Date.parse(zoned));
+}
+
 const DURATION_UNITS: ReadonlySet<string> = new Set(['minutes', 'hours', 'days', 'weeks', 'months']);
 
 const KIND_OF_COLUMN_TYPE: Record<string, ColumnValueKind> = {
@@ -690,10 +712,10 @@ function readsAs(kind: ColumnValueKind, value: unknown): boolean {
       return (typeof value === 'number' && Number.isFinite(value)) || (typeof value === 'string' && NUMBER_TEXT.test(value));
     case 'dateTime':
       if (value instanceof Date) return Number.isFinite(value.getTime());
-      return typeof value === 'string' && value.trim() !== ''
-        && (Number.isFinite(Date.parse(value)) || PG_DATE_WORDS.has(value.trim().toLowerCase()));
+      return typeof value === 'string' && readsAsDateTime(value);
     case 'yesNo':
-      return typeof value === 'boolean' || (typeof value === 'string' && PG_BOOLEAN_TEXT.test(value));
+      return typeof value === 'boolean' || value === 0 || value === 1
+        || (typeof value === 'string' && PG_BOOLEAN_TEXT.test(value));
   }
 }
 
@@ -706,7 +728,8 @@ function columnScalars(operator: FilterOperator, value: FilterValue): unknown[] 
     case 'equals': case 'notEquals':
     case 'greaterThan': case 'greaterThanOrEquals': case 'lessThan': case 'lessThanOrEquals':
     case 'before': case 'after':
-      return Array.isArray(value) || isRecord ? null : [value];
+      // No value at all is the operand-shape checks' to word, as before.
+      return Array.isArray(value) || isRecord || value === null || value === undefined ? null : [value];
     case 'in': case 'notIn':
       return Array.isArray(value) ? (value as unknown[]) : null;
     case 'between':

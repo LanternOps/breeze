@@ -52,3 +52,28 @@ describe('partner-owned device group saves check the partner-wide write capabili
     expect(writes.insert).not.toHaveBeenCalled();
   });
 });
+
+describe('a partner group rule sent back unchanged (#14387)', () => {
+  const STORED = { operator: 'AND' as const, conditions: [
+    { field: 'osType', operator: 'equals' as const, value: 'windows' },
+    { field: 'uptimeSeconds', operator: 'greaterThan' as const, value: '' },
+  ] };
+  const stored = { ...GROUP, filterConditions: STORED } as unknown as DeviceGroupRow;
+  const writer = auth({ partnerOrgAccess: 'all' } as Partial<AuthContext>);
+
+  beforeEach(() => { writes.update.mockClear(); });
+
+  // Past the rule checks the save reads the database, which this test has not.
+  it('passes the rule checks', async () => {
+    await expect(updatePartnerDeviceGroup(writer, stored, { name: 'Renamed', filterConditions: structuredClone(STORED) }))
+      .rejects.toThrow(/no (read|write) expected/);
+  });
+
+  it('refuses a changed rule holding the same value', async () => {
+    const changed = { ...STORED, conditions: [STORED.conditions[1]!] };
+    const saved = await updatePartnerDeviceGroup(writer, stored, { filterConditions: changed });
+    expect(saved.ok).toBe(false);
+    expect(!saved.ok && saved.refusal.status).toBe(400);
+    expect(writes.update).not.toHaveBeenCalled();
+  });
+});
