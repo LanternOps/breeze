@@ -23,7 +23,7 @@ import { useOrgStore } from '../../../stores/orgStore';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { showToast } from '../../shared/Toast';
 import { createFlowDraft, disableFlow, getFlow, isDraftInlineFailure, updateFlowDraft, type EnableFlowResult } from '../api';
-import { targetFilterError } from '../../filters/targetFilterCompleteness';
+import { sameTargetFilter, targetFilterError } from '../../filters/targetFilterCompleteness';
 import { FlowEnableDialog } from '../FlowEnableDialog';
 import { FlowIssuesPanel } from '../FlowIssuesPanel';
 import { FlowStepList } from '../FlowStepList';
@@ -74,7 +74,7 @@ function documentFilterTargets(doc: unknown): DeploymentTargetConfig[] {
 function documentTargetFilterError(doc: unknown, baseline: unknown): string | null {
   const opened = documentFilterTargets(baseline);
   for (const target of documentFilterTargets(doc)) {
-    const same = opened.find((o) => JSON.stringify(o.filter ?? null) === JSON.stringify(target.filter ?? null)) ?? null;
+    const same = opened.find((o) => sameTargetFilter(o, target)) ?? null;
     const message = targetFilterError(target, same);
     if (message) return message;
   }

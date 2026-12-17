@@ -41,6 +41,16 @@ const json = (payload: unknown, status = 200): Response =>
 
 const BLANK: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] };
 
+/** Keys in the order Postgres jsonb returns them (shorter first, then bytewise), as a stored row comes back. */
+function jsonbOrder<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(jsonbOrder) as T;
+  if (value && typeof value === 'object') {
+    const keys = Object.keys(value).sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0));
+    return Object.fromEntries(keys.map((k) => [k, jsonbOrder((value as Record<string, unknown>)[k])])) as T;
+  }
+  return value;
+}
+
 const automation = (conditions: unknown) => ({
   id: 'automation-1',
   orgId: ORG,
@@ -140,7 +150,8 @@ describe('AutomationEditPage — a filter target needs complete conditions (#143
 
   it('saves a stored automation whose blank filter is left as it was opened', async () => {
     pending.filter = null;
-    mockEndpoints(automation({ type: 'filter', filter: BLANK }));
+    // As the API returns it: the jsonb column reorders keys ({ field, value, operator }).
+    mockEndpoints(automation(jsonbOrder({ type: 'filter', filter: BLANK })));
     render(<AutomationEditPage automationId="automation-1" />);
     const name = await screen.findByDisplayValue('Tidy up');
     fireEvent.change(name, { target: { value: 'Tidy up again' } });

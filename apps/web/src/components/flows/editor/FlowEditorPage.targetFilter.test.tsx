@@ -78,6 +78,16 @@ const base: FlowFormValues = {
 };
 const validation = { valid: true, effectiveTier: 3, steps: [], issues: [] };
 
+/** Keys in the order Postgres jsonb returns them (shorter first, then bytewise), as a stored row comes back. */
+function jsonbOrder<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(jsonbOrder) as T;
+  if (value && typeof value === 'object') {
+    const keys = Object.keys(value).sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0));
+    return Object.fromEntries(keys.map((k) => [k, jsonbOrder((value as Record<string, unknown>)[k])])) as T;
+  }
+  return value;
+}
+
 function flow(definition: unknown) {
   return {
     id: ID, slug: 'nightly_cleanup', name: 'Nightly cleanup', description: null, ownerScope: 'organization',
@@ -196,7 +206,10 @@ describe('FlowEditorPage — a filter target needs complete conditions (#14360)'
 
   it('saves a stored flow whose blank filter is left as it was opened', async () => {
     const stored: FlowFormValues = { ...base, target: { kind: 'target', target: { type: 'filter', filter: BLANK } } };
-    api.getFlow.mockResolvedValue({ flow: flow(compileFlowForm(stored)), validation });
+    // As the API returns it: the jsonb column reorders keys ({ field, value, operator }), while the form rebuilds them in schema order.
+    const definition = jsonbOrder(compileFlowForm(stored));
+    expect(Object.keys((definition.steps[0]!.input as { target: { filter: { conditions: object[] } } }).target.filter.conditions[0]!)).toEqual(['field', 'value', 'operator']);
+    api.getFlow.mockResolvedValue({ flow: flow(definition), validation });
     render(<FlowEditorPage flowId={ID} />);
     fireEvent.click(await screen.findByTestId('stub-rename'));
     const document = await saveAndReadDocument();

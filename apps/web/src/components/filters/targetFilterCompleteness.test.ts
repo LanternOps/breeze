@@ -37,6 +37,11 @@ describe('targetFilterError (#14360)', () => {
 
   it('lets a filter left exactly as it was opened through, and only that one', () => {
     expect(targetFilterError({ type: 'filter', filter: BLANK }, { type: 'filter', filter: structuredClone(BLANK) })).toBeNull();
+    // A stored row comes back with its keys in another order: still the same filter.
+    expect(targetFilterError(
+      { type: 'filter', filter: BLANK },
+      { filter: { conditions: [{ field: 'hostname', value: '', operator: 'contains' }], operator: 'AND' }, type: 'filter' },
+    )).toBeNull();
     expect(targetFilterError({ type: 'filter', filter: BLANK }, { type: 'all' })).not.toBeNull();
     expect(targetFilterError(
       { type: 'filter', filter: { operator: 'OR', conditions: BLANK.conditions } },

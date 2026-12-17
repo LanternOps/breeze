@@ -6,7 +6,7 @@
  * gives it the field list the target picker's builder shows and words the
  * answer.
  */
-import type { DeploymentTargetConfig, FilterFieldDefinition } from '@breeze/shared';
+import { structurallyEqual, type DeploymentTargetConfig, type FilterFieldDefinition } from '@breeze/shared';
 import { firstIncompleteRuleEntry } from '@/lib/filterConditionCompleteness';
 import { i18n } from '@/lib/i18n';
 import { FILTER_FIELDS } from './filterFields';
@@ -14,8 +14,9 @@ import { FILTER_FIELDS } from './filterFields';
 /** The fields `DeviceTargetSelector`'s filter builder offers, and so the ones its conditions are read against. */
 export const TARGET_FILTER_FIELDS: FilterFieldDefinition[] = FILTER_FIELDS;
 
-const sameFilter = (a: DeploymentTargetConfig | null | undefined, b: DeploymentTargetConfig): boolean =>
-  a?.type === 'filter' && JSON.stringify(a.filter ?? null) === JSON.stringify(b.filter ?? null);
+/** Whatever order its keys come in: a stored row's jsonb keys are not in the order the form builds them. */
+export const sameTargetFilter = (a: DeploymentTargetConfig | null | undefined, b: DeploymentTargetConfig): boolean =>
+  a?.type === 'filter' && structurallyEqual(a.filter ?? null, b.filter ?? null);
 
 /**
  * Why the target cannot be saved or taken to the next step, or null when it
@@ -33,7 +34,7 @@ export function targetFilterError(
   opened?: DeploymentTargetConfig | null,
 ): string | null {
   if (target.type !== 'filter') return null;
-  if (sameFilter(opened, target)) return null;
+  if (sameTargetFilter(opened, target)) return null;
   const filter = target.filter;
   if (!filter || filter.conditions.length === 0) return i18n.t('common:filters.targets.conditionRequired');
   const entry = firstIncompleteRuleEntry(filter, TARGET_FILTER_FIELDS);

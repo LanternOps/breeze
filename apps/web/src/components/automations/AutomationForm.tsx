@@ -664,7 +664,7 @@ export default function AutomationForm({
               <div className="flex rounded-md border">
                 <button
                   type="button"
-                  onClick={() => setConditionMode('simple')}
+                  onClick={() => { setConditionMode('simple'); setTargetFilterMessage(null); }}
                   className={cn(
                     'px-3 py-1 text-xs font-medium rounded-l-md transition',
                     conditionMode === 'simple' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'
@@ -674,7 +674,7 @@ export default function AutomationForm({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setConditionMode('advanced')}
+                  onClick={() => { setConditionMode('advanced'); setTargetFilterMessage(null); }}
                   className={cn(
                     'px-3 py-1 text-xs font-medium rounded-r-md transition',
                     conditionMode === 'advanced' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'
