@@ -142,6 +142,7 @@ const VISIBILITY_MODULES: Record<string, string> = {
   'services/siteLocation.ts': 'listing: sites a technician may match an arrival against (#4186); excludes hidden orgs, never reads devices',
   'services/mappableOrgs.ts': 'listing: orgs an external tenant/customer may be mapped onto (EDR, backup and Pax8 mapping and name suggestions); excludes hidden and unassigned-pool orgs, never reads devices',
   'services/partnerVisibleOrgs.ts': 'listing: the partner org-list population, shared with the partner settings inheritance counts (#9170); excludes hidden orgs, never reads devices',
+  'services/backupSeedReads.ts': 'caller read: open seed series and one series by id, joined to devices for the org and site ceiling; the AI tool adds notParkedDeviceCondition; selects no fan-out targets',
   'services/aiToolsBackupRecoveryReads.ts': 'caller read: joins devices only to apply the site ceiling to a recovery row',
   'services/incidentAccess.ts': 'read model: which incidents, device ids, timeline lines and action rows a site- or device-restricted caller may see (REST incident routes, the incident feed and the AI incident tools), and a create-time check that the named alert, device and assignee ids belong to the incident org; reads only, selects no device targets and dispatches nothing',
   'services/wakeStatusPanel.ts': 'read model + one scoped write (#10838): lists the devices a policy governs from the policy\'s own assignments (capped scan, caller RLS + site allowlist) and clears one device\'s timeout block; dispatches nothing and selects no wake targets',
