@@ -475,6 +475,18 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
     if (message) throw new FilterValueError(message);
     return applyOperator(fieldInfo.computed, operator, value);
   }
+  // #14329: `contains` on the tags text array matches a device when at least
+  // one tag contains the text, ignoring case, with the same pattern (wildcards
+  // escaped) as the scalar `contains`. NULL or empty tags unnest to no rows, so
+  // they never match. A one-item array (left over from a list operator) reads
+  // as its value; any other array is refused rather than guessed at.
+  if (field === 'tags' && operator === 'contains') {
+    if (Array.isArray(value) && value.length !== 1) {
+      throw new FilterValueError('tags contains takes one text value');
+    }
+    const text = String(Array.isArray(value) ? value[0] : value);
+    return sql`EXISTS (SELECT 1 FROM unnest(${devices.tags}) AS tag(value) WHERE tag.value ILIKE ${'%' + escapeLikePattern(text) + '%'})`;
+  }
   // Array semantics for the workload runtime array: the scalar fallback for
   // `contains` is ILIKE (errors on varchar[]), and a bare JS array interpolated
   // into sql`` becomes a row tuple, not an array, so build ARRAY[...] explicitly.
