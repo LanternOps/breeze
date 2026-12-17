@@ -491,6 +491,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
           issues={issues}
           parseError={parsed.ok ? null : parsed.error}
           readOnly={readOnly}
+          hideNoIssues={targetFilterMessage !== null}
         />
       ) : editor.formValues ? (
         <div className="space-y-6">
@@ -502,7 +503,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
             readOnly={readOnly}
             orgId={partnerWide ? undefined : (flow?.orgId ?? currentOrgId ?? undefined)}
           />
-          <FlowIssuesPanel issues={issues} />
+          <FlowIssuesPanel issues={issues} hideNone={targetFilterMessage !== null} />
         </div>
       ) : (
         <div className="space-y-4">
@@ -512,7 +513,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
               {t('flowEditor.openDocument')}
             </button>
           </p>
-          <FlowIssuesPanel issues={issues} />
+          <FlowIssuesPanel issues={issues} hideNone={targetFilterMessage !== null} />
           {stepsForList.length > 0 && (
             <FlowStepList steps={stepsForList} summaries={validation?.steps ?? []} preApprovedStepIds={flow?.preApprovedStepIds ?? []} />
           )}

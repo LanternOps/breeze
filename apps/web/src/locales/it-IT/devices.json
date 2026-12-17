@@ -3214,6 +3214,8 @@
     "removeField": "Rimuovi {{field}}",
     "showShortcuts": "Mostra scorciatoie filtro",
     "unknownField": "sconosciuto: {{field}}",
+    "notApplied": "{{field}}: scegli un valore",
+    "notAppliedHint": "Non viene applicato all'elenco finché non ha un valore.",
     "fields": {
       "hostname": "Nome host",
       "displayName": "Nome visualizzato",

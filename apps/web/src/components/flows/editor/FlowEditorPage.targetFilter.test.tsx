@@ -57,8 +57,11 @@ vi.mock('./FlowFormView', () => ({
   ),
 }));
 vi.mock('./FlowDocumentTab', () => ({
-  FlowDocumentTab: ({ text, onChange }: { text: string; onChange: (t: string) => void }) => (
-    <textarea data-testid="stub-doc" value={text} onChange={(e) => onChange(e.target.value)} />
+  FlowDocumentTab: ({ text, onChange, hideNoIssues }: { text: string; onChange: (t: string) => void; hideNoIssues?: boolean }) => (
+    <>
+      <textarea data-testid="stub-doc" value={text} onChange={(e) => onChange(e.target.value)} />
+      <span data-testid="stub-doc-hide-no-issues">{String(Boolean(hideNoIssues))}</span>
+    </>
   ),
 }));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -143,6 +146,29 @@ describe('FlowEditorPage — a filter target needs complete conditions (#14360)'
   it('refuses a blank condition on Save and on Save and enable, and names it', async () => {
     await openWithFilter(BLANK);
     await expectRefused(/"Hostname"/);
+  });
+
+  // #14387: "No validation issues." beside the message that refuses the
+  // filter read as a contradiction; the panel says nothing while it shows.
+  it('does not say "No validation issues." while the filter message shows', async () => {
+    await openWithFilter(BLANK);
+    expect(screen.getByTestId('flow-issues-none')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('flow-editor-save'));
+    expect(await screen.findByTestId('flow-editor-target-filter-incomplete')).toBeInTheDocument();
+    expect(screen.queryByTestId('flow-issues-none')).toBeNull();
+    expect(screen.getByTestId('flow-issues')).toBeInTheDocument();
+  });
+
+  it('tells the Document tab to say nothing either while the filter message shows', async () => {
+    api.getFlow.mockResolvedValue({ flow: flow(compileFlowForm(base)), validation });
+    render(<FlowEditorPage flowId={ID} />);
+    fireEvent.click(await screen.findByTestId('flow-editor-tab-document'));
+    expect(await screen.findByTestId('stub-doc-hide-no-issues')).toHaveTextContent('false');
+    const typed = compileFlowForm({ ...base, target: { kind: 'target', target: { type: 'filter', filter: BLANK } } });
+    fireEvent.change(screen.getByTestId('stub-doc'), { target: { value: JSON.stringify(typed) } });
+    fireEvent.click(screen.getByTestId('flow-editor-save'));
+    expect(await screen.findByTestId('flow-editor-target-filter-incomplete')).toBeInTheDocument();
+    expect(screen.getByTestId('stub-doc-hide-no-issues')).toHaveTextContent('true');
   });
 
   it('refuses a blank condition inside a nested group and names it', async () => {

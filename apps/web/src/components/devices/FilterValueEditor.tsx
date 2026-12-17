@@ -26,6 +26,7 @@ import { operatorLabel } from './filterFields';
 import { defaultFilterValue } from './defaultFilterValue';
 import { ValueInput } from '../filters/ValueInput';
 import { formatHeldDateTime } from '../../lib/filterDateTime';
+import { filterValueLabel } from '../filters/filterValueLabels';
 import { X, Search } from 'lucide-react';
 
 const NO_VALUE_OPERATORS: FilterOperator[] = ['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty'];
@@ -399,22 +400,16 @@ function SoftwareMultiSelect({ field, condition, onChange, options, optionCounts
   );
 }
 
-// This chip bar is uniformly hard-coded English (see filterFields.ts) rather
-// than i18n-driven, so enum display overrides here are literal strings, not
-// locale keys — mirrors ValueInput's ENUM_VALUE_OVERRIDE_KEYS in spirit
-// (raw value -> product-preferred display text) without pulling in i18n.
-const CHIP_VALUE_DISPLAY_OVERRIDES: Record<string, string> = {
-  decommissioned: 'Removed'
-};
-
 export function summarizeCondition(field: FilterFieldDefinition, c: FilterCondition, lookups?: {
   orgs?: NamedRef[]; sites?: NamedRef[]; groups?: NamedRef[];
 }): string {
   const op = operatorLabel(c.operator);
   if (NO_VALUE_OPERATORS.includes(c.operator)) return `${field.label} ${op}`;
-  // An enum value reads as the label its field gives it (a page's fields carry
-  // the column's labels: "Method is BitLocker", not "bitlocker").
-  const valueLabel = (val: string) => field.enumLabels?.[val] ?? CHIP_VALUE_DISPLAY_OVERRIDES[val] ?? val;
+  // A value reads as its label (#14387): the field's own labels (a page's
+  // fields carry the column's: "Method is BitLocker", not "bitlocker"), the
+  // labels the app uses for the catalog's fixed values ("Status is Online",
+  // "OS Type is macOS"), and Yes / No for a yes/no value held in any form.
+  const valueLabel = (val: unknown) => filterValueLabel(field, val);
   let v: string;
   const lookupTable = !lookups ? undefined
     : field.key === 'orgId' ? lookups.orgs
@@ -443,12 +438,8 @@ export function summarizeCondition(field: FilterFieldDefinition, c: FilterCondit
     // Scalar equals/notEquals on org/site/group carry a bare id — resolve it
     // to a name too (#9262); unknown ids keep the raw value.
     const named = lookupTable?.find(o => o.id === raw)?.name;
-    // A yes/no value can arrive as the text 'true' / 'false' (an older link).
-    const yesNo = field.type === 'boolean' && (raw === 'true' || raw === 'false') ? raw === 'true' : c.value;
-    v = named ?? (typeof yesNo === 'boolean' ? (yesNo ? 'Yes' : 'No')
-      // A date-time reads as the local time the value input shows.
-      : field.type === 'datetime' ? formatHeldDateTime(c.value)
-      : valueLabel(raw));
+    // A date-time reads as the local time the value input shows.
+    v = named ?? (field.type === 'datetime' ? formatHeldDateTime(c.value) : valueLabel(c.value));
   }
   // "Software installed: any of 7-Zip" reads as a sentence; "Software installed has any of 7-Zip" did not.
   if (field.key.startsWith('software.') && (c.operator === 'hasAny' || c.operator === 'hasAll')) {

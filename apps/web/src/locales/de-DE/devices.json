@@ -3214,6 +3214,8 @@
     "removeField": "Entfernen Sie {{field}}",
     "showShortcuts": "Filterverknüpfungen anzeigen",
     "unknownField": "unbekannt: {{field}}",
+    "notApplied": "{{field}}: Wert auswählen",
+    "notAppliedHint": "Wird erst auf die Liste angewendet, wenn ein Wert gewählt ist.",
     "fields": {
       "hostname": "Hostname",
       "displayName": "Anzeigename",
