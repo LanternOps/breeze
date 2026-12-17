@@ -164,6 +164,19 @@ describe('DeviceGroupFormDialog with a stored rule that holds a blank condition 
     expect(sentBody('PATCH')).toEqual({ name: 'Web servers', type: 'dynamic', filterConditions: stored });
   });
 
+  it('saves a name change on a group whose rule is still in the old rules form', async () => {
+    const onSaved = vi.fn();
+    const legacy = { ...group, filterConditions: null, rules: [{ field: 'hostname', operator: 'contains', value: '' }] };
+    render(<DeviceGroupFormDialog open mode="edit" devices={[]} group={legacy as never} onClose={vi.fn()} onSaved={onSaved} />);
+    await settle();
+    await userEvent.clear(screen.getByTestId('group-name-input'));
+    await userEvent.type(screen.getByTestId('group-name-input'), 'Web servers');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(sentBody('PATCH').filterConditions.conditions).toHaveLength(1);
+  });
+
   it('refuses it once the rule is edited and the blank condition is still there', async () => {
     render(<DeviceGroupFormDialog open mode="edit" devices={[]} group={group} onClose={vi.fn()} onSaved={vi.fn()} />);
     await settle();

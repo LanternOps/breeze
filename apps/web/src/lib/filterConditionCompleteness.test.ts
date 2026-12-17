@@ -39,6 +39,8 @@ describe('conditionIsComplete with the field definition (saving a rule, #14356)'
     ['a range with both ends', c('lastSeenAt', 'between', { from: '2026-01-01', to: '2026-02-01' }), when, true],
     ['a range with a blank end', c('lastSeenAt', 'between', { from: '2026-01-01', to: '' }), when, false],
     ['a range with an end missing', c('lastSeenAt', 'between', { from: '2026-01-01' }), when, false],
+    ['a picked range of Dates', c('lastSeenAt', 'between', { from: new Date('2026-01-01'), to: new Date('2026-02-01') }), when, true],
+    ['a picked range with a cleared end', c('lastSeenAt', 'between', { from: new Date('2026-01-01'), to: new Date('') }), when, false],
     ['a number range', c('uptimeSeconds', 'between', { from: 0, to: 10 }), num, true],
     ['a duration', c('lastSeenAt', 'withinLast', { amount: 7, unit: 'days' }), when, true],
     ['a duration with no unit', c('lastSeenAt', 'notWithinLast', { amount: 7, unit: '' }), when, false],

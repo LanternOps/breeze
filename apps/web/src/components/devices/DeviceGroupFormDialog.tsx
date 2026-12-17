@@ -447,6 +447,13 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     onClose();
   };
 
+  // The rule an edited dynamic group opened with, including one seeded from
+  // legacy `rules`: saving it back unchanged is not authoring a new rule.
+  const openedRule = useMemo(
+    () => (mode === "edit" && group?.type === "dynamic" ? initialForm({ mode, group, initialFilter }, "organization").filterConditions : null),
+    [mode, group, initialFilter],
+  );
+
   /**
    * Why the dynamic rule cannot be saved, or undefined when it can: it needs a
    * condition, and every condition at any nesting level must be complete for
@@ -457,8 +464,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const dynamicRuleError = (): string | undefined => {
     const rule = form.filterConditions;
     if (rule.conditions.length === 0) return t("deviceGroupForm.conditionRequired");
-    const stored = mode === "edit" && group?.type === "dynamic" ? group.filterConditions : null;
-    if (stored && JSON.stringify(stored) === JSON.stringify(rule)) return undefined;
+    if (openedRule && JSON.stringify(openedRule) === JSON.stringify(rule)) return undefined;
     const entry = firstIncompleteRuleEntry(rule, ruleFields);
     if (!entry) return undefined;
     if (entry.kind === "emptyGroup") return t("deviceGroupForm.conditionGroupEmpty");
