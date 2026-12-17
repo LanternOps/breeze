@@ -22,7 +22,7 @@ import { getTestDb } from './setup';
 import { authMiddleware } from '../../middleware/auth';
 import { deviceRoutes } from '../../routes/devices';
 import { deviceCommands, devices } from '../../db/schema';
-import { withDbAccessContext } from '../../db';
+import { withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
 import { reapStaleDeviceCommands } from '../../jobs/staleCommandReaper';
@@ -153,8 +153,10 @@ describe('#14375 — an offline Lock waits 15 minutes, then expires (real routes
       expect((await reconnectAndClaim(deviceId)).map((c) => c.id)).not.toContain(row.id);
       expect((await lockRow(deviceId)).status).toBe('pending');
 
-      // The reaper takes it: terminal, never sent, worded as expired.
-      await reapStaleDeviceCommands();
+      // The reaper takes it: terminal, never sent, worded as expired. Called as
+      // the worker calls each pass (runStaleCommandReaperCycle): in the system
+      // DB access context.
+      await withSystemDbAccessContext(reapStaleDeviceCommands);
       const reaped = await lockRow(deviceId);
       expect(reaped.status).toBe('failed');
       expect(reaped.executedAt).toBeNull();

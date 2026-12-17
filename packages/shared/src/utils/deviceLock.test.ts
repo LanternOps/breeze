@@ -15,6 +15,16 @@ describe('agentSupportsLock (#14375)', () => {
     expect(agentSupportsLock('\t1.0.0\r\n')).toBe(true);
   });
 
+  it('handles a long run of whitespace in linear time', () => {
+    // A backtracking trim regex goes quadratic on whitespace between two
+    // non-spaces: this input took about a second that way.
+    const run = ' '.repeat(50_000);
+    const start = performance.now();
+    expect(agentSupportsLock(`${LOCK_MIN_AGENT_VERSION}${run}x`)).toBe(false);
+    expect(agentSupportsLock(`${run}${LOCK_MIN_AGENT_VERSION}${run}`)).toBe(true);
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+
   it('trims only ASCII whitespace, exactly as the preflight SQL does', () => {
     // The select-all-matching preflight uses btrim over space and \t..\r; a
     // wider trim here would let the two disagree on the same device.

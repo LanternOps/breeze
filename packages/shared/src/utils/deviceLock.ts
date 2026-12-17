@@ -57,6 +57,25 @@ export function lockSkipReason(
   return osType === 'macos' ? 'lockMacos' : 'lockOsNotSupported';
 }
 
+/** Space and \t..\r: the set the preflight SQL's btrim removes. */
+function isAsciiWhitespace(code: number): boolean {
+  return code === 32 || (code >= 9 && code <= 13);
+}
+
+/**
+ * Trims ASCII whitespace only, the same set the select-all-matching preflight
+ * SQL trims (btrim over space and \t..\r), so both reach the same answer. A
+ * loop over character codes, not a regex: a trailing-whitespace regex
+ * backtracks quadratically on a long run of inner whitespace.
+ */
+function trimAsciiWhitespace(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && isAsciiWhitespace(value.charCodeAt(start))) start++;
+  while (end > start && isAsciiWhitespace(value.charCodeAt(end - 1))) end--;
+  return value.slice(start, end);
+}
+
 /**
  * Whether an agent version can run `lock`. Fails CLOSED: an empty, missing,
  * `dev` or otherwise unparseable version is unsupported. A prerelease of the
@@ -64,9 +83,7 @@ export function lockSkipReason(
  */
 export function agentSupportsLock(agentVersion: string | null | undefined): boolean {
   if (typeof agentVersion !== 'string') return false;
-  // ASCII whitespace only, the same set the select-all-matching preflight
-  // SQL trims (btrim over space and \t..\r), so both reach the same answer.
-  const cmp = semverCompare(agentVersion.replace(/^[ \t\n\v\f\r]+|[ \t\n\v\f\r]+$/g, ''), LOCK_MIN_AGENT_VERSION);
+  const cmp = semverCompare(trimAsciiWhitespace(agentVersion), LOCK_MIN_AGENT_VERSION);
   return cmp !== null && cmp >= 0;
 }
 
