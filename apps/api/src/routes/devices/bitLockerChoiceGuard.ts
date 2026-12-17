@@ -10,8 +10,11 @@ import { foldKey } from '../../services/restartSuspendFence';
  *
  * Keys are folded exactly as the suspend-key fence folds them.
  */
-const FOLDED_BITLOCKER = foldKey('bitlocker');
-const FOLDED_CHOICE = foldKey('bitLockerChoice');
+// Case-folded like the fence, then separators dropped, so `bit_locker_choice`,
+// `bit-locker` and `Bit Locker Choice` read as the near-misses they are.
+const norm = (k: string): string => foldKey(k).replace(/[^a-z0-9]/g, '');
+const FOLDED_BITLOCKER = norm('bitlocker');
+const FOLDED_CHOICE = norm('bitLockerChoice');
 
 const RESTART_ROUTE_MESSAGE =
   'Send the BitLocker choice as "bitLockerChoice" at the top level of the request, not inside "payload" and not under another name. Its values are "policy" or "none".';
@@ -29,9 +32,9 @@ export function refuseBitLockerChoiceMisuse(mode: 'restart-route' | 'refuse-all'
 
     const payloadKeys = isPlainObject(body.payload) ? Object.keys(body.payload) : [];
     const refuse = mode === 'refuse-all'
-      ? [...Object.keys(body), ...payloadKeys].some((k) => foldKey(k).includes(FOLDED_BITLOCKER))
-      : Object.keys(body).some((k) => k !== 'bitLockerChoice' && foldKey(k).includes(FOLDED_BITLOCKER)) ||
-        payloadKeys.some((k) => foldKey(k).includes(FOLDED_CHOICE));
+      ? [...Object.keys(body), ...payloadKeys].some((k) => norm(k).includes(FOLDED_BITLOCKER))
+      : Object.keys(body).some((k) => k !== 'bitLockerChoice' && norm(k).includes(FOLDED_BITLOCKER)) ||
+        payloadKeys.some((k) => norm(k).includes(FOLDED_CHOICE));
     if (!refuse) return next();
     return c.json({ error: mode === 'refuse-all' ? REFUSE_ALL_MESSAGE : RESTART_ROUTE_MESSAGE }, 400);
   };

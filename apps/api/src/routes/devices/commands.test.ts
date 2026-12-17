@@ -776,6 +776,8 @@ describe('device commands routes', () => {
         ['a wrong-case value', { type: 'reboot', bitLockerChoice: 'None' }],
         ['a wrong-case key', { type: 'reboot', bitlockerChoice: 'none' }],
         ['a short key', { type: 'reboot', bitLocker: 'none' }],
+        ['a snake_case key', { type: 'reboot', bit_locker_choice: 'none' }],
+        ['a hyphenated key', { type: 'reboot', 'bit-locker': 'none' }],
         ['a payload copy', { type: 'reboot', payload: { bitLockerChoice: 'none' } }],
       ])('refuses %s with 400 and dispatches nothing', async (_name, reqBody) => {
         device();
@@ -1647,6 +1649,8 @@ describe('device commands routes', () => {
         ['a wrong-case value', { type: 'reboot', bitLockerChoice: 'None' }],
         ['a wrong-case key', { type: 'reboot', bitlockerChoice: 'none' }],
         ['a short key', { type: 'reboot', bitLocker: 'none' }],
+        ['a snake_case key', { type: 'reboot', bit_locker_choice: 'none' }],
+        ['a hyphenated key', { type: 'reboot', 'bit-locker': 'none' }],
         ['a payload copy', { type: 'reboot', payload: { bitLockerChoice: 'none' } }],
       ])('refuses %s with 400 and dispatches nothing', async (_name, reqBody) => {
         device();

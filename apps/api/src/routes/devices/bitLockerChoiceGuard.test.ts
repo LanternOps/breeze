@@ -26,6 +26,10 @@ describe('refuseBitLockerChoiceMisuse restart-route', () => {
     [{ type: 'reboot', bitLocker: 'none' }],
     [{ type: 'reboot', BitLockerChoice: 'none' }],
     [{ type: 'reboot', BITLOCKERCHOICE: 'none' }],
+    [{ type: 'reboot', bit_locker_choice: 'none' }],
+    [{ type: 'reboot', 'bit-locker': 'none' }],
+    [{ type: 'reboot', 'Bit Locker Choice': 'none' }],
+    [{ type: 'reboot', payload: { bit_locker_choice: 'none' } }],
     [{ type: 'reboot', payload: { bitLockerChoice: 'none' } }],
     [{ type: 'reboot', payload: { bitlockerchoice: 'none' } }],
   ])('refuses %j with 400', async (body) => {
@@ -51,6 +55,8 @@ describe('refuseBitLockerChoiceMisuse refuse-all', () => {
   it.each([
     [{ bitLockerChoice: 'none' }],
     [{ bitlocker: 'x' }],
+    [{ bit_locker_choice: 'none' }],
+    [{ payload: { 'bit-locker': 'none' } }],
     [{ payload: { BitLockerChoice: 'none' } }],
     [{ payload: { bitLocker: 'none' } }],
   ])('refuses %j and points at the console route', async (body) => {
