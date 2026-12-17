@@ -81,6 +81,23 @@ type seedScalePhase struct {
 	HeapPassed, RSSPassed                     bool
 }
 
+func seedScaleWorkspaceBytes(workspace string) (int64, error) {
+	var size int64
+	probeErr := filepath.WalkDir(workspace, func(name string, e fs.DirEntry, err error) error {
+		if err == nil && !e.IsDir() {
+			var info fs.FileInfo
+			if info, err = e.Info(); err == nil {
+				size += info.Size()
+			}
+		}
+		if os.IsNotExist(err) {
+			return nil
+		} // a just-merged run
+		return err
+	})
+	return size, probeErr
+}
+
 func measureSeedScalePhase(t *testing.T, workspace string, run func()) seedScalePhase {
 	t.Helper()
 	var phase seedScalePhase
@@ -92,18 +109,7 @@ func measureSeedScalePhase(t *testing.T, workspace string, run func()) seedScale
 			return
 		}
 		var size int64
-		probeErr = filepath.WalkDir(workspace, func(name string, e fs.DirEntry, err error) error {
-			if err == nil && !e.IsDir() {
-				var info fs.FileInfo
-				if info, err = e.Info(); err == nil {
-					size += info.Size()
-				}
-			}
-			if os.IsNotExist(err) {
-				return nil
-			} // a just-merged run
-			return err
-		})
+		size, probeErr = seedScaleWorkspaceBytes(workspace)
 		phase.PeakWorkspaceBytes = max(phase.PeakWorkspaceBytes, size)
 	}
 	sample()
@@ -199,6 +205,28 @@ func (r *seedScaleResult) withinBudget() bool {
 	}
 	r.MemoryPassed = r.HeapPassed && r.RSSPassed
 	return r.MemoryPassed
+}
+
+func (r seedScaleResult) passed() bool {
+	// Only the 5 M single-object manifest criterion waits for W08b2.
+	return r.MemoryPassed && (r.ManifestPassed || r.Files == 5_000_000)
+}
+
+func TestSeedScaleVerdicts(t *testing.T) {
+	for _, n := range []int{20_000, 2_000_000, 4_999_999, 5_000_000} {
+		r := seedScaleResult{Files: n, ManifestPassed: true}
+		if r.passed() {
+			t.Errorf("%d files accepted over memory limit", n)
+		}
+		r.MemoryPassed, r.ManifestPassed = true, false
+		if r.passed() != (n == 5_000_000) {
+			t.Errorf("%d files: wrong manifest verdict", n)
+		}
+		r.ManifestPassed = true
+		if !r.passed() {
+			t.Errorf("%d files rejected within both budgets", n)
+		}
+	}
 }
 
 func TestSeedScaleBudgets(t *testing.T) {
@@ -305,8 +333,8 @@ func TestSeedScale(t *testing.T) {
 			t.Fatal("missing scale measurement")
 		}
 		results = append(results, r)
-		if child == "" && !r.MemoryPassed && r.Files >= 2_000_000 {
-			t.Errorf("W08 memory budget exceeded at %d files", r.Files)
+		if child == "" && !r.passed() {
+			t.Errorf("W08 budget exceeded at %d files (memory passed=%t, manifest passed=%t)", r.Files, r.MemoryPassed, r.ManifestPassed)
 		}
 	}
 	data, err := json.MarshalIndent(results, "", "  ")

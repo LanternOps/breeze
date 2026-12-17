@@ -13,6 +13,9 @@ import (
 
 func TestSeedSeriesRestore(t *testing.T) {
 	s := newSeriesServer(t, 12)
+	if err := os.Symlink("f003", filepath.Join(s.root, "alias")); err != nil {
+		t.Fatal(err)
+	}
 	junction := filepath.Join(s.root, "music")
 	if err := syscall.Mkfifo(junction, 0600); err != nil {
 		t.Fatal(err)
@@ -43,6 +46,17 @@ func TestSeedSeriesRestore(t *testing.T) {
 	if err != nil || result.FilesFailed != 0 {
 		t.Fatalf("restore %+v: %v", result, err)
 	}
+	// Unix restores the symlink. The synthetic Windows junction above
+	// belongs only in the manifest on this platform.
+	restoredRoot := filepath.Join(out, RestoreKey(SnapshotFile{SourcePath: s.root}))
+	link := filepath.Join(restoredRoot, "alias")
+	if got, err := os.Readlink(link); err != nil || got != "f003" {
+		t.Fatalf("restored link target %q: %v", got, err)
+	}
+	expected := map[string]bool{link: true}
+	for dir := restoredRoot; dir != out; dir = filepath.Dir(dir) {
+		expected[dir] = true
+	}
 	bySource := map[string]SnapshotFile{}
 	for _, f := range last.Files {
 		bySource[f.SourcePath] = f
@@ -57,10 +71,33 @@ func TestSeedSeriesRestore(t *testing.T) {
 		if f.Size != int64(i+1) || f.Mode != uint32(info.Mode().Perm()) || f.Owner == nil || *f.Owner != *fileOwner(info) {
 			t.Fatalf("metadata %q %+v", name, f)
 		}
-		data, err := os.ReadFile(filepath.Join(out, RestoreKey(f)))
+		restored := filepath.Join(restoredRoot, filepath.Base(name))
+		expected[restored] = true
+		got, err := os.Lstat(restored)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Mode() != info.Mode() {
+			t.Fatalf("restored %q mode %v, want %v", name, got.Mode(), info.Mode())
+		}
+		if owner := fileOwner(got); owner == nil || *owner != *fileOwner(info) {
+			t.Fatalf("restored %q owner %+v, want %+v", name, owner, fileOwner(info))
+		}
+		data, err := os.ReadFile(restored)
 		if err != nil || string(data) != strings.Repeat("x", i+1) {
 			t.Fatalf("restore %q got %q: %v", name, data, err)
 		}
+	}
+	if err := filepath.WalkDir(out, func(path string, _ os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if path != out && !expected[path] {
+			return fmt.Errorf("unexpected restored path %q", path)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 

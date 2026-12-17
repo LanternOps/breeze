@@ -256,6 +256,9 @@ func (tr seedScaleTransport) RoundTrip(req *http.Request) (*http.Response, error
 			obj["url"] = seedScaleOrigin + "/object"
 			if key, ok := obj["key"].(string); ok && isManifestPath(key) {
 				obj["url"] = seedScaleOrigin + "/unpublished"
+				if part, ok := obj["partNumber"].(float64); ok {
+					obj["url"] = fmt.Sprintf("%s/unpublished?partNumber=%.0f", seedScaleOrigin, part)
+				}
 			}
 			if obj["key"] == tr.baseKey {
 				obj["url"] = seedScaleOrigin + "/base"

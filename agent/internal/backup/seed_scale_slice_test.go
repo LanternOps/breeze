@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -33,6 +35,10 @@ type scaleStore struct {
 	resolves, uploads atomic.Int64
 	lastUpload        atomic.Pointer[time.Time]
 	published         time.Time
+	workspace         string
+	publishWorkspace  int64
+	part              int
+	offset            int64
 }
 
 func (s *scaleStore) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -40,15 +46,44 @@ func (s *scaleStore) RoundTrip(r *http.Request) (*http.Response, error) {
 		s.resolves.Add(1)
 	}
 	if r.Method == http.MethodPut && r.URL.Path == "/unpublished" {
-		// The writer sends multipart parts in order above 100 MiB.
-		flags := os.O_CREATE | os.O_WRONLY | os.O_TRUNC
-		if !s.published.IsZero() {
-			flags = os.O_WRONLY | os.O_APPEND
+		// A small run can write and remove its entire spool between
+		// sampler ticks. Measure it while publication still holds it open.
+		if s.workspace != "" && s.part == 0 {
+			size, err := seedScaleWorkspaceBytes(s.workspace)
+			if err != nil {
+				return nil, errors.Join(err, r.Body.Close())
+			}
+			s.publishWorkspace = size
 		}
-		f, err := os.OpenFile("base.json", flags, 0600)
+		// The writer sends parts sequentially. Rewind a retry to the same
+		// offset, even if the preceding PUT only wrote a prefix.
+		part := 1
+		if raw := r.URL.Query().Get("partNumber"); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 1 || n > 1 && n != s.part && n != s.part+1 {
+				return nil, errors.Join(fmt.Errorf("unexpected manifest part %q", raw), r.Body.Close())
+			}
+			part = n
+		}
+		f, err := os.OpenFile("base.json", os.O_CREATE|os.O_WRONLY, 0600)
 		if err != nil {
 			return nil, errors.Join(err, r.Body.Close())
 		}
+		if part == 1 {
+			s.offset = 0
+		} else if part != s.part {
+			s.offset, err = f.Seek(0, io.SeekEnd)
+		}
+		if err == nil {
+			err = f.Truncate(s.offset)
+		}
+		if err == nil {
+			_, err = f.Seek(s.offset, io.SeekStart)
+		}
+		if err != nil {
+			return nil, errors.Join(err, f.Close(), r.Body.Close())
+		}
+		s.part = part
 		r.Body = struct {
 			io.Reader
 			io.Closer
@@ -64,6 +99,29 @@ func (s *scaleStore) RoundTrip(r *http.Request) (*http.Response, error) {
 		s.lastUpload.Store(&now)
 	}
 	return res, err
+}
+
+func TestSeedScaleManifestRetry(t *testing.T) {
+	t.Chdir(t.TempDir())
+	store := &scaleStore{}
+	for _, tc := range []struct{ query, body, want string }{
+		{"", "one", "one"},
+		{"", "one", "one"},
+		{"?partNumber=1", "first", "first"},
+		{"?partNumber=1", "first", "first"},
+		{"?partNumber=2", "last", "firstlast"},
+		{"?partNumber=2", "last", "firstlast"},
+	} {
+		req := httptest.NewRequest(http.MethodPut, "/unpublished"+tc.query, strings.NewReader(tc.body))
+		res, err := store.RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if got, err := os.ReadFile("base.json"); err != nil || string(got) != tc.want {
+			t.Errorf("PUT %q: got %q, want %q, err=%v", tc.query, got, tc.want, err)
+		}
+	}
 }
 
 type scaleWriter struct {
@@ -93,7 +151,9 @@ func TestSeedScaleThreeSlices(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for ordinal := 1; ordinal <= 3; ordinal++ {
 		t.Setenv("BREEZE_BACKUP_ACCEPTANCE_ORDINAL", strconv.Itoa(ordinal))
-		measureSeedSlice(t, 11)
+		if got := measureSeedSlice(t, 11).Slices[0].PeakWorkspaceBytes; got == 0 {
+			t.Fatalf("slice %d missed the workspace between sampler ticks", ordinal)
+		}
 	}
 }
 
@@ -134,7 +194,8 @@ func measureSeedSlice(t *testing.T, count int) seedScaleResult {
 		block.BaseManifestSHA256 = &d.SHA256
 	}
 	s := seedScaleSlice{Ordinal: ordinal}
-	s.seedScalePhase = measureSeedScalePhase(t, filepath.Join(stage, ".breeze-file-spool"), func() {
+	store.workspace = filepath.Join(stage, ".breeze-file-spool")
+	s.seedScalePhase = measureSeedScalePhase(t, store.workspace, func() {
 		job, err := m.runWithPass(t.Context(), nil, &streamRun{})
 		if err != nil || job.Snapshot == nil || job.Snapshot.CoverageKind != checkpointKind ||
 			job.Snapshot.Coverage == nil || job.Snapshot.Coverage.Ordinal != ordinal ||
@@ -142,6 +203,7 @@ func measureSeedSlice(t *testing.T, count int) seedScaleResult {
 			t.Fatalf("slice %d: job=%+v err=%v", ordinal, job, err)
 		}
 	})
+	s.PeakWorkspaceBytes = max(s.PeakWorkspaceBytes, store.publishWorkspace)
 	info, err := os.Stat("base.json")
 	if err != nil {
 		t.Fatal(err)

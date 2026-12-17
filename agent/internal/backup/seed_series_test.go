@@ -24,6 +24,9 @@ type seriesServer struct {
 	next                      SeedBlock
 	attempts, probes, resumes int
 	issued                    time.Time
+	restart                   func()
+	promoted                  map[int]string
+	baseCount                 int64
 	writes                    map[string]int
 }
 
@@ -34,11 +37,13 @@ func newSeriesServer(t *testing.T, n int) *seriesServer {
 	for i := range n {
 		settledFile(t, root, fmt.Sprintf("f%03d", i), strings.Repeat("x", i+1))
 	}
-	id := "series"
+	id := "0b7f3c2e-5a1d-4c8e-9f60-000000000001"
 	return &seriesServer{
-		root: root, stage: privateStreamStage(t, t.TempDir()), store: newMockProvider(), writes: map[string]int{},
+		root: root, stage: privateStreamStage(t, t.TempDir()), store: newMockProvider(),
+		promoted: map[int]string{}, writes: map[string]int{},
 		next: SeedBlock{ProtocolVersion: 1, SeriesID: &id, Ordinal: 1, SliceKind: "seed",
-			LayoutFingerprint: "layout", FilterFingerprint: "filter", ReserveSeconds: 60},
+			LayoutFingerprint: "layout", FilterFingerprint: "filter",
+			SliceMaxSeconds: 3600, StopPublishSeconds: 900, LowWaterFraction: 0.1, ReserveSeconds: 7200},
 	}
 }
 
@@ -48,6 +53,8 @@ type seriesWriter struct {
 	remaining    atomic.Int32
 	interrupt    func(context.Context) error
 	loseManifest bool
+	capture      func() error
+	timed        bool
 }
 
 type seriesReceiptKey struct{}
@@ -77,6 +84,17 @@ func (p *seriesWriter) SeedAdmissionError() error {
 
 func (p *seriesWriter) UploadWithDigest(ctx context.Context, local, key string) (providers.UploadDigest, error) {
 	if strings.Contains(key, "/files/") {
+		if p.timed {
+			delay := time.Second
+			if path.Base(key) == "large.gz" {
+				delay = time.Hour
+			}
+			select {
+			case <-time.After(delay):
+			case <-ctx.Done():
+				return providers.UploadDigest{}, ctx.Err()
+			}
+		}
 		if p.puts.Load() == 1 && p.interrupt != nil {
 			return providers.UploadDigest{}, p.interrupt(ctx)
 		}
@@ -88,7 +106,13 @@ func (p *seriesWriter) UploadWithDigest(ctx context.Context, local, key string) 
 	if fn, ok := ctx.Value(seriesReceiptKey{}).(func(string, string)); ok && err == nil {
 		fn("A", d.SHA256)
 	}
-	if err == nil && p.loseManifest && path.Base(key) == snapshotManifestKey {
+	if err == nil && p.capture != nil && path.Base(key) == snapshotManifestKey {
+		if err := p.capture(); err != nil {
+			return d, err
+		}
+		if !p.loseManifest {
+			return d, nil
+		}
 		return providers.UploadDigest{}, errTestSessionGone
 	}
 	return d, err
@@ -96,6 +120,10 @@ func (p *seriesWriter) UploadWithDigest(ctx context.Context, local, key string) 
 
 func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, error) {
 	t.Helper()
+	if s.restart != nil {
+		s.restart()
+		s.restart = nil
+	}
 	s.attempts++
 	id := fmt.Sprintf("snapshot-20261128T101500Z-%024x", s.attempts)
 	issuer := newFakeIssuer(id)
@@ -105,11 +133,13 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	b := s.next
 	ctx := t.Context()
 	switch mode {
+	case "timed":
+		p.timed = true
 	case "window", "session", "stop":
 		end := time.Now().Add(20 * time.Second)
 
 		if mode == "session" {
-			p.until = end.Add(time.Minute)
+			p.until = end.Add(time.Duration(b.ReserveSeconds) * time.Second)
 		}
 		var stop func()
 		if mode == "stop" {
@@ -122,15 +152,25 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case <-time.After(time.Minute):
+			case <-time.After(20 * time.Minute):
 				return fmt.Errorf("missed stop")
 			}
 		}
 	case "object":
 		s.issued = time.Now()
-		p.interrupt = func(context.Context) error { return errTestSessionGone }
-	case "manifest":
-		p.loseManifest = true
+		capture := s.crashImage(t, true)
+		p.interrupt = func(context.Context) error {
+			if err := capture(); err != nil {
+				return err
+			}
+			return errTestSessionGone
+		}
+	case "manifest", "promotion":
+		// The upload batch already drained, so flight is gone. In the
+		// promotion case let the server receive the result, then restart
+		// from this pre-cleanup image with the newly promoted base.
+		p.capture = s.crashImage(t, false)
+		p.loseManifest = mode == "manifest"
 	case "takeover":
 		p.resume = func(string) (providers.ResumeMode, error) {
 			s.resumes++
@@ -148,7 +188,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 		}
 	}
 	m := brokeredManager(p, s.root, s.stage, fmt.Sprintf("0b7f3c2e-5a1d-4c8e-9f60-%012d", b.Ordinal))
-	if mode == "takeover" {
+	if mode == "takeover" || mode == "redispatch" {
 		m.config.JobID = brokeredOtherJob
 	}
 	base := s.base
@@ -176,9 +216,28 @@ func (s *seriesServer) promote(t *testing.T, j *BackupJob) *Snapshot {
 	if j == nil || j.Snapshot == nil || j.SeedResult == nil || j.SeedResult.Block == nil || !reflect.DeepEqual(*j.SeedResult.Block, s.next) {
 		return nil
 	}
+	// marshalSliceSummary emits all scalar counters (including zeros)
+	// when coverage is present. The CLI wire tests check field presence.
+	r := j.SeedResult
+	c := r.Coverage
+	if j.SeedDecline != nil || j.Snapshot.CoverageKind != checkpointKind || c == nil ||
+		c.CaptureStartedAt.IsZero() || c.CaptureEndedAt.IsZero() || c.CaptureEndedAt.Before(c.CaptureStartedAt) {
+		return nil
+	}
+	switch r.StopReason {
+	case "slice_time", "hard_stop", "session_time", "calls", "objects", "inventory_exhausted", "stop_requested", "disk_full", "base_unavailable":
+	default:
+		return nil
+	}
+	o := r.Outcomes
+	if min(r.FilesCovered, r.BytesCovered, r.FilesInventoried, r.BytesInventoried,
+		r.UnknownSubtrees, r.OutstandingFiles, r.LiveRoots, o.Carried, o.Replaced, o.DroppedDeleted, o.DroppedByFilter) < 0 ||
+		o.Carried+o.Replaced+o.DroppedDeleted+o.DroppedByFilter != s.baseCount {
+		return nil
+	}
 	id := j.Snapshot.ID
 	statement := decodeAttestation(t, j)
-	if statement.SnapshotID != id || !reflect.DeepEqual(statement.DispatchedBaseSnapshotID, s.next.BaseSnapshotID) {
+	if !reflect.DeepEqual(statement.ParentSnapshotID, s.next.BaseSnapshotID) || statement.SnapshotID != id || !reflect.DeepEqual(statement.DispatchedBaseSnapshotID, s.next.BaseSnapshotID) {
 		return nil
 	}
 	assertObjectsMatchStorage(t, s.store, statement)
@@ -187,7 +246,9 @@ func (s *seriesServer) promote(t *testing.T, j *BackupJob) *Snapshot {
 	if err := json.Unmarshal(s.store.files[att.ManifestKey], &wire); err != nil {
 		t.Fatal(err)
 	}
-	if wire.ID != id || wire.CoverageKind != checkpointKind || wire.Coverage == nil ||
+	if wire.BaseSnapshotID != s.base || wire.ID != id || wire.CoverageKind != checkpointKind || wire.Coverage == nil ||
+		!c.CaptureStartedAt.Equal(wire.Coverage.CaptureStartedAt) ||
+		!c.CaptureEndedAt.Equal(wire.Coverage.CaptureEndedAt) || c.InventoryComplete != wire.Coverage.InventoryComplete ||
 		wire.Coverage.Ordinal != s.next.Ordinal || !sameSeedSeries(wire.Coverage.SeriesID, s.next.SeriesID) ||
 		j.SeedResult.FilesCovered != int64(len(wire.Files)) || j.SeedResult.BytesCovered != wire.Size {
 		return nil
@@ -214,20 +275,27 @@ func (s *seriesServer) promote(t *testing.T, j *BackupJob) *Snapshot {
 	if size != wire.Size {
 		t.Fatalf("manifest size %d, objects %d", wire.Size, size)
 	}
+	if s.promoted[s.next.Ordinal] != "" {
+		t.Fatal("double promotion")
+	}
+	s.promoted[s.next.Ordinal] = id
+	s.baseCount = int64(len(wire.Files))
 	s.base, s.att = id, att
 	s.next.BaseSnapshotID = &id
 	s.next.BaseManifestSHA256 = &att.ManifestSHA256
 	s.next.Ordinal++
 	s.next.BaseEpoch++
 	s.next.WindowClosesAt = nil
+	s.next.SliceMaxSeconds = 28800
 	return &wire
 }
 
 func (s *seriesServer) slice(t *testing.T, limit int32, mode, reason string) *Snapshot {
 	t.Helper()
-	if mode == "window" {
+	if mode == "window" || mode == "timed" {
 		end := time.Now().Add(20 * time.Second)
 		s.next.WindowClosesAt = &end
+		s.next.SliceMaxSeconds = 20
 	}
 	j, err := s.run(t, limit, mode)
 	if err != nil {
@@ -243,6 +311,8 @@ func (s *seriesServer) slice(t *testing.T, limit int32, mode, reason string) *Sn
 	return wire
 }
 
+// Clean series have one PUT per file and manifest. A lost result can
+// leave orphan objects and manifests. Only promotions are unique there.
 func (s *seriesServer) once(t *testing.T, n int) {
 	t.Helper()
 	claims := map[int]string{}
@@ -280,14 +350,14 @@ func TestSeedSeriesBoundaries(t *testing.T) {
 		for i, hour := range []int{0, 25, 109, 169} {
 			time.Sleep(time.Until(start.Add(time.Duration(hour) * time.Hour)))
 			wire := s.slice(t, 3, "", "")
+			if s.probes != []int{1, 1, 1, 2}[i] {
+				t.Fatalf("hour %d probes %d", hour, s.probes)
+			}
 			if wire.Size != int64([]int{6, 21, 45, 66}[i]) {
 				t.Fatalf("hour %d size %d", hour, wire.Size)
 			}
 		}
 		s.once(t, 11)
-		if s.probes != 2 {
-			t.Fatalf("digest probes %d, want first and after seven days", s.probes)
-		}
 	})
 }
 
@@ -309,10 +379,13 @@ func TestSeedSeriesInterrupt(t *testing.T) {
 }
 
 func TestSeedSeriesRecovery(t *testing.T) {
-	for _, mode := range []string{"object", "manifest", "promotion", "lost-ack", "missing"} {
+	for _, mode := range []string{"object", "manifest", "promotion", "missing"} {
 		t.Run(mode, func(t *testing.T) {
 			s := newSeriesServer(t, 4)
 			j, err := s.run(t, 2, mode)
+			if mode != "missing" && s.restart == nil {
+				t.Fatal("missing crash image", mode)
+			}
 			if mode == "object" || mode == "manifest" {
 				if err == nil || len(s.writes) == 0 {
 					t.Fatalf("did not interrupt %s: %v %v", mode, err, s.writes)
@@ -344,11 +417,8 @@ func TestSeedSeriesRecovery(t *testing.T) {
 				}
 			}
 			j.SeedResult.Block = valid
-			if s.promote(t, j) == nil {
-				t.Fatal("promotion failed")
-			}
-			if mode == "lost-ack" && s.promote(t, j) != nil {
-				t.Fatal("promoted stale result")
+			if s.promote(t, j) == nil || s.promote(t, j) != nil {
+				t.Fatal("expected exactly one promotion")
 			}
 			if mode == "missing" {
 				delete(s.store.files, s.att.ManifestKey)
@@ -358,7 +428,10 @@ func TestSeedSeriesRecovery(t *testing.T) {
 				}
 				return
 			}
-			if last := s.slice(t, 4, "", ""); last.Size != 10 {
+			if s.next.Ordinal != 2 || s.next.BaseEpoch != 1 || s.base != j.Snapshot.ID {
+				t.Fatal("wrong post-promotion dispatch", s.next)
+			}
+			if last := s.slice(t, 4, "", ""); last.Size != 10 || last.BaseSnapshotID != j.Snapshot.ID {
 				t.Fatal(last.Size)
 			}
 			s.once(t, 4)
