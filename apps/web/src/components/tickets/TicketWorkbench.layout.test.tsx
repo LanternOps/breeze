@@ -546,7 +546,8 @@ describe('TicketWorkbench focus layout — 1024px and up', () => {
 
   it('Log time in the composer toolbar opens the time entry in the composer zone and saves it once', async () => {
     mockApi(makeTicket());
-    render(<TicketWorkbench ticketId="tk-1" />);
+    // Flush the ticket load and the composer's ticket-change reset before the click.
+    await act(async () => { render(<TicketWorkbench ticketId="tk-1" />); });
     const toggle = await screen.findByTestId('ticket-composer-log-time');
     expect(within(screen.getByTestId('ticket-composer-toolbar')).getByTestId('ticket-composer-log-time')).toBe(toggle);
     fireEvent.click(toggle);

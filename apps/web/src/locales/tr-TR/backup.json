@@ -17,6 +17,16 @@
     "seed_epoch_conflict": "Denetim noktası doğrulanmadan önce ilk yedeklemenin ilerleme durumu değişti.",
     "seeding_disabled": "Aşamalı ilk yedekleme devre dışı."
   },
+  "seedRestore": {
+    "completeRequired": "Çıplak donanıma geri yükleme veya sanal makineyi geri yükleme için tam yedekleme gerekir.",
+    "partial": "Eksik yedekleme",
+    "selective": "Yalnızca listelenen dosyalar geri yüklenebilir. İhtiyacınız olan dosyaları seçin. Çıplak donanıma geri yükleme veya sanal makineyi geri yükleme için tam yedekleme gerekir.",
+    "folders": "Henüz yedeklenmemiş klasörler",
+    "loading": "Klasörler yükleniyor…",
+    "error": "Klasörler yüklenemedi.",
+    "empty": "Listede klasör yok.",
+    "notReady": "Bu denetim noktası henüz geri yüklemeye hazır değil. Breeze önce denetim noktasını doğrulamalı ve dosyaları listelemeyi tamamlamalıdır."
+  },
   "seedSeries": {
     "title": "İlk yedekleme",
     "inventorying": "Dosya envanteri çıkarılıyor",
@@ -43,7 +53,7 @@
     "mfa": "İlk yedeklemeyi değiştirmek için iki faktörlü kimlik doğrulamayla yeniden oturum açın.",
     "failed": "İlk yedekleme değiştirilemedi.",
     "conflict": "İlk yedekleme durumu değişti. Sayfayı yenileyip tekrar deneyin.",
-    "outstanding": "Yedeklenmeyen dosyalar",
+    "outstanding": "Yedeklenemeyen dosyalar",
     "loading": "Yedeklenmeyen dosyaların listesi yükleniyor…",
     "empty": "Yedeklemede hiçbir dosya atlanmadı.",
     "error": "Yedeklenmeyen dosyaların listesi yüklenemedi.",
@@ -660,6 +670,10 @@
     "cancelRestoreFailed": "Geri yükleme iptal edilemedi."
   },
   "sLAConfigDialog": {
+    "seedGrace": "İlk yedekleme için ek süre (gün)",
+    "seedGraceError": "1 ile 365 arasında bir tam sayı girin.",
+    "seedGraceHelp": "İlk yedekleme sırasında bildirimler gecikebilir. Ulaşılamayan hedefler yine de hesaba katılır.",
+    "saveFailed": "SLA yapılandırması kaydedilemedi.",
     "name": "Ad",
     "eGCriticalServersSla": "ör. Kritik Sunucular SLA",
     "rpoTargetMinutes": "RPO Hedefi (dakika)",
@@ -677,6 +691,11 @@
     "scopeRequired": "En az bir cihaz veya cihaz grubu seçin."
   },
   "sLADashboard": {
+    "rpoBreach": "RPO ihlali",
+    "rtoBreach": "RTO ihlali",
+    "missedBackup": "Kaçırılan yedekleme",
+    "seeding": "İlk yedekleme (kurtarma noktası hedefine ulaşılamadı)",
+    "held": "Bildirim beklemede",
     "loadingSlaData": "SLA verileri yükleniyor...",
     "compliance": "Uyumluluk",
     "activeBreaches": "Aktif İhlaller",

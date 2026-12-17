@@ -143,13 +143,14 @@ describe('DeviceBackupTab', () => {
     fetchMock.mockImplementation(async (input, init) => {
       if (String(input) === '/backup/snapshots?deviceId=device-1') {
         const payload = await (await base(input, init)).json();
-        return makeJsonResponse({ data: payload.data.map((row: object) => ({ ...row, integrityStatus: 'attested' })) });
+        return makeJsonResponse({ data: payload.data.map((row: object) => ({ ...row, integrityStatus: 'attested', coverageKind: 'seed_checkpoint' })) });
       }
       return base(input, init);
     });
     render(<DeviceBackupTab deviceId="device-1" />);
     await screen.findByText('Restore Points');
     const table = (await screen.findByRole('columnheader', { name: 'Integrity' })).closest('table')!;
+    expect(within(table).getByText('Incomplete backup')).toBeTruthy();
     expect(within(table).getByTestId('snapshot-integrity-badge').textContent).toBe('Verified');
   });
 

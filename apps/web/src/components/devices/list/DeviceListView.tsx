@@ -198,6 +198,12 @@ export interface DeviceListViewProps {
   /** What the empty list says to do next (Devices: add a device). */
   emptyState?: ReactNode;
   includeDecommissioned?: boolean;
+  /**
+   * False for a list whose rows take no standard bulk action (quarantined
+   * devices): no row checkboxes, "select all matching" or bulk bar. Row
+   * actions and "export all matching" stay.
+   */
+  rowSelection?: boolean;
   /** Value pickers and the software search of the filter toolbar. */
   toolbarOptions?: Pick<DeviceFilterToolbarProps, 'orgs' | 'sites' | 'groups' | 'softwareOptions' | 'onSoftwareSearch'>;
   /** Review a reviewed device group the list is filtered to (the Devices page). */
@@ -325,6 +331,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     messagingEnabled,
     emptyState,
     includeDecommissioned = false,
+    rowSelection = true,
     include,
     extraColumns,
     defaultSort,
@@ -799,7 +806,8 @@ export function DeviceListView(props: DeviceListViewProps) {
         onSelect: () => void runExport(shownPage?.rowIds ?? []),
         testId: `${testId}-export-page`,
       },
-      selectionItem,
+      // A list without row selection has no selection to export.
+      ...(rowSelection ? [selectionItem] : []),
       {
         id: 'matching',
         label: t('deviceListV2.export.matching', { formatted: formatNumber(total ?? 0) }),
@@ -894,6 +902,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       getRowFacts={review.factsOf}
       narrowKey={review.narrowKey}
       selectionKey={review.selectionKey}
+      rowSelection={rowSelection}
       bulkEmptyHint={canRunBulk || !pageOffersBulk ? undefined : t('devices:deviceListV2.actions.reasons.noBulkAccess')}
       actions={actions}
       toolbar={toolbar}

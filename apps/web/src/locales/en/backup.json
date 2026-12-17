@@ -17,6 +17,16 @@
     "seed_epoch_conflict": "Seeding progress changed before the checkpoint could be confirmed.",
     "seeding_disabled": "Seeding is turned off."
   },
+  "seedRestore": {
+    "completeRequired": "Bare-metal and virtual machine restores require a complete backup.",
+    "partial": "Incomplete backup",
+    "selective": "Only listed files can be restored. Select the files you need. Bare-metal and virtual machine restores require a complete backup.",
+    "folders": "Folders not yet backed up",
+    "loading": "Loading folders…",
+    "error": "Could not load folders.",
+    "empty": "No folders listed.",
+    "notReady": "This checkpoint is not ready to restore. Breeze must confirm it and finish listing the files first."
+  },
   "seedSeries": {
     "title": "Seeding",
     "inventorying": "Counting files",
@@ -43,7 +53,7 @@
     "mfa": "Sign in again with two-factor authentication to change seeding.",
     "failed": "Could not change seeding.",
     "conflict": "Seeding status changed. Refresh and try again.",
-    "outstanding": "Files not backed up",
+    "outstanding": "Files that could not be backed up",
     "loading": "Loading files not backed up…",
     "empty": "No files were left out of the backup.",
     "error": "Could not load the list of files not backed up.",
@@ -660,6 +670,10 @@
     "cancelRestoreFailed": "Failed to cancel the restore."
   },
   "sLAConfigDialog": {
+    "seedGrace": "Seeding grace period (days)",
+    "seedGraceError": "Enter a whole number from 1 to 365.",
+    "seedGraceHelp": "During the first backup, notifications may be delayed. Missed targets still count.",
+    "saveFailed": "Could not save the SLA configuration.",
     "name": "Name",
     "eGCriticalServersSla": "e.g. Critical Servers SLA",
     "rpoTargetMinutes": "RPO Target (minutes)",
@@ -677,6 +691,11 @@
     "scopeRequired": "Choose at least one device or device group."
   },
   "sLADashboard": {
+    "rpoBreach": "RPO Breach",
+    "rtoBreach": "RTO Breach",
+    "missedBackup": "Missed Backup",
+    "seeding": "Seeding (recovery point target not met)",
+    "held": "Notification on hold",
     "loadingSlaData": "Loading SLA data...",
     "compliance": "Compliance",
     "activeBreaches": "Active Breaches",

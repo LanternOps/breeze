@@ -203,6 +203,7 @@ export default function FirewallPage() {
         filterFields={filterFields}
         quickFilters={quickFilters}
         refreshKey={listKey}
+        onDevicesChanged={reload}
         onAccessDenied={setListDenied}
         emptyText={t("securityFirewallPage.noDevicesFound")}
         testId={LIST_TEST_ID}

@@ -173,7 +173,8 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 		capture := s.crashImage(t, true)
 		p.interrupt = func(context.Context) error {
 			if err := capture(); err != nil {
-				return err
+				// Fixture failures must not enter the upload retry loop.
+				t.Error(err)
 			}
 			return errTestSessionGone
 		}

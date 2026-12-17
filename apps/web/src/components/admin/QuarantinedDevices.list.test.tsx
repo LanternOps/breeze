@@ -205,6 +205,20 @@ describe('QuarantinedDevices on the shared device list (device_list_v2 on)', () 
     await waitFor(() => expect(server.queries.length).toBe(2));
   });
 
+  // No Devices-list bulk action is valid for a quarantined device, and Approve and
+  // Deny stay per row (#13852): the list draws no row checkboxes and no bulk bar.
+  it('offers no row selection, and still exports every matching device', async () => {
+    serve();
+    render(<QuarantinedDevices />);
+    await screen.findAllByText('ROGUE-LAPTOP');
+    expect(screen.queryByTestId(`${LIST}-table-select-page`)).toBeNull();
+    expect(screen.queryAllByTestId(`${LIST}-table-select-${rowId}`)).toEqual([]);
+    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
+    fireEvent.click(screen.getByTestId(`${LIST}-export`));
+    expect(await screen.findByTestId(`${LIST}-export-matching`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`${LIST}-export-selection`)).toBeNull();
+  });
+
   it('with no quarantined device it says so', async () => {
     serve([]);
     render(<QuarantinedDevices />);

@@ -55,6 +55,7 @@ import AccessDenied from '../shared/AccessDenied';
 import { ENABLE_ENDPOINT_MESSAGING, ENABLE_NETWORK_DEVICES_IN_LIST } from '@/lib/featureFlags';
 import { useFeatureAvailable } from '@/lib/featureMaturity';
 import type { DeviceRow } from '@/lib/deviceList/types';
+import type { DeviceListContext } from '@/lib/deviceList/deviceListClient';
 import {
   DeviceListView,
   type DeviceListViewProps,
@@ -333,8 +334,62 @@ export interface PinnedDeviceListProps {
 
 const noop = () => {};
 
+/** The host's own list props, less those this page combines with its own (refresh, rows, denial). */
+function hostedListProps(hosted: HostedDeviceListProps | undefined): Partial<DeviceListViewProps> {
+  if (!hosted) return {};
+  const { refreshKey: _refreshKey, onRowsLoaded: _onRowsLoaded, onAccessDenied: _onAccessDenied, ...own } = hosted.list;
+  return own;
+}
+
 export function PinnedDeviceList(props: PinnedDeviceListProps) {
   return <DevicesPageContent classic={false} onShowClassic={noop} onShowNew={noop} pinned={props} />;
+}
+
+/**
+ * Another page's own list of devices (Encryption, Firewall, Password policy,
+ * Antivirus, OneDrive; #13852) with this page's bulk and row actions: the same
+ * handlers, permission checks, confirmations, caps and result reporting as the
+ * Devices list, and "all matching" resolved with the host's projection and
+ * locked preset, so an action acts on exactly the rows the host shows. The list
+ * runs in the host's `context`; this page's filter value pickers and dialogs
+ * read for the organization switcher's scope, as on the Devices page. The
+ * page's header, empty states, group review, event stream and old list are not
+ * drawn or opened.
+ */
+export interface HostedDeviceListProps {
+  /** The host's list context (the switcher's scope). */
+  context: DeviceListContext;
+  /** The host's list: its settings, projection, preset, columns, filters and own actions. */
+  list: Pick<
+    DeviceListViewProps,
+    | 'listId'
+    | 'hashPrefix'
+    | 'label'
+    | 'preset'
+    | 'include'
+    | 'extraColumns'
+    | 'defaultColumns'
+    | 'defaultSort'
+    | 'filterFields'
+    | 'quickFilters'
+    | 'pageActions'
+    | 'emptyState'
+    | 'testId'
+  > & {
+    /** Bumped by the host's own refresh; the list also reads again after an action. */
+    refreshKey?: number;
+    onRowsLoaded?(rows: DeviceRow[]): void;
+    onAccessDenied?(denied: boolean): void;
+  };
+  /**
+   * After an action changed devices, when the list has been asked to read
+   * again: the host reloads what it counts (its tiles).
+   */
+  onDevicesChanged?(): void;
+}
+
+export function HostedDeviceList(props: HostedDeviceListProps) {
+  return <DevicesPageContent classic={false} onShowClassic={noop} onShowNew={noop} hosted={props} />;
 }
 
 interface DevicesPageContentProps {
@@ -342,9 +397,10 @@ interface DevicesPageContentProps {
   onShowClassic: () => void;
   onShowNew: () => void;
   pinned?: PinnedDeviceListProps;
+  hosted?: HostedDeviceListProps;
 }
 
-function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: DevicesPageContentProps) {
+function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted }: DevicesPageContentProps) {
   const { t } = useTranslation('devices');
   // #9036: the empty-org state offers "Install agent" only to a role that can
   // mint enrollment keys — the same UX gate as the Add menu item (#7217).
@@ -384,6 +440,11 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
   // Reads for the pinned list's pickers name its organization; none otherwise (the switcher's).
   const pinnedReadInit = useMemo(() => (pinnedOrgId ? { orgIdOverride: pinnedOrgId } : {}), [pinnedOrgId]);
   const switcherOrgId = useOrgStore((s) => s.currentOrgId);
+  // Pinned or hosted, the list sits inside another page, which has its own header.
+  const inHost = Boolean(pinned || hosted);
+  // Read when an action has changed devices (fetchDevices), so it is the host's latest.
+  const onHostDevicesChanged = useRef(hosted?.onDevicesChanged);
+  onHostDevicesChanged.current = hosted?.onDevicesChanged;
   const orgScopeResolving = orgScope.status === 'loading';
   // 'error' gets its own render branch (see OrgLoadFailedState below) rather
   // than an unscoped fetch. 'empty' — list loaded, this partner genuinely has
@@ -404,8 +465,8 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
     useState<Record<string, string | null>>({});
   const [deviceGroups, setDeviceGroups] = useState<DeviceGroup[]>([]);
   const [groupMembershipMap, setGroupMembershipMap] = useState<Map<string, Set<string>>>(new Map());
-  // A pinned list draws at once; its pickers fill in when their reads land.
-  const [loading, setLoading] = useState(!pinnedOrgId);
+  // A pinned or hosted list draws at once; its pickers fill in when their reads land.
+  const [loading, setLoading] = useState(!pinnedOrgId && !hosted);
   // True while a user-initiated (header button) refetch is in flight. Kept
   // separate from `loading` so the rendered list stays mounted instead of
   // swapping to the skeleton — the whole point of the button is to avoid a
@@ -433,24 +494,27 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
   const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number; label: string } | null>(null);
   // The three hash-seeded states below adopt the hash post-mount via
   // useHashState so the first client render matches the SSR markup (#2421).
-  const [showAddDevice, setShowAddDevice] = useHashState<boolean>(false, (h) => (dialogInHash(h) === 'add-device' ? true : undefined));
+  // Inside another page (pinned or hosted) the hash is the host's: no dialog
+  // token opens a Devices page dialog there, and the hash is left as it is.
+  const dialogTokenIn = (h: string) => (inHost ? null : dialogInHash(h));
+  const [showAddDevice, setShowAddDevice] = useHashState<boolean>(false, (h) => (dialogTokenIn(h) === 'add-device' ? true : undefined));
   // Manual asset add/edit modal (#4622 W04). Add is hash-seeded like every
   // other modal on this page; editing an EXISTING asset carries the full row
   // (needed for the form fields) so it is plain component state, not hash —
   // the hash only needs to say "the add flow is open", never which asset.
-  const [showAddManualAsset, setShowAddManualAsset] = useHashState<boolean>(false, (h) => (dialogInHash(h) === 'add-manual-asset' ? true : undefined));
+  const [showAddManualAsset, setShowAddManualAsset] = useHashState<boolean>(false, (h) => (dialogTokenIn(h) === 'add-manual-asset' ? true : undefined));
   const [editingManualAsset, setEditingManualAsset] = useState<Device | null>(null);
   // Manual network asset (#5213 W02) — the third item of the shared
   // AddAssetMenu below. Its own hash entry (not nested under showAddDevice),
   // same shape as the manual-asset flow above.
   const [showAddNetworkAsset, setShowAddNetworkAsset] = useHashState<boolean>(false, (h) =>
-    dialogInHash(h) === 'add-network-asset' ? true : undefined,
+    dialogTokenIn(h) === 'add-network-asset' ? true : undefined,
   );
   // "Import from another RMM" (#3257 W09): the wizard owns its OWN step hash
   // (#import-definitions / #import-values) internally, so this only tracks
   // whether either of those hashes means the wizard is open at all.
   const [showRmmImport, setShowRmmImport] = useHashState<boolean>(false, (h) =>
-    dialogInHash(h) === 'import-definitions' || dialogInHash(h) === 'import-values' ? true : undefined,
+    dialogTokenIn(h) === 'import-definitions' || dialogTokenIn(h) === 'import-values' ? true : undefined,
   );
   const [scriptPickerOpen, setScriptPickerOpen] = useState(false);
   // Non-null = MaintenanceModeDialog is open for exactly these devices. Holding
@@ -549,7 +613,8 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
   // FILTER alone — it never re-runs when the org changes, so a preview that fired
   // first would be computed against the wrong org and never corrected.
   // Pinned by DevicesPage.deepLink.test.tsx.
-  useOrgIdFromHash(!pinnedOrgId);
+  // A hosted list's page has no organization deep link of its own.
+  useOrgIdFromHash(!pinnedOrgId && !hosted);
   // Resolve the advanced filter to the complete (uncapped) matching id set
   // once, here, so the list AND grid views render the same filtered fleet.
   // The grid previously mapped the raw devices array and ignored the filter.
@@ -795,6 +860,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
     // The new list reads its own page; every refresh of the fleet reads it again.
     if (listV2ModeRef.current) {
       setListV2RefreshKey((k) => k + 1);
+      onHostDevicesChanged.current?.();
       return;
     }
     const background = opts?.background === true;
@@ -1245,8 +1311,9 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
     }
   }, [refreshDevices, orgScopeResolving, orgContextFailed]);
 
-  // The stream follows the switcher's organization, so a pinned list (#14310) does not open it.
-  const { subscribe } = useEventStream({ onEvent: handleDeviceEvent, enabled: !pinnedOrgId });
+  // The stream follows the switcher's organization, so a pinned list (#14310) does not open it;
+  // a hosted list's page reads again on its own refresh and after an action, as before.
+  const { subscribe } = useEventStream({ onEvent: handleDeviceEvent, enabled: !pinnedOrgId && !hosted });
 
   useEffect(() => {
     subscribe(['device.online', 'device.offline', 'device.updated', 'device.enrolled']);
@@ -2665,17 +2732,26 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
 
   // The new list reads its own rows and hands each page here,
   // so this page's handlers and dialogs act on them as they do on the old list's.
-  const listV2Context = useMemo(
+  const ownListContext = useMemo<DeviceListContext>(
     () =>
       orgScope.status === 'resolved' && orgScope.scope === 'org' && orgScope.orgId
         ? ({ scope: 'org', orgId: orgScope.orgId } as const)
         : ({ scope: 'all' } as const),
     [orgScope.status, orgScope.scope, orgScope.orgId],
   );
+  // A hosted list runs in its page's context.
+  const listV2Context: DeviceListContext = hosted?.context ?? ownListContext;
+  const hostRowsLoaded = hosted?.list.onRowsLoaded;
   const handleListV2RowsLoaded = useCallback((rows: DeviceRow[]) => {
     const loaded = new Map(rows.map((row) => [row.id, deviceRowToLegacyDevice(row)]));
     setDevices((prev) => [...prev.filter((d) => !loaded.has(d.id)), ...loaded.values()]);
-  }, []);
+    hostRowsLoaded?.(rows);
+  }, [hostRowsLoaded]);
+  const hostAccessDenied = hosted?.list.onAccessDenied;
+  const handleListV2AccessDenied = useCallback((denied: boolean) => {
+    setListV2Denied(denied);
+    hostAccessDenied?.(denied);
+  }, [hostAccessDenied]);
   // Every bulk action the new list offers goes to this page's bulk handler
   // (which also serves a single row), under the id that handler uses.
   // Compare only while it is previewed.
@@ -2773,7 +2849,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
 
   const addNetworkAssetModal = (
     <AddNetworkAssetModal
-      isOpen={showAddNetworkAsset && canWriteDevices}
+      isOpen={showAddNetworkAsset && canWriteDevices && !inHost}
       onClose={() => {
         setDevicesDialogHash(null);
         setShowAddNetworkAsset(false);
@@ -2782,7 +2858,9 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
     />
   );
 
-  if (orgContextFailed) {
+  // A hosted list runs in its page's own context: the switcher's failure leaves
+  // only this page's pickers empty, never the host's list.
+  if (orgContextFailed && !hosted) {
     return (
       <>
         {addNetworkAssetModal}
@@ -2869,8 +2947,8 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
     <>
       {addNetworkAssetModal}
       <div className="space-y-6">
-      {/* A pinned list sits inside its host page, which has its own header. */}
-      {!pinned && (
+      {/* A pinned or hosted list sits inside its host page, which has its own header. */}
+      {!inHost && (
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           {/* #9035: the scope rides in the heading instead of a separate
@@ -3089,11 +3167,11 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
           onRowsLoaded={handleListV2RowsLoaded}
           messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
           toolbarOptions={{ orgs, sites, groups: deviceGroups, softwareOptions, onSoftwareSearch: handleSoftwareSearch }}
-          groupReview={!pinned}
-          toolbarEnd={pinned ? undefined : viewToggle}
+          groupReview={!inHost}
+          toolbarEnd={inHost ? undefined : viewToggle}
           effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
-          refreshKey={listV2RefreshKey}
-          onAccessDenied={setListV2Denied}
+          refreshKey={listV2RefreshKey + (hosted?.list.refreshKey ?? 0)}
+          onAccessDenied={handleListV2AccessDenied}
           gridCard={
             viewMode === 'grid'
               ? (row: DeviceRow) => (
@@ -3125,6 +3203,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
             </div>
           }
           {...pinned?.list}
+          {...hostedListProps(hosted)}
         />
       ) : viewMode === 'list' ? (
         <DeviceList
@@ -3232,10 +3311,10 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
         </div>
       )}
 
-      {!pinned && <AddDeviceModal isOpen={showAddDevice} onClose={() => setShowAddDevice(false)} />}
+      {!inHost && <AddDeviceModal isOpen={showAddDevice} onClose={() => setShowAddDevice(false)} />}
 
       <ManualAssetModal
-        isOpen={(showAddManualAsset && canWriteDevices) || editingManualAsset != null}
+        isOpen={(showAddManualAsset && canWriteDevices && !inHost) || editingManualAsset != null}
         onClose={() => {
           setShowAddManualAsset(false);
           setEditingManualAsset(null);
@@ -3249,7 +3328,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
         linkableDevices={devices.filter((d) => (d.deviceClass ?? 'agent') !== 'manual')}
       />
 
-      {showRmmImport && canWriteDevices && (
+      {showRmmImport && canWriteDevices && !inHost && (
         <RmmCustomFieldImport
           organizationId={orgScope.status === 'resolved' && orgScope.scope !== 'all' ? orgScope.orgId : null}
           onClose={() => {

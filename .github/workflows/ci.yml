@@ -2971,6 +2971,31 @@ jobs:
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           if ($passes -lt 40) { throw "expected at least 40 passing restore tests, got $passes - the -run filter no longer selects them" }
 
+      # Progressive seeding (#13547) starts only on Windows helpers, and no other
+      # job runs its tests there. Both packages also hold tests that were never
+      # run on Windows, so this step selects the seed tests. The checkpoint and
+      # slice tests belong to them under other names. seedinventory is the file
+      # inventory and runs whole. The counts guard against a rename that would
+      # leave the filter matching nothing.
+      - name: Run Windows backup seeding tests
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          # Collect both native exit codes even under pwsh's Stop preference.
+          $PSNativeCommandUseErrorActionPreference = $false
+          $failures = @()
+          foreach ($t in @(@('./internal/backup', 'Seed|^TestCheckpoint|^TestSlice', 125), @('./cmd/breeze-backup', 'Seed', 20), @('./internal/backup/seedinventory', '.', 38))) {
+            $out = go test $t[0] -run $t[1] -timeout 20m -v 2>&1
+            $exit = $LASTEXITCODE
+            $out | ForEach-Object { Write-Host $_ }
+            if ($exit -ne 0) { $failures += "go test $($t[0]) failed (exit $exit)" }
+            $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+            if ($passes -lt $t[2]) { $failures += "only $passes seeding tests passed in $($t[0]), expected at least $($t[2])" }
+          }
+          if ($failures.Count) { throw ($failures -join "`n") }
+
       # The local backup store resolves every key through one root handle and
       # requires a private root. Its Windows behaviour (protected DACLs on the
       # root and on directories it creates, refusal of junctions inside the
