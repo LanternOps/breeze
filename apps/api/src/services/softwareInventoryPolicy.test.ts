@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HP_CMSL_EULA_ID } from '@breeze/shared/validators';
 
 vi.mock('../db', () => {
   const db: Record<string, any> = {
@@ -84,17 +85,21 @@ vi.mock('./configPolicyPamLink', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./configPolicyPamLink')>()),
   policyEffectivelyCarriesPamLink: pamLink.carries,
 }));
-const { bitLocker } = vi.hoisted(() => ({
-  // policyEffectivelyArmsPatchBitLocker: the found policy's patch settings in
-  // effect (own or inherited) turn BitLocker suspension on (#13202).
-  bitLocker: { arms: vi.fn(async (_id: string) => false) },
+const { policyLinks } = vi.hoisted(() => ({
+  // The stored feature links by policy id, as listFeatureLinks returns them.
+  // The assignment checks themselves run for real over these.
+  policyLinks: { byPolicy: {} as Record<string, Array<{ featureType: string; inlineSettings?: unknown; featurePolicyId?: string | null }>> },
 }));
 vi.mock('./configurationPolicy', () => ({
-  policyEffectivelyArmsPatchBitLocker: bitLocker.arms,
+  listFeatureLinks: vi.fn(async (id: string) => policyLinks.byPolicy[id] ?? []),
+}));
+const { caller } = vi.hoisted(() => ({
+  caller: { permissions: undefined as undefined | { permissions: Array<{ resource: string; action: string }> } },
 }));
 vi.mock('./configPolicyCodeAuthoring', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./configPolicyCodeAuthoring')>()),
   codeAuthorityForToolCaller: vi.fn(async () => pamLink.authority.value),
+  permissionsForToolCaller: vi.fn(async () => caller.permissions),
 }));
 
 import * as dbModule from '../db';
@@ -612,105 +617,150 @@ describe('the re-link judges what it wrote', () => {
   });
 });
 
-// #13202: the default config policy is found by name and assigned to the whole
-// organization. When its patch settings in effect (own or inherited) turn
-// BitLocker suspension before restarts on, that assignment puts suspension
-// into effect on the org's Windows devices: it needs devices.execute and MFA,
-// the assistant is always refused, and the judgement is made inside the
-// savepoint that holds the link and assignment writes, so a refusal rolls both
-// back.
-describe('the re-link and BitLocker suspension before restarts', () => {
-  const NONE = { scriptsExecute: false, pamManagePolicy: false, mfaSatisfied: true, canAccessOrg: () => true };
-  const EXECUTE = { ...NONE, devicesExecute: true };
+// The default config policy is found by name and assigned to the whole
+// organization. A new assignment runs the same checks as the assignment routes
+// (checkAddArming) over the policy's links in effect, own or inherited, inside
+// the savepoint that holds the link and assignment writes, so a refusal rolls
+// both back.
+describe('the re-link runs the assignment checks', () => {
+  const EXECUTE = { permissions: [{ resource: 'devices', action: 'execute' }] };
+  const WRITE_ONLY = { permissions: [{ resource: 'devices', action: 'write' }] };
+  const withMfa = { ...auth, user: { id: USER }, token: { mfa: true } } as any;
   const savepoint = (dbModule as unknown as { savepoint: { rolledBack: number } }).savepoint;
+  let warn: ReturnType<typeof vi.spyOn>;
 
-  /** An existing default list and default config policy whose patch settings turn suspension on. */
-  function arrange(written: { link?: boolean; assignment?: boolean }) {
+  const FEATURES: Array<[string, { featureType: string; inlineSettings: unknown }, string]> = [
+    ['vendor updates', {
+      featureType: 'oem_updates',
+      inlineSettings: {
+        version: 1, enabled: true,
+        schedule: { weekOfMonth: 'third', dayOfWeek: 'wed', windowStart: '01:00', windowHours: 4 },
+        catchUpNights: 7, reboot: 'overnight',
+        vendors: { dell: { enabled: true, categories: { driver: true }, blockedUpdateIds: [] } },
+      },
+    }, 'oem_updates_execute_required'],
+    ['HP warranty collection', {
+      featureType: 'warranty',
+      inlineSettings: {
+        hpCmsl: { enabled: true, consent: { acceptedByUserId: USER, acceptedAt: '2026-09-10T00:00:00.000Z', eulaId: HP_CMSL_EULA_ID } },
+      },
+    }, 'HP_CMSL_EXECUTE_REQUIRED'],
+    ['a security agent', {
+      featureType: 'security_agents',
+      inlineSettings: { version: 1, agents: [{ vendor: 'huntress', enabled: true }] },
+    }, 'security_agents_execute_required'],
+    ['BitLocker suspension before restarts', {
+      featureType: 'patch',
+      inlineSettings: { rebootPolicy: 'always', rebootSuspendBitLocker: true },
+    }, 'patch_bitlocker_execute_required'],
+  ];
+
+  /** An existing default list and default config policy; `inherited` puts the link on its parent. */
+  function arrange(
+    link: { featureType: string; inlineSettings: unknown },
+    written: { link?: boolean; assignment?: boolean },
+    inherited = false,
+  ) {
     mockLockedSelect([{ id: 'p1', name: 'Default Allowlist', rules: { software: [] } }], vi.fn());
     vi.mocked(db.update).mockReturnValueOnce({ set: vi.fn().mockReturnValue({ where: () => Promise.resolve() }) } as any);
-    mockSelect([{ id: 'cfg-1' }], true); // the named default config policy
-    bitLocker.arms.mockResolvedValue(true);
-    return vi.mocked(db.insert).mockReturnValue(upserts(written));
+    mockSelect([{ id: 'cfg-1', parentPolicyId: inherited ? 'parent-1' : null }], true); // the named default config policy
+    policyLinks.byPolicy = inherited ? { 'parent-1': [link] } : { 'cfg-1': [link] };
+    if (inherited) {
+      mockSelect([], false); // the code-in-effect read
+      mockSelect([{ id: 'parent-1' }], true); // the parent, readable
+    }
+    vi.mocked(db.insert).mockReturnValue(upserts(written));
   }
+  const approve = (over: Record<string, unknown> = {}) => approveInventorySoftware({
+    auth: withMfa, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn(), ...over,
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
     emptyReadsByDefault();
     savepoint.rolledBack = 0;
     execRules.inForce.mockReset().mockResolvedValue(false);
+    caller.permissions = WRITE_ONLY;
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
   afterEach(() => {
-    pamLink.authority.value = NONE;
-    bitLocker.arms.mockReset().mockResolvedValue(false);
+    warn.mockRestore();
+    caller.permissions = undefined;
+    policyLinks.byPolicy = {};
     for (const fn of [db.select, db.insert, db.update]) vi.mocked(fn).mockReset();
   });
 
-  it('a person with devices.execute and MFA assigns it', async () => {
-    pamLink.authority.value = EXECUTE;
-    arrange({ assignment: true });
-    const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
-    expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
-    expect(bitLocker.arms).toHaveBeenCalledWith('cfg-1');
-    expect(savepoint.rolledBack).toBe(0);
-  });
+  describe.each(FEATURES)('%s', (_name, link, code) => {
+    it.each([['own', false], ['inherited', true]])(
+      'REST, %s link: without devices.execute the entry is saved, the assignment rolled back, and the answer says why',
+      async (_label, inherited) => {
+        arrange(link, { assignment: true }, inherited);
+        const result = await approve();
+        expect(result.status).toBe(200);
+        expect(result.body).toMatchObject({ success: true, policyId: 'p1', defaultConfigPolicyLink: { linked: false, code } });
+        expect(String((result.body.defaultConfigPolicyLink as { error: string }).error)).toMatch(/whole organization/);
+        expect(savepoint.rolledBack).toBe(1);
+      },
+    );
 
-  it('REST: a person without devices.execute gets the entry saved, the assignment rolled back, and why', async () => {
-    arrange({ assignment: true });
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
-      expect(result.status).toBe(200);
-      expect(result.body).toMatchObject({
-        success: true,
-        policyId: 'p1',
-        defaultConfigPolicyLink: { linked: false, code: 'patch_bitlocker_execute_required' },
-      });
-      expect(String((result.body.defaultConfigPolicyLink as { error: string }).error)).toMatch(/BitLocker/);
+    it('deny runs the same check', async () => {
+      arrange(link, { assignment: true });
+      const result = await denyInventorySoftware({ auth: withMfa, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+      expect(result.body).toMatchObject({ success: true, defaultConfigPolicyLink: { linked: false, code } });
       expect(savepoint.rolledBack).toBe(1);
-    } finally {
-      warn.mockRestore();
-    }
-  });
+    });
 
-  it('REST: without MFA the answer names MFA', async () => {
-    pamLink.authority.value = { ...EXECUTE, mfaSatisfied: false };
-    arrange({ assignment: true });
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const result = await denyInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+    it('REST: without MFA the answer names MFA', async () => {
+      caller.permissions = EXECUTE;
+      arrange(link, { assignment: true });
+      const result = await approve({ auth: { ...withMfa, token: { mfa: false } } });
       expect(result.body).toMatchObject({ success: true, defaultConfigPolicyLink: { linked: false, code: 'MFA_REQUIRED' } });
       expect(savepoint.rolledBack).toBe(1);
-    } finally {
-      warn.mockRestore();
-    }
-  });
+    });
 
-  it('AI: refused even for a person with devices.execute and MFA', async () => {
-    pamLink.authority.value = EXECUTE;
-    arrange({ assignment: true });
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const result = await approveInventorySoftware({
-        auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, actor: 'ai', audit: vi.fn(),
-      });
+    it.each([['own', false], ['inherited', true]])('a person with devices.execute and MFA assigns it (%s link)', async (_label, inherited) => {
+      caller.permissions = EXECUTE;
+      arrange(link, { assignment: true }, inherited);
+      expect(await approve()).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
+      expect(savepoint.rolledBack).toBe(0);
+    });
+
+    it('AI: refused even for a person with devices.execute and MFA', async () => {
+      caller.permissions = EXECUTE;
+      arrange(link, { assignment: true });
+      const result = await approve({ actor: 'ai' });
       expect(result.status).toBe(403);
-      expect(result.body).toMatchObject({ code: 'patch_bitlocker_execute_required', policyId: 'p1' });
+      expect(result.body).toMatchObject({ code, policyId: 'p1' });
       expect(String(result.body.error)).toMatch(/saved/);
       expect(savepoint.rolledBack).toBe(1);
-    } finally {
-      warn.mockRestore();
-    }
+    });
+
+    it.each([
+      ['the assignment was already in place', { link: true }],
+      ['nothing was written', {}],
+    ])('not judged when %s: it was already in effect there', async (_label, written) => {
+      arrange(link, written);
+      expect(await approve()).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
+      expect(savepoint.rolledBack).toBe(0);
+    });
   });
 
-  it.each([
-    ['the assignment was already in place', { link: true }],
-    ['nothing was written', {}],
-  ])('not judged when %s: suspension was already in effect there', async (_label, written) => {
-    arrange(written);
-    const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
-    expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
-    expect(bitLocker.arms).not.toHaveBeenCalled();
+  it('a parent that is set but cannot be read is refused', async () => {
+    arrange(FEATURES[0]![1], { assignment: true }, true);
+    policyLinks.byPolicy = {};
+    vi.mocked(db.select).mockReset();
+    emptyReadsByDefault();
+    mockLockedSelect([{ id: 'p1', name: 'Default Allowlist', rules: { software: [] } }], vi.fn());
+    mockSelect([{ id: 'cfg-1', parentPolicyId: 'parent-1' }], true);
+    const result = await approve();
+    expect(result.body).toMatchObject({ defaultConfigPolicyLink: { linked: false, code: 'HP_CMSL_EXECUTE_REQUIRED' } });
+    expect(savepoint.rolledBack).toBe(1);
+  });
+
+  it('a policy that carries none of them is assigned without devices.execute', async () => {
+    arrange({ featureType: 'patch', inlineSettings: { rebootPolicy: 'never' } }, { assignment: true });
+    expect(await approve()).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
     expect(savepoint.rolledBack).toBe(0);
   });
 });

@@ -91,12 +91,18 @@ export async function codeAuthorityForToolCaller(auth: AuthContext): Promise<Con
       automationRun: true, canAccessOrg: () => false,
     };
   }
+  return codeAuthorityFor(auth, await permissionsForToolCaller(auth));
+}
+
+/** The live permissions of the person behind a call; undefined for an agent or flow run, which has none. */
+export async function permissionsForToolCaller(auth: AuthContext): Promise<UserPermissions | undefined> {
+  if (isAutomationPrincipal(auth)) return undefined;
   const permissions = await getUserPermissions(auth.user.id, {
     partnerId: auth.partnerId || undefined,
     orgId: auth.orgId || undefined,
     scope: auth.scope,
   });
-  return codeAuthorityFor(auth, permissions);
+  return permissions ?? undefined;
 }
 
 export const SCRIPTS_EXECUTE_REQUIRED_MESSAGE =
