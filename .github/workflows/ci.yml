@@ -2986,7 +2986,7 @@ jobs:
           # Collect both native exit codes even under pwsh's Stop preference.
           $PSNativeCommandUseErrorActionPreference = $false
           $failures = @()
-          foreach ($t in @(@('./internal/backup', 'Seed|^TestCheckpoint|^TestSlice', 97), @('./cmd/breeze-backup', 'Seed', 20), @('./internal/backup/seedinventory', '.', 30))) {
+          foreach ($t in @(@('./internal/backup', 'Seed|^TestCheckpoint|^TestSlice', 125), @('./cmd/breeze-backup', 'Seed', 20), @('./internal/backup/seedinventory', '.', 38))) {
             $out = go test $t[0] -run $t[1] -timeout 20m -v 2>&1
             $exit = $LASTEXITCODE
             $out | ForEach-Object { Write-Host $_ }
