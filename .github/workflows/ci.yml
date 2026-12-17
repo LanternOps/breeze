@@ -2981,14 +2981,18 @@ jobs:
           CGO_ENABLED: "0"
         shell: pwsh
         run: |
-          foreach ($t in @(@('./internal/backup', 60), @('./cmd/breeze-backup', 10))) {
+          # Collect both native exit codes even under pwsh's Stop preference.
+          $PSNativeCommandUseErrorActionPreference = $false
+          $failures = @()
+          foreach ($t in @(@('./internal/backup', 97), @('./cmd/breeze-backup', 20))) {
             $out = go test $t[0] -run 'Seed' -timeout 20m -v 2>&1
             $exit = $LASTEXITCODE
             $out | ForEach-Object { Write-Host $_ }
-            if ($exit -ne 0) { throw "go test $($t[0]) failed (exit $exit)" }
+            if ($exit -ne 0) { $failures += "go test $($t[0]) failed (exit $exit)" }
             $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
-            if ($passes -lt $t[1]) { throw "only $passes seeding tests passed in $($t[0]), expected at least $($t[1])" }
+            if ($passes -lt $t[1]) { $failures += "only $passes seeding tests passed in $($t[0]), expected at least $($t[1])" }
           }
+          if ($failures.Count) { throw ($failures -join "`n") }
 
       # The local backup store resolves every key through one root handle and
       # requires a private root. Its Windows behaviour (protected DACLs on the
