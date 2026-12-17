@@ -321,7 +321,10 @@ func (c *seedCrashes) lookup(path string) (outstandingRecord, error) {
 }
 
 func (c *seedCrashes) record(path, reason string) error {
-	if prior, err := c.reason(path); prior != "" || err != nil {
+	// Reconciliation retries unreadable files. A retry that crashes twice
+	// or exhausts its allowance must replace that retryable verdict.
+	prior, err := c.reason(path)
+	if err != nil || prior != "" && (prior != "unreadable" || prior == reason) {
 		return err
 	}
 	return c.appendRecord(outstandingRecord{Path: []byte(path), Reason: reason})

@@ -29,6 +29,14 @@ func TestSeedCommandGate(t *testing.T) {
 		}
 		return p.seedConfig(version)
 	}
+	for _, block := range []string{"", "null"} {
+		p := backupRunPayload{ConfigID: json.RawMessage(`"cfg"`), Seed: json.RawMessage(block)}
+		for _, version := range []int{0, 1} {
+			if got, err := p.seedConfig(version); err != nil || got == nil || got.ConfigID != "cfg" || got.Block != nil {
+				t.Fatalf("helper v%d missed ordinary retention check: %+v, %v", version, got, err)
+			}
+		}
+	}
 	for _, block := range []string{raw, `"invalid"`} {
 		if got, err := parse(block, "", 0); err != nil || got != nil {
 			t.Fatal("disabled", got, err)

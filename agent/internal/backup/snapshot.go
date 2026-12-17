@@ -2564,9 +2564,14 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		slice.deferred = seed.crashes.deferred
 		if why := slice.minimum(); why != "" {
 			slice.reason = why
-			return nil, nil
+			if seed.reconcile == nil {
+				return nil, nil
+			}
+			seed.stop = errSliceEnd
 		}
-		defer slice.watch()()
+		if seed.reconcile == nil {
+			defer slice.watch()()
+		}
 	}
 	if seed != nil {
 		if journal == nil {
@@ -2627,6 +2632,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		}
 		if slice != nil {
 			p.SeedPhase = "seeding"
+			if seed.reconcile != nil {
+				p.SeedPhase = "reconciling"
+			}
 			p.SeedFilesCovered, p.SeedBytesCovered = int64(filesDone), bytesDone
 			if publishing != "" {
 				p.SeedPhase, p.SliceStopReason = "publishing", publishing
@@ -2929,7 +2937,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		head++
 		entry := s.entry
 		if s.kind == slotUpload {
+			var outstanding int64
 			if slice != nil {
+				outstanding = seed.outstandingCount
 				if err := seed.settle(file, out); err != nil {
 					return err
 				}
@@ -2955,8 +2965,8 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 				return gone
 			case out.stopped:
 				return errBackupStopped
-			case slice != nil && seedSourceMissing(out.err, file.sourcePath):
-				// A vanished candidate adds no incomplete path. Only entries
+			case slice != nil && seed.reconcile == nil && seedSourceMissing(out.err, file.sourcePath):
+				// A vanished inventory candidate adds no incomplete path. Only entries
 				// removed from a base count toward DroppedDeleted.
 				return nil
 			case out.err != nil:
@@ -2965,7 +2975,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 					if err := seed.add(SnapshotFile{SourcePath: file.sourcePath, OriginalPath: file.originalPath}, true); err != nil {
 						return err
 					}
-					seed.pending(file)
+					if seed.reconcile == nil || outstanding == seed.outstandingCount {
+						seed.pending(file)
+					}
 				}
 				if len(errs) < maxUploadFailureDetails {
 					errs = append(errs, fmt.Errorf("failed to upload %s: %w", file.sourcePath, out.err))
@@ -3043,7 +3055,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		}
 		if seed != nil {
 			if s.kind != slotUpload {
+				live := entry.CapturedLive
 				stampSeedEntry(&entry, file)
+				entry.CapturedLive = live || entry.CapturedLive
 			}
 			if err := seed.add(entry, false); err != nil {
 				return err
@@ -3146,17 +3160,30 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			return errBackupStopped
 		}
 		if slice != nil {
+			before := seed.outstandingCount
 			ok, err := seed.selectFile(d)
 			if err != nil {
 				return err
 			}
 			position++
+			if seed.reconcile != nil && before != seed.outstandingCount {
+				result.failures++
+				if len(failedSources) < maxManifestIncompletePaths {
+					failedSources = append(failedSources, seedReportPath(journalLookupKey(file)))
+				}
+				if len(errs) < maxUploadFailureDetails {
+					errs = append(errs, fmt.Errorf("outstanding seed file %q", journalLookupKey(file)))
+				}
+			}
 			if !ok {
 				return nil
 			}
 		}
 		if d.hashed && !d.examined {
 			markVerified(file.size)
+		}
+		if seed != nil && d.kind == slotReference && d.base != nil {
+			d.entry.CapturedLive = d.base.CapturedLive || d.base.OriginalPath == ""
 		}
 		slot := &uploadSlot{kind: d.kind, entry: d.entry, backupPath: d.key}
 		pending[next], slots[next] = file, slot
@@ -3243,7 +3270,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			}
 			if err := decisions.each(ctx, func(i uint64, d fileDecision) error {
 				if slice != nil && i >= position || slice == nil && i >= uint64(next) {
-					seed.pending(d.file)
+					if seed.reconcile == nil || d.kind == slotUpload {
+						seed.pending(d.file)
+					}
 				}
 				return nil
 			}); err != nil {
@@ -3254,9 +3283,18 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			budget.BeginSeedPublish()
 		}
 		snapshot.Junctions = options.junctions
-		ended := time.Now().UTC()
+		ended := snapshot.Timestamp
+		if slice != nil {
+			ended = slice.now().UTC()
+		}
 		if err := seed.merge(ctx, base, snapshot, sdTbl, sink, result); err != nil {
 			return nil, err
+		}
+		if snapshot.CoverageKind == selectionComplete {
+			// A prior version carried for safety does not satisfy the
+			// current upload. Integrity verification must see the skip.
+			snapshot.IncompleteFiles = result.failures
+			snapshot.IncompleteFilePaths = failedSources
 		}
 		if err := buffer.Flush(); err != nil {
 			return nil, err
@@ -3270,7 +3308,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			return nil, err
 		}
 		if sink.count == 0 {
-			if slice != nil && len(seed.coverage.Outstanding) > 0 {
+			if slice != nil && (seed.reconcile != nil || len(seed.coverage.Outstanding) > 0) {
 				return nil, nil
 			}
 			return nil, errors.Join(errors.New("no seed entries committed"), errors.Join(errs...))
