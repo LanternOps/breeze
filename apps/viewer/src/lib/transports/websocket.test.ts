@@ -100,7 +100,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   mintTicket.mockReset();
   let n = 0;
-  mintTicket.mockImplementation(async () => `ticket-${++n}`);
+  mintTicket.mockImplementation(async (apiUrl: string) => ({ ticket: `ticket-${++n}`, apiUrl }));
 });
 
 afterEach(() => {
@@ -291,5 +291,40 @@ describe('connectWebSocket — established session (post-open behaviour preserve
     ws.fireMessage(JSON.stringify({ type: 'error', message: 'agent gone' }));
     expect(deps.onError).toHaveBeenCalledWith('agent gone');
     expect(ws.closeCalls).toBeGreaterThan(0);
+  });
+});
+
+describe('connectWebSocket — slot url', () => {
+  it('without a slot url asks for the ticket and opens the socket on the api url as before', async () => {
+    const pending = connectWebSocket(auth, makeDeps());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mintTicket.mock.calls).toEqual([['https://api.example.com', 'tok-1', 'sess-1']]);
+    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(latestSocket().url).toBe('wss://api.example.com/api/v1/desktop-ws/sess-1/ws?ticket=ticket-1');
+    latestSocket().fireError();
+    await pending;
+  });
+
+  it('opens the socket under the slot that came with the ticket', async () => {
+    mintTicket.mockResolvedValueOnce({ ticket: 'tk', apiUrl: 'https://api.example.com/i/api-2' });
+    const pending = connectWebSocket(auth, makeDeps());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(latestSocket().url).toBe('wss://api.example.com/i/api-2/api/v1/desktop-ws/sess-1/ws?ticket=tk');
+    latestSocket().fireError();
+    await pending;
+  });
+
+  it('does not keep the slot for the next ticket', async () => {
+    mintTicket.mockResolvedValueOnce({ ticket: 'tk', apiUrl: 'https://api.example.com/i/api-2' });
+    const first = connectWebSocket(auth, makeDeps());
+    await vi.advanceTimersByTimeAsync(0);
+    latestSocket().fireError();
+    await first;
+    const second = connectWebSocket(auth, makeDeps());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mintTicket.mock.calls[1]![0]).toBe('https://api.example.com');
+    expect(latestSocket().url).toBe('wss://api.example.com/api/v1/desktop-ws/sess-1/ws?ticket=ticket-1');
+    latestSocket().fireError();
+    await second;
   });
 });

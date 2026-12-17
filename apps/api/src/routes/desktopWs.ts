@@ -44,6 +44,7 @@ import { releaseDesktopStartInFlight } from '../services/desktopStartInFlight';
 import { webrtcOfferSchema } from './remote/schemas';
 import { resolveDesktopIcePlan } from './remote/desktopRelayPolicy';
 import { sendCommandToAgent, sendDesktopIceCandidateToAgent, isAgentConnected } from './agentWs';
+import { agentOnAnotherProcess } from '../middleware/apiSlotRouting';
 import { holdsTicketSocket } from './remoteTicketSocket';
 import { recordTicketRefusal, type RemoteTicketOwner } from '../services/remoteTicketOwner';
 import {
@@ -2063,6 +2064,12 @@ export function createDesktopWsRoutes(
       if (!access.device.agentId) {
         console.error(`[desktop-ws] Device ${access.device.id} has no agentId, cannot send start_desktop for session ${sessionId}`);
         return c.json({ error: 'Device has no agent connection identifier' }, 502);
+      }
+
+      // Before any side effect: the start must be sent by the process that
+      // holds the agent's socket (#13656 W3a2).
+      if (agentOnAnotherProcess(c, access.device.agentId)) {
+        return c.json({ error: 'Agent is not currently connected. Please verify the device is online and try again.' }, 502);
       }
 
       // Ship the agent-enforced desktop policy (clipboard direction gates +

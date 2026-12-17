@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'crypto';
+import { apiSlotUrl } from './apiSlots';
 import { getRedis } from './redis';
 import { VIEWER_ACCESS_TOKEN_EXPIRY_SECONDS } from './jwt';
 import { remoteTicketV3Enabled } from '../config/env';
@@ -326,7 +327,7 @@ export async function createWsTicket(input: {
 }): Promise<{
   ticket: string;
   expiresInSeconds: number;
-  /** Path prefix that routes to the owner's slot, on the origin the viewer already uses. Absent when unknown. */
+  /** Path prefix that routes to the owner's slot (apiSlots.ts). Absent when unknown, or when no slot is configured. */
   slotUrl?: string;
 }> {
   purgeExpiredRecords(wsTickets);
@@ -359,10 +360,11 @@ export async function createWsTicket(input: {
   const ttlSeconds = Math.floor(effectiveTtlMs / 1000);
   await storeWsTicket(ticket, record, ttlSeconds);
 
+  const slotUrl = apiSlotUrl(owner?.slot);
   return {
     ticket,
     expiresInSeconds: ttlSeconds,
-    ...(owner?.slot ? { slotUrl: `/i/${owner.slot}` } : {}),
+    ...(slotUrl ? { slotUrl } : {}),
   };
 }
 

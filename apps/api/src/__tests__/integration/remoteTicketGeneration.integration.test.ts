@@ -143,6 +143,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   delete process.env.BREEZE_REMOTE_TICKET_V3;
+  delete process.env.BREEZE_API_SLOTS;
   await getTestRedis().del('api-instances', 'agent-relay-queues', `agent-relay-shard:${A.id}`, `agent-relay-shard:${B.id}`);
 });
 
@@ -152,6 +153,7 @@ afterEach(async () => {
 
 afterAll(async () => {
   delete process.env.BREEZE_REMOTE_TICKET_V3;
+  delete process.env.BREEZE_API_SLOTS;
   await A?.closeDb?.();
   await A?.redis.closeRedis();
   await B.redis.closeRedis();
@@ -451,6 +453,7 @@ describe('V3 tickets', () => {
   });
 
   runDb("the mint returns the owner's slot URL", async () => {
+    process.env.BREEZE_API_SLOTS = 'api-1,api-2';
     await boot(A);
     await boot(B);
     const onA = await deviceFixture();
@@ -466,6 +469,10 @@ describe('V3 tickets', () => {
     const issued = await mint(A, onB.agentId);
     expect(issued).not.toHaveProperty('slotUrl');
     expect(await stored(issued.ticket)).toMatchObject({ version: 3, ownerInstanceId: B.id, slot: null });
+
+    // The proxy routes no slot: no URL, whatever the owner calls itself.
+    delete process.env.BREEZE_API_SLOTS;
+    expect(await mint(A, onA.agentId)).not.toHaveProperty('slotUrl');
   });
 
   runDb('a lease without an epoch, or no lease, cannot bind: the ticket is V2 and follows the V2 rule', async () => {

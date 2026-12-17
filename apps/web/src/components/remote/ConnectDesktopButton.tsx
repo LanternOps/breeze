@@ -4,6 +4,7 @@ import * as Sentry from '@sentry/astro';
 import type { DesktopAccessState, RemoteAccessPolicy } from '@breeze/shared';
 import { isAllowedLauncherScheme } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
+import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
 import { getViewerDownloadInfo, getAllViewerDownloads } from '@/lib/viewerDownload';
 import { buildRemoteVncPageUrl } from '@/lib/remoteTunnelUrls';
 import { extractApiError } from '@/lib/apiError';
@@ -221,7 +222,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   // failed tunnel or code request so the caller owns the error surface.
   const connectViaVnc = useCallback(async () => {
     // Create VNC tunnel — user provides their macOS credentials in the noVNC prompt
-    const tunnelRes = await fetchWithAuth('/tunnels', {
+    const tunnelRes = await fetchFromAgentOwner('/tunnels', {
       method: 'POST',
       body: JSON.stringify({ deviceId, type: 'vnc' }),
     });

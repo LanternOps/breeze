@@ -36,6 +36,11 @@ export function docker(...args: string[]): string {
   return execFileSync('docker', args, { encoding: 'utf8', timeout: 60_000 }).trim();
 }
 
+/** One statement as the database owner, for state no route here can set. */
+export function sql(statement: string): void {
+  docker('exec', 'breeze-multi-api-postgres', 'psql', '-U', 'breeze', '-d', 'breeze', '-v', 'ON_ERROR_STOP=1', '-c', statement);
+}
+
 export function openRedis(): Redis {
   return new Redis({
     host: HOST,
@@ -155,13 +160,17 @@ export class Admin {
     return new Admin(tokens.accessToken);
   }
 
-  async call<T>(base: string, method: 'GET' | 'POST', route: string, body?: unknown, ok?: readonly number[]): Promise<T> {
-    const res = await fetch(`${base}/api/v1${route}`, {
+  /** One request, whatever its answer. `base` may end in a slot prefix. */
+  request(base: string, method: 'GET' | 'POST' | 'DELETE', route: string, body?: unknown): Promise<Response> {
+    return fetch(`${base}/api/v1${route}`, {
       method,
       headers: { authorization: `Bearer ${this.token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    return json<T>(res, `${method} ${route}`, ok);
+  }
+
+  async call<T>(base: string, method: 'GET' | 'POST' | 'DELETE', route: string, body?: unknown, ok?: readonly number[]): Promise<T> {
+    return json<T>(await this.request(base, method, route, body), `${method} ${route}`, ok);
   }
 
   /** An enrollment key on the first site of the seeded organization. */
@@ -192,6 +201,8 @@ export interface CommandFrame { id: string; type: string }
 export class SimAgent {
   /** Every command that reached this agent, over the socket or a heartbeat. */
   readonly received: CommandFrame[] = [];
+  /** Answers a command at once with this stdout; `undefined` leaves it unanswered. */
+  respond: (command: CommandFrame) => string | undefined = () => undefined;
   private socket: WebSocket | null = null;
 
   private constructor(
@@ -230,7 +241,13 @@ export class SimAgent {
         const frame = JSON.parse(String(event.data)) as { type?: string; id?: string };
         if (frame.type === 'connected') { clearTimeout(timer); resolve(); return; }
         if (frame.type === 'ping') { socket.send(JSON.stringify({ type: 'pong', timestamp: Date.now() })); return; }
-        if (frame.id) this.received.push({ id: frame.id, type: frame.type ?? '' });
+        if (!frame.id) return;
+        const command = { id: frame.id, type: frame.type ?? '' };
+        this.received.push(command);
+        const stdout = this.respond(command);
+        if (stdout !== undefined) {
+          socket.send(JSON.stringify({ type: 'command_result', commandId: command.id, status: 'completed', exitCode: 0, stdout }));
+        }
       });
     });
     this.socket = socket;

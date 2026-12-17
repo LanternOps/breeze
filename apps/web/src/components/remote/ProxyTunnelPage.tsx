@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { ArrowLeft, X, Globe, Network, ExternalLink, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '@/stores/auth';
+import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
 import { extractApiError } from '@/lib/apiError';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -248,7 +249,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
     setReconnecting(true);
     setReconnectError(null);
     try {
-      const res = await fetchWithAuth('/tunnels', {
+      const res = await fetchFromAgentOwner('/tunnels', {
         method: 'POST',
         body: JSON.stringify({
           deviceId: sessionFields.deviceId,

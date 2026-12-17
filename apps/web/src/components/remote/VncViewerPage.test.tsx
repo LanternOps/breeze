@@ -313,3 +313,38 @@ describe('VncViewerPage rejected handshake', () => {
     expect(MockWebSocket.instances).toHaveLength(0);
   });
 });
+
+describe('VncViewerPage ticket slot URL', () => {
+  const withTicket = (ticket: unknown, extra: Record<string, unknown> = {}) => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (/\/ws-ticket$/.test(url)) return makeResponse({ ticket, ...extra });
+      return makeResponse({});
+    });
+  };
+
+  it('with a slot URL in the ticket object, opens the socket under that prefix', async () => {
+    withTicket({ ticket: 'VTKT-9', expiresInSeconds: 60, slotUrl: '/i/api-2' });
+    renderPage();
+    await waitForRfb(1);
+    const url = new URL(MockRfb.instances[0]!.url);
+    expect(url.pathname).toBe(`/i/api-2/api/v1/tunnel-ws/${TUNNEL_ID}/ws`);
+    expect(url.search).toBe('?ticket=VTKT-9');
+  });
+
+  it('ignores a slot URL that is not exactly /i/<slot>', async () => {
+    withTicket({ ticket: 'VTKT-9', slotUrl: 'https://evil.example' });
+    renderPage();
+    await waitForRfb(1);
+    expect(new URL(MockRfb.instances[0]!.url).pathname).toBe(`/api/v1/tunnel-ws/${TUNNEL_ID}/ws`);
+  });
+
+  it('without one (older string ticket shape), issues the same requests as before', async () => {
+    withTicket('VTKT-9');
+    renderPage();
+    await waitForRfb(1);
+    expect(MockRfb.instances[0]!.url).toBe(
+      `ws://localhost:3000/api/v1/tunnel-ws/${TUNNEL_ID}/ws?ticket=VTKT-9`,
+    );
+    expect(fetchMock.mock.calls).toEqual([[`/tunnels/${TUNNEL_ID}/ws-ticket`, { method: 'POST' }]]);
+  });
+});

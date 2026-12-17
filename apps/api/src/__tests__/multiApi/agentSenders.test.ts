@@ -15,15 +15,9 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import type Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Admin, API_1, API_2, API_2_CONTAINER, docker, eventually, openRedis, ownerOf, SimAgent, stackSettled } from './stack';
-
-const POSTGRES_CONTAINER = 'breeze-multi-api-postgres';
+import { Admin, API_1, API_2, API_2_CONTAINER, docker, eventually, openRedis, ownerOf, SimAgent, sql, stackSettled } from './stack';
 
 interface TestAnswer { data: { status: string; error?: string } }
-
-function sql(statement: string): void {
-  docker('exec', POSTGRES_CONTAINER, 'psql', '-U', 'breeze', '-d', 'breeze', '-v', 'ON_ERROR_STOP=1', '-c', statement);
-}
 
 describe('a command sender across two real API processes (#13656 W2b)', () => {
   let redis: Redis;

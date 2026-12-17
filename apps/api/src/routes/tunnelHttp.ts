@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { getCookie, setCookie, generateCookie } from 'hono/cookie';
 import { createHmac, timingSafeEqual } from 'crypto';
+import { requestSlotPrefix } from '../middleware/apiSlotRouting';
 import { consumeWsTicket } from '../services/remoteSessionAuth';
 import { getTrustedClientIp } from '../services/clientIp';
 import { getSignKey } from '../services/jwt';
@@ -385,6 +386,10 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
     // throw if the assumption ever breaks.
     ? tunnelIdSegment
     : c.req.path.slice(0, tunnelIdSegmentIndex + tunnelIdSegment.length);
+  // What a browser must ask for to reach `tunnelRootPath` on this process: the
+  // proxy removed the slot prefix, so cookies, redirects and rewritten links
+  // need it back (#13656 W3a2). The same path with no slots configured.
+  const publicRootPath = `${requestSlotPrefix(c)}${tunnelRootPath}`;
   const authCookieName = `bz_tunnel_${tunnelId}`;
 
   // Refused before touching the ticket/cookie or the device at all: the auth
@@ -466,7 +471,7 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
     // request (cookie-authenticated, below) must present the same token as
     // the first path segment after the tunnel id.
     const pathToken = computeTunnelPathToken(tunnelId, consumed.userId);
-    const basePath = `${tunnelRootPath}${pathToken}/`;
+    const basePath = `${publicRootPath}${pathToken}/`;
 
     // Subresources originate in the sandbox's opaque origin: Lax is insufficient.
     setCookie(c, authCookieName, await signTunnelCookie(consumed.userId, tunnelId), {
@@ -491,7 +496,8 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
   if (!tunnelPathTokenMatches(candidateToken, tunnelId, userId)) {
     return c.text('Not found', 404);
   }
-  const basePath = `${tunnelRootPath}${candidateToken}/`;
+  const basePath = `${publicRootPath}${candidateToken}/`;
+  const requestBasePath = `${tunnelRootPath}${candidateToken}/`;
 
   // 2. Authz — shared core (identical gates/order/responses in both modes).
   const gate = await runTunnelRequestGates(tunnelId, userId);
@@ -534,7 +540,7 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
   });
 
   // 3. Build + dispatch the http_request command.
-  const wildcard = c.req.path.startsWith(basePath) ? c.req.path.slice(basePath.length) : '';
+  const wildcard = c.req.path.startsWith(requestBasePath) ? c.req.path.slice(requestBasePath.length) : '';
   const qs = new URL(c.req.url).search;
   const path = '/' + wildcard + qs;
 

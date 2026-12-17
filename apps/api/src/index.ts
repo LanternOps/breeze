@@ -26,6 +26,7 @@ import { startAdmissionControl, stopAdmissionControl } from './services/admissio
 import { startInstanceRegistry, stopInstanceRegistry } from './services/instanceRegistry';
 import { createGlobalBodyLimitMiddleware } from './middleware/bodyLimitGate';
 import { globalRateLimit, registerGlobalRateLimitSkipPrefix } from './middleware/globalRateLimit';
+import { apiSlotRouting } from './middleware/apiSlotRouting';
 import { exceptTunnelSurface, isTunnelSurface, tunnelHostClassifier, tunnelHostDispatch } from './middleware/tunnelHostDispatch';
 import { tunnelHostRoutes } from './routes/tunnelHost';
 import { authRoutes } from './routes/auth';
@@ -784,6 +785,10 @@ function fallbackAuditEligible(path: string): boolean {
 // any Response (403 PARTNER_INACTIVE, 403 PARTNER_NOT_FOUND, 503 PARTNER_LOOKUP_UNAVAILABLE)
 // propagates back through Hono's compose chain. Discarding the return causes
 // Hono to throw "Context is not finalized" and the request collapses to 500.
+// #13656 W3a2. Outermost on the API: it looks an agent's owner up after the
+// route's DB transaction has ended. A pass-through with BREEZE_API_SLOTS unset.
+api.use('*', apiSlotRouting());
+
 api.use('*', partnerGuardWithExemptions);
 
 api.use('*', async (c, next) => {

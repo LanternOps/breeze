@@ -906,6 +906,33 @@ export function breezeInstanceSlot(): string | null {
 }
 
 /**
+ * Longest slot name the proxy routes. A host-mode tunnel carries the slot in its
+ * leftmost DNS label, `<tunnel uuid>--<slot>`: 36 + 2 + 25 is the 63 characters
+ * a label may have.
+ */
+export const ROUTED_SLOT_MAX_LENGTH = 25;
+
+/** The entries of a `BREEZE_API_SLOTS` value, separated by commas or whitespace, unchecked. */
+export function splitApiSlots(raw: string | undefined): string[] {
+  return (raw ?? '').split(/[\s,]+/).filter(Boolean);
+}
+
+export function isRoutableSlot(value: string): boolean {
+  return value.length <= ROUTED_SLOT_MAX_LENGTH && isValidInstanceSlot(value);
+}
+
+/**
+ * The slots the proxy has a route for (`BREEZE_API_SLOTS`, the value
+ * docker/render-caddy-api-slots.sh renders the proxy file from), or an empty
+ * list (#13656 W3a2). Empty is every one-process install: no slot URL is minted
+ * and no slot check runs. An invalid list refuses boot (validate.ts); here its
+ * invalid entries are dropped.
+ */
+export function breezeApiSlots(): string[] {
+  return splitApiSlots(process.env.BREEZE_API_SLOTS).filter(isRoutableSlot);
+}
+
+/**
  * Whether viewer tickets are minted as V3, bound to the agent socket's owner
  * (#13656 W3a1). Every process reads V3 whatever this says; it may be on only
  * once no process of a release without the V3 reader is left. On, it also makes

@@ -4,7 +4,7 @@
  */
 
 import { classifyAnswerPoll, resolveAnswerTimeoutMs } from './answerPoll';
-import { apiFetch } from './api';
+import { apiFetch, fetchFromAgentOwner } from './api';
 import { createIceTrickle } from './iceTrickle';
 
 /**
@@ -406,15 +406,15 @@ export async function createWebRTCSession(
     trickle.markOfferSent(localDesc.sdp);
 
     // POST offer to API — this triggers the agent to create a pion session
-    const offerResp = await apiFetch(
-      params.apiUrl,
+    const { response: offerResp, apiUrl: offerApiUrl } = await fetchFromAgentOwner(params.apiUrl, (url) => apiFetch(
+      url,
       `/api/v1/desktop-ws/${params.sessionId}/viewer/offer`,
       params.accessToken,
       {
         method: 'POST',
         body: JSON.stringify({ offer: localDesc.sdp, ...(displayIndex != null ? { displayIndex } : {}), ...(targetSessionId != null ? { targetSessionId } : {}) }),
       },
-    );
+    ));
 
     if (!offerResp.ok) {
       // A 401 here means the session was ended/revoked server-side — retrying
@@ -448,7 +448,7 @@ export async function createWebRTCSession(
       new RTCSessionDescription({ type: 'answer', sdp: answerSdp }),
     );
     // Send our late candidates and fetch the agent's (#9182).
-    trickle.start(answerSdp);
+    trickle.start(answerSdp, offerApiUrl);
 
     return {
       pc,

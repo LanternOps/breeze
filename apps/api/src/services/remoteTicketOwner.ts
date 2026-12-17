@@ -31,6 +31,7 @@
 import { Counter } from 'prom-client';
 import { breezeInstanceSlot, remoteTicketV3Enabled } from '../config/env';
 import { readAgentPresenceLease } from './agentPresence';
+import { apiSlotUrl } from './apiSlots';
 import { INSTANCE_ID } from './instanceIdentity';
 import { anyInstanceLive, provenPeerInstances, readInstanceSlot } from './instanceRegistry';
 import { metricsRegistry } from './metricsRegistry';
@@ -130,12 +131,12 @@ export async function readTicketOwner(agentId: string): Promise<RemoteTicketOwne
     instanceId: lease.instanceId,
     connectionToken: lease.connectionToken,
     epoch: lease.epoch,
-    slot: await ownerSlot(lease.instanceId),
+    slot: await ownerSlot(lease.instanceId, () => degradedMintsTotal.inc({ reason: 'slot_unavailable' })),
   };
 }
 
-/** The ticket is bound without it, so a failed read costs the viewer only the URL. */
-async function ownerSlot(instanceId: string): Promise<string | null> {
+/** A failed read answers `null`: it costs the viewer only the URL. */
+async function ownerSlot(instanceId: string, onFailure: () => void): Promise<string | null> {
   if (instanceId === INSTANCE_ID) return breezeInstanceSlot();
   try {
     const slot = await withinDeadline(readInstanceSlot(instanceId));
@@ -143,9 +144,30 @@ async function ownerSlot(instanceId: string): Promise<string | null> {
     return slot;
   } catch (err) {
     noteFailure("reading the owner's slot", err);
-    degradedMintsTotal.inc({ reason: 'slot_unavailable' });
+    onFailure();
     return null;
   }
+}
+
+/**
+ * The slot URL of the process that holds the agent's socket, from its presence
+ * lease and the instance registry (two reads), or `null` when the lease names
+ * no one, the owner has no slot the proxy routes to, or Redis does not answer
+ * in time. Never throws. A hint like the lease itself: the owner checks its own
+ * socket. Never call it inside a DB context. (#13656 W3a2)
+ */
+export async function readOwnerSlotUrl(agentId: string): Promise<string | null> {
+  let read: Awaited<ReturnType<typeof readAgentPresenceLease>>;
+  try {
+    read = await withinDeadline(readAgentPresenceLease(agentId));
+    if ('unavailable' in read) throw new Error('Redis did not answer');
+  } catch (err) {
+    noteFailure("reading the presence lease for the owner's slot", err);
+    return null;
+  }
+  failing.delete("reading the presence lease for the owner's slot");
+  if (!read.lease) return null;
+  return apiSlotUrl(await ownerSlot(read.lease.instanceId, () => {})) ?? null;
 }
 
 /** Why this process must not redeem a ticket that names `owner`, or `null`. */

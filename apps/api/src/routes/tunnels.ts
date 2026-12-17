@@ -10,6 +10,9 @@ import { captureException } from '../services/sentry';
 import { isPgUniqueViolation } from '../utils/pgErrors';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { sendCommandToAgent, isAgentConnected } from './agentWs';
+import { agentOnAnotherProcess } from '../middleware/apiSlotRouting';
+import { apiSlotsConfigured, slotOfUrl } from '../services/apiSlots';
+import { dispatch } from '../services/agentRouting';
 import { releaseTunnelRelayState } from './tunnelRelayState';
 import {
   checkRemoteAccess,
@@ -420,7 +423,7 @@ tunnelRoutes.post(
       return c.json({ error: 'Device is not online' }, 400);
     }
 
-    if (!device.agentId || !isAgentConnected(device.agentId)) {
+    if (!device.agentId || agentOnAnotherProcess(c, device.agentId) || !isAgentConnected(device.agentId)) {
       return c.json({ error: 'Agent is not connected' }, 400);
     }
 
@@ -574,7 +577,7 @@ tunnelRoutes.post(
       return c.json({ error: 'Device is not online' }, 400);
     }
 
-    if (!device.agentId || !isAgentConnected(device.agentId)) {
+    if (!device.agentId || agentOnAnotherProcess(c, device.agentId) || !isAgentConnected(device.agentId)) {
       return c.json({ error: 'Agent is not connected' }, 400);
     }
 
@@ -1184,6 +1187,13 @@ tunnelRoutes.delete(
         type: 'tunnel_close',
         payload: { tunnelId: id },
       });
+    } else if (device?.agentId && apiSlotsConfigured()) {
+      // Closing is never refused for the slot it was sent to: the process that
+      // holds the agent sends the command, once this close has committed.
+      const { agentId } = device;
+      runAfterDbContextCommit('tunnels.close.agent', async () => {
+        await dispatch(agentId, { id: `tun-close-${randomUUID()}`, type: 'tunnel_close', payload: { tunnelId: id } });
+      });
     }
 
     await db
@@ -1358,8 +1368,8 @@ tunnelRoutes.post(
     const hostMode = tunnelOrigin !== null && await isTunnelOriginEnabledForOrg(session.orgId);
     const mode = hostMode ? 'host' : 'path';
     const url = tunnelOrigin && hostMode
-      ? buildTunnelEnterUrl(tunnelOrigin, id, ticket.ticket, context)
-      : buildPathModeTicketUrl(id, ticket.ticket);
+      ? buildTunnelEnterUrl(tunnelOrigin, id, ticket.ticket, context, slotOfUrl(ticket.slotUrl))
+      : buildPathModeTicketUrl(id, ticket.ticket, ticket.slotUrl);
 
     await logTunnelAudit(
       'tunnel.http_ticket.mint',
@@ -1552,7 +1562,7 @@ vncExchangeRoutes.post(
       ip: getTrustedClientIp(c),
       userAgent: c.req.header('user-agent') ?? '',
     });
-    const wsUrl = `${wsProtocol}//${baseUrl.host}/api/v1/tunnel-ws/${record.tunnelId}/ws?ticket=${wsTicketResult.ticket}`;
+    const wsUrl = `${wsProtocol}//${baseUrl.host}${wsTicketResult.slotUrl ?? ''}/api/v1/tunnel-ws/${record.tunnelId}/ws?ticket=${wsTicketResult.ticket}`;
 
     const accessToken = await createViewerAccessToken({
       sub: record.userId,
@@ -1847,7 +1857,7 @@ vncViewerRoutes.post('/downgrade-to-vnc', async (c) => {
   if (bound.deviceStatus !== 'online') {
     return c.json({ error: 'Device is not online' }, 400);
   }
-  if (!bound.agentId || !isAgentConnected(bound.agentId)) {
+  if (!bound.agentId || agentOnAnotherProcess(c, bound.agentId) || !isAgentConnected(bound.agentId)) {
     return c.json({ error: 'Agent is not connected' }, 400);
   }
 
@@ -1926,7 +1936,7 @@ vncViewerRoutes.post('/downgrade-to-vnc', async (c) => {
   const publicBase = (process.env.PUBLIC_APP_URL || process.env.DASHBOARD_URL || '').replace(/\/$/, '');
   const baseUrl = publicBase ? new URL(publicBase) : new URL(c.req.url);
   const wsProtocol = baseUrl.protocol === 'https:' ? 'wss:' : 'ws:';
-  const wsUrl = `${wsProtocol}//${baseUrl.host}/api/v1/tunnel-ws/${transitionTunnelId}/ws?ticket=${ticket.ticket}`;
+  const wsUrl = `${wsProtocol}//${baseUrl.host}${ticket.slotUrl ?? ''}/api/v1/tunnel-ws/${transitionTunnelId}/ws?ticket=${ticket.ticket}`;
   // This path creates a brand-new tunnel session under viewer-token auth (no
   // JWT actor), mirroring POST /tunnels — so emit the same tunnel.open audit,
   // attributed to the session-bound owner. Without this the downgrade opens a

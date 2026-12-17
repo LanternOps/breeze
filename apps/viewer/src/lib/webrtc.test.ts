@@ -482,3 +482,131 @@ describe('createWebRTCSession — isolated device relay policy', () => {
     await expect(connectWebRTC(params, deps)).rejects.toMatchObject({ message: relayMessage });
   });
 });
+
+describe('createWebRTCSession — agent on another API process', () => {
+  const params: AuthenticatedConnectionParams = {
+    sessionId: 'sess-slot',
+    apiUrl: 'https://api.example.com/base',
+    accessToken: 'viewer-token',
+  };
+  const BASE = 'https://api.example.com/base/api/v1/desktop-ws/sess-slot/viewer';
+  const SLOT = 'https://api.example.com/base/i/api-2/api/v1/desktop-ws/sess-slot/viewer';
+  const OTHER = { error: 'on another process', code: 'AGENT_ON_OTHER_SLOT', retryable: true, slotUrl: '/i/api-2' };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function stubPeer() {
+    let localListener: ((e: unknown) => void) | null = null;
+    vi.stubGlobal('RTCSessionDescription', class { constructor(init: RTCSessionDescriptionInit) { Object.assign(this, init); } });
+    vi.stubGlobal(
+      'RTCPeerConnection',
+      class {
+        iceGatheringState = 'complete';
+        connectionState = 'connecting';
+        localDescription = { type: 'offer', sdp: 'v=0 offer' };
+        addTransceiver() {}
+        createDataChannel() { return { close() {} }; }
+        async createOffer() { return { type: 'offer', sdp: 'v=0 offer' }; }
+        async setLocalDescription() {}
+        async setRemoteDescription() {}
+        addEventListener(type: string, fn: (e: unknown) => void) { if (type === 'icecandidate') localListener = fn; }
+        removeEventListener() { localListener = null; }
+        async addIceCandidate() {}
+        close() {}
+      },
+    );
+    return { emitLate: () => localListener!({ candidate: { candidate: 'candidate:late', toJSON: () => ({ candidate: 'candidate:late', sdpMid: '0', sdpMLineIndex: 0 }) } }) };
+  }
+
+  /** `offer` answers each offer POST in turn; everything else succeeds. */
+  function stubNet(offer: Array<{ status: number; body: unknown }>) {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    let offers = 0;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      const reply = (status: number, body: unknown) => ({
+        ok: status >= 200 && status < 300,
+        status,
+        headers: new Headers(),
+        json: async () => body,
+        text: async () => JSON.stringify(body),
+        clone() { return reply(status, body); },
+      });
+      if (url.endsWith('/viewer/ice-servers')) return reply(200, { iceServers: [] });
+      if (url.endsWith('/viewer/offer')) {
+        const r = offer[Math.min(offers++, offer.length - 1)]!;
+        return reply(r.status, r.body);
+      }
+      if (url.endsWith('/viewer/ice')) return reply(200, { accepted: true, forwarded: true });
+      return reply(200, { status: 'connecting', terminationPhase: 'none', webrtcAnswer: 'v=0 answer\r\na=end-of-candidates\r\n', agentIceCandidates: [] });
+    }));
+    return calls;
+  }
+
+  it('posts the offer again under the slot and sends late candidates there; the rest stays on the api url', async () => {
+    vi.useFakeTimers();
+    const peer = stubPeer();
+    const calls = stubNet([{ status: 409, body: OTHER }, { status: 200, body: { status: 'connecting' } }]);
+
+    const session = await createWebRTCSession(params, document.createElement('video'));
+    peer.emitLate();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(calls.map((c) => c.url)).toEqual([
+      `${BASE}/ice-servers`,
+      `${BASE}/offer`,
+      `${SLOT}/offer`,
+      `${BASE}/session`,
+      `${SLOT}/ice`,
+    ]);
+    expect(calls[2]!.init).toEqual(calls[1]!.init);
+    session.close();
+  });
+
+  it('does not follow a refused slot url, and keeps the error of the answer', async () => {
+    vi.useFakeTimers();
+    stubPeer();
+    const calls = stubNet([{ status: 409, body: { ...OTHER, slotUrl: 'https://evil.example' } }]);
+
+    await expect(createWebRTCSession(params, document.createElement('video'))).rejects.toThrow(/Failed to submit WebRTC offer/);
+    expect(calls.filter((c) => c.url.endsWith('/offer')).map((c) => c.url)).toEqual([`${BASE}/offer`]);
+  });
+
+  it('handles a failed answer from the slot like any failed offer', async () => {
+    vi.useFakeTimers();
+    stubPeer();
+    const calls = stubNet([{ status: 409, body: OTHER }, { status: 500, body: { error: 'boom' } }]);
+
+    await expect(createWebRTCSession(params, document.createElement('video'))).rejects.toThrow(/Failed to submit WebRTC offer: .*boom/);
+    expect(calls.filter((c) => c.url.endsWith('/offer')).map((c) => c.url)).toEqual([`${BASE}/offer`, `${SLOT}/offer`]);
+  });
+
+  it('without a slot url issues the same requests as before', async () => {
+    vi.useFakeTimers();
+    const peer = stubPeer();
+    const calls = stubNet([{ status: 200, body: { status: 'connecting' } }]);
+
+    const session = await createWebRTCSession(params, document.createElement('video'));
+    peer.emitLate();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(calls.map((c) => c.url)).toEqual([`${BASE}/ice-servers`, `${BASE}/offer`, `${BASE}/session`, `${BASE}/ice`]);
+    expect(calls[1]!.init).toEqual({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer viewer-token' },
+      body: JSON.stringify({ offer: 'v=0 offer' }),
+    });
+    session.close();
+  });
+
+  it('a 409 that is not a slot answer is not repeated', async () => {
+    vi.useFakeTimers();
+    stubPeer();
+    const calls = stubNet([{ status: 409, body: { error: 'busy' } }]);
+
+    await expect(createWebRTCSession(params, document.createElement('video'))).rejects.toThrow(/Failed to submit WebRTC offer/);
+    expect(calls.map((c) => c.url)).toEqual([`${BASE}/ice-servers`, `${BASE}/offer`]);
+  });
+});

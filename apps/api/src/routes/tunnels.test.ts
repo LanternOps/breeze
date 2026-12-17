@@ -1729,6 +1729,46 @@ describe.each([
   });
 });
 
+describe('the URLs minted for a tunnel (#13656 W3a2)', () => {
+  const ticket = { ticket: 'tkt', expiresInSeconds: 60 };
+  async function mintedUrls(issued: typeof ticket & { slotUrl?: string }) {
+    vi.clearAllMocks();
+    vi.stubEnv('PUBLIC_APP_URL', 'https://app.example.test');
+    vi.mocked(createWsTicket).mockResolvedValueOnce(issued).mockResolvedValueOnce(issued);
+    rateLimiterMock.mockResolvedValue({ allowed: true, remaining: 19, resetAt: new Date(Date.now() + 60_000) });
+    vi.mocked(db.insert).mockReturnValue(makeAuditAwareInsertChain([]) as any);
+    const app = new Hono();
+    app.route('/tunnels', tunnelRoutes);
+    app.route('/vnc-exchange', vncExchangeRoutes);
+    try {
+      vi.mocked(db.select).mockReturnValueOnce(makeSelectChain([sessionRecord]) as any);
+      const http = await (await app.request(`/tunnels/${SESSION_ID}/http-ticket`, { method: 'POST' })).json();
+      vi.mocked(consumeVncConnectCode).mockResolvedValueOnce({
+        tunnelId: SESSION_ID, deviceId: DEVICE_ID, orgId: ORG_ID, userId: USER_ID, email: 'test@example.com', expiresAt: Date.now() + 60_000,
+      });
+      vi.mocked(db.select).mockReturnValueOnce(makeSelectChain([sessionRecord]) as any);
+      const vnc = await (await app.request('/vnc-exchange/code', { method: 'POST' })).json();
+      return { http: http.url, vnc: vnc.wsUrl };
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+
+  it('with no slot, the same URLs as on main', async () => {
+    expect(await mintedUrls(ticket)).toEqual({
+      http: `/api/v1/tunnel-http/${SESSION_ID}/?__bzt=tkt`,
+      vnc: `wss://app.example.test/api/v1/tunnel-ws/${SESSION_ID}/ws?ticket=tkt`,
+    });
+  });
+
+  it("with the owner's slot, the same URLs under it", async () => {
+    expect(await mintedUrls({ ...ticket, slotUrl: '/i/api-2' })).toEqual({
+      http: `/i/api-2/api/v1/tunnel-http/${SESSION_ID}/?__bzt=tkt`,
+      vnc: `wss://app.example.test/i/api-2/api/v1/tunnel-ws/${SESSION_ID}/ws?ticket=tkt`,
+    });
+  });
+});
+
 describe('a minted ticket names the agent of the session, so it can be bound to its owner (#13656 W3a1)', () => {
   it.each(['ws-ticket', 'http-ticket'])('%s', async (route) => {
     vi.clearAllMocks();

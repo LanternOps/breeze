@@ -15,6 +15,7 @@ import {
 } from '../../db/schema';
 import { requireScope, requirePermission } from '../../middleware/auth';
 import { sendCommandToAgent, sendDesktopIceCandidateToAgent } from '../agentWs';
+import { agentOnAnotherProcess, nameOwnerSlot } from '../../middleware/apiSlotRouting';
 import { submitViewerIceCandidate } from '../../services/remoteDesktopIceTrickle';
 import { checkRemoteAccess, resolveDesktopSessionPolicy } from '../../services/remoteAccessPolicy';
 import { createDesktopConnectCode, createWsTicket } from '../../services/remoteSessionAuth';
@@ -392,6 +393,7 @@ sessionRoutes.post(
       getTrustedClientIpOrUndefined(c)
     );
 
+    nameOwnerSlot(c, device.agentId);
     return c.json({
       id: session.id,
       deviceId: session.deviceId,
@@ -1044,6 +1046,12 @@ sessionRoutes.post(
       // 500, not 502: this is our own state defect (a device row with no
       // agentId), and a 502 body is replaced by Cloudflare's branded page.
       return jsonError(c, 500, ERROR_CODES.AGENT_EXECUTION_FAILED, 'Device has no agent connection identifier');
+    }
+
+    // Before any side effect: the start must be sent by the process that holds
+    // the agent's socket (#13656 W3a2).
+    if (agentOnAnotherProcess(c, device.agentId)) {
+      return jsonError(c, 503, ERROR_CODES.DEVICE_UNREACHABLE, 'Agent is not currently connected. Please verify the device is online and try again.');
     }
 
     // Look up GPU vendor from device hardware inventory

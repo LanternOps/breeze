@@ -377,6 +377,10 @@ jobs:
         timeout-minutes: 10
         run: bash scripts/check-tunnel-site-routing.sh
 
+      - name: API slot routing (real Caddy)
+        timeout-minutes: 10
+        run: bash scripts/check-api-slot-routing.sh
+
       # The quickstart tells self-hosters to `cp .env.example .env` and bring the
       # stack up, so a BREEZE_VERSION whose images were never published breaks
       # every new install. The pin sat at 0.81.0 for ~25 releases (portal images

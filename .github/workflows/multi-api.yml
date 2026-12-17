@@ -18,8 +18,13 @@ on:
       - apps/api/src/services/agentSocketRecheck.ts
       - apps/api/src/services/instanceRegistry.ts
       - apps/api/src/services/remoteSessionAuth.ts
+      - apps/api/src/services/remoteTicketOwner.ts
+      - apps/api/src/services/apiSlots.ts
+      - apps/api/src/middleware/apiSlotRouting.ts
+      - apps/api/src/routes/tunnel*.ts
       - apps/api/src/routes/*Ws.ts
       - docker/*multi-api*
+      - docker/render-caddy-api-slots.sh
       - apps/api/src/__tests__/multiApi/**
       - apps/api/vitest.config.multi-api.ts
       - .github/workflows/multi-api.yml
