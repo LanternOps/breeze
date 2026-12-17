@@ -98,14 +98,33 @@ async function saveAndReadBody() {
   return putBody();
 }
 
+// jsdom draws no layout: record the scroll the form asks for.
+const scrollIntoView = vi.fn();
+
 beforeEach(() => {
   fetchMock.mockReset();
+  scrollIntoView.mockReset();
+  Element.prototype.scrollIntoView = scrollIntoView;
 });
 
 describe('AutomationEditPage — a filter target needs complete conditions (#14360)', () => {
   it('refuses a blank condition and names it', async () => {
     await openWithFilter(BLANK);
     await expectRefused(/"Hostname"/);
+  });
+
+  it('brings the message into view and moves focus to it, which is far from Save', async () => {
+    await openWithFilter(BLANK);
+    await expectRefused(/"Hostname"/);
+    const message = screen.getByTestId('automation-target-filter-incomplete');
+    await waitFor(() => expect(document.activeElement).toBe(message));
+    expect(scrollIntoView.mock.contexts).toContain(message);
+    // A second refused Save, with the same message, does it again.
+    (document.activeElement as HTMLElement).blur();
+    scrollIntoView.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('automation-target-filter-incomplete')));
+    expect(scrollIntoView).toHaveBeenCalled();
   });
 
   it('refuses a blank condition inside a nested group and names it', async () => {

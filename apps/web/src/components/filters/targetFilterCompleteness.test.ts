@@ -35,6 +35,22 @@ describe('targetFilterError (#14360)', () => {
       .toBeNull();
   });
 
+  it('counts a whole-value flow template as complete only when asked (the flow check); elsewhere nothing renders it', () => {
+    const templated = { type: 'filter' as const, filter: { operator: 'AND' as const, conditions: [{ field: 'hardware.cpuCores', operator: 'greaterThan' as const, value: '{{inputs.cores}}' }] } };
+    expect(targetFilterError(templated)).toMatch(/"CPU Cores"/);
+    expect(targetFilterError(templated, null, { templateValues: true })).toBeNull();
+    const partial = { type: 'filter' as const, filter: { operator: 'AND' as const, conditions: [{ field: 'hardware.cpuCores', operator: 'greaterThan' as const, value: '{{inputs.cores}} cores' }] } };
+    expect(targetFilterError(partial, null, { templateValues: true })).toMatch(/"CPU Cores"/);
+    const blank = { type: 'filter' as const, filter: { operator: 'AND' as const, conditions: [{ field: 'hostname', operator: 'contains' as const, value: '' }] } };
+    expect(targetFilterError(blank, null, { templateValues: true })).toMatch(/"Hostname"/);
+  });
+
+  it('words the message for Next when asked', () => {
+    expect(targetFilterError({ type: 'filter', filter: BLANK }, null, { action: 'next' })).toBe('Finish or remove the "Hostname" condition before continuing.');
+    expect(targetFilterError({ type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'a' }, { operator: 'OR', conditions: [] }] } }, null, { action: 'next' }))
+      .toBe('Add a condition to the empty condition group, or remove the group, before continuing.');
+  });
+
   it('lets a filter left exactly as it was opened through, and only that one', () => {
     expect(targetFilterError({ type: 'filter', filter: BLANK }, { type: 'filter', filter: structuredClone(BLANK) })).toBeNull();
     // A stored row comes back with its keys in another order: still the same filter.

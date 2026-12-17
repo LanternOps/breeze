@@ -92,6 +92,16 @@ describe('DeploymentWizard — a filter target needs complete conditions (#14360
   it('refuses a blank condition at Next and names it', async () => {
     await onTargetsWith({ operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] });
     await expectRefused(/"Hostname"/);
+    // Worded for Next, not for a save.
+    expect(screen.getByTestId('deployment-target-filter-incomplete')).toHaveTextContent('Finish or remove the "Hostname" condition before continuing.');
+  });
+
+  it('clears the message when the target mode changes', async () => {
+    await onTargetsWith({ operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] });
+    await expectRefused(/"Hostname"/);
+    fireEvent.click(screen.getByRole('button', { name: 'Hierarchy' }));
+    fireEvent.click(screen.getByRole('button', { name: /Advanced/ }));
+    expect(screen.queryByTestId('deployment-target-filter-incomplete')).toBeNull();
   });
 
   it('refuses a blank condition inside a nested group and names it', async () => {
@@ -110,7 +120,7 @@ describe('DeploymentWizard — a filter target needs complete conditions (#14360
       operator: 'AND',
       conditions: [{ field: 'hostname', operator: 'contains', value: 'web' }, { operator: 'OR', conditions: [] }],
     });
-    await expectRefused(/empty condition group/);
+    await expectRefused(/empty condition group, or remove the group, before continuing/);
   });
 
   it('refuses a filter with no condition', async () => {

@@ -64,6 +64,7 @@ vi.mock('./FlowDocumentTab', () => ({
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../FlowEnableDialog', () => ({ FlowEnableDialog: () => <div data-testid="mock-enable" /> }));
 
+import { ActionError } from '@/lib/runAction';
 import FlowEditorPage from './FlowEditorPage';
 
 const ID = '9f1c0f4e-0000-4000-8000-000000000001';
@@ -202,6 +203,79 @@ describe('FlowEditorPage — a filter target needs complete conditions (#14360)'
     const typed = compileFlowForm({ ...base, target: { kind: 'target', target: { type: 'filter', filter: BLANK } } });
     fireEvent.change(await screen.findByTestId('stub-doc'), { target: { value: JSON.stringify(typed) } });
     await expectRefused(/"Hostname"/);
+  });
+
+  /** Opens the stored flow on the Document tab and types `document` in place of its text. */
+  async function typeDocument(document: unknown, stored: FlowFormValues = base) {
+    api.getFlow.mockResolvedValue({ flow: flow(jsonbOrder(compileFlowForm(stored))), validation });
+    render(<FlowEditorPage flowId={ID} />);
+    fireEvent.click(await screen.findByTestId('flow-editor-tab-document'));
+    fireEvent.change(await screen.findByTestId('stub-doc'), { target: { value: JSON.stringify(document) } });
+  }
+  const withFilter = (filter: FilterConditionGroup): FlowFormValues => ({ ...base, target: { kind: 'target', target: { type: 'filter', filter } } });
+
+  it('counts a value that is one flow template as complete, on a number, yes/no or date field (the run renders it)', async () => {
+    const filter: FilterConditionGroup = {
+      operator: 'AND',
+      conditions: [
+        { field: 'hardware.cpuCores', operator: 'greaterThan', value: '{{inputs.cores}}' },
+        { field: 'patches.pending', operator: 'equals', value: '{{ inputs.needsPatches }}' },
+        { field: 'lastSeenAt', operator: 'after', value: '{{inputs.since}}' },
+      ],
+    };
+    const typed = compileFlowForm(withFilter(filter));
+    await typeDocument(typed);
+    expect(await saveAndReadDocument()).toEqual(typed);
+  });
+
+  it('still refuses a blank condition beside a template value', async () => {
+    await typeDocument(compileFlowForm(withFilter({
+      operator: 'AND',
+      conditions: [
+        { field: 'hardware.cpuCores', operator: 'greaterThan', value: '{{inputs.cores}}' },
+        { field: 'osVersion', operator: 'equals', value: '' },
+      ],
+    })));
+    await expectRefused(/"OS Version"/);
+  });
+
+  it('refuses a number field whose value is a template with text around it', async () => {
+    await typeDocument(compileFlowForm(withFilter({
+      operator: 'AND',
+      conditions: [{ field: 'hardware.cpuCores', operator: 'greaterThan', value: 'about {{inputs.cores}}' }],
+    })));
+    await expectRefused(/"CPU Cores"/);
+  });
+
+  it('exempts a stored blank filter only on the step it was stored on: a copy on another step is refused', async () => {
+    const stored = compileFlowForm(withFilter(BLANK));
+    const first = stored.steps[0]!;
+    const copied = { ...stored, steps: [...stored.steps, { ...first, id: 'a1_run_script' }] };
+    await typeDocument(copied, withFilter(BLANK));
+    await expectRefused(/"Hostname"/);
+  });
+
+  it('refuses a stored blank filter moved onto another step id', async () => {
+    const stored = compileFlowForm(withFilter(BLANK));
+    const moved = { ...stored, steps: stored.steps.map((st, i) => (i === 0 ? { ...st, id: 'a5_run_script' } : st)) };
+    await typeDocument(moved, withFilter(BLANK));
+    await expectRefused(/"Hostname"/);
+  });
+
+  it('clears the message when Reload replaces the document', async () => {
+    api.updateFlowDraft.mockRejectedValue(new ActionError('conflict', 409, undefined, { error: 'version_conflict' }));
+    pending.filter = BLANK;
+    api.getFlow.mockResolvedValue({ flow: flow(compileFlowForm(base)), validation });
+    render(<FlowEditorPage flowId={ID} />);
+    fireEvent.click(await screen.findByTestId('stub-rename'));
+    fireEvent.click(screen.getByTestId('flow-editor-save'));
+    expect(await screen.findByTestId('flow-editor-conflict')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('stub-set-filter'));
+    fireEvent.click(screen.getByTestId('flow-editor-save'));
+    expect(await screen.findByTestId('flow-editor-target-filter-incomplete')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('flow-editor-reload'));
+    await waitFor(() => expect(api.getFlow).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByTestId('flow-editor-target-filter-incomplete')).toBeNull());
   });
 
   it('saves a stored flow whose blank filter is left as it was opened', async () => {
