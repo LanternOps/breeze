@@ -23,6 +23,7 @@ import type { TriggerType } from './AutomationList';
 import { type DeploymentTargetConfig, MONITOR_KINDS } from '@breeze/shared';
 import { DeviceTargetSelector } from '../filters/DeviceTargetSelector';
 import { targetFilterError } from '../filters/targetFilterCompleteness';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import ActionsEditor, {
   type Script,
   type NotificationChannel,
@@ -253,14 +254,15 @@ export default function AutomationForm({
   // Why Save refused the advanced target's filter; cleared once the target changes.
   const [targetFilterMessage, setTargetFilterMessage] = useState<string | null>(null);
   // Save sits several sections below the target: each refusal brings the
-  // message into view and moves focus to it, as the form does for a field it refuses.
+  // message into view and moves focus to it (as useSecondFactorStepUp reveals its prompt).
   const targetFilterMessageRef = useRef<HTMLDivElement>(null);
   const [targetFilterRefusals, setTargetFilterRefusals] = useState(0);
   useEffect(() => {
     if (targetFilterRefusals === 0) return;
     const el = targetFilterMessageRef.current;
-    el?.scrollIntoView?.({ block: 'center' });
-    el?.focus();
+    if (!el) return;
+    scrollWithinNearest(el, { block: 'center' });
+    el.focus({ preventScroll: true });
   }, [targetFilterRefusals]);
   const changeAutomationTargetConfig = (next: DeploymentTargetConfig) => {
     setAutomationTargetConfig(next);

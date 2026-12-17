@@ -5,12 +5,15 @@
  */
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeploymentTargetConfig, FilterConditionGroup } from '@breeze/shared';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+// jsdom draws no layout: record the scroll the form asks for.
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
   return { ...actual, getJwtClaims: () => ({ scope: 'organization', partnerId: null, orgId: ORG }) };
@@ -98,17 +101,9 @@ async function saveAndReadBody() {
   return putBody();
 }
 
-// jsdom draws no layout: record the scroll the form asks for.
-const scrollIntoView = vi.fn();
-
-const originalScrollIntoView = Element.prototype.scrollIntoView;
 beforeEach(() => {
   fetchMock.mockReset();
-  scrollIntoView.mockReset();
-  Element.prototype.scrollIntoView = scrollIntoView;
-});
-afterEach(() => {
-  Element.prototype.scrollIntoView = originalScrollIntoView;
+  scrollWithinNearest.mockClear();
 });
 
 describe('AutomationEditPage — a filter target needs complete conditions (#14360)', () => {
@@ -120,17 +115,17 @@ describe('AutomationEditPage — a filter target needs complete conditions (#143
   it('brings the message into view and moves focus to it, which is far from Save', async () => {
     await openWithFilter(BLANK);
     // Nothing is scrolled or focused before a refusal.
-    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(scrollWithinNearest).not.toHaveBeenCalled();
     await expectRefused(/"Hostname"/);
     const message = screen.getByTestId('automation-target-filter-incomplete');
     await waitFor(() => expect(document.activeElement).toBe(message));
-    expect(scrollIntoView.mock.contexts).toContain(message);
+    expect(scrollWithinNearest).toHaveBeenCalledWith(message, { block: 'center' });
     // A second refused Save, with the same message, does it again.
     (document.activeElement as HTMLElement).blur();
-    scrollIntoView.mockClear();
+    scrollWithinNearest.mockClear();
     fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('automation-target-filter-incomplete')));
-    expect(scrollIntoView).toHaveBeenCalled();
+    expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a blank condition inside a nested group and names it', async () => {
