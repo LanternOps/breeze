@@ -18,11 +18,9 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// First of the readiness modules, as in the API: it and the calculator import each other.
 import * as service from '../../routes/backup/verificationService';
 import * as stateA from '../../routes/backup/readinessLowState';
 import * as calculatorA from '../../routes/backup/readinessCalculator';
-import * as storeA from '../../routes/backup/store';
 import * as eventBusA from '../../services/eventBus';
 import * as dbA from '../../db';
 import * as redisA from '../../services/redis';
@@ -34,6 +32,13 @@ const T = { low: 70, recovery: 75 };
 type State = typeof stateA;
 
 let B: State;
+/** B's copy of the module the API imports, with its own store and event bus. */
+let entry: {
+  service: typeof service;
+  store: typeof import('../../routes/backup/store');
+  eventBus: typeof eventBusA;
+  db: typeof dbA;
+};
 /** A graph whose configured Redis does not answer. */
 let down: State;
 const redisClients: Array<typeof import('../../services/redis')> = [redisA];
@@ -50,6 +55,15 @@ beforeAll(async () => {
   B = await import('../../routes/backup/readinessLowState');
   redisClients.push(await import('../../services/redis'));
   expect(B).not.toBe(stateA);
+  // Before anything in this graph has loaded readinessCalculator: the two import
+  // each other, and the order the API has is the service first.
+  const entryService = await import('../../routes/backup/verificationService');
+  entry = {
+    service: entryService,
+    store: await import('../../routes/backup/store'),
+    eventBus: await import('../../services/eventBus'),
+    db: await import('../../db'),
+  };
 
   // Port 1 refuses. The client is created while the address points there.
   vi.resetModules();
@@ -64,6 +78,7 @@ beforeAll(async () => {
 afterAll(async () => {
   redisClients.at(-1)!.getRedis()?.disconnect();
   for (const client of redisClients) await client.closeRedis();
+  await entry.db.closeDb();
   for (const [name, value] of Object.entries(savedEnv)) {
     if (value === undefined) delete process.env[name]; else process.env[name] = value;
   }
@@ -221,28 +236,31 @@ describe('low-readiness state shared through Redis (two processes)', () => {
   });
 
   it('loaded through verificationService: a drop, a recovery and a second drop alert twice', async () => {
-    const publish = vi.spyOn(eventBusA, 'publishEvent').mockResolvedValue('event-id');
+    const publish = vi.spyOn(entry.eventBus, 'publishEvent').mockResolvedValue('event-id');
     try {
       // Ids that are not UUIDs keep the verifications in memory; Redis is real.
       const [orgId, deviceId] = [`entry-org-${randomUUID()}`, `entry-dev-${randomUUID()}`];
       const alerts: number[] = [];
+      const states: Array<string | undefined> = [];
       for (const score of [66, 80, 66, 66]) {
-        for (let i = storeA.backupVerifications.length - 1; i >= 0; i -= 1) {
-          if (storeA.backupVerifications[i]!.deviceId === deviceId) storeA.backupVerifications.splice(i, 1);
+        for (let i = entry.store.backupVerifications.length - 1; i >= 0; i -= 1) {
+          if (entry.store.backupVerifications[i]!.deviceId === deviceId) entry.store.backupVerifications.splice(i, 1);
         }
         const day = new Date(Date.now() - (score === 66 ? 40 * 24 * 3600 * 1000 : 0)).toISOString();
-        storeA.addBackupVerification({
+        entry.store.addBackupVerification({
           orgId, deviceId, backupJobId: 'job', snapshotId: 'snap', status: 'passed',
           verificationType: score === 66 ? 'test_restore' : 'integrity',
           restoreTimeSeconds: score === 66 ? 240 : undefined,
           startedAt: day, completedAt: day, filesVerified: 1, filesFailed: 0, details: {},
         }, orgId);
         publish.mockClear();
-        expect((await service.recomputeRecoveryReadinessForDevice(orgId, deviceId)).readinessScore).toBe(score);
+        expect((await entry.service.recomputeRecoveryReadinessForDevice(orgId, deviceId)).readinessScore).toBe(score);
         alerts.push(publish.mock.calls.length);
+        states.push((await getTestRedis().get(keyOf(B, orgId, deviceId)))?.[0]);
       }
       expect(alerts).toEqual([1, 0, 1, 0]);
-      expect(await getTestRedis().exists(keyOf(stateA, orgId, deviceId))).toBe(1);
+      // Decided by the Redis step, not by the fallback for a step that failed.
+      expect(states).toEqual(['1', '0', '1', '1']);
     } finally {
       publish.mockRestore();
     }
