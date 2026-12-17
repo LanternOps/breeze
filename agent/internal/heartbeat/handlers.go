@@ -255,10 +255,6 @@ func handleShutdown(_ *Heartbeat, cmd Command) tools.CommandResult {
 	return tools.Shutdown(cmd.Payload)
 }
 
-func handleLock(_ *Heartbeat, cmd Command) tools.CommandResult {
-	return tools.Lock(cmd.Payload)
-}
-
 func handleWakeOnLan(_ *Heartbeat, cmd Command) tools.CommandResult {
 	return tools.WakeOnLan(cmd.Payload)
 }
