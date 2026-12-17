@@ -1531,7 +1531,7 @@ function logFenceFlags(toolName: string, flags: readonly string[]): void {
   console.warn('[AI] Untrusted tool-output fence flags:', flags.join(','), 'tool:', toolName);
 }
 
-/** Exported for tests; production callers go through `compactToolResultForChat`. */
+/** Chat and MCP results go through `compactToolResultForChat`; the flow `ai` step calls this directly. */
 export function fenceRegisteredRawTextFields(toolName: string, value: unknown): unknown {
   const fieldNames = RAW_TEXT_FIELDS_BY_TOOL[toolName];
   if (!fieldNames) return value;

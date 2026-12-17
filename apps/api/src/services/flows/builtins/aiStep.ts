@@ -58,6 +58,7 @@ import { costEstimator, settleInvocation } from '../../aiModels/settleInvocation
 import { turnBindingFrom, type TurnBinding } from '../../aiModels/turnBinding';
 import { legacyThinksWhenOmitted } from '../../aiModel';
 import { aiTools, executeTool, toolManagesDbContext } from '../../aiTools';
+import { fenceRegisteredRawTextFields, RAW_TEXT_FIELDS_BY_TOOL } from '../../aiToolOutput';
 import { stripPageResumeJson } from '../../aiToolPageResume';
 import { redactSecretsFromOutput } from '../../secretRedaction';
 import { captureException } from '../../sentry';
@@ -120,8 +121,11 @@ function report(err: unknown, ctx: BuiltinContext, site: string): void {
     { fingerprint: ['flow', site] });
 }
 
-/** A tool's text as data for the model: parsed JSON or `{ text }`, redacted, wrapped, ≤ 16 KB. */
-function asToolData(text: string): string {
+/**
+ * A tool's text as data for the model: parsed JSON or `{ text }`, redacted, wrapped, ≤ 16 KB.
+ * `coreTool` fences the machine-authored fields registered for that tool, as chat and MCP results do.
+ */
+function asToolData(text: string, coreTool?: string): string {
   const redacted = redactSecretsFromOutput(text);
   let data: unknown;
   try {
@@ -129,9 +133,18 @@ function asToolData(text: string): string {
   } catch {
     data = { text: redacted };
   }
+  let preview = redacted;
+  if (coreTool && coreTool in RAW_TEXT_FIELDS_BY_TOOL) {
+    data = fenceRegisteredRawTextFields(coreTool, data);
+    preview = JSON.stringify(data);
+  }
   const wrapped = JSON.stringify({ tool_result_data: data });
   if (wrapped.length <= TOOL_RESULT_MAX_CHARS) return wrapped;
-  return JSON.stringify({ tool_result_data: { truncated: true, preview: redacted.slice(0, TOOL_RESULT_MAX_CHARS - 200) } });
+  // Escaping the preview can grow it, so shrink until the wrapped text fits.
+  for (let chars = TOOL_RESULT_MAX_CHARS - 200; ; chars = Math.floor(chars * 0.8)) {
+    const capped = JSON.stringify({ tool_result_data: { truncated: true, preview: preview.slice(0, chars) } });
+    if (capped.length <= TOOL_RESULT_MAX_CHARS) return capped;
+  }
 }
 
 /** The tools this step may call, resolved against the owner's LIVE catalog (Tier 1 only). */
@@ -245,7 +258,7 @@ export async function executeAiStep(input: AiStepInput, ctx: BuiltinContext): Pr
         isError = result.isError;
       }
       toolCalls.push({ tool: tool.name, ok: !isError });
-      return { type: 'tool_result', tool_use_id: tu.id, content: asToolData(text), ...(isError ? { is_error: true } : {}) };
+      return { type: 'tool_result', tool_use_id: tu.id, content: asToolData(text, tool.source === 'core' ? tool.name : undefined), ...(isError ? { is_error: true } : {}) };
     } catch (err) {
       // The model gets an error result; operators get the throw.
       report(err, ctx, 'flows.aiStep.tool');
