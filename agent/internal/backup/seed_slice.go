@@ -67,7 +67,7 @@ func (o inventoryOwner) matches(b *SeedBlock) bool {
 	return b.SeriesID != nil && *o.SeriesID == *b.SeriesID
 }
 
-// finishSeedInventory is the reconciliation publisher's cleanup hook.
+// finishSeedInventory retires a withdrawn inventory.
 // A delayed completion must leave a superseding series alone.
 func finishSeedInventory(dir string, seed *SeedBlock) error {
 	state, err := openSeedState(dir, false)
@@ -173,12 +173,12 @@ func (m *BackupManager) beginSeedRun(cfg *SeedConfig) (*seedState, error) {
 	return openSeedState(dir, true)
 }
 
-func (m *BackupManager) retireSeed(state *seedState) {
+func (m *BackupManager) declineSeed(state *seedState) {
 	if budget, ok := unwrapProvider(m.config.Provider).(seedBudgetController); ok {
 		budget.DisableSeedBudget()
 	}
-	if err := updateSeedInventory(state.config, nil, nil); err != nil {
-		log.Warn("failed to retire declined seed inventory", "error", err)
+	if err := updateSeedInventory(state.config, m.config.Seed.Block, nil); err != nil {
+		log.Warn("failed to update declined seed ownership", "error", err)
 	}
 }
 
@@ -191,7 +191,7 @@ func (m *BackupManager) prepareSeed(ctx context.Context, job *BackupJob, state *
 		return nil, err
 	}
 	if reason != "" {
-		m.retireSeed(state)
+		m.declineSeed(state)
 		job.SeedDecline = &SeedDecline{SeedDeclinedReason: reason, SeedSeriesID: block.SeriesID}
 		return nil, nil
 	}

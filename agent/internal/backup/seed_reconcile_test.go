@@ -37,8 +37,8 @@ func TestSeedReconcileView(t *testing.T) {
 	if !ok {
 		t.Fatal("no journal")
 	}
-	if _, err := os.Stat(filepath.Join(seedStateDir(dir, "cfg"), "active.json")); !os.IsNotExist(err) {
-		t.Fatalf("active after close: %v", err)
+	if _, err := os.Stat(filepath.Join(seedStateDir(dir, "cfg"), "active.json")); err != nil {
+		t.Fatalf("lost state before promotion: %v", err)
 	}
 }
 
@@ -52,22 +52,6 @@ func TestSeedReconcileMissingRoot(t *testing.T) {
 	job, err := s.run(t, 10, "")
 	if err != nil || job.Snapshot == nil || job.SeedResult.Outcomes.Carried != 2 || job.SeedResult.UnknownSubtrees != 1 || job.ErrorCount != 1 || job.Snapshot.CoverageKind != "selection_complete" {
 		t.Fatalf("missing root %+v %v", job, err)
-	}
-}
-
-func TestSeedReconcileAllDeleted(t *testing.T) {
-	s := newSeriesServer(t, 1)
-	s.slice(t, 10, "", "")
-	s.next.SliceKind = "reconcile"
-	if err := os.Remove(filepath.Join(s.root, "f000")); err != nil {
-		t.Fatal(err)
-	}
-	job, err := s.run(t, 10, "")
-	if err != nil || job.Snapshot == nil || job.SeedResult.Outcomes.DroppedDeleted != 1 || job.FilesBackedUp != 0 || job.Snapshot.CoverageKind != "selection_complete" {
-		t.Fatalf("deleted %+v %v", job, err)
-	}
-	if s.promote(t, job) == nil {
-		t.Fatal("empty close rejected")
 	}
 }
 
@@ -100,7 +84,8 @@ func TestSeedFreshShadow(t *testing.T) {
 		b.BaseSnapshotID, b.BaseManifestSHA256 = &base, &att.ManifestSHA256
 		b.Ordinal, b.SliceKind = 2, "reconcile"
 		instant := time.Now().UTC()
-		provider := &fakeVSSProvider{session: &vss.VSSSession{CreatedAt: instant}}
+		provider := &fakeVSSProvider{session: &vss.VSSSession{CreatedAt: instant.Add(time.Hour)}}
+		provider.onCreate = func() { instant = time.Now().UTC() }
 		wantLive := int64(2)
 		if fail {
 			provider.createErr = errors.New("VSS unavailable")
@@ -125,7 +110,7 @@ func TestSeedFreshShadow(t *testing.T) {
 		if err != nil || job.Snapshot == nil || job.Snapshot.CoverageKind != "selection_complete" || job.SeedResult.LiveRoots != wantLive || job.ReferencedFiles != 1 || job.Snapshot.Coverage.RootViews["path_0"] != "live" {
 			t.Fatalf("view: %+v %v", job, err)
 		}
-		if created, _ := provider.counts(); created != 1 || !fail && !job.Snapshot.Coverage.CutoffAt.Equal(instant) {
+		if created, _ := provider.counts(); created != 1 || !fail && job.Snapshot.Coverage.CutoffAt.After(instant) {
 			t.Fatalf("created %d cutoff %v want %v", created, job.Snapshot.Coverage.CutoffAt, instant)
 		}
 	}
@@ -156,7 +141,7 @@ func TestSeedReconcileEvidence(t *testing.T) {
 	c.reconcile = r
 	c.coverage.InventoryComplete = true
 	defer func() {
-		if err := errors.Join(c.entries.Close(), r.evidence.Close(), r.emission.Close()); err != nil {
+		if err := errors.Join(c.entries.Close(), r.evidence.Close(), r.emission.Close(), r.folded.Close()); err != nil {
 			t.Error(err)
 		}
 	}()
@@ -247,12 +232,10 @@ func TestSeedReconcileEmptyBound(t *testing.T) {
 	}
 	settledFile(t, s.root, "added", "data")
 	job, err := s.run(t, 0, "")
-	if err != nil || job.Snapshot == nil || job.Snapshot.CoverageKind != checkpointKind || job.SeedResult.BytesRemaining != 4 || job.SeedResult.Outcomes.DroppedDeleted != 1 {
-		t.Fatalf("bound %+v %v", job.SeedResult, err)
+	if err != nil || job.Snapshot != nil || job.SeedResult.StopReason != "objects" {
+		t.Fatalf("empty bounded slice %+v %v", job.SeedResult, err)
 	}
-	if s.promote(t, job) == nil {
-		t.Fatal("empty checkpoint rejected")
-	}
+	s.next.BaseEpoch++
 	if snap := s.slice(t, 10, "", ""); snap.CoverageKind != "selection_complete" || len(snap.Files) != 1 {
 		t.Fatalf("failed to converge %+v", snap)
 	}

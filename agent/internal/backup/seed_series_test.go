@@ -19,6 +19,7 @@ import (
 // private staging tree and the server's promoted base survive a restart.
 type seriesServer struct {
 	root, stage, base         string
+	extraRoots                []string
 	excludes                  []string
 	store                     *mockProvider
 	att                       *BaseAttestation
@@ -198,12 +199,13 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	if mode == "takeover" || mode == "redispatch" {
 		m.config.JobID = brokeredOtherJob
 	}
+	m.config.Paths = append(m.config.Paths, s.extraRoots...)
 	base := s.base
 	m.config.BaseSnapshotID = &base
 	m.config.BaseAttestation = s.att
 	m.config.Seed = &SeedConfig{ConfigID: "cfg", Block: &b}
 	if mode == "ordinary" {
-		m.config.Seed = nil
+		m.config.Seed.Block = nil
 	}
 	job, err := m.runWithPass(ctx, s.excludes, &streamRun{budget: 1024})
 	if mode == "missing" && b.Ordinal > 1 && p.DigestsEnabled() {
@@ -260,7 +262,7 @@ func (s *seriesServer) promote(t *testing.T, j *BackupJob) *Snapshot {
 	if err := json.Unmarshal(s.store.files[att.ManifestKey], &wire); err != nil {
 		t.Fatal(err)
 	}
-	if wire.BaseSnapshotID != s.base || wire.ID != id || wire.CoverageKind != kind || wire.Coverage == nil ||
+	if len(wire.Files) == 0 || wire.BaseSnapshotID != s.base || wire.ID != id || wire.CoverageKind != kind || wire.Coverage == nil ||
 		!c.CaptureStartedAt.Equal(wire.Coverage.CaptureStartedAt) ||
 		!c.CaptureEndedAt.Equal(wire.Coverage.CaptureEndedAt) || c.InventoryComplete != wire.Coverage.InventoryComplete ||
 		wire.Coverage.Ordinal != s.next.Ordinal || !sameSeedSeries(wire.Coverage.SeriesID, s.next.SeriesID) ||

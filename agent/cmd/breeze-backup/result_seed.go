@@ -53,6 +53,11 @@ func marshalSliceSummary(job *backup.BackupJob, err error) backupipc.BackupComma
 		return marshalRunSummary(job, err)
 	}
 	r := job.SeedResult
+	// Success without coverage is rejected as seed_result_missing. Preserve
+	// the ordinary skipped status and give the retry a visible cause.
+	if err == nil && job.Status == "skipped" && job.Snapshot == nil && r.Block.SliceKind == "reconcile" {
+		err = errors.New("empty selection after reconcile filters; no snapshot published")
+	}
 	s := sliceSummary{
 		BackupJob: withoutSecurityDescriptorTable(job),
 		SeriesID:  r.Block.SeriesID, Ordinal: r.Block.Ordinal,

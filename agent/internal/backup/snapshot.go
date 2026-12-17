@@ -2965,8 +2965,8 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 				return gone
 			case out.stopped:
 				return errBackupStopped
-			case slice != nil && seedSourceMissing(out.err, file.sourcePath):
-				// A vanished candidate adds no incomplete path. Only entries
+			case slice != nil && seed.reconcile == nil && seedSourceMissing(out.err, file.sourcePath):
+				// A vanished inventory candidate adds no incomplete path. Only entries
 				// removed from a base count toward DroppedDeleted.
 				return nil
 			case out.err != nil:
@@ -3307,8 +3307,8 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		if err := seed.seal(snapshot, written.Sum(nil), ended); err != nil {
 			return nil, err
 		}
-		if sink.count == 0 && !snapshot.allowsEmptyReconcile() {
-			if slice != nil && len(seed.coverage.Outstanding) > 0 {
+		if sink.count == 0 {
+			if slice != nil && (seed.reconcile != nil || len(seed.coverage.Outstanding) > 0) {
 				return nil, nil
 			}
 			return nil, errors.Join(errors.New("no seed entries committed"), errors.Join(errs...))
@@ -3385,7 +3385,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		return nil, err
 	}
 	emitProgress(true)
-	if sink.count == 0 && !snapshot.allowsEmptyReconcile() {
+	if sink.count == 0 {
 		joined := errors.Join(errs...)
 		if overflow == nil {
 			return nil, joined

@@ -522,6 +522,9 @@ func (r *streamRun) close() (err error) {
 		err = errors.Join(err, r.seed.entries.Close())
 		if rec := r.seed.reconcile; rec != nil {
 			err = errors.Join(err, rec.evidence.Close(), rec.emission.Close())
+			if rec.folded != nil {
+				err = errors.Join(err, rec.folded.Close())
+			}
 		}
 		if d := r.seed.dispatch; d != nil && d.order != nil {
 			err = errors.Join(err, d.order.labels.Close())

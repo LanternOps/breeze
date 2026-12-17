@@ -629,14 +629,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			return failRun(err)
 		}
 		if seedDir != nil {
+			// Storage acceptance does not imply promotion. The next dispatch
+			// retires this owner on withdrawal or replacement.
 			defer seedDir.close()
-			defer func() {
-				if seedDir != nil && runErr == nil && job.Snapshot != nil && job.Snapshot.CoverageKind == selectionComplete {
-					if err := updateSeedInventory(seedDir.config, nil, cfg.Block); err != nil {
-						log.Warn("failed to retire completed seed inventory", "error", err)
-					}
-				}
-			}()
 		}
 	}
 	var fallback bool
@@ -672,7 +667,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			selectionErr = stream.prepare(runCtx, m)
 			if stream.dropSeed && seedDir != nil {
 				job.SeedResult.StopReason = "base_unavailable"
-				m.retireSeed(seedDir)
+				m.declineSeed(seedDir)
 				seedDir = nil
 			}
 		}
@@ -956,6 +951,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	}
 	// VSS: create shadow copy on Windows for application-consistent backup
 	var vssSession *vss.VSSSession
+	var freezeLowerBound time.Time
 	// vssFailed records that this run asked for VSS and did not get it, so
 	// system-state collection does not ask the same VSS subsystem again for
 	// its own system-volume snapshot (systemstate.CollectOptions).
@@ -971,6 +967,10 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		flushRegistryBeforeSnapshot()
 		vssStart := time.Now()
 		vssCtx, cancel := context.WithTimeout(runCtx, 10*time.Minute)
+		// CreatedAt is sampled after the freeze and can overstate coverage.
+		if dispatch != nil && seed.SliceKind == "reconcile" {
+			freezeLowerBound = dispatch.now().UTC()
+		}
 		session, vssErr := provider.CreateShadowCopy(vssCtx, extractVolumes(m.config.Paths))
 		cancel()
 		if vssErr == nil && session == nil {
@@ -1248,8 +1248,8 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		}
 		if seed.SliceKind == "reconcile" {
 			cutoff := dispatch.now().UTC()
-			if vssSession != nil && !vssSession.CreatedAt.IsZero() {
-				cutoff = vssSession.CreatedAt.UTC()
+			if vssSession != nil {
+				cutoff = freezeLowerBound
 			}
 			stream.seed.coverage.CutoffAt = &cutoff
 			if err := stream.seed.startReconcile(stream.workspace.Dir, stream.budget, seed.LayoutFingerprint); err != nil {
@@ -1705,6 +1705,11 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		}
 	}
 	if dispatch != nil && snapErr == nil && snapshot == nil && runCtx.Err() == nil {
+		if stream.seed.reconcile != nil && stream.seed.coverage.InventoryComplete && stream.seed.stop == nil && !stream.seed.reconcile.pending && fileCount == 0 {
+			job.Status, job.CompletedAt = jobStatusSkipped, dispatch.now().UTC()
+			job.Error = scanErr
+			return job, scanErr
+		}
 		return finishEmptySlice(dispatch.reason)
 	}
 	if errors.Is(snapErr, errBackupStopped) {
@@ -2473,12 +2478,23 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 
 	var errs []error
 	unknown := func(string) error { return nil }
+	skipped := unknown
+	var rec *streamRun
+	var checks map[int]seedinventory.RootIdentity
+	empty := map[int]bool{}
 	add := sink.add
 	report := func(err error) { errs = append(errs, err) }
 	if len(streaming) > 0 {
 		r := streaming[0]
 		report = r.recordScan
 		if r.seed != nil && r.seed.reconcile != nil {
+			rec = r
+			var err error
+			checks, err = r.reconcileRoots(ctx, paths)
+			if err != nil {
+				return skips, err
+			}
+			skipped = func(name string) error { return r.seed.protectPath(livePathForVSS(name, r.shadows)) }
 			unknown = func(name string) error { return r.seed.unknownPath(livePathForVSS(name, r.shadows)) }
 		}
 		if r.shadows != nil {
@@ -2502,7 +2518,19 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 			continue
 		}
 		cleanRoot := cleanBackupRoot(root)
-		info, err := os.Stat(cleanRoot)
+		var info os.FileInfo
+		var err error
+		if rec == nil {
+			info, err = os.Stat(cleanRoot)
+		} else {
+			info, err = os.Lstat(cleanRoot)
+			if prior, ok := checks[idx]; ok && err == nil {
+				err = prior.Check(cleanRoot, info)
+			}
+			if err == nil && info.Mode()&os.ModeSymlink != 0 {
+				err = errors.New("seed root is a link")
+			}
+		}
 		if err != nil {
 			if err := unknown(cleanRoot); err != nil {
 				return skips, err
@@ -2514,6 +2542,9 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 		rootLabel := fmt.Sprintf("path_%d", idx)
 		if !info.IsDir() {
 			if sp, skip := skipBackupDataFile(cleanRoot, info); skip {
+				if err := skipped(cleanRoot); err != nil {
+					return skips, err
+				}
 				if sp.kind == reparseKindNotLocal {
 					skips.addNotLocal(sp)
 				} else if sp.kind != "" {
@@ -2583,16 +2614,31 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 			}
 		}
 
+		if rec != nil {
+			if sp, skip := notStoredLocally(cleanRoot, info); skip {
+				skips.addNotLocal(sp)
+				if err := skipped(cleanRoot); err != nil {
+					return skips, err
+				}
+				continue
+			}
+			empty[idx] = true
+		}
 		err = walkTree(cleanRoot, sink.options, func(path string, entry fs.DirEntry, walkErr error) error {
 			if err := ctx.Err(); err != nil {
 				return errBackupStopped
 			}
+			if rec != nil && walkErr == nil && path == cleanRoot && !entry.IsDir() {
+				walkErr = errors.New("root changed kind during walk")
+			}
 			if walkErr != nil {
+				delete(empty, idx)
 				report(fmt.Errorf("walk error for %s: %w", path, walkErr))
 				return unknown(path)
 			}
 			relPath, relErr := filepath.Rel(cleanRoot, path)
 			if relErr != nil {
+				delete(empty, idx)
 				report(fmt.Errorf("failed to resolve relative path for %s: %w", path, relErr))
 				return unknown(path)
 			}
@@ -2628,6 +2674,7 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 				if isWithinAnyDir(path, journalDirs) {
 					return fs.SkipDir
 				}
+				delete(empty, idx)
 				if excl != nil && excl.matches(slashRel) {
 					dirs = append(dirs, walkedDir{path: path, rel: slashRel, forced: true})
 					return fs.SkipDir
@@ -2638,8 +2685,17 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 				if dinfo, infoErr := entry.Info(); infoErr == nil {
 					if sp, skip := notStoredLocally(path, dinfo); skip {
 						skips.addNotLocal(sp)
+						if err := skipped(path); err != nil {
+							return err
+						}
 						return fs.SkipDir
 					}
+				} else if rec != nil {
+					report(fmt.Errorf("failed to read info for %s: %w", path, infoErr))
+					if err := unknown(path); err != nil {
+						return err
+					}
+					return fs.SkipDir
 				}
 				countChild(path, 1)
 				dirs = append(dirs, walkedDir{path: path, rel: slashRel})
@@ -2648,6 +2704,7 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 			if excl.matches(slashRel) || isWithinAnyDir(path, journalDirs) {
 				return nil
 			}
+			delete(empty, idx)
 			countChild(path, 1)
 			snapshotPath := filepath.ToSlash(filepath.Join(rootLabel, relPath))
 			info, err := entry.Info() // Lstat semantics: never follows the link
@@ -2676,11 +2733,12 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 				} else if sp.kind != "" {
 					if j, captured := capturedJunction(&sp, info); captured {
 						skips.junctions = append(skips.junctions, j)
+						return nil
 					} else {
 						skips.add(sp)
 					}
 				}
-				return nil
+				return skipped(path)
 			}
 			return add(backupFile{
 				sourcePath:   path,
@@ -2701,6 +2759,9 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 			dirs = dirs[:len(dirs)-1]
 			info, statErr := os.Lstat(d.path)
 			if statErr != nil {
+				if rec != nil {
+					report(fmt.Errorf("failed to stat directory %s: %w", path, statErr))
+				}
 				return unknown(path)
 			}
 			owner := fileOwner(info)
@@ -2739,6 +2800,11 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 			}
 			// Filesystem errors are handled by the callback. A spool failure
 			// cannot be downgraded to a partial scan.
+			return skips, err
+		}
+	}
+	if len(empty) > 0 && rec.base != nil {
+		if err := rec.checkEmptyRoots(ctx, empty); err != nil {
 			return skips, err
 		}
 	}

@@ -345,6 +345,9 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 		return nil
 	}
 	if seedSourceMissing(out.err, f.sourcePath) {
+		if c.reconcile != nil {
+			return c.outstanding(f, "unreadable")
+		}
 		return nil
 	}
 	// The worker has already retried when useful. Count consecutive slice ordinals,

@@ -232,3 +232,11 @@ func TestSeedResultClosingTierFour(t *testing.T) {
 	const fields = `"seedCoverageKind":"selection_complete","filesBackedUp":45,"bytesBackedUp":56,"errorCount":2,"status":"partial","seedBytesRemaining":123,"seedCutoffAt":"2026-12-16T01:02:03Z"`
 	checkSeedResult(t, backupipc.BackupCommandResult{Stdout: lastResortStdout("{"+fields+"}", limitServerResult)}, fields)
 }
+
+func TestSeedEmptyWire(t *testing.T) {
+	j := &backup.BackupJob{Status: "skipped", SeedResult: &backup.SeedResult{Block: &backup.SeedBlock{SliceKind: "reconcile"}}}
+	r := marshalSliceSummary(j, nil)
+	if r.Success || !strings.Contains(r.Stderr, "empty selection") || !strings.Contains(r.Stdout, `"status":"skipped"`) {
+		t.Fatal(r)
+	}
+}

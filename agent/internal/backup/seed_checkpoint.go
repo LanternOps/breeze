@@ -45,6 +45,8 @@ type SeedOutstanding struct {
 type seedOutcomes struct{ Carried, Replaced, DroppedByFilter, DroppedDeleted int64 }
 
 type seedCheckpoint struct {
+	spool        *extsort.Dir
+	sortBudget   int
 	reconcile    *seedReconcile
 	dispatch     *seedDispatch
 	crashes      *seedCrashes
@@ -67,7 +69,7 @@ type seedCheckpoint struct {
 }
 
 func newSeedCheckpoint(dir *extsort.Dir, budget int, roots, excludes []string) *seedCheckpoint {
-	c := &seedCheckpoint{entries: dir.New(joinSortBudget(budget), checkpointLess), roots: roots, exclude: newExcludeMatcher(excludes)}
+	c := &seedCheckpoint{spool: dir, sortBudget: joinSortBudget(budget), entries: dir.New(joinSortBudget(budget), checkpointLess), roots: roots, exclude: newExcludeMatcher(excludes)}
 	c.coverage = SeedCoverage{RootViews: map[string]string{}, PendingRoots: []string{}, UnknownSubtrees: []string{}, Outstanding: []SeedOutstanding{}}
 	c.pendingSeen = make(map[string]struct{})
 	c.liveRoots = make(map[string]string, len(roots))
@@ -201,6 +203,9 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 	}
 	var lookup func(string) (byte, error)
 	if c.reconcile != nil && c.coverage.InventoryComplete {
+		if err := c.matchProtected(ctx, base, prior.Junctions); err != nil {
+			return err
+		}
 		prior.Junctions, err = c.reconcile.unknownJunctions(ctx, prior.Junctions)
 		if err != nil {
 			return err

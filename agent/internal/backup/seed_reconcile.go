@@ -16,21 +16,14 @@ import (
 
 const selectionComplete = "selection_complete"
 
-// A full walk can prove the last old entry gone before a new file fits.
-// Only a reconcile against a pinned base can publish that empty array.
-func (s *Snapshot) allowsEmptyReconcile() bool {
-	return s.BaseSnapshotID != "" && (s.CoverageKind == selectionComplete || s.CoverageKind == checkpointKind) &&
-		s.Coverage != nil && s.Coverage.CutoffAt != nil && s.Coverage.InventoryComplete
-}
-
 // Keep the evidence for absence separate from the committed entries. A
 // positive walk match protects even an upload that never got admitted.
 type seedReconcile struct {
-	evidence, emission *extsort.Sorter
-	remaining          int64
-	pending            bool
-	scanErrors         int
-	protected          int64
+	evidence, emission, folded *extsort.Sorter
+	remaining                  int64
+	pending                    bool
+	scanErrors                 int
+	protected                  int64
 }
 
 func (c *seedCheckpoint) startReconcile(dir *extsort.Dir, budget int, layout string) error {
@@ -76,12 +69,21 @@ func (c *seedCheckpoint) unknownPath(name string) error {
 	if len(c.coverage.UnknownSubtrees) < coverageSampleLimit {
 		c.coverage.UnknownSubtrees = append(c.coverage.UnknownSubtrees, name)
 	}
-	if err := c.reconcile.mark(name, unknownExact); err != nil {
+	return c.protectPath(name)
+}
+
+func (c *seedCheckpoint) protectPath(name string) error {
+	r := c.reconcile
+	if r.folded == nil {
+		r.folded = c.spool.New(c.sortBudget, walkLess)
+	}
+	name = foldPath(name)
+	if err := r.folded.Add(append(spoolKey(name), unknownExact)); err != nil {
 		return err
 	}
 	// Descendants form one contiguous interval only AFTER the separator.
 	prefix := strings.TrimSuffix(name, string(os.PathSeparator)) + string(os.PathSeparator)
-	return c.reconcile.mark(prefix, unknownPrefix)
+	return r.folded.Add(append(spoolKey(prefix), unknownPrefix))
 }
 
 // Base entries and evidence use the same raw live-key order. Retain the

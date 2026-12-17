@@ -106,18 +106,6 @@ func TestSeedSeriesReconcile(t *testing.T) {
 	if drops.DroppedDeleted+j.SeedResult.Outcomes.DroppedDeleted != 2 {
 		t.Fatalf("deletion outcomes %+v %+v", drops, j.SeedResult.Outcomes)
 	}
-	if err := filepath.WalkDir(s.stage, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		switch d.Name() {
-		case "active.json", "outstanding", "flight":
-			return fmt.Errorf("lingering state %s", p)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
 	out := t.TempDir()
 	result, err := RestoreFromSnapshot(s.store, RestoreConfig{SnapshotID: closeWire.ID, TargetPath: out, WorkRoot: t.TempDir()}, nil)
 	if err != nil || result.FilesFailed != 0 {
@@ -132,6 +120,18 @@ func TestSeedSeriesReconcile(t *testing.T) {
 	j, err = s.run(t, 20, "ordinary")
 	if err != nil || j.Snapshot == nil || j.Snapshot.BaseSnapshotID != closeWire.ID || j.ReferencedFiles != 7 || j.ReferencedBytes != closeWire.Size {
 		t.Fatalf("incremental %+v: %v", j, err)
+	}
+	if err := filepath.WalkDir(s.stage, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		switch d.Name() {
+		case "active.json", "outstanding", "flight":
+			return fmt.Errorf("lingering state %s", p)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 	for key := range s.writes {
 		if !strings.HasSuffix(key, "/"+snapshotManifestKey) {
