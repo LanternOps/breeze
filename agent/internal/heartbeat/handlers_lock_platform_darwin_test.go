@@ -5,21 +5,15 @@ package heartbeat
 import (
 	"strings"
 	"testing"
+
+	"github.com/breeze-rmm/agent/internal/remote/tools"
 )
 
 // macOS has no supported way for the agent to lock a signed-in user's screen,
-// so lock is refused with a clear reason, with or without a session, and no
-// helper is asked to run anything.
+// so lock is refused with a clear reason, whether or not anyone is signed in.
 func TestHandleLockOnThisPlatform_Darwin(t *testing.T) {
-	if r := lockUserSessionsHere(nil); r.Status != "failed" || !strings.Contains(r.Error, "not supported on macOS") {
-		t.Fatalf("no session: got %q %q", r.Status, r.Error)
-	}
-	s := &scriptedLockSender{t: t}
-	r := lockUserSessionsHere([]sessionLockTarget{{label: "uid 501", sender: s}})
+	r := handleLock(&Heartbeat{}, Command{ID: "c1", Type: tools.CmdLock})
 	if r.Status != "failed" || !strings.Contains(r.Error, "not supported on macOS") {
-		t.Fatalf("with a session: got %q %q", r.Status, r.Error)
-	}
-	if len(s.calls) != 0 {
-		t.Fatalf("calls = %+v, want none", s.calls)
+		t.Fatalf("got %q %q", r.Status, r.Error)
 	}
 }

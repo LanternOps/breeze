@@ -5,16 +5,19 @@ package heartbeat
 import (
 	"strings"
 	"testing"
+
+	"github.com/breeze-rmm/agent/internal/remote/tools"
 )
 
 // On Windows the lock is requested from the user helper in the signed-in
 // session, never from the service in session 0.
 func TestHandleLockOnThisPlatform_Windows(t *testing.T) {
-	if r := lockUserSessionsHere(nil); r.Status != "failed" || !strings.Contains(r.Error, "no signed-in user session") {
+	r := handleLock(&Heartbeat{}, Command{ID: "c1", Type: tools.CmdLock})
+	if r.Status != "failed" || !strings.Contains(r.Error, "no Breeze user helper") {
 		t.Fatalf("no session: got %q %q", r.Status, r.Error)
 	}
 	s := &scriptedLockSender{t: t, replies: []lockReply{{exitCode: 0}}}
-	r := lockUserSessionsHere([]sessionLockTarget{{label: "session 1", sender: s}})
+	r = lockUserSessions([]sessionLockTarget{helperLockTarget("session 1 (ana)", s)})
 	if r.Status != "completed" {
 		t.Fatalf("with a session: got %q %q", r.Status, r.Error)
 	}

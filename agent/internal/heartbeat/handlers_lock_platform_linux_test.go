@@ -5,20 +5,28 @@ package heartbeat
 import (
 	"strings"
 	"testing"
+
+	"github.com/breeze-rmm/agent/internal/patching/linuxsession"
+	"github.com/breeze-rmm/agent/internal/remote/tools"
 )
 
-// On Linux the lock is requested from the user helper as the signed-in user,
-// so loginctl resolves that user's session rather than root's (which has none).
+// On Linux the daemon asks logind to lock each graphical session by ID; root
+// belongs to no session, so an ID-less lock-session would lock nothing.
 func TestHandleLockOnThisPlatform_Linux(t *testing.T) {
-	if r := lockUserSessionsHere(nil); r.Status != "failed" || !strings.Contains(r.Error, "no signed-in user session") {
+	stubLinuxSessions(t, nil, nil, nil)
+	r := handleLock(&Heartbeat{}, Command{ID: "c1", Type: tools.CmdLock})
+	if r.Status != "failed" || !strings.Contains(r.Error, "no signed-in graphical session") {
 		t.Fatalf("no session: got %q %q", r.Status, r.Error)
 	}
-	s := &scriptedLockSender{t: t, replies: []lockReply{{exitCode: 0}}}
-	r := lockUserSessionsHere([]sessionLockTarget{{label: "uid 1000", sender: s}})
+
+	var locked []string
+	stubLinuxSessions(t, []linuxsession.GraphicalSession{{ID: "5", Username: "ana", UID: "1000"}}, nil,
+		func(id string) error { locked = append(locked, id); return nil })
+	r = handleLock(&Heartbeat{}, Command{ID: "c2", Type: tools.CmdLock})
 	if r.Status != "completed" {
 		t.Fatalf("with a session: got %q %q", r.Status, r.Error)
 	}
-	if len(s.calls) != 1 || s.calls[0].command != "loginctl" {
-		t.Fatalf("calls = %+v", s.calls)
+	if strings.Join(locked, ",") != "5" {
+		t.Fatalf("locked = %v, want session 5", locked)
 	}
 }

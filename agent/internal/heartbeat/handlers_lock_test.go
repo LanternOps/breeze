@@ -1,6 +1,7 @@
 package heartbeat
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
+	"github.com/breeze-rmm/agent/internal/patching/linuxsession"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
 	"github.com/breeze-rmm/agent/internal/sessionbroker"
 )
@@ -18,8 +20,8 @@ type lockExecCall struct {
 	args    []string
 }
 
-// scriptedLockSender stands in for one user helper's IPC session. It answers
-// each exec with the next scripted reply and records what it was asked to run.
+// scriptedLockSender stands in for one Windows user helper's IPC session. It
+// answers each exec with the next scripted reply and records what it ran.
 type scriptedLockSender struct {
 	t       *testing.T
 	replies []lockReply
@@ -86,25 +88,32 @@ func lockResultData(t *testing.T, r tools.CommandResult) map[string]any {
 	return out
 }
 
-func TestLockUserSessions_NoSessionIsAnError(t *testing.T) {
-	for _, goos := range []string{"windows", "linux"} {
-		r := lockUserSessions(goos, nil)
-		if r.Status != "failed" {
-			t.Fatalf("%s: status = %q, want failed when nobody is signed in", goos, r.Status)
-		}
-		if !strings.Contains(r.Error, "no signed-in user session") {
-			t.Fatalf("%s: error = %q, want it to say no signed-in user session", goos, r.Error)
-		}
+func okTarget(label string) sessionLockTarget {
+	return sessionLockTarget{label: label, lock: func() error { return nil }}
+}
+
+func failTarget(label, msg string) sessionLockTarget {
+	return sessionLockTarget{label: label, lock: func() error { return errors.New(msg) }}
+}
+
+// stubLinuxSessions replaces the Linux session calls for one test.
+func stubLinuxSessions(t *testing.T, sessions []linuxsession.GraphicalSession, listErr error, lock func(id string) error) {
+	t.Helper()
+	prevList, prevLock := listLinuxSessions, lockLinuxSession
+	listLinuxSessions = func(context.Context) ([]linuxsession.GraphicalSession, error) { return sessions, listErr }
+	lockLinuxSession = lock
+	t.Cleanup(func() { listLinuxSessions, lockLinuxSession = prevList, prevLock })
+}
+
+func TestLockUserSessions_NoTargetIsAnError(t *testing.T) {
+	r := lockUserSessions(nil)
+	if r.Status != "failed" || !strings.Contains(r.Error, "no signed-in user session") {
+		t.Fatalf("got %q %q, want a failure saying nobody is signed in", r.Status, r.Error)
 	}
 }
 
-func TestLockUserSessions_SuccessNamesTheLockedSessions(t *testing.T) {
-	s1 := &scriptedLockSender{t: t, replies: []lockReply{{exitCode: 0}}}
-	s2 := &scriptedLockSender{t: t, replies: []lockReply{{exitCode: 0}}}
-	r := lockUserSessions("windows", []sessionLockTarget{
-		{label: "session 1", sender: s1},
-		{label: "session 2", sender: s2},
-	})
+func TestLockUserSessions_SuccessNamesTheSessionsAsRequested(t *testing.T) {
+	r := lockUserSessions([]sessionLockTarget{okTarget("session 1 (ana)"), okTarget("session 2 (bo)")})
 	if r.Status != "completed" {
 		t.Fatalf("status = %q (%s), want completed", r.Status, r.Error)
 	}
@@ -112,9 +121,9 @@ func TestLockUserSessions_SuccessNamesTheLockedSessions(t *testing.T) {
 	if data["command"] != tools.CmdLock {
 		t.Fatalf("command = %v", data["command"])
 	}
-	got, _ := data["lockedSessions"].([]any)
-	if len(got) != 2 || got[0] != "session 1" || got[1] != "session 2" {
-		t.Fatalf("lockedSessions = %v", data["lockedSessions"])
+	got, _ := data["lockRequestedSessions"].([]any)
+	if len(got) != 2 || got[0] != "session 1 (ana)" || got[1] != "session 2 (bo)" {
+		t.Fatalf("lockRequestedSessions = %v", data["lockRequestedSessions"])
 	}
 	if _, ok := data["failedSessions"]; ok {
 		t.Fatalf("failedSessions present on a clean run: %v", data["failedSessions"])
@@ -122,124 +131,130 @@ func TestLockUserSessions_SuccessNamesTheLockedSessions(t *testing.T) {
 }
 
 func TestLockUserSessions_PartialFailureStillSucceedsAndReportsIt(t *testing.T) {
-	ok := &scriptedLockSender{t: t, replies: []lockReply{{exitCode: 0}}}
-	down := &scriptedLockSender{t: t, replies: []lockReply{{err: errors.New("ipc closed")}}}
-	r := lockUserSessions("windows", []sessionLockTarget{
-		{label: "session 1", sender: ok},
-		{label: "session 3", sender: down},
-	})
+	r := lockUserSessions([]sessionLockTarget{okTarget("session 1 (ana)"), failTarget("session 3 (bo)", "ipc closed")})
 	if r.Status != "completed" {
-		t.Fatalf("status = %q, want completed when one session was locked", r.Status)
+		t.Fatalf("status = %q, want completed when one session was asked to lock", r.Status)
 	}
-	data := lockResultData(t, r)
-	failed, _ := data["failedSessions"].([]any)
+	failed, _ := lockResultData(t, r)["failedSessions"].([]any)
 	if len(failed) != 1 {
-		t.Fatalf("failedSessions = %v, want one entry", data["failedSessions"])
+		t.Fatalf("failedSessions = %v, want one entry", failed)
 	}
 	entry, _ := failed[0].(map[string]any)
-	if entry["session"] != "session 3" || !strings.Contains(entry["error"].(string), "ipc closed") {
+	if entry["session"] != "session 3 (bo)" || !strings.Contains(entry["error"].(string), "ipc closed") {
 		t.Fatalf("failed entry = %v", entry)
 	}
 }
 
-func TestLockUserSessions_AllSessionsFailingIsAnError(t *testing.T) {
-	s := &scriptedLockSender{t: t, replies: []lockReply{{helper: "start: file not found"}}}
-	r := lockUserSessions("windows", []sessionLockTarget{{label: "session 1", sender: s}})
+func TestLockUserSessions_EverySessionFailingIsAnError(t *testing.T) {
+	r := lockUserSessions([]sessionLockTarget{failTarget("session 1 (ana)", "start: file not found")})
 	if r.Status != "failed" {
 		t.Fatalf("status = %q, want failed", r.Status)
 	}
-	if !strings.Contains(r.Error, "session 1") || !strings.Contains(r.Error, "file not found") {
-		t.Fatalf("error = %q, want the session and the helper's reason", r.Error)
+	if !strings.Contains(r.Error, "session 1 (ana)") || !strings.Contains(r.Error, "file not found") {
+		t.Fatalf("error = %q, want the session and the reason", r.Error)
 	}
 }
 
-func TestLockUserSessions_WindowsRunsLockWorkStationInTheUsersSession(t *testing.T) {
+func TestHelperLockTarget_RunsLockWorkStationAsTheUser(t *testing.T) {
 	t.Setenv("SystemRoot", `C:\Windows`)
 	s := &scriptedLockSender{t: t, replies: []lockReply{{exitCode: 0}}}
-	if r := lockUserSessions("windows", []sessionLockTarget{{label: "session 1", sender: s}}); r.Status != "completed" {
-		t.Fatalf("status = %q (%s)", r.Status, r.Error)
+	if err := helperLockTarget("session 1 (ana)", s).lock(); err != nil {
+		t.Fatal(err)
 	}
-	want := lockExecCall{command: `C:\Windows\System32\rundll32.exe`, args: []string{"user32.dll,LockWorkStation"}}
-	if len(s.calls) != 1 || s.calls[0].command != want.command || strings.Join(s.calls[0].args, " ") != strings.Join(want.args, " ") {
-		t.Fatalf("calls = %+v, want %+v", s.calls, want)
-	}
-}
-
-func TestLockUserSessions_LinuxFallsBackToDmTool(t *testing.T) {
-	s := &scriptedLockSender{t: t, replies: []lockReply{{exitCode: 1}, {exitCode: 0}}}
-	r := lockUserSessions("linux", []sessionLockTarget{{label: "uid 1000", sender: s}})
-	if r.Status != "completed" {
-		t.Fatalf("status = %q (%s)", r.Status, r.Error)
-	}
-	if len(s.calls) != 2 || s.calls[0].command != "loginctl" || s.calls[0].args[0] != "lock-session" ||
-		s.calls[1].command != "dm-tool" || s.calls[1].args[0] != "lock" {
-		t.Fatalf("calls = %+v, want loginctl lock-session then dm-tool lock", s.calls)
+	if len(s.calls) != 1 || s.calls[0].command != `C:\Windows\System32\rundll32.exe` ||
+		strings.Join(s.calls[0].args, " ") != "user32.dll,LockWorkStation" {
+		t.Fatalf("calls = %+v", s.calls)
 	}
 }
 
-func TestLockUserSessions_LinuxBothToolsFailingIsAnError(t *testing.T) {
-	s := &scriptedLockSender{t: t, replies: []lockReply{{exitCode: 1}, {helper: "start: executable file not found"}}}
-	r := lockUserSessions("linux", []sessionLockTarget{{label: "uid 1000", sender: s}})
-	if r.Status != "failed" {
-		t.Fatalf("status = %q, want failed", r.Status)
-	}
-	if !strings.Contains(r.Error, "loginctl") || !strings.Contains(r.Error, "dm-tool") {
-		t.Fatalf("error = %q, want both attempts named", r.Error)
-	}
-}
-
-func TestLockUserSessions_MacOSIsNotSupportedAndSendsNothing(t *testing.T) {
-	s := &scriptedLockSender{t: t}
-	r := lockUserSessions("darwin", []sessionLockTarget{{label: "uid 501", sender: s}})
-	if r.Status != "failed" {
-		t.Fatalf("status = %q, want failed", r.Status)
-	}
-	if !strings.Contains(r.Error, "not supported on macOS") {
-		t.Fatalf("error = %q", r.Error)
-	}
-	if len(s.calls) != 0 {
-		t.Fatalf("macOS sent %d execs, want none", len(s.calls))
+func TestHelperLockTarget_ReportsTransportHelperAndExitFailures(t *testing.T) {
+	for name, reply := range map[string]lockReply{
+		"transport": {err: errors.New("ipc closed")},
+		"helper":    {helper: "start: file not found"},
+		"exit":      {exitCode: 5},
+	} {
+		s := &scriptedLockSender{t: t, replies: []lockReply{reply}}
+		if err := helperLockTarget("session 1 (ana)", s).lock(); err == nil {
+			t.Fatalf("%s: lock() = nil, want an error", name)
+		}
 	}
 }
 
-func TestLockUserSessions_UnknownOSIsNotSupported(t *testing.T) {
-	r := lockUserSessions("plan9", []sessionLockTarget{{label: "x", sender: &scriptedLockSender{t: t}}})
-	if r.Status != "failed" || !strings.Contains(r.Error, "not supported") {
-		t.Fatalf("got %q %q", r.Status, r.Error)
-	}
-}
-
-func TestHandleLock_NoBrokerIsAnError(t *testing.T) {
-	r := handleLock(&Heartbeat{}, Command{ID: "c1", Type: tools.CmdLock})
-	if r.Status != "failed" {
-		t.Fatalf("status = %q, want failed without a session broker", r.Status)
-	}
-}
-
-func TestLockTargetsFrom_OnlyUserHelpersWithRunAsUser_OnePerSession(t *testing.T) {
-	user := func(win, sid string, pid int) *sessionbroker.Session {
+func TestWindowsLockTargets_OnePerSessionAndUser_UserHelpersWithRunAsUserOnly(t *testing.T) {
+	user := func(win, sid, name string, pid int) *sessionbroker.Session {
 		return &sessionbroker.Session{
 			HelperRole: ipc.HelperRoleUser, AllowedScopes: []string{"notify", "run_as_user"},
-			WinSessionID: win, IdentityKey: sid, PID: pid,
+			WinSessionID: win, IdentityKey: sid, Username: name, PID: pid,
 		}
 	}
 	system := &sessionbroker.Session{HelperRole: ipc.HelperRoleSystem, AllowedScopes: []string{"*"}, WinSessionID: "1", PID: 9}
 	noScope := &sessionbroker.Session{HelperRole: ipc.HelperRoleUser, AllowedScopes: []string{"notify"}, WinSessionID: "4", PID: 10}
-	older := user("2", "S-1-5-21-a", 20)
-	newer := user("2", "S-1-5-21-a", 21)
-	other := user("1", "S-1-5-21-b", 30)
+	older := user("2", "S-1-5-21-a", "ana", 20)
+	newer := user("2", "S-1-5-21-a", "ana", 21)
+	other := user("1", "S-1-5-21-b", "bo", 30)
+	// A helper claiming another user's session adds a target; it does not
+	// displace that session's own helper, even with a higher PID.
+	claimant := user("1", "S-1-5-21-c", "cy", 99)
 
-	got := lockTargetsFrom("windows", []*sessionbroker.Session{newer, system, noScope, other, older, nil})
-	if len(got) != 2 {
-		t.Fatalf("targets = %+v, want sessions 1 and 2 only", got)
+	got := windowsLockTargets([]*sessionbroker.Session{newer, system, noScope, other, older, claimant, nil})
+	labels := make([]string, 0, len(got))
+	for _, target := range got {
+		labels = append(labels, target.label)
 	}
-	if got[0].label != "session 1" || got[1].label != "session 2" {
-		t.Fatalf("labels = %q, %q", got[0].label, got[1].label)
+	want := []string{"session 1 (bo)", "session 1 (cy)", "session 2 (ana)"}
+	if strings.Join(labels, "|") != strings.Join(want, "|") {
+		t.Fatalf("labels = %q, want %q", labels, want)
 	}
-	if got[1].sender != newer {
-		t.Fatalf("duplicate session kept the older helper")
+}
+
+func TestLinuxLockTargets_LocksEachGraphicalSessionByID(t *testing.T) {
+	var locked []string
+	targets := linuxLockTargets([]linuxsession.GraphicalSession{
+		{ID: "4", Username: "ana", UID: "1000"},
+		{ID: "7", Username: "ana", UID: "1000"}, // the same user twice: both lock
+		{ID: "", Username: "bo", UID: "1001"},   // no ID: cannot be addressed
+		{ID: "2", UID: "1002"},
+	}, func(id string) error { locked = append(locked, id); return nil })
+	r := lockUserSessions(targets)
+	if r.Status != "completed" {
+		t.Fatalf("status = %q (%s)", r.Status, r.Error)
 	}
-	if got := lockTargetsFrom("linux", []*sessionbroker.Session{{HelperRole: ipc.HelperRoleUser, AllowedScopes: []string{"run_as_user"}, IdentityKey: "1000", Username: "ana"}}); len(got) != 1 || got[0].label != "user ana" {
-		t.Fatalf("linux targets = %+v", got)
+	if strings.Join(locked, ",") != "2,4,7" {
+		t.Fatalf("locked = %v, want sessions 2, 4 and 7", locked)
+	}
+	got, _ := lockResultData(t, r)["lockRequestedSessions"].([]any)
+	if len(got) != 3 || got[0] != "session 2 (uid 1002)" {
+		t.Fatalf("lockRequestedSessions = %v", got)
+	}
+}
+
+func TestSessionLockTargets_Windows_NoHelperIsAnError(t *testing.T) {
+	if _, err := (&Heartbeat{}).sessionLockTargets("windows"); err == nil || !strings.Contains(err.Error(), "no Breeze user helper") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestSessionLockTargets_Linux(t *testing.T) {
+	stubLinuxSessions(t, nil, nil, nil)
+	if _, err := (&Heartbeat{}).sessionLockTargets("linux"); err == nil || !strings.Contains(err.Error(), "no signed-in graphical session") {
+		t.Fatalf("no session: err = %v", err)
+	}
+	stubLinuxSessions(t, nil, errors.New("logind wedged"), nil)
+	if _, err := (&Heartbeat{}).sessionLockTargets("linux"); err == nil || !strings.Contains(err.Error(), "logind wedged") {
+		t.Fatalf("list failure: err = %v", err)
+	}
+	stubLinuxSessions(t, []linuxsession.GraphicalSession{{ID: "3", Username: "ana"}}, nil, func(string) error { return nil })
+	targets, err := (&Heartbeat{}).sessionLockTargets("linux")
+	if err != nil || len(targets) != 1 || targets[0].label != "session 3 (ana)" {
+		t.Fatalf("targets = %+v, err = %v", targets, err)
+	}
+}
+
+func TestSessionLockTargets_MacOSAndUnknownAreNotSupported(t *testing.T) {
+	if _, err := (&Heartbeat{}).sessionLockTargets("darwin"); !errors.Is(err, errLockMacOS) {
+		t.Fatalf("darwin: err = %v", err)
+	}
+	if _, err := (&Heartbeat{}).sessionLockTargets("plan9"); err == nil || !strings.Contains(err.Error(), "not supported") {
+		t.Fatalf("plan9: err = %v", err)
 	}
 }

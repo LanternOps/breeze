@@ -1,128 +1,99 @@
 package heartbeat
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
+	"github.com/breeze-rmm/agent/internal/patching/linuxsession"
+	"github.com/breeze-rmm/agent/internal/procspawn"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
 	"github.com/breeze-rmm/agent/internal/sessionbroker"
 )
 
-// sessionLockTimeout bounds one lock call in one session. Locking returns at
-// once on every platform; the bound only stops a wedged helper from holding
-// the command.
-const sessionLockTimeout = 30 * time.Second
+// helperLockTimeout bounds the lock call in one Windows session's helper.
+// LockWorkStation returns at once; the bound only stops a wedged helper from
+// holding the command (sendUserExec adds its own IPC grace on top).
+const helperLockTimeout = 10 * time.Second
 
-// errLockNoSession is the result when no signed-in session has a connected
-// user helper: there is nobody to lock, and the service itself cannot lock a
-// user's desktop.
-var errLockNoSession = errors.New("lock: no signed-in user session with a connected Breeze user helper, so there is nothing to lock")
+// loginctlLockTimeout bounds one `loginctl lock-session` call. logind answers
+// at once or has wedged.
+const loginctlLockTimeout = 5 * time.Second
 
-// errLockMacOS is the result on macOS. The agent's minimum macOS has no
-// CGSession binary (it was in the User.menu bundle macOS 11 removed), and
+// errLockMacOS is the result on macOS. The agent's minimum macOS (12) has no
+// CGSession binary (it lived in the User.menu bundle macOS 11 removed), and
 // Apple offers no public API a daemon or user agent can call to lock the
 // screen. The agent refuses rather than reporting a lock it cannot make.
 var errLockMacOS = errors.New("lock: not supported on macOS: macOS offers no supported way for the agent to lock a signed-in user's screen")
 
-// sessionLockTarget is one connected user helper, in one signed-in session,
-// that can run the lock as that session's user.
+// listLinuxSessions and lockLinuxSession are the Linux session calls,
+// replaced in tests.
+var (
+	listLinuxSessions = linuxsession.List
+	lockLinuxSession  = runLoginctlLockSession
+)
+
+// sessionLockTarget is one signed-in session the agent can ask to lock.
 type sessionLockTarget struct {
-	label  string // names the session in the result: "session 2", "uid 1000"
-	sender commandSender
+	label string       // names the session in the result: "session 2 (ana)"
+	lock  func() error // requests the lock; nil error = the request was made
 }
 
-// sessionLockCommand is one program the helper runs as the user to lock its
-// own session. Every argument is fixed here: nothing comes from the server.
-type sessionLockCommand struct {
-	name string
-	args []string
-}
-
-// handleLock locks every signed-in user session that has a connected user
-// helper (#14375). The service runs outside the user's session (session 0 on
-// Windows, root with no logind session on Linux), so the lock is run by each
-// session's own helper through its existing run_as_user "exec" command.
+// handleLock asks every signed-in user session to lock (#14375).
+//
+// The service cannot lock a desktop itself: on Windows it runs in session 0,
+// and LockWorkStation acts only on the caller's own interactive desktop; on
+// Linux root belongs to no login session. So the lock is requested through the
+// mechanism the agent already uses to act in a user's session:
+//   - Windows: each session's user helper runs LockWorkStation as that user,
+//     through its existing run_as_user "exec" command.
+//   - Linux: the daemon enumerates graphical sessions (linuxsession, as the
+//     reboot warning ladder does) and asks logind to lock each one by ID.
+//   - macOS: refused, see errLockMacOS.
+//
+// Success means a lock was requested in at least one session; the command
+// fails when there was nobody to lock or every request failed.
 func handleLock(h *Heartbeat, _ Command) tools.CommandResult {
-	return lockUserSessionsHere(h.sessionLockTargets())
+	start := time.Now()
+	targets, err := h.sessionLockTargets(runtime.GOOS)
+	if err != nil {
+		return tools.NewErrorResult(err, time.Since(start).Milliseconds())
+	}
+	return lockUserSessions(targets)
 }
 
-// lockUserSessionsHere is lockUserSessions for the platform the agent runs on.
-func lockUserSessionsHere(targets []sessionLockTarget) tools.CommandResult {
-	return lockUserSessions(runtime.GOOS, targets)
-}
-
-// sessionLockTargets returns one target per signed-in session with a
-// connected user-role helper holding run_as_user, in a stable order.
-func (h *Heartbeat) sessionLockTargets() []sessionLockTarget {
-	if h == nil || h.sessionBroker == nil {
-		return nil
-	}
-	return lockTargetsFrom(runtime.GOOS, h.sessionBroker.SessionsWithScope("run_as_user"))
-}
-
-func lockTargetsFrom(goos string, sessions []*sessionbroker.Session) []sessionLockTarget {
-	byLabel := make(map[string]*sessionbroker.Session)
-	for _, s := range sessions {
-		if s == nil || s.HelperRole != ipc.HelperRoleUser || !s.HasScope("run_as_user") {
-			continue
-		}
-		label := lockSessionLabel(goos, s)
-		// Two helpers in one session (a restart race) lock it once.
-		if prev, ok := byLabel[label]; !ok || s.PID > prev.PID {
-			byLabel[label] = s
-		}
-	}
-	labels := make([]string, 0, len(byLabel))
-	for label := range byLabel {
-		labels = append(labels, label)
-	}
-	sort.Strings(labels)
-	targets := make([]sessionLockTarget, 0, len(labels))
-	for _, label := range labels {
-		targets = append(targets, sessionLockTarget{label: label, sender: byLabel[label]})
-	}
-	return targets
-}
-
-func lockSessionLabel(goos string, s *sessionbroker.Session) string {
-	if goos == "windows" && s.WinSessionID != "" {
-		return "session " + s.WinSessionID
-	}
-	if s.Username != "" {
-		return "user " + s.Username
-	}
-	return "uid " + s.IdentityKey
-}
-
-// sessionLockCommands returns what a helper runs, in order until one works,
-// to lock its own session on goos.
-func sessionLockCommands(goos string) ([]sessionLockCommand, error) {
+// sessionLockTargets returns the sessions to lock on goos, or why lock cannot
+// run there.
+func (h *Heartbeat) sessionLockTargets(goos string) ([]sessionLockTarget, error) {
 	switch goos {
 	case "windows":
-		// LockWorkStation acts on the caller's own interactive desktop, which
-		// is why it runs in the user's helper and not in the service.
-		root := os.Getenv("SystemRoot")
-		if root == "" {
-			root = `C:\Windows`
+		var sessions []*sessionbroker.Session
+		if h != nil && h.sessionBroker != nil {
+			sessions = h.sessionBroker.SessionsWithScope("run_as_user")
 		}
-		return []sessionLockCommand{{
-			name: strings.TrimRight(root, `\/`) + `\System32\rundll32.exe`,
-			args: []string{"user32.dll,LockWorkStation"},
-		}}, nil
+		targets := windowsLockTargets(sessions)
+		if len(targets) == 0 {
+			return nil, errors.New("lock: no signed-in user session to lock: no Breeze user helper is connected in any session")
+		}
+		return targets, nil
 	case "linux":
-		// Run as the session's user, loginctl lock-session with no ID locks
-		// the caller's session; dm-tool covers LightDM without logind.
-		return []sessionLockCommand{
-			{name: "loginctl", args: []string{"lock-session"}},
-			{name: "dm-tool", args: []string{"lock"}},
-		}, nil
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		sessions, err := listLinuxSessions(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("lock: could not list signed-in sessions: %w", err)
+		}
+		targets := linuxLockTargets(sessions, lockLinuxSession)
+		if len(targets) == 0 {
+			return nil, errors.New("lock: no signed-in graphical session to lock")
+		}
+		return targets, nil
 	case "darwin":
 		return nil, errLockMacOS
 	default:
@@ -130,68 +101,156 @@ func sessionLockCommands(goos string) ([]sessionLockCommand, error) {
 	}
 }
 
-// lockUserSessions asks each target's helper to lock its session. It succeeds
-// only when a lock was requested in at least one session; sessions that could
-// not be locked are listed in the result.
-func lockUserSessions(goos string, targets []sessionLockTarget) tools.CommandResult {
-	start := time.Now()
-	commands, err := sessionLockCommands(goos)
-	if err != nil {
-		return tools.NewErrorResult(err, time.Since(start).Milliseconds())
+// windowsLockTargets returns one target per (session, user) with a connected
+// user-role helper holding run_as_user, in a stable order. Keying on the user
+// as well as the session means a helper that misreports its session can only
+// add a target, never displace the real session's helper.
+func windowsLockTargets(sessions []*sessionbroker.Session) []sessionLockTarget {
+	type pick struct {
+		label   string
+		session *sessionbroker.Session
 	}
+	byKey := make(map[string]pick)
+	for _, s := range sessions {
+		if s == nil || s.HelperRole != ipc.HelperRoleUser || !s.HasScope("run_as_user") {
+			continue
+		}
+		key := s.WinSessionID + "\x00" + s.IdentityKey
+		// Two helpers for one user in one session (a restart race): lock once.
+		if prev, ok := byKey[key]; ok && prev.session.PID >= s.PID {
+			continue
+		}
+		who := s.Username
+		if who == "" {
+			who = s.IdentityKey
+		}
+		byKey[key] = pick{label: fmt.Sprintf("session %s (%s)", s.WinSessionID, who), session: s}
+	}
+	keys := make([]string, 0, len(byKey))
+	for key := range byKey {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	targets := make([]sessionLockTarget, 0, len(keys))
+	for _, key := range keys {
+		p := byKey[key]
+		targets = append(targets, helperLockTarget(p.label, p.session))
+	}
+	return targets
+}
+
+// windowsLockCommand is what a Windows helper runs, as the session's user, to
+// lock its own session. Every argument is fixed: nothing comes from the server.
+func windowsLockCommand() (string, []string) {
+	root := os.Getenv("SystemRoot")
+	if root == "" {
+		root = `C:\Windows`
+	}
+	return strings.TrimRight(root, `\/`) + `\System32\rundll32.exe`, []string{"user32.dll,LockWorkStation"}
+}
+
+// helperLockTarget locks a session by having its user helper run
+// LockWorkStation. rundll32 exits 0 once the call was made: LockWorkStation is
+// asynchronous, and its own result is not passed back.
+func helperLockTarget(label string, sender commandSender) sessionLockTarget {
+	return sessionLockTarget{label: label, lock: func() error {
+		name, args := windowsLockCommand()
+		_, stderr, exitCode, err := sendUserExec(sender, name, args, helperLockTimeout)
+		if err != nil {
+			return err
+		}
+		if exitCode != 0 {
+			if msg := strings.TrimSpace(stderr); msg != "" {
+				return fmt.Errorf("rundll32 exit %d: %s", exitCode, msg)
+			}
+			return fmt.Errorf("rundll32 exit %d", exitCode)
+		}
+		return nil
+	}}
+}
+
+// linuxLockTargets returns one target per graphical session, each locked by
+// logind session ID. The ID is logind's own, from linuxsession.List.
+func linuxLockTargets(sessions []linuxsession.GraphicalSession, lockSession func(id string) error) []sessionLockTarget {
+	targets := make([]sessionLockTarget, 0, len(sessions))
+	for _, s := range sessions {
+		if s.ID == "" {
+			continue
+		}
+		id := s.ID
+		who := s.Username
+		if who == "" {
+			who = "uid " + s.UID
+		}
+		targets = append(targets, sessionLockTarget{
+			label: fmt.Sprintf("session %s (%s)", id, who),
+			lock:  func() error { return lockSession(id) },
+		})
+	}
+	sort.Slice(targets, func(i, j int) bool { return targets[i].label < targets[j].label })
+	return targets
+}
+
+// runLoginctlLockSession asks logind, as root, to lock one session. logind
+// then signals the session's screen locker; loginctl exits 0 once the request
+// was accepted.
+func runLoginctlLockSession(id string) error {
+	loginctl, err := linuxsession.ResolveSystemBinary("loginctl")
+	if err != nil {
+		return fmt.Errorf("loginctl not found: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), loginctlLockTimeout)
+	defer cancel()
+	cmd := procspawn.CommandContext(ctx, loginctl, "lock-session", id)
+	// A fixed environment: loginctl reads $XDG_SESSION_ID, and the daemon's
+	// copy is not the session being locked.
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "LC_ALL=C"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		if msg := strings.TrimSpace(string(out)); msg != "" {
+			return fmt.Errorf("loginctl lock-session %s: %v: %s", id, err, msg)
+		}
+		return fmt.Errorf("loginctl lock-session %s: %w", id, err)
+	}
+	return nil
+}
+
+// lockUserSessions requests a lock in each target session. It succeeds only
+// when the request was made in at least one session; sessions where it could
+// not be made are listed in the result with the reason.
+func lockUserSessions(targets []sessionLockTarget) tools.CommandResult {
+	start := time.Now()
 	if len(targets) == 0 {
-		return tools.NewErrorResult(errLockNoSession, time.Since(start).Milliseconds())
+		return tools.NewErrorResult(errors.New("lock: no signed-in user session to lock"), time.Since(start).Milliseconds())
 	}
 
-	locked := make([]string, 0, len(targets))
+	requested := make([]string, 0, len(targets))
 	var failed []map[string]string
 	for _, target := range targets {
-		if err := lockOneSession(target.sender, commands); err != nil {
+		if err := target.lock(); err != nil {
 			failed = append(failed, map[string]string{"session": target.label, "error": err.Error()})
 			continue
 		}
-		locked = append(locked, target.label)
+		requested = append(requested, target.label)
 	}
 
-	if len(locked) == 0 {
+	if len(requested) == 0 {
 		reasons := make([]string, 0, len(failed))
 		for _, f := range failed {
 			reasons = append(reasons, f["session"]+": "+f["error"])
 		}
 		return tools.NewErrorResult(
-			fmt.Errorf("lock: no session was locked (%s)", strings.Join(reasons, "; ")),
+			fmt.Errorf("lock: the lock could not be requested in any session (%s)", strings.Join(reasons, "; ")),
 			time.Since(start).Milliseconds(),
 		)
 	}
 
 	result := map[string]any{
-		"command":        tools.CmdLock,
-		"lockedSessions": locked,
+		"command": tools.CmdLock,
+		// Requested, not observed: the OS locks asynchronously after the call.
+		"lockRequestedSessions": requested,
 	}
 	if len(failed) > 0 {
 		result["failedSessions"] = failed
 	}
 	return tools.NewSuccessResult(result, time.Since(start).Milliseconds())
-}
-
-// lockOneSession runs the lock commands in one helper until one exits 0.
-func lockOneSession(sender commandSender, commands []sessionLockCommand) error {
-	attempts := make([]string, 0, len(commands))
-	for _, c := range commands {
-		_, stderr, exitCode, err := sendUserExec(sender, c.name, c.args, sessionLockTimeout)
-		if err == nil && exitCode == 0 {
-			return nil
-		}
-		reason := ""
-		switch {
-		case err != nil:
-			reason = err.Error()
-		case strings.TrimSpace(stderr) != "":
-			reason = fmt.Sprintf("exit %d: %s", exitCode, strings.TrimSpace(stderr))
-		default:
-			reason = fmt.Sprintf("exit %d", exitCode)
-		}
-		attempts = append(attempts, filepath.Base(c.name)+" "+reason)
-	}
-	return errors.New(strings.Join(attempts, "; "))
 }
