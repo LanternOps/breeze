@@ -100,7 +100,7 @@ export const deviceListQuerySchema = z
     includeDecommissioned: z.boolean().optional(),
     includeTotal: z.boolean().optional(),
     fields: z
-      .array(z.enum(['disks', 'warranty']))
+      .array(z.enum(['disks', 'warranty', 'customFields']))
       .refine((a) => new Set(a).size === a.length, { message: 'fields must be unique' })
       .optional(),
   })

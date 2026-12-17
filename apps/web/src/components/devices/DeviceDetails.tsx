@@ -382,8 +382,8 @@ export default function DeviceDetails({
   const deviceName = device.displayName || device.hostname;
   const showHostname = Boolean(device.hostname) && device.hostname !== deviceName;
   const statsCurrent = metricsAreCurrent(device.status, metricsSampledAt);
-  const formatStat = (value: number) =>
-    statsCurrent && Number.isFinite(value)
+  const formatStat = (value: number | null) =>
+    statsCurrent && value !== null && Number.isFinite(value)
       ? formatPercent(value / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
       : "—";
   // "Offline · last seen 25 minutes ago": state first when the machine is gone.

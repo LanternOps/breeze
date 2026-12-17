@@ -293,8 +293,9 @@ export default function DeviceCard({
 
   const online = device.status === "online";
   // Round once: the row may carry a raw float; text and thresholds use the same value.
-  const cpuPercent = toPercent(device.cpuPercent);
-  const ramPercent = toPercent(device.ramPercent);
+  // No sample stays null: a dash, never 0% (#14306).
+  const cpuPercent = device.cpuPercent === null ? null : toPercent(device.cpuPercent);
+  const ramPercent = device.ramPercent === null ? null : toPercent(device.ramPercent);
   const startChat = useStartChat();
 
   return (
@@ -486,13 +487,15 @@ export default function DeviceCard({
                   data-testid={`device-card-${key}-${device.id}`}
                   className={online ? "font-medium" : "font-medium text-muted-foreground"}
                 >
-                  {online ? `${percent}%` : t("deviceList.text")}
+                  {online && percent !== null ? `${percent}%` : t("deviceList.text")}
                 </span>
               </div>
               {historyState === "ready" && (
                 <div
                   className={
-                    percent > 80
+                    percent === null
+                      ? "text-muted-foreground"
+                      : percent > 80
                       ? "text-destructive"
                       : percent > 60
                         ? "text-warning"

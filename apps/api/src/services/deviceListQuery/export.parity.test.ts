@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEVICE_LIST_COLUMN_IDS, type DeviceListColumnId, type DeviceSummary } from '@breeze/shared';
-import { DEVICE_STATUS_EXPORT_LABELS, devicesToCsv, exportableColumns, UNKNOWN_ORG_LABEL, UNKNOWN_SITE_LABEL } from './export';
+import { DEVICE_STATUS_EXPORT_LABELS, deviceListExportBodySchema, devicesToCsv, exportableColumns, UNKNOWN_ORG_LABEL, UNKNOWN_SITE_LABEL } from './export';
 
 const base: Omit<DeviceSummary, 'rowId' | 'id' | 'class' | 'hostname' | 'status'> = {
   orgId: '00000000-0000-4000-8000-0000000000a1', orgName: 'Org A',
@@ -93,7 +93,7 @@ const EXPECTED = [
     '', '', '', '', '', '', '', '', '',
     '', '', '', '', 'OpenVPN', '', '', '', '', '', '', ''],
   ['srv-03', 'Agent', '', 'Org A', 'HQ', 'Linux', 'Ubuntu 22.04.4 LTS', '', '', 'Server', 'Yes',
-    'Online', '', '0', '100', '', '', '', '', '', '',
+    'Online', '', '', '100', '', '', '', '', '', '',
     '', '', '', '', '', '', '', '', '',
     '', '', '0', '', '', '', '', '', '2026-12-31T00:00:00.000Z', '', '', ''],
   ['printer-3f', 'Network', 'Printer', 'Org A', 'HQ', '', '', '', '', '', '',
@@ -105,6 +105,99 @@ const EXPECTED = [
     '', '', '', '', '', '', '', '', '',
     '2026-10-10T10:10:10.000Z', '', '', '', '', 'M-77', '', '', '', 'T-9', 'Closet', ''],
 ].map((cells) => cells.map((cell) => `"${cell}"`).join(',')).join('\n');
+
+const Q = { scope: {}, class: 'agent', page: 1, pageSize: 50 };
+
+describe('custom-field columns and unknown metrics (#14305, #14306)', () => {
+  it('writes a requested custom-field column after the catalog columns, blank when the device has no value', () => {
+    const [frontDesk, mac] = FLEET;
+    const csv = devicesToCsv(exportableColumns(['status', 'custom.qa_tag', 'custom.seats']), [
+      { ...frontDesk!, customFields: { qa_tag: 'TAG-001', seats: 4, retired: false } },
+      { ...mac!, customFields: {} },
+      row(7, 'agent', { hostname: 'no-key', status: 'online' }),
+    ]);
+    expect(csv).toBe([
+      '"Device","Status","qa_tag","seats"',
+      '"Front Desk","Online","TAG-001","4"',
+      '"mac-02","Offline","",""',
+      '"no-key","Online","",""',
+    ].join('\n'));
+  });
+
+  describe("a custom column's name and choice labels", () => {
+    const [orgA, orgB, orgC] = ['a1', 'a2', 'a3'].map((end) => `00000000-0000-4000-8000-0000000000${end}`) as [string, string, string];
+    const [p1, p2] = ['b1', 'b2'].map((end) => `00000000-0000-4000-8000-0000000000${end}`) as [string, string];
+    const tier = (owner: { orgId: string } | { partnerId: string }, name: string, label: string) => ({
+      fieldKey: 'tier', name, type: 'dropdown', orgId: null, partnerId: null, options: { choices: [{ label, value: 'g1' }] }, ...owner,
+    });
+    const device = (n: number, orgId: string) => row(n, 'agent', { hostname: `d${n}`, status: 'online', orgId, customFields: { tier: 'g1' } });
+    const partnerByOrg = new Map([[orgA, p1], [orgB, p1], [orgC, p2]]);
+    const lines = (rows: DeviceSummary[], definitions: ReturnType<typeof tier>[]) =>
+      devicesToCsv(exportableColumns(['custom.tier']), rows, { definitions, partnerByOrg }).split('\n');
+
+    it("come from the row's partner's definition, never another partner's", () => {
+      // The other partner's definition sorts first.
+      const definitions = [tier({ partnerId: p2 }, 'Account Level', 'Gold'), tier({ partnerId: p1 }, 'Support Tier', 'Bronze')];
+      expect(lines([device(1, orgA), device(2, orgB)], definitions)).toEqual(['"Device","Support Tier"', '"d1","Bronze"', '"d2","Bronze"']);
+      expect(lines([device(3, orgC)], definitions)).toEqual(['"Device","Account Level"', '"d3","Gold"']);
+    });
+
+    it('head the column with the key when the rows\' definitions disagree on the name, and with the name when they agree', () => {
+      const rows = [device(1, orgA), device(3, orgC)];
+      expect(lines(rows, [tier({ partnerId: p2 }, 'Account Level', 'Gold'), tier({ partnerId: p1 }, 'Support Tier', 'Bronze')]))
+        .toEqual(['"Device","tier"', '"d1","Bronze"', '"d3","Gold"']);
+      expect(lines(rows, [tier({ partnerId: p2 }, 'Tier', 'Gold'), tier({ partnerId: p1 }, 'Tier', 'Bronze')]))
+        .toEqual(['"Device","Tier"', '"d1","Bronze"', '"d3","Gold"']);
+    });
+
+    it("come from the organization's own definition where it has one", () => {
+      expect(lines([device(1, orgA), device(2, orgB)], [tier({ orgId: orgA }, 'Tier', 'Silver'), tier({ orgId: orgB }, 'Tier', 'Bronze')]))
+        .toEqual(['"Device","Tier"', '"d1","Silver"', '"d2","Bronze"']);
+    });
+
+    it('fall back to the stored value where no definition applies to the row', () => {
+      expect(lines([device(1, orgA)], [tier({ partnerId: p2 }, 'Account Level', 'Gold')])[1]).toBe('"d1","g1"');
+    });
+
+    it('head a column with no applicable definition by the name every readable definition agrees on, else the key', () => {
+      expect(lines([], [tier({ partnerId: p1 }, 'Support Tier', 'Bronze')])).toEqual(['"Device","Support Tier"']);
+      expect(lines([], [tier({ partnerId: p1 }, 'Support Tier', 'Bronze'), tier({ partnerId: p2 }, 'Account Level', 'Gold')])).toEqual(['"Device","tier"']);
+    });
+  });
+
+  it('writes custom-field columns before the page columns read from projections, each under its own header (#14311)', () => {
+    const csv = devicesToCsv(
+      exportableColumns(['custom.qa_tag', 'cpu']),
+      [row(6, 'agent', { hostname: 'both', status: 'online', cpuPercent: null, customFields: { qa_tag: 'TAG-001' }, projections: { software: { version: '10.0' } } })],
+      {},
+      [{ header: 'Version', projection: 'software', field: 'version' }],
+    );
+    expect(csv).toBe('"Device","qa_tag","CPU %","Version"\n"both","TAG-001","","10.0"');
+  });
+
+  it('writes a boolean custom field as Yes/No', () => {
+    const csv = devicesToCsv(exportableColumns(['custom.retired']), [row(8, 'agent', { hostname: 'b', status: 'online', customFields: { retired: false } })]);
+    expect(csv).toBe('"Device","retired"\n"b","No"');
+  });
+
+  it('writes an online agent with no CPU or RAM sample as empty cells, not 0', () => {
+    const csv = devicesToCsv(exportableColumns(['cpu', 'ram']), [row(9, 'agent', { hostname: 'n', status: 'online', cpuPercent: null, ramPercent: null })]);
+    expect(csv).toBe('"Device","CPU %","RAM %"\n"n","",""');
+  });
+
+  it('keeps a real 0 sample as 0', () => {
+    const csv = devicesToCsv(exportableColumns(['cpu']), [row(10, 'agent', { hostname: 'z', status: 'online', cpuPercent: 0 })]);
+    expect(csv).toBe('"Device","CPU %"\n"z","0"');
+  });
+
+  it('refuses a malformed custom column id', () => {
+    expect(deviceListExportBodySchema.safeParse({ query: Q, columns: ['custom.Bad Key'] }).success).toBe(false);
+    expect(deviceListExportBodySchema.safeParse({ query: Q, columns: ['custom.qa_tag'] }).success).toBe(true);
+    // A field key is at most 100 characters.
+    expect(deviceListExportBodySchema.safeParse({ query: Q, columns: [`custom.${'a'.repeat(100)}`] }).success).toBe(true);
+    expect(deviceListExportBodySchema.safeParse({ query: Q, columns: [`custom.${'a'.repeat(101)}`] }).success).toBe(false);
+  });
+});
 
 describe("device list CSV matches today's Devices export", () => {
   it('writes the same file for the fixture fleet', () => {
