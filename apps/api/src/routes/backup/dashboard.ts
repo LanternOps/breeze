@@ -777,6 +777,7 @@ async function loadActiveBackupJobs(jobs: BackupJobRow[]): Promise<ActiveBackupJ
   return active.map((j) => ({
     id: j.id,
     status: j.status as ActiveBackupJob['status'],
+    seedSeriesId: j.seedSeriesId ?? null,
     backupMode: j.backupMode ?? null,
     backupType: j.backupType ?? null,
     createdAt: j.createdAt.toISOString(),
