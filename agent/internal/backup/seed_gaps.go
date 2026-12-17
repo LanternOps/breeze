@@ -2,11 +2,14 @@ package backup
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
 
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
 )
 
@@ -15,7 +18,18 @@ func (r *streamRun) reconcileRoots(ctx context.Context, paths []string) (map[int
 	if r.seed.crashes == nil {
 		return nil, nil
 	}
-	checks, err := seedinventory.RootIdentities(r.seed.crashes.dir, paths)
+	stat := r.mountStat
+	if stat == nil {
+		stat = os.Lstat
+	}
+	checks, err := seedinventory.RootIdentities(ctx, r.seed.crashes.dir, paths, stat, func(path string, cause error) error {
+		live := livePathForVSS(path, r.shadows)
+		r.recordScan(fmt.Errorf("unverified seed mount %s: %w", live, cause))
+		return r.seed.unknownPath(live)
+	})
+	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+		return nil, errBackupStopped
+	}
 	if err != nil || len(checks) == len(paths) || r.base == nil {
 		return checks, err
 	}
@@ -137,4 +151,44 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ju
 		}
 		return nil
 	})
+}
+
+// Only a helper without inventory needs this heuristic. With recorded
+// volumes, an ordinary emptied folder is a real deletion. Sort empty
+// prefixes with base keys so memory stays bounded even for wide trees.
+func (r *streamRun) checkEmptyDirs(ctx context.Context, rows *extsort.Sorter) error {
+	if err := r.visitBaseRoots(ctx, func(_ int, _ string, f SnapshotFile) error {
+		key := journalEntryKey(f)
+		if r.seed.excluded(key, f.SeedRoot) {
+			return nil
+		}
+		return rows.Add(spoolKey(foldPath(key)))
+	}); err != nil {
+		return err
+	}
+	var prefix, path string
+	return rows.Drain(func(row []byte) error {
+		if ctx.Err() != nil {
+			return errBackupStopped
+		}
+		key := walkKey(row)
+		if key == nil {
+			return errInvalidWalkRecord
+		}
+		if len(row) > 4+len(key) {
+			prefix, path = string(key), string(row[4+len(key):])
+			return nil
+		}
+		if path != "" && strings.HasPrefix(string(key), prefix) {
+			r.recordScan(fmt.Errorf("empty listing for previously populated directory %s", path))
+			name := path
+			path = ""
+			return r.seed.unknownPath(name)
+		}
+		return nil
+	})
+}
+
+func emptyDirRow(path string) []byte {
+	return append(spoolKey(foldPath(path+string(os.PathSeparator))), path...)
 }

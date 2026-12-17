@@ -936,6 +936,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		var releaseDispatch func()
 		dispatch, releaseDispatch = startSeedDispatch(runCtx, seed, m.config.Provider)
 		defer releaseDispatch()
+		if stream != nil && stream.seedNow != nil {
+			dispatch.now = stream.seedNow
+		}
 		scanCtx = dispatch.work
 		reporting.start(dispatch, unwrapProvider(m.config.Provider))
 		defer func() {
@@ -2481,6 +2484,7 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 	skipped := unknown
 	var rec *streamRun
 	var checks map[int]seedinventory.RootIdentity
+	var emptyDirs *extsort.Sorter
 	empty := map[int]bool{}
 	add := sink.add
 	report := func(err error) { errs = append(errs, err) }
@@ -2489,6 +2493,11 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 		report = r.recordScan
 		if r.seed != nil && r.seed.reconcile != nil {
 			rec = r
+			defer func() {
+				if emptyDirs != nil {
+					_ = emptyDirs.Close()
+				}
+			}()
 			var err error
 			checks, err = r.reconcileRoots(ctx, paths)
 			if err != nil {
@@ -2520,6 +2529,7 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 		cleanRoot := cleanBackupRoot(root)
 		var info os.FileInfo
 		var err error
+		volumeGap, directoryLink := false, false
 		if rec == nil {
 			info, err = os.Stat(cleanRoot)
 		} else {
@@ -2528,7 +2538,21 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 				err = prior.Check(cleanRoot, info)
 			}
 			if err == nil && info.Mode()&os.ModeSymlink != 0 {
-				err = errors.New("seed root is a link")
+				// Selected file links use target data on the initial and ordinary walks.
+				if !checks[idx].File {
+					err = errors.New("unexpected root link")
+				} else {
+					info, err = os.Stat(cleanRoot)
+					// walkTree uses Lstat and captures a directory link itself.
+					directoryLink = err == nil && info.IsDir()
+				}
+			}
+			if errors.Is(err, seedinventory.ErrVolumeChanged) {
+				report(fmt.Errorf("unverified root %s: %w", cleanRoot, err))
+				if err = unknown(cleanRoot); err != nil {
+					return skips, err
+				}
+				volumeGap = true
 			}
 		}
 		if err != nil {
@@ -2622,14 +2646,18 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 				}
 				continue
 			}
-			empty[idx] = true
+			if !volumeGap && !directoryLink {
+				empty[idx] = true
+			}
 		}
 		err = walkTree(cleanRoot, sink.options, func(path string, entry fs.DirEntry, walkErr error) error {
 			if err := ctx.Err(); err != nil {
 				return errBackupStopped
 			}
-			if rec != nil && walkErr == nil && path == cleanRoot && !entry.IsDir() {
-				walkErr = errors.New("root changed kind during walk")
+			if rec != nil && walkErr == nil && path == cleanRoot {
+				if directoryLink && entry.Type()&os.ModeSymlink == 0 || !directoryLink && !entry.IsDir() {
+					walkErr = errors.New("root changed kind during walk")
+				}
 			}
 			if walkErr != nil {
 				delete(empty, idx)
@@ -2701,6 +2729,11 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 				dirs = append(dirs, walkedDir{path: path, rel: slashRel})
 				return nil
 			}
+			// A file or link at a former mount point would block restore
+			// of every carried child. Treat it like a root that changed kind.
+			if rec != nil && checks[idx].Mount(relPath) {
+				return nil
+			}
 			if excl.matches(slashRel) || isWithinAnyDir(path, journalDirs) {
 				return nil
 			}
@@ -2764,6 +2797,14 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 				}
 				return unknown(path)
 			}
+			if rec != nil && rec.base != nil && !checks[idx].Recorded && !d.forced && d.childCount == 0 {
+				if emptyDirs == nil {
+					emptyDirs = rec.seed.spool.New(rec.seed.sortBudget, walkLess)
+				}
+				if err := emptyDirs.Add(emptyDirRow(livePathForVSS(path, rec.shadows))); err != nil {
+					return err
+				}
+			}
 			owner := fileOwner(info)
 			// A forced (pattern-excluded — never the journal dir, see the
 			// walker above) entry always gets recorded — dirNeedsEntry's
@@ -2800,6 +2841,11 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 			}
 			// Filesystem errors are handled by the callback. A spool failure
 			// cannot be downgraded to a partial scan.
+			return skips, err
+		}
+	}
+	if emptyDirs != nil {
+		if err := rec.checkEmptyDirs(ctx, emptyDirs); err != nil {
 			return skips, err
 		}
 	}

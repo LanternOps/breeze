@@ -33,6 +33,9 @@ func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time)
 	if (s.CoverageKind != checkpointKind && (s.CoverageKind != selectionComplete || c.reconcile == nil)) || s.Coverage != &c.coverage {
 		return errors.New("unmarked seed checkpoint")
 	}
+	if ended.Before(c.coverage.CaptureStartedAt) {
+		ended = c.coverage.CaptureStartedAt
+	}
 	_, tail, err := manifestEnvelope(*s)
 	if err != nil {
 		return err
@@ -56,7 +59,7 @@ func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time)
 		if err := json.Unmarshal(data, &prior); err != nil {
 			return err
 		}
-		if prior.Inputs == inputs {
+		if prior.Inputs == inputs && !prior.Ended.Before(c.coverage.CaptureStartedAt) {
 			c.coverage.CaptureEndedAt = prior.Ended
 			return nil
 		}

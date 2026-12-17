@@ -17,10 +17,12 @@ import (
 const backupSeedProtocolVersion = 0
 
 func (p backupRunPayload) seedConfig(version int) (*backup.SeedConfig, error) {
-	if version != 1 || p.SystemImage {
+	hasSeed := len(p.Seed) != 0 && string(p.Seed) != "null"
+	// Even after a helper downgrade, an ordinary file job withdraws the
+	// retained inventory. Ignore explicit seed blocks on unsupported helpers.
+	if p.SystemImage || (hasSeed && version != 1) {
 		return nil, nil
 	}
-	hasSeed := len(p.Seed) != 0 && string(p.Seed) != "null"
 	var configID string
 	if json.Unmarshal(p.ConfigID, &configID) != nil || strings.TrimSpace(configID) == "" {
 		if !hasSeed {

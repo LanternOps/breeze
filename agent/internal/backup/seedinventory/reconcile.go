@@ -1,8 +1,10 @@
 package seedinventory
 
 import (
+	"context"
 	"errors"
 	"os"
+	"path/filepath"
 
 	"github.com/breeze-rmm/agent/internal/securefs"
 )
@@ -11,12 +13,17 @@ import (
 type RootIdentity struct {
 	File     bool
 	volume   uint64
-	recorded bool
+	Recorded bool
+	linkKind byte
+	mounts   map[string]uint64
 }
 
-// RootIdentities reads only the contiguous root prefix of the pinned queue.
-// A new helper may have no inventory. Missing records provide no identity.
-func RootIdentities(dir *os.Root, roots []string) (checks map[int]RootIdentity, err error) {
+// Parents precede children in the queue. Only boundaries need storage:
+// the nearest recorded mount (otherwise the root) gives the parent volume.
+// On overflow protect the whole affected root, including subsequent rows.
+func RootIdentities(ctx context.Context, dir *os.Root, roots []string, stat func(string) (os.FileInfo, error), gap func(string, error) error) (checks map[int]RootIdentity, err error) {
+	overflow := make(map[int]bool)
+	remaining := 4 << 20
 	checks = make(map[int]RootIdentity)
 	f, err := securefs.OpenRegularInRoot(dir, "directories", false)
 	if errors.Is(err, os.ErrNotExist) {
@@ -38,14 +45,60 @@ func RootIdentities(dir *os.Root, roots []string) (checks map[int]RootIdentity, 
 		if err != nil {
 			return nil, err
 		}
-		if q.rel != "" {
-			break
-		}
-		checks[q.root] = RootIdentity{File: q.fileRoot, volume: q.id.volume, recorded: true}
 		pos = next
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		prior := RootIdentity{File: q.fileRoot, volume: q.id.volume, Recorded: true, linkKind: q.id.file[0]}
+		if q.rel == "" {
+			checks[q.root] = prior
+			continue
+		}
+		if overflow[q.root] {
+			continue
+		}
+		parent, ok := checks[q.root]
+		if !ok {
+			return nil, errTorn
+		}
+		volume := parent.volume
+		for rel := filepath.Dir(q.rel); rel != "."; rel = filepath.Dir(rel) {
+			if v, ok := parent.mounts[rel]; ok {
+				volume = v
+				break
+			}
+		}
+		if q.id.volume == volume {
+			continue
+		}
+		remaining -= len(q.rel) + 128
+		if remaining < 0 {
+			overflow[q.root] = true
+			if err := gap(roots[q.root], errors.New("seed mount limit exceeded")); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if parent.mounts == nil {
+			parent.mounts = make(map[string]uint64)
+			checks[q.root] = parent
+		}
+		parent.mounts[q.rel] = q.id.volume
+		path := filepath.Join(roots[q.root], q.rel)
+		info, e := stat(path)
+		if e == nil {
+			e = prior.Check(path, info)
+		}
+		if e != nil {
+			if err := gap(path, e); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return checks, nil
 }
+
+var ErrVolumeChanged = errors.New("seed directory changed volume")
 
 // Check compares only volume for directories. Recreating a directory on
 // the same volume need not preserve its file ID.
@@ -53,7 +106,10 @@ func (q RootIdentity) Check(path string, info os.FileInfo) error {
 	if info.IsDir() == q.File {
 		return errors.New("seed root changed kind")
 	}
-	if q.File || !q.recorded {
+	if q.File && q.linkKind != 0 && (info.Mode()&os.ModeSymlink != 0) != (q.linkKind == rootLink) {
+		return errors.New("seed root changed link kind")
+	}
+	if q.File || !q.Recorded {
 		return nil
 	}
 	id, err := observedDirectory(nil, path, info)
@@ -61,7 +117,13 @@ func (q RootIdentity) Check(path string, info os.FileInfo) error {
 		return err
 	}
 	if id.volume != q.volume {
-		return errors.New("seed root changed volume")
+		return ErrVolumeChanged
 	}
 	return nil
+}
+
+// Mount reports a recorded volume boundary relative to this selection.
+func (q RootIdentity) Mount(rel string) bool {
+	_, ok := q.mounts[rel]
+	return ok
 }

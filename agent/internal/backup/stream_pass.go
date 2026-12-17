@@ -484,6 +484,8 @@ func WithResultConsumer(ctx context.Context, consume func(*BackupJob, error, Res
 
 // streamRun owns resources through command serialization.
 type streamRun struct {
+	seedNow      func() time.Time                  // synthetic dispatch clock for series tests
+	mountStat    func(string) (os.FileInfo, error) // synthetic device IDs for series tests
 	dropSeed     bool
 	seed         *seedCheckpoint
 	seedVisit    func(seedinventory.Record) error // test observer for pending inventory records

@@ -14,8 +14,8 @@ import (
 	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
-// SeedConfig is present only on capable helpers. A nil block withdraws a
-// previous seed for this file selection.
+// A nil SeedConfig block withdraws a previous seed for this file selection,
+// even on helpers that cannot start a seed.
 type SeedConfig struct {
 	ConfigID string
 	Block    *SeedBlock

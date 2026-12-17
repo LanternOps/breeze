@@ -126,11 +126,15 @@ func TestSeedGap(t *testing.T) {
 			j, err := s.run(t, 20, "")
 			must(err)
 			wire := s.promote(t, j)
+			carried := int64(1)
+			if tc == "volume" {
+				carried = 0
+			}
 			extra := 0
 			if tc == "case" {
 				extra = 1
 			} // unreadable directory now requires its own mode entry
-			if wire == nil || wire.CoverageKind != selectionComplete || j.Status != status || j.ErrorCount != wantErrors || j.SeedResult.UnknownSubtrees != unknown || j.SeedResult.OutstandingFiles != outstanding || j.SeedResult.Outcomes != (seedOutcomes{Carried: 1, Replaced: int64(len(base.Files) - 1)}) ||
+			if wire == nil || wire.CoverageKind != selectionComplete || j.Status != status || j.ErrorCount != wantErrors || j.SeedResult.UnknownSubtrees != unknown || j.SeedResult.OutstandingFiles != outstanding || j.SeedResult.Outcomes != (seedOutcomes{Carried: carried, Replaced: int64(len(base.Files)) - carried}) ||
 				wire.IncompleteFiles != int(outstanding) || len(wire.Files) != len(base.Files)+extra {
 				t.Fatalf("status %s errors %d result %+v", j.Status, j.ErrorCount, j.SeedResult)
 			}
