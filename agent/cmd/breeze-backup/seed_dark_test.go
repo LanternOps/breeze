@@ -66,7 +66,7 @@ func TestSeedBrokeredManagerByPlatform(t *testing.T) {
 	}
 	payload := map[string]any{
 		"configId": "cfg", "paths": []string{src}, "baseSnapshotId": "",
-		"publishLeaseExpiresAt": time.Now().Add(24 * time.Hour).UTC(), "vssEnabled": false,
+		"publishLeaseExpiresAt": time.Now().Add(24 * time.Hour).UTC(), "vss": false,
 	}
 	store := filepath.Join(t.TempDir(), "store")
 	run := func(t *testing.T) string {
@@ -93,6 +93,9 @@ func TestSeedBrokeredManagerByPlatform(t *testing.T) {
 		mgr, err := brokeredBackupRunManager(raw, provider)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if mgr.GetVSSEnabled() {
+			t.Fatal("deterministic replay must not create a real Windows shadow copy")
 		}
 		mgr.SetProgressFn(func(p backup.RunProgress) {
 			if p.SeedPhase != "" {

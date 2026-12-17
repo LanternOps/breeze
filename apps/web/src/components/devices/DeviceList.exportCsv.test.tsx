@@ -169,6 +169,8 @@ describe('DeviceList — Export CSV (#9726)', () => {
     });
     writeColumnVisibility(['hostname', 'attention']);
     render(<DeviceList devices={fleet} pageSize={10} />);
+    // Let the page's debounced batch finish before measuring the separate CSV request.
+    await screen.findAllByTestId(/^device-.*-attention-alerts$/);
     fetchMock.mockClear();
 
     fireEvent.click(screen.getByTestId('device-list-export-csv'));
@@ -224,6 +226,12 @@ describe('DeviceList — Export CSV (#9726)', () => {
   });
 
   it('ignores a second click while an export is in flight', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ counts: {} }) } as unknown as Response);
+    writeColumnVisibility(['hostname', 'attention']);
+    render(<DeviceList devices={[fleet[0]!]} pageSize={10} />);
+    await screen.findByTestId(`device-${fleet[0]!.id}-attention-none`);
+    fetchMock.mockClear();
+
     let release!: () => void;
     fetchMock.mockImplementation(
       () =>
@@ -231,9 +239,6 @@ describe('DeviceList — Export CSV (#9726)', () => {
           release = () => resolve({ ok: true, status: 200, json: async () => ({ counts: {} }) } as unknown as Response);
         }),
     );
-    writeColumnVisibility(['hostname', 'attention']);
-    render(<DeviceList devices={[fleet[0]!]} pageSize={10} />);
-    fetchMock.mockClear();
 
     const button = screen.getByTestId('device-list-export-csv');
     fireEvent.click(button);
@@ -266,6 +271,7 @@ describe('DeviceList — Export CSV (#9726)', () => {
     writeColumnVisibility(['hostname', 'attention']);
     const network = device(2, { deviceClass: 'network' });
     render(<DeviceList devices={[fleet[0]!, network]} pageSize={10} />);
+    await screen.findByTestId(`device-${fleet[0]!.id}-attention-none`);
     fetchMock.mockClear();
 
     fireEvent.click(screen.getByTestId('device-list-export-csv'));

@@ -501,7 +501,8 @@ function toDto(row: {
   };
 }
 
-async function acquireInFlight(key: string): Promise<() => Promise<void>> {
+/** One report of a type per org at a time, across API processes. Exported for its two-process test. */
+export async function acquireInFlight(key: string): Promise<() => Promise<void>> {
   const redis = PORTAL_USE_REDIS ? getRedis() : null;
   const token = randomUUID();
 
