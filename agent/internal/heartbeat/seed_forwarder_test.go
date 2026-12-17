@@ -65,3 +65,17 @@ func TestSeedForwardingAcrossRestartSchedule(t *testing.T) {
 		t.Fatalf("seed handoff: %+v, post-admission stops %d, in flight %d", got, stopped, h.seedForwarding.Load())
 	}
 }
+
+func TestSeedForwardAfterUpdate(t *testing.T) {
+	broker := newFakeBackupForwarder()
+	h := &Heartbeat{backupForwarderOverride: broker}
+	cmd := Command{Type: tools.CmdBackupRun, Payload: map[string]any{"seed": map[string]any{"ordinal": 2, "baseEpoch": 1, "seriesId": "series"}}}
+	h.upgradeInProgress.Store(true)
+	if got := forwardToBackupHelper(h, cmd, time.Minute); got.Status != "failed" || !strings.Contains(got.Stdout, "deferred_for_update") || broker.forwardCount() != 0 {
+		t.Fatalf("pending update: %+v", got)
+	}
+	h.upgradeInProgress.Store(false)
+	if got := forwardToBackupHelper(h, cmd, time.Minute); got.Status != "completed" || broker.forwardCount() != 1 {
+		t.Fatalf("after update: %+v", got)
+	}
+}

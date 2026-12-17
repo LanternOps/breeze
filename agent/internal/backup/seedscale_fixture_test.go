@@ -205,9 +205,9 @@ func newSeedScaleProvider(t *testing.T) *seedScaleProvider {
 
 // Serve the session protocol in-process without sockets. Only small control
 // replies use a recorder. No requests or uploaded content survive a call.
-type seedScaleTransport struct{}
+type seedScaleTransport struct{ baseKey string }
 
-func (seedScaleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (tr seedScaleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Body != nil {
 		defer func() { _ = req.Body.Close() }()
 	}
@@ -249,18 +249,24 @@ func (seedScaleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if err := json.NewDecoder(req.Body).Decode(&batch); err != nil {
 			return nil, err
 		}
+		if tr.baseKey == "" {
+			tr.baseKey = seedScaleBaseKey
+		}
 		for _, obj := range batch.Requests {
 			obj["url"] = seedScaleOrigin + "/object"
 			if key, ok := obj["key"].(string); ok && isManifestPath(key) {
 				obj["url"] = seedScaleOrigin + "/unpublished"
 			}
-			if obj["key"] == seedScaleBaseKey {
+			if obj["key"] == tr.baseKey {
 				obj["url"] = seedScaleOrigin + "/base"
 			}
 			obj["expiresAt"] = time.Now().Add(5 * time.Minute).UTC().Format(time.RFC3339)
 			headers := map[string]string{}
 			if size, ok := obj["size"].(float64); ok {
 				headers["content-length"] = strconv.FormatInt(int64(size), 10)
+			}
+			if md, ok := obj["md5"].(string); ok {
+				headers["content-md5"] = md
 			}
 			obj["headers"] = headers
 		}
