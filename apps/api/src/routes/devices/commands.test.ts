@@ -1922,8 +1922,30 @@ describe('device commands routes', () => {
       expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
     });
 
-    it('single: an offline device is queued, as reboot is', async () => {
-      const deliverBy = new Date(Date.now() + 24 * 3600 * 1000);
+    it('single and bulk: a lock waits at most 15 minutes for an offline device; reboot keeps its own window', async () => {
+      const fifteenMinutes = { offlinePolicy: { kind: 'queue', deliverWithinMs: 15 * 60 * 1000 } };
+      expect((await single(offId)).status).toBe(201);
+      expect(dispatchDeviceCommandMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ deviceId: offId, type: 'lock', ...fifteenMinutes }),
+      );
+      dispatchDeviceCommandMock.mockClear();
+      expect((await bulk([winId, offId])).status).toBe(201);
+      expect(dispatchDeviceCommandMock).toHaveBeenCalledTimes(2);
+      for (const [input] of dispatchDeviceCommandMock.mock.calls) {
+        expect(input).toMatchObject({ type: 'lock', ...fifteenMinutes });
+      }
+      // Only lock is capped: reboot still takes its registry default.
+      dispatchDeviceCommandMock.mockClear();
+      await app.request(`/devices/${winId}/commands`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ type: 'reboot' }),
+      });
+      expect(dispatchDeviceCommandMock.mock.calls[0]?.[0]).not.toHaveProperty('offlinePolicy');
+    });
+
+    it('single: an offline device is queued for 15 minutes', async () => {
+      const deliverBy = new Date(Date.now() + 15 * 60 * 1000);
       dispatchDeviceCommandMock.mockImplementationOnce(async ({ deviceId, type }: { deviceId: string; type: string }) => ({
         ok: true,
         command: { id: 'cmd-off', deviceId, type, status: 'pending', createdAt: new Date() },

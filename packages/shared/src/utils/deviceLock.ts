@@ -18,8 +18,44 @@ export const LOCK_MIN_AGENT_VERSION = '0.134.0';
  */
 export const LOCK_SUPPORTED_OS: readonly string[] = ['windows', 'linux'];
 
+/**
+ * How long a lock waits for an offline device before it expires and never
+ * runs (owner ruling on #14375). A lock is only useful now: one delivered
+ * hours later would lock whoever happens to be signed in by then. The API
+ * stamps this as the command's delivery deadline; the web console quotes it.
+ */
+export const LOCK_OFFLINE_WAIT_MINUTES = 15;
+
+/**
+ * LOCK_MIN_AGENT_VERSION as numbers, for a rule that must run where
+ * semverCompare cannot (the device list's "all matching" preflight compares in
+ * SQL). That SQL keeps semverCompare's grammar: MAJOR.MINOR.PATCH of ASCII
+ * digits with an optional `-suffix` that is ignored.
+ */
+export const LOCK_MIN_AGENT_VERSION_PARTS: readonly [number, number, number] = (() => {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(LOCK_MIN_AGENT_VERSION);
+  if (!m) throw new Error(`LOCK_MIN_AGENT_VERSION is not MAJOR.MINOR.PATCH: ${LOCK_MIN_AGENT_VERSION}`);
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+})();
+
 /** Why a device cannot be locked, or null when it can. */
 export type LockUnsupportedReason = 'os_not_supported' | 'agent_upgrade_required';
+
+/**
+ * The reason a device is skipped by Lock, in the words a person reads: macOS is
+ * named, any other unsupported OS is "this device".
+ */
+export type LockSkipReason = 'lockMacos' | 'lockOsNotSupported' | 'lockAgentUpgrade';
+
+export function lockSkipReason(
+  osType: string | null | undefined,
+  agentVersion: string | null | undefined,
+): LockSkipReason | null {
+  const reason = lockUnsupportedReason(osType, agentVersion);
+  if (reason === null) return null;
+  if (reason === 'agent_upgrade_required') return 'lockAgentUpgrade';
+  return osType === 'macos' ? 'lockMacos' : 'lockOsNotSupported';
+}
 
 /**
  * Whether an agent version can run `lock`. Fails CLOSED: an empty, missing,

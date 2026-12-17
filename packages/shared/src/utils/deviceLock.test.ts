@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { LOCK_MIN_AGENT_VERSION, agentSupportsLock, lockUnsupportedReason } from './deviceLock';
+import {
+  LOCK_MIN_AGENT_VERSION,
+  LOCK_MIN_AGENT_VERSION_PARTS,
+  agentSupportsLock,
+  lockSkipReason,
+  lockUnsupportedReason,
+} from './deviceLock';
 
 describe('agentSupportsLock (#14375)', () => {
   it('accepts the minimum, its prerelease and newer versions', () => {
@@ -31,5 +37,22 @@ describe('lockUnsupportedReason (#14375)', () => {
   it('asks for an agent upgrade on a supported OS with an older agent', () => {
     expect(lockUnsupportedReason('windows', '0.133.0')).toBe('agent_upgrade_required');
     expect(lockUnsupportedReason('linux', null)).toBe('agent_upgrade_required');
+  });
+});
+
+describe('lockSkipReason (#14375)', () => {
+  it('names macOS, words any other OS as this device, then asks for an agent upgrade', () => {
+    expect(lockSkipReason('windows', LOCK_MIN_AGENT_VERSION)).toBeNull();
+    expect(lockSkipReason('linux', '9.0.0')).toBeNull();
+    expect(lockSkipReason('macos', '9.0.0')).toBe('lockMacos');
+    expect(lockSkipReason('freebsd', '9.0.0')).toBe('lockOsNotSupported');
+    expect(lockSkipReason('', '9.0.0')).toBe('lockOsNotSupported');
+    expect(lockSkipReason(null, '9.0.0')).toBe('lockOsNotSupported');
+    expect(lockSkipReason('windows', '0.133.0')).toBe('lockAgentUpgrade');
+    expect(lockSkipReason('windows', null)).toBe('lockAgentUpgrade');
+  });
+
+  it('exposes the minimum as numbers for rules that cannot call semverCompare', () => {
+    expect(LOCK_MIN_AGENT_VERSION_PARTS.join('.')).toBe(LOCK_MIN_AGENT_VERSION);
   });
 });

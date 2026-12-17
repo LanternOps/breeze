@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { db, runAfterDbContextCommit } from '../../db';
 import { deviceCommands, devices } from '../../db/schema';
 import { authMiddleware, requireInteractiveSession, requireMfa, requireScope, requirePermission, withAuthDbAccessContext, dbAccessContextFromAuth, type AuthContext } from '../../middleware/auth';
-import { lockRefusal, type LockRefusalCode } from '../../services/deviceLock';
+import { lockOfflinePolicy, lockRefusal, type LockRefusalCode } from '../../services/deviceLock';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { getPagination, getDeviceWithOrgCheck, canAccessDeviceSite, projectPublicDeviceForCaller } from './helpers';
 import { deviceCommandsInCurrentOrg } from './commandOrgScope';
@@ -289,6 +289,8 @@ commandsRoutes.post(
         try {
           const res = await dispatchDeviceCommand({
             deviceId, type: data.type, payload: data.payload || {}, userId: auth.user.id, deferDelivery: true,
+            // #14375: a lock waits at most 15 minutes for an offline device.
+            ...(data.type === 'lock' ? { offlinePolicy: lockOfflinePolicy() } : {}),
           });
           prepared.push({ deviceId, orgId: device.orgId, res });
         } catch (err) {
@@ -683,6 +685,8 @@ commandsRoutes.post(
         payload: data.payload || {},
         userId: auth.user.id,
         deferDelivery: true,
+        // #14375: a lock waits at most 15 minutes for an offline device.
+        ...(data.type === 'lock' ? { offlinePolicy: lockOfflinePolicy() } : {}),
       });
       return { res, orgId: device.orgId };
     });

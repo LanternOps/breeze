@@ -1,14 +1,17 @@
 import {
   LOCK_MIN_AGENT_VERSION,
+  LOCK_OFFLINE_WAIT_MINUTES,
   lockUnsupportedReason,
   type LockUnsupportedReason,
 } from '@breeze/shared';
+import { deliveryTtlMs, type OfflinePolicy } from './commandOfflinePolicy';
 
 /**
  * Lock a device's signed-in session (#14375). Admission is the device
- * command route's, single and bulk, with Reboot's permission, trust and
- * offline handling; this adds the one refusal Reboot does not have: a device
- * whose agent cannot lock its session is never sent `lock`.
+ * command route's, single and bulk, with Reboot's permission and trust
+ * handling. This adds what Reboot does not have: a device whose agent cannot
+ * lock its session is never sent `lock`, and a lock for an offline device
+ * waits at most 15 minutes, then expires and never runs.
  *
  * The minimum version and the OS rule live in @breeze/shared so the Devices
  * list counts the same devices as skipped as this API does.
@@ -44,4 +47,25 @@ export function lockRefusal(device: { osType: string | null; agentVersion: strin
     message: `Lock needs Breeze agent ${LOCK_MIN_AGENT_VERSION} or later; update this device's agent first.`,
     minAgentVersion: LOCK_MIN_AGENT_VERSION,
   };
+}
+
+/** The longest a queued lock may wait for an offline device. */
+export const LOCK_MAX_DELIVERY_MS = LOCK_OFFLINE_WAIT_MINUTES * 60 * 1000;
+
+/**
+ * Delivery window for `lock`: the shared live_only window (the registry's class
+ * for `lock`), capped at LOCK_MAX_DELIVERY_MS. DEVICE_COMMAND_QUEUE_LIVE_ONLY_TTL_MINUTES
+ * has no upper bound (it also serves disk cleanup), so an operator may shorten
+ * the window but never stretch a lock past 15 minutes. The row's `deliver_by`
+ * is this deadline: the claim never takes the row after it, so a device that
+ * reconnects later never receives the lock, and the reaper records it with
+ * lockExpiredMessage.
+ */
+export function lockOfflinePolicy(): OfflinePolicy {
+  return { kind: 'queue', deliverWithinMs: Math.min(deliveryTtlMs('live_only'), LOCK_MAX_DELIVERY_MS) };
+}
+
+/** What the device's command history says about a lock that aged out unsent. */
+export function lockExpiredMessage(deliverBy: Date): string {
+  return `Lock expired: the device did not reconnect before ${deliverBy.toISOString()}, so the lock was never sent`;
 }

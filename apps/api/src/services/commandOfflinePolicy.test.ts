@@ -248,9 +248,12 @@ describe('commandOfflinePolicy registry (#5128 W1)', () => {
     expect(LIFECYCLE_COMMAND_TYPES).not.toContain('pam_request_notify');
   });
 
-  it('queues lock for an offline device exactly as long as reboot, without joining the power-state barrier (#14375)', () => {
-    expect(defaultOfflinePolicy('lock')).toEqual(defaultOfflinePolicy('reboot'));
-    expect(COMMAND_OFFLINE_POLICY_REGISTRY.lock).toBe('power_state');
+  it('queues lock for an offline device for 15 minutes only, without joining the power-state barrier (#14375)', () => {
+    // Owner ruling: a lock is only useful now. It waits 15 minutes for an
+    // offline device and then expires, never 24 hours like reboot.
+    expect(COMMAND_OFFLINE_POLICY_REGISTRY.lock).toBe('live_only');
+    expect(defaultOfflinePolicy('lock')).toEqual({ kind: 'queue', deliverWithinMs: 15 * 60 * 1000 });
+    expect(defaultOfflinePolicy('lock')).not.toEqual(defaultOfflinePolicy('reboot'));
     expect(EXPLICITLY_CLASSIFIED_COMMAND_TYPES).toContain('lock');
     // Lock is not a restart: it must not be held behind in-flight work, nor
     // hold other work, at claim.
