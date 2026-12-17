@@ -518,7 +518,10 @@
       "dynamic": "Dinamik",
       "savedGroupNotSelected": "\"{{name}}\" cihaz grubu olarak kaydedildi ancak seçilmedi: hedef hâlâ bu filtre.",
       "unavailableGroup": "Burada hedef olarak kullanılamaz (grup {{id}}). Kaldırmak için işaretini kaldırın.",
-      "savedGroupNotPartnerWide": "Burada yalnızca iş ortağı genelindeki cihaz grupları hedef olabilir."
+      "savedGroupNotPartnerWide": "Burada yalnızca iş ortağı genelindeki cihaz grupları hedef olabilir.",
+      "conditionRequired": "En az bir filtre koşulu ekleyin veya başka bir hedef seçin.",
+      "conditionIncompleteNext": "Devam etmeden önce \"{{field}}\" koşulunu tamamlayın veya kaldırın.",
+      "conditionGroupEmptyNext": "Devam etmeden önce boş koşul grubuna bir koşul ekleyin veya grubu kaldırın."
     },
     "preview": {
       "title": "Eşleşen Cihazlar",
