@@ -139,6 +139,18 @@ describe('ListTable', () => {
     expect(screen.queryByTestId('lt-sort-note')).toBeNull();
   });
 
+  // A sort button does not take the row's text-transform or letter-spacing (the
+  // browser resets both on a button), so sortable headers read in mixed case. A
+  // plain header must read the same: nothing in the header row sets either (#14388).
+  it('sets a plain header in the same case and spacing as a sortable one', () => {
+    const cols = COLS.map((c) => (c.id === 'size' ? { ...c, sortDisabledReason: 'Not for every class' } : c));
+    const { container } = setup({ columns: cols });
+    const head = container.querySelector('thead')!;
+    for (const el of [head, ...Array.from(head.querySelectorAll('*'))]) {
+      expect(el.getAttribute('class') ?? '', el.outerHTML.slice(0, 80)).not.toMatch(/\b(uppercase|tracking-wide)\b/);
+    }
+  });
+
   it('draws a column with sortDisabledReason as a header without a sort button that says why', () => {
     const cols = COLS.map((c) => (c.id === 'note' ? { ...c, sortDisabledReason: 'Not for every class' } : c));
     setup({ columns: cols });

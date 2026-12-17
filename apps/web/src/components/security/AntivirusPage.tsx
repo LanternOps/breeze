@@ -163,14 +163,17 @@ export default function AntivirusPage() {
         />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        {pieData.length > 0 && (
-          <div className="min-w-0 rounded-lg border bg-card p-6 shadow-xs lg:col-span-4">
-            <p className="text-sm font-semibold">{t("securityAntivirusPage.providerDistribution")}</p>
-            <div className="mt-4 h-56">
+      {/* The provider breakdown sits above the list as a compact block, and the
+          list takes the full width: beside a chart column its toolbar was
+          squeezed (#14388). */}
+      {pieData.length > 0 && (
+        <div className="min-w-0 rounded-lg border bg-card p-4 shadow-xs" data-testid="antivirus-provider-breakdown">
+          <p className="text-sm font-semibold">{t("securityAntivirusPage.providerDistribution")}</p>
+          <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center">
+            <div className="h-28 w-28 shrink-0" data-testid="antivirus-provider-chart">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
-                  <Pie data={pieData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label>
+                  <Pie data={pieData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={52}>
                     {pieData.map((_, i) => (
                       <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
                     ))}
@@ -179,37 +182,35 @@ export default function AntivirusPage() {
                 </PieChart>
               </ResponsiveContainer>
             </div>
-            <div className="mt-4 space-y-2">
+            <ul className="grid min-w-0 flex-1 gap-x-6 gap-y-2 sm:grid-cols-2 xl:grid-cols-4">
               {providers.map((p, i) => (
-                <div key={p.id} className="flex items-center justify-between text-sm" data-testid={`antivirus-provider-count-${p.id}`}>
-                  <div className="flex items-center gap-2">
-                    <span className={cn("h-2.5 w-2.5 rounded-full", PIE_DOT_CLASSES[i % PIE_DOT_CLASSES.length])} />
+                <li key={p.id} className="flex min-w-0 items-center justify-between gap-2 text-sm" data-testid={`antivirus-provider-count-${p.id}`}>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", PIE_DOT_CLASSES[i % PIE_DOT_CLASSES.length])} />
                     <span className="truncate">{providerLabel(t, p)}</span>
-                  </div>
-                  <span className="font-medium">{p.deviceCount}</span>
-                </div>
+                  </span>
+                  <span className="font-medium tabular-nums">{formatNumber(p.deviceCount)}</span>
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
-        )}
-
-        <div className={cn("min-w-0", pieData.length > 0 ? "lg:col-span-8" : "lg:col-span-12")}>
-          <SecurityDeviceList
-            listId={ANTIVIRUS_LIST_ID}
-            label={t("securityAntivirusPage.antivirusCoverage")}
-            columns={columns}
-            defaultColumns={ANTIVIRUS_DEFAULT_COLUMNS}
-            defaultSort={ANTIVIRUS_DEFAULT_SORT}
-            filterFields={filterFields}
-            quickFilters={quickFilters}
-            refreshKey={listKey}
-            onDevicesChanged={reloadCounts}
-            onAccessDenied={setListDenied}
-            emptyText={t("securityAntivirusPage.noDevicesFound")}
-            testId={LIST_TEST_ID}
-          />
         </div>
-      </div>
+      )}
+
+      <SecurityDeviceList
+        listId={ANTIVIRUS_LIST_ID}
+        label={t("securityAntivirusPage.antivirusCoverage")}
+        columns={columns}
+        defaultColumns={ANTIVIRUS_DEFAULT_COLUMNS}
+        defaultSort={ANTIVIRUS_DEFAULT_SORT}
+        filterFields={filterFields}
+        quickFilters={quickFilters}
+        refreshKey={listKey}
+        onDevicesChanged={reloadCounts}
+        onAccessDenied={setListDenied}
+        emptyText={t("securityAntivirusPage.noDevicesFound")}
+        testId={LIST_TEST_ID}
+      />
     </div>
   );
 }
