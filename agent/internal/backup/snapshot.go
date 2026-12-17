@@ -2552,6 +2552,19 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		BackupIdentity: identity,
 	}
 	seed := pass.seed
+	var slice *seedDispatch
+	if seed != nil && seed.dispatch != nil {
+		slice = seed.dispatch
+		ctx = slice.publish
+		slice.priorRate = seed.crashes.rate
+		slice.largeRate = seed.crashes.largeRate
+		slice.deferred = seed.crashes.deferred
+		if why := slice.minimum(); why != "" {
+			slice.reason = why
+			return nil, nil
+		}
+		defer slice.watch()()
+	}
 	if seed != nil {
 		if journal == nil {
 			return nil, errors.New("checkpoint needs journal")
@@ -2813,8 +2826,16 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	}
 	workers := max(uploadConcurrency, 1)
 	window := workers * uploadWindowPerWorker
-	workerCtx, cancelWorkers := context.WithCancel(withSharedWriterFence(ctx, provider))
-	uploader := &fileUploader{provider: provider, stagingDir: stagingDir, sourceLiveness: sourceLiveness, snapshotID: snapshot.ID}
+	uploadParent := ctx
+	if slice != nil {
+		// The rate sample and durable flight marker cover a bounded batch.
+		uploadParent = slice.work
+		if slice.reserve > 0 {
+			uploadParent = providers.WithSeedAbortTimeout(uploadParent, min(slice.reserve, slice.grace))
+		}
+	}
+	workerCtx, cancelWorkers := context.WithCancel(withSharedWriterFence(uploadParent, provider))
+	uploader := &fileUploader{seed: slice != nil, provider: provider, stagingDir: stagingDir, sourceLiveness: sourceLiveness, snapshotID: snapshot.ID}
 	doneCh := make(chan uploadDone, workers)
 	slots := make(map[int]*uploadSlot, window)
 	uploadsInFlight := 0
@@ -2837,6 +2858,14 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		uploadsInFlight--
 		done := slots[d.index]
 		done.done, done.outcome = true, d.outcome
+		if slice != nil {
+			o := d.outcome
+			stored := int64(-1)
+			if o.committed() {
+				stored = o.stored.Size
+			}
+			slice.complete(done.charged, stored, slice.now())
+		}
 		stagedBytes -= done.charged
 		done.charged = 0
 		if o := d.outcome; o.writerStillActive != nil || o.sourceGone != nil || o.endRun != nil || o.stopped {
@@ -2886,10 +2915,19 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		head++
 		entry := s.entry
 		if s.kind == slotUpload {
+			if slice != nil {
+				if err := seed.settle(file, out); err != nil {
+					return err
+				}
+			}
 			if out.writerStillActive != nil || out.sourceGone != nil || out.endRun != nil || out.stopped || out.err != nil {
 				inFlight.release(s.progress)
 			}
 			switch {
+			// An admission stop can leave workers running. Account for
+			// their independent failures just as in a full pass.
+			case slice != nil && slice.reason != "" && out.writerStillActive == nil && out.endRun == nil && out.sourceGone == nil && (out.stopped || out.err != nil && slice.work.Err() != nil):
+				return nil
 			case out.writerStillActive != nil:
 				return out.writerStillActive
 			case out.endRun != nil:
@@ -2903,6 +2941,10 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 				return gone
 			case out.stopped:
 				return errBackupStopped
+			case slice != nil && seedSourceMissing(out.err, file.sourcePath):
+				// A vanished candidate adds no incomplete path. Only entries
+				// removed from a base count toward DroppedDeleted.
+				return nil
 			case out.err != nil:
 				result.failures++
 				if seed != nil {
@@ -3052,11 +3094,20 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		return nil
 	}
 	decisions.beforePlan = flush
+	var position uint64
+	if slice != nil {
+		decisions.seedBatch = func(batch []fileDecision, visit func(fileDecision) error) error {
+			return seed.dispatchBatch(ctx, batch, decisions.planner, window, visit, flush)
+		}
+	}
 	err = decisions.emit(ctx, func(d fileDecision) error {
 		file := d.file
 		charge := max(file.size, 0)
 		for next-head >= window || uploadsInFlight >= workers || runEnding || d.kind == slotUpload && stagedBytes > 0 && charge > uploadStagedBytesBudget-stagedBytes {
 			if head == next {
+				if slice != nil && slice.interrupted() != "" {
+					return errSliceEnd
+				}
 				if seed != nil && seed.stop != nil {
 					return seed.stop
 				}
@@ -3079,6 +3130,16 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		}
 		if ctx.Err() != nil {
 			return errBackupStopped
+		}
+		if slice != nil {
+			ok, err := seed.selectFile(d)
+			if err != nil {
+				return err
+			}
+			position++
+			if !ok {
+				return nil
+			}
 		}
 		if d.hashed && !d.examined {
 			markVerified(file.size)
@@ -3107,6 +3168,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			uploadCtx, progressSlot := inFlight.track(workerCtx, file.size)
 			slot.charged, slot.progress = charge, progressSlot
 			stagedBytes += charge
+			if slice != nil {
+				slice.launch(charge)
+			}
 			uploadsInFlight++
 			go func(index int, task fileUploadTask) {
 				doneCh <- uploadDone{index: index, outcome: uploader.upload(uploadCtx, task)}
@@ -3123,6 +3187,32 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	if seed != nil && seedBudgetStop(err) && seed.stop != nil && runEndedBy == nil {
 		err = flush()
 	}
+	if slice != nil {
+		decisions.seedBatch = nil
+		if errors.Is(err, errSliceEnd) {
+			err = nil
+			seed.stop = errSliceEnd
+		}
+		if err == nil {
+			switch {
+			case errors.Is(seed.stop, providers.ErrSeedCallsLimit):
+				slice.reason = "calls"
+			case errors.Is(seed.stop, providers.ErrSeedObjectsLimit):
+				slice.reason = "objects"
+			case slice.interrupted() != "":
+				slice.reason = slice.interrupted()
+				seed.stop = errSliceEnd
+			case slice.reason == "" && slice.skipReason != "":
+				slice.reason = slice.skipReason
+				seed.stop = errSliceEnd
+			case slice.reason == "":
+				slice.reason = "inventory_exhausted"
+			}
+			if err := seed.crashes.saveAdmission(slice.seedAdmission); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if seed != nil && err == nil {
 		drainUploads()
 		// Retire the last file window before metadata lookahead can
@@ -3131,11 +3221,14 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			decisions.planner.PrepareUploads(nil)
 		}
 		if seed.stop != nil {
-			if seed.committed == 0 {
+			if slice != nil && seed.committed == 0 && base == nil {
+				return nil, nil
+			}
+			if seed.committed == 0 && slice == nil {
 				return nil, seed.stop
 			}
 			if err := decisions.each(ctx, func(i uint64, d fileDecision) error {
-				if i >= uint64(next) {
+				if slice != nil && i >= position || slice == nil && i >= uint64(next) {
 					seed.pending(d.file)
 				}
 				return nil
@@ -3158,6 +3251,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			return nil, err
 		}
 		if sink.count == 0 {
+			if slice != nil && len(seed.coverage.Outstanding) > 0 {
+				return nil, nil
+			}
 			return nil, errors.Join(errors.New("no seed entries committed"), errors.Join(errs...))
 		}
 	}

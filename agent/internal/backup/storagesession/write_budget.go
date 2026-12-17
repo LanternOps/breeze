@@ -145,3 +145,38 @@ func (b *seedBudget) observeUsage(raw json.RawMessage) {
 	b.calls = max(b.calls, usage.Calls)
 	b.objects = max(b.objects, usage.Objects)
 }
+
+// SeedAdmissionError checks both low-water marks before the file pass
+// opens a file. The per-request charge remains authoritative if another
+// goroutine spends the remaining allowance after this check.
+func (p *WriteProvider) SeedAdmissionError() error {
+	b := &p.budget
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.enabled {
+		return nil
+	}
+	if b.calls >= b.maxCalls-b.reserveCalls {
+		return ErrSeedCallsLimit
+	}
+	if b.objects >= b.maxObjects-b.reserveObjects {
+		return ErrSeedObjectsLimit
+	}
+	return nil
+}
+
+// SeedPlanLimit bounds a new lookahead grant to one resolve. The caller
+// drains the previous grant first. Charges include outstanding requests,
+// even before their responses arrive, and retries still pay individually.
+func (p *WriteProvider) SeedPlanLimit() int {
+	b := &p.budget
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.enabled {
+		return p.desc.MaxBatch
+	}
+	if b.calls >= b.maxCalls-b.reserveCalls {
+		return 0
+	}
+	return min(p.desc.MaxBatch, int(max(0, b.maxObjects-b.reserveObjects-b.objects)))
+}

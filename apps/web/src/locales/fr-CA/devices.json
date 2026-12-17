@@ -5836,7 +5836,8 @@
       "tooMany": "Une exportation contient au plus {{max}} lignes. Affinez le filtre.",
       "totalUnknown": "Le nombre de lignes correspondantes n’est pas encore connu.",
       "failed": "L’exportation a échoué. Réessayez.",
-      "nothing": "Rien ne correspond au filtre."
+      "nothing": "Rien ne correspond au filtre.",
+      "omitted": "Absentes du fichier (ces colonnes ne sont pas exportables) : {{columns}}"
     },
     "live": {
       "changed": "La liste a changé.",

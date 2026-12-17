@@ -101,6 +101,7 @@ export function onedriveColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'onedrive.signedIn',
       card: 'subtitle',
       testId: 'device-col-onedriveSignedIn',
+      exportProjection: { projection: 'onedrive', field: 'signedIn' },
       exportValue: (row) => boolExport(onedriveOf(row)?.signedIn),
       cell: (row) => {
         const signedIn = onedriveOf(row)?.signedIn;
@@ -116,6 +117,7 @@ export function onedriveColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'onedrive.filesOnDemandOn',
       card: 'field',
       testId: 'device-col-onedriveFilesOnDemand',
+      exportProjection: { projection: 'onedrive', field: 'filesOnDemandOn' },
       exportValue: (row) => boolExport(onedriveOf(row)?.filesOnDemandOn),
       cell: (row) => {
         const on = onedriveOf(row)?.filesOnDemandOn;
@@ -131,6 +133,7 @@ export function onedriveColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'onedrive.kfmRedirected',
       card: 'field',
       testId: 'device-col-onedriveKfm',
+      exportProjection: { projection: 'onedrive', field: 'kfmRedirected' },
       exportValue: (row) => countExport(onedriveOf(row)?.kfmRedirected),
       cell: (row) => {
         const state = onedriveOf(row);
@@ -155,6 +158,7 @@ export function onedriveColumns(t: T): ListColumn<DeviceRow>[] {
       card: 'field',
       align: 'right',
       testId: 'device-col-onedriveMounted',
+      exportProjection: { projection: 'onedrive', field: 'mountedCount' },
       exportValue: (row) => countExport(onedriveOf(row)?.mountedCount),
       cell: (row) => <CountCell value={onedriveOf(row)?.mountedCount} testId={`onedrive-mounted-${row.id}`} />,
     },
@@ -165,6 +169,7 @@ export function onedriveColumns(t: T): ListColumn<DeviceRow>[] {
       card: 'field',
       align: 'right',
       testId: 'device-col-onedriveEntitled',
+      exportProjection: { projection: 'onedrive', field: 'entitledCount' },
       exportValue: (row) => countExport(onedriveOf(row)?.entitledCount),
       cell: (row) => <CountCell value={onedriveOf(row)?.entitledCount} testId={`onedrive-entitled-${row.id}`} />,
     },
@@ -175,6 +180,7 @@ export function onedriveColumns(t: T): ListColumn<DeviceRow>[] {
       card: 'field',
       align: 'right',
       testId: 'device-col-onedriveDrift',
+      exportProjection: { projection: 'onedrive', field: 'driftCount' },
       exportValue: (row) => countExport(onedriveOf(row)?.driftCount),
       cell: (row) => <CountCell value={onedriveOf(row)?.driftCount} testId={`onedrive-drift-${row.id}`} warnAbove />,
     },
@@ -184,6 +190,7 @@ export function onedriveColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'onedrive.lastReportedAt',
       card: 'field',
       testId: 'device-col-onedriveLastReported',
+      exportProjection: { projection: 'onedrive', field: 'lastReportedAt' },
       exportValue: (row) => onedriveOf(row)?.lastReportedAt ?? null,
       cell: (row) => {
         const at = onedriveOf(row)?.lastReportedAt;

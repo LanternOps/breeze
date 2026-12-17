@@ -316,7 +316,33 @@ func (w *joinWalk) resume(ctx context.Context, p streamPass, s *decisionSpool) (
 		})
 	}
 	return v.visitJoinedReplay(ctx, p.provider, ahead, drive, func(line journalEntryLine) error {
-		reuse, checked, err := v.reusable(ctx, visiting.file, line.SnapshotFile)
+		checkCtx := ctx
+		if p.seed != nil && p.seed.dispatch != nil && v.seed && v.seedCandidate(journalLookupKey(visiting.file), line.SnapshotFile) {
+			run := p.seed.dispatch
+			if run.reason != "" {
+				return nil
+			}
+			if why := run.check(); why != "" {
+				run.reason = why
+				return nil
+			}
+			checkCtx = run.work
+		}
+		reuse, checked, err := v.reusable(checkCtx, visiting.file, line.SnapshotFile)
+		if err != nil && p.seed != nil && p.seed.dispatch != nil && ctx.Err() == nil {
+			run := p.seed.dispatch
+			switch {
+			case errors.Is(err, providers.ErrSeedCallsLimit):
+				run.reason = "calls"
+			case errors.Is(err, providers.ErrSeedObjectsLimit):
+				run.reason = "objects"
+			case run.interrupted() != "":
+				run.reason = run.interrupted()
+			default:
+				return err
+			}
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -432,6 +458,11 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 	if err != nil {
 		return nil, err
 	}
+	if p.seed != nil && p.seed.dispatch != nil && p.seed.dispatch.order != nil {
+		if err := p.seed.dispatch.order.reorder(ctx, p, s); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.prepareClaims(ctx, p); err != nil {
 		return nil, err
 	}
@@ -485,6 +516,9 @@ func (r *streamRun) close() (err error) {
 	}
 	if r.seed != nil {
 		err = errors.Join(err, r.seed.entries.Close())
+		if d := r.seed.dispatch; d != nil && d.order != nil {
+			err = errors.Join(err, d.order.labels.Close())
+		}
 	}
 	if r.walk != nil {
 		err = errors.Join(err, r.walk.sorted.Close())

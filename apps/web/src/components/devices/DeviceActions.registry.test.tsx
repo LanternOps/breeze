@@ -181,7 +181,8 @@ describe('permissions come from the registry', () => {
     expect(screen.queryByRole('button', { name: /run script/i })).toBeNull();
     // Nothing the user may do is in the Power menu, so it is not drawn.
     expect(screen.queryByTestId('device-power-menu')).toBeNull();
-    await openMore();
+    // Nor is anything in More, so it is not drawn either (#14309).
+    expect(screen.queryByTestId('device-actions-menu')).toBeNull();
     for (const id of ['deploy-software', 'maintenance-on', 'move-site', 'decommission'] as const) {
       expect(screen.queryByRole('menuitem', { name: label(id) }), id).toBeNull();
     }

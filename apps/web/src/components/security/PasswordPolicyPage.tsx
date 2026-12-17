@@ -71,6 +71,7 @@ export function passwordPolicyColumns(t: T): ListColumn<DeviceRow>[] {
     card: "field",
     align: "right",
     testId: `device-col-${id}`,
+    exportProjection: { projection: 'securityStatus', field: id },
     exportValue: (row) => securityStatusOf(row)?.[id] ?? null,
     cell: (row) => {
       const value = securityStatusOf(row)?.[id];
@@ -90,6 +91,7 @@ export function passwordPolicyColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: "securityStatus.passwordPolicyCompliant",
       card: "subtitle",
       testId: "device-col-passwordPolicyCompliant",
+      exportProjection: { projection: 'securityStatus', field: 'passwordPolicyCompliant' },
       exportValue: (row) => {
         const compliant = securityStatusOf(row)?.passwordPolicyCompliant;
         return typeof compliant === "boolean" ? String(compliant) : null;

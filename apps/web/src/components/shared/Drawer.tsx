@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from 'react';
 import { acquireScrollLock } from './scrollLock';
 import { tabbableNodes } from './tabbable';
+import { modalAbove, trapTab, useOverlayFocusRecovery } from './overlayFocus';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -34,6 +35,14 @@ export interface DrawerProps {
    * it after the body changes underneath the reader.
    */
   headingRef?: Ref<HTMLHeadingElement>;
+  /**
+   * For a drawer another modal can open over without taking focus from it
+   * (a panel that listens for Escape on `window`): while any other modal
+   * dialog is in the document, Escape is left to that layer — neither handled
+   * nor swallowed here — so the topmost layer closes first. Off by default:
+   * every other drawer owns Escape whatever else is open.
+   */
+  yieldEscapeToModalsAbove?: boolean;
   children: ReactNode;
 }
 
@@ -46,6 +55,7 @@ export function Drawer({
   closeDisabled = false,
   closeDisabledReason,
   headingRef,
+  yieldEscapeToModalsAbove = false,
   children,
 }: DrawerProps) {
   const { t } = useTranslation('common');
@@ -81,30 +91,33 @@ export function Drawer({
     };
   }, [open]);
 
+  // Focus that falls to the page body (the pressed control unmounted) comes
+  // back to the panel, and Tab/Escape with focus on the body still reach it,
+  // while this drawer is the top layer.
+  useOverlayFocusRecovery(panelRef, {
+    active: open,
+    isTopLayer: () => !!panelRef.current && !modalAbove(panelRef.current, yieldEscapeToModalsAbove),
+    onEscape: () => {
+      if (!closeDisabled) onClose();
+    },
+  });
+
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
+      const panel = panelRef.current;
       if (e.key === 'Escape') {
+        if (yieldEscapeToModalsAbove && panel && modalAbove(panel, true)) return;
         // Still swallowed while blocked: the drawer is modal either way, and
         // letting Escape bubble to an outer dialog would close the WRONG thing.
         e.stopPropagation();
         if (!closeDisabled) onClose();
         return;
       }
-      if (e.key === 'Tab' && panelRef.current) {
-        const nodes = tabbableNodes(panelRef.current);
-        if (nodes.length === 0) return;
-        const first = nodes[0];
-        const last = nodes[nodes.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last!.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first!.focus();
-        }
-      }
+      // The trap is this drawer's only while it is the top layer: a modal
+      // above it (portaled after it) keeps its own Tab order.
+      if (e.key === 'Tab' && panel && !modalAbove(panel, yieldEscapeToModalsAbove)) trapTab(e, panel);
     },
-    [onClose, closeDisabled],
+    [onClose, closeDisabled, yieldEscapeToModalsAbove],
   );
 
   const handleBackdropClick = useCallback(
