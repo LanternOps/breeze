@@ -20,6 +20,10 @@
   "seedRestore": {
     "partial": "Incomplete backup",
     "selective": "Only listed files can be restored. Select the files you need. Bare-metal and virtual machine restores require a complete backup.",
+    "folders": "Folders not yet backed up",
+    "loading": "Loading folders…",
+    "error": "Could not load folders. Close and reopen the list to try again.",
+    "empty": "No folders listed.",
     "notReady": "This checkpoint is not ready to restore. Breeze must confirm it and finish listing the files first."
   },
   "seedSeries": {
@@ -666,6 +670,7 @@
   },
   "sLAConfigDialog": {
     "seedGrace": "Seeding grace period (days)",
+    "seedGraceError": "Enter a whole number from 1 to 365.",
     "seedGraceHelp": "During the first backup, notifications may be delayed. Missed targets still count.",
     "saveFailed": "Could not save the SLA configuration.",
     "name": "Name",

@@ -8,53 +8,113 @@ import SnapshotIntegrityBadge, { isUnverifiedSnapshotStatus } from './SnapshotIn
 import '../../lib/i18n';
 
 type SeriesPoint = {
+  id: string;
   baseSnapshotDbId: string | null;
-  lastAdvanceAt: string | null;
   outstandingFiles: number | null;
 };
 
-// The snapshot list has no coverage field. Only the current promoted point of
-// an open series can be identified. Before its first advance a series can
-// reference a complete backup. The restore endpoint checks every other case.
-export function useSeedPoints(deviceId: string | null | undefined, snapshots: readonly { id: string }[]) {
-  const [result, setResult] = useState<{ deviceId: string; points: SeriesPoint[] }>();
-  useEffect(() => {
-    if (!deviceId) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    void fetchWithAuth(`/backup/seed-series?deviceId=${encodeURIComponent(deviceId)}`, { signal })
-      .then(async response => response.ok ? response.json() : null)
-      .then(body => {
-        if (!signal.aborted) {
-          const points: SeriesPoint[] = Array.isArray(body?.data) ? body.data : [];
-          setResult({ deviceId, points: points.filter(point => point.lastAdvanceAt && point.baseSnapshotDbId) });
-        }
-      })
-      .catch(() => {
-        // Older servers lack this optional read. Keep the file browser available.
-        if (!signal.aborted) setResult({ deviceId, points: [] });
-      });
-    return () => controller.abort();
-  }, [deviceId, snapshots]);
-  return result && result.deviceId === deviceId ? result.points : [];
+type SnapshotRef = Pick<RestoreSnapshot, 'id' | 'deviceId'>;
+
+async function currentPoint(snapshot: SnapshotRef, signal: AbortSignal) {
+  if (!snapshot.deviceId) return;
+  const response = await fetchWithAuth(`/backup/seed-series?deviceId=${encodeURIComponent(snapshot.deviceId)}`, { signal });
+  if (!response.ok) throw new Error('Series unavailable');
+  const { data }: { data: SeriesPoint[] } = await response.json();
+  return data.find(point => point.baseSnapshotDbId === snapshot.id);
 }
 
-export function SeedRestoreNotice({ point }: { point: SeriesPoint }) {
+type FolderResult = { pendingRoots: string[]; pendingRootsTruncated: boolean };
+
+function PendingFolders({ snapshot, seriesId }: { snapshot: SnapshotRef; seriesId: string }) {
   const { t } = useTranslation('backup');
+  const [open, setOpen] = useState(false);
+  const [result, setResult] = useState<FolderResult | 'error' | 'limited'>();
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      const response = await fetchWithAuth(`/backup/seed-series/${seriesId}/outstanding`, { signal });
+      if (response.status === 429) return 'limited' as const;
+      if (!response.ok) throw new Error('Folders unavailable');
+      const body: FolderResult = await response.json();
+      // The series may have advanced since selection. Never show another snapshot's folders.
+      if (!Array.isArray(body.pendingRoots) || (await currentPoint(snapshot, signal))?.id !== seriesId) {
+        throw new Error('Folders unavailable');
+      }
+      return body;
+    }
+    void load().then(value => {
+      if (!signal.aborted) setResult(value);
+    }).catch(() => {
+      if (!signal.aborted) setResult('error');
+    });
+    return () => controller.abort();
+  }, [open, seriesId, snapshot]);
+
+  function status() {
+    if (!result) return <p data-testid="seed-folders-loading">{t('seedRestore.loading')}</p>;
+    if (result === 'limited') return <p data-testid="seed-folders-limited">{t('seedSeries.limited')}</p>;
+    if (result === 'error') return <p data-testid="seed-folders-error">{t('seedRestore.error')}</p>;
+    if (result.pendingRootsTruncated) return <p data-testid="seed-folders-truncated">{t('seedSeries.incomplete')}</p>;
+    if (!result.pendingRoots.length) return <p data-testid="seed-folders-empty">{t('seedRestore.empty')}</p>;
+    return null;
+  }
+
+  const folders = typeof result === 'object' ? result.pendingRoots : [];
   return (
-    <div role="status" data-testid="seed-restore-notice" className="rounded-md border border-warning/30 bg-warning/15 p-3 text-sm text-warning-ink">
-      <strong>{t('seedRestore.partial')}</strong>
-      <p>{t('seedRestore.selective')}</p>
-      {point.outstandingFiles != null && (
-        <p data-testid="seed-restore-outstanding">
-          {t('seedSeries.outstanding')} ({formatNumber(point.outstandingFiles)})
-        </p>
+    <div className="mt-2 min-w-0">
+      <button type="button" data-testid="seed-folders-toggle" aria-expanded={open}
+        className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-accent"
+        onClick={() => { setResult(undefined); setOpen(!open); }}>
+        {t('seedRestore.folders')}
+      </button>
+      <div role="status">{open && status()}</div>
+      {open && folders.length > 0 && (
+        <ul data-testid="seed-folders-list" aria-label={t('seedRestore.folders')} tabIndex={0}
+          className="max-h-48 overflow-auto">
+          {folders.map((path, index) => (
+            <li key={index} data-testid="seed-folder" className="break-all whitespace-pre-wrap">{path}</li>
+          ))}
+        </ul>
       )}
     </div>
   );
 }
 
+export function SeedRestoreNotice({ snapshot }: { snapshot: SnapshotRef }) {
+  const { t } = useTranslation('backup');
+  const [point, setPoint] = useState<SeriesPoint>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setPoint(undefined);
+    void currentPoint(snapshot, signal).then(value => {
+      if (!signal.aborted) setPoint(value);
+    }).catch(() => {
+      // Optional details never determine whether a backup is complete.
+    });
+    return () => controller.abort();
+  }, [snapshot]);
+
+  return (
+    <div data-testid="seed-restore-notice" className="rounded-md border border-warning/30 bg-warning/15 p-3 text-sm text-warning-ink">
+      <div role="status">
+        <strong>{t('seedRestore.partial')}</strong>
+        <p>{t('seedRestore.selective')}</p>
+      </div>
+      {point?.outstandingFiles != null && (
+        <p data-testid="seed-restore-outstanding">
+          {t('seedSeries.outstanding')} ({formatNumber(point.outstandingFiles)})
+        </p>
+      )}
+      {point && <PendingFolders snapshot={snapshot} seriesId={point.id} />}
+    </div>
+  );
+}
+
 export type RestoreSnapshot = {
+  coverageKind?: string | null;
   id: string;
   label: string;
   deviceId?: string | null;
@@ -105,7 +165,6 @@ export function groupSnapshotsByDevice(snapshots: RestoreSnapshot[]): SnapshotDe
 }
 
 type RestoreSnapshotStepProps = {
-  points: SeriesPoint[];
   groups: SnapshotDeviceGroup[];
   deviceKey: string | null;
   onDeviceChange: (key: string) => void;
@@ -125,7 +184,6 @@ type RestoreSnapshotStepProps = {
  * failure this step exists to prevent (#9627).
  */
 export default function RestoreSnapshotStep({
-  points,
   groups,
   deviceKey,
   onDeviceChange,
@@ -215,7 +273,7 @@ export default function RestoreSnapshotStep({
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
                     {snapshot.label}
-                    {points.some(point => point.baseSnapshotDbId === snapshot.id) && (
+                    {snapshot.coverageKind === 'seed_checkpoint' && (
                       <span data-testid="seed-restore-label" className="text-xs text-warning-ink">{t('seedRestore.partial')}</span>
                     )}
                     <SnapshotIntegrityBadge status={snapshot.integrityStatus} />

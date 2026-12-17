@@ -20,6 +20,10 @@
   "seedRestore": {
     "partial": "Copia de seguridad incompleta",
     "selective": "Solo se pueden restaurar los archivos de la lista. Seleccione los que necesite. Para restaurar en bare metal o restaurar una máquina virtual, se requiere una copia de seguridad completa.",
+    "folders": "Carpetas aún sin respaldo",
+    "loading": "Cargando carpetas…",
+    "error": "No se pudieron cargar las carpetas. Cierra y vuelve a abrir la lista para reintentarlo.",
+    "empty": "No hay carpetas en la lista.",
     "notReady": "Este punto de control aún no está listo para la restauración. Primero, Breeze debe confirmarlo y terminar de generar la lista de archivos."
   },
   "seedSeries": {
@@ -666,6 +670,7 @@
   },
   "sLAConfigDialog": {
     "seedGrace": "Período de gracia de la copia de seguridad inicial (días)",
+    "seedGraceError": "Ingresa un número entero del 1 al 365.",
     "seedGraceHelp": "Durante la primera copia de seguridad, las notificaciones pueden retrasarse. Los objetivos incumplidos se siguen contabilizando.",
     "saveFailed": "No se pudo guardar la configuración del SLA.",
     "name": "Nombre",

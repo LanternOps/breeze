@@ -229,7 +229,28 @@ describe('seed series', () => {
       id: 'snap', files: [{ sourcePath: 'b', backupPath: 'snapshots/snap/files/b', owner: { uid: 1, gid: 2 } }],
       coverage: { outstanding },
     })));
-    expect(await (await get(url + '/outstanding')).json()).toEqual({ data: outstanding, truncated: false });
+    expect(await (await get(url + '/outstanding')).json()).toEqual({ data: outstanding, truncated: false, pendingRoots: [], pendingRootsTruncated: false });
+  });
+
+  it.each([true, false])('streams pending folders with the agent truncation flag %s', async pendingRootsTruncated => {
+    const pendingRoots = ['/<b>✔</b>', 'x'.repeat(32768), ...Array(1998).fill('/folder')];
+    const outstanding = [{ path: 'a', reason: 'unreadable' }];
+    manifest(Buffer.from(JSON.stringify({
+      id: 'snap', files: [{ coverage: { pendingRoots: ['decoy'] } }],
+      coverage: { pendingRootsTruncated, outstanding, pendingRoots },
+    })));
+    expect(await (await get(url + '/outstanding')).json()).toEqual({
+      data: outstanding, truncated: false, pendingRoots, pendingRootsTruncated,
+    });
+  });
+
+  it.each([
+    'null', 'true', '[""]', '[1]', '[null]', '[{}]', '[[]]', JSON.stringify(['x'.repeat(32769)]),
+    JSON.stringify(Array(2001).fill('a')), '[],"pendingRoots":[]', '[],"pendingRootsTruncated":"true"',
+    '[],"pendingRootsTruncated":true,"pendingRootsTruncated":false',
+  ])('rejects malformed or oversized pending folders, case %#', async raw => {
+    manifest(Buffer.from('{"id":"snap","files":[],"coverage":{"pendingRoots":' + raw + '}}'));
+    expect((await get(url + '/outstanding')).status).toBe(502);
   });
 
   it('fails closed without the post-transaction reader', async () => {
@@ -257,7 +278,7 @@ describe('seed series', () => {
   it.each([null, 0])('does not infer completeness from a count of %s', async count => {
     manifest(Buffer.from('{"id":"snap","files":[],"coverage":{"outstanding":[]}}'), undefined, count);
     const res = await get(url + '/outstanding');
-    expect(await res.json()).toEqual({ data: [], truncated: true });
+    expect(await res.json()).toEqual({ data: [], truncated: true, pendingRoots: [], pendingRootsTruncated: false });
   });
 
   it('shares the two checkpoint reads between the route and tool', async () => {
@@ -271,9 +292,10 @@ describe('seed series', () => {
     const bytes = Buffer.from('{"id":"snap","files":[]}');
     manifest(bytes);
     expect((await get(url + '/outstanding')).status).toBe(200);
-    manifest(bytes);
+    // The tool still ignores folder metadata, even when the route would reject it.
+    manifest(Buffer.from('{"id":"snap","files":[],"coverage":{"pendingRoots":[null]}}'));
     const result = await querySeedSeries({ action: 'list_seed_outstanding', seriesId: id }, auth, 10);
-    expect(JSON.parse(result).data).toEqual([]);
+    expect(JSON.parse(result)).toEqual({ data: [], truncated: true });
     manifest(bytes);
     expect((await get(url + '/outstanding')).status).toBe(429);
     expect(open).toHaveBeenCalledTimes(2);
@@ -301,7 +323,7 @@ describe('seed series', () => {
     })));
     const res = await get(url + '/outstanding');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ data: Array(100).fill(entry), truncated: true });
+    expect(await res.json()).toEqual({ data: Array(100).fill(entry), truncated: true, pendingRoots: [], pendingRootsTruncated: false });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ key: 'original/snapshots/snap/manifest.json' }));
   });
 
@@ -329,7 +351,7 @@ describe('seed series', () => {
 
   it('never reads an ordinary first-slice base as a checkpoint', async () => {
     select.mockReturnValueOnce(chain([{ series: { ...series, epoch: 0 } }]));
-    expect(await (await get(url + '/outstanding')).json()).toEqual({ data: [], truncated: false });
+    expect(await (await get(url + '/outstanding')).json()).toEqual({ data: [], truncated: false, pendingRoots: [], pendingRootsTruncated: false });
     expect(resolve).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
   });

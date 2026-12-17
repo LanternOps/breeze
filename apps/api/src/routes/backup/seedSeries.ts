@@ -150,7 +150,7 @@ seedSeriesRoutes.get('/seed-series/:id/outstanding',
   async c => {
     const series = await scopedSeries(c);
     if (series instanceof Response) return series;
-    const read = await prepareOutstanding(series, c.get('auth').user.id);
+    const read = await prepareOutstanding(series, c.get('auth').user.id, { includePendingRoots: true });
     if (typeof read !== 'function') return c.json(read, 409);
     return deferOutstanding(c, async () => c.json(await read()));
   },

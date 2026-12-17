@@ -20,6 +20,10 @@
   "seedRestore": {
     "partial": "Backup incompleto",
     "selective": "Só é possível restaurar os arquivos da lista. Selecione os arquivos necessários. A restauração em bare metal ou de uma máquina virtual exige um backup completo.",
+    "folders": "Pastas ainda sem backup",
+    "loading": "Carregando pastas…",
+    "error": "Não foi possível carregar as pastas. Feche e reabra a lista para tentar novamente.",
+    "empty": "Nenhuma pasta na lista.",
     "notReady": "Este ponto de controle ainda não está pronto para restauração. Primeiro, o Breeze precisa confirmá-lo e concluir a lista de arquivos."
   },
   "seedSeries": {
@@ -666,6 +670,7 @@
   },
   "sLAConfigDialog": {
     "seedGrace": "Período de carência do backup inicial (dias)",
+    "seedGraceError": "Insira um número inteiro de 1 a 365.",
     "seedGraceHelp": "Durante o primeiro backup, as notificações podem sofrer atrasos. As metas não atingidas continuam sendo contabilizadas.",
     "saveFailed": "Não foi possível salvar a configuração do SLA.",
     "name": "Nome",

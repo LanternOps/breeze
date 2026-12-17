@@ -1,4 +1,4 @@
-import { SeedRestoreNotice, useSeedPoints } from './RestoreSnapshotStep';
+import { SeedRestoreNotice } from './RestoreSnapshotStep';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -46,6 +46,7 @@ const BACKUP_TYPE_LABELS: Record<Exclude<BackupType, 'file'>, string> = {
 };
 
 type Snapshot = {
+  coverageKind?: string | null;
   deviceId?: string | null;
   id: string;
   label: string | null;
@@ -442,8 +443,7 @@ export default function SnapshotBrowser() {
     () => snapshots.find((snapshot) => snapshot.id === selectedSnapshotId),
     [selectedSnapshotId, snapshots]
   );
-  const points = useSeedPoints(selectedSnapshot?.deviceId, snapshots);
-  const point = points.find(candidate => candidate.baseSnapshotDbId === selectedSnapshotId);
+  const partial = selectedSnapshot?.coverageKind === 'seed_checkpoint';
   const selectedSnapshotDisplayLabel = selectedSnapshot?.label ?? selectedSnapshot?.id ?? 'Snapshot';
   // The "auto-select the first snapshot" effect below only fires (and commits
   // `selectedSnapshotId`) on the render AFTER the fetch resolves — so on the
@@ -640,7 +640,7 @@ export default function SnapshotBrowser() {
               {snapshots.map((snapshot) => (
                 <option key={snapshot.id} value={snapshot.id}>
                   {snapshotOptionLabel(snapshot)}
-                  {points.some(candidate => candidate.baseSnapshotDbId === snapshot.id) ? ` — ${t('seedRestore.partial')}` : ''}
+                  {snapshot.coverageKind === 'seed_checkpoint' ? ` — ${t('seedRestore.partial')}` : ''}
                   {integrityLabel(snapshot.integrityStatus) ? ` — ${integrityLabel(snapshot.integrityStatus)}` : ''}
                 </option>
               ))}
@@ -654,7 +654,7 @@ export default function SnapshotBrowser() {
           </div>
         </div>
 
-        {point && <SeedRestoreNotice point={point} />}
+        {partial && <SeedRestoreNotice key={selectedSnapshot.id} snapshot={selectedSnapshot} />}
         {selectedSnapshot && (
           <div className="grid gap-4 rounded-lg border bg-muted/15 p-4 lg:grid-cols-[1.1fr_0.9fr]">
             <div className="space-y-3">
@@ -671,7 +671,7 @@ export default function SnapshotBrowser() {
                     {BACKUP_TYPE_LABELS[selectedSnapshot.backupType]}
                   </span>
                 )}
-                {!point && selectedSnapshot.bareMetalRestorable === true && (
+                {!partial && selectedSnapshot.bareMetalRestorable === true && (
                   <span data-testid="snapshot-bare-metal-ok" className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700">
                     {t('snapshotBrowser.bareMetalRestorable')}
                   </span>

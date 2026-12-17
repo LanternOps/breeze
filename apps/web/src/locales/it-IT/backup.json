@@ -20,6 +20,10 @@
   "seedRestore": {
     "partial": "Backup incompleto",
     "selective": "Puoi ripristinare solo i file elencati. Seleziona i file che ti servono. Per il ripristino bare metal o di una macchina virtuale è necessario un backup completo.",
+    "folders": "Cartelle non ancora incluse nel backup",
+    "loading": "Caricamento delle cartelle…",
+    "error": "Impossibile caricare le cartelle. Chiudi e riapri l’elenco per riprovare.",
+    "empty": "Nessuna cartella in elenco.",
     "notReady": "Questo punto di controllo non è ancora pronto per il ripristino. Breeze deve prima confermarlo e completare l’elenco dei file."
   },
   "seedSeries": {
@@ -666,6 +670,7 @@
   },
   "sLAConfigDialog": {
     "seedGrace": "Periodo di tolleranza per il backup iniziale (giorni)",
+    "seedGraceError": "Inserisci un numero intero da 1 a 365.",
     "seedGraceHelp": "Durante il primo backup, le notifiche possono subire ritardi. Gli obiettivi non raggiunti vengono comunque conteggiati.",
     "saveFailed": "Impossibile salvare la configurazione SLA.",
     "name": "Nome",

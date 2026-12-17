@@ -33,15 +33,33 @@ describe('RestoreWizard', () => {
     authState.user = { mfaEnabled: true };
   });
 
-  it('marks only a promoted checkpoint and keeps the newer complete snapshot first', async () => {
+  it('keeps an older incomplete backup marked without a matching series', async () => {
+    fetchMock.mockImplementation(async input => {
+      if (input === '/backup/snapshots') return makeJsonResponse({ data: [
+        { id: 'old', deviceId: 'dev', label: 'Old', coverageKind: 'seed_checkpoint', bareMetalRestorable: true },
+      ] });
+      if (String(input).includes('seed-series')) return makeJsonResponse({}, false);
+      return makeJsonResponse({ data: [] });
+    });
+    render(<RestoreWizard />);
+    expect(await screen.findByTestId('seed-restore-notice')).toHaveTextContent('Incomplete backup');
+    expect(screen.queryByTestId('seed-folders-toggle')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+    expect(screen.getByTestId('restore-type-full')).toBeDisabled();
+  });
+
+  it('marks incomplete backups and keeps the newer complete snapshot first', async () => {
     fetchMock.mockImplementation(async input => {
       if (input === '/backup/snapshots') return makeJsonResponse({ data: [
         { id: 'new', deviceId: 'dev', label: 'Newest' },
-        { id: 'part', deviceId: 'dev', label: 'Earlier' },
+        { id: 'part', deviceId: 'dev', label: 'Earlier', coverageKind: 'seed_checkpoint' },
       ] });
+      if (input === '/backup/seed-series/series/outstanding') {
+        return makeJsonResponse({ pendingRoots: ['/<img src=x>'], pendingRootsTruncated: true });
+      }
       if (input === '/backup/seed-series?deviceId=dev') return makeJsonResponse({ data: [
         { baseSnapshotDbId: 'new', lastAdvanceAt: null },
-        { baseSnapshotDbId: 'part', lastAdvanceAt: '2026-10-20T10:00:00Z', outstandingFiles: 7 },
+        { id: 'series', baseSnapshotDbId: 'part', lastAdvanceAt: '2026-10-20T10:00:00Z', outstandingFiles: 7 },
       ] });
       return makeJsonResponse({ data: [] });
     });
@@ -49,7 +67,13 @@ describe('RestoreWizard', () => {
     const partial = await screen.findByRole('button', { name: /Earlier.*Incomplete backup/ });
     expect(screen.queryByTestId('seed-restore-notice')).toBeNull();
     fireEvent.click(partial);
-    expect(screen.getByTestId('seed-restore-notice').textContent).toContain('Files not backed up (7)');
+    expect(await screen.findByText('Files not backed up (7)')).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/outstanding'))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Folders not yet backed up' }));
+    expect(screen.getByTestId('seed-folders-loading')).toBeTruthy();
+    expect((await screen.findByText('/<img src=x>')).tagName).toBe('LI');
+    expect(screen.getByRole('list', { name: 'Folders not yet backed up' })).toHaveAttribute('tabindex', '0');
+    expect(screen.getByTestId('seed-folders-truncated')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
     expect(screen.getByRole('button', { name: /Full restore/i })).toBeDisabled();
     expect(screen.getByTestId('seed-restore-notice').textContent).toContain('Only listed files');

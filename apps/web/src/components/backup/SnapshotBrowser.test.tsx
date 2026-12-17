@@ -86,16 +86,58 @@ describe('SnapshotBrowser', () => {
     });
   });
 
-  it('marks only a promoted checkpoint and keeps the newer complete snapshot first', async () => {
+  it('keeps an older incomplete backup marked without a matching series', async () => {
+    fetchMock.mockImplementation(async input => {
+      if (input === '/backup/snapshots') return makeJsonResponse({ data: [
+        { id: 'old', deviceId: 'dev', label: 'Old', coverageKind: 'seed_checkpoint', bareMetalRestorable: true },
+      ] });
+      if (String(input).includes('seed-series')) return makeJsonResponse({}, false);
+      return makeJsonResponse({ data: [] });
+    });
+    render(<SnapshotBrowser />);
+    expect(await screen.findByTestId('seed-restore-notice')).toHaveTextContent('Incomplete backup');
+    expect(screen.queryByTestId('seed-folders-toggle')).toBeNull();
+    expect(screen.queryByTestId('snapshot-bare-metal-ok')).toBeNull();
+    expect(screen.getByRole('option', { name: /Old/ })).toHaveTextContent('Incomplete backup');
+  });
+
+  it.each(['empty', 'limited', 'error'])('handles a %s folder result even with zero outstanding files', async state => {
+    let advanced = false;
+    fetchMock.mockImplementation(async input => {
+      if (input === '/backup/snapshots') return makeJsonResponse({ data: [
+        { id: 'part', deviceId: 'dev', label: 'Earlier', coverageKind: 'seed_checkpoint' },
+      ] });
+      if (input === '/backup/seed-series?deviceId=dev') return makeJsonResponse({ data: [
+        { id: 'series', baseSnapshotDbId: advanced ? 'other' : 'part', outstandingFiles: 0 },
+      ] });
+      if (input === '/backup/seed-series/series/outstanding') {
+        if (state === 'limited') return makeJsonResponse({}, false, 429);
+        advanced = state === 'error';
+        return makeJsonResponse({ pendingRoots: advanced ? ['/wrong'] : [], pendingRootsTruncated: false });
+      }
+      return makeJsonResponse({ data: [] });
+    });
+    render(<SnapshotBrowser />);
+    fireEvent.click(await screen.findByTestId('seed-folders-toggle'));
+    expect(await screen.findByTestId(`seed-folders-${state}`)).toBeTruthy();
+    expect(screen.queryByText('/wrong')).toBeNull();
+  });
+
+  it('marks incomplete backups and keeps the newer complete snapshot first', async () => {
     let refreshed = false;
+    let attempts = 0;
     fetchMock.mockImplementation(async input => {
       if (input === '/backup/snapshots') return makeJsonResponse({ data: [
         { id: 'new', deviceId: 'dev', label: 'Newest' },
-        { id: 'part', deviceId: 'dev', label: 'Earlier' },
+        { id: 'part', deviceId: 'dev', label: 'Earlier', coverageKind: 'seed_checkpoint' },
       ] });
+      if (input === '/backup/seed-series/series/outstanding') {
+        if (++attempts === 1) return makeJsonResponse({}, false);
+        return makeJsonResponse({ pendingRoots: ['/Photos'], pendingRootsTruncated: false });
+      }
       if (input === '/backup/seed-series?deviceId=dev') return makeJsonResponse({ data: [
         { baseSnapshotDbId: 'new', lastAdvanceAt: refreshed ? '2026-10-21T10:00:00Z' : null },
-        { baseSnapshotDbId: 'part', lastAdvanceAt: '2026-10-20T10:00:00Z', outstandingFiles: 7 },
+        { id: 'series', baseSnapshotDbId: refreshed ? 'other' : 'part', lastAdvanceAt: '2026-10-20T10:00:00Z', outstandingFiles: 7 },
       ] });
       return makeJsonResponse({ data: [] });
     });
@@ -103,11 +145,20 @@ describe('SnapshotBrowser', () => {
     const option = await screen.findByRole('option', { name: /Earlier.*Incomplete backup/ });
     expect(screen.queryByTestId('seed-restore-notice')).toBeNull();
     fireEvent.change(option.parentElement!, { target: { value: 'part' } });
-    expect(screen.getByTestId('seed-restore-notice').textContent).toContain('Files not backed up (7)');
+    expect(await screen.findByText('Files not backed up (7)')).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/outstanding'))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Folders not yet backed up' }));
+    expect(screen.getByTestId('seed-folders-loading')).toBeTruthy();
+    expect(await screen.findByTestId('seed-folders-error')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('seed-folders-toggle'));
+    fireEvent.click(screen.getByTestId('seed-folders-toggle'));
+    expect(await screen.findByText('/Photos')).toBeTruthy();
     expect(screen.getByTestId('snapshot-browser-restore-link').getAttribute('href')).toContain('part');
     refreshed = true;
     fireEvent.click(screen.getByRole('button', { name: /Refresh/i }));
-    expect(await screen.findByRole('option', { name: /Newest.*Incomplete backup/ })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId('seed-folders-toggle')).toBeNull());
+    expect(screen.getByTestId('seed-restore-notice')).toBeTruthy();
+    expect(screen.getByRole('option', { name: /Newest/ })).not.toHaveTextContent('Incomplete backup');
   });
 
   it('renders snapshot protection details for the selected snapshot', async () => {

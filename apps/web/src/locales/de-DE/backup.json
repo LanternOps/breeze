@@ -20,6 +20,10 @@
   "seedRestore": {
     "partial": "Unvollständige Sicherung",
     "selective": "Nur die aufgeführten Dateien können wiederhergestellt werden. Wählen Sie die benötigten Dateien aus. Für die Bare-Metal-Wiederherstellung und die Wiederherstellung virtueller Maschinen ist eine vollständige Sicherung erforderlich.",
+    "folders": "Noch nicht gesicherte Ordner",
+    "loading": "Ordner werden geladen…",
+    "error": "Ordner konnten nicht geladen werden. Schließen und öffnen Sie die Liste erneut.",
+    "empty": "Keine Ordner aufgeführt.",
     "notReady": "Dieser Prüfpunkt ist noch nicht für die Wiederherstellung bereit. Breeze muss ihn zuerst bestätigen und die Dateiliste fertigstellen."
   },
   "seedSeries": {
@@ -666,6 +670,7 @@
   },
   "sLAConfigDialog": {
     "seedGrace": "Karenzzeit für die Erstsicherung (Tage)",
+    "seedGraceError": "Geben Sie eine ganze Zahl zwischen 1 und 365 ein.",
     "seedGraceHelp": "Während der Erstsicherung können Benachrichtigungen verzögert werden. Verfehlte Ziele werden weiterhin gezählt.",
     "saveFailed": "Die SLA-Konfiguration konnte nicht gespeichert werden.",
     "name": "Name",

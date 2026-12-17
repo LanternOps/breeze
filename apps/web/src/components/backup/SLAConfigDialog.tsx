@@ -43,6 +43,9 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
   const [name, setName] = useState(config?.name ?? '');
   const [rpoMinutes, setRpoMinutes] = useState(config?.rpoTargetMinutes ?? 60);
   const [rtoMinutes, setRtoMinutes] = useState(config?.rtoTargetMinutes ?? 120);
+  const [graceInput, setGraceInput] = useState(String(config?.seedOverdueGraceDays ?? 30));
+  const seedOverdueGraceDays = Number(graceInput);
+  const graceValid = Number.isInteger(seedOverdueGraceDays) && seedOverdueGraceDays >= 1 && seedOverdueGraceDays <= 365;
   const [alertOnBreach, setAlertOnBreach] = useState(config?.alertOnBreach ?? true);
   const [active, setActive] = useState(config?.isActive ?? true);
   const [scopeMode, setScopeMode] = useState<ScopeMode>(
@@ -81,6 +84,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
   }, []);
 
   const handleSave = useCallback(async () => {
+    if (!graceValid) return;
     setError(undefined);
     if (!name.trim()) {
       setError('Name is required');
@@ -115,6 +119,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
         name,
         rpoTargetMinutes: rpoMinutes,
         rtoTargetMinutes: rtoMinutes,
+        seedOverdueGraceDays,
         alertOnBreach,
         isActive: active,
         ...(scopeEmpty
@@ -141,7 +146,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
     } finally {
       setSaving(false);
     }
-  }, [t, active, alertOnBreach, config?.id, config?.targetDevices, config?.targetGroups, deviceOptions.canSubmit, isEdit, name, onClose, rpoMinutes, rtoMinutes, scopeMode, selectedDeviceIds, selectedGroupIds]);
+  }, [t, active, alertOnBreach, config?.id, config?.targetDevices, config?.targetGroups, deviceOptions.canSubmit, graceValid, isEdit, name, onClose, rpoMinutes, rtoMinutes, scopeMode, seedOverdueGraceDays, selectedDeviceIds, selectedGroupIds]);
 
   const toggleGroup = (id: string) => {
     setSelectedGroupIds((prev) =>
@@ -206,28 +211,33 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
             </div>
           </div>
 
-          {/* Config reads include grace, but POST and PATCH do not accept it yet. */}
-          {(!isEdit || config?.seedOverdueGraceDays != null) && (
-            <div>
-              <label htmlFor="sla-seed-grace" className="text-xs font-medium text-muted-foreground">
-                {t('sLAConfigDialog.seedGrace')}
-              </label>
-              <input
-                id="sla-seed-grace"
-                data-testid="sla-seed-grace"
-                aria-describedby="sla-seed-grace-help"
-                type="number"
-                min={1}
-                max={365}
-                value={config?.seedOverdueGraceDays ?? 30}
-                readOnly
-                className="mt-1 h-10 w-full rounded-md border bg-muted px-3 text-sm"
-              />
-              <p id="sla-seed-grace-help" data-testid="sla-seed-grace-help" className="mt-1 text-xs text-muted-foreground">
-                {t('sLAConfigDialog.seedGraceHelp')}
+          <div>
+            <label htmlFor="sla-seed-grace" className="text-xs font-medium text-muted-foreground">
+              {t('sLAConfigDialog.seedGrace')}
+            </label>
+            <input
+              id="sla-seed-grace"
+              data-testid="sla-seed-grace"
+              aria-describedby={graceValid ? 'sla-seed-grace-help' : 'sla-seed-grace-help sla-seed-grace-error'}
+              aria-invalid={!graceValid}
+              type="number"
+              min={1}
+              max={365}
+              step={1}
+              required
+              value={graceInput}
+              onChange={(e) => setGraceInput(e.target.value)}
+              className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
+            />
+            <p id="sla-seed-grace-help" data-testid="sla-seed-grace-help" className="mt-1 text-xs text-muted-foreground">
+              {t('sLAConfigDialog.seedGraceHelp')}
+            </p>
+            {!graceValid && (
+              <p id="sla-seed-grace-error" data-testid="sla-seed-grace-error" role="alert" className="mt-1 text-xs text-destructive">
+                {t('sLAConfigDialog.seedGraceError')}
               </p>
-            </div>
-          )}
+            )}
+          </div>
 
           {/* Target Scope */}
           <div>
@@ -334,7 +344,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
           <button
             type="button"
             onClick={handleSave}
-            disabled={saving || (scopeMode === 'devices' && !deviceOptions.canSubmit)}
+            disabled={saving || !graceValid || (scopeMode === 'devices' && !deviceOptions.canSubmit)}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}

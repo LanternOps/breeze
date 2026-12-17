@@ -76,10 +76,10 @@ export function checkpointReadError(err: unknown) {
 }
 
 // Resolve the verified base under RLS. Invoke the returned function only after commit.
-export async function prepareOutstanding(series: Series, userId: string) {
+export async function prepareOutstanding(series: Series, userId: string, { includePendingRoots = false } = {}) {
   const { baseSnapshotDbId, orgId, deviceId, id, storageIdentity } = series;
   if (series.epoch === 0) {
-    return async () => ({ data: [], truncated: false });
+    return async () => ({ data: [], truncated: false, pendingRoots: [], pendingRootsTruncated: false });
   }
   if (!baseSnapshotDbId) return { error: 'No verified base available' };
   const [base] = await db.select({
@@ -111,26 +111,35 @@ export async function prepareOutstanding(series: Series, userId: string) {
       provider: 's3', providerConfig: resolved.providerConfig, orgId,
       key: physicalKeyFor(root, backupSnapshotManifestKey(base.snapshotId)), maxBytes: MANIFEST_STREAM_MAX_BYTES,
     });
-    return outstanding(stream, base.snapshotId, base.manifestSha256, series.outstandingFiles);
+    return outstanding(stream, base.snapshotId, base.manifestSha256, series.outstandingFiles, includePendingRoots);
   };
 }
 
+const MAX_PATH_LENGTH = 32768;
+const MAX_PENDING_ROOTS = 2000; // agent/internal/backup/seed_checkpoint.go coverageSampleLimit
 const entry = z.object({
-  path: z.string().min(1).max(32768),
+  path: z.string().min(1).max(MAX_PATH_LENGTH),
   reason: z.enum(['too_large_for_session', 'unreadable', 'set_aside_after_crashes']),
 });
 
 // scanManifest validates the complete manifest but exposes only top-level
 // scalars and files[]. Observe the same byte stream with its unpacked tokenizer
-// to retain only coverage.outstanding[].{path,reason}. Never pack arbitrary
-// strings, even keys. The bare tokenizer is missing from the 3.7.0 typings.
-async function outstanding(source: NodeJS.ReadableStream, id: string, digest: string, count: number | null) {
+// to retain only coverage.outstanding[].{path,reason} and, for the restore
+// view, pending folders. Never pack arbitrary strings, even keys.
+// The bare tokenizer is missing from the 3.7.0 typings.
+async function outstanding(
+  source: NodeJS.ReadableStream, id: string, digest: string, count: number | null, includePendingRoots: boolean,
+) {
   const parse = (streamJsonParser as unknown as {
     jsonParser(opts: { packValues: false; streamValues: true }): (input: string | typeof none) => unknown;
   }).jsonParser({ packValues: false, streamValues: true });
   const hash = createHash('sha256');
   const decoder = new StringDecoder('utf8');
   const data: z.infer<typeof entry>[] = [];
+  const pendingRoots: string[] = [];
+  let pendingRootsTruncated = false;
+  let pendingField: 'pendingRoots' | 'pendingRootsTruncated' | undefined;
+  let readingRoots = false;
   let depth = 0, key = '', value = '', readingKey = false, coverage = false, files = false;
   let current: Record<string, string> | undefined;
   const seen = new Set<string>();
@@ -146,12 +155,42 @@ async function outstanding(source: NodeJS.ReadableStream, id: string, digest: st
         hasFilesArray = true;
         expectingFiles = false;
       }
+      if (pendingField === 'pendingRoots') {
+        if (token.name !== 'startArray') throw Error('Invalid pending folders');
+        readingRoots = true;
+        pendingField = undefined;
+      } else if (pendingField === 'pendingRootsTruncated') {
+        if (token.name !== 'trueValue' && token.name !== 'falseValue') throw Error('Invalid truncation flag');
+        pendingRootsTruncated = token.name === 'trueValue';
+        pendingField = undefined;
+      } else if (readingRoots) {
+        switch (token.name) {
+          case 'startString': value = ''; break;
+          case 'stringChunk':
+            value += token.value;
+            if (value.length > MAX_PATH_LENGTH) throw Error('Invalid pending folder');
+            break;
+          case 'endString':
+            if (!value || pendingRoots.length >= MAX_PENDING_ROOTS) throw Error('Invalid pending folder');
+            pendingRoots.push(value);
+            break;
+          case 'endArray':
+            readingRoots = false;
+            depth--;
+            break;
+          default: throw Error('Invalid pending folder');
+        }
+        continue;
+      }
       switch (token.name) {
         case 'startKey': key = ''; readingKey = true; break;
         case 'endKey':
           readingKey = false;
           expectingFiles = depth === 1 && key === 'files';
-          if ((depth === 1 && key === 'coverage') || (depth === 2 && coverage && key === 'outstanding') ||
+          if (includePendingRoots && depth === 2 && coverage && (key === 'pendingRoots' || key === 'pendingRootsTruncated')) {
+            pendingField = key;
+          }
+          if (pendingField || (depth === 1 && key === 'coverage') || (depth === 2 && coverage && key === 'outstanding') ||
               (depth === 4 && current && (key === 'path' || key === 'reason'))) {
             if (seen.has(key)) throw Error('Repeated coverage field');
             seen.add(key);
@@ -159,10 +198,10 @@ async function outstanding(source: NodeJS.ReadableStream, id: string, digest: st
           break;
         case 'startString': value = ''; break;
         case 'stringChunk':
-          if (readingKey && key.length < 16) key += token.value.slice(0, 16);
+          if (readingKey && key.length < 24) key += token.value.slice(0, 24);
           else if (!readingKey && depth === 4 && current && (key === 'path' || key === 'reason')) {
             value += token.value;
-            if (value.length > 32768) throw Error('Invalid outstanding file');
+            if (value.length > MAX_PATH_LENGTH) throw Error('Invalid outstanding file');
           }
           break;
         case 'endString':
@@ -210,5 +249,5 @@ async function outstanding(source: NodeJS.ReadableStream, id: string, digest: st
   if (!hasFilesArray || Number(scanned.fields?.formatVersion) === 4) throw new UnsupportedManifest();
   if (scanned.id !== id || hash.digest('hex') !== digest) throw Error('Manifest mismatch');
   // Only a positive count from promotion can corroborate a complete list.
-  return { data, truncated: truncated || !count || count !== data.length };
+  return { data, truncated: truncated || !count || count !== data.length, pendingRoots, pendingRootsTruncated };
 }

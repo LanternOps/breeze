@@ -20,6 +20,10 @@
   "seedRestore": {
     "partial": "Sauvegarde incomplète",
     "selective": "Seuls les fichiers de la liste peuvent être restaurés. Sélectionnez les fichiers dont vous avez besoin. Une restauration sur matériel nu ou sur une machine virtuelle nécessite une sauvegarde complète.",
+    "folders": "Dossiers pas encore sauvegardés",
+    "loading": "Chargement des dossiers…",
+    "error": "Impossible de charger les dossiers. Fermez puis rouvrez la liste pour réessayer.",
+    "empty": "Aucun dossier répertorié.",
     "notReady": "Ce point de contrôle ne peut pas encore servir à une restauration. Breeze doit d’abord le confirmer et terminer la liste des fichiers."
   },
   "seedSeries": {
@@ -666,6 +670,7 @@
   },
   "sLAConfigDialog": {
     "seedGrace": "Délai de grâce pour la sauvegarde initiale (jours)",
+    "seedGraceError": "Entrez un nombre entier de 1 à 365.",
     "seedGraceHelp": "Lors de la première sauvegarde, les notifications peuvent être différées. Les objectifs non atteints restent comptabilisés.",
     "saveFailed": "Impossible d’enregistrer la configuration du SLA.",
     "name": "Nom",

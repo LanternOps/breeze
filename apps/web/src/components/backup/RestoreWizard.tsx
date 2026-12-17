@@ -44,7 +44,6 @@ import {
 } from './folderSelection';
 import RestoreSnapshotStep, {
   SeedRestoreNotice,
-  useSeedPoints,
   groupSnapshotsByDevice,
   snapshotDeviceKey,
   type RestoreSnapshot,
@@ -289,9 +288,8 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
     return group.snapshots.find((snap) => snap.id === pickedSnapshotId) ?? group.snapshots[0];
   }, [deviceGroups, deviceKey, pickedSnapshotId]);
   const snapshotId = selectedSnapshot?.id ?? '';
-  const points = useSeedPoints(selectedSnapshot?.deviceId, snapshots);
-  const point = points.find(candidate => candidate.baseSnapshotDbId === snapshotId);
-  const restoreType = point ? 'selective' : requestedType;
+  const partial = selectedSnapshot?.coverageKind === 'seed_checkpoint';
+  const restoreType = partial ? 'selective' : requestedType;
 
   // #11026: while the file list is being built nothing is cached that is worth
   // keeping, so its arrival starts the listing again from the root.
@@ -643,7 +641,6 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
         <div className="mt-6 space-y-6">
           {step === 0 && (
             <RestoreSnapshotStep
-              points={points}
               groups={deviceGroups}
               deviceKey={deviceKey}
               onDeviceChange={setChosenDeviceKey}
@@ -655,12 +652,12 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
             />
           )}
 
-          {point && <SeedRestoreNotice point={point} />}
+          {partial && <SeedRestoreNotice key={selectedSnapshot.id} snapshot={selectedSnapshot} />}
           {step === 1 && (
             <div className="space-y-4">
               <div>
                 <h3 className="text-lg font-semibold text-foreground">{t('restoreWizard.selectRestoreType')}</h3>
-                {!point && (
+                {!partial && (
                   <p className="text-sm text-muted-foreground">
                     {t('restoreWizard.fullRestoresEverythingSelectiveRestoresSpecificFiles')}
                   </p>
@@ -669,7 +666,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
               <div className="grid gap-4 md:grid-cols-2">
                 <button
                   data-testid="restore-type-full"
-                  disabled={Boolean(point)}
+                  disabled={partial}
                   onClick={() => setRestoreType('full')}
                   className={cn(
                     'rounded-lg border p-4 text-left disabled:opacity-50',
