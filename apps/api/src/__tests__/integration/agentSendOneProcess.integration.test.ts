@@ -55,6 +55,7 @@ import { claimAgentCommandRelayShard, releaseAgentCommandRelayClaim } from '../.
 import * as agentWs from '../../routes/agentWs';
 import { monitorRoutes } from '../../routes/monitors';
 import { shutdownAgentCommandRelayQueue } from '../../services/agentCommandRelay';
+import { queueCommandForExecution } from '../../services/commandQueue';
 import { setAgentPresence } from '../../services/agentPresence';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 import * as registry from '../../services/instanceRegistry';
@@ -211,6 +212,37 @@ describe('one API process: a send is main\'s, with a stale self-lease in Redis (
       closeAfterCheck(2);
       expect(await test()).toMatchObject({ status: 'queued' });
       expect(frames).toHaveLength(1);
+      await expectNoRelay();
+    }, 20_000);
+  });
+
+  // #14401: main pushed these inside the result's transaction, where a lease is never read.
+  describe('a follow-up command delivered after its result has committed (#14401)', () => {
+    const queueFollowUp = async () => {
+      const queued = await withSystemDbAccessContext(() =>
+        queueCommandForExecution(relay, 'collect_audit_policy', {}, { preferHeartbeat: false, deferDelivery: true }));
+      return { id: queued.command!.id, deliver: queued.deliver! };
+    };
+    const row = async (id: string) =>
+      (await getTestDb().select().from(deviceCommands).where(eq(deviceCommands.id, id)))[0]!;
+
+    it('agent connected here: written to its socket, with no Redis command', async () => {
+      openSocket();
+      const { id, deliver } = await queueFollowUp();
+      const { commands } = await redisCommandsOf(deliver);
+      expect(commands).toEqual([]);
+      expect(frames.map((frame) => JSON.parse(frame))).toMatchObject([{ id, type: 'collect_audit_policy', payload: {} }]);
+      expect(await row(id)).toMatchObject({ status: 'sent' });
+      await expectNoRelay();
+    }, 20_000);
+
+    it('agent connected nowhere: one lease read, and the command waits for the heartbeat as on main', async () => {
+      await getTestRedis().del(`agent-presence:${agentId}`);
+      const { id, deliver } = await queueFollowUp();
+      const { commands } = await redisCommandsOf(deliver);
+      expect(commands).toEqual([`get agent-presence:${agentId}`]);
+      expect(frames).toEqual([]);
+      expect(await row(id)).toMatchObject({ status: 'pending', executedAt: null });
       await expectNoRelay();
     }, 20_000);
   });
