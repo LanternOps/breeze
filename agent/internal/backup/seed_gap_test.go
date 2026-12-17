@@ -5,12 +5,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestSeedGap(t *testing.T) {
-	for _, tc := range []string{"empty", "two", "only-filtered-child", "link", "file", "fresh-file", "case", "placeholder", "vanished", "filter", "retry", "volume"} {
+	for _, tc := range []string{"empty", "two", "only-filtered-child", "link", "file", "fresh-file", "case", "case-denied", "placeholder", "vanished", "filter", "retry", "volume"} {
 		t.Run(tc, func(t *testing.T) {
 			s := newSeriesServer(t, 1)
 			name := filepath.Join(s.root, "f000")
@@ -25,7 +26,7 @@ func TestSeedGap(t *testing.T) {
 				s.extraRoots = []string{other}
 				settledFile(t, other, "healthy", "ok")
 			}
-			if tc == "case" {
+			if tc == "case" || tc == "case-denied" {
 				if os.Geteuid() == 0 {
 					t.Skip("requires unprivileged listing")
 				}
@@ -55,7 +56,7 @@ func TestSeedGap(t *testing.T) {
 				} else {
 					must(os.WriteFile(s.root, []byte("other"), 0600))
 				}
-			case "case":
+			case "case", "case-denied":
 				gap = filepath.Join(s.root, "dir")
 				must(os.Rename(filepath.Dir(name), gap))
 				must(os.Chmod(gap, 0))
@@ -64,6 +65,9 @@ func TestSeedGap(t *testing.T) {
 						t.Error(err)
 					}
 				})
+				if tc == "case-denied" {
+					denyListing(t, gap)
+				}
 			case "volume":
 				must(filepath.WalkDir(s.stage, func(p string, d fs.DirEntry, err error) error {
 					if err != nil || d.Name() != "directories" {
@@ -131,10 +135,18 @@ func TestSeedGap(t *testing.T) {
 				carried = 0
 			}
 			extra := 0
-			if tc == "case" {
-				extra = 1
-			} // unreadable directory now requires its own mode entry
-			if wire == nil || wire.CoverageKind != selectionComplete || j.Status != status || j.ErrorCount != wantErrors || j.SeedResult.UnknownSubtrees != unknown || j.SeedResult.OutstandingFiles != outstanding || j.SeedResult.Outcomes != (seedOutcomes{Carried: carried, Replaced: int64(len(base.Files)) - carried}) ||
+			outcomes := seedOutcomes{Carried: carried, Replaced: int64(len(base.Files)) - carried}
+			windowsCase := tc == "case" && runtime.GOOS == "windows"
+			if tc == "case" || tc == "case-denied" {
+				extra = 1 // chmod requires a directory entry for mode or ReadOnly
+				if windowsCase {
+					// ReadOnly still permits listing. The old spelling disappears
+					// and the new spelling is inventoried alongside f000.
+					status, wantErrors, unknown = jobStatusCompleted, 0, 0
+					outcomes = seedOutcomes{Replaced: 1, DroppedDeleted: 1}
+				}
+			}
+			if wire == nil || wire.CoverageKind != selectionComplete || j.Status != status || j.ErrorCount != wantErrors || j.SeedResult.UnknownSubtrees != unknown || j.SeedResult.OutstandingFiles != outstanding || j.SeedResult.Outcomes != outcomes ||
 				wire.IncompleteFiles != int(outstanding) || len(wire.Files) != len(base.Files)+extra {
 				t.Fatalf("status %s errors %d result %+v", j.Status, j.ErrorCount, j.SeedResult)
 			}
@@ -157,7 +169,11 @@ func TestSeedGap(t *testing.T) {
 				t.Fatal(res)
 			}
 			for _, f := range base.Files {
-				data, err := os.ReadFile(filepath.Join(out, RestoreKey(f)))
+				restored := f
+				if windowsCase && f.SourcePath == name {
+					restored = entryFor(t, wire, filepath.Join(gap, "keep"))
+				}
+				data, err := os.ReadFile(filepath.Join(out, RestoreKey(restored)))
 				must(err)
 				if string(data) != string(s.store.files[f.BackupPath]) {
 					t.Fatal(f.SourcePath)

@@ -127,12 +127,12 @@ func measureSeedScalePhase(t *testing.T, workspace string, run func()) seedScale
 			}
 		}
 	}()
-	start := time.Now()
+	start := seedScaleNow()
 	func() {
 		defer func() { close(stop); <-done }()
 		run()
 	}()
-	phase.Seconds = time.Since(start).Seconds()
+	phase.Seconds = seedScaleSeconds(start, seedScaleNow())
 	sample()
 	if probeErr != nil {
 		t.Fatal(probeErr)
