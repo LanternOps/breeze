@@ -9,6 +9,7 @@
  * authorization context per partner so one failure never
  * blocks the rest. Never refuses boot.
  */
+import { withBootAdvisoryLock, type BootLockResult } from '../../../db/bootAdvisoryLock';
 import { eq, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../../db';
 import { configPolicyAlertRules, configPolicyMonitoringWatches, partners } from '../../../db/schema';
@@ -268,4 +269,48 @@ export async function runLegacyAlertingRetirement(
   }
   const remaining = await checkLegacyAlertingRetired();
   return { partners, converted, retired, failed, attempts, remaining };
+}
+
+/**
+ * The boot entry point (#13656 W4f). State converges when several processes
+ * sweep at once (per-partner lock, unique ledger, compare-and-set retire), but
+ * the losers' conversions can end `preview_stale` or `conversion_contended`
+ * and are then reported as failed and retried. Each pass (sweep plus count)
+ * runs on one process at a time. The lock is NOT held across the retry delays:
+ * every process follows the same delay schedule, so a holder that dies between
+ * passes leaves the next pass to a process that is still running. A process
+ * that never got a pass returns `ran: false`; one that got at least one
+ * returns the totals of its passes. With one process this is the loop in
+ * {@link runLegacyAlertingRetirement}: same passes, same delays, same log lines.
+ */
+export async function runLegacyAlertingRetirementAtBoot(
+  options: { retryDelaysMs?: readonly number[] } = {},
+): Promise<BootLockResult<RetirementRunResult>> {
+  const delays = options.retryDelaysMs ?? [];
+  let partners = 0, converted = 0, retired = 0, failed = 0, attempts = 0;
+  let lastReason: 'held' | 'unavailable' = 'held';
+  if (!sweepEnabled()) {
+    console.warn('[legacy-alerting-retirement] sweep disabled by BREEZE_LEGACY_ALERTING_SWEEP=false; only counting');
+  } else {
+    for (let i = 0; ; i++) {
+      const pass = await withBootAdvisoryLock('legacy-alerting-retirement', () => sweepAllPartnersOnce());
+      if (pass.ran) {
+        attempts += 1;
+        partners += pass.value.partners; converted += pass.value.converted; retired += pass.value.retired;
+        failed = pass.value.failed;
+        if (failed === 0) break;
+        if (i < delays.length) {
+          console.warn(`[legacy-alerting-retirement] ${failed} failure(s); retrying in ${Math.round(delays[i]! / 1000)}s`);
+        }
+      } else {
+        lastReason = pass.reason;
+      }
+      if (i >= delays.length) break;
+      await new Promise((resolve) => setTimeout(resolve, delays[i]));
+    }
+    if (attempts === 0) return { ran: false, reason: lastReason };
+  }
+  // Once, after every pass, so an intermediate failure never raises the unretired alarm.
+  const remaining = await checkLegacyAlertingRetired();
+  return { ran: true, value: { partners, converted, retired, failed, attempts, remaining }, locked: true };
 }

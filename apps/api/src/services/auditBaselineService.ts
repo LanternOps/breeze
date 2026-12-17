@@ -1,6 +1,7 @@
 import { and, desc, eq, ne, sql } from 'drizzle-orm';
 import { testRegexBounded } from '@breeze/shared/validators';
-import { db } from '../db';
+import { db, withSystemDbAccessContext } from '../db';
+import { withBootAdvisoryLock, type BootLockResult } from '../db/bootAdvisoryLock';
 import {
   auditBaselines,
   auditBaselineResults,
@@ -733,4 +734,14 @@ export async function processCollectedAuditPolicyCommandResult(
   const evaluation = await evaluateLatestAuditPolicyForDevice(deviceId);
 
   return { state, evaluation };
+}
+
+/**
+ * The boot entry point (#13656 W4f). `audit_baselines` has no unique key on
+ * `(org_id, name, os_type, profile)` in the live schema, so two processes
+ * booting together would each insert the same rows; the seed runs on one
+ * process at a time instead.
+ */
+export function seedDefaultAuditBaselinesAtBoot(): Promise<BootLockResult<{ created: number }>> {
+  return withBootAdvisoryLock('audit-baseline-templates', () => withSystemDbAccessContext(() => seedDefaultAuditBaselines()));
 }

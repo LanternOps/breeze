@@ -1,5 +1,6 @@
 import { eq, sql } from 'drizzle-orm';
-import { db } from '../db';
+import { db, withSystemDbAccessContext } from '../db';
+import { withBootAdvisoryLock, type BootLockResult } from '../db/bootAdvisoryLock';
 import { c2cConnections } from '../db/schema';
 import { decryptForColumn, encryptSecret, isEncryptedSecret } from './secretCrypto';
 
@@ -120,4 +121,13 @@ export async function backfillC2cConnectionSecrets(batchSize = 500): Promise<{ s
   }
 
   return { scanned, updated };
+}
+
+/**
+ * The boot entry point (#13656 W4f). The backfill reads a batch of plaintext
+ * rows and then updates each one, so two processes running it together would
+ * each encrypt (and count) every row; it runs on one process at a time instead.
+ */
+export function backfillC2cConnectionSecretsAtBoot(): Promise<BootLockResult<{ scanned: number; updated: number }>> {
+  return withBootAdvisoryLock('c2c-secrets-backfill', () => withSystemDbAccessContext(() => backfillC2cConnectionSecrets()));
 }

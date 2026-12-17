@@ -230,8 +230,8 @@ import { playbookRoutes } from './routes/playbooks';
 import { remediationSuggestionRoutes } from './routes/remediationSuggestions';
 import { fixMemoryRoutes } from './routes/fixMemory';
 import { seedBuiltInPlaybooks } from './services/builtInPlaybooks';
-import { ensureSystemLibraryScripts } from './services/systemScriptLibrary';
-import { runLegacyAlertingRetirement, LEGACY_ALERTING_RETRY_DELAYS_MS } from './services/monitors/conversion/retirementSweep';
+import { ensureSystemLibraryScriptsAtBoot } from './services/systemScriptLibrary';
+import { runLegacyAlertingRetirementAtBoot, LEGACY_ALERTING_RETRY_DELAYS_MS } from './services/monitors/conversion/retirementSweep';
 import { ensureBuiltInMonitorsForAllPartners } from './services/monitors/builtInMonitors';
 import { refreshPinnedBuiltinPackages } from './services/builtinDeploymentPackages';
 import { sealUnsealedSettingsSecrets } from './services/settingsSecretBackfill';
@@ -244,7 +244,7 @@ import { runCachedInviteSealing } from './services/cachedInviteSealing';
 import { safeErrorMessage } from './services/aiModels/safeDbError';
 import { baselineCredentialHistory } from './services/backupStorageCredentialHistory';
 import { runStartupTaskWithRetry } from './services/startupTaskRetry';
-import { seedDefaultAuditBaselines } from './services/auditBaselineService';
+import { seedDefaultAuditBaselinesAtBoot } from './services/auditBaselineService';
 import { changesRoutes } from './routes/changes';
 import { dnsSecurityRoutes } from './routes/dnsSecurity';
 import { sentinelOneRoutes } from './routes/sentinelOne';
@@ -337,7 +337,7 @@ import {
   buildWorkerShutdownTasks,
 } from './services/workerRegistry';
 import { registerAiAgentEnqueuer } from './jobs/aiAgentEnqueuer';
-import { backfillC2cConnectionSecrets } from './services/c2cSecrets';
+import { backfillC2cConnectionSecretsAtBoot } from './services/c2cSecrets';
 import { backfillDefaultPatchSchedules } from './jobs/patchScheduleBackfill';
 import { reconcileDecommissionedDynamicMemberships } from './jobs/decommissionedGroupMembershipReconcile';
 import { registerAllEventSubscribers } from './services/eventSubscribers';
@@ -2008,37 +2008,37 @@ async function bootstrap(): Promise<void> {
   }
 
   try {
-    await runWithSystemDbAccess(async () => {
-      const ensured = await ensureSystemLibraryScripts();
+    // One process at a time (#13656 W4f): no unique key backs this select-then-insert.
+    const outcome = await ensureSystemLibraryScriptsAtBoot();
+    if (outcome.ran) {
+      const ensured = outcome.value;
       if (ensured.created > 0 || ensured.updated > 0) {
         console.log(
           `[startup] System script library ensured: ${ensured.created} created, ${ensured.updated} updated`
         );
       }
-    });
+    }
   } catch (err) {
     console.error('[startup] Failed to ensure system script library:', err);
   }
 
 
   try {
-    await runWithSystemDbAccess(async () => {
-      const seeded = await seedDefaultAuditBaselines();
-      if (seeded.created > 0) {
-        console.log(`[startup] Seeded ${seeded.created} audit baseline template(s)`);
-      }
-    });
+    // One process at a time (#13656 W4f): no unique key backs this select-then-insert.
+    const outcome = await seedDefaultAuditBaselinesAtBoot();
+    if (outcome.ran && outcome.value.created > 0) {
+      console.log(`[startup] Seeded ${outcome.value.created} audit baseline template(s)`);
+    }
   } catch (err) {
     console.error('[startup] Failed to seed audit baseline templates:', err);
   }
 
   try {
-    await runWithSystemDbAccess(async () => {
-      const result = await backfillC2cConnectionSecrets();
-      if (result.updated > 0) {
-        console.log(`[startup] Encrypted C2C secrets for ${result.updated} connection(s)`);
-      }
-    });
+    // One process at a time (#13656 W4f): each process would otherwise re-encrypt every row.
+    const outcome = await backfillC2cConnectionSecretsAtBoot();
+    if (outcome.ran && outcome.value.updated > 0) {
+      console.log(`[startup] Encrypted C2C secrets for ${outcome.value.updated} connection(s)`);
+    }
   } catch (err) {
     console.error('[startup] Failed to backfill C2C connection secrets:', err);
   }
@@ -2408,8 +2408,11 @@ async function bootstrap(): Promise<void> {
     // is still unretired. Detached after serve() for the same reason as the
     // built-ins above; chained so the count runs AFTER the sweep and cannot fire
     // spuriously on the first boot after upgrade. Never refuses boot.
-    void runLegacyAlertingRetirement({ retryDelaysMs: LEGACY_ALERTING_RETRY_DELAYS_MS })
-      .then((r) => {
+    void runLegacyAlertingRetirementAtBoot({ retryDelaysMs: LEGACY_ALERTING_RETRY_DELAYS_MS })
+      .then((outcome) => {
+        // Another process holds the sweep (#13656 W4f); it logs the result.
+        if (!outcome.ran) return;
+        const r = outcome.value;
         console.log(
           `[startup] Legacy alerting retirement: ${r.partners} partner(s) swept, ${r.converted} converted, ` +
           `${r.retired} retired, ${r.failed} failed; unretired rules=${r.remaining.configPolicyAlertRules} ` +
