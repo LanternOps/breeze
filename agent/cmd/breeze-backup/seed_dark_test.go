@@ -57,7 +57,13 @@ func (p darkProvider) ProbeDigests(context.Context) (string, string, error) {
 func (p darkProvider) EnableDigests(string, string) error { p.t.Error("enabled digests"); return nil }
 
 func TestSeedBrokeredManagerByPlatform(t *testing.T) {
-	home := t.TempDir()
+	// Private, like the service account's home on Windows. The ordinary run
+	// below creates the journal folder in it with inherited permissions, and
+	// the seed run must accept that folder.
+	home := filepath.Join(t.TempDir(), "home")
+	if _, err := backup.TrustedStateDir(home); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	src := filepath.Join(t.TempDir(), "sample")
