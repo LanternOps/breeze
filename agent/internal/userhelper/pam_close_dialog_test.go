@@ -14,7 +14,7 @@ import (
 // dialog is topmost and holds the foreground, so an Escape meant for the UAC
 // prompt would otherwise land on it.
 
-func swapShowPamDialog(t *testing.T, fn func(context.Context, ipc.PamRequestDialog) ipc.PamDialogResult) {
+func swapShowPamDialog(t *testing.T, fn func(context.Context, ipc.PamRequestDialog) (ipc.PamDialogResult, error)) {
 	t.Helper()
 	prev := showPamDialogFn
 	showPamDialogFn = fn
@@ -85,11 +85,11 @@ func TestPamCloseDialogClosesTheOpenDialogAndConfirms(t *testing.T) {
 	client, peer := newPamDismissPipe(t, ipc.HelperRoleSystem, ipc.ScopePam)
 	shown := make(chan struct{})
 	cancelled := make(chan struct{})
-	swapShowPamDialog(t, func(ctx context.Context, _ ipc.PamRequestDialog) ipc.PamDialogResult {
+	swapShowPamDialog(t, func(ctx context.Context, _ ipc.PamRequestDialog) (ipc.PamDialogResult, error) {
 		close(shown)
 		<-ctx.Done() // the window closes only when the agent asks
 		close(cancelled)
-		return ipc.PamDialogResult{Approved: false, DismissedByUser: true}
+		return ipc.PamDialogResult{Approved: false, DismissedByUser: true}, nil
 	})
 
 	startPamDialog(t, client, "req-1")
@@ -126,14 +126,14 @@ func TestPamCloseDialogLeavesOtherDialogsAlone(t *testing.T) {
 	shown := make(chan struct{})
 	release := make(chan struct{})
 	cancelled := make(chan struct{}, 1)
-	swapShowPamDialog(t, func(ctx context.Context, _ ipc.PamRequestDialog) ipc.PamDialogResult {
+	swapShowPamDialog(t, func(ctx context.Context, _ ipc.PamRequestDialog) (ipc.PamDialogResult, error) {
 		close(shown)
 		select {
 		case <-ctx.Done():
 			cancelled <- struct{}{}
 		case <-release:
 		}
-		return ipc.PamDialogResult{}
+		return ipc.PamDialogResult{}, nil
 	})
 
 	startPamDialog(t, client, "req-other")
@@ -158,10 +158,10 @@ func TestPamCloseDialogReportsAWindowThatWouldNotClose(t *testing.T) {
 	shown := make(chan struct{})
 	release := make(chan struct{})
 	// The MessageBox fallback cannot be closed from outside.
-	swapShowPamDialog(t, func(context.Context, ipc.PamRequestDialog) ipc.PamDialogResult {
+	swapShowPamDialog(t, func(context.Context, ipc.PamRequestDialog) (ipc.PamDialogResult, error) {
 		close(shown)
 		<-release
-		return ipc.PamDialogResult{}
+		return ipc.PamDialogResult{}, nil
 	})
 
 	startPamDialog(t, client, "req-4")
