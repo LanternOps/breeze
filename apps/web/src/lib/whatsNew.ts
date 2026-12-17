@@ -26,7 +26,7 @@ export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
       'When a customer replies to a ticket by email or in the portal, the technician assigned to it gets a notification. Filter tickets by Unread replies or Waiting for technician, and see whether the requester, a technician or the AI assistant wrote each message.',
       'Device groups whose rules use details a computer reports about itself, such as its hostname or tags, can now be targets for scripts, automations and policies. Choose the group on the Devices list and admit the devices it may run on. Until you do, it runs on none.',
       'On the Compliance tab of the Patches page, tick devices or select all matching, then scan them or install their approved patches. An install takes up to 100 devices at a time.',
-      'Start chat replaces the Chat tab on a device. It opens a ticket that the person answers in Breeze Assist, so Breeze Assist requests have to be turned on first. It needs this release’s agent and Breeze Assist. Send message still works without requests.',
+      'Start chat replaces the Chat tab on a device. It opens a ticket that the person answers in Breeze Assist, so Breeze Assist requests have to be turned on first; they are off by default. Send message still works without them.',
     ],
     learnMoreUrl: 'https://breezermm.com/release-notes',
   },
