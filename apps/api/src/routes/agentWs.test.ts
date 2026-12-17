@@ -273,6 +273,7 @@ vi.mock('./tunnelWs', () => ({
   registerTunnelOwnership: vi.fn(),
 }));
 
+vi.mock('./agentMoveTeardown', () => ({ endRemoteSessionsOnAgentMove: vi.fn() }));
 vi.mock('./tunnelRelayState', () => ({
   releaseTunnelRelayState: vi.fn(() => true),
   noteTunnelAgentDisconnected: vi.fn(),
@@ -503,6 +504,8 @@ vi.mock('../services/sentry', async (importOriginal) => {
   return { ...actual, captureMessage: vi.fn(), captureException: vi.fn() };
 });
 
+import { endRemoteSessionsOnAgentMove } from './agentMoveTeardown';
+import { holdsLiveAgentSocket } from './liveAgentSocket';
 import { db, runOutsideDbContext, withSystemDbAccessContext, withDbAccessContext } from '../db';
 import { getPoolLaneStore, type PoolLaneStore } from '../db/poolLane';
 import { devices, deviceCommands, discoveryJobs, scriptExecutions, supportSessions } from '../db/schema';
@@ -822,6 +825,27 @@ describe('partner-trust WebSocket fast path', () => {
     expect(fakeWs.send).not.toHaveBeenCalled();
     // Left to its own onClose, as every close path leaves it.
     expect(isAgentConnected(agentId)).toBe(true);
+  });
+
+  describe('holdsLiveAgentSocket, the guard of a remote session setup (#13656 W3b)', () => {
+    afterEach(() => { vi.unstubAllEnvs(); });
+    const sockets: Array<[string, number, boolean, boolean]> = [
+      ['an open socket', 1, false, true], ['a closing socket', 2, false, false], ['a closed socket', 3, false, false], ['a superseded socket', 1, true, false],
+    ];
+
+    it.each(sockets)('%s (readyState %s, superseded %s) passes with slots: %s; with none, as on main, always', (name, readyState, superseded, live) => {
+      const agentId = `live-${name}`;
+      registerConnection(agentId, wsMock(readyState), { partnerId: 'p1', trustState: 'trusted', superseded, connectionToken: 'token-1' });
+      vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+      expect(holdsLiveAgentSocket(agentId)).toBe(live);
+      expect(holdsLiveAgentSocket(agentId, 'token-1')).toBe(live);
+      expect(holdsLiveAgentSocket(agentId, 'token-of-an-earlier-socket')).toBe(false);
+      expect(holdsLiveAgentSocket('nobody')).toBe(false);
+      vi.stubEnv('BREEZE_API_SLOTS', '');
+      expect(holdsLiveAgentSocket(agentId)).toBe(isAgentConnected(agentId));
+      expect(holdsLiveAgentSocket(agentId, 'token-of-an-earlier-socket')).toBe(true);
+      expect(holdsLiveAgentSocket('nobody')).toBe(false);
+    });
   });
 
   it('a partner-trust:changed message updates every cached connection for that partner', async () => {
@@ -5242,6 +5266,71 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('every way an agent socket ends is reported once it is no longer the agent\'s (#13656 W3b)', () => {
+    type Opened = Awaited<ReturnType<typeof connect>>;
+    it.each<[string, (id: string, opened: Opened) => unknown]>([
+      ['closed', (_id, { handlers, ws }) => handlers.onClose({}, ws as any)],
+      ['failed', (_id, { handlers, ws }) => handlers.onError({}, ws as any)],
+      ['superseded by a newer connection elsewhere', async (_id, { handlers, ws }) => {
+        presenceRenewMock.mockResolvedValueOnce({ result: 'superseded' });
+        await handlers.onMessage(pong, ws as any);
+        await settle();
+      }],
+      ['dropped by a write that threw', (id, { ws }) => {
+        ws.send.mockImplementationOnce(() => { throw new Error('broken pipe'); });
+        sendCommandToAgent(id, { id: 'c1', type: 'network_ping', payload: {} } as any);
+      }],
+    ])('%s', async (name, end) => {
+      const id = `agent-ends-${name.replace(/ /g, '-')}`;
+      const opened = await connect(id);
+      vi.mocked(endRemoteSessionsOnAgentMove).mockClear();
+      await end(id, opened);
+      expect(endRemoteSessionsOnAgentMove).toHaveBeenCalledExactlyOnceWith(id);
+    });
+
+    it('replaced by a newer connection here: before the new one is installed, and not again when the old one closes', async () => {
+      const id = 'agent-ends-replaced';
+      const old = await connect(id);
+      let installed: boolean | undefined;
+      vi.mocked(endRemoteSessionsOnAgentMove).mockClear();
+      vi.mocked(endRemoteSessionsOnAgentMove).mockImplementationOnce(() => {
+        installed = disconnectAgentConnection(id, old.token!, 4040, 'x') !== 'closed';
+      });
+      const current = await connect(id);
+      expect(installed, 'the old socket was still the mapped one').toBe(false);
+      await old.handlers.onClose({}, old.ws as any);
+      expect(endRemoteSessionsOnAgentMove).toHaveBeenCalledExactlyOnceWith(id);
+      expect(current.ws.close).not.toHaveBeenCalled();
+    });
+
+    it('an older connection never ends the sessions of the one that holds the agent', async () => {
+      const id = 'agent-ends-stale';
+      const early = acceptAgentSocket();
+      await new Promise((resolve) => { setTimeout(resolve, 2); });
+      const first = await connect(id);
+      await connect(id);
+      vi.mocked(endRemoteSessionsOnAgentMove).mockClear();
+      first.handlers.onError({}, first.ws as any);
+      const slow = await connect(id, early);
+      expect(slow.ws.close, 'accepted first, opened last').toHaveBeenCalledWith(4042, 'superseded');
+      await slow.handlers.onClose({}, slow.ws as any);
+      expect(endRemoteSessionsOnAgentMove).not.toHaveBeenCalled();
+    });
+
+    it('silent past the pong timeout: at once, without waiting for an answer to the close', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const { ws } = await connect('agent-ends-silent');
+        vi.mocked(endRemoteSessionsOnAgentMove).mockClear();
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(ws.close).toHaveBeenCalledWith(4008, 'Pong timeout');
+        expect(endRemoteSessionsOnAgentMove).toHaveBeenCalledExactlyOnceWith('agent-ends-silent');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it('a superseded lease closes the socket with 4042 "superseded" and counts the close', async () => {

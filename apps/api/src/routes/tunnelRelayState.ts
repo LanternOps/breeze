@@ -26,7 +26,9 @@ import { tunnelSessions } from '../db/schema';
 import { revokeViewerSession } from '../services/viewerTokenRevocation';
 import { getRemoteAccessBaseline } from '../services/policyBaselineDefaults';
 import { dispatchCommandToAgent } from '../services/agentCommandRelay';
+import { apiSlotsConfigured } from '../services/apiSlots';
 import { isAgentConnected } from './agentWs';
+import { holdsLiveAgentSocket } from './liveAgentSocket';
 
 /** Early frames held for one tunnel before a browser attaches. */
 export const MAX_EARLY_FRAME_BYTES_PER_TUNNEL = 512 * 1024;
@@ -60,6 +62,8 @@ export const TUNNEL_CLOSE_MAX_ATTEMPTS = 10;
 /** Recorded on the session row, and sent to a browser that attaches meanwhile. */
 export const TUNNEL_EARLY_DATA_LIMIT_REASON = 'The device sent more data than can be held before the viewer connected';
 
+const AGENT_DISCONNECTED_REASON = 'Agent disconnected';
+
 const OPEN_TUNNEL_STATUSES = ['pending', 'connecting', 'active'] as const;
 const NOT_ATTACHED_STATUSES = ['pending', 'connecting'] as const;
 const STATUS_READ_BATCH = 500;
@@ -74,6 +78,8 @@ interface TunnelRelayEntry {
   agentDisconnectedAtMs: number | null;
   /** A frame was refused for a byte limit; later frames are refused and the tunnel is ended. */
   overflowed: boolean;
+  /** Why an `overflowed` tunnel ends, when it is not the byte limit. */
+  endReason?: string;
   /** An end of this tunnel is in flight. */
   ending: boolean;
   /**
@@ -215,13 +221,37 @@ export function releaseTunnelRelayState(tunnelId: string): boolean {
   return true;
 }
 
-/** The agent's socket on this process closed; its tunnels may still come back with it. */
+/**
+ * The agent's socket on this process closed; its tunnels may still come back
+ * with it. Not with slots configured: a tunnel no browser has opened yet then
+ * ends at once, with the frames held for it (#13656 W3b).
+ */
 export function noteTunnelAgentDisconnected(agentId: string, nowMs: number = Date.now()): void {
-  for (const entry of entries.values()) {
+  const endNow = apiSlotsConfigured();
+  for (const [tunnelId, entry] of entries) {
+    if (endNow && entry.agentId === agentId && !entry.attached && !entry.closePending) {
+      freeBufferedBytes(entry);
+      // Refuses later frames, and a browser that attaches meanwhile: it would get a stream with a gap.
+      entry.overflowed = true;
+      entry.endReason = AGENT_DISCONNECTED_REASON;
+      void endTunnelThenRelease(tunnelId, entry, entry.endReason);
+      continue;
+    }
     if (entry.agentId === agentId && entry.agentDisconnectedAtMs === null) {
       entry.agentDisconnectedAtMs = nowMs;
     }
   }
+}
+
+/**
+ * With slots configured, hold a tunnel from the moment its open was sent, not
+ * only from the agent's answer: when the agent moves in between, the answer goes
+ * to another process and may never come, and the row would stay open. Call it
+ * once the row is committed, and only with slots configured.
+ */
+export function trackOpeningTunnel(tunnelId: string, agentId: string, deviceId: string): void {
+  if (!entries.has(tunnelId)) registerTunnelRelay(tunnelId, agentId, deviceId, { attached: false });
+  if (!holdsLiveAgentSocket(agentId)) noteTunnelAgentDisconnected(agentId);
 }
 
 /** The agent connected to this process again; a later drop starts a new grace. */
@@ -312,8 +342,6 @@ async function endTunnelThenRelease(tunnelId: string, entry: TunnelRelayEntry, r
   if (entries.get(tunnelId) === entry && !entry.attached) releaseTunnelRelayState(tunnelId);
 }
 
-const AGENT_DISCONNECTED_REASON = 'Agent disconnected';
-
 async function runSweep(nowMs: number): Promise<void> {
   const toEnd: Array<{
     tunnelId: string;
@@ -330,7 +358,7 @@ async function runSweep(nowMs: number): Promise<void> {
     }
     if (entry.attached) continue;
     if (entry.overflowed) {
-      toEnd.push({ tunnelId, entry, reason: TUNNEL_EARLY_DATA_LIMIT_REASON });
+      toEnd.push({ tunnelId, entry, reason: entry.endReason ?? TUNNEL_EARLY_DATA_LIMIT_REASON });
       continue;
     }
     if (nowMs - entry.registeredAtMs >= TUNNEL_ATTACH_DEADLINE_MS) {
@@ -384,7 +412,7 @@ async function runSweep(nowMs: number): Promise<void> {
     // tunnel whose row is already ended here only has its close retried.)
     if (!item.entry.closePending) {
       if (item.entry.attached) continue;
-      if (item.reason === AGENT_DISCONNECTED_REASON) {
+      if (item.disconnectedAtMs !== undefined) {
         // A reconnect cleared it, or a reconnect and a fresh drop replaced it
         // with a disconnect that gets its own grace.
         if (item.entry.agentDisconnectedAtMs !== item.disconnectedAtMs) continue;

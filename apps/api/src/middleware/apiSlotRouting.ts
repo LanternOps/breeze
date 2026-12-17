@@ -69,14 +69,17 @@ export function requestSlotPrefix(c: Context): string {
 }
 
 /**
- * With slots configured, whether the agent has no socket here. The caller then
+ * With slots configured, whether the agent has no live socket here (one that
+ * is closing or superseded does not count, #13656 W3b). The caller then
  * returns its ordinary "not connected" refusal at once, before any side effect;
  * the answer the client gets names the owner's slot if there is one. Ask it
  * after every check that can deny the caller, so a denied caller never learns a
- * slot. Always false with no slots configured. Makes no Redis call.
+ * slot. Ask it again when the send to the agent failed: the agent may have moved
+ * since, and the client's one repeat then goes to its new process. Always false
+ * with no slots configured. Makes no Redis call.
  */
 export function agentOnAnotherProcess(c: Context, agentId: string): boolean {
-  if (!apiSlotsConfigured() || localAgentSockets()?.isAgentConnected(agentId)) return false;
+  if (!apiSlotsConfigured() || localAgentSockets()?.hasLiveSocket(agentId)) return false;
   c.set('agentOwnerLookup', { agentId, answer: 'refuse' });
   return true;
 }

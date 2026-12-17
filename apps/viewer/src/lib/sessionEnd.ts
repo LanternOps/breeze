@@ -23,6 +23,15 @@ export interface SessionEndingNotice {
   detail?: string;
 }
 
+/**
+ * #14258: the agent's connection to the API ended, and the session with it
+ * (close code 4043 / reason agent_moved, after an error frame coded
+ * AGENT_MOVED). Terminal for the same reason as any other end: the
+ * viewer's token is good for that one session only.
+ */
+export const AGENT_MOVED_CLOSE_CODE = 4043;
+export const AGENT_MOVED_TEXT = 'The connection to the device was interrupted and this session ended.';
+
 /** Shown after every session-ended reason. */
 export const RELAUNCH_HINT = 'Relaunch it from the Breeze dashboard.';
 

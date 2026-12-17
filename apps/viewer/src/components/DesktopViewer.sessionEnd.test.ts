@@ -138,3 +138,20 @@ describe('hang-up ends the session as the operator (#11931)', () => {
     expect(body).toMatch(/hangUp: async \(\) => \{\s+await hangUpRef\.current\(auth\);\s+await nativeSessionEndRef\.current\.disarm\(auth\?\.sessionId\);\s+\}/);
   });
 });
+
+// #14258: the agent moved to another API process; the API ended the session.
+describe('agent moved is a terminal session end (#14258)', () => {
+  it('both transports route onAgentMoved through enterSessionEnded with the moved text', () => {
+    const handlers = [...source.matchAll(/onAgentMoved: \(\) => \{([\s\S]*?)\n\s+\},/g)];
+    expect(handlers.length, 'WebSocket and VNC handlers').toBe(2);
+    for (const h of handlers) {
+      expect(h[1]).toContain('if (isStale()) return;');
+      expect(h[1]).toContain('enterSessionEndedRef.current(AGENT_MOVED_TEXT)');
+      expect(h[1]).not.toContain('startReconnect');
+    }
+  });
+
+  it('keeps enterSessionEndedRef pointing at enterSessionEnded', () => {
+    expect(source).toContain('enterSessionEndedRef.current = enterSessionEnded;');
+  });
+});

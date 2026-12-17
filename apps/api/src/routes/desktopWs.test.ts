@@ -1279,7 +1279,7 @@ describe('viewer offer and ICE with API slots configured (#13656 W3a2)', () => {
   };
   const offer = () => post('offer', { offer: 'v=0' });
   const connectedHere = (here: boolean) =>
-    registerLocalAgentSockets({ isAgentConnected: () => here } as unknown as LocalAgentSockets);
+    registerLocalAgentSockets({ hasLiveSocket: () => here } as unknown as LocalAgentSockets);
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1325,6 +1325,19 @@ describe('viewer offer and ICE with API slots configured (#13656 W3a2)', () => {
     expect(asked).toEqual({ agentId: AGENT_ID, answer: 'refuse' });
     expect(db.update).not.toHaveBeenCalled();
     expect(sendDesktopIceCandidateToAgent).not.toHaveBeenCalled();
+  });
+
+  it('an agent that moves between the check and the start: the offer asks for its new owner (#13656 W3b)', async () => {
+    vi.mocked(sendCommandToAgent).mockImplementationOnce(() => { connectedHere(false); return false; });
+    expect((await offer()).status).toBe(502);
+    expect(asked).toEqual({ agentId: AGENT_ID, answer: 'refuse' });
+    // Refused by the socket itself, which is still here: nobody else to ask.
+    asked = undefined;
+    primeHappyPath();
+    connectedHere(true);
+    vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
+    expect((await offer()).status).toBe(502);
+    expect(asked).toBeUndefined();
   });
 
   it('an ICE candidate on the owner is stored and relayed', async () => {

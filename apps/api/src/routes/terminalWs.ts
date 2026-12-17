@@ -1,15 +1,19 @@
 import { Hono } from 'hono';
 import type { WSContext } from 'hono/ws';
 import { z } from 'zod';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../db';
 import { remoteSessions, devices, users } from '../db/schema';
 import { consumeWsTicket } from '../services/remoteSessionAuth';
 import { commitDesktopTerminalIntent } from '../services/remoteDesktopTerminalIntent';
-import { sendCommandToAgent, isAgentConnected } from './agentWs';
+import { sendCommandToAgent } from './agentWs';
+import { holdsLiveAgentSocket } from './liveAgentSocket';
 import { holdsTicketSocket } from './remoteTicketSocket';
 import { recordTicketRefusal, type RemoteTicketOwner } from '../services/remoteTicketOwner';
 import { checkRemoteAccess } from '../services/remoteAccessPolicy';
+import { apiSlotsConfigured } from '../services/apiSlots';
+import { deliverAgentStop, type AgentStopCommand } from '../services/agentStopDelivery';
+import { AGENT_MOVED_CLOSE_CODE, AGENT_MOVED_REASON, closeViewerForMove } from '../services/remoteSessionMove';
 import { getRedis } from '../services/redis';
 import { rateLimiter } from '../services/rate-limit';
 import { logSessionAudit } from './remote/helpers';
@@ -325,7 +329,7 @@ interface CloseExactTerminalOptions {
   terminalStatus: 'disconnected' | 'failed';
   /** #11839: why this close ended the session (remote_sessions.end_reason). */
   endReason: RemoteSessionEndReason;
-  /** Write the E2 session-summary audit row (normal disconnects only). */
+  /** Write the E2 session-summary audit row (normal disconnects, and an agent that moved). */
   writeSummary: boolean;
 }
 
@@ -385,12 +389,10 @@ async function closeExactTerminalConnection(
     const mayMutate = provenOwner || proof.reason === 'unavailable';
 
     if (mayMutate) {
+      const stop: AgentStopCommand = { id: `term-stop-${sessionId}`, type: 'terminal_stop', payload: { sessionId } };
       try {
-        sendCommandToAgent(session.agentId, {
-          id: `term-stop-${sessionId}`,
-          type: 'terminal_stop',
-          payload: { sessionId },
-        });
+        if (apiSlotsConfigured()) deliverAgentStop(session.agentId, stop);
+        else sendCommandToAgent(session.agentId, stop);
       } catch (err) {
         console.error(`[TerminalWs] Failed to send terminal_stop for session ${sessionId}:`, err);
       }
@@ -493,6 +495,36 @@ export async function closeTerminalSession(sessionId: string): Promise<boolean> 
     endReason: 'access_revoked',
     writeSummary: false,
   });
+}
+
+/**
+ * The agent's socket here ended (#13656 W3b): end its terminals and tell their
+ * viewers, who start new ones. Called through routes/agentMoveTeardown.ts.
+ */
+export function endTerminalsOnAgentMove(agentId: string): void {
+  for (const [sessionId, session] of activeTerminalSessions) {
+    const ws = session.userWs;
+    if (session.agentId !== agentId || !ws || session.state === 'closing') continue;
+    closeExactTerminalConnection(sessionId, identityOf(session), {
+      expectedWs: ws,
+      closeSocket: false,
+      closeCode: AGENT_MOVED_CLOSE_CODE,
+      closeReason: AGENT_MOVED_REASON,
+      terminalStatus: 'disconnected',
+      endReason: 'connection_lost',
+      writeSummary: true,
+    }).catch((err: unknown) => {
+      console.error(`[TerminalWs] Ending session ${sessionId} after its agent moved failed:`, err);
+    });
+    closeViewerForMove(ws);
+  }
+}
+
+/** A send to the agent failed: with slots, whether that is because its socket here is gone; then its terminals end now. */
+function endedByMove(agentId: string): boolean {
+  if (!apiSlotsConfigured() || holdsLiveAgentSocket(agentId)) return false;
+  endTerminalsOnAgentMove(agentId);
+  return true;
 }
 
 export type TerminalStartFailureOutcome = 'delivered' | 'foreign_agent' | 'unknown_command';
@@ -676,7 +708,7 @@ function createTerminalWsHandlers(
 
         // Check if agent is connected
         console.log(`Checking if agent ${device.agentId} is connected...`);
-        if (!isAgentConnected(device.agentId)) {
+        if (!holdsLiveAgentSocket(device.agentId, owner?.connectionToken)) {
           await releaseOpeningReservation();
           console.warn(`Agent ${device.agentId} is not connected via WebSocket`);
           ws.send(JSON.stringify({
@@ -847,7 +879,11 @@ function createTerminalWsHandlers(
               status: 'active',
               startedAt: new Date()
             })
-            .where(eq(remoteSessions.id, sessionId));
+            // With slots, the agent's move may have ended the row meanwhile.
+            .where(and(
+              eq(remoteSessions.id, sessionId),
+              apiSlotsConfigured() ? inArray(remoteSessions.status, ['pending', 'connecting', 'active']) : undefined,
+            ));
         });
 
         if (!ownsSafeRemoteConnection(activeTerminalSessions, sessionId, boundIdentity, ws)) {
@@ -890,6 +926,7 @@ function createTerminalWsHandlers(
         };
 
         const sent = sendCommandToAgent(device.agentId, startCommand);
+        if (!sent && endedByMove(device.agentId)) return;
         if (!sent) {
           ws.send(JSON.stringify({
             type: 'error',

@@ -19,6 +19,15 @@ import { formatNumber } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
+import {
+  AGENT_MOVED_CLOSE_CODE,
+  AGENT_MOVED_FRAME_CODE,
+  MOVE_STREAK_MS,
+  runRestartSchedule,
+  statusError,
+  type RestartRun,
+  type StatusError,
+} from '@/lib/agentMoved';
 
 // xterm.js will be loaded dynamically
 type XTermInstance = {
@@ -41,6 +50,12 @@ type FitAddonInstance = {
 };
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'failed';
+
+/**
+ * One try at starting a new session after the agent moved (agentMoved.ts).
+ * `settle()` says it is connected; `settle(error)` that it failed.
+ */
+type RestartAttempt = { settle: (error?: Error) => void };
 
 export type RemoteTerminalProps = {
   deviceId: string;
@@ -73,6 +88,17 @@ const XTERM_STYLE_ELEMENT_ID = 'xterm-css';
 const CLIENT_PING_INTERVAL_MS = 20_000;
 const SERVER_SILENCE_TIMEOUT_MS = 45_000;
 const LIVENESS_CHECK_INTERVAL_MS = 5_000;
+// A new session started after a move that neither connects nor fails in this
+// long counts as a failed try, so it cannot hold the schedule up.
+const RESTART_ATTEMPT_TIMEOUT_MS = 20_000;
+
+/** End a session row nobody is going to use. Best effort: the server reaper is the backstop. */
+function endUnusedSession(sessionId: string): void {
+  void fetchWithAuth(`/remote/sessions/${sessionId}/end`, {
+    method: 'POST',
+    body: JSON.stringify({ bytesTransferred: 0 })
+  }).catch(() => {});
+}
 
 const statusConfig: Record<ConnectionStatus, { labelKey: string; color: string; icon: typeof Wifi }> = {
   disconnected: { labelKey: 'remoteTerminal.status.disconnected', color: 'text-gray-500', icon: WifiOff },
@@ -104,6 +130,16 @@ export default function RemoteTerminal({
   // refused — anything it reports afterwards (a late open, a late frame) must
   // not drive the UI or the wire.
   const connectAttemptRef = useRef(0);
+  // The agent moved: the new-session schedule that is running, the session it
+  // created and has not yet connected (reused by the next try, so one failed
+  // ticket does not cost another row), and when the last restart connected.
+  const restartRunRef = useRef<RestartRun | null>(null);
+  const restartSessionIdRef = useRef<string | null>(null);
+  const streakRef = useRef<{ nextIndex: number; connectedAt: number } | null>(null);
+  const connectRef = useRef<(restart?: RestartAttempt) => Promise<void>>(async () => {});
+  const startRestartRef = useRef<() => void>(() => {});
+  const onDisconnectRef = useRef(onDisconnect);
+  onDisconnectRef.current = onDisconnect;
 
   // initTerminal must be immune to prop-identity churn (deviceHostname flips
   // ~100-300ms after mount once the parent's device fetch resolves; onError/t
@@ -284,17 +320,24 @@ export default function RemoteTerminal({
   }, []);
 
   // Connect to remote session
-  const connect = useCallback(async () => {
-    if (!terminalRef.current) return;
+  const connect = useCallback(async (restart?: RestartAttempt) => {
+    if (!terminalRef.current) {
+      restart?.settle(statusError('terminal not ready'));
+      return;
+    }
 
     const attempt = ++connectAttemptRef.current;
     const isStale = () => connectAttemptRef.current !== attempt;
 
-    setStatus('connecting');
+    // A restart keeps the 'reconnecting' status until its socket is connected.
+    if (!restart) {
+      streakRef.current = null;
+      setStatus('connecting');
+    }
 
     try {
-      // Create or use existing session
-      let currentSessionId = sessionId;
+      // Create or use existing session. A restart never uses the ended one.
+      let currentSessionId = restart ? restartSessionIdRef.current : sessionId;
 
       if (!currentSessionId) {
         const response = await fetchWithAuth('/remote/sessions', {
@@ -306,12 +349,20 @@ export default function RemoteTerminal({
         });
 
         if (!response.ok) {
-          const error = await response.json();
-          throw new Error(error.error || stableT('remoteTerminal.errors.createSession'));
+          const error = restart ? await response.json().catch(() => ({})) : await response.json();
+          throw statusError(error.error || stableT('remoteTerminal.errors.createSession'), response.status);
         }
 
         const session = await response.json();
         currentSessionId = session.id;
+        if (restart) {
+          if (isStale()) {
+            // Cancelled while the create was in flight: end the row, do not leak it.
+            if (currentSessionId) endUnusedSession(currentSessionId);
+            return;
+          }
+          restartSessionIdRef.current = currentSessionId ?? null;
+        }
         setSessionId(currentSessionId);
         if (currentSessionId) onSessionCreated?.(currentSessionId);
       }
@@ -321,7 +372,16 @@ export default function RemoteTerminal({
       });
       if (!ticketResponse.ok) {
         const error = await ticketResponse.json().catch(() => ({ error: stableT('remoteTerminal.errors.createTicket') }));
-        throw new Error(error.error || stableT('remoteTerminal.errors.createTicket'));
+        let status: number | undefined = ticketResponse.status;
+        if (restart && currentSessionId) {
+          // The session is no use without a ticket: end it, so the next try
+          // creates a new one. A 404 here is the session, not the user, so it
+          // is not final for the schedule (401 and 403 are).
+          endUnusedSession(currentSessionId);
+          restartSessionIdRef.current = null;
+          if (status === 404) status = undefined;
+        }
+        throw statusError(error.error || stableT('remoteTerminal.errors.createTicket'), status);
       }
       const { ticket, slotUrl } = await ticketResponse.json() as { ticket?: string; slotUrl?: unknown };
       if (!ticket) {
@@ -351,6 +411,12 @@ export default function RemoteTerminal({
       let opened = false;
       let attemptDisposed = false;
       const disposables: Array<{ dispose: () => void }> = [];
+      // A restart that never reaches 'connected' must not hold the schedule up.
+      let attemptTimer: ReturnType<typeof setTimeout> | null = null;
+      const clearAttemptTimer = () => {
+        if (attemptTimer) clearTimeout(attemptTimer);
+        attemptTimer = null;
+      };
 
       // Liveness bookkeeping for this attempt. Any frame from the server
       // (output, connected, ping, pong, error) proves the server→client leg
@@ -377,6 +443,7 @@ export default function RemoteTerminal({
         for (const d of disposables) d.dispose();
         disposables.length = 0;
         clearKeepaliveTimers();
+        clearAttemptTimer();
         if (attemptDisposed) return;
         attemptDisposed = true;
         ws.onopen = null;
@@ -391,16 +458,36 @@ export default function RemoteTerminal({
         }
       };
 
+      // A restart that fails before 'connected' only counts as a failed try.
+      const failRestartAttempt = (message: string) => {
+        disposeAttempt();
+        restart?.settle(statusError(message));
+      };
+      if (restart) {
+        attemptTimer = setTimeout(() => {
+          attemptTimer = null;
+          if (isStale()) {
+            disposeAttempt();
+            return;
+          }
+          // Once open, the server ends this session when the socket closes.
+          if (opened) restartSessionIdRef.current = null;
+          if (!serverReady) failRestartAttempt(stableT('remoteTerminal.errors.failed'));
+        }, RESTART_ATTEMPT_TIMEOUT_MS);
+      }
+
       ws.onopen = () => {
         if (isStale()) {
           disposeAttempt();
           return;
         }
         opened = true;
-        setStatus('connecting');
-        terminalRef.current?.writeln(`\x1b[1;32m${stableT('remoteTerminal.connectedBang')}\x1b[0m`);
-        terminalRef.current?.writeln('');
-        terminalRef.current?.focus();
+        if (!restart) {
+          setStatus('connecting');
+          terminalRef.current?.writeln(`\x1b[1;32m${stableT('remoteTerminal.connectedBang')}\x1b[0m`);
+          terminalRef.current?.writeln('');
+          terminalRef.current?.focus();
+        }
 
         lastServerFrameAt = Date.now();
         // Client-initiated keepalive: the server records our ping as liveness
@@ -447,6 +534,8 @@ export default function RemoteTerminal({
                 received: prev.received + message.data.length
               }));
             } else if (message.type === 'error') {
+              // The close that follows says it; a restart in progress says nothing per try.
+              if (message.code === AGENT_MOVED_FRAME_CODE || (restart && !serverReady)) return;
               terminalRef.current.writeln(`\x1b[1;31m${stableT('remoteTerminal.errorMessage', { message: message.message })}\x1b[0m`);
             } else if (message.type === 'ping') {
               // Respond to server ping to keep connection alive
@@ -458,6 +547,15 @@ export default function RemoteTerminal({
               serverReady = true;
               setStatus('connected');
               setConnectionTime(new Date());
+              if (restart) {
+                clearAttemptTimer();
+                // This session is now the server's to end; never reuse it.
+                restartSessionIdRef.current = null;
+                terminalRef.current.writeln(`\x1b[1;32m${stableT('remoteTerminal.connectedBang')}\x1b[0m`);
+                terminalRef.current.writeln('');
+                terminalRef.current.focus();
+                restart.settle();
+              }
 
               // Send initial resize to match actual terminal dimensions
               if (terminalRef.current && ws.readyState === WebSocket.OPEN) {
@@ -507,6 +605,10 @@ export default function RemoteTerminal({
           disposeAttempt();
           return;
         }
+        if (restart && !serverReady) {
+          failRestartAttempt(stableT('remoteTerminal.errors.webSocket'));
+          return;
+        }
         if (!opened) {
           handleRejectedHandshake();
           return;
@@ -524,11 +626,24 @@ export default function RemoteTerminal({
           disposeAttempt();
           return;
         }
+        if (restart && !serverReady) {
+          // The server ended the session itself (a second move): it is gone.
+          // 4001/4002 and a refused handshake leave the row pending, so it is kept.
+          if (event.code === AGENT_MOVED_CLOSE_CODE) restartSessionIdRef.current = null;
+          failRestartAttempt(stableT('remoteTerminal.errors.closedUnexpectedly'));
+          return;
+        }
         if (!opened) {
           handleRejectedHandshake();
           return;
         }
         clearKeepaliveTimers();
+        if (event.code === AGENT_MOVED_CLOSE_CODE) {
+          // The agent moved: the API ended this session. Start a new one.
+          disposeAttempt();
+          startRestartRef.current();
+          return;
+        }
         if (event.code !== 1000) {
           setStatus('failed');
           setSessionId(null);
@@ -577,6 +692,10 @@ export default function RemoteTerminal({
       }
     } catch (error) {
       if (isStale()) return;
+      if (restart) {
+        restart.settle(error instanceof Error ? error : statusError(String(error)));
+        return;
+      }
       setStatus('failed');
       const message = error instanceof Error ? error.message : stableT('remoteTerminal.errors.failed');
       terminalRef.current?.writeln(`\x1b[1;31m${stableT('remoteTerminal.errorMessage', { message })}\x1b[0m`);
@@ -584,21 +703,70 @@ export default function RemoteTerminal({
     }
   }, [deviceId, sessionId, onSessionCreated, onDisconnect, onError, stableT]);
 
+  // The agent moved and the API ended the session: start a new one on the
+  // schedule of agentMoved.ts, through the ordinary connect flow.
+  startRestartRef.current = () => {
+    restartRunRef.current?.cancel();
+    restartSessionIdRef.current = null;
+    setStatus('reconnecting');
+    setSessionId(null);
+    setConnectionTime(null);
+    terminalRef.current?.writeln(`\x1b[90m${tRef.current('remoteTerminal.agentMoved')}\x1b[0m`);
+    // A session that ended by another move soon after its restart continues
+    // the schedule where it was, so moves in a row cannot make a tight loop.
+    const streak = streakRef.current;
+    const startAt = streak && Date.now() - streak.connectedAt < MOVE_STREAK_MS ? streak.nextIndex : 0;
+    streakRef.current = null;
+    restartRunRef.current = runRestartSchedule({
+      startAt,
+      attempt: () =>
+        new Promise<void>((resolve, reject) => {
+          void connectRef.current({ settle: (error) => (error ? reject(error) : resolve()) });
+        }),
+      onSuccess: (index) => {
+        restartRunRef.current = null;
+        streakRef.current = { nextIndex: index + 1, connectedAt: Date.now() };
+      },
+      onGiveUp: (lastError) => {
+        restartRunRef.current = null;
+        console.warn('[RemoteTerminal] starting a new session after an interruption failed:', lastError);
+        if (restartSessionIdRef.current) endUnusedSession(restartSessionIdRef.current);
+        restartSessionIdRef.current = null;
+        // The failed state of an unexpected close, with the reason when the API gave one.
+        setStatus('failed');
+        setSessionId(null);
+        terminalRef.current?.writeln(`\x1b[1;31m${(lastError as StatusError | undefined)?.status !== undefined
+          ? tRef.current('remoteTerminal.errorMessage', { message: (lastError as Error).message })
+          : tRef.current('remoteTerminal.errors.closedUnexpectedly')}\x1b[0m`);
+        if (!disconnectFiredRef.current) {
+          disconnectFiredRef.current = true;
+          onDisconnectRef.current?.();
+        }
+      },
+    });
+  };
+  connectRef.current = connect;
+
   // Disconnect from session
   const disconnect = useCallback(async () => {
     // Retire the current attempt so its close/error events cannot re-enter the
     // connection state machine while we tear the session down here.
     connectAttemptRef.current += 1;
+    // A restart after a move stops here; a session it created is ended below.
+    restartRunRef.current?.cancel();
+    restartRunRef.current = null;
+    const endSessionId = sessionId ?? restartSessionIdRef.current;
+    restartSessionIdRef.current = null;
 
     // End the session BEFORE closing the socket (#11839). The server ends the
     // row itself when the socket closes, recorded as the viewer closing it, and
     // an End sent after that finds a terminal row and is refused. Ending first
     // records the operator's End. A failed End (the session was already ended
     // elsewhere, or the API is unreachable) must not keep the socket open.
-    if (sessionId) {
+    if (endSessionId) {
       try {
         await runAction({
-          request: () => fetchWithAuth(`/remote/sessions/${sessionId}/end`, {
+          request: () => fetchWithAuth(`/remote/sessions/${endSessionId}/end`, {
             method: 'POST',
             body: JSON.stringify({
               bytesTransferred: bytesTransferred.sent + bytesTransferred.received
@@ -672,6 +840,14 @@ export default function RemoteTerminal({
     initTerminal();
 
     return () => {
+      if (restartRunRef.current) {
+        restartRunRef.current.cancel();
+        restartRunRef.current = null;
+        // Retire the try in flight; a row it created is ended, not leaked.
+        connectAttemptRef.current += 1;
+        if (restartSessionIdRef.current) endUnusedSession(restartSessionIdRef.current);
+        restartSessionIdRef.current = null;
+      }
       if (resizeObserverRef.current) {
         resizeObserverRef.current.disconnect();
         resizeObserverRef.current = null;
@@ -836,7 +1012,7 @@ export default function RemoteTerminal({
             )}
           </button>
 
-          {status === 'connected' ? (
+          {status === 'connected' || status === 'reconnecting' ? (
             <button
               type="button"
               onClick={disconnect}

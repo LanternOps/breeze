@@ -172,6 +172,8 @@ vi.mock('../services/remoteRevocationLease', () => ({
 // Imports (after mocks)
 // -------------------------------------------------------------------
 import { db } from '../db';
+import { endRemoteSessionsOnAgentMove } from './agentMoveTeardown';
+import { registerLocalAgentSockets, type LocalAgentSockets } from '../services/localAgentSockets';
 import { isViewerSessionRevoked } from '../services/viewerTokenRevocation';
 import { renewRevocationLease } from '../services/remoteRevocationLease';
 import { revalidateRemoteWsAuthorityBounded } from '../services/remoteWsAuthorization';
@@ -188,6 +190,7 @@ import {
   __createDesktopSharedLeasesForTest,
   __resetDesktopWsForTest,
   closeDesktopSessionLifecycle,
+  endDesktopRelaysOnAgentMove,
   settleDesktopStreamStart,
 } from './desktopWs';
 
@@ -869,4 +872,97 @@ describe('desktopWs', () => {
     });
   });
 
+});
+
+describe('the agent of a WebSocket-fallback desktop moves (#13656 W3b)', () => {
+  const live = (here: boolean) => registerLocalAgentSockets({ hasLiveSocket: () => here } as unknown as LocalAgentSockets);
+  const finalized = () => finalizeDesktopSessionOnceMock.mock.calls.map(([input]: any[]) => ({ reason: input.reason, status: input.terminalStatus }));
+  const errors = (ws: ReturnType<typeof wsMock>) => ws.send.mock.calls.map(([data]) => JSON.parse(data)).filter((m) => m.type === 'error').map((m) => m.code);
+  async function open() {
+    setupSuccessfulValidation();
+    const handlers = captureWsHandlers(SESSION_ID, 'valid-ticket');
+    const ws = wsMock();
+    await handlers.onOpen({}, ws);
+    return { handlers, ws };
+  }
+  const input = { data: JSON.stringify({ type: 'input', event: { type: 'mousemove', x: 1, y: 1 } }) };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    __resetDesktopWsForTest();
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    live(true);
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('tells the viewer at once, forwards no more frames, and finalizes as a lost connection', async () => {
+    const { handlers, ws } = await open();
+    acceptPublishedStart();
+    endDesktopRelaysOnAgentMove('another-agent');
+    expect(ws.close).not.toHaveBeenCalled();
+    endDesktopRelaysOnAgentMove(AGENT_ID);
+    expect(errors(ws)).toEqual(['AGENT_MOVED']);
+    expect(ws.close.mock.calls).toEqual([[4043, 'agent_moved']]);
+    const sent = ws.send.mock.calls.length;
+    handleDesktopFrame(SESSION_ID, new Uint8Array([1]));
+    expect(ws.send).toHaveBeenCalledTimes(sent);
+    endDesktopRelaysOnAgentMove(AGENT_ID);
+    await handlers.onClose({}, ws);
+    await vi.waitFor(() => expect(getActiveDesktopSessionCount()).toBe(0));
+    expect(finalized()).toEqual([{ reason: 'socket_error', status: 'disconnected' }]);
+    expect(ws.close.mock.calls[0], 'the typed close is the first').toEqual([4043, 'agent_moved']);
+  });
+
+  it('with no slots the relay goes on through a reconnect of its agent, as on main', async () => {
+    vi.stubEnv('BREEZE_API_SLOTS', '');
+    const { ws } = await open();
+    acceptPublishedStart();
+    ws.send.mockClear();
+    endRemoteSessionsOnAgentMove(AGENT_ID);
+    expect(ws.close).not.toHaveBeenCalled();
+    expect(finalized()).toEqual([]);
+    handleDesktopFrame(SESSION_ID, new Uint8Array([1]));
+    expect(ws.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('a move between the check and the start gets the typed end; with no slots the answer of main', async () => {
+    const startFails = async () => {
+      __resetDesktopWsForTest();
+      let here = true;
+      registerLocalAgentSockets({ hasLiveSocket: () => here } as unknown as LocalAgentSockets);
+      setupSuccessfulValidation();
+      const handlers = captureWsHandlers(SESSION_ID, 'valid-ticket');
+      const ws = wsMock();
+      vi.mocked(sendCommandToAgent).mockImplementationOnce(() => { here = false; return false; });
+      await handlers.onOpen({}, ws);
+      return errors(ws);
+    };
+    expect(await startFails()).toEqual(['AGENT_MOVED']);
+    vi.stubEnv('BREEZE_API_SLOTS', '');
+    expect(await startFails()).toEqual(['AGENT_SEND_FAILED']);
+  });
+
+  it('input that meets the dead socket first gets the typed end too; with no slots the answer of main', async () => {
+    const moved = await open();
+    acceptPublishedStart();
+    live(false);
+    vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
+    await moved.handlers.onMessage(input, moved.ws);
+    expect(errors(moved.ws)).toEqual(['AGENT_MOVED']);
+
+    __resetDesktopWsForTest();
+    vi.stubEnv('BREEZE_API_SLOTS', '');
+    const main = await open();
+    acceptPublishedStart();
+    vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
+    await main.handlers.onMessage(input, main.ws);
+    expect(errors(main.ws)).toEqual(['AGENT_DISCONNECTED']);
+    expect(main.ws.close).not.toHaveBeenCalled();
+  });
+
+  it('a viewer is refused when the agent\'s socket here is not live', async () => {
+    live(false);
+    const { ws } = await open();
+    expect(ws.close.mock.calls).toEqual([[4002, 'Agent offline']]);
+    expect(getActiveDesktopSessionCount()).toBe(0);
+  });
 });

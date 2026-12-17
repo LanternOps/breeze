@@ -198,6 +198,7 @@ import { createLatestFrameRunner } from '../services/latestFrameRunner';
 import { sniffCommandId, sniffTerminalMessageType } from '../services/agentWsTerminalMessageSniff';
 import { registerConnectedAgentSource } from '../services/capacityMetrics';
 import { registerLocalAgentSockets } from '../services/localAgentSockets';
+import { endRemoteSessionsOnAgentMove } from './agentMoveTeardown';
 import {
   recordAgentWsCredentialClose,
   recordAgentWsCredentialRecheck,
@@ -674,6 +675,7 @@ function evictAgentSocket(agentId: string): void {
   // socket's lease, here or on another process, is never touched.
   if (evicted?.presence) evicted.presence.release();
   else if (evicted) void releaseAgentPresence(agentId, { connectionToken: evicted.connectionToken, acceptedAt: 0, epoch: null });
+  endRemoteSessionsOnAgentMove(agentId);
 }
 
 /**
@@ -3380,7 +3382,10 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
   const closeSuperseded = (ws: WSContext): void => {
     socketClosed = true;
     const conn = activeConnections.get(agentId);
-    if (conn?.ws === ws) conn.superseded = true;
+    if (conn?.ws === ws) {
+      conn.superseded = true;
+      endRemoteSessionsOnAgentMove(agentId);
+    }
     console.warn(`[AgentWs] Agent ${agentId}: a newer connection holds the agent; closing this one`);
     recordAgentWsCredentialClose('superseded');
     try {
@@ -3650,6 +3655,7 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
         } catch {
           // Best-effort: the orphan may already be torn down.
         }
+        endRemoteSessionsOnAgentMove(agentId);
       }
 
       // Clean up any existing ping state from a previous connection
@@ -3798,6 +3804,9 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
           clearInterval(pingInterval);
           agentPingStates.delete(agentId);
           ws.close(4008, 'Pong timeout');
+          // An agent that moved off a half-open socket is noticed here first:
+          // the close above waits for an answer that will not come.
+          if (activeConnections.get(agentId)?.ws === ws) endRemoteSessionsOnAgentMove(agentId);
           return;
         }
         try {
@@ -5046,6 +5055,7 @@ onClose: async (_event: unknown, ws: WSContext) => {
         // Tunnels not yet attached by a browser are released if the agent
         // does not reconnect within the grace (routes/tunnelRelayState.ts).
         noteTunnelAgentDisconnected(agentId);
+        endRemoteSessionsOnAgentMove(agentId);
         console.log(`Agent ${agentId} disconnected. Active connections: ${activeConnections.size}`);
 
         // Gives up the lease and writes the device offline, unless another
@@ -5074,6 +5084,7 @@ onClose: async (_event: unknown, ws: WSContext) => {
           agentSocketEpochs.delete(agentId);
         }
         noteTunnelAgentDisconnected(agentId);
+        endRemoteSessionsOnAgentMove(agentId);
         void presence.close('error');
       }
     }
@@ -6133,6 +6144,13 @@ export function isAgentConnected(agentId: string): boolean {
   return activeConnections.has(agentId);
 }
 
+/** See routes/liveAgentSocket.ts, its only way in. */
+function hasLiveSocket(agentId: string, connectionToken?: string): boolean {
+  const conn = activeConnections.get(agentId);
+  return conn !== undefined && !conn.superseded && isSocketOpen(conn)
+    && (connectionToken === undefined || conn.connectionToken === connectionToken);
+}
+
 /**
  * Get all connected agent IDs
  */
@@ -6264,6 +6282,7 @@ export async function revalidateLocalAgentSockets(): Promise<AgentSocketRevalida
 // synchronously (services/localAgentSockets.ts).
 registerLocalAgentSockets({
   isAgentConnected,
+  hasLiveSocket,
   sendCommandToAgent,
   disconnectAgent,
   disconnectAgentCredentialGeneration,

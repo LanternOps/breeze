@@ -60,6 +60,9 @@
  *      candidate. Clients of an older release do none of this: see the plan,
  *      "As built" of W3a2.
  *
+ *   7. A move. When the agent's socket on a process ends, so does every session
+ *      bound to it, and the client starts a new one: services/remoteSessionMove.ts.
+ *
  * With BREEZE_API_SLOTS unset, which is every one-process install, none of this
  * exists: no answer carries a slot URL and nothing is asked of Redis.
  */

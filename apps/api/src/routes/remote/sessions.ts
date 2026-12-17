@@ -1230,6 +1230,8 @@ sessionRoutes.post(
 
       if (!agentReachable) {
         console.warn(`[Remote] Agent ${device.agentId} not connected, cannot send start_desktop for session ${sessionId}`);
+        // It may have moved since the check above; then the answer names where.
+        agentOnAnotherProcess(c, device.agentId);
         // 503, not 502: the device is temporarily unreachable, which is exactly
         // what 503 means — and unlike 502 the body survives Cloudflare.
         return jsonError(c, 503, ERROR_CODES.DEVICE_UNREACHABLE, 'Agent is not currently connected. Please verify the device is online and try again.');

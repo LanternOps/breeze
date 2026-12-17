@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gzipSync } from 'node:zlib';
 
 const { whereMock, rereadRows, selectWhereMock } = vi.hoisted(() => ({
@@ -29,6 +29,8 @@ vi.mock('drizzle-orm', async (importActual) => {
 vi.mock('./agentWs', () => ({ isAgentConnected: vi.fn(() => true) }));
 const { sendCommandMock } = vi.hoisted(() => ({ sendCommandMock: vi.fn() }));
 vi.mock('../services/agentCommandAwait', () => ({ sendCommandToAgentAwaitResult: sendCommandMock }));
+const moved = vi.hoisted(() => ({ end: vi.fn(async () => undefined), note: vi.fn() }));
+vi.mock('./tunnelHttpSessions', () => ({ endMovedHttpTunnels: moved.end, noteHttpTunnelServed: moved.note }));
 vi.mock('../services/remoteAccessPolicy', () => ({ checkRemoteAccess: vi.fn() }));
 vi.mock('../services/remoteWsAuthorization', () => ({ authorizeRemoteSessionContinuation: vi.fn() }));
 vi.mock('../services/tunnelAllowlist', () => ({ getActiveAllowlistPatterns: vi.fn(async () => []) }));
@@ -49,6 +51,9 @@ import {
 
 import { authorizeRemoteSessionContinuation } from '../services/remoteWsAuthorization';
 import { PERMISSIONS } from '../services/permissions';
+import { checkRemoteAccess } from '../services/remoteAccessPolicy';
+import { isAgentConnected } from './agentWs';
+import { registerLocalAgentSockets, type LocalAgentSockets } from '../services/localAgentSockets';
 
 const TUNNEL_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const OTHER_TUNNEL = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
@@ -153,5 +158,84 @@ describe('per-request live authority', () => {
     );
     expect(selectWhereMock).not.toHaveBeenCalled();
     expect(sendCommandMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('the agent of a proxied page moves (#13656 W3b)', () => {
+  const live = (here: boolean) => registerLocalAgentSockets({ hasLiveSocket: () => here } as unknown as LocalAgentSockets);
+  const row = (deviceStatus = 'online') => [{
+    session: { userId: USER_ID, status: 'active', targetHost: '192.168.1.50', targetPort: 80, orgId: 'org-1', type: 'proxy', createdAt: new Date() },
+    device: { id: 'dev-1', agentId: 'agent-1', status: deviceStatus, siteId: null },
+  }];
+  const gate = () => runTunnelRequestGates(TUNNEL_ID, USER_ID);
+  const MOVED = { ok: false, status: 409, reason: 'agent_moved', message: expect.stringContaining('open it again from Breeze') };
+  const request = { method: 'GET', path: '/', headers: {}, bodyB64: '' };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    vi.mocked(authorizeRemoteSessionContinuation).mockResolvedValue({ ok: true } as never);
+    vi.mocked(checkRemoteAccess).mockResolvedValue({ allowed: true } as never);
+    vi.mocked(isAgentConnected).mockReturnValue(true);
+    rereadRows.value = row();
+    live(true);
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each(['online', 'offline'])('a request to the process it left is told so, and ends the row (device %s)', async (status) => {
+    live(false);
+    rereadRows.value = row(status);
+    expect(await gate()).toEqual(MOVED);
+    expect(moved.end).toHaveBeenCalledExactlyOnceWith([TUNNEL_ID]);
+    expect(moved.note).not.toHaveBeenCalled();
+  });
+
+  it('a caller who may not have the tunnel learns nothing and ends nothing', async () => {
+    live(false);
+    vi.mocked(authorizeRemoteSessionContinuation).mockResolvedValueOnce({ ok: false, status: 403, reason: 'permission_denied' } as never);
+    expect(await gate()).toMatchObject({ status: 403 });
+    expect(await runTunnelRequestGates(TUNNEL_ID, 'someone-else')).toMatchObject({ status: 404 });
+    expect(moved.end).not.toHaveBeenCalled();
+  });
+
+  it('once the row has ended for the move, its own page is still told so; any other ended tunnel gets the answer of main', async () => {
+    const ended = (over: object = {}) => [{ session: { ...row()[0]!.session, status: 'disconnected', errorMessage: 'agent_moved', ...over }, device: row()[0]!.device }];
+    const inactive = { ok: false, status: 403, reason: 'session_inactive' } as never;
+    vi.mocked(authorizeRemoteSessionContinuation).mockResolvedValue(inactive);
+    rereadRows.value = ended();
+    expect(await gate()).toEqual(MOVED);
+    const main = { ok: false, status: 403, message: 'Access denied', reason: 'live_authority' };
+    for (const rows of [ended({ errorMessage: null }), ended({ userId: 'someone-else' }), []]) {
+      rereadRows.value = rows;
+      expect(await gate()).toEqual(main);
+    }
+    vi.stubEnv('BREEZE_API_SLOTS', '');
+    rereadRows.value = ended();
+    selectWhereMock.mockClear();
+    expect(await gate()).toEqual(main);
+    expect(selectWhereMock, 'no statement more than main').not.toHaveBeenCalled();
+  });
+
+  it('a served request is remembered, so that its tunnel ends with the agent\'s socket', async () => {
+    expect(await gate()).toMatchObject({ ok: true });
+    expect(moved.note).toHaveBeenCalledExactlyOnceWith('agent-1', TUNNEL_ID);
+  });
+
+  it('a move after the gates, or while the device is asked, is told as a move too', async () => {
+    const passed = await gate();
+    if (!passed.ok) throw new Error('the gates refused');
+    sendCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'agent_moved' });
+    expect(await dispatchTunnelHttpRequest(TUNNEL_ID, passed.session, request)).toEqual(MOVED);
+    live(false);
+    sendCommandMock.mockClear();
+    expect(await dispatchTunnelHttpRequest(TUNNEL_ID, passed.session, request)).toEqual(MOVED);
+    expect(moved.end).toHaveBeenCalledExactlyOnceWith([TUNNEL_ID]);
+    expect(sendCommandMock).not.toHaveBeenCalled();
+  });
+
+  it('with no slots, an agent that is not connected is main\'s 502, and the tunnel waits for it', async () => {
+    vi.stubEnv('BREEZE_API_SLOTS', '');
+    vi.mocked(isAgentConnected).mockReturnValue(false);
+    expect(await gate()).toEqual({ ok: false, status: 502, message: 'Bridge agent offline', reason: 'agent_offline' });
+    expect(moved.end).not.toHaveBeenCalled();
   });
 });

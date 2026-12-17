@@ -15,7 +15,10 @@ import { tunnelSessions, devices } from '../db/schema';
 import { sendCommandToAgentAwaitResult } from '../services/agentCommandAwait';
 import { getActiveAllowlistPatterns } from '../services/tunnelAllowlist';
 import { tunnelHttpCommandPrefix } from '../services/tunnelHttpCommandId';
-import { isAgentConnected } from './agentWs';
+import { apiSlotsConfigured } from '../services/apiSlots';
+import { AGENT_MOVED_REASON } from '../services/remoteSessionMove';
+import { holdsLiveAgentSocket } from './liveAgentSocket';
+import { endMovedHttpTunnels, noteHttpTunnelServed } from './tunnelHttpSessions';
 import { checkRemoteAccess } from '../services/remoteAccessPolicy';
 import { getSignKey, getVerifyKey, buildHeader } from '../services/jwt';
 import { authorizeRemoteSessionContinuation } from '../services/remoteWsAuthorization';
@@ -221,7 +224,18 @@ export async function loadOwnedTunnelSession(tunnelId: string, userId: string): 
 export type TunnelGateResult =
   | { ok: true; session: ReachableTunnel }
   | { ok: false; status: ContentfulStatusCode; message: string;
-      reason: 'live_authority' | 'not_found' | 'session_expired' | 'agent_offline' | 'policy' };
+      reason: 'live_authority' | 'not_found' | 'session_expired' | 'agent_offline' | 'agent_moved' | 'policy' };
+
+/**
+ * With slots configured, a page is pinned to the process it was opened on. Once
+ * the agent has no live socket here, the tunnel is over (#13656 W3b): the app
+ * page around it opens a new one, and a separate tab has to be told.
+ */
+const AGENT_MOVED = {
+  ok: false, status: 409, reason: AGENT_MOVED_REASON,
+  message: 'The connection to the device was interrupted and this session ended. Breeze opens it again; if this page is in its own tab, open it again from Breeze.',
+} as const;
+const agentMovedAway = (agentId: string) => apiSlotsConfigured() && !holdsLiveAgentSocket(agentId);
 
 /**
  * Authz: live authority + owner + absolute cap + device online + agent
@@ -231,6 +245,11 @@ export type TunnelGateResult =
 export async function runTunnelRequestGates(tunnelId: string, userId: string): Promise<TunnelGateResult> {
   const liveAuthority = await authorizeTunnelContinuation(tunnelId, userId);
   if (!liveAuthority.ok) {
+    // Say why this user's own page went dead, until the app page around it has opened a new one.
+    if (liveAuthority.reason === 'session_inactive' && apiSlotsConfigured()) {
+      const ended = (await loadTunnelRow(tunnelId))?.session;
+      if (ended?.userId === userId && ended.errorMessage === AGENT_MOVED_REASON) return AGENT_MOVED;
+    }
     return { ok: false, status: liveAuthority.status as ContentfulStatusCode, message: 'Access denied', reason: 'live_authority' };
   }
   const session = await loadOwnedTunnelSession(tunnelId, userId);
@@ -248,9 +267,15 @@ export async function runTunnelRequestGates(tunnelId: string, userId: string): P
     });
     return { ok: false, status: 410, message: 'Session expired', reason: 'session_expired' };
   }
-  if (session.deviceStatus !== 'online' || !session.agentId || !isAgentConnected(session.agentId)) {
+  if (session.agentId && agentMovedAway(session.agentId)) {
+    // Usually ended already, when the socket was. Not after a restart of this process.
+    await endMovedHttpTunnels([tunnelId]);
+    return AGENT_MOVED;
+  }
+  if (session.deviceStatus !== 'online' || !session.agentId || !holdsLiveAgentSocket(session.agentId)) {
     return { ok: false, status: 502, message: 'Bridge agent offline', reason: 'agent_offline' };
   }
+  noteHttpTunnelServed(session.agentId, tunnelId);
   const policy = await checkRemoteAccess(session.deviceId, 'proxy');
   if (!policy.allowed) {
     return { ok: false, status: 403, message: policy.reason ?? 'Proxy access disabled by policy', reason: 'policy' };
@@ -291,8 +316,8 @@ export interface UpstreamHttpResponse {
 
 export type TunnelDispatchOutcome =
   | { ok: true; upstream: UpstreamHttpResponse }
-  | { ok: false; status: 502 | 504; message: string;
-      reason: 'timeout' | 'tls_cert_untrusted' | 'agent_error' | 'malformed_response' | 'tunnel_closed' };
+  | { ok: false; status: 409 | 502 | 504; message: string;
+      reason: 'agent_moved' | 'timeout' | 'tls_cert_untrusted' | 'agent_error' | 'malformed_response' | 'tunnel_closed' };
 
 /**
  * Allowlist lookup + http_request dispatch + error mapping. Callers MUST obtain
@@ -324,6 +349,10 @@ export async function dispatchTunnelHttpRequest(
   // registered); at most that one request reaches the device, and every later
   // request is refused by the gates.
   const current = await loadTunnelRow(tunnelId);
+  if (agentMovedAway(session.agentId)) {
+    await endMovedHttpTunnels([tunnelId]);
+    return AGENT_MOVED;
+  }
   if (!current || !(CONNECTABLE_TUNNEL_STATUSES as readonly string[]).includes(current.session.status)) {
     return { ok: false, status: 502, message: 'Tunnel closed', reason: 'tunnel_closed' };
   }
@@ -351,6 +380,7 @@ export async function dispatchTunnelHttpRequest(
 
   if (awaitResult.status !== 'completed') {
     const err = awaitResult.error ?? '';
+    if (err === AGENT_MOVED_REASON) return AGENT_MOVED;
     if (err === TUNNEL_CLOSED_ERROR) return { ok: false, status: 502, message: 'Tunnel closed', reason: 'tunnel_closed' };
     if (/timeout/i.test(err)) {
       return { ok: false, status: 504, message: 'Upstream timeout', reason: 'timeout' };
