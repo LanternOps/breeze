@@ -34,6 +34,7 @@
 #     [--windowsgui] [--print-ldflags]
 #
 # Runs on ubuntu/macos/windows GitHub runners via `shell: bash`.
+# Darwin builds also require Node.js to read the floor and check the output.
 
 set -euo pipefail
 
@@ -283,4 +284,19 @@ export GOARCH="$goarch"
 
 echo "build-edition.sh: component=${component} edition=${edition} goos=${goos} goarch=${goarch} cgo_enabled=${CGO_ENABLED} out=${out}" >&2
 
-exec go build -C "$AGENT_DIR" -trimpath -ldflags="$ldflags" -o "$out" "$pkg_path"
+# The external linker otherwise defaults to the build host's macOS version.
+# Apply the source revision's floor to every edition, including hosted builds.
+if [ "$goos" = darwin ]; then
+  reader="$AGENT_DIR/../scripts/release/macho-min-os.mjs"
+  MACOSX_DEPLOYMENT_TARGET="$(node "$reader" --target)"
+  : "${MACOSX_DEPLOYMENT_TARGET:?empty macOS deployment target}"
+  export MACOSX_DEPLOYMENT_TARGET
+fi
+
+go build -C "$AGENT_DIR" -trimpath -ldflags="$ldflags" -o "$out" "$pkg_path"
+
+if [ "$goos" = darwin ]; then
+  # Resolve relative output paths just as go build -C does.
+  cd "$AGENT_DIR"
+  node "$reader" --check "$out" >&2
+fi
