@@ -89,7 +89,7 @@ describe('FirewallPage on the shared device list', () => {
     ['Enabled', { field: 'securityStatus.firewallEnabled', operator: 'equals', value: true }],
     ['Disabled', { field: 'securityStatus.firewallEnabled', operator: 'equals', value: false }],
     // A report without a reading; the server never matches a device with no report (#14388).
-    ['Unknown', { field: 'securityStatus.firewallEnabled', operator: 'isNull' }],
+    ['Unknown', { field: 'securityStatus.firewallEnabled', operator: 'isNull', value: '' }],
     ['Windows', { field: 'osType', operator: 'equals', value: 'windows' }],
     ['macOS', { field: 'osType', operator: 'equals', value: 'macos' }],
     ['Linux', { field: 'osType', operator: 'equals', value: 'linux' }],
@@ -110,7 +110,7 @@ describe('FirewallPage on the shared device list', () => {
     await table();
     const chip = (name: string) => within(screen.getByTestId('quick-add-chips')).getByRole('button', { name });
     const only = (condition: Record<string, unknown>) => ({ operator: 'AND', conditions: [condition] });
-    const UNKNOWN = { field: 'securityStatus.firewallEnabled', operator: 'isNull' };
+    const UNKNOWN = { field: 'securityStatus.firewallEnabled', operator: 'isNull', value: '' };
     fireEvent.click(chip('Enabled'));
     await waitFor(() => expect(lastQuery(server).filter).toEqual(only({ field: 'securityStatus.firewallEnabled', operator: 'equals', value: true })));
     fireEvent.click(chip('Unknown'));

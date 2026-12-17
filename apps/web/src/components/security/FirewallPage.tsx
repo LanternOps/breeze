@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useCallback, useMemo, useState } from "react";
 import type { TFunction } from "i18next";
-import type { FilterFieldDefinition } from "@breeze/shared";
+import type { FilterCondition, FilterFieldDefinition } from "@breeze/shared";
 import { CircleDashed, CircleHelp, Shield, ShieldOff } from "lucide-react";
 import { formatNumber, widthPercentClass } from "@/lib/utils";
 import type { DeviceRow } from "../../lib/deviceList/types";
@@ -34,7 +34,7 @@ const LIST_TEST_ID = "firewall-list";
  * reading. The server never matches a device with no report on a report value,
  * so this is not "Not reported".
  */
-export const FIREWALL_UNKNOWN_CONDITION = { field: "securityStatus.firewallEnabled", operator: "isNull" } as const;
+export const FIREWALL_UNKNOWN_CONDITION: FilterCondition = { field: "securityStatus.firewallEnabled", operator: "isNull", value: "" };
 
 /**
  * The tiles (#13852), one counts request: the list's total and the conditions

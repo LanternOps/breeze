@@ -32,7 +32,8 @@ const FIREWALL_TILES: Record<string, Condition | null> = {
   total: null,
   enabled: { field: 'securityStatus.firewallEnabled', operator: 'equals', value: true },
   disabled: { field: 'securityStatus.firewallEnabled', operator: 'equals', value: false },
-  unknown: { field: 'securityStatus.firewallEnabled', operator: 'isNull' },
+  // No-value operators carry an empty value, as the page's quick filter does.
+  unknown: { field: 'securityStatus.firewallEnabled', operator: 'isNull', value: '' },
   notReported: { field: 'securityStatus.reported', operator: 'equals', value: false },
 };
 
