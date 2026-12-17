@@ -4,25 +4,30 @@
  * worker (every customer reply) and the AI reply gate (W07), so the two can
  * never disagree.
  *
- * Coordination with #12268 W1 (email-first ticket replies): whichever lands
- * first owns this file. W1 Task 1 changes `customerReplyRecipient` (to the
- * stored Reply-To) here, not in the worker; W1 Task 3 makes the Graph lane set
- * its recipients explicitly and flips `GRAPH_REPLY_RECIPIENTS_PINNED`. At the
- * time of writing neither has merged, so the address is the ticket's
- * requester address and the Graph lane is unpinned.
+ * #12268 W1 (email-first ticket replies) made the address the Reply-To stored
+ * on the ticket's creating inbound row, else the requester address
+ * (`requesterReplyAddress`), and made the Graph lane set exactly that one
+ * recipient and check the PATCH echo (`sendThreadedReply`).
+ * `GRAPH_REPLY_RECIPIENTS_PINNED` is deliberately still false: lifting the AI
+ * reply hold for connected-mailbox partners is its own change, after the W1
+ * lab check on a real mailbox.
  */
+import { requesterReplyAddress } from '../inboundEmail/requesterReplyAddress';
 import { resolveOutboundMailbox } from './resolveOutboundMailbox';
 
 /**
- * True only once the Graph reply path sets exactly one To (and no Cc/Bcc) and
- * checks the PATCH echo (#12268 W1 Task 3). Until then a Graph createReply
- * answers the latest inbound message's own recipient set, which may include a
- * Reply-To or Cc nobody validated, so an AI reply must not use that lane.
+ * When false, an AI reply is withheld for a ticket whose customer mail goes
+ * out through a connected Microsoft 365 mailbox. The Graph reply path now sets
+ * exactly one To (no Cc/Bcc) and checks the PATCH echo (#12268 W1 Task 3), but
+ * the AI reply email itself is built for the platform lane only, so the hold
+ * stays until that lane is decided and lab-checked.
  */
 export const GRAPH_REPLY_RECIPIENTS_PINNED = false;
 
-export async function customerReplyRecipient(ticket: { id: string; submitterEmail: string | null }): Promise<string | null> {
-  const address = ticket.submitterEmail?.trim().toLowerCase() ?? '';
+export async function customerReplyRecipient(
+  ticket: { id: string; partnerId: string | null; submitterEmail: string | null },
+): Promise<string | null> {
+  const address = (await requesterReplyAddress(ticket))?.trim().toLowerCase() ?? '';
   return address.length > 0 ? address : null;
 }
 

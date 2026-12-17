@@ -16,8 +16,10 @@
  * - Notice mode (the partner's default): the template notice plus a locked,
  *   escaped disclosure block that a custom partner template cannot remove.
  *   The comment text is never read on this path.
- * - Text mode (`fullMessageReply`, platform lane only): the published text is
- *   appended, and it already ends with the disclosure line.
+ * - Text mode (`fullMessageReply`): the published text is rendered before the
+ *   button, like any other public reply (email-first replies W1), and it
+ *   already ends with the disclosure line. An AI reply still never uses the
+ *   connected-mailbox lane (`aiReplyChannelHold`).
  */
 import { AI_REPLY_DISCLOSURE_SEPARATOR, TICKET_REPLY_INTENT_ACTION, type TicketReplyIntentArguments } from '@breeze/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -37,9 +39,8 @@ export interface AiReplyMailDeps {
   getTicket: (ticketId: string) => Promise<TicketRow | null>;
   compose: (
     ticket: TicketRow,
-    opts: { bodyBeforeCta?: string },
+    opts: { bodyBeforeCta?: string; replyText?: string },
   ) => Promise<{ html: string; subject: string; replyTo: string | undefined; fullMessageReply: boolean; partnerName: string | null }>;
-  appendFullReplyBody: (html: string, body: string) => string;
   threadingHeaders: (ticketId: string, commentId: string) => Record<string, string> | undefined;
 }
 
@@ -155,7 +156,8 @@ export async function collectAiReplyEmail(event: AiReplyMailEvent, deps: AiReply
       ))
       .limit(1);
     if (!comment) return [];
-    html = deps.appendFullReplyBody(probe.html, comment.content);
+    composed = await deps.compose(ticket, { replyText: comment.content });
+    html = composed.html;
   } else {
     if (!disclosure) throw new Error(`AI reply disclosure unavailable for org ${ticket.orgId}`);
     composed = await deps.compose(ticket, { bodyBeforeCta: aiReplyDisclosureEmailHtml(disclosure.disclosureLine) });

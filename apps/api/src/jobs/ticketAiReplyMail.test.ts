@@ -49,14 +49,13 @@ function arrangeIntent(over: { status?: string; recipientEmail?: string; ticketI
 }
 
 function deps(fullMessageReply = false): AiReplyMailDeps & { compose: ReturnType<typeof vi.fn> } {
-  const compose = vi.fn(async (_t: unknown, opts: { bodyBeforeCta?: string }) => ({
-    html: `<html><p>You have a new reply.</p>${opts.bodyBeforeCta ?? ''}</html>`,
+  const compose = vi.fn(async (_t: unknown, opts: { bodyBeforeCta?: string; replyText?: string }) => ({
+    html: `<html><p>You have a new reply.</p>${opts.bodyBeforeCta ?? ''}${opts.replyText ? `<pre>${opts.replyText}</pre>` : ''}</html>`,
     subject: 'Re: Printer', replyTo: 'support@example.com', fullMessageReply, partnerName: 'Acme IT',
   }));
   return {
     getTicket: vi.fn(async () => TICKET_ROW),
     compose,
-    appendFullReplyBody: (html, body) => `${html}<pre>${body}</pre>`,
     threadingHeaders: () => ({ 'In-Reply-To': '<a@example.com>' }),
   };
 }
@@ -96,9 +95,12 @@ describe('collectAiReplyEmail (W07 #4176)', () => {
     expect(aiReplyDisclosureEmailHtml('AI assistant · <b>Acme</b> & co')).toContain('&lt;b&gt;Acme&lt;/b&gt; &amp; co');
   });
 
-  it('text mode appends the published text, which carries its own disclosure', async () => {
+  it('text mode renders the published text, which carries its own disclosure', async () => {
     h.rows.set('ticket_comments', [[{ content: `Which printer?\n\n${DISCLOSURE}` }]]);
-    const [payload] = await collectAiReplyEmail(event, deps(true));
+    const d = deps(true);
+    const [payload] = await collectAiReplyEmail(event, d);
+    // Rendered through compose (the with-reply layout), never with the locked block as well.
+    expect(d.compose).toHaveBeenLastCalledWith(TICKET_ROW, { replyText: `Which printer?\n\n${DISCLOSURE}` });
     expect(payload!.html).toContain(DISCLOSURE);
     expect(payload!.html).not.toContain('data-breeze-ai-disclosure');
   });
