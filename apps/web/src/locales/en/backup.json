@@ -53,7 +53,7 @@
     "mfa": "Sign in again with two-factor authentication to change seeding.",
     "failed": "Could not change seeding.",
     "conflict": "Seeding status changed. Refresh and try again.",
-    "outstanding": "Files not backed up",
+    "outstanding": "Files that could not be backed up",
     "loading": "Loading files not backed up…",
     "empty": "No files were left out of the backup.",
     "error": "Could not load the list of files not backed up.",

@@ -145,7 +145,7 @@ describe('SnapshotBrowser', () => {
     const option = await screen.findByRole('option', { name: /Earlier.*Incomplete backup/ });
     expect(screen.queryByTestId('seed-restore-notice')).toBeNull();
     fireEvent.change(option.parentElement!, { target: { value: 'part' } });
-    expect(await screen.findByText('Files not backed up (7)')).toBeTruthy();
+    expect(await screen.findByText('Files that could not be backed up (7)')).toBeTruthy();
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/outstanding'))).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Folders not yet backed up' }));
     expect(screen.getByTestId('seed-folders-loading')).toBeTruthy();

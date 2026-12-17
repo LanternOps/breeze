@@ -53,7 +53,7 @@
     "mfa": "İlk yedeklemeyi değiştirmek için iki faktörlü kimlik doğrulamayla yeniden oturum açın.",
     "failed": "İlk yedekleme değiştirilemedi.",
     "conflict": "İlk yedekleme durumu değişti. Sayfayı yenileyip tekrar deneyin.",
-    "outstanding": "Yedeklenmeyen dosyalar",
+    "outstanding": "Yedeklenemeyen dosyalar",
     "loading": "Yedeklenmeyen dosyaların listesi yükleniyor…",
     "empty": "Yedeklemede hiçbir dosya atlanmadı.",
     "error": "Yedeklenmeyen dosyaların listesi yüklenemedi.",

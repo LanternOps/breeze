@@ -53,7 +53,7 @@
     "mfa": "Entre novamente com autenticação de dois fatores para alterar o backup inicial.",
     "failed": "Não foi possível alterar o backup inicial.",
     "conflict": "O status do backup inicial mudou. Atualize a página e tente de novo.",
-    "outstanding": "Arquivos sem backup",
+    "outstanding": "Arquivos que não puderam ser salvos no backup",
     "loading": "Carregando a lista de arquivos sem backup…",
     "empty": "Nenhum arquivo ficou de fora do backup.",
     "error": "Não foi possível carregar a lista de arquivos sem backup.",

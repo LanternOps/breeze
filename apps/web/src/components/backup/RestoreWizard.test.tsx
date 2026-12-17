@@ -150,7 +150,7 @@ describe('RestoreWizard', () => {
     const partial = await screen.findByRole('button', { name: /Earlier.*Incomplete backup/ });
     expect(screen.queryByTestId('seed-restore-notice')).toBeNull();
     fireEvent.click(partial);
-    expect(await screen.findByText('Files not backed up (7)')).toBeTruthy();
+    expect(await screen.findByText('Files that could not be backed up (7)')).toBeTruthy();
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/outstanding'))).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Folders not yet backed up' }));
     expect(screen.getByTestId('seed-folders-loading')).toBeTruthy();

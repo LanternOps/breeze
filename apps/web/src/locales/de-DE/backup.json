@@ -53,7 +53,7 @@
     "mfa": "Melden Sie sich mit Zwei-Faktor-Authentifizierung erneut an, um die Erstsicherung zu ändern.",
     "failed": "Die Erstsicherung konnte nicht geändert werden.",
     "conflict": "Der Status der Erstsicherung hat sich geändert. Aktualisieren Sie die Ansicht und versuchen Sie es erneut.",
-    "outstanding": "Nicht gesicherte Dateien",
+    "outstanding": "Dateien, die nicht gesichert werden konnten",
     "loading": "Liste der nicht gesicherten Dateien wird geladen…",
     "empty": "Bei der Sicherung wurden keine Dateien ausgelassen.",
     "error": "Die Liste der nicht gesicherten Dateien konnte nicht geladen werden.",

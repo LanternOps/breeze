@@ -11,6 +11,9 @@ type SeriesPoint = {
   id: string;
   baseSnapshotDbId: string | null;
   outstandingFiles: number | null;
+  filesCovered?: number | null;
+  filesInventoried?: number | null;
+  inventoryComplete?: boolean;
 };
 
 type SnapshotRef = Pick<RestoreSnapshot, 'id' | 'deviceId'>;
@@ -125,6 +128,14 @@ export function SeedRestoreNotice({ snapshot, refreshing = false }: { snapshot: 
         <strong>{t('seedRestore.partial')}</strong>
         <p>{t('seedRestore.selective')}</p>
       </div>
+      {point?.filesCovered != null && (
+        <p data-testid="seed-restore-files">
+          {t('seedSeries.files', {
+            files: formatNumber(point.filesCovered)
+              + (point.inventoryComplete && point.filesInventoried != null ? ` / ${formatNumber(point.filesInventoried)}` : ''),
+          })}
+        </p>
+      )}
       {point?.outstandingFiles != null && (
         <p data-testid="seed-restore-outstanding">
           {t('seedSeries.outstanding')} ({formatNumber(point.outstandingFiles)})

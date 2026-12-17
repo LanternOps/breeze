@@ -53,7 +53,7 @@
     "mfa": "Vuelve a iniciar sesión con autenticación de dos factores para modificar la copia inicial.",
     "failed": "No se pudo modificar la copia inicial.",
     "conflict": "Cambió el estado de la copia inicial. Actualiza la página y vuelve a intentarlo.",
-    "outstanding": "Archivos sin copia de seguridad",
+    "outstanding": "Archivos que no se pudieron respaldar",
     "loading": "Cargando la lista de archivos sin copia de seguridad…",
     "empty": "No se omitió ningún archivo en la copia de seguridad.",
     "error": "No se pudo cargar la lista de archivos sin copia de seguridad.",

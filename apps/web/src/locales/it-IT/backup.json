@@ -53,7 +53,7 @@
     "mfa": "Accedi di nuovo con l’autenticazione a due fattori per modificare il backup iniziale.",
     "failed": "Impossibile modificare il backup iniziale.",
     "conflict": "Lo stato del backup iniziale è cambiato. Aggiorna la pagina e riprova.",
-    "outstanding": "File non inclusi nel backup",
+    "outstanding": "File che non è stato possibile salvare",
     "loading": "Caricamento dell’elenco dei file non inclusi nel backup…",
     "empty": "Nessun file è stato escluso dal backup.",
     "error": "Impossibile caricare l’elenco dei file non inclusi nel backup.",

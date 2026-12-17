@@ -53,7 +53,7 @@
     "mfa": "Reconnectez-vous avec l’authentification à deux facteurs pour modifier la sauvegarde initiale.",
     "failed": "Impossible de modifier la sauvegarde initiale.",
     "conflict": "L’état de la sauvegarde initiale a changé. Actualisez la page et réessayez.",
-    "outstanding": "Fichiers non sauvegardés",
+    "outstanding": "Fichiers qui n’ont pas pu être sauvegardés",
     "loading": "Chargement de la liste des fichiers non sauvegardés…",
     "empty": "Aucun fichier n’a été omis de la sauvegarde.",
     "error": "Impossible de charger la liste des fichiers non sauvegardés.",

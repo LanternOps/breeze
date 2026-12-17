@@ -39,6 +39,17 @@ describe('SeedRestoreNotice', () => {
     expect(screen.queryByTestId('seed-restore-outstanding')).toBeNull();
   });
 
+  it.each([[true, 'Files covered: 612,004 / 1,843,211'], [false, 'Files covered: 612,004']])(
+    'says how much is covered, with a total only once it is known (%s)', async (inventoryComplete, text) => {
+      vi.mocked(fetchWithAuth).mockReset().mockResolvedValue(Response.json({ data: [{
+        id: 'series', baseSnapshotDbId: snapshot.id, outstandingFiles: 3,
+        filesCovered: 612004, filesInventoried: 1843211, inventoryComplete,
+      }] }));
+      render(<SeedRestoreNotice snapshot={snapshot} />);
+      expect((await screen.findByTestId('seed-restore-files')).textContent).toBe(text);
+      expect(screen.getByTestId('seed-restore-outstanding').textContent).toBe('Files that could not be backed up (3)');
+    });
+
   it.each([409, 422])('keeps a %s refusal visible without retrying on reopen', async status => {
     const fetch = vi.mocked(fetchWithAuth).mockReset();
     fetch.mockResolvedValueOnce(series()).mockResolvedValue(new Response(null, { status }));
