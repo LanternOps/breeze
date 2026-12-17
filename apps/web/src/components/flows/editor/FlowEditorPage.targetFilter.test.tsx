@@ -56,7 +56,11 @@ vi.mock('./FlowFormView', () => ({
     </div>
   ),
 }));
-vi.mock('./FlowDocumentTab', () => ({ FlowDocumentTab: () => null }));
+vi.mock('./FlowDocumentTab', () => ({
+  FlowDocumentTab: ({ text, onChange }: { text: string; onChange: (t: string) => void }) => (
+    <textarea data-testid="stub-doc" value={text} onChange={(e) => onChange(e.target.value)} />
+  ),
+}));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../FlowEnableDialog', () => ({ FlowEnableDialog: () => <div data-testid="mock-enable" /> }));
 
@@ -179,6 +183,15 @@ describe('FlowEditorPage — a filter target needs complete conditions (#14360)'
     await openWithFilter(filter);
     const document = await saveAndReadDocument();
     expect(document).toEqual(compileFlowForm({ ...base, target: { kind: 'target', target: { type: 'filter', filter } } }));
+  });
+
+  it('refuses a blank condition typed on the Document tab', async () => {
+    api.getFlow.mockResolvedValue({ flow: flow(compileFlowForm(base)), validation });
+    render(<FlowEditorPage flowId={ID} />);
+    fireEvent.click(await screen.findByTestId('flow-editor-tab-document'));
+    const typed = compileFlowForm({ ...base, target: { kind: 'target', target: { type: 'filter', filter: BLANK } } });
+    fireEvent.change(await screen.findByTestId('stub-doc'), { target: { value: JSON.stringify(typed) } });
+    await expectRefused(/"Hostname"/);
   });
 
   it('saves a stored flow whose blank filter is left as it was opened', async () => {

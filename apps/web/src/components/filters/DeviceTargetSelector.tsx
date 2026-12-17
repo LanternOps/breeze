@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Monitor, Users, Filter as FilterIcon, Globe, Save } from 'lucide-react';
 import type { FilterConditionGroup, DeploymentTargetConfig, DeploymentTargetType } from '@breeze/shared';
-import { FilterBuilder, DEFAULT_FILTER_FIELDS } from './FilterBuilder';
+import { FilterBuilder } from './FilterBuilder';
+import { TARGET_FILTER_FIELDS } from './targetFilterCompleteness';
 import { FilterPreview } from './FilterPreview';
 import { useFilterPreview } from '../../hooks/useFilterPreview';
 import { fetchWithAuth } from '../../stores/auth';
@@ -475,7 +476,7 @@ export function DeviceTargetSelector({
             <FilterBuilder
               value={filterConditions}
               onChange={handleFilterChange}
-              filterFields={DEFAULT_FILTER_FIELDS}
+              filterFields={TARGET_FILTER_FIELDS}
               showPreview={false}
             />
 

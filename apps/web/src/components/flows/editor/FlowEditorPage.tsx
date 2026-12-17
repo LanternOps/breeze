@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import {
   FLOW_LIMITS,
   sameFlowDocument,
+  type DeploymentTargetConfig,
   type FlowDetailDto,
   type FlowDocumentV1,
   type FlowFormValues,
@@ -22,6 +23,7 @@ import { useOrgStore } from '../../../stores/orgStore';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { showToast } from '../../shared/Toast';
 import { createFlowDraft, disableFlow, getFlow, isDraftInlineFailure, updateFlowDraft, type EnableFlowResult } from '../api';
+import { targetFilterError } from '../../filters/targetFilterCompleteness';
 import { FlowEnableDialog } from '../FlowEnableDialog';
 import { FlowIssuesPanel } from '../FlowIssuesPanel';
 import { FlowStepList } from '../FlowStepList';
@@ -41,6 +43,43 @@ import {
   type EditorTab,
 } from './editorState';
 import { useFlowValidation } from './useFlowValidation';
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** A filter whose groups are walkable (empty groups included); anything else is left to the server's validation. */
+const isGroupShape = (g: unknown): boolean =>
+  isRecord(g) && Array.isArray(g.conditions)
+  && g.conditions.every((c) => isRecord(c) && (!('conditions' in c) || isGroupShape(c)));
+
+/**
+ * The filter targets a document's steps run on: TargetSection's target, as
+ * compiled into each step, or one typed on the Document tab.
+ */
+function documentFilterTargets(doc: unknown): DeploymentTargetConfig[] {
+  const steps = isRecord(doc) ? doc.steps : undefined;
+  if (!Array.isArray(steps)) return [];
+  const targets: DeploymentTargetConfig[] = [];
+  for (const step of steps) {
+    const target = isRecord(step) && isRecord(step.input) ? step.input.target : undefined;
+    if (!isRecord(target) || target.type !== 'filter') continue;
+    if (target.filter === undefined || isGroupShape(target.filter)) targets.push(target as unknown as DeploymentTargetConfig);
+  }
+  return targets;
+}
+
+/**
+ * Why the document's filter target cannot be saved (#14360), or null. A
+ * filter left exactly as the stored flow had it saves as it is.
+ */
+function documentTargetFilterError(doc: unknown, baseline: unknown): string | null {
+  const opened = documentFilterTargets(baseline);
+  for (const target of documentFilterTargets(doc)) {
+    const same = opened.find((o) => JSON.stringify(o.filter ?? null) === JSON.stringify(target.filter ?? null)) ?? null;
+    const message = targetFilterError(target, same);
+    if (message) return message;
+  }
+  return null;
+}
 
 /** The per-run ceilings the editor states at save (FLEET_MAX_TARGETS, FLOW_RUN_LIMITS.notifyPerRunMax). */
 const MAX_TARGET_DEVICES = 500;
@@ -118,6 +157,8 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const createdIdRef = useRef<string | null>(null);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
+  // Why Save refused the target's filter (#14360); cleared on the next edit.
+  const [targetFilterMessage, setTargetFilterMessage] = useState<string | null>(null);
   const [savedThisSession, setSavedThisSession] = useState(false);
   const [secretInvalidated, setSecretInvalidated] = useState(false);
   const [enableTarget, setEnableTarget] = useState<{ flow: FlowDetailDto; validation: FlowValidationResult } | null>(null);
@@ -293,6 +334,10 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
       // Never edited and already known invalid: show the issues instead of sending a doomed create.
       if (live.validation?.valid === false) return;
     }
+    // A filter target needs complete conditions; one left as the stored flow had it saves as it is.
+    const message = parsed.ok ? documentTargetFilterError(parsed.value, isNew ? null : baseline) : null;
+    setTargetFilterMessage(message);
+    if (message) return;
     if (isShadow && dirty && !shadowAcknowledged) {
       setShadowPending(action);
       return;
@@ -349,12 +394,14 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
 
   const onFormChange = (values: FlowFormValues) => {
     setSavedNotice(false);
+    setTargetFilterMessage(null);
     setTouched(true);
     setEdited(true);
     setEditor((e) => (e ? withFormValues(e, values) : e));
   };
   const onTextChange = (text: string) => {
     setSavedNotice(false);
+    setTargetFilterMessage(null);
     setTouched(true);
     setEdited(true);
     setEditor((e) => (e ? withText(e, text) : e));
@@ -468,6 +515,12 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
 
       {live.error && (
         <p className="text-sm text-destructive" data-testid="flow-editor-validate-error">{t('flowEditor.validateFailed', { message: live.error })}</p>
+      )}
+
+      {targetFilterMessage && (
+        <p role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" data-testid="flow-editor-target-filter-incomplete">
+          {targetFilterMessage}
+        </p>
       )}
 
       {saveError && (

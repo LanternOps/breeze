@@ -518,7 +518,8 @@
       "dynamic": "Dinâmico",
       "savedGroupNotSelected": "\"{{name}}\" foi salvo como grupo de dispositivos, mas não foi selecionado: o alvo continua sendo este filtro.",
       "unavailableGroup": "Indisponível como alvo aqui (grupo {{id}}). Desmarque-o para removê-lo.",
-      "savedGroupNotPartnerWide": "Aqui, apenas grupos de dispositivos de todo o parceiro podem ser alvos."
+      "savedGroupNotPartnerWide": "Aqui, apenas grupos de dispositivos de todo o parceiro podem ser alvos.",
+      "conditionRequired": "Adicione pelo menos uma condição de filtro ou escolha outro destino."
     },
     "preview": {
       "title": "Dispositivos correspondentes",

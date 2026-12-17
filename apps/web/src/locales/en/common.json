@@ -518,7 +518,8 @@
       "dynamic": "Dynamic",
       "savedGroupNotSelected": "\"{{name}}\" was saved as a device group but not selected: the target is still this filter.",
       "unavailableGroup": "Not available as a target here (group {{id}}). Untick it to remove it.",
-      "savedGroupNotPartnerWide": "Only partner-wide device groups can be targets here."
+      "savedGroupNotPartnerWide": "Only partner-wide device groups can be targets here.",
+      "conditionRequired": "Add at least one filter condition, or choose another target."
     },
     "preview": {
       "title": "Matching Devices",
