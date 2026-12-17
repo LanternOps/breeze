@@ -33,6 +33,10 @@ class MockWebSocket {
     this.sent.push(data);
   }
 
+  // The viewer listens for the close code; this double never closes by itself.
+  addEventListener() {}
+  removeEventListener() {}
+
   close() {
     this.closeCalls += 1;
     this.readyState = MockWebSocket.CLOSED;
@@ -52,9 +56,11 @@ class MockRfb {
   _sock: { flush?: () => void; _websocket: MockWebSocket };
   private listeners = new Map<string, Array<(e: unknown) => void>>();
 
-  constructor(_target: HTMLElement, url: string) {
-    this.url = url;
-    this.socket = new MockWebSocket(url);
+  // The viewer hands noVNC a socket it opened itself (so it can read the close
+  // code); a plain URL still works as it did.
+  constructor(_target: HTMLElement, urlOrChannel: string | MockWebSocket) {
+    this.socket = typeof urlOrChannel === 'string' ? new MockWebSocket(urlOrChannel) : urlOrChannel;
+    this.url = this.socket.url;
     this._sock = { _websocket: this.socket };
     MockRfb.instances.push(this);
   }

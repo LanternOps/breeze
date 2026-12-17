@@ -175,6 +175,7 @@ vi.mock('../services/agentRouting', () => ({ dispatch: dispatchMock }));
 
 vi.mock('./tunnelRelayState', () => ({
   releaseTunnelRelayState: vi.fn(() => true),
+  trackOpeningTunnel: vi.fn(),
 }));
 
 // --- Remote access policy ---
@@ -259,7 +260,8 @@ vi.mock('../services/viewerTokenRevocation', () => ({
 import { db, withSystemDbAccessContext } from '../db';
 import { isAgentConnected, sendCommandToAgent } from './agentWs';
 import { metricsRegistry } from '../services/metricsRegistry';
-import { releaseTunnelRelayState } from './tunnelRelayState';
+import { releaseTunnelRelayState, trackOpeningTunnel } from './tunnelRelayState';
+import { registerLocalAgentSockets, type LocalAgentSockets } from '../services/localAgentSockets';
 import { checkRemoteAccess } from '../services/remoteAccessPolicy';
 import { createWsTicket, createVncConnectCode, consumeVncConnectCode } from '../services/remoteSessionAuth';
 import {
@@ -1836,6 +1838,67 @@ describe('with slots configured, an agent that is not connected here (#13656 W3a
       expect(asked).toEqual([undefined, undefined]);
       expect(db.insert).not.toHaveBeenCalled();
       expect(sendCommandToAgent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the agent moves between the check and the open (#13656 W3b)', () => {
+    let here = true;
+    let socket = 'socket-1';
+    const viewerRow = { userId: USER_ID, orgId: ORG_ID, deviceId: DEVICE_ID, deviceStatus: 'online', agentId: 'agent-abc', userEmail: 'test@example.com' };
+    const rows: unknown[] = [];
+    beforeEach(() => {
+      here = true;
+      rows.length = 0;
+      afterCommitWork.length = 0;
+      socket = 'socket-1';
+      registerLocalAgentSockets({ hasLiveSocket: () => here, liveSocketToken: () => socket } as unknown as LocalAgentSockets);
+      app.route('/vnc-viewer', vncViewerRoutes);
+      vi.mocked(db.select).mockReset();
+      vi.mocked(db.insert).mockReturnValue(makeAuditAwareInsertChain([sessionRecord]) as any);
+      vi.mocked(db.update).mockReturnValue({ set: (row: unknown) => { rows.push(row); return { where: async () => undefined }; } } as any);
+    });
+    afterEach(() => { registerLocalAgentSockets({ hasLiveSocket: () => false } as unknown as LocalAgentSockets); });
+    const create = () => {
+      vi.mocked(db.select).mockReturnValueOnce(makeSelectChain([onlineDevice]) as any).mockReturnValue(makeSelectChain([]) as any);
+      return app.request('/tunnels', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId: DEVICE_ID, type: 'vnc' }) });
+    };
+    const switchToVnc = () => {
+      vi.mocked(verifyViewerAccessToken).mockResolvedValueOnce({
+        sub: USER_ID, email: 'test@example.com', sessionId: SESSION_ID, purpose: 'viewer', jti: 'viewer-jti-move',
+        mfaSatisfied: true, assuranceAbsoluteExpiresAt: Date.now() + 60_000,
+      } as never);
+      vi.mocked(db.select).mockReturnValueOnce(makeJoinedSelectChain([viewerRow]) as any).mockReturnValue(makeSelectChain([]) as any);
+      return app.request('/vnc-viewer/downgrade-to-vnc', { method: 'POST', headers: { Authorization: 'Bearer viewer-token' } });
+    };
+    const commit = async () => { for (const work of afterCommitWork.splice(0)) await work(); };
+
+    it.each([['tunnel create', create], ['the viewer switch to VNC', switchToVnc]])('%s: the row is ended, and the answer asks for the new owner', async (_name, send) => {
+      vi.mocked(sendCommandToAgent).mockImplementationOnce(() => { here = false; return false; });
+      const res = await send();
+      expect(res.status).toBe(503);
+      expect(rows).toEqual([expect.objectContaining({ status: 'failed' })]);
+      expect(asked).toEqual([{ agentId: 'agent-abc', answer: 'refuse' }]);
+      await commit();
+      expect(trackOpeningTunnel).not.toHaveBeenCalled();
+    });
+
+    it('a send refused by a socket that is still here asks for nobody', async () => {
+      vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
+      expect((await create()).status).toBe(503);
+      expect(asked).toEqual([undefined]);
+    });
+
+    it.each([['tunnel create', create], ['the viewer switch to VNC', switchToVnc]])('%s: a tunnel whose open was sent is tracked once its row is committed, with the socket it went out on, and only with slots', async (_name, send) => {
+      vi.mocked(sendCommandToAgent).mockReset().mockReturnValue(true).mockImplementationOnce(() => { socket = 'replaced'; return true; });
+      expect((await send()).ok).toBe(true);
+      await commit();
+      expect(trackOpeningTunnel).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'agent-abc', DEVICE_ID, 'socket-1');
+      vi.mocked(trackOpeningTunnel).mockClear();
+      vi.stubEnv('BREEZE_API_SLOTS', '');
+      vi.mocked(isAgentConnected).mockReturnValueOnce(true);
+      expect((await send()).ok).toBe(true);
+      await commit();
+      expect(trackOpeningTunnel).not.toHaveBeenCalled();
     });
   });
 

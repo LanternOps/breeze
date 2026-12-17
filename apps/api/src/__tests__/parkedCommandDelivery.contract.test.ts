@@ -258,6 +258,11 @@ const CLASSIFICATION: Record<string, Classification> = {
     reason: 'Ends a tunnel no viewer attached to; sends only tunnel_close',
     types: ['tunnel_close'],
   },
+  'services/agentStopDelivery.ts': {
+    kind: 'lifecycle',
+    reason: 'Delivers the stop of a terminal or tunnel that has ended to the agent, wherever it is connected; its command type admits nothing else',
+    types: ['terminal_stop', 'tunnel_close'],
+  },
   'services/quickSupportEnd.ts': {
     kind: 'lifecycle',
     reason: 'Quick Support end tears down a support session; carries no operator content',

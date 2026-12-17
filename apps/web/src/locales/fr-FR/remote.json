@@ -379,7 +379,11 @@
     "target": "Cible",
     "title": "Proxy réseau",
     "tunnelDetails": "Détails du tunnel",
-    "tunnelId": "Identifiant du tunnel"
+    "tunnelId": "Identifiant du tunnel",
+    "agentMoved": {
+      "title": "Connexion interrompue",
+      "body": "Réouverture de la page..."
+    }
   },
   "registryEditor": {
     "copyPath": "Copier le chemin",
@@ -482,6 +486,7 @@
     "title": "Gestionnaire de fichiers"
   },
   "remoteTerminal": {
+    "agentMoved": "La connexion à l'appareil a été interrompue. Une nouvelle session démarre.",
     "connectedBang": "Connecté !",
     "connectingTo": "Connexion à {{hostname}}...",
     "copySelection": "Copier la sélection",
@@ -827,6 +832,7 @@
     "tunnel": "Tunnel {{id}}"
   },
   "vncViewerPage": {
+    "agentMoved": "La connexion à l'appareil a été interrompue. Ouverture d'une nouvelle session...",
     "connecting": "En connexion...",
     "disconnect": "Déconnecter",
     "errors": {

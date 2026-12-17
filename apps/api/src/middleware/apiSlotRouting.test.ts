@@ -64,7 +64,7 @@ describe('apiSlotRouting', () => {
     redisMock.get.mockReset();
     vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
     vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-1');
-    registerLocalAgentSockets({ isAgentConnected: (id: string) => id === HERE } as unknown as LocalAgentSockets);
+    registerLocalAgentSockets({ hasLiveSocket: (id: string) => id === HERE } as unknown as LocalAgentSockets);
   });
   afterEach(() => {
     vi.unstubAllEnvs();

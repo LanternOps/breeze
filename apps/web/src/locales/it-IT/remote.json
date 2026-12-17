@@ -379,7 +379,11 @@
     "target": "Destinazione",
     "title": "Proxy di rete",
     "tunnelDetails": "Dettagli tunnel",
-    "tunnelId": "ID tunnel"
+    "tunnelId": "ID tunnel",
+    "agentMoved": {
+      "title": "Connessione interrotta",
+      "body": "Riapertura della pagina..."
+    }
   },
   "registryEditor": {
     "copyPath": "Copia percorso",
@@ -482,6 +486,7 @@
     "title": "Gestione file"
   },
   "remoteTerminal": {
+    "agentMoved": "La connessione al dispositivo è stata interrotta. Sta per iniziare una nuova sessione.",
     "connectedBang": "Connessione riuscita",
     "connectingTo": "Connessione a {{hostname}} in corso...",
     "copySelection": "Copia selezione",
@@ -827,6 +832,7 @@
     "tunnel": "Tunnel {{id}}"
   },
   "vncViewerPage": {
+    "agentMoved": "La connessione al dispositivo è stata interrotta. Apertura di una nuova sessione...",
     "connecting": "Connessione in corso...",
     "disconnect": "Disconnetti",
     "errors": {

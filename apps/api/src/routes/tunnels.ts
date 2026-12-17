@@ -13,7 +13,8 @@ import { sendCommandToAgent, isAgentConnected } from './agentWs';
 import { agentOnAnotherProcess, countRelayedClose } from '../middleware/apiSlotRouting';
 import { apiSlotsConfigured, slotOfUrl } from '../services/apiSlots';
 import { dispatch } from '../services/agentRouting';
-import { releaseTunnelRelayState } from './tunnelRelayState';
+import { localAgentSockets } from '../services/localAgentSockets';
+import { releaseTunnelRelayState, trackOpeningTunnel } from './tunnelRelayState';
 import {
   checkRemoteAccess,
   resolveDesktopSessionPolicy,
@@ -514,6 +515,7 @@ tunnelRoutes.post(
     // owned by tunnelHttp.ts's sliding refresh + 12h absolute cap).
     if (body.type !== 'proxy') {
       const allowlistPatterns = isVNC ? [] : await getActiveAllowlistPatterns(device.orgId, device.siteId ?? null);
+      const sentOn = apiSlotsConfigured() ? localAgentSockets()?.liveSocketToken(device.agentId!) ?? null : null;
       const sent = sendCommandToAgent(device.agentId!, {
         id: `tun-open-${session!.id}`,
         type: 'tunnel_open',
@@ -529,7 +531,12 @@ tunnelRoutes.post(
         await db.update(tunnelSessions)
           .set({ status: 'failed', errorMessage: 'Agent disconnected before tunnel could be opened', endedAt: new Date() })
           .where(eq(tunnelSessions.id, session!.id));
+        // It may have moved since the check above; then the answer names where (#13656 W3b).
+        agentOnAnotherProcess(c, device.agentId!);
         return c.json({ error: 'Agent disconnected before tunnel could be opened' }, 503);
+      }
+      if (apiSlotsConfigured()) {
+        runAfterDbContextCommit('tunnels.open.track', () => trackOpeningTunnel(session!.id, device.agentId!, device.id, sentOn));
       }
     }
 
@@ -1925,6 +1932,7 @@ vncViewerRoutes.post('/downgrade-to-vnc', async (c) => {
     return c.json({ error: 'Failed to create tunnel' }, 500);
   }
 
+  const sentOn = apiSlotsConfigured() ? localAgentSockets()?.liveSocketToken(bound.agentId) ?? null : null;
   const sent = sendCommandToAgent(bound.agentId, {
     id: `tun-open-${transitionTunnelId}`,
     type: 'tunnel_open',
@@ -1942,8 +1950,10 @@ vncViewerRoutes.post('/downgrade-to-vnc', async (c) => {
         .set({ status: 'failed', errorMessage: 'Agent disconnected before tunnel could be opened', endedAt: new Date() })
         .where(eq(tunnelSessions.id, transitionTunnelId))
     );
+    agentOnAnotherProcess(c, bound.agentId);
     return c.json({ error: 'Agent disconnected before tunnel could be opened' }, 503);
   }
+  if (apiSlotsConfigured()) trackOpeningTunnel(transitionTunnelId, bound.agentId, bound.deviceId, sentOn);
 
   // Build the ws-ticket + wsUrl the same way /vnc-exchange does. Ticket TTL
   // is short (60s) — the viewer connects immediately after this call.

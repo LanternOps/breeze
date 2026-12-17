@@ -32,6 +32,7 @@ import type {
   RemoteWsKind,
 } from './remoteWsOwnership';
 import { tightenStatementTimeout } from '../db/lockTimeout';
+import { AGENT_MOVED_REASON } from './remoteSessionMove';
 import { isViewerFailureDiagnosticRow } from './viewerFailureDiagnostics';
 
 const ACTIVE_SESSION_STATES = ['pending', 'connecting', 'active'];
@@ -244,7 +245,7 @@ async function resolveRemoteWsLiveAuthority(
   bypassPolicyCache: boolean,
   statementTimeoutMs?: number,
   requiredPermissions: Permission[] = [PERMISSIONS.REMOTE_ACCESS],
-  accessMode: 'live' | 'failure-diagnostics' = 'live',
+  accessMode: 'live' | 'failure-diagnostics' | 'ended-by-move' = 'live',
 ) {
   return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     if (statementTimeoutMs !== undefined) {
@@ -314,8 +315,13 @@ async function resolveRemoteWsLiveAuthority(
     const readingFailure = accessMode === 'failure-diagnostics' &&
       consumed.sessionType === 'desktop' &&
       isViewerFailureDiagnosticRow(joined.session.status, joined.session.errorMessage);
-    if (!ACTIVE_SESSION_STATES.includes(joined.session.status) && !readingFailure) return { denied: 'session_inactive' as const };
-    if (joined.device.status !== 'online' && !readingFailure) return { denied: 'device_offline' as const };
+    // #13656 W3b: a proxied page whose tunnel ended because the agent moved is
+    // told so. All checks below still apply; the caller relays nothing.
+    const readingMove = accessMode === 'ended-by-move' &&
+      consumed.sessionType === 'tunnel' && joined.session.errorMessage === AGENT_MOVED_REASON;
+    const readOnly = readingFailure || readingMove;
+    if (!ACTIVE_SESSION_STATES.includes(joined.session.status) && !readOnly) return { denied: 'session_inactive' as const };
+    if (joined.device.status !== 'online' && !readOnly) return { denied: 'device_offline' as const };
 
     const [organization] = await db
       .select({
@@ -493,9 +499,10 @@ export async function revalidateRemoteWsAuthorityBounded(
 export async function authorizeRemoteSessionContinuation(
   consumed: Pick<ConsumedRemoteWsTicketContext, 'sessionId' | 'sessionType' | 'userId'>,
   requiredPermissions: Permission[] = [PERMISSIONS.REMOTE_ACCESS],
+  accessMode: 'live' | 'ended-by-move' = 'live',
 ): Promise<RemoteSessionContinuationResult> {
   try {
-    const live = await resolveRemoteWsLiveAuthority(consumed, false, undefined, requiredPermissions);
+    const live = await resolveRemoteWsLiveAuthority(consumed, false, undefined, requiredPermissions, accessMode);
     if ('denied' in live && live.denied !== undefined) {
       const status = live.denied === 'session_missing'
         ? 404

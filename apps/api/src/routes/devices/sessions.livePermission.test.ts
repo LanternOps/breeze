@@ -139,10 +139,10 @@ describe('GET /devices/:id/sessions/live permission', () => {
       expect({ status: res.status, body: await res.json() }).toEqual({ status: 502, body: { error: 'agent offline' } });
       expect(sendCommandMock).not.toHaveBeenCalled();
 
-      registerLocalAgentSockets({ isAgentConnected: (id: string) => id === 'agent-1' } as unknown as LocalAgentSockets);
+      registerLocalAgentSockets({ hasLiveSocket: (id: string) => id === 'agent-1' } as unknown as LocalAgentSockets);
       expect((await app().request(`/devices/${DEVICE_ID}/sessions/live`)).status, 'connected here').toBe(200);
     } finally {
-      registerLocalAgentSockets({ isAgentConnected: () => false } as unknown as LocalAgentSockets);
+      registerLocalAgentSockets({ hasLiveSocket: () => false } as unknown as LocalAgentSockets);
       vi.unstubAllEnvs();
     }
   });
