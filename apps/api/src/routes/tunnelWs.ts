@@ -4,7 +4,11 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../db';
 import { tunnelSessions, devices, users } from '../db/schema';
 import { consumeWsTicket } from '../services/remoteSessionAuth';
-import { sendCommandToAgent, isAgentConnected } from './agentWs';
+import { sendCommandToAgent } from './agentWs';
+import { holdsLiveAgentSocket } from './liveAgentSocket';
+import { apiSlotsConfigured } from '../services/apiSlots';
+import { deliverAgentStop, type AgentStopCommand } from '../services/agentStopDelivery';
+import { closeViewerForMove } from '../services/remoteSessionMove';
 import { holdsTicketSocket } from './remoteTicketSocket';
 import { recordTicketRefusal, type RemoteTicketOwner } from '../services/remoteTicketOwner';
 import { captureException } from '../services/sentry';
@@ -364,11 +368,9 @@ function closeTunnelLifecycle(
     tunnelDataCallbacks.delete(tunnelId);
     releaseTunnelRelayState(tunnelId);
     if (options.notifyAgent) {
-      sendCommandToAgent(conn.agentId, {
-        id: `tun-close-${tunnelId}-${conn.generation}`,
-        type: 'tunnel_close',
-        payload: { tunnelId },
-      });
+      const stop: AgentStopCommand = { id: `tun-close-${tunnelId}-${conn.generation}`, type: 'tunnel_close', payload: { tunnelId } };
+      if (apiSlotsConfigured()) deliverAgentStop(conn.agentId, stop);
+      else sendCommandToAgent(conn.agentId, stop);
     }
     removeExactLocalRemoteConnection(
       activeTunnelConnections,
@@ -397,14 +399,48 @@ function closeTunnelLifecycle(
 function closeTunnelInBackground(
   tunnelId: string,
   options: Parameters<typeof closeTunnelLifecycle>[1],
-  trigger: 'relay_send' | 'pong_timeout' | 'ping_send' | 'lease_renewal',
-): void {
-  void closeTunnelLifecycle(tunnelId, options).catch(() => {
+  trigger: 'relay_send' | 'pong_timeout' | 'ping_send' | 'lease_renewal' | 'agent_moved' | 'viewer_close' | 'socket_error',
+): Promise<void> {
+  return closeTunnelLifecycle(tunnelId, options).catch(() => {
     console.error('[TunnelWs] cleanup retained for retry', {
       tunnelId: tunnelId.slice(0, 12),
       trigger,
     });
   });
+}
+
+/** Whether a browser is attached on this process to a tunnel of the agent. */
+export function holdsTunnels(agentId: string): boolean {
+  for (const conn of activeTunnelConnections.values()) if (conn.agentId === agentId) return true;
+  return false;
+}
+
+/**
+ * The agent has left this process (#13656 W3b): end its tunnels, or the one
+ * given, and tell their viewers, who open new ones. Called through
+ * routes/agentMoveTeardown.ts.
+ */
+export function endTunnelsOnAgentMove(agentId: string, only?: string): void {
+  for (const [tunnelId, conn] of activeTunnelConnections) {
+    const ws = conn.userWs;
+    if (conn.agentId !== agentId || !ws || conn.state === 'closing') continue;
+    if (only !== undefined && tunnelId !== only) continue;
+    void closeTunnelInBackground(tunnelId, {
+      expectedWs: ws, connection: conn, notifyAgent: true, reason: 'Agent disconnected',
+    }, 'agent_moved');
+    closeViewerForMove(ws);
+  }
+}
+
+/**
+ * Data could not be sent: with slots, whether that is because the agent's socket
+ * here is gone; then this tunnel ends now. Also when the agent may still come
+ * back: the bytes are lost, and a stream with a gap is no use.
+ */
+function endedByMove(agentId: string, tunnelId: string): boolean {
+  if (!apiSlotsConfigured() || holdsLiveAgentSocket(agentId)) return false;
+  endTunnelsOnAgentMove(agentId, tunnelId);
+  return true;
 }
 
 /**
@@ -700,7 +736,7 @@ function createTunnelWsHandlers(
           return;
         }
 
-        if (!isAgentConnected(agentId)) {
+        if (!holdsLiveAgentSocket(agentId, owner?.connectionToken)) {
           await releaseOpeningReservation();
           ws.send(JSON.stringify({ type: 'error', message: 'Agent is not connected' }));
           ws.close(4002, 'Agent offline');
@@ -801,7 +837,7 @@ function createTunnelWsHandlers(
             ws.send(data as Uint8Array<ArrayBuffer>);
           } catch (err) {
             console.warn(`[TunnelWs] Failed to relay data for tunnel ${tunnelId}, cleaning up:`, err);
-            closeTunnelInBackground(tunnelId, {
+            void closeTunnelInBackground(tunnelId, {
               expectedWs: ws,
               connection: connectionIdentity,
               notifyAgent: true,
@@ -860,7 +896,7 @@ function createTunnelWsHandlers(
 
           if (Date.now() - conn.lastPongAt > PING_INTERVAL_MS + PONG_TIMEOUT_MS) {
             console.warn(`[TunnelWs] Stale tunnel connection ${tunnelId}, closing`);
-            closeTunnelInBackground(tunnelId, {
+            void closeTunnelInBackground(tunnelId, {
               expectedWs: ws,
               connection: connectionIdentity,
               notifyAgent: true,
@@ -889,7 +925,7 @@ function createTunnelWsHandlers(
             try {
               ws.send(JSON.stringify({ type: 'ping' }));
             } catch {
-              closeTunnelInBackground(tunnelId, {
+              void closeTunnelInBackground(tunnelId, {
                 expectedWs: ws,
                 connection: connectionIdentity!,
                 notifyAgent: true,
@@ -908,7 +944,7 @@ function createTunnelWsHandlers(
             () => sharedLeases.renew(connection.sharedOwner),
           ).then((renewed) => {
             if (!renewed && connectionIdentity) {
-              closeTunnelInBackground(tunnelId, {
+              void closeTunnelInBackground(tunnelId, {
                 expectedWs: ws,
                 connection: connectionIdentity,
                 notifyAgent: true,
@@ -1041,6 +1077,7 @@ function createTunnelWsHandlers(
             type: 'tunnel_data',
             payload: { tunnelId, data: b64 },
           });
+          if (!sent && endedByMove(conn.agentId, tunnelId)) return;
           if (!sent) {
             console.warn(`[TunnelWs] Agent ${conn.agentId} disconnected, cannot relay for tunnel ${tunnelId}`);
             ws.send(JSON.stringify({ type: 'error', message: 'Agent disconnected' }));
@@ -1080,6 +1117,7 @@ function createTunnelWsHandlers(
             type: 'tunnel_data',
             payload: { tunnelId, data: validated.data },
           });
+          if (!sent && endedByMove(conn.agentId, tunnelId)) return;
           if (!sent) {
             console.warn(`[TunnelWs] Agent ${conn.agentId} disconnected, cannot relay for tunnel ${tunnelId}`);
             ws.send(JSON.stringify({ type: 'error', message: 'Agent disconnected' }));
@@ -1102,23 +1140,24 @@ function createTunnelWsHandlers(
     onClose: async (_event: unknown, ws: WSContext) => {
       console.log(`[TunnelWs] Tunnel ${tunnelId} WebSocket closed`);
       if (!connectionIdentity) return;
-      await closeTunnelLifecycle(tunnelId, {
+      // Never rejects: nobody awaits this handler. A failed cleanup retries itself.
+      await closeTunnelInBackground(tunnelId, {
         expectedWs: ws,
         connection: connectionIdentity,
         notifyAgent: true,
-      });
+      }, 'viewer_close');
     },
 
     onError: async (error: unknown, ws: WSContext) => {
       console.error(`[TunnelWs] Error for tunnel ${tunnelId}:`, error);
       captureException(error);
       if (!connectionIdentity) return;
-      await closeTunnelLifecycle(tunnelId, {
+      await closeTunnelInBackground(tunnelId, {
         expectedWs: ws,
         connection: connectionIdentity,
         notifyAgent: true,
         reason: error instanceof Error ? error.message : 'Tunnel WebSocket error',
-      });
+      }, 'socket_error');
     },
   };
 }

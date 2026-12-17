@@ -3,6 +3,7 @@ import { ArrowLeft, X, Globe, Network, ExternalLink, RefreshCw } from 'lucide-re
 import { fetchWithAuth } from '@/stores/auth';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
 import { extractApiError } from '@/lib/apiError';
+import { AGENT_MOVED, runRestartSchedule, statusError, type RestartRun } from '@/lib/agentMoved';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -95,6 +96,15 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   const [sessionFields, setSessionFields] = useState<SessionFields | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
   const [reconnectError, setReconnectError] = useState<string | null>(null);
+  // The device's agent moved and the API ended this tunnel (`agent_moved`): a
+  // new one is opened by itself on the schedule of agentMoved.ts.
+  const [movedRestarting, setMovedRestarting] = useState(false);
+  const moveRunRef = useRef<RestartRun | null>(null);
+  const moveStartedRef = useRef(false);
+  // The user pressed Close. Set before anything is awaited and never cleared: a
+  // move that a poll sees after it must not open a tunnel again. (While a restart
+  // runs the row has ended, and Close is disabled.)
+  const closeIntentRef = useRef(false);
 
   // Poll GET /tunnels/:id — authoritative for both a server-side
   // failure/teardown AND honest idle detection (server-computed `idleSeconds`,
@@ -244,37 +254,79 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   // TLS self-signed retry (which forces `skipTlsVerify:true` regardless of
   // the row's original value). `target`/`asset` query params are carried
   // forward so Back keeps working on the new page.
+  const openNewTunnel = useCallback(async (forceSkipTlsVerify?: boolean, isCancelled?: () => boolean) => {
+    if (!sessionFields) throw statusError(t('proxyTunnelPage.errors.tunnelFailed'));
+    const res = await fetchFromAgentOwner('/tunnels', {
+      method: 'POST',
+      body: JSON.stringify({
+        deviceId: sessionFields.deviceId,
+        type: 'proxy',
+        targetHost: sessionFields.targetHost,
+        targetPort: sessionFields.targetPort,
+        scheme: sessionFields.scheme ?? undefined,
+        skipTlsVerify: forceSkipTlsVerify ?? sessionFields.skipTlsVerify,
+      }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw statusError(extractApiError(body, t('proxyTunnelPage.errors.tunnelFailed')), res.status);
+    }
+    const newSession = await res.json();
+    if (isCancelled?.()) {
+      // The page is gone: close what it made, and go nowhere.
+      fetchWithAuth(`/tunnels/${newSession.id}`, { method: 'DELETE' }).catch((err) => {
+        console.error(`[network-proxy] Failed to close tunnel ${newSession.id}:`, err);
+      });
+      return;
+    }
+    const params = new URLSearchParams();
+    if (target) params.set('target', target);
+    if (assetId) params.set('asset', assetId);
+    const qs = params.toString();
+    window.location.href = `/remote/proxy/${newSession.id}${qs ? `?${qs}` : ''}`;
+  }, [sessionFields, target, assetId, t]);
+
   const createTunnelAndNavigate = useCallback(async (forceSkipTlsVerify?: boolean) => {
     if (!sessionFields) return;
     setReconnecting(true);
     setReconnectError(null);
     try {
-      const res = await fetchFromAgentOwner('/tunnels', {
-        method: 'POST',
-        body: JSON.stringify({
-          deviceId: sessionFields.deviceId,
-          type: 'proxy',
-          targetHost: sessionFields.targetHost,
-          targetPort: sessionFields.targetPort,
-          scheme: sessionFields.scheme ?? undefined,
-          skipTlsVerify: forceSkipTlsVerify ?? sessionFields.skipTlsVerify,
-        }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(extractApiError(body, t('proxyTunnelPage.errors.tunnelFailed')));
-      }
-      const newSession = await res.json();
-      const params = new URLSearchParams();
-      if (target) params.set('target', target);
-      if (assetId) params.set('asset', assetId);
-      const qs = params.toString();
-      window.location.href = `/remote/proxy/${newSession.id}${qs ? `?${qs}` : ''}`;
+      await openNewTunnel(forceSkipTlsVerify);
     } catch (err) {
       setReconnecting(false);
       setReconnectError(err instanceof Error ? err.message : t('proxyTunnelPage.errors.tunnelFailed'));
     }
-  }, [sessionFields, target, assetId, t]);
+  }, [sessionFields, openNewTunnel, t]);
+
+  // The poll saw `disconnected` + `agent_moved`: run the same path on the
+  // schedule instead of waiting for a click. Once per page; later polls say
+  // the same thing.
+  const openNewTunnelRef = useRef(openNewTunnel);
+  openNewTunnelRef.current = openNewTunnel;
+  useEffect(() => {
+    if (status !== 'disconnected' || errorCode !== AGENT_MOVED || !sessionFields) return;
+    if (moveStartedRef.current || closeIntentRef.current) return;
+    moveStartedRef.current = true;
+    setMovedRestarting(true);
+    moveRunRef.current = runRestartSchedule({
+      attempt: () => openNewTunnelRef.current(undefined, () => goneRef.current),
+      onGiveUp: (err) => {
+        moveRunRef.current = null;
+        setMovedRestarting(false);
+        setReconnectError(err instanceof Error ? err.message : stableT('proxyTunnelPage.errors.tunnelFailed'));
+      },
+    });
+  }, [status, errorCode, sessionFields, stableT]);
+  const goneRef = useRef(false);
+  useEffect(() => {
+    goneRef.current = false;
+    return () => {
+      goneRef.current = true;
+      moveRunRef.current?.cancel();
+      // A remount of the same page (StrictMode) starts over.
+      moveStartedRef.current = false;
+    };
+  }, []);
 
   // Idle-but-connectable branch: re-mint a ticket and reload the iframe in
   // place — no new tunnel row.
@@ -304,6 +356,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   // "Disconnected" only once the server confirms the close (spec §4): a failed
   // DELETE leaves the session live, so the page must not claim otherwise.
   const handleClose = useCallback(async () => {
+    closeIntentRef.current = true;
     setClosing(true);
     try {
       await runAction({
@@ -505,12 +558,16 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
             data-testid="proxy-session-expired-overlay"
           >
             <div className="w-full max-w-sm rounded-lg border bg-card p-6 text-center shadow-lg">
-              <h2 className="text-lg font-semibold">{t('proxyTunnelPage.sessionExpired.title')}</h2>
-              <p className="mt-2 text-sm text-muted-foreground">{t('proxyTunnelPage.sessionExpired.body')}</p>
+              <h2 className="text-lg font-semibold">
+                {movedRestarting ? t('proxyTunnelPage.agentMoved.title') : t('proxyTunnelPage.sessionExpired.title')}
+              </h2>
+              <p className="mt-2 text-sm text-muted-foreground">
+                {movedRestarting ? t('proxyTunnelPage.agentMoved.body') : t('proxyTunnelPage.sessionExpired.body')}
+              </p>
               <button
                 type="button"
                 onClick={isTerminal ? handleReconnectTerminal : handleReconnectIdle}
-                disabled={reconnecting || (isTerminal && !sessionFields)}
+                disabled={reconnecting || movedRestarting || (isTerminal && !sessionFields)}
                 className="mt-4 inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium transition hover:bg-muted disabled:opacity-50"
               >
                 <RefreshCw className="h-4 w-4" />

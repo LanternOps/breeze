@@ -43,6 +43,8 @@ beforeEach(() => {
   pass.mockReset().mockResolvedValue(nothing);
   registerLocalAgentSockets({
     isAgentConnected: () => false,
+    hasLiveSocket: () => false,
+    liveSocketToken: () => null,
     sendCommandToAgent: () => false,
     disconnectAgent: () => 'not-connected',
     disconnectAgentCredentialGeneration: () => 'not-connected',

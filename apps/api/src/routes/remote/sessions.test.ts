@@ -1463,7 +1463,7 @@ describe('remote sessions — site-scope enforcement', () => {
 
       describe('with API slots configured (#13656 W3a2)', () => {
         const connectedHere = (here: boolean) =>
-          registerLocalAgentSockets({ isAgentConnected: () => here } as unknown as LocalAgentSockets);
+          registerLocalAgentSockets({ hasLiveSocket: () => here } as unknown as LocalAgentSockets);
         const submitIce = () => app.request(`/remote/sessions/${SESSION_ID}/ice`, {
           method: 'POST',
           headers: { Authorization: 'Bearer t', 'Content-Type': 'application/json' },
@@ -1490,6 +1490,21 @@ describe('remote sessions — site-scope enforcement', () => {
           vi.mocked(buildRemoteSessionPromptPayload).mockRejectedValueOnce(new RemoteSessionPromptPolicyError(DEVICE_IN_ALLOWED, 'down'));
           const res = await offer();
           expect({ status: res.status, code: (await res.json()).code }).toEqual({ status: 503, code: REMOTE_PROMPT_POLICY_UNAVAILABLE_CODE });
+        });
+
+        it('an agent that moves between the check and the start: the offer asks for its new owner (#13656 W3b)', async () => {
+          let asked: unknown;
+          const spied = new Hono();
+          spied.use('*', async (c, next) => { await next(); asked = c.get('agentOwnerLookup'); });
+          spied.route('/', app);
+          connectedHere(true);
+          primeOffer('pending');
+          vi.mocked(sendCommandToAgent).mockImplementationOnce(() => { connectedHere(false); return false; });
+          const res = await spied.request(`/remote/sessions/${SESSION_ID}/offer`, {
+            method: 'POST', headers: { Authorization: 'Bearer t', 'Content-Type': 'application/json' }, body: JSON.stringify({ offer: 'v=0' }),
+          });
+          expect(res.status).toBe(503);
+          expect(asked).toMatchObject({ answer: 'refuse' });
         });
 
         it('refuses an ICE candidate for an agent that is not connected here before it is stored', async () => {

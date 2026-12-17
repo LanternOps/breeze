@@ -8,7 +8,7 @@ import { createSessionHangUp, hangUpThenClose } from '../lib/sessionHangUp';
 import { createNativeSessionEnd } from '../lib/nativeSessionEnd';
 import { scaleVideoCoords, isWebRTCSupported, announceViewerReconnect, AgentSessionError, RelayRequiredError, SessionEndedError, SESSION_ENDED_DEFAULT_MESSAGE, type AuthenticatedConnectionParams } from '../lib/webrtc';
 import { IceFailureBudget, neverConnectedStopStep } from '../lib/iceFailure';
-import { errorCardFor, parseSessionEndingMessage, serverEndReasonText, sessionEndedCardMessage, sessionEndingText, type ErrorCardKind } from '../lib/sessionEnd';
+import { AGENT_MOVED_TEXT, errorCardFor, handleVncAgentMoved, parseSessionEndingMessage, serverEndReasonText, sessionEndedCardMessage, sessionEndingText, type ErrorCardKind } from '../lib/sessionEnd';
 import {
   startRevocationLeaseRenewal,
   LEASE_LOST_MESSAGE,
@@ -304,6 +304,8 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
   // handlePeerFailed is defined after connectWebRTC; the ref breaks the TDZ,
   // like startReconnectRef.
   const handlePeerFailedRef = useRef<(wrapper: WebRTCSessionWrapper) => void>(() => {});
+  // enterSessionEnded is defined after the transports; same TDZ break (#14258).
+  const enterSessionEndedRef = useRef<(reasonText: string) => void>(() => {});
   const switchTransportRef = useRef<(target: Transport, reason?: 'user' | 'auto') => Promise<void>>(async () => {});
   const lastUserTransportChoiceAtRef = useRef<number>(0);
   const sessionRegisteredRef = useRef(false);
@@ -519,6 +521,14 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
       session.close();
     };
 
+    // The agent moved before connectVnc handed the wrapper back: close it on arrival.
+    let closeOnArrival = false;
+    const closeOwnSessionIfAny = () => {
+      if (!ownSession) return false;
+      disposeOwnSession();
+      return true;
+    };
+
     try {
       // Lazy-load the VNC transport so novnc (which uses top-level await) is only
       // bundled into a separate async chunk and doesn't land in the main bundle.
@@ -564,6 +574,15 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
           if (isStale()) return;
           setErrorMessage(message);
         },
+        onAgentMoved: () => {
+          if (isStale()) return;
+          closeOnArrival = handleVncAgentMoved({
+            endSession: () => enterSessionEndedRef.current(AGENT_MOVED_TEXT),
+            clearCredentialsPrompt: () => setCredentialsPrompt(null),
+            retire: () => { vncAttemptRef.current += 1; },
+            closeSession: closeOwnSessionIfAny,
+          });
+        },
         onCredentialsRequired: (requiresUsername, submit) => {
           if (isStale()) return;
           setCredentialsPrompt({ requiresUsername, submit });
@@ -582,6 +601,10 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
         },
       });
       ownSession = session;
+      if (closeOnArrival) {
+        disposeOwnSession();
+        return true;
+      }
       if (isStale()) {
         disposeOwnSession();
         return false;
@@ -943,6 +966,10 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
           setStatus('disconnected');
         }
       },
+      onAgentMoved: () => {
+        if (isStale()) return;
+        enterSessionEndedRef.current(AGENT_MOVED_TEXT);
+      },
       onError: (rawMessage) => {
         if (isStale()) return;
         // A service-mode agent always refuses the WebSocket relay (#7415) —
@@ -1058,6 +1085,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
     setErrorMessage(msg);
     onError(msg);
   }, [stopReconnect, onError]);
+  enterSessionEndedRef.current = enterSessionEnded;
 
   // releaseAllKeys is defined after sendInputFn; use ref to break TDZ
   const releaseAllKeysRef = useRef<() => void>(() => {});

@@ -205,6 +205,8 @@ export class SimAgent {
   readonly candidates: string[] = [];
   /** Answers a command at once with this stdout; `undefined` leaves it unanswered. */
   respond: (command: CommandFrame) => string | undefined = () => undefined;
+  /** Refuses a command with this error. A `terminal_stop` or `tunnel_close` that is not refused is done, as by the Go agent. */
+  refuse: (command: CommandFrame) => string | undefined = () => undefined;
   private socket: WebSocket | null = null;
 
   private constructor(
@@ -247,6 +249,11 @@ export class SimAgent {
         if (!frame.id) return;
         const command = { id: frame.id, type: frame.type ?? '' };
         this.received.push(command);
+        const error = this.refuse(command);
+        if (error !== undefined || command.type === 'terminal_stop' || command.type === 'tunnel_close') {
+          socket.send(JSON.stringify({ type: 'command_result', commandId: command.id, ...(error === undefined ? { status: 'completed' } : { status: 'failed', error }) }));
+          return;
+        }
         const stdout = this.respond(command);
         if (stdout !== undefined) {
           socket.send(JSON.stringify({ type: 'command_result', commandId: command.id, status: 'completed', exitCode: 0, stdout }));
@@ -273,6 +280,9 @@ export class SimAgent {
   complete(commandId: string): void {
     this.socket!.send(JSON.stringify({ type: 'command_result', commandId, status: 'completed', exitCode: 0, stdout: '' }));
   }
+
+  /** One frame as the agent sends it. */
+  send(frame: object): void { this.socket!.send(JSON.stringify(frame)); }
 
   close(): void { this.socket?.close(); }
 }

@@ -169,6 +169,7 @@ import {
   HTTP_TUNNEL_MAX_SESSION_HOURS,
   computeTunnelPathToken,
 } from './tunnelHttp';
+import { registerLocalAgentSockets, type LocalAgentSockets } from '../services/localAgentSockets';
 import { getActiveAllowlistPatterns } from '../services/tunnelAllowlist';
 
 function makeApp() {
@@ -273,6 +274,7 @@ describe('tunnelHttp auth: ticket + cookie', () => {
   it('keeps a browser on the slot it came through: redirect, cookie and links carry the prefix the proxy removed (#13656 W3a2)', async () => {
     vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
     vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+    registerLocalAgentSockets({ hasLiveSocket: () => true } as unknown as LocalAgentSockets);
     try {
       const app = makeApp();
       const headers = { 'x-breeze-api-slot': 'api-2' };

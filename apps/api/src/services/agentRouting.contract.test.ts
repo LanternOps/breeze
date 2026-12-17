@@ -61,7 +61,9 @@ const ALLOWLIST = new Map<string, { names: ReadonlySet<string>; why: string }>([
   ['services/agentCommandRelayEvict.ts', { names: new Set(['disconnectAgent']), why: ROUTING }],
   ['services/localAgentSockets.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent', 'disconnectAgent', 'disconnectAgentCredentialGeneration']), why: ROUTING }],
   // Asks whether this process may answer, never whether the agent is online.
-  ['middleware/apiSlotRouting.ts', { names: new Set(['isAgentConnected']), why: ROUTING }],
+  ['routes/liveAgentSocket.ts', { names: new Set(['isAgentConnected']), why: ROUTING }],
+  // Writes a session's stop here first, then relays it when the agent has moved.
+  ['services/agentStopDelivery.ts', { names: new Set(['sendCommandToAgent']), why: ROUTING }],
   ['services/agentCredentialRevocation.ts', { names: new Set(['publishAgentCredentialRevocation']), why: ROUTING }],
 ]);
 
@@ -79,11 +81,11 @@ const OWNER_LOCAL = 'owner-local: the remote session runs on the socket owner, r
 const OWNER_LOCAL_AWAIT = 'owner-local: the await runs on the socket owner, reached through its slot; no result crosses Redis (W2d, W3a2)';
 const EXEMPT = new Map<string, { names: ReadonlySet<string>; why: string }>([
   ['routes/tunnels.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: OWNER_LOCAL }],
-  ['routes/terminalWs.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: OWNER_LOCAL }],
-  ['routes/desktopWs.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent', 'sendDesktopIceCandidateToAgent']), why: OWNER_LOCAL }],
-  ['routes/tunnelWs.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: OWNER_LOCAL }],
+  ['routes/terminalWs.ts', { names: new Set(['sendCommandToAgent']), why: OWNER_LOCAL }],
+  ['routes/desktopWs.ts', { names: new Set(['sendCommandToAgent', 'sendDesktopIceCandidateToAgent']), why: OWNER_LOCAL }],
+  ['routes/tunnelWs.ts', { names: new Set(['sendCommandToAgent']), why: OWNER_LOCAL }],
   ['routes/tunnelRelayState.ts', { names: new Set(['isAgentConnected']), why: OWNER_LOCAL }],
-  ['routes/tunnelHttpCore.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgentAwaitResult']), why: OWNER_LOCAL_AWAIT }],
+  ['routes/tunnelHttpCore.ts', { names: new Set(['sendCommandToAgentAwaitResult']), why: OWNER_LOCAL_AWAIT }],
   ['routes/remote/sessions.ts', { names: new Set(['sendCommandToAgent', 'sendDesktopIceCandidateToAgent']), why: OWNER_LOCAL }],
   ['services/agentCommandAwait.ts', { names: new Set(['sendCommandToAgent', 'sendCommandToAgentAwaitResult']), why: OWNER_LOCAL_AWAIT }],
   ['routes/devices/sessions.ts', { names: new Set(['sendCommandToAgentAwaitResult']), why: OWNER_LOCAL_AWAIT }],

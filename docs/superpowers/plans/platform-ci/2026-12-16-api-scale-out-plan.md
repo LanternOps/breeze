@@ -871,8 +871,9 @@ verified there before the shared lease is acquired), the ticket mint routes (`ro
 and the tunnel ticket path, not checked), `routes/terminalWs.ts`, `routes/desktopWs.ts`, `routes/tunnelWs.ts`,
 `routes/tunnelHttpCore.ts` (verify the generation before the local socket check).
 
-- [ ] Red: `a V3 ticket for another generation is refused`; `a V2 ticket is accepted only while this
-  process is the only live API instance in the registry`; `the mint returns the owner's slot URL`;
+- [ ] Red: `a V3 ticket for another generation is refused`; `with BREEZE_REMOTE_TICKET_V3 on, a V2
+  ticket is accepted only while this process is the only live API instance in the registry` (with it
+  off, as shipped, V2 tickets are redeemed as before); `the mint returns the owner's slot URL`;
   `a slot never authorizes on its own` (A§8 invariant 5).
 - [ ] **Reader first.** The release that carries W3a1 accepts V3 but still mints V2; minting V3 is a
   switch (`BREEZE_REMOTE_TICKET_V3`, default off, on in the perf lab) turned on in the next release
@@ -880,8 +881,8 @@ and the tunnel ticket path, not checked), `routes/terminalWs.ts`, `routes/deskto
   235-259`), so a V3 ticket presented to an old process is consumed and refused: the viewer re-mints.
   Test: `a mixed old/new pair re-mints and connects within one retry`. Persistent remote generation and
   finalization keys (`services/remoteWsSharedLease.ts:58-63, :123-146`, reported) keep their format.
-- [ ] **Mixed-version rule:** during a rolling deploy an old process mints V2; a new process with N > 1
-  refuses it and the viewer re-mints (60 s WS TTL, 300 s HTTP tunnel TTL, reported
+- [ ] **Mixed-version rule:** during a rolling deploy an old process mints V2; a new process with the
+  V3 switch on and N > 1 refuses it and the viewer re-mints (60 s WS TTL, 300 s HTTP tunnel TTL, reported
   `services/remoteSessionAuth.ts:7-8`).
 
 ### Execution split and parallelism (W3a1)
@@ -958,6 +959,30 @@ teardown can make the old session ineligible for another ticket (`routes/termina
 `routes/remote/sessions.ts:829-834`, reported). **Files:** `routes/terminalWs.ts`, `desktopWs.ts`,
 `tunnelWs.ts`, the web and viewer reconnect paths. Red: `forced agent reconnect mid-terminal: the viewer
 is back on a new session within 5 s` (W5a0). **Opus.**
+
+**As built (#14258), API and web console.** The contract is in `services/remoteSessionMove.ts`.
+
+- Only with `BREEZE_API_SLOTS` set. With no slots a session outlives a reconnect of its agent, as before.
+- `routes/agentWs.ts` reports every end of an agent socket in the same tick. Sessions end at once when the
+  socket was superseded by one on another process. Otherwise the process waits up to 10 s for the agent and
+  reads its presence lease every 0.5 s: they end when the lease names another process, or when the 10 s are
+  over. An agent that returns to the same process finds its sessions as they were.
+- Terminal, desktop fallback and tunnel viewers get the error
+  frame `AGENT_MOVED` and close code 4043 `agent_moved`. A proxied page has no socket: its row ends with
+  `agent_moved`, which the page reads with its 5 s poll. Live WebRTC sessions are left alone.
+- The web console then starts a new session by itself: up to 7 attempts in 60 s, the first after 1 s.
+- The agent keeps its shells when its socket drops, so `terminal_stop` and `tunnel_close` go to the
+  process that holds the agent now, and are repeated for 5 minutes until the agent answers that they are
+  done. At most 20 are attempted at once and 5,000 wait, per process.
+- **A move is noticed when the old socket ends.** An agent that closes its old socket is noticed within
+  0.5 s of its new lease; one whose old socket stays open at that socket's next lease check (30 s); a silent
+  one at the pong timeout (60 s after its last pong at most). A session outlives its agent by 70 s at most.
+
+**For W5c:** the desktop viewer app does not start over by itself. Its token is good for one session, so
+it shows "The connection to the device was interrupted and this session ended" and the technician starts
+the session again from Breeze. That is the desktop WebSocket fallback and VNC in the viewer; WebRTC
+desktop sessions go on. A drain also cannot stop the shells of a process that exits at once: their
+retries end with the process, so the drain must close agent sockets early enough. An automatic restart in the viewer is a separate wave.
 
 ## W5a — Shipped multi-API topology
 

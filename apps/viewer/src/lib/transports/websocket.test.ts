@@ -62,9 +62,9 @@ class MockWebSocket {
     this.onerror?.({});
   }
 
-  fireClose() {
+  fireClose(code?: number) {
     this.readyState = MockWebSocket.CLOSED;
-    this.onclose?.({});
+    this.onclose?.(code === undefined ? {} : { code });
   }
 
   /** True once every handler slot has been detached. */
@@ -89,6 +89,7 @@ function makeDeps() {
     onDisconnected: vi.fn<() => void>(),
     onError: vi.fn<(message: string) => void>(),
     onFrame: vi.fn<(data: ArrayBuffer) => void>(),
+    onAgentMoved: vi.fn<() => void>(),
   } satisfies WebSocketDeps;
 }
 
@@ -326,5 +327,55 @@ describe('connectWebSocket — slot url', () => {
     expect(latestSocket().url).toBe('wss://api.example.com/api/v1/desktop-ws/sess-1/ws?ticket=ticket-1');
     latestSocket().fireError();
     await second;
+  });
+});
+
+describe('connectWebSocket - agent moved (#14258)', () => {
+  const movedFrame = JSON.stringify({
+    type: 'error',
+    code: 'AGENT_MOVED',
+    retryable: true,
+    message: 'The connection to the device was interrupted and this session ended. Start the session again from Breeze.',
+  });
+
+  async function opened() {
+    const deps = makeDeps();
+    const pending = connectWebSocket(auth, deps);
+    await vi.advanceTimersByTimeAsync(0);
+    const ws = latestSocket();
+    ws.fireOpen();
+    await pending;
+    return { deps, ws };
+  }
+
+  it('the AGENT_MOVED frame then close 4043 calls onAgentMoved exactly once, with no error or disconnect', async () => {
+    const { deps, ws } = await opened();
+    ws.fireMessage(movedFrame);
+    ws.fireClose(4043);
+    expect(deps.onAgentMoved).toHaveBeenCalledTimes(1);
+    expect(deps.onError).not.toHaveBeenCalled();
+    expect(deps.onDisconnected).not.toHaveBeenCalled();
+  });
+
+  it('close 4043 alone (frame lost) still calls onAgentMoved once, with no disconnect callback', async () => {
+    const { deps, ws } = await opened();
+    ws.fireClose(4043);
+    expect(deps.onAgentMoved).toHaveBeenCalledTimes(1);
+    expect(deps.onDisconnected).not.toHaveBeenCalled();
+    expect(deps.onError).not.toHaveBeenCalled();
+  });
+
+  it('an ordinary unexpected close still reports onDisconnected (reconnect trigger)', async () => {
+    const { deps, ws } = await opened();
+    ws.fireClose(1006);
+    expect(deps.onDisconnected).toHaveBeenCalledTimes(1);
+    expect(deps.onAgentMoved).not.toHaveBeenCalled();
+  });
+
+  it('other error frames keep reporting onError with their message', async () => {
+    const { deps, ws } = await opened();
+    ws.fireMessage(JSON.stringify({ type: 'error', code: 'OTHER', message: 'boom' }));
+    expect(deps.onError).toHaveBeenCalledWith('boom');
+    expect(deps.onAgentMoved).not.toHaveBeenCalled();
   });
 });
