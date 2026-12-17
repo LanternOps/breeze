@@ -1,0 +1,153 @@
+package backup
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"time"
+
+	"github.com/breeze-rmm/agent/internal/securefs"
+)
+
+// The journal fixes snapshot ID and start time. Bind the end time to the
+// actual manifest inputs so rebuilding the same publish after a crash
+// yields the same attested bytes. A changed slice gets a new end time.
+type seedPublishTime struct {
+	Inputs string
+	Ended  time.Time
+	// The manifest has capped samples. Keep exact counts with its stable
+	// timestamp for same-job adoption after a lost publish acknowledgement.
+	SnapshotID                                        string
+	StopReason                                        string
+	Remaining                                         int64
+	ErrorCount                                        int
+	Partial                                           bool
+	Outcomes                                          seedOutcomes
+	Inventoried, InventoryBytes, Unknown, Outstanding int64
+}
+
+func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time) (err error) {
+	if (s.CoverageKind != checkpointKind && (s.CoverageKind != selectionComplete || c.reconcile == nil)) || s.Coverage != &c.coverage {
+		return errors.New("unmarked seed checkpoint")
+	}
+	if ended.Before(c.coverage.CaptureStartedAt) {
+		ended = c.coverage.CaptureStartedAt
+	}
+	_, tail, err := manifestEnvelope(*s)
+	if err != nil {
+		return err
+	}
+	inputs := fmt.Sprintf("%x:%x", prefixDigest, sha256.Sum256(tail))
+	const name = "publish-time.json"
+	dir := c.state
+	unlock, err := lockSeedFile(dir, "series.lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if found, err := stateFileExists(dir, name); err != nil {
+		return err
+	} else if found {
+		data, err := securefs.ReadRegularInRoot(dir, name)
+		if err != nil {
+			return err
+		}
+		var prior seedPublishTime
+		if err := json.Unmarshal(data, &prior); err != nil {
+			return err
+		}
+		if prior.Inputs == inputs && !prior.Ended.Before(c.coverage.CaptureStartedAt) {
+			c.coverage.CaptureEndedAt = prior.Ended
+			return nil
+		}
+	}
+	const tmp = name + ".tmp"
+	if stale, err := stateFileExists(dir, tmp); err != nil {
+		return err
+	} else if stale {
+		if err := dir.Remove(tmp); err != nil {
+			return err
+		}
+	}
+	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	record := seedPublishTime{Inputs: inputs, Ended: ended, SnapshotID: s.ID, Outcomes: c.outcomes,
+		Inventoried: c.inventoried, InventoryBytes: c.inventoryBytes, Unknown: c.unknownCount, Outstanding: c.outstandingCount}
+	if c.reconcile != nil {
+		record.Remaining = c.reconcile.remaining
+		record.ErrorCount = c.reconcile.scanErrors + int(c.outstandingCount)
+		record.Partial = classifyCompletionStatus(c.reconcile.protected, c.inventoryBytes, record.ErrorCount, int(c.inventoried)+c.reconcile.scanErrors) == jobStatusPartial
+	}
+	if c.dispatch != nil {
+		record.StopReason = c.dispatch.reason
+	}
+	if err := errors.Join(json.NewEncoder(f).Encode(record), f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	if err := dir.Rename(tmp, name); err != nil {
+		return err
+	}
+	c.coverage.CaptureEndedAt = ended
+	return nil
+}
+
+// Read the bounded skip sample while the layout lock and its pinned
+// directory are held. Only paths belong in the attested manifest.
+func (c *seedCheckpoint) unknown(dir *os.Root) (err error) {
+	f, err := securefs.OpenRegularInRoot(dir, "skipped", false)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	d := json.NewDecoder(f)
+	for len(c.coverage.UnknownSubtrees) < coverageSampleLimit {
+		var item struct{ Path string }
+		if err := d.Decode(&item); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		live := c.liveDirectory(item.Path)
+		if live == "" {
+			return fmt.Errorf("invalid skipped inventory path %q", item.Path)
+		}
+		c.coverage.UnknownSubtrees = append(c.coverage.UnknownSubtrees, live)
+	}
+	return nil
+}
+
+// A mismatched local record cannot vouch for a checkpoint's base balance.
+// Fail before retiring the journal instead of returning an ordinary success.
+func (r *SeedResult) adopt(state *seedState, s *Snapshot, count int) error {
+	reconcile := r.Block.SliceKind == "reconcile"
+	validKind := s.CoverageKind == checkpointKind || reconcile && s.CoverageKind == selectionComplete
+	if state == nil || s.Coverage == nil || !validKind || reconcile != (s.Coverage.CutoffAt != nil) ||
+		s.Coverage.Ordinal != r.Block.Ordinal ||
+		!sameSeedSeries(s.Coverage.SeriesID, r.Block.SeriesID) {
+		return errors.New("seed checkpoint does not match dispatch")
+	}
+	data, err := securefs.ReadRegularInRoot(state.config, "publish-time.json")
+	if err != nil {
+		return err
+	}
+	var record seedPublishTime
+	if err := json.Unmarshal(data, &record); err != nil {
+		return err
+	}
+	if record.SnapshotID != s.ID || !record.Ended.Equal(s.Coverage.CaptureEndedAt) || record.StopReason == "" {
+		return errors.New("missing seed checkpoint counts")
+	}
+	r.BytesRemaining, r.adoptErrors, r.adoptPartial = record.Remaining, record.ErrorCount, record.Partial
+	r.StopReason = record.StopReason
+	r.FilesInventoried, r.BytesInventoried = record.Inventoried, record.InventoryBytes
+	r.UnknownSubtrees, r.OutstandingFiles = record.Unknown, record.Outstanding
+	r.published(s, count, record.Outcomes)
+	return nil
+}
+
+func sameSeedSeries(a, b *string) bool { return a == b || a != nil && b != nil && *a == *b }

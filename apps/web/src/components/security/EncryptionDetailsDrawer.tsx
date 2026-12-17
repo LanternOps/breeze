@@ -34,8 +34,11 @@ export default function EncryptionDetailsDrawer({ deviceId, deviceName, volumes,
               </tr>
             </thead>
             <tbody>
-              {volumes.map((v) => (
-                <tr key={v.drive} data-testid={`encryption-volume-${v.drive}`}>
+              {/* The device's report in its own order: a drive letter can be
+                  empty or repeat (volumes with no mount point), so a row is
+                  keyed by its place in the report. */}
+              {volumes.map((v, index) => (
+                <tr key={`${index}:${v.drive}`} data-testid={`encryption-volume-${v.drive}`}>
                   <td className="py-1 font-medium">{v.drive}</td>
                   <td className="py-1">
                     {v.encrypted ? (

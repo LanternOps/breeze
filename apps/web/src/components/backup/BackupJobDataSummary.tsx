@@ -7,7 +7,12 @@ import '../../lib/i18n';
 const INCREMENTAL_DOCS_URL = 'https://docs.breezermm.com/backup/incremental-backups/';
 
 type Props =
-  | { accounting: BackupJobDataAccounting; variant: 'cell' }
+  | {
+      accounting: BackupJobDataAccounting;
+      variant: 'cell';
+      /** A saved checkpoint ended as planned, so its figure is not "before it stopped". */
+      checkpoint?: boolean;
+    }
   | {
       accounting: BackupJobDataAccounting;
       variant: 'detail';
@@ -16,12 +21,14 @@ type Props =
       inFlight?: boolean;
     };
 
-function Cell({ accounting }: { accounting: BackupJobDataAccounting }) {
+function Cell({ accounting, checkpoint = false }: { accounting: BackupJobDataAccounting; checkpoint?: boolean }) {
   const { t } = useTranslation('backup');
   const { protectedBytes, uploadedBytes, reusedBytes, processedBytes, runKind, fullRunReason } = accounting;
 
   let text: string;
-  if (reusedBytes === null) {
+  if (checkpoint) {
+    text = formatBytes(processedBytes ?? protectedBytes, '-');
+  } else if (reusedBytes === null) {
     // Failed or cancelled: this is work done, not data kept.
     text = processedBytes
       ? t('jobDataSummary.processedBeforeStopped', { processed: formatBytes(processedBytes) })
@@ -147,6 +154,6 @@ function Detail({
  * counts files that were reused rather than sent.
  */
 export default function BackupJobDataSummary(props: Props) {
-  if (props.variant === 'cell') return <Cell accounting={props.accounting} />;
+  if (props.variant === 'cell') return <Cell accounting={props.accounting} checkpoint={props.checkpoint} />;
   return <Detail accounting={props.accounting} resumedAt={props.resumedAt} inFlight={props.inFlight} />;
 }

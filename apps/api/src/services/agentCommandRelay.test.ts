@@ -9,7 +9,7 @@ vi.mock('./redis', () => ({
 
 vi.mock('../routes/agentWs', () => ({
   isAgentConnected: vi.fn(),
-  sendCommandToAgent: vi.fn(),
+  writeCommandToLocalSocket: vi.fn(),
 }));
 vi.mock('./agentPresence', () => ({
   readAgentPresence: vi.fn(),
@@ -60,7 +60,7 @@ import {
   shutdownAgentCommandRelayQueue,
   writeRelayAck,
 } from './agentCommandRelay';
-import { isAgentConnected, sendCommandToAgent } from '../routes/agentWs';
+import { isAgentConnected, writeCommandToLocalSocket } from '../routes/agentWs';
 import { probeAgentPresence, readAgentPresence } from './agentPresence';
 import { hasDbAccessContext } from '../db';
 import { createInstrumentedQueue } from './bullmqQueue';
@@ -356,16 +356,16 @@ describe('dispatchCommandToAgent facade', () => {
 
   it('local socket + send ok → sent/local, no presence read, no enqueue', async () => {
     vi.mocked(isAgentConnected).mockReturnValue(true);
-    vi.mocked(sendCommandToAgent).mockReturnValue(true);
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('written');
 
     await expect(dispatchCommandToAgent('agent-1', command)).resolves.toEqual({ status: 'sent', via: 'local' });
     expect(readAgentPresence).not.toHaveBeenCalled();
     expect(fakeQueue.add).not.toHaveBeenCalled();
   });
 
-  it('local socket + sendCommandToAgent false → offline, no enqueue', async () => {
+  it('local socket + nothing written → offline, no enqueue', async () => {
     vi.mocked(isAgentConnected).mockReturnValue(true);
-    vi.mocked(sendCommandToAgent).mockReturnValue(false);
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('not_connected');
 
     await expect(dispatchCommandToAgent('agent-1', command)).resolves.toEqual({ status: 'offline' });
     expect(fakeQueue.add).not.toHaveBeenCalled();
@@ -544,7 +544,7 @@ describe('dispatchCommandToAgent facade', () => {
     vi.mocked(hasDbAccessContext).mockReturnValue(true);
     try {
       vi.mocked(isAgentConnected).mockReturnValue(true);
-      vi.mocked(sendCommandToAgent).mockReturnValue(true);
+      vi.mocked(writeCommandToLocalSocket).mockReturnValue('written');
       await expect(dispatchCommandToAgent('agent-1', command)).resolves.toEqual({ status: 'sent', via: 'local' });
     } finally {
       vi.mocked(hasDbAccessContext).mockReturnValue(false);
@@ -649,7 +649,7 @@ describe('dispatchCommandToAgent facade', () => {
     redisMock.get.mockImplementationOnce(sealedAckFor({ status: 'sent', via: 'relay' }));
 
     await dispatchCommandToAgent('agent-1', command, { forceRelay: true });
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
     expect(fakeQueue.add).toHaveBeenCalledTimes(1);
   });
 

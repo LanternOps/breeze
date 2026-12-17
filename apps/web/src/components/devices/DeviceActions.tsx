@@ -474,7 +474,12 @@ export default function DeviceActions({
   const canRecoverAgent =
     can("devices", "recover_agent") && device.status !== "decommissioned";
   const canRefreshInventory = can("devices", "execute");
-  const canClearSessions = can("devices", "read");
+  // #14309: every /remote route requires remote:access, and DELETE
+  // /remote/sessions/stale adds devices:read. A view-only role has neither
+  // remote grant, so it is not offered the cleanup.
+  const canClearSessions = can("devices", "read") && can("remote", "access");
+  // #14309: POST /devices/:id/homebrew-bootstrap requires devices.execute.
+  const canInstallHomebrew = device.os === "macos" && can("devices", "execute");
   const canMoveOrg = useCanMoveDeviceOrg();
   // #8729: POST /devices/:id/force-reboot requires devices.execute (plus an
   // interactive session, MFA and a step-up the dialog collects).
@@ -779,6 +784,22 @@ export default function DeviceActions({
     </button>
   ) : null;
 
+  // #14309: the desktop "…" menu is drawn only when it holds something; a
+  // view-only role used to get Clear Sessions here and nothing else.
+  const showMoreMenu =
+    isolationMenu.item !== null ||
+    Boolean(chat && canStartChat) ||
+    canRefreshInventory ||
+    (!online && record.has("reboot")) ||
+    Boolean(vendorLane) ||
+    record.has("deploy-software") ||
+    canInstallHomebrew ||
+    canClearSessions ||
+    canRecoverAgent ||
+    canMoveOrg ||
+    overflow.length > 0 ||
+    removal.length > 0;
+
   if (compact) {
     return (
       <>
@@ -852,7 +873,7 @@ export default function DeviceActions({
               {canRebootSafeMode && menuItem("reboot-safe-mode")}
               {runVendorUpdatesMenuItem}
               {menuItem("deploy-software")}
-{device.os === "macos" && (
+{canInstallHomebrew && (
                 <button
                   type="button"
                   data-testid="device-install-homebrew"
@@ -1133,7 +1154,7 @@ sheetItem({
                 testId: "device-action-run-vendor-updates",
               })}
             {sheetAction("deploy-software")}
-            {device.os === "macos" &&
+            {canInstallHomebrew &&
               sheetItem({
                 action: "install-homebrew",
                 label: t("deviceActions.installHomebrew"),
@@ -1299,6 +1320,7 @@ sheetItem({
             </DropdownPopup>
         </DropdownRoot>
         )}
+        {showMoreMenu && (
         <DropdownRoot open={menuOpen} onClose={closeMenus}>
           <button
             type="button"
@@ -1337,7 +1359,7 @@ sheetItem({
               {!online && menuItem("reboot")}
               {runVendorUpdatesMenuItem}
               {menuItem("deploy-software")}
-{device.os === "macos" && (
+{canInstallHomebrew && (
                 <button
                   type="button"
                   data-testid="device-install-homebrew"
@@ -1382,6 +1404,7 @@ sheetItem({
               {removeOrRestoreMenuItems}
             </DropdownPopup>
         </DropdownRoot>
+        )}
       </div>
       )}
 

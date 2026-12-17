@@ -42,7 +42,7 @@ vi.mock('../../stores/auth', () => ({
 
 // #7217 — "Install agent…" is offered only to a role that can mint enrollment
 // keys (organizations:write). Mutable so a case can drop the grant.
-const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write']) }));
+const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write', 'devices:write']) }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({
     permissions: [],
@@ -1583,7 +1583,7 @@ describe('preview port: header "Add" split menu (#5213)', () => {
   });
 
   it('does not offer "Install agent…" to a role that cannot mint enrollment keys (#7217)', async () => {
-    permState.grants = new Set();
+    permState.grants = new Set(['devices:write']);
     try {
       await mount([]);
       fireEvent.click(screen.getByTestId('devices-page-add-menu-trigger'));
@@ -1591,7 +1591,7 @@ describe('preview port: header "Add" split menu (#5213)', () => {
       expect(screen.queryByTestId('devices-page-add-menu-install-agent')).toBeNull();
       expect(screen.getByTestId('devices-page-add-menu-add-manual-asset')).toBeTruthy();
     } finally {
-      permState.grants = new Set(['organizations:write']);
+      permState.grants = new Set(['organizations:write', 'devices:write']);
     }
   });
 
@@ -1626,7 +1626,7 @@ describe('preview port: empty state handed to the new list (#9036)', () => {
   });
 
   it('hides Install agent in the empty state for a role that cannot mint enrollment keys', async () => {
-    permState.grants = new Set();
+    permState.grants = new Set(['devices:write']);
     try {
       await mount([]);
       const empty = within(screen.getByTestId('stub-empty-state'));
@@ -1634,7 +1634,19 @@ describe('preview port: empty state handed to the new list (#9036)', () => {
       expect(empty.queryByTestId('devices-list-v2-empty-add-menu-install-agent')).toBeNull();
       expect(empty.getByTestId('devices-list-v2-empty-add-menu-add-manual-asset')).toBeInTheDocument();
     } finally {
-      permState.grants = new Set(['organizations:write']);
+      permState.grants = new Set(['organizations:write', 'devices:write']);
+    }
+  });
+
+  it('offers no Add menu in the empty state to a read-only user (#14309)', async () => {
+    permState.grants = new Set(['devices:read']);
+    try {
+      await mount([]);
+      const empty = within(screen.getByTestId('stub-empty-state'));
+      expect(empty.getByTestId('devices-list-v2-empty')).toBeInTheDocument();
+      expect(empty.queryByTestId('devices-list-v2-empty-add-menu-trigger')).toBeNull();
+    } finally {
+      permState.grants = new Set(['organizations:write', 'devices:write']);
     }
   });
 

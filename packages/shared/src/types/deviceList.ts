@@ -205,7 +205,7 @@ export interface DeviceListQuery {
   include?: DeviceListProjectionRequest[]; // <= 3
   includeDecommissioned?: boolean;
   includeTotal?: boolean; // default true
-  fields?: Array<'disks' | 'warranty'>; // optional heavy fields
+  fields?: Array<'disks' | 'warranty' | 'customFields'>; // optional heavy fields
 }
 
 export interface DeviceSummary {
@@ -267,6 +267,8 @@ export interface DeviceSummary {
   /** Only with `fields: ['warranty']`. */
   warrantyEndDate?: string | null;
   warrantyStatus?: string | null;
+  /** Only with `fields: ['customFields']`: the device's custom-field values by field key (agent rows; asset rows get `{}`). */
+  customFields?: Record<string, unknown>;
   /** Network and manual rows only (W3a1): the asset's type (the discovered asset type enum). */
   assetType?: string;
   /** Network and manual rows only: what the scan or the person recorded. */
@@ -289,5 +291,27 @@ export interface DeviceListPage {
   pagination: { page: number; pageSize: DeviceListPageSize; total: number | null };
   classCounts?: Record<DeviceRowClass, number>; // W3a1
   appliedSort: { key: DeviceListSortKey; dir: DeviceListSortDir } | null;
+  evaluatedAt: string;
+}
+
+/**
+ * One count of `POST /devices/query/counts`: the list's total for its query
+ * with `filter` ANDed in (no filter: the list's own total).
+ */
+export interface DeviceListCountRequest {
+  /** Names the count in the answer: a letter, then letters and digits (at most 32). */
+  key: string;
+  filter?: FilterConditionGroup;
+}
+
+/** The body of `POST /devices/query/counts`: the list's query (its page, sort and fields are not read) and up to 8 counts. */
+export interface DeviceListCountsRequest {
+  query: DeviceListQuery;
+  counts: DeviceListCountRequest[];
+}
+
+/** The answer of `POST /devices/query/counts`: each count by key, read in one statement. */
+export interface DeviceListCounts {
+  counts: Record<string, number>;
   evaluatedAt: string;
 }

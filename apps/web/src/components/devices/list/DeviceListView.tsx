@@ -73,7 +73,7 @@ import { useDeviceAttentionCounts } from '../deviceAttentionCounts';
 import { START_CHAT_ACTION_ID, startChatDeviceFrom, useCanStartChat, useStartChat } from '../startChat/useStartChat';
 import { buildDeviceActions, devicePageActionPermission, type DeviceAction, type DeviceActionId } from './deviceActions';
 import { DEVICE_LIST_DEFAULT_COLUMNS, useDeviceColumns } from './deviceColumns';
-import { DEVICE_LIST_EXPORT_MAX_ROWS, downloadDeviceListCsv, exportColumns } from './deviceListExport';
+import { DEVICE_LIST_EXPORT_MAX_ROWS, downloadDeviceListCsv, exportPlan } from './deviceListExport';
 import { isMatchingBulkAction, preflightMatchingTargets, resolveMatchingTargets } from './deviceListTargets';
 import { MatchingConfirmDialog } from './MatchingConfirmDialog';
 import { adoptLegacyDeviceHash, mirrorLegacyDeviceHash } from './legacyHash';
@@ -106,6 +106,9 @@ export interface DeviceLiveSource {
 
 /** Row fields a live event may change in place. */
 type LivePatch = Partial<Pick<DeviceRow, 'status' | 'lastSeenAt' | 'agentVersion'>>;
+
+/** Actions that skip rows by status; the page is handed only the rows they apply to. */
+const STATUS_GATED_ACTIONS: ReadonlySet<string> = new Set(['wake', 'maintenance-off']);
 
 /** Fields whose change can move a row in or out of the page, or within it. */
 const STATUS_FIELDS: ReadonlySet<string> = new Set(['status', 'lastSeenAt']);
@@ -612,21 +615,27 @@ export function DeviceListView(props: DeviceListViewProps) {
         if (action) await resolveMatchingRef.current(action, targets.query, targets.excluded);
         return;
       }
-      const rows = targets.ids
+      const resolved = targets.ids
         .map((rowId) => seenRows.current.get(rowId))
         .filter((row): row is DeviceRow => row !== undefined);
       const handler = handlersRef.current[id];
-      if (!handler || rows.length !== targets.ids.length) {
+      // Wake and Disable maintenance skip rows by status: the page gets the rows
+      // the menu counted as eligible, so its dialog and request match the menu (#14307).
+      const rows = STATUS_GATED_ACTIONS.has(id)
+        ? resolved.filter((row) => byId.get(id)?.appliesTo(row) === true)
+        : resolved;
+      if (!handler || resolved.length !== targets.ids.length) {
         // Every ticked row was read by this list and every offered action has a
         // handler, so this is a fault: say so rather than doing nothing.
         console.error(`[devices] action "${id}" could not resolve its rows or handler`, {
           ticked: targets.ids.length,
-          resolved: rows.length,
+          resolved: resolved.length,
           hasHandler: Boolean(handler),
         });
         showToast({ type: 'error', message: t('common:list.actionFailed') });
         return;
       }
+      if (rows.length === 0) return;
       await handler(rows);
     };
     const wrapped: Partial<Record<DeviceActionId, (targets: ActionTargets<DeviceListQuery>) => Promise<void>>> = {};
@@ -730,9 +739,12 @@ export function DeviceListView(props: DeviceListViewProps) {
   const runExport = async (rowIds: string[] | undefined) => {
     if (!shownPage || exporting) return;
     setExporting(true);
-    const columns = exportColumns(visibleColumns.current);
+    const { columns, projectionColumns, omitted } = exportPlan(visibleColumns.current, extraColumns);
     try {
-      await downloadDeviceListCsv({ query: shownPage.query, columns, ...(rowIds ? { rowIds } : {}) });
+      await downloadDeviceListCsv({ query: shownPage.query, columns, projectionColumns, ...(rowIds ? { rowIds } : {}) });
+      if (omitted.length > 0) {
+        showToast({ type: 'warning', message: t('deviceListV2.export.omitted', { columns: omitted.join(', ') }) });
+      }
     } catch (err) {
       console.error('[devices] the CSV export failed', err);
       showToast({ type: 'error', message: err instanceof Error && err.message ? err.message : t('deviceListV2.export.failed') });

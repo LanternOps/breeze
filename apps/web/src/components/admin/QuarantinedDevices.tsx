@@ -21,7 +21,7 @@ import { LegacyQuarantinedTable } from './QuarantinedDevicesTable';
 export const QUARANTINED_DEVICES_LIST_ID = 'admin-quarantined';
 
 /** The page lists quarantined devices only. */
-const QUARANTINED_PRESET: FilterConditionGroup = {
+export const QUARANTINED_PRESET: FilterConditionGroup = {
   operator: 'AND',
   conditions: [{ field: 'status', operator: 'equals', value: 'quarantined' }],
 };
@@ -115,6 +115,7 @@ function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; 
         cell: (row) => (
           <span className="text-muted-foreground">{formatDateTime(quarantineOf(row)?.at ?? null, { fallback: '-' })}</span>
         ),
+        exportProjection: { projection: 'quarantine', field: 'at' },
         exportValue: (row) => quarantineOf(row)?.at ?? null,
       },
       {
@@ -124,6 +125,7 @@ function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; 
         card: 'field',
         testId: 'device-col-quarantine-reason',
         cell: (row) => <ReasonBadge reason={quarantineOf(row)?.reason} />,
+        exportProjection: { projection: 'quarantine', field: 'reason' },
         exportValue: (row) => quarantineOf(row)?.reason ?? null,
       },
     ],

@@ -240,6 +240,66 @@ describe('backup result persistence', () => {
     findForeignSnapshotClaimMock.mockResolvedValue(null);
   });
 
+  it('rejects a claimed full fallback that still references a parent', async () => {
+    const echoes = {seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0};
+    const job = {...echoes, id: 'job-1', orgId: 'org-1', status: 'running', seedSliceKind: 'seed', baseSnapshotId: 'base'};
+    txSelect.mockReturnValueOnce(chainMock([job]));
+    const write = chainMock([job]);
+    vi.mocked(db.update).mockReturnValue(write as any);
+    vi.mocked(db.select).mockReturnValue(chainMock([]) as any);
+    vi.mocked(db.insert).mockReturnValue(chainMock([]) as any);
+    await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed',
+      result: {...echoes, seedStopReason: 'base_unavailable', snapshot: {id: 'snap', baseSnapshotId: 'base'}},
+    });
+    expect(write.set).toHaveBeenCalledWith(expect.objectContaining({status: 'failed', errorLog: 'seed_result_mismatch'}));
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('preserves a reaped seed failure on a late empty result (live lease %s)', async live => {
+    const stamp = {seedSeriesId: '00000000-0000-4000-8000-000000000001', seedOrdinal: 1, seedBaseEpoch: 0};
+    txSelect.mockReturnValueOnce(chainMock([{
+      ...stamp, seedSliceKind: 'seed', status: 'failed', errorLog: '[stale-backup-reaper] reaped: no progress',
+      publishLeaseExpiresAt: new Date(Date.now() + (live ? 60000 : -60000)),
+    }]));
+    vi.mocked(db.update).mockReturnValue(chainMock([]) as any);
+    const outcome = await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed',
+      result: {...stamp, seedStopReason: 'slice_time'},
+    });
+    expect(db.update).not.toHaveBeenCalled();
+    expect(outcome.applied).toBe(false);
+  });
+
+  it('keeps a failed stop with a snapshot out of the empty slice branch', async () => {
+    const write = chainMock([{id: 'job-1', orgId: 'org-1'}]);
+    vi.mocked(db.update).mockReturnValue(write as any);
+    await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'failed',
+      result: {seedSeriesId: '00000000-0000-4000-8000-000000000001', seedOrdinal: 1, seedBaseEpoch: 0,
+        seedStopReason: 'stop_requested', snapshotId: 'snap'},
+    });
+    const {params} = new PgDialect().sqlToQuery(write.set.mock.calls[0][0].seedResult);
+    expect(params).toContainEqual(expect.stringContaining('stop_requested'));
+    expect(params).not.toContainEqual(expect.stringContaining('emptySlice'));
+  });
+
+  it('ends a validated empty job like a deferral without inserting a snapshot', async () => {
+    const echoes = {seedSeriesId: '00000000-0000-4000-8000-000000000001', seedOrdinal: 1, seedBaseEpoch: 0};
+    txSelect.mockReturnValueOnce(chainMock([{...echoes, status: 'running', seedSliceKind: 'seed'}]));
+    const write = chainMock([{id: 'job-1', orgId: 'org-1'}]);
+    vi.mocked(db.update).mockReturnValue(write as any);
+    const result = {...echoes, seedStopReason: 'slice_time' as const};
+    const outcome = await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed', result,
+    });
+    expect(write.set).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'failed', errorLog: 'seed_empty_slice', seedResult: {...result, emptySlice: true},
+    }));
+    expect(outcome.snapshotDbId).toBeNull();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['seed_result_missing', { id: 'job-1', status: 'completed', snapshotId: 'snap',
       warning: 'backup result exceeded the 4934464 byte server result budget and was reduced to a terminal status; detail was dropped' }],

@@ -72,3 +72,35 @@ it('preserves the previous failure count only if update did not publish a checkp
   expect(promotionFields(before, 'seed', 2, {...published, ...deferred}, now))
     .toMatchObject({consecutiveFailures: 0, nextEligibleAt: now});
 });
+
+const later = {seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0, seedSliceKind: 'seed', baseSnapshotId: 'base'};
+const fallback = {...later, seedStopReason: 'base_unavailable' as const};
+
+it('requires a later first slice and all echoes for an ordinary full fallback', () => {
+  expect(checkSeedResult(later, fallback, true)).toBeNull();
+  expect(checkSeedResult(later, fallback, false)).toBe('seed_result_missing');
+  expect(checkSeedResult(later, {...fallback, seedSeriesId: undefined}, true)).toBe('seed_result_missing');
+  expect(checkSeedResult({...later, seedSliceKind: 'reconcile'}, fallback, true)).toBe('seed_result_missing');
+  expect(checkSeedResult({...later, baseSnapshotId: null}, fallback, true)).toBe('seed_result_missing');
+  expect(checkSeedResult(stamp, {...stamp, seedStopReason: 'base_unavailable'}, true)).toBe('seed_result_missing');
+});
+
+it('accepts an unpublished slice only with matching echoes and a non-error stop', () => {
+  const empty = {...stamp, seedStopReason: 'slice_time' as const};
+  expect(checkSeedResult(stamp, empty, false)).toBeNull();
+  expect(checkSeedResult(stamp, empty, true)).toBe('seed_result_missing');
+  expect(checkSeedResult(stamp, stamp, false)).toBe('seed_result_missing');
+  expect(checkSeedResult(stamp, {...empty, seedOrdinal: undefined}, false)).toBe('seed_result_missing');
+  expect(checkSeedResult(stamp, {...empty, seedBaseEpoch: 0}, false)).toBe('seed_result_mismatch');
+  expect(checkSeedResult(stamp, {...empty, seedStopReason: 'disk_full'}, false)).toBe('seed_result_missing');
+});
+
+it('accepts an empty later run before a series exists only with a pinned base', () => {
+  const empty = {seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0, seedStopReason: 'calls' as const};
+  expect(checkSeedResult(later, empty, false)).toBeNull();
+  expect(checkSeedResult({...later, baseSnapshotId: null}, empty, false)).toBe('seed_result_missing');
+});
+
+it.each(['deferred_for_update', 'deferred_for_reboot'] as const)('refuses a published slice that claims %s', seedStopReason => {
+  expect(checkSeedResult(stamp, {...published, seedStopReason}, true)).toBe('seed_result_mismatch');
+});

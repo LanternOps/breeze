@@ -3277,6 +3277,13 @@
       "logShippingFailing": "Invio dei log non riuscito",
       "networkIsolation": {
         "active": "Isolato"
+      },
+      "helperVersion": "Versione di Assist",
+      "deviceFunction": "Funzione del dispositivo",
+      "hostsWorkloads": "Ospita carichi di lavoro",
+      "workloadRuntimes": "Runtime dei carichi di lavoro",
+      "warranty": {
+        "status": "Stato della garanzia"
       }
     }
   },
@@ -4127,7 +4134,10 @@
     "presetDetected": "{{product}} rilevato ({{status}})",
     "fieldDetected": "Prodotto rilevato",
     "drilldownUnavailable": "Questo stato di rilevamento non può essere elencato.",
-    "drilldownEmpty": "Nessun dispositivo di questa organizzazione segnala attualmente questo prodotto con questo stato."
+    "drilldownEmpty": "Nessun dispositivo di questa organizzazione segnala attualmente questo prodotto con questo stato.",
+    "statusActive": "Attivo",
+    "statusInstalled": "Installato",
+    "statusUnknown": "Sconosciuto"
   },
   "uninstallState": {
     "pending": "Disinstallazione dell'agent in coda — scade {{when}}",
@@ -5620,6 +5630,8 @@
     "notSavedTitle": "Non salvato con il gruppo",
     "nameRequired": "Il nome del gruppo è obbligatorio.",
     "conditionRequired": "Aggiungi almeno una condizione di filtro a un gruppo dinamico.",
+    "conditionIncomplete": "Completa o rimuovi la condizione «{{field}}» prima di salvare.",
+    "conditionGroupEmpty": "Aggiungi una condizione al gruppo di condizioni vuoto o rimuovi il gruppo prima di salvare.",
     "reviewChange": {
       "title": "Conferma la modifica della revisione",
       "message": "Questo salvataggio sposta gruppi dentro o fuori dalla revisione. I processi su un gruppo in revisione vengono eseguiti solo sui dispositivi che una persona ammette.",
@@ -5836,7 +5848,8 @@
       "tooMany": "Un'esportazione contiene al massimo {{max}} righe. Restringi il filtro.",
       "totalUnknown": "Il numero di righe corrispondenti non è ancora noto.",
       "failed": "Esportazione non riuscita. Riprova.",
-      "nothing": "Nulla corrisponde al filtro."
+      "nothing": "Nulla corrisponde al filtro.",
+      "omitted": "Non presenti nel file (queste colonne non sono esportabili): {{columns}}"
     },
     "live": {
       "changed": "L'elenco è cambiato.",

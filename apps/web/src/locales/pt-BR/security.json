@@ -249,6 +249,10 @@
     "unknownVendor": "Fornecedor desconhecido",
     "unknown": "Desconhecido"
   },
+  "securityDeviceList": {
+    "notReported": "Não informado",
+    "securityReport": "Relatório de segurança recebido"
+  },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Detecção e resposta de endpoint",
     "huntressIncidents": "Incidentes do Huntress",
@@ -348,6 +352,7 @@
     "keyMissing": "Chave ausente",
     "linux": "Linux",
     "luks": "LUKS",
+    "zfs": "ZFS",
     "macos": "macOS",
     "method": "Método",
     "missing": "Ausente",

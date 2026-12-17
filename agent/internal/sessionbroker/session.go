@@ -122,6 +122,11 @@ type Session struct {
 	// backupHelperStoppingType). Read when its session ends.
 	backupHelperStopSignalled atomic.Bool
 
+	// Retired seeds still belong to this session until its final frames and
+	// disconnect have been processed, even if a replacement has connected.
+	// Protected by backupHelper.mu.
+	retiredSeeds map[string]*backupRun
+
 	broker      *Broker
 	peerProcess *ownedPeerProcessRef
 

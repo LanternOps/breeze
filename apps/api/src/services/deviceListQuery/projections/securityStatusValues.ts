@@ -210,7 +210,7 @@ export const providerVendor = (row: SecurityRow): SQL => providerField(row, 'ven
 // Encryption
 // ---------------------------------------------------------------------------
 
-/** `normalizeEncryption`; a device with no report is `unencrypted`, as the endpoints treat `unknown`. */
+/** `normalizeEncryption`: a report row whose state is blank or `unknown` is `unencrypted`, as the endpoints treat it. */
 export const encryptionState = (row: SecurityRow): SQL => {
   const text = sql`lower(coalesce(${row.encryptionStatus}, 'unknown'))`;
   return sql`(CASE WHEN ${text} LIKE '%partial%' THEN 'partial' WHEN ${text} LIKE '%unencrypted%' THEN 'unencrypted'
@@ -357,5 +357,3 @@ export const onlinePosture = (row: SecurityRow, state: SQL = encryptionState(row
 };
 
 export const OFFLINE_POSTURE = { status: 'offline', riskLevel: 'medium' } as const;
-/** An online device that never reported: at risk for no encryption, no more. */
-export const NEVER_REPORTED_POSTURE = { status: 'at_risk', riskLevel: 'medium' } as const;

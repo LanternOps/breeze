@@ -3277,6 +3277,13 @@
       "logShippingFailing": "Échec de l'envoi des journaux",
       "networkIsolation": {
         "active": "Isolé"
+      },
+      "helperVersion": "Version d'Assist",
+      "deviceFunction": "Fonction de l'appareil",
+      "hostsWorkloads": "Héberge des charges de travail",
+      "workloadRuntimes": "Environnements d'exécution des charges de travail",
+      "warranty": {
+        "status": "État de la garantie"
       }
     }
   },
@@ -4127,7 +4134,10 @@
     "presetDetected": "{{product}} détecté ({{status}})",
     "fieldDetected": "Produit détecté",
     "drilldownUnavailable": "Cet état de détection ne peut pas être listé.",
-    "drilldownEmpty": "Aucun appareil de cette organisation ne signale actuellement ce produit avec cet état."
+    "drilldownEmpty": "Aucun appareil de cette organisation ne signale actuellement ce produit avec cet état.",
+    "statusActive": "Actif",
+    "statusInstalled": "Installé",
+    "statusUnknown": "Inconnu"
   },
   "uninstallState": {
     "pending": "Désinstallation de l'agent en file d'attente — expire {{when}}",
@@ -5620,6 +5630,8 @@
     "notSavedTitle": "Non enregistré avec le groupe",
     "nameRequired": "Le nom du groupe est obligatoire.",
     "conditionRequired": "Ajoutez au moins une condition de filtre à un groupe dynamique.",
+    "conditionIncomplete": "Complétez ou retirez la condition « {{field}} » avant d’enregistrer.",
+    "conditionGroupEmpty": "Ajoutez une condition au groupe de conditions vide ou retirez le groupe avant d’enregistrer.",
     "reviewChange": {
       "title": "Confirmer le changement de révision",
       "message": "Cet enregistrement fait entrer des groupes en révision ou les en fait sortir. Les tâches d’un groupe en révision s’exécutent uniquement sur les appareils qu’une personne admet.",
@@ -5836,7 +5848,8 @@
       "tooMany": "Une exportation contient au plus {{max}} lignes. Affinez le filtre.",
       "totalUnknown": "Le nombre de lignes correspondantes n’est pas encore connu.",
       "failed": "L’exportation a échoué. Réessayez.",
-      "nothing": "Rien ne correspond au filtre."
+      "nothing": "Rien ne correspond au filtre.",
+      "omitted": "Absentes du fichier (ces colonnes ne sont pas exportables) : {{columns}}"
     },
     "live": {
       "changed": "La liste a changé.",

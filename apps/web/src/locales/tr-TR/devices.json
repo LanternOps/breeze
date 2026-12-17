@@ -3277,6 +3277,13 @@
       "logShippingFailing": "Günlük gönderimi başarısız",
       "networkIsolation": {
         "active": "Yalıtılmış"
+      },
+      "helperVersion": "Assist sürümü",
+      "deviceFunction": "Cihaz İşlevi",
+      "hostsWorkloads": "İş Yüklerini Barındırır",
+      "workloadRuntimes": "İş Yükü Çalışma Zamanları",
+      "warranty": {
+        "status": "Garanti Durumu"
       }
     }
   },
@@ -4127,7 +4134,10 @@
     "presetDetected": "{{product}} algılandı ({{status}})",
     "fieldDetected": "Ürün algılandı",
     "drilldownUnavailable": "Bu algılama durumu listelenemez.",
-    "drilldownEmpty": "Bu kuruluştaki hiçbir cihaz şu anda bu ürünü bu durumla bildirmiyor."
+    "drilldownEmpty": "Bu kuruluştaki hiçbir cihaz şu anda bu ürünü bu durumla bildirmiyor.",
+    "statusActive": "Etkin",
+    "statusInstalled": "Yüklü",
+    "statusUnknown": "Bilinmiyor"
   },
   "uninstallState": {
     "pending": "Aracı kaldırma sıraya alındı — {{when}} sona eriyor",
@@ -5620,6 +5630,8 @@
     "notSavedTitle": "Grupla birlikte kaydedilmedi",
     "nameRequired": "Grup adı gereklidir.",
     "conditionRequired": "Dinamik bir gruba en az bir filtre koşulu ekleyin.",
+    "conditionIncomplete": "Kaydetmeden önce \"{{field}}\" koşulunu tamamlayın veya kaldırın.",
+    "conditionGroupEmpty": "Kaydetmeden önce boş koşul grubuna bir koşul ekleyin veya grubu kaldırın.",
     "reviewChange": {
       "title": "İnceleme değişikliğini onaylayın",
       "message": "Bu kayıt grupları incelemeye alıyor veya incelemeden çıkarıyor. İncelemedeki bir gruptaki işler yalnızca bir kişinin kabul ettiği cihazlarda çalışır.",
@@ -5836,7 +5848,8 @@
       "tooMany": "Bir dışa aktarma en fazla {{max}} satır içerir. Filtreyi daraltın.",
       "totalUnknown": "Eşleşen satır sayısı henüz bilinmiyor.",
       "failed": "Dışa aktarma başarısız oldu. Yeniden deneyin.",
-      "nothing": "Filtreyle eşleşen bir şey yok."
+      "nothing": "Filtreyle eşleşen bir şey yok.",
+      "omitted": "Dosyada yok (bu sütunlar dışa aktarılamıyor): {{columns}}"
     },
     "live": {
       "changed": "Liste değişti.",

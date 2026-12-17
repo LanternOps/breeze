@@ -139,7 +139,17 @@ type BackupProgress struct {
 	// while the run is in flight (#3006) instead of learning it only from the
 	// terminal result — a result that can be lost in transit (#3001, #2998),
 	// stranding the uploaded objects with no restore point.
-	SnapshotID string `json:"snapshotId,omitempty"`
+	SnapshotID            string `json:"snapshotId,omitempty"`
+	SeedPhase             string `json:"seedPhase,omitempty"`
+	SeedFilesInventoried  int64  `json:"seedFilesInventoried,omitempty"`
+	SeedBytesInventoried  int64  `json:"seedBytesInventoried,omitempty"`
+	SeedInventoryComplete bool   `json:"seedInventoryComplete,omitempty"`
+	SeedFilesCovered      int64  `json:"seedFilesCovered,omitempty"`
+	SeedBytesCovered      int64  `json:"seedBytesCovered,omitempty"`
+	SliceSecondsLeft      int64  `json:"sliceSecondsLeft,omitempty"`
+	SliceCallsLeft        int64  `json:"sliceCallsLeft,omitempty"`
+	SliceObjectsLeft      int64  `json:"sliceObjectsLeft,omitempty"`
+	SliceStopReason       string `json:"sliceStopReason,omitempty"`
 }
 
 // VerifyCommandTimeout is the BASE time the agent waits for the helper to

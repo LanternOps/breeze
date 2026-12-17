@@ -3277,6 +3277,13 @@
       "logShippingFailing": "Log-Übertragung fehlerhaft",
       "networkIsolation": {
         "active": "Isoliert"
+      },
+      "helperVersion": "Assist-Version",
+      "deviceFunction": "Gerätefunktion",
+      "hostsWorkloads": "Hostet Workloads",
+      "workloadRuntimes": "Workload-Laufzeiten",
+      "warranty": {
+        "status": "Garantiestatus"
       }
     }
   },
@@ -4127,7 +4134,10 @@
     "presetDetected": "{{product}} erkannt ({{status}})",
     "fieldDetected": "Produkt erkannt",
     "drilldownUnavailable": "Dieser Erkennungsstatus kann nicht aufgelistet werden.",
-    "drilldownEmpty": "Kein Gerät in dieser Organisation meldet dieses Produkt derzeit mit diesem Status."
+    "drilldownEmpty": "Kein Gerät in dieser Organisation meldet dieses Produkt derzeit mit diesem Status.",
+    "statusActive": "Aktiv",
+    "statusInstalled": "Installiert",
+    "statusUnknown": "Unbekannt"
   },
   "uninstallState": {
     "pending": "Agent-Deinstallation in Warteschlange — läuft {{when}} ab",
@@ -5620,6 +5630,8 @@
     "notSavedTitle": "Nicht mit der Gruppe gespeichert",
     "nameRequired": "Ein Gruppenname ist erforderlich.",
     "conditionRequired": "Fügen Sie einer dynamischen Gruppe mindestens eine Filterbedingung hinzu.",
+    "conditionIncomplete": "Vervollständigen oder entfernen Sie die Bedingung „{{field}}“ vor dem Speichern.",
+    "conditionGroupEmpty": "Fügen Sie der leeren Bedingungsgruppe eine Bedingung hinzu oder entfernen Sie die Gruppe vor dem Speichern.",
     "reviewChange": {
       "title": "Prüfungsänderung bestätigen",
       "message": "Dieses Speichern versetzt Gruppen in die Prüfung oder nimmt sie heraus. Aufträge auf einer Gruppe in Prüfung laufen nur auf den Geräten, die eine Person freigibt.",
@@ -5836,7 +5848,8 @@
       "tooMany": "Ein Export umfasst höchstens {{max}} Zeilen. Engen Sie den Filter ein.",
       "totalUnknown": "Die Anzahl passender Zeilen ist noch nicht bekannt.",
       "failed": "Der Export ist fehlgeschlagen. Versuchen Sie es erneut.",
-      "nothing": "Nichts entspricht dem Filter."
+      "nothing": "Nichts entspricht dem Filter.",
+      "omitted": "Nicht in der Datei (diese Spalten sind nicht exportierbar): {{columns}}"
     },
     "live": {
       "changed": "Die Liste hat sich geändert.",

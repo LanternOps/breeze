@@ -169,7 +169,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       { name: 'manage_automations (list/get/history)', description: 'View automations', category: 'Fleet Operations' },
       { name: 'generate_report (list/data/history/download)', description: 'View and download reports', category: 'Fleet Operations' },
       // Backup & Recovery
-      { name: 'query_backups', description: 'List backup configs, jobs, and policies', category: 'Backup & Recovery' },
+      { name: 'query_backups', description: 'List backup configs, jobs, policies, and first backups in progress', category: 'Backup & Recovery' },
       { name: 'get_backup_status', description: 'Backup health summary', category: 'Backup & Recovery' },
       { name: 'browse_snapshots', description: 'Browse backup snapshots', category: 'Backup & Recovery' },
       // W01 (#6755): Hyper-V, MSSQL, vault, SLA and C2C reads
@@ -1231,7 +1231,7 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
   // Per-action map, matching routes/backup/configs.ts (backup:read),
   // routes/backup/jobs.ts (organizations:read) and routes/configurationPolicies/
   // crud.ts (devices:read).
-  query_backups: { list_configs: 'backup.read', list_jobs: 'organizations.read', list_policies: 'devices.read' },
+  query_backups: { list_configs: 'backup.read', list_jobs: 'organizations.read', list_policies: 'devices.read', list_seed_series: 'backup.read', list_seed_outstanding: 'backup.read' },
   get_backup_status: 'organizations.read',
   browse_snapshots: 'backup.read',
   trigger_backup: 'devices.execute',

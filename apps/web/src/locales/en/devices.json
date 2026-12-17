@@ -3277,6 +3277,13 @@
       "logShippingFailing": "Log Shipping Failing",
       "networkIsolation": {
         "active": "Isolated"
+      },
+      "helperVersion": "Assist version",
+      "deviceFunction": "Device Function",
+      "hostsWorkloads": "Hosts Workloads",
+      "workloadRuntimes": "Workload Runtimes",
+      "warranty": {
+        "status": "Warranty Status"
       }
     }
   },
@@ -4147,7 +4154,10 @@
     "presetDetected": "{{product}} ({{status}})",
     "fieldDetected": "Product detected",
     "drilldownUnavailable": "This detection status cannot be listed.",
-    "drilldownEmpty": "No device in this organization reports this product with this status now."
+    "drilldownEmpty": "No device in this organization reports this product with this status now.",
+    "statusActive": "Active",
+    "statusInstalled": "Installed",
+    "statusUnknown": "Unknown"
   },
   "uninstallState": {
     "pending": "Agent uninstall queued — expires {{when}}",
@@ -5620,6 +5630,8 @@
     "notSavedTitle": "Not saved with the group",
     "nameRequired": "Group name is required.",
     "conditionRequired": "Add at least one filter condition to a dynamic group.",
+    "conditionIncomplete": "Finish or remove the \"{{field}}\" condition before saving.",
+    "conditionGroupEmpty": "Add a condition to the empty condition group, or remove the group, before saving.",
     "reviewChange": {
       "title": "Confirm the review change",
       "message": "This save moves groups into or out of review. Jobs on a group in review run only on the devices a person admits.",
@@ -5836,7 +5848,8 @@
       "tooMany": "An export holds up to {{max}} rows. Narrow the filter.",
       "totalUnknown": "The number of matching rows is not known yet.",
       "failed": "The export failed. Try again.",
-      "nothing": "Nothing matches the filter."
+      "nothing": "Nothing matches the filter.",
+      "omitted": "Not in the file (no export for these columns): {{columns}}"
     },
     "live": {
       "changed": "The list has changed.",

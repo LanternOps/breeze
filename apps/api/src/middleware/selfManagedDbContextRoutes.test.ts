@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isSelfManagedDbContextRoute } from './selfManagedDbContextRoutes';
 
 // #1448 — these two routes opt OUT of the auth middleware's auto
@@ -594,6 +594,17 @@ it('self-manages the Graph binding POST but not ordinary verification writes', (
 // execute POST opts out; the script's other routes keep the ambient tx.
 // #11065 W04: Run vendor updates. The seam commits its own row and then pushes,
 // so the POST holds no request transaction; the status and history reads do.
+it('self-manages POST /monitors/:id/test (#13656 W2b) and no sibling monitor route', () => {
+  const base = '/api/v1/monitors/22222222-2222-4222-8222-222222222222';
+  expect(isSelfManagedDbContextRoute('POST', `${base}/test`)).toBe(true);
+  expect(isSelfManagedDbContextRoute('POST', `${base}/test/`)).toBe(true);
+  expect(isSelfManagedDbContextRoute('GET', `${base}/test`)).toBe(false);
+  expect(isSelfManagedDbContextRoute('POST', `${base}/check`)).toBe(false);
+  expect(isSelfManagedDbContextRoute('GET', `${base}/results`)).toBe(false);
+  expect(isSelfManagedDbContextRoute('PATCH', base)).toBe(false);
+  expect(isSelfManagedDbContextRoute('POST', '/api/v1/monitors/alerts/test')).toBe(false);
+});
+
 it('self-manages POST /devices/:id/oem-updates/run and no sibling route', () => {
   const base = '/api/v1/devices/22222222-2222-4222-8222-222222222222/oem-updates';
   expect(isSelfManagedDbContextRoute('POST', `${base}/run`)).toBe(true);
@@ -1015,5 +1026,26 @@ describe('Assist presence I/O uses short database phases', () => {
   });
   it.each(['PUT', 'DELETE'])('releases the ticket connection before %s writes presence', method => {
     expect(isSelfManagedDbContextRoute(method, `/api/v1/tickets/${id}/assist-presence`)).toBe(true);
+  });
+});
+
+describe('upload session routes (#14253)', () => {
+  const base = '/api/v1/software/catalog/abc/versions/uploads';
+  const mutating = [['PUT', `${base}/u1/chunks`], ['POST', `${base}/u1/complete`], ['DELETE', `${base}/u1`]] as const;
+
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('keeps the request transaction unless the upload directory is shared', () => {
+    vi.stubEnv('SOFTWARE_UPLOAD_DIR', '');
+    vi.stubEnv('SOFTWARE_UPLOAD_DIR_SHARED', '');
+    for (const [method, path] of mutating) expect(isSelfManagedDbContextRoute(method, path), path).toBe(false);
+  });
+
+  it('manages its own context on the three mutating routes when shared', () => {
+    vi.stubEnv('SOFTWARE_UPLOAD_DIR', '/srv/uploads');
+    vi.stubEnv('SOFTWARE_UPLOAD_DIR_SHARED', 'true');
+    for (const [method, path] of mutating) expect(isSelfManagedDbContextRoute(method, path), path).toBe(true);
+    expect(isSelfManagedDbContextRoute('POST', base)).toBe(false);
+    expect(isSelfManagedDbContextRoute('GET', `${base}/u1`)).toBe(false);
   });
 });

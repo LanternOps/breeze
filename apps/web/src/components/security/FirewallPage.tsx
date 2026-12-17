@@ -2,7 +2,8 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useCallback, useMemo, useState } from "react";
 import type { TFunction } from "i18next";
-import { Shield, ShieldOff } from "lucide-react";
+import type { FilterFieldDefinition } from "@breeze/shared";
+import { CircleDashed, Shield, ShieldOff } from "lucide-react";
 import { formatNumber, widthPercentClass } from "@/lib/utils";
 import type { DeviceRow } from "../../lib/deviceList/types";
 import AccessDenied from "../shared/AccessDenied";
@@ -16,30 +17,29 @@ import {
   osQuickFilters,
   quickFilter,
   securityFilterField,
+  securityReportFilterField,
   securityStatusOf,
-  useSecuritySummary,
   useListAccessDenied,
 } from "./securityDeviceList";
+import { NOT_REPORTED_CONDITION, percentOf, reportingDevices, useSecurityTiles, type TileConditions } from "./securityTiles";
 
 type T = TFunction<"security">;
-
-type Summary = {
-  total: number;
-  enabled: number;
-  disabled: number;
-  unknown?: number;
-  coveragePercent: number;
-};
 
 /** Preference key of the list. */
 export const FIREWALL_LIST_ID = "security.firewall";
 const LIST_TEST_ID = "firewall-list";
-const SUMMARY_PATH = "/security/firewall?limit=1";
 
-function parseSummary(body: unknown): Summary | null {
-  const summary = (body as { summary?: Summary } | null)?.summary;
-  return summary && typeof summary.total === "number" ? summary : null;
-}
+/**
+ * The tiles (#13852), one counts request: the list's total and the conditions
+ * of the Enabled, Disabled and Not reported quick filters. A device that
+ * reported no firewall reading is in the total only.
+ */
+export const FIREWALL_TILES = {
+  total: null,
+  enabled: { field: "securityStatus.firewallEnabled", operator: "equals", value: true },
+  disabled: { field: "securityStatus.firewallEnabled", operator: "equals", value: false },
+  notReported: NOT_REPORTED_CONDITION,
+} satisfies TileConditions<string>;
 
 export const FIREWALL_DEFAULT_COLUMNS: readonly string[] = ["hostname", "os", "firewallEnabled"];
 
@@ -48,6 +48,14 @@ export const FIREWALL_DEFAULT_COLUMNS: readonly string[] = ["hostname", "os", "f
  * reading the device did not give stays blank. The old table's profiles and
  * rule count are not carried by the projection and are not shown.
  */
+/** The projection's firewall field. */
+export function firewallFilterFields(t: T): FilterFieldDefinition[] {
+  return [
+    securityFilterField("firewallEnabled", t("security:securityFirewallPage.firewall"), "boolean"),
+    securityReportFilterField(t),
+  ];
+}
+
 export function firewallColumns(t: T): ListColumn<DeviceRow>[] {
   return [
     {
@@ -56,6 +64,7 @@ export function firewallColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: "securityStatus.firewallEnabled",
       card: "subtitle",
       testId: "device-col-firewallEnabled",
+      exportProjection: { projection: 'securityStatus', field: 'firewallEnabled' },
       exportValue: (row) => {
         const enabled = securityStatusOf(row)?.firewallEnabled;
         return enabled === undefined || enabled === null ? null : String(enabled);
@@ -73,7 +82,7 @@ export function firewallColumns(t: T): ListColumn<DeviceRow>[] {
 
 export default function FirewallPage() {
   const { t } = useTranslation("security");
-  const { summary, errorKind, error, loading, reload } = useSecuritySummary(SUMMARY_PATH, parseSummary, "FirewallPage");
+  const { summary, errorKind, error, loading, reload } = useSecurityTiles(FIREWALL_TILES, "FirewallPage");
   const [listDenied, setListDenied] = useListAccessDenied();
   const [listKey, setListKey] = useState(0);
   const refresh = useCallback(() => {
@@ -82,10 +91,7 @@ export default function FirewallPage() {
   }, [reload]);
 
   const columns = useMemo(() => firewallColumns(t), [t]);
-  const filterFields = useMemo(
-    () => [securityFilterField("firewallEnabled", t("securityFirewallPage.firewall"), "boolean")],
-    [t],
-  );
+  const filterFields = useMemo(() => firewallFilterFields(t), [t]);
   const quickFilters = useMemo(
     () => [
       quickFilter("firewall-enabled", t("securityFirewallPage.enabled"), {
@@ -127,14 +133,16 @@ export default function FirewallPage() {
     );
   }
 
-  // Until the summary loads, and after it fails, a tile shows an em dash,
+  // Until the tiles load, and after they fail, a tile shows an em dash,
   // never a fabricated 0 (#2485).
   const stat = (value: number | undefined) => (summary && value !== undefined ? formatNumber(value) : "—");
+  // Coverage of the devices that sent a report: "Not reported" stands beside it.
+  const coveragePercent = summary ? percentOf(summary.enabled, reportingDevices(summary)) : 0;
   return (
     <div className="space-y-6" data-testid="firewall-page">
       {header(true)}
 
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
         <SecurityStatCard
           icon={Shield}
           label={t("securityFirewallPage.totalDevices")}
@@ -156,18 +164,24 @@ export default function FirewallPage() {
           variant={summary ? "danger" : "default"}
         />
         <SecurityStatCard
+          icon={CircleDashed}
+          label={t("security:securityDeviceList.notReported")}
+          testId="firewall-stat-not-reported"
+          value={stat(summary?.notReported)}
+        />
+        <SecurityStatCard
           icon={Shield}
           label={t("securityFirewallPage.coverage")}
           testId="firewall-stat-coverage"
-          value={summary ? `${summary.coveragePercent}%` : "—"}
-          variant={summary ? (summary.coveragePercent >= 90 ? "success" : "warning") : "default"}
+          value={summary ? `${coveragePercent}%` : "—"}
+          variant={summary ? (coveragePercent >= 90 ? "success" : "warning") : "default"}
         />
       </div>
 
       {/* No bar without a summary: an empty (0%-width) bar reads as "0% coverage". */}
       {summary && (
         <div className="h-3 w-full rounded-full bg-muted">
-          <div className={`h-3 rounded-full bg-sky-500 ${widthPercentClass(summary.coveragePercent)}`} />
+          <div className={`h-3 rounded-full bg-sky-500 ${widthPercentClass(coveragePercent)}`} />
         </div>
       )}
 

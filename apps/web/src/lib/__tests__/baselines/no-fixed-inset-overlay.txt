@@ -33,7 +33,6 @@ components/devices/DeviceVulnerabilitiesTab.tsx
 components/devices/RmmCustomFieldImport.tsx
 components/discovery/DiscoveryPage.tsx
 components/discovery/NetworkTopologyMap.tsx
-components/fleet/FindingDrawer.tsx
 components/fleet/FleetOrchestrationPage.tsx
 components/integrations/BackupProvidersIntegration.tsx
 components/integrations/EdrProvidersIntegration.tsx

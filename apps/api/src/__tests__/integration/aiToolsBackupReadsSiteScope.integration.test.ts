@@ -38,14 +38,20 @@
  * guarantee — kept light, not a full re-derivation.
  */
 import './setup';
-import { randomUUID } from 'node:crypto';
-import { describe, it, expect } from 'vitest';
+import { Readable } from 'node:stream';
+import { eq } from 'drizzle-orm';
+import * as storage from '../../services/backupSnapshotStorage';
+import { normalizeStorageIdentity } from '../../services/backupStorageIdentity';
+import { createHash, randomUUID } from 'node:crypto';
+import { describe, it, expect, vi } from 'vitest';
 import { withDbAccessContext } from '../../db';
 import {
   devices,
   backupConfigs,
+  backupSeedSeries,
   backupJobs,
   backupSnapshots,
+  backupSnapshotAttestations,
   sqlInstances,
   backupChains,
   hypervVms,
@@ -337,6 +343,71 @@ async function callTool(
 // ============================================
 // query_backups (list_jobs) — device/site scope + null-org fail-closed
 // ============================================
+
+describe('query_backups seed series', () => {
+  it('isolates open series and checkpoint reads by site and organization', async () => {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const other = await createOrganization({ partnerId: partner.id });
+    const providerConfig = { bucket: 'test' };
+    const storageIdentity = normalizeStorageIdentity('s3', providerConfig);
+    async function seed(orgId: string) {
+      const site = await createSite({ orgId });
+      const device = await seedDevice(orgId, site.id);
+      const config = await seedBackupConfig(orgId);
+      const [row] = await getTestDb().insert(backupSeedSeries).values({
+        orgId, deviceId: device.id, configId: config.id, phase: 'seeding',
+        storageIdentity, layoutFingerprint: 'layout', filterFingerprint: 'filter',
+      }).returning();
+      return { siteId: site.id, seriesId: row!.id, deviceId: device.id, configId: config.id };
+    }
+    const inside = await seed(org.id);
+    const outside = await seed(org.id);
+    const foreign = await seed(other.id);
+    const handler = backupHandlers().get('query_backups')!;
+    const restricted = makeAuth(org.id, [inside.siteId]);
+    const all = makeAuth(org.id);
+    const list = (auth: AuthContext) => callTool(handler, auth, org.id, { action: 'list_seed_series' });
+    expect((await list(restricted)).data).toMatchObject([{ id: inside.seriesId }]);
+    expect((await list(all)).data).toHaveLength(2);
+    // The outstanding action owns its short RLS transaction.
+    const read = async (auth: AuthContext, seriesId: string) =>
+      JSON.parse(await handler({ action: 'list_seed_outstanding', seriesId }, auth));
+    expect(await read(restricted, inside.seriesId)).toMatchObject({ message: expect.stringMatching(/no checkpoint yet/i) });
+    const db = getTestDb();
+    const { deviceId, configId, seriesId } = outside;
+    await db.update(backupConfigs).set({ provider: 's3', providerConfig }).where(eq(backupConfigs.id, configId));
+    const job = await seedBackupJob(org.id, configId, deviceId);
+    const snapshotId = randomUUID();
+    const outstanding = [{ path: 'file', reason: 'unreadable' }];
+    const bytes = Buffer.from(JSON.stringify({ id: snapshotId, files: [], coverage: { outstanding } }));
+    const parent = { orgId: org.id, jobId: job.id, deviceId, storageIdentity, keyLayout: 'legacy_flat' } as const;
+    const [snapshot] = await db.insert(backupSnapshots).values({
+      ...parent, configId, snapshotId, integrityStatus: 'attested', coverageKind: 'seed_checkpoint',
+      seedSeriesId: seriesId, seedPromotedAt: new Date(),
+    }).returning();
+    await db.insert(backupSnapshotAttestations).values({
+      ...parent, snapshotDbId: snapshot!.id, providerSnapshotId: snapshotId,
+      verificationMode: 'server_fetched', status: 'verified', verifiedAt: new Date(),
+      acceptedVia: 'agent_result', resultReceivedAt: new Date(), formatVersion: 1,
+      statement: '{}', statementSha256: createHash('sha256').update('{}').digest('hex'),
+      manifestKey: storage.backupSnapshotManifestKey(snapshotId), manifestSize: bytes.length,
+      manifestSha256: createHash('sha256').update(bytes).digest('hex'),
+    });
+    await db.update(backupSeedSeries).set({ epoch: 1, baseSnapshotDbId: snapshot!.id, outstandingFiles: 1 })
+      .where(eq(backupSeedSeries.id, seriesId));
+    const open = vi.spyOn(storage, 'openBackupObjectStream').mockImplementation(async () => Readable.from([bytes]));
+    try {
+      expect(await read(restricted, outside.seriesId)).toMatchObject({ error: 'Series not found' });
+      expect(await read(all, foreign.seriesId)).toMatchObject({ error: 'Series not found' });
+      expect(open).not.toHaveBeenCalled();
+      expect(await read(all, seriesId)).toEqual({ data: outstanding, truncated: false });
+      expect(open).toHaveBeenCalledTimes(1);
+    } finally {
+      open.mockRestore();
+    }
+  });
+});
 
 describe('query_backups action=list_jobs — device/site scope', () => {
   it('site-restricted caller sees only in-site jobs; unrestricted sees all in-org jobs; a cross-org device filter returns nothing', async () => {

@@ -86,12 +86,15 @@ const backupPath = z.string().max(4096).refine(
 export const backupToolSchemas: Record<string, z.ZodType> = {
   // Backup & DR tool modules
   query_backups: z.object({
-    action: z.enum(['list_configs', 'list_jobs', 'list_policies']),
+    orgId: uuid.optional(),
+    seriesId: uuid.optional(),
+    action: z.enum(['list_configs', 'list_jobs', 'list_policies', 'list_seed_series', 'list_seed_outstanding']),
     status: z.enum(['pending', 'running', 'completed', 'completed_with_errors', 'failed', 'cancelled', 'partial']).optional(),
     deviceId: uuid.optional(),
     configId: uuid.optional(),
     limit: z.number().int().min(1).max(100).optional(),
-  }),
+  }).refine(input => input.action !== 'list_seed_outstanding' || !!input.seriesId,
+    { message: 'seriesId is required for list_seed_outstanding', path: ['seriesId'] }),
 
   get_backup_status: z.object({
     deviceId: uuid.optional(),
