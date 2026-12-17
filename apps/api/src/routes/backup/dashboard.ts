@@ -1,3 +1,4 @@
+import { intentionalSeedStop } from '../../services/backupSeedOutcome';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { eq, and, sql, gte, lte, inArray } from 'drizzle-orm';
@@ -166,6 +167,7 @@ async function loadDestinationEvidence(
       eq(backupConfigs.isActive, true),
       gte(backupJobs.completedAt, new Date(now.getTime() - DESTINATION_LOOKBACK_MS)),
       inArray(backupJobs.status, [...DESTINATION_TERMINAL_STATUSES]),
+      sql`NOT ${intentionalSeedStop()}`,
       jobDeviceScope,
     ));
 
@@ -254,7 +256,7 @@ async function resolveAttentionItems(
         rn: sql<number>`row_number() over (partition by ${backupJobs.deviceId} order by ${latestBackupRunWindowOrder})`.as('rn'),
       })
       .from(backupJobs)
-      .where(and(eq(backupJobs.orgId, orgId), jobDeviceScope))
+      .where(and(eq(backupJobs.orgId, orgId), jobDeviceScope, sql`NOT ${intentionalSeedStop()}`))
       .as('ranked_backup_jobs_for_attention');
 
     // The savepoint is what lets the catch below work: a failure of this read
@@ -585,6 +587,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
           and(
             eq(backupJobs.orgId, orgId),
             gte(backupJobs.createdAt, dayAgo),
+            sql`NOT ${intentionalSeedStop()}`,
             jobDeviceScope
           )
         )
@@ -834,7 +837,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
     .select()
     .from(backupJobs)
     .where(
-      and(eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId))
+      and(eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId), sql`NOT ${intentionalSeedStop()}`)
     )
     .orderBy(...latestBackupRunOrderBy);
 

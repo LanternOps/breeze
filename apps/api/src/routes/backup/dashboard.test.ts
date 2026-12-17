@@ -45,6 +45,7 @@ vi.mock('../../db/schema', () => ({
     providerConfig: 'backup_configs.provider_config',
     isActive: 'backup_configs.is_active',
   },
+  STALE_BACKUP_REAP_MARKER: '[stale-backup-reaper]',
   backupJobs: {
     id: 'backup_jobs.id',
     orgId: 'backup_jobs.org_id',
@@ -110,6 +111,7 @@ vi.mock('drizzle-orm', () => ({
     as: (alias: string) => ({ op: 'sql', strings, values, alias }),
   }), {
     // The backup_destination source (imported for the agreement test) builds literals at load.
+    identifier: (name: string) => name,
     raw: (text: string) => ({ op: 'raw', text }),
   }),
 }));

@@ -6,6 +6,7 @@
  * Each tool wraps existing DB schema with org-scoped isolation.
  */
 
+import { intentionalSeedStop } from './backupSeedOutcome';
 import { db, runOutsideDbContext, withDbAccessContext, withDbTransactionIfHeld } from '../db';
 import { safeErrorMessage } from './aiModels/safeDbError';
 import {
@@ -433,7 +434,7 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
           errorCount: backupJobs.errorCount,
           errorLog: backupJobs.errorLog,
         }).from(backupJobs)
-          .where(and(eq(backupJobs.deviceId, deviceId), ...(jobOrgCond ? [jobOrgCond] : [])))
+          .where(and(eq(backupJobs.deviceId, deviceId), sql`NOT ${intentionalSeedStop()}`, ...(jobOrgCond ? [jobOrgCond] : [])))
           // Same defect as the device Backup tab, mirrored: `desc(startedAt)` is
           // NULLS FIRST in Postgres, so with limit(1) a single queued job made
           // this tool report "latest backup: pending" for a device that had just
@@ -497,7 +498,7 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
         .where(conditions.length > 0 ? and(...conditions) : undefined);
 
       // Jobs by status in last 7 days
-      const jobConditions: SQL[] = [gte(backupJobs.createdAt, sevenDaysAgo)];
+      const jobConditions: SQL[] = [gte(backupJobs.createdAt, sevenDaysAgo), sql`NOT ${intentionalSeedStop()}`];
       const jc = orgWhere(auth, backupJobs.orgId);
       if (jc) jobConditions.push(jc);
 
