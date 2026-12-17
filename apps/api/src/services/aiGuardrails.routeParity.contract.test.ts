@@ -94,6 +94,11 @@ describe('seeded Org Technician is not the ceiling for backup/vault/report tools
     expect(allows(ORG_TECHNICIAN, 'query_backups', { action: 'list_jobs' })).toBe(false);
     expect(allows(parseGrants(['organizations:read']), 'query_backups', { action: 'list_jobs' })).toBe(true);
   });
+  it.each(['list_seed_series', 'list_seed_outstanding'])('query_backups %s requires backup:read', action => {
+    expect(allows(parseGrants(['organizations:read']), 'query_backups', { action })).toBe(false);
+    expect(allows(parseGrants(['backup:read']), 'query_backups', { action })).toBe(true);
+  });
+
   it('query_backups list_configs is denied to Org Technician and allowed only with backup:read', () => {
     expect(allows(ORG_TECHNICIAN, 'query_backups', { action: 'list_configs' })).toBe(false);
     expect(allows(parseGrants(['backup:read']), 'query_backups', { action: 'list_configs' })).toBe(true);

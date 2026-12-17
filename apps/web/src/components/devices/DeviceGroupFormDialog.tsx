@@ -36,6 +36,7 @@ import { showToast } from "../shared/Toast";
 import { FilterBuilder } from "../filters/FilterBuilder";
 import { FilterPreview } from "../filters/FilterPreview";
 import { useDeviceFilterFields } from "../filters/useDeviceFilterFields";
+import { firstIncompleteRuleEntry } from "@/lib/filterConditionCompleteness";
 import { useFilterPreview } from "../../hooks/useFilterPreview";
 import { GroupOwnerScopeField } from "./GroupOwnerScopeField";
 import { membershipBatches } from "./bulkGroupMembership";
@@ -446,6 +447,30 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     onClose();
   };
 
+  // The rule an edited dynamic group opened with, including one seeded from
+  // legacy `rules`: saving it back unchanged is not authoring a new rule.
+  const openedRule = useMemo(
+    () => (mode === "edit" && group?.type === "dynamic" ? initialForm({ mode, group, initialFilter }, "organization").filterConditions : null),
+    [mode, group, initialFilter],
+  );
+
+  /**
+   * Why the dynamic rule cannot be saved, or undefined when it can: it needs a
+   * condition, and every condition at any nesting level must be complete for
+   * its operator (#14356). An edit that leaves the stored rule exactly as it
+   * was saves it as it is, so a group whose rule already holds a blank
+   * condition still takes a name or description change.
+   */
+  const dynamicRuleError = (): string | undefined => {
+    const rule = form.filterConditions;
+    if (rule.conditions.length === 0) return t("deviceGroupForm.conditionRequired");
+    if (openedRule && JSON.stringify(openedRule) === JSON.stringify(rule)) return undefined;
+    const entry = firstIncompleteRuleEntry(rule, ruleFields);
+    if (!entry) return undefined;
+    if (entry.kind === "emptyGroup") return t("deviceGroupForm.conditionGroupEmpty");
+    return t("deviceGroupForm.conditionIncomplete", { field: entry.field?.label || entry.condition.field });
+  };
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     // React bubbles a submit across the Dialog portal: rendered inside another
@@ -466,10 +491,9 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
       return;
     }
     if (form.type === "dynamic") {
-      const hasValidCondition = form.filterConditions.conditions.some((c) =>
-        "conditions" in c ? true : c.value !== "" && c.value !== null && c.value !== undefined);
-      if (!hasValidCondition) {
-        setFormError(t("deviceGroupForm.conditionRequired"));
+      const ruleError = dynamicRuleError();
+      if (ruleError) {
+        setFormError(ruleError);
         return;
       }
     }

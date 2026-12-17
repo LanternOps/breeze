@@ -5630,6 +5630,8 @@
     "notSavedTitle": "No se guardó con el grupo",
     "nameRequired": "El nombre del grupo es obligatorio.",
     "conditionRequired": "Agrega al menos una condición de filtro a un grupo dinámico.",
+    "conditionIncomplete": "Completa o quita la condición «{{field}}» antes de guardar.",
+    "conditionGroupEmpty": "Agrega una condición al grupo de condiciones vacío o quita el grupo antes de guardar.",
     "reviewChange": {
       "title": "Confirmar el cambio de revisión",
       "message": "Este guardado mueve grupos hacia la revisión o fuera de ella. Los trabajos en un grupo en revisión se ejecutan solo en los dispositivos que una persona admite.",

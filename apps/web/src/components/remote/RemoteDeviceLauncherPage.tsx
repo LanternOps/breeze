@@ -50,7 +50,7 @@ function formatLastSeen(value?: string): string {
 }
 
 /** Only online devices can start a session. */
-const ONLINE_PRESET = {
+export const ONLINE_PRESET = {
   operator: 'AND' as const,
   conditions: [{ field: 'status', operator: 'equals' as const, value: 'online' }],
 };

@@ -5630,6 +5630,8 @@
     "notSavedTitle": "Non enregistré avec le groupe",
     "nameRequired": "Le nom du groupe est obligatoire.",
     "conditionRequired": "Ajoutez au moins une condition de filtre à un groupe dynamique.",
+    "conditionIncomplete": "Complétez ou supprimez la condition « {{field}} » avant d’enregistrer.",
+    "conditionGroupEmpty": "Ajoutez une condition au groupe de conditions vide ou supprimez le groupe avant d’enregistrer.",
     "reviewChange": {
       "title": "Confirmer le changement de révision",
       "message": "Cet enregistrement fait entrer des groupes en révision ou les en fait sortir. Les tâches d’un groupe en révision s’exécutent uniquement sur les appareils qu’une personne admet.",

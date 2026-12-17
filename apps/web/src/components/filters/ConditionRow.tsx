@@ -110,7 +110,7 @@ function valueShape(operator: FilterOperator): ValueShape {
   return 'scalar';
 }
 
-function getDefaultValue(type: string, operator: FilterOperator, enumValues?: string[]): FilterValue {
+export function getDefaultValue(type: string, operator: FilterOperator, enumValues?: string[]): FilterValue {
   if (['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty'].includes(operator)) {
     return '';
   }

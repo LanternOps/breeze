@@ -5630,6 +5630,8 @@
     "notSavedTitle": "Não foi salvo com o grupo",
     "nameRequired": "O nome do grupo é obrigatório.",
     "conditionRequired": "Adicione pelo menos uma condição de filtro a um grupo dinâmico.",
+    "conditionIncomplete": "Conclua ou remova a condição \"{{field}}\" antes de salvar.",
+    "conditionGroupEmpty": "Adicione uma condição ao grupo de condições vazio ou remova o grupo antes de salvar.",
     "reviewChange": {
       "title": "Confirmar a mudança de revisão",
       "message": "Este salvamento move grupos para dentro ou para fora da revisão. Os trabalhos em um grupo em revisão são executados apenas nos dispositivos que uma pessoa admite.",

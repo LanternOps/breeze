@@ -222,17 +222,18 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
   registerTool({
     tier: 1,
     domain: 'backup',
-    searchHint: 'backup configurations, jobs, policies: list and filter by device or job status',
+    searchHint: 'backup configurations, jobs, policies, first backup progress, stalled seeding and outstanding files',
     deviceArgs: ['deviceId'],
+    selfManagedDbContext: ['list_seed_outstanding'],
     definition: {
       name: 'query_backups',
-      description: 'List backup configurations, jobs, and storage status for the organization. Actions: list_configs, list_jobs, list_policies.',
+      description: 'Query backups: list_configs, list_jobs, list_policies. list_seed_series: first backups and stalls; empty means no first backup in progress, check list_jobs or get_backup_status. list_seed_outstanding: files left out, by seriesId, or no checkpoint yet. truncated: partial list. pathsClipped: cut paths',
       input_schema: {
         type: 'object' as const,
         properties: {
           action: {
             type: 'string',
-            enum: ['list_configs', 'list_jobs', 'list_policies'],
+            enum: ['list_configs', 'list_jobs', 'list_policies', 'list_seed_series', 'list_seed_outstanding'],
             description: 'The query action to perform',
           },
           status: {
@@ -241,6 +242,8 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
             description: 'Filter jobs by status. Omit to include seed checkpoints, which cover listed files only.',
           },
           deviceId: { type: 'string', description: 'Filter by device UUID' },
+          orgId: { type: 'string', description: 'Organization UUID for seed reads when scope spans organizations' },
+          seriesId: { type: 'string', description: 'Required for list_seed_outstanding. Use id from list_seed_series.' },
           configId: { type: 'string', description: 'Filter by backup config UUID' },
           limit: { type: 'number', description: 'Max results (default 25, max 100)' },
         },
@@ -250,6 +253,11 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
     handler: safeHandler('query_backups', async (input, auth) => {
       const action = input.action as string;
       const limit = Math.min(Math.max(1, Number(input.limit) || 25), 100);
+
+      if (action === 'list_seed_series' || action === 'list_seed_outstanding') {
+        const { querySeedSeries } = await import('./aiToolsBackupSeed');
+        return querySeedSeries(input, auth, limit);
+      }
 
       if (action === 'list_configs') {
         const conditions: SQL[] = [];
