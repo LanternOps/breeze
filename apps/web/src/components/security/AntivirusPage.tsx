@@ -2,8 +2,9 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useCallback, useMemo, useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
-import { ShieldCheck, ShieldOff } from "lucide-react";
+import { CircleDashed, ShieldAlert, ShieldCheck, ShieldOff, WifiOff } from "lucide-react";
 import { cn, formatNumber } from "@/lib/utils";
+import { loadDeviceListCounts } from "../../lib/deviceList/deviceListClient";
 import AccessDenied from "../shared/AccessDenied";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
@@ -11,39 +12,18 @@ import {
   ANTIVIRUS_DEFAULT_COLUMNS,
   ANTIVIRUS_DEFAULT_SORT,
   ANTIVIRUS_LIST_ID,
+  ANTIVIRUS_TILES,
   antivirusColumns,
   antivirusFilterFields,
+  antivirusProviderRequests,
   antivirusQuickFilters,
   providerLabel,
 } from "./antivirusDeviceList";
-import { SecurityDeviceList, useListAccessDenied, useSecuritySummary } from "./securityDeviceList";
-
-// Only the slices of `/security/dashboard` this page reads. Its
-// protectedDevices / atRiskDevices / totalDevices are fleet posture-risk
-// counts, not antivirus coverage — do not use them here (#10378).
-type DashboardStats = {
-  // Real-time protection per device with a security status row; null readings
-  // land in `unknown` (#8252). Same buckets as the /security overview card.
-  antivirus?: {
-    protected: number;
-    unprotected: number;
-    unknown: number;
-  };
-  providers?: Array<{
-    providerId: string;
-    providerName: string;
-    deviceCount: number;
-    coverage: number;
-  }>;
-};
+import { ANTIVIRUS_PROVIDERS } from "./antivirusProviders";
+import { SecurityDeviceList, useListAccessDenied, useSummaryRead } from "./securityDeviceList";
+import { percentOf, reportingDevices, useSecurityListContext, useSecurityTiles } from "./securityTiles";
 
 const LIST_TEST_ID = "antivirus-list";
-const DASHBOARD_PATH = "/security/dashboard";
-
-function parseDashboard(body: unknown): DashboardStats | null {
-  const data = (body as { data?: DashboardStats | null } | null)?.data;
-  return data && typeof data === "object" ? data : null;
-}
 
 const PIE_COLORS = ["#22c55e", "#3b82f6", "#f59e0b", "#8b5cf6"];
 const PIE_DOT_CLASSES = [
@@ -53,18 +33,45 @@ const PIE_DOT_CLASSES = [
   "bg-violet-500",
 ];
 
+/** Devices per provider id, over the list's devices for the scope. */
+type ProviderCounts = Record<string, number>;
+
+/**
+ * The Antivirus page (#13852): the tiles count the list's own status (the
+ * Status column, its quick filters and its default order), one counts request
+ * for the switcher's scope; the provider breakdown counts the list's devices
+ * per provider. A device with no security report is in "Not reported" only.
+ * Neither read is narrowed by the list's own filters or search.
+ */
 export default function AntivirusPage() {
   const { t } = useTranslation("security");
-  // The dashboard is tolerated separately from the list: when it fails the
-  // list still renders and the tiles show an em dash (#2472). Only the list's
-  // own 403 ends the page.
-  const { summary: dashboard, loading, reload } = useSecuritySummary(DASHBOARD_PATH, parseDashboard, "AntivirusPage");
+  // The tiles are tolerated separately from the list: when they fail the list
+  // still renders and the tiles show an em dash (#2472). Only the list's own
+  // 403 ends the page.
+  const { summary: tiles, loading, reload: reloadTiles } = useSecurityTiles(ANTIVIRUS_TILES, "AntivirusPage");
+  const context = useSecurityListContext();
+  const providerRequests = useMemo(() => antivirusProviderRequests(context), [context]);
+  const readProviders = useCallback(async (signal: AbortSignal) => {
+    const counts: ProviderCounts = {};
+    // In sequence: one statement at a time.
+    for (const { request, providers } of providerRequests) {
+      const answer = await loadDeviceListCounts(request, signal);
+      for (const [key, id] of Object.entries(providers)) counts[id] = answer[key] ?? 0;
+    }
+    return counts;
+  }, [providerRequests]);
+  const { summary: providerCounts, reload: reloadProviders } = useSummaryRead<ProviderCounts>(
+    `antivirus-providers|${context.scope === "org" ? context.orgId : ""}`,
+    readProviders,
+    "AntivirusPage.providers",
+  );
   const [listDenied, setListDenied] = useListAccessDenied();
   const [listKey, setListKey] = useState(0);
   const refresh = useCallback(() => {
-    reload();
+    reloadTiles();
+    reloadProviders();
     setListKey((key) => key + 1);
-  }, [reload]);
+  }, [reloadTiles, reloadProviders]);
 
   const columns = useMemo(() => antivirusColumns(t), [t]);
   const filterFields = useMemo(() => antivirusFilterFields(t), [t]);
@@ -90,53 +97,65 @@ export default function AntivirusPage() {
     );
   }
 
-  // The tiles count real-time protection from the `antivirus` block (#10378) —
-  // the same buckets as the /security overview card and the Real-time column.
-  // Total includes unknown readings; coverage counts only confirmed
-  // protection. Without the block every tile is an em dash, never a 0 (#2472).
-  const antivirus = dashboard?.antivirus;
-  const hasDashboard = antivirus != null;
-  const prot = antivirus?.protected ?? 0;
-  const unprot = antivirus?.unprotected ?? 0;
-  const total = prot + unprot + (antivirus?.unknown ?? 0);
-  const coveragePercent = total ? Math.round((prot / total) * 100) : 0;
-  const stat = (value: number) => (hasDashboard ? formatNumber(value) : "—");
-  const providers = dashboard?.providers ?? [];
-  const pieData = providers
-    .filter((p) => p.deviceCount > 0)
-    .map((p) => ({ name: providerLabel(t, { id: p.providerId, name: p.providerName }), value: p.deviceCount }));
+  // Without the tiles every tile is an em dash, never a 0 (#2472). Coverage is
+  // protected of the devices that sent a report: "Not reported" stands beside it.
+  const stat = (value: number | undefined) => (tiles && value !== undefined ? formatNumber(value) : "—");
+  const coveragePercent = tiles ? percentOf(tiles.protected, reportingDevices(tiles)) : 0;
+  const providers = providerCounts
+    ? ANTIVIRUS_PROVIDERS.filter((p) => (providerCounts[p.id] ?? 0) > 0).map((p) => ({ ...p, deviceCount: providerCounts[p.id]! }))
+    : [];
+  const pieData = providers.map((p) => ({ name: providerLabel(t, p), value: p.deviceCount }));
 
   return (
     <div className="space-y-6" data-testid="antivirus-page">
       {header(true)}
 
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <SecurityStatCard
           icon={ShieldCheck}
           label={t("securityAntivirusPage.totalDevices")}
           testId="antivirus-stat-total"
-          value={stat(total)}
+          value={stat(tiles?.total)}
         />
         <SecurityStatCard
           icon={ShieldCheck}
           label={t("securityAntivirusPage.protected")}
           testId="antivirus-stat-protected"
-          value={stat(prot)}
-          variant={hasDashboard ? "success" : "default"}
+          value={stat(tiles?.protected)}
+          variant={tiles ? "success" : "default"}
+        />
+        <SecurityStatCard
+          icon={WifiOff}
+          label={t("securityAntivirusPage.offline")}
+          testId="antivirus-stat-offline"
+          value={stat(tiles?.offline)}
+        />
+        <SecurityStatCard
+          icon={ShieldAlert}
+          label={t("securityAntivirusPage.atRisk")}
+          testId="antivirus-stat-at-risk"
+          value={stat(tiles?.atRisk)}
+          variant={tiles ? "warning" : "default"}
         />
         <SecurityStatCard
           icon={ShieldOff}
           label={t("securityAntivirusPage.unprotected")}
           testId="antivirus-stat-unprotected"
-          value={stat(unprot)}
-          variant={hasDashboard ? "danger" : "default"}
+          value={stat(tiles?.unprotected)}
+          variant={tiles ? "danger" : "default"}
+        />
+        <SecurityStatCard
+          icon={CircleDashed}
+          label={t("security:securityDeviceList.notReported")}
+          testId="antivirus-stat-not-reported"
+          value={stat(tiles?.notReported)}
         />
         <SecurityStatCard
           icon={ShieldCheck}
           label={t("securityAntivirusPage.coverage")}
           testId="antivirus-stat-coverage"
-          value={hasDashboard ? `${coveragePercent}%` : "—"}
-          variant={!hasDashboard ? "default" : coveragePercent >= 90 ? "success" : "warning"}
+          value={tiles ? `${coveragePercent}%` : "—"}
+          variant={!tiles ? "default" : coveragePercent >= 90 ? "success" : "warning"}
         />
       </div>
 
@@ -158,10 +177,10 @@ export default function AntivirusPage() {
             </div>
             <div className="mt-4 space-y-2">
               {providers.map((p, i) => (
-                <div key={p.providerId} className="flex items-center justify-between text-sm">
+                <div key={p.id} className="flex items-center justify-between text-sm" data-testid={`antivirus-provider-count-${p.id}`}>
                   <div className="flex items-center gap-2">
                     <span className={cn("h-2.5 w-2.5 rounded-full", PIE_DOT_CLASSES[i % PIE_DOT_CLASSES.length])} />
-                    <span className="truncate">{providerLabel(t, { id: p.providerId, name: p.providerName })}</span>
+                    <span className="truncate">{providerLabel(t, p)}</span>
                   </div>
                   <span className="font-medium">{p.deviceCount}</span>
                 </div>

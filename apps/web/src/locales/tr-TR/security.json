@@ -249,6 +249,10 @@
     "unknownVendor": "Bilinmeyen satıcı",
     "unknown": "Bilinmiyor"
   },
+  "securityDeviceList": {
+    "notReported": "Bildirilmedi",
+    "securityReport": "Güvenlik raporu alındı"
+  },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Uç Nokta Tespiti ve Yanıtı",
     "huntressIncidents": "Huntress Olaylar",

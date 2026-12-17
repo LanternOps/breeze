@@ -16,6 +16,7 @@ import { encryptionFilterFields } from '../security/EncryptionPage';
 import { firewallFilterFields } from '../security/FirewallPage';
 import { passwordPolicyFilterFields } from '../security/PasswordPolicyPage';
 import { antivirusFilterFields } from '../security/antivirusDeviceList';
+import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
 import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
 import { patchFilterFields } from '../patches/patchDeviceList';
@@ -145,5 +146,46 @@ describe('the filter controls show a page field by its own label', () => {
   it('a list of values reads as their labels', () => {
     expect(summarizeCondition(method, { field: method.key, operator: 'in', value: ['bitlocker', 'filevault'] }))
       .toBe('Method is any of BitLocker, FileVault');
+  });
+});
+
+// #13852: every security page offers "Not reported", a quick filter on the
+// projection's `reported` field; the chip and the field read as labels.
+describe('the Not reported filter reads as labels on every security page', () => {
+  const SECURITY = ['encryptionFilterFields', 'firewallFilterFields', 'passwordPolicyFilterFields', 'antivirusFilterFields'];
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined); });
+  afterEach(() => warn.mockRestore());
+  const missingKeyWarnings = () => warn.mock.calls.filter(([msg]: unknown[]) => String(msg).startsWith('[i18n] missing key'));
+
+  it.each(SECURITY)('%s ends with the reported field, by its label', (name) => {
+    const field = build(FACTORIES[name]!).fields.at(-1)!;
+    expect(field).toMatchObject({ key: NOT_REPORTED_CONDITION.field, type: 'boolean', label: 'Security report received' });
+  });
+
+  it('the Not reported chip reads as the field\'s label and a yes/no value', () => {
+    const field = build(FACTORIES.firewallFilterFields!).fields.find((f) => f.key === NOT_REPORTED_CONDITION.field)!;
+    render(
+      <PageFilterFieldsContext.Provider value={[field]}>
+        <Chip condition={NOT_REPORTED_CONDITION} onChange={vi.fn()} onRemove={vi.fn()} />
+      </PageFilterFieldsContext.Provider>,
+    );
+    expect(screen.getByTestId(`filter-chip-${field.key}`)).toHaveTextContent('Security report received is No');
+    expect(summarizeCondition(field, { ...NOT_REPORTED_CONDITION, value: true })).toBe('Security report received is Yes');
+    expect(missingKeyWarnings()).toEqual([]);
+  });
+
+  it('the quick filter\'s label and the field\'s label are translated in every locale', () => {
+    const locales = join(__dirname, '..', '..', 'locales');
+    const all = readdirSync(locales).filter((name) => statSync(join(locales, name)).isDirectory());
+    expect(all).toHaveLength(8);
+    for (const locale of all) {
+      const security = JSON.parse(readFileSync(join(locales, locale, 'security.json'), 'utf8')) as {
+        securityDeviceList?: { notReported?: string; securityReport?: string };
+      };
+      expect(security.securityDeviceList?.notReported?.trim(), `${locale} notReported`).toBeTruthy();
+      expect(security.securityDeviceList?.securityReport?.trim(), `${locale} securityReport`).toBeTruthy();
+    }
+    expect(i18n.t('security:securityDeviceList.notReported', { lng: 'en' })).toBe('Not reported');
   });
 });

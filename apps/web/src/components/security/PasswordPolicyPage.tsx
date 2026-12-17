@@ -3,7 +3,7 @@ import "@/lib/i18n";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import type { FilterFieldDefinition } from "@breeze/shared";
-import { KeyRound } from "lucide-react";
+import { CircleDashed, KeyRound } from "lucide-react";
 import { formatNumber } from "@/lib/utils";
 import type { DeviceRow } from "../../lib/deviceList/types";
 import type { DeviceAction } from "../devices/list/deviceActions";
@@ -20,10 +20,12 @@ import {
   osQuickFilters,
   quickFilter,
   securityFilterField,
+  securityReportFilterField,
   securityStatusOf,
   useSecuritySummary,
   useListAccessDenied,
 } from "./securityDeviceList";
+import { NOT_REPORTED_CONDITION, percentOf, reportingDevices, useSecurityTiles, type TileConditions } from "./securityTiles";
 
 type T = TFunction<"security">;
 
@@ -31,24 +33,28 @@ type CommonFailure = {
   rule: string;
   count: number;
 };
-type Summary = {
-  total: number;
-  compliant: number;
-  nonCompliant: number;
-  compliancePercent: number;
-  commonFailures: CommonFailure[];
-};
-
 /** Preference key of the list. */
 export const PASSWORD_POLICY_LIST_ID = "security.password-policy";
 const LIST_TEST_ID = "password-policy-list";
-const SUMMARY_PATH = "/security/password-policy?limit=1";
+/** The endpoint's summary, read for the common failures panel only. */
+const FAILURES_PATH = "/security/password-policy?limit=1";
 
-function parseSummary(body: unknown): Summary | null {
-  const summary = (body as { summary?: Summary } | null)?.summary;
-  if (!summary || typeof summary.total !== "number") return null;
-  return { ...summary, commonFailures: Array.isArray(summary.commonFailures) ? summary.commonFailures : [] };
+function parseFailures(body: unknown): CommonFailure[] | null {
+  const summary = (body as { summary?: { commonFailures?: unknown } } | null)?.summary;
+  if (!summary) return null;
+  return Array.isArray(summary.commonFailures) ? (summary.commonFailures as CommonFailure[]) : [];
 }
+
+/**
+ * The tiles (#13852), one counts request: the list's total and the conditions
+ * of the Compliant, Non-compliant and Not reported quick filters.
+ */
+export const PASSWORD_POLICY_TILES = {
+  total: null,
+  compliant: { field: "securityStatus.passwordPolicyCompliant", operator: "equals", value: true },
+  nonCompliant: { field: "securityStatus.passwordPolicyCompliant", operator: "equals", value: false },
+  notReported: NOT_REPORTED_CONDITION,
+} satisfies TileConditions<string>;
 
 export const PASSWORD_POLICY_DEFAULT_COLUMNS: readonly string[] = [
   "hostname",
@@ -65,6 +71,7 @@ export function passwordPolicyFilterFields(t: T): FilterFieldDefinition[] {
     securityFilterField("passwordPolicyCompliant", t("security:securityPasswordPolicyPage.compliance"), "boolean"),
     securityFilterField("localAccounts", t("security:securityPasswordPolicyPage.localAccts"), "count"),
     securityFilterField("adminAccounts", t("security:securityPasswordPolicyPage.adminAccts"), "count"),
+    securityReportFilterField(t),
   ];
 }
 
@@ -79,11 +86,12 @@ export function passwordPolicyColumns(t: T): ListColumn<DeviceRow>[] {
     exportProjection: { projection: 'securityStatus', field: id },
     exportValue: (row) => securityStatusOf(row)?.[id] ?? null,
     cell: (row) => {
-      const status = securityStatusOf(row);
-      if (!status) return <Blank />;
+      const value = securityStatusOf(row)?.[id];
+      // A device with no security report has no count, never 0 (#13852).
+      if (typeof value !== "number") return <Blank testId={`${testPrefix}-${row.id}`} />;
       return (
         <span className="tabular-nums text-muted-foreground" data-testid={`${testPrefix}-${row.id}`}>
-          {formatNumber(status[id])}
+          {formatNumber(value)}
         </span>
       );
     },
@@ -97,14 +105,15 @@ export function passwordPolicyColumns(t: T): ListColumn<DeviceRow>[] {
       testId: "device-col-passwordPolicyCompliant",
       exportProjection: { projection: 'securityStatus', field: 'passwordPolicyCompliant' },
       exportValue: (row) => {
-        const status = securityStatusOf(row);
-        return status ? String(status.passwordPolicyCompliant) : null;
+        const compliant = securityStatusOf(row)?.passwordPolicyCompliant;
+        return typeof compliant === "boolean" ? String(compliant) : null;
       },
       cell: (row) => {
-        const status = securityStatusOf(row);
+        const compliant = securityStatusOf(row)?.passwordPolicyCompliant;
         const testId = `password-compliant-${row.id}`;
-        if (!status) return <Blank testId={testId} />;
-        return status.passwordPolicyCompliant ? (
+        // A device with no security report is blank, never "Non-compliant" (#13852).
+        if (typeof compliant !== "boolean") return <Blank testId={testId} />;
+        return compliant ? (
           <Pill tone="green" testId={testId}>{t("security:securityPasswordPolicyPage.compliant")}</Pill>
         ) : (
           <Pill tone="red" testId={testId}>{t("security:securityPasswordPolicyPage.nonCompliant")}</Pill>
@@ -118,11 +127,15 @@ export function passwordPolicyColumns(t: T): ListColumn<DeviceRow>[] {
 
 export default function PasswordPolicyPage() {
   const { t } = useTranslation("security");
-  const { summary, errorKind, error, loading, reload } = useSecuritySummary(
-    SUMMARY_PATH,
-    parseSummary,
-    "PasswordPolicyPage",
-  );
+  const { summary, errorKind, error, loading, reload: reloadTiles } = useSecurityTiles(PASSWORD_POLICY_TILES, "PasswordPolicyPage");
+  // The panel is tolerated apart from the tiles: without it there is no panel.
+  const failures = useSecuritySummary(FAILURES_PATH, parseFailures, "PasswordPolicyPage.failures");
+  const reloadFailures = failures.reload;
+  const reload = useCallback(() => {
+    reloadTiles();
+    reloadFailures();
+  }, [reloadTiles, reloadFailures]);
+  const commonFailures = failures.summary ?? [];
   const [listDenied, setListDenied] = useListAccessDenied();
   const [listKey, setListKey] = useState(0);
   const [details, setDetails] = useState<DeviceRow | null>(null);
@@ -204,14 +217,16 @@ export default function PasswordPolicyPage() {
     );
   }
 
-  // Until the summary loads, and after it fails, a tile shows an em dash,
+  // Until the tiles load, and after they fail, a tile shows an em dash,
   // never a fabricated 0 (#2485).
   const stat = (value: number | undefined) => (summary && value !== undefined ? formatNumber(value) : "—");
+  // Compliance of the devices that sent a report: "Not reported" stands beside it.
+  const compliancePercent = summary ? percentOf(summary.compliant, reportingDevices(summary)) : 0;
   return (
     <div className="space-y-6" data-testid="password-policy-page">
       {header(true)}
 
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
         <SecurityStatCard
           icon={KeyRound}
           label={t("securityPasswordPolicyPage.totalDevices")}
@@ -233,19 +248,25 @@ export default function PasswordPolicyPage() {
           variant={summary ? "danger" : "default"}
         />
         <SecurityStatCard
+          icon={CircleDashed}
+          label={t("security:securityDeviceList.notReported")}
+          testId="password-stat-not-reported"
+          value={stat(summary?.notReported)}
+        />
+        <SecurityStatCard
           icon={KeyRound}
           label={t("securityPasswordPolicyPage.compliance")}
           testId="password-stat-compliance"
-          value={summary ? `${summary.compliancePercent}%` : "—"}
-          variant={summary ? (summary.compliancePercent >= 90 ? "success" : "warning") : "default"}
+          value={summary ? `${compliancePercent}%` : "—"}
+          variant={summary ? (compliancePercent >= 90 ? "success" : "warning") : "default"}
         />
       </div>
 
-      {summary && summary.commonFailures.length > 0 && (
+      {commonFailures.length > 0 && (
         <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="password-common-failures">
           <p className="text-sm font-semibold mb-3">{t("securityPasswordPolicyPage.commonFailures")}</p>
           <div className="space-y-2">
-            {summary.commonFailures.map((f) => (
+            {commonFailures.map((f) => (
               <div key={f.rule} className="flex items-center justify-between text-sm">
                 <span>{f.rule}</span>
                 <span className="font-medium text-red-600">{f.count} devices</span>

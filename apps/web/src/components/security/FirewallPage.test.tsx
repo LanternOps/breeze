@@ -18,12 +18,13 @@ vi.mock('@/lib/listPreferences', () => ({
 }));
 
 import FirewallPage from './FirewallPage';
-import { securityStatusFixture } from './securityTestFixtures';
+import { COUNTS_URL, countsAnswer, countsCalls, notReportedFixture, securityStatusFixture } from './securityTestFixtures';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const LIST = 'firewall-list';
 const ORG_A = 'org-a';
-const SUMMARY = { total: 9, enabled: 6, disabled: 2, unknown: 1, coveragePercent: 67 };
+// 9 devices: 6 enabled, 2 disabled, 1 with no reading, 0 not reported → 75% of the 8 that report.
+const TILES = { total: 9, enabled: 6, disabled: 2, notReported: 1 };
 
 const device = (n: number, p: Partial<DeviceListSecurityStatusProjection>, over: Partial<DeviceSummary> = {}) =>
   summary(n, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: securityStatusFixture(p) }, ...over });
@@ -41,8 +42,7 @@ function serve(opts: { rows?: DeviceSummary[]; list?: Response; other?: Answer }
   return serveDeviceList(fetchMock, () => opts.list ?? { rows, total: rows.length }, (url, body) => {
     const own = opts.other?.(url, body);
     if (own) return own;
-    if (url.startsWith('/security/firewall')) return json({ data: [], summary: SUMMARY });
-    return json({ data: [] });
+    return countsAnswer(TILES)(url, body) ?? json({ data: [] });
   });
 }
 
@@ -91,6 +91,7 @@ describe('FirewallPage on the shared device list', () => {
     ['Windows', { field: 'osType', operator: 'equals', value: 'windows' }],
     ['macOS', { field: 'osType', operator: 'equals', value: 'macos' }],
     ['Linux', { field: 'osType', operator: 'equals', value: 'linux' }],
+    ['Not reported', { field: 'securityStatus.reported', operator: 'equals', value: false }],
   ])('the %s quick filter asks the server for the matching devices', async (label, condition) => {
     const server = serve();
     render(<FirewallPage />);
@@ -99,23 +100,46 @@ describe('FirewallPage on the shared device list', () => {
     await waitFor(() => expect(lastQuery(server).filter).toEqual({ operator: 'AND', conditions: [condition] }));
   });
 
-  it('keeps the summary tiles and the coverage bar from the firewall endpoint', async () => {
+  it('reads the tiles as counts over the list\'s own query, each the condition of its quick filter (#13852)', async () => {
     const server = serve();
     const { container } = render(<FirewallPage />);
+    await table();
     await waitFor(() => expect(screen.getByTestId('firewall-stat-total')).toHaveTextContent('9'));
     expect(screen.getByTestId('firewall-stat-enabled')).toHaveTextContent('6');
     expect(screen.getByTestId('firewall-stat-disabled')).toHaveTextContent('2');
-    expect(screen.getByTestId('firewall-stat-coverage')).toHaveTextContent('67%');
+    expect(screen.getByTestId('firewall-stat-not-reported')).toHaveTextContent('1');
+    // Coverage is over the devices that report: 6 of 8.
+    expect(screen.getByTestId('firewall-stat-coverage')).toHaveTextContent('75%');
     expect(container.querySelector('.bg-sky-500')).not.toBeNull();
-    expect(server.calls.filter((c) => c.url.startsWith('/security/firewall')).map((c) => c.url)).toEqual(['/security/firewall?limit=1']);
+    expect(server.calls.filter((c) => c.url.startsWith('/security/'))).toEqual([]);
+    const [request, ...more] = countsCalls(server);
+    expect(more).toEqual([]);
+    expect(request!.query).toMatchObject({ scope: {}, class: 'agent', include: [{ name: 'securityStatus', args: {} }] });
+    expect(request!.counts.map((c) => c.key)).toEqual(['total', 'enabled', 'disabled', 'notReported']);
+    expect(request!.counts[0]!.filter).toBeUndefined();
+    for (const [key, label] of [['enabled', 'Enabled'], ['disabled', 'Disabled'], ['notReported', 'Not reported']]) {
+      fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: label }));
+      const chip = request!.counts.find((c) => c.key === key)!.filter;
+      await waitFor(() => expect(lastQuery(server).filter).toEqual(chip));
+      fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: label }));
+      await waitFor(() => expect(lastQuery(server).filter).toBeUndefined());
+    }
   });
 
-  it('a failed summary shows dashes and no coverage bar; the list stays up', async () => {
-    serve({ other: (url) => (url.startsWith('/security/firewall') ? json({ error: 'x' }, 500) : undefined) });
+  it('a device with no security report is blank, not Disabled (#13852)', async () => {
+    serve({ rows: [summary(7, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: notReportedFixture() } })] });
+    render(<FirewallPage />);
+    const t = await table();
+    expect(within(t).getByTestId(`firewall-enabled-${uuid(7)}`)).toHaveTextContent(/^-$/);
+  });
+
+  it('failed tiles show dashes and no coverage bar; the list stays up', async () => {
+    serve({ other: (url) => (url === COUNTS_URL ? json({ error: 'x' }, 500) : undefined) });
     const { container } = render(<FirewallPage />);
     await table();
     await waitFor(() => expect(screen.getByTestId('firewall-summary-error')).toBeInTheDocument());
     expect(screen.getByTestId('firewall-stat-coverage')).toHaveTextContent('—');
+    expect(screen.getByTestId('firewall-stat-not-reported')).toHaveTextContent('—');
     expect(container.querySelector('.bg-sky-500')).toBeNull();
   });
 
@@ -128,7 +152,7 @@ describe('FirewallPage on the shared device list', () => {
   it('a denial is for one organization: switching to another reads the list again', async () => {
     const server = serveDeviceList(fetchMock, (q) => (q.scope.orgIds?.[0] === 'org-b'
       ? { rows: ROWS(), total: 3 }
-      : json({ error: 'Forbidden' }, 403)), (url) => (url.startsWith('/security/firewall') ? json({ data: [], summary: SUMMARY }) : json({ data: [] })));
+      : json({ error: 'Forbidden' }, 403)), (url, body) => countsAnswer(TILES)(url, body) ?? json({ data: [] }));
     useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
     render(<FirewallPage />);
     expect(await screen.findByTestId('security-firewall-denied')).toBeInTheDocument();
@@ -140,17 +164,18 @@ describe('FirewallPage on the shared device list', () => {
 
   it('switching organization clears the last organization\'s tiles until the new ones load', async () => {
     let answer: (r: Response) => void = () => {};
-    serveDeviceList(fetchMock, () => ({ rows: ROWS(), total: 3 }), (url) => {
-      if (!url.startsWith('/security/firewall')) return json({ data: [] });
+    const server = serveDeviceList(fetchMock, () => ({ rows: ROWS(), total: 3 }), (url, body) => {
+      if (url !== COUNTS_URL) return json({ data: [] });
       if (useOrgStore.getState().currentOrgId === 'org-b') return new Promise<Response>((resolve) => { answer = resolve; });
-      return json({ data: [], summary: SUMMARY });
+      return countsAnswer(TILES)(url, body);
     });
     useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
     render(<FirewallPage />);
     await waitFor(() => expect(screen.getByTestId('firewall-stat-total')).toHaveTextContent('9'));
     act(() => useOrgStore.setState({ currentOrgId: 'org-b' } as never));
     await waitFor(() => expect(screen.getByTestId('firewall-stat-total')).toHaveTextContent('—'));
-    await act(async () => answer(json({ data: [], summary: { ...SUMMARY, total: 4 } })));
+    expect(countsCalls(server).at(-1)!.query.scope).toEqual({ orgIds: ['org-b'] });
+    await act(async () => answer(countsAnswer({ ...TILES, total: 4 })(COUNTS_URL, countsCalls(server).at(-1))!));
     await waitFor(() => expect(screen.getByTestId('firewall-stat-total')).toHaveTextContent('4'));
   });
 });
