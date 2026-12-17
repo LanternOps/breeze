@@ -1567,9 +1567,6 @@ describe('preview port: wake refusals and outcomes (the new list sends one row f
 });
 
 // ---------------------------------------------------------------------------
-// Page chrome: add menu, empty state, heading, view toggle
-// ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
 // Bulk Lock (#14375): offered only where the agent can lock the session
 // ---------------------------------------------------------------------------
 describe('preview port: bulk Lock skips devices whose agent cannot lock (#14375)', () => {
@@ -1624,6 +1621,9 @@ describe('preview port: bulk Lock skips devices whose agent cannot lock (#14375)
   });
 });
 
+// ---------------------------------------------------------------------------
+// Page chrome: add menu, empty state, heading, view toggle
+// ---------------------------------------------------------------------------
 describe('preview port: header "Add" split menu (#5213)', () => {
   beforeEach(() => { window.location.hash = ''; });
 

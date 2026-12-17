@@ -277,12 +277,12 @@ Platform behavior:
 
 ### `lock`
 
-No payload parameters. The agent's service runs outside the user's session, so each signed-in session's Breeze user helper runs the lock as that session's user (agent 0.134.0 and later):
-- **Windows**: `%SystemRoot%\System32\rundll32.exe user32.dll,LockWorkStation`
-- **Linux**: `loginctl lock-session` (falls back to `dm-tool lock`)
+No payload parameters. The agent locks every signed-in session (agent 0.134.0 and later):
+- **Windows**: the agent's service runs outside the user's session, so the Breeze user helper in each signed-in session runs `%SystemRoot%\System32\rundll32.exe user32.dll,LockWorkStation` as that session's user.
+- **Linux**: the agent asks logind to lock each graphical session by its session ID (`loginctl lock-session <id>`). The desktop's screen locker does the locking.
 - **macOS**: not supported. The command fails with a "not supported on macOS" error.
 
-The command succeeds when a lock was requested in at least one signed-in session; the result lists `lockedSessions`, and `failedSessions` with the reason for any session that could not be locked. It fails when nobody is signed in or no user helper is connected.
+The command succeeds when a lock was requested in at least one signed-in session; the result lists `lockRequestedSessions`, and `failedSessions` with the reason for any session where the request failed. A request is not a confirmed lock: Windows and logind report that the request was accepted, not that the screen is locked. The command fails when nobody is signed in, or on Windows when no user helper is connected.
 
 The API refuses `lock` for macOS devices (`LOCK_NOT_SUPPORTED`) and for agents older than 0.134.0 (`AGENT_UPGRADE_REQUIRED`). A bulk request lists those devices under `skipped` with the reason. Like `reboot`, a `lock` for an offline device is queued and expires after the power-state delivery window (24 hours by default).
 
