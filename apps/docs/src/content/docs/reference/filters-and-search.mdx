@@ -408,7 +408,7 @@ Custom fields default to `string` type operators. The actual field type is resol
 | `greaterThanOrEquals` | number, date | scalar | Greater than or equal |
 | `lessThan` | number, date | scalar | Less than |
 | `lessThanOrEquals` | number, date | scalar | Less than or equal |
-| `contains` | string, array | string | Case-insensitive substring match (SQL `ILIKE`) |
+| `contains` | string, array | string | Case-insensitive substring match; `%` and `_` match literally. On `tags`: at least one tag contains the text, and a device with no tags does not match. On `workloadRuntimes`: the list includes that exact value |
 | `notContains` | string | string | Negated case-insensitive substring match |
 | `startsWith` | string | string | Case-insensitive prefix match |
 | `endsWith` | string | string | Case-insensitive suffix match |
