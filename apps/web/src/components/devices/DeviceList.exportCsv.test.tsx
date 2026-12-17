@@ -169,6 +169,8 @@ describe('DeviceList — Export CSV (#9726)', () => {
     });
     writeColumnVisibility(['hostname', 'attention']);
     render(<DeviceList devices={fleet} pageSize={10} />);
+    // Let the page's debounced batch finish before measuring the separate CSV request.
+    await screen.findAllByTestId(/^device-.*-attention-alerts$/);
     fetchMock.mockClear();
 
     fireEvent.click(screen.getByTestId('device-list-export-csv'));
