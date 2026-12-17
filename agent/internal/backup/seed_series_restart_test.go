@@ -2,13 +2,26 @@ package backup
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
+
+// Windows byte-range locks prevent even the owning process from reading
+// these files. The lock dies with the process and carries no recovery data.
+type crashStageFS struct{ fs.FS }
+
+func (s crashStageFS) Open(name string) (fs.File, error) {
+	if strings.HasSuffix(name, ".lock") {
+		return fstest.MapFS{name: &fstest.MapFile{Mode: 0600}}.Open(name)
+	}
+	return s.FS.Open(name)
+}
 
 // Copy before the transport returns. Unwinding flushes the journal, removes
 // the flight marker and cleans up spool files that a killed writer leaves.
@@ -58,7 +71,7 @@ func (s *seriesServer) crashImage(t *testing.T, flight bool) func() error {
 		if captured {
 			return nil
 		}
-		if err := os.CopyFS(image, os.DirFS(s.stage)); err != nil {
+		if err := os.CopyFS(image, crashStageFS{os.DirFS(s.stage)}); err != nil {
 			return fmt.Errorf("copy stage: %w", err)
 		}
 		captured = true

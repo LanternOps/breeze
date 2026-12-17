@@ -57,8 +57,8 @@ func TestSeedStateSwap(t *testing.T) {
 			swapped := false
 			m := seedStateManager(t, stage, func() {
 				if err := os.Rename(path, moved); err != nil {
-					if runtime.GOOS == "windows" {
-						t.Skip(err)
+					if runtime.GOOS == "windows" && errors.Is(err, os.ErrPermission) {
+						t.Skipf("Windows protects the open seed directory by refusing the swap: %v", err)
 					}
 					t.Fatal(err)
 				}
@@ -161,8 +161,8 @@ func TestSeedStatePinnedCacheRead(t *testing.T) {
 	second := seedStateManager(t, stage, func() { t.Fatal("missed the valid cache in the pinned directory") })
 	second.config.Provider = swappingIdentity{second.config.Provider.(swappingProbe), func() {
 		if err := os.Rename(probe, probe+".moved"); err != nil {
-			if runtime.GOOS == "windows" {
-				t.Skip(err)
+			if runtime.GOOS == "windows" && errors.Is(err, os.ErrPermission) {
+				t.Skipf("Windows protects the pinned cache by refusing to rename the open seed directory: %v", err)
 			}
 			t.Fatal(err)
 		}

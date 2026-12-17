@@ -55,6 +55,18 @@ describe('BareMetalRecoveryPanel', () => {
     expect(screen.queryByTestId('maturity-badge-backup_bare_metal')).toBeNull();
   });
 
+  it('marks incomplete snapshots and prevents bare-metal selection', async () => {
+    fetchMock.mockImplementation(async (input) => makeJsonResponse({
+      data: String(input).startsWith('/backup/snapshots?')
+        ? [{ id: 'seed', label: 'Earlier', coverageKind: 'seed_checkpoint' }] : [],
+    }));
+    render(<BareMetalRecoveryPanel />);
+    await flush();
+    const partial = screen.getByRole('option', { name: /Earlier/ });
+    expect(partial).toBeDisabled();
+    expect(partial).toHaveTextContent('Incomplete backup');
+  });
+
   it('creates a recovery and shows the formatted code', async () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);

@@ -244,6 +244,7 @@ import { runCachedInviteSealing } from './services/cachedInviteSealing';
 import { safeErrorMessage } from './services/aiModels/safeDbError';
 import { baselineCredentialHistory } from './services/backupStorageCredentialHistory';
 import { runStartupTaskWithRetry } from './services/startupTaskRetry';
+import { runBootSeed } from './db/bootSeedLock';
 import { seedDefaultAuditBaselines } from './services/auditBaselineService';
 import { changesRoutes } from './routes/changes';
 import { dnsSecurityRoutes } from './routes/dnsSecurity';
@@ -347,6 +348,7 @@ import { warmBreezeToolSurface } from './services/aiAgentSdkTools';
 import { buildWebhookFanoutDeps } from './services/webhookFanoutDeps';
 import { closeRedis, getRedis, isRedisAvailable } from './services/redis';
 import { getClusterCacheBus } from './services/clusterCacheBus';
+import { isRedisConfigured } from './services/sharedStateBackend';
 import { shutdownEventDispatcher } from './services/eventDispatcher';
 import { shutdownChatRunBridge } from './services/workspace/chatRunBridge';
 import { initializeEventDispatchWorker, shutdownEventDispatchWorker } from './jobs/eventDispatchWorker';
@@ -2007,8 +2009,10 @@ async function bootstrap(): Promise<void> {
     }
   }
 
+  // #13656 W4f: no unique key protects the next three seeds, so each runs under
+  // a lock on its own transaction when several processes boot together.
   try {
-    await runWithSystemDbAccess(async () => {
+    await runBootSeed('system-script-library', async () => {
       const ensured = await ensureSystemLibraryScripts();
       if (ensured.created > 0 || ensured.updated > 0) {
         console.log(
@@ -2022,7 +2026,7 @@ async function bootstrap(): Promise<void> {
 
 
   try {
-    await runWithSystemDbAccess(async () => {
+    await runBootSeed('audit-baseline-templates', async () => {
       const seeded = await seedDefaultAuditBaselines();
       if (seeded.created > 0) {
         console.log(`[startup] Seeded ${seeded.created} audit baseline template(s)`);
@@ -2033,12 +2037,11 @@ async function bootstrap(): Promise<void> {
   }
 
   try {
-    await runWithSystemDbAccess(async () => {
-      const result = await backfillC2cConnectionSecrets();
-      if (result.updated > 0) {
-        console.log(`[startup] Encrypted C2C secrets for ${result.updated} connection(s)`);
-      }
-    });
+    // Takes the seed lock itself, once per batch.
+    const result = await backfillC2cConnectionSecrets();
+    if (result.updated > 0) {
+      console.log(`[startup] Encrypted C2C secrets for ${result.updated} connection(s)`);
+    }
   } catch (err) {
     console.error('[startup] Failed to backfill C2C connection secrets:', err);
   }
@@ -2166,6 +2169,8 @@ async function bootstrap(): Promise<void> {
   // write on another instance reaches this one's hot-path caches. Bounded at
   // 1 s and never throws; without Redis the caches stay TTL-only.
   const clusterCacheOutcome = startupChecks.redisOk ? await getClusterCacheBus().start() : 'unavailable';
+  // A configured Redis absent at init: not awaited (it would only wait out the timeout); the bus retries until it subscribes (#8638).
+  if (!startupChecks.redisOk && isRedisConfigured()) void getClusterCacheBus().start();
   if (clusterCacheOutcome === 'subscribed') console.log('[clusterCache] subscriber subscribed');
   else console.warn(`[clusterCache] subscriber ${clusterCacheOutcome}: hot-path caches on this instance are TTL-only until it subscribes`);
 
@@ -2412,8 +2417,8 @@ async function bootstrap(): Promise<void> {
       .then((r) => {
         console.log(
           `[startup] Legacy alerting retirement: ${r.partners} partner(s) swept, ${r.converted} converted, ` +
-          `${r.retired} retired, ${r.failed} failed; unretired rules=${r.remaining.configPolicyAlertRules} ` +
-          `watches=${r.remaining.configPolicyMonitoringWatches}`,
+          `${r.retired} retired, ${r.failed} failed; ${r.skipped > 0 ? `${r.skipped} not processed; ` : ''}` +
+          `unretired rules=${r.remaining.configPolicyAlertRules} watches=${r.remaining.configPolicyMonitoringWatches}`,
         );
       })
       .catch((err) => {

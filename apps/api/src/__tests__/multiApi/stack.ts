@@ -130,6 +130,15 @@ export class Admin {
   private constructor(private readonly token: string) {}
 
   static async login(base: string): Promise<Admin> {
+    // Every file signs in, and together they pass the per-account login limit.
+    // No suite here tests that limit.
+    const redis = openRedis();
+    try {
+      const attempts = await redis.keys('login:*');
+      if (attempts.length > 0) await redis.del(attempts);
+    } finally {
+      redis.disconnect();
+    }
     const body = JSON.stringify({
       email: setting('BREEZE_BOOTSTRAP_ADMIN_EMAIL'), password: setting('BREEZE_BOOTSTRAP_ADMIN_PASSWORD'),
     });
