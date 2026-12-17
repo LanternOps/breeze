@@ -453,6 +453,7 @@ const EXEMPT: Record<string, string> = {
   'services/callerVerification/gate.ts': 'request path: single id+orgId device check inside a per-request gate flow',
   'services/callerVerification/service.ts': 'request path: device/contact reads scoped via actor and reachable contacts on request paths',
   'services/circuits.ts': 'request path: site-gated circuit writes and reads; devices and discovered assets are read by id only to label a termination, nothing is selected to act on',
+  'services/auditApplyResultLock.ts': 'agent self-service: key-locks the ONE device an accepted command result already names; selects no targets',
   'services/commandResultHandlers.ts': 'agent self-service: result handlers keyed to the device resolved by the agent transport',
   'services/customFields/import/resolveDevice.ts': 'request path: system-scope read bounded by the caller\'s request-time accessibleOrgIds/site reach',
   'services/customFields/queries.ts': 'request path: per-device reads and writes with the device supplied by the request route',

@@ -41,6 +41,8 @@ import {
   recordSoftwareRemediationDecision
 } from '../metrics';
 import { queueCommandForExecution } from '../../services/commandQueue';
+import { followUpAfterCommit } from '../../services/commandResultFollowUp';
+import type { CommandResultAfterCommit } from '../../services/commandResultHandlers';
 import { releaseFilesystemScanGenerationForCommand } from '../../services/filesystemScanGenerationRelease';
 import { parseCisCollectorOutput } from '../../services/cisHardening';
 import { VENDOR_STAGES, vendorStage } from '../../services/vendorCanary';
@@ -1794,11 +1796,16 @@ async function releaseFailedFilesystemScanGeneration(
   await releaseFilesystemScanGenerationForCommand(command, status);
 }
 
+/**
+ * Returns the delivery of the next scan of the chain, when it queued one: the
+ * transport runs it after the transaction that recorded this result commits.
+ */
 export async function handleFilesystemAnalysisCommandResult(
   command: typeof deviceCommands.$inferSelect,
   resultData: z.infer<typeof commandResultSchema>,
-  orgId: string
-): Promise<void> {
+  orgId: string,
+  agentId: string
+): Promise<CommandResultAfterCommit | void> {
   if (resultData.status !== 'completed') {
     // #8509 (scan_in_progress refusal) and #8945 (any failed/timeout result):
     // a scan that produced no result must not stay registered as the volume's
@@ -2013,11 +2020,14 @@ export async function handleFilesystemAnalysisCommandResult(
     {
       userId: command.createdBy ?? undefined,
       preferHeartbeat: false,
+      deferDelivery: true,
     }
   );
   if (queued.command) {
     await setFilesystemScanGeneration(command.deviceId, orgId, scanPath, queued.command.id);
-    return;
+    return followUpAfterCommit({
+      label: 'commandResult.filesystemContinuation.deliver', agentId, deliver: queued.deliver,
+    });
   }
 
   // The queue refused (or could not reach) the device. Never hand-write the

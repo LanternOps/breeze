@@ -3,10 +3,12 @@ import { db, getCurrentDbAccessContext, withSystemDbAccessContext, withSystemDbA
 import { devices } from '../db/schema';
 import { dispatchCommandToAgent, dispatchDisposition, type DispatchDisposition } from './agentCommandRelay';
 import { refreshPayloadForDelivery } from './commandDelivery';
+import { earlierFollowUps, hasExpiredFollowUp } from './commandResultFollowUp';
 import { POWER_STATE_BARRIER_TYPES } from './commandClaimEligibility';
 import {
   claimPendingCommandForDelivery,
   countInFlightCommandsForDevice,
+  hasOlderPendingCommandOfType,
   releaseClaimedCommandDelivery,
 } from './commandDispatch';
 import { deliverByFor, resolveOfflinePolicy, type OfflinePolicy } from './commandOfflinePolicy';
@@ -217,6 +219,10 @@ async function deliverCommittedDeviceCommand(
     // Persistence already committed. Returning failure would orphan the
     // caller's run even though heartbeat delivery or the reaper can still
     // finish this command. Retain its identity for result reconciliation.
+    console.error('[dispatchDeviceCommand] delivery after commit failed; the command waits for the heartbeat or the reaper', {
+      commandId: prepared.command.id, type: input.type, deviceId: input.deviceId,
+      error: error instanceof Error ? error.message : String(error),
+    });
     captureException(error instanceof Error ? error : new Error(String(error)));
     return { ok: true, command: prepared.command, delivery: 'queued_live', deliverBy: prepared.deliverBy };
   }
@@ -385,8 +391,24 @@ async function deliverPreparedDeviceCommand(
   // barrier's actual condition instead: push only when nothing is in flight on
   // this device, which is exactly what the heartbeat claim checks.
   if (POWER_STATE_BARRIER_TYPES.has(input.type)) {
+    // #14401: a follow-up this process still owes the agent is counted once it is claimed, so let it go first.
+    // Every send waits for it as well (`dispatchCommandToAgent`), but that is after this count and the claim.
+    const followUps = earlierFollowUps(device.agentId);
+    if (followUps) await followUps;
     const inFlight = await countInFlightCommandsForDevice(input.deviceId);
     if (inFlight > 0) {
+      return { ok: true, command, delivery: 'queued_live', deliverBy };
+    }
+  }
+
+  // #14401: the agent keeps the last restart schedule it receives, and an older one that was not written (its push
+  // failed, or ran out of its turn) goes out with the heartbeat. Pushed now, this one would arrive before it and be
+  // replaced by it, so it waits there too: the heartbeat claims in the order of creation. The expired push is asked
+  // about first, because it releases its row before it ends.
+  if (input.type === 'schedule_reboot') {
+    const followUps = earlierFollowUps(device.agentId);
+    if (followUps) await followUps;
+    if (hasExpiredFollowUp(device.agentId) || (await hasOlderPendingCommandOfType(command.id))) {
       return { ok: true, command, delivery: 'queued_live', deliverBy };
     }
   }
