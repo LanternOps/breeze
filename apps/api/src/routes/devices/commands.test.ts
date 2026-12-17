@@ -726,6 +726,93 @@ describe('device commands routes', () => {
       });
     });
 
+    describe('#13203 bitLockerChoice', () => {
+      const DID = '11111111-1111-4111-8111-111111111111';
+      const send = (body: Record<string, unknown>) => app.request('/devices/bulk/commands', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ deviceIds: [DID], ...body }),
+      });
+      const device = () => vi.mocked(getDeviceWithOrgCheck).mockResolvedValue({
+        id: DID, orgId: 'org-123', hostname: 'host-a', status: 'online',
+      } as never);
+      const queueAudits = () => vi.mocked(writeRouteAudit).mock.calls
+        .map(([, e]) => e as { action: string; details: Record<string, unknown> })
+        .filter((e) => e.action === 'device.command.queue');
+
+      it.each(['reboot', 'reboot_safe_mode'])('passes none on %s to the dispatch seam, audits it and echoes it', async (type) => {
+        device();
+        const res = await send({ type, bitLockerChoice: 'none' });
+        expect(res.status).toBe(201);
+        expect(dispatchDeviceCommandMock).toHaveBeenCalledWith(expect.objectContaining({ type, bitLockerChoice: 'none' }));
+        expect((await res.json()).bitLockerChoice).toBe('none');
+        const audits = queueAudits();
+        expect(audits).toHaveLength(1);
+        expect(audits[0].details.bitLockerChoice).toBe('none');
+      });
+
+      it('passes and echoes policy but does not put it in the audit details', async () => {
+        device();
+        const res = await send({ type: 'reboot', bitLockerChoice: 'policy' });
+        expect(res.status).toBe(201);
+        expect(dispatchDeviceCommandMock).toHaveBeenCalledWith(expect.objectContaining({ bitLockerChoice: 'policy' }));
+        expect((await res.json()).bitLockerChoice).toBe('policy');
+        expect(queueAudits()[0].details).not.toHaveProperty('bitLockerChoice');
+      });
+
+      it('leaves the body, the audit and the dispatch input unchanged when the choice is absent', async () => {
+        device();
+        const res = await send({ type: 'reboot' });
+        expect(res.status).toBe(201);
+        expect(await res.json()).not.toHaveProperty('bitLockerChoice');
+        expect(queueAudits()[0].details).not.toHaveProperty('bitLockerChoice');
+        expect(dispatchDeviceCommandMock.mock.calls[0][0].bitLockerChoice).toBeUndefined();
+      });
+
+      it.each([
+        ['a script', { type: 'script', bitLockerChoice: 'none' }],
+        ['a shutdown', { type: 'shutdown', bitLockerChoice: 'none' }],
+        ['an unknown value', { type: 'reboot', bitLockerChoice: 'suspend' }],
+        ['a wrong-case value', { type: 'reboot', bitLockerChoice: 'None' }],
+        ['a wrong-case key', { type: 'reboot', bitlockerChoice: 'none' }],
+        ['a short key', { type: 'reboot', bitLocker: 'none' }],
+        ['a payload copy', { type: 'reboot', payload: { bitLockerChoice: 'none' } }],
+      ])('refuses %s with 400 and dispatches nothing', async (_name, reqBody) => {
+        device();
+        const res = await send(reqBody);
+        expect(res.status).toBe(400);
+        expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
+      });
+
+      it('maps bitlocker_choice_not_applicable to a per-device BITLOCKER_CHOICE_NOT_APPLICABLE failure', async () => {
+        device();
+        dispatchDeviceCommandMock.mockResolvedValueOnce({
+          ok: false, code: 'bitlocker_choice_not_applicable', error: 'not a restart',
+        } as never);
+        const res = await send({ type: 'reboot', bitLockerChoice: 'none' });
+        expect(res.status).toBe(201);
+        expect((await res.json()).failed).toEqual([
+          { deviceId: DID, code: 'BITLOCKER_CHOICE_NOT_APPLICABLE', message: 'not a restart' },
+        ]);
+      });
+
+      it('audits none on every per-device entry', async () => {
+        const second = '22222222-2222-4222-8222-222222222222';
+        vi.mocked(getDeviceWithOrgCheck).mockImplementation((async (id: string) => ({
+          id, orgId: 'org-123', hostname: id, status: 'online',
+        })) as never);
+        const res = await app.request('/devices/bulk/commands', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+          body: JSON.stringify({ deviceIds: [DID, second], type: 'reboot', bitLockerChoice: 'none' }),
+        });
+        expect(res.status).toBe(201);
+        const audits = queueAudits();
+        expect(audits).toHaveLength(2);
+        for (const a of audits) expect(a.details.bitLockerChoice).toBe('none');
+      });
+    });
+
     it('bulk refresh_inventory dedups already-pending devices, skips silently (caught by @xxiaoxiong on #831)', async () => {
       // Two devices: A has a pending refresh_inventory already, B does not.
       // Expected: A is silently skipped (not added to `failed`), B gets a
@@ -1508,6 +1595,75 @@ describe('device commands routes', () => {
 
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: 'no delay', code: 'BITLOCKER_SUSPEND_DELAY' });
+    });
+
+    describe('#13203 bitLockerChoice', () => {
+      const DID = 'device-a';
+      const send = (body: Record<string, unknown>) => app.request('/devices/device-a/commands', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(body),
+      });
+      const device = () => vi.mocked(getDeviceWithOrgCheck).mockResolvedValue({
+        id: DID, orgId: 'org-123', hostname: 'host-a', status: 'online',
+      } as never);
+      const queueAudits = () => vi.mocked(writeRouteAudit).mock.calls
+        .map(([, e]) => e as { action: string; details: Record<string, unknown> })
+        .filter((e) => e.action === 'device.command.queue');
+
+      it.each(['reboot', 'reboot_safe_mode'])('passes none on %s to the dispatch seam, audits it and echoes it', async (type) => {
+        device();
+        const res = await send({ type, bitLockerChoice: 'none' });
+        expect(res.status).toBe(201);
+        expect(dispatchDeviceCommandMock).toHaveBeenCalledWith(expect.objectContaining({ type, bitLockerChoice: 'none' }));
+        expect((await res.json()).bitLockerChoice).toBe('none');
+        const audits = queueAudits();
+        expect(audits).toHaveLength(1);
+        expect(audits[0].details.bitLockerChoice).toBe('none');
+      });
+
+      it('passes and echoes policy but does not put it in the audit details', async () => {
+        device();
+        const res = await send({ type: 'reboot', bitLockerChoice: 'policy' });
+        expect(res.status).toBe(201);
+        expect(dispatchDeviceCommandMock).toHaveBeenCalledWith(expect.objectContaining({ bitLockerChoice: 'policy' }));
+        expect((await res.json()).bitLockerChoice).toBe('policy');
+        expect(queueAudits()[0].details).not.toHaveProperty('bitLockerChoice');
+      });
+
+      it('leaves the body, the audit and the dispatch input unchanged when the choice is absent', async () => {
+        device();
+        const res = await send({ type: 'reboot' });
+        expect(res.status).toBe(201);
+        expect(await res.json()).not.toHaveProperty('bitLockerChoice');
+        expect(queueAudits()[0].details).not.toHaveProperty('bitLockerChoice');
+        expect(dispatchDeviceCommandMock.mock.calls[0][0].bitLockerChoice).toBeUndefined();
+      });
+
+      it.each([
+        ['a script', { type: 'script', bitLockerChoice: 'none' }],
+        ['a shutdown', { type: 'shutdown', bitLockerChoice: 'none' }],
+        ['an unknown value', { type: 'reboot', bitLockerChoice: 'suspend' }],
+        ['a wrong-case value', { type: 'reboot', bitLockerChoice: 'None' }],
+        ['a wrong-case key', { type: 'reboot', bitlockerChoice: 'none' }],
+        ['a short key', { type: 'reboot', bitLocker: 'none' }],
+        ['a payload copy', { type: 'reboot', payload: { bitLockerChoice: 'none' } }],
+      ])('refuses %s with 400 and dispatches nothing', async (_name, reqBody) => {
+        device();
+        const res = await send(reqBody);
+        expect(res.status).toBe(400);
+        expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
+      });
+
+      it('maps bitlocker_choice_not_applicable to 400 BITLOCKER_CHOICE_NOT_APPLICABLE', async () => {
+        device();
+        dispatchDeviceCommandMock.mockResolvedValueOnce({
+          ok: false, code: 'bitlocker_choice_not_applicable', error: 'not a restart',
+        } as never);
+        const res = await send({ type: 'reboot', bitLockerChoice: 'none' });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: 'not a restart', code: 'BITLOCKER_CHOICE_NOT_APPLICABLE' });
+      });
     });
 
     const sendSingle = (headers: Record<string, string> = {}) => app.request('/devices/device-a/commands', {

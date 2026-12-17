@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
-import { createGroupSchema, createNetworkAssetSchema, updateGroupSchema, updateNetworkAssetSchema } from './schemas';
+import { bulkCommandSchema, createCommandSchema, createGroupSchema, createNetworkAssetSchema, updateGroupSchema, updateNetworkAssetSchema } from './schemas';
 
 // POST /devices/network create schema (#5213 W02). label is REQUIRED — W01
 // left a known gap where a url-only row renders an empty name in the list
@@ -140,5 +140,39 @@ describe('device group name (createGroupSchema / updateGroupSchema)', () => {
     });
     expect(res.status).toBe(400);
     expect((await res.json() as { error: string }).error).toContain('Group name is required');
+  });
+});
+
+// #13203 — the per-restart BitLocker choice rides on restarts only.
+describe('command schemas: bitLockerChoice', () => {
+  const ids = ['11111111-1111-4111-8111-111111111111'];
+  const single = (extra: Record<string, unknown>) => createCommandSchema.safeParse(extra);
+  const bulk = (extra: Record<string, unknown>) => bulkCommandSchema.safeParse({ deviceIds: ids, ...extra });
+
+  it.each(['reboot', 'reboot_safe_mode'])('accepts none and policy on %s (single and bulk)', (type) => {
+    for (const choice of ['none', 'policy']) {
+      expect(single({ type, bitLockerChoice: choice }).success).toBe(true);
+      expect(bulk({ type, bitLockerChoice: choice }).success).toBe(true);
+    }
+  });
+
+  it('keeps the field optional', () => {
+    expect(single({ type: 'reboot' }).success).toBe(true);
+    expect(bulk({ type: 'reboot' }).success).toBe(true);
+  });
+
+  it.each(['suspend', 'None', '', 1, null])('rejects the unknown value %j', (choice) => {
+    expect(single({ type: 'reboot', bitLockerChoice: choice }).success).toBe(false);
+    expect(bulk({ type: 'reboot', bitLockerChoice: choice }).success).toBe(false);
+  });
+
+  it.each(['shutdown', 'script', 'update', 'wake', 'refresh_inventory'])('rejects the field on %s with a readable message', (type) => {
+    for (const r of [single({ type, bitLockerChoice: 'none' }), bulk({ type, bitLockerChoice: 'none' })]) {
+      expect(r.success).toBe(false);
+      if (!r.success) {
+        expect(r.error.issues[0].path).toEqual(['bitLockerChoice']);
+        expect(r.error.issues[0].message).toContain('restart');
+      }
+    }
   });
 });

@@ -55,7 +55,7 @@ export const RESTART_SUSPEND_AGENT_TOO_OLD_CANCEL_REASON = 'restart_suspend_agen
 const FOLDED_KEY = foldKey(RESTART_SUSPEND_PAYLOAD_KEY);
 
 /** Case-folds a key the way Go's encoding/json compares struct field names. */
-function foldKey(key: string): string {
+export function foldKey(key: string): string {
   return key.replace(/\u017F/g, 's').replace(/\u212A/g, 'k').toLowerCase();
 }
 
