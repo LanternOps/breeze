@@ -18,11 +18,15 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// First of the readiness modules, as in the API: it and the calculator import each other.
+import * as service from '../../routes/backup/verificationService';
 import * as stateA from '../../routes/backup/readinessLowState';
 import * as calculatorA from '../../routes/backup/readinessCalculator';
+import * as storeA from '../../routes/backup/store';
+import * as eventBusA from '../../services/eventBus';
 import * as dbA from '../../db';
 import * as redisA from '../../services/redis';
-import { devices, sites } from '../../db/schema';
+import { devices, recoveryReadiness, sites } from '../../db/schema';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb, getTestRedis } from './setup';
 
@@ -66,6 +70,16 @@ afterAll(async () => {
 });
 
 const ids = () => ({ org: randomUUID(), dev: randomUUID() });
+
+/**
+ * One evaluation on a process. Without times it is of the same moment as the
+ * previous score, as concurrent evaluations of one drop are.
+ */
+const T0 = Date.parse('2026-12-01T00:00:00Z');
+const evaluate = (
+  s: State, org: string, dev: string, previous: number | null, next: number,
+  at: { previousAtMs: number | null; nextAtMs: number } = { previousAtMs: T0, nextAtMs: T0 + 1000 },
+) => s.evaluateLowReadinessInRedis(org, dev, previous, next, T, at);
 const keyOf = (s: State, org: string, dev: string) => s.readinessLowStateKey(org, dev);
 
 async function seedDevice() {
@@ -83,22 +97,22 @@ async function seedDevice() {
 describe('low-readiness state shared through Redis (two processes)', () => {
   it('A sees low, B handles the recovery, A sees low again: emits both times', async () => {
     const { org, dev } = ids();
-    expect(await stateA.evaluateLowReadinessInRedis(org, dev, 90, 10, T)).toBe(true);
-    expect(await stateA.evaluateLowReadinessInRedis(org, dev, 10, 12, T)).toBe(false);
+    expect(await evaluate(stateA, org, dev, 90, 10)).toBe(true);
+    expect(await evaluate(stateA, org, dev, 10, 12)).toBe(false);
     // B has never seen this device; the recovery clears the shared state.
-    expect(await B.evaluateLowReadinessInRedis(org, dev, 12, 90, T)).toBe(false);
+    expect(await evaluate(B, org, dev, 12, 90)).toBe(false);
     expect(await getTestRedis().get(keyOf(stateA, org, dev))).toBe('0');
-    expect(await stateA.evaluateLowReadinessInRedis(org, dev, 90, 5, T)).toBe(true);
+    expect(await evaluate(stateA, org, dev, 90, 5)).toBe(true);
   });
 
   it('a concurrent drop seen by A and B emits exactly once', async () => {
     for (let round = 0; round < 20; round += 1) {
       const { org, dev } = ids();
       const results = await Promise.all([
-        stateA.evaluateLowReadinessInRedis(org, dev, 90, 10, T),
-        B.evaluateLowReadinessInRedis(org, dev, 90, 10, T),
-        stateA.evaluateLowReadinessInRedis(org, dev, 90, 11, T),
-        B.evaluateLowReadinessInRedis(org, dev, 90, 12, T),
+        evaluate(stateA, org, dev, 90, 10),
+        evaluate(B, org, dev, 90, 10),
+        evaluate(stateA, org, dev, 90, 11),
+        evaluate(B, org, dev, 90, 12),
       ]);
       expect(results.filter(Boolean)).toHaveLength(1);
     }
@@ -108,47 +122,131 @@ describe('low-readiness state shared through Redis (two processes)', () => {
     const { org, dev } = ids();
     const redis = getTestRedis();
     const key = keyOf(stateA, org, dev);
-    await stateA.evaluateLowReadinessInRedis(org, dev, 90, 10, T);
+    await evaluate(stateA, org, dev, 90, 10);
     const ttl = await redis.ttl(key);
     expect(ttl).toBeGreaterThan(0);
     expect(ttl).toBeLessThanOrEqual(stateA.READINESS_LOW_STATE_TTL_SECONDS);
     await redis.expire(key, 30);
-    await B.evaluateLowReadinessInRedis(org, dev, 10, 12, T); // still low: keep, refresh
+    await evaluate(B, org, dev, 10, 12); // still low: keep, refresh
     expect(await redis.ttl(key)).toBeGreaterThan(stateA.READINESS_LOW_STATE_TTL_SECONDS - 60);
     await redis.expire(key, 30);
-    await B.evaluateLowReadinessInRedis(org, dev, 12, 95, T); // recovery: clear, refresh
+    await evaluate(B, org, dev, 12, 95); // recovery: clear, refresh
     expect(await redis.ttl(key)).toBeGreaterThan(stateA.READINESS_LOW_STATE_TTL_SECONDS - 60);
   });
 
   it('a score between low and recovery keeps the state in either direction', async () => {
     const { org, dev } = ids();
-    expect(await stateA.evaluateLowReadinessInRedis(org, dev, 90, 10, T)).toBe(true);
-    expect(await B.evaluateLowReadinessInRedis(org, dev, 10, 72, T)).toBe(false);
-    expect(await getTestRedis().get(keyOf(stateA, org, dev))).toBe('1');
+    expect(await evaluate(stateA, org, dev, 90, 10)).toBe(true);
+    expect(await evaluate(B, org, dev, 10, 72)).toBe(false);
+    expect(await getTestRedis().get(keyOf(stateA, org, dev))).toMatch(/^1/);
     // Still low in state: a new drop does not emit again.
-    expect(await stateA.evaluateLowReadinessInRedis(org, dev, 72, 10, T)).toBe(false);
+    expect(await evaluate(stateA, org, dev, 72, 10)).toBe(false);
     // Recovery, then a score in the gap, then a drop: the gap is "not low".
-    expect(await B.evaluateLowReadinessInRedis(org, dev, 10, 90, T)).toBe(false);
-    expect(await stateA.evaluateLowReadinessInRedis(org, dev, 90, 72, T)).toBe(false);
+    expect(await evaluate(B, org, dev, 10, 90)).toBe(false);
+    expect(await evaluate(stateA, org, dev, 90, 72)).toBe(false);
     expect(await getTestRedis().get(keyOf(stateA, org, dev))).toBe('0');
-    expect(await B.evaluateLowReadinessInRedis(org, dev, 72, 10, T)).toBe(true);
+    expect(await evaluate(B, org, dev, 72, 10)).toBe(true);
   });
 
   it('without stored state it falls back to the previous score', async () => {
     const { org, dev } = ids();
-    expect(await stateA.evaluateLowReadinessInRedis(org, dev, 40, 10, T)).toBe(false);
+    expect(await evaluate(stateA, org, dev, 40, 10)).toBe(false);
     const other = ids();
-    expect(await B.evaluateLowReadinessInRedis(other.org, other.dev, null, 10, T)).toBe(true);
+    expect(await evaluate(B, other.org, other.dev, null, 10)).toBe(true);
   });
 
   it('while Redis does not answer, decides from the previous score and writes nothing', async () => {
     const { org, dev } = ids();
-    expect(await down.evaluateLowReadinessInRedis(org, dev, 90, 10, T)).toBe(true);
-    expect(await down.evaluateLowReadinessInRedis(org, dev, 10, 12, T)).toBe(false);
+    expect(await evaluate(down, org, dev, 90, 10)).toBe(true);
+    expect(await evaluate(down, org, dev, 10, 12)).toBe(false);
     expect(await getTestRedis().get(keyOf(stateA, org, dev))).toBeNull();
     // The memory state of that process is still empty: 40 counts as low only from the previous score.
     expect(down.evaluateLowReadinessInMemory(org, dev, 40, 10, T)).toBe(false);
   }, 15_000);
+
+  describe('a low state stored before a recovery that Redis did not record', () => {
+    const at = (previous: number, next: number) => ({ previousAtMs: T0 + previous, nextAtMs: T0 + next });
+
+    it('does not suppress the next drop, which is announced once', async () => {
+      const { org, dev } = ids();
+      expect(await evaluate(stateA, org, dev, 90, 10, at(0, 1000))).toBe(true);
+      // Computed and persisted while this process had no Redis.
+      expect(await evaluate(down, org, dev, 10, 80, at(1000, 2000))).toBe(false);
+      expect(await getTestRedis().get(keyOf(stateA, org, dev))).toMatch(/^1/);
+      const drop = await Promise.all([
+        evaluate(stateA, org, dev, 80, 10, at(2000, 3000)),
+        evaluate(B, org, dev, 80, 12, at(2000, 3001)),
+      ]);
+      expect(drop.filter(Boolean)).toHaveLength(1);
+      expect(await evaluate(B, org, dev, 12, 10, at(3001, 4000))).toBe(false);
+    }, 15_000);
+
+    it('is cleared by the next score between low and recovery', async () => {
+      const { org, dev } = ids();
+      expect(await evaluate(stateA, org, dev, 90, 10, at(0, 1000))).toBe(true);
+      expect(await evaluate(B, org, dev, 75, 72, at(2000, 3000))).toBe(false);
+      expect(await getTestRedis().get(keyOf(stateA, org, dev))).toBe('0');
+    });
+
+    it('stands when the newer score did not reach recovery, or when the recovery is older', async () => {
+      const { org, dev } = ids();
+      expect(await evaluate(stateA, org, dev, 90, 10, at(0, 1000))).toBe(true);
+      expect(await evaluate(stateA, org, dev, 74, 10, at(2000, 3000))).toBe(false);
+      // The state was renewed at 3000: a recovery from before that is already over.
+      expect(await evaluate(B, org, dev, 90, 10, at(2500, 4000))).toBe(false);
+      expect(await evaluate(B, org, dev, 90, 10, { previousAtMs: null, nextAtMs: T0 + 5000 })).toBe(false);
+    });
+
+    it('is compared with the score and time persisted for the device', async () => {
+      const publish = vi.spyOn(eventBusA, 'publishEvent').mockResolvedValue('event-id');
+      try {
+        const { org, device } = await seedDevice();
+        const recompute = () => service.recomputeRecoveryReadinessForDevice(org.id, device.id);
+        // No verification history scores 0, which is low.
+        await recompute();
+        expect(publish).toHaveBeenCalledTimes(1);
+        await recompute();
+        expect(publish).toHaveBeenCalledTimes(1);
+        await getTestDb().update(recoveryReadiness)
+          .set({ readinessScore: 80, calculatedAt: new Date() })
+          .where(eq(recoveryReadiness.deviceId, device.id));
+        await recompute();
+        expect(publish).toHaveBeenCalledTimes(2);
+        await recompute();
+        expect(publish).toHaveBeenCalledTimes(2);
+      } finally {
+        publish.mockRestore();
+      }
+    });
+  });
+
+  it('loaded through verificationService: a drop, a recovery and a second drop alert twice', async () => {
+    const publish = vi.spyOn(eventBusA, 'publishEvent').mockResolvedValue('event-id');
+    try {
+      // Ids that are not UUIDs keep the verifications in memory; Redis is real.
+      const [orgId, deviceId] = [`entry-org-${randomUUID()}`, `entry-dev-${randomUUID()}`];
+      const alerts: number[] = [];
+      for (const score of [66, 80, 66, 66]) {
+        for (let i = storeA.backupVerifications.length - 1; i >= 0; i -= 1) {
+          if (storeA.backupVerifications[i]!.deviceId === deviceId) storeA.backupVerifications.splice(i, 1);
+        }
+        const day = new Date(Date.now() - (score === 66 ? 40 * 24 * 3600 * 1000 : 0)).toISOString();
+        storeA.addBackupVerification({
+          orgId, deviceId, backupJobId: 'job', snapshotId: 'snap', status: 'passed',
+          verificationType: score === 66 ? 'test_restore' : 'integrity',
+          restoreTimeSeconds: score === 66 ? 240 : undefined,
+          startedAt: day, completedAt: day, filesVerified: 1, filesFailed: 0, details: {},
+        }, orgId);
+        publish.mockClear();
+        expect((await service.recomputeRecoveryReadinessForDevice(orgId, deviceId)).readinessScore).toBe(score);
+        alerts.push(publish.mock.calls.length);
+      }
+      expect(alerts).toEqual([1, 0, 1, 0]);
+      expect(await getTestRedis().exists(keyOf(stateA, orgId, deviceId))).toBe(1);
+    } finally {
+      publish.mockRestore();
+    }
+  });
 
   it('a rolled-back transaction announces nothing and leaves no state', async () => {
     const { org, device } = await seedDevice();
@@ -175,6 +273,6 @@ describe('low-readiness state shared through Redis (two processes)', () => {
       await dbA.db.update(sites).set({ name: `kept-${randomUUID()}` }).where(eq(sites.id, site.id));
     });
     expect(seenInside).toEqual([null]);
-    await vi.waitFor(async () => expect(await redis.get(key)).toBe('1'), { timeout: 5000 });
+    await vi.waitFor(async () => expect(await redis.get(key)).toMatch(/^1/), { timeout: 5000 });
   });
 });

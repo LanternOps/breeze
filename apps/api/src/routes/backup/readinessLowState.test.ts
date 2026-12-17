@@ -14,6 +14,7 @@ import {
 } from './readinessLowState';
 
 const T = { low: 70, recovery: 75 };
+const AT = { previousAtMs: 1000, nextAtMs: 2000 };
 
 describe('readinessLowState (memory backend, as on main)', () => {
   // Each row: [previousScore for the first call, scores, expected emissions]
@@ -47,19 +48,20 @@ describe('readinessLowState (Redis backend)', () => {
 
   it('uses the documented key and one eval with all inputs', async () => {
     evalMock.mockResolvedValue(1);
-    expect(await evaluateLowReadinessInRedis('org', 'dev', 90, 10, T)).toBe(true);
+    expect(await evaluateLowReadinessInRedis('org', 'dev', 90, 10, T, AT)).toBe(true);
     expect(evalMock).toHaveBeenCalledTimes(1);
     const args = evalMock.mock.calls[0]!;
     expect(args[1]).toBe(1);
     expect(args[2]).toBe('backup:readiness-low:org:dev');
     expect(readinessLowStateKey('org', 'dev')).toBe('backup:readiness-low:org:dev');
-    expect(args.slice(3)).toEqual(['90', '10', '70', '75', String(READINESS_LOW_STATE_TTL_SECONDS)]);
+    expect(args.slice(3)).toEqual(['90', '10', '70', '75', String(READINESS_LOW_STATE_TTL_SECONDS), '1000', '2000']);
   });
 
-  it('sends an empty previous score for null', async () => {
+  it('sends an empty previous score and time for null', async () => {
     evalMock.mockResolvedValue(0);
-    expect(await evaluateLowReadinessInRedis('org', 'dev', null, 10, T)).toBe(false);
+    expect(await evaluateLowReadinessInRedis('org', 'dev', null, 10, T, { previousAtMs: null, nextAtMs: 2000 })).toBe(false);
     expect(evalMock.mock.calls[0]![3]).toBe('');
+    expect(evalMock.mock.calls[0]![8]).toBe('');
   });
 
   it('TTL is longer than the daily recompute', () => {
@@ -72,16 +74,16 @@ describe('readinessLowState (Redis backend)', () => {
   ];
   it.each(failing)('%s: decides from previousScore alone, no throw', async (_n, arrange) => {
     arrange();
-    expect(await evaluateLowReadinessInRedis('o', 'd', 90, 10, T)).toBe(true);
-    expect(await evaluateLowReadinessInRedis('o', 'd', 40, 10, T)).toBe(false);
-    expect(await evaluateLowReadinessInRedis('o', 'd', null, 10, T)).toBe(true);
-    expect(await evaluateLowReadinessInRedis('o', 'd', 90, 80, T)).toBe(false);
+    expect(await evaluateLowReadinessInRedis('o', 'd', 90, 10, T, AT)).toBe(true);
+    expect(await evaluateLowReadinessInRedis('o', 'd', 40, 10, T, AT)).toBe(false);
+    expect(await evaluateLowReadinessInRedis('o', 'd', null, 10, T, AT)).toBe(true);
+    expect(await evaluateLowReadinessInRedis('o', 'd', 90, 80, T, AT)).toBe(false);
     expect(warnStoreMock).toHaveBeenCalled();
   });
 
   it('a failing Redis does not write the memory map', async () => {
     evalMock.mockRejectedValue(new Error('Command timed out'));
-    await evaluateLowReadinessInRedis('orgM', 'devM', 90, 10, T);
+    await evaluateLowReadinessInRedis('orgM', 'devM', 90, 10, T, AT);
     // Memory map untouched: with previous 90 and no memory state, a memory call emits.
     expect(evaluateLowReadinessInMemory('orgM', 'devM', 90, 10, T)).toBe(true);
   });

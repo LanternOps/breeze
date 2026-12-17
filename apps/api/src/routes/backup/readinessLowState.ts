@@ -8,8 +8,7 @@
  * real low event is suppressed.
  *
  * Callers pick the backend with `sharedStateUsesRedis()` per call; this module
- * only implements the two stores. Thresholds are passed in because they live in
- * verificationService, which imports the calculator that imports this module.
+ * only implements the two stores.
  */
 import { getRedis } from '../../services/redis';
 import { warnRedisStoreError } from '../../services/redisStoreWarning';
@@ -19,6 +18,13 @@ export interface LowReadinessThresholds {
   low: number;
   /** A low device is cleared only at or above this score. */
   recovery: number;
+}
+
+/** When the two scores were computed, so a stored state can be told from an older one. */
+export interface ScoreTimes {
+  /** `calculatedAt` of the previous persisted score; null when there is none. */
+  previousAtMs: number | null;
+  nextAtMs: number;
 }
 
 /**
@@ -72,28 +78,45 @@ export function evaluateLowReadinessInMemory(
 /**
  * The same decision as the memory function, as one atomic step: concurrent
  * evaluations of one drop from two processes emit exactly once.
+ *
+ * The state is '0', or '1:<ms>' with the time of the latest score that kept the
+ * device low. A recovery computed while Redis was unavailable is not in the
+ * state but is in the previous persisted score: when that score reached
+ * recovery and is NEWER than the stored low, the low is over, and the next drop
+ * is a new one. The time matters: a concurrent evaluation of one drop also
+ * carries the high score from before it, and that one is older than the low.
+ *
  * KEYS[1] state key; ARGV: previous score ('' = none), next score, low
- * threshold, recovery threshold, TTL seconds. Returns 1 to emit.
+ * threshold, recovery threshold, TTL seconds, time of the previous score in ms
+ * ('' = none), time of the next score in ms. Returns 1 to emit.
  */
 const EVALUATE_LUA = `
 local stored = redis.call('GET', KEYS[1])
+local prevScore = tonumber(ARGV[1])
+local low = tonumber(ARGV[3])
+local recovery = tonumber(ARGV[4])
 local prev
 if stored then
-  prev = (stored == '1')
+  prev = (string.sub(stored, 1, 1) == '1')
+  local lowAt = tonumber(string.sub(stored, 3)) or 0
+  local prevAt = tonumber(ARGV[6])
+  if prev and prevScore and prevAt and prevScore >= recovery and prevAt > lowAt then
+    prev = false
+  end
 else
-  prev = (ARGV[1] ~= '' and tonumber(ARGV[1]) < tonumber(ARGV[3]))
+  prev = (prevScore ~= nil and prevScore < low)
 end
 local nextScore = tonumber(ARGV[2])
-local isLow = nextScore < tonumber(ARGV[3])
+local isLow = nextScore < low
 if (not prev) and isLow then
-  redis.call('SET', KEYS[1], '1', 'EX', ARGV[5])
+  redis.call('SET', KEYS[1], '1:' .. ARGV[7], 'EX', ARGV[5])
   return 1
 end
-if prev and nextScore >= tonumber(ARGV[4]) then
+if prev and nextScore >= recovery then
   redis.call('SET', KEYS[1], '0', 'EX', ARGV[5])
   return 0
 end
-redis.call('SET', KEYS[1], prev and '1' or '0', 'EX', ARGV[5])
+redis.call('SET', KEYS[1], prev and ('1:' .. ARGV[7]) or '0', 'EX', ARGV[5])
 return 0
 `;
 
@@ -102,7 +125,7 @@ return 0
  * the decision uses the previous persisted score alone and writes nothing, not
  * the memory map another process cannot see: a drop from a not-low (or unknown)
  * previous score emits, anything else does not. A recovery that cannot be
- * recorded is picked up by the next evaluation.
+ * recorded is picked up by the next evaluation, from the persisted score.
  */
 export async function evaluateLowReadinessInRedis(
   orgId: string,
@@ -110,6 +133,7 @@ export async function evaluateLowReadinessInRedis(
   previousScore: number | null,
   nextScore: number,
   thresholds: LowReadinessThresholds,
+  times: ScoreTimes,
 ): Promise<boolean> {
   try {
     const redis = getRedis();
@@ -123,6 +147,8 @@ export async function evaluateLowReadinessInRedis(
       String(thresholds.low),
       String(thresholds.recovery),
       String(READINESS_LOW_STATE_TTL_SECONDS),
+      times.previousAtMs === null ? '' : String(times.previousAtMs),
+      String(times.nextAtMs),
     );
     return Number(result) === 1;
   } catch (error) {

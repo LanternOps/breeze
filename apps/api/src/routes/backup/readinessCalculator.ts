@@ -14,15 +14,16 @@ import { resolveAllBackupAssignedDevices, type BackupAssignedDevice } from '../.
 import { type BackupVerification, type RecoveryReadiness, type RecoveryRiskFactor } from './types';
 import { checkpointJobIds } from './verificationScheduled';
 import { verificationStuckAfterMs } from './verificationTimeout';
-// NOTE: Circular import with verificationService is intentional and safe.
-// listBackupVerifications is only called at function invocation time, not at module evaluation.
 import {
   BACKUP_LOW_READINESS_THRESHOLD,
   BACKUP_MAX_RECENT_VERIFICATIONS,
   BACKUP_READINESS_RECOVERY_THRESHOLD,
   BACKUP_RECENT_COVERAGE_DAYS,
-  listBackupVerifications
-} from './verificationService';
+} from './constants';
+// NOTE: Circular import with verificationService is intentional and safe.
+// listBackupVerifications is only called at function invocation time, not at module evaluation.
+// Import values from ./constants: one read from here while this module loads is not set yet.
+import { listBackupVerifications } from './verificationService';
 import { isCriticalBackupDevice } from './criticality';
 import { evaluateLowReadinessInMemory, evaluateLowReadinessInRedis } from './readinessLowState';
 import { sharedStateUsesRedis } from '../../services/sharedStateBackend';
@@ -383,8 +384,10 @@ async function emitLowReadinessIfNeeded(
   orgId: string,
   deviceId: string,
   previousScore: number | null,
+  previousAtMs: number | null,
   readiness: RecoveryReadiness,
 ): Promise<void> {
+  const times = { previousAtMs, nextAtMs: toEpoch(readiness.calculatedAt) };
   const publish = () => safePublish(
     'backup.recovery_readiness_low',
     orgId,
@@ -405,7 +408,7 @@ async function emitLowReadinessIfNeeded(
 
   const step = async (): Promise<void> => {
     const emit = await evaluateLowReadinessInRedis(
-      orgId, deviceId, previousScore, readiness.readinessScore, LOW_READINESS_THRESHOLDS,
+      orgId, deviceId, previousScore, readiness.readinessScore, LOW_READINESS_THRESHOLDS, times,
     );
     if (emit) await publish();
   };
@@ -447,7 +450,9 @@ export async function recomputeRecoveryReadinessForDevice(
   });
   const listed = await withoutCheckpoints(orgId, history);
   const previous = await getRecoveryReadinessForDevice(orgId, deviceId);
+  // Copied before the write below: without a database it updates this same record.
   const previousScore = previous?.readinessScore ?? null;
+  const previousAtMs = previous ? toEpoch(previous.calculatedAt) : null;
   const now = Date.now();
   // #7495: a verification that has not finished yet (pending/running) is
   // neutral — it is excluded from the score instead of counting as a failure.
@@ -478,7 +483,7 @@ export async function recomputeRecoveryReadinessForDevice(
       calculatedAt: new Date().toISOString()
     }, orgId);
 
-    await emitLowReadinessIfNeeded(orgId, deviceId, previousScore, readiness);
+    await emitLowReadinessIfNeeded(orgId, deviceId, previousScore, previousAtMs, readiness);
     return readiness;
   }
 
@@ -577,7 +582,7 @@ export async function recomputeRecoveryReadinessForDevice(
     calculatedAt: new Date().toISOString()
   }, orgId);
 
-  await emitLowReadinessIfNeeded(orgId, deviceId, previousScore, readiness);
+  await emitLowReadinessIfNeeded(orgId, deviceId, previousScore, previousAtMs, readiness);
 
   return readiness;
 }
