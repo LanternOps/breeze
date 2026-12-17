@@ -655,6 +655,7 @@ export default function ReportPreview({
                   type="button"
                   onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                   disabled={currentPage === 1}
+                  aria-label={t('common:actions.previousPage')}
                   className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted disabled:opacity-50"
                 >
                   <ChevronLeft className="h-4 w-4" />
@@ -666,6 +667,7 @@ export default function ReportPreview({
                   type="button"
                   onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                   disabled={currentPage === totalPages}
+                  aria-label={t('common:actions.nextPage')}
                   className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted disabled:opacity-50"
                 >
                   <ChevronRight className="h-4 w-4" />
