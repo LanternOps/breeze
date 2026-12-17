@@ -32,6 +32,24 @@ function HistoryBar({ row }: { row: BackupHealthRow }) {
  *  first backup still running says so, which is why it is a warning (#13546). */
 function BackupStatusLabel({ row }: { row: BackupHealthRow }) {
   const { t } = useTranslation('backup');
+  if (row.seed) {
+    const { stalled, holdReason } = row.seed;
+    return (
+      <span data-testid={`backup-health-seeding-${row.key}`}>
+        {stalled ? (
+          <span data-testid={`backup-health-stalled-${row.key}`} className="text-destructive-ink">
+            {holdReason === 'not_converging' || holdReason === 'no_promotion_72h'
+              ? t(/* i18n-dynamic */ `seedSeries.${holdReason}`) : t('seedSeries.stalled')}
+          </span>
+        ) : t('seedSeries.title')}
+        {row.status === 'failed' && (
+          <span data-testid={`backup-health-failed-${row.key}`} className="block text-xs text-destructive-ink">
+            {t('deviceBackupTab.lastBackupFailed')}
+          </span>
+        )}
+      </span>
+    );
+  }
   if (isFirstBackupInProgress(row)) {
     return <>{t('backupHealth.status.firstBackupRunning')}</>;
   }

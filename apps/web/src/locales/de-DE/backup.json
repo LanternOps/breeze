@@ -17,6 +17,16 @@
     "seed_epoch_conflict": "Der Fortschritt der Erstsicherung hat sich geändert, bevor der Prüfpunkt bestätigt werden konnte.",
     "seeding_disabled": "Die schrittweise Erstsicherung ist deaktiviert."
   },
+  "seedRestore": {
+    "completeRequired": "Für die Bare-Metal-Wiederherstellung und die Wiederherstellung virtueller Maschinen ist eine vollständige Sicherung erforderlich.",
+    "partial": "Unvollständige Sicherung",
+    "selective": "Nur die aufgeführten Dateien können wiederhergestellt werden. Wählen Sie die benötigten Dateien aus. Für die Bare-Metal-Wiederherstellung und die Wiederherstellung virtueller Maschinen ist eine vollständige Sicherung erforderlich.",
+    "folders": "Noch nicht gesicherte Ordner",
+    "loading": "Ordner werden geladen…",
+    "error": "Ordner konnten nicht geladen werden.",
+    "empty": "Keine Ordner aufgeführt.",
+    "notReady": "Dieser Prüfpunkt ist noch nicht für die Wiederherstellung bereit. Breeze muss ihn zuerst bestätigen und die Dateiliste fertigstellen."
+  },
   "seedSeries": {
     "title": "Erstsicherung",
     "inventorying": "Dateibestand wird erfasst",
@@ -43,7 +53,7 @@
     "mfa": "Melden Sie sich mit Zwei-Faktor-Authentifizierung erneut an, um die Erstsicherung zu ändern.",
     "failed": "Die Erstsicherung konnte nicht geändert werden.",
     "conflict": "Der Status der Erstsicherung hat sich geändert. Aktualisieren Sie die Ansicht und versuchen Sie es erneut.",
-    "outstanding": "Nicht gesicherte Dateien",
+    "outstanding": "Dateien, die nicht gesichert werden konnten",
     "loading": "Liste der nicht gesicherten Dateien wird geladen…",
     "empty": "Bei der Sicherung wurden keine Dateien ausgelassen.",
     "error": "Die Liste der nicht gesicherten Dateien konnte nicht geladen werden.",
@@ -660,6 +670,10 @@
     "cancelRestoreFailed": "Die Wiederherstellung konnte nicht abgebrochen werden."
   },
   "sLAConfigDialog": {
+    "seedGrace": "Karenzzeit für die Erstsicherung (Tage)",
+    "seedGraceError": "Geben Sie eine ganze Zahl zwischen 1 und 365 ein.",
+    "seedGraceHelp": "Während der Erstsicherung können Benachrichtigungen verzögert werden. Verfehlte Ziele werden weiterhin gezählt.",
+    "saveFailed": "Die SLA-Konfiguration konnte nicht gespeichert werden.",
     "name": "Name",
     "eGCriticalServersSla": "z.B. Kritische Server SLA",
     "rpoTargetMinutes": "RPO Ziel (Minuten)",
@@ -677,6 +691,11 @@
     "scopeRequired": "Wählen Sie mindestens ein Gerät oder eine Gerätegruppe aus."
   },
   "sLADashboard": {
+    "rpoBreach": "RPO-Verstoß",
+    "rtoBreach": "RTO-Verstoß",
+    "missedBackup": "Verpasste Sicherung",
+    "seeding": "Erstsicherung (Ziel für den Wiederherstellungspunkt nicht erreicht)",
+    "held": "Benachrichtigung zurückgestellt",
     "loadingSlaData": "SLA-Daten werden geladen...",
     "compliance": "Compliance",
     "activeBreaches": "Aktive Verstöße",
