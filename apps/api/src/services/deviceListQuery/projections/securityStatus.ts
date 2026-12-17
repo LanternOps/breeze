@@ -68,7 +68,6 @@ import {
   reportRead,
   securityReport,
   securityRow,
-  THRESHOLD_CHECKS,
   type SecurityReport,
   type SecurityRow,
 } from './securityStatusValues';

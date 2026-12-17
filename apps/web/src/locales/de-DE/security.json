@@ -417,7 +417,6 @@
   "securityPasswordPolicyPage": {
     "adminAccts": "Admin-Konten",
     "commonFailures": "Häufige Fehler",
-    "commonFailuresScope": "Zählt jedes Gerät im Bereich, auch Geräte, die keinen Sicherheitsbericht gesendet haben.",
     "compliance": "Compliance",
     "compliant": "Konform",
     "current": "Aktuell",

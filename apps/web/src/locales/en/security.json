@@ -417,7 +417,6 @@
   "securityPasswordPolicyPage": {
     "adminAccts": "Admin Accts",
     "commonFailures": "Common Failures",
-    "commonFailuresScope": "Counts every device in the scope, including devices that have not sent a security report.",
     "compliance": "Compliance",
     "compliant": "Compliant",
     "current": "Current",

@@ -417,7 +417,6 @@
   "securityPasswordPolicyPage": {
     "adminAccts": "Cuentas de administrador",
     "commonFailures": "Fallos comunes",
-    "commonFailuresScope": "Cuenta todos los dispositivos del ámbito, incluidos los que no han enviado un informe de seguridad.",
     "compliance": "Cumplimiento",
     "compliant": "Conforme",
     "current": "Actual",
