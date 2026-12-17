@@ -33,6 +33,46 @@ describe('RestoreWizard', () => {
     authState.user = { mfaEnabled: true };
   });
 
+  it('marks only a promoted checkpoint and keeps the newer complete snapshot first', async () => {
+    fetchMock.mockImplementation(async input => {
+      if (input === '/backup/snapshots') return makeJsonResponse({ data: [
+        { id: 'new', deviceId: 'dev', label: 'Newest' },
+        { id: 'part', deviceId: 'dev', label: 'Earlier' },
+      ] });
+      if (input === '/backup/seed-series?deviceId=dev') return makeJsonResponse({ data: [
+        { baseSnapshotDbId: 'new', lastAdvanceAt: null },
+        { baseSnapshotDbId: 'part', lastAdvanceAt: '2026-10-20T10:00:00Z', outstandingFiles: 7 },
+      ] });
+      return makeJsonResponse({ data: [] });
+    });
+    render(<RestoreWizard />);
+    const partial = await screen.findByRole('button', { name: /Earlier.*Incomplete backup/ });
+    expect(screen.queryByTestId('seed-restore-notice')).toBeNull();
+    fireEvent.click(partial);
+    expect(screen.getByTestId('seed-restore-notice').textContent).toContain('Files not backed up (7)');
+    fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+    expect(screen.getByRole('button', { name: /Full restore/i })).toBeDisabled();
+    expect(screen.getByTestId('seed-restore-notice').textContent).toContain('Only listed files');
+    fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+    expect(screen.getByTestId('restore-wizard-current-dir')).toBeTruthy();
+  });
+
+  it.each([
+    ['checkpoint_not_ready', 'This checkpoint is not ready'],
+    ['checkpoint_selective_only', 'Only listed files'],
+  ])('explains a server refusal for an unmarked checkpoint %s', async (code, reason) => {
+    fetchMock.mockImplementation(async input => {
+      if (input === '/backup/snapshots') return makeJsonResponse({ data: [{ id: 'old', label: 'Earlier' }] });
+      if (input === '/backup/restore') return makeJsonResponse({ code, error: 'Server refusal' }, false, 409);
+      return makeJsonResponse({ data: [] });
+    });
+    render(<RestoreWizard />);
+    await screen.findByText('Earlier');
+    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Start restore/i }));
+    expect((await screen.findByTestId('restore-refusal')).textContent).toContain(reason);
+  });
+
   it('shows restore history and renders the latest restore job after creation', async () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);

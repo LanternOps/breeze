@@ -207,3 +207,24 @@ describe('BackupHealthDeviceTable — Last test restore column', () => {
     expect(screen.getByTestId('backup-health-test-restore-breeze:old').textContent).toBe('Never');
   });
 });
+
+describe('BackupHealthDeviceTable — open seed series', () => {
+  it.each([
+    ['in_progress', 'warning', false, false, 'Needs attention'],
+    ['failed', 'critical', true, false, 'Critical'],
+    ['completed', 'critical', false, true, 'Critical'],
+  ] as const)('labels an open series over the last %s job and preserves server severity', (status, health, stalled, overdue, title) => {
+    const row = makeRow({
+      status, health, lastSuccessAt: null, recency: 'never', covered: false,
+      seed: {
+        phase: 'seeding', hold: stalled ? 'stalled' : null, holdReason: null,
+        filesInventoried: null, bytesInventoried: null, inventoryComplete: false,
+        filesCovered: 4, bytesCovered: 80, outstandingFiles: 0, unknownSubtrees: 0,
+        liveRoots: 0, lastCheckpointAt: null, stalled, overdue,
+      },
+    });
+    render(<BackupHealthDeviceTable rows={[row]} />);
+    expect(screen.getByTestId('backup-health-status-breeze:dev-1')).toHaveTextContent(/^Seeding$/);
+    expect(screen.getByTestId('backup-health-dot-breeze:dev-1')).toHaveAttribute('title', title);
+  });
+});

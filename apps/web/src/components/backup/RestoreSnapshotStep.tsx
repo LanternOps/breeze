@@ -1,8 +1,58 @@
+import { useEffect, useState } from 'react';
+import { fetchWithAuth } from '../../stores/auth';
+import { formatNumber } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import SnapshotIntegrityBadge, { isUnverifiedSnapshotStatus } from './SnapshotIntegrityBadge';
 import '../../lib/i18n';
+
+type SeriesPoint = {
+  baseSnapshotDbId: string | null;
+  lastAdvanceAt: string | null;
+  outstandingFiles: number | null;
+};
+
+// The snapshot list has no coverage field. Only the current promoted point of
+// an open series can be identified. Before its first advance a series can
+// reference a complete backup. The restore endpoint checks every other case.
+export function useSeedPoints(deviceId: string | null | undefined, snapshots: readonly { id: string }[]) {
+  const [result, setResult] = useState<{ deviceId: string; points: SeriesPoint[] }>();
+  useEffect(() => {
+    if (!deviceId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void fetchWithAuth(`/backup/seed-series?deviceId=${encodeURIComponent(deviceId)}`, { signal })
+      .then(async response => response.ok ? response.json() : null)
+      .then(body => {
+        if (!signal.aborted) {
+          const points: SeriesPoint[] = Array.isArray(body?.data) ? body.data : [];
+          setResult({ deviceId, points: points.filter(point => point.lastAdvanceAt && point.baseSnapshotDbId) });
+        }
+      })
+      .catch(() => {
+        // Older servers lack this optional read. Keep the file browser available.
+        if (!signal.aborted) setResult({ deviceId, points: [] });
+      });
+    return () => controller.abort();
+  }, [deviceId, snapshots]);
+  return result && result.deviceId === deviceId ? result.points : [];
+}
+
+export function SeedRestoreNotice({ point }: { point: SeriesPoint }) {
+  const { t } = useTranslation('backup');
+  return (
+    <div role="status" data-testid="seed-restore-notice" className="rounded-md border border-warning/30 bg-warning/15 p-3 text-sm text-warning-ink">
+      <strong>{t('seedRestore.partial')}</strong>
+      <p>{t('seedRestore.selective')}</p>
+      {point.outstandingFiles != null && (
+        <p data-testid="seed-restore-outstanding">
+          {t('seedSeries.outstanding')} ({formatNumber(point.outstandingFiles)})
+        </p>
+      )}
+    </div>
+  );
+}
 
 export type RestoreSnapshot = {
   id: string;
@@ -55,6 +105,7 @@ export function groupSnapshotsByDevice(snapshots: RestoreSnapshot[]): SnapshotDe
 }
 
 type RestoreSnapshotStepProps = {
+  points: SeriesPoint[];
   groups: SnapshotDeviceGroup[];
   deviceKey: string | null;
   onDeviceChange: (key: string) => void;
@@ -74,6 +125,7 @@ type RestoreSnapshotStepProps = {
  * failure this step exists to prevent (#9627).
  */
 export default function RestoreSnapshotStep({
+  points,
   groups,
   deviceKey,
   onDeviceChange,
@@ -144,6 +196,7 @@ export default function RestoreSnapshotStep({
                 <button
                   type="button"
                   key={snapshot.id}
+                  aria-pressed={snapshotId === snapshot.id}
                   onClick={() => onSnapshotChange(snapshot.id)}
                   className={cn(
                     'rounded-lg border p-4 text-left',
@@ -162,6 +215,9 @@ export default function RestoreSnapshotStep({
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
                     {snapshot.label}
+                    {points.some(point => point.baseSnapshotDbId === snapshot.id) && (
+                      <span data-testid="seed-restore-label" className="text-xs text-warning-ink">{t('seedRestore.partial')}</span>
+                    )}
                     <SnapshotIntegrityBadge status={snapshot.integrityStatus} />
                     {secondFactorMissing && isUnverifiedSnapshotStatus(snapshot.integrityStatus) ? (
                       <span data-testid="snapshot-second-factor-hint" className="text-xs font-medium text-amber-700 dark:text-amber-400">

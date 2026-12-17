@@ -17,6 +17,11 @@
     "seed_epoch_conflict": "Seeding progress changed before the checkpoint could be confirmed.",
     "seeding_disabled": "Seeding is turned off."
   },
+  "seedRestore": {
+    "partial": "Incomplete backup",
+    "selective": "Only listed files can be restored. Select the files you need. Bare-metal and virtual machine restores require a complete backup.",
+    "notReady": "This checkpoint is not ready to restore. Breeze must confirm it and finish listing the files first."
+  },
   "seedSeries": {
     "title": "Seeding",
     "inventorying": "Counting files",
@@ -660,6 +665,9 @@
     "cancelRestoreFailed": "Failed to cancel the restore."
   },
   "sLAConfigDialog": {
+    "seedGrace": "Seeding grace period (days)",
+    "seedGraceHelp": "During the first backup, notifications may be delayed. Missed targets still count.",
+    "saveFailed": "Could not save the SLA configuration.",
     "name": "Name",
     "eGCriticalServersSla": "e.g. Critical Servers SLA",
     "rpoTargetMinutes": "RPO Target (minutes)",
@@ -677,6 +685,8 @@
     "scopeRequired": "Choose at least one device or device group."
   },
   "sLADashboard": {
+    "seeding": "Seeding (recovery point target not met)",
+    "held": "Notification on hold",
     "loadingSlaData": "Loading SLA data...",
     "compliance": "Compliance",
     "activeBreaches": "Active Breaches",

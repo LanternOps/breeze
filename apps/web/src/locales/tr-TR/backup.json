@@ -17,6 +17,11 @@
     "seed_epoch_conflict": "Denetim noktası doğrulanmadan önce ilk yedeklemenin ilerleme durumu değişti.",
     "seeding_disabled": "Aşamalı ilk yedekleme devre dışı."
   },
+  "seedRestore": {
+    "partial": "Eksik yedekleme",
+    "selective": "Yalnızca listelenen dosyalar geri yüklenebilir. İhtiyacınız olan dosyaları seçin. Çıplak donanıma geri yükleme veya sanal makineyi geri yükleme için tam yedekleme gerekir.",
+    "notReady": "Bu denetim noktası henüz geri yüklemeye hazır değil. Breeze önce denetim noktasını doğrulamalı ve dosyaları listelemeyi tamamlamalıdır."
+  },
   "seedSeries": {
     "title": "İlk yedekleme",
     "inventorying": "Dosya envanteri çıkarılıyor",
@@ -660,6 +665,9 @@
     "cancelRestoreFailed": "Geri yükleme iptal edilemedi."
   },
   "sLAConfigDialog": {
+    "seedGrace": "İlk yedekleme için ek süre (gün)",
+    "seedGraceHelp": "İlk yedekleme sırasında bildirimler gecikebilir. Ulaşılamayan hedefler yine de hesaba katılır.",
+    "saveFailed": "SLA yapılandırması kaydedilemedi.",
     "name": "Ad",
     "eGCriticalServersSla": "ör. Kritik Sunucular SLA",
     "rpoTargetMinutes": "RPO Hedefi (dakika)",
@@ -677,6 +685,8 @@
     "scopeRequired": "En az bir cihaz veya cihaz grubu seçin."
   },
   "sLADashboard": {
+    "seeding": "İlk yedekleme (kurtarma noktası hedefine ulaşılamadı)",
+    "held": "Bildirim beklemede",
     "loadingSlaData": "SLA verileri yükleniyor...",
     "compliance": "Uyumluluk",
     "activeBreaches": "Aktif İhlaller",

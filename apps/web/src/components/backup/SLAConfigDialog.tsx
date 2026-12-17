@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { extractApiError } from '@/lib/apiError';
+import { ActionError, runAction } from '@/lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
@@ -17,6 +17,7 @@ type SLAConfig = {
   // Field names mirror the API row (backup_sla_configs) and slaConfigCreateSchema.
   rpoTargetMinutes: number;
   rtoTargetMinutes: number;
+  seedOverdueGraceDays?: number;
   isActive: boolean;
   alertOnBreach?: boolean;
   targetDevices?: string[] | null;
@@ -127,19 +128,16 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
       const url = isEdit ? `/backup/sla/configs/${config.id}` : '/backup/sla/configs';
       const method = isEdit ? 'PATCH' : 'POST';
 
-      const response = await fetchWithAuth(url, {
-        method,
-        body: JSON.stringify(body),
+      await runAction({
+        request: () => fetchWithAuth(url, { method, body: JSON.stringify(body) }),
+        errorFallback: t('sLAConfigDialog.saveFailed'),
+        successMessage: t('common:states.saved'),
       });
-
-      if (!response.ok) {
-        const data = await response.json().catch(() => null);
-        throw new Error(extractApiError(data, `Failed to ${isEdit ? 'update' : 'create'} SLA config`));
-      }
 
       onClose(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      if (err instanceof ActionError && err.status === 401) return;
+      setError(err instanceof Error ? err.message : t('sLAConfigDialog.saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -153,7 +151,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="w-full max-w-lg rounded-lg border bg-card p-6 shadow-xl">
+      <div className="max-h-dvh w-full max-w-lg overflow-y-auto rounded-lg border bg-card p-6 shadow-xl">
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-semibold text-foreground">
             {isEdit ? 'Edit SLA Configuration' : 'Add SLA Configuration'}
@@ -207,6 +205,29 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
               />
             </div>
           </div>
+
+          {/* Config reads include grace, but POST and PATCH do not accept it yet. */}
+          {(!isEdit || config?.seedOverdueGraceDays != null) && (
+            <div>
+              <label htmlFor="sla-seed-grace" className="text-xs font-medium text-muted-foreground">
+                {t('sLAConfigDialog.seedGrace')}
+              </label>
+              <input
+                id="sla-seed-grace"
+                data-testid="sla-seed-grace"
+                aria-describedby="sla-seed-grace-help"
+                type="number"
+                min={1}
+                max={365}
+                value={config?.seedOverdueGraceDays ?? 30}
+                readOnly
+                className="mt-1 h-10 w-full rounded-md border bg-muted px-3 text-sm"
+              />
+              <p id="sla-seed-grace-help" data-testid="sla-seed-grace-help" className="mt-1 text-xs text-muted-foreground">
+                {t('sLAConfigDialog.seedGraceHelp')}
+              </p>
+            </div>
+          )}
 
           {/* Target Scope */}
           <div>

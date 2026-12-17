@@ -27,6 +27,7 @@ type SLAConfig = {
   // Field names mirror the API row (backup_sla_configs).
   rpoTargetMinutes: number;
   rtoTargetMinutes: number;
+  seedOverdueGraceDays?: number;
   targetDevices?: string[] | null;
   targetGroups?: string[] | null;
   isActive: boolean;
@@ -38,7 +39,8 @@ type SLAEvent = {
   id: string;
   deviceId: string;
   deviceName?: string | null;
-  eventType: 'rpo' | 'rto' | 'missed';
+  eventType: 'rpo' | 'rpo_breach' | 'rto' | 'missed';
+  notificationHeld?: boolean;
   detectedAt: string;
   resolvedAt?: string | null;
   slaConfigId?: string;
@@ -338,7 +340,10 @@ export default function SLADashboard() {
               </thead>
               <tbody>
                 {events.map((evt) => {
-                  const badge = eventTypeBadge[evt.eventType] ?? eventTypeBadge.missed;
+                  // Only an RPO breach during the first backup can have its notification held.
+                  const type = evt.eventType === 'rpo_breach' ? 'rpo' : evt.eventType;
+                  const seeding = type === 'rpo' && evt.notificationHeld && !evt.resolvedAt;
+                  const badge = eventTypeBadge[type] ?? eventTypeBadge.missed;
                   return (
                     <tr key={evt.id} className="border-b last:border-0">
                       <td className="py-2.5 pr-4 font-medium text-foreground">
@@ -347,9 +352,17 @@ export default function SLADashboard() {
                         ) : (evt.deviceName ?? '--')}
                       </td>
                       <td className="py-2.5 pr-4">
-                        <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium', badge.className)}>
-                          {badge.label}
+                        <span
+                          data-testid={seeding ? 'sla-seeding' : undefined}
+                          className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium', badge.className)}
+                        >
+                          {seeding ? t('sLADashboard.seeding') : badge.label}
                         </span>
+                        {seeding && (
+                          <p data-testid="sla-notification-held" className="mt-1 text-xs text-muted-foreground">
+                            {t('sLADashboard.held')}
+                          </p>
+                        )}
                       </td>
                       <td className="py-2.5 pr-4 text-muted-foreground">{formatTime(evt.detectedAt)}</td>
                       <td className="py-2.5 text-muted-foreground">

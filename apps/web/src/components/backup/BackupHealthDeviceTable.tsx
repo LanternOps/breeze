@@ -32,6 +32,9 @@ function HistoryBar({ row }: { row: BackupHealthRow }) {
  *  first backup still running says so, which is why it is a warning (#13546). */
 function BackupStatusLabel({ row }: { row: BackupHealthRow }) {
   const { t } = useTranslation('backup');
+  if (row.seed) {
+    return <span data-testid={`backup-health-seeding-${row.key}`}>{t('seedSeries.title')}</span>;
+  }
   if (isFirstBackupInProgress(row)) {
     return <>{t('backupHealth.status.firstBackupRunning')}</>;
   }

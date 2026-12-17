@@ -86,6 +86,30 @@ describe('SnapshotBrowser', () => {
     });
   });
 
+  it('marks only a promoted checkpoint and keeps the newer complete snapshot first', async () => {
+    let refreshed = false;
+    fetchMock.mockImplementation(async input => {
+      if (input === '/backup/snapshots') return makeJsonResponse({ data: [
+        { id: 'new', deviceId: 'dev', label: 'Newest' },
+        { id: 'part', deviceId: 'dev', label: 'Earlier' },
+      ] });
+      if (input === '/backup/seed-series?deviceId=dev') return makeJsonResponse({ data: [
+        { baseSnapshotDbId: 'new', lastAdvanceAt: refreshed ? '2026-10-21T10:00:00Z' : null },
+        { baseSnapshotDbId: 'part', lastAdvanceAt: '2026-10-20T10:00:00Z', outstandingFiles: 7 },
+      ] });
+      return makeJsonResponse({ data: [] });
+    });
+    render(<SnapshotBrowser />);
+    const option = await screen.findByRole('option', { name: /Earlier.*Incomplete backup/ });
+    expect(screen.queryByTestId('seed-restore-notice')).toBeNull();
+    fireEvent.change(option.parentElement!, { target: { value: 'part' } });
+    expect(screen.getByTestId('seed-restore-notice').textContent).toContain('Files not backed up (7)');
+    expect(screen.getByTestId('snapshot-browser-restore-link').getAttribute('href')).toContain('part');
+    refreshed = true;
+    fireEvent.click(screen.getByRole('button', { name: /Refresh/i }));
+    expect(await screen.findByRole('option', { name: /Newest.*Incomplete backup/ })).toBeTruthy();
+  });
+
   it('renders snapshot protection details for the selected snapshot', async () => {
     render(<SnapshotBrowser />);
 

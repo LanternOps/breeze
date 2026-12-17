@@ -43,6 +43,8 @@ import {
   selectedFolderFileTotal,
 } from './folderSelection';
 import RestoreSnapshotStep, {
+  SeedRestoreNotice,
+  useSeedPoints,
   groupSnapshotsByDevice,
   snapshotDeviceKey,
   type RestoreSnapshot,
@@ -158,7 +160,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
   const [pickedSnapshotId, setPickedSnapshotId] = useState(initialSnapshotId ?? '');
   // Source device the operator chose in step 1; null until they pick one.
   const [chosenDeviceKey, setChosenDeviceKey] = useState<string | null>(null);
-  const [restoreType, setRestoreType] = useState<RestoreType>(
+  const [requestedType, setRestoreType] = useState<RestoreType>(
     initialSelectedPaths && initialSelectedPaths.length > 0 ? 'selective' : 'full'
   );
   const [selectedFiles, setSelectedFiles] = useState<Set<string>>(
@@ -287,6 +289,9 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
     return group.snapshots.find((snap) => snap.id === pickedSnapshotId) ?? group.snapshots[0];
   }, [deviceGroups, deviceKey, pickedSnapshotId]);
   const snapshotId = selectedSnapshot?.id ?? '';
+  const points = useSeedPoints(selectedSnapshot?.deviceId, snapshots);
+  const point = points.find(candidate => candidate.baseSnapshotDbId === snapshotId);
+  const restoreType = point ? 'selective' : requestedType;
 
   // #11026: while the file list is being built nothing is cached that is worth
   // keeping, so its arrival starts the listing again from the root.
@@ -482,6 +487,11 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
             body: JSON.stringify(requestBody)
           }),
         errorFallback: 'Failed to start restore',
+        friendly: code => {
+          if (code === 'checkpoint_selective_only') return t('seedRestore.selective');
+          if (code === 'checkpoint_not_ready') return t('seedRestore.notReady');
+          return undefined;
+        },
         parseSuccess: (data) => ((data as { data?: RestoreJob })?.data ?? data) as RestoreJob,
         suppressErrorToast: suppressUnattestedRestoreStepUpToast,
       });
@@ -587,7 +597,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
       )}
       {unattestedStepUp.prompt}
       {restoreError && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div role="alert" data-testid="restore-refusal" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {restoreError}
         </div>
       )}
@@ -633,6 +643,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
         <div className="mt-6 space-y-6">
           {step === 0 && (
             <RestoreSnapshotStep
+              points={points}
               groups={deviceGroups}
               deviceKey={deviceKey}
               onDeviceChange={setChosenDeviceKey}
@@ -644,18 +655,24 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
             />
           )}
 
+          {point && <SeedRestoreNotice point={point} />}
           {step === 1 && (
             <div className="space-y-4">
               <div>
                 <h3 className="text-lg font-semibold text-foreground">{t('restoreWizard.selectRestoreType')}</h3>
-                <p className="text-sm text-muted-foreground">
-                  {t('restoreWizard.fullRestoresEverythingSelectiveRestoresSpecificFiles')} </p>
+                {!point && (
+                  <p className="text-sm text-muted-foreground">
+                    {t('restoreWizard.fullRestoresEverythingSelectiveRestoresSpecificFiles')}
+                  </p>
+                )}
               </div>
               <div className="grid gap-4 md:grid-cols-2">
                 <button
+                  data-testid="restore-type-full"
+                  disabled={Boolean(point)}
                   onClick={() => setRestoreType('full')}
                   className={cn(
-                    'rounded-lg border p-4 text-left',
+                    'rounded-lg border p-4 text-left disabled:opacity-50',
                     restoreType === 'full'
                       ? 'border-primary bg-primary/5'
                       : 'border-muted bg-muted/20'

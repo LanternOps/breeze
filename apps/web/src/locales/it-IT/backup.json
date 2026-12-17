@@ -17,6 +17,11 @@
     "seed_epoch_conflict": "Lo stato di avanzamento del backup iniziale è cambiato prima della conferma del punto di controllo.",
     "seeding_disabled": "Il backup iniziale in più fasi è disattivato."
   },
+  "seedRestore": {
+    "partial": "Backup incompleto",
+    "selective": "Puoi ripristinare solo i file elencati. Seleziona i file che ti servono. Per il ripristino bare metal o di una macchina virtuale è necessario un backup completo.",
+    "notReady": "Questo punto di controllo non è ancora pronto per il ripristino. Breeze deve prima confermarlo e completare l’elenco dei file."
+  },
   "seedSeries": {
     "title": "Backup iniziale",
     "inventorying": "Inventario dei file in corso",
@@ -660,6 +665,9 @@
     "cancelRestoreFailed": "Impossibile annullare il ripristino."
   },
   "sLAConfigDialog": {
+    "seedGrace": "Periodo di tolleranza per il backup iniziale (giorni)",
+    "seedGraceHelp": "Durante il primo backup, le notifiche possono subire ritardi. Gli obiettivi non raggiunti vengono comunque conteggiati.",
+    "saveFailed": "Impossibile salvare la configurazione SLA.",
     "name": "Nome",
     "eGCriticalServersSla": "es. SLA server critici",
     "rpoTargetMinutes": "Obiettivo RPO (minuti)",
@@ -677,6 +685,8 @@
     "scopeRequired": "Scegli almeno un dispositivo o un gruppo di dispositivi."
   },
   "sLADashboard": {
+    "seeding": "Backup iniziale (obiettivo del punto di ripristino non raggiunto)",
+    "held": "Notifica in sospeso",
     "loadingSlaData": "Caricamento dati SLA...",
     "compliance": "Conformita",
     "activeBreaches": "Violazioni attive",
