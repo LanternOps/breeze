@@ -1430,7 +1430,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 				"filesUploaded", len(snapshot.Files),
 				"error", pubErr.Error(),
 			)
-			return snapshot, errors.Join(detail, pubErr)
+			return snapshot, joinManifestError(detail, pubErr)
 		}
 		log.Warn("published a PARTIAL manifest for the aborted run; it restores the files that landed before the source snapshot went away",
 			"snapshotId", snapshot.ID,
@@ -1879,6 +1879,13 @@ func publishSnapshotManifest(ctx context.Context, provider providers.BackupProvi
 			return PublishedObject{}, manifestErr
 		}
 		defer func() { _ = os.Remove(manifestPath) }()
+		info, err := os.Stat(manifestPath)
+		if err != nil {
+			return PublishedObject{}, err
+		}
+		if err := (manifestLimits{}).check(info.Size()); err != nil {
+			return PublishedObject{}, err
+		}
 	}
 
 	obj, err := publishControlObject(ctx, provider, stagingDir, rec, AttestationRoleManifest, snapshot.ID, manifestPath, prepared...)
@@ -2482,6 +2489,7 @@ func recordIncompleteFilesOfTotal(snapshot *Snapshot, failures []error, failedSo
 // streamResult owns the read handle until the command builder finishes.
 // No file slice escapes the pass. The caller closes reader before workspace.
 type streamResult struct {
+	limits                      manifestLimits
 	reader                      *os.File
 	index                       manifestIndex
 	total, failures, references int
@@ -2815,6 +2823,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		}
 		closed = true
 		if err := manifest.Close(); err != nil {
+			return err
+		}
+		if err := result.limits.check(int64(manifest.written)); err != nil {
 			return err
 		}
 		if err := checkManifestPath(filepath.Join(workspace.path, "manifest"), manifest.identity); err != nil {
@@ -3353,7 +3364,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 				"filesUploaded", sink.count,
 				"error", pubErr.Error(),
 			)
-			return snapshot, errors.Join(detail, pubErr)
+			return snapshot, joinManifestError(detail, pubErr)
 		}
 		log.Warn("published a PARTIAL manifest for the aborted run; it restores the files that landed before the source snapshot went away",
 			"snapshotId", snapshot.ID,

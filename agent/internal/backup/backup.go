@@ -1317,6 +1317,11 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			if err := stream.walk.finish(); err != nil {
 				return failRun(err)
 			}
+			var projected int64
+			var seedPrefix string
+			if stream.seed != nil && stream.seed.coverage.InventoryComplete {
+				seedPrefix = path.Join(snapshotRootDir, journal.snapshotID)
+			}
 			if err := stream.walk.drain(func(f backupFile) error {
 				if scanCtx.Err() != nil {
 					return errBackupStopped
@@ -1325,6 +1330,13 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 					if err := c.reconcile.mark(journalLookupKey(f), walkedPath); err != nil {
 						return err
 					}
+				}
+				if seedPrefix != "" {
+					n, err := projectedEntryBytes(seedPrefix, f)
+					if err != nil {
+						return err
+					}
+					projected += n
 				}
 				stream.result.total++
 				stream.result.scanned += f.size
@@ -1336,6 +1348,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 				if errors.Is(err, errBackupStopped) {
 					return stopBackupRun()
 				}
+				return failRun(err)
+			}
+			if err := stream.result.limits.project(projected); err != nil {
 				return failRun(err)
 			}
 			fileCount = stream.result.total
@@ -1750,7 +1765,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		if errors.Is(snapErr, errBackupStopped) {
 			return stopBackupRun()
 		}
-		combinedErr := errors.Join(scanErr, snapErr)
+		combinedErr := joinManifestError(scanErr, snapErr)
 		job.Status = jobStatusFailed
 		job.Error = combinedErr
 		return job, combinedErr

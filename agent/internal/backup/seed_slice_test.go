@@ -176,19 +176,39 @@ func TestOrdinarySeedRetention(t *testing.T) {
 	}{
 		{"past", -40, false}, {"recent", 29, false}, {"boundary", 30, true}, {"future", 90, true},
 		{"busy", 90, false},
+		// Each guard must retain the whole inventory on its own.
+		{"fresh-marker-stale-files", 29, false},
+		{"stale-marker-fresh-file", 29, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newSeriesServer(t, 3)
 			s.slice(t, 1, "", "")
 			dir := seedStateDir(s.stage, "cfg")
-			path := inventoryDir(dir, s.next.LayoutFingerprint)
-			marker := filepath.Join(path, "outstanding")
-			// Make the crash log newer than the owner and cursor, as on a later slice.
-			latest := time.Now().Add(2 * 24 * time.Hour)
-			if err := os.Chtimes(marker, latest, latest); err != nil {
+			state, err := openSeedState(dir, false)
+			if err != nil {
 				t.Fatal(err)
 			}
-			info, err := os.Stat(marker)
+			defer state.close()
+			path := inventoryDir("", s.next.LayoutFingerprint)
+			marker := filepath.Join(path, "outstanding")
+			// Make the crash log newer than the owner and cursor, as on a later slice.
+			newest := marker
+			switch tc.name {
+			case "fresh-marker-stale-files":
+				newest = "active.json"
+			case "stale-marker-fresh-file":
+				newest = filepath.Join(path, "cursor")
+			}
+			// At day 29 the untouched state is already 31 days old.
+			baseline, err := state.config.Stat(marker)
+			if err != nil {
+				t.Fatal(err)
+			}
+			latest := baseline.ModTime().Add(2 * 24 * time.Hour)
+			if err := state.config.Chtimes(newest, latest, latest); err != nil {
+				t.Fatal(err)
+			}
+			info, err := state.config.Stat(newest)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -196,11 +216,6 @@ func TestOrdinarySeedRetention(t *testing.T) {
 			s.seedNow = func() time.Time { return now }
 			var unlock func()
 			if tc.name == "busy" {
-				state, err := openSeedState(dir, false)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer state.close()
 				unlock, err = lockSeedFile(state.config, "series.lock")
 				if err != nil {
 					t.Fatal(err)
@@ -213,8 +228,8 @@ func TestOrdinarySeedRetention(t *testing.T) {
 			if err != nil || job.Status != jobStatusCompleted {
 				t.Fatal(job, err)
 			}
-			for _, file := range []string{path, marker, filepath.Join(dir, "active.json")} {
-				_, err = os.Stat(file)
+			for _, file := range []string{path, marker, "active.json"} {
+				_, err = state.config.Stat(file)
 				if tc.retire && !errors.Is(err, os.ErrNotExist) || !tc.retire && err != nil {
 					t.Errorf("retire=%v: %s: %v", tc.retire, file, err)
 				}

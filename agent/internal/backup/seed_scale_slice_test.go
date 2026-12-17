@@ -20,7 +20,12 @@ import (
 	"github.com/breeze-rmm/agent/internal/backup/storagesession"
 )
 
+const closingSlice = 4
+
 type seedScaleSlice struct {
+	Entries      int64
+	Outcomes     seedOutcomes
+	CoverageKind string
 	seedScalePhase
 	Ordinal, ResolveCalls, Uploads int
 	PublishSeconds                 float64
@@ -149,17 +154,47 @@ func (p *scaleWriter) SeedAdmissionError() error {
 // need fresh processes and are enforced by TestSeedScale only.
 func TestSeedScaleThreeSlices(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for ordinal := 1; ordinal <= 3; ordinal++ {
+	var baseEntries int64
+	for ordinal := 1; ordinal <= closingSlice; ordinal++ {
 		t.Setenv("BREEZE_BACKUP_ACCEPTANCE_ORDINAL", strconv.Itoa(ordinal))
-		if got := measureSeedSlice(t, 11).Slices[0].PeakWorkspaceBytes; got == 0 {
+		s := measureSeedSlice(t, 11).Slices[0]
+		s.checkEntries(t, baseEntries)
+		baseEntries = s.Entries
+		if s.PeakWorkspaceBytes == 0 {
 			t.Fatalf("slice %d missed the workspace between sampler ticks", ordinal)
 		}
 	}
 }
 
+func (s seedScaleSlice) checkEntries(t *testing.T, base int64) {
+	t.Helper()
+	o := s.Outcomes
+	if o.Carried+o.Replaced+o.DroppedDeleted+o.DroppedByFilter != base || (s.Ordinal == closingSlice && s.Entries != base) {
+		t.Fatalf("base entries %d, slice %+v", base, s)
+	}
+}
+
+// One rename per hundred files gives a deletion and an addition without
+// growing the fixture. Change a separate file's size even on coarse clocks.
+func changeSeedScaleTree(t *testing.T, count int) int {
+	t.Helper()
+	n := max(1, count/100)
+	for i := range n {
+		old, _ := seedScaleFile(i*100 + 2)
+		if err := os.Rename(old, filepath.Join(filepath.Dir(old), fmt.Sprintf("added-%d", i))); err != nil {
+			t.Fatal(err)
+		}
+		changed, size := seedScaleFile(i*100 + 1)
+		if err := os.Truncate(changed, size+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return n
+}
+
 func measureSeedSlice(t *testing.T, count int) seedScaleResult {
 	ordinal, err := strconv.Atoi(os.Getenv("BREEZE_BACKUP_ACCEPTANCE_ORDINAL"))
-	if err != nil || ordinal < 1 || ordinal > 3 {
+	if err != nil || ordinal < 1 || ordinal > closingSlice {
 		t.Fatal("bad ordinal")
 	}
 	root, err := filepath.Abs(seedScaleRoot)
@@ -177,7 +212,13 @@ func measureSeedSlice(t *testing.T, count int) seedScaleResult {
 	}
 	store := &scaleStore{}
 	quota := count*ordinal/3 - count*(ordinal-1)/3
-	p := &scaleWriter{newParallelWriterID(t, store, id(ordinal)), store, quota}
+	wantKind, limit := checkpointKind, quota
+	if ordinal == closingSlice {
+		block.SliceKind, wantKind = "reconcile", selectionComplete
+		quota = 2 * changeSeedScaleTree(t, count)
+		limit = count // leave room to exhaust the walk after the last upload
+	}
+	p := &scaleWriter{newParallelWriterID(t, store, id(ordinal)), store, limit}
 	stage := privateStreamStage(t, filepath.Dir(root))
 	m := brokeredManager(p, root, stage, id(ordinal))
 	m.config.Seed = &SeedConfig{ConfigID: "scale", Block: block}
@@ -197,10 +238,15 @@ func measureSeedSlice(t *testing.T, count int) seedScaleResult {
 	store.workspace = filepath.Join(stage, ".breeze-file-spool")
 	s.seedScalePhase = measureSeedScalePhase(t, store.workspace, func() {
 		job, err := m.runWithPass(t.Context(), nil, &streamRun{})
-		if err != nil || job.Snapshot == nil || job.Snapshot.CoverageKind != checkpointKind ||
+		if err != nil || job.Snapshot == nil || job.Snapshot.CoverageKind != wantKind ||
 			job.Snapshot.Coverage == nil || job.Snapshot.Coverage.Ordinal != ordinal ||
-			job.FilesBackedUp < count*ordinal/3 { // directory metadata can add entries
+			job.FilesBackedUp < count*min(ordinal, 3)/3 { // directory metadata can add entries
 			t.Fatalf("slice %d: job=%+v err=%v", ordinal, job, err)
+		}
+		s.CoverageKind = job.Snapshot.CoverageKind
+		s.Entries, s.Outcomes = job.SeedResult.FilesCovered, job.SeedResult.Outcomes
+		if ordinal == closingSlice && (s.Outcomes.DroppedDeleted != int64(quota/2) || job.ReferencedFiles != count-quota || job.ErrorCount != 0 || job.SeedResult.OutstandingFiles != 0) {
+			t.Fatalf("reconcile refs=%d errors=%d result=%+v", job.ReferencedFiles, job.ErrorCount, job.SeedResult)
 		}
 	})
 	s.PeakWorkspaceBytes = max(s.PeakWorkspaceBytes, store.publishWorkspace)
