@@ -40,6 +40,7 @@ const reviewedShell = new Map([
   ['scripts/check-guided-setup-upgrade.sh', '92a02965efc6622b934a33e83922cf5a7fe3b0de19366bf0a10b4ed42bf2ebbb'],
   ['scripts/check-caddyfile-local-certs.sh', '5bdc5a3388e4b3d842dbfd4332a595536d9c2c5cb61e40cfe94ca9aec7c0e6a8'],
   ['scripts/check-tunnel-site-routing.sh', 'e4a6d0e158e5ee1082c13d09197279c09fb9225115cb7160a14d606880a0a397'],
+  ['scripts/check-api-slot-routing.sh', '8ae429573e8c05aac893dceba0e92dd79c42f12d1cf25d120f4de750dcc60a72'],
   ['scripts/security/check-env-example-version-pin.sh', '9e6564206b07061b183d236130c13ee3b0266f11950f334e6b2518b46666e2a8'],
 ]);
 

@@ -1063,6 +1063,20 @@ describe('POST /:id/viewer/offer — concurrent second offer (#8947)', () => {
     expect(store.get(desktopStartInFlightRedisKey(SESSION_ID))).toBe(IN_FLIGHT_COMMAND);
   });
 
+  it('with slots configured, refuses an agent that is not connected here before any side effect (#13656 W3a2)', async () => {
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    try {
+      rigDesktopStartIntentSelects({ lockedStatus: 'pending' });
+      const res = await offerRequest();
+      expect(res.status).toBe(502);
+      expect(db.update).not.toHaveBeenCalled();
+      expect(sendCommandToAgent).not.toHaveBeenCalled();
+      expect(store.size).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('accepts a reconnect offer once the answer is stored', async () => {
     store.set(desktopStartInFlightRedisKey(SESSION_ID), IN_FLIGHT_COMMAND);
     rigDesktopStartIntentSelects({

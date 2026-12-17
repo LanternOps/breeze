@@ -1446,6 +1446,20 @@ describe('remote sessions — site-scope enforcement', () => {
         expect(vi.mocked(sendCommandToAgent)).not.toHaveBeenCalled();
       });
 
+      it('with slots configured, refuses an agent that is not connected here before any side effect (#13656 W3a2)', async () => {
+        vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+        try {
+          primeOffer('pending');
+          const res = await offer();
+          expect(res.status).toBe(503);
+          expect((await res.json()).code).toBe('DEVICE_UNREACHABLE');
+          expect(db.update).not.toHaveBeenCalled();
+          expect(vi.mocked(sendCommandToAgent)).not.toHaveBeenCalled();
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      });
+
       it('accepts a reconnect offer on an active session', async () => {
         primeOffer('active', { startCommandId: IN_FLIGHT_COMMAND, hasAnswer: true });
         readDesktopStartInFlight.mockResolvedValueOnce(IN_FLIGHT_COMMAND);

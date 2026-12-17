@@ -130,6 +130,18 @@ describe('GET /devices/:id/sessions/live permission', () => {
     expect(sendCommandMock).toHaveBeenCalledTimes(1);
   });
 
+  it('with slots configured, an agent that is not connected here is sent nothing (#13656 W3a2)', async () => {
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    try {
+      getUserPermissionsMock.mockResolvedValue(grants('devices:read', 'devices:execute'));
+      const res = await app().request(`/devices/${DEVICE_ID}/sessions/live`);
+      expect({ status: res.status, body: await res.json() }).toEqual({ status: 502, body: { error: 'agent offline' } });
+      expect(sendCommandMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('keeps the stored session list on devices:read', async () => {
     getUserPermissionsMock.mockResolvedValue(grants('devices:read'));
     const res = await app().request(`/devices/${DEVICE_ID}/sessions/active`);
