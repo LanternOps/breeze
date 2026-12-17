@@ -1590,6 +1590,27 @@ describe('preview port: bulk Lock skips devices whose agent cannot lock (#14375)
     await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledWith([DEV_1], 'lock'));
   });
 
+  it('tells the user an offline device waits 15 minutes, in the confirm and in the result', async () => {
+    const offline = gamma({ os: 'linux', agentVersion: '0.134.0', status: 'offline' });
+    vi.mocked(sendBulkCommand).mockResolvedValue({
+      commands: [{}, {}], failed: [], skipped: [], queuedOffline: [offline.id],
+    } as never);
+    const rows = [win(), offline];
+    await mount(rows);
+    await bulk('lock', rows);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('1 offline');
+    expect(dialog).toHaveTextContent('reconnects within 15 minutes; after that the lock expires and never runs');
+    expect(dialog.textContent).not.toContain('queued for next check-in');
+
+    fireEvent.click(screen.getByTestId('confirm-bulk-command'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'success', message: expect.stringMatching(/1 waiting up to 15 minutes for offline devices, then expiring/),
+    })));
+    expect(messages().some((m) => /queued for offline devices/.test(m))).toBe(false);
+  });
+
   it('refuses outright, sending nothing, when no selected device can be locked', async () => {
     const rows = [mac(), oldWin()];
     await mount(rows);

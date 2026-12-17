@@ -8,6 +8,7 @@ import { db, runAfterDbContextCommit } from '../../db';
 import { deviceCommands, devices } from '../../db/schema';
 import { authMiddleware, requireInteractiveSession, requireMfa, requireScope, requirePermission, withAuthDbAccessContext, dbAccessContextFromAuth, type AuthContext } from '../../middleware/auth';
 import { lockOfflinePolicy, lockRefusal, type LockRefusalCode } from '../../services/deviceLock';
+import type { LockSkipReason } from '@breeze/shared';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { getPagination, getDeviceWithOrgCheck, canAccessDeviceSite, projectPublicDeviceForCaller } from './helpers';
 import { deviceCommandsInCurrentOrg } from './commandOrgScope';
@@ -219,7 +220,7 @@ commandsRoutes.post(
       // skipped, with the reason, rather than sent a `lock` that could not work.
       const skipped: Array<
         | { deviceId: string; code: 'ALREADY_PENDING'; commandId: string }
-        | { deviceId: string; code: LockRefusalCode; message: string; minAgentVersion?: string }
+        | { deviceId: string; code: LockRefusalCode; reason: LockSkipReason; message: string; minAgentVersion?: string }
       > = [];
 
       for (const deviceId of deviceIds) {
@@ -255,6 +256,7 @@ commandsRoutes.post(
             skipped.push({
               deviceId,
               code: refusal.code,
+              reason: refusal.skipReason,
               message: refusal.message,
               ...(refusal.minAgentVersion ? { minAgentVersion: refusal.minAgentVersion } : {}),
             });
@@ -624,6 +626,7 @@ commandsRoutes.post(
           return c.json({
             error: refusal.message,
             code: refusal.code,
+            reason: refusal.skipReason,
             ...(refusal.minAgentVersion
               ? { agentVersion: device.agentVersion, minAgentVersion: refusal.minAgentVersion }
               : {}),

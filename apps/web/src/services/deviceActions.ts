@@ -1,3 +1,4 @@
+import type { LockSkipReason } from '@breeze/shared';
 import { i18n } from '../lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
 import { extractApiError } from '../lib/apiError';
@@ -41,11 +42,13 @@ export type BulkCommandSkipped =
     code: 'ALREADY_PENDING';
     commandId: string;
   }
-  // #14375: the device's agent cannot lock its session (macOS, or an agent
-  // older than the helper-based lock); `lock` was not sent to it.
+  // #14375: the device's agent cannot lock its session (macOS, another
+  // unsupported OS, or an agent older than the helper-based lock); `lock` was
+  // not sent to it. `reason` is @breeze/shared's LockSkipReason.
   | {
     deviceId: string;
     code: 'LOCK_NOT_SUPPORTED' | 'AGENT_UPGRADE_REQUIRED';
+    reason?: LockSkipReason;
     message: string;
     minAgentVersion?: string;
   };

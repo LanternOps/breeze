@@ -2940,6 +2940,7 @@
       "lockSkipped": "Kilitle, seçili cihazlardan {{count}} tanesini atlıyor: {{reasons}}.",
       "lockNoneSupported": "Kilitle, seçili cihazların hiçbirinde çalıştırılamaz: {{reasons}}.",
       "lockReasonMacos": "macOS’ta desteklenmiyor ({{count}})",
+      "lockReasonOsNotSupported": "bu cihazda desteklenmiyor ({{count}})",
       "lockReasonAgentUpgrade": "ajan {{version}} veya üstü gerekli ({{count}})",
       "lockUnsupportedTail": ", {{count}} atlandı ({{reasons}})",
       "bulkActionFailed": "Toplu {{action}} işlemi başarısız oldu",
@@ -2989,6 +2990,7 @@
       "wakeSentWatching": "Wake-on-LAN, {{relay}} üzerinden {{hostname}} cihazına gönderildi ({{broadcast}}). Çevrimiçi olması bekleniyor…",
       "wakeTimeout": "{{hostname}} 4 dakika içinde çevrimiçi olmadı. Ethernet + BIOS WoL ayarını kontrol edin.",
       "queuedOfflineTail": ", {{count}} çevrimdışı cihaz için sıraya alındı",
+      "lockQueuedOfflineTail": ", {{count}} çevrimdışı cihaz için en fazla {{minutes}} dakika bekliyor, sonra süresi doluyor",
       "runsWhenOnline": "Cihaz çevrimiçi olduğunda çalışır — son geçerlilik: {{date}}",
       "runsWhenOnlineNoExpiry": "Cihaz çevrimiçi olduğunda çalışır",
       "deleteManualFailed": "{{hostname}} silinemedi.",
@@ -3070,6 +3072,7 @@
     "confirmBulkCommand": {
       "message": "{{action}} komutu {{count}} cihaza {{scope}} gönderilecek.",
       "messageSplit": "{{action}} komutu {{count}} cihaza {{scope}} gönderilecek: {{online}} şu an çevrimiçi · {{queued}} sonraki check-in için sırada.",
+      "messageSplitLock": "{{action}} komutu {{count}} cihaza {{scope}} gönderilecek: {{online}} şu an çevrimiçi · {{queued}} çevrimdışı. Çevrimdışı bir cihaz yalnızca {{minutes}} dakika içinde yeniden bağlanırsa kilitlenir; sonrasında kilit komutunun süresi dolar ve hiç çalışmaz.",
       "scopeMulti": "{{count}} kuruluş genelinde ({{orgs}})",
       "scopeSingle": "{{org}} içinde",
       "title": "{{action}}: {{count}} cihaz?",
@@ -5832,7 +5835,10 @@
         "notManual": "Manuel varlık olmayan: {{formatted}}",
         "decommissioned": "Çıkarılan: {{formatted}}",
         "status": "Bu işlemin atladığı bir durumda: {{formatted}}",
-        "admissionState": "İnceleme durumu bu işleme izin vermiyor: {{formatted}}"
+        "admissionState": "İnceleme durumu bu işleme izin vermiyor: {{formatted}}",
+        "lockMacos": "Kilitle macOS’ta desteklenmiyor: {{formatted}}",
+        "lockOsNotSupported": "Kilitle bu cihazda desteklenmiyor: {{formatted}}",
+        "lockAgentUpgrade": "{{version}} sürümünden eski ajan: {{formatted}}"
       },
       "devices": "Bu kararın kapsadığı cihazlar",
       "deviceReported": "Cihazların kendileri hakkında bildirdiği değerler olan {{fields}} ile seçildi.",

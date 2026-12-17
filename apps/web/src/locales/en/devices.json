@@ -2941,6 +2941,7 @@
       "lockSkipped": "Lock skips {{count}} of the selected devices: {{reasons}}.",
       "lockNoneSupported": "Lock can't run on any of the selected devices: {{reasons}}.",
       "lockReasonMacos": "not supported on macOS ({{count}})",
+      "lockReasonOsNotSupported": "not supported on this device ({{count}})",
       "lockReasonAgentUpgrade": "needs agent {{version}} or later ({{count}})",
       "lockUnsupportedTail": ", {{count}} skipped ({{reasons}})",
       "bulkActionFailed": "Failed bulk {{action}}",
@@ -2979,6 +2980,7 @@
       "permanentDeleting": "Permanently deleting {{hostname}}…",
       "permanentlyDeleted": "{{hostname}} permanently deleted",
       "queuedOfflineTail": ", {{count}} queued for offline devices",
+      "lockQueuedOfflineTail": ", {{count}} waiting up to {{minutes}} minutes for offline devices, then expiring",
       "refreshFailed": "Couldn't refresh devices. The list shown may be out of date.",
       "restored": "Restored",
       "runsWhenOnline": "Runs when the device is online — expires {{date}}",
@@ -3070,6 +3072,7 @@
     "confirmBulkCommand": {
       "message": "{{action}} will be sent to {{count}} device(s) {{scope}}.",
       "messageSplit": "{{action}} will be sent to {{count}} device(s) {{scope}}: {{online}} online now · {{queued}} queued for next check-in.",
+      "messageSplitLock": "{{action}} will be sent to {{count}} device(s) {{scope}}: {{online}} online now · {{queued}} offline. An offline device is locked only if it reconnects within {{minutes}} minutes; after that the lock expires and never runs.",
       "scopeMulti": "across {{count}} organizations ({{orgs}})",
       "scopeSingle": "in {{org}}",
       "title": "{{action}} {{count}} device(s)?",
@@ -5832,7 +5835,10 @@
         "notManual": "Not manual assets: {{formatted}}",
         "decommissioned": "Removed: {{formatted}}",
         "status": "In a status this action skips: {{formatted}}",
-        "admissionState": "Review state does not allow this action: {{formatted}}"
+        "admissionState": "Review state does not allow this action: {{formatted}}",
+        "lockMacos": "Lock is not supported on macOS: {{formatted}}",
+        "lockOsNotSupported": "Lock is not supported on this device: {{formatted}}",
+        "lockAgentUpgrade": "Agent older than {{version}}: {{formatted}}"
       },
       "devices": "Devices this decision covers",
       "deviceReported": "Selected by {{fields}}, which devices report about themselves.",

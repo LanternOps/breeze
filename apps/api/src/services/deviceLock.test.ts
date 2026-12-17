@@ -16,9 +16,16 @@ describe('lockRefusal (#14375)', () => {
 
   it('refuses macOS with a reason that names it, and no upgrade hint', () => {
     const r = lockRefusal({ osType: 'macos', agentVersion: '9.9.9' });
-    expect(r).toMatchObject({ reason: 'os_not_supported', code: 'LOCK_NOT_SUPPORTED' });
+    expect(r).toMatchObject({ reason: 'os_not_supported', skipReason: 'lockMacos', code: 'LOCK_NOT_SUPPORTED' });
     expect(r?.message).toContain('macOS');
     expect(r?.minAgentVersion).toBeUndefined();
+  });
+
+  it('words any other unsupported OS as this device, never as macOS', () => {
+    const r = lockRefusal({ osType: 'freebsd', agentVersion: '9.9.9' });
+    expect(r).toMatchObject({ reason: 'os_not_supported', skipReason: 'lockOsNotSupported', code: 'LOCK_NOT_SUPPORTED' });
+    expect(r?.message).not.toContain('macOS');
+    expect(r?.message).toContain("this device's operating system");
   });
 
   it('asks for an agent upgrade, naming the minimum, on an older or unknown agent', () => {
@@ -26,6 +33,7 @@ describe('lockRefusal (#14375)', () => {
       const r = lockRefusal({ osType: 'windows', agentVersion });
       expect(r, String(agentVersion)).toMatchObject({
         reason: 'agent_upgrade_required',
+        skipReason: 'lockAgentUpgrade',
         code: 'AGENT_UPGRADE_REQUIRED',
         minAgentVersion: LOCK_MIN_AGENT_VERSION,
       });

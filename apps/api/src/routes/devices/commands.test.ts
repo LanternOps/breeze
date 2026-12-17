@@ -1908,7 +1908,7 @@ describe('device commands routes', () => {
       const res = await single(oldId);
       expect(res.status).toBe(409);
       expect(await res.json()).toMatchObject({
-        code: 'AGENT_UPGRADE_REQUIRED', agentVersion: '0.133.0', minAgentVersion: '0.134.0',
+        code: 'AGENT_UPGRADE_REQUIRED', reason: 'lockAgentUpgrade', agentVersion: '0.133.0', minAgentVersion: '0.134.0',
       });
       expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
     });
@@ -1974,8 +1974,8 @@ describe('device commands routes', () => {
       expect(body.queuedOffline).toEqual([offId]);
       expect(body.failed).toEqual([]);
       expect(body.skipped).toEqual([
-        { deviceId: macId, code: 'LOCK_NOT_SUPPORTED', message: expect.stringContaining('macOS') },
-        { deviceId: oldId, code: 'AGENT_UPGRADE_REQUIRED', message: expect.stringContaining('0.134.0'), minAgentVersion: '0.134.0' },
+        { deviceId: macId, code: 'LOCK_NOT_SUPPORTED', reason: 'lockMacos', message: expect.stringContaining('macOS') },
+        { deviceId: oldId, code: 'AGENT_UPGRADE_REQUIRED', reason: 'lockAgentUpgrade', message: expect.stringContaining('0.134.0'), minAgentVersion: '0.134.0' },
       ]);
       expect(dispatchDeviceCommandMock).toHaveBeenCalledTimes(2);
       expect(dispatchDeviceCommandMock).not.toHaveBeenCalledWith(expect.objectContaining({ deviceId: macId }));

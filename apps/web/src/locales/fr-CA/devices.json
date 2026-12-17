@@ -2935,6 +2935,7 @@
       "lockSkipped": "Verrouiller ignore {{count}} des appareils sélectionnés : {{reasons}}.",
       "lockNoneSupported": "Verrouiller ne peut s’exécuter sur aucun des appareils sélectionnés : {{reasons}}.",
       "lockReasonMacos": "non pris en charge sur macOS ({{count}})",
+      "lockReasonOsNotSupported": "non pris en charge sur cet appareil ({{count}})",
       "lockReasonAgentUpgrade": "nécessite l’agent {{version}} ou une version ultérieure ({{count}})",
       "lockUnsupportedTail": ", {{count}} ignorés ({{reasons}})",
       "bulkActionFailed": "Échec de l'action groupée {{action}}",
@@ -2984,6 +2985,7 @@
       "wakeSentWatching": "Wake-on-LAN envoyé à {{hostname}} via {{relay}} ({{broadcast}}). En attente de sa connexion…",
       "wakeTimeout": "{{hostname}} n'est pas passé en ligne en 4 minutes. Vérifiez l'ethernet + BIOS WoL.",
       "queuedOfflineTail": ", {{count}} en file d'attente pour des appareils hors ligne",
+      "lockQueuedOfflineTail": ", {{count}} attendent jusqu’à {{minutes}} minutes des appareils hors ligne, puis expirent",
       "runsWhenOnline": "S'exécute quand l'appareil est en ligne — expire le {{date}}",
       "runsWhenOnlineNoExpiry": "S'exécute quand l'appareil est en ligne",
       "deleteManualFailed": "Échec de la suppression de {{hostname}}.",
@@ -3070,6 +3072,7 @@
     "confirmBulkCommand": {
       "message": "{{action}} sera envoyé à {{count}} appareil(s) {{scope}}.",
       "messageSplit": "{{action}} sera envoyé à {{count}} appareil(s) {{scope}} : {{online}} en ligne maintenant · {{queued}} en file d'attente jusqu'au prochain check-in.",
+      "messageSplitLock": "{{action}} sera envoyé à {{count}} appareil(s) {{scope}} : {{online}} en ligne maintenant · {{queued}} hors ligne. Un appareil hors ligne n’est verrouillé que s’il se reconnecte dans les {{minutes}} minutes; ensuite, le verrouillage expire et ne s’exécute jamais.",
       "scopeMulti": "dans {{count}} organisations ({{orgs}})",
       "scopeSingle": "dans {{org}}",
       "title": "{{action}} : {{count}} appareil(s) ?",
@@ -5832,7 +5835,10 @@
         "notManual": "Pas des actifs manuels : {{formatted}}",
         "decommissioned": "Retirés : {{formatted}}",
         "status": "Dans un état que cette action ignore : {{formatted}}",
-        "admissionState": "L’état de révision ne permet pas cette action : {{formatted}}"
+        "admissionState": "L’état de révision ne permet pas cette action : {{formatted}}",
+        "lockMacos": "Verrouiller n’est pas pris en charge sur macOS : {{formatted}}",
+        "lockOsNotSupported": "Verrouiller n’est pas pris en charge sur cet appareil : {{formatted}}",
+        "lockAgentUpgrade": "Agent antérieur à {{version}} : {{formatted}}"
       },
       "devices": "Appareils visés par cette décision",
       "deviceReported": "Sélectionnés par {{fields}}, des valeurs que les appareils déclarent eux-mêmes.",

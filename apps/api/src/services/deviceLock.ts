@@ -1,7 +1,8 @@
 import {
   LOCK_MIN_AGENT_VERSION,
   LOCK_OFFLINE_WAIT_MINUTES,
-  lockUnsupportedReason,
+  lockSkipReason,
+  type LockSkipReason,
   type LockUnsupportedReason,
 } from '@breeze/shared';
 import { deliveryTtlMs, type OfflinePolicy } from './commandOfflinePolicy';
@@ -22,6 +23,8 @@ export type LockRefusalCode = 'LOCK_NOT_SUPPORTED' | 'AGENT_UPGRADE_REQUIRED';
 
 export interface LockRefusal {
   reason: LockUnsupportedReason;
+  /** The shared skip reason the console words: macOS, any other OS, or an old agent. */
+  skipReason: LockSkipReason;
   code: LockRefusalCode;
   message: string;
   /** Present when an agent upgrade would make the device lockable. */
@@ -30,22 +33,24 @@ export interface LockRefusal {
 
 /** Why `lock` must not be sent to this device, or null when it may be. */
 export function lockRefusal(device: { osType: string | null; agentVersion: string | null }): LockRefusal | null {
-  const reason = lockUnsupportedReason(device.osType, device.agentVersion);
-  if (reason === null) return null;
-  if (reason === 'os_not_supported') {
+  const skipReason = lockSkipReason(device.osType, device.agentVersion);
+  if (skipReason === null) return null;
+  if (skipReason === 'lockAgentUpgrade') {
     return {
-      reason,
-      code: 'LOCK_NOT_SUPPORTED',
-      message: device.osType === 'macos'
-        ? 'Lock is not supported on macOS: the agent has no supported way to lock a signed-in user\'s screen there.'
-        : 'Lock is not supported on this device\'s operating system.',
+      reason: 'agent_upgrade_required',
+      skipReason,
+      code: 'AGENT_UPGRADE_REQUIRED',
+      message: `Lock needs Breeze agent ${LOCK_MIN_AGENT_VERSION} or later; update this device's agent first.`,
+      minAgentVersion: LOCK_MIN_AGENT_VERSION,
     };
   }
   return {
-    reason,
-    code: 'AGENT_UPGRADE_REQUIRED',
-    message: `Lock needs Breeze agent ${LOCK_MIN_AGENT_VERSION} or later; update this device's agent first.`,
-    minAgentVersion: LOCK_MIN_AGENT_VERSION,
+    reason: 'os_not_supported',
+    skipReason,
+    code: 'LOCK_NOT_SUPPORTED',
+    message: skipReason === 'lockMacos'
+      ? 'Lock is not supported on macOS: the agent has no supported way to lock a signed-in user\'s screen there.'
+      : 'Lock is not supported on this device\'s operating system.',
   };
 }
 

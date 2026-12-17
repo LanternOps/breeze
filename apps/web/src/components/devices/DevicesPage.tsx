@@ -75,7 +75,13 @@ import ForcePermanentDeleteDialog, { permanentDeleteRequest, uninstallNotConfirm
 import { scopeConfirmMessage } from '@/lib/scopeConfirmMessage';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
 import { BULK_GROUP_MEMBERSHIP_CAP, BULK_SITE_MOVE_CAP, CONFIRM_REQUIRED_BULK_COMMANDS, DECOMMISSION_BLOCKED_BULK_ACTIONS, QUEUEING_BULK_COMMANDS, bulkGroupMembershipBlock, bulkMoveSiteAgents, bulkMoveSiteBlock, isCommandQueueable } from './bulkActionGating';
-import { lockSkipCountsFromResult, lockSkipReasons, lockSkipTotal, partitionLockTargets } from './lockEligibility';
+import {
+  LOCK_OFFLINE_WAIT_MINUTES,
+  lockSkipCountsFromResult,
+  lockSkipReasons,
+  lockSkipTotal,
+  partitionLockTargets,
+} from './lockEligibility';
 import ChangeSiteModal from './ChangeSiteModal';
 import BulkGroupMembershipDialog, { type BulkGroupMembershipMode } from './BulkGroupMembershipDialog';
 import { summarizeBulkSiteMove, type BulkSiteMoveFailureOutcome, type BulkSiteMoveResponse } from './bulkSiteMove';
@@ -2251,7 +2257,12 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
             + (lockSkippedCount > 0
               ? t('devicesPage.toasts.lockUnsupportedTail', { count: lockSkippedCount, reasons: lockSkipReasons(lockSkips, t) })
               : '');
-          const queuedTail = queuedCount > 0 ? t('devicesPage.toasts.queuedOfflineTail', { count: queuedCount }) : '';
+          const queuedTail = queuedCount === 0
+            ? ''
+            : action === 'lock'
+              // #14375: an offline lock waits a few minutes, then expires.
+              ? t('devicesPage.toasts.lockQueuedOfflineTail', { count: queuedCount, minutes: LOCK_OFFLINE_WAIT_MINUTES })
+              : t('devicesPage.toasts.queuedOfflineTail', { count: queuedCount });
 
           if (failedCount === 0) {
             showToast({
@@ -3464,12 +3475,13 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
             confirmLabel={verb}
             confirmTestId="confirm-bulk-command"
             message={split
-              ? t('devicesPage.confirmBulkCommand.messageSplit', {
+              ? t(action === 'lock' ? 'devicesPage.confirmBulkCommand.messageSplitLock' : 'devicesPage.confirmBulkCommand.messageSplit', {
                 action: verb,
                 count: targets.length,
                 scope,
                 online,
                 queued: targets.length - online,
+                minutes: LOCK_OFFLINE_WAIT_MINUTES,
               })
               : t('devicesPage.confirmBulkCommand.message', {
                 action: verb,
