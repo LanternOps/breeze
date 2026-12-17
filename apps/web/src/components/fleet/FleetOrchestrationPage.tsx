@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Shield, Rocket, Package, FolderTree, Clock, Zap, Bell,
@@ -11,6 +12,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { getOrgScope, orgScopeKey, useOrgScope } from '@/hooks/useOrgScope';
 import { useAiStore } from '@/stores/aiStore';
 import { usePermissions } from '@/lib/permissions';
+import { modalAbove, trapTab, useOverlayFocusRecovery } from '../shared/overlayFocus';
 import FindingsFeed from './FindingsFeed';
 import FixPickerModal from './FixPickerModal';
 import RunProgressPanel from './RunProgressPanel';
@@ -232,6 +234,33 @@ export default function FleetOrchestrationPage() {
   // The run with the organization of the finding it was started for.
   const [activeRun, setActiveRun] = useState<{ id: string; orgId: string } | null>(null);
   const activeRunId = activeRun?.id ?? null;
+  const runPanelRef = useRef<HTMLElement>(null);
+
+  // The run-progress panel opens over the finding drawer, whose focus trap
+  // would otherwise keep the keyboard out of it: it takes focus when it opens
+  // and hands it back when it closes (Remediate, inside the drawer), so the
+  // next Escape reaches the drawer however the panel was closed. A return
+  // target that has gone (the drawer closed with it, on an organization
+  // switch) gets nothing.
+  useEffect(() => {
+    if (!activeRunId) return;
+    const returnTo = document.activeElement;
+    runPanelRef.current?.focus();
+    return () => {
+      if (returnTo instanceof HTMLElement && returnTo.isConnected) returnTo.focus();
+    };
+  }, [activeRunId]);
+
+  // The panel's own Tab trap and focus recovery (shared with the Drawer). It
+  // stays a hand-drawn overlay — the shared Drawer would add a second header
+  // over RunProgressPanel's own — so Shift+Tab must be stopped here from
+  // dropping the keyboard into the drawer under its backdrop, and a Retry that
+  // unmounts on success must not leave focus on the page body. Escape needs
+  // nothing: RunProgressPanel hears it on `window`.
+  useOverlayFocusRecovery(runPanelRef, {
+    active: activeRunId !== null,
+    isTopLayer: () => !!runPanelRef.current && !modalAbove(runPanelRef.current, false),
+  });
 
   // The page follows the organization switcher (#13852): the stat strip
   // reloads for the switcher's organization, and an open remediation of
@@ -455,23 +484,31 @@ export default function FleetOrchestrationPage() {
         />
       )}
 
-      {activeRunId && (
+      {/* Into the body like the finding drawer it opens over, and after it:
+          the later layer at the same z-index is the one on top, so the panel
+          and its backdrop cover the drawer (a backdrop click closes the panel
+          alone). */}
+      {activeRunId && typeof document !== 'undefined' && createPortal(
         <>
           <div
-            className="fixed inset-0 z-40 bg-black/40"
+            className="fixed inset-0 z-50 bg-black/40"
             onClick={() => setActiveRun(null)}
             data-testid="run-progress-backdrop"
             aria-hidden="true"
           />
           <aside
+            ref={runPanelRef}
             role="dialog"
             aria-modal="true"
             aria-label={t('longTail.fleet.RunProgress.heading')}
-            className="fixed right-0 top-0 z-50 h-full w-full max-w-2xl shadow-2xl"
+            tabIndex={-1}
+            onKeyDown={(e) => { if (runPanelRef.current) trapTab(e, runPanelRef.current); }}
+            className="fixed right-0 top-0 z-50 h-full w-full max-w-2xl shadow-2xl focus:outline-hidden"
           >
             <RunProgressPanel runId={activeRunId} onClose={() => setActiveRun(null)} />
           </aside>
-        </>
+        </>,
+        document.body,
       )}
 
       {/* Quick Actions */}

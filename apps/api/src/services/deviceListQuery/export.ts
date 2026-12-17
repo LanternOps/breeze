@@ -32,8 +32,10 @@
  * The parity test (`export.parity.test.ts`) pins it.
  *
  * A projection in `query.include` (feature #13852 W4a) narrows and orders the
- * file exactly as it does the list (its filter fields and sort key), but its
- * value is not a column id, so it is never written, and never read: the rows
+ * file exactly as it does the list (its filter fields and sort key). Its
+ * values are not column ids, so they are written only when the request names
+ * them in `projectionColumns` (#14311: the page's own columns, each a
+ * `projection.field` pair with the header the page shows); otherwise the rows
  * are read without the projections' columns and joins (`withoutProjectionValues`).
  */
 import { inArray, sql, type SQL } from 'drizzle-orm';
@@ -54,6 +56,7 @@ import {
 import { devices, discoveredAssets, manualAssets } from '../../db/schema';
 import { invalidListQuery } from './errors';
 import type { DeviceListField } from './rows';
+import { DEVICE_LIST_PROJECTIONS } from './projections';
 import {
   formatAttentionCell,
   readDeviceAttentionCounts,
@@ -80,6 +83,19 @@ export const DEVICE_LIST_EXPORT_MAX_ROW_IDS = 10_000;
 
 const ROW_ID_PATTERN = /^(agent|network|manual):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
+/** The most page-specific columns one export names. */
+export const DEVICE_LIST_EXPORT_MAX_PROJECTION_COLUMNS = 24;
+
+const exportProjectionColumnSchema = z
+  .object({
+    header: z.string().trim().min(1).max(120),
+    projection: z.string().regex(/^[A-Za-z][A-Za-z0-9]*$/).max(64),
+    field: z.string().regex(/^[A-Za-z][A-Za-z0-9]*$/).max(64),
+  })
+  .strict();
+
+export type ExportProjectionColumn = z.infer<typeof exportProjectionColumnSchema>;
+
 export const deviceListExportBodySchema = z
   .object({
     query: deviceListQuerySchema,
@@ -94,6 +110,7 @@ export const deviceListExportBodySchema = z
           seen.add(column);
         });
       }),
+    projectionColumns: z.array(exportProjectionColumnSchema).max(DEVICE_LIST_EXPORT_MAX_PROJECTION_COLUMNS).optional(),
     rowIds: z
       .array(z.string().regex(ROW_ID_PATTERN, { message: 'A row id is class:uuid' }))
       .max(DEVICE_LIST_EXPORT_MAX_ROW_IDS)
@@ -265,6 +282,43 @@ export function exportableColumns(columns: readonly DeviceListColumnId[]): Expor
   return ['hostname', ...requested.filter((column) => column !== 'hostname')];
 }
 
+/**
+ * The page columns the request names, checked against the query: each must read
+ * a projection the query includes and a field that projection selects (a 400
+ * at `projectionColumns.<i>` otherwise).
+ */
+export function exportProjectionColumns(
+  include: ReadonlyArray<{ name: string; args?: unknown }> | undefined,
+  requested: readonly ExportProjectionColumn[] | undefined,
+): ExportProjectionColumn[] {
+  const included = new Set((include ?? []).map((entry) => entry.name));
+  return (requested ?? []).map((column, index) => {
+    const projection = Object.prototype.hasOwnProperty.call(DEVICE_LIST_PROJECTIONS, column.projection)
+      ? DEVICE_LIST_PROJECTIONS[column.projection]
+      : undefined;
+    if (!projection || !included.has(column.projection)) {
+      throw invalidListQuery(`Projection ${column.projection} is not included in the query`, ['projectionColumns', index, 'projection']);
+    }
+    if (!Object.prototype.hasOwnProperty.call(projection.select, column.field)) {
+      throw invalidListQuery(`Projection ${column.projection} has no field ${column.field}`, ['projectionColumns', index, 'field']);
+    }
+    return column;
+  });
+}
+
+/** One projection value as a cell: booleans Yes/No, a list by its entries, an object by its name. */
+function projectionCell(value: unknown): Cell {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'number' || typeof value === 'string') return value;
+  if (Array.isArray(value)) return value.map((entry) => projectionCell(entry)).filter((cell) => cell !== null && cell !== '').join(', ');
+  const named = record(value);
+  return typeof named?.name === 'string' ? named.name : null;
+}
+
+const projectionValue = (row: DeviceSummary, column: ExportProjectionColumn): Cell =>
+  projectionCell(record(record(row.projections)?.[column.projection])?.[column.field]);
+
 /** Read at call time, not import time, so a module that mocks the schema can still import this one. */
 const idColumn = (cls: DeviceRowClass) => ({ agent: devices.id, network: discoveredAssets.id, manual: manualAssets.id })[cls];
 
@@ -285,10 +339,15 @@ export function devicesToCsv(
   columns: readonly ExportableColumn[],
   rows: readonly DeviceSummary[],
   ctx: ExportCellContext = {},
+  projectionColumns: readonly ExportProjectionColumn[] = [],
 ): string {
   return [
-    csvRow(columns.map(deviceListExportHeader)),
-    ...rows.map((row) => csvRow(columns.map((column) => COLUMN_VALUE[column](row, ctx)))),
+    csvRow([...columns.map(deviceListExportHeader), ...projectionColumns.map((column) => column.header)]),
+    ...rows.map((row) =>
+      csvRow([
+        ...columns.map((column) => COLUMN_VALUE[column](row, ctx)),
+        ...projectionColumns.map((column) => projectionValue(row, column)),
+      ])),
   ].join('\n');
 }
 
@@ -305,7 +364,9 @@ export async function runDeviceListExport(
   const columns = exportableColumns(body.columns);
   const clock = options.clock ?? Date.now;
   const deadline = clock() + DEVICE_LIST_EXPORT_DEADLINE_MS;
-  let compiled = withoutProjectionValues(await prepareDeviceListQuery(auth, permissions, body.query, deadline, clock));
+  const projectionColumns = exportProjectionColumns(body.query.include, body.projectionColumns);
+  const prepared = await prepareDeviceListQuery(auth, permissions, body.query, deadline, clock);
+  let compiled = projectionColumns.length > 0 ? prepared : withoutProjectionValues(prepared);
   if (body.rowIds) compiled = narrowBranches(compiled, rowIdConditions(body.rowIds));
 
   const fields: DeviceListField[] = columns.includes('warranty') ? ['warranty'] : [];
@@ -325,5 +386,5 @@ export async function runDeviceListExport(
       );
     }
   }
-  return { kind: 'csv', csv: devicesToCsv(columns, rows, ctx), rowCount: rows.length };
+  return { kind: 'csv', csv: devicesToCsv(columns, rows, ctx, projectionColumns), rowCount: rows.length };
 }

@@ -127,6 +127,7 @@ export function postureColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'managementPosture.status',
       card: 'subtitle',
       testId: 'device-col-postureStatus',
+      exportProjection: { projection: 'managementPosture', field: 'status' },
       exportValue: (row) => postureProjection(row)?.status ?? null,
       cell: (row) => {
         const status = postureProjection(row)?.status;
@@ -144,6 +145,7 @@ export function postureColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'managementPosture.version',
       card: 'field',
       testId: 'device-col-postureVersion',
+      exportProjection: { projection: 'managementPosture', field: 'version' },
       exportValue: (row) => postureProjection(row)?.version ?? null,
       cell: (row) => <span data-testid={`posture-${row.id}-version`}>{postureProjection(row)?.version ?? DASH}</span>,
     },
@@ -153,6 +155,7 @@ export function postureColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'managementPosture.scannedAt',
       card: 'field',
       testId: 'device-col-postureScannedAt',
+      exportProjection: { projection: 'managementPosture', field: 'scannedAt' },
       exportValue: (row) => postureProjection(row)?.scannedAt ?? null,
       cell: (row) => {
         const at = postureProjection(row)?.scannedAt;

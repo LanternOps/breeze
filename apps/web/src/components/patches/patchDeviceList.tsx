@@ -218,6 +218,7 @@ export function patchComplianceColumns(t: T): ListColumn<DeviceRow>[] {
     sortKey: `patch.${key}`,
     card: 'field',
     testId: `device-col-${id}`,
+    exportProjection: { projection: 'patch', field: key },
     exportValue: (row) => patchProjection(row)?.[key] ?? null,
     cell: (row) => {
       const value = patchProjection(row)?.[key] ?? 0;
@@ -237,6 +238,7 @@ export function patchComplianceColumns(t: T): ListColumn<DeviceRow>[] {
       card: 'subtitle',
       testId: 'device-col-patchStatus',
       cell: (row) => statusCell(row, t),
+      exportProjection: { projection: 'patch', field: 'pending' },
       exportValue: (row) => patchProjection(row)?.pending ?? null,
     },
     count('patchApproved', 'approved', t('patches:patchComplianceView.table.approved'), 'green'),
@@ -251,6 +253,7 @@ export function patchComplianceColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'patch.lastActivity',
       card: 'field',
       testId: 'device-col-patchLastActivity',
+      exportProjection: { projection: 'patch', field: 'lastActivity' },
       exportValue: (row) => patchProjection(row)?.lastActivity ?? null,
       cell: (row) => {
         const patch = patchProjection(row);

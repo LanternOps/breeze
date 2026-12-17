@@ -28,12 +28,13 @@ type resolveBody struct {
 	Requests []writeRequest `json:"requests"`
 }
 type headBody struct {
-	Keys []string `json:"keys"`
+	Keys          []string `json:"keys"`
+	seedLookahead bool
 }
 
 type seedBudget struct {
 	mu                           sync.Mutex
-	enabled                      bool
+	enabled, publishing          bool
 	calls, objects               int64
 	maxCalls, maxObjects         int64
 	reserveCalls, reserveObjects int64
@@ -59,7 +60,7 @@ func (p *WriteProvider) EnableSeedBudget(lowWaterFraction float64) error {
 	b.maxObjects = min(maxWriteObjects, limits.Objects)
 	b.reserveCalls = int64(math.Ceil(float64(b.maxCalls) * lowWaterFraction))
 	b.reserveObjects = int64(math.Ceil(float64(b.maxObjects) * lowWaterFraction))
-	b.enabled = true
+	b.enabled, b.publishing = true, false
 	return nil
 }
 
@@ -75,7 +76,7 @@ func (p *WriteProvider) DisableSeedBudget() {
 func (p *WriteProvider) BeginSeedPublish() {
 	p.budget.mu.Lock()
 	defer p.budget.mu.Unlock()
-	p.budget.reserveCalls, p.budget.reserveObjects = 0, 0
+	p.budget.publishing = true
 }
 
 // SeedBudgetRemaining reports the session allowance including the reserve.
@@ -97,23 +98,30 @@ func (c *sessionControl) chargeSeedRequest(op string, body any) error {
 		return nil
 	}
 	var objects int64
+	var seedLookahead bool
 	switch v := body.(type) {
 	case resolveBody:
 		objects = int64(len(v.Requests))
 	case headBody:
 		objects = int64(len(v.Keys))
+		seedLookahead = v.seedLookahead
 	}
 	if b.enabled {
 		// Keep the lease alive and clean up unfinished multipart uploads
 		// even while draining. Publish releases both reserves separately.
-		reserve := b.reserveCalls
+		reserve, reserveObjects := b.reserveCalls, b.reserveObjects
+		// A late resume HEAD (including a retry) still pays the original
+		// low-water limits. Publish may need its own HEAD to verify a PUT.
+		if b.publishing && !seedLookahead {
+			reserve, reserveObjects = 0, 0
+		}
 		if op == renewOp || op == "multipart:abort" {
 			reserve = 0
 		}
 		if b.calls >= b.maxCalls-reserve {
 			return ErrSeedCallsLimit
 		}
-		if objects > 0 && objects > b.maxObjects-b.reserveObjects-b.objects {
+		if objects > 0 && objects > b.maxObjects-reserveObjects-b.objects {
 			return ErrSeedObjectsLimit
 		}
 	}

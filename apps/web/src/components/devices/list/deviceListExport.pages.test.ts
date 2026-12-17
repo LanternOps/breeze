@@ -1,0 +1,66 @@
+/**
+ * #14311: a page that mounts the shared list with its own columns exports them.
+ * Every visible column of a registered page is either a standard device column
+ * the server writes or names the projection value the server writes; one with
+ * neither would be dropped from the file, so this fails for it.
+ */
+import { describe, expect, it } from 'vitest';
+import { DEVICE_LIST_COLUMN_IDS } from '@breeze/shared';
+import type { ListColumn } from '../../shared/list/types';
+import type { DeviceRow } from '../../../lib/deviceList/types';
+import { onedriveColumns } from '../../onedrive/onedriveDeviceList';
+import { antivirusColumns } from '../../security/antivirusDeviceList';
+import { encryptionColumns } from '../../security/EncryptionPage';
+import { firewallColumns } from '../../security/FirewallPage';
+import { passwordPolicyColumns } from '../../security/PasswordPolicyPage';
+import { patchComplianceColumns } from '../../patches/patchDeviceList';
+import { vendorUpdatesColumns } from '../../patches/vendorUpdatesList';
+import { postureColumns } from '../fleetPostureList';
+import { findingMemberColumns } from '../../fleet/findingMembers';
+import { softwareVersionColumn } from '../../software/softwareDeviceList';
+import { exportPlan } from './deviceListExport';
+
+const t = ((key: string) => key) as never;
+const standard = new Set<string>(DEVICE_LIST_COLUMN_IDS);
+
+const PAGES: Record<string, () => ListColumn<DeviceRow>[]> = {
+  onedrive: () => onedriveColumns(t),
+  antivirus: () => antivirusColumns(t),
+  encryption: () => encryptionColumns(t),
+  firewall: () => firewallColumns(t),
+  passwordPolicy: () => passwordPolicyColumns(t),
+  patchCompliance: () => patchComplianceColumns(t),
+  vendorUpdates: () => vendorUpdatesColumns(t),
+  fleetPosture: () => postureColumns(t),
+  findingMembers: () => findingMemberColumns(t),
+  softwareDrawer: () => [softwareVersionColumn()],
+};
+
+describe('page columns of the shared device list export', () => {
+  for (const [page, columns] of Object.entries(PAGES)) {
+    it(`${page}: every column is a standard column or names its projection value`, () => {
+      const cols = columns();
+      expect(cols.length).toBeGreaterThan(0);
+      const unmapped = cols.filter((col) => !standard.has(col.id) && !col.exportProjection).map((col) => col.id);
+      expect(unmapped).toEqual([]);
+      const visible = cols.map((col) => col.id);
+      expect(exportPlan(visible, cols).omitted).toEqual([]);
+    });
+  }
+
+  it('plans the page column under the header the page shows, after the standard ones', () => {
+    const cols = onedriveColumns(t);
+    const plan = exportPlan(['hostname', 'onedriveSignedIn', 'onedriveMounted'], cols);
+    expect(plan.columns).toEqual(['hostname']);
+    expect(plan.projectionColumns).toEqual([
+      { header: cols[1]!.label, projection: 'onedrive', field: 'signedIn' },
+      { header: cols.find((c) => c.id === 'onedriveMounted')!.label, projection: 'onedrive', field: 'mountedCount' },
+    ]);
+    expect(plan.omitted).toEqual([]);
+  });
+
+  it('reports a page column that cannot be exported instead of dropping it silently', () => {
+    const cols: ListColumn<DeviceRow>[] = [{ id: 'pageOnly', label: 'Page only', cell: () => null }];
+    expect(exportPlan(['hostname', 'pageOnly'], cols).omitted).toEqual(['Page only']);
+  });
+});

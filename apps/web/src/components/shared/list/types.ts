@@ -33,6 +33,14 @@ export interface ListColumn<Row> {
   card?: 'title' | 'subtitle' | 'field' | 'hidden'; // phone layout
   align?: 'left' | 'right';
   exportValue?: (row: Row) => string | number | null; // CSV
+  /**
+   * The projection value the server writes for this column in the device list's
+   * CSV export (`POST /devices/query/export`, #14311): the cell's source,
+   * `projections.<projection>.<field>`. A column of a shared device list with
+   * neither this nor a standard device column id is left out of the file, and
+   * the export says so.
+   */
+  exportProjection?: { projection: string; field: string };
   testId?: string;
 }
 

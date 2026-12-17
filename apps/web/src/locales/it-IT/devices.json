@@ -5846,7 +5846,8 @@
       "tooMany": "Un'esportazione contiene al massimo {{max}} righe. Restringi il filtro.",
       "totalUnknown": "Il numero di righe corrispondenti non è ancora noto.",
       "failed": "Esportazione non riuscita. Riprova.",
-      "nothing": "Nulla corrisponde al filtro."
+      "nothing": "Nulla corrisponde al filtro.",
+      "omitted": "Non presenti nel file (queste colonne non sono esportabili): {{columns}}"
     },
     "live": {
       "changed": "L'elenco è cambiato.",

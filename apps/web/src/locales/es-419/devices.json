@@ -5846,7 +5846,8 @@
       "tooMany": "Una exportación admite hasta {{max}} filas. Acote el filtro.",
       "totalUnknown": "Todavía no se conoce el número de filas coincidentes.",
       "failed": "La exportación falló. Inténtelo de nuevo.",
-      "nothing": "Nada coincide con el filtro."
+      "nothing": "Nada coincide con el filtro.",
+      "omitted": "No incluidas en el archivo (estas columnas no se pueden exportar): {{columns}}"
     },
     "live": {
       "changed": "La lista cambió.",

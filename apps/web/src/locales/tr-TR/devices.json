@@ -5846,7 +5846,8 @@
       "tooMany": "Bir dışa aktarma en fazla {{max}} satır içerir. Filtreyi daraltın.",
       "totalUnknown": "Eşleşen satır sayısı henüz bilinmiyor.",
       "failed": "Dışa aktarma başarısız oldu. Yeniden deneyin.",
-      "nothing": "Filtreyle eşleşen bir şey yok."
+      "nothing": "Filtreyle eşleşen bir şey yok.",
+      "omitted": "Dosyada yok (bu sütunlar dışa aktarılamıyor): {{columns}}"
     },
     "live": {
       "changed": "Liste değişti.",

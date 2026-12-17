@@ -303,6 +303,7 @@ export function vendorUpdatesColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'oemUpdate.lane',
       card: 'field',
       testId: 'device-col-oemLane',
+      exportProjection: { projection: 'oemUpdate', field: 'lane' },
       exportValue: (row) => {
         const lane = oemUpdateProjection(row)?.lane;
         return lane ? OEM_VENDOR_NAMES[lane] : null;
@@ -322,6 +323,7 @@ export function vendorUpdatesColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: VENDOR_UPDATES_DEFAULT_SORT.key,
       card: 'subtitle',
       testId: 'device-col-oemState',
+      exportProjection: { projection: 'oemUpdate', field: 'state' },
       exportValue: (row) => {
         const projection = oemUpdateProjection(row);
         return projection ? rowState(projection) : null;
@@ -334,6 +336,7 @@ export function vendorUpdatesColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'oemUpdate.lastAttemptAt',
       card: 'field',
       testId: 'device-col-oemLastAttempt',
+      exportProjection: { projection: 'oemUpdate', field: 'lastAttemptAt' },
       exportValue: (row) => oemUpdateProjection(row)?.lastAttemptAt ?? null,
       cell: (row) => timeCell(row, 'lastAttemptAt', 'last-run', t),
     },
@@ -343,6 +346,7 @@ export function vendorUpdatesColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'oemUpdate.lastSuccessAt',
       card: 'field',
       testId: 'device-col-oemLastSuccess',
+      exportProjection: { projection: 'oemUpdate', field: 'lastSuccessAt' },
       exportValue: (row) => oemUpdateProjection(row)?.lastSuccessAt ?? null,
       cell: (row) => timeCell(row, 'lastSuccessAt', 'last-success', t),
     },

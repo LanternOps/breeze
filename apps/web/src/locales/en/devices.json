@@ -5846,7 +5846,8 @@
       "tooMany": "An export holds up to {{max}} rows. Narrow the filter.",
       "totalUnknown": "The number of matching rows is not known yet.",
       "failed": "The export failed. Try again.",
-      "nothing": "Nothing matches the filter."
+      "nothing": "Nothing matches the filter.",
+      "omitted": "Not in the file (no export for these columns): {{columns}}"
     },
     "live": {
       "changed": "The list has changed.",
