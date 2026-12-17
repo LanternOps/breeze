@@ -35,7 +35,7 @@ describe('buildGroupSQLForClass', () => {
     expect(manual.params).toEqual(['%Pos%']);
     expect(() => buildGroupSQLForClass(group(['a', 'b']), 'manual')).toThrow('tags contains takes one text value');
     // Other tags operators keep the shared operator semantics.
-    expect(render(buildGroupSQLForClass({ operator: 'AND', conditions: [{ field: 'tags', operator: 'isEmpty', value: null }] } as FilterConditionGroup, 'manual')).sql)
+    expect(render(buildGroupSQLForClass({ operator: 'AND', conditions: [{ field: 'tags', operator: 'isEmpty', value: [] }] } as FilterConditionGroup, 'manual')).sql)
       .toBe(`(coalesce("manual_assets"."tags" = '{}'::text[], false))`);
   });
 

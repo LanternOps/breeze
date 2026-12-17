@@ -42,7 +42,7 @@ describe('tags contains (#14329)', () => {
   });
 
   it('leaves the other tags operators and the execution-refused tier unchanged', () => {
-    expect(dialect.sqlToQuery(buildConditionSQL({ field: 'tags', operator: 'isEmpty', value: null })).sql)
+    expect(dialect.sqlToQuery(buildConditionSQL({ field: 'tags', operator: 'isEmpty', value: [] })).sql)
       .toBe(`"devices"."tags" = '{}'::text[]`);
     expect(dialect.sqlToQuery(buildConditionSQL({ field: 'tags', operator: 'hasAny', value: ['a'] })).sql)
       .toBe('"devices"."tags" && ARRAY[$1::text]::text[]');
