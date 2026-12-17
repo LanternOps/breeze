@@ -4,6 +4,7 @@ import type { FilterCondition, FilterFieldDefinition, FilterOperator, FilterValu
 import { FieldSelector } from './FieldSelector';
 import { OperatorSelector } from './OperatorSelector';
 import { ValueInput } from './ValueInput';
+import { todayLocalDate } from '../../lib/filterDateTime';
 import { useTranslation } from 'react-i18next';
 
 interface ConditionRowProps {
@@ -41,12 +42,20 @@ export function ConditionRow({
     }
   };
 
+  // A value is kept across operators that take the same shape of value
+  // (equals → contains); otherwise it starts over at the new operator's
+  // default (getDefaultValue). A date-time default is the current instant,
+  // held as UTC and shown by the value input as the user's local time; a date
+  // default is today's local date, shown and held as that day.
   const handleOperatorChange = (operator: FilterOperator) => {
-    const needsValue = !['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty'].includes(operator);
+    const shape = valueShape(operator);
+    const keep = shape === valueShape(value.operator) || !selectedField || selectedField.key === 'software.version';
     onChange({
       ...value,
       operator,
-      value: needsValue ? value.value : ''
+      value: shape === 'none'
+        ? ''
+        : keep ? value.value : getDefaultValue(selectedField.type, operator, selectedField.enumValues)
     });
   };
 
@@ -91,6 +100,16 @@ export function ConditionRow({
   );
 }
 
+type ValueShape = 'none' | 'list' | 'duration' | 'range' | 'scalar';
+
+function valueShape(operator: FilterOperator): ValueShape {
+  if (['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty'].includes(operator)) return 'none';
+  if (operator === 'in' || operator === 'notIn' || operator === 'hasAny' || operator === 'hasAll') return 'list';
+  if (operator === 'withinLast' || operator === 'notWithinLast') return 'duration';
+  if (operator === 'between') return 'range';
+  return 'scalar';
+}
+
 function getDefaultValue(type: string, operator: FilterOperator, enumValues?: string[]): FilterValue {
   if (['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty'].includes(operator)) {
     return '';
@@ -114,6 +133,7 @@ function getDefaultValue(type: string, operator: FilterOperator, enumValues?: st
     case 'boolean':
       return true;
     case 'date':
+      return todayLocalDate();
     case 'datetime':
       return new Date().toISOString();
     case 'enum':

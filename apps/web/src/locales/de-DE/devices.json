@@ -3277,6 +3277,13 @@
       "logShippingFailing": "Log-Übertragung fehlerhaft",
       "networkIsolation": {
         "active": "Isoliert"
+      },
+      "helperVersion": "Assist-Version",
+      "deviceFunction": "Gerätefunktion",
+      "hostsWorkloads": "Hostet Workloads",
+      "workloadRuntimes": "Workload-Laufzeiten",
+      "warranty": {
+        "status": "Garantiestatus"
       }
     }
   },
@@ -4127,7 +4134,10 @@
     "presetDetected": "{{product}} erkannt ({{status}})",
     "fieldDetected": "Produkt erkannt",
     "drilldownUnavailable": "Dieser Erkennungsstatus kann nicht aufgelistet werden.",
-    "drilldownEmpty": "Kein Gerät in dieser Organisation meldet dieses Produkt derzeit mit diesem Status."
+    "drilldownEmpty": "Kein Gerät in dieser Organisation meldet dieses Produkt derzeit mit diesem Status.",
+    "statusActive": "Aktiv",
+    "statusInstalled": "Installiert",
+    "statusUnknown": "Unbekannt"
   },
   "uninstallState": {
     "pending": "Agent-Deinstallation in Warteschlange — läuft {{when}} ab",

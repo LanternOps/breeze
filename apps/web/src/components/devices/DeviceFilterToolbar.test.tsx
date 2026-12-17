@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { applyLocale } from '@/lib/i18n';
 import { DeviceFilterToolbar } from './DeviceFilterToolbar';
+import { PageFilterFieldsContext } from './pageFilterFields';
+import { securityFilterField } from '../security/securityDeviceList';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(async () => ({
@@ -205,6 +207,21 @@ describe('DeviceFilterToolbar — adding a filter field (#14049)', () => {
     fireEvent.click(screen.getByTestId('filter-chip-apply'));
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.queryByTestId('filter-chip-lastUser')).toBeNull();
+  });
+
+  it('a yes/no field is applied at Yes untouched (#13852)', () => {
+    const firewall = securityFilterField('firewallEnabled', 'Firewall', 'boolean');
+    const onChange = vi.fn();
+    render(
+      <PageFilterFieldsContext.Provider value={[firewall]}>
+        <DeviceFilterToolbar value={null} onChange={onChange} listFilters={{ search: '' }} onListFiltersChange={vi.fn()} />
+      </PageFilterFieldsContext.Provider>,
+    );
+    pick('securityStatus.firewallEnabled');
+    expect(onChange).toHaveBeenCalledWith({
+      operator: 'AND',
+      conditions: [{ field: 'securityStatus.firewallEnabled', operator: 'equals', value: true }],
+    });
   });
 
   it.each(['isNull', 'isNotNull'])('applies the value-less operator %s from Add filter (#14308)', (operator) => {
