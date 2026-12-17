@@ -142,7 +142,8 @@ export async function decideRestartBitLocker(
   if (!policy) return { kind: 'unchanged' };
 
   // `schedule_reboot` keeps its `delayMinutes`: the agent suspends when the
-  // scheduled restart begins.
+  // final one-minute countdown starts, one minute before the restart (at
+  // scheduling time when `delayMinutes` is 1).
   if (DELAY_REFUSED_TYPES.has(type) && hasPositiveDelay(payload)) return { kind: 'delay_not_allowed' };
 
   if (!agentVersionAtLeast(device.agentVersion, minAgentVersion)) {
