@@ -39,7 +39,7 @@ vi.mock('../../stores/auth', () => ({
 
 // #7217 — "Install agent…" is offered only to a role that can mint enrollment
 // keys (organizations:write). Mutable so a case can drop the grant.
-const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write']) }));
+const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write', 'devices:write']) }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({
     permissions: [],
@@ -3987,7 +3987,7 @@ describe('DevicesPage — header "Add" split menu (#5213)', () => {
   });
 
   it('does not offer "Install agent…" to a role that cannot mint enrollment keys (#7217)', async () => {
-    permState.grants = new Set();
+    permState.grants = new Set(['devices:write']);
     try {
       render(<DevicesPage />);
       await screen.findByTestId('device-list');
@@ -3998,7 +3998,7 @@ describe('DevicesPage — header "Add" split menu (#5213)', () => {
       // The asset entries do not need enrollment keys and stay available.
       expect(screen.getByTestId('devices-page-add-menu-add-manual-asset')).toBeTruthy();
     } finally {
-      permState.grants = new Set(['organizations:write']);
+      permState.grants = new Set(['organizations:write', 'devices:write']);
     }
   });
 
@@ -4254,14 +4254,14 @@ describe('DevicesPage — empty states (#9036)', () => {
   });
 
   it('(a) hides Install agent for a role that cannot mint enrollment keys', async () => {
-    permState.grants = new Set();
+    permState.grants = new Set(['devices:write']);
     try {
       selectOrg('Acme Dental');
       await renderEmpty();
       await screen.findByTestId('devices-empty-org');
       expect(screen.queryByTestId('devices-empty-install-agent')).toBeNull();
     } finally {
-      permState.grants = new Set(['organizations:write']);
+      permState.grants = new Set(['organizations:write', 'devices:write']);
     }
   });
 

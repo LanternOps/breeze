@@ -3,7 +3,8 @@
  * `POST /devices/query` body and maps the response (or failure) back for the list.
  */
 import { isDeviceListSortKey } from '@breeze/shared';
-import type { DeviceListClass, DeviceListCountsRequest, FilterConditionGroup } from '@breeze/shared';
+import type { DeviceListClass, DeviceListCountsRequest, FilterCondition, FilterConditionGroup } from '@breeze/shared';
+import { NO_VALUE_OPERATORS } from '@/components/devices/filterMigration';
 import { throwIfNotOk } from '@/lib/httpError';
 import type { ListLoadError, ListQueryState, ListSource, Page } from '@/components/shared/list/types';
 import { i18n } from '@/lib/i18n';
@@ -32,6 +33,44 @@ const MAX_SEARCH = 100;
 
 const isEmptyGroup = (g: FilterConditionGroup | null | undefined): g is null | undefined =>
   !g || g.conditions.length === 0;
+
+const isBlank = (v: unknown): boolean =>
+  v === null || v === undefined || (typeof v === 'string' && v.trim() === '') ||
+  (typeof v === 'number' && Number.isNaN(v));
+
+/**
+ * Whether a condition says anything yet. A value-less operator always does; a
+ * blank text, an empty list, a software condition without a name or a range
+ * with a blank end does not (#14308). Numbers and booleans, 0 and false
+ * included, are values.
+ */
+function conditionIsComplete(c: FilterCondition): boolean {
+  if (NO_VALUE_OPERATORS.includes(c.operator)) return true;
+  const v = c.value as unknown;
+  if (Array.isArray(v)) return v.length > 0;
+  if (v && typeof v === 'object' && !(v instanceof Date)) {
+    const o = v as Record<string, unknown>;
+    if ('name' in o) return !isBlank(o.name);
+    return ['from', 'to', 'amount', 'unit'].every((k) => !(k in o) || !isBlank(o[k]));
+  }
+  return !isBlank(v);
+}
+
+/**
+ * The group without its unfinished conditions (a half-built row of the
+ * Advanced builder); null when nothing is left, so the list keeps asking the
+ * question it last asked instead of an empty or invalid one (#14308).
+ */
+export function withoutIncompleteConditions(group: FilterConditionGroup): FilterConditionGroup | null {
+  const conditions: FilterConditionGroup['conditions'] = [];
+  for (const c of group.conditions) {
+    if ('conditions' in c) {
+      const inner = withoutIncompleteConditions(c);
+      if (inner) conditions.push(inner);
+    } else if (conditionIsComplete(c)) conditions.push(c);
+  }
+  return conditions.length > 0 ? { ...group, conditions } : null;
+}
 
 /** An AND group contributes its conditions; any other group is one condition. */
 const andParts = (g: FilterConditionGroup): FilterConditionGroup['conditions'] =>
@@ -72,7 +111,7 @@ export function toDeviceListQuery(
     pageSize: state.pageSize,
   };
 
-  const filter = combinePresetFilter(opts.preset, state.filter);
+  const filter = combinePresetFilter(opts.preset, state.filter && withoutIncompleteConditions(state.filter));
   if (filter) query.filter = filter;
 
   const search = state.search.trim();
@@ -88,6 +127,7 @@ export function toDeviceListQuery(
   const fields: NonNullable<DeviceListQuery['fields']> = [];
   if (state.columns?.includes('diskUsage')) fields.push('disks');
   if (state.columns?.includes('warranty')) fields.push('warranty');
+  if (state.columns?.some((id) => id.startsWith('custom.'))) fields.push('customFields');
   if (fields.length) query.fields = fields;
 
   return query;

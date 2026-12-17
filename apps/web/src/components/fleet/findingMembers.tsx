@@ -81,6 +81,7 @@ export function findingMemberColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'fleetFinding.sourceKind',
       card: 'subtitle',
       testId: 'device-col-findingSource',
+      exportProjection: { projection: 'fleetFinding', field: 'sourceKind' },
       exportValue: (row) => findingMembership(row)?.sourceKind ?? null,
       cell: (row) => (
         <span className="text-muted-foreground" data-testid={`finding-member-${row.id}-source`}>
@@ -94,6 +95,7 @@ export function findingMemberColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'fleetFinding.lastSeenAt',
       card: 'field',
       testId: 'device-col-findingLastSeen',
+      exportProjection: { projection: 'fleetFinding', field: 'lastSeenAt' },
       exportValue: (row) => findingMembership(row)?.lastSeenAt ?? null,
       cell: (row) => {
         const at = findingMembership(row)?.lastSeenAt;

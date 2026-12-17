@@ -21,6 +21,7 @@ import type { FilterCondition, FilterConditionGroup } from "@breeze/shared";
 import { type NamedRef } from "./FilterValueEditor";
 import { FilterSentenceBuilder } from "./FilterSentenceBuilder";
 import { FilterAddDropdown } from "./FilterAddDropdown";
+import { NO_VALUE_OPERATORS } from "./filterMigration";
 import { Chip, defaultConditionForField } from "./FilterChipBar";
 import { useSyncCustomFilterFields } from "./customFilterFieldsSync";
 import { useFilterFieldLookup, type FilterFieldLookup } from "./pageFilterFields";
@@ -28,6 +29,7 @@ import { QUICK_ADD_CHIPS } from "./QuickAddChips";
 import { DeviceGroupMenu } from "./DeviceGroupMenu";
 import { DeviceGroupFormDialog } from "./DeviceGroupFormDialog";
 import { groupReference, referencedGroupId } from "./deviceGroupMenuData";
+import { useListOptionsOrgId } from "./listOptionsOrg";
 import { activeListStateNotSaved, notSavedLabel } from "./listStateNotSaved";
 import type { DeviceClassFilter } from "./deviceClassFilter";
 import type { ListFilters } from "./deviceListFilters";
@@ -82,6 +84,8 @@ export interface QuickFilter {
  * and applying it would filter on nothing (#14049).
  */
 export function conditionHasValue(cond: FilterCondition): boolean {
+  // An operator that takes no value says everything it needs to (#14308).
+  if (NO_VALUE_OPERATORS.includes(cond.operator)) return true;
   const { value } = cond;
   if (typeof value === "string") return value.trim().length > 0;
   if (Array.isArray(value)) return value.length > 0;
@@ -261,6 +265,9 @@ export function DeviceFilterToolbar({
   // in place with the list's filter. Mounted only while open, so each opening
   // starts from the list as it is then.
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
+  // A list pinned to an organization other than the switcher's creates the
+  // group there (#14310); null leaves the owner to the dialog, as before.
+  const listOrgId = useListOptionsOrgId();
   const [groupsReloadKey, setGroupsReloadKey] = useState(0);
   // A group created here is missing from the page's list until it reloads;
   // the chips name it from here meanwhile (#13568).
@@ -677,6 +684,7 @@ export function DeviceFilterToolbar({
           mode="create"
           initialFilter={groupDialog.initialFilter}
           notSaved={groupDialog.notSaved}
+          ownerOrgId={listOrgId ?? undefined}
           sites={sites}
           onClose={() => setGroupDialog(null)}
           onSaved={handleGroupSaved}

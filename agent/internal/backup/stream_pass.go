@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"iter"
 	"os"
 	"path"
@@ -21,6 +22,7 @@ import (
 // synchronous resume traversal can write evidence. The lookahead traversal
 // reads the same ordered inputs but never touches the current visit.
 type streamPass struct {
+	seed         *seedCheckpoint
 	dir          *extsort.Dir
 	workspace    *fileSpool
 	markVerified func(int64)
@@ -314,7 +316,33 @@ func (w *joinWalk) resume(ctx context.Context, p streamPass, s *decisionSpool) (
 		})
 	}
 	return v.visitJoinedReplay(ctx, p.provider, ahead, drive, func(line journalEntryLine) error {
-		reuse, checked, err := v.reusable(ctx, visiting.file, line.SnapshotFile)
+		checkCtx := ctx
+		if p.seed != nil && p.seed.dispatch != nil && v.seed && v.seedCandidate(journalLookupKey(visiting.file), line.SnapshotFile) {
+			run := p.seed.dispatch
+			if run.reason != "" {
+				return nil
+			}
+			if why := run.check(); why != "" {
+				run.reason = why
+				return nil
+			}
+			checkCtx = run.work
+		}
+		reuse, checked, err := v.reusable(checkCtx, visiting.file, line.SnapshotFile)
+		if err != nil && p.seed != nil && p.seed.dispatch != nil && ctx.Err() == nil {
+			run := p.seed.dispatch
+			switch {
+			case errors.Is(err, providers.ErrSeedCallsLimit):
+				run.reason = "calls"
+			case errors.Is(err, providers.ErrSeedObjectsLimit):
+				run.reason = "objects"
+			case run.interrupted() != "":
+				run.reason = run.interrupted()
+			default:
+				return err
+			}
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -322,7 +350,7 @@ func (w *joinWalk) resume(ctx context.Context, p streamPass, s *decisionSpool) (
 		if checked && p.markVerified != nil {
 			p.markVerified(visiting.file.size)
 		}
-		if reuse {
+		if reuse && (p.seed == nil || s.seedReceiptMatches(visiting.file, line)) {
 			if !w.resumed.has(visiting.group) {
 				s.resumedCount++
 			}
@@ -386,14 +414,32 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 		defer finish(&err)
 	}
 	err = w.each(ctx, p.journal, func(f backupFile, group uint64, line *journalEntryLine) error {
+		// Seed coverage is by exact live name. Leave covered entries untouched
+		// until reconciliation, including directories and overlapping roots.
+		if p.seed != nil && lookup != nil {
+			covered, err := lookup(journalLookupKey(f))
+			if err != nil {
+				return err
+			}
+			if covered != nil {
+				return nil
+			}
+		}
 		d := fileDecision{file: f, journal: line, examined: w.examined.has(group)}
 		switch {
 		case f.kind != "":
 			d.kind = slotContentless
-		case w.resumed.has(group):
+		case w.resumed.has(group) && (p.seed == nil || line != nil && s.seedReceiptMatches(f, *line)):
 			d.kind = slotResumed
+			if p.seed == nil && line != nil && (line.SeedRoot != "" || line.CapturedLive) {
+				// A seed receipt can outlive the series. Keep its capture
+				// metadata out of an ordinary manifest.
+				receipt := *line
+				receipt.stripSeedMetadata()
+				d.journal = &receipt
+			}
 		default:
-			if lookup != nil {
+			if lookup != nil && p.seed == nil {
 				var err error
 				d.base, err = lookup(journalLookupKey(f))
 				if err != nil {
@@ -412,6 +458,11 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 	if err != nil {
 		return nil, err
 	}
+	if p.seed != nil && p.seed.dispatch != nil && p.seed.dispatch.order != nil {
+		if err := p.seed.dispatch.order.reorder(ctx, p, s); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.prepareClaims(ctx, p); err != nil {
 		return nil, err
 	}
@@ -429,6 +480,8 @@ func WithResultConsumer(ctx context.Context, consume func(*BackupJob, error, Res
 
 // streamRun owns resources through command serialization.
 type streamRun struct {
+	dropSeed     bool
+	seed         *seedCheckpoint
 	seedVisit    func(seedinventory.Record) error // test observer for pending inventory records
 	source       func(*walkSink) error            // synthetic walk for the whole-run memory gate
 	budget       int
@@ -461,6 +514,12 @@ func (r *streamRun) close() (err error) {
 	if r.result.reader != nil {
 		err = r.result.reader.Close()
 	}
+	if r.seed != nil {
+		err = errors.Join(err, r.seed.entries.Close())
+		if d := r.seed.dispatch; d != nil && d.order != nil {
+			err = errors.Join(err, d.order.labels.Close())
+		}
+	}
 	if r.walk != nil {
 		err = errors.Join(err, r.walk.sorted.Close())
 	}
@@ -485,7 +544,30 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager) error {
 	if len(m.config.Paths) > 0 {
 		opts := r.workspace.baseOptions(r.budget)
 		var err error
-		if id := m.config.BaseSnapshotID; id != nil {
+		if cfg := m.config.Seed; cfg != nil && cfg.Block != nil {
+			block := cfg.Block
+			if block.BaseSnapshotID != nil {
+				// Validate before probing the destination. Even a later decline
+				// must not turn an unverified checkpoint into a full backup.
+				att := m.config.BaseAttestation
+				if att == nil || block.BaseManifestSHA256 == nil || *block.BaseManifestSHA256 != att.ManifestSHA256 || m.config.BaseSnapshotID == nil || *m.config.BaseSnapshotID != *block.BaseSnapshotID {
+					return errors.New("base_unavailable: inconsistent seed base attestation")
+				}
+				opts.checkpoint = true
+				if block.SeriesID == nil {
+					opts.ordinaryFallback = &r.dropSeed
+				}
+				r.base, r.reason, err = opts.server(ctx, m.config.Provider, *block.BaseSnapshotID, m.runBackupIdentity(), m.config.BaseAttestation)
+				if err != nil {
+					return fmt.Errorf("base_unavailable: %w", err)
+				}
+				if r.base == nil && !r.dropSeed {
+					return errors.New("base_unavailable: seed manifest missing or invalid")
+				}
+			} else if block.SliceKind == "seed" && block.Ordinal > 1 || block.BaseManifestSHA256 != nil || m.config.BaseSnapshotID != nil && *m.config.BaseSnapshotID != "" {
+				return errors.New("base_unavailable: missing seed base id")
+			}
+		} else if id := m.config.BaseSnapshotID; id != nil {
 			r.base, r.reason, err = opts.server(ctx, m.config.Provider, *id, m.runBackupIdentity(), m.config.BaseAttestation)
 		} else {
 			r.base, r.reason, err = opts.legacy(ctx, m.config.Provider, m.runBackupIdentity())
@@ -499,7 +581,7 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager) error {
 	}
 	// A fresh dispatch has no prior walk count. Use at least one row per
 	// configured root, then recheck with the exact walk before joining.
-	r.workspace.seedCoverage = m.config.Seed != nil && m.config.Seed.Block != nil
+	r.workspace.seedCoverage = !r.dropSeed && m.config.Seed != nil && m.config.Seed.Block != nil
 	return r.workspace.checkProjection(uint64(len(m.config.Paths)), count, size)
 }
 

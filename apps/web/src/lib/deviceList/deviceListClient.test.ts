@@ -59,6 +59,52 @@ describe('toDeviceListQuery', () => {
     expect(toDeviceListQuery(state({ groupIds: ['g2'] }), ALL, { groupIds: [] }).scope).toEqual({ groupIds: ['g2'] });
   });
 
+  describe('conditions that have no value yet are not sent (#14308)', () => {
+    const group = (...conditions: unknown[]): FilterConditionGroup =>
+      ({ operator: 'AND', conditions } as FilterConditionGroup);
+    const filterOf = (g: FilterConditionGroup) => toDeviceListQuery(state({ filter: g }), ALL).filter;
+
+    it('drops a blank text condition, and the whole filter when nothing else is left', () => {
+      expect(filterOf(group({ field: 'hostname', operator: 'equals', value: '' }))).toBeUndefined();
+    });
+
+    it('drops a Device Group condition with no group picked and keeps the complete ones', () => {
+      const done = { field: 'hostname', operator: 'contains', value: 'web' };
+      expect(filterOf(group(done, { field: 'groupId', operator: 'equals', value: '' }, { field: 'groupId', operator: 'in', value: [] })))
+        .toEqual(group(done));
+    });
+
+    it('keeps value-less operators, numbers, booleans and filled ranges', () => {
+      const keep = [
+        { field: 'lastUser', operator: 'isNotNull', value: '' },
+        { field: 'tags', operator: 'isEmpty', value: '' },
+        { field: 'cpuPercent', operator: 'greaterThan', value: 0 },
+        { field: 'isHeadless', operator: 'equals', value: false },
+        { field: 'lastSeenAt', operator: 'between', value: { from: 'a', to: 'b' } },
+      ];
+      expect(filterOf(group(...keep))).toEqual(group(...keep));
+    });
+
+    it('drops a half-filled range and a software condition without a name', () => {
+      expect(filterOf(group(
+        { field: 'lastSeenAt', operator: 'between', value: { from: 'a', to: '' } },
+        { field: 'software', operator: 'equals', value: { name: ' ' } },
+      ))).toBeUndefined();
+    });
+
+    it('prunes inside nested groups and drops a group that ends up empty', () => {
+      const done = { field: 'hostname', operator: 'contains', value: 'web' };
+      const nested = group(done, group({ field: 'groupId', operator: 'equals', value: '' }));
+      expect(filterOf(nested)).toEqual(group(done));
+    });
+
+    it('two states that differ only by an unfinished condition make the same query', () => {
+      const done = { field: 'hostname', operator: 'contains', value: 'web' };
+      expect(toDeviceListQuery(state({ filter: group(done, { field: 'hostname', operator: 'equals', value: '' }) }), ALL))
+        .toEqual(toDeviceListQuery(state({ filter: group(done) }), ALL));
+    });
+  });
+
   it('search is trimmed, dropped under 2 chars and capped at 100', () => {
     expect(toDeviceListQuery(state({ search: '  ab ' }), ALL).search).toBe('ab');
     expect('search' in toDeviceListQuery(state({ search: ' a ' }), ALL)).toBe(false);
@@ -82,6 +128,7 @@ describe('toDeviceListQuery', () => {
   it('asks for optional fields from the visible columns', () => {
     expect(toDeviceListQuery(state({ columns: ['diskUsage'] }), ALL).fields).toEqual(['disks']);
     expect(toDeviceListQuery(state({ columns: ['warranty'] }), ALL).fields).toEqual(['warranty']);
+    expect(toDeviceListQuery(state({ columns: ['hostname', 'custom.qa_tag', 'custom.seats'] }), ALL).fields).toEqual(['customFields']);
     expect(toDeviceListQuery(state({ columns: ['diskUsage', 'warranty'] }), ALL).fields).toEqual(['disks', 'warranty']);
     expect('fields' in toDeviceListQuery(state({ columns: ['hostname'] }), ALL)).toBe(false);
   });

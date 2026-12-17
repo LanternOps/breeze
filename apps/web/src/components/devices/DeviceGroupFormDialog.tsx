@@ -25,6 +25,7 @@ import type {
 } from "@breeze/shared";
 import "../../lib/i18n";
 import { fetchWithAuth } from "@/stores/auth";
+import { useOrgStore } from "@/stores/orgStore";
 import { runAction, ActionError } from "@/lib/runAction";
 import { usePermissions } from "@/lib/permissions";
 import { asList } from "@/lib/asList";
@@ -209,7 +210,11 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const { t } = useTranslation("devices");
   const titleId = useId();
   const partnerRefusedId = useId();
-  const filterFields = useDeviceFilterFields();
+  // A pinned owner other than the switcher's organization: the rule fields, groups
+  // and devices the form offers are read for the owner (#14310). Undefined = the switcher's.
+  const switcherOrgId = useOrgStore((s) => s.currentOrgId);
+  const readOrgId = ownerOrgId && ownerOrgId !== switcherOrgId ? ownerOrgId : undefined;
+  const filterFields = useDeviceFilterFields(readOrgId);
   const { canCreatePartnerGroup } = usePartnerGroupCapabilities();
   const { defaultOwnerScope } = useDefaultOwnerScope();
   // All-orgs view injects no `?orgId=`, so a create needs an explicit owner org
@@ -350,25 +355,25 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   useEffect(() => {
     if (!open || props.devices) return;
     let active = true;
-    void fetchWithAuth("/devices")
+    void fetchWithAuth("/devices", { orgIdOverride: readOrgId })
       .then(async (response) => {
         if (response.ok && active) setLoadedDevices(asList<DeviceGroupFormDevice>(await response.json(), "devices"));
       })
       // The chooser lists what loaded; an empty list says "no devices match".
       .catch(() => undefined);
     return () => { active = false; };
-  }, [open, props.devices]);
+  }, [open, props.devices, readOrgId]);
 
   useEffect(() => {
     if (!open) return;
     let active = true;
-    void fetchWithAuth("/device-groups")
+    void fetchWithAuth("/device-groups", { orgIdOverride: readOrgId })
       .then(async (response) => {
         if (response.ok && active) setOrgGroups(asList<DeviceGroupFormGroup>(await response.json(), "groups"));
       })
       .catch(() => undefined);
     return () => { active = false; };
-  }, [open]);
+  }, [open, readOrgId]);
 
   const siteNameById = useMemo(() => {
     const names = new Map<string, string>();

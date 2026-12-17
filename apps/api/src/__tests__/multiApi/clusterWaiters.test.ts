@@ -15,7 +15,7 @@
  */
 import type Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Admin, API_1, API_2, eventually, isReady, metric, openRedis, ownerOf, PROXY, SimAgent, sleep } from './stack';
+import { Admin, API_1, API_2, eventually, metric, openRedis, ownerOf, SimAgent, sleep, stackSettled } from './stack';
 
 describe('waiters across two real API processes (#13656 W2d)', () => {
   let redis: Redis;
@@ -24,9 +24,7 @@ describe('waiters across two real API processes (#13656 W2d)', () => {
 
   beforeAll(async () => {
     redis = openRedis();
-    for (const base of [API_1, API_2, PROXY]) {
-      await eventually(`${base}/ready`, 60_000, async () => (await isReady(base)) || undefined);
-    }
+    await stackSettled();
     admin = await Admin.login(API_1);
     agent = await SimAgent.enroll(API_2, await admin.enrollmentKey(API_2));
     await agent.connect(API_2);

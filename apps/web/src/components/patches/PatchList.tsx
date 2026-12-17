@@ -89,7 +89,7 @@ type PatchListProps = {
   onBulkApprove?: (patchIds: string[]) => Promise<void>;
   onBulkDecline?: (patchIds: string[]) => Promise<void>;
   /** Set when the viewer may read patches but not approve, decline or defer
-   *  them (#14047): bulk approve/decline and row Unapprove render disabled,
+   *  them (#14047, #14309): bulk approve/decline and row Unapprove render disabled,
    *  with this as the reason in their title. */
   approvalDisabledReason?: string;
   /** Initial rows-per-page; user can change it via the page-size selector. */

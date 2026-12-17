@@ -27,6 +27,7 @@ type Record struct {
 
 // Progress is the inventory portion of a backup_run progress frame.
 type Progress struct {
+	UnknownSubtrees       int64  `json:"-"`
 	SeedPhase             string `json:"seedPhase,omitempty"`
 	SeedFilesInventoried  int64  `json:"seedFilesInventoried,omitempty"`
 	SeedBytesInventoried  int64  `json:"seedBytesInventoried,omitempty"`
@@ -63,7 +64,7 @@ type Options struct {
 // StateFiles lists every path the owner must check with LstatRegularOrMissing
 // while holding the inventory lock in its TrustedStateDir.
 func StateFiles() []string {
-	return []string{"cursor", "cursor.tmp", "segments", "directories", "skipped"}
+	return []string{"cursor", "cursor.tmp", "segments", "directories", "skipped", "flight", "outstanding", "rate", "admission.tmp"}
 }
 
 type stream struct {
@@ -238,7 +239,9 @@ func (s *store) checkSpace(n int) error {
 func (s *store) report() {
 	s.reported = s.SeedFilesInventoried
 	if s.Options.Progress != nil {
-		s.Options.Progress(s.cursor.Progress)
+		p := s.cursor.Progress
+		p.UnknownSubtrees = s.Skipped
+		s.Options.Progress(p)
 	}
 }
 
