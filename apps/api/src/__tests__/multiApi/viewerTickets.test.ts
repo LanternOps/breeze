@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { request } from 'node:http';
 import type Redis from 'ioredis';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { Admin, API_1, API_2, eventually, isReady, metric, openRedis, ownerOf, SimAgent } from './stack';
+import { Admin, API_1, API_2, eventually, metric, openRedis, ownerOf, SimAgent, stackSettled } from './stack';
 
 interface Ticket { ticket: string; expiresInSeconds: number; slotUrl?: string }
 
@@ -94,10 +94,7 @@ describe('viewer tickets on two real API processes', () => {
 
   beforeAll(async () => {
     redis = openRedis();
-    for (const base of [API_1, API_2]) {
-      // The smoke file may just have restarted api-2.
-      await eventually(`${base}/ready`, 120_000, async () => (await isReady(base)) || undefined);
-    }
+    await stackSettled();
     bothReadyAt = Date.now();
     admin = await Admin.login(API_1);
     key = await admin.enrollmentKey(API_1);

@@ -3277,6 +3277,13 @@
       "logShippingFailing": "Échec de l'envoi des journaux",
       "networkIsolation": {
         "active": "Isolé"
+      },
+      "helperVersion": "Version d'Assist",
+      "deviceFunction": "Fonction de l'appareil",
+      "hostsWorkloads": "Héberge des charges de travail",
+      "workloadRuntimes": "Environnements d'exécution des charges de travail",
+      "warranty": {
+        "status": "État de la garantie"
       }
     }
   },
@@ -4127,7 +4134,10 @@
     "presetDetected": "{{product}} détecté ({{status}})",
     "fieldDetected": "Produit détecté",
     "drilldownUnavailable": "Cet état de détection ne peut pas être listé.",
-    "drilldownEmpty": "Aucun appareil de cette organisation ne signale actuellement ce produit avec cet état."
+    "drilldownEmpty": "Aucun appareil de cette organisation ne signale actuellement ce produit avec cet état.",
+    "statusActive": "Actif",
+    "statusInstalled": "Installé",
+    "statusUnknown": "Inconnu"
   },
   "uninstallState": {
     "pending": "Désinstallation de l'agent en file d'attente — expire {{when}}",

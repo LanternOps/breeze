@@ -1540,6 +1540,8 @@ mobileRoutes.post(
         network: wake.network,
         broadcast: wake.broadcast,
         macs: wake.macs,
+        // The send may have been made but was not confirmed (services/wakeOnLan.ts).
+        ...(wake.delivery ? { delivery: wake.delivery } : {}),
       }, 202);
     }
 

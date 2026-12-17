@@ -11,6 +11,7 @@ import type Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   Admin, API_1, API_2, API_2_CONTAINER, docker, eventually, isReady, metric, openRedis, ownerOf, PROXY, SimAgent, sleep,
+  stackSettled,
 } from './stack';
 
 const WS_CONNECTIONS = 'breeze_agent_ws_connections';
@@ -41,9 +42,7 @@ describe('two real API processes', () => {
 
   beforeAll(async () => {
     redis = openRedis();
-    for (const base of [API_1, API_2, PROXY]) {
-      await eventually(`${base}/ready`, 60_000, async () => (await isReady(base)) || undefined);
-    }
+    await stackSettled();
     admin = await Admin.login(API_1);
     key = await admin.enrollmentKey(API_2);
   });

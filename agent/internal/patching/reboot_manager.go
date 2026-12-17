@@ -345,8 +345,8 @@ func (r *RebootManager) Schedule(delay time.Duration, deadline time.Time, reason
 // with no edit at all.
 func (r *RebootManager) ScheduleWithOptions(delay time.Duration, deadline time.Time, reason, source string, opts RebootOptions) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if err := r.scheduleLocked(delay, deadline, reason, source, opts); err != nil {
+		r.mu.Unlock()
 		return err
 	}
 	// An operator's schedule is a new campaign; the re-plans of the
@@ -355,6 +355,12 @@ func (r *RebootManager) ScheduleWithOptions(delay time.Duration, deadline time.T
 	// On disk before the command reports success, so an agent restart from
 	// here on re-arms this restart instead of dropping it (#12827).
 	r.savePendingLocked("scheduling a restart")
+	gate, ok := r.backupGate.(seedBackupGate)
+	now := r.nowFn()
+	r.mu.Unlock()
+	if ok {
+		gate.StopSeedRuns(now)
+	}
 	return nil
 }
 

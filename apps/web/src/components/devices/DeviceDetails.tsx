@@ -880,7 +880,7 @@ export default function DeviceDetails({
                 {/* #8318: this record took over a reinstalled machine. */}
                 <ReinstalledBadge lastReattachedAt={device.lastReattachedAt} />
                 <DeviceIsolationBadge deviceId={device.id} />
-                <DeviceBackupActivityBadge deviceId={device.id} />
+                <DeviceBackupActivityBadge deviceId={device.id} orgId={device.orgId || undefined} />
                 {device.pendingReboot && (
                   <span
                     data-testid="device-pending-reboot-badge"

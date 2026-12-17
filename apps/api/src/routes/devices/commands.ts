@@ -103,6 +103,7 @@ commandsRoutes.post(
         relayDeviceId: string;
         relayHostname: string;
         broadcast: string;
+        delivery?: 'unconfirmed';
       }> = [];
       const failed: Array<{
         deviceId: string;
@@ -165,6 +166,7 @@ commandsRoutes.post(
               relayDeviceId: result.relayDeviceId,
               relayHostname: result.relayHostname,
               broadcast: result.broadcast,
+              ...(result.delivery ? { delivery: result.delivery } : {}),
             });
           } else {
             failed.push({ deviceId, code: result.code, message: result.message });
@@ -734,6 +736,9 @@ commandsRoutes.post(
       network: delivered.network,
       broadcast: delivered.broadcast,
       macs: delivered.macs,
+      // Present only when the send could not be confirmed (it may have been
+      // made): the attempt is still open. See services/wakeOnLan.ts.
+      ...(delivered.delivery ? { delivery: delivered.delivery } : {}),
     }, 202);
   }
 );

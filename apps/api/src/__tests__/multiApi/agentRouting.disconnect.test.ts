@@ -15,7 +15,7 @@
  */
 import type Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Admin, API_1, API_2, eventually, isReady, openRedis, ownerOf, PROXY, SimAgent } from './stack';
+import { Admin, API_1, API_2, eventually, openRedis, ownerOf, SimAgent, stackSettled } from './stack';
 
 /** Well under the 30 s credential re-check, so a pass is the fan-out, not the re-check. */
 const FANOUT_WINDOW_MS = 5_000;
@@ -38,9 +38,7 @@ describe('agent routing across two real API processes (#13656 W2c)', () => {
 
   beforeAll(async () => {
     redis = openRedis();
-    for (const base of [API_1, API_2, PROXY]) {
-      await eventually(`${base}/ready`, 60_000, async () => (await isReady(base)) || undefined);
-    }
+    await stackSettled();
     admin = await Admin.login(API_1);
     key = await admin.enrollmentKey(API_1);
   });

@@ -125,13 +125,23 @@ function rependingSites(code: string): number {
   return count;
 }
 
+// `writeCommandToLocalSocket` is the socket write `sendCommandToAgent` wraps;
+// `sendIfConnected` is the routing send (#13656 W2b).
 const CALL_PATTERNS = [
   /\binsertQueuedCommandInTransaction\(/,
   /\bsendCommandToAgent\(/,
+  /\bwriteCommandToLocalSocket\(/,
   /\bsendCommandToAgentAwaitResult\(/,
   /\bdispatchCommandToAgent\(/,
+  /\bsendIfConnected\(/,
 ];
-const SEND_PATTERNS = [/\bsendCommandToAgent\(/, /\bsendCommandToAgentAwaitResult\(/, /\bdispatchCommandToAgent\(/];
+const SEND_PATTERNS = [
+  /\bsendCommandToAgent\(/,
+  /\bwriteCommandToLocalSocket\(/,
+  /\bsendCommandToAgentAwaitResult\(/,
+  /\bdispatchCommandToAgent\(/,
+  /\bsendIfConnected\(/,
+];
 
 const ELIGIBILITY_MARKERS = ['assertCommandDeliverable(', 'isParkedDevice(', 'isParkedDeliverableCommandType('];
 
@@ -325,12 +335,17 @@ const CLASSIFICATION: Record<string, Classification> = {
   },
   'services/agentRouting.ts': {
     kind: 'primitive',
-    reason: 'The routing module (#13656 W2c): its dispatch is the relay facade dispatchCommandToAgent, unchanged',
-    defines: /export function dispatch\(/,
+    reason: 'The routing module (#13656 W2c): its dispatch is the relay facade dispatchCommandToAgent, or with one API process sendCommandToAgent through the socket map registration',
+    defines: /export async function dispatch\(/,
+  },
+  'services/localAgentSockets.ts': {
+    kind: 'primitive',
+    reason: 'Types the socket map registration; the function behind it is the one routes/agentWs.ts defines',
+    defines: /export interface LocalAgentSockets\b/,
   },
   'jobs/agentCommandRelayWorker.ts': {
     kind: 'primitive',
-    reason: 'The relay leg: opens the sealed envelope and hands it to sendCommandToAgent on the socket owner',
+    reason: 'The relay leg: opens the sealed envelope and hands it to the socket write (writeCommandToLocalSocket) on the socket owner',
     defines: /openRelayCommand\(/,
   },
 };
@@ -470,9 +485,10 @@ const GUARDS: Array<{ name: string; file: string; anchor: string; markers: strin
     markers: ['conn.parked', 'isParkedDeliverableCommandType('],
   },
   {
+    // sendCommandToAgent is this write, answered as written or not (#13656 W2b).
     name: 'the ordinary socket send consults the shared send refusal',
     file: 'routes/agentWs.ts',
-    anchor: 'export function sendCommandToAgent(',
+    anchor: 'export function writeCommandToLocalSocket(',
     markers: ['commandSendRefusal(conn, command)'],
   },
   {

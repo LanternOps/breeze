@@ -3277,6 +3277,13 @@
       "logShippingFailing": "Günlük gönderimi başarısız",
       "networkIsolation": {
         "active": "Yalıtılmış"
+      },
+      "helperVersion": "Assist sürümü",
+      "deviceFunction": "Cihaz İşlevi",
+      "hostsWorkloads": "İş Yüklerini Barındırır",
+      "workloadRuntimes": "İş Yükü Çalışma Zamanları",
+      "warranty": {
+        "status": "Garanti Durumu"
       }
     }
   },
@@ -4127,7 +4134,10 @@
     "presetDetected": "{{product}} algılandı ({{status}})",
     "fieldDetected": "Ürün algılandı",
     "drilldownUnavailable": "Bu algılama durumu listelenemez.",
-    "drilldownEmpty": "Bu kuruluştaki hiçbir cihaz şu anda bu ürünü bu durumla bildirmiyor."
+    "drilldownEmpty": "Bu kuruluştaki hiçbir cihaz şu anda bu ürünü bu durumla bildirmiyor.",
+    "statusActive": "Etkin",
+    "statusInstalled": "Yüklü",
+    "statusUnknown": "Bilinmiyor"
   },
   "uninstallState": {
     "pending": "Aracı kaldırma sıraya alındı — {{when}} sona eriyor",
