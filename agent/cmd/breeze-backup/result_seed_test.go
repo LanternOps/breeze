@@ -20,7 +20,9 @@ func TestOrdinaryResultBytes(t *testing.T) {
 	}
 }
 
-const checkpointFields = `"seedSeriesId":null,"seedOrdinal":1,"seedBaseEpoch":0,"seedCoverageKind":"seed_checkpoint",
+const checkpointFields = `"seedSeriesId":null,"seedOrdinal":1,"seedBaseEpoch":0,` + checkpointCounters
+
+const checkpointCounters = `"seedCoverageKind":"seed_checkpoint",
 "seedCaptureStartedAt":"2026-12-16T01:02:03Z","seedCaptureEndedAt":"2026-12-16T01:02:04Z",
 "seedFilesCovered":5,"seedBytesCovered":50,"seedFilesInventoried":9,"seedBytesInventoried":90,
 "seedFilesCarried":1,"seedFilesReplaced":2,"seedFilesDroppedByFilter":3,"seedFilesDroppedDeleted":0,
@@ -42,6 +44,35 @@ func checkSeedResult(t *testing.T, result backupipc.BackupCommandResult, fields 
 		if strings.HasPrefix(key, "seed") && want[key] == nil {
 			t.Errorf("unexpected %s", key)
 		}
+	}
+}
+
+func TestSeedResultBoundingTiers(t *testing.T) {
+	limit := limitServerResult
+	limit.budget = 2048
+	// A resumed checkpoint must echo a real series ID and nonzero epoch.
+	const fields = `"seedSeriesId":"01234567-1234-4123-8123-123456789012","seedOrdinal":3,"seedBaseEpoch":2,` + checkpointCounters
+	padding := strings.Repeat("z", limit.budget)
+	for _, tc := range []struct {
+		name, stderr, extra, note string
+	}{
+		{"tier1", strings.Repeat("z", 2*maxResultTextBytes), "", "stderr truncated"},
+		{"tier2", "", `,"snapshot":{"id":"checkpoint","files":[{"path":"` + padding + `"}]}`, "snapshot file index dropped"},
+		// Below the bulk threshold, so only the scalar reduction can fit it.
+		{"tier3", "", `,"detail":["` + padding + `"]`, "result reduced to summary scalars only"},
+		{"tier4", "", `,"padding":"` + padding + `"`, "minimal terminal status"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := backupipc.BackupCommandResult{Success: true, Stdout: "{" + fields + tc.extra + "}", Stderr: tc.stderr}
+			got, notes, _ := fitBackupResultAgainst(raw, limit)
+			if !got.Success || exceededLimitAgainst(got, limit).fired() || (tc.stderr != "" && len(got.Stderr) >= len(tc.stderr)) {
+				t.Fatal("expected bounded success")
+			}
+			if !strings.Contains(notes[strings.LastIndex(notes, ";")+1:], tc.note) {
+				t.Fatalf("expected bounded success via %s, got notes %q", tc.name, notes)
+			}
+			checkSeedResult(t, got, fields)
+		})
 	}
 }
 

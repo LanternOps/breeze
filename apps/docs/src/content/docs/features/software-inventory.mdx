@@ -510,6 +510,8 @@ The **Actions** menu on each row is a shortcut into policy management without le
   Approve, Deny, and Clear write to the same auto-managed **Default Allowlist** / **Default Blocklist** policies every organization gets on first use -- they are ordinary software policies, editable or deletable from the **Policies** tab like any other. See [Software Policies](/features/software-policies/) for how policy mode, enforcement, and configuration-policy linking work.
 </Aside>
 
+The first Approve or Deny assigns the **Default Allowlist Config** or **Default Blocklist Config** configuration policy to the whole organization. If that policy, or the policy it inherits from, carries settings that need more than `devices.write` to assign (for example vendor updates, security agents, HP warranty collection or BitLocker suspension), the same permission is needed here. Without it, the software is still added to the list, and the message says the configuration policy was not assigned.
+
 ---
 
 ## Uninstall Queueing

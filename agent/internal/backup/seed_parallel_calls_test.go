@@ -1,11 +1,8 @@
 package backup
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"path"
 	"strings"
@@ -20,6 +17,11 @@ import (
 
 func newParallelWriter(t *testing.T, transport http.RoundTripper) *storagesession.WriteProvider {
 	t.Helper()
+	return newParallelWriterID(t, transport, "snapshot-00000000-0000-4000-8000-000000000002")
+}
+
+func newParallelWriterID(t *testing.T, transport http.RoundTripper, id string) *storagesession.WriteProvider {
+	t.Helper()
 	expiry := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)
 	d := &storagesession.Descriptor{
 		Version:           storagesession.ProtocolVersion,
@@ -31,7 +33,7 @@ func newParallelWriter(t *testing.T, transport http.RoundTripper) *storagesessio
 		Capabilities:      []string{"resolve_batch", "renew", "put", "multipart", "list", "delete", "resume", "head", "digest_put"},
 		MaxBatch:          100,
 		Scope:             storagesession.ScopeSnapshotWrite,
-		SnapshotID:        "snapshot-00000000-0000-4000-8000-000000000002",
+		SnapshotID:        id,
 		PartSizeBytes:     64 << 20,
 		ConditionalWrites: true,
 	}
@@ -90,22 +92,6 @@ func (p *parallelTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	p.calls.Add(1)
 
-	defer func(body io.ReadCloser) { _ = body.Close() }(res.Body)
-	var reply struct {
-		Objects []map[string]any `json:"objects"`
-	}
-	if err := json.NewDecoder(res.Body).Decode(&reply); err != nil {
-		return nil, err
-	}
-	for _, o := range reply.Objects {
-		o["headers"].(map[string]any)["content-md5"] = o["md5"]
-	}
-	data, err := json.Marshal(reply)
-	if err != nil {
-		return nil, err
-	}
-	res.Body = io.NopCloser(bytes.NewReader(data))
-	res.ContentLength = int64(len(data))
 	return res, nil
 }
 

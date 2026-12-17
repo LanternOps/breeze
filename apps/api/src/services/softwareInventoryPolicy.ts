@@ -23,6 +23,7 @@ import type { AuthContext } from '../middleware/auth';
 import {
   assertConfigPolicyCodeInEffectAllowed,
   codeAuthorityForToolCaller,
+  permissionsForToolCaller,
   type ConfigPolicyCodeAuthority,
 } from './configPolicyCodeAuthoring';
 import type { RouteAuditInput } from './auditEvents';
@@ -35,8 +36,12 @@ import {
   EXECUTABLE_RULES_MFA_REQUIRED_MESSAGE,
 } from './softwarePolicyExecutableRulesAuthorization';
 import { assertPamAuthority, PamLinkWriteError, policyEffectivelyCarriesPamLink } from './configPolicyPamLink';
-import { policyEffectivelyArmsPatchBitLocker } from './configurationPolicy';
-import { PATCH_BITLOCKER_EXECUTE_REQUIRED_CODE } from './patchBitLockerLinkWrite';
+import { policyWithParentLinks } from './configPolicyLinksInEffect';
+import {
+  checkAddArming,
+  policyArmsGatedFeature,
+  policyArmsPersonOnlyFeature,
+} from '../routes/configurationPolicies/assignmentGates';
 
 export * from './softwareInventoryReads';
 
@@ -91,20 +96,19 @@ async function findDefaultConfigPolicy(orgId: string, configPolicyName: string) 
   return configPolicy;
 }
 
+/** Who the re-link is for: judged only when the write would put something gated into effect. */
+export type DefaultListCaller = {
+  auth: AuthContext;
+  /** The write is the assistant's. */
+  viaAssistant: boolean;
+};
+
 export async function ensureDefaultConfigPolicyLink(
   orgId: string,
   softwarePolicyId: string,
   configPolicyName: string,
   userId: string | null,
-  /**
-   * Resolves the approving person's authority. Called only when the found
-   * policy carries PAM settings, when the write brings the list's
-   * executable rules into force, or when the new org-level assignment puts
-   * BitLocker suspension into effect; absent means no person is judged (refused).
-   */
-  resolveAuthority?: () => Promise<ConfigPolicyCodeAuthority | null>,
-  /** The write is the assistant's: refused whenever the assignment puts BitLocker suspension into effect. */
-  viaAssistant = false,
+  caller: DefaultListCaller,
 ): Promise<void> {
   // Find or create the named config policy for this org
   let configPolicy = await findDefaultConfigPolicy(orgId, configPolicyName);
@@ -116,7 +120,7 @@ export async function ensureDefaultConfigPolicyLink(
   // PAM settings (its own or its parent's) is put into effect only for a
   // person with pam.manage_policy and MFA (PamLinkWriteError otherwise).
   if (configPolicy && await policyEffectivelyCarriesPamLink(configPolicy.id)) {
-    assertPamAuthority(resolveAuthority ? await resolveAuthority() : null);
+    assertPamAuthority(await codeAuthorityForToolCaller(caller.auth));
   }
   if (configPolicy) await assertConfigPolicyCodeInEffectAllowed(db, configPolicy.id, null);
 
@@ -134,7 +138,8 @@ export async function ensureDefaultConfigPolicyLink(
   }
 
   if (!configPolicy) return;
-  const configPolicyId = configPolicy.id;
+  const policy = configPolicy;
+  const configPolicyId = policy.id;
 
   // The link and the assignment are written, then judged on what the write
   // did, inside one savepoint so a refusal rolls both back. The unique
@@ -176,45 +181,50 @@ export async function ensureDefaultConfigPolicyLink(
 
     if (linkWritten.length === 0 && assignmentWritten.length === 0) return;
 
-    // #13202: a new org-level assignment of a policy whose patch settings in
-    // effect (own or inherited) turn BitLocker suspension before restarts on
-    // puts it into effect on the org's Windows devices: devices.execute and
-    // MFA, as on the assignment routes; the assistant is always refused. The
-    // software_policy link alone changes no patch setting, so an assignment
-    // already in place is not judged.
-    if (assignmentWritten.length > 0 && await policyEffectivelyArmsPatchBitLocker(configPolicyId)) {
-      assertBitLockerAuthority(viaAssistant ? null : resolveAuthority ? await resolveAuthority() : null);
+    if (await softwarePolicyExecutableRulesInForce(softwarePolicyId)) {
+      assertRelinkAuthority(await codeAuthorityForToolCaller(caller.auth));
     }
 
-    if (!(await softwarePolicyExecutableRulesInForce(softwarePolicyId))) return;
-    assertRelinkAuthority(resolveAuthority ? await resolveAuthority() : null);
+    // A new org-level assignment puts everything the policy carries into effect
+    // across the organization. The software_policy link alone changes none of
+    // its other settings, so an assignment already in place is not judged.
+    if (assignmentWritten.length > 0) await assertAssignmentAllowed(policy, caller);
   });
 }
 
-/** The re-link assigned a policy that suspends BitLocker before restarts, for a caller without the authority. */
-export class DefaultListBitLockerRefusedError extends Error {
-  readonly status = 403 as const;
-  readonly body: { error: string; code: typeof PATCH_BITLOCKER_EXECUTE_REQUIRED_CODE | 'MFA_REQUIRED' };
+/** The re-link newly assigned a policy the assignment checks refuse for this caller. */
+export class DefaultListAssignmentRefusedError extends Error {
+  readonly body: { error: string; code?: string };
 
-  constructor(code: typeof PATCH_BITLOCKER_EXECUTE_REQUIRED_CODE | 'MFA_REQUIRED') {
-    super(INVENTORY_BITLOCKER_MESSAGE);
-    this.name = 'DefaultListBitLockerRefusedError';
-    this.body = { error: INVENTORY_BITLOCKER_MESSAGE, code };
+  constructor(readonly status: 403 | 409, refusal: Record<string, unknown>) {
+    const error = `${INVENTORY_ASSIGNMENT_MESSAGE} ${String(refusal.error)}`;
+    super(error);
+    this.name = 'DefaultListAssignmentRefusedError';
+    this.body = { error, ...(typeof refusal.code === 'string' ? { code: refusal.code } : {}) };
   }
 }
 
-/** devices.execute and MFA, as checkPatchBitLockerArmAllowed judges them; an agent or flow run is refused. */
-function assertBitLockerAuthority(authority: ConfigPolicyCodeAuthority | null): void {
-  if (!authority || authority.automationRun || authority.devicesExecute !== true) {
-    throw new DefaultListBitLockerRefusedError(PATCH_BITLOCKER_EXECUTE_REQUIRED_CODE);
-  }
-  if (authority.mfaSatisfied !== true) throw new DefaultListBitLockerRefusedError('MFA_REQUIRED');
-}
+export const INVENTORY_ASSIGNMENT_MESSAGE =
+  'This assigns the organization\'s default software configuration policy to the whole organization.';
 
-export const INVENTORY_BITLOCKER_MESSAGE =
-  'This assigns the organization\'s default software configuration policy to the whole organization, and its patch '
-  + 'settings suspend BitLocker on Windows devices before each restart Breeze sends. That needs a signed-in person '
-  + 'with the devices.execute permission and MFA.';
+/**
+ * The checks the assignment routes run when an assignment is added, over the
+ * policy's links in effect (own or inherited), for the person behind the call.
+ * The assistant is refused the features it never assigns, as in its own
+ * assignment tool.
+ */
+async function assertAssignmentAllowed(
+  policy: { id: string; parentPolicyId?: string | null },
+  caller: DefaultListCaller,
+): Promise<void> {
+  const loaded = await policyWithParentLinks(db, policy);
+  if (!(await policyArmsGatedFeature(loaded))) return;
+  const permissions = caller.viaAssistant && policyArmsPersonOnlyFeature(loaded)
+    ? undefined
+    : await permissionsForToolCaller(caller.auth);
+  const gate = await checkAddArming(caller.auth, permissions, loaded);
+  if (!gate.ok) throw new DefaultListAssignmentRefusedError(gate.status, gate.body);
+}
 
 /** The re-link brought the list's executable rules into force for a person without the authority. */
 export class DefaultListRelinkRefusedError extends Error {
@@ -351,8 +361,7 @@ async function relinkDefaultList(
   try {
     await ensureDefaultConfigPolicyLink(
       params.orgId, softwarePolicyId, configPolicyName, params.actorUserId,
-      () => codeAuthorityForToolCaller(params.auth),
-      (params.actor ?? 'user') === 'ai',
+      { auth: params.auth, viaAssistant: (params.actor ?? 'user') === 'ai' },
     );
     return { linked: true };
   } catch (err) {
@@ -360,7 +369,7 @@ async function relinkDefaultList(
     if (
       err instanceof PamLinkWriteError
       || err instanceof DefaultListRelinkRefusedError
-      || err instanceof DefaultListBitLockerRefusedError
+      || err instanceof DefaultListAssignmentRefusedError
     ) {
       return { linked: false, ...err.body };
     }
