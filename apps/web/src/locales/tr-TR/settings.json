@@ -5094,7 +5094,9 @@
         "query_backups": {
           "list_configs": "Yedekleme yapılandırmalarını listele",
           "list_jobs": "Yedekleme işlerini listele",
-          "list_policies": "Yedekleme politikalarını listele"
+          "list_policies": "Yedekleme politikalarını listele",
+          "list_seed_outstanding": "İlk yedeklemede atlanan dosyaları listele",
+          "list_seed_series": "Devam eden ilk yedeklemeleri listele"
         },
         "query_custom_fields": {
           "get_device_values": "Bir cihazın özel alan değerleri",

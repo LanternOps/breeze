@@ -44,6 +44,7 @@ import { withDbAccessContext } from '../../db';
 import {
   devices,
   backupConfigs,
+  backupSeedSeries,
   backupJobs,
   backupSnapshots,
   sqlInstances,
@@ -337,6 +338,39 @@ async function callTool(
 // ============================================
 // query_backups (list_jobs) — device/site scope + null-org fail-closed
 // ============================================
+
+describe('query_backups seed series', () => {
+  it('isolates open series and checkpoint reads by site and organization', async () => {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const other = await createOrganization({ partnerId: partner.id });
+    async function seed(orgId: string) {
+      const site = await createSite({ orgId });
+      const device = await seedDevice(orgId, site.id);
+      const config = await seedBackupConfig(orgId);
+      const [row] = await getTestDb().insert(backupSeedSeries).values({
+        orgId, deviceId: device.id, configId: config.id, phase: 'seeding',
+        storageIdentity: 'test', layoutFingerprint: 'layout', filterFingerprint: 'filter',
+      }).returning();
+      return { siteId: site.id, seriesId: row!.id };
+    }
+    const inside = await seed(org.id);
+    const outside = await seed(org.id);
+    const foreign = await seed(other.id);
+    const handler = backupHandlers().get('query_backups')!;
+    const restricted = makeAuth(org.id, [inside.siteId]);
+    const all = makeAuth(org.id);
+    const list = (auth: AuthContext) => callTool(handler, auth, org.id, { action: 'list_seed_series' });
+    expect((await list(restricted)).data).toMatchObject([{ id: inside.seriesId }]);
+    expect((await list(all)).data).toHaveLength(2);
+    // The outstanding action owns its short RLS transaction.
+    const read = async (auth: AuthContext, seriesId: string) =>
+      JSON.parse(await handler({ action: 'list_seed_outstanding', seriesId }, auth));
+    expect(await read(restricted, inside.seriesId)).toMatchObject({ data: [], truncated: false });
+    expect(await read(restricted, outside.seriesId)).toMatchObject({ error: 'Series not found' });
+    expect(await read(all, foreign.seriesId)).toMatchObject({ error: 'Series not found' });
+  });
+});
 
 describe('query_backups action=list_jobs — device/site scope', () => {
   it('site-restricted caller sees only in-site jobs; unrestricted sees all in-org jobs; a cross-org device filter returns nothing', async () => {
