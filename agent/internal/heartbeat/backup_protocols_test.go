@@ -22,6 +22,9 @@ func TestParseBackupProtocols(t *testing.T) {
 		{"all three", `{"backupReadProtocolVersion":1,"backupIntegrityProtocolVersion":2,"backupWriteProtocolVersion":1}`, backupipc.ProtocolInfo{BackupReadProtocolVersion: 1, BackupIntegrityProtocolVersion: 2, BackupWriteProtocolVersion: 1}, true},
 		{"future versions pass through", `{"backupReadProtocolVersion":3,"backupIntegrityProtocolVersion":7}`, backupipc.ProtocolInfo{BackupReadProtocolVersion: 3, BackupIntegrityProtocolVersion: 7}, true},
 		{"explicit zeros", `{"backupReadProtocolVersion":0,"backupIntegrityProtocolVersion":0,"backupWriteProtocolVersion":0}`, backupipc.ProtocolInfo{}, true},
+		{"seed", `{"backupReadProtocolVersion":1,"backupSeedProtocolVersion":1}`, backupipc.ProtocolInfo{BackupReadProtocolVersion: 1, BackupSeedProtocolVersion: 1}, true},
+		{"null seed", `{"backupReadProtocolVersion":1,"backupSeedProtocolVersion":null}`, backupipc.ProtocolInfo{}, false},
+		{"negative seed", `{"backupReadProtocolVersion":1,"backupSeedProtocolVersion":-1}`, backupipc.ProtocolInfo{}, false},
 		// A known answer overrides what the server last stored (and a lower
 		// one is audited as a drop), so only an object that carries the read
 		// field every helper with the flag prints counts as an answer.
@@ -511,16 +514,17 @@ func TestHeartbeatPayloadBackupProtocolVersionsJSON(t *testing.T) {
 		}
 		return m
 	}
-	keys := []string{"backupReadProtocolVersion", "backupIntegrityProtocolVersion", "backupWriteProtocolVersion"}
+	keys := []string{"backupReadProtocolVersion", "backupIntegrityProtocolVersion", "backupWriteProtocolVersion", "backupSeedProtocolVersion"}
 
 	// Known versions travel as numbers at the top level.
 	p := HeartbeatPayload{}
-	p.setBackupProtocols(backupipc.ProtocolInfo{BackupReadProtocolVersion: 1, BackupIntegrityProtocolVersion: 2, BackupWriteProtocolVersion: 1}, true)
+	p.setBackupProtocols(backupipc.ProtocolInfo{BackupReadProtocolVersion: 1, BackupIntegrityProtocolVersion: 2, BackupWriteProtocolVersion: 1, BackupSeedProtocolVersion: 1}, true)
 	m := topLevel(p)
 	for key, want := range map[string]float64{
 		"backupReadProtocolVersion":      1,
 		"backupIntegrityProtocolVersion": 2,
 		"backupWriteProtocolVersion":     1,
+		"backupSeedProtocolVersion":      1,
 	} {
 		if v, ok := m[key]; !ok || v != want {
 			t.Fatalf("%s = %v (present %v), want %v at the top level", key, v, ok, want)

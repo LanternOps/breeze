@@ -62,6 +62,7 @@ func printProtocolInfo(w io.Writer) error {
 		// Advertised only by a build that restores what it backs up.
 		BackupHypervCheckpointProtocolVersion: hypervCheckpointProtocolVersion,
 		BackupManifestProtocolVersion:         backupManifestProtocolVersion,
+		BackupSeedProtocolVersion:             backupSeedProtocolVersion,
 	})
 }
 
