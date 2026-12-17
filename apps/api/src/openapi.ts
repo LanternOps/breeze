@@ -563,7 +563,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         properties: {
           id: { type: 'string', format: 'uuid' },
           deviceId: { type: 'string', format: 'uuid' },
-          type: { type: 'string', enum: ['script', 'reboot', 'shutdown', 'update'] },
+          type: { type: 'string', enum: ['script', 'reboot', 'shutdown', 'lock', 'update'] },
           status: { type: 'string', enum: ['pending', 'sent', 'completed', 'failed', 'cancelled'] },
           payload: { type: 'object' },
           result: { type: 'object', nullable: true },
@@ -3497,7 +3497,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
               schema: {
                 type: 'object',
                 properties: {
-                  type: { type: 'string', enum: ['script', 'reboot', 'shutdown', 'update'] },
+                  type: { type: 'string', enum: ['script', 'reboot', 'shutdown', 'lock', 'update'] },
                   payload: { type: 'object' }
                 },
                 required: ['type']

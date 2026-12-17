@@ -283,6 +283,7 @@ const EXTRA_ROUTE_TYPES: readonly string[] = [
   'reboot',
   'shutdown',
   'reboot_safe_mode',
+  'lock',
   'schedule_reboot',
   'update',
   'set_auto_update',
@@ -343,6 +344,15 @@ const STANDARD_REVIEWED: readonly string[] = [
   C.OEM_UPDATE_RELEASE,
 ];
 
+/**
+ * Lock (#14375) waits for an offline device exactly as long as a reboot: the
+ * owner ruled that it follows Reboot's offline handling. It shares the TTL
+ * class only. It is not a power-state change, so it is NOT in
+ * POWER_STATE_TTL_TYPES and takes no part in the claim-time power-state
+ * barrier (POWER_STATE_BARRIER_TYPES in commandClaimEligibility.ts).
+ */
+const SESSION_LOCK: readonly string[] = ['lock'];
+
 const TIME_SYNC: readonly string[] = [
   C.TIME_RESYNC,
   C.TIME_SET_TIMEZONE,
@@ -361,6 +371,7 @@ for (const type of BACKUP_AND_RESTORE) registry[type] = 'live';
 for (const type of LIVE_ONLY) registry[type] = 'live_only';
 for (const type of SHORT) registry[type] = 'short';
 for (const type of POWER_STATE_TTL_TYPES) registry[type] = 'power_state';
+for (const type of SESSION_LOCK) registry[type] = 'power_state';
 for (const type of TIME_SYNC) registry[type] = 'time_sync';
 registry.wake = 'live';
 
@@ -381,6 +392,7 @@ export const EXPLICITLY_CLASSIFIED_COMMAND_TYPES: ReadonlySet<string> = Object.f
     ...BACKUP_AND_RESTORE,
     ...SHORT,
     ...POWER_STATE_TTL_TYPES,
+    ...SESSION_LOCK,
     ...STANDARD_REVIEWED,
     ...TIME_SYNC,
   ]),

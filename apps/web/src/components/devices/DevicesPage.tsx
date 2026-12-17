@@ -74,6 +74,7 @@ import ForcePermanentDeleteDialog, { permanentDeleteRequest, uninstallNotConfirm
 import { scopeConfirmMessage } from '@/lib/scopeConfirmMessage';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
 import { BULK_GROUP_MEMBERSHIP_CAP, BULK_SITE_MOVE_CAP, CONFIRM_REQUIRED_BULK_COMMANDS, DECOMMISSION_BLOCKED_BULK_ACTIONS, QUEUEING_BULK_COMMANDS, bulkGroupMembershipBlock, bulkMoveSiteAgents, bulkMoveSiteBlock, isCommandQueueable } from './bulkActionGating';
+import { lockSkipCountsFromResult, lockSkipReasons, lockSkipTotal, partitionLockTargets } from './lockEligibility';
 import ChangeSiteModal from './ChangeSiteModal';
 import BulkGroupMembershipDialog, { type BulkGroupMembershipMode } from './BulkGroupMembershipDialog';
 import { summarizeBulkSiteMove, type BulkSiteMoveFailureOutcome, type BulkSiteMoveResponse } from './bulkSiteMove';
@@ -1910,7 +1911,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
     // BOTH network and manual rows correctly (the class union now has three
     // members) — the toast wording below is what needs to stay honest, since
     // "N network devices skipped" would mislabel a skipped manual asset.
-    const selectedDevices = allSelectedDevices.filter(d => (d.deviceClass ?? 'agent') === 'agent');
+    let selectedDevices = allSelectedDevices.filter(d => (d.deviceClass ?? 'agent') === 'agent');
     const skippedManualCount = allSelectedDevices.filter(d => (d.deviceClass ?? 'agent') === 'manual').length;
     const skippedNonAgentCount = allSelectedDevices.length - selectedDevices.length;
     const skippedNetworkCount = skippedNonAgentCount - skippedManualCount;
@@ -1950,6 +1951,29 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
       const ids = selectedDevices.slice(0, 4).map(d => d.id);
       void navigateTo(`/devices/compare?ids=${ids.join(',')}`);
       return;
+    }
+
+    // #14375: Lock acts only where the agent can lock the signed-in session.
+    // macOS and agents older than the helper-based lock are skipped, with the
+    // reason, before the confirm, so its count is the devices that will lock.
+    // The API applies the same rule and reports any it skips in the result.
+    if (action === 'lock') {
+      const { eligible, skipped } = partitionLockTargets(selectedDevices);
+      const skippedCount = lockSkipTotal(skipped);
+      if (eligible.length === 0) {
+        showToast({
+          type: 'error',
+          message: t('devicesPage.toasts.lockNoneSupported', { reasons: lockSkipReasons(skipped, t) }),
+        });
+        return;
+      }
+      if (skippedCount > 0) {
+        showToast({
+          type: 'warning',
+          message: t('devicesPage.toasts.lockSkipped', { count: skippedCount, reasons: lockSkipReasons(skipped, t) }),
+        });
+      }
+      selectedDevices = eligible;
     }
 
     // Decommissioned gate (#2465). For the agent-command actions in this Set,
@@ -2145,19 +2169,27 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: Devic
           const result = await sendBulkCommand(deviceIds, action);
           const successCount = result.commands?.length ?? 0;
           const failedCount = result.failed?.length ?? 0;
-          const skippedCount = result.skipped?.length ?? 0;
+          // #14375: lock's skips (unsupported OS or agent) are reported apart
+          // from refresh-style "already pending" ones, each with its reason.
+          const lockSkips = lockSkipCountsFromResult(result.skipped);
+          const lockSkippedCount = lockSkipTotal(lockSkips);
+          const skippedCount = (result.skipped?.length ?? 0) - lockSkippedCount;
           // #5128 W2 — queuedOffline is a subset of `commands`: those devices
           // were offline, so the command was persisted but not delivered yet.
           const queuedCount = result.queuedOffline?.length ?? 0;
           const bulkLabel = action === 'reboot_safe_mode'
             ? t('devicesPage.actions.rebootSafeMode')
             : t(/* i18n-dynamic */ `devicesPage.actions.${action}`, { defaultValue: action.charAt(0).toUpperCase() + action.slice(1) });
-          const skippedTail = skippedCount > 0 ? t('devicesPage.toasts.alreadyPendingTail', { count: skippedCount }) : '';
+          const skippedTail = (skippedCount > 0 ? t('devicesPage.toasts.alreadyPendingTail', { count: skippedCount }) : '')
+            + (lockSkippedCount > 0
+              ? t('devicesPage.toasts.lockUnsupportedTail', { count: lockSkippedCount, reasons: lockSkipReasons(lockSkips, t) })
+              : '');
           const queuedTail = queuedCount > 0 ? t('devicesPage.toasts.queuedOfflineTail', { count: queuedCount }) : '';
 
           if (failedCount === 0) {
             showToast({
-              type: 'success',
+              // Nothing sent because every device was skipped is not a success.
+              type: successCount === 0 && lockSkippedCount > 0 ? 'warning' : 'success',
               message: t('devicesPage.toasts.bulkCommandSent', { action: bulkLabel, count: successCount, queuedTail, skippedTail }),
             });
           } else {

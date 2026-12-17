@@ -409,6 +409,8 @@ export const REVALIDATION_REQUIRED_TYPES: ReadonlySet<string> = new Set([
   'shutdown',
   'reboot_safe_mode',
   'force_reboot',
+  // #14375: queued on devices:execute like reboot; re-checked the same way.
+  'lock',
   'execute_containment',
   'software_install',
   'software_uninstall',

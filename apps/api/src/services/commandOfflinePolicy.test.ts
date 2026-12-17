@@ -12,6 +12,8 @@ import {
   deliveryTtlMs,
   resolveOfflinePolicy,
 } from './commandOfflinePolicy';
+import { POWER_STATE_BARRIER_TYPES, REVALIDATION_REQUIRED_TYPES } from './commandClaimEligibility';
+import { RESTART_COMMAND_TYPES } from '@breeze/shared';
 
 describe('commandOfflinePolicy registry (#5128 W1)', () => {
   afterEach(() => {
@@ -244,6 +246,21 @@ describe('commandOfflinePolicy registry (#5128 W1)', () => {
     // is GATED like notify_user and never a lifecycle type (decision T2).
     expect(GATED_COMMAND_TYPES).toContain('pam_request_notify');
     expect(LIFECYCLE_COMMAND_TYPES).not.toContain('pam_request_notify');
+  });
+
+  it('queues lock for an offline device exactly as long as reboot, without joining the power-state barrier (#14375)', () => {
+    expect(defaultOfflinePolicy('lock')).toEqual(defaultOfflinePolicy('reboot'));
+    expect(COMMAND_OFFLINE_POLICY_REGISTRY.lock).toBe('power_state');
+    expect(EXPLICITLY_CLASSIFIED_COMMAND_TYPES).toContain('lock');
+    // Lock is not a restart: it must not be held behind in-flight work, nor
+    // hold other work, at claim.
+    expect(POWER_STATE_BARRIER_TYPES.has('lock')).toBe(false);
+    expect(RESTART_COMMAND_TYPES as readonly string[]).not.toContain('lock');
+    // Same partner-trust class as reboot.
+    expect(GATED_COMMAND_TYPES).toContain('lock');
+    expect(GATED_COMMAND_TYPES).toContain('reboot');
+    // Same claim-time authority re-check as reboot.
+    expect(REVALIDATION_REQUIRED_TYPES.has('lock')).toBe(true);
   });
 
   it('registers the endpoint chat types as live (never queued for an offline device) (#8743)', () => {

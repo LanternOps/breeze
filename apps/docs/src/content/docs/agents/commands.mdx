@@ -256,7 +256,7 @@ Power management and session locking. Cross-platform.
 |---|---|---|
 | `reboot` | Schedule a system reboot | `delay` |
 | `shutdown` | Schedule a system shutdown | `delay` |
-| `lock` | Lock the current user session | -- |
+| `lock` | Lock the signed-in user session(s) (Windows and Linux; agent 0.134.0+) | -- |
 | `reboot_safe_mode` | Reboot into Safe Mode with Networking (Windows only) | `delay` |
 | `force_reboot` | Reboot now and close running apps (Force reboot now) | -- |
 
@@ -277,10 +277,14 @@ Platform behavior:
 
 ### `lock`
 
-No payload parameters. Locks the active session:
-- **Windows**: `rundll32.exe user32.dll,LockWorkStation`
-- **macOS**: `CGSession -suspend`
+No payload parameters. The agent's service runs outside the user's session, so each signed-in session's Breeze user helper runs the lock as that session's user (agent 0.134.0 and later):
+- **Windows**: `%SystemRoot%\System32\rundll32.exe user32.dll,LockWorkStation`
 - **Linux**: `loginctl lock-session` (falls back to `dm-tool lock`)
+- **macOS**: not supported. The command fails with a "not supported on macOS" error.
+
+The command succeeds when a lock was requested in at least one signed-in session; the result lists `lockedSessions`, and `failedSessions` with the reason for any session that could not be locked. It fails when nobody is signed in or no user helper is connected.
+
+The API refuses `lock` for macOS devices (`LOCK_NOT_SUPPORTED`) and for agents older than 0.134.0 (`AGENT_UPGRADE_REQUIRED`). A bulk request lists those devices under `skipped` with the reason. Like `reboot`, a `lock` for an offline device is queued and expires after the power-state delivery window (24 hours by default).
 
 ### `reboot_safe_mode`
 
