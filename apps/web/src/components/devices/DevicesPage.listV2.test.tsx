@@ -406,6 +406,18 @@ describe('DevicesPage — the new list is the default (#13852 W3a4)', () => {
     expect(await screen.findByTestId('network-asset-modal-close')).toBeInTheDocument();
   });
 
+  it.each([
+    ['add-network-asset', 'network-asset-modal-close'],
+    ['add-manual-asset', 'manual-asset-modal-stub'],
+    ['import-definitions', 'rmm-import-stub'],
+    ['import-values', 'rmm-import-stub'],
+  ])('the Devices page itself still opens #%s from the hash (#13852)', async (token, testId) => {
+    setPreview('off');
+    history.replaceState(null, '', `/devices#${token}`);
+    render(<DevicesPage />);
+    expect(await screen.findByTestId(testId)).toBeInTheDocument();
+  });
+
   it('the old list stays when a later hash write drops list=classic (a dialog clearing the hash)', async () => {
     setPreview('off');
     history.replaceState(null, '', '/devices#list=classic');
