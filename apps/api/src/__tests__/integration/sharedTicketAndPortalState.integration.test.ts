@@ -142,6 +142,40 @@ describe('event WebSocket tickets with NODE_ENV=staging', () => {
     await expect(B.events.consumeTicket(ticket)).resolves.toBeNull();
   });
 
+  describe('a ticket minted by the release that keyed Redis by the raw ticket', () => {
+    /** Re-keys a fresh ticket to what that release wrote: the same record under the ticket itself. */
+    async function mintByPreviousRelease(seed: Awaited<ReturnType<typeof seedOrgUser>>): Promise<string> {
+      const ticket = await mint(A, seed);
+      const redis = getTestRedis();
+      const [hashed] = await redis.keys('event:ws_ticket:*');
+      await redis.setex(`event:ws_ticket:${ticket}`, 30, (await redis.get(hashed!))!);
+      await redis.del(hashed!);
+      return ticket;
+    }
+
+    it('is accepted once, and its record is gone', async () => {
+      const seed = await seedOrgUser();
+      const ticket = await mintByPreviousRelease(seed);
+      await expect(B.events.consumeTicket(ticket)).resolves.toMatchObject({ userId: seed.user.id, orgId: seed.org.id });
+      expect(await getTestRedis().keys('event:ws_ticket:*')).toEqual([]);
+      await expect(A.events.consumeTicket(ticket)).resolves.toBeNull();
+    });
+
+    it('is won by exactly one of concurrent upgrades', async () => {
+      const ticket = await mintByPreviousRelease(await seedOrgUser());
+      const results = await Promise.all(Array.from({ length: 10 }, (_, i) => (i % 2 ? A : B).events.consumeTicket(ticket)));
+      expect(results.filter(Boolean)).toHaveLength(1);
+    });
+
+    it('does not make the stored hash of a current ticket usable as a ticket', async () => {
+      const seed = await seedOrgUser();
+      const ticket = await mint(A, seed);
+      const [key] = await getTestRedis().keys('event:ws_ticket:*');
+      await expect(B.events.consumeTicket(key!.slice('event:ws_ticket:'.length))).resolves.toBeNull();
+      await expect(B.events.consumeTicket(ticket)).resolves.toMatchObject({ userId: seed.user.id });
+    });
+  });
+
   it('with Redis configured and not answering, an upgrade gets a retryable 503 and no ticket is minted', async () => {
     const seed = await seedOrgUser();
     await expect(mint(down, seed)).rejects.toBeInstanceOf(down.events.EventTicketStoreUnavailableError);

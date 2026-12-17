@@ -112,6 +112,19 @@ function redisTicketKey(ticket: string): string {
   return `${REDIS_KEY_PREFIX}${createHash('sha256').update(ticket, 'utf8').digest('hex')}`;
 }
 
+/**
+ * The key the previous release wrote: the ticket itself. Read only when the
+ * hashed key misses, so a ticket minted in the 30 s before an upgrade still
+ * works; never written. Only for a value shaped like a ticket (32 random bytes
+ * in base64url): the sha256 hex in a current key would otherwise name that
+ * same key and be accepted as a ticket.
+ *
+ * REMOVE one release after #14366 ships, with its tests.
+ */
+function legacyRedisTicketKey(ticket: string): string | null {
+  return /^[A-Za-z0-9_-]{43}$/.test(ticket) ? `${REDIS_KEY_PREFIX}${ticket}` : null;
+}
+
 function isExpired(expiresAt: number): boolean {
   return Date.now() >= expiresAt;
 }
@@ -253,7 +266,8 @@ function legacyOrgIds(record: EventTicketV1): string[] {
 
 type PeekedTicket = {
   record: StoredTicketRecord;
-  redisRaw: string | null;
+  /** Where the record was read and its exact value; null for the in-memory store. */
+  redis: { key: string; raw: string } | null;
 };
 
 async function peekTicket(ticket: string): Promise<PeekedTicket | null> {
@@ -261,7 +275,13 @@ async function peekTicket(ticket: string): Promise<PeekedTicket | null> {
     const redis = getRedis();
     if (!redis) throw new EventTicketStoreUnavailableError();
 
-    const raw = await redis.get(redisTicketKey(ticket));
+    let key = redisTicketKey(ticket);
+    let raw = await redis.get(key);
+    const legacyKey = raw ? null : legacyRedisTicketKey(ticket);
+    if (legacyKey) {
+      key = legacyKey;
+      raw = await redis.get(key);
+    }
     if (!raw || typeof raw !== 'string') return null;
 
     let record: StoredTicketRecord;
@@ -272,12 +292,12 @@ async function peekTicket(ticket: string): Promise<PeekedTicket | null> {
       return null;
     }
 
-    return isExpired(record.expiresAt) ? null : { record, redisRaw: raw };
+    return isExpired(record.expiresAt) ? null : { record, redis: { key, raw } };
   }
 
   const record = ticketStore.get(ticket);
   if (!record) return null;
-  return isExpired(record.expiresAt) ? null : { record, redisRaw: null };
+  return isExpired(record.expiresAt) ? null : { record, redis: null };
 }
 
 // Compare-and-delete preserves one-time semantics without mutating a ticket
@@ -299,12 +319,12 @@ async function consumePeekedTicket(
   if (shouldUseRedis()) {
     const redis = getRedis();
     if (!redis) throw new EventTicketStoreUnavailableError();
-    if (peeked.redisRaw === null) return false;
+    if (!peeked.redis) return false;
     const consumed = await redis.eval(
       CONSUME_IF_UNCHANGED_LUA,
       1,
-      redisTicketKey(ticket),
-      peeked.redisRaw,
+      peeked.redis.key,
+      peeked.redis.raw,
     );
     return consumed === 1;
   }

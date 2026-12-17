@@ -26,7 +26,9 @@
  *   subscribe resyncs, because invalidations published meanwhile were missed. A
  *   `timeout` is not retried here: the subscriber is kept and ioredis retries it.
  *   A subscribe that is rejected after the boot timeout drops its connection and
- *   joins the same loop. `stop()` cancels the wait and any attempt.
+ *   joins the same loop. `stop()` cancels the wait and any attempt. Without a
+ *   configured Redis (`retryStart`) a boot start that ends early stays ended:
+ *   there is nothing to wait for.
  *
  * Publishing is only half the contract: `HotPathTtlCache.invalidateAroundCommit`
  * calls `publish` through `runAfterDbContextCommit`, so nothing is announced
@@ -34,6 +36,7 @@
  */
 import { INSTANCE_ID } from './instanceIdentity';
 import { getRedis } from './redis';
+import { isRedisConfigured } from './sharedStateBackend';
 import {
   recordInvalidationLag,
   recordInvalidationPublished,
@@ -88,6 +91,8 @@ export interface ClusterCacheBusOptions {
   subscribeTimeoutMs?: number;
   publishTimeoutMs?: number;
   now?: () => number;
+  /** Whether a boot start that ended `failed`/`unavailable` is tried again. Default: yes. */
+  retryStart?: () => boolean;
   /** Where receive/resync find targets when nothing is attached. Default: clusterCacheRegistry. */
   targets?: () => Iterable<ClusterCacheTarget>;
 }
@@ -130,6 +135,7 @@ export class ClusterCacheBus {
   private readonly subscribeTimeoutMs: number;
   private readonly publishTimeoutMs: number;
   private readonly now: () => number;
+  private readonly retryStart: () => boolean;
   private readonly registryTargets: () => Iterable<ClusterCacheTarget>;
   private readonly attached = new Map<string, ClusterCacheTarget>();
   private readonly lastWarnAt = new Map<string, number>();
@@ -154,6 +160,7 @@ export class ClusterCacheBus {
     this.subscribeTimeoutMs = options.subscribeTimeoutMs ?? CLUSTER_CACHE_SUBSCRIBE_TIMEOUT_MS;
     this.publishTimeoutMs = options.publishTimeoutMs ?? CLUSTER_CACHE_PUBLISH_TIMEOUT_MS;
     this.now = options.now ?? Date.now;
+    this.retryStart = options.retryStart ?? (() => true);
     this.registryTargets = options.targets ?? clusterCacheTargets;
   }
 
@@ -245,22 +252,25 @@ export class ClusterCacheBus {
 
   /**
    * One attempt: make a subscriber and SUBSCRIBE. `retry` = not the boot attempt, so a
-   * success resyncs. A `failed`/`unavailable` end schedules the next attempt itself.
+   * success resyncs. A `failed`/`unavailable` end schedules the next attempt itself,
+   * unless it is the boot attempt and `retryStart` says no.
    */
   private async doStart(retry: boolean): Promise<StartOutcome> {
+    const again = retry || this.retryStart();
+    const next = again ? ', retrying' : '';
     let sub: SubscriberLike | null;
     try {
       sub = this.createSubscriber();
     } catch (err) {
-      this.warnRateLimited('start-failed', `[clusterCache] could not create the subscriber (${errorMessage(err)}); caches are TTL-only on this instance, retrying`);
+      this.warnRateLimited('start-failed', `[clusterCache] could not create the subscriber (${errorMessage(err)}); caches are TTL-only on this instance${next}`);
       this.markUnsubscribed();
-      this.scheduleRetry();
+      if (again) this.scheduleRetry();
       return 'failed';
     }
     if (!sub) {
-      this.warnRateLimited('start-unavailable', '[clusterCache] Redis unavailable; caches are TTL-only on this instance, retrying');
+      this.warnRateLimited('start-unavailable', `[clusterCache] Redis unavailable; caches are TTL-only on this instance${next}`);
       this.markUnsubscribed();
-      this.scheduleRetry();
+      if (again) this.scheduleRetry();
       return 'unavailable';
     }
     this.subscriber = sub;
@@ -319,7 +329,10 @@ export class ClusterCacheBus {
         },
         (err: unknown) => {
           if (this.subscriber !== sub) return;
-          this.warnRateLimited('start-failed', `[clusterCache] subscribe failed${settled ? ' after the boot timeout' : ''} (${errorMessage(err)}); caches are TTL-only on this instance, retrying`);
+          // Rejected after the boot timeout: Redis was reachable enough to keep the connection,
+          // so it is made good whatever `retryStart` says.
+          const reconnect = again || settled;
+          this.warnRateLimited('start-failed', `[clusterCache] subscribe failed${settled ? ' after the boot timeout' : ''} (${errorMessage(err)}); caches are TTL-only on this instance${reconnect ? ', retrying' : ''}`);
           // Both cases give this connection up: a rejection after a timeout may come with no
           // further `ready`, so waiting for one could leave the bus unsubscribed for good.
           this.subscriber = null;
@@ -330,7 +343,7 @@ export class ClusterCacheBus {
             // Best effort: the bus already stopped using it.
           }
           this.markUnsubscribed();
-          this.scheduleRetry();
+          if (reconnect) this.scheduleRetry();
           settle('failed');
         },
       );
@@ -493,6 +506,7 @@ export function getClusterCacheBus(): ClusterCacheBus {
   if (!defaultBus) {
     defaultBus = new ClusterCacheBus({
       origin: INSTANCE_ID,
+      retryStart: () => isRedisConfigured(),
       getPublisher: () => getRedis(),
       createSubscriber: () => {
         const redis = getRedis();

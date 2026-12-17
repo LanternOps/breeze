@@ -603,4 +603,58 @@ describe('ClusterCacheBus start retry (#8638)', () => {
     expect(seq.calls()).toBeGreaterThan(5);
     expect(warn.mock.calls.filter((c: unknown[]) => String(c[0]).includes('Redis unavailable')).length).toBeLessThanOrEqual(1 + Math.ceil((5 * MAX) / 60_000));
   });
+
+  describe('with Redis not configured, as before the retry existed', () => {
+    it.each([['null', 'unavailable'], ['throw', 'failed'], ['reject', 'failed']] as const)(
+      'a start that ends by %s is %s, with no timer and no second attempt', async (mode, outcome) => {
+        const seq = sequence([mode]);
+        const { bus } = makeBus({ createSubscriber: seq.createSubscriber, retryStart: () => false });
+        await expect(bus.start()).resolves.toBe(outcome);
+        expect(vi.getTimerCount()).toBe(0);
+        await tick(10 * MAX);
+        expect(seq.calls()).toBe(1);
+        expect(warn.mock.calls.flat().join()).not.toContain('retrying');
+      },
+    );
+
+    it('a subscribe refused after the boot timeout is still made good, as a kept connection was', async () => {
+      const seq = sequence(['deferred', 'resolve']);
+      const { bus } = makeBus({ createSubscriber: seq.createSubscriber, retryStart: () => false, subscribeTimeoutMs: 100 });
+      const started = bus.start();
+      await tick(100);
+      await expect(started).resolves.toBe('timeout');
+      seq.subs[0]!.deferreds[0]!.reject(new Error('refused'));
+      await tick(MIN);
+      expect(bus.subscribed).toBe(true);
+    });
+  });
+
+  describe('the process bus', () => {
+    const VARS = ['REDIS_URL', 'REDIS_HOST', 'REDIS_PASSWORD', 'REDIS_PASSWORD_FILE'];
+    async function attempts(configured: boolean): Promise<number> {
+      for (const name of VARS) vi.stubEnv(name, '');
+      if (configured) vi.stubEnv('REDIS_HOST', 'redis');
+      const getRedis = vi.fn(() => null);
+      vi.resetModules();
+      vi.doMock('./redis', () => ({ getRedis }));
+      try {
+        const bus = (await import('./clusterCacheBus')).getClusterCacheBus();
+        await expect(bus.start()).resolves.toBe('unavailable');
+        await tick(MIN + 2 * MIN);
+        await bus.stop();
+        return getRedis.mock.calls.length;
+      } finally {
+        vi.doUnmock('./redis');
+        vi.resetModules();
+        vi.unstubAllEnvs();
+      }
+    }
+
+    it('retries when Redis is configured and absent at boot', async () => {
+      expect(await attempts(true)).toBe(3);
+    });
+    it('tries once when Redis is not configured', async () => {
+      expect(await attempts(false)).toBe(1);
+    });
+  });
 });
