@@ -21,8 +21,7 @@ import {
   scriptParameterDefinitionsSchema,
   type ScriptParameterDefinition,
 } from '@breeze/shared';
-import { db, withSystemDbAccessContext } from '../db';
-import { withBootAdvisoryLock, type BootLockResult } from '../db/bootAdvisoryLock';
+import { db } from '../db';
 import { scripts } from '../db/schema';
 import { clearedScriptSecurityAcknowledgementColumns } from './scriptSecurityAcknowledgement';
 import { cutScriptVersion } from './scriptVersions';
@@ -805,16 +804,4 @@ export async function ensureSystemLibraryScripts(): Promise<{
   }
 
   return result;
-}
-
-type EnsureResult = Awaited<ReturnType<typeof ensureSystemLibraryScripts>>;
-
-/**
- * The boot entry point (#13656 W4f). `scripts` has no unique key on
- * `(name, is_system)`, so two processes booting together would each insert a
- * missing script; the ensure pass runs on one process at a time instead. A
- * process that does not get the lock skips the pass and says so once.
- */
-export function ensureSystemLibraryScriptsAtBoot(): Promise<BootLockResult<EnsureResult>> {
-  return withBootAdvisoryLock('system-script-library', () => withSystemDbAccessContext(() => ensureSystemLibraryScripts()));
 }

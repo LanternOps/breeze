@@ -8,8 +8,15 @@
  * WITHOUT an enclosing DB context, after the HTTP listener is up, one system
  * authorization context per partner so one failure never
  * blocks the rest. Never refuses boot.
+ *
+ * Several API processes may sweep at once (#13656 W4f). A partner's sweep is a
+ * series of transactions owned by the conversion APIs, each of which takes the
+ * partner's conversion lock and waits for it. The sweep's own first transaction
+ * for a partner asks for that same lock without waiting: if it is held, another
+ * process is converting the partner now, and this pass skips it. Nothing is
+ * handed over, so a process that dies mid-sweep leaves its partners to the next
+ * pass of any other.
  */
-import { withBootAdvisoryLock, type BootLockResult } from '../../../db/bootAdvisoryLock';
 import { eq, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../../db';
 import { configPolicyAlertRules, configPolicyMonitoringWatches, partners } from '../../../db/schema';
@@ -30,7 +37,13 @@ const RETIRED_RUNTIME_SOURCE_TABLES: ReadonlySet<ConversionSourceTable> = new Se
 ]);
 
 export interface LegacyAlertingRemaining { configPolicyAlertRules: number; configPolicyMonitoringWatches: number }
-export interface RetirementRunResult { partners: number; converted: number; retired: number; failed: number; attempts: number; remaining: LegacyAlertingRemaining }
+export interface RetirementRunResult {
+  partners: number; converted: number; retired: number; failed: number; attempts: number;
+  /** Partners the last pass left to another process. */
+  skipped: number;
+  /** Null when the last pass skipped a partner: what is unretired may be work still in progress. */
+  remaining: LegacyAlertingRemaining | null;
+}
 
 /** Boot retry schedule: a transient DB failure must not leave rules dead until the next restart. */
 export const LEGACY_ALERTING_RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000] as const;
@@ -123,18 +136,31 @@ export async function retirePreviewRefusals(preview: PartnerConversionPreview, a
   return retired;
 }
 
+interface InactiveLegacySource {
+  sourceTable: 'config_policy_alert_rules' | 'config_policy_monitoring_watches'; sourceId: string; name: string; policyId: string;
+}
+
+/**
+ * Ask for the partner's conversion lock (`lockConversion` in ./convert) without
+ * waiting. False means another transaction is converting this partner now. Held
+ * until the caller's transaction ends.
+ */
+async function tryPartnerConversionLock(partnerId: string): Promise<boolean> {
+  const rows = await db.execute<{ locked: boolean }>(sql`
+    SELECT pg_try_advisory_xact_lock(hashtextextended(${`monitor-conversion:${partnerId}`}, 0)) AS locked`);
+  return rows[0]?.locked !== false;
+}
+
 /**
  * Unretired inline rules and watches under a policy that is not `active`. The
  * partner conversion plan only walks active policies, yet nothing evaluates
  * these rows after this release either, so they are retired and listed with
  * `unconvertible:policy_inactive`. Retiring them BEFORE the conversion also
  * keeps an inactive parent from blocking its active children as
- * `parent_unconverted`.
+ * `parent_unconverted`. Reads in the caller's system context.
  */
-export async function listInactivePolicyLegacySources(partnerId: string): Promise<Array<{
-  sourceTable: 'config_policy_alert_rules' | 'config_policy_monitoring_watches'; sourceId: string; name: string; policyId: string;
-}>> {
-  const rows = await runOutsideDbContext(() => withSystemDbAccessContext(() => db.execute<{
+export async function listInactivePolicyLegacySources(partnerId: string): Promise<InactiveLegacySource[]> {
+  const rows = await db.execute<{
     source_table: 'config_policy_alert_rules' | 'config_policy_monitoring_watches'; source_id: string; name: string; policy_id: string;
   }>(sql`
     SELECT 'config_policy_alert_rules' AS source_table, r.id AS source_id, r.name, cp.id AS policy_id
@@ -154,14 +180,14 @@ export async function listInactivePolicyLegacySources(partnerId: string): Promis
      WHERE w.retired_at IS NULL AND cp.status <> 'active'
        AND COALESCE(cp.partner_id, o.partner_id) = ${partnerId}
      ORDER BY 1, 2
-  `)));
+  `);
   return rows.map((r) => ({ sourceTable: r.source_table, sourceId: r.source_id, name: r.name, policyId: r.policy_id }));
 }
 
-async function retireInactivePolicySources(partnerId: string, auth: AuthContext): Promise<RetiredSource[]> {
+async function retireInactivePolicySources(sources: InactiveLegacySource[], auth: AuthContext): Promise<RetiredSource[]> {
   const retired: RetiredSource[] = [];
   const reason = 'unconvertible:policy_inactive';
-  for (const item of await listInactivePolicyLegacySources(partnerId)) {
+  for (const item of sources) {
     try {
       await retireSource(item.sourceTable, item.sourceId, reason, auth);
       retired.push({ ...item, reason });
@@ -173,12 +199,16 @@ async function retireInactivePolicySources(partnerId: string, auth: AuthContext)
   return retired;
 }
 
-export async function sweepPartnerLegacyAlerting(partnerId: string): Promise<{ converted: number; retired: RetiredSource[] }> {
+/** Null when another process is converting this partner now. */
+export async function sweepPartnerLegacyAlerting(partnerId: string): Promise<{ converted: number; retired: RetiredSource[] } | null> {
   return runOutsideDbContext(async () => {
-    // Conversion APIs own their serializable transactions (D30). Only the
-    // marker write below opens a sweep-owned system transaction.
+    // Conversion APIs own their serializable transactions (D30). Only this first
+    // read and the marker write below open a sweep-owned system transaction.
+    const inactive = await withSystemDbAccessContext(async () =>
+      await tryPartnerConversionLock(partnerId) ? listInactivePolicyLegacySources(partnerId) : null);
+    if (inactive === null) return null;
     const auth = createSystemAuthContext();
-    const retiredInactive = await retireInactivePolicySources(partnerId, auth);
+    const retiredInactive = await retireInactivePolicySources(inactive, auth);
     const preview = await previewPartnerConversion(partnerId, auth, { sources: 'retired_runtime_only' });
     const result = await convertPartnerLegacy(partnerId, preview.previewHash, auth, { sources: 'retired_runtime_only' });
     const retired = [...retiredInactive, ...await retirePreviewRefusals(preview, auth)];
@@ -221,99 +251,80 @@ export async function checkLegacyAlertingRetired(): Promise<LegacyAlertingRemain
   return remaining;
 }
 
+/** What a conversion fails with when someone else changed or converted the partner's rows meanwhile. */
+const CONCURRENT_CONVERSION_CODES: ReadonlySet<string> = new Set(['preview_stale', 'conversion_contended', 'already_converted']);
+
+/**
+ * After a failed partner: was it another process's work that got in the way?
+ * Yes when that process is converting the partner now, or has already left it
+ * with nothing to retire. Anything else is reported as a failure.
+ */
+async function lostPartnerToAnotherProcess(partnerId: string, err: unknown): Promise<boolean> {
+  if (!(err instanceof ConversionError) || !CONCURRENT_CONVERSION_CODES.has(err.code)) return false;
+  try {
+    return await runOutsideDbContext(() => withSystemDbAccessContext(async () =>
+      !await tryPartnerConversionLock(partnerId)
+      || !(await listPartnersWithUnretiredLegacyAlerting()).includes(partnerId)));
+  } catch {
+    return false; // The conversion failure is the one to report.
+  }
+}
+
 async function sweepAllPartnersOnce(): Promise<Omit<RetirementRunResult, 'remaining' | 'attempts'>> {
-  let swept = 0, converted = 0, retired = 0, failed = 0;
+  let swept = 0, converted = 0, retired = 0, failed = 0, skipped = 0;
   let partnerIds: string[];
   try {
     partnerIds = await runOutsideDbContext(() => withSystemDbAccessContext(listPartnersWithUnretiredLegacyAlerting));
   } catch (err) {
     console.error('[legacy-alerting-retirement] listing partners failed:', err);
     captureException(err, undefined, { area: 'legacy_alerting_sweep' });
-    return { partners: 0, converted: 0, retired: 0, failed: 1 };
+    return { partners: 0, converted: 0, retired: 0, failed: 1, skipped: 0 };
   }
   for (const partnerId of partnerIds) {
     try {
       const r = await runOutsideDbContext(() => sweepPartnerLegacyAlerting(partnerId));
+      if (r === null) { skipped += 1; continue; }
       swept += 1; converted += r.converted; retired += r.retired.length;
     } catch (err) {
+      if (await lostPartnerToAnotherProcess(partnerId, err)) { skipped += 1; continue; }
       failed += 1;
       console.error(`[legacy-alerting-retirement] partner ${partnerId} failed:`, err);
       captureException(err, undefined, { area: 'legacy_alerting_sweep', partnerId });
     }
   }
-  return { partners: swept, converted, retired, failed };
+  return { partners: swept, converted, retired, failed, skipped };
 }
 
 /**
  * Sweep every partner, re-running the whole pass after each delay while any
- * partner (or the partner listing) failed, then run the count check ONCE so
- * an intermediate transient failure never raises the unretired alarm.
- * Totals accumulate across passes; `failed` is the last pass's count.
+ * partner (or the partner listing) failed or was left to another process, then
+ * run the count check ONCE so an intermediate transient failure never raises
+ * the unretired alarm. The count needs a last pass that skipped nothing: what
+ * another process is still converting is not unretired yet.
+ * Totals accumulate across passes; `failed` and `skipped` are the last pass's.
  */
 export async function runLegacyAlertingRetirement(
   options: { retryDelaysMs?: readonly number[] } = {},
 ): Promise<RetirementRunResult> {
   const delays = options.retryDelaysMs ?? [];
-  let partners = 0, converted = 0, retired = 0, failed = 0, attempts = 0;
+  let partners = 0, converted = 0, retired = 0, failed = 0, skipped = 0, attempts = 0;
   if (!sweepEnabled()) {
     console.warn('[legacy-alerting-retirement] sweep disabled by BREEZE_LEGACY_ALERTING_SWEEP=false; only counting');
   } else {
     for (let i = 0; ; i++) {
       attempts += 1;
       const pass = await sweepAllPartnersOnce();
-      partners += pass.partners; converted += pass.converted; retired += pass.retired; failed = pass.failed;
-      if (failed === 0 || i >= delays.length) break;
-      console.warn(`[legacy-alerting-retirement] ${failed} failure(s); retrying in ${Math.round(delays[i]! / 1000)}s`);
+      partners += pass.partners; converted += pass.converted; retired += pass.retired;
+      failed = pass.failed; skipped = pass.skipped;
+      if ((failed === 0 && skipped === 0) || i >= delays.length) break;
+      const why = [
+        ...(failed > 0 ? [`${failed} failure(s)`] : []),
+        ...(skipped > 0 ? [`${skipped} partner(s) left to another process`] : []),
+      ].join(', ');
+      console.warn(`[legacy-alerting-retirement] ${why}; retrying in ${Math.round(delays[i]! / 1000)}s`);
       await new Promise((resolve) => setTimeout(resolve, delays[i]));
     }
   }
-  const remaining = await checkLegacyAlertingRetired();
-  return { partners, converted, retired, failed, attempts, remaining };
-}
-
-/**
- * The boot entry point (#13656 W4f). State converges when several processes
- * sweep at once (per-partner lock, unique ledger, compare-and-set retire), but
- * the losers' conversions can end `preview_stale` or `conversion_contended`
- * and are then reported as failed and retried. Each pass (sweep plus count)
- * runs on one process at a time. The lock is NOT held across the retry delays:
- * the holder owns the retries. A process that finds it held stops and returns
- * `ran: false` (it does not count either: the holder is mid-sweep, and a count
- * now could alarm for work still in progress; the next boot counts again). A
- * process that could not ask for the lock retries on the delay schedule. One
- * that got at least one pass returns the totals of its passes. With one process this is the loop in
- * {@link runLegacyAlertingRetirement}: same passes, same delays, same log lines.
- */
-export async function runLegacyAlertingRetirementAtBoot(
-  options: { retryDelaysMs?: readonly number[] } = {},
-): Promise<BootLockResult<RetirementRunResult>> {
-  const delays = options.retryDelaysMs ?? [];
-  let partners = 0, converted = 0, retired = 0, failed = 0, attempts = 0;
-  let lastReason: 'held' | 'unavailable' = 'held';
-  if (!sweepEnabled()) {
-    console.warn('[legacy-alerting-retirement] sweep disabled by BREEZE_LEGACY_ALERTING_SWEEP=false; only counting');
-  } else {
-    for (let i = 0; ; i++) {
-      const pass = await withBootAdvisoryLock('legacy-alerting-retirement', () => sweepAllPartnersOnce());
-      if (pass.ran) {
-        attempts += 1;
-        partners += pass.value.partners; converted += pass.value.converted; retired += pass.value.retired;
-        failed = pass.value.failed;
-        if (failed === 0) break;
-        if (i < delays.length) {
-          console.warn(`[legacy-alerting-retirement] ${failed} failure(s); retrying in ${Math.round(delays[i]! / 1000)}s`);
-        }
-      } else {
-        lastReason = pass.reason;
-        // Held: the process that holds it owns the retries and the count.
-        if (pass.reason === 'held') break;
-      }
-      if (i >= delays.length) break;
-      await new Promise((resolve) => setTimeout(resolve, delays[i]));
-    }
-    if (attempts === 0) return { ran: false, reason: lastReason };
-  }
-  // Once, after every pass, so an intermediate failure never raises the unretired alarm.
-  const remaining = await checkLegacyAlertingRetired();
-  return { ran: true, value: { partners, converted, retired, failed, attempts, remaining }, locked: true };
+  const remaining = skipped === 0 ? await checkLegacyAlertingRetired() : null;
+  return { partners, converted, retired, failed, skipped, attempts, remaining };
 }

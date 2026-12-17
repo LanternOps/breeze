@@ -1,6 +1,5 @@
-import { eq, sql } from 'drizzle-orm';
-import { db, withSystemDbAccessContext } from '../db';
-import { withBootAdvisoryLock, type BootLockResult } from '../db/bootAdvisoryLock';
+import { and, eq, gt, sql } from 'drizzle-orm';
+import { db } from '../db';
 import { c2cConnections } from '../db/schema';
 import { decryptForColumn, encryptSecret, isEncryptedSecret } from './secretCrypto';
 
@@ -56,9 +55,24 @@ export function hasPlaintextC2cConnectionSecrets(input: C2cPersistedSecretFields
   );
 }
 
+/** A stored value {@link hasPlaintextC2cConnectionSecrets} counts as plaintext, in SQL. */
+const isPlaintext = (column: typeof c2cConnections.clientSecret | typeof c2cConnections.refreshToken | typeof c2cConnections.accessToken) => sql`
+  (${column} <> '' AND ${column} NOT LIKE 'enc:v1:%' AND ${column} NOT LIKE 'enc:v2:%' AND ${column} NOT LIKE 'enc:v3:%')`;
+
+/**
+ * Encrypt every connection that still stores a plaintext secret. Runs in the
+ * caller's transaction.
+ *
+ * Each batch is read with the row lock its update needs. A token refresh that
+ * commits first is what the read returns, and a later one waits for this
+ * transaction, so the update never writes back a value it did not just read
+ * (#13656 W4f). The id cursor visits each row once, so a row this leaves as it
+ * is (a value it cannot encrypt) is not selected again.
+ */
 export async function backfillC2cConnectionSecrets(batchSize = 500): Promise<{ scanned: number; updated: number }> {
   let scanned = 0;
   let updated = 0;
+  let lastId: string | undefined;
 
   while (true) {
     const rows = await db
@@ -69,39 +83,30 @@ export async function backfillC2cConnectionSecrets(batchSize = 500): Promise<{ s
         accessToken: c2cConnections.accessToken,
       })
       .from(c2cConnections)
-      .where(sql`
-        (
-          ${c2cConnections.clientSecret} IS NOT NULL
-          AND ${c2cConnections.clientSecret} NOT LIKE 'enc:v1:%'
-          AND ${c2cConnections.clientSecret} NOT LIKE 'enc:v2:%'
-        )
-        OR (
-          ${c2cConnections.refreshToken} IS NOT NULL
-          AND ${c2cConnections.refreshToken} NOT LIKE 'enc:v1:%'
-          AND ${c2cConnections.refreshToken} NOT LIKE 'enc:v2:%'
-        )
-        OR (
-          ${c2cConnections.accessToken} IS NOT NULL
-          AND ${c2cConnections.accessToken} NOT LIKE 'enc:v1:%'
-          AND ${c2cConnections.accessToken} NOT LIKE 'enc:v2:%'
-        )
-      `)
-      .limit(batchSize);
+      .where(and(
+        lastId === undefined ? undefined : gt(c2cConnections.id, lastId),
+        sql`(${isPlaintext(c2cConnections.clientSecret)}
+          OR ${isPlaintext(c2cConnections.refreshToken)}
+          OR ${isPlaintext(c2cConnections.accessToken)})`,
+      ))
+      .orderBy(c2cConnections.id)
+      .limit(batchSize)
+      .for('no key update');
 
     if (rows.length === 0) {
       break;
     }
 
     scanned += rows.length;
+    lastId = rows[rows.length - 1]!.id;
 
     for (const row of rows) {
       if (!hasPlaintextC2cConnectionSecrets(row)) {
         continue;
       }
 
-      // Deliberately no savepoint (#11225): the batch re-selects any row still in
-      // plaintext, so surviving a failed write here would loop forever. A failure
-      // rolls the backfill back and the next boot retries it.
+      // Deliberately no savepoint (#11225): a failed write fails the next batch
+      // read too, which rolls the backfill back, and the next boot retries it.
       try {
         const encrypted = encryptC2cConnectionSecrets(row);
         await db
@@ -121,13 +126,4 @@ export async function backfillC2cConnectionSecrets(batchSize = 500): Promise<{ s
   }
 
   return { scanned, updated };
-}
-
-/**
- * The boot entry point (#13656 W4f). The backfill reads a batch of plaintext
- * rows and then updates each one, so two processes running it together would
- * each encrypt (and count) every row; it runs on one process at a time instead.
- */
-export function backfillC2cConnectionSecretsAtBoot(): Promise<BootLockResult<{ scanned: number; updated: number }>> {
-  return withBootAdvisoryLock('c2c-secrets-backfill', () => withSystemDbAccessContext(() => backfillC2cConnectionSecrets()));
 }
