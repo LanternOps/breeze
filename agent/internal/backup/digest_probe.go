@@ -11,6 +11,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/securefs"
 )
@@ -60,7 +61,7 @@ func prepareSeedDigests(ctx context.Context, provider providers.BackupProvider, 
 		rec = probeRecord{now.UTC(), single, multi}
 		if name != "" {
 			if err := rec.save(stateDir, name); err != nil {
-				if errors.Is(err, ErrUntrustedStateDir) {
+				if errors.Is(err, ErrUntrustedStateDir) || errors.Is(err, extsort.ErrDiskFull) {
 					return "", err
 				}
 				slog.Warn("Failed to save digest cache", "error", err)
@@ -73,23 +74,9 @@ func prepareSeedDigests(ctx context.Context, provider providers.BackupProvider, 
 	return "", p.EnableDigests(rec.Single, rec.Multipart)
 }
 
-// A failed cache write only costs a repeat probe. Never expose half a result.
+// A failed cache write only costs a repeat probe, except on a full volume or
+// an untrusted folder, which end the run. Never expose half a result.
 func (r probeRecord) save(root *os.Root, name string) error {
 	tmp := ".digest-" + rand.Text()
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := root.Remove(tmp); err != nil && !os.IsNotExist(err) {
-			slog.Warn("Failed to remove temporary digest cache file", "error", err)
-		}
-	}()
-	if err := errors.Join(json.NewEncoder(f).Encode(r), f.Close()); err != nil {
-		return err
-	}
-	if _, err := stateFileExists(root, name); err != nil {
-		return err
-	}
-	return root.Rename(tmp, name)
+	return writeSeedRecord(root, tmp, name, r, false)
 }

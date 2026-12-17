@@ -32,6 +32,11 @@ func TestMain(m *testing.M) {
 	}
 	hypervPolicyStagingStatePath = func() string { return filepath.Join(stateDir, "hyperv-policy-staging-dirs.json") }
 	hypervCheckpointStateDir = func() string { return filepath.Join(stateDir, "hyperv-checkpoints") }
+	for _, key := range []string{"HOME", "USERPROFILE"} {
+		if err := os.Setenv(key, stateDir); err != nil {
+			panic(err)
+		}
+	}
 	code := m.Run()
 	_ = os.RemoveAll(stateDir)
 	os.Exit(code)

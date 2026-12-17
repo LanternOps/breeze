@@ -74,7 +74,7 @@ func checkpointManager(t *testing.T) (*BackupManager, *checkpointSession, string
 	root := t.TempDir()
 	createTempFile(t, root, "new", "abc")
 	p := &checkpointSession{digestIssuer: &digestIssuer{fakeIssuer: newFakeIssuer(brokeredIssuedID), t: t, single: "B"}}
-	m := brokeredManager(p, root, privateStreamStage(t, t.TempDir()), "job")
+	m := seedFixtureManager(p, root, privateStreamStage(t, t.TempDir()), "job")
 	series := "series"
 	m.config.Seed = &SeedConfig{ConfigID: "cfg", Block: &SeedBlock{SeriesID: &series, Ordinal: 1, SliceKind: "seed", LayoutFingerprint: "layout", FilterFingerprint: "filter"}}
 	return m, p, root
