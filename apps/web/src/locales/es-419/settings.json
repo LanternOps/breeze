@@ -5094,7 +5094,9 @@
         "query_backups": {
           "list_configs": "Listar configuraciones de respaldo",
           "list_jobs": "Listar trabajos de respaldo",
-          "list_policies": "Listar políticas de respaldo"
+          "list_policies": "Listar políticas de respaldo",
+          "list_seed_outstanding": "Listar archivos omitidos de un primer respaldo",
+          "list_seed_series": "Listar primeros respaldos en curso"
         },
         "query_custom_fields": {
           "get_device_values": "Valores de campos personalizados de un dispositivo",

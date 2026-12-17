@@ -15,7 +15,7 @@ import { compileDeviceListProjections } from './compile';
 import { securityStatusProjection } from './securityStatus';
 import { PROVIDER_IDS, THRESHOLD_CHECKS } from './securityStatusValues';
 import { FilterValueError } from '../../filterEngine';
-import { parseLocalAdminSummary, parsePasswordPolicySummary, toStatusResponse } from '../../../routes/security/helpers';
+import { parsePasswordPolicySummary } from '../../../routes/security/helpers';
 import { providerCatalog } from '../../../routes/security/schemas';
 
 const dialect = new PgDialect();
@@ -40,6 +40,7 @@ const FILTERS: Array<[string, string, unknown]> = [
   ['securityStatus.encryptionMethod', 'equals', 'luks'], ['securityStatus.recoveryKeyEscrowed', 'equals', true],
   ['securityStatus.recoveryKeyEscrowed', 'equals', false], ['securityStatus.passwordPolicyCompliant', 'equals', true],
   ['securityStatus.localAccounts', 'greaterThan', 1], ['securityStatus.adminAccounts', 'lessThan', 1],
+  ['securityStatus.reported', 'equals', false], ['securityStatus.status', 'notEquals', 'protected'],
 ];
 
 describe('the securityStatus projection', () => {
@@ -55,7 +56,7 @@ describe('the securityStatus projection', () => {
         expect(text).toContain(`${alias}.status = 'active'`);
       }
     }
-    // The lateral's two, one per sort key, one per filter that reads its own row, and the one the list filters share.
+    // The lateral's report and the escrow value's key read, one per sort key, one per filter that reads its own row, and the one the list filters share.
     const ownRow = FILTERS.filter(([field]) => !LIST_FIELDS.includes(field)).length;
     expect(reads).toBe(2 + DEVICE_LIST_SECURITY_STATUS_SORT_KEYS.length + ownRow + 1);
   });
@@ -77,32 +78,45 @@ describe('the securityStatus projection', () => {
     expect(securityStatusProjection.sortKeys).toBeUndefined();
     expect(Object.keys(securityStatusProjection.candidateSortKeys!).sort()).toEqual([...DEVICE_LIST_SECURITY_STATUS_SORT_KEYS].sort());
     expect(Object.keys(securityStatusProjection.sortKeyTypes!).sort()).toEqual([...DEVICE_LIST_SECURITY_STATUS_SORT_KEYS].sort());
-    for (const value of Object.values(securityStatusProjection.candidateSortKeys!)) {
+    for (const [key, value] of Object.entries(securityStatusProjection.candidateSortKeys!)) {
+      // A device with no report row sorts by NULL (last both ways); escrow is not a report value.
+      if (key !== 'securityStatus.recoveryKeyEscrowed') {
+        expect(render(value({})).sql, key).toMatch(/^SELECT (c\.id, \(CASE WHEN sk\.device_id IS NOT NULL THEN|r\.id, \(CASE WHEN r\.reported THEN)/);
+      }
       expect(render(value({})).sql).toMatch(/^SELECT (c\.id, [\s\S]* AS sort_value\s+FROM list_candidates c|r\.id, [\s\S]* AS sort_value\s+FROM \(SELECT doc\.\*, [\s\S]*\s+FROM \(SELECT c\.id, [\s\S]*\s+FROM list_candidates c)/);
     }
     expect(() => compileDeviceListProjections([{ name: 'securityStatus' }])).not.toThrow();
   });
 
-  it('a row with no agent carries the endpoints\' values of an offline Linux device that never reported', () => {
-    const status = toStatusResponse({
-      deviceId: 'd', orgId: 'o', deviceName: 'n', os: 'linux', deviceState: 'offline', provider: 'other', providerVersion: null,
-      definitionsVersion: null, definitionsDate: null, realTimeProtection: null, threatCount: 0, firewallEnabled: null, encryptionStatus: 'unknown',
-      encryptionDetails: null, localAdminSummary: null, passwordPolicySummary: null, gatekeeperEnabled: null, lastScan: null, lastScanType: null,
-    });
-    const { checks, compliant } = parsePasswordPolicySummary(null);
-    const accounts = parseLocalAdminSummary(null);
+  it('a row with no agent has no report: reported false, every report value null, no escrowed key', () => {
     expect(securityStatusProjection.empty).toEqual({
-      provider: status.provider, providerVersion: null, definitionsVersion: null, definitionsUpdatedAt: null,
-      realTimeProtection: status.realTimeProtection, threatsDetected: status.threatsDetected, lastScanAt: status.lastScanAt, lastScanType: null,
-      status: status.status, riskLevel: status.riskLevel, gatekeeperEnabled: null, firewallEnabled: status.firewallEnabled,
-      encryptionStatus: status.encryptionStatus, encryptionMethod: 'none',
-      encryptionVolumes: [{ drive: '/dev/sda1', encrypted: false, method: 'None', status: null, percentEncrypted: null }],
-      recoveryKeyEscrowed: false, passwordPolicyCompliant: compliant, passwordPolicyChecks: checks,
-      localAccounts: accounts.localAccounts, adminAccounts: accounts.totalAdmins,
+      reported: false, provider: null, providerVersion: null, definitionsVersion: null, definitionsUpdatedAt: null,
+      realTimeProtection: null, threatsDetected: null, lastScanAt: null, lastScanType: null,
+      status: null, riskLevel: null, gatekeeperEnabled: null, firewallEnabled: null,
+      encryptionStatus: null, encryptionMethod: null, encryptionVolumes: null,
+      recoveryKeyEscrowed: false, passwordPolicyCompliant: null, passwordPolicyChecks: null,
+      localAccounts: null, adminAccounts: null,
     });
+    expect(Object.keys(securityStatusProjection.empty!).sort()).toEqual(Object.keys(securityStatusProjection.select).sort());
+    const { checks } = parsePasswordPolicySummary(null);
     expect(THRESHOLD_CHECKS.map(({ rule, key, required }) => ({ rule, key, required })))
       .toEqual(checks.map(({ rule, key, required }) => ({ rule, key, required })));
     expect(PROVIDER_IDS).toEqual(Object.keys(providerCatalog));
+  });
+
+  it('every report value is masked by reported: null on a device with no report row', () => {
+    const select = securityStatusProjection.select;
+    expect(render(select.reported!).sql).toBe('list_proj_security_status.reported');
+    expect(render(securityStatusProjection.lateral({})).sql).toContain('(ss.device_id IS NOT NULL) AS reported');
+    const fromReport = Object.keys(select).filter((key) => !['reported', 'recoveryKeyEscrowed'].includes(key)
+      // Plain columns of the report row: NULL without one already.
+      && !['providerVersion', 'definitionsVersion', 'definitionsUpdatedAt', 'realTimeProtection', 'lastScanAt', 'lastScanType', 'gatekeeperEnabled', 'firewallEnabled'].includes(key));
+    expect(fromReport.sort()).toEqual(['adminAccounts', 'encryptionMethod', 'encryptionStatus', 'encryptionVolumes', 'localAccounts',
+      'passwordPolicyChecks', 'passwordPolicyCompliant', 'provider', 'riskLevel', 'status', 'threatsDetected']);
+    for (const key of fromReport) {
+      expect(render(select[key as keyof typeof select]!).sql, key).toMatch(/^\(CASE WHEN list_proj_security_status\.reported THEN /);
+    }
+    expect(render(select.recoveryKeyEscrowed!).sql).toBe('list_proj_security_status.escrowed');
   });
 });
 
@@ -110,30 +124,47 @@ describe('the securityStatus projection', () => {
 const LIST_FIELDS = ['securityStatus.encryptionMethod', 'securityStatus.passwordPolicyCompliant', 'securityStatus.localAccounts', 'securityStatus.adminAccounts'];
 
 describe('securityStatus filter fields', () => {
-  it('every field is device-reported', () => {
+  it('every field is device-reported, reported included', () => {
+    expect(fields['securityStatus.reported']).toBeDefined();
     expect(Object.keys(fields).length).toBeGreaterThan(0);
     for (const [name, field] of Object.entries(fields)) expect(field.deviceReported, name).toBe(true);
     const compiled = compileDeviceListProjections([{ name: 'securityStatus' }]);
     expect([...compiled.deviceReportedFields].sort()).toEqual(Object.keys(fields).sort());
   });
 
-  it('is one EXISTS over the report row, or one NOT EXISTS where a device that never reported matches', () => {
-    expect(compile('securityStatus.firewallEnabled', 'equals', true)).toMatch(/^EXISTS \(SELECT 1 FROM "security_status" sf WHERE/);
-    expect(compile('securityStatus.firewallEnabled', 'notEquals', true)).toMatch(/^NOT EXISTS \(SELECT 1 FROM "security_status" sf WHERE/);
-    expect(compile('securityStatus.firewallEnabled', 'isNull')).toMatch(/^NOT EXISTS/);
-    expect(compile('securityStatus.provider', 'equals', 'other')).toMatch(/^NOT EXISTS/);
-    expect(compile('securityStatus.threatsDetected', 'lessThan', 1)).toMatch(/^NOT EXISTS/);
-    expect(compile('securityStatus.threatsDetected', 'greaterThan', 0)).toMatch(/^EXISTS/);
+  it('a value filter is one EXISTS over the report row on either side: a device with no row matches neither', () => {
+    for (const [field, operator, value] of [
+      ['securityStatus.firewallEnabled', 'equals', true], ['securityStatus.firewallEnabled', 'notEquals', true],
+      ['securityStatus.firewallEnabled', 'isNull', undefined], ['securityStatus.firewallEnabled', 'isNotNull', undefined],
+      ['securityStatus.provider', 'equals', 'other'], ['securityStatus.provider', 'notIn', ['sophos']],
+      ['securityStatus.threatsDetected', 'lessThan', 1], ['securityStatus.threatsDetected', 'greaterThan', 0],
+      ['securityStatus.encryptionStatus', 'equals', 'unencrypted'], ['securityStatus.encryptionStatus', 'notEquals', 'encrypted'],
+      ['securityStatus.status', 'equals', 'offline'], ['securityStatus.status', 'notIn', ['protected']],
+      ['securityStatus.riskLevel', 'equals', 'medium'],
+    ] as Array<[string, string, unknown]>) {
+      const leaf = compile(field, operator, value);
+      expect(leaf, `${field} ${operator}`).toMatch(/^(\("devices"\."status" = 'online' AND )?EXISTS \(SELECT 1 FROM "security_status" sf WHERE/);
+      expect(leaf, `${field} ${operator}`).not.toMatch(/NOT EXISTS/);
+    }
     for (const [field, operator, value] of FILTERS) {
       if (!LIST_FIELDS.includes(field)) expect(compile(field, operator, value).match(/EXISTS/g), field).toHaveLength(1);
     }
   });
 
-  it('the fields read from a report\'s JSON lists share one read per device, never reported included', () => {
+  it('reported is whether the device has a report row', () => {
+    const row = 'EXISTS (SELECT 1 FROM "security_status" sf WHERE sf.device_id = "devices"."id" AND sf.org_id = "devices"."org_id")';
+    expect(compile('securityStatus.reported', 'equals', true)).toBe(row);
+    expect(compile('securityStatus.reported', 'notEquals', false)).toBe(row);
+    expect(compile('securityStatus.reported', 'equals', false)).toBe(`NOT ${row}`);
+    expect(compile('securityStatus.reported', 'notEquals', true)).toBe(`NOT ${row}`);
+  });
+
+  it('the fields read from a report\'s JSON lists share one read per device', () => {
     expect(Object.entries(fields).filter(([, f]) => f.sharedRead).map(([name]) => name).sort()).toEqual([...LIST_FIELDS].sort());
     for (const [field, operator, value] of FILTERS.filter(([name]) => LIST_FIELDS.includes(name))) {
       const leaf = compile(field, operator, value);
-      expect(leaf, field).toMatch(/^\(list_filter_security_status\..*\) IS TRUE$/);
+      // A device with no report row reads `reported` false there, and the leaf is never true.
+      expect(leaf, field).toMatch(/^\(list_filter_security_status\.reported AND \(list_filter_security_status\..*\)\) IS TRUE$/);
       expect(leaf, field).not.toMatch(/SELECT|jsonb/);
     }
     const reads = compileDeviceListProjections([{ name: 'securityStatus' }]).filterReads;
@@ -143,6 +174,7 @@ describe('securityStatus filter fields', () => {
     expect(read).toMatch(/OFFSET 0\s*\) list_filter_security_status ON true$/);
     expect(read.match(/"security_status" sf\b/g)).toHaveLength(1);
     expect(read).toContain('sf.device_id = "devices"."id" AND sf.org_id = "devices"."org_id"');
+    expect(read).toContain('(sf.device_id IS NOT NULL) AS reported');
   });
 
   /** Every statement part that reads a value made from a report's JSON. */
@@ -178,10 +210,10 @@ describe('securityStatus filter fields', () => {
     for (const text of others) expect(text).not.toMatch(/encryption_details|password_policy_summary|local_admin_summary/);
   });
 
-  it('an offline device answers a posture filter whatever it reported', () => {
-    expect(compile('securityStatus.status', 'equals', 'protected')).toMatch(/^\("devices"\."status" = 'online' AND /);
-    expect(compile('securityStatus.status', 'equals', 'offline')).toMatch(/^\("devices"\."status" IS DISTINCT FROM 'online' OR /);
-    expect(compile('securityStatus.riskLevel', 'in', ['medium'])).toMatch(/^\("devices"\."status" IS DISTINCT FROM 'online' OR /);
+  it('an offline device with a report answers a posture filter whatever it reported', () => {
+    expect(compile('securityStatus.status', 'equals', 'protected')).toMatch(/^\("devices"\."status" = 'online' AND EXISTS /);
+    expect(compile('securityStatus.status', 'equals', 'offline')).toMatch(/^EXISTS \(SELECT 1 FROM "security_status" sf WHERE [\s\S]*\(CASE WHEN "devices"\."status" = 'online' THEN [\s\S]* ELSE \$\d+ END\)/);
+    expect(compile('securityStatus.riskLevel', 'in', ['medium'])).toMatch(/^EXISTS \(SELECT 1 FROM "security_status" sf WHERE [\s\S]*CASE WHEN "devices"\."status" = 'online'/);
   });
 
   it('refuses a value the field cannot have and an operator it does not take', () => {

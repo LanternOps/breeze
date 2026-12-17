@@ -57,7 +57,7 @@ function statusRow(overrides: Record<string, unknown>) {
     definitionsDate: null, realTimeProtection: true, threatCount: 0,
     firewallEnabled: true, encryptionStatus: 'encrypted', encryptionDetails: null,
     localAdminSummary: null, passwordPolicySummary: null, gatekeeperEnabled: null,
-    lastScan: null, lastScanType: null,
+    lastScan: null, lastScanType: null, hasStatusRow: true,
     ...overrides,
   };
 }
@@ -312,5 +312,34 @@ describe('GET /trends — selected organization (#9639)', () => {
 
     expect(res.status).toBe(200);
     expect(vi.mocked(getSecurityPostureTrend).mock.calls[0]![0]).toMatchObject({ orgIds: [ORG_A, ORG_B], days: 30 });
+  });
+});
+
+describe('GET /password-policy', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getUserPermissionsMock.mockResolvedValue({
+      permissions: [{ resource: 'devices', action: 'read' }],
+      allowedSiteIds: undefined,
+    });
+  });
+
+  it('a device with no security report adds nothing to commonFailures; every other number is unchanged (#13852)', async () => {
+    listStatusRowsMock.mockResolvedValue([
+      statusRow({ deviceId: DEV_ESCROWED, hasStatusRow: false, passwordPolicySummary: null }),
+      statusRow({
+        deviceId: DEV_BARE,
+        passwordPolicySummary: { checks: [{ rule: 'Minimum length', key: 'min_length', pass: false }, { rule: 'Complexity', key: 'complexity', pass: true }] },
+      }),
+    ]);
+    const res = await buildApp().request('/password-policy');
+    expect(res.status).toBe(200);
+    const body = await res.json() as { data: Array<{ deviceId: string; checks: unknown[] }>; summary: unknown };
+    expect(body.summary).toEqual({
+      total: 2, compliant: 0, nonCompliant: 2, compliancePercent: 0,
+      commonFailures: [{ rule: 'Minimum length', count: 1 }],
+    });
+    // The device itself is listed as before, with its unknown checks.
+    expect(body.data.find((d) => d.deviceId === DEV_ESCROWED)!.checks).toHaveLength(5);
   });
 });

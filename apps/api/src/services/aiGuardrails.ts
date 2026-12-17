@@ -501,7 +501,7 @@ export const TIER1_READ_ACTIONS: Record<string, readonly string[]> = {
   manage_update_rings: ['list', 'get'],
   query_agent_versions: ['list_versions', 'check_upgrades'],
   query_analytics: ['sla_compliance', 'capacity_predictions', 'sla_definitions'],
-  query_backups: ['list_configs', 'list_jobs', 'list_policies'],
+  query_backups: ['list_configs', 'list_jobs', 'list_policies', 'list_seed_series', 'list_seed_outstanding'],
   query_custom_fields: ['list_definitions', 'get_device_values'],
   // system_cleanup:list is NOT here: it asks the device live (TIER2_ACTIONS).
   system_cleanup: ['status'],
@@ -2383,6 +2383,8 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // list_policies mirrors routes/configurationPolicies/crud.ts's GET / (devices:read).
   // Bound in aiGuardrails.routeBinding.contract.test.ts.
   query_backups: {
+    list_seed_series: { resource: 'backup', action: 'read' },
+    list_seed_outstanding: { resource: 'backup', action: 'read' },
     list_configs: { resource: 'backup', action: 'read' },
     list_jobs: { resource: 'organizations', action: 'read' },
     list_policies: { resource: 'devices', action: 'read' },

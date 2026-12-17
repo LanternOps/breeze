@@ -5094,7 +5094,9 @@
         "query_backups": {
           "list_configs": "Lister les configurations de sauvegarde",
           "list_jobs": "Lister les tâches de sauvegarde",
-          "list_policies": "Lister les politiques de sauvegarde"
+          "list_policies": "Lister les politiques de sauvegarde",
+          "list_seed_outstanding": "Lister les fichiers omis d'une première sauvegarde",
+          "list_seed_series": "Lister les premières sauvegardes en cours"
         },
         "query_custom_fields": {
           "get_device_values": "Valeurs des champs personnalisés d'un poste",

@@ -17,7 +17,7 @@ func (s *seedState) close() {
 	_ = s.probe.Close()
 }
 
-// Pin both levels before the provider can block. A withdrawal or delayed
+// Pin both levels before the provider can block. Stale cleanup or delayed
 // completion must not create state for an absent series.
 func openSeedState(dir string, create bool) (*seedState, error) {
 	stagePath := filepath.Dir(filepath.Dir(dir))

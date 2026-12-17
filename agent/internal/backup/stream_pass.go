@@ -416,7 +416,7 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 	err = w.each(ctx, p.journal, func(f backupFile, group uint64, line *journalEntryLine) error {
 		// Seed coverage is by exact live name. Leave covered entries untouched
 		// until reconciliation, including directories and overlapping roots.
-		if p.seed != nil && lookup != nil {
+		if p.seed != nil && p.seed.reconcile == nil && lookup != nil {
 			covered, err := lookup(journalLookupKey(f))
 			if err != nil {
 				return err
@@ -439,14 +439,18 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 				d.journal = &receipt
 			}
 		default:
-			if lookup != nil && p.seed == nil {
+			if lookup != nil && (p.seed == nil || p.seed.reconcile != nil) {
 				var err error
 				d.base, err = lookup(journalLookupKey(f))
 				if err != nil {
 					return err
 				}
 			}
-			if s.planner != nil {
+			// Reconciliation requires capture even for a timestamp-only change.
+			if p.seed != nil && d.base != nil && (!d.base.HasContent() || !d.base.ModTime.Equal(f.modTime)) {
+				d.base = nil
+			}
+			if s.planner != nil || p.seed != nil {
 				d.decide()
 				if d.kind == slotUpload {
 					s.plannedBytes += max(0, f.size)
@@ -480,6 +484,8 @@ func WithResultConsumer(ctx context.Context, consume func(*BackupJob, error, Res
 
 // streamRun owns resources through command serialization.
 type streamRun struct {
+	seedNow      func() time.Time                  // synthetic dispatch clock for series tests
+	mountStat    func(string) (os.FileInfo, error) // synthetic device IDs for series tests
 	dropSeed     bool
 	seed         *seedCheckpoint
 	seedVisit    func(seedinventory.Record) error // test observer for pending inventory records
@@ -516,6 +522,12 @@ func (r *streamRun) close() (err error) {
 	}
 	if r.seed != nil {
 		err = errors.Join(err, r.seed.entries.Close())
+		if rec := r.seed.reconcile; rec != nil {
+			err = errors.Join(err, rec.evidence.Close(), rec.emission.Close())
+			if rec.folded != nil {
+				err = errors.Join(err, rec.folded.Close())
+			}
+		}
 		if d := r.seed.dispatch; d != nil && d.order != nil {
 			err = errors.Join(err, d.order.labels.Close())
 		}
@@ -564,7 +576,7 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager) error {
 				if r.base == nil && !r.dropSeed {
 					return errors.New("base_unavailable: seed manifest missing or invalid")
 				}
-			} else if block.SliceKind == "seed" && block.Ordinal > 1 || block.BaseManifestSHA256 != nil || m.config.BaseSnapshotID != nil && *m.config.BaseSnapshotID != "" {
+			} else if block.SliceKind == "reconcile" || block.SliceKind == "seed" && block.Ordinal > 1 || block.BaseManifestSHA256 != nil || m.config.BaseSnapshotID != nil && *m.config.BaseSnapshotID != "" {
 				return errors.New("base_unavailable: missing seed base id")
 			}
 		} else if id := m.config.BaseSnapshotID; id != nil {

@@ -3,8 +3,12 @@
  * device's security report, for the Encryption, Firewall, Password policy and
  * Antivirus pages. Every value equals what that page's own endpoint returns for
  * the device (`/security/encryption`, `/security/firewall`,
- * `/security/password-policy`, `/security/status`). A device that has never
- * reported carries the same defaults those endpoints give it.
+ * `/security/password-policy`, `/security/status`) when it has a security
+ * report. A device with no report row has `reported: false` and every value
+ * made from the report `null` (the endpoints give it defaults instead), so it
+ * is neither unencrypted, non-compliant, unprotected nor any provider.
+ * `recoveryKeyEscrowed` is read from the escrowed keys, not the report, and
+ * keeps its value either way.
  */
 
 /** Antivirus posture, as `/security/status` computes it. */
@@ -31,34 +35,37 @@ export interface DeviceListPasswordPolicyCheck {
 }
 
 export interface DeviceListSecurityStatusProjection {
-  /** Antivirus product: a known provider id, `other` when unrecognised or never reported. */
-  provider: { id: string; name: string; vendor: string };
+  /** The device has a security report row; `false`: every value below but `recoveryKeyEscrowed` is `null`. */
+  reported: boolean;
+  /** Antivirus product: a known provider id, `other` when unrecognised. */
+  provider: { id: string; name: string; vendor: string } | null;
   providerVersion: string | null;
   definitionsVersion: string | null;
   /** ISO 8601, UTC. */
   definitionsUpdatedAt: string | null;
   /** `null`: not reported. */
   realTimeProtection: boolean | null;
-  threatsDetected: number;
+  threatsDetected: number | null;
   /** ISO 8601, UTC. */
   lastScanAt: string | null;
   lastScanType: string | null;
-  status: DeviceListSecurityState;
-  riskLevel: DeviceListSecurityRiskLevel;
+  /** `offline` for a device that is not online, whatever it reported. */
+  status: DeviceListSecurityState | null;
+  riskLevel: DeviceListSecurityRiskLevel | null;
   gatekeeperEnabled: boolean | null;
   /** `null`: not reported. */
   firewallEnabled: boolean | null;
-  encryptionStatus: DeviceListEncryptionState;
+  encryptionStatus: DeviceListEncryptionState | null;
   /** What the agent reported (`bitlocker`, `filevault`, a Linux volume method), `none` when unencrypted, else `unknown`. */
-  encryptionMethod: string;
+  encryptionMethod: string | null;
   /** From the first 100 volumes reported; `encryptionMethod` reads the same ones. */
-  encryptionVolumes: DeviceListEncryptionVolume[];
+  encryptionVolumes: DeviceListEncryptionVolume[] | null;
   /** At least one active recovery key is escrowed. Only this yes/no: never the key or its id. */
   recoveryKeyEscrowed: boolean;
-  passwordPolicyCompliant: boolean;
+  passwordPolicyCompliant: boolean | null;
   /** From the first 100 checks reported; `passwordPolicyCompliant` reads the same ones. */
-  passwordPolicyChecks: DeviceListPasswordPolicyCheck[];
+  passwordPolicyChecks: DeviceListPasswordPolicyCheck[] | null;
   /** Accounts listed (the first 1000 are counted) or the count the report states, whichever is more. */
-  localAccounts: number;
-  adminAccounts: number;
+  localAccounts: number | null;
+  adminAccounts: number | null;
 }

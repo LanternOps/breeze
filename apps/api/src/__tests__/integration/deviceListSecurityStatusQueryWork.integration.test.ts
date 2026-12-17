@@ -274,7 +274,9 @@ const FILTERS: ReadonlyArray<readonly [string, string, unknown]> = [
   ['securityStatus.provider', 'equals', 'sophos'],
   ['securityStatus.provider', 'equals', 'other'],
   ['securityStatus.realTimeProtection', 'equals', false],
-  ['securityStatus.realTimeProtection', 'isNull', undefined],
+  ['securityStatus.realTimeProtection', 'notEquals', true],
+  ['securityStatus.reported', 'equals', false],
+  ['securityStatus.reported', 'equals', true],
   ['securityStatus.threatsDetected', 'greaterThan', 2],
   ['securityStatus.threatsDetected', 'lessThan', 2],
   ['securityStatus.firewallEnabled', 'equals', true],
@@ -286,7 +288,8 @@ const FILTERS: ReadonlyArray<readonly [string, string, unknown]> = [
   ['securityStatus.passwordPolicyCompliant', 'equals', true],
   ['securityStatus.passwordPolicyCompliant', 'equals', false],
   ['securityStatus.adminAccounts', 'greaterThanOrEquals', 2],
-  ['securityStatus.localAccounts', 'lessThan', 4],
+  // Every report counts 4: only a device with no report row had fewer, and it no longer matches.
+  ['securityStatus.localAccounts', 'lessThanOrEquals', 4],
 ];
 
 describe('POST /devices/query: the work of a securityStatus sort and filter', () => {
@@ -533,7 +536,7 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
         if (value && listed !== null) {
           expect(value).toMatchObject({ encryptionMethod: 'bitlocker', passwordPolicyCompliant: true, localAccounts: listed, adminAccounts: listed });
           expect(value.encryptionVolumes).toHaveLength(listed);
-          expect(value.encryptionVolumes[listed - 1]).toEqual({ drive: `V${listed}`, encrypted: true, method: 'xtsaes128', status: 'FullyEncrypted', percentEncrypted: 100 });
+          expect(value.encryptionVolumes![listed - 1]).toEqual({ drive: `V${listed}`, encrypted: true, method: 'xtsaes128', status: 'FullyEncrypted', percentEncrypted: 100 });
           expect(value.passwordPolicyChecks).toHaveLength(listed);
         }
       }

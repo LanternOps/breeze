@@ -249,6 +249,10 @@
     "unknownVendor": "Vendor sconosciuto",
     "unknown": "Sconosciuto"
   },
+  "securityDeviceList": {
+    "notReported": "Non segnalato",
+    "securityReport": "Report di sicurezza ricevuto"
+  },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Endpoint Detection & Response",
     "huntressIncidents": "Incidenti Huntress",

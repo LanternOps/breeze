@@ -249,6 +249,10 @@
     "unknownVendor": "Proveedor desconocido",
     "unknown": "Desconocido"
   },
+  "securityDeviceList": {
+    "notReported": "No reportado",
+    "securityReport": "Informe de seguridad recibido"
+  },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Detección y respuesta de terminales",
     "huntressIncidents": "Huntress Incidentes",

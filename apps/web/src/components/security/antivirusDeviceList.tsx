@@ -4,12 +4,14 @@
  * Plan: docs/superpowers/plans/web-ui/2026-12-11-shared-list-component.md, W6b item 3.
  */
 import type { TFunction } from 'i18next';
-import type { DeviceListSecurityState, FilterFieldDefinition } from '@breeze/shared';
+import type { DeviceListCountsRequest, DeviceListSecurityState, FilterCondition, FilterFieldDefinition } from '@breeze/shared';
+import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
 import type { ListColumn } from '../shared/list/types';
 import { ANTIVIRUS_PROVIDERS } from './antivirusProviders';
-import { Blank, Pill, osQuickFilters, quickFilter, securityFilterField, securityStatusOf, type PillTone } from './securityDeviceList';
+import { Blank, NOT_REPORTED_CONDITION, Pill, osQuickFilters, quickFilter, securityFilterField, securityReportFilterField, securityStatusOf, type PillTone } from './securityDeviceList';
+import { MAX_TILES_PER_REQUEST, securityTilesRequest, type TileConditions } from './securityTiles';
 
 // Keys are namespace-qualified (`security:`) so the key-usage guard resolves them;
 // this module has no useTranslation() of its own.
@@ -20,7 +22,8 @@ export const ANTIVIRUS_LIST_ID = 'security.antivirus';
 
 /**
  * Healthiest first: protected, offline, at risk, unprotected. The ascending
- * order of the projection's `securityStatus.status` sort key is exactly this.
+ * order of the projection's `securityStatus.status` sort key is exactly this,
+ * with the devices that sent no security report after them, in either direction.
  */
 export const ANTIVIRUS_STATES: readonly DeviceListSecurityState[] = ['protected', 'offline', 'at_risk', 'unprotected'];
 export const ANTIVIRUS_DEFAULT_SORT = { key: 'securityStatus.status', dir: 'asc' } as const;
@@ -70,7 +73,8 @@ export function antivirusColumns(t: T): ListColumn<DeviceRow>[] {
       },
       cell: (row) => {
         const provider = securityStatusOf(row)?.provider;
-        if (!provider) return <Blank />;
+        // A device with no security report has no provider, never "Other" (#13852).
+        if (!provider) return <Blank testId={`antivirus-provider-${row.id}`} />;
         return <span className="text-sm" data-testid={`antivirus-provider-${row.id}`}>{providerLabel(t, provider)}</span>;
       },
     },
@@ -84,7 +88,7 @@ export function antivirusColumns(t: T): ListColumn<DeviceRow>[] {
       exportValue: (row) => securityStatusOf(row)?.status ?? null,
       cell: (row) => {
         const status = securityStatusOf(row)?.status;
-        if (!status) return <Blank />;
+        if (!status) return <Blank testId={`antivirus-status-${row.id}`} />;
         return <Pill tone={STATE_TONE[status] ?? 'slate'} testId={`antivirus-status-${row.id}`}>{stateLabel(t, status)}</Pill>;
       },
     },
@@ -123,14 +127,18 @@ export function antivirusFilterFields(t: T): FilterFieldDefinition[] {
       labels: Object.fromEntries(ANTIVIRUS_STATES.map((state) => [state, stateLabel(t, state)])),
     }),
     securityFilterField('realTimeProtection', t('security:securityAntivirusPage.realTime'), 'boolean'),
+    securityReportFilterField(t),
   ];
 }
+
+/** The status quick filter's condition, which its tile counts too. */
+const statusIs = (state: DeviceListSecurityState): FilterCondition => ({ field: 'securityStatus.status', operator: 'equals', value: state });
 
 /** The status and OS selects, as one-click filters. */
 export function antivirusQuickFilters(t: T): QuickFilter[] {
   return [
     ...(['protected', 'at_risk', 'unprotected', 'offline'] as const).map((state) =>
-      quickFilter(`status-${state}`, stateLabel(t, state), { field: 'securityStatus.status', operator: 'equals', value: state }),
+      quickFilter(`status-${state}`, stateLabel(t, state), statusIs(state)),
     ),
     ...osQuickFilters({
       windows: t('security:securityAntivirusPage.windows'),
@@ -138,4 +146,35 @@ export function antivirusQuickFilters(t: T): QuickFilter[] {
       linux: t('security:securityAntivirusPage.linux'),
     }),
   ];
+}
+
+/**
+ * The tiles (#13852), one counts request: the list's total and the condition
+ * of each status quick filter and of "Not reported", so each tile is the list's
+ * total under that filter and the five partition the list.
+ */
+export const ANTIVIRUS_TILES = {
+  total: null,
+  protected: statusIs('protected'),
+  offline: statusIs('offline'),
+  atRisk: statusIs('at_risk'),
+  unprotected: statusIs('unprotected'),
+  notReported: NOT_REPORTED_CONDITION,
+} satisfies TileConditions<string>;
+
+/**
+ * The provider breakdown: one count per provider the filter takes, in requests
+ * of at most 8, keyed by position (a count key takes no `_`). A device with no
+ * security report has no provider and is in none.
+ */
+export function antivirusProviderRequests(context: DeviceListContext): Array<{ request: DeviceListCountsRequest; providers: Record<string, string> }> {
+  const out: Array<{ request: DeviceListCountsRequest; providers: Record<string, string> }> = [];
+  for (let i = 0; i < ANTIVIRUS_PROVIDERS.length; i += MAX_TILES_PER_REQUEST) {
+    const chunk = ANTIVIRUS_PROVIDERS.slice(i, i + MAX_TILES_PER_REQUEST);
+    const providers = Object.fromEntries(chunk.map((provider, j) => [`provider${i + j}`, provider.id]));
+    const tiles = Object.fromEntries(Object.entries(providers).map(([key, id]): [string, FilterCondition] =>
+      [key, { field: 'securityStatus.provider', operator: 'equals', value: id }]));
+    out.push({ request: securityTilesRequest(context, tiles), providers });
+  }
+  return out;
 }

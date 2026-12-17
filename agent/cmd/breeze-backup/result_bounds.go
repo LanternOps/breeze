@@ -835,8 +835,8 @@ func lastResortStdout(stdout string, limit deliveryLimit) string {
 				minimal[key] = raw
 			}
 		}
-		if string(obj["seedCoverageKind"]) == `"seed_checkpoint"` {
-			for _, key := range []string{"filesBackedUp", "bytesBackedUp"} {
+		if kind := string(obj["seedCoverageKind"]); kind == `"seed_checkpoint"` || kind == `"selection_complete"` {
+			for _, key := range []string{"filesBackedUp", "bytesBackedUp", "errorCount"} {
 				if raw := obj[key]; len(raw) > 0 && len(raw) <= 20 && !isJSONContainer(raw) {
 					minimal[key] = raw
 				}

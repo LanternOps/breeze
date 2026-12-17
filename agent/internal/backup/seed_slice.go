@@ -14,8 +14,8 @@ import (
 	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
-// SeedConfig is present only on capable helpers. A nil block withdraws a
-// previous seed for this file selection.
+// A nil block only checks for stale state. A manual job may interrupt an open series,
+// even on helpers that cannot start a seed.
 type SeedConfig struct {
 	ConfigID string
 	Block    *SeedBlock
@@ -67,9 +67,19 @@ func (o inventoryOwner) matches(b *SeedBlock) bool {
 	return b.SeriesID != nil && *o.SeriesID == *b.SeriesID
 }
 
-// finishSeedInventory is the reconciliation publisher's cleanup hook.
+// finishSeedInventory retires a matching series or checks ordinary-job expiry.
 // A delayed completion must leave a superseding series alone.
-func finishSeedInventory(dir string, seed *SeedBlock) error {
+func finishSeedInventory(dir string, seed *SeedBlock, cutoff *time.Time) error {
+	if cutoff != nil {
+		// Ordinary jobs normally have no seed state. Only use this unpinned
+		// lookup to skip work. Recheck ownership and age under the lock.
+		if _, err := os.Lstat(filepath.Join(dir, "active.json")); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+	}
 	state, err := openSeedState(dir, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -78,23 +88,26 @@ func finishSeedInventory(dir string, seed *SeedBlock) error {
 		return err
 	}
 	defer state.close()
-	return updateSeedInventory(state.config, nil, seed)
+	return updateSeedInventory(state.config, nil, seed, cutoff)
 }
 
-// With no next block, retire the active inventory. With a block, record its
-// ownership before the first walk, so even an interrupted walk can be retired.
-func updateSeedInventory(dir *os.Root, next, finishing *SeedBlock) error {
+// Refresh active.json on every dispatch, even if the walk never writes a cursor.
+func updateSeedInventory(dir *os.Root, next, finishing *SeedBlock, cutoff *time.Time) error {
 	unlock, err := lockSeedFile(dir, "series.lock")
 	if err != nil {
 		return err
 	}
 	defer unlock()
 	marker := "active.json"
-	found, err := stateFileExists(dir, marker)
+	info, err := dir.Lstat(marker)
+	found, err := regularOrMissing(filepath.Join(dir.Name(), marker), info, err)
 	if err != nil {
 		return err
 	}
 	if found {
+		if cutoff != nil && info.ModTime().After(*cutoff) {
+			return nil
+		}
 		data, err := securefs.ReadRegularInRoot(dir, marker)
 		if err != nil {
 			return err
@@ -107,14 +120,13 @@ func updateSeedInventory(dir *os.Root, next, finishing *SeedBlock) error {
 			return nil
 		}
 		if !prior.matches(next) {
-			if err := removeInventory(dir, prior.Layout); err != nil {
+			removed, err := removeInventoryBefore(dir, prior.Layout, cutoff)
+			if err != nil || !removed {
 				return err
 			}
 			if err := dir.Remove(marker); err != nil {
 				return err
 			}
-		} else if prior.SeriesID != nil || next.SeriesID == nil {
-			return nil
 		}
 	}
 	if next == nil {
@@ -150,7 +162,7 @@ type seedBudgetController interface {
 
 // Start accounting before streaming preflight downloads the base or
 // journal binding attempts to resume a reservation.
-func (m *BackupManager) beginSeedRun(cfg *SeedConfig) (*seedState, error) {
+func (m *BackupManager) beginSeedRun(cfg *SeedConfig, stream *streamRun) (*seedState, error) {
 	journalDir, ok := resolveJournalDir(m.GetStagingDir())
 	if !ok {
 		if cfg.Block == nil {
@@ -160,8 +172,13 @@ func (m *BackupManager) beginSeedRun(cfg *SeedConfig) (*seedState, error) {
 	}
 	dir := seedStateDir(journalDir, cfg.ConfigID)
 	if cfg.Block == nil {
-		if err := finishSeedInventory(dir, nil); err != nil {
-			log.Warn("failed to retire withdrawn seed inventory", "error", err)
+		now := time.Now
+		if stream != nil && stream.seedNow != nil {
+			now = stream.seedNow
+		}
+		cutoff := now().Add(-30 * 24 * time.Hour)
+		if err := finishSeedInventory(dir, nil, &cutoff); err != nil {
+			log.Warn("failed to retire stale seed inventory", "error", err)
 		}
 		return nil, nil
 	}
@@ -173,12 +190,12 @@ func (m *BackupManager) beginSeedRun(cfg *SeedConfig) (*seedState, error) {
 	return openSeedState(dir, true)
 }
 
-func (m *BackupManager) retireSeed(state *seedState) {
+func (m *BackupManager) declineSeed(state *seedState) {
 	if budget, ok := unwrapProvider(m.config.Provider).(seedBudgetController); ok {
 		budget.DisableSeedBudget()
 	}
-	if err := updateSeedInventory(state.config, nil, nil); err != nil {
-		log.Warn("failed to retire declined seed inventory", "error", err)
+	if err := updateSeedInventory(state.config, m.config.Seed.Block, nil, nil); err != nil {
+		log.Warn("failed to update declined seed ownership", "error", err)
 	}
 }
 
@@ -191,11 +208,11 @@ func (m *BackupManager) prepareSeed(ctx context.Context, job *BackupJob, state *
 		return nil, err
 	}
 	if reason != "" {
-		m.retireSeed(state)
+		m.declineSeed(state)
 		job.SeedDecline = &SeedDecline{SeedDeclinedReason: reason, SeedSeriesID: block.SeriesID}
 		return nil, nil
 	}
-	return block, updateSeedInventory(state.config, block, nil)
+	return block, updateSeedInventory(state.config, block, nil, nil)
 }
 
 func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *SeedBlock, excludes []string, shadows map[string]string, progress ProgressFn, stream *streamRun) error {

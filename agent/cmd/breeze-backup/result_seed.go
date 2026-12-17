@@ -33,17 +33,19 @@ type inventorySummary struct {
 }
 
 type checkpointSummary struct {
-	CoverageKind         string    `json:"seedCoverageKind"`
-	CaptureStartedAt     time.Time `json:"seedCaptureStartedAt"`
-	CaptureEndedAt       time.Time `json:"seedCaptureEndedAt"`
-	FilesCovered         int64     `json:"seedFilesCovered"`
-	BytesCovered         int64     `json:"seedBytesCovered"`
-	FilesCarried         int64     `json:"seedFilesCarried"`
-	FilesReplaced        int64     `json:"seedFilesReplaced"`
-	FilesDroppedByFilter int64     `json:"seedFilesDroppedByFilter"`
-	FilesDroppedDeleted  int64     `json:"seedFilesDroppedDeleted"`
-	InventoryComplete    bool      `json:"seedInventoryComplete"`
-	LiveRoots            int64     `json:"seedLiveRoots"`
+	CutoffAt             *time.Time `json:"seedCutoffAt,omitempty"`
+	BytesRemaining       *int64     `json:"seedBytesRemaining,omitempty"`
+	CoverageKind         string     `json:"seedCoverageKind"`
+	CaptureStartedAt     time.Time  `json:"seedCaptureStartedAt"`
+	CaptureEndedAt       time.Time  `json:"seedCaptureEndedAt"`
+	FilesCovered         int64      `json:"seedFilesCovered"`
+	BytesCovered         int64      `json:"seedBytesCovered"`
+	FilesCarried         int64      `json:"seedFilesCarried"`
+	FilesReplaced        int64      `json:"seedFilesReplaced"`
+	FilesDroppedByFilter int64      `json:"seedFilesDroppedByFilter"`
+	FilesDroppedDeleted  int64      `json:"seedFilesDroppedDeleted"`
+	InventoryComplete    bool       `json:"seedInventoryComplete"`
+	LiveRoots            int64      `json:"seedLiveRoots"`
 }
 
 func marshalSliceSummary(job *backup.BackupJob, err error) backupipc.BackupCommandResult {
@@ -51,6 +53,11 @@ func marshalSliceSummary(job *backup.BackupJob, err error) backupipc.BackupComma
 		return marshalRunSummary(job, err)
 	}
 	r := job.SeedResult
+	// Success without coverage is rejected as seed_result_missing. Preserve
+	// the ordinary skipped status and give the retry a visible cause.
+	if err == nil && job.Status == "skipped" && job.Snapshot == nil && r.Block.SliceKind == "reconcile" {
+		err = errors.New("empty selection after reconcile filters; no snapshot published")
+	}
 	s := sliceSummary{
 		BackupJob: withoutSecurityDescriptorTable(job),
 		SeriesID:  r.Block.SeriesID, Ordinal: r.Block.Ordinal,
@@ -77,22 +84,30 @@ func marshalSliceSummary(job *backup.BackupJob, err error) backupipc.BackupComma
 		}
 	}
 	if job.Snapshot != nil && (job.Snapshot.CoverageKind != "" || r.Coverage != nil) {
-		if job.Snapshot.CoverageKind != "seed_checkpoint" || r.Coverage == nil {
+		kind := job.Snapshot.CoverageKind
+		reconcile := r.Block.SliceKind == "reconcile"
+		if r.Coverage == nil || (reconcile && r.Coverage.CutoffAt == nil) ||
+			(kind != "seed_checkpoint" && (!reconcile || kind != "selection_complete")) {
 			s.BackupJob = nil
 			return marshalResult(s, errors.New("invalid seed checkpoint coverage"))
 		}
-		// Seed-aware persistence derives checkpointed from the coverage kind.
-		// Older servers only recognize partial as an incomplete success.
-		wireJob := *s.BackupJob
-		wireJob.Status = "partial"
-		s.BackupJob = &wireJob
+		if kind == "seed_checkpoint" {
+			// Seed-aware persistence derives checkpointed from the coverage kind.
+			// Older servers only recognize partial as an incomplete success.
+			wireJob := *s.BackupJob
+			wireJob.Status = "partial"
+			s.BackupJob = &wireJob
+		}
 		s.checkpointSummary = &checkpointSummary{
-			CoverageKind:     "seed_checkpoint",
+			CoverageKind:     kind,
 			CaptureStartedAt: r.Coverage.CaptureStartedAt, CaptureEndedAt: r.Coverage.CaptureEndedAt,
 			FilesCovered: r.FilesCovered, BytesCovered: r.BytesCovered,
 			FilesCarried: r.Outcomes.Carried, FilesReplaced: r.Outcomes.Replaced,
 			FilesDroppedByFilter: r.Outcomes.DroppedByFilter, FilesDroppedDeleted: r.Outcomes.DroppedDeleted,
 			InventoryComplete: r.Coverage.InventoryComplete, LiveRoots: r.LiveRoots,
+		}
+		if reconcile {
+			s.CutoffAt, s.BytesRemaining = r.Coverage.CutoffAt, &r.BytesRemaining
 		}
 	}
 	return marshalResult(s, err)

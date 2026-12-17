@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path"
 	"reflect"
 	"strings"
@@ -18,7 +19,12 @@ import (
 // Each dispatch gets a fresh writer and manager. Only the object store,
 // private staging tree and the server's promoted base survive a restart.
 type seriesServer struct {
+	limits                    manifestLimits
+	seedNow                   func() time.Time
+	mountStat                 func(string) (os.FileInfo, error)
 	root, stage, base         string
+	extraRoots                []string
+	excludes                  []string
 	store                     *mockProvider
 	att                       *BaseAttestation
 	next                      SeedBlock
@@ -55,6 +61,7 @@ type seriesWriter struct {
 	loseManifest bool
 	capture      func() error
 	timed        bool
+	deadline     bool
 }
 
 type seriesReceiptKey struct{}
@@ -84,6 +91,9 @@ func (p *seriesWriter) SeedAdmissionError() error {
 
 func (p *seriesWriter) UploadWithDigest(ctx context.Context, local, key string) (providers.UploadDigest, error) {
 	if strings.Contains(key, "/files/") {
+		if p.deadline && path.Base(key) == "f001.gz" {
+			return providers.UploadDigest{}, context.DeadlineExceeded
+		}
 		if p.timed {
 			delay := time.Second
 			if path.Base(key) == "large.gz" {
@@ -133,6 +143,8 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	b := s.next
 	ctx := t.Context()
 	switch mode {
+	case "deadline":
+		p.deadline = true
 	case "timed":
 		p.timed = true
 	case "window", "session", "stop":
@@ -191,11 +203,15 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	if mode == "takeover" || mode == "redispatch" {
 		m.config.JobID = brokeredOtherJob
 	}
+	m.config.Paths = append(m.config.Paths, s.extraRoots...)
 	base := s.base
 	m.config.BaseSnapshotID = &base
 	m.config.BaseAttestation = s.att
 	m.config.Seed = &SeedConfig{ConfigID: "cfg", Block: &b}
-	job, err := m.runWithPass(ctx, nil, &streamRun{budget: 1024})
+	if mode == "ordinary" {
+		m.config.Seed.Block = nil
+	}
+	job, err := m.runWithPass(ctx, s.excludes, &streamRun{result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat})
 	if mode == "missing" && b.Ordinal > 1 && p.DigestsEnabled() {
 		t.Fatal("missing base reached destination preparation")
 	}
@@ -220,7 +236,11 @@ func (s *seriesServer) promote(t *testing.T, j *BackupJob) *Snapshot {
 	// when coverage is present. The CLI wire tests check field presence.
 	r := j.SeedResult
 	c := r.Coverage
-	if j.SeedDecline != nil || j.Snapshot.CoverageKind != checkpointKind || c == nil ||
+	kind := j.Snapshot.CoverageKind
+	if kind != checkpointKind && (kind != "selection_complete" || s.next.SliceKind != "reconcile") {
+		return nil
+	}
+	if j.SeedDecline != nil || c == nil ||
 		c.CaptureStartedAt.IsZero() || c.CaptureEndedAt.IsZero() || c.CaptureEndedAt.Before(c.CaptureStartedAt) {
 		return nil
 	}
@@ -231,7 +251,7 @@ func (s *seriesServer) promote(t *testing.T, j *BackupJob) *Snapshot {
 	}
 	o := r.Outcomes
 	if min(r.FilesCovered, r.BytesCovered, r.FilesInventoried, r.BytesInventoried,
-		r.UnknownSubtrees, r.OutstandingFiles, r.LiveRoots, o.Carried, o.Replaced, o.DroppedDeleted, o.DroppedByFilter) < 0 ||
+		r.UnknownSubtrees, r.OutstandingFiles, r.LiveRoots, r.BytesRemaining, o.Carried, o.Replaced, o.DroppedDeleted, o.DroppedByFilter) < 0 ||
 		o.Carried+o.Replaced+o.DroppedDeleted+o.DroppedByFilter != s.baseCount {
 		return nil
 	}
@@ -246,11 +266,14 @@ func (s *seriesServer) promote(t *testing.T, j *BackupJob) *Snapshot {
 	if err := json.Unmarshal(s.store.files[att.ManifestKey], &wire); err != nil {
 		t.Fatal(err)
 	}
-	if wire.BaseSnapshotID != s.base || wire.ID != id || wire.CoverageKind != checkpointKind || wire.Coverage == nil ||
+	if len(wire.Files) == 0 || wire.BaseSnapshotID != s.base || wire.ID != id || wire.CoverageKind != kind || wire.Coverage == nil ||
 		!c.CaptureStartedAt.Equal(wire.Coverage.CaptureStartedAt) ||
 		!c.CaptureEndedAt.Equal(wire.Coverage.CaptureEndedAt) || c.InventoryComplete != wire.Coverage.InventoryComplete ||
 		wire.Coverage.Ordinal != s.next.Ordinal || !sameSeedSeries(wire.Coverage.SeriesID, s.next.SeriesID) ||
 		j.SeedResult.FilesCovered != int64(len(wire.Files)) || j.SeedResult.BytesCovered != wire.Size {
+		return nil
+	}
+	if s.next.SliceKind == "reconcile" && (c.CutoffAt == nil || wire.Coverage.CutoffAt == nil || !c.CutoffAt.Equal(*wire.Coverage.CutoffAt)) {
 		return nil
 	}
 	seen := map[string]bool{}

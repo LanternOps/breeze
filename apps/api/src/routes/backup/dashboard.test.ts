@@ -1425,7 +1425,7 @@ describe('backup dashboard routes', () => {
             lastProgressAt: null,
             lastKeepaliveAt: new Date('2026-11-05T10:06:00.000Z'),
           }),
-          inFlight({ id: 'job-running', transferredSize: 0 }),
+          inFlight({ id: 'job-running', seedSeriesId: 'series-1', transferredSize: 0 }),
           inFlight({ id: 'job-done', status: 'completed', completedAt: new Date('2026-11-04T10:00:00.000Z'), startedAt: new Date('2026-11-04T09:00:00.000Z') }),
         ]))
         .mockReturnValueOnce(sessionsChain);
@@ -1436,6 +1436,7 @@ describe('backup dashboard routes', () => {
       const { data } = await res.json();
       expect(data.activeJobs.map((j: { id: string }) => j.id)).toEqual(['job-running', 'job-pending']);
       expect(data.activeJobs[0]).toMatchObject({
+        seedSeriesId: 'series-1',
         status: 'running',
         backupMode: 'file',
         totalSize: 400,
@@ -1446,7 +1447,7 @@ describe('backup dashboard routes', () => {
         lastKeepaliveAt: '2026-11-05T10:06:00.000Z',
         resumedAt: '2026-11-05T10:02:00.000Z',
       });
-      expect(data.activeJobs[1]).toMatchObject({ status: 'pending', startedAt: null, resumedAt: null });
+      expect(data.activeJobs[1]).toMatchObject({ seedSeriesId: null, status: 'pending', startedAt: null, resumedAt: null });
 
       // One grouped query, scoped to the active ids and to resumed write sessions.
       const where = JSON.stringify(sessionsChain.where.mock.calls[0]);
