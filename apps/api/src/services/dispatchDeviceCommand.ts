@@ -3,6 +3,7 @@ import { db, getCurrentDbAccessContext, withSystemDbAccessContext, withSystemDbA
 import { devices } from '../db/schema';
 import { dispatchCommandToAgent, dispatchDisposition, type DispatchDisposition } from './agentCommandRelay';
 import { refreshPayloadForDelivery } from './commandDelivery';
+import { earlierFollowUps } from './commandResultFollowUp';
 import { POWER_STATE_BARRIER_TYPES } from './commandClaimEligibility';
 import {
   claimPendingCommandForDelivery,
@@ -376,6 +377,9 @@ async function deliverPreparedDeviceCommand(
   const { device, online, payload, command, deliverBy } = queued;
   if (!online) return { ok: true, command, delivery: 'queued_offline', deliverBy };
   if (!device.agentId || input.preferHeartbeat) return { ok: true, command, delivery: 'queued_live', deliverBy };
+
+  // #14401: a command queued by an agent's result goes out before any issued after it.
+  await earlierFollowUps(input.deviceId);
 
   // #5128 §E.4 — the power-state barrier, applied HERE rather than skipping the
   // push entirely. `partitionClaimable` enforces it on the heartbeat claim, and

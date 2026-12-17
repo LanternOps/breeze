@@ -33,7 +33,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { patchJobResults, patchJobs, patches, deviceCommands } from '../db/schema';
-import { evaluateRebootPolicy, executeReboot } from './patchRebootHandler';
+import { evaluateRebootPolicy, executeReboot, type RebootResult } from './patchRebootHandler';
 import { recordPatchRestartNotSent } from './patchRestartHold';
 import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
 import { cancelledCommandError } from './commandCancelMessage';
@@ -279,18 +279,26 @@ export type FinalizePatchJobDeviceInput = {
    * commit together or not at all.
    */
   executor?: PatchFinalizerExecutor;
-  /**
-   * For a caller whose own transaction is still open when this returns (an
-   * agent's command result, #14401): a restart this queues is not pushed here.
-   * Its row commits with the caller's transaction, and the returned
-   * `deliverReboot` pushes it after that.
-   */
-  deferRebootDelivery?: boolean;
 };
+
+/** Queues the restart a run owes: `executeReboot`, or a wrapper of it that leaves the push to the caller. */
+type QueueReboot = (
+  deviceId: string,
+  reason: string,
+  options: { expectedOrgId: string; windowEndsAt: Date | null; patchJobId: string },
+) => Promise<RebootResult>;
 
 export async function finalizePatchJobDevice(
   input: FinalizePatchJobDeviceInput,
-): Promise<{ applied: boolean; deliverReboot?: () => Promise<unknown> }> {
+): Promise<{ applied: boolean }> {
+  const { applied } = await finalizeWithReboot(input, executeReboot);
+  return { applied };
+}
+
+async function finalizeWithReboot(
+  input: FinalizePatchJobDeviceInput,
+  queueReboot: QueueReboot,
+): Promise<{ applied: boolean; deliver?: RebootResult['deliver'] }> {
   const outcome = input.executor
     ? await applyDeviceTransition(input.executor, input)
     : await db.transaction((tx) => applyDeviceTransition(tx as PatchFinalizerExecutor, input));
@@ -299,16 +307,14 @@ export async function finalizePatchJobDevice(
   // A reboot dispatched from inside the transaction would either hold a pooled
   // connection across a device command, or be rolled back after the agent had
   // already been told to restart.
-  const deliverReboot = outcome.reboot
-    ? await evaluateRebootForResult({ ...outcome.reboot, deferDelivery: input.deferRebootDelivery })
-    : undefined;
+  const reboot = outcome.reboot ? await evaluateRebootForResult(outcome.reboot, queueReboot) : undefined;
 
   // Same reasoning as the reboot evaluation above: fire the alert only once
   // the write has actually committed. `emitPatchJobFailureAlert` never throws
   // (alerting must not break finalisation), so no try/catch is needed here.
   if (outcome.failureAlert) await emitPatchJobFailureAlert(outcome.failureAlert);
 
-  return { applied: outcome.applied, ...(deliverReboot ? { deliverReboot } : {}) };
+  return { applied: outcome.applied, deliver: reboot?.deliver };
 }
 
 async function applyDeviceTransition(
@@ -712,8 +718,7 @@ async function evaluateRebootForResult(params: {
   parsed: ParsedAgentSummary | null;
   overallSuccess: boolean;
   resultUnparsable: boolean;
-  deferDelivery?: boolean;
-}): Promise<(() => Promise<unknown>) | void> {
+}, queueReboot: QueueReboot): Promise<Pick<RebootResult, 'deliver'> | void> {
   const { patchJobId, deviceId, orgId, rebootPolicy, approvedPatches, parsed, overallSuccess } =
     params;
 
@@ -762,14 +767,13 @@ async function evaluateRebootForResult(params: {
   // No delay passed: executeReboot resolves it from the device's effective patch
   // policy (#3197). It used to default to 5 minutes, which reached none of the
   // agent's warning thresholds, so the user got no notice.
-  const rebootResult = await executeReboot(deviceId, rebootEval.reason, {
+  const rebootResult = await queueReboot(deviceId, rebootEval.reason, {
     expectedOrgId: orgId,
     // #3207: a reboot fired inside a maintenance window may not be postponed
     // past the close of that window. Null for every other policy.
     windowEndsAt: rebootEval.windowEndsAt,
     // #13202: the agent's BitLocker report on this restart is recorded on the job.
     patchJobId,
-    deferDelivery: params.deferDelivery,
   });
   const partialSuffix = overallSuccess
     ? ''
@@ -807,16 +811,7 @@ async function evaluateRebootForResult(params: {
   console.log(
     `${rebootLog}: scheduled reboot in ${rebootResult.delayMinutes}m — ${rebootEval.reason}${partialSuffix}`,
   );
-  const { deliver } = rebootResult;
-  if (!deliver) return;
-  return async () => {
-    const pushed = await deliver();
-    // The claim's own checks refused the restart: reported as when it was
-    // pushed inside executeReboot.
-    if (pushed.ok && pushed.delivery === 'cancelled') {
-      reportRebootDispatchFailure(deviceId, cancelledCommandError(pushed.cancelReason));
-    }
-  };
+  return { deliver: rebootResult.deliver };
 }
 
 function reportRebootDispatchFailure(deviceId: string, error: string | undefined): void {
@@ -935,7 +930,7 @@ export const handleInstallPatchesResult: CommandResultHandler = async ({
     return;
   }
 
-  const { deliverReboot } = await finalizePatchJobDevice({
+  const { deliver } = await finalizeWithReboot({
     patchJobId,
     deviceId: resolvedDeviceId,
     commandId,
@@ -951,8 +946,18 @@ export const handleInstallPatchesResult: CommandResultHandler = async ({
     },
     completedAt: new Date(),
     source: { kind: 'deferred' },
-    // The transport's transaction is still open here.
-    deferRebootDelivery: true,
+  }, (deviceId, reason, options) =>
+    // #14401: the transport's transaction is still open here. The row commits with it, and the push follows.
+    executeReboot(deviceId, reason, { ...options, deferDelivery: true }));
+  return followUpAfterCommit({
+    label: 'commandResult.patchReboot.deliver',
+    deviceId: resolvedDeviceId,
+    deliver,
+    onDelivered: (pushed) => {
+      // The claim's own checks refused the restart: reported as when it was pushed inside executeReboot.
+      if (pushed.ok && pushed.delivery === 'cancelled') {
+        reportRebootDispatchFailure(resolvedDeviceId, cancelledCommandError(pushed.cancelReason));
+      }
+    },
   });
-  return followUpAfterCommit('commandResult.patchReboot.deliver', deliverReboot);
 };

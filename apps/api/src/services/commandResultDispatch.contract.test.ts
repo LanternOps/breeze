@@ -16,6 +16,10 @@ import { describe, expect, it } from 'vitest';
  * `deferDelivery` and return the delivery from the handler
  * (`followUpAfterCommit`, services/commandResultFollowUp.ts), then list it.
  *
+ * The returned delivery (`deliver`) has one home too: it may only be handed to
+ * `followUpAfterCommit`, or passed along under its own name on the way there.
+ * Running it anywhere else, or giving it another name, fails.
+ *
  * The walk is by name and over-approximates: a top-level declaration reaches
  * every top-level declaration it names, through static imports, re-exports and
  * `await import()`. It stops at a dispatch. What it cannot see is a function
@@ -43,8 +47,10 @@ const DISPATCHES: ReadonlySet<string> = new Set([
   'scheduleRebootWhenFinished',
 ]);
 
-/** Names under which the continuation of a `deferDelivery` call is run. Running it is the dispatch. */
-const DELIVERIES: ReadonlySet<string> = new Set(['deliver', 'deliverReboot']);
+/** The continuation of a `deferDelivery` call, as the queue names it. Running it is the dispatch. */
+const DELIVERY = 'deliver';
+/** The one function it may be handed to, and the only place it is run. */
+const DELIVERY_HELPER = 'followUpAfterCommit';
 
 /** Work passed to these holds no DB context; work passed to the others holds one. */
 const LEAVES_CONTEXT: ReadonlySet<string> = new Set(['runAfterDbContextCommit', 'runAfterDbContextExit', 'runOutsideDbContext']);
@@ -53,27 +59,27 @@ const OPENS_CONTEXT: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Every dispatch the result paths reach. `deferred`: the call passes
- * `deferDelivery`, so it only writes the row. `escapes`: the call is written
+ * Every dispatch the result paths reach. `deferred`: the call passes a literal
+ * `deferDelivery: true`, so it only writes the row. `escapes`: the call is written
  * inside work passed to one of LEAVES_CONTEXT. Both are checked at every call.
  * `by review`: no DB context is held there for the reason given, which this
  * test cannot see.
  */
 const REVIEWED: Record<string, { how: 'deferred' | 'escapes' | 'by review'; why: string }> = {
-  'routes/agents/commands.ts#commandsRoutes -> queueCommandForExecution': {
-    how: 'deferred', why: 'post-apply audit policy collection, in a task started after the request commits',
-  },
-  'routes/agents/commands.ts#commandsRoutes -> deliver()': {
-    how: 'escapes', why: 'the same task, after its own system context has closed',
+  'services/commandResultHandlers.ts#handleApplyAuditPolicyBaselineResult -> queueCommandForExecution': {
+    how: 'deferred', why: 'the collection that verifies an applied audit policy baseline',
   },
   'routes/agents/helpers.ts#handleFilesystemAnalysisCommandResult -> queueCommandForExecution': {
-    how: 'deferred', why: 'the next scan of the chain; its delivery is returned to the transport',
+    how: 'deferred', why: 'the next scan of the chain',
   },
-  'services/patchJobFinalizer.ts#evaluateRebootForResult -> executeReboot': {
-    how: 'deferred', why: 'the restart a patch install owes; its delivery is returned to the transport',
+  'services/patchJobFinalizer.ts#handleInstallPatchesResult -> executeReboot': {
+    how: 'deferred', why: 'the restart a patch install owes',
   },
-  'services/patchJobFinalizer.ts#evaluateRebootForResult -> deliver()': {
-    how: 'by review', why: 'inside the returned delivery, run by the transport after its commit',
+  'services/patchJobFinalizer.ts#finalizePatchJobDevice -> executeReboot': {
+    how: 'by review', why: 'reached through the cancel of an install command; only a terminal of kind `result` owes a restart',
+  },
+  'services/commandResultFollowUp.ts#followUpAfterCommit -> deliver()': {
+    how: 'escapes', why: 'the delivery of the three above, in the task started after the result commits',
   },
   'services/oemUpdates/results.ts#applyOemUpdateResult -> scheduleRebootWhenFinished': {
     how: 'escapes', why: 'the restart a vendor update run owes; it commits its row before the push',
@@ -101,6 +107,7 @@ interface Module {
   stars: string[];
 }
 interface Dispatch { key: string; line: number; defers: boolean; escapes: boolean }
+interface Stray { from: string; line: number; text: string }
 
 const keyOf = ({ file, name }: Target) => `${file}#${name}`;
 
@@ -175,6 +182,8 @@ function reachedDispatches(roots: string[], read: (file: string) => string | und
   };
 
   const dispatches: Dispatch[] = [];
+  /** Places that take a delivery out of the sight of this walk: it is renamed, or given to something other than the helper. */
+  const strays: Stray[] = [];
   const visited = new Set<string>();
   const queue: Target[] = roots.map((root) => {
     const [file, name] = root.split('#') as [string, string];
@@ -244,13 +253,9 @@ function reachedDispatches(roots: string[], read: (file: string) => string | und
 
     const visit = (node: ts.Node): void => {
       if (ts.isTypeNode(node)) return;
-      if (ts.isCallExpression(node)) {
-        const callee = node.expression;
-        const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : '';
-        if (DELIVERIES.has(name)) {
-          dispatches.push({ key: `${from} -> ${name}()`, line: line(node), defers: false, escapes: escapesContext(node) });
-        }
-      }
+      const use = deliveryUse(node);
+      if (use === 'run') dispatches.push({ key: `${from} -> ${DELIVERY}()`, line: line(node), defers: false, escapes: escapesContext(node) });
+      if (use === 'stray') strays.push({ from, line: line(node), text: node.parent.getText(module.ast).split('\n')[0]! });
       if (ts.isIdentifier(node)) {
         const { parent } = node;
         const isPropertyName = (ts.isPropertyAccessExpression(parent) && parent.name === node)
@@ -272,7 +277,42 @@ function reachedDispatches(roots: string[], read: (file: string) => string | und
       visit(declaration);
     }
   }
-  return { dispatches, unresolved, visited };
+  return { dispatches, strays, unresolved, visited };
+}
+
+/**
+ * What `node` does with a delivery, when it is one being read: runs it, keeps it
+ * (under its own name, tests it, or hands it to the helper), or neither.
+ */
+function deliveryUse(node: ts.Node): 'run' | 'kept' | 'stray' | undefined {
+  // `const { deliver: send } = queued` renames it.
+  if (ts.isBindingElement(node)) {
+    const renamed = node.propertyName && (ts.isIdentifier(node.propertyName) || ts.isStringLiteral(node.propertyName))
+      && node.propertyName.text === DELIVERY && !(ts.isIdentifier(node.name) && node.name.text === DELIVERY);
+    return renamed ? 'stray' : undefined;
+  }
+  const isMember = (ts.isPropertyAccessExpression(node) && node.name.text === DELIVERY)
+    || (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression) && node.argumentExpression.text === DELIVERY);
+  if (!isMember) {
+    if (!ts.isIdentifier(node) || node.text !== DELIVERY) return undefined;
+    const { parent } = node;
+    // A name being declared, or the `deliver` of a member or a property, which is judged there.
+    if ((ts.isPropertyAccessExpression(parent) && parent.name === node)
+      || ((ts.isPropertyAssignment(parent) || ts.isVariableDeclaration(parent) || ts.isParameter(parent) || ts.isPropertySignature(parent)) && parent.name === node)
+      || ts.isBindingElement(parent)) return undefined;
+    if (ts.isShorthandPropertyAssignment(parent)) return 'kept';
+  }
+  let at: ts.Node = node;
+  while (ts.isParenthesizedExpression(at.parent) || ts.isNonNullExpression(at.parent) || ts.isAsExpression(at.parent)) at = at.parent;
+  const { parent } = at;
+  if (ts.isCallExpression(parent) && parent.expression === at) return 'run';
+  // `deliver.call(…)`, `deliver.bind(…)`.
+  if (ts.isPropertyAccessExpression(parent) && parent.expression === at) return 'stray';
+  if ((ts.isPropertyAssignment(parent) || ts.isVariableDeclaration(parent)) && parent.initializer === at
+    && ts.isIdentifier(parent.name) && parent.name.text === DELIVERY) return 'kept';
+  if (ts.isPrefixUnaryExpression(parent) || (ts.isIfStatement(parent) && parent.expression === at)
+    || (ts.isConditionalExpression(parent) && parent.condition === at)) return 'kept';
+  return 'stray';
 }
 
 /** Of the context helpers `node` is written inside, the innermost leaves the context. */
@@ -287,17 +327,14 @@ function escapesContext(node: ts.Node): boolean {
   return false;
 }
 
-/** The call names `deferDelivery` in one of its arguments, and not as `false`. */
+/** An argument of the call is an object literal that ends up with a literal `deferDelivery: true`. */
 function passesDeferDelivery(call: ts.CallExpression): boolean {
-  let found = false;
-  const visit = (node: ts.Node): void => {
-    if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && node.name.text === 'deferDelivery') {
-      found = node.initializer.kind !== ts.SyntaxKind.FalseKeyword;
-    }
-    ts.forEachChild(node, visit);
-  };
-  call.arguments.forEach(visit);
-  return found;
+  return call.arguments.some((argument) => {
+    if (!ts.isObjectLiteralExpression(argument)) return false;
+    const property = [...argument.properties].reverse().find((each) =>
+      ts.isSpreadAssignment(each) || (!!each.name && ts.isIdentifier(each.name) && each.name.text === 'deferDelivery'));
+    return !!property && ts.isPropertyAssignment(property) && property.initializer.kind === ts.SyntaxKind.TrueKeyword;
+  });
 }
 
 const sources = new Map<string, string | undefined>();
@@ -359,6 +396,59 @@ describe('the walk itself', () => {
     ]);
   });
 
+  it('only a literal `deferDelivery: true` that nothing overrides is a deferred call', () => {
+    const { dispatches } = walk(`
+      import { queueCommandForExecution as queue } from './commandQueue';
+      export async function scan(later, options) {
+        await queue('device', 'scan', {}, { deferDelivery: later });
+        await queue('device', 'scan', {}, { deferDelivery: later || true });
+        await queue('device', 'scan', {}, { deferDelivery: true, ...options });
+        await queue('device', 'scan', {}, options);
+        await queue('device', 'scan', { deferDelivery: { deferDelivery: true } }, {});
+        await queue('device', 'scan', {}, { ...options, deferDelivery: true });
+      }
+    `);
+    expect(dispatches.map(({ line, defers }) => [line, defers])).toEqual([[4, false], [5, false], [6, false], [7, false], [8, false], [9, true]]);
+  });
+
+  it.each([
+    ['const send = queued.deliver; await send?.();'],
+    ['const { deliver: send } = queued; await send?.();'],
+    ["const send = queued['deliver']; await send?.();"],
+    ['const deliver = queued.deliver; const send = deliver; await send();'],
+    ['await run(queued.deliver);'],
+    ['await queued.deliver.call(null);'],
+    ['return queued.deliver;'],
+    ['await Promise.all([queued.deliver!].map((send) => send()));'],
+    ['return { send: queued.deliver };'],
+  ])('a delivery taken out under another name is a stray: %s', (body) => {
+    const { strays, dispatches } = walk(`export async function scan(queued) { ${body} }`);
+    expect(strays).toHaveLength(1);
+    expect(dispatches).toEqual([]);
+  });
+
+  it.each([
+    ['await queued.deliver?.();'],
+    ["await queued['deliver']!();"],
+    ['const { deliver } = queued; await deliver?.();'],
+    ['const deliver = queued.deliver; if (deliver) await (deliver as () => Promise<void>)();'],
+  ])('a delivery run in a handler is a dispatch: %s', (body) => {
+    const { strays, dispatches } = walk(`export async function scan(queued) { ${body} }`);
+    expect(strays).toEqual([]);
+    expect(dispatches).toMatchObject([{ key: 'services/scan.ts#scan -> deliver()', escapes: false }]);
+  });
+
+  it('a delivery passed along under its own name is neither', () => {
+    const { strays, dispatches } = walk(`
+      export async function scan(queued) {
+        const { deliver } = queued;
+        if (!deliver) return { deliver: queued.deliver };
+        return followUpAfterCommit({ label: 'next', deviceId: 'device', deliver });
+      }
+    `);
+    expect([strays, dispatches]).toEqual([[], []]);
+  });
+
   it('tells work that leaves the context from work that does not, by the innermost helper', () => {
     const { dispatches } = walk(`
       export async function scan(queued) {
@@ -413,6 +503,13 @@ describe('a dispatch caused by a command result holds no DB context (#14401)', (
     const reached = [...new Set(scan().dispatches.map(({ key }) => key))].sort();
     expect(reached, 'deliver it after the result has committed (services/commandResultFollowUp.ts), then list it here')
       .toEqual(Object.keys(REVIEWED).sort());
+  }, SCAN_TIMEOUT_MS);
+
+  it('a delivery is run by the one helper, and goes nowhere else', () => {
+    const { strays, dispatches } = scan();
+    expect(strays.map(({ from, line, text }) => `${from} (line ${line}): ${text}`), `hand it to ${DELIVERY_HELPER}`).toEqual([]);
+    expect(dispatches.filter(({ key }) => key.endsWith(` -> ${DELIVERY}()`)).map(({ key }) => key))
+      .toEqual([`services/commandResultFollowUp.ts#${DELIVERY_HELPER} -> ${DELIVERY}()`]);
   }, SCAN_TIMEOUT_MS);
 
   it('each one is deferred, or escapes the context, at every call, as listed', () => {

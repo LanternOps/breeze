@@ -28,14 +28,12 @@ import {
 import { captureException } from '../../services/sentry';
 import { ingestRestorePointOutcome } from '../../services/restorePointIngest';
 import { markCommandResultProcessingFailed } from '../../services/commandResultProcessingFailure';
-import { processCollectedAuditPolicyCommandResult } from '../../services/auditBaselineService';
-import { CommandTypes, queueCommandForExecution } from '../../services/commandQueue';
+import { CommandTypes } from '../../services/commandQueue';
 import {
   DEVICE_UNINSTALL_HANDOFF_RETRIES,
   lockDeviceForUninstallResult,
   redeliverFailedDeviceRemoveUninstall,
 } from '../../services/deviceUninstallDrain';
-import { isTenantInactiveRefusal } from '../../services/tenantWorkEligibility';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { prepareClaimedCommandsForDelivery } from '../../services/commandDelivery';
 import { redactResultAgainstCommandSecrets } from '../../services/commandSecretRedaction';
@@ -145,6 +143,10 @@ const REGISTRY_DISPATCHED_COMMAND_TYPES = new Set([
   // Registry-only, so both transports apply the same leaf handler.
   'execute_containment',
   'release_containment',
+  // #14401: the collected policy, and the collection that verifies an applied
+  // baseline, whichever transport settles the command.
+  'collect_audit_policy',
+  'apply_audit_policy_baseline',
 ]);
 
 const PAM_COMMAND_TYPES = new Set(['pam_apply_v2', 'pam_cleanup_v2']);
@@ -626,8 +628,8 @@ commandsRoutes.post(
 
         // Per-type persistence. Every failure PROPAGATES (#3530) — the
         // catch below turns it into a rollback + park + 500. Genuinely
-        // best-effort follow-ups (the post-apply audit-policy re-collect, DR
-        // reconcile enqueue, topology telemetry) run after the savepoint.
+        // best-effort follow-ups (DR reconcile enqueue, topology telemetry)
+        // run after the savepoint.
         if (
           command.type === securityCommandTypes.collectStatus ||
           command.type === securityCommandTypes.scan ||
@@ -664,10 +666,6 @@ commandsRoutes.post(
 
         if (command.type === 'software_uninstall') {
           await handleSoftwareRemediationCommandResult(command, normalizedData);
-        }
-
-        if (command.type === 'collect_audit_policy' && normalizedData.status === 'completed') {
-          await processCollectedAuditPolicyCommandResult(command.deviceId, stdout);
         }
 
         if (command.type === 'cis_benchmark' || command.type === 'apply_cis_remediation') {
@@ -861,41 +859,6 @@ commandsRoutes.post(
     if (finalized === 'rejected') {
       console.warn(`[agents] ${validationError}`);
       return c.json({ success: true });
-    }
-
-    if (command.type === CommandTypes.APPLY_AUDIT_POLICY_BASELINE && normalizedData.status === 'completed') {
-      // Best-effort follow-up (#3530 classification): this enqueues a NEW
-      // verification command; it persists nothing about this result.
-      //
-      // #14401: started only once the request transaction has committed, and
-      // dropped if it rolls back. Its row commits in its own transaction, so
-      // the agent cannot answer a row nobody can see, and is delivered after
-      // that with no DB context held, as the relay to another API process
-      // requires. The agent's answer waits for none of it.
-      runAfterDbContextCommit('commandResult.auditPolicyCollect', async () => {
-        try {
-          const collectResult = await withSystemDbAccessContext(() =>
-            queueCommandForExecution(
-              command.deviceId,
-              CommandTypes.COLLECT_AUDIT_POLICY,
-              {},
-              { preferHeartbeat: false, deferDelivery: true }
-            )
-          );
-          if (!collectResult.command && isTenantInactiveRefusal(collectResult)) {
-            // Expected while the device's organization or partner is not active.
-            console.debug(`[agents] post-apply audit policy collection not queued for ${commandId}: tenant not active`);
-          } else if (!collectResult.command) {
-            const errMsg = `failed to enqueue post-apply audit policy collection for ${commandId}: ${collectResult.error ?? 'unknown error'}`;
-            console.error(`[agents] ${errMsg}`);
-            captureException(new Error(errMsg));
-          }
-          await collectResult.deliver?.();
-        } catch (err) {
-          console.error(`[agents] post-apply verification enqueue failed for ${commandId}:`, err);
-          captureException(err);
-        }
-      });
     }
 
     // Topology ingestion stays best-effort and outside the savepoint (#3530

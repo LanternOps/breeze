@@ -74,4 +74,29 @@ describe('a result posted to the non-owner process delivers its follow-up to the
     expect(agent.connected).toBe(true);
     expect(await ownerOf(redis, agent.agentId)).toBe(owner);
   }, 60_000);
+
+  /** The agent reports each result on its socket and over HTTP, here to the other process. */
+  const reportOnBoth = async (commandId: string, stdout: string) => {
+    agent.complete(commandId, stdout);
+    await eventually(`the result of ${commandId} from the socket`, 10_000, async () =>
+      (await admin.command(API_1, agent.deviceId, commandId))?.status === 'completed' || undefined);
+    expect(await agent.postResult(API_1, commandId, { status: 'completed', exitCode: 0, stdout })).toEqual({ success: true });
+  };
+
+  it('an applied baseline is verified once, and the policy recorded once, when the socket reports first', async () => {
+    const commandId = randomUUID();
+    sql(`INSERT INTO device_commands (id, device_id, type, payload, status, target_role, executed_at)
+         VALUES ('${commandId}', '${agent.deviceId}', 'apply_audit_policy_baseline', '{"settings":{}}', 'sent', 'agent', now())`);
+    const before = agent.received.length;
+    await reportOnBoth(commandId, '{}');
+    const frame = await eventually('the collect_audit_policy at the agent', 10_000, async () => agent.received[before]);
+    expect(frame.type).toBe('collect_audit_policy');
+
+    await reportOnBoth(frame.id, JSON.stringify({ settings: { 'auditpol:logon': 'success' } }));
+
+    await sleep(1_000);
+    expect(agent.received.slice(before)).toHaveLength(1);
+    expect(sql(`SELECT count(*) || ' ' || max(settings->>'auditpol:logon') FROM audit_policy_states WHERE device_id = '${agent.deviceId}'`))
+      .toBe('1 success');
+  }, 60_000);
 });

@@ -718,11 +718,11 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
       }));
     });
 
-    // #14401: the worker's own callers keep the immediate push.
-    it('does not ask for a deferred push unless its caller can make it later', async () => {
+    // #14401: the worker keeps the immediate push.
+    it('does not ask for a deferred push for the callers outside a result', async () => {
       rebootNeeded();
       expect(await finalize()).toEqual({ applied: true });
-      expect(vi.mocked(executeReboot).mock.calls[0]![2]).toMatchObject({ deferDelivery: undefined });
+      expect(vi.mocked(executeReboot).mock.calls[0]![2]).not.toHaveProperty('deferDelivery');
     });
 
     // Task 3b.5: the job records why its restart was not sent.

@@ -36,9 +36,9 @@ export function docker(...args: string[]): string {
   return execFileSync('docker', args, { encoding: 'utf8', timeout: 60_000 }).trim();
 }
 
-/** One statement as the database owner, for state no route here can set. */
-export function sql(statement: string): void {
-  docker('exec', 'breeze-multi-api-postgres', 'psql', '-U', 'breeze', '-d', 'breeze', '-v', 'ON_ERROR_STOP=1', '-c', statement);
+/** One statement as the database owner, for state no route here can set or read; returns the rows it prints. */
+export function sql(statement: string): string {
+  return docker('exec', 'breeze-multi-api-postgres', 'psql', '-U', 'breeze', '-d', 'breeze', '-v', 'ON_ERROR_STOP=1', '-At', '-c', statement);
 }
 
 export function openRedis(): Redis {
@@ -288,8 +288,8 @@ export class SimAgent {
     return json(res, `result of ${commandId} via ${base}`);
   }
 
-  complete(commandId: string): void {
-    this.socket!.send(JSON.stringify({ type: 'command_result', commandId, status: 'completed', exitCode: 0, stdout: '' }));
+  complete(commandId: string, stdout = ''): void {
+    this.socket!.send(JSON.stringify({ type: 'command_result', commandId, status: 'completed', exitCode: 0, stdout }));
   }
 
   /** One frame as the agent sends it. */

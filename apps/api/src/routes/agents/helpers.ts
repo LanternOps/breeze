@@ -2024,7 +2024,9 @@ export async function handleFilesystemAnalysisCommandResult(
   );
   if (queued.command) {
     await setFilesystemScanGeneration(command.deviceId, orgId, scanPath, queued.command.id);
-    return followUpAfterCommit('commandResult.filesystemContinuation.deliver', queued.deliver);
+    return followUpAfterCommit({
+      label: 'commandResult.filesystemContinuation.deliver', deviceId: command.deviceId, deliver: queued.deliver,
+    });
   }
 
   // The queue refused (or could not reach) the device. Never hand-write the

@@ -25,7 +25,7 @@ import {
 } from './systemCleanup';
 
 import { eq, ne, and, inArray, isNull, sql } from 'drizzle-orm';
-import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
+import { db, getCurrentDbAccessContext, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import {
   deviceCommands,
   deviceFilesystemCleanupRuns,
@@ -58,6 +58,8 @@ import { PG_UUID_REGEX, UUID_REGEX } from '../utils/uuid';
 // websocket path accepted roughly 3x the intended budget for CJK-heavy output
 // while the REST path rejected at 1 MB. The byte-accurate one wins.
 import { commandResultSchema } from '../routes/agents/schemas';
+import { followUpAfterCommit } from './commandResultFollowUp';
+import { isTenantInactiveRefusal } from './tenantWorkEligibility';
 import { applyAutomationActionTerminal } from './automationActionResults';
 import { evaluateScriptExitCodeAlert, type ScriptTriggerType } from './scriptExitCodeAlerts';
 import { advanceOutcomesForTerminalExecution } from './fixMemory/scriptTerminalHook';
@@ -1259,6 +1261,55 @@ async function handleFilesystemAnalysisResult({
   return handleFilesystemAnalysisCommandResult(command, result, device.orgId);
 }
 
+/**
+ * The agent reports each result on both transports and whichever arrives first
+ * settles the command, so both run this (#14401). It used to be inline in the
+ * REST route: a result the socket delivered first left no policy recorded.
+ */
+const handleCollectAuditPolicyResult: CommandResultHandler = async ({ result, resolvedDeviceId, stdout }) => {
+  if (result.status !== 'completed') return;
+  const { processCollectedAuditPolicyCommandResult } = await import('./auditBaselineService');
+  await processCollectedAuditPolicyCommandResult(resolvedDeviceId, stdout);
+};
+
+/**
+ * An applied baseline is verified by collecting the policy again. The row is
+ * written with the result, so a heartbeat can still claim it if the process
+ * ends before the delivery, and for the organization the agent authenticated
+ * under, so a device that has moved since gets none under its new one.
+ *
+ * Best-effort (#3530 classification): it records nothing about this result, so
+ * a failure is reported and does not fail it. Hence the savepoint.
+ */
+const handleApplyAuditPolicyBaselineResult: CommandResultHandler = async ({ result, resolvedDeviceId, commandId }) => {
+  if (result.status !== 'completed') return;
+  const { queueCommandForExecution } = await import('./commandQueue');
+  const expectedOrgId = getCurrentDbAccessContext()?.orgId;
+  try {
+    // Both transports run the handler in the agent's own organization context.
+    if (!expectedOrgId) throw new Error('no organization context to queue the collection for');
+    const queued = await withDbTransaction(() =>
+      queueCommandForExecution(resolvedDeviceId, CommandTypes.COLLECT_AUDIT_POLICY, {}, {
+        preferHeartbeat: false, expectedOrgId, deferDelivery: true,
+      }));
+    if (queued.command) {
+      return followUpAfterCommit({
+        label: 'commandResult.auditPolicyCollect.deliver', deviceId: resolvedDeviceId, deliver: queued.deliver,
+      });
+    }
+    if (isTenantInactiveRefusal(queued)) {
+      // Expected while the device's organization or partner is not active.
+      console.debug(`[commandResultHandlers] post-apply audit policy collection not queued for ${commandId}: tenant not active`);
+      return;
+    }
+    throw new Error(queued.error ?? 'unknown error');
+  } catch (err) {
+    const message = `failed to enqueue post-apply audit policy collection for ${commandId}: ${err instanceof Error ? err.message : String(err)}`;
+    console.error(`[commandResultHandlers] ${message}`);
+    captureException(new Error(message, { cause: err }));
+  }
+};
+
 /** Both transports authorize the command before invoking this registry. */
 async function handleFileDeleteResult({ command, commandId, result }: Parameters<CommandResultHandler>[0]): Promise<void> {
   const payload = command.payload as Record<string, unknown> | null;
@@ -1521,6 +1572,8 @@ export const commandResultHandlers: Record<string, CommandResultHandler> = {
   install_patches: handleInstallPatchesResult,
   system_cleanup_run: handleSystemCleanupRunResult,
   filesystem_analysis: handleFilesystemAnalysisResult,
+  [CommandTypes.COLLECT_AUDIT_POLICY]: handleCollectAuditPolicyResult,
+  [CommandTypes.APPLY_AUDIT_POLICY_BASELINE]: handleApplyAuditPolicyBaselineResult,
   file_delete: handleFileDeleteResult,
   caller_verify: handleCallerVerifyResult,
   // #8742 W02: endpoint-message deliveries follow their notify_user result.
