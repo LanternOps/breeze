@@ -27,6 +27,7 @@ type Record struct {
 
 // Progress is the inventory portion of a backup_run progress frame.
 type Progress struct {
+	UnknownSubtrees       int64  `json:"-"`
 	SeedPhase             string `json:"seedPhase,omitempty"`
 	SeedFilesInventoried  int64  `json:"seedFilesInventoried,omitempty"`
 	SeedBytesInventoried  int64  `json:"seedBytesInventoried,omitempty"`
@@ -238,7 +239,9 @@ func (s *store) checkSpace(n int) error {
 func (s *store) report() {
 	s.reported = s.SeedFilesInventoried
 	if s.Options.Progress != nil {
-		s.Options.Progress(s.cursor.Progress)
+		p := s.cursor.Progress
+		p.UnknownSubtrees = s.Skipped
+		s.Options.Progress(p)
 	}
 }
 

@@ -1240,6 +1240,12 @@ func backupRunProgressFrame(commandID string, p backup.RunProgress) backupipc.Ba
 		SnapshotID: p.SnapshotID,
 		SeedPhase:  p.SeedPhase, SeedFilesInventoried: p.SeedFilesInventoried,
 		SeedBytesInventoried: p.SeedBytesInventoried, SeedInventoryComplete: p.SeedInventoryComplete,
+		SeedFilesCovered: p.SeedFilesCovered,
+		SeedBytesCovered: p.SeedBytesCovered,
+		SliceSecondsLeft: p.SliceSecondsLeft,
+		SliceCallsLeft:   p.SliceCallsLeft,
+		SliceObjectsLeft: p.SliceObjectsLeft,
+		SliceStopReason:  p.SliceStopReason,
 	}
 }
 

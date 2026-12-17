@@ -495,9 +495,12 @@ type contextUploader interface {
 // RunProgress is one backup_run progress report. Every counter is cumulative
 // for the run and never decreases.
 type RunProgress struct {
-	SeedPhase                                  string
-	SeedFilesInventoried, SeedBytesInventoried int64
-	SeedInventoryComplete                      bool
+	SeedFilesCovered, SeedBytesCovered                 int64
+	SliceSecondsLeft, SliceCallsLeft, SliceObjectsLeft int64
+	SliceStopReason                                    string
+	SeedPhase                                          string
+	SeedFilesInventoried, SeedBytesInventoried         int64
+	SeedInventoryComplete                              bool
 	// FilesDone/BytesDone are files and bytes completed so far (uploaded,
 	// resumed from the checkpoint journal, or referenced from the dedupe
 	// base) out of the known FilesTotal/BytesTotal. Their meaning is
@@ -2603,6 +2606,8 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	lastProgressAt := time.Now()
 	inFlight := newInFlightProgress(onProgress != nil)
 	var reportedBytes int64
+	var publishing string
+	var coveredFiles, coveredBytes int64
 	emitProgress := func(force bool) {
 		if onProgress == nil {
 			return
@@ -2614,12 +2619,21 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		}
 		lastProgressAt = time.Now()
 		reportedBytes = max(reportedBytes, bytesDone+inFlight.load())
-		onProgress(RunProgress{
+		p := RunProgress{
 			FilesDone: filesDone, FilesTotal: filesTotal,
 			BytesDone: reportedBytes, BytesTotal: bytesTotal,
 			VerifiedFiles: verifiedFiles, VerifiedBytes: verifiedBytes,
 			SnapshotID: snapshot.ID,
-		})
+		}
+		if slice != nil {
+			p.SeedPhase = "seeding"
+			p.SeedFilesCovered, p.SeedBytesCovered = int64(filesDone), bytesDone
+			if publishing != "" {
+				p.SeedPhase, p.SliceStopReason = "publishing", publishing
+				p.SeedFilesCovered, p.SeedBytesCovered = coveredFiles, coveredBytes
+			}
+		}
+		onProgress(p)
 	}
 	markDone := func(fileCount int, byteCount int64) {
 		progressMu.Lock()
@@ -3246,6 +3260,11 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		}
 		if err := buffer.Flush(); err != nil {
 			return nil, err
+		}
+		if slice != nil {
+			progressMu.Lock()
+			publishing, coveredFiles, coveredBytes = slice.reason, int64(sink.count), snapshot.Size
+			progressMu.Unlock()
 		}
 		if err := seed.seal(snapshot, written.Sum(nil), ended); err != nil {
 			return nil, err

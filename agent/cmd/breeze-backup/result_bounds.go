@@ -814,10 +814,32 @@ func lastResortStdout(stdout string, limit deliveryLimit) string {
 	minimal := map[string]any{}
 	var existingWarning json.RawMessage
 	if obj, ok := decodeStdoutObject(stdout); ok {
+		// A checkpoint remains a checkpoint even here. Preserve entry
+		// counts too: the next slice must account for this entire base.
+		// Bound both key count and encoded value length, including for
+		// malformed inputs (a prefix match alone permits unbounded keys).
+		if raw := obj["seedSeriesId"]; len(raw) > 0 && len(raw) <= 38 && (raw[0] == '"' || string(raw) == "null") {
+			minimal["seedSeriesId"] = raw
+		}
 		if string(obj["seedDeclinedReason"]) == `"unsupported_destination"` {
 			minimal["seedDeclinedReason"] = "unsupported_destination"
-			if raw := obj["seedSeriesId"]; len(raw) > 0 && len(raw) <= 38 && (raw[0] == '"' || string(raw) == "null") {
-				minimal["seedSeriesId"] = raw
+		}
+		for _, key := range []string{
+			"seedCoverageKind", "seedOrdinal", "seedBaseEpoch", "seedStopReason",
+			"seedCaptureStartedAt", "seedCaptureEndedAt", "seedCutoffAt",
+			"seedFilesCovered", "seedBytesCovered", "seedFilesInventoried", "seedBytesInventoried",
+			"seedFilesCarried", "seedFilesReplaced", "seedFilesDroppedByFilter", "seedFilesDroppedDeleted",
+			"seedBytesRemaining", "seedInventoryComplete", "seedUnknownSubtrees", "seedOutstandingFiles", "seedLiveRoots",
+		} {
+			if raw := obj[key]; len(raw) > 0 && len(raw) <= 64 && !isJSONContainer(raw) {
+				minimal[key] = raw
+			}
+		}
+		if string(obj["seedCoverageKind"]) == `"seed_checkpoint"` {
+			for _, key := range []string{"filesBackedUp", "bytesBackedUp"} {
+				if raw := obj[key]; len(raw) > 0 && len(raw) <= 20 && !isJSONContainer(raw) {
+					minimal[key] = raw
+				}
 			}
 		}
 		for _, key := range []string{"id", "jobId", "status", "snapshotId"} {
