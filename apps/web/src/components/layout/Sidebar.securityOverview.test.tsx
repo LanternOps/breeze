@@ -29,7 +29,7 @@ vi.mock('./BrandHeader', () => ({ default: () => null }));
 
 import Sidebar from './Sidebar';
 
-async function activeHrefs(currentPath: string): Promise<string[]> {
+async function activeHrefs(currentPath: string): Promise<(string | null)[]> {
   localStorage.setItem('sidebar-mode', 'open');
   const { container } = render(<Sidebar currentPath={currentPath} />);
   await waitFor(() => expect(container.querySelectorAll('nav a').length).toBeGreaterThan(0));
