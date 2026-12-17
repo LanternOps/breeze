@@ -226,6 +226,28 @@ describe.each(PAGES)('$name page: the Devices list bulk actions (#13852)', (page
   });
 });
 
+describe.each(PAGES)('$name page: hosting the Devices list (#13852)', (page) => {
+  it("keeps its list when the organization switcher's list fails to load", async () => {
+    // No organization chosen, not on All, and the switcher's list failed: the
+    // Devices page shows its own error, but the host page keeps listing.
+    useOrgStore.setState({ currentOrgId: null, allOrgs: false, error: 'boom', organizationsLoaded: true, organizations: [] } as never);
+    serve(page);
+    render(<page.Component />);
+    expect((await screen.findAllByText('host-1')).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/failed to load organizations/i)).toBeNull();
+  });
+
+  it('the row menu offers the Devices list row actions once each', async () => {
+    serve(page);
+    render(<page.Component />);
+    await screen.findByTestId(`${page.list}-table`);
+    fireEvent.click(screen.getAllByTestId(`${page.list}-menu-agent:${uuid(1)}`)[0]!);
+    const items = (await screen.findAllByRole('menuitem')).map((m) => m.getAttribute('data-testid'));
+    expect(items).toContain(`${page.list}-action-edit-details-agent:${uuid(1)}`);
+    expect(new Set(items).size).toBe(items.length);
+  });
+});
+
 describe.each(PAGES.filter((p) => p.include === SECURITY_INCLUDE))('$name page: "select all matching" under Not reported', (page) => {
   it('targets exactly the devices with no security report', async () => {
     const server = serve(page);

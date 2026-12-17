@@ -2823,7 +2823,9 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
     />
   );
 
-  if (orgContextFailed) {
+  // A hosted list runs in its page's own context: the switcher's failure leaves
+  // only this page's pickers empty, never the host's list.
+  if (orgContextFailed && !hosted) {
     return (
       <>
         {addNetworkAssetModal}
