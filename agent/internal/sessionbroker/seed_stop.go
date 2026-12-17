@@ -27,7 +27,34 @@ func seedGrace(req backupipc.BackupCommandRequest) time.Duration {
 // fixed drain deadline and whether any unrelated work still owns the helper.
 // Use the same run registry as the crash and idle paths so queued runs count
 // and a lost helper cannot leave a separate busy flag behind.
-func (b *Broker) StopSeedRuns(now time.Time) (until time.Time, ordinary bool) {
+func (b *Broker) StopSeedRuns(now time.Time) (time.Time, bool) {
+	return b.stopSeedRuns(now, true)
+}
+
+// StopSeedRunsForUpdate drains seeds without rewriting helper results as restarts.
+func (b *Broker) StopSeedRunsForUpdate(now time.Time) (time.Time, bool) {
+	return b.stopSeedRuns(now, false)
+}
+
+// HasSeedRuns observes the registry without requesting a stop during update back-off.
+func (b *Broker) HasSeedRuns() bool {
+	b.mu.RLock()
+	bh := b.backup
+	b.mu.RUnlock()
+	if bh == nil {
+		return false
+	}
+	bh.mu.Lock()
+	defer bh.mu.Unlock()
+	for _, run := range bh.activeRuns {
+		if run.seedGrace > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *Broker) stopSeedRuns(now time.Time, restart bool) (until time.Time, ordinary bool) {
 	b.mu.RLock()
 	bh := b.backup
 	b.mu.RUnlock()
@@ -43,7 +70,7 @@ func (b *Broker) StopSeedRuns(now time.Time) (until time.Time, ordinary bool) {
 		}
 		if run.seedUntil.IsZero() {
 			run.seedUntil = now.Add(run.seedGrace)
-			run.stoppedForRestart = true
+			run.stoppedForRestart = run.stoppedForRestart || restart
 			// A stop racing the request can reach the helper first. Send it
 			// after writing the command in that case.
 			if bh.session != nil && run.seedSent {

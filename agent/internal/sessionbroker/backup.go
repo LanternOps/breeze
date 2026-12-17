@@ -84,6 +84,8 @@ const backupHelperSessionClosedError = "agent closed the backup helper session"
 // cancelled / agent_restarted, so that lead is fixed.
 const backupStoppedByAgentError = "backup stopped because the agent was updated or restarted; the next run continues from where this one stopped"
 
+const seedStoppedForUpdateError = "backup stopped for an agent update"
+
 // backupSessionEndedError is the terminal error for a run whose backup helper
 // session ended mid-run: what the agent did when it closed the session itself,
 // otherwise backupHelperDiedError.
@@ -823,6 +825,12 @@ func (b *Broker) ActiveBackupRunCount() int {
 // A nil/never-spawned helper (nothing to stop) also returns true — there is
 // nothing in the way of the swap.
 func (b *Broker) StopBackupHelperIfIdle() bool {
+	return b.StopBackupHelperIfIdleOrExpiredSeeds(time.Time{})
+}
+
+// StopBackupHelperIfIdleOrExpiredSeeds additionally permits seeds whose
+// publication deadline has elapsed. A zero time retains the strict idle veto.
+func (b *Broker) StopBackupHelperIfIdleOrExpiredSeeds(now time.Time) bool {
 	b.mu.Lock()
 	bh := b.backup
 	b.mu.Unlock()
@@ -833,7 +841,27 @@ func (b *Broker) StopBackupHelperIfIdle() bool {
 	bh.mu.Lock()
 	defer bh.mu.Unlock()
 	if len(bh.activeRuns) > 0 {
-		return false
+		if now.IsZero() {
+			return false
+		}
+		for _, run := range bh.activeRuns {
+			if run.seedGrace == 0 || run.seedUntil.IsZero() || now.Before(run.seedUntil) {
+				return false
+			}
+		}
+		// Keep the existing exactly-once owners. The old RecvLoop delivers
+		// buffered results before its death report, even if a new helper
+		// connects first. Redispatches still need the live registry's guard.
+		if bh.session != nil {
+			bh.session.retiredSeeds = bh.activeRuns
+			bh.activeRuns = make(map[string]*backupRun)
+			for id, run := range bh.session.retiredSeeds {
+				if run.state == backupRunRedispatching {
+					bh.activeRuns[id] = run
+					delete(bh.session.retiredSeeds, id)
+				}
+			}
+		}
 	}
 	if bh.process != nil {
 		log.Info("stopping idle backup helper for binary swap", "pid", bh.process.Pid)
@@ -903,6 +931,11 @@ func (b *Broker) forwardTrackedBackupRun(bh *backupHelper, session *Session, req
 	// dispatch of this command id is ordered after the entry exists.
 	grace := seedGrace(req)
 	bh.mu.Lock()
+	// A caller may have fetched the old session just before the atomic stop.
+	if session.retiredSeeds != nil && redispatches == 0 {
+		bh.mu.Unlock()
+		return nil, fmt.Errorf("backup helper not connected")
+	}
 	// Maintenance may have stopped a queued seed during helper respawn.
 	// Do not replace its stop mark with a fresh admission.
 	if redispatches > 0 && grace > 0 {
@@ -924,7 +957,10 @@ func (b *Broker) forwardTrackedBackupRun(bh *backupHelper, session *Session, req
 		redispatches: redispatches,
 		admitted:     bh.nextAdmission,
 	}
-	bh.activeRuns[commandID] = run
+	// Keep the admission's registry through the ack, even if an expired
+	// seed drain retires this session in the meantime.
+	runs := bh.activeRuns
+	runs[commandID] = run
 	bh.mu.Unlock()
 
 	var env *ipc.Envelope
@@ -939,10 +975,12 @@ func (b *Broker) forwardTrackedBackupRun(bh *backupHelper, session *Session, req
 	// Nothing started: drop the entry. The forwarder's own error/failed-ack
 	// return is what reports this command's failure, so the death path must
 	// not report it a second time.
+	// A synchronous seed owns its only reply even if its result body
+	// happens to contain a started or queued field.
 	if err != nil || !admitted || !req.Async {
 		bh.mu.Lock()
-		if bh.activeRuns[commandID] == run {
-			delete(bh.activeRuns, commandID)
+		if runs[commandID] == run {
+			delete(runs, commandID)
 		}
 		bh.mu.Unlock()
 		// The agent closed the session while this forward awaited its ack
@@ -972,7 +1010,7 @@ func (b *Broker) forwardTrackedBackupRun(bh *backupHelper, session *Session, req
 	// every interleaving of this goroutine and the RecvLoop goroutine.
 	bh.mu.Lock()
 	switch {
-	case bh.activeRuns[commandID] != run:
+	case runs[commandID] != run:
 		bh.mu.Unlock()
 		return env, nil
 	case run.state == backupRunDoomed && !started && !run.started:
@@ -980,20 +1018,24 @@ func (b *Broker) forwardTrackedBackupRun(bh *backupHelper, session *Session, req
 		// before this goroutine resumed: the run never started, exactly as a
 		// queued run the death path finds (#12193). Same rules: re-send it
 		// within the bound, otherwise it never started.
-		if !bh.stopping && !run.stoppedForRestart && run.redispatches < maxBackupRunRedispatches {
+		if !bh.stopping && !run.stoppedForRestart && run.seedUntil.IsZero() && run.redispatches < maxBackupRunRedispatches {
 			run.state = backupRunRedispatching
 			bh.mu.Unlock()
 			go b.redispatchQueuedBackupRuns(session, []string{commandID})
 			return env, nil
 		}
-		delete(bh.activeRuns, commandID)
-		stopping := bh.stopping || run.stoppedForRestart
+		delete(runs, commandID)
+		stopping := bh.stopping || run.stoppedForRestart || !run.seedUntil.IsZero()
 		bh.mu.Unlock()
 		return env, &backupRunTerminalError{msg: queuedRunLostFailure(session, stopping)}
 	case run.state == backupRunDoomed:
-		delete(bh.activeRuns, commandID)
+		delete(runs, commandID)
 		stopping := bh.stopping || run.stoppedForRestart
+		update := !run.seedUntil.IsZero() && !run.stoppedForRestart
 		bh.mu.Unlock()
+		if update {
+			return env, &backupRunTerminalError{msg: seedStoppedForUpdateError}
+		}
 		return env, &backupRunTerminalError{msg: executingRunEndedError(session, stopping)}
 	case started || run.started:
 		run.state = backupRunExecuting
@@ -1134,7 +1176,7 @@ func backupRunAdmission(env *ipc.Envelope) (admitted, started bool) {
 // Only the unsolicited terminal result reaches this: the async ack is a reply
 // to the request envelope and is consumed by Session.HandleResponse, never
 // reaching dispatchHelperMessage.
-func (b *Broker) noteBackupRunResult(env *ipc.Envelope) {
+func (b *Broker) noteBackupRunResult(session *Session, env *ipc.Envelope) {
 	b.mu.RLock()
 	bh := b.backup
 	b.mu.RUnlock()
@@ -1156,9 +1198,13 @@ func (b *Broker) noteBackupRunResult(env *ipc.Envelope) {
 	}
 
 	bh.mu.Lock()
-	run := bh.activeRuns[result.CommandID]
+	runs := bh.activeRuns
+	if session.retiredSeeds != nil {
+		runs = session.retiredSeeds
+	}
+	run := runs[result.CommandID]
 	stoppedForRestart := run != nil && run.stoppedForRestart
-	delete(bh.activeRuns, result.CommandID)
+	delete(runs, result.CommandID)
 	bh.mu.Unlock()
 
 	if stoppedForRestart && !result.Success {

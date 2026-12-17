@@ -123,7 +123,8 @@ func (r *RebootManager) backupGateAdmits(gen uint64, grace time.Duration, gate B
 	idle := gate.BackupIdle()
 	var seedUntil time.Time
 	var ordinary bool
-	if seeds, ok := gate.(seedBackupGate); ok && !idle {
+	seeds, ok := gate.(seedBackupGate)
+	if ok && !idle {
 		seedUntil, ordinary = seeds.StopSeedRuns(r.nowFn())
 	}
 
@@ -170,19 +171,41 @@ func (r *RebootManager) backupGateAdmits(gen uint64, grace time.Duration, gate B
 		if seedUntil.Before(until) {
 			until = seedUntil
 		}
-		if !now.Before(until) {
-			r.state.WaitingForBackup = false
-			r.state.BackupWaitUntil = time.Time{}
+		if now.Before(until) {
+			r.backupDelayed = true
+			r.state.WaitingForBackup = true
+			r.state.BackupWaitUntil = until
+			r.state.LastError = RebootStoppingBackupReason + ": waiting for seed publication"
+			r.armBackupCheckLocked(gen, grace, min(backupStopPollInterval, until.Sub(now)))
+			r.mu.Unlock()
+			return false
+		}
+
+		// A shorter restart budget can expire before the publication deadline.
+		// Use the polled deadline as the cutoff in that case. The broker
+		// still vetoes ordinary runs and seeds with no stop or a later deadline.
+		cutoff := now
+		if seedUntil.After(cutoff) {
+			cutoff = seedUntil
+		}
+		r.mu.Unlock()
+		stopped := seeds.StopBackupHelperIfIdleOrExpiredSeeds(cutoff)
+		r.mu.Lock()
+		if r.stopped || gen != r.generation {
+			r.mu.Unlock()
+			return false
+		}
+		r.state.WaitingForBackup = false
+		r.state.BackupWaitUntil = time.Time{}
+		if isBackupGateStatus(r.state.LastError) {
+			r.state.LastError = ""
+		}
+		if stopped {
 			r.mu.Unlock()
 			return true
 		}
-		r.backupDelayed = true
-		r.state.WaitingForBackup = true
-		r.state.BackupWaitUntil = until
-		r.state.LastError = RebootStoppingBackupReason + ": waiting for seed publication"
-		r.armBackupCheckLocked(gen, grace, min(backupStopPollInterval, until.Sub(now)))
-		r.mu.Unlock()
-		return false
+		// Another run won admission during the poll. Apply the ordinary policy.
+		now = r.nowFn()
 	}
 
 	// A stop is already in flight: wait for the drain, bounded.
@@ -240,6 +263,7 @@ func (r *RebootManager) backupGateAdmits(gen uint64, grace time.Duration, gate B
 // continues under the existing policy.
 type seedBackupGate interface {
 	StopSeedRuns(time.Time) (until time.Time, ordinary bool)
+	StopBackupHelperIfIdleOrExpiredSeeds(cutoff time.Time) bool
 }
 
 // RestartPending excludes OS patch indicators with no agent restart scheduled.

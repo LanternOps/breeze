@@ -7,7 +7,6 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/patching"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
-	"github.com/breeze-rmm/agent/internal/updater"
 )
 
 func TestOrdinaryBackupMaintenanceGates(t *testing.T) {
@@ -73,16 +72,25 @@ func TestSeedDrainBeforeUpdate(t *testing.T) {
 		deadline := now.Add(15 * time.Minute)
 		h := &Heartbeat{}
 		h.seedNow = func() time.Time { return now }
-		h.seedSleep = func(d time.Duration) { now = now.Add(d) }
 		h.seedStop = func(at time.Time) (time.Time, bool) {
 			if early && at.Unix() == 1002 {
 				return time.Time{}, false
 			}
 			return deadline, false
 		}
-		expired := h.drainSeedsForUpdate()
-		if expired == early || (!early && !now.Equal(deadline)) || (early && now.Unix() != 1002) {
-			t.Fatalf("expired=%v, time=%v", expired, now)
+		h.observeSeedOffer("v")
+		if h.beginUpgrade("v") {
+			t.Fatal("attempt began before publication")
+		}
+		now = now.Add(2 * time.Second)
+		if h.beginUpgrade("v") != early {
+			t.Fatal("wrong admission after two seconds")
+		}
+		if !early {
+			now = deadline
+			if !h.beginUpgrade("v") {
+				t.Fatal("did not start at deadline")
+			}
 		}
 	}
 }
@@ -105,57 +113,26 @@ func TestSeedDrainUpdateTimeoutDoesNotBypassOrdinary(t *testing.T) {
 	h, _ := newUpgradeAttemptHeartbeat(t, true, rec)
 	now := time.Unix(1000, 0)
 	h.seedNow = func() time.Time { return now }
-	h.seedSleep = func(d time.Duration) { now = now.Add(d) }
-	h.seedStop = func(at time.Time) (time.Time, bool) {
-		return time.Unix(1002, 0), at.Unix() >= 1002
+	h.seedStop = func(time.Time) (time.Time, bool) { return now, false }
+	h.observeSeedOffer("0.118.0")
+	if !h.beginUpgrade("0.118.0") {
+		t.Fatal("expired seed held attempt")
 	}
+	// An ordinary run won admission during prefetch.
+	checked := false
+	h.seedStopExpired = func(time.Time) bool { checked = true; return false }
 	h.doUpgradeAttempt("0.118.0")
-	if now.Unix() != 1002 || rec.count() != 0 {
-		t.Fatalf("time %v announcements %d", now, rec.count())
-	}
-}
-
-func TestSeedStopHandoffBeforeRestart(t *testing.T) {
-	h := &Heartbeat{}
-	h.seedForwarding.Add(1)
-	if (rebootBackupGate{h}).BackupIdle() {
-		t.Fatal("restart raced admission")
-	}
-}
-
-func TestSeedDeferredUntilFailedOfferRetries(t *testing.T) {
-	h := &Heartbeat{}
-	now := time.Unix(1000, 0)
-	h.seedNow = func() time.Time { return now }
-	cmd := Command{Type: tools.CmdBackupRun, upgradeOffered: true, Payload: map[string]any{"seed": map[string]any{}}}
-	for range 2 {
-		if got := h.seedDeferral(cmd); got == nil {
-			t.Fatal("expected update deferral")
-		}
-		now = now.Add(15 * time.Minute)
-	}
-	if got := h.seedDeferral(cmd); got != nil {
-		t.Fatal("a repeated offer blocked seed forever")
+	if !checked || rec.count() != 0 {
+		t.Fatal("swap bypassed atomic veto")
 	}
 }
 
 func TestSeedDrainTimeoutPermitsSwap(t *testing.T) {
-	rec := &updateStatusRecorder{}
-	h, _ := newUpgradeAttemptHeartbeat(t, true, rec)
 	now := time.Unix(1000, 0)
-	h.seedNow = func() time.Time { return now }
-	h.seedSleep = func(d time.Duration) { now = now.Add(d) }
-	h.seedStop = func(time.Time) (time.Time, bool) {
-		return time.Unix(1002, 0), false
-	}
-	// Leave all real files untouched, even if the gate passes.
-	lease, ok := updater.TryBeginProcessMutation("test")
-	if !ok {
-		t.Fatal("mutation lease unavailable")
-	}
-	defer lease.Release()
-	h.doUpgradeAttempt("0.118.0")
-	if now.Unix() != 1002 || rec.count() != 1 {
-		t.Fatalf("time %v announcements %d", now, rec.count())
+	h := &Heartbeat{seedNow: func() time.Time { return now }, seedStop: func(time.Time) (time.Time, bool) { return now, false }, backupHelperStopIfIdle: func() bool { return false }}
+	h.seedStopExpired = func(at time.Time) bool { return at.Equal(now) }
+	h.observeSeedOffer("v")
+	if !h.beginUpgrade("v") || !h.backupReadyForSwap() {
+		t.Fatal("expired seed blocked swap")
 	}
 }

@@ -996,10 +996,11 @@ type Heartbeat struct {
 	upgradeInProgress     atomic.Bool
 	seedUpgradeExpired    atomic.Bool
 	seedDevUntil          atomic.Pointer[time.Time]
-	seedOfferUntil        atomic.Pointer[time.Time]
+	seedOffer             seedUpdateOffer
 	seedForwarding        atomic.Int32
 	seedNow               func() time.Time
-	seedSleep             func(time.Duration)
+	seedStopExpired       func(time.Time) bool
+	seedActive            func() bool
 	seedStop              func(time.Time) (time.Time, bool)
 	// flashHoldUpgradeLogged keeps a skipped upgrade to one log line per section:
 	// the server re-sends upgradeTo on every heartbeat.
@@ -6566,9 +6567,12 @@ func (h *Heartbeat) processHeartbeatResponse(response *HeartbeatResponse) {
 	// agent will not act on (unverifiable, ended, support mode) holds nothing.
 	rebindHold := h.rebindInProgress() || directiveAccepted
 	// Forget a previous offer's bounded hold when the server withdraws it.
-	if response.UpgradeTo == "" {
-		h.seedOfferUntil.Store(nil)
+	seedOffer := ""
+	if !rollbackActive && !identityRestarting && response.UpgradeTo != "" && response.UpgradeTo != h.agentVersion &&
+		mainAgentUpgradeDecision(response.UpgradeTo, h.agentVersion).Allowed && !h.manifestTrustRotationRejected.Load() && h.autoUpdate() {
+		seedOffer = response.UpgradeTo
 	}
+	h.observeSeedOffer(seedOffer)
 	// Process any commands via worker pool
 	for _, cmd := range response.Commands {
 		if !h.accepting.Load() {
@@ -6586,8 +6590,7 @@ func (h *Heartbeat) processHeartbeatResponse(response *HeartbeatResponse) {
 		// A worker can run before the upgrade branch below. Give only
 		// seed commands the admission decision from this same response.
 		if c.Type == tools.CmdBackupRun && c.Payload["seed"] != nil {
-			c.upgradeOffered = !rollbackActive && !identityRestarting && response.UpgradeTo != "" && response.UpgradeTo != h.agentVersion &&
-				mainAgentUpgradeDecision(response.UpgradeTo, h.agentVersion).Allowed && !h.manifestTrustRotationRejected.Load() && h.autoUpdate()
+			c.upgradeOffered = seedOffer != ""
 		}
 		h.dispatchPolledCommand(c)
 	}
@@ -6610,9 +6613,9 @@ func (h *Heartbeat) processHeartbeatResponse(response *HeartbeatResponse) {
 			log.Error("SECURITY: skipping auto-update — manifest trust rotation rejection unresolved",
 				"targetVersion", response.UpgradeTo)
 		} else if h.autoUpdate() {
-			if h.upgradeInProgress.CompareAndSwap(false, true) {
+			if h.beginUpgrade(response.UpgradeTo) {
 				go h.handleUpgrade(response.UpgradeTo)
-			} else {
+			} else if h.upgradeInProgress.Load() {
 				log.Debug("upgrade already in progress", "targetVersion", response.UpgradeTo)
 			}
 		} else {
@@ -9157,7 +9160,9 @@ func (h *Heartbeat) handleUpgrade(targetVersion string) {
 
 	select {
 	case <-done:
-		// Upgrade goroutine finished normally.
+		// Upgrade goroutine finished normally. A successful handoff
+		// blocks until process exit, so every return here is a retry.
+		h.finishSeedAttempt(targetVersion)
 		h.upgradeInProgress.Store(false)
 	case <-ctx.Done():
 		h.seedUpgradeExpired.Store(true)
@@ -9548,7 +9553,6 @@ func (h *Heartbeat) upgradeHeldBeforeAttempt(targetVersion string) bool {
 // only once nothing can defer it any more. Only doUpgrade calls it, after
 // upgradeHeldBeforeAttempt.
 func (h *Heartbeat) doUpgradeAttempt(targetVersion string) {
-	seedExpired := h.drainSeedsForUpdate()
 	binaryPath, err := os.Executable()
 	if err != nil {
 		log.Error("failed to get executable path", "error", err.Error())
@@ -9611,7 +9615,7 @@ func (h *Heartbeat) doUpgradeAttempt(targetVersion string) {
 	// This is a routine, expected deferral (not a failure), so it must NOT
 	// count against backupUpgradeCompanion's failure cap above — a busy
 	// backup job says nothing about whether the artifact itself is fetchable.
-	if backupPair != nil && !h.backupHelperIdle() && (!seedExpired || !h.onlyExpiredSeeds()) {
+	if backupPair != nil && !h.backupReadyForSwap() {
 		removeStagedUpgradeTemps(userHelperPair, backupPair)
 		// Was a bare Info line every heartbeat, invisible at the default warn
 		// shipping level while the attempt count climbed (#9751).

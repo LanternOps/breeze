@@ -3,6 +3,7 @@ package heartbeat
 import (
 	"encoding/json"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/remote/tools"
@@ -53,34 +54,6 @@ func (g rebootBackupGate) StopSeedRuns(now time.Time) (time.Time, bool) {
 	return h.sessionBroker.StopSeedRuns(now)
 }
 
-// drainSeedsForUpdate runs on the upgrade goroutine before staging any
-// binaries. A true result permits a swap despite a timed-out seed only.
-// New ordinary work retains the normal staged-helper veto.
-func (h *Heartbeat) drainSeedsForUpdate() bool {
-	now, sleep := h.seedTime, h.seedSleep
-	if sleep == nil {
-		sleep = time.Sleep
-	}
-	gate := rebootBackupGate{h}
-	at := now()
-	limit := at.Add(15 * time.Minute)
-	for {
-		forwarding := h.seedForwarding.Load() > 0
-		until, ordinary := gate.StopSeedRuns(at)
-		if until.IsZero() && !forwarding {
-			return false
-		}
-		if !until.IsZero() && until.Before(limit) {
-			limit = until
-		}
-		if !at.Before(limit) {
-			return !ordinary
-		}
-		sleep(min(time.Second, limit.Sub(at)))
-		at = now()
-	}
-}
-
 func (h *Heartbeat) seedTime() time.Time {
 	if h.seedNow != nil {
 		return h.seedNow()
@@ -88,28 +61,120 @@ func (h *Heartbeat) seedTime() time.Time {
 	return time.Now()
 }
 
-// Recheck after prefetch without opening another drain window.
-func (h *Heartbeat) onlyExpiredSeeds() bool {
-	now := h.seedTime()
-	until, ordinary := (rebootBackupGate{h}).StopSeedRuns(now)
-	return !ordinary && !until.IsZero() && !now.Before(until)
+// One automatic-update rule: hold seed admission while draining and attempting.
+// After a failed attempt allow seeds for 1h, doubling to 6h per version;
+// retries inside that window yield to seeds and never extend the window.
+// Changing or withdrawing the offer resets it. Forced updates are independent.
+type seedUpdateOffer struct {
+	mu      sync.Mutex
+	version string
+	retryAt time.Time
+	delay   time.Duration
+	holding bool
+	expired bool
 }
 
-// The server can keep offering a release that never gets past the
-// pre-attempt checks. Bound that offer separately from a live attempt.
+func (h *Heartbeat) observeSeedOffer(version string) {
+	s := &h.seedOffer
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.version != version {
+		s.version = version
+		s.retryAt = time.Time{}
+		s.delay = 0
+		s.holding = false
+		s.expired = false
+	}
+}
+
 func (h *Heartbeat) seedUpdatePending(offered bool) bool {
 	if h.seedUpgradeExpired.Load() {
 		return false
 	}
-	if h.upgradeInProgress.Load() {
-		return true
-	}
-	if !offered {
+	now := h.seedTime()
+	s := &h.seedOffer
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.holding || (!now.Before(s.retryAt) && (offered || h.upgradeInProgress.Load()))
+}
+
+// Poll once per offer before starting the watchdog. The broker owns the
+// fixed publication deadlines. Never hold the offer lock across a broker call.
+func (h *Heartbeat) beginUpgrade(version string) bool {
+	now := h.seedTime()
+	s := &h.seedOffer
+	s.mu.Lock()
+	if h.upgradeInProgress.Load() || s.version != version {
+		s.mu.Unlock()
 		return false
 	}
+	cooling := now.Before(s.retryAt)
+	s.holding = !cooling
+	s.mu.Unlock()
+
+	forwarding := h.seedForwarding.Load() > 0
+	var until time.Time
+	var busy bool
+	if cooling {
+		active := h.seedActive
+		if active == nil && h.sessionBroker != nil {
+			active = h.sessionBroker.HasSeedRuns
+		}
+		busy = forwarding || (active != nil && active())
+	} else {
+		stop := h.seedStop
+		if stop == nil && h.sessionBroker != nil {
+			stop = h.sessionBroker.StopSeedRunsForUpdate
+		}
+		if stop != nil {
+			until, _ = stop(now)
+		}
+		// Synchronous forwarding lasts until the terminal reply. Once recorded,
+		// its broker deadline bounds the wait too.
+		busy = now.Before(until) || (until.IsZero() && forwarding)
+	}
+	if busy {
+		h.noteUpgradeDeferredByBackup(version, now)
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.version != version || !h.upgradeInProgress.CompareAndSwap(false, true) {
+		return false
+	}
+	s.expired = !until.IsZero()
+	return true
+}
+
+func (h *Heartbeat) finishSeedAttempt(version string) {
 	now := h.seedTime()
-	limit := now.Add(30 * time.Minute)
-	h.seedOfferUntil.CompareAndSwap(nil, &limit)
-	until := h.seedOfferUntil.Load()
-	return until != nil && now.Before(*until)
+	s := &h.seedOffer
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.version == version && s.holding {
+		s.delay = min(6*time.Hour, max(time.Hour, 2*s.delay))
+		s.retryAt = now.Add(s.delay)
+		s.holding = false
+		s.expired = false
+	}
+}
+
+// Recheck after prefetch without opening another drain window.
+func (h *Heartbeat) backupReadyForSwap() bool {
+	s := &h.seedOffer
+	s.mu.Lock()
+	expired := s.expired
+	s.mu.Unlock()
+	if expired {
+		return (rebootBackupGate{h}).StopBackupHelperIfIdleOrExpiredSeeds(h.seedTime())
+	}
+	return h.backupHelperIdle()
+}
+
+func (g rebootBackupGate) StopBackupHelperIfIdleOrExpiredSeeds(cutoff time.Time) bool {
+	h := g.h
+	if h.seedStopExpired != nil {
+		return h.seedStopExpired(cutoff)
+	}
+	return h.sessionBroker != nil && h.sessionBroker.StopBackupHelperIfIdleOrExpiredSeeds(cutoff)
 }

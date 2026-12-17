@@ -129,3 +129,24 @@ func TestSeedResultEarlyStop(t *testing.T) {
 		checkSeedResult(t, got, `"seedSeriesId":null,"seedOrdinal":1,"seedBaseEpoch":0,"seedStopReason":"`+tc.reason+`"`)
 	}
 }
+
+func TestSeedResultTierFourStringBounds(t *testing.T) {
+	for _, tc := range []struct {
+		key          string
+		encodedLimit int
+	}{
+		{"seedSeriesId", 38}, {"seedStopReason", 64}, {"filesBackedUp", 20},
+	} {
+		for _, extra := range []int{0, 1} {
+			value := strings.Repeat("s", tc.encodedLimit-2+extra) // include both JSON quotes
+			body := `{"seedCoverageKind":"seed_checkpoint","` + tc.key + `":"` + value + `"}`
+			var got map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(lastResortStdout(body, limitServerResult)), &got); err != nil {
+				t.Fatal(err)
+			}
+			if raw, ok := got[tc.key]; ok != (extra == 0) || ok && string(raw) != `"`+value+`"` {
+				t.Errorf("%s with encoded length %d returned %s", tc.key, tc.encodedLimit+extra, raw)
+			}
+		}
+	}
+}
