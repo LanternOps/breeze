@@ -11,7 +11,7 @@ vi.mock('../db', () => ({
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 
 import { RELAY_TRANSPORT_DEADLINE_MS } from './agentCommandRelay';
-import { earlierFollowUps, FOLLOW_UP_TURN_MS, followUpAfterCommit } from './commandResultFollowUp';
+import { earlierFollowUps, FOLLOW_UP_TURN_MS, followUpAfterCommit, hasExpiredFollowUp, ownFollowUpTurn } from './commandResultFollowUp';
 import type { DispatchDeviceCommandResult } from './dispatchDeviceCommand';
 import { captureException } from './sentry';
 
@@ -97,6 +97,69 @@ describe('followUpAfterCommit (#14401)', () => {
     expect([later.mock.calls.length, stuck.answered.mock.calls.length]).toEqual([1, 1]);
     expect(earlierFollowUps('d')).toBeUndefined();
     stuck.end();
+    await settle();
+  });
+
+  it('a delivery that outlives its turn sees that it has expired, and is known as such until it ends', async () => {
+    let end!: () => void;
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    const seen: unknown[] = [];
+    const from = Date.now();
+    void followUpAfterCommit({
+      label: 'stuck', agentId: 'd',
+      deliver: async () => {
+        seen.push({ ...ownFollowUpTurn() });
+        await ended;
+        seen.push({ ...ownFollowUpTurn() });
+        return DELIVERED;
+      },
+    })!.run();
+    await vi.advanceTimersByTimeAsync(FOLLOW_UP_TURN_MS - 1);
+    expect(hasExpiredFollowUp('d')).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([hasExpiredFollowUp('d'), hasExpiredFollowUp('other')]).toEqual([true, false]);
+
+    // It holds nobody any more, also when a later one opens.
+    const log: string[] = [];
+    const next = push('d', log, 'next');
+    await settle();
+    expect(log).toEqual(['next begins']);
+    next.end();
+
+    end();
+    await settle();
+    expect(seen).toMatchObject([{ endsAt: from + FOLLOW_UP_TURN_MS, expired: false }, { endsAt: from + FOLLOW_UP_TURN_MS, expired: true }]);
+    expect([hasExpiredFollowUp('d'), earlierFollowUps('d'), ownFollowUpTurn()]).toEqual([false, undefined, undefined]);
+  });
+
+  it('a delivery that ends in time never expires', async () => {
+    const first = push('d', [], 'first');
+    first.end();
+    await settle();
+    await vi.advanceTimersByTimeAsync(FOLLOW_UP_TURN_MS);
+    expect(hasExpiredFollowUp('d')).toBe(false);
+  });
+
+  // The transports open a turn on the COMMIT reply, so this is the order of the replies. See the integration test for the commits.
+  it('turns keep the order in which their transactions were reported committed', async () => {
+    held.tasks = [];
+    const log: string[] = [];
+    const [a, b] = [push('d', log, 'a'), push('d', log, 'b')];
+    for (const { end } of [a, b]) end();
+    void held.tasks[1]!();
+    void held.tasks[0]!();
+    await settle();
+    expect(log).toEqual(['b begins', 'b ends', 'a begins', 'a ends']);
+  });
+
+  it('a reporter that throws leaves no turn behind and does not reach the transport', async () => {
+    vi.mocked(captureException).mockImplementationOnce(() => { throw new Error('reporter down'); });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const owed = followUpAfterCommit({ label: 'next', agentId: 'd', deliver: async () => { throw new Error('unexpected'); } })!;
+    await expect(owed.run()).resolves.toBeUndefined();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(earlierFollowUps('d')).toBeUndefined();
+    expect(hasExpiredFollowUp('d')).toBe(false);
   });
 
   it('a delivery that throws is reported, ends its turn, and does not reach the transport', async () => {

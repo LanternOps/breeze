@@ -58,11 +58,12 @@ import {
   releaseRelaySendClaim,
   relayShardOwnerKey,
   sealRelayAck,
+  type DispatchOutcome,
   sealRelayCommand,
   shutdownAgentCommandRelayQueue,
   writeRelayAck,
 } from './agentCommandRelay';
-import { earlierFollowUps, FOLLOW_UP_TURN_MS, followUpAfterCommit } from './commandResultFollowUp';
+import { earlierFollowUps, FOLLOW_UP_TURN_MS, followUpAfterCommit, hasExpiredFollowUp } from './commandResultFollowUp';
 import { isAgentConnected, writeCommandToLocalSocket } from '../routes/agentWs';
 import { probeAgentPresence, readAgentPresence } from './agentPresence';
 import { hasDbAccessContext } from '../db';
@@ -377,14 +378,16 @@ describe('dispatchCommandToAgent facade', () => {
     function openTurn() {
       let release!: () => void;
       const held = new Promise<void>((resolve) => { release = resolve; });
+      let answer: DispatchOutcome | undefined;
       const ended = followUpAfterCommit({
         label: 'follow-up', agentId: 'agent-1',
         deliver: async () => {
           await held;
-          return { ok: true, ...(await dispatchCommandToAgent('agent-1', FOLLOW_UP)) } as never;
+          answer = await dispatchCommandToAgent('agent-1', FOLLOW_UP);
+          return { ok: true, ...answer } as never;
         },
       })!.run();
-      return { release, ended };
+      return { release, ended, answer: () => answer };
     }
 
     beforeEach(() => {
@@ -436,6 +439,49 @@ describe('dispatchCommandToAgent facade', () => {
       expect(written()).toEqual(['agent-1 later']);
       turn.release();
       await settle();
+      expect(written()).toEqual(['agent-1 later']);
+    });
+
+    it('a follow-up whose turn ran out is not written: it answers expired, so its claim is released', async () => {
+      const turn = openTurn();
+      await vi.advanceTimersByTimeAsync(FOLLOW_UP_TURN_MS);
+      turn.release();
+      await settle();
+      expect(turn.answer()).toEqual({ status: 'expired' });
+      expect(dispatchDisposition(turn.answer()!)).toBe('not_delivered');
+      expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
+      expect(hasExpiredFollowUp('agent-1')).toBe(false);
+    });
+
+    it('nor is it relayed when its turn ran out on the way to the hand-off', async () => {
+      vi.mocked(isAgentConnected).mockReturnValue(false);
+      let lease!: () => void;
+      vi.mocked(readAgentPresence).mockImplementationOnce(() => new Promise((resolve) => {
+        lease = () => resolve({ instanceId: 'inst-9', connectionToken: 'tok-9' });
+      }));
+      const turn = openTurn();
+      await vi.advanceTimersByTimeAsync(1_000);
+      turn.release(); // the relay's own 7 s begin here, so the lease may still come at 7.5 s
+      await vi.advanceTimersByTimeAsync(FOLLOW_UP_TURN_MS - 500);
+      lease();
+      await settle();
+      expect(turn.answer()).toEqual({ status: 'expired' });
+      expect(fakeQueue.add).not.toHaveBeenCalled();
+    });
+
+    it('a follow-up relayed late in its turn may not be written by the owner after it', async () => {
+      vi.mocked(isAgentConnected).mockReturnValue(false);
+      vi.mocked(readAgentPresence).mockResolvedValue({ instanceId: 'inst-9', connectionToken: 'tok-9' });
+      redisMock.get.mockImplementation(sealedAckFor({ status: 'sent', via: 'relay' }));
+      const from = Date.now();
+      const turn = openTurn();
+      await vi.advanceTimersByTimeAsync(4_000);
+      turn.release();
+      await settle();
+      expect(vi.mocked(fakeQueue.add).mock.calls[0]![1]).toMatchObject({ commandId: 'follow-up', expiresAt: from + FOLLOW_UP_TURN_MS });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(turn.answer()).toEqual({ status: 'sent', via: 'relay' });
+      redisMock.get.mockReset();
     });
 
     it('the wait is not taken from the relay\'s own budget', async () => {
@@ -446,10 +492,9 @@ describe('dispatchCommandToAgent facade', () => {
       const later = dispatchCommandToAgent('agent-1', LATER);
       await vi.advanceTimersByTimeAsync(FOLLOW_UP_TURN_MS);
       await expect(later).resolves.toEqual({ status: 'sent', via: 'relay' });
-      redisMock.get.mockImplementation(sealedAckFor({ status: 'sent', via: 'relay' }));
       turn.release();
       await settle();
-      redisMock.get.mockReset();
+      expect(fakeQueue.add).toHaveBeenCalledTimes(1);
     });
 
     // Passes on main's source too: with no turn open, a send is the two calls it was there.

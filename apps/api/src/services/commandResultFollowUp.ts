@@ -12,6 +12,12 @@
  * the order matters: the agent keeps the last schedule it receives. The turn opens on the COMMIT reply; a command
  * caused by the committed result has at least its device read and its insert to do before it is sent.
  * A turn ends with the delivery, or after the relay's own transport deadline, so a stuck one holds nobody longer.
+ * Its delivery has then expired: it never writes to the agent any more, and its claim is released, so the row is
+ * `pending` for the heartbeat. A newer restart schedule is not pushed past one still owed (`dispatchDeviceCommand`):
+ * it stays `pending` behind it, and the heartbeat claims both in the order they were created.
+ * Two turns keep the order in which they were opened: that of the COMMIT replies as this process reads them. It is
+ * the order of the commits when the second was sent after the first was answered; two results recorded at the same
+ * time have no order to keep.
  * A send made inside a held DB context waits too, holding its connection: usually for the one claim and
  * socket write ahead of it, and only behind a follow-up to the same agent.
  * Not ordered: sends that do not go through `dispatchCommandToAgent` (with one API process `agentRouting` writes
@@ -31,11 +37,16 @@ import { captureException } from './sentry';
 /** `RELAY_TRANSPORT_DEADLINE_MS`, the longest a push itself takes. Pinned by the test; importing it would load the relay here. */
 export const FOLLOW_UP_TURN_MS = 7_000;
 
-/** A delivery under way: when it ends, and when the ones that began before it have ended. */
+/** A delivery under way: when its turn ends, and when the ones that began before it have ended. */
 interface Turn {
   ended: Promise<unknown>;
   earlier: Promise<unknown> | undefined;
+  /** When the turn ends at the latest (epoch ms). */
+  endsAt: number;
+  /** The turn ended before the delivery did. Later sends may be out, so the delivery must not write any more. */
+  expired: boolean;
 }
+/** Until the delivery itself has ended, also once it has expired. */
 const turnsByAgent = new Map<string, Set<Turn>>();
 const ownTurn = new AsyncLocalStorage<Turn>();
 
@@ -48,28 +59,46 @@ export function earlierFollowUps(agentId: string): Promise<unknown> | undefined 
   if (!turns) return undefined;
   const own = ownTurn.getStore();
   if (own && turns.has(own)) return own.earlier;
-  return Promise.all([...turns].map(({ ended }) => ended));
+  const open = [...turns].filter(({ expired }) => !expired);
+  return open.length > 0 ? Promise.all(open.map(({ ended }) => ended)) : undefined;
 }
 
-function takeTurn(agentId: string, push: () => Promise<unknown>): Promise<void> {
+/** The turn of the follow-up delivery this runs in. Read `expired` immediately before the write, with no await between. */
+export function ownFollowUpTurn(): Readonly<Pick<Turn, 'endsAt' | 'expired'>> | undefined {
+  return ownTurn.getStore();
+}
+
+/** Whether a follow-up to this agent has expired and not yet released its row, which is then still `sent`. */
+export function hasExpiredFollowUp(agentId: string): boolean {
+  return [...(turnsByAgent.get(agentId) ?? [])].some(({ expired }) => expired);
+}
+
+function takeTurn(agentId: string, push: () => Promise<unknown>): Promise<unknown> {
   const turns = turnsByAgent.get(agentId) ?? new Set<Turn>();
-  const turn: Turn = { ended: Promise.resolve(), earlier: earlierFollowUps(agentId) };
+  const turn: Turn = {
+    ended: Promise.resolve(), earlier: earlierFollowUps(agentId), endsAt: Date.now() + FOLLOW_UP_TURN_MS, expired: false,
+  };
   turns.add(turn);
   turnsByAgent.set(agentId, turns);
-  let timer: NodeJS.Timeout | undefined;
-  const ended = Promise.race([
-    ownTurn.run(turn, push),
-    new Promise<void>((resolve) => { timer = setTimeout(resolve, FOLLOW_UP_TURN_MS); }),
-  ])
-    // `deliver` never rejects; a throw here must still not reach the transport, whose result is recorded.
-    .catch((err: unknown) => { captureException(err instanceof Error ? err : new Error(String(err))); })
-    .then(() => {
-      clearTimeout(timer);
+  const delivery = (async () => {
+    try {
+      await ownTurn.run(turn, push);
+    } catch (err) {
+      // `deliver` never rejects; a throw here must still not reach the transport, whose result is recorded.
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    } finally {
       turns.delete(turn);
       if (turns.size === 0) turnsByAgent.delete(agentId);
-    });
-  turn.ended = ended;
-  return ended;
+    }
+  })().catch((err: unknown) => { console.error('[commandResultFollowUp] reporting a failed delivery failed', err); });
+  let timer: NodeJS.Timeout | undefined;
+  turn.ended = Promise.race([
+    delivery,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(() => { turn.expired = true; resolve(); }, FOLLOW_UP_TURN_MS);
+    }),
+  ]).finally(() => { clearTimeout(timer); });
+  return turn.ended;
 }
 
 export function followUpAfterCommit(params: {
@@ -86,7 +115,7 @@ export function followUpAfterCommit(params: {
     kind: 'afterCommit',
     label,
     run: async () => {
-      let turn: Promise<void> | undefined;
+      let turn: Promise<unknown> | undefined;
       // Starts at once: the transports run this with no context held. Inside one it would start after that
       // commits, and waiting for it here would wait for ourselves, so then nothing is waited for.
       runAfterDbContextCommit(label, () => {

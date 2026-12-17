@@ -40,6 +40,8 @@ const transport = vi.hoisted(() => ({
   peers: [] as string[],
   /** Holds a frame back on its way out. */
   hold: undefined as ((frame: { id: string; type: string }) => Promise<void> | undefined) | undefined,
+  /** Runs in a device move's own transaction, right after it has locked the device row. */
+  moveLocked: undefined as (() => Promise<void>) | undefined,
   probe: undefined as ((frame: { id: string }) => Promise<{ resultStatus?: string; followUpStatus?: string }>) | undefined,
 }));
 
@@ -56,6 +58,17 @@ vi.mock('../../services/agentCommandRelay', async (importActual) => {
     },
   };
 });
+// The move's next step after `SELECT … FROM devices … FOR UPDATE`.
+vi.mock('../../services/callerVerification/deviceMove', async (importActual) => {
+  const actual = await importActual<typeof import('../../services/callerVerification/deviceMove')>();
+  return {
+    ...actual,
+    revokeWorkstationGrantsForMove: async (...args: Parameters<typeof actual.revokeWorkstationGrantsForMove>) => {
+      await transport.moveLocked?.();
+      return actual.revokeWorkstationGrantsForMove(...args);
+    },
+  };
+});
 vi.mock('../../services/instanceRegistry', async (importActual) => ({
   ...await importActual<typeof import('../../services/instanceRegistry')>(),
   provenPeerInstances: () => transport.peers,
@@ -63,14 +76,15 @@ vi.mock('../../services/instanceRegistry', async (importActual) => ({
 
 import './setup';
 import { getTestDb } from './setup';
-import { setupTestEnvironment } from './db-utils';
-import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { createOrganization, createSite, setupTestEnvironment } from './db-utils';
+import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { createAgentWsHandlers, registerConnection } from '../../routes/agentWs';
 import { commandsRoutes } from '../../routes/agents/commands';
 import { setAgentPresence } from '../../services/agentPresence';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { executeCommand, queueCommandForExecution } from '../../services/commandQueue';
 import { commandResultHandlers } from '../../services/commandResultHandlers';
+import { moveDeviceOrgInTransaction } from '../../services/deviceOrgMove/moveDeviceOrgInTransaction';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 import { executeReboot } from '../../services/patchRebootHandler';
 import { deliverCancelCommand } from '../../services/scriptCancellation';
@@ -123,10 +137,10 @@ async function makeFixture(): Promise<Fixture> {
   };
 }
 
-async function seedSent(fx: Fixture, type: string, payload: Record<string, unknown>): Promise<string> {
+async function seedSent(fx: Fixture, type: string, payload: Record<string, unknown>, status: 'sent' | 'pending' = 'sent'): Promise<string> {
   const [row] = await getTestDb()
     .insert(deviceCommands)
-    .values({ deviceId: fx.deviceId, type, payload, status: 'sent', targetRole: 'agent', createdBy: fx.userId, executedAt: new Date() })
+    .values({ deviceId: fx.deviceId, type, payload, status, targetRole: 'agent', createdBy: fx.userId, executedAt: new Date() })
     .returning({ id: deviceCommands.id });
   return row!.id;
 }
@@ -346,6 +360,7 @@ describe('a command that follows a command result (#14401)', () => {
     transport.open = true;
     transport.written.length = 0;
     transport.hold = undefined;
+    transport.moveLocked = undefined;
     transport.probe = undefined;
   });
   afterEach(() => { vi.restoreAllMocks(); });
@@ -574,15 +589,31 @@ describe('a command that follows a command result (#14401)', () => {
   describe('limits of the order', () => {
     const patchInstall = SITES.find((site) => site.type === 'install_patches')!;
 
-    runDb('a delivery that does not end holds a later send for 7 s, then that goes out', async () => {
+    /** A restart an install owes whose push is held until `resume`. Rows are read by their `reason` or type. */
+    async function stuckRestart() {
       const fx = await makeFixture();
       const { commandId, followUp } = await patchInstall.seed(fx);
-      const send = await SELF_CLAIMING[0]!.prepare(fx);
-      let release!: () => void;
-      const held = new Promise<void>((resolve) => { release = resolve; });
-      transport.hold = (frame) => (frame.type === followUp.type ? held : undefined);
+      let resume!: () => void;
+      const held = new Promise<void>((resolve) => { resume = resolve; });
+      let stuck: string | undefined;
+      transport.hold = (frame) => {
+        if (frame.type !== followUp.type || (stuck && stuck !== frame.id)) return undefined;
+        stuck = frame.id;
+        return held;
+      };
+      const newer = () => executeReboot(fx.deviceId, 'newer', { expectedOrgId: fx.orgId, commitBeforeDelivery: true });
+      const restarts = async () => (await followUpRows(fx, commandId))
+        .filter(({ type }) => type === 'schedule_reboot')
+        .map(({ id, status }) => `${id === stuck ? 'older' : 'newer'} ${status}`).sort().reverse();
+      const heartbeat = async () => (await withDbAccessContext(orgContext(fx), () =>
+        claimPendingCommandsForDevice({ deviceId: fx.deviceId, agentId: fx.agentId, installIncarnation: 1 }, 10, 'agent')))
+        .map(({ id }) => (id === stuck ? 'older' : 'newer'));
+      return { fx, commandId, resume, answered: post(patchInstall, fx, commandId), stuckId: () => stuck!, newer, restarts, heartbeat };
+    }
 
-      const answered = post(patchInstall, fx, commandId);
+    runDb('a delivery that does not end holds a later send for 7 s, then that goes out, and the delivery is not written any more', async () => {
+      const { fx, commandId, resume, answered, stuckId } = await stuckRestart();
+      const send = await SELF_CLAIMING[0]!.prepare(fx);
       try {
         await observeRecorded(commandId);
         const from = Date.now();
@@ -591,10 +622,46 @@ describe('a command that follows a command result (#14401)', () => {
         expect(Date.now() - from).toBeGreaterThan(5_500);
         expect(Date.now() - from).toBeLessThan(12_000);
         expect(await rowStatus(later)).toBe('sent');
+        resume();
+        await vi.waitFor(async () => expect(await rowStatus(stuckId())).toBe('pending'), { timeout: 10_000 });
+        expect(transport.written).toEqual([later]);
       } finally {
-        release();
+        resume();
       }
       await answered;
+    }, 30_000);
+
+    // The agent keeps the last schedule it receives, so a newer one never goes ahead of an older one still owed.
+    runDb('a restart held past 7 s is not written late: it and the newer one behind it go out with the heartbeat, older first', async () => {
+      const { commandId, resume, answered, newer, restarts, heartbeat } = await stuckRestart();
+      try {
+        await observeRecorded(commandId);
+        expect(await newer()).toMatchObject({ success: true }); // answers once the older one's 7 s are over
+        expect(transport.written).toEqual([]);
+        expect(await restarts()).toEqual(['older sent', 'newer pending']);
+        resume();
+        await vi.waitFor(async () => expect(await restarts()).toEqual(['older pending', 'newer pending']), { timeout: 10_000 });
+      } finally {
+        resume();
+      }
+      await answered;
+      expect(transport.written).toEqual([]);
+      expect(await heartbeat()).toEqual(['older', 'newer']);
+    }, 30_000);
+
+    runDb('nor does a newer restart overtake it once it waits for the heartbeat', async () => {
+      const { resume, answered, stuckId, newer, restarts, heartbeat } = await stuckRestart();
+      try {
+        await answered; // after 7 s, the push still held
+        resume();
+        await vi.waitFor(async () => expect(await rowStatus(stuckId())).toBe('pending'), { timeout: 10_000 });
+      } finally {
+        resume();
+      }
+      expect(await newer()).toMatchObject({ success: true });
+      expect(transport.written).toEqual([]);
+      expect(await restarts()).toEqual(['older pending', 'newer pending']);
+      expect(await heartbeat()).toEqual(['older', 'newer']);
     }, 30_000);
 
     runDb('a heartbeat in the window claims the follow-up before a later command', async () => {
@@ -639,49 +706,84 @@ describe('a command that follows a command result (#14401)', () => {
       expect(claimed).toMatchObject([{ type: followUp.type, status: 'sent' }]);
     });
 
-    /** Commits the device's move to another organization, on another connection. */
-    const moveDevice = async (fx: Fixture) => {
-      const other = await setupTestEnvironment();
-      await getTestDb().update(devices).set({ orgId: other.organization.id, siteId: other.site.id }).where(eq(devices.id, fx.deviceId));
+    /** Prepares the device's move to another organization of its partner; what it returns runs the real one, on its own connection. */
+    const deviceMove = async (fx: Fixture): Promise<() => Promise<void>> => {
+      const target = await createOrganization({ partnerId: fx.partnerId });
+      const site = await createSite({ orgId: target.id });
+      return async () => {
+        await runOutsideDbContext(() => withSystemDbAccessContext(() => db.transaction((tx) => moveDeviceOrgInTransaction(tx, {
+          deviceId: fx.deviceId, sourceOrgId: fx.orgId, targetOrgId: target.id, targetSiteId: site.id,
+          targetOrgName: 'Target', deviceLinkGroupId: null, acceptCurrencyMismatch: false,
+          actor: { userId: fx.userId, allowedSiteIds: undefined }, stepUp: null, via: 'generic_move',
+        }))));
+      };
     };
 
-    // The queued row holds the device row's key lock, so the move itself waits for the commit.
-    runDb.each(['HTTP', 'WebSocket'] as const)('a device that changes organization before the result commits gets none under the new one (%s)', async (transportName) => {
+    /** Resolves once one backend of the test database waits for a lock another one holds. */
+    const waitForBlocked = () => vi.waitFor(async () => {
+      const [row] = await getTestDb().execute(sql`
+        SELECT count(*)::int AS blocked FROM pg_stat_activity
+        WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`) as unknown as Array<{ blocked: number }>;
+      expect(row!.blocked).toBe(1);
+    }, { timeout: 10_000, interval: 20 });
+
+    const movedOrg = async (fx: Fixture) =>
+      (await getTestDb().select({ orgId: devices.orgId }).from(devices).where(eq(devices.id, fx.deviceId)))[0]!.orgId !== fx.orgId;
+
+    // The move locks the device row and then the pending commands. A result that takes them the other way round
+    // deadlocks with it: the insert of the collection locks the device row too. The apply command is still
+    // `pending` when the agent's answer is faster than the claim's commit, or after a released push.
+    describe.each(['HTTP', 'WebSocket'] as const)('and a device that moves to another organization (%s)', (transportName) => {
       const site = appliedAuditBaseline(transportName);
-      const fx = await makeFixture();
-      const { commandId } = await site.seed(fx);
+      const errors = () => vi.mocked(console.error).mock.calls.map((call) => call.map(String).join(' '));
+      beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
 
-      let moved: Promise<void> | undefined;
-      await postProbed(site, fx, commandId, async () => {
-        moved = moveDevice(fx);
-        await Promise.race([moved, sleep(1_000)]);
-      });
-      await moved;
+      runDb.each(['pending', 'sent'] as const)('the result records first, the apply command %s: the move waits, and the collection carries the old organization', async (status) => {
+        const fx = await makeFixture();
+        const commandId = await seedSent(fx, site.type, { settings: {} }, status);
+        const move = await deviceMove(fx);
+        const real = commandResultHandlers[site.type]!;
+        let moved: Promise<void> | undefined;
+        vi.spyOn(commandResultHandlers, site.type).mockImplementationOnce(async (input) => {
+          moved = move(); // the result is written and not committed
+          await waitForBlocked();
+          return real(input);
+        });
 
-      await sleep(500);
-      expect((await followUpRows(fx, commandId)).map(({ submittedOrgId }) => submittedOrgId)).toEqual([fx.orgId]);
-    });
+        expect(await post(site, fx, commandId)).toEqual(accepted(site, commandId));
+        await expect(moved).resolves.toBeUndefined();
 
-    runDb.each(['HTTP', 'WebSocket'] as const)('nor one that changes organization before the collection is queued (%s)', async (transportName) => {
-      const site = appliedAuditBaseline(transportName);
-      const fx = await makeFixture();
-      const { commandId } = await site.seed(fx);
-      vi.spyOn(console, 'error').mockImplementation(() => {});
-      const real = commandResultHandlers[site.type];
-      let queued = false;
-      vi.spyOn(commandResultHandlers, site.type).mockImplementationOnce(async (input) => {
-        await moveDevice(fx);
-        queued = true;
-        return real!(input);
-      });
+        expect(errors()).toEqual([]);
+        expect(await movedOrg(fx)).toBe(true);
+        expect(await rowStatus(commandId)).toBe('completed');
+        expect((await followUpRows(fx, commandId)).map(({ type, submittedOrgId }) => ({ type, submittedOrgId })))
+          .toEqual([{ type: 'collect_audit_policy', submittedOrgId: fx.orgId }]);
+      }, 30_000);
 
-      expect(await post(site, fx, commandId)).toEqual(accepted(site, commandId));
+      runDb.each([
+        ['pending', 'cancelled'],
+        ['sent', 'sent'], // the result is not accepted any more: the agent authenticated under the old organization
+      ] as const)('the move locks first, the apply command %s: the result waits, and no collection is queued', async (status, after) => {
+        const fx = await makeFixture();
+        const commandId = await seedSent(fx, site.type, { settings: {} }, status);
+        const move = await deviceMove(fx);
+        let answered: Promise<unknown[]> | undefined;
+        transport.moveLocked = async () => {
+          // Outside the move's own context, as a request of its own is.
+          answered = runOutsideDbContext(() => post(site, fx, commandId));
+          await waitForBlocked();
+        };
 
-      await sleep(500);
-      expect(queued).toBe(true);
-      expect(sent()).toEqual([]);
-      expect(await followUpRows(fx, commandId)).toEqual([]);
-      expect(await rowStatus(commandId)).toBe('completed');
+        await expect(move()).resolves.toBeUndefined();
+        expect(await answered).toEqual(accepted(site, commandId));
+
+        expect(errors().filter((line) => /deadlock/i.test(line))).toEqual([]);
+        expect(await movedOrg(fx)).toBe(true);
+        expect(await rowStatus(commandId)).toBe(after);
+        await sleep(300);
+        expect(sent()).toEqual([]);
+        expect(await followUpRows(fx, commandId)).toEqual([]);
+      }, 30_000);
     });
   });
 

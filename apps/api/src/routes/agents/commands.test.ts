@@ -388,6 +388,15 @@ describe('agent commands routes', () => {
       handlers[type] = handler;
       try {
         selectMock.mockReturnValueOnce(chainMock([{ id: commandId, deviceId: 'device-1', type, status: 'sent', payload: {} }]));
+        // An applied baseline locks the device row before it writes the command row (auditApplyResultLock.ts).
+        const locked: Array<[string, boolean]> = [];
+        const lock = async (strength: string) => {
+          locked.push([strength, updateMock.mock.calls.length > 0]);
+          return [];
+        };
+        if (type === 'apply_audit_policy_baseline') {
+          selectMock.mockReturnValueOnce({ from: () => ({ where: () => ({ for: lock }) }) } as never);
+        }
         updateMock.mockReturnValue(chainMock([{ id: commandId }]));
         const res = await app.request(`/agents/${agentId}/commands/${commandId}/result`, {
           method: 'POST',
@@ -395,6 +404,7 @@ describe('agent commands routes', () => {
           body: JSON.stringify({ commandId, status: 'completed', exitCode: 0, stdout: '{"settings":{}}' }),
         });
         expect(res.status).toBe(200);
+        expect(locked).toEqual(type === 'apply_audit_policy_baseline' ? [['key share', false]] : []);
       } finally {
         delete handlers[type];
       }

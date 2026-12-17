@@ -34,6 +34,7 @@ import {
   lockDeviceForUninstallResult,
   redeliverFailedDeviceRemoveUninstall,
 } from '../../services/deviceUninstallDrain';
+import { lockDeviceForAuditApplyResult } from '../../services/auditApplyResultLock';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { prepareClaimedCommandsForDelivery } from '../../services/commandDelivery';
 import { redactResultAgainstCommandSecrets } from '../../services/commandSecretRedaction';
@@ -569,6 +570,7 @@ commandsRoutes.post(
         if (command.type === CommandTypes.SELF_UNINSTALL && normalizedData.status !== 'completed') {
           await lockDeviceForUninstallResult(db, command.deviceId);
         }
+        await lockDeviceForAuditApplyResult(command, normalizedData.status);
         let updated: unknown;
         const updatedRows = await dbWriteExpectingRows(
           'device_commands.rest_result_terminal_cas',
