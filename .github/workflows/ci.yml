@@ -2971,6 +2971,25 @@ jobs:
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           if ($passes -lt 40) { throw "expected at least 40 passing restore tests, got $passes - the -run filter no longer selects them" }
 
+      # Progressive seeding (#13547) starts only on Windows helpers, and no other
+      # job runs its tests there. Both packages also hold tests that were never
+      # run on Windows, so this step selects the seed tests. The count guards
+      # against a rename that would leave the filter matching nothing.
+      - name: Run Windows backup seeding tests
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          foreach ($t in @(@('./internal/backup', 60), @('./cmd/breeze-backup', 10))) {
+            $out = go test $t[0] -run 'Seed' -timeout 20m -v 2>&1
+            $exit = $LASTEXITCODE
+            $out | ForEach-Object { Write-Host $_ }
+            if ($exit -ne 0) { throw "go test $($t[0]) failed (exit $exit)" }
+            $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+            if ($passes -lt $t[1]) { throw "only $passes seeding tests passed in $($t[0]), expected at least $($t[1])" }
+          }
+
       # The local backup store resolves every key through one root handle and
       # requires a private root. Its Windows behaviour (protected DACLs on the
       # root and on directories it creates, refusal of junctions inside the
