@@ -44,7 +44,7 @@ export type BootLockResult<T> =
   | { ran: false; reason: 'held' | 'unavailable' };
 
 export interface BootLockOptions {
-  logger?: Pick<Console, 'log' | 'warn'>;
+  logger?: Pick<Console, 'log' | 'warn' | 'error'>;
   /** Seconds to wait for the side connection. Default 10. */
   connectTimeoutSeconds?: number;
   /** Test seam: open the side connection. Production uses the request URL. */
@@ -112,7 +112,7 @@ export async function withBootAdvisoryLock<T>(
   }
 
   if (lastError !== undefined) {
-    logger.warn(
+    logger.error(
       `[startup] Boot lock "${name}" could not be asked for (${lastError instanceof Error ? lastError.message : String(lastError)}); skipping, the next boot repairs it`,
     );
     return { ran: false, reason: 'unavailable' };

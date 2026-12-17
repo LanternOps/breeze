@@ -181,16 +181,16 @@ describe('boot seeds with two concurrent boots', () => {
     }, 60_000);
   });
 
-  it('a retirement sweep that lost the first pass runs on its retry once the holder is done', async () => {
+  it('a retirement sweep that finds the lock held stops: the holder owns the retries and the count', async () => {
     let release!: () => void;
     const held = new Promise<void>((r) => { release = r; });
     let started!: () => void;
     const running = new Promise<void>((r) => { started = r; });
     const holder = withBootAdvisoryLock('legacy-alerting-retirement', async () => { started(); await held; });
     await running;
-    const loser = runLegacyAlertingRetirementAtBoot({ retryDelaysMs: [200] });
-    setTimeout(release, 50);
+    const outcome = await runLegacyAlertingRetirementAtBoot({ retryDelaysMs: [10, 10] });
+    expect(outcome).toEqual({ ran: false, reason: 'held' });
+    release();
     await holder;
-    expect(await loser).toMatchObject({ ran: true, value: { failed: 0, attempts: 1 } });
   }, 60_000);
 });

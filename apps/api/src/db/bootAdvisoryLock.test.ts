@@ -24,7 +24,7 @@ function fakeSide(answers: Array<Row[] | Error>) {
   return { side, queries };
 }
 
-const logger = () => ({ log: vi.fn(), warn: vi.fn() });
+const logger = () => ({ log: vi.fn(), warn: vi.fn(), error: vi.fn() });
 
 describe('withBootAdvisoryLock', () => {
   afterEach(() => vi.clearAllMocks());
@@ -59,7 +59,7 @@ describe('withBootAdvisoryLock', () => {
     const out = await withBootAdvisoryLock('seed', work, { openClient: () => side as never, logger: log });
     expect(out).toEqual({ ran: false, reason: 'unavailable' });
     expect(work).not.toHaveBeenCalled();
-    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.error).toHaveBeenCalledTimes(1);
     expect(side.end).toHaveBeenCalledTimes(2);
   });
 

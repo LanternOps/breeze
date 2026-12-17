@@ -2410,7 +2410,7 @@ async function bootstrap(): Promise<void> {
     // spuriously on the first boot after upgrade. Never refuses boot.
     void runLegacyAlertingRetirementAtBoot({ retryDelaysMs: LEGACY_ALERTING_RETRY_DELAYS_MS })
       .then((outcome) => {
-        // Another process holds the sweep (#13656 W4f); it logs the result.
+        // Another process holds the sweep (#13656 W4f); it retries and logs the result.
         if (!outcome.ran) return;
         const r = outcome.value;
         console.log(

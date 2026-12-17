@@ -277,10 +277,11 @@ export async function runLegacyAlertingRetirement(
  * the losers' conversions can end `preview_stale` or `conversion_contended`
  * and are then reported as failed and retried. Each pass (sweep plus count)
  * runs on one process at a time. The lock is NOT held across the retry delays:
- * every process follows the same delay schedule, so a holder that dies between
- * passes leaves the next pass to a process that is still running. A process
- * that never got a pass returns `ran: false`; one that got at least one
- * returns the totals of its passes. With one process this is the loop in
+ * the holder owns the retries. A process that finds it held stops and returns
+ * `ran: false` (it does not count either: the holder is mid-sweep, and a count
+ * now could alarm for work still in progress; the next boot counts again). A
+ * process that could not ask for the lock retries on the delay schedule. One
+ * that got at least one pass returns the totals of its passes. With one process this is the loop in
  * {@link runLegacyAlertingRetirement}: same passes, same delays, same log lines.
  */
 export async function runLegacyAlertingRetirementAtBoot(
@@ -304,6 +305,8 @@ export async function runLegacyAlertingRetirementAtBoot(
         }
       } else {
         lastReason = pass.reason;
+        // Held: the process that holds it owns the retries and the count.
+        if (pass.reason === 'held') break;
       }
       if (i >= delays.length) break;
       await new Promise((resolve) => setTimeout(resolve, delays[i]));
