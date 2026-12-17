@@ -1,5 +1,5 @@
 {
-  "comment": "Shared by the Rust tests (src-tauri/src/known_servers.rs) and the TypeScript tests (src/lib/protocol.test.ts) so both sides read an api= value the same way. origin null means the value is refused.",
+  "comment": "Shared by the Rust tests (src-tauri/src/known_servers.rs) and the TypeScript tests (src/lib/deepLink.test.ts) so both sides read an api= value the same way. origin null means the value is refused.",
   "cases": [
     {
       "api": "https://breeze.example.com",
