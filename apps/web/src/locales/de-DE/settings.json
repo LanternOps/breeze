@@ -5094,7 +5094,9 @@
         "query_backups": {
           "list_configs": "Backup-Konfigurationen auflisten",
           "list_jobs": "Backup-Jobs auflisten",
-          "list_policies": "Backup-Richtlinien auflisten"
+          "list_policies": "Backup-Richtlinien auflisten",
+          "list_seed_outstanding": "In einem Erst-Backup ausgelassene Dateien auflisten",
+          "list_seed_series": "Laufende Erst-Backups auflisten"
         },
         "query_custom_fields": {
           "get_device_values": "Werte benutzerdefinierter Felder eines Geräts",

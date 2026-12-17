@@ -5094,7 +5094,9 @@
         "query_backups": {
           "list_configs": "List backup configurations",
           "list_jobs": "List backup jobs",
-          "list_policies": "List backup policies"
+          "list_policies": "List backup policies",
+          "list_seed_outstanding": "List files left out of a first backup",
+          "list_seed_series": "List first backups in progress"
         },
         "query_custom_fields": {
           "get_device_values": "Custom field values for a device",

@@ -379,12 +379,15 @@ func runSeedScaleChild(t *testing.T, count, base int, timeout time.Duration) see
 	}
 	if os.Getenv("BREEZE_BACKUP_ACCEPTANCE_PASS") == "seed" {
 		r := seedScaleResult{Files: count, BaseFiles: base, Pass: "seed"}
-		for ordinal := 1; ordinal <= 3; ordinal++ {
-			child := invokeScaleChild(t, dir, count, timeout/3, ordinal)
+		var baseEntries int64
+		for ordinal := 1; ordinal <= closingSlice; ordinal++ {
+			child := invokeScaleChild(t, dir, count, timeout/closingSlice, ordinal)
 			if len(child.Slices) != 1 || child.Slices[0].Ordinal != ordinal {
 				t.Fatal("missing slice measurement")
 			}
 			s := child.Slices[0]
+			s.checkEntries(t, baseEntries)
+			baseEntries = s.Entries
 			r.Slices = append(r.Slices, s)
 			r.PeakHeapBytes = max(r.PeakHeapBytes, s.PeakHeapBytes)
 			r.PeakRSSBytes = max(r.PeakRSSBytes, s.PeakRSSBytes)
