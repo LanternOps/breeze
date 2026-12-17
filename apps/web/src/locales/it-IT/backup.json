@@ -18,11 +18,12 @@
     "seeding_disabled": "Il backup iniziale in più fasi è disattivato."
   },
   "seedRestore": {
+    "completeRequired": "Per il ripristino bare metal o di una macchina virtuale è necessario un backup completo.",
     "partial": "Backup incompleto",
     "selective": "Puoi ripristinare solo i file elencati. Seleziona i file che ti servono. Per il ripristino bare metal o di una macchina virtuale è necessario un backup completo.",
     "folders": "Cartelle non ancora incluse nel backup",
     "loading": "Caricamento delle cartelle…",
-    "error": "Impossibile caricare le cartelle. Chiudi e riapri l’elenco per riprovare.",
+    "error": "Impossibile caricare le cartelle.",
     "empty": "Nessuna cartella in elenco.",
     "notReady": "Questo punto di controllo non è ancora pronto per il ripristino. Breeze deve prima confermarlo e completare l’elenco dei file."
   },
@@ -690,6 +691,9 @@
     "scopeRequired": "Scegli almeno un dispositivo o un gruppo di dispositivi."
   },
   "sLADashboard": {
+    "rpoBreach": "Violazione RPO",
+    "rtoBreach": "Violazione RTO",
+    "missedBackup": "Backup mancato",
     "seeding": "Backup iniziale (obiettivo del punto di ripristino non raggiunto)",
     "held": "Notifica in sospeso",
     "loadingSlaData": "Caricamento dati SLA...",

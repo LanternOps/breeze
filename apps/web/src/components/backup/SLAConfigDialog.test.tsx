@@ -102,6 +102,8 @@ describe('SLAConfigDialog API contract', () => {
     expect(screen.getByTestId('sla-seed-grace-error')).toHaveAttribute('role', 'alert');
     expect(create).toBeDisabled();
     fireEvent.click(create);
+    // Submitting the form directly bypasses the disabled button and native validation.
+    fireEvent.submit(screen.getByTestId('sla-config-form'));
     expect(lastWrite()).toBeUndefined();
     fireEvent.change(grace, { target: { value: '30' } });
     expect(create).toBeEnabled();

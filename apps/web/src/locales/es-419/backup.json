@@ -18,11 +18,12 @@
     "seeding_disabled": "La copia inicial por etapas está desactivada."
   },
   "seedRestore": {
+    "completeRequired": "Para restaurar en bare metal o restaurar una máquina virtual, se requiere una copia de seguridad completa.",
     "partial": "Copia de seguridad incompleta",
     "selective": "Solo se pueden restaurar los archivos de la lista. Seleccione los que necesite. Para restaurar en bare metal o restaurar una máquina virtual, se requiere una copia de seguridad completa.",
     "folders": "Carpetas aún sin respaldo",
     "loading": "Cargando carpetas…",
-    "error": "No se pudieron cargar las carpetas. Cierra y vuelve a abrir la lista para reintentarlo.",
+    "error": "No se pudieron cargar las carpetas.",
     "empty": "No hay carpetas en la lista.",
     "notReady": "Este punto de control aún no está listo para la restauración. Primero, Breeze debe confirmarlo y terminar de generar la lista de archivos."
   },
@@ -690,6 +691,9 @@
     "scopeRequired": "Elija al menos un dispositivo o grupo de dispositivos."
   },
   "sLADashboard": {
+    "rpoBreach": "Incumplimiento del RPO",
+    "rtoBreach": "Incumplimiento del RTO",
+    "missedBackup": "Copia de seguridad omitida",
     "seeding": "Copia de seguridad inicial (objetivo de punto de recuperación no cumplido)",
     "held": "Notificación en espera",
     "loadingSlaData": "Cargando datos de SLA...",

@@ -582,7 +582,7 @@ export default function SnapshotBrowser() {
 
   const breadcrumbs = selectedFolder.split('/').filter(Boolean);
 
-  if (loading) {
+  if (loading && snapshots.length === 0) {
     return (
       <div className="flex items-center justify-center py-16">
         <div className="text-center">
@@ -646,6 +646,7 @@ export default function SnapshotBrowser() {
               ))}
             </select>
             <button
+              disabled={loading}
               onClick={fetchSnapshots}
               className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent"
             >
@@ -654,7 +655,7 @@ export default function SnapshotBrowser() {
           </div>
         </div>
 
-        {partial && <SeedRestoreNotice key={selectedSnapshot.id} snapshot={selectedSnapshot} />}
+        {partial && <SeedRestoreNotice refreshing={loading} snapshot={selectedSnapshot} />}
         {selectedSnapshot && (
           <div className="grid gap-4 rounded-lg border bg-muted/15 p-4 lg:grid-cols-[1.1fr_0.9fr]">
             <div className="space-y-3">

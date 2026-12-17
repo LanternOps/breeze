@@ -305,11 +305,13 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
 
   useEffect(() => {
     if (!snapshotId) return;
+    // Keep selective scope after leaving a partial backup until Full is explicitly chosen.
+    if (partial) setRestoreType('selective');
     if (lastSnapshotId.current && lastSnapshotId.current !== snapshotId) {
       setSelectedFiles(new Set());
     }
     lastSnapshotId.current = snapshotId;
-  }, [snapshotId]);
+  }, [partial, snapshotId]);
 
   const loadDir = useCallback(async (dir: string, cursor?: string | null) => {
     if (!snapshotId) return;
@@ -652,7 +654,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
             />
           )}
 
-          {partial && <SeedRestoreNotice key={selectedSnapshot.id} snapshot={selectedSnapshot} />}
+          {partial && <SeedRestoreNotice snapshot={selectedSnapshot} />}
           {step === 1 && (
             <div className="space-y-4">
               <div>

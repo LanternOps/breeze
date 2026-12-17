@@ -334,7 +334,14 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
         </div>
 
         {/* Footer */}
-        <div className="mt-6 flex items-center justify-end gap-2 border-t pt-4">
+        <form
+          data-testid="sla-config-form"
+          className="mt-6 flex items-center justify-end gap-2 border-t pt-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!saving) void handleSave();
+          }}
+        >
           <button
             type="button"
             onClick={() => onClose()}
@@ -342,15 +349,14 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
           >
             {t('sLAConfigDialog.cancel')} </button>
           <button
-            type="button"
-            onClick={handleSave}
+            type="submit"
             disabled={saving || !graceValid || (scopeMode === 'devices' && !deviceOptions.canSubmit)}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
             {isEdit ? 'Update' : 'Create'}
           </button>
-        </div>
+        </form>
       </div>
     </div>
   );

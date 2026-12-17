@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -31,6 +32,88 @@ describe('RestoreWizard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authState.user = { mfaEnabled: true };
+  });
+
+  describe('partial restore', () => {
+    const complete = { id: 'full', deviceId: 'a', label: 'Complete copy' };
+    const partial = { id: 'part', deviceId: 'a', label: 'Earlier', coverageKind: 'seed_checkpoint' };
+    const other = { id: 'other', deviceId: 'b', label: 'Other device' };
+    const click = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+    const posts = () => fetchMock.mock.calls
+      .filter(([url, init]) => url === '/backup/restore' && init?.method === 'POST')
+      .map(([, init]) => JSON.parse(String(init?.body)));
+
+    beforeEach(() => {
+      fetchMock.mockImplementation(async input => {
+        if (input === '/backup/snapshots') return makeJsonResponse({ data: [complete, partial, other] });
+        if (String(input).endsWith('/browse')) {
+          return makeJsonResponse({ data: [{ name: 'report.txt', path: '/report.txt', type: 'file' }] });
+        }
+        if (input === '/backup/restore') return makeJsonResponse({ id: 'job', status: 'pending' });
+        return makeJsonResponse({ data: [] });
+      });
+    });
+
+    async function pickFile() {
+      click(/Select files/i);
+      fireEvent.click(await screen.findByRole('checkbox', { name: /report.txt/ }));
+    }
+
+    it.each(['snapshot', 'device', 'submit'])('keeps the scope after a manual pick or deep link (%s)', async action => {
+      render(<RestoreWizard initialSnapshotId={action === 'device' ? 'part' : undefined} />);
+      const select = await screen.findByTestId('restore-device-select');
+      if (action !== 'device') {
+        fireEvent.change(select, { target: { value: 'a' } });
+        click(/Earlier/);
+      }
+      await pickFile();
+      if (action !== 'submit') {
+        click(/Select snapshot/i);
+        if (action === 'device') {
+          fireEvent.change(screen.getByTestId('restore-device-select'), { target: { value: 'b' } });
+        } else {
+          click(/Complete copy/);
+        }
+        click(/Review/i);
+        expect(screen.getByRole('button', { name: /Start restore/i })).toBeDisabled();
+        expect(posts()).toEqual([]);
+        if (action === 'device') {
+          await pickFile();
+        } else {
+          click(/Restore type/i);
+          fireEvent.click(screen.getByTestId('restore-type-full'));
+        }
+      }
+      click(/Review/i);
+      click(/Start restore/i);
+      await screen.findByTestId('restore-success-banner');
+      expect(posts()).toEqual([expect.objectContaining({
+        snapshotId: action === 'submit' ? 'part' : action === 'device' ? 'other' : 'full',
+        restoreType: action === 'snapshot' ? 'full' : 'selective',
+        selectedPaths: action === 'snapshot' ? [] : ['/report.txt'],
+      })]);
+    });
+
+    it('blocks Start when a second list response replaces the partial selection', async () => {
+      let resolveList!: (response: Response) => void;
+      const reload = new Promise<Response>(resolve => { resolveList = resolve; });
+      fetchMock.mockImplementation(async input => {
+        if (input === '/backup/snapshots') return reload;
+        if (String(input).endsWith('/browse')) {
+          return makeJsonResponse({ data: [{ name: 'report.txt', path: '/report.txt', type: 'file' }] });
+        }
+        return makeJsonResponse({ data: [] });
+      }).mockResolvedValueOnce(makeJsonResponse({ data: [partial, complete] }));
+      // StrictMode runs the mount effect twice, giving us two real list reads.
+      render(<StrictMode><RestoreWizard /></StrictMode>);
+      await screen.findByTestId('seed-restore-notice');
+      await pickFile();
+      click(/Review/i);
+      expect(screen.getByRole('button', { name: /Start restore/i })).toBeEnabled();
+      await act(async () => resolveList(makeJsonResponse({ data: [complete] })));
+      expect(screen.getByTestId('restore-review-snapshot')).toHaveTextContent('Complete copy');
+      expect(screen.getByRole('button', { name: /Start restore/i })).toBeDisabled();
+    });
   });
 
   it('keeps an older incomplete backup marked without a matching series', async () => {

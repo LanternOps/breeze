@@ -39,7 +39,7 @@ type SLAEvent = {
   id: string;
   deviceId: string;
   deviceName?: string | null;
-  eventType: 'rpo' | 'rpo_breach' | 'rto' | 'missed';
+  eventType: 'rpo' | 'rpo_breach' | 'rto' | 'rto_breach' | 'missed' | 'missed_backup';
   notificationHeld?: boolean;
   detectedAt: string;
   resolvedAt?: string | null;
@@ -60,16 +60,24 @@ type SLADashboardData = {
   avgRtoMinutes?: number | null;
 };
 
-const eventTypeBadge: Record<string, { label: string; className: string }> = {
-  rpo: { label: 'RPO Breach', className: 'bg-destructive/10 text-destructive' },
-  rto: { label: 'RTO Breach', className: 'bg-warning/10 text-warning' },
-  missed: { label: 'Missed Backup', className: 'bg-muted text-muted-foreground' },
-};
+const eventTypes = {
+  rpo_breach: 'rpo',
+  rto_breach: 'rto',
+  missed_backup: 'missed',
+  rpo: 'rpo',
+  rto: 'rto',
+  missed: 'missed',
+} as const;
 
 // ── Component ─────────────────────────────────────────────────────
 
 export default function SLADashboard() {
   const { t } = useTranslation('backup');
+  const eventTypeBadge = {
+    rpo: { label: t('sLADashboard.rpoBreach'), className: 'bg-destructive/10 text-destructive' },
+    rto: { label: t('sLADashboard.rtoBreach'), className: 'bg-warning/10 text-warning' },
+    missed: { label: t('sLADashboard.missedBackup'), className: 'bg-muted text-muted-foreground' },
+  };
   const [dashboard, setDashboard] = useState<SLADashboardData>({});
   const [configs, setConfigs] = useState<SLAConfig[]>([]);
   const [events, setEvents] = useState<SLAEvent[]>([]);
@@ -341,7 +349,7 @@ export default function SLADashboard() {
               <tbody>
                 {events.map((evt) => {
                   // Only an RPO breach during the first backup can have its notification held.
-                  const type = evt.eventType === 'rpo_breach' ? 'rpo' : evt.eventType;
+                  const type = eventTypes[evt.eventType];
                   const seeding = type === 'rpo' && evt.notificationHeld && !evt.resolvedAt;
                   const badge = eventTypeBadge[type] ?? eventTypeBadge.missed;
                   return (
@@ -353,7 +361,7 @@ export default function SLADashboard() {
                       </td>
                       <td className="py-2.5 pr-4">
                         <span
-                          data-testid={seeding ? 'sla-seeding' : undefined}
+                          data-testid={seeding ? 'sla-seeding' : `sla-event-${evt.eventType}`}
                           className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium', badge.className)}
                         >
                           {seeding ? t('sLADashboard.seeding') : badge.label}

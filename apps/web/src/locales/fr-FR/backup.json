@@ -18,11 +18,12 @@
     "seeding_disabled": "La sauvegarde initiale par étapes est désactivée."
   },
   "seedRestore": {
+    "completeRequired": "Une restauration sur matériel nu ou sur une machine virtuelle nécessite une sauvegarde complète.",
     "partial": "Sauvegarde incomplète",
     "selective": "Seuls les fichiers de la liste peuvent être restaurés. Sélectionnez les fichiers dont vous avez besoin. Une restauration sur matériel nu ou sur une machine virtuelle nécessite une sauvegarde complète.",
     "folders": "Dossiers pas encore sauvegardés",
     "loading": "Chargement des dossiers…",
-    "error": "Impossible de charger les dossiers. Fermez puis rouvrez la liste pour réessayer.",
+    "error": "Impossible de charger les dossiers.",
     "empty": "Aucun dossier répertorié.",
     "notReady": "Ce point de contrôle ne peut pas encore servir à une restauration. Breeze doit d’abord le confirmer et terminer la liste des fichiers."
   },
@@ -690,6 +691,9 @@
     "scopeRequired": "Choisissez au moins un appareil ou un groupe d'appareils."
   },
   "sLADashboard": {
+    "rpoBreach": "Dépassement du RPO",
+    "rtoBreach": "Dépassement du RTO",
+    "missedBackup": "Sauvegarde manquée",
     "seeding": "Sauvegarde initiale (objectif de point de récupération non atteint)",
     "held": "Notification en attente",
     "loadingSlaData": "Chargement des données SLA...",

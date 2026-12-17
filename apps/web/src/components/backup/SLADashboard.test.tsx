@@ -184,6 +184,16 @@ describe('SLADashboard breach event device cell', () => {
     expect(await screen.findByRole('link', { name: text })).toHaveAttribute('href', '/devices/abcdef1234567890');
   });
 
+  it.each([
+    ['rpo_breach', 'RPO Breach'],
+    ['rto_breach', 'RTO Breach'],
+    ['missed_backup', 'Missed Backup'],
+  ])('labels a worker %s event', async (eventType, label) => {
+    serve({ eventType });
+    render(<SLADashboard />);
+    expect(await screen.findByText(label)).toHaveAttribute('data-testid', `sla-event-${eventType}`);
+  });
+
   it('keeps a held RPO breach active while seeding', async () => {
     serve({ eventType: 'rpo_breach', notificationHeld: true });
     render(<SLADashboard />);

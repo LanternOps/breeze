@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatNumber } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
@@ -27,19 +27,23 @@ type FolderResult = { pendingRoots: string[]; pendingRootsTruncated: boolean };
 
 function PendingFolders({ snapshot, seriesId }: { snapshot: SnapshotRef; seriesId: string }) {
   const { t } = useTranslation('backup');
+  const panel = useId();
+  const { id, deviceId } = snapshot;
   const [open, setOpen] = useState(false);
-  const [result, setResult] = useState<FolderResult | 'error' | 'limited'>();
+  const [result, setResult] = useState<FolderResult | 'error' | 'limited' | 'conflict' | 'segmented'>();
   useEffect(() => {
-    if (!open) return;
+    if (!open || result) return;
     const controller = new AbortController();
     const { signal } = controller;
     async function load() {
       const response = await fetchWithAuth(`/backup/seed-series/${seriesId}/outstanding`, { signal });
+      if (response.status === 409) return 'conflict' as const;
+      if (response.status === 422) return 'segmented' as const;
       if (response.status === 429) return 'limited' as const;
       if (!response.ok) throw new Error('Folders unavailable');
       const body: FolderResult = await response.json();
       // The series may have advanced since selection. Never show another snapshot's folders.
-      if (!Array.isArray(body.pendingRoots) || (await currentPoint(snapshot, signal))?.id !== seriesId) {
+      if (!Array.isArray(body.pendingRoots) || (await currentPoint({ id, deviceId }, signal))?.id !== seriesId) {
         throw new Error('Folders unavailable');
       }
       return body;
@@ -50,10 +54,13 @@ function PendingFolders({ snapshot, seriesId }: { snapshot: SnapshotRef; seriesI
       if (!signal.aborted) setResult('error');
     });
     return () => controller.abort();
-  }, [open, seriesId, snapshot]);
+  }, [open, result, seriesId, id, deviceId]);
 
   function status() {
     if (!result) return <p data-testid="seed-folders-loading">{t('seedRestore.loading')}</p>;
+    if (result === 'conflict' || result === 'segmented') {
+      return <p data-testid="seed-folders-refused">{result === 'conflict' ? t('seedSeries.conflict') : t('seedSeries.segmented')}</p>;
+    }
     if (result === 'limited') return <p data-testid="seed-folders-limited">{t('seedSeries.limited')}</p>;
     if (result === 'error') return <p data-testid="seed-folders-error">{t('seedRestore.error')}</p>;
     if (result.pendingRootsTruncated) return <p data-testid="seed-folders-truncated">{t('seedSeries.incomplete')}</p>;
@@ -64,38 +71,53 @@ function PendingFolders({ snapshot, seriesId }: { snapshot: SnapshotRef; seriesI
   const folders = typeof result === 'object' ? result.pendingRoots : [];
   return (
     <div className="mt-2 min-w-0">
-      <button type="button" data-testid="seed-folders-toggle" aria-expanded={open}
+      <button type="button" data-testid="seed-folders-toggle" aria-expanded={open} aria-controls={panel}
         className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-accent"
-        onClick={() => { setResult(undefined); setOpen(!open); }}>
+        onClick={() => {
+          if (result === 'limited' || result === 'error') setResult(undefined);
+          setOpen(!open);
+        }}>
         {t('seedRestore.folders')}
       </button>
-      <div role="status">{open && status()}</div>
-      {open && folders.length > 0 && (
-        <ul data-testid="seed-folders-list" aria-label={t('seedRestore.folders')} tabIndex={0}
-          className="max-h-48 overflow-auto">
-          {folders.map((path, index) => (
-            <li key={index} data-testid="seed-folder" className="break-all whitespace-pre-wrap">{path}</li>
-          ))}
-        </ul>
-      )}
+      <div id={panel} hidden={!open}>
+        <div role="status">{open && status()}</div>
+        {(result === 'limited' || result === 'error') && (
+          <button type="button" data-testid="seed-folders-retry"
+            className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-accent"
+            onClick={() => setResult(undefined)}>
+            {t('snapshotBrowser.tryAgain')}
+          </button>
+        )}
+        {open && folders.length > 0 && (
+          <ul data-testid="seed-folders-list" aria-label={t('seedRestore.folders')} tabIndex={0}
+            className="max-h-48 overflow-auto">
+            {folders.map((path, index) => (
+              <li key={index} data-testid="seed-folder" className="break-all whitespace-pre-wrap">{path}</li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }
 
-export function SeedRestoreNotice({ snapshot }: { snapshot: SnapshotRef }) {
+export function SeedRestoreNotice({ snapshot, refreshing = false }: { snapshot: SnapshotRef; refreshing?: boolean }) {
+  const { id, deviceId } = snapshot;
   const { t } = useTranslation('backup');
-  const [point, setPoint] = useState<SeriesPoint>();
+  const [current, setPoint] = useState<SeriesPoint>();
+  const point = current?.baseSnapshotDbId === id ? current : undefined;
   useEffect(() => {
+    if (refreshing) return;
     const controller = new AbortController();
     const { signal } = controller;
-    setPoint(undefined);
-    void currentPoint(snapshot, signal).then(value => {
+    void currentPoint({ id, deviceId }, signal).then(value => {
       if (!signal.aborted) setPoint(value);
     }).catch(() => {
       // Optional details never determine whether a backup is complete.
+      if (!signal.aborted) setPoint(undefined);
     });
     return () => controller.abort();
-  }, [snapshot]);
+  }, [id, deviceId, refreshing]);
 
   return (
     <div data-testid="seed-restore-notice" className="rounded-md border border-warning/30 bg-warning/15 p-3 text-sm text-warning-ink">

@@ -18,11 +18,12 @@
     "seeding_disabled": "Aşamalı ilk yedekleme devre dışı."
   },
   "seedRestore": {
+    "completeRequired": "Çıplak donanıma geri yükleme veya sanal makineyi geri yükleme için tam yedekleme gerekir.",
     "partial": "Eksik yedekleme",
     "selective": "Yalnızca listelenen dosyalar geri yüklenebilir. İhtiyacınız olan dosyaları seçin. Çıplak donanıma geri yükleme veya sanal makineyi geri yükleme için tam yedekleme gerekir.",
     "folders": "Henüz yedeklenmemiş klasörler",
     "loading": "Klasörler yükleniyor…",
-    "error": "Klasörler yüklenemedi. Yeniden denemek için listeyi kapatıp tekrar açın.",
+    "error": "Klasörler yüklenemedi.",
     "empty": "Listede klasör yok.",
     "notReady": "Bu denetim noktası henüz geri yüklemeye hazır değil. Breeze önce denetim noktasını doğrulamalı ve dosyaları listelemeyi tamamlamalıdır."
   },
@@ -690,6 +691,9 @@
     "scopeRequired": "En az bir cihaz veya cihaz grubu seçin."
   },
   "sLADashboard": {
+    "rpoBreach": "RPO ihlali",
+    "rtoBreach": "RTO ihlali",
+    "missedBackup": "Kaçırılan yedekleme",
     "seeding": "İlk yedekleme (kurtarma noktası hedefine ulaşılamadı)",
     "held": "Bildirim beklemede",
     "loadingSlaData": "SLA verileri yükleniyor...",

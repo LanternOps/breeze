@@ -18,11 +18,12 @@
     "seeding_disabled": "Seeding is turned off."
   },
   "seedRestore": {
+    "completeRequired": "Bare-metal and virtual machine restores require a complete backup.",
     "partial": "Incomplete backup",
     "selective": "Only listed files can be restored. Select the files you need. Bare-metal and virtual machine restores require a complete backup.",
     "folders": "Folders not yet backed up",
     "loading": "Loading folders…",
-    "error": "Could not load folders. Close and reopen the list to try again.",
+    "error": "Could not load folders.",
     "empty": "No folders listed.",
     "notReady": "This checkpoint is not ready to restore. Breeze must confirm it and finish listing the files first."
   },
@@ -690,6 +691,9 @@
     "scopeRequired": "Choose at least one device or device group."
   },
   "sLADashboard": {
+    "rpoBreach": "RPO Breach",
+    "rtoBreach": "RTO Breach",
+    "missedBackup": "Missed Backup",
     "seeding": "Seeding (recovery point target not met)",
     "held": "Notification on hold",
     "loadingSlaData": "Loading SLA data...",

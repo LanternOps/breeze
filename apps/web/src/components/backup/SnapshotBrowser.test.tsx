@@ -154,6 +154,12 @@ describe('SnapshotBrowser', () => {
     fireEvent.click(screen.getByTestId('seed-folders-toggle'));
     expect(await screen.findByText('/Photos')).toBeTruthy();
     expect(screen.getByTestId('snapshot-browser-restore-link').getAttribute('href')).toContain('part');
+    const seriesReads = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('seed-series?')).length;
+    const before = seriesReads();
+    fireEvent.click(screen.getByRole('button', { name: /Refresh/i }));
+    await waitFor(() => expect(seriesReads()).toBeGreaterThan(before));
+    expect(screen.getByTestId('seed-folder')).toHaveTextContent('/Photos');
+    expect(attempts).toBe(2);
     refreshed = true;
     fireEvent.click(screen.getByRole('button', { name: /Refresh/i }));
     await waitFor(() => expect(screen.queryByTestId('seed-folders-toggle')).toBeNull());

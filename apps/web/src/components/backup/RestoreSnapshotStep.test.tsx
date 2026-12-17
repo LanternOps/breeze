@@ -1,0 +1,68 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fetchWithAuth } from '../../stores/auth';
+import { SeedRestoreNotice } from './RestoreSnapshotStep';
+
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+
+const snapshot = { id: 'part', deviceId: 'dev' };
+const point = { id: 'series', baseSnapshotDbId: snapshot.id, outstandingFiles: 2 };
+const series = () => Response.json({ data: [point] });
+const folders = () => Response.json({ pendingRoots: ['/Photos'], pendingRootsTruncated: false });
+
+describe('SeedRestoreNotice', () => {
+  it('keeps folders open and connected to the toggle for an equivalent snapshot', async () => {
+    const fetch = vi.mocked(fetchWithAuth).mockReset();
+    fetch.mockResolvedValueOnce(series()).mockResolvedValueOnce(folders())
+      .mockResolvedValueOnce(series()).mockResolvedValue(Response.json({ data: [] }));
+    const { rerender } = render(<SeedRestoreNotice snapshot={snapshot} />);
+    const toggle = await screen.findByTestId('seed-folders-toggle');
+    fireEvent.click(toggle);
+    // The rate-limited request must also survive refresh while still in flight.
+    rerender(<SeedRestoreNotice snapshot={{ ...snapshot }} />);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const folder = await screen.findByTestId('seed-folder');
+    rerender(<SeedRestoreNotice snapshot={{ ...snapshot }} />);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(folder).toBeVisible();
+    expect(document.getElementById(toggle.getAttribute('aria-controls')!)).toContainElement(folder);
+  });
+
+  it('hides the previous folders and counts immediately on a different selection', async () => {
+    vi.mocked(fetchWithAuth).mockReset().mockResolvedValueOnce(series()).mockResolvedValueOnce(folders())
+      .mockResolvedValueOnce(series()).mockResolvedValue(Response.json({ data: [] }));
+    const { rerender } = render(<SeedRestoreNotice snapshot={snapshot} />);
+    fireEvent.click(await screen.findByTestId('seed-folders-toggle'));
+    expect(await screen.findByTestId('seed-folder')).toBeVisible();
+    rerender(<SeedRestoreNotice snapshot={{ ...snapshot, id: 'other' }} />);
+    expect(screen.queryByTestId('seed-folder')).toBeNull();
+    expect(screen.queryByTestId('seed-restore-outstanding')).toBeNull();
+  });
+
+  it.each([409, 422])('keeps a %s refusal visible without retrying on reopen', async status => {
+    const fetch = vi.mocked(fetchWithAuth).mockReset();
+    fetch.mockResolvedValueOnce(series()).mockResolvedValue(new Response(null, { status }));
+    render(<SeedRestoreNotice snapshot={snapshot} />);
+    const toggle = await screen.findByTestId('seed-folders-toggle');
+    fireEvent.click(toggle);
+    expect(await screen.findByTestId('seed-folders-refused')).toHaveTextContent(
+      status === 409 ? /Seeding status changed/ : /multiple parts/
+    );
+    expect(screen.queryByTestId('seed-folders-retry')).toBeNull();
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['429', 'network'])('offers a working retry after %s', async failure => {
+    const fetch = vi.mocked(fetchWithAuth).mockReset().mockResolvedValueOnce(series());
+    if (failure === 'network') fetch.mockRejectedValueOnce(new TypeError());
+    else fetch.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    fetch.mockResolvedValueOnce(folders()).mockResolvedValueOnce(series());
+    render(<SeedRestoreNotice snapshot={snapshot} />);
+    fireEvent.click(await screen.findByTestId('seed-folders-toggle'));
+    fireEvent.click(await screen.findByTestId('seed-folders-retry'));
+    expect(await screen.findByTestId('seed-folder')).toHaveTextContent('/Photos');
+    expect(screen.queryByTestId('seed-folders-retry')).toBeNull();
+  });
+});
