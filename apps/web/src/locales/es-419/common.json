@@ -519,7 +519,9 @@
       "savedGroupNotSelected": "\"{{name}}\" se guardó como grupo de dispositivos, pero no se seleccionó: el destino sigue siendo este filtro.",
       "unavailableGroup": "No disponible como destino aquí (grupo {{id}}). Desmárquelo para quitarlo.",
       "savedGroupNotPartnerWide": "Aquí solo los grupos de dispositivos de todo el socio pueden ser destinos.",
-      "conditionRequired": "Agrega al menos una condición de filtro o elige otro destino."
+      "conditionRequired": "Agrega al menos una condición de filtro o elige otro destino.",
+      "conditionIncompleteNext": "Completa o quita la condición «{{field}}» antes de continuar.",
+      "conditionGroupEmptyNext": "Agrega una condición al grupo de condiciones vacío o quita el grupo antes de continuar."
     },
     "preview": {
       "title": "Dispositivos coincidentes",

@@ -6,7 +6,13 @@
  * gives it the field list the target picker's builder shows and words the
  * answer.
  */
-import { structurallyEqual, type DeploymentTargetConfig, type FilterFieldDefinition } from '@breeze/shared';
+import {
+  structurallyEqual,
+  templateLeafKinds,
+  type DeploymentTargetConfig,
+  type FilterCondition,
+  type FilterFieldDefinition,
+} from '@breeze/shared';
 import { firstIncompleteRuleEntry } from '@/lib/filterConditionCompleteness';
 import { i18n } from '@/lib/i18n';
 import { FILTER_FIELDS } from './filterFields';
@@ -17,6 +23,22 @@ export const TARGET_FILTER_FIELDS: FilterFieldDefinition[] = FILTER_FIELDS;
 /** Whatever order its keys come in: a stored row's jsonb keys are not in the order the form builds them. */
 export const sameTargetFilter = (a: DeploymentTargetConfig | null | undefined, b: DeploymentTargetConfig): boolean =>
   a?.type === 'filter' && structurallyEqual(a.filter ?? null, b.filter ?? null);
+
+/**
+ * Whether the condition's whole value is one flow template (`{{inputs.cores}}`):
+ * the run renders it to the referenced value with its type kept, and the
+ * server's save-time validation masks type issues under it, so it is not
+ * blank. A template with text around it renders to text and is read as text.
+ */
+const isWholeValueTemplate = (c: FilterCondition): boolean =>
+  typeof c.value === 'string' && templateLeafKinds(c.value).get('') === 'exact';
+
+export interface TargetFilterOptions {
+  /** A flow document: a value that is one flow template counts as complete. Nothing renders it elsewhere. */
+  templateValues?: boolean;
+  /** The button the message answers: Save (default) or Next. */
+  action?: 'save' | 'next';
+}
 
 /**
  * Why the target cannot be saved or taken to the next step, or null when it
@@ -32,13 +54,22 @@ export const sameTargetFilter = (a: DeploymentTargetConfig | null | undefined, b
 export function targetFilterError(
   target: DeploymentTargetConfig,
   opened?: DeploymentTargetConfig | null,
+  options: TargetFilterOptions = {},
 ): string | null {
   if (target.type !== 'filter') return null;
   if (sameTargetFilter(opened, target)) return null;
   const filter = target.filter;
   if (!filter || filter.conditions.length === 0) return i18n.t('common:filters.targets.conditionRequired');
-  const entry = firstIncompleteRuleEntry(filter, TARGET_FILTER_FIELDS);
+  const entry = firstIncompleteRuleEntry(filter, TARGET_FILTER_FIELDS, {
+    countsAsComplete: options.templateValues ? isWholeValueTemplate : undefined,
+  });
   if (!entry) return null;
-  if (entry.kind === 'emptyGroup') return i18n.t('devices:deviceGroupForm.conditionGroupEmpty');
-  return i18n.t('devices:deviceGroupForm.conditionIncomplete', { field: entry.field?.label || entry.condition.field });
+  const next = options.action === 'next';
+  if (entry.kind === 'emptyGroup') {
+    return next ? i18n.t('common:filters.targets.conditionGroupEmptyNext') : i18n.t('devices:deviceGroupForm.conditionGroupEmpty');
+  }
+  const field = entry.field?.label || entry.condition.field;
+  return next
+    ? i18n.t('common:filters.targets.conditionIncompleteNext', { field })
+    : i18n.t('devices:deviceGroupForm.conditionIncomplete', { field });
 }

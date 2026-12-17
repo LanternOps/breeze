@@ -252,6 +252,16 @@ export default function AutomationForm({
   const [openedTargetConfig] = useState(defaultValues?.targetConfig ?? null);
   // Why Save refused the advanced target's filter; cleared once the target changes.
   const [targetFilterMessage, setTargetFilterMessage] = useState<string | null>(null);
+  // Save sits several sections below the target: each refusal brings the
+  // message into view and moves focus to it, as the form does for a field it refuses.
+  const targetFilterMessageRef = useRef<HTMLDivElement>(null);
+  const [targetFilterRefusals, setTargetFilterRefusals] = useState(0);
+  useEffect(() => {
+    if (targetFilterRefusals === 0) return;
+    const el = targetFilterMessageRef.current;
+    el?.scrollIntoView?.({ block: 'center' });
+    el?.focus();
+  }, [targetFilterRefusals]);
   const changeAutomationTargetConfig = (next: DeploymentTargetConfig) => {
     setAutomationTargetConfig(next);
     setTargetFilterMessage(null);
@@ -353,7 +363,10 @@ export default function AutomationForm({
         if (conditionMode === 'advanced') {
           const message = targetFilterError(automationTargetConfig, openedTargetConfig);
           setTargetFilterMessage(message);
-          if (message) return;
+          if (message) {
+            setTargetFilterRefusals((n) => n + 1);
+            return;
+          }
         }
         await onSubmit?.({
           ...values,
@@ -760,6 +773,8 @@ export default function AutomationForm({
                   <div
                     role="alert"
                     data-testid="automation-target-filter-incomplete"
+                    ref={targetFilterMessageRef}
+                    tabIndex={-1}
                     className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
                   >
                     {targetFilterMessage}

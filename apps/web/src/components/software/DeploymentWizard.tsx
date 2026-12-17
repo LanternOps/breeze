@@ -603,11 +603,11 @@ export default function DeploymentWizard({
     versionMode,
   ]);
   /** The advanced target's filter problem, or null; only read on the advanced targets path. */
-  const advancedTargetFilterError = () =>
-    targetMode === "advanced" ? targetFilterError(targetConfig) : null;
+  const advancedTargetFilterError = (action: "next" | "save") =>
+    targetMode === "advanced" ? targetFilterError(targetConfig, null, { action }) : null;
   const handleNext = () => {
     if (activeStep === "targets") {
-      const message = advancedTargetFilterError();
+      const message = advancedTargetFilterError("next");
       setTargetFilterMessage(message);
       if (message) return;
     }
@@ -615,7 +615,7 @@ export default function DeploymentWizard({
   };
   const handleDeploy = async () => {
     // Never send an incomplete filter, whichever way the review step was reached.
-    const targetMessage = advancedTargetFilterError();
+    const targetMessage = advancedTargetFilterError("save");
     if (targetMessage) {
       setError(targetMessage);
       return;
@@ -1086,7 +1086,10 @@ export default function DeploymentWizard({
           <div className="flex rounded-md border">
             <button
               type="button"
-              onClick={() => setTargetMode("tree")}
+              onClick={() => {
+                setTargetMode("tree");
+                setTargetFilterMessage(null);
+              }}
               className={cn(
                 "rounded-l-md px-3 py-1.5 text-xs font-medium transition",
                 targetMode === "tree"
@@ -1098,7 +1101,10 @@ export default function DeploymentWizard({
             </button>
             <button
               type="button"
-              onClick={() => setTargetMode("advanced")}
+              onClick={() => {
+                setTargetMode("advanced");
+                setTargetFilterMessage(null);
+              }}
               className={cn(
                 "rounded-r-md px-3 py-1.5 text-xs font-medium transition",
                 targetMode === "advanced"

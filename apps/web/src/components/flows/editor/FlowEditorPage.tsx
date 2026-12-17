@@ -23,7 +23,7 @@ import { useOrgStore } from '../../../stores/orgStore';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { showToast } from '../../shared/Toast';
 import { createFlowDraft, disableFlow, getFlow, isDraftInlineFailure, updateFlowDraft, type EnableFlowResult } from '../api';
-import { sameTargetFilter, targetFilterError } from '../../filters/targetFilterCompleteness';
+import { targetFilterError } from '../../filters/targetFilterCompleteness';
 import { FlowEnableDialog } from '../FlowEnableDialog';
 import { FlowIssuesPanel } from '../FlowIssuesPanel';
 import { FlowStepList } from '../FlowStepList';
@@ -52,30 +52,35 @@ const isGroupShape = (g: unknown): boolean =>
   && g.conditions.every((c) => isRecord(c) && (!('conditions' in c) || isGroupShape(c)));
 
 /**
- * The filter targets a document's steps run on: TargetSection's target, as
- * compiled into each step, or one typed on the Document tab.
+ * The filter targets a document's steps run on, by step id: TargetSection's
+ * target, as compiled into each step, or one typed on the Document tab.
  */
-function documentFilterTargets(doc: unknown): DeploymentTargetConfig[] {
+function documentFilterTargets(doc: unknown): Array<{ stepId: unknown; target: DeploymentTargetConfig }> {
   const steps = isRecord(doc) ? doc.steps : undefined;
   if (!Array.isArray(steps)) return [];
-  const targets: DeploymentTargetConfig[] = [];
+  const targets: Array<{ stepId: unknown; target: DeploymentTargetConfig }> = [];
   for (const step of steps) {
-    const target = isRecord(step) && isRecord(step.input) ? step.input.target : undefined;
+    if (!isRecord(step)) continue;
+    const target = isRecord(step.input) ? step.input.target : undefined;
     if (!isRecord(target) || target.type !== 'filter') continue;
-    if (target.filter === undefined || isGroupShape(target.filter)) targets.push(target as unknown as DeploymentTargetConfig);
+    if (target.filter === undefined || isGroupShape(target.filter)) {
+      targets.push({ stepId: step.id, target: target as unknown as DeploymentTargetConfig });
+    }
   }
   return targets;
 }
 
 /**
  * Why the document's filter target cannot be saved (#14360), or null. A
- * filter left exactly as the stored flow had it saves as it is.
+ * filter left exactly as the stored flow had it on the same step (by id)
+ * saves as it is; copied or moved to another step, it is read afresh. A value
+ * that is one flow template counts as complete: the run renders it.
  */
 function documentTargetFilterError(doc: unknown, baseline: unknown): string | null {
   const opened = documentFilterTargets(baseline);
-  for (const target of documentFilterTargets(doc)) {
-    const same = opened.find((o) => sameTargetFilter(o, target)) ?? null;
-    const message = targetFilterError(target, same);
+  for (const { stepId, target } of documentFilterTargets(doc)) {
+    const sameStep = opened.find((o) => o.stepId === stepId)?.target ?? null;
+    const message = targetFilterError(target, sameStep, { templateValues: true });
     if (message) return message;
   }
   return null;
@@ -183,6 +188,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
         setLoadedState({ flow, baseline: flow.definition, version: flow.definitionVersion, validation });
         setEditor(next);
         setSaveError(null);
+        setTargetFilterMessage(null);
         setStatus('ready');
         if (next.formValues === null) openTab('document');
       })
