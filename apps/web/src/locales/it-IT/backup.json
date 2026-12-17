@@ -1,6 +1,6 @@
 {
   "seedJobs": {
-    "checkpointed": "Punto di controllo salvato",
+    "checkpointed": "Punto di controllo caricato",
     "uploading": "Caricamento in corso",
     "seed_snapshot_dropped": "Il punto di controllo è stato scartato.",
     "seed_not_due": "Non è ancora il momento di continuare il primo backup.",
@@ -11,7 +11,11 @@
     "base_unavailable": "Il backup precedente non è disponibile.",
     "seed_empty_slice": "Nessun progresso durante questa esecuzione.",
     "deferred_for_update": "Il backup iniziale è stato rinviato per un aggiornamento.",
-    "deferred_for_reboot": "Il backup iniziale è stato rinviato per un riavvio."
+    "deferred_for_reboot": "Il backup iniziale è stato rinviato per un riavvio.",
+    "otherStarted": "Gli altri backup sono iniziati.",
+    "seed_checkpoint_mismatch": "Il punto di controllo caricato non corrisponde a questo backup.",
+    "seed_epoch_conflict": "Lo stato di avanzamento del backup iniziale è cambiato prima della conferma del punto di controllo.",
+    "seeding_disabled": "Il backup iniziale in più fasi è disattivato."
   },
   "seedSeries": {
     "title": "Backup iniziale",
@@ -39,16 +43,18 @@
     "mfa": "Accedi di nuovo con l’autenticazione a due fattori per modificare il backup iniziale.",
     "failed": "Impossibile modificare il backup iniziale.",
     "conflict": "Lo stato del backup iniziale è cambiato. Aggiorna la pagina e riprova.",
-    "outstanding": "File in sospeso",
-    "loading": "Caricamento dei file in sospeso…",
-    "empty": "Nessun file in sospeso.",
-    "error": "Impossibile caricare i file in sospeso.",
+    "outstanding": "File non inclusi nel backup",
+    "loading": "Caricamento dell’elenco dei file non inclusi nel backup…",
+    "empty": "Nessun file è stato escluso dal backup.",
+    "error": "Impossibile caricare l’elenco dei file non inclusi nel backup.",
     "limited": "Troppe richieste. Riprova tra qualche minuto.",
-    "segmented": "Non è ancora possibile mostrare i file in sospeso se l’elenco è suddiviso in più parti.",
-    "truncated": "Sono visualizzati i primi 100 file.",
+    "segmented": "Non è ancora possibile visualizzare l’elenco dei file perché è suddiviso in più parti.",
+    "truncated": "Sono visualizzati i primi 100 file non inclusi nel backup.",
     "too_large_for_session": "Troppo grande per una sola sessione",
     "unreadable": "Impossibile leggere il file",
-    "set_aside_after_crashes": "Saltato dopo più arresti anomali"
+    "set_aside_after_crashes": "Saltato dopo più arresti anomali",
+    "incomplete": "Questo elenco potrebbe essere incompleto.",
+    "loaded": "Elenco dei file caricato."
   },
   "backupDashboard": {
     "loading": "Caricamento...",

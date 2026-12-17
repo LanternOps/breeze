@@ -33,7 +33,7 @@ type Props = {
   series: SeedSeries;
   timezone?: string | null;
   canExecute: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 };
 
 const buttonClass = 'rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-60';
@@ -50,9 +50,12 @@ function OutstandingFiles({ series }: Pick<Props, 'series'>) {
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<FileListResult | 'error' | 'segmented' | 'limited' | null>(null);
 
+  const none = series.outstandingFiles === 0;
+  const files = !none && result && typeof result === 'object' ? result.data : [];
+
   // Opening this list reads a rate-limited manifest. Never repeat it on a status poll.
   useEffect(() => {
-    if (!open) return;
+    if (!open || none) return;
     const controller = new AbortController();
     const { signal } = controller;
     async function load() {
@@ -72,7 +75,20 @@ function OutstandingFiles({ series }: Pick<Props, 'series'>) {
     }
     void load();
     return () => controller.abort();
-  }, [open, series.id]);
+  }, [open, none, series.id]);
+
+  function status() {
+    if (none) return <p data-testid="seed-empty">{t('seedSeries.empty')}</p>;
+    if (!result) return <p data-testid="seed-loading">{t('seedSeries.loading')}</p>;
+    if (typeof result === 'string') {
+      return <p data-testid={`seed-${result}`} className="text-warning-ink">{t(/* i18n-dynamic */ `seedSeries.${result}`)}</p>;
+    }
+    if (result.truncated) {
+      return <p data-testid="seed-truncated">{files.length === 100 ? t('seedSeries.truncated') : t('seedSeries.incomplete')}</p>;
+    }
+    if (!files.length) return <p data-testid="seed-empty">{t('seedSeries.empty')}</p>;
+    return <p data-testid="seed-loaded" className="sr-only">{t('seedSeries.loaded')}</p>;
+  }
 
   return (
     <div>
@@ -80,21 +96,18 @@ function OutstandingFiles({ series }: Pick<Props, 'series'>) {
         aria-controls={panel} aria-expanded={open} onClick={() => { setResult(null); setOpen(!open); }}>
         {t('seedSeries.outstanding')}{series.outstandingFiles != null && ` (${formatNumber(series.outstandingFiles)})`}
       </button>
-      <div id={panel} hidden={!open} aria-live="polite" className="mt-2 space-y-1">
-        {open && (!result ? <p data-testid="seed-loading">{t('seedSeries.loading')}</p>
-          : typeof result === 'string' ? <p data-testid={`seed-${result}`} className="text-warning-ink">{t(/* i18n-dynamic */ `seedSeries.${result}`)}</p>
-          : <>
-            {result.truncated && <p data-testid="seed-truncated">{t('seedSeries.truncated')}</p>}
-            {!result.data.length && <p data-testid="seed-empty">{t('seedSeries.empty')}</p>}
-            <ul data-testid="seed-file-list" className="divide-y">
-              {result.data.map(({ path, reason }, index) => (
-                <li key={index} data-testid="seed-file" className="flex flex-wrap justify-between gap-2 py-1">
-                  <bdi className="break-all">{path}</bdi>
-                  <span className="text-muted-foreground">{t(/* i18n-dynamic */ `seedSeries.${reason}`)}</span>
-                </li>
-              ))}
-            </ul>
-          </>)}
+      <div id={panel} hidden={!open} className="mt-2 space-y-1">
+        <div aria-live="polite">{open && status()}</div>
+        {open && files.length > 0 && (
+          <ul data-testid="seed-file-list" className="divide-y">
+            {files.map(({ path, reason }, index) => (
+              <li key={index} data-testid="seed-file" className="flex flex-wrap justify-between gap-2 py-1">
+                <bdi className="break-all">{path}</bdi>
+                <span className="text-muted-foreground">{t(/* i18n-dynamic */ `seedSeries.${reason}`)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );
@@ -138,7 +151,7 @@ export function SeedSeriesRow({ series, timezone, canExecute, onRefresh }: Props
       });
       if (result?.warning) showToast({ type: 'warning', message: t('seedSeries.warning') });
       else showToast({ type: 'success', message: resume ? t('seedSeries.resumed') : t('seedSeries.paused') });
-      onRefresh();
+      await onRefresh();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('seedSeries.failed') });
@@ -150,8 +163,11 @@ export function SeedSeriesRow({ series, timezone, canExecute, onRefresh }: Props
   return (
     <section data-testid="seed-series" className="space-y-2 rounded-lg border bg-card p-4 text-sm shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-medium">{t('seedSeries.title')} · <span data-testid="seed-phase">{t(/* i18n-dynamic */ `seedSeries.${series.phase}`)}</span></h3>
-        {canExecute && (
+        <h3 className="font-medium">
+          {t('seedSeries.title')} · <span data-testid="seed-mode">{t(/* i18n-dynamic */ `deviceBackupTab.activeJobs.mode.${series.backupMode ?? 'file'}`)}</span>
+          {' · '}<span data-testid="seed-phase">{t(/* i18n-dynamic */ `seedSeries.${series.phase}`)}</span>
+        </h3>
+        {canExecute && holdReason !== 'seeding_disabled' && (
           <button type="button" data-testid={`seed-${action}`} className={buttonClass}
             disabled={busy} aria-busy={busy} onClick={changeHold}>{t(/* i18n-dynamic */ `seedSeries.${action}`)}</button>
         )}
@@ -168,7 +184,7 @@ export function SeedSeriesRow({ series, timezone, canExecute, onRefresh }: Props
         </span>
         <span data-testid="seed-files">{t('seedSeries.files', { files })}</span>
         {lastAdvanceAt && <span data-testid="seed-last">{t('seedSeries.last', { time: time(lastAdvanceAt) })}</span>}
-        {nextEligibleAt && <span data-testid="seed-next">{t('seedSeries.next', { time: time(nextEligibleAt) })}</span>}
+        {nextEligibleAt && Date.parse(nextEligibleAt) > Date.now() && <span data-testid="seed-next">{t('seedSeries.next', { time: time(nextEligibleAt) })}</span>}
       </div>
       {!!series.liveRoots && <p data-testid="seed-live" className="text-warning-ink">{t('seedSeries.live')}</p>}
       {series.restartedFromBytes != null && <p data-testid="seed-restarted">{t('seedSeries.restarted', { size: formatBytes(series.restartedFromBytes) })}</p>}

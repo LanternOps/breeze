@@ -1,6 +1,6 @@
 {
   "seedJobs": {
-    "checkpointed": "Prüfpunkt gespeichert",
+    "checkpointed": "Prüfpunkt hochgeladen",
     "uploading": "Hochladen",
     "seed_snapshot_dropped": "Der Prüfpunkt wurde verworfen.",
     "seed_not_due": "Die erste Sicherung kann noch nicht fortgesetzt werden.",
@@ -11,7 +11,11 @@
     "base_unavailable": "Die vorherige Sicherung ist nicht verfügbar.",
     "seed_empty_slice": "Bei diesem Durchlauf gab es keinen Fortschritt.",
     "deferred_for_update": "Die Erstsicherung wurde für ein Update verschoben.",
-    "deferred_for_reboot": "Die Erstsicherung wurde für einen Neustart verschoben."
+    "deferred_for_reboot": "Die Erstsicherung wurde für einen Neustart verschoben.",
+    "otherStarted": "Die anderen Sicherungen wurden gestartet.",
+    "seed_checkpoint_mismatch": "Der hochgeladene Prüfpunkt passt nicht zu dieser Sicherung.",
+    "seed_epoch_conflict": "Der Fortschritt der Erstsicherung hat sich geändert, bevor der Prüfpunkt bestätigt werden konnte.",
+    "seeding_disabled": "Die schrittweise Erstsicherung ist deaktiviert."
   },
   "seedSeries": {
     "title": "Erstsicherung",
@@ -39,16 +43,18 @@
     "mfa": "Melden Sie sich mit Zwei-Faktor-Authentifizierung erneut an, um die Erstsicherung zu ändern.",
     "failed": "Die Erstsicherung konnte nicht geändert werden.",
     "conflict": "Der Status der Erstsicherung hat sich geändert. Aktualisieren Sie die Ansicht und versuchen Sie es erneut.",
-    "outstanding": "Ausstehende Dateien",
-    "loading": "Ausstehende Dateien werden geladen…",
-    "empty": "Keine ausstehenden Dateien.",
-    "error": "Ausstehende Dateien konnten nicht geladen werden.",
+    "outstanding": "Nicht gesicherte Dateien",
+    "loading": "Liste der nicht gesicherten Dateien wird geladen…",
+    "empty": "Bei der Sicherung wurden keine Dateien ausgelassen.",
+    "error": "Die Liste der nicht gesicherten Dateien konnte nicht geladen werden.",
     "limited": "Zu viele Anfragen. Versuchen Sie es in einigen Minuten erneut.",
-    "segmented": "Bei mehrteiligen Dateilisten können ausstehende Dateien noch nicht angezeigt werden.",
-    "truncated": "Die ersten 100 Dateien werden angezeigt.",
+    "segmented": "Mehrteilige Dateilisten können noch nicht angezeigt werden.",
+    "truncated": "Die ersten 100 nicht gesicherten Dateien werden angezeigt.",
     "too_large_for_session": "Zu groß für einen Sicherungslauf",
     "unreadable": "Nicht lesbar",
-    "set_aside_after_crashes": "Nach wiederholten Abstürzen übersprungen"
+    "set_aside_after_crashes": "Nach wiederholten Abstürzen übersprungen",
+    "incomplete": "Diese Liste ist möglicherweise unvollständig.",
+    "loaded": "Dateiliste geladen."
   },
   "backupDashboard": {
     "loading": "Laden...",

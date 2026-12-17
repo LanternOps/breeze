@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
+import { useOnWindowReturn } from '@/hooks/useOnWindowReturn';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
@@ -148,6 +149,7 @@ type BackupStatus = {
 
 // While a backup is in flight the tab re-fetches so its progress stays live.
 const ACTIVE_POLL_MS = 5000;
+const IDLE_SERIES_POLL_MS = 60_000;
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
 const jobStatusConfig: Record<BackupJobStatus, { icon: typeof CheckCircle2; className: string; label: string }> = {
@@ -352,7 +354,8 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
         // backup, so show its own words.
         const conflict = (await response.json().catch(() => ({}))) as { error?: unknown; code?: string; jobIds?: string[] };
         if (conflict.code === 'seed_not_due') {
-          setActionInfo(t('seedJobs.seed_not_due'));
+          const message = t('seedJobs.seed_not_due');
+          setActionInfo(conflict.jobIds?.length ? `${message} ${t('seedJobs.otherStarted')}` : message);
           if (conflict.jobIds?.length) await handleRefresh();
           return;
         }
@@ -382,21 +385,26 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
 
   const activeJobs = status?.activeJobs ?? [];
   const hasActiveJobs = activeJobs.length > 0;
-  const shouldPoll = hasActiveJobs || series.length > 0;
-  useEffect(() => {
-    if (!shouldPoll) return;
+  const idleSeries = !hasActiveJobs && series.length > 0;
+  const pollInFlight = useRef(false);
+  const poll = useCallback(() => {
     // Skip a tick while the previous poll is unanswered, so a slow API cannot
     // stack requests.
-    let inFlight = false;
-    const timer = setInterval(() => {
-      if (inFlight) return;
-      inFlight = true;
-      void fetchData().finally(() => {
-        inFlight = false;
-      });
-    }, ACTIVE_POLL_MS);
+    if (pollInFlight.current || (idleSeries && document.visibilityState === 'hidden')) return;
+    pollInFlight.current = true;
+    void fetchData().finally(() => { pollInFlight.current = false; });
+  }, [fetchData, idleSeries]);
+
+  useOnWindowReturn(() => {
+    if (idleSeries) poll();
+  });
+
+  useEffect(() => {
+    if (!hasActiveJobs && !idleSeries) return;
+    // Refresh status too so a new job switches the tab back to fast polling.
+    const timer = setInterval(poll, hasActiveJobs ? ACTIVE_POLL_MS : IDLE_SERIES_POLL_MS);
     return () => clearInterval(timer);
-  }, [shouldPoll, fetchData]);
+  }, [hasActiveJobs, idleSeries, poll]);
 
   // Same cancel route and runAction handling as BackupJobList.handleCancel.
   const [stoppingId, setStoppingId] = useState<string | null>(null);
@@ -739,7 +747,6 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
       ))}
 
       <DeviceBackupActiveJobs
-        seedModes={series.map(row => row.backupMode)}
         jobs={activeJobs}
         onStop={(jobId) => void handleStopJob(jobId)}
         stoppingId={stoppingId}

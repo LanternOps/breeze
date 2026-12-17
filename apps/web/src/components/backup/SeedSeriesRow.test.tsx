@@ -20,7 +20,7 @@ beforeEach(() => vi.resetAllMocks());
 
 describe('checkpoint coverage', () => {
   it('shows promoted coverage, checkpoint times and notices', () => {
-    render(row({ lastAdvanceAt: '2026-01-02T12:00:00Z', nextEligibleAt: '2026-01-03T12:00:00Z',
+    render(row({ lastAdvanceAt: '2026-01-02T12:00:00Z', nextEligibleAt: '2099-01-03T12:00:00Z',
       liveRoots: 1, restartedFromBytes: 4096 }));
     expect(screen.getByText(/50% of 2.00 KB backed up/)).toBeVisible();
     expect(screen.getByText('Files covered: 12 / 24')).toBeVisible();
@@ -28,6 +28,16 @@ describe('checkpoint coverage', () => {
     expect(screen.getByTestId('seed-next')).toHaveTextContent(/Jan 3/);
     expect(screen.getByTestId('seed-live')).toHaveTextContent(/read live/);
     expect(screen.getByTestId('seed-restarted')).toHaveTextContent(/4.00 KB/);
+  });
+  it('rounds 99.9% down and hides past eligibility', () => {
+    render(row({ bytesCovered: 999, bytesInventoried: 1000, nextEligibleAt: '2020-01-03T12:00:00Z' }));
+    expect(screen.getByTestId('seed-coverage')).toHaveTextContent('99%');
+    expect(screen.queryByTestId('seed-next')).toBeNull();
+  });
+  it('names each backup mode, including the implicit file mode', () => {
+    render(<>{row()}{row({ id: 's2', backupMode: 'system_image' })}</>);
+    expect(screen.getByRole('heading', { name: /File backup/ })).toBeVisible();
+    expect(screen.getByRole('heading', { name: /System image backup/ })).toBeVisible();
   });
   it('omits unknown totals and absent notices', () => {
     const view = render(row({ inventoryComplete: false, phase: 'inventorying' }));
@@ -59,11 +69,40 @@ describe('outstanding files', () => {
     expect(screen.getByText(/Could not read/)).toBeVisible();
     expect(screen.getByText(/Too large/)).toBeVisible();
     expect(screen.getByText(/crashes/)).toBeVisible();
-    expect(screen.getByText(/first 100/)).toBeVisible();
+    expect(screen.getByTestId('seed-truncated')).toHaveTextContent('This list may be incomplete.');
+    expect(screen.getByText('<b>0').closest('[aria-live], [role="status"]')).toBeNull();
+    expect(screen.getByTestId('seed-truncated').closest('[aria-live="polite"]')).not.toBeNull();
     view.rerender(row({ lastAdvanceAt: '2026-01-02T12:00:00Z' }));
     expect(screen.queryByText('<b>0')).toBeNull();
   });
-  it.each([[200, /No outstanding/], [422, /multiple parts/], [502, /Could not load/], [429, /Try again/]] as const)(
+  it('skips the manifest when the count is zero', () => {
+    render(row({ outstandingFiles: 0 }));
+    toggle();
+    expect(request).not.toHaveBeenCalled();
+    expect(screen.getByTestId('seed-empty')).toHaveTextContent('No files were left out');
+  });
+  it('does not claim an empty or capped list when the manifest is inconclusive', async () => {
+    request.mockResolvedValue(Response.json({ data: [], truncated: true }));
+    render(row({ outstandingFiles: null }));
+    toggle();
+    expect(await screen.findByTestId('seed-truncated')).toHaveTextContent('This list may be incomplete.');
+    expect(screen.queryByTestId('seed-empty')).toBeNull();
+  });
+  it('reports the limit when the truncated response contains 100 files', async () => {
+    const data = Array.from({ length: 100 }, (_, i) => ({ path: String(i), reason: 'unreadable' }));
+    request.mockResolvedValue(Response.json({ data, truncated: true }));
+    render(row({ outstandingFiles: 101 }));
+    toggle();
+    expect(await screen.findByTestId('seed-truncated')).toHaveTextContent('first 100');
+  });
+  it('announces successful loading without reading paths', async () => {
+    request.mockResolvedValue(Response.json({ data: [{ path: 'example', reason: 'unreadable' }], truncated: false }));
+    render(row({ outstandingFiles: 1 }));
+    toggle();
+    expect(await screen.findByText('File list loaded.')).toHaveAttribute('data-testid', 'seed-loaded');
+    expect(screen.getByText('example').closest('[aria-live], [role="status"]')).toBeNull();
+  });
+  it.each([[200, /No files were left out/], [422, /multiple parts/], [502, /Could not load/], [429, /Try again/]] as const)(
     'handles %s', async (status, message) => {
       request.mockResolvedValue(Response.json({ data: [], truncated: false }, { status }));
       render(row());
@@ -93,12 +132,31 @@ describe('series controls', () => {
   it.each([
     ['waiting_for_window', null, 'Waiting for the backup window'],
     ['helper_downgraded', null, 'The installed backup helper no longer supports seeding.'],
-    ['paused', 'seeding_disabled', 'Seeding is disabled.'],
+    ['paused', 'seeding_disabled', 'Seeding is turned off.'],
     ['paused', 'operator', 'Seeding paused'],
     ['unsupported_destination', null, 'This destination does not support seeding.'],
   ] as const)('describes %s (%s)', (hold, holdReason, message) => {
     render(row({ hold, holdReason }));
     expect(screen.getByTestId('seed-hold')).toHaveTextContent(message);
+  });
+
+  it('offers no hold changes while seeding is turned off', () => {
+    render(row({ hold: 'paused', holdReason: 'seeding_disabled' }));
+    expect(screen.queryByTestId('seed-resume')).toBeNull();
+    expect(screen.queryByTestId('seed-pause')).toBeNull();
+  });
+
+  it('keeps the action disabled until the refreshed state arrives', async () => {
+    request.mockResolvedValue(Response.json({}));
+    let finish!: () => void;
+    refresh.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+    render(row());
+    const button = screen.getByTestId('seed-pause');
+    fireEvent.click(button);
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(button).toBeDisabled();
+    finish();
+    await waitFor(() => expect(button).toBeEnabled());
   });
 
   it('handles a stale series without reporting success', async () => {

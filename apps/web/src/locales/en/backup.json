@@ -1,6 +1,6 @@
 {
   "seedJobs": {
-    "checkpointed": "Checkpoint saved",
+    "checkpointed": "Checkpoint uploaded",
     "uploading": "Uploading",
     "seed_snapshot_dropped": "The checkpoint was discarded.",
     "seed_not_due": "Seeding is not due to continue yet.",
@@ -11,7 +11,11 @@
     "base_unavailable": "The previous backup is unavailable.",
     "seed_empty_slice": "This run made no progress.",
     "deferred_for_update": "Seeding was postponed for an update.",
-    "deferred_for_reboot": "Seeding was postponed for a restart."
+    "deferred_for_reboot": "Seeding was postponed for a restart.",
+    "otherStarted": "The other backups started.",
+    "seed_checkpoint_mismatch": "The uploaded checkpoint did not match this backup.",
+    "seed_epoch_conflict": "Seeding progress changed before the checkpoint could be confirmed.",
+    "seeding_disabled": "Seeding is turned off."
   },
   "seedSeries": {
     "title": "Seeding",
@@ -26,7 +30,7 @@
     "live": "One or more folders were read live. Files may have changed during backup.",
     "restarted": "Seeding restarted after a policy edit. Previously backed up: {{size}}.",
     "paused": "Seeding paused",
-    "disabled": "Seeding is disabled.",
+    "disabled": "Seeding is turned off.",
     "waiting": "Waiting for the backup window",
     "unsupported": "This destination does not support seeding.",
     "stalled": "Seeding stalled.",
@@ -39,16 +43,18 @@
     "mfa": "Sign in again with two-factor authentication to change seeding.",
     "failed": "Could not change seeding.",
     "conflict": "Seeding status changed. Refresh and try again.",
-    "outstanding": "Outstanding files",
-    "loading": "Loading outstanding files…",
-    "empty": "No outstanding files listed.",
-    "error": "Could not load outstanding files.",
+    "outstanding": "Files not backed up",
+    "loading": "Loading files not backed up…",
+    "empty": "No files were left out of the backup.",
+    "error": "Could not load the list of files not backed up.",
     "limited": "Too many requests. Try again in a few minutes.",
     "segmented": "The file list is stored in multiple parts and cannot be displayed yet.",
-    "truncated": "Showing the first 100 outstanding files.",
+    "truncated": "Showing the first 100 files not backed up.",
     "too_large_for_session": "Too large for one backup session",
     "unreadable": "Could not read the file",
-    "set_aside_after_crashes": "Skipped after repeated crashes"
+    "set_aside_after_crashes": "Skipped after repeated crashes",
+    "incomplete": "This list may be incomplete.",
+    "loaded": "File list loaded."
   },
   "backupDashboard": {
     "loading": "Loading...",

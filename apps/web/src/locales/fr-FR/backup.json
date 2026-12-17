@@ -1,6 +1,6 @@
 {
   "seedJobs": {
-    "checkpointed": "Point de contrôle enregistré",
+    "checkpointed": "Point de contrôle envoyé",
     "uploading": "Envoi en cours",
     "seed_snapshot_dropped": "Le point de contrôle a été écarté.",
     "seed_not_due": "La sauvegarde initiale ne peut pas encore reprendre.",
@@ -11,7 +11,11 @@
     "base_unavailable": "La sauvegarde précédente est indisponible.",
     "seed_empty_slice": "Aucune progression lors de cette exécution.",
     "deferred_for_update": "La sauvegarde initiale a été reportée pour une mise à jour.",
-    "deferred_for_reboot": "La sauvegarde initiale a été reportée pour un redémarrage."
+    "deferred_for_reboot": "La sauvegarde initiale a été reportée pour un redémarrage.",
+    "otherStarted": "Les autres sauvegardes ont démarré.",
+    "seed_checkpoint_mismatch": "Le point de contrôle envoyé ne correspond pas à cette sauvegarde.",
+    "seed_epoch_conflict": "La progression de la sauvegarde initiale a changé avant la confirmation du point de contrôle.",
+    "seeding_disabled": "La sauvegarde initiale par étapes est désactivée."
   },
   "seedSeries": {
     "title": "Sauvegarde initiale",
@@ -39,16 +43,18 @@
     "mfa": "Reconnectez-vous avec l’authentification à deux facteurs pour modifier la sauvegarde initiale.",
     "failed": "Impossible de modifier la sauvegarde initiale.",
     "conflict": "L’état de la sauvegarde initiale a changé. Actualisez la page et réessayez.",
-    "outstanding": "Fichiers en attente",
-    "loading": "Chargement des fichiers en attente…",
-    "empty": "Aucun fichier en attente.",
-    "error": "Impossible de charger les fichiers en attente.",
+    "outstanding": "Fichiers non sauvegardés",
+    "loading": "Chargement de la liste des fichiers non sauvegardés…",
+    "empty": "Aucun fichier n’a été omis de la sauvegarde.",
+    "error": "Impossible de charger la liste des fichiers non sauvegardés.",
     "limited": "Trop de demandes. Réessayez dans quelques minutes.",
-    "segmented": "L’affichage des fichiers en attente n’est pas encore disponible si la liste est divisée en plusieurs parties.",
-    "truncated": "Seuls les 100 premiers fichiers sont affichés.",
+    "segmented": "La liste des fichiers est divisée en plusieurs parties et ne peut pas encore être affichée.",
+    "truncated": "Seuls les 100 premiers fichiers non sauvegardés sont affichés.",
     "too_large_for_session": "Trop volumineux pour une seule session",
     "unreadable": "Lecture impossible",
-    "set_aside_after_crashes": "Ignoré après plusieurs arrêts inattendus"
+    "set_aside_after_crashes": "Ignoré après plusieurs arrêts inattendus",
+    "incomplete": "Cette liste est peut-être incomplète.",
+    "loaded": "Liste des fichiers chargée."
   },
   "backupDashboard": {
     "loading": "Chargement...",

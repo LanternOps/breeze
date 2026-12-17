@@ -85,9 +85,9 @@ describe('BackupJobList', () => {
     render(<BackupJobList />);
     const row = (await screen.findByText('Beta Server')).closest('tr')!;
     expect(within(row).getByText('Seeding was postponed for an update.')).toHaveAttribute('data-severity', 'neutral');
-    expect(within(row).getByText('Checkpoint saved')).toBeTruthy();
+    expect(within(row).getByText('Checkpoint uploaded')).toBeTruthy();
     expect(within(row).queryByText('Stop')).toBeNull();
-    expect(screen.getByRole('option', { name: 'Checkpoint saved' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Checkpoint uploaded' })).toBeTruthy();
   });
 
   it('omits estimates for an identified seed upload', async () => {
@@ -96,7 +96,7 @@ describe('BackupJobList', () => {
     ] }));
     render(<BackupJobList />);
     await screen.findByText('Beta Server');
-    expect(screen.getByText('Uploading')).toBeTruthy();
+    expect(screen.getByText('Uploading').closest('tr')).not.toHaveTextContent('%');
     expect(screen.queryByTestId('backup-job-eta')).toBeNull();
   });
 
@@ -111,6 +111,9 @@ describe('BackupJobList', () => {
     ['seed_empty_slice', 'This run made no progress.'],
     ['deferred_for_update', 'Seeding was postponed for an update.'],
     ['deferred_for_reboot', 'Seeding was postponed for a restart.'],
+    ['seeding_disabled', 'Seeding is turned off.'],
+    ['seed_checkpoint_mismatch', 'The uploaded checkpoint did not match this backup.'],
+    ['seed_epoch_conflict', 'Seeding progress changed before the checkpoint could be confirmed.'],
     ['future_code', 'future_code'],
   ])('explains %s in the summary and details', async (errorLog, reason) => {
     const failed = runningJob({ status: 'failed', errorLog });
@@ -119,6 +122,15 @@ describe('BackupJobList', () => {
     expect((await screen.findByTestId('backup-job-error-summary')).title).toBe(reason);
     fireEvent.click(screen.getByRole('button', { name: /View details for Beta Server backup/i }));
     expect(await screen.findByText(reason, { selector: 'pre' })).toBeTruthy();
+  });
+
+  it('translates complete lines while preserving codes within paths', async () => {
+    const errorLog = 'scan/seed_result_missing\nseed_result_missing\nseed_result_mismatch';
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({ status: 'failed', errorLog })] }));
+    render(<BackupJobList />);
+    expect((await screen.findByTestId('backup-job-error-summary')).title).toBe(
+      'scan/seed_result_missing\nThe backup helper did not return a complete seeding report.\nThe seeding report did not match this job.'
+    );
   });
 
   it('loads inline job details from the backup jobs API', async () => {

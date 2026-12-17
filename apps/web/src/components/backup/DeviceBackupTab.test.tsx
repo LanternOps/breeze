@@ -183,14 +183,17 @@ describe('DeviceBackupTab', () => {
     expect(await screen.findByText(/Legal hold applied to the selected restore point/i)).toBeTruthy();
   });
 
-  it('shows the seeding conflict even when another mode started', async () => {
+  it.each([
+    { jobIds: ['other-job'], message: 'Seeding is not due to continue yet. The other backups started.' },
+    { jobIds: [], message: 'Seeding is not due to continue yet.' },
+  ])('explains a seeding conflict with started jobs $jobIds', async ({ jobIds, message }) => {
     const fallback = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) => input === '/backup/jobs/run/device-1'
-      ? makeJsonResponse({ code: 'seed_not_due', jobIds: ['other-job'] }, false, 409)
+      ? makeJsonResponse({ code: 'seed_not_due', jobIds }, false, 409)
       : fallback(input, init));
     render(<DeviceBackupTab deviceId="device-1" />);
     fireEvent.click(await screen.findByRole('button', { name: /Run backup now/i }));
-    expect(await screen.findByText('Seeding is not due to continue yet.')).toBeVisible();
+    expect(await screen.findByText(message)).toBeVisible();
     expect(screen.queryByText(/already running/i)).toBeNull();
   });
 
@@ -203,8 +206,9 @@ describe('DeviceBackupTab', () => {
       return makeJsonResponse({ data: [] });
     });
     render(<DeviceBackupTab deviceId="device-1" />);
-    expect(await screen.findByTestId('device-backup-last-status')).toHaveTextContent('Checkpoint saved');
-    expect(screen.getAllByTestId('device-backup-job-status')[0]).toHaveTextContent('Checkpoint saved');
+    expect(await screen.findByTestId('device-backup-last-status')).toHaveTextContent('Checkpoint uploaded');
+    expect(screen.getAllByTestId('device-backup-job-status')[0]).toHaveTextContent('Checkpoint uploaded');
+    expect(screen.getAllByTestId('backup-job-error-summary')[0]).toHaveAttribute('data-severity', 'neutral');
     expect(screen.getAllByText('The checkpoint was discarded.')).toHaveLength(2);
     expect(screen.getByText('The previous backup is unavailable.')).toBeVisible();
     expect(screen.queryByText(/seed_snapshot_dropped|base_unavailable/)).toBeNull();
@@ -1128,7 +1132,10 @@ describe('DeviceBackupTab', () => {
         if (input === '/backup/seed-series?deviceId=device-1') {
           reads++;
           return makeJsonResponse({ data: reads === 1
-            ? ['first', 'second'].map(id => ({ id, deviceId: 'device-1', backupMode: 'file' }))
+            ? [
+              ...['first', 'second'].map(id => ({ id, deviceId: 'device-1', backupMode: 'file' })),
+              { id: 'foreign', deviceId: 'device-2' },
+            ]
             : [] });
         }
         return makeJsonResponse({ data: [] });
@@ -1138,10 +1145,48 @@ describe('DeviceBackupTab', () => {
       expect(screen.getAllByTestId('mock-series')).toHaveLength(2);
       expect(can).toHaveBeenCalledWith('devices', 'execute');
       expect(screen.getByText(allowed ? 'first control' : 'first read')).toBeVisible();
-      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(59_999); });
+      expect(reads).toBe(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
       expect(screen.queryByTestId('mock-series')).toBeNull();
       await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
       expect(reads).toBe(2);
+    });
+
+    it('suspends idle polling while hidden and refreshes when visible', async () => {
+      vi.useFakeTimers();
+      const visibility = vi.spyOn(document, 'visibilityState', 'get');
+      try {
+        fetchMock.mockImplementation(async url => makeJsonResponse({
+          data: String(url).includes('seed-series') ? [{ id: 'one', deviceId: 'device-1' }] : [],
+        }));
+        render(<DeviceBackupTab deviceId="device-1" />);
+        await act(flush);
+        fetchMock.mockClear();
+        visibility.mockReturnValue('hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+        await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+        expect(fetchMock).not.toHaveBeenCalled();
+        visibility.mockReturnValue('visible');
+        await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await flush(); });
+        expect(fetchMock).toHaveBeenCalledWith('/backup/seed-series?deviceId=device-1');
+      } finally {
+        visibility.mockRestore();
+      }
+    });
+
+    it('keeps ordinary progress beside a seed job of the same mode', async () => {
+      fetchMock.mockImplementation(async url => {
+        if (url === '/backup/status/device-1') return makeJsonResponse({ data: {
+          activeJobs: [activeJob({ seedSeriesId: 'one' }), activeJob({ id: 'other', seedSeriesId: null })],
+        } });
+        return makeJsonResponse({ data: String(url).includes('seed-series')
+          ? [{ id: 'one', deviceId: 'device-1', backupMode: 'file' }] : [] });
+      });
+      render(<DeviceBackupTab deviceId="device-1" />);
+      const cards = await screen.findAllByTestId('device-backup-active-job');
+      expect(cards[0]).toHaveTextContent('Uploading');
+      expect(cards[1]).toHaveTextContent('25%');
     });
 
     it('polls while activeJobs is non-empty and stops when it empties', async () => {

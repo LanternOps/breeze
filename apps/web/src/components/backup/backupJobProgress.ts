@@ -150,6 +150,9 @@ export function formatEta(ms: number): string {
 // Only translate whole diagnostic lines. An arbitrary file name or message
 // containing a code must survive unchanged.
 const seedCodes = new Set([
+  'seeding_disabled',
+  'seed_checkpoint_mismatch',
+  'seed_epoch_conflict',
   'seed_snapshot_dropped',
   'seed_not_due',
   'seed_window_closed',

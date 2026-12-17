@@ -24,8 +24,8 @@ const isKnownMode = (mode: string | null): mode is KnownMode =>
   mode != null && (MODE_KEYS as readonly string[]).includes(mode);
 
 type DeviceBackupActiveJobsProps = {
-  jobs: ActiveBackupJob[];
-  seedModes?: readonly (string | null)[];
+  // Older status endpoints omit the series id.
+  jobs: (ActiveBackupJob & { seedSeriesId?: string | null })[];
   /** Omit to hide the Stop button. */
   onStop?: (jobId: string) => void;
   /** The job whose stop request is in flight. Every Stop button is disabled until it ends. */
@@ -36,7 +36,7 @@ type DeviceBackupActiveJobsProps = {
  * "Backup in progress" cards for the device Backup tab (#11027): one card per
  * in-flight job, in the order the status endpoint returns them (running first).
  */
-export default function DeviceBackupActiveJobs({ jobs, seedModes = [], onStop, stoppingId }: DeviceBackupActiveJobsProps) {
+export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: DeviceBackupActiveJobsProps) {
   const { t } = useTranslation('backup');
 
   // Speed comes from consecutive polls. The samples a render reads are only
@@ -70,12 +70,11 @@ export default function DeviceBackupActiveJobs({ jobs, seedModes = [], onStop, s
           const waitMs = writerWaitRemainingMs(job, progress.now);
           const { stalled, minutes } = stallState(job, progress.now);
           const bps = stalled ? undefined : progress.speeds.get(job.id);
-          // No speed means no ETA: stalled above, and a resuming run has moved no bytes.
-          // The status endpoint exposes mode, but no series ID. A legacy
-          // single-selection file backup has a null mode.
+          // A legacy single-selection file backup has a null mode.
           const mode = job.backupMode ?? job.backupType;
-          const seeding = seedModes.some(m => (m ?? 'file') === (mode ?? 'file'));
+          const seeding = !!job.seedSeriesId;
           const uploading = seeding && (phase === 'backing_up' || (phase === 'scanning' && !!job.transferredSize));
+          // No speed means no ETA: stalled above, and a resuming run has moved no bytes.
           const etaMs = seeding ? null : estimateRemainingMs(job, bps);
           const total = job.totalSize ?? 0;
           const done = job.transferredSize ?? 0;

@@ -1,6 +1,6 @@
 {
   "seedJobs": {
-    "checkpointed": "Ponto de controle salvo",
+    "checkpointed": "Ponto de controle enviado",
     "uploading": "Enviando arquivos",
     "seed_snapshot_dropped": "O ponto de controle foi descartado.",
     "seed_not_due": "Ainda não é hora de continuar o primeiro backup.",
@@ -11,7 +11,11 @@
     "base_unavailable": "O backup anterior não está disponível.",
     "seed_empty_slice": "Não houve progresso nesta execução.",
     "deferred_for_update": "O backup inicial foi adiado para uma atualização.",
-    "deferred_for_reboot": "O backup inicial foi adiado para uma reinicialização."
+    "deferred_for_reboot": "O backup inicial foi adiado para uma reinicialização.",
+    "otherStarted": "Os outros backups foram iniciados.",
+    "seed_checkpoint_mismatch": "O ponto de controle enviado não corresponde a este backup.",
+    "seed_epoch_conflict": "O progresso do backup inicial mudou antes que o ponto de controle pudesse ser confirmado.",
+    "seeding_disabled": "O backup inicial em etapas está desativado."
   },
   "seedSeries": {
     "title": "Backup inicial",
@@ -39,16 +43,18 @@
     "mfa": "Entre novamente com autenticação de dois fatores para alterar o backup inicial.",
     "failed": "Não foi possível alterar o backup inicial.",
     "conflict": "O status do backup inicial mudou. Atualize a página e tente de novo.",
-    "outstanding": "Arquivos pendentes",
-    "loading": "Carregando arquivos pendentes…",
-    "empty": "Nenhum arquivo pendente.",
-    "error": "Não foi possível carregar os arquivos pendentes.",
+    "outstanding": "Arquivos sem backup",
+    "loading": "Carregando a lista de arquivos sem backup…",
+    "empty": "Nenhum arquivo ficou de fora do backup.",
+    "error": "Não foi possível carregar a lista de arquivos sem backup.",
     "limited": "Muitas solicitações. Tente novamente em alguns minutos.",
-    "segmented": "Ainda não é possível mostrar arquivos pendentes quando a lista está dividida em várias partes.",
-    "truncated": "Exibindo os primeiros 100 arquivos.",
+    "segmented": "Ainda não é possível exibir a lista de arquivos porque ela está dividida em várias partes.",
+    "truncated": "Exibindo os primeiros 100 arquivos sem backup.",
     "too_large_for_session": "Grande demais para uma única sessão",
     "unreadable": "Não foi possível ler",
-    "set_aside_after_crashes": "Ignorado após várias falhas inesperadas"
+    "set_aside_after_crashes": "Ignorado após várias falhas inesperadas",
+    "incomplete": "Esta lista pode estar incompleta.",
+    "loaded": "Lista de arquivos carregada."
   },
   "backupDashboard": {
     "loading": "Carregando...",

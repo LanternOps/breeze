@@ -1,6 +1,6 @@
 {
   "seedJobs": {
-    "checkpointed": "Denetim noktası kaydedildi",
+    "checkpointed": "Denetim noktası yüklendi",
     "uploading": "Yükleniyor",
     "seed_snapshot_dropped": "Denetim noktası atıldı.",
     "seed_not_due": "İlk yedeklemeye devam etme zamanı henüz gelmedi.",
@@ -11,7 +11,11 @@
     "base_unavailable": "Önceki yedek kullanılamıyor.",
     "seed_empty_slice": "Bu çalıştırmada ilerleme olmadı.",
     "deferred_for_update": "İlk yedekleme güncelleme nedeniyle ertelendi.",
-    "deferred_for_reboot": "İlk yedekleme yeniden başlatma nedeniyle ertelendi."
+    "deferred_for_reboot": "İlk yedekleme yeniden başlatma nedeniyle ertelendi.",
+    "otherStarted": "Diğer yedeklemeler başladı.",
+    "seed_checkpoint_mismatch": "Yüklenen denetim noktası bu yedeklemeyle eşleşmiyor.",
+    "seed_epoch_conflict": "Denetim noktası doğrulanmadan önce ilk yedeklemenin ilerleme durumu değişti.",
+    "seeding_disabled": "Aşamalı ilk yedekleme devre dışı."
   },
   "seedSeries": {
     "title": "İlk yedekleme",
@@ -39,16 +43,18 @@
     "mfa": "İlk yedeklemeyi değiştirmek için iki faktörlü kimlik doğrulamayla yeniden oturum açın.",
     "failed": "İlk yedekleme değiştirilemedi.",
     "conflict": "İlk yedekleme durumu değişti. Sayfayı yenileyip tekrar deneyin.",
-    "outstanding": "Bekleyen dosyalar",
-    "loading": "Bekleyen dosyalar yükleniyor…",
-    "empty": "Bekleyen dosya yok.",
-    "error": "Bekleyen dosyalar yüklenemedi.",
+    "outstanding": "Yedeklenmeyen dosyalar",
+    "loading": "Yedeklenmeyen dosyaların listesi yükleniyor…",
+    "empty": "Yedeklemede hiçbir dosya atlanmadı.",
+    "error": "Yedeklenmeyen dosyaların listesi yüklenemedi.",
     "limited": "Çok fazla istek gönderildi. Birkaç dakika sonra tekrar deneyin.",
-    "segmented": "Dosya listesi birden çok bölüme ayrıldığında bekleyen dosyalar henüz gösterilemiyor.",
-    "truncated": "İlk 100 dosya gösteriliyor.",
+    "segmented": "Dosya listesi birden çok bölüme ayrıldığı için henüz gösterilemiyor.",
+    "truncated": "Yedeklenmeyen ilk 100 dosya gösteriliyor.",
     "too_large_for_session": "Tek oturum için çok büyük",
     "unreadable": "Okunamadı",
-    "set_aside_after_crashes": "Tekrarlanan çökmelerden sonra atlandı"
+    "set_aside_after_crashes": "Tekrarlanan çökmelerden sonra atlandı",
+    "incomplete": "Bu liste eksik olabilir.",
+    "loaded": "Dosya listesi yüklendi."
   },
   "backupDashboard": {
     "loading": "Yükleniyor...",
