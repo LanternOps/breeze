@@ -2,5 +2,5 @@
 
 package sessionbroker
 
-// SessionLockState is Windows-only; elsewhere the state is never known.
-func SessionLockState(string) (locked, known bool) { return false, false }
+// SessionLockState is Windows-only; elsewhere nothing is known.
+func SessionLockState(string) SessionLockReading { return SessionLockReading{} }

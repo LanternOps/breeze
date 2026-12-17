@@ -35,27 +35,24 @@ func TestLockableSessionsHasNoDialogCap(t *testing.T) {
 	for i := range maxSessions + 4 {
 		ids = append(ids, fmt.Sprintf("%d", 100+i))
 	}
-	got, err := LockableSessions(ids, func(id string) (string, error) {
+	got := LockableSessions(ids, func(id string) (string, error) {
 		return strings.Replace(x11Session, "Id=2", "Id="+id, 1), nil
 	})
-	if err != nil || len(got) != len(ids) {
-		t.Fatalf("got %d sessions, err %v; want %d", len(got), err, len(ids))
+	if len(got.Sessions) != len(ids) || len(got.Unreadable) != 0 {
+		t.Fatalf("got %+v; want %d sessions", got, len(ids))
 	}
 }
 
 func TestLockableSessionsKeepsOnlyLocalGraphicalUserSessions(t *testing.T) {
 	blocks := map[string]string{"3": waylandSession, "2": x11Session, "4": ttySession, "5": closingSession, "6": remoteSession}
-	got, err := LockableSessions([]string{"2", "3", "4", "5", "6", "7"}, func(id string) (string, error) {
-		if b, ok := blocks[id]; ok {
-			return b, nil
-		}
-		return "", errors.New("no such session") // went away: skipped
+	got := LockableSessions([]string{"2", "3", "4", "5", "6"}, func(id string) (string, error) {
+		return blocks[id], nil
 	})
-	if err != nil {
-		t.Fatal(err)
+	if len(got.Unreadable) != 0 {
+		t.Fatalf("unreadable = %v", got.Unreadable)
 	}
 	var names []string
-	for _, s := range got {
+	for _, s := range got.Sessions {
 		names = append(names, s.ID+"="+s.Username)
 	}
 	if strings.Join(names, ",") != "2=bob,3=alice" {
@@ -63,12 +60,23 @@ func TestLockableSessionsKeepsOnlyLocalGraphicalUserSessions(t *testing.T) {
 	}
 }
 
-func TestLockableSessionsErrorsOnlyWhenEveryQueryFailed(t *testing.T) {
-	fail := func(string) (string, error) { return "", errors.New("logind down") }
-	if _, err := LockableSessions([]string{"1", "2"}, fail); err == nil {
-		t.Fatal("every query failed: want an error")
+// A session whose show-session fails or runs out of time may be graphical:
+// it is listed as unreadable, never dropped.
+func TestLockableSessionsListsUnreadableSessions(t *testing.T) {
+	got := LockableSessions([]string{"2", "7", "8"}, func(id string) (string, error) {
+		switch id {
+		case "2":
+			return x11Session, nil
+		case "7":
+			return "", errors.New("signal: killed") // ran out of time
+		default:
+			return "", errors.New("no such session")
+		}
+	})
+	if len(got.Sessions) != 1 || got.Sessions[0].ID != "2" || strings.Join(got.Unreadable, ",") != "7,8" {
+		t.Fatalf("got %+v, want session 2 and unreadable [7 8]", got)
 	}
-	if got, err := LockableSessions(nil, fail); err != nil || len(got) != 0 {
-		t.Fatalf("nobody signed in: got %v, %v; want none, nil", got, err)
+	if empty := LockableSessions(nil, nil); len(empty.Sessions) != 0 || len(empty.Unreadable) != 0 {
+		t.Fatalf("nobody signed in: got %+v", empty)
 	}
 }

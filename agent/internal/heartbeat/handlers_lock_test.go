@@ -107,10 +107,13 @@ func failTarget(label, msg string) sessionLockTarget {
 // stubLinuxSessions replaces the Linux session calls for one test.
 func stubLinuxSessions(t *testing.T, sessions []linuxsession.GraphicalSession, truncated bool, listErr error, lock func(id string) error) {
 	t.Helper()
+	stubLinuxListing(t, linuxsession.LockListing{Sessions: sessions, Truncated: truncated}, listErr, lock)
+}
+
+func stubLinuxListing(t *testing.T, listing linuxsession.LockListing, listErr error, lock func(id string) error) {
+	t.Helper()
 	prevList, prevLock := listLinuxSessions, lockLinuxSession
-	listLinuxSessions = func(context.Context) ([]linuxsession.GraphicalSession, bool, error) {
-		return sessions, truncated, listErr
-	}
+	listLinuxSessions = func(context.Context) (linuxsession.LockListing, error) { return listing, listErr }
 	lockLinuxSession = lock
 	t.Cleanup(func() { listLinuxSessions, lockLinuxSession = prevList, prevLock })
 }
@@ -118,21 +121,25 @@ func stubLinuxSessions(t *testing.T, sessions []linuxsession.GraphicalSession, t
 // stubLockState replaces the Windows session lock-state reader for one test
 // and shortens the watch window. Each call returns the next scripted state;
 // the last one repeats.
-type lockState struct{ locked, known bool }
+type lockState struct{ locked, known, disconnected bool }
 
 func stubLockState(t *testing.T, states ...lockState) *atomic.Int32 {
 	t.Helper()
 	prevQuery, prevWindow, prevPoll := querySessionLockState, lockVerifyWindow, lockVerifyPoll
 	var calls atomic.Int32
 	var mu sync.Mutex
-	querySessionLockState = func(string) (bool, bool) {
+	querySessionLockState = func(string) sessionbroker.SessionLockReading {
 		mu.Lock()
 		defer mu.Unlock()
 		n := int(calls.Add(1)) - 1
 		if n >= len(states) {
 			n = len(states) - 1
 		}
-		return states[n].locked, states[n].known
+		st := states[n]
+		return sessionbroker.SessionLockReading{
+			Locked: st.locked, LockKnown: st.known,
+			Disconnected: st.disconnected, ConnectKnown: true,
+		}
 	}
 	lockVerifyWindow, lockVerifyPoll = 60*time.Millisecond, 5*time.Millisecond
 	t.Cleanup(func() { querySessionLockState, lockVerifyWindow, lockVerifyPoll = prevQuery, prevWindow, prevPoll })
@@ -331,6 +338,13 @@ func TestHelperLockTarget_VerifiesTheSessionLocked(t *testing.T) {
 		{"stays unlocked", []lockState{{known: true}}, lockFailed, errSessionDidNotLock},
 		{"unreadable", []lockState{{}}, lockRequested, ""},
 		{"unreadable after reading unlocked", []lockState{{known: true}, {}}, lockFailed, errSessionDidNotLock},
+		// A remote desktop closed without signing out: nothing shows the
+		// session and reconnecting asks for the password.
+		{"unlocked but disconnected", []lockState{{known: true, disconnected: true}}, lockDisconnected, ""},
+		{"disconnects after the request", []lockState{{known: true}, {known: true}, {known: true, disconnected: true}}, lockDisconnected, ""},
+		// Judged on the latest read: reconnected and still unlocked fails.
+		{"reconnects unlocked", []lockState{{known: true, disconnected: true}, {known: true}}, lockFailed, errSessionDidNotLock},
+		{"disconnected and lock state unreadable", []lockState{{disconnected: true}}, lockRequested, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -344,6 +358,31 @@ func TestHelperLockTarget_VerifiesTheSessionLocked(t *testing.T) {
 				t.Fatalf("err = %v, want %q", out.err, tc.err)
 			}
 		})
+	}
+}
+
+// A disconnected session counts as secured for the command: it is listed
+// under disconnectedSessions, not as a failure, and alone it is a success.
+func TestLockUserSessions_DisconnectedSessionIsSecuredNotFailed(t *testing.T) {
+	disconnected := sessionLockTarget{label: "session 3 (bo)", lock: func(context.Context) lockOutcome {
+		return lockOutcome{status: lockDisconnected}
+	}}
+	r := lockUserSessions(context.Background(), []sessionLockTarget{disconnected})
+	if r.Status != "completed" {
+		t.Fatalf("status = %q (%s), want completed", r.Status, r.Error)
+	}
+	data := lockResultData(t, r)
+	if got := stringList(t, data, "disconnectedSessions"); strings.Join(got, "|") != "session 3 (bo)" {
+		t.Fatalf("disconnectedSessions = %v", got)
+	}
+	if _, ok := data["failedSessions"]; ok {
+		t.Fatalf("failedSessions = %v, want none", data["failedSessions"])
+	}
+
+	r = lockUserSessions(context.Background(), []sessionLockTarget{lockedTarget("session 1 (ana)"), disconnected})
+	data = lockResultData(t, r)
+	if got := stringList(t, data, "lockedSessions"); len(got) != 1 || len(stringList(t, data, "disconnectedSessions")) != 1 {
+		t.Fatalf("result = %v", data)
 	}
 }
 
@@ -423,6 +462,36 @@ func TestWindowsSessionsWithoutHelper_ReportsUncoveredSignedInSessions(t *testin
 		failed[2]["session"] != "session 7 (unknown user)" ||
 		!strings.Contains(failed[0]["error"].(string), "no Breeze user helper") {
 		t.Fatalf("failedSessions = %v", failed)
+	}
+}
+
+// A session whose fields could not be read is reported, not dropped: the
+// sessions that were read are still checked for a helper, and "other
+// sessions" says some could not be read.
+func TestWindowsSessionTargets_IncompleteListingIsReported(t *testing.T) {
+	prev := listWindowsSessions
+	listWindowsSessions = func() ([]sessionbroker.DetectedSession, error) {
+		return []sessionbroker.DetectedSession{{Session: "3", Username: "bo", State: "active", Type: "rdp"}},
+			fmt.Errorf("%w (1 skipped)", sessionbroker.ErrSessionListIncomplete)
+	}
+	t.Cleanup(func() { listWindowsSessions = prev })
+
+	helper := &sessionbroker.Session{
+		HelperRole: ipc.HelperRoleUser, AllowedScopes: []string{"run_as_user"}, WinSessionID: "1", Username: "ana",
+	}
+	targets, err := windowsSessionTargets([]*sessionbroker.Session{helper})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var labels []string
+	for _, target := range targets {
+		labels = append(labels, target.label)
+	}
+	if strings.Join(labels, "|") != "session 1 (ana)|session 3 (bo)|other sessions" {
+		t.Fatalf("labels = %v", labels)
+	}
+	if out := targets[2].lock(context.Background()); out.status != lockFailed || !strings.Contains(out.err.Error(), "could not be read") {
+		t.Fatalf("other sessions outcome = %+v", out)
 	}
 }
 
@@ -517,15 +586,70 @@ func TestSessionLockTargets_Linux_TruncatedListingIsReported(t *testing.T) {
 		t.Fatalf("failedSessions = %v", failed)
 	}
 
-	// Truncated with none of the read sessions lockable is still a failure.
+	// Truncated with no graphical session among those read is a failure
+	// (TestSessionLockTargets_Linux_OnlyTextLoginsSaysNoGraphicalSession).
 	stubLinuxSessions(t, nil, true, nil, nil)
+	if r := handleLockWithTargets(t, "linux"); r.Status != "failed" || !strings.Contains(r.Error, "logind listed more") {
+		t.Fatalf("got %q %q", r.Status, r.Error)
+	}
+}
+
+// A session logind could not describe (show-session failed or ran out of
+// time) may be graphical: it is reported as not locked, never dropped.
+func TestSessionLockTargets_Linux_UnreadableSessionsAreReported(t *testing.T) {
+	stubLinuxListing(t, linuxsession.LockListing{
+		Sessions:   []linuxsession.GraphicalSession{{ID: "3", Username: "ana"}},
+		Unreadable: []string{"7"},
+	}, nil, func(string) error { return nil })
+	targets, err := (&Heartbeat{}).sessionLockTargets("linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := lockUserSessions(context.Background(), targets)
+	if r.Status != "completed" {
+		t.Fatalf("status = %q (%s)", r.Status, r.Error)
+	}
+	failed := failedList(t, lockResultData(t, r))
+	if len(failed) != 1 || failed[0]["session"] != "session 7" || !strings.Contains(failed[0]["error"].(string), "show-session failed or ran out of time") {
+		t.Fatalf("failedSessions = %v", failed)
+	}
+
+	// Only unreadable sessions: not "no graphical session", since one of them
+	// may be; the command fails naming them.
+	stubLinuxListing(t, linuxsession.LockListing{Unreadable: []string{"7"}}, nil, nil)
 	targets, err = (&Heartbeat{}).sessionLockTargets("linux")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := lockUserSessions(context.Background(), targets); r.Status != "failed" {
-		t.Fatalf("status = %q, want failed", r.Status)
+	if r := lockUserSessions(context.Background(), targets); r.Status != "failed" || !strings.Contains(r.Error, "session 7") {
+		t.Fatalf("got %q %q", r.Status, r.Error)
 	}
+}
+
+// Only text or ssh logins, even more than the agent reads: the command says
+// there is no graphical session, not that no session was locked.
+func TestSessionLockTargets_Linux_OnlyTextLoginsSaysNoGraphicalSession(t *testing.T) {
+	for _, truncated := range []bool{false, true} {
+		stubLinuxSessions(t, nil, truncated, nil, nil)
+		_, err := (&Heartbeat{}).sessionLockTargets("linux")
+		if err == nil || !strings.Contains(err.Error(), "no signed-in graphical session to lock") {
+			t.Fatalf("truncated=%v: err = %v", truncated, err)
+		}
+		r := handleLockWithTargets(t, "linux")
+		if r.Status != "failed" || strings.Contains(r.Error, "no session was locked") {
+			t.Fatalf("truncated=%v: got %q %q", truncated, r.Status, r.Error)
+		}
+	}
+}
+
+// handleLockWithTargets runs the lock command's own path for goos.
+func handleLockWithTargets(t *testing.T, goos string) tools.CommandResult {
+	t.Helper()
+	targets, err := (&Heartbeat{}).sessionLockTargets(goos)
+	if err != nil {
+		return tools.NewErrorResult(err, 0)
+	}
+	return lockUserSessions(context.Background(), targets)
 }
 
 func TestSessionLockTargets_MacOSAndUnknownAreNotSupported(t *testing.T) {

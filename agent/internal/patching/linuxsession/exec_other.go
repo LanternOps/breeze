@@ -15,8 +15,8 @@ func List(context.Context) ([]GraphicalSession, error) {
 }
 
 // ListForLock reports no sessions off Linux.
-func ListForLock(context.Context) ([]GraphicalSession, bool, error) {
-	return nil, false, ErrUnsupportedPlatform
+func ListForLock(context.Context) (LockListing, error) {
+	return LockListing{}, ErrUnsupportedPlatform
 }
 
 // Command is never reachable off Linux; it exists so callers compile

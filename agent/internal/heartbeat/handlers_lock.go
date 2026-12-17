@@ -59,13 +59,15 @@ var errLockMacOS = errors.New("lock: not supported on macOS: macOS offers no sup
 var (
 	listLinuxSessions = linuxsession.ListForLock
 	lockLinuxSession  = runLoginctlLockSession
-	// querySessionLockState reads a Windows session's lock state as SYSTEM
-	// (WTSSessionInfoEx SessionFlags, sessionbroker.SessionLockState).
+	// querySessionLockState reads a Windows session's lock and connection
+	// state as SYSTEM (sessionbroker.SessionLockState).
 	querySessionLockState = sessionbroker.SessionLockState
 	// listWindowsSessions lists the Windows sessions, so a signed-in session
 	// with no Breeze user helper is reported rather than silently left out.
+	// ListSessionsComplete reports a session whose fields could not be read
+	// (sessionbroker.ErrSessionListIncomplete) instead of dropping it quietly.
 	listWindowsSessions = func() ([]sessionbroker.DetectedSession, error) {
-		return sessionbroker.NewSessionDetector().ListSessions()
+		return sessionbroker.ListSessionsComplete(sessionbroker.NewSessionDetector())
 	}
 )
 
@@ -73,9 +75,10 @@ var (
 type lockStatus int
 
 const (
-	lockFailed    lockStatus = iota // not requested, or requested and seen not to lock
-	lockRequested                   // requested; the session's state could not be read
-	lockLocked                      // requested and the session reads as locked
+	lockFailed       lockStatus = iota // not requested, or requested and seen not to lock
+	lockRequested                      // requested; the session's state could not be read
+	lockLocked                         // requested and the session reads as locked
+	lockDisconnected                   // requested; reads unlocked but disconnected (Windows)
 )
 
 type lockOutcome struct {
@@ -110,8 +113,9 @@ func failedLockTarget(label string, err error) sessionLockTarget {
 //     each one by ID.
 //   - macOS: refused, see errLockMacOS.
 //
-// The command succeeds when at least one session locked or was asked to; it
-// fails when there was nobody to lock or no session could be.
+// The command succeeds when at least one session locked, was asked to, or is
+// disconnected (Windows); it fails when there was nobody to lock or no session
+// could be.
 func handleLock(h *Heartbeat, _ Command) tools.CommandResult {
 	start := time.Now()
 	targets, err := h.sessionLockTargets(runtime.GOOS)
@@ -136,15 +140,25 @@ func (h *Heartbeat) sessionLockTargets(goos string) ([]sessionLockTarget, error)
 	case "linux":
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		sessions, truncated, err := listLinuxSessions(ctx)
+		listing, err := listLinuxSessions(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("lock: could not list signed-in sessions: %w", err)
 		}
-		targets := linuxLockTargets(sessions, lockLinuxSession)
-		if len(targets) == 0 && !truncated {
+		targets := linuxLockTargets(listing.Sessions, lockLinuxSession)
+		if len(targets) == 0 && len(listing.Unreadable) == 0 {
+			// Only text or ssh logins (or nobody): there is nothing a lock
+			// applies to. Past the read limit that is true of the sessions
+			// read; the message says so.
+			if listing.Truncated {
+				return nil, errors.New("lock: no signed-in graphical session to lock among the sessions the agent reads; logind listed more, which were not read")
+			}
 			return nil, errors.New("lock: no signed-in graphical session to lock")
 		}
-		if truncated {
+		for _, id := range listing.Unreadable {
+			targets = append(targets, failedLockTarget(fmt.Sprintf("session %s", id),
+				errors.New("logind did not describe this session (show-session failed or ran out of time), so it was not locked")))
+		}
+		if listing.Truncated {
 			targets = append(targets, failedLockTarget("other sessions",
 				errors.New("logind reported more sessions than the agent reads; any beyond them were not locked")))
 		}
@@ -165,13 +179,17 @@ func windowsSessionTargets(helpers []*sessionbroker.Session) ([]sessionLockTarge
 		return nil, errors.New("lock: no signed-in user session to lock: no Breeze user helper is connected in any session")
 	}
 	sessions, err := listWindowsSessions()
-	if err != nil {
+	// An incomplete list still names the sessions it read.
+	targets = append(targets, windowsSessionsWithoutHelper(sessions, helpers)...)
+	switch {
+	case errors.Is(err, sessionbroker.ErrSessionListIncomplete):
+		targets = append(targets, failedLockTarget("other sessions",
+			errors.New("some of the device's sessions could not be read, so any of them without a Breeze user helper were not locked")))
+	case err != nil:
 		// Without the listing a session with no helper cannot be named;
 		// say so rather than let the result read as every session.
 		targets = append(targets, failedLockTarget("other sessions",
 			fmt.Errorf("could not list the device's sessions, so any without a Breeze user helper were not locked: %v", err)))
-	} else {
-		targets = append(targets, windowsSessionsWithoutHelper(sessions, helpers)...)
 	}
 	return targets, nil
 }
@@ -278,20 +296,26 @@ func helperLockTarget(label, winSessionID string, sender commandSender) sessionL
 	}}
 }
 
-// verifyWindowsLock watches a session's lock state for up to lockVerifyWindow.
-// Locked: lockLocked. Read as unlocked for the whole window: lockFailed.
-// Never readable, or the command ran out of time before the window ended:
-// lockRequested, since the request was made but nothing can say whether it
-// took.
+// verifyWindowsLock watches a session's lock state for up to lockVerifyWindow
+// and judges it on the latest read:
+//   - reads locked: lockLocked;
+//   - read unlocked, and the latest read shows the session disconnected (a
+//     remote desktop closed without signing out: nothing shows it and
+//     reconnecting asks for the password): lockDisconnected;
+//   - read unlocked for the whole window: lockFailed;
+//   - never readable, or the command ran out of time before the window
+//     ended: lockRequested, since nothing can say whether the lock took.
 func verifyWindowsLock(ctx context.Context, winSessionID string) lockOutcome {
 	deadline := time.Now().Add(lockVerifyWindow)
 	seenUnlocked := false
+	cutShort := false
+	var last sessionbroker.SessionLockReading
 	for {
-		locked, known := querySessionLockState(winSessionID)
-		if known && locked {
+		last = querySessionLockState(winSessionID)
+		if last.LockKnown && last.Locked {
 			return lockOutcome{status: lockLocked}
 		}
-		if known {
+		if last.LockKnown {
 			seenUnlocked = true
 		}
 		remaining := time.Until(deadline)
@@ -299,8 +323,8 @@ func verifyWindowsLock(ctx context.Context, winSessionID string) lockOutcome {
 			break
 		}
 		if ctx.Err() != nil {
-			// Cut short: not watched long enough to say it did not lock.
-			return lockOutcome{status: lockRequested}
+			cutShort = true
+			break
 		}
 		timer := time.NewTimer(min(lockVerifyPoll, remaining))
 		select {
@@ -309,10 +333,15 @@ func verifyWindowsLock(ctx context.Context, winSessionID string) lockOutcome {
 		}
 		timer.Stop()
 	}
-	if seenUnlocked {
+	switch {
+	case seenUnlocked && last.ConnectKnown && last.Disconnected:
+		return lockOutcome{status: lockDisconnected}
+	case seenUnlocked && !cutShort:
 		return lockOutcome{status: lockFailed, err: errors.New(errSessionDidNotLock)}
+	default:
+		// Not watched long enough, or never readable.
+		return lockOutcome{status: lockRequested}
 	}
-	return lockOutcome{status: lockRequested}
 }
 
 // linuxLockTargets returns one target per graphical session, each locked by
@@ -394,8 +423,9 @@ func runLockTargets(ctx context.Context, targets []sessionLockTarget) []lockOutc
 
 // lockUserSessions locks each target session and reports, in the targets'
 // order: sessions seen locked, sessions asked to lock whose state could not be
-// read, and sessions that were not locked, each with the reason. It succeeds
-// when at least one session locked or was asked to.
+// read, disconnected sessions, and sessions that were not locked, each with
+// the reason. It succeeds when at least one session locked, was asked to, or
+// is disconnected.
 func lockUserSessions(ctx context.Context, targets []sessionLockTarget) tools.CommandResult {
 	start := time.Now()
 	if len(targets) == 0 {
@@ -404,6 +434,7 @@ func lockUserSessions(ctx context.Context, targets []sessionLockTarget) tools.Co
 
 	locked := []string{}
 	requested := []string{}
+	disconnected := []string{}
 	var failed []map[string]string
 	for i, outcome := range runLockTargets(ctx, targets) {
 		label := targets[i].label
@@ -412,6 +443,8 @@ func lockUserSessions(ctx context.Context, targets []sessionLockTarget) tools.Co
 			locked = append(locked, label)
 		case lockRequested:
 			requested = append(requested, label)
+		case lockDisconnected:
+			disconnected = append(disconnected, label)
 		default:
 			msg := "not locked"
 			if outcome.err != nil {
@@ -421,7 +454,7 @@ func lockUserSessions(ctx context.Context, targets []sessionLockTarget) tools.Co
 		}
 	}
 
-	if len(locked) == 0 && len(requested) == 0 {
+	if len(locked) == 0 && len(requested) == 0 && len(disconnected) == 0 {
 		reasons := make([]string, 0, len(failed))
 		for _, f := range failed {
 			reasons = append(reasons, f["session"]+": "+f["error"])
@@ -439,6 +472,10 @@ func lockUserSessions(ctx context.Context, targets []sessionLockTarget) tools.Co
 		// Asked to lock; the session's state could not be read, or the
 		// platform cannot read it (Linux).
 		"lockRequestedSessions": requested,
+		// Windows: read unlocked but disconnected. Nothing shows the
+		// session, and reconnecting asks for the user's password, so it
+		// counts as secured.
+		"disconnectedSessions": disconnected,
 	}
 	if len(failed) > 0 {
 		result["failedSessions"] = failed

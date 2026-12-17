@@ -4,18 +4,23 @@ package sessionbroker
 
 import "strconv"
 
-// SessionLockState reads whether a Windows session's desktop is locked, from
-// WTSSessionInfoEx's SessionFlags (the reader the session detector uses).
-// known is false when the session cannot be read or reports
-// WTS_SESSIONSTATE_UNKNOWN. Callable from SYSTEM for any session.
-func SessionLockState(winSessionID string) (locked, known bool) {
+// SessionLockState reads a Windows session's lock state and connection state,
+// as SYSTEM, for any session. The lock state comes from WTSSessionInfoEx's
+// SessionFlags (the reader the session detector uses); the connection state
+// from WTSConnectState. Each read is fresh, so a caller polling it sees a
+// session that disconnects or reconnects on its latest state.
+func SessionLockState(winSessionID string) SessionLockReading {
 	id, err := strconv.ParseUint(winSessionID, 10, 32)
 	if err != nil {
-		return false, false
+		return SessionLockReading{}
 	}
-	_, flags, ok := (&windowsDetector{}).querySessionLastInput(uint32(id))
-	if !ok {
-		return false, false
+	d := &windowsDetector{}
+	var r SessionLockReading
+	if _, flags, ok := d.querySessionLastInput(uint32(id)); ok {
+		r.Locked, r.LockKnown = wtsLockState(flags)
 	}
-	return wtsLockState(flags)
+	if state, ok := d.querySessionUint32(uint32(id), wtsConnectState); ok {
+		r.Disconnected, r.ConnectKnown = state == wtsDisconnected, true
+	}
+	return r
 }

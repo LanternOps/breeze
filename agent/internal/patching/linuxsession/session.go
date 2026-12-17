@@ -17,7 +17,6 @@
 package linuxsession
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 )
@@ -318,18 +317,29 @@ func parseSessionIDs(out string) (ids []string, truncated bool) {
 	return ids, false
 }
 
+// LockListing is what the lock command reads from logind.
+type LockListing struct {
+	// Sessions are the local graphical user sessions found.
+	Sessions []GraphicalSession
+	// Unreadable are session ids whose show-session failed or ran out of
+	// time. Any of them may be a graphical session, so the lock reports each
+	// one as not locked rather than leaving it out.
+	Unreadable []string
+	// Truncated is true when logind listed more sessions than the agent
+	// reads (maxEnumeratedSessions).
+	Truncated bool
+}
+
 // LockableSessions queries each session id with show (logind's `show-session`
 // properties) and keeps the graphical sessions ParseLoginctlSessions accepts,
 // with no cap beyond the ids it is given. A session that cannot be queried is
-// skipped, as in List (it usually went away); an error is returned only when
-// every query failed, which is logind being broken rather than nobody signed in.
-func LockableSessions(ids []string, show func(id string) (string, error)) ([]GraphicalSession, error) {
-	sessions := make([]GraphicalSession, 0, len(ids))
-	failures := 0
+// listed under Unreadable, never skipped.
+func LockableSessions(ids []string, show func(id string) (string, error)) LockListing {
+	listing := LockListing{Sessions: make([]GraphicalSession, 0, len(ids))}
 	for _, id := range ids {
 		out, err := show(id)
 		if err != nil {
-			failures++
+			listing.Unreadable = append(listing.Unreadable, id)
 			continue
 		}
 		parsed := ParseLoginctlSessions(out)
@@ -340,10 +350,7 @@ func LockableSessions(ids []string, show func(id string) (string, error)) ([]Gra
 		if s.ID == "" {
 			s.ID = id
 		}
-		sessions = append(sessions, s)
+		listing.Sessions = append(listing.Sessions, s)
 	}
-	if len(sessions) == 0 && failures > 0 && failures == len(ids) {
-		return nil, fmt.Errorf("loginctl reported %d sessions but none could be queried", len(ids))
-	}
-	return sessions, nil
+	return listing
 }

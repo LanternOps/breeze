@@ -175,24 +175,26 @@ func listSessionIDs(ctx context.Context, loginctl string) ([]string, bool, error
 
 // ListForLock enumerates every local graphical session a lock should reach
 // (#14375), by the same rules as List but without List's cap of eight or its
-// display lookups: a lock needs only logind's session ID. truncated is true
-// when logind reported more sessions than the agent queries
-// (maxEnumeratedSessions), so the caller must not report every session locked.
-func ListForLock(ctx context.Context) ([]GraphicalSession, bool, error) {
+// display lookups: a lock needs only logind's session ID. The listing also
+// names the sessions that could not be read and whether logind reported more
+// sessions than the agent queries (maxEnumeratedSessions), so the caller never
+// reports every session locked when it may not have reached them all.
+func ListForLock(ctx context.Context) (LockListing, error) {
 	loginctl, err := ResolveSystemBinary("loginctl")
 	if err != nil {
-		return nil, false, fmt.Errorf("loginctl not found: %w", err)
+		return LockListing{}, fmt.Errorf("loginctl not found: %w", err)
 	}
 	ids, truncated, err := listSessionIDs(ctx, loginctl)
 	if err != nil {
-		return nil, false, err
+		return LockListing{}, err
 	}
-	sessions, err := LockableSessions(ids, func(id string) (string, error) {
+	listing := LockableSessions(ids, func(id string) (string, error) {
 		return runLoginctl(ctx, loginctl, "show-session", id,
 			"-p", "Id", "-p", "Name", "-p", "User", "-p", "Type",
 			"-p", "Class", "-p", "State", "-p", "Display", "-p", "Remote")
 	})
-	return sessions, truncated, err
+	listing.Truncated = truncated
+	return listing, nil
 }
 
 func runLoginctl(ctx context.Context, loginctl string, args ...string) (string, error) {
