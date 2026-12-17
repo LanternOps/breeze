@@ -120,3 +120,13 @@ describe('a stored rule sent back unchanged (#14387)', () => {
     expect(!planned.ok && JSON.stringify(planned.refusal.body)).toContain('siteId');
   });
 });
+
+describe('a static group made dynamic puts its stored rule into effect (#14387)', () => {
+  it('checks the stored rule in full: a value its column cannot read is refused, naming the field', async () => {
+    const stored = { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: '' }] };
+    const planned = await planOrgGroupUpdate(group(stored, 'static'), { type: 'dynamic' });
+    expect(planned.ok).toBe(false);
+    expect(!planned.ok && planned.refusal.status).toBe(400);
+    expect(!planned.ok && JSON.stringify(planned.refusal.body)).toContain('siteId');
+  });
+});

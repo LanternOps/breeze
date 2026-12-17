@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { FilterConditionGroup } from '@breeze/shared/types/filters';
 import { MAX_FILTER_DEPTH, jsonNestingExceeds } from '@breeze/shared';
+import { filterConditionGroupShapeSchema } from '@breeze/shared/validators';
+import { isDeepStrictEqual } from 'node:util';
 
 /**
  * The shape a device group rule must have before it is checked or stored: a
@@ -83,4 +85,28 @@ export function storedRuleTooDeep(value: unknown, maxDepth: number = MAX_STORED_
  */
 export function storedRuleForResponse(value: unknown): unknown {
   return storedRuleTooDeep(value) ? null : value;
+}
+
+/**
+ * A rule in one comparable form, whichever parser it came through: the shared
+ * request schema where it reads (range dates coerced, keys it does not know
+ * stripped), else the loose group shape; then as JSON, so a Date and its
+ * stored ISO text compare equal. Null when it is not a group of conditions.
+ */
+function comparableRule(value: unknown): unknown {
+  const strict = filterConditionGroupShapeSchema.safeParse(value);
+  if (strict.success) return JSON.parse(JSON.stringify(strict.data));
+  const loose = parseGroupFilterShape(value);
+  return loose.ok ? JSON.parse(JSON.stringify(loose.filter)) : null;
+}
+
+/**
+ * Whether a rule sent in a request is the stored rule, unchanged: compared in
+ * the same normalized form on both sides, so a rule a form or body parser
+ * sent back (dates coerced, extra keys stripped) is not read as a change
+ * (#14387).
+ */
+export function isUnchangedStoredRule(sent: unknown, stored: unknown): boolean {
+  const a = comparableRule(sent);
+  return a !== null && isDeepStrictEqual(a, comparableRule(stored));
 }

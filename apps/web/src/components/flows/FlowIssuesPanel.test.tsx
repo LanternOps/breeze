@@ -49,6 +49,9 @@ describe('FlowIssuesPanel: the no-issues line', () => {
     render(<FlowIssuesPanel issues={[]} hideNone />);
     expect(screen.queryByTestId('flow-issues-none')).toBeNull();
     expect(screen.queryByText('No validation issues.')).toBeNull();
+    // No "Issues" heading with nothing under it.
+    expect(screen.queryByTestId('flow-issues')).toBeNull();
+    expect(screen.queryByRole('heading')).toBeNull();
   });
 
   it('still lists the issues there are', () => {

@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { FilterCondition } from '@breeze/shared/types/filters';
 vi.mock('../db', () => ({ db: {} }));
-import { buildConditionSQL, FilterValueError, validateFilter } from './filterEngine';
+import { buildConditionSQL, wholeNumberFitsColumn, FilterValueError, validateFilter } from './filterEngine';
 
 const ID = '0b5f3c1e-7a2d-4c3b-9e8f-1a2b3c4d5e6f';
 const and = (...conditions: FilterCondition[]) => ({ operator: 'AND' as const, conditions });
@@ -17,6 +17,15 @@ const compiles = (c: FilterCondition) => new PgDialect().sqlToQuery(buildConditi
 
 describe('values a column cannot read', () => {
   const unreadable: Array<[string, FilterCondition]> = [
+    ['a whole number above the integer column', { field: 'uptimeSeconds', operator: 'greaterThan', value: 2147483648 }],
+    ['a whole number below the integer column, as text', { field: 'hardware.cpuCores', operator: 'equals', value: '-2_147_483_649' }],
+    ['a hex whole number above the integer column', { field: 'hardware.ramTotalMb', operator: 'equals', value: '0x80000000' }],
+    ['a date that does not exist', { field: 'lastSeenAt', operator: 'before', value: '2026-02-30' }],
+    ['a 29 February outside a leap year, with a time', { field: 'enrolledAt', operator: 'after', value: '2026-02-29T10:00:00Z' }],
+    ['a 31 April with a zone name', { field: 'lastSeenAt', operator: 'before', value: '2026-04-31 10:00 Europe/Paris' }],
+    ['a date that does not exist, ISO basic', { field: 'lastSeenAt', operator: 'before', value: '20260230' }],
+    ['a date that does not exist, month name', { field: 'lastSeenAt', operator: 'before', value: 'Feb 30 2026' }],
+    ['a date that does not exist, in a range', { field: 'lastSeenAt', operator: 'between', value: { from: '2026-01-01', to: '2026-06-31' } as never }],
     ['an empty site id', { field: 'siteId', operator: 'equals', value: '' }],
     ['a blank site id', { field: 'siteId', operator: 'equals', value: '   ' }],
     ['a malformed site id', { field: 'siteId', operator: 'equals', value: 'not-an-id' }],
@@ -83,6 +92,10 @@ describe('values a column cannot read', () => {
     ['a yes/no number 0', { field: 'isHeadless', operator: 'equals', value: 0 as never }],
     ['a yes/no number 1', { field: 'isHeadless', operator: 'equals', value: 1 as never }],
     ['no value at all, left to the shape checks', { field: 'lastSeenAt', operator: 'before', value: null as never }],
+    ['the top of the integer column', { field: 'uptimeSeconds', operator: 'lessThan', value: 2147483647 }],
+    ['the bottom of the integer column, in hex', { field: 'hardware.cpuCores', operator: 'greaterThan', value: '-0x80000000' }],
+    ['29 February in a leap year', { field: 'lastSeenAt', operator: 'after', value: '2024-02-29' }],
+    ['31 January, month name', { field: 'lastSeenAt', operator: 'after', value: 'Jan 31 2026' }],
     ['a value-less operator', { field: 'siteId', operator: 'isNull' as never, value: '' }],
     ['a virtual yes/no with any polarity word', { field: 'patches.pending', operator: 'equals', value: 'yes' }],
     ['a group name where an id belongs (dropped, #8760)', { field: 'groupId', operator: 'equals', value: 'Cash Registers' }],
@@ -94,8 +107,27 @@ describe('values a column cannot read', () => {
     expect(() => compiles(condition)).not.toThrow();
   });
 
+  it('words a number past its column with the column\'s range', () => {
+    const { errors } = validateFilter(and({ field: 'uptimeSeconds', operator: 'greaterThan', value: 2147483648 }));
+    expect(errors).toEqual(['uptimeSeconds greaterThan takes a whole number from -2147483648 to 2147483647; 2147483648 is not one']);
+  });
+
   it('words the refusal for a person: the field, the operator and what it takes', () => {
     const { errors } = validateFilter(and({ field: 'siteId', operator: 'equals', value: '' }));
     expect(errors).toEqual(['siteId equals takes an id; "" is not one']);
+  });
+});
+
+describe('the whole-number range comes from the column type', () => {
+  it.each([
+    ['smallint', 32767, true], ['smallint', 32768, false], ['smallint', '-32768', true], ['smallint', '-0x8001', false],
+    ['integer', 2147483647, true], ['integer', '2_147_483_648', false],
+    ['bigint', '9223372036854775807', true], ['bigint', '9223372036854775808', false], ['bigint', '-0b1' + '0'.repeat(63), true],
+  ] as const)('%s takes %s: %s', (sqlType, value, fits) => {
+    expect(wholeNumberFitsColumn(sqlType, value)).toBe(fits);
+  });
+
+  it('a type it does not know sets no range', () => {
+    expect(wholeNumberFitsColumn('numeric', '1' + '0'.repeat(40))).toBe(true);
   });
 });

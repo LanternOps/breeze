@@ -156,7 +156,8 @@ describe('FlowEditorPage — a filter target needs complete conditions (#14360)'
     fireEvent.click(screen.getByTestId('flow-editor-save'));
     expect(await screen.findByTestId('flow-editor-target-filter-incomplete')).toBeInTheDocument();
     expect(screen.queryByTestId('flow-issues-none')).toBeNull();
-    expect(screen.getByTestId('flow-issues')).toBeInTheDocument();
+    // Nothing to list: no empty "Issues" section either.
+    expect(screen.queryByTestId('flow-issues')).toBeNull();
   });
 
   it('tells the Document tab to say nothing either while the filter message shows', async () => {

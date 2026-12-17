@@ -194,6 +194,39 @@ describe('filter routes', () => {
     });
   });
 
+  describe('PATCH /filters/:id with the stored rule sent back (#14387)', () => {
+    const STORED = { operator: 'AND', conditions: [
+      { field: 'lastSeenAt', operator: 'between', value: { from: '2026-01-01', to: '2026-02-01' }, id: 'row-1' },
+      { field: 'siteId', operator: 'equals', value: '' },
+    ] };
+    const patchWith = async (conditions: unknown) => {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeFilter({ conditions: STORED })]) }) }),
+      } as any);
+      vi.mocked(db.update).mockReturnValueOnce({
+        set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([makeFilter({ name: 'Renamed', conditions: STORED })]) }) }),
+      } as any);
+      vi.mocked(validateFilter).mockClear();
+      return app.request(`/filters/${FILTER_ID_1}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'Renamed', conditions }),
+      });
+    };
+
+    it('reads the unchanged rule as it was accepted, compared after the body is parsed', async () => {
+      const res = await patchWith(STORED);
+      expect(res.status).toBe(200);
+      expect(vi.mocked(validateFilter)).toHaveBeenCalledWith(expect.anything(), { storedRule: true });
+    });
+
+    it('checks a changed rule in full', async () => {
+      const res = await patchWith({ ...STORED, conditions: [STORED.conditions[1]] });
+      expect(res.status).toBe(200);
+      expect(vi.mocked(validateFilter)).toHaveBeenCalledWith(expect.anything(), { storedRule: false });
+    });
+  });
+
   // ----------------------------------------------------------------
   // DELETE /:id - Delete saved filter
   // ----------------------------------------------------------------

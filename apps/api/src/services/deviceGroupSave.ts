@@ -57,7 +57,6 @@
  * and records the revision it settled, so the narrowing never moves the group
  * on its own.
  */
-import { isDeepStrictEqual } from 'node:util';
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { ERROR_CODES } from '@breeze/shared';
 import { db, getCurrentDbAccessContext, withDbTransactionIfHeld } from '../db';
@@ -84,7 +83,7 @@ import {
   removeRuleDerivedMemberships,
   validateManualMembershipDevices,
 } from './groupMembership';
-import { parseGroupFilterShape } from './deviceGroupFilterShape';
+import { isUnchangedStoredRule, parseGroupFilterShape } from './deviceGroupFilterShape';
 import { requestPartnerGroupEvaluationAfterCommit } from '../jobs/partnerGroupEvaluationJobs';
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
 import { schedulePeripheralReconcileForGroupStanding } from './peripheralLinkReconcileTrigger';
@@ -140,17 +139,6 @@ const invalidRule = (details: string[]) => refused(400, { error: 'Invalid filter
 const MALFORMED_RULE = ['Filter must be a group (AND or OR) of conditions'];
 
 /** The rule as it will be stored, or a refusal when it is not a group of conditions. */
-/**
- * Whether a sent rule is the stored rule, unchanged. The edit dialog sends the
- * rule back on every save. A partner group's rule is evaluated later, in the
- * queue, so a rule accepted before is read as it was accepted rather than
- * refused for a value its column cannot read (#14387).
- */
-function isStoredRuleUnchanged(filter: FilterConditionGroup, stored: unknown): boolean {
-  const shape = parseGroupFilterShape(stored);
-  return shape.ok && isDeepStrictEqual(filter, shape.filter);
-}
-
 function readRule(value: FilterConditionGroup | null | undefined):
   { ok: true; filter: FilterConditionGroup | null | undefined } | { ok: false; refusal: GroupSaveRefusal } {
   if (value === null || value === undefined) return { ok: true, filter: value };
@@ -382,8 +370,9 @@ export async function planOrgGroupUpdate(
   } else if (typeBecameDynamic && !isRuleLessDynamicGroup(effectiveType, group.filterConditions)) {
     const stored = parseGroupFilterShape(group.filterConditions);
     if (!stored.ok) return invalidRule(MALFORMED_RULE);
-    // The stored rule, unchanged: read as it was accepted (#14387).
-    const validation = validateFilter(stored.filter, { storedRule: true });
+    // The stored rule goes into effect here and is evaluated by this save: it
+    // gets the full check a new rule gets (#14387).
+    const validation = validateFilter(stored.filter);
     if (!validation.valid) return invalidRule(validation.errors);
     filterFieldsUsed = extractFieldsFromFilter(stored.filter);
     activated = stored.filter;
@@ -1106,7 +1095,10 @@ export async function updatePartnerDeviceGroup(
   if (patch.description !== undefined) updates.description = patch.description;
   let headingSettled = false;
   if (rule.filter) {
-    const refusal = partnerRuleRefusal(rule.filter, isStoredRuleUnchanged(rule.filter, group.filterConditions));
+    // The edit dialog sends the rule back on every save. A partner group's rule
+    // is evaluated later, in the queue, so the stored rule sent back unchanged
+    // is read as it was accepted (#14387).
+    const refusal = partnerRuleRefusal(rule.filter, isUnchangedStoredRule(patch.filterConditions, group.filterConditions));
     if (refusal) return { ok: false, refusal };
     updates.filterConditions = rule.filter;
     updates.filterRevision = sql`${deviceGroups.filterRevision} + 1`;

@@ -77,3 +77,31 @@ describe('a partner group rule sent back unchanged (#14387)', () => {
     expect(writes.update).not.toHaveBeenCalled();
   });
 });
+
+describe('an unchanged partner rule is compared in one normalized form (#14387)', () => {
+  // As stored: date-only strings, and a key a request body loses in parsing.
+  const STORED = { operator: 'AND' as const, conditions: [
+    { field: 'lastSeenAt', operator: 'between' as const, value: { from: '2026-01-01', to: '2026-02-01' }, id: 'row-1' },
+    { field: 'uptimeSeconds', operator: 'greaterThan' as const, value: '' },
+  ] };
+  const stored = { ...GROUP, filterConditions: STORED } as unknown as DeviceGroupRow;
+  const writer = auth({ partnerOrgAccess: 'all' } as Partial<AuthContext>);
+
+  it('reads a rule whose dates were coerced and extra keys stripped as unchanged', async () => {
+    const parsed = { operator: 'AND' as const, conditions: [
+      { field: 'lastSeenAt', operator: 'between' as const, value: { from: new Date('2026-01-01'), to: new Date('2026-02-01') } },
+      { field: 'uptimeSeconds', operator: 'greaterThan' as const, value: '' },
+    ] };
+    await expect(updatePartnerDeviceGroup(writer, stored, { name: 'Renamed', filterConditions: parsed as never }))
+      .rejects.toThrow(/no (read|write) expected/);
+  });
+
+  it('still reads a different date as a change', async () => {
+    const changed = { operator: 'AND' as const, conditions: [
+      { field: 'lastSeenAt', operator: 'between' as const, value: { from: new Date('2026-01-02'), to: new Date('2026-02-01') } },
+      { field: 'uptimeSeconds', operator: 'greaterThan' as const, value: '' },
+    ] };
+    const saved = await updatePartnerDeviceGroup(writer, stored, { filterConditions: changed as never });
+    expect(!saved.ok && saved.refusal.status).toBe(400);
+  });
+});

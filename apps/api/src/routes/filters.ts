@@ -27,7 +27,7 @@ import { groupSiteAllowed } from './groups';
 import { evaluateFilter, evaluateFilterWithPreview, validateFilter, FilterQueryTimeoutError, FilterValueError, FilterConditionGroup } from '../services/filterEngine';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../services/filterPreviewTimeout';
 import { writeRouteAudit } from '../services/auditEvents';
-import { MAX_STORED_RULE_DEPTH, storedRuleForResponse, storedRuleTooDeep } from '../services/deviceGroupFilterShape';
+import { isUnchangedStoredRule, MAX_STORED_RULE_DEPTH, storedRuleForResponse, storedRuleTooDeep } from '../services/deviceGroupFilterShape';
 import { PERMISSIONS } from '../services/permissions';
 import {
   filterConditionGroupSchema,
@@ -597,7 +597,11 @@ filterRoutes.patch(
 
     // Same check as POST: the conversion job makes this row a device group.
     if (payload.conditions !== undefined) {
-      const validation = validateFilter(payload.conditions as unknown as FilterConditionGroup);
+      // The stored rule sent back unchanged (a rename): read as it was
+      // accepted, compared after the body parse on both sides (#14387).
+      const validation = validateFilter(payload.conditions as unknown as FilterConditionGroup, {
+        storedRule: isUnchangedStoredRule(payload.conditions, filter.conditions),
+      });
       if (!validation.valid) {
         return c.json({ error: 'Invalid filter conditions', details: validation.errors }, 400);
       }

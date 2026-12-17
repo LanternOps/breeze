@@ -11,11 +11,12 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { db, withSystemDbAccessContext } from '../../db';
-import { deviceGroups, devices } from '../../db/schema';
+import { deviceGroupMemberships, deviceGroups, devices, savedFilters } from '../../db/schema';
 import { filterRoutes } from '../../routes/filters';
 import { groupRoutes } from '../../routes/groups';
 import { deviceRoutes } from '../../routes/devices';
 import { GroupEvaluationError, resolveEffectiveGroupMembers } from '../../services/groupMembership';
+import { filterValueErrorResponse } from '../../middleware/filterValueErrorResponse';
 import { createIntegrationTestClient, createSite } from './db-utils';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -29,6 +30,8 @@ describe('a value its column cannot read (#14387)', () => {
     app.route('/filters', filterRoutes);
     app.route('/groups', groupRoutes);
     app.route('/devices', deviceRoutes);
+    // As the API's own error handler (index.ts) answers it.
+    app.onError((err, c) => filterValueErrorResponse(err, c) ?? c.json({ error: 'Internal Server Error' }, 500));
     const client = await createIntegrationTestClient(app, { scope: 'partner', sessionWithSecondFactor: true });
     const orgId = client.env.organization.id;
     const siteA = await createSite({ orgId });
@@ -145,6 +148,41 @@ describe('a value its column cannot read (#14387)', () => {
     });
     expect(changed.status, await changed.clone().text()).toBe(400);
     expect(await changed.text()).toContain('siteId');
+
+    const namesSiteId = async (res: Response, label: string) => {
+      const text = await res.text();
+      expect(res.status, `${label}: ${text}`).toBe(400);
+      expect(text, label).toContain('siteId');
+    };
+
+    // The group's own preview: 400 naming the field.
+    await namesSiteId(await client.post(`/groups/${groupId}/preview`, {}), 'group preview');
+
+    // Routes that evaluate the stored rule without sending it: the same 400
+    // from the error handler, never a 500.
+    await namesSiteId(await client.patch(`/groups/${groupId}`, { siteId: siteA.id }), 'site change');
+    await withSystemDbAccessContext(() => db.insert(deviceGroupMemberships).values({
+      groupId, deviceId: onlineA, orgId, addedBy: 'manual' as const, isPinned: true,
+    }));
+    await namesSiteId(await client.delete(`/groups/${groupId}/devices/${onlineA}/pin`), 'unpin');
+
+    // A static group made dynamic puts its stored rule into effect: checked in full.
+    const staticId = randomUUID();
+    await withSystemDbAccessContext(() => db.insert(deviceGroups).values({
+      id: staticId, orgId, name: 'Static with a half-built rule', type: 'static' as const,
+      filterConditions: where({ field: 'siteId', operator: 'equals', value: '' }), filterFieldsUsed: ['siteId'],
+    }));
+    await namesSiteId(await client.patch(`/groups/${staticId}`, { type: 'dynamic' }), 'static made dynamic');
+
+    // A saved filter holding such a value: a rename that sends the rule back
+    // unchanged saves; a changed rule holding it is refused.
+    const savedId = randomUUID();
+    const savedRule = where(ONLINE, { field: 'lastSeenAt', operator: 'between', value: { from: '2026-01-01', to: '2026-02-01' } },
+      { field: 'siteId', operator: 'equals', value: '' });
+    await withSystemDbAccessContext(() => db.insert(savedFilters).values({ id: savedId, orgId, name: 'Half-built saved filter', conditions: savedRule }));
+    const savedRename = await client.patch(`/filters/${savedId}`, { name: 'Renamed saved filter', conditions: savedRule });
+    expect(savedRename.status, await savedRename.clone().text()).toBe(200);
+    await namesSiteId(await client.patch(`/filters/${savedId}`, { conditions: where({ field: 'siteId', operator: 'equals', value: '' }) }), 'saved filter changed');
 
     // Evaluation fails on the value as it did before (engine_error), now
     // without sending it to Postgres.

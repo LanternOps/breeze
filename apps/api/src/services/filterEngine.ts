@@ -645,9 +645,38 @@ const PG_DATE_WORDS = new Set(['now', 'today', 'tomorrow', 'yesterday', 'epoch',
 const ISO_BASIC_DATE_TIME = /^(\d{4})(\d{2})(\d{2})(?:T?(\d{2})(\d{2})(\d{2})?(\.\d+)?)?(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
 const ZONE_NAME_SUFFIX = /\s+[a-z_]+(?:\/[a-z0-9_+-]+)+$/i;
 
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+// The calendar date a text names, where it names one by numbers (ISO, ISO
+// basic, slashes) or by a month name, so a day the month does not have can be
+// refused: Date.parse rolls 30 February over into March, Postgres refuses it.
+const NUMERIC_DATE = /^([+-]?\d{4})(?:([-/])(\d{1,2})\2(\d{1,2})|(\d{2})(\d{2}))(?!\d)/;
+const MONTH_NAME_DATE = /^(?:[a-z]+,?\s+)?([a-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})\b|^(\d{1,2})\s+([a-z]{3})[a-z]*\.?,?\s+(\d{4})\b/i;
+
+function namedCalendarDate(value: string): { year: number; month: number; day: number } | null {
+  const numeric = NUMERIC_DATE.exec(value);
+  if (numeric) {
+    return { year: Number(numeric[1]), month: Number(numeric[3] ?? numeric[5]), day: Number(numeric[4] ?? numeric[6]) };
+  }
+  const named = MONTH_NAME_DATE.exec(value);
+  if (!named) return null;
+  const month = MONTHS.indexOf((named[1] ?? named[5])!.toLowerCase()) + 1;
+  return month > 0 ? { year: Number(named[3] ?? named[6]), month, day: Number(named[2] ?? named[4]) } : null;
+}
+
+function isRealCalendarDate({ year, month, day }: { year: number; month: number; day: number }): boolean {
+  if (month < 1 || month > 12 || day < 1) return false;
+  return day <= new Date(Date.UTC(2000, month, 0)).getUTCDate() - (month === 2 && !isLeapYear(year) ? 1 : 0);
+}
+
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
 function readsAsDateTime(text: string): boolean {
   const value = text.trim();
   if (value === '') return false;
+  const calendar = namedCalendarDate(value);
+  if (calendar && !isRealCalendarDate(calendar)) return false;
   if (PG_DATE_WORDS.has(value.toLowerCase()) || Number.isFinite(Date.parse(value))) return true;
   const basic = ISO_BASIC_DATE_TIME.exec(value);
   const normalized = basic
@@ -680,7 +709,9 @@ const VALUE_KIND_TEXT: Record<ColumnValueKind, string> = {
 // The kind of value a field's column reads, or null for a field that reads any
 // value (text, enums, arrays, the yes/no predicates that read a polarity word,
 // software, group membership, custom fields).
-function columnValueKind(field: string): ColumnValueKind | null {
+// The kind, and for a column the SQL type its column declares (whole numbers
+// take that type's range).
+function columnValueType(field: string): { kind: ColumnValueKind; sqlType?: string } | null {
   const definition = getFieldDefinition(field);
   if (!definition || definition.category === 'custom') return null;
   let info: ReturnType<typeof getColumnForField>;
@@ -692,14 +723,42 @@ function columnValueKind(field: string): ColumnValueKind | null {
   if (info.table === 'software' || info.table === 'groups') return null;
   const table = info.table === 'devices' ? devices : info.table === 'hardware' ? deviceHardware : info.table === 'network' ? deviceNetwork : null;
   if (!info.computed && table) {
-    const col = table[info.column as keyof typeof table] as { columnType?: string } | undefined;
+    const col = table[info.column as keyof typeof table] as { columnType?: string; getSQLType?: () => string } | undefined;
     const kind = col?.columnType ? KIND_OF_COLUMN_TYPE[col.columnType] : undefined;
-    if (kind) return kind;
+    if (kind) return { kind, sqlType: col?.getSQLType?.() };
   }
   // Computed expressions and the latest metric sample: the catalog type.
-  if (definition.type === 'number') return 'number';
-  if (definition.type === 'date' || definition.type === 'datetime') return 'dateTime';
+  if (definition.type === 'number') return { kind: 'number' };
+  if (definition.type === 'date' || definition.type === 'datetime') return { kind: 'dateTime' };
   return null;
+}
+
+// Bits of the whole-number types Postgres declares; another type sets no range here.
+const WHOLE_NUMBER_BITS: Record<string, bigint> = { smallint: 16n, integer: 32n, bigint: 64n };
+
+/**
+ * Whether a whole number fits the column's SQL type (`smallint`, `integer`,
+ * `bigint`, as the column declares it), so a number its column cannot hold is
+ * refused rather than failing in Postgres with "out of range". A value that is
+ * not a whole number at all is `readsAs`'s to refuse.
+ */
+export function wholeNumberFitsColumn(sqlType: string | undefined, value: unknown): boolean {
+  const bits = sqlType ? WHOLE_NUMBER_BITS[sqlType] : undefined;
+  if (bits === undefined) return true;
+  let n: bigint;
+  if (typeof value === 'number') {
+    if (!Number.isInteger(value)) return true;
+    n = BigInt(value);
+  } else if (typeof value === 'string' && WHOLE_NUMBER_TEXT.test(value)) {
+    const text = value.trim().replace(/_/g, '');
+    const negative = text.startsWith('-');
+    const digits = text.replace(/^[+-]/, '');
+    n = BigInt(digits) * (negative ? -1n : 1n);
+  } else {
+    return true;
+  }
+  const limit = 1n << (bits - 1n);
+  return n >= -limit && n < limit;
 }
 
 function readsAs(kind: ColumnValueKind, value: unknown): boolean {
@@ -746,8 +805,9 @@ function columnScalars(operator: FilterOperator, value: FilterValue): unknown[] 
  * as a FilterValueError for callers that compile without validating.
  */
 function unreadableColumnValueMessage(field: string, operator: FilterOperator, value: FilterValue): string | null {
-  const kind = columnValueKind(field);
-  if (!kind) return null;
+  const type = columnValueType(field);
+  if (!type) return null;
+  const { kind, sqlType } = type;
   if (operator === 'withinLast' || operator === 'notWithinLast') {
     if (!value || typeof value !== 'object' || !('amount' in value) || !('unit' in value)) return null;
     const { amount, unit } = value as { amount?: unknown; unit?: unknown };
@@ -756,7 +816,15 @@ function unreadableColumnValueMessage(field: string, operator: FilterOperator, v
     return `${field} ${operator} takes an amount above 0 and a unit (minutes, hours, days, weeks or months)`;
   }
   const scalars = columnScalars(operator, value) ?? [];
-  const at = scalars.findIndex((v) => !readsAs(kind, v));
+  const unread = scalars.findIndex((v) => !readsAs(kind, v));
+  const outOfRange = kind === 'wholeNumber' && sqlType && unread < 0
+    ? scalars.findIndex((v) => !wholeNumberFitsColumn(sqlType, v))
+    : -1;
+  if (outOfRange >= 0) {
+    const limit = 1n << (WHOLE_NUMBER_BITS[sqlType!]! - 1n);
+    return `${field} ${operator} takes a whole number from ${-limit} to ${limit - 1n}; ${JSON.stringify(scalars[outOfRange])} is not one`;
+  }
+  const at = unread;
   if (at < 0) return null;
   return `${field} ${operator} takes ${VALUE_KIND_TEXT[kind]}; ${JSON.stringify(scalars[at] ?? null)} is not one`;
 }
@@ -1402,11 +1470,13 @@ export function extractFieldsFromFilter(filter: FilterConditionGroup | FilterCon
  */
 export interface ValidateFilterOptions {
   /**
-   * The rule is one already stored (a group's rule read for targeting, a
-   * stored rule a save puts into effect, a saved filter being converted). A
-   * value its column cannot read is then left to evaluation, which fails on
-   * it as it always did, so such a rule does not newly fail to load or be
-   * edited (#14387). A rule being written or previewed is checked in full.
+   * The rule is one already stored and read as it was accepted: a group's rule
+   * read for targeting, a saved filter being converted, or the stored rule
+   * sent back unchanged on a partner group or saved filter save. A value its
+   * column cannot read is then left to evaluation, which refuses it as before,
+   * so such a rule does not newly fail to load or be renamed (#14387). A rule
+   * being written, previewed, or put into effect by the save (an org group's
+   * rule, a static group made dynamic) is checked in full.
    */
   storedRule?: boolean;
 }
