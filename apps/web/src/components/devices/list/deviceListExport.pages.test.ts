@@ -63,4 +63,13 @@ describe('page columns of the shared device list export', () => {
     const cols: ListColumn<DeviceRow>[] = [{ id: 'pageOnly', label: 'Page only', cell: () => null }];
     expect(exportPlan(['hostname', 'pageOnly'], cols).omitted).toEqual(['Page only']);
   });
+
+  it('sends a visible custom-field column beside the page columns (#14305)', () => {
+    const cols = [{ id: 'pageVersion', label: 'Version', exportProjection: { projection: 'software', field: 'version' } }];
+    expect(exportPlan(['hostname', 'custom.qa_tag', 'pageVersion'], cols)).toEqual({
+      columns: ['hostname', 'custom.qa_tag'],
+      projectionColumns: [{ header: 'Version', projection: 'software', field: 'version' }],
+      omitted: [],
+    });
+  });
 });

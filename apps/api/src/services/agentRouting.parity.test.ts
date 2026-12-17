@@ -14,7 +14,7 @@
  * unchanged (routes/agents/enrollment.test.ts, routes/devices/core.decommission.test.ts,
  * and the real publish count in deviceReattachProtocol.integration.test.ts).
  */
-import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 vi.mock('./redis', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./redis')>()),
@@ -32,6 +32,12 @@ vi.mock('./agentPresence', async (importOriginal) => ({
 vi.mock('../db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../db')>()),
   hasDbAccessContext: vi.fn(() => false),
+}));
+// Another API process known: the lease would be read outside a DB context.
+const peers = vi.hoisted(() => ({ ids: [] as string[] }));
+vi.mock('./instanceRegistry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./instanceRegistry')>()),
+  provenPeerInstances: vi.fn(() => peers.ids),
 }));
 vi.mock('../config/env', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../config/env')>()),
@@ -53,9 +59,11 @@ import {
   isAgentConnected,
   registerConnection,
   sendCommandToAgent,
+  writeCommandToLocalSocket,
   type AgentCommand,
 } from '../routes/agentWs';
-import { disconnect, disconnectGeneration, dispatch, dispatchDisposition, isOnline } from './agentRouting';
+import { disconnect, disconnectGeneration, dispatch, dispatchDisposition, isOnline, sendIfConnected } from './agentRouting';
+import { INSTANCE_ID } from './instanceIdentity';
 import { metricsRegistry } from './metricsRegistry';
 import { hasDbAccessContext } from '../db';
 import { readAgentPresence } from './agentPresence';
@@ -71,6 +79,7 @@ interface Setup {
   readyState?: number;
   parked?: boolean;
   closeThrows?: boolean;
+  sendThrows?: boolean;
 }
 
 let seq = 0;
@@ -84,6 +93,7 @@ function agentWith(setup: Setup): { agentId: string; ws: FakeWs | null } {
     close: vi.fn<(code?: number, reason?: string) => void>(),
   };
   if (setup.closeThrows) ws.close.mockImplementation(() => { throw new Error('close threw'); });
+  if (setup.sendThrows) ws.send.mockImplementation(() => { throw new Error('send threw'); });
   registerConnection(agentId, ws, { partnerId: 'partner-1', trustState: 'trusted', parked: setup.parked });
   return { agentId, ws };
 }
@@ -109,6 +119,7 @@ const SEND_CASES: Array<[string, Setup, boolean, boolean]> = [
   ['no socket', { absent: true }, false, false],
   ['a closing socket', { readyState: 2 }, false, true],
   ['a parked socket and a command it may not receive', { parked: true }, false, true],
+  ['a socket whose write throws', { sendThrows: true }, false, true],
 ];
 
 describe('one API process: dispatch answers as sendCommandToAgent did', () => {
@@ -132,6 +143,124 @@ describe('one API process: isOnline answers as isAgentConnected did', () => {
     const routed = agentWith(setup);
     expect(isAgentConnected(direct.agentId)).toBe(expectedConnected);
     expect(await isOnline(routed.agentId)).toBe(expectedConnected);
+  });
+});
+
+/**
+ * #13656 W2b: what a local write did, on the real socket map. Only `written`
+ * put a frame on the wire without a throw; `write_failed` attempted one.
+ */
+describe('writeCommandToLocalSocket outcomes (#13656 W2b)', () => {
+  it.each<[string, Setup & { superseded?: boolean }, string, number]>([
+    ['an open socket', {}, 'written', 1],
+    ['no socket', { absent: true }, 'not_connected', 0],
+    ['a closing socket', { readyState: 2 }, 'not_connected', 0],
+    ['a parked socket', { parked: true }, 'refused', 0],
+    ['a socket whose write throws', { sendThrows: true }, 'write_failed', 1],
+  ])('%s → %s', (_label, setup, expected, attempts) => {
+    const { agentId, ws } = agentWith(setup);
+    expect(writeCommandToLocalSocket(agentId, command())).toBe(expected);
+    expect(ws?.send.mock.calls.length ?? 0).toBe(attempts);
+  });
+
+  it('a socket marked superseded (a newer connection holds the lease elsewhere) is skipped, even while still OPEN', () => {
+    seq += 1;
+    const agentId = `superseded-${seq}`;
+    const ws = { readyState: 1, send: vi.fn<(data: string) => void>() };
+    registerConnection(agentId, ws, { partnerId: 'partner-1', trustState: 'trusted', superseded: true });
+    expect(writeCommandToLocalSocket(agentId, command())).toBe('superseded');
+    expect(sendCommandToAgent(agentId, command())).toBe(false);
+    expect(ws.send).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #13656 W2b: the monitor test, dev push and Wake-on-LAN sends go through
+ * `sendIfConnected`. On main each asked `isAgentConnected` and then (or only)
+ * `sendCommandToAgent`; what each then answered its caller is asserted in its
+ * own suite (monitors_actions, devPush, wakeOnLan), from these three results.
+ * No Redis read either way: with one API process its socket map is the whole
+ * answer.
+ */
+describe('one API process: sendIfConnected answers as isAgentConnected + sendCommandToAgent did', () => {
+  it.each(SEND_CASES)('%s', async (_label, setup, expectedSent, expectedConnected) => {
+    const direct = agentWith(setup);
+    const connected = isAgentConnected(direct.agentId);
+    const sent = connected && sendCommandToAgent(direct.agentId, command());
+    expect([connected, sent]).toEqual([expectedConnected, expectedSent]);
+
+    vi.mocked(readAgentPresence).mockClear();
+    const routed = agentWith(setup);
+    const result = await sendIfConnected(routed.agentId, command());
+
+    expect(result).toBe(!connected ? 'not_connected' : sent ? 'delivered' : 'not_delivered');
+    expect(routed.ws?.send.mock.calls ?? []).toEqual(direct.ws?.send.mock.calls ?? []);
+    expect(readAgentPresence).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * With no proven peer a send is main's: one check and one write in the
+ * caller's tick. Nothing may run in between, so a socket that goes away right
+ * after the call cannot turn a sent command into a relay, and a lease this
+ * process left in Redis (a stale self-lease) is never read.
+ */
+describe('one API process: check and write happen in the caller\'s tick, whatever the lease says', () => {
+  const SENDS: Array<[string, (id: string) => Promise<unknown>, unknown, unknown]> = [
+    ['sendIfConnected', (id) => sendIfConnected(id, command()), 'delivered', 'not_connected'],
+    ['dispatch', (id) => dispatch(id, command()), { status: 'sent', via: 'local' }, { status: 'offline' }],
+  ];
+
+  beforeEach(() => {
+    vi.mocked(readAgentPresence).mockClear();
+    // A stale lease naming this very process.
+    vi.mocked(readAgentPresence).mockResolvedValue({ instanceId: INSTANCE_ID, connectionToken: 'gone', epoch: 1 });
+  });
+  afterEach(() => { vi.mocked(readAgentPresence).mockResolvedValue(null); });
+
+  it.each(SENDS)('%s: the frame is written before the call returns, so a socket removed next changes nothing', async (_label, send, sent) => {
+    const { agentId, ws } = agentWith({});
+    const pending = send(agentId);
+    expect(ws!.send).toHaveBeenCalledTimes(1);
+    disconnectAgent(agentId);
+    expect(await pending).toEqual(sent);
+    expect(ws!.send).toHaveBeenCalledTimes(1);
+    expect(readAgentPresence).not.toHaveBeenCalled();
+  });
+
+  it.each(SENDS)('%s: no socket here and a stale self-lease is offline, with no lease read', async (_label, send, _sent, offline) => {
+    const { agentId } = agentWith({ absent: true });
+    expect(await send(agentId)).toEqual(offline);
+    expect(readAgentPresence).not.toHaveBeenCalled();
+  });
+
+  // Wake-on-LAN's `delivery: "unconfirmed"` answer comes only from `uncertain`.
+  it.each(SEND_CASES)('never answers uncertain: %s', async (_label, setup) => {
+    const { agentId } = agentWith(setup);
+    expect(['delivered', 'not_delivered', 'not_connected']).toContain(await sendIfConnected(agentId, command()));
+    expect(readAgentPresence).not.toHaveBeenCalled();
+  });
+});
+
+// #13656 W2b: the Wake-on-LAN relay selection (and any sender) inside the
+// caller's transaction: even with another API process known, no lease read
+// and no relay: only this process's sockets.
+describe('inside a held DB context sendIfConnected waits on no Redis', () => {
+  it('an agent not connected here is not_connected, with no lease read, even with another API process known', async () => {
+    peers.ids = ['peer-1'];
+    vi.mocked(hasDbAccessContext).mockReturnValue(true);
+    vi.mocked(readAgentPresence).mockClear();
+    vi.mocked(readAgentPresence).mockResolvedValue({ instanceId: 'peer-1', connectionToken: 't' } as never);
+    try {
+      const { agentId } = agentWith({ absent: true });
+      expect(await sendIfConnected(agentId, command())).toBe('not_connected');
+      expect(await isOnline(agentId)).toBe(false);
+      expect(readAgentPresence).not.toHaveBeenCalled();
+    } finally {
+      peers.ids = [];
+      vi.mocked(hasDbAccessContext).mockReturnValue(false);
+      vi.mocked(readAgentPresence).mockResolvedValue(null);
+    }
   });
 });
 

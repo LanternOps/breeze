@@ -34,10 +34,12 @@ interface SelfManagedRoute {
 const UPLOAD_SESSION = String.raw`^\/api\/v1\/software\/catalog\/[^/]+\/versions\/uploads\/[^/]+`;
 
 const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
-  // OIDC device-move step-up owns short authorization reads around Redis work.
-  { method: 'GET', pattern: /^\/api\/v1\/sso\/step-up\/device-move\/options\/?$/ },
-  { method: 'POST', pattern: /^\/api\/v1\/sso\/step-up\/device-move\/start\/?$/ },
-  { method: 'GET', pattern: /^\/api\/v1\/sso\/step-up\/device-move\/result\/[a-f0-9]{64}\/?$/ },
+  // Monitor test (#13656 W2b): the probe command goes through agent routing,
+  // which relays to the API process holding the agent's socket and waits up
+  // to its transport deadline for the answer. The relay refuses inside a held
+  // DB context (#1105), so the handler reads in short caller-scoped contexts
+  // and sends outside them.
+  { method: 'POST', pattern: /^\/api\/v1\/monitors\/[0-9a-f-]{36}\/test\/?$/i },
   // #14253 — with a shared upload directory these take a Redis lock BEFORE any
   // transaction opens and release it only AFTER the write has committed, so a
   // second process never reads a stale bytesReceived (routes/softwareUploads.ts).
@@ -136,6 +138,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // (and therefore pushes over the socket) and writes only an audit, which
   // manages its own context.
   { method: 'POST', pattern: /^\/api\/v1\/devices\/[^/]+\/filesystem\/system-cleanup\/list\/?$/ },
+  // OIDC device-move step-up owns short authorization reads around Redis work.
+  { method: 'GET', pattern: /^\/api\/v1\/sso\/step-up\/device-move\/options\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/sso\/step-up\/device-move\/start\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/sso\/step-up\/device-move\/result\/[a-f0-9]{64}\/?$/ },
   // Commit source changes and record the audit before enqueueing discovery.
   { method: 'POST', pattern: /^\/api\/v1\/tool-sources\/?$/ },
   { method: 'PATCH', pattern: /^\/api\/v1\/tool-sources\/[^/]+\/?$/ },

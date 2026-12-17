@@ -144,6 +144,12 @@ type BackupProgress struct {
 	SeedFilesInventoried  int64  `json:"seedFilesInventoried,omitempty"`
 	SeedBytesInventoried  int64  `json:"seedBytesInventoried,omitempty"`
 	SeedInventoryComplete bool   `json:"seedInventoryComplete,omitempty"`
+	SeedFilesCovered      int64  `json:"seedFilesCovered,omitempty"`
+	SeedBytesCovered      int64  `json:"seedBytesCovered,omitempty"`
+	SliceSecondsLeft      int64  `json:"sliceSecondsLeft,omitempty"`
+	SliceCallsLeft        int64  `json:"sliceCallsLeft,omitempty"`
+	SliceObjectsLeft      int64  `json:"sliceObjectsLeft,omitempty"`
+	SliceStopReason       string `json:"sliceStopReason,omitempty"`
 }
 
 // VerifyCommandTimeout is the BASE time the agent waits for the helper to

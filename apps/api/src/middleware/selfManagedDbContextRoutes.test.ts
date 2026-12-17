@@ -597,6 +597,17 @@ it('self-manages the Graph binding POST but not ordinary verification writes', (
 // execute POST opts out; the script's other routes keep the ambient tx.
 // #11065 W04: Run vendor updates. The seam commits its own row and then pushes,
 // so the POST holds no request transaction; the status and history reads do.
+it('self-manages POST /monitors/:id/test (#13656 W2b) and no sibling monitor route', () => {
+  const base = '/api/v1/monitors/22222222-2222-4222-8222-222222222222';
+  expect(isSelfManagedDbContextRoute('POST', `${base}/test`)).toBe(true);
+  expect(isSelfManagedDbContextRoute('POST', `${base}/test/`)).toBe(true);
+  expect(isSelfManagedDbContextRoute('GET', `${base}/test`)).toBe(false);
+  expect(isSelfManagedDbContextRoute('POST', `${base}/check`)).toBe(false);
+  expect(isSelfManagedDbContextRoute('GET', `${base}/results`)).toBe(false);
+  expect(isSelfManagedDbContextRoute('PATCH', base)).toBe(false);
+  expect(isSelfManagedDbContextRoute('POST', '/api/v1/monitors/alerts/test')).toBe(false);
+});
+
 it('self-manages POST /devices/:id/oem-updates/run and no sibling route', () => {
   const base = '/api/v1/devices/22222222-2222-4222-8222-222222222222/oem-updates';
   expect(isSelfManagedDbContextRoute('POST', `${base}/run`)).toBe(true);

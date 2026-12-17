@@ -29,6 +29,7 @@ import { QUICK_ADD_CHIPS } from "./QuickAddChips";
 import { DeviceGroupMenu } from "./DeviceGroupMenu";
 import { DeviceGroupFormDialog } from "./DeviceGroupFormDialog";
 import { groupReference, referencedGroupId } from "./deviceGroupMenuData";
+import { useListOptionsOrgId } from "./listOptionsOrg";
 import { activeListStateNotSaved, notSavedLabel } from "./listStateNotSaved";
 import type { DeviceClassFilter } from "./deviceClassFilter";
 import type { ListFilters } from "./deviceListFilters";
@@ -264,6 +265,9 @@ export function DeviceFilterToolbar({
   // in place with the list's filter. Mounted only while open, so each opening
   // starts from the list as it is then.
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
+  // A list pinned to an organization other than the switcher's creates the
+  // group there (#14310); null leaves the owner to the dialog, as before.
+  const listOrgId = useListOptionsOrgId();
   const [groupsReloadKey, setGroupsReloadKey] = useState(0);
   // A group created here is missing from the page's list until it reloads;
   // the chips name it from here meanwhile (#13568).
@@ -680,6 +684,7 @@ export function DeviceFilterToolbar({
           mode="create"
           initialFilter={groupDialog.initialFilter}
           notSaved={groupDialog.notSaved}
+          ownerOrgId={listOrgId ?? undefined}
           sites={sites}
           onClose={() => setGroupDialog(null)}
           onSaved={handleGroupSaved}

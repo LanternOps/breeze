@@ -3,6 +3,7 @@
 // Copied from DeviceList.tsx's local helpers (they are closures there, not
 // exports): metricBar, the battery tooltip, reliability bands, serverHost.
 import type { ReactNode } from 'react';
+import { deviceRoleLabel } from '@breeze/shared';
 import type { TFunction } from 'i18next';
 import { Battery, BatteryCharging, BatteryWarning, Plug } from 'lucide-react';
 import type {
@@ -41,8 +42,6 @@ import type { CustomFieldDefinition } from '../../../stores/customFieldDefinitio
 
 export type DeviceRow = DeviceSummary;
 
-/** The list response does not include custom-field values yet; a later wave adds them. */
-export type DeviceRowWithCustomFields = DeviceRow & { customFields?: Record<string, unknown> };
 
 export interface CellEnv {
   t: TFunction;
@@ -150,8 +149,9 @@ export function classCell(env: CellEnv, row: DeviceRow): ReactNode {
 }
 
 /** Type is the asset type of a non-agent row, which the summary does not carry yet. */
-export function typeCell(env: CellEnv): ReactNode {
-  return <span className="whitespace-nowrap">{dash(env.t)}</span>;
+export function typeCell(env: CellEnv, row: DeviceRow): ReactNode {
+  if (row.class === 'agent' || !row.assetType) return <span className="whitespace-nowrap">{dash(env.t)}</span>;
+  return <span className="whitespace-nowrap text-muted-foreground">{deviceRoleLabel(row.assetType)}</span>;
 }
 
 export function organizationCell(row: DeviceRow): ReactNode {
@@ -260,13 +260,15 @@ export function pendingRebootCell(env: CellEnv, row: DeviceRow): ReactNode {
 
 /**
  * Calm brand fill, escalating amber then red at genuine pressure (>=75% / >=90%).
- * An online device with no sample yet reads 0%, as the grid card and the CSV
- * export write it (one rendering for "no metrics", #14049).
+ * An online device with no sample yet reads a dash in the table, the grid and
+ * the CSV: 0% would claim a measurement that does not exist (#14306).
  */
 export function metricCell(env: CellEnv, row: DeviceRow, raw: number | null): ReactNode {
   if (!isAgent(row)) return dash(env.t);
-  if (row.status !== 'online') return <span className="text-muted-foreground">{env.t('devices:deviceList.text')}</span>;
-  const percent = toPercent(raw ?? 0);
+  if (row.status !== 'online' || raw === null || raw === undefined) {
+    return <span className="text-muted-foreground">{env.t('devices:deviceList.text')}</span>;
+  }
+  const percent = toPercent(raw);
   return (
     <div className="flex items-center gap-2">
       <div className="h-2 w-16 overflow-hidden rounded-full bg-muted">
@@ -614,7 +616,7 @@ export function customFieldText(t: TFunction, def: CustomFieldDefinition, value:
 }
 
 export function customFieldCell(env: CellEnv, row: DeviceRow, def: CustomFieldDefinition): ReactNode {
-  const value = (row as DeviceRowWithCustomFields).customFields?.[def.fieldKey];
+  const value = row.customFields?.[def.fieldKey];
   const text = customFieldText(env.t, def, value);
   return (
     <span className={`block max-w-[200px] truncate ${MUTED}`} data-testid={`device-${row.id}-custom-${def.fieldKey}`}>

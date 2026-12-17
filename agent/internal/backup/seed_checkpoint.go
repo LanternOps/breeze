@@ -59,6 +59,10 @@ type seedCheckpoint struct {
 	coverage     SeedCoverage
 	committed    int
 	stop         error
+
+	// Full counts, independent of the bounded manifest samples.
+	inventoried, inventoryBytes    int64
+	unknownCount, outstandingCount int64
 }
 
 func newSeedCheckpoint(dir *extsort.Dir, budget int, roots, excludes []string) *seedCheckpoint {
