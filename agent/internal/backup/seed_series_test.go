@@ -19,6 +19,7 @@ import (
 // Each dispatch gets a fresh writer and manager. Only the object store,
 // private staging tree and the server's promoted base survive a restart.
 type seriesServer struct {
+	limits                    manifestLimits
 	seedNow                   func() time.Time
 	mountStat                 func(string) (os.FileInfo, error)
 	root, stage, base         string
@@ -210,7 +211,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	if mode == "ordinary" {
 		m.config.Seed.Block = nil
 	}
-	job, err := m.runWithPass(ctx, s.excludes, &streamRun{budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat})
+	job, err := m.runWithPass(ctx, s.excludes, &streamRun{result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat})
 	if mode == "missing" && b.Ordinal > 1 && p.DigestsEnabled() {
 		t.Fatal("missing base reached destination preparation")
 	}
