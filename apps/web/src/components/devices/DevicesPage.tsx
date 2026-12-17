@@ -3474,14 +3474,22 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
             variant="warning"
             confirmLabel={verb}
             confirmTestId="confirm-bulk-command"
-            message={split
-              ? t(action === 'lock' ? 'devicesPage.confirmBulkCommand.messageSplitLock' : 'devicesPage.confirmBulkCommand.messageSplit', {
+            message={split && action === 'lock'
+              ? t('devicesPage.confirmBulkCommand.messageSplitLock', {
                 action: verb,
                 count: targets.length,
                 scope,
                 online,
                 queued: targets.length - online,
                 minutes: LOCK_OFFLINE_WAIT_MINUTES,
+              })
+              : split
+              ? t('devicesPage.confirmBulkCommand.messageSplit', {
+                action: verb,
+                count: targets.length,
+                scope,
+                online,
+                queued: targets.length - online,
               })
               : t('devicesPage.confirmBulkCommand.message', {
                 action: verb,
