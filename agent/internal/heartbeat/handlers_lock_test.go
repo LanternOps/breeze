@@ -364,9 +364,14 @@ func TestVerifyWindowsLock_IsBoundedInTime(t *testing.T) {
 	cancel()
 	lockVerifyWindow = time.Hour
 	start = time.Now()
-	verifyWindowsLock(ctx, "1")
+	out := verifyWindowsLock(ctx, "1")
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("a cancelled command still watched for %v", elapsed)
+	}
+	// Cut short before the window ended: not watched long enough to say the
+	// session did not lock, so it is reported as requested.
+	if out.status != lockRequested {
+		t.Fatalf("cut-short outcome = %+v, want requested", out)
 	}
 }
 
@@ -409,13 +414,39 @@ func TestWindowsSessionsWithoutHelper_ReportsUncoveredSignedInSessions(t *testin
 		{Session: "4", Username: "cy", State: "disconnected", Type: "rdp"},    // no helper
 		{Session: "3", Username: "bo", State: "active", Type: "rdp"},          // no helper
 		{Session: "5", Username: "", State: "active", Type: "rdp"},            // nobody signed in
+		{Session: "7", UsernameUnknown: true, State: "active", Type: "rdp"},   // signed in, name unreadable
 		{Session: "6", Username: "dee", State: "connected", Type: "rdp"},      // at the logon screen
 	}, helpers)
 	r := lockUserSessions(context.Background(), append([]sessionLockTarget{okTarget("session 1 (ana)")}, got...))
 	failed := failedList(t, lockResultData(t, r))
-	if len(failed) != 2 || failed[0]["session"] != "session 3 (bo)" || failed[1]["session"] != "session 4 (cy)" ||
+	if len(failed) != 3 || failed[0]["session"] != "session 3 (bo)" || failed[1]["session"] != "session 4 (cy)" ||
+		failed[2]["session"] != "session 7 (unknown user)" ||
 		!strings.Contains(failed[0]["error"].(string), "no Breeze user helper") {
 		t.Fatalf("failedSessions = %v", failed)
+	}
+}
+
+// When the session listing fails, the result says sessions without a helper
+// may have been missed instead of reading as every session.
+func TestWindowsSessionTargets_ListingFailureIsReported(t *testing.T) {
+	prev := listWindowsSessions
+	listWindowsSessions = func() ([]sessionbroker.DetectedSession, error) { return nil, errors.New("wts enumerate failed") }
+	t.Cleanup(func() { listWindowsSessions = prev })
+	stubLockState(t, lockState{locked: true, known: true})
+
+	helper := &sessionbroker.Session{
+		HelperRole: ipc.HelperRoleUser, AllowedScopes: []string{"run_as_user"}, WinSessionID: "1", Username: "ana",
+	}
+	targets, err := windowsSessionTargets([]*sessionbroker.Session{helper})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(targets) != 2 || targets[1].label != "other sessions" {
+		t.Fatalf("targets = %+v", targets)
+	}
+	out := targets[1].lock(context.Background())
+	if out.status != lockFailed || !strings.Contains(out.err.Error(), "wts enumerate failed") {
+		t.Fatalf("other sessions outcome = %+v", out)
 	}
 }
 

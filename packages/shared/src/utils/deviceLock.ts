@@ -64,7 +64,9 @@ export function lockSkipReason(
  */
 export function agentSupportsLock(agentVersion: string | null | undefined): boolean {
   if (typeof agentVersion !== 'string') return false;
-  const cmp = semverCompare(agentVersion.trim(), LOCK_MIN_AGENT_VERSION);
+  // ASCII whitespace only, the same set the select-all-matching preflight
+  // SQL trims (btrim over space and \t..\r), so both reach the same answer.
+  const cmp = semverCompare(agentVersion.replace(/^[ \t\n\v\f\r]+|[ \t\n\v\f\r]+$/g, ''), LOCK_MIN_AGENT_VERSION);
   return cmp !== null && cmp >= 0;
 }
 

@@ -551,7 +551,7 @@ describe('POST /devices/query/targets: Lock counts only devices that can lock (#
     const versions = [
       LOCK_MIN_AGENT_VERSION, `${LOCK_MIN_AGENT_VERSION}-dev`, `${LOCK_MIN_AGENT_VERSION}-rc.1+x`, '0.134.1', '0.135.0', '1.0.0',
       '00.134.000', '0.134.0.1', '0.133.99', '0.13.400', '10.0.0', '99999999999999999999.0.0', '0.134.0-', '0.134.0-rc 1',
-      ' 0.134.0', '0.134.0\t', '', ' ', 'dev', 'v0.134.0', '0.134', 'O.134.0',
+      ' 0.134.0', '0.134.0\t', '\u00a00.134.0', '0.134.0\u00a0', '\ufeff0.134.0', '0.134.0\u2003', '', ' ', 'dev', 'v0.134.0', '0.134', 'O.134.0',
     ];
     const ids = await insertDevices(versions.map((agentVersion) => ({ ...at, agentVersion })));
     const partner = await partnerCaller(f.p1.id);

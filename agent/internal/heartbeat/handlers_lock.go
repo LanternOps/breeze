@@ -45,7 +45,7 @@ const (
 // desktop switches; the switch normally lands well inside this window.
 // Variables so tests can shorten them.
 var (
-	lockVerifyWindow = 3 * time.Second
+	lockVerifyWindow = 5 * time.Second
 	lockVerifyPoll   = 200 * time.Millisecond
 )
 
@@ -132,14 +132,7 @@ func (h *Heartbeat) sessionLockTargets(goos string) ([]sessionLockTarget, error)
 		if h != nil && h.sessionBroker != nil {
 			helpers = h.sessionBroker.SessionsWithScope("run_as_user")
 		}
-		targets := windowsLockTargets(helpers)
-		if len(targets) == 0 {
-			return nil, errors.New("lock: no signed-in user session to lock: no Breeze user helper is connected in any session")
-		}
-		if sessions, err := listWindowsSessions(); err == nil {
-			targets = append(targets, windowsSessionsWithoutHelper(sessions, helpers)...)
-		}
-		return targets, nil
+		return windowsSessionTargets(helpers)
 	case "linux":
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -161,6 +154,26 @@ func (h *Heartbeat) sessionLockTargets(goos string) ([]sessionLockTarget, error)
 	default:
 		return nil, fmt.Errorf("lock: not supported on %s", goos)
 	}
+}
+
+// windowsSessionTargets returns a target per session with a user helper, plus
+// a failed entry for each signed-in session without one, or for the whole
+// listing when it cannot be read.
+func windowsSessionTargets(helpers []*sessionbroker.Session) ([]sessionLockTarget, error) {
+	targets := windowsLockTargets(helpers)
+	if len(targets) == 0 {
+		return nil, errors.New("lock: no signed-in user session to lock: no Breeze user helper is connected in any session")
+	}
+	sessions, err := listWindowsSessions()
+	if err != nil {
+		// Without the listing a session with no helper cannot be named;
+		// say so rather than let the result read as every session.
+		targets = append(targets, failedLockTarget("other sessions",
+			fmt.Errorf("could not list the device's sessions, so any without a Breeze user helper were not locked: %v", err)))
+	} else {
+		targets = append(targets, windowsSessionsWithoutHelper(sessions, helpers)...)
+	}
+	return targets, nil
 }
 
 // windowsLockTargets returns one target per (session, user) with a connected
@@ -213,14 +226,20 @@ func windowsSessionsWithoutHelper(sessions []sessionbroker.DetectedSession, help
 	}
 	var targets []sessionLockTarget
 	for _, s := range sessions {
-		if s.Type == "services" || s.Username == "" || covered[s.Session] {
+		// No username and no read error: nobody is signed in (the logon
+		// screen). A username that could not be read is still a user.
+		if s.Type == "services" || (s.Username == "" && !s.UsernameUnknown) || covered[s.Session] {
 			continue
 		}
 		if s.State != "active" && s.State != "disconnected" {
 			continue
 		}
+		who := s.Username
+		if who == "" {
+			who = "unknown user"
+		}
 		targets = append(targets, failedLockTarget(
-			fmt.Sprintf("session %s (%s)", s.Session, s.Username),
+			fmt.Sprintf("session %s (%s)", s.Session, who),
 			errors.New("no Breeze user helper is connected in this session"),
 		))
 	}
@@ -260,7 +279,8 @@ func helperLockTarget(label, winSessionID string, sender commandSender) sessionL
 }
 
 // verifyWindowsLock watches a session's lock state for up to lockVerifyWindow.
-// Locked: lockLocked. Read as unlocked to the end: lockFailed. Never readable:
+// Locked: lockLocked. Read as unlocked for the whole window: lockFailed.
+// Never readable, or the command ran out of time before the window ended:
 // lockRequested, since the request was made but nothing can say whether it
 // took.
 func verifyWindowsLock(ctx context.Context, winSessionID string) lockOutcome {
@@ -275,8 +295,12 @@ func verifyWindowsLock(ctx context.Context, winSessionID string) lockOutcome {
 			seenUnlocked = true
 		}
 		remaining := time.Until(deadline)
-		if remaining <= 0 || ctx.Err() != nil {
+		if remaining <= 0 {
 			break
+		}
+		if ctx.Err() != nil {
+			// Cut short: not watched long enough to say it did not lock.
+			return lockOutcome{status: lockRequested}
 		}
 		timer := time.NewTimer(min(lockVerifyPoll, remaining))
 		select {

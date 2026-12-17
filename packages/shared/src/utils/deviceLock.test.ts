@@ -12,6 +12,15 @@ describe('agentSupportsLock (#14375)', () => {
     expect(agentSupportsLock(LOCK_MIN_AGENT_VERSION)).toBe(true);
     expect(agentSupportsLock(`${LOCK_MIN_AGENT_VERSION}-rc.1`)).toBe(true);
     expect(agentSupportsLock(' 1.0.0 ')).toBe(true);
+    expect(agentSupportsLock('\t1.0.0\r\n')).toBe(true);
+  });
+
+  it('trims only ASCII whitespace, exactly as the preflight SQL does', () => {
+    // The select-all-matching preflight uses btrim over space and \t..\r; a
+    // wider trim here would let the two disagree on the same device.
+    for (const v of ['\u00a00.134.0', '0.134.0\u00a0', '\ufeff0.134.0', '0.134.0\u2003']) {
+      expect(agentSupportsLock(v), JSON.stringify(v)).toBe(false);
+    }
   });
 
   it('refuses older and unparseable versions (fails closed)', () => {
