@@ -178,6 +178,35 @@ describe('decideRestartBitLocker (#13202)', () => {
     await expect(decideRestartBitLocker(DEVICE, 'reboot', {})).resolves.toEqual({ kind: 'unchanged' });
   });
 
+  // #13203: the operator's one-restart choice.
+  it('none skips the policy read and sends no key', async () => {
+    policy(true);
+    for (const type of ['reboot', 'reboot_safe_mode', 'force_reboot', 'schedule_reboot']) {
+      // Windows, policy on, a too-old agent and a delay would each refuse or suspend.
+      await expect(
+        decideRestartBitLocker({ ...DEVICE, agentVersion: '0.1.0' }, type, { delay: 5 }, { choice: 'none' }),
+      ).resolves.toEqual({ kind: 'unchanged' });
+    }
+    await expect(decideRestartBitLocker(DEVICE, 'reboot', {}, { choice: 'none' })).resolves.toEqual({ kind: 'unchanged' });
+    expect(resolvePolicyMock).not.toHaveBeenCalled();
+    expect(withDbTransactionMock).not.toHaveBeenCalled();
+    expect(writeAuditMock).not.toHaveBeenCalled();
+  });
+
+  it('none with an unreadable policy leaves no policy_unavailable audit', async () => {
+    resolvePolicyMock.mockRejectedValue(new Error('redis down'));
+    await expect(decideRestartBitLocker(DEVICE, 'reboot', {}, { choice: 'none' })).resolves.toEqual({ kind: 'unchanged' });
+    expect(writeAuditMock).not.toHaveBeenCalled();
+  });
+
+  it('policy behaves as absent', async () => {
+    policy(true);
+    await expect(decideRestartBitLocker(DEVICE, 'reboot', {}, { choice: 'policy' })).resolves.toEqual({ kind: 'suspend' });
+    await expect(decideRestartBitLocker(DEVICE, 'reboot', { delay: 5 }, { choice: 'policy' }))
+      .resolves.toEqual({ kind: 'delay_not_allowed' });
+    expect(resolvePolicyMock).toHaveBeenCalledWith(DEVICE.id);
+  });
+
   it('never returns a payload, so it can never emit the key as false', async () => {
     for (const on of [true, false, null]) {
       policy(on);

@@ -285,6 +285,52 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
       expect(resolvePolicyMock).not.toHaveBeenCalled();
     });
 
+    // #13203: the operator's one-restart choice.
+    it('none on a reboot reaches the decision: queued with no suspend option, key absent, policy not read', async () => {
+      selectReturning(WINDOWS);
+      const res = await dispatchDeviceCommand({
+        deviceId: DEVICE, type: 'reboot', payload: {}, bitLockerChoice: 'none', deferDelivery: true,
+      });
+      expect(res).toMatchObject({ ok: true });
+      const [, , payload, , opts] = queueCommandMock.mock.calls[0]!;
+      expect(payload).toEqual({});
+      expect((opts as Record<string, unknown>).bitlockerSuspend).toBeUndefined();
+      // The choice is consumed here; it never reaches the queue.
+      expect(JSON.stringify(opts)).not.toContain('bitLockerChoice');
+      expect(resolvePolicyMock).not.toHaveBeenCalled();
+    });
+
+    it('policy choice on a reboot still follows the policy', async () => {
+      selectReturning(WINDOWS);
+      await dispatchDeviceCommand({
+        deviceId: DEVICE, type: 'reboot', payload: {}, bitLockerChoice: 'policy', deferDelivery: true,
+      });
+      expect(queueCommandMock.mock.calls[0]![4]).toEqual(expect.objectContaining({ bitlockerSuspend: true }));
+      expect(JSON.stringify(queueCommandMock.mock.calls[0]![4])).not.toContain('bitLockerChoice');
+    });
+
+    it.each(['none', 'policy'] as const)('refuses the choice %s on a non-restart type', async (choice) => {
+      selectReturning(WINDOWS);
+      const res = await dispatchDeviceCommand({
+        deviceId: DEVICE, type: 'refresh_inventory', payload: {}, bitLockerChoice: choice,
+      });
+      expect(res).toMatchObject({ ok: false, code: 'bitlocker_choice_not_applicable' });
+      expect(queueCommandMock).not.toHaveBeenCalled();
+    });
+
+    it.each(['none', 'policy'] as const)('refuses the choice %s when an AI decided the command', async (choice) => {
+      selectReturning(WINDOWS);
+      const res = await dispatchDeviceCommand({
+        deviceId: DEVICE,
+        type: 'reboot',
+        payload: {},
+        bitLockerChoice: choice,
+        aiOrigin: { kind: 'ai_agent', id: 'agent-1' } as never,
+      });
+      expect(res).toMatchObject({ ok: false, code: 'bitlocker_choice_not_applicable' });
+      expect(queueCommandMock).not.toHaveBeenCalled();
+    });
+
     it('a non-restart command never reads the policy', async () => {
       selectReturning(WINDOWS);
       await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory', payload: {}, deferDelivery: true });

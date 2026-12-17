@@ -29,6 +29,9 @@ import {
   BITLOCKER_SUSPEND_DELAY_MESSAGE,
   decideRestartBitLocker,
 } from './restartBitLocker';
+
+const BITLOCKER_CHOICE_NOT_APPLICABLE_MESSAGE =
+  'A BitLocker choice applies only to a restart an operator sends.';
 import { captureException } from './sentry';
 import { CommandTypes } from './commandTypes';
 import {
@@ -44,7 +47,7 @@ import {
 import { deviceTenantAcceptsCommand, TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
 import { decryptCommandForDelivery, toAgentCommandFrame } from './sensitiveCommandPayload';
 
-import type { AiOriginRef } from '@breeze/shared';
+import { isRestartCommandType, type AiOriginRef, type RestartBitLockerChoice } from '@breeze/shared';
 
 export type DispatchDeviceCommandInput = {
   deviceId: string;
@@ -61,6 +64,13 @@ export type DispatchDeviceCommandInput = {
   commandId?: string;
   /** #5022 W01 — who DECIDED this command, when an AI surface did. */
   aiOrigin?: AiOriginRef;
+  /**
+   * #13203 — the operator's choice for this one restart: `none` sends it
+   * without the BitLocker suspend. Console restart routes only; refused for a
+   * non-restart type and for an AI-decided command. Consumed here, never
+   * forwarded to the queue.
+   */
+  bitLockerChoice?: RestartBitLockerChoice;
   /**
    * #7187 — persist the row but do NOT claim or push it; return a `deliver()`
    * continuation instead (the #3445 `scriptDispatch` shape).
@@ -129,6 +139,11 @@ export type DispatchDeviceCommandResult =
          * which the agent refuses to combine with a suspend.
          */
         | 'bitlocker_suspend_delay'
+        /**
+         * #13203: `bitLockerChoice` came with a non-restart type or an AI
+         * origin; only an operator's restart may carry it.
+         */
+        | 'bitlocker_choice_not_applicable'
         /**
          * #13624: a `script` command whose requester the delivery-time check
          * would cancel for (no membership granting scripts:execute on the
@@ -240,6 +255,10 @@ async function prepareDeviceCommand(
   if (payloadCarriesRestartSuspendKey(input.payload)) {
     return { ok: false, code: 'bitlocker_suspend_not_allowed', error: RESTART_SUSPEND_NOT_ALLOWED_MESSAGE };
   }
+  // #13203: the operator's choice belongs to an operator's restart only.
+  if (input.bitLockerChoice !== undefined && (input.aiOrigin || !isRestartCommandType(input.type))) {
+    return { ok: false, code: 'bitlocker_choice_not_applicable', error: BITLOCKER_CHOICE_NOT_APPLICABLE_MESSAGE };
+  }
   const [device] = await db.select().from(devices).where(eq(devices.id, input.deviceId)).limit(1);
   if (!device) return { ok: false, code: 'device_not_found', error: 'Device not found' };
 
@@ -331,7 +350,7 @@ async function prepareDeviceCommand(
   // for a restart that would otherwise go out. The key is added by
   // `queueCommand` behind its own fence, from the server-only option; the
   // returned payload carries it too, for the push below.
-  const bitlocker = await decideRestartBitLocker(device, input.type, payload);
+  const bitlocker = await decideRestartBitLocker(device, input.type, payload, { choice: input.bitLockerChoice });
   if (bitlocker.kind === 'delay_not_allowed') {
     return { ok: false, code: 'bitlocker_suspend_delay', error: BITLOCKER_SUSPEND_DELAY_MESSAGE };
   }
