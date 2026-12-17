@@ -100,3 +100,7 @@ it('accepts an empty later run before a series exists only with a pinned base', 
   expect(checkSeedResult(later, empty, false)).toBeNull();
   expect(checkSeedResult({...later, baseSnapshotId: null}, empty, false)).toBe('seed_result_missing');
 });
+
+it.each(['deferred_for_update', 'deferred_for_reboot'] as const)('refuses a published slice that claims %s', seedStopReason => {
+  expect(checkSeedResult(stamp, {...published, seedStopReason}, true)).toBe('seed_result_mismatch');
+});

@@ -152,10 +152,13 @@ it('skips pauses before limiting the failure streak and keeps real failures on e
     // Nothing else escalates its failures, so it always counts.
     {...seed, seedSeriesId: null, seedResult: deferred},
     {...seed, seedSeriesId: null, seedResult: empty},
+    // A slice that published is never a deliberate stop, whatever it claims.
+    {...seed, seedResult: deferred, errorLog: 'seed_snapshot_dropped'},
+    {...seed, seedResult: {...deferred, seedCoverageKind: 'selection_complete'}},
     {...seed, seedResult: {seedStopReason: 'base_unavailable'}},
     {...seed, seedResult: deferred, errorLog: 'seed_result_missing'},
     {...seed, seedResult: deferred, errorLog: 'seed_result_mismatch'},
     {...seed, seedResult: empty, errorLog: '[stale-backup-reaper] stalled'},
   ].map((row, i) => ({...row, completedAt: at(28 + i)})));
-  expect(await evaluate(12)).toMatchObject({passed: false, actualValue: 11});
+  expect(await evaluate(14)).toMatchObject({passed: false, actualValue: 13});
 });

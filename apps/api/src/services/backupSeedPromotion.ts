@@ -3,6 +3,7 @@ import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import { db, withDbTransaction, withSystemDbAccessContextIsolated } from '../db';
 import { backupJobs, backupSnapshots, backupSeedSeries, devices, backupSnapshotAttestations } from '../db/schema';
 import { retryFields } from './backupSeedContinuation';
+import { deferredSlice } from './backupSeedOutcome';
 import { seedSelectionLock } from './backupSeedBlock';
 import { isPgUniqueViolation } from '../utils/pgErrors';
 
@@ -46,6 +47,8 @@ export function checkSeedResult(job: Stamp & {baseSnapshotId?: string | null}, r
       job.seedOrdinal !== result.seedOrdinal || job.seedBaseEpoch !== result.seedBaseEpoch) {
     return 'seed_result_mismatch';
   }
+  // A deferred slice never ran, so it cannot have published.
+  if (deferredSlice(result)) return 'seed_result_mismatch';
   const parsed = seedPublishSchema.safeParse(result);
   if (!parsed.success) return 'seed_result_missing';
   const {seedCaptureStartedAt, seedCaptureEndedAt, seedBytesRemaining, seedCutoffAt} = parsed.data;

@@ -1,4 +1,3 @@
-import { intentionalSeedStop } from '../../services/backupSeedOutcome';
 import { and, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../../db';
 import { reportBackupDbFallback } from './dbFallbackReport';
@@ -68,7 +67,7 @@ function isUuid(value?: string | null): value is string {
 
 // Use the owning job even for unlabelled verification rows and
 // after retention removes a checkpoint snapshot. Batch the readiness lookup.
-export async function checkpointJobIds(orgId: string, jobIds: string[], purpose?: 'readiness'): Promise<Set<string>> {
+export async function checkpointJobIds(orgId: string, jobIds: string[]): Promise<Set<string>> {
   const ids = new Set(jobIds);
   const checkpoints = new Set(backupJobs
     .filter(job => ids.has(job.id) && jobOrgById.get(job.id) === orgId && String(job.status) === 'checkpointed')
@@ -81,7 +80,7 @@ export async function checkpointJobIds(orgId: string, jobIds: string[], purpose?
       .where(and(
         eq(backupJobsTable.orgId, orgId),
         inArray(backupJobsTable.id, persisted),
-        or(eq(backupJobsTable.status, 'checkpointed'), purpose === 'readiness' ? intentionalSeedStop() : undefined),
+        eq(backupJobsTable.status, 'checkpointed'),
       )));
     for (const row of rows) checkpoints.add(row.id);
   }
