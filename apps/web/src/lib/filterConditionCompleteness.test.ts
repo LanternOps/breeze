@@ -35,6 +35,8 @@ describe('conditionIsComplete with the field definition (saving a rule, #14356)'
     ['a Date', c('lastSeenAt', 'after', new Date('2026-01-31T10:00:00Z')), when, true],
     ['an invalid Date', c('lastSeenAt', 'after', new Date('nope')), when, false],
     ['an unreadable date-time', c('lastSeenAt', 'after', 'yesterday-ish'), when, false],
+    ['a day that does not exist', c('warrantyEnd', 'before', '2026-02-30'), date, false],
+    ['a date-time on a day that does not exist', c('lastSeenAt', 'after', '2026-02-30T10:00'), when, false],
     ['a cleared date', c('warrantyEnd', 'before', ''), date, false],
     ['a range with both ends', c('lastSeenAt', 'between', { from: '2026-01-01', to: '2026-02-01' }), when, true],
     ['a range with a blank end', c('lastSeenAt', 'between', { from: '2026-01-01', to: '' }), when, false],

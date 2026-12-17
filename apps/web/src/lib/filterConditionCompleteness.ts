@@ -6,13 +6,14 @@
  */
 import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
 import { NO_VALUE_OPERATORS } from '@/components/devices/filterMigration';
+import { heldDateTimeInstant } from '@/lib/filterDateTime';
 
 const isBlank = (v: unknown): boolean =>
   v === null || v === undefined || (typeof v === 'string' && v.trim() === '') ||
   (typeof v === 'number' && Number.isNaN(v));
 
-const isReadableDate = (v: unknown): boolean =>
-  v instanceof Date ? !Number.isNaN(v.getTime()) : typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Date.parse(v));
+// Readable as the value input reads it (2026-02-30 is not March 2nd).
+const isReadableDate = (v: unknown): boolean => heldDateTimeInstant(v) !== null;
 
 const isNumber = (v: unknown): boolean =>
   (typeof v === 'number' && Number.isFinite(v)) ||
