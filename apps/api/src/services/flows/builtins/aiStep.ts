@@ -42,6 +42,7 @@ import {
   reserveAiBudget,
 } from '../../aiBudgetReservations';
 import { checkGuardrails } from '../../aiGuardrails';
+import { sanitizeUntrustedToolText } from '../../aiInputSanitizer';
 import {
   anthropicClientFor,
   attemptsOf,
@@ -60,7 +61,7 @@ import { legacyThinksWhenOmitted } from '../../aiModel';
 import { aiTools, executeTool, toolManagesDbContext } from '../../aiTools';
 import { fenceRegisteredRawTextFields, RAW_TEXT_FIELDS_BY_TOOL } from '../../aiToolOutput';
 import { stripPageResumeJson } from '../../aiToolPageResume';
-import { redactSecretsFromOutput } from '../../secretRedaction';
+import { redactSecretsDeep, redactSecretsFromOutput } from '../../secretRedaction';
 import { captureException } from '../../sentry';
 import { executeTenantToolDetailed } from '../../toolSources/execute';
 import { guardrailCheckForTenantTool } from '../../toolSources/guardrails';
@@ -126,17 +127,19 @@ function report(err: unknown, ctx: BuiltinContext, site: string): void {
  * `coreTool` fences the machine-authored fields registered for that tool, as chat and MCP results do.
  */
 function asToolData(text: string, coreTool?: string): string {
-  const redacted = redactSecretsFromOutput(text);
+  const fenced = coreTool !== undefined && Object.hasOwn(RAW_TEXT_FIELDS_BY_TOOL, coreTool);
   let data: unknown;
+  let preview: string;
   try {
-    data = JSON.parse(redacted);
-  } catch {
-    data = { text: redacted };
-  }
-  let preview = redacted;
-  if (coreTool && coreTool in RAW_TEXT_FIELDS_BY_TOOL) {
-    data = fenceRegisteredRawTextFields(coreTool, data);
+    // Parse first: redacting the raw JSON can eat a closing quote, and the
+    // fence matches field names, so it would miss text that no longer parses.
+    data = JSON.parse(text);
+    if (fenced) data = fenceRegisteredRawTextFields(coreTool, data);
+    data = redactSecretsDeep(data);
     preview = JSON.stringify(data);
+  } catch {
+    preview = redactSecretsFromOutput(fenced ? sanitizeUntrustedToolText(text) : text);
+    data = { text: preview };
   }
   const wrapped = JSON.stringify({ tool_result_data: data });
   if (wrapped.length <= TOOL_RESULT_MAX_CHARS) return wrapped;
