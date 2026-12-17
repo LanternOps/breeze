@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from './index';
-import { tightenLockTimeout } from './lockTimeout';
+import { lockTimeoutWasChanged, tightenLockTimeout } from './lockTimeout';
 import { pgErrorCode } from '../utils/pgErrors';
 
 /**
@@ -39,29 +39,49 @@ export function bootSeedLockKeyText(name: string): string {
   return `breeze:boot-seed:${name}`;
 }
 
+/** {@link takeXactLock} gave up: another live transaction still held the lock after `waitedMs`. */
+export class LockWaitTimeoutError extends Error {
+  constructor(readonly keyText: string, readonly waitedMs: number, options?: ErrorOptions) {
+    super(`Advisory lock "${keyText}" was still held after ${waitedMs / 1000}s`, options);
+    this.name = 'LockWaitTimeoutError';
+  }
+}
+
+/**
+ * Wait for the transaction-level advisory lock hashed from `keyText`, at most
+ * `boundMs`, or a stricter `lock_timeout` the transaction already has. The bound
+ * is for this lock only: later statements keep the row-lock waits they had.
+ * Call it inside a transaction, which holds the lock until it ends.
+ */
+export async function takeXactLock(keyText: string, boundMs: number): Promise<void> {
+  const priorMs = await tightenLockTimeout(db, boundMs);
+  try {
+    await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${keyText}, 0))`);
+  } catch (err) {
+    // 55P03 = lock_not_available, i.e. `lock_timeout` ended the wait.
+    if (pgErrorCode(err) !== '55P03') throw err;
+    const waitedMs = priorMs === null || lockTimeoutWasChanged(priorMs, boundMs) ? boundMs : priorMs;
+    throw new LockWaitTimeoutError(keyText, waitedMs, { cause: err });
+  }
+  if (priorMs !== null) await db.execute(sql`SELECT set_config('lock_timeout', ${`${priorMs}ms`}, true)`);
+}
+
 export async function runBootSeed<T>(
   name: string,
   seed: () => Promise<T>,
   options: { lockTimeoutMs?: number; logger?: Pick<Console, 'warn'> } = {},
 ): Promise<BootSeedResult<T>> {
-  const boundMs = options.lockTimeoutMs ?? BOOT_SEED_LOCK_TIMEOUT_MS;
-  let waiting = false;
+  const keyText = bootSeedLockKeyText(name);
   try {
     const value = await withSystemDbAccessContext(async () => {
-      const priorMs = await tightenLockTimeout(db, boundMs);
-      waiting = true;
-      await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${bootSeedLockKeyText(name)}, 0))`);
-      waiting = false;
-      // The bound is for this lock only: the seed keeps the row-lock waits it always had.
-      if (priorMs !== null) await db.execute(sql`SELECT set_config('lock_timeout', ${`${priorMs}ms`}, true)`);
+      await takeXactLock(keyText, options.lockTimeoutMs ?? BOOT_SEED_LOCK_TIMEOUT_MS);
       return seed();
     });
     return { ran: true, value };
   } catch (err) {
-    // 55P03 = lock_not_available, i.e. `lock_timeout` ended the wait above.
-    if (!waiting || pgErrorCode(err) !== '55P03') throw err;
+    if (!(err instanceof LockWaitTimeoutError) || err.keyText !== keyText) throw err;
     (options.logger ?? console).warn(
-      `[startup] Boot seed "${name}" is still running on another process after ${boundMs / 1000}s; continuing without it`,
+      `[startup] Boot seed "${name}" is still running on another process after ${err.waitedMs / 1000}s; continuing without it`,
     );
     return { ran: false };
   }

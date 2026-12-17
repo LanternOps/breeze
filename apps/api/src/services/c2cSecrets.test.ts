@@ -22,6 +22,7 @@ function chainMock(resolvedValue: unknown = []) {
 
 vi.mock('../db', () => ({
   db: {
+    execute: vi.fn(async () => []),
     select: (...args: unknown[]) => selectMock(...(args as [])),
     update: (...args: unknown[]) => updateMock(...(args as [])),
   },

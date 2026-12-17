@@ -36,7 +36,7 @@ import { backfillC2cConnectionSecrets } from '../../services/c2cSecrets';
 import { encryptSecret } from '../../services/secretCrypto';
 import { seedBuiltInPlaybooks } from '../../services/builtInPlaybooks';
 import { createOrganization, createPartner, createUser } from './db-utils';
-import { admin, lockCount, otherProcess, otherProcessHolding, until } from './bootSeedHarness';
+import { admin, lockCount, otherProcess, otherProcessHolding, terminateHolders, until } from './bootSeedHarness';
 
 const system = <T>(fn: () => Promise<T>) => withSystemDbAccessContext(fn);
 afterAll(async () => { await admin.end({ timeout: 5 }); });
@@ -47,11 +47,28 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
+/** The statements the request pool sends while `run` runs. */
+async function record(run: () => Promise<unknown>): Promise<string[]> {
+  recorder.statements = [];
+  recorder.on = true;
+  try { await run(); } finally { recorder.on = false; }
+  return recorder.statements;
+}
+
 /** Start two boots of one seed, hold both at its lock, then let them go. */
 async function twoBootsAtTheLock<T>(name: string, seed: () => Promise<T>): Promise<T[]> {
+  const results = await twoAtTheLock(name, () => runBootSeed(name, seed));
+  return results.map((r) => {
+    if (!r.ran) throw new Error('a boot skipped its seed');
+    return r.value;
+  });
+}
+
+/** {@link twoBootsAtTheLock} for a boot step that takes the seed's lock itself. */
+async function twoAtTheLock<T>(name: string, step: () => Promise<T>): Promise<T[]> {
   const key = bootSeedLockKeyText(name);
   const gate = await otherProcessHolding(key);
-  const boots = [runBootSeed(name, seed), runBootSeed(name, seed)];
+  const boots = [step(), step()];
   const settled = Promise.allSettled(boots);
   try {
     await until('both boots to wait at the lock', async () => (await lockCount(key, false)) === 2, 5_000);
@@ -59,11 +76,7 @@ async function twoBootsAtTheLock<T>(name: string, seed: () => Promise<T>): Promi
     await gate.commit();
     await settled;
   }
-  const results = await Promise.all(boots);
-  return results.map((r) => {
-    if (!r.ran) throw new Error('a boot skipped its seed');
-    return r.value;
-  });
+  return Promise.all(boots);
 }
 
 const deleteSystemScripts = () => system(() => db.delete(scripts).where(eq(scripts.isSystem, true)));
@@ -102,12 +115,16 @@ describe('two boots of a locked seed at the same moment', () => {
     expect(new Set(keys).size).toBe(keys.length);
   }, 60_000);
 
-  it('C2C secrets: each connection is encrypted once between them', async () => {
+  it.each([500, 5])('C2C secrets: each connection is written once between them (batches of %i)', async (batchSize) => {
     const org = await createOrganization({ partnerId: (await createPartner()).id });
     const ids: string[] = [];
     for (let i = 0; i < 12; i += 1) ids.push(await c2cRow(org.id, { clientSecret: `plain-${i}` }));
-    const results = await twoBootsAtTheLock('c2c-secrets-backfill', () => backfillC2cConnectionSecrets());
-    expect(results.map((r) => r.updated).sort((a, b) => a - b)).toEqual([0, ids.length]);
+    let results: Array<{ updated: number }> = [];
+    const statements = await record(async () => {
+      results = await twoAtTheLock('c2c-secrets-backfill', () => backfillC2cConnectionSecrets(batchSize));
+    });
+    expect(statements.filter((s) => /^update "c2c_connections"/i.test(s))).toHaveLength(ids.length);
+    expect(results.reduce((n, r) => n + r.updated, 0)).toBe(ids.length);
     for (const id of ids) expect((await readC2c(id)).clientSecret).toMatch(/^enc:/);
   }, 60_000);
 
@@ -149,23 +166,12 @@ describe('two boots of a seed that needs no lock', () => {
 });
 
 describe('one process: the statements of a boot are main\'s plus the lock', () => {
-  async function record(run: () => Promise<unknown>): Promise<string[]> {
-    recorder.statements = [];
-    recorder.on = true;
-    try { await run(); } finally { recorder.on = false; }
-    return recorder.statements;
-  }
-
   const seeds: Array<[string, () => Promise<unknown>, () => Promise<unknown>]> = [
     ['system-script-library', deleteSystemScripts, ensureSystemLibraryScripts],
     ['audit-baseline-templates', async () => {
       await createOrganization({ partnerId: (await createPartner()).id });
       await system(() => db.delete(auditBaselines));
     }, seedDefaultAuditBaselines],
-    ['c2c-secrets-backfill', async () => {
-      await system(() => db.delete(c2cConnections));
-      await c2cRow((await createOrganization({ partnerId: (await createPartner()).id })).id, { clientSecret: 'plain' });
-    }, () => backfillC2cConnectionSecrets()],
   ];
   it.each(seeds)('%s', async (name, reset, seed) => {
     if (name === 'audit-baseline-templates') await createOrganization({ partnerId: (await createPartner()).id });
@@ -181,13 +187,71 @@ describe('one process: the statements of a boot are main\'s plus the lock', () =
     expect([...boot.slice(0, firstSeedStatement - 3), ...boot.slice(firstSeedStatement)]).toEqual(unlocked);
     expect(unlocked.length).toBeGreaterThan(3);
     // Nothing of the seed ran before the lock: what precedes it is the access context prologue.
-    expect(boot.slice(0, firstSeedStatement - 3).some((s) => /scripts|audit_baselines|c2c_connections/.test(s))).toBe(false);
+    expect(boot.slice(0, firstSeedStatement - 3).some((s) => /scripts|audit_baselines/.test(s))).toBe(false);
+  }, 60_000);
+
+  it('c2c-secrets-backfill: nothing to do is one locked read; each batch of work is one locked transaction', async () => {
+    await system(() => db.delete(c2cConnections));
+    const kinds = async () => (await record(() => backfillC2cConnectionSecrets(2))).map((s) =>
+      /pg_advisory_xact_lock/.test(s) ? 'lock' : /lock_timeout/.test(s) ? 'bound' : /^select set_config\('breeze\./.test(s) ? 'context'
+        : /^select .* from "c2c_connections"/.test(s) ? 'read' : /^update "c2c_connections"/.test(s) ? 'write' : s.trim());
+    const LOCKED_READ = ['begin', 'context', 'bound', 'lock', 'bound', 'read'];
+    expect(await kinds()).toEqual([...LOCKED_READ, 'commit']);
+    const orgId = (await createOrganization({ partnerId: (await createPartner()).id })).id;
+    for (let i = 0; i < 3; i += 1) await c2cRow(orgId, { clientSecret: `plain-${i}` });
+    expect(await kinds()).toEqual([
+      ...LOCKED_READ, 'write', 'write', 'commit', ...LOCKED_READ, 'write', 'commit', ...LOCKED_READ, 'commit']);
   }, 60_000);
 });
 
 describe('C2C backfill beside live traffic', () => {
   const FIRST = '00000000-0000-4000-8000-000000000001';
   const SECOND = '00000000-0000-4000-8000-000000000002';
+
+  /** Backends stopped at a row another transaction holds: here, the backfill's. */
+  const waitingForARow = () => admin`SELECT pid FROM pg_locks WHERE NOT granted AND locktype = 'transactionid'`;
+
+  /** A backfill in batches of one that has finished FIRST and is stopped at SECOND by a request. */
+  async function backfillStoppedInItsSecondBatch() {
+    const org = await createOrganization({ partnerId: (await createPartner()).id });
+    await c2cRow(org.id, { id: FIRST, clientSecret: 'first-plain' });
+    await c2cRow(org.id, { id: SECOND, clientSecret: 'second-plain' });
+    const request = await otherProcess();
+    await request.sql`UPDATE c2c_connections SET display_name = 'held' WHERE id = ${SECOND}`;
+    const backfill = backfillC2cConnectionSecrets(1);
+    backfill.catch(() => {}); // Each test awaits the outcome itself.
+    await until('the backfill to wait for the second row', async () => (await waitingForARow()).length > 0)
+      .catch(async (err) => { await request.rollback(); throw err; });
+    return { request, backfill };
+  }
+
+  it('a refresh of a row in a finished batch does not wait for the batch in progress', async () => {
+    const { request, backfill } = await backfillStoppedInItsSecondBatch();
+    const refreshed = encryptSecret('fresh-token')!;
+    try {
+      await system(async () => {
+        await db.execute(sql`SELECT set_config('lock_timeout', '2000ms', true)`);
+        await db.update(c2cConnections).set({ accessToken: refreshed }).where(eq(c2cConnections.id, FIRST));
+      });
+      expect(await waitingForARow()).toHaveLength(1); // The second batch is still in progress.
+    } finally { await request.commit(); }
+    expect(await backfill).toEqual({ scanned: 2, updated: 2 });
+    expect(await readC2c(FIRST)).toMatchObject({ accessToken: refreshed, clientSecret: expect.stringMatching(/^enc:/) });
+    expect((await readC2c(SECOND)).clientSecret).toMatch(/^enc:/);
+  }, 60_000);
+
+  it('a process that dies between batches leaves the finished ones, and the next boot does the rest', async () => {
+    const { request, backfill } = await backfillStoppedInItsSecondBatch();
+    try {
+      const [dying] = await waitingForARow();
+      await admin`SELECT pg_terminate_backend(${dying!.pid})`;
+      await expect(backfill).rejects.toThrow();
+    } finally { await request.commit(); }
+    expect((await readC2c(FIRST)).clientSecret).toMatch(/^enc:/);
+    expect((await readC2c(SECOND)).clientSecret).toBe('second-plain');
+    expect(await backfillC2cConnectionSecrets(1)).toEqual({ scanned: 1, updated: 1 });
+    expect((await readC2c(SECOND)).clientSecret).toMatch(/^enc:/);
+  }, 60_000);
 
   it('a token refresh that commits while the backfill is running is kept', async () => {
     const org = await createOrganization({ partnerId: (await createPartner()).id });
@@ -196,9 +260,8 @@ describe('C2C backfill beside live traffic', () => {
     // A request holding the first row stops the backfill there, before it reaches the second.
     const request = await otherProcess();
     await request.sql`UPDATE c2c_connections SET display_name = 'held' WHERE id = ${FIRST}`;
-    const backfill = system(() => backfillC2cConnectionSecrets());
-    await until('the backfill to wait for the first row', async () =>
-      (await admin`SELECT 1 FROM pg_locks WHERE NOT granted AND locktype = 'transactionid'`).length > 0);
+    const backfill = backfillC2cConnectionSecrets();
+    await until('the backfill to wait for the first row', async () => (await waitingForARow()).length > 0);
 
     const refreshed = encryptSecret('fresh-token')!;
     const expires = new Date('2030-01-02T03:04:05.000Z');
@@ -214,16 +277,22 @@ describe('C2C backfill beside live traffic', () => {
     expect((await readC2c(FIRST)).displayName).toBe('held');
   }, 60_000);
 
-  /** Run the backfill, ending its backend if it is still selecting after `ms`. */
+  /** Run the backfill. One still selecting after `ms` never ends by itself: kill its batches until it rejects. */
   async function boundedBackfill(batchSize: number, ms = 5_000) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await system(async () => {
-        const [me] = await db.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
-        timer = setTimeout(() => void admin`SELECT pg_terminate_backend(${me!.pid})`, ms);
-        return backfillC2cConnectionSecrets(batchSize);
+    let settled = false;
+    let killing: Promise<void> | undefined;
+    const timer = setTimeout(() => {
+      killing = until('the endless backfill to stop', async () => {
+        if (!settled) await terminateHolders(bootSeedLockKeyText('c2c-secrets-backfill'));
+        return settled;
       });
-    } finally { clearTimeout(timer); }
+      killing.catch(() => {}); // Awaited below.
+    }, ms);
+    try { return await backfillC2cConnectionSecrets(batchSize); } finally {
+      settled = true;
+      clearTimeout(timer);
+      await killing;
+    }
   }
 
   it('values the backfill leaves alone do not keep it selecting forever', async () => {

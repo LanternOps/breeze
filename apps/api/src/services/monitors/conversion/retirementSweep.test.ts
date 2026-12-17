@@ -182,12 +182,14 @@ describe('runLegacyAlertingRetirement retries (W05d)', () => {
   });
 });
 
-/** Answer the sweep's three raw statements by what they ask. */
-function answerSweep(opts: { partners: () => string[]; lock?: () => boolean }) {
+/** Answer the sweep's raw statements by what they ask. `wait` runs when the sweep waits for a partner's lock. */
+function answerSweep(opts: { partners: () => string[]; lock?: () => boolean; wait?: () => void }) {
   h.execute.mockReset();
   h.execute.mockImplementation(async (query: unknown) => {
     const text = new PgDialect().sqlToQuery(query as never).sql;
     if (text.includes('pg_try_advisory_xact_lock')) return [{ locked: opts.lock?.() ?? true }];
+    if (text.includes('lock_timeout')) return [{ prior_ms: 0 }];
+    if (text.includes('pg_advisory_xact_lock')) { opts.wait?.(); return []; }
     if (text.includes('SELECT DISTINCT partner_id')) return opts.partners().map((partner_id) => ({ partner_id }));
     return h.inactiveRows;
   });
@@ -229,7 +231,7 @@ describe('several processes sweeping at once (#13656 W4f)', () => {
   });
 
   it('skips a partner another process is converting, sweeps the rest, and counts after a pass that skipped none', async () => {
-    const locks = [false, true, true, true];
+    const locks = [false, true];
     answerSweep({ partners: () => ['p1', 'p2'], lock: () => locks.shift() ?? true });
     const { db } = await import('../../../db');
     const countsAtRetry: number[] = [];
@@ -245,13 +247,34 @@ describe('several processes sweeping at once (#13656 W4f)', () => {
     expect(h.captureException).not.toHaveBeenCalled();
   });
 
-  it('never counts after a last pass that skipped a partner, so it cannot alarm for work in progress', async () => {
-    answerSweep({ partners: () => ['p1'], lock: () => false });
-    h.countRows = [{ rules: 3, watches: 0 }];
+  it('only the last attempt waits for a partner; the earlier ones ask once and move on', async () => {
+    const asked: string[] = [];
+    answerSweep({ partners: () => { asked.push('pass'); return ['p1']; },
+      lock: () => { asked.push('try'); return false; }, wait: () => { asked.push('wait'); } });
+    h.convertPartnerLegacy.mockResolvedValue({ converted: 1 });
     expect(await runLegacyAlertingRetirement({ retryDelaysMs: [0, 0] })).toMatchObject(
-      { partners: 0, failed: 0, skipped: 1, attempts: 3, remaining: null });
-    expect(h.previewPartnerConversion).not.toHaveBeenCalled();
-    expect(h.captureException).not.toHaveBeenCalled();
+      { partners: 1, converted: 1, failed: 0, skipped: 0, attempts: 3, remaining: { configPolicyAlertRules: 0 } });
+    expect(asked).toEqual(['pass', 'try', 'pass', 'try', 'pass', 'wait']);
+  });
+
+  it('a partner the last attempt could not get is reported and the rest are swept, then the rows are counted', async () => {
+    let waits = 0;
+    answerSweep({ partners: () => ['p1', 'p2'], wait: () => {
+      if (++waits === 1) throw Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' });
+    } });
+    h.countRows = [{ rules: 3, watches: 0 }];
+    expect(await runLegacyAlertingRetirement()).toMatchObject(
+      { partners: 1, failed: 0, skipped: 1, attempts: 1, remaining: { configPolicyAlertRules: 3 } });
+    expect(h.convertPartnerLegacy.mock.calls.map(([id]) => id)).toEqual(['p2']);
+    expect(error.mock.calls[0]![0]).toBe('[legacy-alerting-retirement] partner p1 was not processed: ' +
+      'another transaction still held its conversion lock after 300s');
+    expect(h.captureException).toHaveBeenCalledWith(expect.any(Error), undefined, { area: 'legacy_alerting_sweep', partnerId: 'p1' });
+    expect(h.captureException).toHaveBeenCalledWith(expect.any(LegacyAlertingUnretiredError), undefined, expect.anything());
+  });
+
+  it('any other error while waiting on the last attempt is a failure, not a partner left out', async () => {
+    answerSweep({ partners: () => ['p1'], wait: () => { throw new Error('connection lost'); } });
+    expect(await runLegacyAlertingRetirement()).toMatchObject({ failed: 1, skipped: 0 });
   });
 
   it.each(['preview_stale', 'conversion_contended', 'already_converted'] as const)(
@@ -264,11 +287,37 @@ describe('several processes sweeping at once (#13656 W4f)', () => {
       expect(h.captureException).not.toHaveBeenCalled();
     });
 
-  it('a lost conversion is a skip while another process still has the partner', async () => {
+  it('a lost conversion is a skip while another process still has the partner, if an attempt is left', async () => {
     const locks = [true, false];
     answerSweep({ partners: () => ['p1'], lock: () => locks.shift() ?? true });
     h.convertPartnerLegacy.mockRejectedValueOnce(new ConversionError('preview_stale', 'lost'));
-    expect(await runLegacyAlertingRetirement()).toMatchObject({ failed: 0, skipped: 1, remaining: null });
+    expect(await runLegacyAlertingRetirement({ retryDelaysMs: [0] })).toMatchObject({ partners: 1, failed: 0, skipped: 0, attempts: 2 });
+    expect(warn.mock.calls).toEqual([['[legacy-alerting-retirement] 1 partner(s) left to another process; retrying in 0s']]);
+    expect(h.captureException).not.toHaveBeenCalled();
+  });
+
+  it('on the last attempt, a conversion lost to a transaction still at work waits for it and sweeps the partner again', async () => {
+    let waits = 0;
+    answerSweep({ partners: () => ['p1'], lock: () => false, wait: () => { waits += 1; } });
+    h.convertPartnerLegacy.mockRejectedValueOnce(new ConversionError('preview_stale', 'lost')).mockResolvedValueOnce({ converted: 2 });
+    expect(await runLegacyAlertingRetirement()).toMatchObject({ partners: 1, converted: 2, failed: 0, skipped: 0, attempts: 1 });
+    expect(waits).toBe(2);
+    expect(h.captureException).not.toHaveBeenCalled();
+  });
+
+  it('a partner lost twice on the last attempt is a failure, not an endless sweep', async () => {
+    answerSweep({ partners: () => ['p1'], lock: () => false });
+    h.convertPartnerLegacy.mockRejectedValue(new ConversionError('preview_stale', 'lost'));
+    expect(await runLegacyAlertingRetirement()).toMatchObject({ partners: 0, failed: 1, skipped: 0 });
+    expect(h.convertPartnerLegacy).toHaveBeenCalledTimes(2);
+    expect(h.captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it('a partner another process finished during the last attempt needs nothing more', async () => {
+    const listed = [['p1'], []];
+    answerSweep({ partners: () => listed.shift() ?? [] });
+    h.convertPartnerLegacy.mockRejectedValueOnce(new ConversionError('already_converted', 'lost'));
+    expect(await runLegacyAlertingRetirement()).toMatchObject({ failed: 0, skipped: 0, remaining: { configPolicyAlertRules: 0 } });
     expect(h.captureException).not.toHaveBeenCalled();
   });
 

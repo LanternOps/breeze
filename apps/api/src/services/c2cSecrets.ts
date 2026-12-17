@@ -1,5 +1,6 @@
 import { and, eq, gt, sql } from 'drizzle-orm';
 import { db } from '../db';
+import { runBootSeed } from '../db/bootSeedLock';
 import { c2cConnections } from '../db/schema';
 import { decryptForColumn, encryptSecret, isEncryptedSecret } from './secretCrypto';
 
@@ -60,21 +61,27 @@ const isPlaintext = (column: typeof c2cConnections.clientSecret | typeof c2cConn
   (${column} <> '' AND ${column} NOT LIKE 'enc:v1:%' AND ${column} NOT LIKE 'enc:v2:%' AND ${column} NOT LIKE 'enc:v3:%')`;
 
 /**
- * Encrypt every connection that still stores a plaintext secret. Runs in the
- * caller's transaction.
+ * Encrypt every connection that still stores a plaintext secret, one batch per
+ * transaction (#13656 W4f). Call it with no database context held.
  *
- * Each batch is read with the row lock its update needs. A token refresh that
- * commits first is what the read returns, and a later one waits for this
- * transaction, so the update never writes back a value it did not just read
- * (#13656 W4f). The id cursor visits each row once, so a row this leaves as it
- * is (a value it cannot encrypt) is not selected again.
+ *  - Each batch takes the boot seed lock, reads its rows with the row lock the
+ *    update needs, writes them and commits. A token refresh that commits first
+ *    is what the read returns, and a later one waits for this batch, never for
+ *    the whole backfill. So the update never writes back a value it did not
+ *    just read.
+ *  - A process that dies leaves its finished batches encrypted, and the next
+ *    boot does the rest. Boots that run at once take turns: each batch reads
+ *    only what is still plaintext.
+ *  - The id cursor visits each row once, so a row this leaves as it is (a value
+ *    it cannot encrypt) is not selected again.
+ *  - If another process keeps the seed lock past its bound, this one stops.
  */
 export async function backfillC2cConnectionSecrets(batchSize = 500): Promise<{ scanned: number; updated: number }> {
   let scanned = 0;
   let updated = 0;
   let lastId: string | undefined;
 
-  while (true) {
+  const encryptNextBatch = async () => {
     const rows = await db
       .select({
         id: c2cConnections.id,
@@ -93,20 +100,15 @@ export async function backfillC2cConnectionSecrets(batchSize = 500): Promise<{ s
       .limit(batchSize)
       .for('no key update');
 
-    if (rows.length === 0) {
-      break;
-    }
-
-    scanned += rows.length;
-    lastId = rows[rows.length - 1]!.id;
-
+    let written = 0;
     for (const row of rows) {
       if (!hasPlaintextC2cConnectionSecrets(row)) {
         continue;
       }
 
-      // Deliberately no savepoint (#11225): a failed write fails the next batch
-      // read too, which rolls the backfill back, and the next boot retries it.
+      // Deliberately no savepoint (#11225): a failed write fails this batch's
+      // commit, which rolls the batch back and ends the backfill here. The next
+      // boot retries it.
       try {
         const encrypted = encryptC2cConnectionSecrets(row);
         await db
@@ -118,11 +120,20 @@ export async function backfillC2cConnectionSecrets(batchSize = 500): Promise<{ s
           })
           .where(eq(c2cConnections.id, row.id));
 
-        updated++;
+        written++;
       } catch (err) {
         console.error(`[C2CSecrets] Failed to encrypt secrets for connection ${row.id}:`, err);
       }
     }
+    return { read: rows.length, written, lastId: rows.at(-1)?.id };
+  };
+
+  while (true) {
+    const batch = await runBootSeed('c2c-secrets-backfill', encryptNextBatch);
+    if (!batch.ran || batch.value.read === 0) break;
+    scanned += batch.value.read;
+    updated += batch.value.written;
+    lastId = batch.value.lastId;
   }
 
   return { scanned, updated };

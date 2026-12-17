@@ -17,7 +17,7 @@ import { db, withSystemDbAccessContext } from '../../db';
 import { configPolicyAlertRules, configPolicyFeatureLinks, configurationPolicies, monitorConversions } from '../../db/schema';
 import { runLegacyAlertingRetirement } from '../../services/monitors/conversion/retirementSweep';
 import { createOrganization, createPartner } from './db-utils';
-import { admin, otherProcessHolding, until } from './bootSeedHarness';
+import { admin, lockCount, otherProcessHolding, until } from './bootSeedHarness';
 
 const policyIds: string[] = [];
 let warn: ReturnType<typeof vi.spyOn>;
@@ -92,14 +92,37 @@ describe('legacy alerting retirement with several processes', () => {
     expect(captured.exceptions).toEqual([]);
   }, 60_000);
 
-  it('does not count, or alarm, while another process still has a partner', async () => {
+  it.each(['rollback', 'commit'] as const)(
+    'the last attempt waits for an operator transaction on the partner (%s), then sweeps it', async (end) => {
+      const busy = await partnerWithLegacyRules();
+      const key = `monitor-conversion:${busy.partnerId}`;
+      const operator = await otherProcessHolding(key);
+      let settled = false;
+      const run = runLegacyAlertingRetirement().finally(() => { settled = true; });
+      try {
+        await until('the sweep to wait for the partner', async () => settled || (await lockCount(key, false)) === 1);
+        expect(settled).toBe(false);
+      } finally { await operator[end](); }
+
+      expect(await run).toMatchObject({ partners: 1, converted: 1, retired: 1, failed: 0, skipped: 0, attempts: 1, remaining: NONE_LEFT });
+      await expectRetiredOnce(busy.ruleIds);
+      expect(captured.exceptions).toEqual([]);
+    }, 60_000);
+
+  it('a partner still held after the last attempt\'s bound is reported, and the unretired rows are counted', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const busy = await partnerWithLegacyRules();
+    const free = await partnerWithLegacyRules();
     const other = await otherProcessHolding(`monitor-conversion:${busy.partnerId}`);
     try {
-      expect(await runLegacyAlertingRetirement({ retryDelaysMs: [10] })).toMatchObject(
-        { partners: 0, failed: 0, skipped: 1, attempts: 2, remaining: null });
+      expect(await runLegacyAlertingRetirement({ retryDelaysMs: [10], finalLockWaitMs: 300 })).toMatchObject({
+        partners: 1, failed: 0, skipped: 1, attempts: 2,
+        remaining: { configPolicyAlertRules: 2, configPolicyMonitoringWatches: 0 } });
     } finally { await other.rollback(); }
-    expect(captured.exceptions).toEqual([]);
+    await expectRetiredOnce(free.ruleIds);
+    const lines = error.mock.calls.map(([m]: unknown[]) => String(m));
+    expect(lines.filter((m: string) => m.includes(`partner ${busy.partnerId} was not processed`) && m.includes('0.3s'))).toHaveLength(1);
+    expect(captured.exceptions).toHaveLength(2);
     // The same process's next boot finds the lock free.
     expect(await runLegacyAlertingRetirement()).toMatchObject({ partners: 1, skipped: 0, remaining: NONE_LEFT });
   }, 60_000);

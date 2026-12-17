@@ -6,7 +6,7 @@
 import './setup';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
-import { db } from '../../db';
+import { db, withSystemDbAccessContext } from '../../db';
 import { BOOT_SEED_LOCK_TIMEOUT_MS, bootSeedLockKeyText, runBootSeed } from '../../db/bootSeedLock';
 import { admin, lockCount, otherProcessHolding, until } from './bootSeedHarness';
 
@@ -67,6 +67,19 @@ describe('runBootSeed (real Postgres)', () => {
     expect(work).not.toHaveBeenCalled();
     expect(log.warn).toHaveBeenCalledTimes(1);
     expect(await runBootSeed('t-bound', async () => 'later')).toEqual({ ran: true, value: 'later' });
+  });
+
+  it('reports the limit that ended the wait when an inherited one is stricter than the bound', async () => {
+    const holder = await otherProcessHolding(bootSeedLockKeyText('t-inherited'));
+    const log = logger();
+    try {
+      // The failed wait aborts this transaction, so the context itself rejects at its end.
+      await withSystemDbAccessContext(async () => {
+        await db.execute(sql`SELECT set_config('lock_timeout', '200ms', true)`);
+        expect(await runBootSeed('t-inherited', async () => 'no', { logger: log })).toEqual({ ran: false });
+      }).catch(() => {});
+    } finally { await holder.rollback(); }
+    expect(log.warn.mock.calls).toEqual([[expect.stringContaining('after 0.2s')]]);
   });
 
   it('the bound covers the wait for the lock only, not the seed', async () => {

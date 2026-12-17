@@ -2036,12 +2036,11 @@ async function bootstrap(): Promise<void> {
   }
 
   try {
-    await runBootSeed('c2c-secrets-backfill', async () => {
-      const result = await backfillC2cConnectionSecrets();
-      if (result.updated > 0) {
-        console.log(`[startup] Encrypted C2C secrets for ${result.updated} connection(s)`);
-      }
-    });
+    // Takes the seed lock itself, once per batch.
+    const result = await backfillC2cConnectionSecrets();
+    if (result.updated > 0) {
+      console.log(`[startup] Encrypted C2C secrets for ${result.updated} connection(s)`);
+    }
   } catch (err) {
     console.error('[startup] Failed to backfill C2C connection secrets:', err);
   }
@@ -2415,9 +2414,8 @@ async function bootstrap(): Promise<void> {
       .then((r) => {
         console.log(
           `[startup] Legacy alerting retirement: ${r.partners} partner(s) swept, ${r.converted} converted, ` +
-          `${r.retired} retired, ${r.failed} failed; ` + (r.remaining
-            ? `unretired rules=${r.remaining.configPolicyAlertRules} watches=${r.remaining.configPolicyMonitoringWatches}`
-            : `${r.skipped} left to another process, unretired rows not counted`),
+          `${r.retired} retired, ${r.failed} failed; ${r.skipped > 0 ? `${r.skipped} not processed; ` : ''}` +
+          `unretired rules=${r.remaining.configPolicyAlertRules} watches=${r.remaining.configPolicyMonitoringWatches}`,
         );
       })
       .catch((err) => {

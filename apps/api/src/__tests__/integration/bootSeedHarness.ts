@@ -18,6 +18,16 @@ export async function lockCount(keyText: string, granted: boolean): Promise<numb
   return row!.n as number;
 }
 
+/** Kill every backend that holds the 64-bit advisory lock hashed from `keyText`. */
+export async function terminateHolders(keyText: string): Promise<void> {
+  await admin`
+    WITH k AS (SELECT hashtextextended(${keyText}, 0) AS key)
+    SELECT pg_terminate_backend(l.pid) FROM pg_locks l, k
+     WHERE l.locktype = 'advisory' AND l.objsubid = 1 AND l.granted
+       AND l.classid = ((k.key >> 32) & 4294967295)::oid
+       AND l.objid = (k.key & 4294967295)::oid`;
+}
+
 export async function until(what: string, check: () => Promise<boolean>, timeoutMs = 10_000): Promise<void> {
   const end = Date.now() + timeoutMs;
   while (!(await check())) {
