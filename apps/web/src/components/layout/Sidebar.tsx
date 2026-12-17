@@ -1063,8 +1063,10 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
         matches = resolvedPath === hrefPath && hashType === item.ticketType;
       } else if (hrefPath === TICKETS_PATH) {
         matches = resolvedPath === TICKETS_PATH ? hashType === null : resolvedPath.startsWith(TICKETS_PATH + '/');
-      } else if (hrefPath === '/') {
-        matches = resolvedPath === '/';
+      } else if (hrefPath === '/' || hrefPath === '/security') {
+        // Exact-only: Security > Overview must not stay lit on nested security
+        // pages (Encryption, Firewall, Antivirus) that have no nav entry.
+        matches = resolvedPath === hrefPath;
       } else {
         matches = resolvedPath === hrefPath || resolvedPath.startsWith(hrefPath + '/');
       }
