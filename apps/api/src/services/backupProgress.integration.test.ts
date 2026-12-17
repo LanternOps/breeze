@@ -524,6 +524,21 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
       }
     });
 
+    it.each(['completed', 'failed'] as const)('preserves a reaped job after a late %s stop', async resultStatus => {
+      const f = await open();
+      const {jobId} = await slice(f);
+      const completedAt = new Date(Date.now() - 60000);
+      const errorLog = '[stale-backup-reaper] reaped: no progress';
+      await withSystemDbAccessContext(() => db.update(backupJobs).set({
+        status: 'failed', errorLog, completedAt, publishLeaseExpiresAt: new Date(Date.now() + 60000),
+      }).where(eq(backupJobs.id, jobId)));
+      await withSystemDbAccessContext(() => applyBackupCommandResultToJob({
+        jobId, deviceId: f.deviceId, orgId: f.orgId, resultStatus,
+        result: {seedSeriesId: f.seriesId, seedOrdinal: 1, seedBaseEpoch: 0, seedStopReason: 'stop_requested'},
+      }));
+      expect(await row(jobId)).toMatchObject({status: 'failed', errorLog, completedAt, seedResult: null});
+    });
+
     it.each([true, false])('checks echoes on an early failed stop (matching %s)', async matches => {
       const f = await open();
       const dispatch = await enable(f);
@@ -571,7 +586,9 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
         expect(await withSystemDbAccessContext(() => db.select().from(backupSnapshots)
           .where(eq(backupSnapshots.deviceId, f.deviceId)))).toHaveLength(0);
         const first = await slice(f);
-        const id = (await first.publish()).snapshotDbId!;
+        // A stop is excluded from streak history even when it publishes a checkpoint.
+        // Only the new ordinal and epoch separate this attempt from the earlier empties.
+        const id = (await first.publish({...first.result, seedStopReason: 'stop_requested'})).snapshotDbId!;
         await decide(id, 'verified');
         const next = await slice(f, first.snapshotId);
         await next.publish({seedSeriesId: f.seriesId, seedOrdinal: 2, seedBaseEpoch: 1, seedStopReason: 'calls'});

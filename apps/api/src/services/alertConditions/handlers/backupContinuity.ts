@@ -16,7 +16,8 @@
  * no_successful_backup check, and it is also NOT counted as a "failure" for
  * consecutive_failures; see below).
  */
-import { desc, eq, sql } from 'drizzle-orm';
+import { intentionalSeedStop } from '../../backupSeedOutcome';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../../../db';
 import { backupJobs } from '../../../db/schema';
 import type { ConditionHandler } from '../registry';
@@ -62,7 +63,7 @@ export const backupContinuityHandler: ConditionHandler = {
         completedAt: backupJobs.completedAt,
       })
       .from(backupJobs)
-      .where(eq(backupJobs.deviceId, deviceId))
+      .where(and(eq(backupJobs.deviceId, deviceId), sql`NOT ${intentionalSeedStop()}`))
       .orderBy(sql`COALESCE(${backupJobs.completedAt}, ${backupJobs.startedAt}) DESC`)
       .limit(jobLimit(cond));
 

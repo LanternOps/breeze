@@ -394,7 +394,7 @@ export async function listRecoveryReadiness(
 }
 
 async function withoutCheckpoints(orgId: string, rows: BackupVerification[]) {
-  const checkpoints = await checkpointJobIds(orgId, rows.map(row => row.backupJobId));
+  const checkpoints = await checkpointJobIds(orgId, rows.map(row => row.backupJobId), 'readiness');
   return rows.filter(row => !checkpoints.has(row.backupJobId));
 }
 

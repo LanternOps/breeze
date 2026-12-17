@@ -4,17 +4,11 @@ import { backupJobs, backupSeedSeries as seeds, devices } from '../db/schema';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { progressiveSeedingEnabledForOrg } from './backupProgressiveSeedingFlag';
 import { isWithinBackupWindow, type BackupWindow } from './backupSeedBlock';
+import { deferredSlice, emptySlice, intentionalSeedStop } from './backupSeedOutcome';
+
+export { deferredSlice };
 
 type Hold = Pick<typeof seeds.$inferSelect, 'hold' | 'holdReason'>;
-
-export function deferredSlice(result: unknown) {
-  const reason = (result as {seedStopReason?: unknown} | null)?.seedStopReason;
-  return reason === 'deferred_for_update' || reason === 'deferred_for_reboot';
-}
-
-function emptySlice(result: unknown) {
-  return (result as {emptySlice?: unknown} | null)?.emptySlice === true;
-}
 
 export function retryFields(failures: number, completed: Date, result?: unknown, previousEmpty = 0) {
   const stopped = (result as {seedStopReason?: unknown} | null)?.seedStopReason === 'stop_requested';
@@ -86,17 +80,22 @@ export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: 
 export async function seedDue(tx: Tx, gate: NonNullable<Awaited<ReturnType<typeof readSeedGate>>>, now: Date) {
   const {series} = gate;
   if (series.pendingSnapshotDbId) return false;
-  const [last] = await tx.select({id: backupJobs.id, completedAt: backupJobs.completedAt, result: backupJobs.seedResult, status: backupJobs.status})
+  const [last] = await tx.select({
+    id: backupJobs.id, completedAt: backupJobs.completedAt, status: backupJobs.status,
+    result: backupJobs.seedResult, intentional: intentionalSeedStop(),
+  })
     .from(backupJobs).where(and(
       eq(backupJobs.seedSeriesId, series.id), eq(backupJobs.orgId, series.orgId), eq(backupJobs.deviceId, series.deviceId),
       inArray(backupJobs.status, ['failed', 'cancelled']), isNotNull(backupJobs.completedAt),
       series.nextEligibleAt ? sql`${backupJobs.completedAt} >= ${series.nextEligibleAt.toISOString()}::timestamptz` : undefined,
     )).orderBy(desc(backupJobs.completedAt)).limit(1);
-  if (last?.completedAt && (last.status === 'failed' || deferredSlice(last.result))) {
+  // A rejected result can still carry the agent's original deferral reason.
+  const result = last?.intentional ? last.result : null;
+  if (last?.completedAt && (last.status === 'failed' || deferredSlice(result))) {
     // The eligibility deadline consumes a job once, but the streak spans
     // deadlines. Promotion changes the ordinal and epoch, resetting it.
     let previousEmpty = 0;
-    if (emptySlice(last.result)) {
+    if (emptySlice(result)) {
       const previous = await tx.select({result: backupJobs.seedResult}).from(backupJobs).where(and(
         eq(backupJobs.seedSeriesId, series.id), eq(backupJobs.orgId, series.orgId),
         eq(backupJobs.deviceId, series.deviceId), eq(backupJobs.seedBaseEpoch, series.epoch),
@@ -107,7 +106,7 @@ export async function seedDue(tx: Tx, gate: NonNullable<Awaited<ReturnType<typeo
       )).orderBy(desc(backupJobs.completedAt), desc(backupJobs.id)).limit(2);
       previousEmpty = previous.filter(job => emptySlice(job.result)).length;
     }
-    const retry = retryFields(series.consecutiveFailures, last.completedAt, last.result, previousEmpty);
+    const retry = retryFields(series.consecutiveFailures, last.completedAt, result, previousEmpty);
     await tx.update(seeds).set({...retry, updatedAt: now}).where(eq(seeds.id, series.id));
     Object.assign(series, retry);
   }

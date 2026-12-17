@@ -94,3 +94,9 @@ it('accepts an unpublished slice only with matching echoes and a non-error stop'
   expect(checkSeedResult(stamp, {...empty, seedBaseEpoch: 0}, false)).toBe('seed_result_mismatch');
   expect(checkSeedResult(stamp, {...empty, seedStopReason: 'disk_full'}, false)).toBe('seed_result_missing');
 });
+
+it('accepts an empty later run before a series exists only with a pinned base', () => {
+  const empty = {seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0, seedStopReason: 'calls' as const};
+  expect(checkSeedResult(later, empty, false)).toBeNull();
+  expect(checkSeedResult({...later, baseSnapshotId: null}, empty, false)).toBe('seed_result_missing');
+});

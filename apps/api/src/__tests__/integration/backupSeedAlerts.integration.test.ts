@@ -1,7 +1,8 @@
 import './setup';
 import { afterAll, expect, it, vi } from 'vitest';
 import { closeDb, db, withSystemDbAccessContext } from '../../db';
-import { backupConfigs, backupSeedSeries, backupSlaConfigs, backupSlaEvents, deviceGroupMemberships, deviceGroups } from '../../db/schema';
+import { backupContinuityHandler } from '../../services/alertConditions/handlers/backupContinuity';
+import { backupJobs, backupConfigs, backupSeedSeries, backupSlaConfigs, backupSlaEvents, deviceGroupMemberships, deviceGroups } from '../../db/schema';
 import { checkCompliance, deliverClosedSeedBreaches, releaseHeldSeedBreaches, seedGraceDays } from '../../jobs/backupSlaWorker';
 import { supersedeSeed } from '../../services/backupSeedBlock';
 import { getEventBus } from '../../services/eventBus';
@@ -116,4 +117,38 @@ it.each(['layout_changed', 'base_lost'] as const)('releases breaches atomically 
   } finally {
     publish.mockRestore();
   }
+});
+
+it('skips pauses before limiting the failure streak and keeps real failures on either side', async () => {
+  const {admin, series, orgId, deviceId} = await createSeedFixture();
+  const job = {orgId, deviceId, configId: series!.configId, status: 'failed' as const};
+  const seed = {...job, seedSeriesId: series!.id, seedOrdinal: 1, seedBaseEpoch: 0, seedSliceKind: 'seed'};
+  const deferred = {seedStopReason: 'deferred_for_update'};
+  const empty = {emptySlice: true, seedStopReason: 'stop_requested'};
+  const evaluate = (failureCount: number) => withSystemDbAccessContext(() =>
+    backupContinuityHandler.evaluate({type: 'backup_continuity', check: 'consecutive_failures', failureCount}, deviceId));
+  const at = (n: number) => new Date(1700000000000 + n * 1000);
+  await admin.insert(backupJobs).values({...seed, completedAt: at(1), seedResult: empty});
+  expect((await evaluate(1)).passed).toBe(false);
+
+  await admin.insert(backupJobs).values([
+    {...job, completedAt: at(2)},
+    ...Array.from({length: 24}, (_, i) => ({
+      ...seed, completedAt: at(i + 3), seedResult: [deferred, {seedStopReason: 'deferred_for_reboot'}, empty][i % 3],
+    })),
+    {...seed, completedAt: at(27), seedResult: {seedStopReason: 'disk_full'}},
+  ]);
+  expect(await evaluate(3)).toMatchObject({passed: false, actualValue: 2});
+  expect((await evaluate(2)).passed).toBe(true);
+
+  await admin.insert(backupJobs).values([
+    {...job, seedResult: deferred},
+    {...job, seedResult: empty},
+    {...seed, seedResult: null},
+    {...seed, seedResult: {seedStopReason: 'base_unavailable'}},
+    {...seed, seedResult: deferred, errorLog: 'seed_result_missing'},
+    {...seed, seedResult: deferred, errorLog: 'seed_result_mismatch'},
+    {...seed, seedResult: empty, errorLog: '[stale-backup-reaper] stalled'},
+  ].map((row, i) => ({...row, completedAt: at(28 + i)})));
+  expect(await evaluate(10)).toMatchObject({passed: false, actualValue: 9});
 });

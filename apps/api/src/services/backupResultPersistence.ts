@@ -1396,7 +1396,13 @@ async function applyBackupCommandResult(params: {
         typeof currentJob.errorLog === 'string' &&
         currentJob.errorLog.includes(STALE_BACKUP_REAP_MARKER);
 
+      const isSeedJob = !!currentJob?.seedSliceKind || !!currentJob?.seedSeriesId || currentJob?.seedOrdinal != null;
       if (isReapedTerminal) {
+        // Without a snapshot there is nothing to publish. Preserve the stall
+        // diagnosis and completion time even if the publish lease has expired.
+        if (isSeedJob && providerSnapshotId === null) {
+          return {duplicate: true as const, snapshotDbId: null};
+        }
         const fence = await checkLateResultBaseFence(currentJob);
         if (!fence.ok) {
           const detail =
@@ -1416,7 +1422,7 @@ async function applyBackupCommandResult(params: {
         }
       }
 
-      if (currentJob?.seedSliceKind || currentJob?.seedSeriesId || currentJob?.seedOrdinal != null) {
+      if (isSeedJob) {
         if (!isReapedTerminal && !(IN_FLIGHT_BACKUP_JOB_STATUSES as readonly string[]).includes(currentJob.status)) {
           const [committed] = providerSnapshotId ? await tx.select({id: backupSnapshots.id})
             .from(backupSnapshots).where(and(eq(backupSnapshots.jobId, jobId),
