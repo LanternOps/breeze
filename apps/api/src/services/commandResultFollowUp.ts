@@ -12,6 +12,8 @@
  * order matters: the agent keeps the last schedule it receives. The turn opens on the COMMIT reply; a command
  * caused by the committed result has at least its device read and its insert to do before it gets here.
  * A turn ends with the delivery, or after the relay's own transport deadline, so a stuck one holds nobody longer.
+ * A push made inside a request's transaction waits too, holding its connection: usually for the one claim and
+ * socket write ahead of it, and only behind a follow-up to the same device.
  * Not ordered: pushes that do not go through `dispatchDeviceCommand` or `executeCommand` (scripts, for one), the
  * heartbeat's own claims, and pushes from another process.
  *
