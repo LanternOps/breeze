@@ -101,6 +101,10 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   const [movedRestarting, setMovedRestarting] = useState(false);
   const moveRunRef = useRef<RestartRun | null>(null);
   const moveStartedRef = useRef(false);
+  // The user pressed Close. Set before anything is awaited and never cleared: a
+  // move that a poll sees after it must not open a tunnel again. (While a restart
+  // runs the row has ended, and Close is disabled.)
+  const closeIntentRef = useRef(false);
 
   // Poll GET /tunnels/:id — authoritative for both a server-side
   // failure/teardown AND honest idle detection (server-computed `idleSeconds`,
@@ -301,7 +305,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   openNewTunnelRef.current = openNewTunnel;
   useEffect(() => {
     if (status !== 'disconnected' || errorCode !== AGENT_MOVED || !sessionFields) return;
-    if (moveStartedRef.current) return;
+    if (moveStartedRef.current || closeIntentRef.current) return;
     moveStartedRef.current = true;
     setMovedRestarting(true);
     moveRunRef.current = runRestartSchedule({
@@ -352,6 +356,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   // "Disconnected" only once the server confirms the close (spec §4): a failed
   // DELETE leaves the session live, so the page must not claim otherwise.
   const handleClose = useCallback(async () => {
+    closeIntentRef.current = true;
     setClosing(true);
     try {
       await runAction({

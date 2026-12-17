@@ -203,6 +203,63 @@ describe('ProxyTunnelPage: the page goes while the new tunnel is being created',
   });
 });
 
+describe('ProxyTunnelPage: Close beats the restart', () => {
+  const deletes = () => fetchMock.mock.calls.filter(([, o]) => (o as RequestInit | undefined)?.method === 'DELETE');
+  // One act per second: React flushes state and effects when an act ends.
+  const stepThrough = async (ms: number) => {
+    for (let t = 0; t < ms; t += 1000) await advance(1000);
+  };
+  const clickClose = async () => {
+    await act(async () => {
+      screen.getByTestId('proxy-close').click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  };
+
+  it('a move seen by a poll that was already in flight at Close does not open a tunnel', async () => {
+    row = () => rowPayload({ status: 'active', errorMessage: null });
+    await renderPage();
+    const base = fetchMock.getMockImplementation()!;
+    let answer!: (res: Response) => void;
+    fetchMock.mockImplementation((url, opts) => (url === `/tunnels/${TUNNEL_ID}` && !(opts as RequestInit | undefined)?.method
+      ? new Promise<Response>((resolve) => { answer = resolve; })
+      : base(url, opts)));
+    await advance(5000);
+    await clickClose();
+    expect(deletes()).toHaveLength(1);
+    answer(makeResponse(rowPayload()));
+    await stepThrough(120_000);
+    expect(creates()).toHaveLength(0);
+    expect(hrefs).toEqual([]);
+  });
+
+  it('a move that lands just before Close, seen by the next poll, does not open a tunnel', async () => {
+    row = () => rowPayload({ status: 'active', errorMessage: null });
+    await renderPage();
+    await clickClose();
+    // The DELETE left the row as the move wrote it.
+    row = () => rowPayload();
+    await stepThrough(120_000);
+    expect(creates()).toHaveLength(0);
+    expect(hrefs).toEqual([]);
+  });
+
+  it('a failed Close can be pressed again and never starts a restart', async () => {
+    row = () => rowPayload({ status: 'active', errorMessage: null });
+    await renderPage();
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, opts) => (
+      (opts as RequestInit | undefined)?.method === 'DELETE' ? makeResponse({ error: 'busy' }, 500) : base(url, opts)));
+    await clickClose();
+    expect(screen.getByTestId('proxy-close')).not.toBeDisabled();
+    await clickClose();
+    expect(deletes()).toHaveLength(2);
+    row = () => rowPayload();
+    await stepThrough(120_000);
+    expect(creates()).toHaveLength(0);
+  });
+});
+
 describe('ProxyTunnelPage: every other ending is unchanged and sends nothing new', () => {
   it.each([
     ['disconnected with another reason', { errorMessage: 'agent_offline' }],

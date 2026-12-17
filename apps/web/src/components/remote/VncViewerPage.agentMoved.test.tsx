@@ -337,6 +337,45 @@ describe('VncViewerPage: the agent moved (close 4043)', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('Disconnect while the device lookup is in flight: no create is sent after the answer', async () => {
+    let answer!: () => void;
+    getResponder = () => new Promise<Response>((resolve) => {
+      answer = () => resolve(makeResponse({ deviceId: 'device-1' }));
+    }) as unknown as Response;
+    const { channel } = await mountOpened();
+    await closeWith(channel, 4043);
+    await advance(1000);
+    expect(calls('GET', `/tunnels/${TUNNEL_ID}`)).toHaveLength(1);
+    await act(async () => {
+      screen.getByRole('button', { name: /disconnect/i }).click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      answer();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await advance(120_000);
+
+    expect(calls('POST', '/tunnels')).toHaveLength(0);
+    expect(replaces).toEqual([]);
+  });
+
+  it('a 4043 that arrives after the user pressed Disconnect starts nothing', async () => {
+    const { channel } = await mountOpened();
+    await act(async () => {
+      // The first one is the page header's; the viewer has its own.
+      screen.getAllByRole('button', { name: /disconnect/i })[0]!.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await closeWith(channel, 4043);
+    await advance(120_000);
+
+    expect(calls('GET', `/tunnels/${TUNNEL_ID}`)).toHaveLength(0);
+    expect(calls('POST', '/tunnels')).toHaveLength(0);
+    expect(replaces).toEqual([]);
+    expect(calls('DELETE', `/tunnels/${TUNNEL_ID}`)).toHaveLength(1);
+  });
+
   it('unmounting during the wait sends nothing later', async () => {
     const { view, channel } = await mountOpened();
     await closeWith(channel, 4043);

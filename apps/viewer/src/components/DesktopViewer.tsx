@@ -8,7 +8,7 @@ import { createSessionHangUp, hangUpThenClose } from '../lib/sessionHangUp';
 import { createNativeSessionEnd } from '../lib/nativeSessionEnd';
 import { scaleVideoCoords, isWebRTCSupported, announceViewerReconnect, AgentSessionError, RelayRequiredError, SessionEndedError, SESSION_ENDED_DEFAULT_MESSAGE, type AuthenticatedConnectionParams } from '../lib/webrtc';
 import { IceFailureBudget, neverConnectedStopStep } from '../lib/iceFailure';
-import { AGENT_MOVED_TEXT, errorCardFor, parseSessionEndingMessage, serverEndReasonText, sessionEndedCardMessage, sessionEndingText, type ErrorCardKind } from '../lib/sessionEnd';
+import { AGENT_MOVED_TEXT, errorCardFor, handleVncAgentMoved, parseSessionEndingMessage, serverEndReasonText, sessionEndedCardMessage, sessionEndingText, type ErrorCardKind } from '../lib/sessionEnd';
 import {
   startRevocationLeaseRenewal,
   LEASE_LOST_MESSAGE,
@@ -521,6 +521,14 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
       session.close();
     };
 
+    // The agent moved before connectVnc handed the wrapper back: close it on arrival.
+    let closeOnArrival = false;
+    const closeOwnSessionIfAny = () => {
+      if (!ownSession) return false;
+      disposeOwnSession();
+      return true;
+    };
+
     try {
       // Lazy-load the VNC transport so novnc (which uses top-level await) is only
       // bundled into a separate async chunk and doesn't land in the main bundle.
@@ -568,7 +576,12 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
         },
         onAgentMoved: () => {
           if (isStale()) return;
-          enterSessionEndedRef.current(AGENT_MOVED_TEXT);
+          closeOnArrival = handleVncAgentMoved({
+            endSession: () => enterSessionEndedRef.current(AGENT_MOVED_TEXT),
+            clearCredentialsPrompt: () => setCredentialsPrompt(null),
+            retire: () => { vncAttemptRef.current += 1; },
+            closeSession: closeOwnSessionIfAny,
+          });
         },
         onCredentialsRequired: (requiresUsername, submit) => {
           if (isStale()) return;
@@ -588,6 +601,10 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
         },
       });
       ownSession = session;
+      if (closeOnArrival) {
+        disposeOwnSession();
+        return true;
+      }
       if (isStale()) {
         disposeOwnSession();
         return false;

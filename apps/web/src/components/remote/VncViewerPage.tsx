@@ -115,7 +115,8 @@ export default function VncViewerPage({ tunnelId }: Props) {
   // schedule of agentMoved.ts and go to its page. The old tunnel is already
   // ended by the API, so nothing is deleted here.
   const startMove = useCallback(() => {
-    if (moveRunRef.current) return;
+    // After the user's Disconnect a late move event must not start anything.
+    if (moveRunRef.current || releasedRef.current) return;
     setWsUrl(null);
     setRejected(false);
     setMoved(true);
@@ -130,6 +131,8 @@ export default function VncViewerPage({ tunnelId }: Props) {
           if (typeof body.deviceId !== 'string') throw statusError(tRef.current('vncViewerPage.errors.connect'));
           moveDeviceIdRef.current = body.deviceId;
         }
+        // Cancelled while the lookup was in flight: send no create.
+        if (token.cancelled) return;
         const res = await fetchFromAgentOwner('/tunnels', {
           method: 'POST',
           body: JSON.stringify({ deviceId: moveDeviceIdRef.current, type: 'vnc' }),

@@ -539,6 +539,88 @@ describe('RemoteTerminal: the agent moved (close 4043)', () => {
   });
 });
 
+describe('RemoteTerminal: an explicit action beats the restart', () => {
+  it('a 4043 that lands while Disconnect is still ending the session starts nothing', async () => {
+    const { first } = await mountConnected();
+    const base = fetchMock.getMockImplementation()!;
+    let endDone!: () => void;
+    fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
+      if (/\/end$/.test(url)) {
+        await new Promise<void>((r) => (endDone = r));
+        return makeResponse({});
+      }
+      return base(url, opts);
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: /disconnect/i }).click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await close(first, 4043, 'agent_moved');
+    await act(async () => {
+      endDone();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await advance(120_000);
+
+    expect(sessionPosts()).toBe(1);
+    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(onDisconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('a 4043 that lands after unmount starts no schedule', async () => {
+    const { view, first } = await mountConnected();
+    // The close event arrives later than the unmount, as a real socket's does.
+    first.close = function () {
+      this.readyState = MockWebSocket.CLOSED;
+    };
+    const callsBefore = fetchMock.mock.calls.length;
+    view.unmount();
+    await close(first, 4043, 'agent_moved');
+
+    expect(vi.getTimerCount()).toBe(0);
+    await advance(120_000);
+    expect(fetchMock.mock.calls.length).toBe(callsBefore);
+  });
+
+  it('Reconnect after a Disconnect during the wait starts exactly one session, the schedule adds none', async () => {
+    const { first } = await mountConnected();
+    await frame(first, AGENT_MOVED_FRAME);
+    await close(first, 4043, 'agent_moved');
+    await act(async () => {
+      screen.getByRole('button', { name: /disconnect/i }).click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      screen.getByTestId('terminal-overlay-reconnect').click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await advance(120_000);
+
+    expect(sessionPosts()).toBe(2);
+    expect(MockWebSocket.instances).toHaveLength(2);
+  });
+
+  it('the replacement session reports only its own bytes when it ends', async () => {
+    const { first } = await mountConnected();
+    await frame(first, { type: 'output', data: 'hello' });
+    await frame(first, AGENT_MOVED_FRAME);
+    await close(first, 4043, 'agent_moved');
+    await advance(1000);
+    await tick();
+    const second = MockWebSocket.instances[1]!;
+    await frame(second, { type: 'connected' });
+    await frame(second, { type: 'output', data: 'ab' });
+    await act(async () => {
+      screen.getByRole('button', { name: /disconnect/i }).click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await tick();
+
+    const end = fetchMock.mock.calls.find(([u]) => u === '/remote/sessions/session-2/end')!;
+    expect(JSON.parse((end[1] as RequestInit).body as string)).toEqual({ bytesTransferred: 2 });
+  });
+});
+
 describe('RemoteTerminal: every other ending is unchanged and sends nothing new', () => {
   it('an unexpected close (1006) after connected is failed, once, with no restart', async () => {
     const { first } = await mountConnected();

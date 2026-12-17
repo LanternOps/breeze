@@ -151,6 +151,15 @@ describe('agent moved is a terminal session end (#14258)', () => {
     }
   });
 
+  it('the VNC handler goes through handleVncAgentMoved and closes a wrapper that arrives late', () => {
+    const at = source.indexOf('onAgentMoved: () => {', source.indexOf('connectVncTransport = useCallback('));
+    const handler = source.slice(at, source.indexOf('\n        },', at));
+    expect(handler).toContain('handleVncAgentMoved({');
+    expect(handler).toContain('closeSession: closeOwnSessionIfAny');
+    const late = source.indexOf('ownSession = session;');
+    expect(source.slice(late, late + 200)).toMatch(/if \(closeOnArrival\) \{\s+disposeOwnSession\(\);\s+return true;/);
+  });
+
   it('keeps enterSessionEndedRef pointing at enterSessionEnded', () => {
     expect(source).toContain('enterSessionEndedRef.current = enterSessionEnded;');
   });

@@ -551,6 +551,8 @@ export default function RemoteTerminal({
                 clearAttemptTimer();
                 // This session is now the server's to end; never reuse it.
                 restartSessionIdRef.current = null;
+                // The next End reports this session's bytes, not the old one's.
+                setBytesTransferred({ sent: 0, received: 0 });
                 terminalRef.current.writeln(`\x1b[1;32m${stableT('remoteTerminal.connectedBang')}\x1b[0m`);
                 terminalRef.current.writeln('');
                 terminalRef.current.focus();
@@ -639,9 +641,10 @@ export default function RemoteTerminal({
         }
         clearKeepaliveTimers();
         if (event.code === AGENT_MOVED_CLOSE_CODE) {
-          // The agent moved: the API ended this session. Start a new one.
+          // The agent moved: the API ended this session. Start a new one, but
+          // not when the event comes after the unmount, which took the terminal.
           disposeAttempt();
-          startRestartRef.current();
+          if (terminalRef.current) startRestartRef.current();
           return;
         }
         if (event.code !== 1000) {
