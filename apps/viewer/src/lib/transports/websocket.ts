@@ -55,7 +55,7 @@ export async function connectWebSocket(
     return null;
   }
 
-  const wsUrl = buildWsUrl(auth.apiUrl, auth.sessionId, wsTicket);
+  const wsUrl = buildWsUrl(wsTicket.apiUrl, auth.sessionId, wsTicket.ticket);
   const ws = new WebSocket(wsUrl);
   ws.binaryType = 'arraybuffer';
 

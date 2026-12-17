@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, RefreshCw, X } from 'lucide-react';
 import VncViewer, { type VncDisconnectInfo } from './VncViewer';
 import { fetchWithAuth } from '@/stores/auth';
+import { parseSlotUrl } from '@/lib/agentOwnerFetch';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 
@@ -9,11 +10,11 @@ interface Props {
   tunnelId: string;
 }
 
-function buildTunnelWsUrl(tunnelId: string, ticket: string): string {
+function buildTunnelWsUrl(tunnelId: string, ticket: string, slotUrl?: unknown): string {
   const apiUrl = import.meta.env.PUBLIC_API_URL || window.location.origin;
   const wsProtocol = apiUrl.startsWith('https') ? 'wss' : 'ws';
   const wsHost = apiUrl.replace(/^https?:\/\//, '');
-  return `${wsProtocol}://${wsHost}/api/v1/tunnel-ws/${tunnelId}/ws?ticket=${encodeURIComponent(ticket)}`;
+  return `${wsProtocol}://${wsHost}${parseSlotUrl(slotUrl)}/api/v1/tunnel-ws/${tunnelId}/ws?ticket=${encodeURIComponent(ticket)}`;
 }
 
 export default function VncViewerPage({ tunnelId }: Props) {
@@ -56,11 +57,12 @@ export default function VncViewerPage({ tunnelId }: Props) {
         }
         const body = await res.json();
         const ticket = typeof body.ticket === 'string' ? body.ticket : body.ticket?.ticket;
+        const slotUrl = typeof body.ticket === 'string' ? body.slotUrl : body.ticket?.slotUrl;
         if (!ticket) {
           throw new Error(tRef.current('vncViewerPage.errors.invalidTicket'));
         }
         if (!cancelled && attemptRef.current === attempt) {
-          setWsUrl(buildTunnelWsUrl(tunnelId, ticket));
+          setWsUrl(buildTunnelWsUrl(tunnelId, ticket, slotUrl));
         }
       } catch (err) {
         if (!cancelled && attemptRef.current === attempt) {

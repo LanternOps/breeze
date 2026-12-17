@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { open as openExternal } from '@tauri-apps/plugin-shell';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { type ConnectionParams } from '../lib/protocol';
-import { exchangeDesktopConnectCode, exchangeVncConnectCode } from '../lib/api';
+import { exchangeDesktopConnectCode, exchangeVncConnectCode, fetchFromAgentOwner } from '../lib/api';
 import { createSessionHangUp, hangUpThenClose } from '../lib/sessionHangUp';
 import { createNativeSessionEnd } from '../lib/nativeSessionEnd';
 import { scaleVideoCoords, isWebRTCSupported, announceViewerReconnect, AgentSessionError, RelayRequiredError, SessionEndedError, SESSION_ENDED_DEFAULT_MESSAGE, type AuthenticatedConnectionParams } from '../lib/webrtc';
@@ -721,10 +721,10 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
         let tunnel: VncTunnelInfo;
         let tunnelAuth = auth;
         if (auth.sessionId) {
-          const res = await fetch(`${auth.apiUrl}/api/v1/vnc-viewer/downgrade-to-vnc`, {
+          const { response: res } = await fetchFromAgentOwner(auth.apiUrl, (url) => fetch(`${url}/api/v1/vnc-viewer/downgrade-to-vnc`, {
             method: 'POST',
             headers: { Authorization: `Bearer ${auth.accessToken}` },
-          });
+          }));
           if (!res.ok) {
             const body = await res.json().catch(() => null) as { error?: string } | null;
             throw new Error(body?.error ?? `Downgrade to VNC failed (${res.status})`);

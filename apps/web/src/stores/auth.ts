@@ -537,6 +537,11 @@ function buildApiUrl(path: string): string {
   // Ensure path starts with /
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
 
+  // A path already under an API slot prefix (/i/<slot>/api/v1/...) is complete.
+  if (/^\/i\/[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\/api\/v1\//.test(normalizedPath)) {
+    return `${resolveApiHost()}${normalizedPath}`;
+  }
+
   // Remove only the exact "/api" or "/api/v1" prefix boundary to avoid
   // both "/api/v1/api/..." and "/api/v1/v1/..." while preserving legitimate
   // paths like "/api-keys". The "/api/v1/" case matters for server-stored

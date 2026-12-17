@@ -18,8 +18,8 @@
  * never crosses processes (#13656 W2d: results stay where they are today;
  * agent stdout such as a proxied page or a session list is not put on Redis).
  * When the agent's socket is on another API process, the await answers
- * "agent offline" at once, as it does for an agent with no socket. Routing the
- * request to the socket owner is W3a2 (#14257).
+ * "agent offline" at once, as it does for an agent with no socket. With slots
+ * configured the request reaches the socket owner first (services/apiSlots.ts).
  *
  * What does cross is a cancel by id prefix (tunnel Close): it settles the
  * matching waiters here at once and, after commit, on every other API process

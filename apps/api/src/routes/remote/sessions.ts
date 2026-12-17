@@ -15,6 +15,7 @@ import {
 } from '../../db/schema';
 import { requireScope, requirePermission } from '../../middleware/auth';
 import { sendCommandToAgent, sendDesktopIceCandidateToAgent } from '../agentWs';
+import { agentOnAnotherProcess, nameOwnerSlot, servedBySlot } from '../../middleware/apiSlotRouting';
 import { submitViewerIceCandidate } from '../../services/remoteDesktopIceTrickle';
 import { checkRemoteAccess, resolveDesktopSessionPolicy } from '../../services/remoteAccessPolicy';
 import { createDesktopConnectCode, createWsTicket } from '../../services/remoteSessionAuth';
@@ -392,6 +393,7 @@ sessionRoutes.post(
       getTrustedClientIpOrUndefined(c)
     );
 
+    nameOwnerSlot(c, device.agentId);
     return c.json({
       id: session.id,
       deviceId: session.deviceId,
@@ -1110,6 +1112,12 @@ sessionRoutes.post(
     });
     if (!icePlan.ok) return c.json({ error: icePlan.error, code: icePlan.code }, 409);
 
+    // Before any side effect, and after every policy that can refuse the start:
+    // it must be sent by the process that holds the agent's socket (#13656 W3a2).
+    if (agentOnAnotherProcess(c, device.agentId)) {
+      return jsonError(c, 503, ERROR_CODES.DEVICE_UNREACHABLE, 'Agent is not currently connected. Please verify the device is online and try again.');
+    }
+
     const promptMode = prompt?.mode === 'consent' || prompt?.mode === 'notify' ? prompt.mode : 'off';
     const startCommandId = createDesktopStartCommandId(sessionId);
 
@@ -1232,6 +1240,8 @@ sessionRoutes.post(
         id: sessionId,
         status: 'connecting',
         webrtcOffer: data.offer,
+        // Where the client posts the late ICE candidates of this offer.
+        ...servedBySlot(),
       });
     } finally {
       if (!dispatched) await releaseDesktopStartInFlight(sessionId, startCommandId);
@@ -1313,6 +1323,12 @@ sessionRoutes.post(
     }
     const capabilityDenial = await currentSessionCapabilityDenial(c, session, device);
     if (capabilityDenial) return capabilityDenial;
+
+    // Only the process that holds the agent's socket can pass it on; another
+    // one must not accept it and drop it (#13656 W3a2).
+    if (device.agentId && agentOnAnotherProcess(c, device.agentId)) {
+      return jsonError(c, 503, ERROR_CODES.DEVICE_UNREACHABLE, 'Agent is not currently connected. Please verify the device is online and try again.');
+    }
 
     // Same trickle path as the viewer-token route (#9182): stored against the
     // session's current start and relayed to the agent hosting it.

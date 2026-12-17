@@ -10,6 +10,9 @@ import { captureException } from '../services/sentry';
 import { isPgUniqueViolation } from '../utils/pgErrors';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { sendCommandToAgent, isAgentConnected } from './agentWs';
+import { agentOnAnotherProcess, countRelayedClose } from '../middleware/apiSlotRouting';
+import { apiSlotsConfigured, slotOfUrl } from '../services/apiSlots';
+import { dispatch } from '../services/agentRouting';
 import { releaseTunnelRelayState } from './tunnelRelayState';
 import {
   checkRemoteAccess,
@@ -420,7 +423,8 @@ tunnelRoutes.post(
       return c.json({ error: 'Device is not online' }, 400);
     }
 
-    if (!device.agentId || !isAgentConnected(device.agentId)) {
+    // With slots configured this is asked below, once nothing can deny the caller.
+    if (!device.agentId || (!apiSlotsConfigured() && !isAgentConnected(device.agentId))) {
       return c.json({ error: 'Agent is not connected' }, 400);
     }
 
@@ -476,6 +480,9 @@ tunnelRoutes.post(
         return c.json({ error: 'Target not permitted by allowlist. Add a destination rule first.' }, 403);
       }
     }
+
+    // Before any side effect, and after every check that can deny the caller (#13656 W3a2).
+    if (agentOnAnotherProcess(c, device.agentId)) return c.json({ error: 'Agent is not connected' }, 400);
 
     // Create session record
     let session: typeof tunnelSessions.$inferSelect;
@@ -574,7 +581,8 @@ tunnelRoutes.post(
       return c.json({ error: 'Device is not online' }, 400);
     }
 
-    if (!device.agentId || !isAgentConnected(device.agentId)) {
+    // With slots configured this is asked below, once nothing can deny the caller.
+    if (!device.agentId || (!apiSlotsConfigured() && !isAgentConnected(device.agentId))) {
       return c.json({ error: 'Agent is not connected' }, 400);
     }
 
@@ -647,6 +655,10 @@ tunnelRoutes.post(
     };
 
     let rule = await findRule();
+    // Before any side effect (#13656 W3a2). A target an administrator disabled is refused below instead.
+    if (rule?.enabled !== false && agentOnAnotherProcess(c, device.agentId)) {
+      return c.json({ error: 'Agent is not connected' }, 400);
+    }
     let ruleCreated = false;
     if (!rule) {
       rule = await insertAllowlistRuleUnlessDuplicate({
@@ -1178,11 +1190,29 @@ tunnelRoutes.delete(
       .where(eq(devices.id, session.deviceId))
       .limit(1);
 
+    let closeSent = false;
     if (device?.agentId && isAgentConnected(device.agentId)) {
-      sendCommandToAgent(device.agentId, {
+      closeSent = sendCommandToAgent(device.agentId, {
         id: `tun-close-${Date.now()}`,
         type: 'tunnel_close',
         payload: { tunnelId: id },
+      });
+    }
+    if (device?.agentId && !closeSent && apiSlotsConfigured()) {
+      // A close is not sent back to the client to repeat: once it has
+      // committed, it is relayed to the process that holds the agent. Also when
+      // the socket here is closed or superseded and the send above failed.
+      // Forced: this process may not know yet that another one runs, and would
+      // then answer "offline" from its own sockets. If the relay fails, the
+      // owner's ping check ends an attached tunnel (tunnelWs.ts) and the agent
+      // reaps an idle one.
+      const { agentId } = device;
+      runAfterDbContextCommit('tunnels.close.agent', async () => {
+        const { status } = await dispatch(
+          agentId, { id: `tun-close-${randomUUID()}`, type: 'tunnel_close', payload: { tunnelId: id } }, { forceRelay: true },
+        );
+        countRelayedClose(status === 'sent');
+        if (status !== 'sent') console.warn(`[tunnels] tunnel_close for ${id} was not confirmed by the agent's process: ${status}`);
       });
     }
 
@@ -1358,8 +1388,8 @@ tunnelRoutes.post(
     const hostMode = tunnelOrigin !== null && await isTunnelOriginEnabledForOrg(session.orgId);
     const mode = hostMode ? 'host' : 'path';
     const url = tunnelOrigin && hostMode
-      ? buildTunnelEnterUrl(tunnelOrigin, id, ticket.ticket, context)
-      : buildPathModeTicketUrl(id, ticket.ticket);
+      ? buildTunnelEnterUrl(tunnelOrigin, id, ticket.ticket, context, slotOfUrl(ticket.slotUrl))
+      : buildPathModeTicketUrl(id, ticket.ticket, ticket.slotUrl);
 
     await logTunnelAudit(
       'tunnel.http_ticket.mint',
@@ -1552,7 +1582,7 @@ vncExchangeRoutes.post(
       ip: getTrustedClientIp(c),
       userAgent: c.req.header('user-agent') ?? '',
     });
-    const wsUrl = `${wsProtocol}//${baseUrl.host}/api/v1/tunnel-ws/${record.tunnelId}/ws?ticket=${wsTicketResult.ticket}`;
+    const wsUrl = `${wsProtocol}//${baseUrl.host}${wsTicketResult.slotUrl ?? ''}/api/v1/tunnel-ws/${record.tunnelId}/ws?ticket=${wsTicketResult.ticket}`;
 
     const accessToken = await createViewerAccessToken({
       sub: record.userId,
@@ -1847,7 +1877,8 @@ vncViewerRoutes.post('/downgrade-to-vnc', async (c) => {
   if (bound.deviceStatus !== 'online') {
     return c.json({ error: 'Device is not online' }, 400);
   }
-  if (!bound.agentId || !isAgentConnected(bound.agentId)) {
+  // With slots configured this is asked below, once nothing can deny the caller.
+  if (!bound.agentId || (!apiSlotsConfigured() && !isAgentConnected(bound.agentId))) {
     return c.json({ error: 'Agent is not connected' }, 400);
   }
 
@@ -1863,6 +1894,9 @@ vncViewerRoutes.post('/downgrade-to-vnc', async (c) => {
   // refuse it on a consent-mode device.
   const consentGate = await checkVncConsentGate(bound.deviceId);
   if (!consentGate.ok) return c.json(consentGate.body, consentGate.status);
+
+  // Before the tunnel exists (#13656 W3a2).
+  if (agentOnAnotherProcess(c, bound.agentId)) return c.json({ error: 'Agent is not connected' }, 400);
 
   // Before the tunnel exists, so a failure leaves nothing to clean up.
   const clipboard = await resolveVncClipboardPolicyContextless(bound.deviceId);
@@ -1926,7 +1960,7 @@ vncViewerRoutes.post('/downgrade-to-vnc', async (c) => {
   const publicBase = (process.env.PUBLIC_APP_URL || process.env.DASHBOARD_URL || '').replace(/\/$/, '');
   const baseUrl = publicBase ? new URL(publicBase) : new URL(c.req.url);
   const wsProtocol = baseUrl.protocol === 'https:' ? 'wss:' : 'ws:';
-  const wsUrl = `${wsProtocol}//${baseUrl.host}/api/v1/tunnel-ws/${transitionTunnelId}/ws?ticket=${ticket.ticket}`;
+  const wsUrl = `${wsProtocol}//${baseUrl.host}${ticket.slotUrl ?? ''}/api/v1/tunnel-ws/${transitionTunnelId}/ws?ticket=${ticket.ticket}`;
   // This path creates a brand-new tunnel session under viewer-token auth (no
   // JWT actor), mirroring POST /tunnels — so emit the same tunnel.open audit,
   // attributed to the session-bound owner. Without this the downgrade opens a
