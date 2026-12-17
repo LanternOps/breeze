@@ -1195,7 +1195,9 @@ tunnelRoutes.delete(
     runAfterDbContextCommit('tunnels.close.releaseRelayState', () => releaseTunnelRelayState(id));
 
     // Spec §4: Close cancels this tunnel's in-flight proxied requests so no
-    // device response lands after the user saw "disconnected".
+    // device response lands after the user saw "disconnected": here at once,
+    // and, best effort, on the other API processes once this close commits
+    // (#13656 W2d; the status re-read in tunnelHttpCore.ts still gates sends).
     cancelPendingAgentCommandsByPrefix(tunnelHttpCommandPrefix(id), TUNNEL_CLOSED_ERROR);
 
     // Revoke any viewer JWTs minted for this tunnel. The service logs if Redis

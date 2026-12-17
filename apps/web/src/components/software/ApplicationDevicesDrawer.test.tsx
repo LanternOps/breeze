@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
 import { useAuthStore } from '@/stores/auth';
+import { useOrgStore } from '@/stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
 import { HANDOFF_STORAGE_PREFIX } from '@/lib/selectionHandoff';
 import { decodeListFilter } from '../shared/list/useListHashState';
@@ -49,6 +50,23 @@ describe('ApplicationDevicesDrawer', () => {
     expect(screen.getByRole('columnheader', { name: /version/i })).toBeInTheDocument();
     expect(screen.getAllByText('124.0.1, 123.0.9').length).toBeGreaterThan(0);
     expect(screen.getByTestId('software-app-devices-list')).toBeInTheDocument();
+  });
+
+  it('lists the selected organization\'s devices only (#14312)', async () => {
+    const orgId = uuid(77);
+    useOrgStore.setState({ currentOrgId: orgId } as never);
+    const server = serveDeviceList(listFetch, () => ({ rows: [withSoftware(1, ['1.0'])], total: 1 }));
+    render(<ApplicationDevicesDrawer softwareName="7-Zip" vendor={null} onClose={() => {}} />);
+    await screen.findAllByText('host-1');
+    expect(server.queries[0].scope).toEqual({ orgIds: [orgId] });
+  });
+
+  it('lists every organization when none is selected', async () => {
+    useOrgStore.setState({ currentOrgId: null } as never);
+    const server = serveDeviceList(listFetch, () => ({ rows: [withSoftware(1, ['1.0'])], total: 1 }));
+    render(<ApplicationDevicesDrawer softwareName="7-Zip" vendor={null} onClose={() => {}} />);
+    await screen.findAllByText('host-1');
+    expect(server.queries[0].scope).toEqual({});
   });
 
   it('leaves the vendor out of the args when the application reports none', async () => {

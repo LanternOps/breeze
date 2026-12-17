@@ -21,6 +21,9 @@ vi.mock('../db', () => ({
   },
 }));
 
+import { applyClusterWaiterMessage } from './clusterWaiters';
+import { CLUSTER_WAITER_RECEIVED_METRIC } from './clusterWaitersMetrics';
+import { metricsRegistry } from './metricsRegistry';
 import {
   buildProbeCommandId,
   parseProbeCommandId,
@@ -46,6 +49,25 @@ describe('probe command ids', () => {
     expect(parseProbeCommandId(`mon-${ASSET}-1`)).toBeNull();
     expect(parseProbeCommandId('probe-not-a-uuid-1')).toBeNull();
     expect(parseProbeCommandId(`probe-${ASSET}`)).toBeNull();
+  });
+
+  it('two probes of one asset in the same millisecond get different ids', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_765_000_000_000);
+    try {
+      const first = buildProbeCommandId(ASSET);
+      const second = buildProbeCommandId(ASSET);
+      expect(second).not.toBe(first);
+      expect(parseProbeCommandId(first)).toBe(ASSET);
+      expect(parseProbeCommandId(second)).toBe(ASSET);
+      expect(second.length).toBeLessThanOrEqual(80); // discovered_assets.last_probe_ref is varchar(80)
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+    }
+  });
+
+  it('still reads a probe id minted before the nonce (a probe in flight across a deploy)', () => {
+    expect(parseProbeCommandId(`probe-${ASSET}-1765000000000`)).toBe(ASSET);
+    expect(parseProbeCommandId(`probe-${ASSET}-1765000000000-zz`)).toBeNull();
   });
 
   it('never collides with the software-install id shape', () => {
@@ -113,5 +135,43 @@ describe('awaitProbeResult', () => {
     await expect(awaitProbeResult('probe-nobody-1', 20)).resolves.toBeNull();
     // A second wait on the same id must not see a stale resolver.
     await expect(awaitProbeResult('probe-nobody-1', 20)).resolves.toBeNull();
+  });
+});
+
+describe('a probe id is used once', () => {
+  it('a signal for an earlier probe of the asset, in the same millisecond, does not settle the later one', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_765_000_000_000);
+    let first: string;
+    let second: string;
+    try {
+      first = buildProbeCommandId(ASSET);
+      second = buildProbeCommandId(ASSET);
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+    }
+    const waiting = awaitProbeResult(second, 300);
+    let settled: unknown = 'pending';
+    void waiting.then((outcome) => { settled = outcome; });
+    applyClusterWaiterMessage(JSON.stringify({ v: 1, op: 'resolved', origin: 'instance-peer', ns: 'asset-probe', id: first }));
+    await new Promise((done) => { setTimeout(done, 50); });
+    expect(settled).toBe('pending');
+    await expect(waiting).resolves.toBeNull();
+  });
+});
+
+describe('a cancel from another API process', () => {
+  it('is never taken by the probe waiters: rejected, counted, and the waiter stays', async () => {
+    const id = buildProbeCommandId(ASSET);
+    const waiting = awaitProbeResult(id, 300);
+    let settled: unknown = 'pending';
+    void waiting.then((outcome) => { settled = outcome; });
+    const read = async () => (await metricsRegistry.getSingleMetric(CLUSTER_WAITER_RECEIVED_METRIC)!.get())
+      .values.find((v) => v.labels.ns === 'asset-probe' && v.labels.op === 'cancel' && v.labels.result === 'rejected')?.value ?? 0;
+    const before = await read();
+    applyClusterWaiterMessage(JSON.stringify({ v: 1, op: 'cancel', origin: 'instance-peer', ns: 'asset-probe', prefix: 'probe-', code: 'tunnel_closed' }));
+    await new Promise((done) => { setTimeout(done, 50); });
+    expect(settled).toBe('pending');
+    expect(await read()).toBe(before + 1);
+    await expect(waiting).resolves.toBeNull();
   });
 });

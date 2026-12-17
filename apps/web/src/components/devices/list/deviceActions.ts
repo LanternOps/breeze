@@ -342,7 +342,7 @@ function bulkEligibility(id: DeviceStandardBulkActionId, t: DeviceTranslation): 
     // Wake and Disable maintenance act on a status: a device already online has
     // nothing to wake, and one not in maintenance has nothing to disable. The row
     // counts as skipped in the bar hint and the confirmation. The shared limits'
-    // `excludeStatuses` is the server's own set and stays as it is.
+    // `excludeStatuses` carries the same rule for "all matching" (#14307).
     if (id === 'wake' && facts.status === 'online') {
       return { reason: t('devices:deviceListV2.actions.reasons.alreadyOnline') };
     }

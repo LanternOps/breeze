@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 
 	"github.com/breeze-rmm/agent/internal/backup"
 	"github.com/breeze-rmm/agent/internal/backup/objectkey"
@@ -80,4 +81,24 @@ func seedHash(value string) bool {
 	}
 	_, err := hex.DecodeString(value)
 	return err == nil
+}
+
+// Bind the request to the tracked lifetime, shared by the IPC reader and
+// the per-run delivery wrapper. A repeated pause cannot restart the timer.
+func (c *activeCommandCanceller) registerSeedStop(id string, request func()) func() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	done := c.done[id]
+	if done == nil {
+		return func() {}
+	}
+	if c.seedStops == nil {
+		c.seedStops = make(map[chan struct{}]func())
+	}
+	c.seedStops[done] = sync.OnceFunc(request)
+	return func() {
+		c.mu.Lock()
+		delete(c.seedStops, done)
+		c.mu.Unlock()
+	}
 }

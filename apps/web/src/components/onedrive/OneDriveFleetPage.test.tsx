@@ -25,6 +25,7 @@ const LIST = 'onedrive-list';
 const ORG_A = 'org-a';
 const REPORTED_AT = '2026-12-10T08:00:00.000Z';
 const STATS = { total: 5, signedIn: 4, kfmProtected: 2, withDrift: 1 };
+const TILES_URL = '/devices/query/counts';
 
 const REPORTED_PRESET = { field: 'onedrive.reported', operator: 'equals', value: true };
 
@@ -69,7 +70,7 @@ function serve(opts: { rows?: DeviceSummary[]; list?: Response; other?: Answer }
   return serveDeviceList(fetchMock, () => opts.list ?? { rows, total: rows.length }, async (url, body) => {
     const own = await opts.other?.(url, body);
     if (own) return own;
-    if (url.startsWith('/onedrive/state')) return json({ devices: [], stats: STATS });
+    if (url === TILES_URL) return json({ counts: STATS, evaluatedAt: REPORTED_AT });
     return json({ data: [] });
   });
 }
@@ -177,14 +178,14 @@ describe('OneDriveFleetPage on the shared device list', () => {
     expect(JSON.stringify(lastQuery(server).filter)).toContain(JSON.stringify(REPORTED_PRESET));
   });
 
-  it('keeps the four tiles from the OneDrive state endpoint; the list filters do not narrow them', async () => {
+  it('reads the four tiles as counts over the list\'s own query; the list filters do not narrow them', async () => {
     const server = serve();
     render(<OneDriveFleetPage />);
     await waitFor(() => expect(screen.getByTestId('onedrive-stat-total')).toHaveTextContent('5'));
     expect(screen.getByTestId('onedrive-stat-signed-in')).toHaveTextContent('4');
     expect(screen.getByTestId('onedrive-stat-signed-in')).toHaveTextContent('of 5 reporting');
     expect(screen.getByTestId('onedrive-stat-kfm')).toHaveTextContent('2');
-    // The KFM denominator is every reporting device, not the signed-in ones (#2336).
+    // The KFM denominator is every listed device, not the signed-in ones (#2336).
     expect(screen.getByTestId('onedrive-stat-kfm')).toHaveTextContent('of 5 reporting');
     expect(screen.getByTestId('onedrive-stat-drift')).toHaveTextContent('1');
 
@@ -192,12 +193,48 @@ describe('OneDriveFleetPage on the shared device list', () => {
     fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: 'Has drift' }));
     await waitFor(() => expect(JSON.stringify(lastQuery(server).filter)).toContain('onedrive.driftCount'));
     expect(screen.getByTestId('onedrive-stat-total')).toHaveTextContent('5');
-    expect(server.calls.filter((c) => c.url.startsWith('/onedrive/state')).map((c) => c.url)).toEqual(['/onedrive/state']);
+    expect(server.calls.filter((c) => c.url === TILES_URL)).toHaveLength(1);
+    // Never every device's full state.
+    expect(server.calls.some((c) => c.url.startsWith('/onedrive/state'))).toBe(false);
+  });
+
+  it('the tiles ask for the list\'s query for the scope, and each tile for the list under its quick filter', async () => {
+    const server = serve();
+    render(<OneDriveFleetPage />);
+    await waitFor(() => expect(screen.getByTestId('onedrive-stat-total')).toHaveTextContent('5'));
+    const request = server.calls.find((c) => c.url === TILES_URL)!.body as { query: DeviceListQuery; counts: Array<{ key: string; filter?: { conditions: unknown[] } }> };
+    // The list's own query: its scope, class, projection and locked preset, no user filter.
+    const list = server.queries[0]!;
+    expect(request.query).toMatchObject({ scope: list.scope, class: list.class, include: list.include, filter: list.filter });
+    expect(request.query.search).toBeUndefined();
+    expect(request.counts.map((c) => c.key)).toEqual(['total', 'signedIn', 'kfmProtected', 'withDrift']);
+    expect(request.counts[0]!.filter).toBeUndefined();
+
+    // Each tile's condition is exactly what its quick filter adds to the list's query.
+    const tileFor: Record<string, string> = { signedIn: 'Signed in', kfmProtected: 'KFM protected', withDrift: 'Has drift' };
+    await table();
+    for (const count of request.counts.slice(1)) {
+      fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: tileFor[count.key] }));
+      await waitFor(() => expect(lastQuery(server).filter?.conditions).toEqual([REPORTED_PRESET, ...count.filter!.conditions]));
+      fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: tileFor[count.key] }));
+      await waitFor(() => expect(lastQuery(server).filter?.conditions).toEqual([REPORTED_PRESET]));
+    }
+  });
+
+  it('switching organization asks for that organization\'s counts', async () => {
+    const server = serve();
+    useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
+    render(<OneDriveFleetPage />);
+    await waitFor(() => expect(screen.getByTestId('onedrive-stat-total')).toHaveTextContent('5'));
+    act(() => useOrgStore.setState({ currentOrgId: 'org-b' } as never));
+    await waitFor(() => expect(server.calls.filter((c) => c.url === TILES_URL)).toHaveLength(2));
+    const scopes = server.calls.filter((c) => c.url === TILES_URL).map((c) => (c.body as { query: DeviceListQuery }).query.scope);
+    expect(scopes).toEqual([{ orgIds: [ORG_A] }, { orgIds: ['org-b'] }]);
   });
 
   it('a failed tiles read says so with a retry, shows dashes and no stale counts; the list stays up', async () => {
     let fail = true;
-    const server = serve({ other: (url) => (url.startsWith('/onedrive/state') && fail ? json({ error: 'x' }, 500) : undefined) });
+    const server = serve({ other: (url) => (url === TILES_URL && fail ? json({ error: 'x' }, 500) : undefined) });
     render(<OneDriveFleetPage />);
     await table();
     const error = await screen.findByTestId('onedrive-summary-error');
@@ -208,11 +245,11 @@ describe('OneDriveFleetPage on the shared device list', () => {
     fireEvent.click(within(error).getByTestId('onedrive-summary-retry'));
     await waitFor(() => expect(screen.getByTestId('onedrive-stat-total')).toHaveTextContent('5'));
     expect(screen.queryByTestId('onedrive-summary-error')).toBeNull();
-    expect(server.calls.filter((c) => c.url.startsWith('/onedrive/state'))).toHaveLength(2);
+    expect(server.calls.filter((c) => c.url === TILES_URL)).toHaveLength(2);
   });
 
   it("tiles that loaded, then fail for another organization, show dashes and the error, never the last counts", async () => {
-    serve({ other: (url) => (url.startsWith('/onedrive/state') && useOrgStore.getState().currentOrgId === 'org-b' ? json({ error: 'x' }, 500) : undefined) });
+    serve({ other: (url) => (url === TILES_URL && useOrgStore.getState().currentOrgId === 'org-b' ? json({ error: 'x' }, 500) : undefined) });
     useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
     render(<OneDriveFleetPage />);
     await waitFor(() => expect(screen.getByTestId('onedrive-stat-total')).toHaveTextContent('5'));
@@ -223,8 +260,8 @@ describe('OneDriveFleetPage on the shared device list', () => {
     }
   });
 
-  it('an answer without the stats is a failure, not an empty fleet', async () => {
-    serve({ other: (url) => (url.startsWith('/onedrive/state') ? json({ devices: [] }) : undefined) });
+  it('an answer without every count is a failure, not an empty fleet', async () => {
+    serve({ other: (url) => (url === TILES_URL ? json({ counts: { total: 5 }, evaluatedAt: REPORTED_AT }) : undefined) });
     render(<OneDriveFleetPage />);
     expect(await screen.findByTestId('onedrive-summary-error')).toBeInTheDocument();
     expect(screen.getByTestId('onedrive-stat-total')).toHaveTextContent('—');
@@ -244,7 +281,7 @@ describe('OneDriveFleetPage on the shared device list', () => {
   });
 
   it('a tiles read the user may not make is the access-denied state', async () => {
-    serve({ other: (url) => (url.startsWith('/onedrive/state') ? json({ error: 'Forbidden' }, 403) : undefined) });
+    serve({ other: (url) => (url === TILES_URL ? json({ error: 'Forbidden' }, 403) : undefined) });
     render(<OneDriveFleetPage />);
     expect(await screen.findByTestId('onedrive-denied')).toBeInTheDocument();
   });
@@ -253,7 +290,7 @@ describe('OneDriveFleetPage on the shared device list', () => {
     const server = serveDeviceList(
       fetchMock,
       (q) => (q.scope.orgIds?.[0] === 'org-b' ? { rows: ROWS(), total: 4 } : json({ error: 'Forbidden' }, 403)),
-      (url) => (url.startsWith('/onedrive/state') ? json({ devices: [], stats: STATS }) : json({ data: [] })),
+      (url) => (url === TILES_URL ? json({ counts: STATS, evaluatedAt: REPORTED_AT }) : json({ data: [] })),
     );
     useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
     render(<OneDriveFleetPage />);
@@ -267,16 +304,16 @@ describe('OneDriveFleetPage on the shared device list', () => {
   it("switching organization clears the last organization's tiles until the new ones load", async () => {
     let answer: (r: Response) => void = () => {};
     serveDeviceList(fetchMock, () => ({ rows: ROWS(), total: 4 }), (url) => {
-      if (!url.startsWith('/onedrive/state')) return json({ data: [] });
+      if (url !== TILES_URL) return json({ data: [] });
       if (useOrgStore.getState().currentOrgId === 'org-b') return new Promise<Response>((resolve) => { answer = resolve; });
-      return json({ devices: [], stats: STATS });
+      return json({ counts: STATS, evaluatedAt: REPORTED_AT });
     });
     useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
     render(<OneDriveFleetPage />);
     await waitFor(() => expect(screen.getByTestId('onedrive-stat-total')).toHaveTextContent('5'));
     act(() => useOrgStore.setState({ currentOrgId: 'org-b' } as never));
     await waitFor(() => expect(screen.getByTestId('onedrive-stat-total')).toHaveTextContent('—'));
-    await act(async () => answer(json({ devices: [], stats: { ...STATS, total: 7 } })));
+    await act(async () => answer(json({ counts: { ...STATS, total: 7 }, evaluatedAt: REPORTED_AT })));
     await waitFor(() => expect(screen.getByTestId('onedrive-stat-total')).toHaveTextContent('7'));
   });
 

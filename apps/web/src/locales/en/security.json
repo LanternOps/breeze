@@ -348,6 +348,7 @@
     "keyMissing": "Key missing",
     "linux": "Linux",
     "luks": "LUKS",
+    "zfs": "ZFS",
     "macos": "macOS",
     "method": "Method",
     "missing": "Missing",

@@ -115,6 +115,7 @@ function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; 
         cell: (row) => (
           <span className="text-muted-foreground">{formatDateTime(quarantineOf(row)?.at ?? null, { fallback: '-' })}</span>
         ),
+        exportProjection: { projection: 'quarantine', field: 'at' },
         exportValue: (row) => quarantineOf(row)?.at ?? null,
       },
       {
@@ -124,6 +125,7 @@ function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; 
         card: 'field',
         testId: 'device-col-quarantine-reason',
         cell: (row) => <ReasonBadge reason={quarantineOf(row)?.reason} />,
+        exportProjection: { projection: 'quarantine', field: 'reason' },
         exportValue: (row) => quarantineOf(row)?.reason ?? null,
       },
     ],

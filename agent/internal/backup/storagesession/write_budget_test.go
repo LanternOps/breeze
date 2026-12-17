@@ -143,3 +143,41 @@ func TestSeedBudgetResolveRetryAndRenew(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSeedAdmissionErrorAtLowWater(t *testing.T) {
+	for _, tc := range []struct {
+		calls, objects int64
+		want           error
+	}{{9, 0, ErrSeedCallsLimit}, {0, 9, ErrSeedObjectsLimit}, {8, 8, nil}} {
+		p, _ := budgetWriter(t, 10, 10)
+		if err := p.EnableSeedBudget(.1); err != nil {
+			t.Fatal(err)
+		}
+		p.budget.mu.Lock()
+		p.budget.calls, p.budget.objects = tc.calls, tc.objects
+		p.budget.mu.Unlock()
+		if got := p.SeedAdmissionError(); !errors.Is(got, tc.want) {
+			t.Fatalf("used %d/%d: %v", tc.calls, tc.objects, got)
+		}
+		if calls, objects := p.SeedBudgetRemaining(); calls != 10-tc.calls || objects != 10-tc.objects {
+			t.Fatal("admission spent budget")
+		}
+	}
+}
+
+func TestSeedPlanLimit(t *testing.T) {
+	p, _ := budgetWriter(t, 10, 10)
+	if err := p.EnableSeedBudget(.1); err != nil {
+		t.Fatal(err)
+	}
+	p.desc.MaxBatch = 5
+	for _, tc := range []struct {
+		calls, objects int64
+		want           int
+	}{{0, 0, 5}, {8, 7, 2}, {9, 0, 0}, {0, 9, 0}} {
+		p.budget.calls, p.budget.objects = tc.calls, tc.objects
+		if got := p.SeedPlanLimit(); got != tc.want {
+			t.Fatalf("%+v got %d", tc, got)
+		}
+	}
+}

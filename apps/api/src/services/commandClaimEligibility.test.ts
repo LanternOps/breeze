@@ -72,8 +72,8 @@ vi.mock('./agentOsFloorCommands', async (importOriginal) => ({
 // The isolation upgrade floor (its own suite) reads tables this file does not
 // mock; the update_agent cases below are about the OS floor only.
 vi.mock('./networkIsolation/upgradeFloor', () => ({ isolationUpgradeFloorRefusal: async () => null }));
-// #13202 — the shipped BitLocker-suspend minimum is null (no agent release
-// yet); these cases set one so a supported agent exists.
+// #13202 — these cases set their own BitLocker-suspend minimum, so they do not
+// move with the shipped one.
 const bitlockerMin = vi.hoisted(() => ({ value: '0.140.0' as string | null }));
 vi.mock('@breeze/shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@breeze/shared')>();

@@ -27,8 +27,8 @@ type PatchApprovalModalProps = {
   onSubmit?: (patchId: string, action: PatchApprovalAction, notes: string) => void | Promise<void>;
   loading?: boolean;
   /** Set when the viewer is a partner user the API refuses approvals for
-   *  (org access is not "all", #14047): submit is disabled and this is the
-   *  visible reason. */
+   *  (org access is not "all", #14047; or a role without devices:execute,
+   *  #14309): submit is disabled and this is the visible reason. */
   partnerWideDeniedReason?: string;
 };
 
