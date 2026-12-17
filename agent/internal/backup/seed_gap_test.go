@@ -11,7 +11,7 @@ import (
 )
 
 func TestSeedGap(t *testing.T) {
-	for _, tc := range []string{"empty", "two", "only-filtered-child", "link", "file", "fresh-file", "case", "placeholder", "vanished", "filter", "retry", "volume"} {
+	for _, tc := range []string{"empty", "two", "only-filtered-child", "link", "file", "fresh-file", "case", "case-denied", "placeholder", "vanished", "filter", "retry", "volume"} {
 		t.Run(tc, func(t *testing.T) {
 			s := newSeriesServer(t, 1)
 			name := filepath.Join(s.root, "f000")
@@ -26,7 +26,7 @@ func TestSeedGap(t *testing.T) {
 				s.extraRoots = []string{other}
 				settledFile(t, other, "healthy", "ok")
 			}
-			if tc == "case" {
+			if tc == "case" || tc == "case-denied" {
 				if os.Geteuid() == 0 {
 					t.Skip("requires unprivileged listing")
 				}
@@ -56,7 +56,7 @@ func TestSeedGap(t *testing.T) {
 				} else {
 					must(os.WriteFile(s.root, []byte("other"), 0600))
 				}
-			case "case":
+			case "case", "case-denied":
 				gap = filepath.Join(s.root, "dir")
 				must(os.Rename(filepath.Dir(name), gap))
 				must(os.Chmod(gap, 0))
@@ -65,6 +65,9 @@ func TestSeedGap(t *testing.T) {
 						t.Error(err)
 					}
 				})
+				if tc == "case-denied" {
+					denyListing(t, gap)
+				}
 			case "volume":
 				must(filepath.WalkDir(s.stage, func(p string, d fs.DirEntry, err error) error {
 					if err != nil || d.Name() != "directories" {
@@ -134,7 +137,7 @@ func TestSeedGap(t *testing.T) {
 			extra := 0
 			outcomes := seedOutcomes{Carried: carried, Replaced: int64(len(base.Files)) - carried}
 			windowsCase := tc == "case" && runtime.GOOS == "windows"
-			if tc == "case" {
+			if tc == "case" || tc == "case-denied" {
 				extra = 1 // chmod requires a directory entry for mode or ReadOnly
 				if windowsCase {
 					// ReadOnly still permits listing. The old spelling disappears
