@@ -1279,6 +1279,10 @@ export function validateFilter(filter: FilterConditionGroup | FilterCondition): 
   return validateFilterDefinition(filter, (condition) => {
     // Same check buildConditionSQL enforces, reported here so the preview and
     // group write routes answer 400 instead of failing at evaluation (#8773 sweep).
+    if (condition.field === 'tags' && condition.operator === 'contains'
+      && Array.isArray(condition.value) && condition.value.length !== 1) {
+      return 'tags contains takes one text value';
+    }
     const enumValues = pgEnumValuesForField(condition.field);
     return (enumValues && unknownEnumValueMessage(condition.field, enumValues, condition.operator, condition.value)) || null;
   });

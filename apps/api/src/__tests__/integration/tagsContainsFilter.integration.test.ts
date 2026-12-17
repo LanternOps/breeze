@@ -53,7 +53,8 @@ async function seedFleet(): Promise<Fleet> {
   const c = { orgId: f.p2.orgC, siteId: f.p2.siteC1 };
   const [front, promo, decoy, lab, empty, nullTags] = await insertDevices([
     { ...a, tags: ['Front-POS', 'lab'] },
-    { ...a, tags: ['warehouse', 'pos%promo'] },
+    // A NULL element never matches and does not hide the other tags.
+    { ...a, tags: [null as unknown as string, 'warehouse', 'pos%promo'] },
     // Matches `pos%p` only if `%` were a wildcard.
     { ...a, tags: ['posXpromo'] },
     { ...a, tags: ['Laptop-LAB'] },
@@ -159,7 +160,7 @@ describe('tags contains (#14329)', () => {
   runDb('device list: an array of several items is a 400, not a 500', async () => {
     const x = await seedFleet();
     const user = await orgCaller(x.f.p1.id, x.f.p1.orgA);
-    for (const cls of ['agent', 'all'] as const) {
+    for (const cls of ['agent', 'network', 'manual', 'all'] as const) {
       const res = await user.post(listQuery({ class: cls, filter: tagsContains(['pos', 'lab']) }));
       expect(res.status, cls).toBe(400);
     }

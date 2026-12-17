@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 vi.mock('../db', () => ({ db: {} }));
-import { buildConditionSQL, FilterValueError, isExecutionRefusedFilterField } from './filterEngine';
+import { buildConditionSQL, FilterValueError, isExecutionRefusedFilterField, validateFilter } from './filterEngine';
 
 // #14329: `contains` on the tags text array matches a device when at least one
 // of its tags contains the text, ignoring case, with LIKE wildcards escaped.
@@ -39,6 +39,15 @@ describe('tags contains (#14329)', () => {
 
   it.each([[[]], [['a', 'b']]])('refuses an array of other than one item (%j)', (value) => {
     expect(() => render(value)).toThrow(FilterValueError);
+    // Reported up front too, so preview and group writes answer 400 rather than store it.
+    expect(validateFilter({ field: 'tags', operator: 'contains', value } as never))
+      .toEqual({ valid: false, errors: [expect.stringContaining('tags contains takes one text value')] });
+  });
+
+  it('validates text and a one-item array', () => {
+    for (const value of ['pos', '', ['pos']]) {
+      expect(validateFilter({ field: 'tags', operator: 'contains', value } as never).valid, JSON.stringify(value)).toBe(true);
+    }
   });
 
   it('leaves the other tags operators and the execution-refused tier unchanged', () => {
