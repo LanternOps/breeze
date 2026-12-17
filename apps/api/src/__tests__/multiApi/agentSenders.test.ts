@@ -15,7 +15,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import type Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Admin, API_1, API_2, API_2_CONTAINER, docker, eventually, isReady, openRedis, ownerOf, SimAgent } from './stack';
+import { Admin, API_1, API_2, API_2_CONTAINER, docker, eventually, openRedis, ownerOf, SimAgent, stackSettled } from './stack';
 
 const POSTGRES_CONTAINER = 'breeze-multi-api-postgres';
 
@@ -38,9 +38,7 @@ describe('a command sender across two real API processes (#13656 W2b)', () => {
 
   beforeAll(async () => {
     redis = openRedis();
-    for (const base of [API_1, API_2]) {
-      await eventually(`${base}/ready`, 60_000, async () => (await isReady(base)) || undefined);
-    }
+    await stackSettled();
     admin = await Admin.login(API_1);
     agent = await SimAgent.enroll(API_2, await admin.enrollmentKey(API_1));
     await agent.connect(API_2);
