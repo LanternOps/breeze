@@ -9,16 +9,16 @@
  *   - a filesystem baseline with directories left: the next `filesystem_analysis` (HTTP and WebSocket)
  *   - a patch install that owes a restart: `schedule_reboot` (WebSocket)
  *
- * The result paths, the queue, the claim and Postgres are real. Only the
- * transport is replaced: it records what it was asked to send, whether a DB
- * context was held, and what another connection could see at that moment. A
- * frame counts as written when the transport returns, so a held one is late.
+ * The result paths, the queue, the claim, the relay facade, the socket map and
+ * Postgres are real; the socket is a fake one on that map. What the facade is
+ * asked to send is recorded on the way in, with whether a DB context was held and
+ * what another connection could see at that moment, and can be held back there.
  *
  * The `same command, payload and rows` cases hold the answers of the code
  * before this change: they passed on it unmodified.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 
 interface Sent {
@@ -32,9 +32,12 @@ interface Sent {
 
 const transport = vi.hoisted(() => ({
   sent: [] as unknown[],
-  outcome: { status: 'sent', via: 'local' } as { status: string; via?: string },
+  /** Whether the agent's socket takes frames. */
+  open: true,
   /** Ids in the order their frames reached the agent. */
   written: [] as string[],
+  /** Other API processes known to run. */
+  peers: [] as string[],
   /** Holds a frame back on its way out. */
   hold: undefined as ((frame: { id: string; type: string }) => Promise<void> | undefined) | undefined,
   probe: undefined as ((frame: { id: string }) => Promise<{ resultStatus?: string; followUpStatus?: string }>) | undefined,
@@ -45,21 +48,24 @@ vi.mock('../../services/agentCommandRelay', async (importActual) => {
   const { hasDbAccessContext } = await import('../../db');
   return {
     ...actual,
-    dispatchCommandToAgent: async (agentId: string, frame: { id: string; type: string }) => {
+    dispatchCommandToAgent: async (agentId: string, frame: Parameters<typeof actual.dispatchCommandToAgent>[1]) => {
       const contextHeld = hasDbAccessContext();
       transport.sent.push({ agentId, frame, contextHeld, ...(await transport.probe?.(frame)) });
       await transport.hold?.(frame);
-      transport.written.push(frame.id);
-      return transport.outcome;
+      return actual.dispatchCommandToAgent(agentId, frame);
     },
   };
 });
+vi.mock('../../services/instanceRegistry', async (importActual) => ({
+  ...await importActual<typeof import('../../services/instanceRegistry')>(),
+  provenPeerInstances: () => transport.peers,
+}));
 
 import './setup';
 import { getTestDb } from './setup';
 import { setupTestEnvironment } from './db-utils';
-import { db, withDbAccessContext } from '../../db';
-import { createAgentWsHandlers } from '../../routes/agentWs';
+import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { createAgentWsHandlers, registerConnection } from '../../routes/agentWs';
 import { commandsRoutes } from '../../routes/agents/commands';
 import { setAgentPresence } from '../../services/agentPresence';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
@@ -67,10 +73,28 @@ import { executeCommand, queueCommandForExecution } from '../../services/command
 import { commandResultHandlers } from '../../services/commandResultHandlers';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 import { executeReboot } from '../../services/patchRebootHandler';
-import { auditPolicyStates, deviceCommands, deviceFilesystemScanState, devices, patchJobResults, patchJobs } from '../../db/schema';
+import { deliverCancelCommand } from '../../services/scriptCancellation';
+import { dispatchScriptToDevice } from '../../services/scriptDispatch';
+import { dispatchWake } from '../../services/wakeOnLan';
+import {
+  auditPolicyStates, deviceCommands, deviceFilesystemScanState, deviceIpHistory, deviceNetwork, devices, patchJobResults, patchJobs, scripts,
+} from '../../db/schema';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 const sent = () => transport.sent as Sent[];
+
+/** A socket of the agent on the real map: command frames are recorded, everything else goes to `answers`. */
+function agentSocket(answers: unknown[] = []) {
+  return {
+    get readyState() { return transport.open ? 1 : 3; },
+    send: (data: string) => {
+      const message = JSON.parse(data) as { type: string; id?: string };
+      if (sent().some(({ frame }) => frame.id === message.id)) transport.written.push(message.id!);
+      else answers.push(message);
+    },
+    close: () => {},
+  } as unknown as Parameters<ReturnType<typeof createAgentWsHandlers>['onMessage']>[1];
+}
 
 interface Fixture { orgId: string; partnerId: string; siteId: string; deviceId: string; agentId: string; userId: string }
 
@@ -92,6 +116,7 @@ async function makeFixture(): Promise<Fixture> {
       enrolledAt: new Date(),
     })
     .returning({ id: devices.id });
+  registerConnection(agentId, agentSocket(), { partnerId: env.partner.id, trustState: 'trusted', connectionToken: agentId });
   return {
     orgId: env.organization.id, partnerId: env.partner.id, siteId: env.site.id,
     deviceId: device!.id, agentId, userId: env.user.id,
@@ -125,16 +150,13 @@ function followUpRows(fx: Fixture, resultCommandId: string, executor: Pick<typeo
 /** One frame to the real socket handler; resolves with what the agent was answered. */
 async function postWs(fx: Fixture, commandId: string, body: Record<string, unknown>): Promise<unknown[]> {
   const answers: unknown[] = [];
-  const ws = { send: (data: string) => answers.push(JSON.parse(data)) } as unknown as Parameters<
-    ReturnType<typeof createAgentWsHandlers>['onMessage']
-  >[1];
+  const ws = agentSocket(answers);
   const handlers = createAgentWsHandlers(fx.agentId, {
     agentId: fx.agentId, siteId: fx.siteId, installIncarnation: 1, deviceId: fx.deviceId, orgId: fx.orgId, partnerId: fx.partnerId,
   });
   await handlers.onOpen({}, ws);
   answers.length = 0;
   await handlers.onMessage({ data: JSON.stringify({ type: 'command_result', commandId, ...body }) } as MessageEvent, ws);
-  await handlers.onClose({}, ws);
   return answers;
 }
 
@@ -259,14 +281,69 @@ async function observeRecorded(commandId: string): Promise<void> {
 /** A request of the device's tenant that issues a command and pushes it at once. */
 const issueCommand = (fx: Fixture) =>
   withDbAccessContext(orgContext(fx), () => queueCommandForExecution(fx.deviceId, 'list_processes', {}, { userId: fx.userId, preferHeartbeat: false }));
+
+/** Senders that claim their own row, outside the queue's seam. `prepare` runs before the result; what it returns sends, and answers with the command's id. */
+const SELF_CLAIMING: Array<{ name: string; type: string; prepare: (fx: Fixture) => Promise<() => Promise<string>> }> = [
+  {
+    name: 'a script', type: 'script',
+    prepare: async (fx) => {
+      const [device] = await getTestDb().select().from(devices).where(eq(devices.id, fx.deviceId));
+      const [script] = await getTestDb().insert(scripts)
+        .values({ orgId: fx.orgId, name: 'later', osTypes: ['windows'], language: 'powershell', content: 'Get-Date', runAs: 'system', timeoutSeconds: 60 })
+        .returning();
+      return async () => {
+        const sentScript = await withSystemDbAccessContext(() =>
+          dispatchScriptToDevice({ device: device!, source: { kind: 'saved', script: script! }, triggerType: 'manual' }));
+        if (!sentScript.ok) throw new Error(sentScript.error);
+        return sentScript.commandId;
+      };
+    },
+  },
+  {
+    name: 'a script cancel', type: 'script_cancel',
+    prepare: async (fx) => async () => {
+      const [row] = await getTestDb().insert(deviceCommands)
+        .values({ deviceId: fx.deviceId, type: 'script_cancel', payload: { executionId: 'running' }, status: 'pending', targetRole: 'agent' })
+        .returning({ id: deviceCommands.id });
+      expect(await deliverCancelCommand(row!.id, fx.deviceId)).toBe(true);
+      return row!.id;
+    },
+  },
+  {
+    // With one API process agentRouting writes a wake to the socket itself, so only the several-process path is ordered.
+    name: 'a Wake-on-LAN packet, several API processes known', type: 'wake_on_lan',
+    prepare: async (fx) => {
+      transport.peers = ['another-process'];
+      const [target] = await getTestDb().insert(devices).values({
+        orgId: fx.orgId, siteId: fx.siteId, agentId: `${fx.agentId}-asleep`, hostname: 'asleep', osType: 'windows', osVersion: '11',
+        architecture: 'x86_64', agentVersion: '0.0.0-test', status: 'offline', enrolledAt: new Date(),
+      }).returning({ id: devices.id });
+      await getTestDb().insert(deviceNetwork)
+        .values({ deviceId: target!.id, orgId: fx.orgId, interfaceName: 'eth0', macAddress: '02:00:00:00:00:01' });
+      for (const [deviceId, ipAddress] of [[target!.id, '192.0.2.20'], [fx.deviceId, '192.0.2.9']] as const) {
+        await getTestDb().insert(deviceIpHistory).values({
+          deviceId, orgId: fx.orgId, interfaceName: 'eth0', ipAddress, ipType: 'ipv4', isActive: true, subnetMask: '255.255.255.0',
+        });
+      }
+      return async () => {
+        const wake = await withSystemDbAccessContext(() => dispatchWake(target!.id, fx.userId));
+        if (!wake.ok) throw new Error(wake.message);
+        expect(await wake.deliver()).toMatchObject({ ok: true });
+        return wake.commandId;
+      };
+    },
+  },
+];
+
 const accepted = (site: Site, commandId: string) =>
   (site.transport === 'HTTP' ? [200, { success: true }] : [{ type: 'ack', commandId }]);
 const label = (site: Site) => `${site.name} (${site.transport})`;
 
 describe('a command that follows a command result (#14401)', () => {
   beforeEach(() => {
+    transport.peers = [];
     transport.sent.length = 0;
-    transport.outcome = { status: 'sent', via: 'local' };
+    transport.open = true;
     transport.written.length = 0;
     transport.hold = undefined;
     transport.probe = undefined;
@@ -358,6 +435,23 @@ describe('a command that follows a command result (#14401)', () => {
         expect(transport.written[1]).toBe(later.command!.id);
       });
 
+      runDb.each(SELF_CLAIMING)('$name sent once the result is recorded reaches the agent after the follow-up', async ({ type, prepare }) => {
+        const fx = await makeFixture();
+        const { commandId, followUp } = await site.seed(fx);
+        const send = await prepare(fx);
+        transport.hold = (frame) => (frame.type === followUp.type ? sleep(400) : undefined);
+
+        const answered = post(site, fx, commandId);
+        await observeRecorded(commandId);
+        const later = await send();
+        // The send returned, so its frame is out: the follow-up was before it.
+        const types = () => transport.written.map((id) => sent().find((each) => each.frame.id === id)!.frame.type);
+        expect(types()).toEqual([followUp.type, type]);
+        expect(transport.written[1]).toBe(later);
+        await answered;
+        expect(types()).toHaveLength(2);
+      });
+
       if (site.transport === 'WebSocket') {
         runDb('the agent is acknowledged after the delivery', async () => {
           const fx = await makeFixture();
@@ -395,7 +489,7 @@ describe('a command that follows a command result (#14401)', () => {
       runDb('a push that reaches no socket leaves the follow-up for the heartbeat; the result stands', async () => {
         const fx = await makeFixture();
         const { commandId, followUp } = await site.seed(fx);
-        transport.outcome = { status: 'offline' };
+        transport.open = false;
 
         expect(await post(site, fx, commandId)).toEqual(accepted(site, commandId));
 
@@ -474,6 +568,54 @@ describe('a command that follows a command result (#14401)', () => {
       const later = await issueCommand(other);
       expect(transport.written).toEqual([later.command!.id]);
       await answered;
+    });
+  });
+
+  describe('limits of the order', () => {
+    const patchInstall = SITES.find((site) => site.type === 'install_patches')!;
+
+    runDb('a delivery that does not end holds a later send for 7 s, then that goes out', async () => {
+      const fx = await makeFixture();
+      const { commandId, followUp } = await patchInstall.seed(fx);
+      const send = await SELF_CLAIMING[0]!.prepare(fx);
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      transport.hold = (frame) => (frame.type === followUp.type ? held : undefined);
+
+      const answered = post(patchInstall, fx, commandId);
+      try {
+        await observeRecorded(commandId);
+        const from = Date.now();
+        const later = await send();
+        expect(transport.written).toEqual([later]);
+        expect(Date.now() - from).toBeGreaterThan(5_500);
+        expect(Date.now() - from).toBeLessThan(12_000);
+        expect(await rowStatus(later)).toBe('sent');
+      } finally {
+        release();
+      }
+      await answered;
+    }, 30_000);
+
+    runDb('a heartbeat in the window claims the follow-up before a later command', async () => {
+      const fx = await makeFixture();
+      const { commandId, followUp } = await patchInstall.seed(fx);
+      const real = commandResultHandlers[patchInstall.type]!;
+      vi.spyOn(commandResultHandlers, patchInstall.type).mockImplementationOnce(async (input) => {
+        await real(input); // the push has not started
+      });
+      await post(patchInstall, fx, commandId);
+      const later = await withDbAccessContext(orgContext(fx), () =>
+        queueCommandForExecution(fx.deviceId, 'refresh_inventory', {}, { preferHeartbeat: true }));
+      // Rewritten, so it is stored after the later row: only its creation time puts it first.
+      await getTestDb().update(deviceCommands).set({ payload: sql`${deviceCommands.payload}` })
+        .where(and(eq(deviceCommands.deviceId, fx.deviceId), eq(deviceCommands.type, followUp.type)));
+
+      const claimed = await withDbAccessContext(orgContext(fx), () =>
+        claimPendingCommandsForDevice({ deviceId: fx.deviceId, agentId: fx.agentId, installIncarnation: 1 }, 10, 'agent'));
+      expect(claimed.map(({ type }) => type)).toEqual([followUp.type, 'refresh_inventory']);
+      expect(claimed[1]!.id).toBe(later.command!.id);
+      expect(sent()).toEqual([]);
     });
   });
 

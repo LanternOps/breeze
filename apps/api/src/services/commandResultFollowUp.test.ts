@@ -19,14 +19,14 @@ const DELIVERED = { ok: true, delivery: 'delivered' } as DispatchDeviceCommandRe
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
 /** A delivery under way that ends when told to, and waits its turn as the queue's does. */
-function push(deviceId: string, log: string[], name: string) {
+function push(agentId: string, log: string[], name: string) {
   let end!: () => void;
   const ended = new Promise<void>((resolve) => { end = resolve; });
   const answered = vi.fn();
   void followUpAfterCommit({
-    label: name, deviceId,
+    label: name, agentId,
     deliver: async () => {
-      await earlierFollowUps(deviceId);
+      await earlierFollowUps(agentId);
       log.push(`${name} begins`);
       await ended;
       log.push(`${name} ends`);
@@ -48,13 +48,13 @@ afterEach(() => {
 
 describe('followUpAfterCommit (#14401)', () => {
   it('owes nothing when there is nothing to push', () => {
-    expect(followUpAfterCommit({ label: 'none', deviceId: 'd', deliver: undefined })).toBeUndefined();
+    expect(followUpAfterCommit({ label: 'none', agentId: 'd', deliver: undefined })).toBeUndefined();
   });
 
   it('pushes nothing until it is run; run ends with the delivery and reports its result', async () => {
     const onDelivered = vi.fn();
     const deliver = vi.fn(async () => DELIVERED);
-    const owed = followUpAfterCommit({ label: 'next', deviceId: 'd', deliver, onDelivered })!;
+    const owed = followUpAfterCommit({ label: 'next', agentId: 'd', deliver, onDelivered })!;
     expect(deliver).not.toHaveBeenCalled();
     await owed.run();
     expect(deliver).toHaveBeenCalledTimes(1);
@@ -62,7 +62,7 @@ describe('followUpAfterCommit (#14401)', () => {
     expect(earlierFollowUps('d')).toBeUndefined();
   });
 
-  it('another command to the device waits for the delivery; another device\'s does not', async () => {
+  it('another command to the agent waits for the delivery; another agent\'s does not', async () => {
     const first = push('d', [], 'first');
     const later = vi.fn();
     void earlierFollowUps('d')!.then(later);
@@ -75,7 +75,7 @@ describe('followUpAfterCommit (#14401)', () => {
     expect(earlierFollowUps('d')).toBeUndefined();
   });
 
-  it('two deliveries to one device keep the order in which they were run', async () => {
+  it('two deliveries to one agent keep the order in which they were run', async () => {
     const log: string[] = [];
     const [first, second] = [push('d', log, 'first'), push('d', log, 'second')];
     second.end();
@@ -100,7 +100,7 @@ describe('followUpAfterCommit (#14401)', () => {
   });
 
   it('a delivery that throws is reported, ends its turn, and does not reach the transport', async () => {
-    const owed = followUpAfterCommit({ label: 'next', deviceId: 'd', deliver: async () => { throw new Error('unexpected'); } })!;
+    const owed = followUpAfterCommit({ label: 'next', agentId: 'd', deliver: async () => { throw new Error('unexpected'); } })!;
     await expect(owed.run()).resolves.toBeUndefined();
     expect(captureException).toHaveBeenCalledWith(new Error('unexpected'));
     expect(earlierFollowUps('d')).toBeUndefined();
@@ -109,7 +109,7 @@ describe('followUpAfterCommit (#14401)', () => {
   it('run inside a held context waits for that to commit, and does not hold its caller', async () => {
     held.tasks = [];
     const deliver = vi.fn(async () => DELIVERED);
-    await followUpAfterCommit({ label: 'next', deviceId: 'd', deliver })!.run();
+    await followUpAfterCommit({ label: 'next', agentId: 'd', deliver })!.run();
     expect(deliver).not.toHaveBeenCalled();
     await held.tasks[0]!();
     expect(deliver).toHaveBeenCalledTimes(1);

@@ -378,9 +378,6 @@ async function deliverPreparedDeviceCommand(
   if (!online) return { ok: true, command, delivery: 'queued_offline', deliverBy };
   if (!device.agentId || input.preferHeartbeat) return { ok: true, command, delivery: 'queued_live', deliverBy };
 
-  // #14401: a command queued by an agent's result goes out before any issued after it.
-  await earlierFollowUps(input.deviceId);
-
   // #5128 §E.4 — the power-state barrier, applied HERE rather than skipping the
   // push entirely. `partitionClaimable` enforces it on the heartbeat claim, and
   // pushing a reboot straight down the socket would walk right past it: a
@@ -393,6 +390,10 @@ async function deliverPreparedDeviceCommand(
   // barrier's actual condition instead: push only when nothing is in flight on
   // this device, which is exactly what the heartbeat claim checks.
   if (POWER_STATE_BARRIER_TYPES.has(input.type)) {
+    // #14401: a follow-up this process still owes the agent is counted once it is claimed, so let it go first.
+    // Every send waits for it as well (`dispatchCommandToAgent`), but that is after this count and the claim.
+    const followUps = earlierFollowUps(device.agentId);
+    if (followUps) await followUps;
     const inFlight = await countInFlightCommandsForDevice(input.deviceId);
     if (inFlight > 0) {
       return { ok: true, command, delivery: 'queued_live', deliverBy };

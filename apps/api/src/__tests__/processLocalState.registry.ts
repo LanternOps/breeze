@@ -1057,6 +1057,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/commandOfflinePolicy.ts#registry': CODE_REGISTRY,
   'apps/api/src/services/commandQueue.ts#crossTenantRefusalLastCapture': LOG_DEDUPE,
   'apps/api/src/services/commandQueue.ts#heldContextDispatchLastCapture': LOG_DEDUPE,
+  'apps/api/src/services/commandResultFollowUp.ts#turnsByAgent': { kind: 'cluster-unsafe', tracking: '#13656', reason: 'follow-up deliveries under way, so this process\'s later sends to the same agent wait for them (at most 7 s); a send from another process does not see the turn and can arrive first. Order only: nothing is lost or sent twice' },
   'apps/api/src/services/configurationPolicy.ts#FEATURE_TABLE_MAP': CODE_REGISTRY,
   'apps/api/src/services/connectionHealth/digestPlan.ts#formatters': { kind: 'per-process-ok', reason: 'memo of Intl.DateTimeFormat by time zone name (pure function of its key); each process builds each once' },
   'apps/api/src/services/connectionHealth/metrics.ts#recorder': PROCESS_METRIC,

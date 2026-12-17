@@ -1803,7 +1803,8 @@ async function releaseFailedFilesystemScanGeneration(
 export async function handleFilesystemAnalysisCommandResult(
   command: typeof deviceCommands.$inferSelect,
   resultData: z.infer<typeof commandResultSchema>,
-  orgId: string
+  orgId: string,
+  agentId: string
 ): Promise<CommandResultAfterCommit | void> {
   if (resultData.status !== 'completed') {
     // #8509 (scan_in_progress refusal) and #8945 (any failed/timeout result):
@@ -2025,7 +2026,7 @@ export async function handleFilesystemAnalysisCommandResult(
   if (queued.command) {
     await setFilesystemScanGeneration(command.deviceId, orgId, scanPath, queued.command.id);
     return followUpAfterCommit({
-      label: 'commandResult.filesystemContinuation.deliver', deviceId: command.deviceId, deliver: queued.deliver,
+      label: 'commandResult.filesystemContinuation.deliver', agentId, deliver: queued.deliver,
     });
   }
 

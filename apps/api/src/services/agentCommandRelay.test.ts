@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const redisMock = { set: vi.fn(), get: vi.fn(), eval: vi.fn(), exists: vi.fn() };
 vi.mock('./redis', () => ({
@@ -17,7 +17,9 @@ vi.mock('./agentPresence', () => ({
 }));
 vi.mock('../db', () => ({
   hasDbAccessContext: vi.fn(() => false),
+  runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
 }));
+vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 vi.mock('./bullmqQueue', () => ({
   createInstrumentedQueue: vi.fn(),
 }));
@@ -60,6 +62,7 @@ import {
   shutdownAgentCommandRelayQueue,
   writeRelayAck,
 } from './agentCommandRelay';
+import { earlierFollowUps, FOLLOW_UP_TURN_MS, followUpAfterCommit } from './commandResultFollowUp';
 import { isAgentConnected, writeCommandToLocalSocket } from '../routes/agentWs';
 import { probeAgentPresence, readAgentPresence } from './agentPresence';
 import { hasDbAccessContext } from '../db';
@@ -361,6 +364,108 @@ describe('dispatchCommandToAgent facade', () => {
     await expect(dispatchCommandToAgent('agent-1', command)).resolves.toEqual({ status: 'sent', via: 'local' });
     expect(readAgentPresence).not.toHaveBeenCalled();
     expect(fakeQueue.add).not.toHaveBeenCalled();
+  });
+
+  // A command the API owes an agent because of its result goes out before any other send to that agent.
+  describe('behind an open follow-up turn (#14401)', () => {
+    const LATER = { id: 'later', type: 'script', payload: {} };
+    const FOLLOW_UP = { id: 'follow-up', type: 'schedule_reboot', payload: {} };
+    const written = () => vi.mocked(writeCommandToLocalSocket).mock.calls.map(([agentId, { id }]) => `${agentId} ${id}`);
+    const settle = () => vi.advanceTimersByTimeAsync(0);
+
+    /** A delivery under way for agent-1, through the real facade, held back until `release`. */
+    function openTurn() {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const ended = followUpAfterCommit({
+        label: 'follow-up', agentId: 'agent-1',
+        deliver: async () => {
+          await held;
+          return { ok: true, ...(await dispatchCommandToAgent('agent-1', FOLLOW_UP)) } as never;
+        },
+      })!.run();
+      return { release, ended };
+    }
+
+    beforeEach(() => {
+      vi.mocked(isAgentConnected).mockReturnValue(true);
+      vi.mocked(writeCommandToLocalSocket).mockReturnValue('written');
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      expect(earlierFollowUps('agent-1')).toBeUndefined();
+      vi.useRealTimers();
+    });
+
+    it.each([
+      ['an ordinary send', {}],
+      ['a forced relay', { forceRelay: true }],
+    ])('%s waits for the turn; the follow-up itself does not', async (_label, opts) => {
+      vi.mocked(readAgentPresence).mockResolvedValue(null);
+      const turn = openTurn();
+      const answered = vi.fn();
+      void dispatchCommandToAgent('agent-1', LATER, opts).then(answered);
+      await settle();
+      expect(written()).toEqual([]);
+      expect([answered.mock.calls.length, vi.mocked(readAgentPresence).mock.calls.length]).toEqual([0, 0]);
+
+      turn.release();
+      await turn.ended;
+      await settle();
+      expect(written()[0]).toBe('agent-1 follow-up');
+      expect(answered).toHaveBeenCalledWith('forceRelay' in opts ? { status: 'offline' } : { status: 'sent', via: 'local' });
+      expect(written()).toHaveLength('forceRelay' in opts ? 1 : 2);
+    });
+
+    it('a send to another agent does not wait', async () => {
+      const turn = openTurn();
+      await expect(dispatchCommandToAgent('agent-2', LATER)).resolves.toEqual({ status: 'sent', via: 'local' });
+      expect(written()).toEqual(['agent-2 later']);
+      turn.release();
+      await turn.ended;
+    });
+
+    it('a turn that does not end holds a send for 7 s and no longer', async () => {
+      expect(FOLLOW_UP_TURN_MS).toBe(7_000);
+      const turn = openTurn();
+      const later = dispatchCommandToAgent('agent-1', LATER);
+      await vi.advanceTimersByTimeAsync(6_999);
+      expect(written()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(later).resolves.toEqual({ status: 'sent', via: 'local' });
+      expect(written()).toEqual(['agent-1 later']);
+      turn.release();
+      await settle();
+    });
+
+    it('the wait is not taken from the relay\'s own budget', async () => {
+      vi.mocked(isAgentConnected).mockReturnValue(false);
+      vi.mocked(readAgentPresence).mockResolvedValue({ instanceId: 'inst-9', connectionToken: 'tok-9' });
+      redisMock.get.mockImplementationOnce(sealedAckFor({ status: 'sent', via: 'relay' }));
+      const turn = openTurn();
+      const later = dispatchCommandToAgent('agent-1', LATER);
+      await vi.advanceTimersByTimeAsync(FOLLOW_UP_TURN_MS);
+      await expect(later).resolves.toEqual({ status: 'sent', via: 'relay' });
+      redisMock.get.mockImplementation(sealedAckFor({ status: 'sent', via: 'relay' }));
+      turn.release();
+      await settle();
+      redisMock.get.mockReset();
+    });
+
+    // Passes on main's source too: with no turn open, a send is the two calls it was there.
+    it('with no turn open a local send is the same two calls as before: no timer, no Redis, no lease read', async () => {
+      const timers = vi.spyOn(globalThis, 'setTimeout');
+      const answer = dispatchCommandToAgent('agent-1', LATER);
+      // Reached before the first await, so nothing was awaited for the turn.
+      expect(breezeRole).toHaveBeenCalledTimes(1);
+      await expect(answer).resolves.toEqual({ status: 'sent', via: 'local' });
+      expect(vi.mocked(isAgentConnected).mock.calls).toEqual([['agent-1']]);
+      expect(vi.mocked(writeCommandToLocalSocket).mock.calls).toEqual([['agent-1', LATER]]);
+      expect(timers).not.toHaveBeenCalled();
+      expect(readAgentPresence).not.toHaveBeenCalled();
+      for (const command of Object.values(redisMock)) expect(command).not.toHaveBeenCalled();
+      timers.mockRestore();
+    });
   });
 
   it('local socket + nothing written → offline, no enqueue', async () => {

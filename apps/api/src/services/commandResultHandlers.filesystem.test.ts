@@ -85,7 +85,7 @@ describe('filesystem_analysis result handler registration', () => {
       stdout: '{"path":"/"}',
     });
 
-    expect(handleFilesystemAnalysisCommandResult).toHaveBeenCalledWith(command, result, 'org-123');
+    expect(handleFilesystemAnalysisCommandResult).toHaveBeenCalledWith(command, result, 'org-123', 'agent-1');
   });
 
   it('returns the delivery the handler owes, so the WebSocket transport runs it after commit (#14401)', async () => {

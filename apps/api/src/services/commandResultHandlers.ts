@@ -1234,6 +1234,7 @@ async function handleScriptCancelResult({ commandId, result }: Parameters<Comman
  * its job lookup.
  */
 async function handleFilesystemAnalysisResult({
+  agentId,
   command,
   result,
   resolvedDeviceId,
@@ -1258,7 +1259,7 @@ async function handleFilesystemAnalysisResult({
     });
     return;
   }
-  return handleFilesystemAnalysisCommandResult(command, result, device.orgId);
+  return handleFilesystemAnalysisCommandResult(command, result, device.orgId, agentId);
 }
 
 /**
@@ -1281,7 +1282,7 @@ const handleCollectAuditPolicyResult: CommandResultHandler = async ({ result, re
  * Best-effort (#3530 classification): it records nothing about this result, so
  * a failure is reported and does not fail it. Hence the savepoint.
  */
-const handleApplyAuditPolicyBaselineResult: CommandResultHandler = async ({ result, resolvedDeviceId, commandId }) => {
+const handleApplyAuditPolicyBaselineResult: CommandResultHandler = async ({ agentId, result, resolvedDeviceId, commandId }) => {
   if (result.status !== 'completed') return;
   const { queueCommandForExecution } = await import('./commandQueue');
   const expectedOrgId = getCurrentDbAccessContext()?.orgId;
@@ -1294,7 +1295,7 @@ const handleApplyAuditPolicyBaselineResult: CommandResultHandler = async ({ resu
       }));
     if (queued.command) {
       return followUpAfterCommit({
-        label: 'commandResult.auditPolicyCollect.deliver', deviceId: resolvedDeviceId, deliver: queued.deliver,
+        label: 'commandResult.auditPolicyCollect.deliver', agentId, deliver: queued.deliver,
       });
     }
     if (isTenantInactiveRefusal(queued)) {

@@ -54,6 +54,7 @@ import {
 } from './agentCommandOneShot';
 import { readOneShotDatabaseClock, verifyOneShotLease } from './agentCommandOneShotGuard';
 import type { AgentEvictCloseCode, RelayEvictJobData } from './agentCommandRelayEvict';
+import { earlierFollowUps } from './commandResultFollowUp';
 
 // Socket-local dispatch, loaded LAZILY (#4141). The static value-import of
 // routes/agentWs.ts was the single edge pinning every facade caller
@@ -690,6 +691,11 @@ type DispatchOptions = { priority?: 'probe' | 'normal'; forceRelay?: boolean };
  * The relay path runs inside one absolute {@link RELAY_TRANSPORT_DEADLINE_MS}
  * budget and refuses to run inside a held DB context. Map the outcome with
  * {@link dispatchDisposition}.
+ *
+ * A send goes out after any follow-up command this process still owes the
+ * agent because of its result (#14401). That wait ends with the delivery, after
+ * 7 s at most, and is not part of the relay's budget. With none open, which is
+ * nearly always, it is one map lookup.
  */
 export async function dispatchCommandToAgent(
   agentId: string,
@@ -698,6 +704,8 @@ export async function dispatchCommandToAgent(
 ): Promise<DispatchOutcome> {
   const progress = { enqueueIssued: false };
   try {
+    const followUps = earlierFollowUps(agentId);
+    if (followUps) await followUps;
     return await dispatchUnguarded(agentId, command, opts, progress);
   } catch (err) {
     // Not a transport answer: something threw that the steps below do not

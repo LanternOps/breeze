@@ -641,7 +641,7 @@ commandsRoutes.post(
         }
 
         if (command.type === filesystemAnalysisCommandType) {
-          const owed = await handleFilesystemAnalysisCommandResult(command, normalizedData, agent.orgId);
+          const owed = await handleFilesystemAnalysisCommandResult(command, normalizedData, agent.orgId, agent.agentId ?? agentId);
           if (owed) afterCommit = owed;
         }
 

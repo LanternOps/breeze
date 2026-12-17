@@ -917,6 +917,7 @@ export async function finalizePatchDeviceForCommand(params: {
  * BullMQ task exited still closes the device out.
  */
 export const handleInstallPatchesResult: CommandResultHandler = async ({
+  agentId,
   command,
   commandId,
   result,
@@ -951,7 +952,7 @@ export const handleInstallPatchesResult: CommandResultHandler = async ({
     executeReboot(deviceId, reason, { ...options, deferDelivery: true }));
   return followUpAfterCommit({
     label: 'commandResult.patchReboot.deliver',
-    deviceId: resolvedDeviceId,
+    agentId,
     deliver,
     onDelivered: (pushed) => {
       // The claim's own checks refused the restart: reported as when it was pushed inside executeReboot.

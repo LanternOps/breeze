@@ -63,6 +63,7 @@ vi.mock('../db', () => ({
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContextIsolated: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   getCurrentDbAccessContext: vi.fn(),
+  runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
 }));
 vi.mock('../db/schema', () => ({ devices: { id: 'devices.id' } }));
 // #13624 — the requester-authority rule itself is covered in
@@ -117,6 +118,7 @@ vi.mock('./partnerTrust.commands', () => ({
   },
 }));
 
+import { followUpAfterCommit } from './commandResultFollowUp';
 import { dispatchDeviceCommand, dispatchDeviceCommandWithSystemPrecheck } from './dispatchDeviceCommand';
 import { getCurrentDbAccessContext, withSystemDbAccessContext } from '../db';
 import { tenantReadErrorByDevice, tenantStateByDevice } from '../__tests__/tenantWorkFixture';
@@ -912,6 +914,30 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' });
     expect(inFlightMock).not.toHaveBeenCalled();
   });
+
+  // #14401: the follow-up is `sent` once its push has claimed it. Counted earlier, the restart would go out right behind it.
+  it.each(['reboot', 'shutdown', 'reboot_safe_mode', 'force_reboot'])(
+    'a %s counts what is in flight only after a follow-up this process owes the agent has gone out', async (type) => {
+      let delivered!: () => void;
+      const owed = followUpAfterCommit({
+        label: 'follow-up', agentId: 'agent-1',
+        deliver: () => new Promise((resolve) => {
+          delivered = () => { inFlightMock.mockResolvedValue(1); resolve({ ok: true } as never); };
+        }),
+      })!.run();
+      selectReturning(deviceRow('online'));
+
+      const answered = dispatchDeviceCommand({ deviceId: DEVICE, type });
+      await vi.waitFor(() => expect(queueCommandMock).toHaveBeenCalled());
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      expect(inFlightMock).not.toHaveBeenCalled();
+      delivered();
+      await owed;
+
+      expect(await answered).toMatchObject({ ok: true, delivery: 'queued_live' });
+      expect(claimMock).not.toHaveBeenCalled();
+      expect(dispatchMock).not.toHaveBeenCalled();
+    });
 
   it('an offline AND trust-denied device answers device_offline, with the legacy string', async () => {
     // #5128 review round 2 (M): four backup routes classify a failure by the

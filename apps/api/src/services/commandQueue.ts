@@ -68,7 +68,6 @@ import {
   type DispatchDeviceCommandResult,
 } from './dispatchDeviceCommand';
 import { deliverByFor, type OfflinePolicy } from './commandOfflinePolicy';
-import { earlierFollowUps } from './commandResultFollowUp';
 import {
   decryptCommandForDelivery,
   needsStorageDestinationSeal,
@@ -1929,8 +1928,6 @@ async function dispatchPreparedCommand(
     // Watchdog-targeted commands skip this entirely — the watchdog has no WS
     // and is picked up by the heartbeat claim query in heartbeat.ts.
     if (device.agentId && dispatchViaWs) {
-      // #14401: a command queued by an agent's result goes out before any issued after it.
-      await earlierFollowUps(deviceId);
       const claimed = await claimPendingCommandForDelivery(command.id);
       if (claimed.status === 'cancelled') {
         // Claim-time eligibility refused and terminalised the row: it will
