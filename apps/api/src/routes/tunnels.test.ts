@@ -170,6 +170,9 @@ vi.mock('./agentWs', () => ({
   isAgentConnected: vi.fn(() => true),
 }));
 
+const { dispatchMock } = vi.hoisted(() => ({ dispatchMock: vi.fn(async (): Promise<{ status: string; via?: string }> => ({ status: 'sent', via: 'relay' })) }));
+vi.mock('../services/agentRouting', () => ({ dispatch: dispatchMock }));
+
 vi.mock('./tunnelRelayState', () => ({
   releaseTunnelRelayState: vi.fn(() => true),
 }));
@@ -254,7 +257,8 @@ vi.mock('../services/viewerTokenRevocation', () => ({
 }));
 
 import { db, withSystemDbAccessContext } from '../db';
-import { sendCommandToAgent } from './agentWs';
+import { isAgentConnected, sendCommandToAgent } from './agentWs';
+import { metricsRegistry } from '../services/metricsRegistry';
 import { releaseTunnelRelayState } from './tunnelRelayState';
 import { checkRemoteAccess } from '../services/remoteAccessPolicy';
 import { createWsTicket, createVncConnectCode, consumeVncConnectCode } from '../services/remoteSessionAuth';
@@ -1726,6 +1730,228 @@ describe.each([
     expect(response.status).toBe(403);
     expect(minted()).not.toHaveBeenCalled();
     expect(db.insert).not.toHaveBeenCalled();
+  });
+});
+
+describe('with slots configured, an agent that is not connected here (#13656 W3a2)', () => {
+  const asked: unknown[] = [];
+  const proxyAsset = { id: 'a5a5a5a5-a5a5-4a5a-8a5a-a5a5a5a5a5a5', orgId: ORG_ID, siteId: DEVICE_SITE_ID, ipAddress: '10.0.5.20' };
+  const proxyConnectBody = { deviceId: DEVICE_ID, discoveredAssetId: proxyAsset.id, port: 80, scheme: 'http', skipTlsVerify: false };
+  let app: Hono;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    asked.length = 0;
+    app = new Hono();
+    // What middleware/apiSlotRouting.ts reads once the route has returned.
+    app.use('*', async (c, next) => { await next(); asked.push(c.get('agentOwnerLookup')); });
+    app.route('/tunnels', tunnelRoutes);
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each([
+    ['/tunnels', { deviceId: DEVICE_ID, type: 'vnc' }],
+    ['/tunnels/proxy-connect', proxyConnectBody],
+  ])('%s is refused before any write or send, and asks for the owner', async (path, body) => {
+    vi.mocked(db.select).mockReset();
+    vi.mocked(db.select).mockReturnValueOnce(makeSelectChain([onlineDevice]) as any);
+    if (path !== '/tunnels') vi.mocked(db.select).mockReturnValueOnce(makeSelectChain([proxyAsset]) as any);
+    vi.mocked(db.select).mockReturnValue(makeSelectChain([]) as any);
+    const res = await app.request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    expect(res.status).toBe(400);
+    expect(asked).toEqual([{ agentId: 'agent-abc', answer: 'refuse' }]);
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(sendCommandToAgent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['without the permission', { 'x-deny-permission': 'remote:access' }, 403],
+    ['without access to the device', {}, 404],
+  ])('a caller %s is told nothing about the owner', async (_name, headers, status) => {
+    vi.mocked(db.select).mockReset();
+    vi.mocked(db.select).mockReturnValue(makeSelectChain([]) as any);
+    const res = await app.request('/tunnels', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...headers as Record<string, string> },
+      body: JSON.stringify({ deviceId: DEVICE_ID, type: 'vnc' }),
+    });
+    expect(res.status).toBe(status);
+    expect(asked).toEqual([undefined]);
+  });
+
+  it('the viewer switch to VNC is refused before any write or send, and asks for the owner', async () => {
+    app.route('/vnc-viewer', vncViewerRoutes);
+    vi.mocked(verifyViewerAccessToken).mockResolvedValueOnce({
+      sub: USER_ID, email: 'test@example.com', sessionId: SESSION_ID, purpose: 'viewer', jti: 'viewer-jti-slot',
+      mfaSatisfied: true, assuranceAbsoluteExpiresAt: Date.now() + 60_000,
+    } as never);
+    vi.mocked(db.select).mockReturnValueOnce(makeJoinedSelectChain([{
+      userId: USER_ID, orgId: ORG_ID, deviceId: DEVICE_ID, deviceStatus: 'online', agentId: 'agent-abc', userEmail: 'test@example.com',
+    }]) as any);
+    const res = await app.request('/vnc-viewer/downgrade-to-vnc', { method: 'POST', headers: { Authorization: 'Bearer viewer-token' } });
+    expect(res.status).toBe(400);
+    expect(asked).toEqual([{ agentId: 'agent-abc', answer: 'refuse' }]);
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(sendCommandToAgent).not.toHaveBeenCalled();
+  });
+
+  // The answer of a process that does not hold the agent, beside main's: one process, agent connected, no slots.
+  describe('a caller the policy denies gets the answer of main and never a slot', () => {
+    const denied = { allowed: false, reason: 'Remote access is disabled by policy', policyName: 'Locked' };
+    const viewerRow = {
+      userId: USER_ID, orgId: ORG_ID, deviceId: DEVICE_ID, deviceStatus: 'online', agentId: 'agent-abc', userEmail: 'test@example.com',
+    };
+    const consentRefusal = { ok: false, status: 409, body: { error: 'VNC cannot ask for consent', code: 'VNC_CONSENT_UNSUPPORTED' } };
+    const deny = () => { vi.mocked(checkRemoteAccess).mockResolvedValueOnce(denied as any); };
+    const refuseConsent = () => { checkVncConsentGate.mockResolvedValueOnce(consentRefusal); };
+    const device = () => [makeSelectChain([onlineDevice])];
+
+    it.each<[string, string, unknown, () => void, () => unknown[], number]>([
+      ['tunnel create, by the policy', '/tunnels', { deviceId: DEVICE_ID, type: 'vnc' }, deny, device, 403],
+      ['tunnel create, by the consent gate', '/tunnels', { deviceId: DEVICE_ID, type: 'vnc' }, refuseConsent, device, 409],
+      ['proxy connect, by the policy', '/tunnels/proxy-connect', proxyConnectBody, deny, device, 403],
+      ['proxy connect, by a target an administrator disabled', '/tunnels/proxy-connect', proxyConnectBody, () => {},
+        () => [makeSelectChain([onlineDevice]), makeSelectChain([proxyAsset]), makeSelectChain([]), makeSelectChain([{ id: 'rule', enabled: false }])], 403],
+      ['the viewer switch to VNC, by the policy', '/vnc-viewer/downgrade-to-vnc', undefined, deny, () => [makeJoinedSelectChain([viewerRow])], 403],
+      ['the viewer switch to VNC, by the consent gate', '/vnc-viewer/downgrade-to-vnc', undefined, refuseConsent, () => [makeJoinedSelectChain([viewerRow])], 409],
+    ])('%s', async (_name, path, body, refuse, rows, status) => {
+      app.route('/vnc-viewer', vncViewerRoutes);
+      const send = async (slots: string) => {
+        vi.stubEnv('BREEZE_API_SLOTS', slots);
+        vi.mocked(db.select).mockReset();
+        for (const row of rows()) vi.mocked(db.select).mockReturnValueOnce(row as any);
+        if (!body) vi.mocked(verifyViewerAccessToken).mockResolvedValueOnce({
+          sub: USER_ID, email: 'test@example.com', sessionId: SESSION_ID, purpose: 'viewer', jti: `viewer-jti-denied-${slots}`,
+          mfaSatisfied: true, assuranceAbsoluteExpiresAt: Date.now() + 60_000,
+        } as never);
+        refuse();
+        const res = await app.request(path, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer viewer-token' },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+        return { status: res.status, body: await res.json() };
+      };
+      const main = await send('');
+      expect(main.status).toBe(status);
+      expect(await send('api-1,api-2')).toEqual(main);
+      expect(asked).toEqual([undefined, undefined]);
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(sendCommandToAgent).not.toHaveBeenCalled();
+    });
+  });
+
+  /** A close of SESSION_ID on this process, its post-commit work included. */
+  async function close() {
+    afterCommitWork.length = 0;
+    vi.mocked(db.select).mockReset();
+    vi.mocked(db.insert).mockReturnValue(makeAuditAwareInsertChain([]) as any);
+    vi.mocked(db.update).mockReturnValue({ set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }) } as any);
+    vi.mocked(db.select)
+      .mockReturnValueOnce(makeSelectChain([{ ...sessionRecord, status: 'active' }]) as any)
+      .mockReturnValueOnce(makeSelectChain([onlineDevice]) as any);
+    const res = await app.request(`/tunnels/${SESSION_ID}`, { method: 'DELETE' });
+    expect(res.status).toBe(200);
+    expect(dispatchMock, 'nothing is relayed inside the transaction').not.toHaveBeenCalled();
+    for (const work of afterCommitWork.splice(0)) await work();
+  }
+  const closeFrame = expect.objectContaining({ type: 'tunnel_close', payload: { tunnelId: SESSION_ID } });
+  const relayed = async (outcome: string) => (await metricsRegistry.getSingleMetric('breeze_api_slot_routing_total')!.get())
+    .values.find((v) => v.labels.outcome === outcome)?.value ?? 0;
+
+  it('a close whose local socket is superseded or gone is relayed to the owner', async () => {
+    vi.mocked(isAgentConnected).mockReturnValueOnce(true);
+    vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
+    const before = await relayed('close_relayed');
+    await close();
+    expect(sendCommandToAgent).toHaveBeenCalledExactlyOnceWith('agent-abc', closeFrame);
+    expect(dispatchMock).toHaveBeenCalledExactlyOnceWith('agent-abc', closeFrame, { forceRelay: true });
+    expect(await relayed('close_relayed')).toBe(before + 1);
+  });
+
+  it('a close written to the local socket is not relayed', async () => {
+    vi.mocked(isAgentConnected).mockReturnValueOnce(true);
+    await close();
+    expect(sendCommandToAgent).toHaveBeenCalledExactlyOnceWith('agent-abc', closeFrame);
+    expect(dispatchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['offline', 'indeterminate', 'expired', 'owner_mismatch', 'infrastructure_error'])(
+    'a close the owner did not confirm (%s) is logged and counted', async (status) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.mocked(isAgentConnected).mockReturnValueOnce(false);
+      dispatchMock.mockResolvedValueOnce({ status });
+      const before = await relayed('close_unconfirmed');
+      await close();
+      expect(await relayed('close_unconfirmed')).toBe(before + 1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(status));
+      warn.mockRestore();
+    });
+
+  it.each([true, false])('with no slots, a close is one direct send or none, and nothing is relayed (connected here: %s)', async (connected) => {
+    vi.stubEnv('BREEZE_API_SLOTS', '');
+    vi.mocked(isAgentConnected).mockReturnValueOnce(connected);
+    if (connected) vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
+    await close();
+    expect(sendCommandToAgent).toHaveBeenCalledTimes(connected ? 1 : 0);
+    expect(dispatchMock).not.toHaveBeenCalled();
+    expect(db.select).toHaveBeenCalledTimes(2);
+    expect(db.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('a close is never refused: the command goes to the owner once the close has committed', async () => {
+    afterCommitWork.length = 0;
+    vi.mocked(db.select).mockReset();
+    vi.mocked(isAgentConnected).mockReturnValueOnce(false);
+    vi.mocked(db.insert).mockReturnValue(makeAuditAwareInsertChain([]) as any);
+    vi.mocked(db.update).mockReturnValue({ set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }) } as any);
+    vi.mocked(db.select)
+      .mockReturnValueOnce(makeSelectChain([{ ...sessionRecord, status: 'active' }]) as any)
+      .mockReturnValueOnce(makeSelectChain([onlineDevice]) as any);
+    const res = await app.request(`/tunnels/${SESSION_ID}`, { method: 'DELETE' });
+    expect(res.status).toBe(200);
+    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(dispatchMock).not.toHaveBeenCalled();
+    for (const work of afterCommitWork.splice(0)) await work();
+    expect(dispatchMock).toHaveBeenCalledExactlyOnceWith('agent-abc', closeFrame, { forceRelay: true });
+  });
+});
+
+describe('the URLs minted for a tunnel (#13656 W3a2)', () => {
+  const ticket = { ticket: 'tkt', expiresInSeconds: 60 };
+  async function mintedUrls(issued: typeof ticket & { slotUrl?: string }) {
+    vi.clearAllMocks();
+    vi.stubEnv('PUBLIC_APP_URL', 'https://app.example.test');
+    vi.mocked(createWsTicket).mockResolvedValueOnce(issued).mockResolvedValueOnce(issued);
+    rateLimiterMock.mockResolvedValue({ allowed: true, remaining: 19, resetAt: new Date(Date.now() + 60_000) });
+    vi.mocked(db.insert).mockReturnValue(makeAuditAwareInsertChain([]) as any);
+    const app = new Hono();
+    app.route('/tunnels', tunnelRoutes);
+    app.route('/vnc-exchange', vncExchangeRoutes);
+    try {
+      vi.mocked(db.select).mockReturnValueOnce(makeSelectChain([sessionRecord]) as any);
+      const http = await (await app.request(`/tunnels/${SESSION_ID}/http-ticket`, { method: 'POST' })).json();
+      vi.mocked(consumeVncConnectCode).mockResolvedValueOnce({
+        tunnelId: SESSION_ID, deviceId: DEVICE_ID, orgId: ORG_ID, userId: USER_ID, email: 'test@example.com', expiresAt: Date.now() + 60_000,
+      });
+      vi.mocked(db.select).mockReturnValueOnce(makeSelectChain([sessionRecord]) as any);
+      const vnc = await (await app.request('/vnc-exchange/code', { method: 'POST' })).json();
+      return { http: http.url, vnc: vnc.wsUrl };
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+
+  it('with no slot, the same URLs as on main', async () => {
+    expect(await mintedUrls(ticket)).toEqual({
+      http: `/api/v1/tunnel-http/${SESSION_ID}/?__bzt=tkt`,
+      vnc: `wss://app.example.test/api/v1/tunnel-ws/${SESSION_ID}/ws?ticket=tkt`,
+    });
+  });
+
+  it("with the owner's slot, the same URLs under it", async () => {
+    expect(await mintedUrls({ ...ticket, slotUrl: '/i/api-2' })).toEqual({
+      http: `/i/api-2/api/v1/tunnel-http/${SESSION_ID}/?__bzt=tkt`,
+      vnc: `wss://app.example.test/i/api-2/api/v1/tunnel-ws/${SESSION_ID}/ws?ticket=tkt`,
+    });
   });
 });
 

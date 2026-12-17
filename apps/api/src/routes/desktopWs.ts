@@ -44,6 +44,7 @@ import { releaseDesktopStartInFlight } from '../services/desktopStartInFlight';
 import { webrtcOfferSchema } from './remote/schemas';
 import { resolveDesktopIcePlan } from './remote/desktopRelayPolicy';
 import { sendCommandToAgent, sendDesktopIceCandidateToAgent, isAgentConnected } from './agentWs';
+import { agentOnAnotherProcess, servedBySlot } from '../middleware/apiSlotRouting';
 import { holdsTicketSocket } from './remoteTicketSocket';
 import { recordTicketRefusal, type RemoteTicketOwner } from '../services/remoteTicketOwner';
 import {
@@ -2107,6 +2108,13 @@ export function createDesktopWsRoutes(
       );
       if (!icePlan.ok) return c.json({ error: icePlan.error, code: icePlan.code }, 409);
 
+      // Before any side effect, and after every policy that can refuse the
+      // start: it must be sent by the process that holds the agent's socket
+      // (#13656 W3a2).
+      if (agentOnAnotherProcess(c, access.device.agentId)) {
+        return c.json({ error: 'Agent is not currently connected. Please verify the device is online and try again.' }, 502);
+      }
+
       // Fail-closed revocation lease (same gate as the JWT offer route).
       const offerLease = await prepareRevocationLeaseForStart(sessionId);
       if (!offerLease.ok) {
@@ -2225,6 +2233,8 @@ export function createDesktopWsRoutes(
           id: sessionId,
           status: 'connecting',
           webrtcOffer: data.offer,
+          // Where the viewer posts the late ICE candidates of this offer.
+          ...servedBySlot(),
         });
       } finally {
         if (!dispatched) await releaseDesktopStartInFlight(sessionId, startCommandId);
@@ -2249,6 +2259,12 @@ export function createDesktopWsRoutes(
       const access = await validateViewerSessionAccess(c.req.header('Authorization'), sessionId);
       if (!access.valid) {
         return c.json({ error: access.error }, access.status);
+      }
+
+      // Only the process that holds the agent's socket can pass it on; another
+      // one must not accept it and drop it (#13656 W3a2).
+      if (access.device.agentId && agentOnAnotherProcess(c, access.device.agentId)) {
+        return c.json({ error: 'Agent is not currently connected. Please verify the device is online and try again.' }, 502);
       }
 
       const result = await withSystemDbAccessContext(() =>

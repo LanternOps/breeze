@@ -270,6 +270,33 @@ describe('tunnelHttp auth: ticket + cookie', () => {
     expect(res.status).toBe(401);
   });
 
+  it('keeps a browser on the slot it came through: redirect, cookie and links carry the prefix the proxy removed (#13656 W3a2)', async () => {
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+    try {
+      const app = makeApp();
+      const headers = { 'x-breeze-api-slot': 'api-2' };
+      consumeWsTicketMock.mockResolvedValueOnce({ ok: true, sessionId: TUNNEL_ID, sessionType: 'tunnel-http', userId: USER_ID, expiresAt: Date.now() + 60_000 });
+      const entered = await app.request(`${BASE}/?__bzt=goodticket`, { headers });
+      expect(entered.headers.get('location')).toBe(`/i/api-2${TOKEN_BASE}/`);
+      const cookie = entered.headers.get('set-cookie')!;
+      expect(cookie).toContain(`Path=/i/api-2${TOKEN_BASE}/`);
+
+      sendCommandMock.mockResolvedValueOnce(okAgentResult({
+        headers: { 'content-type': ['text/html'], location: ['/next'], 'set-cookie': ['sid=1; Path=/'] },
+        bodyB64: Buffer.from('<a href="/status">s</a>').toString('base64'),
+      }));
+      const page = await app.request(`${TOKEN_BASE}/a/b?q=1`, { headers: { ...headers, cookie: cookie.split(';')[0]! } });
+      expect(page.status).toBe(200);
+      expect(sendCommandMock.mock.calls.at(-1)![1].payload.path, 'the device sees its own path').toBe('/a/b?q=1');
+      expect(await page.text()).toContain(`/i/api-2${TOKEN_BASE}/status`);
+      expect(page.headers.get('location')).toBe(`/i/api-2${TOKEN_BASE}/next`);
+      for (const set of page.headers.getSetCookie()) expect(set).toContain(`Path=/i/api-2${TOKEN_BASE}/`);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('returns 401 for an invalid/expired ticket', async () => {
     consumeWsTicketMock.mockResolvedValueOnce({ ok: false, reason: 'not_found' });
     const app = makeApp();

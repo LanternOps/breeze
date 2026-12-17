@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '@/stores/auth';
+import { parseSlotUrl } from '@/lib/agentOwnerFetch';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '@/components/shared/Toast';
 import { formatNumber } from '@/lib/i18n/format';
@@ -322,7 +323,7 @@ export default function RemoteTerminal({
         const error = await ticketResponse.json().catch(() => ({ error: stableT('remoteTerminal.errors.createTicket') }));
         throw new Error(error.error || stableT('remoteTerminal.errors.createTicket'));
       }
-      const { ticket } = await ticketResponse.json() as { ticket?: string };
+      const { ticket, slotUrl } = await ticketResponse.json() as { ticket?: string; slotUrl?: unknown };
       if (!ticket) {
         throw new Error(stableT('remoteTerminal.errors.invalidTicket'));
       }
@@ -332,7 +333,7 @@ export default function RemoteTerminal({
       const apiHost = import.meta.env.PUBLIC_API_URL || window.location.origin;
       const wsProtocol = apiHost.startsWith('https') ? 'wss:' : 'ws:';
       const apiHostname = apiHost.replace(/^https?:\/\//, '');
-      const wsUrl = `${wsProtocol}//${apiHostname}/api/v1/remote/sessions/${currentSessionId}/ws?ticket=${encodeURIComponent(ticket)}`;
+      const wsUrl = `${wsProtocol}//${apiHostname}${parseSlotUrl(slotUrl)}/api/v1/remote/sessions/${currentSessionId}/ws?ticket=${encodeURIComponent(ticket)}`;
 
       if (isStale()) return;
 

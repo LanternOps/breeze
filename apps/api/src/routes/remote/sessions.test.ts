@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ERROR_CODES } from '@breeze/shared';
 import { Hono } from 'hono';
 
@@ -290,7 +290,8 @@ vi.mock('../../services/desktopStartInFlight', () => ({
 import { sessionRoutes } from './sessions';
 import { db, runOutsideDbContext } from '../../db';
 import { buildRemoteSessionPromptPayload, logSessionAudit } from './helpers';
-import { RemoteSessionPromptPolicyError } from './consentGate';
+import { REMOTE_PROMPT_POLICY_UNAVAILABLE_CODE, RemoteSessionPromptPolicyError } from './consentGate';
+import { registerLocalAgentSockets, type LocalAgentSockets } from '../../services/localAgentSockets';
 
 const ORG_ID = 'org-111';
 const ALLOWED_SITE = 'site-a';
@@ -1444,6 +1445,59 @@ describe('remote sessions — site-scope enforcement', () => {
         expect((await res.json()).code).toBe('START_IN_FLIGHT');
         expect(db.update).not.toHaveBeenCalled();
         expect(vi.mocked(sendCommandToAgent)).not.toHaveBeenCalled();
+      });
+
+      it('with slots configured, refuses an agent that is not connected here before any side effect (#13656 W3a2)', async () => {
+        vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+        try {
+          primeOffer('pending');
+          const res = await offer();
+          expect(res.status).toBe(503);
+          expect((await res.json()).code).toBe('DEVICE_UNREACHABLE');
+          expect(db.update).not.toHaveBeenCalled();
+          expect(vi.mocked(sendCommandToAgent)).not.toHaveBeenCalled();
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      });
+
+      describe('with API slots configured (#13656 W3a2)', () => {
+        const connectedHere = (here: boolean) =>
+          registerLocalAgentSockets({ isAgentConnected: () => here } as unknown as LocalAgentSockets);
+        const submitIce = () => app.request(`/remote/sessions/${SESSION_ID}/ice`, {
+          method: 'POST',
+          headers: { Authorization: 'Bearer t', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ candidate: { candidate: 'candidate:late' } }),
+        });
+        beforeEach(() => {
+          vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+          vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+          primeOffer('connecting');
+        });
+        afterEach(() => { vi.unstubAllEnvs(); connectedHere(false); });
+
+        it('an accepted offer names the slot of the process that accepted it, and none without slots', async () => {
+          connectedHere(true);
+          primeOffer('pending');
+          expect(await (await offer()).json()).toMatchObject({ status: 'connecting', slotUrl: '/i/api-2' });
+          vi.stubEnv('BREEZE_API_SLOTS', '');
+          primeOffer('pending');
+          const main = await (await offer()).json();
+          expect(Object.keys(main)).toEqual(['id', 'status', 'webrtcOffer']);
+        });
+
+        it('a consent refusal is the answer before the process is', async () => {
+          vi.mocked(buildRemoteSessionPromptPayload).mockRejectedValueOnce(new RemoteSessionPromptPolicyError(DEVICE_IN_ALLOWED, 'down'));
+          const res = await offer();
+          expect({ status: res.status, code: (await res.json()).code }).toEqual({ status: 503, code: REMOTE_PROMPT_POLICY_UNAVAILABLE_CODE });
+        });
+
+        it('refuses an ICE candidate for an agent that is not connected here before it is stored', async () => {
+          const res = await submitIce();
+          expect(res.status).toBe(503);
+          expect((await res.json()).code).toBe('DEVICE_UNREACHABLE');
+          expect(db.update).not.toHaveBeenCalled();
+        });
       });
 
       it('accepts a reconnect offer on an active session', async () => {

@@ -256,6 +256,32 @@ describe('/__bz/enter', () => {
   });
 });
 
+describe('a tunnel host with a slot (#13656 W3a2)', () => {
+  const SLOT_HOST = HOST.replace(TUNNEL_ID, `${TUNNEL_ID}--api-2`);
+  beforeEach(() => {
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+  });
+  const ping = (headers: Record<string, string>) => req('/__bz/ping', { host: SLOT_HOST, headers });
+
+  it('is this tunnel, at its own origin: the plain host is foreign to it', async () => {
+    const cookie = await enter();
+    expect((await ping({ cookie, origin: `https://${SLOT_HOST}` })).status).toBe(204);
+    expect((await ping({ cookie, origin: `https://${HOST}` })).status).toBe(403);
+  });
+
+  it('is refused when the proxy sent it to another slot, with the ticket unspent', async () => {
+    const enterThere = { host: SLOT_HOST, headers: { 'x-breeze-api-slot': 'api-1' } };
+    expect((await req('/__bz/enter?t=TKT', enterThere)).status).toBe(409);
+    expect(consumeWsTicketMock).not.toHaveBeenCalled();
+  });
+
+  it('is not a tunnel host when no slot is configured', async () => {
+    vi.stubEnv('BREEZE_API_SLOTS', '');
+    expect((await ping({})).status).toBe(404);
+  });
+});
+
 describe('/__bz/ping and reserved paths', () => {
   it('204s with a valid cookie, 401s without', async () => {
     const cookie = await enter();

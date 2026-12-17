@@ -25,6 +25,7 @@ import * as registryB from '../../services/instanceRegistry';
 import * as shardB from '../../services/agentCommandRelayShard';
 import * as redisB from '../../services/redis';
 import * as intakeB from '../../services/remoteWsAuthorization';
+import * as ticketOwnerB from '../../services/remoteTicketOwner';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 import { devices } from '../../db/schema';
 import { createOrganization, createPartner, createSite } from './db-utils';
@@ -41,12 +42,13 @@ interface Instance {
   registry: typeof registryB;
   shard: typeof shardB;
   intake: typeof intakeB;
+  ticketOwner: typeof ticketOwnerB;
   redis: typeof redisB;
   closeDb?: () => Promise<void>;
 }
 const B: Instance = {
   id: INSTANCE_ID, slot: 'api-2', agentWs: agentWsB, auth: authB, presence: presenceB,
-  registry: registryB, shard: shardB, intake: intakeB, redis: redisB,
+  registry: registryB, shard: shardB, intake: intakeB, ticketOwner: ticketOwnerB, redis: redisB,
 };
 let A: Instance;
 
@@ -62,7 +64,8 @@ async function loadInstance(): Promise<Instance> {
   const agentWs = await import('../../routes/agentWs');
   const auth = await import('../../services/remoteSessionAuth');
   const intake = await import('../../services/remoteWsAuthorization');
-  return { id: identity.INSTANCE_ID, slot: 'api-1', agentWs, auth, presence, registry, shard, intake, redis, closeDb: db.closeDb };
+  const ticketOwner = await import('../../services/remoteTicketOwner');
+  return { id: identity.INSTANCE_ID, slot: 'api-1', agentWs, auth, presence, registry, shard, intake, ticketOwner, redis, closeDb: db.closeDb };
 }
 
 const HASH = createHash('sha256').update('remote-ticket-generation').digest('hex');
@@ -143,6 +146,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   delete process.env.BREEZE_REMOTE_TICKET_V3;
+  delete process.env.BREEZE_API_SLOTS;
   await getTestRedis().del('api-instances', 'agent-relay-queues', `agent-relay-shard:${A.id}`, `agent-relay-shard:${B.id}`);
 });
 
@@ -152,6 +156,7 @@ afterEach(async () => {
 
 afterAll(async () => {
   delete process.env.BREEZE_REMOTE_TICKET_V3;
+  delete process.env.BREEZE_API_SLOTS;
   await A?.closeDb?.();
   await A?.redis.closeRedis();
   await B.redis.closeRedis();
@@ -451,6 +456,7 @@ describe('V3 tickets', () => {
   });
 
   runDb("the mint returns the owner's slot URL", async () => {
+    process.env.BREEZE_API_SLOTS = 'api-1,api-2';
     await boot(A);
     await boot(B);
     const onA = await deviceFixture();
@@ -460,12 +466,21 @@ describe('V3 tickets', () => {
     expect(await mint(A, onA.agentId)).toMatchObject({ slotUrl: '/i/api-1' });
     expect(await mint(A, onB.agentId), "read from the owner's registry record").toMatchObject({ slotUrl: '/i/api-2' });
     expect(await mint(B, onA.agentId)).toMatchObject({ slotUrl: '/i/api-1' });
+    // What a refused setup request is told (W3a2): the same owner, from either process.
+    for (const instance of [A, B]) {
+      expect(await as(instance, () => instance.ticketOwner.readOwnerSlotUrl(onB.agentId))).toBe('/i/api-2');
+      expect(await as(instance, () => instance.ticketOwner.readOwnerSlotUrl('agent-without-a-lease'))).toBeNull();
+    }
 
     // An owner with no slot: the ticket is still bound, the answer just carries no URL.
     await getTestRedis().set(`agent-relay-shard:${B.id}`, JSON.stringify({ v: 1, token: 't', instanceId: B.id, role: 'api', slot: null }), 'PX', 30_000);
     const issued = await mint(A, onB.agentId);
     expect(issued).not.toHaveProperty('slotUrl');
     expect(await stored(issued.ticket)).toMatchObject({ version: 3, ownerInstanceId: B.id, slot: null });
+
+    // The proxy routes no slot: no URL, whatever the owner calls itself.
+    delete process.env.BREEZE_API_SLOTS;
+    expect(await mint(A, onA.agentId)).not.toHaveProperty('slotUrl');
   });
 
   runDb('a lease without an epoch, or no lease, cannot bind: the ticket is V2 and follows the V2 rule', async () => {

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Hono } from 'hono';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 const { authorizeLiveRemoteSessionAccessMock, endRemoteSessionAsOperatorMock } = vi.hoisted(() => ({
@@ -182,7 +183,7 @@ vi.mock('../services/remoteWsAuthorization', () => ({
 // Imports (after mocks)
 // -------------------------------------------------------------------
 import { db, withSystemDbAccessContext } from '../db';
-import { logSessionAudit } from './remote/helpers';
+import { buildRemoteSessionPromptPayload, logSessionAudit } from './remote/helpers';
 import { verifyViewerAccessToken } from '../services/jwt';
 import { isViewerJtiRevoked, isViewerSessionRevoked } from '../services/viewerTokenRevocation';
 import { sendCommandToAgent, sendDesktopIceCandidateToAgent } from './agentWs';
@@ -191,6 +192,7 @@ import { createDesktopWsRoutes } from './desktopWs';
 import { RemoteSessionPromptPolicyError } from './remote/consentGate';
 import { getRedis } from '../services/redis';
 import { desktopStartInFlightRedisKey } from '../services/desktopStartInFlight';
+import { registerLocalAgentSockets, type LocalAgentSockets } from '../services/localAgentSockets';
 import { enforceExpiredDesktopReconnectHold, markDesktopViewerReconnectIntent } from '../services/desktopReconnectGrace';
 
 // -------------------------------------------------------------------
@@ -1063,6 +1065,20 @@ describe('POST /:id/viewer/offer — concurrent second offer (#8947)', () => {
     expect(store.get(desktopStartInFlightRedisKey(SESSION_ID))).toBe(IN_FLIGHT_COMMAND);
   });
 
+  it('with slots configured, refuses an agent that is not connected here before any side effect (#13656 W3a2)', async () => {
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    try {
+      rigDesktopStartIntentSelects({ lockedStatus: 'pending' });
+      const res = await offerRequest();
+      expect(res.status).toBe(502);
+      expect(db.update).not.toHaveBeenCalled();
+      expect(sendCommandToAgent).not.toHaveBeenCalled();
+      expect(store.size).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('accepts a reconnect offer once the answer is stored', async () => {
     store.set(desktopStartInFlightRedisKey(SESSION_ID), IN_FLIGHT_COMMAND);
     rigDesktopStartIntentSelects({
@@ -1242,6 +1258,91 @@ describe('trickle ICE viewer routes (#9182)', () => {
     const body = await (await getSession()).json();
     expect(body.webrtcAnswer).toBeNull();
     expect(body.agentIceCandidates).toEqual([]);
+  });
+});
+
+describe('viewer offer and ICE with API slots configured (#13656 W3a2)', () => {
+  const CANDIDATE = { candidate: { candidate: 'candidate:late' } };
+  const LIVE = { ...ACTIVE_SESSION, desktopStartGeneration: 3n, webrtcAnswer: null, iceCandidates: [] as unknown[] };
+  let asked: unknown;
+
+  const post = (route: 'offer' | 'ice', body: unknown) => {
+    const app = new Hono();
+    // What middleware/apiSlotRouting.ts reads once the route has returned.
+    app.use('*', async (c, next) => { await next(); asked = c.get('agentOwnerLookup'); });
+    app.route('/', buildApp());
+    return app.request(`/${SESSION_ID}/viewer/${route}`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid.viewer.token', 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  };
+  const offer = () => post('offer', { offer: 'v=0' });
+  const connectedHere = (here: boolean) =>
+    registerLocalAgentSockets({ isAgentConnected: () => here } as unknown as LocalAgentSockets);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    asked = undefined;
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+    vi.mocked(getRedis).mockReturnValue({ status: 'ready', get: vi.fn(async () => null), set: vi.fn(async () => 'OK'), eval: vi.fn(async () => 1) } as never);
+    primeHappyPath();
+    connectedHere(true);
+  });
+  afterEach(() => { vi.unstubAllEnvs(); connectedHere(false); });
+
+  it('an accepted offer names the slot of the process that accepted it', async () => {
+    const res = await offer();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: SESSION_ID, status: 'connecting', webrtcOffer: 'v=0', slotUrl: '/i/api-2' });
+  });
+
+  it('with no slots, an accepted offer answers as on main', async () => {
+    vi.stubEnv('BREEZE_API_SLOTS', '');
+    expect(await (await offer()).json()).toEqual({ id: SESSION_ID, status: 'connecting', webrtcOffer: 'v=0' });
+  });
+
+  it.each<[string, () => void, number]>([
+    ['the policy', () => vi.mocked(checkRemoteAccess).mockResolvedValueOnce({ allowed: false, reason: 'off' } as never), 403],
+    ['a prompt policy that cannot be read', () => vi.mocked(buildRemoteSessionPromptPayload).mockRejectedValueOnce(new RemoteSessionPromptPolicyError(DEVICE_ID, 'down')), 503],
+  ])('an offer denied by %s gets the answer of main and never a slot', async (_name, refuse, status) => {
+    const send = async () => { refuse(); const res = await offer(); return { status: res.status, body: await res.json() }; };
+    vi.stubEnv('BREEZE_API_SLOTS', '');
+    const main = await send();
+    expect(main.status).toBe(status);
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    connectedHere(false);
+    expect(await send()).toEqual(main);
+    expect(asked).toBeUndefined();
+  });
+
+  it('an ICE candidate for an agent that is not connected here is refused before it is stored, and asks for the owner', async () => {
+    mockViewerSelect({ session: LIVE, device: DEVICE, user: USER });
+    connectedHere(false);
+    const res = await post('ice', CANDIDATE);
+    expect(res.status).toBe(502);
+    expect(asked).toEqual({ agentId: AGENT_ID, answer: 'refuse' });
+    expect(db.update).not.toHaveBeenCalled();
+    expect(sendDesktopIceCandidateToAgent).not.toHaveBeenCalled();
+  });
+
+  it('an ICE candidate on the owner is stored and relayed', async () => {
+    mockViewerSelect({ session: LIVE, device: DEVICE, user: USER });
+    mockUpdateReturning({ iceCandidates: [{}] });
+    const res = await post('ice', CANDIDATE);
+    expect({ status: res.status, body: await res.json() }).toEqual({ status: 200, body: { accepted: true, forwarded: true } });
+    expect(asked).toBeUndefined();
+  });
+
+  it('with no slots, an ICE candidate the agent does not get is accepted as on main', async () => {
+    vi.stubEnv('BREEZE_API_SLOTS', '');
+    connectedHere(false);
+    mockViewerSelect({ session: LIVE, device: DEVICE, user: USER });
+    mockUpdateReturning({ iceCandidates: [{}] });
+    vi.mocked(sendDesktopIceCandidateToAgent).mockReturnValueOnce(false);
+    const res = await post('ice', CANDIDATE);
+    expect({ status: res.status, body: await res.json() }).toEqual({ status: 200, body: { accepted: true, forwarded: false } });
   });
 });
 
