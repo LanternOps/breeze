@@ -482,11 +482,10 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
    * `STORED` entries each of deterministic padding, near the ingest limit of a column.
    * `listed` of them are in the list the projection walks and the rest under a key
    * it does not read, so the stored size is the same whatever `listed` is.
-   * `listed` null leaves the columns empty.
+   * `listed` null tests empty columns, then sets one small inline password check.
    */
   const STORED = 100;
-  async function seedStored(listed: number | null) {
-    const f = await seedLarge(2);
+  async function storeReport(f: TwoPartners, listed: number | null) {
     const admin = getTestDb();
     // Same 504 bytes per entry in both reports, varied enough to keep the columns out of line.
     const list = (key: string, from: number, to: number, entry: ReturnType<typeof sql>) =>
@@ -504,7 +503,16 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
         password_policy_summary = ${doc('checks', sql`jsonb_build_object('key', 'c' || n, 'pass', true)`)},
         local_admin_summary = ${doc('accounts', sql`jsonb_build_object('username', 'u' || n)`)}
       WHERE device_id = (SELECT id FROM devices WHERE org_id = ${f.p1.orgA}::uuid AND hostname = 'large-1')`);
-    return f;
+    if (listed === null) {
+      // With no checks on large-1, all six devices fail. Test that case first,
+      // then let the baseline page project large-1 without an out-of-line read.
+      const compliant = one('passwordPolicyCompliant', 'notEquals', false);
+      expect((await listPlans(f, compliant)).result.pagination.total).toBe(0);
+      await admin.execute(sql`
+        UPDATE security_status SET password_policy_summary = '{"checks":[{"key":"c1","pass":true}]}'::jsonb
+        WHERE device_id = (SELECT id FROM devices WHERE org_id = ${f.p1.orgA}::uuid AND hostname = 'large-1')`);
+    }
+    for (const table of ['devices', 'security_status', 'organizations']) await admin.execute(sql.raw(`VACUUM (ANALYZE) public.${table}`));
   }
   /** Blocks of one statement over the stored reports. */
   const controlBlocks = async (f: TwoPartners, read: ReturnType<typeof sql>) => {
@@ -525,25 +533,12 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
       { columns: 2, page: 5, request: conditions('AND', 20, LIST_FIELDS) },
       { columns: 2, page: 6, request: { ...conditions('AND', 20, LIST_FIELDS), sort: { key: 'securityStatus.passwordPolicyCompliant', dir: 'desc' } } },
     ];
-    // Scope each read to its own partner, but measure every plan over the same live rows.
-    const fixtures = [
-      [null, await seedStored(null)],
-      [1, await seedStored(1)],
-      [STORED, await seedStored(STORED)],
-    ] as const;
-    // NULL checks make all six devices noncompliant. Verify that case, then use
-    // one inline passing check so the baseline page also projects large-1.
-    const baseline = fixtures[0][1];
-    const compliant = one('passwordPolicyCompliant', 'notEquals', false);
-    expect((await listPlans(baseline, compliant)).result.pagination.total).toBe(0);
-    const admin = getTestDb();
-    await admin.execute(sql`
-      UPDATE security_status SET password_policy_summary = '{"checks":[{"key":"c1","pass":true}]}'::jsonb
-      WHERE device_id = (SELECT id FROM devices WHERE org_id = ${baseline.p1.orgA}::uuid AND hostname = 'large-1')`);
-    for (const table of ['devices', 'security_status', 'organizations']) await admin.execute(sql.raw(`VACUUM (ANALYZE) public.${table}`));
+    // Keep the same tenant, devices and row identities under all three plans.
+    const f = await seedLarge(2);
     const blocks = new Map<number | null, number[]>();
     let once = 0;
-    for (const [listed, f] of fixtures) {
+    for (const listed of [null, 1, STORED]) {
+      await storeReport(f, listed);
       const row: number[] = [];
       for (const { request } of requests) {
         const { result, page, count } = await listPlans(f, request);
