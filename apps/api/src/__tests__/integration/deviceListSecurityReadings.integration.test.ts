@@ -37,7 +37,7 @@ const FIREWALL_TILES: Record<string, Condition | null> = {
   notReported: { field: 'securityStatus.reported', operator: 'equals', value: false },
 };
 
-type Report = Omit<typeof securityStatus.$inferInsert, 'deviceId' | 'orgId'>;
+type Report = Partial<Omit<typeof securityStatus.$inferInsert, 'deviceId' | 'orgId'>>;
 
 async function seed() {
   const f = await seedTwoPartners();
