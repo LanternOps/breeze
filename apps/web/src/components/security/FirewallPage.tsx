@@ -3,7 +3,7 @@ import "@/lib/i18n";
 import { useCallback, useMemo, useState } from "react";
 import type { TFunction } from "i18next";
 import type { FilterFieldDefinition } from "@breeze/shared";
-import { CircleDashed, Shield, ShieldOff } from "lucide-react";
+import { CircleDashed, CircleHelp, Shield, ShieldOff } from "lucide-react";
 import { formatNumber, widthPercentClass } from "@/lib/utils";
 import type { DeviceRow } from "../../lib/deviceList/types";
 import AccessDenied from "../shared/AccessDenied";
@@ -30,32 +30,41 @@ export const FIREWALL_LIST_ID = "security.firewall";
 const LIST_TEST_ID = "firewall-list";
 
 /**
+ * "Unknown" (#14388): a device that sent a security report without a firewall
+ * reading. The server never matches a device with no report on a report value,
+ * so this is not "Not reported".
+ */
+export const FIREWALL_UNKNOWN_CONDITION = { field: "securityStatus.firewallEnabled", operator: "isNull" } as const;
+
+/**
  * The tiles (#13852), one counts request: the list's total and the conditions
- * of the Enabled, Disabled and Not reported quick filters. A device that
- * reported no firewall reading is in the total only.
+ * of the Enabled, Disabled, Unknown and Not reported quick filters, which add
+ * up to the total (#14388).
  */
 export const FIREWALL_TILES = {
   total: null,
   enabled: { field: "securityStatus.firewallEnabled", operator: "equals", value: true },
   disabled: { field: "securityStatus.firewallEnabled", operator: "equals", value: false },
+  unknown: FIREWALL_UNKNOWN_CONDITION,
   notReported: NOT_REPORTED_CONDITION,
 } satisfies TileConditions<string>;
 
 export const FIREWALL_DEFAULT_COLUMNS: readonly string[] = ["hostname", "os", "firewallEnabled"];
 
-/**
- * Whether the firewall is on, sorted on the server by the projection's key. A
- * reading the device did not give stays blank. The old table's profiles and
- * rule count are not carried by the projection and are not shown.
- */
-/** The projection's firewall field. */
+/** The projection's firewall field; "is empty" is the Unknown reading. */
 export function firewallFilterFields(t: T): FilterFieldDefinition[] {
   return [
-    securityFilterField("firewallEnabled", t("security:securityFirewallPage.firewall"), "boolean"),
+    securityFilterField("firewallEnabled", t("security:securityFirewallPage.firewall"), "nullableBoolean"),
     securityReportFilterField(t),
   ];
 }
 
+/**
+ * Whether the firewall is on, sorted on the server by the projection's key. A
+ * report without a reading is Unknown (#14388); a device with no report stays
+ * blank. The old table's profiles and rule count are not carried by the
+ * projection and are not shown.
+ */
 export function firewallColumns(t: T): ListColumn<DeviceRow>[] {
   return [
     {
@@ -70,10 +79,12 @@ export function firewallColumns(t: T): ListColumn<DeviceRow>[] {
         return enabled === undefined || enabled === null ? null : String(enabled);
       },
       cell: (row) => {
-        const enabled = securityStatusOf(row)?.firewallEnabled;
+        const status = securityStatusOf(row);
+        const enabled = status?.firewallEnabled;
         const testId = `firewall-enabled-${row.id}`;
         if (enabled === true) return <Pill tone="green" testId={testId}>{t("security:securityFirewallPage.enabled")}</Pill>;
         if (enabled === false) return <Pill tone="red" testId={testId}>{t("security:securityFirewallPage.disabled")}</Pill>;
+        if (status?.reported) return <Pill tone="slate" testId={testId}>{t("security:securityFirewallPage.unknown")}</Pill>;
         return <Blank testId={testId} />;
       },
     },
@@ -104,6 +115,7 @@ export default function FirewallPage() {
         operator: "equals",
         value: false,
       }),
+      quickFilter("firewall-unknown", t("securityFirewallPage.unknown"), FIREWALL_UNKNOWN_CONDITION),
       ...osQuickFilters({
         windows: t("securityFirewallPage.windows"),
         macos: t("securityFirewallPage.macos"),
@@ -142,7 +154,7 @@ export default function FirewallPage() {
     <div className="space-y-6" data-testid="firewall-page">
       {header(true)}
 
-      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
         <SecurityStatCard
           icon={Shield}
           label={t("securityFirewallPage.totalDevices")}
@@ -162,6 +174,12 @@ export default function FirewallPage() {
           testId="firewall-stat-disabled"
           value={stat(summary?.disabled)}
           variant={summary ? "danger" : "default"}
+        />
+        <SecurityStatCard
+          icon={CircleHelp}
+          label={t("securityFirewallPage.unknown")}
+          testId="firewall-stat-unknown"
+          value={stat(summary?.unknown)}
         />
         <SecurityStatCard
           icon={CircleDashed}

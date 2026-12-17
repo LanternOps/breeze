@@ -25,11 +25,13 @@ const runDb = it.runIf(!!process.env.DATABASE_URL);
 
 const app = new Hono().route('/devices', deviceRoutes).route('/agents', agentRoutes);
 
-interface QuarantineValue { at: string | null; reason: string | null }
+interface QuarantineValue { at: string | null; reason: string | null; agentId: string | null }
 interface Row { id: string; class: string; status: string; projections?: { quarantine?: QuarantineValue } }
 
 interface Client {
   list(body: Record<string, unknown>): Promise<Row[]>;
+  /** `POST /devices/query/export`: the CSV text. */
+  exportCsv(body: Record<string, unknown>): Promise<string>;
   /** `GET /agents/quarantined`: what the page reads today. */
   quarantined(): Promise<Array<{ id: string; quarantinedAt: string; quarantinedReason: string }>>;
 }
@@ -41,6 +43,11 @@ function client(token: string): Client {
       const res = await app.request('/devices/query', { method: 'POST', headers, body: JSON.stringify(listQuery(body)) });
       if (res.status !== 200) throw new Error(`expected 200, got ${res.status}: ${await res.text()}`);
       return ((await res.json()) as { data: Row[] }).data;
+    },
+    async exportCsv(body) {
+      const res = await app.request('/devices/query/export', { method: 'POST', headers, body: JSON.stringify(body) });
+      if (res.status !== 200) throw new Error(`expected 200, got ${res.status}: ${await res.text()}`);
+      return res.text();
     },
     async quarantined() {
       const res = await app.request('/agents/quarantined', { headers });
@@ -94,9 +101,10 @@ describe('POST /devices/query: quarantine projection', () => {
 
     const rows = await partner.list({ include });
     const value = Object.fromEntries(rows.map((row) => [row.id, row.projections?.quarantine]));
-    expect(value[held!]).toEqual({ at: '2026-12-10T08:15:30.123Z', reason: 'mtls_cert_expired' });
-    expect(value[cleared!]).toEqual({ at: null, reason: null });
-    expect(value[plain!]).toEqual({ at: null, reason: null });
+    // The agent id is the device's own, whatever its status (insertDevices gives each device its id as agent id).
+    expect(value[held!]).toEqual({ at: '2026-12-10T08:15:30.123Z', reason: 'mtls_cert_expired', agentId: held });
+    expect(value[cleared!]).toEqual({ at: null, reason: null, agentId: cleared });
+    expect(value[plain!]).toEqual({ at: null, reason: null, agentId: plain });
 
     const without = await partner.list({});
     expect(without.find((row) => row.id === held)?.projections).toBeUndefined();
@@ -127,7 +135,29 @@ describe('POST /devices/query: quarantine projection', () => {
 
     const rows = await partner.list({ class: 'all', include, sort: { key: 'quarantine.at', dir: 'desc' } });
     expect(rows.map((row) => row.id)).toEqual([held, manual]);
-    expect(rows[1]!.projections?.quarantine).toEqual({ at: null, reason: null });
+    expect(rows[1]!.projections?.quarantine).toEqual({ at: null, reason: null, agentId: null });
+  });
+
+  runDb('the page\'s CSV writes the Agent ID column from the projection (#14388)', async () => {
+    const f = await seedTwoPartners();
+    const [held] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'quar-csv', status: 'quarantined', quarantinedAt: at('2026-12-05T00:00:00Z'), quarantinedReason: 'b' },
+    ]);
+    const partner = await partnerClient(f.p1.id);
+    // What the Quarantined page sends: its preset, the projection, and its own columns.
+    const csv = await partner.exportCsv({
+      query: listQuery({ include, filter: quarantinedOnly, sort: { key: 'quarantine.at', dir: 'desc' } }),
+      columns: ['hostname'],
+      projectionColumns: [
+        { header: 'Agent ID', projection: 'quarantine', field: 'agentId' },
+        { header: 'Reason', projection: 'quarantine', field: 'reason' },
+      ],
+    });
+    const [header, row, ...rest] = csv.trim().split('\n');
+    expect(header).toContain('Agent ID');
+    expect(row).toContain('quar-csv');
+    expect(row).toContain(held!);
+    expect(rest).toEqual([]);
   });
 
   runDb('lists the same devices with the same values as GET /agents/quarantined, for each kind of caller', async () => {

@@ -523,6 +523,13 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
   /** A few blocks either way: visibility, index descents. */
   const SLACK = 4;
 
+  /**
+   * Whether the request filters on an account count. With no account summary
+   * stored, large-1 has no count, which no count filter matches (#14388), so the
+   * page over empty reports holds a different set of rows.
+   */
+  const filtersAccounts = (request: Record<string, unknown>) => JSON.stringify(request.filter ?? null).includes('Accounts"');
+
   runDb('each JSON column of a report is read from storage once per read of its device, for 1 entry as for 100', async () => {
     const requests: ReadonlyArray<{ columns: number; page: number; request: Record<string, unknown> }> = [
       // `columns`: JSON columns the count reads (the filter's); `page`: the filter's, the sort's and the row's three.
@@ -544,7 +551,8 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
         const { result, page, count } = await listPlans(f, request);
         row.push(blocksRead(page), blocksRead(count));
         const value = rowsOf(result).find((r) => r.hostname === 'large-1')?.projections.securityStatus;
-        expect(value, JSON.stringify(request)).toBeTruthy();
+        if (listed === null && filtersAccounts(request)) expect(value, JSON.stringify(request)).toBeUndefined();
+        else expect(value, JSON.stringify(request)).toBeTruthy();
         if (value && listed !== null) {
           expect(value).toMatchObject({ encryptionMethod: 'bitlocker', passwordPolicyCompliant: true, localAccounts: listed, adminAccounts: listed });
           expect(value.encryptionVolumes).toHaveLength(listed);
@@ -569,7 +577,8 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
       return [
         ...over(`${name} page, ${STORED} entries against 1`, many[0]!, few[0]! + page * SLACK),
         ...over(`${name} count, ${STORED} entries against 1`, many[1]!, few[1]! + SLACK),
-        ...over(`${name} page`, many[0]!, empty[0]! + page * (once + SLACK)),
+        // Over empty reports an account filter leaves large-1 out of the page: not the same rows to compare.
+        ...(filtersAccounts(request) ? [] : over(`${name} page`, many[0]!, empty[0]! + page * (once + SLACK))),
         ...over(`${name} count`, many[1]!, empty[1]! + columns * (once + SLACK)),
       ];
     });

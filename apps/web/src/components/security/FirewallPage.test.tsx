@@ -23,8 +23,8 @@ import { COUNTS_URL, countsAnswer, countsCalls, notReportedFixture, securityStat
 const fetchMock = vi.mocked(fetchWithAuth);
 const LIST = 'firewall-list';
 const ORG_A = 'org-a';
-// 9 devices: 6 enabled, 2 disabled, 1 with no reading, 0 not reported → 75% of the 8 that report.
-const TILES = { total: 9, enabled: 6, disabled: 2, notReported: 1 };
+// 9 devices: 6 enabled, 1 disabled, 1 that reported no reading (Unknown), 1 not reported → 75% of the 8 that report.
+const TILES = { total: 9, enabled: 6, disabled: 1, unknown: 1, notReported: 1 };
 
 const device = (n: number, p: Partial<DeviceListSecurityStatusProjection>, over: Partial<DeviceSummary> = {}) =>
   summary(n, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: securityStatusFixture(p) }, ...over });
@@ -68,7 +68,7 @@ describe('FirewallPage on the shared device list', () => {
     expect(server.queries[0].filter).toBeUndefined();
   });
 
-  it('draws the firewall column, sorting on the server; a reading the device did not give stays blank', async () => {
+  it('draws the firewall column, sorting on the server; a report without a reading is Unknown (#14388)', async () => {
     const server = serve();
     render(<FirewallPage />);
     const t = await table();
@@ -78,7 +78,7 @@ describe('FirewallPage on the shared device list', () => {
     expect(headers).not.toContain('Rules');
     expect(within(t).getByTestId(`firewall-enabled-${uuid(1)}`)).toHaveTextContent('Enabled');
     expect(within(t).getByTestId(`firewall-enabled-${uuid(2)}`)).toHaveTextContent('Disabled');
-    expect(within(t).getByTestId(`firewall-enabled-${uuid(3)}`)).toHaveTextContent(/^-$/);
+    expect(within(t).getByTestId(`firewall-enabled-${uuid(3)}`)).toHaveTextContent(/^Unknown$/);
 
     const header = within(t).getByRole('columnheader', { name: /^Firewall/ });
     fireEvent.click(within(header).getByRole('button'));
@@ -88,6 +88,8 @@ describe('FirewallPage on the shared device list', () => {
   it.each([
     ['Enabled', { field: 'securityStatus.firewallEnabled', operator: 'equals', value: true }],
     ['Disabled', { field: 'securityStatus.firewallEnabled', operator: 'equals', value: false }],
+    // A report without a reading; the server never matches a device with no report (#14388).
+    ['Unknown', { field: 'securityStatus.firewallEnabled', operator: 'isNull' }],
     ['Windows', { field: 'osType', operator: 'equals', value: 'windows' }],
     ['macOS', { field: 'osType', operator: 'equals', value: 'macos' }],
     ['Linux', { field: 'osType', operator: 'equals', value: 'linux' }],
@@ -106,7 +108,8 @@ describe('FirewallPage on the shared device list', () => {
     await table();
     await waitFor(() => expect(screen.getByTestId('firewall-stat-total')).toHaveTextContent('9'));
     expect(screen.getByTestId('firewall-stat-enabled')).toHaveTextContent('6');
-    expect(screen.getByTestId('firewall-stat-disabled')).toHaveTextContent('2');
+    expect(screen.getByTestId('firewall-stat-disabled')).toHaveTextContent('1');
+    expect(screen.getByTestId('firewall-stat-unknown')).toHaveTextContent('1');
     expect(screen.getByTestId('firewall-stat-not-reported')).toHaveTextContent('1');
     // Coverage is over the devices that report: 6 of 8.
     expect(screen.getByTestId('firewall-stat-coverage')).toHaveTextContent('75%');
@@ -115,9 +118,9 @@ describe('FirewallPage on the shared device list', () => {
     const [request, ...more] = countsCalls(server);
     expect(more).toEqual([]);
     expect(request!.query).toMatchObject({ scope: {}, class: 'agent', include: [{ name: 'securityStatus', args: {} }] });
-    expect(request!.counts.map((c) => c.key)).toEqual(['total', 'enabled', 'disabled', 'notReported']);
+    expect(request!.counts.map((c) => c.key)).toEqual(['total', 'enabled', 'disabled', 'unknown', 'notReported']);
     expect(request!.counts[0]!.filter).toBeUndefined();
-    for (const [key, label] of [['enabled', 'Enabled'], ['disabled', 'Disabled'], ['notReported', 'Not reported']]) {
+    for (const [key, label] of [['enabled', 'Enabled'], ['disabled', 'Disabled'], ['unknown', 'Unknown'], ['notReported', 'Not reported']]) {
       fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: label }));
       const chip = request!.counts.find((c) => c.key === key)!.filter;
       await waitFor(() => expect(lastQuery(server).filter).toEqual(chip));
