@@ -165,6 +165,16 @@ describe('custom-field columns and unknown metrics (#14305, #14306)', () => {
     });
   });
 
+  it('writes custom-field columns before the page columns read from projections, each under its own header (#14311)', () => {
+    const csv = devicesToCsv(
+      exportableColumns(['custom.qa_tag', 'cpu']),
+      [row(6, 'agent', { hostname: 'both', status: 'online', cpuPercent: null, customFields: { qa_tag: 'TAG-001' }, projections: { software: { version: '10.0' } } })],
+      {},
+      [{ header: 'Version', projection: 'software', field: 'version' }],
+    );
+    expect(csv).toBe('"Device","qa_tag","CPU %","Version"\n"both","TAG-001","","10.0"');
+  });
+
   it('writes a boolean custom field as Yes/No', () => {
     const csv = devicesToCsv(exportableColumns(['custom.retired']), [row(8, 'agent', { hostname: 'b', status: 'online', customFields: { retired: false } })]);
     expect(csv).toBe('"Device","retired"\n"b","No"');
