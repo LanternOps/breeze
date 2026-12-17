@@ -685,6 +685,10 @@ if (process.env.MCP_OAUTH_ENABLED === 'true') {
 // API routes
 const api = new Hono();
 
+// #13656 W3a2. Outermost on the API: it looks an agent's owner up after the
+// route's DB transaction has ended. A pass-through with BREEZE_API_SLOTS unset.
+api.use('*', apiSlotRouting());
+
 // Blocklist: routes that should NOT get fallback audit events.
 // Everything else under /api/v1/ with a mutating method WILL be audited.
 const FALLBACK_AUDIT_EXCLUDE_PREFIXES = [
@@ -779,10 +783,6 @@ function fallbackAuditEligible(path: string): boolean {
   }
   return path.startsWith('/api/v1/');
 }
-
-// #13656 W3a2. Outermost on the API: it looks an agent's owner up after the
-// route's DB transaction has ended. A pass-through with BREEZE_API_SLOTS unset.
-api.use('*', apiSlotRouting());
 
 // Generic partner status guard — blocks non-active partners.
 // IMPORTANT: every branch MUST `return` the next()/partnerGuard() promise so

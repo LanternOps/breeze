@@ -83,7 +83,7 @@ describe('the proxy file rendered from BREEZE_API_SLOTS', () => {
 
   it('accepts and refuses the same slot names as the API', () => {
     const long = 'a'.repeat(ROUTED_SLOT_MAX_LENGTH);
-    for (const slots of ['api-1', 'a', long, `${long}a`, 'API-1', 'api_1', '-a', 'a-', 'a.b', 'a/b', 'a{b', '$a', '"a"', 'a;b', 'a:3001', 'api-1,api-1']) {
+    for (const slots of ['api-1', 'a', long, `${long}a`, 'API-1', 'api_1', '-a', 'a-', 'a.b', 'a/b', 'a{b', '$a', '"a"', 'a;b', 'a:3001', 'a\\nb', 'api-\\061', 'a\\', 'api-1,api-1']) {
       const names = splitApiSlots(slots);
       const valid = names.every(isRoutableSlot) && new Set(names).size === names.length;
       const { failed, stdout } = refusal(slots);

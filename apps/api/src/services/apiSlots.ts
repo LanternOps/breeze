@@ -33,18 +33,30 @@
  *      other route.
  *   5. The wrong process. A request whose asserted slot is not this process's is
  *      refused before any route runs: 409 `API_SLOT_MISMATCH`. A setup request
- *      for an agent whose socket another process holds is refused after its
- *      authorization and before any side effect: 409 `AGENT_ON_OTHER_SLOT`
- *      with `slotUrl`. When no other owner can be named, the route's ordinary
- *      refusal goes out. Both are `retryable`. A ticket for another socket
- *      generation is refused at the upgrade (401) and is spent; the client
- *      mints another, which names the current owner.
+ *      or an ICE candidate for an agent whose socket another process holds is
+ *      refused after every check that can deny the caller, and before any
+ *      session or tunnel row, start intent or agent command: 409
+ *      `AGENT_ON_OTHER_SLOT` with `slotUrl`. When no other owner can be named,
+ *      the route's ordinary refusal goes out. Both are `retryable`. A ticket
+ *      for another socket generation is refused at the upgrade (401); a new
+ *      ticket names the current owner. Closing a tunnel is not refused: it is
+ *      relayed to the owner.
+ *      Four things do happen on, or before, the wrong process:
+ *        - the fallback audit records the refused attempt as failed;
+ *        - the viewer's switch to VNC has signed a token that nobody receives;
+ *        - `POST /remote/sessions` creates the session wherever it lands, and
+ *          only then names the owner;
+ *        - redeeming a ticket spends it, also when it is then refused.
  *   6. Clients. They send each request as they always did. On
- *      `AGENT_ON_OTHER_SLOT` they repeat it once under `slotUrl`, and they open
- *      a ticket's URL under the `slotUrl` that came with the ticket. They never
- *      make a slot URL themselves, never keep one for a later connection (the
- *      viewer posts the late ICE candidates of one offer where that offer was
- *      accepted), and ignore one that is not exactly `/i/<slot>`.
+ *      `AGENT_ON_OTHER_SLOT` they repeat a setup request once under `slotUrl`,
+ *      and they open a ticket's URL under the `slotUrl` that came with the
+ *      ticket. They never make a slot URL themselves, never keep one for a
+ *      later connection, and ignore one that is not exactly `/i/<slot>`. An
+ *      accepted WebRTC offer answers with the `slotUrl` of the process that
+ *      took it; the viewer posts the late ICE candidates of that offer there,
+ *      and does not repeat a refused one. The web app sends no offer and no
+ *      candidate. Clients of an older release do none of this: see the plan,
+ *      "As built" of W3a2.
  *
  * With BREEZE_API_SLOTS unset, which is every one-process install, none of this
  * exists: no answer carries a slot URL and nothing is asked of Redis.

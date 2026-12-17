@@ -37,6 +37,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# A list the API refuses at boot (config/env.ts) is refused here too, with nothing printed.
+fail=0
+refuses() { # refuses <label> <BREEZE_API_SLOTS>
+  local out; out="$(tmo 60 docker run --rm -e BREEZE_API_SLOTS="$2" -v "${REPO_ROOT}/docker:/d:ro" --entrypoint sh "${CADDY_IMAGE}" \
+    /d/render-caddy-api-slots.sh /d/Caddyfile.prod 2>/dev/null)" && { echo "FAIL ${1}: accepted"; fail=1; return; }
+  if [ -z "${out}" ]; then echo "ok   ${1}"; else echo "FAIL ${1}: printed a file"; fail=1; fi
+}
+refuses "refused list: a backslash escape is not a separator" 'a\nb'
+refuses "refused list: an octal escape is not a character"    'api-\061'
+refuses "refused list: a name with a capital"                 'Api-1'
+
 tmo 120 docker network create "${NET}" >/dev/null
 for service in api api-1 api-2; do
   printf '{\n\tadmin off\n\tauto_https off\n}\n:3001, :4321 {\n\trespond "%s|{path}|{header.X-Breeze-Api-Slot}|{header.X-Breeze-Client-Cert-Verified}|{header.X-Breeze-Client-Cert-Serial}|{header.Cf-Client-Cert-Verified}|{header.X-Breeze-Tunnel-Site}"\n}\n' \
@@ -73,7 +84,6 @@ for alias in edge-closed edge; do
   [ "${ready}" = 1 ] || { echo "FAIL ${alias} never became ready" >&2; docker logs "${NET}-${alias}" 2>&1 | tail -20 >&2; exit 1; }
 done
 
-fail=0
 expect() { # expect <label> <expected> <host> <path> [extra curl args...]
   local label="$1" expected="$2"; shift 2
   local got; got="$(probe "$@")"

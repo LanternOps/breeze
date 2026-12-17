@@ -103,6 +103,12 @@ describe('apiSlotRouting', () => {
     expect(index.indexOf('\napi.route(')).toBeGreaterThan(index.indexOf("api.use('*', apiSlotRouting());"));
   });
 
+  it('exports every outcome from the start, and no other label', async () => {
+    const { values } = await metricsRegistry.getSingleMetric(SLOT_ROUTING_METRIC)!.get();
+    expect(values.map((v) => v.labels)).toEqual(
+      ['slot_mismatch', 'owner_named', 'owner_unknown', 'close_relayed', 'close_unconfirmed'].map((outcome) => ({ outcome })));
+  });
+
   it('runs the route, and asks nothing, for an agent connected here', async () => {
     const { hono, events } = app();
     expect((await post(hono, `/setup/${HERE}`)).status).toBe(201);

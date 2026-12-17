@@ -4,7 +4,7 @@
  */
 
 import { classifyAnswerPoll, resolveAnswerTimeoutMs } from './answerPoll';
-import { apiFetch, fetchFromAgentOwner } from './api';
+import { apiFetch, fetchFromAgentOwner, slotApiUrl } from './api';
 import { createIceTrickle } from './iceTrickle';
 
 /**
@@ -441,6 +441,11 @@ export async function createWebRTCSession(
       throw new Error(`Failed to submit WebRTC offer: ${msg}`);
     }
 
+    // With several API processes the answer names the one that took the offer.
+    // Only that one can pass our late candidates on to the agent.
+    const { slotUrl } = ((await offerResp.json().catch(() => null)) ?? {}) as { slotUrl?: unknown };
+    const acceptedAt = slotApiUrl(params.apiUrl, slotUrl);
+
     // Poll for the answer (agent processes offer and returns SDP answer)
     const answerSdp = await pollForAnswer(params, DEFAULT_ANSWER_TIMEOUT_MS, hooks);
 
@@ -448,7 +453,7 @@ export async function createWebRTCSession(
       new RTCSessionDescription({ type: 'answer', sdp: answerSdp }),
     );
     // Send our late candidates and fetch the agent's (#9182).
-    trickle.start(answerSdp, offerApiUrl);
+    trickle.start(answerSdp, acceptedAt === params.apiUrl ? offerApiUrl : acceptedAt);
 
     return {
       pc,

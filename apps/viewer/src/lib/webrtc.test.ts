@@ -565,6 +565,39 @@ describe('createWebRTCSession — agent on another API process', () => {
     session.close();
   });
 
+  it.each([
+    ['names the process that took it', '/i/api-2', SLOT],
+    ['names something that is not a slot', 'https://evil.example', BASE],
+    ['names a path that is not a slot', '/i/api-2/../x', BASE],
+  ])('after an offer accepted at once whose answer %s, late candidates go where they belong', async (_name, slotUrl, expected) => {
+    vi.useFakeTimers();
+    const peer = stubPeer();
+    const calls = stubNet([{ status: 200, body: { status: 'connecting', slotUrl } }]);
+
+    const session = await createWebRTCSession(params, document.createElement('video'));
+    peer.emitLate();
+    peer.emitLate();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(calls.map((c) => c.url)).toEqual([
+      `${BASE}/ice-servers`, `${BASE}/offer`, `${BASE}/session`, `${expected}/ice`, `${expected}/ice`,
+    ]);
+    session.close();
+  });
+
+  it('after a repeated offer whose answer names the slot too, the slot is in the url once', async () => {
+    vi.useFakeTimers();
+    const peer = stubPeer();
+    const calls = stubNet([{ status: 409, body: OTHER }, { status: 200, body: { status: 'connecting', slotUrl: '/i/api-2' } }]);
+
+    const session = await createWebRTCSession(params, document.createElement('video'));
+    peer.emitLate();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(calls[calls.length - 1]!.url).toBe(`${SLOT}/ice`);
+    session.close();
+  });
+
   it('does not follow a refused slot url, and keeps the error of the answer', async () => {
     vi.useFakeTimers();
     stubPeer();

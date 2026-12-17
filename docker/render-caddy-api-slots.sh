@@ -33,7 +33,9 @@ if [ -z "$slots" ]; then
   exec cat "$1"
 fi
 
-rendered=$(awk -v slots="$slots" '
+# Through the environment: `awk -v` would read a backslash escape in it, so
+# `a\nb` would be two slots here and an invalid name to the API.
+rendered=$(SLOTS="$slots" awk '
 function fail(why) { print "render-caddy-api-slots: " why > "/dev/stderr"; failed = 1; exit 1 }
 
 # The lines from the first `open` at or after `from`, through the next `close`.
@@ -107,7 +109,7 @@ function tunnel_routes(   i, s) {
 
 BEGIN {
   families = split("/api/v1/remote/sessions /api/v1/remote/sessions/* /api/v1/desktop-ws/* /api/v1/tunnels /api/v1/tunnels/* /api/v1/tunnel-ws/* /api/v1/tunnel-http/* /api/v1/vnc-viewer/* /api/v1/devices/*/sessions/live", family, " ")
-  count = split(slots, slot, " ")
+  count = split(ENVIRON["SLOTS"], slot, " ")
   for (i = 1; i <= count; i++) {
     # 25: with a tunnel id and two hyphens it must fit one 63-character DNS label.
     if (slot[i] !~ /^[a-z0-9-]+$/ || slot[i] ~ /^-|-$/ || length(slot[i]) > 25) fail("invalid slot name in BREEZE_API_SLOTS: entry " i)

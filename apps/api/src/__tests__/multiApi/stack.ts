@@ -201,6 +201,8 @@ export interface CommandFrame { id: string; type: string }
 export class SimAgent {
   /** Every command that reached this agent, over the socket or a heartbeat. */
   readonly received: CommandFrame[] = [];
+  /** Every late ICE candidate relayed to this agent: a frame with no id, so not a command. */
+  readonly candidates: string[] = [];
   /** Answers a command at once with this stdout; `undefined` leaves it unanswered. */
   respond: (command: CommandFrame) => string | undefined = () => undefined;
   private socket: WebSocket | null = null;
@@ -238,9 +240,10 @@ export class SimAgent {
       socket.addEventListener('error', () => fail('failed before the welcome frame'));
       socket.addEventListener('close', (event) => fail(`closed with ${event.code} before the welcome frame`));
       socket.addEventListener('message', (event) => {
-        const frame = JSON.parse(String(event.data)) as { type?: string; id?: string };
+        const frame = JSON.parse(String(event.data)) as { type?: string; id?: string; candidate?: { candidate?: string } };
         if (frame.type === 'connected') { clearTimeout(timer); resolve(); return; }
         if (frame.type === 'ping') { socket.send(JSON.stringify({ type: 'pong', timestamp: Date.now() })); return; }
+        if (frame.type === 'desktop_ice_candidate') { this.candidates.push(frame.candidate?.candidate ?? ''); return; }
         if (!frame.id) return;
         const command = { id: frame.id, type: frame.type ?? '' };
         this.received.push(command);

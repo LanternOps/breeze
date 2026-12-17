@@ -14,7 +14,9 @@ import { randomUUID } from 'node:crypto';
 import { request, type IncomingHttpHeaders } from 'node:http';
 import type Redis from 'ioredis';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { Admin, API_1, API_2, eventually, metric, openRedis, ownerOf, PROXY, SimAgent, sql, stackSettled } from './stack';
+import {
+  Admin, API_1, API_2, API_2_CONTAINER, docker, eventually, metric, openRedis, ownerOf, PROXY, SimAgent, sql, stackSettled,
+} from './stack';
 
 /** The two processes as a client reaches them, through the proxy. */
 const VIA_1 = `${PROXY}/i/api-1`;
@@ -212,6 +214,35 @@ describe('slot routes on two real API processes', () => {
       expect(types(agent)).toEqual(['start_desktop']);
     });
 
+    it('late ICE after an offer the pool sent straight to the owner reaches the owner', async () => {
+      const agent = await agentOn(API_2);
+      const { id } = await session(VIA_1, agent, 'desktop');
+      const token = await viewerToken(VIA_1, id);
+      // Through the pool until its pick is the owner: a refused offer starts nothing, and none is followed.
+      let accepted: Response;
+      let picks = 0;
+      do {
+        accepted = await asViewer(token, `/desktop-ws/${id}/viewer/offer`, { offer: 'v=0\r\n' })(PROXY);
+        picks += 1;
+      } while (accepted.status === 409 && picks < 30);
+      expect(accepted.status, `after ${picks} picks: ${await accepted.clone().text()}`).toBe(200);
+      const { slotUrl } = await accepted.json() as { slotUrl?: string };
+
+      // Where the pool may send a candidate instead: refused by name, not accepted and dropped.
+      const candidate = (n: number) => asViewer(token, `/desktop-ws/${id}/viewer/ice`, { candidate: { candidate: `candidate:late-${n}` } });
+      const refused = await candidate(0)(VIA_1);
+      expect({ status: refused.status, ...await refused.json() as Refusal }).toMatchObject({ status: 409, code: 'AGENT_ON_OTHER_SLOT', slotUrl: '/i/api-2' });
+
+      expect(slotUrl, 'the answer names the process that took the offer').toBe('/i/api-2');
+      for (let n = 1; n <= 4; n += 1) {
+        const res = await candidate(n)(`${PROXY}${slotUrl}`);
+        expect({ status: res.status, body: await res.json() }).toEqual({ status: 200, body: { accepted: true, forwarded: true } });
+      }
+      await eventually('every later candidate on the agent', 5_000, async () => agent.candidates.length === 4 || undefined);
+      expect(agent.candidates).toEqual([1, 2, 3, 4].map((n) => `candidate:late-${n}`));
+      expect(types(agent)).toEqual(['start_desktop']);
+    });
+
     it('the desktop viewer switches to VNC on the owner, and both VNC answers carry the slot in their URL', async () => {
       const agent = await agentOn(API_2);
       const { id } = await session(VIA_1, agent, 'desktop');
@@ -342,20 +373,63 @@ describe('slot routes on two real API processes', () => {
     });
   });
 
-  it('a viewer of an older release, which ignores slot URLs, is refused on the wrong process and connects by minting again', async () => {
-    const agent = await agentOn(API_2);
-    const { id } = await session(VIA_1, agent, 'desktop');
-    const token = await viewerToken(PROXY, id);
-    // Its WebSocket fallback: one new ticket for each attempt, no slot in the URL.
-    const attempt = async (entry: string) => {
-      const minted = await asViewer(token, `/desktop-ws/${id}/viewer/ws-ticket`)(PROXY);
-      const { ticket } = await minted.json() as Ticket;
-      return (await upgrade(`${entry}/api/v1/desktop-ws/${id}/ws?ticket=${ticket}`)).status;
-    };
-    expect(await attempt(VIA_1), 'when the proxy picks the wrong process').toBe(401);
-    const statuses: number[] = [];
-    while (statuses.length < 30 && statuses.at(-1) !== 101) statuses.push(await attempt(PROXY));
-    expect(statuses.at(-1), `attempts: ${statuses.join(' ')}`).toBe(101);
-    expect(statuses.slice(0, -1).filter((status) => status !== 401), 'any other attempt was refused for its ticket').toEqual([]);
+  it('a tunnel closed through a process that just started, which knows no other process yet, is closed on its owner', async () => {
+    const agent = await agentOn(API_1);
+    const { id } = await tunnel(VIA_2, { deviceId: agent.deviceId, type: 'vnc' });
+    const restartedAt = Date.now();
+    docker('restart', API_2_CONTAINER);
+    await stackSettled();
+    await admin.call(API_2, 'DELETE', `/tunnels/${id}`);
+    tunnels.pop();
+    // It counts another process as running only once it has seen it for 40 s.
+    expect(Date.now() - restartedAt, 'the close came too late to test a fresh process').toBeLessThan(40_000);
+    await eventually('tunnel_close on the agent', 5_000, async () => types(agent).includes('tunnel_close') || undefined);
+  }, 180_000);
+
+  /**
+   * Clients of an older release send each request once, where they always did,
+   * and ignore `slotUrl`. Nothing makes them try again by themselves: on the
+   * wrong process each feature fails with the error the client shows for any
+   * refusal. What each surface does is listed in the plan, "As built" of W3a2.
+   */
+  describe('installed clients of an older release, which ignore slot URLs', () => {
+    it('desktop viewer: the offer fails, its one WebSocket ticket is refused, and only a retry that reaches the owner connects', async () => {
+      const agent = await agentOn(API_2);
+      const { id } = await session(VIA_1, agent, 'desktop');
+      const token = await viewerToken(VIA_1, id);
+      // One connection attempt, as far as the viewer takes it: the offer, then one ticket and one socket.
+      const attempt = async (entry: string) => {
+        const offer = await asViewer(token, `/desktop-ws/${id}/viewer/offer`, { offer: 'v=0\r\n' })(entry);
+        if (offer.ok) return { offer: offer.status };
+        const { ticket } = await (await asViewer(token, `/desktop-ws/${id}/viewer/ws-ticket`)(entry)).json() as Ticket;
+        return { offer: offer.status, socket: (await upgrade(`${entry}/api/v1/desktop-ws/${id}/ws?ticket=${ticket}`)).status };
+      };
+      expect(await attempt(VIA_1)).toEqual({ offer: 409, socket: 401 });
+      expect(await attempt(VIA_1), 'a retry that reaches the wrong process again').toEqual({ offer: 409, socket: 401 });
+      expect(types(agent), 'nothing was started').toEqual([]);
+      expect(await attempt(VIA_2), 'a retry that reaches the owner').toEqual({ offer: 200 });
+    });
+
+    it('desktop viewer switching to VNC: refused on the wrong process', async () => {
+      const agent = await agentOn(API_2);
+      const { id } = await session(VIA_1, agent, 'desktop');
+      const res = await asViewer(await viewerToken(VIA_1, id), '/vnc-viewer/downgrade-to-vnc')(VIA_1);
+      expect(res.status).toBe(409);
+      expect(types(agent)).toEqual([]);
+    });
+
+    it('cached web bundle: terminal and VNC sockets, tunnel create and the live list are refused on the wrong process', async () => {
+      const agent = await agentOn(API_2);
+      const { id } = await session(VIA_1, agent, 'terminal');
+      const terminal = await admin.call<Ticket>(VIA_1, 'POST', `/remote/sessions/${id}/ws-ticket`);
+      const { id: tunnelId } = await tunnel(VIA_1, { deviceId: agent.deviceId, type: 'vnc' });
+      const vnc = await admin.call<{ ticket: Ticket }>(VIA_1, 'POST', `/tunnels/${tunnelId}/ws-ticket`);
+      expect({
+        terminal: (await upgrade(`${VIA_1}/api/v1/remote/sessions/${id}/ws?ticket=${terminal.ticket}`)).status,
+        vnc: (await upgrade(`${VIA_1}/api/v1/tunnel-ws/${tunnelId}/ws?ticket=${vnc.ticket.ticket}`)).status,
+        create: (await admin.request(VIA_1, 'POST', '/tunnels', { deviceId: agent.deviceId, type: 'vnc' })).status,
+        liveList: (await admin.request(VIA_1, 'GET', `/devices/${agent.deviceId}/sessions/live`)).status,
+      }).toEqual({ terminal: 401, vnc: 401, create: 409, liveList: 409 });
+    });
   });
 });

@@ -37,11 +37,18 @@ const slotRoutingTotal: Counter<'outcome'> =
   (metricsRegistry.getSingleMetric(SLOT_ROUTING_METRIC) as Counter<'outcome'> | undefined)
   ?? new Counter({
     name: SLOT_ROUTING_METRIC,
-    help: 'Requests for another API process: sent to the wrong slot, or for an agent not connected here by whether the answer could name its owner (#13656 W3a2)',
+    help: 'Requests for another API process: sent to the wrong slot, for an agent not connected here by whether the answer could name its owner, or a tunnel close relayed to the owner by whether it confirmed the send (#13656 W3a2)',
     labelNames: ['outcome'],
     registers: [metricsRegistry],
   });
-for (const outcome of ['slot_mismatch', 'owner_named', 'owner_unknown'] as const) slotRoutingTotal.inc({ outcome }, 0);
+for (const outcome of ['slot_mismatch', 'owner_named', 'owner_unknown', 'close_relayed', 'close_unconfirmed'] as const) {
+  slotRoutingTotal.inc({ outcome }, 0);
+}
+
+/** Count a tunnel close that was relayed to the agent's process (routes/tunnels.ts). */
+export function countRelayedClose(confirmed: boolean): void {
+  slotRoutingTotal.inc({ outcome: confirmed ? 'close_relayed' : 'close_unconfirmed' });
+}
 
 /** Whether the proxy routed this request to a slot this process does not hold. Counted. */
 export function isForAnotherSlot(c: Context): boolean {
@@ -64,13 +71,24 @@ export function requestSlotPrefix(c: Context): string {
 /**
  * With slots configured, whether the agent has no socket here. The caller then
  * returns its ordinary "not connected" refusal at once, before any side effect;
- * the answer the client gets names the owner's slot if there is one. Always
- * false with no slots configured. Makes no Redis call.
+ * the answer the client gets names the owner's slot if there is one. Ask it
+ * after every check that can deny the caller, so a denied caller never learns a
+ * slot. Always false with no slots configured. Makes no Redis call.
  */
 export function agentOnAnotherProcess(c: Context, agentId: string): boolean {
   if (!apiSlotsConfigured() || localAgentSockets()?.isAgentConnected(agentId)) return false;
   c.set('agentOwnerLookup', { agentId, answer: 'refuse' });
   return true;
+}
+
+/**
+ * For the answer of a request this process has just served for an agent
+ * connected here: its slot, so what follows comes to the same process. Nothing
+ * with no slots configured.
+ */
+export function servedBySlot(): { slotUrl?: string } {
+  const slotUrl = apiSlotUrl(breezeInstanceSlot());
+  return slotUrl ? { slotUrl } : {};
 }
 
 /** With slots configured, add the owner's `slotUrl` to this request's successful JSON answer. */

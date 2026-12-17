@@ -920,6 +920,30 @@ terminal, desktop and tunnel sessions (`apps/web`, paths not checked), `apps/vie
   `BREEZE_REMOTE_TICKET_V3=true` on every API process; boot refuses anything else. A worker needs neither.
 - A setup request on the wrong process is refused with the owner's slot URL, and the client repeats it
   there. Host-mode tunnels carry the slot in their host: `<tunnel id>--<slot>.<suffix>`.
+- An accepted WebRTC offer names the process that took it, and the viewer posts its late ICE candidates
+  there. A tunnel close is relayed to the owner, whatever the receiving process knows of its peers.
+
+**Installed clients of an older release** ignore slot URLs and never repeat a refused request. Against a
+server with slots, when the proxy picks a process that does not hold the agent (about half of the
+attempts with two processes):
+
+| Client | What happens |
+| --- | --- |
+| Desktop viewer, first connection | The offer fails (409). The viewer falls back to WebSocket with one ticket, which is refused (401). It shows its handshake error and stops; it does not try again by itself |
+| Desktop viewer, Retry button or a dropped session | One attempt at once, then one every 3 s for 30 s, one at a time. It connects if the proxy picks the owner in one of them |
+| Desktop viewer, VNC from a deep link | Works: the server builds the whole WebSocket URL, slot included |
+| Desktop viewer, switch to VNC | Fails with an error (409) |
+| Cached web bundle: terminal, browser VNC | The WebSocket is refused (401) |
+| Cached web bundle: tunnel create, proxy connect, live session list | Fails with an error (409) |
+| Cached web bundle: Network Proxy page | Refuses every slot URL of the server as invalid, in both modes, also when the tunnel itself was created on the owner |
+
+**For W5a and W5c:** enable slots only once the release that carries these clients is the minimum
+supported viewer and web bundle. `BREEZE_API_SLOTS` is the switch; the W5a release notes and W6 docs must
+say so. An operator who enables it earlier sees remote sessions that fail at random for some technicians
+and work after a retry or a page reload, `breeze_api_slot_routing_total{outcome="owner_named"}` rising
+without the same number of repeated requests through `/i/<slot>/`, and
+`breeze_remote_ticket_owner_refusals_total` rising. Reloading the web app fixes the bundle; the viewer
+must be updated.
 
 ### Execution split and parallelism (W3a2)
 
