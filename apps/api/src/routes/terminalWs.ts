@@ -393,7 +393,8 @@ async function closeExactTerminalConnection(
       try {
         // Relayed and repeated only when this process is proven to own the
         // session: with the store down, another one may have taken it over, and
-        // a stop that follows the agent would end its shell.
+        // a stop that follows the agent would end its shell. The price: when the
+        // agent has left as well, this one's shell stays until the agent restarts.
         if (apiSlotsConfigured() && provenOwner) deliverAgentStop(session.agentId, stop);
         else sendCommandToAgent(session.agentId, stop);
       } catch (err) {

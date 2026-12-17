@@ -963,15 +963,20 @@ is back on a new session within 5 s` (W5a0). **Opus.**
 **As built (#14258), API and web console.** The contract is in `services/remoteSessionMove.ts`.
 
 - Only with `BREEZE_API_SLOTS` set. With no slots a session outlives a reconnect of its agent, as before.
-- `routes/agentWs.ts` reports every end of an agent socket (closed, failed, superseded, replaced, silent
-  past the pong timeout) in the same tick. Terminal, desktop fallback and tunnel viewers get the error
+- `routes/agentWs.ts` reports every end of an agent socket in the same tick. Sessions end at once when the
+  socket was superseded by one on another process. Otherwise the process waits up to 10 s for the agent and
+  reads its presence lease every 0.5 s: they end when the lease names another process, or when the 10 s are
+  over. An agent that returns to the same process finds its sessions as they were.
+- Terminal, desktop fallback and tunnel viewers get the error
   frame `AGENT_MOVED` and close code 4043 `agent_moved`. A proxied page has no socket: its row ends with
   `agent_moved`, which the page reads with its 5 s poll. Live WebRTC sessions are left alone.
 - The web console then starts a new session by itself: up to 7 attempts in 60 s, the first after 1 s.
 - The agent keeps its shells when its socket drops, so `terminal_stop` and `tunnel_close` go to the
-  process that holds the agent now, and are retried for 5 minutes while none does.
-- **A move is noticed when the old socket ends.** An agent that drops its old socket is noticed at once;
-  a half-open one at the next lease check (30 s) or pong timeout. The bounds above count from there.
+  process that holds the agent now, and are repeated for 5 minutes until the agent answers that they are
+  done. At most 20 are attempted at once and 5,000 wait, per process.
+- **A move is noticed when the old socket ends.** An agent that closes its old socket is noticed within
+  0.5 s of its new lease; one whose old socket stays open at that socket's next lease check (30 s); a silent
+  one at the pong timeout (60 s after its last pong at most). A session outlives its agent by 70 s at most.
 
 **For W5c:** the desktop viewer app does not start over by itself. Its token is good for one session, so
 it shows "The connection to the device was interrupted and this session ended" and the technician starts
