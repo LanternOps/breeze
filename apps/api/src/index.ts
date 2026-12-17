@@ -2166,6 +2166,8 @@ async function bootstrap(): Promise<void> {
   // write on another instance reaches this one's hot-path caches. Bounded at
   // 1 s and never throws; without Redis the caches stay TTL-only.
   const clusterCacheOutcome = startupChecks.redisOk ? await getClusterCacheBus().start() : 'unavailable';
+  // Redis absent at init: not awaited (it would only wait out the timeout); the bus retries until it subscribes (#8638).
+  if (!startupChecks.redisOk) void getClusterCacheBus().start();
   if (clusterCacheOutcome === 'subscribed') console.log('[clusterCache] subscriber subscribed');
   else console.warn(`[clusterCache] subscriber ${clusterCacheOutcome}: hot-path caches on this instance are TTL-only until it subscribes`);
 

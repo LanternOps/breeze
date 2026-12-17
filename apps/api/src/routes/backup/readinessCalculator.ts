@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import { db, withDbTransactionIfHeld, withSystemDbAccessContextIsolated } from '../../db';
+import { db, hasDbAccessContext, runAfterDbContextCommit, withDbTransactionIfHeld, withSystemDbAccessContextIsolated } from '../../db';
 import { reportBackupDbFallback } from './dbFallbackReport';
 import { backupJobs as backupJobsTable, devices, recoveryReadiness as recoveryReadinessTable, RESTORABLE_BACKUP_JOB_STATUSES } from '../../db/schema';
 import { publishEvent } from '../../services/eventBus';
@@ -24,6 +24,8 @@ import {
   listBackupVerifications
 } from './verificationService';
 import { isCriticalBackupDevice } from './criticality';
+import { evaluateLowReadinessInMemory, evaluateLowReadinessInRedis } from './readinessLowState';
+import { sharedStateUsesRedis } from '../../services/sharedStateBackend';
 import { loadBareMetalEvidence, type BareMetalEvidenceSummary } from '../../services/bareMetalReadinessEvidence';
 
 const MINUTE_MS = 60 * 1000;
@@ -176,34 +178,19 @@ async function addMissingAssignedDevicesToReadiness(
 
 // ---- Low readiness state tracking ----
 
-const lowReadinessState = new Map<string, boolean>();
+const LOW_READINESS_THRESHOLDS = {
+  low: BACKUP_LOW_READINESS_THRESHOLD,
+  recovery: BACKUP_READINESS_RECOVERY_THRESHOLD,
+};
 
-export function lowStateKey(orgId: string, deviceId: string): string {
-  return `${orgId}:${deviceId}`;
-}
-
+/** In-memory decision (no Redis configured). */
 export function shouldEmitLowReadiness(
   orgId: string,
   deviceId: string,
   previousScore: number | null,
   nextScore: number
 ): boolean {
-  const key = lowStateKey(orgId, deviceId);
-  const previousState = lowReadinessState.get(key) ?? (previousScore !== null && previousScore < BACKUP_LOW_READINESS_THRESHOLD);
-  const isLowNow = nextScore < BACKUP_LOW_READINESS_THRESHOLD;
-
-  if (!previousState && isLowNow) {
-    lowReadinessState.set(key, true);
-    return true;
-  }
-
-  if (previousState && nextScore >= BACKUP_READINESS_RECOVERY_THRESHOLD) {
-    lowReadinessState.set(key, false);
-    return false;
-  }
-
-  lowReadinessState.set(key, previousState);
-  return false;
+  return evaluateLowReadinessInMemory(orgId, deviceId, previousScore, nextScore, LOW_READINESS_THRESHOLDS);
 }
 
 // ---- DB helpers ----
@@ -380,6 +367,55 @@ async function safePublish(
   }
 }
 
+/**
+ * Decide whether `readiness` is a not-low -> low transition and publish
+ * `backup.recovery_readiness_low` if so.
+ *
+ * Without Redis the decision is in this process's memory and inline, as it
+ * always was. With Redis it is one atomic Redis step, and Redis must not be
+ * awaited while a DB transaction is held: when a context is held the whole
+ * evaluate-then-publish step runs after the outermost transaction commits
+ * (dropped on rollback, since the score it announces was rolled back too) and
+ * the recompute does not wait for it; with no context it is awaited, so the
+ * event is published when the recompute resolves.
+ */
+async function emitLowReadinessIfNeeded(
+  orgId: string,
+  deviceId: string,
+  previousScore: number | null,
+  readiness: RecoveryReadiness,
+): Promise<void> {
+  const publish = () => safePublish(
+    'backup.recovery_readiness_low',
+    orgId,
+    {
+      deviceId,
+      readinessScore: readiness.readinessScore,
+      estimatedRtoMinutes: readiness.estimatedRtoMinutes,
+      estimatedRpoMinutes: readiness.estimatedRpoMinutes,
+      riskFactors: readiness.riskFactors
+    },
+    'readiness-score-calculator'
+  );
+
+  if (!sharedStateUsesRedis()) {
+    if (shouldEmitLowReadiness(orgId, deviceId, previousScore, readiness.readinessScore)) await publish();
+    return;
+  }
+
+  const step = async (): Promise<void> => {
+    const emit = await evaluateLowReadinessInRedis(
+      orgId, deviceId, previousScore, readiness.readinessScore, LOW_READINESS_THRESHOLDS,
+    );
+    if (emit) await publish();
+  };
+  if (hasDbAccessContext()) {
+    runAfterDbContextCommit('backup-readiness-low-event', step);
+    return;
+  }
+  await step();
+}
+
 // ---- Public readiness listing ----
 
 export async function listRecoveryReadiness(
@@ -442,20 +478,7 @@ export async function recomputeRecoveryReadinessForDevice(
       calculatedAt: new Date().toISOString()
     }, orgId);
 
-    if (shouldEmitLowReadiness(orgId, deviceId, previousScore, readiness.readinessScore)) {
-      await safePublish(
-        'backup.recovery_readiness_low',
-        orgId,
-        {
-          deviceId,
-          readinessScore: readiness.readinessScore,
-          estimatedRtoMinutes: readiness.estimatedRtoMinutes,
-          estimatedRpoMinutes: readiness.estimatedRpoMinutes,
-          riskFactors: readiness.riskFactors
-        },
-        'readiness-score-calculator'
-      );
-    }
+    await emitLowReadinessIfNeeded(orgId, deviceId, previousScore, readiness);
     return readiness;
   }
 
@@ -554,20 +577,7 @@ export async function recomputeRecoveryReadinessForDevice(
     calculatedAt: new Date().toISOString()
   }, orgId);
 
-  if (shouldEmitLowReadiness(orgId, deviceId, previousScore, readiness.readinessScore)) {
-    await safePublish(
-      'backup.recovery_readiness_low',
-      orgId,
-      {
-        deviceId,
-        readinessScore: readiness.readinessScore,
-        estimatedRtoMinutes: readiness.estimatedRtoMinutes,
-        estimatedRpoMinutes: readiness.estimatedRpoMinutes,
-        riskFactors: readiness.riskFactors
-      },
-      'readiness-score-calculator'
-    );
-  }
+  await emitLowReadinessIfNeeded(orgId, deviceId, previousScore, readiness);
 
   return readiness;
 }

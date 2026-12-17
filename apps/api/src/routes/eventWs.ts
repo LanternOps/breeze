@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { WSContext } from 'hono/ws';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { UNASSIGNED_POOL_ORG_TYPE } from '../services/unassignedPool/orgType';
 import { z } from 'zod';
@@ -11,6 +11,8 @@ import {
   type EventPermissionEpochMode,
 } from '../config/env';
 import { getRedis } from '../services/redis';
+import { warnRedisStoreError } from '../services/redisStoreWarning';
+import { sharedStateUsesRedis } from '../services/sharedStateBackend';
 import { getEventDispatcher, type ClientEntry } from '../services/eventDispatcher';
 import { authMiddleware, requirePermission, resolveOrgAccess } from '../middleware/auth';
 import { PERMISSIONS } from '../services/permissions';
@@ -24,6 +26,7 @@ import { PG_UUID_REGEX } from '../utils/uuid';
 const TICKET_TTL_MS = 30 * 1000; // 30 seconds
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 const REDIS_KEY_PREFIX = 'event:ws_ticket:';
+const TICKET_STORE_RETRY = { 'Retry-After': '5' };
 const EVENT_TYPE_RE = /^(\*|[a-z]+\.\*|[a-z]+\.[a-z_]+)$/;
 
 // Mid-session revalidation cadence. Every connection re-resolves user state,
@@ -34,7 +37,7 @@ const REVALIDATE_JITTER_MAX_MS = 5 * 1000;
 const REVALIDATE_DB_RETRY_MS = 5 * 1000;
 
 // ---------------------------------------------------------------------------
-// Ticket store (in-memory for dev, Redis for production)
+// Ticket store (Redis when configured, and always in production; otherwise in-memory)
 // ---------------------------------------------------------------------------
 
 interface EventTicketV1 {
@@ -90,7 +93,23 @@ type StoredTicketRecord = EventTicketV1 | EventTicketV2 | EventTicketV3;
 const ticketStore = new Map<string, StoredTicketRecord>();
 
 function shouldUseRedis(): boolean {
-  return (process.env.NODE_ENV ?? 'development') === 'production';
+  return process.env.NODE_ENV === 'production' || sharedStateUsesRedis();
+}
+
+/**
+ * Tickets live in Redis and Redis is not available: no ticket was minted, or
+ * the presented one could not be checked. Retryable; the routes answer 503.
+ */
+export class EventTicketStoreUnavailableError extends Error {
+  override readonly name = 'EventTicketStoreUnavailableError';
+  constructor() {
+    super('Event WS tickets are unavailable (Redis required)');
+  }
+}
+
+/** The stored record never names its ticket; the key holds only the ticket's sha256. */
+function redisTicketKey(ticket: string): string {
+  return `${REDIS_KEY_PREFIX}${createHash('sha256').update(ticket, 'utf8').digest('hex')}`;
 }
 
 function isExpired(expiresAt: number): boolean {
@@ -206,10 +225,13 @@ export async function createEventWsTicket(
 
   if (shouldUseRedis()) {
     const redis = getRedis();
-    if (!redis) {
-      throw new Error('Event WS tickets are unavailable (Redis required)');
+    if (!redis) throw new EventTicketStoreUnavailableError();
+    try {
+      await redis.setex(redisTicketKey(ticket), ttlSeconds, JSON.stringify(record));
+    } catch (err) {
+      warnRedisStoreError('[EventWs] Ticket store failed:', err);
+      throw new EventTicketStoreUnavailableError();
     }
-    await redis.setex(`${REDIS_KEY_PREFIX}${ticket}`, ttlSeconds, JSON.stringify(record));
   } else {
     ticketStore.set(ticket, record);
   }
@@ -237,12 +259,9 @@ type PeekedTicket = {
 async function peekTicket(ticket: string): Promise<PeekedTicket | null> {
   if (shouldUseRedis()) {
     const redis = getRedis();
-    if (!redis) {
-      console.error('[EventWs] Redis unavailable during ticket consumption');
-      return null;
-    }
+    if (!redis) throw new EventTicketStoreUnavailableError();
 
-    const raw = await redis.get(`${REDIS_KEY_PREFIX}${ticket}`);
+    const raw = await redis.get(redisTicketKey(ticket));
     if (!raw || typeof raw !== 'string') return null;
 
     let record: StoredTicketRecord;
@@ -279,11 +298,12 @@ async function consumePeekedTicket(
 ): Promise<boolean> {
   if (shouldUseRedis()) {
     const redis = getRedis();
-    if (!redis || peeked.redisRaw === null) return false;
+    if (!redis) throw new EventTicketStoreUnavailableError();
+    if (peeked.redisRaw === null) return false;
     const consumed = await redis.eval(
       CONSUME_IF_UNCHANGED_LUA,
       1,
-      `${REDIS_KEY_PREFIX}${ticket}`,
+      redisTicketKey(ticket),
       peeked.redisRaw,
     );
     return consumed === 1;
@@ -839,20 +859,28 @@ export function createEventWsTicketRoute(): Hono {
     // allowlist on every route; keep reading it from there.
     const allowedSiteIds = auth.allowedSiteIds;
 
-    const result = await createEventWsTicket(auth.user.id, orgIds, allowedSiteIds, systemPartnerId ? {
-      scope: 'system',
-      partnerId: systemPartnerId,
-      orgId: null,
-      mobileDeviceId: auth.token?.mdid ?? null,
-      authEpoch: auth.token?.aep,
-      mfaEpoch: auth.token?.mep,
-    } : {
-      orgId: auth.orgId ?? null,
-      partnerId: auth.partnerId ?? null,
-      mobileDeviceId: auth.token?.mdid ?? null,
-      authEpoch: auth.token?.aep,
-      mfaEpoch: auth.token?.mep,
-    });
+    let result: Awaited<ReturnType<typeof createEventWsTicket>>;
+    try {
+      result = await createEventWsTicket(auth.user.id, orgIds, allowedSiteIds, systemPartnerId ? {
+        scope: 'system',
+        partnerId: systemPartnerId,
+        orgId: null,
+        mobileDeviceId: auth.token?.mdid ?? null,
+        authEpoch: auth.token?.aep,
+        mfaEpoch: auth.token?.mep,
+      } : {
+        orgId: auth.orgId ?? null,
+        partnerId: auth.partnerId ?? null,
+        mobileDeviceId: auth.token?.mdid ?? null,
+        authEpoch: auth.token?.aep,
+        mfaEpoch: auth.token?.mep,
+      });
+    } catch (err) {
+      if (err instanceof EventTicketStoreUnavailableError) {
+        return c.json({ error: 'Event stream unavailable' }, 503, TICKET_STORE_RETRY);
+      }
+      throw err;
+    }
     return c.json(result);
   });
 
@@ -888,7 +916,7 @@ export function createEventWsRoutes(upgradeWebSocket: Function): Hono<EventWsEnv
         identity = await consumeTicket(ticket);
       } catch (err) {
         console.error('[EventWs] Ticket check failed before upgrade:', err instanceof Error ? err.message : err);
-        return c.json({ error: 'Event stream unavailable' }, 503);
+        return c.json({ error: 'Event stream unavailable' }, 503, TICKET_STORE_RETRY);
       }
       if (!identity) {
         return c.json({ error: 'Invalid or expired ticket' }, 401);

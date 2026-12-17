@@ -36,6 +36,8 @@ import {
   type RefreshGrantRequest,
   type RotationGraceOutcome,
 } from './refreshRotationGrace';
+import { sharedStateUsesRedis } from '../services/sharedStateBackend';
+import { destroyRedisModel, findRedisModel, saveRedisModel } from './redisModelStore';
 
 // Grant-revocation marker TTL must outlive the longest-lived access token
 // minted under the grant. Kept in sync with `ACCESS_TOKEN_TTL_SECONDS` in
@@ -51,9 +53,15 @@ const asSystem = <T>(fn: () => Promise<T>): Promise<T> =>
 type OidcPayload = Record<string, unknown>;
 type StoredPayload = { payload: OidcPayload; expiresAt: Date | null };
 
+// The models with a Postgres table. The others are kept in Redis when Redis is
+// configured (redisModelStore.ts), otherwise in `inMemory` below.
+const POSTGRES_MODELS = new Set([
+  'Client', 'AuthorizationCode', 'RefreshToken', 'Session', 'Grant', 'Interaction',
+]);
+
 const inMemory = new Map<string, Map<string, StoredPayload>>();
 
-// Bounds for the process-local store of the models that are not written to
+// Bounds for the store of the models that are not written to
 // Postgres (pushed authorization requests, replay-detection nonces and the
 // like). Some are written by unauthenticated requests, so the store is
 // swept of expired entries on a timer and each model is held under a cap.
@@ -524,6 +532,11 @@ async function scrubStaleRotationSeals(clientId: string, now: Date): Promise<voi
 export class BreezeOidcAdapter {
   constructor(private readonly model: string) {}
 
+  /** Whether this model's records live in Redis. Read per call: the answer follows the environment only. */
+  private get inRedis(): boolean {
+    return !POSTGRES_MODELS.has(this.model) && sharedStateUsesRedis();
+  }
+
   async upsert(id: string, payload: OidcPayload, expiresIn?: number): Promise<void> {
     const expiresAt = expiresAtFrom(expiresIn);
     // B-W03 (#6157, D-B20): CIMD clients are materialised by
@@ -531,6 +544,13 @@ export class BreezeOidcAdapter {
     // stored through the provider's registration path.
     if (this.model === 'Client' && isCimdClientId(id)) {
       throw new Error('refusing to store a client metadata document client through the adapter');
+    }
+    // Before asSystem(): no database transaction is held across a Redis call.
+    if (this.inRedis) {
+      return saveRedisModel(this.model, id, payload, {
+        expiresInSeconds: expiresIn,
+        cap: IN_MEMORY_NO_EVICTION_MODELS.has(this.model) ? null : IN_MEMORY_MODEL_CAP,
+      });
     }
     return asSystem(async () => {
       if (this.model === 'Client') {
@@ -659,6 +679,7 @@ export class BreezeOidcAdapter {
     // returning undefined makes oidc-provider re-resolve it through its
     // metadata-document cache and our allowClient on every use.
     if (this.model === 'Client' && isCimdClientId(id)) return undefined;
+    if (this.inRedis) return (await findRedisModel(this.model, id))?.payload;
     return asSystem(async () => {
       if (this.model === 'Client') {
         const [row] = await db.select().from(oauthClients).where(eq(oauthClients.id, id));
@@ -955,8 +976,12 @@ export class BreezeOidcAdapter {
     // up the payload here to extract `jti`/`exp` and write the cache entry
     // with the remaining TTL — bearer auth checks the cache on every request.
     if (this.model === 'AccessToken' || this.model === 'RefreshToken') {
+      const inRedis = this.inRedis;
+      const accessToken = this.model === 'RefreshToken'
+        ? undefined
+        : inRedis ? await findRedisModel(this.model, id) : inMemory.get(this.model)?.get(id);
       const retryQueued = await asSystem(async () => {
-        const markerResults = await this.cacheRevocation(id);
+        const markerResults = await this.cacheRevocation(id, accessToken);
         if (this.model === 'RefreshToken') {
           await db
             .update(oauthRefreshTokens)
@@ -967,11 +992,13 @@ export class BreezeOidcAdapter {
         }
         return markerResults.some((result) => result.status === 'retry_queued');
       });
+      if (inRedis) await destroyRedisModel(this.model, id);
       if (retryQueued) {
         throw new Error('OAuth revocation cache unavailable; durable retry queued');
       }
       return;
     }
+    if (this.inRedis) return destroyRedisModel(this.model, id);
     if (this.model === 'Client') {
       // Registration-management DELETE of a shared DCR client. Enumerate and
       // revoke EVERY grant family (writing grant + jti Redis markers so
@@ -1011,7 +1038,7 @@ export class BreezeOidcAdapter {
    * the only mechanism that kills sibling access JWTs minted from the same
    * grant before their ~10-minute expiry. Either way, fail closed.
    */
-  private async cacheRevocation(id: string): Promise<OAuthRevocationMarkerResult[]> {
+  private async cacheRevocation(id: string, accessToken?: StoredPayload): Promise<OAuthRevocationMarkerResult[]> {
     try {
       let exp: number | undefined;
       let grantId: string | undefined;
@@ -1049,8 +1076,8 @@ export class BreezeOidcAdapter {
           }
         }
       } else {
-        // AccessToken lives in the in-memory store; pull exp directly.
-        const stored = inMemory.get(this.model)?.get(id);
+        // An AccessToken has no row: the caller read its record.
+        const stored = accessToken;
         const payloadExp = (stored?.payload as { exp?: number } | undefined)?.exp;
         if (typeof payloadExp === 'number') {
           exp = payloadExp;
@@ -1156,10 +1183,11 @@ export class BreezeOidcAdapter {
       }
       return found;
     }
-    // Fallback for models still in the in-memory store (Interaction,
-    // AccessToken, ReplayDetection, etc.). None of these are typically
-    // looked up by uid in our flow, but keep the scan as a safety net.
-    const store = inMemory.get(this.model);
+    // Fallback for models still in the in-memory store (AccessToken,
+    // ReplayDetection, etc.). The provider looks up only a Session by uid, so
+    // the scan is a safety net; the Redis store has no uid index and answers
+    // like an empty one.
+    const store = this.inRedis ? undefined : inMemory.get(this.model);
     if (!store) {
       logOauthDebug({
         errorId: ERROR_IDS.OAUTH_SESSION_NOT_FOUND_BY_UID,
