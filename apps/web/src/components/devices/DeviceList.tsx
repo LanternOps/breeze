@@ -247,8 +247,9 @@ export type Device = {
   osBuild?: string;
   architecture?: string;
   status: DeviceStatus;
-  cpuPercent: number;
-  ramPercent: number;
+  /** `null`: no sample, which is drawn as a dash, never 0%. */
+  cpuPercent: number | null;
+  ramPercent: number | null;
   lastSeen: string;
   orgId: string;
   orgName: string;
@@ -1760,10 +1761,10 @@ export default function DeviceList({
   // We still escalate amber → red at genuine pressure (≥75% / ≥90%) because a
   // pegged box is exactly what a tech must catch at a glance; the bar width
   // and the trailing number carry the exact value at every level.
-  const metricBar = (rawPercent: number, online: boolean) => {
+  const metricBar = (rawPercent: number | null, online: boolean) => {
     // Round defensively: rows from any source may carry a raw float.
     const percent = toPercent(rawPercent);
-    return online ? (
+    return online && rawPercent !== null ? (
       <div className="flex items-center gap-2">
         <div className="h-2 w-16 overflow-hidden rounded-full bg-muted">
           <div

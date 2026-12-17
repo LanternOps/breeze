@@ -77,6 +77,15 @@ describe('DeviceCard sparkline history', () => {
     expect(fetchWithAuthMock).toHaveBeenCalledWith('/devices/device-1/metrics?range=1h', { signal: expect.any(AbortSignal) });
   });
 
+  it('shows a dash, not 0%, for an online device with no CPU or RAM sample (#14306)', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ metrics: [] }));
+    render(<DeviceCard device={{ ...baseDevice, cpuPercent: null, ramPercent: null }} />);
+    expect(screen.getByTestId('device-card-cpu-device-1')).toHaveTextContent('—');
+    expect(screen.getByTestId('device-card-ram-device-1')).toHaveTextContent('—');
+    expect(screen.queryByText('0%')).toBeNull();
+    await screen.findByText('No trend data');
+  });
+
   it('rounds a raw float percent before printing it', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ metrics: [] }));
 
