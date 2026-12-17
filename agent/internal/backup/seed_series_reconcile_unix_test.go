@@ -121,17 +121,8 @@ func TestSeedSeriesReconcile(t *testing.T) {
 	if err != nil || j.Snapshot == nil || j.Snapshot.BaseSnapshotID != closeWire.ID || j.ReferencedFiles != 7 || j.ReferencedBytes != closeWire.Size {
 		t.Fatalf("incremental %+v: %v", j, err)
 	}
-	if err := filepath.WalkDir(s.stage, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		switch d.Name() {
-		case "active.json", "outstanding", "flight":
-			return fmt.Errorf("lingering state %s", p)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(filepath.Join(seedStateDir(s.stage, "cfg"), "active.json")); err != nil {
+		t.Fatal("ordinary incremental lost retained state", err)
 	}
 	for key := range s.writes {
 		if !strings.HasSuffix(key, "/"+snapshotManifestKey) {

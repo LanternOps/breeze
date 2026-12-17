@@ -130,6 +130,13 @@ func TestSeedSeriesMount(t *testing.T) {
 						gap = !fresh || tc == "empty" || tc == "missing"
 					}
 				}
+				if tc == "stray" && !fresh {
+					ordinary, err := s.run(t, 20, "ordinary")
+					must(err)
+					if ordinary.Status != jobStatusCompleted {
+						t.Fatal(ordinary.Status)
+					}
+				}
 				if fresh {
 					s.stage = privateStreamStage(t, t.TempDir())
 				}

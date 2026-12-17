@@ -18,8 +18,8 @@ const backupSeedProtocolVersion = 0
 
 func (p backupRunPayload) seedConfig(version int) (*backup.SeedConfig, error) {
 	hasSeed := len(p.Seed) != 0 && string(p.Seed) != "null"
-	// Even after a helper downgrade, an ordinary file job withdraws the
-	// retained inventory. Ignore explicit seed blocks on unsupported helpers.
+	// Ordinary jobs check for stale state even after a helper downgrade.
+	// Ignore explicit seed blocks on unsupported helpers.
 	if p.SystemImage || (hasSeed && version != 1) {
 		return nil, nil
 	}

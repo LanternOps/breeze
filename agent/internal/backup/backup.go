@@ -624,13 +624,13 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		if cfg.Block != nil && stream == nil {
 			return failRun(errors.New("seed requires streaming file pass"))
 		}
-		seedDir, err = m.beginSeedRun(cfg)
+		seedDir, err = m.beginSeedRun(cfg, stream)
 		if err != nil {
 			return failRun(err)
 		}
 		if seedDir != nil {
 			// Storage acceptance does not imply promotion. The next dispatch
-			// retires this owner on withdrawal or replacement.
+			// may still need this inventory for reconciliation.
 			defer seedDir.close()
 		}
 	}
@@ -2765,6 +2765,8 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 					skips.addNotLocal(sp)
 				} else if sp.kind != "" {
 					if j, captured := capturedJunction(&sp, info); captured {
+						// A folder replaced by a drive-path junction is now a link.
+						// Reconcile drops its old entries just as an ordinary run does.
 						skips.junctions = append(skips.junctions, j)
 						return nil
 					} else {

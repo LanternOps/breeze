@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
 )
@@ -54,54 +55,67 @@ func RemoveInventory(state, layout string) error {
 }
 
 func removeInventory(state *os.Root, layout string) error {
+	_, err := removeInventoryBefore(state, layout, nil)
+	return err
+}
+
+// Check the last writes of older helpers and interrupted slices under the
+// same layout lock as deletion. Lock files themselves are not seed activity.
+func removeInventoryBefore(state *os.Root, layout string, cutoff *time.Time) (bool, error) {
 	release, err := lockInventoryState(state)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer release()
 	dir, unlock, err := openLockedLayout(state, layout, false)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return true, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
-	err = removeInventoryFiles(dir)
+	removed, err := removeInventoryFiles(dir, cutoff)
 	unlock()
-	if err == nil {
-		err = dir.Remove("inventory.lock")
+	if !removed {
+		return false, errors.Join(err, dir.Close())
 	}
+	err = dir.Remove("inventory.lock")
 	info, statErr := dir.Stat(".")
 	if err := errors.Join(err, statErr, dir.Close()); err != nil {
-		return err
+		return false, err
 	}
 	name := inventoryDir("", layout)
 	current, err := state.Lstat(name)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if isReparsePoint(current) || !os.SameFile(current, info) {
-		return &StateDirError{Path: name, Reason: "inventory directory changed during cleanup"}
+		return false, &StateDirError{Path: name, Reason: "inventory directory changed during cleanup"}
 	}
-	return state.Remove(name)
+	err = state.Remove(name)
+	return err == nil, err
 }
 
 // Delete only known regular files. Never traverse subdirectories or links.
-func removeInventoryFiles(dir *os.Root) error {
+func removeInventoryFiles(dir *os.Root, cutoff *time.Time) (bool, error) {
 	var files []string
 	for _, name := range seedinventory.StateFiles() {
-		exists, err := stateFileExists(dir, name)
+		info, err := dir.Lstat(name)
+		exists, err := regularOrMissing(filepath.Join(dir.Name(), name), info, err)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if exists {
+			if cutoff != nil && info.ModTime().After(*cutoff) {
+				return false, nil
+			}
 			files = append(files, name)
 		}
 	}
 	for _, path := range files {
 		if err := dir.Remove(path); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return true, nil
 }

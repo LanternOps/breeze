@@ -31,8 +31,10 @@ func TestSeedCommandGate(t *testing.T) {
 	}
 	for _, block := range []string{"", "null"} {
 		p := backupRunPayload{ConfigID: json.RawMessage(`"cfg"`), Seed: json.RawMessage(block)}
-		if got, err := p.seedConfig(0); err != nil || got == nil || got.ConfigID != "cfg" || got.Block != nil {
-			t.Fatalf("disabled helper missed ordinary withdrawal: %+v, %v", got, err)
+		for _, version := range []int{0, 1} {
+			if got, err := p.seedConfig(version); err != nil || got == nil || got.ConfigID != "cfg" || got.Block != nil {
+				t.Fatalf("helper v%d missed ordinary retention check: %+v, %v", version, got, err)
+			}
 		}
 	}
 	for _, block := range []string{raw, `"invalid"`} {
