@@ -35,7 +35,12 @@ const UNIVERSAL = new Set([
   'deviceId', 'evaluatedAt', 'description', 'conditionsMet', 'device',
 ]);
 
-/** Tokens a kind's handler (or threshold-shaped context) fills on every triggered outcome. */
+/**
+ * Tokens each kind's template may use beyond UNIVERSAL. This is a declared
+ * list, not derived from the handlers: it fails when someone adds a token
+ * nobody declared (the #14476 shape), and is a prompt to check that the new
+ * token is filled on every triggered outcome.
+ */
 const HANDLER_PROVIDED: Record<string, string[]> = {
   cpu: ['actualValue', 'operator', 'threshold'],
   memory: ['actualValue', 'operator', 'threshold'],
@@ -64,7 +69,7 @@ const HANDLER_PROVIDED: Record<string, string[]> = {
 };
 
 const tokensOf = (template: string) =>
-  [...template.matchAll(/\{\{\s*([A-Za-z0-9_.]+)\s*\}\}/g)].map((m) => m[1]);
+  [...template.matchAll(/\{\{\s*([A-Za-z0-9_.]+)\s*\}\}/g)].map((m) => m[1] as string);
 
 describe('monitor message templates (#14476)', () => {
   it('declares a provider entry for every kind', () => {
@@ -73,7 +78,7 @@ describe('monitor message templates (#14476)', () => {
 
   it.each([...MONITOR_KINDS])('%s: every template token is provided on every triggered outcome', (kind) => {
     const spec = MONITOR_KIND_SPECS[kind];
-    const provided = new Set([...UNIVERSAL, ...HANDLER_PROVIDED[kind]]);
+    const provided = new Set([...UNIVERSAL, ...(HANDLER_PROVIDED[kind] ?? [])]);
     const unfilled = [...tokensOf(spec.titleTemplate), ...tokensOf(spec.messageTemplate)]
       .filter((t) => !provided.has(t));
     expect(unfilled, `${kind} references tokens nothing fills`).toEqual([]);
