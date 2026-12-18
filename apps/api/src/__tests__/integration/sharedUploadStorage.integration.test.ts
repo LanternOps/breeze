@@ -777,6 +777,37 @@ describe('follow-ups before the shared directory ships (#14327)', () => {
     await until(() => !existsSync(assembled));
   });
 
+  // #14465 review: once the lease is lost, a completion goes on to object
+  // storage only while its transaction, and with it the row lock, is alive.
+  runDb('a completion that lost both its lease and its transaction stops before the storage upload', async () => {
+    const { create, put, call, session } = await seed();
+    const id = await create(A);
+    for (const offset of OFFSETS) expect((await put(A, id, offset)).status).toBe(200);
+    vi.mocked(uploadBinary).mockClear();
+
+    fsHooks.stat = async () => {
+      fsHooks.stat = undefined;
+      // Inside the completion's transaction, before it hashes and uploads.
+      const [row] = await A.database.db.execute(sql`SELECT pg_backend_pid() AS pid`) as unknown as Array<{ pid: number }>;
+      await A.redis.getRedis()!.set(A.lock.uploadLockKey(id), 'the-next-holder');
+      await getTestDb().execute(sql`SELECT pg_terminate_backend(${Number(row!.pid)})`);
+      // One renewal tick (10 s) finds the key taken.
+      await pause(10_500);
+    };
+    const res = await call(A, `/${id}/complete`, { method: 'POST' });
+
+    expect(res.status, await res.clone().text()).toBe(503);
+    expect(res.headers.get('Retry-After')).toBe('2');
+    expect(((await res.json()) as { error: string }).error).toBe('upload_lock_unavailable');
+    expect(vi.mocked(uploadBinary)).not.toHaveBeenCalled();
+    expect(uploaded).toHaveLength(0);
+    // The claim rolled back with the transaction: a retry can still complete it.
+    expect((await session(id))?.bytesReceived).toBe(FILE.length);
+    await A.redis.getRedis()!.del(A.lock.uploadLockKey(id));
+    const retried = await call(B, `/${id}/complete`, { method: 'POST' });
+    expect(retried.status, await retried.clone().text()).toBe(201);
+  }, 30_000);
+
   // Item 2: a session records the mode it was started in.
   runDb('a session started in the shared mode is refused retryably by a process in the default mode', async () => {
     const { create, put, call, session } = await seed();

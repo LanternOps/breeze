@@ -66,7 +66,10 @@ export function useEventStream(options: EventStreamOptions) {
     if (stoppedRef.current) return;
     if (reconnectTimerRef.current) return;
 
-    const delay = Math.min(1000 * Math.pow(2, retriesRef.current), MAX_BACKOFF_MS);
+    // Somewhere in the upper half of the step, so hooks that failed together
+    // (several can mount on one page) do not all retry at the same moment.
+    const step = Math.min(1000 * Math.pow(2, retriesRef.current), MAX_BACKOFF_MS);
+    const delay = Math.round(step / 2 + Math.random() * (step / 2));
     retriesRef.current++;
 
     reconnectTimerRef.current = setTimeout(() => {

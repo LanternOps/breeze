@@ -957,7 +957,7 @@ softwareUploadRoutes.post(
 
     const shared = isUploadDirShared();
     let packagePath = owned.tempPath;
-    const finalize = async (): Promise<Response> => {
+    const finalize = async (lost?: AbortSignal): Promise<Response> => {
       // Re-read INSIDE the lock so bytesReceived reflects the last append.
       const [session] = shared
         ? [await claimUploadSession(owner, uploadId, catalogId)]
@@ -1097,6 +1097,20 @@ softwareUploadRoutes.post(
       const placeholderError = integrationInstallArgsError(catalogItem, fileType, silentInstallArgs);
       if (placeholderError) return c.json(placeholderError, 400);
 
+      // Shared: a lost lease alone changes nothing while this transaction, and
+      // with it the row lock its claim took, is alive: no other holder can
+      // complete or abort the session. A transaction that is gone too cannot
+      // publish, so nothing goes to object storage for it.
+      if (lost?.aborted) {
+        const held = await db.select({ id: softwareUploadSessions.id }).from(softwareUploadSessions)
+          .where(and(
+            eq(softwareUploadSessions.id, session.id),
+            eq(softwareUploadSessions.ownerInstanceId, session.ownerInstanceId),
+          ))
+          .then((rows) => rows.length === 1, () => false);
+        if (!held) return retryLater(c, 'The upload session lock was lost; retry the request.');
+      }
+
       const versionId = randomUUID();
       const s3Key = softwarePackageObjectKey(owner, catalogId, versionId, session.fileName);
 
@@ -1195,14 +1209,21 @@ softwareUploadRoutes.post(
       return c.json({ data: versionRecord }, 201);
     };
 
-    return withUploadLock(c, uploadId, async () => {
+    return withUploadLock(c, uploadId, async (lost) => {
       if (!shared) return finalize();
       let completed = false;
       let finalizing: Promise<Response> | undefined;
       try {
-        const response = await inUploadContext(c, () => (finalizing = finalize()));
+        const response = await inUploadContext(c, () => (finalizing = finalize(lost)));
         completed = response.status === 201;
         return response;
+      } catch (err) {
+        // It stopped before publishing (lost lease, transaction gone): the
+        // transaction's own failure is not the answer; retrying is.
+        const stopped = await finalizing?.catch(() => undefined);
+        if (!lost?.aborted || stopped?.status !== 503) throw err;
+        captureException(err, c);
+        return stopped;
       } finally {
         // The transaction rejects when its connection is lost, while `finalize`
         // may still be hashing or uploading the assembled file (#14327): its

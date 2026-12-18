@@ -249,9 +249,11 @@ describe('useEventStream ticket failure handling', () => {
     warn.mockRestore();
   });
 
+  // Jitter at its top: each delay is the whole backoff step.
   it('backs off exponentially between 503 retries and caps the delay at 30 s', async () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const random = vi.spyOn(Math, 'random').mockReturnValue(1);
     fetchMock.mockResolvedValue(failure(503));
 
     renderHook(() => useEventStream({ onEvent: vi.fn() }));
@@ -271,6 +273,31 @@ describe('useEventStream ticket failure handling', () => {
       expect(fetchMock).toHaveBeenCalledTimes(calls);
     }
     warn.mockRestore();
+    random.mockRestore();
+  });
+
+  // Many hooks, on one page or many, failing at once must not retry in step.
+  it('spreads each retry over the upper half of its backoff step', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const random = vi.spyOn(Math, 'random').mockReturnValueOnce(0).mockReturnValueOnce(0.5).mockReturnValue(0);
+    fetchMock.mockResolvedValue(failure(503));
+
+    renderHook(() => useEventStream({ onEvent: vi.fn() }));
+    await act(async () => {});
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // Step 1 s, lowest draw: half of it.
+    await act(async () => { await vi.advanceTimersByTimeAsync(499); });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Step 2 s, middle draw: three quarters of it.
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_499); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    warn.mockRestore();
+    random.mockRestore();
   });
 
   it.each([401, 400, 404])('gives up after five consecutive %i ticket answers', async (status) => {
