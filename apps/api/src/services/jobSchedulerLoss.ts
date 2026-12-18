@@ -14,7 +14,8 @@
  *   not detected.
  *
  * A loss is logged once and fails readiness until the process restarts, which
- * registers everything again. Nothing is re-registered here.
+ * registers everything again. Nothing is re-registered here. A process that
+ * has seen no schedulers logs a lost sentinel and stays ready.
  */
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
@@ -68,7 +69,12 @@ export function createJobSchedulerLossDetector(options: {
   const findLoss = async (): Promise<string | null> => {
     // A sentinel that was never written proves nothing by being absent.
     if (!armed) await arm();
-    else if (!(await redis.expire(sentinelKey, SENTINEL_TTL_SECONDS))) return 'Redis lost its data';
+    else if (!(await redis.expire(sentinelKey, SENTINEL_TTL_SECONDS))) {
+      if (seen.size > 0) return 'Redis lost its data';
+      console.error(`[jobSchedulerLoss] Redis lost its data; ${breezeRole()} process ${process.pid} registered no schedulers and stays ready`);
+      await arm();
+      return null;
+    }
     const suspects = await emptyQueues();
     if (suspects.length === 0) return null;
     await new Promise((resolve) => setTimeout(resolve, confirmDelayMs).unref());

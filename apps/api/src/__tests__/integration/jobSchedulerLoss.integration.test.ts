@@ -81,6 +81,20 @@ describe('job scheduler loss detection', () => {
     expect(lossLogs()[0]![1]).toContain(`process ${process.pid}`);
   });
 
+  it('stays ready after a flush when this process owns no schedulers, and logs it once', async () => {
+    await startWorker(`jsl-none-${Date.now()}`);
+    await detector.check();
+
+    await redis.flushdb();
+    await detector.check();
+    await detector.check();
+
+    expect(await ready()).toBe(true);
+    expect(lossLogs()).toHaveLength(0);
+    const logs = consoleError.mock.calls.filter((call: unknown[]) => String(call[0]).includes('registered no schedulers'));
+    expect(logs).toHaveLength(1);
+  });
+
   it('is not ready one check after a single queue loses its schedulers', async () => {
     const kept = await startWorker(`jsl-kept-${Date.now()}`);
     const lost = await startWorker(`jsl-lost-${Date.now()}`);
