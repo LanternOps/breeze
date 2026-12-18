@@ -20,6 +20,7 @@ import { errorKindOf, throwIfNotOk, type LoadErrorKind } from '@/lib/httpError';
 import { friendlyFetchError } from '@/lib/utils';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { DeviceListScopeGate } from '../devices/list/DeviceListScopeGate';
 import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
@@ -280,11 +281,6 @@ export function SecurityDeviceList({
   testId,
 }: SecurityDeviceListProps) {
   const { t } = useTranslation('security');
-  const currentOrgId = useOrgStore((state) => state.currentOrgId);
-  const context = useMemo<DeviceListContext>(
-    () => (currentOrgId ? { scope: 'org', orgId: currentOrgId } : { scope: 'all' }),
-    [currentOrgId],
-  );
   const allQuickFilters = useMemo(
     () => [
       ...quickFilters,
@@ -304,6 +300,8 @@ export function SecurityDeviceList({
     [emptyText],
   );
   return (
+    <DeviceListScopeGate empty={emptyState}>
+      {(context) => (
     <HostedDeviceList
       context={context}
       onDevicesChanged={onDevicesChanged}
@@ -326,5 +324,7 @@ export function SecurityDeviceList({
         testId,
       }}
     />
+      )}
+    </DeviceListScopeGate>
   );
 }

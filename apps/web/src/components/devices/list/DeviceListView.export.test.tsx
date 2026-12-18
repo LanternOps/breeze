@@ -57,7 +57,7 @@ const exportBodies = (server: ReturnType<typeof serve>) =>
   server.calls.filter((c) => c.url === '/devices/query/export').map((c) => c.body as ExportBody);
 
 function renderView(overrides: Partial<DeviceListViewProps> = {}) {
-  const props: DeviceListViewProps = { context: { scope: 'all' }, handlers: {}, messagingEnabled: false, ...overrides };
+  const props: DeviceListViewProps = { context: { scope: 'all' }, handlers: { reboot: vi.fn() }, messagingEnabled: false, ...overrides };
   return render(<DeviceListView {...props} />);
 }
 
