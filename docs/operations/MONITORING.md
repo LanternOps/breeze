@@ -382,7 +382,7 @@ loki:
 3. **Query logs in Grafana**:
 
 ```logql
-{job="breeze-api"} |= "error"
+{job="docker", stream="stderr"} |= "error"
 ```
 
 ### Option 2: ELK Stack (Elasticsearch, Logstash, Kibana)

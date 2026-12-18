@@ -109,13 +109,11 @@ services:
     image: ${ALLOY_IMAGE_REF:-grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189}
     container_name: breeze-alloy
     restart: unless-stopped
-    # uid 0 only to list the 0710 root:root Docker log directories; every other
-    # capability is dropped, and Docker gives a non-root user no ambient caps.
+    # uid 0 only to own the 0710 root:root Docker log directories; owner
+    # permission is enough, so every capability is dropped.
     user: '0:0'
     cap_drop:
       - ALL
-    cap_add:
-      - DAC_READ_SEARCH
     security_opt:
       - no-new-privileges:true
     read_only: true

@@ -23,10 +23,10 @@ describe('monitoring overlay Alloy service', () => {
     expect(alloy.image).toMatch(/^\$\{ALLOY_IMAGE_REF:-grafana\/alloy:v[\d.]+@sha256:[0-9a-f]{64}\}$/);
   });
 
-  it('runs with only DAC_READ_SEARCH on a read-only root', () => {
+  it('runs with no capabilities on a read-only root', () => {
     expect(alloy.user).toBe('0:0');
     expect(alloy.cap_drop).toEqual(['ALL']);
-    expect(alloy.cap_add).toEqual(['DAC_READ_SEARCH']);
+    expect(alloy.cap_add).toBeUndefined();
     expect(alloy.security_opt).toContain('no-new-privileges:true');
     expect(alloy.read_only).toBe(true);
     expect(alloy.ports).toBeUndefined();

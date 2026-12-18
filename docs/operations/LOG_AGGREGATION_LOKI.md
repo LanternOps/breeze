@@ -46,6 +46,6 @@ Each stream carries `job="docker"`, `stream` (`stdout` or `stderr`) and `filenam
 
 ## Operational Notes
 
-- Alloy reads Docker JSON log files from `/var/lib/docker/containers` read-only and does not mount the Docker socket. It runs as root with every capability dropped except `DAC_READ_SEARCH`, on a read-only root filesystem.
+- Alloy reads Docker JSON log files from `/var/lib/docker/containers` read-only and does not mount the Docker socket. It runs as root with every capability dropped, on a read-only root filesystem: owning the root-only log directories is enough to read them.
 - Keep Loki retention aligned with your compliance policy.
 - For long-term retention, ship Loki data to object storage.

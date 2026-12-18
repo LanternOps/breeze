@@ -389,7 +389,7 @@ To change retention, edit the relevant configuration and restart the container.
 <Steps>
 
 1. Narrow the time range. Loki performs best with shorter ranges (last 1 hour vs. last 7 days).
-2. Add label matchers. `{container="breeze-api"} |= "error"` is much faster than `{job="varlogs"} |= "error"` because the label narrows the search before the text filter runs.
+2. Add label matchers. `{job="docker", stream="stderr"} |= "error"` is much faster than `{job="docker"} |= "error"` because the label narrows the search before the text filter runs.
 3. Check Loki's compactor. If it has fallen behind, compaction can slow queries: `docker compose -f docker-compose.yml -f docker-compose.monitoring.yml logs loki --tail 50`
 4. Increase Loki resources if needed. In the compose file, add memory limits and CPU limits that match your server capacity.
 
