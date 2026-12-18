@@ -374,6 +374,7 @@
     "coverage": "Cobertura",
     "disabled": "Desactivado",
     "unknown": "Desconocido",
+    "unknownFilterChip": "Cortafuegos es Desconocido",
     "enabled": "Activado",
     "firewall": "Cortafuegos",
     "firewallStatus": "Estado del cortafuegos",

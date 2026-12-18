@@ -769,24 +769,26 @@ describe('device commands routes', () => {
         expect((dispatchDeviceCommandMock.mock.calls[0]?.[0] as { bitLockerChoice?: string } | undefined)?.bitLockerChoice).toBeUndefined();
       });
 
-      it.each([
-        ['a script', { type: 'script', bitLockerChoice: 'none' }],
-        ['a shutdown', { type: 'shutdown', bitLockerChoice: 'none' }],
-        ['an unknown value', { type: 'reboot', bitLockerChoice: 'suspend' }],
-        ['a wrong-case value', { type: 'reboot', bitLockerChoice: 'None' }],
-        ['a wrong-case key', { type: 'reboot', bitlockerChoice: 'none' }],
-        ['a short key', { type: 'reboot', bitLocker: 'none' }],
-        ['a snake_case key', { type: 'reboot', bit_locker_choice: 'none' }],
-        ['a hyphenated key', { type: 'reboot', 'bit-locker': 'none' }],
-        ['a payload copy', { type: 'reboot', payload: { bitLockerChoice: 'none' } }],
-      ])('refuses %s with 400 and dispatches nothing', async (_name, reqBody) => {
+      // Every row pins its code: an unknown or wrong-case value is a plain
+      // validation 400 with no code; the rest name the BitLocker refusal.
+      it.each<[string, Record<string, unknown>, string | undefined]>([
+        ['a script', { type: 'script', bitLockerChoice: 'none' }, 'BITLOCKER_CHOICE_NOT_APPLICABLE'],
+        ['a shutdown', { type: 'shutdown', bitLockerChoice: 'none' }, 'BITLOCKER_CHOICE_NOT_APPLICABLE'],
+        ['an unknown value', { type: 'reboot', bitLockerChoice: 'suspend' }, undefined],
+        ['a wrong-case value', { type: 'reboot', bitLockerChoice: 'None' }, undefined],
+        ['a wrong-case key', { type: 'reboot', bitlockerChoice: 'none' }, 'BITLOCKER_CHOICE_MISPLACED'],
+        ['a short key', { type: 'reboot', bitLocker: 'none' }, 'BITLOCKER_CHOICE_MISPLACED'],
+        ['a snake_case key', { type: 'reboot', bit_locker_choice: 'none' }, 'BITLOCKER_CHOICE_MISPLACED'],
+        ['a hyphenated key', { type: 'reboot', 'bit-locker': 'none' }, 'BITLOCKER_CHOICE_MISPLACED'],
+        ['a payload copy', { type: 'reboot', payload: { bitLockerChoice: 'none' } }, 'BITLOCKER_CHOICE_MISPLACED'],
+      ])('refuses %s with 400 and dispatches nothing', async (_name, reqBody, expectedCode) => {
         device();
         const res = await send(reqBody);
         expect(res.status).toBe(400);
         expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
-        const code = ((await res.json()) as { code?: string }).code;
-        if (_name === 'a script' || _name === 'a shutdown') expect(code).toBe('BITLOCKER_CHOICE_NOT_APPLICABLE');
-        if (['a wrong-case key', 'a short key', 'a payload copy'].includes(_name)) expect(code).toBe('BITLOCKER_CHOICE_MISPLACED');
+        const body = (await res.json()) as { error?: unknown; code?: string };
+        expect(typeof body.error).toBe('string');
+        expect(body.code).toBe(expectedCode);
       });
 
       it.each([
@@ -1656,24 +1658,26 @@ describe('device commands routes', () => {
         expect((dispatchDeviceCommandMock.mock.calls[0]?.[0] as { bitLockerChoice?: string } | undefined)?.bitLockerChoice).toBeUndefined();
       });
 
-      it.each([
-        ['a script', { type: 'script', bitLockerChoice: 'none' }],
-        ['a shutdown', { type: 'shutdown', bitLockerChoice: 'none' }],
-        ['an unknown value', { type: 'reboot', bitLockerChoice: 'suspend' }],
-        ['a wrong-case value', { type: 'reboot', bitLockerChoice: 'None' }],
-        ['a wrong-case key', { type: 'reboot', bitlockerChoice: 'none' }],
-        ['a short key', { type: 'reboot', bitLocker: 'none' }],
-        ['a snake_case key', { type: 'reboot', bit_locker_choice: 'none' }],
-        ['a hyphenated key', { type: 'reboot', 'bit-locker': 'none' }],
-        ['a payload copy', { type: 'reboot', payload: { bitLockerChoice: 'none' } }],
-      ])('refuses %s with 400 and dispatches nothing', async (_name, reqBody) => {
+      // Every row pins its code: an unknown or wrong-case value is a plain
+      // validation 400 with no code; the rest name the BitLocker refusal.
+      it.each<[string, Record<string, unknown>, string | undefined]>([
+        ['a script', { type: 'script', bitLockerChoice: 'none' }, 'BITLOCKER_CHOICE_NOT_APPLICABLE'],
+        ['a shutdown', { type: 'shutdown', bitLockerChoice: 'none' }, 'BITLOCKER_CHOICE_NOT_APPLICABLE'],
+        ['an unknown value', { type: 'reboot', bitLockerChoice: 'suspend' }, undefined],
+        ['a wrong-case value', { type: 'reboot', bitLockerChoice: 'None' }, undefined],
+        ['a wrong-case key', { type: 'reboot', bitlockerChoice: 'none' }, 'BITLOCKER_CHOICE_MISPLACED'],
+        ['a short key', { type: 'reboot', bitLocker: 'none' }, 'BITLOCKER_CHOICE_MISPLACED'],
+        ['a snake_case key', { type: 'reboot', bit_locker_choice: 'none' }, 'BITLOCKER_CHOICE_MISPLACED'],
+        ['a hyphenated key', { type: 'reboot', 'bit-locker': 'none' }, 'BITLOCKER_CHOICE_MISPLACED'],
+        ['a payload copy', { type: 'reboot', payload: { bitLockerChoice: 'none' } }, 'BITLOCKER_CHOICE_MISPLACED'],
+      ])('refuses %s with 400 and dispatches nothing', async (_name, reqBody, expectedCode) => {
         device();
         const res = await send(reqBody);
         expect(res.status).toBe(400);
         expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
-        const code = ((await res.json()) as { code?: string }).code;
-        if (_name === 'a script' || _name === 'a shutdown') expect(code).toBe('BITLOCKER_CHOICE_NOT_APPLICABLE');
-        if (['a wrong-case key', 'a short key', 'a payload copy'].includes(_name)) expect(code).toBe('BITLOCKER_CHOICE_MISPLACED');
+        const body = (await res.json()) as { error?: unknown; code?: string };
+        expect(typeof body.error).toBe('string');
+        expect(body.code).toBe(expectedCode);
       });
 
       it.each([

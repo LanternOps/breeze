@@ -335,6 +335,39 @@ export default function DeploymentWizard({
     orgId: orgScope.scope === "org" ? orgScope.orgId : undefined,
     includeIds: Array.from(selectedDevices),
   });
+  // Preselected devices that are quarantined are taken out of the selection once
+  // their options load (#14388): the picker leaves quarantined devices out, but
+  // it still hydrates a selected id whatever its status. One line on the
+  // targets step says how many were left out.
+  const [leftOutDeviceIds, setLeftOutDeviceIds] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    if (!initialDeviceIds?.length) return;
+    const initial = new Set(initialDeviceIds);
+    const quarantined = deviceOptions.options
+      .filter((option) => option.status === "quarantined" && initial.has(option.id))
+      .map((option) => option.id);
+    if (quarantined.length === 0) return;
+    setLeftOutDeviceIds((current) =>
+      quarantined.every((id) => current.has(id)) ? current : new Set([...current, ...quarantined]),
+    );
+    const drop = new Set(quarantined);
+    setSelectedDevices((current) =>
+      [...current].some((id) => drop.has(id))
+        ? new Set([...current].filter((id) => !drop.has(id)))
+        : current,
+    );
+    setTargetConfig((current) =>
+      current.type === "devices" && current.deviceIds?.some((id) => drop.has(id))
+        ? { ...current, deviceIds: current.deviceIds.filter((id) => !drop.has(id)) }
+        : current,
+    );
+  }, [deviceOptions.options, initialDeviceIds]);
+  // What the picker offers: never a quarantined device, even one still loaded
+  // from the preselection.
+  const pickerOptions = useMemo(
+    () => ({ ...deviceOptions, options: deviceOptions.options.filter((option) => option.status !== "quarantined") }),
+    [deviceOptions],
+  );
   const deviceOsById = useMemo(
     () => new Map(deviceOptions.options.map((device) => [device.id, device.osType])),
     [deviceOptions.options],
@@ -554,6 +587,18 @@ export default function DeploymentWizard({
           </p>
         ))}
       </div>
+    ) : null;
+  const leftOutNotice =
+    leftOutDeviceIds.size > 0 ? (
+      <p
+        role="status"
+        data-testid="deployment-preselect-left-out"
+        className="mb-4 rounded-md border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400"
+      >
+        {i18n.t("policies:software.deploymentWizard.preselectedQuarantinedLeftOut", {
+          count: leftOutDeviceIds.size,
+        })}
+      </p>
     ) : null;
   // Why Next refused the advanced target's filter (#14360); cleared once the target changes.
   const [targetFilterMessage, setTargetFilterMessage] = useState<string | null>(null);
@@ -776,6 +821,8 @@ export default function DeploymentWizard({
     setScheduledAt("");
     setTargetMode("tree");
     setTargetConfig({ type: "devices", deviceIds: [] });
+    // The next deployment starts with no preselection, so nothing was left out of it.
+    setLeftOutDeviceIds(new Set());
   };
   if (loading) {
     return (
@@ -1124,6 +1171,7 @@ export default function DeploymentWizard({
         return (
           <div>
             {targetModeToggle}
+            {leftOutNotice}
             {managerCoverageCallout}
             <DeviceTargetSelector
               value={targetConfig}
@@ -1131,6 +1179,7 @@ export default function DeploymentWizard({
               modes={["all", "manual", "groups", "filter"]}
               showPreview={true}
               executionTarget
+              excludeStatus="quarantined"
               orgId={orgScope.scope === "org" ? orgScope.orgId : undefined}
               onCanSubmitChange={setAdvancedTargetsReady}
             />
@@ -1149,6 +1198,7 @@ export default function DeploymentWizard({
       return (
         <div>
           {targetModeToggle}
+          {leftOutNotice}
           {managerCoverageCallout}
           <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
             <div className="rounded-lg border bg-card p-5 shadow-xs">
@@ -1164,7 +1214,7 @@ export default function DeploymentWizard({
               </p>
               <DeviceOptionPicker
                 className="mt-4"
-                result={deviceOptions}
+                result={pickerOptions}
                 selectedIds={Array.from(selectedDevices)}
                 onSelectedIdsChange={(ids) => setSelectedDevices(new Set(ids))}
                 search={deviceSearch}

@@ -5881,6 +5881,17 @@
       "handoffFailed": "Die Auswahl konnte nicht an Software übergeben werden. Wählen Sie weniger Geräte aus oder versuchen Sie es erneut.",
       "selectionGone": "Die Geräteauswahl ist nicht mehr verfügbar. Wählen Sie die Geräte auf der Seite „Geräte“ erneut aus.",
       "unavailable": "Ihr Konto kann keine Software bereitstellen."
+    },
+    "vmHost": {
+      "hide_one": "Gast-VM von {{host}} ausblenden",
+      "hide_other": "Die {{count}} Gast-VMs von {{host}} ausblenden",
+      "show_one": "Gast-VM von {{host}} einblenden",
+      "show_other": "Die {{count}} Gast-VMs von {{host}} einblenden",
+      "hostTitle_one": "VM-Host: {{count}} Gast-VM auf dieser Seite",
+      "hostTitle_other": "VM-Host: {{count}} Gast-VMs auf dieser Seite",
+      "hidden_one": "{{count}} Gast-VM ausgeblendet – zum Einblenden klicken",
+      "hidden_other": "{{count}} Gast-VMs ausgeblendet – zum Einblenden klicken",
+      "guestOf": "Gast-VM von {{host}}"
     }
   },
   "admissions": {
@@ -5945,5 +5956,10 @@
       "retry": "Erneut versuchen",
       "selectAllOrgs": "Wählen Sie alle Organisationen aus, um die Geräte dieser Gruppe zu prüfen."
     }
+  },
+  "restartBitLockerChoice": {
+    "label": "BitLocker diesmal nicht aussetzen",
+    "hint": "Wenn die Patch-Richtlinie dieses Geräts BitLocker vor Neustarts aussetzt, wird das für diesen Neustart übersprungen. Der PC kann dann bei der BitLocker-PIN- oder Schlüsselabfrage anhalten.",
+    "disabledReason": "Gesperrt, während Sie mit Ihrem zweiten Faktor bestätigen; dieser Neustart behält Ihre Auswahl bei."
   }
 }

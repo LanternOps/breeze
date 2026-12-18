@@ -613,6 +613,8 @@
       "verifyQueued": "Model denetimi sıraya alındı",
       "verifyFailed": "Model denetimi sıraya alınamadı.",
       "verifyGatewayHint": "Uç noktanıza bir araç çağırma testi uygular. Yukarıdaki maliyet notuna bakın.",
+      "verifyFailureTitle": "Doğrulama neden başarısız oldu",
+      "verifyNeedsResponsesApi": "Bu model, Chat Completions API'sinde işlev araçlarını kabul etmiyor. Breeze'in bu bağlantıda henüz desteklemediği Responses API'sini gerektiriyor.",
       "remove": "Modeli kaldır",
       "removeTitle": "Bu model kaldırılsın mı?",
       "removeMessage": "“{{model}}” bu bağlantıdan silinecek. Geçmiş kullanım ve maliyet kayıtları korunur. Daha sonra yeniden ekleyebilirsiniz.",

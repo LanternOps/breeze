@@ -278,6 +278,19 @@ describe('tray events', () => {
     resetCapabilitiesForTests();
   });
 
+  it('show-requests bypasses unseen Welcome and opens the Requests tab', async () => {
+    localStorage.removeItem('breeze-assist-welcome-seen');
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    render(<AppShell />);
+    await act(async () => {});
+    act(() => handlers.get('show-requests')!());
+    expect(screen.queryByTestId('welcome')).toBeNull();
+    expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
+    localStorage.removeItem('breeze-assist-capabilities');
+    resetCapabilitiesForTests();
+  });
+
   it('show-requests (tray "My requests", a click on a reply notice) opens the Requests tab', async () => {
     localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
     resetCapabilitiesForTests({ keepStorage: true });

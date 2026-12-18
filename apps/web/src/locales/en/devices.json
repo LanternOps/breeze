@@ -5881,6 +5881,17 @@
       "handoffFailed": "The selection could not be carried to Software. Select fewer devices, or try again.",
       "selectionGone": "The device selection is no longer available. Select the devices again on the Devices page.",
       "unavailable": "Your account cannot deploy software."
+    },
+    "vmHost": {
+      "hide_one": "Hide the guest VM of {{host}}",
+      "hide_other": "Hide the {{count}} guest VMs of {{host}}",
+      "show_one": "Show the guest VM of {{host}}",
+      "show_other": "Show the {{count}} guest VMs of {{host}}",
+      "hostTitle_one": "VM host: {{count}} guest VM on this page",
+      "hostTitle_other": "VM host: {{count}} guest VMs on this page",
+      "hidden_one": "{{count}} guest VM hidden — click to expand",
+      "hidden_other": "{{count}} guest VMs hidden — click to expand",
+      "guestOf": "Guest VM of {{host}}"
     }
   },
   "admissions": {
@@ -5945,5 +5956,10 @@
       "retry": "Retry",
       "selectAllOrgs": "Select all organizations to review this group's devices."
     }
+  },
+  "restartBitLockerChoice": {
+    "label": "Don't suspend BitLocker this time",
+    "hint": "If this device's patch policy suspends BitLocker before restarts, skip it for this restart. The PC may then stop at the BitLocker PIN or key prompt.",
+    "disabledReason": "Locked while you confirm with your second factor; this restart keeps the choice you made."
   }
 }

@@ -64,5 +64,10 @@
   "EXPORT_TOO_LARGE": "Há linhas demais para exportar. Restrinja o filtro a 10.000 linhas ou menos.",
   "TRIGGER_LIMIT": "Esta automação tem mais gatilhos do que pode ter. Remova um e salve novamente.",
   "TRIGGER_INVALID": "Um gatilho ou o período de silêncio não é válido. Verifique o agendamento ou o evento e salve novamente.",
-  "TRIGGER_CONFLICT": "O gatilho foi alterado de duas formas ao mesmo tempo. Recarregue a automação e salve novamente."
+  "TRIGGER_CONFLICT": "O gatilho foi alterado de duas formas ao mesmo tempo. Recarregue a automação e salve novamente.",
+  "BITLOCKER_SUSPEND_DELAY": "A política de patches deste dispositivo suspende o BitLocker antes das reinicializações, então esta reinicialização deve ser enviada sem atraso.",
+  "BITLOCKER_SUSPEND_NOT_ALLOWED": "Um comando não pode pedir ao dispositivo que suspenda o BitLocker. Só as regras de reinicialização do Breeze podem fazer isso.",
+  "BITLOCKER_CHOICE_NOT_APPLICABLE": "A opção do BitLocker se aplica apenas a reinicializações.",
+  "BITLOCKER_CHOICE_MISPLACED": "A opção do BitLocker está no lugar errado. Envie bitLockerChoice no nível superior da solicitação, com o valor policy ou none.",
+  "BITLOCKER_CHOICE_NOT_ACCEPTED": "Esta ação não aceita uma opção do BitLocker. Envie a reinicialização como um comando de dispositivo."
 }

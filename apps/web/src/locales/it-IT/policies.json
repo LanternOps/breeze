@@ -856,6 +856,10 @@
         "rebootPolicy": "Criterio di riavvio",
         "rebootDelayMinutes": "Ritardo del riavvio (minuti)",
         "rebootDelayMinutesDescription": "Tempo di preavviso per l’utente connesso prima di un riavvio successivo all’installazione delle patch.",
+        "rebootSuspendBitLocker": "Sospendi BitLocker prima del riavvio",
+        "rebootSuspendBitLockerDescription": "Solo Windows. Per i PC con PIN di avvio o chiave di avvio BitLocker; gli altri PC non vengono toccati e Windows mantiene BitLocker funzionante durante gli aggiornamenti che installa. Se attivo, ogni riavvio che Breeze invia a un PC di questo tipo sospende BitLocker sull'unità di sistema subito prima del riavvio, per un massimo di due riavvii. La protezione torna quando il PC è di nuovo in funzione: entro 24 ore finché l'agente Breeze è in esecuzione, altrimenti quando si esaurisce il conteggio proprio di Windows. Se BitLocker non può essere letto o sospeso, il PC non viene riavviato.",
+        "rebootSuspendBitLockerPermissionNote": "Per attivarlo servono il permesso devices.execute e l'MFA.",
+        "rebootSuspendBitLockerExecuteRequired": "Solo un utente con il permesso devices.execute e l'MFA può attivare la sospensione di BitLocker prima dei riavvii. Chiedi a uno di loro di salvare questa modifica, oppure disattiva l'interruttore.",
         "rebootAllowDeferral": "Consenti agli utenti di posticipare il riavvio",
         "rebootAllowDeferralDescription": "Mostra all’utente connesso un messaggio con il pulsante Posticipa. L’helper Breeze deve essere in esecuzione nella sessione dell’utente; su Linux viene mostrato un avviso nel terminale. Esauriti i rinvii, il riavvio avviene alla scadenza prevista.",
         "rebootMaxDeferrals": "Numero massimo di rinvii",
@@ -2083,6 +2087,8 @@
       "deviceOutputTail": "Output del dispositivo (ultime righe)"
     },
     "deploymentWizard": {
+      "preselectedQuarantinedLeftOut_one": "{{count}} dispositivo preselezionato è stato escluso: è in quarantena.",
+      "preselectedQuarantinedLeftOut_other": "{{count}} dispositivi preselezionati sono stati esclusi: sono in quarantena.",
       "selectSoftware": "Seleziona software",
       "selectTargets": "Seleziona destinazioni",
       "configure": "Configura",

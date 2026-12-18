@@ -4403,3 +4403,156 @@ describe('DevicesPage wake refusals', () => {
     expect(showToast).toHaveBeenCalledTimes(1);
   });
 });
+
+// #13204: the page's own Reboot / Safe Mode confirms carry the "Don't suspend
+// BitLocker this time" box when the restart reaches a Windows device. Ticked,
+// the request builder gets `{ bitLockerChoice: 'none' }`; unticked, it is
+// called exactly as before. The choice lives in the pending dialog state, so
+// it starts unticked on every open and never reaches another restart.
+describe('DevicesPage — "Don\'t suspend BitLocker this time" (#13204)', () => {
+  const box = () => screen.queryByTestId('restart-bitlocker-none') as HTMLInputElement | null;
+  const macRaw = (id: string, hostname: string) => ({ ...rawDevice(id, hostname), osType: 'macos' });
+
+  async function renderFleet(data: Array<ReturnType<typeof rawDevice>>) {
+    vi.mocked(fetchAllDevices).mockResolvedValue({ data } as never);
+    // The suite's default filter preview matches only DEV_1 and DEV_3; this
+    // one matches the whole fleet, so every rendered row can be acted on.
+    vi.mocked(fetchWithAuth).mockImplementation(async (url: string) => {
+      if (url.startsWith('/filters/preview')) {
+        return jsonResponse({
+          data: { totalCount: data.length, deviceIds: data.map((d) => d.id), evaluatedAt: new Date().toISOString() },
+        });
+      }
+      return jsonResponse({ data: [] });
+    });
+    render(<DevicesPage />);
+    const list = await screen.findByTestId('device-list');
+    await waitFor(() => expect(list.getAttribute('data-device-count')).toBe(String(data.length)));
+  }
+
+  describe('single device (row and grid confirm)', () => {
+    it('a Windows row shows the box unticked; ticked, the reboot carries bitLockerChoice none', async () => {
+      const { sendDeviceCommand } = await import('../../services/deviceActions');
+      vi.mocked(sendDeviceCommand).mockResolvedValue({ delivery: 'delivered' } as never);
+      await renderFleet([rawDevice(DEV_1, 'host-alpha')]);
+
+      fireEvent.click(screen.getByTestId(`row-reboot-${DEV_1}`));
+      await screen.findByTestId('confirm-device-action');
+      expect(box()!.checked).toBe(false);
+      fireEvent.click(box()!);
+      fireEvent.click(screen.getByTestId('confirm-device-action'));
+
+      await waitFor(() => expect(vi.mocked(sendDeviceCommand)).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(sendDeviceCommand)).toHaveBeenCalledWith(DEV_1, 'reboot', undefined, { bitLockerChoice: 'none' });
+    });
+
+    it('unticked, the reboot is sent exactly as before', async () => {
+      const { sendDeviceCommand } = await import('../../services/deviceActions');
+      vi.mocked(sendDeviceCommand).mockResolvedValue({ delivery: 'delivered' } as never);
+      await renderFleet([rawDevice(DEV_1, 'host-alpha')]);
+
+      fireEvent.click(screen.getByTestId(`row-reboot-${DEV_1}`));
+      fireEvent.click(await screen.findByTestId('confirm-device-action'));
+
+      await waitFor(() => expect(vi.mocked(sendDeviceCommand)).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(sendDeviceCommand).mock.calls[0]).toEqual([DEV_1, 'reboot']);
+    });
+
+    it('a macOS row gets no box', async () => {
+      await renderFleet([macRaw(DEV_1, 'mac-alpha')]);
+      fireEvent.click(screen.getByTestId(`row-reboot-${DEV_1}`));
+      await screen.findByTestId('confirm-device-action');
+      expect(box()).toBeNull();
+    });
+
+    it('after a ticked confirm, the next device\'s dialog starts unticked and sends no choice', async () => {
+      const { sendDeviceCommand } = await import('../../services/deviceActions');
+      vi.mocked(sendDeviceCommand).mockResolvedValue({ delivery: 'delivered' } as never);
+      await renderFleet([rawDevice(DEV_1, 'host-alpha'), rawDevice(DEV_2, 'host-beta')]);
+
+      fireEvent.click(screen.getByTestId(`row-reboot-${DEV_1}`));
+      await screen.findByTestId('confirm-device-action');
+      fireEvent.click(box()!);
+      fireEvent.click(screen.getByTestId('confirm-device-action'));
+      await waitFor(() => expect(vi.mocked(sendDeviceCommand)).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByTestId('confirm-device-action')).toBeNull());
+
+      fireEvent.click(screen.getByTestId(`row-reboot-${DEV_2}`));
+      await screen.findByTestId('confirm-device-action');
+      expect(box()!.checked).toBe(false);
+      fireEvent.click(screen.getByTestId('confirm-device-action'));
+      await waitFor(() => expect(vi.mocked(sendDeviceCommand)).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(sendDeviceCommand).mock.calls[1]).toEqual([DEV_2, 'reboot']);
+    });
+
+    it('a ticked then cancelled dialog reopens unticked', async () => {
+      await renderFleet([rawDevice(DEV_1, 'host-alpha')]);
+      fireEvent.click(screen.getByTestId(`row-reboot-${DEV_1}`));
+      await screen.findByTestId('confirm-device-action');
+      fireEvent.click(box()!);
+      fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+      await waitFor(() => expect(screen.queryByTestId('confirm-device-action')).toBeNull());
+
+      fireEvent.click(screen.getByTestId(`row-reboot-${DEV_1}`));
+      await screen.findByTestId('confirm-device-action');
+      expect(box()!.checked).toBe(false);
+    });
+  });
+
+  describe('bulk confirm', () => {
+    it('a mixed selection with one Windows device shows the box; ticked, the bulk reboot carries the choice', async () => {
+      const { sendBulkCommand } = await import('../../services/deviceActions');
+      vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}, {}], failed: [], skipped: [] } as never);
+      await renderFleet([rawDevice(DEV_1, 'host-alpha'), macRaw(DEV_2, 'mac-beta')]);
+
+      fireEvent.click(screen.getByTestId('bulk-reboot'));
+      await screen.findByTestId('confirm-bulk-command');
+      expect(box()!.checked).toBe(false);
+      fireEvent.click(box()!);
+      fireEvent.click(screen.getByTestId('confirm-bulk-command'));
+
+      await waitFor(() => expect(vi.mocked(sendBulkCommand)).toHaveBeenCalledTimes(1));
+      const [ids, action, payload, options] = vi.mocked(sendBulkCommand).mock.calls[0];
+      expect([...(ids as string[])].sort()).toEqual([DEV_1, DEV_2].sort());
+      expect(action).toBe('reboot');
+      expect(payload).toBeUndefined();
+      expect(options).toEqual({ bitLockerChoice: 'none' });
+    });
+
+    it('an all-macOS selection gets no box', async () => {
+      await renderFleet([macRaw(DEV_1, 'mac-alpha'), macRaw(DEV_2, 'mac-beta')]);
+      fireEvent.click(screen.getByTestId('bulk-reboot'));
+      await screen.findByTestId('confirm-bulk-command');
+      expect(box()).toBeNull();
+    });
+
+    it('after a ticked bulk confirm, the next bulk reboot starts unticked and sends no choice', async () => {
+      const { sendBulkCommand } = await import('../../services/deviceActions');
+      vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}], failed: [], skipped: [] } as never);
+      await renderFleet([rawDevice(DEV_1, 'host-alpha')]);
+
+      fireEvent.click(screen.getByTestId('bulk-reboot'));
+      await screen.findByTestId('confirm-bulk-command');
+      fireEvent.click(box()!);
+      fireEvent.click(screen.getByTestId('confirm-bulk-command'));
+      await waitFor(() => expect(vi.mocked(sendBulkCommand)).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByTestId('confirm-bulk-command')).toBeNull());
+
+      fireEvent.click(screen.getByTestId('bulk-reboot'));
+      await screen.findByTestId('confirm-bulk-command');
+      expect(box()!.checked).toBe(false);
+      fireEvent.click(screen.getByTestId('confirm-bulk-command'));
+      await waitFor(() => expect(vi.mocked(sendBulkCommand)).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(sendBulkCommand).mock.calls[1]).toEqual([[DEV_1], 'reboot']);
+    });
+
+    it('bulk Wake has no box', async () => {
+      const { requestBulkWakeCommand } = await import('../../services/deviceActions');
+      vi.mocked(requestBulkWakeCommand).mockResolvedValue(jsonResponse({ succeeded: [], failed: [] }));
+      await renderFleet([{ ...rawDevice(DEV_1, 'host-alpha'), status: 'offline' }]);
+      fireEvent.click(screen.getByTestId('bulk-wake'));
+      await screen.findByTestId('confirm-bulk-command');
+      expect(box()).toBeNull();
+    });
+  });
+});

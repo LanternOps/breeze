@@ -43,7 +43,7 @@ import type {
   FilterConditionGroup,
   FilterFieldDefinition,
 } from '@breeze/shared';
-import { Download } from 'lucide-react';
+import { CornerDownRight, Download } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
 import { ObjectList, type ListToolbarApi } from '../../shared/list/ObjectList';
 import type { ActionTargets, ListColumn, ListSource, MatchingResolution, ObjectAction } from '../../shared/list/types';
@@ -69,6 +69,8 @@ import { useOrgStore } from '../../../stores/orgStore';
 import { useCustomFieldDefinitionsFor } from '../useListCustomFieldDefinitions';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps, type QuickFilter } from '../DeviceFilterToolbar';
 import { PageFilterFieldsContext } from '../pageFilterFields';
+import RestartBitLockerChoiceBox from '../RestartBitLockerChoiceBox';
+import { isRestartAction, restartBitLockerAnswer, restartReachesWindows } from '../restartBitLockerChoice';
 import { useDeviceAttentionCounts } from '../deviceAttentionCounts';
 import { START_CHAT_ACTION_ID, startChatDeviceFrom, useCanStartChat, useStartChat } from '../startChat/useStartChat';
 import { buildDeviceActions, devicePageActionPermission, type DeviceAction, type DeviceActionId } from './deviceActions';
@@ -79,6 +81,7 @@ import { MatchingConfirmDialog } from './MatchingConfirmDialog';
 import { adoptLegacyDeviceHash, mirrorLegacyDeviceHash } from './legacyHash';
 import { DEVICES_LIST_ID, ORG_DEVICES_LIST_ID, takeLegacyDeviceListPreferences } from './legacyStorage';
 import { useDeviceListReview, type ListGroupState, type MatchingDecision } from './useDeviceListReview';
+import { useVmHostNesting, vmGuestHostLabels } from './vmHostNesting';
 
 /** A page's handler for one action: the ticked rows it applies to. */
 export type DeviceRowsHandler = (rows: DeviceRow[]) => void | Promise<void>;
@@ -91,6 +94,11 @@ export interface ResolvedMatchingTargets {
   knownRows: DeviceRow[];
   /** Move site: each device's current site, the bulk move's expected site. */
   moveFacts?: Array<{ id: string; siteId: string }>;
+  /**
+   * Reboot and Reboot in safe mode: the confirm's "Don't suspend BitLocker
+   * this time" box was ticked (#13204). Absent when it was not, or not shown.
+   */
+  bitLockerChoice?: 'none';
 }
 
 /** A device event from the page's event stream (`device.online`, `device.updated`, …). */
@@ -440,6 +448,8 @@ export function DeviceListView(props: DeviceListViewProps) {
   });
   const reviewRef = useRef(review);
   reviewRef.current = review;
+  // Guest VMs drawn under their VM host within the page (#14460).
+  const vmNesting = useVmHostNesting({ testId, grid: gridCard !== undefined });
   const attentionShown = useRef(false);
   // The visible columns, for the CSV export.
   const visibleColumns = useRef<string[]>([]);
@@ -552,6 +562,13 @@ export function DeviceListView(props: DeviceListViewProps) {
     resolution: MatchingResolution;
     /** Set for a review decision, which this list sends itself. */
     decision: MatchingDecision | null;
+    /**
+     * #13204: a restart whose set has a device the list read as Windows, or
+     * one it never read (OS not known): the confirm shows the BitLocker box.
+     */
+    bitLockerBoxVisible: boolean;
+    /** The box, ticked. A new pending selection starts unticked. */
+    skipBitLockerSuspend: boolean;
   } | null>(null);
   const matchingSeq = useRef(0);
   // A group decision is asked about the group on screen: it goes when the list moves to another.
@@ -584,7 +601,13 @@ export function DeviceListView(props: DeviceListViewProps) {
     if (seq !== matchingSeq.current) return;
     const decision = reviewRef.current.matchingDecision(action.id, query, resolution);
     if (decision === 'outdated') return;
-    setPendingMatching({ action, resolution, decision });
+    let bitLockerBoxVisible = false;
+    if (decision === null && isRestartAction(action.id)) {
+      const osById = new Map<string, string | null>();
+      for (const row of seenRows.current.values()) if (row.class === 'agent') osById.set(row.id, row.os);
+      bitLockerBoxVisible = restartReachesWindows(resolution.eligibleIds.map((id) => osById.get(id)));
+    }
+    setPendingMatching({ action, resolution, decision, bitLockerBoxVisible, skipBitLockerSuspend: false });
   };
   const resolveMatchingRef = useRef(resolveMatching);
   resolveMatchingRef.current = resolveMatching;
@@ -609,6 +632,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       deviceIds: resolution.eligibleIds,
       knownRows,
       ...(resolution.moveFacts ? { moveFacts: resolution.moveFacts } : {}),
+      ...restartBitLockerAnswer(pending.bitLockerBoxVisible, pending.skipBitLockerSuspend),
     });
   };
 
@@ -891,6 +915,32 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   if (!ready) return null;
 
+  const renderGrid = (rows: DeviceRow[]) => {
+    if (!gridCard) return null;
+    const guestHosts = vmGuestHostLabels(rows);
+    return (
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid={`${testId}-grid`}>
+        {rows.map((row) => {
+          const host = guestHosts.get(row.id);
+          if (host === undefined) return gridCard(row);
+          // A guest follows its host, with a small mark naming it (#14460).
+          return (
+            <div key={row.rowId} className="space-y-1">
+              <p
+                className="flex items-center gap-1 text-xs text-muted-foreground"
+                data-testid={`${testId}-grid-vm-guest-${row.id}`}
+              >
+                <CornerDownRight className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('deviceListV2.vmHost.guestOf', { host })}
+              </p>
+              {gridCard(row)}
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
   return (
     <ListOptionsOrgContext.Provider value={optionsOrgId}>
     <PageFilterFieldsContext.Provider value={filterFields}>
@@ -923,15 +973,8 @@ export function DeviceListView(props: DeviceListViewProps) {
       liveRow={liveRow}
       // Enter on a row opens the device, as clicking its name does (#13863).
       openRowOnEnter
-      renderBody={
-        gridCard
-          ? (rows) => (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid={`${testId}-grid`}>
-                {rows.map((row) => gridCard(row))}
-              </div>
-            )
-          : undefined
-      }
+      arrangeRows={vmNesting.arrangeRows}
+      renderBody={gridCard ? renderGrid : undefined}
       testId={testId}
     />
     {listChanged && (
@@ -963,7 +1006,15 @@ export function DeviceListView(props: DeviceListViewProps) {
         onClose={() => setPendingMatching(null)}
         onConfirm={() => void confirmMatching()}
         testId={`${testId}-matching`}
-      />
+      >
+        {pendingMatching.bitLockerBoxVisible ? (
+          <RestartBitLockerChoiceBox
+            visible
+            checked={pendingMatching.skipBitLockerSuspend}
+            onChange={(checked) => setPendingMatching((prev) => prev && { ...prev, skipBitLockerSuspend: checked })}
+          />
+        ) : null}
+      </MatchingConfirmDialog>
     )}
     </PageFilterFieldsContext.Provider>
     </ListOptionsOrgContext.Provider>

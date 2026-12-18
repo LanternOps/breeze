@@ -5881,6 +5881,17 @@
       "handoffFailed": "Seçim Yazılım sayfasına aktarılamadı. Daha az cihaz seçin veya yeniden deneyin.",
       "selectionGone": "Cihaz seçimi artık kullanılamıyor. Cihazları Cihazlar sayfasında yeniden seçin.",
       "unavailable": "Hesabınız yazılım dağıtamaz."
+    },
+    "vmHost": {
+      "hide_one": "{{host}} konağının konuk VM'sini gizle",
+      "hide_other": "{{host}} konağının {{count}} konuk VM'sini gizle",
+      "show_one": "{{host}} konağının konuk VM'sini göster",
+      "show_other": "{{host}} konağının {{count}} konuk VM'sini göster",
+      "hostTitle_one": "VM ana bilgisayarı: bu sayfada {{count}} konuk VM",
+      "hostTitle_other": "VM ana bilgisayarı: bu sayfada {{count}} konuk VM",
+      "hidden_one": "{{count}} konuk VM gizlendi — genişletmek için tıklayın",
+      "hidden_other": "{{count}} konuk VM gizlendi — genişletmek için tıklayın",
+      "guestOf": "{{host}} konağının konuk VM'si"
     }
   },
   "admissions": {
@@ -5945,5 +5956,10 @@
       "retry": "Yeniden dene",
       "selectAllOrgs": "Bu grubun cihazlarını incelemek için tüm kuruluşları seçin."
     }
+  },
+  "restartBitLockerChoice": {
+    "label": "BitLocker'ı bu sefer askıya alma",
+    "hint": "Bu cihazın yama ilkesi yeniden başlatmalardan önce BitLocker'ı askıya alıyorsa, bu yeniden başlatma için atla. Bilgisayar bu durumda BitLocker PIN veya anahtar isteminde durabilir.",
+    "disabledReason": "İkinci faktörünüzle onaylarken kilitli; bu yeniden başlatma yaptığınız seçimi korur."
   }
 }

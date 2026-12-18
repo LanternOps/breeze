@@ -59,12 +59,16 @@ function nameLink(row: Element): HTMLAnchorElement | null {
   return row.querySelector<HTMLAnchorElement>('[data-name-cell] a[href]');
 }
 
-/** The row's name link, or its first control when it has none. */
+/**
+ * The row's name link, or its first control when it has none. A control in the
+ * name cell's lead (`[data-row-lead]`, a group toggle) is not the name.
+ */
 function nameTarget(row: Element): HTMLElement | null {
   const nameCell = row.querySelector('[data-name-cell]');
-  const inName = nameCell ? focusablesOf(nameCell)[0] : undefined;
+  const notLead = (el: HTMLElement) => !el.closest('[data-row-lead]');
+  const inName = nameCell ? focusablesOf(nameCell).find(notLead) : undefined;
   if (inName) return inName;
-  return focusablesOf(row).find((el) => !el.hasAttribute('disabled')) ?? null;
+  return focusablesOf(row).find((el) => !el.hasAttribute('disabled') && notLead(el)) ?? null;
 }
 
 /**

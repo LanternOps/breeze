@@ -542,6 +542,11 @@
       "invalid_patch_ids": "Ignoré : la liste des mises à jour sélectionnées pour cette tâche n'était pas valide ; rien n'a été installé.",
       "requested_patches_no_longer_eligible": "Annulé avant la livraison : au moins une des mises à jour sélectionnées pour cette tâche n’est plus éligible sur cet appareil. Relancez l’installation pour installer celles qui le sont encore."
     },
+    "restartHold": {
+      "bitlocker_agent_too_old": "Redémarrage retenu : l’agent est trop ancien pour suspendre BitLocker. Mettez l’agent à jour ou redémarrez l’appareil sans suspendre BitLocker.",
+      "bitlocker_suspend_failed": "Redémarrage retenu : BitLocker n’a pas pu être suspendu, l’appareil n’a donc pas été redémarré.",
+      "unknown": "Redémarrage retenu."
+    },
     "errors": {
       "load": "Échec du chargement de la tâche de correctif"
     }

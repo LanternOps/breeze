@@ -1040,3 +1040,89 @@ describe('ObjectList: a static source the page loads', () => {
     vi.mocked(console.warn).mockRestore();
   });
 });
+
+describe('ObjectList: arranged rows (#14460)', () => {
+  const drawnIds = () =>
+    Array.from(table().querySelectorAll('tbody tr[data-row-index]')).map((tr) =>
+      tr.getAttribute('data-testid')!.replace('fruit-list-table-row-', ''),
+    );
+  /** f2 drawn right after f0; `hide` left out. */
+  const nest = (hide: string[] = []) => (rows: Fruit[]) => {
+    const f2 = rows.find((r) => r.id === 'f2')!;
+    const ordered = rows.flatMap((r) => (r.id === 'f2' ? [] : r.id === 'f0' ? [r, f2] : [r]));
+    return ordered.filter((r) => !hide.includes(r.id)).map((row) => ({ row }));
+  };
+
+  it('draws the rows in the arranged order, and only those', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, arrangeRows: nest(['f1']) });
+    await settle(calls[0]!, { rows: fruits(4), total: 4 });
+    expect(drawnIds()).toEqual(['f0', 'f2', 'f3']);
+    // The pager still counts the page the server sent.
+    expect(screen.getByTestId('fruit-list-pager-range')).toHaveTextContent('1–4 of 4');
+  });
+
+  it('"select page" ticks only the drawn rows, and arrow keys skip a row left out', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest(['f1']) });
+    await settle(calls[0]!, { rows: fruits(4), total: 4 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('3 selected');
+    expect(screen.getByTestId('fruit-list-table-select-page')).toBeChecked();
+    const rowLink = (id: string) => within(screen.getByTestId(`fruit-list-table-row-${id}`)).getByRole('link');
+    act(() => rowLink('f0').focus());
+    fireEvent.keyDown(rowLink('f0'), { key: 'ArrowDown' });
+    expect(rowLink('f2')).toHaveFocus();
+    fireEvent.keyDown(rowLink('f2'), { key: 'ArrowDown' });
+    expect(rowLink('f3')).toHaveFocus();
+  });
+
+  it('a ticked row the page stops drawing is unticked; drawing it again does not tick it', async () => {
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest() });
+    await settle(calls[0]!, { rows: fruits(4), total: 4 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f1'));
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f3'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('2 selected');
+    rerender(<ObjectList {...props} arrangeRows={nest(['f1'])} />);
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('1 selected');
+    rerender(<ObjectList {...props} arrangeRows={nest()} />);
+    expect(screen.getByTestId('fruit-list-table-select-f1')).not.toBeChecked();
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('1 selected');
+  });
+
+  it('an "all matching" selection keeps the rows the page stops drawing', async () => {
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest() });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    fireEvent.click(screen.getByTestId('fruit-list-select-all-matching'));
+    rerender(<ObjectList {...props} arrangeRows={nest(['f1'])} />);
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('All 3,214 matching selected');
+  });
+
+  it('the grid body gets the arranged rows', async () => {
+    const { source, calls } = serverSource();
+    renderList({
+      source,
+      arrangeRows: nest(['f1']),
+      renderBody: (rows) => <ol data-testid="grid">{rows.map((r) => <li key={r.id}>{r.id}</li>)}</ol>,
+    });
+    await settle(calls[0]!, { rows: fruits(4), total: 4 });
+    expect(within(screen.getByTestId('grid')).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['f0', 'f2', 'f3']);
+  });
+
+  it('passes each arranged row\'s lead and line to the table', async () => {
+    const { source, calls } = serverSource();
+    renderList({
+      source,
+      arrangeRows: (rows) =>
+        rows.map((row) =>
+          row.id === 'f0' ? { row, grouped: true, lead: <span>LEAD</span>, after: <span>LINE</span> } : { row },
+        ),
+    });
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    expect(screen.getByTestId('fruit-list-table-row-f0')).toHaveTextContent('LEAD');
+    expect(screen.getByTestId('fruit-list-table-after-f0')).toHaveTextContent('LINE');
+  });
+});
