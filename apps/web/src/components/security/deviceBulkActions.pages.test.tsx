@@ -391,6 +391,19 @@ describe.each(PAGES)('$name page waits for a resolved organization scope', (page
     for (const q of server.queries) expect(q.scope).toEqual({ orgIds: [ORG_A] });
   });
 
+  it('switching organization clears the selection and lists the other organization', async () => {
+    const orgs = [{ id: ORG_A, name: 'Alpha Org' }, { id: 'org-b', name: 'Beta Org' }];
+    useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false, error: null, organizationsLoaded: true, organizations: orgs } as never);
+    const server = serve(page);
+    const { Component } = page;
+    render(<Component />);
+    fireEvent.click((await screen.findAllByTestId(`${page.list}-table-select-agent:${uuid(1)}`))[0]!);
+    await screen.findByTestId(`${page.list}-bulk`);
+    act(() => useOrgStore.setState({ currentOrgId: 'org-b' } as never));
+    await waitFor(() => expect(server.queries[server.queries.length - 1]!.scope).toEqual({ orgIds: ['org-b'] }));
+    await waitFor(() => expect(screen.queryByTestId(`${page.list}-bulk`)).toBeNull());
+  });
+
   it('shows the failure state, not every organization, when the organizations fail to load', async () => {
     useOrgStore.setState({ currentOrgId: null, allOrgs: false, error: 'boom', organizationsLoaded: true, organizations: [] } as never);
     const server = serve(page);

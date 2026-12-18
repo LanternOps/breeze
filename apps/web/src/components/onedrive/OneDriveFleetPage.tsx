@@ -4,7 +4,6 @@ import '@/lib/i18n';
 import { AlertTriangle, CheckCircle2, Cloud, ShieldCheck } from 'lucide-react';
 
 import { formatNumber } from '@/lib/utils';
-import { useOrgStore } from '../../stores/orgStore';
 import { loadDeviceListCounts, type DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import { HostedDeviceList } from '../devices/DevicesPage';
 import { DeviceListScopeGate } from '../devices/list/DeviceListScopeGate';
