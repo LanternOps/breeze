@@ -24,7 +24,7 @@ func linuxRunAsUserBroker(t *testing.T, consoleUID uint32, known bool, helpers .
 func linuxHelper(t *testing.T, id string, uid uint32, age time.Duration) *Session {
 	t.Helper()
 	s, client := newTestUserSession(t, id, id, time.Now().Add(-age))
-	t.Cleanup(func() { client.Close() })
+	t.Cleanup(func() { _ = client.Close() })
 	s.UID = uid
 	return s
 }
