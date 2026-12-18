@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { MoreHorizontal } from 'lucide-react';
+import { Check, MoreHorizontal } from 'lucide-react';
 import { useMenuKeyboard } from '../billing/shared/menuKeyboard';
 
 export interface ActionMenuItem {
@@ -20,6 +20,9 @@ export interface ActionMenuItem {
   /** Draws a divider above this item — grouping without a separate item type. */
   separatorBefore?: boolean;
   testId?: string;
+  /** An on/off option (`role="menuitemcheckbox"`, `aria-checked`, a check
+   *  mark when on); `onSelect` switches it. Leave unset for a plain action. */
+  checked?: boolean;
   /** Shown and announced (`aria-disabled`), still reachable by the arrow keys,
    *  but a click, Enter or Space does nothing — `description` can say why. */
   disabled?: boolean;
@@ -179,12 +182,22 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
           className="z-50 min-w-44 overflow-x-hidden overflow-y-auto overscroll-contain rounded-md border bg-popover py-1 shadow-md"
         >
           {items.map((item) => {
-            const body = (
+            const text = (
               <>
                 {item.label}
                 {item.description && <span className="block text-xs text-muted-foreground">{item.description}</span>}
               </>
             );
+            // An on/off option keeps its label in line with the others and draws the check mark in a gutter.
+            const body =
+              item.checked === undefined ? (
+                text
+              ) : (
+                <span className="flex items-start gap-2">
+                  <Check className={`mt-0.5 h-4 w-4 shrink-0 ${item.checked ? '' : 'invisible'}`} aria-hidden="true" />
+                  <span>{text}</span>
+                </span>
+              );
             return (
               <Fragment key={item.id}>
                 {item.separatorBefore && <div role="separator" className="my-1 border-t" />}
@@ -193,7 +206,16 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
                     {body}
                   </a>
                 ) : (
-                  <button type="button" role="menuitem" tabIndex={-1} data-testid={item.testId} aria-disabled={item.disabled ? 'true' : undefined} onClick={(e) => activate(item, e)} className={itemClass(item)}>
+                  <button
+                    type="button"
+                    role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+                    aria-checked={item.checked === undefined ? undefined : item.checked}
+                    tabIndex={-1}
+                    data-testid={item.testId}
+                    aria-disabled={item.disabled ? 'true' : undefined}
+                    onClick={(e) => activate(item, e)}
+                    className={itemClass(item)}
+                  >
                     {body}
                   </button>
                 )}

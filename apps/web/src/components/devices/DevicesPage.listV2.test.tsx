@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEVICE_STANDARD_BULK_ACTION_IDS, type DeviceSummary } from '@breeze/shared';
 
 import { navigateTo } from '@/lib/navigation';
-import DevicesPage from './DevicesPage';
+import DevicesPage, { HostedDeviceList, PinnedDeviceList } from './DevicesPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllDevices, fetchAllNetworkDevices, fetchAllManualAssets } from '../../lib/devicesFetch';
 import { useFeaturesStore } from '../../stores/featuresStore';
@@ -14,6 +14,11 @@ import type { DeviceListViewProps } from './list/DeviceListView';
 import { sendBulkCommand } from '../../services/deviceActions';
 import { showToast } from '../shared/Toast';
 import { encodeListFilter } from '../shared/list/useListHashState';
+import {
+  LINKED_PROFILE_COLLAPSE_STORAGE_KEY,
+  readLinkedProfileCollapsePreference,
+  writeLinkedProfileCollapsePreference,
+} from '../../lib/appearance';
 
 // The Devices page's two lists (#13852 W2c, W3a4): the new list is the
 // default and makes none of the old list's fleet-wide reads; `#list=classic`
@@ -701,5 +706,73 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(screen.getByTestId('device-list-v2-stub')).toBeInTheDocument();
     expect(screen.queryByTestId('device-grid-header-strip')).toBeNull();
     expect(fetchAllDevices).not.toHaveBeenCalled();
+  });
+});
+
+// Multi-boot groups fold offline boot profiles out of sight, so only the lists
+// the earlier list drew them on do it: the Devices page and an organization's
+// Devices list (#14464). The setting that governs them is in the page's menu.
+describe('DevicesPage — multi-boot groups and "Collapse linked inactive profiles" (#14464)', () => {
+  const openMore = async () => {
+    fireEvent.click(screen.getByTestId('devices-page-more'));
+    return screen.findByTestId('devices-page-collapse-linked');
+  };
+
+  it('the Devices page and an organization\'s Devices list draw multi-boot groups; a hosted list does not', async () => {
+    setPreview('off');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.multibootGroups).toBe(true);
+    cleanup();
+
+    listView.props = null;
+    render(<PinnedDeviceList orgId="org-1" orgName="Org One" list={{ testId: 'org-devices' }} />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.multibootGroups).toBe(true);
+    cleanup();
+
+    listView.props = null;
+    render(<HostedDeviceList context={{ scope: 'all' }} list={{ testId: 'security-devices' }} />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.multibootGroups).toBe(false);
+  });
+
+  it('the overflow menu shows the stored setting, and choosing it stores the other value', async () => {
+    setPreview('off');
+    writeLinkedProfileCollapsePreference('off');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+
+    const item = await openMore();
+    expect(item).toHaveAttribute('role', 'menuitemcheckbox');
+    expect(item).toHaveTextContent('Collapse linked inactive profiles');
+    expect(item).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(item);
+    expect(readLinkedProfileCollapsePreference()).toBe('on');
+    expect(window.localStorage.getItem(LINKED_PROFILE_COLLAPSE_STORAGE_KEY)).toBe('on');
+
+    expect(await openMore()).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByTestId('devices-page-collapse-linked'));
+    expect(readLinkedProfileCollapsePreference()).toBe('off');
+  });
+
+  it('follows a change made elsewhere (the classic list\'s toggle) while open', async () => {
+    setPreview('off');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(await openMore()).toHaveAttribute('aria-checked', 'true');
+    fireEvent.keyDown(screen.getByTestId('devices-page-collapse-linked'), { key: 'Escape' });
+    act(() => writeLinkedProfileCollapsePreference('off'));
+    expect(await openMore()).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('the classic list keeps its own toolbar toggle: the menu does not offer the setting there', async () => {
+    setPreview('off');
+    history.replaceState(null, '', '/devices#list=classic');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('devices-page-more'));
+    await screen.findByTestId('devices-page-use-new-list');
+    expect(screen.queryByTestId('devices-page-collapse-linked')).toBeNull();
   });
 });

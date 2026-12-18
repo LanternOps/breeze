@@ -37,7 +37,6 @@ vi.mock('../DeviceFilterToolbar', () => ({
 const fetchMock = vi.mocked(fetchWithAuth);
 const LIST = 'devices-list-v2';
 const VM = 'vm-group-1';
-const MB = 'multiboot-group-1';
 
 function renderView(overrides: Partial<DeviceListViewProps> = {}) {
   const props: DeviceListViewProps = {
@@ -108,17 +107,6 @@ describe('DeviceListView: VM host nesting (#14460)', () => {
     expect(drawn()).toEqual(['vm-2', 'pc-1', 'vm-5']);
     expect(screen.queryByTestId(`${LIST}-vm-guest-${uuid(2)}`)).toBeNull();
     expect(rowOf(2).className).not.toContain('border-l-primary/40');
-  });
-
-  it('leaves multi-boot groups as plain rows in the server order', async () => {
-    await show([
-      summary(1, { hostname: 'pc-1', linkGroupId: MB, status: 'online' }),
-      summary(4, { hostname: 'pc-4' }),
-      summary(6, { hostname: 'pc-6', linkGroupId: MB, status: 'offline' }),
-    ]);
-    expect(drawn()).toEqual(['pc-1', 'pc-4', 'pc-6']);
-    expect(table().querySelectorAll('tbody tr')).toHaveLength(3);
-    expect(rowOf(1).className).not.toContain('border-l-primary/40');
   });
 
   it('collapsing a host hides its guests behind one line, unticks them, and "select page" skips them', async () => {

@@ -43,7 +43,7 @@ import type {
   FilterConditionGroup,
   FilterFieldDefinition,
 } from '@breeze/shared';
-import { CornerDownRight, Download } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
 import { ObjectList, type ListToolbarApi } from '../../shared/list/ObjectList';
 import type { ActionTargets, ListColumn, ListSource, MatchingResolution, ObjectAction } from '../../shared/list/types';
@@ -81,7 +81,7 @@ import { MatchingConfirmDialog } from './MatchingConfirmDialog';
 import { adoptLegacyDeviceHash, mirrorLegacyDeviceHash } from './legacyHash';
 import { DEVICES_LIST_ID, ORG_DEVICES_LIST_ID, takeLegacyDeviceListPreferences } from './legacyStorage';
 import { useDeviceListReview, type ListGroupState, type MatchingDecision } from './useDeviceListReview';
-import { useVmHostNesting, vmGuestHostLabels } from './vmHostNesting';
+import { useLinkGroupLayout } from './linkGroupLayout';
 
 /** A page's handler for one action: the ticked rows it applies to. */
 export type DeviceRowsHandler = (rows: DeviceRow[]) => void | Promise<void>;
@@ -236,6 +236,15 @@ export interface DeviceListViewProps {
   liveEvents?: DeviceLiveSource;
   /** Draws each row of the page as a card instead of the table (the grid view). */
   gridCard?: (row: DeviceRow) => ReactNode;
+  /**
+   * Draws the boot profiles of a multi-boot machine together, as the
+   * "Collapse linked inactive profiles" setting says (#14464): offline
+   * profiles may be folded out of sight. Default false, so a list about
+   * particular devices (patch compliance, quarantine, findings, security
+   * pages) never hides one; only the Devices page and an organization's
+   * Devices list turn it on, as the earlier list drew groups only there.
+   */
+  multibootGroups?: boolean;
   /** Each page of rows as it arrives, so the page's handlers know the rows they act on. */
   onRowsLoaded?: (rows: DeviceRow[]) => void;
   /** Columns drawn until the account chooses its own; defaults to the Devices page set. */
@@ -361,6 +370,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     onRowsLoaded,
     onMatchingTargets,
     gridCard,
+    multibootGroups = false,
     liveEvents,
     defaultColumns = DEVICE_LIST_DEFAULT_COLUMNS,
     onAccessDenied,
@@ -448,8 +458,9 @@ export function DeviceListView(props: DeviceListViewProps) {
   });
   const reviewRef = useRef(review);
   reviewRef.current = review;
-  // Guest VMs drawn under their VM host within the page (#14460).
-  const vmNesting = useVmHostNesting({ testId, grid: gridCard !== undefined });
+  // Link groups drawn together within the page: guest VMs under their VM host
+  // (#14460), the boot profiles of a multi-boot machine (#14464).
+  const linkGroups = useLinkGroupLayout({ testId, grid: gridCard !== undefined, multiboot: multibootGroups });
   const attentionShown = useRef(false);
   // The visible columns, for the CSV export.
   const visibleColumns = useRef<string[]>([]);
@@ -917,22 +928,16 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   const renderGrid = (rows: DeviceRow[]) => {
     if (!gridCard) return null;
-    const guestHosts = vmGuestHostLabels(rows);
+    const captions = linkGroups.gridCaptions(rows);
     return (
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid={`${testId}-grid`}>
         {rows.map((row) => {
-          const host = guestHosts.get(row.id);
-          if (host === undefined) return gridCard(row);
-          // A guest follows its host, with a small mark naming it (#14460).
+          const caption = captions.get(row.id);
+          if (caption === undefined) return gridCard(row);
+          // A grouped device follows its group's lead, with a small caption naming it (#14460, #14464).
           return (
             <div key={row.rowId} className="space-y-1">
-              <p
-                className="flex items-center gap-1 text-xs text-muted-foreground"
-                data-testid={`${testId}-grid-vm-guest-${row.id}`}
-              >
-                <CornerDownRight className="h-3.5 w-3.5" aria-hidden="true" />
-                {t('deviceListV2.vmHost.guestOf', { host })}
-              </p>
+              {caption}
               {gridCard(row)}
             </div>
           );
@@ -973,7 +978,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       liveRow={liveRow}
       // Enter on a row opens the device, as clicking its name does (#13863).
       openRowOnEnter
-      arrangeRows={vmNesting.arrangeRows}
+      arrangeRows={linkGroups.arrangeRows}
       renderBody={gridCard ? renderGrid : undefined}
       testId={testId}
     />
