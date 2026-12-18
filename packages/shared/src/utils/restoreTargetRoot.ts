@@ -31,6 +31,9 @@ let meter: { units: number } | null = null;
  * Work the classifier does on `targetPath`: path segments resolved or scanned for colons, plus
  * characters scanned by the trailing dot/space trim. For tests that assert
  * linear cost without timing anything; not used by the API or web.
+ * Counts only the hand-written loops; a regex or built-in that went
+ * quadratic would not move it, so a loop must not be swapped for one.
+ * @internal
  */
 export function measureRestoreTargetWork(targetPath: string, host?: RestoreTargetHost): number {
   const previous = meter;
@@ -224,6 +227,7 @@ function darwinClass(parts: string[]): RestoreTargetClass {
   let i = 0;
   let throughMount = false;
   for (;;) {
+    if (meter) meter.units++;
     if (parts.length - i >= 3 && isDataVolumeAt(parts, i)) i += 3;
     const left = parts.length - i;
     let cls: RestoreTargetClass = 'not-root';

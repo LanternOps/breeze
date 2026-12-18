@@ -65,6 +65,9 @@ describe('isVolumeRootRestoreTarget cost (#12654)', () => {
     ['mount points within mount points', (n) => `/Volumes/x${'/Volumes/x'.repeat(n / 10)}/y`],
     ['data volume paths within mount points', (n) => `${'/Volumes/x/System/Volumes/Data'.repeat(n / 30)}/y`],
     ['colons after a drive', (n) => `C:\\${'a:'.repeat(n / 2)}x`],
+    // The trim loop scans the whole run only when the segment is not the last.
+    ['dots then a segment', (n) => `C:\\${'.'.repeat(n)}\\x`],
+    ['spaces then a segment', (n) => `C:\\${' '.repeat(n)}\\x`],
     ['whitespace around a target', (n) => `${' '.repeat(n / 2)}C:\\x${' '.repeat(n / 2)}`],
     ['a long tail under /proc', (n) => `/proc/self/root/${'a/'.repeat(n / 2)}x`],
   ];
@@ -80,6 +83,16 @@ describe('isVolumeRootRestoreTarget cost (#12654)', () => {
     expect(large, `work units: 50k=${small}, 200k=${large}`).toBeLessThanOrEqual(small * 6);
     // And bounded per character, whatever the shape.
     expect(large, `work units at 200k=${large}`).toBeLessThanOrEqual(200_000 * 4);
+  });
+
+  it.each(['.', ' '])('trim scans every character of a %j run', (ch) => {
+    const work = measureRestoreTargetWork(`C:\\${ch.repeat(50_000)}\\x`);
+    expect(work).toBeGreaterThanOrEqual(50_000);
+  });
+
+  it('pins the meter to a known count', () => {
+    // Segments '', a, b: 3 scanned for colons, 3 resolved, 2 trim steps.
+    expect(measureRestoreTargetWork('C:\\a\\b', 'windows')).toBe(8);
   });
 
   it('still classifies long runs correctly', () => {
