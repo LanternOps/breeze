@@ -842,3 +842,100 @@ func TestLockUserSessions_FailureKeepsThePerSessionLists(t *testing.T) {
 		t.Fatalf("Result = %v, want nil", r.Result)
 	}
 }
+
+// A helper-backed session and a helper-less one together: the helper session
+// is locked, and the helper-less one is judged on its own state beside it.
+func TestWindowsSessionTargets_HelperBackedBesideHelperless(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		reading      sessionbroker.SessionLockReading
+		wantDisc     []string
+		wantFailures int
+	}{
+		{"helper-less connected and unlocked", sessionbroker.SessionLockReading{LockKnown: true, ConnectKnown: true}, nil, 1},
+		{"helper-less disconnected", sessionbroker.SessionLockReading{LockKnown: true, Disconnected: true, ConnectKnown: true}, []string{"session 4 (cy)"}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stubWindowsSessions(t, []sessionbroker.DetectedSession{
+				{Session: "1", Username: "ana", State: "active", Type: "console"},
+				{Session: "4", Username: "cy", State: "disconnected", Type: "rdp"},
+			}, nil)
+			// Session 1 (the helper's) reads locked; session 4 as the case says.
+			stubSessionReadings(t, map[string]sessionbroker.SessionLockReading{
+				"1": {Locked: true, LockKnown: true, ConnectKnown: true},
+				"4": tc.reading,
+			})
+			s := &scriptedLockSender{t: t, replies: []lockReply{{exitCode: 0}}}
+			helper := &sessionbroker.Session{
+				HelperRole: ipc.HelperRoleUser, AllowedScopes: []string{"run_as_user"}, WinSessionID: "1", Username: "ana",
+			}
+			targets, err := windowsSessionTargets([]*sessionbroker.Session{helper})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Route the helper target through the scripted sender.
+			targets[0] = helperLockTarget(targets[0].label, "1", s)
+			r := lockUserSessions(context.Background(), targets)
+			if r.Status != "completed" {
+				t.Fatalf("status = %q (%s)", r.Status, r.Error)
+			}
+			data := lockResultData(t, r)
+			if got := stringList(t, data, "lockedSessions"); len(got) != 1 || got[0] != "session 1 (ana)" {
+				t.Fatalf("lockedSessions = %v", got)
+			}
+			if got := stringList(t, data, "disconnectedSessions"); strings.Join(got, "|") != strings.Join(tc.wantDisc, "|") {
+				t.Fatalf("disconnectedSessions = %v, want %v", got, tc.wantDisc)
+			}
+			failed := failedList(t, data)
+			if len(failed) != tc.wantFailures {
+				t.Fatalf("failedSessions = %v, want %d", failed, tc.wantFailures)
+			}
+			if tc.wantFailures == 1 && (failed[0]["session"] != "session 4 (cy)" || failed[0]["error"] != errNoUserHelper.Error()) {
+				t.Fatalf("failedSessions = %v", failed)
+			}
+		})
+	}
+}
+
+// An incomplete listing with no helper: a disconnected session it did read
+// still counts as secured, and "other sessions" says some were not read.
+// With nothing read at all, the command fails without claiming nobody is
+// signed in.
+func TestWindowsSessionTargets_IncompleteListingWithoutHelper(t *testing.T) {
+	incomplete := fmt.Errorf("%w (1 skipped)", sessionbroker.ErrSessionListIncomplete)
+	t.Run("a disconnected session was read", func(t *testing.T) {
+		stubWindowsSessions(t, []sessionbroker.DetectedSession{
+			{Session: "3", Username: "ana", State: "disconnected", Type: "rdp"},
+		}, incomplete)
+		stubSessionReadings(t, map[string]sessionbroker.SessionLockReading{
+			"3": {Disconnected: true, ConnectKnown: true},
+		})
+		targets, err := windowsSessionTargets(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := lockUserSessions(context.Background(), targets)
+		if r.Status != "completed" {
+			t.Fatalf("status = %q (%s)", r.Status, r.Error)
+		}
+		data := lockResultData(t, r)
+		if got := stringList(t, data, "disconnectedSessions"); len(got) != 1 || got[0] != "session 3 (ana)" {
+			t.Fatalf("disconnectedSessions = %v", got)
+		}
+		if failed := failedList(t, data); len(failed) != 1 || failed[0]["session"] != "other sessions" {
+			t.Fatalf("failedSessions = %v", failed)
+		}
+	})
+	t.Run("nothing was read", func(t *testing.T) {
+		stubWindowsSessions(t, nil, incomplete)
+		targets, err := windowsSessionTargets(nil)
+		if err != nil {
+			t.Fatalf("err = %v, want the incomplete listing reported as a target", err)
+		}
+		r := lockUserSessions(context.Background(), targets)
+		if r.Status != "failed" || strings.Contains(r.Error, "no signed-in user session") ||
+			strings.Contains(r.Error, "a user is signed in") || !strings.Contains(r.Error, "could not be read") {
+			t.Fatalf("got %q %q", r.Status, r.Error)
+		}
+	})
+}
