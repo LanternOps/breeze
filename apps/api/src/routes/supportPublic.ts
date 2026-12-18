@@ -16,7 +16,8 @@ import {
 } from '../db/schema';
 import { hashSupportCode } from '../services/quickSupportCode';
 import { hashEnrollmentKey, hashEnrollmentSecret } from '../services/enrollmentKeySecurity';
-import { getBinarySource, getGithubAgentUrl } from '../services/binarySource';
+import { getBinarySource } from '../services/binarySource';
+import { SUPPORT_CLIENT_ASSETS, type SupportClientAsset } from '../services/supportClientAsset';
 import { isWindowsAgentSigned } from '../services/windowsAgentSigning';
 import { isS3Configured, getPresignedUrl, isS3NotFound } from '../services/s3Storage';
 import { binaryS3Key } from '../services/binaryStores';
@@ -274,10 +275,12 @@ const DOWNLOAD_CACHE_HEADERS = { 'Cache-Control': 'no-store' } as const;
 /** Phase 1 ships a Windows client only; macOS is accepted-but-declined below. */
 const SUPPORT_CLIENT_PLATFORMS = new Set(['windows', 'macos']);
 
-/** The support client IS the normal agent binary — same asset, new filename. */
-const SUPPORT_AGENT_OS = 'windows';
-const SUPPORT_AGENT_ARCH = 'amd64';
-const SUPPORT_AGENT_FILENAME = `breeze-agent-${SUPPORT_AGENT_OS}-${SUPPORT_AGENT_ARCH}.exe`;
+/**
+ * The support client is the Quick Support build of the Windows agent when the
+ * pinned release carries one, else the full agent (#14466). Either way the
+ * user receives it under the code-bearing filename below. Which binaries, in
+ * what order, and when the next one may be tried: services/supportClientAsset.ts.
+ */
 
 /**
  * Host of this API as it is written into the download filename.
@@ -312,13 +315,15 @@ function supportDownloadApiHost(): string | null {
  * `breeze-agent-windows-amd64.exe` and the whole point of this route is that
  * the code rides in the filename. Streaming the body (rather than buffering)
  * keeps the ~60 MB per download off the heap; the bandwidth cost is accepted
- * for v1. Returns null when the upstream fetch fails so callers can fall back.
+ * for v1. Returns 'absent' when the upstream answers 404 (the asset is not
+ * published) and null when the fetch fails any other way, so callers can tell
+ * "try the next binary" from "this binary is unavailable".
  *
  * `source` rather than the URL is logged because the S3 caller passes a
  * presigned URL, whose query string is a live credential.
  *
- * `slot` is the download slot the caller reserved before calling; on a null
- * return the caller still holds it (to fall back, or to release).
+ * `slot` is the download slot the caller reserved before calling; on a null or
+ * 'absent' return the caller still holds it (to fall back, or to release).
  */
 async function proxyBinary(
   c: Context,
@@ -326,7 +331,7 @@ async function proxyBinary(
   filename: string,
   source: string,
   slot: PublicDownloadSlot | null,
-): Promise<Response | null> {
+): Promise<Response | 'absent' | null> {
   // Until the upstream answers, the slot is held for nothing: give up when
   // the client leaves or the deadline passes.
   const deadline = upstreamResponseDeadline(c);
@@ -338,6 +343,10 @@ async function proxyBinary(
     return null;
   } finally {
     deadline.done();
+  }
+  if (upstream.status === 404) {
+    void upstream.body?.cancel().catch(() => undefined);
+    return 'absent';
   }
   if (!upstream.ok || !upstream.body) {
     console.error(`[support-download] ${source} returned no body (status ${upstream.status})`);
@@ -458,9 +467,46 @@ async function serveSupportClient(
   slot: PublicDownloadSlot | null,
   unavailable: () => Response,
 ): Promise<Response> {
+  for (const asset of SUPPORT_CLIENT_ASSETS) {
+    const served = await serveSupportClientAsset(c, asset, filename, slot);
+    if (served === 'absent') {
+      if (asset.optional) noteOptionalSupportAssetAbsent(asset.filename);
+      continue;
+    }
+    return served ?? unavailable();
+  }
+  console.error('[support-download] no support client binary is published for the pinned release');
+  return unavailable();
+}
+
+const optionalAbsenceNoted = new Set<string>();
+
+/**
+ * Once per process: say that the Quick Support build was not found and the
+ * full agent is served instead, so an operator can tell why after a release
+ * that should carry it. Not per download: on releases from before #14466 it
+ * is the steady state.
+ */
+function noteOptionalSupportAssetAbsent(assetFilename: string): void {
+  if (optionalAbsenceNoted.has(assetFilename)) return;
+  optionalAbsenceNoted.add(assetFilename);
+  console.info(`[support-download] ${assetFilename} is not published for the pinned release; serving the next support client binary`);
+}
+
+/**
+ * Serve one candidate binary. Returns the response, 'absent' when this binary
+ * is not available (the caller tries the next one), or null when it could not
+ * be served for any other reason (the caller answers 503 and does NOT switch
+ * to a different binary). What counts as absent: services/supportClientAsset.ts.
+ */
+async function serveSupportClientAsset(
+  c: Context,
+  asset: SupportClientAsset,
+  filename: string,
+  slot: PublicDownloadSlot | null,
+): Promise<Response | 'absent' | null> {
   if (getBinarySource() === 'github') {
-    const res = await proxyBinary(c, getGithubAgentUrl(SUPPORT_AGENT_OS, SUPPORT_AGENT_ARCH), filename, 'github', slot);
-    return res ?? unavailable();
+    return proxyBinary(c, asset.githubUrl(), filename, `github ${asset.filename}`, slot);
   }
 
   // Local mode: S3 is proxied rather than redirected, for the same
@@ -470,32 +516,44 @@ async function serveSupportClient(
     try {
       let url: string;
       try {
-        url = await getPresignedUrl(binaryS3Key('agent', SUPPORT_AGENT_FILENAME), undefined, deadline.signal);
+        url = await getPresignedUrl(binaryS3Key('agent', asset.filename), undefined, deadline.signal);
       } finally {
         deadline.done();
       }
-      const res = await proxyBinary(c, url, filename, 's3', slot);
-      if (res) return res;
+      const res = await proxyBinary(c, url, filename, `s3 ${asset.filename}`, slot);
+      if (res instanceof Response) return res;
     } catch (err) {
       if (!isS3NotFound(err)) {
-        console.error(`[support-download] S3 presign failed for ${SUPPORT_AGENT_FILENAME}:`, err);
-        return unavailable();
+        console.error(`[support-download] S3 presign failed for ${asset.filename}:`, err);
+        // An optional asset goes on to disk, then to the next binary: a store
+        // whose credentials cannot list the bucket answers a missing object
+        // with 403, not 404, and that must not turn every Quick Support
+        // download into a 503 on releases that predate the asset.
+        if (!asset.optional) return null;
       }
-      console.warn(`[support-download] S3 object missing for ${SUPPORT_AGENT_FILENAME}, falling back to disk`);
+    }
+    if (!asset.optional) {
+      console.warn(`[support-download] S3 object missing or unavailable for ${asset.filename}, falling back to disk`);
     }
   }
 
   // Local mode: serve from disk (mirrors routes/agents/download.ts, but the
   // on-disk name is replaced by the code-bearing one on the way out).
   const binaryDir = resolve(process.env.AGENT_BINARY_DIR || './agent/bin');
-  const filePath = join(binaryDir, SUPPORT_AGENT_FILENAME);
+  const filePath = join(binaryDir, asset.filename);
 
   let fileStat: ReturnType<typeof statSync>;
   try {
     fileStat = statSync(filePath);
   } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+      if (!asset.optional) {
+        console.error(`[support-download] local binary unavailable at ${filePath}:`, err);
+      }
+      return 'absent';
+    }
     console.error(`[support-download] local binary unavailable at ${filePath}:`, err);
-    return unavailable();
+    return null;
   }
 
   // Back-pressured bridge, counted against the process-wide cap on public
