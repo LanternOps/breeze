@@ -71,8 +71,8 @@ export interface DeviceListPatchProjection {
 }
 
 /**
- * `projections.quarantine` of a row: when and why the device was quarantined.
- * Both are null unless the device's status is `quarantined` (approving a
+ * `projections.quarantine` of a row: when and why the device was quarantined,
+ * and its agent id. When and why are null unless the device's status is `quarantined` (approving a
  * device clears them; any other status shows none).
  */
 export interface DeviceListQuarantineProjection {
@@ -80,6 +80,8 @@ export interface DeviceListQuarantineProjection {
   at: string | null;
   /** Why, as the server recorded it (for example `mtls_cert_expired`). */
   reason: string | null;
+  /** The device's agent id, whatever its status; null on a row with no agent. */
+  agentId: string | null;
 }
 
 /**

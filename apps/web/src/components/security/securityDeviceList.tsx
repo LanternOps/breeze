@@ -159,6 +159,8 @@ export function osQuickFilters(labels: { windows: string; macos: string; linux: 
 }
 
 const BOOLEAN_OPERATORS: FilterOperator[] = ['equals', 'notEquals'];
+/** A reading a reported device can leave out: "is empty" selects those (a device with no report never matches). */
+const NULLABLE_BOOLEAN_OPERATORS: FilterOperator[] = ['equals', 'notEquals', 'isNull', 'isNotNull'];
 const ENUM_OPERATORS: FilterOperator[] = ['equals', 'notEquals', 'in', 'notIn'];
 const COUNT_OPERATORS: FilterOperator[] = [
   'greaterThan', 'greaterThanOrEquals', 'equals', 'notEquals', 'lessThan', 'lessThanOrEquals',
@@ -171,10 +173,11 @@ const COUNT_OPERATORS: FilterOperator[] = [
 export function securityFilterField(
   key: keyof DeviceListSecurityStatusProjection,
   label: string,
-  kind: 'boolean' | 'count' | { values: readonly string[]; labels: Record<string, string> },
+  kind: 'boolean' | 'nullableBoolean' | 'count' | { values: readonly string[]; labels: Record<string, string> },
 ): FilterFieldDefinition {
   const base = { key: `securityStatus.${key}`, label, category: 'computed' as const };
   if (kind === 'boolean') return { ...base, type: 'boolean', operators: BOOLEAN_OPERATORS };
+  if (kind === 'nullableBoolean') return { ...base, type: 'boolean', operators: NULLABLE_BOOLEAN_OPERATORS };
   if (kind === 'count') return { ...base, type: 'number', operators: COUNT_OPERATORS };
   return { ...base, type: 'enum', operators: ENUM_OPERATORS, enumValues: [...kind.values], enumLabels: kind.labels };
 }

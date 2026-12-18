@@ -327,8 +327,11 @@ export default function DeploymentWizard({
     }),
   );
   const [advancedTargetsReady, setAdvancedTargetsReady] = useState(false);
+  // The picker lists devices that can receive the deployment: a quarantined
+  // device's agent is refused until it is approved (#14388).
   const deviceOptions = useDeviceOptions({
     search: deviceSearch,
+    excludeStatus: "quarantined",
     orgId: orgScope.scope === "org" ? orgScope.orgId : undefined,
     includeIds: Array.from(selectedDevices),
   });

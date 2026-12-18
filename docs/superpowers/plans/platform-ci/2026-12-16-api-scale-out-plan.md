@@ -181,7 +181,9 @@ Branches: one per wave, `feature/13656-api-scale-out/wave-<sub-issue#>` once reg
    audit-policy follow-up dispatches inside a system context and the filesystem continuation asks for
    immediate delivery during result processing (`routes/agents/commands.ts:838-853`,
    `routes/agents/helpers.ts:2009-2017`, reported by review); with a second process the relay refuses
-   both. No hosted or self-hosted environment runs a second API process before L2 passes (spec §9
+   both. **As built (#14401, W2e):** every follow-up the result paths send (those two, and the
+   restart a patch install owes) is queued with `deferDelivery` and delivered after the commit;
+   `services/commandResultDispatch.contract.test.ts` lists each dispatch those paths can reach. No hosted or self-hosted environment runs a second API process before L2 passes (spec §9
    item 2, tightened: W2d, W3b, W4b–W4f and PR-E are added to the spec's W2a–c, W3a, W4-contract list
    because each is a correctness hole that L2 would otherwise hit). L2 records the rolling replacement
    without drain; the 2× accept-rate criterion belongs to L2d, after W5c.

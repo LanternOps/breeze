@@ -426,6 +426,20 @@ export function DeviceFilterToolbar({
     presetActive(chip.condition) && (chip.requires ?? []).every(presetActive);
   const toggleChip = (chip: { condition: FilterCondition; requires?: readonly FilterCondition[] }) => {
     if (!chip.requires?.length) {
+      // Chips on one field are one choice: turning one on clears the others,
+      // whatever their operator (Firewall's Enabled, Disabled and Unknown would
+      // otherwise AND to no device, #14388). Same-field `equals` chips already
+      // replace each other through the field's values.
+      if (!chipActive(chip)) {
+        const rivals = quickChips.filter((other) =>
+          other !== chip && !other.requires?.length && other.condition.field === chip.condition.field
+          && other.condition.operator !== chip.condition.operator && chipActive(other));
+        if (rivals.length > 0) {
+          const cleared = rivals.reduce((group, other) => withPreset(group, other.condition, false), value);
+          onChange(withPreset(cleared, chip.condition, true));
+          return;
+        }
+      }
       togglePreset(chip.condition);
       return;
     }
