@@ -217,7 +217,7 @@ Open the policy and pick the feature you want to configure in the feature list o
 
 There is no auto-approve setting on this tab. Patch approval — automatic approval, severities, deferral days and per-application rules — is configured only on the [update ring](/features/update-rings/) the policy links to.
 
-From v0.133.0 the patch settings can also suspend BitLocker on Windows devices before each restart Breeze sends (`rebootSuspendBitLocker`, off by default). It has no control on this tab yet and is set through the API. Assigning or activating a policy that has it on, or basing a new policy on one, needs `devices:execute` and MFA. See [Suspending BitLocker before a restart](/features/patch-management/#suspending-bitlocker-before-a-restart).
+From v0.133.0 the patch settings can also suspend BitLocker on Windows devices before each restart Breeze sends (`rebootSuspendBitLocker`, off by default). It is the **Suspend BitLocker before restart** switch in the restart section of this tab. Turning it on, and assigning or activating a policy that has it on, or basing a new policy on one, needs `devices:execute` and MFA. See [Suspending BitLocker before a restart](/features/patch-management/#suspending-bitlocker-before-a-restart).
 
 Patch Management is available on partner-wide (all organizations) policies — an [update ring](/features/update-rings/) can be linked directly, and the policy patches devices across every organization you manage. Behind the scenes, deployments are still tracked per organization: creating a deployment job from a partner-wide policy produces one job per organization with matching devices, so each customer's patch history and compliance reporting stay separate even though the schedule and approval rules are defined once.
 
