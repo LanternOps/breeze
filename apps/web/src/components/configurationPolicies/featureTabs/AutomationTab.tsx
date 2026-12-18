@@ -177,11 +177,11 @@ function isActionIncomplete(action: Action): boolean {
   );
 }
 const KNOWN_LEGACY_TYPES: readonly string[] = ["schedule", "event", "manual"];
-// An item with no `triggers` list whose stored `triggerType` is none of the
-// types this tab knows (and not blank).
+// An item with no triggers (the API sends an empty list beside the legacy
+// fields) whose stored `triggerType` is none of the types this tab knows.
 function hasUnknownLegacyType(stored: StoredAutomationItem): boolean {
   return (
-    !Array.isArray(stored.triggers) &&
+    (!Array.isArray(stored.triggers) || stored.triggers.length === 0) &&
     typeof stored.triggerType === "string" &&
     stored.triggerType !== "" &&
     !KNOWN_LEGACY_TYPES.includes(stored.triggerType)

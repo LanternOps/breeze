@@ -770,6 +770,39 @@ describe('AutomationTab — run history labels and unknown legacy trigger type (
     expect(item.triggers).toEqual([]);
   });
 
+  it('flags an unknown legacy type when the API also sends an empty triggers list, and keeps it on save', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: CATALOG }));
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={link({ triggerType: 'alert_rule', cronExpression: '', timezone: 'UTC', eventType: '', triggers: [], quietPeriodMinutes: 60 })}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { expanded: false })[0]);
+    expect(screen.getByTestId('automation-0-unknown-trigger')).toHaveTextContent('alert_rule');
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    const [item] = saveMock.mock.calls[0][1].inlineSettings.items;
+    expect(item.triggerType).toBe('alert_rule');
+    expect(item.triggers).toEqual([]);
+  });
+
+  it('does not flag an item that has triggers as unknown', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: CATALOG }));
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={link({ triggerType: 'alert_rule', triggers: [{ id: TRIGGER_ID, kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }], quietPeriodMinutes: 60 })}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { expanded: false })[0]);
+    expect(screen.queryByTestId('automation-0-unknown-trigger')).not.toBeInTheDocument();
+  });
+
   it('does not flag a known legacy type as unknown', async () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ data: CATALOG }));
     render(
