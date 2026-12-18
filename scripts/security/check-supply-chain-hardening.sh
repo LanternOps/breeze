@@ -28,11 +28,11 @@ reject_grep() {
 }
 
 # Credential-boundary executor images normally prohibit build-time package
-# resolution. The sole exception is the owner-approved repair for
-# CVE-2026-14456: upgrade exactly the two already-installed OpenSSL packages,
+# resolution. The sole exception is the repair for CVE-2026-14456 and
+# CVE-2026-124747: upgrade exactly the already-installed OpenSSL and busybox packages,
 # with no apk add, general upgrade, extra package, alternate flags, or
 # continuation-line bypass.
-AUDITED_APK_UPGRADE='^RUN[[:space:]]+apk[[:space:]]+upgrade[[:space:]]+--no-cache[[:space:]]+libcrypto3[[:space:]]+libssl3([[:space:]]*&&[[:space:]]*\\)?[[:space:]]*$'
+AUDITED_APK_UPGRADE='^RUN[[:space:]]+apk[[:space:]]+upgrade[[:space:]]+--no-cache[[:space:]]+libcrypto3[[:space:]]+libssl3[[:space:]]+busybox[[:space:]]+busybox-binsh[[:space:]]+ssl_client([[:space:]]*&&[[:space:]]*\\)?[[:space:]]*$'
 ANY_APK_INVOCATION='(^|[^[:alnum:]_-])apk([^[:alnum:]_-]|$)'
 
 reject_unaudited_apk() {
@@ -67,7 +67,7 @@ require_audited_openssl_upgrade() {
 
   reject_unaudited_apk "$dockerfile"
   require_grep "$AUDITED_APK_UPGRADE" "$dockerfile" \
-    "$dockerfile must contain exactly: apk upgrade --no-cache libcrypto3 libssl3"
+    "$dockerfile must contain exactly: apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client"
 }
 
 if [[ "${1:-}" == "--check-apk" ]]; then
