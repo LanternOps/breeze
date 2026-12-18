@@ -208,6 +208,13 @@ type NavItem = {
   ticketType?: TicketType;
   // Stable e2e/test hook for entries that share a pathname.
   testId?: string;
+  /**
+   * A catch-all entry: every page under its path that has no entry of its own
+   * is reached through it, so it stays lit there (More settings, #6220). Any
+   * other entry that is the parent of entries in its section is that section's
+   * overview, lit on its own path only (#14388).
+   */
+  hub?: true;
   // Hidden unless the current user is a platform admin. Keeps cross-tenant
   // platform-operator nav (and its badge fetch) out of ordinary users' UI.
   platformAdminOnly?: boolean;
@@ -521,7 +528,7 @@ export const navSections: NavSection[] = [
       // A `sidebarOnly` entry is a group hub (Settings → AI, #10135); it carries
       // its group so visibility can require a card in that group.
       ...sidebarSettingsEntries().map((entry) => (entry.sidebarOnly ? { ...entry, hubGroup: entry.group } : entry)),
-      { name: 'More settings', labelKey: 'nav.moreSettings', href: '/settings', icon: Settings },
+      { name: 'More settings', labelKey: 'nav.moreSettings', href: '/settings', icon: Settings, hub: true },
     ],
   },
   {
@@ -660,6 +667,39 @@ function groupByHeading(items: NavItem[]): Array<{ heading?: NavHeadingId; items
 }
 
 // Determine which section a given href belongs to (for auto-expand)
+/**
+ * Each section's overview entry, by its path: an entry, not a `hub`, whose path
+ * is the parent of another entry's path in the same section (Security →
+ * Overview at `/security`, beside `/security/scans`). It is lit on its own path
+ * only, so a page under it with no entry of its own (`/security/encryption`)
+ * lights no entry; `sectionForPath` still opens its section (#14388). Any other
+ * entry keeps matching its child paths (a device record lights Devices).
+ */
+const hrefPath = (href: string): string => href.split('#')[0]!;
+export const sectionOverviewPaths: ReadonlyMap<string, string> = new Map(
+  navSections.flatMap((section) => {
+    const paths = section.items.map((item) => hrefPath(item.href));
+    return section.items
+      .filter((item) => !item.hub)
+      .map((item) => hrefPath(item.href))
+      .filter((path) => path !== '/' && paths.some((other) => other.startsWith(`${path}/`)))
+      .map((path) => [path, section.id] as const);
+  }),
+);
+
+/** The section whose overview entry is the nearest parent of `path`, when no entry matches it. */
+function sectionForPath(path: string): string | null {
+  let best: string | null = null;
+  let bestLen = -1;
+  for (const [overview, sectionId] of sectionOverviewPaths) {
+    if (path.startsWith(`${overview}/`) && overview.length > bestLen) {
+      best = sectionId;
+      bestLen = overview.length;
+    }
+  }
+  return best;
+}
+
 function sectionForHref(href: string): string | null {
   for (const section of navSections) {
     for (const item of section.items) {
@@ -1055,22 +1095,23 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     const hashType = ticketTypeFromHash(currentHash);
     const candidates = extensionsSection ? [...allNavItems, ...extensionsSection.items] : allNavItems;
     for (const item of candidates) {
-      const hrefPath = item.href.split('#')[0];
+      const itemPath = hrefPath(item.href);
       let matches: boolean;
       if (item.activePaths) {
         matches = item.activePaths.some((p) => resolvedPath === p || resolvedPath.startsWith(p + '/'));
       } else if (item.ticketType) {
-        matches = resolvedPath === hrefPath && hashType === item.ticketType;
-      } else if (hrefPath === TICKETS_PATH) {
+        matches = resolvedPath === itemPath && hashType === item.ticketType;
+      } else if (itemPath === TICKETS_PATH) {
         matches = resolvedPath === TICKETS_PATH ? hashType === null : resolvedPath.startsWith(TICKETS_PATH + '/');
-      } else if (hrefPath === '/') {
-        matches = resolvedPath === '/';
+      } else if (itemPath === '/' || sectionOverviewPaths.has(itemPath)) {
+        // The home page, and a section's overview entry, are lit on their own path only.
+        matches = resolvedPath === itemPath;
       } else {
-        matches = resolvedPath === hrefPath || resolvedPath.startsWith(hrefPath + '/');
+        matches = resolvedPath === itemPath || resolvedPath.startsWith(itemPath + '/');
       }
       const matchLen = item.activePaths
         ? Math.max(...item.activePaths.map((p) => p.length))
-        : hrefPath.length;
+        : itemPath.length;
       if (matches && matchLen > bestLen) {
         best = item.href;
         bestLen = matchLen;
@@ -1081,13 +1122,14 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
 
   // Auto-expand: the section containing the active page should be expanded.
   // Falls back to the extensions section (not covered by the static
-  // `sectionForHref`) when the active href belongs to it.
+  // `sectionForHref`) when the active href belongs to it. A page with no entry
+  // under a section's overview opens that section (#14388).
   const activeSectionId = activeHref
     ? (sectionForHref(activeHref)
         ?? (extensionsSection && extensionsSection.items.some((item) => item.href === activeHref)
           ? extensionsSection.id
           : null))
-    : null;
+    : sectionForPath(resolvedPath);
 
   // --- Expanded sections state (with auto-expand for active page) ----------
   // Start empty to match server render; hydrate from localStorage in effect

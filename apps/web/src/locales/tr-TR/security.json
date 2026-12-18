@@ -373,6 +373,7 @@
   "securityFirewallPage": {
     "coverage": "Kapsam",
     "disabled": "Devre Dışı",
+    "unknown": "Bilinmiyor",
     "enabled": "Etkin",
     "firewall": "Güvenlik Duvarı",
     "firewallStatus": "Güvenlik Duvarı Durumu",

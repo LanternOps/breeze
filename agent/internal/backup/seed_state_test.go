@@ -9,7 +9,17 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
+
+// Older fixtures deliberately co-locate the journal and state for restart,
+// swap and expiry tests. Production managers have no such setting.
+func seedFixtureManager(p providers.BackupProvider, src, dir, job string) *BackupManager {
+	m := brokeredManager(p, src, dir, job)
+	m.seedJournalForTest = dir
+	return m
+}
 
 type swappingProbe struct {
 	*digestIssuer
@@ -26,7 +36,7 @@ func seedStateManager(t *testing.T, stage string, swap func()) *BackupManager {
 	src := t.TempDir()
 	createTempFile(t, src, "file", "content")
 	p := &digestIssuer{fakeIssuer: newFakeIssuer(brokeredIssuedID), t: t, identity: "dest", single: "B"}
-	m := brokeredManager(swappingProbe{p, swap}, src, stage, "job")
+	m := seedFixtureManager(swappingProbe{p, swap}, src, stage, "job")
 	m.config.Seed = &SeedConfig{ConfigID: "cfg", Block: &SeedBlock{LayoutFingerprint: "new", FilterFingerprint: "filter"}}
 	return m
 }

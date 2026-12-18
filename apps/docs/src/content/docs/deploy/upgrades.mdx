@@ -105,10 +105,24 @@ The reference configuration and CI now use Redis 8.x (`redis:8-alpine`) instead 
 
 1. Back up the Redis volume. This is your rollback path.
 2. Let the job queues drain. Queue state lives in Redis and persists across the restart, but draining avoids interrupting in-flight jobs.
-3. Set `REDIS_IMAGE_REF` in `.env` to a reviewed digest of a Redis 8.x image.
+3. Set `REDIS_IMAGE_REF` in `.env` to a reviewed digest of Redis 8.12.2 or a later 8.x image.
 4. Run `docker compose up -d redis`. The API reconnects on its own; restart it if it does not.
 
 Redis 7 may not be able to read data files written by Redis 8, so restore the backup if you need to roll back. See [Production Deployment](/deploy/production/) for the supported versions.
+
+## Redis 8.12.2 security release
+
+[Redis 8.12.2](https://github.com/redis/redis/releases/tag/8.12.2) (December 8, 2026) fixes security issues in the Lua debugger, access control lists, Sentinel and Vector Sets. The bundled Redis requires a password and publishes no host port, which limits who can reach it, but update it anyway. A Breeze upgrade does not change your Redis image.
+
+1. Check the running version: `docker compose exec redis redis-server --version`. If it is 8.12.2 or later, stop here. If it is 7.x, follow [Redis 7 to 8](#redis-7-to-8) instead.
+2. Back up the Redis volume.
+3. Set the image in `.env`:
+
+   ```bash
+   REDIS_IMAGE_REF=redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+   ```
+
+4. Run `docker compose up -d redis`, then check the version again. The API reconnects on its own; restart it if it does not.
 
 ## PostgreSQL 16 to 18
 

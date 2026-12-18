@@ -373,6 +373,7 @@
   "securityFirewallPage": {
     "coverage": "Abdeckung",
     "disabled": "Deaktiviert",
+    "unknown": "Unbekannt",
     "enabled": "Aktiviert",
     "firewall": "Firewall",
     "firewallStatus": "Firewall-Status",

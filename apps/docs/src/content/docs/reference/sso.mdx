@@ -182,6 +182,74 @@ If discovery fails (for example, if the IdP does not support well-known configur
 
 ---
 
+## Fresh IdP MFA for device moves
+
+Partner technicians can verify a move between organizations with their linked
+OIDC provider instead of entering a separate Breeze authenticator code.
+This is opt-in per **partner-owned** provider; it does not change MFA enrollment
+policy, account-factor management, or other sensitive actions. System-scoped
+sessions continue to use Breeze factors. In **Partner Settings → Security**,
+enable **Allow identity-provider MFA for device moves**. This partner-only policy
+is disabled by default; disabling it also invalidates pending verifications.
+
+In **Settings → Single Sign-On**, edit the active partner provider, enable
+**Trust this provider's MFA**, and set **Fresh MFA context for device moves
+(ACR)** (`stepUpAcr` in the API) to an authentication context configured at the
+IdP to require MFA for every request. Leave the field blank to disable this
+option. The user must have exactly one identity linked to that provider;
+ambiguous links are refused rather than choosing an arbitrary subject.
+
+For Keycloak:
+
+1. Configure a step-up authentication flow with a dedicated ACR mapped to an
+   MFA level. Make the second factor mandatory at that level, including for
+   users who have already signed in.
+2. Set that level's **LoA Max Age to 0**, so an earlier MFA ceremony cannot
+   satisfy a new device move. Do not rely on a remembered browser, a cookie,
+   or an optional/conditional OTP execution that can skip the second factor.
+3. Configure the client to include `acr`, `auth_time`, and `amr` in the **signed ID token**.
+   The Authentication Method Reference mapper must add `amr` to the ID token,
+   with the required second-factor execution's authenticator reference set to
+   `mfa` (or an appropriate `phr` assertion). The reference must attest the
+   authentication actually completed; do not add an unconditional hardcoded
+   MFA claim. A mapper alone does not populate execution references.
+4. To require OTP for ordinary Breeze logins without prompting twice, use
+   LoA 1 for the username/password form and LoA 2 for the required OTP form.
+   Set the Breeze client's **Default ACR Values** and **Minimum ACR Value**
+   to your mapped MFA ACR (for example `fresh-mfa` mapped to `2`).
+   Set the client's Browser Flow override to this flow. The minimum, not just
+   the default, prevents a browser request from downgrading an ordinary login
+   to password-only. Do not remove ordinary-login OTP until this minimum is
+   saved. Keep these changes scoped to the Breeze client.
+5. Enter the exact ACR in Breeze. Breeze requests that essential assurance
+   context with `max_age=0`, requiring fresh authentication even when the IdP
+   session is already warm. The callback requires a fresh signed `auth_time`,
+   the matching signed ACR, and an accepted MFA assertion in the nonce-bound
+   ID token. Depending on the IdP, this can require username and password again.
+   Password-free second-factor-only verification is not supported by this
+   generic OIDC flow.
+6. Test two successive moves while the Keycloak session is already warm.
+   Both must require a new factor ceremony. If either skips MFA, leave
+   `stepUpAcr` blank until the Keycloak flow is corrected.
+
+When the move asks for verification, choose the provider and allow the
+verification pop-up. The move dialog keeps the selected organization, site,
+and any currency acknowledgement. Successful verification authorizes only that
+exact move, once, in the initiating Breeze session. Cancellation, expiry,
+logout, provider changes, and factor resets require a new verification.
+Breeze authenticator/passkey verification remains available when enrolled.
+
+<Aside type="caution">
+  Fresh token issuance (`iat`) is not authentication freshness. Breeze requires
+  `max_age=0`, fresh signed `auth_time`, and the configured signed ACR plus MFA
+  method together. The IdP must enforce the dedicated, non-reusable MFA policy;
+  Breeze cannot inspect its flow or detect a falsely asserted ACR.
+  Leave the feature disabled for providers that cannot guarantee this behavior.
+  Grants and failed verification attempts use the existing MFA step-up audit
+  events, including the provider and method. This feature does not remove existing
+  Breeze factors or waive a tenant's Breeze enrollment requirement.
+</Aside>
+
 ## SSO Login Flow
 
 The OIDC login flow follows the Authorization Code + PKCE pattern:

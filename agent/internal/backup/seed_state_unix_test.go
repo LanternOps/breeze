@@ -23,3 +23,14 @@ func TestSeedStateSharedStaging(t *testing.T) {
 		t.Fatal(job, err)
 	}
 }
+
+func shareSeedParent(t *testing.T, path string) func() {
+	if err := os.Chmod(path, 0755); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0755 {
+			t.Fatal(info, err)
+		}
+	}
+}

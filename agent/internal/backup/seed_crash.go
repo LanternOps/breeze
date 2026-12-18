@@ -48,10 +48,13 @@ func openSeedCrashesWithReplay(dir *os.Root, replay *journalSpool) (*seedCrashes
 	if exists {
 		c.log, err = securefs.OpenRegularInRoot(dir, "outstanding", true)
 	} else {
+		if err := checkSeedSpace(dir, 0); err != nil {
+			return nil, err
+		}
 		c.log, err = dir.OpenFile("outstanding", os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 	}
 	if err != nil {
-		return nil, err
+		return nil, localWriteError(err)
 	}
 	if err := c.restore(replay); err != nil {
 		return nil, errors.Join(err, c.close())
@@ -238,14 +241,7 @@ func (c *seedCrashes) replace(name string, value any) error {
 			return err
 		}
 	}
-	f, err := c.dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return err
-	}
-	if err := errors.Join(json.NewEncoder(f).Encode(value), f.Sync(), f.Close()); err != nil {
-		return err
-	}
-	return c.dir.Rename(tmp, name)
+	return writeSeedRecord(c.dir, tmp, name, value, true)
 }
 
 // Outstanding entries can outnumber the manifest sample. Index their
@@ -338,9 +334,12 @@ func (c *seedCrashes) appendRecord(item outstandingRecord) error {
 		return err
 	}
 	buf := binary.BigEndian.AppendUint32(nil, uint32(len(data)))
+	if err := checkSeedSpace(c.dir, uint64(len(data)+len(buf))); err != nil {
+		return err
+	}
 	n, err := c.log.WriteAt(append(buf, data...), c.size)
 	if err != nil {
-		return err
+		return localWriteError(err)
 	}
 	c.heads[bucket] = c.size + 1
 	c.size += int64(n)

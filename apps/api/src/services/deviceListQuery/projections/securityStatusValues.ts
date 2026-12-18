@@ -148,6 +148,8 @@ const REPORT_COLUMNS = {
   listedAccounts: ['json_listed_accounts', () => sql`(SELECT count(*)::float8
       FROM jsonb_array_elements(${firstEntries(sql`coalesce(${sql.join(ACCOUNT_LISTS.map((key) => listAt(accounts, key)), sql`, `)})`, ACCOUNTS_READ)}) a(account)
      WHERE jsonb_typeof(a.account) = 'object')`],
+  /** Whether the report carries a local-administrator summary: a JSON object, as `toObject` reads it. */
+  accountSummary: ['json_account_summary', () => sql`(jsonb_typeof(${accounts}) = 'object')`],
   adminCount: ['json_admin_count', () => accountNumber('adminCount', 'totalAdmins', 'count')],
   localAccountCount: ['json_local_account_count', () => accountNumber('localAccountCount', 'localAccounts', 'accountCount')],
 } as const satisfies Record<string, readonly [string, () => SQL]>;
@@ -328,11 +330,19 @@ export const passwordChecks = (report: SecurityReport): SQL => {
 // Accounts
 // ---------------------------------------------------------------------------
 
+/**
+ * A count made from the local-administrator summary, or NULL when the report
+ * carries none (#14388). `parseLocalAdminSummary` reads a missing summary as 0
+ * accounts; the list shows no count instead, so 0 means the device said 0.
+ */
+const ifAccountSummary = (report: SecurityReport, count: SQL): SQL => sql`(CASE WHEN ${report.accountSummary} THEN ${count} END)`;
+
 /** `parseLocalAdminSummary(...).totalAdmins`: the larger of the accounts listed and the count reported (`greatest` skips an unreadable one). */
-export const adminAccounts = (report: SecurityReport): SQL => sql`greatest(${report.listedAccounts}, ${report.adminCount})`;
+export const adminAccounts = (report: SecurityReport): SQL => ifAccountSummary(report, sql`greatest(${report.listedAccounts}, ${report.adminCount})`);
 
 /** `parseLocalAdminSummary(...).localAccounts`, never below the administrators. */
-export const localAccounts = (report: SecurityReport): SQL => sql`greatest(${report.listedAccounts}, ${report.adminCount}, ${report.localAccountCount})`;
+export const localAccounts = (report: SecurityReport): SQL =>
+  ifAccountSummary(report, sql`greatest(${report.listedAccounts}, ${report.adminCount}, ${report.localAccountCount})`);
 
 // ---------------------------------------------------------------------------
 // Antivirus posture

@@ -9,7 +9,8 @@ vi.mock('../db', () => {
   // The finalizer wraps its own writes in a transaction when the caller did not
   // supply one; run the callback against the same doubles.
   db.transaction = vi.fn((fn: (tx: unknown) => unknown) => fn(db));
-  return { db };
+  // Reached only by a delivery the transport has started after its commit.
+  return { db, runAfterDbContextCommit: (_label: string, work: () => unknown) => { void work(); } };
 });
 
 vi.mock('../db/schema', () => ({
@@ -717,6 +718,13 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
       }));
     });
 
+    // #14401: the worker keeps the immediate push.
+    it('does not ask for a deferred push for the callers outside a result', async () => {
+      rebootNeeded();
+      expect(await finalize()).toEqual({ applied: true });
+      expect(vi.mocked(executeReboot).mock.calls[0]![2]).not.toHaveProperty('deferDelivery');
+    });
+
     // Task 3b.5: the job records why its restart was not sent.
     it('bitlocker_agent_too_old: records the hold on the job with the versions', async () => {
       rebootNeeded();
@@ -1051,6 +1059,53 @@ describe('deferred entry points', () => {
 
     expect(updates).toHaveLength(0);
     expect(inserts).toHaveLength(0);
+  });
+
+  describe('the restart a command result queues (#14401)', () => {
+    const resultThatOwesARestart = () => {
+      vi.mocked(db.select)
+        .mockImplementationOnce(() => whereChain(queuedRows()) as any)
+        .mockImplementationOnce(() => limitChain([{ orgId: 'org-1', targets: {} }]) as any)
+        .mockImplementationOnce(() => whereChain([]) as any)
+        .mockImplementationOnce(() => limitChain([]) as any);
+      vi.mocked(evaluateRebootPolicy).mockResolvedValue({
+        shouldReboot: true, reason: 'policy always', deferred: false, windowEndsAt: null,
+      } as any);
+      return handleInstallPatchesResult({
+        agentId: 'agent-1',
+        command: { id: COMMAND, payload: { patchJobId: JOB } } as any,
+        commandId: COMMAND,
+        result: { status: 'completed', exitCode: 0 } as any,
+        resolvedDeviceId: DEVICE,
+        stdout: JSON.stringify({ success: true, installedCount: 1, failedCount: 0, rebootRequired: true, results: [] }),
+      });
+    };
+    const rebootDelivers = (pushed: unknown) => {
+      const deliver = vi.fn(async () => pushed);
+      vi.mocked(executeReboot).mockResolvedValue({ success: true, delayMinutes: 15, deliver } as any);
+      return deliver;
+    };
+
+    it('is handed to the transport to push, not pushed here', async () => {
+      const deliver = rebootDelivers({ ok: true, delivery: 'delivered' });
+      const outcome = await resultThatOwesARestart();
+      expect(executeReboot).toHaveBeenCalledWith(DEVICE, 'policy always', expect.objectContaining({ deferDelivery: true }));
+      expect(deliver).not.toHaveBeenCalled();
+      if (outcome?.kind !== 'afterCommit') throw new Error('no delivery was returned');
+      await outcome.run();
+      expect(deliver).toHaveBeenCalledTimes(1);
+      expect(captureException).not.toHaveBeenCalled();
+    });
+
+    it('is reported when the claim refuses it at the push, as when it was pushed here', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      rebootDelivers({ ok: true, delivery: 'cancelled', cancelReason: 'requester_inactive' });
+      const outcome = await resultThatOwesARestart();
+      if (outcome?.kind !== 'afterCommit') throw new Error('no delivery was returned');
+      await outcome.run();
+      await vi.waitFor(() => expect(captureException).toHaveBeenCalledTimes(1));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`reboot dispatch failed for device ${DEVICE}`));
+    });
   });
 
   it('handleInstallPatchesResult finalises the device the transport resolved', async () => {

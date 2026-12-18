@@ -12,7 +12,7 @@ func TestSeedCoverageRunWithPass(t *testing.T) {
 	covered := createTempFile(t, root, "covered", "abc")
 	createTempFile(t, root, "uncovered", "abc")
 	p := &digestIssuer{fakeIssuer: newFakeIssuer(brokeredIssuedID), t: t, single: "B"}
-	m := brokeredManager(p, root, privateStreamStage(t, t.TempDir()), "job")
+	m := seedFixtureManager(p, root, privateStreamStage(t, t.TempDir()), "job")
 	base, series := brokeredJournalID, "series"
 	m.config.BaseSnapshotID = &base
 	att := seedAttestedBase(t, p.backing, m, base, covered)

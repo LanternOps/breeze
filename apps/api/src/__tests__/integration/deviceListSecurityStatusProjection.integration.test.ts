@@ -287,6 +287,11 @@ async function seed(): Promise<Seeded> {
   const [otherPartner] = await insertDevices([{ orgId: f.p2.orgC, siteId: f.p2.siteC1, hostname: 'sec-other-partner', osType: 'windows' }]);
   await report(otherPartner!, f.p2.orgC, healthy.report, ['active']);
   unreportedIds = new Set(REPORTS.filter((r) => !r.report).map((r) => corpus[r.name]!));
+  noAccountSummaryIds = new Set([
+    ...REPORTS.filter((r) => r.report && !hasAccountSummary(r.report)).map((r) => corpus[r.name]!),
+    ...(hasAccountSummary(healthy.report) ? [] : [siteA2!]),
+    ...(hasAccountSummary(REPORTS.find((r) => r.name === 'partial-linux')!.report) ? [] : [orgB!]),
+  ]);
   return { f, corpus, siteA2: siteA2!, orgB: orgB!, parked, quickSupport: quickSupport!, otherPartner: otherPartner! };
 }
 
@@ -357,6 +362,13 @@ const notReported = (recoveryKeyEscrowed: boolean): Value => ({
 
 /** Ids of the devices that never sent a report. */
 let unreportedIds = new Set<string>();
+/**
+ * Ids of the devices whose report carries no local-administrator summary (not
+ * a JSON object): the endpoint reads 0 accounts, the list no count (#14388).
+ */
+let noAccountSummaryIds = new Set<string>();
+const hasAccountSummary = (r: Report | undefined) =>
+  !!r && !!r.localAdminSummary && typeof r.localAdminSummary === 'object' && !Array.isArray(r.localAdminSummary);
 
 /**
  * The list's rows equal the endpoints' rows for the same devices that have a
@@ -369,7 +381,7 @@ async function expectParity(c: Client): Promise<{ list: string[]; endpoints: str
     const endpointValue = expected.get(row.id);
     const want = unreportedIds.has(row.id)
       ? notReported(endpointValue?.recoveryKeyEscrowed as boolean)
-      : { reported: true, ...endpointValue };
+      : { reported: true, ...endpointValue, ...(noAccountSummaryIds.has(row.id) ? { localAccounts: null, adminAccounts: null } : {}) };
     expect({ id: row.id, value: row.projections.securityStatus }).toStrictEqual({ id: row.id, value: want });
   }
   return { list: rows.map((r) => r.id).sort(), endpoints: [...expected.keys()].sort() };
@@ -557,7 +569,7 @@ describe('POST /devices/query: the securityStatus projection', () => {
         (r) => sec(r).reported && sec(r).encryptionMethod !== 'none' && r.hostname.startsWith('sec-n') && !sec(r).passwordPolicyCompliant],
       // Any count at all: the Dell device that never reported has none.
       [and(is('oemUpdate.lane', 'dell'), is('securityStatus.adminAccounts', 0, 'greaterThanOrEquals')),
-        (r) => r.projections.oemUpdate.lane === 'dell' && sec(r).reported && sec(r).adminAccounts! >= 0],
+        (r) => r.projections.oemUpdate.lane === 'dell' && sec(r).reported && sec(r).adminAccounts !== null && sec(r).adminAccounts! >= 0],
       [or(is('securityStatus.passwordPolicyCompliant', true), is('oemUpdate.lane', 'dell'), is('osType', 'macos')),
         (r) => sec(r).passwordPolicyCompliant || r.projections.oemUpdate.lane === 'dell' || r.os === 'macos'],
     ];
@@ -696,7 +708,8 @@ type FilterCase = readonly [string, string, unknown, (v: Value) => boolean];
 /** The fields not made from the report: a device with no report row is tested on them like any other. */
 const REPORT_INDEPENDENT = new Set(['securityStatus.recoveryKeyEscrowed', 'securityStatus.reported']);
 /** As the cases read below, where every predicate is over a device that reported (values read as on the endpoints). */
-type Reported = { [K in keyof Value]: NonNullable<Value[K]> };
+// The account counts stay nullable: a report with no account summary has none (#14388).
+type Reported = { [K in keyof Value]: K extends 'localAccounts' | 'adminAccounts' ? Value[K] : NonNullable<Value[K]> };
 const REPORT_CASES: Array<readonly [string, string, unknown, (v: Reported) => boolean]> = [
   ['securityStatus.status', 'equals', 'protected', (v) => v.status === 'protected'],
   ['securityStatus.status', 'notEquals', 'at_risk', (v) => v.status !== 'at_risk'],
@@ -722,10 +735,11 @@ const REPORT_CASES: Array<readonly [string, string, unknown, (v: Reported) => bo
   ['securityStatus.recoveryKeyEscrowed', 'notEquals', true, (v) => !v.recoveryKeyEscrowed],
   ['securityStatus.passwordPolicyCompliant', 'equals', true, (v) => v.passwordPolicyCompliant],
   ['securityStatus.passwordPolicyCompliant', 'equals', false, (v) => !v.passwordPolicyCompliant],
-  ['securityStatus.adminAccounts', 'greaterThanOrEquals', 2, (v) => v.adminAccounts >= 2],
+  ['securityStatus.adminAccounts', 'greaterThanOrEquals', 2, (v) => v.adminAccounts !== null && v.adminAccounts >= 2],
   ['securityStatus.adminAccounts', 'equals', 0, (v) => v.adminAccounts === 0],
-  ['securityStatus.localAccounts', 'greaterThan', 3, (v) => v.localAccounts > 3],
-  ['securityStatus.localAccounts', 'lessThan', 1, (v) => v.localAccounts < 1],
+  ['securityStatus.localAccounts', 'greaterThan', 3, (v) => v.localAccounts !== null && v.localAccounts > 3],
+  // A report with no account summary has no count (null), which no count filter matches (#14388).
+  ['securityStatus.localAccounts', 'lessThan', 1, (v) => v.localAccounts !== null && v.localAccounts < 1],
   ['securityStatus.status', 'equals', 'offline', (v) => v.status === 'offline'],
   ['securityStatus.status', 'notEquals', 'offline', (v) => v.status !== 'offline'],
   ['securityStatus.riskLevel', 'notIn', ['medium', 'low'], (v) => !['medium', 'low'].includes(v.riskLevel)],
@@ -735,7 +749,7 @@ const REPORT_CASES: Array<readonly [string, string, unknown, (v: Reported) => bo
   ['securityStatus.realTimeProtection', 'notEquals', false, (v) => v.realTimeProtection !== false],
   ['securityStatus.firewallEnabled', 'isNull', undefined, (v) => v.firewallEnabled === null],
   ['securityStatus.threatsDetected', 'notEquals', 0, (v) => v.threatsDetected !== 0],
-  ['securityStatus.adminAccounts', 'notEquals', 0, (v) => v.adminAccounts !== 0],
+  ['securityStatus.adminAccounts', 'notEquals', 0, (v) => v.adminAccounts !== null && v.adminAccounts !== 0],
   ['securityStatus.encryptionStatus', 'notIn', ['encrypted'], (v) => v.encryptionStatus !== 'encrypted'],
   ['securityStatus.encryptionMethod', 'notIn', ['none', 'unknown'], (v) => !['none', 'unknown'].includes(v.encryptionMethod)],
   ['securityStatus.recoveryKeyEscrowed', 'equals', false, (v) => !v.recoveryKeyEscrowed],

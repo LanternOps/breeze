@@ -36,9 +36,9 @@ export function docker(...args: string[]): string {
   return execFileSync('docker', args, { encoding: 'utf8', timeout: 60_000 }).trim();
 }
 
-/** One statement as the database owner, for state no route here can set. */
-export function sql(statement: string): void {
-  docker('exec', 'breeze-multi-api-postgres', 'psql', '-U', 'breeze', '-d', 'breeze', '-v', 'ON_ERROR_STOP=1', '-c', statement);
+/** One statement as the database owner, for state no route here can set or read; returns the rows it prints. */
+export function sql(statement: string): string {
+  return docker('exec', 'breeze-multi-api-postgres', 'psql', '-U', 'breeze', '-d', 'breeze', '-v', 'ON_ERROR_STOP=1', '-At', '-c', statement);
 }
 
 export function openRedis(): Redis {
@@ -277,8 +277,19 @@ export class SimAgent {
     this.received.push(...(body.commands ?? []).map(({ id, type }) => ({ id, type })));
   }
 
-  complete(commandId: string): void {
-    this.socket!.send(JSON.stringify({ type: 'command_result', commandId, status: 'completed', exitCode: 0, stdout: '' }));
+  /** A command's result over HTTP, to any process: how an agent reports one while its socket is down. */
+  async postResult(base: string, commandId: string, result: object): Promise<unknown> {
+    const res = await fetch(`${base}/api/v1/agents/${this.agentId}/commands/${commandId}/result`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(result),
+      signal: AbortSignal.timeout(10_000),
+    });
+    return json(res, `result of ${commandId} via ${base}`);
+  }
+
+  complete(commandId: string, stdout = ''): void {
+    this.socket!.send(JSON.stringify({ type: 'command_result', commandId, status: 'completed', exitCode: 0, stdout }));
   }
 
   /** One frame as the agent sends it. */
