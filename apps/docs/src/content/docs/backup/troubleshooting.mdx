@@ -139,7 +139,7 @@ A backup is also stopped and marked failed if the device moves to another organi
 
 **Cause:** From agent 0.133.0 a file backup keeps its list of files in working files on the device's disk. The volume holding them filled up during the run. See [Working files on the device](/backup/incremental-backups/#working-files-on-the-device-v01330).
 
-**Fix:** Free space on the volume named in the message, or set `backup_staging_dir` in the agent's `agent.yaml` to a directory on a volume with more room, then let the next run continue from where this one stopped. To go back to the old in-memory method on that computer, set `BREEZE_BACKUP_FILE_PASS=inmemory` in the backup helper's environment.
+**Fix:** Free space on the volume named in the message so the next run can reuse the checkpoint journal. If you need more room, you can change `backup_staging_dir` in the agent's `agent.yaml`. The agent looks for the journal only in the new directory, so the backup may start over. To go back to the old in-memory method on that computer, set `BREEZE_BACKUP_FILE_PASS=inmemory` in the backup helper's environment.
 
 ---
 
