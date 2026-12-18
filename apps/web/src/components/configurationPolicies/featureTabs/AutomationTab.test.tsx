@@ -385,15 +385,15 @@ describe('AutomationTab — event type list (#12700)', () => {
     expect(eventSelect().value).toBe('device.enrolled');
   });
 
-  it('keeps a stored event type the list lacks selectable and saves it unchanged', async () => {
+  it('keeps a stored event type the list lacks selectable and holds the save until another is chosen', async () => {
     renderWithEvent('script.completed');
     expandRow();
     expect(eventSelect().value).toBe('script.completed');
     expect(within(eventSelect()).getByRole('option', { name: 'script.completed' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
-    await waitFor(() => expect(saveMock).toHaveBeenCalled());
-    expect(saveMock.mock.calls[0][1].inlineSettings.items[0].triggers[0].eventType).toBe('script.completed');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(saveMock).not.toHaveBeenCalled();
   });
 
   it('adds no extra option for a type the list already offers', () => {
@@ -414,13 +414,17 @@ describe('AutomationTab — event type list (#12700)', () => {
     expect(values).not.toContain('patch.available');
   });
 
-  it('keeps a stored compliance.failed visible and saves it unchanged', async () => {
+  it('keeps a stored compliance.failed visible and holds the save until another event is chosen', async () => {
     renderWithEvent('compliance.failed');
     expandRow();
     expect(eventSelect().value).toBe('compliance.failed');
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(saveMock).not.toHaveBeenCalled();
+    fireEvent.change(eventSelect(), { target: { value: 'device.online' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     await waitFor(() => expect(saveMock).toHaveBeenCalled());
-    expect(saveMock.mock.calls[0][1].inlineSettings.items[0].triggers[0].eventType).toBe('compliance.failed');
+    expect(saveMock.mock.calls[0][1].inlineSettings.items[0].triggers[0].eventType).toBe('device.online');
   });
 });
 
@@ -656,6 +660,29 @@ describe('AutomationTab — trigger list save payload (#13824)', () => {
     expect(a.quietPeriodMinutes).toBe(60);
     expect(a).not.toHaveProperty('triggerType');
     expect(b.triggers).toEqual([]);
+  });
+
+  it('loads a legacy event item as one event trigger and saves it in the new shape', async () => {
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={{
+          id: 'link-1',
+          featureType: 'automation',
+          featurePolicyId: null,
+          inlineSettings: {
+            items: [{ name: 'E', enabled: true, triggerType: 'event', cronExpression: '', timezone: 'UTC', eventType: 'device.online', actions: [command], onFailure: 'stop' }],
+          },
+        } as never}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    const [e] = saveMock.mock.calls[0][1].inlineSettings.items;
+    expect(e.triggers).toEqual([{ kind: 'event', eventType: 'device.online' }]);
+    expect(e).not.toHaveProperty('eventType');
   });
 
   it('holds the save when a trigger is invalid', async () => {

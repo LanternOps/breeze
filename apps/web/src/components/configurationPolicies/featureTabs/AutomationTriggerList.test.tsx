@@ -186,6 +186,12 @@ describe('AutomationTriggerList', () => {
     expect(screen.queryByTestId('t-quiet-error')).toBeNull();
     fireEvent.change(input, { target: { value: '1441' } });
     expect(screen.getByTestId('t-quiet-error')).toHaveTextContent(/0 to 1440/);
+    fireEvent.change(input, { target: { value: '1440' } });
+    expect(screen.queryByTestId('t-quiet-error')).toBeNull();
+    fireEvent.change(input, { target: { value: '0' } });
+    expect(screen.queryByTestId('t-quiet-error')).toBeNull();
+    fireEvent.change(input, { target: { value: '-1' } });
+    expect(screen.getByTestId('t-quiet-error')).toBeInTheDocument();
   });
 
   it('offers a webhook trigger once, and only on a flow', () => {

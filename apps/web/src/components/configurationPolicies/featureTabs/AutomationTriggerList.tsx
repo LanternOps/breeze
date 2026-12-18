@@ -96,8 +96,8 @@ export function validateTriggers(
         if (issue.code === "too_small") code = "eventRequired";
         else if (issue.message.startsWith("only one trigger")) code = "eventDuplicate";
         else {
+          // The API refuses an event type outside the catalogue (TRIGGER_INVALID), so hold the save.
           code = "eventUnsupported";
-          blocking = false;
         }
       }
       triggerIssues.push({ index, code, blocking });
