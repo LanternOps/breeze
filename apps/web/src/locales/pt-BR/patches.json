@@ -542,6 +542,11 @@
       "invalid_patch_ids": "Ignorado: a lista de atualizações selecionadas para este trabalho não era válida, então nada foi instalado.",
       "requested_patches_no_longer_eligible": "Cancelado antes da entrega: pelo menos uma das atualizações selecionadas para este trabalho não está mais qualificada neste dispositivo. Execute a instalação novamente para instalar as que ainda estão."
     },
+    "restartHold": {
+      "bitlocker_agent_too_old": "Reinicialização retida: o agente é antigo demais para suspender o BitLocker. Atualize o agente ou reinicie o dispositivo sem suspender o BitLocker.",
+      "bitlocker_suspend_failed": "Reinicialização retida: não foi possível suspender o BitLocker, então o dispositivo não foi reiniciado.",
+      "unknown": "Reinicialização retida."
+    },
     "errors": {
       "load": "Falha ao carregar o trabalho de patch"
     }

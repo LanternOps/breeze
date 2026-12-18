@@ -542,6 +542,11 @@
       "invalid_patch_ids": "Saltato: l'elenco degli aggiornamenti selezionati per questo job non era valido, quindi non è stato installato nulla.",
       "requested_patches_no_longer_eligible": "Annullato prima della consegna: almeno uno degli aggiornamenti selezionati per questo job non è più idoneo su questo dispositivo. Esegui di nuovo l’installazione per installare quelli ancora idonei."
     },
+    "restartHold": {
+      "bitlocker_agent_too_old": "Riavvio trattenuto: l’agente è troppo vecchio per sospendere BitLocker. Aggiorna l’agente oppure riavvia il dispositivo senza sospendere BitLocker.",
+      "bitlocker_suspend_failed": "Riavvio trattenuto: non è stato possibile sospendere BitLocker, quindi il dispositivo non è stato riavviato.",
+      "unknown": "Riavvio trattenuto."
+    },
     "errors": {
       "load": "Impossibile caricare il job di patch"
     }
