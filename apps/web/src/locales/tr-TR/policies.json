@@ -2083,6 +2083,8 @@
       "deviceOutputTail": "Cihaz çıktısı (son satırlar)"
     },
     "deploymentWizard": {
+      "preselectedQuarantinedLeftOut_one": "Önceden seçilen {{count}} cihaz dışarıda bırakıldı: karantinada.",
+      "preselectedQuarantinedLeftOut_other": "Önceden seçilen {{count}} cihaz dışarıda bırakıldı: karantinadalar.",
       "selectSoftware": "Yazılımı Seçin",
       "selectTargets": "Hedefleri Seçin",
       "configure": "Yapılandır",

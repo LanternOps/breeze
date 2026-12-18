@@ -2083,6 +2083,8 @@
       "deviceOutputTail": "Sortie de l’appareil (dernières lignes)"
     },
     "deploymentWizard": {
+      "preselectedQuarantinedLeftOut_one": "{{count}} appareil présélectionné a été exclu : il est en quarantaine.",
+      "preselectedQuarantinedLeftOut_other": "{{count}} appareils présélectionnés ont été exclus : ils sont en quarantaine.",
       "selectSoftware": "Logiciel sélectionné",
       "selectTargets": "Cibles sélectionnées",
       "configure": "Configurer",

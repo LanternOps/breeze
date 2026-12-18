@@ -49,6 +49,37 @@ describe('export projection columns', () => {
     ]);
   });
 
+  // The Firewall column reads "Unknown" for a report without a firewall
+  // reading; a device with no report stays blank (#14388).
+  it('writes Unknown for a reported device without a firewall reading and a blank for one with no report', () => {
+    const cols = exportProjectionColumns([{ name: 'securityStatus', args: {} }], [
+      { header: 'Firewall', projection: 'securityStatus', field: 'firewallEnabled' },
+    ]);
+    const csv = devicesToCsv(['hostname'], [
+      agent({ securityStatus: { reported: true, firewallEnabled: true } }),
+      agent({ securityStatus: { reported: true, firewallEnabled: false } }),
+      agent({ securityStatus: { reported: true, firewallEnabled: null } }),
+      agent({ securityStatus: { reported: false, firewallEnabled: null } }),
+      agent({}),
+    ], {}, cols);
+    expect(csv.split('\n')).toEqual([
+      '"Device","Firewall"',
+      '"qa-01","Yes"',
+      '"qa-01","No"',
+      '"qa-01","Unknown"',
+      '"qa-01",""',
+      '"qa-01",""',
+    ]);
+  });
+
+  it('keeps a blank for another empty security field of a reported device', () => {
+    const cols = exportProjectionColumns([{ name: 'securityStatus', args: {} }], [
+      { header: 'Local', projection: 'securityStatus', field: 'localAccounts' },
+    ]);
+    const csv = devicesToCsv(['hostname'], [agent({ securityStatus: { reported: true, localAccounts: null } })], {}, cols);
+    expect(csv.split('\n')[1]).toBe('"qa-01",""');
+  });
+
   it('writes an object value by its name and a list by its entries', () => {
     const cols = exportProjectionColumns([{ name: 'securityStatus', args: {} }, { name: 'software', args: {} }], [
       { header: 'Provider', projection: 'securityStatus', field: 'provider' },

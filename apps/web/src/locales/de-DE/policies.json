@@ -2083,6 +2083,8 @@
       "deviceOutputTail": "Geräteausgabe (letzte Zeilen)"
     },
     "deploymentWizard": {
+      "preselectedQuarantinedLeftOut_one": "{{count}} vorausgewähltes Gerät wurde ausgelassen: Es ist unter Quarantäne gestellt.",
+      "preselectedQuarantinedLeftOut_other": "{{count}} vorausgewählte Geräte wurden ausgelassen: Sie sind unter Quarantäne gestellt.",
       "selectSoftware": "Wählen Sie Software",
       "selectTargets": "Wählen Sie Ziele aus",
       "configure": "Konfigurieren",
