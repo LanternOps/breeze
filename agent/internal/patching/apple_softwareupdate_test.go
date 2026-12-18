@@ -227,3 +227,34 @@ func TestIsNoOpSoftwareUpdateOutput(t *testing.T) {
 		}
 	}
 }
+
+// softwareupdate -l on a Mac running 15.7.1 that is offered both the next
+// Sequoia point release and Tahoe (#13080).
+func TestParsedMacOSMajorUpgradeIsAFeatureUpdate(t *testing.T) {
+	output := []byte(`Software Update Tool
+
+Finding available software
+Software Update found the following new or updated software:
+* Label: macOS Sequoia 15.7.2-24G325
+	Title: macOS Sequoia 15.7.2, Version: 15.7.2, Size: 6501056K, Recommended: YES, Action: restart,
+* Label: macOS Tahoe 26.1-25B78
+	Title: macOS Tahoe 26.1, Version: 26.1, Size: 7487936K, Recommended: YES, Action: restart,
+* Label: Safari26.1SequoiaAuto-26.1
+	Title: Safari, Version: 26.1, Size: 197784K, Recommended: YES,
+`)
+	patches := parseSoftwareUpdateList(output)
+	markAppleMajorUpgrades(patches, "15.7.1")
+	want := map[string]string{
+		"macOS Sequoia 15.7.2-24G325": "",
+		"macOS Tahoe 26.1-25B78":      "feature",
+		"Safari26.1SequoiaAuto-26.1":  "",
+	}
+	if len(patches) != len(want) {
+		t.Fatalf("got %d patches, want %d", len(patches), len(want))
+	}
+	for _, p := range patches {
+		if p.Category != want[p.ID] {
+			t.Errorf("%s category = %q, want %q", p.ID, p.Category, want[p.ID])
+		}
+	}
+}
