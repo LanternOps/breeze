@@ -3,7 +3,7 @@
  * same device, for the same user, offers the same actions in each of them.
  *
  * Every item a menu draws from the registry carries `data-device-action="<id>"`.
- * The Devices list row menu (old list and the new `DeviceListView`) and the grid
+ * The Devices list row menu (`DeviceListView`) and the grid
  * card offer exactly the registry's row actions for the device; the device page
  * offers every registry action that is on both the row and the record surface,
  * and none that is on the row surface only.
@@ -15,7 +15,6 @@ import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import DeviceActions from './DeviceActions';
 import DeviceCard from './DeviceCard';
-import DeviceList from './DeviceList';
 import { type Device } from './deviceTypes';
 import { DeviceListView } from './list/DeviceListView';
 import { DEVICE_ACTION_IDS } from './list/deviceActions';
@@ -80,15 +79,6 @@ function cardActions(device: Device): string[] {
   return ids;
 }
 
-function legacyRowActions(device: Device): string[] {
-  // A removed device is listed only while the page shows removed devices.
-  render(<DeviceList devices={[device]} onAction={vi.fn()} includeDecommissioned={device.status === 'decommissioned'} />);
-  fireEvent.click(screen.getByTestId(`device-${device.id}-actions-menu`));
-  const ids = actionIds(document.body);
-  cleanup();
-  return ids;
-}
-
 /** Every registry item the desktop device page draws: header buttons, the Power menu and the "…" menu. */
 function pageActions(device: Device): string[] {
   render(<DeviceActions device={device} onAction={vi.fn()} />);
@@ -104,12 +94,14 @@ function pageActions(device: Device): string[] {
   return [...ids].sort();
 }
 
+const rowActions = (device: Device) => newListRowActions(device);
+
 /** The new list's row menu for `base`, mounted with every action the Devices page hands it. */
-async function newListRowActions(): Promise<string[]> {
+async function newListRowActions(device: Device = base): Promise<string[]> {
   vi.mocked(fetchWithAuth).mockImplementation(async (url) =>
     url === '/devices/query'
       ? Response.json({
-          data: [{ ...base, rowId: 'agent:' + base.id, class: 'agent' }],
+          data: [{ ...device, rowId: 'agent:' + device.id, class: 'agent' }],
           pagination: { page: 1, pageSize: 25, total: 1 },
           appliedSort: null,
           evaluatedAt: new Date().toISOString(),
@@ -121,16 +113,16 @@ async function newListRowActions(): Promise<string[]> {
   );
   render(<DeviceListView context={{ scope: 'all' }} handlers={handlers as never} messagingEnabled />);
   const table = within(await screen.findByTestId('devices-list-v2-table'));
-  await table.findAllByText(base.hostname);
+  await table.findAllByText(device.hostname);
   // A row with no action left draws no menu button.
-  const trigger = table.queryByTestId('devices-list-v2-menu-agent:' + base.id);
+  const trigger = table.queryByTestId('devices-list-v2-menu-agent:' + device.id);
   if (!trigger) {
     cleanup();
     return [];
   }
   fireEvent.click(trigger);
   const prefix = 'devices-list-v2-action-';
-  const suffix = '-agent:' + base.id;
+  const suffix = '-agent:' + device.id;
   const ids = [...document.body.querySelectorAll(`[data-testid^="${prefix}"]`)]
     .map((el) => el.getAttribute('data-testid') ?? '')
     .filter((id) => id.endsWith(suffix))
@@ -150,15 +142,15 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('one registry for the device menus (#14030)', () => {
-  it('offers the same actions in the row menu and the card menu for an online device', () => {
+  it('offers the same actions in the row menu and the card menu for an online device', async () => {
     const expected = ['decommission', 'edit-details', 'maintenance-on', 'move-site', 'reboot', 'run-script', 'start-chat', 'terminal'];
-    expect(legacyRowActions(base)).toEqual(expected);
+    expect(await rowActions(base)).toEqual(expected);
     expect(cardActions(base)).toEqual(expected);
   });
 
-  it('offers Wake, Move to site and maintenance on the card as on the row (offline, wake allowed)', () => {
+  it('offers Wake, Move to site and maintenance on the card as on the row (offline, wake allowed)', async () => {
     const offline: Device = { ...base, status: 'offline' };
-    const row = legacyRowActions(offline);
+    const row = await rowActions(offline);
     expect(row).toEqual(expect.arrayContaining(['wake', 'move-site', 'maintenance-on']));
     expect(cardActions(offline)).toEqual(row);
   });
@@ -167,9 +159,9 @@ describe('one registry for the device menus (#14030)', () => {
     ['in maintenance', { status: 'maintenance' }],
     ['removed', { status: 'decommissioned' }],
     ['offline, wake hidden by the server', { status: 'offline', wakeAvailability: { ...base.wakeAvailability!, show: false, state: 'no_peer' } }],
-  ] as const)('keeps the row and card menus equal for a device %s', (_label, patch) => {
+  ] as const)('keeps the row and card menus equal for a device %s', async (_label, patch) => {
     const device = { ...base, ...patch } as Device;
-    const row = legacyRowActions(device);
+    const row = await rowActions(device);
     expect(row.length).toBeGreaterThan(0);
     expect(cardActions(device)).toEqual(row);
   });
@@ -177,13 +169,12 @@ describe('one registry for the device menus (#14030)', () => {
   it('leaves out every action a read-only user may not run, in every menu', async () => {
     state.granted = READ_ONLY;
     expect(cardActions(base)).toEqual([]);
-    expect(legacyRowActions(base)).toEqual([]);
+    expect(await rowActions(base)).toEqual([]);
     expect(pageActions(base)).toEqual([]);
-    expect(await newListRowActions()).toEqual([]);
   });
 
-  it('offers every row action on the device page except the row-only ones', () => {
-    const row = legacyRowActions(base);
+  it('offers every row action on the device page except the row-only ones', async () => {
+    const row = await rowActions(base);
     const page = pageActions(base);
     const shared = row.filter((id) => !ROW_ONLY.includes(id));
     expect(page).toEqual(expect.arrayContaining(shared));
@@ -191,9 +182,9 @@ describe('one registry for the device menus (#14030)', () => {
   });
 
   describe.each(['compact', 'phone'])('%s device page', variant => {
-    it.each(['online', 'offline', 'maintenance', 'decommissioned'] as const)('offers every shared action for a %s device', status => {
+    it.each(['online', 'offline', 'maintenance', 'decommissioned'] as const)('offers every shared action for a %s device', async status => {
       const device = { ...base, status };
-      const shared = legacyRowActions(device).filter(id => !ROW_ONLY.includes(id));
+      const shared = (await rowActions(device)).filter(id => !ROW_ONLY.includes(id));
       state.phone = variant === 'phone';
       render(<DeviceActions device={device} compact={variant === 'compact'} onAction={vi.fn()} />);
       fireEvent.click(screen.getByTestId(state.phone ? 'device-actions-sheet-trigger' : 'device-actions-menu'));
@@ -203,14 +194,9 @@ describe('one registry for the device menus (#14030)', () => {
     });
   });
 
-  it('offers Wake on the device page when the row offers it', () => {
+  it('offers Wake on the device page when the row offers it', async () => {
     const offline: Device = { ...base, status: 'offline' };
-    expect(legacyRowActions(offline)).toContain('wake');
+    expect(await rowActions(offline)).toContain('wake');
     expect(pageActions(offline)).toContain('wake');
-  });
-
-  it('the new list row menu offers the same actions as the old row menu', async () => {
-    const v2 = await newListRowActions();
-    expect(v2).toEqual(legacyRowActions(base));
   });
 });

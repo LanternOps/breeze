@@ -7,7 +7,6 @@ vi.mock('../../../lib/replaceUrl', () => ({ replaceUrl: (url: string) => replace
 import { encodeFilterToHash } from '../filterUrl';
 import {
   adoptLegacyDeviceHash,
-  mirrorLegacyDeviceHash,
   readDeviceListHashState,
   rewriteLegacyDeviceHash,
 } from './legacyHash';
@@ -220,38 +219,22 @@ describe('adoptLegacyDeviceHash', () => {
   });
 });
 
-describe('mirrorLegacyDeviceHash: the new keys written to the old ones too (C8)', () => {
-  it('adds filtersV2 with the same value as filters', () => {
-    expect(mirrorLegacyDeviceHash(`#filters=${ENC}&q=web`)).toBe(`#filters=${ENC}&q=web&filtersV2=${ENC}`);
+describe('the old keys are read, never written (#13863)', () => {
+  it('has no writer for the old keys', async () => {
+    const mod = await import('./legacyHash');
+    expect(Object.keys(mod).filter((k) => /mirror/i.test(k))).toEqual([]);
   });
 
-  it('replaces a filtersV2 that differs from filters, in place', () => {
-    expect(mirrorLegacyDeviceHash(`#filtersV2=old&filters=${ENC}`)).toBe(`#filtersV2=${ENC}&filters=${ENC}`);
+  it('an old-key link opens the same view as the new keys', () => {
+    const old = readDeviceListHashState(`#filtersV2=${ENC}&deviceClass=network&sort=cpu.desc`);
+    const next = readDeviceListHashState(`#filters=${ENC}&class=network&sort=cpu.desc`);
+    expect(old).toEqual(next);
+    expect(old).toMatchObject({ filter: GROUP, cls: 'network', sort: { key: 'cpu', dir: 'desc' } });
   });
 
-  it('removes filtersV2 and deviceClass when the new keys are gone', () => {
-    expect(mirrorLegacyDeviceHash(`#filtersV2=${ENC}&deviceClass=agent&add-device`)).toBe('#add-device');
-    expect(mirrorLegacyDeviceHash(`#filtersV2=${ENC}`)).toBe('');
-  });
-
-  it('mirrors class into deviceClass', () => {
-    expect(mirrorLegacyDeviceHash('#class=network')).toBe('#class=network&deviceClass=network');
-  });
-
-  it('reads the prefixed keys when a prefix is set and leaves bare sort alone', () => {
-    expect(mirrorLegacyDeviceHash(`#devices.filters=${ENC}&sort=hostname.asc`, { prefix: 'devices' })).toBe(
-      `#devices.filters=${ENC}&sort=hostname.asc&filtersV2=${ENC}`,
-    );
-  });
-
-  it('returns null when the hash already carries both', () => {
-    expect(mirrorLegacyDeviceHash(`#filters=${ENC}&filtersV2=${ENC}`)).toBeNull();
-    expect(mirrorLegacyDeviceHash('#add-device')).toBeNull();
-    expect(mirrorLegacyDeviceHash('')).toBeNull();
-  });
-
-  it('a mirrored hash adopts back to the same state', () => {
-    const mirrored = mirrorLegacyDeviceHash(`#filters=${ENC}&class=agent`)!;
-    expect(readDeviceListHashState(mirrored)).toMatchObject({ filter: GROUP, cls: 'agent' });
+  it('adopting an old-key hash rewrites it to the new keys only', () => {
+    window.history.replaceState(null, '', `/devices#filtersV2=${ENC}&deviceClass=agent`);
+    adoptLegacyDeviceHash();
+    expect(replaceUrlMock).toHaveBeenCalledWith(`/devices#filters=${ENC}&class=agent`);
   });
 });

@@ -1,4 +1,3 @@
-export { default as DeviceList } from './DeviceList';
 export { default as DeviceCard } from './DeviceCard';
 export { default as DeviceDetails } from './DeviceDetails';
 export { default as DeviceMetricsChart } from './DeviceMetricsChart';
