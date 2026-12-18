@@ -920,6 +920,8 @@ export function DeviceListView(props: DeviceListViewProps) {
       onMatchingPreflight={onMatchingPreflight}
       onForbiddenChange={onAccessDenied}
       liveRow={liveRow}
+      // Enter on a row opens the device, as clicking its name does (#13863).
+      openRowOnEnter
       renderBody={
         gridCard
           ? (rows) => (
