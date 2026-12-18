@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { request } from 'node:http';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Admin, API_1, API_2, stackSettled } from './stack';
+import { Admin, API_1, API_2, eventually, openRedis, stackSettled } from './stack';
 
 const DIRECTIONS = [
   { name: 'api-1 to api-2', from: API_1, to: API_2 },
@@ -106,4 +106,34 @@ describe.each(DIRECTIONS)('the deprecated MCP HTTP+SSE transport, $name', ({ fro
       stream.close();
     }
   });
+});
+
+/**
+ * #14376 item 1: the record naming the process that holds a legacy stream is
+ * renewed by the stream's keep-alive (every 30 s), so a stream that outlives the
+ * record's TTL is still refused by name on the other process.
+ */
+describe.each(DIRECTIONS)('the legacy MCP stream owner record, $name', ({ from, to }) => {
+  it('is renewed by the open stream\'s keep-alive after it lapses', async () => {
+    const { key } = await admin.call<{ key: string }>(API_1, 'POST', '/api-keys', {
+      orgId, name: `multi-api ${randomUUID().slice(0, 8)}`, scopes: ['ai:read'],
+    }, [200, 201]);
+    const redis = openRedis();
+    const stream = await openMcpStream(from, key);
+    const ownerKey = `mcp:sse-owner:${stream.sessionId}`;
+    try {
+      expect(await redis.pttl(ownerKey)).toBeLessThanOrEqual(90_000);
+      // As if the TTL ran out while the stream stayed open.
+      await redis.del(ownerKey);
+      expect((await post(to, key, stream.sessionId)).status).toBe(200);
+
+      await eventually('the keep-alive to renew the owner record', 45_000, async () => ((await redis.exists(ownerKey)) === 1 ? true : undefined));
+      const refused = await post(to, key, stream.sessionId);
+      expect(refused.status).toBe(409);
+      expect((await post(from, key, stream.sessionId)).status).toBe(202);
+    } finally {
+      stream.close();
+      redis.disconnect();
+    }
+  }, 90_000);
 });
