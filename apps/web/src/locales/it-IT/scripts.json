@@ -313,7 +313,8 @@
     "filters": {
       "allStatus": "Tutti gli stati",
       "allTriggers": "Tutti i trigger",
-      "trigger": "Trigger"
+      "trigger": "Trigger",
+      "triggerLoadedOnly": "Il filtro del trigger riguarda le esecuzioni caricate finora. Carica altre esecuzioni per cercare tra quelle più vecchie."
     },
     "status": {
       "success": "Completata",
@@ -387,6 +388,7 @@
       }
     },
     "counters": "{{covered}} eventi coperti, {{dropped}} scartati negli ultimi 7 giorni",
+    "countersUnavailable": "Il numero di eventi scartati non è al momento disponibile.",
     "rateLimitWarning": "Il limite di frequenza ha scartato eventi nell'ultimo giorno",
     "rateLimitNote": "I trigger di evento hanno un limite di frequenza. Gli eventi oltre il limite vengono scartati e conteggiati nella cronologia delle esecuzioni."
   },

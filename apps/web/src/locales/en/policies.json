@@ -206,6 +206,7 @@
         "removeTrigger": "Remove trigger {{number}}",
         "removeLastTitle": "Remove the last trigger?",
         "removeLastMessage": "This automation will have no triggers and will run only when started manually.",
+        "unknownTriggerType": "This automation has a trigger type this version does not recognize (\"{{type}}\"). It is kept as stored; add a trigger to replace it.",
         "removeLastConfirm": "Remove trigger",
         "quietPeriod": "Quiet period (minutes)",
         "quietPeriodHelp": "Minutes to wait after a run on a device before a trigger can start this automation there again. 0 turns it off.",

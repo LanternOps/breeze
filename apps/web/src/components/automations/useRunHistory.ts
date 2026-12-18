@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { AutomationTriggerCounter, AutomationTriggerCounters } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
 import type { AutomationRun } from './AutomationRunHistory';
 import { toRunHistoryRun } from './automationRunData';
@@ -12,8 +13,7 @@ export type RunHistoryTrigger = {
   eventType?: string;
 };
 
-/** One trigger's events on one UTC day: covered by a run, or dropped by the rate limit. */
-export type TriggerCounter = { triggerKey: string; day: string; covered: number; dropped: number };
+export type TriggerCounter = AutomationTriggerCounter;
 
 export type RunHistorySource =
   | { kind: 'automation'; id: string }
@@ -45,7 +45,7 @@ function pageUrl(source: RunHistorySource, next: Next): string {
   return `/configuration-policies/${source.policyId}/automation-runs${query ? `?${query}` : ''}`;
 }
 
-type Page = { runs: AutomationRun[]; next: Next; counters: TriggerCounter[] };
+type Page = { runs: AutomationRun[]; next: Next; counters: AutomationTriggerCounters };
 type PageFailure = 'invalid_cursor' | 'forbidden' | null;
 
 async function fetchPage(source: RunHistorySource, ownerName: string, at: Next): Promise<Page | PageFailure> {
@@ -70,20 +70,26 @@ async function fetchPage(source: RunHistorySource, ownerName: string, at: Next):
   }
 }
 
-function toTriggerCounters(raw: unknown): TriggerCounter[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((entry): TriggerCounter[] => {
-    if (!entry || typeof entry !== 'object') return [];
+/**
+ * The counters of a page: the list, or null when the API sent none (no Redis)
+ * or anything but a well-formed list. A counter that cannot be read is unknown,
+ * never zero, so one bad entry makes the whole list unknown.
+ */
+function toTriggerCounters(raw: unknown): AutomationTriggerCounters {
+  if (!Array.isArray(raw)) return null;
+  const counters: TriggerCounter[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') return null;
     const { triggerKey, day, covered, dropped } = entry as Record<string, unknown>;
-    if (typeof triggerKey !== 'string' || typeof day !== 'string') return [];
-    return [{
-      triggerKey,
-      day,
-      covered: typeof covered === 'number' ? covered : 0,
-      dropped: typeof dropped === 'number' ? dropped : 0,
-    }];
-  });
+    if (typeof triggerKey !== 'string' || typeof day !== 'string') return null;
+    if (!isCount(covered) || !isCount(dropped)) return null;
+    counters.push({ triggerKey, day, covered, dropped });
+  }
+  return counters;
 }
+
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
 
 /** `first` followed by the runs of `rest` it does not already hold. */
 function mergeRuns(first: AutomationRun[], rest: AutomationRun[]): AutomationRun[] {
@@ -99,7 +105,7 @@ function mergeRuns(first: AutomationRun[], rest: AutomationRun[]): AutomationRun
 export function useRunHistory(source: RunHistorySource | undefined, ownerName: string) {
   const [runs, setRuns] = useState<AutomationRun[]>([]);
   const [next, setNext] = useState<Next>(null);
-  const [triggerCounters, setTriggerCounters] = useState<TriggerCounter[]>([]);
+  const [triggerCounters, setTriggerCounters] = useState<AutomationTriggerCounters>(null);
   const [loading, setLoading] = useState(source !== undefined);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<'failed' | 'forbidden' | null>(null);
@@ -146,7 +152,7 @@ export function useRunHistory(source: RunHistorySource | undefined, ownerName: s
     const waiting = new Set(runsRef.current.filter((run) => run.status === 'running').map((run) => run.id));
     let fresh: AutomationRun[] = [];
     let at: Next = null;
-    let firstCounters: TriggerCounter[] | null = null;
+    let firstCounters: AutomationTriggerCounters | undefined;
     // One extra page: newer runs push older ones down.
     for (let page = 0; page <= pagesLoaded.current; page += 1) {
       const result = await fetchPage(current, ownerName, at);
@@ -158,7 +164,7 @@ export function useRunHistory(source: RunHistorySource | undefined, ownerName: s
       at = result.next;
       if (!at || waiting.size === 0) break;
     }
-    if (firstCounters) setTriggerCounters(firstCounters);
+    if (firstCounters !== undefined) setTriggerCounters(firstCounters);
     if (fresh.length === 0) return;
     setRuns((previous) => mergeRuns(fresh, previous));
   }, [ownerName]);
@@ -187,7 +193,7 @@ export function useRunHistory(source: RunHistorySource | undefined, ownerName: s
   useEffect(() => {
     setRuns([]);
     setNext(null);
-    setTriggerCounters([]);
+    setTriggerCounters(null);
     setLoadingMore(false);
     void reload();
     return () => {

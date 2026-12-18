@@ -246,12 +246,8 @@ const triggerLabels: Record<string, string> = {
   api: 'triggeredBy.api'
 };
 
-// Reasons the API records that the shared list may not carry yet.
-const EXTRA_SKIP_REASONS = ['all_devices_covered'];
-
 function skipReasonKey(reason: string | undefined): string | null {
-  return reason
-    && ((AUTOMATION_RUN_SKIP_REASONS as readonly string[]).includes(reason) || EXTRA_SKIP_REASONS.includes(reason))
+  return reason && (AUTOMATION_RUN_SKIP_REASONS as readonly string[]).includes(reason)
     ? `automationRunHistory.skipReason.${reason}`
     : null;
 }
@@ -913,6 +909,18 @@ export default function AutomationRunHistory({
             </select>
             </div>
           </div>
+
+          {isPolicySource && triggers && triggers.length > 0 && history.hasMore && (
+            <p data-testid="run-trigger-filter-note" className="mb-3 text-xs text-muted-foreground">
+              {t('automationRunHistory.filters.triggerLoadedOnly')}
+            </p>
+          )}
+
+          {isPolicySource && !history.loading && history.triggerCounters === null && !history.error && (
+            <p data-testid="trigger-counters-unavailable" className="mb-3 text-xs text-muted-foreground">
+              {t('automationRunHistory.countersUnavailable')}
+            </p>
+          )}
 
           {showDropWarning && <EventRateLimitWarning />}
 

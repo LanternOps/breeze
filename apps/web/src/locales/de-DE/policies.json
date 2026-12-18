@@ -206,6 +206,7 @@
         "removeTrigger": "Auslöser {{number}} entfernen",
         "removeLastTitle": "Letzten Auslöser entfernen?",
         "removeLastMessage": "Diese Automatisierung hat dann keine Auslöser und läuft nur, wenn sie manuell gestartet wird.",
+        "unknownTriggerType": "Diese Automatisierung hat einen Trigger-Typ, den diese Version nicht kennt (\"{{type}}\"). Er bleibt unverändert gespeichert; füge einen Trigger hinzu, um ihn zu ersetzen.",
         "removeLastConfirm": "Auslöser entfernen",
         "quietPeriod": "Ruhezeit (Minuten)",
         "quietPeriodHelp": "Minuten, die nach einem Lauf auf einem Gerät gewartet werden, bevor ein Auslöser diese Automatisierung dort erneut starten kann. 0 schaltet die Ruhezeit aus.",

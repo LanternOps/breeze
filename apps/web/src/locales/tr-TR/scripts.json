@@ -313,7 +313,8 @@
     "filters": {
       "allStatus": "Tüm Durumlar",
       "allTriggers": "Tüm tetikleyiciler",
-      "trigger": "Tetikleyici"
+      "trigger": "Tetikleyici",
+      "triggerLoadedOnly": "Tetikleyici filtresi şimdiye kadar yüklenen çalıştırmaları kapsar. Daha eski çalıştırmalarda aramak için daha fazlasını yükleyin."
     },
     "status": {
       "success": "Başarılı",
@@ -387,6 +388,7 @@
       }
     },
     "counters": "Son 7 günde {{covered}} olay karşılandı, {{dropped}} olay düşürüldü",
+    "countersUnavailable": "Atılan olay sayıları şu anda kullanılamıyor.",
     "rateLimitWarning": "Son bir günde hız sınırı nedeniyle olaylar düşürüldü",
     "rateLimitNote": "Olay tetikleyicileri hız sınırına tabidir. Sınırı aşan olaylar düşürülür ve çalıştırma geçmişinde sayılır."
   },

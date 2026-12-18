@@ -206,6 +206,7 @@
         "removeTrigger": "{{number}}. tetikleyiciyi kaldır",
         "removeLastTitle": "Son tetikleyici kaldırılsın mı?",
         "removeLastMessage": "Bu otomasyonun tetikleyicisi kalmayacak ve yalnızca elle başlatıldığında çalışacak.",
+        "unknownTriggerType": "Bu otomasyonun, bu sürümün tanımadığı bir tetikleyici türü var (\"{{type}}\"). Kayıtlı haliyle korunur; değiştirmek için bir tetikleyici ekleyin.",
         "removeLastConfirm": "Tetikleyiciyi kaldır",
         "quietPeriod": "Bekleme süresi (dakika)",
         "quietPeriodHelp": "Bir cihazda çalıştıktan sonra, bir tetikleyicinin bu otomasyonu orada yeniden başlatabilmesi için beklenecek dakika sayısı. 0 bunu kapatır.",

@@ -313,7 +313,8 @@
     "filters": {
       "allStatus": "Tous les statuts",
       "allTriggers": "Tous les déclencheurs",
-      "trigger": "Déclencheur"
+      "trigger": "Déclencheur",
+      "triggerLoadedOnly": "Le filtre de déclencheur porte sur les exécutions chargées jusqu'ici. Chargez-en davantage pour chercher dans les exécutions plus anciennes."
     },
     "status": {
       "success": "Réussi",
@@ -387,6 +388,7 @@
       }
     },
     "counters": "{{covered}} événements couverts, {{dropped}} abandonnés au cours des 7 derniers jours",
+    "countersUnavailable": "Le nombre d'événements abandonnés n'est pas disponible pour le moment.",
     "rateLimitWarning": "La limite de débit a fait abandonner des événements au cours du dernier jour",
     "rateLimitNote": "Les déclencheurs d'événements sont soumis à une limite de débit. Les événements au-delà de la limite sont abandonnés et comptés dans l'historique des exécutions."
   },

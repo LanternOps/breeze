@@ -313,7 +313,8 @@
     "filters": {
       "allStatus": "Todo el estado",
       "allTriggers": "Todos los disparadores",
-      "trigger": "Disparador"
+      "trigger": "Disparador",
+      "triggerLoadedOnly": "El filtro de disparador abarca las ejecuciones cargadas hasta ahora. Carga más para buscar ejecuciones anteriores."
     },
     "status": {
       "success": "Éxito",
@@ -387,6 +388,7 @@
       }
     },
     "counters": "{{covered}} eventos cubiertos, {{dropped}} descartados en los últimos 7 días",
+    "countersUnavailable": "Los conteos de eventos descartados no están disponibles por ahora.",
     "rateLimitWarning": "El límite de frecuencia descartó eventos en el último día",
     "rateLimitNote": "Los disparadores de eventos tienen un límite de frecuencia. Los eventos que lo superan se descartan y se cuentan en el historial de ejecuciones."
   },

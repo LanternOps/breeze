@@ -206,6 +206,7 @@
         "removeTrigger": "Quitar desencadenador {{number}}",
         "removeLastTitle": "¿Quitar el último desencadenador?",
         "removeLastMessage": "Esta automatización no tendrá desencadenadores y solo se ejecutará cuando se inicie manualmente.",
+        "unknownTriggerType": "Esta automatización tiene un tipo de disparador que esta versión no reconoce (\"{{type}}\"). Se conserva tal como está guardado; agrega un disparador para reemplazarlo.",
         "removeLastConfirm": "Quitar desencadenador",
         "quietPeriod": "Período de espera (minutos)",
         "quietPeriodHelp": "Minutos de espera tras una ejecución en un dispositivo antes de que un desencadenador pueda iniciar de nuevo esta automatización allí. 0 lo desactiva.",

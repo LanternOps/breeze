@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import {
   Zap,
   Plus,
@@ -59,12 +59,14 @@ type AutomationItem = {
   quietPeriodMinutes: number;
   actions: Action[];
   onFailure: OnFailure;
+  /** Set only for a stored legacy type this tab does not know; kept as stored. */
+  triggerType?: string;
 };
 // A stored item may still carry the single-trigger fields; they are read once
 // to derive `triggers` and never written back (the API answers 400
 // TRIGGER_CONFLICT when both spellings are sent and disagree).
 type StoredAutomationItem = Partial<AutomationItem> & {
-  triggerType?: TriggerType;
+  triggerType?: TriggerType | (string & {});
   cronExpression?: string;
   timezone?: string;
   eventType?: string;
@@ -174,6 +176,17 @@ function isActionIncomplete(action: Action): boolean {
     (key) => typeof record[key] === "string" && (record[key] as string).trim() !== "",
   );
 }
+const KNOWN_LEGACY_TYPES: readonly string[] = ["schedule", "event", "manual"];
+// An item with no `triggers` list whose stored `triggerType` is none of the
+// types this tab knows (and not blank).
+function hasUnknownLegacyType(stored: StoredAutomationItem): boolean {
+  return (
+    !Array.isArray(stored.triggers) &&
+    typeof stored.triggerType === "string" &&
+    stored.triggerType !== "" &&
+    !KNOWN_LEGACY_TYPES.includes(stored.triggerType)
+  );
+}
 function deriveTriggers(stored: StoredAutomationItem): TriggerDraft[] {
   if (Array.isArray(stored.triggers)) return stored.triggers as TriggerDraft[];
   if (stored.triggerType === "schedule")
@@ -196,8 +209,19 @@ function normalizeItem(stored: StoredAutomationItem): AutomationItem {
     eventType: _eventType,
     ...rest
   } = stored;
+  // A legacy type this version does not know is not a manual item: its stored
+  // fields travel with the item so a save does not rewrite it.
+  const unknownLegacy = hasUnknownLegacyType(stored)
+    ? {
+        triggerType: stored.triggerType,
+        cronExpression: stored.cronExpression,
+        timezone: stored.timezone,
+        eventType: stored.eventType,
+      }
+    : {};
   return {
     ...(rest as AutomationItem),
+    ...unknownLegacy,
     actions: Array.isArray(stored.actions)
       ? stored.actions
       : [...defaultItem.actions],
@@ -243,8 +267,8 @@ function triggerSummary(item: AutomationItem): string {
 }
 // The saved triggers of an item, as the run history labels its runs. A trigger
 // not yet saved has no id and no runs.
-function historyTriggers(item: AutomationItem): RunHistoryTrigger[] {
-  return item.triggers.flatMap<RunHistoryTrigger>((trigger) => {
+function historyTriggers(item: AutomationItem | undefined): RunHistoryTrigger[] {
+  return (item?.triggers ?? []).flatMap<RunHistoryTrigger>((trigger) => {
     if (!("id" in trigger) || !trigger.id || trigger.kind === "webhook") return [];
     return trigger.kind === "schedule"
       ? [{ id: trigger.id, kind: trigger.kind, cron: trigger.cron, timezone: trigger.timezone }]
@@ -276,6 +300,9 @@ export default function AutomationTab({
   const [items, setItems] = useState<AutomationItem[]>(() =>
     loadItems(effectiveLink),
   );
+  // The items as last saved: run history labels come from these, so an edit
+  // that is not saved yet cannot relabel runs that already happened.
+  const savedItems = useMemo(() => loadItems(effectiveLink), [effectiveLink]);
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
   // Set by a Save that was blocked by an incomplete action (#13623).
   const [showValidation, setShowValidation] = useState(false);
@@ -583,7 +610,7 @@ export default function AutomationTab({
                       policyId,
                       itemKey: item.itemKey,
                       itemName: item.name,
-                      triggers: historyTriggers(item),
+                      triggers: historyTriggers(savedItems.find((saved) => saved.itemKey === item.itemKey)),
                     },
                     t("configurationPolicies.featureTabs.automationTab.runHistory"),
                     `automation-item-run-history-${index}`,
@@ -644,6 +671,21 @@ export default function AutomationTab({
                       </span>
                     </label>
                   </div>
+
+                  {item.triggerType && (
+                    <p
+                      data-testid={`automation-${index}-unknown-trigger`}
+                      className="mt-3 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300"
+                    >
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        {t(
+                          "configurationPolicies.featureTabs.automationTab.unknownTriggerType",
+                          { type: item.triggerType },
+                        )}
+                      </span>
+                    </p>
+                  )}
 
                   <AutomationTriggerList
                     host="config_policy"

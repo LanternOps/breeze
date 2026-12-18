@@ -318,7 +318,8 @@
     "filters": {
       "allStatus": "All Status",
       "allTriggers": "All triggers",
-      "trigger": "Trigger"
+      "trigger": "Trigger",
+      "triggerLoadedOnly": "The trigger filter covers the runs loaded so far. Load more to search older runs."
     },
     "status": {
       "success": "Success",
@@ -387,6 +388,7 @@
       }
     },
     "counters": "Covered {{covered}}, dropped {{dropped}} events in the last 7 days",
+    "countersUnavailable": "Drop counts are not available right now.",
     "rateLimitWarning": "Events were dropped by the rate limit in the last day",
     "rateLimitNote": "Event triggers are rate limited. Events over the limit are dropped and counted in the run history."
   },

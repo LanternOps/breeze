@@ -206,6 +206,7 @@
         "removeTrigger": "Supprimer le déclencheur {{number}}",
         "removeLastTitle": "Supprimer le dernier déclencheur ?",
         "removeLastMessage": "Cette automatisation n’aura plus de déclencheur et ne s’exécutera que lorsqu’elle est lancée manuellement.",
+        "unknownTriggerType": "Cette automatisation a un type de déclencheur que cette version ne reconnaît pas (« {{type}} »). Il est conservé tel qu'enregistré ; ajoutez un déclencheur pour le remplacer.",
         "removeLastConfirm": "Supprimer le déclencheur",
         "quietPeriod": "Période de silence (minutes)",
         "quietPeriodHelp": "Minutes d’attente après une exécution sur un appareil avant qu’un déclencheur puisse y relancer cette automatisation. 0 désactive la période.",

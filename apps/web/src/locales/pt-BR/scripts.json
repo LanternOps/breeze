@@ -313,7 +313,8 @@
     "filters": {
       "allStatus": "Todos os status",
       "allTriggers": "Todos os gatilhos",
-      "trigger": "Gatilho"
+      "trigger": "Gatilho",
+      "triggerLoadedOnly": "O filtro de gatilho abrange as execuções carregadas até agora. Carregue mais para pesquisar execuções mais antigas."
     },
     "status": {
       "success": "Sucesso",
@@ -387,6 +388,7 @@
       }
     },
     "counters": "{{covered}} eventos cobertos, {{dropped}} descartados nos últimos 7 dias",
+    "countersUnavailable": "A contagem de eventos descartados não está disponível no momento.",
     "rateLimitWarning": "Eventos foram descartados pelo limite de taxa no último dia",
     "rateLimitNote": "Os gatilhos de evento têm limite de taxa. Eventos acima do limite são descartados e contados no histórico de execuções."
   },

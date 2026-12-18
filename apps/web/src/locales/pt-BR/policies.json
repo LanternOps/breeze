@@ -206,6 +206,7 @@
         "removeTrigger": "Remover gatilho {{number}}",
         "removeLastTitle": "Remover o último gatilho?",
         "removeLastMessage": "Esta automação ficará sem gatilhos e só será executada quando iniciada manualmente.",
+        "unknownTriggerType": "Esta automação tem um tipo de gatilho que esta versão não reconhece (\"{{type}}\"). Ele é mantido como foi salvo; adicione um gatilho para substituí-lo.",
         "removeLastConfirm": "Remover gatilho",
         "quietPeriod": "Período de silêncio (minutos)",
         "quietPeriodHelp": "Minutos de espera após uma execução em um dispositivo antes que um gatilho possa iniciar esta automação ali novamente. 0 desativa.",

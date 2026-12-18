@@ -65,7 +65,8 @@ export function runTriggerLabel(
 export type TriggerCounterTotal = { triggerKey: string; covered: number; dropped: number };
 
 /** Seven-day totals per trigger, only for triggers with a non-zero count. */
-export function sumTriggerCounters(counters: TriggerCounter[]): TriggerCounterTotal[] {
+export function sumTriggerCounters(counters: TriggerCounter[] | null): TriggerCounterTotal[] {
+  if (!counters) return [];
   const totals = new Map<string, TriggerCounterTotal>();
   for (const counter of counters) {
     const total = totals.get(counter.triggerKey) ?? { triggerKey: counter.triggerKey, covered: 0, dropped: 0 };
@@ -80,8 +81,8 @@ export function sumTriggerCounters(counters: TriggerCounter[]): TriggerCounterTo
  * Whether events were dropped in the latest day the counters hold, when that
  * day is today or yesterday (UTC).
  */
-export function hasRecentDrops(counters: TriggerCounter[], now: Date = new Date()): boolean {
-  if (counters.length === 0) return false;
+export function hasRecentDrops(counters: TriggerCounter[] | null, now: Date = new Date()): boolean {
+  if (!counters || counters.length === 0) return false;
   const latest = counters.reduce((max, counter) => (counter.day > max ? counter.day : max), '');
   const day = (offset: number) => new Date(now.getTime() - offset * 86_400_000).toISOString().slice(0, 10);
   if (latest !== day(0) && latest !== day(1)) return false;

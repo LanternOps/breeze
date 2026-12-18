@@ -5,6 +5,7 @@ import AutomationRunHistory, { EventRateLimitNote, type RunHistorySource } from 
 import { toRunHistoryRun } from './automationRunData';
 import { fetchWithAuth } from '@/stores/auth';
 import { i18n } from '@/lib/i18n';
+import type { AutomationRunTriggerRef, AutomationTriggerCounter, AutomationTriggerCounters } from '@breeze/shared';
 
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 
@@ -26,7 +27,8 @@ const source: RunHistorySource = {
   ],
 };
 
-const apiRun = (id: string, over: Record<string, unknown> = {}) => ({
+// Typed from the shared run-list shapes, so a rename there breaks these mocks.
+const apiRun = (id: string, over: Partial<AutomationRunTriggerRef> & Record<string, unknown> = {}) => ({
   id,
   status: 'success',
   triggeredBy: 'schedule:2026-01-01',
@@ -39,9 +41,22 @@ const apiRun = (id: string, over: Record<string, unknown> = {}) => ({
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-function serve(runs: unknown[], triggerCounters: unknown[] = []) {
-  fetchMock.mockResolvedValue(json({ data: runs, pagination: { nextCursor: null }, triggerCounters }));
+function serve(runs: unknown[], triggerCounters: AutomationTriggerCounters = []) {
+  fetchMock.mockResolvedValue(json({ data: runs, pagination: { limit: 50, nextCursor: null }, triggerCounters }));
 }
+
+// A body the shared type forbids, for the malformed-input tests.
+function serveRaw(runs: unknown[], triggerCounters: unknown) {
+  fetchMock.mockResolvedValue(json({ data: runs, pagination: { limit: 50, nextCursor: null }, triggerCounters }));
+}
+
+const counter = (over: Partial<AutomationTriggerCounter>): AutomationTriggerCounter => ({
+  triggerKey: EVENT_ID,
+  day: '2026-01-01',
+  covered: 0,
+  dropped: 0,
+  ...over,
+});
 
 const baseRuns = () => [
   apiRun('run-s', { triggerKind: 'schedule', triggerKey: SCHEDULE_ID }),
@@ -159,5 +174,53 @@ describe('AutomationRunHistory triggers', () => {
   it('exports an event rate limit note', () => {
     render(<EventRateLimitNote />);
     expect(screen.getByTestId('event-rate-limit-note')).toHaveTextContent(/rate limit/i);
+  });
+
+  it('says the counters are not available when the API has none (no Redis), not zero drops', async () => {
+    serve(baseRuns(), null);
+    render(<AutomationRunHistory source={source} isOpen onClose={noop} />);
+    expect(await screen.findByTestId('trigger-counters-unavailable')).toHaveTextContent('not available');
+    expect(screen.queryByTestId('trigger-counters')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('event-rate-limit-warning')).not.toBeInTheDocument();
+  });
+
+  it('does not say unavailable when the counters are an empty list', async () => {
+    serve(baseRuns(), []);
+    render(<AutomationRunHistory source={source} isOpen onClose={noop} />);
+    await screen.findAllByTestId('run-trigger');
+    expect(screen.queryByTestId('trigger-counters-unavailable')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a non-list', { oops: true }],
+    ['an entry without a day', [{ triggerKey: EVENT_ID, covered: 1, dropped: 9 }]],
+    ['an entry with a non-numeric count', [{ triggerKey: EVENT_ID, day: '2026-01-01', covered: 1, dropped: '9' }]],
+  ])('reads %s as not available, never as no drops', async (_name, raw) => {
+    serveRaw(baseRuns(), raw);
+    render(<AutomationRunHistory source={source} isOpen onClose={noop} />);
+    expect(await screen.findByTestId('trigger-counters-unavailable')).toBeInTheDocument();
+    expect(screen.queryByTestId('trigger-counters')).not.toBeInTheDocument();
+  });
+
+  it('keeps a counter list that is valid when its zero days are listed', async () => {
+    serve(baseRuns(), [counter({ day: today(), covered: 2, dropped: 0 })]);
+    render(<AutomationRunHistory source={source} isOpen onClose={noop} />);
+    expect(await screen.findAllByTestId('trigger-counters')).toHaveLength(1);
+    expect(screen.queryByTestId('trigger-counters-unavailable')).not.toBeInTheDocument();
+  });
+
+  it('labels the trigger filter as covering the loaded runs while older pages remain', async () => {
+    fetchMock.mockResolvedValue(
+      json({ data: baseRuns(), pagination: { limit: 50, nextCursor: 'run-e' }, triggerCounters: [] }),
+    );
+    render(<AutomationRunHistory source={source} isOpen onClose={noop} />);
+    expect(await screen.findByTestId('run-trigger-filter-note')).toHaveTextContent('runs loaded so far');
+  });
+
+  it('shows no filter note when every run is loaded', async () => {
+    serve(baseRuns());
+    render(<AutomationRunHistory source={source} isOpen onClose={noop} />);
+    await screen.findAllByTestId('run-trigger');
+    expect(screen.queryByTestId('run-trigger-filter-note')).not.toBeInTheDocument();
   });
 });

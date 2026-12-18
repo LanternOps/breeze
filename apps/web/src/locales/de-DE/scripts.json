@@ -313,7 +313,8 @@
     "filters": {
       "allStatus": "Alle Status",
       "allTriggers": "Alle Auslöser",
-      "trigger": "Auslöser"
+      "trigger": "Auslöser",
+      "triggerLoadedOnly": "Der Trigger-Filter gilt für die bisher geladenen Ausführungen. Lade mehr, um ältere Ausführungen zu durchsuchen."
     },
     "status": {
       "success": "Erfolg",
@@ -387,6 +388,7 @@
       }
     },
     "counters": "{{covered}} Ereignisse abgedeckt, {{dropped}} verworfen in den letzten 7 Tagen",
+    "countersUnavailable": "Die Anzahl verworfener Ereignisse ist derzeit nicht verfügbar.",
     "rateLimitWarning": "Ereignisse wurden im letzten Tag durch das Ratenlimit verworfen",
     "rateLimitNote": "Ereignisauslöser unterliegen einem Ratenlimit. Ereignisse über dem Limit werden verworfen und im Ausführungsverlauf gezählt."
   },

@@ -706,3 +706,81 @@ describe('AutomationTab — trigger list save payload (#13824)', () => {
     expect(saveMock).not.toHaveBeenCalled();
   });
 });
+
+describe('AutomationTab — run history labels and unknown legacy trigger type (#13839 round 2)', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en');
+    vi.clearAllMocks();
+  });
+
+  const TRIGGER_ID = '11111111-1111-4111-8111-111111111111';
+  const ITEM_KEY = '33333333-3333-4333-8333-333333333333';
+  const command = { type: 'execute_command', command: 'whoami' };
+
+  const link = (item: Record<string, unknown>) => ({
+    id: 'link-1',
+    featureType: 'automation',
+    featurePolicyId: null,
+    inlineSettings: { items: [{ name: 'Nightly', enabled: true, itemKey: ITEM_KEY, actions: [command], onFailure: 'stop', ...item }] },
+  }) as never;
+
+  it('labels runs from the saved triggers, not from unsaved edits', async () => {
+    fetchMock.mockImplementation(async (url) =>
+      String(url).includes('/automation-runs')
+        ? makeJsonResponse({
+            data: [{
+              id: 'run-1', status: 'success', triggeredBy: 'schedule:2026-01-01', startedAt: '2026-01-01T06:00:00.000Z',
+              devicesTargeted: 1, devicesSucceeded: 1, devicesFailed: 0, triggerKind: 'schedule', triggerKey: TRIGGER_ID,
+            }],
+            pagination: { limit: 50, nextCursor: null },
+            triggerCounters: [],
+          })
+        : makeJsonResponse({ data: CATALOG }),
+    );
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={link({ triggers: [{ id: TRIGGER_ID, kind: 'schedule', cron: '15 6 * * *', timezone: 'UTC' }], quietPeriodMinutes: 60 })}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { expanded: false })[0]);
+    fireEvent.change(screen.getByTestId('automation-0-trigger-0-cron'), { target: { value: '0 3 * * *' } });
+    fireEvent.click(screen.getByTestId('automation-item-run-history-0'));
+    expect(await screen.findByTestId('run-trigger')).toHaveTextContent('Schedule, daily 06:15');
+  });
+
+  it('shows an unknown legacy trigger type as unknown and keeps it on save', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: CATALOG }));
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={link({ triggerType: 'alert_rule', cronExpression: '', timezone: 'UTC', eventType: '' })}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { expanded: false })[0]);
+    expect(screen.getByTestId('automation-0-unknown-trigger')).toHaveTextContent('alert_rule');
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    const [item] = saveMock.mock.calls[0][1].inlineSettings.items;
+    expect(item.triggerType).toBe('alert_rule');
+    expect(item.triggers).toEqual([]);
+  });
+
+  it('does not flag a known legacy type as unknown', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: CATALOG }));
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={link({ triggerType: 'manual', cronExpression: '', timezone: 'UTC', eventType: '' })}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { expanded: false })[0]);
+    expect(screen.queryByTestId('automation-0-unknown-trigger')).not.toBeInTheDocument();
+  });
+});
