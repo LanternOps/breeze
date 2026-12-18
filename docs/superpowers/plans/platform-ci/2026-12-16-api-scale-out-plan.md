@@ -356,8 +356,8 @@ API process.
 | Group re-evaluation coalescing | read-then-write on one BullMQ job (`jobs/deviceGroupJobs.ts:184-214`), serialized only in-process by `afterCommitEnqueueChains` (`:277, :312-340`) (verified); the code notes the heartbeat path already races across processes | Concurrent reports drop one request's changed fields | W4b |
 | Patch-hold registry | `registerTypeHold('install_patches', …)` at `services/patchJobFinalizer.ts:158` into `services/commandClaimEligibility.ts:248` (reported). Loaded at boot on every API process: `index.ts:198` → `routes/agentWs.ts:137` → `services/commandResultHandlers.ts:75` (reported) | **Safe for full API instances.** Only an entry point that skips that import chain (C1, or a future one) would claim without the hold | W4a (guard test); C1 if built |
 | OneDrive membership cache | `services/onedriveGraph.ts:203`, 30 min positive (`:166`), 5 min negative (`:174`); classified `process-local` in the cache contract (reported, `__tests__/processLocalCaches.contract.test.ts:91`) | Up to N × Graph calls; processes can disagree within the TTL. **Accepted bound** (A§5.3 item 3) | W6 states it |
-| AI streaming sessions | `services/streamingSessionManager.ts:929` `sessions` (verified); interrupt, pause, plan approve and abort, attach in `routes/ai.ts` and `routes/aiAttach.ts` (reported) | Control calls on a non-owner answer 404 or 409; attach answers `unavailable` | W4d |
-| Client AI tool waiters | `services/clientAiToolBridge.ts:43`, `services/clientSessionTools.ts:191, :193`; resolved by a helper POST (`routes/helper/index.ts:629-634`) (reported) | POST on a non-owner gets 404; the tool call times out | W4d |
+| AI streaming sessions | `services/streamingSessionManager.ts:929` `sessions` (verified); interrupt, pause, plan approve and abort, attach in `routes/ai.ts` and `routes/aiAttach.ts` (reported) | Control calls on a non-owner answer 404 or 409; attach answers `unavailable` | W4d: pinned to the AI slot (#14256); per-session routing #14428 |
+| Client AI tool waiters | `services/clientAiToolBridge.ts:43`, `services/clientSessionTools.ts:191, :193`; resolved by a helper POST (`routes/helper/index.ts:629-634`) (reported) | POST on a non-owner gets 404; the tool call times out | W4d: pinned to the AI slot (#14256); per-session routing #14428 |
 | Chunked software uploads | temp file under `tmpdir()/breeze-uploads`; the route documents a single-instance constraint (`routes/softwareUploads.ts:17-25`, verified); fails closed with 409 `upload_instance_mismatch` (reported) | Uploads fail when chunks reach different processes | W4c |
 | Screenshots | `SCREENSHOT_DIR` on the container's own disk (`services/screenshotStorage.ts:166`, verified; default under `/tmp`, reported) | Reads on another process miss the file; purge jobs unlink only local files | W4c |
 | AI SDK transcripts | under the SDK child's home or `CLAUDE_CONFIG_DIR` on the container (reported, location inferred) | Resume on another process finds no transcript | W4c |
@@ -377,7 +377,7 @@ API process.
 | Backup readiness hysteresis | `routes/backup/readinessCalculator.ts:179` `lowReadinessState` (verified) | A remembers "low" while B handles the recovery; A then suppresses the next real low alert | W4e |
 | Dev push downloads | `routes/devPush.ts:50-56` `pendingDownloads` (verified); a development feature | The agent's download on B misses A's token and file | W4a classifies `per-process-ok` with a stated single-API requirement; W6 states it |
 | Portal sessions outside production | Redis is used when `PORTAL_STATE_BACKEND=redis` or `NODE_ENV=production` (`services/portal/rateLimit.ts:16-18`, verified) | A multi-process non-production stack loses portal sessions | W4e (same rule as event WS tickets) |
-| Script-builder and client AI sessions | interrupt via `streamingSessionManager` in `routes/scriptAi.ts:460` (verified); add-in sessions in `routes/clientAi/sessions.ts` (reported) | As AI streaming sessions | W4d |
+| Script-builder and client AI sessions | interrupt via `streamingSessionManager` in `routes/scriptAi.ts:460` (verified); add-in sessions in `routes/clientAi/sessions.ts` (reported) | As AI streaming sessions | W4d: pinned to the AI slot (#14256) |
 | **Already done, dropped from W4** | tenant disconnect fans out through the relay facade (`services/tenantLifecycle.ts:142-190`, reported); orphaned result expectations are in Redis with a memory fallback only when Redis is down (`services/orphanedResultExpectations.ts:11-27`, reported); credential-generation disconnects already publish over Redis besides the local close (verified at all four callers) | — | — |
 | **Timers** | topology loops and other `global` workers run only in the worker under `BREEZE_ROLE=api` (verified, Global Constraints) | Multiply only with N `all` processes or worker replicas | out of scope (#4144) |
 
@@ -793,27 +793,52 @@ One agent, **Sonnet**, **Opus** review (upload checks are integrity checks).
 
 ## W4d — AI sessions and client AI tools across processes
 
-**Goal:** session control, attach and helper tool callbacks work from any process, or answer an
-honest `unavailable` (spec W4 AI row). Gate B D2: Redis owner claim and cross-process waiters to the
-owner; console cookie affinity only as an optimization for attach and the stream.
+**Superseded design (Gate B D2).** A Redis owner claim per session, forwarding of turns to the owner,
+and session control through W2d's `clusterWaiters`. Withdrawn by the owner decision of 2026-12-17: for
+the first multi-process release all AI-session traffic goes to one API process, chosen at the proxy.
+Routing each session to its own process is #14428.
 
-**Files:** `services/streamingSessionManager.ts`, `routes/ai.ts`, `routes/aiAttach.ts`,
-`services/clientAiToolBridge.ts`, `services/clientSessionTools.ts`, `routes/helper/index.ts`, the
-proxy files (if cookie affinity is chosen).
+**As built (#14256).** The contract is item 8 of `services/apiSlots.ts`.
 
-**Design (Gate B D2):** each live AI session has one owner, claimed in Redis (`SET NX` with a renewed
-TTL, keyed by session id) by the process that runs it; a second process that receives a new turn,
-add-in event or message for that session forwards it to the owner instead of starting its own run.
-Helper tool callbacks and session control (interrupt, pause, plan approve and abort, the script builder's
-interrupt in `routes/scriptAi.ts:460`, add-in sessions in `routes/clientAi/sessions.ts`) use W2d's
-`clusterWaiters` to reach the owner. Browser cookie affinity on the console handle is an optimization
-for attach and the SSE stream only; it does not establish ownership, because separate clients can
-reach different processes. When the owner is gone, attach answers `unavailable` and the client
-re-attaches.
+- `BREEZE_AI_SLOT` names the slot whose process serves every AI session; unset, it is the first slot of
+  `BREEZE_API_SLOTS`. A value that is not a listed slot refuses boot, on every role, and only when slots
+  are configured. With no slots it is not read.
+- **Proxy.** `docker/render-caddy-api-slots.sh` adds two handles when slots are configured. One sits just
+  before `handle @api` and serves the pinned families from a copy of that handle; the other sits just
+  before `handle @streaming` and serves the pinned streaming paths from a copy of that one. Only the
+  upstream is replaced (`<AI slot>:3001`): the compression, the flush settings and both client-certificate
+  header stages are the shipped ones, and no slot is asserted. The pinned families are
+  `/api/v1/ai/sessions[/*]`, `/api/v1/ai/script-builder[/*]`,
+  `/api/v1/ai/script-proposals/*/request-changes`, `/api/v1/client-ai/sessions[/*]` and
+  `/api/v1/helper/chat/*`; the streaming ones are `/api/v1/ai/sessions/*/stream` and
+  `/api/v1/helper/chat/sessions/*/messages`. A slot route (`/i/<slot>/…`) carries none of them, and clients
+  never build one for AI. With no slots the proxy file renders byte for byte as before.
+- **API.** `middleware/aiProcessPin.ts`, mounted by each of the five routers after its authentication,
+  on the same paths. On a process that is not the AI slot's it answers 503 `AI_PROCESS_ELSEWHERE`,
+  `retryable: true`, `Retry-After: 5`, before any session work, and counts
+  `breeze_ai_pin_refusals_total`. An unauthenticated caller gets the answer it gets today; the refusal is
+  the same for every request of the family. Permissions are checked on the AI process. With no slots the
+  middleware passes every request through.
+- **No client change.** The web app, the mobile app and the helper send `/api/v1/…` paths on the server's
+  origin; an Office add-in reaches the API only under `/api/v1/client-ai/…`, the only mount.
+- **Background work.** No timer or job of an API process reads the session maps of another one. The
+  eviction timer sweeps only its own map, which is empty on a process that is not the AI slot's. The
+  chat-run bridge lives in the process that launched the run, which is the AI process. The script-verify
+  worker runs in the worker, whose map is always empty: its live notice to the author is skipped as it
+  is today with a separate worker, and the `ai_messages` row stays the record.
+- Red: `__tests__/multiApi/aiPin.test.ts` against two real processes, per client family (console chat
+  and attach, script builder, helper chat and tool result, add-in events and message, mobile chat);
+  controls from any entry; the direct refusal; the stream through the pin. The stack's model stub
+  (`__tests__/multiApi/llmStub.mjs`) keeps a turn live.
 
-- [ ] Red: `two processes receiving turns for one session run one turn at a time on the owner`;
-  `interrupt, pause, approve-plan and abort-plan sent to a non-owner act on the owner's session`; `a helper POST on a non-owner resolves the owner's waiter`; `attach on a non-owner answers
-  unavailable, never 500`.
+**For W5a:** set `BREEZE_AI_SLOT` (or accept the first slot), give the proxy the same value as the API
+processes, and say in the release notes and W6 docs that AI capacity and availability are those of one
+process: while the AI process is down, AI requests fail with the clients' existing unavailable handling
+and everything else keeps working. Draining or restarting the AI process ends its live AI sessions, as a
+restart of the single process does today.
+
+**For W5c:** a rolling deploy either drains the AI slot last, or accepts that its live AI sessions end
+when it is replaced. The deploy runbook states which. No code in this wave.
 
 ### Execution split and parallelism (W4d)
 

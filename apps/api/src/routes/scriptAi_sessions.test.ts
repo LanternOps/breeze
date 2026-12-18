@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 // ── Mocks ──────────────────────────────────────────────────────────
@@ -370,5 +370,32 @@ describe('scriptAi routes — session CRUD', () => {
       const res = await app.request(`/ai/script-builder/sessions/${SESSION_ID}`);
       expect(res.status).toBe(404);
     });
+  });
+});
+
+describe('script builder on an API process that is not the AI slot (#13656 W4d)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setAuth();
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('refuses every script builder route after authentication, with the typed retryable answer', async () => {
+    for (const [method, path] of [['POST', '/ai/script-builder/sessions'], ['GET', `/ai/script-builder/sessions/${SESSION_ID}`],
+      ['POST', `/ai/script-builder/sessions/${SESSION_ID}/messages`], ['POST', `/ai/script-builder/sessions/${SESSION_ID}/interrupt`]]) {
+      const res = await makeApp().request(path!, { method, headers: { 'Content-Type': 'application/json' }, ...(method === 'POST' ? { body: '{}' } : {}) });
+      expect({ path, status: res.status, code: ((await res.json()) as { code?: string }).code, retryAfter: res.headers.get('retry-after') })
+        .toEqual({ path, status: 503, code: 'AI_PROCESS_ELSEWHERE', retryAfter: '5' });
+    }
+    expect(authMiddleware).toHaveBeenCalled();
+    expect(streamingSessionManager.interrupt).not.toHaveBeenCalled();
+  });
+
+  it('an unauthenticated caller gets the authentication answer of main', async () => {
+    vi.mocked(authMiddleware).mockImplementation((c: any) => c.json({ error: 'Unauthorized' }, 401));
+    const res = await makeApp().request('/ai/script-builder/sessions', { method: 'POST' });
+    expect(res.status).toBe(401);
   });
 });

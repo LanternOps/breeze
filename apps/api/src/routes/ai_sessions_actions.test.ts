@@ -204,7 +204,7 @@ import { getUsageSummary, updateBudget, getSessionHistory } from '../services/ai
 import { streamingSessionManager } from '../services/streamingSessionManager';
 import { runPreFlightChecks, abortActivePlan, settleBlockedTurnForNewMessage } from '../services/aiAgentSdk';
 import { reserveAiBudget, releaseUnusedAiBudgetReservation } from '../services/aiBudgetReservations';
-import { withAuthDbAccessContext } from '../middleware/auth';
+import { authMiddleware, withAuthDbAccessContext } from '../middleware/auth';
 
 const ORG_ID = 'org-111';
 const SESSION_ID = '11111111-1111-1111-1111-111111111111';
@@ -829,4 +829,44 @@ describe('AI routes', () => {
     );
   });
 
+});
+
+describe('AI session routes on an API process that is not the AI slot (#13656 W4d)', () => {
+  let app: Hono;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+    app = new Hono();
+    app.route('/ai', aiRoutes);
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each([
+    ['POST', '/ai/sessions'], ['GET', '/ai/sessions'], ['POST', `/ai/sessions/${SESSION_ID}/messages`],
+    ['POST', `/ai/sessions/${SESSION_ID}/interrupt`], ['POST', `/ai/sessions/${SESSION_ID}/pause`],
+    ['POST', `/ai/sessions/${SESSION_ID}/approve-plan`], ['POST', `/ai/sessions/${SESSION_ID}/abort-plan`],
+    ['GET', `/ai/sessions/${SESSION_ID}/stream`],
+  ])('%s %s is refused after authentication, before the route', async (method, path) => {
+    const res = await app.request(path, { method, headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' }, ...(method === 'POST' ? { body: '{}' } : {}) });
+    expect({ status: res.status, code: ((await res.json()) as { code?: string }).code, retryAfter: res.headers.get('retry-after') })
+      .toEqual({ status: 503, code: 'AI_PROCESS_ELSEWHERE', retryAfter: '5' });
+    expect(authMiddleware).toHaveBeenCalled();
+    expect(getSession).not.toHaveBeenCalled();
+    expect(streamingSessionManager.interrupt).not.toHaveBeenCalled();
+  });
+
+  it('an unauthenticated caller gets the authentication answer of main', async () => {
+    vi.mocked(authMiddleware).mockImplementationOnce((c: any) => c.json({ error: 'Unauthorized' }, 401));
+    const res = await app.request(`/ai/sessions/${SESSION_ID}/interrupt`, { method: 'POST' });
+    expect(res.status).toBe(401);
+  });
+
+  it('the AI slot serves them', async () => {
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-1');
+    vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
+    vi.mocked(streamingSessionManager.interrupt).mockResolvedValueOnce({ interrupted: true });
+    const res = await app.request(`/ai/sessions/${SESSION_ID}/interrupt`, { method: 'POST', headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(200);
+  });
 });

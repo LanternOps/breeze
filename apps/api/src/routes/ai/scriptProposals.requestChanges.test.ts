@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const loadScriptProposalDetail = vi.fn();
 const transitionProposal = vi.fn();
@@ -140,5 +140,25 @@ describe('POST /:id/request-changes', () => {
     expect(await res.json()).toEqual({ error: 'proposal_not_requestable' });
     expect(denyIntentForProposal).not.toHaveBeenCalled();
     expect(postProposalOutcomeToAuthor).not.toHaveBeenCalled();
+  });
+});
+
+describe('on an API process that is not the AI slot (#13656 W4d)', () => {
+  beforeEach(() => {
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('refuses request-changes, whose notice reaches the live session, before it changes anything', async () => {
+    const res = await post({ note: 'Narrow the service filter.' });
+    expect({ status: res.status, code: ((await res.json()) as { code?: string }).code }).toEqual({ status: 503, code: 'AI_PROCESS_ELSEWHERE' });
+    expect(transitionProposal).not.toHaveBeenCalled();
+    expect(postProposalOutcomeToAuthor).not.toHaveBeenCalled();
+  });
+
+  it('serves the rest of the surface, which is durable only', async () => {
+    const res = await aiScriptProposalRoutes.request(`/${ID}`);
+    expect(res.status).toBe(200);
   });
 });
