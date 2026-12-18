@@ -295,6 +295,38 @@ export async function finalizePatchJobDevice(
   return { applied };
 }
 
+/**
+ * The synchronous door (the per-device patch task) inside a transaction the CALLER holds (#14423): as
+ * {@link finalizePatchJobDevice}, but the restart a run owes is written with `deferDelivery` through that
+ * transaction, and `deliver` pushes it. The caller runs `deliver` after its transaction has committed, with no
+ * DB context held, and never after a rollback: pushed from inside it, the restart reached the agent before its row
+ * was visible, or for a recording that then rolled back, and with a second API process the relay refused it. A
+ * process that dies in between leaves the row `pending` for the heartbeat. `deliver` never rejects.
+ */
+export async function finalizePatchJobDeviceDeliveringAfterCommit(
+  input: FinalizePatchJobDeviceInput,
+): Promise<{ applied: boolean; deliver?: () => Promise<void> }> {
+  const { applied, deliver } = await finalizeWithReboot(input, (deviceId, reason, options) =>
+    executeReboot(deviceId, reason, { ...options, deferDelivery: true }));
+  if (!deliver) return { applied };
+  return {
+    applied,
+    deliver: async () => {
+      try {
+        const pushed = await deliver();
+        // The claim's own checks refused the restart: reported as when it was pushed inside executeReboot.
+        if (pushed.ok && pushed.delivery === 'cancelled') {
+          reportRebootDispatchFailure(input.deviceId, cancelledCommandError(pushed.cancelReason));
+        }
+      } catch (err) {
+        // `deliver` answers rather than rejects; should it ever throw, the row is committed and still reaches the
+        // agent with its heartbeat, and the task that recorded the result is not failed for it.
+        captureException(err instanceof Error ? err : new Error(String(err)));
+      }
+    },
+  };
+}
+
 async function finalizeWithReboot(
   input: FinalizePatchJobDeviceInput,
   queueReboot: QueueReboot,
