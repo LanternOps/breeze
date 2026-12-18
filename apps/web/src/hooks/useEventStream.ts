@@ -93,9 +93,12 @@ export function useEventStream(options: EventStreamOptions) {
         // 403 = the caller lacks the read permission the stream requires.
         // Retrying cannot change that; pages fall back to their own polling.
         if (res.status === 403) return;
-        ticketFailuresRef.current++;
+        // 5xx and 429 are transient (the server's Redis can be down for a while):
+        // back off and keep retrying without counting toward the give-up limit.
+        const transient = res.status >= 500 || res.status === 429;
+        if (!transient) ticketFailuresRef.current++;
         // Stop retrying after repeated ticket failures to avoid burning refresh tokens
-        if (ticketFailuresRef.current >= MAX_TICKET_RETRIES) {
+        if (!transient && ticketFailuresRef.current >= MAX_TICKET_RETRIES) {
           console.warn('[useEventStream] Giving up after', MAX_TICKET_RETRIES, 'ticket failures');
           return;
         }

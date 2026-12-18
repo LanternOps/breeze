@@ -180,12 +180,50 @@ describe('an OAuth provider model without a table, on two API processes', () => 
     await expect(adapter(B, 'PushedAuthorizationRequest').find('p2')).resolves.toBeUndefined();
   });
 
+  // #14376 item 2: with mixed TTLs, an expired newer record leaves the index
+  // before a live older one is dropped for room.
+  it('drops records that have expired before it drops a live older one for room', async () => {
+    const cap = 2;
+    const save = (i: Instance, id: string, ttl: number) => i.store.saveRedisModel('PushedAuthorizationRequest', id, { jti: id }, { expiresInSeconds: ttl, cap });
+    await save(A, 'live-old', 60);
+    await save(B, 'short-new', 1);
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    await save(A, 'live-new', 60);
+
+    await expect(adapter(B, 'PushedAuthorizationRequest').find('live-old')).resolves.toEqual({ jti: 'live-old' });
+    await expect(adapter(B, 'PushedAuthorizationRequest').find('live-new')).resolves.toEqual({ jti: 'live-new' });
+    expect(await getTestRedis().zcard('oauth:model-index:PushedAuthorizationRequest')).toBe(2);
+
+    // The cap still holds once nothing has expired.
+    await save(B, 'live-newest', 60);
+    await expect(adapter(A, 'PushedAuthorizationRequest').find('live-old')).resolves.toBeUndefined();
+    await expect(adapter(A, 'PushedAuthorizationRequest').find('live-newest')).resolves.toEqual({ jti: 'live-newest' });
+  });
+
+  it('keeps no expiry entry for a record saved again without a TTL, or destroyed', async () => {
+    const hash = (id: string) => createHash('sha256').update(id).digest('hex');
+    const expiryKey = 'oauth:model-expiry:RegistrationAccessToken';
+    await adapter(A, 'RegistrationAccessToken').upsert('exp-1', { jti: 'exp-1' }, 60);
+    await adapter(A, 'RegistrationAccessToken').upsert('exp-2', { jti: 'exp-2' }, 60);
+    expect(await getTestRedis().zscore(expiryKey, hash('exp-1'))).not.toBeNull();
+
+    await adapter(B, 'RegistrationAccessToken').upsert('exp-1', { jti: 'exp-1' });
+    expect(await getTestRedis().zscore(expiryKey, hash('exp-1'))).toBeNull();
+    // Follows the index: no end once a record without a TTL is in it.
+    expect(await getTestRedis().pttl(expiryKey)).toBe(-1);
+    await adapter(B, 'RegistrationAccessToken').destroy('exp-2');
+    expect(await getTestRedis().zscore(expiryKey, hash('exp-2'))).toBeNull();
+  });
+
   it('the cap index does not outlive the records of a model that expires', async () => {
     await adapter(A, 'PushedAuthorizationRequest').upsert('idx-1', { jti: 'idx-1' }, 60);
     await adapter(A, 'PushedAuthorizationRequest').upsert('idx-2', { jti: 'idx-2' }, 1);
     const ttl = await getTestRedis().pttl('oauth:model-index:PushedAuthorizationRequest');
     expect(ttl).toBeGreaterThan(55_000);
     expect(ttl).toBeLessThanOrEqual(60_000);
+    const expiryTtl = await getTestRedis().pttl('oauth:model-expiry:PushedAuthorizationRequest');
+    expect(expiryTtl).toBeGreaterThan(55_000);
+    expect(expiryTtl).toBeLessThanOrEqual(60_000);
     await adapter(A, 'RegistrationAccessToken').upsert('idx-3', { jti: 'idx-3' });
     await adapter(A, 'RegistrationAccessToken').upsert('idx-4', { jti: 'idx-4' }, 60);
     expect(await getTestRedis().pttl('oauth:model-index:RegistrationAccessToken')).toBe(-1);

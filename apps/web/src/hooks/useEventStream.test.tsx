@@ -207,3 +207,72 @@ describe('useEventStream ticket permission denial', () => {
     warn.mockRestore();
   });
 });
+
+describe('useEventStream ticket failure handling', () => {
+  const failure = (status: number) => ({ ok: false, status, json: async () => ({}) } as Response);
+
+  it.each([503, 429, 500])(
+    'keeps retrying with backoff after more than five consecutive %i ticket answers, then connects',
+    async (status) => {
+      vi.useFakeTimers();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      for (let i = 0; i < 7; i++) fetchMock.mockResolvedValueOnce(failure(status));
+
+      renderHook(() => useEventStream({ onEvent: vi.fn() }));
+      await act(async () => {});
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      for (let i = 0; i < 7; i++) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      }
+
+      expect(fetchMock).toHaveBeenCalledTimes(8);
+      expect(sockets).toHaveLength(1);
+      expect(warn).not.toHaveBeenCalledWith('[useEventStream] Giving up after', expect.anything(), 'ticket failures');
+      warn.mockRestore();
+    },
+  );
+
+  it('does not count 503s toward the give-up limit alongside four 401s', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // Four 401s plus three 503s: the 503s add nothing to the count (4 < 5), so retries continue.
+    for (let i = 0; i < 4; i++) fetchMock.mockResolvedValueOnce(failure(401));
+    for (let i = 0; i < 3; i++) fetchMock.mockResolvedValueOnce(failure(503));
+
+    renderHook(() => useEventStream({ onEvent: vi.fn() }));
+    await act(async () => {});
+    for (let i = 0; i < 7; i++) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(sockets).toHaveLength(1);
+    warn.mockRestore();
+  });
+
+  it.each([401, 400, 404])('gives up after five consecutive %i ticket answers', async (status) => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchMock.mockResolvedValue(failure(status));
+
+    renderHook(() => useEventStream({ onEvent: vi.fn() }));
+    await act(async () => {});
+    for (let i = 0; i < 10; i++) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    }
+
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(sockets).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+    warn.mockRestore();
+  });
+
+  it('stops at once on a 403 without any retry timer', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValue(failure(403));
+    renderHook(() => useEventStream({ onEvent: vi.fn() }));
+    await act(async () => {});
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

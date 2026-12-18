@@ -9,7 +9,8 @@
  *   holds its sha256 and the payload's copy of it (`jti`) is left out and put
  *   back on read, as for refresh tokens.
  * - A model with a cap also has an index of its records in insertion order, so
- *   the oldest are dropped beyond the cap, whichever process wrote them.
+ *   the oldest are dropped beyond the cap, whichever process wrote them, and an
+ *   index of when each expires, so expired records leave first.
  * - While Redis does not answer, every operation fails with
  *   `temporarily_unavailable`. Nothing falls back to memory: another process
  *   could not see it.
@@ -26,6 +27,8 @@ export interface StoredModel { payload: Payload; expiresAt: Date | null }
 const idHash = (id: string) => createHash('sha256').update(id).digest('hex');
 const entryPrefix = (model: string) => `oauth:model:${model}:`;
 const indexKey = (model: string) => `oauth:model-index:${model}`;
+/** The same members as the index, scored by when each record expires (none for a record without a TTL). */
+const expiryKey = (model: string) => `oauth:model-expiry:${model}`;
 
 /** 503 with the RFC 6749 code a client retries on; never says what is down. */
 export class OAuthModelStoreUnavailableError extends errors.OIDCProviderError {
@@ -49,10 +52,14 @@ async function withRedis<T>(act: (redis: Redis) => Promise<T>): Promise<T> {
   }
 }
 
-// KEYS: record, index. ARGV: value, TTL in ms or '', cap, record key prefix, id hash.
-// Ordered by the Redis clock, so processes whose clocks differ agree on "oldest".
-// The index lives as long as its longest-lived record, or without end once a
-// record without a TTL is in it.
+// KEYS: record, index, expiry index. ARGV: value, TTL in ms or '', cap, record
+// key prefix, id hash. Ordered by the Redis clock, so processes whose clocks
+// differ agree on "oldest" and on "expired".
+// Records that have expired leave the index before any record is dropped for
+// room (#14376), so with mixed TTLs a live older record is never dropped while
+// an expired newer one still counts. Their records are already gone by TTL.
+// Both indexes live as long as the longest-lived record, or without end once a
+// record without a TTL is in them.
 const SAVE_CAPPED_LUA = `
 local index_ttl = redis.call('PTTL', KEYS[2])
 if ARGV[2] == '' then
@@ -61,16 +68,33 @@ else
   redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
 end
 local now = redis.call('TIME')
+local now_ms = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000)
+local expired = redis.call('ZRANGEBYSCORE', KEYS[3], '-inf', now_ms)
+for i = 1, #expired, 1000 do
+  redis.call('ZREM', KEYS[2], unpack(expired, i, math.min(i + 999, #expired)))
+end
+redis.call('ZREMRANGEBYSCORE', KEYS[3], '-inf', now_ms)
 redis.call('ZADD', KEYS[2], now[1] * 1000000 + now[2], ARGV[5])
+if ARGV[2] == '' then
+  redis.call('ZREM', KEYS[3], ARGV[5])
+else
+  redis.call('ZADD', KEYS[3], now_ms + tonumber(ARGV[2]), ARGV[5])
+end
 local over = redis.call('ZCARD', KEYS[2]) - tonumber(ARGV[3])
 if over > 0 then
   local dropped = redis.call('ZPOPMIN', KEYS[2], over)
-  for i = 1, #dropped, 2 do redis.call('DEL', ARGV[4] .. dropped[i]) end
+  for i = 1, #dropped, 2 do
+    redis.call('DEL', ARGV[4] .. dropped[i])
+    redis.call('ZREM', KEYS[3], dropped[i])
+  end
 end
 if ARGV[2] == '' then
   redis.call('PERSIST', KEYS[2])
+  redis.call('PERSIST', KEYS[3])
 elseif index_ttl ~= -1 then
-  redis.call('PEXPIRE', KEYS[2], math.max(index_ttl, tonumber(ARGV[2])))
+  local ttl = math.max(index_ttl, tonumber(ARGV[2]))
+  redis.call('PEXPIRE', KEYS[2], ttl)
+  redis.call('PEXPIRE', KEYS[3], ttl)
 end
 return 1
 `;
@@ -116,7 +140,7 @@ export async function saveRedisModel(
   if (options.cap !== null) {
     const { cap } = options;
     await withRedis((redis) => redis.eval(
-      SAVE_CAPPED_LUA, 2, key, indexKey(model), value, ttlMs ?? '', cap, entryPrefix(model), hash,
+      SAVE_CAPPED_LUA, 3, key, indexKey(model), expiryKey(model), value, ttlMs ?? '', cap, entryPrefix(model), hash,
     ));
     return;
   }
@@ -139,7 +163,11 @@ export async function findRedisModel(model: string, id: string): Promise<StoredM
 export async function destroyRedisModel(model: string, id: string): Promise<void> {
   const hash = idHash(id);
   await withRedis(async (redis) => {
-    const results = await redis.multi().del(entryPrefix(model) + hash).zrem(indexKey(model), hash).exec();
+    const results = await redis.multi()
+      .del(entryPrefix(model) + hash)
+      .zrem(indexKey(model), hash)
+      .zrem(expiryKey(model), hash)
+      .exec();
     const failure = results?.find(([error]) => error);
     if (!results || failure) throw failure?.[0] ?? new Error('Unexpected Redis transaction result');
   });
