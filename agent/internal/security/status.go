@@ -1140,6 +1140,17 @@ func CollectStatus(cfg *config.Config) (SecurityStatus, error) {
 		}
 	}
 
+	// Bitdefender on macOS and Linux (status_bitdefender.go). Probed before the
+	// other macOS/Linux sources so a Bitdefender-protected host is attributed
+	// to it; Microsoft Defender on macOS still claims the label only under the
+	// fallback rule (macDefenderClaimsProvider).
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		tally := avTally{providerIdentified: providerIdentified, realTime: realTime, collected: avCollected, failed: avFailed}
+		applyBitdefenderSource(&status, &tally, getBitdefenderProduct)
+		providerIdentified, realTime, avCollected, avFailed = tally.providerIdentified, tally.realTime, tally.collected, tally.failed
+		errs = append(errs, tally.errs...)
+	}
+
 	// macOS AV sources, in attribution order (#9390):
 	//  1. CylancePROTECT / Aurora Endpoint Defense (app bundle + launch daemon probe).
 	//  2. Microsoft Defender for Endpoint (mdatp). It takes the provider label
