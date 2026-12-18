@@ -137,11 +137,11 @@ export const ERROR_CODES = {
   // A command carried the agent's own suspend key; only Breeze's restart
   // rules may set it. The answer is 400.
   BITLOCKER_SUSPEND_NOT_ALLOWED: 'BITLOCKER_SUSPEND_NOT_ALLOWED',
-  // The per-restart `bitLockerChoice` (#13203) was sent with a command that
+  // The per-restart BitLocker choice (#13203) was sent with a command that
   // is not an operator restart (Reboot, Safe Mode, Force reboot); 400.
   BITLOCKER_CHOICE_NOT_APPLICABLE: 'BITLOCKER_CHOICE_NOT_APPLICABLE',
   // A BitLocker-like key was misspelt or placed inside `payload`; send
-  // `bitLockerChoice` at the top level of the body. 400.
+  // the choice at the top level of the body. 400.
   BITLOCKER_CHOICE_MISPLACED: 'BITLOCKER_CHOICE_MISPLACED',
   // The route (the mobile quick action) does not take a BitLocker choice;
   // restart through POST /devices/:id/commands instead. 400.
