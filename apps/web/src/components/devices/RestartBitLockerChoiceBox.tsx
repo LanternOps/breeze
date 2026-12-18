@@ -1,0 +1,33 @@
+import { useTranslation } from 'react-i18next';
+
+type Props = {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  /** Hidden where a BitLocker suspend can never apply. */
+  visible: boolean;
+};
+
+/**
+ * "Don't suspend BitLocker this time" (#13204): per-restart override of a
+ * patch policy that suspends BitLocker before restarts. Callers send
+ * `bitLockerChoice: 'none'` when it is ticked.
+ */
+export default function RestartBitLockerChoiceBox({ checked, onChange, visible }: Props) {
+  const { t } = useTranslation('devices');
+  if (!visible) return null;
+  return (
+    <label className="flex items-start gap-2 text-sm">
+      <input
+        type="checkbox"
+        data-testid="restart-bitlocker-none"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="mt-0.5"
+      />
+      <span>
+        <span className="block font-medium">{t('restartBitLockerChoice.label')}</span>
+        <span className="block text-xs text-muted-foreground">{t('restartBitLockerChoice.hint')}</span>
+      </span>
+    </label>
+  );
+}

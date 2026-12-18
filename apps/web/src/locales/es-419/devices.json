@@ -5945,5 +5945,9 @@
       "retry": "Reintentar",
       "selectAllOrgs": "Seleccione todas las organizaciones para revisar los dispositivos de este grupo."
     }
+  },
+  "restartBitLockerChoice": {
+    "label": "No suspender BitLocker esta vez",
+    "hint": "Si la política de parches de este dispositivo suspende BitLocker antes de los reinicios, omítelo en este reinicio. Es posible que la PC se detenga en la solicitud del PIN o de la clave de BitLocker."
   }
 }
