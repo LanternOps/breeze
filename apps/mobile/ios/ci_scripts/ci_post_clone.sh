@@ -66,8 +66,9 @@ echo "--- repo root: $REPO_ROOT"
 # ---------------------------------------------------------------------------
 # Toolchain. The Xcode Cloud image ships neither Node nor (reliably) CocoaPods,
 # but does ship Homebrew. Root package.json requires the .node-version major
-# (engine-strict), and Homebrew's `node` formula is that major; there is no
-# node@26 keg yet.
+# (engine-strict). Homebrew's `node` formula is that major today and there is no
+# node@26 keg yet; once `node` moves on, the check below fails the build so the
+# hook can switch to the versioned keg.
 # ---------------------------------------------------------------------------
 NODE_MAJOR="$(cut -d. -f1 .node-version)"
 if ! node --version 2>/dev/null | grep -q "^v$NODE_MAJOR\."; then
@@ -76,11 +77,13 @@ if ! node --version 2>/dev/null | grep -q "^v$NODE_MAJOR\."; then
   PATH="$(brew --prefix node)/bin:$PATH"
   export PATH
 fi
+node --version | grep -q "^v$NODE_MAJOR\." ||
+  { echo "error: node $(node --version) is not the .node-version major $NODE_MAJOR" >&2; exit 1; }
 echo "--- node $(node --version)"
 
 # pnpm at the exact version pinned by the root package.json packageManager field.
-corepack enable
-corepack prepare --activate
+# Node 25+ no longer bundles Corepack.
+npm install -g "$(node -p "require('./package.json').packageManager")"
 echo "--- pnpm $(pnpm --version)"
 
 if ! command -v pod >/dev/null 2>&1; then

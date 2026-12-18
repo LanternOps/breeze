@@ -220,10 +220,12 @@ build_envvals || { notify "QA sweep: could not build the secret list"; log "FATA
 NODE_WANT="$(tr -d 'v \n' < .nvmrc 2>/dev/null)"
 if [ -n "$NODE_WANT" ] && [ ! -x "$HOME/.nvm/versions/node/v$NODE_WANT/bin/node" ]; then
   log "installing Node $NODE_WANT (from .nvmrc)"
-  ( export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh" && nvm install "$NODE_WANT" && corepack enable ) >/dev/null 2>&1 \
+  ( export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh" && nvm install "$NODE_WANT" ) >/dev/null 2>&1 \
     || { notify "QA sweep: could not install Node $NODE_WANT from .nvmrc"; exit 1; }
 fi
 [ -n "$NODE_WANT" ] && export PATH="$HOME/.nvm/versions/node/v$NODE_WANT/bin:$PATH"
+# Node 25+ ships no Corepack, so install the packageManager pnpm with npm.
+command -v pnpm >/dev/null || npm install -g "$(node -p "require('./package.json').packageManager")" >/dev/null 2>&1
 command -v pnpm >/dev/null || { notify "QA sweep: pnpm missing for Node $NODE_WANT"; exit 1; }
 
 # Environment fingerprint: image pins, literal compose images, toolchain pins.
