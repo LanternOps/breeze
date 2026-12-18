@@ -5836,6 +5836,7 @@
     "matching": {
       "title": "{{action}}: all matching devices",
       "included": "Included: {{formatted}}",
+      "lockOfflineExpiry": "An offline device is locked only if it reconnects within {{minutes}} minutes; after that the lock expires and never runs.",
       "skippedHeading": "Skipped:",
       "skipped": {
         "excluded": "Unticked: {{formatted}}",
