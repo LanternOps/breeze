@@ -938,3 +938,23 @@ func TestWindowsSessionTargets_IncompleteListingWithoutHelper(t *testing.T) {
 		}
 	})
 }
+
+// A helper reports its user as DOMAIN\user, the session listing as user. Both
+// kinds of session are labelled the same way in one result (lab note).
+func TestWindowsLockTargets_LabelMatchesHelperlessForm(t *testing.T) {
+	helper := &sessionbroker.Session{
+		HelperRole: ipc.HelperRoleUser, AllowedScopes: []string{"run_as_user"},
+		WinSessionID: "2", IdentityKey: "S-1-5-21-b", Username: `PC-01\bo`,
+	}
+	got := windowsLockTargets([]*sessionbroker.Session{helper})
+	stubSessionReadings(t, map[string]sessionbroker.SessionLockReading{"1": {LockKnown: true, ConnectKnown: true}})
+	helperless := windowsSessionsWithoutHelper([]sessionbroker.DetectedSession{
+		{Session: "1", Username: "ana", State: "active", Type: "console"},
+	}, []*sessionbroker.Session{helper})
+	if len(got) != 1 || got[0].label != "session 2 (bo)" {
+		t.Fatalf("helper label = %+v, want session 2 (bo)", got)
+	}
+	if len(helperless) != 1 || helperless[0].label != "session 1 (ana)" {
+		t.Fatalf("helper-less label = %+v, want session 1 (ana)", helperless)
+	}
+}

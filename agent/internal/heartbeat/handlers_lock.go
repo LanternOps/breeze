@@ -228,7 +228,12 @@ func windowsLockTargets(sessions []*sessionbroker.Session) []sessionLockTarget {
 		if prev, ok := byKey[key]; ok && prev.session.PID >= s.PID {
 			continue
 		}
+		// A helper reports DOMAIN\user; the session listing, which labels the
+		// sessions without a helper, reports user. Label both the same way.
 		who := s.Username
+		if i := strings.LastIndex(who, `\`); i >= 0 {
+			who = who[i+1:]
+		}
 		if who == "" {
 			who = s.IdentityKey
 		}
