@@ -580,10 +580,10 @@ describe('an agent that moves during a remote session, on two real API processes
       sql(`UPDATE remote_sessions SET status = 'disconnected', ended_at = now(), end_reason = 'connection_lost' WHERE id = '${id}'`);
       const generation = async () => Number(await redis.get(`remote:ws:{terminal:${id}}:generation`));
       const reservedBefore = await generation();
+      const seen = agent.received.length;
       await expect(Viewer.open(`${PROXY}${slotUrl ?? ''}/api/v1/remote/sessions/${id}/ws?ticket=${ticket}`, 'connected')).rejects.toThrow();
       expect(await generation(), 'the refused ticket took a generation').toBe(reservedBefore + 1);
-      const starts = agent.received.filter((frame) => frame.type === 'terminal_start' && frame.id.startsWith(`term-start-${id}-`));
-      expect(starts, 'it started no shell').toHaveLength(1);
+      expect(agent.received.slice(seen).filter((frame) => frame.type === 'terminal_start'), 'it started no shell').toEqual([]);
       const before = commands(agent, 'terminal_stop').length;
       refusing = false;
       // The old stop goes on: within the 10 s answer wait (and a quarter more) of its last attempt.
