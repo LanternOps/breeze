@@ -238,9 +238,11 @@ export interface DeviceListViewProps {
   gridCard?: (row: DeviceRow) => ReactNode;
   /**
    * Draws the boot profiles of a multi-boot machine together, as the
-   * "Collapse linked inactive profiles" setting says (#14464). Default true.
-   * A list whose rows are one link group (the Linked Profiles tab) turns it
-   * off, so every profile is a plain row.
+   * "Collapse linked inactive profiles" setting says (#14464): offline
+   * profiles may be folded out of sight. Default false, so a list about
+   * particular devices (patch compliance, quarantine, findings, security
+   * pages) never hides one; only the Devices page and an organization's
+   * Devices list turn it on, as the earlier list drew groups only there.
    */
   multibootGroups?: boolean;
   /** Each page of rows as it arrives, so the page's handlers know the rows they act on. */
@@ -368,7 +370,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     onRowsLoaded,
     onMatchingTargets,
     gridCard,
-    multibootGroups = true,
+    multibootGroups = false,
     liveEvents,
     defaultColumns = DEVICE_LIST_DEFAULT_COLUMNS,
     onAccessDenied,

@@ -3121,6 +3121,9 @@
       "useClassic": "Usar a lista clássica",
       "useClassicDescription": "A lista de dispositivos anterior, mantida por mais uma versão.",
       "useNew": "Usar a nova lista"
+    },
+    "listOptions": {
+      "collapseLinked": "Recolher perfis inativos vinculados"
     }
   },
   "filterAddDropdown": {

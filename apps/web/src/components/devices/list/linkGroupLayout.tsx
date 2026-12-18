@@ -122,11 +122,11 @@ export interface LinkGroupLayout {
 export function useLinkGroupLayout({
   testId,
   grid,
-  multiboot = true,
+  multiboot = false,
 }: {
   testId: string;
   grid: boolean;
-  /** False: multi-boot profiles are plain rows whatever the setting says. */
+  /** Off (the default): multi-boot profiles are plain rows whatever the setting says. */
   multiboot?: boolean;
 }): LinkGroupLayout {
   const { t } = useTranslation('devices');

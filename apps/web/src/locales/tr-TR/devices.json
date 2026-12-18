@@ -3121,6 +3121,9 @@
       "useClassic": "Klasik listeyi kullan",
       "useClassicDescription": "Önceki Cihazlar listesi, bir sürüm daha kullanılabilir.",
       "useNew": "Yeni listeyi kullan"
+    },
+    "listOptions": {
+      "collapseLinked": "Bağlantılı etkin olmayan profilleri daralt"
     }
   },
   "filterAddDropdown": {

@@ -3121,6 +3121,9 @@
       "useClassic": "Usa l’elenco classico",
       "useClassicDescription": "Il precedente elenco dei dispositivi, disponibile ancora per una versione.",
       "useNew": "Usa il nuovo elenco"
+    },
+    "listOptions": {
+      "collapseLinked": "Comprimi profili inattivi collegati"
     }
   },
   "filterAddDropdown": {

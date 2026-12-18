@@ -67,6 +67,7 @@ import {
   type DeviceRowsHandler,
 } from './list/DeviceListView';
 import { useClassicDeviceList } from './list/classicList';
+import { useCollapseLinkedProfilesItem } from './list/collapseLinkedProfilesItem';
 import { dialogInHash, setDevicesDialogHash } from './devicesDialogHash';
 import { ActionMenu } from '../shared/ActionMenu';
 import { gatingActionId, type DeviceActionId } from './list/deviceActions';
@@ -2716,6 +2717,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
   // DevicesPage.postCreateHandoff.test.tsx ("keeps the network-asset modal mounted...").
   // #9035: the list/grid toggle lives in each view's header strip (the table's
   // for list, the grid's own for grid) instead of the page header.
+  const collapseLinkedItem = useCollapseLinkedProfilesItem('devices-page-collapse-linked');
   const viewToggle = (
     <div className="flex rounded-md border">
       <button
@@ -3045,6 +3047,8 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
               testId="devices-page-more"
               triggerClassName="flex h-10 w-10 items-center justify-center rounded-md border transition hover:bg-muted"
               items={[
+                // The new list's display option; the classic list keeps its own toolbar toggle.
+                ...(listV2Mode ? [collapseLinkedItem] : []),
                 classic
                   ? {
                       id: 'new-list',
@@ -3199,6 +3203,9 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
           messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
           toolbarOptions={{ orgs, sites, groups: deviceGroups, softwareOptions, onSoftwareSearch: handleSoftwareSearch }}
           groupReview={!inHost}
+          // Offline boot profiles fold out of sight only where the earlier list
+          // folded them: this page and an organization's Devices list (#14464).
+          multibootGroups={!hosted}
           toolbarEnd={inHost ? undefined : viewToggle}
           effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
           refreshKey={listV2RefreshKey + (hosted?.list.refreshKey ?? 0)}

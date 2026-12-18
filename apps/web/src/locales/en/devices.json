@@ -3121,6 +3121,9 @@
       "useClassic": "Use the classic list",
       "useClassicDescription": "The previous Devices list, kept for one more release.",
       "useNew": "Use the new list"
+    },
+    "listOptions": {
+      "collapseLinked": "Collapse linked inactive profiles"
     }
   },
   "filterAddDropdown": {

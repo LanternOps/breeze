@@ -3121,6 +3121,9 @@
       "useClassic": "Klassische Liste verwenden",
       "useClassicDescription": "Die bisherige Geräteliste, noch für ein weiteres Release verfügbar.",
       "useNew": "Neue Liste verwenden"
+    },
+    "listOptions": {
+      "collapseLinked": "Verknüpfte inaktive Profile ausblenden"
     }
   },
   "filterAddDropdown": {

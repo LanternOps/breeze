@@ -3121,6 +3121,9 @@
       "useClassic": "Utiliser la liste classique",
       "useClassicDescription": "L’ancienne liste des appareils, conservée pendant une version de plus.",
       "useNew": "Utiliser la nouvelle liste"
+    },
+    "listOptions": {
+      "collapseLinked": "Réduire les profils inactifs associés"
     }
   },
   "filterAddDropdown": {

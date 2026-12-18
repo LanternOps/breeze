@@ -10,11 +10,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceSummary, FilterConditionGroup } from '@breeze/shared';
 
 import '../../../lib/i18n';
-import { writeLinkedProfileCollapsePreference } from '../../../lib/appearance';
+import { readLinkedProfileCollapsePreference, writeLinkedProfileCollapsePreference } from '../../../lib/appearance';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
 import { formatDeviceOsVersion } from '../osDisplay';
+import { ActionMenu } from '../../shared/ActionMenu';
 import { DeviceListView, type DeviceListViewProps } from './DeviceListView';
+import { useCollapseLinkedProfilesItem } from './collapseLinkedProfilesItem';
 import { serveDeviceList, summary, uuid } from './deviceListTestKit';
 
 vi.mock('../../../stores/auth', async (importOriginal) => ({
@@ -46,11 +48,13 @@ const MB2 = 'multiboot-group-2';
 const VM = 'vm-group-1';
 const EDGE = 'border-l-primary/40';
 
+/** The Devices page's list: multi-boot groups on (the default is off). */
 function renderView(overrides: Partial<DeviceListViewProps> = {}) {
   const props: DeviceListViewProps = {
     context: { scope: 'all' },
     handlers: { reboot: vi.fn() },
     messagingEnabled: false,
+    multibootGroups: true,
     ...overrides,
   };
   return render(<DeviceListView {...props} />);
@@ -167,6 +171,20 @@ describe('DeviceListView: multi-boot link groups (#14464)', () => {
     await within(table()).findAllByRole('row');
     expect(drawn()).toEqual(['mb-1', 'pc-4', 'mb-6']);
     for (const n of [1, 6]) expect(rowOf(n).className).not.toContain(EDGE);
+  });
+
+  it('a mount that does not ask for multi-boot groups draws every profile as a plain row', async () => {
+    serveDeviceList(fetchMock, () => ({
+      rows: [profile(1, 'online'), plain(4), profile(6, 'offline'), summary(8, { hostname: 'mb-8', linkGroupId: MB2, status: 'offline' }), plain(5), summary(9, { hostname: 'mb-9', linkGroupId: MB2, status: 'offline' })],
+      total: 6,
+    }));
+    render(<DeviceListView context={{ scope: 'all' }} handlers={{ reboot: vi.fn() }} messagingEnabled={false} />);
+    await screen.findByTestId(`${LIST}-table`);
+    await within(table()).findAllByRole('row');
+    expect(drawn()).toEqual(['mb-1', 'pc-4', 'mb-6', 'mb-8', 'pc-5', 'mb-9']);
+    for (const n of [1, 6, 8, 9]) expect(rowOf(n).className).not.toContain(EDGE);
+    expect(screen.queryByTestId(`${LIST}-multiboot-toggle-${uuid(1)}`)).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-multiboot-offline-${uuid(8)}`)).toBeNull();
   });
 
   it('turning multi-boot groups off leaves VM host nesting as it is', async () => {
@@ -312,5 +330,35 @@ describe('DeviceListView: multi-boot link groups (#14464)', () => {
     expect(within(grid).getByTestId(`${LIST}-grid-multiboot-member-${uuid(6)}`)).toHaveTextContent(
       'Linked boot profile of mb-3',
     );
+  });
+  it('the menu\'s "Collapse linked inactive profiles" re-arranges the open list at once and is stored', async () => {
+    function PageWithMenu() {
+      const item = useCollapseLinkedProfilesItem('page-collapse-linked');
+      return (
+        <>
+          <ActionMenu label="More actions" testId="page-more" items={[item]} />
+          <DeviceListView context={{ scope: 'all' }} handlers={{ reboot: vi.fn() }} messagingEnabled={false} multibootGroups />
+        </>
+      );
+    }
+    serveDeviceList(fetchMock, () => ({ rows: [profile(1, 'online'), plain(4), profile(6, 'offline')], total: 3 }));
+    render(<PageWithMenu />);
+    await screen.findByTestId(`${LIST}-table`);
+    await within(table()).findAllByRole('row');
+    expect(drawn()).toEqual(['mb-1', 'pc-4']);
+
+    fireEvent.click(screen.getByTestId('page-more'));
+    const item = await screen.findByTestId('page-collapse-linked');
+    expect(item).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(item);
+    expect(drawn()).toEqual(['mb-1', 'pc-4', 'mb-6']);
+    expect(readLinkedProfileCollapsePreference()).toBe('off');
+
+    fireEvent.click(screen.getByTestId('page-more'));
+    const again = await screen.findByTestId('page-collapse-linked');
+    expect(again).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(again);
+    expect(drawn()).toEqual(['mb-1', 'pc-4']);
+    expect(readLinkedProfileCollapsePreference()).toBe('on');
   });
 });
