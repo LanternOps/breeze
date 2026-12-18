@@ -31,7 +31,7 @@ func resumeWalk(t *testing.T, j *snapshotJournal, files []backupFile) (*fileSpoo
 	}
 	t.Cleanup(func() { closeDecisionTest(t, w) })
 	const budget = 4096
-	replay, resumed, err := openSpoolingJournal(j.path, j.header.Identity, journalMaxAge, w, budget)
+	replay, resumed, err := openSpoolingJournal(testJournalPath(t, j.path), j.header.Identity, journalMaxAge, w, budget)
 	if err != nil || !resumed {
 		t.Fatalf("resume=%v err=%v", resumed, err)
 	}

@@ -338,8 +338,7 @@ func TestHelperLockTarget_VerifiesTheSessionLocked(t *testing.T) {
 		{"stays unlocked", []lockState{{known: true}}, lockFailed, errSessionDidNotLock},
 		{"unreadable", []lockState{{}}, lockRequested, ""},
 		{"unreadable after reading unlocked", []lockState{{known: true}, {}}, lockFailed, errSessionDidNotLock},
-		// A remote desktop closed without signing out: nothing shows the
-		// session and reconnecting asks for the password.
+		// A remote desktop can disconnect without the user signing out.
 		{"unlocked but disconnected", []lockState{{known: true, disconnected: true}}, lockDisconnected, ""},
 		{"disconnects after the request", []lockState{{known: true}, {known: true}, {known: true, disconnected: true}}, lockDisconnected, ""},
 		// Judged on the latest read: reconnected and still unlocked fails.
@@ -447,6 +446,12 @@ func TestWindowsSessionsWithoutHelper_ReportsUncoveredSignedInSessions(t *testin
 	helpers := []*sessionbroker.Session{{
 		HelperRole: ipc.HelperRoleUser, AllowedScopes: []string{"run_as_user"}, WinSessionID: "1", Username: "ana",
 	}}
+	// Every helper-less session reads as connected and unlocked.
+	stubSessionReadings(t, map[string]sessionbroker.SessionLockReading{
+		"3": {LockKnown: true, ConnectKnown: true},
+		"4": {LockKnown: true, ConnectKnown: true},
+		"7": {LockKnown: true, ConnectKnown: true},
+	})
 	got := windowsSessionsWithoutHelper([]sessionbroker.DetectedSession{
 		{Session: "0", Username: "", State: "disconnected", Type: "services"}, // services: never a user
 		{Session: "1", Username: "ana", State: "active", Type: "console"},     // has a helper
@@ -546,9 +551,24 @@ func TestLinuxLockTargets_LocksEachGraphicalSessionByID(t *testing.T) {
 	}
 }
 
-func TestSessionLockTargets_Windows_NoHelperIsAnError(t *testing.T) {
-	if _, err := (&Heartbeat{}).sessionLockTargets("windows"); err == nil || !strings.Contains(err.Error(), "no Breeze user helper") {
+func TestSessionLockTargets_Windows_NobodySignedInIsAnError(t *testing.T) {
+	stubWindowsSessions(t, nil, nil)
+	if _, err := (&Heartbeat{}).sessionLockTargets("windows"); !errors.Is(err, errNobodySignedIn) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// No helper and a session listing that failed: the command cannot say nobody
+// is signed in, so it reports the listing failure instead.
+func TestWindowsSessionTargets_NoHelperAndListingFailureIsNotNobodySignedIn(t *testing.T) {
+	stubWindowsSessions(t, nil, errors.New("wts enumerate failed"))
+	targets, err := windowsSessionTargets(nil)
+	if err != nil {
+		t.Fatalf("err = %v, want the listing failure as a target", err)
+	}
+	r := lockUserSessions(context.Background(), targets)
+	if r.Status != "failed" || strings.Contains(r.Error, "no signed-in user session") || !strings.Contains(r.Error, "wts enumerate failed") {
+		t.Fatalf("got %q %q", r.Status, r.Error)
 	}
 }
 
@@ -658,5 +678,283 @@ func TestSessionLockTargets_MacOSAndUnknownAreNotSupported(t *testing.T) {
 	}
 	if _, err := (&Heartbeat{}).sessionLockTargets("plan9"); err == nil || !strings.Contains(err.Error(), "not supported") {
 		t.Fatalf("plan9: err = %v", err)
+	}
+}
+
+// stubSessionReadings replaces the Windows lock-state reader with a fixed
+// reading per session ID; a session not listed reads as unreadable.
+func stubSessionReadings(t *testing.T, readings map[string]sessionbroker.SessionLockReading) {
+	t.Helper()
+	prev := querySessionLockState
+	querySessionLockState = func(id string) sessionbroker.SessionLockReading { return readings[id] }
+	t.Cleanup(func() { querySessionLockState = prev })
+}
+
+func stubWindowsSessions(t *testing.T, sessions []sessionbroker.DetectedSession, err error) {
+	t.Helper()
+	prev := listWindowsSessions
+	listWindowsSessions = func() ([]sessionbroker.DetectedSession, error) { return sessions, err }
+	t.Cleanup(func() { listWindowsSessions = prev })
+}
+
+// A signed-in session with no user helper is not asked to lock, but its state
+// is read as SYSTEM before it is judged (lab D1): the helper lifecycle stops a
+// session's user helper when it disconnects, so a remote desktop closed
+// before the Lock never has one.
+func TestWindowsSessionsWithoutHelper_JudgedOnTheSessionsState(t *testing.T) {
+	cases := []struct {
+		name    string
+		reading sessionbroker.SessionLockReading
+		want    lockStatus
+	}{
+		{"disconnected and unlocked", sessionbroker.SessionLockReading{LockKnown: true, Disconnected: true, ConnectKnown: true}, lockDisconnected},
+		{"disconnected and locked by Windows", sessionbroker.SessionLockReading{Locked: true, LockKnown: true, Disconnected: true, ConnectKnown: true}, lockDisconnected},
+		{"disconnected, lock state unreadable", sessionbroker.SessionLockReading{Disconnected: true, ConnectKnown: true}, lockDisconnected},
+		{"connected and locked", sessionbroker.SessionLockReading{Locked: true, LockKnown: true, ConnectKnown: true}, lockLocked},
+		{"locked, connection unreadable", sessionbroker.SessionLockReading{Locked: true, LockKnown: true}, lockLocked},
+		{"connected and unlocked", sessionbroker.SessionLockReading{LockKnown: true, ConnectKnown: true}, lockFailed},
+		{"unreadable", sessionbroker.SessionLockReading{}, lockFailed},
+		{"unlocked, connection unreadable", sessionbroker.SessionLockReading{LockKnown: true}, lockFailed},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stubSessionReadings(t, map[string]sessionbroker.SessionLockReading{"4": tc.reading})
+			targets := windowsSessionsWithoutHelper([]sessionbroker.DetectedSession{
+				{Session: "4", Username: "cy", State: "disconnected", Type: "rdp"},
+			}, nil)
+			if len(targets) != 1 || targets[0].label != "session 4 (cy)" {
+				t.Fatalf("targets = %+v", targets)
+			}
+			out := targets[0].lock(context.Background())
+			if out.status != tc.want {
+				t.Fatalf("status = %v, want %v (err %v)", out.status, tc.want, out.err)
+			}
+			if tc.want == lockFailed && (out.err == nil || out.err.Error() != "no Breeze user helper is connected in this session") {
+				t.Fatalf("err = %v, want the no-helper text", out.err)
+			}
+		})
+	}
+}
+
+// The lab case: the only signed-in session is a remote desktop closed before
+// the Lock, so it has no helper. It is secured, and the command succeeds.
+func TestWindowsSessionTargets_OnlySessionHelperlessAndDisconnectedSucceeds(t *testing.T) {
+	stubWindowsSessions(t, []sessionbroker.DetectedSession{
+		{Session: "0", State: "disconnected", Type: "services"},
+		{Session: "3", Username: "ana", State: "disconnected", Type: "rdp"},
+	}, nil)
+	stubSessionReadings(t, map[string]sessionbroker.SessionLockReading{
+		"3": {Locked: true, LockKnown: true, Disconnected: true, ConnectKnown: true},
+	})
+	targets, err := windowsSessionTargets(nil)
+	if err != nil {
+		t.Fatalf("err = %v, want the disconnected session as a target", err)
+	}
+	r := lockUserSessions(context.Background(), targets)
+	if r.Status != "completed" {
+		t.Fatalf("status = %q (%s)", r.Status, r.Error)
+	}
+	data := lockResultData(t, r)
+	if got := stringList(t, data, "disconnectedSessions"); len(got) != 1 || got[0] != "session 3 (ana)" {
+		t.Fatalf("disconnectedSessions = %v", got)
+	}
+	if failed := failedList(t, data); len(failed) != 0 {
+		t.Fatalf("failedSessions = %v, want none", failed)
+	}
+}
+
+// Nobody signed in keeps its own message, which does not talk about helpers.
+func TestWindowsSessionTargets_NobodySignedIn(t *testing.T) {
+	stubWindowsSessions(t, []sessionbroker.DetectedSession{
+		{Session: "0", State: "disconnected", Type: "services"},
+		{Session: "1", State: "connected", Type: "console"}, // the logon screen
+	}, nil)
+	_, err := windowsSessionTargets(nil)
+	if err == nil || err.Error() != "lock: no signed-in user session to lock" {
+		t.Fatalf("err = %v, want the nobody-signed-in message", err)
+	}
+}
+
+// Someone is signed in, but no session has a helper and none reads as locked
+// or disconnected: its own message, not the nobody-signed-in one (lab D2).
+func TestWindowsSessionTargets_SignedInWithoutHelperHasItsOwnMessage(t *testing.T) {
+	stubWindowsSessions(t, []sessionbroker.DetectedSession{
+		{Session: "1", Username: "ana", State: "active", Type: "console"},
+		{Session: "2", Username: "bo", State: "active", Type: "rdp"},
+	}, nil)
+	stubSessionReadings(t, map[string]sessionbroker.SessionLockReading{
+		"1": {LockKnown: true, ConnectKnown: true}, // connected, unlocked
+		// session 2 unreadable
+	})
+	targets, err := windowsSessionTargets(nil)
+	if err != nil {
+		t.Fatalf("err = %v, want the signed-in sessions as targets", err)
+	}
+	r := lockUserSessions(context.Background(), targets)
+	if r.Status != "failed" {
+		t.Fatalf("status = %q, want failed", r.Status)
+	}
+	if strings.Contains(r.Error, "no signed-in user session") {
+		t.Fatalf("error = %q reads as nobody signed in", r.Error)
+	}
+	want := "lock: no session was locked: a user is signed in, but no Breeze user helper is connected in any signed-in session"
+	if !strings.HasPrefix(r.Error, want) || !strings.Contains(r.Error, "session 1 (ana)") || !strings.Contains(r.Error, "session 2 (bo)") {
+		t.Fatalf("error = %q, want prefix %q naming both sessions", r.Error, want)
+	}
+}
+
+// When a helper-backed session also failed, the no-helper message does not
+// apply: the generic one does.
+func TestLockUserSessions_MixedFailuresKeepTheGenericMessage(t *testing.T) {
+	r := lockUserSessions(context.Background(), []sessionLockTarget{
+		failTarget("session 1 (ana)", errSessionDidNotLock),
+		failedLockTarget("session 2 (bo)", errNoUserHelper),
+	})
+	if r.Status != "failed" || !strings.HasPrefix(r.Error, "lock: no session was locked (") {
+		t.Fatalf("got %q %q", r.Status, r.Error)
+	}
+}
+
+// A failed command keeps the per-session lists in its output, so the stored
+// result says which session failed and why, not only the joined error.
+func TestLockUserSessions_FailureKeepsThePerSessionLists(t *testing.T) {
+	r := lockUserSessions(context.Background(), []sessionLockTarget{
+		failTarget("session 1 (ana)", errSessionDidNotLock),
+		failTarget("session 2 (bo)", "rundll32 exit 5"),
+	})
+	if r.Status != "failed" || r.Error == "" {
+		t.Fatalf("got %q %q", r.Status, r.Error)
+	}
+	data := lockResultData(t, r)
+	failed := failedList(t, data)
+	if len(failed) != 2 || failed[0]["session"] != "session 1 (ana)" || failed[1]["error"] != "rundll32 exit 5" {
+		t.Fatalf("failedSessions = %v", failed)
+	}
+	for _, key := range []string{"lockedSessions", "lockRequestedSessions", "disconnectedSessions"} {
+		if got := stringList(t, data, key); len(got) != 0 {
+			t.Fatalf("%s = %v, want empty", key, got)
+		}
+	}
+	// Still a failure on the wire: the structured result is not set, so the
+	// WebSocket leg does not present the output as a successful result.
+	if r.Result != nil {
+		t.Fatalf("Result = %v, want nil", r.Result)
+	}
+}
+
+// A helper-backed session and a helper-less one together: the helper session
+// is locked, and the helper-less one is judged on its own state beside it.
+func TestWindowsSessionTargets_HelperBackedBesideHelperless(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		reading      sessionbroker.SessionLockReading
+		wantDisc     []string
+		wantFailures int
+	}{
+		{"helper-less connected and unlocked", sessionbroker.SessionLockReading{LockKnown: true, ConnectKnown: true}, nil, 1},
+		{"helper-less disconnected", sessionbroker.SessionLockReading{LockKnown: true, Disconnected: true, ConnectKnown: true}, []string{"session 4 (cy)"}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stubWindowsSessions(t, []sessionbroker.DetectedSession{
+				{Session: "1", Username: "ana", State: "active", Type: "console"},
+				{Session: "4", Username: "cy", State: "disconnected", Type: "rdp"},
+			}, nil)
+			// Session 1 (the helper's) reads locked; session 4 as the case says.
+			stubSessionReadings(t, map[string]sessionbroker.SessionLockReading{
+				"1": {Locked: true, LockKnown: true, ConnectKnown: true},
+				"4": tc.reading,
+			})
+			s := &scriptedLockSender{t: t, replies: []lockReply{{exitCode: 0}}}
+			helper := &sessionbroker.Session{
+				HelperRole: ipc.HelperRoleUser, AllowedScopes: []string{"run_as_user"}, WinSessionID: "1", Username: "ana",
+			}
+			targets, err := windowsSessionTargets([]*sessionbroker.Session{helper})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Route the helper target through the scripted sender.
+			targets[0] = helperLockTarget(targets[0].label, "1", s)
+			r := lockUserSessions(context.Background(), targets)
+			if r.Status != "completed" {
+				t.Fatalf("status = %q (%s)", r.Status, r.Error)
+			}
+			data := lockResultData(t, r)
+			if got := stringList(t, data, "lockedSessions"); len(got) != 1 || got[0] != "session 1 (ana)" {
+				t.Fatalf("lockedSessions = %v", got)
+			}
+			if got := stringList(t, data, "disconnectedSessions"); strings.Join(got, "|") != strings.Join(tc.wantDisc, "|") {
+				t.Fatalf("disconnectedSessions = %v, want %v", got, tc.wantDisc)
+			}
+			failed := failedList(t, data)
+			if len(failed) != tc.wantFailures {
+				t.Fatalf("failedSessions = %v, want %d", failed, tc.wantFailures)
+			}
+			if tc.wantFailures == 1 && (failed[0]["session"] != "session 4 (cy)" || failed[0]["error"] != errNoUserHelper.Error()) {
+				t.Fatalf("failedSessions = %v", failed)
+			}
+		})
+	}
+}
+
+// An incomplete listing with no helper: a disconnected session it did read
+// still counts as secured, and "other sessions" says some were not read.
+// With nothing read at all, the command fails without claiming nobody is
+// signed in.
+func TestWindowsSessionTargets_IncompleteListingWithoutHelper(t *testing.T) {
+	incomplete := fmt.Errorf("%w (1 skipped)", sessionbroker.ErrSessionListIncomplete)
+	t.Run("a disconnected session was read", func(t *testing.T) {
+		stubWindowsSessions(t, []sessionbroker.DetectedSession{
+			{Session: "3", Username: "ana", State: "disconnected", Type: "rdp"},
+		}, incomplete)
+		stubSessionReadings(t, map[string]sessionbroker.SessionLockReading{
+			"3": {Disconnected: true, ConnectKnown: true},
+		})
+		targets, err := windowsSessionTargets(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := lockUserSessions(context.Background(), targets)
+		if r.Status != "completed" {
+			t.Fatalf("status = %q (%s)", r.Status, r.Error)
+		}
+		data := lockResultData(t, r)
+		if got := stringList(t, data, "disconnectedSessions"); len(got) != 1 || got[0] != "session 3 (ana)" {
+			t.Fatalf("disconnectedSessions = %v", got)
+		}
+		if failed := failedList(t, data); len(failed) != 1 || failed[0]["session"] != "other sessions" {
+			t.Fatalf("failedSessions = %v", failed)
+		}
+	})
+	t.Run("nothing was read", func(t *testing.T) {
+		stubWindowsSessions(t, nil, incomplete)
+		targets, err := windowsSessionTargets(nil)
+		if err != nil {
+			t.Fatalf("err = %v, want the incomplete listing reported as a target", err)
+		}
+		r := lockUserSessions(context.Background(), targets)
+		if r.Status != "failed" || strings.Contains(r.Error, "no signed-in user session") ||
+			strings.Contains(r.Error, "a user is signed in") || !strings.Contains(r.Error, "could not be read") {
+			t.Fatalf("got %q %q", r.Status, r.Error)
+		}
+	})
+}
+
+// A helper reports its user as DOMAIN\user, the session listing as user. Both
+// kinds of session are labelled the same way in one result (lab note).
+func TestWindowsLockTargets_LabelMatchesHelperlessForm(t *testing.T) {
+	helper := &sessionbroker.Session{
+		HelperRole: ipc.HelperRoleUser, AllowedScopes: []string{"run_as_user"},
+		WinSessionID: "2", IdentityKey: "S-1-5-21-b", Username: `PC-01\bo`,
+	}
+	got := windowsLockTargets([]*sessionbroker.Session{helper})
+	stubSessionReadings(t, map[string]sessionbroker.SessionLockReading{"1": {LockKnown: true, ConnectKnown: true}})
+	helperless := windowsSessionsWithoutHelper([]sessionbroker.DetectedSession{
+		{Session: "1", Username: "ana", State: "active", Type: "console"},
+	}, []*sessionbroker.Session{helper})
+	if len(got) != 1 || got[0].label != "session 2 (bo)" {
+		t.Fatalf("helper label = %+v, want session 2 (bo)", got)
+	}
+	if len(helperless) != 1 || helperless[0].label != "session 1 (ana)" {
+		t.Fatalf("helper-less label = %+v, want session 1 (ana)", helperless)
 	}
 }

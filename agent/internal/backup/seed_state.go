@@ -13,7 +13,7 @@ import (
 
 // Persistent state must survive staging changes, under a parent that
 // other accounts cannot replace entries in. Never use configured staging.
-func (m *BackupManager) resolveSeedJournalDir() (string, bool) {
+func (m *BackupManager) protectedJournalDir() (string, bool) {
 	if m.seedJournalForTest != "" {
 		return m.seedJournalForTest, true
 	}
@@ -27,7 +27,7 @@ func (m *BackupManager) journalExclusions() []string {
 	if dir, ok := resolveJournalDir(m.GetStagingDir()); ok {
 		dirs = append(dirs, dir)
 	}
-	if dir, ok := m.resolveSeedJournalDir(); ok && (len(dirs) == 0 || dirs[0] != dir) {
+	if dir, ok := m.protectedJournalDir(); ok && (len(dirs) == 0 || dirs[0] != dir) {
 		dirs = append(dirs, dir)
 	}
 	return dirs
@@ -89,15 +89,20 @@ func openSeedState(dir string, create bool) (*seedState, error) {
 }
 
 func openStateRoot(path string) (*os.Root, error) {
+	return openPrivateRoot(path, true)
+}
+
+// Only seed inventory requires a reserve before creating the folder.
+func openPrivateRoot(path string, reserve bool) (*os.Root, error) {
 	if !filepath.IsAbs(path) {
 		return nil, &StateDirError{Path: path, Reason: "the state folder path is not absolute"}
 	}
 	// Before first use, check the volume that will hold the missing tree.
 	// Once opened, all further checks use pinned handles.
-	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(path); reserve && errors.Is(err, os.ErrNotExist) {
 		parent := filepath.Dir(path)
 		for {
-			err = extsort.CheckSpace(parent, 0, nil)
+			err = extsort.CheckSpace(parent, 0, seedParentFreeSpace)
 			if !errors.Is(err, os.ErrNotExist) || filepath.Dir(parent) == parent {
 				break
 			}
@@ -177,6 +182,7 @@ func lockSeedFile(root *os.Root, name string) (func(), error) {
 	})
 }
 
+var seedParentFreeSpace extsort.FreeSpace
 var checkSeedSpace = seedinventory.CheckStateSpace
 
 // Install a complete record in the same pinned directory. Only remove

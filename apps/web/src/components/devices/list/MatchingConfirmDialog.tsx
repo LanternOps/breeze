@@ -4,6 +4,8 @@
  * statement at confirm time, so the counts are the ones the ids came from.
  *
  * - Included: the eligible count. Skipped: one line per reason the server gave.
+ * - Lock also says an offline device is locked only if it reconnects within
+ *   the wait, as the per-page Lock confirm does (#14375).
  * - Over the action's cap, blocked (`mixedOrg`, `belowMin`) or with nothing
  *   eligible, the dialog says why and Confirm stays disabled (no ids came back).
  * - When fields devices report about themselves chose the set, it says which
@@ -16,7 +18,7 @@
  */
 import type { JSX } from 'react';
 import { useTranslation } from 'react-i18next';
-import { LOCK_MIN_AGENT_VERSION } from '@breeze/shared';
+import { LOCK_MIN_AGENT_VERSION, LOCK_OFFLINE_WAIT_MINUTES } from '@breeze/shared';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { formatDateTime } from '../../../lib/dateTimeFormat';
 import { formatNumber } from '../../../lib/i18n/format';
@@ -91,6 +93,11 @@ export function MatchingConfirmDialog({ action, resolution, title, effect, onClo
     <span data-testid={`${testId}-eligible`}>
       {t('deviceListV2.matching.included', { formatted: formatNumber(resolution.eligibleCount) })}
     </span>
+    {action.id === 'lock' && (
+      <span className="mt-1 block" data-testid={`${testId}-lock-offline`}>
+        {t('deviceListV2.matching.lockOfflineExpiry', { minutes: LOCK_OFFLINE_WAIT_MINUTES })}
+      </span>
+    )}
     </>
   );
 
