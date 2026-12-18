@@ -11,13 +11,14 @@ vi.mock('drizzle-orm', () => ({
 }));
 vi.mock('../services/agentCommandAwait', () => ({ cancelPendingAgentCommandsByPrefix: h.cancel }));
 
+import { __resetAgentReconnectGraceForTest, stopAgentReconnectGrace } from '../services/agentReconnectGrace';
 import { __resetHttpTunnelSessionsForTest, END_RETRY_WAITS_MS, endHttpTunnelsOnAgentMove, noteHttpTunnelServed, servesHttpTunnels } from './tunnelHttpSessions';
 
 const ended = () => h.where.mock.calls.map(([condition]) => (condition as unknown[][])[0]![2]);
 
 describe('proxied-page tunnels of an agent that moves (#13656 W3b)', () => {
   beforeEach(() => { vi.clearAllMocks(); vi.useFakeTimers(); __resetHttpTunnelSessionsForTest(); vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2'); });
-  afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
+  afterEach(() => { __resetAgentReconnectGraceForTest(); vi.unstubAllEnvs(); vi.useRealTimers(); });
 
   it('end with a typed reason, only while open, and what they wait for is given up', async () => {
     noteHttpTunnelServed('agent-1', 't1');
@@ -76,5 +77,41 @@ describe('proxied-page tunnels of an agent that moves (#13656 W3b)', () => {
     noteHttpTunnelServed('agent-1', 'new');
     endHttpTunnelsOnAgentMove('agent-1');
     expect(ended()).toEqual([['new']]);
+  });
+
+  describe('hints that are stale (#14399 item 4)', () => {
+    const IDLE_MS = 10 * 60 * 1000;
+
+    it('a page not served for the idle expiry of a proxy tunnel is no session: no lease is read for it, no statement made', () => {
+      noteHttpTunnelServed('agent-1', 't1');
+      vi.advanceTimersByTime(IDLE_MS + 1);
+      expect(servesHttpTunnels('agent-1')).toBe(false);
+      endHttpTunnelsOnAgentMove('agent-1');
+      expect(h.where).not.toHaveBeenCalled();
+    });
+
+    it('a page that is still being served is one, however long it has been open', () => {
+      noteHttpTunnelServed('agent-1', 't1');
+      noteHttpTunnelServed('agent-1', 'idle');
+      for (let i = 0; i < 4; i += 1) {
+        vi.advanceTimersByTime(IDLE_MS - 1);
+        noteHttpTunnelServed('agent-1', 't1');
+      }
+      expect(servesHttpTunnels('agent-1')).toBe(true);
+      endHttpTunnelsOnAgentMove('agent-1');
+      expect(ended()).toEqual([['t1']]);
+    });
+  });
+
+  it('nothing is tried again once shutdown has begun (#14399 item 5)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    noteHttpTunnelServed('agent-1', 't1');
+    h.where.mockRejectedValue(new Error('database down'));
+    endHttpTunnelsOnAgentMove('agent-1');
+    await vi.advanceTimersByTimeAsync(0);
+    await stopAgentReconnectGrace();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(h.where).toHaveBeenCalledTimes(1);
+    h.where.mockReset().mockResolvedValue(undefined);
   });
 });

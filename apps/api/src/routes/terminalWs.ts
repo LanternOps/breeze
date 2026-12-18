@@ -395,8 +395,19 @@ async function closeExactTerminalConnection(
         // session: with the store down, another one may have taken it over, and
         // a stop that follows the agent would end its shell. The price: when the
         // agent has left as well, this one's shell stays until the agent restarts.
-        if (apiSlotsConfigured() && provenOwner) deliverAgentStop(session.agentId, stop);
-        else sendCommandToAgent(session.agentId, stop);
+        //
+        // The stop names this generation, as the start does, and its repeats
+        // end once a newer generation holds the session id: the row's end below
+        // can fail after ownership is given up, and a viewer then start a new
+        // shell under the same id (#14399 item 2). The agent runs an id once,
+        // so a newer generation's stop needs its own id too.
+        if (apiSlotsConfigured() && provenOwner) {
+          deliverAgentStop(
+            session.agentId,
+            { ...stop, id: `term-stop-${sessionId}-${session.generation}` },
+            { kind: 'terminal', sessionId, generation: session.generation },
+          );
+        } else sendCommandToAgent(session.agentId, stop);
       } catch (err) {
         console.error(`[TerminalWs] Failed to send terminal_stop for session ${sessionId}:`, err);
       }

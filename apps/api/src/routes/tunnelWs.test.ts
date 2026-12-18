@@ -858,7 +858,8 @@ describe('the agent of a tunnel moves (#13656 W3b)', () => {
     endTunnelsOnAgentMove('agent-1');
     await vi.waitFor(() => expect(leases.release).toHaveBeenCalledTimes(1));
     expect(revokeViewerSession).toHaveBeenCalledExactlyOnceWith('tunnel-1');
-    expect(deliverAgentStop).toHaveBeenCalledExactlyOnceWith('agent-1', stop);
+    // Its repeats end once a newer generation holds the tunnel id (#14399 item 2).
+    expect(deliverAgentStop).toHaveBeenCalledExactlyOnceWith('agent-1', stop, { kind: 'tunnel', sessionId: 'tunnel-1', generation: 1 });
     expect(sendCommandToAgent).not.toHaveBeenCalled();
     expect(ws.close).toHaveBeenCalledTimes(1);
   });

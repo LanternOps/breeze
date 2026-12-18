@@ -369,7 +369,8 @@ function closeTunnelLifecycle(
     releaseTunnelRelayState(tunnelId);
     if (options.notifyAgent) {
       const stop: AgentStopCommand = { id: `tun-close-${tunnelId}-${conn.generation}`, type: 'tunnel_close', payload: { tunnelId } };
-      if (apiSlotsConfigured()) deliverAgentStop(conn.agentId, stop);
+      // Repeats end once a newer generation holds the tunnel id (#14399 item 2).
+      if (apiSlotsConfigured()) deliverAgentStop(conn.agentId, stop, { kind: 'tunnel', sessionId: tunnelId, generation: conn.generation });
       else sendCommandToAgent(conn.agentId, stop);
     }
     removeExactLocalRemoteConnection(
@@ -492,6 +493,8 @@ export async function revalidateTunnelSession(
   const result = await authorizeRemoteSessionContinuation(
     { sessionId: tunnelId, sessionType: 'tunnel', userId: conn.userId },
     [PERMISSIONS.REMOTE_ACCESS, PERMISSIONS.DEVICES_EXECUTE],
+    // While its agent may be back on this process, an offline device is left to the reconnect grace (#14399 item 1).
+    'live-recheck',
   );
   return result.ok
     ? { ok: true as const }

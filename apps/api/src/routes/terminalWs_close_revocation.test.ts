@@ -323,10 +323,16 @@ describe('the agent of a terminal moves (#13656 W3b)', () => {
   });
   afterEach(() => { vi.unstubAllEnvs(); });
   const stopOf = (sessionId: string) => ({ id: `term-stop-${sessionId}`, type: 'terminal_stop', payload: { sessionId } });
+  /** With slots: the stop names the generation that issued it, and its repeats are fenced on it (#14399 item 2). */
+  const fencedStopOf = (sessionId: string) => {
+    const { generation } = getActiveTerminalSession(sessionId)!;
+    return [AGENT_ID, { ...stopOf(sessionId), id: `term-stop-${sessionId}-${generation}` }, { kind: 'terminal', sessionId, generation }];
+  };
 
   it('tells the viewer at once, ends the row as a lost connection, and stops the shell wherever the agent is', async () => {
     const sessionId = nextSessionId();
     const { ws, handlers } = await openLiveSession(sessionId);
+    const fenced = fencedStopOf(sessionId);
     vi.mocked(sendCommandToAgent).mockClear();
     ws.send.mockClear();
 
@@ -343,7 +349,7 @@ describe('the agent of a terminal moves (#13656 W3b)', () => {
     expect(commitDesktopTerminalIntent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       sessionId, write: expect.objectContaining({ status: 'disconnected', endReason: 'connection_lost' }),
     }));
-    expect(deliverAgentStop).toHaveBeenCalledExactlyOnceWith(AGENT_ID, stopOf(sessionId));
+    expect(vi.mocked(deliverAgentStop).mock.calls).toEqual([fenced]);
     expect(sendCommandToAgent, 'never only to the socket that ended').not.toHaveBeenCalled();
     expect(logSessionAudit).toHaveBeenCalledWith('terminal.session.summary', expect.any(String), 'org-1', expect.objectContaining({ sessionId }));
     expect(ws.close).toHaveBeenCalledTimes(1);
@@ -377,9 +383,10 @@ describe('the agent of a terminal moves (#13656 W3b)', () => {
   it('a viewer that leaves has its shell stopped the same way; with no slots by the one direct send of main', async () => {
     const moved = nextSessionId();
     const first = await openLiveSession(moved);
+    const fenced = fencedStopOf(moved);
     vi.mocked(sendCommandToAgent).mockClear();
     await first.handlers.onClose({}, first.ws);
-    expect(deliverAgentStop).toHaveBeenCalledExactlyOnceWith(AGENT_ID, stopOf(moved));
+    expect(vi.mocked(deliverAgentStop).mock.calls).toEqual([fenced]);
     expect(sendCommandToAgent).not.toHaveBeenCalled();
 
     vi.stubEnv('BREEZE_API_SLOTS', '');

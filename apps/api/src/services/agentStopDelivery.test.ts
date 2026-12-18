@@ -8,8 +8,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { dispatch, readAgentPresence, publish, peers, order } = vi.hoisted(() => ({
-  dispatch: vi.fn(), readAgentPresence: vi.fn(), publish: vi.fn(), peers: vi.fn(), order: [] as string[],
+const { dispatch, readAgentPresence, publish, peers, order, redisGet } = vi.hoisted(() => ({
+  dispatch: vi.fn(), readAgentPresence: vi.fn(), publish: vi.fn(), peers: vi.fn(), order: [] as string[], redisGet: vi.fn(),
 }));
 vi.mock('../db', () => ({
   runOutsideDbContext: (fn: () => unknown) => { order.push('outside'); return fn(); },
@@ -18,12 +18,13 @@ vi.mock('../db', () => ({
 vi.mock('./agentPresence', () => ({ readAgentPresence }));
 vi.mock('./agentRouting', () => ({ dispatch }));
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
-vi.mock('./redis', () => ({ getRedis: () => ({ publish }) }));
+vi.mock('./redis', () => ({ getRedis: () => ({ publish, get: redisGet }) }));
 vi.mock('./instanceRegistry', () => ({ provenPeerInstances: peers }));
 
 import {
-  __resetAgentStopDeliveryForTest, AGENT_STOP_ANSWER_WAIT_MS, AGENT_STOP_MAX_CONCURRENT, AGENT_STOP_MAX_PENDING, AGENT_STOP_RETRY_WINDOW_MS,
-  deliverAgentStop, noteAgentStopAnswer, pendingAgentStops, stopAgentStopDelivery, type AgentStopCommand,
+  __agentStopDeliveryStateForTest, __resetAgentStopDeliveryForTest, AGENT_STOP_ANSWER_WAIT_MS, AGENT_STOP_MAX_CONCURRENT, AGENT_STOP_MAX_PENDING,
+  AGENT_STOP_MAX_PENDING_PER_AGENT, AGENT_STOP_RETRY_WINDOW_MS, deliverAgentStop, noteAgentStopAnswer, pendingAgentStops, stopAgentStopDelivery,
+  type AgentStopCommand,
 } from './agentStopDelivery';
 import { applyClusterWaiterMessage } from './clusterWaiters';
 import { INSTANCE_ID } from './instanceIdentity';
@@ -52,6 +53,7 @@ beforeEach(() => {
   peers.mockReturnValue(['other']);
   publish.mockResolvedValue(1);
   dispatch.mockResolvedValue({ status: 'offline' });
+  redisGet.mockResolvedValue(null);
 });
 afterEach(() => { __resetAgentStopDeliveryForTest(); vi.unstubAllEnvs(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
@@ -245,17 +247,117 @@ describe('how many stops', () => {
     expect(dispatch).toHaveBeenCalledTimes(AGENT_STOP_MAX_CONCURRENT + 2);
   });
 
-  it('may wait for an answer: one more gets a single direct write, is counted, and is logged once a minute', async () => {
+  /** The process's cap, filled by enough agents that none reaches its own share. */
+  const fill = () => {
+    for (let i = 0; i < AGENT_STOP_MAX_PENDING; i += 1) {
+      deliverAgentStop(`agent-f${Math.floor(i / (AGENT_STOP_MAX_PENDING_PER_AGENT / 2))}`, { ...STOP, id: `term-stop-f${i}` });
+    }
+  };
+  const sentFor = (agentId: string) => dispatch.mock.calls.filter(([id]) => id === agentId).map(([, command]) => command.id);
+
+  it('may wait for an answer: one more gets one attempt through the agent\'s owner, not repeated, counted, and logged once a minute (#14399 item 3)', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const before = await counted('overflow');
-    many(AGENT_STOP_MAX_PENDING);
-    sendHere.mockClear();
+    // The tracked ones stay in flight, so that only the one past the cap could repeat.
+    dispatch.mockImplementation(async (agentId: string) => (agentId === 'agent-9' ? { status: 'offline' } : new Promise(() => {})));
+    fill();
     deliverAgentStop('agent-9', STOP);
     deliverAgentStop('agent-9', { ...STOP, id: 'term-stop-2' });
+    await flush();
     expect(pendingAgentStops()).toBe(AGENT_STOP_MAX_PENDING);
-    expect(sendHere.mock.calls.map(([agentId]) => agentId)).toEqual(['agent-9', 'agent-9']);
+    // The agent is on another process: a write here would not reach it.
+    expect(sentFor('agent-9')).toEqual(['term-stop-1', 'term-stop-2']);
+    expect(dispatch.mock.calls.find(([id]) => id === 'agent-9')![2]).toEqual({ forceRelay: true });
+    // A tracked stop the agent's owner calls offline is repeated after 1 s.
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sentFor('agent-9'), 'not repeated').toHaveLength(2);
     expect(await counted('overflow')).toBe(before + 2);
-    expect(error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`${AGENT_STOP_MAX_PENDING} stops are waiting`));
+    expect(error.mock.calls.filter(([line]) => String(line).includes('stops are waiting'))).toEqual([
+      [expect.stringContaining(`${AGENT_STOP_MAX_PENDING} stops are waiting`)],
+    ]);
+  }, 60_000);
+
+  it('those attempts are bounded too: past the limit in flight, one direct write here (#14399 item 3)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const before = await counted('overflow_direct');
+    fill();
+    dispatch.mockReturnValue(new Promise(() => {}));
+    sendHere.mockClear();
+    for (let i = 0; i <= AGENT_STOP_MAX_CONCURRENT; i += 1) deliverAgentStop('agent-9', { ...STOP, id: `term-stop-o${i}` });
+    await flush();
+    const last = `term-stop-o${AGENT_STOP_MAX_CONCURRENT}`;
+    expect(sentFor('agent-9')).toHaveLength(AGENT_STOP_MAX_CONCURRENT);
+    expect(sentFor('agent-9')).not.toContain(last);
+    expect(sendHere.mock.calls.filter(([, command]) => command.id === last)).toHaveLength(1);
+    expect(await counted('overflow_direct')).toBe(before + 1);
+  });
+
+  it('one agent cannot fill the process\'s cap: past its own share its stops overflow, and the others\' are still tracked (#14399 item 3)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    many(AGENT_STOP_MAX_PENDING_PER_AGENT + 1);
+    expect(pendingAgentStops()).toBe(AGENT_STOP_MAX_PENDING_PER_AGENT);
+    deliverAgentStop('agent-2', STOP);
+    expect(pendingAgentStops()).toBe(AGENT_STOP_MAX_PENDING_PER_AGENT + 1);
+    noteAgentStopAnswer('agent-1', 'term-stop-s0', 'completed');
+    deliverAgentStop('agent-1', { ...STOP, id: 'term-stop-again' });
+    expect(pendingAgentStops(), 'its share is free again once one is done').toBe(AGENT_STOP_MAX_PENDING_PER_AGENT + 1);
+  });
+
+  it('a stop given up while it waits for its turn leaves the queue at once (#14399 item 3)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    dispatch.mockReturnValue(new Promise(() => {}));
+    many(AGENT_STOP_MAX_CONCURRENT + 5);
+    await flush();
+    expect(__agentStopDeliveryStateForTest()).toEqual({ pending: AGENT_STOP_MAX_CONCURRENT + 5, queued: 5, perAgent: 1 });
+    await vi.advanceTimersByTimeAsync(AGENT_STOP_RETRY_WINDOW_MS);
+    expect(__agentStopDeliveryStateForTest()).toEqual({ pending: 0, queued: 0, perAgent: 0 });
+  });
+});
+
+describe('a stop of a session whose id was taken again (#14399 item 2)', () => {
+  const FENCE = { kind: 'terminal' as const, sessionId: '1', generation: 3 };
+  const GEN_KEY = 'remote:ws:{terminal:1}:generation';
+
+  it('is not repeated once a newer generation holds the id: that would stop the new shell', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const before = await counted('superseded');
+    deliverAgentStop('agent-1', STOP, FENCE);
+    await flush();
+    expect(redisGet, 'the first attempt goes before the id is given up, and is not fenced').not.toHaveBeenCalled();
+    expect(relayedIds()).toEqual(['term-stop-1']);
+    redisGet.mockResolvedValue('4');
+    await vi.advanceTimersByTimeAsync(AGENT_STOP_RETRY_WINDOW_MS);
+    expect(redisGet).toHaveBeenCalledWith(GEN_KEY);
+    expect(relayedIds()).toEqual(['term-stop-1']);
+    expect(pendingAgentStops()).toBe(0);
+    expect(await counted('superseded')).toBe(before + 1);
+    expect(captureException).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('is repeated while the id is still at its generation', async () => {
+    redisGet.mockResolvedValue('3');
+    deliverAgentStop('agent-1', STOP, FENCE);
+    await vi.advanceTimersByTimeAsync(1_000 + 2_000);
+    expect(relayedIds()).toEqual(['term-stop-1', 'term-stop-1-r1', 'term-stop-1-r2']);
+  });
+
+  it('a generation that cannot be read holds the repeat back, and it is tried at the next wait', async () => {
+    redisGet.mockRejectedValueOnce(new Error('Command timed out'));
+    redisGet.mockResolvedValue('3');
+    deliverAgentStop('agent-1', STOP, FENCE);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(relayedIds()).toEqual(['term-stop-1']);
+    expect(pendingAgentStops()).toBe(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(relayedIds()).toEqual(['term-stop-1', 'term-stop-1-r1']);
+  });
+
+  it('a stop without a fence reads nothing', async () => {
+    deliverAgentStop('agent-1', STOP);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(redisGet).not.toHaveBeenCalled();
+    expect(relayedIds()).toHaveLength(3);
   });
 });
 
