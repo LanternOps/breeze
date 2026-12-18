@@ -61,6 +61,16 @@ describe('partner group members on the shared device list', () => {
     expect(server.calls.map((c) => c.url).filter((u) => u.includes('/device-groups/'))).toEqual([]);
   });
 
+  it('offers no row selection, so ticking can never open an empty bulk bar (#13852)', async () => {
+    serveDeviceList(listFetch, () => ({ rows: [summary(1, { hostname: 'branch-pc', orgName: 'Northwind' })], total: 1 }));
+    render(<PartnerGroupMembers groupId={GROUP} />);
+    await expand();
+    const list = await screen.findByTestId(`partner-group-members-${GROUP}`);
+    await within(list).findAllByText('branch-pc');
+    expect(screen.queryByTestId(`partner-group-members-${GROUP}-table-select-page`)).toBeNull();
+    expect(screen.queryByTestId(`partner-group-members-${GROUP}-bulk`)).toBeNull();
+  });
+
   it('draws the old columns by default: device, organization and status', async () => {
     serveDeviceList(listFetch, () => ({ rows: [summary(1, { hostname: 'branch-pc', orgName: 'Northwind' })], total: 1 }));
     render(<PartnerGroupMembers groupId={GROUP} />);

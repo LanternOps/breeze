@@ -237,7 +237,8 @@ export async function listStatusRows(auth: AuthContext, orgId?: string): Promise
       passwordPolicySummary: securityStatus.passwordPolicySummary,
       gatekeeperEnabled: securityStatus.gatekeeperEnabled,
       lastScan: securityStatus.lastScan,
-      lastScanType: securityStatus.lastScanType
+      lastScanType: securityStatus.lastScanType,
+      reportDeviceId: securityStatus.deviceId
     })
     .from(devices)
     .leftJoin(securityStatus, eq(securityStatus.deviceId, devices.id))
@@ -262,8 +263,33 @@ export async function listStatusRows(auth: AuthContext, orgId?: string): Promise
     passwordPolicySummary: row.passwordPolicySummary ?? null,
     gatekeeperEnabled: row.gatekeeperEnabled ?? null,
     lastScan: row.lastScan,
-    lastScanType: row.lastScanType
+    lastScanType: row.lastScanType,
+    // The left join leaves the report's key NULL when the device has no row.
+    hasStatusRow: row.reportDeviceId !== null
   }));
+}
+
+/**
+ * The password policy failures summary (`commonFailures`): per rule, the
+ * devices whose check failed, most first. A device with no security report
+ * (#13852) adds nothing: its checks are unknown, not failed. Shared by
+ * `GET /security/password-policy` and the AI tool's password_policy view.
+ */
+export function commonPasswordPolicyFailures(
+  devices: ReadonlyArray<{ deviceId: string; checks: ReadonlyArray<{ rule: string; pass: boolean }> }>,
+  rows: ReadonlyArray<Pick<StatusRow, 'deviceId' | 'hasStatusRow'>>,
+): Array<{ rule: string; count: number }> {
+  const unreported = new Set(rows.filter((row) => !row.hasStatusRow).map((row) => row.deviceId));
+  const failures: Record<string, number> = {};
+  for (const device of devices) {
+    if (unreported.has(device.deviceId)) continue;
+    for (const check of device.checks) {
+      if (!check.pass) failures[check.rule] = (failures[check.rule] ?? 0) + 1;
+    }
+  }
+  return Object.entries(failures)
+    .sort((a, b) => b[1] - a[1])
+    .map(([rule, count]) => ({ rule, count }));
 }
 
 export async function listThreatRows(auth: AuthContext, deviceId?: string, orgId?: string): Promise<ThreatRow[]> {

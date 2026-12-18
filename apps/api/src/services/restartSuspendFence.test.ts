@@ -1,5 +1,20 @@
-import { describe, expect, it } from 'vitest';
-import { payloadCarriesRestartSuspendKey } from './restartSuspendFence';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The claim rule is exercised with a minimum set here, not the shipped one.
+const minVersion = vi.hoisted(() => ({ value: null as string | null }));
+vi.mock('@breeze/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared')>();
+  return {
+    ...actual,
+    agentSupportsBitLockerSuspend: (v: string | null | undefined) => actual.agentVersionAtLeast(v, minVersion.value),
+  };
+});
+
+import {
+  payloadCarriesRestartSuspendKey,
+  restartSuspendClaimRefusal,
+  withRestartSuspendKey,
+} from './restartSuspendFence';
 
 // #12321 — the agent reads the BitLocker-suspend request as a top-level payload
 // key. Until the server-side rules exist, no command may carry it, whatever its
@@ -43,5 +58,64 @@ describe('payloadCarriesRestartSuspendKey', () => {
     const payload = Object.create(null) as Record<string, unknown>;
     payload.suspendBitLocker = true;
     expect(payloadCarriesRestartSuspendKey(payload)).toBe(true);
+  });
+});
+
+// #13202 — the one way the key is put on a command: the server's decision.
+describe('withRestartSuspendKey', () => {
+  it('adds the key as true and keeps the rest of the payload', () => {
+    const out = withRestartSuspendKey({ delayMinutes: 15, reason: 'patch' });
+    expect(out).toEqual({ delayMinutes: 15, reason: 'patch', suspendBitLocker: true });
+    expect(payloadCarriesRestartSuspendKey(out)).toBe(true);
+  });
+
+  it('does not mutate its input', () => {
+    const input = { source: 'mobile' };
+    withRestartSuspendKey(input);
+    expect(input).toEqual({ source: 'mobile' });
+  });
+
+  it('refuses a payload that already carries the key in any spelling', () => {
+    expect(() => withRestartSuspendKey({ SuspendBitLocker: false })).toThrow();
+  });
+});
+
+// #13202 — delivery: a row carrying the key reaches an agent only when the
+// server marked it, it is a restart, the device is Windows and the agent can
+// suspend.
+describe('restartSuspendClaimRefusal', () => {
+  const windows = { osType: 'windows', agentVersion: '0.140.0' };
+  beforeEach(() => { minVersion.value = '0.140.0'; });
+
+  it('passes a marked restart to a supported Windows agent', () => {
+    for (const type of ['reboot', 'reboot_safe_mode', 'force_reboot', 'schedule_reboot']) {
+      expect(restartSuspendClaimRefusal(windows, { type, bitlockerSuspend: true })).toBeNull();
+    }
+  });
+
+  it('cancels an unmarked row', () => {
+    expect(restartSuspendClaimRefusal(windows, { type: 'reboot', bitlockerSuspend: false }))
+      .toBe('restart_suspend_not_allowed');
+  });
+
+  it('cancels a marked non-restart row', () => {
+    expect(restartSuspendClaimRefusal(windows, { type: 'script', bitlockerSuspend: true }))
+      .toBe('restart_suspend_not_allowed');
+  });
+
+  it('cancels a marked row for a device that is no longer Windows', () => {
+    expect(restartSuspendClaimRefusal({ ...windows, osType: 'linux' }, { type: 'reboot', bitlockerSuspend: true }))
+      .toBe('restart_suspend_not_allowed');
+  });
+
+  it.each(['0.139.0', '', 'dev', null])('cancels a marked row for agent %j as too old', (agentVersion) => {
+    expect(restartSuspendClaimRefusal({ ...windows, agentVersion }, { type: 'reboot', bitlockerSuspend: true }))
+      .toBe('restart_suspend_agent_too_old');
+  });
+
+  it('with no minimum set, every carrier is cancelled', () => {
+    minVersion.value = null;
+    expect(restartSuspendClaimRefusal(windows, { type: 'reboot', bitlockerSuspend: true }))
+      .toBe('restart_suspend_agent_too_old');
   });
 });

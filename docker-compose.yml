@@ -252,6 +252,9 @@ x-api-env: &api-env
   # Hyper-V checkpoint backup method: off (default) | canary | on (api + worker).
   BACKUP_HYPERV_CHECKPOINT: ${BACKUP_HYPERV_CHECKPOINT:-off}
   BACKUP_HYPERV_CHECKPOINT_ORG_IDS: ${BACKUP_HYPERV_CHECKPOINT_ORG_IDS:-}
+  # Progressive backup seeding: off (default) | canary | on (api + worker).
+  BACKUP_PROGRESSIVE_SEEDING: ${BACKUP_PROGRESSIVE_SEEDING:-off}
+  BACKUP_PROGRESSIVE_SEEDING_ORG_IDS: ${BACKUP_PROGRESSIVE_SEEDING_ORG_IDS:-}
   BACKUP_MANIFEST_SEGMENTS: ${BACKUP_MANIFEST_SEGMENTS:-off}
   BACKUP_MANIFEST_SEGMENTS_ORG_IDS: ${BACKUP_MANIFEST_SEGMENTS_ORG_IDS:-}
   BACKUP_FILE_INDEX_SPOOL_MAX_BYTES: ${BACKUP_FILE_INDEX_SPOOL_MAX_BYTES:-2147483648}
@@ -937,6 +940,10 @@ x-api-env: &api-env
   SECURITY_SWEEP_MFA_DEVICE_THRESHOLD: ${SECURITY_SWEEP_MFA_DEVICE_THRESHOLD:-}
   SECURITY_SWEEP_RUNNING_GRACE_MINUTES: ${SECURITY_SWEEP_RUNNING_GRACE_MINUTES:-}
   IOC_HUNT_FOUR_EYES_DEVICE_THRESHOLD: ${IOC_HUNT_FOUR_EYES_DEVICE_THRESHOLD:-}
+  # Per process (default 30). A service may override it in its own
+  # environment block; each console-serving one (BREEZE_ROLE api or all) keeps
+  # it at 10 or more. Postgres must fit every process: see the postgres
+  # service's max_connections and scripts/check-db-connection-budget.mjs.
   DB_POOL_MAX: ${DB_POOL_MAX:-}
   DB_POOL_INTERACTIVE_RESERVE: ${DB_POOL_INTERACTIVE_RESERVE:-}
   DB_AUTO_PREPARE: ${DB_AUTO_PREPARE:-}
@@ -1047,6 +1054,10 @@ x-api-env: &api-env
   SOFTWARE_INVENTORY_OBSERVATION_RETENTION_BATCH_SIZE: ${SOFTWARE_INVENTORY_OBSERVATION_RETENTION_BATCH_SIZE:-}
   SOFTWARE_INVENTORY_OBSERVATION_RETENTION_MAX_BATCHES: ${SOFTWARE_INVENTORY_OBSERVATION_RETENTION_MAX_BATCHES:-}
   SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE: ${SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE:-}
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_DAYS: ${RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_DAYS:-}
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_BATCH_SIZE: ${RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_BATCH_SIZE:-}
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_MAX_BATCHES: ${RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_MAX_BATCHES:-}
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE: ${RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE:-}
   DEVICE_COMMAND_RETENTION_DAYS: ${DEVICE_COMMAND_RETENTION_DAYS:-}
   DEVICE_COMMAND_RETENTION_BATCH_SIZE: ${DEVICE_COMMAND_RETENTION_BATCH_SIZE:-}
   DEVICE_COMMAND_RETENTION_MAX_BATCHES: ${DEVICE_COMMAND_RETENTION_MAX_BATCHES:-}
@@ -1360,7 +1371,15 @@ services:
         esac
         exec docker-entrypoint.sh "$$@"
       - postgres-entrypoint
-    command: ['postgres']
+    # max_connections is the Postgres default (100) unless POSTGRES_MAX_CONNECTIONS
+    # raises it. Every API process (api, worker, any extra api service) opens up
+    # to its DB_POOL_MAX request connections plus about 4 side connections, so
+    # running more than one needs headroom: the rule is
+    #   sum over processes of (DB_POOL_MAX + 4) + the overlap of a rolling deploy
+    #   <= 0.8 x max_connections
+    # and `node scripts/check-db-connection-budget.mjs --env-file .env -f docker-compose.yml`
+    # checks it for this file plus any overlay. See deploy/environment in the docs.
+    command: ['postgres', '-c', 'max_connections=${POSTGRES_MAX_CONNECTIONS:-100}']
     volumes:
       # POSTGRES_DATA_VOLUME picks which declared volume holds the database:
       # postgres_data (unset, the default) or postgres_data_alt. The PostgreSQL

@@ -48,7 +48,7 @@ describe('claim-time authority for device actions and software installs', () => 
   it('covers reboot, shutdown, safe-mode reboot, forced reboot, containment, software install, uninstall and update, and service restart', () => {
     expect([...DEVICE_ACTION_REVALIDATED_TYPES].sort()).toEqual(
       [
-        'execute_containment', 'force_reboot', 'reboot', 'reboot_safe_mode', 'restart_service', 'shutdown',
+        'execute_containment', 'force_reboot', 'lock', 'reboot', 'reboot_safe_mode', 'restart_service', 'shutdown',
         'software_install', 'software_uninstall', 'software_update',
       ],
     );

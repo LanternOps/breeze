@@ -124,6 +124,27 @@ func TestParsePayloadTrue(t *testing.T) {
 	}
 }
 
+func TestParsePayloadTrueErrorNamesTheReceivedType(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  any
+		want string
+	}{
+		{"string true", "true", "got string true"},
+		{"number as decoded from JSON", float64(1), "got float64 1"},
+		{"false", false, "got bool false"},
+	}
+	for _, c := range cases {
+		_, err := ParsePayloadTrue(map[string]any{"suspendBitLocker": c.raw}, "suspendBitLocker")
+		if err == nil {
+			t.Fatalf("%s: expected an error", c.name)
+		}
+		if !strings.Contains(err.Error(), "must be the boolean true when present") || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error %q does not contain %q", c.name, err.Error(), c.want)
+		}
+	}
+}
+
 // ---- reboot --------------------------------------------------------------------
 
 func TestRebootWithoutKeyIsUnchanged(t *testing.T) {

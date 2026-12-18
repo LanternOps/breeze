@@ -11,6 +11,7 @@ import { DEVICE_LIST_COLUMN_IDS, type DeviceListQuery, type FilterConditionGroup
 
 import '../../../lib/i18n';
 import { downloadBlob } from '../../../lib/downloadBlob';
+import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../../shared/Toast';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
@@ -55,7 +56,7 @@ const net = (n: number, hostname: string, over: Parameters<typeof summary>[1] = 
   summary(n, { class: 'network', rowId: nid(n), hostname, assetType: 'switch', lanIp: '10.20.0.2', os: null, osVersion: null, deviceRole: null, agentId: null, ...over });
 
 function renderView(overrides: Partial<DeviceListViewProps> = {}) {
-  const props: DeviceListViewProps = { context: { scope: 'all' }, handlers: {}, messagingEnabled: false, ...overrides };
+  const props: DeviceListViewProps = { context: { scope: 'all' }, handlers: { reboot: vi.fn() }, messagingEnabled: false, ...overrides };
   return render(<DeviceListView {...props} />);
 }
 const table = () => screen.getByTestId(`${LIST}-table`);
@@ -434,5 +435,55 @@ describe('ported: Export CSV (old DeviceList.exportCsv, #9726) through the serve
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/\S/) })));
     expect(bodies(s)).toHaveLength(1);
     expect(downloadBlob).not.toHaveBeenCalled();
+  });
+});
+
+describe('ported: Enter opens the device (old DeviceList.polish, #13863)', () => {
+  beforeEach(() => vi.mocked(navigateTo).mockReset());
+
+  it('Enter on a device row opens the device, as clicking its name does', async () => {
+    serveDeviceList(fetchMock, () => ({ rows: [summary(1, { hostname: 'agent-box' })], total: 1, classCounts: COUNTS }));
+    renderView();
+    await ready('agent-box');
+    const box = inTable().getByTestId(`${LIST}-table-select-${aid(1)}`);
+    box.focus();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(navigateTo).toHaveBeenCalledTimes(1);
+    expect(navigateTo).toHaveBeenCalledWith(`/devices/${uuid(1)}`);
+    expect(box).not.toBeChecked();
+  });
+
+  it('Space on the row checkbox selects the row and opens nothing', async () => {
+    serveDeviceList(fetchMock, () => ({ rows: [summary(1, { hostname: 'agent-box' })], total: 1, classCounts: COUNTS }));
+    renderView();
+    await ready('agent-box');
+    const box = inTable().getByTestId(`${LIST}-table-select-${aid(1)}`);
+    box.focus();
+    fireEvent.keyDown(box, { key: ' ' });
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it('Enter on a network row opens nothing: its name is not a link, as clicking it does nothing', async () => {
+    serveDeviceList(fetchMock, () => ({ rows: [net(2, 'Lobby Printer')], total: 1, classCounts: COUNTS }));
+    window.history.replaceState(null, '', '/devices#class=network');
+    renderView();
+    await ready('Lobby Printer');
+    fireEvent.keyDown(inTable().getByTestId(`${LIST}-table-select-${nid(2)}`), { key: 'Enter' });
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+});
+
+describe('ported: row badges in the default columns (old DeviceList.statusHealthBadges, #13863)', () => {
+  it('the default Status column of the list draws a row badge from the list query', async () => {
+    serveDeviceList(fetchMock, () => ({
+      rows: [summary(1, { hostname: 'agent-box', helperInstallIssue: 'awaiting_server_offer' })],
+      total: 1,
+      classCounts: COUNTS,
+    }));
+    renderView();
+    await ready('agent-box');
+    expect(inTable().getByTestId(`device-${uuid(1)}-status-helper-install-issue`)).toHaveTextContent('Not installed');
   });
 });

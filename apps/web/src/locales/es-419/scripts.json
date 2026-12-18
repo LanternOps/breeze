@@ -359,7 +359,8 @@
       "no_target_devices": "No había dispositivos de destino.",
       "no_admitted_members": "El grupo revisado no tiene dispositivos admitidos.",
       "policy_inactive": "La política de configuración no está activa.",
-      "all_devices_in_maintenance": "Todos los dispositivos de destino estaban en una ventana de mantenimiento."
+      "all_devices_in_maintenance": "Todos los dispositivos de destino estaban en una ventana de mantenimiento.",
+      "all_devices_covered": "Todos los dispositivos de destino ya ejecutaron esta automatización dentro de su período de inactividad."
     },
     "notAdmitted_one": "{{count}} propuesta sin admitir",
     "notAdmitted_other": "{{count}} propuestas sin admitir",

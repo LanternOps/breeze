@@ -55,13 +55,8 @@ func rewriteKeepingStat(t *testing.T, p, content string) {
 // helper wrote.
 func seedVerifiedJournal(t *testing.T, staging, identity, snapshotID, job string, lines ...journalEntryLine) {
 	t.Helper()
-	journalDir, ok := resolveJournalDir(staging)
-	if !ok {
-		t.Fatal("no journal dir")
-	}
-	if err := os.MkdirAll(journalDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	journalDir := defaultTestJournal(t)
+
 	header := journalHeader{SnapshotID: snapshotID, CreatedAt: time.Now().UTC(), Identity: identity,
 		FormatVersion: journalFormatVersion, JobID: job}
 	raw, _ := json.Marshal(header)
@@ -569,10 +564,7 @@ func fastUploadRetries(t *testing.T) {
 // journalAfter opens the journal a run left behind.
 func journalAfter(t *testing.T, staging, identity string) *snapshotJournal {
 	t.Helper()
-	journalDir, ok := resolveJournalDir(staging)
-	if !ok {
-		t.Fatal("no journal dir")
-	}
+	journalDir := defaultTestJournal(t)
 	j, resumed, err := openSnapshotJournal(journalDir, identity, journalMaxAge)
 	if err != nil || !resumed {
 		t.Fatalf("journal after the run: resumed=%v err=%v", resumed, err)

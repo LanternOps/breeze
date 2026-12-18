@@ -336,6 +336,10 @@ export const patchJobResults = pgTable('patch_job_results', {
   errorMessage: text('error_message'),
   rebootRequired: boolean('reboot_required').notNull().default(false),
   rebootedAt: timestamp('rebooted_at'),
+  // #13202: why the job's restart of this device was held, on the summary row
+  // only (`bitlocker_agent_too_old`, `bitlocker_suspend_failed`). Set once,
+  // when NULL, by services/patchRestartHold.ts.
+  restartHoldReason: varchar('restart_hold_reason', { length: 48 }),
   createdAt: timestamp('created_at').defaultNow().notNull()
 }, (table) => ({
   // Used by patchRebootHandler and the patch-reboot policy machinery.

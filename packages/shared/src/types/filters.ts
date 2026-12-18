@@ -101,8 +101,10 @@ export type FilterValue =
   | Date
   | string[]
   | number[]
-  | { from: Date; to: Date } // for 'between' operator on a date/datetime field
-  | { from: number; to: number } // for 'between' operator on a number field
+  // for 'between': each end as sent (#14387). The request schema coerces
+  // nothing; the API stores a number column's ends as numbers and a date
+  // column's as the date text sent (a Date from an internal caller as its ISO text).
+  | { from: number | string | Date; to: number | string | Date }
   | { amount: number; unit: 'minutes' | 'hours' | 'days' | 'weeks' | 'months' } // for 'withinLast'
   | { name: string; version: string }; // for 'software.version'
 

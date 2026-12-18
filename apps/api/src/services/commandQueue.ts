@@ -38,6 +38,7 @@ import {
   assertNoRestartSuspendKey,
   payloadCarriesRestartSuspendKey,
   RESTART_SUSPEND_NOT_ALLOWED_MESSAGE,
+  withRestartSuspendKey,
 } from './restartSuspendFence';
 import { backupReadHelperRefusal } from './backupReadHelperGate';
 import { restoreIntegrityHelperRefusal } from './backupRestoreGate';
@@ -122,7 +123,7 @@ async function dispatchToAgent(
 export { CommandTypes, type CommandType } from './commandTypes';
 import { CommandTypes, type CommandType } from './commandTypes';
 import type { WatchdogRecoveryCommandType } from './watchdogCommands';
-import type { AiOriginRef } from '@breeze/shared';
+import { isRestartCommandType, type AiOriginRef } from '@breeze/shared';
 import { aiOriginAuditActor, aiOriginColumns } from './aiOriginColumns';
 import { createAuditLogAsync } from './auditService';
 import { markRequestAuditWritten } from './auditRequestTracking';
@@ -328,6 +329,8 @@ export interface QueueCommandForExecutionResult {
    */
   refusal?: CommandDispatchRefusal;
   trust?: { capability: 'device_execute'; reason: string };
+  /** #13202: on a `bitlocker_agent_too_old` refusal, the versions it compared. */
+  bitlockerAgent?: { agentVersion: string | null; minAgentVersion: string };
   /**
    * #5128. `delivered` = pushed over the live socket. `indeterminate` = the
    * push may have reached the agent; the row stays `sent` and the result or
@@ -347,7 +350,7 @@ export interface QueueCommandForExecutionResult {
    * caller's transaction commits (`runAfterDbContextCommit`); a rollback must
    * drop it. Never rejects.
    */
-  deliver?: () => Promise<unknown>;
+  deliver?: () => Promise<DispatchDeviceCommandResult>;
 }
 
 export type RearmIdempotentCommandResult =
@@ -801,11 +804,25 @@ export async function queueCommand(
      * one-row-per-dispatched-mutation property W02's count depends on.
      */
     suppressAiCommandAudit?: boolean;
+    /**
+     * #13202 — SERVER-ONLY. The restart decision (services/restartBitLocker.ts,
+     * called by `prepareDeviceCommand`) asks this restart to suspend BitLocker:
+     * the key is added to the payload here, after the fence below has checked
+     * the caller's own payload, and the row gets the `bitlocker_suspend`
+     * marker the claim-time check requires. Never map a route or tool input
+     * onto it (contract: __tests__/restartSuspendKey.contract.test.ts).
+     */
+    bitlockerSuspend?: boolean;
   } = {}
 ): Promise<QueuedCommand> {
   // #12321: the BitLocker-suspend key is server-only. A pure key lookup, so it
-  // is checked first, with the binary-update refusal below.
+  // is checked first, with the binary-update refusal below. Checked on the
+  // caller's payload whatever the options say.
   assertNoRestartSuspendKey(payload);
+  const bitlockerSuspend = options.bitlockerSuspend === true;
+  if (bitlockerSuspend && !isRestartCommandType(type)) {
+    throw new Error(`bitlockerSuspend is only for a restart command, not ${type}`);
+  }
 
   // #4093 — agent-binary updates must not be created here. This insert site
   // cannot set target_role (the row would default to 'agent', which has no
@@ -836,7 +853,12 @@ export async function queueCommand(
   // An inline storage destination is never persisted in plaintext: it is
   // sealed under an AAD bound to this command's id, so the id is reserved
   // here when the caller did not reserve one.
-  const persisted = persistableCommandPayload(deviceId, type, payload, options.commandId);
+  const persisted = persistableCommandPayload(
+    deviceId,
+    type,
+    bitlockerSuspend ? withRestartSuspendKey(payload) : payload,
+    options.commandId,
+  );
 
   // Insert under a system context (device_commands has no RLS, but a bare-pool
   // write with no access context trips the #1375 contextless-write guard, which
@@ -862,6 +884,7 @@ export async function queueCommand(
         ...(options.deliverBy ? { deliverBy: options.deliverBy } : {}),
         ...(options.submittedOrgId ? { submittedOrgId: options.submittedOrgId } : {}),
         ...aiOriginColumns(options.aiOrigin),
+        ...(bitlockerSuspend ? { bitlockerSuspend: true } : {}),
       })
       .returning();
   });
@@ -1257,6 +1280,13 @@ export async function queueCommandForExecutionWithSystemPrecheck(
 /** The dispatch seam's result in the shape both queueCommandForExecution entry points return. */
 function toQueueCommandForExecutionResult(res: DispatchDeviceCommandResult): QueueCommandForExecutionResult {
   if (!res.ok) {
+    if (res.code === 'bitlocker_agent_too_old') {
+      return {
+        error: res.error,
+        refusal: res.code,
+        bitlockerAgent: { agentVersion: res.agentVersion, minAgentVersion: res.minAgentVersion },
+      };
+    }
     return res.code === 'trust_denied' && res.trust
       ? { error: res.error, refusal: res.code, trust: res.trust }
       : { error: res.error, refusal: res.code };

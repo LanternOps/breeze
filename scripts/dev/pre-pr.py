@@ -45,6 +45,7 @@ CONTRACTS = [
     ".github/scripts/update-community-readme.test.mjs",
     "agent/installer/macos/os-floor.test.mjs",
     "scripts/agents/build-agents-md.test.mjs",
+    "scripts/check-db-connection-budget.test.mjs",
     "scripts/check-tauri-versions.test.mjs",
     "scripts/ci-shepherd/*.test.mjs",
     "scripts/eslint/no-direct-sqlstate.test.mjs",
@@ -52,6 +53,7 @@ CONTRACTS = [
     "scripts/release/attest-macos-pkg.test.mjs",
     "scripts/release/macho-min-os.test.mjs",
     "scripts/release/package-viewer-windows-updater.test.mjs",
+    "scripts/release/tauri-wix-file-refs.test.mjs",
     "scripts/security/check-env-example-version-pin.test.mjs",
     "scripts/security/pin-github-actions.test.mjs",
 ]

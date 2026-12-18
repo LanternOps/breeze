@@ -7,6 +7,8 @@
  * Plan: docs/superpowers/plans/web-ui/2026-12-11-shared-list-component.md, W6b item 3.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type {
   DeviceListQuery,
   DeviceListSecurityStatusProjection,
@@ -14,20 +16,28 @@ import type {
   FilterFieldDefinition,
   FilterOperator,
 } from '@breeze/shared';
-import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { errorKindOf, throwIfNotOk, type LoadErrorKind } from '@/lib/httpError';
 import { friendlyFetchError } from '@/lib/utils';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { DeviceListScopeGate } from '../devices/list/DeviceListScopeGate';
 import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
-import { DeviceListView } from '../devices/list/DeviceListView';
+import { HostedDeviceList } from '../devices/DevicesPage';
 import type { DeviceAction } from '../devices/list/deviceActions';
 import type { ListColumn } from '../shared/list/types';
 
 /** The projection request: it takes no args. */
 export const SECURITY_STATUS_INCLUDE: NonNullable<DeviceListQuery['include']> = [{ name: 'securityStatus', args: {} }];
+
+/**
+ * The devices with no security report row (#13852): every page's "Not
+ * reported" quick filter and tile. Such a device matches no other condition on
+ * the projection's report values.
+ */
+export const NOT_REPORTED_CONDITION: FilterCondition = { field: 'securityStatus.reported', operator: 'equals', value: false };
+export const NOT_REPORTED_QUICK_FILTER_ID = 'not-reported';
 
 /** The row's security report; null for a network or manual row, which has none. */
 export function securityStatusOf(row: DeviceRow): DeviceListSecurityStatusProjection | null {
@@ -59,15 +69,34 @@ export interface SecuritySummaryState<S> {
 export function useSecuritySummary<S>(path: string, parse: (body: unknown) => S | null, logTag: string): SecuritySummaryState<S> {
   // fetchWithAuth adds the switcher's organization to the request.
   const currentOrgId = useOrgStore((state) => state.currentOrgId);
+  const read = useCallback(async (signal: AbortSignal) => {
+    const res = await fetchWithAuth(path, { signal });
+    // HttpError (not a bare Error) so a 403 survives the throw (#2472).
+    throwIfNotOk(res);
+    return parse(await res.json());
+  }, [path, parse]);
+  return useSummaryRead(`${path}|${currentOrgId ?? ''}`, read, logTag);
+}
+
+/**
+ * The summary tiles' read, whatever it asks: `read` returns the summary, null
+ * for an answer without one (a failure, not an empty fleet), and throws an
+ * `HttpError` so a 403 is told apart. It must be stable, and change only with
+ * `scope`. A manual reload keeps the tiles while it reads; a new scope (the
+ * switcher's organization) clears them, so one scope's counts never stand
+ * beside another's list.
+ */
+export function useSummaryRead<S>(
+  scope: string,
+  read: (signal: AbortSignal) => Promise<S | null>,
+  logTag: string,
+): SecuritySummaryState<S> {
   const [reloadKey, setReloadKey] = useState(0);
   const [state, setState] = useState<Omit<SecuritySummaryState<S>, 'reload'>>({
     summary: null,
     loading: true,
     errorKind: 'none',
   });
-  // A manual reload keeps the tiles while it reads; a new organization or path
-  // clears them, so one scope's counts never stand beside another's list.
-  const scope = `${path}|${currentOrgId ?? ''}`;
   const lastScope = useRef(scope);
   useEffect(() => {
     const controller = new AbortController();
@@ -76,11 +105,8 @@ export function useSecuritySummary<S>(path: string, parse: (body: unknown) => S 
     setState((prev) => (sameScope ? { ...prev, loading: true } : { summary: null, loading: true, errorKind: 'none' }));
     void (async () => {
       try {
-        const res = await fetchWithAuth(path, { signal: controller.signal });
-        // HttpError (not a bare Error) so a 403 survives the throw (#2472).
-        throwIfNotOk(res);
-        const summary = parse(await res.json());
-        if (summary === null) throw new Error(`${path} answered without a summary`);
+        const summary = await read(controller.signal);
+        if (summary === null) throw new Error(`${logTag}: the answer carried no summary`);
         if (!controller.signal.aborted) setState({ summary, loading: false, errorKind: 'none' });
       } catch (err) {
         if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
@@ -90,7 +116,7 @@ export function useSecuritySummary<S>(path: string, parse: (body: unknown) => S 
       }
     })();
     return () => controller.abort();
-  }, [path, parse, logTag, scope, reloadKey]);
+  }, [read, logTag, scope, reloadKey]);
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
   return { ...state, reload };
 }
@@ -117,9 +143,23 @@ export function useListAccessDenied(): [denied: boolean, onAccessDenied: (denied
 // ---------------------------------------------------------------------------
 
 /** A one-click filter: `equals` presets on one field are single-select in the toolbar. */
-export function quickFilter(id: string, label: string, condition: FilterCondition): QuickFilter {
-  return { id, label, condition };
+export function quickFilter(
+  id: string,
+  label: string,
+  condition: FilterCondition,
+  requires?: readonly FilterCondition[],
+): QuickFilter {
+  return requires ? { id, label, condition, requires } : { id, label, condition };
 }
+
+/**
+ * Whether a quick filter needs a security report to match: it selects on one of
+ * the report's readings. The escrowed key is read from the key table and needs
+ * no report, so a device with a key and no report can match it.
+ */
+const readsSecurityStatus = (filter: QuickFilter): boolean =>
+  [filter.condition, ...(filter.requires ?? [])].some(
+    (cond) => cond.field.startsWith('securityStatus.') && cond.field !== 'securityStatus.recoveryKeyEscrowed');
 
 /** The operating system quick filters, on the catalog's `osType`. */
 export function osQuickFilters(labels: { windows: string; macos: string; linux: string }): QuickFilter[] {
@@ -129,6 +169,8 @@ export function osQuickFilters(labels: { windows: string; macos: string; linux: 
 }
 
 const BOOLEAN_OPERATORS: FilterOperator[] = ['equals', 'notEquals'];
+/** A reading a reported device can leave out: "is empty" selects those (a device with no report never matches). */
+const NULLABLE_BOOLEAN_OPERATORS: FilterOperator[] = ['equals', 'notEquals', 'isNull', 'isNotNull'];
 const ENUM_OPERATORS: FilterOperator[] = ['equals', 'notEquals', 'in', 'notIn'];
 const COUNT_OPERATORS: FilterOperator[] = [
   'greaterThan', 'greaterThanOrEquals', 'equals', 'notEquals', 'lessThan', 'lessThanOrEquals',
@@ -141,12 +183,21 @@ const COUNT_OPERATORS: FilterOperator[] = [
 export function securityFilterField(
   key: keyof DeviceListSecurityStatusProjection,
   label: string,
-  kind: 'boolean' | 'count' | { values: readonly string[]; labels: Record<string, string> },
+  kind: 'boolean' | 'nullableBoolean' | 'count' | { values: readonly string[]; labels: Record<string, string> },
 ): FilterFieldDefinition {
   const base = { key: `securityStatus.${key}`, label, category: 'computed' as const };
   if (kind === 'boolean') return { ...base, type: 'boolean', operators: BOOLEAN_OPERATORS };
+  if (kind === 'nullableBoolean') return { ...base, type: 'boolean', operators: NULLABLE_BOOLEAN_OPERATORS };
   if (kind === 'count') return { ...base, type: 'number', operators: COUNT_OPERATORS };
   return { ...base, type: 'enum', operators: ENUM_OPERATORS, enumValues: [...kind.values], enumLabels: kind.labels };
+}
+
+/**
+ * Whether the device sent a security report (#13852): the field of the "Not
+ * reported" quick filter, last among every security page's filter fields.
+ */
+export function securityReportFilterField(t: TFunction<'security'>): FilterFieldDefinition {
+  return securityFilterField('reported', t('security:securityDeviceList.securityReport'), 'boolean');
 }
 
 // ---------------------------------------------------------------------------
@@ -173,7 +224,7 @@ export function Pill({ tone, testId, children }: { tone: PillTone; testId?: stri
   );
 }
 
-/** A value the device did not give: left blank, as the server left it. */
+/** A value the device did not give, or a device with no report: left blank, as the server left it. */
 export function Blank({ testId }: { testId?: string }) {
   return <span className="text-muted-foreground" data-testid={testId}>-</span>;
 }
@@ -197,6 +248,8 @@ export interface SecurityDeviceListProps {
   /** Bumped by the page's refresh. */
   refreshKey: number;
   onAccessDenied(denied: boolean): void;
+  /** After a bulk action changed devices: the page reloads its tiles (the list reads again itself). */
+  onDevicesChanged(): void;
   emptyText: string;
   testId: string;
 }
@@ -204,7 +257,12 @@ export interface SecurityDeviceListProps {
 /**
  * One row per device in the organization switcher's scope (every organization
  * the user can read when it is on "All"), with the `securityStatus`
- * projection. Search, filters, sort and paging run on the server.
+ * projection. Search, filters, sort and paging run on the server. Every page
+ * gets the "Not reported" quick filter after its own; its field is
+ * `securityReportFilterField`, which each page's filter fields end with.
+ * Ticked rows (or "all matching", with this projection and the page's filter)
+ * get the Devices list's bulk actions through the Devices page's own handlers
+ * (`HostedDeviceList`, #13852).
  */
 export function SecurityDeviceList({
   listId,
@@ -218,33 +276,55 @@ export function SecurityDeviceList({
   onRowsLoaded,
   refreshKey,
   onAccessDenied,
+  onDevicesChanged,
   emptyText,
   testId,
 }: SecurityDeviceListProps) {
-  const currentOrgId = useOrgStore((state) => state.currentOrgId);
-  const context = useMemo<DeviceListContext>(
-    () => (currentOrgId ? { scope: 'org', orgId: currentOrgId } : { scope: 'all' }),
-    [currentOrgId],
+  const { t } = useTranslation('security');
+  const allQuickFilters = useMemo(
+    () => [
+      ...quickFilters,
+      {
+        id: NOT_REPORTED_QUICK_FILTER_ID,
+        label: t('security:securityDeviceList.notReported'),
+        condition: NOT_REPORTED_CONDITION,
+        // A device with a reading has sent a report: it is one choice with the
+        // page's reading filters, whatever their field (#14436).
+        excludes: quickFilters.filter(readsSecurityStatus).map((filter) => filter.id),
+      },
+    ],
+    [quickFilters, t],
+  );
+  const emptyState = useMemo(
+    () => <p className="px-6 py-8 text-center text-sm text-muted-foreground">{emptyText}</p>,
+    [emptyText],
   );
   return (
-    <DeviceListView
-      listId={listId}
-      label={label}
+    <DeviceListScopeGate empty={emptyState}>
+      {(context) => (
+    <HostedDeviceList
       context={context}
-      include={SECURITY_STATUS_INCLUDE}
-      defaultSort={defaultSort}
-      extraColumns={columns}
-      defaultColumns={defaultColumns}
-      filterFields={filterFields}
-      quickFilters={quickFilters}
-      handlers={{}}
-      pageActions={pageActions}
-      onRowsLoaded={onRowsLoaded}
-      refreshKey={refreshKey}
-      onAccessDenied={onAccessDenied}
-      messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
-      emptyState={<p className="px-6 py-8 text-center text-sm text-muted-foreground">{emptyText}</p>}
-      testId={testId}
+      onDevicesChanged={onDevicesChanged}
+      list={{
+        listId,
+        label,
+        include: SECURITY_STATUS_INCLUDE,
+        // Manual and network assets have no security readings (#14434).
+        agentOnly: true,
+        defaultSort,
+        extraColumns: columns,
+        defaultColumns,
+        filterFields,
+        quickFilters: allQuickFilters,
+        pageActions,
+        onRowsLoaded,
+        refreshKey,
+        onAccessDenied,
+        emptyState,
+        testId,
+      }}
     />
+      )}
+    </DeviceListScopeGate>
   );
 }

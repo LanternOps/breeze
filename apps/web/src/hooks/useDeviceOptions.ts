@@ -16,6 +16,8 @@ export type DeviceOptionsState =
 export type UseDeviceOptionsInput = {
   search?: string;
   status?: string;
+  /** A device status to leave out (#14388): the deployment picker leaves out quarantined devices. */
+  excludeStatus?: string;
   siteId?: string;
   osType?: string;
   orgId?: string;
@@ -124,6 +126,7 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
   const supportingScopeKey = [
     debouncedSearch,
     input.status ?? '',
+    input.excludeStatus ?? '',
     input.siteId ?? '',
     input.osType ?? '',
     input.orgId ?? '',
@@ -180,13 +183,14 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
     params.set('limit', String(limit));
     if (debouncedSearch) params.set('search', debouncedSearch);
     if (input.status) params.set('status', input.status);
+    if (input.excludeStatus) params.set('excludeStatus', input.excludeStatus);
     if (input.siteId) params.set('siteId', input.siteId);
     if (input.osType) params.set('osType', input.osType);
     if (input.orgId) params.set('orgId', input.orgId);
     if (requestIncludeIdsKey) params.set('includeIds', requestIncludeIdsKey);
     if (cursor) params.set('cursor', cursor);
     return `/devices/options?${params.toString()}`;
-  }, [debouncedSearch, input.orgId, input.osType, input.siteId, input.status, limit, requestIncludeIdsKey]);
+  }, [debouncedSearch, input.excludeStatus, input.orgId, input.osType, input.siteId, input.status, limit, requestIncludeIdsKey]);
 
   useEffect(() => {
     const isRetry = retryGeneration !== observedRetryGeneration.current;

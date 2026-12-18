@@ -1709,7 +1709,40 @@ table. Order and treatment (amended 2026-12-12, #13867):
    | `device_recovery_keys` | org axis, forced | the same, `status = 'active'`, existence only |
    | `devices` | org axis, forced | the base row; a posture sort joins the candidate's own row for its status |
 4. `onedrive/OneDriveFleetPage`: API PR first for `onedrive`, preset "has a reported state".
-   W6b item 4 (`onedrive`): moved to its own PR with an ingest cap.
+   **As built (API, #13868).** `projections/onedrive.ts`, no args. Reads `onedrive_device_state`
+   (org axis, forced RLS; keyed by `device_id`) pinned to the listed device and its organization
+   (`ods.org_id IS NOT DISTINCT FROM devices.org_id`). `projections.onedrive`
+   (`DeviceListOneDriveProjection`): `reported`, `signedIn`, `filesOnDemandOn`, `oneDriveVersion`,
+   `kfmFolders`, `kfmRedirected`, `kfmProtected`, `mountedCount`, `entitledCount`, `driftCount`,
+   `lastReportedAt`; with no state row, `reported: false` and the rest null. Counts, not the lists:
+   the page shows counts, and the signed-in accounts are never read. The counts are generated
+   columns of the state row (`kfm_folder_count`, `kfm_redirected_count`, `mounted_library_count`,
+   `entitled_library_count`, `drift_entry_count`; migration
+   `2027-02-19-230000-onedrive-device-state-counts.sql`, expressions in
+   `db/schema/onedriveStateBounds.ts`), computed when the row is written: no value, sort or filter
+   reads the stored JSON, so a device's work does not depend on what it stored, compressed or not.
+   Counts are exact, with no bound inside them: a row stored before the heartbeat's bounds reads
+   its true count. The heartbeat (`routes/agents/schemas.ts`) caps each list and map by entries
+   (64 folders; 20,000 mounted, from the agent's union over every session's synced folders; 1000
+   entitled or drift entries, deduplicated per device by the agent) and each string by length; a
+   field over its bound is stored as JSON null (unknown), replacing the previous value, and the rest
+   of the report is kept. A JSON null reads as a NULL (blank) count; any other unexpected type as 0. Sort keys (`candidateSortKeys`,
+   one join of `list_candidates` to the state rows; blanks last): `onedrive.signedIn`,
+   `filesOnDemandOn`, `kfmRedirected`, `mountedCount`, `entitledCount`, `driftCount`,
+   `lastReportedAt`. Filter fields (a blank matches no comparison): `onedrive.reported`, `signedIn`,
+   `filesOnDemandOn` (each an `EXISTS` on the device's row), and `kfmProtected` (equals, notEquals)
+   and the five counts (the six comparisons), which test the projection's one shared read
+   (`filterRead`, once per device however many conditions), `lastReportedAt` (before, after, withinLast,
+   notWithinLast, isNull, isNotNull). `deviceReported` true for every field, `lastReportedAt` too:
+   the server stamps it, but only when the agent sends a state. Read permission: the list's own `devices:read` in organization, partner or system
+   scope, as `GET /onedrive/state`; no `verifyArgs`. The page's preset is
+   `onedrive.reported equals true`; its tiles are `signedIn equals true`, `kfmProtected equals false`
+   (the KFM gap) and `driftCount greaterThan 0`. Population differences from `GET /onedrive/state`:
+   the list leaves out Quick Support and parked devices, decommissioned devices unless requested, and
+   a device whose state row still carries a previous organization. No C6 benchmark case; plan-work
+   bounds per sort and filter, a device holding several MB of old JSON (compressible and not) beside
+   small ones, 20 conditions, and onedrive and securityStatus filters in one request (one shared read
+   each) in `deviceListOneDriveQueryWork.integration.test.ts`.
 5. `devices/FleetPostureReport` drill-down: API PR first for `managementPosture`.
    **As built (API, #13868).** `projections/managementPosture.ts`, args `{ category, product, status? }`
    (strict; the drill-down's own bounds). `projections.managementPosture = { detected, status, version,

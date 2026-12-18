@@ -36,7 +36,7 @@ vi.mock('../DeviceFilterToolbar', () => ({
 const fetchMock = vi.mocked(fetchWithAuth);
 const LIST = 'devices-list-v2';
 
-type ExportBody = { query: DeviceListQuery; columns: string[]; rowIds?: string[] };
+type ExportBody = { query: DeviceListQuery; columns: string[]; projectionColumns?: unknown[]; rowIds?: string[] };
 
 function csv(status = 200, body = 'Device\r\nhost-1\r\n') {
   return new Response(status === 200 ? body : JSON.stringify({ error: 'Too many rows', code: 'EXPORT_TOO_LARGE' }), {
@@ -57,7 +57,7 @@ const exportBodies = (server: ReturnType<typeof serve>) =>
   server.calls.filter((c) => c.url === '/devices/query/export').map((c) => c.body as ExportBody);
 
 function renderView(overrides: Partial<DeviceListViewProps> = {}) {
-  const props: DeviceListViewProps = { context: { scope: 'all' }, handlers: {}, messagingEnabled: false, ...overrides };
+  const props: DeviceListViewProps = { context: { scope: 'all' }, handlers: { reboot: vi.fn() }, messagingEnabled: false, ...overrides };
   return render(<DeviceListView {...props} />);
 }
 
@@ -94,6 +94,26 @@ describe('DeviceListView: CSV export', () => {
     expect(body!.columns).toContain('attention');
     expect(body!.columns).not.toContain('diskUsage');
     expect(vi.mocked(downloadBlob).mock.calls[0]![1]).toBe('devices-2026-12-13.csv');
+  });
+
+  it('sends the page\'s own columns, and says which it could not export (#14311)', async () => {
+    const server = serve(3);
+    const extraColumns = [
+      { id: 'pageSignIn', label: 'Sign-in', cell: () => null, defaultVisible: true, exportProjection: { projection: 'onedrive', field: 'signedIn' } },
+      { id: 'pageOnly', label: 'Page only', cell: () => null, defaultVisible: true },
+    ];
+    renderView({
+      extraColumns,
+      defaultColumns: ['hostname', 'pageSignIn', 'pageOnly'],
+      include: [{ name: 'onedrive', args: {} }],
+    });
+    await openExport();
+    fireEvent.click(await screen.findByTestId(`${LIST}-export-page`));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
+    const [body] = exportBodies(server);
+    expect(body!.columns).toEqual(['hostname']);
+    expect(body!.projectionColumns).toEqual([{ header: 'Sign-in', projection: 'onedrive', field: 'signedIn' }]);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('Page only') }));
   });
 
   it('exports the ticked rows by id', async () => {

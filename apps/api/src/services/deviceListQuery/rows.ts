@@ -14,6 +14,7 @@
 import { sql, type SQL } from 'drizzle-orm';
 import type { DeviceSummary } from '@breeze/shared';
 import {
+  deviceCustomFieldValues,
   deviceDisks,
   deviceHardware,
   deviceHardwareHealth,
@@ -26,12 +27,14 @@ import {
   sites,
 } from '../../db/schema';
 import { maskOidShapedModel } from '../assetIdentity';
+import { deriveControlPlaneBlockListView } from '../controlPlaneBlockHealth';
+import { reliabilityProvisionalSql } from '../reliabilityBaselineQueries';
 import type { Reachability } from '../assetReachability';
 import { reachabilityToListStatus } from '../assetReachability';
 import { latestSampleSelect } from '../metricsStore';
 import { lanIpSql } from './sort';
 
-export type DeviceListField = 'disks' | 'warranty';
+export type DeviceListField = 'disks' | 'warranty' | 'customFields';
 
 /**
  * `devices` timestamps are `timestamp` without a zone, written in UTC; the raw
@@ -88,9 +91,33 @@ export function agentRowColumns(fields: ReadonlySet<DeviceListField>): SQL {
            ${devices.desktopAccess} AS desktop_access, ${devices.activeVpns} AS active_vpns,
            ${deviceReliability.reliabilityScore} AS reliability_score,
            ${deviceHardwareHealth.health}::text AS hardware_health,
-           ${devices.linkGroupId} AS link_group_id, ${devices.linkGroupRole} AS link_group_role
+           ${devices.linkGroupId} AS link_group_id, ${devices.linkGroupRole} AS link_group_role,
+           ${agentBadgeColumns()}
            ${fields.has('warranty') ? sql`, ${deviceWarranty.warrantyEndDate} AS warranty_end_date, ${deviceWarranty.status}::text AS warranty_status` : sql``}
-           ${fields.has('disks') ? sql`, list_disks.disks AS disks` : sql``}`;
+           ${fields.has('disks') ? sql`, list_disks.disks AS disks` : sql``}
+           ${fields.has('customFields') ? sql`, list_custom.custom_fields AS custom_fields` : sql``}`;
+}
+
+/**
+ * The row badges of the old Devices list (#13863), as `GET /devices` selects
+ * them (`routes/devices/core.ts`): columns of the device's own row and of the
+ * reliability row this statement already joins, so no join and no per-row
+ * read. Of the control-plane block record only its server-written
+ * `reportedAt` is read, for `deriveControlPlaneBlockListView`.
+ */
+function agentBadgeColumns(): SQL {
+  return sql`${devices.updateOfferWithheldReason} AS update_offer_withheld_reason,
+           ${devices.updateAttemptTargetVersion} AS update_attempt_target_version,
+           ${devices.updateAttemptStartedAt} AS update_attempt_started_at,
+           ${devices.updateAttemptLastAt} AS update_attempt_last_at,
+           ${devices.helperInstallIssue} AS helper_install_issue,
+           ${devices.controlPlaneBlockKind} AS control_plane_block_kind,
+           ${devices.controlPlaneBlock}->>'reportedAt' AS control_plane_block_reported_at,
+           ${devices.possibleReplacementOfDeviceId} AS possible_replacement_of_device_id,
+           ${devices.mainAgentSilentSince} AS main_agent_silent_since,
+           ${devices.watchdogStatus}::text AS watchdog_status,
+           ${deviceReliability.trendDirection}::text AS reliability_trend,
+           ${reliabilityProvisionalSql} AS reliability_provisional`;
 }
 
 /** The joins `agentRowColumns` reads, after `FROM devices` (or a join to it). */
@@ -114,7 +141,14 @@ export function agentRowJoins(fields: ReadonlySet<DeviceListField>): SQL {
                ORDER BY ${deviceDisks.mountPoint}, ${deviceDisks.id}), '[]'::jsonb) AS disks
           FROM ${deviceDisks}
          WHERE ${deviceDisks.deviceId} = ${devices.id}
-      ) list_disks ON true` : sql``}`;
+      ) list_disks ON true` : sql``}
+      ${fields.has('customFields') ? sql`LEFT JOIN LATERAL (
+        SELECT jsonb_object_agg(v.field_key, coalesce(
+                 to_jsonb(v.value_number), to_jsonb(v.value_date), to_jsonb(v.value_bool), to_jsonb(v.value_text))) AS custom_fields
+          FROM ${deviceCustomFieldValues} v
+         WHERE v.device_id = ${devices.id}
+           AND (v.value_number IS NOT NULL OR v.value_date IS NOT NULL OR v.value_bool IS NOT NULL OR v.value_text IS NOT NULL)
+      ) list_custom ON true` : sql``}`;
 }
 
 export function toAgentSummary(row: Record<string, unknown>, fields: ReadonlySet<DeviceListField>): DeviceSummary {
@@ -165,6 +199,17 @@ export function toAgentSummary(row: Record<string, unknown>, fields: ReadonlySet
     hardwareHealth: str(row.hardware_health),
     linkGroupId: str(row.link_group_id),
     linkGroupRole: str(row.link_group_role),
+    updateOfferWithheldReason: str(row.update_offer_withheld_reason),
+    updateAttemptTargetVersion: str(row.update_attempt_target_version),
+    updateAttemptStartedAt: iso(row.update_attempt_started_at),
+    updateAttemptLastAt: iso(row.update_attempt_last_at),
+    helperInstallIssue: str(row.helper_install_issue),
+    ...deriveControlPlaneBlockListView(str(row.control_plane_block_kind), str(row.control_plane_block_reported_at), new Date()),
+    possibleReplacementOfDeviceId: str(row.possible_replacement_of_device_id),
+    mainAgentSilentSince: iso(row.main_agent_silent_since),
+    watchdogStatus: str(row.watchdog_status),
+    reliabilityTrend: str(row.reliability_trend),
+    reliabilityProvisional: row.reliability_provisional === true,
   };
   if (fields.has('warranty')) {
     summary.warrantyEndDate = isoDate(row.warranty_end_date);
@@ -172,6 +217,12 @@ export function toAgentSummary(row: Record<string, unknown>, fields: ReadonlySet
   }
   if (fields.has('disks')) {
     summary.disks = Array.isArray(row.disks) ? (row.disks as NonNullable<DeviceSummary['disks']>) : [];
+  }
+  if (fields.has('customFields')) {
+    const values = row.custom_fields;
+    summary.customFields = typeof values === 'object' && values !== null && !Array.isArray(values)
+      ? (values as Record<string, unknown>)
+      : {};
   }
   return summary;
 }
@@ -223,6 +274,7 @@ function assetSummary(base: AssetBase, extra: Partial<DeviceSummary>, fields: Re
     summary.warrantyStatus = null;
   }
   if (fields.has('disks')) summary.disks = [];
+  if (fields.has('customFields')) summary.customFields = {};
   return summary;
 }
 

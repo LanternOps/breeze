@@ -16,6 +16,7 @@ import { showToast } from "../shared/Toast";
 import ProgressBar from "../shared/ProgressBar";
 import type { DeploymentTargetConfig } from "@breeze/shared";
 import { DeviceTargetSelector } from "../filters/DeviceTargetSelector";
+import { targetFilterError } from "../filters/targetFilterCompleteness";
 import { DeviceOptionPicker } from "../filters/DeviceOptionPicker";
 import { useDeviceOptions } from "../../hooks/useDeviceOptions";
 import { ScopeBadge } from "../shared/ScopeBadge";
@@ -326,8 +327,11 @@ export default function DeploymentWizard({
     }),
   );
   const [advancedTargetsReady, setAdvancedTargetsReady] = useState(false);
+  // The picker lists devices that can receive the deployment: a quarantined
+  // device's agent is refused until it is approved (#14388).
   const deviceOptions = useDeviceOptions({
     search: deviceSearch,
+    excludeStatus: "quarantined",
     orgId: orgScope.scope === "org" ? orgScope.orgId : undefined,
     includeIds: Array.from(selectedDevices),
   });
@@ -551,9 +555,12 @@ export default function DeploymentWizard({
         ))}
       </div>
     ) : null;
+  // Why Next refused the advanced target's filter (#14360); cleared once the target changes.
+  const [targetFilterMessage, setTargetFilterMessage] = useState<string | null>(null);
   const handleTargetConfigChange = useCallback(
     (config: DeploymentTargetConfig) => {
       setTargetConfig(config);
+      setTargetFilterMessage(null);
       if (config.type === "devices" && config.deviceIds) {
         setSelectedDevices(new Set(config.deviceIds));
       }
@@ -574,7 +581,8 @@ export default function DeploymentWizard({
           return advancedTargetsReady && (targetConfig.deviceIds?.length ?? 0) > 0;
         if (targetConfig.type === "groups")
           return (targetConfig.groupIds?.length ?? 0) > 0;
-        if (targetConfig.type === "filter") return Boolean(targetConfig.filter);
+        // Next stays enabled for a filter: an incomplete one is refused with a message on click.
+        if (targetConfig.type === "filter") return true;
         return false;
       }
       return deviceOptions.canSubmit && selectedDevices.size > 0;
@@ -597,7 +605,24 @@ export default function DeploymentWizard({
     targetMode,
     versionMode,
   ]);
+  /** The advanced target's filter problem, or null; only read on the advanced targets path. */
+  const advancedTargetFilterError = (action: "next" | "save") =>
+    targetMode === "advanced" ? targetFilterError(targetConfig, null, { action }) : null;
+  const handleNext = () => {
+    if (activeStep === "targets") {
+      const message = advancedTargetFilterError("next");
+      setTargetFilterMessage(message);
+      if (message) return;
+    }
+    setActiveStepIndex((prev) => Math.min(prev + 1, steps.length - 1));
+  };
   const handleDeploy = async () => {
+    // Never send an incomplete filter, whichever way the review step was reached.
+    const targetMessage = advancedTargetFilterError("save");
+    if (targetMessage) {
+      setError(targetMessage);
+      return;
+    }
     try {
       if (!selectedVersionId && !isManagerDeploy) {
         throw new Error(
@@ -1064,7 +1089,10 @@ export default function DeploymentWizard({
           <div className="flex rounded-md border">
             <button
               type="button"
-              onClick={() => setTargetMode("tree")}
+              onClick={() => {
+                setTargetMode("tree");
+                setTargetFilterMessage(null);
+              }}
               className={cn(
                 "rounded-l-md px-3 py-1.5 text-xs font-medium transition",
                 targetMode === "tree"
@@ -1076,7 +1104,10 @@ export default function DeploymentWizard({
             </button>
             <button
               type="button"
-              onClick={() => setTargetMode("advanced")}
+              onClick={() => {
+                setTargetMode("advanced");
+                setTargetFilterMessage(null);
+              }}
               className={cn(
                 "rounded-r-md px-3 py-1.5 text-xs font-medium transition",
                 targetMode === "advanced"
@@ -1103,6 +1134,15 @@ export default function DeploymentWizard({
               orgId={orgScope.scope === "org" ? orgScope.orgId : undefined}
               onCanSubmitChange={setAdvancedTargetsReady}
             />
+            {targetFilterMessage && (
+              <div
+                role="alert"
+                data-testid="deployment-target-filter-incomplete"
+                className="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+              >
+                {targetFilterMessage}
+              </div>
+            )}
           </div>
         );
       }
@@ -1470,9 +1510,7 @@ export default function DeploymentWizard({
         {activeStepIndex < steps.length - 1 && (
           <button
             type="button"
-            onClick={() =>
-              setActiveStepIndex((prev) => Math.min(prev + 1, steps.length - 1))
-            }
+            onClick={handleNext}
             disabled={!canProceed}
             className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
           >

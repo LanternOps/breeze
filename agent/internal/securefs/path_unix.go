@@ -547,3 +547,15 @@ func applyDirSecurity(base, relative string, sec SecurityApplier) error {
 	defer func() { _ = unix.Close(dirFD) }()
 	return sec.Apply(uintptr(dirFD))
 }
+
+func openRegularAt(base *os.File, name string, writable bool) (*os.File, error) {
+	flags := unix.O_RDONLY
+	if writable {
+		flags = unix.O_RDWR
+	}
+	fd, err := unix.Openat(int(base.Fd()), name, flags|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), filepath.Join(base.Name(), name)), nil
+}

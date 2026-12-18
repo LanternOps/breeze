@@ -518,6 +518,7 @@ export default function DeviceIpHistoryTab({
             </button>
             <button
               type="button"
+              aria-label={t("common:actions.previousPage")}
               onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
               disabled={currentPage === 1}
               className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
@@ -530,6 +531,7 @@ export default function DeviceIpHistoryTab({
             </span>
             <button
               type="button"
+              aria-label={t("common:actions.nextPage")}
               onClick={() =>
                 setCurrentPage((page) => Math.min(totalPages, page + 1))
               }

@@ -25,8 +25,12 @@ vi.mock('@/lib/permissions', () => ({
     can: (resource: string, action: string) => resource === 'devices' && (action === 'read' || perms.write),
   }),
 }));
+const toolbarProps = vi.hoisted(() => ({ last: null as null | { quickFilters?: readonly unknown[] } }));
 vi.mock('../devices/DeviceFilterToolbar', () => ({
-  DeviceFilterToolbar: () => <div data-testid="toolbar-stub" />,
+  DeviceFilterToolbar: (props: { quickFilters?: readonly unknown[] }) => {
+    toolbarProps.last = props;
+    return <div data-testid="toolbar-stub" />;
+  },
 }));
 vi.mock('../devices/deviceAttentionCounts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../devices/deviceAttentionCounts')>()),
@@ -45,7 +49,7 @@ const HELD = summary(1, {
   hostname: 'ROGUE-LAPTOP',
   agentId: 'agent-abc',
   status: 'quarantined',
-  projections: { quarantine: { at: '2026-09-01T10:30:00.000Z', reason: 'mtls_cert_expired' } },
+  projections: { quarantine: { at: '2026-09-01T10:30:00.000Z', reason: 'mtls_cert_expired', agentId: 'agent-abc' } },
 });
 const rowId = `agent:${uuid(1)}`;
 
@@ -203,6 +207,45 @@ describe('QuarantinedDevices on the shared device list (device_list_v2 on)', () 
 
     fireEvent.click(screen.getByTestId('quarantined-devices-refresh'));
     await waitFor(() => expect(server.queries.length).toBe(2));
+  });
+
+  // No Devices-list bulk action is valid for a quarantined device, and Approve and
+  // Deny stay per row (#13852): the list draws no row checkboxes and no bulk bar.
+  it('offers no row selection, and still exports every matching device', async () => {
+    serve();
+    render(<QuarantinedDevices />);
+    await screen.findAllByText('ROGUE-LAPTOP');
+    expect(screen.queryByTestId(`${LIST}-table-select-page`)).toBeNull();
+    expect(screen.queryAllByTestId(`${LIST}-table-select-${rowId}`)).toEqual([]);
+    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
+    fireEvent.click(screen.getByTestId(`${LIST}-export`));
+    expect(await screen.findByTestId(`${LIST}-export-matching`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`${LIST}-export-selection`)).toBeNull();
+  });
+
+  // Every row is quarantined: the Devices quick chips (Online, Servers, Needs
+  // patches) select nothing useful here, so the page offers none (#14388).
+  it('offers no quick filters, not the Devices list\'s', async () => {
+    serve();
+    render(<QuarantinedDevices />);
+    await screen.findAllByText('ROGUE-LAPTOP');
+    expect(toolbarProps.last?.quickFilters).toEqual([]);
+  });
+
+  // The CSV writes the Agent ID column from the projection, under the header the page shows (#14388).
+  it('the export writes the Agent ID, Quarantined at and Reason columns', async () => {
+    const server = serve();
+    render(<QuarantinedDevices />);
+    await screen.findAllByText('ROGUE-LAPTOP');
+    fireEvent.click(screen.getByTestId(`${LIST}-export`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-export-matching`));
+    await waitFor(() => expect(server.calls.some((c) => c.url === '/devices/query/export')).toBe(true));
+    const body = server.calls.find((c) => c.url === '/devices/query/export')!.body as { projectionColumns?: unknown[] };
+    expect(body.projectionColumns).toEqual([
+      { header: 'Agent ID', projection: 'quarantine', field: 'agentId' },
+      { header: 'Quarantined At', projection: 'quarantine', field: 'at' },
+      { header: 'Reason', projection: 'quarantine', field: 'reason' },
+    ]);
   });
 
   it('with no quarantined device it says so', async () => {

@@ -190,7 +190,7 @@ describe('DeviceList review list of a partner-wide reviewed group', () => {
     window.history.replaceState(null, '', `/devices#${hash}`);
     const view = render(listElement());
     await screen.findByTestId('admission-select-all-orgs');
-    expect(orgSwitchKeptHash()).toBe(hash);
+    await waitFor(() => expect(orgSwitchKeptHash()).toBe(hash));
     view.unmount();
     expect(orgSwitchKeptHash()).toBeNull();
   });

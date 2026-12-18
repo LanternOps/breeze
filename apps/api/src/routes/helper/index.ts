@@ -74,6 +74,7 @@ import {
   releaseUnusedAiBudgetReservation,
   reserveAiBudget,
 } from '../../services/aiBudgetReservations';
+import { aiProcessPin } from '../../middleware/aiProcessPin';
 
 const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const HELPER_RATE_LIMIT = 30;
@@ -92,6 +93,8 @@ helperRoutes.use('/requests/*', allowAssistPrincipal);
 helperRoutes.use('/config', allowAssistPrincipal);
 helperRoutes.use('*', helperAuth);
 for (const path of personalPaths) helperRoutes.use(path, requireAssistPrincipal);
+// #13656 W4d: after authentication, the AI session routes run on the AI slot's process only (services/apiSlots.ts item 8).
+helperRoutes.use('/chat/*', aiProcessPin());
 
 helperRoutes.route('/requests', helperRequestRoutes);
 

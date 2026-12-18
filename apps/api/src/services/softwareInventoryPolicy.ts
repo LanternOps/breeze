@@ -23,6 +23,7 @@ import type { AuthContext } from '../middleware/auth';
 import {
   assertConfigPolicyCodeInEffectAllowed,
   codeAuthorityForToolCaller,
+  permissionsForToolCaller,
   type ConfigPolicyCodeAuthority,
 } from './configPolicyCodeAuthoring';
 import type { RouteAuditInput } from './auditEvents';
@@ -35,6 +36,12 @@ import {
   EXECUTABLE_RULES_MFA_REQUIRED_MESSAGE,
 } from './softwarePolicyExecutableRulesAuthorization';
 import { assertPamAuthority, PamLinkWriteError, policyEffectivelyCarriesPamLink } from './configPolicyPamLink';
+import { policyWithParentLinks } from './configPolicyLinksInEffect';
+import {
+  checkAddArming,
+  policyArmsGatedFeature,
+  policyArmsPersonOnlyFeature,
+} from '../routes/configurationPolicies/assignmentGates';
 
 export * from './softwareInventoryReads';
 
@@ -89,17 +96,19 @@ async function findDefaultConfigPolicy(orgId: string, configPolicyName: string) 
   return configPolicy;
 }
 
+/** Who the re-link is for: judged only when the write would put something gated into effect. */
+export type DefaultListCaller = {
+  auth: AuthContext;
+  /** The write is the assistant's. */
+  viaAssistant: boolean;
+};
+
 export async function ensureDefaultConfigPolicyLink(
   orgId: string,
   softwarePolicyId: string,
   configPolicyName: string,
   userId: string | null,
-  /**
-   * Resolves the approving person's authority. Called only when the found
-   * policy carries PAM settings, or when the write brings the list's
-   * executable rules into force; absent means no person is judged (refused).
-   */
-  resolveAuthority?: () => Promise<ConfigPolicyCodeAuthority | null>,
+  caller: DefaultListCaller,
 ): Promise<void> {
   // Find or create the named config policy for this org
   let configPolicy = await findDefaultConfigPolicy(orgId, configPolicyName);
@@ -111,7 +120,7 @@ export async function ensureDefaultConfigPolicyLink(
   // PAM settings (its own or its parent's) is put into effect only for a
   // person with pam.manage_policy and MFA (PamLinkWriteError otherwise).
   if (configPolicy && await policyEffectivelyCarriesPamLink(configPolicy.id)) {
-    assertPamAuthority(resolveAuthority ? await resolveAuthority() : null);
+    assertPamAuthority(await codeAuthorityForToolCaller(caller.auth));
   }
   if (configPolicy) await assertConfigPolicyCodeInEffectAllowed(db, configPolicy.id, null);
 
@@ -129,7 +138,8 @@ export async function ensureDefaultConfigPolicyLink(
   }
 
   if (!configPolicy) return;
-  const configPolicyId = configPolicy.id;
+  const policy = configPolicy;
+  const configPolicyId = policy.id;
 
   // The link and the assignment are written, then judged on what the write
   // did, inside one savepoint so a refusal rolls both back. The unique
@@ -170,9 +180,50 @@ export async function ensureDefaultConfigPolicyLink(
       .returning({ id: configPolicyAssignments.id });
 
     if (linkWritten.length === 0 && assignmentWritten.length === 0) return;
-    if (!(await softwarePolicyExecutableRulesInForce(softwarePolicyId))) return;
-    assertRelinkAuthority(resolveAuthority ? await resolveAuthority() : null);
+
+    if (await softwarePolicyExecutableRulesInForce(softwarePolicyId)) {
+      assertRelinkAuthority(await codeAuthorityForToolCaller(caller.auth));
+    }
+
+    // A new org-level assignment puts everything the policy carries into effect
+    // across the organization. The software_policy link alone changes none of
+    // its other settings, so an assignment already in place is not judged.
+    if (assignmentWritten.length > 0) await assertAssignmentAllowed(policy, caller);
   });
+}
+
+/** The re-link newly assigned a policy the assignment checks refuse for this caller. */
+export class DefaultListAssignmentRefusedError extends Error {
+  readonly body: { error: string; code?: string };
+
+  constructor(readonly status: 403 | 409, refusal: Record<string, unknown>) {
+    const error = `${INVENTORY_ASSIGNMENT_MESSAGE} ${String(refusal.error)}`;
+    super(error);
+    this.name = 'DefaultListAssignmentRefusedError';
+    this.body = { error, ...(typeof refusal.code === 'string' ? { code: refusal.code } : {}) };
+  }
+}
+
+export const INVENTORY_ASSIGNMENT_MESSAGE =
+  'This assigns the organization\'s default software configuration policy to the whole organization.';
+
+/**
+ * The checks the assignment routes run when an assignment is added, over the
+ * policy's links in effect (own or inherited), for the person behind the call.
+ * The assistant is refused the features it never assigns, as in its own
+ * assignment tool.
+ */
+async function assertAssignmentAllowed(
+  policy: { id: string; parentPolicyId?: string | null },
+  caller: DefaultListCaller,
+): Promise<void> {
+  const loaded = await policyWithParentLinks(db, policy);
+  if (!(await policyArmsGatedFeature(loaded))) return;
+  const permissions = caller.viaAssistant && policyArmsPersonOnlyFeature(loaded)
+    ? undefined
+    : await permissionsForToolCaller(caller.auth);
+  const gate = await checkAddArming(caller.auth, permissions, loaded);
+  if (!gate.ok) throw new DefaultListAssignmentRefusedError(gate.status, gate.body);
 }
 
 /** The re-link brought the list's executable rules into force for a person without the authority. */
@@ -310,12 +361,16 @@ async function relinkDefaultList(
   try {
     await ensureDefaultConfigPolicyLink(
       params.orgId, softwarePolicyId, configPolicyName, params.actorUserId,
-      () => codeAuthorityForToolCaller(params.auth),
+      { auth: params.auth, viaAssistant: (params.actor ?? 'user') === 'ai' },
     );
     return { linked: true };
   } catch (err) {
     console.warn(`[softwareInventory] Failed to auto-link config policy ${configPolicyName}:`, err);
-    if (err instanceof PamLinkWriteError || err instanceof DefaultListRelinkRefusedError) {
+    if (
+      err instanceof PamLinkWriteError
+      || err instanceof DefaultListRelinkRefusedError
+      || err instanceof DefaultListAssignmentRefusedError
+    ) {
       return { linked: false, ...err.body };
     }
     return { linked: false, error: DEFAULT_LINK_FAILED_MESSAGE };

@@ -55,6 +55,11 @@ export interface ObjectListProps<Row, Q = unknown> {
   getRowLabel?(row: Row): string;
   getRowFacts?(row: Row): RowFacts;
   isSelectable?(row: Row): true | { reason: string };
+  /**
+   * False for a list whose rows take no bulk action: no row checkboxes, no
+   * "select all matching" and no bulk bar. Row actions stay.
+   */
+  rowSelection?: boolean;
   /** Shown in the bulk bar when it has no action to offer the viewer (say why, instead of a bare count). */
   bulkEmptyHint?: string;
   /** Row and bulk surfaces. */
@@ -86,6 +91,12 @@ export interface ObjectListProps<Row, Q = unknown> {
    * source, page, states and pager; no row checkboxes.
    */
   renderBody?(rows: Row[]): ReactNode;
+  /**
+   * Enter from a row (its checkbox, or anything focusable with no Enter of its
+   * own) opens the row, as clicking its name does (`useRovingRows`). For lists
+   * whose name column links to the row's page.
+   */
+  openRowOnEnter?: boolean;
   /**
    * Applied to each row of the page before it is drawn: live changes patched
    * in place (a status event), so a row changes without the page moving.
@@ -135,6 +146,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     getRowId,
     getRowFacts,
     isSelectable,
+    rowSelection = true,
     bulkEmptyHint,
     actions = [],
     toolbar,
@@ -145,6 +157,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     selectionKey = '',
     onMatchingPreflight,
     renderBody,
+    openRowOnEnter,
     liveRow,
     onForbiddenChange,
     defaultSort,
@@ -209,17 +222,24 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
   const orgRequired = requiresOrg && ctx.scope === 'all';
   const scopeKey = `${ctx.scope}:${ctx.orgId ?? ''}`;
+  // The rows loaded are of this organization scope and this source: a change
+  // of either is another set of rows, never shown as the next one's. Kept
+  // apart from `scopeKey`, which the selection's reset key reads on its own.
+  const dataKey = JSON.stringify([scopeKey, sourceKey]);
+  // In the render where the source changes, the page-1 reset above has not
+  // run yet: the query asks for page 1 already, so the change sends one request.
+  const sourceChanging = shownSourceKey.current !== sourceKey;
   const queryState: ListQueryState = {
     filter: hash.filter,
     search: hash.search,
     sort,
-    page: hash.page,
+    page: sourceChanging ? 1 : hash.page,
     pageSize,
     cls: hash.cls ?? undefined,
     groupIds: hash.groupIds.length > 0 ? hash.groupIds : undefined,
     columns: shown.map((c) => c.id),
   };
-  const data = useListData({ source, state: queryState, columns, scopeKey, enabled: hashReady && !orgRequired });
+  const data = useListData({ source, state: queryState, columns, dataKey, enabled: hashReady && !orgRequired });
   const pageRows = useMemo(() => (liveRow ? data.rows.map(liveRow) : data.rows), [data.rows, liveRow]);
 
   const userFiltered =
@@ -299,7 +319,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     return { mode: 'matching', selected: selection.selectedCount, count };
   };
 
-  const roving = useRovingRows({ rowKeys: pageRows.map(getRowId) });
+  const roving = useRovingRows({ rowKeys: pageRows.map(getRowId), openOnEnter: openRowOnEnter });
   const dimmed = useDelayedFlag(data.loaded && data.loading, 300);
 
   // A chosen sort is saved to the preferences only once a page has loaded with
@@ -404,6 +424,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     onTogglePage: () => selection.togglePage(pageRows),
     rowLabel,
   };
+  // What the table and cards draw checkboxes from; none when the list takes no selection.
+  const drawnSelection = rowSelection ? listSelection : undefined;
 
   // A row with no visible action gets null, so a phone card draws no empty action bar.
   const renderRowActions = hasRowActions
@@ -423,6 +445,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
   const selectableOnPage = pageRows.filter((row) => selection.selectableReason(row) === null).length;
   const offerMatching =
+    rowSelection &&
     source.kind === 'server' &&
     data.query !== null &&
     selection.selection.mode === 'ids' &&
@@ -486,7 +509,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         </p>
       )}
 
-      {selection.selectedCount > 0 && !forbidden && (
+      {rowSelection && selection.selectedCount > 0 && !forbidden && (
         <BulkBar
           selectedLabel={selectedLabel}
           actions={selection.selection.mode === 'matching' ? matchingActions : bulkActions}
@@ -520,7 +543,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           onSort={setSort}
           total={data.total}
           offset={(hash.page - 1) * pageSize}
-          selection={listSelection}
+          selection={drawnSelection}
           renderRowActions={renderRowActions}
           busy={dimmed}
           tbodyRef={roving.tbodyRef}
@@ -533,7 +556,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
               getRowId={getRowId}
               sort={sort}
               onSortChange={setCardSort}
-              selection={listSelection}
+              selection={drawnSelection}
               renderRowActions={renderRowActions}
               testId={`${testId}-cards`}
             />

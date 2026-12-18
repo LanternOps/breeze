@@ -830,3 +830,54 @@ groups:
       # workspace crawl-config poll the simulator also models).
       - record: breeze:agent_requests_per_agent_minute:region
         expr: 60 * sum by (region) (rate(http_requests_total{job=~"breeze-api.*", route=~"/api/v1/agents/.*|/api/v1/workspace/agent/.*"}[5m])) / (breeze:agent_ws_connections:region > 0)
+
+  # Connection budget (#14247, #13656 W5p). Budget rule: Σ(P + s) + overlap
+  # ≤ 0.8 × max_connections. The ratio is cluster-wide (every API and worker
+  # process reports the same backends / max_connections), so max() collapses the
+  # per-process copies instead of alerting once per instance. The series is
+  # ABSENT, not zero, when the read fails, so an outage of the read never
+  # satisfies or clears this rule.
+  - name: breeze-db-connection-budget
+    interval: 1m
+    rules:
+      - alert: BreezeDbConnectionBudgetHigh
+        expr: max(breeze_db_connection_budget_ratio) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "breeze-api connections exceed 80% of Postgres max_connections"
+          description: "breeze-api backends are at {{ $value | humanizePercentage }} of max_connections for 10m, past the connection budget rule (Σ(P+s)+overlap ≤ 0.8 × max_connections). Rolling deploys overlap two generations, so there is little headroom left before new connections are refused. Lower DB_POOL_MAX or the process count, or raise POSTGRES_MAX_CONNECTIONS (see docs deploy/environment)."
+
+  # Cross-process agent command relay (#13656 W2b, #4136). The owner_mismatch
+  # ratio carries a minimum-volume guard so a handful of dispatches cannot fire
+  # it; the queue-age p95 is the relay's own wait, against a 5 s delivery deadline.
+  - name: breeze-agent-relay
+    interval: 1m
+    rules:
+      - alert: BreezeAgentRelayOwnerMismatchSustained
+        expr: |
+          (
+            sum(rate(breeze_agent_relay_outcomes_total{outcome="owner_mismatch"}[10m]))
+            / sum(rate(breeze_agent_relay_outcomes_total[10m]))
+          ) > 0.05
+          and
+          sum(rate(breeze_agent_relay_outcomes_total[10m])) > 0.05
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent command relay keeps reaching a process that no longer owns the agent"
+          description: "{{ $value | humanizePercentage }} of agent command relay attempts were answered owner_mismatch over 10m. Sustained owner_mismatch means presence leases keep naming an instance that no longer holds the agent's socket: lease fencing or the live-instance registry is not converging. The pre-send retry hides single moves, so this is not a one-off agent reconnect."
+
+      - alert: BreezeAgentRelayQueueAgeHigh
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(breeze_agent_relay_queue_age_seconds_bucket[5m])) by (le)
+          ) > 2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent command relay jobs are waiting in the shard queue"
+          description: "p95 relay queue age is {{ $value | humanizeDuration }} over 5m. Relay jobs are waiting close to the 5s delivery deadline in a shard queue; past it they answer expired and the command waits for the agent's next heartbeat."

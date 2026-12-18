@@ -1,4 +1,4 @@
-import type { RemediationTriggerKind } from '@breeze/shared';
+import type { AutomationTriggerType, RemediationTriggerKind } from '@breeze/shared';
 import { sql } from 'drizzle-orm';
 import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, pgEnum, integer, index, uniqueIndex, check, foreignKey } from 'drizzle-orm/pg-core';
 import { organizations, partners } from './orgs';
@@ -173,6 +173,15 @@ export const automationRuns = pgTable('automation_runs', {
    * item's name at run time.
    */
   configItemKey: uuid('config_item_key'),
+  /**
+   * #13838 (C10) — the kind and stable key of the configuration-policy
+   * trigger that created this run (`config_policy_automation_triggers
+   * .trigger_key`, or the item's own key for an item read as its legacy
+   * single trigger). NULL on standalone runs and on runs recorded before the
+   * columns existed.
+   */
+  triggerKind: varchar('trigger_kind', { length: 16 }).$type<AutomationTriggerType>(),
+  triggerKey: uuid('trigger_key'),
   /**
    * #3189 — the trigger occurrence this run was minted for (`schedule:<slot>`,
    * `event:<eventId>`, or `<configPolicyAutomationId>:schedule:<slot>`). A

@@ -2937,6 +2937,12 @@
       "agentOnlyAction": "Bu eylem yalnızca aracı cihazlar için geçerlidir. Ağ cihazlarının aracısı yoktur ve atlanmıştır.",
       "agentOnlyActionManual": "Bu eylem yalnızca aracı cihazlar için geçerlidir. Manuel varlıkların aracısı yoktur.",
       "alreadyPendingTail": ", {{count}} zaten beklemede",
+      "lockSkipped": "Kilitle, seçili cihazlardan {{count}} tanesini atlıyor: {{reasons}}.",
+      "lockNoneSupported": "Kilitle, seçili cihazların hiçbirinde çalıştırılamaz: {{reasons}}.",
+      "lockReasonMacos": "macOS’ta desteklenmiyor ({{count}})",
+      "lockReasonOsNotSupported": "bu cihazda desteklenmiyor ({{count}})",
+      "lockReasonAgentUpgrade": "ajan {{version}} veya üstü gerekli ({{count}})",
+      "lockUnsupportedTail": ", {{count}} atlandı ({{reasons}})",
       "bulkActionFailed": "Toplu {{action}} işlemi başarısız oldu",
       "bulkMaintenanceSuccess": "{{count}} cihazlar {{verb}} bakım modu",
       "bulkMaintenanceSuccess_one": "{{count}} cihaz {{verb}} bakım modu",
@@ -2984,6 +2990,7 @@
       "wakeSentWatching": "Wake-on-LAN, {{relay}} üzerinden {{hostname}} cihazına gönderildi ({{broadcast}}). Çevrimiçi olması bekleniyor…",
       "wakeTimeout": "{{hostname}} 4 dakika içinde çevrimiçi olmadı. Ethernet + BIOS WoL ayarını kontrol edin.",
       "queuedOfflineTail": ", {{count}} çevrimdışı cihaz için sıraya alındı",
+      "lockQueuedOfflineTail": ", {{count}} çevrimdışı cihaz için en fazla {{minutes}} dakika bekliyor, sonra süresi doluyor",
       "runsWhenOnline": "Cihaz çevrimiçi olduğunda çalışır — son geçerlilik: {{date}}",
       "runsWhenOnlineNoExpiry": "Cihaz çevrimiçi olduğunda çalışır",
       "deleteManualFailed": "{{hostname}} silinemedi.",
@@ -3065,6 +3072,7 @@
     "confirmBulkCommand": {
       "message": "{{action}} komutu {{count}} cihaza {{scope}} gönderilecek.",
       "messageSplit": "{{action}} komutu {{count}} cihaza {{scope}} gönderilecek: {{online}} şu an çevrimiçi · {{queued}} sonraki check-in için sırada.",
+      "messageSplitLock": "{{action}} komutu {{count}} cihaza {{scope}} gönderilecek: {{online}} şu an çevrimiçi · {{queued}} çevrimdışı. Çevrimdışı bir cihaz yalnızca {{minutes}} dakika içinde yeniden bağlanırsa kilitlenir; sonrasında kilit komutunun süresi dolar ve hiç çalışmaz.",
       "scopeMulti": "{{count}} kuruluş genelinde ({{orgs}})",
       "scopeSingle": "{{org}} içinde",
       "title": "{{action}}: {{count}} cihaz?",
@@ -3214,6 +3222,8 @@
     "removeField": "Kaldır {{field}}",
     "showShortcuts": "Filtre kısayollarını göster",
     "unknownField": "bilinmiyor: {{field}}",
+    "notApplied": "{{field}}: bir değer seçin",
+    "notAppliedHint": "Bir değeri olana kadar listeye uygulanmaz.",
     "fields": {
       "hostname": "Ana Bilgisayar Adı",
       "displayName": "Görünen Ad",
@@ -3277,6 +3287,13 @@
       "logShippingFailing": "Günlük gönderimi başarısız",
       "networkIsolation": {
         "active": "Yalıtılmış"
+      },
+      "helperVersion": "Assist sürümü",
+      "deviceFunction": "Cihaz İşlevi",
+      "hostsWorkloads": "İş Yüklerini Barındırır",
+      "workloadRuntimes": "İş Yükü Çalışma Zamanları",
+      "warranty": {
+        "status": "Garanti Durumu"
       }
     }
   },
@@ -3472,6 +3489,14 @@
     "submitting": "Gönderiliyor…"
   },
   "moveDeviceOrgDialog": {
+    "ssoMethodLabel": "Şununla doğrula",
+    "ssoLocalMethod": "Breeze kimlik doğrulayıcısı veya passkey",
+    "ssoNote": "Kimlik sağlayıcınız ayrı bir pencerede açılacak ve bu taşıma için yeni bir MFA doğrulaması isteyecektir.",
+    "ssoUnavailable": "Doğrulama seçenekleri yüklenemedi. Yeniden deneyin.",
+    "ssoPopupBlocked": "Breeze için açılır pencerelere izin verin ve yeniden deneyin.",
+    "ssoFailed": "Kimlik sağlayıcınız bu taşıma için yeni bir MFA doğrulamasını onaylayamadı. Yeniden deneyin veya bir Breeze faktörü kullanın.",
+    "ssoCancelled": "Kimlik sağlayıcısı doğrulaması iptal edildi.",
+    "ssoExpired": "Kimlik sağlayıcısı doğrulamasının süresi doldu. Yeniden deneyin.",
     "title": "Başka bir kuruluşa taşı",
     "description": "{{hostname}} cihazını {{orgName}} kuruluşundan çıkarır. Geçmişi ve biletleri onunla birlikte taşınır ve aracı yeni kuruluş altında yeniden bağlanır.",
     "targetOrgLabel": "Hedef kuruluş",
@@ -4127,7 +4152,10 @@
     "presetDetected": "{{product}} algılandı ({{status}})",
     "fieldDetected": "Ürün algılandı",
     "drilldownUnavailable": "Bu algılama durumu listelenemez.",
-    "drilldownEmpty": "Bu kuruluştaki hiçbir cihaz şu anda bu ürünü bu durumla bildirmiyor."
+    "drilldownEmpty": "Bu kuruluştaki hiçbir cihaz şu anda bu ürünü bu durumla bildirmiyor.",
+    "statusActive": "Etkin",
+    "statusInstalled": "Yüklü",
+    "statusUnknown": "Bilinmiyor"
   },
   "uninstallState": {
     "pending": "Aracı kaldırma sıraya alındı — {{when}} sona eriyor",
@@ -5620,6 +5648,8 @@
     "notSavedTitle": "Grupla birlikte kaydedilmedi",
     "nameRequired": "Grup adı gereklidir.",
     "conditionRequired": "Dinamik bir gruba en az bir filtre koşulu ekleyin.",
+    "conditionIncomplete": "Kaydetmeden önce \"{{field}}\" koşulunu tamamlayın veya kaldırın.",
+    "conditionGroupEmpty": "Kaydetmeden önce boş koşul grubuna bir koşul ekleyin veya grubu kaldırın.",
     "reviewChange": {
       "title": "İnceleme değişikliğini onaylayın",
       "message": "Bu kayıt grupları incelemeye alıyor veya incelemeden çıkarıyor. İncelemedeki bir gruptaki işler yalnızca bir kişinin kabul ettiği cihazlarda çalışır.",
@@ -5808,6 +5838,7 @@
     "matching": {
       "title": "{{action}}: eşleşen tüm cihazlar",
       "included": "Dahil: {{formatted}}",
+      "lockOfflineExpiry": "Çevrimdışı bir cihaz yalnızca {{minutes}} dakika içinde yeniden bağlanırsa kilitlenir; sonrasında kilit komutunun süresi dolar ve hiç çalışmaz.",
       "skippedHeading": "Atlanan:",
       "skipped": {
         "excluded": "İşareti kaldırılan: {{formatted}}",
@@ -5815,7 +5846,10 @@
         "notManual": "Manuel varlık olmayan: {{formatted}}",
         "decommissioned": "Çıkarılan: {{formatted}}",
         "status": "Bu işlemin atladığı bir durumda: {{formatted}}",
-        "admissionState": "İnceleme durumu bu işleme izin vermiyor: {{formatted}}"
+        "admissionState": "İnceleme durumu bu işleme izin vermiyor: {{formatted}}",
+        "lockMacos": "Kilitle macOS’ta desteklenmiyor: {{formatted}}",
+        "lockOsNotSupported": "Kilitle bu cihazda desteklenmiyor: {{formatted}}",
+        "lockAgentUpgrade": "{{version}} sürümünden eski ajan: {{formatted}}"
       },
       "devices": "Bu kararın kapsadığı cihazlar",
       "deviceReported": "Cihazların kendileri hakkında bildirdiği değerler olan {{fields}} ile seçildi.",
@@ -5836,7 +5870,8 @@
       "tooMany": "Bir dışa aktarma en fazla {{max}} satır içerir. Filtreyi daraltın.",
       "totalUnknown": "Eşleşen satır sayısı henüz bilinmiyor.",
       "failed": "Dışa aktarma başarısız oldu. Yeniden deneyin.",
-      "nothing": "Filtreyle eşleşen bir şey yok."
+      "nothing": "Filtreyle eşleşen bir şey yok.",
+      "omitted": "Dosyada yok (bu sütunlar dışa aktarılamıyor): {{columns}}"
     },
     "live": {
       "changed": "Liste değişti.",

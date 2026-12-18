@@ -43,6 +43,17 @@ describe('DeploymentWizard preselect (initialCatalogId)', () => {
     expect(fetchMock.mock.calls.some(([url]) => /^\/devices(?:\?|$)/.test(String(url)))).toBe(false);
   });
 
+  // A quarantined device's agent is refused until it is approved, so it cannot
+  // receive a deployment: the picker lists devices that can (#14388).
+  it('asks the device picker to leave out quarantined devices', async () => {
+    render(<DeploymentWizard initialCatalogId="cat-9" />);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/devices/options?'))).toBe(true));
+    const urls = fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/devices/options?'));
+    for (const url of urls) {
+      expect(new URL(`https://example.test${url}`).searchParams.get('excludeStatus')).toBe('quarantined');
+    }
+  });
+
   it('preselects a package-manager item that has no uploaded versions', async () => {
     // cat-m has zero versions but one enabled winget method — deployable via the
     // manager path, so preselect must not fall through to "no deployable item".

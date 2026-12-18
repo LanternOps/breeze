@@ -1,0 +1,146 @@
+/**
+ * The OAuth provider models that have no Postgres table (pushed authorization
+ * requests, replay-detection records, registration and initial access tokens,
+ * and the like) when Redis is configured: one record per id, with the TTL the
+ * provider gave it, read and written by every API process (#13656 W4e). Without
+ * a configured Redis the adapter keeps them in its own memory.
+ *
+ * - For most of these models the id IS the value a client presents, so the key
+ *   holds its sha256 and the payload's copy of it (`jti`) is left out and put
+ *   back on read, as for refresh tokens.
+ * - A model with a cap also has an index of its records in insertion order, so
+ *   the oldest are dropped beyond the cap, whichever process wrote them.
+ * - While Redis does not answer, every operation fails with
+ *   `temporarily_unavailable`. Nothing falls back to memory: another process
+ *   could not see it.
+ */
+import { createHash, randomUUID } from 'node:crypto';
+import { errors } from 'oidc-provider';
+import type Redis from 'ioredis';
+import { getRedis } from '../services/redis';
+import { warnRedisStoreError } from '../services/redisStoreWarning';
+
+type Payload = Record<string, unknown>;
+export interface StoredModel { payload: Payload; expiresAt: Date | null }
+
+const idHash = (id: string) => createHash('sha256').update(id).digest('hex');
+const entryPrefix = (model: string) => `oauth:model:${model}:`;
+const indexKey = (model: string) => `oauth:model-index:${model}`;
+
+/** 503 with the RFC 6749 code a client retries on; never says what is down. */
+export class OAuthModelStoreUnavailableError extends errors.OIDCProviderError {
+  constructor() {
+    super(503, 'temporarily_unavailable');
+    // The provider answers a 5xx with an opaque server_error unless it may be shown.
+    this.expose = true;
+    this.error_description = 'the authorization server is temporarily unavailable, try again shortly';
+  }
+}
+
+async function withRedis<T>(act: (redis: Redis) => Promise<T>): Promise<T> {
+  // getRedis() commands carry the shared deadline (REDIS_COMMAND_TIMEOUT_MS).
+  const redis = getRedis();
+  if (!redis) throw new OAuthModelStoreUnavailableError();
+  try {
+    return await act(redis);
+  } catch (err) {
+    warnRedisStoreError('[oauth] model store failed:', err);
+    throw new OAuthModelStoreUnavailableError();
+  }
+}
+
+// KEYS: record, index. ARGV: value, TTL in ms or '', cap, record key prefix, id hash.
+// Ordered by the Redis clock, so processes whose clocks differ agree on "oldest".
+// The index lives as long as its longest-lived record, or without end once a
+// record without a TTL is in it.
+const SAVE_CAPPED_LUA = `
+local index_ttl = redis.call('PTTL', KEYS[2])
+if ARGV[2] == '' then
+  redis.call('SET', KEYS[1], ARGV[1])
+else
+  redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+end
+local now = redis.call('TIME')
+redis.call('ZADD', KEYS[2], now[1] * 1000000 + now[2], ARGV[5])
+local over = redis.call('ZCARD', KEYS[2]) - tonumber(ARGV[3])
+if over > 0 then
+  local dropped = redis.call('ZPOPMIN', KEYS[2], over)
+  for i = 1, #dropped, 2 do redis.call('DEL', ARGV[4] .. dropped[i]) end
+end
+if ARGV[2] == '' then
+  redis.call('PERSIST', KEYS[2])
+elseif index_ttl ~= -1 then
+  redis.call('PEXPIRE', KEYS[2], math.max(index_ttl, tonumber(ARGV[2])))
+end
+return 1
+`;
+
+// KEYS: record. ARGV: value (unique per save), TTL in ms or ''. 0 when another
+// save of the id came first. The client may send a command again when the
+// connection drops before its answer; that repeat finds its own value.
+const SAVE_ONCE_LUA = `
+local saved
+if ARGV[2] == '' then
+  saved = redis.call('SET', KEYS[1], ARGV[1], 'NX')
+else
+  saved = redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2], 'NX')
+end
+if saved or redis.call('GET', KEYS[1]) == ARGV[1] then return 1 end
+return 0
+`;
+
+/**
+ * `cap` bounds how many records of the model are kept; null for a model whose
+ * live records are never dropped (replay detection), which is bounded by expiry
+ * and saved only once per id: a second save is the same proof or assertion
+ * presented again, refused even when both presentations passed the read.
+ */
+export async function saveRedisModel(
+  model: string,
+  id: string,
+  payload: Payload,
+  options: { expiresInSeconds?: number; cap: number | null },
+): Promise<void> {
+  const ttlMs = options.expiresInSeconds === undefined ? null : Math.ceil(options.expiresInSeconds * 1000);
+  // Already expired: no read would return it.
+  if (ttlMs !== null && ttlMs <= 0) return;
+  const { jti, ...rest } = payload;
+  const value = JSON.stringify({
+    payload: jti === id ? rest : payload,
+    restoreJti: jti === id,
+    save: randomUUID(),
+    expiresAt: ttlMs === null ? null : Date.now() + ttlMs,
+  });
+  const hash = idHash(id);
+  const key = entryPrefix(model) + hash;
+  if (options.cap !== null) {
+    const { cap } = options;
+    await withRedis((redis) => redis.eval(
+      SAVE_CAPPED_LUA, 2, key, indexKey(model), value, ttlMs ?? '', cap, entryPrefix(model), hash,
+    ));
+    return;
+  }
+  const saved = await withRedis((redis) => redis.eval(SAVE_ONCE_LUA, 1, key, value, ttlMs ?? ''));
+  if (saved !== 1) throw new errors.InvalidRequest('proof or assertion was already used');
+}
+
+export async function findRedisModel(model: string, id: string): Promise<StoredModel | undefined> {
+  const stored = await withRedis(async (redis) => {
+    const raw = await redis.get(entryPrefix(model) + idHash(id));
+    return raw === null ? null : JSON.parse(raw) as { payload: Payload; restoreJti: boolean; expiresAt: number | null };
+  });
+  if (stored === null) return undefined;
+  return {
+    payload: stored.restoreJti ? { ...stored.payload, jti: id } : stored.payload,
+    expiresAt: stored.expiresAt === null ? null : new Date(stored.expiresAt),
+  };
+}
+
+export async function destroyRedisModel(model: string, id: string): Promise<void> {
+  const hash = idHash(id);
+  await withRedis(async (redis) => {
+    const results = await redis.multi().del(entryPrefix(model) + hash).zrem(indexKey(model), hash).exec();
+    const failure = results?.find(([error]) => error);
+    if (!results || failure) throw failure?.[0] ?? new Error('Unexpected Redis transaction result');
+  });
+}

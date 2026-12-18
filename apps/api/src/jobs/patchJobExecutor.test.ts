@@ -1559,7 +1559,7 @@ describe('post-patch reboot policy is independent of overall job success (#4228)
     expect(executeReboot).toHaveBeenCalledWith(
       'device-1',
       'Installed patch requires reboot',
-      { expectedOrgId: 'org-1', windowEndsAt: null },
+      { expectedOrgId: 'org-1', windowEndsAt: null, patchJobId: 'job-1' },
     );
   });
 
@@ -1595,7 +1595,7 @@ describe('post-patch reboot policy is independent of overall job success (#4228)
     expect(executeReboot).toHaveBeenCalledWith(
       'device-1',
       'In active maintenance window',
-      { expectedOrgId: 'org-1', windowEndsAt },
+      { expectedOrgId: 'org-1', windowEndsAt, patchJobId: 'job-1' },
     );
   });
 

@@ -222,6 +222,24 @@ describe('DeviceTargetSelector Save as group (#13184)', () => {
     expect(screen.getByTestId('target-save-as-group')).toBeDisabled();
   });
 
+  it('is enabled for a rule made only of conditions that take no value (#14356)', () => {
+    const noValue: FilterConditionGroup = { operator: 'AND', conditions: [
+      { field: 'hostname', operator: 'isNull', value: '' },
+      { operator: 'OR', conditions: [{ field: 'tags', operator: 'isEmpty', value: '' }] },
+    ] };
+    render(<DeviceTargetSelector value={{ type: 'filter', filter: noValue }} onChange={vi.fn()} />);
+    expect(screen.getByTestId('target-save-as-group')).toBeEnabled();
+  });
+
+  it('stays disabled while every condition, nested ones included, is blank (#14356)', () => {
+    const blank: FilterConditionGroup = { operator: 'AND', conditions: [
+      { field: 'hostname', operator: 'contains', value: '  ' },
+      { operator: 'OR', conditions: [{ field: 'tags', operator: 'hasAny', value: [] }] },
+    ] };
+    render(<DeviceTargetSelector value={{ type: 'filter', filter: blank }} onChange={vi.fn()} />);
+    expect(screen.getByTestId('target-save-as-group')).toBeDisabled();
+  });
+
   it('is not offered where the caller does not accept group targets', () => {
     render(<DeviceTargetSelector value={{ type: 'filter', filter: webFilter }} onChange={vi.fn()} modes={['all', 'filter']} />);
     expect(screen.queryByTestId('target-save-as-group')).not.toBeInTheDocument();

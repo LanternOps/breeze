@@ -20,9 +20,18 @@
  */
 import { and, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { automationRuns, configurationPolicies, devices } from '../db/schema';
+import {
+  automationRuns,
+  configPolicyAutomations,
+  configPolicyEffectiveFeatureLinks,
+  configurationPolicies,
+  devices,
+} from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
 import { policyReadCondition } from './configPolicyReadScope';
+import { readTriggerCounters, type TriggerCounter } from './automationQuietPeriod';
+import { getRedis } from './redis';
+import { loadItemTriggers } from './configPolicyAutomationTriggerReads';
 
 export const CONFIG_POLICY_RUN_PAGE_DEFAULT = 25;
 export const CONFIG_POLICY_RUN_PAGE_MAX = 100;
@@ -119,6 +128,9 @@ export type ConfigPolicyRunView = {
   startedAt: Date;
   completedAt: Date | null;
   createdAt: Date;
+  /** #13838 (C10) — the item's trigger that created the run; null on older runs. */
+  triggerKind: string | null;
+  triggerKey: string | null;
   targetDeviceIds: string[] | null;
   logs: string[];
 };
@@ -166,6 +178,8 @@ export async function projectConfigPolicyRunsForReader(
       status: toRunStatus(run.status),
       skipReason: run.skipReason,
       devicesNotAdmitted: run.devicesNotAdmitted,
+      triggerKind: run.triggerKind,
+      triggerKey: run.triggerKey,
       devicesTargeted: run.devicesTargeted,
       devicesSucceeded: run.devicesSucceeded,
       devicesFailed: run.devicesFailed,
@@ -195,7 +209,16 @@ export async function projectConfigPolicyRunsForReader(
 export async function listConfigPolicyAutomationRuns(
   reader: ConfigPolicyRunReader,
   input: { policyId: string; itemKey?: string; cursor?: string; limit: number },
-): Promise<{ data: ConfigPolicyRunView[]; nextCursor: string | null } | 'invalid_cursor'> {
+): Promise<{
+  data: ConfigPolicyRunView[];
+  nextCursor: string | null;
+  /**
+   * #13838 (C10) — covered and dropped occurrences per trigger and UTC day,
+   * last 7 days, days with neither left out: for the item's triggers with
+   * `itemKey`, else every item of the policy. Null when they cannot be read.
+   */
+  triggerCounters: TriggerCounter[] | null;
+} | 'invalid_cursor'> {
   const filters: SQL[] = [isNull(automationRuns.automationId)];
   if (input.itemKey) {
     filters.push(eq(automationRuns.configItemKey, input.itemKey));
@@ -234,5 +257,40 @@ export async function listConfigPolicyAutomationRuns(
 
   const page = rows.slice(0, input.limit);
   const nextCursor = rows.length > input.limit ? page[page.length - 1]!.id : null;
-  return { data: await projectConfigPolicyRunsForReader(page, reader), nextCursor };
+  return {
+    data: await projectConfigPolicyRunsForReader(page, reader),
+    nextCursor,
+    // Counters live in Redis only: without it they are unknown, and the
+    // trigger lookup is skipped.
+    triggerCounters: getRedis()
+      ? await readTriggerCounters(await policyItemTriggerKeys(input.policyId, input.itemKey))
+      : null,
+  };
+}
+
+/**
+ * The trigger keys of the policy's live automation items (its own and those it
+ * inherits), or of the one item with `itemKey`. An item with no trigger rows
+ * reads as its legacy trigger, whose key is the item key.
+ */
+async function policyItemTriggerKeys(policyId: string, itemKey: string | undefined): Promise<string[]> {
+  const conditions: SQL[] = [
+    eq(configPolicyEffectiveFeatureLinks.configPolicyId, policyId),
+    isNull(configPolicyAutomations.retiredAt),
+  ];
+  if (itemKey) conditions.push(eq(configPolicyAutomations.itemKey, itemKey));
+  const items = await db
+    .select({
+      id: configPolicyAutomations.id,
+      itemKey: configPolicyAutomations.itemKey,
+      triggerType: configPolicyAutomations.triggerType,
+      cronExpression: configPolicyAutomations.cronExpression,
+      timezone: configPolicyAutomations.timezone,
+      eventType: configPolicyAutomations.eventType,
+    })
+    .from(configPolicyAutomations)
+    .innerJoin(configPolicyEffectiveFeatureLinks, eq(configPolicyEffectiveFeatureLinks.id, configPolicyAutomations.featureLinkId))
+    .where(and(...conditions));
+  const triggers = await loadItemTriggers(items);
+  return [...triggers.values()].flatMap((list) => list.map((trigger) => trigger.id));
 }

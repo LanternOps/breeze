@@ -121,7 +121,9 @@ export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onC
                         }}
                         className="w-full rounded px-2 py-1 text-left text-sm hover:bg-muted"
                       >
-                        {t(/* i18n-dynamic */ `filterAddDropdown.fields.${f.key}`, { defaultValue: f.label })}
+                        {fieldLookup.translatesLabel(f.key)
+                          ? t(/* i18n-dynamic */ `filterAddDropdown.fields.${f.key}`, { defaultValue: f.label })
+                          : f.label}
                       </button>
                     </li>
                   ))}

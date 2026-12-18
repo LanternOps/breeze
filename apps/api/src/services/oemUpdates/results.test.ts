@@ -484,6 +484,25 @@ describe('reboot when finished (#11065 W04)', () => {
     });
   });
 
+  // #13202: the device's patch policy suspends BitLocker before restarts and
+  // its agent is too old to: an expected outcome, not a tracker event.
+  it('a restart the BitLocker policy kept back does not reach Sentry', async () => {
+    whenFinished();
+    vi.mocked(executeReboot).mockResolvedValue({
+      success: false, error: 'agent too old', refusal: 'bitlocker_agent_too_old',
+    });
+    await applied(needsReboot());
+    expect(executeReboot).toHaveBeenCalledTimes(1);
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('any other refused restart still reaches Sentry', async () => {
+    whenFinished();
+    vi.mocked(executeReboot).mockResolvedValue({ success: false, error: 'trust denied', refusal: 'trust_denied' });
+    await applied(needsReboot());
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
   it('waits for the result to commit: the reboot never rides the result transaction', async () => {
     whenFinished();
     await apply(needsReboot());
