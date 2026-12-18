@@ -12,7 +12,7 @@ import {
 import { CommandTypes } from './commandQueue';
 import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from './commandDispatch';
 import { cancelledCommandError } from './commandCancelMessage';
-import { isOnline, otherSocketOwnersKnown, sendIfConnected } from './agentRouting';
+import { isConnectedHere, otherSocketOwnersKnown, sendIfConnected } from './agentRouting';
 import { isParkedDevice, PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE } from './unassignedPool/deliveryEligibility';
 import { deviceTenantAcceptsCommand, TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
 import { markRequestAuditWritten } from './auditRequestTracking';
@@ -308,7 +308,8 @@ async function resolveTargetSubnetCandidates(
 /**
  * The best relay on one subnet: `here`, connected to this process, and
  * `elsewhere`, only online in the database. `elsewhere` is always null unless
- * `elsewhereAllowed`.
+ * `elsewhereAllowed`. After the one query, the candidates are scanned in one
+ * tick, as on main (#14332).
  */
 async function selectRelay(
   siteId: string,
@@ -348,19 +349,20 @@ async function selectRelay(
     if (!newestByDevice.has(row.deviceId)) newestByDevice.set(row.deviceId, row);
   }
 
-  // Selection runs inside the caller's transaction, where `isOnline` answers
-  // from this process's sockets only: no Redis wait (#1105). With one API
-  // process that is every socket, as on main. When another API process is
-  // known (#13656 W2b), a relay connected there cannot be confirmed here, so
-  // an online device can stand in for it; the caller decides. Delivery, after
-  // commit, reaches it through routing or answers WS_SEND_FAILED.
+  // Selection runs inside the caller's transaction, so it reads this
+  // process's sockets only: no Redis wait (#1105), and no await between
+  // candidates (#14332). With one API process that is every socket, as on
+  // main. When another API process is known (#13656 W2b), a relay connected
+  // there cannot be confirmed here, so an online device can stand in for it;
+  // the caller decides. Delivery, after commit, reaches it through routing or
+  // answers WS_SEND_FAILED.
   let bestHere: RelayCandidate | null = null;
   let bestElsewhere: RelayCandidate | null = null;
   for (const row of newestByDevice.values()) {
     if (!row.ip) continue;
     const computed = computeBroadcast(row.ip, row.mask || FALLBACK_MASK_24);
     if (!computed || computed.network !== targetNetwork) continue;
-    const here = await isOnline(row.agentId);
+    const here = isConnectedHere(row.agentId);
     if (!here && !elsewhereAllowed) continue;
     const best = here ? bestHere : bestElsewhere;
     if (!best || row.lastSeen.getTime() > best.lastSeen.getTime()) {
@@ -457,6 +459,13 @@ export async function dispatchWake(
 
   let relay: RelayCandidate | null = null;
   let subnet: TargetSubnet | null = null;
+  // Whether another API process is known, read ONCE (#14332): it admits a
+  // relay not connected here, decides whether the command may wait for a
+  // heartbeat only until the attempt's deadline, and decides at delivery
+  // whether a failed push closes the attempt. Read again later, a registry
+  // refresh that failed in between would close an attempt whose command a
+  // heartbeat can still deliver. With one API process it is false throughout.
+  const several = otherSocketOwnersKnown();
 
   if (options.relayDeviceIdOverride) {
     const [override] = await db
@@ -472,7 +481,7 @@ export async function dispatchWake(
       .limit(1);
     // Inside the caller's transaction: this process's sockets only (see selectRelay).
     const overrideReachable = override?.agentId
-      ? (await isOnline(override.agentId)) || otherSocketOwnersKnown()
+      ? isConnectedHere(override.agentId) || several
       : false;
     if (!override || override.siteId !== target.siteId || override.status !== 'online' || override.id === target.id || !overrideReachable) {
       return refuse({ ok: false, code: 'RELAY_OVERRIDE_INVALID', message: 'Override relay must be a different online device at the target\'s site with a live agent connection.' });
@@ -503,7 +512,7 @@ export async function dispatchWake(
     // subnet. One that is only online in the database (possible only when
     // another API process is known) may be polling or gone, so the first such
     // device is used only when no subnet has a connected relay.
-    const elsewhereAllowed = otherSocketOwnersKnown();
+    const elsewhereAllowed = several;
     let standIn: { relay: RelayCandidate; subnet: TargetSubnet } | null = null;
     for (const candidate of candidates) {
       const { here, elsewhere } = await selectRelay(target.siteId, target.id, candidate.network, elsewhereAllowed);
@@ -552,6 +561,14 @@ export async function dispatchWake(
 
   // Row is addressed to the RELAY so the agentWs result handler matches by
   // (commandId, relay.deviceId, targetRole='agent').
+  //
+  // With another API process known, a push that fails leaves the attempt open
+  // and the command `pending` for a heartbeat (see `deliver`). The command may
+  // then be claimed only until the attempt's deadline, when the sweep closes
+  // the attempt: a joined command takes the deadline of the attempt it joins
+  // (#14332). A row with a deadline names its submitting org, or the claim
+  // refuses it (`submitter_org_erased`); the relay shares the target's site,
+  // so its org is the target's. With one API process the row is main's.
   const [command] = await db
     .insert(deviceCommands)
     .values({
@@ -560,6 +577,10 @@ export async function dispatchWake(
       payload,
       status: 'pending',
       createdBy: userId,
+      ...(several ? {
+        deliverBy: sql`(SELECT ${deviceWakeAttempts.deadlineAt} FROM ${deviceWakeAttempts} WHERE ${deviceWakeAttempts.id} = ${wakeAttemptId})`,
+        submittedOrgId: target.orgId,
+      } : {}),
     })
     .returning({ id: deviceCommands.id });
 
@@ -617,8 +638,9 @@ export async function dispatchWake(
   // The push did not send the command, but a heartbeat still may. With one API
   // process main closes the attempt anyway. With several it stays open, so the
   // attempt agrees with the command: a later relay result moves only a
-  // `pending` attempt, and the sweep closes one nothing reports on.
-  const closeAttemptUnlessSeveral = async (several: boolean): Promise<void> => {
+  // `pending` attempt, and the sweep closes one nothing reports on. `several`
+  // is the answer read while preparing, never a second reading (#14332).
+  const closeAttemptUnlessSeveral = async (): Promise<void> => {
     if (joined || several) return;
     await withSystemDbAccessContext(() => applyWakeRelayResult(wakeAttemptId, false));
   };
@@ -641,7 +663,7 @@ export async function dispatchWake(
     }
     if (claimed.status !== 'claimed') {
       // Held for the next heartbeat, or already taken by one.
-      await closeAttemptUnlessSeveral(otherSocketOwnersKnown());
+      await closeAttemptUnlessSeveral();
       return { ok: false, code: 'WS_SEND_FAILED', message: 'Failed to claim wake command for dispatch.' };
     }
 
@@ -666,8 +688,7 @@ export async function dispatchWake(
       return { ...success, delivery: 'unconfirmed' };
     }
     if (result !== 'delivered') {
-      const several = otherSocketOwnersKnown();
-      await closeAttemptUnlessSeveral(several);
+      await closeAttemptUnlessSeveral();
       await releaseClaimedCommandDelivery(command.id, claimed.executedAt);
       return {
         ok: false,

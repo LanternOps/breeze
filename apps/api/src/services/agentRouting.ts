@@ -108,6 +108,18 @@ export async function isOnline(agentId: string): Promise<boolean> {
 }
 
 /**
+ * Whether the agent's socket is connected to THIS process, answered in the
+ * caller's tick: no `await`, no Redis, whatever the registry says. What
+ * `isOnline` answers inside a held DB context, for a caller that must not
+ * yield between checks (Wake-on-LAN relay selection scans its candidates in
+ * one tick, as it did on main, #14332). False on a process without a socket
+ * map (the worker role).
+ */
+export function isConnectedHere(agentId: string): boolean {
+  return localAgentSockets()?.isAgentConnected(agentId) ?? false;
+}
+
+/**
  * Send a command to an agent that is connected (#13656 W2b). With one API
  * process this is the check and the write its callers made on main, with
  * nothing between them: no `await`, no Redis, and never `uncertain`.

@@ -782,7 +782,7 @@ async function dispatchUnguarded(
   const expiresAt = Math.min(Date.now() + RELAY_DELIVERY_DEADLINE_MS, ownFollowUpTurn()?.endsAt ?? Infinity);
   let target: RelayTarget = lease;
   for (let attempt = 0; ; attempt += 1) {
-    const result = await relayToOwner(agentId, command, opts, target, expiresAt, deadlineAt, progress, attempt > 0);
+    const result = await relayToOwner(agentId, command, opts, target, expiresAt, deadlineAt, progress);
     recordAgentRelayOutcome(result.label);
     if (!result.beforeSend) return result.outcome;
 
@@ -845,7 +845,6 @@ async function relayToOwner(
   expiresAt: number,
   deadlineAt: number,
   progress: { enqueueIssued: boolean },
-  isRetry: boolean,
 ): Promise<RelayAttempt> {
   const answer = (outcome: DispatchOutcome): RelayAttempt => ({ outcome, label: outcome.status, beforeSend: false });
 
@@ -868,9 +867,10 @@ async function relayToOwner(
     return answer({ status: 'infrastructure_error', message });
   }
   if (!shardLive) return answer({ status: 'offline' });
-  // A retry keeps the first relay's deadline, which the shard read may have
-  // used up. Same rule as the consumer: expired AT `expiresAt`.
-  if (isRetry && Date.now() >= expiresAt) return answer({ status: 'expired' });
+  // The deadline was set before the lease and shard reads, and a retry keeps
+  // the first relay's: either read may have used it up (#14332). Same rule as
+  // the consumer, which would refuse the job: expired AT `expiresAt`.
+  if (Date.now() >= expiresAt) return answer({ status: 'expired' });
 
   const relayId = randomUUID();
   const binding: RelayEnvelopeBinding = {

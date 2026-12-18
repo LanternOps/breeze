@@ -11,6 +11,7 @@ import { insertDevice, seedHoldingOrg, seedParkedDevice } from './unassignedPool
 
 vi.mock('../../services/agentRouting', () => ({
   isOnline: vi.fn(async () => true),
+  isConnectedHere: vi.fn(() => true),
   otherSocketOwnersKnown: vi.fn(() => false),
   sendIfConnected: vi.fn(async () => 'delivered'),
 }));
@@ -316,6 +317,75 @@ describe('wake attempts (real Postgres)', () => {
     expect(attempt).toMatchObject({ outcome: 'pending', resolvedAt: null });
     await withSystemDbAccessContext(() => applyWakeRelayResult(attempt!.id, true));
     expect(await rows()).toMatchObject([{ outcome: 'sent' }]);
+  });
+
+  // #14332 item 1: whether another API process is known is read once, while
+  // the wake is prepared, and that answer decides delivery too. Read again
+  // after a registry refresh that failed in between, it closed the attempt
+  // while the command went back for the heartbeat.
+  it.each([
+    ['known while preparing, not at delivery (a registry refresh failed)', true, false, { outcome: 'pending', resolvedAt: null }, 'next check-in'],
+    ['not known while preparing, known at delivery', false, true, { outcome: 'send_failed', resolvedAt: expect.any(Date) }, 'went offline'],
+  ] as const)('the answer read while preparing decides delivery: %s', async (_label, whilePreparing, atDelivery, attempt, message) => {
+    await seedNetwork();
+    let known: boolean = whilePreparing;
+    vi.mocked(otherSocketOwnersKnown).mockImplementation(() => known);
+    vi.mocked(sendIfConnected).mockResolvedValue('not_connected');
+    try {
+      const prepared = await withSystemDbAccessContext(() => dispatchWake(target, requestedBy, { relayDeviceIdOverride: relay }));
+      if (!prepared.ok) throw new Error(`expected a prepared wake, got ${prepared.code}`);
+      known = atDelivery;
+      expect(await prepared.deliver()).toMatchObject({ ok: false, code: 'WS_SEND_FAILED', message: expect.stringContaining(message) });
+    } finally {
+      vi.mocked(otherSocketOwnersKnown).mockReset();
+      vi.mocked(otherSocketOwnersKnown).mockReturnValue(false);
+    }
+    expect(releaseClaimedCommandDelivery).toHaveBeenCalledTimes(1);
+    expect(await rows()).toMatchObject([attempt]);
+  });
+
+  // #14332 item 2: with another API process known the attempt stays open while
+  // its command waits for a heartbeat, so the command may be claimed only
+  // until the attempt's deadline, the one the sweep closes it at. A joined
+  // command takes the deadline of the attempt it joins.
+  const commandOf = async (commandId: string) => {
+    const [row] = await getTestDb().select({ deliverBy: deviceCommands.deliverBy, submittedOrgId: deviceCommands.submittedOrgId })
+      .from(deviceCommands).where(eq(deviceCommands.id, commandId));
+    return row!;
+  };
+  it('with another API process known, a wake command can be claimed only until its attempt\'s deadline, joined ones too', async () => {
+    await seedNetwork();
+    vi.mocked(otherSocketOwnersKnown).mockReturnValue(true);
+    vi.mocked(sendIfConnected).mockResolvedValue('not_connected');
+    const prepare = () => withSystemDbAccessContext(() => dispatchWake(target, requestedBy, { relayDeviceIdOverride: relay }));
+    let first: Awaited<ReturnType<typeof prepare>>;
+    let second: Awaited<ReturnType<typeof prepare>>;
+    try {
+      first = await prepare();
+      if (!first.ok) throw new Error(`expected a prepared wake, got ${first.code}`);
+      await first.deliver();
+      second = await prepare();
+      if (!second.ok) throw new Error(`expected a prepared wake, got ${second.code}`);
+    } finally {
+      vi.mocked(otherSocketOwnersKnown).mockReturnValue(false);
+    }
+    const [attempt] = await rows();
+    expect(attempt).toMatchObject({ id: first.wakeAttemptId, outcome: 'pending', sendCount: 2 });
+    expect(second.wakeAttemptId).toBe(attempt!.id);
+    expect(attempt!.deadlineAt).toBeInstanceOf(Date);
+    for (const commandId of [first.commandId, second.commandId]) {
+      expect(await commandOf(commandId)).toEqual({ deliverBy: attempt!.deadlineAt, submittedOrgId: orgId });
+    }
+  });
+
+  it('with one API process the wake command row is main\'s: no deliver-by, no submitting org', async () => {
+    await seedNetwork();
+    vi.mocked(sendIfConnected).mockResolvedValue('not_connected');
+    const prepared = await withSystemDbAccessContext(() => dispatchWake(target, requestedBy, { relayDeviceIdOverride: relay }));
+    if (!prepared.ok) throw new Error(`expected a prepared wake, got ${prepared.code}`);
+    await prepared.deliver();
+    expect(await commandOf(prepared.commandId)).toEqual({ deliverBy: null, submittedOrgId: null });
+    expect(await rows()).toMatchObject([{ outcome: 'send_failed' }]);
   });
 
   it.each(['WS_SEND_FAILED', 'COMMAND_CANCELLED'] as const)('%s closes pending but preserves a joined sent attempt', async code => {
