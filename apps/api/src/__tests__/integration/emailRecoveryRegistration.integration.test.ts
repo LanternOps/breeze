@@ -12,7 +12,7 @@
  * and its docker-compose.test.yml ships an UNSIZED tmpfs that fabricates 53100 /
  * spurious deadlocks). Stand up private containers with a SIZED tmpfs:
  *
- *   export PATH="$HOME/.nvm/versions/node/v22.20.0/bin:$PATH"
+ *   export PATH="$HOME/.nvm/versions/node/v26.15.0/bin:$PATH"
  *   docker rm -f pr4-pg pr4-redis 2>/dev/null || true
  *   docker run -d --name pr4-pg -e POSTGRES_USER=breeze -e POSTGRES_PASSWORD=breeze \
  *     -e POSTGRES_DB=breeze_test -p 5455:5432 \

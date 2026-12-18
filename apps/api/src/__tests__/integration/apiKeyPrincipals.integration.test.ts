@@ -20,7 +20,7 @@
  * under a superuser, which would make every DENY assertion below pass for
  * the WRONG reason:
  *
- *   export PATH="$HOME/.nvm/versions/node/v22.20.0/bin:$PATH"
+ *   export PATH="$HOME/.nvm/versions/node/v26.15.0/bin:$PATH"
  *   docker rm -f pr5-int-pg pr5-int-redis 2>/dev/null || true
  *   docker run -d --name pr5-int-pg -e POSTGRES_USER=breeze -e POSTGRES_PASSWORD=breeze \
  *     -e POSTGRES_DB=breeze_test -p 5457:5432 \

@@ -22,7 +22,7 @@ cd e2e-tests && npm ci && npx playwright install chromium
 ## Run
 ```bash
 cd e2e-tests
-PATH=$HOME/.nvm/versions/node/v22.20.0/bin:$PATH pnpm monitor                 # both regions
+PATH=$HOME/.nvm/versions/node/v26.15.0/bin:$PATH pnpm monitor                 # both regions
 pnpm monitor -- --region us                # one region
 pnpm monitor -- --skip-ui --skip-verify    # fast preflight+API+cleanup
 pnpm monitor -- --json                     # machine-readable

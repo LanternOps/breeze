@@ -69,7 +69,7 @@ export class PartnerSendingDomainsPage extends BasePage {
    */
   async goto() {
     const current = this.page.url();
-    // A fresh page is at about:blank, which Node 24+ rejects as a base.
+    // A fresh page is at about:blank, which the URL parser rejects as a base.
     if (URL.canParse(this.url, current) && new URL(this.url, current).href === current) {
       await this.page.reload();
     } else {
