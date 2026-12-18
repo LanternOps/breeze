@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyRestoreTarget,
   isVolumeRootRestoreTarget,
+  measureRestoreTargetWork,
   type RestoreTargetClass,
   type RestoreTargetHost,
 } from './restoreTargetRoot';
@@ -46,11 +47,6 @@ describe('isVolumeRootRestoreTarget (#12638)', () => {
 // Strix on #12654: the trailing dot/space trim was an end-anchored regex that
 // retried at every offset, quadratic on a long run followed by another character.
 describe('isVolumeRootRestoreTarget cost (#12654)', () => {
-  const time = (target: string): number => {
-    const start = performance.now();
-    isVolumeRootRestoreTarget(target);
-    return performance.now() - start;
-  };
   const cases: Array<[string, (n: number) => string]> = [
     ['spaces then a letter', (n) => `C:\\${' '.repeat(n)}x`],
     ['dots then a letter', (n) => `C:\\${'.'.repeat(n)}x`],
@@ -73,23 +69,17 @@ describe('isVolumeRootRestoreTarget cost (#12654)', () => {
     ['a long tail under /proc', (n) => `/proc/self/root/${'a/'.repeat(n / 2)}x`],
   ];
 
+  // Counts the work the classifier does (path segments resolved, characters
+  // scanned by the trailing trim) instead of timing it, so a busy runner
+  // cannot change the result (#14422).
   it.each(cases)('%s scales linearly', (_name, build) => {
-    const warm = build(1000);
-    for (let run = 0; run < 9; run++) isVolumeRootRestoreTarget(warm);
-    const smallTarget = build(50_000);
-    const largeTarget = build(200_000);
-    // Keep the best of nine per size. Interleave them so a busy interval
-    // cannot hit every large call while missing every small one (#14422).
-    let small = Infinity;
-    let large = Infinity;
-    for (let run = 0; run < 9; run++) {
-      small = Math.min(small, time(smallTarget));
-      large = Math.min(large, time(largeTarget));
-    }
-    // At 4x the input, linear work takes about 4x as long and quadratic work about 16x.
-    const timings = `Best of nine in ms: 50k=${small}, 200k=${large}`;
-    expect(large / Math.max(small, 0.5), timings).toBeLessThan(10);
-    expect(large).toBeLessThan(250);
+    const small = measureRestoreTargetWork(build(50_000));
+    const large = measureRestoreTargetWork(build(200_000));
+    expect(small).toBeGreaterThan(0);
+    // At 4x the input, linear work is about 4x; quadratic work is about 16x.
+    expect(large, `work units: 50k=${small}, 200k=${large}`).toBeLessThanOrEqual(small * 6);
+    // And bounded per character, whatever the shape.
+    expect(large, `work units at 200k=${large}`).toBeLessThanOrEqual(200_000 * 4);
   });
 
   it('still classifies long runs correctly', () => {

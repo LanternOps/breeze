@@ -23,6 +23,27 @@ export const RESTORE_WOULD_OVERWRITE_ORIGINALS = 'restore_would_overwrite_origin
  */
 export const RESTORE_TARGET_PATH_MAX_LENGTH = 32_767;
 
+// Test-only work meter (#14422): while set, the loops below count what they
+// visit. Never set on the request path; classification results are unchanged.
+let meter: { units: number } | null = null;
+
+/**
+ * Work the classifier does on `targetPath`: path segments resolved or scanned for colons, plus
+ * characters scanned by the trailing dot/space trim. For tests that assert
+ * linear cost without timing anything; not used by the API or web.
+ */
+export function measureRestoreTargetWork(targetPath: string, host?: RestoreTargetHost): number {
+  const previous = meter;
+  const own = { units: 0 };
+  meter = own;
+  try {
+    classifyRestoreTarget(targetPath, host);
+  } finally {
+    meter = previous;
+  }
+  return own.units;
+}
+
 const SEPARATOR = /[\\/]/;
 // Go's Windows filepath reads any first character before a colon as a
 // drive (`1:\`, ` :\` and `\:\` are absolute there), so this does too;
@@ -139,6 +160,7 @@ function windowsClass(path: string): RestoreTargetClass {
  * check does not model.
  */
 function foldersClass(raw: string[]): RestoreTargetClass {
+  if (meter) meter.units += raw.length;
   if (raw.some((part) => part.includes(':'))) return 'needs-confirmation';
   return countClass(resolveParts(raw, true));
 }
@@ -162,6 +184,7 @@ function deviceClass(path: string): RestoreTargetClass {
 }
 
 function deviceVolumeClass(volume: string, rest: string[]): RestoreTargetClass {
+  if (meter) meter.units += rest.length;
   if (rest.some((part) => part.includes(':'))) return 'needs-confirmation'; // stream syntax, as in foldersClass
   if (DRIVE_ONLY.test(volume)) return countClass(rest);
   if (/^Volume\{[0-9a-f-]+\}$/i.test(volume)) return countClass(rest);
@@ -242,6 +265,7 @@ function countClass(parts: string[]): RestoreTargetClass {
 function trimTrailingDotsAndSpaces(segment: string): string {
   let end = segment.length;
   while (end > 0) {
+    if (meter) meter.units++;
     const c = segment.charCodeAt(end - 1);
     if (c !== 0x2e && c !== 0x20) break;
     end--;
@@ -253,6 +277,7 @@ function trimTrailingDotsAndSpaces(segment: string): string {
 function resolveParts(raw: string[], win32: boolean): string[] {
   const parts: string[] = [];
   for (const segment of raw) {
+    if (meter) meter.units++;
     const part = win32 && segment !== '.' && segment !== '..' ? trimTrailingDotsAndSpaces(segment) : segment;
     if (part === '' || part === '.') continue;
     if (part === '..') {
