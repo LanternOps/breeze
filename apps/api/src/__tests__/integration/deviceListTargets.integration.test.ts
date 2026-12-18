@@ -10,7 +10,7 @@ import { getTestDb } from './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { DEVICE_BULK_ACTIONS } from '@breeze/shared';
+import { DEVICE_BULK_ACTIONS, LOCK_MIN_AGENT_VERSION, lockSkipReason } from '@breeze/shared';
 import { deviceGroupMemberships, deviceGroups, softwareInventory } from '../../db/schema';
 import { MAX_JUDGED_GROUPS } from '../../services/deviceGroupTargetJudge';
 import {
@@ -506,5 +506,66 @@ describe('POST /devices/query/targets: a projection in the query (W4a)', () => {
     }, '/query/targets');
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: ['filter', 'conditions', 0, 'field'] } });
+  });
+});
+
+describe('POST /devices/query/targets: Lock counts only devices that can lock (#14375)', () => {
+  runDb('a filter over lockable, macOS, old-agent and no-version devices counts and names each reason', async () => {
+    const f = await seedTwoPartners();
+    const at = { orgId: f.p1.orgA, siteId: f.p1.siteA1 };
+    const lockable = await insertDevices([
+      { ...at, osType: 'windows', agentVersion: LOCK_MIN_AGENT_VERSION },
+      { ...at, osType: 'linux', agentVersion: '0.140.2' },
+      // A prerelease of the minimum counts as the minimum; whitespace is trimmed.
+      { ...at, osType: 'windows', agentVersion: `${LOCK_MIN_AGENT_VERSION}-rc.1` },
+      { ...at, osType: 'linux', agentVersion: ` ${LOCK_MIN_AGENT_VERSION}\n` },
+    ]);
+    await insertDevices([
+      { ...at, osType: 'macos', agentVersion: '0.140.0' },
+      { ...at, osType: 'macos', agentVersion: '0.100.0' },
+      { ...at, osType: 'windows', agentVersion: '0.133.0' },
+      { ...at, osType: 'linux', agentVersion: '0.133.0-rc.3' },
+      // agent_version is NOT NULL: an agent that reported none is stored empty.
+      { ...at, osType: 'windows', agentVersion: '' },
+      { ...at, osType: 'windows', agentVersion: 'dev' },
+      { ...at, osType: 'linux', agentVersion: 'v0.140.0' },
+      { ...at, osType: 'linux', agentVersion: '0.140' },
+    ]);
+    const partner = await partnerCaller(f.p1.id);
+    const result = await resolve(partner, { query: listQuery(), action: 'lock' });
+    expect(new Set(result.eligibleIds)).toEqual(new Set(lockable));
+    expect(result).toMatchObject({
+      eligibleCount: 4,
+      overCap: false,
+      skipped: { lockMacos: 2, lockAgentUpgrade: 6 },
+    });
+    expect(result.skipped.lockOsNotSupported).toBeUndefined();
+    // The preflight counts the same devices.
+    expect((await preflight(partner, { query: listQuery(), actions: ['lock', 'reboot'] })).counts)
+      .toMatchObject({ lock: { eligible: 4 }, reboot: { eligible: 12 } });
+  });
+
+  runDb('the SQL rule agrees with the shared rule on every version string', async () => {
+    const f = await seedTwoPartners();
+    const at = { orgId: f.p1.orgA, siteId: f.p1.siteA1, osType: 'windows' as const };
+    const versions = [
+      LOCK_MIN_AGENT_VERSION, `${LOCK_MIN_AGENT_VERSION}-dev`, `${LOCK_MIN_AGENT_VERSION}-rc.1+x`, '0.134.1', '0.135.0', '1.0.0',
+      '00.134.000', '0.134.0.1', '0.133.99', '0.13.400', '10.0.0', '99999999999999999999.0.0', '0.134.0-', '0.134.0-rc 1',
+      ' 0.134.0', '0.134.0\t', '\u00a00.134.0', '0.134.0\u00a0', '\ufeff0.134.0', '0.134.0\u2003', '', ' ', 'dev', 'v0.134.0', '0.134', 'O.134.0',
+    ];
+    const ids = await insertDevices(versions.map((agentVersion) => ({ ...at, agentVersion })));
+    const partner = await partnerCaller(f.p1.id);
+    const result = await resolve(partner, { query: listQuery(), action: 'lock' });
+    const expected = ids.filter((_, i) => lockSkipReason('windows', versions[i]) === null);
+    expect(new Set(result.eligibleIds)).toEqual(new Set(expected));
+    expect(result.skipped.lockAgentUpgrade ?? 0).toBe(versions.length - expected.length);
+  });
+
+  runDb('other actions are not limited by the lock rule', async () => {
+    const f = await seedTwoPartners();
+    const at = { orgId: f.p1.orgA, siteId: f.p1.siteA1 };
+    await insertDevices([{ ...at, osType: 'macos', agentVersion: '0.1.0' }, { ...at, osType: 'windows', agentVersion: '' }]);
+    const partner = await partnerCaller(f.p1.id);
+    expect(await resolve(partner, { query: listQuery(), action: 'reboot' })).toMatchObject({ eligibleCount: 2, skipped: {} });
   });
 });

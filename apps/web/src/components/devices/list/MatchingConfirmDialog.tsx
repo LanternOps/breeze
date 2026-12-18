@@ -16,6 +16,7 @@
  */
 import type { JSX } from 'react';
 import { useTranslation } from 'react-i18next';
+import { LOCK_MIN_AGENT_VERSION } from '@breeze/shared';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { formatDateTime } from '../../../lib/dateTimeFormat';
 import { formatNumber } from '../../../lib/i18n/format';
@@ -33,7 +34,10 @@ const PROJECTION_FIELD_LABEL_KEYS: Readonly<Record<string, string>> = {
   'software.app.version': 'deviceListV2.matching.projectionFields.softwareVersion',
 };
 
-const SKIP_ORDER: readonly MatchingSkipReason[] = ['excluded', 'notAgent', 'notManual', 'decommissioned', 'status', 'admissionState'];
+const SKIP_ORDER: readonly MatchingSkipReason[] = [
+  'excluded', 'notAgent', 'notManual', 'decommissioned', 'status', 'admissionState',
+  'lockMacos', 'lockOsNotSupported', 'lockAgentUpgrade',
+];
 
 export interface MatchingConfirmDialogProps {
   action: DeviceAction;
@@ -126,6 +130,7 @@ export function MatchingConfirmDialog({ action, resolution, title, effect, onClo
               <li key={reason} data-testid={`${testId}-skipped-${reason}`}>
                 {t(/* i18n-dynamic */ `deviceListV2.matching.skipped.${reason}`, {
                   formatted: formatNumber(resolution.skipped[reason] ?? 0),
+                  version: LOCK_MIN_AGENT_VERSION,
                 })}
               </li>
             ))}

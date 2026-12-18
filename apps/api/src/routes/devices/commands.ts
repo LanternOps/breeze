@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { db, runAfterDbContextCommit } from '../../db';
 import { deviceCommands, devices } from '../../db/schema';
 import { authMiddleware, requireInteractiveSession, requireMfa, requireScope, requirePermission, withAuthDbAccessContext, dbAccessContextFromAuth, type AuthContext } from '../../middleware/auth';
+import { lockOfflinePolicy, lockRefusal, type LockRefusalCode } from '../../services/deviceLock';
+import type { LockSkipReason } from '@breeze/shared';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { getPagination, getDeviceWithOrgCheck, canAccessDeviceSite, projectPublicDeviceForCaller } from './helpers';
 import { deviceCommandsInCurrentOrg } from './commandOrgScope';
@@ -217,7 +219,13 @@ commandsRoutes.post(
       // a duplicate now (currently only the refresh_inventory dedup path).
       // Surfaced separately from `failed` so the caller can say "N queued,
       // M already pending" without misreporting deduped devices as failures.
-      const skipped: Array<{ deviceId: string; code: 'ALREADY_PENDING'; commandId: string }> = [];
+      //
+      // #14375: a device whose agent cannot lock its session is also
+      // skipped, with the reason, rather than sent a `lock` that could not work.
+      const skipped: Array<
+        | { deviceId: string; code: 'ALREADY_PENDING'; commandId: string }
+        | { deviceId: string; code: LockRefusalCode; reason: LockSkipReason; message: string; minAgentVersion?: string }
+      > = [];
 
       for (const deviceId of deviceIds) {
         const device = await getDeviceWithOrgCheck(deviceId, auth);
@@ -244,6 +252,20 @@ commandsRoutes.post(
           if (!(error instanceof TrustDeniedError)) throw error;
           prepared.push({ failure: { deviceId, code: error.code, message: error.reason } });
           continue;
+        }
+
+        if (data.type === 'lock') {
+          const refusal = lockRefusal(device);
+          if (refusal) {
+            skipped.push({
+              deviceId,
+              code: refusal.code,
+              reason: refusal.skipReason,
+              message: refusal.message,
+              ...(refusal.minAgentVersion ? { minAgentVersion: refusal.minAgentVersion } : {}),
+            });
+            continue;
+          }
         }
 
         // Same dedup #856 added to /:id/commands. The bulk path was missed
@@ -273,6 +295,8 @@ commandsRoutes.post(
         try {
           const res = await dispatchDeviceCommand({
             deviceId, type: data.type, payload: data.payload || {}, userId: auth.user.id, deferDelivery: true,
+            // #14375: a lock waits at most 15 minutes for an offline device.
+            ...(data.type === 'lock' ? { offlinePolicy: lockOfflinePolicy() } : {}),
             bitLockerChoice: data.bitLockerChoice,
           });
           prepared.push({ deviceId, orgId: device.orgId, res });
@@ -609,6 +633,22 @@ commandsRoutes.post(
         }, false), 403);
       }
 
+      // #14375: never send `lock` to a device whose agent cannot lock its
+      // session (macOS, or an agent older than the helper-based lock).
+      if (data.type === 'lock') {
+        const refusal = lockRefusal(device);
+        if (refusal) {
+          return c.json({
+            error: refusal.message,
+            code: refusal.code,
+            reason: refusal.skipReason,
+            ...(refusal.minAgentVersion
+              ? { agentVersion: device.agentVersion, minAgentVersion: refusal.minAgentVersion }
+              : {}),
+          }, 409);
+        }
+      }
+
       // Dedup refresh_inventory: each click fans out ~12 collectors on the
       // agent, and the API returns 201 as soon as the row is inserted, so a
       // fast clicker could queue an unbounded backlog. Reject when a pending
@@ -663,6 +703,8 @@ commandsRoutes.post(
         payload: data.payload || {},
         userId: auth.user.id,
         deferDelivery: true,
+        // #14375: a lock waits at most 15 minutes for an offline device.
+        ...(data.type === 'lock' ? { offlinePolicy: lockOfflinePolicy() } : {}),
         bitLockerChoice: data.bitLockerChoice,
       });
       return { res, orgId: device.orgId };
