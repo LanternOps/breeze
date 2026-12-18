@@ -933,6 +933,27 @@ export function breezeApiSlots(): string[] {
 }
 
 /**
+ * The slot whose process serves every AI session (#13656 W4d), or `null` with
+ * no slots configured. `BREEZE_AI_SLOT` names it; unset, it is the first slot
+ * of `BREEZE_API_SLOTS`. The proxy sends the AI session routes there
+ * (docker/render-caddy-api-slots.sh) and every other process refuses them
+ * (middleware/aiProcessPin.ts). A value that is not a listed slot refuses boot
+ * (validate.ts); here it reads as unset.
+ */
+export function breezeAiSlot(): string | null {
+  const slots = breezeApiSlots();
+  if (slots.length === 0) return null;
+  const named = (process.env.BREEZE_AI_SLOT ?? '').trim();
+  return slots.includes(named) ? named : slots[0]!;
+}
+
+/** Whether this process serves AI sessions: always with no slots, else only the AI slot's process. */
+export function isAiProcess(): boolean {
+  const aiSlot = breezeAiSlot();
+  return aiSlot === null || breezeInstanceSlot() === aiSlot;
+}
+
+/**
  * Whether viewer tickets are minted as V3, bound to the agent socket's owner
  * (#13656 W3a1). Every process reads V3 whatever this says; it may be on only
  * once no process of a release without the V3 reader is left. On, it also makes

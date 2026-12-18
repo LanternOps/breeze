@@ -1060,6 +1060,8 @@ const envObjectSchema = z
     BREEZE_REMOTE_TICKET_V3: z.string().optional(),
     // The slots the proxy routes (#13656 W3a2). Read by breezeApiSlots() in env.ts.
     BREEZE_API_SLOTS: z.string().optional(),
+    // The slot that serves AI sessions (#13656 W4d). Read by breezeAiSlot() in env.ts.
+    BREEZE_AI_SLOT: z.string().optional(),
 
     // M365 Tier-3 write-action AI tools (the ten M365_HEADLESS_ACTIONS tools, e.g. m365_disable_user)
     // and the action-intents release worker's headless dispatch. Dark by
@@ -3045,6 +3047,16 @@ const envSchema = envObjectSchema
         if (!['true', '1', 'yes', 'on'].includes(remoteTicketV3Raw)) {
           refuse('BREEZE_API_SLOTS needs BREEZE_REMOTE_TICKET_V3=true: only a V3 viewer ticket names the slot to connect to.');
         }
+      }
+      // #13656 W4d. The proxy renders its AI route from the same value: a name it
+      // has no route to would leave AI sessions on no process at all.
+      const aiSlotRaw = (data.BREEZE_AI_SLOT ?? '').trim();
+      if (aiSlotRaw && !apiSlots.includes(aiSlotRaw)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['BREEZE_AI_SLOT'],
+          message: 'BREEZE_AI_SLOT must be one of the slots in BREEZE_API_SLOTS when set (unset, it is the first of them).',
+        });
       }
     }
     if (

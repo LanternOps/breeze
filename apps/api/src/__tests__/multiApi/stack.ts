@@ -96,6 +96,23 @@ export async function metric(base: string, name: string): Promise<number> {
   return Number(line.slice(name.length + 1));
 }
 
+/**
+ * Requests a process answered, from its own `http_requests_total`, summed over
+ * the route templates that start with `prefix`: which process served a request.
+ */
+export async function servedRequests(base: string, prefix: string): Promise<number> {
+  const res = await fetch(`${base}/metrics/scrape`, {
+    headers: { authorization: `Bearer ${setting('METRICS_SCRAPE_TOKEN')}` },
+  });
+  if (res.status !== 200) throw new Error(`scrape ${base}: HTTP ${res.status}`);
+  let sum = 0;
+  for (const line of (await res.text()).split('\n')) {
+    const m = /^http_requests_total\{[^}]*route="([^"]*)"[^}]*\} (\S+)$/.exec(line);
+    if (m && m[1]!.startsWith(prefix)) sum += Number(m[2]);
+  }
+  return sum;
+}
+
 /** A process that was frozen or overloaded steps its admission level down in about 35 s. */
 const SETTLE_TIMEOUT_MS = 120_000;
 
@@ -158,6 +175,11 @@ export class Admin {
     const { tokens } = await json<{ tokens?: { accessToken?: string } }>(res, 'admin login');
     if (!tokens?.accessToken) throw new Error('admin login returned no access token');
     return new Admin(tokens.accessToken);
+  }
+
+  /** The admin's credentials, for a request this class does not make (a stream read by the caller). */
+  headers(): Record<string, string> {
+    return { authorization: `Bearer ${this.token}` };
   }
 
   /** One request, whatever its answer. `base` may end in a slot prefix. */
