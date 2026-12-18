@@ -11,9 +11,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
-// replayJournal expects the caller to hold the journal lock and supply a
-// dedicated private workspace under the journal's parent. The returned spool
-// owns its directory lock until Close, including when Drain is stopped early.
+// A replay borrows the run workspace. Standalone fixtures own their directory.
 type journalSpool struct {
 	ownedDir     *extsort.Dir
 	dir          *extsort.Dir
@@ -24,36 +22,6 @@ type journalSpool struct {
 	epoch        uint64
 	resumedBytes int64
 	tainted      taintedOrdinals
-}
-
-func replayJournal(path, spoolDir string) (*journalSpool, error) {
-	return replayWithBudget(path, spoolDir, extsort.DefaultBudget)
-}
-
-func replayWithBudget(path, spoolDir string, budget int) (_ *journalSpool, err error) {
-	if _, err := LstatRegularOrMissing(path); err != nil {
-		return nil, err
-	}
-	dir, err := extsort.Open(spoolDir)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, dir.Close())
-		}
-	}()
-	builder := newJournalReplay(dir, budget)
-	r, err := scanJournal(path, builder.add)
-	if err != nil {
-		return nil, err
-	}
-	spool, err := builder.finish(r)
-	if err != nil {
-		return nil, err
-	}
-	spool.ownedDir = dir
-	return spool, nil
 }
 
 type journalReplay struct {
@@ -333,7 +301,7 @@ func (v *resumeVerifier) recordMissingReplay(scan manifestFileScan, missing tain
 		v.journal.current = nil
 		err = errors.Join(err, history.Close(), ordered.Close())
 	}()
-	_, err = scanJournal(v.journal.path, func(line journalEntryLine, raw []byte, _ uint64) error {
+	_, err = scanJournal(v.journal.location, func(line journalEntryLine, raw []byte, _ uint64) error {
 		b := append(spoolKey(journalEntryKey(line.SnapshotFile)), 0)
 		return history.Add(append(b, raw...))
 	})
