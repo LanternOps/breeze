@@ -596,6 +596,24 @@ describe('revalidateTunnelSession', () => {
     if (!result.ok) expect(result.reason).toMatch(/device/i);
   });
 
+  it('leaves an offline device to the reconnect grace while its agent may be back here, with slots only (#14399 item 1)', async () => {
+    const offline = () => setJoinRow({
+      session: { userId: 'user-1', status: 'active', deviceId: 'dev-1', createdAt: new Date() },
+      device: { id: 'dev-1', status: 'offline', agentId: 'agent-1' },
+    });
+    registerLocalAgentSockets({ hasLiveSocket: (agentId: string) => agentId === 'agent-1' } as unknown as LocalAgentSockets);
+    try {
+      vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+      offline();
+      await expect(revalidateTunnelSession('tunnel-1', liveConn)).resolves.toEqual({ ok: true });
+      vi.stubEnv('BREEZE_API_SLOTS', '');
+      offline();
+      await expect(revalidateTunnelSession('tunnel-1', liveConn)).resolves.toMatchObject({ ok: false, reason: 'device_offline' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('revokes when the remote-access policy is disabled mid-session', async () => {
     vi.mocked(checkRemoteAccess).mockResolvedValue({ allowed: false, reason: 'Disabled by policy' });
     const result = await revalidateTunnelSession('tunnel-1', liveConn);
