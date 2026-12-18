@@ -178,6 +178,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/jobs/agentCommandRelayWorker.ts#setInterval@claimShard': { kind: 'cluster-shared', store: 'Redis (agent-relay-shard owner key refresh with token fencing)' },
   'apps/api/src/jobs/agentCommandRelayWorker.ts#setInterval@initializeAgentCommandRelayWorker': { kind: 'cluster-shared', store: 'Redis (relay shard queues; sweep removes ownerless shard queues after two consecutive sightings)' },
   'apps/api/src/jobs/agentCommandRelayWorker.ts#shard': { kind: 'cluster-shared', store: 'Redis (agent-relay-shard owner key, token-fenced lease)', reason: 'this process\'s own claimed shard state' },
+  'apps/api/src/jobs/agentCommandRelayWorker.ts#sendsAwaitingFollowUps': { kind: 'per-process-ok', reason: 'in-flight promises of relay sends this process took out of its worker slots to wait for a follow-up (#14423), held so shutdown can await them; each ends by its delivery deadline, and a send lost with its process is answered by the producer\'s ack timeout. Each of N processes tracks only its own sends' },
   'apps/api/src/jobs/agentCommandRelayWorker.ts#starting': { kind: 'per-process-ok', reason: 'start guard for this process\'s own consumer' },
   'apps/api/src/jobs/agentLogRetention.ts#retentionQueue': BULLMQ_QUEUE,
   'apps/api/src/jobs/agentLogRetention.ts#retentionWorker': BULLMQ_WORKER,
