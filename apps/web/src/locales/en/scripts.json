@@ -316,7 +316,9 @@
     "title": "Run History",
     "summary": "{{shown}} of {{total}} runs",
     "filters": {
-      "allStatus": "All Status"
+      "allStatus": "All Status",
+      "allTriggers": "All triggers",
+      "trigger": "Trigger"
     },
     "status": {
       "success": "Success",
@@ -359,13 +361,34 @@
       "no_target_devices": "No devices were targeted.",
       "no_admitted_members": "The reviewed group has no admitted devices.",
       "policy_inactive": "The configuration policy is not active.",
-      "all_devices_in_maintenance": "All target devices were in a maintenance window."
+      "all_devices_in_maintenance": "All target devices were in a maintenance window.",
+      "all_devices_covered": "Every targeted device was already covered by an earlier run."
     },
     "notAdmitted_one": "{{count}} proposal not admitted",
     "notAdmitted_other": "{{count}} proposals not admitted",
     "summaryMore": "Runs shown: {{shown}}. Older runs are available.",
     "loading": "Loading…",
-    "noMatch": "No loaded runs have this status."
+    "noMatch": "No loaded runs have this status.",
+    "trigger": {
+      "label": "Trigger",
+      "daily": "daily {{time}}",
+      "schedule": "Schedule, {{when}}",
+      "scheduleBare": "Schedule",
+      "event": "Event",
+      "webhook": "Webhook",
+      "manual": "Manual",
+      "unknown": "Unknown trigger",
+      "eventType": {
+        "cameOnline": "Came online",
+        "wentOffline": "Went offline",
+        "enrolled": "Enrolled",
+        "alertTriggered": "Alert triggered",
+        "alertResolved": "Alert resolved"
+      }
+    },
+    "counters": "Covered {{covered}}, dropped {{dropped}} events in the last 7 days",
+    "rateLimitWarning": "Events were dropped by the rate limit in the last day",
+    "rateLimitNote": "Event triggers are rate limited. Events over the limit are dropped and counted in the run history."
   },
   "automationsPage": {
     "fallback": {

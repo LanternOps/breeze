@@ -311,7 +311,9 @@
     "title": "Çalıştırma Geçmişi",
     "summary": "{{shown}} / {{total}} çalıştırma",
     "filters": {
-      "allStatus": "Tüm Durumlar"
+      "allStatus": "Tüm Durumlar",
+      "allTriggers": "Tüm tetikleyiciler",
+      "trigger": "Tetikleyici"
     },
     "status": {
       "success": "Başarılı",
@@ -359,13 +361,34 @@
       "no_target_devices": "Hedeflenen cihaz yoktu.",
       "no_admitted_members": "İncelenen grupta kabul edilmiş cihaz yok.",
       "policy_inactive": "Yapılandırma ilkesi etkin değil.",
-      "all_devices_in_maintenance": "Tüm hedef cihazlar bakım penceresindeydi."
+      "all_devices_in_maintenance": "Tüm hedef cihazlar bakım penceresindeydi.",
+      "all_devices_covered": "Hedeflenen her cihaz önceki bir çalıştırma tarafından zaten karşılanmıştı."
     },
     "notAdmitted_one": "{{count}} öneri kabul edilmedi",
     "notAdmitted_other": "{{count}} öneri kabul edilmedi",
     "summaryMore": "Gösterilen çalıştırma: {{shown}}. Daha eski çalıştırmalar mevcut.",
     "loading": "Yükleniyor…",
-    "noMatch": "Yüklenen çalıştırmaların hiçbiri bu durumda değil."
+    "noMatch": "Yüklenen çalıştırmaların hiçbiri bu durumda değil.",
+    "trigger": {
+      "label": "Tetikleyici",
+      "daily": "her gün {{time}}",
+      "schedule": "Zamanlama, {{when}}",
+      "scheduleBare": "Zamanlama",
+      "event": "Olay",
+      "webhook": "Webhook",
+      "manual": "Manuel",
+      "unknown": "Bilinmeyen tetikleyici",
+      "eventType": {
+        "cameOnline": "Çevrimiçi oldu",
+        "wentOffline": "Çevrimdışı oldu",
+        "enrolled": "Kaydedildi",
+        "alertTriggered": "Uyarı tetiklendi",
+        "alertResolved": "Uyarı çözüldü"
+      }
+    },
+    "counters": "Son 7 günde {{covered}} olay karşılandı, {{dropped}} olay düşürüldü",
+    "rateLimitWarning": "Son bir günde hız sınırı nedeniyle olaylar düşürüldü",
+    "rateLimitNote": "Olay tetikleyicileri hız sınırına tabidir. Sınırı aşan olaylar düşürülür ve çalıştırma geçmişinde sayılır."
   },
   "automationsPage": {
     "fallback": {

@@ -311,7 +311,9 @@
     "title": "Historial de ejecución",
     "summary": "{{shown}} de {{total}} se ejecuta",
     "filters": {
-      "allStatus": "Todo el estado"
+      "allStatus": "Todo el estado",
+      "allTriggers": "Todos los disparadores",
+      "trigger": "Disparador"
     },
     "status": {
       "success": "Éxito",
@@ -359,13 +361,34 @@
       "no_target_devices": "No había dispositivos de destino.",
       "no_admitted_members": "El grupo revisado no tiene dispositivos admitidos.",
       "policy_inactive": "La política de configuración no está activa.",
-      "all_devices_in_maintenance": "Todos los dispositivos de destino estaban en una ventana de mantenimiento."
+      "all_devices_in_maintenance": "Todos los dispositivos de destino estaban en una ventana de mantenimiento.",
+      "all_devices_covered": "Todos los dispositivos de destino ya estaban cubiertos por una ejecución anterior."
     },
     "notAdmitted_one": "{{count}} propuesta sin admitir",
     "notAdmitted_other": "{{count}} propuestas sin admitir",
     "summaryMore": "Ejecuciones mostradas: {{shown}}. Hay ejecuciones anteriores disponibles.",
     "loading": "Cargando…",
-    "noMatch": "Ninguna ejecución cargada tiene este estado."
+    "noMatch": "Ninguna ejecución cargada tiene este estado.",
+    "trigger": {
+      "label": "Disparador",
+      "daily": "todos los días a las {{time}}",
+      "schedule": "Programación, {{when}}",
+      "scheduleBare": "Programación",
+      "event": "Evento",
+      "webhook": "Webhook",
+      "manual": "Manual",
+      "unknown": "Disparador desconocido",
+      "eventType": {
+        "cameOnline": "Se conectó",
+        "wentOffline": "Se desconectó",
+        "enrolled": "Inscrito",
+        "alertTriggered": "Alerta activada",
+        "alertResolved": "Alerta resuelta"
+      }
+    },
+    "counters": "{{covered}} eventos cubiertos, {{dropped}} descartados en los últimos 7 días",
+    "rateLimitWarning": "El límite de frecuencia descartó eventos en el último día",
+    "rateLimitNote": "Los disparadores de eventos tienen un límite de frecuencia. Los eventos que lo superan se descartan y se cuentan en el historial de ejecuciones."
   },
   "automationsPage": {
     "fallback": {

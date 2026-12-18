@@ -143,40 +143,45 @@ describe('AutomationTab — schedule timezone picker', () => {
 
   it('offers zones that were absent from the old hardcoded list', () => {
     addAutomation();
-    fireEvent.click(screen.getByTestId('automation-timezone-0-trigger'));
-    fireEvent.change(screen.getByTestId('automation-timezone-0-search'), {
+    fireEvent.click(screen.getByTestId('automation-0-trigger-0-timezone-trigger'));
+    fireEvent.change(screen.getByTestId('automation-0-trigger-0-timezone-search'), {
       target: { value: 'dubai' },
     });
-    expect(screen.getByTestId('automation-timezone-0-option-Asia/Dubai')).toBeTruthy();
+    expect(screen.getByTestId('automation-0-trigger-0-timezone-option-Asia/Dubai')).toBeTruthy();
   });
 
   it('saves a zone picked from the full IANA list', async () => {
     addAutomation();
-    fireEvent.click(screen.getByTestId('automation-timezone-0-trigger'));
-    fireEvent.change(screen.getByTestId('automation-timezone-0-search'), {
+    fireEvent.click(screen.getByTestId('automation-0-trigger-0-timezone-trigger'));
+    fireEvent.change(screen.getByTestId('automation-0-trigger-0-timezone-search'), {
       target: { value: 'sao paulo' },
     });
-    fireEvent.click(screen.getByTestId('automation-timezone-0-option-America/Sao_Paulo'));
+    fireEvent.click(screen.getByTestId('automation-0-trigger-0-timezone-option-America/Sao_Paulo'));
     fillCommandAction();
 
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     await waitFor(() => expect(saveMock).toHaveBeenCalled());
     const payload = saveMock.mock.calls[0][1];
-    expect(payload.inlineSettings.items[0].timezone).toBe('America/Sao_Paulo');
+    expect(payload.inlineSettings.items[0].triggers[0].timezone).toBe('America/Sao_Paulo');
   });
 
-  // The picker is scoped to the schedule trigger. Pinned because it is now a
-  // mounted combobox rather than an inert <select>: leaking it into the event /
-  // manual branches would put a focusable popup in a form where the timezone is
-  // meaningless.
-  it('renders no timezone picker for non-schedule triggers', () => {
+  // The picker belongs to a schedule trigger. Pinned because it is now a
+  // mounted combobox rather than an inert <select>: leaking it into an event
+  // trigger or the manual (empty) state would put a focusable popup in a form
+  // where the timezone is meaningless.
+  it('renders no timezone picker for event triggers or a manual automation', () => {
     addAutomation();
-    expect(screen.getByTestId('automation-timezone-0-trigger')).toBeTruthy();
+    expect(screen.getByTestId('automation-0-trigger-0-timezone-trigger')).toBeTruthy();
 
-    for (const trigger of ['event', 'manual']) {
-      fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${trigger}$`, 'i') }));
-      expect(screen.queryByTestId('automation-timezone-0-trigger')).toBeNull();
-    }
+    // Removing the only trigger asks first, then leaves the automation manual.
+    fireEvent.click(screen.getByTestId('automation-0-trigger-0-remove'));
+    fireEvent.click(screen.getByTestId('automation-0-remove-last-confirm'));
+    expect(screen.queryByTestId('automation-0-trigger-0-timezone-trigger')).toBeNull();
+    expect(screen.getByTestId('automation-0-empty')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('automation-0-add-event'));
+    expect(screen.queryByTestId('automation-0-trigger-0-timezone-trigger')).toBeNull();
+    expect(screen.getByTestId('automation-0-trigger-0-event')).toBeTruthy();
   });
 
   /**
@@ -238,18 +243,18 @@ describe('AutomationTab — schedule timezone picker', () => {
     // One row left, still expanded, and its form is still mounted.
     expect(screen.getAllByRole('button', { name: /^Delete:/i }).length).toBe(1);
     expect(screen.getAllByRole('button', { expanded: true }).length).toBe(1);
-    expect(screen.getByTestId('automation-timezone-0-trigger')).toBeTruthy();
+    expect(screen.getByTestId('automation-0-trigger-0-timezone-trigger')).toBeTruthy();
   });
 
   it('defaults to UTC and leaves it intact when untouched', async () => {
     addAutomation();
-    expect(screen.getByTestId('automation-timezone-0-trigger').textContent).toContain('UTC');
+    expect(screen.getByTestId('automation-0-trigger-0-timezone-trigger').textContent).toContain('UTC');
     fillCommandAction();
 
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     await waitFor(() => expect(saveMock).toHaveBeenCalled());
     const payload = saveMock.mock.calls[0][1];
-    expect(payload.inlineSettings.items[0].timezone).toBe('UTC');
+    expect(payload.inlineSettings.items[0].triggers[0].timezone).toBe('UTC');
   });
 });
 
@@ -388,7 +393,7 @@ describe('AutomationTab — event type list (#12700)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     await waitFor(() => expect(saveMock).toHaveBeenCalled());
-    expect(saveMock.mock.calls[0][1].inlineSettings.items[0].eventType).toBe('script.completed');
+    expect(saveMock.mock.calls[0][1].inlineSettings.items[0].triggers[0].eventType).toBe('script.completed');
   });
 
   it('adds no extra option for a type the list already offers', () => {
@@ -415,7 +420,7 @@ describe('AutomationTab — event type list (#12700)', () => {
     expect(eventSelect().value).toBe('compliance.failed');
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     await waitFor(() => expect(saveMock).toHaveBeenCalled());
-    expect(saveMock.mock.calls[0][1].inlineSettings.items[0].eventType).toBe('compliance.failed');
+    expect(saveMock.mock.calls[0][1].inlineSettings.items[0].triggers[0].eventType).toBe('compliance.failed');
   });
 });
 
@@ -574,5 +579,103 @@ describe('AutomationTab — incomplete action validation (#13623)', () => {
 
     await waitFor(() => expect(saveMock).toHaveBeenCalled());
     expect(screen.queryByText('Command is required')).not.toBeInTheDocument();
+  });
+});
+
+describe('AutomationTab — trigger list save payload (#13824)', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en');
+    vi.clearAllMocks();
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: CATALOG }));
+  });
+
+  const TRIGGER_ID = '11111111-1111-4111-8111-111111111111';
+  const command = { type: 'execute_command', command: 'whoami' };
+
+  it('sends triggers and quietPeriodMinutes, keeps stored ids, and drops the legacy fields', async () => {
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={{
+          id: 'link-1',
+          featureType: 'automation',
+          featurePolicyId: null,
+          inlineSettings: {
+            items: [{
+              name: 'Nightly', enabled: true,
+              triggers: [{ id: TRIGGER_ID, kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }],
+              quietPeriodMinutes: 30, actions: [command], onFailure: 'stop',
+            }],
+          },
+        } as never}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { expanded: false })[0]);
+    fireEvent.change(screen.getByTestId('automation-0-trigger-0-cron'), { target: { value: '0 3 * * *' } });
+    fireEvent.click(screen.getByTestId('automation-0-add-event'));
+    fireEvent.change(screen.getByTestId('automation-0-quiet-period'), { target: { value: '15' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    const item = saveMock.mock.calls[0][1].inlineSettings.items[0];
+    expect(item.triggers).toEqual([
+      { id: TRIGGER_ID, kind: 'schedule', cron: '0 3 * * *', timezone: 'UTC' },
+      { kind: 'event', eventType: 'device.offline' },
+    ]);
+    expect(item.quietPeriodMinutes).toBe(15);
+    for (const legacy of ['triggerType', 'cronExpression', 'timezone', 'eventType']) {
+      expect(item).not.toHaveProperty(legacy);
+    }
+  });
+
+  it('derives the list from legacy fields on load and writes triggers on save (manual stays empty)', async () => {
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={{
+          id: 'link-1',
+          featureType: 'automation',
+          featurePolicyId: null,
+          inlineSettings: {
+            items: [
+              { name: 'A', enabled: true, triggerType: 'schedule', cronExpression: '0 2 * * *', timezone: 'Asia/Dubai', eventType: '', actions: [command], onFailure: 'stop' },
+              { name: 'B', enabled: true, triggerType: 'manual', cronExpression: '', timezone: 'UTC', eventType: '', actions: [command], onFailure: 'stop' },
+            ],
+          },
+        } as never}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    const [a, b] = saveMock.mock.calls[0][1].inlineSettings.items;
+    expect(a.triggers).toEqual([{ kind: 'schedule', cron: '0 2 * * *', timezone: 'Asia/Dubai' }]);
+    expect(a.quietPeriodMinutes).toBe(60);
+    expect(a).not.toHaveProperty('triggerType');
+    expect(b.triggers).toEqual([]);
+  });
+
+  it('holds the save when a trigger is invalid', async () => {
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={{
+          id: 'link-1',
+          featureType: 'automation',
+          featurePolicyId: null,
+          inlineSettings: {
+            items: [{ name: 'A', enabled: true, triggers: [{ id: TRIGGER_ID, kind: 'schedule', cron: 'daily', timezone: 'UTC' }], quietPeriodMinutes: 60, actions: [command], onFailure: 'stop' }],
+          },
+        } as never}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(saveMock).not.toHaveBeenCalled();
   });
 });

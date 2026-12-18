@@ -311,7 +311,9 @@
     "title": "Cronologia esecuzioni",
     "summary": "{{shown}} di {{total}} esecuzioni",
     "filters": {
-      "allStatus": "Tutti gli stati"
+      "allStatus": "Tutti gli stati",
+      "allTriggers": "Tutti i trigger",
+      "trigger": "Trigger"
     },
     "status": {
       "success": "Completata",
@@ -359,13 +361,34 @@
       "no_target_devices": "Nessun dispositivo era destinatario.",
       "no_admitted_members": "Il gruppo revisionato non ha dispositivi ammessi.",
       "policy_inactive": "Il criterio di configurazione non è attivo.",
-      "all_devices_in_maintenance": "Tutti i dispositivi di destinazione erano in una finestra di manutenzione."
+      "all_devices_in_maintenance": "Tutti i dispositivi di destinazione erano in una finestra di manutenzione.",
+      "all_devices_covered": "Ogni dispositivo di destinazione era già coperto da un'esecuzione precedente."
     },
     "notAdmitted_one": "{{count}} proposta non ammessa",
     "notAdmitted_other": "{{count}} proposte non ammesse",
     "summaryMore": "Esecuzioni mostrate: {{shown}}. Sono disponibili esecuzioni precedenti.",
     "loading": "Caricamento…",
-    "noMatch": "Nessuna esecuzione caricata ha questo stato."
+    "noMatch": "Nessuna esecuzione caricata ha questo stato.",
+    "trigger": {
+      "label": "Trigger",
+      "daily": "ogni giorno alle {{time}}",
+      "schedule": "Pianificazione, {{when}}",
+      "scheduleBare": "Pianificazione",
+      "event": "Evento",
+      "webhook": "Webhook",
+      "manual": "Manuale",
+      "unknown": "Trigger sconosciuto",
+      "eventType": {
+        "cameOnline": "Tornato online",
+        "wentOffline": "Andato offline",
+        "enrolled": "Registrato",
+        "alertTriggered": "Avviso attivato",
+        "alertResolved": "Avviso risolto"
+      }
+    },
+    "counters": "{{covered}} eventi coperti, {{dropped}} scartati negli ultimi 7 giorni",
+    "rateLimitWarning": "Il limite di frequenza ha scartato eventi nell'ultimo giorno",
+    "rateLimitNote": "I trigger di evento hanno un limite di frequenza. Gli eventi oltre il limite vengono scartati e conteggiati nella cronologia delle esecuzioni."
   },
   "automationsPage": {
     "fallback": {

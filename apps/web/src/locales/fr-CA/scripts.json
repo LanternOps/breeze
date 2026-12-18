@@ -311,7 +311,9 @@
     "title": "Historique d’exécution",
     "summary": "{{shown}} sur {{total}} exécutions",
     "filters": {
-      "allStatus": "Tous les statuts"
+      "allStatus": "Tous les statuts",
+      "allTriggers": "Tous les déclencheurs",
+      "trigger": "Déclencheur"
     },
     "status": {
       "success": "Réussi",
@@ -359,13 +361,34 @@
       "no_target_devices": "Aucun appareil n'était ciblé.",
       "no_admitted_members": "Le groupe examiné ne contient aucun appareil admis.",
       "policy_inactive": "La politique de configuration n'est pas active.",
-      "all_devices_in_maintenance": "Tous les appareils ciblés étaient dans une fenêtre de maintenance."
+      "all_devices_in_maintenance": "Tous les appareils ciblés étaient dans une fenêtre de maintenance.",
+      "all_devices_covered": "Chaque appareil ciblé était déjà couvert par une exécution précédente."
     },
     "notAdmitted_one": "{{count}} proposition non admise",
     "notAdmitted_other": "{{count}} propositions non admises",
     "summaryMore": "Exécutions affichées : {{shown}}. Des exécutions plus anciennes sont disponibles.",
     "loading": "Chargement…",
-    "noMatch": "Aucune exécution chargée n'a ce statut."
+    "noMatch": "Aucune exécution chargée n'a ce statut.",
+    "trigger": {
+      "label": "Déclencheur",
+      "daily": "tous les jours à {{time}}",
+      "schedule": "Planification, {{when}}",
+      "scheduleBare": "Planification",
+      "event": "Événement",
+      "webhook": "Webhook",
+      "manual": "Manuel",
+      "unknown": "Déclencheur inconnu",
+      "eventType": {
+        "cameOnline": "Passé en ligne",
+        "wentOffline": "Passé hors ligne",
+        "enrolled": "Inscrit",
+        "alertTriggered": "Alerte déclenchée",
+        "alertResolved": "Alerte résolue"
+      }
+    },
+    "counters": "{{covered}} événements couverts, {{dropped}} abandonnés au cours des 7 derniers jours",
+    "rateLimitWarning": "La limite de débit a fait abandonner des événements au cours du dernier jour",
+    "rateLimitNote": "Les déclencheurs d'événements sont soumis à une limite de débit. Les événements au-delà de la limite sont abandonnés et comptés dans l'historique des exécutions."
   },
   "automationsPage": {
     "fallback": {

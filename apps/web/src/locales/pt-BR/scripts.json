@@ -311,7 +311,9 @@
     "title": "Histórico de execução",
     "summary": "{{shown}} de {{total}} execuções",
     "filters": {
-      "allStatus": "Todos os status"
+      "allStatus": "Todos os status",
+      "allTriggers": "Todos os gatilhos",
+      "trigger": "Gatilho"
     },
     "status": {
       "success": "Sucesso",
@@ -359,13 +361,34 @@
       "no_target_devices": "Nenhum dispositivo foi direcionado.",
       "no_admitted_members": "O grupo revisado não tem dispositivos admitidos.",
       "policy_inactive": "A política de configuração não está ativa.",
-      "all_devices_in_maintenance": "Todos os dispositivos de destino estavam em uma janela de manutenção."
+      "all_devices_in_maintenance": "Todos os dispositivos de destino estavam em uma janela de manutenção.",
+      "all_devices_covered": "Todos os dispositivos de destino já estavam cobertos por uma execução anterior."
     },
     "notAdmitted_one": "{{count}} proposta não admitida",
     "notAdmitted_other": "{{count}} propostas não admitidas",
     "summaryMore": "Execuções exibidas: {{shown}}. Há execuções mais antigas disponíveis.",
     "loading": "Carregando…",
-    "noMatch": "Nenhuma execução carregada tem este status."
+    "noMatch": "Nenhuma execução carregada tem este status.",
+    "trigger": {
+      "label": "Gatilho",
+      "daily": "diariamente às {{time}}",
+      "schedule": "Agendamento, {{when}}",
+      "scheduleBare": "Agendamento",
+      "event": "Evento",
+      "webhook": "Webhook",
+      "manual": "Manual",
+      "unknown": "Gatilho desconhecido",
+      "eventType": {
+        "cameOnline": "Ficou online",
+        "wentOffline": "Ficou offline",
+        "enrolled": "Registrado",
+        "alertTriggered": "Alerta disparado",
+        "alertResolved": "Alerta resolvido"
+      }
+    },
+    "counters": "{{covered}} eventos cobertos, {{dropped}} descartados nos últimos 7 dias",
+    "rateLimitWarning": "Eventos foram descartados pelo limite de taxa no último dia",
+    "rateLimitNote": "Os gatilhos de evento têm limite de taxa. Eventos acima do limite são descartados e contados no histórico de execuções."
   },
   "automationsPage": {
     "fallback": {

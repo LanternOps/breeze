@@ -30,9 +30,19 @@ import { EmptyState } from '@/components/shared/EmptyState';
 import { navigateTo } from '@/lib/navigation';
 import { reviewListHref } from '@/components/devices/admissions/admissionHash';
 import { fetchRunDetail } from './automationRunData';
-import { useRunHistory, type RunHistorySource } from './useRunHistory';
+import { useRunHistory, type RunHistorySource, type RunHistoryTrigger } from './useRunHistory';
+import {
+  EventRateLimitNote,
+  EventRateLimitWarning,
+  hasRecentDrops,
+  runTriggerLabel,
+  sumTriggerCounters,
+  triggerOptionLabel,
+} from './runTriggers';
+import { FilterSelect } from '@/components/shared/FilterSelect';
 
 export type { RunHistorySource };
+export { EventRateLimitNote };
 
 type ScriptsT = TFunction<'scripts'>;
 
@@ -126,6 +136,10 @@ export type AutomationRun = {
   status: 'running' | 'success' | 'failed' | 'partial' | 'cancelled' | 'skipped';
   /** Why a `skipped` run did not run: an AUTOMATION_RUN_SKIP_REASONS value. */
   skipReason?: string;
+  /** What fired a config-policy run; null on runs recorded before triggers existed. */
+  triggerKind?: 'schedule' | 'event' | 'webhook' | 'manual' | null;
+  /** The id of the item trigger that fired the run. */
+  triggerKey?: string | null;
   devicesNotAdmitted?: number;
   /** The automation item's name at run time (config-policy runs). */
   itemName?: string;
@@ -232,8 +246,12 @@ const triggerLabels: Record<string, string> = {
   api: 'triggeredBy.api'
 };
 
+// Reasons the API records that the shared list may not carry yet.
+const EXTRA_SKIP_REASONS = ['all_devices_covered'];
+
 function skipReasonKey(reason: string | undefined): string | null {
-  return reason && (AUTOMATION_RUN_SKIP_REASONS as readonly string[]).includes(reason)
+  return reason
+    && ((AUTOMATION_RUN_SKIP_REASONS as readonly string[]).includes(reason) || EXTRA_SKIP_REASONS.includes(reason))
     ? `automationRunHistory.skipReason.${reason}`
     : null;
 }
@@ -450,6 +468,7 @@ function RunItem({
   canManagePartnerWide,
   onRunCancelled,
   reviewGroupId,
+  triggerLabel,
 }: {
   run: AutomationRun;
   timezone: string;
@@ -459,6 +478,8 @@ function RunItem({
   canManagePartnerWide?: boolean;
   onRunCancelled?: (runId: string) => void;
   reviewGroupId?: string | null;
+  /** Set on config-policy runs: what fired the run. */
+  triggerLabel?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
@@ -606,6 +627,11 @@ function RunItem({
               {t(/* i18n-dynamic */ `automationRunHistory.${triggerLabels[run.triggeredBy]}`)} -{' '}
               {t('automationRunHistory.deviceCount', { count: run.devicesTotal })}
             </p>
+            {triggerLabel !== undefined && (
+              <p className="text-xs text-muted-foreground" data-testid="run-trigger">
+                {t('automationRunHistory.trigger.label')}: {triggerLabel}
+              </p>
+            )}
             {run.itemName && (
               <p className="text-xs text-muted-foreground" data-testid="run-item-name">{run.itemName}</p>
             )}
@@ -808,6 +834,7 @@ export default function AutomationRunHistory({
 }: AutomationRunHistoryProps) {
   const { t } = useTranslation('scripts');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [triggerFilter, setTriggerFilter] = useState<string>('all');
   const history = useRunHistory(isOpen ? source : undefined, automationName ?? '');
   const runs = source ? history.runs : (hostRuns ?? []);
   // A config-policy run has no stop route, so "Cancel run" is not offered on one.
@@ -815,10 +842,19 @@ export default function AutomationRunHistory({
   const subtitle = automationName
     ?? (source?.kind === 'config_policy_item' ? source.itemName : undefined);
 
+  const triggers: RunHistoryTrigger[] | undefined =
+    source && source.kind !== 'automation' ? source.triggers : undefined;
+  const counterTotals = useMemo(
+    () => (isPolicySource ? sumTriggerCounters(history.triggerCounters) : []),
+    [isPolicySource, history.triggerCounters],
+  );
+  const showDropWarning = isPolicySource && hasRecentDrops(history.triggerCounters);
+
   const filteredRuns = useMemo(() => {
-    if (statusFilter === 'all') return runs;
-    return runs.filter(run => run.status === statusFilter);
-  }, [runs, statusFilter]);
+    return runs.filter(run =>
+      (statusFilter === 'all' || run.status === statusFilter)
+      && (triggerFilter === 'all' || run.triggerKey === triggerFilter));
+  }, [runs, statusFilter, triggerFilter]);
 
   if (!isOpen) return null;
 
@@ -848,6 +884,21 @@ export default function AutomationRunHistory({
                 ? t('automationRunHistory.summaryMore', { shown: filteredRuns.length })
                 : t('automationRunHistory.summary', { shown: filteredRuns.length, total: runs.length })}
             </p>
+            <div className="flex items-center gap-2">
+            {isPolicySource && triggers && triggers.length > 0 && (
+              <FilterSelect
+                label={t('automationRunHistory.filters.trigger')}
+                data-testid="run-trigger-filter"
+                value={triggerFilter}
+                onChange={e => setTriggerFilter(e.target.value)}
+                className="h-9"
+              >
+                <option value="all">{t('automationRunHistory.filters.allTriggers')}</option>
+                {triggers.map(trigger => (
+                  <option key={trigger.id} value={trigger.id}>{triggerOptionLabel(trigger, t)}</option>
+                ))}
+              </FilterSelect>
+            )}
             <select
               value={statusFilter}
               onChange={e => setStatusFilter(e.target.value)}
@@ -860,7 +911,24 @@ export default function AutomationRunHistory({
               <option value="running">{t('automationRunHistory.status.running')}</option>
               <option value="skipped">{t('automationRunHistory.status.skipped')}</option>
             </select>
+            </div>
           </div>
+
+          {showDropWarning && <EventRateLimitWarning />}
+
+          {counterTotals.length > 0 && (
+            <ul className="mb-3 space-y-1" data-testid="trigger-counters-list">
+              {counterTotals.map(total => {
+                const trigger = triggers?.find(candidate => candidate.id === total.triggerKey);
+                return (
+                  <li key={total.triggerKey} data-testid="trigger-counters" className="text-xs text-muted-foreground">
+                    {trigger && <span className="font-medium">{triggerOptionLabel(trigger, t)}: </span>}
+                    {t('automationRunHistory.counters', { covered: total.covered, dropped: total.dropped })}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
 
           {history.error && (
             <div
@@ -904,6 +972,7 @@ export default function AutomationRunHistory({
                   permissions={isPolicySource ? undefined : permissions}
                   canManagePartnerWide={canManagePartnerWide}
                   reviewGroupId={reviewGroupIdForRun?.(run) ?? null}
+                  triggerLabel={isPolicySource ? runTriggerLabel(run, triggers, t) : undefined}
                   onRunCancelled={(runId) => {
                     if (source) history.refresh();
                     onRunCancelled?.(runId);

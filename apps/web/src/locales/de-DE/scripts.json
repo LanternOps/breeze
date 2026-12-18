@@ -311,7 +311,9 @@
     "title": "Ausführungsverlauf",
     "summary": "{{shown}} von {{total}} Ausführungen",
     "filters": {
-      "allStatus": "Alle Status"
+      "allStatus": "Alle Status",
+      "allTriggers": "Alle Auslöser",
+      "trigger": "Auslöser"
     },
     "status": {
       "success": "Erfolg",
@@ -359,13 +361,34 @@
       "no_target_devices": "Es waren keine Geräte als Ziel vorhanden.",
       "no_admitted_members": "Die überprüfte Gruppe hat keine zugelassenen Geräte.",
       "policy_inactive": "Die Konfigurationsrichtlinie ist nicht aktiv.",
-      "all_devices_in_maintenance": "Alle Zielgeräte befanden sich in einem Wartungsfenster."
+      "all_devices_in_maintenance": "Alle Zielgeräte befanden sich in einem Wartungsfenster.",
+      "all_devices_covered": "Jedes Zielgerät war bereits durch eine frühere Ausführung abgedeckt."
     },
     "notAdmitted_one": "{{count}} Vorschlag nicht zugelassen",
     "notAdmitted_other": "{{count}} Vorschläge nicht zugelassen",
     "summaryMore": "Angezeigte Ausführungen: {{shown}}. Ältere Ausführungen sind verfügbar.",
     "loading": "Wird geladen…",
-    "noMatch": "Keine geladene Ausführung hat diesen Status."
+    "noMatch": "Keine geladene Ausführung hat diesen Status.",
+    "trigger": {
+      "label": "Auslöser",
+      "daily": "täglich {{time}}",
+      "schedule": "Zeitplan, {{when}}",
+      "scheduleBare": "Zeitplan",
+      "event": "Ereignis",
+      "webhook": "Webhook",
+      "manual": "Manuell",
+      "unknown": "Unbekannter Auslöser",
+      "eventType": {
+        "cameOnline": "Ging online",
+        "wentOffline": "Ging offline",
+        "enrolled": "Registriert",
+        "alertTriggered": "Warnung ausgelöst",
+        "alertResolved": "Warnung behoben"
+      }
+    },
+    "counters": "{{covered}} Ereignisse abgedeckt, {{dropped}} verworfen in den letzten 7 Tagen",
+    "rateLimitWarning": "Ereignisse wurden im letzten Tag durch das Ratenlimit verworfen",
+    "rateLimitNote": "Ereignisauslöser unterliegen einem Ratenlimit. Ereignisse über dem Limit werden verworfen und im Ausführungsverlauf gezählt."
   },
   "automationsPage": {
     "fallback": {
