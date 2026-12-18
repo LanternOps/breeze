@@ -293,7 +293,7 @@ Sessions are locked four at a time, and the whole command is bounded at 45 secon
 
 The command succeeds when at least one session is locked, requested or disconnected, and fails when nobody is signed in, on Windows when no user helper is connected, or when no session could be locked.
 
-The API refuses `lock` for macOS and other unsupported devices (`LOCK_NOT_SUPPORTED`) and for agents older than 0.134.0 (`AGENT_UPGRADE_REQUIRED`). A bulk request lists those devices under `skipped`, with the reason. A `lock` for an offline device is queued for at most 15 minutes (less if `DEVICE_COMMAND_QUEUE_LIVE_ONLY_TTL_MINUTES` is set lower). If the device does not reconnect within that time, the lock expires and is never sent: its command history shows it failed with "Lock expired". A device that reconnects later does not receive it.
+The API refuses `lock` for macOS and other unsupported devices (`LOCK_NOT_SUPPORTED`) and for agents older than 0.134.0 (`AGENT_UPGRADE_REQUIRED`). A bulk request lists those devices under `skipped`, with the reason. A queued `lock` is checked again when it is delivered, against the device's current OS and agent version: if the agent was rolled back below 0.134.0, or the device now reports macOS, the lock is cancelled and never sent, and its command history says why ("Lock cancelled: …"). A `lock` for an offline device is queued for at most 15 minutes (less if `DEVICE_COMMAND_QUEUE_LIVE_ONLY_TTL_MINUTES` is set lower). If the device does not reconnect within that time, the lock expires and is never sent: its command history shows it failed with "Lock expired". A device that reconnects later does not receive it.
 
 ### `reboot_safe_mode`
 

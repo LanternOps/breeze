@@ -6,7 +6,14 @@
  *   - the queued row carries a delivery deadline 15 minutes out;
  *   - a device that reconnects at 14 minutes is handed the lock;
  *   - a device that reconnects at 16 minutes is NOT, and never will be;
- *   - the reaper then records the lock as expired and never sent.
+ *   - the reaper then records the lock as expired and never sent;
+ *   - a lock queued for a supported device is rechecked when it is delivered,
+ *     in both delivery paths (the heartbeat claim and the WebSocket push
+ *     claim): if the device's agent was rolled back below the minimum, or the
+ *     device now runs an OS Lock does not support, the lock is not sent and
+ *     the row records why.
+ *
+ * Run with `DB_CONTEXTLESS_WRITE_STRICT=true`, as CI sets it.
  *
  * Run:
  *   pnpm test-stack up
@@ -23,7 +30,7 @@ import { authMiddleware } from '../../middleware/auth';
 import { deviceRoutes } from '../../routes/devices';
 import { deviceCommands, devices } from '../../db/schema';
 import { withDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
+import { claimPendingCommandForDelivery, claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
 import { reapStaleDeviceCommands } from '../../jobs/staleCommandReaper';
 import { LOCK_MIN_AGENT_VERSION } from '../../services/deviceLock';
@@ -94,6 +101,20 @@ describe('#14375 — an offline Lock waits 15 minutes, then expires (real routes
       async () => claimPendingCommandsForDevice({ deviceId, agentId: await deviceAgentId(deviceId), installIncarnation: 1 }, 10, 'agent', undefined, { ...AGENT_CAPS }),
     );
   };
+
+  /**
+   * The WebSocket push path: the server claims one row to push it to the
+   * agent's socket (dispatchDeviceCommand / executeCommand). Called as they
+   * call it: outside any request context; it opens its own system context.
+   */
+  const pushClaim = async (deviceId: string, commandId: string) => {
+    await getTestDb().update(devices).set({ status: 'online' }).where(eq(devices.id, deviceId));
+    return claimPendingCommandForDelivery(commandId);
+  };
+
+  /** The same installation, now reporting another agent version or OS. */
+  const setDevice = (deviceId: string, values: { agentVersion?: string; osType?: 'windows' | 'macos' | 'linux' }) =>
+    getTestDb().update(devices).set(values).where(eq(devices.id, deviceId));
 
   /** Queue a lock for one offline device through the single or the bulk route. */
   const queueLock = async (via: 'single' | 'bulk', deviceId: string) => {
@@ -166,5 +187,63 @@ describe('#14375 — an offline Lock waits 15 minutes, then expires (real routes
       // Still never handed over on a later reconnect.
       expect((await reconnectAndClaim(deviceId)).map((c) => c.id)).not.toContain(row.id);
     });
+
+    it(`${via}, push path: a supported device is handed the lock when the server pushes it`, async () => {
+      const deviceId = await seedOfflineDevice();
+      const row = await queueLock(via, deviceId);
+      vi.useFakeTimers({ toFake: ['Date'], now: row.createdAt.getTime() + 5 * MINUTE });
+      expect(await pushClaim(deviceId, row.id)).toMatchObject({ status: 'claimed' });
+      expect((await lockRow(deviceId)).status).toBe('sent');
+    });
+
+    for (const path of ['heartbeat', 'push'] as const) {
+      it(`${via}, ${path} path: an agent rolled back below the minimum before it reconnects is not sent the lock, and the history says why`, async () => {
+        const deviceId = await seedOfflineDevice();
+        const row = await queueLock(via, deviceId);
+        expect(row.status).toBe('pending');
+
+        // Same installation (install incarnation unchanged), older agent.
+        await setDevice(deviceId, { agentVersion: '0.133.9' });
+        vi.useFakeTimers({ toFake: ['Date'], now: row.createdAt.getTime() + 5 * MINUTE });
+
+        if (path === 'heartbeat') {
+          expect((await reconnectAndClaim(deviceId)).map((c) => c.id)).not.toContain(row.id);
+        } else {
+          expect(await pushClaim(deviceId, row.id)).toMatchObject({ status: 'cancelled', reason: 'lock_no_longer_supported' });
+        }
+
+        const cancelled = await lockRow(deviceId);
+        expect(cancelled.status).toBe('cancelled');
+        expect(cancelled.executedAt).toBeNull();
+        expect(cancelled.result).toMatchObject({
+          status: 'cancelled',
+          reason: 'lock_no_longer_supported',
+          cancelledBy: 'claim_eligibility',
+          detail: { skipReason: 'lockAgentUpgrade', agentVersion: '0.133.9', minAgentVersion: LOCK_MIN_AGENT_VERSION },
+        });
+        expect((cancelled.result as { error: string }).error).toBe(
+          `Lock cancelled: the device's agent no longer supports Lock (agent 0.133.9; Lock needs ${LOCK_MIN_AGENT_VERSION} or later), so the lock was never sent.`,
+        );
+
+        // Not handed over later either, even after the agent is updated again.
+        await setDevice(deviceId, { agentVersion: LOCK_MIN_AGENT_VERSION });
+        expect((await reconnectAndClaim(deviceId)).map((c) => c.id)).not.toContain(row.id);
+        expect((await lockRow(deviceId)).status).toBe('cancelled');
+      });
+    }
   }
+
+  it('heartbeat path: a device that now reports macOS is not sent the lock, and the history says why', async () => {
+    const deviceId = await seedOfflineDevice();
+    const row = await queueLock('single', deviceId);
+    await setDevice(deviceId, { osType: 'macos' });
+    vi.useFakeTimers({ toFake: ['Date'], now: row.createdAt.getTime() + 5 * MINUTE });
+    expect((await reconnectAndClaim(deviceId)).map((c) => c.id)).not.toContain(row.id);
+    const cancelled = await lockRow(deviceId);
+    expect(cancelled.status).toBe('cancelled');
+    expect(cancelled.result).toMatchObject({ reason: 'lock_no_longer_supported', detail: { skipReason: 'lockMacos', osType: 'macos' } });
+    expect((cancelled.result as { error: string }).error).toBe(
+      'Lock cancelled: the device now runs macOS, where Lock is not supported, so the lock was never sent.',
+    );
+  });
 });

@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deliverByFor } from './commandOfflinePolicy';
+import { COMMAND_MIN_AGENT_VERSION } from './commandMinVersion';
 import {
   LOCK_MAX_DELIVERY_MS,
   LOCK_MIN_AGENT_VERSION,
+  lockDeliveryCancel,
   lockExpiredMessage,
+  lockMinAgentVersion,
   lockOfflinePolicy,
   lockRefusal,
 } from './deviceLock';
@@ -67,5 +70,37 @@ describe('lockOfflinePolicy (#14375: an offline lock waits 15 minutes, then expi
     expect(msg).toMatch(/^Lock expired/);
     expect(msg).toContain('2026-12-17T10:15:00.000Z');
     expect(msg).toMatch(/never sent/);
+  });
+});
+
+describe('lockDeliveryCancel (#14375)', () => {
+  it('is null while the device still qualifies, the same as admission', () => {
+    for (const d of [
+      { osType: 'windows', agentVersion: LOCK_MIN_AGENT_VERSION },
+      { osType: 'linux', agentVersion: '1.0.0' },
+    ]) {
+      expect(lockRefusal(d)).toBeNull();
+      expect(lockDeliveryCancel(d)).toBeNull();
+    }
+  });
+
+  it('cancels with a readable sentence for each reason admission would refuse', () => {
+    expect(lockDeliveryCancel({ osType: 'windows', agentVersion: ' 0.133.2 ' })).toEqual({
+      reason: 'lock_no_longer_supported',
+      error: `Lock cancelled: the device's agent no longer supports Lock (agent 0.133.2; Lock needs ${LOCK_MIN_AGENT_VERSION} or later), so the lock was never sent.`,
+      detail: { skipReason: 'lockAgentUpgrade', osType: 'windows', agentVersion: ' 0.133.2 ', minAgentVersion: LOCK_MIN_AGENT_VERSION },
+    });
+    expect(lockDeliveryCancel({ osType: 'windows', agentVersion: null })?.error)
+      .toBe(`Lock cancelled: the device's agent no longer supports Lock (agent unknown; Lock needs ${LOCK_MIN_AGENT_VERSION} or later), so the lock was never sent.`);
+    expect(lockDeliveryCancel({ osType: 'macos', agentVersion: LOCK_MIN_AGENT_VERSION })?.error)
+      .toBe('Lock cancelled: the device now runs macOS, where Lock is not supported, so the lock was never sent.');
+    expect(lockDeliveryCancel({ osType: 'freebsd', agentVersion: LOCK_MIN_AGENT_VERSION })).toMatchObject({
+      detail: { skipReason: 'lockOsNotSupported' },
+      error: "Lock cancelled: the device's operating system no longer supports Lock, so the lock was never sent.",
+    });
+  });
+
+  it('reads the same minimum as the command minimum table', () => {
+    expect(lockMinAgentVersion()).toBe(COMMAND_MIN_AGENT_VERSION.lock);
   });
 });

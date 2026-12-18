@@ -48,7 +48,9 @@ export const COMMAND_MIN_AGENT_VERSION: Readonly<Record<string, string>> = Objec
   // (services/learnedNetworks/scanCommand.contract.test.ts).
   [GUARDED_COMMAND_TYPES.network_discovery]: GUARDED_DISCOVERY_MIN_AGENT_VERSION,
   // #14375: an older agent runs lock from its service, which can report
-  // success without locking. Refused at admission (services/deviceLock.ts).
+  // success without locking. Read by admission and, on the device's current
+  // agent version, again at delivery (services/deviceLock.ts lockRefusal /
+  // lockDeliveryCancel, applied in partitionClaimable).
   lock: LOCK_MIN_AGENT_VERSION,
 });
 

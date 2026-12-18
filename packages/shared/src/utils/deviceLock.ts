@@ -50,8 +50,9 @@ export type LockSkipReason = 'lockMacos' | 'lockOsNotSupported' | 'lockAgentUpgr
 export function lockSkipReason(
   osType: string | null | undefined,
   agentVersion: string | null | undefined,
+  minAgentVersion: string = LOCK_MIN_AGENT_VERSION,
 ): LockSkipReason | null {
-  const reason = lockUnsupportedReason(osType, agentVersion);
+  const reason = lockUnsupportedReason(osType, agentVersion, minAgentVersion);
   if (reason === null) return null;
   if (reason === 'agent_upgrade_required') return 'lockAgentUpgrade';
   return osType === 'macos' ? 'lockMacos' : 'lockOsNotSupported';
@@ -79,11 +80,16 @@ function trimAsciiWhitespace(value: string): string {
 /**
  * Whether an agent version can run `lock`. Fails CLOSED: an empty, missing,
  * `dev` or otherwise unparseable version is unsupported. A prerelease of the
- * minimum (the lab build) counts as the minimum.
+ * minimum (the lab build) counts as the minimum. `minAgentVersion` defaults to
+ * LOCK_MIN_AGENT_VERSION; the API passes its command minimum table's entry
+ * (the same value) so admission and delivery read one gate.
  */
-export function agentSupportsLock(agentVersion: string | null | undefined): boolean {
+export function agentSupportsLock(
+  agentVersion: string | null | undefined,
+  minAgentVersion: string = LOCK_MIN_AGENT_VERSION,
+): boolean {
   if (typeof agentVersion !== 'string') return false;
-  const cmp = semverCompare(trimAsciiWhitespace(agentVersion), LOCK_MIN_AGENT_VERSION);
+  const cmp = semverCompare(trimAsciiWhitespace(agentVersion), minAgentVersion);
   return cmp !== null && cmp >= 0;
 }
 
@@ -94,8 +100,9 @@ export function agentSupportsLock(agentVersion: string | null | undefined): bool
 export function lockUnsupportedReason(
   osType: string | null | undefined,
   agentVersion: string | null | undefined,
+  minAgentVersion: string = LOCK_MIN_AGENT_VERSION,
 ): LockUnsupportedReason | null {
   if (typeof osType !== 'string' || !LOCK_SUPPORTED_OS.includes(osType)) return 'os_not_supported';
-  if (!agentSupportsLock(agentVersion)) return 'agent_upgrade_required';
+  if (!agentSupportsLock(agentVersion, minAgentVersion)) return 'agent_upgrade_required';
   return null;
 }
