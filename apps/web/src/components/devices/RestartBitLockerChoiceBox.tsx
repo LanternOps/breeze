@@ -5,6 +5,8 @@ type Props = {
   onChange: (checked: boolean) => void;
   /** Hidden where a BitLocker suspend can never apply. */
   visible: boolean;
+  /** Shown but locked, e.g. while Force reboot asks for the step-up factor. */
+  disabled?: boolean;
 };
 
 /**
@@ -12,7 +14,7 @@ type Props = {
  * patch policy that suspends BitLocker before restarts. Callers send
  * `bitLockerChoice: 'none'` when it is ticked.
  */
-export default function RestartBitLockerChoiceBox({ checked, onChange, visible }: Props) {
+export default function RestartBitLockerChoiceBox({ checked, onChange, visible, disabled = false }: Props) {
   const { t } = useTranslation('devices');
   if (!visible) return null;
   return (
@@ -21,8 +23,9 @@ export default function RestartBitLockerChoiceBox({ checked, onChange, visible }
         type="checkbox"
         data-testid="restart-bitlocker-none"
         checked={checked}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5"
+        className="mt-0.5 disabled:opacity-50"
       />
       <span>
         <span className="block font-medium">{t('restartBitLockerChoice.label')}</span>

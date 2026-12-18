@@ -1,5 +1,6 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import RestartBitLockerChoiceBox from './RestartBitLockerChoiceBox';
 
@@ -33,5 +34,16 @@ describe('RestartBitLockerChoiceBox', () => {
     expect((screen.getByTestId('restart-bitlocker-none') as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByTestId('restart-bitlocker-none'));
     expect(onChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('can be shown locked, keeping its value', async () => {
+    const onChange = vi.fn();
+    render(<RestartBitLockerChoiceBox checked onChange={onChange} visible disabled />);
+    const box = screen.getByTestId('restart-bitlocker-none') as HTMLInputElement;
+    expect(box).toBeDisabled();
+    expect(box.checked).toBe(true);
+    // userEvent, not fireEvent: it honours `disabled` the way a browser does.
+    await userEvent.click(box);
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

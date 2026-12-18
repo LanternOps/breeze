@@ -69,6 +69,8 @@ import { useOrgStore } from '../../../stores/orgStore';
 import { useCustomFieldDefinitionsFor } from '../useListCustomFieldDefinitions';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps, type QuickFilter } from '../DeviceFilterToolbar';
 import { PageFilterFieldsContext } from '../pageFilterFields';
+import RestartBitLockerChoiceBox from '../RestartBitLockerChoiceBox';
+import { isRestartAction, restartBitLockerAnswer, restartReachesWindows } from '../restartBitLockerChoice';
 import { useDeviceAttentionCounts } from '../deviceAttentionCounts';
 import { START_CHAT_ACTION_ID, startChatDeviceFrom, useCanStartChat, useStartChat } from '../startChat/useStartChat';
 import { buildDeviceActions, devicePageActionPermission, type DeviceAction, type DeviceActionId } from './deviceActions';
@@ -91,6 +93,11 @@ export interface ResolvedMatchingTargets {
   knownRows: DeviceRow[];
   /** Move site: each device's current site, the bulk move's expected site. */
   moveFacts?: Array<{ id: string; siteId: string }>;
+  /**
+   * Reboot and Reboot in safe mode: the confirm's "Don't suspend BitLocker
+   * this time" box was ticked (#13204). Absent when it was not, or not shown.
+   */
+  bitLockerChoice?: 'none';
 }
 
 /** A device event from the page's event stream (`device.online`, `device.updated`, …). */
@@ -552,6 +559,13 @@ export function DeviceListView(props: DeviceListViewProps) {
     resolution: MatchingResolution;
     /** Set for a review decision, which this list sends itself. */
     decision: MatchingDecision | null;
+    /**
+     * #13204: a restart whose set has a device the list read as Windows, or
+     * one it never read (OS not known): the confirm shows the BitLocker box.
+     */
+    bitLockerBoxVisible: boolean;
+    /** The box, ticked. A new pending selection starts unticked. */
+    skipBitLockerSuspend: boolean;
   } | null>(null);
   const matchingSeq = useRef(0);
   // A group decision is asked about the group on screen: it goes when the list moves to another.
@@ -584,7 +598,13 @@ export function DeviceListView(props: DeviceListViewProps) {
     if (seq !== matchingSeq.current) return;
     const decision = reviewRef.current.matchingDecision(action.id, query, resolution);
     if (decision === 'outdated') return;
-    setPendingMatching({ action, resolution, decision });
+    let bitLockerBoxVisible = false;
+    if (decision === null && isRestartAction(action.id)) {
+      const osById = new Map<string, string | null>();
+      for (const row of seenRows.current.values()) if (row.class === 'agent') osById.set(row.id, row.os);
+      bitLockerBoxVisible = restartReachesWindows(resolution.eligibleIds.map((id) => osById.get(id)));
+    }
+    setPendingMatching({ action, resolution, decision, bitLockerBoxVisible, skipBitLockerSuspend: false });
   };
   const resolveMatchingRef = useRef(resolveMatching);
   resolveMatchingRef.current = resolveMatching;
@@ -609,6 +629,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       deviceIds: resolution.eligibleIds,
       knownRows,
       ...(resolution.moveFacts ? { moveFacts: resolution.moveFacts } : {}),
+      ...restartBitLockerAnswer(pending.bitLockerBoxVisible, pending.skipBitLockerSuspend),
     });
   };
 
@@ -963,7 +984,15 @@ export function DeviceListView(props: DeviceListViewProps) {
         onClose={() => setPendingMatching(null)}
         onConfirm={() => void confirmMatching()}
         testId={`${testId}-matching`}
-      />
+      >
+        {pendingMatching.bitLockerBoxVisible ? (
+          <RestartBitLockerChoiceBox
+            visible
+            checked={pendingMatching.skipBitLockerSuspend}
+            onChange={(checked) => setPendingMatching((prev) => prev && { ...prev, skipBitLockerSuspend: checked })}
+          />
+        ) : null}
+      </MatchingConfirmDialog>
     )}
     </PageFilterFieldsContext.Provider>
     </ListOptionsOrgContext.Provider>

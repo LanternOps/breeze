@@ -1759,3 +1759,65 @@ describe('preview port: page chrome (#9035)', () => {
     expect(within(screen.getByTestId('stub-toolbar-end')).getByLabelText('Grid view')).toBeInTheDocument();
   });
 });
+
+// #13204: the page's bulk confirm (which also serves a single row of the new
+// list) carries the "Don't suspend BitLocker this time" box for Reboot and
+// Reboot in safe mode when the restart reaches a Windows device, or a device
+// whose OS the list has not reported.
+describe('preview port: "Don\'t suspend BitLocker this time" on the bulk confirm (#13204)', () => {
+  const box = () => screen.queryByTestId('restart-bitlocker-none') as HTMLInputElement | null;
+  const ok = () => vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}], failed: [], skipped: [] } as never);
+
+  it('safe mode on a Windows row: box unticked; ticked, the request carries bitLockerChoice none', async () => {
+    ok();
+    await mount(fleet());
+    await bulk('reboot-safe-mode', [alpha()]);
+    await screen.findByTestId('confirm-bulk-command');
+    expect(box()!.checked).toBe(false);
+    fireEvent.click(box()!);
+    fireEvent.click(screen.getByTestId('confirm-bulk-command'));
+    await waitFor(() =>
+      expect(sendBulkCommand).toHaveBeenCalledWith([DEV_1], 'reboot_safe_mode', undefined, { bitLockerChoice: 'none' }),
+    );
+  });
+
+  it('unticked, safe mode is sent exactly as before', async () => {
+    ok();
+    await mount(fleet());
+    await bulk('reboot-safe-mode', [alpha()]);
+    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+    await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(sendBulkCommand).mock.calls[0]).toEqual([[DEV_1], 'reboot_safe_mode']);
+  });
+
+  it('a mixed selection with one Windows row shows the box', async () => {
+    const rows = [alpha(), beta({ os: 'macos' }), gamma({ os: 'linux' })];
+    await mount(rows);
+    await bulk('reboot', rows);
+    await screen.findByTestId('confirm-bulk-command');
+    expect(box()).not.toBeNull();
+  });
+
+  it('an all-macOS and Linux selection gets no box', async () => {
+    const rows = [alpha({ os: 'macos' }), beta({ os: 'linux' })];
+    await mount(rows);
+    await bulk('reboot', rows);
+    await screen.findByTestId('confirm-bulk-command');
+    expect(box()).toBeNull();
+  });
+
+  it('a row whose OS is not reported yet counts as possibly Windows', async () => {
+    const rows = [alpha({ os: 'macos' }), beta({ os: null })];
+    await mount(rows);
+    await bulk('reboot', rows);
+    await screen.findByTestId('confirm-bulk-command');
+    expect(box()).not.toBeNull();
+  });
+
+  it('Shutdown and Lock get no box', async () => {
+    await mount(fleet());
+    await bulk('shutdown', [alpha()]);
+    await screen.findByTestId('confirm-bulk-command');
+    expect(box()).toBeNull();
+  });
+});
