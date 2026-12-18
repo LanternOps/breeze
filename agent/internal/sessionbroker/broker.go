@@ -1300,9 +1300,9 @@ func (b *Broker) PreferredSessionWithScopeMatching(scope string, keep func(*Sess
 }
 
 // PreferredRunAsUserSession returns the run_as_user helper to target for the
-// current host. On Windows and Linux it is constrained to the active console
-// session so a co-logged-in user's helper can never intercept a run_as_user
-// script meant for the console operator (#1009).
+// current host. On Windows, Linux and macOS it is constrained to the active
+// console session so a co-logged-in user's helper can never intercept a
+// run_as_user script meant for the console operator (#1009).
 func (b *Broker) PreferredRunAsUserSession() *Session {
 	return b.preferredRunAsUserSessionForOS(b.effectiveGOOS())
 }
@@ -1311,10 +1311,13 @@ func (b *Broker) PreferredRunAsUserSession() *Session {
 // PreferredRunAsUserSession, kept separate so the console-session filter is
 // unit-testable on any host.
 func (b *Broker) preferredRunAsUserSessionForOS(goos string) *Session {
-	if goos == "linux" {
+	switch goos {
+	case "linux":
 		return b.preferredLinuxRunAsUserSession()
-	}
-	if goos != "windows" {
+	case "darwin":
+		return b.preferredDarwinRunAsUserSession()
+	case "windows":
+	default:
 		return b.PreferredSessionWithScope("run_as_user")
 	}
 
