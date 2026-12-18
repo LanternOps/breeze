@@ -19,7 +19,7 @@ function readBody(req) {
     req.setEncoding('utf8');
     req.on('data', (chunk) => { raw += chunk; });
     req.on('end', () => {
-      try { resolve(raw ? JSON.parse(raw) : {}); } catch { resolve({}); }
+      try { resolve(raw ? JSON.parse(raw) : {}); } catch { resolve(null); }
     });
   });
 }
@@ -33,6 +33,11 @@ function sse(res, type, data) {
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://stub');
   const body = req.method === 'POST' ? await readBody(req) : {};
+  if (body === null) {
+    res.writeHead(400, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'body is not JSON' } }));
+    return;
+  }
   console.log(`${new Date().toISOString()} ${req.method} ${url.pathname} stream=${body.stream === true}`);
 
   if (req.method === 'POST' && url.pathname === '/v1/messages/count_tokens') {

@@ -19,7 +19,7 @@
  */
 import { Counter } from 'prom-client';
 import type { MiddlewareHandler } from 'hono';
-import { isAiProcess } from '../config/env';
+import { breezeAiSlot, breezeInstanceSlot, isAiProcess } from '../config/env';
 import { metricsRegistry } from '../services/metricsRegistry';
 
 export const AI_PROCESS_ELSEWHERE = 'AI_PROCESS_ELSEWHERE';
@@ -27,6 +27,9 @@ export const AI_PIN_METRIC = 'breeze_ai_pin_refusals_total';
 
 /** Seconds. The proxy sends the next attempt to the AI process; this only paces a misrouted client. */
 const RETRY_AFTER_SECONDS = '5';
+/** At most one warning per minute per process: a proxy rendered from other values refuses every AI request. */
+const WARN_INTERVAL_MS = 60_000;
+let lastWarnAt = 0;
 
 const refusals: Counter =
   (metricsRegistry.getSingleMetric(AI_PIN_METRIC) as Counter | undefined)
@@ -40,6 +43,13 @@ export function aiProcessPin(): MiddlewareHandler {
   return async (c, next) => {
     if (isAiProcess()) return next();
     refusals.inc();
+    const now = Date.now();
+    if (now - lastWarnAt >= WARN_INTERVAL_MS) {
+      lastWarnAt = now;
+      console.warn('[ai-pin] refused an AI session request: this process is not the AI slot. A refusal through the proxy means it was rendered with other BREEZE_API_SLOTS or BREEZE_AI_SLOT values than this process.', {
+        thisSlot: breezeInstanceSlot(), aiSlot: breezeAiSlot(), method: c.req.method, path: c.req.path,
+      });
+    }
     c.header('Retry-After', RETRY_AFTER_SECONDS);
     return c.json({
       error: 'AI sessions are served by another API process. Please try again.',

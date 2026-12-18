@@ -701,6 +701,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/jobs/workspaceReaper.ts#reaperWorker': BULLMQ_WORKER,
 
   // ── apps/api/src/middleware ───────────────────────────────────────────────────
+  'apps/api/src/middleware/aiProcessPin.ts#lastWarnAt': LOG_DEDUPE,
   'apps/api/src/middleware/bearerTokenAuth.ts#LEGACY_MCP_WRITE_WARNED_CLIENT_IDS': LOG_DEDUPE,
   'apps/api/src/middleware/orgReadOrOwnOrgRead.ts#ownOrgOnlyReads': { kind: 'per-process-ok', reason: 'request-scoped WeakSet keyed by the request context; dies with the request' },
   'apps/api/src/middleware/poolLane.ts#storeResponse': { kind: 'per-process-ok', reason: 'request-scoped WeakMap keyed by the request lane store; dies with the request' },

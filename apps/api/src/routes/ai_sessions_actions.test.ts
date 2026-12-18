@@ -847,8 +847,11 @@ describe('AI session routes on an API process that is not the AI slot (#13656 W4
     ['POST', `/ai/sessions/${SESSION_ID}/interrupt`], ['POST', `/ai/sessions/${SESSION_ID}/pause`],
     ['POST', `/ai/sessions/${SESSION_ID}/approve-plan`], ['POST', `/ai/sessions/${SESSION_ID}/abort-plan`],
     ['GET', `/ai/sessions/${SESSION_ID}/stream`],
+    ['POST', `/ai/sessions/${SESSION_ID}/approve/22222222-2222-4222-8222-222222222222`],
+    ['POST', `/ai/sessions/${SESSION_ID}/continue`], ['GET', '/ai/sessions/search'],
+    ['DELETE', `/ai/sessions/${SESSION_ID}`], ['PATCH', `/ai/sessions/${SESSION_ID}`],
   ])('%s %s is refused after authentication, before the route', async (method, path) => {
-    const res = await app.request(path, { method, headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' }, ...(method === 'POST' ? { body: '{}' } : {}) });
+    const res = await app.request(path, { method, headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' }, ...(method === 'POST' || method === 'PATCH' ? { body: '{}' } : {}) });
     expect({ status: res.status, code: ((await res.json()) as { code?: string }).code, retryAfter: res.headers.get('retry-after') })
       .toEqual({ status: 503, code: 'AI_PROCESS_ELSEWHERE', retryAfter: '5' });
     expect(authMiddleware).toHaveBeenCalled();

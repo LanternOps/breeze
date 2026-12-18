@@ -41,6 +41,16 @@ describe('AI sessions on one API process', () => {
   /** Read a streamed answer until `seen` holds, while the stream is still open. */
   async function readUntil(res: Response, seen: (text: string) => boolean, timeoutMs: number): Promise<string> {
     const reader = res.body!.getReader();
+    try {
+      return await readWith(reader, seen, timeoutMs);
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  async function readWith(
+    reader: ReadableStreamDefaultReader<Uint8Array>, seen: (text: string) => boolean, timeoutMs: number,
+  ): Promise<string> {
     const decoder = new TextDecoder();
     let text = '';
     const deadline = Date.now() + timeoutMs;
@@ -58,8 +68,23 @@ describe('AI sessions on one API process', () => {
     return text;
   }
 
+  /** Whether the stream ends within `timeoutMs`; what still arrives before the end is ignored. */
+  async function ends(res: Response, timeoutMs: number): Promise<boolean> {
+    const reader = res.body!.getReader();
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const left = deadline - Date.now();
+      if (left <= 0) return false;
+      const next = await Promise.race([
+        reader.read(),
+        new Promise<'timeout'>((resolve) => { setTimeout(() => resolve('timeout'), left); }),
+      ]);
+      if (next !== 'timeout' && next.done) return true;
+    }
+  }
+
   /** A turn running on the AI process: the answer stream stays open, the stub never finishes it. */
-  async function liveTurn(id: string): Promise<{ text: string; controller: AbortController }> {
+  async function liveTurn(id: string): Promise<{ res: Response; text: string }> {
     const controller = new AbortController();
     open.push(controller);
     const res = await fetch(`${PROXY}/api/v1/ai/sessions/${id}/messages`, {
@@ -71,7 +96,7 @@ describe('AI sessions on one API process', () => {
     expect(res.status, 'the turn starts').toBe(200);
     expect(res.headers.get('content-type')).toMatch(/text\/event-stream/);
     const text = await readUntil(res, (t) => t.includes('Working on it'), 30_000);
-    return { text, controller };
+    return { res, text };
   }
 
   /** A chat row, made on the AI process itself so each case below stands on its own. */
@@ -183,9 +208,21 @@ describe('AI sessions on one API process', () => {
   });
 
   describe('a live turn', () => {
-    it('the SSE stream through the pin is not buffered: the start of the answer arrives while the turn runs', async () => {
-      const { text } = await liveTurn(sessionId);
-      expect(text).toContain('event: message_start');
+    let turn: { res: Response; text: string };
+
+    /** The `turn` of the attach_state frame in a stream read so far, if one arrived. */
+    const attachTurn = (text: string): string | undefined => {
+      const m = /event: attach_state\ndata: (\{[^\n]*\})/.exec(text);
+      return m ? (JSON.parse(m[1]!) as { turn?: string }).turn : undefined;
+    };
+
+    beforeAll(async () => {
+      turn = await liveTurn(sessionId);
+    });
+
+    it('the SSE stream through the pin is not buffered: the start of the answer arrives while the turn runs', () => {
+      expect(turn.text).toContain('event: message_start');
+      expect(turn.text).toContain('Working on it');
     });
 
     it('attach through the pin streams the running turn at once', async () => {
@@ -193,8 +230,8 @@ describe('AI sessions on one API process', () => {
       open.push(controller);
       const res = await fetch(`${PROXY}/api/v1/ai/sessions/${sessionId}/stream`, { headers: admin.headers(), signal: controller.signal });
       expect(res.status).toBe(200);
-      const text = await readUntil(res, (t) => /event: attach_state[\s\S]*"running"/.test(t) || /event: attach_state\ndata: \{[^\n]*"state":"running"/.test(t), 15_000);
-      expect(text).not.toMatch(/"unavailable"/);
+      const text = await readUntil(res, (t) => attachTurn(t) !== undefined, 15_000);
+      expect(attachTurn(text)).toBe('running');
       controller.abort();
     });
 
@@ -213,15 +250,15 @@ describe('AI sessions on one API process', () => {
       expect({ status: direct.status, code: ((await direct.json()) as { code?: string }).code }).toEqual({ status: 503, code: ELSEWHERE });
     });
 
-    it('interrupt from any entry acts on the session', async () => {
+    it('interrupt from any entry acts on the session, and the turn ends', async () => {
       const res = await admin.request(PROXY, 'POST', `/ai/sessions/${sessionId}/interrupt`);
       expect({ status: res.status, body: await res.json() }).toEqual({ status: 200, body: { success: true, interrupted: true } });
-      // A second one finds the same session, now idle.
-      await eventually('the turn to end', 15_000, async () => {
-        const again = await admin.request(PROXY, 'POST', `/ai/sessions/${sessionId}/interrupt`);
-        const body = await again.json() as { reason?: string };
-        return again.status === 409 && body.reason !== 'Session not found in memory' ? true : undefined;
-      });
+      // The answer stream of the turn closes.
+      expect(await ends(turn.res, 15_000)).toBe(true);
+      // The same session, now idle, is still found in memory.
+      const again = await admin.request(PROXY, 'POST', `/ai/sessions/${sessionId}/interrupt`);
+      expect({ status: again.status, body: await again.json() })
+        .toEqual({ status: 409, body: { success: false, interrupted: false, reason: 'Session is not currently processing' } });
     });
   });
 });

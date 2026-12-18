@@ -2183,12 +2183,14 @@ describe('helper chat on an API process that is not the AI slot (#13656 W4d)', (
   afterEach(() => { vi.unstubAllEnvs(); });
 
   it('refuses chat and tool results after the helper is authenticated, before any session work', async () => {
-    for (const path of ['/helper/chat/sessions', '/helper/chat/sessions/session-1/messages', '/helper/chat/sessions/session-1/tool-results']) {
+    for (const [method, path] of [['POST', '/helper/chat/sessions'], ['POST', '/helper/chat/sessions/session-1/messages'],
+      ['POST', '/helper/chat/sessions/session-1/tool-results'], ['GET', '/helper/chat/sessions'],
+      ['GET', '/helper/chat/sessions/session-1/messages'], ['DELETE', '/helper/chat/sessions/session-1']] as const) {
       mockHelperAuthDevice();
       const res = await app.request(path, {
-        method: 'POST',
+        method,
         headers: { Authorization: 'Bearer brz_agent_token', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: 'hi' }),
+        ...(method === 'POST' ? { body: JSON.stringify({ content: 'hi' }) } : {}),
       });
       expect({ path, status: res.status, code: ((await res.json()) as { code?: string }).code, retryAfter: res.headers.get('retry-after') })
         .toEqual({ path, status: 503, code: 'AI_PROCESS_ELSEWHERE', retryAfter: '5' });

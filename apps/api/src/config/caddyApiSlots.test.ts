@@ -3,8 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, describe, expect, it } from 'vitest';
-import { ROUTED_SLOT_MAX_LENGTH, splitApiSlots, isRoutableSlot } from './env';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { breezeAiSlot, ROUTED_SLOT_MAX_LENGTH, splitApiSlots, isRoutableSlot } from './env';
 import { AI_PINNED_PATHS, AI_PINNED_STREAMING_PATHS } from '../services/apiSlots';
 
 /**
@@ -157,6 +157,20 @@ describe('the proxy file rendered from BREEZE_API_SLOTS', () => {
       expect(at('  handle @aiPinned {')).toBeLessThan(at('  @api path /api/* /s/* /health /health/* /ready /metrics/* /i/* /activate/*'));
       expect(at('  handle @aiPinned {')).toBeGreaterThan(at('  handle @workerMetrics {'));
       expect(at('  handle @aiPinned {')).toBeLessThan(at('  handle @apiSlot_api-1 {'));
+    });
+
+    it.each([
+      ['api-1,api-2', undefined], ['api-1,api-2', ''], ['api-1,api-2', '  '], ['api-1,api-2', 'api-2'], ['api-1,api-2', ' api-2 '],
+      ['api-1,api-2', '\tapi-2\n'], ['api-2 api-1', undefined], [' api-3 , api-1 ', 'api-1'],
+    ])('the proxy and the API choose the same AI slot from %j and BREEZE_AI_SLOT %j', (slots, aiSlot) => {
+      vi.stubEnv('BREEZE_API_SLOTS', slots);
+      vi.stubEnv('BREEZE_AI_SLOT', aiSlot);
+      try {
+        const upstream = handler(directives(render(slots, PROD, aiSlot)), 'handle @aiPinned {').find((l) => l.startsWith('reverse_proxy '));
+        expect(upstream).toBe(`reverse_proxy ${breezeAiSlot()}:3001 {`);
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     it('BREEZE_AI_SLOT names the AI slot', () => {

@@ -7,6 +7,8 @@ const postProposalOutcomeToAuthor = vi.fn();
 const loadProposalRow = vi.fn();
 const loadProposalRequesterUserId = vi.fn();
 const writeAuditEventAsync = vi.fn();
+/** Makes the auth stand-in refuse, as the real middleware does a caller without credentials. */
+const authState = { deny: false };
 
 vi.mock('../../services/scriptProposals/detail', () => ({
   loadScriptProposalDetail: (...a: unknown[]) => loadScriptProposalDetail(...a),
@@ -40,7 +42,8 @@ vi.mock('../../middleware/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../middleware/auth')>();
   return {
     ...actual,
-    authMiddleware: async (c: { set: (k: string, v: unknown) => void }, next: () => Promise<void>) => {
+    authMiddleware: async (c: { set: (k: string, v: unknown) => void; json: (b: unknown, s: number) => Response }, next: () => Promise<void>) => {
+      if (authState.deny) return c.json({ error: 'Unauthorized' }, 401);
       c.set('auth', {
         user: { id: '22222222-2222-4222-8222-222222222222' }, scope: 'organization',
         orgId: '11111111-1111-4111-8111-111111111111', partnerId: null,
@@ -148,7 +151,13 @@ describe('on an API process that is not the AI slot (#13656 W4d)', () => {
     vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
     vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
   });
-  afterEach(() => { vi.unstubAllEnvs(); });
+  afterEach(() => { vi.unstubAllEnvs(); authState.deny = false; });
+
+  it('an unauthenticated caller gets the authentication answer of main, and nothing is counted', async () => {
+    authState.deny = true;
+    const res = await post({ note: 'x' });
+    expect({ status: res.status, retryAfter: res.headers.get('retry-after') }).toEqual({ status: 401, retryAfter: null });
+  });
 
   it('refuses request-changes, whose notice reaches the live session, before it changes anything', async () => {
     const res = await post({ note: 'Narrow the service filter.' });

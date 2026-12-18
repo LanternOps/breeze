@@ -394,7 +394,7 @@ describe('script builder on an API process that is not the AI slot (#13656 W4d)'
   });
 
   it('an unauthenticated caller gets the authentication answer of main', async () => {
-    vi.mocked(authMiddleware).mockImplementation((c: any) => c.json({ error: 'Unauthorized' }, 401));
+    vi.mocked(authMiddleware).mockImplementationOnce((c: any) => c.json({ error: 'Unauthorized' }, 401));
     const res = await makeApp().request('/ai/script-builder/sessions', { method: 'POST' });
     expect(res.status).toBe(401);
   });

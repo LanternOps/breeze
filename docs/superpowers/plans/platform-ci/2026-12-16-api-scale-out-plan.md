@@ -824,8 +824,17 @@ Routing each session to its own process is #14428.
 - **Background work.** No timer or job of an API process reads the session maps of another one. The
   eviction timer sweeps only its own map, which is empty on a process that is not the AI slot's. The
   chat-run bridge lives in the process that launched the run, which is the AI process. The script-verify
-  worker runs in the worker, whose map is always empty: its live notice to the author is skipped as it
-  is today with a separate worker, and the `ai_messages` row stays the record.
+  worker runs where the global workers run: the worker in the multi-API topology (every API process has
+  `BREEZE_ROLE=api`), and any `all` process otherwise. Its live notice to the author reaches the session
+  only when that process is the AI process; elsewhere it is skipped, as it is today with a separate
+  worker, and the `ai_messages` row stays the record.
+- **Availability.** A proposal's change request is pinned because its live notice reaches the author's
+  session; while the AI process is down an approver gets the retryable 503 for it, although the decision
+  itself is durable. The other proposal routes, approvals of tool executions from `/approvals`, the model
+  list, usage and budget are not pinned.
+- **Observability.** A refusal counts `breeze_ai_pin_refusals_total` and logs one warning per minute per
+  process with its own slot and the AI slot. Through the proxy it stays at zero; a rise means the proxy
+  was rendered from other `BREEZE_API_SLOTS` or `BREEZE_AI_SLOT` values than the API processes.
 - Red: `__tests__/multiApi/aiPin.test.ts` against two real processes, per client family (console chat
   and attach, script builder, helper chat and tool result, add-in events and message, mobile chat);
   controls from any entry; the direct refusal; the stream through the pin. The stack's model stub
