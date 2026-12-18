@@ -474,3 +474,16 @@ describe('ported: Enter opens the device (old DeviceList.polish, #13863)', () =>
     expect(navigateTo).not.toHaveBeenCalled();
   });
 });
+
+describe('ported: row badges in the default columns (old DeviceList.statusHealthBadges, #13863)', () => {
+  it('the default Status column of the list draws a row badge from the list query', async () => {
+    serveDeviceList(fetchMock, () => ({
+      rows: [summary(1, { hostname: 'agent-box', helperInstallIssue: 'awaiting_server_offer' })],
+      total: 1,
+      classCounts: COUNTS,
+    }));
+    renderView();
+    await ready('agent-box');
+    expect(inTable().getByTestId(`device-${uuid(1)}-status-helper-install-issue`)).toHaveTextContent('Not installed');
+  });
+});

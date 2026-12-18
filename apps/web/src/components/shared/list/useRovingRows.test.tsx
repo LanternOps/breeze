@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ActionMenu } from '../ActionMenu';
 import { useRovingRows } from './useRovingRows';
@@ -26,6 +26,7 @@ function Harness({
   openOnEnter,
   onOpen = vi.fn(),
   nameless = [],
+  extraCell,
 }: {
   initial?: Item[];
   controlled?: Item[];
@@ -34,6 +35,8 @@ function Harness({
   onOpen?: (id: string) => void;
   /** Rows whose name cell has no link (the list's network and manual rows). */
   nameless?: string[];
+  /** A further cell's content, after the row menu's cell. */
+  extraCell?: (id: string) => ReactNode;
 }) {
   const [own, setItems] = useState(initial);
   const items = controlled ?? own;
@@ -79,6 +82,7 @@ function Harness({
                   items={[{ id: 'act', label: 'Act', testId: `act-${item.id}`, onSelect: () => onAction(item.id) }]}
                 />
               </td>
+              {extraCell && <td>{extraCell(item.id)}</td>}
             </tr>
           ))}
         </tbody>
@@ -214,6 +218,66 @@ describe('useRovingRows', () => {
       screen.getByTestId('name-a').focus();
       await user.keyboard('{Enter}');
       expect(onOpen).toHaveBeenCalledTimes(1);
+    });
+
+    it('a held Enter (key repeat) does not open the row again', () => {
+      const onOpen = vi.fn();
+      render(<Harness openOnEnter onOpen={onOpen} />);
+      const box = screen.getByTestId('check-a');
+      fireEvent.keyDown(box, { key: 'Enter' });
+      fireEvent.keyDown(box, { key: 'Enter', repeat: true });
+      fireEvent.keyDown(box, { key: 'Enter', repeat: true });
+      expect(onOpen).toHaveBeenCalledTimes(1);
+    });
+
+    it('Enter on a role widget or a disclosure is the control’s', () => {
+      const onOpen = vi.fn();
+      render(
+        <Harness
+          openOnEnter
+          onOpen={onOpen}
+          extraCell={(id) => (
+            <>
+              <span role="menuitem" tabIndex={0} data-testid={`item-${id}`}>Item</span>
+              <details>
+                <summary data-testid={`more-${id}`}>More</summary>
+              </details>
+            </>
+          )}
+        />,
+      );
+      fireEvent.keyDown(screen.getByTestId('item-a'), { key: 'Enter' });
+      fireEvent.keyDown(screen.getByTestId('more-a'), { key: 'Enter' });
+      expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    it('an inner control that handled Enter itself keeps it', () => {
+      const onOpen = vi.fn();
+      render(
+        <Harness
+          openOnEnter
+          onOpen={onOpen}
+          extraCell={(id) => (
+            <>
+              <span
+                tabIndex={0}
+                data-testid={`own-${id}`}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.preventDefault();
+                }}
+              >
+                Own
+              </span>
+              <span tabIndex={0} data-testid={`plain-${id}`}>Plain</span>
+            </>
+          )}
+        />,
+      );
+      fireEvent.keyDown(screen.getByTestId('own-a'), { key: 'Enter' });
+      expect(onOpen).not.toHaveBeenCalled();
+      // A focusable with no Enter of its own opens the row.
+      fireEvent.keyDown(screen.getByTestId('plain-a'), { key: 'Enter' });
+      expect(onOpen).toHaveBeenCalledWith('a');
     });
 
     it('a modified Enter (new tab, new window) does not open the row', () => {

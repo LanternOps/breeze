@@ -271,16 +271,17 @@ export interface DeviceSummary {
   warrantyStatus?: string | null;
   /** Only with `fields: ['customFields']`: the device's custom-field values by field key (agent rows; asset rows get `{}`). */
   customFields?: Record<string, unknown>;
-  /**
-   * Agent rows only: the row badges of the device list (#13863), read from the
-   * device's own row and its reliability row. Network and manual rows leave
-   * them out, as they leave out `assetType` the other way round.
-   */
-  /** Why the server withholds agent update offers (#6449): the "update withheld" badge. */
+  // Row badges of the device list (#13863), through `reliabilityProvisional`:
+  // agent rows always carry them (null when there is nothing to show), read from
+  // the device's own row and its reliability row. Network and manual rows leave
+  // them out, as agent rows leave out `assetType`.
+  /** Agent rows only. Why the server withholds agent update offers (#6449): the "update withheld" badge. */
   updateOfferWithheldReason?: string | null;
-  /** The agent self-update being attempted (#4073): the "update stuck" badge. */
+  /** Agent rows only. The agent self-update being attempted (#4073): the "update stuck" badge. */
   updateAttemptTargetVersion?: string | null;
+  /** Agent rows only. When the attempt at `updateAttemptTargetVersion` started (ISO 8601). */
   updateAttemptStartedAt?: string | null;
+  /** Agent rows only. When the agent last retried it (ISO 8601). */
   updateAttemptLastAt?: string | null;
   /** The Assist install problem the agent reports (#6925): the Assist badge. */
   helperInstallIssue?: string | null;
@@ -295,6 +296,7 @@ export interface DeviceSummary {
   possibleReplacementOfDeviceId?: string | null;
   /** Since when the main agent is silent (#851); the badge needs the watchdog not offline. */
   mainAgentSilentSince?: string | null;
+  /** The watchdog's own state (`connected`, `failover`, `offline`). */
   watchdogStatus?: string | null;
   /** The reliability trend (`improving`, `stable`, `degrading`). */
   reliabilityTrend?: string | null;

@@ -149,8 +149,10 @@ export function useRovingRows({
       const row = target.closest<HTMLElement>(ROW);
       if (!row) return;
       if (event.key === 'Enter') {
-        // Shift+Enter on a link opens a window; a handled Enter is the control's.
-        if (!openOnEnter || event.shiftKey || event.defaultPrevented || target.matches(OWN_ENTER_TARGET)) return;
+        // Only a plain, first press opens: Shift+Enter would click the name link
+        // as a plain click (not a new window), a held key would open it again,
+        // and an Enter a control handled (or owns) is that control's.
+        if (!openOnEnter || event.shiftKey || event.repeat || event.defaultPrevented || target.matches(OWN_ENTER_TARGET)) return;
         const link = nameLink(row);
         if (!link) return;
         event.preventDefault();
