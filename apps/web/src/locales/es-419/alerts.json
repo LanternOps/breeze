@@ -799,9 +799,9 @@
     "syntaxForDynamicValues": "sintaxis para valores dinámicos:",
     "leaveBlankToUseDefaults": ". Déjelo en blanco para usar los valores predeterminados.",
     "alertTriggeredTemplate": "Plantilla activada por alerta",
-    "alertValueValueIsValueThresholdValue": "Alerta: {{deviceName}} - {{metric}} es {{actualValue}} (umbral: {{operator}} {{threshold}})",
+    "alertValueValueIsValueThresholdValue": "Alerta: {{alertName}} en {{deviceName}} ({{severity}}): {{message}}",
     "alertResolvedTemplate": "Plantilla de alerta resuelta",
-    "resolvedValueValueHasReturnedToNormal": "Resuelto: {{deviceName}} - {{metric}} ha vuelto a la normalidad",
+    "resolvedValueValueHasReturnedToNormal": "Resuelto: {{alertName}} en {{deviceName}}",
     "cancel": "Cancelar",
     "saveChannel": "Guardar canal",
     "channelTypeOption": {

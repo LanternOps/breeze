@@ -4,7 +4,7 @@ import { render, screen, act } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
 
-import { FilterPreviewFooter, isAwaitingValue } from './FilterPreviewFooter';
+import { FilterPreviewFooter } from './FilterPreviewFooter';
 import { fetchWithAuth } from '../../stores/auth';
 import { ListOptionsOrgContext } from './listOptionsOrg';
 
@@ -118,45 +118,111 @@ describe('FilterPreviewFooter state transitions', () => {
   });
 });
 
-describe('isAwaitingValue', () => {
-  it('is true when every leaf, including nested ones, still needs a value', () => {
-    expect(
-      isAwaitingValue(group(
-        { field: 'hostname', operator: 'contains', value: '   ' },
-        { operator: 'OR', conditions: [{ field: 'siteId', operator: 'in', value: [] }] }
-      ))
-    ).toBe(true);
+// #14387: the footer counts the conditions the list applies
+// (withoutIncompleteConditions), never a half-built one beside them.
+describe('FilterPreviewFooter: the same conditions as the list', () => {
+  const sentBody = (call = 0) => JSON.parse(String((fetchMock.mock.calls[call]![1] as RequestInit).body));
+
+  it('leaves a condition with no value out of the request (a "Site is" row beside a complete one)', async () => {
+    fetchMock.mockResolvedValue(okResponse(5));
+    render(<FilterPreviewFooter group={group(
+      { field: 'status', operator: 'equals', value: 'online' },
+      { field: 'siteId', operator: 'equals', value: '' },
+    )} />);
+    await flushDebounce();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(sentBody().conditions).toEqual(group({ field: 'status', operator: 'equals', value: 'online' }));
+    expect(screen.getByTestId('filter-preview-count')).toHaveTextContent('~5 devices match');
   });
 
-  it('is false for a partly filled group, so the sentence builder keeps its count', () => {
-    expect(
-      isAwaitingValue(group(
-        { field: 'status', operator: 'equals', value: 'online' },
-        { operator: 'OR', conditions: [{ field: 'siteId', operator: 'in', value: [] }] }
-      ))
-    ).toBe(false);
+  it('leaves blank text, NaN and half-filled ranges out, at any depth, as the list does', async () => {
+    fetchMock.mockResolvedValue(okResponse(2));
+    render(<FilterPreviewFooter group={group(
+      { field: 'hostname', operator: 'equals', value: '   ' },
+      { field: 'metrics.cpuPercent', operator: 'greaterThan', value: Number.NaN },
+      { field: 'lastSeenAt', operator: 'withinLast', value: { amount: Number.NaN, unit: 'days' } },
+      { operator: 'OR', conditions: [
+        { field: 'siteId', operator: 'in', value: [] },
+        { field: 'osType', operator: 'equals', value: 'linux' },
+      ] },
+    )} />);
+    await flushDebounce();
+
+    expect(sentBody().conditions).toEqual(group(
+      { operator: 'OR', conditions: [{ field: 'osType', operator: 'equals', value: 'linux' }] },
+    ));
   });
 
-  it('treats NaN and partially blank range / relative-date objects as awaiting', () => {
-    expect(isAwaitingValue(group({ field: 'metrics.cpuPercent', operator: 'greaterThan', value: Number.NaN }))).toBe(true);
-    expect(isAwaitingValue(group({ field: 'lastSeenAt', operator: 'withinLast', value: { amount: Number.NaN, unit: 'days' } }))).toBe(true);
-    expect(isAwaitingValue(group({ field: 'lastSeenAt', operator: 'withinLast', value: { amount: 7, unit: 'days' } }))).toBe(false);
-    expect(isAwaitingValue(group({ field: 'lastSeenAt', operator: 'before', value: new Date('2026-01-01') }))).toBe(false);
+  it('with nothing complete left, asks nothing and shows the hint, nested groups included', async () => {
+    fetchMock.mockResolvedValue(okResponse(0));
+    render(<FilterPreviewFooter group={group(
+      { field: 'hostname', operator: 'contains', value: '   ' },
+      { operator: 'OR', conditions: [{ field: 'siteId', operator: 'in', value: [] }] },
+    )} />);
+    await flushDebounce();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId('filter-preview-hint')).toBeInTheDocument();
+    expect(screen.queryByTestId('filter-preview-count')).toBeNull();
   });
 
-  it('is false for an empty group (nothing to preview is handled separately)', () => {
-    expect(isAwaitingValue(group())).toBe(false);
+  it('asks again only when a complete condition changes, not when a half-built one does', async () => {
+    fetchMock.mockResolvedValue(okResponse(3));
+    const online = { field: 'status', operator: 'equals', value: 'online' } as const;
+    const { rerender } = render(<FilterPreviewFooter group={group(online, { field: 'hostname', operator: 'equals', value: '' })} />);
+    await flushDebounce();
+    rerender(<FilterPreviewFooter group={group(online, { field: 'hostname', operator: 'equals', value: ' ' })} />);
+    await flushDebounce();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('is false when every leaf has a value or a value-less operator', () => {
-    expect(
-      isAwaitingValue(group(
-        { field: 'status', operator: 'equals', value: 'online' },
-        { field: 'metrics.cpuPercent', operator: 'greaterThan', value: 0 },
-        { field: 'isHeadless', operator: 'equals', value: false },
-        { field: 'siteId', operator: 'isNotEmpty', value: [] }
-      ))
-    ).toBe(false);
+  it('a value-less operator still counts as complete', async () => {
+    fetchMock.mockResolvedValue(okResponse(4));
+    render(<FilterPreviewFooter group={group(
+      { field: 'siteId', operator: 'isNotNull', value: '' },
+      { field: 'isHeadless', operator: 'equals', value: false },
+    )} />);
+    await flushDebounce();
+    expect(sentBody().conditions.conditions).toHaveLength(2);
+  });
+});
+
+describe('FilterPreviewFooter: a failed preview', () => {
+  it('drops the earlier number when the next preview is refused', async () => {
+    fetchMock.mockResolvedValueOnce(okResponse(9));
+    const { rerender } = render(<FilterPreviewFooter group={group({ field: 'status', operator: 'equals', value: 'online' })} />);
+    await flushDebounce();
+    expect(screen.getByTestId('filter-preview-count')).toHaveTextContent('~9 devices match');
+
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ error: 'Invalid filter' }) } as unknown as Response);
+    rerender(<FilterPreviewFooter group={group({ field: 'status', operator: 'equals', value: 'offline' })} />);
+    await flushDebounce();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/~9/)).toBeNull();
+    expect(screen.getByTestId('filter-preview-count')).toHaveTextContent('');
+  });
+
+  it('drops the earlier number when the next preview fails on the network', async () => {
+    fetchMock.mockResolvedValueOnce(okResponse(9));
+    const { rerender } = render(<FilterPreviewFooter group={group({ field: 'status', operator: 'equals', value: 'online' })} />);
+    await flushDebounce();
+
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    rerender(<FilterPreviewFooter group={group({ field: 'status', operator: 'equals', value: 'offline' })} />);
+    await flushDebounce();
+    expect(screen.queryByText(/~9/)).toBeNull();
+  });
+
+  it('drops the earlier number when the answer holds no count', async () => {
+    fetchMock.mockResolvedValueOnce(okResponse(9));
+    const { rerender } = render(<FilterPreviewFooter group={group({ field: 'status', operator: 'equals', value: 'online' })} />);
+    await flushDebounce();
+
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ data: {} }) } as unknown as Response);
+    rerender(<FilterPreviewFooter group={group({ field: 'status', operator: 'equals', value: 'offline' })} />);
+    await flushDebounce();
+    expect(screen.queryByText(/~9/)).toBeNull();
   });
 });
 

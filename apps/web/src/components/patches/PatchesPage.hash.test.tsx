@@ -17,6 +17,9 @@ vi.mock('../devices/list/useDeviceListPreview', () => ({
 }));
 // The Vendor updates tab's shared list, as a stub: VendorUpdatesView.test.tsx covers it.
 // The list is a stub; its hash helpers are real (the Vendor updates tab reads the list's class from the hash).
+vi.mock('../devices/DevicesPage', () => ({
+  HostedDeviceList: (props: { list: { testId?: string } }) => <div data-testid={props.list.testId} />,
+}));
 vi.mock('../devices/list/DeviceListView', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../devices/list/DeviceListView')>()),
   DeviceListView: (props: { testId?: string }) => <div data-testid={props.testId} />,

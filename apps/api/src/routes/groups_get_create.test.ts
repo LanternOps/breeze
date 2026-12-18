@@ -44,6 +44,10 @@ vi.mock('../jobs/peripheralJobs', () => ({
 }));
 
 vi.mock('../services/filterEngine', () => ({
+  // Read by the request-rule check (requestRule.ts): no column kind here, so
+  // every value is kept as sent.
+  columnValueKind: vi.fn(() => null),
+  COLUMN_VALUE_PATTERNS: {},
   evaluateFilterWithPreview: vi.fn().mockResolvedValue({
     totalCount: 1,
     devices: [{

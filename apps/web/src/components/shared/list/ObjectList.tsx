@@ -92,6 +92,12 @@ export interface ObjectListProps<Row, Q = unknown> {
    */
   renderBody?(rows: Row[]): ReactNode;
   /**
+   * Enter from a row (its checkbox, or anything focusable with no Enter of its
+   * own) opens the row, as clicking its name does (`useRovingRows`). For lists
+   * whose name column links to the row's page.
+   */
+  openRowOnEnter?: boolean;
+  /**
    * Applied to each row of the page before it is drawn: live changes patched
    * in place (a status event), so a row changes without the page moving.
    */
@@ -151,6 +157,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     selectionKey = '',
     onMatchingPreflight,
     renderBody,
+    openRowOnEnter,
     liveRow,
     onForbiddenChange,
     defaultSort,
@@ -312,7 +319,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     return { mode: 'matching', selected: selection.selectedCount, count };
   };
 
-  const roving = useRovingRows({ rowKeys: pageRows.map(getRowId) });
+  const roving = useRovingRows({ rowKeys: pageRows.map(getRowId), openOnEnter: openRowOnEnter });
   const dimmed = useDelayedFlag(data.loaded && data.loading, 300);
 
   // A chosen sort is saved to the preferences only once a page has loaded with

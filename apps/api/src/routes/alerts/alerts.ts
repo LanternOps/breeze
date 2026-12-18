@@ -41,7 +41,8 @@ import { publishEvent } from '../../services/eventBus';
 import { emitAlertStateFeedback } from '../../services/mlFeedbackEmitters';
 import { latestVerdictsForAlerts, projectAlertAiVerdictSummary } from '../../services/aiAgents/alertVerdicts';
 import { listAlertsSchema, resolveAlertSchema, suppressAlertSchema, unsuppressAlertSchema, bulkAlertActionSchema, type AlertSeverityValue, type AlertStatusValue } from './schemas';
-import { escapeLikePattern, evaluateFilterInOrgs, FilterQueryTimeoutError, validateFilter, type FilterConditionGroup } from '../../services/filterEngine';
+import { escapeLikePattern, evaluateFilterInOrgs, FilterQueryTimeoutError, type FilterConditionGroup } from '../../services/filterEngine';
+import { checkRequestRule } from '../../services/requestRule';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../../services/filterPreviewTimeout';
 import { getPagination, ensureOrgAccess, getAlertWithOrgCheck, alertSiteScopeCondition } from './helpers';
 import { fillStoredAlertCopy } from './alertCopy';
@@ -368,11 +369,12 @@ alertsRoutes.get(
       if (!perms || !hasPermission(perms, PERMISSIONS.DEVICES_READ.resource, PERMISSIONS.DEVICES_READ.action)) {
         return c.json({ error: 'Permission denied' }, 403);
       }
-      const filter = query.deviceFilter as unknown as FilterConditionGroup;
-      const validation = validateFilter(filter);
-      if (!validation.valid) {
-        return c.json({ error: 'Invalid filter', details: validation.errors }, 400);
+      // Checked as sent; the form returned is what runs (#14387).
+      const checked = checkRequestRule(query.deviceFilter as unknown as FilterConditionGroup);
+      if (!checked.ok) {
+        return c.json({ error: 'Invalid filter', details: checked.errors }, 400);
       }
+      const filter = checked.filter;
       // One statement across every org in scope: this runs on each page fetch,
       // not once per filter change. Its own savepoint keeps a timeout from
       // poisoning the request transaction.

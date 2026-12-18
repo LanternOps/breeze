@@ -5,10 +5,12 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
-import { DeviceListView } from '../devices/list/DeviceListView';
+import { useOrgScope } from '../../hooks/useOrgScope';
+import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
+import { HostedDeviceList } from '../devices/DevicesPage';
 import { useDeviceListPreview } from '../devices/list/useDeviceListPreview';
+import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import type { DeviceAction } from '../devices/list/deviceActions';
-import { ENABLE_ENDPOINT_MESSAGING } from '../../lib/featureFlags';
 
 type LauncherMode = 'terminal' | 'files';
 
@@ -55,11 +57,60 @@ export const ONLINE_PRESET = {
   conditions: [{ field: 'status', operator: 'equals' as const, value: 'online' }],
 };
 
-/** Columns the launcher shows until the account chooses its own. */
-const LAUNCHER_COLUMNS = ['hostname', 'os', 'status', 'lastSeen'] as const;
+/**
+ * Columns the launcher shows until the account chooses its own. The
+ * Organization column only draws on All organizations, so the operator can see
+ * whose devices are ticked; with one organization selected it is unavailable.
+ */
+const LAUNCHER_COLUMNS = ['hostname', 'organization', 'os', 'status', 'lastSeen'] as const;
 
-/** The launcher's list: the shared device list, online devices only, one launch action per row. */
+/**
+ * The launcher's list: the shared device list, online devices only, one launch
+ * action per row, and the Devices list's bulk actions on ticked rows (#13852).
+ * It lists, and its actions reach, only the organization switcher's scope: one
+ * organization, or every authorized one on All organizations. Until the
+ * switcher resolves nothing is listed, so no row can be ticked and no
+ * "all matching" request goes out. Another organization is another list
+ * context, which clears the selection (ObjectList's reset key).
+ */
 function LauncherDeviceList({ mode }: RemoteDeviceLauncherPageProps) {
+  const orgScope = useOrgScope();
+  const scopedOrgId = orgScope.status === 'resolved' && orgScope.scope === 'org' ? orgScope.orgId : null;
+  // Stable while the scope is the same: the list rebuilds its source when the context changes.
+  const context = useMemo<DeviceListContext>(
+    () => (scopedOrgId ? { scope: 'org', orgId: scopedOrgId } : { scope: 'all' }),
+    [scopedOrgId],
+  );
+  if (orgScope.status === 'loading') {
+    return (
+      <div data-testid="remote-launcher-scope-loading" className="flex u-min-h-px-220 items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+  if (orgScope.status === 'error') return <OrgLoadFailedState error={orgScope.error} />;
+  // This partner has no organizations: no device to launch on.
+  if (orgScope.status === 'empty') return <LauncherEmptyState />;
+  return <ScopedLauncherDeviceList mode={mode} context={context} />;
+}
+
+function LauncherEmptyState() {
+  const { t } = useTranslation('remote');
+  return (
+    <div
+      data-testid="remote-launcher-empty"
+      className="flex u-min-h-px-220 flex-col items-center justify-center gap-3 p-8 text-center"
+    >
+      <Monitor className="h-8 w-8 text-muted-foreground" />
+      <p className="text-sm text-muted-foreground">{t('remoteDeviceLauncherPage.noOnlineDevices')}</p>
+      <a href="/devices" className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">
+        {t('remoteDeviceLauncherPage.openDeviceList')}
+      </a>
+    </div>
+  );
+}
+
+function ScopedLauncherDeviceList({ mode, context }: RemoteDeviceLauncherPageProps & { context: DeviceListContext }) {
   const { t } = useTranslation('remote');
   const config = MODE_CONFIG[mode];
   const actionId = mode === 'terminal' ? 'open-terminal' : 'open-files';
@@ -85,28 +136,17 @@ function LauncherDeviceList({ mode }: RemoteDeviceLauncherPageProps) {
     [actionId, config.actionLabelKey, config.pathPrefix, t],
   );
   return (
-    <DeviceListView
-      listId={`remote-launcher-${mode}`}
-      label={t(/* i18n-dynamic */ config.titleKey)}
-      context={{ scope: 'all' }}
-      preset={{ filter: ONLINE_PRESET, label: t('common:states.online') }}
-      defaultColumns={LAUNCHER_COLUMNS}
-      handlers={{}}
-      pageActions={pageActions}
-      messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
-      testId="remote-launcher-list"
-      emptyState={
-        <div
-          data-testid="remote-launcher-empty"
-          className="flex u-min-h-px-220 flex-col items-center justify-center gap-3 p-8 text-center"
-        >
-          <Monitor className="h-8 w-8 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">{t('remoteDeviceLauncherPage.noOnlineDevices')}</p>
-          <a href="/devices" className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">
-            {t('remoteDeviceLauncherPage.openDeviceList')}
-          </a>
-        </div>
-      }
+    <HostedDeviceList
+      context={context}
+      list={{
+        listId: `remote-launcher-${mode}`,
+        label: t(/* i18n-dynamic */ config.titleKey),
+        preset: { filter: ONLINE_PRESET, label: t('common:states.online') },
+        defaultColumns: LAUNCHER_COLUMNS,
+        pageActions,
+        testId: 'remote-launcher-list',
+        emptyState: <LauncherEmptyState />,
+      }}
     />
   );
 }

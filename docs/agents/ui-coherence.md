@@ -74,7 +74,9 @@ has bulk actions on its home list. A number that counts objects ("10 devices")
 is a link that opens that set as a list, where it can be selected and acted on.
 The user never leaves the page to act on the rows in front of them.
 *Test:* can the rows be selected, and is the bulk bar the home list's bar? Does
-every count open its set? (#13115)
+every count open its set? (#13115) A list that has no bulk action to offer has no
+row selection: `DeviceListView` draws no checkboxes and no bar when the page passes
+no bulk action, so a mount cannot ship an empty bar.
 
 **6. One filter language.** Every list filters with the same controls, built on
 the shared filter catalog (`components/filters/`).
