@@ -87,6 +87,14 @@ func TestInventoryScale(t *testing.T) {
 	}
 	next = time.Time{}
 	sample()
+	for _, name := range StateFiles() {
+		info, err := os.Stat(filepath.Join(o.Dir, name))
+		if err == nil {
+			t.Logf("%s %d bytes for %d files", name, info.Size(), n)
+		} else if !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
 	rss := peakRSSBytes()
 	t.Logf("%d records, heap in use %d, peak RSS %d", count, peak, rss)
 	if peak > 2<<30 || rss == 0 || rss > 3<<30 {

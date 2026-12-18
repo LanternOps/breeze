@@ -33,7 +33,7 @@ func TestSeedInventoryLifecycle(t *testing.T) {
 			seed := &SeedBlock{SeriesID: &id, LayoutFingerprint: strings.Repeat("a", 64), FilterFingerprint: strings.Repeat("b", 64), LowWaterFraction: 0.1}
 			run := func(block *SeedBlock, capable bool) (*BackupJob, RunProgress) {
 				p := &digestIssuer{fakeIssuer: newFakeIssuer(brokeredIssuedID), t: t, single: "B", headOnly: !capable}
-				m := brokeredManager(p, root, state, "job")
+				m := seedFixtureManager(p, root, state, "job")
 				m.config.Seed = &SeedConfig{ConfigID: "cfg", Block: block}
 				var last RunProgress
 				m.SetProgressFn(func(r RunProgress) {
@@ -108,7 +108,7 @@ func TestSeedInventoryProgressSerialized(t *testing.T) {
 	root := t.TempDir()
 	createTempFile(t, root, "file", "abc")
 	p := &digestIssuer{fakeIssuer: newFakeIssuer(brokeredIssuedID), t: t, single: "B"}
-	m := brokeredManager(p, root, privateStreamStage(t, t.TempDir()), "job")
+	m := seedFixtureManager(p, root, privateStreamStage(t, t.TempDir()), "job")
 	m.config.Seed = &SeedConfig{ConfigID: "cfg", Block: &SeedBlock{LayoutFingerprint: "layout", FilterFingerprint: "filter"}}
 	var reporting, overlap atomic.Bool
 	m.SetProgressFn(func(r RunProgress) {
@@ -133,7 +133,7 @@ func TestSeedInventoryLaterSeries(t *testing.T) {
 	createTempFile(t, root, "first", "abc")
 	run := func(config string, block SeedBlock) (RunProgress, int) {
 		p := &digestIssuer{fakeIssuer: newFakeIssuer(brokeredIssuedID), identity: "same-destination", t: t, single: "B"}
-		m := brokeredManager(p, root, state, "job")
+		m := seedFixtureManager(p, root, state, "job")
 		m.config.Seed = &SeedConfig{ConfigID: config, Block: &block}
 		var last RunProgress
 		m.SetProgressFn(func(r RunProgress) {

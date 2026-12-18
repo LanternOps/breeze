@@ -72,10 +72,6 @@ func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time)
 			return err
 		}
 	}
-	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return err
-	}
 	record := seedPublishTime{Inputs: inputs, Ended: ended, SnapshotID: s.ID, Outcomes: c.outcomes,
 		Inventoried: c.inventoried, InventoryBytes: c.inventoryBytes, Unknown: c.unknownCount, Outstanding: c.outstandingCount}
 	if c.reconcile != nil {
@@ -86,10 +82,7 @@ func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time)
 	if c.dispatch != nil {
 		record.StopReason = c.dispatch.reason
 	}
-	if err := errors.Join(json.NewEncoder(f).Encode(record), f.Sync(), f.Close()); err != nil {
-		return err
-	}
-	if err := dir.Rename(tmp, name); err != nil {
+	if err := writeSeedRecord(dir, tmp, name, record, true); err != nil {
 		return err
 	}
 	c.coverage.CaptureEndedAt = ended

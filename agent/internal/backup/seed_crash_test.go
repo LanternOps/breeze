@@ -192,6 +192,7 @@ func TestSeedPoisonBatch(t *testing.T) {
 	if attempt := os.Getenv("BREEZE_TEST_POISON_ATTEMPT"); attempt != "" {
 		m.config.Paths = []string{os.Getenv("BREEZE_TEST_POISON_ROOT")}
 		m.config.StagingDir = os.Getenv("BREEZE_TEST_POISON_STAGE")
+		m.seedJournalForTest = m.config.StagingDir
 		m.config.Provider = &poisonSession{checkpointSession: p, first: attempt == "1", full: make(chan struct{})}
 		_, err := m.RunBackupContext(t.Context(), nil)
 		t.Fatalf("poison file failed to crash process: %v", err)
