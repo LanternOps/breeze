@@ -5836,6 +5836,7 @@
     "matching": {
       "title": "{{action}} : tous les appareils correspondants",
       "included": "Inclus : {{formatted}}",
+      "lockOfflineExpiry": "Un appareil hors ligne n’est verrouillé que s’il se reconnecte dans les {{minutes}} minutes ; ensuite, le verrouillage expire et ne s’exécute jamais.",
       "skippedHeading": "Ignorés :",
       "skipped": {
         "excluded": "Décochés : {{formatted}}",

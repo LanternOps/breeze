@@ -277,8 +277,10 @@ Platform behavior:
 
 ### `lock`
 
-No payload parameters. The agent locks every signed-in session (agent 0.134.0 and later):
-- **Windows**: the agent's service runs outside the user's session, so the Breeze user helper in each signed-in session runs `%SystemRoot%\System32\rundll32.exe user32.dll,LockWorkStation` as that session's user. The agent then reads the session's lock and connection state for up to 5 seconds, and judges the session on its latest read. A session that reads unlocked but is **disconnected** (a remote desktop closed without signing out) is listed separately: nothing shows it, and reconnecting asks for the user's password. A signed-in session with no user helper is reported as not locked, and so is "other sessions" when the agent cannot list the device's sessions or some of them could not be read.
+No payload parameters. The agent attempts to lock every signed-in session (agent 0.134.0 and later).
+- **Windows**: The Breeze user helper in each signed-in session runs `%SystemRoot%\System32\rundll32.exe user32.dll,LockWorkStation` as that user. The agent checks the session for up to five seconds and reports the latest state. If the session reads unlocked but is disconnected, the agent lists it separately.
+  - When a remote desktop disconnects, Breeze stops its user helper. Without a helper, the agent can only read the session state. It reports a disconnected session as disconnected regardless of its lock flag. Otherwise it reports a locked session as locked and an unlocked or unreadable session as a failure. If the agent cannot list all sessions, it also reports "other sessions" as a failure.
+  - A disconnected session counts toward command success. Disconnection alone does not confirm a screen lock. A remote desktop client can supply credentials automatically and resume the session without a password prompt.
 - **Linux**: the agent asks logind to lock each graphical session by its session ID (`loginctl lock-session <id>`). The desktop's screen locker does the locking. The agent reads up to 64 sessions; if logind lists more, the rest are reported as not locked. A session logind cannot describe (its `show-session` fails or runs out of time) is reported as not locked too. With only text or SSH logins, the command fails with "no signed-in graphical session to lock".
 - **macOS**: not supported. The command fails with a "not supported on macOS" error.
 
@@ -286,12 +288,12 @@ Sessions are locked four at a time, and the whole command is bounded at 45 secon
 
 | Key | Meaning |
 |---|---|
-| `lockedSessions` | The lock was requested and the session reads as locked (Windows). |
+| `lockedSessions` | Windows: the session reads as locked, after the lock was requested, or already locked when it has no user helper. |
 | `lockRequestedSessions` | The lock was requested, but its state could not be read. On Linux every session lands here: logind reports that it accepted the request, not that the screen locked. |
-| `disconnectedSessions` | Windows: the session reads unlocked but is disconnected. It counts as secured. |
+| `disconnectedSessions` | Windows reported a disconnected session. This result alone does not verify a lock. |
 | `failedSessions` | Each session that was not locked, with the reason; on Windows this includes "lock was requested but the session did not lock". |
 
-The command succeeds when at least one session is locked, requested or disconnected, and fails when nobody is signed in, on Windows when no user helper is connected, or when no session could be locked.
+The command succeeds when at least one session is locked, requested or disconnected. It fails when nobody is signed in ("no signed-in user session to lock"; on Windows said only when the session list was read in full), or when no session could be locked. On Windows, when every session that was not locked is a signed-in session with no user helper, the error says so: "a user is signed in, but no Breeze user helper is connected in any signed-in session". If every target fails, the stored output includes `failedSessions` with the reason for each failure. An error before the agent evaluates any targets, such as nobody being signed in, has no session lists.
 
 The API refuses `lock` for macOS and other unsupported devices (`LOCK_NOT_SUPPORTED`) and for agents older than 0.134.0 (`AGENT_UPGRADE_REQUIRED`). A bulk request lists those devices under `skipped`, with the reason. A queued `lock` is checked again when it is delivered, against the device's current OS and agent version: if the agent was rolled back below 0.134.0, or the device now reports macOS, the lock is cancelled and never sent, and its command history says why ("Lock cancelled: …"). A `lock` for an offline device is queued for at most 15 minutes (less if `DEVICE_COMMAND_QUEUE_LIVE_ONLY_TTL_MINUTES` is set lower). If the device does not reconnect within that time, the lock expires and is never sent: its command history shows it failed with "Lock expired". A device that reconnects later does not receive it.
 

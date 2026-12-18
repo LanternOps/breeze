@@ -5836,6 +5836,7 @@
     "matching": {
       "title": "{{action}}: todos os dispositivos correspondentes",
       "included": "Incluídos: {{formatted}}",
+      "lockOfflineExpiry": "Um dispositivo offline só é bloqueado se reconectar em até {{minutes}} minutos; depois disso, o bloqueio expira e nunca é executado.",
       "skippedHeading": "Ignorados:",
       "skipped": {
         "excluded": "Desmarcados: {{formatted}}",
