@@ -1,6 +1,6 @@
 import { tolerateUnparseableAbortDate } from './guardedS3Client';
 import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, DeleteObjectsCommand } from '@aws-sdk/client-s3';
-import type { Readable } from 'node:stream';
+import { PassThrough, type Readable } from 'node:stream';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { coerceS3EndpointUrl } from '@breeze/shared';
 import { createReadStream, statSync } from 'node:fs';
@@ -397,14 +397,25 @@ export async function uploadBinary(localPath: string, s3Key: string, checksum?: 
   const client = getS3Client();
   // Stat first: a missing file throws here, before any stream exists (#14327).
   const stat = statSync(localPath);
-  const body = createReadStream(localPath);
-  // Until the SDK reads the body, a failed open or read has no other listener,
-  // and an unhandled stream error ends the process. It fails the upload instead.
-  const bodyFailed = new Promise<never>((_resolve, reject) => { body.once('error', reject); });
-  bodyFailed.catch(() => undefined);
+  const source = createReadStream(localPath);
+  // The SDK checksums and frames the body from its own listeners on the stream
+  // it is given. When that stream errors part-way, the SDK's checksum promise
+  // rejects with nothing awaiting it, and the request waits forever on a body
+  // that never ends. So the SDK gets a relay that never errors, and a failed
+  // open or read aborts the request instead; the caller sees the read error.
+  // Ending the relay without an error releases anything still reading it.
+  const body = new PassThrough();
+  const abort = new AbortController();
+  let sourceError: unknown;
+  source.on('error', (err) => {
+    sourceError ??= err;
+    abort.abort(err);
+    body.destroy();
+  });
+  source.pipe(body);
 
   try {
-    const sent = client.send(
+    await client.send(
       new PutObjectCommand({
         Bucket: bucket,
         Key: s3Key,
@@ -412,17 +423,16 @@ export async function uploadBinary(localPath: string, s3Key: string, checksum?: 
         ContentLength: stat.size,
         ContentType: 'application/octet-stream',
         Metadata: checksum ? { sha256: checksum } : undefined,
-      })
+      }),
+      { abortSignal: abort.signal }
     );
-    // When the body fails first, the request's own failure comes later and is not awaited.
-    sent.catch(() => undefined);
-    await Promise.race([sent, bodyFailed]);
   } catch (err) {
     // Bare `client.send` used to let every storage fault reach the global error
     // handler as an opaque 500 (#2794). Classify + log here so both the API
     // caller and `docker logs breeze-api` get something actionable.
-    throw wrapS3Failure('uploadBinary', bucket, s3Key, err);
+    throw wrapS3Failure('uploadBinary', bucket, s3Key, sourceError ?? err);
   } finally {
+    source.destroy();
     body.destroy();
   }
 }

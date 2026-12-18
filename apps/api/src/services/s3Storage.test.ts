@@ -38,7 +38,7 @@ vi.mock('@aws-sdk/s3-request-presigner', () => ({
 vi.mock('node:fs', async () => {
   const { EventEmitter } = await import('node:events');
   return {
-    createReadStream: vi.fn(() => Object.assign(new EventEmitter(), { destroy: vi.fn() })),
+    createReadStream: vi.fn(() => Object.assign(new EventEmitter(), { destroy: vi.fn(), pipe: vi.fn() })),
     statSync: vi.fn(() => ({ size: 42 })),
   };
 });
