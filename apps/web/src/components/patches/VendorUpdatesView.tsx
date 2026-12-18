@@ -6,10 +6,10 @@ import { navigateTo } from '@/lib/navigation';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
-import { useOrgStore } from '../../stores/orgStore';
 import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import { HostedDeviceList } from '../devices/DevicesPage';
+import { DeviceListScopeGate } from '../devices/list/DeviceListScopeGate';
 import type { DeviceAction } from '../devices/list/deviceActions';
 import type { ActionTargets } from '../shared/list/types';
 import { VENDOR_UPDATES_LIST_HASH_PREFIX } from './patchesHash';
@@ -66,11 +66,24 @@ function parseCounts(body: unknown): Record<OemDisplayState, number> | null {
  */
 export default function VendorUpdatesView() {
   const { t } = useTranslation('patches');
-  const { currentOrgId } = useOrgStore();
-  const context = useMemo<DeviceListContext>(
-    () => (currentOrgId ? { scope: 'org', orgId: currentOrgId } : { scope: 'all' }),
-    [currentOrgId],
+  // Nothing is read, listed or ticked until the switcher resolves: an absent
+  // organization must not read as every organization (#14441).
+  return (
+    <DeviceListScopeGate
+      empty={
+        <p data-testid="vendor-updates-empty-scope" className="px-6 py-8 text-center text-sm text-muted-foreground">
+          {t('vendorUpdates.empty')}
+        </p>
+      }
+    >
+      {(context) => <ScopedVendorUpdatesView context={context} />}
+    </DeviceListScopeGate>
   );
+}
+
+function ScopedVendorUpdatesView({ context }: { context: DeviceListContext }) {
+  const { t } = useTranslation('patches');
+  const currentOrgId = context.scope === 'org' ? context.orgId : null;
 
   // Which counts the list's filter calls for (`fleetCountsView`); the refresh asks for `countsLane`.
   const [countsView, setCountsView] = useState<FleetCountsView>({ apply: true, lane: null });

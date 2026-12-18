@@ -7,6 +7,7 @@ import { formatNumber } from '@/lib/utils';
 import { useOrgStore } from '../../stores/orgStore';
 import { loadDeviceListCounts, type DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import { HostedDeviceList } from '../devices/DevicesPage';
+import { DeviceListScopeGate } from '../devices/list/DeviceListScopeGate';
 import AccessDenied from '../shared/AccessDenied';
 import SecurityStatCard from '../security/SecurityStatCard';
 import { useListAccessDenied, useSummaryRead } from '../security/securityDeviceList';
@@ -40,12 +41,25 @@ const LIST_TEST_ID = 'onedrive-list';
  */
 export function OneDriveFleetPage() {
   const { t } = useTranslation('common');
-  const [listDenied, setListDenied] = useListAccessDenied();
-  const currentOrgId = useOrgStore((state) => state.currentOrgId);
-  const context = useMemo<DeviceListContext>(
-    () => (currentOrgId ? { scope: 'org', orgId: currentOrgId } : { scope: 'all' }),
-    [currentOrgId],
+  // Neither the tiles nor the list read, and no row can be ticked, until the
+  // switcher resolves: an absent organization must not read as every one (#14441).
+  return (
+    <DeviceListScopeGate
+      empty={
+        <p className="px-6 py-8 text-center text-sm text-muted-foreground" data-testid="onedrive-empty">
+          {t('common:longTail.onedrive.empty')}
+        </p>
+      }
+    >
+      {(context) => <ScopedOneDriveFleetPage context={context} />}
+    </DeviceListScopeGate>
   );
+}
+
+function ScopedOneDriveFleetPage({ context }: { context: DeviceListContext }) {
+  const { t } = useTranslation('common');
+  const [listDenied, setListDenied] = useListAccessDenied();
+  const currentOrgId = context.scope === 'org' ? context.orgId : null;
   const tilesRequest = useMemo(() => onedriveTilesRequest(context, t), [context, t]);
   const readTiles = useCallback(
     async (signal: AbortSignal) => (await loadDeviceListCounts(tilesRequest, signal)) as Stats,

@@ -1,5 +1,5 @@
 import type React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceListQuery, DeviceSummary, FilterCondition } from '@breeze/shared';
 
@@ -227,16 +227,6 @@ describe.each(PAGES)('$name page: the Devices list bulk actions (#13852)', (page
 });
 
 describe.each(PAGES)('$name page: hosting the Devices list (#13852)', (page) => {
-  it("keeps its list when the organization switcher's list fails to load", async () => {
-    // No organization chosen, not on All, and the switcher's list failed: the
-    // Devices page shows its own error, but the host page keeps listing.
-    useOrgStore.setState({ currentOrgId: null, allOrgs: false, error: 'boom', organizationsLoaded: true, organizations: [] } as never);
-    serve(page);
-    render(<page.Component />);
-    expect((await screen.findAllByText('host-1')).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/failed to load organizations/i)).toBeNull();
-  });
-
   it('the row menu offers the Devices list row actions once each', async () => {
     serve(page);
     render(<page.Component />);
@@ -381,5 +371,33 @@ describe('Antivirus page: after an action that changes devices', () => {
     fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
     await waitFor(() => expect(exitMaintenanceMode).toHaveBeenCalledWith(uuid(1)));
     await waitFor(() => expect(providerCalls()).toBeGreaterThan(before));
+  });
+});
+
+describe.each(PAGES)('$name page waits for a resolved organization scope', (page) => {
+  it('lists nothing and sends no list request while the switcher has not resolved', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: false, error: null, organizationsLoaded: false, organizations: [] } as never);
+    const server = serve(page);
+    const { Component } = page;
+    render(<Component />);
+    expect(await screen.findByTestId('device-list-scope-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId(`${page.list}-table`)).toBeNull();
+    expect(screen.queryByTestId(`${page.list}-table-select-page`)).toBeNull();
+    expect(server.queries).toHaveLength(0);
+    expect(targetsCalls(server)).toHaveLength(0);
+
+    act(() => useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false, organizationsLoaded: true, organizations: [{ id: ORG_A, name: 'Alpha Org' }] } as never));
+    await screen.findByTestId(`${page.list}-table`);
+    for (const q of server.queries) expect(q.scope).toEqual({ orgIds: [ORG_A] });
+  });
+
+  it('shows the failure state, not every organization, when the organizations fail to load', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: false, error: 'boom', organizationsLoaded: true, organizations: [] } as never);
+    const server = serve(page);
+    const { Component } = page;
+    render(<Component />);
+    expect(await screen.findByTestId('org-load-failed-state')).toBeInTheDocument();
+    expect(screen.queryByTestId(`${page.list}-table`)).toBeNull();
+    expect(server.queries).toHaveLength(0);
   });
 });
