@@ -65,20 +65,25 @@ echo "--- repo root: $REPO_ROOT"
 
 # ---------------------------------------------------------------------------
 # Toolchain. The Xcode Cloud image ships neither Node nor (reliably) CocoaPods,
-# but does ship Homebrew. Root package.json requires the .node-version major
+# but does ship Homebrew. Root package.json requires at least .node-version
 # (engine-strict). Homebrew's `node` formula is that major today and there is no
 # node@26 keg yet; once `node` moves on, the check below fails the build so the
 # hook can switch to the versioned keg.
 # ---------------------------------------------------------------------------
-NODE_MAJOR="$(cut -d. -f1 .node-version)"
-if ! node --version 2>/dev/null | grep -q "^v$NODE_MAJOR\."; then
-  echo "--- installing Node $NODE_MAJOR"
+NODE_PIN="$(cat .node-version)"
+# Same major as the pin, and not older than it.
+node_ok() {
+  node -e 'const [h, p] = [process.versions.node, process.argv[1]].map((v) => v.split(".").map(Number));
+    process.exit(h[0] === p[0] && (h[1] - p[1] || h[2] - p[2]) >= 0 ? 0 : 1)' "$NODE_PIN" 2>/dev/null
+}
+if ! node_ok; then
+  echo "--- installing Node $NODE_PIN or a later release of its major"
   brew install node
   PATH="$(brew --prefix node)/bin:$PATH"
   export PATH
 fi
-node --version | grep -q "^v$NODE_MAJOR\." ||
-  { echo "error: node $(node --version) is not the .node-version major $NODE_MAJOR" >&2; exit 1; }
+node_ok ||
+  { echo "error: node $(node --version) is not $NODE_PIN or a later release of its major" >&2; exit 1; }
 echo "--- node $(node --version)"
 
 # pnpm at the exact version pinned by the root package.json packageManager field.
