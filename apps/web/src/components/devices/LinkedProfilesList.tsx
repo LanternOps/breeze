@@ -71,6 +71,8 @@ export function LinkedProfilesList({ rows, deviceId, isVmHost }: { rows: DeviceR
       defaultColumns={LINKED_PROFILES_COLUMNS}
       handlers={{}}
       rowSelection={false}
+      // The list is the one group: every profile is a plain row, none folded.
+      multibootGroups={false}
       messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
       testId="linked-profiles-list"
     />

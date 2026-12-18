@@ -236,6 +236,13 @@ export interface DeviceListViewProps {
   liveEvents?: DeviceLiveSource;
   /** Draws each row of the page as a card instead of the table (the grid view). */
   gridCard?: (row: DeviceRow) => ReactNode;
+  /**
+   * Draws the boot profiles of a multi-boot machine together, as the
+   * "Collapse linked inactive profiles" setting says (#14464). Default true.
+   * A list whose rows are one link group (the Linked Profiles tab) turns it
+   * off, so every profile is a plain row.
+   */
+  multibootGroups?: boolean;
   /** Each page of rows as it arrives, so the page's handlers know the rows they act on. */
   onRowsLoaded?: (rows: DeviceRow[]) => void;
   /** Columns drawn until the account chooses its own; defaults to the Devices page set. */
@@ -361,6 +368,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     onRowsLoaded,
     onMatchingTargets,
     gridCard,
+    multibootGroups = true,
     liveEvents,
     defaultColumns = DEVICE_LIST_DEFAULT_COLUMNS,
     onAccessDenied,
@@ -450,7 +458,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   reviewRef.current = review;
   // Link groups drawn together within the page: guest VMs under their VM host
   // (#14460), the boot profiles of a multi-boot machine (#14464).
-  const linkGroups = useLinkGroupLayout({ testId, grid: gridCard !== undefined });
+  const linkGroups = useLinkGroupLayout({ testId, grid: gridCard !== undefined, multiboot: multibootGroups });
   const attentionShown = useRef(false);
   // The visible columns, for the CSV export.
   const visibleColumns = useRef<string[]>([]);

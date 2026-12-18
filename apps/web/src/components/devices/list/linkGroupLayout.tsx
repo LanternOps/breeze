@@ -119,10 +119,20 @@ export interface LinkGroupLayout {
  * multi-boot machine folded. With `grid` nothing is collapsed or folded: the
  * grid draws no toggle, so it only orders.
  */
-export function useLinkGroupLayout({ testId, grid }: { testId: string; grid: boolean }): LinkGroupLayout {
+export function useLinkGroupLayout({
+  testId,
+  grid,
+  multiboot = true,
+}: {
+  testId: string;
+  grid: boolean;
+  /** False: multi-boot profiles are plain rows whatever the setting says. */
+  multiboot?: boolean;
+}): LinkGroupLayout {
   const { t } = useTranslation('devices');
-  const [collapseProfiles, setCollapseProfiles] = useState(() => readLinkedProfileCollapsePreference() === 'on');
-  useEffect(() => subscribeLinkedProfileCollapse((value) => setCollapseProfiles(value === 'on')), []);
+  const [collapseSetting, setCollapseSetting] = useState(() => readLinkedProfileCollapsePreference() === 'on');
+  useEffect(() => subscribeLinkedProfileCollapse((value) => setCollapseSetting(value === 'on')), []);
+  const collapseProfiles = multiboot && collapseSetting;
   const [collapsedHosts, setCollapsedHosts] = useState<ReadonlySet<string>>(() => new Set());
   const [expandedProfiles, setExpandedProfiles] = useState<ReadonlySet<string>>(() => new Set());
   const toggleHost = useCallback((groupId: string) => setCollapsedHosts((prev) => toggled(prev, groupId)), []);

@@ -160,6 +160,15 @@ describe('DeviceListView: multi-boot link groups (#14464)', () => {
     expect(screen.queryByTestId(`${LIST}-multiboot-toggle-${uuid(1)}`)).toBeNull();
   });
 
+  it('a list that turns multi-boot groups off draws every profile as a plain row', async () => {
+    serveDeviceList(fetchMock, () => ({ rows: [profile(1, 'online'), plain(4), profile(6, 'offline')], total: 3 }));
+    renderView({ multibootGroups: false });
+    await screen.findByTestId(`${LIST}-table`);
+    await within(table()).findAllByRole('row');
+    expect(drawn()).toEqual(['mb-1', 'pc-4', 'mb-6']);
+    for (const n of [1, 6]) expect(rowOf(n).className).not.toContain(EDGE);
+  });
+
   it('follows the setting while the list is open', async () => {
     await show([profile(1, 'online'), plain(4), profile(6, 'offline')]);
     expect(drawn()).toEqual(['mb-1', 'pc-4']);
