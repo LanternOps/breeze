@@ -19,6 +19,8 @@ const { authState, gateHits, requirePermissionMock, requireMfaMock, enable2faSta
     enable2faState: { value: true },
   };
 });
+// The partner's technician-triage switch (#8318 §9), read by the triage routes.
+const { technicianAccessState } = vi.hoisted(() => ({ technicianAccessState: { value: false } }));
 
 // requireScope and requireInteractiveSession are the REAL middleware so the
 // org-scope and machine-principal denials below test production code.
@@ -57,8 +59,13 @@ vi.mock('../services/unassignedPool/assignParkedDevice', () => ({
 vi.mock('../services/unassignedPool/parkedDeviceReads', () => ({ listParkedDevices: vi.fn(async () => []) }));
 vi.mock('../services/unassignedPool/incidentActions', () => ({
   setDeployKeyEnrollmentSwitch: vi.fn(),
+  setHoldingAreaTechnicianAccess: vi.fn(),
   expireDevicesParkedByDeployKey: vi.fn(),
 }));
+vi.mock('../services/unassignedPool/holdingAreaAccess', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/unassignedPool/holdingAreaAccess')>();
+  return { ...actual, readHoldingAreaTechnicianAccess: vi.fn(async () => technicianAccessState.value) };
+});
 vi.mock('../services/auditEvents', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/auditEvents')>();
   return { ...actual, writeAuditEvent: vi.fn() };
@@ -68,9 +75,9 @@ vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 import { preAssignmentRoutes } from './preAssignment';
 import { assignParkedDevice, assignParkedDevicesBulk } from '../services/unassignedPool/assignParkedDevice';
 import { listParkedDevices } from '../services/unassignedPool/parkedDeviceReads';
-import { expireDevicesParkedByDeployKey, setDeployKeyEnrollmentSwitch } from '../services/unassignedPool/incidentActions';
+import { expireDevicesParkedByDeployKey, setDeployKeyEnrollmentSwitch, setHoldingAreaTechnicianAccess } from '../services/unassignedPool/incidentActions';
 import { writeAuditEvent } from '../services/auditEvents';
-import { validateStepUpGrant, parkedAssignResourceDigest, parkedBulkAssignResourceDigest, preAssignmentEnableResourceDigest } from '../services/mfaStepUpGrant';
+import { validateStepUpGrant, parkedAssignResourceDigest, parkedBulkAssignResourceDigest, preAssignmentEnableResourceDigest, holdingAreaTechnicianAccessEnableResourceDigest } from '../services/mfaStepUpGrant';
 import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { PERMISSIONS } from '../services/permissions';
 
@@ -122,6 +129,17 @@ const ROUTES: Array<[string, () => Response | Promise<Response>]> = [
   ['POST /devices/assign-bulk', () => post('/pre-assignment/devices/assign-bulk', bulkBody)],
   ['POST /switch', () => post('/pre-assignment/switch', { enabled: false })],
   ['POST /deploy-keys/:id/expire-devices', () => post(`/pre-assignment/deploy-keys/${DEPLOY_KEY}/expire-devices`, {})],
+  ['POST /technician-access', () => post('/pre-assignment/technician-access', { enabled: false })],
+];
+// #8318 §9.2: what a technician limited to selected orgs may reach with the
+// switch on, and what stays with full partner admins.
+const TRIAGE_ROUTES = ROUTES.filter(([name]) => name.startsWith('GET /devices') || name.startsWith('POST /devices'));
+const FULL_ADMIN_ROUTES: Array<[string, () => Response | Promise<Response>]> = [
+  ...ROUTES.filter(([name]) => !name.startsWith('GET /devices') && !name.startsWith('POST /devices')),
+  ['POST /switch (on)', () => post('/pre-assignment/switch', { enabled: true, stepUpGrant: GRANT })],
+  ['POST /technician-access (on)', () => post('/pre-assignment/technician-access', { enabled: true, stepUpGrant: GRANT })],
+  ['GET /deploy-keys', () => app.request('/pre-assignment/deploy-keys')],
+  ['POST /deploy-keys/:id/revoke', () => post(`/pre-assignment/deploy-keys/${DEPLOY_KEY}/revoke`, {})],
 ];
 
 const originalPlatformFlag = process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED;
@@ -136,7 +154,9 @@ beforeEach(() => {
   gateHits.length = 0;
   enable2faState.value = true;
   authState.current = authFor();
+  technicianAccessState.value = false;
   vi.mocked(validateStepUpGrant).mockResolvedValue(true);
+  vi.mocked(setHoldingAreaTechnicianAccess).mockResolvedValue({ previous: true, enabled: false });
   vi.mocked(assignParkedDevice).mockResolvedValue({ ok: true, deviceId: DEVICE, targetOrgId: ORG, targetSiteId: SITE, ledgerEventId: 'l1' });
   vi.mocked(assignParkedDevicesBulk).mockResolvedValue({ ok: true, results: [] });
   vi.mocked(setDeployKeyEnrollmentSwitch).mockResolvedValue({ previous: true, enabled: false });
@@ -486,4 +506,190 @@ it('maps an unresolved network isolation to the lifecycle 409 response', async (
   const response = await post(`/pre-assignment/devices/${DEVICE}/assign`, assignBody);
   expect(response.status).toBe(409);
   expect(await response.json()).toEqual({ error: 'isolation_unresolved', message: 'Release network isolation first' });
+});
+
+// ---------------------------------------------------------------------------
+// #8318 §9 (wave H): triage by technicians limited to selected orgs.
+// ---------------------------------------------------------------------------
+
+describe('technician triage (§9.4 contract)', () => {
+  const technician = () => authFor({
+    partnerOrgAccess: 'selected',
+    accessibleOrgIds: [ORG],
+    user: { id: 'user-2', email: 'tech@example.com' },
+  });
+
+  it.each(ROUTES)('switch off: %s refuses a technician with the partner-wide 403 (today\'s rule)', async (_name, call) => {
+    authState.current = technician();
+    technicianAccessState.value = false;
+    const res = await call();
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe(PARTNER_WIDE_WRITE_DENIED_MESSAGE);
+    expect(listParkedDevices).not.toHaveBeenCalled();
+    expect(assignParkedDevice).not.toHaveBeenCalled();
+    expect(assignParkedDevicesBulk).not.toHaveBeenCalled();
+  });
+
+  it('switch on: a technician lists the whole park and is told their standing', async () => {
+    authState.current = technician();
+    technicianAccessState.value = true;
+    vi.mocked(listParkedDevices).mockResolvedValueOnce([{ id: DEVICE, hostname: 'h' } as any]);
+    const res = await app.request('/pre-assignment/devices');
+    expect(res.status).toBe(200);
+    expect(listParkedDevices).toHaveBeenCalledWith(PARTNER);
+    const body = await res.json();
+    expect(body.access).toEqual({ fullAdmin: false, technicianAccess: true });
+    expect(body.devices).toEqual([{ id: DEVICE, hostname: 'h' }]);
+  });
+
+  it.each(TRIAGE_ROUTES)('switch on: %s asks a technician for devices:write, not organizations:write', async (_name, call) => {
+    authState.current = technician();
+    technicianAccessState.value = true;
+    const res = await call();
+    expect(res.status).toBe(200);
+    const request = gateHits.find((h) => h.startsWith('mfa '))?.slice(4);
+    expect(request, 'MFA gate ran').toBeTruthy();
+    expect(gateHits).toContain(`perm:${PERMISSIONS.DEVICES_WRITE.resource}:${PERMISSIONS.DEVICES_WRITE.action} ${request}`);
+    expect(gateHits).not.toContain(`perm:${PERMISSIONS.ORGS_WRITE.resource}:${PERMISSIONS.ORGS_WRITE.action} ${request}`);
+  });
+
+  it('switch on: a technician\'s assignment reaches the service as their own, for their own partner', async () => {
+    authState.current = technician();
+    technicianAccessState.value = true;
+    const res = await post(`/pre-assignment/devices/${DEVICE}/assign`, assignBody);
+    expect(res.status).toBe(200);
+    expect(assignParkedDevice).toHaveBeenCalledWith(expect.objectContaining({
+      actor: expect.objectContaining({ partnerId: PARTNER, auth: expect.objectContaining({ partnerOrgAccess: 'selected' }) }),
+    }));
+  });
+
+  it('switch on: an assignment into an org the technician lacks is the service\'s 403', async () => {
+    authState.current = technician();
+    technicianAccessState.value = true;
+    vi.mocked(assignParkedDevice).mockResolvedValueOnce({
+      ok: false, deviceId: DEVICE, code: 'TARGET_ORG_ACCESS_DENIED', message: 'You can assign parked devices only into organizations you have access to',
+    });
+    const res = await post(`/pre-assignment/devices/${DEVICE}/assign`, assignBody);
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('TARGET_ORG_ACCESS_DENIED');
+  });
+
+  it('switch on: a technician of another partner is refused', async () => {
+    authState.current = technician();
+    technicianAccessState.value = true;
+    const res = await app.request(`/pre-assignment/devices?partnerId=${OTHER_PARTNER}`);
+    expect(res.status).toBe(403);
+    expect(listParkedDevices).not.toHaveBeenCalled();
+  });
+
+  it('switch on: a partner user with org access "none" is still refused', async () => {
+    authState.current = authFor({ partnerOrgAccess: 'none', accessibleOrgIds: [] });
+    technicianAccessState.value = true;
+    const res = await app.request('/pre-assignment/devices');
+    expect(res.status).toBe(403);
+  });
+
+  it.each(FULL_ADMIN_ROUTES)('switch on: %s stays with full partner admins', async (_name, call) => {
+    authState.current = technician();
+    technicianAccessState.value = true;
+    const res = await call();
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe(PARTNER_WIDE_WRITE_DENIED_MESSAGE);
+    expect(setDeployKeyEnrollmentSwitch).not.toHaveBeenCalled();
+    expect(setHoldingAreaTechnicianAccess).not.toHaveBeenCalled();
+    expect(expireDevicesParkedByDeployKey).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /pre-assignment/technician-access', () => {
+  it('turning it ON validates a grant bound to this partner and enabled=true, and audits', async () => {
+    vi.mocked(setHoldingAreaTechnicianAccess).mockResolvedValueOnce({ previous: false, enabled: true });
+    const res = await post('/pre-assignment/technician-access', { enabled: true, stepUpGrant: GRANT });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ enabled: true, previous: false });
+    expect(validateStepUpGrant).toHaveBeenCalledWith(GRANT, {
+      userId: 'user-1', operation: 'holding_area_technician_access_enable', authEpoch: 3, mfaEpoch: 4, sid: 'sid-1',
+      resourceDigest: holdingAreaTechnicianAccessEnableResourceDigest({ partnerId: PARTNER }),
+    });
+    expect(setHoldingAreaTechnicianAccess).toHaveBeenCalledWith(expect.objectContaining({
+      partnerId: PARTNER, enabled: true, stepUp: expect.objectContaining({ grantId: GRANT }),
+    }));
+    expect(writeAuditEvent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'partner.holding_area_technician_access.update',
+      resourceId: PARTNER,
+      details: expect.objectContaining({ enabled: true, previous: false, stepUp: 'grant' }),
+    }));
+  });
+
+  it('a deploy-key switch grant does not turn it on', async () => {
+    vi.mocked(validateStepUpGrant).mockImplementation(async (_id, binding) =>
+      binding.resourceDigest === preAssignmentEnableResourceDigest({ partnerId: PARTNER }));
+    const res = await post('/pre-assignment/technician-access', { enabled: true, stepUpGrant: GRANT });
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('STEP_UP_REQUIRED');
+    expect(setHoldingAreaTechnicianAccess).not.toHaveBeenCalled();
+  });
+
+  it('turning it ON without a grant is STEP_UP_REQUIRED and writes nothing', async () => {
+    const res = await post('/pre-assignment/technician-access', { enabled: true });
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('STEP_UP_REQUIRED');
+    expect(setHoldingAreaTechnicianAccess).not.toHaveBeenCalled();
+  });
+
+  it('turning it OFF needs no grant', async () => {
+    const res = await post('/pre-assignment/technician-access', { enabled: false });
+    expect(res.status).toBe(200);
+    expect(validateStepUpGrant).not.toHaveBeenCalled();
+    expect(setHoldingAreaTechnicianAccess).toHaveBeenCalledWith({ partnerId: PARTNER, enabled: false, stepUp: null });
+  });
+
+  it('does not need the platform flag (it opens no way in)', async () => {
+    delete process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED;
+    vi.mocked(setHoldingAreaTechnicianAccess).mockResolvedValueOnce({ previous: false, enabled: true });
+    const res = await post('/pre-assignment/technician-access', { enabled: true, stepUpGrant: GRANT });
+    expect(res.status).toBe(200);
+  });
+
+  it('a step-up refused inside the transaction is STEP_UP_REQUIRED and not audited', async () => {
+    vi.mocked(setHoldingAreaTechnicianAccess).mockResolvedValueOnce('STEP_UP_REQUIRED');
+    const res = await post('/pre-assignment/technician-access', { enabled: true, stepUpGrant: GRANT });
+    expect(res.status).toBe(403);
+    expect(writeAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it('an unknown partner is a 404', async () => {
+    vi.mocked(setHoldingAreaTechnicianAccess).mockResolvedValueOnce(null);
+    const res = await post('/pre-assignment/technician-access', { enabled: false });
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('GET /pre-assignment/access', () => {
+  it('a full partner admin can triage', async () => {
+    const res = await app.request('/pre-assignment/access');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ fullAdmin: true, technicianAccess: false, canTriage: true });
+  });
+
+  it('a technician can triage only while the switch is on', async () => {
+    authState.current = authFor({ partnerOrgAccess: 'selected', accessibleOrgIds: [ORG] });
+    expect(await (await app.request('/pre-assignment/access')).json())
+      .toEqual({ fullAdmin: false, technicianAccess: false, canTriage: false });
+    technicianAccessState.value = true;
+    expect(await (await app.request('/pre-assignment/access')).json())
+      .toEqual({ fullAdmin: false, technicianAccess: true, canTriage: true });
+  });
+
+  it('runs devices:write but not the MFA gate', async () => {
+    await app.request('/pre-assignment/access');
+    expect(gateHits).toContain(`perm:${PERMISSIONS.DEVICES_WRITE.resource}:${PERMISSIONS.DEVICES_WRITE.action} GET /pre-assignment/access`);
+    expect(gateHits.some((h) => h.startsWith('mfa '))).toBe(false);
+  });
+
+  it('refuses another partner and an organization-scope user', async () => {
+    expect((await app.request(`/pre-assignment/access?partnerId=${OTHER_PARTNER}`)).status).toBe(403);
+    authState.current = authFor({ scope: 'organization', orgId: ORG, partnerOrgAccess: undefined });
+    expect((await app.request('/pre-assignment/access')).status).toBe(403);
+  });
 });
