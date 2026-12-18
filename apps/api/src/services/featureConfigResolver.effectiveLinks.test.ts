@@ -10,6 +10,8 @@ afterEach(() => __setReviewedGroupsExecuteForTest(null));
 // IDENTITY. Asserting against the real `configPolicyEffectiveFeatureLinks`
 // object means a stubbed lookalike cannot make it pass, and a resolver left on
 // the base table cannot either.
+vi.mock('./configPolicyAutomationTriggerReads', async () =>
+  (await import('./__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
 vi.mock('../db', () => ({
   db: { select: vi.fn() },
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -134,8 +136,8 @@ describe('featureConfigResolver reads effective feature links', () => {
     // its execution identity on this id, so it has to be the child's, not the
     // authoring parent's.
     queue([
-      { automation: { id: 'auto-1' }, assignmentLevel: 'organization', assignmentTargetId: 'org-1', policyId: 'child-a', policyName: 'A' },
-      { automation: { id: 'auto-1' }, assignmentLevel: 'organization', assignmentTargetId: 'org-2', policyId: 'child-b', policyName: 'B' },
+      { automation: { id: 'auto-1', itemKey: 'item-1', triggerType: 'schedule', cronExpression: '0 * * * *', timezone: 'UTC' }, assignmentLevel: 'organization', assignmentTargetId: 'org-1', policyId: 'child-a', policyName: 'A' },
+      { automation: { id: 'auto-1', itemKey: 'item-1', triggerType: 'schedule', cronExpression: '0 * * * *', timezone: 'UTC' }, assignmentLevel: 'organization', assignmentTargetId: 'org-2', policyId: 'child-b', policyName: 'B' },
     ]);
     const rows = await scanScheduledAutomations();
     expect(rows.map((r) => r.policyId)).toEqual(['child-a', 'child-b']);

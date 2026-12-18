@@ -359,7 +359,8 @@
       "no_target_devices": "No devices were targeted.",
       "no_admitted_members": "The reviewed group has no admitted devices.",
       "policy_inactive": "The configuration policy is not active.",
-      "all_devices_in_maintenance": "All target devices were in a maintenance window."
+      "all_devices_in_maintenance": "All target devices were in a maintenance window.",
+      "all_devices_covered": "Every target device already ran this automation within its quiet period."
     },
     "notAdmitted_one": "{{count}} proposal not admitted",
     "notAdmitted_other": "{{count}} proposals not admitted",
