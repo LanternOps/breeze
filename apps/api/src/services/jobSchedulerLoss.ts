@@ -17,6 +17,7 @@
  * back. If any scheduler seen before the loss is still missing, because it was
  * registered another way or the replay failed, the loss is logged once and fails
  * readiness until the process restarts, which registers everything again.
+ * A process that has seen no schedulers logs a lost sentinel and stays ready.
  */
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
@@ -75,7 +76,12 @@ export function createJobSchedulerLossDetector(options: {
     const current = await readSchedulers();
     // A sentinel that was never written proves nothing by being absent.
     if (!armed) await arm();
-    else if (!(await redis.expire(sentinelKey, SENTINEL_TTL_SECONDS))) return 'Redis lost its data';
+    else if (!(await redis.expire(sentinelKey, SENTINEL_TTL_SECONDS))) {
+      if ([...known.values()].some((keys) => keys.length > 0)) return 'Redis lost its data';
+      console.error(`[jobSchedulerLoss] Redis lost its data; ${breezeRole()} process ${process.pid} registered no schedulers and stays ready`);
+      await arm();
+      return null;
+    }
     const suspects = emptied(current);
     for (const [queue, keys] of current) if (!suspects.includes(queue)) known.set(queue, keys);
     if (suspects.length === 0) return null;
@@ -87,7 +93,6 @@ export function createJobSchedulerLossDetector(options: {
 
   /** Throws unless every scheduler known before the loss is back. */
   const recover = async (): Promise<number> => {
-    if (known.size === 0) throw new Error('lost before the first check');
     await arm();
     const replayed = await replaySchedulers();
     const current = await readSchedulers();

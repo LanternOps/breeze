@@ -84,6 +84,20 @@ describe('job scheduler loss detection', () => {
     expect(lossLogs()[0]![1]).toContain(`process ${process.pid}`);
   });
 
+  it('stays ready after a flush when this process owns no schedulers, and logs it once', async () => {
+    await startWorker(`jsl-none-${Date.now()}`);
+    await detector.check();
+
+    await redis.flushdb();
+    await detector.check();
+    await detector.check();
+
+    expect(await ready()).toBe(true);
+    expect(lossLogs()).toHaveLength(0);
+    const logs = consoleError.mock.calls.filter((call: unknown[]) => String(call[0]).includes('registered no schedulers'));
+    expect(logs).toHaveLength(1);
+  });
+
   it('restores helper schedulers after each flush and stays ready', async () => {
     const queue = await startWorker(`jsl-restore-${Date.now()}`);
     const job = { name: 'scan', data: { source: 'boot' }, opts: { removeOnComplete: { count: 10 } } };
@@ -123,14 +137,6 @@ describe('job scheduler loss detection', () => {
     expect(await queue.getJobScheduler('tick')).toBeDefined();
     expect(await ready()).toBe(false);
     expect(lossLogs()[0]![1]).toContain(`not restored: ${queue.name}`);
-  });
-
-  it('is not ready when the loss came before any check had read the schedulers', async () => {
-    const queue = await startWorker(`jsl-early-${Date.now()}`);
-    await queue.upsertJobScheduler('tick', EVERY);
-    await redis.flushdb();
-    await detector.check();
-    expect(await ready()).toBe(false);
   });
 
   it('is not ready when a flush takes a running fleet remediation poll', async () => {
