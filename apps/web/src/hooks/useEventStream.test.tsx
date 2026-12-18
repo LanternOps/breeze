@@ -249,6 +249,30 @@ describe('useEventStream ticket failure handling', () => {
     warn.mockRestore();
   });
 
+  it('backs off exponentially between 503 retries and caps the delay at 30 s', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchMock.mockResolvedValue(failure(503));
+
+    renderHook(() => useEventStream({ onEvent: vi.fn() }));
+    await act(async () => {});
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    let calls = 1;
+    let already = 100; // time elapsed since the last request
+    for (const delay of [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000]) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(delay - 100 - already); });
+      already = 0;
+      expect(fetchMock).toHaveBeenCalledTimes(calls);
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      calls++;
+      expect(fetchMock).toHaveBeenCalledTimes(calls);
+    }
+    warn.mockRestore();
+  });
+
   it.each([401, 400, 404])('gives up after five consecutive %i ticket answers', async (status) => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

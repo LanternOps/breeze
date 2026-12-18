@@ -200,6 +200,36 @@ describe('an OAuth provider model without a table, on two API processes', () => 
     await expect(adapter(A, 'PushedAuthorizationRequest').find('live-newest')).resolves.toEqual({ jti: 'live-newest' });
   });
 
+  it('an index written by the previous release, with no expiry index, still holds the cap', async () => {
+    const hash = (id: string) => createHash('sha256').update(id).digest('hex');
+    const redis = getTestRedis();
+    // What the previous release leaves: records and an insertion-ordered index, nothing else.
+    for (const [i, id] of ['old-1', 'old-2'].entries()) {
+      await redis.set(`oauth:model:PushedAuthorizationRequest:${hash(id)}`, JSON.stringify({
+        payload: {}, restoreJti: true, save: randomUUID(), expiresAt: Date.now() + 60_000,
+      }), 'PX', 60_000);
+      await redis.zadd('oauth:model-index:PushedAuthorizationRequest', i + 1, hash(id));
+    }
+    await A.store.saveRedisModel('PushedAuthorizationRequest', 'new-1', { jti: 'new-1' }, { expiresInSeconds: 60, cap: 2 });
+
+    await expect(adapter(B, 'PushedAuthorizationRequest').find('old-1')).resolves.toBeUndefined();
+    await expect(adapter(B, 'PushedAuthorizationRequest').find('old-2')).resolves.toEqual({ jti: 'old-2' });
+    await expect(adapter(B, 'PushedAuthorizationRequest').find('new-1')).resolves.toEqual({ jti: 'new-1' });
+  });
+
+  it('trims more expired entries than one ZREM call takes', async () => {
+    const redis = getTestRedis();
+    const members = Array.from({ length: 2_500 }, (_, i) => `expired-${i}`);
+    await redis.zadd('oauth:model-index:PushedAuthorizationRequest', ...members.flatMap((m, i) => [i + 1, m]));
+    await redis.zadd('oauth:model-expiry:PushedAuthorizationRequest', ...members.flatMap((m) => [1, m]));
+
+    await A.store.saveRedisModel('PushedAuthorizationRequest', 'after', { jti: 'after' }, { expiresInSeconds: 60, cap: 10 });
+
+    expect(await redis.zcard('oauth:model-index:PushedAuthorizationRequest')).toBe(1);
+    expect(await redis.zcard('oauth:model-expiry:PushedAuthorizationRequest')).toBe(1);
+    await expect(adapter(B, 'PushedAuthorizationRequest').find('after')).resolves.toEqual({ jti: 'after' });
+  });
+
   it('keeps no expiry entry for a record saved again without a TTL, or destroyed', async () => {
     const hash = (id: string) => createHash('sha256').update(id).digest('hex');
     const expiryKey = 'oauth:model-expiry:RegistrationAccessToken';

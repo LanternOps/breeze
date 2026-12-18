@@ -748,25 +748,29 @@ describe('follow-ups before the shared directory ships (#14327)', () => {
 
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
-    let reached!: (file: string) => void;
-    const inUpload = new Promise<string>((resolve) => { reached = resolve; });
+    let reached!: (at: { file: string; pid: number }) => void;
+    const inUpload = new Promise<{ file: string; pid: number }>((resolve) => { reached = resolve; });
     vi.mocked(uploadBinary).mockImplementationOnce(async (file: string, _key: string, checksum?: string) => {
-      reached(file);
+      // Inside the completion's transaction: its connection is the one to kill.
+      const [row] = await A.database.db.execute(sql`SELECT pg_backend_pid() AS pid`) as unknown as Array<{ pid: number }>;
+      reached({ file, pid: Number(row!.pid) });
       await gate;
       uploaded.push({ checksum: checksum!, bytes: await readFile(file) });
     });
     const completing = Promise.resolve(call(A, `/${id}/complete`, { method: 'POST' }));
-    const assembled = await inUpload;
+    const { file: assembled, pid } = await inUpload;
     expect(path.basename(assembled)).toMatch(/^assembled-/);
 
-    const killed = await getTestDb().execute(sql`SELECT pg_terminate_backend(pid) AS killed FROM pg_stat_activity
-      WHERE state LIKE 'idle in transaction%' AND pid <> pg_backend_pid() AND usename = 'breeze_app'`) as unknown as Array<{ killed: boolean }>;
-    expect(killed.filter((row) => row.killed).length).toBeGreaterThan(0);
+    const [killed] = await getTestDb().execute(sql`SELECT pg_terminate_backend(${pid}) AS killed`) as unknown as Array<{ killed: boolean }>;
+    expect(killed!.killed).toBe(true);
+    await until(async () => ((await getTestDb().execute(sql`SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE pid = ${pid}`)) as unknown as Array<{ n: number }>)[0]!.n === 0);
+    // Room for the transaction's rejection to reach the route.
     await pause(300);
     expect(existsSync(assembled), 'the file must stay while the completion uses it').toBe(true);
     release();
     const res = await completing;
-    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(res.status, await res.clone().text()).toBe(500);
     expect(uploaded).toHaveLength(1);
     expect(uploaded[0]!.bytes.equals(FILE)).toBe(true);
     // Removed once the completion has settled.
@@ -817,25 +821,31 @@ describe('follow-ups before the shared directory ships (#14327)', () => {
   for (const mode of ['configured', 'shared'] as const) {
     runDb(`the cleanup removes legacy staging files past the session age limit, mode ${mode}`, async () => {
       configure(mode);
+      vi.stubEnv('SOFTWARE_UPLOAD_SESSION_MAX_AGE_HOURS', '24');
       const dir = path.join(root, 'uploads');
       await mkdir(dir, { recursive: true });
       const stale = path.join(dir, `${randomUUID()}.upload`);
       const recent = path.join(dir, `${randomUUID()}.upload`);
       const other = path.join(dir, 'notes.upload.txt');
-      for (const file of [stale, recent, other]) await writeFile(file, 'x');
-      const old = new Date(Date.now() - 25 * 3_600_000);
-      await utimes(stale, old, old);
-      await utimes(other, old, old);
-      await utimes(recent, new Date(Date.now() - 23 * 3_600_000), new Date(Date.now() - 23 * 3_600_000));
+      const notAFile = path.join(dir, `${randomUUID()}.upload`);
+      try {
+        for (const file of [stale, recent, other]) await writeFile(file, 'x');
+        await mkdir(notAFile);
+        const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
+        for (const entry of [stale, other, notAFile]) await utimes(entry, hoursAgo(25), hoursAgo(25));
+        await utimes(recent, hoursAgo(23), hoursAgo(23));
 
-      const result = await A.cleanup.runSoftwareUploadSessionCleanup();
+        const result = await A.cleanup.runSoftwareUploadSessionCleanup();
 
-      expect(existsSync(stale)).toBe(false);
-      expect(existsSync(recent)).toBe(true);
-      expect(existsSync(other)).toBe(true);
-      expect(result.orphanFilesRemoved).toBeGreaterThanOrEqual(1);
-      await rm(recent);
-      await rm(other);
+        expect(existsSync(stale)).toBe(false);
+        expect(existsSync(recent)).toBe(true);
+        expect(existsSync(other)).toBe(true);
+        expect(existsSync(notAFile)).toBe(true);
+        expect(result.orphanFilesRemoved).toBeGreaterThanOrEqual(1);
+      } finally {
+        vi.unstubAllEnvs();
+        for (const entry of [stale, recent, other, notAFile]) await rm(entry, { recursive: true, force: true });
+      }
     });
   }
 });
