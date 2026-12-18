@@ -9,9 +9,11 @@
  *    and a real source org too (its row is retired). A PARKED source needs
  *    the partner's technician-triage switch on (§9, wave H), and even then a
  *    HINT-ONLY reattach of a source a deploy key parked stays with full
- *    partner admins (§9.3): 403 `full_admin_required` either way. Whether the
- *    source was key-parked is read from its `enrolled` ledger row and fails
- *    closed (unassignedPool/holdingAreaAccess.ts).
+ *    partner admins (§9.3): 403 `full_admin_required` either way. That rule
+ *    follows how the source was parked, not where it sits now: a key-parked
+ *    device a technician (or anyone) assigned into an org stays behind it.
+ *    Whether the source was key-parked is read from the holding-area ledger
+ *    and fails closed (unassignedPool/holdingAreaAccess.ts).
  *  - Either way `devices:write` + `devices:delete` (the partner role's grants;
  *    wildcards honoured).
  *
@@ -38,7 +40,7 @@ import { canManagePartnerWidePolicies } from '../partnerWideAccess';
 import { permissionGrantMatches } from '../permissionMatching';
 import { getRolePermissionGrants } from '../roleInheritance';
 import { UNASSIGNED_POOL_ORG_TYPE } from '../unassignedPool/orgType';
-import { isParkedByDeployKey, readHoldingAreaTechnicianAccess } from '../unassignedPool/holdingAreaAccess';
+import { isParkedByDeployKey, readHoldingAreaTechnicianAccess, wasParkedByDeployKey } from '../unassignedPool/holdingAreaAccess';
 import type { ReattachEvidenceLevel } from './evidence';
 
 /** The org statuses a user can reach (middleware/auth.ts computeAccessibleOrgIds). */
@@ -69,15 +71,16 @@ export interface ReattachAccessScope {
   sourceParked: boolean;
   targetOrgId: string;
   /**
-   * For a PARKED source acted on by a technician limited to selected orgs
-   * (§9.3): the partner's technician-triage switch, whether a deploy key
-   * parked the source, and the evidence level of the reattach. Absent means
-   * switch off, which fails closed (`loadParkedTriageFacts` reads them).
+   * For any source acted on by a technician limited to selected orgs (§9.3):
+   * the partner's technician-triage switch (only a parked source needs it),
+   * whether a deploy key parked the source at any point, and the evidence
+   * level of the reattach. Absent fails closed: the switch off and the source
+   * treated as key-parked (`loadTechnicianTriageFacts` reads them).
    */
-  parkedTriage?: ParkedTriageFacts;
+  triage?: TechnicianTriageFacts;
 }
 
-export interface ParkedTriageFacts {
+export interface TechnicianTriageFacts {
   technicianAccess: boolean;
   keyParked: boolean;
   evidenceLevel: ReattachEvidenceLevel;
@@ -145,17 +148,20 @@ export function canActorReattach(
   // triage switch, and a hint-only reattach of a source a deploy key parked
   // stays with full partner admins (the route for adopting a rogue device: a
   // leaked image key parks it, forged hints make it look like a known one).
+  // The second rule follows the source's provenance, wherever it is now: a
+  // key-parked device assigned into an org first is held to it all the same,
+  // or two permitted steps (assign, then reattach) would add up to it.
+  const triage = scope.triage;
   if (scope.sourceParked) {
-    const triage = scope.parkedTriage;
     if (!triage?.technicianAccess || membership.orgAccess !== 'selected') {
       return { allowed: false, code: 'full_admin_required' };
     }
-    if (triage.evidenceLevel !== 'tpm_continuity' && triage.keyParked) {
-      return { allowed: false, code: 'full_admin_required' };
-    }
-    return { allowed: true, fullAdmin: false };
+  } else if (!reachable(scope.sourceOrgId)) {
+    return { allowed: false, code: 'org_access_denied' };
   }
-  if (!reachable(scope.sourceOrgId)) return { allowed: false, code: 'org_access_denied' };
+  if ((triage?.evidenceLevel ?? 'hint') !== 'tpm_continuity' && (triage?.keyParked ?? true)) {
+    return { allowed: false, code: 'full_admin_required' };
+  }
   return { allowed: true, fullAdmin: false };
 }
 
@@ -180,25 +186,32 @@ export function canActorActOnReattachEvidence(
 }
 
 /**
- * The §9.3 facts for a PARKED source, read through `exec` (the caller's
- * system-scope transaction, after the holding-area lock where the caller
- * holds it): the partner's technician-triage switch and whether a deploy key
- * parked the source. Only needed when the actor is not a full partner admin;
- * `canActorReattach` treats their absence as the switch off.
+ * The §9.3 facts for a technician's reattach, read through `exec` (the
+ * caller's system-scope transaction, after the holding-area lock where the
+ * caller holds it): the partner's technician-triage switch and whether a
+ * deploy key parked the source, now (a parked source) or before it was
+ * assigned out of the holding area (any other). Only needed when the actor is
+ * not a full partner admin; `canActorReattach` treats their absence as the
+ * switch off and the source key-parked.
  */
-export async function loadParkedTriageFacts(
+export async function loadTechnicianTriageFacts(
   exec: Pick<typeof db, 'select'>,
-  input: { partnerId: string; sourceDeviceId: string; evidenceLevel: ReattachEvidenceLevel },
-): Promise<ParkedTriageFacts> {
+  input: { partnerId: string; sourceDeviceId: string; sourceParked: boolean; evidenceLevel: ReattachEvidenceLevel },
+): Promise<TechnicianTriageFacts> {
   const technicianAccess = await readHoldingAreaTechnicianAccess(input.partnerId, exec);
-  // Off: nothing else matters, and the ledger is not read.
-  const keyParked = technicianAccess ? await isParkedByDeployKey(exec, input.sourceDeviceId) : true;
+  let keyParked: boolean;
+  if (input.sourceParked) {
+    // Off: nothing else matters for a parked source, and the ledger is not read.
+    keyParked = technicianAccess ? await isParkedByDeployKey(exec, input.sourceDeviceId) : true;
+  } else {
+    keyParked = await wasParkedByDeployKey(exec, input.sourceDeviceId);
+  }
   return { technicianAccess, keyParked, evidenceLevel: input.evidenceLevel };
 }
 
-/** Whether `actor` would need the §9.3 facts: a parked source and no full partner admin. */
-export function needsParkedTriageFacts(actor: ReattachActorAccess | null, sourceParked: boolean): boolean {
-  return sourceParked && actor?.membership?.orgAccess === 'selected';
+/** Whether `actor` needs the §9.3 facts: not a full partner admin, whatever the source. */
+export function needsTechnicianTriageFacts(actor: ReattachActorAccess | null): boolean {
+  return actor?.membership?.orgAccess === 'selected';
 }
 
 /** A query handle: the ambient `db` or a transaction. */

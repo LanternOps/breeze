@@ -186,9 +186,11 @@ preAssignmentRoutes.get('/devices', ...triageGates, zValidator('query', partnerQ
   const auth = c.get('auth');
   const partner = await resolveTriagePartner(c, auth, c.req.valid('query').partnerId);
   if (!partner.ok) return partner.response;
+  // A technician's resolution already read the switch: reuse it, so the
+  // answer cannot disagree with the read that let them in.
   const [parked, technicianAccess] = await Promise.all([
     listParkedDevices(partner.partnerId),
-    readHoldingAreaTechnicianAccess(partner.partnerId),
+    partner.technicianAccess ?? readHoldingAreaTechnicianAccess(partner.partnerId),
   ]);
   return c.json({
     access: { fullAdmin: partner.role === 'full_admin', technicianAccess },

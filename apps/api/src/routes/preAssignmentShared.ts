@@ -95,7 +95,16 @@ export function resolvePartner(c: Context, auth: AuthContext, requested: string 
 }
 
 export type TriagePartnerResolution =
-  | { ok: true; partnerId: string; role: HoldingAreaRole }
+  | {
+    ok: true;
+    partnerId: string;
+    role: HoldingAreaRole;
+    /**
+     * The switch as this resolution read it: only a technician's resolution
+     * reads it (and it was on). A full admin's does not read it.
+     */
+    technicianAccess?: boolean;
+  }
   | { ok: false; response: Response };
 
 /**
@@ -115,7 +124,7 @@ export async function resolveTriagePartner(
   if (auth.scope !== 'partner' || !auth.partnerId || (requested && requested !== auth.partnerId)) return admin;
   const technicianAccess = await readHoldingAreaTechnicianAccess(auth.partnerId);
   if (holdingAreaRole(auth, technicianAccess) !== 'technician') return admin;
-  return { ok: true, partnerId: auth.partnerId, role: 'technician' };
+  return { ok: true, partnerId: auth.partnerId, role: 'technician', technicianAccess };
 }
 
 export type PreAssignmentStepUpOperation = Extract<

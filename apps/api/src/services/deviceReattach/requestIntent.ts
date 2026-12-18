@@ -45,9 +45,9 @@ import { isUnassignedPoolOrgType } from '../unassignedPool/orgType';
 import { isHiddenOrgType } from '../unassignedPool/visibility';
 import {
   canActorReattach,
-  loadParkedTriageFacts,
+  loadTechnicianTriageFacts,
   loadReattachActor,
-  needsParkedTriageFacts,
+  needsTechnicianTriageFacts,
   type ReattachAccessDenial,
 } from './access';
 import { writeReattachAudit } from './audit';
@@ -288,14 +288,16 @@ export async function requestDeviceReattach(input: RequestDeviceReattachInput): 
       }
       const sourceParked = isUnassignedPoolOrgType(source.orgType);
 
-      // §9.3 (wave H): a technician on a parked source. Read under the
-      // holding-area lock taken above. The level is the one the requester
-      // asked for; a `tpm_continuity` the pair no longer has is refused below
+      // §9.3 (wave H): a technician, on a parked source or on one assigned
+      // out of the holding area. Read under the holding-area lock taken
+      // above. The level is the one the requester asked for; a
+      // `tpm_continuity` the pair no longer has is refused below
       // (`evidence_changed`), so it is never stronger than what holds.
-      const parkedTriage = needsParkedTriageFacts(actor, sourceParked)
-        ? await loadParkedTriageFacts(tx, {
+      const triage = needsTechnicianTriageFacts(actor)
+        ? await loadTechnicianTriageFacts(tx, {
           partnerId,
           sourceDeviceId: source.id,
+          sourceParked,
           evidenceLevel: input.expectedEvidenceLevel === 'tpm_continuity' ? 'tpm_continuity' : 'hint',
         })
         : undefined;
@@ -304,7 +306,7 @@ export async function requestDeviceReattach(input: RequestDeviceReattachInput): 
         sourceOrgId: source.orgId,
         sourceParked,
         targetOrgId: target.orgId,
-        parkedTriage,
+        triage,
       });
       if (!access.allowed) {
         refuse(ACCESS_DENIAL_STATUS[access.code], access.code, ACCESS_DENIAL_MESSAGES[access.code]);

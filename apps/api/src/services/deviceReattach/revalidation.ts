@@ -29,9 +29,9 @@
 import type { DeviceReattachIntent } from '../../db/schema';
 import {
   canActorReattach,
-  loadParkedTriageFacts,
+  loadTechnicianTriageFacts,
   loadReattachActor,
-  needsParkedTriageFacts,
+  needsTechnicianTriageFacts,
   REACHABLE_ORG_STATUSES,
 } from './access';
 import { wasRetiredReattachSource, type LockedReattachDevice, type ReattachTx } from './intentStore';
@@ -59,17 +59,24 @@ export async function revalidateLockedIntent(
   const actor = intent.requestedBy ? await loadReattachActor(tx, intent.requestedBy, intent.partnerId) : null;
   // §9.3 (wave H): a technician's parked-source intent hangs on the
   // partner's technician-triage switch. Re-read here: turned off since the
-  // request, the intent is cancelled (`requester_revoked`). Authoritative at
-  // confirm, which holds the holding-area lock its writer takes.
-  const parkedTriage = needsParkedTriageFacts(actor, intent.sourceParked)
-    ? await loadParkedTriageFacts(tx, { partnerId: intent.partnerId, sourceDeviceId: source.id, evidenceLevel: intent.evidenceLevel })
+  // request, the intent is cancelled (`requester_revoked`). The source's
+  // deploy-key provenance is re-read for every technician intent, parked
+  // source or not. Authoritative at confirm, which holds the holding-area
+  // lock its writer takes.
+  const triage = needsTechnicianTriageFacts(actor)
+    ? await loadTechnicianTriageFacts(tx, {
+      partnerId: intent.partnerId,
+      sourceDeviceId: source.id,
+      sourceParked: intent.sourceParked,
+      evidenceLevel: intent.evidenceLevel,
+    })
     : undefined;
   const access = canActorReattach(actor, {
     partnerId: intent.partnerId,
     sourceOrgId: source.orgId,
     sourceParked: intent.sourceParked,
     targetOrgId: target.orgId,
-    parkedTriage,
+    triage,
   });
   if (!access.allowed) return 'requester_revoked';
 

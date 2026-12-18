@@ -17,6 +17,7 @@ vi.mock('../../db', () => ({
 import {
   holdingAreaRole,
   isParkedByDeployKey,
+  wasParkedByDeployKey,
   isSelectedOrgTechnician,
   readHoldingAreaTechnicianAccess,
   technicianReachesOrg,
@@ -65,5 +66,33 @@ describe('holding-area access (#8318 §9)', () => {
     expect(await isParkedByDeployKey(exec([{ deployKeyId: 'k1' }]), 'd1')).toBe(true);
     expect(await isParkedByDeployKey(exec([{ deployKeyId: null }]), 'd1')).toBe(false);
     expect(await isParkedByDeployKey(exec([]), 'd1')).toBe(true);
+  });
+
+  // #14051 review: the provenance of a device that has left the holding area.
+  it('was key-parked from the device\'s whole holding-area history (§9.3)', async () => {
+    type Row = { eventType: string; deployKeyId: string | null };
+    const exec = (ledger: Row[]) => {
+      const q: any = { from: () => q, where: () => q, orderBy: () => Promise.resolve(ledger) };
+      return { select: vi.fn(() => q) } as any;
+    };
+    // Newest first, as the query orders them.
+    expect(await wasParkedByDeployKey(exec([
+      { eventType: 'assigned', deployKeyId: null },
+      { eventType: 'enrolled', deployKeyId: 'k1' },
+    ]), 'd1')).toBe(true);
+    expect(await wasParkedByDeployKey(exec([
+      { eventType: 'assigned', deployKeyId: null },
+      { eventType: 'enrolled', deployKeyId: null },
+    ]), 'd1')).toBe(false);
+    // The latest parking decides: parked again later by a key.
+    expect(await wasParkedByDeployKey(exec([
+      { eventType: 'enrolled', deployKeyId: 'k2' },
+      { eventType: 'assigned', deployKeyId: null },
+      { eventType: 'enrolled', deployKeyId: null },
+    ]), 'd1')).toBe(true);
+    // Holding-area history with no enrolled row fails closed.
+    expect(await wasParkedByDeployKey(exec([{ eventType: 'assigned', deployKeyId: null }]), 'd1')).toBe(true);
+    // Never parked.
+    expect(await wasParkedByDeployKey(exec([]), 'd1')).toBe(false);
   });
 });

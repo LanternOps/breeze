@@ -15,11 +15,12 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, withSystemDbAccessContext } from '../../db';
-import { auditLogs, deviceReattachIntents, deviceReattachments, devices, organizations, partnerUsers } from '../../db/schema';
+import { auditLogs, devicePoolAssignmentEvents, deviceReattachIntents, deviceReattachments, devices, organizations, partnerUsers } from '../../db/schema';
 import { agentCredentialUseKey } from '../../services/agentCredentialUse';
 import { setAgentPresence } from '../../services/agentPresence';
 import { loadReattachActor } from '../../services/deviceReattach/access';
 import { cancelReattachIntent, requestDeviceReattach } from '../../services/deviceReattach/requestIntent';
+import { assignParkedDevice, type ParkedAssignmentActor } from '../../services/unassignedPool/assignParkedDevice';
 import { getRedis } from '../../services/redis';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
 
@@ -397,6 +398,99 @@ describe('requestDeviceReattach (#8318 §8)', () => {
         await setTechnicianTriage(tenant, true);
         const target = await silentTarget(tenant.orgA);
         expect(await request(tenant, (await parkedSource(tenant)).id, target.id, { actor: { userId: tenant.techA.id } }))
+          .toMatchObject({ ok: false, status: 403, code: 'full_admin_required' });
+      });
+
+      // #14051 review: the rule follows how the source was parked, not where it
+      // sits. A technician assigns a key-parked device into their org (allowed
+      // with the switch on), then asks for a hint-only reattach of it as an
+      // ordinary org A source: still a full partner admin's call.
+      it('a key-parked source the technician assigned into their org first is still refused hint-only', async () => {
+        const tenant = await seedReattachTenant();
+        await setTechnicianTriage(tenant, true);
+        const source = await parkedSource(tenant);
+        await recordParkedEnrollment(tenant, source, randomUUID());
+        const target = await silentTarget(tenant.orgA);
+
+        const technician: ParkedAssignmentActor = {
+          partnerId: tenant.partnerId,
+          allowedSiteIds: undefined,
+          auth: {
+            scope: 'partner',
+            partnerId: tenant.partnerId,
+            partnerOrgAccess: 'selected',
+            accessibleOrgIds: [tenant.orgA.orgId],
+            user: { id: tenant.techA.id, email: tenant.techA.email, name: 'Tech' },
+          } as never,
+        };
+        const assigned = await assignParkedDevice({
+          actor: technician,
+          item: { deviceId: source.id, targetOrgId: tenant.orgA.orgId, targetSiteId: tenant.orgA.siteId },
+          stepUp: null,
+          audit: { req: { header: () => undefined } } as never,
+        });
+        expect(assigned).toMatchObject({ ok: true });
+        expect((await readDevice(source.id))?.orgId).toBe(tenant.orgA.orgId);
+
+        expect(await request(tenant, source.id, target.id, { actor: { userId: tenant.techA.id } }))
+          .toMatchObject({ ok: false, status: 403, code: 'full_admin_required' });
+        expect(await getTestDb().select({ id: deviceReattachIntents.id }).from(deviceReattachIntents)
+          .where(eq(deviceReattachIntents.sourceDeviceId, source.id))).toHaveLength(0);
+
+        // Switch off makes no difference once the device is out of the park.
+        await setTechnicianTriage(tenant, false);
+        expect(await request(tenant, source.id, target.id, { actor: { userId: tenant.techA.id } }))
+          .toMatchObject({ ok: false, status: 403, code: 'full_admin_required' });
+
+        // A full partner admin may still do it.
+        expect((await request(tenant, source.id, target.id)).ok).toBe(true);
+      });
+
+      it('a source a deploy key did not park keeps the technician\'s hint-only reattach after assignment', async () => {
+        const tenant = await seedReattachTenant();
+        await setTechnicianTriage(tenant, true);
+        const source = await parkedSource(tenant);
+        await recordParkedEnrollment(tenant, source, null);
+        const target = await silentTarget(tenant.orgA);
+        // The assignment as the service records it: moved, with its ledger row.
+        await getTestDb().update(devices)
+          .set({ orgId: tenant.orgA.orgId, siteId: tenant.orgA.siteId })
+          .where(eq(devices.id, source.id));
+        await getTestDb().insert(devicePoolAssignmentEvents).values({
+          partnerId: tenant.partnerId,
+          deviceId: source.id,
+          deviceAgentId: source.agentId,
+          eventType: 'assigned',
+          fromOrgId: tenant.pool.orgId,
+          toOrgId: tenant.orgA.orgId,
+          assignmentMethod: 'manual',
+          assignedByUserId: tenant.admin.id,
+          parkedAt: new Date(Date.now() - 60_000),
+          parkedDurationSeconds: 60,
+        });
+        const result = await request(tenant, source.id, target.id, { actor: { userId: tenant.techA.id } });
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(await readIntent(result.intent.id)).toMatchObject({ requestedBy: tenant.techA.id, sourceParked: false });
+      });
+
+      it('fails closed: an assigned source with holding-area history but no enrolled row counts as key-parked', async () => {
+        const tenant = await seedReattachTenant();
+        const source = await seedAgentDevice(tenant.orgA, { rebindProtocolVersion: 1 });
+        await getTestDb().insert(devicePoolAssignmentEvents).values({
+          partnerId: tenant.partnerId,
+          deviceId: source.id,
+          deviceAgentId: source.agentId,
+          eventType: 'assigned',
+          fromOrgId: tenant.pool.orgId,
+          toOrgId: tenant.orgA.orgId,
+          assignmentMethod: 'manual',
+          assignedByUserId: tenant.admin.id,
+          parkedAt: new Date(Date.now() - 60_000),
+          parkedDurationSeconds: 60,
+        });
+        const target = await silentTarget(tenant.orgA);
+        expect(await request(tenant, source.id, target.id, { actor: { userId: tenant.techA.id } }))
           .toMatchObject({ ok: false, status: 403, code: 'full_admin_required' });
       });
 

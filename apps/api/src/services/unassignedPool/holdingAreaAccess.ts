@@ -100,3 +100,27 @@ export async function isParkedByDeployKey(exec: Exec, deviceId: string): Promise
   if (!row) return true;
   return row.deployKeyId !== null;
 }
+
+/**
+ * The same provenance for a device that is NOT parked now (§9.3, #14051
+ * review): assigning a key-parked device out of the holding area must not
+ * clear the fact the rule keys on. The ledger is append-only and keyed by
+ * device id with no FK, so a device's parking history outlives its
+ * assignment. Three outcomes:
+ *  - its latest `enrolled` row names a deploy key: key-parked;
+ *  - it has holding-area rows but no `enrolled` row: key-parked (fails
+ *    closed, as `isParkedByDeployKey` does for a parked device);
+ *  - it has no holding-area rows at all: it was never parked, so not.
+ * System-context executor only (F13).
+ */
+export async function wasParkedByDeployKey(exec: Exec, deviceId: string): Promise<boolean> {
+  const rows = await exec
+    .select({ eventType: devicePoolAssignmentEvents.eventType, deployKeyId: devicePoolAssignmentEvents.deployKeyId })
+    .from(devicePoolAssignmentEvents)
+    .where(eq(devicePoolAssignmentEvents.deviceId, deviceId))
+    .orderBy(desc(devicePoolAssignmentEvents.createdAt));
+  if (rows.length === 0) return false;
+  const enrolled = rows.find((row) => row.eventType === 'enrolled');
+  if (!enrolled) return true;
+  return enrolled.deployKeyId !== null;
+}
