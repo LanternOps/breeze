@@ -799,9 +799,9 @@
     "syntaxForDynamicValues": "Syntaxe des valeurs dynamiques :",
     "leaveBlankToUseDefaults": ". Laissez vide pour utiliser les paramètres par défaut.",
     "alertTriggeredTemplate": "Modèle déclenché par l’alerte",
-    "alertValueValueIsValueThresholdValue": "Alerte : {{deviceName}} - {{metric}} est {{actualValue}} (seuil : {{operator}} {{threshold}})",
+    "alertValueValueIsValueThresholdValue": "Alerte : {{alertName}} sur {{deviceName}} ({{severity}}) : {{message}}",
     "alertResolvedTemplate": "Modèle d’alerte résolue",
-    "resolvedValueValueHasReturnedToNormal": "Résolu : {{deviceName}} - {{metric}} est revenu à la normale",
+    "resolvedValueValueHasReturnedToNormal": "Résolu : {{alertName}} sur {{deviceName}}",
     "cancel": "Annuler",
     "saveChannel": "Enregistrer le canal",
     "channelTypeOption": {
