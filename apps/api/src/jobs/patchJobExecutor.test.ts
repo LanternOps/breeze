@@ -145,6 +145,12 @@ vi.mock('../services/dispatchDeviceCommand', () => ({
 
 // A redelivered device job looks for an install it already sent. None by
 // default; the redelivery tests below set the answer.
+// #14423: the retried task's release of a stranded restart is a DB write of its own (integration-tested); here only
+// whether it is asked for.
+vi.mock('../services/patchJobFinalizer', async (importActual) => ({
+  ...await importActual<typeof import('../services/patchJobFinalizer')>(),
+  releaseStrandedPatchRestart: vi.fn(async () => 0),
+}));
 vi.mock('../services/patchInstallRedelivery', () => ({
   findEarlierPatchInstall: vi.fn(async () => ({ kind: 'none' })),
 }));
@@ -185,6 +191,7 @@ import { dispatchDeviceCommand } from '../services/dispatchDeviceCommand';
 import { cancelDeviceCommands } from '../services/commandCancelPropagation';
 import { evaluateRebootPolicy, executeReboot } from '../services/patchRebootHandler';
 import { findEarlierPatchInstall } from '../services/patchInstallRedelivery';
+import { releaseStrandedPatchRestart } from '../services/patchJobFinalizer';
 
 function createSelectChain(rows: any[] = []) {
   const chain: any = {};
@@ -2930,6 +2937,9 @@ describe('device worker re-delays while the parent is still scheduled (#6632)', 
 
       expect(result).toEqual({ kind: 'skipped', skipped: true, reason: 'Job not running' });
       expect(job.moveToDelayed).not.toHaveBeenCalled();
+      // #14423: a finished job's retried task gives back a restart stranded `sent`; a cancelled job's never.
+      if (status === 'cancelled') expect(releaseStrandedPatchRestart).not.toHaveBeenCalled();
+      else expect(releaseStrandedPatchRestart).toHaveBeenCalledWith(job.data.patchJobId, job.data.deviceId);
     },
   );
 
@@ -3469,6 +3479,7 @@ describe('a redelivered device job does not send install_patches twice', () => {
     const result: any = await runDeviceJob();
 
     expect(findEarlierPatchInstall).toHaveBeenCalledWith('job-1', 'device-1');
+    expect(releaseStrandedPatchRestart).toHaveBeenCalledWith('job-1', 'device-1');
     expect(dispatchDeviceCommand).not.toHaveBeenCalled();
     expect(resolveApprovedPatchesForDevice).not.toHaveBeenCalled();
     expect(result).toMatchObject({ kind: 'skipped', skipped: true });

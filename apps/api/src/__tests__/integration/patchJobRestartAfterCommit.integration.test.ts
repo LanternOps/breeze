@@ -40,6 +40,12 @@ const transport = vi.hoisted(() => ({
   probe: undefined as ((frame: { id: string; type: string }) => Promise<boolean>) | undefined,
   /** Throws in the task's transaction right after the recording returned, so that transaction rolls back. */
   failAfterRecording: false,
+  /** Holds the FIRST restart push (before the facade) until it resolves; `onHeld` is told when it is held. */
+  holdFirstRestart: undefined as Promise<void> | undefined,
+  heldRestartId: undefined as string | undefined,
+  onHeld: undefined as (() => void) | undefined,
+  /** The restart push throws before anything is written, as a process that died between the claim and the write. */
+  restartPushThrows: false,
 }));
 
 vi.mock('../../services/agentCommandRelay', async (importActual) => {
@@ -49,6 +55,12 @@ vi.mock('../../services/agentCommandRelay', async (importActual) => {
     ...actual,
     dispatchCommandToAgent: async (agentId: string, frame: Parameters<typeof actual.dispatchCommandToAgent>[1]) => {
       const contextHeld = hasDbAccessContext();
+      if (frame.type === 'schedule_reboot' && transport.restartPushThrows) throw new Error('the process died before the write');
+      if (frame.type === 'schedule_reboot' && transport.holdFirstRestart && transport.heldRestartId === undefined) {
+        transport.heldRestartId = frame.id;
+        transport.onHeld?.();
+        await transport.holdFirstRestart;
+      }
       const restartVisible = (await transport.probe?.(frame)) ?? false;
       transport.sent.push({ agentId, type: frame.type, contextHeld, restartVisible });
       return actual.dispatchCommandToAgent(agentId, frame);
@@ -84,6 +96,7 @@ import {
 } from '../../db/schema';
 import { __testOnly as patchExecutorTestOnly } from '../../jobs/patchJobExecutor';
 import { disconnectAgent, registerConnection } from '../../routes/agentWs';
+import { executeReboot } from '../../services/patchRebootHandler';
 
 const sent = () => transport.sent as Sent[];
 const INSTALL_STDOUT = JSON.stringify({ success: true, installedCount: 1, failedCount: 0, rebootRequired: true, results: [] });
@@ -97,6 +110,10 @@ describe('the restart a patch install owes, from the per-device patch task (#144
     transport.peers = [];
     transport.probe = undefined;
     transport.failAfterRecording = false;
+    transport.holdFirstRestart = undefined;
+    transport.heldRestartId = undefined;
+    transport.onHeld = undefined;
+    transport.restartPushThrows = false;
     vi.spyOn(console, 'log').mockImplementation(() => {});
   });
   const connected: string[] = [];
@@ -144,6 +161,7 @@ describe('the restart a patch install owes, from the per-device patch task (#144
 
     // The agent: takes every frame; answers the install as the transport records a result.
     const written: string[] = [];
+    const frames: { id: string; type: string; payload?: Record<string, unknown> }[] = [];
     connected.push(agentId);
     registerConnection(agentId, {
       readyState: 1,
@@ -151,6 +169,7 @@ describe('the restart a patch install owes, from the per-device patch task (#144
         const frame = JSON.parse(data) as { id?: string; type: string };
         if (!frame.id) return;
         written.push(frame.type);
+        frames.push(frame as { id: string; type: string; payload?: Record<string, unknown> });
         if (frame.type !== 'install_patches') return;
         setImmediate(() => {
           getTestDb().update(deviceCommands).set({
@@ -168,7 +187,7 @@ describe('the restart a patch install owes, from the per-device patch task (#144
       const [row] = await getTestDb().select({ id: deviceCommands.id }).from(deviceCommands).where(eq(deviceCommands.id, frame.id));
       return row !== undefined;
     };
-    return { deviceId: device!.id, agentId, jobId: job!.id, written };
+    return { deviceId: device!.id, agentId, jobId: job!.id, written, frames };
   }
 
   const runDeviceTask = (jobId: string, deviceId: string) => patchExecutorTestOnly.processExecuteDevice({
@@ -210,5 +229,107 @@ describe('the restart a patch install owes, from the per-device patch task (#144
     expect(sent().filter(({ type }) => type === 'schedule_reboot')).toEqual([]);
     expect(fx.written).toEqual(['install_patches']);
     expect(await restarts(fx.deviceId)).toEqual([]);
+  }, 30_000);
+
+  // The push takes a follow-up turn for the agent, as a result handler's does (`followUpAfterCommit`): a newer restart
+  // schedule queued meanwhile on this process waits for it, so the agent (which keeps the last schedule it receives)
+  // ends with the newer one, not the older.
+  it('a newer restart schedule sent while the task\'s restart is being pushed reaches the agent after it', async () => {
+    const fx = await fixture();
+    let release!: () => void;
+    transport.holdFirstRestart = new Promise<void>((resolve) => { release = resolve; });
+    const held = new Promise<void>((resolve) => { transport.onHeld = resolve; });
+
+    const task = runDeviceTask(fx.jobId, fx.deviceId);
+    await held;
+    const newer = executeReboot(fx.deviceId, 'a newer schedule', {
+      delayMinutes: 30, deferral: { allowDeferral: false, maxDeferrals: 0, deferralMinutes: 0 }, promptText: {},
+      expectedOrgId: env.organization.id, commitBeforeDelivery: true,
+    } as Parameters<typeof executeReboot>[2]);
+    try {
+      await new Promise((resolve) => { setTimeout(resolve, 400); });
+      expect(fx.written).toEqual(['install_patches']);
+    } finally {
+      release();
+    }
+    await expect(task).resolves.toMatchObject({ success: true, applied: true });
+    await expect(newer).resolves.toMatchObject({ success: true });
+    await vi.waitFor(() => { expect(fx.written).toHaveLength(3); }, { timeout: 10_000 });
+
+    const restartsSent = fx.frames.filter(({ type }) => type === 'schedule_reboot');
+    expect(restartsSent.map(({ id }) => id)[0]).toBe(transport.heldRestartId);
+    expect(restartsSent.map(({ payload }) => payload?.reason)).toEqual(['Reboot policy is always', 'a newer schedule']);
+  }, 30_000);
+
+  // The claim commits `sent` before the socket write. A process that dies in between leaves the restart `sent`,
+  // which no heartbeat claims, and the retried task skips the device it already recorded. The retry gives a restart
+  // of this job and device back to `pending` once its push has certainly ended (claimed longer ago than
+  // STRANDED_RESTART_AFTER_MS) and the agent never answered it; a younger claim may still be under way and is left.
+  it.each([
+    ['the recording finalised the job', false],
+    ['the job still runs (other devices pending)', true],
+  ] as const)('%s: a retried task gives a restart stranded `sent` by a push that never wrote back to the heartbeat', async (_label, stillRunning) => {
+    const fx = await fixture();
+    transport.restartPushThrows = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(runDeviceTask(fx.jobId, fx.deviceId)).resolves.toMatchObject({ success: true, applied: true });
+    expect(fx.written).toEqual(['install_patches']);
+    const stranded = await getTestDb()
+      .select({ id: deviceCommands.id, status: deviceCommands.status, executedAt: deviceCommands.executedAt })
+      .from(deviceCommands)
+      .where(and(eq(deviceCommands.deviceId, fx.deviceId), eq(deviceCommands.type, 'schedule_reboot')));
+    expect(stranded).toEqual([{ id: expect.any(String), status: 'sent', executedAt: expect.any(Date) }]);
+    transport.restartPushThrows = false;
+    if (stillRunning) {
+      await getTestDb().update(patchJobs).set({ status: 'running', completedAt: null }).where(eq(patchJobs.id, fx.jobId));
+    }
+
+    // Retried at once: the claim is too young to call the push ended.
+    await runDeviceTask(fx.jobId, fx.deviceId);
+    expect((await restarts(fx.deviceId)).map(({ status }) => status)).toEqual(['sent']);
+
+    // Retried after the push has certainly ended: back to `pending`, unclaimed, for the heartbeat.
+    await getTestDb().update(deviceCommands)
+      .set({ executedAt: new Date(Date.now() - 5 * 60_000) })
+      .where(eq(deviceCommands.id, stranded[0]!.id));
+    await runDeviceTask(fx.jobId, fx.deviceId);
+    const [released] = await getTestDb()
+      .select({ status: deviceCommands.status, executedAt: deviceCommands.executedAt })
+      .from(deviceCommands)
+      .where(eq(deviceCommands.id, stranded[0]!.id));
+    expect(released).toEqual({ status: 'pending', executedAt: null });
+    // Never a second restart row.
+    expect(await restarts(fx.deviceId)).toHaveLength(1);
+  }, 30_000);
+
+  // Only a restart the agent never answered, and only this job's.
+  it('a retried task leaves an answered restart, and another job\'s, as they are', async () => {
+    const fx = await fixture();
+    await expect(runDeviceTask(fx.jobId, fx.deviceId)).resolves.toMatchObject({ success: true, applied: true });
+    const [own] = await getTestDb().select({ id: deviceCommands.id }).from(deviceCommands)
+      .where(and(eq(deviceCommands.deviceId, fx.deviceId), eq(deviceCommands.type, 'schedule_reboot')));
+    const old = new Date(Date.now() - 5 * 60_000);
+    await getTestDb().update(deviceCommands)
+      .set({ status: 'completed', completedAt: old, executedAt: old })
+      .where(eq(deviceCommands.id, own!.id));
+    const [other] = await getTestDb().insert(deviceCommands).values({
+      deviceId: fx.deviceId, type: 'schedule_reboot', status: 'sent', executedAt: old,
+      payload: { reason: 'another job', patchJobId: randomUUID() },
+    }).returning({ id: deviceCommands.id });
+    // This job's, but its delivery deadline has passed: the reaper's to report, never the heartbeat's.
+    const [lapsed] = await getTestDb().insert(deviceCommands).values({
+      deviceId: fx.deviceId, type: 'schedule_reboot', status: 'sent', executedAt: old, deliverBy: new Date(Date.now() - 60_000),
+      payload: { reason: 'lapsed', patchJobId: fx.jobId },
+    }).returning({ id: deviceCommands.id });
+
+    await runDeviceTask(fx.jobId, fx.deviceId);
+    const after = await getTestDb().select({ id: deviceCommands.id, status: deviceCommands.status }).from(deviceCommands)
+      .where(and(eq(deviceCommands.deviceId, fx.deviceId), eq(deviceCommands.type, 'schedule_reboot')));
+    expect(after).toEqual(expect.arrayContaining([
+      { id: own!.id, status: 'completed' },
+      { id: other!.id, status: 'sent' },
+      { id: lapsed!.id, status: 'sent' },
+    ]));
   }, 30_000);
 });
