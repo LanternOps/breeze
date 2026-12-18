@@ -5945,5 +5945,10 @@
       "retry": "Retry",
       "selectAllOrgs": "Select all organizations to review this group's devices."
     }
+  },
+  "restartBitLockerChoice": {
+    "label": "Don't suspend BitLocker this time",
+    "hint": "If this device's patch policy suspends BitLocker before restarts, skip it for this restart. The PC may then stop at the BitLocker PIN or key prompt.",
+    "disabledReason": "Locked while you confirm with your second factor; this restart keeps the choice you made."
   }
 }

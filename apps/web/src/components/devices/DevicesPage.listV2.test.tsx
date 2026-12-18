@@ -585,6 +585,33 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(sendBulkCommand).toHaveBeenCalledWith([DEV_1, OFF_PAGE], 'reboot');
   });
 
+  // #13204: the list's matching confirm carries the BitLocker box; its answer
+  // reaches the request only for a restart.
+  it.each([
+    ['reboot', 'reboot'],
+    ['reboot-safe-mode', 'reboot_safe_mode'],
+  ] as const)('a confirmed "all matching" %s with the BitLocker box ticked carries bitLockerChoice none', async (id, command) => {
+    setPreview('on');
+    vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}, {}], failed: [], skipped: [] } as never);
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await act(async () => {
+      await listView.props!.onMatchingTargets!(id, { deviceIds: [OFF_PAGE], knownRows: [], bitLockerChoice: 'none' });
+    });
+    expect(sendBulkCommand).toHaveBeenCalledWith([OFF_PAGE], command, undefined, { bitLockerChoice: 'none' });
+  });
+
+  it('a stray BitLocker choice on an "all matching" Shutdown is not sent', async () => {
+    setPreview('on');
+    vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}], failed: [], skipped: [] } as never);
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await act(async () => {
+      await listView.props!.onMatchingTargets!('shutdown', { deviceIds: [OFF_PAGE], knownRows: [], bitLockerChoice: 'none' });
+    });
+    expect(vi.mocked(sendBulkCommand).mock.calls[0]).toEqual([[OFF_PAGE], 'shutdown']);
+  });
+
   it('a confirmed "all matching" script run opens the picker for every resolved device', async () => {
     setPreview('on');
     render(<DevicesPage />);

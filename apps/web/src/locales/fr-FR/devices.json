@@ -5945,5 +5945,10 @@
       "retry": "Réessayer",
       "selectAllOrgs": "Sélectionnez toutes les organisations pour examiner les appareils de ce groupe."
     }
+  },
+  "restartBitLockerChoice": {
+    "label": "Ne pas suspendre BitLocker cette fois",
+    "hint": "Si la stratégie de correctifs de cet appareil suspend BitLocker avant les redémarrages, l'ignorer pour ce redémarrage. Le PC peut alors s'arrêter à l'invite du code PIN ou de la clé BitLocker.",
+    "disabledReason": "Verrouillé pendant que vous confirmez avec votre second facteur ; ce redémarrage conserve le choix que vous avez fait."
   }
 }

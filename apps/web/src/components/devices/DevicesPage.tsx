@@ -45,7 +45,9 @@ import { useOrgStore } from '../../stores/orgStore';
 import { orgScopeKey as orgScopeKeyOf, useOrgScope, type OrgScopeState } from '@/hooks/useOrgScope';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
 import { sendDeviceCommand, sendBulkCommand, executeScript, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
-import type { BulkMaintenanceResponse } from '../../services/deviceActions';
+import type { BulkMaintenanceResponse, RestartBitLockerOptions } from '../../services/deviceActions';
+import RestartBitLockerChoiceBox from './RestartBitLockerChoiceBox';
+import { isRestartAction, isWindowsOs, restartBitLockerAnswer, restartBitLockerOptions, restartReachesWindows } from './restartBitLockerChoice';
 import MaintenanceModeDialog from './MaintenanceModeDialog';
 import { isInMaintenance } from '../../lib/maintenanceResource';
 import { navigateTo } from '@/lib/navigation';
@@ -544,7 +546,10 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
   const [pendingDecommissionedSkip, setPendingDecommissionedSkip] = useState<PendingDecommissionedSkip | null>(null);
   // #9032: bulk agent commands that fire immediately (reboot/shutdown/lock/
   // wake/maintenance-off) ask once, naming verb, online/queued split and org(s).
-  const [pendingBulkCommand, setPendingBulkCommand] = useState<{ action: string; devices: Device[] } | null>(null);
+  // #13204: `skipBitLockerSuspend` is the confirm's "Don't suspend BitLocker
+  // this time" box. It lives in the pending object, so every opening (a new
+  // object) starts unticked and the answer cannot reach another command.
+  const [pendingBulkCommand, setPendingBulkCommand] = useState<{ action: string; devices: Device[]; skipBitLockerSuspend?: boolean } | null>(null);
   // #3698: single-device destructive actions from the row kebab. The device
   // DETAIL page has always confirmed these (DeviceActions.tsx); the list did
   // not, so whether rebooting a production box asked "are you sure?" depended
@@ -552,7 +557,11 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
   // one, with Reboot sitting next to Run Script and Wake.
   // #11153: the API refused a permanent delete because the agent never confirmed its uninstall.
   const [forceDelete, setForceDelete] = useState<{ device: Device; state: UninstallState } | null>(null);
-  const [pendingDeviceAction, setPendingDeviceAction] = useState<{ action: string; device: Device } | null>(null);
+  // #13204: `skipBitLockerSuspend` as on pendingBulkCommand.
+  const [pendingDeviceAction, setPendingDeviceAction] = useState<{ action: string; device: Device; skipBitLockerSuspend?: boolean } | null>(null);
+  const singleRestartBitLockerBoxVisible = pendingDeviceAction !== null
+    && isRestartAction(pendingDeviceAction.action)
+    && isWindowsOs(pendingDeviceAction.device.os);
   // #3987: bulk Remove asks the agent question ONCE for the whole selection,
   // then runBulkRemove runs the per-device DELETE loop with that one answer.
   const [pendingBulkRemove, setPendingBulkRemove] = useState<Device[] | null>(null);
@@ -1533,7 +1542,8 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
     // #3987: the Remove dialog's agent answer. Absent for every other
     // action, and absent means UNINSTALL — the web default, deliberately
     // stricter than the API's back-compat `false`.
-    opts?: { uninstallAgent?: boolean },
+    // #13204: the restart confirm's BitLocker answer, used only for a restart.
+    opts?: { uninstallAgent?: boolean } & RestartBitLockerOptions,
   ) => {
     if (actionInProgress) return;
 
@@ -1545,7 +1555,10 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
         case 'reboot_safe_mode':
         case 'shutdown':
         case 'lock': {
-          const result = await sendDeviceCommand(device.id, action);
+          const restartOptions = restartBitLockerOptions(action, opts);
+          const result = await (restartOptions
+            ? sendDeviceCommand(device.id, action, undefined, restartOptions)
+            : sendDeviceCommand(device.id, action));
           const label = action === 'reboot_safe_mode'
             ? t('devicesPage.actions.rebootSafeMode')
             : t(/* i18n-dynamic */ `devicesPage.actions.${action}`, { defaultValue: action.charAt(0).toUpperCase() + action.slice(1) });
@@ -2105,8 +2118,10 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
   // (`decommission`), an offline device is removed immediately (`DELETE`, not
   // a queued command) — see DECOMMISSION_BLOCKED_BULK_ACTIONS in
   // bulkActionGating.ts. Entered either directly from handleBulkAction
-  // (nothing to skip) or from the decommissioned-skip confirm.
-  const runBulkAction = async (action: string, selectedDevices: Device[]) => {
+  // (nothing to skip) or from the decommissioned-skip confirm. `restartAnswer`
+  // is the confirm's "Don't suspend BitLocker this time" (#13204), sent only
+  // with a restart.
+  const runBulkAction = async (action: string, selectedDevices: Device[], restartAnswer?: RestartBitLockerOptions) => {
     if (!canActOnDevices(selectedDevices)) return;
     if (actionInProgress || selectedDevices.length === 0) return;
 
@@ -2240,7 +2255,10 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
         case 'reboot_safe_mode':
         case 'shutdown':
         case 'lock': {
-          const result = await sendBulkCommand(deviceIds, action);
+          const restartOptions = restartBitLockerOptions(action, restartAnswer);
+          const result = await (restartOptions
+            ? sendBulkCommand(deviceIds, action, undefined, restartOptions)
+            : sendBulkCommand(deviceIds, action));
           const successCount = result.commands?.length ?? 0;
           const failedCount = result.failed?.length ?? 0;
           // #14375: lock's skips (unsupported OS or agent) are reported apart
@@ -2789,7 +2807,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
   // class, its organization when the action needs one organization (the list's
   // organization, a listed row's, or the site the resolution gave), and for a
   // site move its current site.
-  const handleListV2Matching: DeviceMatchingHandler = async (id, { deviceIds, knownRows, moveFacts }) => {
+  const handleListV2Matching: DeviceMatchingHandler = async (id, { deviceIds, knownRows, moveFacts, bitLockerChoice }) => {
     // The list's dialog has closed on the user's confirm: never end in silence.
     if (actionInProgress) {
       showToast({ type: 'error', message: t('devicesPage.toasts.matchingBusy') });
@@ -2844,8 +2862,9 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
       return;
     }
     // The confirm dialog of the list stood in for the page's own: the server
-    // already left out the classes and statuses the action skips.
-    await runBulkAction(gatingActionId(id), targets);
+    // already left out the classes and statuses the action skips. It also
+    // asked the restart's BitLocker question (#13204).
+    await runBulkAction(gatingActionId(id), targets, bitLockerChoice ? { bitLockerChoice } : undefined);
   };
   const emptyOrgScope = orgScope.status === 'resolved' && orgScope.scope === 'org' ? orgScope : null;
   const headingScope =
@@ -3462,6 +3481,8 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
         const verb = t(/* i18n-dynamic */ `devicesPage.confirmBulkCommand.verbs.${action === 'maintenance-off' ? 'maintenanceOff' : action}`);
         const online = targets.filter(d => d.status === 'online').length;
         const split = QUEUEING_BULK_COMMANDS.has(action);
+        // #13204: a restart that reaches a Windows device, or one whose OS is not known.
+        const bitLockerBoxVisible = isRestartAction(action) && restartReachesWindows(targets.map(d => d.os));
         return (
           <ConfirmDialog
             open={true}
@@ -3469,7 +3490,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
             onConfirm={() => {
               const p = pendingBulkCommand;
               setPendingBulkCommand(null);
-              void runBulkAction(p.action, p.devices);
+              void runBulkAction(p.action, p.devices, restartBitLockerAnswer(bitLockerBoxVisible, p.skipBitLockerSuspend));
             }}
             title={t('devicesPage.confirmBulkCommand.title', { action: verb, count: targets.length })}
             variant="warning"
@@ -3498,7 +3519,15 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
                 scope,
               })}
             isLoading={actionInProgress}
-          />
+          >
+            {bitLockerBoxVisible ? (
+              <RestartBitLockerChoiceBox
+                visible
+                checked={pendingBulkCommand.skipBitLockerSuspend === true}
+                onChange={(checked) => setPendingBulkCommand(p => p && { ...p, skipBitLockerSuspend: checked })}
+              />
+            ) : null}
+          </ConfirmDialog>
         );
       })()}
 
@@ -3593,7 +3622,10 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
           onConfirm={() => {
             const p = pendingDeviceAction;
             setPendingDeviceAction(null);
-            void runDeviceAction(p.action, p.device);
+            const restartAnswer = restartBitLockerAnswer(singleRestartBitLockerBoxVisible, p.skipBitLockerSuspend);
+            void (restartAnswer
+              ? runDeviceAction(p.action, p.device, restartAnswer)
+              : runDeviceAction(p.action, p.device));
           }}
           // The hostname is interpolated into the TITLE as well as the message
           // (#5023): permanentDelete names the device up front — "Delete
@@ -3609,7 +3641,15 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted 
           confirmLabel={t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKeyFor(pendingDeviceAction.action)}.confirm`)}
           variant={DESTRUCTIVE_CONFIRM_ACTIONS.has(pendingDeviceAction.action) ? 'destructive' : 'warning'}
           confirmTestId="confirm-device-action"
-        />
+        >
+          {singleRestartBitLockerBoxVisible ? (
+            <RestartBitLockerChoiceBox
+              visible
+              checked={pendingDeviceAction.skipBitLockerSuspend === true}
+              onChange={(checked) => setPendingDeviceAction(p => p && { ...p, skipBitLockerSuspend: checked })}
+            />
+          ) : null}
+        </ConfirmDialog>
       )}
 
       {pendingBulkRemove && (

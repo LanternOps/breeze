@@ -542,6 +542,11 @@
       "invalid_patch_ids": "Atlandı: bu iş için seçilen güncellemelerin listesi geçerli değildi, bu nedenle hiçbir şey yüklenmedi.",
       "requested_patches_no_longer_eligible": "Teslimden önce iptal edildi: bu iş için seçilen güncellemelerden en az biri artık bu cihaz için uygun değil. Hâlâ uygun olanları yüklemek için yüklemeyi yeniden çalıştırın."
     },
+    "restartHold": {
+      "bitlocker_agent_too_old": "Yeniden başlatma tutuldu: aracı, BitLocker’ı askıya almak için çok eski. Aracıyı güncelleyin veya cihazı BitLocker’ı askıya almadan yeniden başlatın.",
+      "bitlocker_suspend_failed": "Yeniden başlatma tutuldu: BitLocker askıya alınamadı, bu nedenle cihaz yeniden başlatılmadı.",
+      "unknown": "Yeniden başlatma tutuldu."
+    },
     "errors": {
       "load": "Yama işi yüklenemedi"
     }
