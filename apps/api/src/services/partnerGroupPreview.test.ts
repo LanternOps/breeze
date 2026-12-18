@@ -8,9 +8,10 @@ vi.mock('./partnerGroupEvaluation', () => ({
 vi.mock('./filterEngine', () => ({
   evaluateFilterWithPreview: vi.fn(),
   FilterQueryTimeoutError: class FilterQueryTimeoutError extends Error {},
+  FilterValueError: class FilterValueError extends Error {},
 }));
 vi.mock('./filterPreviewTimeout', () => ({ reportFilterPreviewTimeout: vi.fn() }));
-import { evaluateFilterWithPreview, FilterQueryTimeoutError } from './filterEngine';
+import { evaluateFilterWithPreview, FilterQueryTimeoutError, FilterValueError } from './filterEngine';
 import { listPartnerGroupEvaluationOrgIds } from './partnerGroupEvaluation';
 import { reportFilterPreviewTimeout } from './filterPreviewTimeout';
 import { previewPartnerGroup } from './partnerGroupPreview';
@@ -96,5 +97,13 @@ describe('previewPartnerGroup', () => {
     const evaluate = vi.fn();
     expect(await previewPartnerGroup(group, { scope: 'partner', accessibleOrgIds: [] }, { limit: 5, listOrgIds: vi.fn().mockResolvedValue(['org-a']), evaluate })).toMatchObject({ total: 0, totalOrgs: 0, evaluatedOrgs: 0, partial: false, partialReason: null });
     expect(evaluate).not.toHaveBeenCalled();
+  });
+
+  // The rule, not one org, is at fault: the route answers 400 naming the field (#14387).
+  it('passes a value its column cannot read up to the caller, and evaluates no further org', async () => {
+    const listOrgIds = vi.fn().mockResolvedValueOnce(['org-a', 'org-b']).mockResolvedValueOnce([]);
+    const evaluate = vi.fn<typeof evaluateFilterWithPreview>().mockRejectedValue(new FilterValueError('siteId equals takes an id; "" is not one'));
+    await expect(previewPartnerGroup(group, auth, { limit: 10, listOrgIds, evaluate })).rejects.toBeInstanceOf(FilterValueError);
+    expect(evaluate).toHaveBeenCalledTimes(1);
   });
 });

@@ -15,6 +15,7 @@ import type {
   FilterConditionGroup,
   FilterFieldDefinition
 } from '@breeze/shared';
+import { conditionIsComplete } from '@/lib/filterConditionCompleteness';
 import { useFilterFieldLookup } from './pageFilterFields';
 import { defaultConditionForField } from './defaultFilterValue';
 import { useSyncCustomFilterFields } from './customFilterFieldsSync';
@@ -306,19 +307,30 @@ export function Chip({ condition, onChange, onRemove, orgs, sites, groups, softw
 
   // Preview footer needs the chip wrapped as a single-condition AND-group.
   const previewGroup: FilterConditionGroup = { operator: 'AND', conditions: [condition] };
+  const fieldTitle = fieldLookup.translatesLabel(field.key)
+    ? t(/* i18n-dynamic */ `filterChipBar.fields.${field.key}`, { defaultValue: field.label })
+    : field.label;
+  // The list leaves a condition with no value out of its query (#14308), so
+  // its chip says it is not applied yet instead of reading "Site is" (#14387).
+  const applied = conditionIsComplete(condition);
 
   return (
     <div ref={ref} className="relative">
-      <span className={`inline-flex items-center gap-1 rounded-full border bg-primary/10 px-2 py-0.5 text-xs text-foreground ${focused ? 'ring-2 ring-primary' : ''}`}>
+      <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${applied ? 'bg-primary/10 text-foreground' : 'border-dashed text-muted-foreground'} ${focused ? 'ring-2 ring-primary' : ''}`}>
         <button
           type="button"
           ref={btnRef}
           onKeyDown={onKeyDown}
           data-testid={`filter-chip-${field.key}`}
+          data-applied={applied ? 'true' : 'false'}
+          title={applied ? undefined : t('filterChipBar.notAppliedHint')}
           onClick={() => setOpen(o => !o)}
           className="hover:underline"
         >
-          {label ?? summarizeCondition(field, condition, { orgs, sites, groups })}
+          {label ??
+            (applied
+              ? summarizeCondition(field, condition, { orgs, sites, groups })
+              : t('filterChipBar.notApplied', { field: fieldTitle }))}
         </button>
         <button
           type="button"
@@ -333,7 +345,7 @@ export function Chip({ condition, onChange, onRemove, orgs, sites, groups, softw
 
       {open && (
         <div className="absolute left-0 top-7 z-30 w-72 rounded-md border bg-popover p-3 shadow-lg" role="dialog">
-          <div className="mb-2 text-sm font-semibold">{fieldLookup.translatesLabel(field.key) ? t(/* i18n-dynamic */ `filterChipBar.fields.${field.key}`, { defaultValue: field.label }) : field.label}</div>
+          <div className="mb-2 text-sm font-semibold">{fieldTitle}</div>
           <FilterValueEditor
             field={field}
             condition={condition}

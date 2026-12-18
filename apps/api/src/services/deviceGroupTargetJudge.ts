@@ -157,7 +157,8 @@ function readCondition(node: unknown): RuleNode {
   const condition = node as unknown as FilterCondition;
   if (Array.isArray(condition.value) ? condition.value.length === 0
     : (condition.value === undefined || condition.value === null) && !VALUELESS_OPERATORS.has(condition.operator)) throw new UnreadableRules();
-  if (!validateFilter(condition).valid) throw new UnreadableRules();
+  // A stored rule: a value its column cannot read is left to evaluation (#14387).
+  if (!validateFilter(condition, { storedRule: true }).valid) throw new UnreadableRules();
   if (condition.field !== 'groupId') return { kind: 'condition', condition };
   // `in`/`notIn` need a list, as the engine does.
   const list = condition.operator === 'in' || condition.operator === 'notIn';

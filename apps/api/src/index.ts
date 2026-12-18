@@ -420,6 +420,7 @@ import {
 import { createReadinessHandler } from './routes/readiness';
 import { dbSaturationResponse } from './middleware/dbSaturationResponse';
 import { dbStatementTimeoutResponse } from './middleware/dbStatementTimeoutResponse';
+import { filterValueErrorResponse } from './middleware/filterValueErrorResponse';
 import { httpExceptionResponse } from './middleware/httpExceptionResponse';
 import { resolveReadinessTiming } from './config/readinessConfig';
 import { applyHttpServerTimeouts } from './config/httpServerTimeouts';
@@ -1314,6 +1315,11 @@ app.onError((err, c) => {
   // bare 500, and keep it out of Sentry (see middleware/dbStatementTimeoutResponse.ts).
   const statementTimedOut = dbStatementTimeoutResponse(err, c);
   if (statementTimedOut) return statementTimedOut;
+
+  // A filter value its column cannot read (#14387): 400 naming the field, on
+  // every route that evaluates a stored or sent rule (see the middleware).
+  const unreadableFilterValue = filterValueErrorResponse(err, c);
+  if (unreadableFilterValue) return unreadableFilterValue;
 
   // #3022 — say out loud what a CONNECT_TIMEOUT actually means before the raw
   // error is logged. The driver's own message is `write CONNECT_TIMEOUT

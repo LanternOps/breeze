@@ -97,6 +97,7 @@ import {
   TooManyTargetDeviceIdsError,
   FilterTooLargeError,
   filterTooLargeRefusal,
+  InvalidTargetFilterError,
   tooManyTargetDeviceIdsRefusal,
 } from './deploymentWrites';
 import { getUserPermissions, type UserPermissions } from './permissions';
@@ -1129,6 +1130,9 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           if (err instanceof FilterTooLargeError) {
             return JSON.stringify(filterTooLargeRefusal(err));
           }
+          if (err instanceof InvalidTargetFilterError) {
+            return JSON.stringify(err.body);
+          }
           if (err instanceof BrokenTargetGroupsError) {
             return JSON.stringify(err.body);
           }
@@ -2125,10 +2129,15 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
       if (action === 'preview') {
         if (!input.filterConditions) return JSON.stringify({ error: 'filterConditions is required' });
         if (!orgId) return JSON.stringify({ error: 'Organization context required' });
+        // Checked as sent, the same check a saved rule gets; the form the
+        // check returns is the one previewed (#14387).
+        const { checkRequestRule } = await import('./requestRule');
+        const checked = checkRequestRule(input.filterConditions as never);
+        if (!checked.ok) return JSON.stringify({ error: 'Invalid filter conditions', details: checked.errors });
         try {
           const { evaluateFilterWithPreview } = await import('./filterEngine');
           const result = await evaluateFilterWithPreview(
-            input.filterConditions as any,
+            checked.filter,
             // Site axis (app-layer only; RLS does NOT enforce it): narrow the
             // preview to the caller's allowed sites. filterEngine short-circuits
             // to empty for a zero-site restricted caller.

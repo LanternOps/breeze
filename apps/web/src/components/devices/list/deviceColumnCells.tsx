@@ -39,6 +39,7 @@ import { WARRANTY_STATUS_BADGE } from '../DeviceWarrantyCard';
 import { DiskUsageBars, displayedDisks, type DeviceDiskUsage, type DiskUsageScope } from '../diskUsage';
 import { DeviceAttentionPills, type AttentionLookup } from '../deviceAttentionCounts';
 import type { CustomFieldDefinition } from '../../../stores/customFieldDefinitions';
+import { AgentVersionBadges, HelperVersionBadge, reliabilityPresentation, StatusBadges } from './deviceRowBadges';
 
 export type DeviceRow = DeviceSummary;
 
@@ -220,8 +221,7 @@ export function statusCell(env: CellEnv, row: DeviceRow): ReactNode {
   const label = KNOWN_STATUSES.has(row.status)
     ? t(/* i18n-dynamic */ `devices:deviceList.statuses.full.${row.status}`)
     : row.status;
-  // The summary carries no update-stuck / agent-silent / Assist-issue / control-plane-block
-  // fields yet, so only the primary status and the reboot dot are drawn.
+  // #8407: the primary status, at most one secondary pill (the rest behind "+N"), the reboot dot.
   return (
     <div className="flex items-center gap-1">
       <span
@@ -230,6 +230,7 @@ export function statusCell(env: CellEnv, row: DeviceRow): ReactNode {
       >
         {label}
       </span>
+      <StatusBadges t={t} row={row} />
       {/* Pending reboot is only actionable while the box is reachable. */}
       {row.pendingReboot && row.status !== 'offline' && (
         <span
@@ -379,11 +380,11 @@ export function agentVersionCell(env: CellEnv, row: DeviceRow): ReactNode {
   const effective = env.effectiveAgentVersionByOrgId?.[row.orgId] ?? null;
   const relation = getAgentVersionRelation(row.agentVersion, effective);
   const testId = `device-${row.id}-agent-version`;
-  // The server's update-withheld / update-stuck fields are not in the summary yet.
   if (relation === 'unknown') {
     return (
       <span data-testid={testId} className={`${MUTED} whitespace-nowrap`}>
         {row.agentVersion || dash(env.t)}
+        <AgentVersionBadges t={env.t} row={row} />
       </span>
     );
   }
@@ -402,6 +403,7 @@ export function agentVersionCell(env: CellEnv, row: DeviceRow): ReactNode {
       >
         {row.agentVersion}
       </span>
+      <AgentVersionBadges t={env.t} row={row} />
     </span>
   );
 }
@@ -412,6 +414,17 @@ export function optionalVersionCell(env: CellEnv, row: DeviceRow, raw: string | 
   return (
     <span data-testid={testId} className={`${MUTED} whitespace-nowrap`}>
       {agentOnly(env, row, version ? version : env.t('devices:deviceList.nA'))}
+    </span>
+  );
+}
+
+/** The Assist version, and the badge when Assist is not installed or not run (#6925). */
+export function helperVersionCell(env: CellEnv, row: DeviceRow): ReactNode {
+  const version = row.helperVersion?.trim();
+  return (
+    <span data-testid={`device-${row.id}-helper-version`} className={`${MUTED} whitespace-nowrap`}>
+      {agentOnly(env, row, version ? version : env.t('devices:deviceList.nA'))}
+      <HelperVersionBadge t={env.t} row={row} />
     </span>
   );
 }
@@ -497,19 +510,23 @@ function reliabilityBand(score: number): string {
 
 export function reliabilityCell(env: CellEnv, row: DeviceRow): ReactNode {
   const score = row.reliabilityScore;
+  if (typeof score !== 'number') return <span data-testid={`device-${row.id}-reliability`}>{dash(env.t)}</span>;
+  const { provisional, title, trend } = reliabilityPresentation(env.t, row, score);
   return (
     <span data-testid={`device-${row.id}-reliability`}>
-      {typeof score !== 'number' ? (
-        dash(env.t)
-      ) : (
-        // The summary carries no trend or provisional flag yet.
-        <span
-          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums ${reliabilityBand(score)}`}
-          title={`Reliability ${score}/100`}
-        >
-          {score}
-        </span>
-      )}
+      <span
+        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums ${
+          provisional ? 'border-border bg-muted text-muted-foreground' : reliabilityBand(score)
+        }`}
+        title={title}
+      >
+        {score}
+        {trend && (
+          <span aria-label={trend.label} className="opacity-80">
+            {trend.glyph}
+          </span>
+        )}
+      </span>
     </span>
   );
 }

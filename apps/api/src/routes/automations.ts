@@ -53,6 +53,7 @@ import {
   validateAutomationTargetConditions,
   type AutomationTargetValidationResult,
 } from '../services/automationTargetValidation';
+import { checkedTargetConfig, InvalidTargetFilterError } from '../services/requestRule';
 import { AutomationReferenceAuthorizationError } from '../services/automationReferenceAuthorization';
 import { canAccessAutomation } from '../services/automationAccess';
 import { enqueueAutomationRun } from '../jobs/automationWorker';
@@ -314,6 +315,19 @@ function automationTargetInvalid(
     code: result.code,
     ...(result.groupIds ? { groupIds: result.groupIds } : {}),
     ...(result.deviceIds ? { deviceIds: result.deviceIds } : {}),
+  }, 400);
+}
+
+/**
+ * A filter target the request-rule check refuses (#14387), in the automation
+ * refusal shape: `FILTER_TOO_LARGE` over the filter limits, else
+ * `INVALID_TARGET`, with every reason in `details`.
+ */
+function automationTargetFilterInvalid(c: Context, err: InvalidTargetFilterError): Response {
+  return c.json({
+    error: `Invalid automation target: filter: ${err.details[0] ?? 'invalid filter conditions'}`,
+    code: err.code ?? 'INVALID_TARGET',
+    details: err.details,
   }, 400);
 }
 
@@ -1425,9 +1439,19 @@ automationRoutes.post(
       return c.json({ error: AI_TRIAGE_SYSTEM_MANAGED_ERROR_CODE }, 400);
     }
 
+    // A filter target is checked as sent and stored in the form the check
+    // returns (#14387).
+    let conditions: unknown;
+    try {
+      conditions = checkedTargetConfig(data.conditions);
+    } catch (err) {
+      if (err instanceof InvalidTargetFilterError) return automationTargetFilterInvalid(c, err);
+      throw err;
+    }
+
     // #8598 — the target shape and every group/device id it names, checked
     // against the resolved owner before anything is written.
-    const targetCheck = await validateAutomationTargetConditions({ owner, conditions: data.conditions, caller: auth });
+    const targetCheck = await validateAutomationTargetConditions({ owner, conditions, caller: auth });
     if (!targetCheck.ok) {
       return automationTargetInvalid(c, targetCheck);
     }
@@ -1451,7 +1475,7 @@ automationRoutes.post(
       const { denied: siteScopeDenied } = await enforceAutomationSiteScope(c, {
         orgId: owner.orgId,
         partnerId: owner.partnerId,
-        conditions: data.conditions,
+        conditions,
         trigger: storedTrigger,
       } as Parameters<typeof checkAutomationTargetsWithinSiteScope>[0]);
       if (siteScopeDenied) {
@@ -1475,7 +1499,7 @@ automationRoutes.post(
             description: data.description,
             enabled: data.enabled,
             trigger: storedTrigger,
-            conditions: data.conditions,
+            conditions,
             actions,
             onFailure: data.onFailure,
             notificationTargets,
@@ -1555,12 +1579,23 @@ async function handleUpdateAutomation(c: Context) {
     return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
   }
 
+  // A filter target is checked as sent and stored in the form the check
+  // returns; one sent back unchanged against the stored target is stored as
+  // sent (#14387).
+  let conditions: unknown;
+  try {
+    conditions = checkedTargetConfig(data.conditions, { stored: automation.conditions });
+  } catch (err) {
+    if (err instanceof InvalidTargetFilterError) return automationTargetFilterInvalid(c, err);
+    throw err;
+  }
+
   // #8598 — only when the update replaces the target; ownership never changes
   // on update, so the stored owner is the one to check against.
-  const targetCheck = data.conditions !== undefined
+  const targetCheck = conditions !== undefined
     ? await validateAutomationTargetConditions({
       owner: { orgId: automation.orgId, partnerId: automation.partnerId },
-      conditions: data.conditions,
+      conditions,
       caller: auth,
     })
     : { ok: true as const };
@@ -1574,7 +1609,7 @@ async function handleUpdateAutomation(c: Context) {
     if (data.name !== undefined) updates.name = data.name;
     if (data.description !== undefined) updates.description = data.description;
     if (data.enabled !== undefined) updates.enabled = data.enabled;
-    if (data.conditions !== undefined) updates.conditions = data.conditions;
+    if (conditions !== undefined) updates.conditions = conditions;
     if (data.onFailure !== undefined) updates.onFailure = data.onFailure;
 
     const triggerProvided = data.trigger !== undefined
@@ -1659,7 +1694,7 @@ async function handleUpdateAutomation(c: Context) {
     // the target set beyond a site-restricted editor's sites.
     const { denied: siteScopeDenied } = await enforceAutomationSiteScope(c, {
       ...automation,
-      conditions: data.conditions !== undefined ? data.conditions : automation.conditions,
+      conditions: conditions !== undefined ? conditions : automation.conditions,
       trigger: updates.trigger !== undefined ? updates.trigger : automation.trigger,
     } as Parameters<typeof checkAutomationTargetsWithinSiteScope>[0]);
     if (siteScopeDenied) {

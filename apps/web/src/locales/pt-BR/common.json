@@ -584,7 +584,11 @@
         "decommissioned": "Removido"
       },
       "softwareName": "Nome do software",
-      "softwareVersion": "Versão do software"
+      "softwareVersion": "Versão do software",
+      "watchdogStatus": {
+        "connected": "Conectado",
+        "failover": "Em contingência"
+      }
     },
     "groupExecution": {
       "skip": "Scripts, automações e implantações de software ignorarão este grupo.",

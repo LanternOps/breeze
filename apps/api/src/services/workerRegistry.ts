@@ -63,6 +63,7 @@
  * don't reason about it from memory.
  */
 import type { BreezeRole } from '../config/env';
+import type { JobSchedulerLossDetector } from './jobSchedulerLoss';
 
 export type WorkerPlacement = 'global' | 'socket-owner';
 
@@ -2427,6 +2428,9 @@ export function selectWorkers(role: BreezeRole): readonly WorkerRegistration[] {
  */
 const loadedShutdowns = new Map<string, () => Promise<void>>();
 
+/** Set by `startRegisteredWorkers` (#13592). */
+let schedulerLossDetector: JobSchedulerLossDetector | undefined;
+
 async function runEntries(
   entries: readonly WorkerRegistration[],
   hooks: StartWorkersHooks,
@@ -2458,7 +2462,15 @@ export async function startRegisteredWorkers(
   role: BreezeRole,
   hooks: StartWorkersHooks,
 ): Promise<void> {
+  // #13592: armed before any init, so losing the sentinel later means losing the
+  // schedulers those inits register. A failure here never gates boot.
+  try {
+    schedulerLossDetector = (await import('./jobSchedulerLoss')).armJobSchedulerLossDetector();
+  } catch (error) {
+    console.error('[workerRegistry] Job scheduler loss detection did not start:', error);
+  }
   await runEntries(selectWorkers(role), hooks);
+  schedulerLossDetector?.start();
 }
 
 async function runRedisIndependentEntries(
@@ -2511,6 +2523,7 @@ export async function buildWorkerShutdownTasks(
   role: BreezeRole,
 ): Promise<Array<() => Promise<void>>> {
   const selected = selectWorkers(role);
+  schedulerLossDetector?.stop();
   const tasks: Array<() => Promise<void>> = [];
   for (const entry of selected) {
     const shutdown = loadedShutdowns.get(entry.name);
