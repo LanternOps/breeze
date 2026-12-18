@@ -54,7 +54,7 @@ import {
 } from '../../db/schema';
 import { __testOnly, handleAutomationEvent } from '../../jobs/automationWorker';
 import { recordConfigPolicyAutomationRun } from '../../services/automationRuntime';
-import { readTriggerCounters } from '../../services/automationQuietPeriod';
+import { configPolicyRunIdFor, readTriggerCounters } from '../../services/automationQuietPeriod';
 import { listConfigPolicyAutomationRuns, type ConfigPolicyRunReader } from '../../services/configPolicyAutomationRuns';
 import type { BreezeEvent } from '../../services/eventBus';
 import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
@@ -725,6 +725,59 @@ describe('runs nobody executes (#13838 review round 2)', () => {
     expect(executeJobs().map((job) => [job.data.runId, job.jobId])).toEqual([
       [oldRun, `cp-automation-run-${s.automationId}-${s.policyId}-${SLOT_KEY}`],
     ]);
+  });
+
+  it('(b) a refused run under the legacy occurrence key is closed too', async () => {
+    const s = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }] });
+    const broken = await recordRun(s, `${s.automationId}:schedule:${SLOT_KEY}`);
+    await sys(() => getTestDb().update(automationRuns).set({ targetDeviceIds: null }).where(eq(automationRuns.id, broken)));
+
+    expect(await sys(() => processExecuteConfigPolicyRun({
+      type: 'execute-config-policy-run', configPolicyAutomationId: s.automationId, configPolicyId: s.policyId, runId: broken,
+    }, 'job-legacy'))).toEqual({ skipped: 'run_record_mismatch' });
+    expect((await runsOf(s.policyId))[0]!.status).toBe('failed');
+  });
+
+  it('an event whose execute enqueue fails gives its claim back and leaves the run for the redelivery, which queues it', async () => {
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 60 });
+    const eventId = randomUUID();
+    queueFaults.add('execute-config-policy-run');
+    await expect(deliver(s.orgId, s.deviceIds[0]!, 'device.online', eventId)).rejects.toThrow(/queue unavailable/);
+    const [run] = await runsOf(s.policyId);
+    expect(run!.status).toBe('running');
+    expect(await getTestRedis().get(`automation-quiet:${s.policyId}:${s.itemKey}:${s.deviceIds[0]}`)).toBeNull();
+
+    await deliver(s.orgId, s.deviceIds[0]!, 'device.online', eventId);
+    expect(await runsOf(s.policyId)).toHaveLength(1);
+    expect(executeJobs().map((job) => job.data.runId)).toEqual([run!.id]);
+  });
+
+  it('a redelivered event whose run an execute job already claimed queues nothing', async () => {
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 60 });
+    const eventId = randomUUID();
+    await recordRun(s, `${s.automationId}:event:${s.deviceIds[0]}:${eventId}`, { claimedSecondsAgo: 30 });
+    queueAdds.length = 0;
+    await deliver(s.orgId, s.deviceIds[0]!, 'device.online', eventId);
+    expect(executeJobs()).toHaveLength(0);
+    expect(await runsOf(s.policyId)).toHaveLength(1);
+  });
+
+  it('an event redelivered after it took its claim but before its run row is not dropped by a full rate bucket', async () => {
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 60 });
+    const eventId = randomUUID();
+    const occurrence = `${s.automationId}:event:${s.deviceIds[0]}:${eventId}`;
+    const now = new Date(SCAN_DATE.getTime() + 5_000);
+    // The first delivery claimed the device (and was counted), then stopped.
+    const redis = getTestRedis();
+    await redis.set(`automation-quiet:${s.policyId}:${s.itemKey}:${s.deviceIds[0]}`, configPolicyRunIdFor(s.policyId, occurrence), 'EX', 3600);
+    await redis.set(`automation-event-rate:${s.policyId}:${s.itemKey}:${Math.floor(now.getTime() / 60_000)}`, '60', 'EX', 120);
+
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    await deliver(s.orgId, s.deviceIds[0]!, 'device.online', eventId);
+    vi.useRealTimers();
+    const runs = await runsOf(s.policyId);
+    expect(runs.map((run) => run.occurrenceKey)).toEqual([occurrence]);
+    expect(executeJobs().map((job) => job.data.runId)).toEqual([runs[0]!.id]);
   });
 
   it('a redelivered slot whose run already finished queues nothing', async () => {

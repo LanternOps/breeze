@@ -150,6 +150,33 @@ describe('rolling deploy from v0.133.0 (#13838, C10)', () => {
       .toBe(`cp-automation-event-${AUTOMATION_ID}-${ADDED_TRIGGER}-${POLICY_ID}-${DEVICE_ID}-${EVENT_ID}`);
   });
 
+  it('legacy detection: a null timezone is UTC; columns that describe no trigger leave every trigger in the new shape', () => {
+    expect(scanJobs([{ key: LEGACY_TRIGGER, cron: '0 3 * * *', timezone: '' }])[0]!.data).not.toHaveProperty('triggerKey');
+    const drifted = collectDueConfigPolicyScheduleDispatches(
+      [{ ...candidate({ key: ADDED_TRIGGER, cron: '0 3 * * *', timezone: 'UTC' }), automation: { ...automation, cronExpression: '5 3 * * *' } }] as never,
+      SCAN_AT,
+    );
+    expect(drifted.map((dispatch) => dispatch.legacyShape)).toEqual([false]);
+    const eventItem = collectDueConfigPolicyScheduleDispatches(
+      [{ ...candidate({ key: ADDED_TRIGGER, cron: '0 3 * * *', timezone: 'UTC' }), automation: { ...automation, triggerType: 'event', eventType: 'device.online' } }] as never,
+      SCAN_AT,
+    );
+    expect(eventItem.map((dispatch) => dispatch.legacyShape)).toEqual([false]);
+  });
+
+  it('an item whose legacy trigger is an event: its added schedule trigger uses the new shape, its event trigger the v0.133.0 keys', () => {
+    const eventAutomation = { ...automation, triggerType: 'event', cronExpression: null, eventType: 'device.online' };
+    const [dispatch] = collectDueConfigPolicyScheduleDispatches(
+      [{ ...candidate({ key: ADDED_TRIGGER, cron: '0 3 * * *', timezone: 'UTC' }), automation: eventAutomation }] as never,
+      SCAN_AT,
+    );
+    expect(configPolicyScheduleSlotJob(dispatch!, SLOT_KEY, SCAN_AT.toISOString()).data.triggerKey).toBe(ADDED_TRIGGER);
+    expect(v0133AcceptsOccurrence(configPolicyEventOccurrenceFor(eventAutomation, LEGACY_TRIGGER, 'device.online', DEVICE_ID, EVENT_ID), eventAutomation)).toBe(true);
+    // Another event type on the same item is an added trigger.
+    expect(configPolicyEventOccurrenceFor(eventAutomation, ADDED_TRIGGER, 'device.offline', DEVICE_ID, EVENT_ID))
+      .toBe(`${ITEM_KEY}:${ADDED_TRIGGER}:event:${DEVICE_ID}:${EVENT_ID}`);
+  });
+
   it('a second trigger identical to the legacy columns is not sent as a second legacy job (it would share the legacy job id)', () => {
     const jobs = scanJobs([
       { key: LEGACY_TRIGGER, cron: '0 3 * * *', timezone: 'UTC' },

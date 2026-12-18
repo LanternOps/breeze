@@ -1497,7 +1497,7 @@ async function closeRunNobodyExecutes(input: {
   reason: string;
 }): Promise<void> {
   try {
-    await closeUnexecutedConfigPolicyRun({
+    const closed = await closeUnexecutedConfigPolicyRun({
       runId: input.runId,
       jobId: input.jobId,
       configPolicyAutomationId: input.cpAutomation.id,
@@ -1506,8 +1506,14 @@ async function closeRunNobodyExecutes(input: {
       status: 'failed',
       reason: input.reason,
     });
+    if (!closed) {
+      // Its guards refused: it is finished, another job holds it, it already
+      // started, or its occurrence is not this item's. Left as it is.
+      console.warn(`[AutomationWorker] Config-policy run ${input.runId} (automation ${input.cpAutomation.id}, policy ${input.configPolicyId}) was not closed: it is not an unstarted, unclaimed run of this item`);
+    }
   } catch (closeErr) {
-    console.error(`[AutomationWorker] Could not close config-policy run ${input.runId} that nothing will execute:`, closeErr);
+    console.error(`[AutomationWorker] Could not close config-policy run ${input.runId} (automation ${input.cpAutomation.id}, policy ${input.configPolicyId}) that nothing will execute:`, closeErr);
+    captureException(closeErr);
   }
 }
 
@@ -2047,11 +2053,11 @@ async function processExecuteConfigPolicyRun(
     || !run.occurrenceKey || !isConfigPolicyOccurrenceOf(run.occurrenceKey, cpAutomation) || !run.targetDeviceIds) {
     console.warn(`[AutomationWorker] Config-policy run ${runId} is not a recorded run of automation ${cpAutomation.id} under policy ${configPolicyId}; refusing it`);
     // Nothing else will execute a run this job names (its one execute job):
-    // close it as failed rather than leave it `running`. The close applies
-    // its own guards (this policy's config-policy run, whose occurrence is
-    // this item's, unclaimed by another job, nothing started), so a row that
-    // belongs to another policy or item is left as it is.
-    if (run) {
+    // close it as failed rather than leave it `running`. Only a config-policy
+    // run of this policy is touched, and the close applies its own guards
+    // (the occurrence is this item's, unclaimed by another job, nothing
+    // started), so a row of another policy or item is left as it is.
+    if (run && run.automationId === null && run.configPolicyId === configPolicyId) {
       await closeRunNobodyExecutes({
         runId,
         jobId,
@@ -2577,7 +2583,10 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
           await countTriggerOutcome(eventTrigger.id, 'covered');
           continue;
         }
-        if (!await takeAutomationEventRunSlot(cpAssignedPolicyId, cpAutomation.itemKey)) {
+        // A delivery that already holds the device's claim (an earlier one of
+        // this event stopped between its claim and its run row) was counted
+        // against the limit then; a refusal now would also strand that claim.
+        if (claim.held.length === 0 && !await takeAutomationEventRunSlot(cpAssignedPolicyId, cpAutomation.itemKey)) {
           await claim.release();
           await countTriggerOutcome(eventTrigger.id, 'dropped');
           continue;
