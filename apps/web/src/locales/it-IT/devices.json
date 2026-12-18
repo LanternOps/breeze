@@ -2897,6 +2897,8 @@
       "matchingBusy": "Un'altra azione è ancora in corso. Riprova quando sarà terminata."
     },
     "unknownDevice": "Sconosciuto",
+    "unknownOrg": "Organizzazione sconosciuta",
+    "unknownSite": "Sito sconosciuto",
     "importFromRmm": "Importa campi personalizzati da un altro RMM",
     "addMenu": {
       "trigger": "Aggiungi",

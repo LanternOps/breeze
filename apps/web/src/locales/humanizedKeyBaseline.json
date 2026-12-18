@@ -1552,6 +1552,8 @@
   "devices.devicesPage.toasts.maintenanceOff",
   "devices.devicesPage.toasts.maintenanceOn",
   "devices.devicesPage.toasts.permanentDeleteCancelled",
+  "devices.devicesPage.unknownOrg",
+  "devices.devicesPage.unknownSite",
   "devices.filterAddDropdown.addFilter",
   "devices.filterAddDropdown.fields.agentVersion",
   "devices.filterAddDropdown.fields.daysSinceEnrolled",

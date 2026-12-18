@@ -2897,6 +2897,8 @@
       "matchingBusy": "Başka bir işlem hâlâ sürüyor. Bittiğinde yeniden deneyin."
     },
     "unknownDevice": "Bilinmiyor",
+    "unknownOrg": "Bilinmeyen Kuruluş",
+    "unknownSite": "Bilinmeyen Site",
     "importFromRmm": "Başka bir RMM'den özel alanları içe aktar",
     "addMenu": {
       "trigger": "Ekle",

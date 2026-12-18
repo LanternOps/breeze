@@ -2893,6 +2893,8 @@
       "matchingBusy": "Eine andere Aktion läuft noch. Versuchen Sie es erneut, wenn sie abgeschlossen ist."
     },
     "unknownDevice": "Unbekannt",
+    "unknownOrg": "Unbekannte Org",
+    "unknownSite": "Unbekannte Standort",
     "confirmDecommissionedSkip": {
       "title": "Einige ausgewählte Geräte sind entfernt",
       "message_one": "{{skipped}} von {{total}} ausgewählten Geräten sind entfernt und werden übersprungen – sie haben keinen verwalteten Agenten mehr. Mit {{count}} verbleibendem Gerät fortfahren? Geräte, die offline sind, führen dies bei der nächsten Anmeldung aus.",

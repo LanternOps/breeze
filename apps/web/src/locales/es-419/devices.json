@@ -2892,6 +2892,8 @@
       "matchingBusy": "Otra acción todavía está en curso. Inténtelo de nuevo cuando termine."
     },
     "unknownDevice": "Desconocido",
+    "unknownOrg": "Organización desconocida",
+    "unknownSite": "Sitio desconocido",
     "confirmDecommissionedSkip": {
       "title": "Algunos dispositivos seleccionados están quitados",
       "message_one": "{{skipped}} de {{total}} dispositivos seleccionados están quitados y se omitirán: ya no tienen un agente administrado. ¿Continuar con {{count}} dispositivo restante? Los que estén sin conexión lo ejecutarán en su próximo registro.",

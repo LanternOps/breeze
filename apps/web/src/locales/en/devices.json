@@ -2898,6 +2898,8 @@
       "matchingBusy": "Another action is still running. Try again when it finishes."
     },
     "unknownDevice": "Unknown",
+    "unknownOrg": "Unknown Org",
+    "unknownSite": "Unknown Site",
     "addMenu": {
       "trigger": "Add",
       "installAgent": "Install agent…",

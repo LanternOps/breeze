@@ -2892,6 +2892,8 @@
       "matchingBusy": "Une autre action est encore en cours. Réessayez lorsqu’elle sera terminée."
     },
     "unknownDevice": "Inconnu",
+    "unknownOrg": "Organisation inconnue",
+    "unknownSite": "Site inconnu",
     "confirmDecommissionedSkip": {
       "title": "Certains appareils sélectionnés sont retirés",
       "message_one": "{{skipped}} des {{total}} appareils sélectionnés sont retirés et seront ignorés — ils n’ont plus d’agent géré. Continuer avec {{count}} appareil restant ? Ceux qui sont hors ligne l’exécuteront à leur prochaine connexion.",
