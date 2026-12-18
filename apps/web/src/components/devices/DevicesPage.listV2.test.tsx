@@ -238,12 +238,6 @@ vi.mock('./DeviceCard', () => ({
 }));
 
 
-vi.mock('./DeviceList', () => ({
-  default: ({ devices }: { devices: Array<{ id: string }> }) => (
-    <div data-testid="device-list" data-device-count={devices.length} />
-  ),
-}));
-
 // The new list is covered by its own suite; this stand-in records what the page hands it.
 const listView = vi.hoisted(() => ({ props: null as null | DeviceListViewProps }));
 vi.mock('./list/DeviceListView', () => ({

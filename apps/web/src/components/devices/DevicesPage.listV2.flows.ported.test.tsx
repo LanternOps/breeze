@@ -162,7 +162,6 @@ vi.mock('./LinkVmHostModal', () => ({ default: () => null }));
 vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 vi.mock('./DeviceFilterToolbar', () => ({ DeviceFilterToolbar: () => null }));
 vi.mock('../shared/ProgressBar', () => ({ default: () => null }));
-vi.mock('./DeviceList', () => ({ default: () => <div data-testid="device-list" /> }));
 
 // The stateful fake from postCreateHandoff: its own `created` state only
 // survives if the SAME instance stays mounted across the page's refresh.
