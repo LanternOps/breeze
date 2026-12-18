@@ -2036,6 +2036,156 @@ describe('device commands routes', () => {
     return { calls, captured, txSelect, txUpdate, updateWheres };
   }
 
+  // #14375: lock is admitted with reboot's permission, trust and offline
+  // handling, and never sent to a device whose agent cannot lock its session.
+  describe('lock (#14375)', () => {
+    const winId = '11111111-1111-4111-8111-111111111111';
+    const macId = '22222222-2222-4222-8222-222222222222';
+    const oldId = '33333333-3333-4333-8333-333333333333';
+    const offId = '44444444-4444-4444-8444-444444444444';
+    const devicesById: Record<string, Record<string, unknown>> = {
+      [winId]: { id: winId, orgId: 'org-123', status: 'online', osType: 'windows', agentVersion: '0.134.0' },
+      [macId]: { id: macId, orgId: 'org-123', status: 'online', osType: 'macos', agentVersion: '0.140.0' },
+      [oldId]: { id: oldId, orgId: 'org-123', status: 'online', osType: 'windows', agentVersion: '0.133.0' },
+      [offId]: { id: offId, orgId: 'org-123', status: 'offline', osType: 'linux', agentVersion: '0.134.1' },
+    };
+    const single = (deviceId: string, headers: Record<string, string> = {}) =>
+      app.request(`/devices/${deviceId}/commands`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token', ...headers },
+        body: JSON.stringify({ type: 'lock' }),
+      });
+    const bulk = (deviceIds: string[], headers: Record<string, string> = {}) =>
+      app.request('/devices/bulk/commands', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token', ...headers },
+        body: JSON.stringify({ deviceIds, type: 'lock' }),
+      });
+
+    beforeEach(() => {
+      vi.mocked(getDeviceWithOrgCheck).mockImplementation(async (id) => (devicesById[id] ?? null) as never);
+    });
+
+    it('single: queues lock for a supported device through the execute gate and dispatcher', async () => {
+      const res = await single(winId);
+      expect(res.status).toBe(201);
+      expect(assertDeviceExecuteAllowedMock).toHaveBeenCalledWith(winId, 'lock', 'user-123');
+      expect(dispatchDeviceCommandMock).toHaveBeenCalledWith(
+        expect.objectContaining({ deviceId: winId, type: 'lock', payload: {}, userId: 'user-123' }),
+      );
+      expect(vi.mocked(writeRouteAudit).mock.calls[0]?.[1]).toMatchObject({
+        action: 'device.command.queue', resourceName: 'lock',
+      });
+    });
+
+    it('single: refuses without devices:execute, before any device lookup', async () => {
+      const res = await single(winId, { 'x-deny-execute': 'true' });
+      expect(res.status).toBe(403);
+      expect(getDeviceWithOrgCheck).not.toHaveBeenCalled();
+      expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
+    });
+
+    it('single: refuses a partner-trust denial like reboot', async () => {
+      assertDeviceExecuteAllowedMock.mockRejectedValueOnce(new TrustDeniedError('TRUST_RESTRICTED', 'partner_probation', winId, 'lock'));
+      const res = await single(winId);
+      expect(res.status).toBe(403);
+      expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
+    });
+
+    it('single: refuses an agent older than the helper-based lock, with the minimum version', async () => {
+      const res = await single(oldId);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({
+        code: 'AGENT_UPGRADE_REQUIRED', reason: 'lockAgentUpgrade', agentVersion: '0.133.0', minAgentVersion: '0.134.0',
+      });
+      expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
+    });
+
+    it('single: refuses macOS whatever the agent version', async () => {
+      const res = await single(macId);
+      expect(res.status).toBe(409);
+      const body = await res.json();
+      expect(body.code).toBe('LOCK_NOT_SUPPORTED');
+      expect(body.error).toContain('macOS');
+      expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
+    });
+
+    it('single and bulk: a lock waits at most 15 minutes for an offline device; reboot keeps its own window', async () => {
+      const fifteenMinutes = { offlinePolicy: { kind: 'queue', deliverWithinMs: 15 * 60 * 1000 } };
+      expect((await single(offId)).status).toBe(201);
+      expect(dispatchDeviceCommandMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ deviceId: offId, type: 'lock', ...fifteenMinutes }),
+      );
+      dispatchDeviceCommandMock.mockClear();
+      expect((await bulk([winId, offId])).status).toBe(201);
+      expect(dispatchDeviceCommandMock).toHaveBeenCalledTimes(2);
+      for (const [input] of dispatchDeviceCommandMock.mock.calls) {
+        expect(input).toMatchObject({ type: 'lock', ...fifteenMinutes });
+      }
+      // Only lock is capped: reboot still takes its registry default.
+      dispatchDeviceCommandMock.mockClear();
+      await app.request(`/devices/${winId}/commands`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ type: 'reboot' }),
+      });
+      expect(dispatchDeviceCommandMock.mock.calls[0]?.[0]).not.toHaveProperty('offlinePolicy');
+    });
+
+    it('single: an offline device is queued for 15 minutes', async () => {
+      const deliverBy = new Date(Date.now() + 15 * 60 * 1000);
+      dispatchDeviceCommandMock.mockImplementationOnce(async ({ deviceId, type }: { deviceId: string; type: string }) => ({
+        ok: true,
+        command: { id: 'cmd-off', deviceId, type, status: 'pending', createdAt: new Date() },
+        delivery: 'queued_offline',
+        deliverBy,
+      }));
+      const res = await single(offId);
+      expect(res.status).toBe(201);
+      expect(await res.json()).toMatchObject({ type: 'lock', delivery: 'queued_offline', deliverBy: deliverBy.toISOString() });
+    });
+
+    it('bulk: queues supported devices and skips the rest, each with its reason', async () => {
+      dispatchDeviceCommandMock
+        .mockImplementationOnce(async ({ deviceId, type }: { deviceId: string; type: string }) => ({
+          ok: true, command: { id: 'cmd-win', deviceId, type, status: 'pending', createdAt: new Date() },
+          delivery: 'delivered', deliverBy: new Date(),
+        }))
+        .mockImplementationOnce(async ({ deviceId, type }: { deviceId: string; type: string }) => ({
+          ok: true, command: { id: 'cmd-off', deviceId, type, status: 'pending', createdAt: new Date() },
+          delivery: 'queued_offline', deliverBy: new Date(),
+        }));
+      const res = await bulk([winId, macId, oldId, offId]);
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body.commands.map((cmd: { deviceId: string }) => cmd.deviceId)).toEqual([winId, offId]);
+      expect(body.queuedOffline).toEqual([offId]);
+      expect(body.failed).toEqual([]);
+      expect(body.skipped).toEqual([
+        { deviceId: macId, code: 'LOCK_NOT_SUPPORTED', reason: 'lockMacos', message: expect.stringContaining('macOS') },
+        { deviceId: oldId, code: 'AGENT_UPGRADE_REQUIRED', reason: 'lockAgentUpgrade', message: expect.stringContaining('0.134.0'), minAgentVersion: '0.134.0' },
+      ]);
+      expect(dispatchDeviceCommandMock).toHaveBeenCalledTimes(2);
+      expect(dispatchDeviceCommandMock).not.toHaveBeenCalledWith(expect.objectContaining({ deviceId: macId }));
+      expect(dispatchDeviceCommandMock).not.toHaveBeenCalledWith(expect.objectContaining({ deviceId: oldId }));
+    });
+
+    it('bulk: refuses without devices:execute', async () => {
+      const res = await bulk([winId], { 'x-deny-execute': 'true' });
+      expect(res.status).toBe(403);
+      expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
+    });
+
+    it('bulk: a trust denial is a failure, checked before the lock support check', async () => {
+      assertDeviceExecuteAllowedMock.mockRejectedValueOnce(new TrustDeniedError('TRUST_RESTRICTED', 'partner_probation', winId, 'lock'));
+      const res = await bulk([macId]);
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body.failed).toEqual([{ deviceId: macId, code: 'TRUST_RESTRICTED', message: 'partner_probation' }]);
+      expect(body.skipped).toEqual([]);
+    });
+  });
+
   describe('POST /devices/bulk/maintenance', () => {
     const GRANT = '22222222-2222-4222-8222-222222222222';
     const ids = {

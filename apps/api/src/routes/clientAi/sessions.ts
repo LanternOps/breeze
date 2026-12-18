@@ -84,11 +84,14 @@ import {
   type ClientAiAuthContext,
 } from './schemas';
 import { CLIENT_AI_SSE_PING_INTERVAL_MS, toClientSseEvent } from './sse';
+import { aiProcessPin } from '../../middleware/aiProcessPin';
 
 export const clientAiSessionRoutes = new Hono();
 
 clientAiSessionRoutes.use('*', clientAiAuthMiddleware);
 clientAiSessionRoutes.use('*', requireClientAiEnabledMiddleware);
+// #13656 W4d: after authentication, the AI session routes run on the AI slot's process only (services/apiSlots.ts item 8).
+clientAiSessionRoutes.use('*', aiProcessPin());
 
 type ClientSessionRow = typeof aiSessions.$inferSelect;
 

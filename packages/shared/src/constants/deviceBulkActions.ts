@@ -67,6 +67,12 @@ export interface DeviceBulkActionLimits {
   admissionStates?: readonly GroupAdmissionState[];
   /** Whether the action may target "all matching the filter" instead of a page selection. */
   matching: boolean;
+  /**
+   * Skips devices whose agent cannot lock the signed-in session, by the one
+   * rule in utils/deviceLock.ts (OS, then minimum agent version), so "all
+   * matching" counts and caps only devices Lock can run on (#14375).
+   */
+  lockable?: true;
 }
 
 // Statuses that are not `decommissioned`: restore and permanent delete act only
@@ -96,7 +102,7 @@ export const DEVICE_BULK_ACTIONS: Record<DeviceBulkActionId, DeviceBulkActionLim
   reboot: command(),
   'reboot-safe-mode': command(),
   shutdown: command(),
-  lock: command(),
+  lock: { ...command(), lockable: true },
   'send-message': command(),
   'run-script': command(),
   'deploy-software': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: [], matching: true },

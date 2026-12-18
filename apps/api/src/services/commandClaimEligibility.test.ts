@@ -263,6 +263,51 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
     expect(r.cancelled).toEqual([{ id: 'reboot', reason: 'device_moved_org' }]);
   });
 
+  it('#14375: a queued lock is delivered while the device still qualifies', async () => {
+    registerCommandRevalidation('lock', async () => null);
+    for (const d of [device, { ...device, osType: 'linux' }, { ...device, agentVersion: '0.134.0-rc.1' }]) {
+      const r = await partitionClaimable(tx(), d, [row({ id: 'lock', type: 'lock' })]);
+      expect(r.cancelled).toEqual([]);
+      expect(r.claimable.map((x) => x.id)).toEqual(['lock']);
+    }
+  });
+
+  it('#14375: a queued lock for an agent rolled back below the minimum is cancelled, with a readable reason', async () => {
+    registerCommandRevalidation('lock', async () => null);
+    const r = await partitionClaimable(tx(), { ...device, agentVersion: '0.133.9' }, [row({ id: 'lock', type: 'lock' })]);
+    expect(r.claimable).toEqual([]);
+    expect(r.cancelled).toEqual([{
+      id: 'lock',
+      reason: 'lock_no_longer_supported',
+      detail: { skipReason: 'lockAgentUpgrade', osType: 'windows', agentVersion: '0.133.9', minAgentVersion: '0.134.0' },
+      error: "Lock cancelled: the device's agent no longer supports Lock (agent 0.133.9; Lock needs 0.134.0 or later), so the lock was never sent.",
+    }]);
+    // The history sentence is written onto the row's result.
+    expect(setMock).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'cancelled',
+      result: expect.objectContaining({
+        reason: 'lock_no_longer_supported',
+        cancelledBy: 'claim_eligibility',
+        error: expect.stringMatching(/^Lock cancelled: /),
+      }),
+    }));
+  });
+
+  it('#14375: a queued lock for a device that now reports macOS, or an unparseable agent version, is cancelled', async () => {
+    registerCommandRevalidation('lock', async () => null);
+    const mac = await partitionClaimable(tx(), { ...device, osType: 'macos' }, [row({ id: 'lock', type: 'lock' })]);
+    expect(mac.cancelled).toMatchObject([{ id: 'lock', reason: 'lock_no_longer_supported', detail: { skipReason: 'lockMacos' } }]);
+    expect(mac.cancelled[0]!.error).toBe('Lock cancelled: the device now runs macOS, where Lock is not supported, so the lock was never sent.');
+    const dev = await partitionClaimable(tx(), { ...device, agentVersion: 'dev' }, [row({ id: 'lock', type: 'lock' })]);
+    expect(dev.cancelled).toMatchObject([{ id: 'lock', reason: 'lock_no_longer_supported', detail: { skipReason: 'lockAgentUpgrade' } }]);
+  });
+
+  it('#14375: the lock check leaves other types alone, old agent or not', async () => {
+    const r = await partitionClaimable(tx(), { ...device, osType: 'macos', agentVersion: '0.1.0' }, [row({ id: 'inv' })]);
+    expect(r.cancelled).toEqual([]);
+    expect(r.claimable.map((x) => x.id)).toEqual(['inv']);
+  });
+
   it('passes an ordinary row through and writes nothing', async () => {
     const r = await partitionClaimable(tx(), device, [row()]);
     expect(r.claimable.map((x) => x.id)).toEqual(['c1']);

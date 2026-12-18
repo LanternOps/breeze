@@ -1,3 +1,4 @@
+import type { LockSkipReason } from '@breeze/shared';
 import { i18n } from '../lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
@@ -36,16 +37,28 @@ export interface BulkCommandFailed {
   message: string;
 }
 
-export interface BulkCommandSkipped {
-  deviceId: string;
-  code: 'ALREADY_PENDING';
-  commandId: string;
-}
+export type BulkCommandSkipped =
+  | {
+    deviceId: string;
+    code: 'ALREADY_PENDING';
+    commandId: string;
+  }
+  // #14375: the device's agent cannot lock its session (macOS, another
+  // unsupported OS, or an agent older than the helper-based lock); `lock` was
+  // not sent to it. `reason` is @breeze/shared's LockSkipReason.
+  | {
+    deviceId: string;
+    code: 'LOCK_NOT_SUPPORTED' | 'AGENT_UPGRADE_REQUIRED';
+    reason?: LockSkipReason;
+    message: string;
+    minAgentVersion?: string;
+  };
 
 export interface BulkCommandResponse {
   commands: CommandResult[];
   failed: BulkCommandFailed[];
-  // Present for refresh_inventory dedup; older API responses may omit it.
+  // Present for refresh_inventory dedup and lock's unsupported devices;
+  // older API responses may omit it.
   skipped?: BulkCommandSkipped[];
   // #5128 W2 — device IDs whose command was queued for the device's next
   // reconnect rather than delivered immediately (subset of `commands`).
