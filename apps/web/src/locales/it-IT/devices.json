@@ -414,12 +414,6 @@
     "bulkPolicyNote": "Lo spostamento cambia le policy di configurazione, le finestre di manutenzione, l'instradamento degli avvisi e i report del sito che si applicano a questi dispositivi. Breeze non li riporterà indietro automaticamente.",
     "failedToMoveDevices": "Impossibile spostare i dispositivi"
   },
-  "decommissionedHiddenHint": {
-    "label": "{{count}} rimossi nascosti",
-    "show": "mostra",
-    "shownLabel": "{{count}} rimossi mostrati",
-    "hide": "nascondi"
-  },
   "deviceActions": {
     "moreActions": "Altre azioni",
     "unavailable": {

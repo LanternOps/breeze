@@ -414,12 +414,6 @@
     "bulkPolicyNote": "Taşıma, bu cihazlara uygulanan site yapılandırma ilkelerini, bakım pencerelerini, uyarı yönlendirmesini ve raporları değiştirir. Breeze onları otomatik olarak geri taşımaz.",
     "failedToMoveDevices": "Cihazlar taşınamadı"
   },
-  "decommissionedHiddenHint": {
-    "label": "{{count}} çıkarılan gizlendi",
-    "show": "göster",
-    "shownLabel": "{{count}} kaldırılmış gösteriliyor",
-    "hide": "gizle"
-  },
   "deviceActions": {
     "moreActions": "Diğer işlemler",
     "unavailable": {

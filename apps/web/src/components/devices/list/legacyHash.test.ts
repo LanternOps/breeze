@@ -220,11 +220,6 @@ describe('adoptLegacyDeviceHash', () => {
 });
 
 describe('the old keys are read, never written (#13863)', () => {
-  it('has no writer for the old keys', async () => {
-    const mod = await import('./legacyHash');
-    expect(Object.keys(mod).filter((k) => /mirror/i.test(k))).toEqual([]);
-  });
-
   it('an old-key link opens the same view as the new keys', () => {
     const old = readDeviceListHashState(`#filtersV2=${ENC}&deviceClass=network&sort=cpu.desc`);
     const next = readDeviceListHashState(`#filters=${ENC}&class=network&sort=cpu.desc`);

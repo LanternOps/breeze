@@ -13,7 +13,6 @@ import { useFeaturesStore } from '../../stores/featuresStore';
 import type { DeviceListViewProps } from './list/DeviceListView';
 import { sendBulkCommand } from '../../services/deviceActions';
 import { showToast } from '../shared/Toast';
-import { encodeListFilter } from '../shared/list/useListHashState';
 
 // The Devices page's list (#13852 W2c, W3a4, W3b): the new list is the only
 // list and makes none of the old list's fleet-wide reads.

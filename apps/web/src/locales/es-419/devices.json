@@ -414,12 +414,6 @@
     "bulkPolicyNote": "Al moverlos cambian las políticas de configuración, las ventanas de mantenimiento, el enrutamiento de alertas y los informes del sitio que se aplican a estos dispositivos. Breeze no los devolverá automáticamente.",
     "failedToMoveDevices": "No se pudieron mover los dispositivos"
   },
-  "decommissionedHiddenHint": {
-    "label": "{{count}} quitados ocultos",
-    "show": "mostrar",
-    "shownLabel": "{{count}} eliminados mostrados",
-    "hide": "ocultar"
-  },
   "deviceActions": {
     "moreActions": "Más acciones",
     "unavailable": {

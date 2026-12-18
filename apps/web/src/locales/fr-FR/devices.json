@@ -414,12 +414,6 @@
     "bulkPolicyNote": "Le déplacement modifie les politiques de configuration, les fenêtres de maintenance, le routage des alertes et les rapports du site qui s’appliquent à ces appareils. Breeze ne les remettra pas en place automatiquement.",
     "failedToMoveDevices": "Impossible de déplacer les appareils"
   },
-  "decommissionedHiddenHint": {
-    "label": "{{count}} retirés masqués",
-    "show": "afficher",
-    "shownLabel": "{{count}} supprimés affichés",
-    "hide": "masquer"
-  },
   "deviceActions": {
     "moreActions": "Plus d'actions",
     "unavailable": {

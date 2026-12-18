@@ -414,12 +414,6 @@
     "bulkPolicyNote": "Durch das Verschieben ändern sich die Konfigurationsrichtlinien, Wartungsfenster, Alarmweiterleitung und Berichte des Standorts, die für diese Geräte gelten. Breeze verschiebt sie nicht automatisch zurück.",
     "failedToMoveDevices": "Geräte konnten nicht verschoben werden"
   },
-  "decommissionedHiddenHint": {
-    "label": "{{count}} Entfernte ausgeblendet",
-    "show": "anzeigen",
-    "shownLabel": "{{count}} entfernte angezeigt",
-    "hide": "ausblenden"
-  },
   "deviceActions": {
     "moreActions": "Weitere Aktionen",
     "unavailable": {
