@@ -2,7 +2,7 @@
  * The Devices list nests the guest VMs of a VM host under their host, within
  * the page shown (#14460), as the earlier list did (#2308).
  */
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceSummary, FilterConditionGroup } from '@breeze/shared';
 
@@ -145,12 +145,47 @@ describe('DeviceListView: VM host nesting (#14460)', () => {
 
     fireEvent.click(expand);
     expect(drawn()).toEqual(['hv-3', 'vm-2', 'vm-5', 'pc-4']);
+    // The line is gone: the keyboard lands on the host's toggle, not the page.
+    await waitFor(() => expect(within(table()).getByTestId(`${LIST}-vm-toggle-${uuid(3)}`)).toHaveFocus());
     expect(screen.queryByTestId(`${LIST}-table-after-agent:${uuid(3)}`)).toBeNull();
     expect(within(table()).getByTestId(`${LIST}-vm-toggle-${uuid(3)}`)).toHaveAttribute('aria-expanded', 'true');
     // Expanding shows the guests unticked.
     expect(tickOf(2)).not.toBeChecked();
     expect(tickOf(5)).not.toBeChecked();
     expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('2 selected');
+  });
+
+  it('arrow keys move between the names of host and guests, never onto the toggle', async () => {
+    await show([summary(1, { hostname: 'pc-1' }), host(3), guest(2)]);
+    const link = (n: number) => within(rowOf(n).querySelector('[data-name-cell]') as HTMLElement).getByRole('link');
+    act(() => link(1).focus());
+    fireEvent.keyDown(link(1), { key: 'ArrowDown' });
+    expect(link(3)).toHaveFocus();
+    fireEvent.keyDown(link(3), { key: 'ArrowDown' });
+    expect(link(2)).toHaveFocus();
+    // The toggle is still in the active row's tab order.
+    fireEvent.keyDown(link(2), { key: 'ArrowUp' });
+    expect(within(table()).getByTestId(`${LIST}-vm-toggle-${uuid(3)}`)).toHaveAttribute('tabindex', '0');
+  });
+
+  it('a shift-click range never ticks a hidden guest', async () => {
+    await show([host(3), guest(2), guest(5), summary(4, { hostname: 'pc-4' })]);
+    fireEvent.click(within(table()).getByTestId(`${LIST}-vm-toggle-${uuid(3)}`));
+    fireEvent.click(tickOf(3));
+    fireEvent.click(tickOf(4), { shiftKey: true });
+    expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('2 selected');
+    fireEvent.click(within(table()).getByTestId(`${LIST}-vm-toggle-${uuid(3)}`));
+    expect(tickOf(2)).not.toBeChecked();
+    expect(tickOf(5)).not.toBeChecked();
+  });
+
+  it('a shift-click after the anchor guest was hidden ticks only the row clicked', async () => {
+    await show([host(3), guest(2), guest(5), summary(4, { hostname: 'pc-4' }), summary(6, { hostname: 'pc-6' })]);
+    fireEvent.click(tickOf(5)); // anchor: vm-5
+    fireEvent.click(within(table()).getByTestId(`${LIST}-vm-toggle-${uuid(3)}`));
+    fireEvent.click(tickOf(6), { shiftKey: true });
+    expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('1 selected');
+    expect(tickOf(4)).not.toBeChecked();
   });
 
   it('the host toggle also expands again', async () => {

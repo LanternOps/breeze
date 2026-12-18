@@ -57,7 +57,8 @@ export interface RowLayout {
   /**
    * A full-width line drawn after the row. In the table it takes the next row
    * index, so give one only in place of rows the page leaves out (a "3 hidden"
-   * line), never as an extra row.
+   * line), never as an extra row. It is outside the rows' arrow-key navigation:
+   * a control in it keeps its own tab stop.
    */
   after?: ReactNode;
 }

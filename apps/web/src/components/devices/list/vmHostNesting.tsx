@@ -120,7 +120,15 @@ export function useVmHostNesting({ testId, grid }: { testId: string; grid: boole
           after: closed ? (
             <button
               type="button"
-              onClick={() => toggle(vmGroupId)}
+              onClick={(event) => {
+                // The line goes away on expand: focus moves to the host's toggle
+                // in the same layout (table or cards), so the keyboard keeps its place.
+                const hostToggle = event.currentTarget
+                  .closest('table, ul')
+                  ?.querySelector<HTMLElement>(`[data-testid="${testId}-vm-toggle-${device.id}"]`);
+                toggle(vmGroupId);
+                if (hostToggle) requestAnimationFrame(() => hostToggle.focus());
+              }}
               className="inline-flex items-center gap-1.5 pl-6 text-xs text-muted-foreground hover:text-foreground hover:underline"
               data-testid={`${testId}-vm-expand-${device.id}`}
             >

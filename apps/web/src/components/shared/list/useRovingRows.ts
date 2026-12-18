@@ -65,9 +65,10 @@ function nameLink(row: Element): HTMLAnchorElement | null {
  */
 function nameTarget(row: Element): HTMLElement | null {
   const nameCell = row.querySelector('[data-name-cell]');
-  const inName = nameCell ? focusablesOf(nameCell).find((el) => !el.closest('[data-row-lead]')) : undefined;
+  const notLead = (el: HTMLElement) => !el.closest('[data-row-lead]');
+  const inName = nameCell ? focusablesOf(nameCell).find(notLead) : undefined;
   if (inName) return inName;
-  return focusablesOf(row).find((el) => !el.hasAttribute('disabled')) ?? null;
+  return focusablesOf(row).find((el) => !el.hasAttribute('disabled') && notLead(el)) ?? null;
 }
 
 /**
