@@ -4,6 +4,8 @@ import {
   RESTART_COMMAND_TYPES,
   agentSupportsBitLockerSuspend,
   agentVersionAtLeast,
+  RESTART_BITLOCKER_CHOICES,
+  isRestartBitLockerChoice,
   isRestartCommandType,
 } from './restartBitLocker';
 import { semverCompare } from './semverCompare';
@@ -43,5 +45,16 @@ describe('restart command types (#12321)', () => {
     expect(isRestartCommandType('schedule_reboot')).toBe(true);
     expect(isRestartCommandType('shutdown')).toBe(false);
     expect(isRestartCommandType('script')).toBe(false);
+  });
+});
+
+describe('per-restart BitLocker choices (#13203)', () => {
+  it('names the two per-restart choices', () => {
+    expect([...RESTART_BITLOCKER_CHOICES].sort()).toEqual(['none', 'policy']);
+    expect(isRestartBitLockerChoice('none')).toBe(true);
+    expect(isRestartBitLockerChoice('policy')).toBe(true);
+    for (const v of ['suspend', 'None', '', undefined, null, 1]) {
+      expect(isRestartBitLockerChoice(v)).toBe(false);
+    }
   });
 });

@@ -3481,6 +3481,14 @@
     "submitting": "Gönderiliyor…"
   },
   "moveDeviceOrgDialog": {
+    "ssoMethodLabel": "Şununla doğrula",
+    "ssoLocalMethod": "Breeze kimlik doğrulayıcısı veya passkey",
+    "ssoNote": "Kimlik sağlayıcınız ayrı bir pencerede açılacak ve bu taşıma için yeni bir MFA doğrulaması isteyecektir.",
+    "ssoUnavailable": "Doğrulama seçenekleri yüklenemedi. Yeniden deneyin.",
+    "ssoPopupBlocked": "Breeze için açılır pencerelere izin verin ve yeniden deneyin.",
+    "ssoFailed": "Kimlik sağlayıcınız bu taşıma için yeni bir MFA doğrulamasını onaylayamadı. Yeniden deneyin veya bir Breeze faktörü kullanın.",
+    "ssoCancelled": "Kimlik sağlayıcısı doğrulaması iptal edildi.",
+    "ssoExpired": "Kimlik sağlayıcısı doğrulamasının süresi doldu. Yeniden deneyin.",
     "title": "Başka bir kuruluşa taşı",
     "description": "{{hostname}} cihazını {{orgName}} kuruluşundan çıkarır. Geçmişi ve biletleri onunla birlikte taşınır ve aracı yeni kuruluş altında yeniden bağlanır.",
     "targetOrgLabel": "Hedef kuruluş",

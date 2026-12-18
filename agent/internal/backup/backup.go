@@ -278,7 +278,8 @@ type BackupJob struct {
 // backup_run commands, which the helper executes via RunBackupWithExcludes.
 // There is deliberately no agent-local scheduler (#2452).
 type BackupManager struct {
-	config BackupConfig
+	seedJournalForTest string // Per-manager fixture, deliberately outside BackupConfig.
+	config             BackupConfig
 
 	mu         sync.Mutex
 	jobRunning bool
@@ -667,7 +668,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			selectionErr = stream.prepare(runCtx, m)
 			if stream.dropSeed && seedDir != nil {
 				job.SeedResult.StopReason = "base_unavailable"
-				m.declineSeed(seedDir)
+				if err := m.declineSeed(seedDir); err != nil {
+					return failRun(err)
+				}
 				seedDir = nil
 			}
 		}
@@ -692,11 +695,10 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	if selectionErr != nil && !fallback {
 		return stopBackupRun()
 	}
-	var journalDirsForExclude []string
+	journalDirsForExclude := m.journalExclusions()
 	if journalDir, ok := resolveJournalDir(m.GetStagingDir()); !ok {
 		log.Warn("no secure checkpoint journal directory available, proceeding without resume support")
 	} else {
-		journalDirsForExclude = append(journalDirsForExclude, journalDir)
 		var journalErr error
 		journal, resumedJournal, journalErr = openRunJournal(journalDir, journalIdentity(m.config.Provider, m.config.Paths), journalMaxAge, stream)
 		if journalErr != nil {
@@ -1157,33 +1159,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		var unmappedIdx []int
 		backupPaths, unmappedIdx = rewritePathsForVSS(backupPaths, vssSession.ShadowPaths, systemStateStagingIdx)
 
-		// journalDirsForExclude was computed from the LITERAL staging dir
-		// above, before this rewrite — but the walker below only ever
-		// visits the REWRITTEN backupPaths on a VSS run, never the literal
-		// ones. That alone would make the hard-exclude silently never fire
-		// under VSS: VSS snapshots the WHOLE volume, so the shadow copy
-		// also contains whatever the journal directory held at the instant
-		// of the snapshot (a real, uploadable file, not a hypothetical) —
-		// only the whole-machine preset's glob exclude would be left
-		// protecting a whole-machine run, and nothing would protect a
-		// custom path selection (review finding on #5583). Run every
-		// already-collected literal journal dir through the SAME
-		// volume→shadow substitution rewritePathsForVSS just used, and add
-		// whichever ones actually mapped to a shadow root (a dir on a
-		// volume VSS couldn't shadow is unmapped — matches
-		// rewritePathsForVSS's own live-volume fallback, nothing to add).
-		literalJournalDirs := journalDirsForExclude
-		rewrittenJournalDirs, unmappedJournalIdx := rewritePathsForVSS(literalJournalDirs, vssSession.ShadowPaths, noStagingIdx)
-		unmappedJournalSet := make(map[int]struct{}, len(unmappedJournalIdx))
-		for _, idx := range unmappedJournalIdx {
-			unmappedJournalSet[idx] = struct{}{}
-		}
-		for i, shadowed := range rewrittenJournalDirs {
-			if _, unmapped := unmappedJournalSet[i]; unmapped {
-				continue
-			}
-			journalDirsForExclude = append(journalDirsForExclude, shadowed)
-		}
+		journalDirsForExclude = withJournalShadows(journalDirsForExclude, vssSession.ShadowPaths)
 		if liveReads := reportableLiveReads(backupPaths, unmappedIdx, systemStateStagingIdx); len(liveReads) > 0 {
 			shadowedVolumes := make([]string, 0, len(vssSession.ShadowPaths))
 			for vol := range vssSession.ShadowPaths {
@@ -2287,11 +2263,8 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 			roots[i] = cleanBackupRoot(root)
 		}
 	}
-	dirs := []string{req.stateDir}
-	if journal, ok := resolveJournalDir(m.GetStagingDir()); ok {
-		dirs = append(dirs, journal)
-	}
-	shadows, _ := rewritePathsForVSS(dirs, req.shadows, noStagingIdx)
+	dirs := append(m.journalExclusions(), req.stateDir)
+	dirs = withJournalShadows(dirs, req.shadows)
 	excludes := m.runExcludes(req.excludes)
 	// Bind resumed selections to the effective policy even when the caller's
 	// filter fingerprint is unchanged. Leave a missing fingerprint invalid.
@@ -2314,7 +2287,7 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 	err = seedinventory.RunDetailed(req.ctx, seedinventory.Options{
 		JoinRoots: joinRoots,
 		Dir:       dir.Name(), StateRoot: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
-		Roots: roots, LiveRoots: m.config.Paths, StateDirs: append(dirs, shadows...), Exclude: newExcludeMatcher(excludes).matches,
+		Roots: roots, LiveRoots: m.config.Paths, StateDirs: dirs, Exclude: newExcludeMatcher(excludes).matches,
 		Coverage: req.coverage, Progress: req.progress, EnterWalk: m.enterBackupWalk,
 		Skip: func(path string, info os.FileInfo) bool {
 			if info.Mode()&os.ModeSymlink != 0 {

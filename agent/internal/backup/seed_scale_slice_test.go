@@ -219,7 +219,7 @@ func measureSeedSlice(t *testing.T, count int) seedScaleResult {
 	}
 	p := &scaleWriter{newParallelWriterID(t, store, id(ordinal)), store, limit}
 	stage := privateStreamStage(t, filepath.Dir(root))
-	m := brokeredManager(p, root, stage, id(ordinal))
+	m := seedFixtureManager(p, root, stage, id(ordinal))
 	m.config.Seed = &SeedConfig{ConfigID: "scale", Block: block}
 	if ordinal > 1 {
 		base := id(ordinal - 1)

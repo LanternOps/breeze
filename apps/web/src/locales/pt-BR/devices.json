@@ -3481,6 +3481,14 @@
     "submitting": "Enviando…"
   },
   "moveDeviceOrgDialog": {
+    "ssoMethodLabel": "Verificar com",
+    "ssoLocalMethod": "Autenticador do Breeze ou passkey",
+    "ssoNote": "Seu provedor de identidade será aberto em uma janela separada e exigirá uma nova verificação MFA para esta movimentação.",
+    "ssoUnavailable": "Não foi possível carregar as opções de verificação. Tente novamente.",
+    "ssoPopupBlocked": "Permita janelas pop-up para o Breeze e tente novamente.",
+    "ssoFailed": "Seu provedor de identidade não conseguiu verificar uma nova MFA para esta movimentação. Tente novamente ou use um fator do Breeze.",
+    "ssoCancelled": "A verificação do provedor de identidade foi cancelada.",
+    "ssoExpired": "A verificação do provedor de identidade expirou. Tente novamente.",
     "title": "Mover para outra organização",
     "description": "Move {{hostname}} para fora de {{orgName}}. Histórico e tickets vão junto, e o agente reconecta sob a nova organização.",
     "targetOrgLabel": "Organização de destino",

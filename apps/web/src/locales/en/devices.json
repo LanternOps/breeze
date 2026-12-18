@@ -3481,6 +3481,14 @@
     "submitting": "Sending…"
   },
   "moveDeviceOrgDialog": {
+    "ssoMethodLabel": "Verify using",
+    "ssoLocalMethod": "Breeze authenticator or passkey",
+    "ssoNote": "Your identity provider will open in a separate window and require fresh MFA for this move.",
+    "ssoUnavailable": "Could not load verification options. Try again.",
+    "ssoPopupBlocked": "Allow pop-up windows for Breeze, then try again.",
+    "ssoFailed": "Your identity provider could not verify fresh MFA for this move. Try again or use a Breeze factor.",
+    "ssoCancelled": "Identity-provider verification was cancelled.",
+    "ssoExpired": "Identity-provider verification expired. Try again.",
     "title": "Move to another organization",
     "description": "Moves {{hostname}} out of {{orgName}}. Its history and tickets move with it, and the agent reconnects under the new organization.",
     "targetOrgLabel": "Target organization",
