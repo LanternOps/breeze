@@ -27,7 +27,7 @@ func TestJournalCorpus(t *testing.T) {
 			if err := os.WriteFile(path, data, 0600); err != nil {
 				t.Fatal(err)
 			}
-			j, resumed, err := openSnapshotJournalAt(path, "corpus", time.Hour)
+			j, resumed, err := openSnapshotJournalAt(testJournalPath(t, path), "corpus", time.Hour)
 			if err != nil || !resumed {
 				t.Fatal(err)
 			}
@@ -63,7 +63,7 @@ func TestReplayJournal(t *testing.T) {
 					t.Error(err)
 				}
 			}()
-			j, ok, err := openSnapshotJournalAt(path, "corpus", time.Hour)
+			j, ok, err := openSnapshotJournalAt(testJournalPath(t, path), "corpus", time.Hour)
 			if err != nil || !ok {
 				t.Fatal(err)
 			}
@@ -473,7 +473,7 @@ func TestJournalSpoolFailurePreservesInput(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	_, _, err = openJournalFile(path, "corpus", time.Hour, newJournalReplay(d, 1))
+	_, _, err = openJournalFile(testJournalPath(t, path), "corpus", time.Hour, newJournalReplay(d, 1))
 	if !errors.Is(err, extsort.ErrDiskFull) {
 		t.Fatal(err)
 	}
@@ -520,7 +520,7 @@ func TestManifestIndexConfirmation(t *testing.T) {
 			if stream {
 				j, _, err = openAppendOnlyForTest(t, name, "corpus", time.Hour)
 			} else {
-				j, _, err = openSnapshotJournalAt(name, "corpus", time.Hour)
+				j, _, err = openSnapshotJournalAt(testJournalPath(t, name), "corpus", time.Hour)
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -589,4 +589,42 @@ func TestJoinNoGoroutines(t *testing.T) {
 			return true
 		})
 	}
+}
+
+// replayJournal expects the caller to hold the journal lock and supply a
+// dedicated private workspace. The returned spool
+// owns its directory lock until Close, including when Drain is stopped early.
+func replayJournal(path, spoolDir string) (*journalSpool, error) {
+	return replayWithBudget(path, spoolDir, extsort.DefaultBudget)
+}
+
+func replayWithBudget(path, spoolDir string, budget int) (_ *journalSpool, err error) {
+	if _, err := LstatRegularOrMissing(path); err != nil {
+		return nil, err
+	}
+	dir, err := extsort.Open(spoolDir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, dir.Close())
+		}
+	}()
+	builder := newJournalReplay(dir, budget)
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	r, err := scanJournal(journalPath{root, filepath.Base(path)}, builder.add)
+	if err != nil {
+		return nil, err
+	}
+	spool, err := builder.finish(r)
+	if err != nil {
+		return nil, err
+	}
+	spool.ownedDir = dir
+	return spool, nil
 }

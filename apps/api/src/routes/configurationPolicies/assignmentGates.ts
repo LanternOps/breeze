@@ -118,19 +118,27 @@ export type GatedFeaturePolicyLike = {
  * Keep the two lists the same.
  */
 export async function policyArmsGatedFeature(policy: GatedFeaturePolicyLike): Promise<boolean> {
-  return policyStartsHpCmslCollection(policy)
-    || policyArmsOemUpdates(policy)
-    || policyArmsPatchBitLocker(policy)
-    || policyArmsSecurityAgents(policy)
+  return policyArmsPersonOnlyFeature(policy)
     || (await policyBringsExecutableRules(policy))
     || policyCarriesPamLink(policy)
     || policyRunsDeviceActingAutomation(policy);
 }
 
+/**
+ * The gated features the assistant never puts into effect, whatever the user
+ * behind it holds: it refuses to assign a policy that arms one of these.
+ */
+export function policyArmsPersonOnlyFeature(policy: GatedFeaturePolicyLike): boolean {
+  return policyStartsHpCmslCollection(policy)
+    || policyArmsOemUpdates(policy)
+    || policyArmsPatchBitLocker(policy)
+    || policyArmsSecurityAgents(policy);
+}
+
 export async function checkAddArming(
   auth: AuthContext,
   permissions: UserPermissions | undefined,
-  policy: LoadedPolicy,
+  policy: GatedFeaturePolicyLike,
 ): Promise<AssignmentGateResult> {
   if (policyStartsHpCmslCollection(policy)) {
     const gate = checkHpCmslWriteAllowed(auth, permissions);

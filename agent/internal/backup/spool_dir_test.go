@@ -330,7 +330,7 @@ func TestSpoolReplayBorrowsWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := newJournalReplay(s.Dir, 1)
-	r, err := scanJournal(path, b.add)
+	r, err := scanJournal(testJournalPath(t, path), b.add)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +366,7 @@ func openAppendOnlyForTest(t *testing.T, path, identity string, maxAge time.Dura
 			t.Error(err)
 		}
 	})
-	return openSnapshotJournalAt(path, identity, maxAge, s)
+	return openSnapshotJournalAt(testJournalPath(t, path), identity, maxAge, s)
 }
 
 func TestSpoolJournalLowSpace(t *testing.T) {
@@ -417,7 +417,7 @@ func TestSpoolFailedReplayDropsPartialRuns(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	j, _, err := openSpoolingJournal(path, "corpus", time.Hour, s, 1)
+	j, _, err := openSpoolingJournal(testJournalPath(t, path), "corpus", time.Hour, s, 1)
 	if j != nil {
 		j.Abandon()
 	}
@@ -450,7 +450,7 @@ func TestSpoolJournalLifetime(t *testing.T) {
 					t.Errorf("run survived owner close: %v", err)
 				}
 			}()
-			j, resumed, err := openSnapshotJournalAt(path, "corpus", time.Hour, s)
+			j, resumed, err := openSnapshotJournalAt(testJournalPath(t, path), "corpus", time.Hour, s)
 			if err != nil || !resumed {
 				t.Fatal("resume", err)
 			}

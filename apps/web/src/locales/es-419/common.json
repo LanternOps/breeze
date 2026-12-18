@@ -518,7 +518,10 @@
       "dynamic": "Dinámico",
       "savedGroupNotSelected": "\"{{name}}\" se guardó como grupo de dispositivos, pero no se seleccionó: el destino sigue siendo este filtro.",
       "unavailableGroup": "No disponible como destino aquí (grupo {{id}}). Desmárquelo para quitarlo.",
-      "savedGroupNotPartnerWide": "Aquí solo los grupos de dispositivos de todo el socio pueden ser destinos."
+      "savedGroupNotPartnerWide": "Aquí solo los grupos de dispositivos de todo el socio pueden ser destinos.",
+      "conditionRequired": "Agrega al menos una condición de filtro o elige otro destino.",
+      "conditionIncompleteNext": "Completa o quita la condición «{{field}}» antes de continuar.",
+      "conditionGroupEmptyNext": "Agrega una condición al grupo de condiciones vacío o quita el grupo antes de continuar."
     },
     "preview": {
       "title": "Dispositivos coincidentes",
@@ -581,7 +584,11 @@
         "decommissioned": "Quitado"
       },
       "softwareName": "Nombre del software",
-      "softwareVersion": "Versión del software"
+      "softwareVersion": "Versión del software",
+      "watchdogStatus": {
+        "connected": "Conectado",
+        "failover": "En conmutación por error"
+      }
     },
     "groupExecution": {
       "skip": "Los scripts, las automatizaciones y las implementaciones de software omitirán este grupo.",
@@ -2906,6 +2913,40 @@
       "saving": "Guardando…",
       "saved": "Lista de herramientas MCP guardada",
       "saveFailed": "No se pudo guardar la lista de herramientas MCP"
+    },
+    "onedrive": {
+      "presetLabel": "Informa estado de OneDrive",
+      "empty": "Todavía ningún dispositivo informa estado de OneDrive. Habilita la función OneDrive Helper en una política de configuración y asígnala a tus dispositivos: informarán en el siguiente latido después de que se aplique la política.",
+      "tiles": {
+        "devicesReporting": "Dispositivos que informan",
+        "devicesWithState": "dispositivos con estado de OneDrive",
+        "ofReporting": "de {{total}} que informan",
+        "devicesWithDrift": "dispositivos con desvío de montaje"
+      },
+      "columns": {
+        "signIn": "Inicio de sesión",
+        "filesOnDemand": "Archivos a petición",
+        "kfm": "Movimiento de carpetas conocidas",
+        "mounted": "Montadas",
+        "entitled": "Con derecho",
+        "drift": "Desvío",
+        "lastReported": "Último informe"
+      },
+      "values": {
+        "signedIn": "Sesión iniciada",
+        "notSignedIn": "Sin sesión iniciada",
+        "on": "Activado",
+        "off": "Desactivado",
+        "noFolders": "Sin carpetas",
+        "redirected": "{{redirected}}/{{total}} redirigidas"
+      },
+      "filters": {
+        "kfmProtected": "Protegido por KFM",
+        "kfmGap": "Brecha de KFM",
+        "hasDrift": "Con desvío",
+        "kfmFolders": "Carpetas KFM informadas",
+        "kfmRedirected": "Carpetas KFM redirigidas"
+      }
     }
   },
   "whatsNew": {

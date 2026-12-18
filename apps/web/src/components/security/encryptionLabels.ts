@@ -4,6 +4,7 @@ const METHOD_KEYS: Record<string, string> = {
   bitlocker: "securityEncryptionPage.bitlocker",
   filevault: "securityEncryptionPage.filevault",
   luks: "securityEncryptionPage.luks",
+  zfs: "securityEncryptionPage.zfs",
   none: "securityEncryptionPage.none",
   unknown: "securityEncryptionPage.unknown",
 };

@@ -27,6 +27,7 @@ import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { commandStampIsCurrent, SUPERSEDED_BY_REATTACH_REASON } from './commandIncarnation';
 import { payloadCarriesRestartSuspendKey, restartSuspendClaimRefusal } from './restartSuspendFence';
+import { lockDeliveryCancel, LOCK_NO_LONGER_SUPPORTED_CANCEL_REASON } from './deviceLock';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -64,6 +65,12 @@ export type ClaimCancelReason =
    * whose current agent cannot (downgraded since it was queued).
    */
   | 'restart_suspend_agent_too_old'
+  /**
+   * #14375: a queued `lock` for a device whose CURRENT OS or agent no longer
+   * passes the lock rule (rolled back below the minimum, or now macOS) since
+   * it was queued (services/deviceLock.ts `lockDeliveryCancel`).
+   */
+  | typeof LOCK_NO_LONGER_SUPPORTED_CANCEL_REASON
   | 'isolation_episode_mismatch'
   | 'network-isolation-version-floor'
   /**
@@ -167,6 +174,8 @@ export type ClaimCancellation = {
   id: string;
   reason: ClaimCancelReason;
   detail?: Readonly<Record<string, unknown>>;
+  /** A sentence for the command history, written as `result.error` (#14375 lock). */
+  error?: string;
   recordReasonOnOwner?: true;
 };
 
@@ -409,6 +418,8 @@ export const REVALIDATION_REQUIRED_TYPES: ReadonlySet<string> = new Set([
   'shutdown',
   'reboot_safe_mode',
   'force_reboot',
+  // #14375: queued on devices:execute like reboot; re-checked the same way.
+  'lock',
   'execute_containment',
   'software_install',
   'software_uninstall',
@@ -973,6 +984,18 @@ export async function partitionClaimable(
       continue;
     }
 
+    // #14375: a lock is checked again on the device's CURRENT OS and agent
+    // version, with the rule and minimum used when it was queued (the same
+    // delivery-time pattern as the BitLocker-suspend agent check above). An
+    // agent rolled back below the minimum could report a lock it did not make.
+    if (row.type === 'lock') {
+      const lockCancel = lockDeliveryCancel(device);
+      if (lockCancel) {
+        cancelled.push({ id: row.id, reason: lockCancel.reason, detail: lockCancel.detail, error: lockCancel.error });
+        continue;
+      }
+    }
+
     // Workstation prompts created before the tier went dark (or while the
     // feature is off) are not handed to an agent: held, not cancelled, so the
     // row stays pending and expires normally, or resumes if re-enabled.
@@ -1021,6 +1044,7 @@ export async function partitionClaimable(
             reason: c.reason,
             cancelledBy: 'claim_eligibility',
             ...(c.detail ? { detail: c.detail } : {}),
+            ...(c.error ? { error: c.error } : {}),
           },
           ...terminalPayloadErasureSet(),
         })

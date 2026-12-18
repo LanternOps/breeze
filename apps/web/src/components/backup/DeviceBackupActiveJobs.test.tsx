@@ -6,7 +6,8 @@ import DeviceBackupActiveJobs from './DeviceBackupActiveJobs';
 
 const NOW = new Date('2026-11-05T12:00:00.000Z');
 
-const job = (overrides: Partial<ActiveBackupJob> = {}): ActiveBackupJob => ({
+type Job = ActiveBackupJob & { seedSeriesId?: string | null };
+const job = (overrides: Partial<Job> = {}): Job => ({
   id: 'job-running',
   status: 'running',
   backupMode: 'file',
@@ -31,6 +32,27 @@ describe('DeviceBackupActiveJobs', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('shows uploads separately without a percentage or ETA for only the job linked to a series', () => {
+    render(<DeviceBackupActiveJobs jobs={[
+      job({ seedSeriesId: 'series' }),
+      job({ id: 'ordinary', seedSeriesId: null }),
+      job({ id: 'image', backupMode: 'system_image' }),
+    ]} />);
+    const [seed, ordinary, image] = screen.getAllByTestId('device-backup-active-job');
+    expect(within(seed!).getByText('Uploading')).toBeTruthy();
+    expect(seed!.textContent).not.toContain('%');
+    expect(within(seed!).queryByTestId('device-backup-active-job-eta')).toBeNull();
+    expect(ordinary!.textContent).toContain('25%');
+    expect(within(ordinary!).getByTestId('device-backup-active-job-eta')).toBeTruthy();
+    expect(within(image!).getByTestId('device-backup-active-job-eta')).toBeTruthy();
+  });
+
+  it('distinguishes a seed upload from a scan before the total is known', () => {
+    render(<DeviceBackupActiveJobs jobs={[job({ seedSeriesId: 'series', totalSize: null })]} />);
+    expect(screen.getByText('Uploading')).toBeTruthy();
+    expect(screen.getByRole('progressbar').hasAttribute('aria-valuenow')).toBe(false);
   });
 
   it('renders nothing without jobs', () => {

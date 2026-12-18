@@ -359,7 +359,8 @@
       "no_target_devices": "Es waren keine Geräte als Ziel vorhanden.",
       "no_admitted_members": "Die überprüfte Gruppe hat keine zugelassenen Geräte.",
       "policy_inactive": "Die Konfigurationsrichtlinie ist nicht aktiv.",
-      "all_devices_in_maintenance": "Alle Zielgeräte befanden sich in einem Wartungsfenster."
+      "all_devices_in_maintenance": "Alle Zielgeräte befanden sich in einem Wartungsfenster.",
+      "all_devices_covered": "Alle Zielgeräte haben diese Automatisierung bereits innerhalb ihrer Ruhezeit ausgeführt."
     },
     "notAdmitted_one": "{{count}} Vorschlag nicht zugelassen",
     "notAdmitted_other": "{{count}} Vorschläge nicht zugelassen",

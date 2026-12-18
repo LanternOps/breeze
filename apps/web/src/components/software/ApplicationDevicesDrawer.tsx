@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
+import { useOrgStore } from '@/stores/orgStore';
+import type { DeviceListContext } from '@/lib/deviceList/deviceListClient';
 import { Drawer } from '../shared/Drawer';
 import { DeviceListView, type DeviceRowsHandler } from '../devices/list/DeviceListView';
 import {
@@ -35,7 +37,13 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, onClose
   const include = useMemo(() => softwareInclude(softwareName, vendor), [softwareName, vendor]);
   const preset = useMemo(() => softwareInstalledPreset(softwareName, vendor), [softwareName, vendor]);
   const extraColumns = useMemo(() => [softwareVersionColumn()], []);
-  const context = useMemo(() => ({ scope: 'all' as const }), []);
+  // The inventory row counts the header's organization; the drawer lists the same
+  // organization's devices, so the number clicked is the number shown (#14312).
+  const currentOrgId = useOrgStore((state) => state.currentOrgId);
+  const context = useMemo<DeviceListContext>(
+    () => (currentOrgId ? { scope: 'org', orgId: currentOrgId } : { scope: 'all' }),
+    [currentOrgId],
+  );
 
   return (
     <Drawer

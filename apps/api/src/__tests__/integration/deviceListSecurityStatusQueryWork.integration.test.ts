@@ -73,10 +73,15 @@ const PROJECTION_ROW = 'ss';
 /** JSON lists the projection may walk per page row (volumes, checks, accounts). */
 const LISTS_PER_ROW = 10;
 
+/** The report row's device key: unique, on `device_id` alone (`expectDeviceKey`). */
+const DEVICE_KEY = 'security_status_device_id_unique';
+
 interface PlanNode {
   'Node Type': string;
   'Relation Name'?: string;
   Alias?: string;
+  'Index Name'?: string;
+  'Index Cond'?: string;
   'Actual Rows'?: number;
   'Actual Loops'?: number;
   'Rows Removed by Filter'?: number;
@@ -89,16 +94,43 @@ interface PlanNode {
 
 const nodesOf = (node: PlanNode): PlanNode[] => [node, ...(node.Plans ?? []).flatMap(nodesOf)];
 
+/** A scan that looks up one device's report by the unique device key: each loop reads at most one row. */
+const probesDeviceKey = (node: PlanNode): boolean => node['Node Type'] === 'Index Scan'
+  && node['Index Name'] === DEVICE_KEY && /^\(device_id = [\w.]+\)$/.test(node['Index Cond'] ?? '');
+
 /**
  * Rows the plan's scans of `table` read: returned or filtered out, over all
- * loops. EXPLAIN rounds both to whole rows per loop, so a scan that finds a row
- * in few of its loops counts as none: `scansOf` says whether it ran.
+ * loops. EXPLAIN reports each figure per loop, rounded: Postgres 16 prints
+ * `Actual Rows` and the removed rows as whole numbers, so a scan that finds a
+ * row in few of its loops counts as none (`scansOf` says whether it ran);
+ * Postgres 18 prints `Actual Rows` to two decimals and the removed rows still
+ * whole. A device-key lookup that returns its row in a third of its loops and
+ * filters it out in the rest reads one row per loop; 16 shows that as 0 + 1,
+ * 18 as 0.33 + 1. Such a lookup reads at most one row per loop, so its figure
+ * counts as at most 1: a second read of a device's report is a second loop
+ * (or a second scan) and still counts.
  */
 function rowsRead(plan: PlanNode, table: string): number {
   return Math.round(nodesOf(plan)
     .filter((node) => node['Relation Name'] === table && node['Node Type'] !== 'Bitmap Index Scan')
-    .reduce((sum, node) => sum + ((node['Actual Rows'] ?? 0) + (node['Rows Removed by Filter'] ?? 0)
-      + (node['Rows Removed by Index Recheck'] ?? 0)) * (node['Actual Loops'] ?? 0), 0));
+    .reduce((sum, node) => {
+      const perLoop = (node['Actual Rows'] ?? 0) + (node['Rows Removed by Filter'] ?? 0) + (node['Rows Removed by Index Recheck'] ?? 0);
+      return sum + (probesDeviceKey(node) ? Math.min(perLoop, 1) : perLoop) * (node['Actual Loops'] ?? 0);
+    }, 0));
+}
+
+/**
+ * `index` is unique, whole-table, and keyed on the `device_id` column alone (one
+ * key column, no expression): what `rowsRead` relies on for a device-key lookup.
+ */
+async function expectDeviceKey(index: string): Promise<void> {
+  const rows = await getTestDb().execute(sql`
+    SELECT i.indisunique AS "unique", i.indpred IS NULL AS "whole", i.indexprs IS NULL AS "plain", i.indnkeyatts::int AS "keys",
+           (SELECT array_agg(a.attname::text ORDER BY a.attnum) FROM pg_attribute a
+             WHERE a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)) AS "columns"
+      FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+     WHERE c.relname = ${index} AND c.relnamespace = 'public'::regnamespace`);
+  expect(Array.from(rows)).toEqual([{ unique: true, whole: true, plain: true, keys: 1, columns: ['device_id'] }]);
 }
 
 /** How many times the plan scanned `table`. */
@@ -195,6 +227,7 @@ async function seed(): Promise<TwoPartners> {
   for (const table of ['devices', 'security_status', 'device_recovery_keys', 'organizations']) {
     await admin.execute(sql.raw(`ANALYZE public.${table}`));
   }
+  await expectDeviceKey(DEVICE_KEY);
   return f;
 }
 
@@ -241,7 +274,9 @@ const FILTERS: ReadonlyArray<readonly [string, string, unknown]> = [
   ['securityStatus.provider', 'equals', 'sophos'],
   ['securityStatus.provider', 'equals', 'other'],
   ['securityStatus.realTimeProtection', 'equals', false],
-  ['securityStatus.realTimeProtection', 'isNull', undefined],
+  ['securityStatus.realTimeProtection', 'notEquals', true],
+  ['securityStatus.reported', 'equals', false],
+  ['securityStatus.reported', 'equals', true],
   ['securityStatus.threatsDetected', 'greaterThan', 2],
   ['securityStatus.threatsDetected', 'lessThan', 2],
   ['securityStatus.firewallEnabled', 'equals', true],
@@ -253,7 +288,8 @@ const FILTERS: ReadonlyArray<readonly [string, string, unknown]> = [
   ['securityStatus.passwordPolicyCompliant', 'equals', true],
   ['securityStatus.passwordPolicyCompliant', 'equals', false],
   ['securityStatus.adminAccounts', 'greaterThanOrEquals', 2],
-  ['securityStatus.localAccounts', 'lessThan', 4],
+  // Every report counts 4: only a device with no report row had fewer, and it no longer matches.
+  ['securityStatus.localAccounts', 'lessThanOrEquals', 4],
 ];
 
 describe('POST /devices/query: the work of a securityStatus sort and filter', () => {
@@ -443,31 +479,50 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
 
   /**
    * `seedLarge`'s six devices; the first one's three JSON columns then hold
-   * `STORED` entries each of random text, near the ingest limit of a column.
+   * `STORED` entries each of deterministic padding, near the ingest limit of a column.
    * `listed` of them are in the list the projection walks and the rest under a key
    * it does not read, so the stored size is the same whatever `listed` is.
-   * `listed` null leaves the columns empty.
+   * `listed` null tests empty columns, then sets inline password and account summaries.
    */
   const STORED = 100;
-  async function seedStored(listed: number | null) {
-    const f = await seedLarge(2);
+  async function storeReport(f: TwoPartners, listed: number | null) {
     const admin = getTestDb();
-    // `n * 0` ties the text to its entry, so each entry's is its own and the column does not compress.
-    const list = (from: number, to: number, entry: ReturnType<typeof sql>) =>
-      sql`(SELECT coalesce(jsonb_agg(${entry} || jsonb_build_object('note', (SELECT string_agg(gen_random_uuid()::text, '') FROM generate_series(1, 14 + n * 0))) ORDER BY n), '[]'::jsonb)
+    // Same 504 bytes per entry in both reports, varied enough to keep the columns out of line.
+    const list = (key: string, from: number, to: number, entry: ReturnType<typeof sql>) =>
+      sql`(SELECT coalesce(jsonb_agg(${entry} || jsonb_build_object('note', (
+               SELECT string_agg(md5(${key}::text || ':' || n || ':' || part)::uuid::text, '' ORDER BY part)
+                 FROM generate_series(1, 14) part
+             )) ORDER BY n), '[]'::jsonb)
              FROM generate_series(${from}::int, ${to}::int) n)`;
     const doc = (key: string, entry: ReturnType<typeof sql>) => listed === null
       ? sql`NULL::jsonb`
-      : sql`jsonb_build_object(${key}::text, ${list(1, listed, entry)}, 'unread', ${list(listed + 1, STORED, entry)})`;
+      : sql`jsonb_build_object(${key}::text, ${list(key, 1, listed, entry)}, 'unread', ${list(key, listed + 1, STORED, entry)})`;
     await admin.execute(sql`
       UPDATE security_status SET
         encryption_details = ${doc('volumes', sql`jsonb_build_object('mount', 'V' || n, 'method', '6', 'status', 1, 'protected', true, 'percentEncrypted', 100)`)} || '{"source": "BitLocker"}'::jsonb,
         password_policy_summary = ${doc('checks', sql`jsonb_build_object('key', 'c' || n, 'pass', true)`)},
         local_admin_summary = ${doc('accounts', sql`jsonb_build_object('username', 'u' || n)`)}
       WHERE device_id = (SELECT id FROM devices WHERE org_id = ${f.p1.orgA}::uuid AND hostname = 'large-1')`);
-    // Vacuumed, so a block count holds no dead rows of the tests before.
+    if (listed === null) {
+      // With no checks on large-1, all six devices fail. Test that case first,
+      // then let the baseline page project large-1 without an out-of-line read.
+      const compliant = one('passwordPolicyCompliant', 'notEquals', false);
+      expect((await listPlans(f, compliant)).result.pagination.total).toBe(0);
+      // A missing account summary no longer matches a count filter (#14388).
+      // Verify that first, then use an inline empty list so all measured pages
+      // include the same device and retain the full storage-read budget check.
+      for (const field of ['adminAccounts', 'localAccounts']) {
+        const { result } = await listPlans(f, one(field, 'notEquals', 1_000_000));
+        expect(result.pagination.total, field).toBe(5);
+        expect(rowsOf(result).some((r) => r.hostname === 'large-1'), field).toBe(false);
+      }
+      await admin.execute(sql`
+        UPDATE security_status SET
+          password_policy_summary = '{"checks":[{"key":"c1","pass":true}]}'::jsonb,
+          local_admin_summary = '{"accounts":[]}'::jsonb
+        WHERE device_id = (SELECT id FROM devices WHERE org_id = ${f.p1.orgA}::uuid AND hostname = 'large-1')`);
+    }
     for (const table of ['devices', 'security_status', 'organizations']) await admin.execute(sql.raw(`VACUUM (ANALYZE) public.${table}`));
-    return f;
   }
   /** Blocks of one statement over the stored reports. */
   const controlBlocks = async (f: TwoPartners, read: ReturnType<typeof sql>) => {
@@ -488,19 +543,22 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
       { columns: 2, page: 5, request: conditions('AND', 20, LIST_FIELDS) },
       { columns: 2, page: 6, request: { ...conditions('AND', 20, LIST_FIELDS), sort: { key: 'securityStatus.passwordPolicyCompliant', dir: 'desc' } } },
     ];
+    // Keep the same tenant, devices and row identities under all three plans.
+    const f = await seedLarge(2);
     const blocks = new Map<number | null, number[]>();
     let once = 0;
     for (const listed of [null, 1, STORED]) {
-      const f = await seedStored(listed);
+      await storeReport(f, listed);
       const row: number[] = [];
       for (const { request } of requests) {
         const { result, page, count } = await listPlans(f, request);
         row.push(blocksRead(page), blocksRead(count));
         const value = rowsOf(result).find((r) => r.hostname === 'large-1')?.projections.securityStatus;
+        expect(value, JSON.stringify(request)).toBeTruthy();
         if (value && listed !== null) {
           expect(value).toMatchObject({ encryptionMethod: 'bitlocker', passwordPolicyCompliant: true, localAccounts: listed, adminAccounts: listed });
           expect(value.encryptionVolumes).toHaveLength(listed);
-          expect(value.encryptionVolumes[listed - 1]).toEqual({ drive: `V${listed}`, encrypted: true, method: 'xtsaes128', status: 'FullyEncrypted', percentEncrypted: 100 });
+          expect(value.encryptionVolumes![listed - 1]).toEqual({ drive: `V${listed}`, encrypted: true, method: 'xtsaes128', status: 'FullyEncrypted', percentEncrypted: 100 });
           expect(value.passwordPolicyChecks).toHaveLength(listed);
         }
       }

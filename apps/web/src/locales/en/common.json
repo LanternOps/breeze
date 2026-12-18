@@ -518,7 +518,10 @@
       "dynamic": "Dynamic",
       "savedGroupNotSelected": "\"{{name}}\" was saved as a device group but not selected: the target is still this filter.",
       "unavailableGroup": "Not available as a target here (group {{id}}). Untick it to remove it.",
-      "savedGroupNotPartnerWide": "Only partner-wide device groups can be targets here."
+      "savedGroupNotPartnerWide": "Only partner-wide device groups can be targets here.",
+      "conditionRequired": "Add at least one filter condition, or choose another target.",
+      "conditionIncompleteNext": "Finish or remove the \"{{field}}\" condition before continuing.",
+      "conditionGroupEmptyNext": "Add a condition to the empty condition group, or remove the group, before continuing."
     },
     "preview": {
       "title": "Matching Devices",
@@ -581,7 +584,11 @@
         "decommissioned": "Removed"
       },
       "softwareName": "Software name",
-      "softwareVersion": "Software version"
+      "softwareVersion": "Software version",
+      "watchdogStatus": {
+        "connected": "Connected",
+        "failover": "Failover"
+      }
     },
     "groupExecution": {
       "skip": "Scripts, automations and software deployments will skip this group.",
@@ -2906,6 +2913,40 @@
       "saving": "Saving…",
       "saved": "MCP tool list saved",
       "saveFailed": "Could not save the MCP tool list"
+    },
+    "onedrive": {
+      "presetLabel": "Reporting OneDrive state",
+      "empty": "No devices are reporting OneDrive state yet. Enable the OneDrive Helper feature on a configuration policy and assign it to your devices — they report on the next heartbeat after the policy applies.",
+      "tiles": {
+        "devicesReporting": "Devices reporting",
+        "devicesWithState": "devices with OneDrive state",
+        "ofReporting": "of {{total}} reporting",
+        "devicesWithDrift": "devices with mount drift"
+      },
+      "columns": {
+        "signIn": "Sign-in",
+        "filesOnDemand": "Files On-Demand",
+        "kfm": "Known Folder Move",
+        "mounted": "Mounted",
+        "entitled": "Entitled",
+        "drift": "Drift",
+        "lastReported": "Last reported"
+      },
+      "values": {
+        "signedIn": "Signed in",
+        "notSignedIn": "Not signed in",
+        "on": "On",
+        "off": "Off",
+        "noFolders": "No folders",
+        "redirected": "{{redirected}}/{{total}} redirected"
+      },
+      "filters": {
+        "kfmProtected": "KFM protected",
+        "kfmGap": "KFM gap",
+        "hasDrift": "Has drift",
+        "kfmFolders": "KFM folders reported",
+        "kfmRedirected": "KFM folders redirected"
+      }
     }
   },
   "whatsNew": {

@@ -1062,6 +1062,8 @@
     "sessionTimeout": "Timeout sessione (minuti)",
     "maxSessions": "Sessioni simultanee massime",
     "requireMfa": "Richiedi MFA per tutti gli utenti",
+    "allowIdpStepUp": "Consenti MFA del provider di identità per spostare i dispositivi",
+    "allowIdpStepUpHelp": "I tecnici del partner possono verificare gli spostamenti con MFA recente di un provider OIDC collegato ed esplicitamente attendibile. Disattivato per impostazione predefinita. La registrazione Breeze e le altre azioni sensibili restano invariate.",
     "ipAllowlist": "Allowlist IP",
     "inactiveWarning": "Allowlist configurata ma <strong>inattiva</strong> — l'API non vede gli IP client reali. Configura la fiducia del proxy (<first>TRUST_PROXY_HEADERS</first> + <second>TRUSTED_PROXY_CIDRS</second>) affinché abbia effetto.",
     "statusUnavailable": "Impossibile verificare lo stato dell'allowlist. Il server applica comunque qualsiasi allowlist salvata — verifica che il tuo IP sia incluso prima di salvare.",
@@ -5094,7 +5096,9 @@
         "query_backups": {
           "list_configs": "Elencare le configurazioni di backup",
           "list_jobs": "Elencare i job di backup",
-          "list_policies": "Elencare le policy di backup"
+          "list_policies": "Elencare le policy di backup",
+          "list_seed_outstanding": "Elencare i file esclusi da un primo backup",
+          "list_seed_series": "Elencare i primi backup in corso"
         },
         "query_custom_fields": {
           "get_device_values": "Valori dei campi personalizzati di un dispositivo",
@@ -6203,6 +6207,8 @@
     "withStatus": "{{name}}, {{status}}"
   },
   "ssoProviderForm": {
+    "stepUpAcrLabel": "Contesto di nuova MFA per gli spostamenti dei dispositivi (ACR)",
+    "stepUpAcrHelp": "Facoltativo, per provider OIDC gestiti dal partner con MFA attendibile. Inserisci l'ACR esatto associato a MFA obbligatoria per ogni verifica. In Keycloak, associalo a un livello di autenticazione MFA con LoA Max Age 0 e includi acr, auth_time e amr (mfa o phr) nel token ID firmato. Una sessione MFA memorizzata non deve soddisfare questo contesto. Lascia vuoto per usare solo i fattori Breeze.",
     "providerNameIsRequired": "Il nome del provider è obbligatorio",
     "emailAttributeIsRequired": "L'attributo email è obbligatorio",
     "nameAttributeIsRequired": "L'attributo nome è obbligatorio",

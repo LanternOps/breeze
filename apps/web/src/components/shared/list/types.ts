@@ -33,6 +33,14 @@ export interface ListColumn<Row> {
   card?: 'title' | 'subtitle' | 'field' | 'hidden'; // phone layout
   align?: 'left' | 'right';
   exportValue?: (row: Row) => string | number | null; // CSV
+  /**
+   * The projection value the server writes for this column in the device list's
+   * CSV export (`POST /devices/query/export`, #14311): the cell's source,
+   * `projections.<projection>.<field>`. A column of a shared device list with
+   * neither this nor a standard device column id is left out of the file, and
+   * the export says so.
+   */
+  exportProjection?: { projection: string; field: string };
   testId?: string;
 }
 
@@ -142,7 +150,10 @@ export interface MatchingCount {
 }
 
 /** Why a matching row is not a target of the action (contract C7), in the order the server applies them. */
-export type MatchingSkipReason = 'excluded' | 'notAgent' | 'notManual' | 'decommissioned' | 'status' | 'admissionState';
+export type MatchingSkipReason =
+  | 'excluded' | 'notAgent' | 'notManual' | 'decommissioned' | 'status' | 'admissionState'
+  // #14375: devices Lock cannot run on (@breeze/shared LockSkipReason).
+  | 'lockMacos' | 'lockOsNotSupported' | 'lockAgentUpgrade';
 
 /** The server's answer when an "all matching" selection is confirmed for one action. */
 export interface MatchingResolution<Id = string> {

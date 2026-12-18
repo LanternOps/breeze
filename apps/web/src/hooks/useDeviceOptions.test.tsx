@@ -188,6 +188,17 @@ describe('useDeviceOptions', () => {
     expect(requestedUrl).toContain('includeIds=selected');
   });
 
+  it('sends the excluded status, and reads again when it changes (#14388)', async () => {
+    fetchMock.mockResolvedValue(response(page([option('a')], { total: 1 })));
+    const { rerender } = render(<Probe input={{ excludeStatus: 'quarantined' }} />);
+    await waitFor(() => expect(latest?.state).toBe('ready'));
+    expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain('excludeStatus=quarantined');
+    const calls = fetchMock.mock.calls.length;
+    rerender(<Probe input={{}} />);
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(calls + 1));
+    expect(String(fetchMock.mock.calls.at(-1)?.[0])).not.toContain('excludeStatus');
+  });
+
   it('is truncated only when an explicitly exhaustive query has more pages', async () => {
     fetchMock
       .mockResolvedValueOnce(response(page([option('one')], {

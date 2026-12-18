@@ -35,6 +35,10 @@ import {
   parseEventPermissionEpochMode,
   parseApproverAssuranceDefaultEnforceFrom,
   parseOAuthAuthEpochEnforceAfter,
+  isRoutableSlot,
+  isValidInstanceSlot,
+  ROUTED_SLOT_MAX_LENGTH,
+  splitApiSlots,
 } from './env';
 
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1048,6 +1052,16 @@ const envObjectSchema = z
     // 'all', and this is NOT required-in-production in this wave (that lands
     // with 3.5d once the split is actually exercised in prod topology).
     BREEZE_ROLE: z.string().optional(),
+
+    // Stable name of this API process among several, and the V3 viewer-ticket
+    // mint switch (#13656 W3a1). Read at runtime by breezeInstanceSlot() and
+    // remoteTicketV3Enabled() in env.ts; checked in the superRefine below.
+    BREEZE_INSTANCE_SLOT: z.string().optional(),
+    BREEZE_REMOTE_TICKET_V3: z.string().optional(),
+    // The slots the proxy routes (#13656 W3a2). Read by breezeApiSlots() in env.ts.
+    BREEZE_API_SLOTS: z.string().optional(),
+    // The slot that serves AI sessions (#13656 W4d). Read by breezeAiSlot() in env.ts.
+    BREEZE_AI_SLOT: z.string().optional(),
 
     // M365 Tier-3 write-action AI tools (the ten M365_HEADLESS_ACTIONS tools, e.g. m365_disable_user)
     // and the action-intents release worker's headless dispatch. Dark by
@@ -2995,6 +3009,55 @@ const envSchema = envObjectSchema
         path: ['BREEZE_ROLE'],
         message: `BREEZE_ROLE must be one of all, api or worker (got "${breezeRoleRaw}"). In Docker Compose it is set from BREEZE_API_ROLE.`,
       });
+    }
+    // #13656 W3a1. A slot that cannot be routed to, or a mistyped switch, would
+    // otherwise read as unset and show only as viewers that cannot connect.
+    const instanceSlotRaw = (data.BREEZE_INSTANCE_SLOT ?? '').trim();
+    if (instanceSlotRaw && !isValidInstanceSlot(instanceSlotRaw)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BREEZE_INSTANCE_SLOT'],
+        message: 'BREEZE_INSTANCE_SLOT must be 1 to 32 lowercase letters, digits or inner hyphens (for example api-1) when set.',
+      });
+    }
+    const remoteTicketV3Raw = (data.BREEZE_REMOTE_TICKET_V3 ?? '').trim().toLowerCase();
+    if (remoteTicketV3Raw && !boolValues.has(remoteTicketV3Raw)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BREEZE_REMOTE_TICKET_V3'],
+        message:
+          'BREEZE_REMOTE_TICKET_V3 must be a boolean (true/false, 1/0, yes/no, on/off) when set. ' +
+          'Defaults to false (viewer tickets are minted in the V2 format).',
+      });
+    }
+    // #13656 W3a2. Slot URLs are followed by browsers and viewers, so a list
+    // this process cannot serve is refused here and not found out by them.
+    const apiSlots = splitApiSlots(data.BREEZE_API_SLOTS);
+    if (apiSlots.length > 0) {
+      const refuse = (message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['BREEZE_API_SLOTS'], message });
+      if (!apiSlots.every(isRoutableSlot) || new Set(apiSlots).size !== apiSlots.length) {
+        refuse(
+          'BREEZE_API_SLOTS must list different slot names, separated by commas or spaces, each 1 to '
+          + `${ROUTED_SLOT_MAX_LENGTH} lowercase letters, digits or inner hyphens (for example "api-1,api-2").`,
+        );
+      } else if (breezeRoleRaw !== 'worker') {
+        if (!apiSlots.includes(instanceSlotRaw)) {
+          refuse('BREEZE_API_SLOTS must include this process\'s own BREEZE_INSTANCE_SLOT: the proxy has no route to it otherwise.');
+        }
+        if (!['true', '1', 'yes', 'on'].includes(remoteTicketV3Raw)) {
+          refuse('BREEZE_API_SLOTS needs BREEZE_REMOTE_TICKET_V3=true: only a V3 viewer ticket names the slot to connect to.');
+        }
+      }
+      // #13656 W4d. The proxy renders its AI route from the same value: a name it
+      // has no route to would leave AI sessions on no process at all.
+      const aiSlotRaw = (data.BREEZE_AI_SLOT ?? '').trim();
+      if (aiSlotRaw && !apiSlots.includes(aiSlotRaw)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['BREEZE_AI_SLOT'],
+          message: 'BREEZE_AI_SLOT must be one of the slots in BREEZE_API_SLOTS when set (unset, it is the first of them).',
+        });
+      }
     }
     if (
       (breezeRoleRaw === 'api' || breezeRoleRaw === 'worker')

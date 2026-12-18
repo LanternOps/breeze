@@ -98,6 +98,8 @@ suite ai sources apps/api/src/services/ticketChecklistTemplateService.ts
 suite ai sources apps/api/src/services/ticketService.ts
 suite ai sources apps/api/src/services/topology/templateApplicationTypes.ts
 suite ai sources apps/api/src/services/wisp/budget.ts
+suite ai sources apps/api/src/services/backupSnapshotStorage.ts
+suite ai sources apps/api/src/services/backupStorageIdentity.ts
 suite ai sources apps/api/src/services/wisp/checkInTriggers.ts
 suite ai sources apps/api/src/services/wisp/coordinator.ts
 suite ai sources apps/api/src/services/wisp/memoryService.ts
@@ -159,6 +161,7 @@ suite backup sources apps/api/src/routes/agents.ts
 suite backup sources apps/api/src/routes/devices/moveOrg.ts
 suite backup sources apps/api/src/services/agentCommandRelay.ts
 suite backup sources apps/api/src/services/agentWorkExpectation.ts
+suite backup sources apps/api/src/services/alertConditions/handlers/backupContinuity.ts
 suite backup sources apps/api/src/services/deviceDeletion.ts
 suite backup sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
 suite backup sources apps/api/src/services/orgMerge.ts
@@ -201,6 +204,7 @@ suite device sources apps/api/src/routes/patches/index.ts
 suite device sources apps/api/src/services/agentCredentialUse.ts
 suite device sources apps/api/src/services/agentOwnDeviceRow.ts
 suite device sources apps/api/src/services/agentPresence.ts
+suite device sources apps/api/src/services/agentRouting.ts
 suite device sources apps/api/src/services/aiAgents/alertVerdictSubscriber.ts
 suite device sources apps/api/src/services/aiAgents/runService.ts
 suite device sources apps/api/src/services/aiAgents/skipVisibility.ts

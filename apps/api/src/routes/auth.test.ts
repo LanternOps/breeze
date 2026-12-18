@@ -2066,6 +2066,7 @@ describe('auth routes', () => {
       const policySpy = vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValueOnce({
         required: true,
         allowedMethods: { totp: false, sms: false, passkey: true },
+        idpStepUpAllowed: false,
         pendingEnrollment: null,
         source: { roleForceMfa: true, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
       });
@@ -3582,6 +3583,7 @@ describe('auth routes', () => {
       vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValueOnce({
         required: false,
         allowedMethods: { totp: true, sms: true, passkey: true },
+        idpStepUpAllowed: false,
         pendingEnrollment: { deadline },
         source: {
           roleForceMfa: true,
@@ -3684,6 +3686,7 @@ describe('auth routes', () => {
       const policySpy = vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValueOnce({
         required: true,
         allowedMethods: { totp: false, sms: false, passkey: true },
+        idpStepUpAllowed: false,
         pendingEnrollment: null,
         source: { roleForceMfa: true, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
       });
@@ -4004,6 +4007,7 @@ describe('auth routes', () => {
       const policySpy = vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValueOnce({
         required: true,
         allowedMethods: { totp: false, sms: false, passkey: true },
+        idpStepUpAllowed: false,
         pendingEnrollment: null,
         source: { roleForceMfa: true, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
       });
@@ -4770,6 +4774,7 @@ describe('auth routes', () => {
         return vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValue({
           required: false,
           allowedMethods: { totp: true, sms: true, passkey: true },
+          idpStepUpAllowed: false,
           pendingEnrollment: null,
           source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: true, graceWindow: 'none' as const },
         });
@@ -5074,6 +5079,7 @@ describe('auth routes', () => {
       return vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValue({
         required: false,
         allowedMethods: { totp: true, sms: true, passkey: true },
+        idpStepUpAllowed: false,
         pendingEnrollment: null,
         source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: true, graceWindow: 'none' as const },
       });
@@ -5302,6 +5308,7 @@ describe('auth routes', () => {
 			policySpy = vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValue({
 				required: false,
 				allowedMethods: { totp: true, sms: true, passkey: true },
+				idpStepUpAllowed: false,
 				pendingEnrollment: null,
 				source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: false, graceWindow: 'none' as const },
 			});
@@ -6138,6 +6145,7 @@ describe('auth routes', () => {
       const policySpy = vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValueOnce({
         required: true,
         allowedMethods: { totp: true, sms: true, passkey: false },
+        idpStepUpAllowed: false,
         pendingEnrollment: null,
         source: { roleForceMfa: true, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
       });
@@ -6188,6 +6196,7 @@ describe('auth routes', () => {
       const policySpy = vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValueOnce({
         required: true,
         allowedMethods: { totp: false, sms: true, passkey: true },
+        idpStepUpAllowed: false,
         pendingEnrollment: null,
         source: { roleForceMfa: true, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
       });
@@ -6231,6 +6240,7 @@ describe('auth routes', () => {
 			policySpy.mockResolvedValueOnce({
 				required: true,
 				allowedMethods: { totp: false, sms: true, passkey: true },
+				idpStepUpAllowed: false,
 				pendingEnrollment: null,
 				source: { roleForceMfa: false, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
 			});
@@ -6265,6 +6275,7 @@ describe('auth routes', () => {
 			policySpy.mockResolvedValueOnce({
 				required: true,
 				allowedMethods: { totp: true, sms: false, passkey: true },
+				idpStepUpAllowed: false,
 				pendingEnrollment: null,
 				source: { roleForceMfa: false, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
 			});
@@ -6432,6 +6443,7 @@ describe('auth routes', () => {
       const policySpy = vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValueOnce({
         required: true,
         allowedMethods: { totp: true, sms: false, passkey: true },
+        idpStepUpAllowed: false,
         pendingEnrollment: null,
         source: { roleForceMfa: true, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
       });

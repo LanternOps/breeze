@@ -19,6 +19,8 @@ import {
   claimDbPoolHealthCaptureSlot,
   startDbPoolHealthMonitor,
   stopDbPoolHealthMonitor,
+  withPoolHealthSideClient,
+  __setConnectionBudgetRefresherForTests,
   DbPoolProbeTimedOutError,
   DbPoolProbeUnavailableError,
 } from './dbPoolHealthMonitor';
@@ -38,6 +40,8 @@ describe('dbPoolHealthMonitor (#3214)', () => {
   beforeEach(() => {
     captureMessage.mockClear();
     __resetDbPoolHealthMonitorForTests();
+    // The lifecycle/timer tests must never open a real socket for the budget read.
+    __setConnectionBudgetRefresherForTests(vi.fn(async () => {}));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -580,6 +584,97 @@ describe('dbPoolHealthMonitor (#3214)', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe('connection budget hook (#14247)', () => {
+    it('reads the budget once at boot, on the side client (withPoolHealthSideClient)', async () => {
+      const refresh = vi.fn(async (_run: unknown) => {});
+      __setConnectionBudgetRefresherForTests(refresh);
+      process.env.DB_POOL_HEALTH_INTERVAL_MS = '5000';
+      startDbPoolHealthMonitor();
+      await Promise.resolve();
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(refresh.mock.calls[0]![0]).toBe(withPoolHealthSideClient);
+    });
+
+    it('does not read the budget when the monitor is disabled', () => {
+      const refresh = vi.fn(async (_run: unknown) => {});
+      __setConnectionBudgetRefresherForTests(refresh);
+      process.env.DB_POOL_HEALTH_DISABLED = 'true';
+      startDbPoolHealthMonitor();
+      expect(refresh).not.toHaveBeenCalled();
+    });
+
+    it('each tick refreshes on the side client AFTER the health check, one side connection at a time', async () => {
+      vi.useFakeTimers();
+      try {
+        const order: string[] = [];
+        let releaseBoot!: () => void;
+        const boot = new Promise<void>((r) => { releaseBoot = r; });
+        let call = 0;
+        const refresh = vi.fn(async (run: unknown) => {
+          call += 1;
+          order.push(`refresh${call}`);
+          expect(run).toBe(withPoolHealthSideClient);
+          if (call === 1) await boot;
+        });
+        __setConnectionBudgetRefresherForTests(refresh);
+        process.env.DB_POOL_HEALTH_INTERVAL_MS = '5000';
+        startDbPoolHealthMonitor();
+        expect(refresh).toHaveBeenCalledTimes(1);
+
+        // The boot read is still open: the tick must skip, not open a second connection.
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('skipping tick'));
+        expect(getLastDbPoolHealthAssessment()).toBeNull();
+
+        releaseBoot();
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(getLastDbPoolHealthAssessment()?.verdict).toBe('below-threshold');
+        expect(refresh).toHaveBeenCalledTimes(2);
+        expect(refresh.mock.calls[1]![0]).toBe(withPoolHealthSideClient);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a rejecting refresher cannot wedge the tick guard', async () => {
+      vi.useFakeTimers();
+      try {
+        const refresher = vi.fn(async () => { throw new Error('boom'); });
+        __setConnectionBudgetRefresherForTests(refresher);
+        process.env.DB_POOL_HEALTH_INTERVAL_MS = '5000';
+        startDbPoolHealthMonitor();
+        await vi.advanceTimersByTimeAsync(5_000);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('skipping tick'));
+        // Boot read + two ticks: the guard was released after every rejection.
+        expect(refresher).toHaveBeenCalledTimes(3);
+        expect(console.warn).toHaveBeenCalledWith(
+          expect.stringContaining('[db-connection-budget] the budget refresher failed'),
+          expect.anything(),
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('withPoolHealthSideClient', () => {
+    it('keeps the probe error classes: unparseable URL is DbPoolProbeUnavailableError', async () => {
+      process.env.DATABASE_URL_APP = 'not a url at all';
+      await expect(withPoolHealthSideClient(async () => 1, 1_000)).rejects.toBeInstanceOf(
+        DbPoolProbeUnavailableError,
+      );
+    });
+
+    it('times out a callback that never settles', async () => {
+      process.env.DATABASE_URL_APP = 'postgresql://u:p@127.0.0.1:1/db';
+      await expect(
+        withPoolHealthSideClient(() => new Promise<never>(() => {}), 50),
+      ).rejects.toBeInstanceOf(DbPoolProbeTimedOutError);
     });
   });
 

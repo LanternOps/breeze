@@ -19,6 +19,7 @@ import {
   consumeWsTicket,
   type ConsumeWsTicketResult,
 } from './remoteSessionAuth';
+import type { RemoteTicketOwner } from './remoteTicketOwner';
 import { getRedis } from './redis';
 import { isTimestampRevoked } from './tokenRevocation';
 import { rateLimiter } from './rate-limit';
@@ -31,6 +32,7 @@ import type {
   RemoteWsKind,
 } from './remoteWsOwnership';
 import { tightenStatementTimeout } from '../db/lockTimeout';
+import { AGENT_MOVED_REASON } from './remoteSessionMove';
 import { isViewerFailureDiagnosticRow } from './viewerFailureDiagnostics';
 
 const ACTIVE_SESSION_STATES = ['pending', 'connecting', 'active'];
@@ -59,6 +61,8 @@ export interface ValidatedRemoteWsContext {
     | { kind: 'legacy_viewer_compatibility'; mfaSatisfied?: never }
     | { kind: 'legacy_unversioned_v0'; mfaSatisfied?: never };
   ticketJti: string | null;
+  /** The agent socket a V3 ticket names; the route re-proves it before using the local socket. */
+  owner?: RemoteTicketOwner;
   connection: RemoteConnectionIdentity;
 }
 
@@ -68,6 +72,7 @@ export interface ConsumedRemoteWsTicketContext {
   userId: string;
   ticketAssurance: ValidatedRemoteWsContext['ticketAssurance'];
   ticketJti: string | null;
+  owner?: RemoteTicketOwner;
 }
 
 export type RemoteWsTicketIntakeResult =
@@ -128,7 +133,7 @@ export const REMOTE_WS_LIVE_AUTHORIZATION_TIMEOUT_MS = 2_000;
 export type RemoteSessionContinuationResult =
   | {
       ok: true;
-      context: Omit<ValidatedRemoteWsContext, 'connection' | 'ticketAssurance' | 'ticketJti'>;
+      context: Omit<ValidatedRemoteWsContext, 'connection' | 'ticketAssurance' | 'ticketJti' | 'owner'>;
     }
   | Exclude<RemoteWsAuthorizationResult, { ok: true }>;
 
@@ -141,7 +146,7 @@ function ticketAssurance(
     sessionType: result.sessionType as RemoteWsKind,
     userId: result.userId,
   };
-  if (result.version === 2) {
+  if (result.version === 2 || result.version === 3) {
     if (result.mfaSatisfied !== true) {
       return { ok: false, status: 403, reason: 'mfa_unassured' };
     }
@@ -151,6 +156,7 @@ function ticketAssurance(
         ...base,
         ticketAssurance: { kind: 'mfa_v2', mfaSatisfied: true },
         ticketJti: result.ticketJti,
+        ...(result.version === 3 ? { owner: result.owner } : {}),
       },
     };
   }
@@ -198,6 +204,9 @@ export async function consumeRemoteWsUpgradeTicket(input: {
     return { ok: false, status: 503, reason: 'authorization_unavailable' };
   }
   if (!consumed.ok) {
+    if (consumed.reason === 'owner_unavailable') {
+      return { ok: false, status: 503, reason: 'authorization_unavailable' };
+    }
     return { ok: false, status: 401, reason: 'ticket_invalid' };
   }
   if (
@@ -236,7 +245,7 @@ async function resolveRemoteWsLiveAuthority(
   bypassPolicyCache: boolean,
   statementTimeoutMs?: number,
   requiredPermissions: Permission[] = [PERMISSIONS.REMOTE_ACCESS],
-  accessMode: 'live' | 'failure-diagnostics' = 'live',
+  accessMode: 'live' | 'failure-diagnostics' | 'ended-by-move' = 'live',
 ) {
   return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     if (statementTimeoutMs !== undefined) {
@@ -306,8 +315,13 @@ async function resolveRemoteWsLiveAuthority(
     const readingFailure = accessMode === 'failure-diagnostics' &&
       consumed.sessionType === 'desktop' &&
       isViewerFailureDiagnosticRow(joined.session.status, joined.session.errorMessage);
-    if (!ACTIVE_SESSION_STATES.includes(joined.session.status) && !readingFailure) return { denied: 'session_inactive' as const };
-    if (joined.device.status !== 'online' && !readingFailure) return { denied: 'device_offline' as const };
+    // #13656 W3b: a proxied page whose tunnel ended because the agent moved is
+    // told so. All checks below still apply; the caller relays nothing.
+    const readingMove = accessMode === 'ended-by-move' &&
+      consumed.sessionType === 'tunnel' && joined.session.errorMessage === AGENT_MOVED_REASON;
+    const readOnly = readingFailure || readingMove;
+    if (!ACTIVE_SESSION_STATES.includes(joined.session.status) && !readOnly) return { denied: 'session_inactive' as const };
+    if (joined.device.status !== 'online' && !readOnly) return { denied: 'device_offline' as const };
 
     const [organization] = await db
       .select({
@@ -485,9 +499,10 @@ export async function revalidateRemoteWsAuthorityBounded(
 export async function authorizeRemoteSessionContinuation(
   consumed: Pick<ConsumedRemoteWsTicketContext, 'sessionId' | 'sessionType' | 'userId'>,
   requiredPermissions: Permission[] = [PERMISSIONS.REMOTE_ACCESS],
+  accessMode: 'live' | 'ended-by-move' = 'live',
 ): Promise<RemoteSessionContinuationResult> {
   try {
-    const live = await resolveRemoteWsLiveAuthority(consumed, false, undefined, requiredPermissions);
+    const live = await resolveRemoteWsLiveAuthority(consumed, false, undefined, requiredPermissions, accessMode);
     if ('denied' in live && live.denied !== undefined) {
       const status = live.denied === 'session_missing'
         ? 404
@@ -549,6 +564,7 @@ export async function authorizeConsumedRemoteWsTicket(
       ...authorized.context,
       ticketAssurance: consumed.ticketAssurance,
       ticketJti: consumed.ticketJti,
+      ...(consumed.owner ? { owner: consumed.owner } : {}),
     },
   };
 }

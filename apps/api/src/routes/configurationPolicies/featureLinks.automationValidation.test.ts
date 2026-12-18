@@ -185,10 +185,17 @@ describe('featureLinks routes — automation inlineSettings validation (#13623)'
         );
       });
 
-      it('two triggers on one item → 400 TRIGGER_LIMIT, nothing written (#13837)', async () => {
+      it('six triggers on one item → 400 TRIGGER_LIMIT, nothing written (at most 5, #13838)', async () => {
         const res = await run(app, { items: [{
           name: 'Fix', enabled: true, actions: [{ type: 'run_script', scriptId: SCRIPT_ID }],
-          triggers: [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }, { kind: 'event', eventType: 'device.online' }],
+          triggers: [
+          { kind: 'schedule', cron: '0 1 * * *', timezone: 'UTC' },
+          { kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
+          { kind: 'schedule', cron: '0 3 * * *', timezone: 'UTC' },
+          { kind: 'event', eventType: 'device.online' },
+          { kind: 'event', eventType: 'device.offline' },
+          { kind: 'event', eventType: 'alert.triggered' },
+        ],
         }] });
         expect(res.status).toBe(400);
         expect(((await res.json()) as { code: string }).code).toBe('TRIGGER_LIMIT');

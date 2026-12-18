@@ -867,6 +867,12 @@ The AppImage bundles its TLS library (GnuTLS) from the Ubuntu build host. That l
 **Linux viewer always connects on the WebSocket transport, never WebRTC.**
 The host's webkit2gtk build does not expose `RTCPeerConnection`, so the viewer skips WebRTC and uses the WebSocket (JPEG) transport. The session window shows a notice saying so, and the browser console logs `WebRTC is unavailable in this WebView (no RTCPeerConnection global)`. Installing the GStreamer plugin sets usually restores it — see [WebRTC needs webkit2gtk built with the GStreamer plugins](#webrtc-needs-webkit2gtk-built-with-the-gstreamer-plugins). This is a property of the host, not of the device you are connecting to.
 
+**Windows viewer opened from a link runs as `BREEZE~1.EXE`.**
+Windows viewer installers released before Breeze v0.133.0 registered the `breeze://` link handler with the short (8.3) form of the install path, so a viewer started from a console link ran under the name `BREEZE~1.EXE` instead of its real file name. The installer shipped with v0.133.0 registers the full path. Installing that viewer, or updating to it, rewrites the registration; nothing else needs to change.
+
+**A second session appears for a device whose viewer window is already open.**
+When you connect to a device whose viewer window is already open, or still opening, the viewer brings that window forward instead of opening another. The console still created a session for the new link. With a viewer released before Breeze v0.133.0, that session stayed pending until it timed out and then showed as **Never connected**. The viewer shipped with v0.133.0 ends that link's pending session straight away. The session in the open window is never ended.
+
 **Session stuck in `connecting`.**
 WebRTC signalling has not completed. Confirm the device is online and the agent WebSocket connection is active (check the device detail page). Common causes:
 

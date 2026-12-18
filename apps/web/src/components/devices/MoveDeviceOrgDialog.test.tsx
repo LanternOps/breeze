@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-const { moveMock, mintMock, fetchMock, canMock, orgState } = vi.hoisted(() => ({
+const { moveMock, mintMock, ssoMintMock, ssoOptionsMock, fetchMock, canMock, orgState } = vi.hoisted(() => ({
   moveMock: vi.fn(),
   mintMock: vi.fn(),
+  ssoMintMock: vi.fn(),
+  ssoOptionsMock: vi.fn(),
   fetchMock: vi.fn(),
   canMock: vi.fn(),
   orgState: {
@@ -38,6 +40,10 @@ vi.mock('../../lib/mfaStepUp', () => ({
     }
   },
 }));
+vi.mock('../../lib/deviceMoveSsoStepUp', () => ({
+  discoverDeviceMoveSsoProviders: ssoOptionsMock,
+  mintDeviceMoveSsoGrant: ssoMintMock,
+}));
 
 import MoveDeviceOrgDialog from './MoveDeviceOrgDialog';
 
@@ -59,6 +65,7 @@ async function chooseTarget() {
 describe('MoveDeviceOrgDialog (device move-org step-up D5)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    ssoOptionsMock.mockResolvedValue([]);
     canMock.mockReturnValue(false);
     fetchMock.mockImplementation(async (path: string) => ({
       ok: true,
@@ -172,6 +179,65 @@ describe('MoveDeviceOrgDialog (device move-org step-up D5)', () => {
     await waitFor(() => expect(onCompleted).toHaveBeenCalledWith({ targetOrgId: 'o2', targetOrgName: 'Target Org' }));
   });
 
+    it('uses the linked IdP by default, keeping the exact move resource without a Breeze code', async () => {
+      ssoOptionsMock.mockResolvedValue([{ id: 'keycloak', name: 'Keycloak' }]);
+      ssoMintMock.mockResolvedValue('idp-grant');
+      moveMock.mockRejectedValueOnce(stepUpDenial).mockResolvedValueOnce({ success: true });
+      renderDialog({ passkeyCount: 0, mfaMethod: null });
+      await chooseTarget();
+      await userEvent.click(screen.getByTestId('move-org-submit'));
+      expect(await screen.findByTestId('move-org-stepup-sso')).toBeInTheDocument();
+      expect(screen.queryByTestId('move-org-stepup-code')).toBeNull();
+      await userEvent.click(screen.getByTestId('move-org-submit'));
+      await waitFor(() => expect(moveMock).toHaveBeenCalledTimes(2));
+      expect(ssoMintMock).toHaveBeenCalledWith({
+        providerId: 'keycloak', resource: RESOURCE, signal: expect.any(AbortSignal),
+      });
+      expect(moveMock.mock.calls[1][1]).toEqual({
+        orgId: 'o2', siteId: 's2', acceptCurrencyMismatch: false, stepUpGrant: 'idp-grant',
+      });
+      expect(mintMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the local factor as an explicit alternative to the IdP', async () => {
+      ssoOptionsMock.mockResolvedValue([{ id: 'keycloak', name: 'Keycloak' }]);
+      moveMock.mockRejectedValueOnce(stepUpDenial);
+      renderDialog();
+      await chooseTarget();
+      await userEvent.click(screen.getByTestId('move-org-submit'));
+      await userEvent.selectOptions(await screen.findByTestId('move-org-stepup-method'), '');
+      expect(screen.getByTestId('move-org-stepup-code')).toBeInTheDocument();
+      expect(screen.queryByTestId('move-org-stepup-sso')).toBeNull();
+    });
+
+    it('surfaces discovery failure while preserving a usable local factor', async () => {
+      ssoOptionsMock.mockRejectedValue(new Error('Unavailable'));
+      moveMock.mockRejectedValueOnce(stepUpDenial);
+      renderDialog();
+      await chooseTarget();
+      await userEvent.click(screen.getByTestId('move-org-submit'));
+      expect(await screen.findByTestId('move-org-stepup-code')).toBeInTheDocument();
+      expect(screen.getByTestId('move-org-error')).toHaveTextContent(/verification options/i);
+    });
+
+    it('aborts a pending IdP ceremony when closed and never moves on a late result', async () => {
+      ssoOptionsMock.mockResolvedValue([{ id: 'keycloak', name: 'Keycloak' }]);
+      let finish!: (grant: string) => void;
+      ssoMintMock.mockReturnValue(new Promise<string>((resolve) => { finish = resolve; }));
+      moveMock.mockRejectedValueOnce(stepUpDenial);
+      const { rerender } = renderDialog();
+      await chooseTarget();
+      await userEvent.click(screen.getByTestId('move-org-submit'));
+      await screen.findByTestId('move-org-stepup-sso');
+      await userEvent.click(screen.getByTestId('move-org-submit'));
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+      expect(screen.getByTestId('move-org-stepup-method')).toBeDisabled();
+      const { signal } = ssoMintMock.mock.calls[0][0];
+      rerender(<MoveDeviceOrgDialog open={false} device={DEVICE} onClose={vi.fn()} onCompleted={vi.fn()} />);
+      expect(signal.aborted).toBe(true);
+      await act(async () => { finish('late-grant'); });
+      expect(moveMock).toHaveBeenCalledTimes(1);
+    });
   it('a grant-carrying resubmit refused with STEP_UP_REQUIRED again says so instead of silently emptying the code', async () => {
     // The route answers a consumed / raced / epoch-bumped grant with the same
     // 403 body as a missing one (MoveOrgStepUpConsumedError in moveOrg.ts).

@@ -799,9 +799,9 @@
     "syntaxForDynamicValues": "sözdizimi:",
     "leaveBlankToUseDefaults": ". Varsayılanları kullanmak için boş bırakın.",
     "alertTriggeredTemplate": "Uyarı Tetiklemeli Şablon",
-    "alertValueValueIsValueThresholdValue": "Uyarı: {{deviceName}} - {{metric}}, {{actualValue}}'dir (eşik: {{operator}} {{threshold}})",
+    "alertValueValueIsValueThresholdValue": "Uyarı: {{deviceName}} üzerinde {{alertName}} ({{severity}}): {{message}}",
     "alertResolvedTemplate": "Uyarı Çözümlendi Şablonu",
-    "resolvedValueValueHasReturnedToNormal": "Çözüldü: {{deviceName}} - {{metric}} normale döndü",
+    "resolvedValueValueHasReturnedToNormal": "Çözüldü: {{deviceName}} üzerinde {{alertName}}",
     "cancel": "İptal",
     "saveChannel": "Kanalı Kaydet",
     "channelTypeOption": {

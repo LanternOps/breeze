@@ -109,6 +109,7 @@ import {
   targetVersionOf,
 } from './deviceReattachFixtures';
 import { getTestDb } from './setup';
+import { disconnectGeneration } from '../../services/agentRouting';
 
 // Redis down for one test: every getRedis() caller sees "not configured".
 // The install boundary's LAST handler fails for one test (review finding 15).
@@ -125,6 +126,12 @@ vi.mock('../../services/deviceInstallBoundary/handlers/installState', async (imp
       },
     },
   };
+});
+
+// #13656 W2c: the revocations go through the routing module (real, spied).
+vi.mock('../../services/agentRouting', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/agentRouting')>();
+  return { ...actual, disconnectGeneration: vi.fn(actual.disconnectGeneration) };
 });
 
 const redisSeam = vi.hoisted(() => ({ down: false }));
@@ -448,6 +455,11 @@ describe('the bounded rebind, happy path (#8318 §6.1–§6.4)', () => {
     for (const current of [set.hashes.stagedTokenHash, set.hashes.stagedWatchdogTokenHash, set.hashes.stagedHelperTokenHash]) {
       expect(broadcast.has(current)).toBe(false);
     }
+    // uses agentRouting: one disconnectGeneration and one publish per install.
+    expect(vi.mocked(disconnectGeneration).mock.calls.map(([agentId, , , code]) => [agentId, code]))
+      .toEqual(expect.arrayContaining([[source.agentId, 4040], [target.agentId, 4001]]));
+    expect(messages.filter((m) => m.agentId === source.agentId)).toHaveLength(1);
+    expect(messages.filter((m) => m.agentId === target.agentId)).toHaveLength(1);
   });
 
   it('a real-org source is retired without a holding-area exit, and a decommissioned target is restored when asked', async () => {

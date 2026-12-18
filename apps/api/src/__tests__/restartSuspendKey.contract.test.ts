@@ -61,7 +61,9 @@ const FIXED_PAYLOAD_INSERTS: Record<string, number> = {
   'apps/api/src/routes/devices/actuateElevation.ts': 1, // actuate_elevation built from the approved request
   'apps/api/src/routes/mobile.ts': 1, // reboot with the fixed payload { source: 'mobile' }
   'apps/api/src/services/desktopSessionStop.ts': 1, // desktop_stream_stop for a known session
-  'apps/api/src/services/deviceUninstallDrain.ts': 1, // self_uninstall with { removeConfig: true }
+  // self_uninstall with { removeConfig: true }: the drain's first hand-off,
+  // and the re-delivery of a failed device-remove hand-off (#12714).
+  'apps/api/src/services/deviceUninstallDrain.ts': 2,
   'apps/api/src/services/tenantOffboarding.ts': 1, // self_uninstall with { removeConfig: true }
   'apps/api/src/services/wakeOnLan.ts': 1, // wake_on_lan relay payload built from device MACs
   'apps/api/scripts/recover-stuck-agents.ts': 1, // operator recovery command with a fixed marker payload
@@ -94,7 +96,23 @@ const MARKER_SETTERS: Record<string, string> = {
   'apps/api/src/routes/mobile.ts': 'runNonScriptQuickAction, from decideRestartBitLocker',
 };
 
-const MARKER_WORD = /(?<![A-Za-z0-9_])(?:bitlockerSuspend|bitlocker_suspend)(?![A-Za-z0-9_])/;
+/**
+ * #13203 — the operator's per-restart choice (`bitLockerChoice`). Every
+ * listed file names the field; a stale-entry test below fails when one stops.
+ */
+const CHOICE_ALLOWED: Record<string, string> = {
+  'apps/api/src/routes/devices/commands.ts': 'the console reboot route',
+  'apps/api/src/routes/devices/schemas.ts': 'the console command body schema',
+  'apps/api/src/routes/devices/forceReboot.ts': 'the console force-reboot route',
+  'apps/api/src/routes/devices/bitLockerChoiceGuard.ts': 'the route-side shared guard',
+  'apps/api/src/openapi.ts': 'the published request schema',
+  'apps/api/src/services/dispatchDeviceCommand.ts': 'the dispatch seam consumes it',
+  'apps/api/src/services/aiDispatch.ts': 'the AI lane omits it and drops it',
+};
+
+const CHOICE_WORD = /(?<![A-Za-z0-9_])bitLockerChoice(?![A-Za-z0-9_])/;
+
+const MARKER_WORD =/(?<![A-Za-z0-9_])(?:bitlockerSuspend|bitlocker_suspend)(?![A-Za-z0-9_])/;
 const MARKER_SET = /\bbitlockerSuspend\s*:\s*true\b/;
 
 // Case-insensitive, like the fence itself (#13063 review).
@@ -230,6 +248,29 @@ describe('contract: suspendBitLocker is server-only (#12321)', () => {
     const body = functionBody(text, 'aiQueueCommand') ?? '';
     expect(text).toMatch(/options: Omit<Parameters<typeof queueCommand>\[4\] & object, 'aiOrigin' \| 'bitlockerSuspend'>/);
     expect(body).toMatch(/bitlockerSuspend: _serverOnly, \.\.\.forwarded/);
+  });
+
+  // #13203: the per-restart operator choice is a console decision. Only the
+  // console restart routes, their schemas, the dispatch seam and the decision
+  // may name the field, so no AI tool, worker or other lane can carry it.
+  // Case-sensitive, so `RestartBitLockerChoice` / `isRestartBitLockerChoice`
+  // (the shared type and guard) do not match: the lookbehind rejects a
+  // preceding letter.
+  it('only the console restart routes, their schemas, the dispatch seam and the decision name bitLockerChoice', () => {
+    const offenders = [...files, ...sharedFiles]
+      .filter((f) => CHOICE_WORD.test(f.text) && !(f.rel in CHOICE_ALLOWED))
+      .map((f) => f.rel);
+    expect(
+      offenders,
+      'bitLockerChoice is an operator decision on the console restart routes; no other lane may name it',
+    ).toEqual([]);
+  });
+
+  it('has no stale choice allowlist entries', () => {
+    const stale = Object.keys(CHOICE_ALLOWED).filter(
+      (rel) => !CHOICE_WORD.test([...files, ...sharedFiles].find((f) => f.rel === rel)?.text ?? ''),
+    );
+    expect(stale).toEqual([]);
   });
 
   it('has no stale key allowlist entries', () => {

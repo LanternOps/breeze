@@ -7,10 +7,13 @@
 # shipped file; apps/api/src/config/multiApiTestTopology.test.ts compares them.
 # Change Caddyfile.prod first, then mirror it here.
 #
-# Left out because nothing here uses them yet: the tunnel site and its host
-# guard, the remote-access fence, the Apple app association, the billing and web
-# carve-outs, log redaction (the stack holds throwaway credentials only). W3a2
-# adds the slot routes.
+# The slot routes and the AI pin are not in here: at start the caddy service
+# renders this file with render-caddy-api-slots.sh, as a shipped multi-API proxy
+# renders Caddyfile.prod (#13656 W3a2, W4d).
+#
+# Left out because nothing here uses them yet: the tunnel host guard, the Apple
+# app association, the billing and web carve-outs, log redaction (the stack
+# holds throwaway credentials only).
 
 {
   servers {
@@ -78,6 +81,24 @@
     }
   }
 
+  @remoteAccessClosed {
+    expression {env.REMOTE_ACCESS_ADMISSION_MODE} == "closed"
+    path /api/v1/remote/sessions/*/ws-ticket
+    path /api/v1/desktop-ws/*/viewer/ws-ticket
+    path /api/v1/tunnels/*/ws-ticket
+    path /api/v1/tunnels/*/http-ticket
+    path /api/v1/vnc-exchange/*
+    path /api/v1/vnc-viewer/downgrade-to-vnc
+    path /api/v1/remote/sessions/*/ws
+    path /api/v1/desktop-ws/*/ws
+    path /api/v1/tunnel-ws/*/ws
+    path /api/v1/tunnel-http/*
+  }
+  handle @remoteAccessClosed {
+    header Retry-After "60"
+    respond "{\"error\":\"remote access temporarily unavailable\"}" 503
+  }
+
   @workerMetrics path /metrics/worker
   handle @workerMetrics {
     encode zstd gzip
@@ -119,4 +140,36 @@
     encode zstd gzip
     reverse_proxy web:4321
   }
+}
+
+# Network Proxy host mode: one origin per tunnel.
+{$TUNNEL_SITE_ADDRESS:http://tunnel-disabled.invalid} {
+	{$TUNNEL_TLS_DIRECTIVE}
+	request_header -X-Breeze-Tunnel-Site
+	request_header -X-Breeze-Client-Cert-Verified
+	request_header -X-Breeze-Client-Cert-Serial
+	request_header -X-Breeze-Ssr-Peer
+	request_header -X-Breeze-Ssr-X-Forwarded-For
+	request_header -X-Breeze-Ssr-X-Real-Ip
+	request_header -X-Breeze-Ssr-Cf-Connecting-Ip
+
+	@remoteAccessClosed expression {env.REMOTE_ACCESS_ADMISSION_MODE} == "closed"
+	handle @remoteAccessClosed {
+		header Retry-After "60"
+		respond "{\"error\":\"remote access temporarily unavailable\"}" 503
+	}
+	handle {
+		reverse_proxy {
+			import api_pool
+			header_up X-Breeze-Tunnel-Site 1
+			header_up -Cf-Client-Cert-Verified
+			header_up -Cf-Client-Cert-Serial
+			header_up -Cf-Client-Cert-Der-Base64
+			header_up -Cf-Client-Cert-Sha256
+		}
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
 }

@@ -366,6 +366,10 @@ export const automationQueueJobDataSchema = z.discriminatedUnion('type', [
     // this id. Optional purely so jobs enqueued before the deploy still parse;
     // handlers fall back to `policyId`, which has always carried the same value.
     configPolicyId: z.string().min(1).optional(),
+    // #13838 (C10): the schedule trigger of the item this slot is for. Absent
+    // on a job queued before #13838, which ran the item's legacy columns; the
+    // handler runs such a job under its legacy occurrence key.
+    triggerKey: z.string().uuid().optional(),
     slotKey: z.string().min(1),
     scanAt: z.string().min(1),
   }).strict(),

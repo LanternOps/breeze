@@ -4001,6 +4001,80 @@ describe('BREEZE_ROLE ↔ APP_ENCRYPTION_KEY_ID pairing (wave 3.5b, #4084)', () 
   });
 });
 
+describe('BREEZE_INSTANCE_SLOT and BREEZE_REMOTE_TICKET_V3 (#13656 W3a1)', () => {
+  it.each(['API-1', 'api/1', 'api_1', '-api', 'a'.repeat(33)])('refuses boot with BREEZE_INSTANCE_SLOT=%j', (slot) => {
+    withEnv({ ...validEnv, BREEZE_INSTANCE_SLOT: slot }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_INSTANCE_SLOT/);
+    });
+  });
+
+  it('refuses boot with a BREEZE_REMOTE_TICKET_V3 that is not a boolean', () => {
+    withEnv({ ...validEnv, BREEZE_REMOTE_TICKET_V3: 'ture' }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_REMOTE_TICKET_V3/);
+    });
+  });
+
+  it.each<Record<string, string>>([
+    {}, { BREEZE_INSTANCE_SLOT: '', BREEZE_REMOTE_TICKET_V3: '' }, { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true' },
+  ])('accepts %j', (env) => {
+    withEnv({ ...validEnv, ...env }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+});
+
+describe('BREEZE_API_SLOTS (#13656 W3a2)', () => {
+  const slot1 = { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true' };
+
+  it.each<[string, Record<string, string>, RegExp]>([
+    ['an invalid name', { ...slot1, BREEZE_API_SLOTS: 'api-1,API-2' }, /must list different slot names/],
+    ['a name too long for a tunnel host', { ...slot1, BREEZE_API_SLOTS: `api-1,${'a'.repeat(26)}` }, /must list different slot names/],
+    ['a name twice', { ...slot1, BREEZE_API_SLOTS: 'api-1,api-1' }, /must list different slot names/],
+    ['a list without this process', { ...slot1, BREEZE_API_SLOTS: 'api-2,api-3' }, /own BREEZE_INSTANCE_SLOT/],
+    ['no slot of its own', { BREEZE_REMOTE_TICKET_V3: 'true', BREEZE_API_SLOTS: 'api-1' }, /own BREEZE_INSTANCE_SLOT/],
+    ['V3 tickets off', { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_API_SLOTS: 'api-1,api-2' }, /needs BREEZE_REMOTE_TICKET_V3=true/],
+  ])('refuses boot with %s', (_name, env, message) => {
+    withEnv({ ...validEnv, ...env }, () => {
+      expect(() => validateConfig()).toThrow(message);
+    });
+  });
+
+  it.each<Record<string, string>>([
+    { BREEZE_API_SLOTS: '' }, { ...slot1, BREEZE_API_SLOTS: 'api-1, api-2' },
+    // The worker holds no agent socket, so it needs neither a slot nor tickets.
+    { BREEZE_ROLE: 'worker', BREEZE_API_SLOTS: 'api-1,api-2' },
+  ])('accepts %j', (env) => {
+    withEnv({ ...validEnv, ...env }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+});
+
+describe('BREEZE_AI_SLOT (#13656 W4d)', () => {
+  const slots = { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true', BREEZE_API_SLOTS: 'api-1,api-2' };
+
+  it.each<[string, Record<string, string>]>([
+    ['a slot that is not listed', { ...slots, BREEZE_AI_SLOT: 'api-3' }],
+    ['an invalid name', { ...slots, BREEZE_AI_SLOT: 'API-2' }],
+    ['two names', { ...slots, BREEZE_AI_SLOT: 'api-1,api-2' }],
+    ['a worker with a slot that is not listed', { BREEZE_ROLE: 'worker', BREEZE_API_SLOTS: 'api-1,api-2', BREEZE_AI_SLOT: 'api-3' }],
+  ])('refuses boot with %s', (_name, env) => {
+    withEnv({ ...validEnv, ...env }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_AI_SLOT must be one of the slots in BREEZE_API_SLOTS/);
+    });
+  });
+
+  it.each<Record<string, string>>([
+    { ...slots }, { ...slots, BREEZE_AI_SLOT: '' }, { ...slots, BREEZE_AI_SLOT: 'api-2' }, { ...slots, BREEZE_AI_SLOT: ' api-1 ' },
+    // With no slots it names nothing and is not read, as on main.
+    { BREEZE_AI_SLOT: 'api-3' }, { BREEZE_AI_SLOT: 'NOT A SLOT' }, { BREEZE_API_SLOTS: ' ', BREEZE_AI_SLOT: 'x,y' },
+  ])('accepts %j', (env) => {
+    withEnv({ ...validEnv, ...env }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+});
+
 describe('BREEZE_ROLE must be a known role', () => {
   it.each(['foo', 'workers', 'api,worker', 'both'])('refuses boot with BREEZE_ROLE=%j', (role) => {
     withEnv({ ...validEnv, BREEZE_ROLE: role }, () => {

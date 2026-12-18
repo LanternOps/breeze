@@ -28,6 +28,10 @@ vi.mock('../jobs/peripheralJobs', () => ({
 }));
 
 vi.mock('../services/filterEngine', () => ({
+  // Read by the request-rule check (requestRule.ts): no column kind here, so
+  // every value is kept as sent.
+  columnValueKind: vi.fn(() => null),
+  COLUMN_VALUE_PATTERNS: {},
   evaluateFilterWithPreview: vi.fn().mockResolvedValue({
     totalCount: 1,
     devices: [{
@@ -41,7 +45,10 @@ vi.mock('../services/filterEngine', () => ({
     evaluatedAt: new Date('2026-01-01')
   }),
   extractFieldsFromFilter: vi.fn().mockReturnValue(['osType']),
-  validateFilter: vi.fn().mockReturnValue({ valid: true, errors: [] })
+  validateFilter: vi.fn().mockReturnValue({ valid: true, errors: [] }),
+  FilterQueryTimeoutError: class FilterQueryTimeoutError extends Error {},
+  // Same class identity the route imports, so its `instanceof` check is real.
+  FilterValueError: class FilterValueError extends Error {}
 }));
 
 vi.mock('../services/groupMembership', async () => {
@@ -169,7 +176,7 @@ vi.mock('../middleware/auth', () => ({
 import { db } from '../db';
 import { writeRouteAudit } from '../services/auditEvents';
 import { authMiddleware } from '../middleware/auth';
-import { validateFilter } from '../services/filterEngine';
+import { FilterValueError, validateFilter } from '../services/filterEngine';
 import { resolveOrgSessionPartnerId, readPartnerGroupsForOrgSession, findPartnerOwnedGroupIds } from '../services/deviceGroupOwnership';
 import { requestPartnerGroupEvaluationAfterCommit } from '../jobs/partnerGroupEvaluationJobs';
 import { previewPartnerGroup } from '../services/partnerGroupPreview';
@@ -470,6 +477,14 @@ describe('partner-owned groups W3', () => {
     const res = await request('DELETE','/'+GROUP_ID);
     expect(res.status).toBe(403);expect(await res.json()).toEqual({error:'Access to this site denied'});
     expect(deleteDeviceGroup).not.toHaveBeenCalled();
+  });
+
+  it('preview answers a stored value its column cannot read with a 400 naming the field (#14387)', async () => {
+    vi.mocked(db.select).mockReturnValueOnce(query([makeGroup()]) as never);
+    vi.mocked(previewPartnerGroup).mockRejectedValueOnce(new FilterValueError('siteId equals takes an id; "" is not one'));
+    const res = await request('POST','/'+GROUP_ID+'/preview');
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Invalid filter conditions', details: ['siteId equals takes an id; "" is not one'] });
   });
 
   it('preview timeout before any completed org uses the shared timeout response', async () => {

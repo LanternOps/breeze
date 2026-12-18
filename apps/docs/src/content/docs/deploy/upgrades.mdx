@@ -105,10 +105,24 @@ The reference configuration and CI now use Redis 8.x (`redis:8-alpine`) instead 
 
 1. Back up the Redis volume. This is your rollback path.
 2. Let the job queues drain. Queue state lives in Redis and persists across the restart, but draining avoids interrupting in-flight jobs.
-3. Set `REDIS_IMAGE_REF` in `.env` to a reviewed digest of a Redis 8.x image.
+3. Set `REDIS_IMAGE_REF` in `.env` to a reviewed digest of Redis 8.12.2 or a later 8.x image.
 4. Run `docker compose up -d redis`. The API reconnects on its own; restart it if it does not.
 
 Redis 7 may not be able to read data files written by Redis 8, so restore the backup if you need to roll back. See [Production Deployment](/deploy/production/) for the supported versions.
+
+## Redis 8.12.2 security release
+
+[Redis 8.12.2](https://github.com/redis/redis/releases/tag/8.12.2) (December 8, 2026) fixes security issues in the Lua debugger, access control lists, Sentinel and Vector Sets. The bundled Redis requires a password and publishes no host port, which limits who can reach it, but update it anyway. A Breeze upgrade does not change your Redis image.
+
+1. Check the running version: `docker compose exec redis redis-server --version`. If it is 8.12.2 or later, stop here. If it is 7.x, follow [Redis 7 to 8](#redis-7-to-8) instead.
+2. Back up the Redis volume.
+3. Set the image in `.env`:
+
+   ```bash
+   REDIS_IMAGE_REF=redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+   ```
+
+4. Run `docker compose up -d redis`, then check the version again. The API reconnects on its own; restart it if it does not.
 
 ## PostgreSQL 16 to 18
 
@@ -409,13 +423,22 @@ docker compose config --quiet
 
 Use the same `-f` options and profiles you normally deploy for validation, pull, and restart so your overrides are included. Validation checks the Compose configuration; it does not prove that a trusted proxy address matches the running proxy.
 
-### Unreleased: pacing for the device metric and process sample sweeps
+### v0.133.0: new optional settings mapped
+
+The v0.133.0 Compose files add optional mappings. Leaving any of them out of `.env` keeps the built-in default. No mapping was removed. What each setting does is listed in [New optional settings in v0.133.0](#new-optional-settings-in-v01330).
+
+| Change | Required action |
+|---|---|
+| `api` (and `worker`), both Compose files: `DB_POOL_INTERACTIVE_RESERVE`, `DB_AUTO_PREPARE`, `DB_AUTO_PREPARE_MIN_HITS`, `DB_AUTO_PREPARE_MAX_STATEMENTS`, `RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_DAYS`, `RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_BATCH_SIZE`, `RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_MAX_BATCHES`, `RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE`, `BACKUP_GC_LIVE_SET_MODE`, `BACKUP_RECONCILE_TIME_BUDGET_MS`, `BACKUP_MANIFEST_MAX_DECODED_BYTES`, `BACKUP_MANIFEST_TIME_BUDGET_MS`, `BACKUP_ATTESTATION_TIME_BUDGET_MS`, `BACKUP_MANIFEST_SEGMENTS` (default `off`), `BACKUP_MANIFEST_SEGMENTS_ORG_IDS` and `BACKUP_FILE_INDEX_SPOOL_MAX_BYTES` (default `2147483648`). The pacing and row-security mappings are below. | Nothing, unless you use one. Leave `BACKUP_MANIFEST_SEGMENTS` off: recovery media cannot read that format yet. |
+| `postgres`, root `docker-compose.yml` only: the start command now sets `max_connections` from `POSTGRES_MAX_CONNECTIONS` (default `100`, the same value as before). `deploy/docker-compose.prod.yml` has no database service. | Nothing for the default. The first `docker compose up -d` with the new file recreates the `postgres` container once. Raise it only if you raise `DB_POOL_MAX` or run more API or worker processes; on `deploy/docker-compose.prod.yml`, set `max_connections` on your own server. See [Database](/deploy/environment/#database). |
+
+### v0.133.0: pacing for the device metric and process sample sweeps
 
 | Change | Required action |
 |---|---|
 | New `api` mappings in both Compose files (`${VAR:-}`): `DEVICE_METRICS_RETENTION_BATCH_SIZE`, `DEVICE_METRICS_RETENTION_MAX_BATCHES`, `DEVICE_METRICS_RETENTION_BATCH_PAUSE_MS`, `PROCESS_SAMPLE_RETENTION_BATCH_SIZE`, `PROCESS_SAMPLE_RETENTION_MAX_BATCHES` and `PROCESS_SAMPLE_RETENTION_BATCH_PAUSE_MS`. Both sweeps now wait 1 second between batches by default. Which rows they delete does not change. | Nothing for the defaults. To slow a sweep on a busy database, raise its pause or lower its batch size. See [Background retention sweeps](/deploy/environment/#background-retention-sweeps). |
 
-### Unreleased: row-security policies evaluate the tenant context once per statement
+### v0.133.0: row-security policies evaluate the tenant context once per statement
 
 | Change | Required action |
 |---|---|
@@ -741,7 +764,132 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
 
 ## Version-specific notes
 
-### Unreleased: saved filters become device groups
+### v0.133.0: new Devices list, device chat retired, reviewed device groups
+
+No new required variable: an `.env` from v0.132.1 works unchanged. Read [Before you upgrade to v0.133.0](#before-you-upgrade-to-v01330) first: device chat is retired, a PostgreSQL server you built yourself needs ICU support, saved filters convert to device groups by default, and device groups keyed on device-reported fields run on no device until a person admits devices.
+
+#### Before you upgrade to v0.133.0
+
+- **Device chat is retired.** The device **Chat** tab is gone and its replacement, **Start chat**, needs Breeze Assist requests, which are off by default. See [Device chat is retired](#v01330-device-chat-is-retired).
+- **PostgreSQL must be built with ICU support.** Migration `2027-02-18-110000-natural-sort-collation.sql` creates the ICU collation `public.natural_sort`, so the Devices list sorts `host-2` before `host-10`. The bundled database image, the official `postgres` and `pgvector/pgvector` images (Debian and Alpine) and the major managed services have ICU: nothing to do. **If you run your own PostgreSQL build, check before you upgrade:**
+
+  ```sql
+  SELECT count(*) FROM pg_collation WHERE collprovider = 'i';
+  ```
+
+  It must return more than `0`. Without ICU the migration stops with `Breeze needs PostgreSQL built with ICU support …` and the API does not start. With `AUTO_MIGRATE=false` the error appears in your own migration run, and sorting the Devices list by a text column fails until the migration applies. After an operating system or ICU upgrade PostgreSQL may warn that the collation version changed; no index uses the collation, so `ALTER COLLATION public.natural_sort REFRESH VERSION;` is all that is needed. See [Supported PostgreSQL versions](/deploy/production/#supported-postgresql-versions).
+- **Saved filters convert to device groups by default.** Upgrade through this release before the next one, which removes the saved-filter table. See [Saved filters become device groups](#v01330-saved-filters-become-device-groups).
+- **Groups keyed on device-reported fields run on no device until a person admits devices.** Check the policies assigned to groups whose rules use hostname, tags, custom fields, device role or installed software, and the broader policies their members fall to. See [Reviewed device groups](#v01330-reviewed-device-groups).
+- **The first start can take longer.** The API builds indexes before it serves requests; the largest is on `device_process_samples` (about 15 seconds for 7.4 million rows on a fast local disk; slower storage takes longer). Reads and writes continue during the build, but with one API container the console is unavailable and agents cannot report until it ends. **End long-running and idle-in-transaction database sessions first, and do not restart the API container while the build runs:** an interrupted build stops the next start too (see [Migrations in v0.133.0](#migrations-in-v01330)).
+- **Several triggers on one flow:** if you run more than one API process (for example the [worker split](/deploy/worker-split/)), finish upgrading all of them before you enable the first version 2 flow. An older API does not read it. See [Several triggers on one flow](/features/flows/#several-triggers-on-one-flow).
+
+#### Upgrade order for v0.133.0
+
+<Steps>
+1. Back up the database, or note a point-in-time recovery point. On your own PostgreSQL build, run the ICU check above.
+2. Decide on `SAVED_FILTER_CONVERSION_MODE` (leave it unset to convert), and review the policies assigned to groups keyed on device-reported fields.
+3. End long-running and idle-in-transaction database sessions.
+4. Upgrade the server. On a digest-pinned install (`BREEZE_API_IMAGE_REF` ends in `@sha256:…`), fetch the current `guided-setup.sh` from `main` and run `bash guided-setup.sh --upgrade 0.133.0`. On a tag-form install, set `BREEZE_VERSION=0.133.0`, then pull and recreate `api`, `web` and `portal`.
+
+   **If you run a [separate worker](/deploy/worker-split/#keeping-the-worker-upgraded), upgrade it in the same deployment on either install type.** A plain `docker compose up -d` can leave the old worker running if you enabled the profile only on the command line. Use the same Compose files and environment as the API. Run `docker compose --profile worker-split pull worker`, then `docker compose --profile worker-split up -d --no-deps --scale worker=N worker`, replacing `N` with your current worker count. Verify that the API, web, portal and every worker are on 0.133.0 before enabling version 2 flows.
+
+5. `--upgrade` does not change your `docker-compose.yml`. Take the v0.133.0 Compose files, or add the new mappings yourself (see [Compose file changes](#v01330-new-optional-settings-mapped)). The first `docker compose up -d` with the new root `docker-compose.yml` recreates the bundled `postgres` container once.
+6. Watch the API start log for `[auto-migrate] Applied 33 migration(s)` and let the index builds finish. With `AUTO_MIGRATE=false`, also run the row-security policy command under [Compose file changes](#v01330-row-security-policies-evaluate-the-tenant-context-once-per-statement) once after migrating.
+7. Admit devices in each reviewed group whose jobs should keep running.
+8. If your technicians used device chat, turn on Breeze Assist requests (see [Device chat is retired](#v01330-device-chat-is-retired)).
+9. Update agents and Breeze Assist in stages.
+</Steps>
+
+#### Behaviour changes in v0.133.0
+
+- **The new Devices list is the default for everyone.** It loads one page at a time and the server filters, sorts, searches and counts. For this release the previous list is still available under **More actions → Use the classic list**. Dashboard, device group and coverage links now write the new list's address keys (`filters`, `class`); links in the old form (`filtersV2`, `deviceClass`) still open filtered. The `device_list_v2` preview key is retired: it no longer appears under **Administration → Preview features**, and a stored grant for it is ignored. See [Devices](/features/devices/).
+- **Part of the database pool is kept for the console.** For pools of 10 or more, the API reserves 20% of `DB_POOL_MAX`, rounded to the nearest connection, for signed-in console, API key and portal requests. It reserves one connection for pools of 5–9 and none below 5. Set `DB_POOL_INTERACTIVE_RESERVE` to change the reserve or `0` to turn it off. A `BREEZE_ROLE=worker` process ignores this setting. The API logs a start-up warning when it serves the console with `DB_POOL_MAX` below 10.
+- **Database connection budget.** New metric `breeze_db_connection_budget_ratio` and alert `BreezeDbConnectionBudgetHigh` (above 0.8 for 10 minutes). Each API or worker process uses up to `DB_POOL_MAX` + 4 connections (+ 6 with `AUDIT_ADMIN_DATABASE_URL`), and the total should stay at or below 80 % of PostgreSQL's `max_connections`; `node scripts/check-db-connection-budget.mjs --env-file .env -f docker-compose.yml` checks it. The bundled `postgres` service reads `max_connections` from `POSTGRES_MAX_CONNECTIONS` (default `100`, as before).
+- **Start-up pass over row-security policies.** After the API is serving, it rewrites the row-security policies of ten large tables so they evaluate the caller's tenant context once per statement, one table at a time with a brief exclusive lock, skipping a table in use until the next start. See [row-security policies](#v01330-row-security-policies-evaluate-the-tenant-context-once-per-statement).
+- **Raw metric and process-sample prunes take minutes instead of seconds.** Both nightly jobs wait 1 second between batches and end after a time budget (device metrics 30 minutes, then a follow-up run; process samples 60 minutes, then the next night). Which rows are deleted does not change. See [pacing](#v01330-pacing-for-the-device-metric-and-process-sample-sweeps).
+- **Older metric samples.** The device list and device filters no longer use a metric sample older than raw metric retention (default 30 days). Device diagnosis and the alert check of a device's latest metric read only the last 24 hours, and the AI assistant's device metrics the last 7 days. The metrics report ranks top consumers by each device's latest sample in the report's range.
+- **File backups stream their file list to disk** (agent 0.133.0, on by default). The run needs some free disk space for working files; if there is not enough, or the folder cannot be used, before the run starts, it uses the previous in-memory method and logs a warning. If the disk fills later, the run fails with `disk_full:` and the next run resumes. `BREEZE_BACKUP_FILE_PASS=inmemory` in the backup helper's environment on a computer keeps the previous method there.
+- **Backup storage clean-up keeps its list of live objects as hashes**, so the default memory budget holds about 21 million objects. A hash collision can only keep an object until a later run, never delete one; `BACKUP_GC_LIVE_SET_MODE=exact` keeps full keys. A storage unit with an unresolved erasure fence now defers all of its deletes until the fence resolves; the alert `BackupGcUnitDeferred` fires after 26 hours.
+- **BitLocker restart event receipts are pruned after 30 days** by the hourly observation retention job (:41). Audit entries are kept. While `RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE` is unset, the API names it in the `RETENTION_ENFORCE_DEFAULTS` boot warning.
+- **Ticket reply notifications** go to the assigned technician and the technician who was live on the ticket; if neither can get it, the last technician who replied, and if there is none, up to 25 people who can manage tickets there (bell only). Phone notices need the Breeze phone app 1.0.8 or later. The event is internal: webhooks and automations do not see it. See [Reply notifications](/features/ticketing/#reply-notifications).
+- **API clients:**
+  - `PATCH` and `DELETE` on a converted saved filter answer `410 SAVED_FILTER_CONVERTED`.
+  - A filter in a request holds at most 500 conditions and 200 nesting levels (`400 FILTER_TOO_LARGE`), and a group create, add or remove takes at most 500 devices (`400 TOO_MANY_DEVICES`). Stored filters are not limited.
+  - `POST /patches/install` takes 1 to 100 devices and `POST /patches/scan` up to 500; larger requests answer `400`.
+  - New ticket-less chats answer `409 chat_retired`.
+  - An automation run status can now be `skipped`.
+
+#### New optional settings in v0.133.0
+
+None is required. Each is mapped in both shipped Compose files, except `POSTGRES_MAX_CONNECTIONS` (root `docker-compose.yml` only). Full descriptions are in [Environment Variables](/deploy/environment/).
+
+| Variable | What it does |
+|---|---|
+| `DB_POOL_INTERACTIVE_RESERVE` | Connections kept for console, API key and portal requests. Defaults to 20% for pools of 10 or more, one for 5–9 and none below 5. Set to `0` to disable. |
+| `DB_AUTO_PREPARE`, `DB_AUTO_PREPARE_MIN_HITS`, `DB_AUTO_PREPARE_MAX_STATEMENTS` | With `on` (default `off`), often-run queries are sent as prepared statements. Saves database CPU and costs about 12 MB of database memory per connection at the default cap. Behind PgBouncer in transaction mode it needs PgBouncer 1.21 or later with `max_prepared_statements` above 0. |
+| `DB_POLICY_STATEMENT_CONTEXT_DISABLED` | `true` skips the start-up pass over the row-security policies. |
+| `DEVICE_METRICS_RETENTION_BATCH_SIZE`, `_MAX_BATCHES`, `_BATCH_PAUSE_MS`, and the same three for `PROCESS_SAMPLE_RETENTION_` | Rows per batch, batches per run and the pause between batches of the nightly prunes; a pause of `0` restores back-to-back batches. |
+| `RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_DAYS`, `_BATCH_SIZE`, `_MAX_BATCHES`, `_ENFORCE` | Pruning of BitLocker restart event receipts (30 days by default, enforced). |
+| `BACKUP_GC_LIVE_SET_MODE` | `hashed` (default) or `exact` for backup storage clean-up. |
+| `BACKUP_RECONCILE_TIME_BUDGET_MS` | Time limit for one storage reconcile request (default 30 minutes). |
+| `POSTGRES_MAX_CONNECTIONS` | `max_connections` of the bundled `postgres` service (default `100`). |
+
+`BACKUP_MANIFEST_SEGMENTS` (default `off`) and `BACKUP_MANIFEST_SEGMENTS_ORG_IDS` write backup manifests in a split format that recovery media cannot read yet: leave them unset. `BACKUP_MANIFEST_MAX_DECODED_BYTES`, `BACKUP_MANIFEST_TIME_BUDGET_MS`, `BACKUP_ATTESTATION_TIME_BUDGET_MS` and `BACKUP_FILE_INDEX_SPOOL_MAX_BYTES` are limits for reading that format. One default changed: `SAVED_FILTER_CONVERSION_MODE` is now `enforce` (was `report`).
+
+#### Migrations in v0.133.0
+
+33 idempotent migrations apply on boot when upgrading from v0.132.1. None rewrites or backfills a large table. **The API does not serve requests until they finish.**
+
+- **Builds an index on a large table:** `2027-02-19-160000-device-process-samples-timestamp-idx.sql` builds an index on `device_process_samples ("timestamp")` with `CREATE INDEX CONCURRENTLY`. It reads the whole table twice and waits for transactions that were already open. If it is interrupted, the next start stops with `timestamp index build left INVALID index`: run `DROP INDEX CONCURRENTLY device_process_samples_timestamp_idx;` and start again.
+- **Builds indexes on tables that can be large**, concurrently and with the same waits: three on `automation_runs` (`2027-02-17-100150`; after an interrupted build, drop the index named in the error and start again), and on `backup_snapshots` and `backup_jobs` (`2027-02-19-095900`, `2027-02-19-100200`; these repair themselves at the next start).
+- **Scans** `ticket_comments` once to check two new constraints (`2027-02-18-100010`); reads and writes continue.
+- **Rewrites a small table:** `onedrive_device_state` (one row per device that reports OneDrive) gains five stored computed columns under an exclusive lock (`2027-02-19-230000`).
+- **Writes rows:** each configuration policy automation gets a stable key, and its trigger is copied to the new table `config_policy_automation_triggers` (`2027-02-17-100200`, `2027-02-17-121000`). They touch only configuration policies.
+- **Waits at most 5 seconds for a lock** on `ticket_comments`, `assist_requests`, `ticket_outbox`, `backup_jobs`, `backup_snapshots` and `devices`. If a table is busy for longer, that file fails and the API start fails with it; the next start tries again.
+- **Stops on a server without ICU:** `2027-02-18-110000-natural-sort-collation.sql` (see [Before you upgrade](#before-you-upgrade-to-v01330)).
+- **New tables:** `device_group_admissions`, `config_policy_automation_triggers`, `restart_bitlocker_event_receipts`, `breeze_policy_predicate_ledger` and `backup_seed_series` (for a feature that is not available yet). Everything else adds nullable or constant-default columns, enum values (backup status `checkpointed`, automation run status `skipped`) and functions.
+
+#### Agents and Breeze Assist in v0.133.0
+
+Suspending BitLocker before a restart, the streaming backup file list, this release's agent fixes and the Windows Breeze Assist settings fix need the 0.133.0 agent or Breeze Assist. **Start chat** needs agent and Breeze Assist 0.132.0 or later. With `AGENT_AUTO_PROMOTE=false`, the new release is registered but not promoted.
+
+#### Rolling back from v0.133.0
+
+The v0.132.1 API starts and works on this release's database. Stop this release's containers first, and do not run the two versions side by side. While you run v0.132.1:
+
+- Saving a policy's patch feature turns its `rebootSuspendBitLocker` setting off, and a queued restart that asks for a BitLocker suspend is cancelled, not run.
+- Saving a policy's automations removes the trigger rows this release added for them.
+- A backup in the `checkpointed` state cannot be picked in the status filter and is left out of the backup dashboard's counts.
+- Devices admitted to a reviewed group are ignored.
+- The Partner API's configuration policy export lists every assigned policy that has a patch feature as blocked.
+- **A device with per-person sign-in already in force has no working assistant under a Breeze Assist older than 0.132.0.** Per-person sign-in is in force on a device once the Assist rollout is on for its partner and the device has used it. Builds older than 0.132.0 have no per-person credentials. The assistant works again when Breeze Assist 0.132.0 or later returns. Other devices are not affected.
+- A tenant data export refuses to run, because v0.132.1 does not know the new columns. Stay on this release if you rely on tenant export.
+
+#### Known issues in v0.133.0
+
+- **Breeze Assist on Linux** opens but cannot connect to the agent, so no per-person sign-in is issued and **Send** answers "Requests aren't available right now." ([#13233](https://github.com/LanternOps/breeze/issues/13233)). Do not rely on requests or Start chat for Linux computers yet.
+- **Breeze Assist on macOS** shows no notification when a technician replies; the reply is in Assist when the person opens it ([#14345](https://github.com/LanternOps/breeze/issues/14345)).
+- **Read-only roles** are still offered some write actions they cannot perform, for example **New**, **Edit** and **Delete** under Patches → Update Rings; the server refuses them ([#14340](https://github.com/LanternOps/breeze/issues/14340)).
+
+The v0.133.0 release notes on GitHub list every change and the remaining known issues.
+
+### v0.133.0: device chat is retired
+
+The device **Chat** tab is gone, and the server answers every new chat without a ticket with `409 chat_retired`, whatever the agent version. This release's agent and Breeze Assist no longer have the separate Windows chat window; a chat already open on an older agent can be finished. Old chats are read-only under **Earlier chats** on the device's **Tickets** tab. The policy editor no longer shows **Allow replies from the user**. One-way **Send message** still works. See [Endpoint messaging and Start chat](/features/endpoint-messaging/).
+
+Its replacement, **Start chat**, creates a ticket assigned to the technician that the person answers in Breeze Assist. **It works only where Breeze Assist requests are on, and they are off by default.** On an install that keeps the defaults, Start chat opens and says "Requests are off for this organization.", and technicians have no two-way conversation with the person at the computer. To use Start chat, all of these must hold:
+
+1. **`ASSIST_IDENTITY_ROLLOUT=on` and `ASSIST_REQUESTS_ROLLOUT=on`** in `.env`, or `canary` for both with the partner IDs listed in `ASSIST_IDENTITY_PARTNER_IDS` and `ASSIST_REQUESTS_PARTNER_IDS`. Requests are never on where per-person sign-in is off, so setting only `ASSIST_REQUESTS_ROLLOUT` does nothing. Recreate the API (`docker compose up -d api`, plus `worker` if you run it) after changing them. See [Breeze Assist rollout](/deploy/environment/#breeze-assist-rollout).
+2. **Agents reach the server over HTTPS** with a certificate the computer trusts. The per-person credential is issued only over an `https://` server address; on a server agents reach over `http://`, requests and Start chat do not work.
+3. **Service Management** is on for the partner, and **Requests in Assist** (on by default) and **Endpoint messaging** are on in the device's policy.
+4. The device runs agent and Breeze Assist 0.132.0 or later, using [per-person sign-in](/agents/helper/#per-person-sign-in).
+5. The technician has `endpoint_messages:send` and `tickets:write`, and an MFA session.
+
+Breeze Assist now keeps ended sign-in records for 31 days, up from 7, to cover the 30-day window for choosing an OS account in Start chat. Requests are not ready for Linux computers, and macOS shows no reply notification (see [Known issues in v0.133.0](#known-issues-in-v01330)).
+
+<a id="unreleased-saved-filters-become-device-groups"></a>
+
+### v0.133.0: saved filters become device groups
 
 **Saved filters are now device groups. Upgrade through this release before the next one, which removes the saved-filter table.** An install that skips this release loses every saved filter that has not been converted.
 
@@ -755,7 +903,9 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
 
 The deprecated `/api/v1/filters` saved filter endpoints now also return `Sunset: Sun, 31 Jan 2027 23:59:59 GMT`. Ad-hoc `POST /api/v1/filters/preview` is not deprecated.
 
-### Unreleased: reviewed device groups
+<a id="unreleased-reviewed-device-groups"></a>
+
+### v0.133.0: reviewed device groups
 
 | Change | Required action |
 |---|---|
@@ -902,7 +1052,7 @@ None is required. Each is mapped in both shipped Compose files.
 | `PRINTER_READINGS_RETENTION_DAYS`, `PRINTER_READINGS_RETENTION_ENFORCE` | Retention for [printer supplies](/features/printer-supplies/) readings; report-only until enforced. |
 | `DB_STORAGE_LIMIT_GB` | The database's storage limit, for the database storage alerts. |
 | `REDIS_COMMAND_TIMEOUT_MS` | Timeout per command on the API's shared Redis client (default 5000). |
-| `SAVED_FILTER_CONVERSION_MODE` | Job that turns saved device filters into device groups: `report` (default in v0.132.x) only logs. The default becomes `enforce` in the next release; see [Saved filters become device groups](#unreleased-saved-filters-become-device-groups). |
+| `SAVED_FILTER_CONVERSION_MODE` | Job that turns saved device filters into device groups: `report` (default in v0.132.x) only logs. The default became `enforce` in v0.133.0; see [Saved filters become device groups](#v01330-saved-filters-become-device-groups). |
 
 `ASSIST_IDENTITY_ROLLOUT`, `ASSIST_REQUESTS_ROLLOUT` and their partner lists are described in [Breeze Assist requests and per-person sign-in](#v01320-breeze-assist-requests-and-per-person-sign-in). `BACKUP_HYPERV_CHECKPOINT`, `BACKUP_HYPERV_CHECKPOINT_ORG_IDS` and the Wisp switches are not available yet: leave them unset. Full descriptions are in [Environment Variables](/deploy/environment/).
 

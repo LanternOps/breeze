@@ -1,3 +1,4 @@
+import { uploadDir } from '../config/sharedStorage';
 import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from '../services/deviceGroupOwnership';
 import { Hono, type Context, type Next } from 'hono';
 import { zValidator, optionalJsonValidator } from '../lib/validation';
@@ -43,7 +44,6 @@ import {
 import { captureException, captureMessage } from '../services/sentry';
 import { unlink, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { softwareUploadRoutes } from './softwareUploads';
@@ -699,7 +699,7 @@ softwareRoutes.post(
     // (which `c.req.parseBody()` does before the handler runs). Peak heap is now
     // constant regardless of file size — the OOM vector from #1408. The file's
     // extension is validated in `onFile` before any bytes are written to disk.
-    const tempDir = join(tmpdir(), 'breeze-uploads');
+    const tempDir = uploadDir();
     await mkdir(tempDir, { recursive: true });
     const tempPath = join(tempDir, `${randomUUID()}.upload`);
 

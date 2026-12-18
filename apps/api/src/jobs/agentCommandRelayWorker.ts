@@ -17,8 +17,8 @@ import {
   releaseRelaySendClaim,
   writeRelayAck,
   writeRelayAckPayload,
-  type DispatchOutcome,
   type RelayJobData,
+  type RelaySendAck,
   type RelayQueueJobData,
 } from '../services/agentCommandRelay';
 // Read from the vocabulary module, not the relay module: the relay module's
@@ -50,10 +50,11 @@ import {
 import {
   disconnectAgentConnection,
   isAgentConnected,
-  sendCommandToAgent,
   sendCommandToAgentOnce,
+  writeCommandToLocalSocket,
   type AgentWsDisconnectResult,
 } from '../routes/agentWs';
+import { observeAgentRelayQueueAge } from '../services/agentRelayMetrics';
 
 const READINESS_NAME = 'agentCommandRelay';
 
@@ -72,6 +73,9 @@ const READINESS_NAME = 'agentCommandRelay';
  * acks `infrastructure_error` and does nothing.
  */
 export async function processAgentCommandRelayJob(job: Job<RelayQueueJobData>): Promise<void> {
+  // How long the job waited in this shard (#13656 W2b, #4136). `timestamp` is
+  // the producer's clock at the add; a skewed clock only shifts the series.
+  if (typeof job.timestamp === 'number') observeAgentRelayQueueAge((Date.now() - job.timestamp) / 1000);
   if (job.name === RELAY_EVICT_JOB_NAME) return processRelayEvictJob(job.data);
   if (job.name === RELAY_SEND_ONCE_JOB_NAME) return processRelaySendOnceJob(job.data);
   if (job.name !== RELAY_SEND_JOB_NAME) {
@@ -97,15 +101,24 @@ export async function processAgentCommandRelayJob(job: Job<RelayQueueJobData>): 
  *
  * The local send path also records the orphaned-result expectation (the
  * dispatch record that authorizes the eventual `command_result`), which is why
- * this consumer calls `sendCommandToAgent` directly and never re-implements the
- * socket write itself. That record lives in Redis (#4135), so the result is
- * honored on whichever replica the agent is connected to when it replies.
+ * this consumer calls the socket owner's write (`writeCommandToLocalSocket`)
+ * and never re-implements the socket write itself. That record lives in Redis
+ * (#4135), so the result is honored on whichever replica the agent is
+ * connected to when it replies.
+ *
+ * Pre-send answers (#13656 W2b): `owner_mismatch`, and `offline` with
+ * `beforeClaim: true`, are given before the send claim is taken, so the
+ * producer may relay the same command to the agent's new owner. Every answer
+ * after the claim is final. A write that threw acks `send_failed` and keeps
+ * the claim: the frame may have been partly written, so the command must not
+ * be sent again (a stalled re-run of this job finds the claim and answers
+ * `indeterminate`).
  */
 async function processRelaySendJob(d: RelayJobData): Promise<void> {
-  const ack = (outcome: DispatchOutcome) => writeRelayAck(d.relayId, outcome);
+  const ack = (outcome: RelaySendAck) => writeRelayAckPayload(d.relayId, outcome);
 
-  if (Date.now() > d.expiresAt) return ack({ status: 'expired' });
-  if (!isAgentConnected(d.agentId)) return ack({ status: 'offline' });
+  if (Date.now() >= d.expiresAt) return ack({ status: 'expired' });
+  if (!isAgentConnected(d.agentId)) return ack({ status: 'offline', beforeClaim: true });
 
   const lease = await readAgentPresence(d.agentId);
   if (
@@ -152,18 +165,32 @@ async function processRelaySendJob(d: RelayJobData): Promise<void> {
   // Re-checked here, not only on entry (#4142): the presence read and the
   // claim are Redis round trips, and once `expiresAt` passes the producer may
   // already have answered its caller, which then acts on that answer.
-  if (Date.now() > d.expiresAt) {
+  if (Date.now() >= d.expiresAt) {
     await releaseRelaySendClaim(d.agentId, d.commandId);
     return ack({ status: 'expired' });
   }
 
-  if (!sendCommandToAgent(d.agentId, command)) {
-    // Nothing was sent: give the claim back so a retry of this command can take it.
-    await releaseRelaySendClaim(d.agentId, d.commandId);
-    return ack({ status: 'offline' });
+  const written = writeCommandToLocalSocket(d.agentId, command);
+  switch (written) {
+    case 'written':
+      await markRelaySendComplete(d.agentId, d.commandId);
+      return ack({ status: 'sent', via: 'relay' });
+    case 'write_failed':
+      // The frame may have been partly written: the claim is kept, so neither
+      // a stalled re-run of this job nor a relay of the same command can
+      // write it again while it holds.
+      return ack({ status: 'send_failed' });
+    case 'not_connected':
+    case 'superseded':
+    case 'refused':
+      // Nothing was written: give the claim back so a later delivery of this
+      // command (the heartbeat) can take it.
+      await releaseRelaySendClaim(d.agentId, d.commandId);
+      return ack({ status: 'offline' });
+    default:
+      written satisfies never;
+      return ack({ status: 'send_failed' });
   }
-  await markRelaySendComplete(d.agentId, d.commandId);
-  return ack({ status: 'sent', via: 'relay' });
 }
 
 /**

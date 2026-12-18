@@ -104,7 +104,16 @@ describe('FleetPostureReport drill-down on the shared device list', () => {
       filter: { operator: 'AND', conditions: [{ field: 'managementPosture.detected', operator: 'equals', value: true }] },
     });
     expect(legacyCalls(server)).toHaveLength(0);
-    expect(screen.getByTestId(`${LIST}-preset`)).toHaveTextContent('Datto RMM (active)');
+    expect(screen.getByTestId(`${LIST}-preset`)).toHaveTextContent('Datto RMM (Active)');
+  });
+
+  it('offers no row selection, so ticking can never open an empty bulk bar (#13852)', async () => {
+    serve();
+    render(<FleetPostureReport />);
+    fireEvent.click((await productRows())[0]!);
+    await table();
+    expect(screen.queryByTestId(`${LIST}-table-select-page`)).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
   });
 
   it('a failed read says so with a retry that reads again', async () => {
@@ -126,7 +135,8 @@ describe('FleetPostureReport drill-down on the shared device list', () => {
     fireEvent.click((await productRows())[0]!);
     const t = await table();
     const one = within(within(t).getByText('host-1').closest('tr')!);
-    expect(one.getByTestId(`posture-${uuid(1)}-status`)).toHaveTextContent('active');
+    // The status reads as its label (#13852), as the report's own badges do.
+    expect(one.getByTestId(`posture-${uuid(1)}-status`)).toHaveTextContent(/^Active$/);
     expect(one.getByTestId(`posture-${uuid(1)}-version`)).toHaveTextContent('12.4.1');
     expect(one.getByTestId(`posture-${uuid(1)}-scanned`)).toHaveTextContent(
       formatDateTime(new Date(SCANNED), { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),

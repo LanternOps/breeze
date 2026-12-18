@@ -57,7 +57,7 @@ function statusRow(overrides: Record<string, unknown>) {
     definitionsDate: null, realTimeProtection: true, threatCount: 0,
     firewallEnabled: true, encryptionStatus: 'encrypted', encryptionDetails: null,
     localAdminSummary: null, passwordPolicySummary: null, gatekeeperEnabled: null,
-    lastScan: null, lastScanType: null,
+    lastScan: null, lastScanType: null, hasStatusRow: true,
     ...overrides,
   };
 }
@@ -169,7 +169,27 @@ describe('GET /encryption', () => {
     expect(byName['win-empty-volumes'].encryptionMethod).toBe('bitlocker');
     expect(byName['win-empty-volumes'].volumes[0].method).toBe('BitLocker');
 
-    expect(json.summary.methodCounts).toEqual({ bitlocker: 2, filevault: 0, luks: 0, none: 1, unknown: 1 });
+    expect(json.summary.methodCounts).toEqual({ bitlocker: 2, filevault: 0, luks: 0, zfs: 0, none: 1, unknown: 1 });
+  });
+
+  // #13852: a Linux agent reports natively encrypted ZFS datasets as `zfs`.
+  it('counts a natively encrypted ZFS device under zfs', async () => {
+    listStatusRowsMock.mockResolvedValue([
+      statusRow({
+        deviceId: DEV_ESCROWED, deviceName: 'linux-zfs', os: 'linux',
+        encryptionDetails: { source: 'lsblk', volumes: [{ mount: '/', method: 'zfs', protected: true, status: 'available' }] },
+      }),
+      statusRow({
+        deviceId: DEV_BARE, deviceName: 'linux-luks', os: 'linux',
+        encryptionDetails: { source: 'lsblk', volumes: [{ mount: '/', method: 'luks', protected: true }] },
+      }),
+    ]);
+    mockEscrowRows([]);
+    const res = await buildApp().request('/encryption');
+    const json = await res.json();
+    const byName = Object.fromEntries(json.data.map((d: any) => [d.deviceName, d]));
+    expect(byName['linux-zfs'].encryptionMethod).toBe('zfs');
+    expect(json.summary.methodCounts).toEqual({ bitlocker: 0, filevault: 0, luks: 1, zfs: 1, none: 0, unknown: 0 });
   });
 });
 
@@ -292,5 +312,34 @@ describe('GET /trends — selected organization (#9639)', () => {
 
     expect(res.status).toBe(200);
     expect(vi.mocked(getSecurityPostureTrend).mock.calls[0]![0]).toMatchObject({ orgIds: [ORG_A, ORG_B], days: 30 });
+  });
+});
+
+describe('GET /password-policy', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getUserPermissionsMock.mockResolvedValue({
+      permissions: [{ resource: 'devices', action: 'read' }],
+      allowedSiteIds: undefined,
+    });
+  });
+
+  it('a device with no security report adds nothing to commonFailures; every other number is unchanged (#13852)', async () => {
+    listStatusRowsMock.mockResolvedValue([
+      statusRow({ deviceId: DEV_ESCROWED, hasStatusRow: false, passwordPolicySummary: null }),
+      statusRow({
+        deviceId: DEV_BARE,
+        passwordPolicySummary: { checks: [{ rule: 'Minimum length', key: 'min_length', pass: false }, { rule: 'Complexity', key: 'complexity', pass: true }] },
+      }),
+    ]);
+    const res = await buildApp().request('/password-policy');
+    expect(res.status).toBe(200);
+    const body = await res.json() as { data: Array<{ deviceId: string; checks: unknown[] }>; summary: unknown };
+    expect(body.summary).toEqual({
+      total: 2, compliant: 0, nonCompliant: 2, compliancePercent: 0,
+      commonFailures: [{ rule: 'Minimum length', count: 1 }],
+    });
+    // The device itself is listed as before, with its unknown checks.
+    expect(body.data.find((d) => d.deviceId === DEV_ESCROWED)!.checks).toHaveLength(5);
   });
 });

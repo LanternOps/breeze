@@ -41,7 +41,7 @@ vi.mock('../../stores/auth', () => ({
 
 // #7217 — "Install agent…" is offered only to a role that can mint enrollment
 // keys (organizations:write). Mutable so a case can drop the grant.
-const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write']) }));
+const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write', 'devices:write']) }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({
     permissions: [],
@@ -181,6 +181,12 @@ vi.mock('./AddDeviceModal', () => ({
 vi.mock('./AddNetworkAssetModal', () => ({
   default: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) =>
     isOpen ? <button type="button" data-testid="network-asset-modal-close" onClick={onClose}>close</button> : null,
+}));
+vi.mock('./RmmCustomFieldImport', () => ({
+  default: () => <div data-testid="rmm-import-stub" />,
+}));
+vi.mock('./ManualAssetModal', () => ({
+  default: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div data-testid="manual-asset-modal-stub" /> : null),
 }));
 vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 vi.mock('./DeviceFilterToolbar', () => ({
@@ -400,6 +406,18 @@ describe('DevicesPage — the new list is the default (#13852 W3a4)', () => {
     expect(await screen.findByTestId('network-asset-modal-close')).toBeInTheDocument();
   });
 
+  it.each([
+    ['add-network-asset', 'network-asset-modal-close'],
+    ['add-manual-asset', 'manual-asset-modal-stub'],
+    ['import-definitions', 'rmm-import-stub'],
+    ['import-values', 'rmm-import-stub'],
+  ])('the Devices page itself still opens #%s from the hash (#13852)', async (token, testId) => {
+    setPreview('off');
+    history.replaceState(null, '', `/devices#${token}`);
+    render(<DevicesPage />);
+    expect(await screen.findByTestId(testId)).toBeInTheDocument();
+  });
+
   it('the old list stays when a later hash write drops list=classic (a dialog clearing the hash)', async () => {
     setPreview('off');
     history.replaceState(null, '', '/devices#list=classic');
@@ -444,6 +462,63 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(screen.getByTestId('device-list-v2-stub')).toBeInTheDocument();
     act(() => listView.props!.onAccessDenied!(false));
     expect(screen.getByTestId('devices-page-import-rmm')).toBeInTheDocument();
+  });
+
+  // #14309: POST /devices/manual, POST /devices/network and both custom-field
+  // import routes require devices:write; minting an enrollment key requires
+  // organizations:write. A role with neither is offered neither button.
+  describe('header Add and Import follow the permissions their routes require (#14309)', () => {
+    const allGrants = permState.grants;
+    afterEach(() => { permState.grants = allGrants; });
+
+    it('a read-only user is offered neither, and still gets Refresh', async () => {
+      permState.grants = new Set(['devices:read']);
+      render(<DevicesPage />);
+      expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+      expect(screen.getByTestId('devices-page-refresh')).toBeInTheDocument();
+      expect(screen.queryByTestId('devices-page-add-menu-trigger')).toBeNull();
+      expect(screen.queryByTestId('devices-page-import-rmm')).toBeNull();
+    });
+
+    it('devices:write offers Import and both asset entries, without Install agent', async () => {
+      permState.grants = new Set(['devices:write']);
+      render(<DevicesPage />);
+      expect(await screen.findByTestId('devices-page-import-rmm')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('devices-page-add-menu-trigger'));
+      expect(screen.getByTestId('devices-page-add-menu-add-manual-asset')).toBeInTheDocument();
+      expect(screen.getByTestId('devices-page-add-menu-network-asset')).toBeInTheDocument();
+      expect(screen.queryByTestId('devices-page-add-menu-install-agent')).toBeNull();
+    });
+
+    it('organizations:write alone offers only Install agent', async () => {
+      permState.grants = new Set(['organizations:write']);
+      render(<DevicesPage />);
+      fireEvent.click(await screen.findByTestId('devices-page-add-menu-trigger'));
+      expect(screen.getByTestId('devices-page-add-menu-install-agent')).toBeInTheDocument();
+      expect(screen.queryByTestId('devices-page-add-menu-add-manual-asset')).toBeNull();
+      expect(screen.queryByTestId('devices-page-add-menu-network-asset')).toBeNull();
+      expect(screen.queryByTestId('devices-page-import-rmm')).toBeNull();
+    });
+
+    it.each([
+      ['import-definitions', 'rmm-import-stub'],
+      ['import-values', 'rmm-import-stub'],
+      ['add-network-asset', 'network-asset-modal-close'],
+      ['add-manual-asset', 'manual-asset-modal-stub'],
+    ])('a #%s link opens its dialog only with devices:write', async (hash, testId) => {
+      history.replaceState(null, '', `/devices#${hash}`);
+      permState.grants = new Set(['devices:read']);
+      const { unmount } = render(<DevicesPage />);
+      expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+      await waitFor(() => expect(urlsFetched()).toContain('/orgs'));
+      expect(screen.queryByTestId(testId)).toBeNull();
+      unmount();
+
+      history.replaceState(null, '', `/devices#${hash}`);
+      permState.grants = new Set(['devices:write']);
+      render(<DevicesPage />);
+      expect(await screen.findByTestId(testId)).toBeInTheDocument();
+    });
   });
 
   it('passes the organization scope when one organization is selected', async () => {

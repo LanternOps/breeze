@@ -2,15 +2,18 @@ package backup
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
+	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
 type digestDestination interface {
@@ -28,7 +31,7 @@ type probeRecord struct {
 
 // prepareSeedDigests is opt-in. Call after the reservation is final (a probe
 // writes to it), before starting workers. An error is not an unsupported store.
-func prepareSeedDigests(ctx context.Context, provider providers.BackupProvider, stateDir string, now time.Time) (string, error) {
+func prepareSeedDigests(ctx context.Context, provider providers.BackupProvider, stateDir *os.Root, now time.Time) (string, error) {
 	const decline = "unsupported_destination"
 	p, ok := unwrapProvider(provider).(digestDestination)
 	if !ok || !p.DigestCapable() {
@@ -36,9 +39,15 @@ func prepareSeedDigests(ctx context.Context, provider providers.BackupProvider, 
 	}
 	var rec probeRecord
 	var name string
-	if id := p.DigestStorageIdentity(); stateDir != "" && id != "" {
-		name = filepath.Join(stateDir, fmt.Sprintf("digest-%x.json", sha256.Sum256([]byte(id))))
-		if data, err := os.ReadFile(name); err == nil {
+	if id := p.DigestStorageIdentity(); stateDir != nil && id != "" {
+		name = fmt.Sprintf("digest-%x.json", sha256.Sum256([]byte(id)))
+		if exists, err := stateFileExists(stateDir, name); err != nil {
+			return "", err
+		} else if exists {
+			data, err := securefs.ReadRegularInRoot(stateDir, name)
+			if err != nil {
+				return "", err
+			}
 			if json.Unmarshal(data, &rec) != nil || (rec.Single != "" && rec.Single != "A" && rec.Single != "B") || (rec.Multipart != "" && rec.Multipart != "A") {
 				rec = probeRecord{}
 			}
@@ -51,7 +60,12 @@ func prepareSeedDigests(ctx context.Context, provider providers.BackupProvider, 
 		}
 		rec = probeRecord{now.UTC(), single, multi}
 		if name != "" {
-			rec.save(name)
+			if err := rec.save(stateDir, name); err != nil {
+				if errors.Is(err, ErrUntrustedStateDir) || errors.Is(err, extsort.ErrDiskFull) {
+					return "", err
+				}
+				slog.Warn("Failed to save digest cache", "error", err)
+			}
 		}
 	}
 	if rec.Single == "" && rec.Multipart == "" {
@@ -60,19 +74,9 @@ func prepareSeedDigests(ctx context.Context, provider providers.BackupProvider, 
 	return "", p.EnableDigests(rec.Single, rec.Multipart)
 }
 
-// A failed cache write only costs a repeat probe. Never expose half a result.
-func (r probeRecord) save(name string) {
-	f, err := os.CreateTemp(filepath.Dir(name), ".digest-*")
-	if err != nil {
-		return
-	}
-	defer func() {
-		if err := os.Remove(f.Name()); err != nil && !os.IsNotExist(err) {
-			slog.Warn("Failed to remove temporary digest cache file", "error", err)
-		}
-	}()
-	err = json.NewEncoder(f).Encode(r)
-	if closeErr := f.Close(); err == nil && closeErr == nil {
-		_ = os.Rename(f.Name(), name)
-	}
+// A failed cache write only costs a repeat probe, except on a full volume or
+// an untrusted folder, which end the run. Never expose half a result.
+func (r probeRecord) save(root *os.Root, name string) error {
+	tmp := ".digest-" + rand.Text()
+	return writeSeedRecord(root, tmp, name, r, false)
 }

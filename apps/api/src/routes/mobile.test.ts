@@ -2751,6 +2751,23 @@ describe('mobile routes', () => {
         expect(executeScriptOnDevicesMock).not.toHaveBeenCalled();
       });
 
+      it.each([undefined, 'unconfirmed'] as const)('a wake whose delivery is %s answers 202 with its attempt id', async delivery => {
+        vi.mocked(db.select).mockReturnValue(mockSelectLimitChain([onlineDevice]) as any);
+        const sent = { ok: true, commandId: 'cmd-wake', wakeAttemptId: 'attempt-1', ...(delivery ? { delivery } : {}) };
+        dispatchWakeMock.mockResolvedValueOnce({ ...sent, deliver: async () => sent });
+
+        const res = await app.request(`/mobile/devices/${mobileDeviceId}/actions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'wake' })
+        });
+
+        expect(res.status).toBe(202);
+        const body = await res.json();
+        expect(body).toMatchObject({ action: 'wake', commandId: 'cmd-wake', wakeAttemptId: 'attempt-1' });
+        expect(body.delivery).toBe(delivery);
+      });
+
       it('returns 412 when wake delivery fails after the commit', async () => {
         vi.mocked(db.select).mockReturnValue(mockSelectLimitChain([onlineDevice]) as any);
         dispatchWakeMock.mockResolvedValueOnce({
@@ -2948,6 +2965,30 @@ describe('mobile routes', () => {
         });
         expect(db.insert).not.toHaveBeenCalled();
         expect(writeRouteAuditMock).not.toHaveBeenCalled();
+      });
+
+      // #13203: this route stays policy-only; a BitLocker choice would be
+      // stripped by the non-strict schema, so it is refused instead.
+      describe.each([
+        ['top-level bitLockerChoice', { action: 'reboot', bitLockerChoice: 'none' }],
+        ['near-miss key', { action: 'reboot', bit_locker_choice: 'none' }],
+        ['copy inside payload', { action: 'reboot', payload: { bitLockerChoice: 'none' } }],
+      ])('refuses %s', (_label, body) => {
+        it('400 naming POST /devices/:id/commands; nothing inserted, decided or audited', async () => {
+          const res = await app.request(`/mobile/devices/${mobileDeviceId}/actions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+          });
+
+          expect(res.status).toBe(400);
+          const json = (await res.json()) as { error: string; code?: string };
+          expect(json.error).toContain('POST /devices/:id/commands');
+          expect(json.code).toBe('BITLOCKER_CHOICE_NOT_ACCEPTED');
+          expect(db.insert).not.toHaveBeenCalled();
+          expect(decideRestartBitLockerMock).not.toHaveBeenCalled();
+          expect(writeRouteAuditMock).not.toHaveBeenCalled();
+        });
       });
     });
 
