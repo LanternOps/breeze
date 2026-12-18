@@ -50,6 +50,7 @@ import {
   type PatchDeviceContext,
   type PatchDeviceTerminal,
 } from '../services/patchJobFinalizer';
+import { cancelDeviceCommands } from '../services/commandCancelPropagation';
 import { captureException } from '../services/sentry';
 import { RING_UNAVAILABLE_SKIP_REASON } from '../services/updateRingQueuedWork';
 
@@ -1718,8 +1719,9 @@ async function prepareDeviceExecution(
       // already failed this device, so it is not queued on top of that.
       console.warn(
         `[PatchJobExecutor] device ${deviceId} of job ${patchJobId} was already timed out by the completion check; `
-          + `not queueing its offline install (command ${commandId})`,
+          + `not queueing its offline install, cancelling command ${commandId}`,
       );
+      await cancelRefusedOfflineInstall(commandId, restorePoint);
       return { kind: 'error', error: 'job_timed_out_device' };
     }
     return {
@@ -1735,6 +1737,34 @@ async function prepareDeviceExecution(
   }
 
   return { kind: 'prepared', commandId, approvedPatches, targets, ...(res.deliver ? { deliver: res.deliver } : {}) };
+}
+
+/**
+ * The offline hand-off was refused (the completion check already failed this
+ * device), but the `install_patches` row was written through THIS transaction
+ * as `pending` with a deliver-by. Left alone it commits, the device installs
+ * when it reconnects, and its result lands on a job that no longer tracks it:
+ * the finalizer finds no rows and drops it, and its reboot policy never runs.
+ *
+ * So cancel it here, in the same transaction, through the shared cancel helper
+ * (fenced on `pending`; nothing else can have claimed an uncommitted row). Its
+ * `install_patches` hook is a deferred door on a device with no result rows, so
+ * it writes nothing and the device stays as the check recorded it. The restore
+ * point's `requested` row goes too: nothing reaches the agent.
+ *
+ * Not caught: a failure rolls the whole device transaction back, command
+ * included, which is the outcome this is after.
+ */
+async function cancelRefusedOfflineInstall(
+  commandId: string,
+  restorePoint: Awaited<ReturnType<typeof buildRestorePointRequest>>,
+): Promise<void> {
+  await cancelDeviceCommands({
+    where: and(eq(deviceCommands.id, commandId), eq(deviceCommands.status, 'pending'))!,
+    result: { status: 'cancelled', cancelledBy: 'server', reason: 'job_timed_out_device' },
+    patchCancelReason: 'job_timed_out_device',
+  });
+  await discardRestorePointRequest(restorePoint);
 }
 
 /**

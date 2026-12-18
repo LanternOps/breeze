@@ -153,6 +153,10 @@ vi.mock('../services/commandOfflinePolicy', () => ({
   deliveryTtlMs: vi.fn(() => 7 * 24 * 60 * 60 * 1000),
 }));
 
+vi.mock('../services/commandCancelPropagation', () => ({
+  cancelDeviceCommands: vi.fn(async () => []),
+}));
+
 vi.mock('../services/sentry', () => ({
   captureException: vi.fn(),
 }));
@@ -178,6 +182,7 @@ import {
 } from '../services/patchEligibility';
 import { queueCommandForExecution } from '../services/commandQueue';
 import { dispatchDeviceCommand } from '../services/dispatchDeviceCommand';
+import { cancelDeviceCommands } from '../services/commandCancelPropagation';
 import { evaluateRebootPolicy, executeReboot } from '../services/patchRebootHandler';
 import { findEarlierPatchInstall } from '../services/patchInstallRedelivery';
 
@@ -2239,6 +2244,54 @@ describe('offline devices are queued instead of skipped (#5128 W3)', () => {
     // One counter write: pending -1 / queued +1. Nothing else moved.
     expect(updateSets).toHaveLength(1);
     expect(Object.keys(updateSets[0]).sort()).toEqual(['devicesPending', 'devicesQueued']);
+  });
+
+  // #14042 review: a device that starts after the completion check failed it
+  // reaches the offline hand-off with no pending slot. The install_patches row
+  // was already written through this transaction; it must not commit live.
+  it('cancels the install it just queued when the offline hand-off is refused', async () => {
+    primeDeviceExecution({ offlineBehavior: 'queue', scheduleNextOccurrenceAt: null });
+    vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({
+      ok: true,
+      command: { id: 'cmd-refused' },
+      delivery: 'queued_offline',
+      deliverBy: null,
+    } as any);
+    // recordDeviceQueued's counter move: the fence matches nothing.
+    vi.mocked(db.update).mockImplementationOnce(() => ({
+      set: vi.fn((v: any) => {
+        updateSets.push(v);
+        return { where: vi.fn(() => ({ returning: vi.fn(() => Promise.resolve([])) })) };
+      }),
+    }) as any);
+
+    const result: any = await runPrepared();
+
+    expect(result).toMatchObject({ kind: 'error', error: 'job_timed_out_device' });
+    // No queued rows and no counter beyond the refused move.
+    expect(insertedRows).toHaveLength(0);
+    expect(updateSets).toHaveLength(1);
+    expect(Object.keys(updateSets[0]).sort()).toEqual(['devicesPending', 'devicesQueued']);
+    expect(cancelDeviceCommands).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(cancelDeviceCommands).mock.calls[0]![0]).toMatchObject({
+      result: { status: 'cancelled', reason: 'job_timed_out_device' },
+      patchCancelReason: 'job_timed_out_device',
+    });
+  });
+
+  it('does not cancel anything when the offline hand-off succeeds', async () => {
+    primeDeviceExecution({ offlineBehavior: 'queue', scheduleNextOccurrenceAt: null });
+    vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({
+      ok: true,
+      command: { id: 'cmd-queued' },
+      delivery: 'queued_offline',
+      deliverBy: null,
+    } as any);
+
+    const result: any = await runPrepared();
+
+    expect(result.kind).toBe('queued');
+    expect(cancelDeviceCommands).not.toHaveBeenCalled();
   });
 
   it('a push the claim cancels closes the device as skipped with the reason, without the 30-minute poll', async () => {
