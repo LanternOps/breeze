@@ -40,7 +40,7 @@ Set at least these values in `.env.prod`:
 - `BREEZE_BINARIES_IMAGE_DIGEST`
 - `CADDY_IMAGE_REF`
 - `CLOUDFLARED_IMAGE_REF`
-- `REDIS_IMAGE_REF`
+- `REDIS_IMAGE_REF` (a digest-pinned Valkey 9.x image; a Redis image refuses to start)
 - `COTURN_IMAGE_REF`
 - `BILLING_IMAGE_REF`
 - `DATABASE_URL`

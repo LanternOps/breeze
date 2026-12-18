@@ -1,5 +1,23 @@
 # Upgrading Breeze
 
+## Action required: Valkey replaces Redis
+
+The `redis` service now runs Valkey 9. The `REDIS_*` variables and the service
+name are unchanged, but the container refuses to start on a Redis image:
+
+    [redis] REDIS_IMAGE_REF must be a Valkey image (valkey/valkey). See UPGRADING.md.
+
+Set `REDIS_IMAGE_REF` to a reviewed digest of a Valkey 9.x image
+before you deploy. Valkey cannot read a Redis data volume, so it starts empty on
+a new `valkey_data` volume. Let the job queues drain first: queued jobs and
+retries are not carried over. Recurring jobs are registered when the API
+starts, so restart the API and any worker containers if your upgrade did not
+recreate them. The old `redis_data` volume is left in place for a rollback.
+Steps and rollback: [Redis to Valkey](apps/docs/src/content/docs/deploy/upgrades.mdx#redis-to-valkey).
+
+Developers: set `REDIS_IMAGE_REF=valkey/valkey:9-alpine` in your root `.env`,
+or `docker compose up` and `pnpm wt-stack up` stop at the message above.
+
 ## No action required: v0.109.0 migrations take brief locks on large tables
 
 v0.109.0 applies 53 idempotent migrations on boot. No operator action is needed,
@@ -44,8 +62,8 @@ after deploying, the total repeat count should stay flat rather than roughly
 double:
 
 ```bash
-docker exec -i breeze-redis redis-cli --scan --pattern 'bull:*:repeat' \
-  | while read -r k; do printf '%s %s\n' "$(docker exec -i breeze-redis redis-cli ZCARD "$k")" "$k"; done \
+docker exec -i breeze-redis valkey-cli --scan --pattern 'bull:*:repeat' \
+  | while read -r k; do printf '%s %s\n' "$(docker exec -i breeze-redis valkey-cli ZCARD "$k")" "$k"; done \
   | sort -rn
 ```
 

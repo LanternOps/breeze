@@ -56,7 +56,7 @@ function productionEnv(path, fixture, apiDigest = digest('9')) {
     BREEZE_BINARIES_IMAGE_DIGEST: fixture.images.find((image) => image.name === 'binaries').digest,
     CADDY_IMAGE_REF: `caddy@${digest('1')}`,
     CLOUDFLARED_IMAGE_REF: `cloudflared@${digest('2')}`,
-    REDIS_IMAGE_REF: `redis@${digest('3')}`,
+    REDIS_IMAGE_REF: `valkey/valkey@${digest('3')}`,
     COTURN_IMAGE_REF: `coturn@${digest('4')}`,
     BILLING_IMAGE_REF: `billing@${digest('5')}`,
     REDIS_PASSWORD: 'synthetic', JWT_SECRET: 'synthetic', AGENT_ENROLLMENT_SECRET: 'synthetic',

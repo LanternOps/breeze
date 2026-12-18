@@ -207,6 +207,7 @@ require_sha256_digest BREEZE_BINARIES_IMAGE_DIGEST
 require_digest_ref CADDY_IMAGE_REF
 require_digest_ref CLOUDFLARED_IMAGE_REF
 require_digest_ref REDIS_IMAGE_REF
+[[ ! "${REDIS_IMAGE_REF}" =~ ^((index\.)?docker\.io/)?(library/)?redis[:@] ]] || { echo "[deploy] REDIS_IMAGE_REF must be a Valkey image (valkey/valkey). See UPGRADING.md." >&2; exit 1; }
 require_digest_ref COTURN_IMAGE_REF
 require_digest_ref BILLING_IMAGE_REF
 
@@ -252,14 +253,14 @@ compose() {
 }
 
 redis_ping() {
-  compose exec -T redis sh -ec 'password="$(cat /run/secrets/redis_password)"; { printf "AUTH %s\r\n" "$password"; printf "PING\r\n"; } | redis-cli --no-auth-warning | grep -q PONG'
+  compose exec -T redis sh -ec 'password="$(cat /run/secrets/redis_password)"; { printf "AUTH %s\r\n" "$password"; printf "PING\r\n"; } | valkey-cli --no-auth-warning | grep -q PONG'
 }
 
 redis_info() {
   compose exec -T redis sh -ec '
     password="$(cat /run/secrets/redis_password)"
-    redis-cli --no-auth-warning -a "$password" INFO
-    redis-cli --no-auth-warning -a "$password" CONFIG GET maxmemory-policy
+    valkey-cli --no-auth-warning -a "$password" INFO
+    valkey-cli --no-auth-warning -a "$password" CONFIG GET maxmemory-policy
   '
 }
 

@@ -35,7 +35,7 @@ live)
 SELECT count(DISTINCT id) FROM devices WHERE hostname LIKE :'base' || '-%' AND status <> 'decommissioned';
 SQL
 )"
-  LEASES="$(docker exec "$REDIS" redis-cli -a "$(stackval REDIS_PASSWORD)" --no-auth-warning \
+  LEASES="$(docker exec "$REDIS" valkey-cli -a "$(stackval REDIS_PASSWORD)" --no-auth-warning \
     --scan --pattern 'agent-presence:*' | wc -l | tr -d ' ')"
   [ "$DEVICES" -ge "$WANT" ] && r=ok || r=bad; check "$r" "distinct device rows for $BASE-*: $DEVICES (want >= $WANT)"
   [ "$LEASES" -ge "$WANT" ] && r=ok || r=bad; check "$r" "live presence leases: $LEASES (want >= $WANT)"

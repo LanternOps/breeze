@@ -45,10 +45,10 @@ describe('docker-compose.test.yml redis-test service', () => {
     expect(command[command.indexOf('--requirepass') + 1]).toBe(TEST_REDIS_PASSWORD);
   }, DOCKER_SPAWN_TIMEOUT_MS);
 
-  it('lets redis-cli in the container authenticate, so the healthcheck and readiness pings pass', () => {
+  it('lets valkey-cli in the container authenticate, so the healthcheck and readiness pings pass', () => {
     const svc = renderRedisTest();
     expect(svc.environment?.REDISCLI_AUTH).toBe(TEST_REDIS_PASSWORD);
-    expect(svc.healthcheck?.test).toEqual(expect.arrayContaining(['redis-cli', 'ping']));
+    expect(svc.healthcheck?.test).toEqual(expect.arrayContaining(['valkey-cli', 'ping']));
   }, DOCKER_SPAWN_TIMEOUT_MS);
 });
 

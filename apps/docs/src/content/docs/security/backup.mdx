@@ -18,7 +18,7 @@ A Compose deployment keeps state in six named Docker volumes, plus your object s
 | Object storage | Yes, when configured. | `--storage` | The bucket configured by `S3_ENDPOINT` and `S3_BUCKET` |
 | Configuration | Yes. | `--config` | `.env`, certificates, and Compose files. Encrypted with `tar` and `openssl` |
 | `api_data` | Yes. | `--data` (included in `--all` since 2026-09-03) | Patch compliance report CSV files at `/data/patch-reports` |
-| `redis_data` | No. Preserve the volume, but do not back it up and do not restore a snapshot. | None | Rebuildable Redis state at `/data` |
+| `valkey_data` | No. Preserve the volume, but do not back it up and do not restore a snapshot. | None | Rebuildable Valkey state at `/data`. Releases before Valkey used `redis_data` |
 | `binaries` | No. | None | Agent, viewer, and helper binaries at `/data/binaries`, mounted read-only. Refilled on every start |
 | `caddy_data` | Usually no. | None | Caddy's ACME account key and issued TLS certificates. See the note below |
 | `caddy_config` | No. | None | Caddy's autosaved runtime config, rewritten from `docker/Caddyfile.prod` on start |
@@ -75,22 +75,24 @@ Both commands run as root inside the throwaway `alpine` container, so `tar` pres
 
 Custom deployments must set `PATCH_REPORT_STORAGE_PATH` to a persistent location. Its default, `./data/patch-reports`, is relative, so it resolves against the API process's working directory rather than against the volume. In the published image that working directory is `/app/apps/api`, putting the reports in the container's own writable layer, where they are lost the moment the container is replaced. The shipped Compose files set the absolute `/data/patch-reports`, and that override is what places the files on `api_data`.
 
-## The `redis_data` Volume
+## The `valkey_data` Volume
 
-The `redis_data` volume is mounted at `/data` on Redis. Redis uses AOF persistence, so the volume survives container restarts. Preserve it across upgrades, and do not run `docker compose down -v`.
+The `valkey_data` volume is mounted at `/data` on the `redis` service, which runs Valkey. Valkey uses AOF persistence, so the volume survives container restarts. Preserve it across upgrades, and do not run `docker compose down -v`.
 
-Do not add `redis_data` to a backup rotation, and do not restore it from a snapshot. PostgreSQL and Redis do not have a consistent snapshot mechanism. Restoring stale Redis state can reintroduce jobs that PostgreSQL records as complete.
+Do not add `valkey_data` to a backup rotation, and do not restore it from a snapshot. PostgreSQL and Valkey do not have a consistent snapshot mechanism. Restoring stale Valkey state can reintroduce jobs that PostgreSQL records as complete.
 
-Starting Redis empty loses:
+Starting Valkey empty loses:
 
 - Queued and in-flight jobs, including work waiting for a retry. The next scheduled tick re-derives work from PostgreSQL, so this delays work instead of causing permanent data loss.
 - Access-token revocation entries. A revoked but unexpired access token can be accepted again for at most 15 minutes for a normal session or 2 hours for a remote-desktop or viewer token.
 - Rate-limit counters.
-- Redis pub/sub messages that were in flight.
+- Customer portal and Office add-in sign-ins. Those users sign in again.
+- Pending staff and portal invitations, password-reset links and unfinished MFA setup. Resend invitations and reset links after the upgrade.
+- Pub/sub messages that were in flight.
 
-Starting Redis empty does not lose recurring schedules. They live in PostgreSQL and are registered again when the API and worker start. It also does not lose refresh-token family revocation, which is durable in PostgreSQL and is preserved by a database backup.
+Starting Valkey empty does not lose recurring schedules. They live in PostgreSQL and are registered again when the API and worker start. It also does not lose refresh-token family revocation, which is durable in PostgreSQL and is preserved by a database backup.
 
-If the access-token window matters, such as after off-boarding an administrator, sign the affected users out again after the stack starts. This writes fresh revocation entries to the new Redis state.
+If the access-token window matters, such as after off-boarding an administrator, sign the affected users out again after the stack starts. This writes fresh revocation entries to the new Valkey state.
 
 ## The `binaries` Volume
 
@@ -191,7 +193,7 @@ crontab -e
 ./scripts/restore.sh --config /var/backups/breeze/config_20260211_120000.tar.gz.enc
 ```
 
-`restore.sh` covers the same three components as `backup.sh`. To restore the `api_data` volume, use the `tar` command in [The `api_data` Volume](#the-api_data-volume). Do not restore `redis_data`.
+`restore.sh` covers the same three components as `backup.sh`. To restore the `api_data` volume, use the `tar` command in [The `api_data` Volume](#the-api_data-volume). Do not restore `valkey_data`.
 
 ### Restoring into a new Postgres cluster
 
