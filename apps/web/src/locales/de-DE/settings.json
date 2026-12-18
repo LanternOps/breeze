@@ -613,6 +613,8 @@
       "verifyQueued": "Modellprüfung eingeplant",
       "verifyFailed": "Die Modellprüfung konnte nicht eingeplant werden.",
       "verifyGatewayHint": "Führt einen Tool-Calling-Test gegen Ihren Endpunkt aus. Siehe den Kostenhinweis oben.",
+      "verifyFailureTitle": "Warum die Überprüfung fehlgeschlagen ist",
+      "verifyNeedsResponsesApi": "Dieses Modell akzeptiert keine Funktions-Tools über die Chat-Completions-API. Es benötigt die Responses-API, die Breeze für diese Verbindung noch nicht unterstützt.",
       "remove": "Modell entfernen",
       "removeTitle": "Dieses Modell entfernen?",
       "removeMessage": "„{{model}}“ wird aus dieser Verbindung gelöscht. Bisherige Nutzungs- und Kostendaten bleiben erhalten. Sie können es später erneut hinzufügen.",

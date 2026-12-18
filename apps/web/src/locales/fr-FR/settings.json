@@ -613,6 +613,8 @@
       "verifyQueued": "Vérification du modèle mise en file d'attente",
       "verifyFailed": "Impossible de mettre la vérification du modèle en file d'attente.",
       "verifyGatewayHint": "Exécute un test d'appel d'outils sur votre point de terminaison. Voir la note sur les coûts ci-dessus.",
+      "verifyFailureTitle": "Pourquoi la vérification a échoué",
+      "verifyNeedsResponsesApi": "Ce modèle n'accepte pas les outils de fonction sur l'API Chat Completions. Il nécessite l'API Responses, que Breeze ne prend pas encore en charge sur cette connexion.",
       "remove": "Retirer le modèle",
       "removeTitle": "Retirer ce modèle ?",
       "removeMessage": "« {{model}} » sera supprimé de cette connexion. L’historique d’utilisation et de coûts est conservé. Vous pourrez le rajouter plus tard.",
