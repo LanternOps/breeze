@@ -7,7 +7,6 @@ import (
 	"iter"
 	"os"
 	"path"
-	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -544,12 +543,12 @@ func (r *streamRun) close() (err error) {
 	return err
 }
 
-func (r *streamRun) prepare(ctx context.Context, m *BackupManager) error {
+func (r *streamRun) prepare(ctx context.Context, m *BackupManager, root *os.Root) error {
 	var size, count uint64
 	// Estimate replay without opening, consuming or modifying a checkpoint.
-	if dir, ok := resolveJournalDir(m.GetStagingDir()); ok {
+	if root != nil {
 		name := journalFileName(journalIdentity(m.config.Provider, m.config.Paths))
-		if info, err := os.Lstat(filepath.Join(dir, name)); err == nil && info.Mode().IsRegular() {
+		if info, err := root.Lstat(name); err == nil && info.Mode().IsRegular() {
 			size = uint64(info.Size())
 		}
 	}

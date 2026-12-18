@@ -107,6 +107,15 @@ describe('FleetPostureReport drill-down on the shared device list', () => {
     expect(screen.getByTestId(`${LIST}-preset`)).toHaveTextContent('Datto RMM (Active)');
   });
 
+  it('offers no row selection, so ticking can never open an empty bulk bar (#13852)', async () => {
+    serve();
+    render(<FleetPostureReport />);
+    fireEvent.click((await productRows())[0]!);
+    await table();
+    expect(screen.queryByTestId(`${LIST}-table-select-page`)).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
+  });
+
   it('a failed read says so with a retry that reads again', async () => {
     let fail = true;
     const server = serve({ page: () => (fail ? json({ error: 'boom' }, 500) : undefined) });

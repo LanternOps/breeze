@@ -591,26 +591,42 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	// endpoint/bucket/path + the *configured* source paths — never the
 	// VSS-rewritten or system-state-staging paths in backupPaths, which are
 	// ephemeral per run and would defeat identity matching across runs).
-	// The journal dir comes from resolveJournalDir: explicit StagingDir, else
+	// The journal dir comes from protectedJournalDir:
 	// a root-owned per-user/agent dir — NEVER the world-writable OS temp dir
 	// (a deterministic root-owned filename there is a symlink/tamper surface;
 	// a forged journal can trigger remote snapshot cleanup or silent file
 	// skips). If no secure dir exists, the run simply doesn't journal: resume
 	// is an optimization, never worth a world-writable root-owned write.
+	journalDir, located := m.protectedJournalDir()
+	var journalRoot *os.Root
+	var rootErr error
+	seedRun := m.config.Seed != nil && m.config.Seed.Block != nil
+	stage := m.GetStagingDir()
+	separateJournal := !seedRun && filepath.IsAbs(stage) && !isWithinDir(stage, journalDir) && !isWithinDir(journalDir, stage)
+	warnFull := sync.OnceFunc(func() {
+		appendWarning(job, fmt.Sprintf("The disk holding the checkpoint folder %s is full. An interrupted backup will start over. Free up space on that disk.", journalDir))
+	})
+	if located {
+		journalRoot, rootErr = openPrivateRoot(journalDir, seedRun)
+		if rootErr == nil {
+			defer func() { _ = journalRoot.Close() }()
+		} else if separateJournal && localDiskFull(rootErr) {
+			warnFull()
+		} else if !seedRun {
+			appendWarning(job, fmt.Sprintf("Cannot use the checkpoint folder %s. An interrupted backup will start over. Ask your administrator to check folder ownership and permissions for the backup service.", journalDir))
+			log.Warn("checkpoint folder unavailable, proceeding without resume support", "path", journalDir, "error", rootErr)
+		}
+	} else if !seedRun {
+		log.Warn("no secure checkpoint journal directory available, proceeding without resume support")
+	}
 	var journal *snapshotJournal
 	var resumedJournal bool
-	// journalDirsForExclude is threaded into collectBackupFilesFromPaths
-	// below so the walker never backs up this run's own checkpoint-journal
-	// files (or another run's, sharing the same directory) as ordinary
-	// content — see collectBackupFilesFromPaths's journalDirs doc comment
-	// and #5581. Holds the LITERAL journal directory whenever one resolved,
-	// even if opening the journal itself failed (the directory can still
-	// hold OTHER journal files, e.g. from a concurrent run with a different
-	// destination identity); a second, VSS-shadow-rewritten form is
-	// appended below once vssSession is known (a VSS run's walker only ever
-	// visits shadow-copy paths, never the literal ones — see that block's
-	// comment). Left nil only when resolveJournalDir found nowhere secure
-	// to journal at all, matching "no journal, nothing to exclude".
+	// Uploads still need staging when streaming falls back to memory.
+	if stage := m.GetStagingDir(); strings.TrimSpace(stage) != "" {
+		if err := os.MkdirAll(stage, 0700); err != nil {
+			log.Warn("could not prepare backup staging directory", "path", stage, "error", err)
+		}
+	}
 	// Staged upload copies an interrupted run left behind.
 	sweepStaleStagedCopies(m.config.StagingDir, staleStagingAge)
 
@@ -621,7 +637,12 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		return job, err
 	}
 	var seedDir *seedState
-	if cfg := m.config.Seed; cfg != nil {
+	// A seed requires persistent inventory. An ordinary run can skip
+	// retiring old seed state when the journal folder is unavailable.
+	if seedRun && rootErr != nil {
+		return failRun(rootErr)
+	}
+	if cfg := m.config.Seed; cfg != nil && rootErr == nil {
 		if cfg.Block != nil && stream == nil {
 			return failRun(errors.New("seed requires streaming file pass"))
 		}
@@ -665,7 +686,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		}()
 		stream.workspace, selectionErr = openFileSpool(m.GetStagingDir(), 0, fileSpoolFreeSpace, stream.spill)
 		if selectionErr == nil {
-			selectionErr = stream.prepare(runCtx, m)
+			selectionErr = stream.prepare(runCtx, m, journalRoot)
 			if stream.dropSeed && seedDir != nil {
 				job.SeedResult.StopReason = "base_unavailable"
 				if err := m.declineSeed(seedDir); err != nil {
@@ -695,15 +716,27 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	if selectionErr != nil && !fallback {
 		return stopBackupRun()
 	}
+	// journalDirsForExclude is threaded into both file passes
+	// below so the walker never backs up this run's own checkpoint-journal
+	// files (or another run's, sharing the same directory) as ordinary
+	// content — see collectBackupFilesFromPaths's journalDirs doc comment
+	// and #5581. Holds the literal journal and staging directories when resolved,
+	// even if opening the journal itself failed (the directory can still
+	// hold OTHER journal files, e.g. from a concurrent run with a different
+	// destination identity); VSS-shadow-rewritten forms are
+	// appended below once vssSession is known (a VSS run's walker only ever
+	// visits shadow-copy paths, never the literal ones — see that block's
+	// comment). Left nil only when neither directory resolved.
 	journalDirsForExclude := m.journalExclusions()
-	if journalDir, ok := resolveJournalDir(m.GetStagingDir()); !ok {
-		log.Warn("no secure checkpoint journal directory available, proceeding without resume support")
-	} else {
+	if journalRoot != nil {
 		var journalErr error
-		journal, resumedJournal, journalErr = openRunJournal(journalDir, journalIdentity(m.config.Provider, m.config.Paths), journalMaxAge, stream)
+		journal, resumedJournal, journalErr = openRunJournal(journalRoot, journalIdentity(m.config.Provider, m.config.Paths), journalMaxAge, stream)
 		if journalErr != nil {
-			if stream != nil && (errors.Is(journalErr, extsort.ErrDiskFull) || localDiskFull(journalErr)) {
+			if stream != nil && (errors.Is(journalErr, extsort.ErrDiskFull) || !separateJournal && localDiskFull(journalErr)) {
 				return failRun(localWriteError(journalErr))
+			}
+			if separateJournal && localDiskFull(journalErr) {
+				warnFull()
 			}
 			// A journal is a best-effort checkpoint, never a correctness
 			// requirement: degrade to a journal-less run rather than failing
@@ -723,6 +756,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	// closes it here via Abandon() (idempotent alongside Complete() — both
 	// just Close() the file; a resumable journal with zero new entries is
 	// harmless to leave for pickup on the next run).
+	if separateJournal && journal != nil {
+		journal.onFull = warnFull
+	}
 	journalOwned := false
 	if journal != nil {
 		defer func() {
@@ -743,7 +779,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			readOnly, bindErr := m.bindBrokeredJournal(runCtx, journal, issuer, dispatched)
 			switch {
 			case errors.Is(bindErr, errJournalUnusable):
-				warnJournalUnusable(job, bindErr)
+				warnJournalUnusable(job, bindErr, journal.onFull)
 				journal.Abandon()
 				journal = nil
 			case bindErr != nil:
@@ -755,7 +791,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 				readOnlyCompletion = readOnly
 			}
 		} else if err := journal.BindRun(m.config.JobID, dispatched); errors.Is(err, errJournalUnusable) {
-			warnJournalUnusable(job, err)
+			warnJournalUnusable(job, err, journal.onFull)
 			journal.Abandon()
 			journal = nil
 		} else if err != nil {
@@ -770,7 +806,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		if staleID, ok := journal.StaleSnapshotID(); ok {
 			// StaleSnapshotID covers both an actually-stale (>journalMaxAge)
 			// journal and the (near-impossible) identity-mismatch case — see
-			// openSnapshotJournal — so the message below is deliberately
+			// openRunJournal — so the message below is deliberately
 			// generic rather than claiming a specific cause. The agent no
 			// longer cleans up the STALE JOURNAL'S remote prefix itself
 			// (D18 §3.5): that prefix belongs to a PRIOR, different run
@@ -786,7 +822,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		if journal.DiscardedOldFormat() {
 			appendWarning(job, warnJournalDiscardedOldFormat+": an interrupted run's checkpoint from an earlier helper version was discarded; this run started a new snapshot")
 		}
-		if journal.CheckpointingDisabled() {
+		if separateJournal && journal.tailFull {
+			warnFull()
+		} else if journal.CheckpointingDisabled() {
 			appendWarning(job, warnJournalCheckpointingDisabled+": the interrupted run's checkpoint is damaged and could not be repaired, often because the disk is full; this run resumed from it but records no new progress")
 		}
 		if resumedJournal {
@@ -2008,7 +2046,11 @@ func removeWarning(job *BackupJob, fragment string) {
 // warnJournalUnusable reports a checkpoint journal that could not be restarted
 // (see errJournalUnusable). The run still completes, but if it dies nothing
 // records how far it got, so the job says so.
-func warnJournalUnusable(job *BackupJob, err error) {
+func warnJournalUnusable(job *BackupJob, err error, onFull func()) {
+	if onFull != nil && localDiskFull(err) {
+		onFull()
+		return
+	}
 	log.Warn("checkpoint journal could not be restarted, proceeding without resume support", "error", err.Error())
 	appendWarning(job, warnJournalCheckpointingDisabled+": the checkpoint journal could not be created, often because the disk is full; this run started a new snapshot and cannot resume if interrupted")
 }
@@ -2076,13 +2118,14 @@ var (
 	journalDataDirFn = config.GetDataDir
 )
 
-// resolveJournalDir returns the directory the checkpoint journal may live in
-// and whether journaling is allowed at all. Precedence mirrors the heartbeat
+// resolveJournalDir resolves staging and spool placement. For persistent
+// checkpoints, protectedJournalDir passes an empty staging path.
+// Precedence mirrors the heartbeat
 // backup-result outbox's fallback chain (backupResultOutboxDir in
 // internal/heartbeat), minus its final temp-dir fallback:
 //
 //  1. An explicitly configured StagingDir — the operator chose it, use it
-//     as-is (openSnapshotJournal creates it 0700 if missing).
+//     as-is for staging and the spool only.
 //  2. The per-user ~/.breeze dir, then the agent's config data dir — both
 //     owned by the invoking user (root/SYSTEM for the helper), not
 //     world-writable.

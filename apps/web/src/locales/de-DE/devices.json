@@ -5635,6 +5635,7 @@
     "matching": {
       "title": "{{action}}: alle passenden Geräte",
       "included": "Einbezogen: {{formatted}}",
+      "lockOfflineExpiry": "Ein Offline-Gerät wird nur gesperrt, wenn es sich innerhalb von {{minutes}} Minuten wieder verbindet; danach verfällt die Sperre und wird nie ausgeführt.",
       "skippedHeading": "Übersprungen:",
       "skipped": {
         "excluded": "Abgewählt: {{formatted}}",

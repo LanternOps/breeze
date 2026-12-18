@@ -2751,8 +2751,12 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	// Verification writes are best effort, but bufio preserves a failed
 	// flush. A full local disk must stop the pass before publication.
 	if journal != nil && journal.writer != nil {
+		// A separate checkpoint disk can fill while the workspace is healthy.
 		if err := journal.writer.Flush(); localDiskFull(err) {
-			return nil, localWriteError(err)
+			if journal.onFull == nil {
+				return nil, localWriteError(err)
+			}
+			_ = journal.writeFailure(err)
 		}
 	}
 	markDone(decisions.resumedCount, decisions.resumedBytes)
@@ -3047,7 +3051,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 				}
 			}
 			if journal != nil {
-				if err := out.stored.record(journal, entry); localDiskFull(err) {
+				if err := out.stored.record(journal, entry); localDiskFull(err) && journal.onFull == nil {
 					return localWriteError(err)
 				}
 			}

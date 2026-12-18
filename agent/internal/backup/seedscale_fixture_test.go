@@ -289,7 +289,7 @@ func (tr seedScaleTransport) RoundTrip(req *http.Request) (*http.Response, error
 // Seed half the would-be uploads (rounding up) with matching evidence.
 // Write lines directly so constructing the fixture never primes a file map.
 func seedScaleJournal(t *testing.T, root, id string, r *seedScaleResult) {
-	j, _, err := createFreshJournalWithID("seed.journal", seedScaleIdentity, id)
+	j, _, err := createFreshJournalWithID(testJournalPath(t, "seed.journal"), seedScaleIdentity, id)
 	if err != nil {
 		t.Fatal(err)
 	}
