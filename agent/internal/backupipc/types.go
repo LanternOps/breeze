@@ -55,6 +55,7 @@ type ProtocolInfo struct {
 	// BackupManifestProtocolVersion reports support for reading segmented
 	// snapshot manifests (0 = none, 1 = v4).
 	BackupManifestProtocolVersion int `json:"backupManifestProtocolVersion"`
+	BackupSeedProtocolVersion     int `json:"backupSeedProtocolVersion"`
 }
 
 // BackupCommandRequest is sent from the agent to the backup helper.

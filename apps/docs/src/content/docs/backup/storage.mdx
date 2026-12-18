@@ -262,6 +262,24 @@ This applies if you run your own MinIO, either as the platform object store (`S3
 
 ---
 
+## Storage cleanup
+
+The storage sweep described in [What retention removes today](#creating-a-storage-configuration) is the only process that deletes backup data. For each storage location it sweeps (one bucket and prefix, or one local directory), it first builds the list of objects that the restore points it keeps still reference, and deletes only objects outside that list. It runs in the API, or in the `worker` service when the API is split.
+
+### Memory use (v0.133.0)
+
+From v0.133.0 the sweep keeps that list as hashes instead of full object keys, which uses much less memory. The default budget, `BACKUP_GC_LIVE_SET_MAX_BYTES` (384 MiB), holds about 21 million objects per storage location. Each sweep hashes with a new random salt, so two keys that happen to share a hash can only make a sweep keep an object it could have deleted. A later sweep deletes it. A collision never causes an object that is still referenced to be deleted.
+
+To keep full keys instead, set `BACKUP_GC_LIVE_SET_MODE=exact` and restart the service that runs the sweep. This needs more memory per object. When a storage location's list grows past the budget in either mode, the sweep skips that location for the run and deletes nothing there. See [Environment Variables](/deploy/environment/#backup-enterprise-agent-backup) for both settings.
+
+### Storage locations where deletes are deferred
+
+When an organization is erased, Breeze records the restore points it had in storage, so that the sweep never deletes objects those restore points reference. If the sweep cannot work out which objects such a recorded restore point references on a storage location (for example, its file list cannot be read), it defers **every** delete on that location. Reclamation stops there until the record resolves: the restore point's file list becomes readable, or the record is corrected. Other storage locations are swept as usual.
+
+If you run the [monitoring stack](/monitoring/stack/), the `BackupGcUnitDeferred` alert (v0.133.0) fires once a location's deletes have stayed deferred for 26 hours, and `BackupGcUnitBlocked` (v0.133.0) fires when a sweep of a location was blocked in the last 7 hours, for example because its list went over the budget. Both read the `breeze_backup_gc_units_total` metric, whose `reason` label names the cause. See [Infrastructure Alerts](/monitoring/alerts/#backup-storage-cleanup-alerts).
+
+---
+
 ## Testing Connectivity
 
 After creating a configuration, test that Breeze can reach the storage target:

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PgDialect, type PgColumn } from 'drizzle-orm/pg-core';
 import { eq, sql, type SQL } from 'drizzle-orm';
-import { DEVICE_BULK_ACTIONS, type DeviceListQueryInput } from '@breeze/shared';
+import { DEVICE_BULK_ACTIONS, LOCK_MIN_AGENT_VERSION_PARTS, type DeviceListQueryInput } from '@breeze/shared';
 
 vi.mock('../../db', () => ({ db: {} }));
 
@@ -53,6 +53,23 @@ describe('resolutionStatement', () => {
     const { sql } = render(resolutionStatement(compileDeviceListQuery(auth, undefined, query('manual')), DEVICE_BULK_ACTIONS['delete-manual'], []));
     expect(sql).toMatch(/FROM "manual_assets"/i);
     expect(sql).not.toMatch(/FROM "(devices|discovered_assets)"/i);
+  });
+});
+
+describe('lock skip rule (#14375)', () => {
+  it('lock alone classifies by OS and agent version, from the shared minimum', () => {
+    const { sql: lock } = render(resolutionStatement(compileDeviceListQuery(auth, undefined, query('agent')), DEVICE_BULK_ACTIONS.lock, []));
+    expect(lock).toContain("'lockMacos'");
+    expect(lock).toContain("'lockOsNotSupported'");
+    expect(lock).toContain("'lockAgentUpgrade'");
+    expect(lock).toContain(`ARRAY[${LOCK_MIN_AGENT_VERSION_PARTS.join(', ')}]::numeric[]`);
+    const { sql: reboot } = render(resolutionStatement(compileDeviceListQuery(auth, undefined, query('agent')), DEVICE_BULK_ACTIONS.reboot, []));
+    expect(reboot).not.toContain('lockAgentUpgrade');
+  });
+
+  it('the preflight count applies the same rule', () => {
+    const { sql } = render(preflightStatement(compileDeviceListQuery(auth, undefined, query('agent')), [{ limits: DEVICE_BULK_ACTIONS.lock }], []));
+    expect(sql).toContain("'lockAgentUpgrade'");
   });
 });
 

@@ -34,7 +34,7 @@ The agent reports a `SecurityStatus` payload on each heartbeat. The payload incl
 | **`provider`** | Normalized security provider identifier (e.g. `windows_defender`, `bitdefender`) |
 | **`providerVersion`** | Version string of the installed AV product |
 | **`definitionsVersion`** | Virus definition / signature version |
-| **`definitionsDate`** | Timestamp of the most recent definitions update |
+| **`definitionsDate`** | Timestamp of the most recent definitions update. On Windows with Microsoft Defender as the provider, this is the date of Defender's own signature update (agent 0.133.0+). Older agents reported a Windows Security Center product timestamp instead, which could make current definitions look stale |
 | **`realTimeProtection`** | Whether real-time scanning is active. `null` when the agent could not read it (collection failed or never reported); the UI shows **Unknown** and the device is not counted as protected or unprotected |
 | **`lastScan`** | Timestamp of the most recent completed scan |
 | **`lastScanType`** | Type of last scan: `quick`, `full`, or `custom` |

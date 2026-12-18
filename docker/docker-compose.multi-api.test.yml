@@ -3,8 +3,8 @@
 # Two real `api`-role processes (`api`, `api-2`) and one `worker` behind a
 # least-connections proxy, for the `multi-api` CI job and the perf lab. It is an
 # overlay on the shipped docker-compose.yml and changes nothing in it. Running
-# more than one API process is not supported outside this file yet: per-process
-# state still breaks for uploads, AI sessions and others.
+# more than one API process is not supported outside this file yet: some
+# per-process state still breaks. AI sessions all run on the first slot (W4d).
 #
 # From the repo root (the overlay's relative paths resolve there):
 #
@@ -45,6 +45,10 @@ x-api-process: &api-process
   SCREENSHOT_STORAGE_DIR: /var/lib/breeze-shared/screenshots
   CLAUDE_CONFIG_DIR: /var/lib/breeze-shared/claude
   AI_TRANSCRIPT_DIR_SHARED: "true"
+  # A model provider that starts an answer and never finishes it, so an AI
+  # turn stays live for the suite (#13656 W4d). Self-host only (IS_HOSTED=false).
+  ANTHROPIC_API_KEY: multi-api-test-stub-key
+  ANTHROPIC_BASE_URL: http://llm-stub:8080
 
 services:
   # The suites run no agent binaries; see docker-compose.override.yml.ci.
@@ -72,6 +76,9 @@ services:
     networks:
       breeze:
         aliases: [api-1]
+    depends_on:
+      llm-stub:
+        condition: service_started
 
   # Slot 2. `api_data` (/data) is already shared, being one named volume;
   # screenshots, chunked uploads and AI transcripts are shared through
@@ -93,6 +100,8 @@ services:
       # One boot at a time: migrations take a lock, the boot seeds do not (W4f).
       api:
         condition: service_healthy
+      llm-stub:
+        condition: service_started
 
   # An `api` process starts no global workers, so exactly one worker is required.
   worker:
@@ -149,6 +158,17 @@ services:
     container_name: breeze-multi-api-redis
     ports:
       - "${MULTI_API_BIND_ADDR:-127.0.0.1}:${MULTI_API_REDIS_PORT:-16379}:6379"
+
+  # The model provider of both API processes: __tests__/multiApi/llmStub.mjs.
+  # Not published; only the API processes reach it.
+  llm-stub:
+    container_name: breeze-multi-api-llm-stub
+    image: node:22-alpine
+    pull_policy: missing
+    command: ["node", "/stub/llmStub.mjs"]
+    volumes:
+      - ./apps/api/src/__tests__/multiApi/llmStub.mjs:/stub/llmStub.mjs:ro
+    networks: [breeze]
 
   # Not needed by the suite; the lab adds them with `--profile console`.
   web:
