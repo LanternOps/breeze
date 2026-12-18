@@ -3,13 +3,14 @@ Description=Breeze RMM User Session Helper
 Documentation=https://docs.breeze.io/agent/user-helper
 After=graphical-session.target
 PartOf=graphical-session.target
+# Display-manager greeter accounts run a user manager too; the socket refuses them.
+ConditionUser=!@system
 
 [Service]
 Type=simple
 ExecStart=/usr/local/bin/breeze-agent user-helper
 Restart=on-failure
 RestartSec=10
-Environment=DISPLAY=%I
 
 # Sandbox: no network, limited filesystem
 ProtectSystem=strict

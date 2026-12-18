@@ -304,7 +304,7 @@ systemctl enable breeze-agent
 
 # Install user helper systemd user unit
 USER_SERVICE_SRC="$SCRIPT_DIR/../../service/systemd/breeze-agent-user.service"
-USER_SERVICE_DST="/usr/lib/systemd/user/breeze-agent-user.service"
+USER_SERVICE_DST="/etc/systemd/user/breeze-agent-user.service"
 
 if [ -f "$USER_SERVICE_SRC" ]; then
     mkdir -p "$(dirname "$USER_SERVICE_DST")"
