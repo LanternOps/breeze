@@ -84,6 +84,12 @@ export interface QuickFilter {
    * condition is added and removed as itself.
    */
   requires?: readonly FilterCondition[];
+  /**
+   * Ids of chips this one is exclusive with, on any field: turning either on
+   * turns the other off ("Not reported" and a reading's own chip would AND to
+   * no device, #14436). Either side may name the other.
+   */
+  excludes?: readonly string[];
 }
 
 /**
@@ -424,7 +430,19 @@ export function DeviceFilterToolbar({
   // sets or clears them together.
   const chipActive = (chip: { condition: FilterCondition; requires?: readonly FilterCondition[] }): boolean =>
     presetActive(chip.condition) && (chip.requires ?? []).every(presetActive);
-  const toggleChip = (chip: { condition: FilterCondition; requires?: readonly FilterCondition[] }) => {
+  const toggleChip = (chip: { id: string; condition: FilterCondition; requires?: readonly FilterCondition[]; excludes?: readonly string[] }) => {
+    if (!chipActive(chip)) {
+      const exclusive = quickChips.filter((other) =>
+        other.id !== chip.id && (chip.excludes?.includes(other.id) || other.excludes?.includes(chip.id)) && chipActive(other));
+      if (exclusive.length > 0) {
+        const cleared = exclusive.reduce(
+          (group, other) => [other.condition, ...(other.requires ?? [])].reduce((g, cond) => withPreset(g, cond, false), group),
+          value,
+        );
+        onChange([chip.condition, ...(chip.requires ?? [])].reduce((group, cond) => withPreset(group, cond, true), cleared));
+        return;
+      }
+    }
     if (!chip.requires?.length) {
       // Chips on one field are one choice: turning one on clears the others,
       // whatever their operator (Firewall's Enabled, Disabled and Unknown would
@@ -447,11 +465,12 @@ export function DeviceFilterToolbar({
     onChange([chip.condition, ...chip.requires].reduce((group, cond) => withPreset(group, cond, on), value));
   };
 
-  const quickChips: Array<{ id: string; label: string; condition: FilterCondition; requires?: readonly FilterCondition[] }> = quickFilters
-    ? quickFilters.map(({ id, label, count, condition, requires }) => ({
+  const quickChips: Array<{ id: string; label: string; condition: FilterCondition; requires?: readonly FilterCondition[]; excludes?: readonly string[] }> = quickFilters
+    ? quickFilters.map(({ id, label, count, condition, requires, excludes }) => ({
         id,
         condition,
         requires,
+        excludes,
         label: count === undefined ? label : `${label} (${formatNumber(count)})`,
       }))
     : QUICK_ADD_CHIPS.map((chip) => ({ id: chip.id, condition: chip.condition, label: t(/* i18n-dynamic */ chip.translationKey) }));

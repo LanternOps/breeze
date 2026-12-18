@@ -193,6 +193,12 @@ export interface DeviceListViewProps {
    * confirmation and `onMatchingTargets`, with the limits of `DEVICE_BULK_ACTIONS`.
    */
   pageActions?: DeviceAction[];
+  /**
+   * The list is about agent devices only (the security pages: manual and network
+   * assets have no readings): the class segment is not drawn and the class is
+   * always `agent`, whatever the URL names (#14434).
+   */
+  agentOnly?: boolean;
   /** `ENABLE_ENDPOINT_MESSAGING`. */
   messagingEnabled: boolean;
   /** What the empty list says to do next (Devices: add a device). */
@@ -331,6 +337,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     messagingEnabled,
     emptyState,
     includeDecommissioned = false,
+    agentOnly = false,
     rowSelection = true,
     include,
     extraColumns,
@@ -388,7 +395,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     const sync = () => {
       const next = legacyList ? mirrorLegacyDeviceHash(window.location.hash, { prefix: hashPrefix }) : null;
       if (next !== null) replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
-      setListClass(listClassFromHash(window.location.hash, hashPrefix));
+      setListClass(agentOnly ? 'agent' : listClassFromHash(window.location.hash, hashPrefix));
       if (groupReview) {
         const { filter, groupIds } = parseListHash(window.location.hash, { hashPrefix });
         setShownFilter((prev) => (JSON.stringify([prev.filter, prev.groupIds]) === JSON.stringify([filter, groupIds]) ? prev : { filter, groupIds }));
@@ -401,7 +408,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       window.removeEventListener(URL_CHANGE_EVENT, sync);
       window.removeEventListener('hashchange', sync);
     };
-  }, [ready, hashPrefix, legacyList, groupReview]);
+  }, [ready, hashPrefix, legacyList, groupReview, agentOnly]);
 
   // Rows the list has shown, by row id, so an action on ticked rows can hand
   // the page the rows themselves (a ticked row's page may be gone).
@@ -456,7 +463,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       toServerQuery: (state) => {
         attentionShown.current = state.columns?.includes('attention') ?? false;
         visibleColumns.current = state.columns ?? [];
-        const query = toDeviceListQuery(state, context, { preset: presetFilter, includeDecommissioned, include, groupIds: fixedGroupIds });
+        const query = toDeviceListQuery(agentOnly ? { ...state, cls: 'agent' } : state, context, { preset: presetFilter, includeDecommissioned, include, groupIds: fixedGroupIds });
         return withClassSort(reviewRef.current.applyTo(query, { filter: state.filter, groupIds: state.groupIds ?? [] }));
       },
       load: async (query, signal) => {
@@ -484,7 +491,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         return page;
       },
     }),
-    [context, presetFilter, includeDecommissioned, include, fixedGroupIds, staticRows],
+    [context, presetFilter, includeDecommissioned, include, fixedGroupIds, staticRows, agentOnly],
   );
 
   const attention = useDeviceAttentionCounts(pageDeviceIds, pageDeviceIds.length > 0);
@@ -823,7 +830,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   // or the list already shows another class (so the choice stays undoable).
   const networkCount = ENABLE_NETWORK_DEVICES_IN_LIST ? (classCounts?.network ?? 0) : 0;
   const showClassSegment =
-    classCounts !== null && (networkCount > 0 || classCounts.manual > 0 || listClass !== 'agent');
+    !agentOnly && classCounts !== null && (networkCount > 0 || classCounts.manual > 0 || listClass !== 'agent');
 
   const toolbar = (api: ListToolbarApi) => staticRows ? toolbarEnd : (
     <>
