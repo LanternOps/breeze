@@ -289,8 +289,8 @@ func helperlessSessionTarget(label, winSessionID string) sessionLockTarget {
 }
 
 // judgeSessionWithoutHelper judges one read of a helper-less session:
-//   - disconnected (whatever its lock flag): lockDisconnected. Nothing shows
-//     the session, and reconnecting asks for the password;
+//   - disconnected (whatever its lock flag): lockDisconnected. This does
+//     not establish whether the session is locked.
 //   - connected (or connection unreadable) and locked: lockLocked;
 //   - connected and unlocked, or unreadable: lockFailed with errNoUserHelper.
 //
@@ -342,8 +342,7 @@ func helperLockTarget(label, winSessionID string, sender commandSender) sessionL
 // and judges it on the latest read:
 //   - reads locked: lockLocked;
 //   - read unlocked, and the latest read shows the session disconnected (a
-//     remote desktop closed without signing out: nothing shows it and
-//     reconnecting asks for the password): lockDisconnected;
+//     remote desktop closed without signing out): lockDisconnected;
 //   - read unlocked for the whole window: lockFailed;
 //   - never readable, or the command ran out of time before the window
 //     ended: lockRequested, since nothing can say whether the lock took.
@@ -509,9 +508,8 @@ func lockUserSessions(ctx context.Context, targets []sessionLockTarget) tools.Co
 		// Asked to lock; the session's state could not be read, or the
 		// platform cannot read it (Linux).
 		"lockRequestedSessions": requested,
-		// Windows: read unlocked but disconnected. Nothing shows the
-		// session, and reconnecting asks for the user's password, so it
-		// counts as secured.
+		// A disconnect counts toward success but does not verify a lock.
+		// A client may supply credentials automatically on reconnect.
 		"disconnectedSessions": disconnected,
 	}
 	if len(failed) > 0 {

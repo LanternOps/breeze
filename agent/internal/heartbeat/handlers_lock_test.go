@@ -338,8 +338,7 @@ func TestHelperLockTarget_VerifiesTheSessionLocked(t *testing.T) {
 		{"stays unlocked", []lockState{{known: true}}, lockFailed, errSessionDidNotLock},
 		{"unreadable", []lockState{{}}, lockRequested, ""},
 		{"unreadable after reading unlocked", []lockState{{known: true}, {}}, lockFailed, errSessionDidNotLock},
-		// A remote desktop closed without signing out: nothing shows the
-		// session and reconnecting asks for the password.
+		// A remote desktop can disconnect without the user signing out.
 		{"unlocked but disconnected", []lockState{{known: true, disconnected: true}}, lockDisconnected, ""},
 		{"disconnects after the request", []lockState{{known: true}, {known: true}, {known: true, disconnected: true}}, lockDisconnected, ""},
 		// Judged on the latest read: reconnected and still unlocked fails.
