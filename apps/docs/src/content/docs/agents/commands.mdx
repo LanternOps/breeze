@@ -331,7 +331,7 @@ The command result reports `force: true` and the exact `argv` that ran.
 For Windows PCs with a BitLocker **startup PIN or startup key**, a restart stops at the PIN prompt until someone is at the keyboard. `reboot`, `reboot_safe_mode`, `force_reboot` and `schedule_reboot` accept `suspendBitLocker: true`, which makes the agent suspend BitLocker on the system drive immediately before the OS restart and switch it back on afterwards ([#12321](https://github.com/LanternOps/breeze/issues/12321)).
 
 <Aside type="caution">
-  **No server rule sends this key yet.** This section describes the agent side only; the policy setting that will send it is planned ([#13202](https://github.com/LanternOps/breeze/issues/13202)). Until then the API refuses the key in any payload a client supplies, and cancels every queued command that carries it. The agent reads it at the top level of the payload only, and accepts only the JSON value `true`: any other value fails the command.
+  The patch policy switch "suspend BitLocker before restart" ([#13202](https://github.com/LanternOps/breeze/issues/13202)) sends this key for agents 0.133.0 and later. The API refuses the key in any payload a client supplies, and cancels every queued command that carries it; use the policy switch, or `bitLockerChoice` below to skip it for one restart. The agent reads the key at the top level of the payload only, and accepts only the JSON value `true`: any other value fails the command.
 </Aside>
 
 What the agent does, immediately before the OS restart. It calls BitLocker in process through WMI (`Win32_EncryptableVolume`), never through PowerShell:
@@ -344,7 +344,19 @@ What the agent does, immediately before the OS restart. It calls BitLocker in pr
 | Protected with a PIN or startup key | suspended for up to **2 restarts**, then verified | goes ahead |
 | BitLocker cannot be read, or the suspend fails or cannot be verified | `failed` | **refused** |
 
-For `schedule_reboot` the suspension happens when the restart fires, not when it is scheduled, and the request survives a postponement, **Restart now** and an agent restart. A refused restart is not counted by the restart circuit breaker.
+For `schedule_reboot` the suspension happens when the final one-minute countdown starts, that is one minute before the restart, not when it is scheduled. With `delayMinutes: 1` that is at scheduling time. The request survives a postponement, **Restart now** and an agent restart. A refused restart is not counted by the restart circuit breaker.
+
+#### Skipping the suspension for one restart
+
+`bitLockerChoice` is an optional field with two values: `policy` (the default, the same as leaving it out) and `none`. It goes at the top level of the JSON body, next to `type` and `payload`, on `POST /devices/{id}/commands` (types `reboot` and `reboot_safe_mode`), `POST /devices/bulk/commands` (the same types; it applies to every device in the request) and `POST /devices/{id}/force-reboot`.
+
+`none` sends this one restart without suspending BitLocker, even when the device's patch policy has the switch on. It needs no extra permission or MFA, and the step-up grant for a force reboot is still required. Because nothing is suspended, the two refusals that exist only for suspension do not apply: a `reboot` or `reboot_safe_mode` with a delay above 0, and an agent older than 0.133.0 (`AGENT_UPGRADE_REQUIRED`).
+
+The API refuses with 400: any value other than `policy` or `none`; the field on a command type that is not a restart (`BITLOCKER_CHOICE_NOT_APPLICABLE`); a misspelt or split key such as `bitlockerChoice` or `bit_locker_choice`, or a BitLocker-like key such as `bitLocker` or `skipBitLocker` inside `payload` of a restart (`BITLOCKER_CHOICE_MISPLACED`); and, on the mobile quick-action route, the field in any spelling (`BITLOCKER_CHOICE_NOT_ACCEPTED`). Restarts that Breeze schedules itself for patching, maintenance and vendor updates follow the policy only and do not take a choice.
+
+The response echoes `bitLockerChoice` at the top level when the request sent it, so a client can tell an API that knows the field from one that ignores it. For a bulk request it is echoed even if every device failed, so it is not proof that the choice was applied. A `none` choice is recorded in the restart's audit entry (`device.command.queue`, or `agent.command.force_reboot`) as `bitLockerChoice: "none"`.
+
+Not available on: the mobile quick-action route `POST /mobile/devices/{id}/actions` (it refuses the field with 400; use `POST /devices/{id}/commands`), patch-run and maintenance-window restarts, vendor-update restarts, fleet-finding remediation, AI Suggested Fixes and AI tools. Those follow the policy.
 
 Afterwards the agent switches protection back on once the PC is up again, has settled for 10 minutes and has no restart pending. If the restart never happens (a cancelled countdown, a failed shutdown), it does so 15 minutes after the countdown would have ended, and 24 hours after the suspension at the latest. While the agent is not running, Windows' own count ends the suspension within two restarts. The agent only ever switches back on a suspension it made and can still prove is its own; anything else it leaves to Windows.
 
@@ -759,7 +771,7 @@ Schedule, cancel, and check the status of managed reboots (separate from the imm
 | `allowDeferral` | bool | No | `true` / `false` | **Absent means OFF.** A restart is never postponable unless this key is explicitly `true` |
 | `maxDeferrals` | int | Only when `allowDeferral` is `true` | 1-10 | Ignored when `allowDeferral` is absent or `false`. When `allowDeferral` is `true`, an absent or out-of-range value **fails the command** |
 | `deferralMinutes` | int | Only when `allowDeferral` is `true` | 5-1440 | Same as `maxDeferrals`: ignored unless `allowDeferral` is `true`, and an absent or out-of-range value then **fails the command** |
-| `suspendBitLocker` | bool | No | `true` only | Absent means no suspension. Suspends BitLocker when the restart fires; see [Suspending BitLocker before a restart](#suspending-bitlocker-before-a-restart). `get_reboot_status` reports it as `suspendBitLocker` |
+| `suspendBitLocker` | bool | No | `true` only | Absent means no suspension. Suspends BitLocker when the final one-minute countdown starts, one minute before the restart (at scheduling time with `delayMinutes: 1`); see [Suspending BitLocker before a restart](#suspending-bitlocker-before-a-restart). `get_reboot_status` reports it as `suspendBitLocker` |
 
 <Aside type="caution">
 `maxDeferrals` and `deferralMinutes` are a hard contract, not a clamp target: a

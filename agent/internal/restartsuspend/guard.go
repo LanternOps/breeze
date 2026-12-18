@@ -380,6 +380,8 @@ func (g *Guard) beforeRestartLocked(ctx context.Context, owner, source string, g
 	if err := g.saveRecord(rec); err != nil {
 		log.Warn("restart suspend record write failed", "error", err.Error())
 	}
+	log.Info("BitLocker suspended for a restart",
+		"operation", rec.Operation, "owner", owner, "source", source, "restartsLeft", after.Remaining)
 	ev := g.emit(Event{Operation: rec.Operation, Outcome: OutcomeSuspended, Source: source, Owner: owner})
 	return &Ticket{g: g, own: true, grace: grace}, ev, nil
 }
@@ -417,12 +419,14 @@ func (g *Guard) resumeAndVerify(ctx context.Context, rec record, outcome, note s
 	g.lastResumeErr = ""
 	g.checkMu.Unlock()
 	_ = g.removeRecord()
+	log.Info("BitLocker protection switched back on", "operation", rec.Operation, "outcome", outcome)
 	g.emit(Event{Operation: rec.Operation, Outcome: outcome, Source: rec.Source, Owner: rec.Owner, Error: note})
 	return true
 }
 
 func (g *Guard) closeWith(rec record, outcome, note string) {
 	_ = g.removeRecord()
+	log.Info("BitLocker suspension closed without the agent switching it back", "operation", rec.Operation, "outcome", outcome)
 	g.emit(Event{Operation: rec.Operation, Outcome: outcome, Source: rec.Source, Owner: rec.Owner, Error: note})
 }
 
@@ -535,11 +539,11 @@ func (g *Guard) checkLocked(ctx context.Context) {
 }
 
 // countStillOurs reports whether remaining is a count this agent's suspension
-// can show after boots restarts. Windows lowers the count about a minute after
-// a boot, not during it (seen on a Windows 11 VM in the #12321 lab: 64 s), and
-// the agent service checks within seconds, so after a boot the count may still
-// read one higher than the boots imply. It never rises, and on the boot of the
-// suspension it never drops.
+// can show after boots restarts. Windows lowers the count some time after a
+// boot, not during it: seconds to about a minute after boot (8 s and 64 s seen
+// on lab VMs). The agent service checks within seconds, so after a boot the
+// count may still read one higher than the boots imply. It never rises, and on
+// the boot of the suspension it never drops.
 func countStillOurs(remaining, lastSeen int, boots uint64, bootsKnown bool) bool {
 	if remaining < 1 || remaining > lastSeen {
 		return false

@@ -59,7 +59,7 @@ The server must be built with **ICU** support. The official `postgres` images (D
 - Use a `docker-compose.yml` from a release that sets `PGDATA` on the `postgres` service. On older files a Postgres 18 image refuses to start, because its default data directory moved outside the volume mount.
 - The host `pg_dump` that `scripts/backup.sh` uses must be the same major as the server or newer.
 
-**Redis:** Breeze is tested against Redis 8.x. Redis 7 is no longer tested. Set `REDIS_IMAGE_REF` to a reviewed digest of a Redis 8.x image.
+**Redis:** Breeze is tested against Redis 8.x. Redis 7 is no longer tested. Set `REDIS_IMAGE_REF` to a reviewed digest of Redis 8.12.2 or a later 8.x image; 8.12.2 is a [security release](/deploy/upgrades/#redis-8122-security-release).
 
 **Upgrading Redis from 7 to 8:** see [Redis 7 to 8](/deploy/upgrades/#redis-7-to-8) in the Upgrade Guide.
 

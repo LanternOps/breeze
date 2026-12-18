@@ -251,7 +251,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
 
   // #4018: sso_providers.trustsIdpMfa lets an org opt into treating the IdP's
   // own MFA assertion as satisfying Breeze's MFA-gated routes. Off by default.
-  function routeEditableProvider(trustsIdpMfa: boolean) {
+  function routeEditableProvider(trustsIdpMfa: boolean, stepUpAcr: string | null = null) {
     fetchWithAuth.mockImplementation((url: string, opts?: { method?: string }) => {
       if (url === '/sso/providers') return Promise.resolve(jsonRes({ data: [PARTNER_PROVIDER] }));
       if (url === '/sso/providers?scope=partner') return Promise.resolve(jsonRes({ data: [] }));
@@ -273,6 +273,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
               allowedDomains: '',
               enforceSSO: false,
               trustsIdpMfa,
+              stepUpAcr,
               hasClientSecret: true,
             },
           })
@@ -294,6 +295,40 @@ describe('SsoProvidersPage partner-axis behavior', () => {
 
     const toggle = await screen.findByTestId('provider-trusts-idp-mfa');
     expect((toggle as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('loads the configured fresh-MFA context and can explicitly clear it', async () => {
+    routeEditableProvider(true, 'breeze-fresh-mfa');
+    render(<SsoProvidersPage />);
+    await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const context = await screen.findByTestId('provider-step-up-acr');
+    expect(context).toHaveValue('breeze-fresh-mfa');
+    fireEvent.change(context, { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('provider-save'));
+    await waitFor(() => {
+      const patchCall = fetchWithAuth.mock.calls.find(
+        (c) => c[0] === '/sso/providers/pp-1' && (c[1] as { method?: string })?.method === 'PATCH',
+      );
+      expect(patchCall).toBeTruthy();
+      expect(JSON.parse((patchCall![1] as { body: string }).body).stepUpAcr).toBeNull();
+    });
+  });
+
+  it('saves a trimmed fresh-MFA context', async () => {
+    routeEditableProvider(true);
+    render(<SsoProvidersPage />);
+    await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(await screen.findByTestId('provider-step-up-acr'), { target: { value: '  breeze-fresh-mfa  ' } });
+    fireEvent.click(screen.getByTestId('provider-save'));
+    await waitFor(() => {
+      const patchCall = fetchWithAuth.mock.calls.find(
+        (c) => c[0] === '/sso/providers/pp-1' && (c[1] as { method?: string })?.method === 'PATCH',
+      );
+      expect(patchCall).toBeTruthy();
+      expect(JSON.parse((patchCall![1] as { body: string }).body).stepUpAcr).toBe('breeze-fresh-mfa');
+    });
   });
 
   it('PATCHes trustsIdpMfa when the toggle is turned on', async () => {

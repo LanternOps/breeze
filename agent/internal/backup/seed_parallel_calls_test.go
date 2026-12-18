@@ -152,7 +152,7 @@ func TestSeedParallelResolveCalls(t *testing.T) {
 		}
 		base.fakeIssuer = newFakeIssuer(writer.SnapshotID())
 		session := &parallelSession{checkpointSession: base, writer: writer}
-		manager := brokeredManager(session, root, privateStreamStage(t, t.TempDir()), "job")
+		manager := seedFixtureManager(session, root, privateStreamStage(t, t.TempDir()), "job")
 		if seed {
 			manager.config.Seed = m.config.Seed
 		}

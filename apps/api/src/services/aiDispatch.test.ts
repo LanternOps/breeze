@@ -116,6 +116,19 @@ describe('aiDispatch adapter (#5022 W01)', () => {
     expect(options).not.toHaveProperty('bitlockerSuspend');
   });
 
+  // #13203: the operator's one-restart choice is a console decision; an AI
+  // lane neither types nor forwards it.
+  it('aiDispatchDeviceCommand drops bitLockerChoice', async () => {
+    await aiDispatchDeviceCommand(withOrigin, 'manage_alerts', {
+      deviceId: 'dev-1',
+      type: 'reboot',
+      bitLockerChoice: 'none',
+    } as unknown as Parameters<typeof aiDispatchDeviceCommand>[2]);
+    const input = vi.mocked(dispatchDeviceCommand).mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(input).toMatchObject({ deviceId: 'dev-1', type: 'reboot', aiOrigin: AGENT_ORIGIN });
+    expect(input).not.toHaveProperty('bitLockerChoice');
+  });
+
   it('fails closed: it never silently dispatches an unattributed command', () => {
     expect.assertions(1);
     try {

@@ -7,6 +7,10 @@
  * findings, AI suggested fixes) and the mobile quick action's own insert.
  *
  *  - Not a restart type, or not Windows: unchanged, and the policy is not read.
+ *  - The operator's one-restart choice `none` (#13203): unchanged, decided
+ *    right here, so the policy is not read, no `policy_unavailable` audit is
+ *    written and neither the delay nor the agent-version refusal applies.
+ *    `policy` (or no choice) behaves as absent.
  *  - Policy (`rebootSuspendBitLocker` on the device's effective patch policy)
  *    off, or unreadable: unchanged. An unreadable policy restarts as today and
  *    leaves one audit entry; nothing throws.
@@ -22,6 +26,7 @@ import {
   agentVersionAtLeast,
   BITLOCKER_SUSPEND_MIN_AGENT_VERSION,
   isRestartCommandType,
+  type RestartBitLockerChoice,
 } from '@breeze/shared';
 import { withDbTransaction } from '../db';
 import { requestLikeFromSnapshot, writeAuditEvent } from './auditEvents';
@@ -113,8 +118,12 @@ export async function decideRestartBitLocker(
   device: RestartBitLockerDevice,
   type: string,
   payload: Record<string, unknown>,
+  options: { choice?: RestartBitLockerChoice } = {},
 ): Promise<RestartBitLockerDecision> {
   if (!isRestartCommandType(type) || device.osType !== 'windows') return { kind: 'unchanged' };
+
+  // #13203: the operator chose to send this one restart without a suspend.
+  if (options.choice === 'none') return { kind: 'unchanged' };
 
   // RULING (contributor, #13202): while BITLOCKER_SUSPEND_MIN_AGENT_VERSION is
   // null, no agent release carries the suspend, so the feature is not
@@ -133,7 +142,8 @@ export async function decideRestartBitLocker(
   if (!policy) return { kind: 'unchanged' };
 
   // `schedule_reboot` keeps its `delayMinutes`: the agent suspends when the
-  // scheduled restart begins.
+  // final one-minute countdown starts, one minute before the restart (at
+  // scheduling time when `delayMinutes` is 1).
   if (DELAY_REFUSED_TYPES.has(type) && hasPositiveDelay(payload)) return { kind: 'delay_not_allowed' };
 
   if (!agentVersionAtLeast(device.agentVersion, minAgentVersion)) {
