@@ -204,6 +204,27 @@ export const PROCESS_INSTANCE_ID = randomUUID();
 // Defined beside the cleanup job's orphan sweep, which must match its naming.
 export { uploadSessionTempPath };
 
+/**
+ * #14327: a session records the mode it was started in. In the shared mode its
+ * `owner_instance_id` is always a claim with this prefix (at create and at every
+ * claim); in the default mode it is the creating process's PROCESS_INSTANCE_ID,
+ * as before. A process in the other mode refuses the session retryably and
+ * changes nothing, so two modes never both write or acknowledge its bytes.
+ */
+const SHARED_SESSION_OWNER_PREFIX = 'shared:';
+const newSharedClaim = () => `${SHARED_SESSION_OWNER_PREFIX}${randomUUID()}`;
+const startedShared = (session: { ownerInstanceId: string }) =>
+  session.ownerInstanceId.startsWith(SHARED_SESSION_OWNER_PREFIX);
+
+function refuseOtherMode(c: Context) {
+  c.header('Retry-After', '2');
+  return c.json({
+    error: 'upload_mode_mismatch',
+    message: 'This upload was started while the API used another upload directory mode. '
+      + 'Retry the request; if it keeps failing, start the upload again.',
+  }, 503);
+}
+
 // ---------------------------------------------------------------------------
 // Per-session in-process write lock. The dashboard sends chunks sequentially,
 // but a retried request racing its "lost" predecessor must never interleave
@@ -445,7 +466,7 @@ softwareUploadRoutes.post(
         bytesReceived: 0,
         status: 'active',
         tempPath: uploadSessionTempPath(uploadId),
-        ownerInstanceId: PROCESS_INSTANCE_ID,
+        ownerInstanceId: isUploadDirShared() ? newSharedClaim() : PROCESS_INSTANCE_ID,
         versionMetadata: metadata,
         createdBy,
       })
@@ -522,7 +543,7 @@ function parseChunkName(name: string) {
 /** Read the session and shut out every earlier lock holder's pending write. */
 async function claimUploadSession(owner: UploadOwner, uploadId: string, catalogId: string) {
   const [session] = await db.update(softwareUploadSessions)
-    .set({ ownerInstanceId: randomUUID() })
+    .set({ ownerInstanceId: newSharedClaim() })
     .where(ownedSessionCondition(owner, uploadId, catalogId))
     .returning();
   return session;
@@ -739,6 +760,7 @@ softwareUploadRoutes.put(
     if ((owned.createdBy ?? null) !== callerUserId) {
       return c.json({ error: 'Upload session not found' }, 404);
     }
+    if (startedShared(owned) !== isUploadDirShared()) return refuseOtherMode(c);
     if (!isUploadDirShared() && owned.ownerInstanceId !== PROCESS_INSTANCE_ID) {
       return c.json(
         {
@@ -925,6 +947,7 @@ softwareUploadRoutes.post(
     const loaded = await inUploadContext(c, () => loadAuthorizedSession(c, catalogId, uploadId));
     if ('refused' in loaded) return loaded.refused;
     const { session: owned, owner } = loaded;
+    if (startedShared(owned) !== isUploadDirShared()) return refuseOtherMode(c);
     if (!isUploadDirShared() && owned.ownerInstanceId !== PROCESS_INSTANCE_ID) {
       return c.json(
         { error: 'upload_instance_mismatch', message: INSTANCE_MISMATCH_MESSAGE },
@@ -1175,11 +1198,16 @@ softwareUploadRoutes.post(
     return withUploadLock(c, uploadId, async () => {
       if (!shared) return finalize();
       let completed = false;
+      let finalizing: Promise<Response> | undefined;
       try {
-        const response = await inUploadContext(c, finalize);
+        const response = await inUploadContext(c, () => (finalizing = finalize()));
         completed = response.status === 201;
         return response;
       } finally {
+        // The transaction rejects when its connection is lost, while `finalize`
+        // may still be hashing or uploading the assembled file (#14327): its
+        // files stay until it has settled, and so does the lock.
+        await finalizing?.catch(() => undefined);
         if (completed) await removeUploadSessionFiles(owned.tempPath, `completed upload session ${uploadId}`);
         else if (packagePath !== owned.tempPath) await removeUploadSessionTempFile(packagePath, `upload session ${uploadId}`);
       }

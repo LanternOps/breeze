@@ -269,8 +269,8 @@ describe('softwareUploadSessionCleanup', () => {
       readdirMock.mockResolvedValueOnce([
         `session-${ORPHAN}.part`,
         `session-${LIVE}.part`,
-        // The legacy multipart route's staging files and anything else in the
-        // directory are never touched.
+        // A legacy multipart staging file past the session age limit goes too
+        // (#14327); anything else in the directory is never touched.
         'cccccccc-cccc-4ccc-8ccc-cccccccccccc.upload',
         'notes.txt',
       ]);
@@ -279,9 +279,10 @@ describe('softwareUploadSessionCleanup', () => {
       const result = await capturedWorkerProcessor.current!({ name: __testOnly.JOB_NAME });
 
       expect(readdirMock).toHaveBeenCalledWith(DIR);
-      expect(unlinkMock).toHaveBeenCalledTimes(1);
+      expect(unlinkMock).toHaveBeenCalledTimes(2);
+      expect(unlinkMock).toHaveBeenCalledWith(join(DIR, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc.upload'));
       expect(unlinkMock).toHaveBeenCalledWith(join(DIR, `session-${ORPHAN}.part`));
-      expect(result).toMatchObject({ deletedCount: 0, orphanFilesRemoved: 1 });
+      expect(result).toMatchObject({ deletedCount: 0, orphanFilesRemoved: 2 });
     });
 
     // Every run streams the directory from the top. Files a live session

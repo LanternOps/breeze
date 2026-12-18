@@ -41,9 +41,12 @@
  * left to name it. After the row reap has committed, the job lists the
  * breeze-uploads directory and removes `session-<uuid>.part` files that no
  * session row references and that have not been written within the idle TTL.
- * Only that
- * naming scheme is considered: the legacy multipart route's `<uuid>.upload`
- * staging files and anything else in the directory are never touched.
+ * It also removes the legacy multipart route's `<uuid>.upload` staging files
+ * last written before the absolute session lifetime
+ * (SOFTWARE_UPLOAD_SESSION_MAX_AGE_HOURS): that route removes its file when its
+ * request ends, so one this old was left by a killed process (#14327), and on a
+ * persistent directory nothing else would ever remove it. Anything else in the
+ * directory is never touched.
  *
  * Shared directory (#14253, `SOFTWARE_UPLOAD_DIR_SHARED`): every API process
  * sees the files, so the reap and sweep skip a session whose upload lock is held
@@ -153,6 +156,9 @@ export function uploadSessionChunkDir(tempPath: string): string {
 
 const SESSION_TEMP_FILE_PATTERN =
   /^session-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.part(?:\.d)?$/i;
+/** The legacy multipart route's staging file (routes/software.ts): no session row names it. */
+const LEGACY_STAGING_FILE_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.upload$/i;
 
 // Bounds the `IN (...)` list of one session-row lookup in the orphan sweep.
 const ORPHAN_LOOKUP_BATCH = 500;
@@ -205,7 +211,7 @@ export async function removeUploadSessionFiles(tempPath: string, label: string):
  * number of files removed. A directory that cannot be read is logged and
  * reported, and counts as nothing removed: the sweep never fails the job run.
  */
-async function sweepOrphanUploadTempFiles(idleCutoff: Date): Promise<number> {
+async function sweepOrphanUploadTempFiles(idleCutoff: Date, legacyCutoff: Date): Promise<number> {
   const dir = uploadSessionTempDir();
   let handle: Dir;
   try {
@@ -221,6 +227,11 @@ async function sweepOrphanUploadTempFiles(idleCutoff: Date): Promise<number> {
   let batch = new Map<string, string>(); // file name -> session id
   try {
     for await (const entry of handle) {
+      if (LEGACY_STAGING_FILE_PATTERN.test(entry.name)) {
+        if (await removeStaleLegacyStagingFile(join(dir, entry.name), legacyCutoff)) removed += 1;
+        if (removed >= ORPHAN_SWEEP_MAX_REMOVALS) break;
+        continue;
+      }
       const match = SESSION_TEMP_FILE_PATTERN.exec(entry.name);
       if (!match?.[1]) continue;
       batch.set(entry.name, match[1].toLowerCase());
@@ -236,6 +247,21 @@ async function sweepOrphanUploadTempFiles(idleCutoff: Date): Promise<number> {
   }
   if (batch.size > 0) removed += await removeUnreferencedTempFiles(dir, batch, idleCutoff);
   return removed;
+}
+
+/** A legacy staging file last written before `cutoff`: removed. Only a regular file; never thrown. */
+async function removeStaleLegacyStagingFile(path: string, cutoff: Date): Promise<boolean> {
+  try {
+    const info = await lstat(path);
+    if (!info.isFile() || info.mtimeMs >= cutoff.getTime()) return false;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      console.error(`[SoftwareUploadSessionCleanup] Failed to stat legacy staging file ${path}:`, err);
+      captureException(err);
+    }
+    return false;
+  }
+  return removeUploadSessionTempFile(path, 'legacy multipart upload');
 }
 
 /** One batch of the orphan sweep: the row lookup in its own transaction, then the file work with none open. */
@@ -313,7 +339,7 @@ export async function runSoftwareUploadSessionCleanup(): Promise<{
   // reap has already removed the deleted rows' files, so nothing the sweep
   // does may roll those deletes back), and holds no transaction across its
   // filesystem work: it opens one per row lookup.
-  const orphanFilesRemoved = await sweepOrphanUploadTempFiles(idleCutoff);
+  const orphanFilesRemoved = await sweepOrphanUploadTempFiles(idleCutoff, maxAgeCutoff);
 
   const durationMs = Date.now() - startedAt;
   if (deletedCount > 0 || orphanFilesRemoved > 0) {

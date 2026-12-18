@@ -228,8 +228,13 @@ describe('chunked uploads across two API processes (#14253)', () => {
       expect(res.status).toBe(409);
       expect(((await res.json()) as { error: string }).error).toBe('upload_instance_mismatch');
     }
+    // A session started in the other mode is refused, retryably (#14327 item 2).
     configure('shared');
-    expect((await put(B, id, 0)).status).toBe(200);
+    const crossMode = await put(B, id, 0);
+    expect(crossMode.status).toBe(503);
+    expect(((await crossMode.json()) as { error: string }).error).toBe('upload_mode_mismatch');
+    const sharedId = await create(A);
+    expect((await put(B, sharedId, 0)).status).toBe(200);
   });
 
   runDb('two processes appending the same chunk offset at once write it once and the file verifies', async () => {
@@ -727,4 +732,108 @@ describe('files written by one process, used by another (#14253)', () => {
     expect([one!.failed, two!.failed]).toEqual([0, 0]);
     expect(one!.deleted + two!.deleted).toBeGreaterThanOrEqual(25);
   });
+});
+
+describe('follow-ups before the shared directory ships (#14327)', () => {
+  const OFFSETS = [0, CHUNK, CHUNK * 2];
+
+  // Item 1: the completion transaction rejects when its connection dies, while
+  // its callback is still hashing or uploading the assembled file.
+  runDb('a connection killed mid-completion does not remove the file the completion is still uploading', async () => {
+    const { create, put, call } = await seed();
+    const id = await create(A);
+    for (const offset of OFFSETS) expect((await put(A, id, offset)).status).toBe(200);
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let reached!: (file: string) => void;
+    const inUpload = new Promise<string>((resolve) => { reached = resolve; });
+    vi.mocked(uploadBinary).mockImplementationOnce(async (file: string, _key: string, checksum?: string) => {
+      reached(file);
+      await gate;
+      uploaded.push({ checksum: checksum!, bytes: await readFile(file) });
+    });
+    const completing = Promise.resolve(call(A, `/${id}/complete`, { method: 'POST' }));
+    const assembled = await inUpload;
+    expect(path.basename(assembled)).toMatch(/^assembled-/);
+
+    const killed = await getTestDb().execute(sql`SELECT pg_terminate_backend(pid) AS killed FROM pg_stat_activity
+      WHERE state LIKE 'idle in transaction%' AND pid <> pg_backend_pid() AND usename = 'breeze_app'`) as unknown as Array<{ killed: boolean }>;
+    expect(killed.filter((row) => row.killed).length).toBeGreaterThan(0);
+    await pause(300);
+    expect(existsSync(assembled), 'the file must stay while the completion uses it').toBe(true);
+    release();
+    const res = await completing;
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(uploaded).toHaveLength(1);
+    expect(uploaded[0]!.bytes.equals(FILE)).toBe(true);
+    // Removed once the completion has settled.
+    await until(() => !existsSync(assembled));
+  });
+
+  // Item 2: a session records the mode it was started in.
+  runDb('a session started in the shared mode is refused retryably by a process in the default mode', async () => {
+    const { create, put, call, session } = await seed();
+    const id = await create(A);
+    expect((await put(A, id, 0)).status).toBe(200);
+    configure('configured');
+    for (const res of [await put(A, id, CHUNK), await call(A, `/${id}/complete`, { method: 'POST' })]) {
+      expect(res.status, await res.clone().text()).toBe(503);
+      expect(res.headers.get('Retry-After')).toBeTruthy();
+      expect(((await res.json()) as { error: string }).error).toBe('upload_mode_mismatch');
+    }
+    expect((await session(id))!.bytesReceived).toBe(CHUNK);
+    configure('shared');
+    for (const offset of [CHUNK, CHUNK * 2]) expect((await put(B, id, offset)).status).toBe(200);
+    expect((await call(B, `/${id}/complete`, { method: 'POST' })).status).toBe(201);
+    expect(uploaded[0]!.checksum).toBe(SHA);
+  });
+
+  runDb('a session started in the default mode keeps its bytes when a shared process is asked to continue or complete it', async () => {
+    const { create, put, call, session } = await seed();
+    configure('configured');
+    const id = await create(A);
+    expect((await put(A, id, 0)).status).toBe(200);
+    configure('shared');
+    for (const res of [await put(B, id, CHUNK), await call(B, `/${id}/complete`, { method: 'POST' })]) {
+      expect(res.status, await res.clone().text()).toBe(503);
+      expect(((await res.json()) as { error: string }).error).toBe('upload_mode_mismatch');
+    }
+    const row = (await session(id))!;
+    expect(row.bytesReceived).toBe(CHUNK);
+    expect(row.tempPath).toBe(path.join(root, 'uploads', `session-${id}.part`));
+    expect((await readFile(row.tempPath)).length).toBe(CHUNK);
+    // The process that started it finishes it.
+    configure('configured');
+    for (const offset of [CHUNK, CHUNK * 2]) expect((await put(A, id, offset)).status).toBe(200);
+    expect((await call(A, `/${id}/complete`, { method: 'POST' })).status).toBe(201);
+    expect(uploaded[0]!.checksum).toBe(SHA);
+  });
+
+  // Item 3: the legacy multipart route stages `<uuid>.upload` files; a killed
+  // process leaves them behind, in either mode.
+  for (const mode of ['configured', 'shared'] as const) {
+    runDb(`the cleanup removes legacy staging files past the session age limit, mode ${mode}`, async () => {
+      configure(mode);
+      const dir = path.join(root, 'uploads');
+      await mkdir(dir, { recursive: true });
+      const stale = path.join(dir, `${randomUUID()}.upload`);
+      const recent = path.join(dir, `${randomUUID()}.upload`);
+      const other = path.join(dir, 'notes.upload.txt');
+      for (const file of [stale, recent, other]) await writeFile(file, 'x');
+      const old = new Date(Date.now() - 25 * 3_600_000);
+      await utimes(stale, old, old);
+      await utimes(other, old, old);
+      await utimes(recent, new Date(Date.now() - 23 * 3_600_000), new Date(Date.now() - 23 * 3_600_000));
+
+      const result = await A.cleanup.runSoftwareUploadSessionCleanup();
+
+      expect(existsSync(stale)).toBe(false);
+      expect(existsSync(recent)).toBe(true);
+      expect(existsSync(other)).toBe(true);
+      expect(result.orphanFilesRemoved).toBeGreaterThanOrEqual(1);
+      await rm(recent);
+      await rm(other);
+    });
+  }
 });

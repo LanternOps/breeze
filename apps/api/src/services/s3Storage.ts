@@ -395,11 +395,16 @@ async function getRemoteObjectState(
 export async function uploadBinary(localPath: string, s3Key: string, checksum?: string): Promise<void> {
   const bucket = requireBucket();
   const client = getS3Client();
-  const body = createReadStream(localPath);
+  // Stat first: a missing file throws here, before any stream exists (#14327).
   const stat = statSync(localPath);
+  const body = createReadStream(localPath);
+  // Until the SDK reads the body, a failed open or read has no other listener,
+  // and an unhandled stream error ends the process. It fails the upload instead.
+  const bodyFailed = new Promise<never>((_resolve, reject) => { body.once('error', reject); });
+  bodyFailed.catch(() => undefined);
 
   try {
-    await client.send(
+    const sent = client.send(
       new PutObjectCommand({
         Bucket: bucket,
         Key: s3Key,
@@ -409,11 +414,16 @@ export async function uploadBinary(localPath: string, s3Key: string, checksum?: 
         Metadata: checksum ? { sha256: checksum } : undefined,
       })
     );
+    // When the body fails first, the request's own failure comes later and is not awaited.
+    sent.catch(() => undefined);
+    await Promise.race([sent, bodyFailed]);
   } catch (err) {
     // Bare `client.send` used to let every storage fault reach the global error
     // handler as an opaque 500 (#2794). Classify + log here so both the API
     // caller and `docker logs breeze-api` get something actionable.
     throw wrapS3Failure('uploadBinary', bucket, s3Key, err);
+  } finally {
+    body.destroy();
   }
 }
 
