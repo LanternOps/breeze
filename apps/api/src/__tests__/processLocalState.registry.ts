@@ -534,6 +534,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/jobs/quoteSendQueue.ts#worker': BULLMQ_WORKER,
   'apps/api/src/jobs/recoveryMediaWorker.ts#recoveryMediaQueue': BULLMQ_QUEUE,
   'apps/api/src/jobs/recoveryMediaWorker.ts#recoveryMediaWorkerInstance': BULLMQ_WORKER,
+  'apps/api/src/jobs/registerScheduler.ts#registrations': { kind: 'per-process-ok', reason: 'the job schedulers this process registered, kept so it can write them back after Redis loses them; each of N processes replays only its own, and the upsert is idempotent' },
   'apps/api/src/jobs/reliabilityRetention.ts#retentionQueue': BULLMQ_QUEUE,
   'apps/api/src/jobs/reliabilityRetention.ts#retentionWorker': BULLMQ_WORKER,
   'apps/api/src/jobs/reliabilityWorker.ts#reliabilityQueue': BULLMQ_QUEUE,

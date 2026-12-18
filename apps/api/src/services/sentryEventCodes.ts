@@ -102,6 +102,8 @@ export const SENTRY_EVENT_CODES = [
   'redis_memory_high',
   /** Redis memory watchdog itself threw while evaluating (e.g. Redis down). */
   'redis_memory_check_failed',
+  /** Redis lost this process's job schedulers and they were registered again (#13592). */
+  'job_schedulers_restored',
   /** A compare-and-set write that expected rows affected zero (BREEZE-X). */
   'db_write_expecting_rows_zero',
 
