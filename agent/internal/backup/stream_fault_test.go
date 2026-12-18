@@ -93,7 +93,7 @@ func runStorageFault(t *testing.T, src, fault string, code syscall.Errno, mode s
 		cfg := BackupConfig{Provider: p, Paths: []string{src}, StagingDir: stage, AgentID: "device"}
 		identity := journalIdentity(p, cfg.Paths)
 		seedVerifiedJournal(t, stage, identity, "fixed", "")
-		logs := &fallbackLog{journal: filepath.Join(stage, journalFileName(identity))}
+		logs := &fallbackLog{journal: filepath.Join(defaultTestJournal(t), journalFileName(identity))}
 		if strings.HasPrefix(fault, "server-") {
 			base := "base"
 			cfg.BaseSnapshotID = &base

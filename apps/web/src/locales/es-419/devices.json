@@ -5838,6 +5838,7 @@
     "matching": {
       "title": "{{action}}: todos los dispositivos coincidentes",
       "included": "Incluidos: {{formatted}}",
+      "lockOfflineExpiry": "Un dispositivo sin conexión solo se bloquea si se reconecta en {{minutes}} minutos; después, el bloqueo vence y nunca se ejecuta.",
       "skippedHeading": "Omitidos:",
       "skipped": {
         "excluded": "Desmarcados: {{formatted}}",
