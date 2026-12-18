@@ -159,6 +159,32 @@ describe.each(['terminal', 'files'] as const)('RemoteDeviceLauncherPage (%s) fol
     expect(server.queries).toHaveLength(0);
   });
 
+  it('a partner with no organizations sees the empty state and nothing is read', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: false, error: null, organizationsLoaded: true, organizations: [] } as never);
+    const server = serve();
+    render(<RemoteDeviceLauncherPage mode={mode} />);
+
+    expect(await screen.findByTestId('remote-launcher-empty')).toBeInTheDocument();
+    expect(server.queries).toHaveLength(0);
+  });
+
+  it('moving from all organizations to one clears the selection, narrows the list and hides the Organization column', async () => {
+    selectOrg(null);
+    const server = serve();
+    render(<RemoteDeviceLauncherPage mode={mode} />);
+
+    fireEvent.click((await screen.findAllByTestId(`${LIST}-table-select-agent:${uuid(1)}`))[0]!);
+    await screen.findByTestId(`${LIST}-bulk`);
+    await waitFor(() => expect(organizationHeader().length).toBeGreaterThan(0));
+
+    act(() => selectOrg(ORG_A));
+
+    await waitFor(() => expect(server.queries[server.queries.length - 1]!.scope).toEqual({ orgIds: [ORG_A] }));
+    await screen.findByTestId(`${LIST}-table`);
+    await waitFor(() => expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull());
+    expect(organizationHeader()).toHaveLength(0);
+  });
+
   it('on all organizations, it lists every authorized organization and shows whose devices they are', async () => {
     selectOrg(null);
     const server = serve();
