@@ -280,6 +280,7 @@ export function useLinkGroupLayout({
                   className="flex w-full flex-col items-start gap-1 pl-7 text-left text-xs text-muted-foreground hover:text-foreground"
                   data-testid={`${testId}-multiboot-expand-${row.id}`}
                 >
+                  <span className="sr-only">{t('deviceListV2.multiboot.show', { count, name })}</span>
                   {folded.map((profile) => (
                     <span
                       key={profile.id}

@@ -169,6 +169,15 @@ describe('DeviceListView: multi-boot link groups (#14464)', () => {
     for (const n of [1, 6]) expect(rowOf(n).className).not.toContain(EDGE);
   });
 
+  it('turning multi-boot groups off leaves VM host nesting as it is', async () => {
+    serveDeviceList(fetchMock, () => ({ rows: [guest(2), plain(4), host(3)], total: 3 }));
+    renderView({ multibootGroups: false });
+    await screen.findByTestId(`${LIST}-table`);
+    await within(table()).findAllByRole('row');
+    expect(drawn()).toEqual(['pc-4', 'hv-3', 'vm-2']);
+    expect(within(table()).getByTestId(`${LIST}-vm-toggle-${uuid(3)}`)).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('follows the setting while the list is open', async () => {
     await show([profile(1, 'online'), plain(4), profile(6, 'offline')]);
     expect(drawn()).toEqual(['mb-1', 'pc-4']);
@@ -200,6 +209,16 @@ describe('DeviceListView: multi-boot link groups (#14464)', () => {
     expect(tickOf(6)).not.toBeChecked();
   });
 
+  it('expanded profiles are drawn rows again: "select page" ticks them', async () => {
+    await show([profile(3, 'online'), profile(6, 'offline'), plain(4)]);
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
+    expect(bulkCount()).toHaveTextContent('2 selected');
+    fireEvent.click(toggleOf(3));
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
+    expect(bulkCount()).toHaveTextContent('3 selected');
+    expect(tickOf(6)).toBeChecked();
+  });
+
   it('arrow keys skip the folded profiles', async () => {
     await show([profile(3, 'online'), profile(6, 'offline'), plain(4)]);
     const link = (n: number) => within(rowOf(n).querySelector('[data-name-cell]') as HTMLElement).getByRole('link');
@@ -221,6 +240,14 @@ describe('DeviceListView: multi-boot link groups (#14464)', () => {
     }
     for (const n of [1, 4, 5]) expect(rowOf(n).className).not.toContain(EDGE);
     expect(screen.queryByTestId(`${LIST}-multiboot-toggle-${uuid(2)}`)).toBeNull();
+  });
+
+  it('an all-offline group stays plain rows in place while the setting is off', async () => {
+    writeLinkedProfileCollapsePreference('off');
+    await show([plain(1), profile(2, 'offline'), plain(4), profile(6, 'offline')]);
+    expect(drawn()).toEqual(['pc-1', 'mb-2', 'pc-4', 'mb-6']);
+    for (const n of [2, 6]) expect(rowOf(n).className).not.toContain(EDGE);
+    expect(screen.queryByTestId(`${LIST}-multiboot-offline-${uuid(2)}`)).toBeNull();
   });
 
   it('two profiles online at once stay plain rows, as in the earlier list', async () => {
