@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
   addMock, upsertMock, getRepeatableJobsMock, removeRepeatableByKeyMock,
-  selectMock, deleteMock, unlinkMock, readdirMock, statMock,
+  selectMock, deleteMock, unlinkMock, readdirMock, statMock, dirLstatMock, realpathMock,
   withSystemDbAccessContextMock, capturedWorkerProcessor,
 } = vi.hoisted(() => ({
   addMock: vi.fn(),
@@ -13,7 +13,10 @@ const {
   deleteMock: vi.fn(),
   unlinkMock: vi.fn(async () => undefined),
   readdirMock: vi.fn(async (_dir?: string): Promise<string[]> => []),
-  statMock: vi.fn(async (): Promise<{ mtimeMs: number; isFile: () => boolean }> => ({ mtimeMs: 0, isFile: () => true })),
+  statMock: vi.fn(async (_path?: string): Promise<{ mtimeMs: number; ctimeMs?: number; isFile: () => boolean }> => ({ mtimeMs: 0, ctimeMs: 0, isFile: () => true })),
+  // The upload directory itself, and where it resolves to.
+  dirLstatMock: vi.fn(async () => ({ isDirectory: () => true, isSymbolicLink: () => false, isFile: () => false })),
+  realpathMock: vi.fn(async (p: string) => p),
   withSystemDbAccessContextMock: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   capturedWorkerProcessor: { current: null as null | ((job: unknown) => Promise<unknown>) },
 }));
@@ -52,7 +55,8 @@ vi.mock('node:fs/promises', () => ({
     };
   },
   stat: statMock,
-  lstat: statMock,
+  lstat: async (p: string) => (p.endsWith('breeze-uploads') ? dirLstatMock() : statMock(p)),
+  realpath: (p: string) => realpathMock(p),
 }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn(() => ({})) }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
@@ -96,7 +100,9 @@ describe('softwareUploadSessionCleanup', () => {
     getRepeatableJobsMock.mockResolvedValue([]);
     selectMock.mockReset();
     readdirMock.mockResolvedValue([]);
-    statMock.mockResolvedValue({ mtimeMs: 0, isFile: () => true });
+    statMock.mockResolvedValue({ mtimeMs: 0, ctimeMs: 0, isFile: () => true });
+    dirLstatMock.mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false, isFile: () => false });
+    realpathMock.mockImplementation(async (p: string) => p);
     delete process.env.SOFTWARE_UPLOAD_SESSION_CLEANUP_ENABLED;
     delete process.env.SOFTWARE_UPLOAD_SESSION_IDLE_TTL_HOURS;
     delete process.env.SOFTWARE_UPLOAD_SESSION_MAX_AGE_HOURS;
@@ -275,6 +281,7 @@ describe('softwareUploadSessionCleanup', () => {
         'notes.txt',
       ]);
       liveRows([{ id: LIVE }]);
+      liveRows([]); // the legacy file's lookup
 
       const result = await capturedWorkerProcessor.current!({ name: __testOnly.JOB_NAME });
 
@@ -430,6 +437,120 @@ describe('softwareUploadSessionCleanup', () => {
       expect(unlinkMock).not.toHaveBeenCalled();
       expect(captureException).not.toHaveBeenCalled();
       expect(result).toMatchObject({ orphanFilesRemoved: 0 });
+    });
+
+    describe('legacy multipart staging files', () => {
+      const LEGACY = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+      const LEGACY_FILE = `${LEGACY}.upload`;
+      const run = () => capturedWorkerProcessor.current!({ name: __testOnly.JOB_NAME });
+      const hoursAgo = (h: number) => Date.now() - h * 3_600_000;
+
+      it('leaves a file whose status changed within the age limit, however old its modification time', async () => {
+        await initializeSoftwareUploadSessionCleanupWorker();
+        noStaleRows();
+        readdirMock.mockResolvedValueOnce([LEGACY_FILE]);
+        liveRows([]);
+        statMock.mockResolvedValueOnce({ mtimeMs: hoursAgo(48), ctimeMs: hoursAgo(1), isFile: () => true });
+
+        const result = await run();
+
+        expect(unlinkMock).not.toHaveBeenCalled();
+        expect(result).toMatchObject({ orphanFilesRemoved: 0 });
+      });
+
+      it('leaves a file modified within the age limit, however old its status change', async () => {
+        await initializeSoftwareUploadSessionCleanupWorker();
+        noStaleRows();
+        readdirMock.mockResolvedValueOnce([LEGACY_FILE]);
+        liveRows([]);
+        statMock.mockResolvedValueOnce({ mtimeMs: hoursAgo(1), ctimeMs: hoursAgo(48), isFile: () => true });
+
+        expect(await run()).toMatchObject({ orphanFilesRemoved: 0 });
+        expect(unlinkMock).not.toHaveBeenCalled();
+      });
+
+      it('leaves a file a session row names, by path or by id', async () => {
+        await initializeSoftwareUploadSessionCleanupWorker();
+        noStaleRows();
+        const BY_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+        readdirMock.mockResolvedValueOnce([LEGACY_FILE, `${BY_ID}.upload`]);
+        liveRows([
+          { id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', tempPath: join(DIR, LEGACY_FILE) } as { id: string },
+          { id: BY_ID, tempPath: '/elsewhere' } as { id: string },
+        ]);
+
+        expect(await run()).toMatchObject({ orphanFilesRemoved: 0 });
+        expect(unlinkMock).not.toHaveBeenCalled();
+      });
+
+      it('skips legacy files in a directory that is a symbolic link, and still sweeps session files there', async () => {
+        await initializeSoftwareUploadSessionCleanupWorker();
+        noStaleRows();
+        dirLstatMock.mockResolvedValue({ isDirectory: () => false, isSymbolicLink: () => true, isFile: () => false });
+        readdirMock.mockResolvedValueOnce([LEGACY_FILE, `session-${ORPHAN}.part`]);
+        selectMock.mockReturnValue({ from: () => ({ where: () => Promise.resolve([]) }) });
+
+        const result = await run();
+
+        expect(unlinkMock).toHaveBeenCalledTimes(1);
+        expect(unlinkMock).toHaveBeenCalledWith(join(DIR, `session-${ORPHAN}.part`));
+        expect(result).toMatchObject({ orphanFilesRemoved: 1 });
+      });
+
+      it('skips legacy files in a directory that resolves somewhere else', async () => {
+        await initializeSoftwareUploadSessionCleanupWorker();
+        noStaleRows();
+        realpathMock.mockImplementation(async (p: string) => (p === DIR ? '/srv/other' : p));
+        readdirMock.mockResolvedValueOnce([LEGACY_FILE]);
+        selectMock.mockReturnValue({ from: () => ({ where: () => Promise.resolve([]) }) });
+
+        expect(await run()).toMatchObject({ orphanFilesRemoved: 0 });
+        expect(unlinkMock).not.toHaveBeenCalled();
+      });
+
+      // 100 young files in the first batch leave the run 100 short of a whole
+      // batch when the last batch starts: it stops at the limit, not at its end.
+      const young = (i: number) => `99999999-0000-4000-8000-${String(i).padStart(12, '0')}`;
+      const legacyNames = (n: number, prefix = '00000000') => Array.from({ length: n }, (_, i) =>
+        `${prefix}-0000-4000-8000-${String(i).padStart(12, '0')}.upload`);
+      const sessionNames = (n: number, prefix = '11111111') => Array.from({ length: n }, (_, i) =>
+        `session-${prefix}-1111-4111-8111-${String(i).padStart(12, '0')}.part`);
+      const youngIsRecent = () => statMock.mockImplementation(async (p?: string) => (
+        p?.includes('99999999-') ? { mtimeMs: Date.now(), ctimeMs: Date.now(), isFile: () => true } : { mtimeMs: 0, ctimeMs: 0, isFile: () => true }));
+
+      it('never removes more than the run limit when a session batch starts near it', async () => {
+        await initializeSoftwareUploadSessionCleanupWorker();
+        noStaleRows();
+        youngIsRecent();
+        readdirMock.mockResolvedValueOnce([
+          ...Array.from({ length: 100 }, (_, i) => `${young(i)}.upload`),
+          ...legacyNames(9_900),
+          ...sessionNames(500),
+        ]);
+        selectMock.mockReturnValue({ from: () => ({ where: () => Promise.resolve([]) }) });
+
+        const result = await run();
+
+        expect(unlinkMock).toHaveBeenCalledTimes(10_000);
+        expect(result).toMatchObject({ orphanFilesRemoved: 10_000 });
+      });
+
+      it('never removes more than the run limit when a legacy batch starts near it', async () => {
+        await initializeSoftwareUploadSessionCleanupWorker();
+        noStaleRows();
+        youngIsRecent();
+        readdirMock.mockResolvedValueOnce([
+          ...Array.from({ length: 100 }, (_, i) => `session-${young(i)}.part`),
+          ...sessionNames(400),
+          ...legacyNames(10_000),
+        ]);
+        selectMock.mockReturnValue({ from: () => ({ where: () => Promise.resolve([]) }) });
+
+        const result = await run();
+
+        expect(unlinkMock).toHaveBeenCalledTimes(10_000);
+        expect(result).toMatchObject({ orphanFilesRemoved: 10_000 });
+    });
     });
 
     it('reports a failed orphan unlink and keeps going', async () => {

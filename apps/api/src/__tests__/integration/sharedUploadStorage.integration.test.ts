@@ -8,7 +8,7 @@
 import './setup';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, truncate, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Hono } from 'hono';
@@ -817,7 +817,20 @@ describe('follow-ups before the shared directory ships (#14327)', () => {
   });
 
   // Item 3: the legacy multipart route stages `<uuid>.upload` files; a killed
-  // process leaves them behind, in either mode.
+  // process leaves them behind, in either mode. No row names them, so a file is
+  // removed only once neither its modification nor its status-change time is
+  // within the session age limit. `utimes` sets the status-change time to now,
+  // so the removal runs on a clock moved 25 hours on.
+  const hoursFromNow = (h: number) => new Date(Date.now() + h * 3_600_000);
+  async function cleanupAt(instance: Instance, now: Date) {
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    try {
+      return await instance.cleanup.runSoftwareUploadSessionCleanup();
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
   for (const mode of ['configured', 'shared'] as const) {
     runDb(`the cleanup removes legacy staging files past the session age limit, mode ${mode}`, async () => {
       configure(mode);
@@ -825,27 +838,54 @@ describe('follow-ups before the shared directory ships (#14327)', () => {
       const dir = path.join(root, 'uploads');
       await mkdir(dir, { recursive: true });
       const stale = path.join(dir, `${randomUUID()}.upload`);
+      const backdated = path.join(dir, `${randomUUID()}.upload`);
       const recent = path.join(dir, `${randomUUID()}.upload`);
       const other = path.join(dir, 'notes.upload.txt');
       const notAFile = path.join(dir, `${randomUUID()}.upload`);
       try {
-        for (const file of [stale, recent, other]) await writeFile(file, 'x');
+        for (const file of [stale, backdated, recent, other]) await writeFile(file, 'x');
         await mkdir(notAFile);
-        const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
-        for (const entry of [stale, other, notAFile]) await utimes(entry, hoursAgo(25), hoursAgo(25));
-        await utimes(recent, hoursAgo(23), hoursAgo(23));
+        await utimes(backdated, hoursFromNow(-48), hoursFromNow(-48));
+        await utimes(recent, hoursFromNow(2), hoursFromNow(2));
 
-        const result = await A.cleanup.runSoftwareUploadSessionCleanup();
+        // Now: an old modification time alone is not enough.
+        await A.cleanup.runSoftwareUploadSessionCleanup();
+        expect(existsSync(backdated)).toBe(true);
+        expect(existsSync(stale)).toBe(true);
+
+        const result = await cleanupAt(A, hoursFromNow(25));
 
         expect(existsSync(stale)).toBe(false);
+        expect(existsSync(backdated)).toBe(false);
         expect(existsSync(recent)).toBe(true);
         expect(existsSync(other)).toBe(true);
         expect(existsSync(notAFile)).toBe(true);
-        expect(result.orphanFilesRemoved).toBeGreaterThanOrEqual(1);
+        expect(result.orphanFilesRemoved).toBeGreaterThanOrEqual(2);
       } finally {
         vi.unstubAllEnvs();
-        for (const entry of [stale, recent, other, notAFile]) await rm(entry, { recursive: true, force: true });
+        for (const entry of [stale, backdated, recent, other, notAFile]) await rm(entry, { recursive: true, force: true });
       }
     });
   }
+
+  runDb('the legacy sweep never follows an upload directory that is a symbolic link', async () => {
+    const target = path.join(root, 'elsewhere');
+    const link = path.join(root, 'linked-uploads');
+    await mkdir(target, { recursive: true });
+    await symlink(target, link);
+    process.env.SOFTWARE_UPLOAD_DIR = link;
+    vi.stubEnv('SOFTWARE_UPLOAD_SESSION_MAX_AGE_HOURS', '24');
+    const file = path.join(target, `${randomUUID()}.upload`);
+    try {
+      await writeFile(file, 'x');
+
+      await cleanupAt(A, hoursFromNow(25));
+
+      expect(existsSync(file)).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(link, { force: true });
+      await rm(target, { recursive: true, force: true });
+    }
+  });
 });

@@ -42,11 +42,17 @@
  * breeze-uploads directory and removes `session-<uuid>.part` files that no
  * session row references and that have not been written within the idle TTL.
  * It also removes the legacy multipart route's `<uuid>.upload` staging files
- * last written before the absolute session lifetime
- * (SOFTWARE_UPLOAD_SESSION_MAX_AGE_HOURS): that route removes its file when its
+ * that have not changed within the absolute session lifetime
+ * (SOFTWARE_UPLOAD_SESSION_MAX_AGE_HOURS), by both modification and status-change
+ * time, and that no session row names: that route removes its file when its
  * request ends, so one this old was left by a killed process (#14327), and on a
- * persistent directory nothing else would ever remove it. Anything else in the
- * directory is never touched.
+ * persistent directory nothing else would ever remove it. No row names those
+ * files, so their owner is inferred from the name and age only; the legacy part
+ * of the sweep therefore never follows a directory that is a symbolic link, or
+ * that resolves anywhere but itself, and skips it with a warning instead. An
+ * upload on that route that stalls, writing nothing for the whole lifetime, loses
+ * its file and fails, as a chunked session reaches its own absolute expiry.
+ * Anything else in the directory is never touched.
  *
  * Shared directory (#14253, `SOFTWARE_UPLOAD_DIR_SHARED`): every API process
  * sees the files, so the reap and sweep skip a session whose upload lock is held
@@ -82,9 +88,9 @@
  */
 import { Queue, Worker, Job } from 'bullmq';
 import { and, inArray, lt, or } from 'drizzle-orm';
-import { lstat, opendir, rm, unlink } from 'node:fs/promises';
+import { lstat, opendir, realpath, rm, unlink } from 'node:fs/promises';
 import type { Dir } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { db, withSystemDbAccessContext } from '../db';
 import { softwareUploadSessions } from '../db/schema';
 import { captureException } from '../services/sentry';
@@ -162,9 +168,10 @@ const LEGACY_STAGING_FILE_PATTERN =
 
 // Bounds the `IN (...)` list of one session-row lookup in the orphan sweep.
 const ORPHAN_LOOKUP_BATCH = 500;
-// Bounds how many orphan temp files one run of the orphan sweep removes. Only
-// removals count: files a live session references, or that cannot be removed,
-// do not use up the run, so a later orphan is still reached.
+// Bounds how many orphan temp files one run of the orphan sweep removes, legacy
+// staging files included; never exceeded. Only removals count: files a live
+// session references, or that cannot be removed, do not use up the run, so a
+// later orphan is still reached.
 const ORPHAN_SWEEP_MAX_REMOVALS = 10_000;
 
 /**
@@ -222,46 +229,113 @@ async function sweepOrphanUploadTempFiles(idleCutoff: Date, legacyCutoff: Date):
     captureException(err);
     return 0;
   }
+  const legacyRoot = await legacySweepRoot(dir);
 
   let removed = 0;
+  const remaining = () => ORPHAN_SWEEP_MAX_REMOVALS - removed;
   let batch = new Map<string, string>(); // file name -> session id
+  let legacyBatch: string[] = [];
   try {
     for await (const entry of handle) {
       if (LEGACY_STAGING_FILE_PATTERN.test(entry.name)) {
-        if (await removeStaleLegacyStagingFile(join(dir, entry.name), legacyCutoff)) removed += 1;
-        if (removed >= ORPHAN_SWEEP_MAX_REMOVALS) break;
-        continue;
+        if (!legacyRoot) continue;
+        legacyBatch.push(entry.name);
+        if (legacyBatch.length >= ORPHAN_LOOKUP_BATCH) {
+          removed += await removeStaleLegacyStagingFiles(dir, legacyRoot, legacyBatch, legacyCutoff, remaining());
+          legacyBatch = [];
+        }
+      } else {
+        const match = SESSION_TEMP_FILE_PATTERN.exec(entry.name);
+        if (!match?.[1]) continue;
+        batch.set(entry.name, match[1].toLowerCase());
+        if (batch.size >= ORPHAN_LOOKUP_BATCH) {
+          removed += await removeUnreferencedTempFiles(dir, batch, idleCutoff, remaining());
+          batch = new Map();
+        }
       }
-      const match = SESSION_TEMP_FILE_PATTERN.exec(entry.name);
-      if (!match?.[1]) continue;
-      batch.set(entry.name, match[1].toLowerCase());
-      if (batch.size >= ORPHAN_LOOKUP_BATCH) {
-        removed += await removeUnreferencedTempFiles(dir, batch, idleCutoff);
-        batch = new Map();
-        if (removed >= ORPHAN_SWEEP_MAX_REMOVALS) break;
-      }
+      if (remaining() <= 0) break;
     }
   } catch (err) {
     console.error(`[SoftwareUploadSessionCleanup] Failed to read upload temp directory ${dir}:`, err);
     captureException(err);
   }
-  if (batch.size > 0) removed += await removeUnreferencedTempFiles(dir, batch, idleCutoff);
+  if (batch.size > 0 && remaining() > 0) {
+    removed += await removeUnreferencedTempFiles(dir, batch, idleCutoff, remaining());
+  }
+  if (legacyRoot && legacyBatch.length > 0 && remaining() > 0) {
+    removed += await removeStaleLegacyStagingFiles(dir, legacyRoot, legacyBatch, legacyCutoff, remaining());
+  }
   return removed;
 }
 
-/** A legacy staging file last written before `cutoff`: removed. Only a regular file; never thrown. */
-async function removeStaleLegacyStagingFile(path: string, cutoff: Date): Promise<boolean> {
+/**
+ * Where the legacy part of the sweep may remove files: the upload directory's
+ * real path, or null when the directory is itself a symbolic link or resolves
+ * anywhere but where it is named. Legacy files carry no row, so a directory
+ * pointed somewhere else would have its matching files removed on name and age
+ * alone.
+ */
+async function legacySweepRoot(dir: string): Promise<string | null> {
+  const named = resolve(dir);
   try {
-    const info = await lstat(path);
-    if (!info.isFile() || info.mtimeMs >= cutoff.getTime()) return false;
+    const info = await lstat(named);
+    const real = await realpath(named);
+    const expected = join(await realpath(dirname(named)), basename(named));
+    if (!info.isSymbolicLink() && info.isDirectory() && real === expected) return real;
+    console.warn(
+      `[SoftwareUploadSessionCleanup] Not sweeping legacy staging files: upload directory ${dir} is a symbolic link or resolves to ${real}`,
+    );
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
-      console.error(`[SoftwareUploadSessionCleanup] Failed to stat legacy staging file ${path}:`, err);
+      console.error(`[SoftwareUploadSessionCleanup] Failed to resolve upload temp directory ${dir}:`, err);
       captureException(err);
     }
-    return false;
   }
-  return removeUploadSessionTempFile(path, 'legacy multipart upload');
+  return null;
+}
+
+/**
+ * One batch of legacy staging files: removed when no session row names the file
+ * and it has changed by neither modification nor status-change time since
+ * `cutoff`. Only a regular file, at most `limit` of them; never thrown.
+ */
+async function removeStaleLegacyStagingFiles(
+  dir: string,
+  root: string,
+  names: string[],
+  cutoff: Date,
+  limit: number,
+): Promise<number> {
+  const paths = names.flatMap((name) => [join(dir, name), join(root, name)]);
+  const ids = names.map((name) => name.slice(0, -'.upload'.length).toLowerCase());
+  const rows = await withSystemDbAccessContext(() => db
+    .select({ id: softwareUploadSessions.id, tempPath: softwareUploadSessions.tempPath })
+    .from(softwareUploadSessions)
+    .where(or(
+      inArray(softwareUploadSessions.tempPath, [...new Set(paths)]),
+      inArray(softwareUploadSessions.id, ids),
+    )));
+  const referencedPaths = new Set(rows.map((row) => row.tempPath));
+  const referencedIds = new Set(rows.map((row) => row.id.toLowerCase()));
+
+  let removed = 0;
+  for (const [i, name] of names.entries()) {
+    if (removed >= limit) break;
+    const path = join(root, name);
+    if (referencedIds.has(ids[i]!) || referencedPaths.has(path) || referencedPaths.has(join(dir, name))) continue;
+    try {
+      const info = await lstat(path);
+      if (!info.isFile() || Math.max(info.mtimeMs, info.ctimeMs) >= cutoff.getTime()) continue;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        console.error(`[SoftwareUploadSessionCleanup] Failed to stat legacy staging file ${path}:`, err);
+        captureException(err);
+      }
+      continue;
+    }
+    if (await removeUploadSessionTempFile(path, 'legacy multipart upload')) removed += 1;
+  }
+  return removed;
 }
 
 /** One batch of the orphan sweep: the row lookup in its own transaction, then the file work with none open. */
@@ -269,6 +343,7 @@ async function removeUnreferencedTempFiles(
   dir: string,
   candidates: Map<string, string>,
   idleCutoff: Date,
+  limit: number,
 ): Promise<number> {
   const rows = await withSystemDbAccessContext(() => db
     .select({ id: softwareUploadSessions.id })
@@ -278,6 +353,7 @@ async function removeUnreferencedTempFiles(
 
   let removed = 0;
   for (const [name, id] of candidates) {
+    if (removed >= limit) break;
     if (referenced.has(id)) continue;
     const path = join(dir, name);
     // Measured without following links: only a regular file is ours to

@@ -27,7 +27,7 @@ export interface StoredModel { payload: Payload; expiresAt: Date | null }
 const idHash = (id: string) => createHash('sha256').update(id).digest('hex');
 const entryPrefix = (model: string) => `oauth:model:${model}:`;
 const indexKey = (model: string) => `oauth:model-index:${model}`;
-/** The same members as the index, scored by when each record expires (none for a record without a TTL). */
+/** The same members as the index, scored by when each record expires (+inf for a record without a TTL). */
 const expiryKey = (model: string) => `oauth:model-expiry:${model}`;
 
 /** 503 with the RFC 6749 code a client retries on; never says what is down. */
@@ -60,6 +60,14 @@ async function withRedis<T>(act: (redis: Redis) => Promise<T>): Promise<T> {
 // an expired newer one still counts. Their records are already gone by TTL.
 // Both indexes live as long as the longest-lived record, or without end once a
 // record without a TTL is in them.
+// Every member of the index has an expiry score, so the two hold as many
+// members. Members the previous release indexed have none (#14376): when the
+// sizes differ, each member without a score is scored from its record's own
+// TTL, or leaves the index when its record is gone, and an expiry entry whose
+// member left the index goes too. That previous release held the index at the
+// cap, so this is one pass over at most the cap's worth of members, and once
+// the sizes agree it does not run again. While a previous-release process still
+// writes, a member it adds goes unscored until the next pass.
 const SAVE_CAPPED_LUA = `
 local index_ttl = redis.call('PTTL', KEYS[2])
 if ARGV[2] == '' then
@@ -69,6 +77,23 @@ else
 end
 local now = redis.call('TIME')
 local now_ms = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000)
+if redis.call('ZCARD', KEYS[2]) ~= redis.call('ZCARD', KEYS[3]) then
+  for _, member in ipairs(redis.call('ZRANGE', KEYS[2], 0, -1)) do
+    if not redis.call('ZSCORE', KEYS[3], member) then
+      local ttl = redis.call('PTTL', ARGV[4] .. member)
+      if ttl == -2 then
+        redis.call('ZREM', KEYS[2], member)
+      elseif ttl == -1 then
+        redis.call('ZADD', KEYS[3], '+inf', member)
+      else
+        redis.call('ZADD', KEYS[3], now_ms + ttl, member)
+      end
+    end
+  end
+  for _, member in ipairs(redis.call('ZRANGE', KEYS[3], 0, -1)) do
+    if not redis.call('ZSCORE', KEYS[2], member) then redis.call('ZREM', KEYS[3], member) end
+  end
+end
 local expired = redis.call('ZRANGEBYSCORE', KEYS[3], '-inf', now_ms)
 for i = 1, #expired, 1000 do
   redis.call('ZREM', KEYS[2], unpack(expired, i, math.min(i + 999, #expired)))
@@ -76,7 +101,7 @@ end
 redis.call('ZREMRANGEBYSCORE', KEYS[3], '-inf', now_ms)
 redis.call('ZADD', KEYS[2], now[1] * 1000000 + now[2], ARGV[5])
 if ARGV[2] == '' then
-  redis.call('ZREM', KEYS[3], ARGV[5])
+  redis.call('ZADD', KEYS[3], '+inf', ARGV[5])
 else
   redis.call('ZADD', KEYS[3], now_ms + tonumber(ARGV[2]), ARGV[5])
 end

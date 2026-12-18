@@ -217,6 +217,51 @@ describe('an OAuth provider model without a table, on two API processes', () => 
     await expect(adapter(B, 'PushedAuthorizationRequest').find('new-1')).resolves.toEqual({ jti: 'new-1' });
   });
 
+  // The previous release's members carry no expiry score, so an inherited
+  // record that has already expired would still count toward the cap.
+  it('an expired record inherited from the previous release leaves before a live older one is dropped for room', async () => {
+    const hash = (id: string) => createHash('sha256').update(id).digest('hex');
+    const redis = getTestRedis();
+    const record = (id: string) => `oauth:model:PushedAuthorizationRequest:${hash(id)}`;
+    // Previous release: an older live record A, a newer B whose record has expired.
+    await redis.set(record('inherited-a'), JSON.stringify({
+      payload: {}, restoreJti: true, save: randomUUID(), expiresAt: Date.now() + 60_000,
+    }), 'PX', 60_000);
+    await redis.zadd('oauth:model-index:PushedAuthorizationRequest', 1, hash('inherited-a'), 2, hash('inherited-b'));
+
+    await A.store.saveRedisModel('PushedAuthorizationRequest', 'arrives-c', { jti: 'arrives-c' }, { expiresInSeconds: 60, cap: 2 });
+
+    await expect(adapter(B, 'PushedAuthorizationRequest').find('inherited-a')).resolves.toEqual({ jti: 'inherited-a' });
+    await expect(adapter(B, 'PushedAuthorizationRequest').find('arrives-c')).resolves.toEqual({ jti: 'arrives-c' });
+    expect(await redis.zrange('oauth:model-index:PushedAuthorizationRequest', 0, -1))
+      .toEqual([hash('inherited-a'), hash('arrives-c')]);
+    // A is now scored by its own record's TTL; the two indexes agree again.
+    const scoreA = Number(await redis.zscore('oauth:model-expiry:PushedAuthorizationRequest', hash('inherited-a')));
+    expect(scoreA).toBeGreaterThan(Date.now() + 55_000);
+    expect(scoreA).toBeLessThanOrEqual(Date.now() + 60_000);
+    expect(await redis.zcard('oauth:model-expiry:PushedAuthorizationRequest')).toBe(2);
+  });
+
+  it('an inherited record without a TTL is scored as never expiring, and a stale expiry entry is removed', async () => {
+    const hash = (id: string) => createHash('sha256').update(id).digest('hex');
+    const redis = getTestRedis();
+    await redis.set(`oauth:model:RegistrationAccessToken:${hash('forever')}`, JSON.stringify({
+      payload: {}, restoreJti: true, save: randomUUID(), expiresAt: null,
+    }));
+    await redis.zadd('oauth:model-index:RegistrationAccessToken', 1, hash('forever'));
+    // A member a previous-release writer dropped from the index only.
+    await redis.zadd('oauth:model-expiry:RegistrationAccessToken', Date.now() + 60_000, hash('dropped'));
+    await redis.zadd('oauth:model-index:RegistrationAccessToken', 2, hash('unscored-gone'));
+
+    await adapter(A, 'RegistrationAccessToken').upsert('next', { jti: 'next' }, 60);
+
+    expect(await redis.zscore('oauth:model-expiry:RegistrationAccessToken', hash('forever'))).toBe('inf');
+    expect(await redis.zscore('oauth:model-expiry:RegistrationAccessToken', hash('dropped'))).toBeNull();
+    expect(await redis.zscore('oauth:model-index:RegistrationAccessToken', hash('unscored-gone'))).toBeNull();
+    expect(await redis.zcard('oauth:model-index:RegistrationAccessToken'))
+      .toBe(await redis.zcard('oauth:model-expiry:RegistrationAccessToken'));
+  });
+
   it('trims more expired entries than one ZREM call takes', async () => {
     const redis = getTestRedis();
     const members = Array.from({ length: 2_500 }, (_, i) => `expired-${i}`);
@@ -230,7 +275,7 @@ describe('an OAuth provider model without a table, on two API processes', () => 
     await expect(adapter(B, 'PushedAuthorizationRequest').find('after')).resolves.toEqual({ jti: 'after' });
   });
 
-  it('keeps no expiry entry for a record saved again without a TTL, or destroyed', async () => {
+  it('scores a record saved again without a TTL as never expiring, and keeps no expiry entry once destroyed', async () => {
     const hash = (id: string) => createHash('sha256').update(id).digest('hex');
     const expiryKey = 'oauth:model-expiry:RegistrationAccessToken';
     await adapter(A, 'RegistrationAccessToken').upsert('exp-1', { jti: 'exp-1' }, 60);
@@ -238,7 +283,7 @@ describe('an OAuth provider model without a table, on two API processes', () => 
     expect(await getTestRedis().zscore(expiryKey, hash('exp-1'))).not.toBeNull();
 
     await adapter(B, 'RegistrationAccessToken').upsert('exp-1', { jti: 'exp-1' });
-    expect(await getTestRedis().zscore(expiryKey, hash('exp-1'))).toBeNull();
+    expect(await getTestRedis().zscore(expiryKey, hash('exp-1'))).toBe('inf');
     // Follows the index: no end once a record without a TTL is in it.
     expect(await getTestRedis().pttl(expiryKey)).toBe(-1);
     await adapter(B, 'RegistrationAccessToken').destroy('exp-2');
