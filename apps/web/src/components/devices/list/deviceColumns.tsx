@@ -43,6 +43,7 @@ import {
   metricCell,
   numberCell,
   optionalVersionCell,
+  helperVersionCell,
   organizationCell,
   osCell,
   osVersionCell,
@@ -176,7 +177,7 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
       exportValue: (r) => str(r.watchdogVersion),
     },
     helperVersion: {
-      cell: (r) => optionalVersionCell(env, r, r.helperVersion, `device-${r.id}-helper-version`),
+      cell: (r) => helperVersionCell(env, r),
       card: 'hidden',
       exportValue: (r) => str(r.helperVersion),
     },

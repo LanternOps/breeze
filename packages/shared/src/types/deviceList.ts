@@ -271,6 +271,35 @@ export interface DeviceSummary {
   warrantyStatus?: string | null;
   /** Only with `fields: ['customFields']`: the device's custom-field values by field key (agent rows; asset rows get `{}`). */
   customFields?: Record<string, unknown>;
+  /**
+   * Agent rows only: the row badges of the device list (#13863), read from the
+   * device's own row and its reliability row. Network and manual rows leave
+   * them out, as they leave out `assetType` the other way round.
+   */
+  /** Why the server withholds agent update offers (#6449): the "update withheld" badge. */
+  updateOfferWithheldReason?: string | null;
+  /** The agent self-update being attempted (#4073): the "update stuck" badge. */
+  updateAttemptTargetVersion?: string | null;
+  updateAttemptStartedAt?: string | null;
+  updateAttemptLastAt?: string | null;
+  /** The Assist install problem the agent reports (#6925): the Assist badge. */
+  helperInstallIssue?: string | null;
+  /**
+   * The kind of an active control-plane block (#8868); null when there is none
+   * or it is too old to show (`deriveControlPlaneBlockListView`).
+   */
+  controlPlaneBlockKind?: string | null;
+  /** Set when the block is shown as last known: the device stopped reporting it. */
+  controlPlaneBlockLastKnownAt?: string | null;
+  /** The device this enrollment may be replacing (#2764): the "possible duplicate" badge. */
+  possibleReplacementOfDeviceId?: string | null;
+  /** Since when the main agent is silent (#851); the badge needs the watchdog not offline. */
+  mainAgentSilentSince?: string | null;
+  watchdogStatus?: string | null;
+  /** The reliability trend (`improving`, `stable`, `degrading`). */
+  reliabilityTrend?: string | null;
+  /** The reliability score is provisional (a recent fix or reimage, #5876). */
+  reliabilityProvisional?: boolean;
   /** Network and manual rows only (W3a1): the asset's type (the discovered asset type enum). */
   assetType?: string;
   /** Network and manual rows only: what the scan or the person recorded. */
