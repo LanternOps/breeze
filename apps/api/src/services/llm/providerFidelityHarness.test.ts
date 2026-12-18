@@ -345,6 +345,17 @@ describe('runFidelityCheck', () => {
     expect(JSON.stringify(result)).not.toContain(TEST_API_KEY);
   });
 
+  it('keeps the actionable tail of a long provider error in the saved detail (#14453)', async () => {
+    anthropicState.create.mockRejectedValueOnce(new Error(`${'y'.repeat(900)} ACTIONABLE_TAIL key ${TEST_API_KEY}`));
+
+    const result = await runFidelityCheck(INPUT);
+
+    const detail = stepByName(result, FIDELITY_STEP_NAMES.directToolUse).detail ?? '';
+    expect(detail).toContain('ACTIONABLE_TAIL');
+    expect(detail).not.toContain(TEST_API_KEY);
+    expect(detail.length).toBeLessThanOrEqual(2500);
+  });
+
   it('never passes when the subprocess stage is skipped because the SDK binary is unavailable', async () => {
     stageOkAnthropic();
     sdkState.query = vi.fn(() => {

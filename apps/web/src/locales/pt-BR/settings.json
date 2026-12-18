@@ -613,6 +613,8 @@
       "verifyQueued": "Verificação do modelo na fila",
       "verifyFailed": "Não foi possível enfileirar a verificação do modelo.",
       "verifyGatewayHint": "Executa um teste de chamada de ferramentas no seu endpoint. Veja a nota de custo acima.",
+      "verifyFailureTitle": "Por que a verificação falhou",
+      "verifyNeedsResponsesApi": "Este modelo não aceita ferramentas de função na API Chat Completions. Ele precisa da API Responses, que o Breeze ainda não oferece nesta conexão.",
       "remove": "Remover modelo",
       "removeTitle": "Remover este modelo?",
       "removeMessage": "“{{model}}” será excluído desta conexão. O histórico de uso e custos é mantido. Você pode adicioná-lo novamente depois.",
