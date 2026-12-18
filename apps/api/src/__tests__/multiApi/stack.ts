@@ -96,6 +96,18 @@ export async function metric(base: string, name: string): Promise<number> {
   return Number(line.slice(name.length + 1));
 }
 
+/** One labelled sample from a process's own metrics, e.g. `result="overflow"`. */
+export async function labelledMetric(base: string, name: string, labels: string): Promise<number> {
+  const res = await fetch(`${base}/metrics/scrape`, {
+    headers: { authorization: `Bearer ${setting('METRICS_SCRAPE_TOKEN')}` },
+  });
+  const body = await res.text();
+  if (res.status !== 200) throw new Error(`scrape ${base}: HTTP ${res.status}`);
+  const line = body.split('\n').find((l) => l.startsWith(`${name}{${labels}} `));
+  if (!line) throw new Error(`scrape ${base}: no ${name}{${labels}}`);
+  return Number(line.slice(line.lastIndexOf(' ') + 1));
+}
+
 /**
  * Requests a process answered, from its own `http_requests_total`, summed over
  * the route templates that start with `prefix`: which process served a request.

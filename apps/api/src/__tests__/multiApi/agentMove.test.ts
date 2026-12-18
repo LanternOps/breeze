@@ -17,7 +17,7 @@ import { request, type IncomingHttpHeaders } from 'node:http';
 import type Redis from 'ioredis';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
-  Admin, API_1, API_2, docker, eventually, openRedis, ownerOf, PROXY, SimAgent, sleep, sql, stackSettled, type CommandFrame,
+  Admin, API_1, API_2, docker, eventually, labelledMetric, openRedis, ownerOf, PROXY, SimAgent, sleep, sql, stackSettled, type CommandFrame,
 } from './stack';
 
 const VIA_1 = `${PROXY}/i/api-1`;
@@ -30,6 +30,7 @@ const AGENT_MOVED_CLOSE_CODE = 4043;
 /** The web console's waits before each attempt of a restart, in ms. */
 const RESTART_WAITS_MS = [1_000, 2_000, 4_000, 8_000];
 const TARGET = '10.77.0.10';
+const STOP_ID = /^term-stop-([0-9a-f-]{36})-\d+(?:-r\d+)?$/;
 
 interface Ticket { ticket: string; slotUrl?: string }
 interface Refusal { code?: string; slotUrl?: string; error?: string }
@@ -99,8 +100,12 @@ describe('an agent that moves during a remote session, on two real API processes
   const tunnels: string[] = [];
 
   const commands = (agent: SimAgent, type: string) => agent.received.filter((frame) => frame.type === type).map((frame) => frame.id);
-  /** The sessions whose shell the agent was told to stop. A repeated stop has its own id, `term-stop-<session>-r<n>`. */
-  const stopped = (agent: SimAgent) => commands(agent, 'terminal_stop').map((id) => id.replace(/^term-stop-/, '').replace(/-r\d+$/, ''));
+  /**
+   * The sessions whose shell the agent was told to stop. With slots a stop names
+   * the generation that issued it, and a repeat has its own id:
+   * `term-stop-<session>-<generation>-r<n>` (#14399 item 2).
+   */
+  const stopped = (agent: SimAgent) => commands(agent, 'terminal_stop').map((id) => STOP_ID.exec(id)?.[1] ?? id);
 
   async function agentOn(owner: string): Promise<SimAgent> {
     const agent = await SimAgent.enroll(owner, key);
@@ -416,7 +421,9 @@ describe('an agent that moves during a remote session, on two real API processes
     await move(agent, API_2);
     await viewer.movedWithin(5_000);
     await eventually('the stop to be repeated', 30_000, async () => commands(agent, 'terminal_stop')[1]);
-    expect(commands(agent, 'terminal_stop')).toEqual([`term-stop-${id}`, expect.stringMatching(new RegExp(`^term-stop-${id}-r\\d+$`))]);
+    expect(commands(agent, 'terminal_stop')).toEqual([
+      expect.stringMatching(new RegExp(`^term-stop-${id}-\\d+$`)), expect.stringMatching(new RegExp(`^term-stop-${id}-\\d+-r\\d+$`)),
+    ]);
     await sleep(15_000);
     expect(commands(agent, 'terminal_stop'), 'and not after the agent said it is done').toHaveLength(2);
   }, 90_000);
@@ -456,4 +463,115 @@ describe('an agent that moves during a remote session, on two real API processes
     await agent.connect(API_2);
     await eventually('the shell to be stopped', 20_000, async () => stopped(agent).includes(id) || undefined);
   }, 60_000);
+
+  describe('follow-ups of #14399', () => {
+    /** The periodic check of a viewer socket runs every 30 s from its open (PING_INTERVAL_MS of each route). */
+    const CHECK_MS = 30_000;
+    const deviceStatus = (agent: SimAgent) => value(`SELECT status FROM devices WHERE id = '${agent.deviceId}'`);
+    const until = (at: number) => sleep(Math.max(0, at - Date.now()));
+
+    const stops = (base: string, result: string) => labelledMetric(base, 'breeze_agent_session_stops_total', `result="${result}"`);
+
+    it('item 1: a periodic check inside the grace ends no session whose agent comes back to its process: terminal, desktop WebSocket and tunnel', async () => {
+      const kinds = [
+        { name: 'terminal', input: 'terminal_data' },
+        { name: 'desktop', input: 'desktop_input' },
+        { name: 'tunnel', input: 'tunnel_data' },
+      ] as const;
+      await Promise.all(kinds.map(async ({ name, input }) => {
+        const agent = await agentOn(API_1);
+        let viewer: Viewer;
+        let id: string;
+        if (name === 'tunnel') {
+          ({ viewer, id } = await openVnc(PROXY, agent));
+        } else {
+          ({ viewer, id } = await openSession(PROXY, agent, name));
+          if (name === 'desktop') {
+            const start = await eventually('the stream start', 5_000, async () => commands(agent, 'desktop_stream_start')[0]);
+            agent.send({ type: 'command_result', commandId: start, status: 'completed', result: { sessionId: id, screenWidth: 800, screenHeight: 600 } });
+            await eventually('the desktop', 5_000, async () => viewer.frames.some(({ type }) => type === 'connected') || undefined);
+          }
+        }
+        const opened = Date.now();
+        // Gone 4 s before its check, back 4 s after it: inside the 10 s grace.
+        await until(opened + CHECK_MS - 4_000);
+        agent.close();
+        const closedAt = Date.now();
+        await eventually(`${name}: the device written offline`, 3_000, async () => deviceStatus(agent) === 'offline' || undefined);
+        await until(opened + CHECK_MS + 4_000);
+        expect(viewer.closed, `${name}: ended by the check while its agent was away`).toBeNull();
+        await agent.connect(API_1);
+        await online(agent);
+        if (name === 'terminal') viewer.socket.send(JSON.stringify({ type: 'data', data: 'ls' }));
+        if (name === 'desktop') viewer.socket.send(JSON.stringify({ type: 'input', event: { type: 'mouse_move', x: 1, y: 1 } }));
+        if (name === 'tunnel') viewer.socket.send(new Uint8Array([1, 2, 3]));
+        await eventually(`${name}: the input`, 5_000, async () => commands(agent, input)[0]);
+        await until(closedAt + 11_000);
+        expect(viewer.closed, name).toBeNull();
+        expect(name === 'tunnel' ? tunnelState(id) : sessionState(id), name).toBe('active/');
+      }));
+    }, 90_000);
+
+    it('item 1: a check inside the grace of an agent that then connects elsewhere: the session ends as moved, and the console starts over', async () => {
+      const agent = await agentOn(API_1);
+      const first = await openSession(PROXY, agent, 'terminal');
+      const opened = Date.now();
+      await until(opened + CHECK_MS - 4_000);
+      agent.close();
+      await eventually('the device written offline', 3_000, async () => deviceStatus(agent) === 'offline' || undefined);
+      await until(opened + CHECK_MS + 2_000);
+      expect(first.viewer.closed, 'not ended by the check while its agent was away').toBeNull();
+      await agent.connect(API_2);
+      await first.viewer.movedWithin(5_000);
+      const second = await restart(() => openSession(PROXY, agent, 'terminal'));
+      expect(second.viewer.closed).toBeNull();
+      await becomes('the old session row', 5_000, () => sessionState(first.id), 'disconnected/connection_lost');
+    }, 90_000);
+
+    it('item 2: a stop that is repeated after its session id was taken again does not stop the new shell', async () => {
+      const agent = await agentOn(API_1);
+      let refusing = true;
+      agent.refuse = ({ type }) => (type === 'terminal_stop' && refusing ? 'command rejected, worker pool full' : undefined);
+      const { id, viewer } = await openSession(PROXY, agent, 'terminal');
+      await move(agent, API_2);
+      await viewer.movedWithin(5_000);
+      // The refusal is answered on the agent's new process and does not cross back: the old one repeats after 10 s without an answer.
+      await eventually('the old stop to be repeated', 15_000, async () => commands(agent, 'terminal_stop')[1]);
+      await becomes('the old session row', 5_000, () => sessionState(id), 'disconnected/connection_lost');
+      // The row's end failed after the old owner gave up the id: it stays open for a ticket.
+      sql(`UPDATE remote_sessions SET status = 'active', ended_at = NULL, end_reason = NULL WHERE id = '${id}'`);
+      const { ticket, slotUrl } = await admin.call<Ticket>(PROXY, 'POST', `/remote/sessions/${id}/ws-ticket`);
+      const again = await Viewer.open(`${PROXY}${slotUrl ?? ''}/api/v1/remote/sessions/${id}/ws?ticket=${ticket}`, 'connected');
+      viewers.push(again);
+      const started = await eventually('the new shell', 5_000, async () => {
+        const at = agent.received.findIndex((frame) => frame.type === 'terminal_start' && frame.id.startsWith(`term-start-${id}-`));
+        return at < 0 ? undefined : at;
+      });
+      refusing = false;
+      // The old stop would be repeated within 12.5 s of its last attempt.
+      await sleep(15_000);
+      const later = agent.received.slice(started + 1).filter((frame) => frame.type === 'terminal_stop').map((frame) => frame.id);
+      expect(later, 'a stop of the old generation reached the new shell').toEqual([]);
+      expect(again.closed).toBeNull();
+      expect(sessionState(id)).toBe('active/');
+    }, 90_000);
+
+    it('item 3: past one agent\'s share of stops, a close still reaches the agent through its new process', async () => {
+      const agent = await agentOn(API_1);
+      const count = 501;
+      const ids: string[] = [];
+      for (let i = 0; i < count; i += 1) ids.push(await createTunnel(VIA_1, { deviceId: agent.deviceId, type: 'vnc' }));
+      tunnels.splice(0);
+      const overflow = await stops(API_1, 'overflow');
+      await move(agent, API_2);
+      const closed = () => new Set(commands(agent, 'tunnel_close').map((cmd) => /^tun-close-([0-9a-f-]{36})/.exec(cmd)?.[1]));
+      await eventually('every tunnel closed on the agent', 60_000, async () => {
+        const missing = ids.filter((tunnel) => !closed().has(tunnel));
+        if (missing.length > 0) throw new Error(`${missing.length} not closed`);
+        return true;
+      });
+      expect(await stops(API_1, 'overflow'), 'one of them past the share').toBe(overflow + 1);
+    }, 180_000);
+  });
 });
+
