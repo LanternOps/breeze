@@ -79,9 +79,7 @@ vi.mock('./agentPresence', async (importOriginal) => ({
   readAgentPresence: vi.fn(async () => null),
   probeAgentPresence: vi.fn(async () => ({ present: false })),
   setAgentPresence: vi.fn(async () => {}),
-  refreshAgentPresence: vi.fn(async () => true),
-  clearAgentPresence: vi.fn(async () => true),
-  clearAgentPresenceUnfenced: vi.fn(async () => {}),
+  releaseAgentPresence: vi.fn(async () => 'released' as const),
 }));
 
 vi.mock('../db', async (importOriginal) => ({
@@ -141,7 +139,7 @@ import {
   type AgentCommand,
 } from '../routes/agentWs';
 import { RELAY_EVICT_JOB_NAME } from './agentCommandRelayEvict';
-import { clearAgentPresenceUnfenced, readAgentPresence } from './agentPresence';
+import { readAgentPresence, releaseAgentPresence } from './agentPresence';
 import { createInstrumentedQueue } from './bullmqQueue';
 import { hasDbAccessContext } from '../db';
 import { breezeRole } from '../config/env';
@@ -168,9 +166,9 @@ function command(id = `cmd-${seq}`, type = 'script'): AgentCommand {
   return { id, type, payload: { scriptId: 's-1' } } as AgentCommand;
 }
 
-type FakeWs = { send: Mock<(data: string) => void>; close: Mock<(code?: number, reason?: string) => void> };
+type FakeWs = { readyState: number; send: Mock<(data: string) => void>; close: Mock<(code?: number, reason?: string) => void> };
 function fakeWs(): FakeWs {
-  return { send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
+  return { readyState: 1, send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
 }
 
 type ConnOpts = { parked?: boolean; trustState?: 'trusted' | 'probation' | 'restricted'; connectionToken?: string };
@@ -442,6 +440,13 @@ const DISPATCH_ROWS: DispatchRow[] = [
     localWrite: false, presenceRead: true, enqueued: true,
   },
   {
+    // #13656 W2b: the owner's write threw; the frame may have gone out.
+    row: 'enqueued, ack send_failed → indeterminate, never relayed again',
+    arrange: () => { const r = remoteAgent('ack-send-failed'); ackOnAdd({ status: 'send_failed' }); return r; },
+    outcome: { status: 'indeterminate' },
+    localWrite: false, presenceRead: true, enqueued: true,
+  },
+  {
     row: 'enqueued, ack expired → expired (passed through)',
     arrange: () => { const r = remoteAgent('ack-expired'); ackOnAdd({ status: 'expired' }); return r; },
     outcome: { status: 'expired' },
@@ -665,9 +670,11 @@ const CONSUMER_ROWS: ConsumerRow[] = [
     write: false, claimAfter: undefined, claimTaken: false,
   },
   {
-    row: 'relay-send, no local connection → offline, no claim',
+    // #13656 W2b: marked as answered before the claim, so the producer may
+    // relay the command to the agent's new owner.
+    row: 'relay-send, no local connection → offline before the claim, no claim',
     arrange: () => relaySendJob('no-conn', { conn: null }),
-    ack: { status: 'offline' },
+    ack: { status: 'offline', beforeClaim: true },
     write: false, claimAfter: undefined, claimTaken: false,
   },
   {
@@ -771,14 +778,17 @@ const CONSUMER_ROWS: ConsumerRow[] = [
     write: false, claimAfter: undefined, claimTaken: true,
   },
   {
-    row: 'relay-send, sendCommandToAgent false (ws.send threw) → offline, claim RELEASED',
+    // #13656 W2b changed this row: a throwing write may have put part of the
+    // frame on the wire, so it is no longer answered `offline` with the claim
+    // released (which let the heartbeat send the command again).
+    row: 'relay-send, ws.send threw → send_failed, claim KEPT (the frame may be partly written)',
     arrange: () => {
       const r = relaySendJob('send-throws');
       r.ws.send.mockImplementation(() => { throw new Error('socket closed'); });
       return r;
     },
-    ack: { status: 'offline' },
-    write: true, claimAfter: undefined, claimTaken: true,
+    ack: { status: 'send_failed' },
+    write: true, claimAfter: 'claimed', claimTaken: true,
   },
 ];
 
@@ -1001,7 +1011,8 @@ describe('baseline 3: sendCommandToAgent, one row per branch', () => {
     expect(isAgentConnected(agentId)).toBe(r.connectedAfter);
     expect(vi.mocked(evaluateCapability).mock.calls.length > 0).toBe(r.shadowEvaluated === true);
     if (ws && !r.connectedAfter) {
-      expect(clearAgentPresenceUnfenced).toHaveBeenCalledWith(agentId);
+      // Fenced by the evicted connection's own identity (#13656 W2a).
+      expect(releaseAgentPresence).toHaveBeenCalledWith(agentId, expect.objectContaining({ connectionToken: expect.any(String) }));
     }
   });
 });

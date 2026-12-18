@@ -3,10 +3,12 @@ import { db, getCurrentDbAccessContext, withSystemDbAccessContext, withSystemDbA
 import { devices } from '../db/schema';
 import { dispatchCommandToAgent, dispatchDisposition, type DispatchDisposition } from './agentCommandRelay';
 import { refreshPayloadForDelivery } from './commandDelivery';
+import { earlierFollowUps, hasExpiredFollowUp } from './commandResultFollowUp';
 import { POWER_STATE_BARRIER_TYPES } from './commandClaimEligibility';
 import {
   claimPendingCommandForDelivery,
   countInFlightCommandsForDevice,
+  hasOlderPendingCommandOfType,
   releaseClaimedCommandDelivery,
 } from './commandDispatch';
 import { deliverByFor, resolveOfflinePolicy, type OfflinePolicy } from './commandOfflinePolicy';
@@ -19,7 +21,19 @@ import {
   hypervStagingHelperRefusal,
 } from './backupWriteHelperGate';
 import { restoreIntegrityHelperRefusal } from './backupRestoreGate';
-import { payloadCarriesRestartSuspendKey, RESTART_SUSPEND_NOT_ALLOWED_MESSAGE } from './restartSuspendFence';
+import {
+  payloadCarriesRestartSuspendKey,
+  RESTART_SUSPEND_NOT_ALLOWED_MESSAGE,
+  withRestartSuspendKey,
+} from './restartSuspendFence';
+import {
+  bitLockerAgentTooOldMessage,
+  BITLOCKER_SUSPEND_DELAY_MESSAGE,
+  decideRestartBitLocker,
+} from './restartBitLocker';
+
+const BITLOCKER_CHOICE_NOT_APPLICABLE_MESSAGE =
+  'A BitLocker choice applies only to a restart an operator sends.';
 import { captureException } from './sentry';
 import { CommandTypes } from './commandTypes';
 import {
@@ -35,7 +49,7 @@ import {
 import { deviceTenantAcceptsCommand, TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
 import { decryptCommandForDelivery, toAgentCommandFrame } from './sensitiveCommandPayload';
 
-import type { AiOriginRef } from '@breeze/shared';
+import { isOperatorRestartType, type AiOriginRef, type RestartBitLockerChoice } from '@breeze/shared';
 
 export type DispatchDeviceCommandInput = {
   deviceId: string;
@@ -52,6 +66,13 @@ export type DispatchDeviceCommandInput = {
   commandId?: string;
   /** #5022 W01 — who DECIDED this command, when an AI surface did. */
   aiOrigin?: AiOriginRef;
+  /**
+   * #13203 — the operator's choice for this one restart: `none` sends it
+   * without the BitLocker suspend. Console restart routes only; refused for a
+   * non-restart type and for an AI-decided command. Consumed here, never
+   * forwarded to the queue.
+   */
+  bitLockerChoice?: RestartBitLockerChoice;
   /**
    * #7187 — persist the row but do NOT claim or push it; return a `deliver()`
    * continuation instead (the #3445 `scriptDispatch` shape).
@@ -115,6 +136,17 @@ export type DispatchDeviceCommandResult =
         /** #12321: the payload carries the server-only BitLocker-suspend key. */
         | 'bitlocker_suspend_not_allowed'
         /**
+         * #13202: the device's patch policy suspends BitLocker before restarts,
+         * and this `reboot` / `reboot_safe_mode` carries a `delay` above 0,
+         * which the agent refuses to combine with a suspend.
+         */
+        | 'bitlocker_suspend_delay'
+        /**
+         * #13203: `bitLockerChoice` came with a non-restart type or an AI
+         * origin; only an operator's restart may carry it.
+         */
+        | 'bitlocker_choice_not_applicable'
+        /**
          * #13624: a `script` command whose requester the delivery-time check
          * would cancel for (no membership granting scripts:execute on the
          * device). See scriptRequesterAuthority.ts.
@@ -122,6 +154,17 @@ export type DispatchDeviceCommandResult =
         | typeof REQUESTER_NO_SCRIPT_AUTHORITY_REASON;
       error: string;
       trust?: { capability: 'device_execute'; reason: string };
+    }
+  | {
+      ok: false;
+      /**
+       * #13202: the device's patch policy suspends BitLocker before restarts,
+       * and its agent is below the minimum that can: the restart is not sent.
+       */
+      code: 'bitlocker_agent_too_old';
+      error: string;
+      agentVersion: string | null;
+      minAgentVersion: string;
     };
 
 /**
@@ -191,6 +234,10 @@ async function deliverCommittedDeviceCommand(
     // Persistence already committed. Returning failure would orphan the
     // caller's run even though heartbeat delivery or the reaper can still
     // finish this command. Retain its identity for result reconciliation.
+    console.error('[dispatchDeviceCommand] delivery after commit failed; the command waits for the heartbeat or the reaper', {
+      commandId: prepared.command.id, type: input.type, deviceId: input.deviceId,
+      error: error instanceof Error ? error.message : String(error),
+    });
     captureException(error instanceof Error ? error : new Error(String(error)));
     return { ok: true, command: prepared.command, delivery: 'queued_live', deliverBy: prepared.deliverBy };
   }
@@ -213,6 +260,10 @@ async function prepareDeviceCommand(
   // payload can never reach the table with the BitLocker-suspend key.
   if (payloadCarriesRestartSuspendKey(input.payload)) {
     return { ok: false, code: 'bitlocker_suspend_not_allowed', error: RESTART_SUSPEND_NOT_ALLOWED_MESSAGE };
+  }
+  // #13203: the operator's choice belongs to an operator's restart only.
+  if (input.bitLockerChoice !== undefined && (input.aiOrigin || !isOperatorRestartType(input.type))) {
+    return { ok: false, code: 'bitlocker_choice_not_applicable', error: BITLOCKER_CHOICE_NOT_APPLICABLE_MESSAGE };
   }
   const [device] = await db.select().from(devices).where(eq(devices.id, input.deviceId)).limit(1);
   if (!device) return { ok: false, code: 'device_not_found', error: 'Device not found' };
@@ -299,15 +350,44 @@ async function prepareDeviceCommand(
     return { ok: false, code: 'backup_helper_update_required', error: helperRefusal };
   }
 
+  // #13202: whether this restart asks the device to suspend BitLocker first
+  // (services/restartBitLocker.ts). After the fence above (a caller's payload
+  // never carries the key) and every other refusal, so the policy is read only
+  // for a restart that would otherwise go out. The key is added by
+  // `queueCommand` behind its own fence, from the server-only option; the
+  // returned payload carries it too, for the push below.
+  const bitlocker = await decideRestartBitLocker(device, input.type, payload, { choice: input.bitLockerChoice });
+  if (bitlocker.kind === 'delay_not_allowed') {
+    return { ok: false, code: 'bitlocker_suspend_delay', error: BITLOCKER_SUSPEND_DELAY_MESSAGE };
+  }
+  if (bitlocker.kind === 'agent_too_old') {
+    return {
+      ok: false,
+      code: 'bitlocker_agent_too_old',
+      error: bitLockerAgentTooOldMessage(bitlocker.minAgentVersion),
+      agentVersion: bitlocker.agentVersion,
+      minAgentVersion: bitlocker.minAgentVersion,
+    };
+  }
+  const bitlockerSuspend = bitlocker.kind === 'suspend';
+
   const deliverBy = deliverByFor(policy);
   const command = await queueCommand(input.deviceId, input.type, payload, input.userId, {
     ...(input.commandId ? { commandId: input.commandId } : {}),
     deliverBy,
     submittedOrgId: device.orgId,
     ...(input.aiOrigin ? { aiOrigin: input.aiOrigin } : {}),
+    ...(bitlockerSuspend ? { bitlockerSuspend: true } : {}),
   });
 
-  return { ok: true, device, online, payload, command, deliverBy };
+  return {
+    ok: true,
+    device,
+    online,
+    payload: bitlockerSuspend ? withRestartSuspendKey(payload) : payload,
+    command,
+    deliverBy,
+  };
 }
 
 async function deliverPreparedDeviceCommand(
@@ -330,8 +410,24 @@ async function deliverPreparedDeviceCommand(
   // barrier's actual condition instead: push only when nothing is in flight on
   // this device, which is exactly what the heartbeat claim checks.
   if (POWER_STATE_BARRIER_TYPES.has(input.type)) {
+    // #14401: a follow-up this process still owes the agent is counted once it is claimed, so let it go first.
+    // Every send waits for it as well (`dispatchCommandToAgent`), but that is after this count and the claim.
+    const followUps = earlierFollowUps(device.agentId);
+    if (followUps) await followUps;
     const inFlight = await countInFlightCommandsForDevice(input.deviceId);
     if (inFlight > 0) {
+      return { ok: true, command, delivery: 'queued_live', deliverBy };
+    }
+  }
+
+  // #14401: the agent keeps the last restart schedule it receives, and an older one that was not written (its push
+  // failed, or ran out of its turn) goes out with the heartbeat. Pushed now, this one would arrive before it and be
+  // replaced by it, so it waits there too: the heartbeat claims in the order of creation. The expired push is asked
+  // about first, because it releases its row before it ends.
+  if (input.type === 'schedule_reboot') {
+    const followUps = earlierFollowUps(device.agentId);
+    if (followUps) await followUps;
+    if (hasExpiredFollowUp(device.agentId) || (await hasOlderPendingCommandOfType(command.id))) {
       return { ok: true, command, delivery: 'queued_live', deliverBy };
     }
   }

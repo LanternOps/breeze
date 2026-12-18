@@ -1062,6 +1062,8 @@
     "sessionTimeout": "Oturum Zaman Aşımı (dakika)",
     "maxSessions": "Maksimum Eşzamanlı Oturum Sayısı",
     "requireMfa": "Tüm kullanıcılar için MFA'yı zorunlu kılın",
+    "allowIdpStepUp": "Cihaz taşıma için kimlik sağlayıcısı MFA doğrulamasına izin ver",
+    "allowIdpStepUpHelp": "İş ortağı teknisyenleri, açıkça güvenilen bağlı bir OIDC sağlayıcısının yeni MFA doğrulamasıyla cihaz taşımalarını doğrulayabilir. Varsayılan olarak kapalıdır. Breeze kaydı ve diğer hassas işlemler değişmez.",
     "ipAllowlist": "IP İzin verilenler listesi",
     "inactiveWarning": "İzin verilenler listesi yapılandırıldı ancak <strong>etkin değil</strong> — API gerçek istemci IP'lerini görmüyor. Etkili olması için proxy güvenini (<first>TRUST_PROXY_HEADERS</first> + <second>TRUSTED_PROXY_CIDRS</second>) yapılandırın.",
     "statusUnavailable": "İzin verilenler listesi durumu doğrulanamadı. Sunucu yine de kayıtlı izin verilenler listesini zorunlu kılıyor; kaydetmeden önce kendi IP listenizin kapsandığını bir kez daha kontrol edin.",
@@ -5094,7 +5096,9 @@
         "query_backups": {
           "list_configs": "Yedekleme yapılandırmalarını listele",
           "list_jobs": "Yedekleme işlerini listele",
-          "list_policies": "Yedekleme politikalarını listele"
+          "list_policies": "Yedekleme politikalarını listele",
+          "list_seed_outstanding": "İlk yedeklemede atlanan dosyaları listele",
+          "list_seed_series": "Devam eden ilk yedeklemeleri listele"
         },
         "query_custom_fields": {
           "get_device_values": "Bir cihazın özel alan değerleri",
@@ -6213,6 +6217,8 @@
     "withStatus": "{{name}}, {{status}}"
   },
   "ssoProviderForm": {
+    "stepUpAcrLabel": "Cihaz taşımaları için yeni MFA bağlamı (ACR)",
+    "stepUpAcrHelp": "İsteğe bağlıdır; MFA doğrulamasına güvenilen, iş ortağı tarafından yönetilen OIDC sağlayıcıları içindir. Her doğrulamada zorunlu MFA ile eşleştirilen tam ACR değerini girin. Keycloak içinde bunu LoA Max Age 0 olan bir MFA kimlik doğrulama düzeyiyle eşleştirin ve imzalı ID token içine acr, auth_time ve amr (mfa veya phr) ekleyin. Hatırlanan bir MFA oturumu bu bağlamı karşılamamalıdır. Yalnızca Breeze faktörlerini kullanmak için boş bırakın.",
     "providerNameIsRequired": "Sağlayıcı adı gerekli",
     "emailAttributeIsRequired": "E-posta özelliği gerekli",
     "nameAttributeIsRequired": "Ad özelliği gerekli",

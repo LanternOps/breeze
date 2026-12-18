@@ -360,6 +360,21 @@ describe('backup jobs routes', () => {
     expect(body.failureCause).toBe('helper_stopped');
   });
 
+  it('returns the series id only for jobs belonging to a seed series, even in the same mode', async () => {
+    const seeded = makeJob({ id: 'seed-job', backupMode: 'file', seedSeriesId: 'series-1' });
+    const ordinary = makeJob({ id: 'ordinary-job', backupMode: 'file' });
+    selectMock.mockReturnValueOnce(makeSelectChain([{ job: seeded }, { job: ordinary }]));
+    const list = await (await app.request('/jobs')).json();
+    expect(list.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'seed-job', seedSeriesId: 'series-1' }),
+      expect.objectContaining({ id: 'ordinary-job', seedSeriesId: null }),
+    ]));
+
+    selectMock.mockReturnValueOnce(makeSelectChain([{ job: seeded, siteId: null }]));
+    const one = await (await app.request('/jobs/seed-job')).json();
+    expect(one.seedSeriesId).toBe('series-1');
+  });
+
   describe('#13805: failure reason and check-pass counts', () => {
     // Scan warnings come first in the log; the reason the run failed is its last line.
     const errorLog = [

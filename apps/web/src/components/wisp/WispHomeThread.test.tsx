@@ -229,7 +229,7 @@ describe('WispHomeThread (W08 Task 9)', () => {
       reset({ wisp, sessionId: 's-live' });
       const view = render(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} />);
       expect(await screen.findByTestId('ai-chat-input-mock')).toBeInTheDocument();
-      expect(h.state.wispPageThreadId).toBe('th-1');
+      await waitFor(() => expect(h.state.wispPageThreadId).toBe('th-1'));
       view.unmount();
       expect(h.state.wispPageThreadId).toBeNull();
     });
@@ -238,6 +238,7 @@ describe('WispHomeThread (W08 Task 9)', () => {
       reset({ wisp, sessionId: 's-live' });
       const view = render(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} />);
       expect(await screen.findByTestId('ai-chat-input-mock')).toBeInTheDocument();
+      await waitFor(() => expect(h.state.wispPageThreadId).toBe('th-1'));
       act(() => { Object.assign(h.state, { wisp: null, sessionId: 's-plain' }); });
       view.rerender(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} />);
       expect(h.state.wispPageThreadId).toBeNull();
@@ -247,6 +248,7 @@ describe('WispHomeThread (W08 Task 9)', () => {
       reset({ wisp, sessionId: 's-live' });
       const view = render(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} />);
       expect(await screen.findByTestId('ai-chat-input-mock')).toBeInTheDocument();
+      await waitFor(() => expect(h.state.wispPageThreadId).toBe('th-1'));
       Object.assign(h.state, { wispPageThreadId: 'th-other' });
       view.unmount();
       expect(h.state.wispPageThreadId).toBe('th-other');

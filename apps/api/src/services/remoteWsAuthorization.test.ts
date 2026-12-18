@@ -293,6 +293,41 @@ beforeEach(() => {
   mocks.tightenStatementTimeout.mockResolvedValue(0);
 });
 
+describe('V3 tickets (#13656 W3a1)', () => {
+  const owner = { instanceId: 'i', connectionToken: 't', epoch: 7, slot: 'api-1' };
+
+  it('carry the same MFA assurance as V2, refused when unassured', async () => {
+    for (const mfaSatisfied of [true, false]) {
+      mocks.consumeWsTicket.mockResolvedValueOnce({ ...v2Ticket('terminal'), version: 3, owner, mfaSatisfied });
+      const result = await consumeRemoteWsUpgradeTicket({
+        sessionId: SESSION_ID, expectedType: 'terminal', ticket: 'x', mode: 'pre_upgrade', caller: { ip: '', userAgent: '' },
+      });
+      expect(result).toEqual(mfaSatisfied
+        ? { ok: true, ticket: { ...consumed('terminal'), owner } }
+        : { ok: false, status: 403, reason: 'mfa_unassured' });
+    }
+  });
+
+  it('answers 503, not 401, when the owner cannot prove itself yet: nothing is known to be wrong with the ticket', async () => {
+    const intake = async (reason: string) => {
+      mocks.consumeWsTicket.mockResolvedValueOnce({ ok: false, reason });
+      return consumeRemoteWsUpgradeTicket({
+        sessionId: SESSION_ID, expectedType: 'terminal', ticket: 'x', mode: 'pre_upgrade', caller: { ip: '', userAgent: '' },
+      });
+    };
+    expect(await intake('owner_unavailable')).toEqual({ ok: false, status: 503, reason: 'authorization_unavailable' });
+    for (const reason of ['owner_mismatch', 'generation_mismatch', 'not_sole_instance']) {
+      expect(await intake(reason)).toEqual({ ok: false, status: 401, reason: 'ticket_invalid' });
+    }
+  });
+
+  it('hand their owner through the live authorization to the route', async () => {
+    installAuthorizationRows({ kind: 'terminal' });
+    const result = await authorizeConsumedRemoteWsTicket({ ...consumed('terminal'), owner });
+    expect(result).toMatchObject({ ok: true, context: { owner, agentId: expect.any(String) } });
+  });
+});
+
 describe('consumeRemoteWsUpgradeTicket', () => {
   it('rejects missing and invalid tickets without entering system DB context', async () => {
     expect(await consumeRemoteWsUpgradeTicket({
@@ -894,6 +929,40 @@ describe('read-only viewer failure diagnostics preserve live authority', () => {
     installAuthorizationRows({ kind: 'desktop', siteIds: [], session: { status: 'failed' } });
     expect(await authorizeLiveRemoteSessionAccess(consumed('desktop'), 'failure-diagnostics')).toEqual({ ok: false, status: 403, reason: 'site_denied' });
     expect(mocks.checkRemoteAccess).not.toHaveBeenCalled();
+  });
+});
+
+describe('a proxied page whose tunnel ended because its agent moved (#13656 W3b)', () => {
+  const moved = { type: 'proxy', status: 'disconnected', errorMessage: 'agent_moved' };
+  const ask = (mode?: 'ended-by-move') => authorizeRemoteSessionContinuation(consumed('tunnel'), [PERMISSIONS.REMOTE_ACCESS], ...(mode ? [mode] : []));
+  const denied = (reason: string) => ({ ok: false, status: 403, reason });
+
+  it('is recognised for a user who could still use it, also while the device is offline', async () => {
+    installAuthorizationRows({ kind: 'tunnel', session: moved, deviceStatus: 'offline' });
+    expect(await ask('ended-by-move')).toMatchObject({ ok: true });
+  });
+
+  it('is an ended session like any other on the live path', async () => {
+    installAuthorizationRows({ kind: 'tunnel', session: moved });
+    expect(await ask()).toEqual(denied('session_inactive'));
+  });
+
+  it.each([
+    ['another reason', { session: { ...moved, errorMessage: null } }, 'session_inactive'],
+    ['another user\'s tunnel', { session: { ...moved, userId: 'someone-else' } }, 'session_not_owned'],
+    ['no membership any more', { session: moved, orgMembership: false, partnerOrgAccess: 'none' as const }, 'session_not_owned'],
+    ['no access to the site any more', { session: moved, siteIds: [] }, 'site_denied'],
+    ['no permission any more', { session: moved, permissions: [] }, 'permission_denied'],
+    ['a suspended organization', { session: moved, organizationStatus: 'suspended' }, 'session_not_owned'],
+  ])('%s is refused', async (_name, rows, reason) => {
+    installAuthorizationRows({ kind: 'tunnel', ...rows });
+    expect(await ask('ended-by-move')).toEqual(denied(reason));
+  });
+
+  it('a policy that now refuses the proxy is a refusal', async () => {
+    installAuthorizationRows({ kind: 'tunnel', session: moved });
+    mocks.checkRemoteAccess.mockResolvedValueOnce({ allowed: false });
+    expect(await ask('ended-by-move')).toEqual(denied('policy_denied'));
   });
 });
 

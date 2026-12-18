@@ -751,7 +751,7 @@ describe('DeviceListView: review list of a partner-wide group', () => {
     expect(screen.queryByRole('columnheader', { name: 'Admission' })).toBeNull();
     expect(screen.queryByTestId('admission-review-bar')).toBeNull();
     expect(server.queries.some(admissionOf)).toBe(false);
-    expect(orgSwitchKeptHash()).toContain('admission=proposed');
+    await waitFor(() => expect(orgSwitchKeptHash()).toContain('admission=proposed'));
     mounted.unmount();
     expect(orgSwitchKeptHash()).toBeNull();
   });

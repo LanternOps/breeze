@@ -9,6 +9,7 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import {
   DEVICE_LIST_COLUMN_IDS,
+  deviceRoleLabel,
   DEVICE_LIST_SORT,
   isDeviceListSortKey,
   type DeviceListColumnId,
@@ -61,10 +62,9 @@ import {
   warrantyCell,
   type CellEnv,
   type DeviceRow,
-  type DeviceRowWithCustomFields,
 } from './deviceColumnCells';
 
-export type { DeviceRow, DeviceRowWithCustomFields };
+export type { DeviceRow };
 
 /** Default columns of the Devices page and of the organization record's Devices tab. */
 export const DEVICE_LIST_DEFAULT_COLUMNS: ReadonlyArray<DeviceListColumnId> = DEFAULT_VISIBLE_COLUMNS;
@@ -89,8 +89,8 @@ type ColumnSpec = Pick<ListColumn<DeviceRow>, 'cell' | 'card' | 'align' | 'expor
 
 const str = (v: string | null | undefined) => v ?? null;
 const bool = (v: boolean | null | undefined) => (typeof v === 'boolean' ? String(v) : null);
-/** CPU or RAM as the cell and the CSV give it: 0 for an online agent with no sample, blank when not online. */
-const liveMetric = (r: DeviceRow, v: number | null) => (r.class === 'agent' && r.status === 'online' ? (v ?? 0) : null);
+/** CPU or RAM as the CSV gives it: the sample of an online agent; blank when not online or when there is no sample. */
+const liveMetric = (r: DeviceRow, v: number | null) => (r.class === 'agent' && r.status === 'online' ? v : null);
 
 function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
   const { t } = env;
@@ -102,7 +102,7 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
       exportValue: (r) => r.displayName || r.hostname,
     },
     class: { label: t('devices:deviceList.tableColumns.class'), cell: (r) => classCell(env, r), card: 'hidden', exportValue: (r) => r.class },
-    type: { label: t('devices:deviceList.tableColumns.type'), cell: () => typeCell(env), card: 'hidden', exportValue: () => null },
+    type: { label: t('devices:deviceList.tableColumns.type'), cell: (r) => typeCell(env, r), card: 'hidden', exportValue: (r) => (r.class === 'agent' || !r.assetType ? null : deviceRoleLabel(r.assetType)) },
     organization: {
       label: t('devices:deviceList.tableColumns.organization'),
       cell: organizationCell,
@@ -236,11 +236,10 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
       card: 'hidden',
       exportValue: (r) => str(r.warrantyEndDate),
     },
-    // The summary does not carry assetTag, location or source yet (a later
-    // wave adds them with the network and manual arms), so these draw the placeholder.
-    assetTag: { label: t('devices:deviceList.tableColumns.assetTag'), cell: () => dash(t), card: 'hidden', exportValue: () => null },
-    location: { label: t('devices:deviceList.tableColumns.location'), cell: () => dash(t), card: 'hidden', exportValue: () => null },
-    source: { label: t('devices:deviceList.tableColumns.source'), cell: () => dash(t), card: 'hidden', exportValue: () => null },
+    // Manual rows carry assetTag and location; network rows carry source. Every other row has none.
+    assetTag: { label: t('devices:deviceList.tableColumns.assetTag'), cell: (r) => plainTextCell(env, r.assetTag), card: 'hidden', exportValue: (r) => str(r.assetTag) },
+    location: { label: t('devices:deviceList.tableColumns.location'), cell: (r) => plainTextCell(env, r.location), card: 'hidden', exportValue: (r) => str(r.location) },
+    source: { label: t('devices:deviceList.tableColumns.source'), cell: (r) => plainTextCell(env, r.source), card: 'hidden', exportValue: (r) => str(r.source) },
   };
 }
 
@@ -257,9 +256,9 @@ function customColumn(env: CellEnv, def: CustomFieldDefinition): ListColumn<Devi
     defaultVisible: false,
     card: 'hidden',
     testId: `device-col-${id}`,
-    // The list response does not include custom-field values yet.
+    // Values arrive with `fields: ['customFields']`, which the list asks for while a custom column is visible.
     exportValue: (row) => {
-      const value = (row as DeviceRowWithCustomFields).customFields?.[def.fieldKey];
+      const value = row.customFields?.[def.fieldKey];
       if (typeof value === 'number') return value;
       return customFieldText(env.t, def, value) ?? null;
     },

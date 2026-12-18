@@ -3,6 +3,8 @@ import { Readable } from 'node:stream';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { Hono, type Context, type Next } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AuthContext } from '../../middleware/auth';
+import { querySeedSeries } from '../../services/aiToolsBackupSeed';
 import { finishOutstandingRead, seedSeriesRoutes } from './seedSeries';
 
 const orgId = 'aaaa1111-1111-4111-8111-111111111111';
@@ -21,6 +23,8 @@ vi.mock('../../services/redis', () => ({ getRedis: () => ({}) }));
 vi.mock('../../jobs/backupEnqueue', () => ({ removeQueuedBackupDispatch: removeDispatch }));
 vi.mock('../../db', () => ({
   db: { select, update },
+  hasDbAccessContext: () => false,
+  withDbAccessContext: (_ctx: unknown, fn: () => Promise<unknown>) => fn(),
   withDbTransaction: (fn: () => Promise<unknown>) => fn(),
 }));
 vi.mock('../../services/commandQueue', () => ({ queueBackupStopCommand: stop }));
@@ -31,6 +35,7 @@ vi.mock('../../services/backupSnapshotStorage', () => ({
   backupSnapshotManifestKey: (s: string) => 'snapshots/' + s + '/manifest.json',
 }));
 vi.mock('../../middleware/auth', () => ({
+  dbAccessContextFromAuth: vi.fn(),
   requireScope: () => (_c: Context, next: Next) => next(),
   requirePermission: (resource: string, action: string) => (c: Context, next: Next) =>
     c.req.header('grant') === resource + ':' + action ? next() : c.json({}, 403),
@@ -66,10 +71,13 @@ beforeEach(() => {
 
 describe('seed series', () => {
   it('lists only the requested device and omits storage internals', async () => {
-    select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(chain([series]));
+    const list = chain([series]);
+    select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(list);
     const res = await get('/seed-series?deviceId=' + deviceId);
     expect(res.status).toBe(200);
     const body = await res.json() as { data: object[] };
+    const query = new PgDialect().sqlToQuery(list.where.mock.calls[0]![0]);
+    expect(query.sql).toContain('"backup_seed_series"."device_id" = $' + (query.params.indexOf(deviceId) + 1));
     expect(body.data).toMatchObject([{ id, deviceId, phase: 'seeding', outstandingFiles: 1 }]);
     expect(body.data[0]).not.toHaveProperty('storageIdentity');
     expect(body.data[0]).not.toHaveProperty('layoutFingerprint');
@@ -221,7 +229,40 @@ describe('seed series', () => {
       id: 'snap', files: [{ sourcePath: 'b', backupPath: 'snapshots/snap/files/b', owner: { uid: 1, gid: 2 } }],
       coverage: { outstanding },
     })));
-    expect(await (await get(url + '/outstanding')).json()).toEqual({ data: outstanding, truncated: false });
+    expect(await (await get(url + '/outstanding')).json()).toEqual({ data: outstanding, truncated: false, pendingRoots: [], pendingRootsTruncated: false });
+  });
+
+  it.each(['before', 'after'])('caps the total size of pending folders and says so, with the agent flag %s the list', async where => {
+    const roots = [...Array.from({ length: 20 }, (_, i) => String(i).padEnd(32768, 'x')), 'short'];
+    const flag = { pendingRootsTruncated: false };
+    manifest(Buffer.from(JSON.stringify({
+      id: 'snap', files: [],
+      coverage: where === 'before' ? { ...flag, pendingRoots: roots } : { pendingRoots: roots, ...flag },
+    })));
+    const body = await (await get(url + '/outstanding')).json();
+    expect(body.pendingRoots).toEqual(roots.slice(0, 16));
+    expect(body.pendingRootsTruncated).toBe(true);
+  });
+
+  it.each([true, false])('streams pending folders with the agent truncation flag %s', async pendingRootsTruncated => {
+    const pendingRoots = ['/<b>✔</b>', 'x'.repeat(32768), ...Array(1998).fill('/folder')];
+    const outstanding = [{ path: 'a', reason: 'unreadable' }];
+    manifest(Buffer.from(JSON.stringify({
+      id: 'snap', files: [{ coverage: { pendingRoots: ['decoy'] } }],
+      coverage: { pendingRootsTruncated, outstanding, pendingRoots },
+    })));
+    expect(await (await get(url + '/outstanding')).json()).toEqual({
+      data: outstanding, truncated: false, pendingRoots, pendingRootsTruncated,
+    });
+  });
+
+  it.each([
+    'null', 'true', '[""]', '[1]', '[null]', '[{}]', '[[]]', JSON.stringify(['x'.repeat(32769)]),
+    JSON.stringify(Array(2001).fill('a')), '[],"pendingRoots":[]', '[],"pendingRootsTruncated":"true"',
+    '[],"pendingRootsTruncated":true,"pendingRootsTruncated":false',
+  ])('rejects malformed or oversized pending folders, case %#', async raw => {
+    manifest(Buffer.from('{"id":"snap","files":[],"coverage":{"pendingRoots":' + raw + '}}'));
+    expect((await get(url + '/outstanding')).status).toBe(502);
   });
 
   it('fails closed without the post-transaction reader', async () => {
@@ -249,7 +290,27 @@ describe('seed series', () => {
   it.each([null, 0])('does not infer completeness from a count of %s', async count => {
     manifest(Buffer.from('{"id":"snap","files":[],"coverage":{"outstanding":[]}}'), undefined, count);
     const res = await get(url + '/outstanding');
-    expect(await res.json()).toEqual({ data: [], truncated: true });
+    expect(await res.json()).toEqual({ data: [], truncated: true, pendingRoots: [], pendingRootsTruncated: false });
+  });
+
+  it('shares the two checkpoint reads between the route and tool', async () => {
+    const counts = new Map<string, number>();
+    rateLimiter.mockImplementation(async (_redis, key, max) => {
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      return { allowed: count <= max, resetAt: new Date(Date.now() + 30000) };
+    });
+    const auth = { scope: 'organization', orgId, accessibleOrgIds: [orgId], user: { id: 'operator' } } as AuthContext;
+    const bytes = Buffer.from('{"id":"snap","files":[]}');
+    manifest(bytes);
+    expect((await get(url + '/outstanding')).status).toBe(200);
+    // The tool still ignores folder metadata, even when the route would reject it.
+    manifest(Buffer.from('{"id":"snap","files":[],"coverage":{"pendingRoots":[null]}}'));
+    const result = await querySeedSeries({ action: 'list_seed_outstanding', seriesId: id }, auth, 10);
+    expect(JSON.parse(result)).toEqual({ data: [], truncated: true });
+    manifest(bytes);
+    expect((await get(url + '/outstanding')).status).toBe(429);
+    expect(open).toHaveBeenCalledTimes(2);
   });
 
   it('limits bucket reads per org and user outside the request transaction', async () => {
@@ -274,7 +335,7 @@ describe('seed series', () => {
     })));
     const res = await get(url + '/outstanding');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ data: Array(100).fill(entry), truncated: true });
+    expect(await res.json()).toEqual({ data: Array(100).fill(entry), truncated: true, pendingRoots: [], pendingRootsTruncated: false });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ key: 'original/snapshots/snap/manifest.json' }));
   });
 
@@ -302,7 +363,7 @@ describe('seed series', () => {
 
   it('never reads an ordinary first-slice base as a checkpoint', async () => {
     select.mockReturnValueOnce(chain([{ series: { ...series, epoch: 0 } }]));
-    expect(await (await get(url + '/outstanding')).json()).toEqual({ data: [], truncated: false });
+    expect(await (await get(url + '/outstanding')).json()).toEqual({ data: [], truncated: false, pendingRoots: [], pendingRootsTruncated: false });
     expect(resolve).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
   });

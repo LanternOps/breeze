@@ -21,13 +21,20 @@ import { LegacyQuarantinedTable } from './QuarantinedDevicesTable';
 export const QUARANTINED_DEVICES_LIST_ID = 'admin-quarantined';
 
 /** The page lists quarantined devices only. */
-const QUARANTINED_PRESET: FilterConditionGroup = {
+export const QUARANTINED_PRESET: FilterConditionGroup = {
   operator: 'AND',
   conditions: [{ field: 'status', operator: 'equals', value: 'quarantined' }],
 };
 
 /** When and why each device was quarantined (`POST /devices/query` projection). */
 const QUARANTINE_INCLUDE = [{ name: 'quarantine' }];
+/**
+ * No quick filters (#14388): every row is quarantined, so the Devices list's
+ * chips (Online, Servers, Needs patches) would select nothing useful here.
+ * Add filter stays.
+ */
+const NO_QUICK_FILTERS: readonly never[] = [];
+
 /** Newest quarantine first, as the table before it. */
 const QUARANTINED_DEFAULT_SORT = { key: 'quarantine.at', dir: 'desc' } as const;
 
@@ -89,7 +96,15 @@ export default function QuarantinedDevices() {
   );
 }
 
-/** The shared device list: quarantined devices only, with when and why, and Approve and Deny on each row. */
+/**
+ * The shared device list: quarantined devices only, with when and why, and
+ * Approve and Deny on each row. Rows are not selectable (#13852): Approve and
+ * Deny are per row only, and no Devices-list bulk action is valid for a
+ * quarantined device (its commands are not delivered until it is approved,
+ * Enable maintenance refuses it, Disable maintenance, Restore and Permanent
+ * delete have nothing to act on, and Remove would be Deny by another name).
+ * "Export all matching" stays.
+ */
 function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; onChanged: () => void }) {
   const { t } = useTranslation('admin');
   const { approve, requestDeny, denyDialog } = useQuarantineActions(onChanged);
@@ -103,6 +118,9 @@ function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; 
         card: 'subtitle',
         testId: 'device-col-quarantine-agent-id',
         cell: (row) => <span className="font-mono text-xs text-muted-foreground">{row.agentId ?? '-'}</span>,
+        // The CSV writes the projection's copy of the agent id (#14388): a page
+        // column is written only from a projection value.
+        exportProjection: { projection: 'quarantine', field: 'agentId' },
         exportValue: (row) => row.agentId ?? null,
       },
       {
@@ -115,6 +133,7 @@ function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; 
         cell: (row) => (
           <span className="text-muted-foreground">{formatDateTime(quarantineOf(row)?.at ?? null, { fallback: '-' })}</span>
         ),
+        exportProjection: { projection: 'quarantine', field: 'at' },
         exportValue: (row) => quarantineOf(row)?.at ?? null,
       },
       {
@@ -124,6 +143,7 @@ function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; 
         card: 'field',
         testId: 'device-col-quarantine-reason',
         cell: (row) => <ReasonBadge reason={quarantineOf(row)?.reason} />,
+        exportProjection: { projection: 'quarantine', field: 'reason' },
         exportValue: (row) => quarantineOf(row)?.reason ?? null,
       },
     ],
@@ -193,6 +213,8 @@ function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; 
         extraColumns={extraColumns}
         defaultColumns={QUARANTINED_DEFAULT_COLUMNS}
         handlers={{}}
+        rowSelection={false}
+        quickFilters={NO_QUICK_FILTERS}
         pageActions={pageActions}
         messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
         refreshKey={refreshKey}

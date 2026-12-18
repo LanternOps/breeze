@@ -124,9 +124,12 @@ export function ListTable<Row>({
       data-testid={testId}
     >
       <thead>
+        {/* No row-wide case or tracking: a sort button does not take them (the
+            browser resets both on a button), so a plain header would read
+            differently from a sortable one beside it (#14388). */}
         <tr
           aria-rowindex={1}
-          className="bg-muted/40 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground"
+          className="bg-muted/40 text-left text-xs font-medium text-muted-foreground"
         >
           {selection && (
             <th scope="col" className="w-10 px-3 py-3">

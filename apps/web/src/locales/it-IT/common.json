@@ -518,7 +518,10 @@
       "dynamic": "Dinamico",
       "savedGroupNotSelected": "\"{{name}}\" è stato salvato come gruppo di dispositivi ma non selezionato: la destinazione resta questo filtro.",
       "unavailableGroup": "Non disponibile come destinazione qui (gruppo {{id}}). Deselezionalo per rimuoverlo.",
-      "savedGroupNotPartnerWide": "Qui solo i gruppi di dispositivi a livello di partner possono essere destinazioni."
+      "savedGroupNotPartnerWide": "Qui solo i gruppi di dispositivi a livello di partner possono essere destinazioni.",
+      "conditionRequired": "Aggiungi almeno una condizione di filtro o scegli un'altra destinazione.",
+      "conditionIncompleteNext": "Completa o rimuovi la condizione «{{field}}» prima di continuare.",
+      "conditionGroupEmptyNext": "Aggiungi una condizione al gruppo di condizioni vuoto o rimuovi il gruppo prima di continuare."
     },
     "preview": {
       "title": "Dispositivi corrispondenti",
@@ -2906,6 +2909,40 @@
       "saving": "Salvataggio in corso…",
       "saved": "Elenco degli strumenti MCP salvato",
       "saveFailed": "Impossibile salvare l’elenco degli strumenti MCP"
+    },
+    "onedrive": {
+      "presetLabel": "Con stato OneDrive segnalato",
+      "empty": "Nessun dispositivo segnala ancora lo stato di OneDrive. Abilita la funzionalità OneDrive Helper in un criterio di configurazione e assegnalo ai tuoi dispositivi: lo segnaleranno al prossimo heartbeat dopo l’applicazione del criterio.",
+      "tiles": {
+        "devicesReporting": "Dispositivi che segnalano",
+        "devicesWithState": "dispositivi con stato di OneDrive",
+        "ofReporting": "su {{total}} che segnalano",
+        "devicesWithDrift": "dispositivi con scostamento di montaggio"
+      },
+      "columns": {
+        "signIn": "Accesso",
+        "filesOnDemand": "File su richiesta",
+        "kfm": "Spostamento cartelle note",
+        "mounted": "Montate",
+        "entitled": "Autorizzate",
+        "drift": "Scostamento",
+        "lastReported": "Ultima segnalazione"
+      },
+      "values": {
+        "signedIn": "Accesso eseguito",
+        "notSignedIn": "Accesso non eseguito",
+        "on": "Attivo",
+        "off": "Disattivo",
+        "noFolders": "Nessuna cartella",
+        "redirected": "{{redirected}}/{{total}} reindirizzate"
+      },
+      "filters": {
+        "kfmProtected": "Protetto da KFM",
+        "kfmGap": "Lacuna KFM",
+        "hasDrift": "Con scostamento",
+        "kfmFolders": "Cartelle KFM segnalate",
+        "kfmRedirected": "Cartelle KFM reindirizzate"
+      }
     }
   },
   "whatsNew": {

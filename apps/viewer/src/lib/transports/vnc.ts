@@ -3,6 +3,7 @@ import type { TransportSession } from './types';
 import { capabilitiesFor } from './types';
 import type { VncTunnelInfo } from '../tunnel';
 import { attachVncClipboard, type VncClipboardDeps, type VncClipboardHandle } from '../vncClipboard';
+import { AGENT_MOVED_CLOSE_CODE } from '../sessionEnd';
 import type { ViewScaling } from '../displayScaling';
 
 export type { VncTunnelInfo };
@@ -19,6 +20,8 @@ export interface VncDeps {
     requiresUsername: boolean,
     submit: (creds: { username?: string; password: string }) => void,
   ) => void;
+  /** #14258: the agent moved to another API process (tunnel closed 4043). Terminal; fires at most once. */
+  onAgentMoved: () => void;
   /** Local clipboard access; the policy comes from the tunnel info. Omitted → no clipboard. */
   clipboard?: Omit<VncClipboardDeps, 'policy'>;
 }
@@ -60,7 +63,23 @@ export async function connectVnc(
 ): Promise<VncSessionWrapper> {
   deps.onStatus('connecting');
 
-  const rfb: any = new (RFB as any)(deps.container, info.wsUrl, { wsProtocols: ['binary'] });
+  // The socket is opened here and handed to RFB as its channel (RFB would
+  // open the same one: same URL, 'binary' subprotocol), because noVNC's
+  // disconnect event carries no close code. Our listener is added before RFB
+  // attaches, so it runs first and the disconnect handler below can tell.
+  const socket = new WebSocket(info.wsUrl, ['binary']);
+  let agentMoved = false;
+  socket.addEventListener('close', (e: CloseEvent) => {
+    if (e.code === AGENT_MOVED_CLOSE_CODE) agentMoved = true;
+  });
+  let rfb: any;
+  try {
+    rfb = new (RFB as any)(deps.container, socket, { wsProtocols: ['binary'] });
+  } catch (err) {
+    // RFB opened its own socket last, so a failed construction left none.
+    socket.close();
+    throw err;
+  }
   rfb.scaleViewport = true;
   // Ask the server to resize its framebuffer to match our viewport. Without
   // this a Retina Mac sends raw 2940x1912 frames (~22 MB each) that WKWebView's
@@ -78,6 +97,13 @@ export async function connectVnc(
     : null;
 
   rfb.addEventListener('disconnect', (e: CustomEvent) => {
+    if (agentMoved) {
+      // Not a drop to recover from: no 'disconnected' (that starts the
+      // reconnect loop) and no 'error'.
+      agentMoved = false;
+      deps.onAgentMoved();
+      return;
+    }
     const clean = e.detail?.clean === true;
     if (clean) {
       deps.onStatus('disconnected');

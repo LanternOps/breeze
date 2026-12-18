@@ -44,8 +44,13 @@ func diskFull(dir string, need, free uint64) error {
 }
 
 func WriteError(dir string, need uint64, err error) error {
+	return WriteErrorWithFreeSpace(dir, need, err, Available)
+}
+
+// WriteErrorWithFreeSpace allows callers to measure a pinned volume even on write failure.
+func WriteErrorWithFreeSpace(dir string, need uint64, err error, probe FreeSpace) error {
 	if IsFull(err) {
-		free, _, _ := Available(dir)
+		free, _, _ := probe(dir)
 		return errors.Join(diskFull(dir, need, free), err)
 	}
 	return err

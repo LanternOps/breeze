@@ -563,7 +563,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         properties: {
           id: { type: 'string', format: 'uuid' },
           deviceId: { type: 'string', format: 'uuid' },
-          type: { type: 'string', enum: ['script', 'reboot', 'shutdown', 'update'] },
+          type: { type: 'string', enum: ['script', 'reboot', 'shutdown', 'lock', 'update'] },
           status: { type: 'string', enum: ['pending', 'sent', 'completed', 'failed', 'cancelled'] },
           payload: { type: 'object' },
           result: { type: 'object', nullable: true },
@@ -2704,6 +2704,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                 type: 'object',
                 additionalProperties: false,
                 properties: {
+                  bitLockerChoice: { type: 'string', enum: ['policy', 'none'], description: 'Optional. `policy` (the default) follows the device\'s patch policy; `none` sends this one force reboot without suspending BitLocker. It needs no extra permission, and the step-up grant is still required. Any other value is refused with 400. Echoed at the top level of the response when sent, and recorded as `bitLockerChoice: "none"` in the `agent.command.force_reboot` audit entry.' },
                   stepUpGrant: { type: 'string', format: 'uuid', description: 'Step-up grant id from POST /auth/mfa/step-up (operation device_force_reboot, resource { deviceId }). Required when two-factor authentication is enabled.' },
                 },
               },
@@ -3497,8 +3498,9 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
               schema: {
                 type: 'object',
                 properties: {
-                  type: { type: 'string', enum: ['script', 'reboot', 'shutdown', 'update'] },
-                  payload: { type: 'object' }
+                  type: { type: 'string', enum: ['script', 'reboot', 'reboot_safe_mode', 'shutdown', 'lock', 'update', 'collect_evidence', 'execute_containment', 'wake', 'refresh_inventory', 'time_resync', 'time_set_timezone', 'time_apply_policy'] },
+                  payload: { type: 'object' },
+                  bitLockerChoice: { type: 'string', enum: ['policy', 'none'], description: 'Optional, top level only (not inside `payload`), and only for `reboot` and `reboot_safe_mode`; any other command type is refused with 400. `policy` (the default, the same as leaving it out) follows the device\'s patch policy. `none` sends this one restart without suspending BitLocker, even when the policy has "suspend BitLocker before restart" on; it needs no extra permission, and the delay and agent-version refusals that exist only for suspension do not apply. Any other value, a misspelt key, or the field inside `payload` is refused with 400. Echoed at the top level of the response when sent, and recorded as `bitLockerChoice: "none"` in the `device.command.queue` audit entry.' }
                 },
                 required: ['type']
               }

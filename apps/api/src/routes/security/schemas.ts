@@ -53,6 +53,9 @@ export type StatusRow = {
   gatekeeperEnabled: boolean | null;
   lastScan: Date | null;
   lastScanType: string | null;
+  // Whether the device has a security_status row at all (#13852). Not part of
+  // any response: summaries use it to leave a device with no report out.
+  hasStatusRow: boolean;
 };
 
 export type ThreatRow = {

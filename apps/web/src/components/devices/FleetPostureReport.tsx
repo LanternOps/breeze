@@ -19,7 +19,7 @@ import "../../lib/i18n";
 import { useHashState } from "../../lib/useHashState";
 import { parseHashGrammar } from "../../lib/hashParams";
 import { FleetPostureDrillDown } from "./FleetPostureDrillDown";
-import { clearPostureListHash } from "./fleetPostureList";
+import { clearPostureListHash, postureStatusLabel } from "./fleetPostureList";
 import {
   CATEGORY_LABELS,
   STATUS_BADGE,
@@ -366,7 +366,7 @@ export default function FleetPostureReport() {
                 {orphanProducts.map((p) => (
                   <li key={`${p.orgId}-${p.product}-${p.status}`} className="flex items-center gap-2">
                     <span className={`rounded border px-1.5 py-0.5 text-xs ${statusBadgeClass(p.status)}`}>
-                      {p.status}
+                      {postureStatusLabel(t, p.status)}
                     </span>
                     <span className="font-medium">{p.product}</span>
                     <span className="text-muted-foreground">
@@ -501,7 +501,7 @@ function FragmentRow({
         <td className="p-3 font-medium">{product.product}</td>
         <td className="p-3">
           <span className={`rounded border px-1.5 py-0.5 text-xs ${statusBadgeClass(product.status)}`}>
-            {product.status}
+            {postureStatusLabel(t, product.status)}
           </span>
         </td>
         <td className="p-3">{product.deviceCount}</td>

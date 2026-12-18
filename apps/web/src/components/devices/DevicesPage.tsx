@@ -42,7 +42,7 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { fetchAllDevices, fetchAllNetworkDevices, fetchAllManualAssets } from '../../lib/devicesFetch';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
-import { orgScopeKey as orgScopeKeyOf, useOrgScope } from '@/hooks/useOrgScope';
+import { orgScopeKey as orgScopeKeyOf, useOrgScope, type OrgScopeState } from '@/hooks/useOrgScope';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
 import { sendDeviceCommand, sendBulkCommand, executeScript, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
 import type { BulkMaintenanceResponse } from '../../services/deviceActions';
@@ -55,8 +55,10 @@ import AccessDenied from '../shared/AccessDenied';
 import { ENABLE_ENDPOINT_MESSAGING, ENABLE_NETWORK_DEVICES_IN_LIST } from '@/lib/featureFlags';
 import { useFeatureAvailable } from '@/lib/featureMaturity';
 import type { DeviceRow } from '@/lib/deviceList/types';
+import type { DeviceListContext } from '@/lib/deviceList/deviceListClient';
 import {
   DeviceListView,
+  type DeviceListViewProps,
   type DeviceLiveEvent,
   type DeviceLiveSource,
   type DeviceMatchingHandler,
@@ -73,6 +75,13 @@ import ForcePermanentDeleteDialog, { permanentDeleteRequest, uninstallNotConfirm
 import { scopeConfirmMessage } from '@/lib/scopeConfirmMessage';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
 import { BULK_GROUP_MEMBERSHIP_CAP, BULK_SITE_MOVE_CAP, CONFIRM_REQUIRED_BULK_COMMANDS, DECOMMISSION_BLOCKED_BULK_ACTIONS, QUEUEING_BULK_COMMANDS, bulkGroupMembershipBlock, bulkMoveSiteAgents, bulkMoveSiteBlock, isCommandQueueable } from './bulkActionGating';
+import {
+  LOCK_OFFLINE_WAIT_MINUTES,
+  lockSkipCountsFromResult,
+  lockSkipReasons,
+  lockSkipTotal,
+  partitionLockTargets,
+} from './lockEligibility';
 import ChangeSiteModal from './ChangeSiteModal';
 import BulkGroupMembershipDialog, { type BulkGroupMembershipMode } from './BulkGroupMembershipDialog';
 import { summarizeBulkSiteMove, type BulkSiteMoveFailureOutcome, type BulkSiteMoveResponse } from './bulkSiteMove';
@@ -200,6 +209,8 @@ function AddAssetMenu({
   // the modal (#7217). UX only — the API still enforces the grant.
   const { can } = usePermissions();
   const canInstallAgent = can('organizations', 'write');
+  // #14309: POST /devices/manual and POST /devices/network require devices:write.
+  const canAddAsset = can('devices', 'write');
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -218,6 +229,8 @@ function AddAssetMenu({
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [open]);
+
+  if (!canInstallAgent && !canAddAsset) return null;
 
   return (
     <div className="relative" ref={containerRef}>
@@ -257,6 +270,8 @@ function AddAssetMenu({
               {t('devicesPage.addMenu.installAgent')}
             </button>
           )}
+          {canAddAsset && (
+          <>
           <button
             type="button"
             role="menuitem"
@@ -281,6 +296,8 @@ function AddAssetMenu({
           >
             {t('devicesPage.addMenu.addNetworkAsset')}
           </button>
+          </>
+          )}
         </div>
       )}
     </div>
@@ -307,17 +324,97 @@ export default function DevicesPage() {
   );
 }
 
+/**
+ * One organization's devices inside another page (an organization record's
+ * Devices tab, #14310), with this page's row and bulk actions, dialogs and
+ * filter value pickers. The list, and the reads its pickers and dialogs make,
+ * run in `orgId` whatever the organization switcher points at. The page's own
+ * header, empty states and old list are not drawn.
+ */
+export interface PinnedDeviceListProps {
+  orgId: string;
+  orgName: string;
+  /** The host's list settings and empty state. */
+  list: Pick<DeviceListViewProps, 'listId' | 'hashPrefix' | 'defaultColumns' | 'emptyState' | 'testId'>;
+}
+
+const noop = () => {};
+
+/** The host's own list props, less those this page combines with its own (refresh, rows, denial). */
+function hostedListProps(hosted: HostedDeviceListProps | undefined): Partial<DeviceListViewProps> {
+  if (!hosted) return {};
+  const { refreshKey: _refreshKey, onRowsLoaded: _onRowsLoaded, onAccessDenied: _onAccessDenied, ...own } = hosted.list;
+  return own;
+}
+
+export function PinnedDeviceList(props: PinnedDeviceListProps) {
+  return <DevicesPageContent classic={false} onShowClassic={noop} onShowNew={noop} pinned={props} />;
+}
+
+/**
+ * Another page's own list of devices (Encryption, Firewall, Password policy,
+ * Antivirus, OneDrive; #13852) with this page's bulk and row actions: the same
+ * handlers, permission checks, confirmations, caps and result reporting as the
+ * Devices list, and "all matching" resolved with the host's projection and
+ * locked preset, so an action acts on exactly the rows the host shows. The list
+ * runs in the host's `context`; this page's filter value pickers and dialogs
+ * read for the organization switcher's scope, as on the Devices page. The
+ * page's header, empty states, group review, event stream and old list are not
+ * drawn or opened.
+ */
+export interface HostedDeviceListProps {
+  /** The host's list context (the switcher's scope). */
+  context: DeviceListContext;
+  /** The host's list: its settings, projection, preset, columns, filters and own actions. */
+  list: Pick<
+    DeviceListViewProps,
+    | 'listId'
+    | 'hashPrefix'
+    | 'label'
+    | 'preset'
+    | 'include'
+    | 'extraColumns'
+    | 'defaultColumns'
+    | 'defaultSort'
+    | 'filterFields'
+    | 'quickFilters'
+    | 'pageActions'
+    | 'emptyState'
+    | 'testId'
+  > & {
+    /** Bumped by the host's own refresh; the list also reads again after an action. */
+    refreshKey?: number;
+    onRowsLoaded?(rows: DeviceRow[]): void;
+    onAccessDenied?(denied: boolean): void;
+  };
+  /**
+   * After an action changed devices, when the list has been asked to read
+   * again: the host reloads what it counts (its tiles).
+   */
+  onDevicesChanged?(): void;
+}
+
+export function HostedDeviceList(props: HostedDeviceListProps) {
+  return <DevicesPageContent classic={false} onShowClassic={noop} onShowNew={noop} hosted={props} />;
+}
+
 interface DevicesPageContentProps {
   classic: boolean;
   onShowClassic: () => void;
   onShowNew: () => void;
+  pinned?: PinnedDeviceListProps;
+  hosted?: HostedDeviceListProps;
 }
 
-function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageContentProps) {
+function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned, hosted }: DevicesPageContentProps) {
   const { t } = useTranslation('devices');
   // #9036: the empty-org state offers "Install agent" only to a role that can
   // mint enrollment keys — the same UX gate as the Add menu item (#7217).
   const { can } = usePermissions();
+  // #14309: the asset adds and both custom-field import routes require
+  // devices:write. UX only; the API enforces it. Also closes their dialogs
+  // when a deep link (#add-manual-asset, #import-definitions, …) names one.
+  const canWriteDevices = can('devices', 'write');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   // Org scope is shown by the top-bar switcher and, since #9035, as a muted
   // suffix in this page's heading (ContextScopeLine skips /devices). orgStoreOrgs
@@ -339,7 +436,21 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
   // context is still loading, then fetch — and refetch — whenever the scope
   // changes. Deliberately keyed, not merely gated: a gate alone would still
   // leave a resolved-later change unobserved.
-  const orgScope = useOrgScope();
+  const ambientOrgScope = useOrgScope();
+  // A pinned list (#14310) works in its own organization, whatever the switcher says.
+  const pinnedOrgId = pinned?.orgId ?? null;
+  const pinnedOrgName = pinned?.orgName ?? '';
+  const orgScope: OrgScopeState = pinnedOrgId
+    ? { ready: true, status: 'resolved', scope: 'org', orgId: pinnedOrgId, org: null, error: null }
+    : ambientOrgScope;
+  // Reads for the pinned list's pickers name its organization; none otherwise (the switcher's).
+  const pinnedReadInit = useMemo(() => (pinnedOrgId ? { orgIdOverride: pinnedOrgId } : {}), [pinnedOrgId]);
+  const switcherOrgId = useOrgStore((s) => s.currentOrgId);
+  // Pinned or hosted, the list sits inside another page, which has its own header.
+  const inHost = Boolean(pinned || hosted);
+  // Read when an action has changed devices (fetchDevices), so it is the host's latest.
+  const onHostDevicesChanged = useRef(hosted?.onDevicesChanged);
+  onHostDevicesChanged.current = hosted?.onDevicesChanged;
   const orgScopeResolving = orgScope.status === 'loading';
   // 'error' gets its own render branch (see OrgLoadFailedState below) rather
   // than an unscoped fetch. 'empty' — list loaded, this partner genuinely has
@@ -360,7 +471,8 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
     useState<Record<string, string | null>>({});
   const [deviceGroups, setDeviceGroups] = useState<DeviceGroup[]>([]);
   const [groupMembershipMap, setGroupMembershipMap] = useState<Map<string, Set<string>>>(new Map());
-  const [loading, setLoading] = useState(true);
+  // A pinned or hosted list draws at once; its pickers fill in when their reads land.
+  const [loading, setLoading] = useState(!pinnedOrgId && !hosted);
   // True while a user-initiated (header button) refetch is in flight. Kept
   // separate from `loading` so the rendered list stays mounted instead of
   // swapping to the skeleton — the whole point of the button is to avoid a
@@ -388,24 +500,27 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
   const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number; label: string } | null>(null);
   // The three hash-seeded states below adopt the hash post-mount via
   // useHashState so the first client render matches the SSR markup (#2421).
-  const [showAddDevice, setShowAddDevice] = useHashState<boolean>(false, (h) => (dialogInHash(h) === 'add-device' ? true : undefined));
+  // Inside another page (pinned or hosted) the hash is the host's: no dialog
+  // token opens a Devices page dialog there, and the hash is left as it is.
+  const dialogTokenIn = (h: string) => (inHost ? null : dialogInHash(h));
+  const [showAddDevice, setShowAddDevice] = useHashState<boolean>(false, (h) => (dialogTokenIn(h) === 'add-device' ? true : undefined));
   // Manual asset add/edit modal (#4622 W04). Add is hash-seeded like every
   // other modal on this page; editing an EXISTING asset carries the full row
   // (needed for the form fields) so it is plain component state, not hash —
   // the hash only needs to say "the add flow is open", never which asset.
-  const [showAddManualAsset, setShowAddManualAsset] = useHashState<boolean>(false, (h) => (dialogInHash(h) === 'add-manual-asset' ? true : undefined));
+  const [showAddManualAsset, setShowAddManualAsset] = useHashState<boolean>(false, (h) => (dialogTokenIn(h) === 'add-manual-asset' ? true : undefined));
   const [editingManualAsset, setEditingManualAsset] = useState<Device | null>(null);
   // Manual network asset (#5213 W02) — the third item of the shared
   // AddAssetMenu below. Its own hash entry (not nested under showAddDevice),
   // same shape as the manual-asset flow above.
   const [showAddNetworkAsset, setShowAddNetworkAsset] = useHashState<boolean>(false, (h) =>
-    dialogInHash(h) === 'add-network-asset' ? true : undefined,
+    dialogTokenIn(h) === 'add-network-asset' ? true : undefined,
   );
   // "Import from another RMM" (#3257 W09): the wizard owns its OWN step hash
   // (#import-definitions / #import-values) internally, so this only tracks
   // whether either of those hashes means the wizard is open at all.
   const [showRmmImport, setShowRmmImport] = useHashState<boolean>(false, (h) =>
-    dialogInHash(h) === 'import-definitions' || dialogInHash(h) === 'import-values' ? true : undefined,
+    dialogTokenIn(h) === 'import-definitions' || dialogTokenIn(h) === 'import-values' ? true : undefined,
   );
   const [scriptPickerOpen, setScriptPickerOpen] = useState(false);
   // Non-null = MaintenanceModeDialog is open for exactly these devices. Holding
@@ -504,7 +619,8 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
   // FILTER alone — it never re-runs when the org changes, so a preview that fired
   // first would be computed against the wrong org and never corrected.
   // Pinned by DevicesPage.deepLink.test.tsx.
-  useOrgIdFromHash();
+  // A hosted list's page has no organization deep link of its own.
+  useOrgIdFromHash(!pinnedOrgId && !hosted);
   // Resolve the advanced filter to the complete (uncapped) matching id set
   // once, here, so the list AND grid views render the same filtered fleet.
   // The grid previously mapped the raw devices array and ignored the filter.
@@ -547,7 +663,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
       try {
         const res = await fetchWithAuth(
           `/software-inventory/names?q=${encodeURIComponent(term)}`,
-          { signal: ctrl.signal }
+          { signal: ctrl.signal, ...pinnedReadInit }
         );
         if (!res.ok) return;
         const body = await res.json();
@@ -557,7 +673,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
         console.warn('Failed to fetch software names:', err);
       }
     }, 250);
-  }, []);
+  }, [pinnedReadInit]);
 
   // Track every in-flight wake watcher so navigating away aborts the
   // long-running poll loop. Without this, each wake fired on this page
@@ -750,6 +866,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
     // The new list reads its own page; every refresh of the fleet reads it again.
     if (listV2ModeRef.current) {
       setListV2RefreshKey((k) => k + 1);
+      onHostDevicesChanged.current?.();
       return;
     }
     const background = opts?.background === true;
@@ -1039,20 +1156,22 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
   const fetchListV2Support = useCallback(async (signal: AbortSignal) => {
     try {
       const [orgsResponse, sitesResult, groupsResponse] = await Promise.all([
-        fetchWithAuth('/orgs', { signal }),
-        fetchAllSites<Site>('/orgs/sites', { signal }).catch((err) => {
+        // A pinned list names its one organization itself.
+        pinnedOrgId ? null : fetchWithAuth('/orgs', { signal }),
+        fetchAllSites<Site>('/orgs/sites', { signal, ...pinnedReadInit }).catch((err) => {
           if (err instanceof Error && err.name === 'AbortError') throw err;
           console.warn('Failed to fetch sites:', err);
           return [] as Site[];
         }),
-        fetchWithAuth('/device-groups', { signal }).catch((err) => {
+        fetchWithAuth('/device-groups', { signal, ...pinnedReadInit }).catch((err) => {
           if (err instanceof Error && err.name === 'AbortError') throw err;
           console.warn('Failed to fetch device groups:', err);
           return null;
         }),
       ]);
       let orgsList: Org[] = [];
-      if (orgsResponse.ok) orgsList = asList(await orgsResponse.json(), 'orgs');
+      if (!orgsResponse) orgsList = pinnedOrgId ? [{ id: pinnedOrgId, name: pinnedOrgName }] : [];
+      else if (orgsResponse.ok) orgsList = asList(await orgsResponse.json(), 'orgs');
       else console.warn('Failed to fetch orgs:', orgsResponse.status);
       let groupsList: DeviceGroup[] = [];
       if (groupsResponse?.ok) {
@@ -1067,7 +1186,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
       setDeviceGroups(groupsList);
       const orgIdsForVersions = [...new Set(orgsList.map((o) => o.id))];
       if (orgIdsForVersions.length > 0) {
-        const res = await fetchWithAuth(`/agent-versions/effective?orgIds=${orgIdsForVersions.join(',')}`, { signal });
+        const res = await fetchWithAuth(`/agent-versions/effective?orgIds=${orgIdsForVersions.join(',')}`, { signal, ...pinnedReadInit });
         const data = res.ok ? (await res.json())?.data : null;
         if (!signal.aborted && data && typeof data === 'object' && !Array.isArray(data)) setEffectiveAgentVersionByOrgId(data);
       }
@@ -1078,7 +1197,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
     } finally {
       if (!signal.aborted) setLoading(false);
     }
-  }, []);
+  }, [pinnedOrgId, pinnedOrgName, pinnedReadInit]);
 
   /**
    * The post-change refresh — use this, not `fetchDevices`, anywhere something
@@ -1198,7 +1317,9 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
     }
   }, [refreshDevices, orgScopeResolving, orgContextFailed]);
 
-  const { subscribe } = useEventStream({ onEvent: handleDeviceEvent });
+  // The stream follows the switcher's organization, so a pinned list (#14310) does not open it;
+  // a hosted list's page reads again on its own refresh and after an action, as before.
+  const { subscribe } = useEventStream({ onEvent: handleDeviceEvent, enabled: !pinnedOrgId && !hosted });
 
   useEffect(() => {
     subscribe(['device.online', 'device.offline', 'device.updated', 'device.enrolled']);
@@ -1863,7 +1984,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
     // BOTH network and manual rows correctly (the class union now has three
     // members) — the toast wording below is what needs to stay honest, since
     // "N network devices skipped" would mislabel a skipped manual asset.
-    const selectedDevices = allSelectedDevices.filter(d => (d.deviceClass ?? 'agent') === 'agent');
+    let selectedDevices = allSelectedDevices.filter(d => (d.deviceClass ?? 'agent') === 'agent');
     const skippedManualCount = allSelectedDevices.filter(d => (d.deviceClass ?? 'agent') === 'manual').length;
     const skippedNonAgentCount = allSelectedDevices.length - selectedDevices.length;
     const skippedNetworkCount = skippedNonAgentCount - skippedManualCount;
@@ -1903,6 +2024,29 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
       const ids = selectedDevices.slice(0, 4).map(d => d.id);
       void navigateTo(`/devices/compare?ids=${ids.join(',')}`);
       return;
+    }
+
+    // #14375: Lock acts only where the agent can lock the signed-in session.
+    // macOS and agents older than the helper-based lock are skipped, with the
+    // reason, before the confirm, so its count is the devices that will lock.
+    // The API applies the same rule and reports any it skips in the result.
+    if (action === 'lock') {
+      const { eligible, skipped } = partitionLockTargets(selectedDevices);
+      const skippedCount = lockSkipTotal(skipped);
+      if (eligible.length === 0) {
+        showToast({
+          type: 'error',
+          message: t('devicesPage.toasts.lockNoneSupported', { reasons: lockSkipReasons(skipped, t) }),
+        });
+        return;
+      }
+      if (skippedCount > 0) {
+        showToast({
+          type: 'warning',
+          message: t('devicesPage.toasts.lockSkipped', { count: skippedCount, reasons: lockSkipReasons(skipped, t) }),
+        });
+      }
+      selectedDevices = eligible;
     }
 
     // Decommissioned gate (#2465). For the agent-command actions in this Set,
@@ -2098,19 +2242,32 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
           const result = await sendBulkCommand(deviceIds, action);
           const successCount = result.commands?.length ?? 0;
           const failedCount = result.failed?.length ?? 0;
-          const skippedCount = result.skipped?.length ?? 0;
+          // #14375: lock's skips (unsupported OS or agent) are reported apart
+          // from refresh-style "already pending" ones, each with its reason.
+          const lockSkips = lockSkipCountsFromResult(result.skipped);
+          const lockSkippedCount = lockSkipTotal(lockSkips);
+          const skippedCount = (result.skipped?.length ?? 0) - lockSkippedCount;
           // #5128 W2 — queuedOffline is a subset of `commands`: those devices
           // were offline, so the command was persisted but not delivered yet.
           const queuedCount = result.queuedOffline?.length ?? 0;
           const bulkLabel = action === 'reboot_safe_mode'
             ? t('devicesPage.actions.rebootSafeMode')
             : t(/* i18n-dynamic */ `devicesPage.actions.${action}`, { defaultValue: action.charAt(0).toUpperCase() + action.slice(1) });
-          const skippedTail = skippedCount > 0 ? t('devicesPage.toasts.alreadyPendingTail', { count: skippedCount }) : '';
-          const queuedTail = queuedCount > 0 ? t('devicesPage.toasts.queuedOfflineTail', { count: queuedCount }) : '';
+          const skippedTail = (skippedCount > 0 ? t('devicesPage.toasts.alreadyPendingTail', { count: skippedCount }) : '')
+            + (lockSkippedCount > 0
+              ? t('devicesPage.toasts.lockUnsupportedTail', { count: lockSkippedCount, reasons: lockSkipReasons(lockSkips, t) })
+              : '');
+          const queuedTail = queuedCount === 0
+            ? ''
+            : action === 'lock'
+              // #14375: an offline lock waits a few minutes, then expires.
+              ? t('devicesPage.toasts.lockQueuedOfflineTail', { count: queuedCount, minutes: LOCK_OFFLINE_WAIT_MINUTES })
+              : t('devicesPage.toasts.queuedOfflineTail', { count: queuedCount });
 
           if (failedCount === 0) {
             showToast({
-              type: 'success',
+              // Nothing sent because every device was skipped is not a success.
+              type: successCount === 0 && lockSkippedCount > 0 ? 'warning' : 'success',
               message: t('devicesPage.toasts.bulkCommandSent', { action: bulkLabel, count: successCount, queuedTail, skippedTail }),
             });
           } else {
@@ -2586,23 +2743,37 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
 
   // The new list reads its own rows and hands each page here,
   // so this page's handlers and dialogs act on them as they do on the old list's.
-  const listV2Context = useMemo(
+  const ownListContext = useMemo<DeviceListContext>(
     () =>
       orgScope.status === 'resolved' && orgScope.scope === 'org' && orgScope.orgId
         ? ({ scope: 'org', orgId: orgScope.orgId } as const)
         : ({ scope: 'all' } as const),
     [orgScope.status, orgScope.scope, orgScope.orgId],
   );
+  // A hosted list runs in its page's context.
+  const listV2Context: DeviceListContext = hosted?.context ?? ownListContext;
+  const hostRowsLoaded = hosted?.list.onRowsLoaded;
   const handleListV2RowsLoaded = useCallback((rows: DeviceRow[]) => {
     const loaded = new Map(rows.map((row) => [row.id, deviceRowToLegacyDevice(row)]));
     setDevices((prev) => [...prev.filter((d) => !loaded.has(d.id)), ...loaded.values()]);
-  }, []);
+    hostRowsLoaded?.(rows);
+  }, [hostRowsLoaded]);
+  const hostAccessDenied = hosted?.list.onAccessDenied;
+  const handleListV2AccessDenied = useCallback((denied: boolean) => {
+    setListV2Denied(denied);
+    hostAccessDenied?.(denied);
+  }, [hostAccessDenied]);
   // Every bulk action the new list offers goes to this page's bulk handler
   // (which also serves a single row), under the id that handler uses.
   // Compare only while it is previewed.
+  // Deploy software opens the Software page, which works in the switcher's
+  // organization: a pinned list offers it only when that is the list's own,
+  // or all organizations (#14310).
+  const deployLeavesListOrg = pinnedOrgId !== null && switcherOrgId !== null && switcherOrgId !== pinnedOrgId;
   const listV2Handlers: Partial<Record<DeviceActionId, DeviceRowsHandler>> = Object.fromEntries(
     DEVICE_STANDARD_BULK_ACTION_IDS
       .filter((id) => id !== 'compare' || compareAvailable)
+      .filter((id) => id !== 'deploy-software' || !deployLeavesListOrg)
       .map((id) => [
         id,
         (rows: DeviceRow[]) => handleBulkAction(gatingActionId(id), rows.map(deviceRowToLegacyDevice)),
@@ -2689,7 +2860,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
 
   const addNetworkAssetModal = (
     <AddNetworkAssetModal
-      isOpen={showAddNetworkAsset}
+      isOpen={showAddNetworkAsset && canWriteDevices && !inHost}
       onClose={() => {
         setDevicesDialogHash(null);
         setShowAddNetworkAsset(false);
@@ -2698,7 +2869,9 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
     />
   );
 
-  if (orgContextFailed) {
+  // A hosted list runs in its page's own context: the switcher's failure leaves
+  // only this page's pickers empty, never the host's list.
+  if (orgContextFailed && !hosted) {
     return (
       <>
         {addNetworkAssetModal}
@@ -2785,6 +2958,8 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
     <>
       {addNetworkAssetModal}
       <div className="space-y-6">
+      {/* A pinned or hosted list sits inside its host page, which has its own header. */}
+      {!inHost && (
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           {/* #9035: the scope rides in the heading instead of a separate
@@ -2816,6 +2991,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
             >
               <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
             </button>
+            {canWriteDevices && (
             <button
               type="button"
               data-testid="devices-page-import-rmm"
@@ -2832,6 +3008,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
               <span className="sm:hidden">{t('devicesPage.importFromRmmShort')}</span>
               <span className="hidden sm:inline">{t('devicesPage.importFromRmm')}</span>
             </button>
+            )}
             <AddAssetMenu
               variant="primary"
               menuAlignment="right"
@@ -2867,6 +3044,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
           </div>
         )}
       </div>
+      )}
 
       {listIsEmpty || listV2Mode ? null : filtersV2 ? (
         <DeviceFilterToolbar
@@ -3000,11 +3178,11 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
           onRowsLoaded={handleListV2RowsLoaded}
           messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
           toolbarOptions={{ orgs, sites, groups: deviceGroups, softwareOptions, onSoftwareSearch: handleSoftwareSearch }}
-          groupReview
-          toolbarEnd={viewToggle}
+          groupReview={!inHost}
+          toolbarEnd={inHost ? undefined : viewToggle}
           effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
-          refreshKey={listV2RefreshKey}
-          onAccessDenied={setListV2Denied}
+          refreshKey={listV2RefreshKey + (hosted?.list.refreshKey ?? 0)}
+          onAccessDenied={handleListV2AccessDenied}
           gridCard={
             viewMode === 'grid'
               ? (row: DeviceRow) => (
@@ -3035,6 +3213,8 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
               </div>
             </div>
           }
+          {...pinned?.list}
+          {...hostedListProps(hosted)}
         />
       ) : viewMode === 'list' ? (
         <DeviceList
@@ -3142,10 +3322,10 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
         </div>
       )}
 
-      <AddDeviceModal isOpen={showAddDevice} onClose={() => setShowAddDevice(false)} />
+      {!inHost && <AddDeviceModal isOpen={showAddDevice} onClose={() => setShowAddDevice(false)} />}
 
       <ManualAssetModal
-        isOpen={showAddManualAsset || editingManualAsset != null}
+        isOpen={(showAddManualAsset && canWriteDevices && !inHost) || editingManualAsset != null}
         onClose={() => {
           setShowAddManualAsset(false);
           setEditingManualAsset(null);
@@ -3159,7 +3339,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
         linkableDevices={devices.filter((d) => (d.deviceClass ?? 'agent') !== 'manual')}
       />
 
-      {showRmmImport && (
+      {showRmmImport && canWriteDevices && !inHost && (
         <RmmCustomFieldImport
           organizationId={orgScope.status === 'resolved' && orgScope.scope !== 'all' ? orgScope.orgId : null}
           onClose={() => {
@@ -3234,6 +3414,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
 
       <ScriptPickerModal
         isOpen={scriptPickerOpen}
+        orgId={pinnedOrgId ?? undefined}
         onClose={closeScriptPicker}
         onSelect={handleScriptSelect}
         deviceHostname={scriptTargetLabel}
@@ -3293,7 +3474,16 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
             variant="warning"
             confirmLabel={verb}
             confirmTestId="confirm-bulk-command"
-            message={split
+            message={split && action === 'lock'
+              ? t('devicesPage.confirmBulkCommand.messageSplitLock', {
+                action: verb,
+                count: targets.length,
+                scope,
+                online,
+                queued: targets.length - online,
+                minutes: LOCK_OFFLINE_WAIT_MINUTES,
+              })
+              : split
               ? t('devicesPage.confirmBulkCommand.messageSplit', {
                 action: verb,
                 count: targets.length,

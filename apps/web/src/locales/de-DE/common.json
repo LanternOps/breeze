@@ -518,7 +518,10 @@
       "dynamic": "Dynamisch",
       "savedGroupNotSelected": "„{{name}}“ wurde als Gerätegruppe gespeichert, aber nicht ausgewählt: Das Ziel ist weiterhin dieser Filter.",
       "unavailableGroup": "Hier nicht als Ziel verfügbar (Gruppe {{id}}). Entfernen Sie das Häkchen, um sie zu entfernen.",
-      "savedGroupNotPartnerWide": "Hier können nur partnerweite Gerätegruppen Ziele sein."
+      "savedGroupNotPartnerWide": "Hier können nur partnerweite Gerätegruppen Ziele sein.",
+      "conditionRequired": "Fügen Sie mindestens eine Filterbedingung hinzu oder wählen Sie ein anderes Ziel.",
+      "conditionIncompleteNext": "Vervollständigen oder entfernen Sie die Bedingung „{{field}}“, bevor Sie fortfahren.",
+      "conditionGroupEmptyNext": "Fügen Sie der leeren Bedingungsgruppe eine Bedingung hinzu oder entfernen Sie die Gruppe, bevor Sie fortfahren."
     },
     "preview": {
       "title": "Übereinstimmende Geräte",
@@ -2906,6 +2909,40 @@
       "saving": "Wird gespeichert …",
       "saved": "MCP-Werkzeugliste gespeichert",
       "saveFailed": "Die MCP-Werkzeugliste konnte nicht gespeichert werden"
+    },
+    "onedrive": {
+      "presetLabel": "Meldet OneDrive-Status",
+      "empty": "Noch keine Geräte melden einen OneDrive-Status. Aktivieren Sie die Funktion OneDrive Helper in einer Konfigurationsrichtlinie und weisen Sie sie Ihren Geräten zu — sie melden sich mit dem nächsten Heartbeat, nachdem die Richtlinie angewendet wurde.",
+      "tiles": {
+        "devicesReporting": "Meldende Geräte",
+        "devicesWithState": "Geräte mit OneDrive-Status",
+        "ofReporting": "von {{total}} meldenden",
+        "devicesWithDrift": "Geräte mit Einbindungsabweichung"
+      },
+      "columns": {
+        "signIn": "Anmeldung",
+        "filesOnDemand": "Dateien bei Bedarf",
+        "kfm": "Verschieben bekannter Ordner",
+        "mounted": "Eingebunden",
+        "entitled": "Berechtigt",
+        "drift": "Abweichung",
+        "lastReported": "Zuletzt gemeldet"
+      },
+      "values": {
+        "signedIn": "Angemeldet",
+        "notSignedIn": "Nicht angemeldet",
+        "on": "Ein",
+        "off": "Aus",
+        "noFolders": "Keine Ordner",
+        "redirected": "{{redirected}}/{{total}} umgeleitet"
+      },
+      "filters": {
+        "kfmProtected": "KFM-geschützt",
+        "kfmGap": "KFM-Lücke",
+        "hasDrift": "Mit Abweichung",
+        "kfmFolders": "Gemeldete KFM-Ordner",
+        "kfmRedirected": "Umgeleitete KFM-Ordner"
+      }
     }
   },
   "whatsNew": {

@@ -2938,6 +2938,12 @@
       "agentOnlyAction": "This action applies to agent devices only. Network devices have no agent and were skipped.",
       "agentOnlyActionManual": "This action applies to agent devices only. Manual assets have no agent.",
       "alreadyPendingTail": ", {{count}} already pending",
+      "lockSkipped": "Lock skips {{count}} of the selected devices: {{reasons}}.",
+      "lockNoneSupported": "Lock can't run on any of the selected devices: {{reasons}}.",
+      "lockReasonMacos": "not supported on macOS ({{count}})",
+      "lockReasonOsNotSupported": "not supported on this device ({{count}})",
+      "lockReasonAgentUpgrade": "needs agent {{version}} or later ({{count}})",
+      "lockUnsupportedTail": ", {{count}} skipped ({{reasons}})",
       "bulkActionFailed": "Failed bulk {{action}}",
       "bulkMaintenanceSuccess": "{{count}} devices {{verb}} maintenance mode",
       "bulkMaintenanceSuccess_one": "{{count}} device {{verb}} maintenance mode",
@@ -2974,6 +2980,7 @@
       "permanentDeleting": "Permanently deleting {{hostname}}…",
       "permanentlyDeleted": "{{hostname}} permanently deleted",
       "queuedOfflineTail": ", {{count}} queued for offline devices",
+      "lockQueuedOfflineTail": ", {{count}} waiting up to {{minutes}} minutes for offline devices, then expiring",
       "refreshFailed": "Couldn't refresh devices. The list shown may be out of date.",
       "restored": "Restored",
       "runsWhenOnline": "Runs when the device is online — expires {{date}}",
@@ -3065,6 +3072,7 @@
     "confirmBulkCommand": {
       "message": "{{action}} will be sent to {{count}} device(s) {{scope}}.",
       "messageSplit": "{{action}} will be sent to {{count}} device(s) {{scope}}: {{online}} online now · {{queued}} queued for next check-in.",
+      "messageSplitLock": "{{action}} will be sent to {{count}} device(s) {{scope}}: {{online}} online now · {{queued}} offline. An offline device is locked only if it reconnects within {{minutes}} minutes; after that the lock expires and never runs.",
       "scopeMulti": "across {{count}} organizations ({{orgs}})",
       "scopeSingle": "in {{org}}",
       "title": "{{action}} {{count}} device(s)?",
@@ -3277,6 +3285,13 @@
       "logShippingFailing": "Log Shipping Failing",
       "networkIsolation": {
         "active": "Isolated"
+      },
+      "helperVersion": "Assist version",
+      "deviceFunction": "Device Function",
+      "hostsWorkloads": "Hosts Workloads",
+      "workloadRuntimes": "Workload Runtimes",
+      "warranty": {
+        "status": "Warranty Status"
       }
     }
   },
@@ -3472,6 +3487,14 @@
     "submitting": "Sending…"
   },
   "moveDeviceOrgDialog": {
+    "ssoMethodLabel": "Verify using",
+    "ssoLocalMethod": "Breeze authenticator or passkey",
+    "ssoNote": "Your identity provider will open in a separate window and require fresh MFA for this move.",
+    "ssoUnavailable": "Could not load verification options. Try again.",
+    "ssoPopupBlocked": "Allow pop-up windows for Breeze, then try again.",
+    "ssoFailed": "Your identity provider could not verify fresh MFA for this move. Try again or use a Breeze factor.",
+    "ssoCancelled": "Identity-provider verification was cancelled.",
+    "ssoExpired": "Identity-provider verification expired. Try again.",
     "title": "Move to another organization",
     "description": "Moves {{hostname}} out of {{orgName}}. Its history and tickets move with it, and the agent reconnects under the new organization.",
     "targetOrgLabel": "Target organization",
@@ -4147,7 +4170,10 @@
     "presetDetected": "{{product}} ({{status}})",
     "fieldDetected": "Product detected",
     "drilldownUnavailable": "This detection status cannot be listed.",
-    "drilldownEmpty": "No device in this organization reports this product with this status now."
+    "drilldownEmpty": "No device in this organization reports this product with this status now.",
+    "statusActive": "Active",
+    "statusInstalled": "Installed",
+    "statusUnknown": "Unknown"
   },
   "uninstallState": {
     "pending": "Agent uninstall queued — expires {{when}}",
@@ -5620,6 +5646,8 @@
     "notSavedTitle": "Not saved with the group",
     "nameRequired": "Group name is required.",
     "conditionRequired": "Add at least one filter condition to a dynamic group.",
+    "conditionIncomplete": "Finish or remove the \"{{field}}\" condition before saving.",
+    "conditionGroupEmpty": "Add a condition to the empty condition group, or remove the group, before saving.",
     "reviewChange": {
       "title": "Confirm the review change",
       "message": "This save moves groups into or out of review. Jobs on a group in review run only on the devices a person admits.",
@@ -5808,6 +5836,7 @@
     "matching": {
       "title": "{{action}}: all matching devices",
       "included": "Included: {{formatted}}",
+      "lockOfflineExpiry": "An offline device is locked only if it reconnects within {{minutes}} minutes; after that the lock expires and never runs.",
       "skippedHeading": "Skipped:",
       "skipped": {
         "excluded": "Unticked: {{formatted}}",
@@ -5815,7 +5844,10 @@
         "notManual": "Not manual assets: {{formatted}}",
         "decommissioned": "Removed: {{formatted}}",
         "status": "In a status this action skips: {{formatted}}",
-        "admissionState": "Review state does not allow this action: {{formatted}}"
+        "admissionState": "Review state does not allow this action: {{formatted}}",
+        "lockMacos": "Lock is not supported on macOS: {{formatted}}",
+        "lockOsNotSupported": "Lock is not supported on this device: {{formatted}}",
+        "lockAgentUpgrade": "Agent older than {{version}}: {{formatted}}"
       },
       "devices": "Devices this decision covers",
       "deviceReported": "Selected by {{fields}}, which devices report about themselves.",
@@ -5836,7 +5868,8 @@
       "tooMany": "An export holds up to {{max}} rows. Narrow the filter.",
       "totalUnknown": "The number of matching rows is not known yet.",
       "failed": "The export failed. Try again.",
-      "nothing": "Nothing matches the filter."
+      "nothing": "Nothing matches the filter.",
+      "omitted": "Not in the file (no export for these columns): {{columns}}"
     },
     "live": {
       "changed": "The list has changed.",

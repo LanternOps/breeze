@@ -52,6 +52,7 @@ import {
 } from './backupSignalRecording';
 import { queueBackupStopCommand, CommandTypes } from '../services/commandQueue';
 import { envInt } from '../utils/envInt';
+import { lockExpiredMessage } from '../services/deviceLock';
 
 import { terminalPayloadErasureSet } from '../services/sensitiveCommandPayload';
 import {
@@ -625,7 +626,10 @@ export async function reapStaleDeviceCommands(): Promise<number> {
         ? `Command was not delivered: ${deliveryRefusal}`
         : deliveryDeferred
           ? `Command was not delivered: ${deliveryDeferred}`
-          : `Device did not reconnect before ${cmd.deliverBy.toISOString()}; command was never delivered`;
+          : cmd.type === 'lock'
+            // #14375: the command history says a lock expired, unsent.
+            ? lockExpiredMessage(cmd.deliverBy)
+            : `Device did not reconnect before ${cmd.deliverBy.toISOString()}; command was never delivered`;
     } else if (cmd.status === 'sent' && cmd.executedAt) {
       due = now - cmd.executedAt.getTime() >= timeoutMs;
       kind = 'timeout';

@@ -23,8 +23,10 @@ import { notFoundResponse } from './middleware/notFoundResponse';
 import { agentAdmission } from './middleware/agentAdmission';
 import { publicAuthPoolLane } from './middleware/poolLane';
 import { startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
+import { startInstanceRegistry, stopInstanceRegistry } from './services/instanceRegistry';
 import { createGlobalBodyLimitMiddleware } from './middleware/bodyLimitGate';
 import { globalRateLimit, registerGlobalRateLimitSkipPrefix } from './middleware/globalRateLimit';
+import { apiSlotRouting } from './middleware/apiSlotRouting';
 import { exceptTunnelSurface, isTunnelSurface, tunnelHostClassifier, tunnelHostDispatch } from './middleware/tunnelHostDispatch';
 import { tunnelHostRoutes } from './routes/tunnelHost';
 import { authRoutes } from './routes/auth';
@@ -243,6 +245,7 @@ import { runCachedInviteSealing } from './services/cachedInviteSealing';
 import { safeErrorMessage } from './services/aiModels/safeDbError';
 import { baselineCredentialHistory } from './services/backupStorageCredentialHistory';
 import { runStartupTaskWithRetry } from './services/startupTaskRetry';
+import { runBootSeed } from './db/bootSeedLock';
 import { seedDefaultAuditBaselines } from './services/auditBaselineService';
 import { changesRoutes } from './routes/changes';
 import { dnsSecurityRoutes } from './routes/dnsSecurity';
@@ -346,6 +349,7 @@ import { warmBreezeToolSurface } from './services/aiAgentSdkTools';
 import { buildWebhookFanoutDeps } from './services/webhookFanoutDeps';
 import { closeRedis, getRedis, isRedisAvailable } from './services/redis';
 import { getClusterCacheBus } from './services/clusterCacheBus';
+import { isRedisConfigured } from './services/sharedStateBackend';
 import { shutdownEventDispatcher } from './services/eventDispatcher';
 import { shutdownChatRunBridge } from './services/workspace/chatRunBridge';
 import { initializeEventDispatchWorker, shutdownEventDispatchWorker } from './jobs/eventDispatchWorker';
@@ -357,6 +361,11 @@ import {
   shutdownAgentCommandRelayWorker,
 } from './jobs/agentCommandRelayWorker';
 import { shutdownAgentCommandRelayQueue } from './services/agentCommandRelay';
+import { stopAgentReconnectGrace } from './services/agentReconnectGrace';
+import { stopAgentStopDelivery } from './services/agentStopDelivery';
+import { startAgentDisconnectSubscriber, stopAgentDisconnectSubscriber } from './services/agentDisconnectSubscriber';
+import { startClusterWaiterSubscriber, stopClusterWaiterSubscriber } from './services/clusterWaiters';
+import { startAgentSocketRecheck, stopAgentSocketRecheck } from './services/agentSocketRecheck';
 import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeRole, eventDispatchMode } from './config/env';
 import { wispActingInputsSummary, wispEnabled } from './config/env';
 import { installWispGrantHooks } from './services/wisp/grantLifecycle';
@@ -677,6 +686,10 @@ if (process.env.MCP_OAUTH_ENABLED === 'true') {
 
 // API routes
 const api = new Hono();
+
+// #13656 W3a2. Outermost on the API: it looks an agent's owner up after the
+// route's DB transaction has ended. A pass-through with BREEZE_API_SLOTS unset.
+api.use('*', apiSlotRouting());
 
 // Blocklist: routes that should NOT get fallback audit events.
 // Everything else under /api/v1/ with a mutating method WILL be audited.
@@ -1550,6 +1563,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   // process that is deliberately winding down and no longer serving traffic.
   stopEventLoopMonitor();
   stopAdmissionControl();
+  stopInstanceRegistry();
   // #3214. Also already unref'd, so this is tidiness — but it additionally stops
   // the watchdog opening a fresh probe connection while the pool is draining,
   // which would report `database-unreachable` about a process that is simply
@@ -1658,6 +1672,16 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
         shutdownEventDispatchWorker,
         shutdownEventDispatchQueue,
         shutdownAgentCommandRelayWorker,
+        // #13656 W2c: agent sockets can stay open until the process exits, so
+        // these stop only now, before Redis and the DB pool do.
+        stopAgentDisconnectSubscriber,
+        // #13656 W2d: waiters can be settled from other processes until exit.
+        stopClusterWaiterSubscriber,
+        stopAgentSocketRecheck,
+        // #13656 W3b: sessions that wait for their agent, then the pending
+        // repeats of a session's stop; before the relay queues they use.
+        stopAgentReconnectGrace,
+        stopAgentStopDelivery,
         // #4134: per-instance producer handles (shared connection; hygiene).
         shutdownAgentCommandRelayQueue,
       ],
@@ -1996,8 +2020,10 @@ async function bootstrap(): Promise<void> {
     }
   }
 
+  // #13656 W4f: no unique key protects the next three seeds, so each runs under
+  // a lock on its own transaction when several processes boot together.
   try {
-    await runWithSystemDbAccess(async () => {
+    await runBootSeed('system-script-library', async () => {
       const ensured = await ensureSystemLibraryScripts();
       if (ensured.created > 0 || ensured.updated > 0) {
         console.log(
@@ -2011,7 +2037,7 @@ async function bootstrap(): Promise<void> {
 
 
   try {
-    await runWithSystemDbAccess(async () => {
+    await runBootSeed('audit-baseline-templates', async () => {
       const seeded = await seedDefaultAuditBaselines();
       if (seeded.created > 0) {
         console.log(`[startup] Seeded ${seeded.created} audit baseline template(s)`);
@@ -2022,12 +2048,11 @@ async function bootstrap(): Promise<void> {
   }
 
   try {
-    await runWithSystemDbAccess(async () => {
-      const result = await backfillC2cConnectionSecrets();
-      if (result.updated > 0) {
-        console.log(`[startup] Encrypted C2C secrets for ${result.updated} connection(s)`);
-      }
-    });
+    // Takes the seed lock itself, once per batch.
+    const result = await backfillC2cConnectionSecrets();
+    if (result.updated > 0) {
+      console.log(`[startup] Encrypted C2C secrets for ${result.updated} connection(s)`);
+    }
   } catch (err) {
     console.error('[startup] Failed to backfill C2C connection secrets:', err);
   }
@@ -2155,6 +2180,8 @@ async function bootstrap(): Promise<void> {
   // write on another instance reaches this one's hot-path caches. Bounded at
   // 1 s and never throws; without Redis the caches stay TTL-only.
   const clusterCacheOutcome = startupChecks.redisOk ? await getClusterCacheBus().start() : 'unavailable';
+  // A configured Redis absent at init: not awaited (it would only wait out the timeout); the bus retries until it subscribes (#8638).
+  if (!startupChecks.redisOk && isRedisConfigured()) void getClusterCacheBus().start();
   if (clusterCacheOutcome === 'subscribed') console.log('[clusterCache] subscriber subscribed');
   else console.warn(`[clusterCache] subscriber ${clusterCacheOutcome}: hot-path caches on this instance are TTL-only until it subscribes`);
 
@@ -2162,6 +2189,10 @@ async function bootstrap(): Promise<void> {
   // it in a presence lease (producers answer `offline` for a shard without an
   // owner). The consumer itself starts in initializeWorkers(). Never throws.
   if (breezeRole() !== 'worker' && startupChecks.redisOk) await claimAgentCommandRelayShard();
+  // #13656 W2a: the shard owner key just claimed is this process's entry in
+  // the live-instance registry; this loop only reads the registry and
+  // publishes the topology (a second live BREEZE_ROLE=all process is flagged).
+  if (breezeRole() !== 'worker') startInstanceRegistry();
 
   // W08: start sampling only after migrations and boot work, so their stalls
   // never enter the controller's history. Admission never affects /ready.
@@ -2186,6 +2217,13 @@ async function bootstrap(): Promise<void> {
   });
 
   injectWebSocket(server);
+  // #13656 W2c: from the first socket on, whatever Redis or the workers below
+  // do: the periodic re-check needs neither, and the subscriber retries until
+  // Redis answers. Neither blocks boot; both are no-ops on the worker role.
+  startAgentSocketRecheck();
+  startAgentDisconnectSubscriber();
+  // #13656 W2d: waiters across processes; the same retrying loop, it does not block boot and is a no-op on the worker role.
+  startClusterWaiterSubscriber();
 
   console.log(`Breeze API running at http://localhost:${port}`);
   console.log(`WebSocket endpoint available at ws://localhost:${port}/api/v1/agent-ws/:id/ws`);
@@ -2390,8 +2428,8 @@ async function bootstrap(): Promise<void> {
       .then((r) => {
         console.log(
           `[startup] Legacy alerting retirement: ${r.partners} partner(s) swept, ${r.converted} converted, ` +
-          `${r.retired} retired, ${r.failed} failed; unretired rules=${r.remaining.configPolicyAlertRules} ` +
-          `watches=${r.remaining.configPolicyMonitoringWatches}`,
+          `${r.retired} retired, ${r.failed} failed; ${r.skipped > 0 ? `${r.skipped} not processed; ` : ''}` +
+          `unretired rules=${r.remaining.configPolicyAlertRules} watches=${r.remaining.configPolicyMonitoringWatches}`,
         );
       })
       .catch((err) => {

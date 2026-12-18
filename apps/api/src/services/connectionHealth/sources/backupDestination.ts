@@ -1,3 +1,4 @@
+import { intentionalSeedStop } from '../../backupSeedOutcome';
 import { eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../../db';
 import { backupConfigs, organizations } from '../../../db/schema';
@@ -104,6 +105,7 @@ function brokenDestinationsQuery(now: Date): SQL {
     FROM backup_jobs j
     JOIN backup_configs c ON c.id = j.config_id AND c.is_active
     WHERE j.status IN ${UNSUCCESSFUL}
+      AND NOT ${intentionalSeedStop('j')}
       AND j.completed_at >= ${lookbackStart(now)}::timestamptz`;
 }
 
@@ -137,6 +139,7 @@ export function destinationJobsQuery(ids: string[], now: Date): SQL {
     SELECT j.config_id, j.device_id, j.status::text AS status, j.error_log, j.created_at, j.completed_at, j.storage_identity
     FROM backup_jobs j
     WHERE j.config_id IN (${idList(ids)})
+      AND NOT ${intentionalSeedStop('j')}
       AND j.completed_at >= ${lookbackStart(now)}::timestamptz
       AND j.status IN ${TERMINAL}`;
 }

@@ -3,7 +3,8 @@
  * only what is true on main today. What two processes still get wrong is added
  * by the wave that fixes it (Task 3 of the plan): W2a lease convergence, W2b
  * pre-send retry after a move, W2d a waiter for a result that arrives on the
- * other process, W3a2 a viewer on the non-owner entry, W3b a forced move.
+ * other process, W3b a forced move. W3a2 (a viewer on the non-owner entry) is in
+ * slotRoutes.test.ts.
  *
  * Runs in order: the last test kills `api-2`.
  */
@@ -11,6 +12,7 @@ import type Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   Admin, API_1, API_2, API_2_CONTAINER, docker, eventually, isReady, metric, openRedis, ownerOf, PROXY, SimAgent, sleep,
+  stackSettled,
 } from './stack';
 
 const WS_CONNECTIONS = 'breeze_agent_ws_connections';
@@ -41,9 +43,7 @@ describe('two real API processes', () => {
 
   beforeAll(async () => {
     redis = openRedis();
-    for (const base of [API_1, API_2, PROXY]) {
-      await eventually(`${base}/ready`, 60_000, async () => (await isReady(base)) || undefined);
-    }
+    await stackSettled();
     admin = await Admin.login(API_1);
     key = await admin.enrollmentKey(API_2);
   });

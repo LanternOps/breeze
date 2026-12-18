@@ -22,6 +22,12 @@ const withSystemDbAccessContextMock = vi.fn(async (fn: () => any) => {
     insideSystemDbContext = prior;
   }
 });
+// What the route leaves for after the request transaction. Nothing commits here:
+// a test that wants the work done runs it.
+const afterCommitTasks: Array<() => unknown> = [];
+const runAfterCommitTasks = async () => {
+  for (const task of afterCommitTasks.splice(0)) await task();
+};
 const updateRestoreJobByCommandIdMock = vi.fn().mockResolvedValue(true);
 const claimPendingCommandsForDeviceMock = vi.fn();
 const applyCommandAutomationTerminalMock = vi.fn().mockResolvedValue(true);
@@ -64,6 +70,7 @@ vi.mock('../../db', () => ({
     withSystemDbAccessContextMock(...(args as [any])),
   withDbTransaction: (...args: unknown[]) => withDbTransactionMock(...(args as [any])),
   withDbTransactionIfHeld: (fn: () => unknown) => fn(),
+  runAfterDbContextCommit: (_label: string, work: () => unknown) => { afterCommitTasks.push(work); },
 }));
 
 const writeAuditEventMock = vi.fn();
@@ -153,10 +160,6 @@ vi.mock('./helpers', () => ({
   handleCisCommandResult: vi.fn(),
 }));
 
-vi.mock('../../services/auditBaselineService', () => ({
-  processCollectedAuditPolicyCommandResult: vi.fn(),
-}));
-
 // #3097 — the shared registry this route now dispatches for the handful of
 // types it never post-processed inline. `cis_benchmark` is present here on
 // purpose: it is one of the thirteen keys this route DOES handle inline, so its
@@ -222,8 +225,9 @@ vi.mock('../../services/sentry', () => ({
 
 import { captureMessage } from '../../services/sentry';
 import { captureException } from '../../services/sentry';
-import { CommandTypes, queueCommandForExecution } from '../../services/commandQueue';
-import { handleCisCommandResult } from './helpers';
+import { CommandTypes } from '../../services/commandQueue';
+import { commandResultHandlers } from '../../services/commandResultHandlers';
+import { handleCisCommandResult, handleFilesystemAnalysisCommandResult } from './helpers';
 import { commandsRoutes } from './commands';
 import { and, eq } from 'drizzle-orm';
 import { deploymentResults } from '../../db/schema';
@@ -240,6 +244,7 @@ describe('agent commands routes', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    afterCommitTasks.length = 0;
     secretGateContexts.length = 0;
     secretGateWithholds = false;
     insideSystemDbContext = false;
@@ -366,61 +371,83 @@ describe('agent commands routes', () => {
     });
   });
 
-  describe('post-apply audit policy collection', () => {
-    const types = CommandTypes as Record<string, string>;
-    beforeEach(() => {
-      types.APPLY_AUDIT_POLICY_BASELINE = 'apply_audit_policy_baseline';
-      types.COLLECT_AUDIT_POLICY = 'collect_audit_policy';
-      updateMock.mockReturnValue(chainMock([{ id: commandId }]));
+  // #14401: the same handlers as over the WebSocket; what they do is tested in commandResultHandlers.auditPolicy.test.ts.
+  describe.each(['collect_audit_policy', 'apply_audit_policy_baseline'])('a %s result', (type) => {
+    it('is given to the shared handler inside the result\'s transaction, and what it owes waits for the commit', async () => {
+      const run = vi.fn(async () => {});
+      let inTransaction = false;
+      withDbTransactionMock.mockImplementationOnce(async (fn: () => any) => {
+        inTransaction = true;
+        try { return await fn(); } finally { inTransaction = false; }
+      });
+      const handler = vi.fn(async () => {
+        expect(inTransaction).toBe(true);
+        return { kind: 'afterCommit' as const, label: 'follow-up', run };
+      });
+      const handlers = commandResultHandlers as unknown as Record<string, unknown>;
+      handlers[type] = handler;
+      try {
+        selectMock.mockReturnValueOnce(chainMock([{ id: commandId, deviceId: 'device-1', type, status: 'sent', payload: {} }]));
+        // An applied baseline locks the device row before it writes the command row (auditApplyResultLock.ts).
+        const locked: Array<[string, boolean]> = [];
+        const lock = async (strength: string) => {
+          locked.push([strength, updateMock.mock.calls.length > 0]);
+          return [];
+        };
+        if (type === 'apply_audit_policy_baseline') {
+          selectMock.mockReturnValueOnce({ from: () => ({ where: () => ({ for: lock }) }) } as never);
+        }
+        updateMock.mockReturnValue(chainMock([{ id: commandId }]));
+        const res = await app.request(`/agents/${agentId}/commands/${commandId}/result`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ commandId, status: 'completed', exitCode: 0, stdout: '{"settings":{}}' }),
+        });
+        expect(res.status).toBe(200);
+        expect(locked).toEqual(type === 'apply_audit_policy_baseline' ? [['key share', false]] : []);
+      } finally {
+        delete handlers[type];
+      }
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledWith(expect.objectContaining({ resolvedDeviceId: 'device-1', commandId, stdout: '{"settings":{}}' }));
+      expect(run).not.toHaveBeenCalled();
+      await runAfterCommitTasks();
+      expect(run).toHaveBeenCalledTimes(1);
     });
-    afterEach(() => {
-      delete types.APPLY_AUDIT_POLICY_BASELINE;
-      delete types.COLLECT_AUDIT_POLICY;
-    });
+  });
 
-    async function postApplyResult() {
+  describe('work a handler owes after commit (#12502, #14401)', () => {
+    const owed = { kind: 'afterCommit' as const, label: 'follow-up', run: vi.fn(async () => {}) };
+    const postFilesystemResult = () => {
       selectMock.mockReturnValueOnce(chainMock([
-        { id: commandId, deviceId: 'device-1', type: 'apply_audit_policy_baseline', status: 'sent', payload: {} },
+        { id: commandId, deviceId: 'device-1', type: 'filesystem_analysis', status: 'sent', payload: {} },
       ]));
+      updateMock.mockReturnValue(chainMock([{ id: commandId }]));
+      vi.mocked(handleFilesystemAnalysisCommandResult).mockResolvedValueOnce(owed);
       return app.request(`/agents/${agentId}/commands/${commandId}/result`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ commandId, status: 'completed', exitCode: 0, stdout: '{}' }),
       });
-    }
+    };
 
-    it('logs at debug only, with no error and no exception capture, when the device\'s organization or partner is not active', async () => {
-      vi.mocked(queueCommandForExecution).mockResolvedValueOnce({
-        error: 'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands',
-        refusal: 'tenant_inactive',
-      });
-      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const debugSpy = vi.spyOn(console, 'debug').mockImplementation(() => {});
-
-      const res = await postApplyResult();
-      const errorCalls = errorSpy.mock.calls.map((call) => String(call[0]));
-      const debugCalls = debugSpy.mock.calls.map((call) => String(call[0]));
-      errorSpy.mockRestore();
-      debugSpy.mockRestore();
-
-      expect(res.status).toBe(200);
-      expect(queueCommandForExecution).toHaveBeenCalledWith('device-1', 'collect_audit_policy', {}, { preferHeartbeat: false });
-      expect(debugCalls.some((m) => m.includes('post-apply audit policy collection'))).toBe(true);
-      expect(errorCalls.filter((m) => m.includes('post-apply audit policy collection'))).toEqual([]);
-      expect(captureException).not.toHaveBeenCalled();
+    it('the filesystem continuation is delivered once the request has committed, not before', async () => {
+      expect((await postFilesystemResult()).status).toBe(200);
+      expect(owed.run).not.toHaveBeenCalled();
+      await runAfterCommitTasks();
+      expect(owed.run).toHaveBeenCalledTimes(1);
     });
 
-    it('any other enqueue failure is still logged as an error and captured', async () => {
-      vi.mocked(queueCommandForExecution).mockResolvedValueOnce({ error: 'Failed to create command' });
-      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    it('a savepoint that rolls back leaves nothing to deliver, although the request still commits', async () => {
+      vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+      withDbTransactionMock.mockImplementationOnce(async (fn: () => any) => {
+        await fn();
+        throw new Error('the savepoint did not release');
+      });
 
-      const res = await postApplyResult();
-      const errorCalls = errorSpy.mock.calls.map((call) => String(call[0]));
-      errorSpy.mockRestore();
-
-      expect(res.status).toBe(200);
-      expect(errorCalls.some((m) => m.includes('post-apply audit policy collection'))).toBe(true);
-      expect(captureException).toHaveBeenCalledTimes(1);
+      expect((await postFilesystemResult()).status).toBe(500);
+      expect(handleFilesystemAnalysisCommandResult).toHaveBeenCalledTimes(1);
+      expect(afterCommitTasks).toEqual([]);
     });
   });
 

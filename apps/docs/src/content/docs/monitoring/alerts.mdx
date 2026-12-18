@@ -41,6 +41,7 @@ The file `monitoring/rules/breeze-rules.yml` ships with these rules:
 | `PostgresConnectionPoolSaturated` | warning | Connections > 80% of max |
 | `DiskSpaceLow` | warning | Disk usage > 85% |
 | `DiskSpaceCritical` | critical | Disk usage > 95% for 5 minutes |
+| `BreezeDbConnectionBudgetHigh` (v0.133.0) | warning | `breeze_db_connection_budget_ratio` above 0.8 for 10 minutes: the API's and worker's database connections (`breeze-api` backends in `pg_stat_activity`) are using more than 80% of PostgreSQL's `max_connections`. Rolling deploys briefly run two generations of processes, so little headroom is left before new connections are refused. Lower `DB_POOL_MAX` or the number of processes, or raise [`POSTGRES_MAX_CONNECTIONS`](/deploy/environment/#database). |
 
 ### Database Storage Alerts
 
@@ -58,6 +59,15 @@ The `breeze-database-storage` group alerts on database storage headroom (percent
 | `ScheduledVerificationSkipsDetected` | warning | Scheduled backup verification runs skipped in the last hour |
 | `CapacityMetricsMissing` | critical | One of the core capacity series (`http_requests_total`, `http_request_duration_seconds_count`, `agent_heartbeat_total`, `breeze_active_devices`) has no producer. This is a deadman guard: an absent series makes every alert built on it evaluate against an empty vector, which never fires — `up` alone can't catch this, since the scrape itself still succeeds. |
 | `FleetGaugesStale` | warning | `breeze_active_devices` and the organization-count gauge haven't refreshed in over 5 minutes, or have never succeeded. These gauges hold their last value on a failed refresh, so a dead refresher otherwise looks like a perfectly stable fleet. |
+
+### Backup Storage Cleanup Alerts
+
+Both read `breeze_backup_gc_units_total{outcome,reason}` (v0.133.0), which counts each storage location the backup storage sweep handled, by `outcome` (`swept`, `blocked` or `deferred`) and `reason`. See [Storage cleanup](/backup/storage/#storage-cleanup).
+
+| Alert | Severity | Condition |
+|---|---|---|
+| `BackupGcUnitBlocked` (v0.133.0) | warning | A sweep of at least one storage location was blocked in the last 7 hours. `reason` names the cause, for example `live_set_budget` (the list of referenced objects went over `BACKUP_GC_LIVE_SET_MAX_BYTES`) or `manifest_unreadable`. Nothing was deleted on that location; check the `[BackupGC]` lines in the API or worker log. |
+| `BackupGcUnitDeferred` (v0.133.0) | warning | Deletes on at least one storage location have stayed deferred for 26 hours. With `reason="fence_unresolved"`, an organization erasure recorded a restore point whose referenced objects the sweep cannot work out, so every delete on that location is held and reclamation there has stopped. Search the API or worker log for `[BackupGC] Erasure-fenced`, which names the location. The alert clears once that restore point's file list can be read or the record is corrected. |
 
 ### Anomaly Detection Alerts
 

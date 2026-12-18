@@ -40,6 +40,13 @@ func (s *store) skipEntry(root int, rel, op string, err error) error {
 	return e
 }
 
+// File roots have no directory ID. Reserve its first byte for the
+// Lstat kind. Older queues leave it zero (kind unknown).
+const (
+	rootFile byte = 1
+	rootLink byte = 2
+)
+
 func (s *store) enqueueRoot(root int, path string) error {
 	if s.excluded(path) {
 		return nil
@@ -49,7 +56,12 @@ func (s *store) enqueueRoot(root int, path string) error {
 		return s.skipEntry(root, "", "stat", err)
 	}
 	if !fi.IsDir() {
-		return s.enqueue(queuedDirectory{root: root, fileRoot: true})
+		q := queuedDirectory{root: root, fileRoot: true}
+		q.id.file[0] = rootFile
+		if fi.Mode()&os.ModeSymlink != 0 {
+			q.id.file[0] = rootLink
+		}
+		return s.enqueue(q)
 	}
 	return s.queueDir(root, "", path, fi, nil)
 }

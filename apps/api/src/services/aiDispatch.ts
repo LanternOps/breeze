@@ -188,12 +188,15 @@ export async function aiQueueCommand(
   type: CommandType | string,
   payload: CommandPayload = {},
   userId?: string,
-  options: Omit<Parameters<typeof queueCommand>[4] & object, 'aiOrigin'> = {},
+  // #13202: `bitlockerSuspend` is server-only (the restart decision sets it in
+  // prepareDeviceCommand), so this lane neither types nor forwards it.
+  options: Omit<Parameters<typeof queueCommand>[4] & object, 'aiOrigin' | 'bitlockerSuspend'> = {},
 ): Promise<QueuedCommand> {
   const aiOrigin = requireAiOrigin(auth, toolName);
   if (refuseRawNetworkIsolation(type, payload)) throw new RawNetworkIsolationCommandError(toolName);
   await assertAiRemoteToolsAllowed(deviceId, type);
-  return queueCommand(deviceId, type, payload, userId, { ...options, aiOrigin });
+  const { bitlockerSuspend: _serverOnly, ...forwarded } = options as typeof options & { bitlockerSuspend?: unknown };
+  return queueCommand(deviceId, type, payload, userId, { ...forwarded, aiOrigin });
 }
 
 /** `dispatchDeviceCommand`'s result, plus the remote-tools policy refusal. */
@@ -204,7 +207,9 @@ export type AiDispatchDeviceCommandResult =
 export async function aiDispatchDeviceCommand(
   auth: AiAuth,
   toolName: string,
-  input: Omit<DispatchDeviceCommandInput, 'aiOrigin'>,
+  // #13203: `bitLockerChoice` is an operator's console decision, so this lane
+  // neither types nor forwards it.
+  input: Omit<DispatchDeviceCommandInput, 'aiOrigin' | 'bitLockerChoice'>,
 ): Promise<AiDispatchDeviceCommandResult> {
   const aiOrigin = requireAiOrigin(auth, toolName);
   if (refuseRawNetworkIsolation(input.type, input.payload)) {
@@ -212,7 +217,8 @@ export async function aiDispatchDeviceCommand(
   }
   const policy = await checkAiRemoteToolsPolicy(input.deviceId, input.type);
   if (!policy.allowed) return { ok: false, code: REMOTE_TOOLS_DISABLED_BY_POLICY, error: policy.error };
-  return dispatchDeviceCommand({ ...input, aiOrigin });
+  const { bitLockerChoice: _operatorOnly, ...forwarded } = input as typeof input & { bitLockerChoice?: unknown };
+  return dispatchDeviceCommand({ ...forwarded, aiOrigin });
 }
 
 export async function aiDispatchScriptToDevice(

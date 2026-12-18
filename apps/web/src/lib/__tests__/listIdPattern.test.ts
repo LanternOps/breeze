@@ -63,6 +63,7 @@ describe('list ids match the shared LIST_ID_PATTERN', () => {
     expect(values).toContain('devices');
     expect(values).toContain('patches.compliance');
     expect(values).toContain('remote-launcher-a');
+    expect(values).toContain('onedrive.fleet');
   });
 
   it('every list id is one the preferences endpoint accepts', () => {

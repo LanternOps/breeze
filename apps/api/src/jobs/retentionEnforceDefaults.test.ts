@@ -1,5 +1,5 @@
 /**
- * Which retention jobs delete by default. Exactly four operational-telemetry
+ * Which retention jobs delete by default. Exactly five operational-telemetry
  * flags default to enforce; every other `retentionEnforceFromEnv` call must
  * default to report-only. Deletion cannot be undone, so this scans every call
  * site in the API source rather than trusting each job's own test: a new or
@@ -16,6 +16,8 @@ const SRC = join(__dirname, '..');
 const EXPECTED_ENFORCE_BY_DEFAULT = [
   'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE',
   'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE',
+  // #13202: BitLocker restart event receipts only dedupe the agent's resends.
+  'RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE',
   'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE',
   'USER_NOTIFICATION_READ_RETENTION_ENFORCE',
 ];
@@ -74,7 +76,7 @@ describe('retention enforce defaults (every call site)', () => {
     expect(calls.filter((c) => c.codeDefault !== 'true' && c.codeDefault !== 'false')).toEqual([]);
   });
 
-  it('only the four operational-telemetry flags enforce by default; every other flag is report-only', () => {
+  it('only the five operational-telemetry flags enforce by default; every other flag is report-only', () => {
     const enforcing = calls.filter((c) => c.codeDefault === 'true').map((c) => c.name).sort();
     expect(enforcing).toEqual(EXPECTED_ENFORCE_BY_DEFAULT);
     const reportOnly = calls.filter((c) => c.codeDefault === 'false').map((c) => c.name);
