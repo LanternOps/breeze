@@ -27,6 +27,7 @@ import {
 import { withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
 import type { RouteAuditInput } from './auditEvents';
 import { resolveDeploymentTargets } from './deploymentTargetResolver';
+import { checkRequestTargetFilter } from './requestRule';
 import { canAccessSite, type UserPermissions } from './permissions';
 import { createSoftwareDeployment } from './softwareDeployment';
 import { activeCatalog } from './softwareCatalogOps';
@@ -470,6 +471,14 @@ export async function createSoftwareDeploymentFromRequest(params: {
   deliveries: PendingInstallDeliveries;
   audit: (event: RouteAuditInput) => void;
 }): Promise<SoftwareOpResult> {
+  // A filter target is checked as sent, and the form the check returns is
+  // the one resolved and stored (#14387): the version and package-manager
+  // paths, the REST route and the AI tool all pass through here.
+  if (params.payload.targetType === 'filter') {
+    const checked = checkRequestTargetFilter(params.payload.targetFilter);
+    if (!checked.ok) return { status: 400, body: { error: 'Invalid filter conditions', details: checked.errors } };
+    params = { ...params, payload: { ...params.payload, targetFilter: checked.filter } };
+  }
   const { permissions, orgId, payload, createdBy, deliveries, audit } = params;
 
   // The deployment waits for this window, and the scheduler reads its times:

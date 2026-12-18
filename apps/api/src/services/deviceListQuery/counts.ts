@@ -191,9 +191,9 @@ function compileCounts(
   return counts.map((count, index) => {
     if (!count.filter) return null;
     // As the list reads its own filter: a one-item list where one value is expected is that value.
-    const filter = withScalarOperands(count.filter);
     try {
-      validateDeviceListFilter(filter, fieldNames);
+      // Compiled in the form the check returns (#14387).
+      const filter = validateDeviceListFilter(withScalarOperands(count.filter), fieldNames);
       return {
         agent: compileDeviceListFilter(filter, projections.filterFields, projections.filterReads),
         network: buildGroupSQLForClass(filter, 'network'),

@@ -15,6 +15,22 @@ const group = (conditions: FilterConditionGroup['conditions'], operator: 'AND' |
   ({ operator, conditions }) as FilterConditionGroup;
 
 describe('validateDeviceListFilter', () => {
+  it('returns the filter to compile, each value in its column\'s kind, as the request-rule check does (#14387)', () => {
+    const filter = group([
+      { field: 'uptimeSeconds', operator: 'between', value: { from: '10', to: '90' } },
+      { field: 'lastSeenAt', operator: 'after', value: '2026-03-02' },
+    ] as unknown as FilterConditionGroup['conditions']);
+    expect(validateDeviceListFilter(filter)).toEqual(group([
+      { field: 'uptimeSeconds', operator: 'between', value: { from: 10, to: 90 } },
+      { field: 'lastSeenAt', operator: 'after', value: '2026-03-02' },
+    ] as FilterConditionGroup['conditions']));
+  });
+
+  it('refuses an impossible date as sent, at the condition', () => {
+    const filter = group([{ field: 'lastSeenAt', operator: 'between', value: { from: '2026-02-30', to: '2026-04-01' } }] as unknown as FilterConditionGroup['conditions']);
+    expect(() => validateDeviceListFilter(filter)).toThrow(expect.objectContaining({ status: 400, details: { path: ['filter', 'conditions', 0] } }));
+  });
+
   it('unknown field → INVALID_LIST_QUERY with the condition path', () => {
     const filter = group([
       { field: 'osType', operator: 'equals', value: 'windows' },

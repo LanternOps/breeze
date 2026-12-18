@@ -114,6 +114,44 @@ async function seedPolicy(owner: { orgId: string } | { partnerId: string }) {
 }
 
 describe('partner-owned device group REST API (#10521 W3)', () => {
+  runDb('a partner group rule is stored as checked: number ranges keep numbers, 30 February is refused on create and update (#14387)', async () => {
+    const env = await setupTestEnvironment({ scope: 'partner' });
+    const app = makeApp();
+    const all = await tokenFor(env.partner.id);
+    const range = (field: string, from: unknown, to: unknown) => ({
+      operator: 'AND', conditions: [{ field, operator: 'between', value: { from, to } }],
+    });
+    const impossible = range('lastSeenAt', '2026-02-30', '2026-04-01T00:00:00.000Z');
+    const stored = async (id: string) => (await withSystemDbAccessContext(() => db.select().from(deviceGroups)
+      .where(eq(deviceGroups.id, id))))[0];
+    const refused = async (res: Response) => {
+      const text = await res.text();
+      expect(res.status, text).toBe(400);
+      expect(text).toContain('2026-02-30');
+    };
+
+    const base = { ownerScope: 'partner', name: 'Partner range', type: 'dynamic' };
+    await refused(await request(app, all, `/groups?orgId=${env.organization.id}`, 'POST', { ...base, filterConditions: impossible }));
+    const created = await assertStatus(await request(app, all, `/groups?orgId=${env.organization.id}`, 'POST', {
+      ...base, filterConditions: range('uptimeSeconds', '10', '90'),
+    }), 201);
+    expect((await stored(created.data.id))?.filterConditions).toEqual(range('uptimeSeconds', 10, 90));
+
+    await refused(await request(app, all, `/groups/${created.data.id}`, 'PATCH', { filterConditions: impossible }));
+    expect(await stored(created.data.id)).toMatchObject({ filterConditions: range('uptimeSeconds', 10, 90), filterRevision: 1 });
+
+    const dates = range('lastSeenAt', '2026-03-02', '2026-04-01T00:00:00.000Z');
+    const first = await request(app, all, `/groups/${created.data.id}`, 'PATCH', { filterConditions: dates });
+    if (first.status === 409) {
+      const unconfirmed = await first.json() as { changes: Array<{ groupId: string; direction: string; revision: number }> };
+      const confirmReviewChange = unconfirmed.changes.map(({ groupId, direction, revision }) => ({ groupId, direction, revision }));
+      await assertStatus(await request(app, all, `/groups/${created.data.id}`, 'PATCH', { filterConditions: dates, confirmReviewChange }), 200);
+    } else {
+      expect(first.status, await first.text()).toBe(200);
+    }
+    expect((await stored(created.data.id))?.filterConditions).toEqual(dates);
+  });
+
   runDb('a rule edited to 30 February is refused and the stored rule kept; a too-deep stored rule takes a valid replacement (#14387)', async () => {
     const env = await setupTestEnvironment({ scope: 'partner' });
     const app = makeApp();

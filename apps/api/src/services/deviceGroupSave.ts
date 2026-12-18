@@ -83,7 +83,8 @@ import {
   removeRuleDerivedMemberships,
   validateManualMembershipDevices,
 } from './groupMembership';
-import { isUnchangedStoredRule, parseGroupFilterShape, storedRuleTooDeep } from './deviceGroupFilterShape';
+import { parseGroupFilterShape, storedRuleTooDeep } from './deviceGroupFilterShape';
+import { checkRequestRule, type RequestRuleOptions } from './requestRule';
 import { requestPartnerGroupEvaluationAfterCommit } from '../jobs/partnerGroupEvaluationJobs';
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
 import { schedulePeripheralReconcileForGroupStanding } from './peripheralLinkReconcileTrigger';
@@ -206,7 +207,7 @@ export interface OrgGroupCreateChecks {
 export async function createOrgDeviceGroup(input: OrgGroupCreateInput, checks: OrgGroupCreateChecks = {}): Promise<GroupSaveResult> {
   const rule = readRule(input.filterConditions);
   if (!rule.ok) return rule;
-  const filter = rule.filter ?? null;
+  let filter = rule.filter ?? null;
 
   const refusal = await partnerReferenceRefusal(filter)
     ?? await runCheck(checks.site)
@@ -222,8 +223,10 @@ export async function createOrgDeviceGroup(input: OrgGroupCreateInput, checks: O
   // a type change puts it into effect (planOrgGroupUpdate).
   let filterFieldsUsed: string[] = [];
   if (input.type === 'dynamic' && filter) {
-    const validation = validateFilter(filter);
-    if (!validation.valid) return invalidRule(validation.errors);
+    // Checked as sent; the form returned is stored and evaluated (#14387).
+    const checked = checkRequestRule(filter);
+    if (!checked.ok) return invalidRule(checked.errors);
+    filter = checked.filter;
     filterFieldsUsed = extractFieldsFromFilter(filter);
   }
 
@@ -343,13 +346,23 @@ export async function planOrgGroupUpdate(
   patch: OrgGroupPatch,
   options: OrgGroupPlanOptions = {},
 ): Promise<{ ok: true; plan: OrgGroupUpdatePlan } | { ok: false; refusal: GroupSaveRefusal }> {
-  const rule = readRule(patch.filterConditions);
+  let rule = readRule(patch.filterConditions);
   if (!rule.ok) return rule;
   const effectiveType = patch.type ?? group.type;
   const siteChanged = patch.siteId !== undefined && patch.siteId !== group.siteId;
   const filterChanged = patch.filterConditions !== undefined;
   const typeBecameDynamic = effectiveType === 'dynamic' && group.type !== 'dynamic';
   const typeBecameStatic = effectiveType === 'static' && group.type === 'dynamic';
+  // A rule sent is checked as sent; the form returned is the one stored,
+  // evaluated and checked for references below (#14387). Checked in full even
+  // when it is the stored rule sent back: this save evaluates it here, and a
+  // value its column cannot read would fail that evaluation, so the 400
+  // naming the field is the clearer answer.
+  if (filterChanged && rule.filter) {
+    const checked = checkRequestRule(rule.filter);
+    if (!checked.ok) return invalidRule(checked.errors);
+    rule = { ok: true, filter: checked.filter };
+  }
   const savedFilter = filterChanged ? (rule.filter ?? null) : (group.filterConditions ?? null);
   const ruleLess = isRuleLessDynamicGroup(effectiveType, savedFilter);
 
@@ -358,11 +371,6 @@ export async function planOrgGroupUpdate(
   let activated: FilterConditionGroup | null = null;
   let filterFieldsUsed: string[] | undefined;
   if (filterChanged && rule.filter) {
-    // Checked in full even when it is the stored rule sent back: this save
-    // evaluates it here, and a value its column cannot read would fail that
-    // evaluation (#14387), so the 400 naming the field is the clearer answer.
-    const validation = validateFilter(rule.filter);
-    if (!validation.valid) return invalidRule(validation.errors);
     filterFieldsUsed = extractFieldsFromFilter(rule.filter);
     if (effectiveType === 'dynamic') activated = rule.filter;
   } else if (filterChanged) {
@@ -1039,11 +1047,17 @@ export function partnerRuleChangeFieldList(
   ])].filter(Boolean);
 }
 
-function partnerRuleRefusal(filter: FilterConditionGroup, storedRule = false): GroupSaveRefusal | null {
-  const validation = validateFilter(filter, { storedRule });
-  if (!validation.valid) return { status: 400, body: { error: 'Invalid filter conditions', details: validation.errors } };
-  const refusal = partnerGroupFilterRefusal(filter);
-  return refusal ? { status: 400, body: refusal } : null;
+/**
+ * A partner group rule from a request, checked as sent (`checkRequestRule`),
+ * with the form to store, or the refusal. With `stored`, the stored rule sent
+ * back unchanged is read as it was accepted (#14387).
+ */
+function checkPartnerRule(filter: FilterConditionGroup, options: RequestRuleOptions = {}):
+  { ok: true; filter: FilterConditionGroup } | { ok: false; refusal: GroupSaveRefusal } {
+  const checked = checkRequestRule(filter, options);
+  if (!checked.ok) return { ok: false, refusal: { status: 400, body: { error: 'Invalid filter conditions', details: checked.errors } } };
+  const refusal = partnerGroupFilterRefusal(checked.filter);
+  return refusal ? { ok: false, refusal: { status: 400, body: refusal } } : { ok: true, filter: checked.filter };
 }
 
 /** The caller may write partner-wide state. */
@@ -1064,9 +1078,9 @@ export async function createPartnerDeviceGroup(
   const partnerId = auth.partnerId!;
   const rule = readRule(input.filterConditions);
   if (!rule.ok) return rule;
-  const filter = rule.filter!;
-  const refusal = partnerRuleRefusal(filter);
-  if (refusal) return { ok: false, refusal };
+  const checked = checkPartnerRule(rule.filter!);
+  if (!checked.ok) return checked;
+  const filter = checked.filter;
   const [group] = await db.insert(deviceGroups).values({
     orgId: null, partnerId, siteId: null, parentId: null, name: input.name, type: 'dynamic',
     description: input.description ?? null, createdBy: input.createdBy,
@@ -1091,7 +1105,7 @@ export async function updatePartnerDeviceGroup(
 ): Promise<GroupSaveResult> {
   const denied = partnerWriteRefusal(auth);
   if (denied) return { ok: false, refusal: denied };
-  const rule = readRule(patch.filterConditions);
+  let rule = readRule(patch.filterConditions);
   if (!rule.ok) return rule;
   const updates: Omit<Partial<typeof deviceGroups.$inferInsert>, 'filterRevision' | 'reviewSettledRevision'>
     & { filterRevision?: SQL; reviewSettledRevision?: SQL } = { updatedAt: new Date() };
@@ -1102,8 +1116,9 @@ export async function updatePartnerDeviceGroup(
     // The edit dialog sends the rule back on every save. A partner group's rule
     // is evaluated later, in the queue, so the stored rule sent back unchanged
     // is read as it was accepted (#14387).
-    const refusal = partnerRuleRefusal(rule.filter, isUnchangedStoredRule(patch.filterConditions, group.filterConditions));
-    if (refusal) return { ok: false, refusal };
+    const checked = checkPartnerRule(rule.filter, { stored: group.filterConditions });
+    if (!checked.ok) return checked;
+    rule = { ok: true, filter: checked.filter };
     updates.filterConditions = rule.filter;
     updates.filterRevision = sql`${deviceGroups.filterRevision} + 1`;
     // Members keep coming from the old rule until the queued evaluation
@@ -1115,7 +1130,7 @@ export async function updatePartnerDeviceGroup(
       filterRevision: deviceGroups.filterRevision,
       reviewSettledRevision: deviceGroups.reviewSettledRevision,
     }).from(deviceGroups).where(eq(deviceGroups.id, group.id)).for('no key update');
-    updates.filterFieldsUsed = partnerRuleChangeFieldList(current, rule.filter);
+    updates.filterFieldsUsed = partnerRuleChangeFieldList(current, checked.filter);
     // This save settles the new revision's review state below; the finalize
     // narrows the stored list only for a revision a save settled.
     updates.reviewSettledRevision = sql`${deviceGroups.filterRevision} + 1`;

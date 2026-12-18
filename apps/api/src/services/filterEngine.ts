@@ -821,6 +821,16 @@ function columnValueType(field: string): { kind: ColumnValueKind; sqlType?: stri
   return null;
 }
 
+/**
+ * The kind of value a field's column reads, or null for a field that reads
+ * any value. For the request-rule check (`requestRule.ts`), which stores a
+ * value in the kind its column reads (#14387).
+ */
+export function columnValueKind(field: string): ColumnValueKind | null {
+  return columnValueType(field)?.kind ?? null;
+}
+export type { ColumnValueKind };
+
 // Bits of the whole-number types Postgres declares; another type sets no range here.
 const WHOLE_NUMBER_BITS: Record<string, bigint> = { smallint: 16n, integer: 32n, bigint: 64n };
 
@@ -939,9 +949,9 @@ function unreadableColumnValueMessage(field: string, operator: FilterOperator, v
 // the raw JS object — for a `Date` that throws ERR_INVALID_ARG_TYPE at the
 // driver's Bind step, and because the request runs inside a `begin()`
 // transaction the throw escapes as an HTTP 500 rather than a handled error.
-// `FilterValue` really does carry live `Date`s here: `filterValueSchema` parses
-// a `between` range through `z.coerce.date()`, so the advanced filter builder's
-// date-range picker produces them on every `POST /devices/filters/preview`.
+// `FilterValue` can carry a live `Date` from an internal caller. A request's
+// rule no longer does: the shared schema coerces nothing, and the request-rule
+// check (`requestRule.ts`) stores a Date as its ISO text (#14387).
 //
 // Exported for the device list's network and manual asset branches
 // (services/deviceListQuery/classes.ts), which compare their own columns with

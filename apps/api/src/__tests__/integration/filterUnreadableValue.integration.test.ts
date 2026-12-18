@@ -72,13 +72,23 @@ describe('a value its column cannot read (#14387)', () => {
       expect(((await res.json()) as { details: string[] }).details.join(' ')).toContain(condition.field);
     }
 
-    // Every form Postgres reads keeps working against the real columns.
+    // A number column keeps numbers (#14387): a number text no JSON number
+    // holds is refused in a request, naming the field.
     for (const condition of [
-      { field: 'uptimeSeconds', operator: 'greaterThan', value: '1_000' },
-      { field: 'hardware.cpuCores', operator: 'equals', value: '0x1F' },
       { field: 'metrics.cpuPercent', operator: 'greaterThan', value: 'NaN' },
       { field: 'metrics.cpuPercent', operator: 'lessThan', value: 'Infinity' },
       { field: 'daysSinceLastSeen', operator: 'lessThan', value: 'Infinity' },
+    ]) {
+      const res = await preview(where(ONLINE, condition));
+      expect(res.status, condition.field).toBe(400);
+      expect(((await res.json()) as { details: string[] }).details.join(' ')).toContain(condition.field);
+    }
+
+    // Every other form Postgres reads keeps working against the real columns.
+    for (const condition of [
+      { field: 'uptimeSeconds', operator: 'greaterThan', value: '1_000' },
+      { field: 'metrics.cpuPercent', operator: 'greaterThan', value: '1e2' },
+      { field: 'hardware.cpuCores', operator: 'equals', value: '0x1F' },
       { field: 'lastSeenAt', operator: 'after', value: '2026-01-01T10:00:00+05' },
       { field: 'lastSeenAt', operator: 'after', value: '20260101T100000Z' },
       { field: 'enrolledAt', operator: 'before', value: '2026-01-01 10:00 America/New_York' },

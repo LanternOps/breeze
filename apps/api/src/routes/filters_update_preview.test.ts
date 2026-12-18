@@ -18,6 +18,10 @@ const { captureMessageMock } = vi.hoisted(() => ({ captureMessageMock: vi.fn() }
 vi.mock('../services/sentry', () => ({ captureMessage: captureMessageMock }));
 
 vi.mock('../services/filterEngine', () => ({
+  // Read by the request-rule check (requestRule.ts): no column kind here, so
+  // every value is kept as sent.
+  columnValueKind: vi.fn(() => null),
+  COLUMN_VALUE_PATTERNS: {},
   // Same class identity the route imports, so its `instanceof` check is real.
   FilterQueryTimeoutError: class FilterQueryTimeoutError extends Error {
     readonly code = 'filter_query_timeout';
@@ -223,7 +227,8 @@ describe('filter routes', () => {
     it('checks a changed rule in full', async () => {
       const res = await patchWith({ ...STORED, conditions: [STORED.conditions[1]] });
       expect(res.status).toBe(200);
-      expect(vi.mocked(validateFilter)).toHaveBeenCalledWith(expect.anything(), { storedRule: false });
+      expect(vi.mocked(validateFilter)).toHaveBeenCalled();
+      expect(vi.mocked(validateFilter).mock.calls.every(([, options]) => !options?.storedRule)).toBe(true);
     });
 
     const patchStored = async (stored: unknown, conditions: unknown, saves: boolean) => {
@@ -272,7 +277,8 @@ describe('filter routes', () => {
       const replacement = { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] };
       const res = await patchStored(deep, replacement, true);
       expect(res.status).toBe(200);
-      expect(vi.mocked(validateFilter)).toHaveBeenCalledWith(replacement, { storedRule: false });
+      expect(vi.mocked(validateFilter)).toHaveBeenCalledWith(replacement);
+      expect(vi.mocked(validateFilter).mock.calls.every(([, options]) => !options?.storedRule)).toBe(true);
       expect(vi.mocked(db.update)).toHaveBeenCalledTimes(1);
     });
   });

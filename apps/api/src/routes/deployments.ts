@@ -20,10 +20,12 @@ import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/pe
 import {
   assertOwnTargetDevices,
   BrokenTargetGroupsError,
+  checkedTargetConfig,
   checkTargetGroups,
   createDraftDeployment,
   ForeignTargetDeviceIdsError,
   foreignTargetDeviceRefusal,
+  InvalidTargetFilterError,
   MAX_TARGET_DEVICE_IDS
 } from '../services/deploymentWrites';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
@@ -427,6 +429,9 @@ deploymentRoutes.post(
       if (err instanceof ForeignTargetDeviceIdsError) {
         return c.json(foreignTargetDeviceRefusal(err.deviceIds), 400);
       }
+      if (err instanceof InvalidTargetFilterError) {
+        return c.json(err.body, 400);
+      }
       // A target group whose definition is broken never selects a device.
       if (err instanceof BrokenTargetGroupsError) {
         return c.json(err.body, 400);
@@ -525,12 +530,21 @@ deploymentRoutes.put(
       return c.json({ error: 'Only deployments in draft status can be updated' }, 400);
     }
 
+    // A filter target is checked as sent and stored in the form the check returns (#14387).
+    let targetConfig = payload.targetConfig;
+    try {
+      targetConfig = checkedTargetConfig(targetConfig);
+    } catch (err) {
+      if (err instanceof InvalidTargetFilterError) return c.json(err.body, 400);
+      throw err;
+    }
+
     const updates: Record<string, unknown> = {};
     if (payload.name !== undefined) updates.name = payload.name;
     if (payload.type !== undefined) updates.type = payload.type;
     if (payload.payload !== undefined) updates.payload = payload.payload;
     if (payload.targetType !== undefined) updates.targetType = payload.targetType;
-    if (payload.targetConfig !== undefined) updates.targetConfig = payload.targetConfig;
+    if (targetConfig !== undefined) updates.targetConfig = targetConfig;
     if (payload.schedule !== undefined) updates.schedule = payload.schedule;
     if (payload.rolloutConfig !== undefined) updates.rolloutConfig = payload.rolloutConfig;
 
@@ -543,10 +557,10 @@ deploymentRoutes.put(
     // and the AI tool; this is the third write path. The org the ids must
     // belong to is the deployment's, not the caller's choice.
     let warnings: string[] = [];
-    if (payload.targetConfig !== undefined) {
+    if (targetConfig !== undefined) {
       try {
-        await assertOwnTargetDevices(deployment.orgId, payload.targetConfig);
-        warnings = await checkTargetGroups(deployment.orgId, payload.targetConfig, auth);
+        await assertOwnTargetDevices(deployment.orgId, targetConfig);
+        warnings = await checkTargetGroups(deployment.orgId, targetConfig, auth);
       } catch (err) {
         if (err instanceof ForeignTargetDeviceIdsError) {
           return c.json(foreignTargetDeviceRefusal(err.deviceIds), 400);
