@@ -45,7 +45,6 @@ import (
 	"github.com/breeze-rmm/agent/internal/ipc"
 	"github.com/breeze-rmm/agent/internal/isolation"
 	"github.com/breeze-rmm/agent/internal/logging"
-	"github.com/breeze-rmm/agent/internal/mgmtdetect"
 	"github.com/breeze-rmm/agent/internal/monitoring"
 	"github.com/breeze-rmm/agent/internal/mtls"
 	"github.com/breeze-rmm/agent/internal/networkdiagnostic"
@@ -5156,15 +5155,6 @@ func (h *Heartbeat) pushRecoveryKeys(source string, keys []security.RecoveryKey)
 	}
 	payload := map[string]any{"source": source, "keys": keys}
 	return h.sendInventoryData("security/recovery-keys", payload, fmt.Sprintf("recovery keys (%s, %d)", source, len(keys)))
-}
-
-func (h *Heartbeat) sendManagementPosture() {
-	posture := mgmtdetect.CollectPosture()
-	total := 0
-	for _, dets := range posture.Categories {
-		total += len(dets)
-	}
-	h.sendInventoryData("management/posture", posture, fmt.Sprintf("management posture (%d detections)", total))
 }
 
 func (h *Heartbeat) sendSessionInventory() {

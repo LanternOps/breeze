@@ -354,6 +354,14 @@ func init() {
 // asInvoker (it is spawned into the interactive user's non-elevated session).
 // version is injected by each cmd wrapper via -X main.version.
 func Main(v string) {
+	// The Quick Support build (#14466) runs only `support`. Checked before
+	// anything else, including the PAM launch helper and the desktop-helper
+	// dispatch below, which that build must not run either.
+	if msg := quickSupportOnlyRefusal(quickSupportOnlyBuild, os.Args); msg != "" {
+		fmt.Fprintln(os.Stderr, msg)
+		os.Exit(2)
+	}
+
 	// PAM Path B two-stage launch helper: when this process was re-exec'd as
 	// SYSTEM into a target interactive session (carrying the
 	// --pam-session-launch-helper sentinel), run the in-session launch stage
@@ -405,7 +413,7 @@ func Main(v string) {
 	// explicit `support --service-run` argv; without it the dispatch would
 	// prepend a SECOND "support" and cobra would parse the duplicate as a
 	// positional arg.
-	if strings.HasPrefix(strings.ToLower(filepath.Base(os.Args[0])), "breeze-support") &&
+	if strings.HasPrefix(strings.ToLower(filepath.Base(os.Args[0])), supportDownloadPrefix) &&
 		(len(os.Args) < 2 || os.Args[1] != "support") {
 		rootCmd.SetArgs(append([]string{"support"}, os.Args[1:]...))
 	}

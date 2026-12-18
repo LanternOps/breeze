@@ -1,3 +1,5 @@
+//go:build !quicksupport
+
 package mgmtdetect
 
 import (
@@ -5,11 +7,7 @@ import (
 	"runtime"
 	"sync"
 	"time"
-
-	"github.com/breeze-rmm/agent/internal/logging"
 )
-
-var log = logging.L("mgmtdetect")
 
 // CollectPosture runs the full management posture scan.
 func CollectPosture() ManagementPosture {

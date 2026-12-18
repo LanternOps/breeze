@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # build-edition.sh — edition-aware `go build` driver for the Breeze agent
-# binary family (agent, backup, watchdog, user-helper, desktop-helper).
+# binary family (agent, backup, watchdog, user-helper, desktop-helper,
+# quick-support).
 #
 # Every release/CI go-build call site should route through this script
 # instead of invoking `go build` directly, so the fail-closed edition rules
@@ -29,7 +30,7 @@
 #
 # Usage:
 #   build-edition.sh --edition self-host|hosted-gap|hosted-strict \
-#     --component agent|backup|watchdog|user-helper|desktop-helper \
+#     --component agent|backup|watchdog|user-helper|desktop-helper|quick-support \
 #     --goos GOOS --goarch GOARCH --version VERSION --out PATH \
 #     [--windowsgui] [--print-ldflags]
 #
@@ -46,12 +47,16 @@ AGENT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 usage() {
   cat <<'EOF'
 Usage: build-edition.sh --edition <self-host|hosted-gap|hosted-strict> \
-         --component <agent|backup|watchdog|user-helper|desktop-helper> \
+         --component <agent|backup|watchdog|user-helper|desktop-helper|quick-support> \
          --goos <GOOS> --goarch <GOARCH> --version <VERSION> --out <PATH> \
          [--windowsgui] [--print-ldflags]
 
   --edition        Build edition. Controls hostpolicy ldflag injection.
-  --component      Which agent-family binary to build.
+  --component      Which agent-family binary to build. quick-support is
+                     cmd/breeze-agent built with the `quicksupport` tag: a
+                     Windows Quick Support client that runs only `support`
+                     and leaves out network isolation and management
+                     posture detection (#14466).
   --goos            GOOS to cross-compile for (exported to the build).
   --goarch          GOARCH to cross-compile for (exported to the build).
   --version         Value baked into -X main.version=.
@@ -159,7 +164,16 @@ component_package() {
     watchdog) echo "./cmd/breeze-watchdog" ;;
     user-helper) echo "./cmd/breeze-user-helper" ;;
     desktop-helper) echo "./cmd/breeze-desktop-helper" ;;
+    quick-support) echo "./cmd/breeze-agent" ;;
     *) return 1 ;;
+  esac
+}
+
+# Component -> Go build tags. Empty for every component except quick-support.
+component_tags() {
+  case "$1" in
+    quick-support) echo "quicksupport" ;;
+    *) echo "" ;;
   esac
 }
 
@@ -169,9 +183,11 @@ if [ -z "$component" ]; then
 fi
 
 pkg_path="$(component_package "$component")" || {
-  echo "build-edition.sh: unknown --component '${component}' (want agent, backup, watchdog, user-helper, or desktop-helper)" >&2
+  echo "build-edition.sh: unknown --component '${component}' (want agent, backup, watchdog, user-helper, desktop-helper, or quick-support)" >&2
   exit 2
 }
+
+build_tags="$(component_tags "$component")"
 
 pkg_dir="${AGENT_DIR}/${pkg_path#./}"
 if [ ! -d "$pkg_dir" ]; then
@@ -181,6 +197,13 @@ fi
 
 if [ -z "$goos" ]; then
   echo "build-edition.sh: --goos is required" >&2
+  exit 2
+fi
+# The quicksupport tag only removes the Windows isolation backend; the Linux
+# and macOS ones are untouched, so a non-Windows quick-support build would not
+# be what its name says.
+if [ "$component" = "quick-support" ] && [ "$goos" != "windows" ]; then
+  echo "build-edition.sh: --component quick-support is Windows-only (got --goos '${goos}')" >&2
   exit 2
 fi
 if [ -z "$goarch" ]; then
@@ -281,6 +304,6 @@ export CGO_ENABLED
 export GOOS="$goos"
 export GOARCH="$goarch"
 
-echo "build-edition.sh: component=${component} edition=${edition} goos=${goos} goarch=${goarch} cgo_enabled=${CGO_ENABLED} out=${out}" >&2
+echo "build-edition.sh: component=${component} edition=${edition} goos=${goos} goarch=${goarch} cgo_enabled=${CGO_ENABLED} tags=${build_tags:-none} out=${out}" >&2
 
-exec go build -C "$AGENT_DIR" -trimpath -ldflags="$ldflags" -o "$out" "$pkg_path"
+exec go build -C "$AGENT_DIR" -trimpath -tags="$build_tags" -ldflags="$ldflags" -o "$out" "$pkg_path"
