@@ -482,7 +482,7 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
    * `STORED` entries each of deterministic padding, near the ingest limit of a column.
    * `listed` of them are in the list the projection walks and the rest under a key
    * it does not read, so the stored size is the same whatever `listed` is.
-   * `listed` null tests empty columns, then sets one small inline password check.
+   * `listed` null tests empty columns, then sets inline password and account summaries.
    */
   const STORED = 100;
   async function storeReport(f: TwoPartners, listed: number | null) {
@@ -508,8 +508,18 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
       // then let the baseline page project large-1 without an out-of-line read.
       const compliant = one('passwordPolicyCompliant', 'notEquals', false);
       expect((await listPlans(f, compliant)).result.pagination.total).toBe(0);
+      // A missing account summary no longer matches a count filter (#14388).
+      // Verify that first, then use an inline empty list so all measured pages
+      // include the same device and retain the full storage-read budget check.
+      for (const field of ['adminAccounts', 'localAccounts']) {
+        const { result } = await listPlans(f, one(field, 'notEquals', 1_000_000));
+        expect(result.pagination.total, field).toBe(5);
+        expect(rowsOf(result).some((r) => r.hostname === 'large-1'), field).toBe(false);
+      }
       await admin.execute(sql`
-        UPDATE security_status SET password_policy_summary = '{"checks":[{"key":"c1","pass":true}]}'::jsonb
+        UPDATE security_status SET
+          password_policy_summary = '{"checks":[{"key":"c1","pass":true}]}'::jsonb,
+          local_admin_summary = '{"accounts":[]}'::jsonb
         WHERE device_id = (SELECT id FROM devices WHERE org_id = ${f.p1.orgA}::uuid AND hostname = 'large-1')`);
     }
     for (const table of ['devices', 'security_status', 'organizations']) await admin.execute(sql.raw(`VACUUM (ANALYZE) public.${table}`));

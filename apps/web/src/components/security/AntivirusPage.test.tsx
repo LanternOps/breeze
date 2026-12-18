@@ -158,6 +158,23 @@ describe('AntivirusPage on the shared device list', () => {
     const heading = await screen.findByText('Provider Distribution');
     expect(heading.closest('div')!.className).toContain('min-w-0');
   });
+
+  // The list takes the page's full width, with the provider breakdown above it
+  // as a compact block: beside it the list's toolbar was squeezed (#14388).
+  it('puts the provider breakdown above the list, which takes the full width', async () => {
+    serve();
+    render(<AntivirusPage />);
+    const breakdown = await screen.findByTestId('antivirus-provider-breakdown');
+    const list = await screen.findByTestId(`${LIST}-table`);
+    // Before the list in the page, and not a column beside it.
+    expect(breakdown.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(breakdown.contains(list)).toBe(false);
+    for (let el: HTMLElement | null = list; el && el.dataset.testid !== 'antivirus-page'; el = el.parentElement) {
+      expect(el.getAttribute('class') ?? '', el.dataset.testid ?? el.tagName).not.toMatch(/(^|\s)(lg|md|xl):col-span-|(^|\s)(lg|md|xl):grid-cols-/);
+    }
+    // Compact: the chart is a small fixed square, not a tall column.
+    expect(screen.getByTestId('antivirus-provider-chart').getAttribute('class')).toMatch(/\bh-28\b/);
+  });
 });
 
 describe('AntivirusPage filter fields', () => {

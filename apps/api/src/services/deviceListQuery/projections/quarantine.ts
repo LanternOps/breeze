@@ -3,10 +3,12 @@
  * #13866): when and why each listed device was quarantined, for the
  * Quarantined Devices page.
  *
- * - `projections.quarantine = { at, reason }`, read from the listed device's
- *   own row. Both are null unless the device's status is `quarantined`, so the
- *   values match `GET /agents/quarantined`, which lists only devices in that
- *   status (approving a device clears both columns).
+ * - `projections.quarantine = { at, reason, agentId }`, read from the listed
+ *   device's own row. `at` and `reason` are null unless the device's status is
+ *   `quarantined`, so the values match `GET /agents/quarantined`, which lists
+ *   only devices in that status (approving a device clears both columns).
+ *   `agentId` is the device's agent id whatever its status, so the page's CSV
+ *   can write its Agent ID column (#14388).
  * - Sort key `quarantine.at`: devices without a quarantine time sort last in
  *   both directions.
  * - No args, no filter fields (the catalog's `quarantinedAt` field already
@@ -42,8 +44,9 @@ export const quarantineProjection: DeviceListProjection = {
     // other list times (`rows.ts`, `patch.ts`).
     at: sql`to_char(${alias}.quarantined_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
     reason: sql`${alias}.reason`,
+    agentId: sql`${devices.agentId}`,
   },
-  empty: Object.freeze({ at: null, reason: null }),
+  empty: Object.freeze({ at: null, reason: null, agentId: null }),
   sortKeys: {
     'quarantine.at': sql`${alias}.quarantined_at`,
   },

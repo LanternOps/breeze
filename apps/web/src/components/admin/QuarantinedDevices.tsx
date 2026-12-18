@@ -28,6 +28,13 @@ export const QUARANTINED_PRESET: FilterConditionGroup = {
 
 /** When and why each device was quarantined (`POST /devices/query` projection). */
 const QUARANTINE_INCLUDE = [{ name: 'quarantine' }];
+/**
+ * No quick filters (#14388): every row is quarantined, so the Devices list's
+ * chips (Online, Servers, Needs patches) would select nothing useful here.
+ * Add filter stays.
+ */
+const NO_QUICK_FILTERS: readonly never[] = [];
+
 /** Newest quarantine first, as the table before it. */
 const QUARANTINED_DEFAULT_SORT = { key: 'quarantine.at', dir: 'desc' } as const;
 
@@ -111,6 +118,9 @@ function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; 
         card: 'subtitle',
         testId: 'device-col-quarantine-agent-id',
         cell: (row) => <span className="font-mono text-xs text-muted-foreground">{row.agentId ?? '-'}</span>,
+        // The CSV writes the projection's copy of the agent id (#14388): a page
+        // column is written only from a projection value.
+        exportProjection: { projection: 'quarantine', field: 'agentId' },
         exportValue: (row) => row.agentId ?? null,
       },
       {
@@ -204,6 +214,7 @@ function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; 
         defaultColumns={QUARANTINED_DEFAULT_COLUMNS}
         handlers={{}}
         rowSelection={false}
+        quickFilters={NO_QUICK_FILTERS}
         pageActions={pageActions}
         messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
         refreshKey={refreshKey}
