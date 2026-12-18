@@ -130,6 +130,22 @@ export const ERROR_CODES = {
   // save cannot tell which one the caller meant (both changed, neither
   // changed, or a new item); the answer is 400. Send one of them.
   TRIGGER_CONFLICT: 'TRIGGER_CONFLICT',
+  // BitLocker suspension before a restart (#12321). A Reboot or Safe Mode
+  // with a delay above 0 cannot be suspended when the device's patch policy
+  // has the switch on; the answer is 400.
+  BITLOCKER_SUSPEND_DELAY: 'BITLOCKER_SUSPEND_DELAY',
+  // A command carried the agent's own suspend key; only Breeze's restart
+  // rules may set it. The answer is 400.
+  BITLOCKER_SUSPEND_NOT_ALLOWED: 'BITLOCKER_SUSPEND_NOT_ALLOWED',
+  // The per-restart `bitLockerChoice` (#13203) was sent with a command that
+  // is not an operator restart (Reboot, Safe Mode, Force reboot); 400.
+  BITLOCKER_CHOICE_NOT_APPLICABLE: 'BITLOCKER_CHOICE_NOT_APPLICABLE',
+  // A BitLocker-like key was misspelt or placed inside `payload`; send
+  // `bitLockerChoice` at the top level of the body. 400.
+  BITLOCKER_CHOICE_MISPLACED: 'BITLOCKER_CHOICE_MISPLACED',
+  // The route (the mobile quick action) does not take a BitLocker choice;
+  // restart through POST /devices/:id/commands instead. 400.
+  BITLOCKER_CHOICE_NOT_ACCEPTED: 'BITLOCKER_CHOICE_NOT_ACCEPTED',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

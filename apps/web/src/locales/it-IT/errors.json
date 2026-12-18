@@ -64,5 +64,10 @@
   "EXPORT_TOO_LARGE": "Troppe righe da esportare. Restringi il filtro a 10.000 righe o meno.",
   "TRIGGER_LIMIT": "Questa automazione ha più trigger di quanti ne possa avere. Rimuovine uno e salva di nuovo.",
   "TRIGGER_INVALID": "Un trigger o il periodo di silenzio non è valido. Controlla la pianificazione o l'evento e salva di nuovo.",
-  "TRIGGER_CONFLICT": "Il trigger è stato modificato in due modi contemporaneamente. Ricarica l'automazione e salva di nuovo."
+  "TRIGGER_CONFLICT": "Il trigger è stato modificato in due modi contemporaneamente. Ricarica l'automazione e salva di nuovo.",
+  "BITLOCKER_SUSPEND_DELAY": "Il criterio delle patch di questo dispositivo sospende BitLocker prima dei riavvii, quindi questo riavvio deve essere inviato senza ritardo.",
+  "BITLOCKER_SUSPEND_NOT_ALLOWED": "Un comando non può chiedere al dispositivo di sospendere BitLocker. Solo le regole di riavvio di Breeze possono farlo.",
+  "BITLOCKER_CHOICE_NOT_APPLICABLE": "La scelta BitLocker si applica solo ai riavvii.",
+  "BITLOCKER_CHOICE_MISPLACED": "La scelta BitLocker è nel posto sbagliato. Invia bitLockerChoice al livello superiore della richiesta, con il valore policy o none.",
+  "BITLOCKER_CHOICE_NOT_ACCEPTED": "Questa azione non accetta una scelta BitLocker. Invia invece il riavvio come comando del dispositivo."
 }
