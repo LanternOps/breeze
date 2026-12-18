@@ -57,6 +57,8 @@ vi.mock('../services/featureConfigResolver', () => ({
   resolveMaintenanceConfigForDevice: vi.fn(),
   isInMaintenanceWindow: vi.fn(),
 }));
+vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
+  (await import('../services/__testutils__/legacyTriggerReads')).legacyTriggerReadsModule());
 vi.mock('../services/redis', () => ({
   getBullMQConnection: vi.fn(() => ({})),
   isRedisAvailable: vi.fn(),

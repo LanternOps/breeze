@@ -68,6 +68,8 @@ vi.mock('../services/automationTriggerAlert', () => ({
   )),
 }));
 
+vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
+  (await import('../services/__testutils__/legacyTriggerReads')).legacyTriggerReadsModule());
 vi.mock('../services/redis', () => ({
   getBullMQConnection: vi.fn(() => ({})),
   isRedisAvailable: vi.fn(() => true),
@@ -179,9 +181,11 @@ describe('automationWorker trigger helpers', () => {
       timezone: 'UTC',
     };
 
+    const trigger = { key: 'trigger-1', cron: '0 * * * *', timezone: 'UTC' };
     const dispatches = collectDueConfigPolicyScheduleDispatches([
       {
         automation: baseAutomation as any,
+        trigger,
         assignmentLevel: 'organization',
         assignmentTargetId: 'org-1',
         policyId: 'policy-1',
@@ -189,6 +193,7 @@ describe('automationWorker trigger helpers', () => {
       } as any,
       {
         automation: baseAutomation as any,
+        trigger,
         assignmentLevel: 'site',
         assignmentTargetId: 'site-1',
         policyId: 'policy-1',
@@ -200,6 +205,7 @@ describe('automationWorker trigger helpers', () => {
           id: 'cp-auto-2',
           cronExpression: '15 * * * *',
         } as any,
+        trigger: { key: 'trigger-2', cron: '15 * * * *', timezone: 'UTC' },
         assignmentLevel: 'organization',
         assignmentTargetId: 'org-1',
         policyId: 'policy-2',

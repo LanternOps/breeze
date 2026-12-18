@@ -76,6 +76,8 @@ vi.mock('../services/featureConfigResolver', () => ({
   resolveMaintenanceConfigForDevice: vi.fn(async () => null),
   isInMaintenanceWindow: vi.fn(() => ({ active: false, suppressAutomations: false })),
 }));
+vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
+  (await import('../services/__testutils__/legacyTriggerReads')).legacyTriggerReadsModule());
 vi.mock('../services/redis', () => ({
   getBullMQConnection: vi.fn(() => ({})),
   isRedisAvailable: vi.fn(() => true),
@@ -118,9 +120,12 @@ const AUTOMATION = {
   timezone: 'UTC',
 };
 
+const TRIGGER_KEY = '11111111-1111-4111-8111-111111111111';
+
 function candidate(policyId: string, targetId: string) {
   return {
     automation: AUTOMATION as any,
+    trigger: { key: TRIGGER_KEY, cron: AUTOMATION.cronExpression, timezone: AUTOMATION.timezone },
     assignmentLevel: 'organization',
     assignmentTargetId: targetId,
     policyId,
@@ -519,7 +524,7 @@ describe('processScanSchedules — schedule-stage job identity', () => {
     vi.mocked(db.select).mockReturnValueOnce(chain([]) as any);
   });
 
-  it('keys the schedule job on (automation, assigned policy, slot)', async () => {
+  it('keys the schedule job on (automation, trigger, assigned policy, slot)', async () => {
     vi.mocked(scanScheduledAutomations).mockResolvedValue([
       candidate('child-a', 'org-a'),
       candidate('child-b', 'org-b'),
@@ -537,7 +542,8 @@ describe('processScanSchedules — schedule-stage job identity', () => {
     for (const [, payload, opts] of scheduleJobs) {
       const policyId = (payload as any).configPolicyId as string;
       expect(['child-a', 'child-b']).toContain(policyId);
-      expect(opts!.jobId).toBe(`cp-automation-schedule-cp-auto-1-${policyId}-${(payload as any).slotKey}`);
+      expect((payload as any).triggerKey).toBe(TRIGGER_KEY);
+      expect(opts!.jobId).toBe(`cp-automation-schedule-cp-auto-1-${TRIGGER_KEY}-${policyId}-${(payload as any).slotKey}`);
     }
   });
 });
