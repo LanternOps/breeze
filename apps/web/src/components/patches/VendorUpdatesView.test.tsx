@@ -43,12 +43,17 @@ const device = (n: number, p: Partial<DeviceListOemUpdateProjection> = {}, over:
 type Answer = (url: string) => Response | Promise<Response> | undefined;
 type Fleet = { counts?: Record<string, number>; pendingRefresh?: number };
 
-function serve(opts: { rows?: () => DeviceSummary[]; fleet?: Answer } = {}) {
+function serve(opts: { rows?: () => DeviceSummary[]; fleet?: Answer; total?: number } = {}) {
   const rows = opts.rows ?? (() => [device(1)]);
   return serveDeviceList(fetchMock, () => {
     const page = rows();
-    return { rows: page, total: page.length };
-  }, (url) => {
+    return { rows: page, total: opts.total ?? page.length };
+  }, (url, body) => {
+    if (url === '/devices/query/targets') {
+      const b = body as { countOnly?: boolean; actions?: string[] };
+      if (b.countOnly) return json({ counts: Object.fromEntries((b.actions ?? []).map((id) => [id, { eligible: 2, overCap: false, blockReason: null }])) });
+      return json({ eligibleIds: [uuid(1), uuid(2)], eligibleCount: 2, maxTargets: 500, overCap: false, blockReason: null, skipped: {}, deviceReportedFields: [] });
+    }
     if (url.startsWith('/oem-updates/fleet')) return opts.fleet?.(url) ?? json(fleetBody());
     return json({ data: [] });
   });
@@ -109,6 +114,15 @@ describe('VendorUpdatesView on the shared device list', () => {
       sort: { key: 'oemUpdate.state', dir: 'asc' },
     });
     expect(server.queries[0].filter).toBeUndefined();
+  });
+
+  it('ticking a row offers the Devices list bulk actions, never an empty bar (#13852)', async () => {
+    serve();
+    render(<VendorUpdatesView />);
+    await table();
+    fireEvent.click(screen.getAllByTestId(`${LIST}-table-select-agent:${uuid(1)}`)[0]!);
+    const bar = await screen.findByTestId(`${LIST}-bulk`);
+    expect(within(bar).queryAllByTestId(new RegExp(`^${LIST}-bulk-action-`)).length).toBeGreaterThan(0);
   });
 
   it('pins the list to the organization in the switcher', async () => {
@@ -652,5 +666,78 @@ describe('VendorUpdatesView state counts for one vendor', () => {
     const notice = await screen.findByTestId('vendor-updates-pending-notice');
     expect(notice).toHaveTextContent('700');
     expect(notice).toHaveTextContent('Press Refresh');
+  });
+});
+
+describe('VendorUpdatesView follows the organization switcher', () => {
+  const orgs = [{ id: ORG_A, name: 'Alpha Org' }, { id: ORG_B, name: 'Beta Org' }];
+  const selectOrg = (orgId: string | null) =>
+    useOrgStore.setState({ currentOrgId: orgId, allOrgs: orgId === null, error: null, organizationsLoaded: true, organizations: orgs } as never);
+  const targetsCalls = (server: ReturnType<typeof serve>) => server.calls.filter((c) => c.url === '/devices/query/targets');
+
+  it('with organization A selected, the list and the "all matching" preflight carry only A', async () => {
+    selectOrg(ORG_A);
+    const server = serve({ total: 300 });
+    render(<VendorUpdatesView />);
+    await table();
+    for (const q of server.queries) expect(q.scope).toEqual({ orgIds: [ORG_A] });
+    fireEvent.click(await screen.findByTestId(`${LIST}-table-select-page`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-select-all-matching`));
+    await waitFor(() => expect(targetsCalls(server).length).toBeGreaterThan(0));
+    for (const c of targetsCalls(server)) expect((c.body as { query: { scope: unknown } }).query.scope).toEqual({ orgIds: [ORG_A] });
+  });
+
+  it('while the switcher has not resolved, nothing is listed, ticked or requested', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: false, error: null, organizationsLoaded: false, organizations: [] } as never);
+    const server = serve();
+    render(<VendorUpdatesView />);
+    expect(await screen.findByTestId('device-list-scope-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId(`${LIST}-table`)).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-table-select-page`)).toBeNull();
+    expect(server.queries).toHaveLength(0);
+    expect(targetsCalls(server)).toHaveLength(0);
+    expect(fleetCalls(server)).toHaveLength(0);
+
+    act(() => selectOrg(ORG_A));
+    await table();
+    for (const q of server.queries) expect(q.scope).toEqual({ orgIds: [ORG_A] });
+  });
+
+  it('a failed organization load shows the failure state and lists nothing', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: false, error: 'boom', organizationsLoaded: true, organizations: [] } as never);
+    const server = serve();
+    render(<VendorUpdatesView />);
+    expect(await screen.findByTestId('org-load-failed-state')).toBeInTheDocument();
+    expect(screen.queryByTestId(`${LIST}-table`)).toBeNull();
+    expect(server.queries).toHaveLength(0);
+    expect(fleetCalls(server)).toHaveLength(0);
+  });
+
+  it('a partner with no organizations sees the empty state and nothing is read', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: false, error: null, organizationsLoaded: true, organizations: [] } as never);
+    const server = serve();
+    render(<VendorUpdatesView />);
+    expect(await screen.findByText(/./, { selector: '[data-testid="vendor-updates-empty-scope"]' })).toBeInTheDocument();
+    expect(server.queries).toHaveLength(0);
+  });
+
+  it('explicit All organizations lists every authorized organization', async () => {
+    selectOrg(null);
+    const server = serve();
+    render(<VendorUpdatesView />);
+    await table();
+    for (const q of server.queries) expect(q.scope).toEqual({});
+  });
+
+  it('switching to organization B clears the selection and lists B', async () => {
+    selectOrg(ORG_A);
+    const server = serve();
+    render(<VendorUpdatesView />);
+    fireEvent.click((await screen.findAllByTestId(`${LIST}-table-select-agent:${uuid(1)}`))[0]!);
+    await screen.findByTestId(`${LIST}-bulk`);
+    act(() => selectOrg(ORG_B));
+    await waitFor(() => expect(lastQuery(server).scope).toEqual({ orgIds: [ORG_B] }));
+    await table();
+    await waitFor(() => expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull());
   });
 });

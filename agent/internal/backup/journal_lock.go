@@ -26,12 +26,14 @@ var (
 // neither another run in this helper nor another process can open the same
 // journal at the same time.
 type journalLock struct {
-	path string
-	file *os.File
-	once sync.Once
+	ownedRoot *os.Root // Only standalone test journals own their root. Runs share and close it separately.
+	path      string
+	file      *os.File
+	once      sync.Once
 }
 
-func acquireJournalLock(journalPath string) (*journalLock, error) {
+func acquireJournalLock(p journalPath) (*journalLock, error) {
+	journalPath := p.String()
 	heldJournalsMu.Lock()
 	if heldJournals[journalPath] {
 		heldJournalsMu.Unlock()
@@ -45,14 +47,14 @@ func acquireJournalLock(journalPath string) (*journalLock, error) {
 		heldJournalsMu.Unlock()
 	}
 
-	lockPath := journalPath + journalLockSuffix
-	if fi, err := os.Lstat(lockPath); err == nil && !fi.Mode().IsRegular() {
-		if rmErr := os.Remove(lockPath); rmErr != nil {
+	lockPath := p.name + journalLockSuffix
+	if fi, err := p.root.Lstat(lockPath); err == nil && !fi.Mode().IsRegular() {
+		if rmErr := p.root.Remove(lockPath); rmErr != nil {
 			release()
 			return nil, fmt.Errorf("failed to remove non-regular backup journal lock: %w", rmErr)
 		}
 	}
-	f, err := os.OpenFile(lockPath, os.O_RDWR|os.O_CREATE, 0o600)
+	f, err := p.root.OpenFile(lockPath, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		release()
 		return nil, fmt.Errorf("failed to open backup journal lock: %w", err)
@@ -73,6 +75,9 @@ func (l *journalLock) release() {
 	l.once.Do(func() {
 		_ = unlockJournalFile(l.file)
 		_ = l.file.Close()
+		if l.ownedRoot != nil {
+			_ = l.ownedRoot.Close()
+		}
 		heldJournalsMu.Lock()
 		delete(heldJournals, l.path)
 		heldJournalsMu.Unlock()

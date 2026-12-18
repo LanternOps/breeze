@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -15,7 +16,7 @@ import (
 )
 
 // journalMaxAge is how long a checkpoint journal is trusted for resume
-// before it's considered stale (see openSnapshotJournal). A journal older
+// before it's considered stale (see openRunJournal). A journal older
 // than this most likely belongs to a run whose remote partial upload has
 // already drifted too far from the current source tree to safely resume —
 // treat it as abandoned instead.
@@ -55,7 +56,7 @@ type journalHeader struct {
 	// FormatVersion is journalFormatVersion for a journal written by this
 	// build; absent (0) on a journal written before it existed. Entries in
 	// an older journal may carry a checksum measured before the upload, or
-	// none, so they are never resumed (see openSnapshotJournal).
+	// none, so they are never resumed (see openRunJournal).
 	FormatVersion int `json:"formatVersion,omitempty"`
 	// JobID is the dispatched backup job currently writing this snapshot.
 	// A later job resuming the upload rebinds it (see BindRun).
@@ -110,6 +111,7 @@ type snapshotJournal struct {
 	recent         [2]*journalEntryLine // last write and the write it displaced, newest first
 	current        *journalEntryLine    // one joined key, including new evidence written during its visit
 	replay         *journalSpool
+	location       journalPath
 	file           *os.File
 	writer         *bufio.Writer
 	path           string
@@ -163,6 +165,8 @@ type snapshotJournal struct {
 	// tailUnrepaired is set when a torn tail could not be repaired: the run
 	// resumes from the journal with no file to write to (see journal_tail.go).
 	tailUnrepaired bool
+	tailFull       bool
+	onFull         func() // ordinary runs with a separate staging tree only
 
 	// lock is this run's exclusive hold on the journal path, released by
 	// Complete or Abandon.
@@ -192,11 +196,20 @@ func identityFingerprint(identity string) string {
 	return hex.EncodeToString(sum[:])[:16]
 }
 
-// openSnapshotJournal opens (or creates) the checkpoint journal for the
-// given destination identity in dir. dir is required (there is deliberately
+// journalPath keeps all operations relative to the same verified folder.
+type journalPath struct {
+	root *os.Root
+	name string
+}
+
+func (p journalPath) String() string { return filepath.Join(p.root.Name(), p.name) }
+func (p journalPath) remove() error  { return p.root.Remove(p.name) }
+
+// openRunJournal opens (or creates) the checkpoint journal for the
+// given destination identity in the verified root. The root is required (there is deliberately
 // NO os.TempDir() fallback — see resolveJournalDir: a deterministic
 // root-owned filename in a world-writable dir is a symlink/tamper surface)
-// and is created 0700 if missing. It returns (journal, true, nil) when an
+// and is opened by the caller. It returns (journal, true, nil) when an
 // existing, valid, non-stale (createdAt within maxAge) journal was found and
 // loaded — the journal's snapshotID and entries are those of the
 // interrupted run.
@@ -208,22 +221,10 @@ func identityFingerprint(identity string) string {
 // but too old to safely resume — see StaleSnapshotID). A torn last line is not
 // corruption, see journal_tail.go.
 //
-// openSnapshotJournal only returns a non-nil error when it cannot create
-// even a *fresh* journal file (e.g. an unwritable/full dir). Callers must
-// treat that as "proceed without a journal" — log and degrade to a
-// journal-less run — never as a reason to fail the backup.
-func openSnapshotJournal(dir, identity string, maxAge time.Duration) (*snapshotJournal, bool, error) {
-	return openRunJournal(dir, identity, maxAge, nil)
-}
-
-func openRunJournal(dir, identity string, maxAge time.Duration, r *streamRun) (*snapshotJournal, bool, error) {
-	if dir == "" {
-		return nil, false, errors.New("backup journal directory is required")
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, false, fmt.Errorf("failed to create backup journal directory: %w", err)
-	}
-	path := filepath.Join(dir, journalFileName(identity))
+// A lock or file error leaves the caller without a checkpoint. Callers
+// proceed without a journal unless streaming reports a disk-full error.
+func openRunJournal(root *os.Root, identity string, maxAge time.Duration, r *streamRun) (*snapshotJournal, bool, error) {
+	path := journalPath{root, journalFileName(identity)}
 	// One run per journal: a second run for the same destination identity
 	// proceeds without a checkpoint rather than share (and truncate) this one.
 	lock, err := acquireJournalLock(path)
@@ -245,14 +246,14 @@ func openRunJournal(dir, identity string, maxAge time.Duration, r *streamRun) (*
 	return j, resumed, nil
 }
 
-// openSnapshotJournalAt is openSnapshotJournal for a journal path the caller
+// openSnapshotJournalAt is openRunJournal for a journal path the caller
 // holds the lock of. Passing the run's workspace selects append-only mode.
 // The selector opens the spooling journal directly. In this mode verifications
 // and digest uploads are not held in memory: a retraction is written to the
 // journal, and resumed bytes come from the replay. Keep the production guard
 // (TestProductionPassGuard) so every verifier receives the current joined
 // record. TestAppendOnlyOverwriteCrash covers the overwrite-then-crash case.
-func openSnapshotJournalAt(path, identity string, maxAge time.Duration, workspace ...*fileSpool) (*snapshotJournal, bool, error) {
+func openSnapshotJournalAt(path journalPath, identity string, maxAge time.Duration, workspace ...*fileSpool) (*snapshotJournal, bool, error) {
 	if len(workspace) == 0 {
 		return openJournalFile(path, identity, maxAge, nil)
 	}
@@ -261,7 +262,7 @@ func openSnapshotJournalAt(path, identity string, maxAge time.Duration, workspac
 
 // openSpoolingJournal borrows the run workspace. Closing or restarting the
 // journal releases only the replay runs, never sibling walk or base runs.
-func openSpoolingJournal(path, identity string, maxAge time.Duration, workspace *fileSpool, budget int) (*snapshotJournal, bool, error) {
+func openSpoolingJournal(path journalPath, identity string, maxAge time.Duration, workspace *fileSpool, budget int) (*snapshotJournal, bool, error) {
 	builder := newJournalReplay(workspace.Dir, budget)
 	j, resumed, err := openJournalFile(path, identity, maxAge, builder)
 	// Stale, mismatched and corrupt journals may have left partial runs.
@@ -280,17 +281,17 @@ func openSpoolingJournal(path, identity string, maxAge time.Duration, workspace 
 	return j, resumed, nil
 }
 
-func openJournalFile(path, identity string, maxAge time.Duration, builder *journalReplay) (*snapshotJournal, bool, error) {
+func openJournalFile(path journalPath, identity string, maxAge time.Duration, builder *journalReplay) (*snapshotJournal, bool, error) {
 	// Refuse to trust anything at the journal path that isn't a regular file
 	// (symlink, directory, device node, ...). The helper runs as root/SYSTEM:
 	// following a planted symlink would let an attacker feed us a forged
 	// journal (triggering remote snapshot cleanup or silent file skips) or
 	// make us write through the link. Delete it and start fresh; if it can't
 	// be deleted, don't journal at all.
-	if fi, lstatErr := os.Lstat(path); lstatErr == nil && !fi.Mode().IsRegular() {
+	if fi, lstatErr := path.root.Lstat(path.name); lstatErr == nil && !fi.Mode().IsRegular() {
 		slog.Warn("backup journal path is not a regular file, discarding",
 			"path", path, "mode", fi.Mode().String())
-		if rmErr := os.Remove(path); rmErr != nil {
+		if rmErr := path.remove(); rmErr != nil {
 			return nil, false, fmt.Errorf("failed to remove non-regular backup journal path: %w", rmErr)
 		}
 	}
@@ -314,7 +315,7 @@ func openJournalFile(path, identity string, maxAge time.Duration, builder *journ
 			// left to the server's manifest-less-prefix cleanup.
 			slog.Warn("discarding backup journal written in an older format",
 				"path", path, "formatVersion", header.FormatVersion)
-			if rmErr := os.Remove(path); rmErr != nil && !os.IsNotExist(rmErr) {
+			if rmErr := path.remove(); rmErr != nil && !os.IsNotExist(rmErr) {
 				slog.Warn("failed to remove old-format backup journal", "path", path, "error", rmErr.Error())
 			}
 			j, resumed, err := createFreshJournal(path, identity)
@@ -333,6 +334,7 @@ func openJournalFile(path, identity string, maxAge time.Duration, builder *journ
 				}
 			}
 			writable := true
+			tailFull := false
 			if read.tornAt != noTornTail {
 				if repairErr := journalTailRepairFn(path, read.tornAt, header); repairErr != nil {
 					// The disk may well still be full. What the journal holds is
@@ -343,12 +345,13 @@ func openJournalFile(path, identity string, maxAge time.Duration, builder *journ
 					slog.Warn("could not repair a torn backup journal; resuming without checkpointing this run",
 						"path", path, "offset", read.tornAt, "error", repairErr.Error())
 					writable = false
+					tailFull = localDiskFull(repairErr)
 				}
 			}
 			var f *os.File
 			var openErr error
 			if writable {
-				f, openErr = os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
+				f, openErr = path.root.OpenFile(path.name, os.O_WRONLY|os.O_APPEND, 0o600)
 			}
 			if openErr == nil {
 				var resumedBytes int64
@@ -360,7 +363,8 @@ func openJournalFile(path, identity string, maxAge time.Duration, builder *journ
 				}
 				j := &snapshotJournal{
 					file:              f,
-					path:              path,
+					path:              path.String(),
+					location:          path,
 					snapshotID:        header.SnapshotID,
 					identity:          identity,
 					entries:           read.entries,
@@ -372,9 +376,10 @@ func openJournalFile(path, identity string, maxAge time.Duration, builder *journ
 					header:            header,
 				}
 				if writable {
-					j.writer = bufio.NewWriter(f)
+					j.writer = bufio.NewWriter(journalOutput(f))
 				}
 				j.tailUnrepaired = !writable
+				j.tailFull = tailFull
 				return j, true, nil
 			}
 			if replay != nil {
@@ -398,7 +403,7 @@ func openJournalFile(path, identity string, maxAge time.Duration, builder *journ
 					"path", path, "want", identityFingerprint(identity), "got", identityFingerprint(header.Identity))
 			}
 			staleID := header.SnapshotID
-			if rmErr := os.Remove(path); rmErr != nil && !os.IsNotExist(rmErr) {
+			if rmErr := path.remove(); rmErr != nil && !os.IsNotExist(rmErr) {
 				slog.Warn("failed to remove stale backup journal", "path", path, "error", rmErr.Error())
 			}
 			j, resumed, err := createFreshJournal(path, identity)
@@ -411,11 +416,11 @@ func openJournalFile(path, identity string, maxAge time.Duration, builder *journ
 			return j, resumed, err
 		}
 	} else if !os.IsNotExist(readErr) {
-		// Any read or parse failure readJournal reports is corruption, and the
+		// Any read or parse failure scanJournal reports is corruption, and the
 		// file is discarded whole. A torn last line is not one of them, see
 		// journal_tail.go.
 		slog.Warn("discarding corrupt backup journal", "path", path, "error", readErr.Error())
-		if rmErr := os.Remove(path); rmErr != nil && !os.IsNotExist(rmErr) {
+		if rmErr := path.remove(); rmErr != nil && !os.IsNotExist(rmErr) {
 			slog.Warn("failed to remove corrupt backup journal", "path", path, "error", rmErr.Error())
 		}
 	}
@@ -423,7 +428,7 @@ func openJournalFile(path, identity string, maxAge time.Duration, builder *journ
 	return createFreshJournal(path, identity)
 }
 
-// journalRead is what readJournal found in a journal file.
+// journalRead is what scanJournal found in a journal file.
 type journalRead struct {
 	epoch    uint64
 	consume  journalConsumer
@@ -441,19 +446,17 @@ type journalRead struct {
 	tornAt int64
 }
 
-// readJournal reads and validates an existing journal file at path. A torn last
+type journalConsumer func(journalEntryLine, []byte, uint64) error
+
+// Test seam for counting complete journal reads across a resume pass.
+var openJournalReader = func(p journalPath) (*os.File, error) { return p.root.Open(p.name) }
+
+// scanJournal reads and validates an existing journal file at path. A torn last
 // line (see journal_tail.go) is ignored, along with every verification record.
 // Any other malformed line, and any malformed header, is reported as an error so
 // the caller discards the whole file rather than resuming from a state it cannot
 // account for.
-func readJournal(path string) (*journalRead, error) { return scanJournal(path, nil) }
-
-type journalConsumer func(journalEntryLine, []byte, uint64) error
-
-// Test seam for counting complete journal reads across a resume pass.
-var openJournalReader = os.Open
-
-func scanJournal(path string, consume journalConsumer) (*journalRead, error) {
+func scanJournal(path journalPath, consume journalConsumer) (*journalRead, error) {
 	f, err := openJournalReader(path)
 	if err != nil {
 		return nil, err
@@ -581,18 +584,21 @@ func (r *journalRead) applyLine(line []byte) error {
 // createFreshJournal creates a brand new journal file at path (truncating
 // any existing content — callers have already decided the old content
 // isn't usable) with a fresh snapshot ID and writes its header line.
-func createFreshJournal(path, identity string) (*snapshotJournal, bool, error) {
+func createFreshJournal(path journalPath, identity string) (*snapshotJournal, bool, error) {
 	return createFreshJournalWithID(path, identity, "")
 }
+
+// journalOutput lets tests fail journal writes independently of workspace writes.
+var journalOutput = func(f *os.File) io.Writer { return f }
 
 // createFreshJournalWithID is createFreshJournal naming the snapshot the
 // journal checkpoints; "" mints a fresh id (a brokered write passes the id
 // the control plane issued).
-func createFreshJournalWithID(path, identity, snapshotID string) (*snapshotJournal, bool, error) {
+func createFreshJournalWithID(path journalPath, identity, snapshotID string) (*snapshotJournal, bool, error) {
 	if snapshotID == "" {
 		snapshotID = newSnapshotID()
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	f, err := path.root.OpenFile(path.name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to create backup journal: %w", err)
 	}
@@ -608,15 +614,17 @@ func createFreshJournalWithID(path, identity, snapshotID string) (*snapshotJourn
 		_ = f.Close()
 		return nil, false, fmt.Errorf("failed to encode backup journal header: %w", err)
 	}
-	if _, err := f.Write(append(headerLine, '\n')); err != nil {
+	output := journalOutput(f)
+	if _, err := output.Write(append(headerLine, '\n')); err != nil {
 		_ = f.Close()
 		return nil, false, fmt.Errorf("failed to write backup journal header: %w", err)
 	}
 
 	return &snapshotJournal{
 		file:       f,
-		writer:     bufio.NewWriter(f),
-		path:       path,
+		writer:     bufio.NewWriter(output),
+		path:       path.String(),
+		location:   path,
 		snapshotID: header.SnapshotID,
 		identity:   identity,
 		createdAt:  header.CreatedAt,
@@ -716,7 +724,7 @@ func (j *snapshotJournal) restartFreshWithID(snapshotID string) error {
 		_ = j.file.Close()
 		j.file = nil
 	}
-	fresh, _, err := journalRestartCreateFn(j.path, j.identity, snapshotID)
+	fresh, _, err := journalRestartCreateFn(j.location, j.identity, snapshotID)
 	if err != nil {
 		j.clearResumeState(snapshotID)
 		return fmt.Errorf("%w: %w", errJournalUnusable, err)
@@ -724,6 +732,7 @@ func (j *snapshotJournal) restartFreshWithID(snapshotID string) error {
 	j.file = fresh.file
 	j.writer = fresh.writer
 	j.tailUnrepaired = false
+	j.tailFull = false
 	j.snapshotID = fresh.snapshotID
 	j.header = fresh.header
 	j.createdAt = fresh.createdAt
@@ -773,7 +782,9 @@ var journalRestartCreateFn = createFreshJournalWithID
 // returned restore func (typically via defer) to put the real create back.
 func setJournalRestartCreateFnForTest(fn func(path, identity, snapshotID string) (*snapshotJournal, bool, error)) (restore func()) {
 	old := journalRestartCreateFn
-	journalRestartCreateFn = fn
+	journalRestartCreateFn = func(p journalPath, id, snapshot string) (*snapshotJournal, bool, error) {
+		return fn(p.String(), id, snapshot)
+	}
 	return func() { journalRestartCreateFn = old }
 }
 
@@ -859,10 +870,20 @@ type journalHeaderUpdate struct {
 
 var journalHeaderUpdatePrefix = []byte(`{"headerUpdate":`)
 
+// Keep the lease, replay and file for normal cleanup. Return the original
+// error so a failed verification retraction still invalidates old evidence.
+func (j *snapshotJournal) writeFailure(err error) error {
+	if j.onFull != nil && localDiskFull(err) {
+		j.writer = nil
+		j.onFull()
+	}
+	return err
+}
+
 // rewriteHeader records j.header by appending a header-update line; the
-// latest one wins when the journal is read back (see readJournal).
+// latest one wins when the journal is read back (see scanJournal).
 func (j *snapshotJournal) rewriteHeader() error {
-	if j.file == nil {
+	if j.file == nil || j.writer == nil {
 		return errors.New("backup journal is closed")
 	}
 	j.header.VerificationAware = true
@@ -872,11 +893,11 @@ func (j *snapshotJournal) rewriteHeader() error {
 	}
 	if _, err := j.writer.Write(append(line, '\n')); err != nil {
 		slog.Warn("failed to write backup journal header update", "path", j.path, "error", err.Error())
-		return err
+		return j.writeFailure(err)
 	}
 	if err := j.writer.Flush(); err != nil {
 		slog.Warn("failed to flush backup journal header update", "path", j.path, "error", err.Error())
-		return err
+		return j.writeFailure(err)
 	}
 	return nil
 }
@@ -952,7 +973,7 @@ func (j *snapshotJournal) Record(f SnapshotFile) error {
 
 // appendLine writes one data line and flushes it, see Record.
 func (j *snapshotJournal) appendLine(line any) error {
-	if j.file == nil {
+	if j.file == nil || j.writer == nil {
 		return errors.New("backup journal is closed")
 	}
 	raw, err := json.Marshal(line)
@@ -962,11 +983,11 @@ func (j *snapshotJournal) appendLine(line any) error {
 	}
 	if _, err := j.writer.Write(append(raw, '\n')); err != nil {
 		slog.Warn("failed to write backup journal entry", "path", j.path, "error", err.Error())
-		return err
+		return j.writeFailure(err)
 	}
 	if err := j.writer.Flush(); err != nil {
 		slog.Warn("failed to flush backup journal entry", "path", j.path, "error", err.Error())
-		return err
+		return j.writeFailure(err)
 	}
 	return nil
 }
@@ -1035,14 +1056,14 @@ func (j *snapshotJournal) Age() time.Duration {
 // (poison) path can be exercised deterministically regardless of process
 // privilege — a read-only parent dir does not block removal when the test runs
 // as root, so a seam is the only reliable way to force the failure.
-var journalRemoveFn = os.Remove
+var journalRemoveFn = journalPath.remove
 
 // setJournalRemoveFnForTest overrides journalRemoveFn so tests can force
 // Complete's remove-failure (poison) path deterministically. Call the returned
 // restore func (typically via defer) to put os.Remove back.
 func setJournalRemoveFnForTest(fn func(string) error) (restore func()) {
 	old := journalRemoveFn
-	journalRemoveFn = fn
+	journalRemoveFn = func(p journalPath) error { return fn(p.String()) }
 	return func() { journalRemoveFn = old }
 }
 
@@ -1056,7 +1077,7 @@ func setJournalRemoveFnForTest(fn func(string) error) (restore func()) {
 // the NEXT run would RESUME it — same snapshot ID, changed files uploaded into
 // the already-completed prefix, manifest.json overwritten — silently mutating a
 // historical restore point. To prevent that, Complete poisons the file
-// (truncates it to empty) so it can never be resumed: openSnapshotJournal reads
+// (truncates it to empty) so it can never be resumed: openRunJournal reads
 // an empty journal as corrupt and discards it, starting fresh with no resume
 // and no stale-prefix cleanup. Truncating the FILE needs only file-level write
 // permission, which survives the read-only PARENT dir that blocked the remove.
@@ -1070,22 +1091,23 @@ func (j *snapshotJournal) Complete() error {
 	if j.file != nil {
 		closeErr = j.file.Close()
 	}
-	if rmErr := journalRemoveFn(j.path); rmErr != nil && !os.IsNotExist(rmErr) {
-		poisonErr := poisonJournalFile(j.path)
+	if rmErr := journalRemoveFn(j.location); rmErr != nil && !os.IsNotExist(rmErr) {
+		poisonErr := poisonJournalFile(j.location)
 		return errors.Join(closeErr, rmErr, poisonErr)
 	}
 	return closeErr
 }
 
 // poisonJournalFile renders the journal at path permanently non-resumable by
-// truncating it to empty. openSnapshotJournal treats an empty journal as
+// truncating it to empty. openRunJournal treats an empty journal as
 // corrupt — discarding it and starting a fresh run — rather than resuming a
 // COMPLETED snapshot's ID. Used by Complete when the remove fails.
-func poisonJournalFile(path string) error {
-	if err := os.Truncate(path, 0); err != nil {
+func poisonJournalFile(path journalPath) error {
+	f, err := path.root.OpenFile(path.name, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
 		return fmt.Errorf("failed to poison completed backup journal %s: %w", path, err)
 	}
-	return nil
+	return f.Close()
 }
 
 // Abandon closes the journal file handle but keeps the file on disk: the

@@ -52,6 +52,12 @@ function collect(): { ids: Found[]; unresolved: Found[] } {
       }
     }
   }
+  // The `listId: '...'` or `listId: `...`` of a HostedDeviceList's `list` object (a literal only).
+  for (const { rel, src } of sources) {
+    for (const m of src.matchAll(/\blistId:\s*(?:(['"])([^'"]+)\1|`([^`]+)`)/g)) {
+      ids.push({ file: rel, id: m[2] ?? m[3]!.replace(/\$\{[^}]*\}/g, 'a') });
+    }
+  }
   return { ids, unresolved };
 }
 

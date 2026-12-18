@@ -121,9 +121,9 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 			}
 			var resumed bool
 			if workspace == nil {
-				j, resumed, err = openSnapshotJournalAt(path, "corpus", time.Hour)
+				j, resumed, err = openSnapshotJournalAt(testJournalPath(t, path), "corpus", time.Hour)
 			} else {
-				j, resumed, err = openSpoolingJournal(path, "corpus", time.Hour, workspace, budget)
+				j, resumed, err = openSpoolingJournal(testJournalPath(t, path), "corpus", time.Hour, workspace, budget)
 				if j != nil && !j.appendOnly {
 					t.Fatal("streaming journal is not append-only")
 				}
@@ -494,7 +494,7 @@ func TestStreamRetractionAfterReplay(t *testing.T) {
 			proof := journalVerification{StoredObjectCheck: storedCheckOK, VerifiedAt: time.Now(), BaseGeneration: j.baseGeneration()}
 			old := openJournalReader
 			reads := 0
-			openJournalReader = func(name string) (*os.File, error) { reads++; return old(name) }
+			openJournalReader = func(name journalPath) (*os.File, error) { reads++; return old(name) }
 			defer func() { openJournalReader = old }()
 			if state != "ordinary" {
 				if err := j.recordVerification(entry, proof); err != nil {
@@ -597,7 +597,7 @@ func TestJournalCrashRetraction(t *testing.T) {
 			}
 			old := openJournalReader
 			reads := 0
-			openJournalReader = func(name string) (*os.File, error) { reads++; return old(name) }
+			openJournalReader = func(name journalPath) (*os.File, error) { reads++; return old(name) }
 			defer func() { openJournalReader = old }()
 			n := 1
 			if state == "many clears" {
@@ -728,7 +728,7 @@ func traceJournalReaders(t *testing.T, initial []byte, budget int) (out journalR
 	var j *snapshotJournal
 	var err error
 	if budget == 0 {
-		j, _, err = openSnapshotJournalAt(path, "corpus", time.Hour)
+		j, _, err = openSnapshotJournalAt(testJournalPath(t, path), "corpus", time.Hour)
 	} else {
 		w, e := openWalkSpool(dir, 0)
 		if e != nil {
@@ -739,7 +739,7 @@ func traceJournalReaders(t *testing.T, initial []byte, budget int) (out journalR
 				t.Error(e)
 			}
 		}()
-		j, _, err = openSpoolingJournal(path, "corpus", time.Hour, w, budget)
+		j, _, err = openSpoolingJournal(testJournalPath(t, path), "corpus", time.Hour, w, budget)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -942,7 +942,7 @@ func TestReplayStoredConfirmation(t *testing.T) {
 			if stream {
 				j, _, err = openAppendOnlyForTest(t, path, "corpus", time.Hour)
 			} else {
-				j, _, err = openSnapshotJournalAt(path, "corpus", time.Hour)
+				j, _, err = openSnapshotJournalAt(testJournalPath(t, path), "corpus", time.Hour)
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -1032,7 +1032,7 @@ func compareJoinedDecisions(t *testing.T, files []backupFile, base *Snapshot, in
 		if err := os.WriteFile(name, initial, 0600); err != nil {
 			t.Fatal(err)
 		}
-		j, resumed, err := openSpoolingJournal(name, "corpus", time.Hour, w, budget)
+		j, resumed, err := openSpoolingJournal(testJournalPath(t, name), "corpus", time.Hour, w, budget)
 		if err != nil || !resumed || !j.appendOnly || j.entries != nil || j.verifications != nil || j.replay == nil {
 			t.Fatalf("expected append-only replay: %v", err)
 		}
@@ -1222,7 +1222,7 @@ func TestStreamJoinSingleWriter(t *testing.T) {
 			name := filepath.Join(dir, "journal")
 			// A prior run trusted the first object's old bytes. The join
 			// must retract that proof before any worker can overwrite it.
-			old, _, err := openSnapshotJournalAt(name, "corpus", time.Hour)
+			old, _, err := openSnapshotJournalAt(testJournalPath(t, name), "corpus", time.Hour)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1231,7 +1231,7 @@ func TestStreamJoinSingleWriter(t *testing.T) {
 				t.Fatal(err)
 			}
 			old.Abandon()
-			j, _, err := openSpoolingJournal(name, "corpus", time.Hour, w, 4096)
+			j, _, err := openSpoolingJournal(testJournalPath(t, name), "corpus", time.Hour, w, 4096)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1283,7 +1283,7 @@ func TestStreamJoinSingleWriter(t *testing.T) {
 			if !errors.Is(err, crash) || len(p.puts) < 2 || strings.HasSuffix(p.puts[0].Key, "/0000.gz") {
 				t.Fatalf("expected out of order PUTs and crash: %v", err)
 			}
-			reopened, resumed, err := openSnapshotJournalAt(name, "corpus", time.Hour)
+			reopened, resumed, err := openSnapshotJournalAt(testJournalPath(t, name), "corpus", time.Hour)
 			if err != nil || !resumed {
 				t.Fatalf("reopen %v %v", resumed, err)
 			}
@@ -1321,7 +1321,7 @@ func TestStreamingPreflightAndManifestFailure(t *testing.T) {
 			name := filepath.Join(dir, "journal")
 			func() {
 				defer closeDecisionTest(t, w)
-				j, _, err := openSpoolingJournal(name, "corpus", time.Hour, w, 0)
+				j, _, err := openSpoolingJournal(testJournalPath(t, name), "corpus", time.Hour, w, 0)
 				if err != nil {
 					t.Fatal(err)
 				}

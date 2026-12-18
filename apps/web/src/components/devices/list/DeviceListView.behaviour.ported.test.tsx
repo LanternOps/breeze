@@ -55,7 +55,7 @@ const net = (n: number, hostname: string, over: Parameters<typeof summary>[1] = 
   summary(n, { class: 'network', rowId: nid(n), hostname, assetType: 'switch', lanIp: '10.20.0.2', os: null, osVersion: null, deviceRole: null, agentId: null, ...over });
 
 function renderView(overrides: Partial<DeviceListViewProps> = {}) {
-  const props: DeviceListViewProps = { context: { scope: 'all' }, handlers: {}, messagingEnabled: false, ...overrides };
+  const props: DeviceListViewProps = { context: { scope: 'all' }, handlers: { reboot: vi.fn() }, messagingEnabled: false, ...overrides };
   return render(<DeviceListView {...props} />);
 }
 const table = () => screen.getByTestId(`${LIST}-table`);

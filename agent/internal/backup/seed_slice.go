@@ -155,7 +155,7 @@ type seedBudgetController interface {
 // Start accounting before streaming preflight downloads the base or
 // journal binding attempts to resume a reservation.
 func (m *BackupManager) beginSeedRun(cfg *SeedConfig, stream *streamRun) (*seedState, error) {
-	journalDir, ok := m.resolveSeedJournalDir()
+	journalDir, ok := m.protectedJournalDir()
 	if !ok {
 		if cfg.Block == nil {
 			return nil, nil

@@ -8,6 +8,7 @@ import { useOrgStore } from '../../../stores/orgStore';
 import { encodeListFilter } from '../../shared/list/useListHashState';
 import { showToast } from '../../shared/Toast';
 import type { ObjectAction } from '../../shared/list/types';
+import type { DeviceRow } from '../../../lib/deviceList/types';
 import { DeviceListView, type DeviceListViewProps } from './DeviceListView';
 import { encodeFilterToHash } from '../filterUrl';
 
@@ -305,14 +306,28 @@ describe('DeviceListView: actions', () => {
     );
   });
 
-  it('a list whose page offers no bulk action does not blame the permissions', async () => {
+  it('a list whose page offers no bulk action has no row selection, so no empty bulk bar', async () => {
     serve(() => ({ rows: [summary(1)], total: 1 }));
     renderView({ handlers: {} });
     await findRow('host-1');
-    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
-    // Control: the bar is drawn (ticking still feeds Export selection), only the hint is not.
-    expect(await screen.findByTestId(`${LIST}-bulk`)).toBeInTheDocument();
-    expect(screen.queryByTestId(`${LIST}-bulk-empty-hint`)).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-table-select-page`)).toBeNull();
+    expect(screen.queryAllByTestId(`${LIST}-table-select-agent:${uuid(1)}`)).toEqual([]);
+    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
+  });
+
+  it('a page whose only action is a row action has no row selection either', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    const rowOnly: ObjectAction<DeviceRow, DeviceListQuery> = {
+      id: 'open-thing',
+      label: 'Open',
+      appliesTo: () => true,
+      surfaces: ['row'],
+      run: async () => undefined,
+    };
+    renderView({ handlers: {}, pageActions: [rowOnly as never] });
+    await findRow('host-1');
+    expect(screen.queryByTestId(`${LIST}-table-select-page`)).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
   });
 
   it('the bulk bar carries no hint when an action is offered', async () => {

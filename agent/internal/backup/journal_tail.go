@@ -93,19 +93,19 @@ var journalTailRepairFn = repairJournalTail
 // restore func (typically via defer) to put the real repair back.
 func setJournalTailRepairFnForTest(fn func(string, int64, journalHeader) error) (restore func()) {
 	old := journalTailRepairFn
-	journalTailRepairFn = fn
+	journalTailRepairFn = func(p journalPath, at int64, h journalHeader) error { return fn(p.String(), at, h) }
 	return func() { journalTailRepairFn = old }
 }
 
 // repairJournalTail replaces the torn tail starting at byte offset at with a header
 // update that lacks VerificationAware, which makes every later reader drop the
-// records before it (see readJournal), so the drop holds after the fragment is gone.
+// records before it (see scanJournal), so the drop holds after the fragment is gone.
 //
 // It overwrites in place and truncates afterwards, rather than truncating and then
 // appending, so no moment leaves a clean-looking journal with its stale records in
 // force. If it stops part way the journal still ends in a line that is torn, or in
 // the update and what is left of the fragment, and the next open repairs it again.
-func repairJournalTail(path string, at int64, header journalHeader) error {
+func repairJournalTail(path journalPath, at int64, header journalHeader) error {
 	header.VerificationAware = false
 	line, err := json.Marshal(journalHeaderUpdate{HeaderUpdate: header})
 	if err != nil {
@@ -113,7 +113,7 @@ func repairJournalTail(path string, at int64, header journalHeader) error {
 	}
 	line = append(line, '\n')
 	// Not O_APPEND: WriteAt refuses it, and on Windows such a handle cannot truncate.
-	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	f, err := path.root.OpenFile(path.name, os.O_WRONLY, 0)
 	if err != nil {
 		return err
 	}
