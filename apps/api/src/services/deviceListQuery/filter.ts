@@ -10,7 +10,8 @@
  */
 import { sql, type SQL } from 'drizzle-orm';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
-import { buildConditionSQL, buildGroupSQL, FilterValueError, getFieldDefinition, TAGS_CONTAINS_VALUE_MESSAGE, tagsContainsText, validateFilter } from '../filterEngine';
+import { buildConditionSQL, buildGroupSQL, FilterValueError, getFieldDefinition, TAGS_CONTAINS_VALUE_MESSAGE, tagsContainsText } from '../filterEngine';
+import { checkRequestCondition } from '../requestRule';
 import { getCustomFieldKey } from '../filterFieldCatalog';
 import { invalidListQuery } from './errors';
 import type { ProjectionLeafCompiler } from './projections/compile';
@@ -30,17 +31,14 @@ function knownField(field: string, projectionFields: ReadonlySet<string>): boole
 export function validateDeviceListFilter(
   filter: FilterConditionGroup,
   projectionFields: ReadonlySet<string> = new Set(),
-): void {
-  const stack: Array<{ node: FilterCondition | FilterConditionGroup; path: Array<string | number> }> = [
-    { node: filter, path: ['filter'] },
-  ];
-  while (stack.length > 0) {
-    const { node, path } = stack.pop()!;
+): FilterConditionGroup {
+  const walk = (node: FilterCondition | FilterConditionGroup, path: Array<string | number>): FilterCondition | FilterConditionGroup => {
     if (isGroup(node)) {
-      node.conditions.forEach((child, index) => {
-        stack.push({ node: child as FilterCondition | FilterConditionGroup, path: [...path, 'conditions', index] });
-      });
-      continue;
+      return {
+        ...node,
+        conditions: node.conditions.map((child, index) =>
+          walk(child as FilterCondition | FilterConditionGroup, [...path, 'conditions', index])),
+      } as FilterConditionGroup;
     }
     if (!knownField(node.field, projectionFields)) {
       throw invalidListQuery(`Unknown filter field: ${node.field}`, [...path, 'field']);
@@ -52,14 +50,17 @@ export function validateDeviceListFilter(
       }
     }
     // A projection validates its own fields when it compiles them.
-    if (projectionFields.has(node.field)) continue;
-    // Operators, enum values and value shapes: the same check the group and
-    // preview routes run before they evaluate a filter.
-    const { valid, errors } = validateFilter(node);
-    if (!valid) throw invalidListQuery(errors[0] ?? 'Invalid filter condition', path);
-    const shape = operandShapeError(node);
+    if (projectionFields.has(node.field)) return node;
+    // Operators, enum values and values their columns read: the check every
+    // route that takes a rule runs (`checkRequestRule`), with the condition
+    // to compile in the kind its column reads (#14387).
+    const checked = checkRequestCondition(node);
+    if (!checked.ok) throw invalidListQuery(checked.errors[0] ?? 'Invalid filter condition', path);
+    const shape = operandShapeError(checked.condition);
     if (shape) throw invalidListQuery(shape, [...path, 'value']);
-  }
+    return checked.condition;
+  };
+  return walk(filter, ['filter']) as FilterConditionGroup;
 }
 
 // ---------------------------------------------------------------------------
@@ -116,7 +117,7 @@ export function withScalarOperands<T extends FilterConditionGroup>(filter: T): T
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date);
-/** One value: a string, a finite number, a boolean, or a date (the shared schema turns some date inputs into one). */
+/** One value: a string, a finite number, a boolean, or a date (an internal caller may pass a Date). */
 const isSingle = (value: unknown): boolean =>
   typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
   || (value instanceof Date && !Number.isNaN(value.getTime()));

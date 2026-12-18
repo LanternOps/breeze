@@ -3222,6 +3222,8 @@
     "removeField": "Quitar {{field}}",
     "showShortcuts": "Mostrar atajos de filtro",
     "unknownField": "desconocido: {{field}}",
+    "notApplied": "{{field}}: elige un valor",
+    "notAppliedHint": "No se aplica a la lista hasta que tenga un valor.",
     "fields": {
       "hostname": "Nombre de host",
       "displayName": "Nombre para mostrar",
