@@ -111,6 +111,15 @@ describe('VendorUpdatesView on the shared device list', () => {
     expect(server.queries[0].filter).toBeUndefined();
   });
 
+  it('ticking a row offers the Devices list bulk actions, never an empty bar (#13852)', async () => {
+    serve();
+    render(<VendorUpdatesView />);
+    await table();
+    fireEvent.click(screen.getAllByTestId(`${LIST}-table-select-agent:${uuid(1)}`)[0]!);
+    const bar = await screen.findByTestId(`${LIST}-bulk`);
+    expect(within(bar).queryAllByTestId(new RegExp(`^${LIST}-bulk-action-`)).length).toBeGreaterThan(0);
+  });
+
   it('pins the list to the organization in the switcher', async () => {
     useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
     const server = serve();

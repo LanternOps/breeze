@@ -682,14 +682,15 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   // Ticking rows still feeds Export selection, so a user who may run no bulk
   // action keeps the checkboxes and the bar says why it offers nothing. A list
-  // whose page offers no bulk action at all (a finding's members) says nothing:
-  // the permissions are not why.
+  // whose page offers no bulk action at all has no row selection (#13852): a
+  // bar with nothing in it helps nobody, and the permissions are not why.
   const pageOffersBulk = useMemo(() => {
     const present: Partial<Record<DeviceActionId, () => Promise<void>>> = {};
     for (const id of handlerKey ? (handlerKey.split(',') as DeviceActionId[]) : []) present[id] = async () => undefined;
     const offered = [...buildDeviceActions({ t, can: () => true, handlers: present, messagingEnabled }), ...review.actions, ...(pageActions ?? [])];
     return offered.some((a) => a.surfaces.includes('bulk'));
   }, [t, handlerKey, messagingEnabled, pageActions, review.actions]);
+  const selectable = rowSelection && pageOffersBulk;
   const canRunBulk = actions.some((a) => {
     if (!a.surfaces.includes('bulk')) return false;
     if (!a.permission) return true;
@@ -807,7 +808,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         testId: `${testId}-export-page`,
       },
       // A list without row selection has no selection to export.
-      ...(rowSelection ? [selectionItem] : []),
+      ...(selectable ? [selectionItem] : []),
       {
         id: 'matching',
         label: t('deviceListV2.export.matching', { formatted: formatNumber(total ?? 0) }),
@@ -902,8 +903,8 @@ export function DeviceListView(props: DeviceListViewProps) {
       getRowFacts={review.factsOf}
       narrowKey={review.narrowKey}
       selectionKey={review.selectionKey}
-      rowSelection={rowSelection}
-      bulkEmptyHint={canRunBulk || !pageOffersBulk ? undefined : t('devices:deviceListV2.actions.reasons.noBulkAccess')}
+      rowSelection={selectable}
+      bulkEmptyHint={canRunBulk ? undefined : t('devices:deviceListV2.actions.reasons.noBulkAccess')}
       actions={actions}
       toolbar={toolbar}
       presetChip={preset ? { label: preset.label } : undefined}

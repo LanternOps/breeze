@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from 'react-i18next';
 import { RefreshCw } from 'lucide-react';
 import { OEM_DISPLAY_STATES, type DeviceListQuery, type OemDisplayState, type OemLane } from '@breeze/shared';
-import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { navigateTo } from '@/lib/navigation';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { cn } from '@/lib/utils';
@@ -10,7 +9,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import type { DeviceRow } from '../../lib/deviceList/types';
-import { DeviceListView } from '../devices/list/DeviceListView';
+import { HostedDeviceList } from '../devices/DevicesPage';
 import type { DeviceAction } from '../devices/list/deviceActions';
 import type { ActionTargets } from '../shared/list/types';
 import { VENDOR_UPDATES_LIST_HASH_PREFIX } from './patchesHash';
@@ -268,25 +267,25 @@ export default function VendorUpdatesView() {
       )}
 
       {linkKey > 0 && (
-        <DeviceListView
+        <HostedDeviceList
           key={linkKey}
-          listId={VENDOR_UPDATES_LIST_ID}
-          hashPrefix={VENDOR_UPDATES_LIST_HASH_PREFIX}
-          label={t('patchesPage.tabs.vendorUpdates')}
           context={context}
-          include={VENDOR_UPDATES_INCLUDE}
-          defaultSort={VENDOR_UPDATES_DEFAULT_SORT}
-          extraColumns={columns}
-          defaultColumns={VENDOR_UPDATES_DEFAULT_COLUMNS}
-          filterFields={filterFields}
-          quickFilters={quickFilters}
-          handlers={{}}
-          pageActions={pageActions}
-          onRowsLoaded={handleRowsLoaded}
-          refreshKey={listKey}
-          messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
-          emptyState={<p className="px-6 py-8 text-center text-sm text-muted-foreground">{t('vendorUpdates.empty')}</p>}
-          testId={LIST_TEST_ID}
+          list={{
+            listId: VENDOR_UPDATES_LIST_ID,
+            hashPrefix: VENDOR_UPDATES_LIST_HASH_PREFIX,
+            label: t('patchesPage.tabs.vendorUpdates'),
+            include: VENDOR_UPDATES_INCLUDE,
+            defaultSort: VENDOR_UPDATES_DEFAULT_SORT,
+            extraColumns: columns,
+            defaultColumns: VENDOR_UPDATES_DEFAULT_COLUMNS,
+            filterFields,
+            quickFilters,
+            pageActions,
+            onRowsLoaded: handleRowsLoaded,
+            refreshKey: listKey,
+            emptyState: <p className="px-6 py-8 text-center text-sm text-muted-foreground">{t('vendorUpdates.empty')}</p>,
+            testId: LIST_TEST_ID,
+          }}
         />
       )}
     </div>
