@@ -391,8 +391,13 @@ function projectionCell(value: unknown): Cell {
   return typeof named?.name === 'string' ? named.name : null;
 }
 
-const projectionValue = (row: DeviceSummary, column: ExportProjectionColumn): Cell =>
-  projectionCell(record(record(row.projections)?.[column.projection])?.[column.field]);
+function projectionValue(row: DeviceSummary, column: ExportProjectionColumn): Cell {
+  const values = record(record(row.projections)?.[column.projection]);
+  const cell = projectionCell(values?.[column.field]);
+  if (cell !== null || !values) return cell;
+  const exportEmpty = own(DEVICE_LIST_PROJECTIONS, column.projection)?.exportEmpty;
+  return (exportEmpty && own(exportEmpty, column.field)?.(values)) ?? null;
+}
 
 /** Read at call time, not import time, so a module that mocks the schema can still import this one. */
 const idColumn = (cls: DeviceRowClass) => ({ agent: devices.id, network: discoveredAssets.id, manual: manualAssets.id })[cls];

@@ -735,3 +735,115 @@ describe('DeviceActions — "Edit details" in the overflow menu', () => {
     expect(onAction).toHaveBeenCalledWith('edit-details', onlineDevice);
   });
 });
+
+// #13204: Reboot and Reboot to Safe Mode carry the "Don't suspend BitLocker
+// this time" box on a Windows device. Ticked, the page handler gets
+// `bitLockerChoice: 'none'`; unticked, the call keeps its old two-argument
+// shape. The box starts unticked every time the dialog opens.
+describe('DeviceActions — "Don\'t suspend BitLocker this time" (#13204)', () => {
+  const macDevice: Device = { ...onlineDevice, os: 'macos' };
+  const box = () => screen.queryByTestId('restart-bitlocker-none') as HTMLInputElement | null;
+
+  async function openPower(user: ReturnType<typeof userEvent.setup>, item: RegExp) {
+    await user.click(button(/^power$/i));
+    await user.click(screen.getByRole('menuitem', { name: item }));
+  }
+
+  it.each([
+    [/^reboot$/i, 'Reboot', 'reboot'],
+    [/^reboot in safe mode$/i, 'Reboot to Safe Mode', 'reboot_safe_mode'],
+  ])('a Windows %s shows the box unticked and sends bitLockerChoice none when ticked', async (item, confirmLabel, action) => {
+    const user = userEvent.setup();
+    const onAction = vi.fn();
+    render(<DeviceActions device={onlineDevice} onAction={onAction} />);
+
+    await openPower(user, item);
+    expect(box()).not.toBeNull();
+    expect(box()!.checked).toBe(false);
+    await user.click(box()!);
+    await user.click(screen.getByRole('button', { name: confirmLabel }));
+
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction).toHaveBeenCalledWith(action, onlineDevice, { bitLockerChoice: 'none' });
+  });
+
+  it('unticked, Reboot is sent without any option', async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn();
+    render(<DeviceActions device={onlineDevice} onAction={onAction} />);
+
+    await openPower(user, /^reboot$/i);
+    await user.click(screen.getByRole('button', { name: 'Reboot' }));
+
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction.mock.calls[0]).toEqual(['reboot', onlineDevice]);
+  });
+
+  it('reopening after a ticked confirm starts unticked again', async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn();
+    render(<DeviceActions device={onlineDevice} onAction={onAction} />);
+
+    await openPower(user, /^reboot$/i);
+    await user.click(box()!);
+    await user.click(screen.getByRole('button', { name: 'Reboot' }));
+    expect(screen.queryByRole('button', { name: 'Reboot' })).toBeNull();
+
+    await openPower(user, /^reboot$/i);
+    expect(box()!.checked).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Reboot' }));
+    expect(onAction.mock.calls[1]).toEqual(['reboot', onlineDevice]);
+  });
+
+  it('a ticked box that was cancelled is unticked when the dialog opens again', async () => {
+    const user = userEvent.setup();
+    render(<DeviceActions device={onlineDevice} onAction={vi.fn()} />);
+
+    await openPower(user, /^reboot$/i);
+    await user.click(box()!);
+    await user.click(screen.getByRole('button', { name: /cancel/i }));
+    expect(box()).toBeNull();
+
+    await openPower(user, /^reboot$/i);
+    expect(box()!.checked).toBe(false);
+  });
+
+  it('a ticked Reboot does not carry into Shutdown, which has no box', async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn();
+    render(<DeviceActions device={onlineDevice} onAction={onAction} />);
+
+    await openPower(user, /^reboot$/i);
+    await user.click(box()!);
+    await user.click(screen.getByRole('button', { name: /cancel/i }));
+
+    await openPower(user, /^shut ?down$/i);
+    expect(box()).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Shutdown' }));
+    expect(onAction.mock.calls[0]).toEqual(['shutdown', onlineDevice]);
+  });
+
+  it('a macOS device gets no box and Reboot is sent without the option', async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn();
+    render(<DeviceActions device={macDevice} onAction={onAction} />);
+
+    await openPower(user, /^reboot$/i);
+    expect(box()).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Reboot' }));
+    expect(onAction.mock.calls[0]).toEqual(['reboot', macDevice]);
+  });
+
+  it('the compact variant carries the same box', async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn();
+    render(<DeviceActions device={onlineDevice} onAction={onAction} compact />);
+
+    await user.click(screen.getByRole('button'));
+    await user.click(screen.getByRole('menuitem', { name: /^reboot$/i }));
+    expect(box()!.checked).toBe(false);
+    await user.click(box()!);
+    await user.click(screen.getByRole('button', { name: 'Reboot' }));
+    expect(onAction).toHaveBeenCalledWith('reboot', onlineDevice, { bitLockerChoice: 'none' });
+  });
+});

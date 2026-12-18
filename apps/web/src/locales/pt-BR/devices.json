@@ -5881,6 +5881,17 @@
       "handoffFailed": "Não foi possível levar a seleção para Software. Selecione menos dispositivos ou tente novamente.",
       "selectionGone": "A seleção de dispositivos não está mais disponível. Selecione os dispositivos novamente na página Dispositivos.",
       "unavailable": "Sua conta não pode implantar software."
+    },
+    "vmHost": {
+      "hide_one": "Ocultar a VM convidada de {{host}}",
+      "hide_other": "Ocultar as {{count}} VMs convidadas de {{host}}",
+      "show_one": "Mostrar a VM convidada de {{host}}",
+      "show_other": "Mostrar as {{count}} VMs convidadas de {{host}}",
+      "hostTitle_one": "Host da VM: {{count}} VM convidada nesta página",
+      "hostTitle_other": "Host da VM: {{count}} VMs convidadas nesta página",
+      "hidden_one": "{{count}} VM convidada oculta — clique para expandir",
+      "hidden_other": "{{count}} VMs convidadas ocultas — clique para expandir",
+      "guestOf": "VM convidada de {{host}}"
     }
   },
   "admissions": {
@@ -5945,5 +5956,10 @@
       "retry": "Tentar novamente",
       "selectAllOrgs": "Selecione todas as organizações para revisar os dispositivos deste grupo."
     }
+  },
+  "restartBitLockerChoice": {
+    "label": "Não suspender o BitLocker desta vez",
+    "hint": "Se a política de patches deste dispositivo suspende o BitLocker antes das reinicializações, ignore isso nesta reinicialização. O PC pode então parar na solicitação do PIN ou da chave do BitLocker.",
+    "disabledReason": "Bloqueado enquanto você confirma com o segundo fator; esta reinicialização mantém a escolha que você fez."
   }
 }

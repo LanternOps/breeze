@@ -334,6 +334,11 @@ type Broker struct {
 	// build-tagged GetConsoleSessionID(), which this defaults to in New().
 	consoleSessionIDFn func() string
 
+	// linuxConsoleUIDFn returns the UID owning the active seat0 session;
+	// known is false when no seat session is active or logind cannot answer.
+	// Nil uses logind; tests override it.
+	linuxConsoleUIDFn func() (uid uint32, known bool)
+
 	// goos is the effective OS for console-session-binding decisions. Defaults
 	// to runtime.GOOS in New(); tests override it to drive the Windows
 	// multi-user code path on a darwin host.
@@ -1295,19 +1300,21 @@ func (b *Broker) PreferredSessionWithScopeMatching(scope string, keep func(*Sess
 }
 
 // PreferredRunAsUserSession returns the run_as_user helper to target for the
-// current host. On Windows it is constrained to the active console session so a
-// co-logged-in user's helper can never intercept a run_as_user script meant for
-// the console operator (#1009).
+// current host. On Windows and Linux it is constrained to the active console
+// session so a co-logged-in user's helper can never intercept a run_as_user
+// script meant for the console operator (#1009).
 func (b *Broker) PreferredRunAsUserSession() *Session {
 	return b.preferredRunAsUserSessionForOS(b.effectiveGOOS())
 }
 
 // preferredRunAsUserSessionForOS is the goos-parameterized core of
 // PreferredRunAsUserSession, kept separate so the console-session filter is
-// unit-testable on non-Windows hosts.
+// unit-testable on any host.
 func (b *Broker) preferredRunAsUserSessionForOS(goos string) *Session {
+	if goos == "linux" {
+		return b.preferredLinuxRunAsUserSession()
+	}
 	if goos != "windows" {
-		// Non-Windows: single interactive session; preserve prior behavior.
 		return b.PreferredSessionWithScope("run_as_user")
 	}
 

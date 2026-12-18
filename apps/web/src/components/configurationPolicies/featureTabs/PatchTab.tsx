@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { PackageCheck, Loader2, Plus, Pencil } from "lucide-react";
+import { PackageCheck, Loader2, Plus, Pencil, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
@@ -13,6 +13,7 @@ import RebootPromptPreview from "./RebootPromptPreview";
 import { fetchWithAuth } from "../../../stores/auth";
 import { extractApiError } from "@/lib/apiError";
 import { Dialog } from "../../shared/Dialog";
+import { Switch } from "../../shared/Switch";
 import { useRegisterDirtyForm } from "@/lib/keyboard/useRegisterDirtyForm";
 import UpdateRingForm, {
   DiscardRingChangesDialog,
@@ -57,7 +58,11 @@ type PatchDeploymentSettings = {
   rebootPromptBody: string | null;
   rebootPromptButton: string | null;
   exclusiveWindowsUpdate: boolean;
+  // #13204: suspend BitLocker on the system drive just before each restart
+  // Breeze sends. Turning it on needs devices.execute + MFA (server-enforced).
+  rebootSuspendBitLocker: boolean;
 };
+const BITLOCKER_EXECUTE_REQUIRED = "patch_bitlocker_execute_required";
 const defaults: PatchDeploymentSettings = {
   sources: ["os"],
   scheduleFrequency: "weekly",
@@ -74,6 +79,7 @@ const defaults: PatchDeploymentSettings = {
   rebootPromptBody: null,
   rebootPromptButton: null,
   exclusiveWindowsUpdate: false,
+  rebootSuspendBitLocker: false,
 };
 /**
  * Keys a link stored before the Update Ring owned approval (#8187). The #8188
@@ -245,7 +251,8 @@ export default function PatchTab({
   const rebootOptions = createRebootOptions();
   const offlineBehaviorOptions = createOfflineBehaviorOptions();
   const dayOfWeekOptions = createDayOfWeekOptions();
-  const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
+  const { save, remove, saving, error, errorDetail, clearError } =
+    useFeatureLink(policyId);
   const readOnly = useFeatureReadOnly();
   // The shell's markDirty, reached through a child bridge (see FeatureDirtyBridge).
   const markDirtyRef = useRef<() => void>(() => {});
@@ -370,6 +377,10 @@ export default function PatchTab({
     if (promptMessage) return promptFieldsVisible ? "" : promptMessage;
     return null;
   };
+  const errorCode = errorDetail?.code;
+  // Only this code is BitLocker-specific. MFA_REQUIRED is raised by the route's
+  // requireMfa() before the BitLocker gate, so it keeps the generic banner.
+  const bitLockerRefused = errorCode === BITLOCKER_EXECUTE_REQUIRED;
   const handleSave = async () => {
     clearError();
     const validation = validateBeforeSave();
@@ -500,7 +511,7 @@ export default function PatchTab({
       icon={<PackageCheck className="h-5 w-5" />}
       isConfigured={!!existingLink || isInherited}
       saving={saving}
-      error={validationError ?? error}
+      error={validationError ?? (bitLockerRefused ? undefined : error)}
       onSave={handleSave}
       {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
@@ -1147,6 +1158,58 @@ export default function PatchTab({
             <RebootPromptPreview settings={settings} />
           </div>
         )}
+        {/* #13204: stays visible under "never" — it also covers technician
+            and maintenance-window restarts. */}
+        <div className="mt-4">
+          <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
+            <div className="pr-4">
+              <p className="text-sm font-medium">
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.patchTab.rebootSuspendBitLocker",
+                )}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.patchTab.rebootSuspendBitLockerDescription",
+                )}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.patchTab.rebootSuspendBitLockerPermissionNote",
+                )}
+              </p>
+            </div>
+            <Switch
+              checked={settings.rebootSuspendBitLocker}
+              onToggle={() => {
+                clearError();
+                update(
+                  "rebootSuspendBitLocker",
+                  !settings.rebootSuspendBitLocker,
+                );
+              }}
+              testId="patch-reboot-suspend-bitlocker-toggle"
+              ariaLabel={i18n.t(
+                "policies:configurationPolicies.featureTabs.patchTab.rebootSuspendBitLocker",
+              )}
+            />
+          </div>
+          {bitLockerRefused && (
+            <div
+              role="alert"
+              data-testid="patch-bitlocker-execute-required"
+              data-field-error=""
+              className="mt-3 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <p>
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.patchTab.rebootSuspendBitLockerExecuteRequired",
+                )}
+              </p>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Windows Update source enforcement (#1872) */}

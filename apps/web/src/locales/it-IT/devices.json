@@ -5881,6 +5881,17 @@
       "handoffFailed": "Non è stato possibile passare la selezione a Software. Seleziona meno dispositivi o riprova.",
       "selectionGone": "La selezione dei dispositivi non è più disponibile. Seleziona di nuovo i dispositivi nella pagina Dispositivi.",
       "unavailable": "Il tuo account non può distribuire software."
+    },
+    "vmHost": {
+      "hide_one": "Nascondi la VM guest di {{host}}",
+      "hide_other": "Nascondi le {{count}} VM guest di {{host}}",
+      "show_one": "Mostra la VM guest di {{host}}",
+      "show_other": "Mostra le {{count}} VM guest di {{host}}",
+      "hostTitle_one": "Host della VM: {{count}} VM guest in questa pagina",
+      "hostTitle_other": "Host della VM: {{count}} VM guest in questa pagina",
+      "hidden_one": "{{count}} VM guest nascosta: fai clic per espandere",
+      "hidden_other": "{{count}} VM guest nascoste: fai clic per espandere",
+      "guestOf": "VM guest di {{host}}"
     }
   },
   "admissions": {
@@ -5945,5 +5956,10 @@
       "retry": "Riprova",
       "selectAllOrgs": "Seleziona tutte le organizzazioni per esaminare i dispositivi di questo gruppo."
     }
+  },
+  "restartBitLockerChoice": {
+    "label": "Non sospendere BitLocker questa volta",
+    "hint": "Se il criterio patch di questo dispositivo sospende BitLocker prima dei riavvii, saltalo per questo riavvio. Il PC potrebbe quindi fermarsi alla richiesta del PIN o della chiave BitLocker.",
+    "disabledReason": "Bloccato mentre confermi con il secondo fattore; questo riavvio mantiene la scelta che hai fatto."
   }
 }

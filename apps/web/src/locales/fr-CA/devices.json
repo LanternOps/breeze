@@ -5881,6 +5881,17 @@
       "handoffFailed": "La sélection n’a pas pu être transmise à Logiciels. Sélectionnez moins d’appareils ou réessayez.",
       "selectionGone": "La sélection d’appareils n’est plus disponible. Sélectionnez de nouveau les appareils dans la page Appareils.",
       "unavailable": "Votre compte ne peut pas déployer de logiciels."
+    },
+    "vmHost": {
+      "hide_one": "Masquer la VM invitée de {{host}}",
+      "hide_other": "Masquer les {{count}} VM invitées de {{host}}",
+      "show_one": "Afficher la VM invitée de {{host}}",
+      "show_other": "Afficher les {{count}} VM invitées de {{host}}",
+      "hostTitle_one": "Hôte de VM : {{count}} VM invitée sur cette page",
+      "hostTitle_other": "Hôte de VM : {{count}} VM invitées sur cette page",
+      "hidden_one": "{{count}} VM invitée masquée — cliquez pour développer",
+      "hidden_other": "{{count}} VM invitées masquées — cliquez pour développer",
+      "guestOf": "VM invitée de {{host}}"
     }
   },
   "admissions": {
@@ -5945,5 +5956,10 @@
       "retry": "Réessayer",
       "selectAllOrgs": "Sélectionnez toutes les organisations pour examiner les appareils de ce groupe."
     }
+  },
+  "restartBitLockerChoice": {
+    "label": "Ne pas suspendre BitLocker cette fois",
+    "hint": "Si la politique de correctifs de cet appareil suspend BitLocker avant les redémarrages, l'ignorer pour ce redémarrage. Le PC pourrait alors s'arrêter à l'invite du NIP ou de la clé BitLocker.",
+    "disabledReason": "Verrouillé pendant que vous confirmez avec votre second facteur; ce redémarrage conserve le choix que vous avez fait."
   }
 }

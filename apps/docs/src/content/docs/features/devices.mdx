@@ -94,6 +94,8 @@ When you choose an action on an all-matching selection, Breeze resolves the devi
 
 Ticking several devices and choosing **Reboot**, **Reboot in safe mode**, **Shut down**, **Lock**, **Wake** or **Disable maintenance** from the bulk actions bar asks for confirmation first (v0.124.0). The dialog names the action and the device count, the organization (or how many organizations) the devices belong to, and splits the count into devices that are **online now** and devices that will be **queued for next check-in** — see [Queued Actions](#queued-actions). On an all-matching selection the confirmation shows the included and skipped counts instead (see [Selecting every matching device](#selecting-every-matching-device)).
 
+For **Reboot** and **Reboot in safe mode**, the dialog also shows a **Don't suspend BitLocker this time** box when a selected device runs Windows, or when the operating system of some selected devices is not known. See [Suspending BitLocker before a restart](/features/patch-management/#suspending-bitlocker-before-a-restart).
+
 **Lock** locks the signed-in user's session on Windows and Linux devices running agent 0.134.0 or later. Other selected devices are skipped, and the confirmation and the result say how many and why: macOS is not supported, other operating systems are not supported, and older agents need an update. When you select every device matching a filter, the count and the per-action limit cover only the devices that can be locked. A lock for an offline device waits at most 15 minutes for it to reconnect; after that it expires and never runs.
 
 ### Moving devices to another site
@@ -111,7 +113,7 @@ Select devices and choose **Add to group** or **Remove from group** from the bul
 
 ### Force reboot now
 
-**Force reboot now**, in the device page's **Power** menu, restarts the device immediately and closes running applications instead of waiting for them, so unsaved work is lost. Use it when an unattended device is stuck behind "this app is preventing shutdown". You type the hostname to confirm and pass an MFA check. It needs `devices:execute`, an online device and agent 0.125.0 or later, and it is not available as a bulk action or to API keys, MCP clients or the AI assistant. See [`force_reboot`](/agents/commands/#force_reboot).
+**Force reboot now**, in the device page's **Power** menu, restarts the device immediately and closes running applications instead of waiting for them, so unsaved work is lost. Use it when an unattended device is stuck behind "this app is preventing shutdown". You type the hostname to confirm and pass an MFA check. On a Windows device the dialog has a **Don't suspend BitLocker this time** box (see [Suspending BitLocker before a restart](/features/patch-management/#suspending-bitlocker-before-a-restart)). It needs `devices:execute`, an online device and agent 0.125.0 or later, and it is not available as a bulk action or to API keys, MCP clients or the AI assistant. See [`force_reboot`](/agents/commands/#force_reboot).
 
 ### Other pages that use the device list
 
