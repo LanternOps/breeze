@@ -46,16 +46,10 @@ describe('isVolumeRootRestoreTarget (#12638)', () => {
 // Strix on #12654: the trailing dot/space trim was an end-anchored regex that
 // retried at every offset, quadratic on a long run followed by another character.
 describe('isVolumeRootRestoreTarget cost (#12654)', () => {
-  // Best of nine: one GC pause or scheduler stall on a loaded runner must
-  // not read as superlinear growth.
   const time = (target: string): number => {
-    let best = Infinity;
-    for (let run = 0; run < 9; run++) {
-      const start = performance.now();
-      isVolumeRootRestoreTarget(target);
-      best = Math.min(best, performance.now() - start);
-    }
-    return best;
+    const start = performance.now();
+    isVolumeRootRestoreTarget(target);
+    return performance.now() - start;
   };
   const cases: Array<[string, (n: number) => string]> = [
     ['spaces then a letter', (n) => `C:\\${' '.repeat(n)}x`],
@@ -80,12 +74,21 @@ describe('isVolumeRootRestoreTarget cost (#12654)', () => {
   ];
 
   it.each(cases)('%s scales linearly', (_name, build) => {
-    build(1000); // warm up
-    time(build(1000));
-    const small = Math.max(time(build(50_000)), 0.5);
-    const large = time(build(200_000));
-    // 4x the input: linear is ~4x; quadratic is ~16x. 10x is robust to CI noise.
-    expect(large / small).toBeLessThan(10);
+    const warm = build(1000);
+    for (let run = 0; run < 9; run++) isVolumeRootRestoreTarget(warm);
+    const smallTarget = build(50_000);
+    const largeTarget = build(200_000);
+    // Keep the best of nine per size. Interleave them so a busy interval
+    // cannot hit every large call while missing every small one (#14422).
+    let small = Infinity;
+    let large = Infinity;
+    for (let run = 0; run < 9; run++) {
+      small = Math.min(small, time(smallTarget));
+      large = Math.min(large, time(largeTarget));
+    }
+    // At 4x the input, linear work takes about 4x as long and quadratic work about 16x.
+    const timings = `Best of nine in ms: 50k=${small}, 200k=${large}`;
+    expect(large / Math.max(small, 0.5), timings).toBeLessThan(10);
     expect(large).toBeLessThan(250);
   });
 

@@ -12,6 +12,7 @@ const {
   decryptMock,
   captureExceptionMock,
   inFlightMock,
+  olderPendingMock,
   dispatchMock,
 } = vi.hoisted(() => ({
   queueCommandMock: vi.fn(),
@@ -24,6 +25,7 @@ const {
   decryptMock: vi.fn(),
   captureExceptionMock: vi.fn(),
   inFlightMock: vi.fn(),
+  olderPendingMock: vi.fn(),
   dispatchMock: vi.fn(),
 }));
 
@@ -63,6 +65,7 @@ vi.mock('../db', () => ({
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContextIsolated: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   getCurrentDbAccessContext: vi.fn(),
+  runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
 }));
 vi.mock('../db/schema', () => ({ devices: { id: 'devices.id' } }));
 // #13624 — the requester-authority rule itself is covered in
@@ -79,6 +82,7 @@ vi.mock('./commandDispatch', () => ({
   claimPendingCommandForDelivery: (...a: unknown[]) => claimMock(...(a as [])),
   releaseClaimedCommandDelivery: (...a: unknown[]) => releaseMock(...(a as [])),
   countInFlightCommandsForDevice: (...a: unknown[]) => inFlightMock(...(a as [])),
+  hasOlderPendingCommandOfType: (...a: unknown[]) => olderPendingMock(...(a as [])),
 }));
 vi.mock('./commandDelivery', () => ({
   refreshPayloadForDelivery: (...a: unknown[]) => refreshMock(...(a as [])),
@@ -117,6 +121,7 @@ vi.mock('./partnerTrust.commands', () => ({
   },
 }));
 
+import { followUpAfterCommit } from './commandResultFollowUp';
 import { dispatchDeviceCommand, dispatchDeviceCommandWithSystemPrecheck } from './dispatchDeviceCommand';
 import { getCurrentDbAccessContext, withSystemDbAccessContext } from '../db';
 import { tenantReadErrorByDevice, tenantStateByDevice } from '../__tests__/tenantWorkFixture';
@@ -141,6 +146,7 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     assertAllowedMock.mockResolvedValue(undefined);
     refreshMock.mockImplementation(async (_t: string, p: unknown) => p);
     inFlightMock.mockResolvedValue(0);
+    olderPendingMock.mockResolvedValue(false);
     dispatchMock.mockImplementation(async (agentId: string, frame: unknown) => (
       sendMock(agentId, frame) ? { status: 'sent', via: 'local' } : { status: 'offline' }
     ));
@@ -476,6 +482,7 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     it('a deliver() whose transport throws resolves queued_live instead of rejecting (the row is committed)', async () => {
       selectReturning(deviceRow('online'));
       claimMock.mockRejectedValue(new Error('pool exhausted'));
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory', deferDelivery: true });
       const delivered = await (res.ok ? res.deliver! : async () => { throw new Error('no deliver'); })();
@@ -483,6 +490,11 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
       expect(delivered.ok && delivered.delivery).toBe('queued_live');
       expect(delivered.ok && delivered.command.id).toBe('cmd-1');
       expect(captureExceptionMock).toHaveBeenCalled();
+      // #14401: no caller sees this failure, so the log line names the command.
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('delivery after commit failed'), {
+        commandId: 'cmd-1', type: 'refresh_inventory', deviceId: DEVICE, error: 'pool exhausted',
+      });
+      errorSpy.mockRestore();
     });
 
     it('a deliver() whose relay is unconfirmed resolves indeterminate and keeps the claim (#4142)', async () => {
@@ -905,6 +917,76 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     sendMock.mockReturnValue(true);
     await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' });
     expect(inFlightMock).not.toHaveBeenCalled();
+  });
+
+  // #14401: the follow-up is `sent` once its push has claimed it. Counted earlier, the restart would go out right behind it.
+  it.each(['reboot', 'shutdown', 'reboot_safe_mode', 'force_reboot'])(
+    'a %s counts what is in flight only after a follow-up this process owes the agent has gone out', async (type) => {
+      let delivered!: () => void;
+      const owed = followUpAfterCommit({
+        label: 'follow-up', agentId: 'agent-1',
+        deliver: () => new Promise((resolve) => {
+          delivered = () => { inFlightMock.mockResolvedValue(1); resolve({ ok: true } as never); };
+        }),
+      })!.run();
+      selectReturning(deviceRow('online'));
+
+      const answered = dispatchDeviceCommand({ deviceId: DEVICE, type });
+      await vi.waitFor(() => expect(queueCommandMock).toHaveBeenCalled());
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      expect(inFlightMock).not.toHaveBeenCalled();
+      delivered();
+      await owed;
+
+      expect(await answered).toMatchObject({ ok: true, delivery: 'queued_live' });
+      expect(claimMock).not.toHaveBeenCalled();
+      expect(dispatchMock).not.toHaveBeenCalled();
+    });
+
+  // #14401: the agent keeps the last schedule it receives, and the heartbeat claims oldest first.
+  describe('a restart schedule behind an older one that was not written', () => {
+    const schedule = () => dispatchDeviceCommand({ deviceId: DEVICE, type: 'schedule_reboot' });
+    beforeEach(() => {
+      selectReturning(deviceRow('online'));
+      claimMock.mockResolvedValue({ status: 'claimed', id: 'cmd-1', agentId: 'agent-1', executedAt: new Date() });
+      sendMock.mockReturnValue(true);
+    });
+
+    it('is pushed when nothing older waits', async () => {
+      expect(await schedule()).toMatchObject({ ok: true, delivery: 'delivered' });
+      expect(olderPendingMock).toHaveBeenCalledWith('cmd-1');
+    });
+
+    it('stays pending, unclaimed, behind an older pending one', async () => {
+      olderPendingMock.mockResolvedValue(true);
+      expect(await schedule()).toMatchObject({ ok: true, delivery: 'queued_live' });
+      expect([claimMock.mock.calls.length, dispatchMock.mock.calls.length]).toEqual([0, 0]);
+    });
+
+    it('stays pending behind one whose push ran out of its turn and still holds its row', async () => {
+      vi.useFakeTimers();
+      try {
+        let end!: () => void;
+        const owed = followUpAfterCommit({
+          label: 'follow-up', agentId: 'agent-1', deliver: () => new Promise((resolve) => { end = () => resolve({ ok: true } as never); }),
+        })!.run();
+        const answered = schedule();
+        await vi.advanceTimersByTimeAsync(7_000);
+        expect(await answered).toMatchObject({ ok: true, delivery: 'queued_live' });
+        expect([claimMock.mock.calls.length, dispatchMock.mock.calls.length]).toEqual([0, 0]);
+        end();
+        await owed;
+        await vi.advanceTimersByTimeAsync(0);
+        expect(await schedule()).toMatchObject({ delivery: 'delivered' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('another command does not ask', async () => {
+      await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' });
+      expect(olderPendingMock).not.toHaveBeenCalled();
+    });
   });
 
   it('an offline AND trust-denied device answers device_offline, with the legacy string', async () => {

@@ -148,6 +148,7 @@ import {
   commandAcceptsAgentResultCondition,
   BACKUP_QUEUE_ACK_RESULT_STATUS,
 } from '../services/commandResultAcceptance';
+import { lockDeviceForAuditApplyResult } from '../services/auditApplyResultLock';
 import {
   commandIncarnationAcceptedForCallerCondition,
   type CommandCallerIncarnation,
@@ -3010,6 +3011,7 @@ async function processCommandResult(
     let afterCommit: CommandResultAfterCommit | undefined;
     try {
       finalized = await runWithAgentOrgDbAccess('agentWs.commandResult.finalize', orgId, partnerId, async () => {
+        await lockDeviceForAuditApplyResult(finalizedCommand, normalizedResult.status);
         const updatedCommands = await dbWriteExpectingRows(
           'device_commands.ws_result_terminal_cas',
           () =>

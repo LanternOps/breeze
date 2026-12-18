@@ -1,5 +1,6 @@
 import { neverAutoPrepare } from '../db/autoPrepare';
-import { and, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { db, withSystemDbAccessContext } from '../db';
 import { deviceCommands, devices, organizations, peripheralPolicyDeviceStates } from '../db/schema';
 import {
@@ -273,6 +274,32 @@ export async function countInFlightCommandsForDevice(
       .limit(1),
   );
   return rows[0]?.inFlight ?? 0;
+}
+
+/**
+ * Whether the device still has an older command of the same type to be claimed: the rows, and the order,
+ * of the heartbeat claim (`created_at`, inside the delivery deadline).
+ */
+export async function hasOlderPendingCommandOfType(commandId: string): Promise<boolean> {
+  const own = alias(deviceCommands, 'own');
+  const rows = await withSystemDbAccessContext(() =>
+    db
+      .select({ id: deviceCommands.id })
+      .from(own)
+      .innerJoin(deviceCommands, and(
+        eq(deviceCommands.deviceId, own.deviceId),
+        eq(deviceCommands.type, own.type),
+        eq(deviceCommands.targetRole, own.targetRole),
+        lt(deviceCommands.createdAt, own.createdAt),
+      ))
+      .where(and(
+        eq(own.id, commandId),
+        eq(deviceCommands.status, 'pending'),
+        or(isNull(deviceCommands.deliverBy), gt(deviceCommands.deliverBy, new Date())),
+      ))
+      .limit(1),
+  );
+  return rows.length > 0;
 }
 
 /**

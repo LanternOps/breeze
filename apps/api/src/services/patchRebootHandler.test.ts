@@ -190,6 +190,17 @@ describe('executeReboot', () => {
     );
   });
 
+  it('deferDelivery leaves the push to the caller and returns it (#14401)', async () => {
+    const deliver = vi.fn();
+    vi.mocked(queueCommandForExecution).mockResolvedValue({ command: { id: 'cmd-1' }, delivery: 'queued_live', deliver } as never);
+    const res = await executeReboot('dev-1', 'reason', { delayMinutes: 15, expectedOrgId: 'org-9', deferDelivery: true });
+    expect(queueCommandForExecution).toHaveBeenCalledWith(
+      'dev-1', 'schedule_reboot', expect.anything(), { expectedOrgId: 'org-9', deferDelivery: true },
+    );
+    expect(res).toEqual({ success: true, delayMinutes: 15, deliver });
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
   it('surfaces a queue error rather than reporting success', async () => {
     vi.mocked(queueCommandForExecution).mockResolvedValue({ error: 'Device is offline, cannot execute command' } as never);
     const res = await executeReboot('dev-1', 'reason', { delayMinutes: 15 });
