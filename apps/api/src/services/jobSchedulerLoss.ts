@@ -14,10 +14,14 @@
  *   not detected.
  *
  * On a loss, the schedulers registered through `registerScheduler` are written
- * back. If any scheduler seen before the loss is still missing, because it was
- * registered another way or the replay failed, the loss is logged once and fails
- * readiness until the process restarts, which registers everything again.
- * A process that has seen no schedulers logs a lost sentinel and stays ready.
+ * back, and the loss reaches Sentry as a warning: a flush also drops queued and
+ * delayed jobs. A runtime scheduler (fleet remediation poll) cannot be replayed,
+ * so one that is gone is named in that warning without failing readiness. If any
+ * other scheduler seen before the loss is still missing, because it was
+ * registered another way, the loss is logged once and fails readiness until the
+ * process restarts, which registers everything again. A Redis error while
+ * restoring is retried once on the next check. A process that has seen no
+ * schedulers logs a lost sentinel and stays ready.
  */
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
@@ -25,7 +29,7 @@ import type { Redis } from 'ioredis';
 import { breezeRole } from '../config/env';
 import { replaySchedulers } from '../jobs/registerScheduler';
 import { getRedisConnection } from './redis';
-import { captureException } from './sentry';
+import { captureException, captureMessage } from './sentry';
 import { workerReadinessRegistry, type WorkerReadinessRegistry } from './workerReadinessRegistry';
 
 const SENTINEL_TTL_SECONDS = 24 * 60 * 60;
@@ -38,6 +42,9 @@ const RUNTIME_SCHEDULER_QUEUES = new Set(['fleet-remediation-dispatch']);
 class JobSchedulersLost extends Error {
   override name = 'JobSchedulersLost';
 }
+
+/** The replay ran, and some scheduler is still gone: retrying cannot help. */
+class NotRestored extends Error {}
 
 export function createJobSchedulerLossDetector(options: {
   redis: Redis;
@@ -52,6 +59,8 @@ export function createJobSchedulerLossDetector(options: {
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   let checking: Promise<void> | null = null;
+  /** A loss whose restore hit an error, retried once on the next check. */
+  let retrying: string | null = null;
 
   const arm = async (): Promise<void> => {
     await redis.set(sentinelKey, '1', 'EX', SENTINEL_TTL_SECONDS);
@@ -91,14 +100,17 @@ export function createJobSchedulerLossDetector(options: {
     return lost.length > 0 ? `Redis lost the schedulers of ${lost.join(', ')}` : null;
   };
 
-  /** Throws unless every scheduler known before the loss is back. */
-  const recover = async (): Promise<number> => {
+  /** Throws unless every non-runtime scheduler known before the loss is back; returns the runtime ones that are not. */
+  const recover = async (): Promise<{ replayed: number; runtimeLost: string[] }> => {
     await arm();
     const replayed = await replaySchedulers();
     const current = await readSchedulers();
-    const missing = [...known].filter(([queue, keys]) => keys.some((key) => !current.get(queue)?.includes(key)));
-    if (missing.length > 0) throw new Error(`not restored: ${missing.map(([queue]) => queue).join(', ')}`);
-    return replayed;
+    const gone = [...known].flatMap(([queue, keys]) =>
+      keys.filter((key) => !current.get(queue)?.includes(key)).map((key) => ({ queue, key })));
+    const missing = [...new Set(gone.filter(({ queue }) => !RUNTIME_SCHEDULER_QUEUES.has(queue)).map(({ queue }) => queue))];
+    if (missing.length > 0) throw new NotRestored(`not restored: ${missing.join(', ')}`);
+    for (const [queue, keys] of current) known.set(queue, keys);
+    return { replayed, runtimeLost: gone.map(({ queue, key }) => `${queue}:${key}`) };
   };
 
   const stop = (): void => {
@@ -107,17 +119,26 @@ export function createJobSchedulerLossDetector(options: {
   };
 
   const check = async (): Promise<void> => {
-    const loss = await findLoss();
+    const loss = retrying ?? (await findLoss());
     if (!loss || stopped) return;
     let cause: unknown;
     try {
-      const replayed = await recover();
-      console.warn(`[jobSchedulerLoss] ${loss}; registered ${replayed} again`);
+      const { replayed, runtimeLost } = await recover();
+      retrying = null;
+      const lostPolls = runtimeLost.length > 0 ? `; not restored, runtime: ${runtimeLost.join(', ')}` : '';
+      const message = `[jobSchedulerLoss] ${loss}; registered ${replayed} again${lostPolls}`;
+      console.warn(message);
+      captureMessage(message, { eventCode: 'job_schedulers_restored', fingerprint: ['jobSchedulerLoss', 'restored'] });
       return;
     } catch (error) {
       cause = error;
     }
     if (stopped) return;
+    if (!retrying && !(cause instanceof NotRestored)) {
+      retrying = loss;
+      console.error(`[jobSchedulerLoss] ${loss}; restoring failed, retrying on the next check:`, cause);
+      return;
+    }
     stop();
     const error = new JobSchedulersLost(
       `${loss}; recurring jobs have stopped (${cause instanceof Error ? cause.message : cause}). Restart ${breezeRole()} process ${process.pid} on ${hostname()} to register them again`,

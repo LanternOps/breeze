@@ -16,6 +16,12 @@ import { createReadinessEvaluator } from '../../services/readiness';
 import { REDIS_CLIENT_BASE_OPTIONS } from '../../services/redis';
 import { createWorkerReadinessRegistry, type WorkerReadinessRegistry } from '../../services/workerReadinessRegistry';
 
+const { captureMessage } = vi.hoisted(() => ({ captureMessage: vi.fn() }));
+vi.mock('../../services/sentry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/sentry')>()),
+  captureMessage,
+}));
+
 const REDIS_URL = process.env.REDIS_URL || 'redis://:breeze_test@localhost:6380';
 const EVERY = { every: 60_000 };
 
@@ -53,6 +59,7 @@ describe('job scheduler loss detection', () => {
   beforeEach(async () => {
     closers = [];
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    captureMessage.mockClear();
     redis = new Redis(REDIS_URL, { ...REDIS_CLIENT_BASE_OPTIONS, maxRetriesPerRequest: null });
     registry = createWorkerReadinessRegistry();
     detector = createJobSchedulerLossDetector({ redis, registry, confirmDelayMs: 200 });
@@ -122,7 +129,43 @@ describe('job scheduler loss detection', () => {
     expect(lossLogs()).toHaveLength(0);
     expect(consoleWarn.mock.calls.filter(([line]) => String(line).includes('registered 2 again'))).toHaveLength(2);
     expect(consoleWarn.mock.calls.filter(([line]) => String(line).startsWith('[jobSchedulerLoss]'))).toHaveLength(2);
+    expect(captureMessage).toHaveBeenCalledTimes(2);
+    expect(captureMessage.mock.calls[0]![1]).toMatchObject({ eventCode: 'job_schedulers_restored' });
     consoleWarn.mockRestore();
+  });
+
+  it('retries a restore that hit a Redis error on the next check and stays ready', async () => {
+    const queue = await startWorker(`jsl-retry-${Date.now()}`);
+    await registerScheduler(queue, 'tick', EVERY, { name: 'tick', data: {} });
+    await detector.check();
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    await redis.flushdb();
+    vi.spyOn(queue, 'upsertJobScheduler').mockRejectedValueOnce(new Error('connection lost'));
+    await detector.check();
+    expect(await queue.getJobScheduler('tick')).toBeUndefined();
+    expect(await ready()).toBe(true);
+
+    await detector.check();
+    expect(await queue.getJobScheduler('tick')).toBeDefined();
+    expect(await ready()).toBe(true);
+    expect(lossLogs()).toHaveLength(0);
+    expect(captureMessage).toHaveBeenCalledTimes(1);
+    consoleWarn.mockRestore();
+  });
+
+  it('is not ready when a restore fails twice', async () => {
+    const queue = await startWorker(`jsl-retry-fail-${Date.now()}`);
+    await registerScheduler(queue, 'tick', EVERY, { name: 'tick', data: {} });
+    await detector.check();
+
+    await redis.flushdb();
+    vi.spyOn(queue, 'upsertJobScheduler').mockRejectedValue(new Error('connection lost'));
+    await detector.check();
+    await detector.check();
+
+    expect(await ready()).toBe(false);
+    expect(lossLogs()).toHaveLength(1);
   });
 
   it('is not ready when only some of the lost schedulers could be restored', async () => {
@@ -139,14 +182,20 @@ describe('job scheduler loss detection', () => {
     expect(lossLogs()[0]![1]).toContain(`not restored: ${queue.name}`);
   });
 
-  it('is not ready when a flush takes a running fleet remediation poll', async () => {
+  it('stays ready when a flush takes a running fleet remediation poll, and names it', async () => {
     const queue = await startWorker(getFleetRemediationDispatchQueue().name);
     closers.push(() => getFleetRemediationDispatchQueue().close());
     await queue.upsertJobScheduler('poll', EVERY);
     await detector.check();
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
     await redis.flushdb();
     await detector.check();
-    expect(await ready()).toBe(false);
+
+    expect(await ready()).toBe(true);
+    expect(lossLogs()).toHaveLength(0);
+    expect(String(captureMessage.mock.calls[0]![0])).toContain(`not restored, runtime: ${queue.name}:poll`);
+    consoleWarn.mockRestore();
   });
 
   it('removes a legacy repeatable and keeps a scheduler with the same job name', async () => {

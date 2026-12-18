@@ -1,6 +1,14 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Queue } from 'bullmq';
-import { registerScheduler, removeLegacyRepeatables, replaySchedulers } from './registerScheduler';
+
+// A fresh module per test: its registrations live for the process.
+let registerScheduler: typeof import('./registerScheduler').registerScheduler;
+let removeLegacyRepeatables: typeof import('./registerScheduler').removeLegacyRepeatables;
+let replaySchedulers: typeof import('./registerScheduler').replaySchedulers;
+beforeEach(async () => {
+  vi.resetModules();
+  ({ registerScheduler, removeLegacyRepeatables, replaySchedulers } = await import('./registerScheduler'));
+});
 
 const DAILY = { pattern: '17 3 * * *', tz: 'UTC' };
 const JOB = { name: 'scan-orgs', data: { source: 'boot' }, opts: { removeOnComplete: { count: 10 } } };
