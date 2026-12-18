@@ -90,7 +90,7 @@ const shortDetail = (grant: GatewayGrantRecord, detail: string): string =>
 
 function upstreamError(res: Response, grant: GatewayGrantRecord, call: UpstreamCallContext, fullDetail: string): GatewayResponse {
   const type = upstreamErrorType(res.status);
-  const detail = shortDetail(grant, fullDetail);
+  const detail = shortDetail(grant, fullDetail.replace(RESPONSES_API_REQUIRED_MARKER, '').trim());
   logUpstreamFailure(grant, call, `upstream returned HTTP ${res.status}`, res, detail);
   const messageWith = (reason: string): string => type === 'authentication_error'
     ? 'The endpoint rejected the connection\'s key.'
@@ -253,6 +253,8 @@ async function sendWithLimitField(
  */
 function refusesToolsForReasoning(status: number, text: string): boolean {
   if (status !== 400) return false;
+  // A body cut at the detail cap no longer parses; the param is still readable.
+  if (/"param"\s*:\s*"reasoning_effort"/.test(text)) return true;
   let message = '';
   try {
     const error = (JSON.parse(text) as { error?: { param?: unknown; message?: unknown } } | null)?.error;
@@ -262,6 +264,11 @@ function refusesToolsForReasoning(status: number, text: string): boolean {
     message = text;
   }
   return /function tools?/i.test(message) && /reasoning[_ ]effort/i.test(message);
+}
+
+/** The refusal is about function tools themselves, not only the effort value (a refused `none` is another matter). */
+function namesFunctionTools(text: string): boolean {
+  return /function tools?/i.test(text);
 }
 
 /** Prefixed to a refusal that survived the `none` retry; the settings page turns it into a translated hint. */
@@ -320,22 +327,26 @@ async function messages(body: Buffer, grant: GatewayGrantRecord, signal: AbortSi
     const sent = await sendWithLimitField(grant, call, windowKey, maxTokens, sendWith);
     if (sent.res.ok || !hasTools || sent.detail === null || !refusesToolsForReasoning(sent.res.status, sent.detail)) return sent;
     if (reasoningNone) {
-      // Refused even with `none`: the model cannot do function tools on Chat Completions.
+      // Refused even though `none` was sent (a stale memo, or a model that cannot do tools here).
       reasoningNoneMemo.delete(reasoningKey);
       reasoningNone = false;
-      return { res: sent.res, detail: `${RESPONSES_API_REQUIRED_MARKER} ${sent.detail}` };
+      return { res: sent.res, detail: namesFunctionTools(sent.detail) ? `${RESPONSES_API_REQUIRED_MARKER} ${sent.detail}` : sent.detail };
     }
-    logUpstreamFailure(grant, call, 'upstream refused function tools for its reasoning effort; retrying once with reasoning_effort "none"', sent.res, '');
+    logUpstreamFailure(grant, call, 'upstream refused function tools for its reasoning effort; retrying once with reasoning_effort "none"', sent.res, shortDetail(grant, sent.detail));
     reasoningNone = true;
     const retried = await sendWithLimitField(grant, call, windowKey, maxTokens, sendWith);
     if (retried.res.ok) {
+      console.info(`[modelGateway] function tools sent with reasoning_effort "none" (grant ${grant.id}, connection ${grant.config.connectionId}, model ${JSON.stringify(model)})`);
       rememberReasoningNone(reasoningKey);
       return retried;
     }
     reasoningNone = false;
-    return refusesToolsForReasoning(retried.res.status, retried.detail ?? '')
-      ? { res: retried.res, detail: `${RESPONSES_API_REQUIRED_MARKER} ${retried.detail}` }
-      : retried;
+    const retryDetail = retried.detail ?? '';
+    if (refusesToolsForReasoning(retried.res.status, retryDetail) && namesFunctionTools(retryDetail)) {
+      return { res: retried.res, detail: `${RESPONSES_API_REQUIRED_MARKER} ${retryDetail}` };
+    }
+    // The retry failed for another reason: keep the first refusal visible too.
+    return { res: retried.res, detail: `${retryDetail} (first refusal: ${scrubSecrets(sent.detail, [grant.credential.secret], 500)})` };
   };
   const firstSent = await send(plan.maxTokens);
   let res = firstSent.res;

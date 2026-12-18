@@ -1070,6 +1070,73 @@ describe('function tools refused for reasoning effort (#14453)', () => {
     expect(sent).toEqual([undefined, 'none', undefined, 'none']);
   });
 
+  it('a retry refused for another reason (none unsupported) keeps both reasons and is not marked Responses-only', async () => {
+    reply = (body) => body.reasoning_effort === 'none'
+      ? new Response(JSON.stringify({ error: { message: "Unsupported value: 'none'.", param: 'reasoning_effort', code: 'unsupported_value' } }), { status: 400 })
+      : refusal();
+    const err = await ask(clientFor()).catch((e: Error) => e) as Error;
+    expect(err.message).toContain("Unsupported value: 'none'");
+    expect(err.message).toContain('first refusal');
+    expect(err.message).not.toContain('responses_api_required');
+  });
+
+  it('a remembered none that is refused anyway is forgotten and the next request starts without it', async () => {
+    const sent: unknown[] = [];
+    let mode: 'accept' | 'refuse' = 'accept';
+    reply = (body) => {
+      sent.push(body.reasoning_effort);
+      if (mode === 'refuse') return refusal();
+      return body.reasoning_effort === 'none' ? ok() : refusal();
+    };
+    const client = clientFor();
+    await ask(client); // learns none
+    mode = 'refuse';
+    await expect(ask(client)).rejects.toThrow(/responses_api_required/);
+    mode = 'accept';
+    await ask(client);
+    expect(sent).toEqual([undefined, 'none', 'none', undefined, 'none']);
+  });
+
+  it('retries a streamed request the same way', async () => {
+    const enc = new TextEncoder();
+    const sent: unknown[] = [];
+    reply = (body) => {
+      sent.push(body.reasoning_effort);
+      if (body.reasoning_effort !== 'none') return refusal();
+      return new Response(new ReadableStream({ start(c) {
+        c.enqueue(enc.encode('data: {"choices":[{"index":0,"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'));
+        c.close();
+      } }), { headers: { 'content-type': 'text/event-stream' } });
+    };
+    const msg = await clientFor().messages.stream({ model: 'qwen', max_tokens: 64, tools, messages: [{ role: 'user', content: 'hi' }] }).finalMessage();
+    expect(sent).toEqual([undefined, 'none']);
+    expect(msg.content[0]).toMatchObject({ type: 'text', text: 'OK' });
+  });
+
+  it('a max_tokens refusal followed by a reasoning refusal ends with one request carrying both fixes', async () => {
+    const sent: Array<{ limit: string; effort: unknown }> = [];
+    reply = (body) => {
+      const limit = body.max_completion_tokens === undefined ? 'max_tokens' : 'max_completion_tokens';
+      sent.push({ limit, effort: body.reasoning_effort });
+      if (limit === 'max_tokens') {
+        return new Response(JSON.stringify({ error: { message: 'x', param: 'max_tokens', code: 'unsupported_parameter' } }), { status: 400 });
+      }
+      return body.reasoning_effort === 'none' ? ok() : refusal();
+    };
+    await ask(clientFor());
+    expect(sent.at(-1)).toEqual({ limit: 'max_completion_tokens', effort: 'none' });
+    expect(sent.length).toBeLessThanOrEqual(3);
+  });
+
+  it('the chat-turn note carries the reason without the internal marker', async () => {
+    __resetGatewayFailureNotesForTests();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    reply = () => refusal();
+    await ask(clientFor(['qwen'], 'sess-marker')).catch(() => {});
+    expect(takeGatewayFailure('sess-marker')?.message).not.toContain('responses_api_required');
+    warn.mockRestore();
+  });
+
   it('the upstream reason reaches the caller well past 300 characters, while the chat-turn note stays short', async () => {
     __resetGatewayFailureNotesForTests();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
