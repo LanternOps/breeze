@@ -66,7 +66,9 @@ export const AGENT_STOP_MAX_PENDING = 5_000;
 export const AGENT_STOP_MAX_PENDING_PER_AGENT = 500;
 /**
  * How long the newest started generation of a session id is kept. Longer than
- * any stop is repeated: a stop older than a start is issued before it, and
+ * any older stop can still be attempted: it is issued before the newer start
+ * (its generation gives the id up after issuing it), offered again for about a
+ * minute at most when no cap takes it ({@link deliverAgentStopUntilTaken}), and
  * repeated for {@link AGENT_STOP_RETRY_WINDOW_MS} at most.
  */
 export const STARTED_GENERATION_TTL_MS = 2 * AGENT_STOP_RETRY_WINDOW_MS;
