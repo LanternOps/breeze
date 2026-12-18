@@ -30,9 +30,9 @@
  * `patch_jobs` counter outside this module.
  */
 
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from '../db';
-import { patchJobResults, patchJobs, patches, deviceCommands } from '../db/schema';
+import { patchJobResults, patchJobs, patches, deviceCommands, devices } from '../db/schema';
 import { evaluateRebootPolicy, executeReboot, type RebootResult } from './patchRebootHandler';
 import { recordPatchRestartNotSent } from './patchRestartHold';
 import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
@@ -41,7 +41,8 @@ import { registerTypeHold } from './commandClaimEligibility';
 import { followUpAfterCommit } from './commandResultFollowUp';
 import { captureException } from './sentry';
 import { emitPatchJobFailureAlert } from './patchAlerts';
-import type { CommandResultHandler } from './commandResultHandlers';
+import type { CommandResultAfterCommit, CommandResultHandler } from './commandResultHandlers';
+import type { DispatchDeviceCommandResult } from './dispatchDeviceCommand';
 
 /**
  * Anything that can run the finalizer's statements: the ambient `db`, or a
@@ -293,6 +294,98 @@ export async function finalizePatchJobDevice(
 ): Promise<{ applied: boolean }> {
   const { applied } = await finalizeWithReboot(input, executeReboot);
   return { applied };
+}
+
+/**
+ * The synchronous door (the per-device patch task) inside a transaction the CALLER holds (#14423): as
+ * {@link finalizePatchJobDevice}, but the restart a run owes is written with `deferDelivery` through that
+ * transaction, and `afterCommit` pushes it. The caller runs `afterCommit.run()` after its transaction has committed,
+ * with no DB context held, and never after a rollback: pushed from inside it, the restart reached the agent before its
+ * row was visible, or for a recording that then rolled back, and with a second API process the relay refused it.
+ *
+ * The push goes through `followUpAfterCommit`, as a result handler's does: it takes a follow-up turn for the agent, so
+ * a later send to that agent from this process (a newer restart schedule among them) waits for it, and a push that
+ * outlives its turn has expired and gives its row back. A process that dies before the claim leaves the row
+ * `pending` for the heartbeat; one that dies between the claim and the write leaves it `sent`, and the retried task
+ * gives it back (`releaseStrandedPatchRestart`). `run` never rejects.
+ */
+export async function finalizePatchJobDeviceDeliveringAfterCommit(
+  input: FinalizePatchJobDeviceInput,
+): Promise<{ applied: boolean; afterCommit?: CommandResultAfterCommit }> {
+  const { applied, deliver } = await finalizeWithReboot(input, (deviceId, reason, options) =>
+    executeReboot(deviceId, reason, { ...options, deferDelivery: true }));
+  if (!deliver) return { applied };
+  const onDelivered = (pushed: DispatchDeviceCommandResult) => {
+    // The claim's own checks refused the restart: reported as when it was pushed inside executeReboot.
+    if (pushed.ok && pushed.delivery === 'cancelled') {
+      reportRebootDispatchFailure(input.deviceId, cancelledCommandError(pushed.cancelReason));
+    }
+  };
+  // The turn is the agent's: read through the caller's transaction, the row's own device.
+  const [device] = await db.select({ agentId: devices.agentId }).from(devices).where(eq(devices.id, input.deviceId)).limit(1);
+  if (device?.agentId) {
+    return {
+      applied,
+      afterCommit: followUpAfterCommit({ label: 'patchJob.restart.deliver', agentId: device.agentId, deliver, onDelivered }),
+    };
+  }
+  // No agent: no send can reach the device, so there is no order to keep. The push answers `queued_live`.
+  return {
+    applied,
+    afterCommit: {
+      kind: 'afterCommit',
+      label: 'patchJob.restart.deliver',
+      run: async () => {
+        try {
+          onDelivered(await deliver());
+        } catch (err) {
+          captureException(err instanceof Error ? err : new Error(String(err)));
+        }
+      },
+    },
+  };
+}
+
+/**
+ * How long after its claim a restart push has certainly ended (#14423). A push writes within the relay's transport
+ * deadline or not at all (`FOLLOW_UP_TURN_MS`, 7 s, bounds its turn), and an agent answers `schedule_reboot` as soon
+ * as it has scheduled it. A minute leaves room for both.
+ */
+export const STRANDED_RESTART_AFTER_MS = 60_000;
+
+/**
+ * Gives back to the heartbeat the restart this job owes this device when a push claimed it and never wrote it
+ * (#14423): the claim commits `sent` before the socket write, so a process that dies in between leaves a row no
+ * heartbeat claims, and the reaper later fails it. Called by the per-device task when it finds the device already
+ * recorded, which is how a retried task (after such a death) sees it.
+ *
+ * The rule: a `schedule_reboot` row for this device that carries this job's id, still `sent`, never answered
+ * (no `completed_at`), claimed longer ago than {@link STRANDED_RESTART_AFTER_MS}, whose delivery deadline (when it
+ * has one) has not passed, goes back to `pending` with no claim. Same release as a failed push
+ * (`releaseClaimedCommandDelivery`), fenced on the claim it read. The heartbeat then claims it, oldest first, with
+ * every claim-time check. An agent that did receive it and whose answer was lost receives the same schedule again;
+ * it keeps the last schedule it receives, so that only restarts its countdown. Runs inside the caller's context.
+ */
+export async function releaseStrandedPatchRestart(patchJobId: string, deviceId: string): Promise<number> {
+  const released = await db
+    .update(deviceCommands)
+    .set({ status: 'pending', executedAt: null })
+    .where(and(
+      eq(deviceCommands.deviceId, deviceId),
+      eq(deviceCommands.type, 'schedule_reboot'),
+      eq(deviceCommands.status, 'sent'),
+      isNull(deviceCommands.completedAt),
+      sql`${deviceCommands.payload}->>'patchJobId' = ${patchJobId}`,
+      lt(deviceCommands.executedAt, new Date(Date.now() - STRANDED_RESTART_AFTER_MS)),
+      or(isNull(deviceCommands.deliverBy), gt(deviceCommands.deliverBy, sql`now()`)),
+    ))
+    .returning({ id: deviceCommands.id });
+  if (released.length > 0) {
+    console.warn('[PatchJobExecutor] a restart claimed but never written was given back to the heartbeat', {
+      patchJobId, deviceId, commandIds: released.map(({ id }) => id),
+    });
+  }
+  return released.length;
 }
 
 async function finalizeWithReboot(

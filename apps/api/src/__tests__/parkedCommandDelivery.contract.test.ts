@@ -626,6 +626,10 @@ const REPENDING_SITE_COUNTS: Record<string, number> = {
   'services/commandDispatch.ts': 2,
   // Re-arm of a desktop_stream_stop the claim refused, a teardown type.
   'services/commandQueue.ts': 1,
+  // Gives a schedule_reboot the patch job owes a device back to the heartbeat when a push claimed it (status 'sent',
+  // fenced on that claim and a minute old) and never wrote it (#14423). It only undoes a claim; the heartbeat then
+  // claims it again through claimPendingCommandForDelivery with every claim-time check, a parked device included.
+  'services/patchJobFinalizer.ts': 1,
 };
 
 function countsBy(count: (code: string) => number): Record<string, number> {
