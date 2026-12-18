@@ -83,6 +83,7 @@ export default function AppShell() {
   );
   const [draft, setDraft] = useState('');
   const welcome = useWelcome();
+  const [welcomeBypassed, setWelcomeBypassed] = useState(false);
 
   // The one notification list (#10190: prompts and, since W04, message
   // cards), kept by Rust; empty outside Tauri.
@@ -114,10 +115,10 @@ export default function AppShell() {
     const stops: (() => void)[] = [];
     let live = true;
     const keep = (p: Promise<() => void>) => p.then((stop) => (live ? stops.push(stop) : stop()));
-    const on = (event: string, target: ShellView) => keep(listen(event, () => go(target)));
+    const on = (event: string, target: ShellView) => keep(listen(event, () => { setWelcomeBypassed(true); go(target); }));
     void on('show-device-info', 'computer');
     void on('show-assistant', 'assistant');
-    void keep(listen('show-send-request', () => openSendRequest()));
+    void keep(listen('show-send-request', () => { setWelcomeBypassed(true); openSendRequest(); }));
     void on('show-notifications', 'notifications');
     // Tray "My requests ({open})" and a click on a reply notice (W08).
     void on('show-requests', 'requests');
@@ -125,6 +126,7 @@ export default function AppShell() {
       listen<{ requestId?: unknown }>('open-request', ({ payload }) => {
         const id = payload?.requestId;
         if (typeof id !== 'string' || !REQUEST_ID.test(id)) return;
+        setWelcomeBypassed(true);
         go('requests');
         void useRequestsStore.getState().open(id.toLowerCase());
       }),
@@ -193,7 +195,7 @@ export default function AppShell() {
     <ShellIdentityContext.Provider value={identity}>
       <ShellNavContext.Provider value={nav}>
         <ChatDraftContext.Provider value={draftCtx}>
-          {welcome.open ? (
+          {welcome.open && !welcomeBypassed ? (
             <Welcome onDone={welcome.dismiss} />
           ) : (
           <div className="helper-shell bg-ws-canvas">
