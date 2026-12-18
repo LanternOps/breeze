@@ -206,6 +206,7 @@ import { dispatchCommandToAgent } from '../services/agentCommandRelay';
 import { rateLimiter } from '../services/rate-limit';
 import { endRemoteSessionsOnAgentMove } from './agentMoveTeardown';
 import { deliverAgentStop } from '../services/agentStopDelivery';
+import { captureException } from '../services/sentry';
 import { registerLocalAgentSockets, type LocalAgentSockets } from '../services/localAgentSockets';
 import { getRedis } from '../services/redis';
 import { checkRemoteAccess } from '../services/remoteAccessPolicy';
@@ -917,8 +918,11 @@ describe('the agent of a tunnel moves (#13656 W3b)', () => {
     await handlers.onOpen({}, ws as never);
     vi.mocked(leases.beginClose).mockRejectedValueOnce(new Error('store down'));
     endTunnelsOnAgentMove('agent-1');
+    vi.mocked(captureException).mockClear();
     await expect(handlers[event]({} as never, ws as never)).resolves.toBeUndefined();
     expect(error).toHaveBeenCalledWith('[TunnelWs] cleanup retained for retry', expect.objectContaining({ trigger: event === 'onClose' ? 'viewer_close' : 'socket_error' }));
+    // It still reaches error tracking, as the unhandled rejection it was did (#14399 item 8).
+    expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'store down' }));
     error.mockRestore();
   });
 

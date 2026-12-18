@@ -402,11 +402,16 @@ function closeTunnelInBackground(
   options: Parameters<typeof closeTunnelLifecycle>[1],
   trigger: 'relay_send' | 'pong_timeout' | 'ping_send' | 'lease_renewal' | 'agent_moved' | 'viewer_close' | 'socket_error',
 ): Promise<void> {
-  return closeTunnelLifecycle(tunnelId, options).catch(() => {
+  return closeTunnelLifecycle(tunnelId, options).catch((error: unknown) => {
     console.error('[TunnelWs] cleanup retained for retry', {
       tunnelId: tunnelId.slice(0, 12),
       trigger,
     });
+    // The close handlers' and a move's cleanup used to reject unhandled, which
+    // error tracking saw; caught now, they report it themselves (#14399 item 8).
+    if (trigger === 'viewer_close' || trigger === 'socket_error' || trigger === 'agent_moved') {
+      captureException(error instanceof Error ? error : new Error(String(error)));
+    }
   });
 }
 

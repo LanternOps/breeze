@@ -2813,15 +2813,39 @@ describe('agent websocket command results', () => {
     it.each([
       ['a failed open', { commandId: `tun-open-${TUNNEL}`, status: 'failed', error: 'refused' }],
       ['a close', { commandId: `tun-closed-${TUNNEL}`, status: 'completed' }],
-    ])('%s never rewrites a verdict, and releases nothing; with no slots the statement is main\'s', async (_name, frame) => {
-      vi.mocked(releaseTunnelRelayState).mockClear();
-      const guarded = await answer(frame, false, 'disconnected');
-      for (const status of OPEN) expect(guarded).toContain(status);
-      expect(releaseTunnelRelayState).not.toHaveBeenCalled();
-      vi.stubEnv('BREEZE_API_SLOTS', '');
-      const plain = await answer(frame, true);
-      for (const status of OPEN) expect(plain).not.toContain(`"${status}"`);
-      expect(releaseTunnelRelayState).toHaveBeenCalledExactlyOnceWith(TUNNEL);
+    ])('%s never rewrites a verdict, and releases nothing; with no slots too (#14399 item 7)', async (_name, frame) => {
+      for (const slots of ['api-1,api-2', '']) {
+        vi.stubEnv('BREEZE_API_SLOTS', slots);
+        vi.mocked(releaseTunnelRelayState).mockClear();
+        vi.mocked(revokeViewerSession).mockClear();
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const guarded = await answer(frame, false, 'disconnected');
+        for (const status of OPEN) expect(guarded, `slots '${slots}'`).toContain(`"${status}"`);
+        expect(releaseTunnelRelayState).not.toHaveBeenCalled();
+        expect(revokeViewerSession).not.toHaveBeenCalled();
+        expect(warn, 'an ended tunnel of the device is no rejected one').not.toHaveBeenCalledWith(expect.stringContaining('Rejected tunnel'));
+        warn.mockRestore();
+        // A tunnel still open takes the result as before.
+        const open = await answer(frame, true);
+        for (const status of OPEN) expect(open).toContain(`"${status}"`);
+        expect(releaseTunnelRelayState).toHaveBeenCalledExactlyOnceWith(TUNNEL);
+        expect(revokeViewerSession).toHaveBeenCalledExactlyOnceWith(TUNNEL);
+      }
+    });
+
+    it.each([
+      ['a failed open', { commandId: `tun-open-${TUNNEL}`, status: 'failed', error: 'refused' }],
+      ['a close', { commandId: `tun-closed-${TUNNEL}`, status: 'completed' }],
+    ])('%s for a tunnel that is not the device\'s is still refused and logged, with no slots too', async (_name, frame) => {
+      for (const slots of ['api-1,api-2', '']) {
+        vi.stubEnv('BREEZE_API_SLOTS', slots);
+        vi.mocked(releaseTunnelRelayState).mockClear();
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await answer(frame, false);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('Rejected tunnel'));
+        expect(releaseTunnelRelayState).not.toHaveBeenCalled();
+        warn.mockRestore();
+      }
     });
 
     it('an open that succeeds after its tunnel was closed is closed again, under an id the agent has not seen', async () => {

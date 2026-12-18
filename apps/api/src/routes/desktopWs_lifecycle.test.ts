@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { captureException } from '../services/sentry';
 
 const {
   persistDesktopFinalizationIntentMock,
@@ -24,6 +25,7 @@ const {
 }));
 
 // Existing route cases exercise the non-isolated ICE plan.
+vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 vi.mock('./remote/desktopRelayPolicy', async () => {
   const { getIceServers } = await import('./remote/helpers');
   return {
@@ -975,6 +977,8 @@ describe('the agent of a WebSocket-fallback desktop moves (#13656 W3b)', () => {
     endDesktopRelaysOnAgentMove(AGENT_ID);
     await expect(handlers[event]({}, ws)).resolves.toBeUndefined();
     expect(error).toHaveBeenCalledWith(expect.stringContaining('cleanup retained'), expect.objectContaining({ trigger: event === 'onClose' ? 'client_close' : 'socket_error' }));
+    // It still reaches error tracking, as the unhandled rejection it was did (#14399 item 8).
+    expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'store down' }));
     error.mockRestore();
   });
 

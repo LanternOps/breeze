@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { remoteSessions, devices, users } from '../db/schema';
+import { captureException } from '../services/sentry';
 import {
   createViewerAccessToken,
   verifyViewerAccessToken,
@@ -715,7 +716,14 @@ function reportRetainedDesktopCleanup(
     trigger,
     ...(error === undefined ? {} : { error: error instanceof Error ? error.message : String(error) }),
   });
+  // Nobody awaits these: before they were caught, their rejection reached error
+  // tracking as an unhandled one, and must still (#14399 item 8).
+  if (error !== undefined && UNAWAITED_CLEANUP_TRIGGERS.has(trigger)) {
+    captureException(error instanceof Error ? error : new Error(String(error)));
+  }
 }
+
+const UNAWAITED_CLEANUP_TRIGGERS: ReadonlySet<string> = new Set(['client_close', 'socket_error', 'agent_moved']);
 
 async function validateDesktopUpgradeContext(
   context: RemoteWsUpgradeContext,
