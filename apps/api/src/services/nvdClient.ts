@@ -45,6 +45,15 @@ export function cpePrefix(criteria: string): string {
   return criteria.split(':').slice(0, 5).join(':');
 }
 
+/**
+ * The CPE 2.3 version field (6th part), or null when it is absent. Colons
+ * inside a component are backslash-escaped, so split on unescaped colons only.
+ */
+export function cpeVersionField(criteria: string): string | null {
+  const parts = criteria.split(/(?<!\\):/);
+  return parts.length > 5 ? (parts[5] ?? null) : null;
+}
+
 function selectedMetric(cve: JsonObject): JsonObject | null {
   const metrics = asObject(cve.metrics);
   const metric =
@@ -116,15 +125,29 @@ export function parseNvd(doc: unknown): NvdParseResult {
         const criteria = asString(match?.criteria);
         if (!match || match.vulnerable === false || !criteria) continue;
 
-        cpeMatches.push({
-          cpePrefix: cpePrefix(criteria),
-          range: {
-            startIncluding: asString(match.versionStartIncluding),
-            startExcluding: asString(match.versionStartExcluding),
-            endIncluding: asString(match.versionEndIncluding),
-            endExcluding: asString(match.versionEndExcluding),
-          },
-        });
+        const range = {
+          startIncluding: asString(match.versionStartIncluding),
+          startExcluding: asString(match.versionStartExcluding),
+          endIncluding: asString(match.versionEndIncluding),
+          endExcluding: asString(match.versionEndExcluding),
+        };
+
+        // With no range bounds the CPE's own version field decides (#14475):
+        // `*` is every version, `-` is "not applicable" (no installed
+        // software), anything else is that one version.
+        if (!range.startIncluding && !range.startExcluding && !range.endIncluding && !range.endExcluding) {
+          const version = cpeVersionField(criteria);
+          // Not applicable, malformed (missing/empty field), or a pattern we cannot
+          // compare as one version (`15.0.*`, `1.?`): record nothing rather than
+          // widen it to every version.
+          if (!version || version === '-' || /(?<!\\)[*?]/.test(version) && version !== '*') continue;
+          if (version !== '*') {
+            range.startIncluding = version;
+            range.endIncluding = version;
+          }
+        }
+
+        cpeMatches.push({ cpePrefix: cpePrefix(criteria), range });
       }
     }
 

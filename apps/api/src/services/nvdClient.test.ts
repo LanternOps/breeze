@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { parseNvd } from './nvdClient';
+import { cpeVersionField, parseNvd } from './nvdClient';
+import { isVersionInRange } from './versionCompare';
 import sample from './__fixtures__/nvd-sample.json';
 
 describe('parseNvd', () => {
@@ -117,5 +118,92 @@ describe('parseNvd', () => {
     };
 
     expect(() => parseNvd(doc)).toThrow(/probable upstream feed format change/);
+  });
+  describe('CPE version field with no range bounds (#14475)', () => {
+    const docWith = (matches: Array<Record<string, unknown>>) => ({
+      vulnerabilities: [
+        {
+          cve: {
+            id: 'CVE-2011-3389',
+            metrics: {},
+            configurations: [{ nodes: [{ cpeMatch: matches.map((m) => ({ vulnerable: true, ...m })) }] }],
+          },
+        },
+      ],
+    });
+    const matchesOf = (matches: Array<Record<string, unknown>>) =>
+      parseNvd(docWith(matches)).records[0]?.cpeMatches ?? [];
+
+    it('keeps a wildcard version as match-all', () => {
+      expect(matchesOf([{ criteria: 'cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*' }])).toEqual([
+        {
+          cpePrefix: 'cpe:2.3:a:google:chrome',
+          range: { startIncluding: null, startExcluding: null, endIncluding: null, endExcluding: null },
+        },
+      ]);
+    });
+
+    it('turns a concrete version into an exact-version range', () => {
+      expect(matchesOf([{ criteria: 'cpe:2.3:a:google:chrome:15.0.874.121:*:*:*:*:*:*:*' }])).toEqual([
+        {
+          cpePrefix: 'cpe:2.3:a:google:chrome',
+          range: {
+            startIncluding: '15.0.874.121',
+            startExcluding: null,
+            endIncluding: '15.0.874.121',
+            endExcluding: null,
+          },
+        },
+      ]);
+    });
+
+    it('records no match for a not-applicable (-) version', () => {
+      expect(matchesOf([{ criteria: 'cpe:2.3:a:google:chrome:-:*:*:*:*:*:*:*' }])).toEqual([]);
+    });
+
+    it.each([
+      ['an embedded wildcard', 'cpe:2.3:a:google:chrome:15.0.*:*:*:*:*:*:*:*'],
+      ['a single-character wildcard', 'cpe:2.3:a:google:chrome:1.?:*:*:*:*:*:*:*'],
+      ['an empty version field', 'cpe:2.3:a:google:chrome::*:*:*:*:*:*:*'],
+      ['a CPE with no version field', 'cpe:2.3:a:google:chrome'],
+    ])('records no match for %s', (_label, criteria) => {
+      expect(parseNvd(docWith([{ criteria }])).records).toHaveLength(1);
+      expect(matchesOf([{ criteria }])).toEqual([]);
+    });
+
+    it('keeps several exact versions of one product as separate matches', () => {
+      const out = matchesOf([
+        { criteria: 'cpe:2.3:a:google:chrome:15.0.1:*:*:*:*:*:*:*' },
+        { criteria: 'cpe:2.3:a:google:chrome:15.0.2:*:*:*:*:*:*:*' },
+        { criteria: 'cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*' },
+        { criteria: 'cpe:2.3:a:google:chrome:-:*:*:*:*:*:*:*' },
+      ]);
+      expect(out.map((m) => m.range.endIncluding)).toEqual(['15.0.1', '15.0.2', null]);
+    });
+
+    it('reads the version field past an escaped colon in an earlier part', () => {
+      expect(cpeVersionField('cpe:2.3:a:ven\\:dor:prod:1.0:*:*:*:*:*:*:*')).toBe('1.0');
+    });
+
+    it('leaves range-bounded matches unchanged whatever the version field says', () => {
+      for (const version of ['*', '-', '15.0.1']) {
+        expect(
+          matchesOf([
+            { criteria: `cpe:2.3:a:google:chrome:${version}:*:*:*:*:*:*:*`, versionEndExcluding: '120.0.1' },
+          ]),
+        ).toEqual([
+          {
+            cpePrefix: 'cpe:2.3:a:google:chrome',
+            range: { startIncluding: null, startExcluding: null, endIncluding: null, endExcluding: '120.0.1' },
+          },
+        ]);
+      }
+    });
+
+    it('an exact-version range matches only that installed version', () => {
+      const [match] = matchesOf([{ criteria: 'cpe:2.3:a:google:chrome:15.0.874.121:*:*:*:*:*:*:*' }]);
+      expect(isVersionInRange('15.0.874.121', match!.range)).toBe(true);
+      expect(isVersionInRange('131.0.6778.86', match!.range)).toBe(false);
+    });
   });
 });
