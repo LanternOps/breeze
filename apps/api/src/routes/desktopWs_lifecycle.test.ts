@@ -982,6 +982,18 @@ describe('the agent of a WebSocket-fallback desktop moves (#13656 W3b)', () => {
     error.mockRestore();
   });
 
+  it('one failed cleanup that the move and both handlers share reaches error tracking once (#14399 item 4)', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { handlers, ws } = await open();
+    acceptPublishedStart();
+    persistDesktopFinalizationIntentMock.mockRejectedValueOnce(new Error('store down'));
+    vi.mocked(captureException).mockClear();
+    endDesktopRelaysOnAgentMove(AGENT_ID);
+    await Promise.all([handlers.onClose({}, ws), handlers.onError({}, ws)]);
+    expect(vi.mocked(captureException).mock.calls.filter(([err]) => (err as Error)?.message === 'store down')).toHaveLength(1);
+    error.mockRestore();
+  });
+
   it('a start that fails because the agent has just left ends that relay only: the others wait for the agent', async () => {
     const running = await open();
     acceptPublishedStart();

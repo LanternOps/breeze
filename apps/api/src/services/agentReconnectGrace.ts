@@ -22,6 +22,13 @@ import { localAgentSockets } from './localAgentSockets';
 export const AGENT_RECONNECT_GRACE_MS = 10_000;
 /** How often the leases are read meanwhile, so a move is noticed this late at most. */
 export const AGENT_LEASE_POLL_MS = 500;
+/**
+ * After the agent came back here from a wait, how long the periodic check of a
+ * viewer socket may still pass an offline device row while the online write of
+ * the new socket runs (#14399 item 1). The write is normally done in well under
+ * a second; past this the offline answer stands, as on main.
+ */
+export const AGENT_ONLINE_WRITE_BOUND_MS = 10_000;
 
 interface Wait {
   deadline: ReturnType<typeof setTimeout>;
@@ -32,6 +39,10 @@ interface Wait {
 }
 
 const waits = new Map<string, Wait>();
+/** One return of an agent from a wait; settling its online write ends only this one. */
+export interface AgentReturn { until: number }
+/** Agents back here from a wait whose online write has not settled yet, until {@link AGENT_ONLINE_WRITE_BOUND_MS}. */
+const returns = new Map<string, AgentReturn>();
 let poll: ReturnType<typeof setInterval> | null = null;
 let reading = false;
 let stopped = false;
@@ -113,19 +124,50 @@ export function agentReturnedHere(agentId: string): void {
   if (waits.size === 0) stopPoll();
 }
 
+/**
+ * The agent connected to this process again. Ends its wait, as
+ * {@link agentReturnedHere}; when a wait was running, the offline device row is
+ * still passed for {@link AGENT_ONLINE_WRITE_BOUND_MS} at most, until the caller
+ * reports with the returned token that the online write has settled.
+ */
+export function agentReconnectedHere(agentId: string): AgentReturn | undefined {
+  const waited = waits.has(agentId);
+  agentReturnedHere(agentId);
+  if (!waited || stopped) return undefined;
+  const entry: AgentReturn = { until: Date.now() + AGENT_ONLINE_WRITE_BOUND_MS };
+  returns.set(agentId, entry);
+  return entry;
+}
+
+/** The online write of the socket that returned settled, whether it committed or not: the device row decides again. */
+export function agentOnlineWriteSettled(agentId: string, entry: AgentReturn | undefined): void {
+  if (entry && returns.get(agentId) === entry) returns.delete(agentId);
+}
+
 /** Whether the agent's socket here ended a moment ago and its sessions still wait for it. */
 export function isAwaitingAgentReturn(agentId: string): boolean {
   return waits.has(agentId);
 }
 
 /**
- * Whether the agent may be back on this process: it is waited for, or its
- * socket here is live again while its device may not be written online yet
- * (#14399 item 1). Always false with no slots configured, where nothing waits.
+ * Whether the agent may be back on this process (#14399 item 1): a wait started
+ * by the end of its socket here is running, until that wait's own deadline; or
+ * it came back here from such a wait on a socket that is still live, and the
+ * online write of that socket has not settled, for
+ * {@link AGENT_ONLINE_WRITE_BOUND_MS} at most. A live socket alone, with no wait
+ * before it, is not enough: a device row that stays offline then answers as on
+ * main. Always false with no slots configured, where nothing waits.
  */
 export function agentMayStillReturnHere(agentId: string): boolean {
   if (!apiSlotsConfigured()) return false;
-  return waits.has(agentId) || (localAgentSockets()?.hasLiveSocket(agentId) ?? false);
+  if (waits.has(agentId)) return true;
+  const entry = returns.get(agentId);
+  if (!entry) return false;
+  if (Date.now() >= entry.until) {
+    returns.delete(agentId);
+    return false;
+  }
+  return localAgentSockets()?.hasLiveSocket(agentId) ?? false;
 }
 
 /** Shutdown has begun: no session is ended or retried for a move any more. */
@@ -137,10 +179,12 @@ export function agentSessionTeardownStopped(): boolean {
 export async function stopAgentReconnectGrace(): Promise<void> {
   stopped = true;
   for (const agentId of [...waits.keys()]) agentReturnedHere(agentId);
+  returns.clear();
 }
 
 export function __resetAgentReconnectGraceForTest(): void {
   for (const agentId of [...waits.keys()]) agentReturnedHere(agentId);
+  returns.clear();
   stopPoll();
   reading = false;
   stopped = false;

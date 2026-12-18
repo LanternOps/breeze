@@ -17,7 +17,8 @@ import { request, type IncomingHttpHeaders } from 'node:http';
 import type Redis from 'ioredis';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
-  Admin, API_1, API_2, docker, eventually, labelledMetric, openRedis, ownerOf, PROXY, SimAgent, sleep, sql, stackSettled, type CommandFrame,
+  Admin, API_1, API_2, docker, eventually, labelledMetric, openRedis, ownerOf, PROXY, resetRequestBudgets, SimAgent, sleep, sql, stackSettled,
+  type CommandFrame,
 } from './stack';
 
 const VIA_1 = `${PROXY}/i/api-1`;
@@ -563,12 +564,43 @@ describe('an agent that moves during a remote session, on two real API processes
       expect(sessionState(id)).toBe('active/');
     }, 90_000);
 
+    it('item 2: a ticket that takes a newer generation and fails before it starts a shell does not keep the old shell from being stopped', async () => {
+      const agent = await agentOn(API_1);
+      let refusing = true;
+      agent.refuse = ({ type }) => (type === 'terminal_stop' && refusing ? 'command rejected, worker pool full' : undefined);
+      const { id, viewer } = await openSession(PROXY, agent, 'terminal');
+      await move(agent, API_2);
+      await viewer.movedWithin(5_000);
+      await eventually('the old stop to be repeated', 15_000, async () => commands(agent, 'terminal_stop')[1]);
+      await becomes('the old session row', 5_000, () => sessionState(id), 'disconnected/connection_lost');
+      // A ticket minted while the row was open and redeemed after it ended: its
+      // upgrade takes the next generation, then validation refuses it.
+      sql(`UPDATE remote_sessions SET status = 'active', ended_at = NULL, end_reason = NULL WHERE id = '${id}'`);
+      const { ticket, slotUrl } = await admin.call<Ticket>(PROXY, 'POST', `/remote/sessions/${id}/ws-ticket`);
+      sql(`UPDATE remote_sessions SET status = 'disconnected', ended_at = now(), end_reason = 'connection_lost' WHERE id = '${id}'`);
+      const generation = async () => Number(await redis.get(`remote:ws:{terminal:${id}}:generation`));
+      const reservedBefore = await generation();
+      await expect(Viewer.open(`${PROXY}${slotUrl ?? ''}/api/v1/remote/sessions/${id}/ws?ticket=${ticket}`, 'connected')).rejects.toThrow();
+      expect(await generation(), 'the refused ticket took a generation').toBe(reservedBefore + 1);
+      const starts = agent.received.filter((frame) => frame.type === 'terminal_start' && frame.id.startsWith(`term-start-${id}-`));
+      expect(starts, 'it started no shell').toHaveLength(1);
+      const before = commands(agent, 'terminal_stop').length;
+      refusing = false;
+      // The old stop goes on: within the 10 s answer wait (and a quarter more) of its last attempt.
+      await eventually('the old stop repeated after the refused ticket', 30_000, async () => commands(agent, 'terminal_stop').length > before || undefined);
+      expect(commands(agent, 'terminal_stop').at(-1)).toMatch(new RegExp(`^term-stop-${id}-\\d+-r\\d+$`));
+    }, 90_000);
+
     it('item 3: past one agent\'s share of stops, a close still reaches the agent through its new process', async () => {
       const agent = await agentOn(API_1);
       // One more than AGENT_STOP_MAX_PENDING_PER_AGENT.
       const count = 501;
       const ids: string[] = [];
+      // 501 requests in well under a minute: past the admin's request budget of 600 a minute
+      // with the rest of this file, and inside the next file's minute (#14469 Multi-API run).
+      await resetRequestBudgets();
       for (let i = 0; i < count; i += 1) ids.push(await createTunnel(VIA_1, { deviceId: agent.deviceId, type: 'vnc' }));
+      await resetRequestBudgets();
       tunnels.splice(0);
       const overflow = await stops(API_1, 'overflow');
       const confirmed = await stops(API_1, 'confirmed');

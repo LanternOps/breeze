@@ -8,8 +8,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { dispatch, readAgentPresence, publish, peers, order, redisGet } = vi.hoisted(() => ({
-  dispatch: vi.fn(), readAgentPresence: vi.fn(), publish: vi.fn(), peers: vi.fn(), order: [] as string[], redisGet: vi.fn(),
+const { dispatch, readAgentPresence, publish, peers, order, redisGet, redisEval } = vi.hoisted(() => ({
+  dispatch: vi.fn(), readAgentPresence: vi.fn(), publish: vi.fn(), peers: vi.fn(), order: [] as string[], redisGet: vi.fn(), redisEval: vi.fn(),
 }));
 vi.mock('../db', () => ({
   runOutsideDbContext: (fn: () => unknown) => { order.push('outside'); return fn(); },
@@ -18,13 +18,13 @@ vi.mock('../db', () => ({
 vi.mock('./agentPresence', () => ({ readAgentPresence }));
 vi.mock('./agentRouting', () => ({ dispatch }));
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
-vi.mock('./redis', () => ({ getRedis: () => ({ publish, get: redisGet }) }));
+vi.mock('./redis', () => ({ getRedis: () => ({ publish, get: redisGet, eval: redisEval }) }));
 vi.mock('./instanceRegistry', () => ({ provenPeerInstances: peers }));
 
 import {
   __agentStopDeliveryStateForTest, __resetAgentStopDeliveryForTest, AGENT_STOP_ANSWER_WAIT_MS, AGENT_STOP_MAX_CONCURRENT, AGENT_STOP_MAX_PENDING,
-  AGENT_STOP_MAX_PENDING_PER_AGENT, AGENT_STOP_RETRY_WINDOW_MS, deliverAgentStop, noteAgentStopAnswer, pendingAgentStops, stopAgentStopDelivery,
-  type AgentStopCommand,
+  AGENT_STOP_MAX_PENDING_PER_AGENT, AGENT_STOP_RETRY_WAITS_MS, AGENT_STOP_RETRY_WINDOW_MS, deliverAgentStop, deliverAgentStopUntilTaken,
+  markRemoteSessionStarted, noteAgentStopAnswer, pendingAgentStops, STARTED_GENERATION_TTL_MS, stopAgentStopDelivery, type AgentStopCommand,
 } from './agentStopDelivery';
 import { applyClusterWaiterMessage } from './clusterWaiters';
 import { INSTANCE_ID } from './instanceIdentity';
@@ -293,26 +293,65 @@ describe('how many stops', () => {
     expect(captureException).toHaveBeenCalledTimes(reported);
   });
 
-  it('those attempts are bounded too: past the limit in flight, one direct write here (#14399 item 3)', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const before = await counted('overflow_direct');
-    const unsent = await counted('overflow_unsent');
+  /** Every overflow attempt in flight, held there. */
+  const saturate = () => {
     fill();
     dispatch.mockReturnValue(new Promise(() => {}));
+    for (let i = 0; i < AGENT_STOP_MAX_CONCURRENT; i += 1) expect(deliverAgentStop('agent-9', { ...STOP, id: `term-stop-o${i}` })).toBe(true);
     sendHere.mockClear();
-    for (let i = 0; i <= AGENT_STOP_MAX_CONCURRENT; i += 1) deliverAgentStop('agent-9', { ...STOP, id: `term-stop-o${i}` });
-    await flush();
-    const last = `term-stop-o${AGENT_STOP_MAX_CONCURRENT}`;
-    expect(sentFor('agent-9')).toHaveLength(AGENT_STOP_MAX_CONCURRENT);
-    expect(sentFor('agent-9')).not.toContain(last);
-    expect(sendHere.mock.calls.filter(([, command]) => command.id === last)).toHaveLength(1);
-    // The socket here took it.
-    expect(await counted('overflow_direct')).toBe(before);
-    expect(await counted('overflow_unsent'), 'there is no socket here: nothing was written').toBe(unsent + 1);
+  };
+
+  it('past the limit of those attempts in flight, it is not taken: nothing is written, and the caller keeps it (#14399 item 3)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const deferred = await counted('overflow_deferred');
+    saturate();
+    // A socket here would take it, but the agent may have moved: a write here alone is not delivery.
     sendHere.mockReturnValue(true);
-    deliverAgentStop('agent-9', { ...STOP, id: 'term-stop-written' });
-    expect(await counted('overflow_direct')).toBe(before + 1);
+    expect(deliverAgentStop('agent-9', { ...STOP, id: 'term-stop-past' })).toBe(false);
+    await flush();
+    expect(sendHere.mock.calls.filter(([, command]) => command.id === 'term-stop-past')).toEqual([]);
+    expect(sentFor('agent-9')).not.toContain('term-stop-past');
+    expect(await counted('overflow_deferred')).toBe(deferred + 1);
   });
+
+  it('a caller with no retry of its own has it offered again, and it goes once there is room (#14399 item 3)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const done: Array<() => void> = [];
+    fill();
+    dispatch.mockImplementation((agentId: string) => (agentId === 'agent-9'
+      ? new Promise((resolve) => { done.push(() => resolve({ status: 'sent', via: 'relay' })); })
+      : new Promise(() => {})));
+    for (let i = 0; i < AGENT_STOP_MAX_CONCURRENT; i += 1) deliverAgentStop('agent-9', { ...STOP, id: `term-stop-o${i}` });
+    deliverAgentStopUntilTaken('agent-9', { ...STOP, id: 'term-stop-later' });
+    await flush();
+    expect(sentFor('agent-9')).not.toContain('term-stop-later');
+    for (const finish of done.splice(0)) finish();
+    await vi.advanceTimersByTimeAsync(AGENT_STOP_RETRY_WAITS_MS[0]);
+    expect(sentFor('agent-9')).toContain('term-stop-later');
+  });
+
+  it('and for a bounded time only: then counted and reported as not sent, with no timer left (#14399 item 3)', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const unsent = await counted('overflow_unsent');
+    saturate();
+    const timers = vi.getTimerCount();
+    deliverAgentStopUntilTaken('agent-9', { ...STOP, id: 'term-stop-never' });
+    await vi.advanceTimersByTimeAsync(AGENT_STOP_RETRY_WAITS_MS.reduce((a, b) => a + b, 0));
+    expect(sentFor('agent-9')).not.toContain('term-stop-never');
+    expect(await counted('overflow_unsent')).toBe(unsent + 1);
+    expect(error.mock.calls.some(([line]) => String(line).includes('term-stop-never') && String(line).includes('not taken'))).toBe(true);
+    expect(captureException).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount(), 'only the tracked stops\' timers are left').toBeLessThanOrEqual(timers);
+  }, 60_000);
+
+  it('a stop offered again is dropped at shutdown', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    saturate();
+    deliverAgentStopUntilTaken('agent-9', { ...STOP, id: 'term-stop-shutdown' });
+    await stopAgentStopDelivery();
+    expect(vi.getTimerCount()).toBe(0);
+  }, 60_000);
 
   it('one agent cannot fill the process\'s cap: past its own share its stops overflow, and the others\' are still tracked (#14399 item 3)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -339,17 +378,22 @@ describe('how many stops', () => {
 describe('a stop of a session whose id was taken again (#14399 item 2)', () => {
   const FENCE = { kind: 'terminal' as const, sessionId: '1', generation: 3 };
   const GEN_KEY = 'remote:ws:{terminal:1}:generation';
+  const STARTED_KEY = 'remote:ws:{terminal:1}:generation:started';
+  /** The counter every reservation moves, and the newest generation that started. */
+  const store = (values: { generation?: string | null; started?: string | null }) => {
+    redisGet.mockImplementation(async (key: string) => (key === STARTED_KEY ? values.started ?? null : key === GEN_KEY ? values.generation ?? null : null));
+  };
 
-  it('is not repeated once a newer generation holds the id: that would stop the new shell', async () => {
+  it('is not sent once a newer generation has started under the id: that would stop the new shell', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const before = await counted('superseded');
+    store({ generation: '3', started: '3' });
     deliverAgentStop('agent-1', STOP, FENCE);
     await flush();
-    expect(redisGet, 'the first attempt goes before the id is given up, and is not fenced').not.toHaveBeenCalled();
     expect(relayedIds()).toEqual(['term-stop-1']);
-    redisGet.mockResolvedValue('4');
+    store({ generation: '4', started: '4' });
     await vi.advanceTimersByTimeAsync(AGENT_STOP_RETRY_WINDOW_MS);
-    expect(redisGet).toHaveBeenCalledWith(GEN_KEY);
+    expect(redisGet).toHaveBeenCalledWith(STARTED_KEY);
     expect(relayedIds()).toEqual(['term-stop-1']);
     expect(pendingAgentStops()).toBe(0);
     expect(await counted('superseded')).toBe(before + 1);
@@ -357,26 +401,56 @@ describe('a stop of a session whose id was taken again (#14399 item 2)', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('is repeated while the id is still at its generation', async () => {
-    redisGet.mockResolvedValue('3');
+  it('a newer reservation that never started anything does not stop it: the old shell is still stopped', async () => {
+    store({ generation: '3', started: '3' });
     deliverAgentStop('agent-1', STOP, FENCE);
+    await flush();
+    // A ticket took generation 4 and failed before it started a shell.
+    store({ generation: '4', started: '3' });
     await vi.advanceTimersByTimeAsync(1_000 + 2_000);
     expect(relayedIds()).toEqual(['term-stop-1', 'term-stop-1-r1', 'term-stop-1-r2']);
+    expect(pendingAgentStops()).toBe(1);
   });
 
-  it('a generation that cannot be read holds the repeat back, and it is tried at the next wait', async () => {
-    redisGet.mockRejectedValueOnce(new Error('Command timed out'));
-    redisGet.mockResolvedValue('3');
+  it('the first attempt is fenced too: one that waited its turn is not sent past a newer start', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    store({ started: '4' });
     deliverAgentStop('agent-1', STOP, FENCE);
+    await flush();
+    expect(relayedIds()).toEqual([]);
+    expect(sendHere).not.toHaveBeenCalled();
+    expect(pendingAgentStops()).toBe(0);
+  });
+
+  it('the fence is read again right before a relay that follows a lease read', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    sendHere.mockReturnValue(true);
+    readAgentPresence.mockImplementation(async () => {
+      // A newer generation starts while the lease is read.
+      store({ started: '4' });
+      return { instanceId: 'other', connectionToken: 't' };
+    });
+    store({ started: '3' });
+    deliverAgentStop('agent-1', STOP, FENCE);
+    await flush();
+    expect(sendHere).toHaveBeenCalledTimes(1);
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(pendingAgentStops()).toBe(0);
+  });
+
+  it('a generation that cannot be read holds the attempt back, and it is tried at the next wait', async () => {
+    store({ started: '3' });
+    redisGet.mockRejectedValueOnce(new Error('Command timed out'));
+    deliverAgentStop('agent-1', STOP, FENCE);
+    await flush();
+    expect(relayedIds()).toEqual([]);
+    expect(pendingAgentStops()).toBe(1);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(relayedIds()).toEqual(['term-stop-1']);
-    expect(pendingAgentStops()).toBe(1);
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(relayedIds()).toEqual(['term-stop-1', 'term-stop-1-r1']);
   });
 
-  it('a generation key that is absent is no newer owner: the repeat is sent', async () => {
-    redisGet.mockResolvedValue(null);
+  it('nothing started under the id within the TTL: the stop is sent', async () => {
+    store({ generation: '9', started: null });
     deliverAgentStop('agent-1', STOP, FENCE);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(relayedIds()).toEqual(['term-stop-1', 'term-stop-1-r1']);
@@ -387,6 +461,35 @@ describe('a stop of a session whose id was taken again (#14399 item 2)', () => {
     await vi.advanceTimersByTimeAsync(3_000);
     expect(redisGet).not.toHaveBeenCalled();
     expect(relayedIds()).toHaveLength(3);
+  });
+
+  it('past the caps, the one attempt is fenced as well', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const before = await counted('superseded');
+    dispatch.mockReturnValue(new Promise(() => {}));
+    for (let i = 0; i < AGENT_STOP_MAX_PENDING_PER_AGENT; i += 1) deliverAgentStop('agent-1', { ...STOP, id: `term-stop-s${i}` });
+    await flush();
+    dispatch.mockClear();
+    store({ started: '4' });
+    expect(deliverAgentStop('agent-1', STOP, FENCE)).toBe(true);
+    await flush();
+    expect(relayedIds()).not.toContain('term-stop-1');
+    expect(await counted('superseded')).toBe(before + 1);
+  });
+
+  describe('markRemoteSessionStarted', () => {
+    it('raises the started generation of the id, with a TTL longer than any stop is repeated', async () => {
+      redisEval.mockResolvedValue(1);
+      await expect(markRemoteSessionStarted('terminal', '1', 4)).resolves.toBe(true);
+      expect(redisEval).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("redis.call('SET'"), 1, STARTED_KEY, '4', String(STARTED_GENERATION_TTL_MS));
+      expect(STARTED_GENERATION_TTL_MS).toBeGreaterThan(AGENT_STOP_RETRY_WINDOW_MS);
+    });
+
+    it('says so when Redis did not take it, so that the caller does not start', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      redisEval.mockRejectedValue(new Error('Command timed out'));
+      await expect(markRemoteSessionStarted('terminal', '1', 4)).resolves.toBe(false);
+    });
   });
 });
 

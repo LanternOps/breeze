@@ -51,7 +51,7 @@ vi.mock('../services/remoteWsAuthorization', () => ({
 
 const commitDesktopTerminalIntent = vi.hoisted(() => vi.fn(async (_intent: unknown) => ({ ok: true })));
 vi.mock('../services/remoteDesktopTerminalIntent', () => ({ commitDesktopTerminalIntent }));
-vi.mock('../services/agentStopDelivery', () => ({ deliverAgentStop: vi.fn() }));
+vi.mock('../services/agentStopDelivery', () => ({ deliverAgentStopUntilTaken: vi.fn(), markRemoteSessionStarted: vi.fn(async () => true) }));
 
 import { db } from '../db';
 import { consumeWsTicket } from '../services/remoteSessionAuth';
@@ -68,7 +68,7 @@ import {
   holdsTerminals,
 } from './terminalWs';
 import { endRemoteSessionsOnAgentMove } from './agentMoveTeardown';
-import { deliverAgentStop } from '../services/agentStopDelivery';
+import { deliverAgentStopUntilTaken, markRemoteSessionStarted } from '../services/agentStopDelivery';
 import { registerLocalAgentSockets, type LocalAgentSockets } from '../services/localAgentSockets';
 import { logSessionAudit } from './remote/helpers';
 
@@ -329,6 +329,26 @@ describe('the agent of a terminal moves (#13656 W3b)', () => {
     return [AGENT_ID, { ...stopOf(sessionId), id: `term-stop-${sessionId}-${generation}` }, { kind: 'terminal', sessionId, generation }];
   };
 
+  it('records that its generation starts a shell under the id before it sends the start (#14399 item 2)', async () => {
+    const sessionId = nextSessionId();
+    await openLiveSession(sessionId);
+    const { generation } = getActiveTerminalSession(sessionId)!;
+    expect(markRemoteSessionStarted).toHaveBeenCalledExactlyOnceWith('terminal', sessionId, generation);
+    const start = vi.mocked(sendCommandToAgent).mock.calls.findIndex(([, command]: any) => command.type === 'terminal_start');
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(vi.mocked(markRemoteSessionStarted).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(sendCommandToAgent).mock.invocationCallOrder[start]!);
+  });
+
+  it('a start that cannot be recorded is not sent: an older stop could end its shell (#14399 item 2)', async () => {
+    vi.mocked(markRemoteSessionStarted).mockResolvedValueOnce(false);
+    const sessionId = nextSessionId();
+    const { ws } = await openLiveSession(sessionId);
+    expect(vi.mocked(sendCommandToAgent).mock.calls.filter(([, command]: any) => command.type === 'terminal_start')).toEqual([]);
+    expect(ws.close).toHaveBeenCalledWith(1011, 'Terminal session setup failed');
+    expect(getActiveTerminalSession(sessionId)).toBeUndefined();
+  });
+
   it('tells the viewer at once, ends the row as a lost connection, and stops the shell wherever the agent is', async () => {
     const sessionId = nextSessionId();
     const { ws, handlers } = await openLiveSession(sessionId);
@@ -349,7 +369,7 @@ describe('the agent of a terminal moves (#13656 W3b)', () => {
     expect(commitDesktopTerminalIntent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       sessionId, write: expect.objectContaining({ status: 'disconnected', endReason: 'connection_lost' }),
     }));
-    expect(vi.mocked(deliverAgentStop).mock.calls).toEqual([fenced]);
+    expect(vi.mocked(deliverAgentStopUntilTaken).mock.calls).toEqual([fenced]);
     expect(sendCommandToAgent, 'never only to the socket that ended').not.toHaveBeenCalled();
     expect(logSessionAudit).toHaveBeenCalledWith('terminal.session.summary', expect.any(String), 'org-1', expect.objectContaining({ sessionId }));
     expect(ws.close).toHaveBeenCalledTimes(1);
@@ -363,7 +383,7 @@ describe('the agent of a terminal moves (#13656 W3b)', () => {
     vi.mocked(sendCommandToAgent).mockClear();
     await handlers.onClose({}, ws);
     expect(sendCommandToAgent).toHaveBeenCalledExactlyOnceWith(AGENT_ID, stopOf(sessionId));
-    expect(deliverAgentStop).not.toHaveBeenCalled();
+    expect(deliverAgentStopUntilTaken).not.toHaveBeenCalled();
   });
 
   it('a start that fails because the agent has just left ends that terminal only: the others wait for the agent', async () => {
@@ -386,17 +406,17 @@ describe('the agent of a terminal moves (#13656 W3b)', () => {
     const fenced = fencedStopOf(moved);
     vi.mocked(sendCommandToAgent).mockClear();
     await first.handlers.onClose({}, first.ws);
-    expect(vi.mocked(deliverAgentStop).mock.calls).toEqual([fenced]);
+    expect(vi.mocked(deliverAgentStopUntilTaken).mock.calls).toEqual([fenced]);
     expect(sendCommandToAgent).not.toHaveBeenCalled();
 
     vi.stubEnv('BREEZE_API_SLOTS', '');
-    vi.mocked(deliverAgentStop).mockClear();
+    vi.mocked(deliverAgentStopUntilTaken).mockClear();
     const plain = nextSessionId();
     const second = await openLiveSession(plain);
     vi.mocked(sendCommandToAgent).mockClear();
     await second.handlers.onClose({}, second.ws);
     expect(sendCommandToAgent).toHaveBeenCalledExactlyOnceWith(AGENT_ID, stopOf(plain));
-    expect(deliverAgentStop).not.toHaveBeenCalled();
+    expect(deliverAgentStopUntilTaken).not.toHaveBeenCalled();
   });
 
   it('with no slots the terminal goes on through a reconnect of its agent, as on main', async () => {
@@ -409,7 +429,7 @@ describe('the agent of a terminal moves (#13656 W3b)', () => {
     endRemoteSessionsOnAgentMove(AGENT_ID);
     await Promise.resolve();
     expect(getActiveTerminalSession(sessionId)?.state).toBe('active');
-    for (const call of [ws.send, ws.close, db.update, sendCommandToAgent, deliverAgentStop]) expect(call).not.toHaveBeenCalled();
+    for (const call of [ws.send, ws.close, db.update, sendCommandToAgent, deliverAgentStopUntilTaken]) expect(call).not.toHaveBeenCalled();
     await handlers.onMessage({ data: JSON.stringify({ type: 'data', data: 'ls' }) }, ws);
     expect(sendCommandToAgent).toHaveBeenCalledExactlyOnceWith(AGENT_ID, expect.objectContaining({ type: 'terminal_data' }));
     await closeTerminalSession(sessionId);

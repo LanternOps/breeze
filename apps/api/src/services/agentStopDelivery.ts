@@ -18,11 +18,15 @@
  * so a repeat under the same id would be dropped. A stop names its session, and
  * stopping one that is gone does nothing, so running it twice is harmless; but a
  * session id can be taken again by a newer owner, whose shell or tunnel a late
- * repeat would stop. So a repeat checks first that the id is still at the
- * generation the stop was issued for ({@link AgentStopFence}, #14399 item 2).
+ * attempt would stop. So every attempt checks first, and again right before a
+ * relay, that no newer generation has STARTED one under the id
+ * ({@link AgentStopFence}, {@link markRemoteSessionStarted}, #14399 item 2). A
+ * newer reservation that never started anything does not count: it would leave
+ * this stop's shell running.
  *
  * Past the caps a stop is not tracked, but still gets one attempt through the
- * agent's owner, so that a moved agent hears of it (#14399 item 3).
+ * agent's owner, so that a moved agent hears of it. Past the cap on those
+ * attempts it is not taken at all, and the caller keeps it (#14399 item 3).
  */
 import { Counter } from 'prom-client';
 import { runOutsideDbContext } from '../db';
@@ -60,6 +64,12 @@ export const AGENT_STOP_MAX_CONCURRENT = 20;
 export const AGENT_STOP_MAX_PENDING = 5_000;
 /** Of those, one agent's: no agent can fill the process's cap for the others. */
 export const AGENT_STOP_MAX_PENDING_PER_AGENT = 500;
+/**
+ * How long the newest started generation of a session id is kept. Longer than
+ * any stop is repeated: a stop older than a start is issued before it, and
+ * repeated for {@link AGENT_STOP_RETRY_WINDOW_MS} at most.
+ */
+export const STARTED_GENERATION_TTL_MS = 2 * AGENT_STOP_RETRY_WINDOW_MS;
 
 const OVERFLOW_LOG_INTERVAL_MS = 60_000;
 const STOP_COMMAND_ID = /^(?:term-stop|tun-close)-/;
@@ -68,17 +78,52 @@ const REPEAT_SUFFIX = /-r\d+$/;
 const UNKNOWN_SESSION = /\b(?:session|tunnel) \S+ not found\b/i;
 
 /**
- * The session the stop ends and the generation of its owner that issued it. A
- * repeat is not sent once the session id's generation counter (the one the
- * shared WebSocket lease INCRs on every acquire, services/remoteWsSharedLease.ts)
- * has moved past it: a newer owner holds the id, and the stop would end its
- * shell or tunnel. The first attempt is not fenced; it goes before the id is
- * given up.
+ * The session the stop ends and the generation of its owner that issued it. No
+ * attempt is sent once a newer generation has started a shell or taken over a
+ * tunnel under the session id ({@link markRemoteSessionStarted}): the stop would
+ * end it. The generation counter the shared WebSocket lease INCRs on every
+ * acquire (services/remoteWsSharedLease.ts) is not the fence, because a
+ * reservation that fails before it starts anything moves it as well.
  */
 export interface AgentStopFence {
   kind: RemoteWsKind;
   sessionId: string;
   generation: number;
+}
+
+/** The newest generation that started something under the session id. Same hash slot as the lease keys. */
+const startedKeyOf = (kind: RemoteWsKind, sessionId: string) => `${getRemoteWsRedisKeys(kind, sessionId).generation}:started`;
+
+/** Raises the started generation, never lowers it; renews its TTL either way. */
+const MARK_STARTED_LUA = `
+local current = tonumber(redis.call('GET', KEYS[1]) or '0') or 0
+if tonumber(ARGV[1]) > current then
+  redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+else
+  redis.call('PEXPIRE', KEYS[1], ARGV[2])
+end
+return 1
+`;
+
+/**
+ * A generation of the session is about to start a shell on the agent, or take
+ * over a tunnel there (#14399 item 2). Called before the start is sent, so that
+ * an attempt of an older generation's stop that reads after this does not go,
+ * and only once the generation is past every check that could still refuse it,
+ * so that a reservation that fails does not keep an older stop from going.
+ * False when Redis did not take it: the caller then does not start.
+ */
+export async function markRemoteSessionStarted(kind: RemoteWsKind, sessionId: string, generation: number): Promise<boolean> {
+  try {
+    const redis = getRedis();
+    if (!redis) return false;
+    // The shared client has a command timeout (services/redis.ts).
+    await redis.eval(MARK_STARTED_LUA, 1, startedKeyOf(kind, sessionId), String(generation), String(STARTED_GENERATION_TTL_MS));
+    return true;
+  } catch (err) {
+    console.error(`[agentStopDelivery] could not record that ${kind} ${sessionId.slice(0, 12)} generation ${generation} starts:`, err);
+    return false;
+  }
 }
 
 interface PendingStop {
@@ -101,6 +146,8 @@ const perAgent = new Map<string, number>();
 let inFlight = 0;
 /** Single attempts of stops past the caps; at most {@link AGENT_STOP_MAX_CONCURRENT}. */
 let overflowInFlight = 0;
+/** Timers of stops handed back by {@link deliverAgentStop} and offered again by {@link deliverAgentStopUntilTaken}. */
+const requeued = new Set<ReturnType<typeof setTimeout>>();
 /** Bumped by a test reset, so an attempt of an earlier test does not count against a later one. */
 let epoch = 0;
 let overflowLoggedAt = 0;
@@ -110,37 +157,45 @@ let stopped = false;
 const STOPS_METRIC = 'breeze_agent_session_stops_total';
 const stopsTotal = (metricsRegistry.getSingleMetric(STOPS_METRIC) as Counter<'result'> | undefined) ?? new Counter({
   name: STOPS_METRIC,
-  help: 'Stops of ended remote sessions: confirmed by the agent, given up after five minutes, not repeated because a newer owner holds the session id, or not tracked because too many were waiting: sent once through the owner, written once here when those attempts are at their limit, or not sent at all (#13656 W3b, #14399)',
+  help: 'Stops of ended remote sessions: confirmed by the agent, given up after five minutes, not sent because a newer generation started under the session id, or not tracked because too many were waiting: sent once through the owner, handed back to the caller when those attempts are at their limit, or not sent at all (#13656 W3b, #14399)',
   labelNames: ['result'],
   registers: [metricsRegistry],
 });
-for (const result of ['confirmed', 'given_up', 'superseded', 'overflow', 'overflow_direct', 'overflow_unsent'] as const) stopsTotal.inc({ result }, 0);
+for (const result of ['confirmed', 'given_up', 'superseded', 'overflow', 'overflow_deferred', 'overflow_unsent'] as const) stopsTotal.inc({ result }, 0);
 
 /** One agent's stop. The agent is part of it, so no agent can answer for another. */
 const keyOf = (agentId: string, commandId: string) => `${agentId}:${commandId.replace(REPEAT_SUFFIX, '')}`;
 const describe = ({ command, agentId }: Pick<PendingStop, 'command' | 'agentId'>) =>
   `${command.type} ${command.id} for agent ${agentId.slice(0, 12)}`;
 
-/** What became of one attempt: `sent`, or the relay's answer (`offline`: connected nowhere). */
-async function send(agentId: string, command: AgentStopCommand): Promise<string> {
+/**
+ * What became of one attempt: `sent`, the relay's answer (`offline`: connected
+ * nowhere), or `superseded` when the fence, read again after the lease, says a
+ * newer generation has started meanwhile. The caller has read the fence just
+ * before.
+ */
+async function send(agentId: string, command: AgentStopCommand, fence?: AgentStopFence): Promise<string> {
   if (localAgentSockets()?.sendCommandToAgent(agentId, command)) {
     // Written here, but the agent may have moved without this process knowing
     // yet; a half-open socket takes the write and nobody reads it. A lease that
     // cannot be read says nothing against the write.
     const lease = await readAgentPresence(agentId);
     if (!lease || lease.instanceId === INSTANCE_ID) return 'sent';
+    // The lease read took a round trip: read the fence again right before the relay.
+    if (fence && await fenceVerdict(fence) === 'superseded') return 'superseded';
   }
+  // The relay's write on the agent's process comes later still; the agent stops by session id.
   return (await dispatch(agentId, command, { forceRelay: true })).status;
 }
 
-/** Whether the session id is still at the stop's generation. `unknown` when Redis cannot say. */
+/** Whether no newer generation has started under the session id. `unknown` when Redis cannot say. */
 async function fenceVerdict(fence: AgentStopFence): Promise<'current' | 'superseded' | 'unknown'> {
   try {
     const redis = getRedis();
     if (!redis) return 'unknown';
     // The shared client has a command timeout (services/redis.ts).
-    const raw = await redis.get(getRemoteWsRedisKeys(fence.kind, fence.sessionId).generation);
-    // The counter has no TTL and nothing deletes it: absent, no newer owner made it.
+    const raw = await redis.get(startedKeyOf(fence.kind, fence.sessionId));
+    // Absent: nothing started under the id within STARTED_GENERATION_TTL_MS.
     if (raw === null) return 'current';
     const generation = Number(raw);
     if (!Number.isSafeInteger(generation)) return 'unknown';
@@ -152,7 +207,8 @@ async function fenceVerdict(fence: AgentStopFence): Promise<'current' | 'superse
 
 async function attempt(stop: PendingStop): Promise<void> {
   const { agentId, command, tries } = stop;
-  if (tries > 0 && stop.fence) {
+  // Every attempt, the first too: it may have waited its turn in the queue.
+  if (stop.fence) {
     const verdict = await fenceVerdict(stop.fence);
     // Answered, given up or forgotten meanwhile.
     if (stops.get(stop.key) !== stop) return;
@@ -169,11 +225,15 @@ async function attempt(stop: PendingStop): Promise<void> {
   }
   stop.tries += 1;
   stop.lastAnswer = '';
-  const outcome = await send(agentId, tries === 0 ? command : { ...command, id: `${command.id}-r${tries}` })
+  const outcome = await send(agentId, tries === 0 ? command : { ...command, id: `${command.id}-r${tries}` }, stop.fence)
     .catch((err: unknown) => {
       console.error(`[agentStopDelivery] sending ${describe(stop)} threw:`, err);
       return 'error';
     });
+  if (outcome === 'superseded') {
+    finish(stop, 'superseded');
+    return;
+  }
   // The agent may have refused it already, while the lease was read.
   stop.lastAnswer ||= outcome;
   scheduleRepeat(stop);
@@ -237,23 +297,29 @@ function finish(stop: PendingStop, result: 'confirmed' | 'given_up' | 'supersede
 
 /**
  * Past the caps: one attempt through the agent's owner, not tracked and not
- * repeated. Those attempts are capped too; past that, one direct write here.
+ * repeated. Those attempts are capped too. Past that it is not taken: a write
+ * here alone would reach nothing for an agent that moved, so the caller keeps
+ * it. Returns whether it was taken.
  */
-function sendOnce(agentId: string, command: AgentStopCommand): void {
+function sendOnce(agentId: string, command: AgentStopCommand, fence?: AgentStopFence): boolean {
   if (Date.now() - overflowLoggedAt >= OVERFLOW_LOG_INTERVAL_MS) {
     overflowLoggedAt = Date.now();
     console.error(`[agentStopDelivery] ${stops.size} stops are waiting (${perAgent.get(agentId) ?? 0} of this agent): ${describe({ command, agentId })} and others now get one attempt, not repeated`);
   }
   if (overflowInFlight >= AGENT_STOP_MAX_CONCURRENT) {
-    const written = localAgentSockets()?.sendCommandToAgent(agentId, command) === true;
-    if (written) stopsTotal.inc({ result: 'overflow_direct' });
-    else reportUnsent(agentId, command, 'no socket here');
-    return;
+    stopsTotal.inc({ result: 'overflow_deferred' });
+    return false;
   }
   overflowInFlight += 1;
   const started = epoch;
   runOutsideDbContext(() => {
-    void send(agentId, command)
+    void (async () => {
+      const verdict = fence ? await fenceVerdict(fence) : 'current';
+      if (verdict === 'superseded') return 'superseded';
+      // Held back, as a tracked attempt is; with no repeat, it is not sent.
+      if (verdict === 'unknown') return 'generation unknown';
+      return send(agentId, command, fence);
+    })()
       .catch((err: unknown) => {
         console.error(`[agentStopDelivery] sending ${describe({ command, agentId })} threw:`, err);
         return 'error';
@@ -261,10 +327,12 @@ function sendOnce(agentId: string, command: AgentStopCommand): void {
       .then((outcome) => {
         // `indeterminate` may have been written, or not: it is not reported as sent.
         if (outcome === 'sent') stopsTotal.inc({ result: 'overflow' });
+        else if (outcome === 'superseded') stopsTotal.inc({ result: 'superseded' });
         else reportUnsent(agentId, command, outcome);
       })
       .finally(() => { if (started === epoch) overflowInFlight -= 1; });
   });
+  return true;
 }
 
 /**
@@ -285,19 +353,22 @@ function reportUnsent(agentId: string, command: AgentStopCommand, outcome: strin
  * Never throws and waits for nothing. The relay refuses to run inside a DB
  * context, so this leaves the caller's. A stop that is already being delivered
  * is not started again. `fence` names the session and the generation that
- * issued the stop, when a newer owner may take the session id.
+ * issued the stop, when a newer generation may start under the session id.
+ *
+ * Returns whether the stop was taken. False only when every cap is full: it
+ * was not sent anywhere, and the caller keeps it, to offer it again later
+ * ({@link deliverAgentStopUntilTaken}) or at its own next sweep.
  */
-export function deliverAgentStop(agentId: string, command: AgentStopCommand, fence?: AgentStopFence): void {
+export function deliverAgentStop(agentId: string, command: AgentStopCommand, fence?: AgentStopFence): boolean {
   const key = keyOf(agentId, command.id);
-  if (stops.has(key)) return;
+  if (stops.has(key)) return true;
   if (stopped) {
     localAgentSockets()?.sendCommandToAgent(agentId, command);
-    return;
+    return true;
   }
   const ofAgent = perAgent.get(agentId) ?? 0;
   if (stops.size >= AGENT_STOP_MAX_PENDING || ofAgent >= AGENT_STOP_MAX_PENDING_PER_AGENT) {
-    sendOnce(agentId, command);
-    return;
+    return sendOnce(agentId, command, fence);
   }
   const stop: PendingStop = { key, agentId, command, ...(fence ? { fence } : {}), tries: 0, lastAnswer: '' };
   stops.set(key, stop);
@@ -306,6 +377,28 @@ export function deliverAgentStop(agentId: string, command: AgentStopCommand, fen
     answers.register(key, AGENT_STOP_RETRY_WINDOW_MS, ({ kind }) => finish(stop, kind !== 'timeout' ? 'confirmed' : 'given_up'));
     run(stop);
   });
+  return true;
+}
+
+/**
+ * {@link deliverAgentStop} for a caller with no retry of its own: a stop that
+ * is not taken is offered again at {@link AGENT_STOP_RETRY_WAITS_MS}, and past
+ * the last of them counted and reported as not sent. Never throws.
+ */
+export function deliverAgentStopUntilTaken(agentId: string, command: AgentStopCommand, fence?: AgentStopFence, offered = 0): void {
+  if (deliverAgentStop(agentId, command, fence)) return;
+  if (offered >= AGENT_STOP_RETRY_WAITS_MS.length) {
+    reportUnsent(agentId, command, 'not taken');
+    return;
+  }
+  const started = epoch;
+  const timer = setTimeout(() => {
+    requeued.delete(timer);
+    if (started !== epoch) return;
+    deliverAgentStopUntilTaken(agentId, command, fence, offered + 1);
+  }, AGENT_STOP_RETRY_WAITS_MS[offered]!);
+  timer.unref?.();
+  requeued.add(timer);
 }
 
 /**
@@ -343,17 +436,25 @@ function forgetAll(): void {
   perAgent.clear();
 }
 
+function clearRequeued(): void {
+  for (const timer of requeued) clearTimeout(timer);
+  requeued.clear();
+}
+
 /** Shutdown: nothing is tried any more. */
 export async function stopAgentStopDelivery(): Promise<void> {
   stopped = true;
   for (const stop of stops.values()) {
     console.warn(`[agentStopDelivery] ${describe(stop)} is given up for shutdown; what it stops may still be running`);
   }
+  if (requeued.size > 0) console.warn(`[agentStopDelivery] ${requeued.size} stops not taken yet are given up for shutdown; what they stop may still be running`);
   forgetAll();
+  clearRequeued();
 }
 
 export function __resetAgentStopDeliveryForTest(): void {
   forgetAll();
+  clearRequeued();
   epoch += 1;
   inFlight = 0;
   overflowInFlight = 0;

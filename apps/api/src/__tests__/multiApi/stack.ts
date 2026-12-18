@@ -160,6 +160,23 @@ export async function ownerOf(redis: Redis, agentId: string): Promise<string | u
 
 export interface CommandRow { id: string; type: string; status: string }
 
+/**
+ * Empties the per-user request budget and the per-address ceiling of signed-in
+ * requests (middleware/rateLimitBudget.ts, globalRateLimit.ts): each file runs
+ * as the one bootstrap admin from one address, and a case that makes hundreds
+ * of requests would refuse the next minute of the suite. No suite here tests
+ * those limits.
+ */
+export async function resetRequestBudgets(): Promise<void> {
+  const redis = openRedis();
+  try {
+    const budgets = [...await redis.keys('rl:session:*'), ...await redis.keys('global:session:*')];
+    if (budgets.length > 0) await redis.del(budgets);
+  } finally {
+    redis.disconnect();
+  }
+}
+
 export class Admin {
   private constructor(private readonly token: string) {}
 
@@ -173,6 +190,8 @@ export class Admin {
     } finally {
       redis.disconnect();
     }
+    // Nor the request budgets: a file that spends the admin's minute must not refuse the next one's requests.
+    await resetRequestBudgets();
     const body = JSON.stringify({
       email: setting('BREEZE_BOOTSTRAP_ADMIN_EMAIL'), password: setting('BREEZE_BOOTSTRAP_ADMIN_PASSWORD'),
     });

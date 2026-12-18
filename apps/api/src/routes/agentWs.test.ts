@@ -274,7 +274,7 @@ vi.mock('./tunnelWs', () => ({
 }));
 
 vi.mock('./agentMoveTeardown', () => ({ agentSocketEnded: vi.fn(), endRemoteSessionsOnAgentMove: vi.fn() }));
-vi.mock('../services/agentReconnectGrace', () => ({ agentReturnedHere: vi.fn() }));
+vi.mock('../services/agentReconnectGrace', () => ({ agentReconnectedHere: vi.fn(), agentOnlineWriteSettled: vi.fn() }));
 vi.mock('../services/agentStopDelivery', () => ({ deliverAgentStop: vi.fn(), noteAgentStopAnswer: vi.fn(() => false) }));
 vi.mock('./tunnelRelayState', () => ({
   releaseTunnelRelayState: vi.fn(() => true),
@@ -507,7 +507,7 @@ vi.mock('../services/sentry', async (importOriginal) => {
 });
 
 import { agentSocketEnded, endRemoteSessionsOnAgentMove } from './agentMoveTeardown';
-import { agentReturnedHere } from '../services/agentReconnectGrace';
+import { agentOnlineWriteSettled, agentReconnectedHere } from '../services/agentReconnectGrace';
 import { deliverAgentStop, noteAgentStopAnswer } from '../services/agentStopDelivery';
 import { localAgentSockets } from '../services/localAgentSockets';
 import { holdsLiveAgentSocket } from './liveAgentSocket';
@@ -5396,15 +5396,26 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
       const id = 'agent-ends-replaced';
       const old = await connect(id);
       let installed: boolean | undefined;
-      vi.mocked(agentReturnedHere).mockClear();
-      vi.mocked(agentReturnedHere).mockImplementationOnce(() => { installed = disconnectAgentConnection(id, old.token!, 4040, 'x') === 'token_mismatch'; });
+      vi.mocked(agentReconnectedHere).mockClear();
+      vi.mocked(agentReconnectedHere).mockImplementationOnce(() => { installed = disconnectAgentConnection(id, old.token!, 4040, 'x') === 'token_mismatch'; return undefined; });
       const current = await connect(id);
-      expect(agentReturnedHere).toHaveBeenCalledExactlyOnceWith(id);
+      expect(agentReconnectedHere).toHaveBeenCalledExactlyOnceWith(id);
       expect(installed, 'the new socket is the agent\'s before its sessions are told').toBe(true);
       await old.handlers.onClose({}, old.ws as any);
       expect(agentSocketEnded).not.toHaveBeenCalled();
       expect(endRemoteSessionsOnAgentMove).not.toHaveBeenCalled();
       expect(current.ws.close).not.toHaveBeenCalled();
+    });
+
+    it('a return here is reported settled once the online write of its socket is, with its own token (#14399 item 1)', async () => {
+      const id = 'agent-returns-settles';
+      const token = { until: 1 };
+      vi.mocked(agentReconnectedHere).mockClear();
+      vi.mocked(agentOnlineWriteSettled).mockClear();
+      vi.mocked(agentReconnectedHere).mockReturnValueOnce(token);
+      await connect(id);
+      expect(agentReconnectedHere).toHaveBeenCalledExactlyOnceWith(id);
+      expect(agentOnlineWriteSettled).toHaveBeenCalledExactlyOnceWith(id, token);
     });
 
     it('an older connection never ends the sessions of the one that holds the agent', async () => {

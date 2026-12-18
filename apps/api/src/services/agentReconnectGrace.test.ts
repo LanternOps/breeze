@@ -13,8 +13,8 @@ const redis = vi.hoisted(() => ({
 vi.mock('./redis', () => ({ getRedis: () => redis.getClient() }));
 
 import {
-  AGENT_LEASE_POLL_MS, AGENT_RECONNECT_GRACE_MS, __resetAgentReconnectGraceForTest, agentMayStillReturnHere, agentReturnedHere,
-  agentSessionTeardownStopped, awaitAgentReturn, isAwaitingAgentReturn, stopAgentReconnectGrace,
+  AGENT_LEASE_POLL_MS, AGENT_ONLINE_WRITE_BOUND_MS, AGENT_RECONNECT_GRACE_MS, __resetAgentReconnectGraceForTest, agentMayStillReturnHere,
+  agentOnlineWriteSettled, agentReconnectedHere, agentReturnedHere, agentSessionTeardownStopped, awaitAgentReturn, isAwaitingAgentReturn, stopAgentReconnectGrace,
 } from './agentReconnectGrace';
 import { INSTANCE_ID } from './instanceIdentity';
 import { registerLocalAgentSockets, type LocalAgentSockets } from './localAgentSockets';
@@ -192,10 +192,66 @@ describe('the wait for an agent whose socket here ended (#13656 W3b)', () => {
       expect(agentMayStillReturnHere('agent-2')).toBe(false);
     });
 
-    it('and once it is back on a live socket here, before its device is written online', () => {
-      hasLiveSocket.mockImplementation((agentId) => agentId === 'agent-1');
+    it('and once it is back on a live socket here after a wait, before its device is written online', () => {
+      hasLiveSocket.mockReturnValue(true);
+      awaitAgentReturn('agent-1', holds, gone);
+      agentReconnectedHere('agent-1');
+      expect(isAwaitingAgentReturn('agent-1')).toBe(false);
       expect(agentMayStillReturnHere('agent-1')).toBe(true);
       expect(agentMayStillReturnHere('agent-2')).toBe(false);
+    });
+
+    it('never for a live socket here alone, with no wait before it: the device row decides, as on main', () => {
+      hasLiveSocket.mockReturnValue(true);
+      expect(agentMayStillReturnHere('agent-1')).toBe(false);
+      agentReconnectedHere('agent-1');
+      expect(agentMayStillReturnHere('agent-1'), 'a connect with no wait running is no return').toBe(false);
+    });
+
+    it('a wait counts until its own deadline only', async () => {
+      hasLiveSocket.mockReturnValue(true);
+      awaitAgentReturn('agent-1', holds, gone);
+      await vi.advanceTimersByTimeAsync(AGENT_RECONNECT_GRACE_MS - 1);
+      expect(agentMayStillReturnHere('agent-1')).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(agentMayStillReturnHere('agent-1')).toBe(false);
+    });
+
+    it('after a return, until the online write settles', () => {
+      hasLiveSocket.mockReturnValue(true);
+      awaitAgentReturn('agent-1', holds, gone);
+      const token = agentReconnectedHere('agent-1');
+      agentOnlineWriteSettled('agent-1', token);
+      expect(agentMayStillReturnHere('agent-1')).toBe(false);
+    });
+
+    it('after a return whose device is never written online, for the fixed bound only', async () => {
+      hasLiveSocket.mockReturnValue(true);
+      awaitAgentReturn('agent-1', holds, gone);
+      agentReconnectedHere('agent-1');
+      await vi.advanceTimersByTimeAsync(AGENT_ONLINE_WRITE_BOUND_MS - 1);
+      expect(agentMayStillReturnHere('agent-1')).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(agentMayStillReturnHere('agent-1')).toBe(false);
+      expect(AGENT_ONLINE_WRITE_BOUND_MS).toBe(10_000);
+    });
+
+    it('after a return, not once the socket is gone again', () => {
+      hasLiveSocket.mockReturnValue(true);
+      awaitAgentReturn('agent-1', holds, gone);
+      agentReconnectedHere('agent-1');
+      hasLiveSocket.mockReturnValue(false);
+      expect(agentMayStillReturnHere('agent-1')).toBe(false);
+    });
+
+    it('the online write of an earlier return does not end the bound of a later one', () => {
+      hasLiveSocket.mockReturnValue(true);
+      awaitAgentReturn('agent-1', holds, gone);
+      const first = agentReconnectedHere('agent-1');
+      awaitAgentReturn('agent-1', holds, gone);
+      agentReconnectedHere('agent-1');
+      agentOnlineWriteSettled('agent-1', first);
+      expect(agentMayStillReturnHere('agent-1')).toBe(true);
     });
 
     it('never with no slots configured: the wait does not exist there, and a live socket is not asked', () => {

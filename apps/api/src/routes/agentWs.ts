@@ -199,8 +199,8 @@ import { createLatestFrameRunner } from '../services/latestFrameRunner';
 import { sniffCommandId, sniffTerminalMessageType } from '../services/agentWsTerminalMessageSniff';
 import { registerConnectedAgentSource } from '../services/capacityMetrics';
 import { registerLocalAgentSockets } from '../services/localAgentSockets';
-import { agentReturnedHere } from '../services/agentReconnectGrace';
-import { deliverAgentStop, noteAgentStopAnswer } from '../services/agentStopDelivery';
+import { agentOnlineWriteSettled, agentReconnectedHere } from '../services/agentReconnectGrace';
+import { deliverAgentStopUntilTaken, noteAgentStopAnswer } from '../services/agentStopDelivery';
 import { apiSlotsConfigured } from '../services/apiSlots';
 import { agentSocketEnded, endRemoteSessionsOnAgentMove } from './agentMoveTeardown';
 import {
@@ -2029,7 +2029,7 @@ export async function processOrphanedCommandResult(
           // With slots: the tunnel was closed while the agent was still connecting it. The
           // agent then drops the close and finishes the open, so nothing would
           // end it. Not the id of the first close: the agent runs an id once.
-          deliverAgentStop(agentId, { id: `tun-close-${tunnelId}-late`, type: 'tunnel_close', payload: { tunnelId } });
+          deliverAgentStopUntilTaken(agentId, { id: `tun-close-${tunnelId}-late`, type: 'tunnel_close', payload: { tunnelId } });
         } else {
           console.warn(
             `[AgentWs] Rejected tunnel ${tunnelId} open success from agent ${agentId}: ` +
@@ -3723,7 +3723,13 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
       // Tunnels survive a socket reconnect; a later drop starts a new grace.
       noteTunnelAgentReconnected(agentId);
       // The same for every other session, with slots configured (#13656 W3b).
-      agentReturnedHere(agentId);
+      // Until this socket's online write settles (bounded), the periodic check
+      // of a viewer socket leaves the device row's offline to the grace (#14399 item 1).
+      const returned = agentReconnectedHere(agentId);
+      void markedOnline.then(
+        () => agentOnlineWriteSettled(agentId, returned),
+        () => agentOnlineWriteSettled(agentId, returned),
+      );
       console.log(`Agent ${agentId} connected via WebSocket. Active connections: ${activeConnections.size}`);
 
       // Update device status under tenant DB context. Pending commands are

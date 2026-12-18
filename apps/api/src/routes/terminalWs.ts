@@ -12,7 +12,7 @@ import { holdsTicketSocket } from './remoteTicketSocket';
 import { recordTicketRefusal, type RemoteTicketOwner } from '../services/remoteTicketOwner';
 import { checkRemoteAccess } from '../services/remoteAccessPolicy';
 import { apiSlotsConfigured } from '../services/apiSlots';
-import { deliverAgentStop, type AgentStopCommand } from '../services/agentStopDelivery';
+import { deliverAgentStopUntilTaken, markRemoteSessionStarted, type AgentStopCommand } from '../services/agentStopDelivery';
 import { AGENT_MOVED_CLOSE_CODE, AGENT_MOVED_REASON, closeViewerForMove } from '../services/remoteSessionMove';
 import { getRedis } from '../services/redis';
 import { rateLimiter } from '../services/rate-limit';
@@ -400,9 +400,10 @@ async function closeExactTerminalConnection(
         // end once a newer generation holds the session id: the row's end below
         // can fail after ownership is given up, and a viewer then start a new
         // shell under the same id (#14399 item 2). The agent runs an id once,
-        // so a newer generation's stop needs its own id too.
+        // so a newer generation's stop needs its own id too. A stop the full
+        // caps do not take is offered again (#14399 item 3).
         if (apiSlotsConfigured() && provenOwner) {
-          deliverAgentStop(
+          deliverAgentStopUntilTaken(
             session.agentId,
             { ...stop, id: `term-stop-${sessionId}-${session.generation}` },
             { kind: 'terminal', sessionId, generation: session.generation },
@@ -909,7 +910,15 @@ function createTerminalWsHandlers(
             ));
         });
 
-        if (!ownsSafeRemoteConnection(activeTerminalSessions, sessionId, boundIdentity, ws)) {
+        // With slots: record that this generation starts a shell under the id
+        // before it does, past every check that could still refuse it. A stop
+        // of an older generation is then not sent to this shell, and one whose
+        // newer reservation never got here still is (#14399 item 2). Not
+        // recorded, not started: that stop could end this shell.
+        const startRecorded = !apiSlotsConfigured()
+          || await markRemoteSessionStarted('terminal', sessionId, boundIdentity.generation);
+
+        if (!startRecorded || !ownsSafeRemoteConnection(activeTerminalSessions, sessionId, boundIdentity, ws)) {
           await closeExactTerminalConnection(sessionId, boundIdentity, {
             expectedWs: ws,
             closeSocket: true,
