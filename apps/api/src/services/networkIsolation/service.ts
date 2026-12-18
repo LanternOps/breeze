@@ -113,7 +113,8 @@ async function queue(device: { id: string; orgId: string }, type: 'execute_conta
     // #13624: the requester-authority refusal applies to `script` commands only.
     if (result.code === 'requester_no_authority') throw new Error(`unexpected requester refusal for ${type}`);
     // #13202: the BitLocker restart refusals apply to restart commands only.
-    if (result.code === 'bitlocker_agent_too_old' || result.code === 'bitlocker_suspend_delay') {
+    if (result.code === 'bitlocker_agent_too_old' || result.code === 'bitlocker_suspend_delay'
+      || result.code === 'bitlocker_choice_not_applicable') {
       throw new Error(`unexpected restart refusal for ${type}`);
     }
     return refuse(result.code === 'trust_denied' ? 'trust_restricted' : result.code);

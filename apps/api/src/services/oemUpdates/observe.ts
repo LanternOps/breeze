@@ -180,6 +180,8 @@ function refusalForEnqueueCode(code: Extract<DispatchDeviceCommandResult, { ok: 
     // #13202: the BitLocker restart refusals apply to restart commands only.
     case 'bitlocker_agent_too_old':
     case 'bitlocker_suspend_delay':
+    // #13203: only an operator's console restart carries a BitLocker choice.
+    case 'bitlocker_choice_not_applicable':
       return 'not_applicable';
   }
 }

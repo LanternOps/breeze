@@ -207,7 +207,9 @@ export type AiDispatchDeviceCommandResult =
 export async function aiDispatchDeviceCommand(
   auth: AiAuth,
   toolName: string,
-  input: Omit<DispatchDeviceCommandInput, 'aiOrigin'>,
+  // #13203: `bitLockerChoice` is an operator's console decision, so this lane
+  // neither types nor forwards it.
+  input: Omit<DispatchDeviceCommandInput, 'aiOrigin' | 'bitLockerChoice'>,
 ): Promise<AiDispatchDeviceCommandResult> {
   const aiOrigin = requireAiOrigin(auth, toolName);
   if (refuseRawNetworkIsolation(input.type, input.payload)) {
@@ -215,7 +217,8 @@ export async function aiDispatchDeviceCommand(
   }
   const policy = await checkAiRemoteToolsPolicy(input.deviceId, input.type);
   if (!policy.allowed) return { ok: false, code: REMOTE_TOOLS_DISABLED_BY_POLICY, error: policy.error };
-  return dispatchDeviceCommand({ ...input, aiOrigin });
+  const { bitLockerChoice: _operatorOnly, ...forwarded } = input as typeof input & { bitLockerChoice?: unknown };
+  return dispatchDeviceCommand({ ...forwarded, aiOrigin });
 }
 
 export async function aiDispatchScriptToDevice(
