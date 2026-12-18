@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Globe, ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { fetchWithAuth } from '../../../stores/auth';
+import { fetchFromAgentOwner } from '../../../lib/agentOwnerFetch';
 import { runAction, ActionError } from '../../../lib/runAction';
 import { showToast } from '../../shared/Toast';
 import { buildRemoteProxyPageUrl } from '@/lib/remoteTunnelUrls';
@@ -251,7 +251,7 @@ export function ProxyConnectPopover({
     try {
       const data = await runAction<{ tunnel: { id: string } }>({
         request: () =>
-          fetchWithAuth('/tunnels/proxy-connect', {
+          fetchFromAgentOwner('/tunnels/proxy-connect', {
             method: 'POST',
             body: JSON.stringify({
               deviceId,

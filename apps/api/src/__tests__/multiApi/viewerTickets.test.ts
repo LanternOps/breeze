@@ -1,7 +1,7 @@
 /**
  * Viewer tickets on two real API processes (#13656 W3a1). The stack mints V3
  * tickets (docker/docker-compose.multi-api.test.yml). Viewers here dial a
- * process directly; a proxy that takes them to the owner is W3a2.
+ * process directly; slotRoutes.test.ts takes them there through the proxy.
  */
 import { randomUUID } from 'node:crypto';
 import { request } from 'node:http';

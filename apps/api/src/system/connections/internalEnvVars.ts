@@ -784,5 +784,6 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   WS_TICKET_BIND_IP: 'remote access ticket binding flag',
   // Several API processes (#13656 W3a1); documented when that topology ships
   BREEZE_INSTANCE_SLOT: 'stable name of one API process among several (unset with one)',
+  BREEZE_API_SLOTS: 'slots the proxy routes to, when there are several API processes (unset with one)',
   BREEZE_REMOTE_TICKET_V3: 'rollout switch: bind viewer tickets to the API process that owns the agent socket',
 };

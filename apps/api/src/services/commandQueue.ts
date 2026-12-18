@@ -350,7 +350,7 @@ export interface QueueCommandForExecutionResult {
    * caller's transaction commits (`runAfterDbContextCommit`); a rollback must
    * drop it. Never rejects.
    */
-  deliver?: () => Promise<unknown>;
+  deliver?: () => Promise<DispatchDeviceCommandResult>;
 }
 
 export type RearmIdempotentCommandResult =

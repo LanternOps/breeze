@@ -54,6 +54,7 @@ import {
 } from './agentCommandOneShot';
 import { readOneShotDatabaseClock, verifyOneShotLease } from './agentCommandOneShotGuard';
 import type { AgentEvictCloseCode, RelayEvictJobData } from './agentCommandRelayEvict';
+import { earlierFollowUps, ownFollowUpTurn } from './commandResultFollowUp';
 
 // Socket-local dispatch, loaded LAZILY (#4141). The static value-import of
 // routes/agentWs.ts was the single edge pinning every facade caller
@@ -690,6 +691,12 @@ type DispatchOptions = { priority?: 'probe' | 'normal'; forceRelay?: boolean };
  * The relay path runs inside one absolute {@link RELAY_TRANSPORT_DEADLINE_MS}
  * budget and refuses to run inside a held DB context. Map the outcome with
  * {@link dispatchDisposition}.
+ *
+ * A send goes out after any follow-up command this process still owes the
+ * agent because of its result (#14401). That wait ends with the delivery, after
+ * 7 s at most, and is not part of the relay's budget. With none open, which is
+ * nearly always, it is one map lookup. A follow-up whose own turn has run out is
+ * not written or relayed any more: it answers `expired`, so its claim is released.
  */
 export async function dispatchCommandToAgent(
   agentId: string,
@@ -698,6 +705,8 @@ export async function dispatchCommandToAgent(
 ): Promise<DispatchOutcome> {
   const progress = { enqueueIssued: false };
   try {
+    const followUps = earlierFollowUps(agentId);
+    if (followUps) await followUps;
     return await dispatchUnguarded(agentId, command, opts, progress);
   } catch (err) {
     // Not a transport answer: something threw that the steps below do not
@@ -709,6 +718,12 @@ export async function dispatchCommandToAgent(
   }
 }
 
+/** The answer of a follow-up delivery whose turn ran out: later sends may be out, so nothing is written (#14401). */
+function followUpExpired(command: AgentCommand): DispatchOutcome {
+  logRelayDispatchIssue('a follow-up was not sent within its turn; it waits for the agent\'s heartbeat', `command type ${command.type}`);
+  return { status: 'expired' };
+}
+
 async function dispatchUnguarded(
   agentId: string,
   command: AgentCommand,
@@ -718,6 +733,7 @@ async function dispatchUnguarded(
   if (!opts.forceRelay && breezeRole() !== 'worker') {
     const local = await socketLocal();
     if (local.isAgentConnected(agentId)) {
+      if (ownFollowUpTurn()?.expired) return followUpExpired(command);
       switch (local.writeCommandToLocalSocket(agentId, command)) {
         case 'written':
           return { status: 'sent', via: 'local' };
@@ -762,7 +778,8 @@ async function dispatchUnguarded(
   // One delivery deadline for every relay of this command: a retry keeps it
   // (spec §6 W2 "Retry semantics"), so the consumer's expiry check means the
   // same instant whichever owner runs it.
-  const expiresAt = Date.now() + RELAY_DELIVERY_DEADLINE_MS;
+  // A follow-up's own turn ends it earlier: the consumer may not write after that either (#14401).
+  const expiresAt = Math.min(Date.now() + RELAY_DELIVERY_DEADLINE_MS, ownFollowUpTurn()?.endsAt ?? Infinity);
   let target: RelayTarget = lease;
   for (let attempt = 0; ; attempt += 1) {
     const result = await relayToOwner(agentId, command, opts, target, expiresAt, deadlineAt, progress, attempt > 0);
@@ -874,6 +891,7 @@ async function relayToOwner(
     targetInstanceId: target.instanceId, connectionToken: target.connectionToken,
     expiresAt, sealedCommand,
   };
+  if (ownFollowUpTurn()?.expired) return answer(followUpExpired(command));
   let added: Promise<unknown>;
   try {
     // The lease names the socket owner: its own shard is the only queue a

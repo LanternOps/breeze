@@ -36,6 +36,11 @@ export function docker(...args: string[]): string {
   return execFileSync('docker', args, { encoding: 'utf8', timeout: 60_000 }).trim();
 }
 
+/** One statement as the database owner, for state no route here can set or read; returns the rows it prints. */
+export function sql(statement: string): string {
+  return docker('exec', 'breeze-multi-api-postgres', 'psql', '-U', 'breeze', '-d', 'breeze', '-v', 'ON_ERROR_STOP=1', '-At', '-c', statement);
+}
+
 export function openRedis(): Redis {
   return new Redis({
     host: HOST,
@@ -155,13 +160,17 @@ export class Admin {
     return new Admin(tokens.accessToken);
   }
 
-  async call<T>(base: string, method: 'GET' | 'POST', route: string, body?: unknown, ok?: readonly number[]): Promise<T> {
-    const res = await fetch(`${base}/api/v1${route}`, {
+  /** One request, whatever its answer. `base` may end in a slot prefix. */
+  request(base: string, method: 'GET' | 'POST' | 'DELETE', route: string, body?: unknown): Promise<Response> {
+    return fetch(`${base}/api/v1${route}`, {
       method,
       headers: { authorization: `Bearer ${this.token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    return json<T>(res, `${method} ${route}`, ok);
+  }
+
+  async call<T>(base: string, method: 'GET' | 'POST' | 'DELETE', route: string, body?: unknown, ok?: readonly number[]): Promise<T> {
+    return json<T>(await this.request(base, method, route, body), `${method} ${route}`, ok);
   }
 
   /** An enrollment key on the first site of the seeded organization. */
@@ -192,6 +201,12 @@ export interface CommandFrame { id: string; type: string }
 export class SimAgent {
   /** Every command that reached this agent, over the socket or a heartbeat. */
   readonly received: CommandFrame[] = [];
+  /** Every late ICE candidate relayed to this agent: a frame with no id, so not a command. */
+  readonly candidates: string[] = [];
+  /** Answers a command at once with this stdout; `undefined` leaves it unanswered. */
+  respond: (command: CommandFrame) => string | undefined = () => undefined;
+  /** Refuses a command with this error. A `terminal_stop` or `tunnel_close` that is not refused is done, as by the Go agent. */
+  refuse: (command: CommandFrame) => string | undefined = () => undefined;
   private socket: WebSocket | null = null;
 
   private constructor(
@@ -227,10 +242,22 @@ export class SimAgent {
       socket.addEventListener('error', () => fail('failed before the welcome frame'));
       socket.addEventListener('close', (event) => fail(`closed with ${event.code} before the welcome frame`));
       socket.addEventListener('message', (event) => {
-        const frame = JSON.parse(String(event.data)) as { type?: string; id?: string };
+        const frame = JSON.parse(String(event.data)) as { type?: string; id?: string; candidate?: { candidate?: string } };
         if (frame.type === 'connected') { clearTimeout(timer); resolve(); return; }
         if (frame.type === 'ping') { socket.send(JSON.stringify({ type: 'pong', timestamp: Date.now() })); return; }
-        if (frame.id) this.received.push({ id: frame.id, type: frame.type ?? '' });
+        if (frame.type === 'desktop_ice_candidate') { this.candidates.push(frame.candidate?.candidate ?? ''); return; }
+        if (!frame.id) return;
+        const command = { id: frame.id, type: frame.type ?? '' };
+        this.received.push(command);
+        const error = this.refuse(command);
+        if (error !== undefined || command.type === 'terminal_stop' || command.type === 'tunnel_close') {
+          socket.send(JSON.stringify({ type: 'command_result', commandId: command.id, ...(error === undefined ? { status: 'completed' } : { status: 'failed', error }) }));
+          return;
+        }
+        const stdout = this.respond(command);
+        if (stdout !== undefined) {
+          socket.send(JSON.stringify({ type: 'command_result', commandId: command.id, status: 'completed', exitCode: 0, stdout }));
+        }
       });
     });
     this.socket = socket;
@@ -250,9 +277,23 @@ export class SimAgent {
     this.received.push(...(body.commands ?? []).map(({ id, type }) => ({ id, type })));
   }
 
-  complete(commandId: string): void {
-    this.socket!.send(JSON.stringify({ type: 'command_result', commandId, status: 'completed', exitCode: 0, stdout: '' }));
+  /** A command's result over HTTP, to any process: how an agent reports one while its socket is down. */
+  async postResult(base: string, commandId: string, result: object): Promise<unknown> {
+    const res = await fetch(`${base}/api/v1/agents/${this.agentId}/commands/${commandId}/result`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(result),
+      signal: AbortSignal.timeout(10_000),
+    });
+    return json(res, `result of ${commandId} via ${base}`);
   }
+
+  complete(commandId: string, stdout = ''): void {
+    this.socket!.send(JSON.stringify({ type: 'command_result', commandId, status: 'completed', exitCode: 0, stdout }));
+  }
+
+  /** One frame as the agent sends it. */
+  send(frame: object): void { this.socket!.send(JSON.stringify(frame)); }
 
   close(): void { this.socket?.close(); }
 }

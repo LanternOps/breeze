@@ -143,6 +143,32 @@ describe('remoteTicketOwner', () => {
       expect(warn).toHaveBeenCalledTimes(1);
     });
 
+    it('readOwnerSlotUrl: only a slot the proxy routes to, from two reads; a failed or silent one is null, logged once', async () => {
+      const record = (slot: unknown) => JSON.stringify({ v: 1, token: 't', slot });
+      vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+      redisMock.get.mockResolvedValueOnce(JSON.stringify(lease)).mockResolvedValueOnce(record('api-2'));
+      expect(await mod.readOwnerSlotUrl('agent-1')).toBe('/i/api-2');
+      expect(redisMock.get.mock.calls).toEqual([['agent-presence:agent-1'], ['agent-relay-shard:other-instance']]);
+
+      for (const slot of ['api-3', '../x', null]) {
+        redisMock.get.mockResolvedValueOnce(JSON.stringify(lease)).mockResolvedValueOnce(record(slot));
+        expect(await mod.readOwnerSlotUrl('agent-1'), String(slot)).toBeNull();
+      }
+      redisMock.get.mockResolvedValueOnce(null);
+      expect(await mod.readOwnerSlotUrl('agent-1')).toBeNull();
+      expect(warn).not.toHaveBeenCalled();
+
+      redisMock.get.mockRejectedValueOnce(new Error('redis down'));
+      expect(await mod.readOwnerSlotUrl('agent-1')).toBeNull();
+      vi.useFakeTimers();
+      redisMock.get.mockReturnValue(new Promise(() => {}));
+      const late = mod.readOwnerSlotUrl('agent-1');
+      await vi.advanceTimersByTimeAsync(mod.TICKET_OWNER_READ_TIMEOUT_MS);
+      expect(await late).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(await metricValue(mod.TICKET_DEGRADED_MINTS_METRIC, 'slot_unavailable'), 'nothing was minted').toBe(0);
+    });
+
     it('reads its own slot from the environment, with no second Redis read', async () => {
       const { INSTANCE_ID } = await import('./instanceIdentity');
       redisMock.get.mockResolvedValueOnce(JSON.stringify({ ...lease, instanceId: INSTANCE_ID }));

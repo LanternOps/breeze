@@ -2,11 +2,10 @@
  * #13656 W2d on two real API processes.
  *
  * A command-result await stays on the process that owns the agent socket: the
- * result (agent stdout) never crosses Redis in this wave. So the live session
- * list asked of the process that does NOT hold the socket answers what it
- * answers for an agent with no socket at all, `502 agent offline`, at once and
- * never a 500; asked of the owner it works as on one process. Routing the
- * request to the owner is W3a2 (#14257).
+ * result (agent stdout) never crosses Redis. So the live session list asked of
+ * the process that does NOT hold the socket sends the agent nothing and names
+ * the owner's slot at once (W3a2; slotRoutes.test.ts follows it); asked of the
+ * owner it works as on one process.
  *
  * Waiter signals across processes (tunnel Close, asset probe) are covered with
  * three module graphs on a real Redis in
@@ -43,10 +42,10 @@ describe('waiters across two real API processes (#13656 W2d)', () => {
     }
   });
 
-  it('the live session list on the non-owner answers 502 "agent offline" at once, and sends the agent nothing', async () => {
+  it('the live session list on the non-owner names the owner at once, and sends the agent nothing', async () => {
     const started = Date.now();
-    const body = await admin.call<{ error?: string }>(API_1, 'GET', `/devices/${agent.deviceId}/sessions/live`, undefined, [502]);
-    expect(body).toEqual({ error: 'agent offline' });
+    const body = await admin.call<object>(API_1, 'GET', `/devices/${agent.deviceId}/sessions/live`, undefined, [409]);
+    expect(body).toMatchObject({ code: 'AGENT_ON_OTHER_SLOT', slotUrl: '/i/api-2' });
     expect(Date.now() - started).toBeLessThan(5_000);
     await sleep(500);
     expect(agent.received.filter((frame) => frame.type === 'list_sessions')).toEqual([]);

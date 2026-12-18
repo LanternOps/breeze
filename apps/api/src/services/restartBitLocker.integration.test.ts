@@ -14,14 +14,15 @@ import { withDbAccessContext, type DbAccessContext } from '../db';
 import { createOrganization, createPartner, createUser } from '../__tests__/integration/db-utils';
 import { getTestDb } from '../__tests__/integration/setup';
 
-// The shipped minimum is null until the agent side releases; the decision is
-// then always `unchanged`. Stand in a minimum so the policy read is exercised.
+// Pin the minimum agent version (shipped: 0.133.0) so the device fixtures'
+// agentVersion is above it whatever the shipped value becomes.
 vi.mock('@breeze/shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@breeze/shared')>();
   return { ...actual, BITLOCKER_SUSPEND_MIN_AGENT_VERSION: '0.140.0' };
 });
 
 const { decideRestartBitLocker, readRestartBitLockerPolicy } = await import('./restartBitLocker');
+const { dispatchDeviceCommand } = await import('./dispatchDeviceCommand');
 
 type Fixture = { partnerId: string; orgId: string; userId: string; device: { id: string; orgId: string; osType: string; agentVersion: string } };
 
@@ -77,6 +78,51 @@ function orgUserContext(f: Fixture): DbAccessContext {
     currentPartnerId: f.partnerId,
   };
 }
+
+describe('#13203: the operator choice through the dispatch seam (real Postgres)', () => {
+  async function dispatchReboot(f: Fixture, bitLockerChoice?: 'none' | 'policy') {
+    return withDbAccessContext(orgUserContext(f), () =>
+      dispatchDeviceCommand({
+        deviceId: f.device.id,
+        type: 'reboot',
+        payload: {},
+        userId: f.userId,
+        deferDelivery: true,
+        ...(bitLockerChoice ? { bitLockerChoice } : {}),
+      }),
+    );
+  }
+
+  async function readRow(commandId: string) {
+    const [row] = await getTestDb().execute(sql`
+      SELECT payload, bitlocker_suspend FROM device_commands WHERE id = ${commandId}
+    `) as unknown as Array<{ payload: Record<string, unknown>; bitlocker_suspend: boolean }>;
+    return row!;
+  }
+
+  it('control: policy on, no choice: the row carries the key and the marker', async () => {
+    const f = await createFixture();
+    await createPartnerWidePatchPolicy(f, true);
+    const res = await dispatchReboot(f);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const row = await readRow(res.command.id);
+    expect(row.payload).toHaveProperty('suspendBitLocker', true);
+    expect(row.bitlocker_suspend).toBe(true);
+  });
+
+  it('policy on + choice none: no suspendBitLocker key and the marker is false', async () => {
+    const f = await createFixture();
+    await createPartnerWidePatchPolicy(f, true);
+    const res = await dispatchReboot(f, 'none');
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const row = await readRow(res.command.id);
+    expect(row.payload).not.toHaveProperty('suspendBitLocker');
+    expect(row.payload).not.toHaveProperty('bitLockerChoice');
+    expect(row.bitlocker_suspend).toBe(false);
+  });
+});
 
 describe('restart BitLocker policy read (real Postgres)', () => {
   it('an org user sees the partner-wide patch policy that turns the suspend on', async () => {

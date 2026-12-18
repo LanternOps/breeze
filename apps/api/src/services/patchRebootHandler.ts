@@ -9,6 +9,7 @@ import {
   queueCommandForExecution,
   queueCommandForExecutionWithSystemPrecheck,
   type CommandDispatchRefusal,
+  type QueueCommandForExecutionResult,
 } from './commandQueue';
 import { checkDeviceMaintenanceWindow, resolvePatchConfigForDevice } from './featureConfigResolver';
 import { captureException } from './sentry';
@@ -358,6 +359,8 @@ export interface RebootResult {
   bitlockerAgent?: { agentVersion: string | null; minAgentVersion: string };
   /** The delay actually dispatched, so the caller can record it on the job. */
   delayMinutes?: number;
+  /** Only for `deferDelivery`: pushes the queued row. See `QueueCommandForExecutionResult.deliver`. */
+  deliver?: QueueCommandForExecutionResult['deliver'];
 }
 
 export type RebootPolicy = 'never' | 'if_required' | 'always' | 'maintenance_window';
@@ -468,7 +471,15 @@ export async function executeReboot(
      */
     patchJobId?: string;
   } & (
-    | { commitBeforeDelivery?: false }
+    | {
+        commitBeforeDelivery?: false;
+        /**
+         * Write the row through the caller's open transaction and return `deliver`
+         * for the caller to run once that has committed (#14401), instead of pushing
+         * it from inside the transaction.
+         */
+        deferDelivery?: boolean;
+      }
     | {
         /**
          * Commit the row on its own short transaction, then push it. For a caller with
@@ -539,6 +550,7 @@ export async function executeReboot(
       })
     : await queueCommandForExecution(deviceId, 'schedule_reboot', payload, {
         expectedOrgId: options.expectedOrgId,
+        ...(options.deferDelivery ? { deferDelivery: true } : {}),
       });
 
   if (result.error) {
@@ -550,5 +562,5 @@ export async function executeReboot(
     };
   }
 
-  return { success: true, delayMinutes };
+  return { success: true, delayMinutes, ...(result.deliver ? { deliver: result.deliver } : {}) };
 }

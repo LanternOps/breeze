@@ -26,6 +26,7 @@ import { startAdmissionControl, stopAdmissionControl } from './services/admissio
 import { startInstanceRegistry, stopInstanceRegistry } from './services/instanceRegistry';
 import { createGlobalBodyLimitMiddleware } from './middleware/bodyLimitGate';
 import { globalRateLimit, registerGlobalRateLimitSkipPrefix } from './middleware/globalRateLimit';
+import { apiSlotRouting } from './middleware/apiSlotRouting';
 import { exceptTunnelSurface, isTunnelSurface, tunnelHostClassifier, tunnelHostDispatch } from './middleware/tunnelHostDispatch';
 import { tunnelHostRoutes } from './routes/tunnelHost';
 import { authRoutes } from './routes/auth';
@@ -360,6 +361,8 @@ import {
   shutdownAgentCommandRelayWorker,
 } from './jobs/agentCommandRelayWorker';
 import { shutdownAgentCommandRelayQueue } from './services/agentCommandRelay';
+import { stopAgentReconnectGrace } from './services/agentReconnectGrace';
+import { stopAgentStopDelivery } from './services/agentStopDelivery';
 import { startAgentDisconnectSubscriber, stopAgentDisconnectSubscriber } from './services/agentDisconnectSubscriber';
 import { startClusterWaiterSubscriber, stopClusterWaiterSubscriber } from './services/clusterWaiters';
 import { startAgentSocketRecheck, stopAgentSocketRecheck } from './services/agentSocketRecheck';
@@ -683,6 +686,10 @@ if (process.env.MCP_OAUTH_ENABLED === 'true') {
 
 // API routes
 const api = new Hono();
+
+// #13656 W3a2. Outermost on the API: it looks an agent's owner up after the
+// route's DB transaction has ended. A pass-through with BREEZE_API_SLOTS unset.
+api.use('*', apiSlotRouting());
 
 // Blocklist: routes that should NOT get fallback audit events.
 // Everything else under /api/v1/ with a mutating method WILL be audited.
@@ -1671,6 +1678,10 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
         // #13656 W2d: waiters can be settled from other processes until exit.
         stopClusterWaiterSubscriber,
         stopAgentSocketRecheck,
+        // #13656 W3b: sessions that wait for their agent, then the pending
+        // repeats of a session's stop; before the relay queues they use.
+        stopAgentReconnectGrace,
+        stopAgentStopDelivery,
         // #4134: per-instance producer handles (shared connection; hygiene).
         shutdownAgentCommandRelayQueue,
       ],

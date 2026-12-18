@@ -320,6 +320,7 @@ vi.mock('../../services/mfaPolicy', () => ({
   getEffectiveMfaPolicy: vi.fn(async () => ({
     required: false,
     allowedMethods: { totp: true, sms: true, passkey: true },
+    idpStepUpAllowed: false,
     pendingEnrollment: null,
     source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: false, graceWindow: 'none' as const },
   })),
@@ -826,6 +827,7 @@ describe('POST /login — MFA enrollment enforcement via effective policy (SR2-0
     vi.mocked(getEffectiveMfaPolicy).mockResolvedValue({
       required: true,
       allowedMethods: { totp: true, sms: true, passkey: true },
+      idpStepUpAllowed: false,
       pendingEnrollment: null,
       source: { roleForceMfa: false, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
     });
@@ -856,6 +858,7 @@ describe('POST /login — MFA enrollment enforcement via effective policy (SR2-0
     vi.mocked(getEffectiveMfaPolicy).mockResolvedValue({
       required: false,
       allowedMethods: { totp: true, sms: true, passkey: true },
+      idpStepUpAllowed: false,
       pendingEnrollment: { deadline },
       source: { roleForceMfa: true, settingsRequireMfa: false, killSwitchOff: false, graceWindow: 'active' as const },
     });
@@ -873,6 +876,7 @@ describe('POST /login — MFA enrollment enforcement via effective policy (SR2-0
     vi.mocked(getEffectiveMfaPolicy).mockResolvedValue({
       required: false,
       allowedMethods: { totp: true, sms: true, passkey: true },
+      idpStepUpAllowed: false,
       pendingEnrollment: null,
       source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: false, graceWindow: 'none' as const },
     });
@@ -933,6 +937,7 @@ describe('POST /login — writes epoch/status-bound pending MFA record (SR2-06)'
     vi.mocked(getEffectiveMfaPolicy).mockResolvedValue({
       required: false,
       allowedMethods: { totp: true, sms: false, passkey: true },
+      idpStepUpAllowed: false,
       pendingEnrollment: null,
       source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: false, graceWindow: 'none' as const },
     });
@@ -997,6 +1002,7 @@ describe('POST /login — writes epoch/status-bound pending MFA record (SR2-06)'
     vi.mocked(getEffectiveMfaPolicy).mockResolvedValue({
       required: false,
       allowedMethods: { totp: true, sms: false, passkey: false },
+      idpStepUpAllowed: false,
       pendingEnrollment: null,
       source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: false, graceWindow: 'none' as const },
     });
@@ -1050,6 +1056,7 @@ describe('POST /login — writes epoch/status-bound pending MFA record (SR2-06)'
     vi.mocked(getEffectiveMfaPolicy).mockResolvedValue({
       required: false,
       allowedMethods: { totp: true, sms: true, passkey: true },
+      idpStepUpAllowed: false,
       pendingEnrollment: null,
       source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: false, graceWindow: 'none' as const },
     });
@@ -1081,6 +1088,7 @@ describe('POST /login — writes epoch/status-bound pending MFA record (SR2-06)'
     vi.mocked(getEffectiveMfaPolicy).mockResolvedValue({
       required: false,
       allowedMethods: { totp: false, sms: false, passkey: false },
+      idpStepUpAllowed: false,
       pendingEnrollment: null,
       source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: false, graceWindow: 'none' as const },
     });
@@ -1114,6 +1122,7 @@ describe('POST /login — writes epoch/status-bound pending MFA record (SR2-06)'
     vi.mocked(getEffectiveMfaPolicy).mockResolvedValue({
       required: false,
       allowedMethods: { totp: false, sms: false, passkey: false },
+      idpStepUpAllowed: false,
       pendingEnrollment: null,
       source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: false, graceWindow: 'none' as const },
     });
@@ -1171,6 +1180,7 @@ describe('POST /login — MFA branch fails closed when Redis is unavailable (#61
     vi.mocked(getEffectiveMfaPolicy).mockResolvedValue({
       required: false,
       allowedMethods: { totp: true, sms: false, passkey: false },
+      idpStepUpAllowed: false,
       pendingEnrollment: null,
       source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: false, graceWindow: 'none' as const },
     });
@@ -2366,6 +2376,7 @@ describe('POST /login — SR2-23: a locked account is publicly indistinguishable
     vi.mocked(getEffectiveMfaPolicy).mockResolvedValue({
       required: false,
       allowedMethods: { totp: true, sms: true, passkey: true },
+      idpStepUpAllowed: false,
       pendingEnrollment: null,
       source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: false, graceWindow: 'none' as const },
     });

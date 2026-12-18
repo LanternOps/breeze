@@ -379,7 +379,11 @@
     "target": "Objetivo",
     "title": "Proxy de red",
     "tunnelDetails": "Detalles del túnel",
-    "tunnelId": "Identificación del túnel"
+    "tunnelId": "Identificación del túnel",
+    "agentMoved": {
+      "title": "Conexión interrumpida",
+      "body": "Abriendo la página de nuevo..."
+    }
   },
   "registryEditor": {
     "copyPath": "Copiar ruta",
@@ -482,6 +486,7 @@
     "title": "Administrador de archivos"
   },
   "remoteTerminal": {
+    "agentMoved": "Se interrumpió la conexión con el dispositivo. Se está iniciando una nueva sesión.",
     "connectedBang": "¡Conectado!",
     "connectingTo": "Conectándose a {{hostname}}...",
     "copySelection": "Copiar selección",
@@ -827,6 +832,7 @@
     "tunnel": "Túnel {{id}}"
   },
   "vncViewerPage": {
+    "agentMoved": "Se interrumpió la conexión con el dispositivo. Abriendo una nueva sesión...",
     "connecting": "Conectando...",
     "disconnect": "Desconectar",
     "errors": {

@@ -3,7 +3,8 @@
  * only what is true on main today. What two processes still get wrong is added
  * by the wave that fixes it (Task 3 of the plan): W2a lease convergence, W2b
  * pre-send retry after a move, W2d a waiter for a result that arrives on the
- * other process, W3a2 a viewer on the non-owner entry, W3b a forced move.
+ * other process, W3b a forced move. W3a2 (a viewer on the non-owner entry) is in
+ * slotRoutes.test.ts.
  *
  * Runs in order: the last test kills `api-2`.
  */

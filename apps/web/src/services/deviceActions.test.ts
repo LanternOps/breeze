@@ -6,7 +6,7 @@ vi.mock('@/stores/auth', () => ({
 }));
 
 import { fetchWithAuth } from '@/stores/auth';
-import { moveDeviceOrg, MOVE_DEVICE_ORG_TIMEOUT_MS, sendDeviceCommand } from './deviceActions';
+import { fetchLiveSessions, moveDeviceOrg, MOVE_DEVICE_ORG_TIMEOUT_MS, sendDeviceCommand } from './deviceActions';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -317,5 +317,28 @@ describe('moveDeviceOrg timeout (#7988)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('fetchLiveSessions slot handling', () => {
+  const sessions = [{ id: 's1' }];
+  const live = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+  it('with a slot URL, repeats the probe once under that prefix', async () => {
+    fetchMock
+      .mockResolvedValueOnce(live(409, { error: 'x', code: 'AGENT_ON_OTHER_SLOT', retryable: true, slotUrl: '/i/api-2' }))
+      .mockResolvedValueOnce(live(200, { data: { sessions } }));
+    await expect(fetchLiveSessions('dev-1')).resolves.toEqual(sessions);
+    expect(fetchMock.mock.calls).toEqual([
+      ['/devices/dev-1/sessions/live'],
+      ['/i/api-2/api/v1/devices/dev-1/sessions/live', undefined],
+    ]);
+  });
+
+  it('without one, issues the same request as before', async () => {
+    fetchMock.mockResolvedValueOnce(live(200, { data: { sessions } }));
+    await expect(fetchLiveSessions('dev-1')).resolves.toEqual(sessions);
+    expect(fetchMock.mock.calls).toEqual([['/devices/dev-1/sessions/live']]);
   });
 });

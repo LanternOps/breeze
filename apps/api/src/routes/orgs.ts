@@ -875,6 +875,7 @@ const partnerSettingsSchema = z.object({
     complexity: z.enum(['standard', 'strict', 'passphrase']).nullable().optional(),
     expirationDays: securityLimitSchemas.expirationDays.nullable().optional(),
     requireMfa: z.boolean().optional(),
+    allowIdpStepUp: z.boolean().optional(),
     // #5306 — how long a user whose ROLE forces MFA (roles.force_mfa) may keep
     // working before enrolment is enforced. Optional on purpose: a PATCH that
     // omits it must not overwrite a configured window with the default. 0 means
