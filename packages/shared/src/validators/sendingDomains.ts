@@ -94,7 +94,7 @@ function isValidALabel(label: string): boolean {
  * Trim, lowercase, strip trailing dots, reject structurally, then convert IDN
  * to its A-label via the WHATWG URL parser — which applies UTS-46 identically
  * in Node and every browser, so no punycode package is needed on either side.
- * `decodePunycode` above only checks that an `xn--` label decodes.
+ * `isValidALabel` above checks that each `xn--` label decodes and round-trips.
  */
 export function normalizeSendingDomain(input: string): NormalizeSendingDomainResult {
   const raw = (input ?? '').trim().toLowerCase();

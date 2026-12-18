@@ -65,13 +65,15 @@ echo "--- repo root: $REPO_ROOT"
 
 # ---------------------------------------------------------------------------
 # Toolchain. The Xcode Cloud image ships neither Node nor (reliably) CocoaPods,
-# but does ship Homebrew.
+# but does ship Homebrew. Root package.json requires the .node-version major
+# (engine-strict), and Homebrew's `node` formula is that major; there is no
+# node@26 keg yet.
 # ---------------------------------------------------------------------------
-if ! command -v node >/dev/null 2>&1; then
-  echo "--- installing Node"
-  brew install node@22
-  # Keg-only formula: not linked into PATH automatically.
-  PATH="$(brew --prefix node@22)/bin:$PATH"
+NODE_MAJOR="$(cut -d. -f1 .node-version)"
+if ! node --version 2>/dev/null | grep -q "^v$NODE_MAJOR\."; then
+  echo "--- installing Node $NODE_MAJOR"
+  brew install node
+  PATH="$(brew --prefix node)/bin:$PATH"
   export PATH
 fi
 echo "--- node $(node --version)"

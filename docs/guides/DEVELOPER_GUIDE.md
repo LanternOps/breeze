@@ -120,7 +120,7 @@ Partner (MSP)
 
 | Tool | Version | Purpose |
 |------|---------|---------|
-| Node.js | 20+ | Runtime for web and API |
+| Node.js | 26 (`.nvmrc`) | Runtime for web and API |
 | pnpm | 9+ | Package manager |
 | Docker & Docker Compose | Latest | Local services (PostgreSQL, Redis) |
 | Go | 1.21+ | Agent development |
