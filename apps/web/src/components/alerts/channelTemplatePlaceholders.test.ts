@@ -14,7 +14,9 @@ describe('channel template placeholders advertised by the form', () => {
     'resolvedValueValueHasReturnedToNormal',
   ])('every locale example %s only uses dispatcher-supplied names', (key) => {
     const localesDir = resolve(__dirname, '../../locales');
-    const locales = readdirSync(localesDir);
+    const locales = readdirSync(localesDir, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name);
     expect(locales.length).toBeGreaterThanOrEqual(8);
     for (const loc of locales) {
       const json = JSON.parse(readFileSync(resolve(localesDir, loc, 'alerts.json'), 'utf8'));
