@@ -69,6 +69,7 @@ references cite the function or constant; line numbers are given where they help
 | F14 | `routes/users.ts` mounts `authMiddleware`, which only accepts Breeze session access JWTs and always sets `principal: { kind: 'user_session' }`. API keys, service-principal keys and MCP OAuth grants authenticate elsewhere. `requireMfa()` refuses automation principals, and admits any other context when `ENABLE_2FA` is off. `requireInteractiveSession()` refuses every non-session principal regardless of MFA configuration. | `requireInteractiveSession`, `authMiddleware` (the `principal: { kind: 'user_session' }` context) and `requireMfa`/`hasSatisfiedMfa` in `middleware/auth.ts` |
 | F15 | Partner service principals live on `/partner-api`. No `users:*` scope exists in their registry. | `packages/shared/src/constants/partnerServicePrincipalScopes.ts`; `index.ts:999` |
 | F16 | A service principal's keys work only while its owner (`created_by`) is an active member of the partner, on a partner role with `orgAccess: 'all'` that still backs the key's scopes (#11815). Issuing or rotating a key, re-enabling the principal and widening it are owner-only. Any full-partner admin can disable it, trim it or revoke a key. There is no route that deletes a principal or transfers its ownership. | `services/partnerServicePrincipalOwnerAuthority.ts:46-62`; `routes/partnerServicePrincipals.ts:200-223,416-470,591` |
+| F16a | An **org** service principal (`service_principals`, `/service-principals`) is a different table and a different rule: it belongs to its org and is meant to outlive the people who manage it. Any caller with `orgs:write` on the org, partner staff included, can create it, rotate its key or disable it. Its key (`api_keys.principal_type = 'service'`) is authenticated against the principal alone: active status and scopes, never the creator. So no membership change, removal included, affects it on REST. `created_by` on the key is whoever minted, rotated or adopted it, the last person shown the secret. Over MCP the per-tool check reads that person's role and refuses tools once they are not an active member of the key's org. Rotation revokes the prior key, and an admin can adopt a key whose recorded owner has left (`migrate-key`, a new secret). | the `isServicePrincipalKey` branch of `apiKeyAuthMiddleware` (`middleware/apiKeyAuth.ts`); `authorizeServicePrincipalKey` in `services/apiKeyAuthorization.ts`; `rotateServicePrincipalKey` in `services/servicePrincipals.ts`; the `/:id/rotate` and `/:id/disable` routes in `routes/servicePrincipals.ts`; `serviceKeyOwnerDenial` in `services/aiGuardrails.ts`; `apps/docs/src/content/docs/reference/api-keys.mdx` ("Service principals") |
 | F17 | A human API key is re-checked on every request against its creator's **live** permissions on the key's org (org axis, then the org's partner). It is all or nothing: if the creator's current role no longer backs every stored scope, the key answers `401`. The creator's `credential_epoch`/`mfa_epoch` are checked, not `auth_epoch` (#7489; a legacy key with no credential snapshot keeps its `auth_epoch` binding). | the creator checks in `apiKeyAuthMiddleware` and `isApiKeyCreatorEpochStale` in `middleware/apiKeyAuth.ts`; `authorizeHumanApiKeyCreator` in `services/apiKeyAuthorization.ts` |
 | F18 | Step-up primitive: `StepUpOperation` union, single-use grants bound to `{ userId, operation, authEpoch, mfaEpoch, sid, resourceDigest }`, default TTL 300 s. Device move-org is the precedent for a cross-tenant move: `requireInteractiveSession` → permissions → `requireMfa`, grant validated before the transaction, then `lockActorAssurance` and consumption inside it, with `stepUp: 'grant' \| 'disabled_2fa'` in the audit. | `StepUpOperation`, `StepUpGrant`, `TTL_SECONDS`, `moveOrgResourceDigest`, `validateStepUpGrant` and `consumeStepUpGrant` in `services/mfaStepUpGrant.ts`; `STEP_UP_OPERATIONS` in `routes/auth/schemas.ts`; `lockActorAssurance` in `services/stepUpActorAssurance.ts`; `routes/devices/moveOrg.ts:103-107,225-245`; `services/deviceOrgMove/moveDeviceOrgInTransaction.ts:265-272`; `docs/superpowers/specs/2026-09-18-device-move-org-step-up-design.md` |
 | F19 | User audit rows go through `writeUserAudit`. Its `orgId` is the target org at org scope and `auth.orgId` (NULL) at partner scope. When `orgId` is NULL it passes the caller's `partnerId` (#12995), and `createAuditLog` (through `persistAuditLog`) keeps `partnerId` only when `orgId` is NULL. So partner-axis `user.*` rows carry the partner; rows written before #12995 have both NULL. | `resolveAuditOrgId` and `writeUserAudit` in `routes/users.ts`; `CreateAuditLogParams` and `persistAuditLog` in `services/auditService.ts` |
@@ -398,8 +399,10 @@ target's `users` row and `refresh_token_families` aren't reachable from the requ
     caller's partner, the target org and suspended orgs included. The partner bound is explicit
     because the transaction runs in system context. A key on another partner's org is left alone and
     answers `401` after the move: its creator has no membership there (refusals 4 and 6, F17).
-    Service-principal keys aren't touched (refusal 7 covers their principals). The returned rows
-    feed the audit after commit (D7). `revokeApiKey` isn't used here: it writes its
+    The returned rows feed the audit after commit (D7). Service-principal keys are not revoked
+    here. Partner service principals are refusal 7. Org service principals (F16a) are not covered
+    by refusal 7, which reads only `partner_service_principals`, and are left live on purpose: see
+    "Org service principals" below. `revokeApiKey` isn't used here: it writes its
     audit row through `createAuditLogAsync`, which commits outside the transaction, so a move that rolls back would leave rows for revocations that never happened.
 
 A deadlock error (`40P01`) that gets through anyway maps to `409` retry, not `500`.
@@ -430,6 +433,7 @@ the membership, so it survives the move.
 | Password, factors, passkeys, avatar, preferences | kept: same `users` row. The person signs in with the same password or passkey and lands in the org. Refusal 9 covers SSO-only accounts |
 | Human API keys they created | revoked, on every org of the caller's partner, in the transaction (step 10). The key's `status` is read on every request (`apiKeyAuthMiddleware`, `middleware/apiKeyAuth.ts:186-188`), so each answers `401` from the commit on. Keeping the keys the new org role still backs (F17) was rejected: those keys were minted by partner staff, the target org's admins never approved them, and the person can mint new ones as an org member if the new role allows it. The move dialog lists the keys with their orgs and says they will be revoked (D8) |
 | Partner service principals they own | blocked by refusal 7 |
+| Keys of org service principals, on orgs of the caller's partner, that they minted, rotated or adopted (F16a) | kept, on REST. Over MCP, tools are refused on every org but the target org, where the new org role applies. Listed in the move dialog with a rotation notice (D8) |
 
 **Service principals.** After a move, the owner check of #11815 fails for every principal the
 person owns, because the owner is no longer a partner member (F16). Every key then answers `401`,
@@ -442,6 +446,20 @@ delete or ownership-transfer route, so a disabled principal owned by someone who
 partner can never be re-enabled. The dialog says that plainly. An ownership-transfer route would
 let the operator keep the integration, but it is a separate change with its own authority
 questions, outside this spec.
+
+**Org service principals.** An org service principal (F16a) is not owned by its creator, and its
+key does not depend on them, so the move neither refuses nor revokes. Revoking those keys here
+would stop the orgs' integrations with no warning, the outage refusal 7 exists to prevent, and
+would treat a move more harshly than removal from the partner, which leaves them live too.
+Refusing would block the move on an object any admin of the org can manage without the person.
+What the move leaves is that the person may still hold a secret they were shown: the key keeps
+working on REST against an org they no longer belong to. Turnover leaves the same thing behind.
+Rotation closes it: a new key is issued and the old one revoked. So the move dialog (D8) lists
+the active service-principal keys whose `created_by` is the person, on orgs of the caller's partner
+(same bound as step 10), with the principal, the key prefix and the org, and recommends rotating
+each one that is not on the target org. The list is read again in the transaction and goes into
+the source row's audit details as `liveServicePrincipalKeys` (D7), so the record shows what was
+left live and where. The move does not wait for the rotation.
 
 Refusal 7 is a guard against an unannounced outage, not an invariant. `DELETE /users/:id` already
 leaves a removed member's principals ownerless today, with no refusal.
@@ -515,8 +533,9 @@ Every later lifecycle event treats it that way:
   `stepUp: 'grant' | 'disabled_2fa'`, and the cleanup result (`redisOk`, `oauthOk`,
   `teardownFailed`).
 - **Partner-internal details stay on the partner-axis row.** `previousPartnerRoleId`/`Name`,
-  `previousOrgAccess`, `previousOrgIds`, `previousUsersOrgId` and the revoked API keys of every org
-  of the partner (`id`, `orgId`, `keyPrefix`) go on the source row only. The target org's admins read the
+  `previousOrgAccess`, `previousOrgIds`, `previousUsersOrgId`, the revoked API keys of every org
+  of the partner (`id`, `orgId`, `keyPrefix`) and the org service-principal keys left live
+  (`liveServicePrincipalKeys`: `id`, `orgId`, `principalId`, `keyPrefix`, D6) go on the source row only. The target org's admins read the
   target row (`audit:read`), and those fields would show them the ids of the partner's other
   customers. The target row carries only `revokedApiKeyCount` for keys on the target org.
 - **Revoked API keys** also get one `api_key.revoke` row each, on the key's own org, written after
@@ -546,7 +565,10 @@ Every later lifecycle event treats it that way:
   **Move to organization…**. The dialog picks the org, role and sites, then lists any blockers from
   refusals 4 to 9 with a link to resolve each (refusal 6 can only point to support, D6). It lists the person's API keys on orgs of the
   caller's partner (the same bound as step 10), with name, prefix and org, under a warning that all
-  of them will be revoked by the move, and the confirm button names the count. It never shows a key
+  of them will be revoked by the move, and the confirm button names the count. A second list shows
+  the active org service-principal keys the person minted, rotated or adopted on those orgs
+  (D6, "Org service principals"). These stay live, and the dialog recommends rotating each one
+  outside the target org, with a link to its principal. It never shows a key
   or org of another partner. It warns that the person will be signed out everywhere and will sign
   in to the org with the same password or passkey, or, when the target org enforces SSO, through
   the org's provider (D6). It runs the step-up modal the device move dialog already uses.
@@ -623,7 +645,10 @@ Integration (real Postgres, `--maxWorkers 1` locally):
   `MEMBER_OF_ANOTHER_ORG`.
 - Login after a move resolves the org membership. The old refresh token is refused. Every human
   API key the person created, on the target org and on the partner's other orgs, answers `401`; a
-  service-principal key of the partner is untouched. A key of the same creator on another partner's
+  service-principal key of the partner is untouched. A key of an org service principal that the
+  person rotated on another org of the partner still authenticates on REST after the move, is
+  refused tools over MCP, appears in the dialog's second list and in the audit details, and stops
+  authenticating once an admin rotates it. A key of the same creator on another partner's
   org keeps its row unchanged, gets no `api_key.revoke` row and isn't in the list the dialog shows.
   A move that rolls back after step 10 leaves every key active.
 - `users.org_id` = internal org with no membership: overwritten. With a membership: refusal 6.
