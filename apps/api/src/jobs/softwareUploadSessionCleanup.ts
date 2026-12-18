@@ -215,8 +215,9 @@ export async function removeUploadSessionFiles(tempPath: string, label: string):
  * short system-scope transaction (every tenant's rows visible) that closes
  * before any file is stat'ed or removed. A run stops once it has removed
  * ORPHAN_SWEEP_MAX_REMOVALS files; later runs reach the rest. Returns the
- * number of files removed. A directory that cannot be read is logged and
- * reported, and counts as nothing removed: the sweep never fails the job run.
+ * number of files removed. A directory that cannot be read, or a row lookup
+ * that fails, is logged and reported and ends the sweep with what it removed so
+ * far: the sweep never fails the job run.
  */
 async function sweepOrphanUploadTempFiles(idleCutoff: Date, legacyCutoff: Date): Promise<number> {
   const dir = uploadSessionTempDir();
@@ -255,15 +256,16 @@ async function sweepOrphanUploadTempFiles(idleCutoff: Date, legacyCutoff: Date):
       }
       if (remaining() <= 0) break;
     }
+    if (batch.size > 0 && remaining() > 0) {
+      removed += await removeUnreferencedTempFiles(dir, batch, idleCutoff, remaining());
+    }
+    if (legacyRoot && legacyBatch.length > 0 && remaining() > 0) {
+      removed += await removeStaleLegacyStagingFiles(dir, legacyRoot, legacyBatch, legacyCutoff, remaining());
+    }
   } catch (err) {
-    console.error(`[SoftwareUploadSessionCleanup] Failed to read upload temp directory ${dir}:`, err);
+    // A directory read or a row lookup failed: the rest waits for a later run.
+    console.error(`[SoftwareUploadSessionCleanup] Orphan sweep of upload temp directory ${dir} stopped:`, err);
     captureException(err);
-  }
-  if (batch.size > 0 && remaining() > 0) {
-    removed += await removeUnreferencedTempFiles(dir, batch, idleCutoff, remaining());
-  }
-  if (legacyRoot && legacyBatch.length > 0 && remaining() > 0) {
-    removed += await removeStaleLegacyStagingFiles(dir, legacyRoot, legacyBatch, legacyCutoff, remaining());
   }
   return removed;
 }

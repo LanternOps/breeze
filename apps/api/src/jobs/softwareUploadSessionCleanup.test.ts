@@ -445,6 +445,18 @@ describe('softwareUploadSessionCleanup', () => {
       const run = () => capturedWorkerProcessor.current!({ name: __testOnly.JOB_NAME });
       const hoursAgo = (h: number) => Date.now() - h * 3_600_000;
 
+      it('a failed row lookup is reported and does not fail the run', async () => {
+        await initializeSoftwareUploadSessionCleanupWorker();
+        noStaleRows();
+        readdirMock.mockResolvedValueOnce([LEGACY_FILE, `session-${ORPHAN}.part`]);
+        const down = new Error('connection refused');
+        selectMock.mockImplementation(() => ({ from: () => ({ where: () => Promise.reject(down) }) }));
+
+        await expect(run()).resolves.toMatchObject({ deletedCount: 0, orphanFilesRemoved: 0 });
+        expect(captureException).toHaveBeenCalledWith(down);
+        expect(unlinkMock).not.toHaveBeenCalled();
+      });
+
       it('leaves a file whose status changed within the age limit, however old its modification time', async () => {
         await initializeSoftwareUploadSessionCleanupWorker();
         noStaleRows();
