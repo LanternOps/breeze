@@ -26,7 +26,8 @@ describe('the restart the patch task owes reaches an agent on another process (#
 
   beforeAll(async () => {
     redis = openRedis();
-    queue = new Queue('patch-job-devices', { connection: openRedis() });
+    // One client for both: BullMQ treats a client it is handed as shared, so `queue.close()` never quits it.
+    queue = new Queue('patch-job-devices', { connection: redis });
     await stackSettled();
     const admin = await Admin.login(API_1);
     agent = await SimAgent.enroll(API_2, await admin.enrollmentKey(API_1));

@@ -27,6 +27,10 @@ vi.mock('../../jobs/workerObservability', () => ({ attachWorkerObservability: vi
 
 import * as redisA from '../../services/redis';
 import * as relayA from '../../services/agentCommandRelay';
+import * as presenceA from '../../services/agentPresence';
+import * as registryA from '../../services/instanceRegistry';
+import * as wsA from '../../routes/agentWs';
+import * as workerA from '../../jobs/agentCommandRelayWorker';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 import type { AgentCommand } from '../../routes/agentWs';
 
@@ -56,17 +60,33 @@ async function loadOwner(): Promise<Owner> {
 const RUN = randomUUID().slice(0, 8);
 let B: Owner;
 
-/** The agent's socket on B; the ids of the command frames it received, in order. */
-function socketOnB(agentId: string): string[] {
+/**
+ * The agent's socket on B, with the connection token its presence lease names (the socket's own, as in
+ * production); the ids of the command frames it received, in order.
+ */
+function socketOnB(agentId: string, connectionToken = 'tok-b'): string[] {
+  return socketOn(B.ws, agentId, connectionToken);
+}
+
+function socketOn(ws: typeof import('../../routes/agentWs'), agentId: string, connectionToken: string): string[] {
   const ids: string[] = [];
-  B.ws.registerConnection(agentId, {
+  ws.registerConnection(agentId, {
     readyState: 1,
     send: (data: string) => {
       const frame = JSON.parse(data) as { id?: string };
       if (frame.id) ids.push(frame.id);
     },
-  }, { partnerId: 'partner-follow-up-order', trustState: 'trusted' });
+  }, { partnerId: 'partner-follow-up-order', trustState: 'trusted', connectionToken });
   return ids;
+}
+
+/** The registry's own checks over the grace that ends now: every other live process is then a proven peer. */
+async function watchRegistry(registry: typeof import('../../services/instanceRegistry')): Promise<void> {
+  const { UNSUPPORTED_TOPOLOGY_GRACE_MS, INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS, checkInstanceTopology } = registry;
+  const now = Date.now();
+  for (let ago = UNSUPPORTED_TOPOLOGY_GRACE_MS; ago >= 0; ago -= INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS) {
+    await checkInstanceTopology(now - ago);
+  }
 }
 
 const command = (label: string): AgentCommand => ({ id: `${label}-${randomUUID()}`, type: 'network_ping', payload: { probe: true } });
@@ -99,6 +119,7 @@ beforeAll(async () => {
 
 afterEach(async () => {
   await B.worker.shutdownAgentCommandRelayWorker();
+  await workerA.shutdownAgentCommandRelayWorker();
 });
 
 afterAll(async () => {
@@ -167,6 +188,96 @@ describe('a relayed send waits on the owner for its follow-up deliveries (#14423
     await owed.ended;
     await new Promise((resolve) => { setTimeout(resolve, 250); });
     expect(received.filter((id) => id === late.id)).toEqual([]);
+    B.ws.disconnectAgent(agentId);
+  }, 20_000);
+
+  // The relay consumer serves every agent with a fixed number of slots (25). A send waiting for one agent's
+  // follow-up must not hold one, or 25 of them stall every other agent's sends (#14423).
+  it('thirty relayed sends waiting behind one agent\'s follow-up do not delay a send to another agent', async () => {
+    const busy = `agent-order-${RUN}-busy`;
+    const other = `agent-order-${RUN}-other`;
+    await B.worker.initializeAgentCommandRelayWorker();
+    const busyReceived = socketOnB(busy);
+    const otherReceived = socketOnB(other);
+    await B.presence.setAgentPresence(busy, { instanceId: B.id, connectionToken: 'tok-b' });
+    await B.presence.setAgentPresence(other, { instanceId: B.id, connectionToken: 'tok-b' });
+
+    const followUp = command('follow-up');
+    const owed = followUpOnB(busy, followUp);
+    const waiting = Array.from({ length: 30 }, (_, i) => command(`waiting-${i}`));
+    const outcomes = Promise.all(waiting.map((frame) => relayA.dispatchCommandToAgent(busy, frame, { forceRelay: true })));
+
+    try {
+      // Every waiting job has reached B's consumer.
+      await new Promise((resolve) => { setTimeout(resolve, 750); });
+      const otherFrame = command('other');
+      const started = Date.now();
+      await expect(relayA.dispatchCommandToAgent(other, otherFrame, { forceRelay: true }))
+        .resolves.toEqual({ status: 'sent', via: 'relay' });
+      expect(Date.now() - started).toBeLessThan(1_500);
+      expect(otherReceived).toEqual([otherFrame.id]);
+      expect(busyReceived).toEqual([]);
+    } finally {
+      owed.release();
+    }
+    await owed.ended;
+    expect((await outcomes).every(({ status }) => status === 'sent')).toBe(true);
+    expect(busyReceived[0]).toBe(followUp.id);
+    expect([...busyReceived].sort()).toEqual([followUp.id, ...waiting.map(({ id }) => id)].sort());
+    B.ws.disconnectAgent(busy);
+    B.ws.disconnectAgent(other);
+  }, 30_000);
+
+  // The lease is checked after the wait, not only before it: an agent that reconnected to another process meanwhile
+  // is reached there, and the socket it left on B (closing, not yet gone) gets nothing.
+  it('an agent that reconnects to another process during the wait is reached there, through the relay\'s retry', async () => {
+    const agentId = `agent-order-${RUN}-moved`;
+    await B.worker.initializeAgentCommandRelayWorker();
+    await workerA.initializeAgentCommandRelayWorker();
+    // Only a producer that has proven another API process retries.
+    await watchRegistry(registryA);
+    expect(registryA.provenPeerInstances()).toContain(B.id);
+    const leftOnB = socketOnB(agentId);
+    await B.presence.setAgentPresence(agentId, { instanceId: B.id, connectionToken: 'tok-b' });
+
+    const owed = followUpOnB(agentId, command('follow-up'));
+    const moving = command('moving');
+    const relayed = relayA.dispatchCommandToAgent(agentId, moving, { forceRelay: true });
+    let onA: string[] = [];
+    try {
+      await new Promise((resolve) => { setTimeout(resolve, 400); });
+      onA = socketOn(wsA, agentId, 'tok-a');
+      await presenceA.setAgentPresence(agentId, { instanceId: INSTANCE_ID, connectionToken: 'tok-a' });
+    } finally {
+      owed.release();
+    }
+    await owed.ended;
+    await expect(relayed).resolves.toEqual({ status: 'sent', via: 'relay' });
+    expect(onA).toEqual([moving.id]);
+    expect(leftOnB.filter((id) => id === moving.id)).toEqual([]);
+    wsA.disconnectAgent(agentId);
+    B.ws.disconnectAgent(agentId);
+  }, 30_000);
+
+  // The socket generation is compared with no await before the write: the job names the connection its lease named,
+  // and a newer socket of the agent here (its lease not yet rewritten) is not that one. Answered as "not the owner
+  // here", with the claim given back, so the producer re-reads the lease.
+  it('a job for a socket the agent has since replaced on the owner is not written to the new one', async () => {
+    const agentId = `agent-order-${RUN}-replaced`;
+    const replacement = socketOnB(agentId, 'tok-b2');
+    await B.presence.setAgentPresence(agentId, { instanceId: B.id, connectionToken: 'tok-b1' });
+    const frame = command('replaced');
+    const expiresAt = Date.now() + relayA.RELAY_DELIVERY_DEADLINE_MS;
+    const data = {
+      relayId: randomUUID(), agentId, commandId: frame.id, targetInstanceId: B.id, connectionToken: 'tok-b1', expiresAt,
+      sealedCommand: relayA.sealRelayCommand(frame, { agentId, commandId: frame.id, targetInstanceId: B.id, expiresAt }),
+    };
+
+    await B.worker.processAgentCommandRelayJob({ name: relayA.RELAY_SEND_JOB_NAME, data, timestamp: Date.now() } as never);
+
+    expect(replacement).toEqual([]);
+    await expect(relayA.pollRelayAck(data.relayId, 1_000)).resolves.toEqual({ status: 'owner_mismatch' });
+    expect(await B.redis.getRedis()!.get(`agent-relay-claim:${agentId}:${frame.id}`)).toBeNull();
     B.ws.disconnectAgent(agentId);
   }, 20_000);
 });

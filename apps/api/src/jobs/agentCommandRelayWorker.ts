@@ -7,6 +7,7 @@ import { INSTANCE_ID } from '../services/instanceIdentity';
 import { readAgentPresence } from '../services/agentPresence';
 import { captureException } from '../services/sentry';
 import { workerReadinessRegistry } from '../services/workerReadinessRegistry';
+import { localAgentSockets } from '../services/localAgentSockets';
 import { earlierFollowUps } from '../services/commandResultFollowUp';
 import {
   agentCommandRelayQueueName,
@@ -122,6 +123,56 @@ async function processRelaySendJob(d: RelayJobData): Promise<void> {
   if (Date.now() >= d.expiresAt) return ack({ status: 'expired' });
   if (!isAgentConnected(d.agentId)) return ack({ status: 'offline', beforeClaim: true });
 
+  // A follow-up this process owes the agent because of a command result goes
+  // first, as for a send that starts here (`dispatchCommandToAgent`): a
+  // result that arrives over the agent's socket is handled on this process,
+  // the owner, so its follow-ups take their turn here (#14423). With none
+  // under way, which is nearly always, it is one map lookup and no await.
+  //
+  // The wait is never spent in a worker slot: the consumer serves every agent
+  // with `concurrency` slots, and sends held behind one agent's follow-up
+  // would stall every other agent's sends, evictions and one-shot deliveries.
+  // The job ends here and the send continues outside the slot, once the turn
+  // has ended or at this command's delivery deadline, with every check below
+  // made after the wait. Only `relay-send` jobs wait.
+  const followUps = earlierFollowUps(d.agentId);
+  if (followUps) {
+    sendAfterFollowUps(d, followUps);
+    return;
+  }
+  return sendRelayed(d);
+}
+
+/** Relay sends waiting outside a worker slot for an owed follow-up (#14423); shutdown lets them end. */
+const sendsAwaitingFollowUps = new Set<Promise<void>>();
+
+function sendAfterFollowUps(d: RelayJobData, followUps: Promise<unknown>): void {
+  const sending: Promise<void> = (async () => {
+    await beforeTransportDeadline(followUps, d.expiresAt);
+    await sendRelayed(d);
+  })()
+    .catch(async (err: unknown) => {
+      // In a slot a throw failed the job and the producer's ack wait ran out; here it is answered.
+      console.error('[AgentCommandRelayWorker] a relay send waiting for a follow-up failed', {
+        relayId: d.relayId, commandId: d.commandId, error: err instanceof Error ? err.message : String(err),
+      });
+      captureException(err instanceof Error ? err : new Error(String(err)));
+      await writeRelayAckPayload(d.relayId, {
+        status: 'infrastructure_error', message: 'relay send failed after waiting for a follow-up',
+      } satisfies RelaySendAck).catch(() => {});
+    })
+    .finally(() => { sendsAwaitingFollowUps.delete(sending); });
+  sendsAwaitingFollowUps.add(sending);
+}
+
+/** The send itself: every check from the lease to the write, made when the send can go. */
+async function sendRelayed(d: RelayJobData): Promise<void> {
+  const ack = (outcome: RelaySendAck) => writeRelayAckPayload(d.relayId, outcome);
+
+  // Again after a wait, which may have used up the deadline or seen the agent go.
+  if (Date.now() >= d.expiresAt) return ack({ status: 'expired' });
+  if (!isAgentConnected(d.agentId)) return ack({ status: 'offline', beforeClaim: true });
+
   const lease = await readAgentPresence(d.agentId);
   if (
     !lease
@@ -164,24 +215,26 @@ async function processRelaySendJob(d: RelayJobData): Promise<void> {
     return ack({ status: 'infrastructure_error', message: 'relay envelope failed to open (tamper or key mismatch)' });
   }
 
-  // A follow-up this process owes the agent because of a command result goes
-  // first, as for a send that starts here (`dispatchCommandToAgent`): a
-  // result that arrives over the agent's socket is handled on this process,
-  // the owner, so its follow-ups take their turn here (#14423). The wait ends
-  // with them, or at this command's delivery deadline, which the check below
-  // then answers. With none under way, which is nearly always, it is one map
-  // lookup and no await.
-  const followUps = earlierFollowUps(d.agentId);
-  if (followUps) await beforeTransportDeadline(followUps, d.expiresAt);
-
-  // Re-checked here, not only on entry (#4142): the presence read, the claim
-  // and any wait above take time, and once `expiresAt` passes the producer may
-  // already have answered its caller, which then acts on that answer.
+  // Re-checked here, not only on entry (#4142): the presence read and the
+  // claim take time, and once `expiresAt` passes the producer may already
+  // have answered its caller, which then acts on that answer.
   if (Date.now() >= d.expiresAt) {
     await releaseRelaySendClaim(d.agentId, d.commandId);
     return ack({ status: 'expired' });
   }
 
+  // The socket generation, with no await between this and the write (#14423):
+  // the job names the connection its lease named, and the lease was read
+  // before the claim's round trip. A newer socket of the agent here, whose
+  // lease is not yet rewritten, is not that connection: answered as "not the
+  // owner here", before any write and with the claim given back, so the
+  // producer re-reads the lease and relays again. No live socket here is left
+  // to the write, which answers `offline` as before.
+  const liveToken = localAgentSockets()?.liveSocketToken(d.agentId) ?? null;
+  if (liveToken !== null && liveToken !== d.connectionToken) {
+    await releaseRelaySendClaim(d.agentId, d.commandId);
+    return ack({ status: 'owner_mismatch' });
+  }
   const written = writeCommandToLocalSocket(d.agentId, command);
   switch (written) {
     case 'written':
@@ -677,6 +730,8 @@ export async function shutdownAgentCommandRelayWorker(): Promise<void> {
       console.error(`[AgentCommandRelayWorker] closing the consumer for ${state.queueName} failed; draining anyway:`, err);
     }
   }
+  // Sends that left their slot to wait for a follow-up end by their delivery deadline (#14423).
+  await Promise.allSettled([...sendsAwaitingFollowUps]);
   try {
     const result = await drainRelayQueue(state.queueName);
     if (result.removed) {
