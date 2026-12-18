@@ -275,7 +275,7 @@ vi.mock('./tunnelWs', () => ({
 
 vi.mock('./agentMoveTeardown', () => ({ agentSocketEnded: vi.fn(), endRemoteSessionsOnAgentMove: vi.fn() }));
 vi.mock('../services/agentReconnectGrace', () => ({ agentReconnectedHere: vi.fn(), agentOnlineWriteSettled: vi.fn() }));
-vi.mock('../services/agentStopDelivery', () => ({ deliverAgentStop: vi.fn(), noteAgentStopAnswer: vi.fn(() => false) }));
+vi.mock('../services/agentStopDelivery', () => ({ deliverAgentStopUntilTaken: vi.fn(), noteAgentStopAnswer: vi.fn(() => false) }));
 vi.mock('./tunnelRelayState', () => ({
   releaseTunnelRelayState: vi.fn(() => true),
   noteTunnelAgentDisconnected: vi.fn(),
@@ -508,7 +508,7 @@ vi.mock('../services/sentry', async (importOriginal) => {
 
 import { agentSocketEnded, endRemoteSessionsOnAgentMove } from './agentMoveTeardown';
 import { agentOnlineWriteSettled, agentReconnectedHere } from '../services/agentReconnectGrace';
-import { deliverAgentStop, noteAgentStopAnswer } from '../services/agentStopDelivery';
+import { deliverAgentStopUntilTaken, noteAgentStopAnswer } from '../services/agentStopDelivery';
 import { localAgentSockets } from '../services/localAgentSockets';
 import { holdsLiveAgentSocket } from './liveAgentSocket';
 import { db, runOutsideDbContext, withSystemDbAccessContext, withDbAccessContext } from '../db';
@@ -2793,7 +2793,7 @@ describe('agent websocket command results', () => {
     const TUNNEL = '44444444-4444-4444-8444-444444444444';
     const OPEN = ['pending', 'connecting', 'active'];
     beforeEach(() => {
-      vi.mocked(deliverAgentStop).mockClear();
+      vi.mocked(deliverAgentStopUntilTaken).mockClear();
       vi.mocked(noteAgentStopAnswer).mockReset().mockReturnValue(false);
       vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
     });
@@ -2850,7 +2850,7 @@ describe('agent websocket command results', () => {
 
     it('an open that succeeds after its tunnel was closed is closed again, under an id the agent has not seen', async () => {
       await answer(opened, false, 'disconnected');
-      expect(deliverAgentStop).toHaveBeenCalledExactlyOnceWith('agent-123', {
+      expect(deliverAgentStopUntilTaken).toHaveBeenCalledExactlyOnceWith('agent-123', {
         id: `tun-close-${TUNNEL}-late`, type: 'tunnel_close', payload: { tunnelId: TUNNEL },
       });
     });
@@ -2862,7 +2862,7 @@ describe('agent websocket command results', () => {
     ])('but not when %s', async (_name, status, slots) => {
       vi.stubEnv('BREEZE_API_SLOTS', slots);
       await answer(opened, false, status);
-      expect(deliverAgentStop).not.toHaveBeenCalled();
+      expect(deliverAgentStopUntilTaken).not.toHaveBeenCalled();
     });
 
     it('the answer to a stop goes to its delivery, with the authenticated agent', async () => {
