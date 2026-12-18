@@ -5892,6 +5892,20 @@
       "hidden_one": "{{count}} guest VM hidden — click to expand",
       "hidden_other": "{{count}} guest VMs hidden — click to expand",
       "guestOf": "Guest VM of {{host}}"
+    },
+    "multiboot": {
+      "inactive": "· inactive",
+      "expectedOffline": "Expected offline",
+      "lastSeen": "Last seen {{time}}",
+      "agentVersion": "Agent v{{version}}",
+      "allOffline": "Linked multi-boot profile — all boot profiles of this machine are offline.",
+      "profileOf": "Linked boot profile of {{name}}",
+      "show_one": "Show the expected offline profile of {{name}}",
+      "show_other": "Show the {{count}} expected offline profiles of {{name}}",
+      "hide_one": "Fold the expected offline profile of {{name}}",
+      "hide_other": "Fold the {{count}} expected offline profiles of {{name}}",
+      "leadTitle_one": "Multi-boot machine: {{count}} expected offline profile on this page",
+      "leadTitle_other": "Multi-boot machine: {{count}} expected offline profiles on this page"
     }
   },
   "admissions": {
