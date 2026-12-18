@@ -64,5 +64,10 @@
   "EXPORT_TOO_LARGE": "Hay demasiadas filas para exportar. Acote el filtro a 10,000 filas o menos.",
   "TRIGGER_LIMIT": "Esta automatización tiene más disparadores de los que admite. Quite uno y vuelva a guardar.",
   "TRIGGER_INVALID": "Un disparador o el periodo de espera no es válido. Revise la programación o el evento y vuelva a guardar.",
-  "TRIGGER_CONFLICT": "El disparador se cambió de dos formas a la vez. Vuelva a cargar la automatización y guarde de nuevo."
+  "TRIGGER_CONFLICT": "El disparador se cambió de dos formas a la vez. Vuelva a cargar la automatización y guarde de nuevo.",
+  "BITLOCKER_SUSPEND_DELAY": "La política de parches de este dispositivo suspende BitLocker antes de los reinicios, así que este reinicio debe enviarse sin demora.",
+  "BITLOCKER_SUSPEND_NOT_ALLOWED": "Un comando no puede pedirle al dispositivo que suspenda BitLocker. Solo las reglas de reinicio de Breeze pueden hacerlo.",
+  "BITLOCKER_CHOICE_NOT_APPLICABLE": "La opción de BitLocker solo se aplica a los reinicios.",
+  "BITLOCKER_CHOICE_MISPLACED": "La opción de BitLocker está en el lugar equivocado. Envíe bitLockerChoice en el nivel superior de la solicitud, con el valor policy o none.",
+  "BITLOCKER_CHOICE_NOT_ACCEPTED": "Esta acción no acepta una opción de BitLocker. Envíe el reinicio como un comando de dispositivo."
 }

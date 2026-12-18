@@ -64,5 +64,10 @@
   "EXPORT_TOO_LARGE": "Dışa aktarılacak çok fazla satır var. Filtreyi 10.000 satır veya daha azına daraltın.",
   "TRIGGER_LIMIT": "Bu otomasyonda alabileceğinden fazla tetikleyici var. Birini kaldırıp yeniden kaydedin.",
   "TRIGGER_INVALID": "Bir tetikleyici veya sessiz dönem geçerli değil. Zamanlamayı veya olayı kontrol edip yeniden kaydedin.",
-  "TRIGGER_CONFLICT": "Tetikleyici aynı anda iki şekilde değiştirildi. Otomasyonu yeniden yükleyip tekrar kaydedin."
+  "TRIGGER_CONFLICT": "Tetikleyici aynı anda iki şekilde değiştirildi. Otomasyonu yeniden yükleyip tekrar kaydedin.",
+  "BITLOCKER_SUSPEND_DELAY": "Bu cihazın yama ilkesi yeniden başlatmalardan önce BitLocker'ı askıya alır, bu yüzden bu yeniden başlatma gecikme olmadan gönderilmelidir.",
+  "BITLOCKER_SUSPEND_NOT_ALLOWED": "Bir komut cihazdan BitLocker'ı askıya almasını isteyemez. Bunu yalnızca Breeze'in yeniden başlatma kuralları yapabilir.",
+  "BITLOCKER_CHOICE_NOT_APPLICABLE": "BitLocker seçimi yalnızca yeniden başlatmalar için geçerlidir.",
+  "BITLOCKER_CHOICE_MISPLACED": "BitLocker seçimi yanlış yerde. bitLockerChoice alanını isteğin en üst düzeyinde, policy veya none değeriyle gönderin.",
+  "BITLOCKER_CHOICE_NOT_ACCEPTED": "Bu işlem BitLocker seçimi kabul etmez. Yeniden başlatmayı bunun yerine cihaz komutu olarak gönderin."
 }
