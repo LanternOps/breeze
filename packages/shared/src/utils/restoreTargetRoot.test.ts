@@ -85,6 +85,22 @@ describe('isVolumeRootRestoreTarget cost (#12654)', () => {
     expect(large, `work units at 200k=${large}`).toBeLessThanOrEqual(200_000 * 4);
   });
 
+  // The counts above only see the work the meter counts. This is the coarse
+  // end-to-end guard on each exported entry point: one call on the largest
+  // input must finish under a ceiling far above any observed time (200
+  // calls per case under load: min 0.05 ms, median 2.4 ms, max 23.5 ms), so
+  // only a catastrophic regression, counted or not, can trip it. No ratios
+  // between sizes: those were the flaky part (#14422).
+  const CEILING_MS = 2000;
+  it.each(cases)('%s: exported functions finish under the ceiling at 200k', (_name, build) => {
+    const input = build(200_000);
+    for (const run of [() => isVolumeRootRestoreTarget(input), () => classifyRestoreTarget(input)]) {
+      const start = performance.now();
+      run();
+      expect(performance.now() - start).toBeLessThan(CEILING_MS);
+    }
+  });
+
   it.each(['.', ' '])('trim scans every character of a %j run', (ch) => {
     const work = measureRestoreTargetWork(`C:\\${ch.repeat(50_000)}\\x`);
     expect(work).toBeGreaterThanOrEqual(50_000);
