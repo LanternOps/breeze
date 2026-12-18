@@ -4637,7 +4637,8 @@
       "failed": "Impossibile modificare lo smistamento da parte dei tecnici.",
       "loadFailed": "Impossibile caricare l'impostazione dello smistamento da parte dei tecnici.",
       "description": "Finché è attivato, i tecnici limitati a organizzazioni selezionate possono aprire questa area di attesa e assegnare o ricollegare i dispositivi in attesa alle organizzazioni che gestiscono. Chiavi di distribuzione, scadenza ed entrambi gli interruttori restano agli amministratori completi del partner. Attivarlo richiede un secondo fattore; disattivarlo ha effetto subito.",
-      "exposure": "Ognuno di questi tecnici vede tutti i dispositivi in attesa del partner, compresi nome host e numero di serie di dispositivi che possono appartenere a clienti che non gestisce."
+      "exposure": "Ognuno di questi tecnici vede tutti i dispositivi in attesa del partner, compresi nome host e numero di serie di dispositivi che possono appartenere a clienti che non gestisce.",
+      "stepUpIntro": "Questo consente ai tecnici limitati alle organizzazioni selezionate di vedere tutti i dispositivi in attesa del partner, quindi richiede il tuo secondo fattore."
     }
   },
   "assignParkedDialog": {

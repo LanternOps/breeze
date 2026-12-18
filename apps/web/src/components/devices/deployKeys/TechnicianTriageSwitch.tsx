@@ -29,7 +29,7 @@ export default function TechnicianTriageSwitch({ partnerId, resolvedPartnerId }:
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const stepUp = useDeployKeyStepUp('technician-triage-switch');
+  const stepUp = useDeployKeyStepUp('technician-triage-switch', 'deployKeys.technicianTriage.stepUpIntro');
 
   const load = useCallback(async () => {
     setLoadFailed(false);

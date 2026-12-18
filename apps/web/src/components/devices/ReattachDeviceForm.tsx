@@ -423,6 +423,8 @@ export default function ReattachDeviceForm({
         </p>
       )}
 
+      {/* A request this person cannot make asks for no confirmations (§9.3). */}
+      {!needsFullAdmin && (<>
       <label className="flex items-start gap-2 text-sm">
         <input
           type="checkbox"
@@ -481,6 +483,7 @@ export default function ReattachDeviceForm({
           />
         </div>
       )}
+      </>)}
 
       {phase === 'stepUp' && (
         noUsableFactor ? (
@@ -533,7 +536,7 @@ export default function ReattachDeviceForm({
         >
           {t('reattachDialog.cancel')}
         </button>
-        {!noUsableFactor && (
+        {!noUsableFactor && !needsFullAdmin && (
           <button
             type="button"
             onClick={handleSubmit}

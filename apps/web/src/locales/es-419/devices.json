@@ -4637,7 +4637,8 @@
       "failed": "No se pudo cambiar la clasificación por técnicos.",
       "loadFailed": "No se pudo cargar la configuración de clasificación por técnicos.",
       "description": "Mientras esté encendida, los técnicos limitados a organizaciones seleccionadas pueden abrir esta área de espera y asignar o volver a vincular dispositivos en espera a las organizaciones que administran. Las claves de implementación, la expiración y ambos interruptores siguen a cargo de los administradores completos del partner. Encenderla requiere un segundo factor; apagarla surte efecto de inmediato.",
-      "exposure": "Cada uno de esos técnicos ve todos los dispositivos en espera del partner, incluido el nombre de host y el número de serie de dispositivos que pueden pertenecer a clientes que no administra."
+      "exposure": "Cada uno de esos técnicos ve todos los dispositivos en espera del partner, incluido el nombre de host y el número de serie de dispositivos que pueden pertenecer a clientes que no administra.",
+      "stepUpIntro": "Esto permite que los técnicos limitados a organizaciones seleccionadas vean todos los dispositivos en espera del socio, por eso requiere su segundo factor."
     }
   },
   "assignParkedDialog": {

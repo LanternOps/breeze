@@ -44,7 +44,11 @@ function isStepUpRequired(err: unknown): boolean {
  * `run` resolves true when the request went through, false otherwise (the
  * prompt opened, or it failed and runAction already said why).
  */
-export function useDeployKeyStepUp(testIdPrefix: string): {
+/**
+ * `introKey` names the line under the prompt's heading that says why the action
+ * needs a second factor; the key tab's default speaks of enrolling machines.
+ */
+export function useDeployKeyStepUp(testIdPrefix: string, introKey = 'deployKeys.stepUp.intro'): {
   run: (request: DeployKeyStepUpRequest) => Promise<boolean>;
   prompt: ReactNode;
   pending: boolean;
@@ -150,7 +154,7 @@ export function useDeployKeyStepUp(testIdPrefix: string): {
       className="space-y-2 rounded-md border border-primary/40 p-3"
     >
       <p id={`${testIdPrefix}-stepup-heading`} className="text-sm font-medium">{t('deployKeys.stepUp.heading')}</p>
-      <p className="text-xs text-muted-foreground">{t('deployKeys.stepUp.intro')}</p>
+      <p className="text-xs text-muted-foreground" data-testid={`${testIdPrefix}-stepup-intro`}>{t(/* i18n-dynamic */ introKey)}</p>
       {tier === 'password' ? (
         <p role="alert" className="text-sm text-destructive">{t('deployKeys.stepUp.noFactor')}</p>
       ) : tier === 'totp' ? (

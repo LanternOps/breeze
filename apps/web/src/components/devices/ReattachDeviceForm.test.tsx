@@ -506,12 +506,14 @@ describe('ReattachDeviceForm', () => {
 
 // #8318 §9.3 (wave H): a technician on a parked source a deploy key enrolled.
 describe('ReattachDeviceForm — technician on a deploy-key-parked source', () => {
-  it('a hint candidate says a full partner admin is needed and never enables the request', async () => {
-    const user = userEvent.setup();
+  it('a hint candidate says a full partner admin is needed and offers no request', () => {
     renderForm({ candidate: reattachCandidate({ evidenceLevel: 'hint' }), fullAdminRequiredForHint: true });
     expect(screen.getByTestId('reattach-needs-full-admin').textContent).toContain('full partner administrator');
-    await fillGates(user);
-    expect(submitButton().disabled).toBe(true);
+    // No confirmations to fill and no request button: only Cancel.
+    expect(screen.queryByTestId('reattach-possession')).toBeNull();
+    expect(screen.queryByTestId('reattach-confirm-name')).toBeNull();
+    expect(screen.queryByTestId('reattach-submit')).toBeNull();
+    expect(screen.getByTestId('reattach-cancel')).toBeTruthy();
   });
 
   it('a TPM key candidate is unaffected', async () => {

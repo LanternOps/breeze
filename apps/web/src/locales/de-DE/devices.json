@@ -4637,7 +4637,8 @@
       "failed": "Die Techniker-Triage konnte nicht geändert werden.",
       "loadFailed": "Die Einstellung der Techniker-Triage konnte nicht geladen werden.",
       "description": "Solange dies eingeschaltet ist, können Techniker mit Zugriff auf ausgewählte Organisationen diesen Wartebereich öffnen und wartende Geräte den Organisationen zuweisen oder neu verknüpfen, die sie verwalten. Bereitstellungsschlüssel, Ablauf und beide Schalter bleiben bei vollständigen Partneradministratoren. Das Einschalten erfordert einen zweiten Faktor; das Ausschalten wirkt sofort.",
-      "exposure": "Jeder dieser Techniker sieht alle wartenden Geräte des Partners, einschließlich Hostname und Seriennummer von Geräten, die Kunden gehören können, die er nicht verwaltet."
+      "exposure": "Jeder dieser Techniker sieht alle wartenden Geräte des Partners, einschließlich Hostname und Seriennummer von Geräten, die Kunden gehören können, die er nicht verwaltet.",
+      "stepUpIntro": "Damit sehen Techniker, die auf ausgewählte Organisationen beschränkt sind, alle wartenden Geräte des Partners. Daher ist Ihr zweiter Faktor erforderlich."
     }
   },
   "assignParkedDialog": {

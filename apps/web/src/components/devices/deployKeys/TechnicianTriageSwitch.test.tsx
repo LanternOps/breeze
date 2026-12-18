@@ -78,7 +78,10 @@ describe('TechnicianTriageSwitch', () => {
     mintMock.mockResolvedValue(GRANT);
     render(<TechnicianTriageSwitch partnerId={null} resolvedPartnerId={PARTNER} />);
     await user.click(await screen.findByTestId('technician-triage-on'));
-    await user.type(await screen.findByTestId('technician-triage-switch-stepup-code'), '123456');
+    const code = await screen.findByTestId('technician-triage-switch-stepup-code');
+    // The prompt says why this switch needs a factor, not the deploy-key switch's reason.
+    expect(screen.getByTestId('technician-triage-switch-stepup-intro').textContent).toContain('technicians limited to selected organizations');
+    await user.type(code, '123456');
     await user.click(screen.getByTestId('technician-triage-switch-stepup-confirm'));
     await waitFor(() => expect(screen.getByTestId('technician-triage-state').textContent).toContain('On'));
     expect(mintMock).toHaveBeenCalledWith({
