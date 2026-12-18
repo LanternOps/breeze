@@ -972,6 +972,7 @@ function toSnapshotResponse(row: typeof backupSnapshots.$inferSelect, blockers?:
     jobId: row.jobId,
     createdAt: row.timestamp.toISOString(),
     backupType: row.backupType ?? 'file',
+    coverageKind: row.coverageKind ?? null,
     bareMetalRestorable: row.bareMetalRestorable ?? null,
     bareMetalReasons: row.bareMetalReasons ?? [],
     // Storage key of the disk-layout manifest (bare-metal W01), null when the

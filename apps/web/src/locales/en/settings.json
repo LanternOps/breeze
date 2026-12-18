@@ -1062,6 +1062,8 @@
     "sessionTimeout": "Session Timeout (minutes)",
     "maxSessions": "Max Concurrent Sessions",
     "requireMfa": "Require MFA for all users",
+    "allowIdpStepUp": "Allow identity-provider MFA for device moves",
+    "allowIdpStepUpHelp": "Partner technicians may verify device moves with fresh MFA from an explicitly trusted, linked OIDC provider. Disabled by default. Breeze enrollment and other sensitive actions are unchanged.",
     "ipAllowlist": "IP Allowlist",
     "inactiveWarning": "Allowlist configured but <strong>inactive</strong> — the API isn’t seeing real client IPs. Configure proxy trust (<first>TRUST_PROXY_HEADERS</first> + <second>TRUSTED_PROXY_CIDRS</second>) for it to take effect.",
     "statusUnavailable": "Couldn’t verify allowlist status. The server still enforces any saved allowlist — double-check your own IP is covered before saving.",
@@ -5094,7 +5096,9 @@
         "query_backups": {
           "list_configs": "List backup configurations",
           "list_jobs": "List backup jobs",
-          "list_policies": "List backup policies"
+          "list_policies": "List backup policies",
+          "list_seed_outstanding": "List files left out of a first backup",
+          "list_seed_series": "List first backups in progress"
         },
         "query_custom_fields": {
           "get_device_values": "Custom field values for a device",
@@ -6276,6 +6280,8 @@
     "enforceSSOOnlyLogin": "Enforce SSO-only login",
     "usersMustUseSSOToSignInPasswordLoginWillBeDisabled": "Users must use SSO to sign in. Password login will be disabled.",
     "trustThisProvidersMFA": "Trust this provider's MFA",
+    "stepUpAcrLabel": "Fresh MFA context for device moves (ACR)",
+    "stepUpAcrHelp": "Optional, for partner-owned OIDC providers with trusted MFA. Enter the exact ACR mapped to mandatory MFA on every verification. For Keycloak, map it to an MFA authentication level with LoA Max Age 0 and include acr, auth_time, and amr (mfa or phr) in the signed ID token. A remembered MFA session must not satisfy this context. Leave blank to use Breeze factors only.",
     "trustThisProvidersMFAHelperText": "When your identity provider reports multi-factor or phishing-resistant (e.g. passkey) authentication (`amr: mfa` / `amr: phr`), treat MFA as satisfied in Breeze. Your IdP must include the `amr` claim in its ID token — most require this to be enabled explicitly. Off by default.",
     "warningSSOEnforcementEnabled": "Warning: SSO enforcement enabled",
     "usersWillNotBeAbleToSignInWithPasswordsMakeSureYourSSOCo": "Users will not be able to sign in with passwords. Make sure your SSO configuration is working correctly before enabling this option. Consider having at least one admin account that can bypass SSO for emergency access.",

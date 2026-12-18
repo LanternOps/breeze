@@ -1,0 +1,65 @@
+/**
+ * #14311: a page that mounts the shared list with a projection (OneDrive,
+ * security status, vendor updates, ...) exports its own columns: the request
+ * names `projection.field` pairs with the header the page shows, and the
+ * server writes each row's value of that field.
+ */
+import { describe, expect, it } from 'vitest';
+import type { DeviceSummary } from '@breeze/shared';
+import {
+  deviceListExportBodySchema,
+  devicesToCsv,
+  exportableColumns,
+  exportProjectionColumns,
+} from './export';
+
+const agent = (projections: Record<string, unknown>): DeviceSummary =>
+  ({
+    rowId: 'agent:1', id: '1', class: 'agent', hostname: 'qa-01', displayName: null, status: 'online',
+    orgName: 'Org', siteName: 'Site', tags: [], projections,
+  }) as unknown as DeviceSummary;
+
+const include = [{ name: 'onedrive', args: {} }];
+
+describe('export projection columns', () => {
+  it('accepts projectionColumns in the body and rejects an unknown key', () => {
+    const query = { scope: {}, class: 'all', page: 1, pageSize: 50 };
+    const ok = deviceListExportBodySchema.safeParse({
+      query, columns: ['hostname'], projectionColumns: [{ header: 'Sign-in', projection: 'onedrive', field: 'signedIn' }],
+    });
+    expect(ok.success).toBe(true);
+    const bad = deviceListExportBodySchema.safeParse({ query, columns: ['hostname'], projectionColumns: [{ header: '', projection: 'onedrive', field: 'signedIn' }] });
+    expect(bad.success).toBe(false);
+  });
+
+  it('writes the page columns after the device columns, with the headers the page sends', () => {
+    const cols = exportProjectionColumns(include, [
+      { header: 'Sign-in', projection: 'onedrive', field: 'signedIn' },
+      { header: 'Mounted', projection: 'onedrive', field: 'mountedCount' },
+      { header: 'Last reported', projection: 'onedrive', field: 'lastReportedAt' },
+    ]);
+    const csv = devicesToCsv(exportableColumns(['hostname']), [
+      agent({ onedrive: { signedIn: true, mountedCount: 2, lastReportedAt: '2026-12-01T10:00:00.000Z' } }),
+      agent({ onedrive: { signedIn: null, mountedCount: null, lastReportedAt: null } }),
+    ], {}, cols);
+    expect(csv.split('\n')).toEqual([
+      '"Device","Sign-in","Mounted","Last reported"',
+      '"qa-01","Yes","2","2026-12-01T10:00:00.000Z"',
+      '"qa-01","","",""',
+    ]);
+  });
+
+  it('writes an object value by its name and a list by its entries', () => {
+    const cols = exportProjectionColumns([{ name: 'securityStatus', args: {} }, { name: 'software', args: {} }], [
+      { header: 'Provider', projection: 'securityStatus', field: 'provider' },
+      { header: 'Version', projection: 'software', field: 'versions' },
+    ]);
+    const csv = devicesToCsv(['hostname'], [agent({ securityStatus: { provider: { id: 'defender', name: 'Defender' } }, software: { versions: ['1.0', '2.0'] } })], {}, cols);
+    expect(csv.split('\n')[1]).toBe('"qa-01","Defender","1.0, 2.0"');
+  });
+
+  it('refuses a projection the query does not include and a field the projection does not read', () => {
+    expect(() => exportProjectionColumns(include, [{ header: 'X', projection: 'patch', field: 'pending' }])).toThrow(/not included/);
+    expect(() => exportProjectionColumns(include, [{ header: 'X', projection: 'onedrive', field: 'nope' }])).toThrow(/no field/);
+  });
+});

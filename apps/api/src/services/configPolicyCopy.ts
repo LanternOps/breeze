@@ -84,6 +84,7 @@ import {
   createConfigPolicy,
   getConfigPolicy,
   parentPolicyArmsOemUpdates,
+  parentPolicyArmsPatchBitLocker,
   parentPolicyArmsSecurityAgents,
   parentPolicyCarriesPamLink,
   parentPolicyEnablesHpCmslCollection,
@@ -128,6 +129,11 @@ import {
   mayArmOemUpdates,
   oemUpdatesPreviousForWrite,
 } from '../routes/configurationPolicies/oemUpdatesGate';
+import {
+  checkPatchBitLockerArmAllowed,
+  patchBitLockerPreviousForWrite,
+} from '../routes/configurationPolicies/patchBitLockerGate';
+import { patchBitLockerTurnsOn, PatchBitLockerLinkWriteError } from './patchBitLockerLinkWrite';
 import { checkSecurityAgentsLinkWrite, SecurityAgentsLinkWriteError } from './securityAgents/securityAgentsLinkWrite';
 import { checkOemUpdatesLinkWrite, OemUpdatesLinkWriteError } from './oemUpdates/oemUpdatesLinkWrite';
 import { readOwnerCatalog } from './securityAgents/managedPolicyOwnerCatalog';
@@ -238,6 +244,8 @@ export async function copyConfigPolicy(
     // The create's doors (#5511 D4, #11070, #13622): a child of an armed parent is armed.
     if (await parentPolicyEnablesHpCmslCollection(parentId)) gate(checkHpCmslWriteAllowed(auth, opts.permissions));
     if (await parentPolicyArmsOemUpdates(parentId)) gate(checkOemUpdatesArmAllowed(auth, opts.permissions));
+    // #13202: a child inherits its parent's patch link whole, BitLocker suspension included.
+    if (await parentPolicyArmsPatchBitLocker(parentId)) gate(checkPatchBitLockerArmAllowed(auth, opts.permissions));
     if (await parentPolicyArmsSecurityAgents(parentId)) gate(checkSecurityAgentsArmAllowed(auth, opts.permissions));
     // A child inherits its parent's pam link whole (pam.manage_policy + MFA).
     if (await parentPolicyCarriesPamLink(parentId)) gate(checkPamLinkWriteAllowed(auth, opts.permissions));
@@ -507,6 +515,24 @@ async function planLink(ctx: PlanContext, featureType: ConfigFeatureType, link: 
       return carry();
     }
 
+    case 'patch': {
+      // #13202: a carried patch link that turns BitLocker suspension before
+      // restarts on, compared with the link in effect (the new parent's, for a
+      // new link), needs devices.execute + MFA. A 403 in both modes. The write
+      // is told it was authorized only when it turns it on, so the backstop
+      // judges every other carry on its own.
+      const previous = patchBitLockerPreviousForWrite({
+        parentPolicyId: ctx.parent?.id ?? null,
+        featureLinks: [],
+        parentPolicy: ctx.parent ? { featureLinks: ctx.parent.featureLinks } : null,
+      });
+      if (patchBitLockerTurnsOn(previous, inlineSettings)) {
+        gate(checkPatchBitLockerArmAllowed(auth, permissions));
+        options.patchBitLockerArmAuthorized = true;
+      }
+      return carry();
+    }
+
     case 'pam': {
       // PAM settings decide elevation capture wherever the copy is applied:
       // carrying them is writing the link (pam.manage_policy + MFA). The
@@ -537,7 +563,6 @@ async function planLink(ctx: PlanContext, featureType: ConfigFeatureType, link: 
 
     // Inline settings with no reference to a tenant's own item, or whose only
     // reference is featurePolicyId, validated above.
-    case 'patch':
     case 'maintenance':
     case 'sensitive_data':
     case 'peripheral_control':
@@ -682,6 +707,7 @@ async function writeCopy(
       throw refuse(err.status === 403 ? 403 : 400, err.body as Record<string, unknown>);
     }
     if (err instanceof PamLinkWriteError) throw refuse(403, err.body);
+    if (err instanceof PatchBitLockerLinkWriteError) throw refuse(403, err.body);
     if (err instanceof AutomationReferenceAuthorizationError) {
       throw refuse(400, { error: 'Unknown or unauthorized automation reference' });
     }

@@ -495,6 +495,9 @@ const actionLabels: Record<string, string> = {
   'device.reboot.bitlocker_released': 'BitLocker left as found',
   'device.reboot.bitlocker_resume_failed': 'BitLocker could not be switched back on',
   'device.reboot.bitlocker_other': 'BitLocker restart report',
+  // #13202: written by the server, not reported by the agent.
+  'device.reboot.bitlocker_agent_too_old': 'Restart not sent: the agent is too old for BitLocker suspension',
+  'device.reboot.bitlocker_policy_unavailable': 'BitLocker policy could not be read; restarted as usual',
   'device.maintenance.extend': 'Maintenance mode extended',
   'device.maintenance.disable': 'Maintenance mode disabled',
   'device.recovery_key.reveal': 'Recovery key revealed',

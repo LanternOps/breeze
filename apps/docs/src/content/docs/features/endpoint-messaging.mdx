@@ -20,6 +20,7 @@ Turn on **Endpoint messaging** in the device's policy for either action. You nee
 
 - **Send message** needs agent 0.128.0 or later. To see the card, the user must be signed in at the Windows console with Breeze Assist running. A user in a Remote Desktop session or a disconnected session does not get a card.
 - **Start chat** requires `endpoint_messages:send` and `tickets:write`, agent 0.132.0 or later and [requests in Breeze Assist](/agents/helper/#what-requests-need). Choose an OS account that used Breeze Assist on this device in the last 30 days. The person can be signed out when you send.
+- **Requests are off by default** (v0.133.0). On a server that keeps the defaults, **Start chat** opens and says "Requests are off for this organization.", and there is no two-way conversation with the person at the computer; **Send message** still works. The server administrator turns requests on with both `ASSIST_IDENTITY_ROLLOUT` and `ASSIST_REQUESTS_ROLLOUT`, and agents must reach the server over HTTPS. See [What requests need](/agents/helper/#what-requests-need) and [Device chat is retired](/deploy/upgrades/#v01330-device-chat-is-retired).
 
 ## Remote Desktop session hosts
 

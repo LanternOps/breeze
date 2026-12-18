@@ -181,7 +181,9 @@ Branches: one per wave, `feature/13656-api-scale-out/wave-<sub-issue#>` once reg
    audit-policy follow-up dispatches inside a system context and the filesystem continuation asks for
    immediate delivery during result processing (`routes/agents/commands.ts:838-853`,
    `routes/agents/helpers.ts:2009-2017`, reported by review); with a second process the relay refuses
-   both. No hosted or self-hosted environment runs a second API process before L2 passes (spec §9
+   both. **As built (#14401, W2e):** every follow-up the result paths send (those two, and the
+   restart a patch install owes) is queued with `deferDelivery` and delivered after the commit;
+   `services/commandResultDispatch.contract.test.ts` lists each dispatch those paths can reach. No hosted or self-hosted environment runs a second API process before L2 passes (spec §9
    item 2, tightened: W2d, W3b, W4b–W4f and PR-E are added to the spec's W2a–c, W3a, W4-contract list
    because each is a correctness hole that L2 would otherwise hit). L2 records the rolling replacement
    without drain; the 2× accept-rate criterion belongs to L2d, after W5c.
@@ -354,8 +356,8 @@ API process.
 | Group re-evaluation coalescing | read-then-write on one BullMQ job (`jobs/deviceGroupJobs.ts:184-214`), serialized only in-process by `afterCommitEnqueueChains` (`:277, :312-340`) (verified); the code notes the heartbeat path already races across processes | Concurrent reports drop one request's changed fields | W4b |
 | Patch-hold registry | `registerTypeHold('install_patches', …)` at `services/patchJobFinalizer.ts:158` into `services/commandClaimEligibility.ts:248` (reported). Loaded at boot on every API process: `index.ts:198` → `routes/agentWs.ts:137` → `services/commandResultHandlers.ts:75` (reported) | **Safe for full API instances.** Only an entry point that skips that import chain (C1, or a future one) would claim without the hold | W4a (guard test); C1 if built |
 | OneDrive membership cache | `services/onedriveGraph.ts:203`, 30 min positive (`:166`), 5 min negative (`:174`); classified `process-local` in the cache contract (reported, `__tests__/processLocalCaches.contract.test.ts:91`) | Up to N × Graph calls; processes can disagree within the TTL. **Accepted bound** (A§5.3 item 3) | W6 states it |
-| AI streaming sessions | `services/streamingSessionManager.ts:929` `sessions` (verified); interrupt, pause, plan approve and abort, attach in `routes/ai.ts` and `routes/aiAttach.ts` (reported) | Control calls on a non-owner answer 404 or 409; attach answers `unavailable` | W4d |
-| Client AI tool waiters | `services/clientAiToolBridge.ts:43`, `services/clientSessionTools.ts:191, :193`; resolved by a helper POST (`routes/helper/index.ts:629-634`) (reported) | POST on a non-owner gets 404; the tool call times out | W4d |
+| AI streaming sessions | `services/streamingSessionManager.ts:929` `sessions` (verified); interrupt, pause, plan approve and abort, attach in `routes/ai.ts` and `routes/aiAttach.ts` (reported) | Control calls on a non-owner answer 404 or 409; attach answers `unavailable` | W4d: pinned to the AI slot (#14256); per-session routing #14428 |
+| Client AI tool waiters | `services/clientAiToolBridge.ts:43`, `services/clientSessionTools.ts:191, :193`; resolved by a helper POST (`routes/helper/index.ts:629-634`) (reported) | POST on a non-owner gets 404; the tool call times out | W4d: pinned to the AI slot (#14256); per-session routing #14428 |
 | Chunked software uploads | temp file under `tmpdir()/breeze-uploads`; the route documents a single-instance constraint (`routes/softwareUploads.ts:17-25`, verified); fails closed with 409 `upload_instance_mismatch` (reported) | Uploads fail when chunks reach different processes | W4c |
 | Screenshots | `SCREENSHOT_DIR` on the container's own disk (`services/screenshotStorage.ts:166`, verified; default under `/tmp`, reported) | Reads on another process miss the file; purge jobs unlink only local files | W4c |
 | AI SDK transcripts | under the SDK child's home or `CLAUDE_CONFIG_DIR` on the container (reported, location inferred) | Resume on another process finds no transcript | W4c |
@@ -375,7 +377,7 @@ API process.
 | Backup readiness hysteresis | `routes/backup/readinessCalculator.ts:179` `lowReadinessState` (verified) | A remembers "low" while B handles the recovery; A then suppresses the next real low alert | W4e |
 | Dev push downloads | `routes/devPush.ts:50-56` `pendingDownloads` (verified); a development feature | The agent's download on B misses A's token and file | W4a classifies `per-process-ok` with a stated single-API requirement; W6 states it |
 | Portal sessions outside production | Redis is used when `PORTAL_STATE_BACKEND=redis` or `NODE_ENV=production` (`services/portal/rateLimit.ts:16-18`, verified) | A multi-process non-production stack loses portal sessions | W4e (same rule as event WS tickets) |
-| Script-builder and client AI sessions | interrupt via `streamingSessionManager` in `routes/scriptAi.ts:460` (verified); add-in sessions in `routes/clientAi/sessions.ts` (reported) | As AI streaming sessions | W4d |
+| Script-builder and client AI sessions | interrupt via `streamingSessionManager` in `routes/scriptAi.ts:460` (verified); add-in sessions in `routes/clientAi/sessions.ts` (reported) | As AI streaming sessions | W4d: pinned to the AI slot (#14256) |
 | **Already done, dropped from W4** | tenant disconnect fans out through the relay facade (`services/tenantLifecycle.ts:142-190`, reported); orphaned result expectations are in Redis with a memory fallback only when Redis is down (`services/orphanedResultExpectations.ts:11-27`, reported); credential-generation disconnects already publish over Redis besides the local close (verified at all four callers) | — | — |
 | **Timers** | topology loops and other `global` workers run only in the worker under `BREEZE_ROLE=api` (verified, Global Constraints) | Multiply only with N `all` processes or worker replicas | out of scope (#4144) |
 
@@ -791,27 +793,61 @@ One agent, **Sonnet**, **Opus** review (upload checks are integrity checks).
 
 ## W4d — AI sessions and client AI tools across processes
 
-**Goal:** session control, attach and helper tool callbacks work from any process, or answer an
-honest `unavailable` (spec W4 AI row). Gate B D2: Redis owner claim and cross-process waiters to the
-owner; console cookie affinity only as an optimization for attach and the stream.
+**Superseded design (Gate B D2).** A Redis owner claim per session, forwarding of turns to the owner,
+and session control through W2d's `clusterWaiters`. Withdrawn by the owner decision of 2026-12-17: for
+the first multi-process release all AI-session traffic goes to one API process, chosen at the proxy.
+Routing each session to its own process is #14428.
 
-**Files:** `services/streamingSessionManager.ts`, `routes/ai.ts`, `routes/aiAttach.ts`,
-`services/clientAiToolBridge.ts`, `services/clientSessionTools.ts`, `routes/helper/index.ts`, the
-proxy files (if cookie affinity is chosen).
+**As built (#14256).** The contract is item 8 of `services/apiSlots.ts`.
 
-**Design (Gate B D2):** each live AI session has one owner, claimed in Redis (`SET NX` with a renewed
-TTL, keyed by session id) by the process that runs it; a second process that receives a new turn,
-add-in event or message for that session forwards it to the owner instead of starting its own run.
-Helper tool callbacks and session control (interrupt, pause, plan approve and abort, the script builder's
-interrupt in `routes/scriptAi.ts:460`, add-in sessions in `routes/clientAi/sessions.ts`) use W2d's
-`clusterWaiters` to reach the owner. Browser cookie affinity on the console handle is an optimization
-for attach and the SSE stream only; it does not establish ownership, because separate clients can
-reach different processes. When the owner is gone, attach answers `unavailable` and the client
-re-attaches.
+- `BREEZE_AI_SLOT` names the slot whose process serves every AI session; unset, it is the first slot of
+  `BREEZE_API_SLOTS`. A value that is not a listed slot refuses boot, on every role, and only when slots
+  are configured. With no slots it is not read.
+- **Proxy.** `docker/render-caddy-api-slots.sh` adds two handles when slots are configured. One sits just
+  before `handle @api` and serves the pinned families from a copy of that handle; the other sits just
+  before `handle @streaming` and serves the pinned streaming paths from a copy of that one. Only the
+  upstream is replaced (`<AI slot>:3001`): the compression, the flush settings and both client-certificate
+  header stages are the shipped ones, and no slot is asserted. The pinned families are
+  `/api/v1/ai/sessions[/*]`, `/api/v1/ai/script-builder[/*]`,
+  `/api/v1/ai/script-proposals/*/request-changes`, `/api/v1/client-ai/sessions[/*]` and
+  `/api/v1/helper/chat/*`; the streaming ones are `/api/v1/ai/sessions/*/stream` and
+  `/api/v1/helper/chat/sessions/*/messages`. A slot route (`/i/<slot>/…`) carries none of them, and clients
+  never build one for AI. With no slots the proxy file renders byte for byte as before.
+- **API.** `middleware/aiProcessPin.ts`, mounted by each of the five routers after its authentication,
+  on the same paths. On a process that is not the AI slot's it answers 503 `AI_PROCESS_ELSEWHERE`,
+  `retryable: true`, `Retry-After: 5`, before any session work, and counts
+  `breeze_ai_pin_refusals_total`. An unauthenticated caller gets the answer it gets today; the refusal is
+  the same for every request of the family. Permissions are checked on the AI process. With no slots the
+  middleware passes every request through.
+- **No client change.** The web app, the mobile app and the helper send `/api/v1/…` paths on the server's
+  origin; an Office add-in reaches the API only under `/api/v1/client-ai/…`, the only mount.
+- **Background work.** No timer or job of an API process reads the session maps of another one. The
+  eviction timer sweeps only its own map, which is empty on a process that is not the AI slot's. The
+  chat-run bridge lives in the process that launched the run, which is the AI process. The script-verify
+  worker runs where the global workers run: the worker in the multi-API topology (every API process has
+  `BREEZE_ROLE=api`), and any `all` process otherwise. Its live notice to the author reaches the session
+  only when that process is the AI process; elsewhere it is skipped, as it is today with a separate
+  worker, and the `ai_messages` row stays the record.
+- **Availability.** A proposal's change request is pinned because its live notice reaches the author's
+  session; while the AI process is down an approver gets the retryable 503 for it, although the decision
+  itself is durable. The other proposal routes, approvals of tool executions from `/approvals`, the model
+  list, usage and budget are not pinned.
+- **Observability.** A refusal counts `breeze_ai_pin_refusals_total` and logs one warning per minute per
+  process with its own slot and the AI slot. Through the proxy it stays at zero; a rise means the proxy
+  was rendered from other `BREEZE_API_SLOTS` or `BREEZE_AI_SLOT` values than the API processes.
+- Red: `__tests__/multiApi/aiPin.test.ts` against two real processes, per client family (console chat
+  and attach, script builder, helper chat and tool result, add-in events and message, mobile chat);
+  controls from any entry; the direct refusal; the stream through the pin. The stack's model stub
+  (`__tests__/multiApi/llmStub.mjs`) keeps a turn live.
 
-- [ ] Red: `two processes receiving turns for one session run one turn at a time on the owner`;
-  `interrupt, pause, approve-plan and abort-plan sent to a non-owner act on the owner's session`; `a helper POST on a non-owner resolves the owner's waiter`; `attach on a non-owner answers
-  unavailable, never 500`.
+**For W5a:** set `BREEZE_AI_SLOT` (or accept the first slot), give the proxy the same value as the API
+processes, and say in the release notes and W6 docs that AI capacity and availability are those of one
+process: while the AI process is down, AI requests fail with the clients' existing unavailable handling
+and everything else keeps working. Draining or restarting the AI process ends its live AI sessions, as a
+restart of the single process does today.
+
+**For W5c:** a rolling deploy either drains the AI slot last, or accepts that its live AI sessions end
+when it is replaced. The deploy runbook states which. No code in this wave.
 
 ### Execution split and parallelism (W4d)
 
@@ -871,8 +907,9 @@ verified there before the shared lease is acquired), the ticket mint routes (`ro
 and the tunnel ticket path, not checked), `routes/terminalWs.ts`, `routes/desktopWs.ts`, `routes/tunnelWs.ts`,
 `routes/tunnelHttpCore.ts` (verify the generation before the local socket check).
 
-- [ ] Red: `a V3 ticket for another generation is refused`; `a V2 ticket is accepted only while this
-  process is the only live API instance in the registry`; `the mint returns the owner's slot URL`;
+- [ ] Red: `a V3 ticket for another generation is refused`; `with BREEZE_REMOTE_TICKET_V3 on, a V2
+  ticket is accepted only while this process is the only live API instance in the registry` (with it
+  off, as shipped, V2 tickets are redeemed as before); `the mint returns the owner's slot URL`;
   `a slot never authorizes on its own` (A§8 invariant 5).
 - [ ] **Reader first.** The release that carries W3a1 accepts V3 but still mints V2; minting V3 is a
   switch (`BREEZE_REMOTE_TICKET_V3`, default off, on in the perf lab) turned on in the next release
@@ -880,8 +917,8 @@ and the tunnel ticket path, not checked), `routes/terminalWs.ts`, `routes/deskto
   235-259`), so a V3 ticket presented to an old process is consumed and refused: the viewer re-mints.
   Test: `a mixed old/new pair re-mints and connects within one retry`. Persistent remote generation and
   finalization keys (`services/remoteWsSharedLease.ts:58-63, :123-146`, reported) keep their format.
-- [ ] **Mixed-version rule:** during a rolling deploy an old process mints V2; a new process with N > 1
-  refuses it and the viewer re-mints (60 s WS TTL, 300 s HTTP tunnel TTL, reported
+- [ ] **Mixed-version rule:** during a rolling deploy an old process mints V2; a new process with the
+  V3 switch on and N > 1 refuses it and the viewer re-mints (60 s WS TTL, 300 s HTTP tunnel TTL, reported
   `services/remoteSessionAuth.ts:7-8`).
 
 ### Execution split and parallelism (W3a1)
@@ -909,6 +946,42 @@ terminal, desktop and tunnel sessions (`apps/web`, paths not checked), `apps/vie
   there (or the API runs setup on the owner through the routing module); host-mode tunnels carry the slot
   in their host or cookie, decided in the wave. Red: one two-process case per path.
 
+**As built (#14257).** The contract is in `services/apiSlots.ts`.
+
+- `docker/Caddyfile.prod` is unchanged. `docker/render-caddy-api-slots.sh` prints it with one route per
+  slot of `BREEZE_API_SLOTS`, derived from its own `handle @api`, and prints it unchanged with none. W5a
+  ships the script, runs it when the proxy starts (as `docker-compose.multi-api.test.yml` does), gives
+  the proxy and every API process the same `BREEZE_API_SLOTS`, and adds a network alias so that each slot
+  name resolves to its process on port 3001.
+- `BREEZE_API_SLOTS` needs `BREEZE_INSTANCE_SLOT` (a listed name, 25 characters at most) and
+  `BREEZE_REMOTE_TICKET_V3=true` on every API process; boot refuses anything else. A worker needs neither.
+- A setup request on the wrong process is refused with the owner's slot URL, and the client repeats it
+  there. Host-mode tunnels carry the slot in their host: `<tunnel id>--<slot>.<suffix>`.
+- An accepted WebRTC offer names the process that took it, and the viewer posts its late ICE candidates
+  there. A tunnel close is relayed to the owner, whatever the receiving process knows of its peers.
+
+**Installed clients of an older release** ignore slot URLs and never repeat a refused request. Against a
+server with slots, when the proxy picks a process that does not hold the agent (about half of the
+attempts with two processes):
+
+| Client | What happens |
+| --- | --- |
+| Desktop viewer, first connection | The offer fails (409). The viewer falls back to WebSocket with one ticket, which is refused (401). It shows its handshake error and stops; it does not try again by itself |
+| Desktop viewer, Retry button or a dropped session | One attempt at once, then one every 3 s for 30 s, one at a time. It connects if the proxy picks the owner in one of them |
+| Desktop viewer, VNC from a deep link | Works: the server builds the whole WebSocket URL, slot included |
+| Desktop viewer, switch to VNC | Fails with an error (409) |
+| Cached web bundle: terminal, browser VNC | The WebSocket is refused (401) |
+| Cached web bundle: tunnel create, proxy connect, live session list | Fails with an error (409) |
+| Cached web bundle: Network Proxy page | Refuses every slot URL of the server as invalid, in both modes, also when the tunnel itself was created on the owner |
+
+**For W5a and W5c:** enable slots only once the release that carries these clients is the minimum
+supported viewer and web bundle. `BREEZE_API_SLOTS` is the switch; the W5a release notes and W6 docs must
+say so. An operator who enables it earlier sees remote sessions that fail at random for some technicians
+and work after a retry or a page reload, `breeze_api_slot_routing_total{outcome="owner_named"}` rising
+without the same number of repeated requests through `/i/<slot>/`, and
+`breeze_remote_ticket_owner_refusals_total` rising. Reloading the web app fixes the bundle; the viewer
+must be updated.
+
 ### Execution split and parallelism (W3a2)
 
 Proxy (**Opus**), web and viewer clients (**Sonnet**) after the proxy contract is fixed.
@@ -922,6 +995,30 @@ teardown can make the old session ineligible for another ticket (`routes/termina
 `routes/remote/sessions.ts:829-834`, reported). **Files:** `routes/terminalWs.ts`, `desktopWs.ts`,
 `tunnelWs.ts`, the web and viewer reconnect paths. Red: `forced agent reconnect mid-terminal: the viewer
 is back on a new session within 5 s` (W5a0). **Opus.**
+
+**As built (#14258), API and web console.** The contract is in `services/remoteSessionMove.ts`.
+
+- Only with `BREEZE_API_SLOTS` set. With no slots a session outlives a reconnect of its agent, as before.
+- `routes/agentWs.ts` reports every end of an agent socket in the same tick. Sessions end at once when the
+  socket was superseded by one on another process. Otherwise the process waits up to 10 s for the agent and
+  reads its presence lease every 0.5 s: they end when the lease names another process, or when the 10 s are
+  over. An agent that returns to the same process finds its sessions as they were.
+- Terminal, desktop fallback and tunnel viewers get the error
+  frame `AGENT_MOVED` and close code 4043 `agent_moved`. A proxied page has no socket: its row ends with
+  `agent_moved`, which the page reads with its 5 s poll. Live WebRTC sessions are left alone.
+- The web console then starts a new session by itself: up to 7 attempts in 60 s, the first after 1 s.
+- The agent keeps its shells when its socket drops, so `terminal_stop` and `tunnel_close` go to the
+  process that holds the agent now, and are repeated for 5 minutes until the agent answers that they are
+  done. At most 20 are attempted at once and 5,000 wait, per process.
+- **A move is noticed when the old socket ends.** An agent that closes its old socket is noticed within
+  0.5 s of its new lease; one whose old socket stays open at that socket's next lease check (30 s); a silent
+  one at the pong timeout (60 s after its last pong at most). A session outlives its agent by 70 s at most.
+
+**For W5c:** the desktop viewer app does not start over by itself. Its token is good for one session, so
+it shows "The connection to the device was interrupted and this session ended" and the technician starts
+the session again from Breeze. That is the desktop WebSocket fallback and VNC in the viewer; WebRTC
+desktop sessions go on. A drain also cannot stop the shells of a process that exits at once: their
+retries end with the process, so the drain must close agent sockets early enough. An automatic restart in the viewer is a separate wave.
 
 ## W5a — Shipped multi-API topology
 

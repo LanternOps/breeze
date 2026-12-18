@@ -145,6 +145,8 @@ describe('TrayHint', () => {
     });
     expect(shown.map((s) => s.os)).toEqual(['windows', 'macos', 'linux']);
     expect(new Set(shown.map((s) => s.html)).size).toBe(3);
+    render(<TrayHint os="windows" />);
+    expect(screen.getByText(/Click \^ next to the clock.*drag it onto the taskbar/i)).toBeInTheDocument();
     render(<TrayHint os="macos" />);
     expect(screen.getByText(/menu bar/)).toBeInTheDocument();
   });

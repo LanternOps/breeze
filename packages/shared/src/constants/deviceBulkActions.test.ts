@@ -6,6 +6,7 @@ import {
   isDevicePageBulkActionId,
 } from './deviceBulkActions';
 import { MAX_GROUP_ADMISSION_DEVICE_IDS } from '../types/deviceGroupExecution';
+import { DEVICE_STATUSES } from './index';
 
 describe('DEVICE_BULK_ACTIONS', () => {
   it('every action has 1 <= minTargets <= maxTargets and at least one class', () => {
@@ -42,6 +43,11 @@ describe('DEVICE_BULK_ACTIONS', () => {
     expect(DEVICE_BULK_ACTIONS['group-dismiss'].admissionStates).toEqual(['proposed', 'pinned_unmatched']);
     const withStates = Object.entries(DEVICE_BULK_ACTIONS).filter(([, limits]) => limits.admissionStates).map(([id]) => id);
     expect(withStates.sort()).toEqual(['group-admit', 'group-dismiss']);
+  });
+  it('wake skips online devices and disable maintenance takes only devices in maintenance (#14307)', () => {
+    expect(DEVICE_BULK_ACTIONS.wake.excludeStatuses).toContain('online');
+    const kept = DEVICE_STATUSES.filter((s) => !DEVICE_BULK_ACTIONS['maintenance-off'].excludeStatuses.includes(s));
+    expect(kept).toEqual(['maintenance']);
   });
   it('patch install takes at most 100 devices; patch scan keeps 500', () => {
     expect(DEVICE_BULK_ACTIONS['patch-install'].maxTargets).toBe(100);

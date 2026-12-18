@@ -249,6 +249,10 @@
     "unknownVendor": "Unknown vendor",
     "unknown": "Unknown"
   },
+  "securityDeviceList": {
+    "notReported": "Not reported",
+    "securityReport": "Security report received"
+  },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Endpoint Detection & Response",
     "huntressIncidents": "Huntress Incidents",
@@ -348,6 +352,7 @@
     "keyMissing": "Key missing",
     "linux": "Linux",
     "luks": "LUKS",
+    "zfs": "ZFS",
     "macos": "macOS",
     "method": "Method",
     "missing": "Missing",
@@ -368,6 +373,7 @@
   "securityFirewallPage": {
     "coverage": "Coverage",
     "disabled": "Disabled",
+    "unknown": "Unknown",
     "enabled": "Enabled",
     "firewall": "Firewall",
     "firewallStatus": "Firewall Status",

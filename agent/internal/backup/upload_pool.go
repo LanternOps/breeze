@@ -52,12 +52,31 @@ type fileUploadTask struct {
 	backupPath string
 }
 
+// A receipt belongs to one successful attempt. Keep it alongside that
+// attempt's SHA-256 through retries, writer fencing and live-file re-uploads.
+type fileUploadDigest struct {
+	providers.UploadDigest
+	receipt *uploadEvidence
+}
+
+func (d fileUploadDigest) record(j *snapshotJournal, entry SnapshotFile) error {
+	if d.receipt != nil {
+		return j.recordDigestUpload(entry, d.receipt.Tier, d.receipt.Digest)
+	}
+	return j.Record(entry)
+}
+
+type uploadEvidenceProvider interface {
+	DigestsEnabled() bool
+	WithUploadEvidence(context.Context, func(tier, digest string)) context.Context
+}
+
 // fileUploadOutcome is what a worker hands back for one file. At most one of
 // writerStillActive, sourceGone, endRun, stopped and err is set; none set means the
 // upload succeeded and stored/volatile describe it. The coordinator acts on
 // it in walk order, exactly where the serial loop acted on the same result.
 type fileUploadOutcome struct {
-	stored   providers.UploadDigest
+	stored   fileUploadDigest
 	volatile bool
 
 	// writerStillActive ends the run: the snapshot cannot be written at all.
@@ -65,7 +84,8 @@ type fileUploadOutcome struct {
 	// sourceGone ends the run: the snapshot the file was read from is gone.
 	sourceGone error
 	// endRun ends the run: the destination refused every request or the
-	// storage session died, so no later file can be stored (see endsRun).
+	// storage session died, so no later file can be stored (see endsRun). A
+	// local seed budget stop ends the file pass the same way.
 	endRun error
 	// stopped: the job (or the coordinator, while aborting) cancelled it.
 	stopped bool
@@ -115,10 +135,14 @@ type uploadDone struct {
 // way no later request of the run can succeed, and skipping file by file kept
 // such runs going for hours or days while holding the device's backup queue
 // (#11765). Callers check ctx first: a stop closes the session too, and a stop
-// is not a failure.
+// is not a failure. A local seed budget stop (providers.ErrSeedCallsLimit,
+// providers.ErrSeedObjectsLimit) ends the file pass too: the session stays
+// usable, but no further upload may start in this slice.
 func endsRun(err error) bool {
 	return errors.Is(err, providers.ErrDestinationRefused) ||
-		errors.Is(err, providers.ErrStorageSessionUnavailable)
+		errors.Is(err, providers.ErrStorageSessionUnavailable) ||
+		errors.Is(err, providers.ErrSeedCallsLimit) ||
+		errors.Is(err, providers.ErrSeedObjectsLimit)
 }
 
 // fileUploader uploads one file on a worker goroutine: measure, upload, at
@@ -126,6 +150,7 @@ func endsRun(err error) bool {
 // loop did them. It touches nothing the coordinator owns: no manifest, key
 // claims, counters, journal or progress totals.
 type fileUploader struct {
+	seed           bool
 	provider       providers.BackupProvider
 	stagingDir     string
 	sourceLiveness sourceLivenessFn
@@ -200,6 +225,13 @@ func (u *fileUploader) upload(ctx context.Context, task fileUploadTask) fileUplo
 			return out
 		}
 		policy, reason := classifyUploadFailure(uploadErr, file.sourcePath)
+		if u.seed && policy != retryAfterDefaultDelay {
+			if seedSourceFailure(uploadErr, file.sourcePath) {
+				policy, reason = skipWithoutRetry, "unreadable"
+			} else {
+				policy, reason = retryAfterDefaultDelay, ""
+			}
+		}
 		if policy == skipWithoutRetry {
 			// The source is locked by a live process, already gone, or an
 			// unhydratable cloud placeholder. A retry cannot change that,

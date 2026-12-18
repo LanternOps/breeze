@@ -10,7 +10,7 @@
  */
 import { sql, type SQL } from 'drizzle-orm';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
-import { buildConditionSQL, buildGroupSQL, FilterValueError, getFieldDefinition, validateFilter } from '../filterEngine';
+import { buildConditionSQL, buildGroupSQL, FilterValueError, getFieldDefinition, TAGS_CONTAINS_VALUE_MESSAGE, tagsContainsText, validateFilter } from '../filterEngine';
 import { getCustomFieldKey } from '../filterFieldCatalog';
 import { invalidListQuery } from './errors';
 import type { ProjectionLeafCompiler } from './projections/compile';
@@ -57,7 +57,127 @@ export function validateDeviceListFilter(
     // preview routes run before they evaluate a filter.
     const { valid, errors } = validateFilter(node);
     if (!valid) throw invalidListQuery(errors[0] ?? 'Invalid filter condition', path);
+    const shape = operandShapeError(node);
+    if (shape) throw invalidListQuery(shape, [...path, 'value']);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Operand shape
+// ---------------------------------------------------------------------------
+
+/** Operators that take a list of values. */
+const LIST_OPERATORS = new Set(['in', 'notIn', 'hasAny', 'hasAll']);
+/** Operators that read no value. */
+const NO_VALUE_OPERATORS = new Set(['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty']);
+/** Operators that take `{ amount, unit }`. */
+const RELATIVE_OPERATORS = new Set(['withinLast', 'notWithinLast']);
+const TIME_UNITS = new Set(['minutes', 'hours', 'days', 'weeks', 'months']);
+/**
+ * Yes/no fields whose value only chooses the polarity (`buildConditionSQL`):
+ * no value, true/false or yes/no. No value reads as yes.
+ */
+const POLARITY_FIELDS = new Set(['patches.pending', 'alerts.critical', 'system.rebootRequired', 'networkIsolation.active', 'logShippingFailing']);
+/** Text matches: the compiler reads their value as one string. */
+const TEXT_MATCH_OPERATORS = new Set(['contains', 'notContains', 'startsWith', 'endsWith']);
+/** Operators whose value is not one value: a list, a range, `{ amount, unit }`, or none. */
+const NOT_ONE_VALUE_OPERATORS = new Set([...LIST_OPERATORS, ...NO_VALUE_OPERATORS, ...RELATIVE_OPERATORS, 'between']);
+
+/**
+ * The filter with each one-item list read as its value where the operator
+ * takes one value, yes/no fields included; a new tree, the request's own is
+ * not changed. A stored rule keeps its list when its operator changes (an `in`
+ * switched to `equals` keeps `['online']`), and the Devices list sends stored
+ * rules inline, so the list query reads such a rule as the rule means. Every
+ * consumer of the list's filter (the list, targets, export and counts) checks
+ * and compiles this tree, never the request's.
+ *
+ * A list holding a list, an object or nothing is left as sent.
+ *
+ * `groupId` keeps its list: the compiler reads one id or several for
+ * `equals` and `notEquals` alike. `software.version` takes `{ name, version }`.
+ */
+export function withScalarOperands<T extends FilterConditionGroup>(filter: T): T {
+  return {
+    ...filter,
+    conditions: filter.conditions.map((child) => {
+      const node = child as FilterCondition | FilterConditionGroup;
+      if (isGroup(node)) return withScalarOperands(node);
+      const { field, operator, value } = node as { field: string; operator: string; value?: unknown };
+      if (!Array.isArray(value) || value.length !== 1) return node;
+      // Only a list holding one value reads as that value: `[['pos']]` stays
+      // as sent, never `['pos']`, so the operand check sees what was sent.
+      if (!isSingle(value[0])) return node;
+      if (field === 'groupId' || field === 'software.version' || NOT_ONE_VALUE_OPERATORS.has(operator)) return node;
+      return { ...node, value: value[0] };
+    }),
+  } as T;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date);
+/** One value: a string, a finite number, a boolean, or a date (the shared schema turns some date inputs into one). */
+const isSingle = (value: unknown): boolean =>
+  typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
+  || (value instanceof Date && !Number.isNaN(value.getTime()));
+
+/**
+ * Why the condition's operand does not have the shape its operator takes, or
+ * null. The list, targets, export and counts all validate here, so each
+ * answers 400 at the condition's `value`. This holds only list requests: the
+ * shared compiler (`filterEngine.ts`) also compiles stored filters (device
+ * groups, saved filters, alert and automation targeting), and is unchanged.
+ *
+ * Checked, per operator (a catalog or custom field; a projection field checks
+ * its own operands when it compiles):
+ * - `isNull`, `isNotNull`, `isEmpty`, `isNotEmpty`: any value, unread.
+ * - `in`, `notIn`, `hasAny`, `hasAll`: a list (empty allowed).
+ * - `between`: `{ from, to }`, each one value.
+ * - `withinLast`, `notWithinLast`: `{ amount, unit }`, amount a positive number.
+ * - `matches`: a string.
+ * - every other operator: one value (not a list, an object or nothing).
+ * - `tags contains`: one text, a string or a list of one string
+ *   (`tagsContainsText`, which its compiler also reads).
+ * - `software.version` takes `{ name, version }` (`validateFilter` checks it);
+ *   the yes/no fields above take no value, or one.
+ *
+ * A one-item list where one value is expected has already been read as that
+ * value ({@link withScalarOperands}). Lists of any other length are accepted
+ * where the compiler reads them, as it did before this check:
+ * - `contains`, `notContains`, `startsWith`, `endsWith` and every operator of
+ *   a `software.*` field read a list as one string;
+ * - `workloadRuntimes contains` reads a list as all of its runtimes, an empty
+ *   one as no condition;
+ * - a yes/no field reads a list as yes;
+ * - `groupId` reads one id or several (any-of for `equals`, none-of for
+ *   `notEquals`).
+ */
+export function operandShapeError(condition: FilterCondition): string | null {
+  const { field, operator, value } = condition as { field: string; operator: string; value?: unknown };
+  // groupId: one id or several, for every operator (checked as device group ids above).
+  if (NO_VALUE_OPERATORS.has(operator) || field === 'software.version' || field === 'groupId') return null;
+  // One text, read by the same helper the compiler uses (#14329).
+  if (field === 'tags' && operator === 'contains') {
+    return tagsContainsText(value) === null ? TAGS_CONTAINS_VALUE_MESSAGE : null;
+  }
+  if (POLARITY_FIELDS.has(field)) {
+    return value === undefined || isSingle(value) || Array.isArray(value) ? null : `${field} takes true or false, or no value`;
+  }
+  if (Array.isArray(value) && (TEXT_MATCH_OPERATORS.has(operator) || field.startsWith('software.')
+    || (field === 'workloadRuntimes' && operator === 'contains'))) return null;
+  if (LIST_OPERATORS.has(operator)) {
+    return Array.isArray(value) ? null : `The ${operator} operator takes a list of values`;
+  }
+  if (operator === 'between') {
+    return isRecord(value) && isSingle(value.from) && isSingle(value.to) ? null : 'The between operator takes { from, to }';
+  }
+  if (RELATIVE_OPERATORS.has(operator)) {
+    const ok = isRecord(value) && typeof value.amount === 'number' && Number.isFinite(value.amount) && value.amount > 0
+      && typeof value.unit === 'string' && TIME_UNITS.has(value.unit);
+    return ok ? null : `The ${operator} operator takes { amount, unit }`;
+  }
+  if (operator === 'matches') return typeof value === 'string' ? null : 'The matches operator takes a string';
+  return isSingle(value) ? null : `The ${operator} operator takes one value`;
 }
 
 /**

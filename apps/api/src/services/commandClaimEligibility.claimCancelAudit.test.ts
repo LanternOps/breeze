@@ -54,7 +54,10 @@ import {
 const SOURCE_ORG = '22222222-2222-4222-8222-222222222222';
 const NEW_ORG = '33333333-3333-4333-8333-333333333333';
 const USER = '44444444-4444-4444-8444-444444444444';
-const device = { id: 'd1', orgId: NEW_ORG, status: 'online', orgType: 'customer', installIncarnation: 1 };
+const device = {
+  id: 'd1', orgId: NEW_ORG, status: 'online', orgType: 'customer', installIncarnation: 1,
+  osType: 'windows', agentVersion: '1.0.0',
+};
 
 type Row = Parameters<typeof partitionClaimable>[2][number];
 const row = (over: Partial<Row> = {}): Row => ({
@@ -65,6 +68,7 @@ const row = (over: Partial<Row> = {}): Row => ({
   submittedOrgId: SOURCE_ORG,
   deliverBy: null,
   payload: null,
+  bitlockerSuspend: false,
   ...over,
 });
 

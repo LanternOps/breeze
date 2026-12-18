@@ -102,7 +102,7 @@ describe('VMRestoreWizard', () => {
         return makeJsonResponse({
           data: [
             { id: 'snapshot-1', label: 'Nightly', deviceName: 'Mac Mini', createdAt: '2026-03-28T10:00:00Z' },
-            { id: 'snapshot-2', label: 'Nightly', deviceName: 'SRV01', createdAt: '2026-03-28T11:00:00Z' },
+            { id: 'snapshot-2', label: 'Nightly', deviceName: 'SRV01', coverageKind: 'seed_checkpoint', createdAt: '2026-03-28T11:00:00Z' },
           ],
         });
       }
@@ -112,7 +112,11 @@ describe('VMRestoreWizard', () => {
     render(<VMRestoreWizard />);
 
     expect(await screen.findByRole('button', { name: /Nightly.*Mac Mini/i })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Nightly.*SRV01/i })).toBeTruthy();
+    const partial = screen.getByRole('button', { name: /Nightly.*SRV01/i });
+    expect(partial).toBeTruthy();
+    expect(partial).toBeDisabled();
+    expect(partial).toHaveTextContent('Incomplete backup');
+    expect(partial).toHaveTextContent('virtual machine restores require a complete backup');
   });
 
   it('shows CPU, memory and disk chips from the hardware profile the snapshot list sends', async () => {
@@ -516,7 +520,11 @@ describe('VMRestoreWizard', () => {
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
   });
 
-  it('surfaces a failed rebuild submission through runAction', async () => {
+  it.each([
+    ['snapshot_not_bare_metal_restorable', /can't be rebuilt/i],
+    ['checkpoint_selective_only', /virtual machine restores require a complete backup/i],
+    ['checkpoint_not_ready', /not ready.*virtual machine restores require a complete backup/i],
+  ] as const)('surfaces a failed rebuild submission through runAction (%s)', async (code, message) => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/backup/snapshots') {
@@ -531,7 +539,9 @@ describe('VMRestoreWizard', () => {
       }
       if (url === '/backup/restore/as-vm') {
         // The verdict can flip between the list load and the submit.
-        return makeJsonResponse({ error: 'snapshot_not_bare_metal_restorable', details: {} }, false, 409);
+        return makeJsonResponse(code.startsWith('checkpoint_')
+          ? { code, error: 'Only eligible files can be restored.' }
+          : { error: code, details: {} }, false, 409);
       }
       return makeJsonResponse({});
     });
@@ -548,10 +558,10 @@ describe('VMRestoreWizard', () => {
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     // Readable copy in the toast and the banner, never the raw machine code.
     const toast = showToastMock.mock.calls.find(([arg]) => arg.type === 'error')?.[0];
-    expect(toast?.message).toMatch(/can't be rebuilt/i);
-    expect(toast?.message).not.toContain('snapshot_not_bare_metal_restorable');
-    expect(await screen.findByText(/can't be rebuilt/i)).toBeTruthy();
-    expect(screen.queryByText(/snapshot_not_bare_metal_restorable/)).toBeNull();
+    expect(toast?.message).toMatch(message);
+    expect(toast?.message).not.toContain(code);
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.queryByText(code)).toBeNull();
   });
 
   it('does not offer the rebuild engine for a layout-bearing snapshot that is not bare-metal restorable', async () => {

@@ -362,8 +362,18 @@ describe('OrganizationRecordPage — happy path', () => {
         expect(requestedUrls.some((url) => url.includes(path) && url.includes(`orgId=${RECORD_ORG}`)), path).toBe(true);
       }
     });
-    // No read in this tab carries the switcher's org.
-    expect(requestedUrls.filter((url) => url.includes(OTHER_ORG))).toEqual([]);
+    // The Devices page's pickers and dialogs read in the record's org too (#14310).
+    await waitFor(() => {
+      for (const path of ['/orgs/sites?', '/device-groups?orgId=', '/agent-versions/effective?']) {
+        expect(requestedUrls.some((url) => url.includes(path) && url.includes(`orgId=${RECORD_ORG}`)), path).toBe(true);
+      }
+    });
+    // No read in this tab carries the switcher's org, but the workspace's
+    // feature settings, which the app shell reads in it on every page.
+    const WORKSPACE_READS = ['/api/v1/config?', '/api/v1/config/preview-features?'];
+    expect(
+      requestedUrls.filter((url) => url.includes(OTHER_ORG) && !WORKSPACE_READS.some((path) => url.startsWith(path))),
+    ).toEqual([]);
   });
 
   it('#activity renders OrgActivityTab, pinned to the record org', async () => {

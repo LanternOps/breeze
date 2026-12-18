@@ -393,6 +393,7 @@
     "title": "Gestione patch",
     "description": "Gestisci anelli di aggiornamento, approvazioni, conformità e distribuzioni patch.",
     "ringScopeHint": "Gli anelli di aggiornamento sono gestiti a livello di partner",
+    "approvalsPermissionRequired": "Per approvare, rifiutare o rinviare le patch è necessaria l’autorizzazione devices:execute.",
     "partnerWideAccess": {
       "approvals": "Per approvare, rifiutare o rinviare le patch è necessario l’accesso a tutte le organizzazioni.",
       "rings": "Per creare, modificare o eliminare gli anelli di aggiornamento è necessario l’accesso a tutte le organizzazioni."

@@ -7,6 +7,7 @@
 import { buildWsUrl } from '../protocol';
 import { createDesktopWsTicket } from '../api';
 import type { AuthenticatedConnectionParams } from '../webrtc';
+import { AGENT_MOVED_CLOSE_CODE } from '../sessionEnd';
 import type { TransportSession } from './types';
 import { capabilitiesFor } from './types';
 
@@ -16,6 +17,8 @@ export interface WebSocketDeps {
   onConnected: (info: { hostname: string; osType: string | null }) => void;
   onDisconnected: () => void;
   onError: (message: string) => void;
+  /** #14258: the agent moved to another API process; the session is over for good. Fires at most once. */
+  onAgentMoved: () => void;
   // Frames
   onFrame: (data: ArrayBuffer) => void;
 }
@@ -55,7 +58,7 @@ export async function connectWebSocket(
     return null;
   }
 
-  const wsUrl = buildWsUrl(auth.apiUrl, auth.sessionId, wsTicket);
+  const wsUrl = buildWsUrl(wsTicket.apiUrl, auth.sessionId, wsTicket.ticket);
   const ws = new WebSocket(wsUrl);
   ws.binaryType = 'arraybuffer';
 
@@ -69,6 +72,12 @@ export async function connectWebSocket(
       clearInterval(pingInterval);
       pingInterval = null;
     }
+  };
+
+  const reportAgentMoved = () => {
+    if (closed) return;
+    cleanup();
+    deps.onAgentMoved();
   };
 
   const cleanup = () => {
@@ -118,6 +127,10 @@ export async function connectWebSocket(
         case 'pong':
           break;
         case 'error': {
+          if (msg.code === 'AGENT_MOVED') {
+            reportAgentMoved();
+            break;
+          }
           console.error('Server error:', msg.message);
           hadError = true;
           cleanup();
@@ -170,10 +183,16 @@ export async function connectWebSocket(
       settle(wrapper);
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       if (!opened) {
         disposeRejectedHandshake();
         settle(null);
+        return;
+      }
+      // The frame was lost: the close code alone says it. When the frame did
+      // arrive, cleanup() already ran and this is a teardown close.
+      if ((event as { code?: number } | undefined)?.code === AGENT_MOVED_CLOSE_CODE) {
+        reportAgentMoved();
         return;
       }
       // If the caller already invoked cleanup() (closed=true), this is a

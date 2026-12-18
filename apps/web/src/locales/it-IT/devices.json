@@ -2937,6 +2937,12 @@
       "agentOnlyAction": "Questa azione si applica solo ai dispositivi con agente. I dispositivi di rete non hanno un agente e sono stati ignorati.",
       "agentOnlyActionManual": "Questa azione si applica solo ai dispositivi con agente. Le risorse manuali non hanno un agente.",
       "alreadyPendingTail": ", {{count}} già in sospeso",
+      "lockSkipped": "Blocca ignora {{count}} dei dispositivi selezionati: {{reasons}}.",
+      "lockNoneSupported": "Blocca non può essere eseguito su nessuno dei dispositivi selezionati: {{reasons}}.",
+      "lockReasonMacos": "non supportato su macOS ({{count}})",
+      "lockReasonOsNotSupported": "non supportato su questo dispositivo ({{count}})",
+      "lockReasonAgentUpgrade": "richiede l’agente {{version}} o successivo ({{count}})",
+      "lockUnsupportedTail": ", {{count}} ignorati ({{reasons}})",
       "bulkActionFailed": "Azione in blocco {{action}} non riuscita",
       "bulkMaintenanceSuccess": "{{count}} dispositivi {{verb}} modalità di manutenzione",
       "bulkMaintenanceSuccess_one": "{{count}} dispositivo {{verb}} modalità di manutenzione",
@@ -2984,6 +2990,7 @@
       "wakeSentWatching": "Wake-on-LAN inviato a {{hostname}} tramite {{relay}} ({{broadcast}}). In attesa che torni online…",
       "wakeTimeout": "{{hostname}} non è andato online entro 4 minuti. Controlla ethernet + BIOS WoL.",
       "queuedOfflineTail": ", {{count}} in coda per dispositivi offline",
+      "lockQueuedOfflineTail": ", {{count}} attendono fino a {{minutes}} minuti i dispositivi offline, poi scadono",
       "runsWhenOnline": "Viene eseguito quando il dispositivo è online — scade il {{date}}",
       "runsWhenOnlineNoExpiry": "Viene eseguito quando il dispositivo è online",
       "deleteManualFailed": "Impossibile eliminare {{hostname}}.",
@@ -3065,6 +3072,7 @@
     "confirmBulkCommand": {
       "message": "{{action}} verrà inviato a {{count}} dispositivo/i {{scope}}.",
       "messageSplit": "{{action}} verrà inviato a {{count}} dispositivo/i {{scope}}: {{online}} online ora · {{queued}} in coda fino al prossimo check-in.",
+      "messageSplitLock": "{{action}} verrà inviato a {{count}} dispositivo/i {{scope}}: {{online}} online ora · {{queued}} offline. Un dispositivo offline viene bloccato solo se si riconnette entro {{minutes}} minuti; dopo, il blocco scade e non viene mai eseguito.",
       "scopeMulti": "in {{count}} organizzazioni ({{orgs}})",
       "scopeSingle": "presso {{org}}",
       "title": "{{action}} su {{count}} dispositivo/i?",
@@ -3277,6 +3285,13 @@
       "logShippingFailing": "Invio dei log non riuscito",
       "networkIsolation": {
         "active": "Isolato"
+      },
+      "helperVersion": "Versione di Assist",
+      "deviceFunction": "Funzione del dispositivo",
+      "hostsWorkloads": "Ospita carichi di lavoro",
+      "workloadRuntimes": "Runtime dei carichi di lavoro",
+      "warranty": {
+        "status": "Stato della garanzia"
       }
     }
   },
@@ -3472,6 +3487,14 @@
     "submitting": "Invio…"
   },
   "moveDeviceOrgDialog": {
+    "ssoMethodLabel": "Verifica con",
+    "ssoLocalMethod": "Autenticatore Breeze o passkey",
+    "ssoNote": "Il provider di identità si aprirà in una finestra separata e richiederà una nuova verifica MFA per questo spostamento.",
+    "ssoUnavailable": "Impossibile caricare le opzioni di verifica. Riprova.",
+    "ssoPopupBlocked": "Consenti le finestre popup per Breeze, quindi riprova.",
+    "ssoFailed": "Il provider di identità non ha potuto verificare una nuova MFA per questo spostamento. Riprova o usa un fattore Breeze.",
+    "ssoCancelled": "La verifica del provider di identità è stata annullata.",
+    "ssoExpired": "La verifica del provider di identità è scaduta. Riprova.",
     "title": "Sposta in un'altra organizzazione",
     "description": "Sposta {{hostname}} fuori da {{orgName}}. Cronologia e ticket lo seguono e l'agente si riconnette sotto la nuova organizzazione.",
     "targetOrgLabel": "Organizzazione di destinazione",
@@ -4127,7 +4150,10 @@
     "presetDetected": "{{product}} rilevato ({{status}})",
     "fieldDetected": "Prodotto rilevato",
     "drilldownUnavailable": "Questo stato di rilevamento non può essere elencato.",
-    "drilldownEmpty": "Nessun dispositivo di questa organizzazione segnala attualmente questo prodotto con questo stato."
+    "drilldownEmpty": "Nessun dispositivo di questa organizzazione segnala attualmente questo prodotto con questo stato.",
+    "statusActive": "Attivo",
+    "statusInstalled": "Installato",
+    "statusUnknown": "Sconosciuto"
   },
   "uninstallState": {
     "pending": "Disinstallazione dell'agent in coda — scade {{when}}",
@@ -5620,6 +5646,8 @@
     "notSavedTitle": "Non salvato con il gruppo",
     "nameRequired": "Il nome del gruppo è obbligatorio.",
     "conditionRequired": "Aggiungi almeno una condizione di filtro a un gruppo dinamico.",
+    "conditionIncomplete": "Completa o rimuovi la condizione «{{field}}» prima di salvare.",
+    "conditionGroupEmpty": "Aggiungi una condizione al gruppo di condizioni vuoto o rimuovi il gruppo prima di salvare.",
     "reviewChange": {
       "title": "Conferma la modifica della revisione",
       "message": "Questo salvataggio sposta gruppi dentro o fuori dalla revisione. I processi su un gruppo in revisione vengono eseguiti solo sui dispositivi che una persona ammette.",
@@ -5808,6 +5836,7 @@
     "matching": {
       "title": "{{action}}: tutti i dispositivi corrispondenti",
       "included": "Inclusi: {{formatted}}",
+      "lockOfflineExpiry": "Un dispositivo offline viene bloccato solo se si riconnette entro {{minutes}} minuti; dopo, il blocco scade e non viene mai eseguito.",
       "skippedHeading": "Saltati:",
       "skipped": {
         "excluded": "Deselezionati: {{formatted}}",
@@ -5815,7 +5844,10 @@
         "notManual": "Non asset manuali: {{formatted}}",
         "decommissioned": "Rimossi: {{formatted}}",
         "status": "In uno stato che questa azione salta: {{formatted}}",
-        "admissionState": "Lo stato di revisione non consente questa azione: {{formatted}}"
+        "admissionState": "Lo stato di revisione non consente questa azione: {{formatted}}",
+        "lockMacos": "Blocca non è supportato su macOS: {{formatted}}",
+        "lockOsNotSupported": "Blocca non è supportato su questo dispositivo: {{formatted}}",
+        "lockAgentUpgrade": "Agente precedente a {{version}}: {{formatted}}"
       },
       "devices": "Dispositivi a cui si applica questa decisione",
       "deviceReported": "Selezionati in base a {{fields}}, valori che i dispositivi riportano su sé stessi.",
@@ -5836,7 +5868,8 @@
       "tooMany": "Un'esportazione contiene al massimo {{max}} righe. Restringi il filtro.",
       "totalUnknown": "Il numero di righe corrispondenti non è ancora noto.",
       "failed": "Esportazione non riuscita. Riprova.",
-      "nothing": "Nulla corrisponde al filtro."
+      "nothing": "Nulla corrisponde al filtro.",
+      "omitted": "Non presenti nel file (queste colonne non sono esportabili): {{columns}}"
     },
     "live": {
       "changed": "L'elenco è cambiato.",

@@ -29,6 +29,12 @@ export interface VncDisconnectInfo {
   opened: boolean;
   /** True for an orderly shutdown; false for a refused or dropped connection. */
   clean: boolean;
+  /**
+   * The WebSocket close code, when the socket closed and said so (noVNC's own
+   * `disconnect` event carries none). 4043 = the device's agent moved
+   * (apps/web/src/lib/agentMoved.ts).
+   */
+  closeCode?: number;
 }
 
 interface VncViewerProps {
@@ -68,6 +74,8 @@ export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: 
   // single use and is spent by the handshake, so "never opened" is exactly the
   // signal a caller needs to tell a refused upgrade from a session that ended.
   const openedRef = useRef(false);
+  // Close code of the CURRENT socket, read from the socket itself.
+  const closeCodeRef = useRef<number | null>(null);
 
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -85,6 +93,7 @@ export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: 
     let disposed = false;
     // Each wsUrl carries its own one-time ticket, so the open flag is per-URL.
     openedRef.current = false;
+    closeCodeRef.current = null;
 
     async function connect() {
       const { RFB } = await import('@/lib/novnc');
@@ -93,9 +102,22 @@ export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: 
       const c = containerRef.current;
       console.log('[VNC] container size at connect:', c.clientWidth, 'x', c.clientHeight);
 
-      rfb = new RFB(c, wsUrl, {
-        wsProtocols: ['binary'],
+      // noVNC's `disconnect` event has no close code, so open the socket here
+      // (same URL, same subprotocol noVNC would use) and hand it over. This
+      // listener is added first, so the code is known when noVNC reports.
+      const channel = new WebSocket(wsUrl, ['binary']);
+      channel.addEventListener('close', (e) => {
+        if (!disposed) closeCodeRef.current = typeof e.code === 'number' ? e.code : null;
       });
+      try {
+        rfb = new RFB(c, channel, {
+          wsProtocols: ['binary'],
+        });
+      } catch (err) {
+        // noVNC opened its own socket last, so a failed construction left none.
+        channel.close();
+        throw err;
+      }
 
       rfb.scaleViewport = true;
       rfb.resizeSession = false;
@@ -124,7 +146,11 @@ export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: 
         // An unclean disconnect with no preceding `connect` is a handshake the
         // server refused before the upgrade — the caller needs to tell that
         // apart from a session that ended.
-        onDisconnect?.({ opened: openedRef.current, clean });
+        onDisconnect?.({
+          opened: openedRef.current,
+          clean,
+          ...(closeCodeRef.current !== null ? { closeCode: closeCodeRef.current } : {}),
+        });
       });
 
       rfb.addEventListener('credentialsrequired', (e: CustomEvent) => {

@@ -784,6 +784,7 @@ function toJobResponse(row: typeof backupJobs.$inferSelect) {
     policyId: row.policyId ?? null,
     featureLinkId: row.featureLinkId ?? null,
     snapshotId: row.snapshotId ?? null,
+    seedSeriesId: row.seedSeriesId ?? null,
     status: row.status,
     startedAt: row.startedAt?.toISOString() ?? null,
     completedAt: row.completedAt?.toISOString() ?? null,

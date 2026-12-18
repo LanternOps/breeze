@@ -3,10 +3,13 @@
  * W6b): each listed device's security report, for the Encryption, Firewall,
  * Password policy and Antivirus pages. It takes no args.
  *
- * Every value is the one the page's own endpoint returns for the device
- * (`securityStatusValues.ts`), including the defaults of a device that has
- * never reported. Reading the list takes the same `devices:read` grant as
- * those endpoints.
+ * `reported` says whether the device has a report row. Every value made from
+ * the report is the one the page's own endpoint returns for the device
+ * (`securityStatusValues.ts`) when it has one, and NULL when it has none (the
+ * endpoints give such a device defaults: unencrypted, non-compliant, provider
+ * Other; the list does not). `recoveryKeyEscrowed` is read from the escrowed
+ * keys, not the report, and keeps its value either way. Reading the list
+ * takes the same `devices:read` grant as those endpoints.
  *
  * Each value reads at most the device's own `security_status` row (unique per
  * device) and whether it has an active `device_recovery_keys` row, both pinned
@@ -16,10 +19,17 @@
  *
  * - The lateral computes the whole value, for the page's rows only.
  * - A sort reads its one value over the matching devices in one pass
- *   (`candidateSortKeys`), joined to their report rows.
- * - A filter is a condition on the device's report row. A device with no row
- *   satisfies it exactly when the never-reported defaults do, so each reduces
- *   to one `EXISTS` or `NOT EXISTS`.
+ *   (`candidateSortKeys`), joined to their report rows. A device with no row
+ *   sorts by NULL: last in both directions (`NULLS LAST`), so the default
+ *   status order is protected, offline, at risk, unprotected, then not reported.
+ * - A filter on a value is a condition on the device's report row, one
+ *   `EXISTS`. A device with no row matches no value filter on either side:
+ *   neither `equals x` nor `notEquals x`, `in` nor `notIn`, `isNull` nor
+ *   `isNotNull`. On a device with a row the comparison is as before: a NULL
+ *   value (a reading the agent did not give) matches `notEquals`, `notIn` and
+ *   `isNull`, and no other. `securityStatus.reported` alone selects the devices
+ *   with no row (`equals false`); `recoveryKeyEscrowed` is not a report value
+ *   and is tested on every device.
  * - A filter on a value made from the report's JSON lists (encryption method,
  *   password compliance, account counts) tests one read of the row
  *   (`filterRead`), made once per device however many conditions test it.
@@ -47,7 +57,6 @@ import {
   encryptionState,
   encryptionVolumes,
   localAccounts,
-  NEVER_REPORTED_POSTURE,
   OFFLINE_POSTURE,
   onlinePosture,
   passwordChecks,
@@ -59,7 +68,6 @@ import {
   reportRead,
   securityReport,
   securityRow,
-  THRESHOLD_CHECKS,
   type SecurityReport,
   type SecurityRow,
 } from './securityStatusValues';
@@ -86,9 +94,12 @@ function lateral(): SQL {
   const state = sql.raw('b.encryption_state');
   const method = sql.raw('b.encryption_method');
   const posture = onlinePosture(report, state);
-  const columns = sql`ss.provider, ss.provider_version, ss.definitions_version, ss.definitions_date, ss.real_time_protection,
+  const columns = sql`(ss.device_id IS NOT NULL) AS reported, ss.provider, ss.provider_version, ss.definitions_version, ss.definitions_date, ss.real_time_protection,
                ss.threat_count, ss.last_scan, ss.last_scan_type, ss.gatekeeper_enabled, ss.firewall_enabled,
                ${encryptionState(securityRow('ss'))} AS encryption_state`;
+  // One row per device, as before `reported` was added: a device with no report
+  // row computes the values too, and `select` masks every one of them with
+  // `reported` (the read's plan is unchanged).
   return sql`LEFT JOIN LATERAL (
     SELECT b.*,
            (CASE WHEN ${online} THEN ${posture.status} ELSE ${OFFLINE_POSTURE.status} END) AS status,
@@ -112,51 +123,57 @@ function lateral(): SQL {
 const at = (column: string): SQL => sql`${alias}.${sql.raw(column)}`;
 const page = securityRow(SECURITY_STATUS_PROJECTION_ALIAS);
 
+/** `value` where the device has a report row, else NULL. */
+const ifReported = (value: SQL): SQL => sql`(CASE WHEN ${at('reported')} THEN ${value} END)`;
+
 const select: Record<keyof DeviceListSecurityStatusProjection, SQL> = {
-  provider: sql`jsonb_build_object('id', ${providerId(page)}, 'name', ${providerName(page)}, 'vendor', ${providerVendor(page)})`,
+  reported: at('reported'),
+  provider: ifReported(sql`jsonb_build_object('id', ${providerId(page)}, 'name', ${providerName(page)}, 'vendor', ${providerVendor(page)})`),
   providerVersion: at('provider_version'),
   definitionsVersion: at('definitions_version'),
   definitionsUpdatedAt: isoText(at('definitions_date')),
   realTimeProtection: at('real_time_protection'),
-  threatsDetected: sql`coalesce(${at('threat_count')}, 0)`,
+  threatsDetected: ifReported(sql`coalesce(${at('threat_count')}, 0)`),
   lastScanAt: isoText(at('last_scan')),
   lastScanType: at('last_scan_type'),
-  status: at('status'),
-  riskLevel: at('risk_level'),
+  status: ifReported(at('status')),
+  riskLevel: ifReported(at('risk_level')),
   gatekeeperEnabled: at('gatekeeper_enabled'),
   firewallEnabled: at('firewall_enabled'),
-  encryptionStatus: at('encryption_state'),
-  encryptionMethod: at('encryption_method'),
-  encryptionVolumes: at('volumes'),
+  encryptionStatus: ifReported(at('encryption_state')),
+  encryptionMethod: ifReported(at('encryption_method')),
+  encryptionVolumes: ifReported(at('volumes')),
+  // From the escrowed keys, not the report: a device with no report row has a value too.
   recoveryKeyEscrowed: at('escrowed'),
-  passwordPolicyCompliant: at('compliant'),
-  passwordPolicyChecks: at('checks'),
-  localAccounts: at('local_accounts'),
-  adminAccounts: at('admin_accounts'),
+  passwordPolicyCompliant: ifReported(at('compliant')),
+  passwordPolicyChecks: ifReported(at('checks')),
+  localAccounts: ifReported(at('local_accounts')),
+  adminAccounts: ifReported(at('admin_accounts')),
 };
 
-/** The value of a network or manual row, which has no agent: what an offline Linux device that never reported carries. */
+/** The value of a network or manual row, which has no agent and no report. */
 const empty: DeviceListSecurityStatusProjection = {
-  provider: { id: 'other', name: 'Other', vendor: 'Other' },
+  reported: false,
+  provider: null,
   providerVersion: null,
   definitionsVersion: null,
   definitionsUpdatedAt: null,
   realTimeProtection: null,
-  threatsDetected: 0,
+  threatsDetected: null,
   lastScanAt: null,
   lastScanType: null,
-  status: OFFLINE_POSTURE.status,
-  riskLevel: OFFLINE_POSTURE.riskLevel,
+  status: null,
+  riskLevel: null,
   gatekeeperEnabled: null,
   firewallEnabled: null,
-  encryptionStatus: 'unencrypted',
-  encryptionMethod: 'none',
-  encryptionVolumes: [{ drive: '/dev/sda1', encrypted: false, method: 'None', status: null, percentEncrypted: null }],
+  encryptionStatus: null,
+  encryptionMethod: null,
+  encryptionVolumes: null,
   recoveryKeyEscrowed: false,
-  passwordPolicyCompliant: false,
-  passwordPolicyChecks: THRESHOLD_CHECKS.map(({ rule, key, required }) => ({ rule, key, pass: false, current: 'Unknown', required })),
-  localAccounts: 0,
-  adminAccounts: 0,
+  passwordPolicyCompliant: null,
+  passwordPolicyChecks: null,
+  localAccounts: null,
+  adminAccounts: null,
 };
 
 // ---------------------------------------------------------------------------
@@ -165,17 +182,17 @@ const empty: DeviceListSecurityStatusProjection = {
 
 const candidates = sql.raw(`${LIST_CANDIDATES} c`);
 
-/** One row per candidate: its id and `value` of its report row, in one pass. */
+/** One row per candidate: its id and `value` of its report row (NULL with no row), in one pass. */
 function perCandidate(value: (row: SecurityRow) => SQL, { deviceStatus = false } = {}): SQL {
   const status = deviceStatus ? sql` JOIN ${devices} ON ${devices.id} = c.id` : sql``;
-  return sql`SELECT c.id, ${value(securityRow('sk'))} AS sort_value
+  return sql`SELECT c.id, (CASE WHEN sk.device_id IS NOT NULL THEN ${value(securityRow('sk'))} END) AS sort_value
       FROM ${candidates}${status}
       LEFT JOIN ${securityStatus} sk ON sk.device_id = c.id AND sk.org_id = c.org_id`;
 }
 
 /** The same for a value made from the report's JSON. */
-const reportPerCandidate = (value: (report: SecurityReport) => SQL): SQL => sql`SELECT r.id, ${value(securityReport('r'))} AS sort_value
-      FROM ${reportRead('r', 'sk', sql`c.id, sk.encryption_status`, sql`FROM ${candidates}
+const reportPerCandidate = (value: (report: SecurityReport) => SQL): SQL => sql`SELECT r.id, (CASE WHEN r.reported THEN ${value(securityReport('r'))} END) AS sort_value
+      FROM ${reportRead('r', 'sk', sql`c.id, sk.encryption_status, (sk.device_id IS NOT NULL) AS reported`, sql`FROM ${candidates}
       LEFT JOIN ${securityStatus} sk ON sk.device_id = c.id AND sk.org_id = c.org_id`)}`;
 
 const rank = (value: SQL, order: readonly string[]): SQL =>
@@ -226,13 +243,13 @@ interface Comparison {
   holds(value: Value): boolean;
 }
 
-/** A condition on the device's report row: one with no row answers as `never` does. */
-function onReport(value: (row: SecurityRow) => SQL, never: Value, comparison: Comparison): SQL {
-  const matches = comparison.over(value(securityRow('sf')));
-  const row = (condition: SQL): SQL =>
-    sql`(SELECT 1 FROM ${securityStatus} sf WHERE sf.device_id = ${devices.id} AND sf.org_id = ${devices.orgId} AND ${condition})`;
-  return comparison.holds(never) ? sql`NOT EXISTS ${row(sql`(${matches}) IS NOT TRUE`)}` : sql`EXISTS ${row(sql`(${matches}) IS TRUE`)}`;
-}
+/** The listed device has a report row, for which `condition` holds when given. */
+const reportRow = (condition?: SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${securityStatus} sf WHERE sf.device_id = ${devices.id} AND sf.org_id = ${devices.orgId}${condition ? sql` AND ${condition}` : sql``})`;
+
+/** A condition on the device's report row: a device with no row never matches. */
+const onReport = (value: (row: SecurityRow) => SQL, comparison: Comparison): SQL =>
+  reportRow(sql`(${comparison.over(value(securityRow('sf')))}) IS TRUE`);
 
 /** The values made from the report's JSON lists, by their column in the shared read. */
 const LIST_VALUES = {
@@ -243,32 +260,35 @@ const LIST_VALUES = {
 } as const;
 
 /**
- * The listed device's `LIST_VALUES`: one row per device, the defaults when it
- * never reported, as in the page's lateral. `OFFSET 0` keeps it one read: the
- * planner neither repeats an expression that several conditions test nor
- * computes one that none does.
+ * The listed device's `LIST_VALUES` and `reported`: one row per device, as in
+ * the page's lateral (a device with no report row computes the values too, and
+ * `reported` false keeps every condition from matching it). `OFFSET 0` keeps it
+ * one read: the planner neither repeats an expression that several conditions
+ * test nor computes one that none does.
  */
 function listValuesRead(): SQL {
   const report = securityReport('r');
   const columns = Object.entries(LIST_VALUES).map(([name, value]) => sql`${value(report)} AS ${sql.raw(name)}`);
   return sql`LEFT JOIN LATERAL (
-    SELECT ${sql.join(columns, sql`, `)}
-      FROM ${reportRead('r', 'sf', sql`sf.encryption_status`, sql`FROM (SELECT 1) one
+    SELECT r.reported, ${sql.join(columns, sql`, `)}
+      FROM ${reportRead('r', 'sf', sql`(sf.device_id IS NOT NULL) AS reported, sf.encryption_status`, sql`FROM (SELECT 1) one
       LEFT JOIN ${securityStatus} sf ON sf.device_id = ${devices.id} AND sf.org_id = ${devices.orgId}`)}
     OFFSET 0
   ) ${sql.raw(SECURITY_STATUS_FILTER_ALIAS)} ON true`;
 }
 
-/** A condition on one of those values. */
+/** A condition on one of those values: a device with no report row (`reported` false) never matches. */
 const onListValue = (name: keyof typeof LIST_VALUES, comparison: Comparison): SQL =>
-  sql`(${comparison.over(sql.raw(`${SECURITY_STATUS_FILTER_ALIAS}.${name}`))}) IS TRUE`;
+  sql`(${sql.raw(`${SECURITY_STATUS_FILTER_ALIAS}.reported`)} AND (${comparison.over(sql.raw(`${SECURITY_STATUS_FILTER_ALIAS}.${name}`))})) IS TRUE`;
 
-/** The posture fields: an offline device has one value whatever it reported. */
+/**
+ * The posture fields: a device with a report row that is not online has one
+ * value whatever it reported. Where that value does not match, only online
+ * devices can, and the device's status is tested outside the report read.
+ */
 function onPosture(field: 'status' | 'riskLevel', comparison: Comparison): SQL {
-  const report = onReport((row) => onlinePosture(row)[field], NEVER_REPORTED_POSTURE[field], comparison);
-  return comparison.holds(OFFLINE_POSTURE[field])
-    ? sql`(${devices.status} IS DISTINCT FROM 'online' OR ${report})`
-    : sql`(${online} AND ${report})`;
+  if (!comparison.holds(OFFLINE_POSTURE[field])) return sql`(${online} AND ${onReport((row) => onlinePosture(row)[field], comparison)})`;
+  return onReport((row) => sql`(CASE WHEN ${online} THEN ${onlinePosture(row)[field]} ELSE ${OFFLINE_POSTURE[field]} END)`, comparison);
 }
 
 const textList = (values: readonly string[]): SQL => sql`(${sql.join(values.map((value) => sql`${value}::text`), sql`, `)})`;
@@ -332,17 +352,21 @@ const RISK_LEVELS = [...RISK_LEVEL_ORDER];
 const ENCRYPTION_STATES = [...ENCRYPTION_STATE_ORDER];
 
 const filterFields: Record<string, DeviceListProjectionFilterField> = {
+  'securityStatus.reported': field((operator, value) => {
+    const comparison = booleanComparison('securityStatus.reported', operator, value, false);
+    return comparison.holds(true) ? reportRow() : sql`NOT ${reportRow()}`;
+  }),
   'securityStatus.status': field((operator, value) => onPosture('status', textComparison('securityStatus.status', operator, value, SECURITY_STATES))),
   'securityStatus.riskLevel': field((operator, value) => onPosture('riskLevel', textComparison('securityStatus.riskLevel', operator, value, RISK_LEVELS))),
-  'securityStatus.provider': field((operator, value) => onReport(providerId, 'other', textComparison('securityStatus.provider', operator, value, PROVIDER_IDS))),
+  'securityStatus.provider': field((operator, value) => onReport(providerId, textComparison('securityStatus.provider', operator, value, PROVIDER_IDS))),
   'securityStatus.realTimeProtection': field((operator, value) =>
-    onReport((row) => row.realTimeProtection, null, booleanComparison('securityStatus.realTimeProtection', operator, value, true))),
+    onReport((row) => row.realTimeProtection, booleanComparison('securityStatus.realTimeProtection', operator, value, true))),
   'securityStatus.threatsDetected': field((operator, value) =>
-    onReport((row) => sql`coalesce(${row.threatCount}, 0)`, 0, countComparison('securityStatus.threatsDetected', operator, value))),
+    onReport((row) => sql`coalesce(${row.threatCount}, 0)`, countComparison('securityStatus.threatsDetected', operator, value))),
   'securityStatus.firewallEnabled': field((operator, value) =>
-    onReport((row) => row.firewallEnabled, null, booleanComparison('securityStatus.firewallEnabled', operator, value, true))),
+    onReport((row) => row.firewallEnabled, booleanComparison('securityStatus.firewallEnabled', operator, value, true))),
   'securityStatus.encryptionStatus': field((operator, value) =>
-    onReport(encryptionState, 'unencrypted', textComparison('securityStatus.encryptionStatus', operator, value, ENCRYPTION_STATES))),
+    onReport(encryptionState, textComparison('securityStatus.encryptionStatus', operator, value, ENCRYPTION_STATES))),
   'securityStatus.encryptionMethod': listField((operator, value) =>
     onListValue('encryption_method', textComparison('securityStatus.encryptionMethod', operator, value))),
   'securityStatus.recoveryKeyEscrowed': field((operator, value) => {

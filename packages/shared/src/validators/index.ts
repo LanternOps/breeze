@@ -968,6 +968,11 @@ export const patchInlineSettingsSchema = z.object({
   rebootPromptTitle: rebootPromptTextSchemas.title,
   rebootPromptBody: rebootPromptTextSchemas.body,
   rebootPromptButton: rebootPromptTextSchemas.button,
+  // #12321: suspend BitLocker on the system drive just before every restart
+  // Breeze sends to a Windows PC with a startup PIN or startup key, for up to
+  // two restarts. Off by default. Turning it on is gated like vendor updates
+  // (devices.execute + MFA; refused for AI tools).
+  rebootSuspendBitLocker: z.boolean().default(false),
   // #1872: enforce Breeze as the sole patch source on Windows endpoints. When
   // true the agent suppresses the native Windows Update automatic-install
   // channel (NoAutoUpdate=1); Breeze's own WUA-driven installs are unaffected.

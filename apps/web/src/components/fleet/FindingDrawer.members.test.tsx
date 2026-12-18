@@ -243,3 +243,36 @@ describe('FindingDrawer members on the shared device list', () => {
     expect(screen.getByTestId('finding-ack')).toBeInTheDocument();
   });
 });
+
+describe('FindingDrawer members inside the shared Drawer', () => {
+  it('draws the list, its selection bar and the finding actions in the drawer, the list in the scrolling body', async () => {
+    serve();
+    render(<FindingDrawer findingId={FINDING_A} onClose={vi.fn()} onRemediate={vi.fn()} />);
+    const t = await table();
+    const body = screen.getByTestId('finding-drawer-body');
+    const members = screen.getByTestId('finding-drawer-members');
+    expect(body).toContainElement(members);
+    expect(members).toContainElement(t);
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
+    const bar = await screen.findByTestId(`${LIST}-bulk`);
+    // The bar is the one the section's sticky rule names, inside the scrolling body.
+    expect(members).toContainElement(bar);
+    expect(members.className).toContain(`[&_[data-testid=${LIST}-bulk]]:sticky`);
+    expect(within(bar).getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('1');
+    fireEvent.click(within(bar).getByTestId(`${LIST}-bulk-clear`));
+    await waitFor(() => expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull());
+    // The finding's actions sit below the body, outside the scroll.
+    expect(body).not.toContainElement(screen.getByTestId('finding-remediate'));
+    expect(screen.getByTestId('finding-drawer')).toContainElement(screen.getByTestId('finding-remediate'));
+  });
+
+  it('a user without permissions gets no Start chat and so no row menu on a member row', async () => {
+    useAuthStore.setState({ user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [] } } as never);
+    serve();
+    render(<FindingDrawer findingId={FINDING_A} onClose={vi.fn()} />);
+    const t = await table();
+    const rowId = `agent:${uuid(1)}`;
+    // Start chat lives in the row menu, and it is the menu's only item.
+    expect(within(t).queryByTestId(`${LIST}-menu-${rowId}`)).toBeNull();
+  });
+});

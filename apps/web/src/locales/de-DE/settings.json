@@ -1062,6 +1062,8 @@
     "sessionTimeout": "Sitzungs-Timeout (Minuten)",
     "maxSessions": "Max. gleichzeitige Sitzungen",
     "requireMfa": "Erfordert MFA für alle Benutzer",
+    "allowIdpStepUp": "MFA des Identitätsanbieters für Geräteverschiebungen zulassen",
+    "allowIdpStepUpHelp": "Partnertechniker können Geräteverschiebungen mit frischer MFA eines ausdrücklich vertrauenswürdigen, verknüpften OIDC-Anbieters bestätigen. Standardmäßig deaktiviert. Breeze-Registrierung und andere sensible Aktionen bleiben unverändert.",
     "ipAllowlist": "IP-Zulassungsliste",
     "inactiveWarning": "Zulassungsliste konfiguriert, aber <strong>inaktiv</strong> – der API sieht keine echten Client-IPs. Konfigurieren Sie die Proxy-Vertrauensstellung (<first>TRUST_PROXY_HEADERS</first> + <second>TRUSTED_PROXY_CIDRS</second>), damit sie wirksam wird.",
     "statusUnavailable": "Der Status der Zulassungsliste konnte nicht überprüft werden. Der Server erzwingt weiterhin alle gespeicherten Zulassungslisten. Überprüfen Sie vor dem Speichern noch einmal, ob Ihre eigene IP abgedeckt ist.",
@@ -5094,7 +5096,9 @@
         "query_backups": {
           "list_configs": "Backup-Konfigurationen auflisten",
           "list_jobs": "Backup-Jobs auflisten",
-          "list_policies": "Backup-Richtlinien auflisten"
+          "list_policies": "Backup-Richtlinien auflisten",
+          "list_seed_outstanding": "In einem Erst-Backup ausgelassene Dateien auflisten",
+          "list_seed_series": "Laufende Erst-Backups auflisten"
         },
         "query_custom_fields": {
           "get_device_values": "Werte benutzerdefinierter Felder eines Geräts",
@@ -6213,6 +6217,8 @@
     "withStatus": "{{name}}, {{status}}"
   },
   "ssoProviderForm": {
+    "stepUpAcrLabel": "Kontext für neue MFA-Verifizierung bei Geräteverschiebungen (ACR)",
+    "stepUpAcrHelp": "Optional, für partnerverwaltete OIDC-Anbieter mit vertrauenswürdiger MFA. Geben Sie den exakten ACR ein, der bei jeder Verifizierung verpflichtende MFA verlangt. Ordnen Sie ihn in Keycloak einer MFA-Authentifizierungsstufe mit LoA Max Age 0 zu und nehmen Sie acr, auth_time und amr (mfa oder phr) in das signierte ID-Token auf. Eine gespeicherte MFA-Sitzung darf diesen Kontext nicht erfüllen. Lassen Sie das Feld leer, um nur Breeze-Faktoren zu verwenden.",
     "providerNameIsRequired": "Der Name des Anbieters ist erforderlich",
     "emailAttributeIsRequired": "E-Mail-Attribut ist erforderlich",
     "nameAttributeIsRequired": "Namensattribut ist erforderlich",

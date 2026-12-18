@@ -518,7 +518,10 @@
       "dynamic": "Dinamik",
       "savedGroupNotSelected": "\"{{name}}\" cihaz grubu olarak kaydedildi ancak seçilmedi: hedef hâlâ bu filtre.",
       "unavailableGroup": "Burada hedef olarak kullanılamaz (grup {{id}}). Kaldırmak için işaretini kaldırın.",
-      "savedGroupNotPartnerWide": "Burada yalnızca iş ortağı genelindeki cihaz grupları hedef olabilir."
+      "savedGroupNotPartnerWide": "Burada yalnızca iş ortağı genelindeki cihaz grupları hedef olabilir.",
+      "conditionRequired": "En az bir filtre koşulu ekleyin veya başka bir hedef seçin.",
+      "conditionIncompleteNext": "Devam etmeden önce \"{{field}}\" koşulunu tamamlayın veya kaldırın.",
+      "conditionGroupEmptyNext": "Devam etmeden önce boş koşul grubuna bir koşul ekleyin veya grubu kaldırın."
     },
     "preview": {
       "title": "Eşleşen Cihazlar",
@@ -2906,6 +2909,40 @@
       "saving": "Kaydediliyor…",
       "saved": "MCP araç listesi kaydedildi",
       "saveFailed": "MCP araç listesi kaydedilemedi"
+    },
+    "onedrive": {
+      "presetLabel": "OneDrive durumu bildiren",
+      "empty": "Henüz OneDrive durumu bildiren cihaz yok. Bir yapılandırma ilkesinde OneDrive Helper özelliğini etkinleştirin ve cihazlarınıza atayın — ilke uygulandıktan sonraki ilk heartbeat'te bildirirler.",
+      "tiles": {
+        "devicesReporting": "Bildiren cihazlar",
+        "devicesWithState": "OneDrive durumu olan cihazlar",
+        "ofReporting": "bildiren {{total}} cihazdan",
+        "devicesWithDrift": "bağlama sapması olan cihazlar"
+      },
+      "columns": {
+        "signIn": "Oturum",
+        "filesOnDemand": "İsteğe Bağlı Dosyalar",
+        "kfm": "Bilinen Klasörü Taşıma",
+        "mounted": "Bağlı",
+        "entitled": "Yetkili",
+        "drift": "Sapma",
+        "lastReported": "Son bildirim"
+      },
+      "values": {
+        "signedIn": "Oturum açık",
+        "notSignedIn": "Oturum açık değil",
+        "on": "Açık",
+        "off": "Kapalı",
+        "noFolders": "Klasör yok",
+        "redirected": "{{redirected}}/{{total}} yönlendirildi"
+      },
+      "filters": {
+        "kfmProtected": "KFM korumalı",
+        "kfmGap": "KFM açığı",
+        "hasDrift": "Sapması var",
+        "kfmFolders": "Bildirilen KFM klasörleri",
+        "kfmRedirected": "Yönlendirilen KFM klasörleri"
+      }
     }
   },
   "whatsNew": {

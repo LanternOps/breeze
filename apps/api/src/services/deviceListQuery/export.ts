@@ -32,8 +32,10 @@
  * The parity test (`export.parity.test.ts`) pins it.
  *
  * A projection in `query.include` (feature #13852 W4a) narrows and orders the
- * file exactly as it does the list (its filter fields and sort key), but its
- * value is not a column id, so it is never written, and never read: the rows
+ * file exactly as it does the list (its filter fields and sort key). Its
+ * values are not column ids, so they are written only when the request names
+ * them in `projectionColumns` (#14311: the page's own columns, each a
+ * `projection.field` pair with the header the page shows); otherwise the rows
  * are read without the projections' columns and joins (`withoutProjectionValues`).
  */
 import { inArray, sql, type SQL } from 'drizzle-orm';
@@ -51,9 +53,10 @@ import {
   type DeviceRowClass,
   type DeviceSummary,
 } from '@breeze/shared';
-import { devices, discoveredAssets, manualAssets } from '../../db/schema';
+import { customFieldDefinitions, devices, discoveredAssets, manualAssets, organizations } from '../../db/schema';
 import { invalidListQuery } from './errors';
 import type { DeviceListField } from './rows';
+import { DEVICE_LIST_PROJECTIONS } from './projections';
 import {
   formatAttentionCell,
   readDeviceAttentionCounts,
@@ -78,15 +81,31 @@ export const DEVICE_LIST_EXPORT_DEADLINE_MS = 15_000;
 /** The most row ids an ids-mode selection may name. */
 export const DEVICE_LIST_EXPORT_MAX_ROW_IDS = 10_000;
 
+/** A custom-field column: `custom.` and the field key (the key shape `filterFieldCatalog` accepts, at most 100 characters). */
+const CUSTOM_COLUMN_PATTERN = /^custom\.[a-z][a-z0-9_]{0,99}$/;
+
 const ROW_ID_PATTERN = /^(agent|network|manual):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+/** The most page-specific columns one export names. */
+export const DEVICE_LIST_EXPORT_MAX_PROJECTION_COLUMNS = 24;
+
+const exportProjectionColumnSchema = z
+  .object({
+    header: z.string().trim().min(1).max(120),
+    projection: z.string().regex(/^[A-Za-z][A-Za-z0-9]*$/).max(64),
+    field: z.string().regex(/^[A-Za-z][A-Za-z0-9]*$/).max(64),
+  })
+  .strict();
+
+export type ExportProjectionColumn = z.infer<typeof exportProjectionColumnSchema>;
 
 export const deviceListExportBodySchema = z
   .object({
     query: deviceListQuerySchema,
     columns: z
-      .array(z.enum(DEVICE_LIST_COLUMN_IDS))
+      .array(z.union([z.enum(DEVICE_LIST_COLUMN_IDS), z.custom<CustomExportColumn>((v) => typeof v === 'string' && CUSTOM_COLUMN_PATTERN.test(v))]))
       .min(1)
-      .max(DEVICE_LIST_COLUMN_IDS.length)
+      .max(DEVICE_LIST_COLUMN_IDS.length + 100) // the catalog plus custom-field columns
       .superRefine((columns, ctx) => {
         const seen = new Set<string>();
         columns.forEach((column, index) => {
@@ -94,6 +113,7 @@ export const deviceListExportBodySchema = z
           seen.add(column);
         });
       }),
+    projectionColumns: z.array(exportProjectionColumnSchema).max(DEVICE_LIST_EXPORT_MAX_PROJECTION_COLUMNS).optional(),
     rowIds: z
       .array(z.string().regex(ROW_ID_PATTERN, { message: 'A row id is class:uuid' }))
       .max(DEVICE_LIST_EXPORT_MAX_ROW_IDS)
@@ -113,6 +133,11 @@ const NOT_EXPORTABLE = {
 } as const satisfies Partial<Record<DeviceListColumnId, string>>;
 
 export type ExportableColumn = Exclude<DeviceListColumnId, keyof typeof NOT_EXPORTABLE>;
+/** A custom-field column id, `custom.<fieldKey>`. */
+export type CustomExportColumn = `custom.${string}`;
+export type ExportColumn = ExportableColumn | CustomExportColumn;
+
+const isCustomColumn = (column: string): column is CustomExportColumn => column.startsWith('custom.');
 
 type Cell = string | number | null;
 
@@ -143,9 +168,9 @@ function record(value: unknown): Record<string, unknown> | null {
 
 const yesNo = (value: boolean | null): Cell => (value === null ? null : value ? 'Yes' : 'No');
 
-/** A percent as the list holds it: one decimal, 0 to 100, 0 when there is no sample. */
-function listPercent(value: number | null): number {
-  if (value === null || !Number.isFinite(value)) return 0;
+/** A percent as the list holds it: one decimal, 0 to 100; blank when there is no sample. */
+function listPercent(value: number | null): number | null {
+  if (value === null || !Number.isFinite(value)) return null;
   return Math.min(100, Math.max(0, Number(value.toFixed(1))));
 }
 
@@ -191,6 +216,10 @@ const isOnline = (row: DeviceSummary) => row.status === 'online';
 export interface ExportCellContext {
   /** Open alerts and tickets by device id, read when the Attention column is exported. */
   attention?: Readonly<Record<string, DeviceAttentionCounts>>;
+  /** Definitions of the exported custom columns. */
+  definitions?: readonly CustomFieldExportDefinition[];
+  /** The partner of each exported row's organization, read with the definitions. */
+  partnerByOrg?: ReadonlyMap<string, string>;
 }
 
 /** The value of each column for one row. A new column id fails typecheck until it is mapped here or refused above. */
@@ -250,20 +279,120 @@ function isExportable(column: DeviceListColumnId): column is ExportableColumn {
   return !Object.prototype.hasOwnProperty.call(NOT_EXPORTABLE, column);
 }
 
+/** What the export needs of a custom-field definition. */
+export interface CustomFieldExportDefinition {
+  fieldKey: string;
+  name: string;
+  type: string;
+  /** The owner: exactly one of the two is set. */
+  orgId: string | null;
+  partnerId: string | null;
+  options: unknown;
+}
+
+const customKeyOf = (column: CustomExportColumn) => column.slice('custom.'.length);
+
+/** The dropdown choice's label for a stored value; the value itself when no choice carries one. */
+function choiceLabel(definition: CustomFieldExportDefinition, value: string): string {
+  const choices = record(definition.options)?.choices;
+  if (!Array.isArray(choices)) return value;
+  const label = record(choices.find((choice) => record(choice)?.value === value))?.label;
+  return typeof label === 'string' ? label : value;
+}
+
+/**
+ * The definition of a key that applies to an organization: its own, else its
+ * partner's partner-wide one. Never another partner's: a system-scope caller
+ * reads every partner's definitions, and two partners may use one key.
+ */
+type DefinitionFor = (orgId: string, key: string) => CustomFieldExportDefinition | undefined;
+
+/** Indexed once per file: the cells ask for every row. */
+function definitionLookup(ctx: ExportCellContext): DefinitionFor {
+  const byOwner = new Map(ctx.definitions?.map((d) => [`${d.orgId ?? d.partnerId}:${d.fieldKey}`, d]));
+  return (orgId, key) => byOwner.get(`${orgId}:${key}`) ?? byOwner.get(`${ctx.partnerByOrg?.get(orgId)}:${key}`);
+}
+
+/**
+ * A custom-field cell as the list shows it: booleans Yes/No, a dropdown's
+ * choice label (the stored value with no definition), blank with no value.
+ */
+function customFieldCell(row: DeviceSummary, column: CustomExportColumn, definitionFor: DefinitionFor): Cell {
+  const key = customKeyOf(column);
+  const value = row.customFields?.[key];
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'number') return value;
+  if (typeof value !== 'string') return null;
+  const definition = definitionFor(row.orgId, key);
+  return definition?.type === 'dropdown' ? choiceLabel(definition, value) : value;
+}
+
+/**
+ * A custom column has one header for rows of several owners: the field's name
+ * when every definition that applies to the rows has the same one, else the
+ * field key. With none that applies (an empty file), every definition the
+ * caller can read is asked instead.
+ */
+function columnHeader(column: ExportColumn, orgIds: readonly string[], ctx: ExportCellContext, definitionFor: DefinitionFor): string {
+  if (!isCustomColumn(column)) return deviceListExportHeader(column);
+  const key = customKeyOf(column);
+  const applied = orgIds.flatMap((orgId) => definitionFor(orgId, key) ?? []);
+  const asked = applied.length > 0 ? applied : ctx.definitions?.filter((d) => d.fieldKey === key) ?? [];
+  const names = new Set(asked.map((d) => d.name));
+  return names.size === 1 ? [...names][0]! : key;
+}
+
 /**
  * The file's columns: the Device column first (always, as today's export
  * writes it), then the requested columns in request order; or the 400 for the
  * first requested column the server cannot write.
  */
-export function exportableColumns(columns: readonly DeviceListColumnId[]): ExportableColumn[] {
+export function exportableColumns(columns: readonly (DeviceListColumnId | CustomExportColumn)[]): ExportColumn[] {
   const requested = columns.map((column, index) => {
-    if (!isExportable(column)) {
+    if (!isCustomColumn(column) && !isExportable(column)) {
       throw invalidListQuery(`Column ${column} cannot be exported: ${NOT_EXPORTABLE[column]}`, ['columns', index]);
     }
     return column;
   });
   return ['hostname', ...requested.filter((column) => column !== 'hostname')];
 }
+
+/**
+ * The page columns the request names, checked against the query: each must read
+ * a projection the query includes and a field that projection selects (a 400
+ * at `projectionColumns.<i>` otherwise).
+ */
+export function exportProjectionColumns(
+  include: ReadonlyArray<{ name: string; args?: unknown }> | undefined,
+  requested: readonly ExportProjectionColumn[] | undefined,
+): ExportProjectionColumn[] {
+  const included = new Set((include ?? []).map((entry) => entry.name));
+  return (requested ?? []).map((column, index) => {
+    const projection = Object.prototype.hasOwnProperty.call(DEVICE_LIST_PROJECTIONS, column.projection)
+      ? DEVICE_LIST_PROJECTIONS[column.projection]
+      : undefined;
+    if (!projection || !included.has(column.projection)) {
+      throw invalidListQuery(`Projection ${column.projection} is not included in the query`, ['projectionColumns', index, 'projection']);
+    }
+    if (!Object.prototype.hasOwnProperty.call(projection.select, column.field)) {
+      throw invalidListQuery(`Projection ${column.projection} has no field ${column.field}`, ['projectionColumns', index, 'field']);
+    }
+    return column;
+  });
+}
+
+/** One projection value as a cell: booleans Yes/No, a list by its entries, an object by its name. */
+function projectionCell(value: unknown): Cell {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'number' || typeof value === 'string') return value;
+  if (Array.isArray(value)) return value.map((entry) => projectionCell(entry)).filter((cell) => cell !== null && cell !== '').join(', ');
+  const named = record(value);
+  return typeof named?.name === 'string' ? named.name : null;
+}
+
+const projectionValue = (row: DeviceSummary, column: ExportProjectionColumn): Cell =>
+  projectionCell(record(record(row.projections)?.[column.projection])?.[column.field]);
 
 /** Read at call time, not import time, so a module that mocks the schema can still import this one. */
 const idColumn = (cls: DeviceRowClass) => ({ agent: devices.id, network: discoveredAssets.id, manual: manualAssets.id })[cls];
@@ -282,13 +411,20 @@ export function rowIdConditions(rowIds: readonly string[]): Record<DeviceRowClas
 
 /** The CSV text: the header labels, then one line per row. */
 export function devicesToCsv(
-  columns: readonly ExportableColumn[],
+  columns: readonly ExportColumn[],
   rows: readonly DeviceSummary[],
   ctx: ExportCellContext = {},
+  projectionColumns: readonly ExportProjectionColumn[] = [],
 ): string {
+  const definitionFor = definitionLookup(ctx);
+  const orgIds = [...new Set(rows.map((row) => row.orgId))];
   return [
-    csvRow(columns.map(deviceListExportHeader)),
-    ...rows.map((row) => csvRow(columns.map((column) => COLUMN_VALUE[column](row, ctx)))),
+    csvRow([...columns.map((column) => columnHeader(column, orgIds, ctx, definitionFor)), ...projectionColumns.map((column) => column.header)]),
+    ...rows.map((row) =>
+      csvRow([
+        ...columns.map((column) => (isCustomColumn(column) ? customFieldCell(row, column, definitionFor) : COLUMN_VALUE[column](row, ctx))),
+        ...projectionColumns.map((column) => projectionValue(row, column)),
+      ])),
   ].join('\n');
 }
 
@@ -305,14 +441,45 @@ export async function runDeviceListExport(
   const columns = exportableColumns(body.columns);
   const clock = options.clock ?? Date.now;
   const deadline = clock() + DEVICE_LIST_EXPORT_DEADLINE_MS;
-  let compiled = withoutProjectionValues(await prepareDeviceListQuery(auth, permissions, body.query, deadline, clock));
+  const projectionColumns = exportProjectionColumns(body.query.include, body.projectionColumns);
+  const prepared = await prepareDeviceListQuery(auth, permissions, body.query, deadline, clock);
+  let compiled = projectionColumns.length > 0 ? prepared : withoutProjectionValues(prepared);
   if (body.rowIds) compiled = narrowBranches(compiled, rowIdConditions(body.rowIds));
 
-  const fields: DeviceListField[] = columns.includes('warranty') ? ['warranty'] : [];
+  const fields: DeviceListField[] = [
+    ...(columns.includes('warranty') ? (['warranty'] as const) : []),
+    ...(columns.some(isCustomColumn) ? (['customFields'] as const) : []),
+  ];
   const rows = await readDeviceListRows(compiled, { fields }, { limit: DEVICE_LIST_EXPORT_MAX_ROWS + 1, offset: 0 }, deadline, clock, DEVICE_LIST_EXPORT_STATEMENT_MS);
   if (rows.length > DEVICE_LIST_EXPORT_MAX_ROWS) return { kind: 'tooLarge', maxRows: DEVICE_LIST_EXPORT_MAX_ROWS };
 
   const ctx: ExportCellContext = {};
+  const customKeys = columns.filter(isCustomColumn).map(customKeyOf);
+  if (customKeys.length > 0) {
+    // RLS limits both reads to the caller's organizations and partner; a system-scope caller reads every partner's.
+    const d = customFieldDefinitions;
+    const orgIds = [...new Set(rows.map((row) => row.orgId))];
+    const read = await boundedRead(
+      deadline,
+      clock,
+      async (tx) => ({
+        definitions: await tx
+          .select({ fieldKey: d.fieldKey, name: d.name, type: d.type, orgId: d.orgId, partnerId: d.partnerId, options: d.options })
+          .from(d)
+          .where(inArray(d.fieldKey, customKeys))
+          .orderBy(d.name, d.id),
+        orgs: orgIds.length > 0
+          ? await tx
+            .select({ id: organizations.id, partnerId: organizations.partnerId })
+            .from(organizations)
+            .where(inArray(organizations.id, orgIds))
+          : [],
+      }),
+      DEVICE_LIST_EXPORT_STATEMENT_MS,
+    );
+    ctx.definitions = read.definitions;
+    ctx.partnerByOrg = new Map(read.orgs.map((org) => [org.id, org.partnerId]));
+  }
   if (columns.includes('attention')) {
     // The list's own counts (GET /devices/attention-counts), for every agent row of the file in one bounded read.
     const agentIds = rows.filter(isAgent).map((row) => row.id);
@@ -325,5 +492,5 @@ export async function runDeviceListExport(
       );
     }
   }
-  return { kind: 'csv', csv: devicesToCsv(columns, rows, ctx), rowCount: rows.length };
+  return { kind: 'csv', csv: devicesToCsv(columns, rows, ctx, projectionColumns), rowCount: rows.length };
 }

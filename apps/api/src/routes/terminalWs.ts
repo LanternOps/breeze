@@ -1,13 +1,19 @@
 import { Hono } from 'hono';
 import type { WSContext } from 'hono/ws';
 import { z } from 'zod';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../db';
 import { remoteSessions, devices, users } from '../db/schema';
 import { consumeWsTicket } from '../services/remoteSessionAuth';
 import { commitDesktopTerminalIntent } from '../services/remoteDesktopTerminalIntent';
-import { sendCommandToAgent, isAgentConnected } from './agentWs';
+import { sendCommandToAgent } from './agentWs';
+import { holdsLiveAgentSocket } from './liveAgentSocket';
+import { holdsTicketSocket } from './remoteTicketSocket';
+import { recordTicketRefusal, type RemoteTicketOwner } from '../services/remoteTicketOwner';
 import { checkRemoteAccess } from '../services/remoteAccessPolicy';
+import { apiSlotsConfigured } from '../services/apiSlots';
+import { deliverAgentStop, type AgentStopCommand } from '../services/agentStopDelivery';
+import { AGENT_MOVED_CLOSE_CODE, AGENT_MOVED_REASON, closeViewerForMove } from '../services/remoteSessionMove';
 import { getRedis } from '../services/redis';
 import { rateLimiter } from '../services/rate-limit';
 import { logSessionAudit } from './remote/helpers';
@@ -168,7 +174,7 @@ async function validateTerminalAccess(
   sessionId: string,
   ticket: string | undefined,
   caller: { ip: string; userAgent: string }
-): Promise<{ valid: boolean; error?: string; session?: typeof remoteSessions.$inferSelect; device?: typeof devices.$inferSelect; userId?: string }> {
+): Promise<{ valid: boolean; error?: string; session?: typeof remoteSessions.$inferSelect; device?: typeof devices.$inferSelect; userId?: string; owner?: RemoteTicketOwner }> {
   if (!ticket) {
     return { valid: false, error: 'Missing connection ticket' };
   }
@@ -256,7 +262,7 @@ async function validateTerminalAccess(
       return { valid: false, error: policyCheck.reason ?? 'Remote tools disabled by policy' };
     }
 
-    return { valid: true, session, device, userId: user.id };
+    return { valid: true, session, device, userId: user.id, owner: ticketRecord.version === 3 ? ticketRecord.owner : undefined };
   });
 }
 
@@ -323,7 +329,7 @@ interface CloseExactTerminalOptions {
   terminalStatus: 'disconnected' | 'failed';
   /** #11839: why this close ended the session (remote_sessions.end_reason). */
   endReason: RemoteSessionEndReason;
-  /** Write the E2 session-summary audit row (normal disconnects only). */
+  /** Write the E2 session-summary audit row (normal disconnects, and an agent that moved). */
   writeSummary: boolean;
 }
 
@@ -383,12 +389,14 @@ async function closeExactTerminalConnection(
     const mayMutate = provenOwner || proof.reason === 'unavailable';
 
     if (mayMutate) {
+      const stop: AgentStopCommand = { id: `term-stop-${sessionId}`, type: 'terminal_stop', payload: { sessionId } };
       try {
-        sendCommandToAgent(session.agentId, {
-          id: `term-stop-${sessionId}`,
-          type: 'terminal_stop',
-          payload: { sessionId },
-        });
+        // Relayed and repeated only when this process is proven to own the
+        // session: with the store down, another one may have taken it over, and
+        // a stop that follows the agent would end its shell. The price: when the
+        // agent has left as well, this one's shell stays until the agent restarts.
+        if (apiSlotsConfigured() && provenOwner) deliverAgentStop(session.agentId, stop);
+        else sendCommandToAgent(session.agentId, stop);
       } catch (err) {
         console.error(`[TerminalWs] Failed to send terminal_stop for session ${sessionId}:`, err);
       }
@@ -493,6 +501,44 @@ export async function closeTerminalSession(sessionId: string): Promise<boolean> 
   });
 }
 
+/** Whether a terminal of the agent runs on this process. */
+export function holdsTerminals(agentId: string): boolean {
+  for (const session of activeTerminalSessions.values()) if (session.agentId === agentId) return true;
+  return false;
+}
+
+/**
+ * The agent has left this process (#13656 W3b): end its terminals, or the one
+ * given, and tell their viewers, who start new ones. Called through
+ * routes/agentMoveTeardown.ts.
+ */
+export function endTerminalsOnAgentMove(agentId: string, only?: string): void {
+  for (const [sessionId, session] of activeTerminalSessions) {
+    const ws = session.userWs;
+    if (session.agentId !== agentId || !ws || session.state === 'closing') continue;
+    if (only !== undefined && sessionId !== only) continue;
+    closeExactTerminalConnection(sessionId, identityOf(session), {
+      expectedWs: ws,
+      closeSocket: false,
+      closeCode: AGENT_MOVED_CLOSE_CODE,
+      closeReason: AGENT_MOVED_REASON,
+      terminalStatus: 'disconnected',
+      endReason: 'connection_lost',
+      writeSummary: true,
+    }).catch((err: unknown) => {
+      console.error(`[TerminalWs] Ending session ${sessionId} after its agent moved failed:`, err);
+    });
+    closeViewerForMove(ws);
+  }
+}
+
+/** The start could not be sent: with slots, whether that is because the agent's socket here is gone; then this terminal ends now. */
+function endedByMove(agentId: string, sessionId: string): boolean {
+  if (!apiSlotsConfigured() || holdsLiveAgentSocket(agentId)) return false;
+  endTerminalsOnAgentMove(agentId, sessionId);
+  return true;
+}
+
 export type TerminalStartFailureOutcome = 'delivered' | 'foreign_agent' | 'unknown_command';
 
 /**
@@ -559,6 +605,7 @@ async function validateTerminalUpgradeContext(
   return {
     valid: true,
     userId: authorization.userId,
+    owner: authorization.owner,
     session: {
       id: authorization.sessionId,
       type: 'terminal',
@@ -633,7 +680,7 @@ function createTerminalWsHandlers(
           return;
         }
 
-        const { session, device, userId } = validationResult;
+        const { session, device, userId, owner } = validationResult;
         if (!session || !device || !userId) {
           await releaseOpeningReservation();
           ws.close(4001, 'Invalid session data');
@@ -657,9 +704,23 @@ function createTerminalWsHandlers(
           }
         }
 
+        // The agent may have reconnected since the ticket was redeemed. Answered
+        // like any refused ticket: the viewer mints another (#13656 W3a1).
+        if (owner && !holdsTicketSocket(owner, device.agentId)) {
+          recordTicketRefusal('generation_mismatch');
+          await releaseOpeningReservation();
+          ws.send(JSON.stringify({
+            type: 'error',
+            code: 'AUTH_FAILED',
+            message: 'Invalid or expired connection ticket'
+          }));
+          ws.close(4001, 'Authentication failed');
+          return;
+        }
+
         // Check if agent is connected
         console.log(`Checking if agent ${device.agentId} is connected...`);
-        if (!isAgentConnected(device.agentId)) {
+        if (!holdsLiveAgentSocket(device.agentId, owner?.connectionToken)) {
           await releaseOpeningReservation();
           console.warn(`Agent ${device.agentId} is not connected via WebSocket`);
           ws.send(JSON.stringify({
@@ -830,7 +891,11 @@ function createTerminalWsHandlers(
               status: 'active',
               startedAt: new Date()
             })
-            .where(eq(remoteSessions.id, sessionId));
+            // With slots, the agent's move may have ended the row meanwhile.
+            .where(and(
+              eq(remoteSessions.id, sessionId),
+              apiSlotsConfigured() ? inArray(remoteSessions.status, ['pending', 'connecting', 'active']) : undefined,
+            ));
         });
 
         if (!ownsSafeRemoteConnection(activeTerminalSessions, sessionId, boundIdentity, ws)) {
@@ -873,6 +938,7 @@ function createTerminalWsHandlers(
         };
 
         const sent = sendCommandToAgent(device.agentId, startCommand);
+        if (!sent && endedByMove(device.agentId, sessionId)) return;
         if (!sent) {
           ws.send(JSON.stringify({
             type: 'error',

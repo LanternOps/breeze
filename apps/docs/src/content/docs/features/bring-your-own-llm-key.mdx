@@ -99,6 +99,8 @@ Connect any server that speaks the OpenAI `chat/completions` API with function c
 
 Until a model is verified it has no tool calling and cannot be used for chat, the helper, the script builder, AI agents, or Office chat. If you change a connection's base URL, its models are marked **Re-verify: endpoint changed** and must be verified again. Rotating the API key does not require re-verification.
 
+Breeze limits response length with the `max_tokens` field. If an endpoint refuses `max_tokens` for a model, Breeze retries that request once with `max_completion_tokens` and remembers, per model, which field the endpoint accepts, so later requests (including verification) use it straight away (v0.133.0). What it remembers is kept with the model, so it survives a restart, and Breeze learns it again after the connection's settings change. Endpoints that accept `max_tokens` see no change.
+
 <Aside type="caution">
   These models do not support thinking or effort controls, documents and PDFs in chat, or server tools such as web search. A partner with **Require data residency** switched on cannot use them, because Breeze cannot attest where your endpoint processes data.
 </Aside>

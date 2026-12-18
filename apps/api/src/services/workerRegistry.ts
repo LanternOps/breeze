@@ -345,7 +345,9 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     // disk. socket-owner ON PURPOSE (not the mechanical `global` its closure
     // would classify it as): transcripts are written by the API role, so it
     // must run there and not on a `worker`. The contract test only forbids a
-    // `global` entry from reaching socket dispatch, not the reverse.
+    // `global` entry from reaching socket dispatch, not the reverse. With a
+    // shared transcript directory (#14253, opt-in) one queue serves every API
+    // process; the placement stays because the default shares none.
     name: 'aiTranscriptSweeper',
     placement: 'socket-owner',
     load: async () => {
@@ -925,6 +927,8 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     // chunks, and the api and worker containers each mount their own /tmp
     // tmpfs. Run from the worker container, the reap's unlinks and the orphan
     // sweep would see an empty directory.
+    // A shared upload directory (#14253, opt-in) makes any process's tick as
+    // good as another's, but no shipped topology has one, so this stays.
     name: 'softwareUploadSessionCleanup',
     placement: 'socket-owner',
     load: async () => {
@@ -999,8 +1003,9 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     // since #4142 W3): it unlinks each purged device's screenshot files under
     // SCREENSHOT_DIR, which defaults to the api container's own /tmp tmpfs and
     // is not shared with the worker container. KEEP_SOCKET_OWNER in
-    // workerEntrypointClosure.contract.test.ts records the reason; drop both
-    // once screenshots live on shared storage.
+    // workerEntrypointClosure.contract.test.ts records the reason. Shared
+    // storage (#14253) is opt-in and no shipped topology has it, so this stays;
+    // drop both when the shipped topology mounts one directory everywhere.
     name: 'deviceBulkPurge',
     placement: 'socket-owner',
     load: async () => {
@@ -1013,8 +1018,9 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     // device_lifecycle retention window.
     //
     // socket-owner for the same recorded process-local reason as
-    // deviceBulkPurge above (screenshot files on the api container's /tmp);
-    // its closure is clean since #4142 W3.
+    // deviceBulkPurge above (screenshot files on the api container's /tmp,
+    // until a shipped topology shares that directory, #14253); its closure is
+    // clean since #4142 W3.
     name: 'removedDevicePurge',
     placement: 'socket-owner',
     load: async () => {
