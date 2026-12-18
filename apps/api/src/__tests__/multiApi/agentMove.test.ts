@@ -540,18 +540,19 @@ describe('an agent that moves during a remote session, on two real API processes
       await becomes('the old session row', 5_000, () => sessionState(id), 'disconnected/connection_lost');
       // The row's end failed after the old owner gave up the id: it stays open for a ticket.
       sql(`UPDATE remote_sessions SET status = 'active', ended_at = NULL, end_reason = NULL WHERE id = '${id}'`);
+      const before = agent.received.length;
       const { ticket, slotUrl } = await admin.call<Ticket>(PROXY, 'POST', `/remote/sessions/${id}/ws-ticket`);
       const again = await Viewer.open(`${PROXY}${slotUrl ?? ''}/api/v1/remote/sessions/${id}/ws?ticket=${ticket}`, 'connected');
       viewers.push(again);
       const started = await eventually('the new shell', 5_000, async () => {
-        const at = agent.received.findIndex((frame) => frame.type === 'terminal_start' && frame.id.startsWith(`term-start-${id}-`));
+        const at = agent.received.findIndex((frame, i) => i >= before && frame.type === 'terminal_start' && frame.id.startsWith(`term-start-${id}-`));
         return at < 0 ? undefined : at;
       });
       refusing = false;
       // The old stop would be repeated within 12.5 s of its last attempt.
       await sleep(15_000);
       const later = agent.received.slice(started + 1).filter((frame) => frame.type === 'terminal_stop').map((frame) => frame.id);
-      expect(later, 'a stop of the old generation reached the new shell').toEqual([]);
+      expect(later, `a stop of the old generation reached the new shell: ${agent.received.map((f) => `${f.type}:${f.id}`).join(' ')}`).toEqual([]);
       expect(again.closed).toBeNull();
       expect(sessionState(id)).toBe('active/');
     }, 90_000);
@@ -563,6 +564,10 @@ describe('an agent that moves during a remote session, on two real API processes
       for (let i = 0; i < count; i += 1) ids.push(await createTunnel(VIA_1, { deviceId: agent.deviceId, type: 'vnc' }));
       tunnels.splice(0);
       const overflow = await stops(API_1, 'overflow');
+      const confirmed = await stops(API_1, 'confirmed');
+      // The agent refuses them for now, so that they all wait for its answer at once.
+      let refusing = true;
+      agent.refuse = ({ type }) => (type === 'tunnel_close' && refusing ? 'command rejected, worker pool full' : undefined);
       await move(agent, API_2);
       const closed = () => new Set(commands(agent, 'tunnel_close').map((cmd) => /^tun-close-([0-9a-f-]{36})/.exec(cmd)?.[1]));
       await eventually('every tunnel closed on the agent', 60_000, async () => {
@@ -571,6 +576,13 @@ describe('an agent that moves during a remote session, on two real API processes
         return true;
       });
       expect(await stops(API_1, 'overflow'), 'one of them past the share').toBe(overflow + 1);
+      // The tracked ones are repeated until the agent says they are done; none is left for the next case.
+      refusing = false;
+      await eventually('the tracked closes confirmed', 30_000, async () => {
+        const now = await stops(API_1, 'confirmed');
+        if (now < confirmed + count - 1) throw new Error(`${now - confirmed} confirmed`);
+        return true;
+      });
     }, 180_000);
   });
 });
