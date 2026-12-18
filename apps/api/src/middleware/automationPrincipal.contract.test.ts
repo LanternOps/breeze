@@ -82,6 +82,7 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   // organizations:read is for people; a machine principal gets the strict gate.
   "routes/orgs.ts:if (auth.scope !== 'partner' || isAutomationPrincipal(auth)) return requireOrgRead(c, next);": 'automation',
   'services/configPolicyCodeAuthoring.ts:if (isAutomationPrincipal(auth)) {': 'automation',
+  'services/configPolicyCodeAuthoring.ts:if (isAutomationPrincipal(auth)) return undefined;': 'automation',
   'services/softwarePolicyExecutableRulesAuthorization.ts:if (isAutomationPrincipal(auth)) return denied;': 'automation',
   // A device-acting policy automation needs a person's devices:execute; a machine principal has no role.
   'services/aiToolsConfigPolicy.ts:if (isAutomationPrincipal(auth)) {': 'automation',

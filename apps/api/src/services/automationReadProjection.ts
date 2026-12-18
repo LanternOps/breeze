@@ -115,6 +115,9 @@ export async function projectAutomationRunsToSites(
       configItemName: run.configItemName,
       configItemKey: run.configItemKey,
       skipReason: run.skipReason,
+      // Run-level: which trigger of a configuration-policy item made the run.
+      triggerKind: run.triggerKind,
+      triggerKey: run.triggerKey,
       // An org-wide count that the visible children cannot recompute, so this
       // per-device projection of standalone runs withholds it. (Config-policy
       // runs show their recorded counts to every reader of the policy:

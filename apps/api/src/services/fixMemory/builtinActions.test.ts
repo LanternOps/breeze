@@ -83,6 +83,13 @@ describe('built-in action dispatch', () => {
     await expect(run('disk_cleanup', { actionIds: [winId] })).resolves.toEqual({ ok: false, status: 403, error: 'remote tools disabled' });
   });
 
+  // #13202: the device's patch policy suspends BitLocker before restarts and its
+  // agent is too old to: a conflict the technician can act on, not a 503.
+  it('a reboot the BitLocker policy kept back is a 409 with the reason', async () => {
+    h.queue.mockResolvedValueOnce({ error: 'agent too old', refusal: 'bitlocker_agent_too_old' } as never);
+    await expect(run('reboot', {})).resolves.toEqual({ ok: false, status: 409, error: 'agent too old' });
+  });
+
   it('carries refusal tenant_inactive out when the device\'s organization or partner is not active', async () => {
     const msg = 'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands';
     h.queue.mockResolvedValueOnce({ error: msg, refusal: 'tenant_inactive' } as never);

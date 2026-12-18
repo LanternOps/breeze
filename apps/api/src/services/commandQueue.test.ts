@@ -3438,6 +3438,50 @@ describe('#12321 suspendBitLocker fence', () => {
     expect(db.insert).not.toHaveBeenCalled();
   });
 
+  // #13202 — the server's decision asks for a suspend through a queueCommand
+  // OPTION; the key is put on the payload here, after the fence has checked
+  // the caller's own payload, and the row gets the server-only marker.
+  function stubInsert() {
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: 'u1' }]) }),
+      }),
+    } as any);
+    const values = vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'cmd-suspend' }]) });
+    vi.mocked(db.insert).mockReturnValue({ values } as any);
+    return values;
+  }
+
+  it('#13202: the bitlockerSuspend option writes the key as true and the marker', async () => {
+    const values = stubInsert();
+    await queueCommand('d1', 'schedule_reboot', { delayMinutes: 15 }, 'u1', { bitlockerSuspend: true });
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({
+      payload: { delayMinutes: 15, suspendBitLocker: true },
+      bitlockerSuspend: true,
+    }));
+  });
+
+  it('#13202: without the option the row is unmarked and the payload untouched', async () => {
+    const values = stubInsert();
+    await queueCommand('d1', 'reboot', { delay: 0 }, 'u1');
+    const written = values.mock.calls[0]![0] as Record<string, unknown>;
+    expect(written.payload).toEqual({ delay: 0 });
+    expect(written.bitlockerSuspend).toBeUndefined();
+  });
+
+  it('#13202: the option does not lift the fence on a caller payload carrying the key', async () => {
+    await expect(
+      queueCommand('d1', 'reboot', { suspendBitLocker: true }, 'u1', { bitlockerSuspend: true }),
+    ).rejects.toBeInstanceOf(RestartSuspendKeyRefusedError);
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('#13202: the option on a non-restart type is refused before any read or insert', async () => {
+    await expect(queueCommand('d1', 'script', {}, 'u1', { bitlockerSuspend: true })).rejects.toThrow(/restart/);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
   it('executeCommand refuses a payload carrying suspendBitLocker with no row written', async () => {
     const result = await executeCommand('d1', 'reboot', { suspendBitLocker: false });
     expect(result).toMatchObject({ status: 'failed', provenance: 'no_row' });

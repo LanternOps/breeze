@@ -720,7 +720,7 @@ The `/reports/data/*` endpoints provide raw, paginated data used to power report
 | `GET /reports/data/software-inventory` | Installed software list with per-title device counts in a `summary` array |
 | `GET /reports/data/alerts-summary` | Alert statistics: counts by severity, by status, daily trend (last 30 days), and top 10 alerting rules |
 | `GET /reports/data/compliance` | Compliance overview with device status breakdown, OS distribution, agent version spread, and identified issues (stale devices, outdated agents) |
-| `GET /reports/data/metrics` | Performance metrics: fleet-wide averages for CPU/RAM/disk plus the top 10 consumers for each metric |
+| `GET /reports/data/metrics` | Performance metrics: fleet-wide averages for CPU/RAM/disk plus the top 10 consumers for each metric. From v0.133.0 the top consumers rank each device by its latest sample in the report's range (`startDate`/`endDate`; without `startDate`, the 30 days up to `endDate` or now), instead of by the newest 100 samples across the fleet |
 
 All data endpoints accept these common query parameters:
 

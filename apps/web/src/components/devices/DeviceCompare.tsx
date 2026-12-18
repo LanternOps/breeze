@@ -428,11 +428,11 @@ function normalizeDeviceDetail(
   const agent = source.agent as Record<string, unknown> | undefined;
   const cpuPercent = toNumber(
     source.cpuPercent ?? cpu?.percent ?? fallback.cpuPercent,
-    fallback.cpuPercent,
+    fallback.cpuPercent ?? undefined,
   );
   const ramPercent = toNumber(
     source.ramPercent ?? memory?.percent ?? fallback.ramPercent,
-    fallback.ramPercent,
+    fallback.ramPercent ?? undefined,
   );
   const lastSeen = String(
     source.lastSeen ?? source.lastSeenAt ?? fallback.lastSeen,

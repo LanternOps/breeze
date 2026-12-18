@@ -2,6 +2,8 @@ import { useState, useMemo } from 'react';
 import { X, Plus } from 'lucide-react';
 import type { FilterFieldDefinition, FilterOperator, FilterValue } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
+import { dateInputValue, dateTimeInputValue, heldDateTimeFromInput } from '../../lib/filterDateTime';
+import { filterValueLabel, titleCaseValue, yesNoValue } from './filterValueLabels';
 
 interface ValueInputProps {
   value: FilterValue;
@@ -92,7 +94,7 @@ export function ValueInput({
         value={arrayValue}
         onChange={onChange}
         enumValues={field?.enumValues}
-        enumLabels={field?.enumLabels}
+        labelOf={(v) => enumLabel(field, v, t)}
         className={className}
       />
     );
@@ -110,12 +112,12 @@ export function ValueInput({
       >
         {!field.enumValues.includes(current) && (
           <option value={current} disabled>
-            {current ? enumLabel(current, field.enumLabels, t) : t('filters.value.selectValue')}
+            {current ? enumLabel(field, current, t) : t('filters.value.selectValue')}
           </option>
         )}
         {field.enumValues.map((enumValue) => (
           <option key={enumValue} value={enumValue}>
-            {enumLabel(enumValue, field.enumLabels, t)}
+            {enumLabel(field, enumValue, t)}
           </option>
         ))}
       </select>
@@ -124,13 +126,22 @@ export function ValueInput({
 
   // Boolean select
   if (field?.type === 'boolean') {
+    // Show Yes or No only when the condition holds it; a select left on its
+    // first option would show "Yes" for a value that is not there. The texts
+    // the server also reads (a quick chip stores 'yes', #14387) show as Yes or
+    // No too, and stay as stored until a choice is made.
+    const yes = yesNoValue(value);
+    const current = yes === null ? '' : String(yes);
     return (
       <select
         data-testid="value-boolean-select"
-        value={String(value)}
+        value={current}
         onChange={(e) => onChange(e.target.value === 'true')}
         className={`w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}
       >
+        {current === '' && (
+          <option value="" disabled>{t('filters.value.selectValue')}</option>
+        )}
         <option value="true">{t('labels.yes')}</option>
         <option value="false">{t('labels.no')}</option>
       </select>
@@ -151,20 +162,16 @@ export function ValueInput({
     );
   }
 
-  // Date/datetime input
+  // Date/datetime input. A date-time is shown in the user's zone and held as
+  // UTC (lib/filterDateTime); a date is a calendar day, with no zone shift.
   if (field?.type === 'date' || field?.type === 'datetime') {
-    const dateValue = value instanceof Date
-      ? value.toISOString().slice(0, field.type === 'date' ? 10 : 16)
-      : typeof value === 'string'
-        ? value.slice(0, field.type === 'date' ? 10 : 16)
-        : '';
-
+    const isDate = field.type === 'date';
     return (
       <input
-        type={field.type === 'date' ? 'date' : 'datetime-local'}
+        type={isDate ? 'date' : 'datetime-local'}
         data-testid="value-date-input"
-        value={dateValue}
-        onChange={(e) => onChange(e.target.value)}
+        value={isDate ? dateInputValue(value) : dateTimeInputValue(value)}
+        onChange={(e) => onChange(isDate ? e.target.value : heldDateTimeFromInput(e.target.value))}
         className={`w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}
       />
     );
@@ -245,31 +252,34 @@ function DateRangeInput({
   className?: string;
 }) {
   const { t } = useTranslation('common');
-  const safeValue = value && typeof value === 'object' && 'from' in value
-    ? value
-    : { from: new Date(), to: new Date() };
-
-  const fromStr = safeValue.from instanceof Date
-    ? safeValue.from.toISOString().slice(0, 10)
-    : String(safeValue.from).slice(0, 10);
-
-  const toStr = safeValue.to instanceof Date
-    ? safeValue.to.toISOString().slice(0, 10)
-    : String(safeValue.to).slice(0, 10);
+  // An empty value shows empty dates; the first date picked fills both ends,
+  // so the range holds what the inputs show.
+  const range = value && typeof value === 'object' && 'from' in value && 'to' in value ? value : null;
+  const dateStr = (d: Date | string | undefined) => {
+    if (d instanceof Date) return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+    return typeof d === 'string' ? d.slice(0, 10) : '';
+  };
+  const set = (end: 'from' | 'to', picked: string) => {
+    if (!picked) return;
+    const date = new Date(picked);
+    onChange(range ? { ...range, [end]: date } : { from: date, to: date });
+  };
 
   return (
     <div className={`flex items-center gap-2 ${className}`}>
       <input
         type="date"
-        value={fromStr}
-        onChange={(e) => onChange({ ...safeValue, from: new Date(e.target.value) })}
+        data-testid="value-range-from"
+        value={dateStr(range?.from)}
+        onChange={(e) => set('from', e.target.value)}
         className="rounded-md border bg-background px-2 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
       />
       <span className="text-sm text-muted-foreground">{t('filters.value.to')}</span>
       <input
         type="date"
-        value={toStr}
-        onChange={(e) => onChange({ ...safeValue, to: new Date(e.target.value) })}
+        data-testid="value-range-to"
+        value={dateStr(range?.to)}
+        onChange={(e) => set('to', e.target.value)}
         className="rounded-md border bg-background px-2 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
       />
     </div>
@@ -280,18 +290,18 @@ function MultiValueInput({
   value,
   onChange,
   enumValues,
-  enumLabels,
+  labelOf,
   className
 }: {
   value: string[];
   onChange: (value: FilterValue) => void;
   enumValues?: string[];
-  enumLabels?: Record<string, string>;
+  labelOf: (value: string) => string;
   className?: string;
 }) {
   const { t } = useTranslation('common');
   const [inputValue, setInputValue] = useState('');
-  const label = (v: string) => enumValues ? enumLabel(v, enumLabels, t) : v;
+  const label = (v: string) => enumValues ? labelOf(v) : v;
 
   const addValue = (newValue: string) => {
     const trimmed = newValue.trim();
@@ -402,22 +412,21 @@ const ENUM_VALUE_OVERRIDE_KEYS: Record<string, string> = {
   decommissioned: 'filters.value.enumOverrides.decommissioned'
 };
 
-// Only Device Group has labels: an id without one is a group that is not
-// among the options (deleted, or of another organization) (#13448).
-function enumLabel(value: string, labels: Record<string, string> | undefined, t: (key: string) => string): string {
-  if (!labels) return formatEnumValue(value, t);
-  return Object.hasOwn(labels, value) ? labels[value] : t('filters.value.unknownGroup');
+// A value reads as its label (#14387): the field's own labels first. Only
+// Device Group carries them here, and an id without one is a group that is
+// not among the options (deleted, or of another organization) (#13448). Then
+// the labels the app uses for the catalog's fixed values ("Online", "macOS");
+// a value none covers is Title-Cased.
+function enumLabel(field: FilterFieldDefinition | undefined, value: string, t: (key: string) => string): string {
+  if (field?.enumLabels) return Object.hasOwn(field.enumLabels, value) ? field.enumLabels[value] : t('filters.value.unknownGroup');
+  return filterValueLabel(field, value, 'none') ?? formatEnumValue(value, t);
 }
 
 function formatEnumValue(value: string, t: (key: string) => string): string {
   if (Object.hasOwn(ENUM_VALUE_OVERRIDE_KEYS, value)) {
     return t(/* i18n-dynamic */ ENUM_VALUE_OVERRIDE_KEYS[value]);
   }
-  // Convert snake_case or camelCase to Title Case
-  return value
-    .replace(/_/g, ' ')
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/\b\w/g, (c) => c.toUpperCase());
+  return titleCaseValue(value);
 }
 
 function getPlaceholder(field: FilterFieldDefinition | undefined, operator: FilterOperator, t: (key: string) => string): string {

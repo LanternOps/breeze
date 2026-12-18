@@ -108,7 +108,7 @@
   "welcome.row.messages": "Messages from {partnerName}",
   "welcome.row.messagesGeneric": "Messages from your IT team",
   "welcome.row.messagesHint": "When your IT team needs to tell you something, such as a restart, it appears here with their name on it.",
-  "welcome.trayHint.windows": "Find this app any time: its icon is in the system tray, near the clock.",
+  "welcome.trayHint.windows": "Click ^ next to the clock to find this app’s icon. You can drag it onto the taskbar to keep it in view.",
   "welcome.trayHint.macos": "Find this app any time: its icon is in the menu bar, at the top right of the screen.",
   "welcome.trayHint.linux": "Find this app any time: its icon is in the system tray of your desktop panel.",
   "welcome.getStarted": "Get started",

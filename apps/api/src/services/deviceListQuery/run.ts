@@ -55,7 +55,7 @@ import {
 } from './classes';
 import { candidateKeysCtes, LIST_KEYS, listKeyId } from './candidates';
 import { invalidListQuery, listQueryTimeout } from './errors';
-import { compileDeviceListFilter, validateDeviceListFilter } from './filter';
+import { compileDeviceListFilter, validateDeviceListFilter, withScalarOperands } from './filter';
 import { assertReadableGroups, groupScopeCondition, requestedGroupIds } from './groups';
 import {
   compileDeviceListProjections,
@@ -113,8 +113,11 @@ export function compileDeviceListQuery(
   query: DeviceListQueryInput,
   resolved?: ResolvedProjectionArgs,
 ): CompiledDeviceListQuery {
+  // Checked and compiled with each one-item list read as its value where one value is expected.
+  if (query.filter) query = { ...query, filter: withScalarOperands(query.filter) };
   const projections = compileDeviceListProjections(query.include, resolved);
-  if (query.filter) validateDeviceListFilter(query.filter, new Set(projections.filterFields.keys()));
+  // Compiled in the form the check returns, each value in its column's kind (#14387).
+  if (query.filter) query = { ...query, filter: validateDeviceListFilter(query.filter, new Set(projections.filterFields.keys())) };
   const classes = classesOf(query.class);
   const order: CompiledDeviceListQuery['order'] = query.class === 'agent'
     ? { kind: 'agent', agent: buildDeviceListOrder(query.sort, undefined, projections.sortKeys) }
@@ -146,7 +149,7 @@ export function compileDeviceListQuery(
  * first read ({@link assertCompiledGroupsReadable}), and the projections whose
  * args must be read first (`admission`) compiled with what the caller may read.
  * Every consumer of the list's matching set starts here (the list, the targets,
- * the export), so each has the same set. Narrow or strip the result, never a
+ * the export, the counts), so each has the same set. Narrow or strip the result, never a
  * query compiled before it.
  */
 export async function prepareDeviceListQuery(
@@ -155,9 +158,14 @@ export async function prepareDeviceListQuery(
   query: DeviceListQueryInput,
   deadline: number,
   clock: () => number,
+  /** Groups the request names outside its query (a count's filter, `counts.ts`): checked in the same read. */
+  namedGroupIds: readonly string[] = [],
 ): Promise<CompiledDeviceListQuery> {
   const compiled = compileDeviceListQuery(auth, permissions, query);
-  await assertCompiledGroupsReadable(compiled, auth, permissions, deadline, clock);
+  const groupIds = namedGroupIds.length === 0
+    ? compiled.groupIds
+    : [...new Set([...compiled.groupIds, ...namedGroupIds.map((id) => id.toLowerCase())])];
+  await assertCompiledGroupsReadable({ ...compiled, groupIds }, auth, permissions, deadline, clock);
   const { argResolvers } = compiled.projections;
   if (argResolvers.length === 0) return compiled;
   const resolved = new Map<string, unknown>();

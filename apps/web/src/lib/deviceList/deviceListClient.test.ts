@@ -11,9 +11,11 @@ import {
   createDeviceListSource,
   DeviceListLoadError,
   deviceRowId,
+  loadDeviceListCounts,
   loadDevicePage,
   toDeviceListQuery,
 } from './deviceListClient';
+import { HttpError } from '@/lib/httpError';
 
 const state = (over: Partial<ListQueryState> = {}): ListQueryState => ({
   filter: null, search: '', sort: null, page: 1, pageSize: 50, ...over,
@@ -57,6 +59,52 @@ describe('toDeviceListQuery', () => {
     expect(toDeviceListQuery(state({ groupIds: ['g2'] }), ALL, { groupIds: [] }).scope).toEqual({ groupIds: ['g2'] });
   });
 
+  describe('conditions that have no value yet are not sent (#14308)', () => {
+    const group = (...conditions: unknown[]): FilterConditionGroup =>
+      ({ operator: 'AND', conditions } as FilterConditionGroup);
+    const filterOf = (g: FilterConditionGroup) => toDeviceListQuery(state({ filter: g }), ALL).filter;
+
+    it('drops a blank text condition, and the whole filter when nothing else is left', () => {
+      expect(filterOf(group({ field: 'hostname', operator: 'equals', value: '' }))).toBeUndefined();
+    });
+
+    it('drops a Device Group condition with no group picked and keeps the complete ones', () => {
+      const done = { field: 'hostname', operator: 'contains', value: 'web' };
+      expect(filterOf(group(done, { field: 'groupId', operator: 'equals', value: '' }, { field: 'groupId', operator: 'in', value: [] })))
+        .toEqual(group(done));
+    });
+
+    it('keeps value-less operators, numbers, booleans and filled ranges', () => {
+      const keep = [
+        { field: 'lastUser', operator: 'isNotNull', value: '' },
+        { field: 'tags', operator: 'isEmpty', value: '' },
+        { field: 'cpuPercent', operator: 'greaterThan', value: 0 },
+        { field: 'isHeadless', operator: 'equals', value: false },
+        { field: 'lastSeenAt', operator: 'between', value: { from: 'a', to: 'b' } },
+      ];
+      expect(filterOf(group(...keep))).toEqual(group(...keep));
+    });
+
+    it('drops a half-filled range and a software condition without a name', () => {
+      expect(filterOf(group(
+        { field: 'lastSeenAt', operator: 'between', value: { from: 'a', to: '' } },
+        { field: 'software', operator: 'equals', value: { name: ' ' } },
+      ))).toBeUndefined();
+    });
+
+    it('prunes inside nested groups and drops a group that ends up empty', () => {
+      const done = { field: 'hostname', operator: 'contains', value: 'web' };
+      const nested = group(done, group({ field: 'groupId', operator: 'equals', value: '' }));
+      expect(filterOf(nested)).toEqual(group(done));
+    });
+
+    it('two states that differ only by an unfinished condition make the same query', () => {
+      const done = { field: 'hostname', operator: 'contains', value: 'web' };
+      expect(toDeviceListQuery(state({ filter: group(done, { field: 'hostname', operator: 'equals', value: '' }) }), ALL))
+        .toEqual(toDeviceListQuery(state({ filter: group(done) }), ALL));
+    });
+  });
+
   it('search is trimmed, dropped under 2 chars and capped at 100', () => {
     expect(toDeviceListQuery(state({ search: '  ab ' }), ALL).search).toBe('ab');
     expect('search' in toDeviceListQuery(state({ search: ' a ' }), ALL)).toBe(false);
@@ -80,6 +128,7 @@ describe('toDeviceListQuery', () => {
   it('asks for optional fields from the visible columns', () => {
     expect(toDeviceListQuery(state({ columns: ['diskUsage'] }), ALL).fields).toEqual(['disks']);
     expect(toDeviceListQuery(state({ columns: ['warranty'] }), ALL).fields).toEqual(['warranty']);
+    expect(toDeviceListQuery(state({ columns: ['hostname', 'custom.qa_tag', 'custom.seats'] }), ALL).fields).toEqual(['customFields']);
     expect(toDeviceListQuery(state({ columns: ['diskUsage', 'warranty'] }), ALL).fields).toEqual(['disks', 'warranty']);
     expect('fields' in toDeviceListQuery(state({ columns: ['hostname'] }), ALL)).toBe(false);
   });
@@ -265,5 +314,39 @@ describe('createDeviceListSource / deviceRowId', () => {
 
   it('row id is the rowId', () => {
     expect(deviceRowId({ rowId: 'agent:abc' } as never)).toBe('agent:abc');
+  });
+});
+
+describe('loadDeviceListCounts', () => {
+  const request = {
+    query: { scope: { orgIds: ['org-a'] }, class: 'agent' as const, page: 1, pageSize: 25 as const },
+    counts: [{ key: 'total' }, { key: 'signedIn', filter: cond('onedrive.signedIn') }],
+  };
+  const respond = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+  beforeEach(() => fetchMock.mockReset());
+
+  it('posts the request with the scope in the body and returns each count by key', async () => {
+    fetchMock.mockResolvedValue(respond({ counts: { total: 3, signedIn: 1, extra: 9 }, evaluatedAt: 'x' }));
+    const signal = new AbortController().signal;
+    expect(await loadDeviceListCounts(request, signal)).toEqual({ total: 3, signedIn: 1 });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe('/devices/query/counts');
+    expect(init).toMatchObject({ method: 'POST', signal, skipOrgIdInjection: true });
+    expect(JSON.parse(init.body)).toEqual(request);
+  });
+
+  it('a refusal keeps its status: a 403 is an HttpError 403', async () => {
+    fetchMock.mockResolvedValue(respond({ error: 'Forbidden' }, 403));
+    const error = await loadDeviceListCounts(request, new AbortController().signal).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(HttpError);
+    expect((error as HttpError).status).toBe(403);
+  });
+
+  it('an answer missing a count, or with a count that is not a number, is a failure, never a 0', async () => {
+    for (const counts of [{ total: 3 }, { total: 3, signedIn: null }, { total: 3, signedIn: '1' }]) {
+      fetchMock.mockResolvedValue(respond({ counts }));
+      await expect(loadDeviceListCounts(request, new AbortController().signal), JSON.stringify(counts)).rejects.toThrow(/signedIn/);
+    }
   });
 });

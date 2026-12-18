@@ -113,7 +113,7 @@ import {
   DeployKeyParkedCapReachedError,
   ParkedCapReachedError,
 } from '../../services/unassignedPool/admission';
-import { disconnectAgentCredentialGeneration, publishAgentCredentialRevocation } from '../agentWs';
+import { disconnectGeneration } from '../../services/agentRouting';
 import { buildEnrollmentResponseBody } from './enrollmentResponse';
 import { issueMtlsCertForDevice } from './helpers';
 import { requestDeviceGroupReevaluation } from '../../jobs/deviceGroupJobs';
@@ -576,17 +576,11 @@ export async function enrollWithDeployKey(
 
   // After commit: sever the replaced install's sockets (in-place only).
   if (outcome.replacedAgentId) {
-    disconnectAgentCredentialGeneration(
+    disconnectGeneration(
       outcome.replacedAgentId,
       outcome.replacedCredentialHashes ?? [],
       'Agent credentials replaced by re-enrollment',
     );
-    if (outcome.replacedCredentialHashes?.length) {
-      void publishAgentCredentialRevocation({
-        agentId: outcome.replacedAgentId,
-        revokedTokenHashes: outcome.replacedCredentialHashes,
-      });
-    }
   }
 
   try {

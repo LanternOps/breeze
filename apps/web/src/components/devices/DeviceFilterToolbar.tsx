@@ -21,6 +21,7 @@ import type { FilterCondition, FilterConditionGroup } from "@breeze/shared";
 import { type NamedRef } from "./FilterValueEditor";
 import { FilterSentenceBuilder } from "./FilterSentenceBuilder";
 import { FilterAddDropdown } from "./FilterAddDropdown";
+import { NO_VALUE_OPERATORS } from "./filterMigration";
 import { Chip, defaultConditionForField } from "./FilterChipBar";
 import { useSyncCustomFilterFields } from "./customFilterFieldsSync";
 import { useFilterFieldLookup, type FilterFieldLookup } from "./pageFilterFields";
@@ -28,6 +29,7 @@ import { QUICK_ADD_CHIPS } from "./QuickAddChips";
 import { DeviceGroupMenu } from "./DeviceGroupMenu";
 import { DeviceGroupFormDialog } from "./DeviceGroupFormDialog";
 import { groupReference, referencedGroupId } from "./deviceGroupMenuData";
+import { useListOptionsOrgId } from "./listOptionsOrg";
 import { activeListStateNotSaved, notSavedLabel } from "./listStateNotSaved";
 import type { DeviceClassFilter } from "./deviceClassFilter";
 import type { ListFilters } from "./deviceListFilters";
@@ -74,6 +76,20 @@ export interface QuickFilter {
   /** How many devices it matches, when the page knows. */
   count?: number;
   condition: FilterCondition;
+  /**
+   * Conditions the chip applies with `condition` and clears with it: the chip
+   * is on only while all of them hold ("Key missing" is no escrowed key on an
+   * encrypted or partially encrypted device that is not Linux). An `equals` or
+   * `in` sets its field's values, as the field's own chips do; any other
+   * condition is added and removed as itself.
+   */
+  requires?: readonly FilterCondition[];
+  /**
+   * Ids of chips this one is exclusive with, on any field: turning either on
+   * turns the other off ("Not reported" and a reading's own chip would AND to
+   * no device, #14436). Either side may name the other.
+   */
+  excludes?: readonly string[];
 }
 
 /**
@@ -82,6 +98,8 @@ export interface QuickFilter {
  * and applying it would filter on nothing (#14049).
  */
 export function conditionHasValue(cond: FilterCondition): boolean {
+  // An operator that takes no value says everything it needs to (#14308).
+  if (NO_VALUE_OPERATORS.includes(cond.operator)) return true;
   const { value } = cond;
   if (typeof value === "string") return value.trim().length > 0;
   if (Array.isArray(value)) return value.length > 0;
@@ -180,6 +198,22 @@ function setFieldEqualsValues(
 // Top-level chip conditions, with their absolute index in group.conditions so
 // edit/remove can target the right element even when nested groups (which only
 // the Advanced drawer can create) are interleaved.
+/** The group with `cond` set (on) or cleared (off), the way its chip sets it. */
+function withPreset(
+  group: FilterConditionGroup | null,
+  cond: FilterCondition,
+  on: boolean,
+): FilterConditionGroup | null {
+  if (cond.operator === "equals" || cond.operator === "in") {
+    const values = cond.operator === "in" && Array.isArray(cond.value) ? cond.value : [cond.value];
+    return setFieldEqualsValues(group, cond.field, on ? values : []);
+  }
+  const base = group ?? EMPTY_GROUP;
+  const rest = base.conditions.filter((c) => "conditions" in c || !chipMatches(c, cond));
+  const next = on ? [...rest, cond] : rest;
+  return next.length === 0 ? null : { operator: "AND", conditions: next };
+}
+
 function topLevelConditions(
   group: FilterConditionGroup | null,
 ): Array<{ condition: FilterCondition; index: number }> {
@@ -261,6 +295,9 @@ export function DeviceFilterToolbar({
   // in place with the list's filter. Mounted only while open, so each opening
   // starts from the list as it is then.
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
+  // A list pinned to an organization other than the switcher's creates the
+  // group there (#14310); null leaves the owner to the dialog, as before.
+  const listOrgId = useListOptionsOrgId();
   const [groupsReloadKey, setGroupsReloadKey] = useState(0);
   // A group created here is missing from the page's list until it reloads;
   // the chips name it from here meanwhile (#13568).
@@ -384,15 +421,77 @@ export function DeviceFilterToolbar({
     const current = fieldEqualsValues(value, cond.field);
     const isSoleActive =
       current.length === 1 && sameValue(current[0], cond.value);
-    onChange(
+    commit(
       setFieldEqualsValues(value, cond.field, isSoleActive ? [] : [cond.value]),
     );
   };
 
-  const quickChips = quickFilters
-    ? quickFilters.map(({ id, label, count, condition }) => ({
+  // A chip that requires further conditions is on while all of them hold, and
+  // sets or clears them together.
+  const chipActive = (chip: { condition: FilterCondition; requires?: readonly FilterCondition[] }): boolean =>
+    presetActive(chip.condition) && (chip.requires ?? []).every(presetActive);
+  const activeIn = (group: FilterConditionGroup | null, cond: FilterCondition): boolean =>
+    cond.operator === "equals"
+      ? fieldEqualsValues(group, cond.field).some((v) => sameValue(v, cond.value))
+      : groupHasCondition(group, cond);
+  // A chip with `requires` owns those conditions while it is on. When a click
+  // turns such a chip off by replacing its own condition (Key missing -> Key
+  // escrowed share a field), its requires would be left behind and keep
+  // narrowing the list; they go with it, unless another chip still on holds the
+  // same condition. A hand-built condition equal to a chip's own requires is
+  // indistinguishable from the chip's and goes the same way.
+  const commit = (next: FilterConditionGroup | null) => {
+    const was = quickChips.filter((chip) => chip.requires?.length && chipActive(chip));
+    const dropped = was.filter((chip) => !activeIn(next, chip.condition) || !(chip.requires ?? []).every((c) => activeIn(next, c)));
+    if (dropped.length === 0) {
+      onChange(next);
+      return;
+    }
+    const stillOn = quickChips.filter((chip) => !dropped.includes(chip) && [chip.condition, ...(chip.requires ?? [])].every((c) => activeIn(next, c)));
+    const kept = (cond: FilterCondition) => stillOn.some((chip) => [chip.condition, ...(chip.requires ?? [])].some((c) => c.field === cond.field && c.operator === cond.operator && sameValue(c.value, cond.value)));
+    onChange(dropped.flatMap((chip) => [...(chip.requires ?? [])]).filter((cond) => !kept(cond)).reduce<FilterConditionGroup | null>((group, cond) => withPreset(group, cond, false), next));
+  };
+  const toggleChip = (chip: { id: string; condition: FilterCondition; requires?: readonly FilterCondition[]; excludes?: readonly string[] }) => {
+    if (!chipActive(chip)) {
+      const exclusive = quickChips.filter((other) =>
+        other.id !== chip.id && (chip.excludes?.includes(other.id) || other.excludes?.includes(chip.id)) && chipActive(other));
+      if (exclusive.length > 0) {
+        const cleared = exclusive.reduce(
+          (group, other) => [other.condition, ...(other.requires ?? [])].reduce((g, cond) => withPreset(g, cond, false), group),
+          value,
+        );
+        commit([chip.condition, ...(chip.requires ?? [])].reduce((group, cond) => withPreset(group, cond, true), cleared));
+        return;
+      }
+    }
+    if (!chip.requires?.length) {
+      // Chips on one field are one choice: turning one on clears the others,
+      // whatever their operator (Firewall's Enabled, Disabled and Unknown would
+      // otherwise AND to no device, #14388). Same-field `equals` chips already
+      // replace each other through the field's values.
+      if (!chipActive(chip)) {
+        const rivals = quickChips.filter((other) =>
+          other !== chip && !other.requires?.length && other.condition.field === chip.condition.field
+          && other.condition.operator !== chip.condition.operator && chipActive(other));
+        if (rivals.length > 0) {
+          const cleared = rivals.reduce((group, other) => withPreset(group, other.condition, false), value);
+          commit(withPreset(cleared, chip.condition, true));
+          return;
+        }
+      }
+      togglePreset(chip.condition);
+      return;
+    }
+    const on = !chipActive(chip);
+    commit([chip.condition, ...chip.requires].reduce((group, cond) => withPreset(group, cond, on), value));
+  };
+
+  const quickChips: Array<{ id: string; label: string; condition: FilterCondition; requires?: readonly FilterCondition[]; excludes?: readonly string[] }> = quickFilters
+    ? quickFilters.map(({ id, label, count, condition, requires, excludes }) => ({
         id,
         condition,
+        requires,
+        excludes,
         label: count === undefined ? label : `${label} (${formatNumber(count)})`,
       }))
     : QUICK_ADD_CHIPS.map((chip) => ({ id: chip.id, condition: chip.condition, label: t(/* i18n-dynamic */ chip.translationKey) }));
@@ -467,14 +566,14 @@ export function DeviceFilterToolbar({
             aria-label={t("deviceFilterToolbar.quickFilters")}
           >
             {quickChips.map((chip) => {
-              const active = presetActive(chip.condition);
+              const active = chipActive(chip);
               return (
                 <button
                   type="button"
                   key={chip.id}
                   data-testid={`quick-add-${chip.id}`}
                   aria-pressed={active}
-                  onClick={() => togglePreset(chip.condition)}
+                  onClick={() => toggleChip(chip)}
                   className={`inline-flex min-h-6 shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors ${
                     active
                       ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
@@ -677,6 +776,7 @@ export function DeviceFilterToolbar({
           mode="create"
           initialFilter={groupDialog.initialFilter}
           notSaved={groupDialog.notSaved}
+          ownerOrgId={listOrgId ?? undefined}
           sites={sites}
           onClose={() => setGroupDialog(null)}
           onSaved={handleGroupSaved}

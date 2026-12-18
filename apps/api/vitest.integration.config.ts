@@ -165,6 +165,10 @@ export default defineConfig({
       // append-only dedupe, and terminal projection truth.
       'src/services/agentRollbackResult.integration.test.ts',
       'src/services/restartBitLockerEvents.integration.test.ts',
+      // #13202: why a patch job's restart was held, on the job's summary row.
+      'src/services/patchRestartHold.integration.test.ts',
+      // #13202: an org user's restart reads a partner-wide patch policy's switch.
+      'src/services/restartBitLocker.integration.test.ts',
       // #12492: AI and REST patch rollback leave the same rows.
       'src/services/patchRollback.integration.test.ts',
       // Co-located real-DB integration test for the curated CPE map seed loader.

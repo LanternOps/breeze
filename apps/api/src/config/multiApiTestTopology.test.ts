@@ -31,6 +31,7 @@ interface RenderedService {
   ports?: Array<{ host_ip?: string; published?: string; target: number }>;
   volumes?: Array<{ type: string; source: string; target: string }>;
   depends_on?: Record<string, { condition: string }>;
+  networks?: Record<string, { aliases?: string[] } | null>;
 }
 
 interface RenderedProject {
@@ -81,8 +82,21 @@ describe('two-process API test topology (#13656 W5a0)', () => {
     expect(worker!.profiles ?? []).toEqual([]);
   });
 
-  it('gives both API processes the same environment', () => {
-    expect(project.services['api-2']!.environment).toEqual(project.services.api!.environment);
+  it('gives both API processes the same environment but for their slot', () => {
+    const { BREEZE_INSTANCE_SLOT: slot1, ...env1 } = project.services.api!.environment!;
+    const { BREEZE_INSTANCE_SLOT: slot2, ...env2 } = project.services['api-2']!.environment!;
+    expect([slot1, slot2]).toEqual(['api-1', 'api-2']);
+    expect(env2).toEqual(env1);
+    // On here before any release turns it on (plan, W3a1).
+    expect(env1.BREEZE_REMOTE_TICKET_V3).toBe('true');
+    // The slots the proxy routes are the slots the processes hold, and each name
+    // resolves to its process (#13656 W3a2).
+    expect(env1.BREEZE_API_SLOTS).toBe(`${slot1},${slot2}`);
+    const reachable = (name: string) => [name, ...(project.services[name]!.networks?.breeze?.aliases ?? [])];
+    expect(reachable('api')).toContain(slot1);
+    expect(reachable('api-2')).toContain(slot2);
+    // The worker owns no agent socket, so it has no slot to route to.
+    expect(project.services.worker!.environment).not.toHaveProperty('BREEZE_INSTANCE_SLOT');
   });
 
   it('cannot collide with, or be mistaken for, a shipped stack on the same host', () => {
@@ -121,9 +135,41 @@ describe('two-process API test topology (#13656 W5a0)', () => {
     const mounts = caddy.volumes!.filter((v) => v.target === '/etc/caddy/Caddyfile');
     expect(mounts.map((m) => m.source)).toEqual([path.join(REPO_ROOT, CADDYFILE)]);
     expect(existsSync(mounts[0]!.source)).toBe(true);
+    // Rendered at start, from the list the API processes get (#13656 W3a2).
+    expect(caddy.volumes!.filter((v) => v.target === '/etc/caddy/render-caddy-api-slots.sh').map((v) => v.source))
+      .toEqual([path.join(REPO_ROOT, 'docker/render-caddy-api-slots.sh')]);
+    expect(caddy.command!.join('\n')).toContain('render-caddy-api-slots.sh /etc/caddy/Caddyfile > /tmp/Caddyfile');
+    expect(caddy.environment!.BREEZE_API_SLOTS).toBe(project.services.api!.environment!.BREEZE_API_SLOTS);
     expect(Object.keys(caddy.depends_on!).sort()).toEqual(['api', 'api-2']);
     // Never empty: Caddy would then start with no upstream and no error.
     expect(caddy.environment!.MULTI_API_UPSTREAMS).toBe('api:3001 api-2:3001');
+  });
+  it('gives every process the shared upload, screenshot and transcript directories (#14253)', () => {
+    const shared = '/var/lib/breeze-shared';
+    for (const name of ['api', 'api-2', 'worker']) {
+      const service = project.services[name]!;
+      expect(service.volumes, name).toContainEqual(expect.objectContaining({ source: 'api_shared', target: shared }));
+      expect(service.environment, name).toMatchObject({
+        SOFTWARE_UPLOAD_DIR: `${shared}/uploads`,
+        SOFTWARE_UPLOAD_DIR_SHARED: 'true',
+        SCREENSHOT_STORAGE_DIR: `${shared}/screenshots`,
+        CLAUDE_CONFIG_DIR: `${shared}/claude`,
+        AI_TRANSCRIPT_DIR_SHARED: 'true',
+      });
+    }
+  });
+
+  it('keeps slots out of the shipped compose files until the multi-API topology ships (#13656 W5a)', () => {
+    for (const file of ['docker-compose.yml', 'deploy/docker-compose.prod.yml']) {
+      expect(readFileSync(path.join(REPO_ROOT, file), 'utf8'), file).not.toMatch(/BREEZE_API_SLOTS|BREEZE_INSTANCE_SLOT|render-caddy-api-slots/);
+    }
+  });
+
+  it('keeps shared storage out of the shipped compose files (#14253)', () => {
+    for (const file of ['docker-compose.yml', 'deploy/docker-compose.prod.yml']) {
+      const text = readFileSync(path.join(REPO_ROOT, file), 'utf8');
+      expect(text, file).not.toMatch(/api_shared|SOFTWARE_UPLOAD_DIR|AI_TRANSCRIPT_DIR_SHARED|SCREENSHOT_STORAGE_DIR/);
+    }
   });
 });
 
@@ -191,6 +237,16 @@ describe('docker/Caddyfile.multi-api.test against docker/Caddyfile.prod', () => 
     expect(swapped, MIRROR).toEqual(route(prod));
   });
 
+  it('has the shipped remote-access barrier and tunnel site, the upstream apart', () => {
+    for (const opener of ['@remoteAccessClosed {', 'handle @remoteAccessClosed {']) {
+      expect(block(block(test, SITE), opener), MIRROR).toEqual(block(block(prod, SITE), opener));
+    }
+    const tunnelSite = (lines: string[]) => block(lines, '{$TUNNEL_SITE_ADDRESS:http://tunnel-disabled.invalid} {');
+    expect(tunnelSite(test)
+      .map((l) => (l === 'reverse_proxy {' ? 'reverse_proxy api:3001 {' : l))
+      .filter((l) => l !== 'import api_pool'), MIRROR).toEqual(tunnelSite(prod));
+  });
+
   it('reaches the worker metrics as the shipped file does', () => {
     const handler = (lines: string[]) => block(block(lines, SITE), 'handle @workerMetrics {');
     expect(handler(test), MIRROR).toEqual(handler(prod));
@@ -203,4 +259,5 @@ describe('docker/Caddyfile.multi-api.test against docker/Caddyfile.prod', () => 
     expect(pool).toContain('health_uri /ready');
     expect(test.filter((l) => /^reverse_proxy .*\bapi(-2)?:/.test(l))).toEqual([]);
   });
+
 });

@@ -378,6 +378,7 @@ export async function loadPolicyLocalPatchConfig(
         rebootMaxDeferrals: row.patchSettings.rebootMaxDeferrals,
         rebootDeferralMinutes: row.patchSettings.rebootDeferralMinutes,
         ...salvageRebootPromptColumns(row.patchSettings, row.featureLinkId),
+        rebootSuspendBitLocker: row.patchSettings.rebootSuspendBitLocker,
         exclusiveWindowsUpdate: row.patchSettings.exclusiveWindowsUpdate,
       })
     : normalizeStoredPatchInlineSettings(row.storedInlineSettings, {
@@ -458,6 +459,7 @@ export async function backfillMissingPatchSettings(): Promise<{
       rebootPromptTitle: normalized.settings.rebootPromptTitle,
       rebootPromptBody: normalized.settings.rebootPromptBody,
       rebootPromptButton: normalized.settings.rebootPromptButton,
+      rebootSuspendBitLocker: normalized.settings.rebootSuspendBitLocker,
       exclusiveWindowsUpdate: normalized.settings.exclusiveWindowsUpdate,
     });
     repaired += 1;

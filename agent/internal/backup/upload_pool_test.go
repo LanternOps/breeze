@@ -469,3 +469,77 @@ func TestUploadPool_WriterFenceWaitIsShared(t *testing.T) {
 		t.Fatalf("AwaitWriteAccess called %d times for %d concurrent rejections, want 1", provider.awaits, provider.rejections)
 	}
 }
+
+type poolReceiptKey struct{}
+
+type receiptPoolProvider struct {
+	*poolProvider
+	enabled bool
+}
+
+func (p *receiptPoolProvider) DigestsEnabled() bool { return p.enabled }
+
+func (p *receiptPoolProvider) WithUploadEvidence(ctx context.Context, fn func(string, string)) context.Context {
+	return context.WithValue(ctx, poolReceiptKey{}, fn)
+}
+
+func TestUploadPoolReceiptIsolation(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		workers int
+		seed    bool
+	}{
+		{"ordinary", 1, false},
+		{"sameWorker", 1, true},
+		{"concurrentWorkers", 2, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer setUploadConcurrencyForTest(tc.workers)()
+			files := poolFiles(t, 2)
+			j, _, err := openSnapshotJournal(t.TempDir(), "dest", journalMaxAge)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := &receiptPoolProvider{newPoolProvider(), tc.seed}
+			reported := make(chan struct{})
+			p.hold = func(ctx context.Context, key string) error {
+				fn, ok := ctx.Value(poolReceiptKey{}).(func(string, string))
+				if ok != tc.seed {
+					t.Errorf("receipt callback present = %t, seed = %t", ok, tc.seed)
+				}
+				if poolKeyIs(key, "f00") {
+					if ok {
+						fn("B", abcMD5)
+					}
+					close(reported)
+				} else {
+					// An unproved upload kind takes the legacy path, after the
+					// first worker has already received a receipt.
+					select {
+					case <-reported:
+					case <-time.After(2 * time.Second):
+						t.Error("first upload never reported")
+					}
+				}
+				return nil
+			}
+			s, err := createSnapshotWithProgress(t.Context(), p, files, nil, j, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(s.Files) != 2 || len(j.entries) != 2 {
+				t.Fatal("missing file or journal entry")
+			}
+			for i, f := range files {
+				got := j.verifications[f.sourcePath].Upload
+				if tc.seed && i == 0 {
+					if got == nil || got.Tier != "B" || got.Digest != abcMD5 {
+						t.Errorf("bound upload evidence = %+v", got)
+					}
+				} else if got != nil {
+					t.Errorf("legacy upload inherited evidence %+v", got)
+				}
+			}
+		})
+	}
+}

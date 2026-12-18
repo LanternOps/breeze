@@ -518,7 +518,10 @@
       "dynamic": "Dynamique",
       "savedGroupNotSelected": "« {{name}} » a été enregistré comme groupe d'appareils, mais pas sélectionné : la cible reste ce filtre.",
       "unavailableGroup": "Non disponible comme cible ici (groupe {{id}}). Décochez-le pour le retirer.",
-      "savedGroupNotPartnerWide": "Seuls les groupes d'appareils à l'échelle du partenaire peuvent être des cibles ici."
+      "savedGroupNotPartnerWide": "Seuls les groupes d'appareils à l'échelle du partenaire peuvent être des cibles ici.",
+      "conditionRequired": "Ajoutez au moins une condition de filtre ou choisissez une autre cible.",
+      "conditionIncompleteNext": "Complétez ou retirez la condition « {{field}} » avant de continuer.",
+      "conditionGroupEmptyNext": "Ajoutez une condition au groupe de conditions vide ou retirez le groupe avant de continuer."
     },
     "preview": {
       "title": "Dispositifs de correspondance",
@@ -581,7 +584,11 @@
         "decommissioned": "Retiré"
       },
       "softwareName": "Nom du logiciel",
-      "softwareVersion": "Version du logiciel"
+      "softwareVersion": "Version du logiciel",
+      "watchdogStatus": {
+        "connected": "Connecté",
+        "failover": "Basculement"
+      }
     },
     "groupExecution": {
       "skip": "Les scripts, les automatisations et les déploiements de logiciels ignoreront ce groupe.",
@@ -2906,6 +2913,40 @@
       "saving": "Enregistrement…",
       "saved": "Liste d’outils MCP enregistrée",
       "saveFailed": "Impossible d’enregistrer la liste d’outils MCP"
+    },
+    "onedrive": {
+      "presetLabel": "Signale un état OneDrive",
+      "empty": "Aucun appareil ne signale encore d’état OneDrive. Activez la fonctionnalité OneDrive Helper dans une politique de configuration et assignez-la à vos appareils — ils le signaleront au prochain heartbeat après l’application de la politique.",
+      "tiles": {
+        "devicesReporting": "Appareils qui signalent",
+        "devicesWithState": "appareils avec un état OneDrive",
+        "ofReporting": "sur {{total}} qui signalent",
+        "devicesWithDrift": "appareils avec écart de montage"
+      },
+      "columns": {
+        "signIn": "Connexion",
+        "filesOnDemand": "Fichiers à la demande",
+        "kfm": "Déplacement des dossiers connus",
+        "mounted": "Montées",
+        "entitled": "Autorisées",
+        "drift": "Écart",
+        "lastReported": "Dernier signalement"
+      },
+      "values": {
+        "signedIn": "Connecté",
+        "notSignedIn": "Non connecté",
+        "on": "Activé",
+        "off": "Désactivé",
+        "noFolders": "Aucun dossier",
+        "redirected": "{{redirected}}/{{total}} redirigés"
+      },
+      "filters": {
+        "kfmProtected": "Protégé par KFM",
+        "kfmGap": "Lacune KFM",
+        "hasDrift": "Avec écart",
+        "kfmFolders": "Dossiers KFM signalés",
+        "kfmRedirected": "Dossiers KFM redirigés"
+      }
     }
   },
   "whatsNew": {

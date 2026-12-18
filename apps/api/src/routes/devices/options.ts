@@ -40,6 +40,12 @@ const optionsQuerySchema = z.object({
   cursor: z.string().max(2_048).optional(),
   limit: z.coerce.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT),
   status: z.enum(deviceStatusEnum.enumValues).optional(),
+  /**
+   * A status to leave out (#14388): the software deployment picker lists only
+   * devices that can receive a deployment, so it leaves out quarantined ones.
+   * Hydrated includeIds keep their labels, as for the other filters.
+   */
+  excludeStatus: z.enum(deviceStatusEnum.enumValues).optional(),
   siteId: z.string().guid().optional(),
   osType: z.enum(osTypeEnum.enumValues).optional(),
   orgId: z.string().guid().optional(),
@@ -130,6 +136,7 @@ optionsRoutes.get(
     const fingerprint = buildDeviceOptionsFingerprint({
       search: query.search,
       status: query.status,
+      excludeStatus: query.excludeStatus,
       siteId: query.siteId,
       osType: query.osType,
       orgId: query.orgId,
@@ -166,6 +173,7 @@ optionsRoutes.get(
 
     const filteredConditions = [...scopeConditions];
     if (query.status) filteredConditions.push(eq(devices.status, query.status));
+    if (query.excludeStatus) filteredConditions.push(ne(devices.status, query.excludeStatus));
     if (query.osType) filteredConditions.push(eq(devices.osType, query.osType));
     if (query.search) {
       const pattern = `%${query.search}%`;

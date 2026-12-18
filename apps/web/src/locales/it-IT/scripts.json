@@ -359,7 +359,8 @@
       "no_target_devices": "Nessun dispositivo era destinatario.",
       "no_admitted_members": "Il gruppo revisionato non ha dispositivi ammessi.",
       "policy_inactive": "Il criterio di configurazione non è attivo.",
-      "all_devices_in_maintenance": "Tutti i dispositivi di destinazione erano in una finestra di manutenzione."
+      "all_devices_in_maintenance": "Tutti i dispositivi di destinazione erano in una finestra di manutenzione.",
+      "all_devices_covered": "Tutti i dispositivi di destinazione hanno già eseguito questa automazione nel periodo di quiete."
     },
     "notAdmitted_one": "{{count}} proposta non ammessa",
     "notAdmitted_other": "{{count}} proposte non ammesse",

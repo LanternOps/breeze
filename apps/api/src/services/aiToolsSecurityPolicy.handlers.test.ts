@@ -169,6 +169,20 @@ describe('get_security_compliance', () => {
     expect(out.summary).toMatchObject({ total: 2, enabled: 1, unknown: 1 });
   });
 
+  it('password_policy: a device with no security report adds nothing to commonFailures; every other number is unchanged (#13852)', async () => {
+    h.listStatusRows.mockResolvedValue([
+      statusRow(DEV, { hasStatusRow: false, passwordPolicySummary: null }),
+      statusRow(DEV2, { hasStatusRow: true, passwordPolicySummary: { checks: [{ rule: 'Minimum length', key: 'min_length', pass: false }, { rule: 'Complexity', key: 'complexity', pass: true }] } }),
+    ]);
+    const out = await run('get_security_compliance', { view: 'password_policy' });
+    expect(out.summary).toEqual({
+      total: 2, compliant: 0, nonCompliant: 2, compliancePercent: 0,
+      commonFailures: [{ rule: 'Minimum length', count: 1 }],
+    });
+    // The device still lists its (unknown) checks: only the failures summary leaves it out.
+    expect((out.devices as Array<{ deviceId: string; checks: unknown[] }>).find((d) => d.deviceId === DEV)!.checks).toHaveLength(5);
+  });
+
   it('applies the exact-device axis before paging and counting', async () => {
     h.listStatusRows.mockResolvedValue([statusRow(DEV), statusRow(DEV2)]);
     const out = await run('get_security_compliance', { view: 'status' }, deviceBound());

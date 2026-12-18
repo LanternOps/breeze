@@ -688,6 +688,43 @@ rule as `validateCronExpression` (`services/automationRuntime.ts:559-564`; move 
 - Counters (labelled "last 7 days" wherever shown): Redis hash `automation-trigger-counters:<triggerKey>:<YYYY-MM-DD>` fields `covered`,
   `dropped`, TTL 8 days; read by `GET /configuration-policies/:id/automation-runs` as
   `triggerCounters: Array<{ triggerKey; day; covered; dropped }>` for the last 7 days.
+- As built (B1b, #13838):
+  - Trigger reads: `services/configPolicyAutomationTriggerReads.ts` (`loadItemTriggers`, the C9 read rule).
+    The scan emits one candidate per schedule trigger. Job shapes, occurrence keys and job ids:
+    `jobs/configPolicyAutomationJobShapes.ts`. An added trigger's slot job carries `triggerKey` and its job id is
+    `cp-automation-schedule-<automationId>-<triggerKey>-<policyId>-<slot>`; execute job ids add the trigger
+    key the same way (`cp-automation-run-…`, `cp-automation-event-…`). A slot job whose trigger the item no
+    longer has is skipped (`trigger_not_found`).
+  - Rolling deploy from v0.133.0 (one release; removed with B3, #13842): a v0.133.0 replica rejects a slot
+    job with an unknown field (strict schema, no retry) and refuses an execute job whose run's occurrence key
+    does not start with `<automationId>:`. So the item's legacy trigger (the one its legacy columns describe)
+    keeps every v0.133.0 shape: slot job without `triggerKey` and with the v0.133.0 job id, occurrence keys
+    `<automationId>:schedule:<slot>` and `<automationId>:event:<deviceId>:<eventId>`, v0.133.0 execute job
+    ids. Its runs still record `trigger_kind`/`trigger_key` (resolved from the list). Only added triggers use
+    the new shapes; a v0.133.0 replica never scans them, but it can still take an added trigger's execute job
+    and refuse it during the window (that run is then not executed; it holds no device, see below). A save
+    that reorders the list between scan and slot is covered by two cross checks (`occurrence_ran_under_legacy_key`,
+    `occurrence_ran_under_trigger_key`).
+  - Redelivery: a slot or event whose occurrence already has a run row (any id: an older replica gives a row
+    a random id) takes no quiet-period claim and no rate-limit slot; a row still `running` and unclaimed is
+    queued again under its stable execute job id, any other row is left (`occurrence_recorded`).
+  - Run id: `configPolicyRunIdFor(policyId, occurrenceKey)`, a name-based (v5) uuid, so the quiet-period
+    claim (value = run id) is taken before the row exists and a replay meets its own claim. The running
+    check (`runningItemRunsHolding`) counts only `running` runs of the item under the policy that an execute
+    job claimed (`execution_claimed_at`) within the claim window (6 hours), never the run that owns the
+    claiming occurrence. A row nobody executes holds no device.
+  - Runs nobody executes are closed `failed` with a reason: when the slot stage's execute enqueue fails after
+    it recorded the run (its claims are given back too), and when the execute stage refuses the run it names
+    (`run_record_mismatch`; the close keeps its guards: same policy, the item's occurrence, unclaimed by
+    another job). An event whose execute enqueue fails gives its claims back and leaves the row for the event
+    dispatcher's retry, which queues it. `closeUnexecutedConfigPolicyRun` matches the item-key prefix too.
+  - Covered events and dropped events are counters only (no run row). A slot that is partly covered runs
+    the rest; its first log line carries `devicesCovered` and `coveredBy` (up to 20 run ids). The rate
+    limit is taken after the quiet period, and a replayed event is not counted again.
+  - `triggerCounters` lists only days with a non-zero count, newest first, and is `null` when Redis cannot
+    be read. Without `itemKey` it covers every live item of the policy (own and inherited).
+  - `trigger_kind`/`trigger_key` are on every config-policy run and skipped record the worker writes;
+    `triggerKind`/`triggerKey` are on the policy run list and the standalone run projection.
 
 ---
 

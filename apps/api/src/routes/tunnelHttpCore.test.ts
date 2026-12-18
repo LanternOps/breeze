@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gzipSync } from 'node:zlib';
 
 const { whereMock, rereadRows, selectWhereMock } = vi.hoisted(() => ({
@@ -29,6 +29,9 @@ vi.mock('drizzle-orm', async (importActual) => {
 vi.mock('./agentWs', () => ({ isAgentConnected: vi.fn(() => true) }));
 const { sendCommandMock } = vi.hoisted(() => ({ sendCommandMock: vi.fn() }));
 vi.mock('../services/agentCommandAwait', () => ({ sendCommandToAgentAwaitResult: sendCommandMock }));
+const moved = vi.hoisted(() => ({ end: vi.fn(async () => undefined), note: vi.fn() }));
+vi.mock('./tunnelHttpSessions', () => ({ endMovedHttpTunnels: moved.end, noteHttpTunnelServed: moved.note }));
+vi.mock('../services/agentPresence', () => ({ readAgentPresence: vi.fn(async () => null) }));
 vi.mock('../services/remoteAccessPolicy', () => ({ checkRemoteAccess: vi.fn() }));
 vi.mock('../services/remoteWsAuthorization', () => ({ authorizeRemoteSessionContinuation: vi.fn() }));
 vi.mock('../services/tunnelAllowlist', () => ({ getActiveAllowlistPatterns: vi.fn(async () => []) }));
@@ -49,6 +52,10 @@ import {
 
 import { authorizeRemoteSessionContinuation } from '../services/remoteWsAuthorization';
 import { PERMISSIONS } from '../services/permissions';
+import { checkRemoteAccess } from '../services/remoteAccessPolicy';
+import { isAgentConnected } from './agentWs';
+import { agentReturnedHere, awaitAgentReturn } from '../services/agentReconnectGrace';
+import { registerLocalAgentSockets, type LocalAgentSockets } from '../services/localAgentSockets';
 
 const TUNNEL_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const OTHER_TUNNEL = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
@@ -153,5 +160,117 @@ describe('per-request live authority', () => {
     );
     expect(selectWhereMock).not.toHaveBeenCalled();
     expect(sendCommandMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('the agent of a proxied page moves (#13656 W3b)', () => {
+  const live = (here: boolean) => registerLocalAgentSockets({ hasLiveSocket: () => here } as unknown as LocalAgentSockets);
+  const row = (deviceStatus = 'online') => [{
+    session: { userId: USER_ID, status: 'active', targetHost: '192.168.1.50', targetPort: 80, orgId: 'org-1', type: 'proxy', createdAt: new Date() },
+    device: { id: 'dev-1', agentId: 'agent-1', status: deviceStatus, siteId: null },
+  }];
+  const gate = () => runTunnelRequestGates(TUNNEL_ID, USER_ID);
+  const MOVED = { ok: false, status: 409, reason: 'agent_moved', message: expect.stringContaining('open it again from Breeze') };
+  const request = { method: 'GET', path: '/', headers: {}, bodyB64: '' };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    vi.mocked(authorizeRemoteSessionContinuation).mockResolvedValue({ ok: true } as never);
+    vi.mocked(checkRemoteAccess).mockResolvedValue({ allowed: true } as never);
+    vi.mocked(isAgentConnected).mockReturnValue(true);
+    rereadRows.value = row();
+    live(true);
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each(['online', 'offline'])('a request to the process it left is told so, and ends the row (device %s)', async (status) => {
+    live(false);
+    rereadRows.value = row(status);
+    expect(await gate()).toEqual(MOVED);
+    expect(moved.end).toHaveBeenCalledExactlyOnceWith([TUNNEL_ID]);
+    expect(moved.note).not.toHaveBeenCalled();
+  });
+
+  it('a caller who may not have the tunnel learns nothing and ends nothing', async () => {
+    live(false);
+    vi.mocked(authorizeRemoteSessionContinuation).mockResolvedValueOnce({ ok: false, status: 403, reason: 'permission_denied' } as never);
+    expect(await gate()).toMatchObject({ status: 403 });
+    expect(await runTunnelRequestGates(TUNNEL_ID, 'someone-else')).toMatchObject({ status: 404 });
+    expect(moved.end).not.toHaveBeenCalled();
+  });
+
+  it('a caller the policy now refuses gets the answer of main too, and ends nothing', async () => {
+    live(false);
+    vi.mocked(checkRemoteAccess).mockResolvedValue({ allowed: false, reason: 'off' } as never);
+    expect(await gate()).toEqual({ ok: false, status: 502, message: 'Bridge agent offline', reason: 'agent_offline' });
+    expect(moved.end).not.toHaveBeenCalled();
+    live(true);
+    expect(await gate()).toMatchObject({ status: 403, reason: 'policy' });
+    expect(moved.note).not.toHaveBeenCalled();
+  });
+
+  it('while the agent may come back here, a request gets main\'s 502 and the tunnel waits, also after the gates', async () => {
+    const passed = await gate();
+    if (!passed.ok) throw new Error('the gates refused');
+    live(false);
+    awaitAgentReturn('agent-1', false, () => {});
+    try {
+      expect(await gate()).toEqual({ ok: false, status: 502, message: 'Bridge agent offline', reason: 'agent_offline' });
+      sendCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'agent offline' });
+      expect(await dispatchTunnelHttpRequest(TUNNEL_ID, passed.session, request)).toMatchObject({ status: 502, reason: 'agent_error' });
+      expect(moved.end).not.toHaveBeenCalled();
+    } finally {
+      agentReturnedHere('agent-1');
+    }
+  });
+
+  it('once the row has ended for the move, its page is told so only when the user could still use it; else the answer of main', async () => {
+    const inactive = { ok: false, status: 403, reason: 'session_inactive' } as never;
+    const authorize = vi.mocked(authorizeRemoteSessionContinuation);
+    authorize.mockResolvedValueOnce(inactive).mockResolvedValueOnce({ ok: true } as never);
+    expect(await gate()).toEqual(MOVED);
+    expect(authorize.mock.calls.map((call) => call.slice(1))).toEqual([
+      [[PERMISSIONS.REMOTE_ACCESS, PERMISSIONS.DEVICES_EXECUTE]],
+      [[PERMISSIONS.REMOTE_ACCESS, PERMISSIONS.DEVICES_EXECUTE], 'ended-by-move'],
+    ]);
+    const main = { ok: false, status: 403, message: 'Access denied', reason: 'live_authority' };
+    authorize.mockResolvedValueOnce(inactive).mockResolvedValueOnce({ ok: false, status: 403, reason: 'permission_denied' } as never);
+    expect(await gate()).toEqual(main);
+    vi.stubEnv('BREEZE_API_SLOTS', '');
+    authorize.mockClear().mockResolvedValueOnce(inactive);
+    expect(await gate()).toEqual(main);
+    expect(authorize, 'no check more than main').toHaveBeenCalledTimes(1);
+  });
+
+  it('a served request is remembered, so that its tunnel ends with the agent\'s socket', async () => {
+    expect(await gate()).toMatchObject({ ok: true });
+    expect(moved.note).toHaveBeenCalledExactlyOnceWith('agent-1', TUNNEL_ID);
+  });
+
+  it('a move after the gates, or while the device is asked, is told as a move too', async () => {
+    const passed = await gate();
+    if (!passed.ok) throw new Error('the gates refused');
+    sendCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'agent_moved' });
+    expect(await dispatchTunnelHttpRequest(TUNNEL_ID, passed.session, request)).toEqual(MOVED);
+    live(false);
+    sendCommandMock.mockClear();
+    expect(await dispatchTunnelHttpRequest(TUNNEL_ID, passed.session, request)).toEqual(MOVED);
+    expect(moved.end).toHaveBeenCalledExactlyOnceWith([TUNNEL_ID]);
+    expect(sendCommandMock).not.toHaveBeenCalled();
+  });
+
+  it('with no slots, an agent error of those very words is an agent error, as on main', async () => {
+    const passed = await gate();
+    if (!passed.ok) throw new Error('the gates refused');
+    vi.stubEnv('BREEZE_API_SLOTS', '');
+    sendCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'agent_moved' });
+    expect(await dispatchTunnelHttpRequest(TUNNEL_ID, passed.session, request)).toMatchObject({ status: 502, reason: 'agent_error' });
+  });
+
+  it('with no slots, an agent that is not connected is main\'s 502, and the tunnel waits for it', async () => {
+    vi.stubEnv('BREEZE_API_SLOTS', '');
+    vi.mocked(isAgentConnected).mockReturnValue(false);
+    expect(await gate()).toEqual({ ok: false, status: 502, message: 'Bridge agent offline', reason: 'agent_offline' });
+    expect(moved.end).not.toHaveBeenCalled();
   });
 });

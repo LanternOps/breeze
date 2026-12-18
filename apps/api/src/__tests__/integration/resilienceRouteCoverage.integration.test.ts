@@ -381,6 +381,19 @@ describe('mounted recovery route site authorization against real PostgreSQL', ()
     }
   });
 
+  runDb('returns checkpoint coverage without an open series on the same-site list and detail', async () => {
+    const f = await seedFixture();
+    allowedSiteIds = [f.siteA];
+    const app = makeApp(f);
+    await getTestDb().update(backupSnapshots).set({ coverageKind: 'seed_checkpoint' })
+      .where(eq(backupSnapshots.id, f.snapshotA));
+    const list = await request(app, { name: 'snapshots', method: 'GET', path: '/snapshots' });
+    const detail = await request(app, { name: 'snapshot', method: 'GET', path: `/snapshots/${f.snapshotA}` });
+    const checkpoint = { id: f.snapshotA, coverageKind: 'seed_checkpoint' };
+    expect(await list.json()).toMatchObject({ data: [checkpoint] });
+    expect(await detail.json()).toMatchObject(checkpoint);
+  });
+
   runDb('allows same-site controls, requires an explicit cross-site grant, and fixes cancel device/site resolution', async () => {
     const f = await seedFixture();
     const app = makeApp(f);

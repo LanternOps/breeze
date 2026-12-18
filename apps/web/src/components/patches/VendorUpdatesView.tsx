@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RefreshCw } from 'lucide-react';
-import { OEM_DISPLAY_STATES, type DeviceListQuery, type OemDisplayState } from '@breeze/shared';
-import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
+import { OEM_DISPLAY_STATES, type DeviceListQuery, type OemDisplayState, type OemLane } from '@breeze/shared';
 import { navigateTo } from '@/lib/navigation';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
-import { useOrgStore } from '../../stores/orgStore';
 import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import type { DeviceRow } from '../../lib/deviceList/types';
-import { DeviceListView } from '../devices/list/DeviceListView';
+import { HostedDeviceList } from '../devices/DevicesPage';
+import { DeviceListScopeGate } from '../devices/list/DeviceListScopeGate';
 import type { DeviceAction } from '../devices/list/deviceActions';
 import type { ActionTargets } from '../shared/list/types';
 import { VENDOR_UPDATES_LIST_HASH_PREFIX } from './patchesHash';
@@ -20,7 +19,8 @@ import {
   VENDOR_UPDATES_INCLUDE,
   VENDOR_UPDATES_LIST_ID,
   adoptVendorUpdatesLink,
-  countsDescribeList,
+  type FleetCountsView,
+  fleetCountsView,
   oemUpdateProjection,
   vendorUpdatesColumns,
   vendorUpdatesFilterFields,
@@ -30,11 +30,13 @@ import {
 const LIST_TEST_ID = 'vendor-updates-list';
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
-/** What the refresh trigger answered: the state counts of the scope, for one organization view. */
+/** What the refresh trigger answered: the state counts of the scope, for one organization view and lane (null: every lane). */
 interface FleetCounts {
   orgId: string | null;
+  lane: OemLane | null;
   counts: Record<OemDisplayState, number>;
 }
+
 
 /** The counts of `GET /oem-updates/fleet`, or null when the answer has none. */
 function parseCounts(body: unknown): Record<OemDisplayState, number> | null {
@@ -58,15 +60,36 @@ function parseCounts(body: unknown): Record<OemDisplayState, number> | null {
  * devices of the scope, before it answers, and hands the rest to the worker; the
  * tab asks it for one row when it opens, when the organization changes and on
  * Refresh, takes its state counts for the quick filters, and re-reads the list
- * once when the answer has computed devices the list showed as pending.
+ * once when the answer has computed devices the list showed as pending. Filtered
+ * to exactly one vendor, the list asks it for that lane (`lane=`), again when the
+ * vendor changes, so the chips count that vendor's devices (#13852).
  */
 export default function VendorUpdatesView() {
   const { t } = useTranslation('patches');
-  const { currentOrgId } = useOrgStore();
-  const context = useMemo<DeviceListContext>(
-    () => (currentOrgId ? { scope: 'org', orgId: currentOrgId } : { scope: 'all' }),
-    [currentOrgId],
+  // Nothing is read, listed or ticked until the switcher resolves: an absent
+  // organization must not read as every organization (#14441).
+  return (
+    <DeviceListScopeGate
+      empty={
+        <p data-testid="vendor-updates-empty-scope" className="px-6 py-8 text-center text-sm text-muted-foreground">
+          {t('vendorUpdates.empty')}
+        </p>
+      }
+    >
+      {(context) => <ScopedVendorUpdatesView context={context} />}
+    </DeviceListScopeGate>
   );
+}
+
+function ScopedVendorUpdatesView({ context }: { context: DeviceListContext }) {
+  const { t } = useTranslation('patches');
+  const currentOrgId = context.scope === 'org' ? context.orgId : null;
+
+  // Which counts the list's filter calls for (`fleetCountsView`); the refresh asks for `countsLane`.
+  const [countsView, setCountsView] = useState<FleetCountsView>({ apply: true, lane: null });
+  const countsLane = countsView.lane;
+  // The lane the next trigger is for, as the link adoption or `handleRowsLoaded` last decided it.
+  const nextLane = useRef(countsLane);
 
   // A `#vendor-updates&state=…&lane=…` link becomes the list's own filter before
   // the list reads the URL, and again when one is followed while the tab is open
@@ -80,6 +103,10 @@ export default function VendorUpdatesView() {
       return true;
     };
     adopt();
+    // The counts the list's starting filter calls for: the first refresh asks for its lane.
+    const view = fleetCountsView(window.location.hash);
+    nextLane.current = view.lane;
+    setCountsView(view);
     setLinkKey(1);
     const onHashChange = () => {
       if (adopt()) setLinkKey((key) => key + 1);
@@ -94,7 +121,6 @@ export default function VendorUpdatesView() {
   const [triggerFailed, setTriggerFailed] = useState(false);
   // The route needs one organization (a system caller with none picked): nothing computed.
   const [needsOrg, setNeedsOrg] = useState(false);
-  const [countsApply, setCountsApply] = useState(true);
   const [refreshing, setRefreshing] = useState(true);
   const [listKey, setListKey] = useState(0);
   const triggerSeq = useRef(0);
@@ -102,6 +128,8 @@ export default function VendorUpdatesView() {
   // whether it has answered (and how many it left to the worker), and whether
   // the list was re-read for it. One re-read per trigger at most.
   const cycle = useRef({ seenPending: false, done: false, leftToWorker: 0, reread: false });
+  // A page of a new vendor showed a pending device: the trigger for that vendor starts having seen it.
+  const carrySeenPending = useRef(false);
 
   const reread = useCallback(() => {
     cycle.current.reread = true;
@@ -110,13 +138,16 @@ export default function VendorUpdatesView() {
 
   const runTrigger = useCallback(async (force: boolean) => {
     const seq = ++triggerSeq.current;
-    cycle.current = { seenPending: false, done: false, leftToWorker: 0, reread: false };
+    cycle.current = { seenPending: carrySeenPending.current, done: false, leftToWorker: 0, reread: false };
+    carrySeenPending.current = false;
     setRefreshing(true);
     setTriggerFailed(false);
     setNeedsOrg(false);
     try {
       // The org scope is ambient: fetchWithAuth adds the switcher's organization.
-      const response = await fetchWithAuth('/oem-updates/fleet?limit=1');
+      const query = new URLSearchParams({ limit: '1' });
+      if (countsLane) query.set('lane', countsLane);
+      const response = await fetchWithAuth(`/oem-updates/fleet?${query}`);
       if (seq !== triggerSeq.current) return;
       // A system caller with no organization picked: the route needs one; the list does not.
       if (response.status === 400) {
@@ -133,7 +164,7 @@ export default function VendorUpdatesView() {
       const counts = parseCounts(body);
       if (!counts) throw new Error('vendor updates refresh answered without counts');
       const leftToWorker = typeof body?.pendingRefresh === 'number' ? body.pendingRefresh : 0;
-      setFleet({ orgId: currentOrgId, counts });
+      setFleet({ orgId: currentOrgId, lane: countsLane, counts });
       setStillPending(leftToWorker);
       cycle.current.done = true;
       cycle.current.leftToWorker = leftToWorker;
@@ -148,20 +179,32 @@ export default function VendorUpdatesView() {
     } finally {
       if (seq === triggerSeq.current) setRefreshing(false);
     }
-  }, [currentOrgId, reread]);
+  }, [currentOrgId, countsLane, reread]);
 
+  // Not before the link is adopted (`linkKey`): the first refresh is for the list's starting lane.
+  const listReady = linkKey > 0;
   useEffect(() => {
+    if (!listReady) return;
     void runTrigger(false);
     return () => { triggerSeq.current += 1; };
-  }, [runTrigger]);
+  }, [runTrigger, listReady]);
 
   // Every row the list has shown, by row id: what a row action acts on.
   const seenRows = useRef(new Map<string, DeviceRow>());
   const handleRowsLoaded = useCallback((rows: DeviceRow[]) => {
     for (const row of rows) seenRows.current.set(row.rowId, row);
     // The list has written its filter, search and class to the URL by the time a page arrives.
-    setCountsApply(countsDescribeList(window.location.hash));
-    if (!rows.some((row) => oemUpdateProjection(row)?.pendingRefresh)) return;
+    const view = fleetCountsView(window.location.hash);
+    setCountsView((prev) => (prev.apply === view.apply && prev.lane === view.lane ? prev : view));
+    const hasPending = rows.some((row) => oemUpdateProjection(row)?.pendingRefresh);
+    if (view.lane !== nextLane.current) {
+      // A new vendor sends the trigger again, for that lane (`runTrigger` follows
+      // `countsLane`): that trigger, not the one before it, re-reads this page.
+      nextLane.current = view.lane;
+      carrySeenPending.current = hasPending;
+      return;
+    }
+    if (!hasPending) return;
     const current = cycle.current;
     current.seenPending = true;
     // A page read before the refresh committed: read it again, once. Devices the
@@ -169,7 +212,9 @@ export default function VendorUpdatesView() {
     if (current.done && !current.reread && current.leftToWorker === 0) reread();
   }, [reread]);
 
-  // --- Row action: the device's own vendor updates, on its Patches tab.
+  // --- Row action: the device's own vendor updates, on its Patches tab. In the
+  // row menu, as on the Compliance tab: inline, its three words wrapped the
+  // button and widened the sticky actions column over the last data column.
   const pageActions = useMemo<DeviceAction[]>(() => {
     const isAgent = (row: DeviceRow) => row.class === 'agent';
     const rowOf = (targets: ActionTargets<DeviceListQuery>) =>
@@ -181,7 +226,6 @@ export default function VendorUpdatesView() {
         appliesTo: () => true,
         visibleFor: isAgent,
         surfaces: ['row'],
-        primary: true,
         run: async (targets) => {
           const row = rowOf(targets);
           if (row && isAgent(row)) await navigateTo(`/devices/${row.id}#patches`);
@@ -192,7 +236,7 @@ export default function VendorUpdatesView() {
 
   const columns = useMemo(() => vendorUpdatesColumns(t), [t]);
   const filterFields = useMemo(() => vendorUpdatesFilterFields(t), [t]);
-  const counts = countsApply && fleet && fleet.orgId === currentOrgId ? fleet.counts : null;
+  const counts = countsView.apply && fleet && fleet.orgId === currentOrgId && fleet.lane === countsLane ? fleet.counts : null;
   const quickFilters = useMemo(() => vendorUpdatesQuickFilters(t, counts), [t, counts]);
 
   return (
@@ -236,25 +280,25 @@ export default function VendorUpdatesView() {
       )}
 
       {linkKey > 0 && (
-        <DeviceListView
+        <HostedDeviceList
           key={linkKey}
-          listId={VENDOR_UPDATES_LIST_ID}
-          hashPrefix={VENDOR_UPDATES_LIST_HASH_PREFIX}
-          label={t('patchesPage.tabs.vendorUpdates')}
           context={context}
-          include={VENDOR_UPDATES_INCLUDE}
-          defaultSort={VENDOR_UPDATES_DEFAULT_SORT}
-          extraColumns={columns}
-          defaultColumns={VENDOR_UPDATES_DEFAULT_COLUMNS}
-          filterFields={filterFields}
-          quickFilters={quickFilters}
-          handlers={{}}
-          pageActions={pageActions}
-          onRowsLoaded={handleRowsLoaded}
-          refreshKey={listKey}
-          messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
-          emptyState={<p className="px-6 py-8 text-center text-sm text-muted-foreground">{t('vendorUpdates.empty')}</p>}
-          testId={LIST_TEST_ID}
+          list={{
+            listId: VENDOR_UPDATES_LIST_ID,
+            hashPrefix: VENDOR_UPDATES_LIST_HASH_PREFIX,
+            label: t('patchesPage.tabs.vendorUpdates'),
+            include: VENDOR_UPDATES_INCLUDE,
+            defaultSort: VENDOR_UPDATES_DEFAULT_SORT,
+            extraColumns: columns,
+            defaultColumns: VENDOR_UPDATES_DEFAULT_COLUMNS,
+            filterFields,
+            quickFilters,
+            pageActions,
+            onRowsLoaded: handleRowsLoaded,
+            refreshKey: listKey,
+            emptyState: <p className="px-6 py-8 text-center text-sm text-muted-foreground">{t('vendorUpdates.empty')}</p>,
+            testId: LIST_TEST_ID,
+          }}
         />
       )}
     </div>

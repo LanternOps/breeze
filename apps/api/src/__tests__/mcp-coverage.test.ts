@@ -54,6 +54,9 @@ describe('MCP_COVERAGE (route module → tool surface)', () => {
   it('pins partnerSettingsInheritance.ts to its read tool (#9763; the tool_in_later_wave exemption is burned down)', () => {
     expect(MCP_COVERAGE['partnerSettingsInheritance.ts']).toEqual({ tools: ['get_partner_settings_inheritance'] });
   });
+  it('covers seed series reads through query_backups (#14146)', () => {
+    expect(MCP_COVERAGE['backup/seedSeries.ts']).toEqual({ tools: ['query_backups'] });
+  });
   it('every tool named exists in the registry, and tool entries are non-empty', () => {
     const bad: string[] = [];
     for (const [k, e] of Object.entries(MCP_COVERAGE)) if ('tools' in e) {

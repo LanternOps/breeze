@@ -537,6 +537,11 @@ function buildApiUrl(path: string): string {
   // Ensure path starts with /
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
 
+  // A path already under an API slot prefix (/i/<slot>/api/v1/...) is complete.
+  if (/^\/i\/[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\/api\/v1\//.test(normalizedPath)) {
+    return `${resolveApiHost()}${normalizedPath}`;
+  }
+
   // Remove only the exact "/api" or "/api/v1" prefix boundary to avoid
   // both "/api/v1/api/..." and "/api/v1/v1/..." while preserving legitimate
   // paths like "/api-keys". The "/api/v1/" case matters for server-stored
@@ -1627,10 +1632,11 @@ export interface FetchWithAuthOptions extends RequestInit {
   skipUnauthorizedRetry?: boolean;
   /**
    * Skip the automatic `?orgId=` injection below. Opt-in, for the rare
-   * partner-scope read that is deliberately CROSS-ORG: the API treats an absent
-   * orgId as "all accessible orgs" (e.g. `/fleet/findings`), so injecting the
-   * switcher's active org silently narrows an "All organizations" query to one
-   * org. Callers that set this own their org scoping entirely.
+   * partner-scope read that is deliberately CROSS-ORG whatever the switcher
+   * says: the API treats an absent orgId as "all accessible orgs", so injecting
+   * the switcher's active org would narrow it to one org. Callers that set this
+   * own their org scoping entirely. A list that should follow the switcher
+   * needs no option: the ambient org is already null on "All organizations".
    */
   skipOrgIdInjection?: boolean;
   /**

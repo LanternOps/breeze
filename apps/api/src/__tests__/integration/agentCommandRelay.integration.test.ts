@@ -52,9 +52,9 @@ import { closeRedis, getRedis } from '../../services/redis';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 import {
   AGENT_PRESENCE_TTL_MS,
-  clearAgentPresence,
+  releaseAgentPresence,
   readAgentPresence,
-  refreshAgentPresence,
+  writeAgentPresenceFenced,
   setAgentPresence,
 } from '../../services/agentPresence';
 import {
@@ -90,7 +90,7 @@ function agentId(label: string): string {
 
 function installFakeSocket(id: string): string[] {
   const frames: string[] = [];
-  __installAgentSocketForTest(id, { send: (data: string) => frames.push(data) });
+  __installAgentSocketForTest(id, { readyState: 1, send: (data: string) => frames.push(data) });
   return frames;
 }
 
@@ -127,31 +127,34 @@ describe('agent command relay — real Redis (wave 3.5b, #4084)', () => {
     await setAgentPresence(id, { instanceId: 'inst-a', connectionToken: 'tok-a' });
     expect(await readAgentPresence(id)).toEqual({ instanceId: 'inst-a', connectionToken: 'tok-a' });
 
-    // Wrong token never refreshes or clears (fencing).
-    expect(await refreshAgentPresence(id, 'wrong-token')).toBe(false);
-    expect(await clearAgentPresence(id, 'wrong-token')).toBe(false);
+    const holder = { connectionToken: 'tok-a', acceptedAt: performance.now(), epoch: null as number | null };
+    expect((await writeAgentPresenceFenced(id, 'inst-a', holder)).result).toBe('created');
+    const older = { connectionToken: 'tok-older', acceptedAt: 0, epoch: holder.epoch! - 1 };
+
+    // An older connection never clears (fencing).
+    expect(await releaseAgentPresence(id, older)).toBe('superseded');
     expect(await readAgentPresence(id)).not.toBeNull();
 
     // Shrink the TTL first so a refresh has something to measure — otherwise
-    // the initial setAgentPresence's own PX 90000 would satisfy the same
-    // bounds regardless of whether the refresh's PEXPIRE actually ran.
+    // the write's own PX 90000 would satisfy the same bounds regardless of
+    // whether the refresh actually ran.
     const key = 'agent-presence:' + id;
     const redis = getRedis();
     expect(redis).not.toBeNull();
     await redis!.pexpire(key, 3_000);
 
-    // Wrong token must NOT extend the shrunk TTL (fencing survives refresh too).
-    expect(await refreshAgentPresence(id, 'wrong-token')).toBe(false);
+    // An older connection must NOT extend the shrunk TTL either.
+    expect((await writeAgentPresenceFenced(id, 'inst-b', older)).result).toBe('superseded');
     expect(await redis!.pttl(key)).toBeLessThanOrEqual(3_000);
 
-    // Right token refreshes — and actually extends the lease back out.
-    expect(await refreshAgentPresence(id, 'tok-a')).toBe(true);
+    // The holder refreshes — and actually extends the lease back out.
+    expect((await writeAgentPresenceFenced(id, 'inst-a', holder)).result).toBe('refreshed');
     const pttl = await redis!.pttl(key);
     expect(pttl).toBeGreaterThan(AGENT_PRESENCE_TTL_MS - 5_000);
     expect(pttl).toBeLessThanOrEqual(AGENT_PRESENCE_TTL_MS);
 
-    // Right token clears.
-    expect(await clearAgentPresence(id, 'tok-a')).toBe(true);
+    // The holder clears.
+    expect(await releaseAgentPresence(id, holder)).toBe('released');
     expect(await readAgentPresence(id)).toBeNull();
   });
 
@@ -291,7 +294,7 @@ describe('agent command relay — real Redis (wave 3.5b, #4084)', () => {
   describe('relay-evict', () => {
     function installClosableSocket(id: string, connectionToken: string): Array<[number, string]> {
       const closes: Array<[number, string]> = [];
-      const ws = { send: () => {}, close: (code: number, reason: string) => { closes.push([code, reason]); } };
+      const ws = { readyState: 1, send: () => {}, close: (code: number, reason: string) => { closes.push([code, reason]); } };
       registerConnection(id, ws, { partnerId: 'test-partner', trustState: 'trusted', connectionToken });
       return closes;
     }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,6 +105,21 @@ func (c *dirChain) close() {
 	c.handles = nil
 }
 
+// absentError marks a not-found status as fs.ErrNotExist while keeping the
+// status itself. The walk opens through NtCreateFile, and windows.NTStatus has
+// no Is method, so without this a missing file satisfies errors.Is only on the
+// Unix walk, where the same miss is an ENOENT.
+type absentError struct{ error }
+
+func (e absentError) Unwrap() []error { return []error{e.error, fs.ErrNotExist} }
+
+func reportAbsence(err error) error {
+	if isNotFound(err) {
+		return absentError{err}
+	}
+	return err
+}
+
 // openRelativeComponent is the openat equivalent: name is resolved relative to
 // parent, never from the volume root.
 //
@@ -130,7 +146,7 @@ func openRelativeComponent(parent windows.Handle, name string, access uint32, sh
 	var iosb windows.IO_STATUS_BLOCK
 	if err := windows.NtCreateFile(&handle, access|windows.SYNCHRONIZE, oa, &iosb, nil,
 		windows.FILE_ATTRIBUTE_NORMAL, share, disposition, options, 0, 0); err != nil {
-		return windows.InvalidHandle, err
+		return windows.InvalidHandle, reportAbsence(err)
 	}
 	return handle, nil
 }
@@ -864,7 +880,7 @@ func setRenameInformation(handle, parent windows.Handle, name string, class uint
 	copy((*[windows.MAX_LONG_PATH]uint16)(unsafe.Pointer(&info.FileName[0]))[:nameLen/2:nameLen/2], nameUTF16)
 
 	var iosb windows.IO_STATUS_BLOCK
-	return ntSetRenameInformation(handle, &iosb, &buf[0], uint32(len(buf)), class)
+	return reportAbsence(ntSetRenameInformation(handle, &iosb, &buf[0], uint32(len(buf)), class))
 }
 
 // ntSetRenameInformation is the rename syscall itself. It is a variable only so
@@ -917,7 +933,7 @@ func statFile(base, relative string) (os.FileInfo, error) {
 	}
 	chain, err := openVerifiedDir(parent, false, nil, 0)
 	if err != nil {
-		return nil, reportAbsence(err)
+		return nil, err
 	}
 	defer chain.close()
 
@@ -925,7 +941,7 @@ func statFile(base, relative string) (os.FileInfo, error) {
 	handle, err := openRelativeComponent(chain.leaf(), name, windows.FILE_READ_ATTRIBUTES,
 		shareFile, windows.FILE_OPEN, ntFileOptions, nil)
 	if err != nil {
-		return nil, reportAbsence(err)
+		return nil, err
 	}
 	f := os.NewFile(uintptr(handle), filepath.Join(parent, name))
 	defer func() { _ = f.Close() }()
@@ -1380,4 +1396,25 @@ func applyDirSecurity(base, relative string, sec SecurityApplier) error {
 	}
 	defer chain.close()
 	return sec.Apply(uintptr(chain.leaf()))
+}
+
+func openRegularAt(base *os.File, name string, writable bool) (*os.File, error) {
+	access := uint32(windows.GENERIC_READ)
+	if writable {
+		access |= windows.GENERIC_WRITE
+	}
+	h, err := openRelativeComponent(windows.Handle(base.Fd()), name, access, shareFile, windows.FILE_OPEN, ntFileOptions, nil)
+	if err != nil {
+		return nil, err
+	}
+	var info windows.ByHandleFileInformation
+	err = windows.GetFileInformationByHandle(h, &info)
+	if err == nil && info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		err = fmt.Errorf("%q is a reparse point", name)
+	}
+	if err != nil {
+		_ = windows.CloseHandle(h)
+		return nil, err
+	}
+	return os.NewFile(uintptr(h), filepath.Join(base.Name(), name)), nil
 }

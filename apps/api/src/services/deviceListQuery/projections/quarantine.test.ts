@@ -30,10 +30,12 @@ describe('quarantine projection', () => {
     expect(params).toEqual([]);
   });
 
-  it('selects when and why, and its empty value has both, blank', () => {
-    expect(Object.keys(quarantineProjection.select).sort()).toEqual(['at', 'reason']);
-    expect(quarantineProjection.empty).toEqual({ at: null, reason: null });
+  it('selects when and why, and the agent id, and its empty value has all three, blank', () => {
+    expect(Object.keys(quarantineProjection.select).sort()).toEqual(['agentId', 'at', 'reason']);
+    expect(quarantineProjection.empty).toEqual({ agentId: null, at: null, reason: null });
     expect(render(quarantineProjection.select.at!).sql).toMatch(/^to_char\(/);
+    // The listed device's own agent id, so the page's CSV can write its Agent ID column (#14388).
+    expect(render(quarantineProjection.select.agentId!).sql).toBe('"devices"."agent_id"');
   });
 
   it('declares the shared quarantine sort keys, each typed for the class union', () => {
@@ -57,7 +59,7 @@ describe('quarantine projection', () => {
     const compiled = compileDeviceListProjections([{ name: 'quarantine' }]);
     expect(compiled.names).toEqual(['quarantine']);
     expect(compiled.joins).toHaveLength(1);
-    expect(render(compiled.columns[0]!).sql).toMatch(/^jsonb_build_object\('at', .*, 'reason', .*\) AS "proj_quarantine"$/);
+    expect(render(compiled.columns[0]!).sql).toMatch(/^jsonb_build_object\('at', .*, 'reason', .*, 'agentId', .*\) AS "proj_quarantine"$/);
     expect(compiled.sortKeys['quarantine.at']).toMatchObject({ type: 'timestamp' });
     expect(() => compileDeviceListProjections([{ name: 'quarantine', args: { reason: 'x' } }])).toThrow(
       expect.objectContaining({ status: 400, errorCode: 'INVALID_LIST_QUERY', details: { path: ['include', 0, 'args'] } }),

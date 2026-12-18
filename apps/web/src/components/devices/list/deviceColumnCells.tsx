@@ -3,6 +3,7 @@
 // Copied from DeviceList.tsx's local helpers (they are closures there, not
 // exports): metricBar, the battery tooltip, reliability bands, serverHost.
 import type { ReactNode } from 'react';
+import { deviceRoleLabel } from '@breeze/shared';
 import type { TFunction } from 'i18next';
 import { Battery, BatteryCharging, BatteryWarning, Plug } from 'lucide-react';
 import type {
@@ -38,11 +39,10 @@ import { WARRANTY_STATUS_BADGE } from '../DeviceWarrantyCard';
 import { DiskUsageBars, displayedDisks, type DeviceDiskUsage, type DiskUsageScope } from '../diskUsage';
 import { DeviceAttentionPills, type AttentionLookup } from '../deviceAttentionCounts';
 import type { CustomFieldDefinition } from '../../../stores/customFieldDefinitions';
+import { AgentVersionBadges, HelperVersionBadge, reliabilityPresentation, StatusBadges } from './deviceRowBadges';
 
 export type DeviceRow = DeviceSummary;
 
-/** The list response does not include custom-field values yet; a later wave adds them. */
-export type DeviceRowWithCustomFields = DeviceRow & { customFields?: Record<string, unknown> };
 
 export interface CellEnv {
   t: TFunction;
@@ -97,14 +97,22 @@ const KNOWN_STATUSES = new Set([
   'online', 'offline', 'maintenance', 'decommissioned', 'quarantined', 'updating', 'pending', 'unknown',
 ]);
 
-export function hostnameCell(env: CellEnv, row: DeviceRow): ReactNode {
+export function hostnameCell(_env: CellEnv, row: DeviceRow): ReactNode {
+  return deviceNameCell(row);
+}
+
+/**
+ * The device column's cell. `hash` opens a tab of the device's page (the
+ * OneDrive page's list opens `#onedrive`).
+ */
+export function deviceNameCell(row: DeviceRow, hash?: string): ReactNode {
   const hasDisplayName = !!row.displayName && row.displayName !== row.hostname;
   const primary = row.displayName || row.hostname;
   return (
     <div className="min-w-0">
       <span className="block truncate font-medium" title={primary}>
         {/* Network and manual rows have no device page (the network one is /devices/network/:id). */}
-        {isAgent(row) ? <EntityLink kind="device" id={row.id} name={primary} tabIndex={-1} /> : primary}
+        {isAgent(row) ? <EntityLink kind="device" id={row.id} name={primary} hash={hash} tabIndex={-1} /> : primary}
       </span>
       {hasDisplayName && (
         <span className="block truncate text-xs text-muted-foreground" title={row.hostname}>
@@ -142,8 +150,9 @@ export function classCell(env: CellEnv, row: DeviceRow): ReactNode {
 }
 
 /** Type is the asset type of a non-agent row, which the summary does not carry yet. */
-export function typeCell(env: CellEnv): ReactNode {
-  return <span className="whitespace-nowrap">{dash(env.t)}</span>;
+export function typeCell(env: CellEnv, row: DeviceRow): ReactNode {
+  if (row.class === 'agent' || !row.assetType) return <span className="whitespace-nowrap">{dash(env.t)}</span>;
+  return <span className="whitespace-nowrap text-muted-foreground">{deviceRoleLabel(row.assetType)}</span>;
 }
 
 export function organizationCell(row: DeviceRow): ReactNode {
@@ -212,8 +221,7 @@ export function statusCell(env: CellEnv, row: DeviceRow): ReactNode {
   const label = KNOWN_STATUSES.has(row.status)
     ? t(/* i18n-dynamic */ `devices:deviceList.statuses.full.${row.status}`)
     : row.status;
-  // The summary carries no update-stuck / agent-silent / Assist-issue / control-plane-block
-  // fields yet, so only the primary status and the reboot dot are drawn.
+  // #8407: the primary status, at most one secondary pill (the rest behind "+N"), the reboot dot.
   return (
     <div className="flex items-center gap-1">
       <span
@@ -222,6 +230,7 @@ export function statusCell(env: CellEnv, row: DeviceRow): ReactNode {
       >
         {label}
       </span>
+      <StatusBadges t={t} row={row} />
       {/* Pending reboot is only actionable while the box is reachable. */}
       {row.pendingReboot && row.status !== 'offline' && (
         <span
@@ -252,13 +261,15 @@ export function pendingRebootCell(env: CellEnv, row: DeviceRow): ReactNode {
 
 /**
  * Calm brand fill, escalating amber then red at genuine pressure (>=75% / >=90%).
- * An online device with no sample yet reads 0%, as the grid card and the CSV
- * export write it (one rendering for "no metrics", #14049).
+ * An online device with no sample yet reads a dash in the table, the grid and
+ * the CSV: 0% would claim a measurement that does not exist (#14306).
  */
 export function metricCell(env: CellEnv, row: DeviceRow, raw: number | null): ReactNode {
   if (!isAgent(row)) return dash(env.t);
-  if (row.status !== 'online') return <span className="text-muted-foreground">{env.t('devices:deviceList.text')}</span>;
-  const percent = toPercent(raw ?? 0);
+  if (row.status !== 'online' || raw === null || raw === undefined) {
+    return <span className="text-muted-foreground">{env.t('devices:deviceList.text')}</span>;
+  }
+  const percent = toPercent(raw);
   return (
     <div className="flex items-center gap-2">
       <div className="h-2 w-16 overflow-hidden rounded-full bg-muted">
@@ -369,11 +380,11 @@ export function agentVersionCell(env: CellEnv, row: DeviceRow): ReactNode {
   const effective = env.effectiveAgentVersionByOrgId?.[row.orgId] ?? null;
   const relation = getAgentVersionRelation(row.agentVersion, effective);
   const testId = `device-${row.id}-agent-version`;
-  // The server's update-withheld / update-stuck fields are not in the summary yet.
   if (relation === 'unknown') {
     return (
       <span data-testid={testId} className={`${MUTED} whitespace-nowrap`}>
         {row.agentVersion || dash(env.t)}
+        <AgentVersionBadges t={env.t} row={row} />
       </span>
     );
   }
@@ -392,6 +403,7 @@ export function agentVersionCell(env: CellEnv, row: DeviceRow): ReactNode {
       >
         {row.agentVersion}
       </span>
+      <AgentVersionBadges t={env.t} row={row} />
     </span>
   );
 }
@@ -402,6 +414,17 @@ export function optionalVersionCell(env: CellEnv, row: DeviceRow, raw: string | 
   return (
     <span data-testid={testId} className={`${MUTED} whitespace-nowrap`}>
       {agentOnly(env, row, version ? version : env.t('devices:deviceList.nA'))}
+    </span>
+  );
+}
+
+/** The Assist version, and the badge when Assist is not installed or not run (#6925). */
+export function helperVersionCell(env: CellEnv, row: DeviceRow): ReactNode {
+  const version = row.helperVersion?.trim();
+  return (
+    <span data-testid={`device-${row.id}-helper-version`} className={`${MUTED} whitespace-nowrap`}>
+      {agentOnly(env, row, version ? version : env.t('devices:deviceList.nA'))}
+      <HelperVersionBadge t={env.t} row={row} />
     </span>
   );
 }
@@ -487,19 +510,23 @@ function reliabilityBand(score: number): string {
 
 export function reliabilityCell(env: CellEnv, row: DeviceRow): ReactNode {
   const score = row.reliabilityScore;
+  if (typeof score !== 'number') return <span data-testid={`device-${row.id}-reliability`}>{dash(env.t)}</span>;
+  const { provisional, title, trend } = reliabilityPresentation(env.t, row, score);
   return (
     <span data-testid={`device-${row.id}-reliability`}>
-      {typeof score !== 'number' ? (
-        dash(env.t)
-      ) : (
-        // The summary carries no trend or provisional flag yet.
-        <span
-          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums ${reliabilityBand(score)}`}
-          title={`Reliability ${score}/100`}
-        >
-          {score}
-        </span>
-      )}
+      <span
+        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums ${
+          provisional ? 'border-border bg-muted text-muted-foreground' : reliabilityBand(score)
+        }`}
+        title={title}
+      >
+        {score}
+        {trend && (
+          <span aria-label={trend.label} className="opacity-80">
+            {trend.glyph}
+          </span>
+        )}
+      </span>
     </span>
   );
 }
@@ -606,7 +633,7 @@ export function customFieldText(t: TFunction, def: CustomFieldDefinition, value:
 }
 
 export function customFieldCell(env: CellEnv, row: DeviceRow, def: CustomFieldDefinition): ReactNode {
-  const value = (row as DeviceRowWithCustomFields).customFields?.[def.fieldKey];
+  const value = row.customFields?.[def.fieldKey];
   const text = customFieldText(env.t, def, value);
   return (
     <span className={`block max-w-[200px] truncate ${MUTED}`} data-testid={`device-${row.id}-custom-${def.fieldKey}`}>

@@ -676,3 +676,42 @@ describe('RemoteTerminal attaches the inlined xterm stylesheet (#4152)', () => {
     expect(document.querySelectorAll('style#xterm-css')).toHaveLength(1);
   });
 });
+
+describe('RemoteTerminal ticket slot URL', () => {
+  const withTicket = (extra: Record<string, unknown>) => {
+    fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
+      if (url === '/remote/sessions' && opts?.method === 'POST') return makeResponse({ id: 'session-1' });
+      if (/\/ws-ticket$/.test(url)) return makeResponse({ ticket: 'TKT-1', expiresInSeconds: 60, ...extra });
+      return makeResponse({});
+    });
+  };
+
+  it('with a slot URL, opens the socket under that prefix', async () => {
+    withTicket({ slotUrl: '/i/api-2' });
+    renderTerminal();
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1), { timeout: 2000 });
+    const url = new URL(MockWebSocket.instances[0]!.url);
+    expect(url.pathname).toBe('/i/api-2/api/v1/remote/sessions/session-1/ws');
+    expect(url.search).toBe('?ticket=TKT-1');
+  });
+
+  it('ignores a slot URL that is not exactly /i/<slot>', async () => {
+    withTicket({ slotUrl: '//evil.example' });
+    renderTerminal();
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1), { timeout: 2000 });
+    expect(new URL(MockWebSocket.instances[0]!.url).pathname).toBe('/api/v1/remote/sessions/session-1/ws');
+  });
+
+  it('without one, issues the same requests as before', async () => {
+    withTicket({});
+    renderTerminal();
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1), { timeout: 2000 });
+    expect(MockWebSocket.instances[0]!.url).toBe(
+      `${window.location.origin.replace(/^http/, 'ws')}/api/v1/remote/sessions/session-1/ws?ticket=TKT-1`,
+    );
+    expect(fetchMock.mock.calls.map(([u]) => u)).toEqual([
+      '/remote/sessions',
+      '/remote/sessions/session-1/ws-ticket',
+    ]);
+  });
+});

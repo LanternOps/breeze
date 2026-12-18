@@ -3736,12 +3736,12 @@ func (b *Broker) dispatchHelperMessage(s *Session, env *ipc.Envelope) {
 		// further (#2998). Cleared before the forward: the handler may block
 		// on a websocket send, and the run must already be untracked by then.
 		if env.Type == backupipc.TypeBackupResult {
-			b.noteBackupRunResult(env)
+			b.noteBackupRunResult(s, env)
 		}
 		// A queued run that reports any phase past "queued" has started, and
 		// is failed rather than re-sent if its helper session ends (#12193).
 		if env.Type == backupipc.TypeBackupProgress {
-			b.noteBackupRunProgress(env)
+			b.noteBackupRunProgress(s, env)
 		}
 		if b.onMessage != nil {
 			b.onMessage(s, env)

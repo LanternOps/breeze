@@ -57,10 +57,12 @@ type fileSpool struct {
 	// path names the run directory in errors and is where free space is
 	// measured. It is set only once the run directory is ours, so Close
 	// never removes a run directory it did not verify.
-	path    string
-	name    string
-	release func()
-	free    extsort.FreeSpace
+	path         string
+	name         string
+	release      func()
+	free         extsort.FreeSpace
+	seedCoverage bool
+	seedMerge    bool
 }
 
 // Before journal replay and the walk, any workspace failure (including
@@ -399,6 +401,8 @@ func projectStreamSpool(previous, base, journalBytes uint64) uint64 {
 	return workspace + temp
 }
 
+const projectedKeyBytes = 128
+
 // projectWorkspaceSpool adds the joined pass to the original walk, decision,
 // manifest, base and journal estimates. Budget six concurrent sorts (walk,
 // keyed walk, base, replay, decisions and claims), a decision-size merge
@@ -406,7 +410,7 @@ func projectStreamSpool(previous, base, journalBytes uint64) uint64 {
 // JSON is per walk row: even one matched entry can repeat across roots.
 // These are estimates; exact run lengths still gate every sort write.
 func projectWorkspaceSpool(previous, base, journalBytes uint64) uint64 {
-	const walk, key, metadata, jsonEntry, verifiedLine = 260, 128, 128, 600, 960
+	const walk, key, metadata, jsonEntry, verifiedLine = 260, projectedKeyBytes, 128, 600, 960
 	const framing, claim, repeat = 16, 17, len(repeatProof{})
 	decision := uint64(walk + metadata + framing)
 	if base != 0 {
@@ -469,6 +473,36 @@ func (s *fileSpool) checkProjection(previous, base, journalBytes uint64) error {
 	}
 	if a == b {
 		workspace = projectStreamSpool(previous, base, journalBytes)
+	}
+	if s.seedCoverage {
+		// Coverage stores the key length, live key and inventory ordinal.
+		const row = 4 + projectedKeyBytes + 8
+		if count := max(previous, base); count > (math.MaxUint64-workspace)/row {
+			workspace = math.MaxUint64
+		} else {
+			workspace += count * row
+		}
+	}
+	if s.seedMerge {
+		// Sort input and compaction output can coexist. The ordinary estimate
+		// already includes max(walk,base) manifest rows on both volumes.
+		add := func(n, count, row uint64) uint64 {
+			if count > (math.MaxUint64-n)/row {
+				return math.MaxUint64
+			}
+			return n + count*row
+		}
+		workspace = add(workspace, previous, 2*(600+2*projectedKeyBytes+32))
+		workspace = add(workspace, base, projectedKeyBytes+4)
+		extra := min(previous, base)
+		workspace = add(workspace, extra, 600)
+		if a == b {
+			workspace = add(workspace, extra, 600)
+		} else {
+			temp = add(temp, extra, 600)
+		}
+	}
+	if a == b {
 		temp = workspace
 	}
 	if err := s.checkSpace(workspace); err != nil {

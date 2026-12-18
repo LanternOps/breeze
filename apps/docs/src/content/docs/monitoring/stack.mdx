@@ -217,6 +217,9 @@ The database storage recording rules (`breeze:db_size_bytes:region` and related)
 | `pg_stat_activity_count` | Gauge | PostgreSQL active connections |
 | `pg_database_size_bytes` | Gauge | Database size in bytes |
 | `pg_settings_max_connections` | Gauge | PostgreSQL max allowed connections |
+| `breeze_db_connection_budget_ratio` (v0.133.0) | Gauge | Database connections opened by the Breeze API and worker (`breeze-api` backends in `pg_stat_activity`) divided by `max_connections`. Refreshed at most every 5 minutes. The value is cluster-wide, so every process that reports it shows the same figure. Absent, not `0`, while the read fails. `BreezeDbConnectionBudgetHigh` warns above 0.8 |
+| `breeze_db_connection_budget_read_failures_total` (v0.133.0) | Counter | Reads of the connection budget that failed |
+| `breeze_backup_gc_units_total{outcome,reason}` (v0.133.0) | Counter | Storage locations handled by the backup storage sweep, by `outcome` (`swept`, `blocked`, `deferred`) and `reason`. See [Backup Storage Cleanup Alerts](/monitoring/alerts/#backup-storage-cleanup-alerts) |
 
 Since v0.117.0 the API also publishes its own view of Redis memory —
 `breeze_redis_used_memory_bytes`, `breeze_redis_maxmemory_bytes` and

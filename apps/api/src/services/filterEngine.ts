@@ -393,6 +393,10 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
   }
 
   const fieldInfo = getColumnForField(field);
+  // Refused here too (#14387): some callers compile without validateFilter,
+  // and Postgres would otherwise fail the whole query on the value.
+  const unreadable = unreadableColumnValueMessage(field, operator, value);
+  if (unreadable) throw new FilterValueError(unreadable);
 
   // Installed-software predicates use an EXISTS subquery against
   // software_inventory — the table the agent inventory ingest actually
@@ -475,6 +479,10 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
     if (message) throw new FilterValueError(message);
     return applyOperator(fieldInfo.computed, operator, value);
   }
+  // #14329: ILIKE has no operator for a text[] column (Postgres 42883).
+  if (field === 'tags' && operator === 'contains') {
+    return tagsContainsSQL(sql`${devices.tags}`, value);
+  }
   // Array semantics for the workload runtime array: the scalar fallback for
   // `contains` is ILIKE (errors on varchar[]), and a bare JS array interpolated
   // into sql`` becomes a row tuple, not an array, so build ARRAY[...] explicitly.
@@ -556,6 +564,38 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
   throw new Error(`Unsupported table: ${fieldInfo.table}`);
 }
 
+/** Why a `tags contains` value is refused (#14329). */
+export const TAGS_CONTAINS_VALUE_MESSAGE = 'tags contains takes one text value';
+
+/**
+ * The text a `tags contains` value reads as (#14329), or null when it is not
+ * one text. One text is a string, or a list of exactly one string; the empty
+ * string is a text (it matches every row with at least one tag). Anything else
+ * (a nested list, null, an object, a number, a boolean, an empty list, several
+ * items) is null. Validation (`validateFilter`, the device list's
+ * `operandShapeError`) and compilation (`tagsContainsSQL`) all read the value
+ * here, so they cannot disagree.
+ */
+export function tagsContainsText(value: unknown): string | null {
+  const item = Array.isArray(value) && value.length === 1 ? value[0] : value;
+  return typeof item === 'string' ? item : null;
+}
+
+/**
+ * `tags contains` (#14329) on any text-array tags expression: true when at
+ * least one tag contains the text, ignoring case, with the same pattern
+ * (wildcards escaped) as the scalar `contains`. NULL or empty tags unnest to
+ * no rows, so they never match. A value that is not one text
+ * ({@link tagsContainsText}) is refused, never compiled. Exported for the
+ * device list's network and manual asset classes
+ * (services/deviceListQuery/classes.ts).
+ */
+export function tagsContainsSQL(tags: SQL<unknown>, value: FilterValue): SQL<unknown> {
+  const text = tagsContainsText(value);
+  if (text === null) throw new FilterValueError(TAGS_CONTAINS_VALUE_MESSAGE);
+  return sql`EXISTS (SELECT 1 FROM unnest(${tags}) AS tag(value) WHERE tag.value ILIKE ${'%' + escapeLikePattern(text) + '%'})`;
+}
+
 /**
  * A filter value the engine refuses to compile (#8773 sweep): today, a value
  * outside a pg enum column's set. Thrown instead of letting Postgres raise an
@@ -588,7 +628,7 @@ function unknownEnumValueMessage(field: string, known: readonly string[], operat
   const values = Array.isArray(value) ? (value as unknown[]) : [value];
   const unknown = values.find((v) => typeof v !== 'string' || !known.includes(v));
   if (unknown === undefined) return null;
-  return `Unknown value ${JSON.stringify(unknown)} for ${field}; expected one of ${known.join(', ')}`;
+  return `Unknown value ${shownValue(unknown)} for ${field}; expected one of ${known.join(', ')}`;
 }
 
 function assertKnownEnumValues(col: unknown, field: string, operator: FilterOperator, value: FilterValue): void {
@@ -616,6 +656,289 @@ function pgEnumValuesForField(field: string): readonly string[] | undefined {
   return undefined;
 }
 
+/**
+ * How a typed column reads a filter value (#14387). Postgres raises 22P02,
+ * 22007 or 22008 for a value its column cannot read (an empty site id, a word
+ * for a number, a blank date), which failed the whole query with a 500. A
+ * value Postgres reads keeps working: the checks below take every form the
+ * columns' input functions take that the app or a stored rule can carry.
+ */
+type ColumnValueKind = 'id' | 'wholeNumber' | 'number' | 'dateTime' | 'yesNo';
+
+// uuid_in: 32 hex digits, a hyphen allowed after any group of four, optionally in braces.
+const PG_UUID_INPUT = /^(?:\{[0-9a-f]{4}(?:-?[0-9a-f]{4}){7}\}|[0-9a-f]{4}(?:-?[0-9a-f]{4}){7})$/i;
+// int4in (Postgres 16): decimal, hex, octal or binary, an underscore allowed between digits.
+const WHOLE_NUMBER_TEXT = /^\s*[+-]?(?:\d+(?:_\d+)*|0x[0-9a-f]+(?:_[0-9a-f]+)*|0o[0-7]+(?:_[0-7]+)*|0b[01]+(?:_[01]+)*)\s*$/i;
+// The forms both numeric_in and float4in read, the special values included.
+// One way to split any digit run: `\d+(?:\.\d*)?` cannot re-split it the way
+// `\d+\.?\d*` could (security review, #14387).
+const NUMBER_TEXT = /^\s*(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|nan|[+-]?infinity)\s*$/i;
+// boolin: any unambiguous prefix of true/false/yes/no, on/off and 1/0, any case.
+const PG_BOOLEAN_TEXT = /^\s*(?:t|tr|tru|true|y|ye|yes|on|1|f|fa|fal|fals|false|n|no|of|off|0)\s*$/i;
+// Special date/time inputs Postgres reads that Date.parse does not.
+const PG_DATE_WORDS = new Set(['now', 'today', 'tomorrow', 'yesterday', 'epoch', 'infinity', '-infinity']);
+// Forms of a timestamp Postgres reads that Date.parse does not: a zone of two
+// or four digits ("+05", "+0530"), ISO basic ("20260101T100000Z") and a zone
+// name after the time ("2026-01-01 10:00 America/New_York").
+const ISO_BASIC_DATE_TIME = /^(\d{4})(\d{2})(\d{2})(?:T?(\d{2})(\d{2})(\d{2})?(\.\d+)?)?(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
+// A zone name ("America/New_York"), matched against the last blank-separated
+// token alone (see `withoutZoneName`), never searched for across the text.
+const ZONE_NAME = /^[a-z_]+(?:\/[a-z0-9_+-]+)+$/i;
+// A zone of four digits ("+0530") or two ("+05") at the end of a time.
+const SHORT_ZONE_FOUR_DIGITS = /([+-]\d{2})(\d{2})$/;
+const SHORT_ZONE_TWO_DIGITS = /(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*[+-]\d{2})$/;
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+// The calendar date a text names, where it names one by numbers (ISO, ISO
+// basic, slashes) or by a month name, so a day the month does not have can be
+// refused: Date.parse rolls 30 February over into March, Postgres refuses it.
+const NUMERIC_DATE = /^([+-]?\d{4})(?:([-/])(\d{1,2})\2(\d{1,2})|(\d{2})(\d{2}))(?!\d)/;
+const MONTH_NAME_DATE = /^(?:[a-z]+,?\s+)?([a-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})\b|^(\d{1,2})\s+([a-z]{3})[a-z]*\.?,?\s+(\d{4})\b/i;
+
+function namedCalendarDate(value: string): { year: number; month: number; day: number } | null {
+  const numeric = NUMERIC_DATE.exec(value);
+  if (numeric) {
+    return { year: Number(numeric[1]), month: Number(numeric[3] ?? numeric[5]), day: Number(numeric[4] ?? numeric[6]) };
+  }
+  const named = MONTH_NAME_DATE.exec(value);
+  if (!named) return null;
+  const month = MONTHS.indexOf((named[1] ?? named[5])!.toLowerCase()) + 1;
+  return month > 0 ? { year: Number(named[3] ?? named[6]), month, day: Number(named[2] ?? named[4]) } : null;
+}
+
+function isRealCalendarDate({ year, month, day }: { year: number; month: number; day: number }): boolean {
+  if (month < 1 || month > 12 || day < 1) return false;
+  return day <= new Date(Date.UTC(2000, month, 0)).getUTCDate() - (month === 2 && !isLeapYear(year) ? 1 : 0);
+}
+
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+/** The text without a trailing zone name ("2026-01-01 10:00 America/New_York"). */
+function withoutZoneName(value: string): string {
+  let at = value.length;
+  while (at > 0 && !/\s/.test(value[at - 1]!)) at--;
+  if (at === 0 || !ZONE_NAME.test(value.slice(at))) return value;
+  return value.slice(0, at).trimEnd();
+}
+
+function readsAsDateTime(text: string): boolean {
+  const value = text.trim();
+  if (value === '') return false;
+  const calendar = namedCalendarDate(value);
+  if (calendar && !isRealCalendarDate(calendar)) return false;
+  if (PG_DATE_WORDS.has(value.toLowerCase()) || Number.isFinite(Date.parse(value))) return true;
+  const basic = ISO_BASIC_DATE_TIME.exec(value);
+  const normalized = basic
+    ? `${basic[1]}-${basic[2]}-${basic[3]}${basic[4] ? `T${basic[4]}:${basic[5]}:${basic[6] ?? '00'}${basic[7] ?? ''}` : ''}${basic[8] ?? ''}`
+    : withoutZoneName(value);
+  const zoned = normalized
+    .replace(SHORT_ZONE_FOUR_DIGITS, '$1:$2')
+    .replace(SHORT_ZONE_TWO_DIGITS, '$1:00');
+  return Number.isFinite(Date.parse(zoned));
+}
+
+/**
+ * The longest text a typed column's value may be (security review, #14387).
+ * Generous for every form the columns read (a uuid in braces is 38, a date and
+ * time with a zone name well under 64), and measured before any pattern,
+ * BigInt, Date.parse, trim or replace reads the value, in validation and
+ * compilation alike. Each item of a list and each end of a range is measured.
+ * Text columns are not measured here.
+ */
+export const MAX_COLUMN_VALUE_LENGTH = 128;
+
+function tooLongForColumn(value: unknown): boolean {
+  return typeof value === 'string' && value.length > MAX_COLUMN_VALUE_LENGTH;
+}
+
+// How a refused value is shown in a message: whole when short, else a short
+// prefix and its length, so a message never carries a long value.
+const SHOWN_VALUE_PREFIX = 32;
+function shownValue(value: unknown): string {
+  if (typeof value === 'string' && value.length > SHOWN_VALUE_PREFIX) {
+    return `"${JSON.stringify(value.slice(0, SHOWN_VALUE_PREFIX)).slice(1, -1)}…" (${value.length} characters)`;
+  }
+  if (typeof value === 'string') return JSON.stringify(value);
+  const text = JSON.stringify(value ?? null) ?? String(value);
+  return text.length > SHOWN_VALUE_PREFIX ? `${text.slice(0, SHOWN_VALUE_PREFIX)}…` : text;
+}
+
+/**
+ * The patterns the typed-column check runs, exported for the linear-time
+ * tests. Each is anchored or fixed-width where it can repeat, and no two of
+ * its quantifiers can take the same characters, so it scans in linear time
+ * whatever the input; the length cap is the first protection, not the only one.
+ */
+export const COLUMN_VALUE_PATTERNS: Readonly<Record<string, RegExp>> = Object.freeze({
+  PG_UUID_INPUT, WHOLE_NUMBER_TEXT, NUMBER_TEXT, PG_BOOLEAN_TEXT, ISO_BASIC_DATE_TIME,
+  ZONE_NAME, SHORT_ZONE_FOUR_DIGITS, SHORT_ZONE_TWO_DIGITS, NUMERIC_DATE, MONTH_NAME_DATE,
+});
+
+const DURATION_UNITS: ReadonlySet<string> = new Set(['minutes', 'hours', 'days', 'weeks', 'months']);
+
+const KIND_OF_COLUMN_TYPE: Record<string, ColumnValueKind> = {
+  PgUUID: 'id',
+  PgSmallInt: 'wholeNumber', PgInteger: 'wholeNumber', PgBigInt53: 'wholeNumber', PgBigInt64: 'wholeNumber',
+  PgReal: 'number', PgDoublePrecision: 'number', PgNumeric: 'number',
+  PgTimestamp: 'dateTime', PgTimestampString: 'dateTime', PgDate: 'dateTime', PgDateString: 'dateTime',
+  PgBoolean: 'yesNo',
+};
+
+const VALUE_KIND_TEXT: Record<ColumnValueKind, string> = {
+  id: 'an id',
+  wholeNumber: 'a whole number',
+  number: 'a number',
+  dateTime: 'a date',
+  yesNo: 'yes or no',
+};
+
+// The kind of value a field's column reads, or null for a field that reads any
+// value (text, enums, arrays, the yes/no predicates that read a polarity word,
+// software, group membership, custom fields).
+// The kind, and for a column the SQL type its column declares (whole numbers
+// take that type's range).
+function columnValueType(field: string): { kind: ColumnValueKind; sqlType?: string } | null {
+  const definition = getFieldDefinition(field);
+  if (!definition || definition.category === 'custom') return null;
+  let info: ReturnType<typeof getColumnForField>;
+  try {
+    info = getColumnForField(field);
+  } catch {
+    return null;
+  }
+  if (info.table === 'software' || info.table === 'groups') return null;
+  const table = info.table === 'devices' ? devices : info.table === 'hardware' ? deviceHardware : info.table === 'network' ? deviceNetwork : null;
+  if (!info.computed && table) {
+    const col = table[info.column as keyof typeof table] as { columnType?: string; getSQLType?: () => string } | undefined;
+    const kind = col?.columnType ? KIND_OF_COLUMN_TYPE[col.columnType] : undefined;
+    if (kind) return { kind, sqlType: col?.getSQLType?.() };
+  }
+  // Computed expressions and the latest metric sample: the catalog type.
+  if (definition.type === 'number') return { kind: 'number' };
+  if (definition.type === 'date' || definition.type === 'datetime') return { kind: 'dateTime' };
+  return null;
+}
+
+/**
+ * The kind of value a field's column reads, or null for a field that reads
+ * any value. For the request-rule check (`requestRule.ts`), which stores a
+ * value in the kind its column reads (#14387).
+ */
+export function columnValueKind(field: string): ColumnValueKind | null {
+  return columnValueType(field)?.kind ?? null;
+}
+export type { ColumnValueKind };
+
+// Bits of the whole-number types Postgres declares; another type sets no range here.
+const WHOLE_NUMBER_BITS: Record<string, bigint> = { smallint: 16n, integer: 32n, bigint: 64n };
+
+/**
+ * Whether a whole number fits the column's SQL type (`smallint`, `integer`,
+ * `bigint`, as the column declares it), so a number its column cannot hold is
+ * refused rather than failing in Postgres with "out of range". A value that is
+ * not a whole number at all is `readsAs`'s to refuse.
+ */
+export function wholeNumberFitsColumn(sqlType: string | undefined, value: unknown): boolean {
+  // Measured before anything reads it.
+  if (tooLongForColumn(value)) return false;
+  const bits = sqlType ? WHOLE_NUMBER_BITS[sqlType] : undefined;
+  if (bits === undefined) return true;
+  let n: bigint;
+  if (typeof value === 'number') {
+    if (!Number.isInteger(value)) return true;
+    n = BigInt(value);
+  } else if (typeof value === 'string' && WHOLE_NUMBER_TEXT.test(value)) {
+    const text = value.trim().replace(/_/g, '');
+    const negative = text.startsWith('-');
+    const digits = text.replace(/^[+-]/, '');
+    n = BigInt(digits) * (negative ? -1n : 1n);
+  } else {
+    return true;
+  }
+  const limit = 1n << (bits - 1n);
+  return n >= -limit && n < limit;
+}
+
+function readsAs(kind: ColumnValueKind, value: unknown): boolean {
+  if (tooLongForColumn(value)) return false;
+  switch (kind) {
+    case 'id':
+      return typeof value === 'string' && PG_UUID_INPUT.test(value);
+    case 'wholeNumber':
+      return (typeof value === 'number' && Number.isInteger(value)) || (typeof value === 'string' && WHOLE_NUMBER_TEXT.test(value));
+    case 'number':
+      return (typeof value === 'number' && Number.isFinite(value)) || (typeof value === 'string' && NUMBER_TEXT.test(value));
+    case 'dateTime':
+      if (value instanceof Date) return Number.isFinite(value.getTime());
+      return typeof value === 'string' && readsAsDateTime(value);
+    case 'yesNo':
+      return typeof value === 'boolean' || value === 0 || value === 1
+        || (typeof value === 'string' && PG_BOOLEAN_TEXT.test(value));
+  }
+}
+
+/** The scalars an operator hands its column, or null for an operator whose value is not a column value. */
+// A value of the wrong shape for its operator (a list for greaterThan, a
+// scalar for between) is not read here: the operand-shape checks word it.
+function columnScalars(operator: FilterOperator, value: FilterValue): unknown[] | null {
+  const isRecord = value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date);
+  switch (operator) {
+    case 'equals': case 'notEquals':
+    case 'greaterThan': case 'greaterThanOrEquals': case 'lessThan': case 'lessThanOrEquals':
+    case 'before': case 'after':
+      // No value at all is the operand-shape checks' to word, as before.
+      return Array.isArray(value) || isRecord || value === null || value === undefined ? null : [value];
+    case 'in': case 'notIn':
+      return Array.isArray(value) ? (value as unknown[]) : null;
+    case 'between':
+      return isRecord && 'from' in value && 'to' in value ? [value.from, value.to] : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Why a condition's value cannot be read by its column, naming the field, or
+ * null when it can (#14387). `validateFilter` reports it so the preview, the
+ * device list and the group routes answer 400; `buildConditionSQL` throws it
+ * as a FilterValueError for callers that compile without validating.
+ */
+function unreadableColumnValueMessage(field: string, operator: FilterOperator, value: FilterValue): string | null {
+  const type = columnValueType(field);
+  if (!type) return null;
+  const { kind, sqlType } = type;
+  if (operator === 'withinLast' || operator === 'notWithinLast') {
+    if (!value || typeof value !== 'object' || !('amount' in value) || !('unit' in value)) return null;
+    const { amount, unit } = value as { amount?: unknown; unit?: unknown };
+    const long = [amount, unit].find(tooLongForColumn);
+    if (long !== undefined) {
+      return `${field} ${operator} takes an amount and a unit of at most ${MAX_COLUMN_VALUE_LENGTH} characters; ${shownValue(long)} is not one`;
+    }
+    const n = typeof amount === 'number' ? amount : typeof amount === 'string' && amount.trim() !== '' ? Number(amount) : Number.NaN;
+    if (Number.isFinite(n) && n > 0 && typeof unit === 'string' && DURATION_UNITS.has(unit)) return null;
+    return `${field} ${operator} takes an amount above 0 and a unit (minutes, hours, days, weeks or months)`;
+  }
+  const scalars = columnScalars(operator, value) ?? [];
+  // Measured first, each list item and range end on its own.
+  const long = scalars.findIndex(tooLongForColumn);
+  if (long >= 0) {
+    return `${field} ${operator} takes ${VALUE_KIND_TEXT[kind]} of at most ${MAX_COLUMN_VALUE_LENGTH} characters; ${shownValue(scalars[long])} is not one`;
+  }
+  const unread = scalars.findIndex((v) => !readsAs(kind, v));
+  const outOfRange = kind === 'wholeNumber' && sqlType && unread < 0
+    ? scalars.findIndex((v) => !wholeNumberFitsColumn(sqlType, v))
+    : -1;
+  if (outOfRange >= 0) {
+    const limit = 1n << (WHOLE_NUMBER_BITS[sqlType!]! - 1n);
+    return `${field} ${operator} takes a whole number from ${-limit} to ${limit - 1n}; ${shownValue(scalars[outOfRange])} is not one`;
+  }
+  const at = unread;
+  if (at < 0) return null;
+  return `${field} ${operator} takes ${VALUE_KIND_TEXT[kind]}; ${shownValue(scalars[at] ?? null)} is not one`;
+}
+
 // Build a SQL predicate applying an operator to a column expression. The
 // expression may be a plain device column or a correlated subquery (related
 // tables / latest-metric), so this stays purely about operator semantics.
@@ -626,9 +949,9 @@ function pgEnumValuesForField(field: string): readonly string[] | undefined {
 // the raw JS object — for a `Date` that throws ERR_INVALID_ARG_TYPE at the
 // driver's Bind step, and because the request runs inside a `begin()`
 // transaction the throw escapes as an HTTP 500 rather than a handled error.
-// `FilterValue` really does carry live `Date`s here: `filterValueSchema` parses
-// a `between` range through `z.coerce.date()`, so the advanced filter builder's
-// date-range picker produces them on every `POST /devices/filters/preview`.
+// `FilterValue` can carry a live `Date` from an internal caller. A request's
+// rule no longer does: the shared schema coerces nothing, and the request-rule
+// check (`requestRule.ts`) stores a Date as its ISO text (#14387).
 //
 // Exported for the device list's network and manual asset branches
 // (services/deviceListQuery/classes.ts), which compare their own columns with
@@ -1255,11 +1578,33 @@ export function extractFieldsFromFilter(filter: FilterConditionGroup | FilterCon
 /**
  * Validate a filter structure
  */
-export function validateFilter(filter: FilterConditionGroup | FilterCondition): { valid: boolean; errors: string[] } {
+export interface ValidateFilterOptions {
+  /**
+   * The rule is one already stored and read as it was accepted: a group's rule
+   * read for targeting, a saved filter being converted, or the stored rule
+   * sent back unchanged on a partner group or saved filter save. A value its
+   * column cannot read is then left to evaluation, which refuses it as before,
+   * so such a rule does not newly fail to load or be renamed (#14387). A rule
+   * being written, previewed, or put into effect by the save (an org group's
+   * rule, a static group made dynamic) is checked in full.
+   */
+  storedRule?: boolean;
+}
+
+export function validateFilter(
+  filter: FilterConditionGroup | FilterCondition,
+  options: ValidateFilterOptions = {},
+): { valid: boolean; errors: string[] } {
   return validateFilterDefinition(filter, (condition) => {
     // Same check buildConditionSQL enforces, reported here so the preview and
     // group write routes answer 400 instead of failing at evaluation (#8773 sweep).
+    if (condition.field === 'tags' && condition.operator === 'contains' && tagsContainsText(condition.value) === null) {
+      return TAGS_CONTAINS_VALUE_MESSAGE;
+    }
     const enumValues = pgEnumValuesForField(condition.field);
-    return (enumValues && unknownEnumValueMessage(condition.field, enumValues, condition.operator, condition.value)) || null;
+    return (enumValues && unknownEnumValueMessage(condition.field, enumValues, condition.operator, condition.value))
+      // A value its column cannot read (an empty site id), #14387.
+      || (options.storedRule ? null : unreadableColumnValueMessage(condition.field, condition.operator, condition.value))
+      || null;
   });
 }

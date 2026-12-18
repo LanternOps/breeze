@@ -78,6 +78,12 @@ describe('Save as group', () => {
     expect(window.location.pathname).toBe('/devices');
   });
 
+  it('leaves the owner organization to the dialog when the list follows the switcher (the Devices page)', async () => {
+    renderToolbar();
+    await saveAsGroupFromMenu();
+    expect(dialogProps.current!.ownerOrgId).toBeUndefined();
+  });
+
   it('names nothing as not saved when the list has only a filter', async () => {
     renderToolbar();
     await saveAsGroupFromMenu();

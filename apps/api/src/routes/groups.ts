@@ -9,7 +9,7 @@ import { db } from '../db';
 import { configPolicyAssignments, configurationPolicies, deviceGroups, deviceGroupMemberships, devices, groupMembershipLog } from '../db/schema';
 import { authMiddleware, isInteractiveUserSession, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { confirmReviewChangeSchema, type ReviewChangeOptions } from '../services/deviceGroupReviewChange';
-import { evaluateFilterWithPreview, FilterQueryTimeoutError } from '../services/filterEngine';
+import { evaluateFilterWithPreview, FilterQueryTimeoutError, FilterValueError } from '../services/filterEngine';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../services/filterPreviewTimeout';
 import {
   addManualGroupMemberships,
@@ -1392,7 +1392,14 @@ groupRoutes.post(
     const filter = group.filterConditions as FilterConditionGroup;
     if (group.orgId === null) {
       if (!group.partnerId) return c.json({ error: 'Group not found' }, 404);
-      const preview = await previewPartnerGroup({ id, partnerId: group.partnerId, filterConditions: filter }, auth, { limit });
+      let preview;
+      try {
+        preview = await previewPartnerGroup({ id, partnerId: group.partnerId, filterConditions: filter }, auth, { limit });
+      } catch (error) {
+        // A stored value its column cannot read (#14387): the rule's fault, named.
+        if (error instanceof FilterValueError) return c.json({ error: 'Invalid filter conditions', details: [error.message] }, 400);
+        throw error;
+      }
       if (preview.partial && preview.evaluatedOrgs === 0 && preview.partialReason === 'timeout') {
         return c.json(FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS);
       }
@@ -1415,6 +1422,8 @@ groupRoutes.post(
       // being typed interactively, so nothing bounds its cost up front. Same
       // treatment as the three in routes/filters.ts (#5181) — without it this
       // endpoint would keep answering the anonymous 500 the issue is about.
+      // A stored value its column cannot read (#14387): the rule's fault, named.
+      if (error instanceof FilterValueError) return c.json({ error: 'Invalid filter conditions', details: [error.message] }, 400);
       if (!(error instanceof FilterQueryTimeoutError)) throw error;
       reportFilterPreviewTimeout(group.orgId);
       return c.json(FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS);

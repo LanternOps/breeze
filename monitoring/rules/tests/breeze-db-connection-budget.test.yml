@@ -1,0 +1,56 @@
+# promtool test rules for the #14247 connection-budget alert in the
+# `breeze-db-connection-budget` group.
+#
+#   promtool test rules monitoring/rules/tests/breeze-db-connection-budget.test.yml
+#   (CI: .github/workflows/perf-rules.yml runs it with the pinned prom/prometheus image)
+#
+# One sample per minute. Two instances report the same cluster-wide ratio, to
+# prove max() yields ONE alert rather than one per process.
+rule_files:
+  - ../breeze-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Sustained 0.85 on both processes: fires once, after the 10m `for`.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_db_connection_budget_ratio{job="breeze-api-us",instance="a"}'
+        values: '0.85x20'
+      - series: 'breeze_db_connection_budget_ratio{job="breeze-worker-us",instance="w"}'
+        values: '0.85x20'
+    alert_rule_test:
+      - alertname: BreezeDbConnectionBudgetHigh
+        eval_time: 5m
+        exp_alerts: []
+      - alertname: BreezeDbConnectionBudgetHigh
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "breeze-api connections exceed 80% of Postgres max_connections"
+              description: "breeze-api backends are at 85% of max_connections for 10m, past the connection budget rule (Σ(P+s)+overlap ≤ 0.8 × max_connections). Rolling deploys overlap two generations, so there is little headroom left before new connections are refused. Lower DB_POOL_MAX or the process count, or raise POSTGRES_MAX_CONNECTIONS (see docs deploy/environment)."
+
+  # 0.75 sustained is inside the budget: silent.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_db_connection_budget_ratio{job="breeze-api-us",instance="a"}'
+        values: '0.75x30'
+    alert_rule_test:
+      - alertname: BreezeDbConnectionBudgetHigh
+        eval_time: 25m
+        exp_alerts: []
+
+  # A 5-minute spike above 0.8 is shorter than `for: 10m`: silent.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_db_connection_budget_ratio{job="breeze-api-us",instance="a"}'
+        values: '0.5x5 0.9x5 0.5x20'
+    alert_rule_test:
+      - alertname: BreezeDbConnectionBudgetHigh
+        eval_time: 12m
+        exp_alerts: []
+      - alertname: BreezeDbConnectionBudgetHigh
+        eval_time: 25m
+        exp_alerts: []

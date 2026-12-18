@@ -203,7 +203,14 @@ func managerFromBackupRunPayload(payload json.RawMessage) (*backup.BackupManager
 	default:
 		return nil, fmt.Errorf("unsupported backup provider %q", p.Provider)
 	}
-	return backupRunManager(p, publishLeaseExpiresAt, vssEnabled, provider)
+	// A config can move from a brokered destination to a local one.
+	// Retire its old inventory, but never accept a seed on this path.
+	p.Seed = nil
+	seed, err := p.seedConfig(backupSeedProtocolVersion)
+	if err != nil {
+		return nil, err
+	}
+	return backupRunManager(p, publishLeaseExpiresAt, vssEnabled, provider, seed)
 }
 
 // brokeredBackupRunManager builds the backup_run manager for a payload that
@@ -223,12 +230,18 @@ func brokeredBackupRunManager(payload json.RawMessage, provider providers.Backup
 	if p.BaseSnapshotID == nil {
 		return nil, fmt.Errorf("storage session: a brokered backup requires a server-selected base (baseSnapshotId)")
 	}
-	return backupRunManager(p, publishLeaseExpiresAt, vssEnabled, provider)
+	seed, err := p.seedConfig(backupSeedProtocolVersion)
+	if err != nil {
+		return nil, err
+	}
+	return backupRunManager(p, publishLeaseExpiresAt, vssEnabled, provider, seed)
 }
 
 // backupRunPayload is the part of a backup_run payload the run manager is
 // built from.
 type backupRunPayload struct {
+	ConfigID       json.RawMessage          `json:"configId"`
+	Seed           json.RawMessage          `json:"seed"`
 	Provider       string                   `json:"provider"`
 	ProviderConfig *backupRunProviderConfig `json:"providerConfig"`
 	Paths          []string                 `json:"paths"`
@@ -318,7 +331,7 @@ func (p backupRunPayload) runSettings() (publishLeaseExpiresAt time.Time, vssEna
 
 // backupRunManager builds the manager for a parsed backup_run payload writing
 // through provider.
-func backupRunManager(p backupRunPayload, publishLeaseExpiresAt time.Time, vssEnabled bool, provider providers.BackupProvider) (*backup.BackupManager, error) {
+func backupRunManager(p backupRunPayload, publishLeaseExpiresAt time.Time, vssEnabled bool, provider providers.BackupProvider, seed *backup.SeedConfig) (*backup.BackupManager, error) {
 	// system_image mode carries no file paths: the backup content is the
 	// collected system-state staging dir. The server fans a `system_image`
 	// selection out as a backup_run with `systemImage:true` and no `paths`
@@ -367,6 +380,7 @@ func backupRunManager(p backupRunPayload, publishLeaseExpiresAt time.Time, vssEn
 	// Retention: 0 makes DeleteSnapshotContext a no-op (it returns early on
 	// retention <= 0), leaving the server as the sole retention authority.
 	return backup.NewBackupManager(backup.BackupConfig{
+		Seed:                  seed,
 		Provider:              provider,
 		Paths:                 p.Paths,
 		Retention:             0,

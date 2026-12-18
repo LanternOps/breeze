@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  MAX_TRIGGERS,
   QUIET_PERIOD_MINUTES,
   isJobTriggerLimitIssue,
   jobTriggerInputListSchema,
@@ -13,8 +14,9 @@ import { AutomationValidationError } from './automationValidationError';
  * An item carries `triggers` (each with a stable `id`, stored as
  * `config_policy_automation_triggers.trigger_key`) and `quietPeriodMinutes`.
  * The legacy single-trigger fields (`triggerType`, `cronExpression`,
- * `timezone`, `eventType`) stay accepted for one release, and the worker reads
- * them until the release that runs every trigger: a save that sends only
+ * `timezone`, `eventType`) stay accepted for one release: an older replica
+ * during a rolling deploy runs them, and the worker reads them for an item
+ * that has no trigger rows; a later release drops them. A save that sends only
  * `triggers` writes them from the first trigger, any other save keeps them as
  * sent. This module is the one place that decides, for a saved
  * item, which shape the caller meant and which keys its triggers keep; and,
@@ -25,8 +27,8 @@ import { AutomationValidationError } from './automationValidationError';
  * static check before any write.
  */
 
-/** Triggers an item may hold in this release. The worker runs one per item until the multi-trigger release raises this. */
-export const CONFIG_POLICY_MAX_TRIGGERS = 1;
+/** Triggers an item may hold: the shared ceiling (#13838; one per item until the worker ran every trigger). */
+export const CONFIG_POLICY_MAX_TRIGGERS = MAX_TRIGGERS;
 
 export type AutomationTriggerErrorCode = 'TRIGGER_LIMIT' | 'TRIGGER_INVALID' | 'TRIGGER_CONFLICT';
 
@@ -199,7 +201,7 @@ function checkAuthoredList(value: unknown, maxTriggers: number, label: string): 
   if (Array.isArray(value) && value.length > maxTriggers) {
     throw new AutomationTriggerError(
       'TRIGGER_LIMIT',
-      `Automation ${label} has ${value.length} triggers; an automation can have at most ${maxTriggers} for now.`,
+      `Automation ${label} has ${value.length} triggers; an automation can have at most ${maxTriggers}.`,
     );
   }
   const parsed = jobTriggerInputListSchema('config_policy', maxTriggers).safeParse(value);

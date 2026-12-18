@@ -71,8 +71,8 @@ export interface DeviceListPatchProjection {
 }
 
 /**
- * `projections.quarantine` of a row: when and why the device was quarantined.
- * Both are null unless the device's status is `quarantined` (approving a
+ * `projections.quarantine` of a row: when and why the device was quarantined,
+ * and its agent id. When and why are null unless the device's status is `quarantined` (approving a
  * device clears them; any other status shows none).
  */
 export interface DeviceListQuarantineProjection {
@@ -80,6 +80,42 @@ export interface DeviceListQuarantineProjection {
   at: string | null;
   /** Why, as the server recorded it (for example `mtls_cert_expired`). */
   reason: string | null;
+  /** The device's agent id, whatever its status; null on a row with no agent. */
+  agentId: string | null;
+}
+
+/**
+ * `projections.onedrive` of a row: the device's reported OneDrive state
+ * (`onedrive_device_state`, one row per device), as the OneDrive page shows it.
+ * The `onedrive` projection takes no args. A device with no reported state has
+ * `reported: false` and every other field null.
+ *
+ * A device that did report can also have a null count (and then a null
+ * `kfmProtected`): the heartbeat stores a folder map or list that is over its
+ * bound (more than 64 folders, 20,000 mounted libraries, 1000 entitled
+ * libraries or 1000 drift entries, or an over-long string in it) as unknown.
+ * Otherwise every count is the exact number of entries stored.
+ */
+export interface DeviceListOneDriveProjection {
+  /** The device has reported a OneDrive state. */
+  reported: boolean;
+  signedIn: boolean | null;
+  filesOnDemandOn: boolean | null;
+  oneDriveVersion: string | null;
+  /** Known Folder Move folders the device reports; null when unknown. */
+  kfmFolders: number | null;
+  /** Of those, the folders reported as redirected. */
+  kfmRedirected: number | null;
+  /** At least one folder reported and every one redirected. */
+  kfmProtected: boolean | null;
+  /** Libraries mounted on the device; null when unknown. */
+  mountedCount: number | null;
+  /** Libraries the device's user is entitled to; null when unknown. */
+  entitledCount: number | null;
+  /** Mount drift entries; null when unknown. */
+  driftCount: number | null;
+  /** When the state was last reported (ISO 8601, UTC). */
+  lastReportedAt: string | null;
 }
 
 /** Args of the `admission` projection: the reviewed device group whose review list the rows' states come from. */
@@ -171,7 +207,7 @@ export interface DeviceListQuery {
   include?: DeviceListProjectionRequest[]; // <= 3
   includeDecommissioned?: boolean;
   includeTotal?: boolean; // default true
-  fields?: Array<'disks' | 'warranty'>; // optional heavy fields
+  fields?: Array<'disks' | 'warranty' | 'customFields'>; // optional heavy fields
 }
 
 export interface DeviceSummary {
@@ -233,6 +269,39 @@ export interface DeviceSummary {
   /** Only with `fields: ['warranty']`. */
   warrantyEndDate?: string | null;
   warrantyStatus?: string | null;
+  /** Only with `fields: ['customFields']`: the device's custom-field values by field key (agent rows; asset rows get `{}`). */
+  customFields?: Record<string, unknown>;
+  // Row badges of the device list (#13863), through `reliabilityProvisional`:
+  // agent rows always carry them (null when there is nothing to show), read from
+  // the device's own row and its reliability row. Network and manual rows leave
+  // them out, as agent rows leave out `assetType`.
+  /** Agent rows only. Why the server withholds agent update offers (#6449): the "update withheld" badge. */
+  updateOfferWithheldReason?: string | null;
+  /** Agent rows only. The agent self-update being attempted (#4073): the "update stuck" badge. */
+  updateAttemptTargetVersion?: string | null;
+  /** Agent rows only. When the attempt at `updateAttemptTargetVersion` started (ISO 8601). */
+  updateAttemptStartedAt?: string | null;
+  /** Agent rows only. When the agent last retried it (ISO 8601). */
+  updateAttemptLastAt?: string | null;
+  /** The Assist install problem the agent reports (#6925): the Assist badge. */
+  helperInstallIssue?: string | null;
+  /**
+   * The kind of an active control-plane block (#8868); null when there is none
+   * or it is too old to show (`deriveControlPlaneBlockListView`).
+   */
+  controlPlaneBlockKind?: string | null;
+  /** Set when the block is shown as last known: the device stopped reporting it. */
+  controlPlaneBlockLastKnownAt?: string | null;
+  /** The device this enrollment may be replacing (#2764): the "possible duplicate" badge. */
+  possibleReplacementOfDeviceId?: string | null;
+  /** Since when the main agent is silent (#851); the badge needs the watchdog not offline. */
+  mainAgentSilentSince?: string | null;
+  /** The watchdog's own state (`connected`, `failover`, `offline`). */
+  watchdogStatus?: string | null;
+  /** The reliability trend (`improving`, `stable`, `degrading`). */
+  reliabilityTrend?: string | null;
+  /** The reliability score is provisional (a recent fix or reimage, #5876). */
+  reliabilityProvisional?: boolean;
   /** Network and manual rows only (W3a1): the asset's type (the discovered asset type enum). */
   assetType?: string;
   /** Network and manual rows only: what the scan or the person recorded. */
@@ -255,5 +324,27 @@ export interface DeviceListPage {
   pagination: { page: number; pageSize: DeviceListPageSize; total: number | null };
   classCounts?: Record<DeviceRowClass, number>; // W3a1
   appliedSort: { key: DeviceListSortKey; dir: DeviceListSortDir } | null;
+  evaluatedAt: string;
+}
+
+/**
+ * One count of `POST /devices/query/counts`: the list's total for its query
+ * with `filter` ANDed in (no filter: the list's own total).
+ */
+export interface DeviceListCountRequest {
+  /** Names the count in the answer: a letter, then letters and digits (at most 32). */
+  key: string;
+  filter?: FilterConditionGroup;
+}
+
+/** The body of `POST /devices/query/counts`: the list's query (its page, sort and fields are not read) and up to 8 counts. */
+export interface DeviceListCountsRequest {
+  query: DeviceListQuery;
+  counts: DeviceListCountRequest[];
+}
+
+/** The answer of `POST /devices/query/counts`: each count by key, read in one statement. */
+export interface DeviceListCounts {
+  counts: Record<string, number>;
   evaluatedAt: string;
 }

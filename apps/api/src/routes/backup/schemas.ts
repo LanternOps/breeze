@@ -719,10 +719,13 @@ export const hypervVmListSchema = z.object({
 
 // ── SLA config schemas ─────────────────────────────────────────────────────
 
+const seedOverdueGraceDays = z.number().int().min(1).max(365).optional();
+
 export const slaConfigCreateSchema = z.object({
   name: z.string().min(1).max(200),
   rpoTargetMinutes: z.number().int().min(1),
   rtoTargetMinutes: z.number().int().min(1),
+  seedOverdueGraceDays,
   targetDevices: z.array(z.string().guid()).optional(),
   targetGroups: z.array(z.string().guid()).optional(),
   alertOnBreach: z.boolean().optional(),
@@ -738,6 +741,7 @@ export const slaConfigUpdateSchema = z.object({
   name: z.string().min(1).max(200).optional(),
   rpoTargetMinutes: z.number().int().min(1).optional(),
   rtoTargetMinutes: z.number().int().min(1).optional(),
+  seedOverdueGraceDays,
   targetDevices: z.array(z.string().guid()).optional(),
   targetGroups: z.array(z.string().guid()).optional(),
   alertOnBreach: z.boolean().optional(),

@@ -18,6 +18,7 @@ import {
   configPolicyEffectiveFeatureLinks,
   configPolicyAssignments,
   configPolicyAutomations,
+  configPolicyAutomationTriggers,
   configPolicyComplianceRules,
   configPolicyPatchSettings,
   configPolicyMaintenanceSettings,
@@ -78,6 +79,7 @@ import { applyContainmentRestriction } from './containmentRestriction';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { hypervMethodFromTargets } from './hypervBackupMethod';
 import { automationLinkIsCandidate, automationRowInEffect } from './configPolicyAutomationRows';
+import { loadItemTriggers } from './configPolicyAutomationTriggerReads';
 
 // ============================================
 // Types
@@ -2425,6 +2427,8 @@ export async function resolveAllVulnerabilityEnabledDevices(): Promise<Map<strin
 
 export interface ScheduledAutomationWithTarget {
   automation: typeof configPolicyAutomations.$inferSelect;
+  /** #13838 — one candidate per schedule trigger of the item (C10). */
+  trigger: { key: string; cron: string | null; timezone: string };
   assignmentLevel: AutomationAssignmentLevel;
   assignmentTargetId: string;
   policyId: string;
@@ -2434,8 +2438,19 @@ export interface ScheduledAutomationWithTarget {
 /**
  * Scans all scheduled automations that are enabled and belong to active policies.
  * Used by the automation scheduler worker to find due cron-based automations.
+ *
+ * #13838 (C10) — one candidate per (automation, assignment, schedule trigger):
+ * an item runs each schedule trigger in its list. A row is read when it has a
+ * schedule trigger row, or has no trigger rows and its legacy columns name a
+ * schedule (an item saved by code that writes no trigger rows reads as its
+ * legacy single trigger, keyed by the item's own key).
  */
 export async function scanScheduledAutomations(): Promise<ScheduledAutomationWithTarget[]> {
+  const hasScheduleTrigger = sql`EXISTS (
+    SELECT 1 FROM ${configPolicyAutomationTriggers} t
+     WHERE t.automation_id = ${configPolicyAutomations.id} AND t.kind = 'schedule')`;
+  const hasNoTriggerRows = sql`NOT EXISTS (
+    SELECT 1 FROM ${configPolicyAutomationTriggers} t WHERE t.automation_id = ${configPolicyAutomations.id})`;
   const rows = await db
     .select({
       automation: configPolicyAutomations,
@@ -2462,7 +2477,7 @@ export async function scanScheduledAutomations(): Promise<ScheduledAutomationWit
     )
     .where(
       and(
-        eq(configPolicyAutomations.triggerType, 'schedule'),
+        or(hasScheduleTrigger, and(eq(configPolicyAutomations.triggerType, 'schedule'), hasNoTriggerRows)),
         eq(configPolicyAutomations.enabled, true),
         isNull(configPolicyAutomations.retiredAt)
       )
@@ -2473,7 +2488,11 @@ export async function scanScheduledAutomations(): Promise<ScheduledAutomationWit
       asc(configPolicyAutomations.sortOrder)
     );
 
-  return rows;
+  const triggers = await loadItemTriggers(rows.map((row) => row.automation));
+  return rows.flatMap((row) => (triggers.get(row.automation.id) ?? [])
+    .flatMap((trigger) => (trigger.kind === 'schedule'
+      ? [{ ...row, trigger: { key: trigger.id, cron: trigger.cron, timezone: trigger.timezone } }]
+      : [])));
 }
 
 export interface ComplianceRuleWithTarget {
