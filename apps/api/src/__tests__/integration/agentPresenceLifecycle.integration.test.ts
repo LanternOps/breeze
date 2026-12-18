@@ -406,13 +406,15 @@ describe('two API processes', () => {
     const device = await deviceFixture();
     const older = await connect(A, device);
     const newer = await connect(B, device);
+    // The pong schedules renewal without awaiting it. Delete on B's connection
+    // so the simulated key loss follows that renewal before A closes.
     await newer.pong();
-    await redisA.getRedis()!.del(leaseKey(device), presenceA.AGENT_PRESENCE_EPOCH_KEY);
+    const client = B.redis.getRedis()!;
+    expect(await client.del(leaseKey(device), presenceA.AGENT_PRESENCE_EPOCH_KEY)).toBe(2);
     await older.close();
     expect((await row(device)).status).toBe('offline'); // the fault: nothing in Redis names B
 
     // The write lands, its answer does not: the socket only sees an error.
-    const client = B.redis.getRedis()!;
     const original = client.eval.bind(client) as (...args: unknown[]) => Promise<unknown>;
     vi.spyOn(client, 'eval').mockImplementationOnce((async (...args: unknown[]) => {
       await original(...args);
