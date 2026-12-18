@@ -60,6 +60,18 @@ const LOG_DEDUPE: StateClass = { kind: 'per-process-ok', reason: 'log or warning
 /** Process metrics. */
 const PROCESS_METRIC: StateClass = { kind: 'per-process-ok', reason: 'process metric or counter: each process reports its own series; correct with N processes when each is scraped as its own target (the instance label), which the multi-API topology sets up (W5a)' };
 
+/**
+ * Live AI session state (#13656 W4d). Correct with N processes because every AI
+ * session route runs on one process, the AI slot's (`BREEZE_AI_SLOT`): the
+ * proxy sends them there and every other process refuses them
+ * (middleware/aiProcessPin.ts). Routing each session to its own process is #14428.
+ */
+const aiPinned = (reason: string): StateClass => ({
+  kind: 'owner-routed',
+  wave: 'W4d (AI slot pin; per-session routing is #14428)',
+  reason: `${reason}; safe because every AI session route runs on the AI slot's process (W4d pin)`,
+});
+
 export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   // ── apps/api/src (top level) ──────────────────────────────────────────────────
   'apps/api/src/index.ts#auditRetryInterval': TIMER_HANDLE,
@@ -689,6 +701,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/jobs/workspaceReaper.ts#reaperWorker': BULLMQ_WORKER,
 
   // ── apps/api/src/middleware ───────────────────────────────────────────────────
+  'apps/api/src/middleware/aiProcessPin.ts#lastWarnAt': LOG_DEDUPE,
   'apps/api/src/middleware/bearerTokenAuth.ts#LEGACY_MCP_WRITE_WARNED_CLIENT_IDS': LOG_DEDUPE,
   'apps/api/src/middleware/orgReadOrOwnOrgRead.ts#ownOrgOnlyReads': { kind: 'per-process-ok', reason: 'request-scoped WeakSet keyed by the request context; dies with the request' },
   'apps/api/src/middleware/poolLane.ts#storeResponse': { kind: 'per-process-ok', reason: 'request-scoped WeakMap keyed by the request lane store; dies with the request' },
@@ -748,7 +761,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/routes/agents/helpers.ts#filesystemThresholdDeniedUntil': { kind: 'per-process-ok', reason: '5 minute negative memo of a refused threshold scan per device; a heartbeat on another process repeats the DB checks at most once per process per TTL' },
   'apps/api/src/routes/agents/helpers.ts#warnedMalformedWindowOrgs': LOG_DEDUPE,
   'apps/api/src/routes/agents/helpers.ts#warnedMissingPinBuilds': LOG_DEDUPE,
-  'apps/api/src/routes/ai.ts#planDecisionsInFlight': { kind: 'owner-routed', wave: 'W4d', reason: 'in-flight guard keyed by the live AI session object, which exists only on the process that owns the session' },
+  'apps/api/src/routes/ai.ts#planDecisionsInFlight': aiPinned('in-flight guard keyed by the live AI session object, which exists only on the process that owns the session'),
   'apps/api/src/routes/aiAttach.ts#setInterval@registerAiAttachRoute': { kind: 'per-process-ok', reason: 'SSE keepalive ping for one attached client stream on this process; cleared on abort' },
   'apps/api/src/routes/auth/authTransitionTestBarrier.ts#barriers': { kind: 'per-process-ok', reason: 'test-only barriers, active only with NODE_ENV=test and E2E mode with a secret; needs a single process, never enabled in production' },
   'apps/api/src/routes/auth/helpers.ts#authCookieLastWarnAt': LOG_DEDUPE,
@@ -905,7 +918,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/agentWsMessageBudget.ts#totalClosedConnections': PROCESS_METRIC,
   'apps/api/src/services/agentWsMessageBudget.ts#totalThrottledMessages': PROCESS_METRIC,
   'apps/api/src/services/agreementEvents.ts#queue': BULLMQ_QUEUE,
-  'apps/api/src/services/aiAgentSdk.ts#noteWriteInFlight': { kind: 'owner-routed', wave: 'W4d', reason: 'in-flight reservation per AI chat session id; the session runs on the process that owns it, and the durable count in Postgres covers the rest' },
+  'apps/api/src/services/aiAgentSdk.ts#noteWriteInFlight': aiPinned('in-flight reservation per AI chat session id; the session runs on the process that owns it, and the durable count in Postgres covers the rest'),
   'apps/api/src/services/aiAgentSdk.ts#unattendedReadInputs': { kind: 'per-process-ok', reason: 'WeakSet keyed by in-process tool input objects; entries die with the object and are never visible to another process' },
   'apps/api/src/services/aiAgentSdkTools.ts#EXTRA_TOOL_CALL_CONTEXT': { kind: 'per-process-ok', reason: 'WeakMap keyed by an in-process SDK call object; entries die with the object' },
   'apps/api/src/services/aiAgents/actVerify.ts#_commandQueue': LAZY_HANDLE,
@@ -942,7 +955,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/aiModels/envOpenAiBootstrap.ts#setInterval@startEnvOpenAiNewPartnerSync': { kind: 'cluster-shared', store: 'Postgres (per-partner bootstrap is idempotent inside a transaction holding the partner registry lock; self-hosted only)' },
   'apps/api/src/services/aiModels/gateway/adapter.ts#adapters': CODE_REGISTRY,
   'apps/api/src/services/aiModels/gateway/deadlines.ts#warnedInvalid': LOG_DEDUPE,
-  'apps/api/src/services/aiModels/gateway/failureNotes.ts#notes': { kind: 'owner-routed', wave: 'W4d', reason: 'keyed by AI session id; written by the in-process model gateway and taken by streamingSessionManager on the process that owns the session; capped' },
+  'apps/api/src/services/aiModels/gateway/failureNotes.ts#notes': aiPinned('keyed by AI session id; written by the in-process model gateway and taken by streamingSessionManager on the process that owns the session; capped'),
   'apps/api/src/services/aiModels/gateway/forward.ts#connectionCheck': { kind: 'constant', reason: 'set once at boot by gatewayConnectionState; holds a function, no data' },
   'apps/api/src/services/aiModels/gateway/forward.ts#fetchImpl': TEST_SEAM,
   'apps/api/src/services/aiModels/gateway/forward.ts#warnedNoOrg': LOG_DEDUPE,
@@ -987,7 +1000,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/artifacts/blobStorage.ts#clients': LAZY_HANDLE,
   'apps/api/src/services/artifacts/blobStorage.ts#override': TEST_SEAM,
   'apps/api/src/services/artifacts/blobStorage.ts#s3Singleton': LAZY_HANDLE,
-  'apps/api/src/services/assistRequests/proposeTool.ts#sessionWindows': { kind: 'owner-routed', wave: 'W4d', reason: 'ten proposals per chat session per hour counted on the process running that session\'s tool calls; correct once chat sessions are routed to their owner' },
+  'apps/api/src/services/assistRequests/proposeTool.ts#sessionWindows': aiPinned('ten proposals per chat session per hour counted on the process running that session\'s tool calls'),
   'apps/api/src/services/assistRollout.ts#warned': LOG_DEDUPE,
   'apps/api/src/services/auditService.ts#RETRY_QUEUE': { kind: 'per-process-ok', reason: 'retry buffer for audit writes that failed on this process (10k entries / 16 MB); each process retries only its own entries so nothing is written twice, entries are lost if the process dies' },
   'apps/api/src/services/authEmailQueue.ts#queue': BULLMQ_QUEUE,
@@ -1035,11 +1048,11 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/callerVerification/workstationCapabilities.ts#lastReportAt': LOG_DEDUPE,
   'apps/api/src/services/capacityMetrics.ts#connectedAgentSource': PROCESS_METRIC,
   'apps/api/src/services/catalogEvents.ts#queue': BULLMQ_QUEUE,
-  'apps/api/src/services/clientAiToolBridge.ts#pending': { kind: 'owner-routed', wave: 'W4d', reason: 'client AI tool waiters; the helper POST that resolves them must reach the process that owns the AI session' },
+  'apps/api/src/services/clientAiToolBridge.ts#pending': aiPinned('client AI tool waiters; the helper POST that resolves them must reach the process that owns the AI session'),
   'apps/api/src/services/clientIp.ts#proxyTrustMetricsRecorder': PROCESS_METRIC,
   'apps/api/src/services/clientIp.ts#untrustedPeerLastWarnAt': LOG_DEDUPE,
-  'apps/api/src/services/clientSessionTools.ts#pending': { kind: 'owner-routed', wave: 'W4d', reason: 'client-declared tool waiters of an AI session; resolved by a POST that must reach the owning process' },
-  'apps/api/src/services/clientSessionTools.ts#resolvedIds': { kind: 'owner-routed', wave: 'W4d', reason: 'duplicate-resolution ledger paired with the pending waiters of the same AI session' },
+  'apps/api/src/services/clientSessionTools.ts#pending': aiPinned('client-declared tool waiters of an AI session; resolved by a POST that must reach the owning process'),
+  'apps/api/src/services/clientSessionTools.ts#resolvedIds': aiPinned('duplicate-resolution ledger paired with the pending waiters of the same AI session'),
   'apps/api/src/services/clusterCacheBus.ts#defaultBus': { kind: 'cluster-shared', store: 'Redis (cluster cache bus pub/sub)', reason: 'lazy bus handle' },
   'apps/api/src/services/clusterCacheBus.ts#testBus': TEST_SEAM,
   'apps/api/src/services/clusterCacheMetrics.ts#sizeSources': PROCESS_METRIC,
@@ -1137,6 +1150,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/ipAllowlist.ts#warnedPreBootModeRead': LOG_DEDUPE,
   'apps/api/src/services/ipClassify.ts#queue': BULLMQ_QUEUE,
   'apps/api/src/services/ipClassifyOffline.ts#state': { kind: 'per-process-ok', reason: 'per-process copy of the offline IP datasets, refreshed daily or weekly with age limits; with N processes N downloads per refresh interval and a status record is published to Redis' },
+  'apps/api/src/services/jobSchedulerLoss.ts#setInterval@createJobSchedulerLossDetector': { kind: 'per-process-ok', reason: 'checks this process\'s own sentinel key and the queues it consumes every 30 s; with N processes N checks per interval' },
   'apps/api/src/services/learnedNetworks/ingest.ts#skewLoggedAt': LOG_DEDUPE,
   'apps/api/src/services/llm/llmEgressProxy.ts#resolverImpl': TEST_SEAM,
   'apps/api/src/services/llm/llmEgressProxy.ts#singletonInstance': { kind: 'per-process-ok', reason: 'loopback CONNECT proxy for this process\'s own Agent SDK children; one per process by design' },
@@ -1285,8 +1299,8 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/streamingSessionManager.ts#setInterval@StreamingSessionManager': { kind: 'per-process-ok', reason: 'evicts idle or expired sessions from this process\'s own session map; each process sweeps only the sessions it owns' },
   'apps/api/src/services/streamingSessionManager.ts#streamingSessionManager.evictionTimer': TIMER_HANDLE,
   'apps/api/src/services/streamingSessionManager.ts#streamingSessionManager.lastCapacityAlarmAt': { kind: 'per-process-ok', reason: 'throttle for the capacity alarm of this process\'s own session cap; at most N alarms per window' },
-  'apps/api/src/services/streamingSessionManager.ts#streamingSessionManager.lostTranscriptSdkIds': { kind: 'owner-routed', wave: 'W4d', reason: 'SDK session ids whose transcript on this process lost writes; the transcript is local to the owning process, and the pointer clear in Postgres is the durable record' },
-  'apps/api/src/services/streamingSessionManager.ts#streamingSessionManager.sessions': { kind: 'owner-routed', wave: 'W4d', reason: 'live AI streaming sessions held by the process that created them; interrupt, pause, approve, abort and attach on another process cannot find them' },
+  'apps/api/src/services/streamingSessionManager.ts#streamingSessionManager.lostTranscriptSdkIds': aiPinned('SDK session ids whose transcript on this process lost writes; the transcript is local to the owning process, and the pointer clear in Postgres is the durable record'),
+  'apps/api/src/services/streamingSessionManager.ts#streamingSessionManager.sessions': aiPinned('live AI streaming sessions held by the process that created them; interrupt, pause, approve, abort and attach would not find them on another process'),
   'apps/api/src/services/subjectAlertOutbox.ts#dispatchLoop': LOCAL_GUARD,
   'apps/api/src/services/subjectAlertOutbox.ts#pendingDispatchIds': { kind: 'per-process-ok', reason: 'after-commit nudge queue for this process; the staged envelopes stay on Postgres rows and the next drain retries any missed id, so a lost entry delays but never loses a dispatch' },
   'apps/api/src/services/supportCodeMissBudget.ts#callerVerificationRefusalLoggedAt': LOG_DEDUPE,
@@ -1342,7 +1356,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/webhookPayload/alertEnrichment.ts#warnedMissingBase': LOG_DEDUPE,
   'apps/api/src/services/wisp/actionReports.ts#reconcileCursor': { kind: 'per-process-ok', reason: 'page cursor for the recover tick; documented per process; the query returns rows still owing a report, so split cursors only repeat reads' },
   'apps/api/src/services/wisp/actionReports.ts#testHooks': TEST_SEAM,
-  'apps/api/src/services/wisp/autoLink.ts#autoLinkTurns': { kind: 'owner-routed', wave: 'W4d', reason: 'WeakMap keyed by the in-memory ActiveSession object, which exists only on the process that owns that AI session' },
+  'apps/api/src/services/wisp/autoLink.ts#autoLinkTurns': aiPinned('WeakMap keyed by the in-memory ActiveSession object, which exists only on the process that owns that AI session'),
   'apps/api/src/services/wisp/brief.ts#formatters': { kind: 'per-process-ok', reason: 'memo of Intl.DateTimeFormat by time zone name (pure function of its key); each process builds each once' },
   'apps/api/src/services/wisp/checkIns.ts#triggerSweepCursor': { kind: 'per-process-ok', reason: 'page cursor for the trigger reconcile sweep; documented per process; a restart or split cursors only re-evaluate rows sooner' },
   'apps/api/src/services/wisp/grants.ts#refreshTestHooks': TEST_SEAM,
@@ -1355,7 +1369,8 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/wisp/wake.ts#wakeQueue': BULLMQ_QUEUE,
   'apps/api/src/services/workerReadinessRegistry.ts#workerReadinessTransitionHandler': { kind: 'constant', reason: 'callback set once at boot by index.ts and worker.ts; no request changes it' },
   'apps/api/src/services/workerRegistry.ts#loadedShutdowns': { kind: 'per-process-ok', reason: 'shutdown hooks of the worker modules this process loaded; used only to stop this process\'s own workers' },
-  'apps/api/src/services/workspace/chatRunBridge.ts#instance': { kind: 'owner-routed', wave: 'W4d', reason: 'bridge holds the run watches and per-org Redis subscribers that deliver into chat sessions owned by this process' },
+  'apps/api/src/services/workerRegistry.ts#schedulerLossDetector': { kind: 'per-process-ok', reason: 'this process\'s own job scheduler loss detector, kept so shutdown can stop it' },
+  'apps/api/src/services/workspace/chatRunBridge.ts#instance': aiPinned('bridge holds the run watches and per-org Redis subscribers that deliver into chat sessions owned by this process'),
   'apps/api/src/services/workspace/chatRunBridge.ts#runReader': TEST_SEAM,
   'apps/api/src/services/workspace/sandboxBackend.ts#singletons': { kind: 'per-process-ok', reason: 'one sandbox backend handle per backend per process; the fake backend keeps its sandboxes in memory (dev/test only); the Vercel adapter caches live SDK handles for this process' },
   'apps/api/src/services/workspace/vercelSandboxBackend.ts#sdkOverride': TEST_SEAM,

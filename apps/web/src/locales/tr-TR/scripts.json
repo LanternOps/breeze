@@ -362,7 +362,7 @@
       "no_admitted_members": "İncelenen grupta kabul edilmiş cihaz yok.",
       "policy_inactive": "Yapılandırma ilkesi etkin değil.",
       "all_devices_in_maintenance": "Tüm hedef cihazlar bakım penceresindeydi.",
-      "all_devices_covered": "Hedeflenen her cihaz önceki bir çalıştırma tarafından zaten karşılanmıştı."
+      "all_devices_covered": "Tüm hedef cihazlar bu otomasyonu sessiz dönem içinde zaten çalıştırdı."
     },
     "notAdmitted_one": "{{count}} öneri kabul edilmedi",
     "notAdmitted_other": "{{count}} öneri kabul edilmedi",

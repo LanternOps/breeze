@@ -2932,6 +2932,12 @@
       "agentOnlyAction": "Esta acción se aplica únicamente a los dispositivos del agente. Los dispositivos de red no tienen agente y se omitieron.",
       "agentOnlyActionManual": "Esta acción se aplica únicamente a los dispositivos del agente. Los activos manuales no tienen agente.",
       "alreadyPendingTail": ", {{count}} ya pendientes",
+      "lockSkipped": "Bloquear omite {{count}} de los dispositivos seleccionados: {{reasons}}.",
+      "lockNoneSupported": "Bloquear no puede ejecutarse en ninguno de los dispositivos seleccionados: {{reasons}}.",
+      "lockReasonMacos": "no compatible con macOS ({{count}})",
+      "lockReasonOsNotSupported": "no compatible con este dispositivo ({{count}})",
+      "lockReasonAgentUpgrade": "requiere el agente {{version}} o posterior ({{count}})",
+      "lockUnsupportedTail": ", {{count}} omitidos ({{reasons}})",
       "bulkActionFailed": "Falló la acción masiva {{action}}",
       "bulkMaintenanceSuccess": "dispositivos {{count}} {{verb}} modo de mantenimiento",
       "bulkMaintenanceSuccess_one": "dispositivo {{count}} {{verb}} modo de mantenimiento",
@@ -2979,6 +2985,7 @@
       "wakeSentWatching": "Wake-on-LAN enviado a {{hostname}} mediante {{relay}} ({{broadcast}}). Esperando a que se conecte…",
       "wakeTimeout": "{{hostname}} no se conectó en 4 minutos. Revise el ethernet + BIOS WoL.",
       "queuedOfflineTail": ", {{count}} en cola para dispositivos sin conexión",
+      "lockQueuedOfflineTail": ", {{count}} esperan hasta {{minutes}} minutos a dispositivos sin conexión y luego vencen",
       "runsWhenOnline": "Se ejecutará cuando el dispositivo esté en línea — vence el {{date}}",
       "runsWhenOnlineNoExpiry": "Se ejecutará cuando el dispositivo esté en línea",
       "deleteManualFailed": "No se pudo eliminar {{hostname}}.",
@@ -3065,6 +3072,7 @@
     "confirmBulkCommand": {
       "message": "Se enviará {{action}} a {{count}} dispositivo(s) {{scope}}.",
       "messageSplit": "Se enviará {{action}} a {{count}} dispositivo(s) {{scope}}: {{online}} en línea ahora · {{queued}} en cola para el próximo check-in.",
+      "messageSplitLock": "Se enviará {{action}} a {{count}} dispositivo(s) {{scope}}: {{online}} en línea ahora · {{queued}} sin conexión. Un dispositivo sin conexión solo se bloquea si se reconecta en {{minutes}} minutos; después, el bloqueo vence y nunca se ejecuta.",
       "scopeMulti": "en {{count}} organizaciones ({{orgs}})",
       "scopeSingle": "en {{org}}",
       "title": "¿{{action}} {{count}} dispositivo(s)?",
@@ -3214,6 +3222,8 @@
     "removeField": "Quitar {{field}}",
     "showShortcuts": "Mostrar atajos de filtro",
     "unknownField": "desconocido: {{field}}",
+    "notApplied": "{{field}}: elige un valor",
+    "notAppliedHint": "No se aplica a la lista hasta que tenga un valor.",
     "fields": {
       "hostname": "Nombre de host",
       "displayName": "Nombre para mostrar",
@@ -5828,6 +5838,7 @@
     "matching": {
       "title": "{{action}}: todos los dispositivos coincidentes",
       "included": "Incluidos: {{formatted}}",
+      "lockOfflineExpiry": "Un dispositivo sin conexión solo se bloquea si se reconecta en {{minutes}} minutos; después, el bloqueo vence y nunca se ejecuta.",
       "skippedHeading": "Omitidos:",
       "skipped": {
         "excluded": "Desmarcados: {{formatted}}",
@@ -5835,7 +5846,10 @@
         "notManual": "No son activos manuales: {{formatted}}",
         "decommissioned": "Quitados: {{formatted}}",
         "status": "En un estado que esta acción omite: {{formatted}}",
-        "admissionState": "El estado de revisión no permite esta acción: {{formatted}}"
+        "admissionState": "El estado de revisión no permite esta acción: {{formatted}}",
+        "lockMacos": "Bloquear no es compatible con macOS: {{formatted}}",
+        "lockOsNotSupported": "Bloquear no es compatible con este dispositivo: {{formatted}}",
+        "lockAgentUpgrade": "Agente anterior a {{version}}: {{formatted}}"
       },
       "devices": "Dispositivos que abarca esta decisión",
       "deviceReported": "Seleccionados por {{fields}}, valores que los dispositivos informan sobre sí mismos.",

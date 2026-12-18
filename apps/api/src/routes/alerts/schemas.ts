@@ -112,6 +112,16 @@ export const unsuppressAlertSchema = z.object({
 });
 
 // Notification Channels schemas
+
+// Per-channel message templates (#14411). Only these two keys exist; strict so
+// a typo is a 400 instead of a silently dropped template. An empty object
+// clears both.
+export const MAX_CHANNEL_TEMPLATE_LENGTH = 5000;
+export const channelTemplatesSchema = z.object({
+  alert_triggered: z.string().max(MAX_CHANNEL_TEMPLATE_LENGTH).optional(),
+  alert_resolved: z.string().max(MAX_CHANNEL_TEMPLATE_LENGTH).optional()
+}).strict();
+
 export const listChannelsSchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
@@ -128,6 +138,7 @@ export const createChannelSchema = z.object({
   name: z.string().min(1).max(255),
   type: z.enum(NOTIFICATION_CHANNEL_TYPES),
   config: z.record(z.string(), z.unknown()), // JSONB for type-specific config
+  templates: channelTemplatesSchema.optional(),
   enabled: z.boolean().default(true),
   // Feature #4: per-channel notification throttle. null/omitted = unlimited.
   throttleMaxPerWindow: z.number().int().min(1).max(10000).nullable().optional(),
@@ -137,6 +148,7 @@ export const createChannelSchema = z.object({
 export const updateChannelSchema = z.object({
   name: z.string().min(1).max(255).optional(),
   config: z.record(z.string(), z.unknown()).optional(),
+  templates: channelTemplatesSchema.optional(),
   enabled: z.boolean().optional(),
   throttleMaxPerWindow: z.number().int().min(1).max(10000).nullable().optional(),
   throttleWindowSeconds: z.number().int().min(60).max(86400).optional()

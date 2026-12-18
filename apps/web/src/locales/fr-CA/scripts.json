@@ -362,7 +362,7 @@
       "no_admitted_members": "Le groupe examiné ne contient aucun appareil admis.",
       "policy_inactive": "La politique de configuration n'est pas active.",
       "all_devices_in_maintenance": "Tous les appareils ciblés étaient dans une fenêtre de maintenance.",
-      "all_devices_covered": "Chaque appareil ciblé était déjà couvert par une exécution précédente."
+      "all_devices_covered": "Tous les appareils ciblés ont déjà exécuté cette automatisation pendant leur période de silence."
     },
     "notAdmitted_one": "{{count}} proposition non admise",
     "notAdmitted_other": "{{count}} propositions non admises",

@@ -84,6 +84,7 @@ curl -X POST https://breeze.yourdomain.com/api/v1/auth/refresh \
 | `GET` | `/devices/attention-counts?ids=…` | Open alert and ticket counts for up to 100 devices at once (the devices list's **Attention** column). Comma-separated ids; more than 100 is refused. |
 | `GET` | `/devices/:id/billing` | Which contract line, if any, bills this device. Requires **partner or system scope** plus both `devices:read` and `contracts:read`. Returns the covering contract and line with how it matched (organization-wide, site, role, or group), or a reason the device is not billable. A device-group evaluation failure is reported as an error rather than as "not covered". |
 | `DELETE` | `/devices/:id` | Decommission device |
+| `GET` | `/devices/:id/scripts` | The device's 50 most recent script runs, newest first. Requires `scripts:read`. From v0.133.0 each run carries `deliverBy`: the ISO time a run still waiting for delivery (`pending` or `queued`, command not yet sent) expires, or `null` once it was delivered or finished, or for an older command with no deadline. See [Script Execution History on a device](/features/scripts/#script-execution-history-on-a-device) |
 | `GET` | `/devices/:id/placement` | Physical placement (room, rack, rack unit, height in U). Requires `devices:read` |
 | `PUT` | `/devices/:id/placement` | Set the placement; an all-`null` body removes it. Requires `devices:write` and MFA |
 | `DELETE` | `/devices/:id/placement` | Remove the placement. Requires `devices:write` and MFA |

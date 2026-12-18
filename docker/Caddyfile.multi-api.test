@@ -7,9 +7,9 @@
 # shipped file; apps/api/src/config/multiApiTestTopology.test.ts compares them.
 # Change Caddyfile.prod first, then mirror it here.
 #
-# The slot routes are not in here: at start the caddy service renders this file
-# with render-caddy-api-slots.sh, as a shipped multi-API proxy renders
-# Caddyfile.prod (#13656 W3a2).
+# The slot routes and the AI pin are not in here: at start the caddy service
+# renders this file with render-caddy-api-slots.sh, as a shipped multi-API proxy
+# renders Caddyfile.prod (#13656 W3a2, W4d).
 #
 # Left out because nothing here uses them yet: the tunnel host guard, the Apple
 # app association, the billing and web carve-outs, log redaction (the stack

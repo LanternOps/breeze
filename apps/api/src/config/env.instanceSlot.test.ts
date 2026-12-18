@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { breezeApiSlots, breezeInstanceSlot, remoteTicketV3Enabled } from './env';
+import { breezeAiSlot, breezeApiSlots, breezeInstanceSlot, isAiProcess, remoteTicketV3Enabled } from './env';
 
 describe('BREEZE_INSTANCE_SLOT and BREEZE_REMOTE_TICKET_V3 (#13656 W3a1)', () => {
   afterEach(() => { vi.unstubAllEnvs(); });
@@ -30,4 +30,37 @@ describe('BREEZE_INSTANCE_SLOT and BREEZE_REMOTE_TICKET_V3 (#13656 W3a1)', () =>
       expect(remoteTicketV3Enabled()).toBe(expected);
     },
   );
+});
+
+describe('BREEZE_AI_SLOT (#13656 W4d)', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each<[string | undefined, string | undefined, string | null]>([
+    // No slots: there is one process and no AI slot to name.
+    [undefined, undefined, null], ['', 'api-2', null], [' , ', 'api-1', null],
+    // The first slot by default.
+    ['api-1,api-2', undefined, 'api-1'], ['api-1,api-2', '', 'api-1'], ['api-1,api-2', '  ', 'api-1'],
+    ['api-2 api-1', undefined, 'api-2'],
+    ['api-1,api-2', 'api-2', 'api-2'], ['api-1,api-2', ' api-2 ', 'api-2'],
+    // Not a listed slot: boot refuses it (validate.ts); read as the default meanwhile.
+    ['api-1,api-2', 'api-3', 'api-1'], ['api-1,api-2', 'API-2', 'api-1'],
+  ])('slots %j with BREEZE_AI_SLOT %j: the AI slot is %j', (slots, aiSlot, expected) => {
+    vi.stubEnv('BREEZE_API_SLOTS', slots);
+    vi.stubEnv('BREEZE_AI_SLOT', aiSlot);
+    expect(breezeAiSlot()).toBe(expected);
+  });
+
+  it.each<[string | undefined, string | undefined, string | undefined, boolean]>([
+    // One process serves AI sessions, as on main.
+    [undefined, undefined, undefined, true], [undefined, 'api-2', 'api-1', true],
+    ['api-1,api-2', 'api-1', undefined, true], ['api-1,api-2', 'api-2', undefined, false],
+    ['api-1,api-2', 'api-2', 'api-2', true], ['api-1,api-2', 'api-1', 'api-2', false],
+    // A process without a slot of its own (a worker) is never the AI process.
+    ['api-1,api-2', undefined, undefined, false],
+  ])('slots %j, this slot %j, BREEZE_AI_SLOT %j: the AI process is %s', (slots, own, aiSlot, expected) => {
+    vi.stubEnv('BREEZE_API_SLOTS', slots);
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', own);
+    vi.stubEnv('BREEZE_AI_SLOT', aiSlot);
+    expect(isAiProcess()).toBe(expected);
+  });
 });

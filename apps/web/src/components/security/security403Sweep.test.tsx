@@ -23,6 +23,7 @@ vi.mock('../../lib/featureFlags', async (importOriginal) => ({
   ENABLE_EDR_INTEGRATIONS: true,
 }));
 
+import { useOrgStore } from '../../stores/orgStore';
 import AdminAuditPage from './AdminAuditPage';
 import AntivirusPage from './AntivirusPage';
 import DeviceSecurityStatus from './DeviceSecurityStatus';
@@ -113,6 +114,8 @@ async function renderSettled(element: React.ReactElement) {
 describe('403 is a permissions state, not a retryable error (#2472)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The shared device lists mount only once the switcher has resolved.
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never);
   });
 
   describe.each(CONVERTED)('%s', (_name, element, deniedTestId) => {
@@ -173,6 +176,7 @@ const okJson = (payload: unknown) =>
 describe('a failed read is never rendered as an all-clear (#2472)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never);
   });
 
   it('AntivirusPage: a failed /security/dashboard shows "—", not a fabricated 0% coverage', async () => {

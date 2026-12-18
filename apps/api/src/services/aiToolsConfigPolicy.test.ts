@@ -857,9 +857,24 @@ describe('configuration policy AI tools', () => {
       expect(vi.mocked(addFeatureLink).mock.calls[0]?.[3]).toEqual(inlineSettings);
     });
 
-    it('refuses two triggers with TRIGGER_LIMIT, nothing written', async () => {
-      const out = await addWith(triggerSettings({
+    it('accepts two triggers (#13838: the worker runs every trigger)', async () => {
+      const inlineSettings = triggerSettings({
         triggers: [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }, { kind: 'event', eventType: 'device.online' }],
+      });
+      expect((await addWith(inlineSettings)).success).toBe(true);
+      expect(vi.mocked(addFeatureLink).mock.calls[0]?.[3]).toEqual(inlineSettings);
+    });
+
+    it('refuses six triggers with TRIGGER_LIMIT, nothing written', async () => {
+      const out = await addWith(triggerSettings({
+        triggers: [
+        { kind: 'schedule', cron: '0 1 * * *', timezone: 'UTC' },
+        { kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
+        { kind: 'schedule', cron: '0 3 * * *', timezone: 'UTC' },
+        { kind: 'event', eventType: 'device.online' },
+        { kind: 'event', eventType: 'device.offline' },
+        { kind: 'event', eventType: 'alert.triggered' },
+      ],
       }));
       expect(out.code).toBe('TRIGGER_LIMIT');
       expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
@@ -885,7 +900,7 @@ describe('configuration policy AI tools', () => {
       expect(out).toEqual({ error: 'Automation "Nightly alert": triggers and the legacy trigger fields disagree.', code: 'TRIGGER_CONFLICT' });
     });
 
-    it('update refuses two triggers with TRIGGER_LIMIT, nothing written', async () => {
+    it('update refuses six triggers with TRIGGER_LIMIT, nothing written', async () => {
       vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy' } as any);
       const chain: Record<string, unknown> = {};
       chain.from = () => chain;
@@ -897,7 +912,9 @@ describe('configuration policy AI tools', () => {
       const out = JSON.parse(await tools.get('manage_policy_feature_link')!.handler({
         action: 'update', configPolicyId: POLICY_ID, featureLinkId: 'link-1',
         inlineSettings: triggerSettings({ triggers: [
-          { kind: 'event', eventType: 'device.online' }, { kind: 'event', eventType: 'device.offline' },
+          { kind: 'schedule', cron: '0 1 * * *', timezone: 'UTC' }, { kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
+          { kind: 'schedule', cron: '0 3 * * *', timezone: 'UTC' }, { kind: 'event', eventType: 'device.online' },
+          { kind: 'event', eventType: 'device.offline' }, { kind: 'event', eventType: 'alert.triggered' },
         ] }),
       }, makeAuth()));
       expect(out.code).toBe('TRIGGER_LIMIT');

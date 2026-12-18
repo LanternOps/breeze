@@ -362,7 +362,7 @@
       "no_admitted_members": "Il gruppo revisionato non ha dispositivi ammessi.",
       "policy_inactive": "Il criterio di configurazione non è attivo.",
       "all_devices_in_maintenance": "Tutti i dispositivi di destinazione erano in una finestra di manutenzione.",
-      "all_devices_covered": "Ogni dispositivo di destinazione era già coperto da un'esecuzione precedente."
+      "all_devices_covered": "Tutti i dispositivi di destinazione hanno già eseguito questa automazione nel periodo di quiete."
     },
     "notAdmitted_one": "{{count}} proposta non ammessa",
     "notAdmitted_other": "{{count}} proposte non ammesse",

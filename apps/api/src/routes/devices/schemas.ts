@@ -396,6 +396,9 @@ export const createCommandSchema = z
       'reboot',
       'reboot_safe_mode',
       'shutdown',
+      // #14375: locks the signed-in session(s); refused for devices whose
+      // agent cannot (services/deviceLock.ts).
+      'lock',
       'update',
       'collect_evidence',
       'execute_containment',
@@ -443,7 +446,7 @@ export const BULK_COMMAND_MAX_DEVICES = 500;
 
 export const bulkCommandSchema = z.object({
   deviceIds: z.array(z.string().guid()).min(1).max(BULK_COMMAND_MAX_DEVICES),
-  type: z.enum(['script', 'reboot', 'reboot_safe_mode', 'shutdown', 'update', 'collect_evidence', 'execute_containment', 'wake', 'refresh_inventory']),
+  type: z.enum(['script', 'reboot', 'reboot_safe_mode', 'shutdown', 'lock', 'update', 'collect_evidence', 'execute_containment', 'wake', 'refresh_inventory']),
   payload: z.any().optional(),
   bitLockerChoice: bitLockerChoiceField,
 }).superRefine(refuseChoiceOnNonRestart);

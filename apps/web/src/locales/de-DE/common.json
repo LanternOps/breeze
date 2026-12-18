@@ -584,7 +584,11 @@
         "decommissioned": "Entfernt"
       },
       "softwareName": "Softwarename",
-      "softwareVersion": "Softwareversion"
+      "softwareVersion": "Softwareversion",
+      "watchdogStatus": {
+        "connected": "Verbunden",
+        "failover": "Ausfallmodus"
+      }
     },
     "groupExecution": {
       "skip": "Skripte, Automatisierungen und Softwarebereitstellungen überspringen diese Gruppe.",

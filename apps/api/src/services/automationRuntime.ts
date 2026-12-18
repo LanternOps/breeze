@@ -5186,6 +5186,10 @@ async function admitConfigPolicyAutomationRun(
     occurrenceKey?: string;
     /** Stored members of the reviewed groups it targets that no person admitted (#13824); null when it targets none. */
     devicesNotAdmitted?: number | null;
+    /** #13838 (C10) — the item's trigger that created the run. */
+    trigger?: ConfigPolicyRunTrigger | null;
+    /** The id a created row takes (see `recordConfigPolicyAutomationRun`). */
+    runId?: string;
   },
   actions: readonly AutomationAction[] | null,
   requireOwner: boolean,
@@ -5256,6 +5260,7 @@ async function admitConfigPolicyAutomationRun(
     const insert = tx
       .insert(automationRuns)
       .values({
+        ...(options.runId ? { id: options.runId } : {}),
         automationId: null,
         configPolicyId: context.configPolicyId,
         configItemName: options.automation.name,
@@ -5266,6 +5271,8 @@ async function admitConfigPolicyAutomationRun(
         devicesSucceeded: 0,
         devicesFailed: 0,
         devicesNotAdmitted: options.devicesNotAdmitted ?? null,
+        triggerKind: options.trigger?.kind ?? null,
+        triggerKey: options.trigger?.key ?? null,
         occurrenceKey: options.occurrenceKey ?? null,
         targetDeviceIds: admittedTargetIds,
         targetDeviceIncarnations: targetDeviceIncarnationsSql(admittedTargetIds),
@@ -5333,6 +5340,12 @@ async function admitConfigPolicyAutomationRun(
  */
 export const CONFIG_POLICY_NOT_RUN_SUFFIX = ':not-run';
 
+/** #13838 (C10) — the trigger of a configuration-policy item a run records. */
+export interface ConfigPolicyRunTrigger {
+  kind: 'schedule' | 'event' | 'webhook' | 'manual';
+  key: string;
+}
+
 /**
  * The reason text stored on a failed-admission row. `automation_runs.logs` is
  * readable by the policy's tenant, so a database error (whose message carries
@@ -5365,6 +5378,8 @@ export async function recordConfigPolicyAutomationRunNotStarted(options: {
   details?: Record<string, unknown>;
   /** See `admitConfigPolicyAutomationRun`. */
   devicesNotAdmitted?: number | null;
+  /** See `admitConfigPolicyAutomationRun`. */
+  trigger?: ConfigPolicyRunTrigger | null;
 }): Promise<AutomationRunRow | null> {
   const devicesTargeted = options.targetDeviceIds?.length ?? 0;
   const failed = options.status === 'failed';
@@ -5383,6 +5398,8 @@ export async function recordConfigPolicyAutomationRunNotStarted(options: {
         devicesSucceeded: 0,
         devicesFailed: failed ? devicesTargeted : 0,
         devicesNotAdmitted: options.devicesNotAdmitted ?? null,
+        triggerKind: options.trigger?.kind ?? null,
+        triggerKey: options.trigger?.key ?? null,
         occurrenceKey: options.occurrenceKey
           ? `${options.occurrenceKey}${CONFIG_POLICY_NOT_RUN_SUFFIX}`
           : null,
@@ -5422,6 +5439,7 @@ async function admitConfigPolicyRunOrRecordFailure(
     targetDeviceIds: string[];
     triggeredBy: string;
     occurrenceKey?: string;
+    trigger?: ConfigPolicyRunTrigger | null;
   },
   actions: readonly AutomationAction[] | null,
 ): Promise<Awaited<ReturnType<typeof admitConfigPolicyAutomationRun>>> {
@@ -5440,6 +5458,7 @@ async function admitConfigPolicyRunOrRecordFailure(
         reason: `Config policy automation run could not start: ${configPolicyAdmissionFailureReason(error)}`,
         targetDeviceIds: options.targetDeviceIds,
         ...(options.occurrenceKey ? { occurrenceKey: options.occurrenceKey } : {}),
+        trigger: options.trigger ?? null,
       });
     } catch (recordError) {
       console.error(
@@ -5491,6 +5510,16 @@ export async function recordConfigPolicyAutomationRun(options: {
   occurrenceKey: string;
   /** See `admitConfigPolicyAutomationRun`. */
   devicesNotAdmitted?: number | null;
+  /** See `admitConfigPolicyAutomationRun`. */
+  trigger?: ConfigPolicyRunTrigger | null;
+  /** Extra details on the run's first log line. */
+  details?: Record<string, unknown>;
+  /**
+   * The id the run row takes when this call creates it (#13838: the quiet
+   * period claims devices under it before the row exists). A replay that
+   * finds the occurrence's row returns that row whatever its id.
+   */
+  runId?: string;
 }): Promise<{ runId: string; reused: boolean }> {
   const admission = await withAutomationRuntimeDb(() => admitConfigPolicyAutomationRun(options, null, true));
   return { runId: admission.run.id, reused: admission.reused };
@@ -5518,6 +5547,8 @@ export async function executeConfigPolicyAutomationRun(
      * admitting a second one.
      */
     occurrenceKey?: string;
+    /** #13838 — the trigger the recorded run names, for a failed-admission record. */
+    trigger?: ConfigPolicyRunTrigger | null;
   } = {},
 ): Promise<{
   runId: string;
@@ -5534,7 +5565,7 @@ export async function executeConfigPolicyAutomationRun(
     // pre-authorization runtime contract. No action can be dispatched because
     // parsing failed, so this branch deliberately skips reference resolution.
     const admission = await admitConfigPolicyRunOrRecordFailure(
-      { automation, configPolicyId, targetDeviceIds, triggeredBy, occurrenceKey },
+      { automation, configPolicyId, targetDeviceIds, triggeredBy, occurrenceKey, trigger: options.trigger ?? null },
       null,
     );
     // A replay of an occurrence that already finished reports that outcome;
@@ -5562,7 +5593,7 @@ export async function executeConfigPolicyAutomationRun(
     };
   }
   const admission = await admitConfigPolicyRunOrRecordFailure(
-    { automation, configPolicyId, targetDeviceIds, triggeredBy, occurrenceKey },
+    { automation, configPolicyId, targetDeviceIds, triggeredBy, occurrenceKey, trigger: options.trigger ?? null },
     actions,
   );
   if (!admission.resolvedReferences) {

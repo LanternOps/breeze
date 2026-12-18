@@ -141,6 +141,7 @@ import {
   reserveAiBudget,
   type ReserveAiBudgetResult,
 } from '../services/aiBudgetReservations';
+import { aiProcessPin } from '../middleware/aiProcessPin';
 
 /**
  * Topology answer cache key (M4 Task 3): moves whenever the dispatch identity
@@ -245,6 +246,8 @@ const requireAiSessionsReadAll = requirePermission(
 const requireTicketsWrite = requirePermission(PERMISSIONS.TICKETS_WRITE.resource, PERMISSIONS.TICKETS_WRITE.action);
 
 aiRoutes.use('*', authMiddleware);
+// #13656 W4d: after authentication, the AI session routes run on the AI slot's process only (services/apiSlots.ts item 8).
+aiRoutes.use('/sessions/*', aiProcessPin());
 
 // ============================================
 // Session CRUD

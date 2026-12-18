@@ -70,7 +70,7 @@ export function isCommandQueueable(status: string): boolean {
  * status — `offline` included — is queued and runs on reconnect, so those devices
  * deliberately stay in the batch.
  *
- * `shutdown` / `lock` / `reboot_safe_mode` have no bulk button today, but
+ * `shutdown` / `reboot_safe_mode` have no bulk button today, but
  * runBulkAction's switch already routes them through sendBulkCommand, so they are
  * classified up front: wiring a button later must not silently skip the gate.
  *

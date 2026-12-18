@@ -33,7 +33,7 @@ import (
 //   - An older helper ignores the member and last-entry-wins hands it the entry
 //     it had, so a rollback costs a full check and nothing else. Whatever it
 //     appends cannot be trusted to keep records honest (it does not know to
-//     retract them before overwriting an object), so readJournal drops every
+//     retract them before overwriting an object), so scanJournal drops every
 //     record older than a header update that lacks VerificationAware.
 //   - A torn last line drops every record too, since it may be a lost retraction
 //     (see journal_tail.go). The entries stay.
@@ -267,7 +267,7 @@ func (j *snapshotJournal) appendEvidenceLine(key string, line journalEntryLine) 
 }
 
 func (j *snapshotJournal) poisonEvidence(err error) {
-	if poisonErr := poisonJournalFile(j.path); poisonErr != nil {
+	if poisonErr := poisonJournalFile(j.location); poisonErr != nil {
 		slog.Error("could not retract a backup verification record or poison the journal",
 			"path", j.path, "error", errors.Join(err, poisonErr).Error())
 	} else {

@@ -1,7 +1,39 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`the proxy file rendered from BREEZE_API_SLOTS > two slots add one route each and the refusal of any other, and change nothing else 1`] = `
-"  # --- API slots (rendered from BREEZE_API_SLOTS by render-caddy-api-slots.sh) ---
+"  # --- AI sessions on the AI slot: the streaming ones (rendered by render-caddy-api-slots.sh) ---
+  @aiPinnedStreaming path /api/v1/helper/chat/sessions/*/messages /api/v1/ai/sessions/*/stream
+  handle @aiPinnedStreaming {
+    reverse_proxy api-1:3001 {
+      flush_interval -1
+      header_up -Cf-Client-Cert-Verified
+      header_up -Cf-Client-Cert-Serial
+      header_up -Cf-Client-Cert-Der-Base64
+      header_up -Cf-Client-Cert-Sha256
+    }
+  }
+  # --- AI sessions on the AI slot (rendered from BREEZE_API_SLOTS and BREEZE_AI_SLOT by render-caddy-api-slots.sh) ---
+  @aiPinned path /api/v1/ai/sessions /api/v1/ai/sessions/* /api/v1/ai/script-builder /api/v1/ai/script-builder/* /api/v1/ai/script-proposals/*/request-changes /api/v1/client-ai/sessions /api/v1/client-ai/sessions/* /api/v1/helper/chat/*
+  handle @aiPinned {
+    encode zstd gzip
+    map {http.request.header.Cf-Client-Cert-Verified} {breeze_agent_cert_verified} {
+      true true
+      default false
+    }
+    map {http.request.header.Cf-Client-Cert-Verified} {breeze_agent_cert_serial} {
+      true {http.request.header.Cf-Client-Cert-Serial}
+      default ""
+    }
+    reverse_proxy api-1:3001 {
+      header_up X-Breeze-Client-Cert-Verified {breeze_agent_cert_verified}
+      header_up X-Breeze-Client-Cert-Serial {breeze_agent_cert_serial}
+      header_up -Cf-Client-Cert-Verified
+      header_up -Cf-Client-Cert-Serial
+      header_up -Cf-Client-Cert-Der-Base64
+      header_up -Cf-Client-Cert-Sha256
+    }
+  }
+  # --- API slots (rendered from BREEZE_API_SLOTS by render-caddy-api-slots.sh) ---
   request_header -X-Breeze-Api-Slot
   @apiSlot_api-1 path /i/api-1/api/v1/remote/sessions /i/api-1/api/v1/remote/sessions/* /i/api-1/api/v1/desktop-ws/* /i/api-1/api/v1/tunnels /i/api-1/api/v1/tunnels/* /i/api-1/api/v1/tunnel-ws/* /i/api-1/api/v1/tunnel-http/* /i/api-1/api/v1/vnc-viewer/* /i/api-1/api/v1/devices/*/sessions/live
   handle @apiSlot_api-1 {

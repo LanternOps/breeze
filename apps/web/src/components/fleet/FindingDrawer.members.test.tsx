@@ -191,8 +191,6 @@ describe('FindingDrawer members on the shared device list', () => {
     expect(within(t).getByText('host-1')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId(`${LIST}-pager-next`));
     await waitFor(() => expect(lastQuery(server).page).toBe(2));
-    fireEvent.click(await screen.findByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
-    expect(await screen.findByTestId(`${LIST}-bulk`)).toBeInTheDocument();
 
     // The URL still carries the previous finding's list state beside the new id.
     window.history.replaceState(null, '', `/fleet#${FINDING_B}&members.page=2&members.sort=fleetFinding.sourceKind.asc`);
@@ -209,8 +207,6 @@ describe('FindingDrawer members on the shared device list', () => {
     release();
     expect(within(await table()).getByText('host-7')).toBeInTheDocument();
     expect(screen.queryByText('host-1')).toBeNull();
-    // The selection of the previous finding's rows is gone.
-    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
   });
 
   it("a finding in another organization reads that organization's devices", async () => {
@@ -224,15 +220,14 @@ describe('FindingDrawer members on the shared device list', () => {
     expect(server.queries.filter((q) => findingOf(q) === FINDING_B && q.scope.orgIds?.[0] !== ORG_B)).toEqual([]);
   });
 
-  it('offers no bulk action and no member action of its own: the drawer acts on the finding', async () => {
+  it('offers no row selection, no bulk action and no member action of its own: the drawer acts on the finding', async () => {
     serve();
     render(<FindingDrawer findingId={FINDING_A} onClose={vi.fn()} onRemediate={vi.fn()} />);
     await table();
-    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
-    const bar = await screen.findByTestId(`${LIST}-bulk`);
-    // Ticking feeds Export selection; the bar offers no action and does not blame the permissions.
-    expect(within(bar).getAllByRole('button').map((b) => b.getAttribute('data-testid'))).toEqual([`${LIST}-bulk-clear`]);
-    expect(screen.queryByTestId(`${LIST}-bulk-empty-hint`)).toBeNull();
+    // No bulk action applies to a finding's members, so no row checkboxes and no empty bar (#13852).
+    expect(screen.queryByTestId(`${LIST}-table-select-page`)).toBeNull();
+    expect(screen.queryAllByTestId(`${LIST}-table-select-agent:${uuid(1)}`)).toEqual([]);
+    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
     // The row menu holds only what every device list adds for a permitted user: Start chat.
     const rowId = `agent:${uuid(1)}`;
     fireEvent.click(within(await table()).getByTestId(`${LIST}-menu-${rowId}`));
@@ -245,7 +240,7 @@ describe('FindingDrawer members on the shared device list', () => {
 });
 
 describe('FindingDrawer members inside the shared Drawer', () => {
-  it('draws the list, its selection bar and the finding actions in the drawer, the list in the scrolling body', async () => {
+  it('draws the list and the finding actions in the drawer, the list in the scrolling body', async () => {
     serve();
     render(<FindingDrawer findingId={FINDING_A} onClose={vi.fn()} onRemediate={vi.fn()} />);
     const t = await table();
@@ -253,14 +248,7 @@ describe('FindingDrawer members inside the shared Drawer', () => {
     const members = screen.getByTestId('finding-drawer-members');
     expect(body).toContainElement(members);
     expect(members).toContainElement(t);
-    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
-    const bar = await screen.findByTestId(`${LIST}-bulk`);
-    // The bar is the one the section's sticky rule names, inside the scrolling body.
-    expect(members).toContainElement(bar);
-    expect(members.className).toContain(`[&_[data-testid=${LIST}-bulk]]:sticky`);
-    expect(within(bar).getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('1');
-    fireEvent.click(within(bar).getByTestId(`${LIST}-bulk-clear`));
-    await waitFor(() => expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull());
+    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
     // The finding's actions sit below the body, outside the scroll.
     expect(body).not.toContainElement(screen.getByTestId('finding-remediate'));
     expect(screen.getByTestId('finding-drawer')).toContainElement(screen.getByTestId('finding-remediate'));

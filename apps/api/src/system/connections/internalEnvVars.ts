@@ -785,5 +785,6 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // Several API processes (#13656 W3a1); documented when that topology ships
   BREEZE_INSTANCE_SLOT: 'stable name of one API process among several (unset with one)',
   BREEZE_API_SLOTS: 'slots the proxy routes to, when there are several API processes (unset with one)',
+  BREEZE_AI_SLOT: 'the slot whose API process serves every AI session, when there are several (unset: the first slot)',
   BREEZE_REMOTE_TICKET_V3: 'rollout switch: bind viewer tickets to the API process that owns the agent socket',
 };

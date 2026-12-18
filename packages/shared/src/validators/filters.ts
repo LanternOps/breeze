@@ -44,22 +44,16 @@ export const filterOperatorSchema = z.enum([
 // Filter Value Schemas
 // ============================================
 
-// `between` on a number field. MUST be tried before `dateRangeValueSchema`:
-// `z.coerce.date()` accepts a plain number as epoch-milliseconds, so
-// `{ from: 10, to: 90 }` — a perfectly ordinary "metrics.cpuPercent between
-// 10 and 90" — used to parse as the date range 1970-01-01T00:00:00.010Z ..
-// .090Z and was then compared against a numeric column. Discovered while
-// fixing #3369. The web UI hides numeric `between`
-// (apps/web/src/components/filters/filterFields.ts), which is why it went
-// unnoticed, but the REST API, dynamic groups and the AI fleet tool accept it.
-const numberRangeValueSchema = z.object({
-  from: z.number(),
-  to: z.number()
-});
-
-const dateRangeValueSchema = z.object({
-  from: z.coerce.date(),
-  to: z.coerce.date()
+// `between`: each end as sent, a number, a text or a Date, never coerced.
+// Only the column decides what an end must be (the API's request-rule check,
+// `apps/api/src/services/requestRule.ts`), and this schema does not know the
+// column. It used to coerce: `{ from: 10, to: 90 }` parsed as a date range in
+// January 1970 (#3369), and later `{ from: "10", to: "90" }` on a number field
+// parsed as dates in 2001 and 1990, and `"2026-02-30"` as 2 March (#14387).
+const rangeEndSchema = z.union([z.number(), z.string(), z.date()]);
+const rangeValueSchema = z.object({
+  from: rangeEndSchema,
+  to: rangeEndSchema
 });
 
 const relativeTimeValueSchema = z.object({
@@ -73,25 +67,18 @@ export const softwareVersionValueSchema = z.object({
 });
 
 // Union order is significant throughout: Zod returns the FIRST branch that
-// parses, so a broader branch placed earlier shadows a narrower one. `z.string()`
-// leading means an ISO date string stays a string (harmless — Postgres coerces
-// it against the column), while `z.coerce.date()` only ever fires for a real
-// `Date` instance or inside the range schemas.
-//
-// The arrays MUST come before `z.coerce.date()`: coercion calls `new Date(v)`,
-// and `new Date(['server-1'])` stringifies the one-element array and parses it
-// as 2001-01-01. A single "is any of" / "has" selection such as `['Floor 2']`
-// was turned into a Date, and the filter engine then failed with "Value must
-// be array" (#8760 review).
+// parses, so a broader branch placed earlier shadows a narrower one. No branch
+// coerces: every value parses as the same value, in the same kind, that was
+// sent (#14387). A Date is accepted only as a Date (an internal caller's), and
+// the API stores it as its ISO text.
 export const filterValueSchema = z.union([
   z.string(),
   z.number(),
   z.boolean(),
   z.array(z.string()),
   z.array(z.number()),
-  z.coerce.date(),
-  numberRangeValueSchema,
-  dateRangeValueSchema,
+  z.date(),
+  rangeValueSchema,
   relativeTimeValueSchema,
   // Required name/version keys cannot match the existing range/time branches.
   // Keep this after those branches so their existing precedence is preserved.
@@ -102,7 +89,15 @@ export const filterValueSchema = z.union([
 // Filter Condition Schemas
 // ============================================
 
-export const filterConditionSchema = z.object({
+/** Operators that read no value: a stored condition may hold `value: null` for one. */
+const VALUELESS_FILTER_OPERATORS: ReadonlySet<string> = new Set(['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty']);
+
+/**
+ * A condition's keys, unrefined: for a caller that extends it with its own
+ * value schema (the AI fleet tools). A request or stored condition is read
+ * with `filterConditionSchema`.
+ */
+export const filterConditionFieldsSchema = z.object({
   field: z
     .string()
     .min(1)
@@ -114,8 +109,16 @@ export const filterConditionSchema = z.object({
       return /^[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)*$/.test(field);
     }, 'Invalid filter field key format'),
   operator: filterOperatorSchema,
-  value: filterValueSchema.optional()
+  // Null is read only where the operator takes no value (refined below): the
+  // group routes store any value, so a stored `isNull` condition can hold
+  // `value: null`, and it is read as stored, unchanged (#14387).
+  value: filterValueSchema.nullable().optional()
 });
+
+export const filterConditionSchema = filterConditionFieldsSchema.refine(
+  (condition) => condition.value !== null || VALUELESS_FILTER_OPERATORS.has(condition.operator),
+  { message: 'A null value is read only on an operator that takes no value', path: ['value'] },
+);
 
 type FilterConditionGroupShape = {
   operator: 'AND' | 'OR';

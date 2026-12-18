@@ -44,7 +44,8 @@ export async function claimConfigPolicyRunExecution(runId: string, jobId: string
  * stage wrote does not stay `running` with nothing left to finish it.
  *
  * One transaction, the run row locked first (as every ledger writer does):
- * only a still-`running` row that is this policy's run of this automation,
+ * only a still-`running` row that is this policy's run of this automation
+ * (its occurrence key starts with the automation id or, #13838, its item key),
  * that no other job holds (unclaimed, or claimed by this job), that has no
  * action row and no device row past `pending` is closed. Device rows an
  * earlier attempt seeded (`pending`) before it stopped, with no action seeded,
@@ -57,6 +58,13 @@ export async function closeUnexecutedConfigPolicyRun(input: {
   runId: string;
   jobId: string;
   configPolicyAutomationId: string;
+  /**
+   * #13838 (C10) — the automation's item key, when known: its runs' occurrence
+   * keys start with it (`<itemKey>:<triggerKey>:…`); null for an automation
+   * that was deleted, whose new-format runs are then left (an unclaimed run
+   * holds no device, see `runningItemRunsHolding`).
+   */
+  itemKey: string | null;
   configPolicyId: string;
   /** `cancelled` when the automation was disabled, retired or deleted. */
   status: 'completed' | 'cancelled' | 'failed';
@@ -87,7 +95,10 @@ export async function closeUnexecutedConfigPolicyRun(input: {
         eq(automationRuns.status, 'running'),
         isNull(automationRuns.automationId),
         eq(automationRuns.configPolicyId, input.configPolicyId),
-        sql`starts_with(${automationRuns.occurrenceKey}, ${`${input.configPolicyAutomationId}:`})`,
+        input.itemKey
+          ? sql`(starts_with(${automationRuns.occurrenceKey}, ${`${input.configPolicyAutomationId}:`})
+                 OR starts_with(${automationRuns.occurrenceKey}, ${`${input.itemKey}:`}))`
+          : sql`starts_with(${automationRuns.occurrenceKey}, ${`${input.configPolicyAutomationId}:`})`,
         sql`(${automationRuns.executionClaimedAt} IS NULL OR ${automationRuns.executionClaimedBy} = ${input.jobId})`,
         sql`NOT EXISTS (SELECT 1 FROM automation_action_results aar WHERE aar.run_id = ${automationRuns.id})`,
         sql`NOT EXISTS (SELECT 1 FROM automation_run_device_results rdr WHERE rdr.run_id = ${automationRuns.id} AND rdr.status <> 'pending')`,

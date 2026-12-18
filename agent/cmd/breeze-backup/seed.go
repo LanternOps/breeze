@@ -12,10 +12,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// W04c will advertise version 1 on supported helpers once reconciliation
-// ships. Broker digest capabilities alone never opt a helper into seeding.
-const backupSeedProtocolVersion = 0
-
 func (p backupRunPayload) seedConfig(version int) (*backup.SeedConfig, error) {
 	hasSeed := len(p.Seed) != 0 && string(p.Seed) != "null"
 	// Ordinary jobs check for stale state even after a helper downgrade.
