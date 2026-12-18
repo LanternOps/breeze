@@ -90,12 +90,17 @@ describe('Wake-on-LAN through the process that does not hold the relay (#14332)'
     const target = targets[1]!;
     relay.close();
     await eventually('the relay\'s lease released', 10_000, async () => (await ownerOf(redis, relay.agentId)) === undefined || undefined);
-    // Online in the database, as a device is between a dropped socket and its offline sweep.
-    sql(`UPDATE devices SET status = 'online' WHERE id = '${relay.deviceId}'`);
-
-    const res = await wake(target.deviceId);
-    expect(res.status).toBe(412);
-    expect(await res.json()).toMatchObject({ code: 'WS_SEND_FAILED', error: expect.stringContaining('next check-in') });
+    // Online in the database, as a device is between a dropped socket and its
+    // offline sweep. The close handler can still mark it offline after this
+    // write, and the wake then finds no relay: set it again and retry.
+    const answer = await eventually('a wake answered queued through api-1', 20_000, async () => {
+      sql(`UPDATE devices SET status = 'online' WHERE id = '${relay.deviceId}'`);
+      const res = await wake(target.deviceId);
+      const body = await res.json() as { code?: string; error?: string };
+      if (body.code === 'NO_RELAY') return undefined;
+      return { status: res.status, body };
+    });
+    expect(answer).toMatchObject({ status: 412, body: { code: 'WS_SEND_FAILED', error: expect.stringContaining('next check-in') } });
 
     const [outcome, status, deadlineAligned, orgStamped, commandId] = attemptAndCommand(target.deviceId).split(' ');
     expect({ outcome, status, deadlineAligned, orgStamped }).toEqual({

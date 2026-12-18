@@ -120,11 +120,13 @@ describe('a relayed send waits on the owner for its follow-up deliveries (#14423
     const later = command('later');
     const relayed = relayA.dispatchCommandToAgent(agentId, later, { forceRelay: true });
 
-    // Long enough for B's consumer to take the job and, before this change, write it.
-    await new Promise((resolve) => { setTimeout(resolve, 750); });
-    expect(received).toEqual([]);
-
-    owed.release();
+    try {
+      // Long enough for B's consumer to take the job and, before this change, write it.
+      await new Promise((resolve) => { setTimeout(resolve, 750); });
+      expect(received).toEqual([]);
+    } finally {
+      owed.release();
+    }
     await owed.ended;
     await expect(relayed).resolves.toEqual({ status: 'sent', via: 'relay' });
     expect(received).toEqual([followUp.id, later.id]);
@@ -156,9 +158,12 @@ describe('a relayed send waits on the owner for its follow-up deliveries (#14423
     const owed = followUpOnB(agentId, followUp);
     const late = command('late');
 
-    await expect(relayA.dispatchCommandToAgent(agentId, late, { forceRelay: true })).resolves.toEqual({ status: 'expired' });
-    expect(await B.redis.getRedis()!.get(`agent-relay-claim:${agentId}:${late.id}`)).toBeNull();
-    owed.release();
+    try {
+      await expect(relayA.dispatchCommandToAgent(agentId, late, { forceRelay: true })).resolves.toEqual({ status: 'expired' });
+      expect(await B.redis.getRedis()!.get(`agent-relay-claim:${agentId}:${late.id}`)).toBeNull();
+    } finally {
+      owed.release();
+    }
     await owed.ended;
     await new Promise((resolve) => { setTimeout(resolve, 250); });
     expect(received.filter((id) => id === late.id)).toEqual([]);

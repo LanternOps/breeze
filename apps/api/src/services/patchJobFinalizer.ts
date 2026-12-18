@@ -321,6 +321,9 @@ export async function finalizePatchJobDeviceDeliveringAfterCommit(
       } catch (err) {
         // `deliver` answers rather than rejects; should it ever throw, the row is committed and still reaches the
         // agent with its heartbeat, and the task that recorded the result is not failed for it.
+        console.error('[PatchJobExecutor] pushing the restart after the commit threw; it waits for the heartbeat', {
+          patchJobId: input.patchJobId, deviceId: input.deviceId, error: err,
+        });
         captureException(err instanceof Error ? err : new Error(String(err)));
       }
     },

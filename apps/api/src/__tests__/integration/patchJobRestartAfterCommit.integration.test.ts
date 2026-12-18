@@ -24,7 +24,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 interface Sent {
   agentId: string;
@@ -38,6 +38,8 @@ const transport = vi.hoisted(() => ({
   sent: [] as unknown[],
   peers: [] as string[],
   probe: undefined as ((frame: { id: string; type: string }) => Promise<boolean>) | undefined,
+  /** Throws in the task's transaction right after the recording returned, so that transaction rolls back. */
+  failAfterRecording: false,
 }));
 
 vi.mock('../../services/agentCommandRelay', async (importActual) => {
@@ -51,6 +53,20 @@ vi.mock('../../services/agentCommandRelay', async (importActual) => {
       transport.sent.push({ agentId, type: frame.type, contextHeld, restartVisible });
       return actual.dispatchCommandToAgent(agentId, frame);
     },
+  };
+});
+vi.mock('../../services/patchJobFinalizer', async (importActual) => {
+  const actual = await importActual<typeof import('../../services/patchJobFinalizer')>();
+  const failingAfter = <A extends unknown[], R>(finalize: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
+    const recorded = await finalize(...args);
+    if (transport.failAfterRecording) throw new Error('the task\'s transaction fails after the recording');
+    return recorded;
+  };
+  // Both finalizers, so the case also holds against a recording that pushes as it records (main's).
+  return {
+    ...actual,
+    finalizePatchJobDevice: failingAfter(actual.finalizePatchJobDevice),
+    finalizePatchJobDeviceDeliveringAfterCommit: failingAfter(actual.finalizePatchJobDeviceDeliveringAfterCommit),
   };
 });
 vi.mock('../../services/instanceRegistry', async (importActual) => ({
@@ -67,7 +83,7 @@ import {
   deviceCommands, devicePatches, devices, patchJobs, patchPolicies, patches,
 } from '../../db/schema';
 import { __testOnly as patchExecutorTestOnly } from '../../jobs/patchJobExecutor';
-import { registerConnection } from '../../routes/agentWs';
+import { disconnectAgent, registerConnection } from '../../routes/agentWs';
 
 const sent = () => transport.sent as Sent[];
 const INSTALL_STDOUT = JSON.stringify({ success: true, installedCount: 1, failedCount: 0, rebootRequired: true, results: [] });
@@ -80,7 +96,13 @@ describe('the restart a patch install owes, from the per-device patch task (#144
     transport.sent.length = 0;
     transport.peers = [];
     transport.probe = undefined;
+    transport.failAfterRecording = false;
     vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+  const connected: string[] = [];
+  afterEach(() => {
+    for (const agentId of connected.splice(0)) disconnectAgent(agentId);
+    vi.restoreAllMocks();
   });
 
   /** An online device whose agent's socket is on this process, an auto-approved patch, a running job that restarts always. */
@@ -122,6 +144,7 @@ describe('the restart a patch install owes, from the per-device patch task (#144
 
     // The agent: takes every frame; answers the install as the transport records a result.
     const written: string[] = [];
+    connected.push(agentId);
     registerConnection(agentId, {
       readyState: 1,
       send: (data: string) => {
@@ -174,5 +197,18 @@ describe('the restart a patch install owes, from the per-device patch task (#144
       type: 'schedule_reboot', status: 'sent',
       payload: expect.objectContaining({ reason: 'Reboot policy is always', source: 'patch_job', patchJobId: fx.jobId }),
     }]);
+  }, 30_000);
+
+  // Never pushed for a recording that rolled back: the restart's row went with it.
+  it('a recording whose transaction rolls back pushes no restart and leaves no restart row', async () => {
+    const fx = await fixture();
+    transport.failAfterRecording = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(runDeviceTask(fx.jobId, fx.deviceId)).rejects.toThrow('fails after the recording');
+
+    expect(sent().filter(({ type }) => type === 'schedule_reboot')).toEqual([]);
+    expect(fx.written).toEqual(['install_patches']);
+    expect(await restarts(fx.deviceId)).toEqual([]);
   }, 30_000);
 });

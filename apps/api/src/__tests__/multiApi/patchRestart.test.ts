@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import type Redis from 'ioredis';
 import { Queue } from 'bullmq';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Admin, API_1, API_2, eventually, openRedis, ownerOf, SimAgent, sql, stackSettled } from './stack';
+import { Admin, API_1, API_2, eventually, openRedis, ownerOf, SimAgent, sleep, sql, stackSettled } from './stack';
 
 const INSTALL_STDOUT = JSON.stringify({ success: true, installedCount: 1, failedCount: 0, rebootRequired: true, results: [] });
 
@@ -83,7 +83,9 @@ describe('the restart the patch task owes reaches an agent on another process (#
       agent.received.find((frame) => frame.type === 'schedule_reboot'));
     expect(sql(`SELECT status || ' ' || (payload->>'patchJobId') FROM device_commands WHERE id = '${restart.id}'`))
       .toBe(`sent ${jobId}`);
+    await sleep(1_500);
     expect(agent.received.filter((frame) => frame.type === 'schedule_reboot')).toHaveLength(1);
+    expect(sql(`SELECT count(*) FROM device_commands WHERE device_id = '${agent.deviceId}' AND type = 'schedule_reboot'`)).toBe('1');
     // Still the same socket on api-2.
     expect(agent.connected).toBe(true);
   }, 90_000);
