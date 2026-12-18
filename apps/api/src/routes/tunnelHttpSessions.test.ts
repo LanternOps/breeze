@@ -95,6 +95,8 @@ describe('proxied-page tunnels of an agent that moves (#13656 W3b)', () => {
       noteHttpTunnelServed('agent-1', 'idle');
       for (let i = 0; i < 4; i += 1) {
         vi.advanceTimersByTime(IDLE_MS - 1);
+        // Each request counts from itself, not from the first.
+        expect(servesHttpTunnels('agent-1'), `request ${i}`).toBe(true);
         noteHttpTunnelServed('agent-1', 't1');
       }
       expect(servesHttpTunnels('agent-1')).toBe(true);
