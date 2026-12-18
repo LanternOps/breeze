@@ -7,6 +7,8 @@ type Props = {
   visible: boolean;
   /** Shown but locked, e.g. while Force reboot asks for the step-up factor. */
   disabled?: boolean;
+  /** Why it is locked; shown as a tooltip while `disabled`. */
+  disabledReason?: string;
 };
 
 /**
@@ -14,11 +16,11 @@ type Props = {
  * patch policy that suspends BitLocker before restarts. Callers send
  * `bitLockerChoice: 'none'` when it is ticked.
  */
-export default function RestartBitLockerChoiceBox({ checked, onChange, visible, disabled = false }: Props) {
+export default function RestartBitLockerChoiceBox({ checked, onChange, visible, disabled = false, disabledReason }: Props) {
   const { t } = useTranslation('devices');
   if (!visible) return null;
   return (
-    <label className="flex items-start gap-2 text-sm">
+    <label className="flex items-start gap-2 text-sm" title={disabled ? disabledReason : undefined}>
       <input
         type="checkbox"
         data-testid="restart-bitlocker-none"

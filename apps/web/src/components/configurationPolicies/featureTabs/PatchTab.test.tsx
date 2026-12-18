@@ -959,6 +959,38 @@ describe('PatchTab', () => {
       expect(screen.queryByTestId('feature-tab-error')).not.toBeInTheDocument();
     });
 
+    it('a refused save keeps the form dirty, reveals the alert and echoes it by Save (#13204)', async () => {
+      hookState.error = 'generic failure';
+      hookState.errorDetail = { status: 403, code: 'patch_bitlocker_execute_required' };
+      const reporter = vi.fn();
+      render(
+        <FeatureDirtyReporterContext.Provider value={reporter}>
+          <PatchTab {...baseProps} />
+        </FeatureDirtyReporterContext.Provider>,
+      );
+      fireEvent.click(await screen.findByTestId(TOGGLE));
+      await clickSave();
+      const alert = await screen.findByTestId(ALERT);
+      expect(alert).toHaveAttribute('data-field-error');
+      await waitFor(() => expect(screen.getByTestId('save-blocked-hint')).toHaveTextContent(/devices\.execute/));
+      // The shell moves focus to the field control just before the alert.
+      expect(document.activeElement).not.toBe(document.body);
+      expect(
+        document.activeElement!.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(reporter).toHaveBeenLastCalledWith(true);
+    });
+
+    it('toggling the switch clears the refusal', async () => {
+      hookState.error = 'generic failure';
+      hookState.errorDetail = { status: 403, code: 'patch_bitlocker_execute_required' };
+      render(<PatchTab {...baseProps} />);
+      const toggle = await screen.findByTestId(TOGGLE);
+      clearErrorMock.mockClear();
+      fireEvent.click(toggle);
+      expect(clearErrorMock).toHaveBeenCalledTimes(1);
+    });
+
     it('keeps the generic banner for MFA_REQUIRED even when the save turns the switch on', async () => {
       hookState.error = 'MFA needed';
       hookState.errorDetail = { status: 403, code: 'MFA_REQUIRED' };

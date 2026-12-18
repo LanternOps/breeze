@@ -543,7 +543,7 @@
       "requested_patches_no_longer_eligible": "Cancelled before delivery: at least one of the updates selected for this job is no longer eligible on this device. Run the install again to install the ones that still are."
     },
     "restartHold": {
-      "bitlocker_agent_too_old": "Restart held: the agent is too old to suspend BitLocker. Update the agent, or restart it without suspending BitLocker.",
+      "bitlocker_agent_too_old": "Restart held: the agent is too old to suspend BitLocker. Update the agent, or restart the device without suspending BitLocker.",
       "bitlocker_suspend_failed": "Restart held: BitLocker could not be suspended, so the device was not restarted.",
       "unknown": "Restart held."
     },

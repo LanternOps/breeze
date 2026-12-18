@@ -5948,6 +5948,7 @@
   },
   "restartBitLockerChoice": {
     "label": "BitLocker diesmal nicht aussetzen",
-    "hint": "Wenn die Patch-Richtlinie dieses Geräts BitLocker vor Neustarts aussetzt, wird das für diesen Neustart übersprungen. Der PC kann dann bei der BitLocker-PIN- oder Schlüsselabfrage anhalten."
+    "hint": "Wenn die Patch-Richtlinie dieses Geräts BitLocker vor Neustarts aussetzt, wird das für diesen Neustart übersprungen. Der PC kann dann bei der BitLocker-PIN- oder Schlüsselabfrage anhalten.",
+    "disabledReason": "Gesperrt, während Sie mit Ihrem zweiten Faktor bestätigen; dieser Neustart behält Ihre Auswahl bei."
   }
 }

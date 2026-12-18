@@ -5948,6 +5948,7 @@
   },
   "restartBitLockerChoice": {
     "label": "Não suspender o BitLocker desta vez",
-    "hint": "Se a política de patches deste dispositivo suspende o BitLocker antes das reinicializações, ignore isso nesta reinicialização. O PC pode então parar na solicitação do PIN ou da chave do BitLocker."
+    "hint": "Se a política de patches deste dispositivo suspende o BitLocker antes das reinicializações, ignore isso nesta reinicialização. O PC pode então parar na solicitação do PIN ou da chave do BitLocker.",
+    "disabledReason": "Bloqueado enquanto você confirma com o segundo fator; esta reinicialização mantém a escolha que você fez."
   }
 }

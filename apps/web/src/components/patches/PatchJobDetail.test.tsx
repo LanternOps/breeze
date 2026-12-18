@@ -222,7 +222,7 @@ describe('PatchJobDetail', () => {
     it('says the agent is too old to suspend BitLocker', async () => {
       load([patchRow(), holdOnly('bitlocker_agent_too_old')]);
       expect(await screen.findByTestId('patch-job-result-restart-hold-dev-h')).toHaveTextContent(
-        'Restart held: the agent is too old to suspend BitLocker. Update the agent, or restart it without suspending BitLocker.',
+        'Restart held: the agent is too old to suspend BitLocker. Update the agent, or restart the device without suspending BitLocker.',
       );
     });
 

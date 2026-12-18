@@ -5948,6 +5948,7 @@
   },
   "restartBitLockerChoice": {
     "label": "BitLocker'ı bu sefer askıya alma",
-    "hint": "Bu cihazın yama ilkesi yeniden başlatmalardan önce BitLocker'ı askıya alıyorsa, bu yeniden başlatma için atla. Bilgisayar bu durumda BitLocker PIN veya anahtar isteminde durabilir."
+    "hint": "Bu cihazın yama ilkesi yeniden başlatmalardan önce BitLocker'ı askıya alıyorsa, bu yeniden başlatma için atla. Bilgisayar bu durumda BitLocker PIN veya anahtar isteminde durabilir.",
+    "disabledReason": "İkinci faktörünüzle onaylarken kilitli; bu yeniden başlatma yaptığınız seçimi korur."
   }
 }

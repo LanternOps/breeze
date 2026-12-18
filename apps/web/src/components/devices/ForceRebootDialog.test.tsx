@@ -177,6 +177,10 @@ describe('ForceRebootDialog (#8729)', () => {
       await waitFor(() => expect(screen.getByTestId('force-reboot-stepup-code')).toBeInTheDocument());
       expect(box()!.checked).toBe(true);
       expect(box()).toBeDisabled();
+      expect(box()!.closest('label')).toHaveAttribute(
+        'title',
+        'Locked while you confirm with your second factor; this restart keeps the choice you made.',
+      );
       await userEvent.type(screen.getByTestId('force-reboot-stepup-code'), '123456');
       await userEvent.click(confirmButton());
 

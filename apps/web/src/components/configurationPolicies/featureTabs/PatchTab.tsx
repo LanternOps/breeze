@@ -1181,12 +1181,13 @@ export default function PatchTab({
             </div>
             <Switch
               checked={settings.rebootSuspendBitLocker}
-              onToggle={() =>
+              onToggle={() => {
+                clearError();
                 update(
                   "rebootSuspendBitLocker",
                   !settings.rebootSuspendBitLocker,
-                )
-              }
+                );
+              }}
               testId="patch-reboot-suspend-bitlocker-toggle"
               ariaLabel={i18n.t(
                 "policies:configurationPolicies.featureTabs.patchTab.rebootSuspendBitLocker",
@@ -1197,6 +1198,7 @@ export default function PatchTab({
             <div
               role="alert"
               data-testid="patch-bitlocker-execute-required"
+              data-field-error=""
               className="mt-3 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
             >
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
