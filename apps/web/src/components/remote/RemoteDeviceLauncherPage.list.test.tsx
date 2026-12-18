@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RemoteDeviceLauncherPage from './RemoteDeviceLauncherPage';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
+import { useOrgStore } from '@/stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
 import { serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
 
@@ -42,6 +43,8 @@ describe('RemoteDeviceLauncherPage on the shared device list (device_list_v2 on)
     useAuthStore.setState({
       user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] },
     } as never);
+    // The launcher lists the switcher's scope: All organizations here (scope tests: RemoteDeviceLauncherPage.scope.test.tsx).
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true } as never);
     preview.available = true;
     preview.settled = true;
   });
