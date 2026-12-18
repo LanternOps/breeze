@@ -16,6 +16,7 @@ import { tunnelSessions } from '../db/schema';
 import { apiSlotsConfigured } from '../services/apiSlots';
 import { cancelPendingAgentCommandsByPrefix } from '../services/agentCommandAwait';
 import { agentSessionTeardownStopped } from '../services/agentReconnectGrace';
+import { captureException } from '../services/sentry';
 import { AGENT_MOVED_REASON } from '../services/remoteSessionMove';
 import { tunnelHttpCommandPrefix } from '../services/tunnelHttpCommandId';
 
@@ -79,16 +80,26 @@ export function endHttpTunnelsOnAgentMove(agentId: string): void {
 }
 
 function endRows(agentId: string, ids: string[], tries: number): void {
-  // Shutdown: the process exits, and the database with it (#14399 item 5).
-  if (agentSessionTeardownStopped()) return;
+  const left = `tunnels ${ids.join(', ')} of agent ${agentId.slice(0, 12)}`;
+  // Shutdown: the process is about to exit (#14399 item 5). As after the last
+  // retry, the next request of such a page ends its row (tunnelHttpCore.ts).
+  if (agentSessionTeardownStopped()) {
+    console.warn(`[tunnelHttpSessions] ${left} are left open for shutdown; the next request of each page ends it`);
+    return;
+  }
   endMovedHttpTunnels(ids).then(() => {
     const tunnels = served.get(agentId);
     for (const id of ids) tunnels?.delete(id);
     if (tunnels?.size === 0) served.delete(agentId);
   }, (err: unknown) => {
-    console.error(`[tunnelHttpSessions] ending tunnels ${ids.join(', ')} of agent ${agentId.slice(0, 12)} failed (attempt ${tries + 1}):`, err);
+    console.error(`[tunnelHttpSessions] ending ${left} failed (attempt ${tries + 1}):`, err);
     const wait = END_RETRY_WAITS_MS[tries];
-    if (wait !== undefined) setTimeout(() => endRows(agentId, ids, tries + 1), wait).unref?.();
+    if (wait !== undefined) {
+      setTimeout(() => endRows(agentId, ids, tries + 1), wait).unref?.();
+      return;
+    }
+    console.error(`[tunnelHttpSessions] ${left} are left open after ${tries + 1} attempts; the next request of each page ends it`);
+    captureException(err instanceof Error ? err : new Error(String(err)));
   });
 }
 

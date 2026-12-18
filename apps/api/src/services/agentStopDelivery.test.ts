@@ -259,7 +259,7 @@ describe('how many stops', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const before = await counted('overflow');
     // The tracked ones stay in flight, so that only the one past the cap could repeat.
-    dispatch.mockImplementation(async (agentId: string) => (agentId === 'agent-9' ? { status: 'offline' } : new Promise(() => {})));
+    dispatch.mockImplementation(async (agentId: string) => (agentId === 'agent-9' ? { status: 'sent', via: 'relay' } : new Promise(() => {})));
     fill();
     deliverAgentStop('agent-9', STOP);
     deliverAgentStop('agent-9', { ...STOP, id: 'term-stop-2' });
@@ -268,8 +268,8 @@ describe('how many stops', () => {
     // The agent is on another process: a write here would not reach it.
     expect(sentFor('agent-9')).toEqual(['term-stop-1', 'term-stop-2']);
     expect(dispatch.mock.calls.find(([id]) => id === 'agent-9')![2]).toEqual({ forceRelay: true });
-    // A tracked stop the agent's owner calls offline is repeated after 1 s.
-    await vi.advanceTimersByTimeAsync(1_000);
+    // A tracked stop is repeated after 1 s, or 10 s once sent.
+    await vi.advanceTimersByTimeAsync(AGENT_STOP_ANSWER_WAIT_MS * 1.25);
     expect(sentFor('agent-9'), 'not repeated').toHaveLength(2);
     expect(await counted('overflow')).toBe(before + 2);
     expect(error.mock.calls.filter(([line]) => String(line).includes('stops are waiting'))).toEqual([
@@ -277,9 +277,26 @@ describe('how many stops', () => {
     ]);
   }, 60_000);
 
+  it.each([['offline', 0], ['indeterminate', 1], ['failed', 1]])('one that does not reach the agent (%s) is counted, logged once a minute, and reported unless the agent is connected nowhere (#14399 item 3)', async (status, reported) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const before = { sent: await counted('overflow'), unsent: await counted('overflow_unsent') };
+    dispatch.mockImplementation(async (agentId: string) => (agentId === 'agent-9' ? { status } : new Promise(() => {})));
+    fill();
+    deliverAgentStop('agent-9', STOP);
+    deliverAgentStop('agent-9', { ...STOP, id: 'term-stop-2' });
+    await flush();
+    expect(await counted('overflow_unsent')).toBe(before.unsent + 2);
+    expect(await counted('overflow'), 'uncertain is not sent').toBe(before.sent);
+    expect(error.mock.calls.filter(([line]) => String(line).includes('did not reach the agent'))).toEqual([
+      [expect.stringContaining(`(${status})`)],
+    ]);
+    expect(captureException).toHaveBeenCalledTimes(reported);
+  });
+
   it('those attempts are bounded too: past the limit in flight, one direct write here (#14399 item 3)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const before = await counted('overflow_direct');
+    const unsent = await counted('overflow_unsent');
     fill();
     dispatch.mockReturnValue(new Promise(() => {}));
     sendHere.mockClear();
@@ -289,6 +306,11 @@ describe('how many stops', () => {
     expect(sentFor('agent-9')).toHaveLength(AGENT_STOP_MAX_CONCURRENT);
     expect(sentFor('agent-9')).not.toContain(last);
     expect(sendHere.mock.calls.filter(([, command]) => command.id === last)).toHaveLength(1);
+    // The socket here took it.
+    expect(await counted('overflow_direct')).toBe(before);
+    expect(await counted('overflow_unsent'), 'there is no socket here: nothing was written').toBe(unsent + 1);
+    sendHere.mockReturnValue(true);
+    deliverAgentStop('agent-9', { ...STOP, id: 'term-stop-written' });
     expect(await counted('overflow_direct')).toBe(before + 1);
   });
 
@@ -350,6 +372,13 @@ describe('a stop of a session whose id was taken again (#14399 item 2)', () => {
     expect(relayedIds()).toEqual(['term-stop-1']);
     expect(pendingAgentStops()).toBe(1);
     await vi.advanceTimersByTimeAsync(2_000);
+    expect(relayedIds()).toEqual(['term-stop-1', 'term-stop-1-r1']);
+  });
+
+  it('a generation key that is absent is no newer owner: the repeat is sent', async () => {
+    redisGet.mockResolvedValue(null);
+    deliverAgentStop('agent-1', STOP, FENCE);
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(relayedIds()).toEqual(['term-stop-1', 'term-stop-1-r1']);
   });
 

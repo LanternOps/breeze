@@ -912,6 +912,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/agentStopDelivery.ts#overflowInFlight': { kind: 'per-process-ok', reason: 'single attempts of stops past the caps in flight, 20 at most; with N processes N times the limit (#14399 item 3)' },
   'apps/api/src/services/agentStopDelivery.ts#perAgent': { kind: 'per-process-ok', reason: 'tracked stops per agent, so one agent cannot fill this process\'s cap; part of stops, so bounded with it (#14399 item 3)' },
   'apps/api/src/services/agentStopDelivery.ts#overflowLoggedAt': { kind: 'per-process-ok', reason: 'log rate limit, one line a minute per process' },
+  'apps/api/src/services/agentStopDelivery.ts#unsentLoggedAt': { kind: 'per-process-ok', reason: 'log and report rate limit for stops past the caps that did not reach the agent, one a minute per process (#14399 item 3)' },
   'apps/api/src/services/agentStopDelivery.ts#queued': { kind: 'per-process-ok', reason: 'stop attempts waiting for one of this process\'s slots; part of stops, and a stop that is done leaves it at once, so bounded with it' },
   'apps/api/src/services/agentStopDelivery.ts#stops': { kind: 'per-process-ok', reason: 'stops of sessions that ended on this process, repeated until the agent answers, for 5 minutes and 5,000 at most; an answer on another process arrives as an id through clusterWaiters, and running a stop twice is harmless' },
   'apps/api/src/services/agentStopDelivery.ts#stopped': LOCAL_GUARD,

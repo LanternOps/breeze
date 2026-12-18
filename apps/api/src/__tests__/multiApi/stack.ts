@@ -241,6 +241,8 @@ export class SimAgent {
   respond: (command: CommandFrame) => string | undefined = () => undefined;
   /** Refuses a command with this error. A `terminal_stop` or `tunnel_close` that is not refused is done, as by the Go agent. */
   refuse: (command: CommandFrame) => string | undefined = () => undefined;
+  /** Takes a command (it is done) without answering it yet, as an agent whose answer is slow. */
+  silent: (command: CommandFrame) => boolean = () => false;
   private socket: WebSocket | null = null;
 
   private constructor(
@@ -283,6 +285,7 @@ export class SimAgent {
         if (!frame.id) return;
         const command = { id: frame.id, type: frame.type ?? '' };
         this.received.push(command);
+        if (this.silent(command)) return;
         const error = this.refuse(command);
         if (error !== undefined || command.type === 'terminal_stop' || command.type === 'tunnel_close') {
           socket.send(JSON.stringify({ type: 'command_result', commandId: command.id, ...(error === undefined ? { status: 'completed' } : { status: 'failed', error }) }));

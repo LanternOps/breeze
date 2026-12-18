@@ -104,16 +104,17 @@ let overflowInFlight = 0;
 /** Bumped by a test reset, so an attempt of an earlier test does not count against a later one. */
 let epoch = 0;
 let overflowLoggedAt = 0;
+let unsentLoggedAt = 0;
 let stopped = false;
 
 const STOPS_METRIC = 'breeze_agent_session_stops_total';
 const stopsTotal = (metricsRegistry.getSingleMetric(STOPS_METRIC) as Counter<'result'> | undefined) ?? new Counter({
   name: STOPS_METRIC,
-  help: 'Stops of ended remote sessions: confirmed by the agent, given up after five minutes, not repeated because a newer owner holds the session id, or not tracked because too many were waiting (one attempt through the owner, or a direct write when those are at their limit) (#13656 W3b, #14399)',
+  help: 'Stops of ended remote sessions: confirmed by the agent, given up after five minutes, not repeated because a newer owner holds the session id, or not tracked because too many were waiting: sent once through the owner, written once here when those attempts are at their limit, or not sent at all (#13656 W3b, #14399)',
   labelNames: ['result'],
   registers: [metricsRegistry],
 });
-for (const result of ['confirmed', 'given_up', 'superseded', 'overflow', 'overflow_direct'] as const) stopsTotal.inc({ result }, 0);
+for (const result of ['confirmed', 'given_up', 'superseded', 'overflow', 'overflow_direct', 'overflow_unsent'] as const) stopsTotal.inc({ result }, 0);
 
 /** One agent's stop. The agent is part of it, so no agent can answer for another. */
 const keyOf = (agentId: string, commandId: string) => `${agentId}:${commandId.replace(REPEAT_SUFFIX, '')}`;
@@ -244,18 +245,40 @@ function sendOnce(agentId: string, command: AgentStopCommand): void {
     console.error(`[agentStopDelivery] ${stops.size} stops are waiting (${perAgent.get(agentId) ?? 0} of this agent): ${describe({ command, agentId })} and others now get one attempt, not repeated`);
   }
   if (overflowInFlight >= AGENT_STOP_MAX_CONCURRENT) {
-    localAgentSockets()?.sendCommandToAgent(agentId, command);
-    stopsTotal.inc({ result: 'overflow_direct' });
+    const written = localAgentSockets()?.sendCommandToAgent(agentId, command) === true;
+    if (written) stopsTotal.inc({ result: 'overflow_direct' });
+    else reportUnsent(agentId, command, 'no socket here');
     return;
   }
   overflowInFlight += 1;
-  stopsTotal.inc({ result: 'overflow' });
   const started = epoch;
   runOutsideDbContext(() => {
     void send(agentId, command)
-      .catch((err: unknown) => { console.error(`[agentStopDelivery] sending ${describe({ command, agentId })} threw:`, err); })
+      .catch((err: unknown) => {
+        console.error(`[agentStopDelivery] sending ${describe({ command, agentId })} threw:`, err);
+        return 'error';
+      })
+      .then((outcome) => {
+        // `indeterminate` may have been written, or not: it is not reported as sent.
+        if (outcome === 'sent') stopsTotal.inc({ result: 'overflow' });
+        else reportUnsent(agentId, command, outcome);
+      })
       .finally(() => { if (started === epoch) overflowInFlight -= 1; });
   });
+}
+
+/**
+ * A stop past the caps did not reach the agent, and is not repeated: what it
+ * stops may still be running. Counted every time; logged, and reported unless
+ * the agent is connected nowhere, once a minute.
+ */
+function reportUnsent(agentId: string, command: AgentStopCommand, outcome: string): void {
+  stopsTotal.inc({ result: 'overflow_unsent' });
+  if (Date.now() - unsentLoggedAt < OVERFLOW_LOG_INTERVAL_MS) return;
+  unsentLoggedAt = Date.now();
+  const message = `[agentStopDelivery] ${describe({ command, agentId })} was past the caps and did not reach the agent (${outcome}); what it stops may still be running`;
+  console.error(message);
+  if (outcome !== 'offline') captureException(new Error(message));
 }
 
 /**
@@ -335,6 +358,7 @@ export function __resetAgentStopDeliveryForTest(): void {
   inFlight = 0;
   overflowInFlight = 0;
   overflowLoggedAt = 0;
+  unsentLoggedAt = 0;
   stopped = false;
 }
 

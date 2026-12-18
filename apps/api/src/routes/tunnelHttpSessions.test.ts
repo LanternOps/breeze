@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ set: vi.fn(), where: vi.fn(async (_condition: unknown) => undefined), cancel: vi.fn() }));
+const h = vi.hoisted(() => ({ set: vi.fn(), where: vi.fn(async (_condition: unknown) => undefined), cancel: vi.fn(), capture: vi.fn() }));
 vi.mock('../db', () => ({
   db: { update: () => ({ set: (values: unknown) => { h.set(values); return { where: h.where }; } }) },
   withSystemDbAccessContext: async (fn: () => unknown) => fn(),
@@ -10,6 +10,7 @@ vi.mock('drizzle-orm', () => ({
   and: (...a: unknown[]) => a, eq: (...a: unknown[]) => ['eq', ...a], inArray: (...a: unknown[]) => ['in', ...a],
 }));
 vi.mock('../services/agentCommandAwait', () => ({ cancelPendingAgentCommandsByPrefix: h.cancel }));
+vi.mock('../services/sentry', () => ({ captureException: h.capture }));
 
 import { __resetAgentReconnectGraceForTest, stopAgentReconnectGrace } from '../services/agentReconnectGrace';
 import { __resetHttpTunnelSessionsForTest, END_RETRY_WAITS_MS, endHttpTunnelsOnAgentMove, noteHttpTunnelServed, servesHttpTunnels } from './tunnelHttpSessions';
@@ -60,6 +61,7 @@ describe('proxied-page tunnels of an agent that moves (#13656 W3b)', () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(h.where).toHaveBeenCalledTimes(END_RETRY_WAITS_MS.length + 1);
     expect(vi.getTimerCount()).toBe(0);
+    expect(h.capture, 'giving up is reported once').toHaveBeenCalledTimes(1);
     h.where.mockReset().mockResolvedValue(undefined);
   });
 
@@ -105,8 +107,9 @@ describe('proxied-page tunnels of an agent that moves (#13656 W3b)', () => {
     });
   });
 
-  it('nothing is tried again once shutdown has begun (#14399 item 5)', async () => {
+  it('nothing is tried again once shutdown has begun, and it says what it leaves (#14399 item 5)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     noteHttpTunnelServed('agent-1', 't1');
     h.where.mockRejectedValue(new Error('database down'));
     endHttpTunnelsOnAgentMove('agent-1');
@@ -114,6 +117,7 @@ describe('proxied-page tunnels of an agent that moves (#13656 W3b)', () => {
     await stopAgentReconnectGrace();
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(h.where).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('tunnels t1 of agent agent-1 are left open for shutdown'));
     h.where.mockReset().mockResolvedValue(undefined);
   });
 });

@@ -58,6 +58,8 @@ const value = (query: string) => docker('exec', 'breeze-multi-api-postgres', 'ps
 class Viewer {
   readonly frames: Array<{ type?: string; code?: string }> = [];
   closed: { code: number; reason: string; at: number } | null = null;
+  /** When the socket opened: the server's periodic check of it counts from about then. */
+  openedAt = 0;
   private constructor(readonly socket: WebSocket) {}
 
   static async open(url: string, until: 'open' | 'connected'): Promise<Viewer> {
@@ -70,7 +72,7 @@ class Viewer {
       const settle = (done: () => void) => { clearTimeout(timer); done(); };
       socket.addEventListener('error', () => settle(() => reject(new Error('the viewer socket failed'))));
       socket.addEventListener('close', ({ code }) => settle(() => reject(new Error(`the viewer socket closed with ${code}`))));
-      socket.addEventListener('open', () => { if (until === 'open') settle(resolve); });
+      socket.addEventListener('open', () => { viewer.openedAt = Date.now(); if (until === 'open') settle(resolve); });
       socket.addEventListener('message', ({ data }) => {
         if (typeof data !== 'string') return;
         const frame = JSON.parse(data) as { type?: string; code?: string };
@@ -478,7 +480,7 @@ describe('an agent that moves during a remote session, on two real API processes
         { name: 'desktop', input: 'desktop_input' },
         { name: 'tunnel', input: 'tunnel_data' },
       ] as const;
-      await Promise.all(kinds.map(async ({ name, input }) => {
+      const results = await Promise.allSettled(kinds.map(async ({ name, input }) => {
         const agent = await agentOn(API_1);
         let viewer: Viewer;
         let id: string;
@@ -492,8 +494,9 @@ describe('an agent that moves during a remote session, on two real API processes
             await eventually('the desktop', 5_000, async () => viewer.frames.some(({ type }) => type === 'connected') || undefined);
           }
         }
-        const opened = Date.now();
+        const opened = viewer.openedAt;
         // Gone 4 s before its check, back 4 s after it: inside the 10 s grace.
+        expect(Date.now(), `${name}: set up in time to be away before its check`).toBeLessThan(opened + CHECK_MS - 4_000);
         await until(opened + CHECK_MS - 4_000);
         agent.close();
         const closedAt = Date.now();
@@ -510,12 +513,15 @@ describe('an agent that moves during a remote session, on two real API processes
         expect(viewer.closed, name).toBeNull();
         expect(name === 'tunnel' ? tunnelState(id) : sessionState(id), name).toBe('active/');
       }));
+      // Every kind's outcome, not only the first to fail.
+      expect(results.map((r, i) => `${kinds[i]!.name}: ${r.status === 'fulfilled' ? 'ok' : String((r as PromiseRejectedResult).reason?.message ?? r.reason).slice(0, 160)}`))
+        .toEqual(kinds.map(({ name }) => `${name}: ok`));
     }, 90_000);
 
     it('item 1: a check inside the grace of an agent that then connects elsewhere: the session ends as moved, and the console starts over', async () => {
       const agent = await agentOn(API_1);
       const first = await openSession(PROXY, agent, 'terminal');
-      const opened = Date.now();
+      const opened = first.viewer.openedAt;
       await until(opened + CHECK_MS - 4_000);
       agent.close();
       await eventually('the device written offline', 3_000, async () => deviceStatus(agent) === 'offline' || undefined);
@@ -559,15 +565,16 @@ describe('an agent that moves during a remote session, on two real API processes
 
     it('item 3: past one agent\'s share of stops, a close still reaches the agent through its new process', async () => {
       const agent = await agentOn(API_1);
+      // One more than AGENT_STOP_MAX_PENDING_PER_AGENT.
       const count = 501;
       const ids: string[] = [];
       for (let i = 0; i < count; i += 1) ids.push(await createTunnel(VIA_1, { deviceId: agent.deviceId, type: 'vnc' }));
       tunnels.splice(0);
       const overflow = await stops(API_1, 'overflow');
       const confirmed = await stops(API_1, 'confirmed');
-      // The agent refuses them for now, so that they all wait for its answer at once.
-      let refusing = true;
-      agent.refuse = ({ type }) => (type === 'tunnel_close' && refusing ? 'command rejected, worker pool full' : undefined);
+      // The agent takes them without answering for now, so that they all wait for its answer at once.
+      let answering = false;
+      agent.silent = ({ type }) => type === 'tunnel_close' && !answering;
       await move(agent, API_2);
       const closed = () => new Set(commands(agent, 'tunnel_close').map((cmd) => /^tun-close-([0-9a-f-]{36})/.exec(cmd)?.[1]));
       await eventually('every tunnel closed on the agent', 60_000, async () => {
@@ -575,9 +582,10 @@ describe('an agent that moves during a remote session, on two real API processes
         if (missing.length > 0) throw new Error(`${missing.length} not closed`);
         return true;
       });
+      // Sent once through the agent's new process; the agent took it, as it took the others.
       expect(await stops(API_1, 'overflow'), 'one of them past the share').toBe(overflow + 1);
       // The tracked ones are repeated until the agent says they are done; none is left for the next case.
-      refusing = false;
+      answering = true;
       await eventually('the tracked closes confirmed', 30_000, async () => {
         const now = await stops(API_1, 'confirmed');
         if (now < confirmed + count - 1) throw new Error(`${now - confirmed} confirmed`);
