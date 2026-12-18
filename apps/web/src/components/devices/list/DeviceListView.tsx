@@ -43,7 +43,7 @@ import type {
   FilterConditionGroup,
   FilterFieldDefinition,
 } from '@breeze/shared';
-import { Download } from 'lucide-react';
+import { CornerDownRight, Download } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
 import { ObjectList, type ListToolbarApi } from '../../shared/list/ObjectList';
 import type { ActionTargets, ListColumn, ListSource, MatchingResolution, ObjectAction } from '../../shared/list/types';
@@ -79,6 +79,7 @@ import { MatchingConfirmDialog } from './MatchingConfirmDialog';
 import { adoptLegacyDeviceHash, mirrorLegacyDeviceHash } from './legacyHash';
 import { DEVICES_LIST_ID, ORG_DEVICES_LIST_ID, takeLegacyDeviceListPreferences } from './legacyStorage';
 import { useDeviceListReview, type ListGroupState, type MatchingDecision } from './useDeviceListReview';
+import { useVmHostNesting, vmGuestHostLabels } from './vmHostNesting';
 
 /** A page's handler for one action: the ticked rows it applies to. */
 export type DeviceRowsHandler = (rows: DeviceRow[]) => void | Promise<void>;
@@ -440,6 +441,8 @@ export function DeviceListView(props: DeviceListViewProps) {
   });
   const reviewRef = useRef(review);
   reviewRef.current = review;
+  // Guest VMs drawn under their VM host within the page (#14460).
+  const vmNesting = useVmHostNesting({ testId, grid: gridCard !== undefined });
   const attentionShown = useRef(false);
   // The visible columns, for the CSV export.
   const visibleColumns = useRef<string[]>([]);
@@ -891,6 +894,32 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   if (!ready) return null;
 
+  const renderGrid = (rows: DeviceRow[]) => {
+    if (!gridCard) return null;
+    const guestHosts = vmGuestHostLabels(rows);
+    return (
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid={`${testId}-grid`}>
+        {rows.map((row) => {
+          const host = guestHosts.get(row.id);
+          if (host === undefined) return gridCard(row);
+          // A guest follows its host, with a small mark naming it (#14460).
+          return (
+            <div key={row.rowId} className="space-y-1">
+              <p
+                className="flex items-center gap-1 text-xs text-muted-foreground"
+                data-testid={`${testId}-grid-vm-guest-${row.id}`}
+              >
+                <CornerDownRight className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('deviceListV2.vmHost.guestOf', { host })}
+              </p>
+              {gridCard(row)}
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
   return (
     <ListOptionsOrgContext.Provider value={optionsOrgId}>
     <PageFilterFieldsContext.Provider value={filterFields}>
@@ -923,15 +952,8 @@ export function DeviceListView(props: DeviceListViewProps) {
       liveRow={liveRow}
       // Enter on a row opens the device, as clicking its name does (#13863).
       openRowOnEnter
-      renderBody={
-        gridCard
-          ? (rows) => (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid={`${testId}-grid`}>
-                {rows.map((row) => gridCard(row))}
-              </div>
-            )
-          : undefined
-      }
+      arrangeRows={vmNesting.arrangeRows}
+      renderBody={gridCard ? renderGrid : undefined}
       testId={testId}
     />
     {listChanged && (
