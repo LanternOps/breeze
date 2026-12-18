@@ -430,7 +430,7 @@ export function DeviceFilterToolbar({
   // sets or clears them together.
   const chipActive = (chip: { condition: FilterCondition; requires?: readonly FilterCondition[] }): boolean =>
     presetActive(chip.condition) && (chip.requires ?? []).every(presetActive);
-  const activeIn = (group: FilterConditionGroup, cond: FilterCondition): boolean =>
+  const activeIn = (group: FilterConditionGroup | null, cond: FilterCondition): boolean =>
     cond.operator === "equals"
       ? fieldEqualsValues(group, cond.field).some((v) => sameValue(v, cond.value))
       : groupHasCondition(group, cond);
@@ -440,7 +440,7 @@ export function DeviceFilterToolbar({
   // narrowing the list; they go with it, unless another chip still on holds the
   // same condition. A hand-built condition equal to a chip's own requires is
   // indistinguishable from the chip's and goes the same way.
-  const commit = (next: FilterConditionGroup) => {
+  const commit = (next: FilterConditionGroup | null) => {
     const was = quickChips.filter((chip) => chip.requires?.length && chipActive(chip));
     const dropped = was.filter((chip) => !activeIn(next, chip.condition) || !(chip.requires ?? []).every((c) => activeIn(next, c)));
     if (dropped.length === 0) {
@@ -449,7 +449,7 @@ export function DeviceFilterToolbar({
     }
     const stillOn = quickChips.filter((chip) => !dropped.includes(chip) && [chip.condition, ...(chip.requires ?? [])].every((c) => activeIn(next, c)));
     const kept = (cond: FilterCondition) => stillOn.some((chip) => [chip.condition, ...(chip.requires ?? [])].some((c) => c.field === cond.field && c.operator === cond.operator && sameValue(c.value, cond.value)));
-    onChange(dropped.flatMap((chip) => chip.requires ?? []).filter((cond) => !kept(cond)).reduce((group, cond) => withPreset(group, cond, false), next));
+    onChange(dropped.flatMap((chip) => [...(chip.requires ?? [])]).filter((cond) => !kept(cond)).reduce<FilterConditionGroup | null>((group, cond) => withPreset(group, cond, false), next));
   };
   const toggleChip = (chip: { id: string; condition: FilterCondition; requires?: readonly FilterCondition[]; excludes?: readonly string[] }) => {
     if (!chipActive(chip)) {
