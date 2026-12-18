@@ -41,7 +41,7 @@ import {
 } from './runTriggers';
 import { FilterSelect } from '@/components/shared/FilterSelect';
 
-export type { RunHistorySource };
+export type { RunHistorySource, RunHistoryTrigger };
 export { EventRateLimitNote };
 
 type ScriptsT = TFunction<'scripts'>;

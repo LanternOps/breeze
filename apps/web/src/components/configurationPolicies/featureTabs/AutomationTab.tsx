@@ -21,6 +21,7 @@ import InlineEntityPicker from "./InlineEntityPicker";
 import HashLink from "@/components/shared/HashLink";
 import AutomationRunHistory, {
   type RunHistorySource,
+  type RunHistoryTrigger,
 } from "@/components/automations/AutomationRunHistory";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
@@ -242,8 +243,8 @@ function triggerSummary(item: AutomationItem): string {
 }
 // The saved triggers of an item, as the run history labels its runs. A trigger
 // not yet saved has no id and no runs.
-function historyTriggers(item: AutomationItem) {
-  return item.triggers.flatMap((trigger) => {
+function historyTriggers(item: AutomationItem): RunHistoryTrigger[] {
+  return item.triggers.flatMap<RunHistoryTrigger>((trigger) => {
     if (!("id" in trigger) || !trigger.id || trigger.kind === "webhook") return [];
     return trigger.kind === "schedule"
       ? [{ id: trigger.id, kind: trigger.kind, cron: trigger.cron, timezone: trigger.timezone }]
