@@ -11,8 +11,8 @@ import { afterAll, describe, expect, it } from 'vitest';
  * mutable Alpine packages during the image build". That made the images fully
  * reproducible from their pinned base digest, but it also made CVE-2026-14456
  * unfixable in them, because the only available mitigation is an `apk upgrade`
- * (the upstream `node:26-alpine` tag still ships the vulnerable 3.5.7-r0, so
- * refreshing the digest fixes nothing — issue #4246).
+ * (the upstream node Alpine tag then still shipped the vulnerable 3.5.7-r0, so
+ * refreshing the digest fixed nothing — issue #4246).
  *
  * The owner-approved resolution narrows the rule instead of dropping it: exactly
  * one literal `apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client`

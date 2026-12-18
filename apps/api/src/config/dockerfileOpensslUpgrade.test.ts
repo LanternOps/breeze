@@ -107,7 +107,7 @@ function upgradesOpenssl(bodies: string[]): boolean {
 
 /**
  * A digest-pinned node Alpine base, e.g.
- * `node:26-alpine@sha256:d32cdf61...`. The digest pin is what freezes the
+ * `node:26-alpine@sha256:<digest>`. The digest pin is what freezes the
  * package set and therefore what creates the exposure this guard covers.
  */
 const PINNED_NODE_ALPINE_RE = /^node:[^\s@]*-alpine@sha256:[0-9a-f]{64}$/;

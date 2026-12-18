@@ -30,8 +30,8 @@ ENV APP_VERSION=${APP_VERSION}
 ENV GIT_SHA=${GIT_SHA}
 ENV M365_GRAPH_ACTIONS_EXECUTOR_AUTOSTART=1
 
-# CVE-2026-14456: the pinned base digest predates fixed libcrypto3/libssl3 3.5.8-r0,
-# so upgrade those packages; remove the bundled npm/npx package managers because
+# CVE-2026-14456: keep libcrypto3/libssl3 current even when the pinned base lags a
+# fix; remove the bundled npm/npx package managers because
 # the runtime entrypoint is `node` and never invokes them.
 # CVE-2026-124747: the base also ships busybox 1.38.0-r9; fixed in 1.38.0-r12.
 RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client && \
