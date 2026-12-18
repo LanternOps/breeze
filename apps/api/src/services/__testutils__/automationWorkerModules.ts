@@ -5,7 +5,7 @@
  * or its id when the fixture gives none), and no occurrence has a run yet.
  *
  *   vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
- *     (await import('../services/__testutils__/legacyTriggerReads')).legacyTriggerReadsModule());
+ *     (await import('../services/__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
  */
 import { vi } from 'vitest';
 
@@ -32,5 +32,28 @@ export async function legacyTriggerReadsModule() {
     loadItemTriggers: vi.fn(async (rows: readonly Row[]) => new Map(rows.map((row) => [row.id, fromLegacy(row)]))),
     loadItemTriggerList: vi.fn(async (row: Row) => fromLegacy(row)),
     configPolicyOccurrenceRecorded: vi.fn(async () => false),
+  };
+}
+
+/**
+ * A stand-in for services/automationQuietPeriod.ts in worker unit tests that
+ * mock Redis: every device is allowed (as with a quiet period of 0), every
+ * event is within the rate limit, and counters are not kept.
+ *
+ *   vi.mock('../services/automationQuietPeriod', async () =>
+ *     (await import('../services/__testutils__/automationWorkerModules')).quietPeriodOffModule());
+ */
+export async function quietPeriodOffModule() {
+  const actual = await vi.importActual<typeof import('../automationQuietPeriod')>('../automationQuietPeriod');
+  return {
+    ...actual,
+    claimAutomationDevices: vi.fn(async (input: { deviceIds: readonly string[] }) => ({
+      allowed: [...new Set(input.deviceIds)],
+      held: [],
+      covered: [],
+      release: async () => {},
+    })),
+    takeAutomationEventRunSlot: vi.fn(async () => true),
+    countTriggerOutcome: vi.fn(async () => {}),
   };
 }

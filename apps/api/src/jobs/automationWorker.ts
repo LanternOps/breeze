@@ -60,6 +60,12 @@ import {
   loadItemTriggerList,
   loadItemTriggers,
 } from '../services/configPolicyAutomationTriggerReads';
+import {
+  claimAutomationDevices,
+  configPolicyRunIdFor,
+  countTriggerOutcome,
+  takeAutomationEventRunSlot,
+} from '../services/automationQuietPeriod';
 import { isReusableState } from '../services/bullmqUtils';
 import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidation';
 import { automationQueueJobDataSchema, type AutomationAssignmentLevel, type AutomationQueueJobData } from './queueSchemas';
@@ -1551,6 +1557,9 @@ function configPolicyScheduleOccurrence(itemKey: string, triggerKey: string, slo
 function configPolicyEventOccurrence(itemKey: string, triggerKey: string, deviceId: string, eventId: string): string {
   return `${itemKey}:${triggerKey}:event:${deviceId}:${eventId}`;
 }
+/** How many covering run ids a skipped slot's record names. */
+const COVERED_BY_LISTED = 20;
+
 /** One release only: the keys runs carried before #13838 (and an older replica writes during its rolling deploy). */
 function legacyConfigPolicyScheduleOccurrence(automationId: string, slotKey: string): string {
   return `${automationId}:schedule:${slotKey}`;
@@ -1667,12 +1676,17 @@ async function processTriggerConfigPolicySchedule(
     return { skipped: 'automation_not_effective_for_policy' };
   }
 
-  // One release only (#13838, during its rolling deploy): an older replica
-  // runs the legacy trigger's slot under the legacy occurrence key. When it
-  // already has, this slot is that run.
+  // One release only (#13838, during its rolling deploy): the legacy
+  // trigger's slot can reach this stage twice, once as a job queued by an
+  // older scan (legacy key, which an older replica also writes) and once as a
+  // job naming the trigger. Whichever ran first is the slot's run.
   if (data.triggerKey && legacyTrigger?.id === slotTrigger.key
     && await configPolicyOccurrenceRecorded(assignedPolicyId, legacyConfigPolicyScheduleOccurrence(cpAutomation.id, data.slotKey))) {
     return { skipped: 'occurrence_ran_under_legacy_key' };
+  }
+  if (!data.triggerKey
+    && await configPolicyOccurrenceRecorded(assignedPolicyId, configPolicyScheduleOccurrence(cpAutomation.itemKey, slotTrigger.key, data.slotKey))) {
+    return { skipped: 'occurrence_ran_under_trigger_key' };
   }
 
   // #13622 — from here on the automation IS this policy's, so a slot it was due
@@ -1890,6 +1904,34 @@ async function processTriggerConfigPolicySchedule(
     return { skipped: 'no_winning_devices' };
   }
 
+  // #13838 (C10) — the quiet period: a device that ran this item within its
+  // period (from any trigger), or whose run of it is still running, is
+  // covered by that run and left out. The claim is taken under the run's id,
+  // derived from the occurrence, before the row exists; a replayed slot meets
+  // its own claim.
+  const runId = configPolicyRunIdFor(assignedPolicyId, slotOccurrence);
+  const claim = await claimAutomationDevices({
+    configPolicyId: assignedPolicyId,
+    itemKey: cpAutomation.itemKey,
+    runId,
+    deviceIds: [...winners].sort(),
+    quietPeriodMinutes: cpAutomation.quietPeriodMinutes,
+  });
+  const coveredBy = [...new Set(claim.covered.map((entry) => entry.runId))];
+  const coverage = claim.covered.length > 0
+    ? { devicesCovered: claim.covered.length, coveredBy: coveredBy.slice(0, COVERED_BY_LISTED) }
+    : null;
+  await countTriggerOutcome(slotTrigger.key, 'covered', claim.covered.length);
+  if (claim.allowed.length === 0) {
+    await recordSlotNotRun(
+      `Skipped: every target device ran this automation within its quiet period (covered by run ${coveredBy.slice(0, COVERED_BY_LISTED).join(', ')}${coveredBy.length > COVERED_BY_LISTED ? ', …' : ''})`,
+      coverage ?? {},
+      { status: 'skipped', skipReason: 'all_devices_covered' },
+      devicesNotAdmitted,
+    );
+    return { skipped: 'all_devices_covered' };
+  }
+
   // The run row (devices, trigger label, occurrence) is written and committed
   // first; the execute job names only that row. Its admission re-checks the
   // policy owner: one that stopped being active since the check above records
@@ -1899,13 +1941,17 @@ async function processTriggerConfigPolicySchedule(
     recorded = await recordConfigPolicyAutomationRun({
       automation: cpAutomation,
       configPolicyId: assignedPolicyId,
-      targetDeviceIds: winners.sort(),
+      targetDeviceIds: claim.allowed,
       triggeredBy: `schedule:${data.slotKey}`,
       occurrenceKey: slotOccurrence,
       devicesNotAdmitted,
       trigger: runTrigger,
+      runId,
+      ...(coverage ? { details: coverage } : {}),
     });
   } catch (err) {
+    // Nothing runs on this claim, so it must not cover anything.
+    await claim.release();
     if (!(err instanceof AutomationTenantInactiveError)) throw err;
     console.debug(`[AutomationWorker] Skipping config-policy automation ${cpAutomation.id}: tenant_inactive (${err.reason})`);
     return { skipped: 'tenant_inactive' };
@@ -1924,7 +1970,7 @@ async function processTriggerConfigPolicySchedule(
       : `cp-automation-run-${cpAutomation.id}-${assignedPolicyId}-${data.slotKey}`,
   );
 
-  return { devicesQueued: winners.length };
+  return { devicesQueued: claim.allowed.length };
 }
 
 async function processExecuteConfigPolicyRun(
@@ -2501,6 +2547,38 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
           continue;
         }
 
+        // #13838 (C10) — the quiet period, then the event rate limit. A
+        // covered or dropped event is a counter of its trigger, not a run
+        // row, so a flapping device does not flood run history. A replayed
+        // event meets its own claim and is not counted against the limit
+        // again.
+        const runId = configPolicyRunIdFor(cpAssignedPolicyId, occurrence);
+        const claim = await claimAutomationDevices({
+          configPolicyId: cpAssignedPolicyId,
+          itemKey: cpAutomation.itemKey,
+          runId,
+          deviceIds: [deviceId],
+          quietPeriodMinutes: cpAutomation.quietPeriodMinutes,
+        });
+        if (claim.allowed.length === 0) {
+          await countTriggerOutcome(eventTrigger.id, 'covered');
+          continue;
+        }
+        if (claim.held.length === 0) {
+          let withinLimit: boolean;
+          try {
+            withinLimit = await takeAutomationEventRunSlot(cpAssignedPolicyId, cpAutomation.itemKey);
+          } catch (err) {
+            await claim.release();
+            throw err;
+          }
+          if (!withinLimit) {
+            await claim.release();
+            await countTriggerOutcome(eventTrigger.id, 'dropped');
+            continue;
+          }
+        }
+
         // The run row is written and committed first (its own transaction,
         // outside this fan-out's); the execute job names only that row. A
         // policy owner that is not active records no run: that automation is
@@ -2514,8 +2592,10 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
             triggeredBy: `config-policy-event:${event.type}`,
             occurrenceKey: occurrence,
             trigger: runTrigger,
+            runId,
           });
         } catch (err) {
+          await claim.release();
           if (!(err instanceof AutomationTenantInactiveError)) throw err;
           console.debug(`[AutomationWorker] Skipping config-policy automation ${cpAutomation.id}: tenant_inactive (${err.reason})`);
           continue;

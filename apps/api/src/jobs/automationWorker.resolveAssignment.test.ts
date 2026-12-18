@@ -58,7 +58,9 @@ vi.mock('../services/featureConfigResolver', () => ({
   isInMaintenanceWindow: vi.fn(),
 }));
 vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
-  (await import('../services/__testutils__/legacyTriggerReads')).legacyTriggerReadsModule());
+  (await import('../services/__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
+vi.mock('../services/automationQuietPeriod', async () =>
+  (await import('../services/__testutils__/automationWorkerModules')).quietPeriodOffModule());
 vi.mock('../services/redis', () => ({
   getBullMQConnection: vi.fn(() => ({})),
   isRedisAvailable: vi.fn(),

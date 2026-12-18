@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
 import { db } from '../db';
 import { automationRuns, configPolicyAutomations, configPolicyAutomationTriggers } from '../db/schema';
 import type { DbExecutor } from './monitors/monitorCompiler';
@@ -100,4 +100,41 @@ export async function configPolicyOccurrenceRecorded(
     ))
     .limit(1);
   return Boolean(row);
+}
+
+/** How long a run that never finished is still taken to hold its devices. */
+const RUNNING_HOLD_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * For the quiet period (automationQuietPeriod.ts): of `deviceIds`, those a
+ * still-running run of this item under this policy targets, with that run's
+ * id. A run started more than 7 days ago no longer holds a device.
+ */
+export async function runningItemRunsHolding(
+  input: { configPolicyId: string; itemKey: string; excludeRunId: string; deviceIds: readonly string[] },
+  executor: DbExecutor = db,
+): Promise<Map<string, string>> {
+  const held = new Map<string, string>();
+  if (input.deviceIds.length === 0) return held;
+  const wanted = new Set(input.deviceIds.map((id) => id.toLowerCase()));
+  const rows = await executor
+    .select({ id: automationRuns.id, targetDeviceIds: automationRuns.targetDeviceIds })
+    .from(automationRuns)
+    .where(and(
+      isNull(automationRuns.automationId),
+      eq(automationRuns.configPolicyId, input.configPolicyId),
+      eq(automationRuns.configItemKey, input.itemKey),
+      eq(automationRuns.status, 'running'),
+      ne(automationRuns.id, input.excludeRunId),
+      gt(automationRuns.startedAt, new Date(Date.now() - RUNNING_HOLD_MS)),
+    ));
+  // An item has few running runs at a time; their device lists are matched
+  // here rather than in SQL, so a fleet-sized claim adds no query parameters.
+  for (const row of rows) {
+    for (const id of row.targetDeviceIds ?? []) {
+      const deviceId = id.toLowerCase();
+      if (wanted.has(deviceId) && !held.has(deviceId)) held.set(deviceId, row.id);
+    }
+  }
+  return new Map([...input.deviceIds].flatMap((id) => (held.has(id.toLowerCase()) ? [[id, held.get(id.toLowerCase())!]] : [])));
 }

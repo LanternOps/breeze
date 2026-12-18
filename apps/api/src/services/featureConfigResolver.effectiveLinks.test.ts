@@ -11,7 +11,7 @@ afterEach(() => __setReviewedGroupsExecuteForTest(null));
 // object means a stubbed lookalike cannot make it pass, and a resolver left on
 // the base table cannot either.
 vi.mock('./configPolicyAutomationTriggerReads', async () =>
-  (await import('./__testutils__/legacyTriggerReads')).legacyTriggerReadsModule());
+  (await import('./__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
 vi.mock('../db', () => ({
   db: { select: vi.fn() },
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),

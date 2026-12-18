@@ -90,7 +90,9 @@ vi.mock('../services/automationRuntime', async (importOriginal) => ({
 
 // The execute stage claims the recorded run before it runs it.
 vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
-  (await import('../services/__testutils__/legacyTriggerReads')).legacyTriggerReadsModule());
+  (await import('../services/__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
+vi.mock('../services/automationQuietPeriod', async () =>
+  (await import('../services/__testutils__/automationWorkerModules')).quietPeriodOffModule());
 vi.mock('../services/automationRunExecutionClaim', () => ({
   claimConfigPolicyRunExecution: vi.fn(async () => true),
   closeUnexecutedConfigPolicyRun: vi.fn(async () => true),

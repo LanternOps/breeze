@@ -40,7 +40,7 @@ vi.mock('../../services/eventBus', async (importOriginal) => ({
   publishEvent: vi.fn(async () => randomUUID()),
 }));
 
-import { runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
   automationRuns,
   configPolicyAssignments,
@@ -50,10 +50,13 @@ import {
   configurationPolicies,
 } from '../../db/schema';
 import { __testOnly, handleAutomationEvent } from '../../jobs/automationWorker';
+import { recordConfigPolicyAutomationRun } from '../../services/automationRuntime';
+import { readTriggerCounters } from '../../services/automationQuietPeriod';
+import { listConfigPolicyAutomationRuns, type ConfigPolicyRunReader } from '../../services/configPolicyAutomationRuns';
 import type { BreezeEvent } from '../../services/eventBus';
 import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
-import { getTestDb } from './setup';
+import { getTestDb, getTestRedis } from './setup';
 
 const { processScanSchedules, processTriggerConfigPolicySchedule } = __testOnly;
 
@@ -170,6 +173,9 @@ function legacySlotJob(s: Seeded): Record<string, unknown> {
     configPolicyId: s.policyId,
   };
 }
+
+/** Logs of a run as stored, flattened to text. */
+const logText = (run: { logs: unknown }) => JSON.stringify(run.logs ?? []);
 
 async function deliver(orgId: string, deviceId: string, type = 'device.online'): Promise<string> {
   const event = {
@@ -305,5 +311,187 @@ describe('config-policy automation with several triggers (#13838 Task 1)', () =>
     const runs = await runsOf(s.policyId);
     expect(runs).toHaveLength(1);
     expect(runs[0]!.triggerKey).toBe(s.itemKey);
+  });
+});
+
+/** A reviewed group of the seeded organization: a rule on a device-reported field; only `admitted` devices run. */
+async function reviewedGroup(s: Seeded, admitted: string[], proposed: string[]): Promise<string> {
+  const rule = { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'multi' }] };
+  return sys(async () => {
+    const db = getTestDb();
+    const [group] = await db.execute<{ id: string }>(sql`
+      INSERT INTO device_groups (org_id, site_id, name, type, filter_conditions, filter_fields_used)
+      VALUES (${s.orgId}, ${s.siteId}, ${`r-${randomUUID().slice(0, 8)}`}, 'dynamic', ${JSON.stringify(rule)}::jsonb, '{hostname}'::text[]) RETURNING id`);
+    for (const d of [...admitted, ...proposed]) {
+      await db.execute(sql`
+        INSERT INTO device_group_memberships (device_id, group_id, org_id, added_by) VALUES (${d}, ${group!.id}, ${s.orgId}, 'dynamic_rule')`);
+    }
+    for (const d of admitted) {
+      await db.execute(sql`
+        INSERT INTO device_group_admissions (group_id, device_id, org_id, state, group_revision) VALUES (${group!.id}, ${d}, ${s.orgId}, 'admitted', 1)`);
+    }
+    return group!.id;
+  });
+}
+
+function orgReader(orgId: string): ConfigPolicyRunReader {
+  return {
+    scope: 'organization',
+    partnerId: null,
+    partnerOrgAccess: null,
+    accessibleOrgIds: [orgId],
+    orgCondition: (col) => eq(col, orgId),
+  };
+}
+
+function orgContext(orgId: string): DbAccessContext {
+  return { scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: null, userId: null };
+}
+
+describe('de-duplication and limits (#13838 Task 2)', () => {
+  it('a device that came online at 06:10 runs from the event; the 06:15 slot counts it as covered', async () => {
+    const s = await seed({
+      triggers: [{ kind: 'schedule', cron: '* * * * *' }, { kind: 'event', eventType: 'device.online' }],
+      quietPeriodMinutes: 60,
+      devices: 2,
+    });
+    const [d1, d2] = s.deviceIds as [string, string];
+
+    await deliver(s.orgId, d1);
+    const [eventRun] = await runsOf(s.policyId);
+    expect(eventRun!.targetDeviceIds).toEqual([d1]);
+
+    const [slotJob] = await scan(s.automationId);
+    await runSlot(slotJob!.data);
+    const slotRun = (await runsOf(s.policyId)).find((run) => run.triggerKey === s.triggerKeys[0]);
+    expect(slotRun!.status).toBe('running');
+    expect(slotRun!.targetDeviceIds).toEqual([d2]);
+    expect(logText(slotRun!)).toContain(eventRun!.id);
+    expect(await readTriggerCounters([s.triggerKeys[0]!])).toEqual([
+      expect.objectContaining({ triggerKey: s.triggerKeys[0], covered: 1, dropped: 0 }),
+    ]);
+  });
+
+  it('fifty reconnects in an hour give one run with a 60-minute period', async () => {
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 60 });
+    for (let i = 0; i < 50; i++) await deliver(s.orgId, s.deviceIds[0]!);
+    expect(await runsOf(s.policyId)).toHaveLength(1);
+    expect(await readTriggerCounters([s.triggerKeys[0]!])).toEqual([
+      expect.objectContaining({ triggerKey: s.triggerKeys[0], covered: 49, dropped: 0 }),
+    ]);
+  });
+
+  it('a slot whose every device is covered writes skipped/all_devices_covered naming the covering runs', async () => {
+    const s = await seed({
+      triggers: [{ kind: 'schedule', cron: '* * * * *' }, { kind: 'event', eventType: 'device.online' }],
+      quietPeriodMinutes: 60,
+    });
+    await deliver(s.orgId, s.deviceIds[0]!);
+    const [eventRun] = await runsOf(s.policyId);
+
+    const [slotJob] = await scan(s.automationId);
+    queueAdds.length = 0;
+    expect(await runSlot(slotJob!.data)).toEqual({ skipped: 'all_devices_covered' });
+    const slotRows = (await runsOf(s.policyId)).filter((run) => run.triggerKey === s.triggerKeys[0]);
+    expect(slotRows).toHaveLength(1);
+    expect(slotRows[0]!.status).toBe('skipped');
+    expect(slotRows[0]!.skipReason).toBe('all_devices_covered');
+    expect(slotRows[0]!.triggerKind).toBe('schedule');
+    expect(logText(slotRows[0]!)).toContain(eventRun!.id);
+    expect(executeJobs()).toHaveLength(0);
+  });
+
+  it('an old replica and a new replica during the deploy never both run one slot', async () => {
+    // An older replica ran the slot under the legacy key; the new code's job for the same slot runs nothing.
+    const first = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }] });
+    const [row] = await sys(() => getTestDb().select().from(configPolicyAutomations)
+      .where(eq(configPolicyAutomations.id, first.automationId)));
+    await sys(() => recordConfigPolicyAutomationRun({
+      automation: row!,
+      configPolicyId: first.policyId,
+      targetDeviceIds: first.deviceIds,
+      triggeredBy: `schedule:${SLOT_KEY}`,
+      occurrenceKey: `${first.automationId}:schedule:${SLOT_KEY}`,
+    }));
+    const [newJob] = await scan(first.automationId);
+    expect(await runSlot(newJob!.data)).toEqual({ skipped: 'occurrence_ran_under_legacy_key' });
+    expect(await runsOf(first.policyId)).toHaveLength(1);
+
+    // The new code ran the slot; a job queued by the older scan for the same slot runs nothing either.
+    const second = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }] });
+    const [secondJob] = await scan(second.automationId);
+    await runSlot(secondJob!.data);
+    expect(await runSlot(legacySlotJob(second))).toEqual({ skipped: 'occurrence_ran_under_trigger_key' });
+    expect(await runsOf(second.policyId)).toHaveLength(1);
+  });
+
+  it('quiet period 0 runs every occurrence', async () => {
+    const s = await seed({
+      triggers: [{ kind: 'schedule', cron: '* * * * *' }, { kind: 'event', eventType: 'device.online' }],
+      quietPeriodMinutes: 0,
+    });
+    await deliver(s.orgId, s.deviceIds[0]!);
+    await deliver(s.orgId, s.deviceIds[0]!);
+    const [slotJob] = await scan(s.automationId);
+    await runSlot(slotJob!.data);
+    const runs = await runsOf(s.policyId);
+    expect(runs).toHaveLength(3);
+    expect(runs.every((run) => run.status === 'running')).toBe(true);
+  });
+
+  it('the 61st event-started device run in a minute is dropped and counted', async () => {
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 0 });
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(SCAN_DATE.getTime() + 5_000) });
+    for (let i = 0; i < 61; i++) await deliver(s.orgId, s.deviceIds[0]!);
+    vi.useRealTimers();
+    expect(await runsOf(s.policyId)).toHaveLength(60);
+    expect(await readTriggerCounters([s.triggerKeys[0]!], SCAN_DATE)).toEqual([
+      expect.objectContaining({ triggerKey: s.triggerKeys[0], covered: 0, dropped: 1 }),
+    ]);
+  });
+
+  it('covered and dropped counters appear in the item run list for 7 days', async () => {
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 60 });
+    await deliver(s.orgId, s.deviceIds[0]!);
+    await deliver(s.orgId, s.deviceIds[0]!);
+    const day = (offset: number) => new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10);
+    await getTestRedis().hincrby(`automation-trigger-counters:${s.triggerKeys[0]}:${day(6)}`, 'dropped', 4);
+    await getTestRedis().hincrby(`automation-trigger-counters:${s.triggerKeys[0]}:${day(7)}`, 'dropped', 9);
+
+    const result = await withDbAccessContext(orgContext(s.orgId), () =>
+      listConfigPolicyAutomationRuns(orgReader(s.orgId), { policyId: s.policyId, itemKey: s.itemKey, limit: 25 }));
+    if (result === 'invalid_cursor') throw new Error('unexpected cursor refusal');
+    expect(result.triggerCounters).toEqual([
+      { triggerKey: s.triggerKeys[0], day: day(0), covered: 1, dropped: 0 },
+      { triggerKey: s.triggerKeys[0], day: day(6), covered: 0, dropped: 4 },
+    ]);
+  });
+
+  it('an event for a device and the schedule slot resolve the same device set (reviewed group with admissions)', async () => {
+    const s = await seed({
+      triggers: [{ kind: 'schedule', cron: '* * * * *' }, { kind: 'event', eventType: 'device.online' }],
+      quietPeriodMinutes: 0,
+      devices: 3,
+    });
+    const [admitted, proposed, outside] = s.deviceIds as [string, string, string];
+    const groupId = await reviewedGroup(s, [admitted], [proposed]);
+    await sys(async () => {
+      await getTestDb().delete(configPolicyAssignments).where(eq(configPolicyAssignments.configPolicyId, s.policyId));
+      await getTestDb().insert(configPolicyAssignments)
+        .values({ configPolicyId: s.policyId, level: 'device_group', targetId: groupId, priority: 0 });
+    });
+
+    for (const deviceId of s.deviceIds) await deliver(s.orgId, deviceId);
+    const eventSet = (await runsOf(s.policyId)).filter((run) => run.status === 'running').flatMap((run) => run.targetDeviceIds ?? []);
+
+    const [slotJob] = await scan(s.automationId);
+    await sys(() => getTestDb().delete(automationRuns).where(eq(automationRuns.configPolicyId, s.policyId)));
+    await runSlot({ ...slotJob!.data, assignmentTargets: [{ level: 'device_group', targetId: groupId }] });
+    const slotSet = (await runsOf(s.policyId)).flatMap((run) => run.targetDeviceIds ?? []);
+
+    expect(eventSet.sort()).toEqual([admitted]);
+    expect(slotSet.sort()).toEqual(eventSet.sort());
+    expect(slotSet).not.toContain(proposed);
+    expect(slotSet).not.toContain(outside);
   });
 });

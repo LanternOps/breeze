@@ -688,6 +688,27 @@ rule as `validateCronExpression` (`services/automationRuntime.ts:559-564`; move 
 - Counters (labelled "last 7 days" wherever shown): Redis hash `automation-trigger-counters:<triggerKey>:<YYYY-MM-DD>` fields `covered`,
   `dropped`, TTL 8 days; read by `GET /configuration-policies/:id/automation-runs` as
   `triggerCounters: Array<{ triggerKey; day; covered; dropped }>` for the last 7 days.
+- As built (B1b, #13838):
+  - Trigger reads: `services/configPolicyAutomationTriggerReads.ts` (`loadItemTriggers`, the C9 read rule).
+    The scan emits one candidate per schedule trigger; slot jobs carry `triggerKey` and their job id is
+    `cp-automation-schedule-<automationId>-<triggerKey>-<policyId>-<slot>`; execute job ids add the trigger
+    key the same way (`cp-automation-run-…`, `cp-automation-event-…`). A slot job whose trigger the item no
+    longer has is skipped (`trigger_not_found`).
+  - Rolling deploy: a slot job without `triggerKey` (queued by an older scan) runs the legacy columns under
+    the legacy key `<automationId>:schedule:<slot>`, so an older replica retrying it finds its run. A job
+    naming the legacy trigger skips when the legacy key has a run, and a legacy job skips when the trigger
+    key has one. The event fan-out skips when the legacy event key has a run. Not closable: an older
+    replica that runs a slot or event after the new code has does not look for the new key.
+  - Run id: `configPolicyRunIdFor(policyId, occurrenceKey)`, a name-based (v5) uuid, so the quiet-period
+    claim (value = run id) is taken before the row exists and a replay meets its own claim. The running
+    check reads `running` runs of the item under the policy started in the last 7 days.
+  - Covered events and dropped events are counters only (no run row). A slot that is partly covered runs
+    the rest; its first log line carries `devicesCovered` and `coveredBy` (up to 20 run ids). The rate
+    limit is taken after the quiet period, and a replayed event is not counted again.
+  - `triggerCounters` lists only days with a non-zero count, newest first, and is `null` when Redis cannot
+    be read. Without `itemKey` it covers every live item of the policy (own and inherited).
+  - `trigger_kind`/`trigger_key` are on every config-policy run and skipped record the worker writes;
+    `triggerKind`/`triggerKey` are on the policy run list and the standalone run projection.
 
 ---
 
