@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import DeviceList, { type Device } from './DeviceList';
+import DeviceList from './DeviceList';
+import { type Device } from './deviceTypes';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { DEFAULT_VISIBLE_COLUMNS, writeColumnVisibility } from './columnVisibility';
 

@@ -7,7 +7,8 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import '../../lib/i18n';
-import DeviceList, { type Device } from './DeviceList';
+import DeviceList from './DeviceList';
+import { type Device } from './deviceTypes';
 
 vi.mock('@/lib/permissions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/permissions')>()),

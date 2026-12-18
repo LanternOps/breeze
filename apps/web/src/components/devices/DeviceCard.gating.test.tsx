@@ -2,7 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceCard from './DeviceCard';
-import type { Device, DeviceStatus } from './DeviceList';
+import type { Device, DeviceStatus } from './deviceTypes';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({

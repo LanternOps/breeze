@@ -4,7 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
 
-import DeviceList, { type Device } from './DeviceList';
+import DeviceList from './DeviceList';
+import { type Device } from './deviceTypes';
 import { groupReference } from './deviceGroupMenuData';
 
 /**

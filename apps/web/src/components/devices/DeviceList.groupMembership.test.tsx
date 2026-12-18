@@ -3,7 +3,8 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import DeviceList, { type Device } from './DeviceList';
+import DeviceList from './DeviceList';
+import { type Device } from './deviceTypes';
 
 /**
  * Bulk "Add to group" / "Remove from group" on /devices (#9866): offered with devices:write

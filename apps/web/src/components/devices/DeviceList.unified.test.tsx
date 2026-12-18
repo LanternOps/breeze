@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import DeviceList, { type Device } from './DeviceList';
+import DeviceList from './DeviceList';
+import { type Device } from './deviceTypes';
 import { DEFAULT_VISIBLE_COLUMNS, writeColumnVisibility } from './columnVisibility';
 
 // Unified Devices list (#1322): network-discovered devices render alongside

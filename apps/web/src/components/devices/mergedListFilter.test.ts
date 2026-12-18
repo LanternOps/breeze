@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 import {
   evaluateNetworkAssetFilter,
   matchesMergedListFilters,

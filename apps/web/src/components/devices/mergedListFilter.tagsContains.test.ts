@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 import { evaluateNetworkAssetFilter } from './mergedListFilter';
 
 // #14329 parity: the older Devices page judges network and manual rows in the

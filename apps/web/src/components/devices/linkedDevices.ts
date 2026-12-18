@@ -1,4 +1,4 @@
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 /**
  * Linked device profiles for multi-boot systems (#2138) — v2 presentation.

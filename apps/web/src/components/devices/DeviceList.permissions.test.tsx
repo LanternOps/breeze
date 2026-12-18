@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import DeviceList, { type Device } from './DeviceList';
+import DeviceList from './DeviceList';
+import { type Device } from './deviceTypes';
 
 // #7215: the row-menu Wake posts to POST /devices/:id/commands (devices.execute).
 const granted = vi.hoisted(() => new Set<string>());

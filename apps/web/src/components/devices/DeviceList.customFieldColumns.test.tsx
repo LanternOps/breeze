@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import DeviceList, { type Device } from './DeviceList';
+import DeviceList from './DeviceList';
+import { type Device } from './deviceTypes';
 import { useCustomFieldDefinitionsStore } from '../../stores/customFieldDefinitions';
 import { writeVisibleCustomFieldKeys } from './customFieldColumnVisibility';
 

@@ -40,7 +40,7 @@ import {
 } from "lucide-react";
 import { formatPercent } from "@/lib/i18n/format";
 import { formatUptime } from "../../lib/utils";
-import type { Device, DeviceStatus } from "./DeviceList";
+import type { Device, DeviceStatus } from "./deviceTypes";
 import { formatOsLabel } from "./formatOsLabel";
 import { formatTimeAgo } from "@/lib/formatTime";
 import { formatDateTime } from "@/lib/dateTimeFormat";

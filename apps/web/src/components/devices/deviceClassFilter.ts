@@ -5,7 +5,7 @@
 // params) per CLAUDE.md; a distinct `deviceClass=` key that cooperates with
 // the `filtersV2=` writer in filterUrl.ts — each writer preserves the other's
 // fragments.
-import type { DeviceClass } from './DeviceList';
+import type { DeviceClass } from './deviceTypes';
 import { replaceUrl } from '../../lib/replaceUrl';
 
 export type DeviceClassFilter = 'all' | 'agent' | 'network' | 'manual';

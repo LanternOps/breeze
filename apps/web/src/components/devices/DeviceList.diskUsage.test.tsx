@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import DeviceList, { type Device } from './DeviceList';
+import DeviceList from './DeviceList';
+import { type Device } from './deviceTypes';
 import { DEFAULT_VISIBLE_COLUMNS, writeColumnVisibility } from './columnVisibility';
 import { DISK_USAGE_SCOPE_KEY, displayedDisks, diskUsageSortValue, readDiskUsageScope, writeDiskUsageScope, type DeviceDiskUsage } from './diskUsage';
 

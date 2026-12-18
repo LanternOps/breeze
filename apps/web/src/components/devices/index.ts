@@ -19,4 +19,4 @@ export { default as DeviceIpHistoryTab } from './DeviceIpHistoryTab';
 export { default as DeviceCompare } from './DeviceCompare';
 export { default as ScriptPickerModal } from './ScriptPickerModal';
 
-export type { Device, DeviceStatus, OSType } from './DeviceList';
+export type { Device, DeviceStatus, OSType } from './deviceTypes';

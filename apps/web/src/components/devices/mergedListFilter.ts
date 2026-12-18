@@ -12,7 +12,7 @@
 // devices only" (or "N manual assets hidden…").
 import type { FilterCondition, FilterConditionGroup, FilterOperator } from '@breeze/shared';
 import { activeVpnList } from '@/lib/vpnProviders';
-import type { Device, DeviceClass } from './DeviceList';
+import type { Device, DeviceClass } from './deviceTypes';
 
 export type NetworkFilterVerdict = {
   matches: boolean;

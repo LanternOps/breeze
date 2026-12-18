@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceActions from './DeviceActions';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 // ConnectDesktopButton (rendered inside DeviceActions) imports fetchWithAuth and
 // the Toast helper. Mock both so the action bar renders without touching the

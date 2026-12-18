@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceDetails, { tabFromHash } from './DeviceDetails';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 const flags = vi.hoisted(() => ({ ENABLE_ENDPOINT_MESSAGING: true }));
 vi.mock('../../lib/featureFlags', async (orig) => ({

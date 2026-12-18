@@ -9,7 +9,8 @@ import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import DeviceActions from '../DeviceActions';
 import DeviceCard from '../DeviceCard';
-import DeviceList, { type Device } from '../DeviceList';
+import DeviceList from '../DeviceList';
+import { type Device } from '../deviceTypes';
 import { DeviceListView } from '../list/DeviceListView';
 
 const state = vi.hoisted(() => ({ phone: false, denied: '' }));

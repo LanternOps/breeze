@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
-import DeviceList, { type Device } from './DeviceList';
+import DeviceList from './DeviceList';
+import { type Device } from './deviceTypes';
 
 // Collision-enrollment badge (#2764). Enrollment no longer 409s on a hostname
 // collision — it creates a fresh row linked back to the row it may replace.

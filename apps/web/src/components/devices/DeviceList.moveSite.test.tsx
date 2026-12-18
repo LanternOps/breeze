@@ -3,7 +3,8 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import DeviceList, { type Device } from './DeviceList';
+import DeviceList from './DeviceList';
+import { type Device } from './deviceTypes';
 import { BULK_SITE_MOVE_CAP } from './bulkActionGating';
 
 /**
