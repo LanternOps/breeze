@@ -83,7 +83,7 @@ import {
   removeRuleDerivedMemberships,
   validateManualMembershipDevices,
 } from './groupMembership';
-import { isUnchangedStoredRule, parseGroupFilterShape } from './deviceGroupFilterShape';
+import { isUnchangedStoredRule, parseGroupFilterShape, storedRuleTooDeep } from './deviceGroupFilterShape';
 import { requestPartnerGroupEvaluationAfterCommit } from '../jobs/partnerGroupEvaluationJobs';
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
 import { schedulePeripheralReconcileForGroupStanding } from './peripheralLinkReconcileTrigger';
@@ -1027,7 +1027,11 @@ export function partnerRuleChangeFieldList(
   current: { filterConditions: unknown; filterFieldsUsed: string[] | null } | undefined,
   next: FilterConditionGroup,
 ): string[] {
-  const previous = current?.filterConditions ? parseGroupFilterShape(current.filterConditions) : null;
+  // A stored rule too deep to read adds no fields of its own (the schema's
+  // walk would overflow the stack on it); its stored field list still counts.
+  const previous = current?.filterConditions && !storedRuleTooDeep(current.filterConditions)
+    ? parseGroupFilterShape(current.filterConditions)
+    : null;
   return [...new Set([
     ...(current?.filterFieldsUsed ?? []),
     ...(previous?.ok ? extractFieldsFromFilter(previous.filter) : []),

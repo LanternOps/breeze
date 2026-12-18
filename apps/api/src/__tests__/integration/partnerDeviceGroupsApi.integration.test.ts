@@ -114,6 +114,46 @@ async function seedPolicy(owner: { orgId: string } | { partnerId: string }) {
 }
 
 describe('partner-owned device group REST API (#10521 W3)', () => {
+  runDb('a rule edited to 30 February is refused and the stored rule kept; a too-deep stored rule takes a valid replacement (#14387)', async () => {
+    const env = await setupTestEnvironment({ scope: 'partner' });
+    const app = makeApp();
+    const all = await tokenFor(env.partner.id);
+    // Range texts as a request body sends them and the store keeps them.
+    const between = (from: string) => ({
+      operator: 'AND', conditions: [{ field: 'lastSeenAt', operator: 'between', value: { from, to: '2026-04-01' } }],
+    }) as unknown as FilterConditionGroup;
+    const group = await seedGroup(env.partner.id, between('2026-03-02'));
+    const stored = async () => (await withSystemDbAccessContext(() => db.select().from(deviceGroups)
+      .where(eq(deviceGroups.id, group.id))))[0];
+
+    // 30 February is a different text, which a date parser rolls to 2 March.
+    const refused = await request(app, all, `/groups/${group.id}`, 'PATCH', { filterConditions: between('2026-02-30') });
+    const refusedText = await refused.text();
+    expect(refused.status, refusedText).toBe(400);
+    expect(refusedText).toContain('2026-02-30');
+    expect(await stored()).toMatchObject({ filterConditions: between('2026-03-02'), filterRevision: group.filterRevision });
+
+    // The valid rule sent back with a rename still saves.
+    await assertStatus(await request(app, all, `/groups/${group.id}`, 'PATCH', {
+      name: 'Renamed range', filterConditions: between('2026-03-02'),
+    }), 200);
+
+    // A stored rule nested past the bound (and past the depth at which a
+    // recursive parse overflows) reads as changed: a valid replacement saves.
+    let deep: unknown = { field: 'hostname', operator: 'equals', value: 'x' };
+    for (let i = 0; i < 1_000; i++) deep = { operator: 'AND', conditions: [deep] };
+    await withSystemDbAccessContext(() => db.update(deviceGroups).set({ filterConditions: deep as FilterConditionGroup })
+      .where(eq(deviceGroups.id, group.id)));
+    // The replacement passes the rule checks; it moves the group out of
+    // review, which the save asks to confirm before it writes.
+    const unconfirmed = await assertStatus(await request(app, all, `/groups/${group.id}`, 'PATCH', { filterConditions: FILTER }), 409);
+    expect(unconfirmed.code).toBe('GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED');
+    const confirmReviewChange = (unconfirmed.changes as Array<{ groupId: string; direction: string; revision: number }>)
+      .map(({ groupId, direction, revision }) => ({ groupId, direction, revision }));
+    await assertStatus(await request(app, all, `/groups/${group.id}`, 'PATCH', { filterConditions: FILTER, confirmReviewChange }), 200);
+    expect((await stored())?.filterConditions).toEqual(FILTER);
+  });
+
   runDb('P-all creates with token ownership; P-sel and org admins are denied; filter PATCH increments exactly once', async () => {
     const env = await setupTestEnvironment({ scope: 'partner' });
     const app = makeApp();

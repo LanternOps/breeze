@@ -9,6 +9,7 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db, withSystemDbAccessContext } from '../../db';
 import { deviceGroupMemberships, deviceGroups, devices, savedFilters } from '../../db/schema';
@@ -183,6 +184,24 @@ describe('a value its column cannot read (#14387)', () => {
     const savedRename = await client.patch(`/filters/${savedId}`, { name: 'Renamed saved filter', conditions: savedRule });
     expect(savedRename.status, await savedRename.clone().text()).toBe(200);
     await namesSiteId(await client.patch(`/filters/${savedId}`, { conditions: where({ field: 'siteId', operator: 'equals', value: '' }) }), 'saved filter changed');
+
+    // A saved filter edited from a valid range to 30 February, a different
+    // text that a date parser rolls forward to the stored 2 March: a change,
+    // checked in full on the text sent, refused, and the stored rule kept.
+    const rangeId = randomUUID();
+    const validRange = where({ field: 'lastSeenAt', operator: 'between', value: { from: '2026-03-02T00:00:00.000Z', to: '2026-04-01T00:00:00.000Z' } });
+    await withSystemDbAccessContext(() => db.insert(savedFilters).values({ id: rangeId, orgId, name: 'Valid range', conditions: validRange }));
+    const rolled = await client.patch(`/filters/${rangeId}`, {
+      conditions: where({ field: 'lastSeenAt', operator: 'between', value: { from: '2026-02-30', to: '2026-04-01T00:00:00.000Z' } }),
+    });
+    const rolledText = await rolled.text();
+    expect(rolled.status, rolledText).toBe(400);
+    expect(rolledText).toContain('2026-02-30');
+    const [keptRange] = await withSystemDbAccessContext(() => db.select({ conditions: savedFilters.conditions })
+      .from(savedFilters).where(eq(savedFilters.id, rangeId)));
+    expect(keptRange?.conditions).toEqual(validRange);
+    const rangeRename = await client.patch(`/filters/${rangeId}`, { name: 'Valid range, renamed', conditions: validRange });
+    expect(rangeRename.status, await rangeRename.clone().text()).toBe(200);
 
     // Evaluation fails on the value as it did before (engine_error), now
     // without sending it to Postgres.

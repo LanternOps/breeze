@@ -597,11 +597,18 @@ filterRoutes.patch(
 
     // Same check as POST: the conversion job makes this row a device group.
     if (payload.conditions !== undefined) {
-      // The stored rule sent back unchanged (a rename): read as it was
-      // accepted, compared after the body parse on both sides (#14387).
-      const validation = validateFilter(payload.conditions as unknown as FilterConditionGroup, {
-        storedRule: isUnchangedStoredRule(payload.conditions, filter.conditions),
-      });
+      // The rule as sent, before the body parse turns range texts into
+      // dates: a parser rolls 2026-02-30 forward to 2 March, so the parsed
+      // rule can match the stored one when the text sent does not (#14387).
+      const sent = ((await c.req.json()) as { conditions?: unknown }).conditions;
+      // The stored rule sent back unchanged (a rename) is read as it was
+      // accepted; any other rule, and any rule replacing a stored rule too
+      // deep to compare, gets the full check, on the text sent.
+      const unchanged = isUnchangedStoredRule(sent, filter.conditions);
+      const validation = validateFilter(
+        (unchanged ? payload.conditions : sent) as unknown as FilterConditionGroup,
+        { storedRule: unchanged },
+      );
       if (!validation.valid) {
         return c.json({ error: 'Invalid filter conditions', details: validation.errors }, 400);
       }

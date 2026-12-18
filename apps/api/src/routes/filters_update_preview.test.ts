@@ -225,6 +225,56 @@ describe('filter routes', () => {
       expect(res.status).toBe(200);
       expect(vi.mocked(validateFilter)).toHaveBeenCalledWith(expect.anything(), { storedRule: false });
     });
+
+    const patchStored = async (stored: unknown, conditions: unknown, saves: boolean) => {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeFilter({ conditions: stored })]) }) }),
+      } as any);
+      if (saves) {
+        vi.mocked(db.update).mockReturnValueOnce({
+          set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([makeFilter({ conditions })]) }) }),
+        } as any);
+      }
+      vi.mocked(validateFilter).mockClear();
+      return app.request(`/filters/${FILTER_ID_1}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ conditions }),
+      });
+    };
+
+    it('refuses with 400 a range edited to a date the calendar does not have, and writes nothing', async () => {
+      // As a save stores it: 2 March to 1 April 2026. 30 February is a
+      // different text that a date parser rolls forward to 2 March.
+      const valid = { operator: 'AND', conditions: [
+        { field: 'lastSeenAt', operator: 'between', value: { from: '2026-03-02T00:00:00.000Z', to: '2026-04-01T00:00:00.000Z' } },
+      ] };
+      // Stands in for the column check (the integration suite runs the real
+      // one): it refuses the text 2026-02-30 wherever the rule holds it, so it
+      // refuses only if the text sent, not a date parsed from it, is checked.
+      vi.mocked(validateFilter).mockImplementationOnce((filter) => (JSON.stringify(filter).includes('2026-02-30')
+        ? { valid: false, errors: ['lastSeenAt between takes dates; "2026-02-30" is not one'] }
+        : { valid: true, errors: [] }));
+      const edited = { operator: 'AND', conditions: [
+        { field: 'lastSeenAt', operator: 'between', value: { from: '2026-02-30', to: '2026-04-01T00:00:00.000Z' } },
+      ] };
+      const res = await patchStored(valid, edited, false);
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toBe('Invalid filter conditions');
+      expect(JSON.stringify(body.details)).toContain('2026-02-30');
+      expect(vi.mocked(db.update)).not.toHaveBeenCalled();
+    });
+
+    it('saves a valid replacement for a stored rule nested deeper than a rule may be, checked in full', async () => {
+      let deep: unknown = { field: 'hostname', operator: 'equals', value: 'x' };
+      for (let i = 0; i < 20_000; i++) deep = { operator: 'AND', conditions: [deep] };
+      const replacement = { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] };
+      const res = await patchStored(deep, replacement, true);
+      expect(res.status).toBe(200);
+      expect(vi.mocked(validateFilter)).toHaveBeenCalledWith(replacement, { storedRule: false });
+      expect(vi.mocked(db.update)).toHaveBeenCalledTimes(1);
+    });
   });
 
   // ----------------------------------------------------------------

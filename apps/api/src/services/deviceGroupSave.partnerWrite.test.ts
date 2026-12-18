@@ -78,16 +78,18 @@ describe('a partner group rule sent back unchanged (#14387)', () => {
   });
 });
 
-describe('an unchanged partner rule is compared in one normalized form (#14387)', () => {
-  // As stored: date-only strings, and a key a request body loses in parsing.
+describe('an unchanged partner rule is compared as it is stored (#14387)', () => {
+  // As stored: ISO text, and a key a request body loses in parsing.
   const STORED = { operator: 'AND' as const, conditions: [
-    { field: 'lastSeenAt', operator: 'between' as const, value: { from: '2026-01-01', to: '2026-02-01' }, id: 'row-1' },
+    { field: 'lastSeenAt', operator: 'between' as const, value: { from: '2026-01-01T00:00:00.000Z', to: '2026-02-01T00:00:00.000Z' }, id: 'row-1' },
     { field: 'uptimeSeconds', operator: 'greaterThan' as const, value: '' },
   ] };
   const stored = { ...GROUP, filterConditions: STORED } as unknown as DeviceGroupRow;
   const writer = auth({ partnerOrgAccess: 'all' } as Partial<AuthContext>);
 
-  it('reads a rule whose dates were coerced and extra keys stripped as unchanged', async () => {
+  beforeEach(() => { writes.update.mockClear(); });
+
+  it('reads a rule holding each stored date as a Date, without the extra key, as unchanged', async () => {
     const parsed = { operator: 'AND' as const, conditions: [
       { field: 'lastSeenAt', operator: 'between' as const, value: { from: new Date('2026-01-01'), to: new Date('2026-02-01') } },
       { field: 'uptimeSeconds', operator: 'greaterThan' as const, value: '' },
@@ -96,12 +98,73 @@ describe('an unchanged partner rule is compared in one normalized form (#14387)'
       .rejects.toThrow(/no (read|write) expected/);
   });
 
+  it('reads a Date as a change against any text other than its own ISO text', async () => {
+    const dateOnly = { ...GROUP, filterConditions: { ...STORED, conditions: [
+      { ...STORED.conditions[0]!, value: { from: '2026-01-01', to: '2026-02-01T00:00:00.000Z' } },
+      STORED.conditions[1]!,
+    ] } } as unknown as DeviceGroupRow;
+    const parsed = { operator: 'AND' as const, conditions: [
+      { field: 'lastSeenAt', operator: 'between' as const, value: { from: new Date('2026-01-01'), to: new Date('2026-02-01') } },
+      { field: 'uptimeSeconds', operator: 'greaterThan' as const, value: '' },
+    ] };
+    const saved = await updatePartnerDeviceGroup(writer, dateOnly, { filterConditions: parsed as never });
+    expect(!saved.ok && saved.refusal.status).toBe(400);
+    expect(writes.update).not.toHaveBeenCalled();
+  });
+
   it('still reads a different date as a change', async () => {
     const changed = { operator: 'AND' as const, conditions: [
       { field: 'lastSeenAt', operator: 'between' as const, value: { from: new Date('2026-01-02'), to: new Date('2026-02-01') } },
       { field: 'uptimeSeconds', operator: 'greaterThan' as const, value: '' },
     ] };
     const saved = await updatePartnerDeviceGroup(writer, stored, { filterConditions: changed as never });
+    expect(!saved.ok && saved.refusal.status).toBe(400);
+  });
+});
+
+describe('a partner rule edited to a date the calendar does not have (#14387)', () => {
+  // A valid range, 2 March to 1 April 2026. 30 February is a different text
+  // that a date parser rolls forward to 2 March.
+  const VALID = { operator: 'AND' as const, conditions: [
+    { field: 'lastSeenAt', operator: 'between' as const, value: { from: '2026-03-02', to: '2026-04-01' } },
+  ] };
+  const stored = { ...GROUP, filterConditions: VALID } as unknown as DeviceGroupRow;
+  const writer = auth({ partnerOrgAccess: 'all' } as Partial<AuthContext>);
+
+  beforeEach(() => { writes.update.mockClear(); });
+
+  it('is refused with 400 naming the value, and the stored rule is not written', async () => {
+    const edited = { operator: 'AND' as const, conditions: [
+      { field: 'lastSeenAt', operator: 'between' as const, value: { from: '2026-02-30', to: '2026-04-01' } },
+    ] };
+    const saved = await updatePartnerDeviceGroup(writer, stored, { filterConditions: edited as never });
+    expect(saved.ok).toBe(false);
+    expect(!saved.ok && saved.refusal.status).toBe(400);
+    expect(!saved.ok && JSON.stringify(saved.refusal.body)).toContain('2026-02-30');
+    expect(writes.update).not.toHaveBeenCalled();
+    expect(stored.filterConditions).toEqual(VALID);
+  });
+
+  it('still reads the valid rule sent back as unchanged', async () => {
+    await expect(updatePartnerDeviceGroup(writer, stored, { name: 'Renamed', filterConditions: structuredClone(VALID) as never }))
+      .rejects.toThrow(/no (read|write) expected/);
+  });
+});
+
+describe('a partner group whose stored rule nests deeper than a rule may be (#14387)', () => {
+  let deep: unknown = { field: 'hostname', operator: 'equals', value: 'x' };
+  for (let i = 0; i < 20_000; i++) deep = { operator: 'AND', conditions: [deep] };
+  const stored = { ...GROUP, filterConditions: deep } as unknown as DeviceGroupRow;
+  const writer = auth({ partnerOrgAccess: 'all' } as Partial<AuthContext>);
+
+  it('takes a valid replacement through the full check, without a stack overflow', async () => {
+    await expect(updatePartnerDeviceGroup(writer, stored, { filterConditions: structuredClone(RULE) }))
+      .rejects.toThrow(/no (read|write) expected/);
+  });
+
+  it('refuses a replacement the full check refuses', async () => {
+    const bad = { operator: 'AND' as const, conditions: [{ field: 'uptimeSeconds', operator: 'greaterThan' as const, value: 'soon' }] };
+    const saved = await updatePartnerDeviceGroup(writer, stored, { filterConditions: bad });
     expect(!saved.ok && saved.refusal.status).toBe(400);
   });
 });

@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import type { FilterConditionGroup } from '@breeze/shared/types/filters';
 import { MAX_FILTER_DEPTH, jsonNestingExceeds } from '@breeze/shared';
-import { filterConditionGroupShapeSchema } from '@breeze/shared/validators';
 import { isDeepStrictEqual } from 'node:util';
 
 /**
@@ -88,25 +87,58 @@ export function storedRuleForResponse(value: unknown): unknown {
 }
 
 /**
- * A rule in one comparable form, whichever parser it came through: the shared
- * request schema where it reads (range dates coerced, keys it does not know
- * stripped), else the loose group shape; then as JSON, so a Date and its
- * stored ISO text compare equal. Null when it is not a group of conditions.
+ * A value as the store would hold it, for comparison: a Date as the ISO text
+ * JSON gives it, keys holding undefined dropped (JSON drops them), every
+ * other value as it is. `NOT_COMPARABLE` when it holds a Date that is not a
+ * real date, which has no ISO text and so never reads as a stored value.
  */
-function comparableRule(value: unknown): unknown {
-  const strict = filterConditionGroupShapeSchema.safeParse(value);
-  if (strict.success) return JSON.parse(JSON.stringify(strict.data));
-  const loose = parseGroupFilterShape(value);
-  return loose.ok ? JSON.parse(JSON.stringify(loose.filter)) : null;
+const NOT_COMPARABLE = Symbol('not comparable');
+function persistedForm(value: unknown): unknown {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? NOT_COMPARABLE : value.toISOString();
+  if (Array.isArray(value)) {
+    const items = value.map(persistedForm);
+    return items.includes(NOT_COMPARABLE) ? NOT_COMPARABLE : items;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (item === undefined) continue;
+      const form = persistedForm(item);
+      if (form === NOT_COMPARABLE) return NOT_COMPARABLE;
+      out[key] = form;
+    }
+    return out;
+  }
+  return value;
 }
 
 /**
- * Whether a rule sent in a request is the stored rule, unchanged: compared in
- * the same normalized form on both sides, so a rule a form or body parser
- * sent back (dates coerced, extra keys stripped) is not read as a change
- * (#14387).
+ * A rule in the form it is stored in, or null when it cannot be compared: not
+ * a group of conditions, or nested deeper than `MAX_STORED_RULE_DEPTH` (tested
+ * without recursion before any recursive parse). Read through the loose group
+ * shape only, which drops keys the store never holds and leaves every value
+ * as sent: no date or number is parsed, so two different texts never compare
+ * equal.
+ */
+function comparableRule(value: unknown): unknown {
+  if (storedRuleTooDeep(value)) return null;
+  const loose = parseGroupFilterShape(value);
+  if (!loose.ok) return null;
+  const form = persistedForm(loose.filter);
+  return form === NOT_COMPARABLE ? null : form;
+}
+
+/**
+ * Whether a rule sent in a request is the stored rule, unchanged (#14387).
+ * Compared as stored, so it ignores only what cannot change what is stored or
+ * how it reads: key order, keys the group shape drops, and a Date against its
+ * own ISO text. Any other difference, two date texts a parser reads as the
+ * same day included, is a change. A stored rule too deep to compare reads as
+ * changed, so the rule sent gets the full check.
  */
 export function isUnchangedStoredRule(sent: unknown, stored: unknown): boolean {
   const a = comparableRule(sent);
-  return a !== null && isDeepStrictEqual(a, comparableRule(stored));
+  if (a === null) return false;
+  const b = comparableRule(stored);
+  return b !== null && isDeepStrictEqual(a, b);
 }
