@@ -5,6 +5,7 @@ import {
   MAX_STORED_RULE_DEPTH,
   hasEvaluableRule,
   isFilterConditionGroup,
+  isUnchangedStoredRule,
   parseGroupFilterShape,
   storedRuleForResponse,
   storedRuleTooDeep,
@@ -121,5 +122,42 @@ describe('stored rules and the filter request limits', () => {
     };
     expect(parseGroupFilterShape(rule).ok).toBe(true);
     expect(storedRuleTooDeep(rule)).toBe(false);
+  });
+});
+
+describe('isUnchangedStoredRule compares the rule as it is stored (#14387)', () => {
+  const range = (from: unknown, to: unknown = '2026-04-01T00:00:00.000Z', extra: Record<string, unknown> = {}) =>
+    ({ operator: 'AND', conditions: [{ field: 'lastSeenAt', operator: 'between', value: { from, to }, ...extra }] });
+
+  it('reads two different texts as a change, even ones a date parser reads as the same day', () => {
+    expect(isUnchangedStoredRule(range('2026-02-30'), range('2026-03-02'))).toBe(false);
+    expect(isUnchangedStoredRule(range('2026-02-30'), range('2026-03-02T00:00:00.000Z'))).toBe(false);
+    expect(isUnchangedStoredRule(range('2026-03-02'), range('2026-03-02T00:00:00.000Z'))).toBe(false);
+    expect(isUnchangedStoredRule(range(5), range('5'))).toBe(false);
+  });
+
+  it('reads a Date as unchanged only against its own ISO text', () => {
+    expect(isUnchangedStoredRule(range(new Date('2026-03-02')), range('2026-03-02T00:00:00.000Z'))).toBe(true);
+    expect(isUnchangedStoredRule(range(new Date('2026-03-02')), range('2026-03-02'))).toBe(false);
+    expect(isUnchangedStoredRule(range(new Date('not a date')), range('not a date'))).toBe(false);
+  });
+
+  it('ignores key order and the keys the group shape drops', () => {
+    const stored = range('2026-03-02', '2026-04-01', { id: 'row-1' });
+    const reordered = { conditions: [{ value: { to: '2026-04-01', from: '2026-03-02' }, operator: 'between', field: 'lastSeenAt' }], operator: 'AND' };
+    expect(isUnchangedStoredRule(reordered, stored)).toBe(true);
+    expect(isUnchangedStoredRule(range('2026-03-02', '2026-04-01'), stored)).toBe(true);
+  });
+
+  it('reads a rule against a stored rule too deep to compare as changed, without recursing into it', () => {
+    let deep: unknown = { field: 'hostname', operator: 'equals', value: 'x' };
+    for (let i = 0; i < 20_000; i++) deep = { operator: 'AND', conditions: [deep] };
+    expect(isUnchangedStoredRule(range('2026-03-02'), deep)).toBe(false);
+    expect(isUnchangedStoredRule(deep, deep)).toBe(false);
+  });
+
+  it('reads anything that is not a group of conditions as changed', () => {
+    expect(isUnchangedStoredRule(null, null)).toBe(false);
+    expect(isUnchangedStoredRule({}, {})).toBe(false);
   });
 });

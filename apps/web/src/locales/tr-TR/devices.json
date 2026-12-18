@@ -3047,6 +3047,8 @@
     "removeField": "Kaldır {{field}}",
     "showShortcuts": "Filtre kısayollarını göster",
     "unknownField": "bilinmiyor: {{field}}",
+    "notApplied": "{{field}}: bir değer seçin",
+    "notAppliedHint": "Bir değeri olana kadar listeye uygulanmaz.",
     "fields": {
       "hostname": "Ana Bilgisayar Adı",
       "displayName": "Görünen Ad",

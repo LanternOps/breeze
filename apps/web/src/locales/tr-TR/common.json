@@ -584,7 +584,11 @@
         "decommissioned": "Çıkarıldı"
       },
       "softwareName": "Yazılım adı",
-      "softwareVersion": "Yazılım sürümü"
+      "softwareVersion": "Yazılım sürümü",
+      "watchdogStatus": {
+        "connected": "Bağlı",
+        "failover": "Yük devretme"
+      }
     },
     "groupExecution": {
       "skip": "Betikler, otomasyonlar ve yazılım dağıtımları bu grubu atlayacak.",

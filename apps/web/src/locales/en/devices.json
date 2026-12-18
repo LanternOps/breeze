@@ -3047,6 +3047,8 @@
     "removeField": "Remove {{field}}",
     "showShortcuts": "Show filter shortcuts",
     "unknownField": "unknown: {{field}}",
+    "notApplied": "{{field}}: pick a value",
+    "notAppliedHint": "Not applied to the list until it has a value.",
     "fields": {
       "hostname": "Hostname",
       "displayName": "Display Name",

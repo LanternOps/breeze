@@ -116,7 +116,8 @@ export function compileDeviceListQuery(
   // Checked and compiled with each one-item list read as its value where one value is expected.
   if (query.filter) query = { ...query, filter: withScalarOperands(query.filter) };
   const projections = compileDeviceListProjections(query.include, resolved);
-  if (query.filter) validateDeviceListFilter(query.filter, new Set(projections.filterFields.keys()));
+  // Compiled in the form the check returns, each value in its column's kind (#14387).
+  if (query.filter) query = { ...query, filter: validateDeviceListFilter(query.filter, new Set(projections.filterFields.keys())) };
   const classes = classesOf(query.class);
   const order: CompiledDeviceListQuery['order'] = query.class === 'agent'
     ? { kind: 'agent', agent: buildDeviceListOrder(query.sort, undefined, projections.sortKeys) }
