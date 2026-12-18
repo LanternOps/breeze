@@ -379,8 +379,16 @@ describe('DeviceListView: "Don\'t suspend BitLocker this time" on an "all matchi
     return screen.findByTestId(`${LIST}-matching-confirm`);
   }
 
+  const nonWindowsPage = () => Array.from({ length: 10 }, (_, i) => summary(i + 1, { os: i % 2 ? 'linux' : 'macos' }));
+
   it('shows unticked when the set has devices the list never read; ticked, the page gets bitLockerChoice none', async () => {
-    serve({ counts: { reboot: { eligible: 3, overCap: false, blockReason: null } }, resolution: resolution() });
+    // Every row the list read is macOS or Linux; only the never-read uuid(500)
+    // (OS not known) can make the restart reach Windows.
+    serve({
+      page: nonWindowsPage(),
+      counts: { reboot: { eligible: 3, overCap: false, blockReason: null } },
+      resolution: resolution(),
+    });
     renderView();
     await openMatching('reboot');
     expect(box()!.checked).toBe(false);
@@ -402,9 +410,8 @@ describe('DeviceListView: "Don\'t suspend BitLocker this time" on an "all matchi
   });
 
   it('hides the box when every device in the set was read as macOS or Linux', async () => {
-    const page = Array.from({ length: 10 }, (_, i) => summary(i + 1, { os: i % 2 ? 'linux' : 'macos' }));
     serve({
-      page,
+      page: nonWindowsPage(),
       counts: { reboot: { eligible: 2, overCap: false, blockReason: null } },
       resolution: resolution({ eligibleIds: [uuid(1), uuid(2)], eligibleCount: 2 }),
     });
