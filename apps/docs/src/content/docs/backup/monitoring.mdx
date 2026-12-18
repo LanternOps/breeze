@@ -110,6 +110,7 @@ While a backup is running or waiting, the card states its phase in plain words:
 | **Sent to the device, waiting for it to start** | Breeze has dispatched the backup, but the device has not picked it up yet. |
 | **Waiting for another backup on this device to finish** | The device has the backup queued behind another one. A device runs its backup modes (for example a file backup and a system image) one at a time, so the second one starts when the first finishes. |
 | **Resuming an interrupted backup** | The run picked up an earlier, interrupted snapshot. It can stay at zero bytes processed for a long time. No time estimate is shown during this phase. |
+| **Checking data already uploaded** (v0.133.0) | A resumed run is confirming that what the interrupted run uploaded is still good before it uploads the rest. The card shows how much has been checked and how many files (for example "120 GB checked · 48,210 files") and the job row's **Size** shows the amount checked, with a moving bar and no percentage or time estimate, because the size of this check is not known in advance. |
 | **Scanning files** | The device is working out what to back up. The progress bar moves without a percentage until the total size is known. |
 | **Backing up** | Data is being read and uploaded. The percentage, speed and estimated time left update every few seconds. |
 
