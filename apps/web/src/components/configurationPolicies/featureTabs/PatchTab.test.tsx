@@ -959,14 +959,14 @@ describe('PatchTab', () => {
       expect(screen.queryByTestId('feature-tab-error')).not.toBeInTheDocument();
     });
 
-    it('shows the alert for MFA_REQUIRED when the save turns the switch on', async () => {
+    it('keeps the generic banner for MFA_REQUIRED even when the save turns the switch on', async () => {
       hookState.error = 'MFA needed';
       hookState.errorDetail = { status: 403, code: 'MFA_REQUIRED' };
       render(<PatchTab {...baseProps} />);
       fireEvent.click(await screen.findByTestId(TOGGLE));
       await clickSave();
-      expect(await screen.findByTestId(ALERT)).toBeInTheDocument();
-      expect(screen.queryByTestId('feature-tab-error')).not.toBeInTheDocument();
+      expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('MFA needed');
+      expect(screen.queryByTestId(ALERT)).not.toBeInTheDocument();
     });
 
     it('keeps the generic banner for MFA_REQUIRED when the save does not turn the switch on', async () => {
@@ -978,13 +978,16 @@ describe('PatchTab', () => {
       expect(screen.queryByTestId(ALERT)).not.toBeInTheDocument();
     });
 
-    it('keeps the generic banner for MFA_REQUIRED when it was already on in the stored settings', async () => {
-      hookState.error = 'MFA needed';
-      hookState.errorDetail = { status: 403, code: 'MFA_REQUIRED' };
-      render(<PatchTab {...baseProps} existingLink={stored({ rebootSuspendBitLocker: true })} />);
-      await clickSave();
-      expect(await screen.findByTestId('feature-tab-error')).toBeInTheDocument();
-      expect(screen.queryByTestId(ALERT)).not.toBeInTheDocument();
+    it('shows the alert when a Remove is refused with patch_bitlocker_execute_required', async () => {
+      hookState.error = 'generic failure';
+      hookState.errorDetail = { status: 403, code: 'patch_bitlocker_execute_required' };
+      removeMock.mockResolvedValue(false);
+      render(<PatchTab {...baseProps} existingLink={stored()} />);
+      fireEvent.click(await screen.findByRole('button', { name: /^Remove$/i }));
+      fireEvent.click(await screen.findByTestId('feature-tab-remove-confirm'));
+      await waitFor(() => expect(removeMock).toHaveBeenCalled());
+      expect(await screen.findByTestId(ALERT)).toBeInTheDocument();
+      expect(screen.queryByTestId('feature-tab-error')).not.toBeInTheDocument();
     });
 
     it('keeps the generic banner for any other refusal', async () => {

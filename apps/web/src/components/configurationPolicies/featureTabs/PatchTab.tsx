@@ -63,7 +63,6 @@ type PatchDeploymentSettings = {
   rebootSuspendBitLocker: boolean;
 };
 const BITLOCKER_EXECUTE_REQUIRED = "patch_bitlocker_execute_required";
-const MFA_REQUIRED = "MFA_REQUIRED";
 const defaults: PatchDeploymentSettings = {
   sources: ["os"],
   scheduleFrequency: "weekly",
@@ -274,11 +273,6 @@ export default function PatchTab({
   }));
   const [validationError, setValidationError] = useState<string>();
   const [promptError, setPromptError] = useState<string>();
-  // Whether the last save attempt turned BitLocker suspension on (off in the
-  // stored settings, on in what was sent). MFA_REQUIRED is only the
-  // BitLocker refusal in that case; other tabs return it for other reasons.
-  const [lastSaveTurnedOnBitLocker, setLastSaveTurnedOnBitLocker] =
-    useState(false);
   // Inline ring create/edit — the same editor as /patches, so an admin never
   // has to leave the policy to author the ring it links to.
   const [ringEditorOpen, setRingEditorOpen] = useState(false);
@@ -384,18 +378,14 @@ export default function PatchTab({
     return null;
   };
   const errorCode = errorDetail?.code;
-  const bitLockerRefused =
-    errorCode === BITLOCKER_EXECUTE_REQUIRED ||
-    (errorCode === MFA_REQUIRED && lastSaveTurnedOnBitLocker);
+  // Only this code is BitLocker-specific. MFA_REQUIRED is raised by the route's
+  // requireMfa() before the BitLocker gate, so it keeps the generic banner.
+  const bitLockerRefused = errorCode === BITLOCKER_EXECUTE_REQUIRED;
   const handleSave = async () => {
     clearError();
     const validation = validateBeforeSave();
     setValidationError(validation ?? undefined);
     if (validation !== null) return;
-    setLastSaveTurnedOnBitLocker(
-      settings.rebootSuspendBitLocker === true &&
-        effectiveLink?.inlineSettings?.rebootSuspendBitLocker !== true,
-    );
     const result = await save(existingLink?.id ?? null, {
       featureType: "patch",
       featurePolicyId: selectedRingId || null,
