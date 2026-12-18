@@ -845,7 +845,7 @@ The v0.132.1 API starts and works on this release's database. Stop this release'
 - A backup in the `checkpointed` state cannot be picked in the status filter and is left out of the backup dashboard's counts.
 - Devices admitted to a reviewed group are ignored.
 - The Partner API's configuration policy export lists every assigned policy that has a patch feature as blocked.
-- **A device whose Breeze Assist already ran 0.133.0 has no working assistant under an older Breeze Assist.** It works again when Breeze Assist 0.133.0 returns.
+- **A device with per-person sign-in already in force has no working assistant under a Breeze Assist older than 0.132.0.** Per-person sign-in is in force on a device once the Assist rollout is on for its partner and the device has used it. Builds older than 0.132.0 have no per-person credentials. The assistant works again when Breeze Assist 0.132.0 or later returns. Other devices are not affected.
 - A tenant data export refuses to run, because v0.132.1 does not know the new columns. Stay on this release if you rely on tenant export.
 
 #### Known issues in v0.133.0
