@@ -177,9 +177,9 @@ function legacySlotJob(s: Seeded): Record<string, unknown> {
 /** Logs of a run as stored, flattened to text. */
 const logText = (run: { logs: unknown }) => JSON.stringify(run.logs ?? []);
 
-async function deliver(orgId: string, deviceId: string, type = 'device.online'): Promise<string> {
+async function deliver(orgId: string, deviceId: string, type = 'device.online', eventId: string = randomUUID()): Promise<string> {
   const event = {
-    id: randomUUID(), type, orgId, source: 'test', priority: 'normal',
+    id: eventId, type, orgId, source: 'test', priority: 'normal',
     payload: { deviceId }, metadata: { timestamp: new Date().toISOString() },
   } as unknown as BreezeEvent;
   await runOutsideDbContext(() => handleAutomationEvent(event));
@@ -493,5 +493,109 @@ describe('de-duplication and limits (#13838 Task 2)', () => {
     expect(slotSet.sort()).toEqual(eventSet.sort());
     expect(slotSet).not.toContain(proposed);
     expect(slotSet).not.toContain(outside);
+  });
+
+  it('a replayed slot with a quiet period runs once, re-queues the same execute job and counts its covered devices once', async () => {
+    const s = await seed({
+      triggers: [{ kind: 'schedule', cron: '* * * * *' }, { kind: 'event', eventType: 'device.online' }],
+      quietPeriodMinutes: 60,
+      devices: 2,
+    });
+    await deliver(s.orgId, s.deviceIds[0]!);
+    const [slotJob] = await scan(s.automationId);
+    queueAdds.length = 0;
+    await runSlot(slotJob!.data);
+    await runSlot(slotJob!.data);
+
+    const slotRuns = (await runsOf(s.policyId)).filter((run) => run.triggerKey === s.triggerKeys[0]);
+    expect(slotRuns).toHaveLength(1);
+    expect(slotRuns[0]!.targetDeviceIds).toEqual([s.deviceIds[1]]);
+    const jobs = executeJobs();
+    expect(jobs).toHaveLength(2);
+    expect(jobs[1]!.jobId).toBe(jobs[0]!.jobId);
+    expect(jobs[1]!.data.runId).toBe(slotRuns[0]!.id);
+    expect(await readTriggerCounters([s.triggerKeys[0]!])).toEqual([
+      expect.objectContaining({ covered: 1 }),
+    ]);
+  });
+
+  it('a replayed all-covered slot keeps one skipped record and counts once', async () => {
+    const s = await seed({
+      triggers: [{ kind: 'schedule', cron: '* * * * *' }, { kind: 'event', eventType: 'device.online' }],
+      quietPeriodMinutes: 60,
+    });
+    await deliver(s.orgId, s.deviceIds[0]!);
+    const [slotJob] = await scan(s.automationId);
+    await runSlot(slotJob!.data);
+    await runSlot(slotJob!.data);
+    expect((await runsOf(s.policyId)).filter((run) => run.triggerKey === s.triggerKeys[0])).toHaveLength(1);
+    expect(await readTriggerCounters([s.triggerKeys[0]!])).toEqual([
+      expect.objectContaining({ covered: 1 }),
+    ]);
+  });
+
+  it('a redelivered event with a quiet period is its own run again, not covered by it', async () => {
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 60 });
+    const eventId = await deliver(s.orgId, s.deviceIds[0]!);
+    queueAdds.length = 0;
+    await deliver(s.orgId, s.deviceIds[0]!, 'device.online', eventId);
+    const runs = await runsOf(s.policyId);
+    expect(runs).toHaveLength(1);
+    expect(executeJobs().map((job) => job.data.runId)).toEqual([runs[0]!.id]);
+    expect(await readTriggerCounters([s.triggerKeys[0]!])).toEqual([]);
+  });
+
+  it('a dropped event gives its quiet-period claim back, so the next slot runs the device', async () => {
+    const s = await seed({
+      triggers: [{ kind: 'schedule', cron: '* * * * *' }, { kind: 'event', eventType: 'device.online' }],
+      quietPeriodMinutes: 60,
+      devices: 61,
+    });
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(SCAN_DATE.getTime() + 5_000) });
+    for (const deviceId of s.deviceIds) await deliver(s.orgId, deviceId);
+    vi.useRealTimers();
+    const eventRuns = await runsOf(s.policyId);
+    expect(eventRuns).toHaveLength(60);
+    const dropped = s.deviceIds.find((id) => !eventRuns.some((run) => run.targetDeviceIds?.includes(id)))!;
+    expect(await getTestRedis().get(`automation-quiet:${s.policyId}:${s.itemKey}:${dropped}`)).toBeNull();
+
+    const [slotJob] = await scan(s.automationId);
+    await runSlot(slotJob!.data);
+    const slotRun = (await runsOf(s.policyId)).find((run) => run.triggerKey === s.triggerKeys[0]);
+    expect(slotRun!.targetDeviceIds).toEqual([dropped]);
+  });
+
+  it('an event already recorded is not dropped by a full rate bucket when it is redelivered', async () => {
+    // A retry after the run row was written (for example, the execute enqueue failed) must queue that run.
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 0 });
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(SCAN_DATE.getTime() + 5_000) });
+    const firstEvent = await deliver(s.orgId, s.deviceIds[0]!);
+    for (let i = 0; i < 60; i++) await deliver(s.orgId, s.deviceIds[0]!);
+    queueAdds.length = 0;
+    await deliver(s.orgId, s.deviceIds[0]!, 'device.online', firstEvent);
+    vi.useRealTimers();
+    const first = (await runsOf(s.policyId)).find((run) => run.occurrenceKey?.endsWith(`:${firstEvent}`));
+    expect(executeJobs().map((job) => job.data.runId)).toEqual([first!.id]);
+    expect(await readTriggerCounters([s.triggerKeys[0]!], SCAN_DATE)).toEqual([
+      expect.objectContaining({ dropped: 1 }),
+    ]);
+  });
+
+  it('an event an older replica already ran under the legacy key does not run again', async () => {
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }] });
+    const eventId = randomUUID();
+    const [row] = await sys(() => getTestDb().select().from(configPolicyAutomations)
+      .where(eq(configPolicyAutomations.id, s.automationId)));
+    await sys(() => recordConfigPolicyAutomationRun({
+      automation: row!,
+      configPolicyId: s.policyId,
+      targetDeviceIds: [s.deviceIds[0]!],
+      triggeredBy: 'config-policy-event:device.online',
+      occurrenceKey: `${s.automationId}:event:${s.deviceIds[0]}:${eventId}`,
+    }));
+    queueAdds.length = 0;
+    await deliver(s.orgId, s.deviceIds[0]!, 'device.online', eventId);
+    expect(await runsOf(s.policyId)).toHaveLength(1);
+    expect(executeJobs()).toHaveLength(0);
   });
 });

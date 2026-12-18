@@ -146,6 +146,7 @@ import {
   resolveMaintenanceConfigForDevice,
 } from '../services/featureConfigResolver';
 import { AutomationTenantInactiveError } from '../services/tenantWorkEligibility';
+import { claimAutomationDevices } from '../services/automationQuietPeriod';
 import { __testOnly, queueEventTriggers, shutdownAutomationWorker } from './automationWorker';
 import { automationQueueJobDataSchema } from './queueSchemas';
 
@@ -787,6 +788,9 @@ describe('a configuration-policy automation of a tenant that is not active', () 
     expect(recordConfigPolicyAutomationRun).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ skipped: 'tenant_inactive' });
     expect(addMock).not.toHaveBeenCalled();
+    // #13838: no run was recorded, so the quiet-period claim is given back.
+    const [claim] = await Promise.all(vi.mocked(claimAutomationDevices).mock.results.map((r) => r.value));
+    expect(claim.release).toHaveBeenCalledTimes(1);
   });
 
   it('an event fan-out whose policy owner stops being active while the run is being recorded skips that automation only', async () => {
@@ -813,6 +817,9 @@ describe('a configuration-policy automation of a tenant that is not active', () 
     expect(recordConfigPolicyAutomationRun).toHaveBeenCalledTimes(2);
     const runs = addMock.mock.calls.filter((call) => call[0] === 'execute-config-policy-run');
     expect(runs.map((call) => call[1].configPolicyAutomationId)).toEqual(['cpa-2']);
+    // #13838: the refused automation's quiet-period claim is given back; the other keeps its own.
+    const claims = await Promise.all(vi.mocked(claimAutomationDevices).mock.results.map((r) => r.value));
+    expect(claims.map((claim) => vi.mocked(claim.release).mock.calls.length)).toEqual([1, 0]);
   });
 
   const EXECUTE_JOB = {

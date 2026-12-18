@@ -132,6 +132,40 @@ describe('claimAutomationDevices (#13838, C10)', () => {
     expect(h.store.has(quietKey(D2))).toBe(false);
   });
 
+  it('a pipeline that fails after sending its SETs leaves no claim behind', async () => {
+    const real = fakeRedis();
+    h.redis = {
+      ...real,
+      pipeline() {
+        const p = real.pipeline();
+        const exec = p.exec;
+        p.exec = async () => { await exec(); throw new Error('connection reset'); };
+        return p;
+      },
+    };
+    await expect(claim(RUN_A, [D1, D2])).rejects.toThrow(/connection reset/);
+    expect(h.store.has(quietKey(D1))).toBe(false);
+    expect(h.store.has(quietKey(D2))).toBe(false);
+  });
+
+  it('a pipeline with one failed reply gives back the claims it did set', async () => {
+    const real = fakeRedis();
+    h.redis = {
+      ...real,
+      pipeline() {
+        const p = real.pipeline();
+        const exec = p.exec;
+        p.exec = async () => {
+          const replies = await exec();
+          return replies.map((reply, n) => (n === 1 ? [new Error('OOM'), null] : reply));
+        };
+        return p;
+      },
+    };
+    await expect(claim(RUN_A, [D1, D2])).rejects.toThrow(/OOM/);
+    expect(h.store.has(quietKey(D1))).toBe(false);
+  });
+
   it('throws when Redis is unavailable and the period is not 0: nothing runs on a guess', async () => {
     h.redis = null;
     await expect(claim(RUN_A, [D1])).rejects.toThrow(/Redis/);
@@ -152,6 +186,13 @@ describe('takeAutomationEventRunSlot (#13838, C10)', () => {
     expect(h.ttlSeconds.get(key)).toBe(120);
     // The next minute starts again.
     expect(await takeAutomationEventRunSlot(POLICY, ITEM, new Date('2027-01-01T06:11:00Z'))).toBe(true);
+  });
+
+  it('without Redis, or when Redis fails, the limit lets the event run (a flood guard, not a correctness check)', async () => {
+    h.redis = null;
+    expect(await takeAutomationEventRunSlot(POLICY, ITEM)).toBe(true);
+    h.redis = { pipeline: () => ({ incr() { return this; }, expire() { return this; }, exec: async () => { throw new Error('down'); } }) };
+    expect(await takeAutomationEventRunSlot(POLICY, ITEM)).toBe(true);
   });
 });
 

@@ -51,7 +51,7 @@ export async function quietPeriodOffModule() {
       allowed: [...new Set(input.deviceIds)],
       held: [],
       covered: [],
-      release: async () => {},
+      release: vi.fn(async () => {}),
     })),
     takeAutomationEventRunSlot: vi.fn(async () => true),
     countTriggerOutcome: vi.fn(async () => {}),

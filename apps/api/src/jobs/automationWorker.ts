@@ -39,6 +39,7 @@ import {
   executeConfigPolicyAutomationRun,
   recordConfigPolicyAutomationRun,
   recordConfigPolicyAutomationRunNotStarted,
+  CONFIG_POLICY_NOT_RUN_SUFFIX,
   type ConfigPolicyRunTrigger,
   formatScheduleTriggerKey,
   isCronDue,
@@ -1921,8 +1922,11 @@ async function processTriggerConfigPolicySchedule(
   const coverage = claim.covered.length > 0
     ? { devicesCovered: claim.covered.length, coveredBy: coveredBy.slice(0, COVERED_BY_LISTED) }
     : null;
-  await countTriggerOutcome(slotTrigger.key, 'covered', claim.covered.length);
   if (claim.allowed.length === 0) {
+    // Counted once per slot: a replay finds the skipped record already there.
+    if (!await configPolicyOccurrenceRecorded(assignedPolicyId, `${slotOccurrence}${CONFIG_POLICY_NOT_RUN_SUFFIX}`)) {
+      await countTriggerOutcome(slotTrigger.key, 'covered', claim.covered.length);
+    }
     await recordSlotNotRun(
       `Skipped: every target device ran this automation within its quiet period (covered by run ${coveredBy.slice(0, COVERED_BY_LISTED).join(', ')}${coveredBy.length > COVERED_BY_LISTED ? ', …' : ''})`,
       coverage ?? {},
@@ -1956,6 +1960,8 @@ async function processTriggerConfigPolicySchedule(
     console.debug(`[AutomationWorker] Skipping config-policy automation ${cpAutomation.id}: tenant_inactive (${err.reason})`);
     return { skipped: 'tenant_inactive' };
   }
+  // Counted once per slot: a replay gets the recorded run back.
+  if (!recorded.reused) await countTriggerOutcome(slotTrigger.key, 'covered', claim.covered.length);
   await enqueueConfigPolicyRun(
     {
       type: 'execute-config-policy-run',
@@ -2564,15 +2570,20 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
           await countTriggerOutcome(eventTrigger.id, 'covered');
           continue;
         }
-        if (claim.held.length === 0) {
-          let withinLimit: boolean;
+        // An occurrence already recorded (a redelivered event, or a retry
+        // after the run row was written) is not counted against the limit
+        // again: its run is queued as recorded.
+        let alreadyRecorded = claim.held.length > 0;
+        if (!alreadyRecorded) {
           try {
-            withinLimit = await takeAutomationEventRunSlot(cpAssignedPolicyId, cpAutomation.itemKey);
+            alreadyRecorded = await configPolicyOccurrenceRecorded(cpAssignedPolicyId, occurrence);
           } catch (err) {
             await claim.release();
             throw err;
           }
-          if (!withinLimit) {
+        }
+        if (!alreadyRecorded) {
+          if (!await takeAutomationEventRunSlot(cpAssignedPolicyId, cpAutomation.itemKey)) {
             await claim.release();
             await countTriggerOutcome(eventTrigger.id, 'dropped');
             continue;

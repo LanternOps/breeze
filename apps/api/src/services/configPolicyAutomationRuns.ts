@@ -30,6 +30,7 @@ import {
 import type { AuthContext } from '../middleware/auth';
 import { policyReadCondition } from './configPolicyReadScope';
 import { readTriggerCounters, type TriggerCounter } from './automationQuietPeriod';
+import { getRedis } from './redis';
 import { loadItemTriggers } from './configPolicyAutomationTriggerReads';
 
 export const CONFIG_POLICY_RUN_PAGE_DEFAULT = 25;
@@ -259,7 +260,11 @@ export async function listConfigPolicyAutomationRuns(
   return {
     data: await projectConfigPolicyRunsForReader(page, reader),
     nextCursor,
-    triggerCounters: await readTriggerCounters(await policyItemTriggerKeys(input.policyId, input.itemKey)),
+    // Counters live in Redis only: without it they are unknown, and the
+    // trigger lookup is skipped.
+    triggerCounters: getRedis()
+      ? await readTriggerCounters(await policyItemTriggerKeys(input.policyId, input.itemKey))
+      : null,
   };
 }
 
