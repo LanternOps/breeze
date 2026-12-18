@@ -7,9 +7,10 @@ package desktop
 // backend every session runs exactly today's capturer and input code.
 //
 // Only the Linux desktop-helper process registers a backend; the root agent
-// never does (pinned by TestRootAgentNeverRegistersBackend). In W3 nothing
-// registers one at all, so the helper reports CanCapture=false and Wayland
-// devices keep reporting wayland_unsupported. W4 adds the Wayland backend.
+// never does (pinned by TestRootAgentNeverRegistersBackend). The Wayland
+// backend is registered there. Wayland devices keep reporting
+// wayland_unsupported until desktop_wayland_helper is on and a bound helper
+// reports that it can capture.
 
 import (
 	"context"
@@ -50,9 +51,9 @@ type BackendSession interface {
 
 // WaylandBackendCompiled is root-side truth about this build (helper and
 // root are the same binary): whether it contains the Wayland capture
-// backend. false until W4 adds the wayland package; W4 flips it in the same
-// PR. Root clamps a Linux desktop helper's CanCapture claim with it.
-const WaylandBackendCompiled = false
+// backend. Root clamps a Linux desktop helper's CanCapture claim with it,
+// and only while desktop_wayland_helper is on.
+const WaylandBackendCompiled = true
 
 // ErrShareStopped is a backend session's Err when the user stopped sharing.
 var ErrShareStopped = errors.New("desktop share stopped by the user")
@@ -92,6 +93,17 @@ func RegisterSessionBackend(b SessionBackend) {
 // SessionBackendRegistered reports whether a session backend is installed.
 func SessionBackendRegistered() bool {
 	return registeredSessionBackend() != nil
+}
+
+// ProbeRegisteredSessionBackend asks the registered backend whether this
+// process can capture. The Linux desktop helper calls it while building its
+// capability advertisement. No UI, and an error when nothing is registered.
+func ProbeRegisteredSessionBackend(ctx context.Context) error {
+	b := registeredSessionBackend()
+	if b == nil {
+		return errors.New("no session backend is registered")
+	}
+	return b.Probe(ctx)
 }
 
 func registeredSessionBackend() SessionBackend {

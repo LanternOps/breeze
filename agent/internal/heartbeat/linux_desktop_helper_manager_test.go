@@ -117,8 +117,12 @@ func TestLinuxWaylandCaptureAuthorizer(t *testing.T) {
 			}
 		})
 	}
-	// This build: even with the flag on, a helper's capture claim is clamped.
-	if linuxWaylandCaptureAuthorizer("linux", on, desktop.WaylandBackendCompiled)() {
-		t.Fatal("W3 must clamp every Linux desktop helper's CanCapture to false")
+	// This build contains the backend. The flag still defaults off, so a
+	// helper's capture claim stays clamped until desktop_wayland_helper is on.
+	if !linuxWaylandCaptureAuthorizer("linux", on, desktop.WaylandBackendCompiled)() {
+		t.Fatal("flag on and the backend compiled must authorize capture")
+	}
+	if linuxWaylandCaptureAuthorizer("linux", off, desktop.WaylandBackendCompiled)() {
+		t.Fatal("flag off must clamp capture even though the backend is compiled")
 	}
 }
