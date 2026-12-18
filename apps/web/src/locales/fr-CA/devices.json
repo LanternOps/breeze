@@ -5576,7 +5576,7 @@
       "user_inactive": "Votre compte n’est pas actif.",
       "permission_denied": "Vous devez avoir l’autorisation de modifier et de retirer des appareils dans les organisations des deux appareils.",
       "org_access_denied": "Vous n’avez pas accès aux organisations des deux appareils.",
-      "full_admin_required": "Rattacher un appareil de la zone d’attente sur la base d’identifiants signalés nécessite un administrateur complet du partenaire.",
+      "full_admin_required": "Rattacher cet appareil sur la base d’identifiants signalés nécessite un administrateur complet du partenaire : il est dans la zone d’attente, ou une clé de déploiement l’y a placé avant son attribution.",
       "partner_mismatch": "Les appareils ne sont plus chez votre partenaire.",
       "MFA_REQUIRED": "Le rattachement nécessite une session ouverte avec l’authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
       "target_alive": "{{hostname}} est encore utilisé : son installation s’est authentifiée récemment. Un rattachement exige que l’ancienne installation soit silencieuse.",

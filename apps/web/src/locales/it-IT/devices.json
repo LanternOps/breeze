@@ -5576,7 +5576,7 @@
       "user_inactive": "Il tuo account non è attivo.",
       "permission_denied": "Ti serve l’autorizzazione a modificare e rimuovere i dispositivi nelle organizzazioni di entrambi i dispositivi.",
       "org_access_denied": "Non hai accesso alle organizzazioni di entrambi i dispositivi.",
-      "full_admin_required": "Ricollegare un dispositivo dall’area di attesa in base a identificatori segnalati richiede un amministratore completo del partner.",
+      "full_admin_required": "Ricollegare questo dispositivo in base a identificatori segnalati richiede un amministratore completo del partner: si trova nell’area di attesa, oppure una chiave di distribuzione ve lo ha messo prima che fosse assegnato.",
       "partner_mismatch": "I dispositivi non appartengono più al tuo partner.",
       "MFA_REQUIRED": "Il ricollegamento richiede una sessione con autenticazione a due fattori. Accedi di nuovo con il secondo fattore.",
       "target_alive": "{{hostname}} è ancora in uso: la sua installazione si è autenticata di recente. Il ricollegamento richiede che la vecchia installazione sia inattiva.",

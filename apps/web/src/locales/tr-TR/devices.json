@@ -5576,7 +5576,7 @@
       "user_inactive": "Hesabınız etkin değil.",
       "permission_denied": "Her iki cihazın kuruluşlarında cihazları düzenleme ve kaldırma izniniz olmalıdır.",
       "org_access_denied": "Her iki cihazın kuruluşlarına erişiminiz yok.",
-      "full_admin_required": "Bekleme alanındaki bir cihazı bildirilen tanımlayıcılara göre yeniden bağlamak için tam yetkili bir iş ortağı yöneticisi gerekir.",
+      "full_admin_required": "Bu cihazı bildirilen tanımlayıcılara göre yeniden bağlamak için tam yetkili bir iş ortağı yöneticisi gerekir: cihaz bekleme alanında ya da atanmadan önce bir dağıtım anahtarıyla oraya bırakıldı.",
       "partner_mismatch": "Cihazlar artık iş ortağınızda değil.",
       "MFA_REQUIRED": "Yeniden bağlama, iki faktörlü kimlik doğrulamayla açılmış bir oturum gerektirir. İkinci faktörünüzle yeniden oturum açın.",
       "target_alive": "{{hostname}} hâlâ kullanımda: kurulumu yakın zamanda kimlik doğruladı. Yeniden bağlama için eski kurulumun sessiz olması gerekir.",

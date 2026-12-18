@@ -5576,7 +5576,7 @@
       "user_inactive": "Ihr Konto ist nicht aktiv.",
       "permission_denied": "Sie benötigen die Berechtigung, Geräte in den Organisationen beider Geräte zu bearbeiten und zu entfernen.",
       "org_access_denied": "Sie haben keinen Zugriff auf die Organisationen beider Geräte.",
-      "full_admin_required": "Die Neuverknüpfung eines Geräts aus dem Wartebereich anhand gemeldeter Kennungen erfordert einen vollständigen Partneradministrator.",
+      "full_admin_required": "Die Neuverknüpfung dieses Geräts anhand gemeldeter Kennungen erfordert einen vollständigen Partneradministrator: Es befindet sich im Wartebereich, oder ein Bereitstellungsschlüssel hat es dort abgestellt, bevor es zugewiesen wurde.",
       "partner_mismatch": "Die Geräte gehören nicht mehr zu Ihrem Partner.",
       "MFA_REQUIRED": "Für eine Neuverknüpfung ist eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung nötig. Melden Sie sich erneut mit Ihrem zweiten Faktor an.",
       "target_alive": "{{hostname}} wird noch verwendet: Die Installation hat sich kürzlich authentifiziert. Eine Neuverknüpfung setzt voraus, dass die alte Installation inaktiv ist.",

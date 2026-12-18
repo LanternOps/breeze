@@ -5576,7 +5576,7 @@
       "user_inactive": "Your account is not active.",
       "permission_denied": "You need permission to edit and remove devices in the organizations of both devices.",
       "org_access_denied": "You do not have access to the organizations of both devices.",
-      "full_admin_required": "Reattaching a device from the holding area on reported identifiers needs a full partner administrator.",
+      "full_admin_required": "Reattaching this device on reported identifiers needs a full partner administrator: it is in the holding area, or a deploy key parked it there before it was assigned.",
       "partner_mismatch": "The devices are no longer in your partner.",
       "MFA_REQUIRED": "Reattaching needs a session signed in with two-factor authentication. Sign in again with your second factor.",
       "target_alive": "{{hostname}} is still in use: its install authenticated recently. A reattach needs the old install to be silent.",

@@ -5576,7 +5576,7 @@
       "user_inactive": "Sua conta não está ativa.",
       "permission_denied": "Você precisa de permissão para editar e remover dispositivos nas organizações dos dois dispositivos.",
       "org_access_denied": "Você não tem acesso às organizações dos dois dispositivos.",
-      "full_admin_required": "Revincular um dispositivo da área de espera com base em identificadores informados exige um administrador de parceiro completo.",
+      "full_admin_required": "Revincular este dispositivo com base em identificadores informados exige um administrador de parceiro completo: ele está na área de espera, ou foi estacionado lá por uma chave de implantação antes de ser atribuído.",
       "partner_mismatch": "Os dispositivos não pertencem mais ao seu parceiro.",
       "MFA_REQUIRED": "A revinculação exige uma sessão iniciada com autenticação de dois fatores. Entre novamente com seu segundo fator.",
       "target_alive": "{{hostname}} ainda está em uso: a instalação se autenticou recentemente. A revinculação exige que a instalação antiga esteja inativa.",

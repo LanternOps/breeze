@@ -5576,7 +5576,7 @@
       "user_inactive": "Tu cuenta no está activa.",
       "permission_denied": "Necesitas permiso para editar y eliminar dispositivos en las organizaciones de ambos dispositivos.",
       "org_access_denied": "No tienes acceso a las organizaciones de ambos dispositivos.",
-      "full_admin_required": "Volver a vincular un dispositivo del área de espera según identificadores informados requiere un administrador completo del socio.",
+      "full_admin_required": "Volver a vincular este dispositivo según identificadores informados requiere un administrador completo del socio: está en el área de espera, o una clave de implementación lo dejó allí antes de que se asignara.",
       "partner_mismatch": "Los dispositivos ya no están en tu socio.",
       "MFA_REQUIRED": "Volver a vincular requiere una sesión iniciada con autenticación de dos factores. Vuelve a iniciar sesión con tu segundo factor.",
       "target_alive": "{{hostname}} todavía está en uso: su instalación se autenticó hace poco. La revinculación requiere que la instalación anterior esté inactiva.",
