@@ -306,6 +306,8 @@ describe('chunked uploads across two API processes (#14253)', () => {
           mode === 'default' ? path.join(tmpdir(), 'breeze-uploads') : path.join(root, 'uploads'),
           `session-${id}.part`,
         ));
+        // The creating process's id, as on main (#14327 marks only shared sessions).
+        expect((await session(id))!.ownerInstanceId).toBe(A.uploads.PROCESS_INSTANCE_ID);
         for (const offset of [0, CHUNK, CHUNK * 2]) expect((await put(A, id, offset)).status).toBe(200);
         expect((await call(A, `/${id}/complete`, { method: 'POST' })).status).toBe(201);
       });
