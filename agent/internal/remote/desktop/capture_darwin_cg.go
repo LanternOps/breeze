@@ -178,6 +178,9 @@ func newCGCapturer(config CaptureConfig) (ScreenCapturer, error) {
 func (c *darwinCGCapturer) Capture() (*image.RGBA, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if !c.initialized {
+		return nil, translateDarwinError(captureErrNotInitialized)
+	}
 
 	result := C.captureFrameCG()
 
@@ -223,6 +226,8 @@ func (c *darwinCGCapturer) CaptureRegion(x, y, width, height int) (*image.RGBA, 
 func (c *darwinCGCapturer) GetScreenBounds() (width, height int, err error) {
 	return getScreenBoundsC(c.config.DisplayIndex)
 }
+
+func (c *darwinCGCapturer) holdsExclusiveCapture() {}
 
 // Close releases resources
 func (c *darwinCGCapturer) Close() error {

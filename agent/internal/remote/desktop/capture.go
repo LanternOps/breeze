@@ -120,6 +120,10 @@ func defaultCaptureProbePlan(config CaptureConfig) captureProbePlan {
 	}
 }
 
+// exclusiveCapturer is a capturer that holds the process's one capture slot
+// until Close (macOS): no other capturer can open while it is alive.
+type exclusiveCapturer interface{ holdsExclusiveCapture() }
+
 // BGRAProvider is implemented by capturers that produce BGRA pixel data
 // (stored in image.RGBA.Pix). This lets the encoder skip the BGRA→RGBA
 // conversion and go directly to BGRA→NV12.
