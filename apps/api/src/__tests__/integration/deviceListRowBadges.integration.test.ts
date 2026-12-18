@@ -92,6 +92,10 @@ describe('POST /devices/query: row badge fields', () => {
       reliabilityProvisional: false,
     });
 
+    // The one-class statement (`run.ts`) selects the same columns as the union.
+    const agentOnly = await rowsById(await caller.post(listQuery({ class: 'agent', scope: { orgIds: [org.id] } })));
+    expect(agentOnly.get(flagged)).toMatchObject({ helperInstallIssue: 'awaiting_server_offer', reliabilityProvisional: true });
+
     const manual = rows.get(manualId!)!;
     expect(manual.class).toBe('manual');
     expect(manual).not.toHaveProperty('updateOfferWithheldReason');
