@@ -144,7 +144,8 @@ describe('wake attempts (real Postgres)', () => {
     await getTestDb().update(deviceWakeAttempts).set({ outcome, resolvedAt: outcome === 'sent' ? null : new Date() }).where(eq(deviceWakeAttempts.id, attemptId));
     const before = await rows();
     await withSystemDbAccessContext(async () => {
-      await applyWakeRelayResult(attemptId, true);
+      // A success inside the window does move `send_failed` (#14332 item 2): see "joined wake commands" below.
+      if (outcome !== 'send_failed') await applyWakeRelayResult(attemptId, true);
       await applyWakeRelayResult(attemptId, false);
       await applyWakeRelayResult(randomUUID(), true);
     });
@@ -399,5 +400,106 @@ describe('wake attempts (real Postgres)', () => {
     expect(await wake()).toMatchObject({ ok: false, code });
     const [joined] = (await rows()).filter(row => row.id === attemptId);
     expect(joined).toMatchObject({ outcome: 'sent', sendCount: 2, resolvedAt: null });
+  });
+
+  // #14332 item 2, joined part (reachable with one API process): two requests join one attempt and each sends its
+  // own command. A failure closes the attempt only when no other wake command for it is still `pending` or `sent`,
+  // and a success after a failure still records the send.
+  describe('joined wake commands report in either order', () => {
+    /** A wake command for the attempt, as dispatchWake writes it, in `status`. */
+    async function wakeCommand(attemptId: string, status: 'pending' | 'sent') {
+      const [row] = await getTestDb().insert(deviceCommands).values({
+        deviceId: relay, type: 'wake_on_lan', status, payload: { macs, broadcast: '192.0.2.255', wakeAttemptId: attemptId },
+        ...(status === 'sent' ? { executedAt: new Date() } : {}),
+      }).returning();
+      return row!;
+    }
+    /** The relay's result for `command`, through the registered handler, as the transport runs it (row first). */
+    async function report(command: { id: string; payload: unknown }, packetsSent: number) {
+      await getTestDb().update(deviceCommands)
+        .set({ status: packetsSent > 0 ? 'completed' : 'failed', completedAt: new Date() })
+        .where(eq(deviceCommands.id, command.id));
+      await withSystemDbAccessContext(() => commandResultHandlers.wake_on_lan!({
+        agentId: 'relay-agent', commandId: command.id,
+        command: { id: command.id, type: 'wake_on_lan', payload: command.payload },
+        result: { status: 'completed' }, stdout: JSON.stringify({ packetsSent }),
+      } as never));
+    }
+
+    it('the second command fails first: the attempt stays open, and the first command\'s success records the send', async () => {
+      const { attemptId } = await open();
+      const first = await wakeCommand(attemptId, 'sent');
+      const second = await wakeCommand(attemptId, 'sent');
+
+      await report(second, 0);
+      expect(await rows()).toMatchObject([{ outcome: 'pending', resolvedAt: null }]);
+      await report(first, 3);
+      expect(await rows()).toMatchObject([{ outcome: 'sent', resolvedAt: null }]);
+    });
+
+    it('a command still waiting for a heartbeat keeps the attempt open too', async () => {
+      const { attemptId } = await open();
+      const waiting = await wakeCommand(attemptId, 'pending');
+      const failed = await wakeCommand(attemptId, 'sent');
+      void waiting;
+
+      await report(failed, 0);
+      expect(await rows()).toMatchObject([{ outcome: 'pending', resolvedAt: null }]);
+    });
+
+    it('the first command succeeds first: the second\'s failure leaves the send recorded', async () => {
+      const { attemptId } = await open();
+      const first = await wakeCommand(attemptId, 'sent');
+      const second = await wakeCommand(attemptId, 'sent');
+
+      await report(first, 3);
+      await report(second, 0);
+      expect(await rows()).toMatchObject([{ outcome: 'sent', resolvedAt: null }]);
+    });
+
+    it('the last command for the attempt failing closes it', async () => {
+      const { attemptId } = await open();
+      const first = await wakeCommand(attemptId, 'sent');
+      const second = await wakeCommand(attemptId, 'sent');
+
+      await report(first, 0);
+      await report(second, 0);
+      expect(await rows()).toMatchObject([{ outcome: 'send_failed', resolvedAt: expect.any(Date) }]);
+    });
+
+    // One API process: a push that fails closes the attempt and gives the command back for a heartbeat, which may
+    // still deliver it. Its success is recorded (a behaviour change from main, where the attempt stayed send_failed).
+    it('a success after the attempt was closed as failed records the send, within the attempt\'s window', async () => {
+      await seedNetwork();
+      vi.mocked(sendIfConnected).mockResolvedValue('not_delivered');
+      const prepared = await withSystemDbAccessContext(() => dispatchWake(target, requestedBy, { relayDeviceIdOverride: relay }));
+      if (!prepared.ok) throw new Error(`expected a prepared wake, got ${prepared.code}`);
+      expect(await prepared.deliver()).toMatchObject({ ok: false, code: 'WS_SEND_FAILED' });
+      expect(await rows()).toMatchObject([{ outcome: 'send_failed', resolvedAt: expect.any(Date) }]);
+
+      const [command] = await getTestDb().select().from(deviceCommands).where(eq(deviceCommands.id, prepared.commandId));
+      await report(command!, 2);
+      expect(await rows()).toMatchObject([{ outcome: 'sent', resolvedAt: null }]);
+    });
+
+    it('a late success leaves a closed attempt alone past its window, or once a newer attempt is open', async () => {
+      const { attemptId } = await open();
+      const late = await wakeCommand(attemptId, 'sent');
+      await getTestDb().update(deviceWakeAttempts)
+        .set({ outcome: 'send_failed', resolvedAt: new Date(), deadlineAt: new Date(Date.now() - 1_000) })
+        .where(eq(deviceWakeAttempts.id, attemptId));
+      await report(late, 2);
+      expect((await rows()).find(({ id }) => id === attemptId)).toMatchObject({ outcome: 'send_failed' });
+
+      await getTestDb().update(deviceWakeAttempts)
+        .set({ deadlineAt: new Date(Date.now() + WAKE_OUTCOME_WINDOW_MS) })
+        .where(eq(deviceWakeAttempts.id, attemptId));
+      const newer = await open();
+      expect(newer.attemptId).not.toBe(attemptId);
+      const again = await wakeCommand(attemptId, 'sent');
+      await report(again, 2);
+      expect((await rows()).find(({ id }) => id === attemptId)).toMatchObject({ outcome: 'send_failed' });
+      expect((await rows()).find(({ id }) => id === newer.attemptId)).toMatchObject({ outcome: 'pending' });
+    });
   });
 });

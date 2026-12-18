@@ -226,7 +226,8 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
     expect(answered).toMatchObject(result);
     expect(answered).not.toHaveProperty('delivery');
     expect(applyWakeRelayResult).toHaveBeenCalledTimes(attemptFailed);
-    if (attemptFailed) expect(applyWakeRelayResult).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', false);
+    // Its own command (still claimed) is not one that keeps the attempt open (#14332 item 2).
+    if (attemptFailed) expect(applyWakeRelayResult).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', false, expect.any(String));
     expect(releaseClaimedCommandDelivery).toHaveBeenCalledTimes(claimReleased);
   });
 

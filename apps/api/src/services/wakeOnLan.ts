@@ -636,13 +636,15 @@ export async function dispatchWake(
     macs,
   };
   // The push did not send the command, but a heartbeat still may. With one API
-  // process main closes the attempt anyway. With several it stays open, so the
-  // attempt agrees with the command: a later relay result moves only a
-  // `pending` attempt, and the sweep closes one nothing reports on. `several`
-  // is the answer read while preparing, never a second reading (#14332).
+  // process main closes the attempt anyway, unless another wake command for it
+  // is still pending or sent, and a later success inside the attempt's window
+  // still records the send (`applyWakeRelayResult`, #14332 item 2). With
+  // several it stays open, so the attempt agrees with the command, and the
+  // sweep closes one nothing reports on. `several` is the answer read while
+  // preparing, never a second reading (#14332).
   const closeAttemptUnlessSeveral = async (): Promise<void> => {
     if (joined || several) return;
-    await withSystemDbAccessContext(() => applyWakeRelayResult(wakeAttemptId, false));
+    await withSystemDbAccessContext(() => applyWakeRelayResult(wakeAttemptId, false, command.id));
   };
   const QUEUED_MESSAGE = 'The wake command is queued but could not be sent right away. The relay may still send it at its next check-in.';
   const deliver = async (): Promise<WakeResult> => {
@@ -658,7 +660,7 @@ export async function dispatchWake(
       return { ok: false, code: 'WS_SEND_FAILED', message: QUEUED_MESSAGE };
     }
     if (claimed.status === 'cancelled') {
-      if (!joined) await withSystemDbAccessContext(() => applyWakeRelayResult(wakeAttemptId, false));
+      if (!joined) await withSystemDbAccessContext(() => applyWakeRelayResult(wakeAttemptId, false, command.id));
       return { ok: false, code: 'COMMAND_CANCELLED', message: cancelledCommandError(claimed.reason) };
     }
     if (claimed.status !== 'claimed') {
