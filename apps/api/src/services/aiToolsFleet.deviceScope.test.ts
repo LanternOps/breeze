@@ -463,6 +463,31 @@ describe('manage_groups — member lists are narrowed to the allowlist', () => {
     );
     expect((previewMock.mock.calls[0] as any[])[1]).toMatchObject({ excludeDecommissioned: true });
   });
+
+  // #14387: the rule is checked as sent (the real column kinds) and the
+  // checked form is the one evaluated.
+  it('preview refuses an impossible date and evaluates nothing', async () => {
+    previewMock.mockClear();
+    const body = JSON.parse(await handlerFor('manage_groups')(
+      { action: 'preview', filterConditions: { operator: 'AND', conditions: [{ field: 'lastSeenAt', operator: 'between', value: { from: '2026-02-30', to: '2026-04-01' } }] } },
+      deviceBoundAuth(),
+    ));
+    expect(body.error).toBe('Invalid filter conditions');
+    expect(JSON.stringify(body.details)).toContain('2026-02-30');
+    expect(previewMock).not.toHaveBeenCalled();
+  });
+
+  it('preview evaluates a numeric range sent as text as numbers', async () => {
+    previewMock.mockClear();
+    const body = JSON.parse(await handlerFor('manage_groups')(
+      { action: 'preview', filterConditions: { operator: 'AND', conditions: [{ field: 'uptimeSeconds', operator: 'between', value: { from: '10', to: '90' } }] } },
+      deviceBoundAuth(),
+    ));
+    expect(body.error).toBeUndefined();
+    expect((previewMock.mock.calls[0] as any[])[0]).toEqual({
+      operator: 'AND', conditions: [{ field: 'uptimeSeconds', operator: 'between', value: { from: 10, to: 90 } }],
+    });
+  });
 });
 
 // ── 5. manage_alert_rules ────────────────────────────────────────────────────

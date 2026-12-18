@@ -89,7 +89,15 @@ export const filterValueSchema = z.union([
 // Filter Condition Schemas
 // ============================================
 
-export const filterConditionSchema = z.object({
+/** Operators that read no value: a stored condition may hold `value: null` for one. */
+const VALUELESS_FILTER_OPERATORS: ReadonlySet<string> = new Set(['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty']);
+
+/**
+ * A condition's keys, unrefined: for a caller that extends it with its own
+ * value schema (the AI fleet tools). A request or stored condition is read
+ * with `filterConditionSchema`.
+ */
+export const filterConditionFieldsSchema = z.object({
   field: z
     .string()
     .min(1)
@@ -101,8 +109,16 @@ export const filterConditionSchema = z.object({
       return /^[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)*$/.test(field);
     }, 'Invalid filter field key format'),
   operator: filterOperatorSchema,
-  value: filterValueSchema.optional()
+  // Null is read only where the operator takes no value (refined below): the
+  // group routes store any value, so a stored `isNull` condition can hold
+  // `value: null`, and it is read as stored, unchanged (#14387).
+  value: filterValueSchema.nullable().optional()
 });
+
+export const filterConditionSchema = filterConditionFieldsSchema.refine(
+  (condition) => condition.value !== null || VALUELESS_FILTER_OPERATORS.has(condition.operator),
+  { message: 'A null value is read only on an operator that takes no value', path: ['value'] },
+);
 
 type FilterConditionGroupShape = {
   operator: 'AND' | 'OR';

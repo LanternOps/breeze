@@ -28,7 +28,8 @@ import {
   type FilterCondition,
   type FilterConditionGroup,
 } from './filterEngine';
-import { isFilterConditionGroup, isUnchangedStoredRule } from './deviceGroupFilterShape';
+import { ERROR_CODES, checkFilterBounds } from '@breeze/shared';
+import { isFilterConditionGroup, isUnchangedStoredRule, parseGroupFilterShape } from './deviceGroupFilterShape';
 import { hasAmbiguousRuleNode } from './deviceGroupTargetJudge';
 
 export type RequestConditionCheck =
@@ -37,7 +38,8 @@ export type RequestConditionCheck =
 
 export type RequestRuleCheck =
   | { ok: true; filter: FilterConditionGroup; unchanged: boolean }
-  | { ok: false; errors: string[] };
+  /** `code`: `FILTER_TOO_LARGE` when an inline target is over the filter limits. */
+  | { ok: false; errors: string[]; code?: string };
 
 export interface RequestRuleOptions {
   /** The rule stored where this one is going, when the request replaces one. */
@@ -120,6 +122,17 @@ function storedGroup(group: FilterConditionGroup, errors: string[]): FilterCondi
   };
 }
 
+/** Operators that read no value: only these may hold `value: null`, as the shared schema reads it. */
+const VALUELESS_OPERATORS: ReadonlySet<string> = new Set(['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty']);
+
+function nullValueErrors(group: FilterConditionGroup, errors: string[]): string[] {
+  for (const node of group.conditions) {
+    if ('conditions' in node) nullValueErrors(node, errors);
+    else if (node.value === null && !VALUELESS_OPERATORS.has(node.operator)) errors.push(`${node.field} ${node.operator} takes a value`);
+  }
+  return errors;
+}
+
 /**
  * Checks a rule from a request body as sent, in full, and returns the form to
  * store or evaluate (see the file comment). With `stored`, a rule sent back
@@ -130,6 +143,8 @@ export function checkRequestRule(sent: FilterConditionGroup, options: RequestRul
     const read = validateFilter(sent, { storedRule: true });
     return read.valid ? { ok: true, filter: sent, unchanged: true } : { ok: false, errors: read.errors };
   }
+  const nulls = nullValueErrors(sent, []);
+  if (nulls.length > 0) return { ok: false, errors: nulls };
   const checked = validateFilter(sent);
   if (!checked.valid) return { ok: false, errors: checked.errors };
   const errors: string[] = [];
@@ -146,6 +161,9 @@ export function checkRequestRule(sent: FilterConditionGroup, options: RequestRul
  * each condition on its own (its projections check their own fields).
  */
 export function checkRequestCondition(sent: FilterCondition): RequestConditionCheck {
+  if (sent.value === null && !VALUELESS_OPERATORS.has(sent.operator)) {
+    return { ok: false, errors: [`${sent.field} ${sent.operator} takes a value`] };
+  }
   const checked = validateFilter(sent);
   if (!checked.valid) return { ok: false, errors: checked.errors };
   const errors: string[] = [];
@@ -157,45 +175,61 @@ export function checkRequestCondition(sent: FilterCondition): RequestConditionCh
 
 /**
  * `checkRequestRule` for a rule sent as an inline target (a deployment, a
- * software deployment, an automation): the value as sent must first be a
- * group of conditions with no node that is both a condition and a group,
- * which the target resolver could never read.
+ * software deployment, an automation), whose request body is not shaped: the
+ * filter limits first, without recursion (`FILTER_TOO_LARGE`), then the group
+ * shape (every node an object, every condition a field and an operator, as
+ * text), then no node that is both a condition and a group, which the target
+ * resolver could never read; only then the full check. Any failure is a
+ * refusal, never a throw. With `stored`, a target sent back unchanged is read
+ * as it was accepted and stored as sent.
  */
-export function checkRequestTargetFilter(sent: unknown): RequestRuleCheck {
-  if (!isFilterConditionGroup(sent)) return { ok: false, errors: ['A filter target takes a group of conditions'] };
+export function checkRequestTargetFilter(sent: unknown, options: RequestRuleOptions = {}): RequestRuleCheck {
+  const bounds = checkFilterBounds(sent);
+  if (bounds) return { ok: false, errors: [bounds.message], code: ERROR_CODES.FILTER_TOO_LARGE };
+  if (!isFilterConditionGroup(sent) || !parseGroupFilterShape(sent).ok) {
+    return { ok: false, errors: ['A filter target takes a group of conditions, each with a field and an operator'] };
+  }
   if (hasAmbiguousRuleNode(sent)) {
     return { ok: false, errors: ['A filter target has a rule that is both a condition and a group of conditions'] };
   }
-  return checkRequestRule(sent);
+  return checkRequestRule(sent, options);
 }
 
 /** A filter target whose rule the full check refuses (#14387). */
 export class InvalidTargetFilterError extends Error {
   readonly details: string[];
-  constructor(details: string[]) {
+  readonly code: string | undefined;
+  constructor(details: string[], code?: string) {
     super(details[0] ?? 'Invalid filter conditions');
     this.name = 'InvalidTargetFilterError';
     this.details = details;
+    this.code = code;
   }
-  get body(): { error: string; details: string[] } {
-    return { error: 'Invalid filter conditions', details: this.details };
+  get body(): { error: string; details: string[]; code?: string } {
+    return { error: 'Invalid filter conditions', details: this.details, ...(this.code ? { code: this.code } : {}) };
   }
 }
 
 /**
  * A target config with its filter checked as sent and in the form to store
  * (`checkRequestTargetFilter`), when it targets by filter: a deployment's
- * target config or an automation's conditions. A config of another
- * type is stored as sent: its filter, if any, is never read. Throws
+ * target config or an automation's conditions. A config of another type is
+ * stored as sent: its filter, if any, is never read. With `stored` (the
+ * config stored where this one is going), a filter target sent back
+ * unchanged against a stored filter target is stored as sent. Throws
  * `InvalidTargetFilterError`.
  */
-export function checkedTargetConfig<T>(targetConfig: T): T {
+export function checkedTargetConfig<T>(targetConfig: T, options: { stored?: unknown } = {}): T {
   const config = targetConfig as { type?: unknown; filter?: unknown } | null | undefined;
   if (!config || typeof config !== 'object' || config.type !== 'filter' || config.filter === undefined || config.filter === null) {
     return targetConfig;
   }
-  const checked = checkRequestTargetFilter(config.filter);
-  if (!checked.ok) throw new InvalidTargetFilterError(checked.errors);
-  return { ...config, filter: checked.filter } as T;
+  const stored = options.stored as { type?: unknown; filter?: unknown } | null | undefined;
+  const allowance: RequestRuleOptions = stored && typeof stored === 'object' && stored.type === 'filter' && stored.filter
+    ? { stored: stored.filter }
+    : {};
+  const checked = checkRequestTargetFilter(config.filter, allowance);
+  if (!checked.ok) throw new InvalidTargetFilterError(checked.errors, checked.code);
+  // Unchanged: the config as sent, the very object.
+  return checked.unchanged ? targetConfig : { ...config, filter: checked.filter } as T;
 }
-

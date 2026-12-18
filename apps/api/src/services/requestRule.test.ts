@@ -47,6 +47,20 @@ describe('a number column keeps numbers', () => {
     expect(refusal(and(cond('metrics.cpuPercent', 'greaterThan', value)))).toContain('metrics.cpuPercent');
   });
 
+  // Decision (#14387): only whole-number columns are exact. A whole number
+  // that no JSON number holds is refused; a non-whole number column (a real or
+  // double column) takes the nearest double, as Postgres compares it.
+  it.each(['12345678901234567891', '9007199254740993'])('refuses the whole number %j, which no JSON number holds exactly', (value) => {
+    expect(refusal(and(cond('uptimeSeconds', 'greaterThan', value)))).toContain('uptimeSeconds');
+  });
+
+  it.each([
+    ['0.30000000000000001', 0.3],
+    ['12345678901234567891', 12345678901234567000],
+  ])('stores %j on a non-whole number column as the nearest double %d', (value, number) => {
+    expect(stores(and(cond('metrics.cpuPercent', 'greaterThan', value)))).toEqual(and(cond('metrics.cpuPercent', 'greaterThan', number)));
+  });
+
   it('refuses a date on a number column, before any value is read as a date', () => {
     expect(refusal(and(cond('uptimeSeconds', 'between', { from: '2026-01-01', to: '2026-02-01' })))).toContain('uptimeSeconds');
   });
@@ -125,5 +139,54 @@ describe('an inline filter target (deployments, software deployments, automation
   it('refuses a value that is not a group, and a node that is both a condition and a group', () => {
     expect(checkRequestTargetFilter({ field: 'hostname', operator: 'equals', value: 'x' }).ok).toBe(false);
     expect(checkRequestTargetFilter({ operator: 'AND', conditions: [{ field: 'hostname', operator: 'equals', value: 'x', conditions: [] }] }).ok).toBe(false);
+  });
+});
+
+describe('a malformed inline target filter is a refusal, never a throw (#14387)', () => {
+  let deep: unknown = { field: 'hostname', operator: 'equals', value: 'x' };
+  for (let i = 0; i < 20_000; i++) deep = { operator: 'AND', conditions: [deep] };
+  it.each([
+    ['a null condition', { operator: 'AND', conditions: [null] }],
+    ['a field that is not text', { operator: 'AND', conditions: [{ field: 1, operator: 'equals', value: 'x' }] }],
+    ['a primitive condition', { operator: 'AND', conditions: ['hostname'] }],
+    ['a nested primitive', { operator: 'AND', conditions: [{ operator: 'OR', conditions: [7] }] }],
+  ])('refuses %s', (_label, filter) => {
+    expect(() => checkedTargetConfig({ type: 'filter', filter })).toThrow(InvalidTargetFilterError);
+  });
+
+  it('refuses a filter nested past the limit with FILTER_TOO_LARGE, before any recursive walk', () => {
+    let error: unknown;
+    try { checkedTargetConfig({ type: 'filter', filter: deep }); } catch (e) { error = e; }
+    expect(error).toBeInstanceOf(InvalidTargetFilterError);
+    expect((error as InvalidTargetFilterError).body).toMatchObject({ code: 'FILTER_TOO_LARGE' });
+  });
+
+  it('refuses null on an operator that takes a value', () => {
+    expect(checkRequestRule(and(cond('lastSeenAt', 'equals', null))).ok).toBe(false);
+    expect(() => checkedTargetConfig({ type: 'filter', filter: and(cond('lastSeenAt', 'equals', null)) })).toThrow(InvalidTargetFilterError);
+  });
+
+  it('reads null on an operator that takes no value', () => {
+    expect(checkedTargetConfig({ type: 'filter', filter: and(cond('lastUser', 'isNull', null)) }))
+      .toEqual({ type: 'filter', filter: and(cond('lastUser', 'isNull', null)) });
+  });
+});
+
+describe('an inline target sent back unchanged against the stored target (#14387)', () => {
+  // Stored before today's check: an empty site id, which the check refuses.
+  const stored = { type: 'filter', filter: and(cond('osType', 'equals', 'windows'), cond('siteId', 'equals', '')) };
+
+  it('is stored as sent, unchanged', () => {
+    const sent = structuredClone(stored);
+    expect(checkedTargetConfig(sent, { stored })).toBe(sent);
+  });
+
+  it('a changed filter gets the full check', () => {
+    const changed = { type: 'filter', filter: and(cond('osType', 'equals', 'linux'), cond('siteId', 'equals', '')) };
+    expect(() => checkedTargetConfig(changed, { stored })).toThrow(InvalidTargetFilterError);
+  });
+
+  it('a stored target of another type gives no allowance', () => {
+    expect(() => checkedTargetConfig(structuredClone(stored), { stored: { type: 'devices', deviceIds: [] } })).toThrow(InvalidTargetFilterError);
   });
 });

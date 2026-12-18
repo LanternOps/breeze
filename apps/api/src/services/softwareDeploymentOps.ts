@@ -476,7 +476,9 @@ export async function createSoftwareDeploymentFromRequest(params: {
   // paths, the REST route and the AI tool all pass through here.
   if (params.payload.targetType === 'filter') {
     const checked = checkRequestTargetFilter(params.payload.targetFilter);
-    if (!checked.ok) return { status: 400, body: { error: 'Invalid filter conditions', details: checked.errors } };
+    if (!checked.ok) {
+      return { status: 400, body: { error: 'Invalid filter conditions', details: checked.errors, ...(checked.code ? { code: checked.code } : {}) } };
+    }
     params = { ...params, payload: { ...params.payload, targetFilter: checked.filter } };
   }
   const { permissions, orgId, payload, createdBy, deliveries, audit } = params;

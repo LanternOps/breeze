@@ -318,6 +318,19 @@ function automationTargetInvalid(
   }, 400);
 }
 
+/**
+ * A filter target the request-rule check refuses (#14387), in the automation
+ * refusal shape: `FILTER_TOO_LARGE` over the filter limits, else
+ * `INVALID_TARGET`, with every reason in `details`.
+ */
+function automationTargetFilterInvalid(c: Context, err: InvalidTargetFilterError): Response {
+  return c.json({
+    error: `Invalid automation target: filter: ${err.details[0] ?? 'invalid filter conditions'}`,
+    code: err.code ?? 'INVALID_TARGET',
+    details: err.details,
+  }, 400);
+}
+
 async function enforceAutomationSiteScope(
   c: Context,
   automation: Parameters<typeof checkAutomationTargetsWithinSiteScope>[0],
@@ -1432,7 +1445,7 @@ automationRoutes.post(
     try {
       conditions = checkedTargetConfig(data.conditions);
     } catch (err) {
-      if (err instanceof InvalidTargetFilterError) return c.json(err.body, 400);
+      if (err instanceof InvalidTargetFilterError) return automationTargetFilterInvalid(c, err);
       throw err;
     }
 
@@ -1567,12 +1580,13 @@ async function handleUpdateAutomation(c: Context) {
   }
 
   // A filter target is checked as sent and stored in the form the check
-  // returns (#14387).
+  // returns; one sent back unchanged against the stored target is stored as
+  // sent (#14387).
   let conditions: unknown;
   try {
-    conditions = checkedTargetConfig(data.conditions);
+    conditions = checkedTargetConfig(data.conditions, { stored: automation.conditions });
   } catch (err) {
-    if (err instanceof InvalidTargetFilterError) return c.json(err.body, 400);
+    if (err instanceof InvalidTargetFilterError) return automationTargetFilterInvalid(c, err);
     throw err;
   }
 

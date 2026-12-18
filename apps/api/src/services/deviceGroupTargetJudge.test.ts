@@ -24,6 +24,12 @@ describe('judgeGroupGraph', () => {
     expect(await verdictOf(1, link(1, 2), group(2, { filterConditions: all(rule('siteId')) }))).toEqual({ allowed: true });
   });
 
+  // #14387: group routes store any value, so a stored condition whose operator
+  // takes no value can hold `value: null`; such a group stays a valid target.
+  it('allows a stored rule holding value null on an operator that takes no value', async () => {
+    expect(await verdictOf(1, group(1, { filterConditions: all(rule('osType'), rule('enrolledAt', null, 'isNull')) }))).toEqual({ allowed: true });
+  });
+
   // #14387: a value its column cannot read is refused when a rule is written,
   // not when a stored one is read, so such a group is judged as it was before.
   it('judges a stored rule holding an empty site id as it did before', async () => {

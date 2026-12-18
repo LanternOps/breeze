@@ -197,3 +197,18 @@ describe('W6 fleet built-ins (#5221)', () => {
     expect(c.safeParse({ deviceId: GROUP, severity: 'low', message: 'm', title: 'x'.repeat(201) }).success).toBe(false);
   });
 });
+
+// #14387: a stored target whose condition takes no value may hold `value: null`
+// (group routes store any value). A flow step reads such a target as stored.
+describe('resolve_targets reads a filter target holding value null', () => {
+  const target = (condition: unknown) => ({ target: { type: 'filter', filter: { operator: 'AND', conditions: [condition] } } });
+  it('reads null on an operator that takes no value, unchanged', () => {
+    const parsed = FLOW_BUILTIN_STEPS.resolve_targets.inputSchema.safeParse(target({ field: 'lastUser', operator: 'isNull', value: null }));
+    expect(parsed.success).toBe(true);
+    expect((parsed.data as { target: { filter: { conditions: unknown[] } } }).target.filter.conditions[0])
+      .toEqual({ field: 'lastUser', operator: 'isNull', value: null });
+  });
+  it('still refuses null on an operator that takes a value', () => {
+    expect(FLOW_BUILTIN_STEPS.resolve_targets.inputSchema.safeParse(target({ field: 'lastUser', operator: 'equals', value: null })).success).toBe(false);
+  });
+});

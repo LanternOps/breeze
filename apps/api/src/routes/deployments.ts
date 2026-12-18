@@ -530,10 +530,12 @@ deploymentRoutes.put(
       return c.json({ error: 'Only deployments in draft status can be updated' }, 400);
     }
 
-    // A filter target is checked as sent and stored in the form the check returns (#14387).
+    // A filter target is checked as sent and stored in the form the check
+    // returns; one sent back unchanged against the stored target is stored as
+    // sent (#14387).
     let targetConfig = payload.targetConfig;
     try {
-      targetConfig = checkedTargetConfig(targetConfig);
+      targetConfig = checkedTargetConfig(targetConfig, { stored: deployment.targetConfig });
     } catch (err) {
       if (err instanceof InvalidTargetFilterError) return c.json(err.body, 400);
       throw err;
