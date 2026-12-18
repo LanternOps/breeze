@@ -2,7 +2,8 @@
  * A stand-in for services/configPolicyAutomationTriggerReads.ts in unit tests
  * that mock the database: every automation row reads as its legacy single
  * trigger (readItemTriggers with no trigger rows, keyed by the row's item key,
- * or its id when the fixture gives none), and no occurrence has a run yet.
+ * or its id when the fixture gives none), and no occurrence has a run yet
+ * (`configPolicyOccurrenceRecorded` false, `configPolicyOccurrenceRun` null).
  *
  *   vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
  *     (await import('../services/__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
@@ -32,6 +33,7 @@ export async function legacyTriggerReadsModule() {
     loadItemTriggers: vi.fn(async (rows: readonly Row[]) => new Map(rows.map((row) => [row.id, fromLegacy(row)]))),
     loadItemTriggerList: vi.fn(async (row: Row) => fromLegacy(row)),
     configPolicyOccurrenceRecorded: vi.fn(async () => false),
+    configPolicyOccurrenceRun: vi.fn(async () => null),
   };
 }
 

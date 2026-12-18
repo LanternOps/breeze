@@ -1,7 +1,8 @@
-import { and, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { automationRuns, configPolicyAutomations, configPolicyAutomationTriggers } from '../db/schema';
 import type { DbExecutor } from './monitors/monitorCompiler';
+import { CONFIG_POLICY_RUN_CLAIM_WINDOW_SECONDS } from './automationRunExecutionClaim';
 import { readItemTriggers, type ConfigPolicyTrigger, type StoredTriggerRow } from './configPolicyAutomationTriggers';
 
 /**
@@ -102,16 +103,49 @@ export async function configPolicyOccurrenceRecorded(
   return Boolean(row);
 }
 
-/** How long a run that never finished is still taken to hold its devices. */
-const RUNNING_HOLD_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * The run recorded under this occurrence key (a real run, not a not-run
+ * record), with whether an execute job has claimed it; null when none.
+ */
+export async function configPolicyOccurrenceRun(
+  configPolicyId: string,
+  occurrence: string,
+  executor: DbExecutor = db,
+): Promise<{ id: string; status: string; executionClaimed: boolean } | null> {
+  const [row] = await executor
+    .select({ id: automationRuns.id, status: automationRuns.status, executionClaimedAt: automationRuns.executionClaimedAt })
+    .from(automationRuns)
+    .where(and(
+      isNull(automationRuns.automationId),
+      eq(automationRuns.configPolicyId, configPolicyId),
+      eq(automationRuns.occurrenceKey, occurrence),
+    ))
+    .limit(1);
+  return row ? { id: row.id, status: row.status, executionClaimed: row.executionClaimedAt !== null } : null;
+}
 
 /**
  * For the quiet period (automationQuietPeriod.ts): of `deviceIds`, those a
- * still-running run of this item under this policy targets, with that run's
- * id. A run started more than 7 days ago no longer holds a device.
+ * run of this item under this policy is really executing, with that run's id.
+ *
+ * A run holds its devices only while it is `running` AND an execute job
+ * claimed it (`claimConfigPolicyRunExecution`) within the claim window
+ * (CONFIG_POLICY_RUN_CLAIM_WINDOW_SECONDS, the window in which that job may
+ * still resume it). A row nobody executes (its execute job was never queued,
+ * was refused, or a replica died before queueing it) holds nothing: before a
+ * job claims it, the quiet-period key is what covers its devices. The run
+ * that owns this occurrence (`excludeOccurrenceKey`, whatever its id, as an
+ * older replica gives a row a random id) and the claiming run's own id are
+ * never counted: a run is not covered by itself.
  */
 export async function runningItemRunsHolding(
-  input: { configPolicyId: string; itemKey: string; excludeRunId: string; deviceIds: readonly string[] },
+  input: {
+    configPolicyId: string;
+    itemKey: string;
+    excludeRunId: string;
+    excludeOccurrenceKey: string;
+    deviceIds: readonly string[];
+  },
   executor: DbExecutor = db,
 ): Promise<Map<string, string>> {
   const held = new Map<string, string>();
@@ -126,7 +160,9 @@ export async function runningItemRunsHolding(
       eq(automationRuns.configItemKey, input.itemKey),
       eq(automationRuns.status, 'running'),
       ne(automationRuns.id, input.excludeRunId),
-      gt(automationRuns.startedAt, new Date(Date.now() - RUNNING_HOLD_MS)),
+      sql`${automationRuns.occurrenceKey} IS DISTINCT FROM ${input.excludeOccurrenceKey}`,
+      isNotNull(automationRuns.executionClaimedAt),
+      sql`${automationRuns.executionClaimedAt} > now() - make_interval(secs => ${CONFIG_POLICY_RUN_CLAIM_WINDOW_SECONDS})`,
     ));
   // An item has few running runs at a time; their device lists are matched
   // here rather than in SQL, so a fleet-sized claim adds no query parameters.

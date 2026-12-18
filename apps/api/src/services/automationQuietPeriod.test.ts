@@ -74,7 +74,7 @@ const RUN_B = 'a0000000-0000-4000-8000-00000000000b';
 const quietKey = (deviceId: string) => `automation-quiet:${POLICY}:${ITEM}:${deviceId}`;
 
 const claim = (runId: string, deviceIds: string[], quietPeriodMinutes = 60) =>
-  claimAutomationDevices({ configPolicyId: POLICY, itemKey: ITEM, runId, deviceIds, quietPeriodMinutes });
+  claimAutomationDevices({ configPolicyId: POLICY, itemKey: ITEM, runId, occurrenceKey: `${ITEM}:occurrence-of-${runId}`, deviceIds, quietPeriodMinutes });
 
 beforeEach(() => {
   h.store.clear();

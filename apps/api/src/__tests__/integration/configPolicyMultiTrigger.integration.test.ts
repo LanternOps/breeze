@@ -16,14 +16,17 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { queueAdds } = vi.hoisted(() => ({
+const { queueAdds, queueFaults } = vi.hoisted(() => ({
   queueAdds: [] as Array<{ name: string; data: Record<string, unknown>; jobId: string | undefined }>,
+  /** Job names whose next add throws (the queue is unreachable). */
+  queueFaults: new Set<string>(),
 }));
 vi.mock('bullmq', async (importOriginal) => ({
   ...(await importOriginal<typeof import('bullmq')>()),
   Queue: class {
     getJob = async () => undefined;
     add = async (name: string, data: Record<string, unknown>, opts?: { jobId?: string }) => {
+      if (queueFaults.delete(name)) throw new Error(`queue unavailable (${name})`);
       queueAdds.push({ name, data, jobId: opts?.jobId });
       return { id: opts?.jobId ?? randomUUID() };
     };
@@ -58,7 +61,7 @@ import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroup
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb, getTestRedis } from './setup';
 
-const { processScanSchedules, processTriggerConfigPolicySchedule } = __testOnly;
+const { processScanSchedules, processTriggerConfigPolicySchedule, processExecuteConfigPolicyRun } = __testOnly;
 
 // The current minute: the schedule stage accepts a scan time only near now.
 const SCAN_DATE = new Date(Math.floor(Date.now() / 60_000) * 60_000);
@@ -174,6 +177,29 @@ function legacySlotJob(s: Seeded): Record<string, unknown> {
   };
 }
 
+/**
+ * A run row of the seeded item written the way the trigger stage writes one
+ * (no quiet-period key), optionally claimed by an execute job that long ago.
+ */
+async function recordRun(s: Seeded, occurrenceKey: string, opts: { claimedSecondsAgo?: number } = {}): Promise<string> {
+  const [row] = await sys(() => getTestDb().select().from(configPolicyAutomations)
+    .where(eq(configPolicyAutomations.id, s.automationId)));
+  const { runId } = await sys(() => recordConfigPolicyAutomationRun({
+    automation: row!,
+    configPolicyId: s.policyId,
+    targetDeviceIds: s.deviceIds,
+    triggeredBy: occurrenceKey.includes(':event:') ? 'config-policy-event:device.online' : `schedule:${SLOT_KEY}`,
+    occurrenceKey,
+  }));
+  if (opts.claimedSecondsAgo !== undefined) {
+    await sys(() => getTestDb().update(automationRuns).set({
+      executionClaimedBy: 'execute-job-elsewhere',
+      executionClaimedAt: sql`now() - make_interval(secs => ${opts.claimedSecondsAgo})`,
+    }).where(eq(automationRuns.id, runId)));
+  }
+  return runId;
+}
+
 /** Logs of a run as stored, flattened to text. */
 const logText = (run: { logs: unknown }) => JSON.stringify(run.logs ?? []);
 
@@ -196,6 +222,7 @@ const executeJobs = () => queueAdds.filter((add) => add.name === 'execute-config
 
 beforeEach(() => {
   queueAdds.length = 0;
+  queueFaults.clear();
   __setReviewedGroupsExecuteForTest(null);
 });
 afterEach(() => {
@@ -211,16 +238,22 @@ describe('config-policy automation with several triggers (#13838 Task 1)', () =>
 
     const slotJobs = await scan(s.automationId);
     expect(slotJobs).toHaveLength(2);
-    expect(slotJobs.map((job) => job.data.triggerKey).sort()).toEqual([...s.triggerKeys].sort());
-    expect(new Set(slotJobs.map((job) => job.jobId)).size).toBe(2);
-    for (const job of slotJobs) expect(job.jobId).toContain(String(job.data.triggerKey));
+    // For this release the legacy trigger (the one the legacy columns describe)
+    // is queued in the v0.133.0 shape: no trigger key, the v0.133.0 job id.
+    const [legacyJob] = slotJobs.filter((job) => !('triggerKey' in job.data));
+    const [addedJob] = slotJobs.filter((job) => 'triggerKey' in job.data);
+    expect(legacyJob!.jobId).toBe(`cp-automation-schedule-${s.automationId}-${s.policyId}-${SLOT_KEY}`);
+    expect(addedJob!.data.triggerKey).toBe(s.triggerKeys[1]);
+    expect(addedJob!.jobId).toContain(s.triggerKeys[1]!);
 
     queueAdds.length = 0;
     for (const job of slotJobs) await runSlot(job.data);
     const runs = await runsOf(s.policyId);
-    expect(runs.map((run) => run.occurrenceKey).sort()).toEqual(
-      s.triggerKeys.map((key) => `${s.itemKey}:${key}:schedule:${SLOT_KEY}`).sort(),
-    );
+    expect(runs.map((run) => run.occurrenceKey).sort()).toEqual([
+      `${s.automationId}:schedule:${SLOT_KEY}`,
+      `${s.itemKey}:${s.triggerKeys[1]}:schedule:${SLOT_KEY}`,
+    ].sort());
+    expect(runs.map((run) => run.triggerKey).sort()).toEqual([...s.triggerKeys].sort());
     const execute = executeJobs();
     expect(execute).toHaveLength(2);
     expect(new Set(execute.map((job) => job.jobId)).size).toBe(2);
@@ -251,7 +284,7 @@ describe('config-policy automation with several triggers (#13838 Task 1)', () =>
 
     const runs = await runsOf(s.policyId);
     expect(runs.map((run) => run.occurrenceKey).sort()).toEqual([
-      `${s.itemKey}:${s.triggerKeys[0]}:schedule:${SLOT_KEY}`,
+      `${s.automationId}:schedule:${SLOT_KEY}`,
       `${s.itemKey}:${s.triggerKeys[1]}:event:${s.deviceIds[0]}:${eventId}`,
     ].sort());
   });
@@ -290,8 +323,10 @@ describe('config-policy automation with several triggers (#13838 Task 1)', () =>
     await sys(() => getTestDb().delete(configPolicyAutomationTriggers)
       .where(eq(configPolicyAutomationTriggers.triggerKey, s.triggerKeys[1]!)));
 
+    // Only the legacy trigger is left, queued in the v0.133.0 shape (no trigger key).
     const after = await scan(s.automationId);
-    expect(after.map((job) => job.data.triggerKey)).toEqual([s.triggerKeys[0]]);
+    expect(after).toHaveLength(1);
+    expect(after[0]!.data).not.toHaveProperty('triggerKey');
 
     // A job queued before the save for the removed trigger runs nothing.
     const result = await runSlot(removedJob.data);
@@ -305,11 +340,13 @@ describe('config-policy automation with several triggers (#13838 Task 1)', () =>
 
     const slotJobs = await scan(s.automationId);
     expect(slotJobs).toHaveLength(1);
-    // The legacy trigger's key is the item's own key (readItemTriggers).
-    expect(slotJobs[0]!.data.triggerKey).toBe(s.itemKey);
+    // It is the legacy trigger, so its job has the v0.133.0 shape; the run
+    // records the trigger as read, whose key is the item's own (readItemTriggers).
+    expect(slotJobs[0]!.data).not.toHaveProperty('triggerKey');
     await runSlot(slotJobs[0]!.data);
     const runs = await runsOf(s.policyId);
     expect(runs).toHaveLength(1);
+    expect(runs[0]!.occurrenceKey).toBe(`${s.automationId}:schedule:${SLOT_KEY}`);
     expect(runs[0]!.triggerKey).toBe(s.itemKey);
   });
 });
@@ -402,27 +439,31 @@ describe('de-duplication and limits (#13838 Task 2)', () => {
   });
 
   it('an old replica and a new replica during the deploy never both run one slot', async () => {
-    // An older replica ran the slot under the legacy key; the new code's job for the same slot runs nothing.
+    // An older replica recorded the slot's run under the legacy key; the new
+    // scan's job for the slot is the same v0.133.0-shaped job, which finds that
+    // run and queues it under the v0.133.0 execute job id (one run).
     const first = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }] });
-    const [row] = await sys(() => getTestDb().select().from(configPolicyAutomations)
-      .where(eq(configPolicyAutomations.id, first.automationId)));
-    await sys(() => recordConfigPolicyAutomationRun({
-      automation: row!,
-      configPolicyId: first.policyId,
-      targetDeviceIds: first.deviceIds,
-      triggeredBy: `schedule:${SLOT_KEY}`,
-      occurrenceKey: `${first.automationId}:schedule:${SLOT_KEY}`,
-    }));
+    const oldRun = await recordRun(first, `${first.automationId}:schedule:${SLOT_KEY}`);
     const [newJob] = await scan(first.automationId);
-    expect(await runSlot(newJob!.data)).toEqual({ skipped: 'occurrence_ran_under_legacy_key' });
+    expect(newJob!.jobId).toBe(`cp-automation-schedule-${first.automationId}-${first.policyId}-${SLOT_KEY}`);
+    queueAdds.length = 0;
+    expect(await runSlot(newJob!.data)).toEqual({ runId: oldRun });
     expect(await runsOf(first.policyId)).toHaveLength(1);
+    expect(executeJobs().map((job) => job.jobId)).toEqual([`cp-automation-run-${first.automationId}-${first.policyId}-${SLOT_KEY}`]);
 
-    // The new code ran the slot; a job queued by the older scan for the same slot runs nothing either.
+    // A job naming the legacy trigger (queued before a save made it the legacy
+    // one) runs nothing when the legacy key has the slot's run.
     const second = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }] });
-    const [secondJob] = await scan(second.automationId);
-    await runSlot(secondJob!.data);
-    expect(await runSlot(legacySlotJob(second))).toEqual({ skipped: 'occurrence_ran_under_trigger_key' });
+    await runSlot(legacySlotJob(second));
+    expect(await runSlot({ ...legacySlotJob(second), triggerKey: second.triggerKeys[0] }))
+      .toEqual({ skipped: 'occurrence_ran_under_legacy_key' });
     expect(await runsOf(second.policyId)).toHaveLength(1);
+
+    // And the reverse: the slot ran under the trigger key; a legacy-shaped job for it runs nothing.
+    const third = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }] });
+    await runSlot({ ...legacySlotJob(third), triggerKey: third.triggerKeys[0] });
+    expect(await runSlot(legacySlotJob(third))).toEqual({ skipped: 'occurrence_ran_under_trigger_key' });
+    expect(await runsOf(third.policyId)).toHaveLength(1);
   });
 
   it('quiet period 0 runs every occurrence', async () => {
@@ -581,21 +622,119 @@ describe('de-duplication and limits (#13838 Task 2)', () => {
     ]);
   });
 
-  it('an event an older replica already ran under the legacy key does not run again', async () => {
-    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }] });
+  it('an event an older replica already recorded under the legacy key is that run, queued under the v0.133.0 job id', async () => {
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 60 });
     const eventId = randomUUID();
-    const [row] = await sys(() => getTestDb().select().from(configPolicyAutomations)
-      .where(eq(configPolicyAutomations.id, s.automationId)));
-    await sys(() => recordConfigPolicyAutomationRun({
-      automation: row!,
-      configPolicyId: s.policyId,
-      targetDeviceIds: [s.deviceIds[0]!],
-      triggeredBy: 'config-policy-event:device.online',
-      occurrenceKey: `${s.automationId}:event:${s.deviceIds[0]}:${eventId}`,
-    }));
+    const oldRun = await recordRun(s, `${s.automationId}:event:${s.deviceIds[0]}:${eventId}`);
     queueAdds.length = 0;
     await deliver(s.orgId, s.deviceIds[0]!, 'device.online', eventId);
     expect(await runsOf(s.policyId)).toHaveLength(1);
+    expect(executeJobs().map((job) => [job.data.runId, job.jobId])).toEqual([
+      [oldRun, `cp-automation-event-${s.automationId}-${s.policyId}-${s.deviceIds[0]}-${eventId}`],
+    ]);
+  });
+
+  it('the legacy event trigger records its run under the legacy key, which a v0.133.0 replica accepts', async () => {
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }] });
+    const eventId = await deliver(s.orgId, s.deviceIds[0]!);
+    const [run] = await runsOf(s.policyId);
+    expect(run!.occurrenceKey).toBe(`${s.automationId}:event:${s.deviceIds[0]}:${eventId}`);
+    expect(run!.triggerKey).toBe(s.triggerKeys[0]);
+    expect(executeJobs().map((job) => job.jobId)).toEqual([
+      `cp-automation-event-${s.automationId}-${s.policyId}-${s.deviceIds[0]}-${eventId}`,
+    ]);
+  });
+});
+
+describe('runs nobody executes (#13838 review round 2)', () => {
+  it('a running run that no execute job claimed holds no device once its quiet key is gone', async () => {
+    const s = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }], quietPeriodMinutes: 60 });
+    await recordRun(s, `${s.itemKey}:${randomUUID()}:event:${s.deviceIds[0]}:${randomUUID()}`);
+
+    const [slotJob] = await scan(s.automationId);
+    const result = await runSlot(slotJob!.data);
+    expect(result).not.toHaveProperty('skipped');
+    const slotRun = (await runsOf(s.policyId)).find((run) => run.occurrenceKey === `${s.automationId}:schedule:${SLOT_KEY}`);
+    expect(slotRun!.targetDeviceIds).toEqual([s.deviceIds[0]]);
+  });
+
+  it('a claimed, really running run still covers its devices after its quiet key is gone', async () => {
+    const s = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }], quietPeriodMinutes: 60 });
+    const running = await recordRun(s, `${s.itemKey}:${randomUUID()}:event:${s.deviceIds[0]}:${randomUUID()}`, { claimedSecondsAgo: 60 });
+
+    const [slotJob] = await scan(s.automationId);
+    expect(await runSlot(slotJob!.data)).toEqual({ skipped: 'all_devices_covered' });
+    const skipped = (await runsOf(s.policyId)).find((run) => run.skipReason === 'all_devices_covered');
+    expect(logText(skipped!)).toContain(running);
+  });
+
+  it('a run claimed longer ago than the execution claim window no longer holds its devices', async () => {
+    const s = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }], quietPeriodMinutes: 60 });
+    await recordRun(s, `${s.itemKey}:${randomUUID()}:event:${s.deviceIds[0]}:${randomUUID()}`, { claimedSecondsAgo: 7 * 60 * 60 });
+
+    const [slotJob] = await scan(s.automationId);
+    expect(await runSlot(slotJob!.data)).not.toHaveProperty('skipped');
+  });
+
+  it('(a) when the execute enqueue fails after the slot recorded its run, the run is closed failed and its claims are given back', async () => {
+    const s = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }], quietPeriodMinutes: 60 });
+    const [slotJob] = await scan(s.automationId);
+    queueFaults.add('execute-config-policy-run');
+
+    await expect(runSlot(slotJob!.data)).rejects.toThrow(/queue unavailable/);
+
+    const [run] = await runsOf(s.policyId);
+    expect(run!.status).toBe('failed');
+    expect(run!.completedAt).not.toBeNull();
+    expect(logText(run!)).toContain('could not be queued');
+    expect(await getTestRedis().get(`automation-quiet:${s.policyId}:${s.itemKey}:${s.deviceIds[0]}`)).toBeNull();
+  });
+
+  it('(b) an execute job refused as run_record_mismatch closes the run it names; a run of another item is left alone', async () => {
+    const s = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }] });
+    const broken = await recordRun(s, `${s.itemKey}:${s.triggerKeys[0]}:schedule:${SLOT_KEY}`);
+    await sys(() => getTestDb().update(automationRuns).set({ targetDeviceIds: null }).where(eq(automationRuns.id, broken)));
+    const otherItems = await recordRun(s, `${randomUUID()}:${randomUUID()}:schedule:${SLOT_KEY}`);
+
+    const job = (runId: string) => ({
+      type: 'execute-config-policy-run' as const,
+      configPolicyAutomationId: s.automationId,
+      configPolicyId: s.policyId,
+      runId,
+    });
+    expect(await sys(() => processExecuteConfigPolicyRun(job(broken), 'job-broken'))).toEqual({ skipped: 'run_record_mismatch' });
+    expect(await sys(() => processExecuteConfigPolicyRun(job(otherItems), 'job-other'))).toEqual({ skipped: 'run_record_mismatch' });
+
+    const runs = await runsOf(s.policyId);
+    const closed = runs.find((run) => run.id === broken)!;
+    expect(closed.status).toBe('failed');
+    expect(logText(closed)).toContain('not a recorded run');
+    expect(runs.find((run) => run.id === otherItems)!.status).toBe('running');
+  });
+
+  it('(c) a redelivered legacy slot job reuses the run an older replica recorded and queues it, instead of being covered by it', async () => {
+    const s = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }], quietPeriodMinutes: 60, devices: 2 });
+    // An older replica inserted the slot's run (random id, legacy key) and died before queueing it.
+    const oldRun = await recordRun(s, `${s.automationId}:schedule:${SLOT_KEY}`);
+
+    queueAdds.length = 0;
+    expect(await runSlot(legacySlotJob(s))).toEqual({ runId: oldRun });
+    const runs = await runsOf(s.policyId);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]!.status).toBe('running');
+    expect(executeJobs().map((job) => [job.data.runId, job.jobId])).toEqual([
+      [oldRun, `cp-automation-run-${s.automationId}-${s.policyId}-${SLOT_KEY}`],
+    ]);
+  });
+
+  it('a redelivered slot whose run already finished queues nothing', async () => {
+    const s = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }], quietPeriodMinutes: 60 });
+    const done = await recordRun(s, `${s.automationId}:schedule:${SLOT_KEY}`);
+    await sys(() => getTestDb().update(automationRuns)
+      .set({ status: 'completed', completedAt: new Date() }).where(eq(automationRuns.id, done)));
+
+    queueAdds.length = 0;
+    expect(await runSlot(legacySlotJob(s))).toEqual({ skipped: 'occurrence_recorded', runId: done });
     expect(executeJobs()).toHaveLength(0);
   });
 });

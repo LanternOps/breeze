@@ -8,8 +8,9 @@
  * `automation-quiet:<configPolicyId>:<itemKey>:<deviceId>` = `<runId>`, set
  * with NX and the period as its expiry when the run is admitted. A device
  * whose key is held by another run is covered by that run. After the key
- * expires, a device whose run is still `running` stays covered by it (read
- * from the run rows). The run id is derived from the occurrence
+ * expires, a device whose run an execute job is still running stays covered
+ * by it (read from the run rows, `runningItemRunsHolding`; a run row nobody
+ * executes covers nothing). The run id is derived from the occurrence
  * (`configPolicyRunIdFor`), so a replayed trigger meets its own claim.
  * With Redis unavailable a claim throws and nothing runs on a guess.
  *
@@ -85,6 +86,8 @@ export interface ClaimAutomationDevicesInput {
   itemKey: string;
   /** The claiming run's id (`configPolicyRunIdFor`). */
   runId: string;
+  /** The occurrence the claiming run is for: its run row, whatever its id, never covers it. */
+  occurrenceKey: string;
   deviceIds: readonly string[];
   /** 0 ⇒ every occurrence runs; nothing is read or written. */
   quietPeriodMinutes: number;
@@ -158,13 +161,14 @@ export async function claimAutomationDevices(i: ClaimAutomationDevicesInput): Pr
       });
     }
 
-    // A device newly claimed here whose run of this item is still running
-    // (its period ended before the run did) stays covered by that run.
+    // A device newly claimed here whose run of this item an execute job is
+    // still running (its period ended before the run did) stays covered by it.
     if (claimed.length > 0) {
       const running = await runningItemRunsHolding({
         configPolicyId: i.configPolicyId,
         itemKey: i.itemKey,
         excludeRunId: i.runId,
+        excludeOccurrenceKey: i.occurrenceKey,
         deviceIds: [...claimed],
       });
       if (running.size > 0) {
