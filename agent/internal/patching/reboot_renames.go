@@ -168,9 +168,16 @@ func newRenameTracker(store renameStore, boot func() (renameBoot, bool)) *rename
 // applicable returns how many of the renames in entries a restart could still
 // apply: all of them, less those already present before the current boot.
 func (t *renameTracker) applicable(entries []string) int {
-	digests := renameDigests(entries)
+	return len(t.fresh(renameDigests(entries)))
+}
+
+// fresh returns the digests, from the sorted, de-duplicated digests, of the
+// renames a restart could still apply: all of them, less those already present
+// before the current boot. digests is the whole observation: a rename the
+// tracker saw before and that is not in it has gone.
+func (t *renameTracker) fresh(digests []string) []string {
 	if t == nil {
-		return len(digests)
+		return digests
 	}
 	boot, ok := t.boot()
 
@@ -181,21 +188,21 @@ func (t *renameTracker) applicable(entries []string) int {
 			t.bootWarned = true
 			log.Warn("boot identity unavailable; counting every pending file rename")
 		}
-		return len(digests)
+		return digests
 	}
 	if len(digests) > maxTrackedRenames {
 		if !t.oversizeWarned {
 			t.oversizeWarned = true
 			log.Info("too many pending file renames to track; counting every one", "renames", len(digests))
 		}
-		return len(digests)
+		return digests
 	}
 	prev, trusted := t.loadLocked()
 	if !trusted {
-		return len(digests)
+		return digests
 	}
 	if prev == nil && len(digests) == 0 {
-		return 0 // nothing seen and nothing to remember
+		return nil // nothing seen and nothing to remember
 	}
 	next := advanceRenameState(prev, boot, digests)
 	if !next.equal(prev) || !t.saved {
@@ -207,7 +214,7 @@ func (t *renameTracker) applicable(entries []string) int {
 			"stale", n, "total", len(digests))
 	}
 	t.staleLogged = len(next.Stale)
-	return len(digests) - len(next.Stale)
+	return subtractSorted(digests, next.Stale)
 }
 
 // advanceRenameState is the state after reading digests in boot.
@@ -230,6 +237,17 @@ func advanceRenameState(prev *renameState, boot renameBoot, digests []string) *r
 	// A restart since prev: everything prev saw that is still here survived it.
 	next.Stale = intersectSorted(prev.Seen, digests)
 	return next
+}
+
+// subtractSorted returns the members of sorted a that are not in sorted b.
+func subtractSorted(a, b []string) []string {
+	var out []string
+	for _, d := range a {
+		if _, found := slices.BinarySearch(b, d); !found {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 func intersectSorted(a, b []string) []string {
@@ -318,23 +336,29 @@ func (s fileRenameStore) Save(data []byte) error {
 
 // Registry locations the Windows detector reads.
 const (
-	sessionManagerKey      = `SYSTEM\CurrentControlSet\Control\Session Manager`
-	wuRebootRequiredKey    = `SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired`
-	cbsRebootPendingKey    = `SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending`
-	pendingFileRenames2Key = sessionManagerKey + `\PendingFileRenameOperations2`
+	sessionManagerKey   = `SYSTEM\CurrentControlSet\Control\Session Manager`
+	wuRebootRequiredKey = `SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired`
+	cbsRebootPendingKey = `SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending`
+
+	// The two pending rename values under sessionManagerKey. Both are
+	// REG_MULTI_SZ lists of source and destination pairs that Windows applies
+	// at boot; PendingFileRenameOperations2 is a value, not a subkey (#13927).
+	pendingFileRenamesValue  = "PendingFileRenameOperations"
+	pendingFileRenames2Value = "PendingFileRenameOperations2"
 )
 
 // windowsRebootRegistry is the part of the registry the Windows detector reads.
 type windowsRebootRegistry interface {
 	// KeyExists reports whether an HKLM key exists.
 	KeyExists(path string) bool
-	// PendingFileRenames returns the PendingFileRenameOperations value: nil
+	// PendingFileRenames returns the named value under sessionManagerKey: nil
 	// and no error when it is absent, an error when it cannot be read.
-	PendingFileRenames() ([]string, error)
+	PendingFileRenames(value string) ([]string, error)
 }
 
-// renameReadWarn logs an unreadable PendingFileRenameOperations value once.
-var renameReadWarn sync.Once
+// renameReadWarn and renameRead2Warn log an unreadable pending rename value
+// once each.
+var renameReadWarn, renameRead2Warn sync.Once
 
 // detectWindowsPendingReboot is DetectPendingReboot on Windows, with the
 // registry and the rename tracker passed in. A nil tracker counts every rename.
@@ -351,23 +375,49 @@ func detectWindowsPendingReboot(reg windowsRebootRegistry, renames *renameTracke
 		reasons = append(reasons, "Component servicing reboot pending")
 	}
 
-	// 3. Pending file rename operations (files locked during an update), less
-	// those a restart already failed to apply. An empty or absent value is
-	// passed on too: the tracker must see a rename go away, or one that comes
-	// back after a restart would read as stale.
-	// An unreadable value counts as no renames, as it always has.
-	if entries, err := reg.PendingFileRenames(); err != nil {
-		renameReadWarn.Do(func() {
-			log.Warn("PendingFileRenameOperations unreadable; not counted", "error", err.Error())
-		})
-	} else if renames.applicable(entries) > 0 {
+	// 3 and 4. Pending file rename operations (files locked during an update)
+	// in either value, less those a restart already failed to apply.
+	pending1, pending2 := pendingRenames(reg, renames)
+	if pending1 {
 		reasons = append(reasons, "Pending file rename operations")
 	}
-
-	// 4. Session Manager PendingFileRenameOperations2
-	if reg.KeyExists(pendingFileRenames2Key) {
+	if pending2 {
 		reasons = append(reasons, "Pending file rename operations (v2)")
 	}
 
 	return len(reasons) > 0, reasons
+}
+
+// pendingRenames reports whether PendingFileRenameOperations and
+// PendingFileRenameOperations2 each hold a rename a restart could still apply.
+//
+// The tracker sees the renames of both values as one observation, and sees it
+// even when both are empty or absent: it must see a rename go away, or one that
+// comes back after a restart would read as stale, and a rename read from one
+// value alone would make the tracker forget the other value's history.
+//
+// An unreadable value counts as no renames, as PendingFileRenameOperations
+// always has. The tracker is then left alone, since it would read the unread
+// value's renames as gone, and the other value's renames all count.
+func pendingRenames(reg windowsRebootRegistry, renames *renameTracker) (pending1, pending2 bool) {
+	entries1, err1 := reg.PendingFileRenames(pendingFileRenamesValue)
+	if err1 != nil {
+		renameReadWarn.Do(func() {
+			log.Warn("PendingFileRenameOperations unreadable; not counted", "error", err1.Error())
+		})
+	}
+	entries2, err2 := reg.PendingFileRenames(pendingFileRenames2Value)
+	if err2 != nil {
+		renameRead2Warn.Do(func() {
+			log.Warn("PendingFileRenameOperations2 unreadable; not counted", "error", err2.Error())
+		})
+	}
+	digests1, digests2 := renameDigests(entries1), renameDigests(entries2)
+	if err1 != nil || err2 != nil {
+		return err1 == nil && len(digests1) > 0, err2 == nil && len(digests2) > 0
+	}
+
+	all := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(digests1), digests2...))))
+	fresh := renames.fresh(all)
+	return len(intersectSorted(digests1, fresh)) > 0, len(intersectSorted(digests2, fresh)) > 0
 }
