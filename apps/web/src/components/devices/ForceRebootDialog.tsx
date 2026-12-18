@@ -229,7 +229,7 @@ export default function ForceRebootDialog({ open, device, onClose, onCompleted }
               checked={skipBitLockerSuspend}
               onChange={setSkipBitLockerSuspend}
               disabled={submitting || phase === 'stepUp'}
-              disabledReason={t('restartBitLockerChoice.disabledReason')}
+              disabledReason={phase === 'stepUp' ? t('restartBitLockerChoice.disabledReason') : undefined}
             />
           </div>
         )}

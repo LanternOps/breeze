@@ -188,6 +188,17 @@ describe('ForceRebootDialog (#8729)', () => {
       expect(forceRebootMock).toHaveBeenLastCalledWith('d1', { stepUpGrant: 'grant-1', bitLockerChoice: 'none' });
     });
 
+    it('during an ordinary submit the box is locked without the second-factor reason', async () => {
+      let release: (value: unknown) => void = () => {};
+      forceRebootMock.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+      renderDialog();
+      await typeHostname('LAPTOP-07');
+      await userEvent.click(confirmButton());
+      await waitFor(() => expect(box()).toBeDisabled());
+      expect(box()!.closest('label')).not.toHaveAttribute('title');
+      release({});
+    });
+
     it('unticked, the step-up retry sends only the grant', async () => {
       forceRebootMock.mockRejectedValueOnce(denial('STEP_UP_REQUIRED'));
       const { onCompleted } = renderDialog();
