@@ -7,8 +7,10 @@ import { INSTANCE_ID } from '../services/instanceIdentity';
 import { readAgentPresence } from '../services/agentPresence';
 import { captureException } from '../services/sentry';
 import { workerReadinessRegistry } from '../services/workerReadinessRegistry';
+import { earlierFollowUps } from '../services/commandResultFollowUp';
 import {
   agentCommandRelayQueueName,
+  beforeTransportDeadline,
   claimRelaySend,
   claimRelaySendOnce,
   markRelaySendComplete,
@@ -162,8 +164,18 @@ async function processRelaySendJob(d: RelayJobData): Promise<void> {
     return ack({ status: 'infrastructure_error', message: 'relay envelope failed to open (tamper or key mismatch)' });
   }
 
-  // Re-checked here, not only on entry (#4142): the presence read and the
-  // claim are Redis round trips, and once `expiresAt` passes the producer may
+  // A follow-up this process owes the agent because of a command result goes
+  // first, as for a send that starts here (`dispatchCommandToAgent`): a
+  // result that arrives over the agent's socket is handled on this process,
+  // the owner, so its follow-ups take their turn here (#14423). The wait ends
+  // with them, or at this command's delivery deadline, which the check below
+  // then answers. With none under way, which is nearly always, it is one map
+  // lookup and no await.
+  const followUps = earlierFollowUps(d.agentId);
+  if (followUps) await beforeTransportDeadline(followUps, d.expiresAt);
+
+  // Re-checked here, not only on entry (#4142): the presence read, the claim
+  // and any wait above take time, and once `expiresAt` passes the producer may
   // already have answered its caller, which then acts on that answer.
   if (Date.now() >= d.expiresAt) {
     await releaseRelaySendClaim(d.agentId, d.commandId);
