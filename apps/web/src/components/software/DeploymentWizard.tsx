@@ -1179,6 +1179,7 @@ export default function DeploymentWizard({
               modes={["all", "manual", "groups", "filter"]}
               showPreview={true}
               executionTarget
+              excludeStatus="quarantined"
               orgId={orgScope.scope === "org" ? orgScope.orgId : undefined}
               onCanSubmitChange={setAdvancedTargetsReady}
             />

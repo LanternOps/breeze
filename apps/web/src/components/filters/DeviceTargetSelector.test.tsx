@@ -100,6 +100,32 @@ describe('DeviceTargetSelector device options', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('search=server-42'))).toBe(true);
   });
 
+  it('omits excluded device statuses from the Select Devices options', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({
+      ...optionPage(['device-a']),
+      data: [...optionPage(['device-a']).data, ...optionPage(['device-q']).data.map((device) => ({
+        ...device,
+        status: 'quarantined',
+      }))],
+    }));
+    render(
+      <DeviceTargetSelector
+        value={{ type: 'devices', deviceIds: [] }}
+        onChange={vi.fn()}
+        modes={['manual']}
+        groups={[]}
+        sites={[]}
+        excludeStatus="quarantined"
+      />,
+    );
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
+      String(url).includes('excludeStatus=quarantined'),
+    )).toBe(true));
+    expect(await screen.findByText('device-a')).toBeInTheDocument();
+    expect(screen.queryByText('device-q')).not.toBeInTheDocument();
+  });
+
   it('reports unresolved selections as unsafe to submit', async () => {
     const onCanSubmitChange = vi.fn();
     render(
