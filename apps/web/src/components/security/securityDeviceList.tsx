@@ -151,9 +151,14 @@ export function quickFilter(
   return requires ? { id, label, condition, requires } : { id, label, condition };
 }
 
-/** Whether a quick filter selects on one of the projection's readings. */
+/**
+ * Whether a quick filter needs a security report to match: it selects on one of
+ * the report's readings. The escrowed key is read from the key table and needs
+ * no report, so a device with a key and no report can match it.
+ */
 const readsSecurityStatus = (filter: QuickFilter): boolean =>
-  [filter.condition, ...(filter.requires ?? [])].some((cond) => cond.field.startsWith('securityStatus.'));
+  [filter.condition, ...(filter.requires ?? [])].some(
+    (cond) => cond.field.startsWith('securityStatus.') && cond.field !== 'securityStatus.recoveryKeyEscrowed');
 
 /** The operating system quick filters, on the catalog's `osType`. */
 export function osQuickFilters(labels: { windows: string; macos: string; linux: string }): QuickFilter[] {

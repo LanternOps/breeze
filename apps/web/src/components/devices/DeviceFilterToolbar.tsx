@@ -421,7 +421,7 @@ export function DeviceFilterToolbar({
     const current = fieldEqualsValues(value, cond.field);
     const isSoleActive =
       current.length === 1 && sameValue(current[0], cond.value);
-    onChange(
+    commit(
       setFieldEqualsValues(value, cond.field, isSoleActive ? [] : [cond.value]),
     );
   };
@@ -430,6 +430,27 @@ export function DeviceFilterToolbar({
   // sets or clears them together.
   const chipActive = (chip: { condition: FilterCondition; requires?: readonly FilterCondition[] }): boolean =>
     presetActive(chip.condition) && (chip.requires ?? []).every(presetActive);
+  const activeIn = (group: FilterConditionGroup, cond: FilterCondition): boolean =>
+    cond.operator === "equals"
+      ? fieldEqualsValues(group, cond.field).some((v) => sameValue(v, cond.value))
+      : groupHasCondition(group, cond);
+  // A chip with `requires` owns those conditions while it is on. When a click
+  // turns such a chip off by replacing its own condition (Key missing -> Key
+  // escrowed share a field), its requires would be left behind and keep
+  // narrowing the list; they go with it, unless another chip still on holds the
+  // same condition. A hand-built condition equal to a chip's own requires is
+  // indistinguishable from the chip's and goes the same way.
+  const commit = (next: FilterConditionGroup) => {
+    const was = quickChips.filter((chip) => chip.requires?.length && chipActive(chip));
+    const dropped = was.filter((chip) => !activeIn(next, chip.condition) || !(chip.requires ?? []).every((c) => activeIn(next, c)));
+    if (dropped.length === 0) {
+      onChange(next);
+      return;
+    }
+    const stillOn = quickChips.filter((chip) => !dropped.includes(chip) && [chip.condition, ...(chip.requires ?? [])].every((c) => activeIn(next, c)));
+    const kept = (cond: FilterCondition) => stillOn.some((chip) => [chip.condition, ...(chip.requires ?? [])].some((c) => c.field === cond.field && c.operator === cond.operator && sameValue(c.value, cond.value)));
+    onChange(dropped.flatMap((chip) => chip.requires ?? []).filter((cond) => !kept(cond)).reduce((group, cond) => withPreset(group, cond, false), next));
+  };
   const toggleChip = (chip: { id: string; condition: FilterCondition; requires?: readonly FilterCondition[]; excludes?: readonly string[] }) => {
     if (!chipActive(chip)) {
       const exclusive = quickChips.filter((other) =>
@@ -439,7 +460,7 @@ export function DeviceFilterToolbar({
           (group, other) => [other.condition, ...(other.requires ?? [])].reduce((g, cond) => withPreset(g, cond, false), group),
           value,
         );
-        onChange([chip.condition, ...(chip.requires ?? [])].reduce((group, cond) => withPreset(group, cond, true), cleared));
+        commit([chip.condition, ...(chip.requires ?? [])].reduce((group, cond) => withPreset(group, cond, true), cleared));
         return;
       }
     }
@@ -454,7 +475,7 @@ export function DeviceFilterToolbar({
           && other.condition.operator !== chip.condition.operator && chipActive(other));
         if (rivals.length > 0) {
           const cleared = rivals.reduce((group, other) => withPreset(group, other.condition, false), value);
-          onChange(withPreset(cleared, chip.condition, true));
+          commit(withPreset(cleared, chip.condition, true));
           return;
         }
       }
@@ -462,7 +483,7 @@ export function DeviceFilterToolbar({
       return;
     }
     const on = !chipActive(chip);
-    onChange([chip.condition, ...chip.requires].reduce((group, cond) => withPreset(group, cond, on), value));
+    commit([chip.condition, ...chip.requires].reduce((group, cond) => withPreset(group, cond, on), value));
   };
 
   const quickChips: Array<{ id: string; label: string; condition: FilterCondition; requires?: readonly FilterCondition[]; excludes?: readonly string[] }> = quickFilters

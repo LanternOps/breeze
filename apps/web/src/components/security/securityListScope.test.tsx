@@ -147,3 +147,80 @@ describe.each(PAGES)('$name page: Not reported is one status choice (#14436)', (
   });
 });
 
+
+describe.each(PAGES)('$name page: chip sequences never leave a filter that matches nothing (#14446)', ({ Component, list }) => {
+  const chips = () => within(screen.getByTestId('quick-add-chips'));
+  const chip = (name: string) => chips().getByRole('button', { name });
+  const statusChipNames = () =>
+    chips().getAllByRole('button').map((b) => b.textContent ?? '').filter((n) => !/^(Windows|macOS|Linux|Not reported)$/.test(n));
+
+  it('every status chip, then Not reported, sends Not reported alone', async () => {
+    window.history.replaceState(null, '', '/security');
+    const server = serve();
+    render(<Component />);
+    await screen.findByTestId(`${list}-table`);
+    const last = () => server.queries[server.queries.length - 1]!;
+    const names = statusChipNames();
+    expect(names.length).toBeGreaterThan(1);
+    for (const name of names) fireEvent.click(chip(name));
+    fireEvent.click(chip('Not reported'));
+    await waitFor(() => expect(last().filter).toEqual({ operator: 'AND', conditions: [NOT_REPORTED] }));
+  });
+
+  it('Not reported, then every status chip, sends the last chip without it', async () => {
+    window.history.replaceState(null, '', '/security');
+    const server = serve();
+    render(<Component />);
+    await screen.findByTestId(`${list}-table`);
+    const last = () => server.queries[server.queries.length - 1]!;
+    fireEvent.click(chip('Not reported'));
+    for (const name of statusChipNames()) {
+      fireEvent.click(chip(name));
+      await waitFor(() => expect(chip(name)).toHaveAttribute('aria-pressed', 'true'));
+    }
+    await waitFor(() => expect(JSON.stringify(last().filter)).not.toContain('securityStatus.reported'));
+  });
+});
+
+describe('Encryption page: chip-to-chip switching (#14446)', () => {
+  const chip = (name: string) => within(screen.getByTestId('quick-add-chips')).getByRole('button', { name });
+  const ESCROWED = { field: 'securityStatus.recoveryKeyEscrowed', operator: 'equals', value: true };
+  const NOT_UNENCRYPTED = { field: 'securityStatus.encryptionStatus', operator: 'notEquals', value: 'unencrypted' };
+  const NOT_LINUX = { field: 'osType', operator: 'notEquals', value: 'linux' };
+  const sorted = (conditions: unknown[] | undefined) =>
+    [...(conditions ?? [])].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+
+  async function open() {
+    window.history.replaceState(null, '', '/security');
+    const server = serve();
+    render(<EncryptionPage />);
+    await screen.findByTestId('encryption-list-table');
+    return { last: () => server.queries[server.queries.length - 1]! };
+  }
+
+  it('Key missing, Key escrowed, Not reported keeps the escrowed key (no report needed) and drops the rest', async () => {
+    const { last } = await open();
+    fireEvent.click(chip('Key missing'));
+    fireEvent.click(chip('Key escrowed'));
+    await waitFor(() => expect(last().filter).toEqual({ operator: 'AND', conditions: [ESCROWED] }));
+    fireEvent.click(chip('Not reported'));
+    await waitFor(() => expect(sorted(last().filter?.conditions)).toEqual(sorted([ESCROWED, NOT_REPORTED])));
+  });
+
+  it('Key missing, Not reported sends Not reported alone', async () => {
+    const { last } = await open();
+    fireEvent.click(chip('Key missing'));
+    fireEvent.click(chip('Not reported'));
+    await waitFor(() => expect(last().filter).toEqual({ operator: 'AND', conditions: [NOT_REPORTED] }));
+  });
+
+  it('switching away from Key missing leaves the OS the user chose and drops what Key missing added', async () => {
+    const { last } = await open();
+    fireEvent.click(chip('Windows'));
+    fireEvent.click(chip('Key missing'));
+    await waitFor(() => expect(last().filter?.conditions).toContainEqual(NOT_LINUX));
+    fireEvent.click(chip('Key escrowed'));
+    await waitFor(() => expect(sorted(last().filter?.conditions)).toEqual(sorted([{ field: 'osType', operator: 'equals', value: 'windows' }, ESCROWED])));
+    expect(JSON.stringify(last().filter)).not.toContain(NOT_UNENCRYPTED.operator);
+  });
+});

@@ -235,7 +235,7 @@ describe('EncryptionPage on the shared device list', () => {
       expect(chip('Windows')).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it('is off once one of its conditions is changed, and Key escrowed replaces it', async () => {
+    it('is off once one of its conditions is changed, and Key escrowed replaces it with the extra conditions it added (#14446)', async () => {
       const server = serve();
       render(<EncryptionPage />);
       await table();
@@ -245,11 +245,7 @@ describe('EncryptionPage on the shared device list', () => {
       fireEvent.click(chip('Key escrowed'));
       await waitFor(() => expect(lastQuery(server).filter).toEqual({
         operator: 'AND',
-        conditions: [
-          { field: 'securityStatus.recoveryKeyEscrowed', operator: 'equals', value: true },
-          KEY_MISSING[1],
-          KEY_MISSING[2],
-        ],
+        conditions: [{ field: 'securityStatus.recoveryKeyEscrowed', operator: 'equals', value: true }],
       }));
       expect(chip('Key missing')).toHaveAttribute('aria-pressed', 'false');
       expect(chip('Key escrowed')).toHaveAttribute('aria-pressed', 'true');
