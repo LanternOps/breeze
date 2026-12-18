@@ -15,7 +15,8 @@ const {
   readdirMock: vi.fn(async (_dir?: string): Promise<string[]> => []),
   statMock: vi.fn(async (_path?: string): Promise<{ mtimeMs: number; ctimeMs?: number; isFile: () => boolean }> => ({ mtimeMs: 0, ctimeMs: 0, isFile: () => true })),
   // The upload directory itself, and where it resolves to.
-  dirLstatMock: vi.fn(async () => ({ isDirectory: () => true, isSymbolicLink: () => false, isFile: () => false })),
+  dirLstatMock: vi.fn(async (): Promise<{ isDirectory: () => boolean; isSymbolicLink: () => boolean; isFile: () => boolean }> =>
+    ({ isDirectory: () => true, isSymbolicLink: () => false, isFile: () => false })),
   realpathMock: vi.fn(async (p: string) => p),
   withSystemDbAccessContextMock: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   capturedWorkerProcessor: { current: null as null | ((job: unknown) => Promise<unknown>) },
