@@ -63,10 +63,43 @@
  *   7. A move. When the agent leaves a process, every session bound to it there
  *      ends, and the client starts a new one: services/remoteSessionMove.ts.
  *
+ *   8. AI sessions (#13656 W4d). A live AI session exists only in the memory
+ *      of the process that runs it (services/streamingSessionManager.ts and the
+ *      tool waiters), so every AI session route goes to one process, the AI
+ *      slot (`BREEZE_AI_SLOT`, the first slot when unset). The proxy sends the
+ *      paths of {@link AI_PINNED_PATHS} there from its API route, and those of
+ *      {@link AI_PINNED_STREAMING_PATHS} from its streaming route, each with
+ *      that route's own settings and no slot assertion. Clients send them as
+ *      they always did: no slot URL, no change. Any other process refuses them
+ *      after authentication with 503 `AI_PROCESS_ELSEWHERE`, `retryable`, and
+ *      `Retry-After` (middleware/aiProcessPin.ts). A slot route carries none of
+ *      them (item 2). The AI process's capacity and availability are those of
+ *      AI sessions. Per-session routing across processes is #14428.
+ *
  * With BREEZE_API_SLOTS unset, which is every one-process install, none of this
  * exists: no answer carries a slot URL and nothing is asked of Redis.
  */
 import { breezeApiSlots } from '../config/env';
+
+/**
+ * The AI session route families the proxy sends to the AI slot's process
+ * (contract item 8). docker/render-caddy-api-slots.sh renders the same list
+ * (config/caddyApiSlots.test.ts compares them), and the routers that serve
+ * them mount middleware/aiProcessPin.ts on exactly these paths.
+ */
+export const AI_PINNED_PATHS = [
+  '/api/v1/ai/sessions', '/api/v1/ai/sessions/*',
+  '/api/v1/ai/script-builder', '/api/v1/ai/script-builder/*',
+  '/api/v1/ai/script-proposals/*/request-changes',
+  '/api/v1/client-ai/sessions', '/api/v1/client-ai/sessions/*',
+  '/api/v1/helper/chat/*',
+] as const;
+
+/** The pinned paths that the proxy's streaming route serves today; they keep its settings. */
+export const AI_PINNED_STREAMING_PATHS = [
+  '/api/v1/helper/chat/sessions/*/messages',
+  '/api/v1/ai/sessions/*/stream',
+] as const;
 
 /** Set by the proxy on a slot route, to the slot it routed to. Lowercase for `c.req.header`. */
 export const API_SLOT_HEADER = 'x-breeze-api-slot';
