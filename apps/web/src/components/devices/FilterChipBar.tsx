@@ -271,9 +271,11 @@ interface ChipProps {
   defaultOpen?: boolean;
   /** The value editor closed (Apply, a click outside, Esc). */
   onClose?: () => void;
+  /** What the chip reads in place of the condition's summary (a page's quick filter names it, #14388). */
+  label?: string;
 }
 
-export function Chip({ condition, onChange, onRemove, orgs, sites, groups, softwareOptions, softwareOptionCounts, onSoftwareSearch, btnRef, onKeyDown, focused, defaultOpen = false, onClose }: ChipProps) {
+export function Chip({ condition, onChange, onRemove, orgs, sites, groups, softwareOptions, softwareOptionCounts, onSoftwareSearch, btnRef, onKeyDown, focused, defaultOpen = false, onClose, label }: ChipProps) {
   const { t } = useTranslation('devices');
   const [open, setOpen] = useState(defaultOpen);
   const ref = useRef<HTMLDivElement>(null);
@@ -316,7 +318,7 @@ export function Chip({ condition, onChange, onRemove, orgs, sites, groups, softw
           onClick={() => setOpen(o => !o)}
           className="hover:underline"
         >
-          {summarizeCondition(field, condition, { orgs, sites, groups })}
+          {label ?? summarizeCondition(field, condition, { orgs, sites, groups })}
         </button>
         <button
           type="button"

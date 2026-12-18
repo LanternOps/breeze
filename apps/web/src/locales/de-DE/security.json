@@ -374,6 +374,7 @@
     "coverage": "Abdeckung",
     "disabled": "Deaktiviert",
     "unknown": "Unbekannt",
+    "unknownFilterChip": "Firewall ist Unbekannt",
     "enabled": "Aktiviert",
     "firewall": "Firewall",
     "firewallStatus": "Firewall-Status",

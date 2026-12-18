@@ -2083,6 +2083,8 @@
       "deviceOutputTail": "Output del dispositivo (ultime righe)"
     },
     "deploymentWizard": {
+      "preselectedQuarantinedLeftOut_one": "{{count}} dispositivo preselezionato è stato escluso: è in quarantena.",
+      "preselectedQuarantinedLeftOut_other": "{{count}} dispositivi preselezionati sono stati esclusi: sono in quarantena.",
       "selectSoftware": "Seleziona software",
       "selectTargets": "Seleziona destinazioni",
       "configure": "Configura",

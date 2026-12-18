@@ -115,7 +115,10 @@ export default function FirewallPage() {
         operator: "equals",
         value: false,
       }),
-      quickFilter("firewall-unknown", t("securityFirewallPage.unknown"), FIREWALL_UNKNOWN_CONDITION),
+      {
+        ...quickFilter("firewall-unknown", t("securityFirewallPage.unknown"), FIREWALL_UNKNOWN_CONDITION),
+        activeLabel: t("securityFirewallPage.unknownFilterChip"),
+      },
       ...osQuickFilters({
         windows: t("securityFirewallPage.windows"),
         macos: t("securityFirewallPage.macos"),

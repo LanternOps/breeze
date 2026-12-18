@@ -84,6 +84,13 @@ export interface QuickFilter {
    * condition is added and removed as itself.
    */
   requires?: readonly FilterCondition[];
+  /**
+   * What the condition's chip in the active row reads while it is applied
+   * (already translated), when the field's summary would not name it: an
+   * "is empty" reading reads as the page's word for it ("Firewall is Unknown",
+   * not "Firewall is null", #14388). Not used with `requires`.
+   */
+  activeLabel?: string;
 }
 
 /**
@@ -457,6 +464,8 @@ export function DeviceFilterToolbar({
     : QUICK_ADD_CHIPS.map((chip) => ({ id: chip.id, condition: chip.condition, label: t(/* i18n-dynamic */ chip.translationKey) }));
 
   const activeConditions = topLevelConditions(value);
+  const activeLabelFor = (condition: FilterCondition): string | undefined =>
+    quickFilters?.find((qf) => qf.activeLabel && !qf.requires?.length && chipMatches(condition, qf.condition))?.activeLabel;
   const hasSearch = listFilters.search.trim().length > 0;
   const hasChips = activeConditions.length > 0;
   const hasAnyActive = hasChips || hasSearch;
@@ -659,6 +668,7 @@ export function DeviceFilterToolbar({
             <Chip
               key={index}
               condition={condition}
+              label={activeLabelFor(condition)}
               onChange={(next) => updateConditionAt(index, next)}
               onRemove={() => removeConditionAt(index)}
               orgs={orgs as NamedRef[]}

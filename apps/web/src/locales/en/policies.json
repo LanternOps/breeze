@@ -2083,6 +2083,8 @@
       "deviceOutputTail": "Device output (last lines)"
     },
     "deploymentWizard": {
+      "preselectedQuarantinedLeftOut_one": "{{count}} preselected device was left out: it is quarantined.",
+      "preselectedQuarantinedLeftOut_other": "{{count}} preselected devices were left out: they are quarantined.",
       "selectSoftware": "Select Software",
       "selectTargets": "Select Targets",
       "configure": "Configure",

@@ -128,6 +128,13 @@ export interface DeviceListProjection {
   resolveArgs?(args: unknown, auth: DeviceListAuth, permissions: DeviceListPermissions): Promise<unknown>;
   /** The review list this projection reads, for the group decisions of the targets endpoint. */
   review?(args: unknown): DeviceListReview;
+  /**
+   * The CSV cell for a field whose value is empty, read from the row's whole
+   * `projections.<name>` (`POST /devices/query/export`). A field with none, or
+   * one that answers null, is a blank cell. The Firewall column writes
+   * "Unknown" for a report without a reading, as the page shows it (#14388).
+   */
+  exportEmpty?: Readonly<Record<string, (values: Readonly<Record<string, unknown>>) => string | null>>;
 }
 
 export const DEVICE_LIST_PROJECTIONS: Readonly<Record<string, DeviceListProjection>> = Object.freeze({
