@@ -293,7 +293,7 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
       ({ deviceId: id, agentId: `${id}-agent`, hostname: id, ip: `${net}.9`, mask: '255.255.255.0', lastSeen });
     const joined = (rows: unknown[]) => ({ from: () => ({ innerJoin: () => ({ where: () => ({ orderBy: async () => rows }) }) }) });
 
-    async function select(peers: unknown[], here: string[], others: boolean) {
+    async function select(peers: unknown[], here: string[], others: boolean, connectedHere?: (id: string) => boolean) {
       selectMock
         .mockReturnValueOnce(chain([{ id: 'target', orgId: 'org', siteId: 'site', hostname: 'target', status: 'offline', lastSeenAt: null }]))
         .mockReturnValueOnce(chain([networkMac]))
@@ -301,7 +301,7 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
         .mockReturnValueOnce(chain([FIRST, SECOND].map(net => ({ ip: `${net}.20`, mask: '255.255.255.0', lastSeen: new Date() }))))
         .mockReturnValue(joined(peers));
       vi.mocked(isOnline).mockImplementation(async id => here.includes(id));
-      vi.mocked(isConnectedHere).mockImplementation(id => here.includes(id));
+      vi.mocked(isConnectedHere).mockImplementation(connectedHere ?? (id => here.includes(id)));
       vi.mocked(otherSocketOwnersKnown).mockReturnValue(others);
       return dispatchWake('target', 'user');
     }
@@ -327,9 +327,21 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
     // main did, never yielding between candidates (inside the caller's
     // transaction `isOnline` answered from the same map, a tick later each).
     it.each([false, true])('reads this process\'s sockets synchronously, with no await per candidate (another process known: %s)', async others => {
-      const result = await select([peer('a', FIRST), peer('b', FIRST), peer('c', SECOND)], ['b-agent'], others);
-      expect(result).toMatchObject({ ok: true, relayDeviceId: 'b' });
-      expect(isConnectedHere).toHaveBeenCalled();
+      // A microtask queued at the first check runs at the first yield: any
+      // candidate checked after it was checked in a later tick.
+      let yielded = false;
+      let armed = false;
+      const checkedAfterAYield: string[] = [];
+      const connectedHere = (id: string) => {
+        if (!armed) { armed = true; queueMicrotask(() => { yielded = true; }); }
+        if (yielded) checkedAfterAYield.push(id);
+        return id === 'c-agent';
+      };
+      // Three candidates on the first subnet, none connected here; one connected on the second.
+      const result = await select([peer('a', FIRST), peer('b', FIRST), peer('d', FIRST), peer('c', SECOND)], [], others, connectedHere);
+      expect(result).toMatchObject({ ok: true, relayDeviceId: 'c' });
+      // The second subnet's scan follows its own query, a yield; within each subnet, none.
+      expect(checkedAfterAYield).toEqual(['c-agent']);
       expect(isOnline).not.toHaveBeenCalled();
     });
 
