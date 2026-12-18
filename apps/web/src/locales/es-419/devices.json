@@ -5881,6 +5881,17 @@
       "handoffFailed": "No se pudo llevar la selección a Software. Selecciona menos dispositivos o vuelve a intentarlo.",
       "selectionGone": "La selección de dispositivos ya no está disponible. Vuelve a seleccionar los dispositivos en la página Dispositivos.",
       "unavailable": "Tu cuenta no puede implementar software."
+    },
+    "vmHost": {
+      "hide_one": "Ocultar la VM invitada de {{host}}",
+      "hide_other": "Ocultar las {{count}} VM invitadas de {{host}}",
+      "show_one": "Mostrar la VM invitada de {{host}}",
+      "show_other": "Mostrar las {{count}} VM invitadas de {{host}}",
+      "hostTitle_one": "Host de VM: {{count}} VM invitada en esta página",
+      "hostTitle_other": "Host de VM: {{count}} VM invitadas en esta página",
+      "hidden_one": "{{count}} VM invitada oculta: haga clic para expandir",
+      "hidden_other": "{{count}} VM invitadas ocultas: haga clic para expandir",
+      "guestOf": "VM invitada de {{host}}"
     }
   },
   "admissions": {

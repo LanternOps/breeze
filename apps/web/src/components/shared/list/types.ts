@@ -44,6 +44,30 @@ export interface ListColumn<Row> {
   testId?: string;
 }
 
+/**
+ * How one drawn row is laid out beyond its cells (#14460): a group's left edge,
+ * a lead before the content of its name, and a full-width line after it. The
+ * table and the phone cards draw all three; absent fields draw nothing.
+ */
+export interface RowLayout {
+  /** Draws the row with the group's left edge (a VM host and its guests). */
+  grouped?: boolean;
+  /** Drawn before the content of the row's name cell (a toggle, a nesting mark). */
+  lead?: ReactNode;
+  /**
+   * A full-width line drawn after the row. In the table it takes the next row
+   * index, so give one only in place of rows the page leaves out (a "3 hidden"
+   * line), never as an extra row. It is outside the rows' arrow-key navigation:
+   * a control in it keeps its own tab stop.
+   */
+  after?: ReactNode;
+}
+
+/** One row of a page as `ObjectList`'s `arrangeRows` draws it. */
+export interface ArrangedRow<Row> extends RowLayout {
+  row: Row;
+}
+
 /** What the list source is asked for, before it is turned into a server query. */
 export interface ListQueryState {
   filter: FilterConditionGroup | null;

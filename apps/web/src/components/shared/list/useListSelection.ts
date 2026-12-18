@@ -35,6 +35,11 @@ export interface ListSelectionApi<Row, Q> {
   toggleRow(row: Row, opts?: { shiftKey?: boolean; pageRows?: readonly Row[] }): void;
   pageState(pageRows: readonly Row[]): PageSelectionState;
   togglePage(pageRows: readonly Row[]): void;
+  /**
+   * Unticks these rows if any is ticked (rows the page stopped drawing). An
+   * "all matching" selection is left as it is.
+   */
+  untickRows(rows: readonly Row[]): void;
   /** `query` is the effective server query at the moment the user chose it. */
   selectAllMatching(query: Q, total: number): void;
   clear(): void;
@@ -195,6 +200,18 @@ export function useListSelection<Row, Q = unknown>(args: UseListSelectionArgs<Ro
     [commit, getRowId, selectableReason, setRows],
   );
 
+  const untickRows = useCallback(
+    (rows: readonly Row[]) => {
+      const current = stateRef.current;
+      if (current.mode !== 'ids' || !rows.some((row) => current.rows.has(getRowId(row)))) return;
+      const next = new Map(current.rows);
+      for (const row of rows) next.delete(getRowId(row));
+      if (anchorRef.current !== null && !next.has(anchorRef.current)) anchorRef.current = null;
+      commit({ mode: 'ids', rows: next });
+    },
+    [commit, getRowId],
+  );
+
   const selectAllMatching = useCallback(
     (query: Q, total: number) => {
       anchorRef.current = null;
@@ -235,6 +252,7 @@ export function useListSelection<Row, Q = unknown>(args: UseListSelectionArgs<Ro
     toggleRow,
     pageState,
     togglePage,
+    untickRows,
     selectAllMatching,
     clear,
     tickedRows,
