@@ -206,7 +206,10 @@ export function DeviceTargetSelector({
     };
   }, [propDevices, value.deviceIds]);
 
-  const deviceOptions = providedDeviceOptions ?? fetchedDeviceOptions;
+  const unfilteredDeviceOptions = providedDeviceOptions ?? fetchedDeviceOptions;
+  const deviceOptions = excludeStatus
+    ? { ...unfilteredDeviceOptions, options: unfilteredDeviceOptions.options.filter((device) => device.status !== excludeStatus) }
+    : unfilteredDeviceOptions;
   const totalDeviceCount = deviceOptions.page?.total ?? 0;
 
   useEffect(() => {
