@@ -17,6 +17,32 @@ static int getConsoleUser(char *buf, int bufsize, unsigned int *uid) {
     return ok ? 1 : 0;
 }
 
+// isConsoleScreenLocked reports whether the on-console session in IOConsoleUsers
+// has CGSSessionScreenIsLocked set. SCDynamicStoreCopyConsoleUser keeps
+// returning the signed-in user while the screen is locked (#10360).
+static int isConsoleScreenLocked(void) {
+    io_registry_entry_t root = IORegistryGetRootEntry(0);
+    if (!root) return 0;
+    CFTypeRef prop = IORegistryEntryCreateCFProperty(root, CFSTR("IOConsoleUsers"), kCFAllocatorDefault, 0);
+    IOObjectRelease(root);
+    if (!prop) return 0;
+    int locked = 0;
+    if (CFGetTypeID(prop) == CFArrayGetTypeID()) {
+        CFArrayRef users = (CFArrayRef)prop;
+        CFIndex count = CFArrayGetCount(users);
+        for (CFIndex i = 0; i < count; i++) {
+            CFTypeRef elem = CFArrayGetValueAtIndex(users, i);
+            if (!elem || CFGetTypeID(elem) != CFDictionaryGetTypeID()) continue;
+            CFDictionaryRef dict = (CFDictionaryRef)elem;
+            if (CFDictionaryGetValue(dict, CFSTR("kCGSSessionOnConsoleKey")) != kCFBooleanTrue) continue;
+            locked = CFDictionaryGetValue(dict, CFSTR("CGSSessionScreenIsLocked")) == kCFBooleanTrue;
+            break;
+        }
+    }
+    CFRelease(prop);
+    return locked;
+}
+
 // getHIDIdleNanos reads the system-wide HID idle time (nanoseconds since last
 // keyboard/mouse input) from the IOHIDSystem registry entry. Returns 0 on
 // failure, 1 on success. Passing 0 as the master port targets the default
@@ -43,6 +69,11 @@ import (
 )
 
 type darwinDetector struct{}
+
+// ConsoleScreenLocked reports whether the macOS console session's screen is locked.
+func ConsoleScreenLocked() bool {
+	return C.isConsoleScreenLocked() != 0
+}
 
 // NewSessionDetector creates a macOS session detector using SCDynamicStore.
 func NewSessionDetector() SessionDetector {
@@ -85,6 +116,12 @@ func (d *darwinDetector) ListSessions() ([]DetectedSession, error) {
 }
 
 func (d *darwinDetector) WatchSessions(ctx context.Context) <-chan SessionEvent {
+	return WatchConsoleSessions(ctx, ConsoleScreenLocked())
+}
+
+// WatchConsoleSessions watches the console like WatchSessions, comparing the
+// first lock reading against locked, the value the caller already acted on.
+func WatchConsoleSessions(ctx context.Context, locked bool) <-chan SessionEvent {
 	ch := make(chan SessionEvent, 8)
 
 	go func() {
@@ -94,6 +131,7 @@ func (d *darwinDetector) WatchSessions(ctx context.Context) <-chan SessionEvent 
 		var uid C.uint
 		var lastUser string
 		var lastUID uint32
+		lock := consoleLockTracker(locked)
 
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
@@ -155,6 +193,15 @@ func (d *darwinDetector) WatchSessions(ctx context.Context) <-chan SessionEvent 
 					}
 					lastUser = currentUser
 					lastUID = currentUID
+				}
+
+				if evType, ok := lock.observe(ConsoleScreenLocked()); ok {
+					ch <- SessionEvent{
+						Type:     evType,
+						UID:      currentUID,
+						Username: currentUser,
+						Session:  "console",
+					}
 				}
 			}
 		}

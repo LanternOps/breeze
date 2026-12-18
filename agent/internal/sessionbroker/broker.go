@@ -246,9 +246,10 @@ type SessionAuthenticatedHandler func(session *Session)
 // copied but the *Session values themselves are not deep-copied. Callers must
 // not mutate sessions obtained from a snapshot.
 type sessionSnapshot struct {
-	sessions    map[string]*Session   // sessionID -> Session
-	byIdentity  map[string][]*Session // identity key -> Sessions
-	consoleUser string
+	sessions      map[string]*Session   // sessionID -> Session
+	byIdentity    map[string][]*Session // identity key -> Sessions
+	consoleUser   string
+	consoleLocked bool
 }
 
 // Broker manages IPC connections from user helper processes.
@@ -282,6 +283,7 @@ type Broker struct {
 	lifecycleObservers      map[uint64]sessionLifecycleObserver
 	nextLifecycleObserverID uint64
 	consoleUser             string        // macOS: current console user ("loginwindow" at login screen)
+	consoleLocked           bool          // macOS: the console session's screen is locked
 	backup                  *backupHelper // backup helper process and session
 	// respawnBackupHelper overrides how a queued backup run's replacement
 	// helper is obtained (test seam). Nil in production.
@@ -562,9 +564,10 @@ func (b *Broker) publishSnapshotLocked() {
 		byIdentityCopy[k] = cp
 	}
 	b.snap.Store(&sessionSnapshot{
-		sessions:    sessionsCopy,
-		byIdentity:  byIdentityCopy,
-		consoleUser: b.consoleUser,
+		sessions:      sessionsCopy,
+		byIdentity:    byIdentityCopy,
+		consoleUser:   b.consoleUser,
+		consoleLocked: b.consoleLocked,
 	})
 }
 
@@ -619,13 +622,29 @@ func (b *Broker) SetConsoleUser(username string) {
 	}
 }
 
+// SetConsoleLocked records whether the macOS console session's screen is
+// locked. SCDynamicStoreCopyConsoleUser keeps reporting the signed-in user
+// while locked, so the lock is tracked beside the console user (#10360).
+func (b *Broker) SetConsoleLocked(locked bool) {
+	b.mu.Lock()
+	b.consoleLocked = locked
+	b.publishSnapshotLocked()
+	b.mu.Unlock()
+}
+
 // ConsoleAtLoginWindow reports whether the macOS console is at the login
-// window, as last set by SetConsoleUser. An unset console user (the darwin
-// console watcher has not run, or this is not macOS) reports false. Reads the
-// lock-free snapshot, so a start_desktop never queues behind a write-lock storm.
+// window or a locked screen, as last set by SetConsoleUser and
+// SetConsoleLocked. Both drop synthetic input. An unset console user (the
+// darwin console watcher has not run, or this is not macOS) reports false.
+// Reads the lock-free snapshot, so a start_desktop never queues behind a
+// write-lock storm.
 func (b *Broker) ConsoleAtLoginWindow() bool {
-	_, consoleUser := b.snapshotSessions()
-	return consoleUser == "loginwindow"
+	if snap := b.snap.Load(); snap != nil {
+		return snap.consoleUser == "loginwindow" || snap.consoleLocked
+	}
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.consoleUser == "loginwindow" || b.consoleLocked
 }
 
 // Listen starts the IPC listener. Blocks until stopChan is closed.

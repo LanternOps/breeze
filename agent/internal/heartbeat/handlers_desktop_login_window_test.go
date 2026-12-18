@@ -85,6 +85,19 @@ func TestHandleStartDesktopAllowsMacUserSession(t *testing.T) {
 	assertConsentDenied(t, result, "helper_unreachable")
 }
 
+// #10360: a locked screen keeps the signed-in console user but drops
+// synthetic input like the login window, so the start is refused the same way.
+func TestHandleStartDesktopRefusesAtMacLockScreen(t *testing.T) {
+	withDesktopStartHostOS(t, "darwin")
+	h := loginWindowTestHeartbeat(t, "alice")
+	h.sessionBroker.SetConsoleLocked(true)
+
+	result := handleStartDesktop(h, startDesktopCmd("sess-lock-screen", consentModePrompt("block", 5000)))
+
+	assertLoginWindowRefusal(t, result)
+	assertNotConsentDenied(t, result)
+}
+
 // Before the darwin console watcher reports anything the console user is
 // unknown. Refusing then would block every connect on a detection gap, so
 // unknown keeps the pre-#7047 behavior.
