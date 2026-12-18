@@ -303,12 +303,22 @@ async function readersOf(
     }
 
     const membership: Record<string, string> = {};
-    for (const key of candidateKeys) {
-      const r = await authorizeExternalReference(db, {
-        tokenId: 'token-11736-round-trip', snapshotDbId, key, originSnapshotId: ownerOf(key),
-        orgId: t.orgId, deviceId: t.deviceId, pinnedStorageIdentity: WRITE_IDENTITY,
-      });
-      membership[key] = r.ok || PAST_MEMBERSHIP.has(r.reason) ? 'member' : r.reason;
+    // Pipeline independent reads on this one transaction's connection. Keep every
+    // key, including refusals, without paying a separate round trip per query.
+    const batchSize = 16;
+    for (let i = 0; i < candidateKeys.length; i += batchSize) {
+      const batch = candidateKeys.slice(i, i + batchSize);
+      const results = await Promise.allSettled(batch.map(async (key) => {
+        const r = await authorizeExternalReference(db, {
+          tokenId: 'token-11736-round-trip', snapshotDbId, key, originSnapshotId: ownerOf(key),
+          orgId: t.orgId, deviceId: t.deviceId, pinnedStorageIdentity: WRITE_IDENTITY,
+        });
+        membership[key] = r.ok || PAST_MEMBERSHIP.has(r.reason) ? 'member' : r.reason;
+      }));
+      // Finish sibling reads before a thrown error can roll back their transaction.
+      for (const result of results) {
+        if (result.status === 'rejected') throw result.reason;
+      }
     }
 
     return {

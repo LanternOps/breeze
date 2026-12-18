@@ -253,7 +253,7 @@ Each member record includes:
 
 ### Dynamic groups as execution targets
 
-**Unreleased.** A group whose rules match on a field the device reports about itself, or that references such a group, is a [reviewed group](#reviewed-groups) and runs on its admitted devices. The rest of this section describes the groups and fields it applies to; the skip and warning behaviour below no longer applies to the self-reported fields in the first row of the table. Groups keyed on server-controlled fields (site, OS, organization, static groups) are unchanged.
+**v0.133.0+.** A group whose rules match on a field the device reports about itself, or that references such a group, is a [reviewed group](#reviewed-groups) and runs on its admitted devices. The rest of this section describes the groups and fields it applies to; the skip and warning behaviour below no longer applies to the self-reported fields in the first row of the table. Groups keyed on server-controlled fields (site, OS, organization, static groups) are unchanged.
 
 **v0.118.0+.** A dynamic group whose rules match on a field the device reports about itself is not used to decide where something **runs**. Because the device sets these values itself, Breeze skips the group as an execution target. These fields are:
 
@@ -280,7 +280,7 @@ Each skip, and each remote-access or containment restriction, is recorded in the
 
 | The group is skipped when | `reason` in the audit entry | What to do |
 |---|---|---|
-| It is a dynamic group whose rules match on a field the device reports about itself, in its saved rules or in the field list stored with them | `refused_fields` | From the next release (unreleased) the group is not skipped: it is a [reviewed group](#reviewed-groups) and runs on the devices a person admits. On earlier releases, rebuild the rules on fields Breeze accepts for targeting (below). |
+| It is a dynamic group whose rules match on a field the device reports about itself, in its saved rules or in the field list stored with them | `refused_fields` | From v0.133.0 the group is not skipped: it is a [reviewed group](#reviewed-groups) and runs on the devices a person admits. On earlier releases, rebuild the rules on fields Breeze accepts for targeting (below). |
 | Its rules reference another group (**Device Group** with **is**, **is not**, **is one of** or **is not one of**) that is skipped for any reason in this table, at any depth | the referenced group's reason | Fix the referenced group, or remove the reference. |
 | Its rules cannot be read | `unreadable_rules` | Open the group and save its rules again. |
 | Its rules reference a group that no longer exists or belongs to another organization | `unavailable` | Remove the reference, or point it at a group of the same organization. |
@@ -301,7 +301,7 @@ To target these devices, build the group on fields Breeze accepts for targeting,
 
 A device group whose rules use a field the device reports about itself (hostname, tags, device role, custom fields, installed software and the others [listed above](#dynamic-groups-as-execution-targets)), or that references such a group, is a **reviewed group**. Its rule proposes devices; a person admits them. Jobs on a reviewed group (scripts, automations, software policies and their installs and removals, configuration-policy maintenance windows, update rings, the execution-gated policy features and flows) run only on admitted devices. Nothing is admitted automatically, and the AI assistant cannot admit.
 
-The same holds, from the next release (unreleased), for:
+The same holds, from v0.133.0, for:
 
 - **Messages** sent to the group reach its admitted devices. A message to a group that is skipped as an execution target reaches none of its devices, and the send's response lists the group under `warnings`.
 - **Assist, PAM and OneDrive settings** a policy assigns through the group reach the agent of an admitted device; the group's other members take them from the next assignment that applies.

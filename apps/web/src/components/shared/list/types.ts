@@ -150,7 +150,10 @@ export interface MatchingCount {
 }
 
 /** Why a matching row is not a target of the action (contract C7), in the order the server applies them. */
-export type MatchingSkipReason = 'excluded' | 'notAgent' | 'notManual' | 'decommissioned' | 'status' | 'admissionState';
+export type MatchingSkipReason =
+  | 'excluded' | 'notAgent' | 'notManual' | 'decommissioned' | 'status' | 'admissionState'
+  // #14375: devices Lock cannot run on (@breeze/shared LockSkipReason).
+  | 'lockMacos' | 'lockOsNotSupported' | 'lockAgentUpgrade';
 
 /** The server's answer when an "all matching" selection is confirmed for one action. */
 export interface MatchingResolution<Id = string> {

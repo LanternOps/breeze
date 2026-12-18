@@ -1567,6 +1567,82 @@ describe('preview port: wake refusals and outcomes (the new list sends one row f
 });
 
 // ---------------------------------------------------------------------------
+// Bulk Lock (#14375): offered only where the agent can lock the session
+// ---------------------------------------------------------------------------
+describe('preview port: bulk Lock skips devices whose agent cannot lock (#14375)', () => {
+  const win = () => alpha({ os: 'windows', agentVersion: '0.134.0' });
+  const mac = () => beta({ os: 'macos', agentVersion: '0.140.0' });
+  const oldWin = () => gamma({ os: 'windows', agentVersion: '0.133.0' });
+
+  it('skips macOS and older agents with the reason, then confirms and locks the rest', async () => {
+    vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}], failed: [], skipped: [] } as never);
+    const rows = [win(), mac(), oldWin()];
+    await mount(rows);
+    await bulk('lock', rows);
+
+    const warning = toasts().find((toast) => toast.type === 'warning');
+    expect(warning?.message).toMatch(/Lock skips 2 of the selected devices/);
+    expect(warning?.message).toMatch(/not supported on macOS \(1\)/);
+    expect(warning?.message).toMatch(/needs agent 0\.134\.0 or later \(1\)/);
+    expect(sendBulkCommand).not.toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+    await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledWith([DEV_1], 'lock'));
+  });
+
+  it('tells the user an offline device waits 15 minutes, in the confirm and in the result', async () => {
+    const offline = gamma({ os: 'linux', agentVersion: '0.134.0', status: 'offline' });
+    vi.mocked(sendBulkCommand).mockResolvedValue({
+      commands: [{}, {}], failed: [], skipped: [], queuedOffline: [offline.id],
+    } as never);
+    const rows = [win(), offline];
+    await mount(rows);
+    await bulk('lock', rows);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('1 offline');
+    expect(dialog).toHaveTextContent('reconnects within 15 minutes; after that the lock expires and never runs');
+    expect(dialog.textContent).not.toContain('queued for next check-in');
+
+    fireEvent.click(screen.getByTestId('confirm-bulk-command'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'success', message: expect.stringMatching(/1 waiting up to 15 minutes for offline devices, then expiring/),
+    })));
+    expect(messages().some((m) => /queued for offline devices/.test(m))).toBe(false);
+  });
+
+  it('refuses outright, sending nothing, when no selected device can be locked', async () => {
+    const rows = [mac(), oldWin()];
+    await mount(rows);
+    await bulk('lock', rows);
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error', message: expect.stringMatching(/Lock can't run on any of the selected devices/),
+    })));
+    expect(screen.queryByTestId('confirm-bulk-command')).toBeNull();
+    expect(sendBulkCommand).not.toHaveBeenCalled();
+  });
+
+  it('reports devices the API skipped, with the reason, and is not a success when nothing was sent', async () => {
+    vi.mocked(sendBulkCommand).mockResolvedValue({
+      commands: [],
+      failed: [],
+      skipped: [{ deviceId: DEV_1, code: 'AGENT_UPGRADE_REQUIRED', message: 'x', minAgentVersion: '0.134.0' }],
+    } as never);
+    const rows = [win()];
+    await mount(rows);
+    await bulk('lock', rows);
+    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+
+    await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning', message: expect.stringMatching(/1 skipped \(needs agent 0\.134\.0 or later \(1\)\)/),
+    })));
+    expect(messages().some((m) => /already pending/.test(m))).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Page chrome: add menu, empty state, heading, view toggle
 // ---------------------------------------------------------------------------
 describe('preview port: header "Add" split menu (#5213)', () => {

@@ -83,7 +83,7 @@ A device's own **Peripherals** tab (on its Device Details page) shows the same a
 
 ### Device groups that need review
 
-**Unreleased.** A [reviewed device group](/features/device-groups/#reviewed-groups) (its rules match on a field the device reports about itself, such as hostname or tags) applies its peripheral rule in full only to the devices a person admitted to it. This covers a policy with target type `group` and a configuration policy whose Peripheral Control is assigned to the group.
+**v0.133.0+.** A [reviewed device group](/features/device-groups/#reviewed-groups) (its rules match on a field the device reports about itself, such as hostname or tags) applies its peripheral rule in full only to the devices a person admitted to it. This covers a policy with target type `group` and a configuration policy whose Peripheral Control is assigned to the group.
 
 For a member that is waiting for admission (or was dismissed), and for every member of a group that is skipped as an execution target, the group's rule applies one device class at a time, and only where it is at least as strict as the rule the device gets without the group:
 
