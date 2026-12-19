@@ -176,13 +176,23 @@ and renames before merge if another migration lands first.
   "outcomeVerification": 1,              // W2a: only when agentSupportsPatchOutcomes(device.agentVersion)
   "patches": [{
     "id": "<patch uuid>", "source": "third_party", "externalId": "winget:Zoom.Zoom", "title": "…",
-    "packageId": "Zoom.Zoom",            // W2a: always present for a winget ref
-    "expectedVersion": "6.4.1.1234",     // W2a: omitted when the server has none
+    "packageId": "winget:Zoom.Zoom",     // unchanged: the caller's value, see below
+    "expectedVersion": "6.4.1.1234",     // W2a: THIS device's reported version; omitted when it reported none
     "restoreOnMissing": true,            // W2a
     "heldVersions": ["6.4.1.1234"]       // W3a: omitted when empty
   }]
 }
 ```
+
+**Per-device identity (corrected 2026-12-19, PR #14576).** `packageId` is not a W2a addition. It is
+whatever the creator already computed: the package id THIS device reported
+(`device_patches.reported_package_id`, so `winget:Zoom.Zoom`, or null), or no key at all (the patch job
+executor has never sent one). The payload helper never creates, rewrites or normalises `id`, `source`,
+`externalId` or `packageId`. It must never send a value derived from the shared `patches` row, which
+other tenants' devices write (`patchReportedIdentityPerTenant.integration.test.ts`). The agent resolves
+the package from the install id it already builds from `externalId`; it needs no new `packageId`.
+`expectedVersion` follows the same rule: only `device_patches.available_version` for this device,
+never `patches.version` and never `EFFECTIVE_PATCH_VERSION_SQL` (which falls back to the shared row).
 
 `repair_package`: `{ "outcomeVerification": 1, "provider": "winget", "packageId": "Zoom.Zoom",
 "version": "6.3.9.1100" /* omitted = latest */, "heldVersions": [] }`.
@@ -262,7 +272,9 @@ export function providerKeyString(key: ProviderKey): string;   // `${provider}:$
 ```
 
 `patchProviderKey` returns a key only when `externalId` starts with `winget:` and the remainder passes
-`providerPackageIdSchema`. `agentSupportsPatchOutcomes` copies `agentSupportsOemUpdates`
+`providerPackageIdSchema`. In the install payload it only classifies a ref as a verifiable winget
+package; nothing derived from it is written into the payload (see C1, per-device identity). The
+outcome, broken-install and hold tables do store the derived key. `agentSupportsPatchOutcomes` copies `agentSupportsOemUpdates`
 (`packages/shared/src/utils/oemUpdates.ts:19`, verified): fail closed on empty, `dev` or unparseable.
 
 ### C5. Tables (W2a)
@@ -306,7 +318,9 @@ false`, `interrupted boolean not null default false`, `reboot_pending boolean no
 ```ts
 // W2a  apps/api/src/services/patchOutcomes/installPayload.ts
 export type InstallPatchRefInput = { patchId: string; source: string; externalId: string | null;
-  title: string | null; category?: string | null; expectedVersion: string | null };
+  title: string | null; category?: string | null;
+  packageId?: string | null;        // THIS device's reported id, passed through untouched (null included)
+  expectedVersion: string | null }; // THIS device's reported version only; never the shared row's
 export type InstallPayloadDecision =
   | { ok: true; payload: Record<string, unknown> }
   | { ok: false; refused: Array<{ patchId: string; reason: 'held_version' | 'agent_too_old_for_held_package';
@@ -928,19 +942,23 @@ siteId: string | null; deviceId: string; outcomes: StoredOutcome[]; changes: Bro
 Modify `jobs/patchJobExecutor.ts` (`:1619-1678`), `routes/devices/patches.ts` (`:650-765`),
 `services/vulnerabilityRemediation.ts` (`:762-767`). All reported.
 
-In this wave the helper never refuses: it adds `packageId`, `expectedVersion`, `restoreOnMissing`, and
-`outcomeVerification: 1` when `agentSupportsPatchOutcomes(agentVersion)`. Everything in `base` and
-every existing ref key passes through unchanged. Refs with no provider key are passed through as they are.
+In this wave the helper never refuses: on a winget ref it adds `expectedVersion` and
+`restoreOnMissing`, and at the top level `outcomeVerification: 1` when
+`agentSupportsPatchOutcomes(agentVersion)`. Everything in `base` and every existing ref key, `packageId`
+included, passes through unchanged (C1, per-device identity). Refs with no provider key get nothing added.
 
-- The executor selects `EFFECTIVE_PATCH_VERSION_SQL` (`services/patchReportedAttributes.ts:119-121`,
-  reported) as `expectedVersion` alongside its existing patch records.
+- Both creators select `device_patches.available_version` for this device as `expectedVersion` (the
+  executor through a left join pinned to the device). Not `EFFECTIVE_PATCH_VERSION_SQL`: it falls
+  back to the shared `patches.version`. *(Corrected 2026-12-19; the first draft said
+  `EFFECTIVE_PATCH_VERSION_SQL` and an added `packageId`.)*
 - The remediation payload today has `patchIds` and no `patches` (reported). It now sends `patches`
   too, built from the same columns the device route selects. Not checked: whether the agent can
   resolve a bare `patchIds` entry for winget today (`heartbeat.go:8731-8792`); the test below pins the
   new shape either way.
 
 - [ ] **Step 1:** Tests: with the constant at `999.0.0` the payload of each creator deep-equals today's
-  plus `packageId` / `expectedVersion` / `restoreOnMissing`, with **no** `outcomeVerification`; with
+  plus `expectedVersion` / `restoreOnMissing` on winget refs (and `packageId` exactly as the caller sent
+  it), with **no** `outcomeVerification`; a version left on the shared row is never sent; with
   the constant mocked to `0.1.0` it has `outcomeVerification: 1`; a Microsoft ref is unchanged;
   `base.patchJobId` and `base.restorePoint` survive; the remediation payload has a `patches` array.
 - [ ] **Step 2-4:** Red, implement, green; run the existing executor, device-patch-route and
