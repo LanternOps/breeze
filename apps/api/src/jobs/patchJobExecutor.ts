@@ -1652,9 +1652,10 @@ async function prepareDeviceExecution(
         source: patches.source,
         externalId: patches.externalId,
         title: patches.title,
-        // THIS device's last-scan version (#14129): sent to the agent as
-        // `expectedVersion` on a winget ref, for the record. Never another
-        // device's report: the join is pinned to this device.
+        // This device's available version from its last scan, else the
+        // catalog version (#14129): sent to the agent as `expectedVersion` on
+        // a winget ref, for the record only (the agent installs the version
+        // it reads itself). The join is pinned to this device.
         expectedVersion: EFFECTIVE_PATCH_VERSION_SQL,
       })
       .from(patches)
@@ -1713,6 +1714,7 @@ async function prepareDeviceExecution(
   });
   if (!decision.ok) {
     // Unreachable until holds ship (W3a); fail closed rather than install.
+    console.warn(`[PatchJobExecutor] install payload refused for device ${deviceId} of job ${patchJobId}`, decision.refused);
     await discardRestorePointRequest(restorePoint);
     await markDeviceSkipped(patchJobId, deviceId, 'error_resolving_patches');
     return { kind: 'error', error: 'Install payload refused' };

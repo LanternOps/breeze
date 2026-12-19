@@ -648,8 +648,9 @@ patchesRoutes.post(
         // This device's own category (the agent skips a restore point when
         // every update is a definitions update), never another tenant's.
         category: EFFECTIVE_PATCH_CATEGORY_SQL,
-        // This device's last-scan version (#14129), sent as `expectedVersion`
-        // on a winget ref for the record. Not part of the ref otherwise.
+        // This device's available version from its last scan, else the
+        // catalog version (#14129): sent as `expectedVersion` on a winget ref,
+        // for the record only. Not part of the ref otherwise.
         expectedVersion: EFFECTIVE_PATCH_VERSION_SQL,
         scope: devicePatches.scope
       })
@@ -764,6 +765,7 @@ patchesRoutes.post(
     });
     if (!decision.ok) {
       // Unreachable until holds ship (W3a); refuse rather than install.
+      console.warn('[devices/patches] install payload refused', { deviceId, refused: decision.refused });
       await discardRestorePointRequest(restorePoint);
       return c.json({ error: 'Install refused', refused: decision.refused }, 409);
     }

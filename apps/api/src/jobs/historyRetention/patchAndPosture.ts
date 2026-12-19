@@ -33,8 +33,7 @@
  * patch_install_outcomes (#14129, plan P11)
  *   Append-only outcome rows older than the window (default 180 days), EXCEPT
  *   a row a `device_broken_installs.opened_outcome_id` still names: that FK is
- *   NO ACTION, so deleting it would fail the batch. Counts read 7- and 14-day
- *   windows, never older rows. `created_at` is timestamptz.
+ *   NO ACTION, so deleting it would fail the batch. `created_at` is timestamptz.
  *
  * device_broken_installs (#14129)
  *   Closed records (`restored`, `recovered`, `dismissed`) whose `closed_at` is

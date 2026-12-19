@@ -401,6 +401,8 @@ describe('install_patches payload through buildInstallPatchesPayload (#14129)', 
     { patchId: 'patch-1', externalId: 'KB5000001', requiresReboot: true, category: 'definitions' },
   ];
 
+  let patchChain: any;
+
   function primeMixed(agentVersion: string | null) {
     vi.mocked(db.select)
       .mockImplementationOnce(() => createSelectChain([{
@@ -413,7 +415,7 @@ describe('install_patches payload through buildInstallPatchesPayload (#14129)', 
       .mockImplementationOnce(() => createSelectChain([{ id: 'device-1', osType: 'windows', agentVersion }]) as any)
       .mockImplementationOnce(((fields: any) => {
         patchSelectFields = fields;
-        return createWhereSelectChain([
+        return patchChain = createWhereSelectChain([
           { id: 'patch-w', source: 'third_party', externalId: 'winget:Zoom.Zoom', title: 'Zoom', expectedVersion: '6.4.1.1234' },
           { id: 'patch-1', source: 'microsoft', externalId: 'KB5000001', title: 'KB5000001', expectedVersion: null },
         ]);
@@ -452,6 +454,12 @@ describe('install_patches payload through buildInstallPatchesPayload (#14129)', 
     queuedOk();
     await runPrepared();
     expect(patchSelectFields).toHaveProperty('expectedVersion');
+    // The version is this device's: the device_patches join is pinned to the patch AND this device.
+    expect(patchChain.leftJoin).toHaveBeenCalledTimes(1);
+    const joinCondition = JSON.stringify(patchChain.leftJoin.mock.calls[0][1]);
+    expect(joinCondition).toContain('devicePatches.patchId');
+    expect(joinCondition).toContain('devicePatches.deviceId');
+    expect(joinCondition).toContain('device-1');
     expect(lastPayload()).toEqual({
       patchJobId: 'job-1',
       patchIds: ['patch-w', 'patch-1'],
