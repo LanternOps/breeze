@@ -834,7 +834,7 @@ func TestShipperResponse(t *testing.T) {
 		out.Reset()
 		s := NewShipper(ShipperConfig{ServerURL: func() string { return "/test" }, AuthToken: testToken("test"), HTTPClient: &http.Client{Transport: rejectedLogTransport(status)}, MinLevel: "debug"})
 		s.shipChunk([]LogEntry{{Message: "test"}})
-		if !bytes.Contains(out.Bytes(), []byte("Invalid request body")) || !bytes.Contains(out.Bytes(), []byte(fmt.Sprintf("status=%d", status))) || bytes.Contains(out.Bytes(), []byte("private-data")) || out.Len() > 512 {
+		if !bytes.Contains(out.Bytes(), []byte("Invalid request body")) || !bytes.Contains(out.Bytes(), fmt.Appendf(nil, "status=%d", status)) || bytes.Contains(out.Bytes(), []byte("private-data")) || out.Len() > 512 {
 			t.Errorf("unexpected rejection: %s", out.String())
 		}
 	}

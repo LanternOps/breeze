@@ -520,7 +520,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 	// restriction rather than the target's ACL. A directory that cannot be
 	// restricted blocks everything beneath it. Plans are computed once per
 	// directory here and reused by the directory pass below.
-	sortRoot, err := os.MkdirTemp(scratch, "restore-order-*")
+	sortRoot, err := securefs.CreatePrivateTempDir(scratch, "restore-order-")
 	if err != nil {
 		return result, extsort.WriteError(workRoot, 0, err)
 	}
@@ -2050,7 +2050,7 @@ func closeRestoreScratchFile(f *os.File) {
 // Keep transient indexes separate from resume data. The OS releases the
 // ownership lock on a crash, including when another helper is still alive.
 func newRestoreScratch(root string) (string, func(), error) {
-	dir, err := os.MkdirTemp(root, "restore-run-*")
+	dir, err := securefs.CreatePrivateTempDir(root, "restore-run-")
 	if err != nil {
 		return "", nil, extsort.WriteError(root, 0, err)
 	}
@@ -2112,7 +2112,7 @@ func sweepRestoreScratch(root string) {
 	// Older helpers placed CreateTemp files directly in these folders.
 	matches := func(name, prefix string) bool {
 		suffix, ok := strings.CutPrefix(name, prefix)
-		return ok && suffix != "" && strings.Trim(suffix, "0123456789") == ""
+		return ok && suffix != "" && strings.Trim(suffix, "0123456789abcdef") == ""
 	}
 	checked, err := securefs.PrivateDirInfo(root)
 	if err != nil {
