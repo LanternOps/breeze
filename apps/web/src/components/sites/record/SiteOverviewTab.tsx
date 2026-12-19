@@ -11,7 +11,6 @@ import {
   networkChanges,
   networkMap,
   orgTickets,
-  siteDevicesTab,
   sitePoliciesTab,
 } from '@/lib/siteLinks';
 import { networkBaselines, sitePrinters } from '@/lib/siteLinks';
@@ -98,6 +97,11 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
       return typeof n === 'number' ? { count: n, zeroLabel } : {};
     };
     const none = (key: string) => t(`siteRecord.overview.${key}`);
+    // A breakdown is drawn only for a non-zero part; a failed read draws none (the tile's Retry stands for them).
+    const subsOf = (parts: Array<{ id: string; label: string; href: string | null; count: number | undefined }>): JumpOff['subCounts'] =>
+      parts.filter((p) => typeof p.count === 'number' && p.count > 0);
+    const devices = summaryState.status === 'ready' ? summaryState.summary.devices : undefined;
+    const alerts = summaryState.status === 'ready' ? summaryState.summary.alerts : undefined;
     // Until the token's scope resolves the tickets destination is unknown; omit
     // it rather than guess a link the user's scope cannot open.
     const ticketsHref =
@@ -108,9 +112,16 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
       {
         id: 'devices',
         label: t('siteDetailPage.tabs.devices'),
-        href: siteDevicesTab(site),
+        // Class `all` is the list's union of the three classes, so the total equals the rows this link opens.
+        href: siteDevicesClassTab(site, 'all'),
         icon: <Monitor className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'devices', action: 'read' },
+        ...countOf((x) => (x.devices ? x.devices.agent + x.devices.network + x.devices.manual : undefined), none('noDevices')),
+        subCounts: subsOf([
+          { id: 'agent', label: none('subAgent'), href: siteDevicesClassTab(site, 'agent'), count: devices?.agent },
+          { id: 'network', label: none('subNetwork'), href: siteDevicesClassTab(site, 'network'), count: devices?.network },
+          { id: 'manual', label: none('subManual'), href: siteDevicesClassTab(site, 'manual'), count: devices?.manual },
+        ]),
       },
       {
         id: 'policies',
@@ -142,6 +153,10 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         icon: <Bell className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'alerts', action: 'read' },
         ...countOf((x) => x.alerts?.open, none('noOpenAlerts')),
+        subCounts: subsOf([
+          { id: 'critical', label: none('subCritical'), href: siteAlertsBySeverity(site.id, 'critical'), count: alerts?.critical },
+          { id: 'high', label: none('subHigh'), href: siteAlertsBySeverity(site.id, 'high'), count: alerts?.high },
+        ]),
       },
       {
         id: 'networkMap',
@@ -186,31 +201,6 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         icon: <Package className="h-4 w-4" aria-hidden="true" />,
         // The software inventory router's read gate (requireSoftwareInventoryRead).
         permission: { resource: 'devices', action: 'read' },
-      },
-      // The per-class and per-severity counts (#14524), each a link to exactly its set.
-      ...(['agent', 'network', 'manual'] as const).map((cls): JumpOff => ({
-        id: cls === 'agent' ? 'devicesAgent' : cls === 'network' ? 'devicesNetwork' : 'devicesManual',
-        label: t(`siteRecord.overview.${cls}Devices`),
-        href: siteDevicesClassTab(site, cls),
-        icon: <Monitor className="h-4 w-4" aria-hidden="true" />,
-        permission: { resource: 'devices', action: 'read' },
-        ...countOf((x) => x.devices?.[cls], none(cls === 'agent' ? 'noAgentDevices' : cls === 'network' ? 'noNetworkDevices' : 'noManualDevices')),
-      })),
-      {
-        id: 'alertsCritical',
-        label: t('siteRecord.overview.criticalAlerts'),
-        href: siteAlertsBySeverity(site.id, 'critical'),
-        icon: <Bell className="h-4 w-4" aria-hidden="true" />,
-        permission: { resource: 'alerts', action: 'read' },
-        ...countOf((x) => x.alerts?.critical, none('noCriticalAlerts')),
-      },
-      {
-        id: 'alertsHigh',
-        label: t('siteRecord.overview.highAlerts'),
-        href: siteAlertsBySeverity(site.id, 'high'),
-        icon: <Bell className="h-4 w-4" aria-hidden="true" />,
-        permission: { resource: 'alerts', action: 'read' },
-        ...countOf((x) => x.alerts?.high, none('noHighAlerts')),
       },
     ];
   }, [claims, site, orgName, canReadTopology, t, summaryState, loadSummary]);

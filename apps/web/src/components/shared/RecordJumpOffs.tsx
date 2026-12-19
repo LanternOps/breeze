@@ -3,6 +3,15 @@ import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
 
+export interface SubCount {
+  /** Becomes the `record-jump-off-<entry id>-<id>` test id. */
+  id: string;
+  label: string;
+  href: string | null;
+  count?: number;
+  zeroLabel?: string;
+}
+
 export interface JumpOff {
   /** Stable id; becomes the `record-jump-off-<id>` test id. */
   id: string;
@@ -16,6 +25,13 @@ export interface JumpOff {
   count?: number;
   /** Said in words in place of a zero count, which would read as a large "0". */
   zeroLabel?: string;
+  /**
+   * A breakdown of `count`, drawn as a row of links under the tile (siblings of
+   * the tile's anchor, never nested in it). One with no href or no numeric
+   * count is not drawn; none are drawn while `countFailed` (the entry's Could
+   * not load and Retry stand for them).
+   */
+  subCounts?: SubCount[];
   /** The count's read failed: say so, keep the link, offer Retry. */
   countFailed?: boolean;
   onRetry?: () => void;
@@ -61,6 +77,22 @@ export default function RecordJumpOffs({
               </span>
             )}
           </a>
+          {!entry.countFailed && entry.subCounts && (
+            <div className="flex flex-wrap gap-x-3 gap-y-1 px-1 text-xs text-muted-foreground">
+              {entry.subCounts
+                .filter((sub): sub is SubCount & { href: string; count: number } => !!sub.href && typeof sub.count === 'number')
+                .map((sub) => (
+                  <a
+                    key={sub.id}
+                    href={sub.href}
+                    data-testid={`record-jump-off-${entry.id}-${sub.id}`}
+                    className="underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {sub.count === 0 && sub.zeroLabel ? sub.zeroLabel : `${sub.count} ${sub.label}`}
+                  </a>
+                ))}
+            </div>
+          )}
           {entry.countFailed && (
             <p className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
               <span>{couldNotLoadLabel}</span>

@@ -7519,19 +7519,15 @@
       "ticketsFor": "Billets de {{orgName}}",
       "ticketsForOrg": "Billets de l'organisation",
       "couldNotLoad": "Chargement impossible",
-      "agentDevices": "Appareils avec agent",
-      "networkDevices": "Appareils réseau",
-      "manualDevices": "Appareils manuels",
-      "criticalAlerts": "Alertes critiques",
-      "highAlerts": "Alertes élevées",
-      "noAgentDevices": "Aucun appareil avec agent",
-      "noNetworkDevices": "Aucun appareil réseau",
-      "noManualDevices": "Aucun appareil manuel",
       "noOpenAlerts": "Aucune alerte ouverte",
-      "noCriticalAlerts": "Aucune alerte critique",
-      "noHighAlerts": "Aucune alerte élevée",
       "noNetworkAssets": "Aucun actif réseau",
-      "noPolicies": "Aucune politique attribuée ici"
+      "noPolicies": "Aucune politique attribuée ici",
+      "subAgent": "avec agent",
+      "subNetwork": "réseau",
+      "subManual": "manuels",
+      "subCritical": "critiques",
+      "subHigh": "élevées",
+      "noDevices": "Aucun appareil"
     }
   },
   "siteForm": {

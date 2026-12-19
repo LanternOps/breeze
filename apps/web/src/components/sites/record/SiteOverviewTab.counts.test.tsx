@@ -48,32 +48,44 @@ describe('SiteOverviewTab: counts (#14524)', () => {
   it('reads the summary pinned to the site organization', async () => {
     fetchMock.mockResolvedValue(ok(full));
     render(<SiteOverviewTab site={site} />);
-    await screen.findByTestId('record-jump-off-devicesAgent-count');
+    await screen.findByTestId('record-jump-off-devices-count');
     expect(fetchMock).toHaveBeenCalledWith(`/orgs/sites/${SITE_ID}/summary`, { orgIdOverride: ORG_ID });
   });
 
-  it('shows agent, network and manual device counts, each linking to the Devices tab on that class', async () => {
+  it('the Devices tile counts all classes and opens the tab on class all; sub-counts link to their class', async () => {
     fetchMock.mockResolvedValue(ok(full));
     render(<SiteOverviewTab site={site} />);
-    expect(await screen.findByTestId('record-jump-off-devicesAgent-count')).toHaveTextContent('12');
-    expect(screen.getByTestId('record-jump-off-devicesNetwork-count')).toHaveTextContent('3');
-    for (const [id, cls] of [['devicesAgent', 'agent'], ['devicesNetwork', 'network'], ['devicesManual', 'manual']] as const) {
-      const hash = hashOf(link(id));
+    expect(await screen.findByTestId('record-jump-off-devices-count')).toHaveTextContent('15');
+    const all = hashOf(link('devices'));
+    expect(listClassFromHash(all, 'devices')).toBe('all');
+    for (const id of ['agent', 'network'] as const) {
+      const hash = hashOf(link(`devices-${id}`));
       expect(tabFromHash(hash)).toBe('devices');
-      expect(listClassFromHash(hash, 'devices')).toBe(cls);
+      expect(listClassFromHash(hash, 'devices')).toBe(id);
       const state = parseListHash(hash, { hashPrefix: 'devices', knownTabs: SITE_RECORD_TABS });
       expect(state.filter?.conditions).toEqual([{ field: 'siteId', operator: 'equals', value: SITE_ID }]);
     }
+    expect(screen.getByTestId('record-jump-off-devices-agent')).toHaveTextContent('12');
+    expect(screen.getByTestId('record-jump-off-devices-network')).toHaveTextContent('3');
+    // A zero part is not drawn ("0 manual" would be noise).
+    expect(screen.queryByTestId('record-jump-off-devices-manual')).toBeNull();
   });
 
-  it('shows open, critical and high alert counts, each linking with status and severity', async () => {
+  it('the Open alerts tile counts open; critical and high link with status and severity; a zero part is not drawn', async () => {
     fetchMock.mockResolvedValue(ok(full));
     render(<SiteOverviewTab site={site} />);
     expect(await screen.findByTestId('record-jump-off-alerts-count')).toHaveTextContent('7');
-    expect(screen.getByTestId('record-jump-off-alertsCritical-count')).toHaveTextContent('2');
+    expect(screen.getByTestId('record-jump-off-alerts-critical')).toHaveTextContent('2');
+    expect(screen.queryByTestId('record-jump-off-alerts-high')).toBeNull();
     expect(parseAlertsHash(hashOf(link('alerts')))).toMatchObject({ status: ['active', 'acknowledged'], severity: [], site: SITE_ID });
-    expect(parseAlertsHash(hashOf(link('alertsCritical')))).toMatchObject({ status: ['active', 'acknowledged'], severity: ['critical'], site: SITE_ID });
-    expect(parseAlertsHash(hashOf(link('alertsHigh')))).toMatchObject({ status: ['active', 'acknowledged'], severity: ['high'], site: SITE_ID });
+    expect(parseAlertsHash(hashOf(link('alerts-critical')))).toMatchObject({ status: ['active', 'acknowledged'], severity: ['critical'], site: SITE_ID });
+  });
+
+  it('the high alerts sub-count links with severity high', async () => {
+    fetchMock.mockResolvedValue(ok({ ...full, alerts: { open: 7, critical: 0, high: 5 } }));
+    render(<SiteOverviewTab site={site} />);
+    await screen.findByTestId('record-jump-off-alerts-high');
+    expect(parseAlertsHash(hashOf(link('alerts-high')))).toMatchObject({ status: ['active', 'acknowledged'], severity: ['high'], site: SITE_ID });
   });
 
   it('counts discovered assets and policies on their own links', async () => {
@@ -89,24 +101,26 @@ describe('SiteOverviewTab: counts (#14524)', () => {
     const { alerts: _a, policies: _p, ...rest } = full;
     fetchMock.mockResolvedValue(ok(rest));
     render(<SiteOverviewTab site={site} />);
-    await screen.findByTestId('record-jump-off-devicesAgent-count');
-    for (const id of ['alerts', 'alertsCritical', 'alertsHigh', 'policies']) {
+    await screen.findByTestId('record-jump-off-devices-count');
+    for (const id of ['alerts', 'policies']) {
       expect(screen.queryByTestId(`record-jump-off-${id}-count`)).toBeNull();
       expect(screen.queryByTestId(`record-jump-off-${id}-retry`)).toBeNull();
     }
+    expect(screen.queryByTestId('record-jump-off-alerts-critical')).toBeNull();
     expect(screen.getByTestId('record-jump-off-alerts')).toBeInTheDocument();
   });
 
-  it('a failed summary shows Could not load with Retry on each count and leaves every link working', async () => {
+  it('a failed summary shows Could not load with Retry on each count, draws no sub-counts, and leaves every link working', async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 503, json: async () => ({}) });
     render(<SiteOverviewTab site={site} />);
-    const ids = ['devicesAgent', 'devicesNetwork', 'devicesManual', 'alerts', 'alertsCritical', 'alertsHigh', 'networkAssets', 'policies'];
+    const ids = ['devices', 'alerts', 'networkAssets', 'policies'];
     for (const id of ids) {
       expect(await screen.findByTestId(`record-jump-off-${id}-retry`)).toBeInTheDocument();
       expect(screen.queryByTestId(`record-jump-off-${id}-count`)).toBeNull();
       expect(link(id)).toBeTruthy();
     }
     expect(screen.getAllByText('Could not load')).toHaveLength(ids.length);
+    expect(screen.queryByTestId('record-jump-off-devices-agent')).toBeNull();
   });
 
   it('a thrown read is a failed read, not a zero', async () => {
@@ -126,11 +140,11 @@ describe('SiteOverviewTab: counts (#14524)', () => {
   });
 
   it('a zero reads in words, not as a number', async () => {
-    fetchMock.mockResolvedValue(ok(full));
+    fetchMock.mockResolvedValue(ok({ ...full, devices: { agent: 0, network: 0, manual: 0 }, alerts: { open: 0, critical: 0, high: 0 } }));
     render(<SiteOverviewTab site={site} />);
-    await waitFor(() => expect(screen.getByTestId('record-jump-off-devicesManual-count')).toHaveTextContent('No manual devices'));
-    expect(screen.getByTestId('record-jump-off-alertsHigh-count')).toHaveTextContent('No high alerts');
-    expect(screen.getByTestId('record-jump-off-alertsHigh-count').textContent).not.toMatch(/^0$/);
+    await waitFor(() => expect(screen.getByTestId('record-jump-off-devices-count')).toHaveTextContent('No devices'));
+    expect(screen.getByTestId('record-jump-off-alerts-count')).toHaveTextContent('No open alerts');
+    expect(screen.queryByTestId('record-jump-off-alerts-critical')).toBeNull();
   });
 
   it('draws no count before the read answers', () => {

@@ -7524,19 +7524,15 @@
       "ticketsFor": "Tickets for {{orgName}}",
       "ticketsForOrg": "Organization tickets",
       "couldNotLoad": "Could not load",
-      "agentDevices": "Agent devices",
-      "networkDevices": "Network devices",
-      "manualDevices": "Manual devices",
-      "criticalAlerts": "Critical alerts",
-      "highAlerts": "High alerts",
-      "noAgentDevices": "No agent devices",
-      "noNetworkDevices": "No network devices",
-      "noManualDevices": "No manual devices",
       "noOpenAlerts": "No open alerts",
-      "noCriticalAlerts": "No critical alerts",
-      "noHighAlerts": "No high alerts",
       "noNetworkAssets": "No network assets",
-      "noPolicies": "No policies assigned here"
+      "noPolicies": "No policies assigned here",
+      "subAgent": "agent",
+      "subNetwork": "network",
+      "subManual": "manual",
+      "subCritical": "critical",
+      "subHigh": "high",
+      "noDevices": "No devices"
     }
   },
   "siteForm": {

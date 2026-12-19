@@ -10,7 +10,7 @@ const SITE = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const hashOf = (href: string | null) => (href ? href.slice(href.indexOf('#')) : '');
 
 describe('siteLinks: count destinations (#14524)', () => {
-  it.each(['agent', 'network', 'manual'] as const)('siteDevicesClassTab opens the Devices tab on class %s with the site filter', (cls) => {
+  it.each(['agent', 'network', 'manual', 'all'] as const)('siteDevicesClassTab opens the Devices tab on class %s with the site filter', (cls) => {
     const hash = hashOf(siteDevicesClassTab({ id: SITE, orgId: ORG }, cls));
     expect(tabFromHash(hash)).toBe('devices');
     expect(listClassFromHash(hash, 'devices')).toBe(cls);

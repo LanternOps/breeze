@@ -7519,19 +7519,15 @@
       "ticketsFor": "Ticket di {{orgName}}",
       "ticketsForOrg": "Ticket dell'organizzazione",
       "couldNotLoad": "Impossibile caricare",
-      "agentDevices": "Dispositivi con agente",
-      "networkDevices": "Dispositivi di rete",
-      "manualDevices": "Dispositivi manuali",
-      "criticalAlerts": "Avvisi critici",
-      "highAlerts": "Avvisi alti",
-      "noAgentDevices": "Nessun dispositivo con agente",
-      "noNetworkDevices": "Nessun dispositivo di rete",
-      "noManualDevices": "Nessun dispositivo manuale",
       "noOpenAlerts": "Nessun avviso aperto",
-      "noCriticalAlerts": "Nessun avviso critico",
-      "noHighAlerts": "Nessun avviso alto",
       "noNetworkAssets": "Nessun asset di rete",
-      "noPolicies": "Nessuna policy assegnata qui"
+      "noPolicies": "Nessuna policy assegnata qui",
+      "subAgent": "con agente",
+      "subNetwork": "di rete",
+      "subManual": "manuali",
+      "subCritical": "critici",
+      "subHigh": "alti",
+      "noDevices": "Nessun dispositivo"
     }
   },
   "siteForm": {

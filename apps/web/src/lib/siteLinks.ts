@@ -121,8 +121,8 @@ export function siteSoftware(siteId: string): string | null {
   return `/software-inventory#${inventorySiteHash(siteId)}`;
 }
 
-/** The site's Devices tab on one device class (`devices.class=<cls>`), with the same site preset as `siteDevicesTab`. */
-export function siteDevicesClassTab(site: { id: string; orgId: string }, cls: 'agent' | 'network' | 'manual'): string | null {
+/** The site's Devices tab on one device class, or `all` three (`devices.class=<cls>`), with the same site preset as `siteDevicesTab`. */
+export function siteDevicesClassTab(site: { id: string; orgId: string }, cls: 'agent' | 'network' | 'manual' | 'all'): string | null {
   if (!isOrgIdForHash(site.id) || !isOrgIdForHash(site.orgId)) return null;
   const hash = writeListHash(
     '#devices',
