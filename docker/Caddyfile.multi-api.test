@@ -33,10 +33,18 @@
 #   checks the database, Redis and queues every process shares, so one shared
 #   fault failed it everywhere at once and the proxy answered 503 itself.
 #   /ready keeps its callers (deploy admission gate, external load balancers).
-# - Round robin, for plain requests and WebSocket upgrades alike. least_conn
-#   counts every held agent socket: the process with more sockets got almost
-#   no requests and every new socket, and a reconnect storm went to one
-#   survivor's admission bucket instead of all of them.
+# - Round robin. least_conn counts every held agent socket: the process with
+#   more sockets got almost no requests and every new socket, and a reconnect
+#   storm went to one survivor's admission bucket instead of all of them.
+#   Each `reverse_proxy` keeps its own rotation, so WebSocket upgrades to the
+#   API go through a handler of their own (@apiUpgrade): in one rotation with
+#   plain requests, an agent that enrols and then opens its socket put every
+#   socket on the same process.
+# - Two failed checks take a process out, two passed checks bring it back (the
+#   decision on #14260; Caddy's defaults are one each). Caddy counts them per
+#   upstream address across every handler below, each running its own checks,
+#   and resets the counts only when a handler changes state; so they are not
+#   "two consecutive checks of one handler". docs/operations/health-probes.md.
 # - No retries. Until a check fails for a dead process (one interval when its
 #   connections are refused, interval plus timeout when it hangs), requests
 #   picked for it fail with 502. Retrying only dial failures
@@ -51,6 +59,8 @@
   health_uri /health/serving
   health_interval 2s
   health_timeout 2s
+  health_fails 2
+  health_passes 2
 }
 
 {$CADDY_SITE_ADDRESS::80} {
@@ -129,6 +139,34 @@
   # Any other /metrics/* answers from whichever API process is picked: scrape a
   # process on its own port instead.
   @api path /api/* /s/* /health /health/* /ready /metrics/* /i/* /activate/*
+  # WebSocket upgrades on the API route, in a rotation of their own (#14533).
+  # The @api route's paths and exact handler; multiApiTestTopology.test.ts
+  # compares them. Below the @api matcher line on purpose: the slot and AI
+  # routes render-caddy-api-slots.sh adds go before that line, and win.
+  @apiUpgrade {
+    path /api/* /s/* /health /health/* /ready /metrics/* /i/* /activate/*
+    header_regexp Upgrade (?i)^websocket$
+  }
+  handle @apiUpgrade {
+    encode zstd gzip
+    map {http.request.header.Cf-Client-Cert-Verified} {breeze_agent_cert_verified} {
+      true true
+      default false
+    }
+    map {http.request.header.Cf-Client-Cert-Verified} {breeze_agent_cert_serial} {
+      true {http.request.header.Cf-Client-Cert-Serial}
+      default ""
+    }
+    reverse_proxy {
+      import api_pool
+      header_up X-Breeze-Client-Cert-Verified {breeze_agent_cert_verified}
+      header_up X-Breeze-Client-Cert-Serial {breeze_agent_cert_serial}
+      header_up -Cf-Client-Cert-Verified
+      header_up -Cf-Client-Cert-Serial
+      header_up -Cf-Client-Cert-Der-Base64
+      header_up -Cf-Client-Cert-Sha256
+    }
+  }
   handle @api {
     encode zstd gzip
     map {http.request.header.Cf-Client-Cert-Verified} {breeze_agent_cert_verified} {

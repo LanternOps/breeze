@@ -43,7 +43,7 @@ import {
   resolvePoolLaneConfig,
   type PoolSlot,
 } from './poolAdmission';
-import { effectivePoolLane, getPoolLaneStore, onPoolLaneSettled } from './poolLane';
+import { effectivePoolLane, getPoolLaneStore, onPoolLaneSettled, runWithPoolLane } from './poolLane';
 import { createAbandonedSlotReclaimScheduler } from './abandonedSlotReclaim';
 import { getDbPoolMax } from './poolSize';
 import { countDbContext } from './dbContextCounts';
@@ -662,12 +662,33 @@ function onPrologueDeadlineExpired(expiry: PrologueDeadlineExpiry, slot: PoolSlo
  *      narrowing one in withResolvedDbAccessContext, releases the caller.
  *   5. runAfterDbContextExit work starts when the transaction has settled.
  */
+/**
+ * Per-opener settings, used only by withReadinessProbeDbContext (#14533).
+ * `onSettled` is called once, when this opener holds and waits for nothing:
+ * its permit was released (the underlying transaction settled), or it gave up
+ * without one.
+ */
+interface PoolSlotOptions {
+  acquireTimeoutMs?: number;
+  /** Called synchronously when the opener starts: from here on, `onSettled` is owed. */
+  onEntered?: () => void;
+  onSettled?: () => void;
+}
+
 function runInPoolSlot<T>(
   opener: string,
   context: DbAccessContext,
   open: (acquisition: PoolAcquisition, slot: PoolSlot) => Promise<T>,
+  slotOptions: PoolSlotOptions = {},
 ): Promise<T> {
   const label = prologueLabel(opener, context);
+  slotOptions.onEntered?.();
+  let settled = false;
+  const settle = (): void => {
+    if (settled) return;
+    settled = true;
+    slotOptions.onSettled?.();
+  };
   const parent = poolSlotStorage.getStore();
   const nested = parent !== undefined && !parent.released;
   // #8840: a nested acquisition is charged to its PARENT's lane, so an agent
@@ -679,7 +700,7 @@ function runInPoolSlot<T>(
   const unauthenticated = lane === 'interactive' && laneStore?.unauthenticated === true;
   // Bound before the prologue clock can start (acquired() runs inside `open`).
   let boundSlot: PoolSlot | undefined;
-  return withAcquireAndPrologueDeadline(
+  const opened = withAcquireAndPrologueDeadline(
     label,
     async (acquisition) => {
       const slot = await requestPoolAdmission.acquire(label, {
@@ -696,6 +717,7 @@ function runInPoolSlot<T>(
         // already been rejected, so hand the permit straight back rather than
         // spend a connection on BEGIN + ROLLBACK for nobody.
         slot.release('rejected');
+        settle();
         throw new DbPoolAcquireAbortedError(label);
       }
       const pending: AfterContextExitTask[] = [];
@@ -716,6 +738,7 @@ function runInPoolSlot<T>(
         );
       } catch (err) {
         slot.release(classifyPoolSlotSettlement(err));
+        settle();
         throw err;
       }
       // Exactly one release, when the UNDERLYING transaction settles: commit,
@@ -731,6 +754,7 @@ function runInPoolSlot<T>(
           },
           (err: unknown) => slot.release(classifyPoolSlotSettlement(err)),
         )
+        .finally(settle)
         .finally(() => {
           dbContextMemos.set(pending, null);
           for (const task of pending.splice(0)) {
@@ -762,8 +786,13 @@ function runInPoolSlot<T>(
         if (granted) slot.abandon(new DbPoolAcquireTimeoutError(expiry));
         onPoolAcquireExpired(expiry, granted);
       },
+      ...(slotOptions.acquireTimeoutMs !== undefined ? { acquireTimeoutMs: slotOptions.acquireTimeoutMs } : {}),
     },
   );
+  // Gave up before a permit was granted: nothing is held or waited for. With a
+  // permit, the release path above settles once the transaction has.
+  if (slotOptions.onSettled) opened.catch(() => { if (boundSlot === undefined) settle(); });
+  return opened;
 }
 
 /**
@@ -1008,6 +1037,15 @@ export async function withDbAccessContext<T>(
   fn: () => Promise<T>,
   options?: DbAccessContextOptions,
 ): Promise<T> {
+  return openDbAccessContext(context, fn, options);
+}
+
+async function openDbAccessContext<T>(
+  context: DbAccessContext,
+  fn: () => Promise<T>,
+  options: DbAccessContextOptions | undefined,
+  slotOptions?: PoolSlotOptions,
+): Promise<T> {
   // An explicit isolation level requires a new top-level transaction: Drizzle
   // savepoints ignore isolation options, and our GUC SELECTs already took a
   // snapshot. Keep the ambient caller's permissions even on this new connection.
@@ -1083,6 +1121,7 @@ export async function withDbAccessContext<T>(
         });
       }
     }, isolationLevel ? { isolationLevel } : undefined),
+    slotOptions,
   );
 }
 
@@ -1143,6 +1182,52 @@ export function systemDbAccessContext(label?: string): DbAccessContext {
  */
 export async function withSystemDbAccessContext<T>(fn: () => Promise<T>, label?: string): Promise<T> {
   return withDbAccessContext(systemDbAccessContext(label), fn);
+}
+
+/** A readiness probe already holds, or waits for, its permit (#14533). */
+export class ReadinessProbeBusyError extends Error {
+  constructor() {
+    super('a readiness database probe still holds or waits for its pool permit; not starting a second one (#14533)');
+    this.name = 'ReadinessProbeBusyError';
+  }
+}
+
+/** True while a readiness probe holds or waits for its permit (one per process). */
+let readinessProbeHeld = false;
+
+/**
+ * `/ready`'s database probes (#14533, the decision on #14260): ONE system
+ * context, so both probes share one permit, charged to the interactive lane so
+ * it never queues behind agent or background work, with its own acquisition
+ * deadline. Capped at one per process: while a probe holds or waits for its
+ * permit, another call is refused at once with ReadinessProbeBusyError. The
+ * hold ends when the underlying transaction settles, not when the caller stops
+ * waiting, so a probe the evaluator timed out (a frozen database) keeps the
+ * only probe permit until its query returns, and the next evaluation reports
+ * not-ready without starting a second query.
+ *
+ * Always a new top-level transaction, even when called inside a held context.
+ */
+export function withReadinessProbeDbContext<T>(
+  fn: () => Promise<T>,
+  options: { acquireTimeoutMs: number; statementTimeoutMs?: number },
+): Promise<T> {
+  if (readinessProbeHeld) return Promise.reject(new ReadinessProbeBusyError());
+  readinessProbeHeld = true;
+  let entered = false;
+  const onSettled = (): void => { readinessProbeHeld = false; };
+  const open = () => runWithPoolLane('interactive', () => openDbAccessContext(
+    systemDbAccessContext('readiness-probe'),
+    fn,
+    options.statementTimeoutMs !== undefined ? { statementTimeoutMs: options.statementTimeoutMs } : undefined,
+    { acquireTimeoutMs: options.acquireTimeoutMs, onEntered: () => { entered = true; }, onSettled },
+  ));
+  // Top level: no enclosing transaction, permit or deferred-work list.
+  const result = poolSlotStorage.exit(() => dbContextStorage.exit(() => dbContextMetaStorage.exit(() =>
+    afterContextExitStorage.exit(open))));
+  // A failure before the opener started holds nothing.
+  result.catch(() => { if (!entered) onSettled(); });
+  return result;
 }
 
 /**

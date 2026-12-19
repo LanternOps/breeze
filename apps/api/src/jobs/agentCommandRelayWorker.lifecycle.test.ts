@@ -54,6 +54,7 @@ import {
   sweepDeadRelayShards,
 } from '../services/agentCommandRelayShard';
 import {
+  agentCommandRelayConsuming,
   claimAgentCommandRelayShard,
   initializeAgentCommandRelayWorker,
   RelayShardConflictError,
@@ -370,5 +371,34 @@ describe('shutdownAgentCommandRelayWorker (drain path)', () => {
     await shutdownAgentCommandRelayWorker();
     await initializeAgentCommandRelayWorker();
     expect(Worker).toHaveBeenCalledTimes(2);
+  });
+});
+
+// #14533: what the proxy probe (/health/serving) reads with slots configured.
+describe('agentCommandRelayConsuming', () => {
+  it('is false before a start, true while the consumer runs, false from shutdown', async () => {
+    expect(agentCommandRelayConsuming()).toBe(false);
+    await claimAgentCommandRelayShard();
+    expect(agentCommandRelayConsuming(), 'a claim is not a consumer').toBe(false);
+    await initializeAgentCommandRelayWorker();
+    expect(agentCommandRelayConsuming()).toBe(true);
+    await shutdownAgentCommandRelayWorker();
+    expect(agentCommandRelayConsuming()).toBe(false);
+  });
+
+  it('is false after a failed start and true after a later one succeeds', async () => {
+    vi.mocked(attachWorkerObservability).mockImplementationOnce(() => { throw new Error('attach failed'); });
+    await expect(initializeAgentCommandRelayWorker()).rejects.toThrow('attach failed');
+    expect(agentCommandRelayConsuming()).toBe(false);
+    await initializeAgentCommandRelayWorker();
+    expect(agentCommandRelayConsuming()).toBe(true);
+  });
+
+  it('is false once another consumer took the shard', async () => {
+    vi.mocked(refreshRelayShard).mockResolvedValue('lost');
+    await initializeAgentCommandRelayWorker();
+    expect(agentCommandRelayConsuming()).toBe(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(agentCommandRelayConsuming()).toBe(false);
   });
 });

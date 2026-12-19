@@ -482,6 +482,129 @@ describe('createReadinessEvaluator', () => {
     });
   });
 
+  // #14533 (the decision on #14260): /ready's database probes take ONE
+  // permit, through a context that refuses a second probe while one still
+  // holds its permit (db/index.ts withReadinessProbeDbContext).
+  describe('one database permit (#14533)', () => {
+    class Busy extends Error {}
+    /** The contract of withReadinessProbeDbContext: one holder; a second call is refused at once. */
+    function oneHolderContext() {
+      let held = false;
+      const dbProbeContext = vi.fn(async <T,>(work: () => Promise<T>): Promise<T> => {
+        if (held) throw new Busy('a readiness probe still holds its permit');
+        held = true;
+        try {
+          return await work();
+        } finally {
+          held = false;
+        }
+      });
+      return { dbProbeContext, isHeld: () => held };
+    }
+
+    it('runs both database probes inside one context per evaluation', async () => {
+      let inside = false;
+      const seenInside: string[] = [];
+      const dbProbeContext = vi.fn(async <T,>(work: () => Promise<T>) => {
+        inside = true;
+        try { return await work(); } finally { inside = false; }
+      });
+      const { evaluator } = harness({
+        dbProbeContext,
+        checkDb: vi.fn(async () => { seenInside.push(`db:${inside}`); return true; }),
+        checkDbReadOnly: vi.fn(async () => { seenInside.push(`ro:${inside}`); return false; }),
+      });
+
+      expect(await evaluator.get()).toMatchObject({ ready: true, db: true, dbReadOnly: false });
+      expect(dbProbeContext).toHaveBeenCalledTimes(1);
+      expect(seenInside).toEqual(['db:true', 'ro:true']);
+    });
+
+    it('a refused context is a not-ready database, reported, and the read-only probe does not run', async () => {
+      const { evaluator, checkDb, checkDbReadOnly, onProbeFailure } = harness({
+        dbProbeContext: vi.fn(async () => { throw new Busy('busy'); }),
+      });
+
+      expect(await evaluator.get()).toMatchObject({ ready: false, db: false, dbReadOnly: false, reason: 'db' });
+      expect(onProbeFailure).toHaveBeenCalledWith('db', expect.any(Busy));
+      expect(checkDb).not.toHaveBeenCalled();
+      expect(checkDbReadOnly).not.toHaveBeenCalled();
+    });
+
+    it('a permit that is never granted counts against the same deadline as `select 1` did', async () => {
+      const { evaluator, onProbeFailure } = harness({
+        dbProbeContext: vi.fn(() => new Promise<never>(() => {})),
+        probeTimeoutMs: 20,
+      });
+
+      expect(await evaluator.get()).toMatchObject({ ready: false, db: false, reason: 'db' });
+      expect(onProbeFailure).toHaveBeenCalledWith('db', expect.any(Error));
+    });
+
+    it('answers as before when the database is down, read-only, or its read-only probe fails', async () => {
+      const down = harness({ dbProbeContext: oneHolderContext().dbProbeContext });
+      down.state.db = false;
+      expect(await down.evaluator.get()).toMatchObject({ ready: false, db: false, reason: 'db' });
+      expect(down.checkDbReadOnly).not.toHaveBeenCalled();
+
+      const readOnly = harness({ dbProbeContext: oneHolderContext().dbProbeContext });
+      readOnly.state.dbReadOnly = true;
+      expect(await readOnly.evaluator.get()).toMatchObject({ ready: false, db: true, dbReadOnly: true, reason: 'db-read-only' });
+
+      const failing = harness({
+        dbProbeContext: oneHolderContext().dbProbeContext,
+        checkDbReadOnly: vi.fn(async () => { throw new Error('boom'); }),
+      });
+      expect(await failing.evaluator.get()).toMatchObject({ ready: true, db: true, dbReadOnly: false });
+      expect(failing.onProbeFailure).toHaveBeenCalledWith('db-read-only', expect.any(Error));
+    });
+
+    it('a read-only probe that hangs keeps its own deadline: the database still answered', async () => {
+      const { evaluator, onProbeFailure } = harness({
+        dbProbeContext: oneHolderContext().dbProbeContext,
+        checkDbReadOnly: vi.fn(() => new Promise<boolean>(() => {})),
+        probeTimeoutMs: 20,
+      });
+
+      expect(await evaluator.get()).toMatchObject({ ready: true, db: true, dbReadOnly: false });
+      expect(onProbeFailure).toHaveBeenCalledWith('db-read-only', expect.any(Error));
+    });
+
+    it('a timed-out evaluation does not overlap the next: no second query while the first still runs', async () => {
+      let finishHang!: (ok: boolean) => void;
+      let hang = true;
+      const checkDb = vi.fn(() => (hang
+        ? new Promise<boolean>((resolve) => { finishHang = resolve; })
+        : Promise.resolve(true)));
+      const context = oneHolderContext();
+      const { state, evaluator, onProbeFailure } = harness({ dbProbeContext: context.dbProbeContext, checkDb, probeTimeoutMs: 20 });
+
+      expect(await evaluator.get()).toMatchObject({ ready: false, db: false, reason: 'db' });
+      expect(context.isHeld(), 'the timed-out query still holds its permit').toBe(true);
+
+      // The next evaluation, as today, answers not-ready on time; it runs no query of its own.
+      hang = false;
+      state.clock += 6_000;
+      expect(await evaluator.get()).toMatchObject({ ready: false, db: false, reason: 'db' });
+      expect(checkDb).toHaveBeenCalledTimes(1);
+      expect(onProbeFailure).toHaveBeenLastCalledWith('db', expect.any(Busy));
+
+      // Once the first query ends, the permit is free and the next evaluation probes again.
+      finishHang(true);
+      await vi.waitFor(() => expect(context.isHeld()).toBe(false));
+      state.clock += 6_000;
+      expect(await evaluator.get()).toMatchObject({ ready: true, db: true });
+      expect(checkDb).toHaveBeenCalledTimes(2);
+    });
+
+    it('without a context the probes run as before, each opening its own', async () => {
+      const { evaluator, checkDb, checkDbReadOnly } = harness();
+      expect(await evaluator.get()).toMatchObject({ ready: true });
+      expect(checkDb).toHaveBeenCalledTimes(1);
+      expect(checkDbReadOnly).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('shutdown', () => {
     it('reports not-ready without probing, even with a warm ready cache', async () => {
       const { state, evaluator, checkDb, checkRedis } = harness();

@@ -96,6 +96,15 @@ export interface ReadinessEvaluatorOptions {
    * read-only answers this probe as reliably as `select 1`.
    */
   checkDbReadOnly?: () => Promise<boolean>;
+  /**
+   * #14533 (the decision on #14260): runs both database probes inside ONE
+   * context, so they share one pool permit (index.ts passes
+   * db/index.ts withReadinessProbeDbContext: one interactive permit per
+   * process, refused at once while a probe still holds it). `checkDb` and
+   * `checkDbReadOnly` then join that context. A rejection is a failed `db`
+   * probe. Optional: without it each probe opens its own context, as before.
+   */
+  dbProbeContext?: <T>(work: () => Promise<T>) => Promise<T>;
   /** Whether binary registration is deferred (api role only). Default false. */
   binarySyncPending?: () => boolean;
   /** Live Redis probe. */
@@ -171,11 +180,45 @@ export function createReadinessEvaluator(
   };
 
   const checkDbReadOnly = options.checkDbReadOnly;
-  const probeDb = async (): Promise<{ db: boolean; dbReadOnly: boolean }> => {
+  const dbProbeContext = options.dbProbeContext;
+  const probeDbSeparately = async (): Promise<{ db: boolean; dbReadOnly: boolean }> => {
     const db = await probe('db', options.checkDb);
     if (!db || !checkDbReadOnly) return { db, dbReadOnly: false };
     return { db, dbReadOnly: await probe('db-read-only', checkDbReadOnly) };
   };
+
+  /**
+   * Both probes in one context, with the same deadlines as before: the `db`
+   * deadline covers the wait for the permit plus `select 1` (each probe used
+   * to wait for its own permit inside its deadline), the read-only probe keeps
+   * its own. The context awaits the queries themselves, not the deadlines, so
+   * its permit is held until they really end.
+   */
+  const probeDbInOneContext = async (
+    run: <T>(work: () => Promise<T>) => Promise<T>,
+  ): Promise<{ db: boolean; dbReadOnly: boolean }> => {
+    let answerDb!: (ok: boolean) => void;
+    let failDb!: (err: unknown) => void;
+    const dbAnswer = new Promise<boolean>((resolve, reject) => { answerDb = resolve; failDb = reject; });
+    // A holder, not a `let`: it is assigned inside the context callback.
+    const readOnly: { answer: Promise<boolean> | null } = { answer: null };
+    const work = run(async () => {
+      const ok = await options.checkDb();
+      if (ok && checkDbReadOnly) readOnly.answer = checkDbReadOnly();
+      answerDb(ok);
+      // Failures are reported through the probe below.
+      await readOnly.answer?.catch(() => {});
+    });
+    // Before `select 1` answered: a refused context or an unavailable permit. After: ignored.
+    work.catch(failDb);
+    const db = await probe('db', () => dbAnswer);
+    const pendingReadOnly = readOnly.answer;
+    if (!db || pendingReadOnly === null) return { db, dbReadOnly: false };
+    return { db, dbReadOnly: await probe('db-read-only', () => pendingReadOnly) };
+  };
+
+  const probeDb = (): Promise<{ db: boolean; dbReadOnly: boolean }> =>
+    (dbProbeContext ? probeDbInOneContext(dbProbeContext) : probeDbSeparately());
 
   const evaluate = async (): Promise<ReadinessSnapshot> => {
     const [{ db, dbReadOnly }, redis] = await Promise.all([

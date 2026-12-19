@@ -651,6 +651,15 @@ export async function claimAgentCommandRelayShard(): Promise<void> {
 }
 
 /**
+ * Whether this process's relay consumer runs now: started, its shard not taken
+ * by another consumer, and not shutting down. Read by the proxy probe
+ * (routes/servingProbe.ts, #14533).
+ */
+export function agentCommandRelayConsuming(): boolean {
+  return shard !== null && shard.consumer !== null && !shard.lost && !shard.stopping;
+}
+
+/**
  * Start this instance's relay consumer (#4134). Takes the shard owner key
  * (unless claimAgentCommandRelayShard already did) and refuses to start if
  * another consumer holds it, then consumes the shard and sweeps the queues of

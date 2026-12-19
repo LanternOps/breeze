@@ -356,6 +356,7 @@ import { shutdownChatRunBridge } from './services/workspace/chatRunBridge';
 import { initializeEventDispatchWorker, shutdownEventDispatchWorker } from './jobs/eventDispatchWorker';
 import { shutdownEventDispatchQueue } from './services/eventDispatchQueue';
 import {
+  agentCommandRelayConsuming,
   claimAgentCommandRelayShard,
   initializeAgentCommandRelayWorker,
   releaseAgentCommandRelayClaim,
@@ -367,7 +368,7 @@ import { stopAgentStopDelivery } from './services/agentStopDelivery';
 import { startAgentDisconnectSubscriber, stopAgentDisconnectSubscriber } from './services/agentDisconnectSubscriber';
 import { startClusterWaiterSubscriber, stopClusterWaiterSubscriber } from './services/clusterWaiters';
 import { startAgentSocketRecheck, stopAgentSocketRecheck } from './services/agentSocketRecheck';
-import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeRole, eventDispatchMode } from './config/env';
+import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeApiSlots, breezeRole, eventDispatchMode } from './config/env';
 import { wispActingInputsSummary, wispEnabled } from './config/env';
 import { installWispGrantHooks } from './services/wisp/grantLifecycle';
 import { logAiAgentsSubsystemState } from './services/aiAgents/subsystemState';
@@ -493,9 +494,35 @@ const readinessTiming = resolveReadinessTiming(
  */
 let warnedWorkersNeverStarted = false;
 
+/**
+ * #14533 (the decision on #14260): both readiness database probes in one
+ * context with one interactive permit, its acquisition bounded by the probe
+ * deadline and its statements by the same limit. One per process: while a
+ * timed-out probe still holds it, the next evaluation reports the database
+ * not ready without starting a second query. `checkDatabaseConnectivity` and
+ * `checkDatabaseReadOnly` join the context it opens.
+ */
+const readinessDbProbeContext = <T>(work: () => Promise<T>): Promise<T> => {
+  // Read at call time, like runWithSystemDbAccess above: a test's partial mock
+  // of ./db may not define it (vitest throws on reading a missing mock export),
+  // and then each probe opens its own context.
+  let withProbeContext: typeof dbModule.withReadinessProbeDbContext | undefined;
+  try {
+    withProbeContext = dbModule.withReadinessProbeDbContext;
+  } catch {
+    withProbeContext = undefined;
+  }
+  if (typeof withProbeContext !== 'function') return work();
+  return withProbeContext(work, {
+    acquireTimeoutMs: readinessTiming.probeTimeoutMs,
+    statementTimeoutMs: readinessTiming.probeTimeoutMs,
+  });
+};
+
 const readiness = createReadinessEvaluator({
   checkDb: () => checkDatabaseConnectivity(),
   checkDbReadOnly: () => checkDatabaseReadOnly(),
+  dbProbeContext: readinessDbProbeContext,
   binarySyncPending: () => isBinarySyncDeferred(),
   checkRedis: () => checkRedisConnectivity(),
   workerRegistry: workerReadinessRegistry,
@@ -649,10 +676,17 @@ app.get('/health/live', (c) => {
   return c.json({ status: 'ok' });
 });
 
-// The probe of a proxy with several API upstreams (#14533): process-local, 503
-// once shutdown has begun. See routes/servingProbe.ts and
-// docs/operations/health-probes.md.
-app.get('/health/serving', servingProbe(() => shutdownInProgress));
+// The probe of a proxy with several API upstreams (#14533): process-local. 503
+// until boot has started the relay consumer, while that consumer is down with
+// slots configured, and once shutdown has begun. See routes/servingProbe.ts
+// and docs/operations/health-probes.md.
+app.get('/health/serving', servingProbe(() => ({
+  shuttingDown: shutdownInProgress,
+  bootComplete: servingBootComplete,
+  slotsConfigured: breezeApiSlots().length > 0,
+  relayExpected: breezeRole() !== 'worker' && workerInitPhase !== 'skipped-no-redis',
+  relayConsuming: agentCommandRelayConsuming(),
+})));
 
 // Both readiness paths are aliases of the same bounded, cached evaluator.
 // `/health` and `/health/live` above remain process-liveness probes.
@@ -1363,6 +1397,12 @@ const port = parseInt(process.env.API_PORT || '3001', 10);
 const workerStatus: Record<string, boolean> = {};
 let server: ReturnType<typeof serve> | null = null;
 let shutdownInProgress = false;
+/**
+ * #14533: boot has started everything a routed request depends on in this
+ * process, the relay consumer last (initializeWorkers()). The server listens
+ * before that, so until then /health/serving answers 503 `starting`.
+ */
+let servingBootComplete = false;
 let auditRetryInterval: NodeJS.Timeout | null = null;
 let policyPredicatePass: PolicyPredicatePassHandle | null = null;
 
@@ -2470,6 +2510,7 @@ async function bootstrap(): Promise<void> {
   initializeDeviceEventHandlers();
 
   await initializeWorkers();
+  servingBootComplete = true;
 
   // #11004: build the static AI tool surface (~340 Zod tool declarations, their
   // registry metadata and one throwaway SDK MCP server) now, so the first AI

@@ -288,6 +288,31 @@ describe('docker/Caddyfile.multi-api.test against docker/Caddyfile.prod', () => 
     // proxyUpstreams.test.ts waits interval + timeout for a check to fail.
     expect(pool).toContain('health_interval 2s');
     expect(pool).toContain('health_timeout 2s');
+    // The decision on #14260: two failed checks take a process out, two passed
+    // checks bring it back (Caddy's defaults are one each).
+    expect(pool.filter((l) => l.startsWith('health_fails '))).toEqual(['health_fails 2']);
+    expect(pool.filter((l) => l.startsWith('health_passes '))).toEqual(['health_passes 2']);
+  });
+
+  // #14533 review: one rotation for plain requests and WebSocket upgrades let
+  // alternating enrolment and socket requests put every socket on one process.
+  // Upgrades get their own `reverse_proxy` (its own round robin), identical to
+  // the API route in everything else.
+  it('balances WebSocket upgrades in a rotation of their own, through the API route\'s exact handler', () => {
+    const site = block(test, SITE);
+    const apiPaths = site.find((l) => l.startsWith('@api path '))!.slice('@api path '.length);
+    expect(block(site, '@apiUpgrade {')).toEqual([
+      `path ${apiPaths}`,
+      'header_regexp Upgrade (?i)^websocket$',
+    ]);
+    expect(block(site, 'handle @apiUpgrade {')).toEqual(block(site, 'handle @api {'));
+    expect(block(site, 'handle @apiUpgrade {').filter((l) => l === 'import api_pool')).toHaveLength(1);
+    // Tried before the API route (named matchers keep file order), after its
+    // matcher line: render-caddy-api-slots.sh puts the slot and AI routes
+    // before that line, so they still win and stay on their one process.
+    const at = (line: string) => site.indexOf(line);
+    expect(at('@api path ' + apiPaths)).toBeLessThan(at('@apiUpgrade {'));
+    expect(at('handle @apiUpgrade {')).toBeLessThan(at('handle @api {'));
   });
 
 });
