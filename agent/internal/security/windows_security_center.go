@@ -26,9 +26,12 @@ type wscProductRaw struct {
 const wscQueryPS = "Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct | Select-Object displayName,productState,pathToSignedProductExe,pathToSignedReportingExe,timestamp,instanceGuid | ConvertTo-Json -Compress"
 
 // errWSCNoProducts means Security Center answered on a workstation but listed
-// no antivirus product. Windows itself always registers Microsoft Defender
-// there, so an empty answer is not evidence that nothing is protecting the
-// device: CollectStatus treats it as unknown, like a failed query (#14481).
+// no antivirus product. Windows normally lists at least Microsoft Defender
+// there (registered on or off), so an empty answer points at an incomplete
+// registration or query, not at an unprotected device. CollectStatus treats
+// it like a failed query: real-time protection is unknown unless Defender is
+// the active antivirus, and the answer is reported as a collection warning
+// (#14481).
 var errWSCNoProducts = errors.New("wsc query returned no antivirus products")
 
 // runWSCQuery runs the Security Center query. It is the only spawn path for

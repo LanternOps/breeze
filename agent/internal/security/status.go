@@ -75,9 +75,10 @@ type DefenderStatus struct {
 	Enabled            bool
 	RealTimeProtection bool
 	// RunningMode is Get-MpComputerStatus AMRunningMode on Windows: "Normal"
-	// when Defender is the active antivirus, "Passive Mode", "SxS Passive
-	// Mode" or "EDR Block Mode" when another product is. Empty when the
-	// Defender platform is too old to report it, and on macOS.
+	// when Defender is the active antivirus; "Passive Mode", "SxS Passive
+	// Mode" or "EDR Block Mode" when it is not, and its own real-time
+	// protection reads off by design. Empty when the Defender platform is too
+	// old to report it, and on macOS.
 	RunningMode          string
 	ProviderVersion      string
 	DefinitionsVersion   string
@@ -1116,9 +1117,9 @@ func CollectStatus(cfg *config.Config) (SecurityStatus, error) {
 	// default and a legitimate provider value, so providerIdentified records
 	// whether an AV source actually resolved the provider (#3593). collected
 	// records that at least one AV source answered and failed that at least
-	// one applicable source errored. Both are needed to tell "no source
-	// applies on this OS" (a real false) from "every source failed" (unknown);
-	// see avTally.realTimeProtection.
+	// one applicable source errored; together they tell "no source applies on
+	// this OS" (a real false) from "every source failed" (unknown). See
+	// avTally.realTimeProtection for the reported value.
 	var tally avTally
 
 	// Windows Security Center AV products (workstations) first.
@@ -1215,6 +1216,8 @@ func CollectStatus(cfg *config.Config) (SecurityStatus, error) {
 // applicable AV source errored and no source answered — e.g. both the Security
 // Center and Defender queries failed on Windows (#7965). When no source applies
 // and none failed (Linux without Elastic Defend), false is a real reading.
+// avTally.realTimeProtection overrides it on Windows when Security Center gave
+// no usable answer (#14481).
 func avRealTimeProtectionState(realTime, collected, failed bool) *bool {
 	if failed && !collected {
 		return nil

@@ -11,18 +11,13 @@ import (
 
 // applyWSCSource merges the Security Center product list into status.
 //
-// A query that failed or listed no product leaves Security Center unknown
-// (tally.wscUnknown). An empty list is not a collection error, so it is not
-// added to tally.errs; it is only logged at debug level.
+// ErrNotSupported (Windows Server, no Security Center) is skipped silently and
+// Defender is the only source (#10907). Any other error, including an answer
+// that listed no product (errWSCNoProducts), leaves Security Center unknown
+// (tally.wscUnknown) and is reported as a collection warning.
 func applyWSCSource(status *SecurityStatus, tally *avTally, products []AVProduct, err error) {
 	if err != nil {
-		switch {
-		case errors.Is(err, ErrNotSupported):
-			// Windows Server: no Security Center, Defender alone (#10907).
-		case errors.Is(err, errWSCNoProducts):
-			tally.wscUnknown = true
-			log.Debug("Windows Security Center listed no antivirus product; real-time protection is unknown unless Defender is the active antivirus")
-		default:
+		if !errors.Is(err, ErrNotSupported) {
 			tally.wscUnknown = true
 			tally.errs = append(tally.errs, err)
 			tally.failed = true
@@ -53,6 +48,9 @@ func applyDefenderSource(status *SecurityStatus, tally *avTally, defender Defend
 	tally.collected = true
 	if defenderIsActiveAntivirus(defender) {
 		tally.activeDefender = new(defender.RealTimeProtection)
+	} else if tally.wscUnknown {
+		log.Debug("Security Center gave no usable answer and Microsoft Defender is not the active antivirus; real-time protection is unknown",
+			"amRunningMode", defender.RunningMode)
 	}
 	if defenderOwnsProvider(tally.providerIdentified, tally.realTime, defender.RealTimeProtection) {
 		status.Provider = "windows_defender"
@@ -92,8 +90,9 @@ func defenderIsActiveAntivirus(defender DefenderStatus) bool {
 // value is not trusted: on a device whose third-party antivirus has put
 // Defender in passive mode, Defender's "off" is the only reading left and is
 // not evidence that the device is unprotected (#14481). The reading is then
-// Defender's own only when Defender is the active antivirus, and unknown
-// (nil) otherwise. In every other case it is avRealTimeProtectionState.
+// Defender's own on/off only when the Defender probe succeeded and reported
+// AMRunningMode Normal (activeDefender), and unknown (nil) otherwise. In every
+// other case it is avRealTimeProtectionState.
 func (t *avTally) realTimeProtection() *bool {
 	if t.wscUnknown {
 		return t.activeDefender

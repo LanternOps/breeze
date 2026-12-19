@@ -2,6 +2,7 @@ package security
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -115,8 +116,9 @@ func TestDefenderIsActiveAntivirus(t *testing.T) {
 	}
 }
 
-// A failed Security Center query is still a collection warning; an empty
-// list is not. Neither marks Security Center available.
+// A failed Security Center query and an empty product list are both
+// collection warnings that leave Security Center unknown. Neither marks it
+// available.
 func TestApplyWSCSourceUnknownAnswers(t *testing.T) {
 	timeout := errors.New("wsc query timed out")
 	for _, tc := range []struct {
@@ -125,7 +127,7 @@ func TestApplyWSCSourceUnknownAnswers(t *testing.T) {
 		wantErrs int
 	}{
 		{"timed out", timeout, 1},
-		{"no products listed", errWSCNoProducts, 0},
+		{"no products listed", errWSCNoProducts, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			status := SecurityStatus{Provider: "other"}
@@ -142,5 +144,14 @@ func TestApplyWSCSourceUnknownAnswers(t *testing.T) {
 	applyWSCSource(&status, &tally, nil, ErrNotSupported) // Windows Server
 	if tally.wscUnknown || tally.failed || len(tally.errs) != 0 {
 		t.Fatalf("Windows Server must not mark Security Center unknown: %+v", tally)
+	}
+}
+
+// The per-tick Defender query must select AMRunningMode: without it every
+// Defender reading looks not-active and a Security Center failure always
+// reports unknown, even where Defender is the device's antivirus (#14481).
+func TestDefenderStatusQuerySelectsRunningMode(t *testing.T) {
+	if !strings.Contains(defenderStatusPS, "AMRunningMode") {
+		t.Fatalf("defenderStatusPS does not select AMRunningMode: %s", defenderStatusPS)
 	}
 }
