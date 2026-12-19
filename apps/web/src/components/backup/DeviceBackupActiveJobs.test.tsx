@@ -25,6 +25,11 @@ const job = (overrides: Partial<Job> = {}): Job => ({
 });
 
 describe('DeviceBackupActiveJobs', () => {
+  it('shows the reported writer wait without an estimated time', () => {
+    render(<DeviceBackupActiveJobs jobs={[job({writerPhase:'waiting_for_previous_writer'})]} />);
+    expect(screen.getByText("Waiting for the previous backup run's session to end")).toBeVisible();
+  });
+
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);

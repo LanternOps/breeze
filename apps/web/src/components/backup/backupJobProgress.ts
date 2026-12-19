@@ -89,6 +89,7 @@ export function writerWaitRemainingMs(
 export type ActivePhase =
   | 'waiting_for_device'
   | 'queued_on_device'
+  | 'waiting_for_previous_writer'
   | 'waiting_for_previous_run'
   | 'checking'
   | 'resuming'
@@ -97,7 +98,7 @@ export type ActivePhase =
 
 /**
  * The phase worth showing, derived from columns that already exist (plan
- * Design 4): the agent's own phase is not persisted.
+ * Design 4): the writer wait is reported directly when available.
  */
 /**
  * Bytes a running job has checked of the data it already uploaded, while it
@@ -119,7 +120,7 @@ export function checkPassBytes(job: {
 export function deriveActivePhase(
   job: Pick<
     ActiveBackupJob,
-    'status' | 'lastKeepaliveAt' | 'resumedAt' | 'transferredSize' | 'totalSize' | 'writerWaitUntil' | 'verifiedSize'
+    'status' | 'lastKeepaliveAt' | 'resumedAt' | 'transferredSize' | 'totalSize' | 'writerWaitUntil' | 'writerPhase' | 'verifiedSize'
   >,
   now: number = Date.now(),
 ): ActivePhase {
@@ -128,6 +129,7 @@ export function deriveActivePhase(
     // another backup first (one mode at a time per device, #11012).
     return job.lastKeepaliveAt ? 'queued_on_device' : 'waiting_for_device';
   }
+  if (job.writerPhase === 'waiting_for_previous_writer') return job.writerPhase;
   if (writerWaitRemainingMs(job, now) != null) return 'waiting_for_previous_run';
   if (checkPassBytes(job) != null) return 'checking';
   if (job.resumedAt && !job.transferredSize) return 'resuming';

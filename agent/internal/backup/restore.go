@@ -1,28 +1,91 @@
 package backup
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
+	"encoding/gob"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"io"
+	"iter"
 	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
 	"strings"
+	"sync"
+	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
 	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
+type restoreByteProgress struct{}
+
+type restoreProgressReader struct {
+	io.Reader
+	phase  string
+	report func(string, int64)
+}
+
+func (r restoreProgressReader) Read(b []byte) (int, error) {
+	n, err := r.Reader.Read(b)
+	if n > 0 {
+		r.report(r.phase, int64(n))
+	}
+	return n, err
+}
+
+// io.Copy selects WriteTo before ReaderFrom. Keep the real staging file
+// visible beneath CopyN's LimitedReader for kernel-assisted file copies.
+func (r restoreProgressReader) WriteTo(dst io.Writer) (int64, error) {
+	if r.phase != "installing" {
+		return io.Copy(dst, struct{ io.Reader }{r})
+	}
+	var total int64
+	for {
+		n, err := io.CopyN(dst, r.Reader, 64<<20)
+		if n > 0 {
+			total += n
+			r.report(r.phase, n)
+		}
+		if err == io.EOF {
+			return total, nil
+		}
+		if err != nil {
+			return total, err
+		}
+	}
+}
+
+func restoreReader(ctx context.Context, phase string) func(io.Reader) io.Reader {
+	if ctx == nil {
+		return nil
+	}
+	report, _ := ctx.Value(restoreByteProgress{}).(func(string, int64))
+	if report == nil {
+		return nil
+	}
+	return func(r io.Reader) io.Reader { return restoreProgressReader{r, phase, report} }
+}
+
 // RestoreConfig configures a restore operation.
+
 type RestoreConfig struct {
+	// SampleFailedFiles bounds the command response. Rebuild callers leave
+	// this off because validation must see every failed path.
+	SampleFailedFiles bool
+	// OnProgress includes transfer and manifest activity. Only installed files
+	// contribute to filesRestored and bytesRestored. bytesProcessed counts all I/O.
+	OnProgress    func(phase string, current, total int64, message string, filesRestored int, bytesRestored, bytesProcessed int64)
 	SnapshotID    string
 	TargetPath    string   // where to restore files
 	SelectedPaths []string // if non-empty, only restore files matching these prefixes
@@ -61,12 +124,14 @@ type RestoreConfig struct {
 
 // RestoreResult tracks the outcome of a restore.
 type RestoreResult struct {
-	SnapshotID    string   `json:"snapshotId"`
-	Status        string   `json:"status"` // completed, partial, failed
-	FilesRestored int      `json:"filesRestored"`
-	BytesRestored int64    `json:"bytesRestored"`
-	FilesFailed   int      `json:"filesFailed"`
-	FailedFiles   []string `json:"failedFiles,omitempty"`
+	SnapshotID         string   `json:"snapshotId"`
+	Status             string   `json:"status"` // completed, partial, failed
+	FilesRestored      int      `json:"filesRestored"`
+	BytesRestored      int64    `json:"bytesRestored"`
+	FilesFailed        int      `json:"filesFailed"`
+	FailedFiles        []string `json:"failedFiles,omitempty"`
+	FailedFilesOmitted int      `json:"failedFilesOmitted,omitempty"`
+	WarningsOmitted    int      `json:"warningsOmitted,omitempty"`
 	// FilesNotAttempted counts the entries the run never reached because
 	// its storage session ended (Code storage_session_lost): neither
 	// restored nor failed. The resume state is kept, so running the same
@@ -97,9 +162,10 @@ type RestoreResult struct {
 	// security descriptor named principals the target does not recognise, so
 	// they were restored with the restrictive quarantine descriptor (owner
 	// Administrators; SYSTEM and Administrators only) instead; the paths are
-	// listed in SecurityDescriptorQuarantinedPaths.
-	SecurityDescriptorQuarantined      int      `json:"securityDescriptorQuarantined,omitempty"`
-	SecurityDescriptorQuarantinedPaths []string `json:"securityDescriptorQuarantinedPaths,omitempty"`
+	// sampled in SecurityDescriptorQuarantinedPaths.
+	SecurityDescriptorQuarantined             int      `json:"securityDescriptorQuarantined,omitempty"`
+	SecurityDescriptorQuarantinedPaths        []string `json:"securityDescriptorQuarantinedPaths,omitempty"`
+	SecurityDescriptorQuarantinedPathsOmitted int      `json:"securityDescriptorQuarantinedPathsOmitted,omitempty"`
 }
 
 // ProgressFunc is called after each file is restored.
@@ -114,6 +180,10 @@ func RestoreFromSnapshot(provider providers.BackupProvider, cfg RestoreConfig, p
 // RestoreFromSnapshotContext downloads files from a backup snapshot and restores them
 // to the target path or original source paths with cooperative cancellation.
 func RestoreFromSnapshotContext(ctx context.Context, provider providers.BackupProvider, cfg RestoreConfig, progressFn ProgressFunc) (*RestoreResult, error) {
+	return restoreFromSnapshot(ctx, provider, cfg, progressFn, securefs.StatFile)
+}
+
+func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider, cfg RestoreConfig, progressFn ProgressFunc, statPlaceholder func(string, string) (os.FileInfo, error)) (*RestoreResult, error) {
 	if provider == nil {
 		return nil, errors.New("backup provider is required")
 	}
@@ -136,8 +206,14 @@ func RestoreFromSnapshotContext(ctx context.Context, provider providers.BackupPr
 		return nil, fmt.Errorf("prepare restore work root: %w", err)
 	}
 	if ephemeralWorkRoot {
-		defer func() { _ = os.RemoveAll(workRoot) }()
+		defer removeRestoreScratch(workRoot)
 	}
+	sweepRestoreScratch(workRoot)
+	scratch, release, err := newRestoreScratch(workRoot)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	targetBase := cfg.TargetPath
 	if targetBase == "" {
 		targetBase = filepath.Join(workRoot, "restored", cfg.SnapshotID)
@@ -158,6 +234,76 @@ func RestoreFromSnapshotContext(ctx context.Context, provider providers.BackupPr
 	}()
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	var activity func(string, string)
+	if report := cfg.OnProgress; report != nil {
+		// Download workers never inspect the coordinator's mutable result.
+		var mu sync.Mutex
+		var transferred, current, count, steps int64
+		var installed int
+		var size int64
+		var last time.Time
+		// Serialize callbacks without holding the state lock during IPC.
+		// A concurrent worker replaces only the pending snapshot.
+		var sending bool
+		var pending func()
+		emitLocked := func(phase string, i, total int64, message string) {
+			files, bytes, processed := installed, size, transferred
+			pending = func() { report(phase, i, total, message, files, bytes, processed) }
+			if sending {
+				mu.Unlock()
+				return
+			}
+			sending = true
+			for pending != nil {
+				send := pending
+				pending = nil
+				mu.Unlock()
+				send()
+				mu.Lock()
+			}
+			sending = false
+			mu.Unlock()
+		}
+		activity = func(phase, message string) {
+			mu.Lock()
+			// Each activity call follows another unit of manifest, metadata
+			// or journal work. These phases have no known total.
+			steps++
+			if time.Since(last) < time.Second {
+				mu.Unlock()
+				return
+			}
+			last = time.Now()
+			emitLocked(phase, steps, 0, message)
+		}
+		ctx = context.WithValue(ctx, restoreByteProgress{}, func(phase string, n int64) {
+			mu.Lock()
+			transferred += n
+			if transferred != n && time.Since(last) < time.Second {
+				mu.Unlock()
+				return
+			}
+			last = time.Now()
+			message := "Downloading backup data"
+			switch phase {
+			case "checking":
+				message = "Checking file contents"
+			case "installing":
+				message = "Installing verified files"
+			}
+			emitLocked(phase, current, count, message)
+		})
+		previous := progressFn
+		progressFn = func(phase string, i, total int64, message string) {
+			mu.Lock()
+			current, count, installed, size = i, total, result.FilesRestored, result.BytesRestored
+			emitLocked(phase, i, total, message)
+			if previous != nil {
+				previous(phase, i, total, message)
+			}
+		}
+		activity("reading_manifest", "Reading the snapshot manifest")
 	}
 	// runCtx is what the file pass works under. endRun ends it early when
 	// the brokered storage session ends (endsVerifyRun): no later read can
@@ -207,7 +353,35 @@ func RestoreFromSnapshotContext(ctx context.Context, provider providers.BackupPr
 		guard = newOriginalsGuard(targetBase)
 		keep = guard.observing(keep)
 	}
-	snapshot, manifestWarnings, manifest, err := downloadVerifiedManifestRetained(ctx, provider, cfg.SnapshotID, workRoot, cfg.Integrity, keep)
+	contentFiles, links, dirs := entrySpool{dir: scratch}, entrySpool{dir: scratch}, entrySpool{dir: scratch}
+	groups := []*entrySpool{&contentFiles, &links, &dirs}
+	for _, group := range groups {
+		defer group.close()
+	}
+	scanned := 0
+	collect := func(f *SnapshotFile) bool {
+		scanned++
+		if scanned%1024 == 0 && activity != nil {
+			activity("reading_manifest", "Reading the snapshot manifest")
+		}
+		if keep != nil && !keep(f) {
+			return false
+		}
+		switch f.Kind {
+		case KindSymlink:
+			links.add(f)
+		case KindDir:
+			dirs.add(f)
+		default:
+			contentFiles.add(f)
+		}
+		return false
+	}
+	snapshot, manifestWarnings, manifest, err := downloadVerifiedManifestRetained(ctx, provider, cfg.SnapshotID, workRoot, cfg.Integrity, collect, func() {
+		for _, group := range groups {
+			group.reset()
+		}
+	})
 	if err != nil {
 		result.Status = "failed"
 		if ctx.Err() == nil && endsVerifyRun(err) {
@@ -238,29 +412,11 @@ func RestoreFromSnapshotContext(ctx context.Context, provider providers.BackupPr
 	}
 	result.Warnings = append(result.Warnings, manifestWarnings...)
 
-	// 2. Split the selected files (downloadVerifiedManifest kept only the
-	// entries cfg.SelectedPaths selects) into the three restore passes:
-	// regular files (today's download loop), symlinks, and directories —
-	// directories go last so their modes/owners are applied AFTER every
-	// child has been written (see the two passes appended below the main
-	// loop).
-	files := snapshot.Files
-	var contentFiles, links, dirs []SnapshotFile
-	for _, f := range files {
-		switch f.Kind {
-		case KindSymlink:
-			links = append(links, f)
-		case KindDir:
-			dirs = append(dirs, f)
-		default:
-			contentFiles = append(contentFiles, f)
-		}
-	}
-	files = contentFiles
+	// The selection was split into manifest-order passes during decoding.
 	// Junctions (#7325) live in their own manifest array and get their own
 	// pass, after every other entry is in place.
 	junctions := filterJunctions(snapshot.Junctions, cfg.SelectedPaths)
-	total = int64(len(contentFiles) + len(links) + len(dirs) + len(junctions))
+	total = int64(contentFiles.n + links.n + dirs.n + len(junctions))
 	if total == 0 {
 		result.Status = "completed"
 		if len(cfg.SelectedPaths) > 0 {
@@ -275,15 +431,24 @@ func RestoreFromSnapshotContext(ctx context.Context, provider providers.BackupPr
 			guard.noteOriginal(j.restorePath())
 		}
 		originals := func(yield func(string)) error {
-			if err := manifest.rescan(func(f *SnapshotFile) { yield(restoreSourcePath(*f)) }); err != nil {
+			if err := manifest.rescanContext(ctx, func(f *SnapshotFile) { yield(restoreSourcePath(*f)) }); err != nil {
 				return err
 			}
 			for _, j := range snapshot.Junctions {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
 				yield(j.restorePath())
 			}
 			return nil
 		}
-		if refuseRestoreOverOriginals(guard, contentFiles, links, dirs, junctions, originals, result) {
+		if err := guardStagedRestore(ctx, guard, groups, junctions, originals, result, activity, newRestoreIndex); err != nil {
+			if checkCancelled() {
+				return result, nil
+			}
+			return result, err
+		}
+		if result.Status == "failed" {
 			return result, nil
 		}
 		manifest.release() // nothing below reads it again
@@ -292,21 +457,65 @@ func RestoreFromSnapshotContext(ctx context.Context, provider providers.BackupPr
 	// NTFS security descriptors (W06a): Windows only — see restore_sd.go.
 	// The restore privilege scope (SeRestore/SeTakeOwnership/SeSecurity) is
 	// held for this run only and released when it returns.
-	secDescs, secWarnings := newRestoreSecurity(snapshot.SecurityDescriptors, append(append(append([]SnapshotFile(nil), contentFiles...), links...), dirs...), restoreAppliesSecurityDescriptors)
+	secDescs, secWarnings := newRestoreSecurity(snapshot.SecurityDescriptors, restoreAppliesSecurityDescriptors)
+	secDescs.samplePaths = cfg.SampleFailedFiles
+	if restoreAppliesSecurityDescriptors {
+		truncated, highest := 0, 0
+		for _, group := range []*entrySpool{&contentFiles, &dirs} {
+			if err := group.replay(func(batch []SnapshotFile) error {
+				if activity != nil {
+					activity("reading_manifest", "Checking snapshot security descriptors")
+				}
+				for _, entry := range batch {
+					// A snapshot may have only overflow markers or an entirely
+					// truncated table. Both still require restrictive permissions.
+					if entry.SDIndex == sdOverflow || entry.SDIndex > 0 {
+						secDescs.hasTable = true
+					}
+					if entry.SDIndex > len(snapshot.SecurityDescriptors) {
+						truncated++
+						highest = max(highest, entry.SDIndex)
+					}
+				}
+				return ctx.Err()
+			}); err != nil {
+				return result, err
+			}
+		}
+		if truncated > 0 {
+			secWarnings = append(secWarnings, fmt.Sprintf("security descriptor table is truncated: %d entries reference slots up to %d but the table has %d; they were restored with a restrictive access list", truncated, highest, len(snapshot.SecurityDescriptors)))
+		}
+	}
 	result.Warnings = append(result.Warnings, secWarnings...)
 	secDescs.asCaptured = cfg.SecurityDescriptorsAsCaptured
 	if secDescs.active() {
 		release := enableRestoreSDPrivileges()
 		defer release()
 	}
+	var failures, warnings detailSample
+	warnings.protected = len(result.Warnings)
+	trimDetails := func() {
+		if cfg.SampleFailedFiles {
+			failures.trim(&result.FailedFiles)
+			warnings.trim(&result.Warnings)
+		}
+	}
+	defer func() {
+		result.FailedFilesOmitted = failures.omitted
+		result.WarningsOmitted = warnings.omitted
+	}()
 	applyOwnership := restoreCanApplyOwnership()
 	ownershipWarned := false
+	defer func() {
+		if ownershipWarned {
+			result.Warnings = append([]string{"ownership/special mode bits not applied: restore is not running as root"}, result.Warnings...)
+		}
+	}()
 	warnOwnership := func() {
 		if applyOwnership || ownershipWarned {
 			return
 		}
 		ownershipWarned = true
-		result.Warnings = append(result.Warnings, "ownership/special mode bits not applied: restore is not running as root")
 	}
 
 	// Directories whose recorded descriptor is to be restricted are created
@@ -315,11 +524,106 @@ func RestoreFromSnapshotContext(ctx context.Context, provider providers.BackupPr
 	// restriction rather than the target's ACL. A directory that cannot be
 	// restricted blocks everything beneath it. Plans are computed once per
 	// directory here and reused by the directory pass below.
-	dirPlans, preRestricted, blockedDirs := restrictDirectoriesFirst(targetBase, dirs, secDescs, applyOwnership, result)
+	sortRoot, err := securefs.CreatePrivateTempDir(scratch, "restore-order-")
+	if err != nil {
+		return result, extsort.WriteError(workRoot, 0, err)
+	}
+	var cleanupErr error
+	defer func() { reportRestoreCleanup(errors.Join(cleanupErr, os.RemoveAll(sortRoot))) }()
+	closeSort := func(c io.Closer) { cleanupErr = errors.Join(cleanupErr, c.Close()) }
+	order, err := extsort.Open(sortRoot)
+	if err != nil {
+		return result, err
+	}
+	defer closeSort(order)
+	before := newDirectoryPass(order, true)
+	defer closeSort(before)
+	attrs := newDirectoryPass(order, false)
+	defer closeSort(attrs)
+	security := newDirectoryPass(order, false)
+	defer closeSort(security)
+	// Resolve a captured descriptor once and reuse that decision in all passes.
+	plans := map[int]sdPlan{}
+	planFor := func(entry SnapshotFile) sdPlan {
+		if entry.SDIndex <= 0 || entry.SDIndex > len(secDescs.table) {
+			return secDescs.entryPlan(entry)
+		}
+		if plan, ok := plans[entry.SDIndex]; ok {
+			return plan
+		}
+		plan := secDescs.entryPlan(entry)
+		plans[entry.SDIndex] = plan
+		return plan
+	}
+	var blocked *restoreIndex
+	if secDescs.active() {
+		if err := dirs.replay(func(batch []SnapshotFile) error {
+			if activity != nil {
+				activity("preparing", "Checking directory permissions")
+			}
+			for _, entry := range batch {
+				if entry.SDIndex <= 0 && entry.SDIndex != sdOverflow {
+					continue
+				}
+				if plan := planFor(entry); plan.verdict == sdQuarantine && plan.applier != nil {
+					display := restoreSourcePath(entry)
+					if err := queueDirectory(before, entry, strings.Count(display, "/")+strings.Count(display, `\`)); err != nil {
+						return err
+					}
+				}
+			}
+			return ctx.Err()
+		}); err != nil {
+			return result, err
+		}
+		defer func() {
+			if blocked != nil {
+				blocked.close()
+			}
+		}()
+		if err := drainDirectories(ctx, before, func(entry SnapshotFile) error {
+			if activity != nil {
+				activity("preparing", "Restricting directories before restoring files")
+			}
+			rel, reason := restrictDirectoryFirst(targetBase, entry, planFor(entry), secDescs, applyOwnership, result)
+			trimDetails()
+			if reason != "" {
+				if blocked == nil {
+					blocked, err = newRestoreIndex(scratch)
+					if err != nil {
+						return err
+					}
+				}
+				if err := blocked.put(rel, reason); err != nil {
+					return err
+				}
+			}
+			return ctx.Err()
+		}); err != nil {
+			if checkCancelled() {
+				return result, nil
+			}
+			return result, err
+		}
+	}
+	var blockedErr error
+	blockedReason := func(relative string) string {
+		if blocked == nil {
+			return ""
+		}
+		reason, err := blocked.get(relative)
+		if err != nil {
+			blockedErr = err
+			return "could not check directory permissions"
+		}
+		return reason
+	}
 	blockedBeneath := func(relative string) string {
-		for _, b := range blockedDirs {
-			if strings.HasPrefix(relative, b+string(filepath.Separator)) {
-				return b
+		if blocked != nil {
+			for parent := filepath.Dir(relative); parent != "." && parent != filepath.Dir(parent); parent = filepath.Dir(parent) {
+				if blockedReason(parent) != "" {
+					return parent
+				}
 			}
 		}
 		return ""
@@ -341,18 +645,11 @@ func RestoreFromSnapshotContext(ctx context.Context, provider providers.BackupPr
 	// 4. Load resume state (snapshot + journal) if it exists. Progress is
 	// journaled per file and compacted when the run ends without completing
 	// (restore_resume.go, #7333); a completed run discards it below.
-	resume := openResumeTracker(stagingDir, cfg.SnapshotID)
+	resume := openResumeTrackerWithProgress(ctx, stagingDir, cfg.SnapshotID, scratch, activity)
 	defer resume.close()
-
-	// Tell a batching provider which objects are coming, in order, so it
-	// can authorize them a window at a time rather than one per download.
-	pending := make([]SnapshotFile, 0, len(files))
-	for _, f := range files {
-		if !resume.completed(f.BackupPath) {
-			pending = append(pending, f)
-		}
+	if checkCancelled() {
+		return result, nil
 	}
-	providers.PrepareDownloads(provider, contentKeys(pending))
 
 	if progressFn != nil {
 		progressFn("starting", 0, total, fmt.Sprintf("restoring %d files", total))
@@ -363,7 +660,6 @@ func RestoreFromSnapshotContext(ctx context.Context, provider providers.BackupPr
 	// order on this goroutine (restore_content.go, #5623).
 	content := &contentRestorer{
 		provider:       provider,
-		files:          files,
 		targetBase:     targetBase,
 		stagingDir:     stagingDir,
 		total:          total,
@@ -372,15 +668,45 @@ func RestoreFromSnapshotContext(ctx context.Context, provider providers.BackupPr
 		secDescs:       secDescs,
 		applyOwnership: applyOwnership,
 		warnOwnership:  warnOwnership,
-		progressFn:     progressFn,
 		checkCancelled: checkCancelled,
 		endRun:         endRun,
 		callerCtx:      ctx,
 		integrity:      cfg.Integrity,
 		blockedBeneath: blockedBeneath,
 	}
-	if content.run(runCtx) {
-		return result, nil
+	offset := int64(0)
+	if progressFn != nil {
+		content.progressFn = func(phase string, current, total int64, message string) {
+			progressFn(phase, offset+current, total, message)
+		}
+	}
+	if err := contentFiles.replay(func(files []SnapshotFile) error {
+		if checkCancelled() {
+			return context.Canceled
+		}
+		pending := make([]SnapshotFile, 0, len(files))
+		for _, f := range files {
+			if !resume.completed(f.BackupPath) {
+				pending = append(pending, f)
+			}
+		}
+		providers.PrepareDownloads(provider, contentKeys(pending))
+		content.files = files
+		cancelled := content.run(runCtx)
+		offset += int64(len(files))
+		trimDetails()
+		if cancelled {
+			return context.Canceled
+		}
+		if activity != nil {
+			activity("processing_files", "Processing snapshot files")
+		}
+		return blockedErr
+	}); err != nil {
+		if err == context.Canceled {
+			return result, nil
+		}
+		return result, err
 	}
 
 	// Pass 2: symlinks (parents exist now, from the file pass above). Pass
@@ -391,105 +717,123 @@ func RestoreFromSnapshotContext(ctx context.Context, provider providers.BackupPr
 	// post-pass after this loop: a restrictive DACL applied as each
 	// directory is created could deny the restore the access it still needs
 	// for later entries beneath it. Symlinks/junctions never take one.
-	type dirSD struct {
-		relative, display string
-		plan              sdPlan
-	}
-	var dirSecurity []dirSD
-	var dirAttrs []pendingDirAttrs
-	for j, entry := range append(links, dirs...) {
-		if checkCancelled() {
-			return result, nil
-		}
-		dirIndex := j - len(links) // index into dirs; negative for a link
-		displayPath := restoreSourcePath(entry)
-		relativeEntry, relErr := restoreRelativePath(displayPath)
-		if relErr != nil {
-			if errors.Is(relErr, securefs.ErrInvalidWindowsName) {
-				result.Warnings = append(result.Warnings, fmt.Sprintf("invalid restore path %s: %v", displayPath, relErr))
-			} else {
-				result.Warnings = append(result.Warnings, fmt.Sprintf("path traversal blocked: %s", displayPath))
-			}
-			result.FilesFailed++
-			result.FailedFiles = append(result.FailedFiles, displayPath)
-			continue
-		}
-		if blockErr, blocked := blockedDirErr(blockedDirs, relativeEntry, dirIndex, dirPlans); blocked {
-			result.FilesFailed++
-			result.FailedFiles = append(result.FailedFiles, displayPath)
-			result.Warnings = append(result.Warnings, fmt.Sprintf("not restored %s: %s", displayPath, blockErr))
-			continue
-		}
-		// securefs walks to the entry's parent with directory descriptors and
-		// refuses a symlink at every component, so neither pass can be routed
-		// through an ancestor an earlier pass recreated as a link. The link
-		// itself is created with symlinkat and the directory with mkdirat,
-		// both relative to that pinned parent — never by pathname.
-		var entryErr error
-		skippedExistingPlaceholder := false
-		switch entry.Kind {
-		case KindSymlink:
-			var linkWarnings []error
-			linkWarnings, entryErr = securefs.InstallSymlink(targetBase, relativeEntry, entry.LinkTarget, entryOwner(entry, applyOwnership))
-			for _, warning := range linkWarnings {
-				result.Warnings = append(result.Warnings, fmt.Sprintf("recreated %s with reduced fidelity: %v", displayPath, warning))
-			}
-		case KindDir:
-			// Placeholder (review fix, #5493): a pattern-excluded directory
-			// (e.g. /tmp, /proc under the whole-machine preset) is recorded
-			// purely so a rebuild recreates it at all — it is NOT a
-			// deliberately-configured mode/owner capture the way an
-			// ordinary empty-dir entry is. If it already exists, a customer
-			// may have tightened its permissions since the backup ran; an
-			// ordinary backup_restore must not silently revert that. Only
-			// apply mode/owner when this restore is the one creating the
-			// directory. securefs.StatFile is the symlink-safe existence
-			// check: it walks the same descriptor-pinned path InstallDir
-			// would, so this can't be fooled by a planted symlink into
-			// skipping (or performing) the wrong directory's metadata
-			// apply.
-			if entry.Placeholder {
-				if info, statErr := securefs.StatFile(targetBase, relativeEntry); statErr == nil && info.IsDir() {
-					skippedExistingPlaceholder = true
+	for _, pass := range []*entrySpool{&links, &dirs} {
+		if err := pass.replay(func(batch []SnapshotFile) error {
+			for _, entry := range batch {
+				if checkCancelled() {
+					return context.Canceled
 				}
-			}
-			if !skippedExistingPlaceholder {
-				mode := os.FileMode(entry.ModeBits)
-				if !applyOwnership {
-					// A non-root owner may legitimately set sticky/setgid on
-					// its own directory; setuid on a directory is
-					// vanishingly rare and this path cannot confirm root,
-					// so it strips only that bit.
-					mode &^= os.ModeSetuid
+				trimDetails()
+				if cfg.OnProgress != nil {
+					progressFn("restoring", int64(result.FilesRestored+result.FilesFailed), total, "Restoring links and directories")
 				}
-				entryErr = securefs.InstallDir(targetBase, relativeEntry, mode, entry.ModeBits != 0, entryOwner(entry, applyOwnership), entry.ModTime)
-				if entryErr == nil {
-					// A Hidden or System folder must come back Hidden/System
-					// rather than plain (#5407, #6506). Deferred to a
-					// post-pass below, after every entry is in place.
-					if entry.WinAttrs != 0 {
-						dirAttrs = append(dirAttrs, pendingDirAttrs{relative: relativeEntry, display: displayPath, attrs: entry.WinAttrs})
+				displayPath := restoreSourcePath(entry)
+				relativeEntry, relErr := restoreRelativePath(displayPath)
+				if relErr != nil {
+					if errors.Is(relErr, securefs.ErrInvalidWindowsName) {
+						result.Warnings = append(result.Warnings, fmt.Sprintf("invalid restore path %s: %v", displayPath, relErr))
+					} else {
+						result.Warnings = append(result.Warnings, fmt.Sprintf("path traversal blocked: %s", displayPath))
 					}
-					if plan := dirPlans[dirIndex]; plan.applier != nil && !preRestricted[dirIndex] {
-						dirSecurity = append(dirSecurity, dirSD{relative: relativeEntry, display: displayPath, plan: plan})
-					}
+					result.FilesFailed++
+					result.FailedFiles = append(result.FailedFiles, displayPath)
+					continue
 				}
+				blockErr := ""
+				if entry.Kind == KindDir {
+					blockErr = blockedReason(relativeEntry)
+				}
+				if blockErr == "" && blockedBeneath(relativeEntry) != "" {
+					blockErr = "its directory could not be restricted"
+				}
+				if blockErr != "" {
+					result.FilesFailed++
+					result.FailedFiles = append(result.FailedFiles, displayPath)
+					result.Warnings = append(result.Warnings, fmt.Sprintf("not restored %s: %s", displayPath, blockErr))
+					continue
+				}
+				// securefs walks to the entry's parent with directory descriptors and
+				// refuses a symlink at every component, so neither pass can be routed
+				// through an ancestor an earlier pass recreated as a link. The link
+				// itself is created with symlinkat and the directory with mkdirat,
+				// both relative to that pinned parent — never by pathname.
+				var entryErr error
+				skippedExistingPlaceholder := false
+				switch entry.Kind {
+				case KindSymlink:
+					var linkWarnings []error
+					linkWarnings, entryErr = securefs.InstallSymlink(targetBase, relativeEntry, entry.LinkTarget, entryOwner(entry, applyOwnership))
+					for _, warning := range linkWarnings {
+						result.Warnings = append(result.Warnings, fmt.Sprintf("recreated %s with reduced fidelity: %v", displayPath, warning))
+					}
+				case KindDir:
+					// Placeholder (review fix, #5493): a pattern-excluded directory
+					// (e.g. /tmp, /proc under the whole-machine preset) is recorded
+					// purely so a rebuild recreates it at all — it is NOT a
+					// deliberately-configured mode/owner capture the way an
+					// ordinary empty-dir entry is. If it already exists, a customer
+					// may have tightened its permissions since the backup ran; an
+					// ordinary backup_restore must not silently revert that. Only
+					// apply mode/owner when this restore is the one creating the
+					// directory. securefs.StatFile is the symlink-safe existence
+					// check: it walks the same descriptor-pinned path InstallDir
+					// would, so this can't be fooled by a planted symlink into
+					// skipping (or performing) the wrong directory's metadata
+					// apply.
+					if entry.Placeholder {
+						if info, statErr := statPlaceholder(targetBase, relativeEntry); statErr == nil && info.IsDir() {
+							skippedExistingPlaceholder = true
+						}
+					}
+					if !skippedExistingPlaceholder {
+						mode := os.FileMode(entry.ModeBits)
+						if !applyOwnership {
+							// A non-root owner may legitimately set sticky/setgid on
+							// its own directory; setuid on a directory is
+							// vanishingly rare and this path cannot confirm root,
+							// so it strips only that bit.
+							mode &^= os.ModeSetuid
+						}
+						entryErr = securefs.InstallDir(targetBase, relativeEntry, mode, entry.ModeBits != 0, entryOwner(entry, applyOwnership), entry.ModTime)
+						if entryErr == nil {
+							// A Hidden or System folder must come back Hidden/System
+							// rather than plain (#5407, #6506). Deferred to a
+							// post-pass below, after every entry is in place.
+							if entry.WinAttrs != 0 {
+								if err := queueDirectory(attrs, entry, strings.Count(relativeEntry, string(filepath.Separator))); err != nil {
+									return err
+								}
+							}
+							if plan := planFor(entry); plan.applier != nil && plan.verdict != sdQuarantine {
+								if err := queueDirectory(security, entry, strings.Count(relativeEntry, string(filepath.Separator))); err != nil {
+									return err
+								}
+							}
+						}
+					}
+				default:
+					entryErr = fmt.Errorf("entry %s has content; use the file path", displayPath)
+				}
+				if entryErr != nil {
+					result.FilesFailed++
+					result.FailedFiles = append(result.FailedFiles, displayPath)
+					result.Warnings = append(result.Warnings, fmt.Sprintf("could not recreate %s: %v", displayPath, entryErr))
+					continue
+				}
+				if !skippedExistingPlaceholder && !applyOwnership && entry.Owner != nil {
+					warnOwnership()
+				}
+				result.FilesRestored++
 			}
-		default:
-			entryErr = fmt.Errorf("entry %s has content; use the file path", displayPath)
-		}
-		if entryErr != nil {
-			result.FilesFailed++
-			result.FailedFiles = append(result.FailedFiles, displayPath)
-			result.Warnings = append(result.Warnings, fmt.Sprintf("could not recreate %s: %v", displayPath, entryErr))
-			continue
-		}
-		if !skippedExistingPlaceholder && !applyOwnership && entry.Owner != nil {
-			warnOwnership()
-		}
-		result.FilesRestored++
-	}
 
+			return blockedErr
+		}); err != nil {
+			if checkCancelled() {
+				return result, nil
+			}
+			return result, err
+		}
+	}
 	// Junctions last among the entries (#7325): every file, symlink and
 	// directory is already written, so nothing is ever routed through a
 	// junction this pass creates. Before the directory attribute and
@@ -498,9 +842,38 @@ func RestoreFromSnapshotContext(ctx context.Context, provider providers.BackupPr
 	if checkCancelled() {
 		return result, nil
 	}
+	trimDetails()
+	priorWarnings := len(result.Warnings)
 	junctionsSkipped := restoreJunctions(targetBase, junctions, cfg.JunctionTargetsAsCaptured, blockedBeneath, result)
+	// restoreJunctions puts its unsupported-junction summary last.
+	if junctionsSkipped > 0 && len(result.Warnings) > priorWarnings &&
+		strings.Contains(result.Warnings[len(result.Warnings)-1], " junction(s) not recreated:") {
+		last := len(result.Warnings) - 1
+		summary := result.Warnings[last]
+		copy(result.Warnings[1:], result.Warnings[:last])
+		result.Warnings[0] = summary
+		warnings.protected++
+	}
+	trimDetails()
 
-	result.Warnings = append(result.Warnings, applyDirWinAttrs(targetBase, dirAttrs)...)
+	if err := drainDirectories(ctx, attrs, func(entry SnapshotFile) error {
+		if activity != nil {
+			activity("applying_metadata", "Applying directory attributes")
+		}
+		display := restoreSourcePath(entry)
+		relative, err := restoreRelativePath(display)
+		if err != nil {
+			return err
+		}
+		result.Warnings = append(result.Warnings, applyDirWinAttrs(targetBase, []pendingDirAttrs{{relative: relative, display: display, attrs: entry.WinAttrs}})...)
+		trimDetails()
+		return nil
+	}); err != nil {
+		if checkCancelled() {
+			return result, nil
+		}
+		return result, err
+	}
 
 	// Directory security descriptors, now that every file, symlink and
 	// directory is in place. Deepest first, so a parent's DACL can never
@@ -508,27 +881,39 @@ func RestoreFromSnapshotContext(ctx context.Context, provider providers.BackupPr
 	// directory is reached by securefs's pinned, reparse-refusing walk from
 	// the volume root and the descriptor is set on THAT handle — never on a
 	// joined pathname a swapped-in junction could redirect.
-	sort.SliceStable(dirSecurity, func(i, j int) bool {
-		return strings.Count(dirSecurity[i].relative, string(filepath.Separator)) > strings.Count(dirSecurity[j].relative, string(filepath.Separator))
-	})
-	for _, ds := range dirSecurity {
-		plan := ds.plan
-		secErr := securefs.ApplyDirSecurity(targetBase, ds.relative, *plan.applier)
+	if err := drainDirectories(ctx, security, func(entry SnapshotFile) error {
+		if activity != nil {
+			activity("applying_metadata", "Applying directory permissions")
+		}
+		display := restoreSourcePath(entry)
+		relative, err := restoreRelativePath(display)
+		if err != nil {
+			return err
+		}
+		plan := planFor(entry)
+		secErr := securefs.ApplyDirSecurity(targetBase, relative, *plan.applier)
 		switch {
 		case secErr == nil:
-			secDescs.record(result, ds.display, plan)
+			secDescs.record(result, display, plan)
 		case plan.verdict == sdQuarantine:
 			// The directory could not be restricted, so it keeps the
 			// target's inherited ACL: report it failed, never restored.
 			result.FilesRestored--
 			result.FilesFailed++
-			result.FailedFiles = append(result.FailedFiles, ds.display)
-			result.Warnings = append(result.Warnings, fmt.Sprintf("could not restrict %s, whose recorded security descriptor names principals this machine does not recognise or cannot be read: %v", ds.display, secErr))
+			result.FailedFiles = append(result.FailedFiles, display)
+			result.Warnings = append(result.Warnings, fmt.Sprintf("could not restrict %s, whose recorded security descriptor names principals this machine does not recognise or cannot be read: %v", display, secErr))
 		default:
-			result.Warnings = append(result.Warnings, fmt.Sprintf("recreated %s with reduced fidelity: could not reapply security descriptor: %v", ds.display, secErr))
+			result.Warnings = append(result.Warnings, fmt.Sprintf("recreated %s with reduced fidelity: could not reapply security descriptor: %v", display, secErr))
 		}
+		trimDetails()
+		return nil
+	}); err != nil {
+		if checkCancelled() {
+			return result, nil
+		}
+		return result, err
 	}
-	result.Warnings = append(result.Warnings, secDescs.finish()...)
+	result.Warnings = append(secDescs.finish(), result.Warnings...)
 
 	if checkCancelled() {
 		return result, nil
@@ -608,13 +993,6 @@ func downloadManifest(provider providers.BackupProvider, snapshotID, workRoot st
 	return snapshot, err
 }
 
-// plainDownload is the transfer restores have always used: the provider's
-// own Download, not cancelled mid-object (cancellation is checked between
-// files).
-func plainDownload(_ context.Context, p providers.BackupProvider, key, dest string) error {
-	return p.Download(key, dest)
-}
-
 // downloadVerifiedManifest fetches and parses the manifest for a snapshot.
 // In attested mode the bytes must match the attested manifest object before
 // they are decoded (a vault copy that does not is replaced by primary
@@ -648,13 +1026,29 @@ type retainedManifest struct {
 // not, retaining none. It reads the same open file that was verified and
 // decoded.
 func (m *retainedManifest) rescan(observe func(*SnapshotFile)) error {
+	return m.rescanContext(context.Background(), observe)
+}
+
+type restoreContextReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (r restoreContextReader) Read(b []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.r.Read(b)
+}
+
+func (m *retainedManifest) rescanContext(ctx context.Context, observe func(*SnapshotFile)) error {
 	if m.file == nil {
 		return errors.New("manifest already released")
 	}
 	if _, err := m.file.Seek(0, io.SeekStart); err != nil {
 		return fmt.Errorf("rewind manifest: %w", err)
 	}
-	_, err := decodeSnapshotManifest(m.file, func(f *SnapshotFile) bool {
+	_, err := decodeSnapshotManifest(restoreContextReader{ctx, m.file}, func(f *SnapshotFile) bool {
 		observe(f)
 		return false
 	})
@@ -675,24 +1069,18 @@ func (m *retainedManifest) release() {
 
 // openVerifiedManifest retains the integrity package's vault retry and
 // attested key checks. Only segment transfers have byte limits.
-func openVerifiedManifest(ctx context.Context, provider providers.BackupProvider, id, key, workDir string, e *integrity.Expectation, watch bool) (*manifestsource.ManifestSource, []string, error) {
+func openVerifiedManifest(ctx context.Context, provider providers.BackupProvider, id, key, workDir string, e *integrity.Expectation) (*manifestsource.ManifestSource, []string, error) {
 	fetch := func(ctx context.Context, p providers.BackupProvider, key, dst string, limit int64) error {
-		if watch {
-			if _, ok := p.(providers.ContextDownloader); ok {
-				return downloadWithStallTimeout(ctx, manifestDownload{p, limit}, key, dst)
-			}
+		if _, ok := p.(providers.ContextDownloader); ok {
+			return downloadWithStallTimeout(ctx, manifestDownload{p, limit}, key, dst)
 		}
-		// Restore has always used plain Download, with no per-object timeout.
+		// Legacy providers only implement plain Download.
 		return manifestsource.DownloadPlain(p, key, dst, limit)
 	}
 	var warnings []string
 	src, err := manifestsource.OpenManifest(provider, id, manifestsource.Options{Key: key, RootDir: workDir,
 		FetchRoot: func(key, dir string) (string, string, error) {
-			dl := plainDownload
-			if watch {
-				dl = downloadWithStallTimeout
-			}
-			file, w, err := integrity.DownloadVerifiedControlObjectVia(ctx, dl, provider, e, integrity.RoleManifest, key, dir)
+			file, w, err := integrity.DownloadVerifiedControlObjectVia(ctx, downloadWithStallTimeout, provider, e, integrity.RoleManifest, key, dir)
 			warnings = w
 			if err == nil && e.Attested() {
 				obj, _ := e.Object(integrity.RoleManifest)
@@ -717,9 +1105,9 @@ func (m manifestDownload) DownloadContext(ctx context.Context, key, dst string) 
 // downloadVerifiedManifestRetained is downloadVerifiedManifestKeeping that
 // also returns the verified manifest file, open, for a second streaming
 // pass. The caller must release it (on success; on error nothing is kept).
-func downloadVerifiedManifestRetained(ctx context.Context, provider providers.BackupProvider, snapshotID, workRoot string, e *integrity.Expectation, keep func(*SnapshotFile) bool) (*Snapshot, []string, *retainedManifest, error) {
+func downloadVerifiedManifestRetained(ctx context.Context, provider providers.BackupProvider, snapshotID, workRoot string, e *integrity.Expectation, keep func(*SnapshotFile) bool, resets ...func()) (*Snapshot, []string, *retainedManifest, error) {
 	manifestKey := path.Join(snapshotRootDir, snapshotID, snapshotManifestKey)
-	src, warnings, err := openVerifiedManifest(ctx, provider, snapshotID, manifestKey, workRoot, e, false)
+	src, warnings, err := openVerifiedManifest(ctx, provider, snapshotID, manifestKey, workRoot, e)
 	if err != nil {
 		if e.Attested() || providers.IsManifestDiskFull(err) {
 			return nil, nil, nil, err
@@ -740,7 +1128,11 @@ func downloadVerifiedManifestRetained(ctx context.Context, provider providers.Ba
 	// attested mode), and streamed with the selection applied per entry:
 	// memory follows what the restore selected, not the size of the snapshot
 	// (#11234).
-	snapshot, err := decodeSnapshotManifest(f, keep)
+	var reset func()
+	if len(resets) > 0 {
+		reset = resets[0]
+	}
+	snapshot, err := decodeManifestWithReset(f, keep, reset)
 	if err != nil {
 		manifest.release()
 		return nil, nil, nil, fmt.Errorf("decode manifest: %w", err)
@@ -767,13 +1159,18 @@ func storedBytes(file SnapshotFile) integrity.Stored {
 // rules otherwise (see integrity.CheckStoredBytes). With an expectation a
 // vault copy that fails the check is replaced by primary storage's copy.
 func downloadAndCheckStaged(ctx context.Context, provider providers.BackupProvider, file SnapshotFile, stagingFile string, e *integrity.Expectation) (integrity.CheckResult, []string, error) {
-	return integrity.DownloadCheckedVia(ctx, plainDownload, provider, file.BackupPath, stagingFile, storedBytes(file), e)
+	want := storedBytes(file)
+	want.WrapReader = restoreReader(ctx, "checking")
+	return integrity.DownloadCheckedVia(ctx, downloadWithStallTimeout, provider, file.BackupPath, stagingFile, want, e)
 }
 
 // storedBytesFailureWarning is the result warning for a file that failed its
 // download or content check ("" for a plain download failure, which is
 // reported through FailedFiles only, as before).
 func storedBytesFailureWarning(displayPath string, file SnapshotFile, err error, e *integrity.Expectation) string {
+	if stall, ok := errors.AsType[*downloadStallError](err); ok {
+		return fmt.Sprintf("Could not restore %s. No data arrived for %s. Breeze skipped this file. Run the restore again to retry it.", displayPath, stall.window)
+	}
 	switch {
 	case e.Present() && integrity.FailureCode(err) != "":
 		return fmt.Sprintf("restored %s failed integrity check (%s): %v", displayPath, integrity.FailureCode(err), err)
@@ -789,9 +1186,10 @@ func storedBytesFailureWarning(displayPath string, file SnapshotFile, err error,
 // resumedFileIntact reports whether a file an earlier run of this restore
 // completed can be skipped: the published file must still be there with the
 // manifest's size and, in attested mode, exactly the attested content.
-func resumedFileIntact(targetBase, relativeTarget string, file SnapshotFile, e *integrity.Expectation) bool {
+func resumedFileIntact(ctx context.Context, targetBase, relativeTarget string, file SnapshotFile, e *integrity.Expectation) bool {
 	info, err := securefs.StatFile(targetBase, relativeTarget)
-	if err != nil || info.Size() != file.Size {
+	// A directory at the file's path is not the file (StatFile reports both).
+	if err != nil || !info.Mode().IsRegular() || info.Size() != file.Size {
 		return false
 	}
 	if !e.Attested() {
@@ -806,7 +1204,11 @@ func resumedFileIntact(targetBase, relativeTarget string, file SnapshotFile, e *
 	}
 	defer func() { _ = f.Close() }()
 	h := sha256.New()
-	n, err := io.Copy(h, f)
+	var src io.Reader = f
+	if wrap := restoreReader(ctx, "checking"); wrap != nil {
+		src = wrap(src)
+	}
+	n, err := io.Copy(h, src)
 	return err == nil && n == file.Size && strings.EqualFold(hex.EncodeToString(h.Sum(nil)), file.Checksum)
 }
 
@@ -1056,12 +1458,12 @@ func moveFile(src, dst string) error {
 
 func prepareRestoreWorkRoot(configured string) (string, bool, error) {
 	if configured == "" {
-		root, err := os.MkdirTemp("", "breeze-restore-work-")
+		root, err := securefs.CreatePrivateTempDir(os.TempDir(), "breeze-restore-work-")
 		if err != nil {
 			return "", false, err
 		}
 		if err := os.Chmod(root, 0o700); err != nil {
-			_ = os.RemoveAll(root)
+			removeRestoreScratch(root)
 			return "", false, err
 		}
 		return root, true, nil
@@ -1279,69 +1681,529 @@ func RestoreContentlessEntry(targetPath string, entry SnapshotFile, applyOwnersh
 	return nil
 }
 
-// restrictDirectoriesFirst computes every directory's descriptor plan once
-// and, for each directory to be restricted, creates it and applies the
-// restrictive descriptor now, shallowest first, before any entry beneath it
-// is restored. It returns the plans (by index into dirs), which directories
-// were restricted here, and the relative paths of directories that could not
-// be restricted (reported failed; nothing beneath them is restored).
-func restrictDirectoriesFirst(targetBase string, dirs []SnapshotFile, secDescs *restoreSecurity, applyOwnership bool, result *RestoreResult) (map[int]sdPlan, map[int]bool, []string) {
-	plans := make(map[int]sdPlan, len(dirs))
-	restricted := make(map[int]bool)
-	var blocked []string
-	var order []int
-	for i, d := range dirs {
-		plans[i] = secDescs.entryPlan(d)
-		if plans[i].verdict == sdQuarantine && plans[i].applier != nil {
-			order = append(order, i)
+// restrictDirectoryFirst applies the restrictive descriptor before any
+// entry beneath it is restored. A failure blocks the directory and children.
+func restrictDirectoryFirst(targetBase string, d SnapshotFile, plan sdPlan, secDescs *restoreSecurity, applyOwnership bool, result *RestoreResult) (string, string) {
+	display := restoreSourcePath(d)
+	rel, err := restoreRelativePath(display)
+	if err != nil {
+		return "", "" // the directory pass reports it
+	}
+	if d.Placeholder {
+		if info, statErr := securefs.StatFile(targetBase, rel); statErr == nil && info.IsDir() {
+			return "", "" // an existing placeholder directory is left untouched
 		}
 	}
-	sort.SliceStable(order, func(a, b int) bool {
-		return strings.Count(restoreSourcePath(dirs[order[a]]), "/")+strings.Count(restoreSourcePath(dirs[order[a]]), `\`) <
-			strings.Count(restoreSourcePath(dirs[order[b]]), "/")+strings.Count(restoreSourcePath(dirs[order[b]]), `\`)
-	})
-	for _, i := range order {
-		d := dirs[i]
-		display := restoreSourcePath(d)
-		rel, err := restoreRelativePath(display)
-		if err != nil {
-			continue // the directory pass reports it
-		}
-		if d.Placeholder {
-			if info, statErr := securefs.StatFile(targetBase, rel); statErr == nil && info.IsDir() {
-				continue // an existing placeholder directory is left untouched
-			}
-		}
-		mode := os.FileMode(d.ModeBits)
-		if !applyOwnership {
-			mode &^= os.ModeSetuid
-		}
-		err = securefs.InstallDir(targetBase, rel, mode, d.ModeBits != 0, entryOwner(d, applyOwnership), d.ModTime)
-		if err == nil {
-			err = securefs.ApplyDirSecurity(targetBase, rel, *plans[i].applier)
-		}
-		if err != nil {
-			blocked = append(blocked, rel)
-			plans[i] = sdPlan{verdict: sdQuarantine, reason: fmt.Sprintf("its directory could not be restricted: %v", err)}
-			continue
-		}
-		restricted[i] = true
-		secDescs.record(result, display, plans[i])
+	mode := os.FileMode(d.ModeBits)
+	if !applyOwnership {
+		mode &^= os.ModeSetuid
 	}
-	return plans, restricted, blocked
+	err = securefs.InstallDir(targetBase, rel, mode, d.ModeBits != 0, entryOwner(d, applyOwnership), d.ModTime)
+	if err == nil {
+		err = securefs.ApplyDirSecurity(targetBase, rel, *plan.applier)
+	}
+	if err != nil {
+		return rel, fmt.Sprintf("its directory could not be restricted: %v", err)
+	}
+	secDescs.record(result, display, plan)
+	return "", ""
 }
 
-// blockedDirErr reports whether an entry of the link/directory pass must not
-// be restored: it is itself a directory that could not be restricted, or it
-// lies beneath one.
-func blockedDirErr(blocked []string, relative string, dirIndex int, plans map[int]sdPlan) (string, bool) {
-	for _, b := range blocked {
-		if relative == b && dirIndex >= 0 {
-			return plans[dirIndex].reason, true
+// restoreIndex is an exact, single-writer spill map. Hashes select a chain,
+// never decide identity. Heads are fixed size, newest records come first.
+// A zero head is empty, so file offsets are stored plus one.
+type restoreIndex struct {
+	f     *os.File
+	seed  maphash.Seed
+	heads []int64
+	end   int64
+}
+
+func newRestoreIndex(dir string) (*restoreIndex, error) {
+	f, err := os.CreateTemp(dir, "restore-index-*")
+	if err != nil {
+		return nil, extsort.WriteError(dir, 0, err)
+	}
+	return &restoreIndex{f: f, seed: maphash.MakeSeed(), heads: make([]int64, 1<<20)}, nil
+}
+func (x *restoreIndex) close() { closeRestoreScratchFile(x.f) }
+func (x *restoreIndex) bucket(k string) uint64 {
+	return maphash.String(x.seed, k) % uint64(len(x.heads))
+}
+func (x *restoreIndex) put(k, v string) error {
+	i := x.bucket(k)
+	b := make([]byte, 0, 24+len(k)+len(v))
+	for _, n := range []int64{x.heads[i], int64(len(k)), int64(len(v))} {
+		b = binary.LittleEndian.AppendUint64(b, uint64(n))
+	}
+	b = append(append(b, k...), v...)
+	if _, err := x.f.Write(b); err != nil {
+		return extsort.WriteError(filepath.Dir(x.f.Name()), uint64(len(b)), err)
+	}
+	x.heads[i] = x.end + 1
+	x.end += int64(len(b))
+	return nil
+}
+func (x *restoreIndex) read(pos int64) (next int64, k, v string, err error) {
+	var h [24]byte
+	if _, err = x.f.ReadAt(h[:], pos-1); err != nil {
+		return
+	}
+	next = int64(binary.LittleEndian.Uint64(h[:]))
+	a, b := int64(binary.LittleEndian.Uint64(h[8:])), int64(binary.LittleEndian.Uint64(h[16:]))
+	if next < 0 || next >= pos || a < 0 || b < 0 || a > x.end || b > x.end-a {
+		return 0, "", "", errors.New("cannot read restore index")
+	}
+	data := make([]byte, a+b)
+	if _, err = x.f.ReadAt(data, pos-1+24); err != nil {
+		return
+	}
+	return next, string(data[:a]), string(data[a:]), nil
+}
+func (x *restoreIndex) find(key string) (int64, string, error) {
+	for pos := x.heads[x.bucket(key)]; pos != 0; {
+		next, k, v, err := x.read(pos)
+		if err != nil || k == key {
+			return pos, v, err
 		}
-		if strings.HasPrefix(relative, b+string(filepath.Separator)) {
-			return "its directory could not be restricted", true
+		pos = next
+	}
+	return 0, "", nil
+}
+func (x *restoreIndex) get(key string) (string, error) { _, v, e := x.find(key); return v, e }
+func (x *restoreIndex) each(ctx context.Context, visit func(string, string) error) error {
+	for _, pos := range x.heads {
+		for pos != 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			next, k, v, err := x.read(pos)
+			if err != nil {
+				return err
+			}
+			latest, _, err := x.find(k)
+			if err != nil {
+				return err
+			}
+			if latest == pos {
+				if err := visit(k, v); err != nil {
+					return err
+				}
+			}
+			pos = next
 		}
 	}
-	return "", false
+	return nil
+}
+
+// entrySpool preserves manifest order and allows multiple bounded passes.
+// Only complete batches are encoded. Replay expects the exact record count,
+// so a short read can never turn a partial restore into a success.
+const restoreBatch = 1024
+
+type entrySpool struct {
+	dir        string
+	f          *os.File
+	enc        *gob.Encoder
+	writer     *bufio.Writer
+	batch      []SnapshotFile
+	n, content int
+	err        error
+}
+
+func (s *entrySpool) add(f *SnapshotFile) bool {
+	if s.err != nil {
+		return false
+	}
+	s.batch = append(s.batch, *f)
+	s.n++
+	if f.HasContent() {
+		s.content++
+	}
+	if len(s.batch) == restoreBatch {
+		s.flush()
+	}
+	return false
+}
+func (s *entrySpool) flush() {
+	if s.err != nil || len(s.batch) == 0 {
+		return
+	}
+	if s.f == nil {
+		s.f, s.err = os.CreateTemp(s.dir, "restore-entries-*")
+		if s.err != nil {
+			return
+		}
+		s.writer = bufio.NewWriterSize(s.f, 128<<10)
+		s.enc = gob.NewEncoder(s.writer)
+	}
+	s.err = s.enc.Encode(s.batch)
+	s.batch = nil
+}
+func (s *entrySpool) reset() {
+	s.close()
+	*s = entrySpool{dir: s.dir}
+}
+func (s *entrySpool) close() {
+	if s.f != nil {
+		closeRestoreScratchFile(s.f)
+	}
+}
+func (s *entrySpool) replay(visit func([]SnapshotFile) error) error {
+	if s.f == nil && s.err == nil {
+		if s.n == 0 {
+			return nil
+		}
+		return visit(s.batch)
+	}
+	s.flush()
+	if s.err == nil {
+		s.err = s.writer.Flush()
+	}
+	if s.err != nil {
+		return fmt.Errorf("could not stage snapshot entries. Check free space in the helper state folder and retry: %w", extsort.WriteError(s.dir, 0, s.err))
+	}
+	if _, err := s.f.Seek(0, 0); err != nil {
+		return err
+	}
+	dec := gob.NewDecoder(bufio.NewReaderSize(s.f, 128<<10))
+	for left := s.n; left > 0; {
+		var batch []SnapshotFile
+		if err := dec.Decode(&batch); err != nil {
+			return fmt.Errorf("read staged snapshot entries: %w", err)
+		}
+		if len(batch) != min(left, restoreBatch) {
+			return errors.New("incomplete batch of staged snapshot entries")
+		}
+		if err := visit(batch); err != nil {
+			return err
+		}
+		left -= len(batch)
+	}
+	return nil
+}
+
+const maxRestoreDetails = 1024
+
+// Keep aggregate counters exact even for a snapshot where every entry fails.
+type detailSample struct {
+	omitted   int
+	protected int
+}
+
+func (d *detailSample) trim(items *[]string) {
+	if excess := len(*items) - maxRestoreDetails - d.protected; excess > 0 {
+		d.omitted += excess
+		*items = (*items)[:len(*items)-excess]
+	}
+}
+func newDirectoryPass(order *extsort.Dir, ascending bool) *extsort.Sorter {
+	return order.New(4<<20, func(a, b []byte) bool {
+		x, y := binary.BigEndian.Uint64(a), binary.BigEndian.Uint64(b)
+		if ascending {
+			return x < y
+		}
+		return x > y
+	})
+}
+func queueDirectory(pass *extsort.Sorter, f SnapshotFile, depth int) error {
+	data, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	return pass.Add(append(binary.BigEndian.AppendUint64(nil, uint64(depth)), data...))
+}
+func drainDirectories(ctx context.Context, pass *extsort.Sorter, visit func(SnapshotFile) error) error {
+	return pass.Drain(func(data []byte) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var f SnapshotFile
+		if len(data) < 8 {
+			return errors.New("incomplete directory record")
+		}
+		if err := json.Unmarshal(data[8:], &f); err != nil {
+			return err
+		}
+		return visit(f)
+	})
+}
+
+// Keep the existing placement and collision rules. When originals lie
+// under the target, index them once so each bounded guard check can look
+// up just the relevant originals instead of rescanning the whole manifest.
+func guardStagedRestore(ctx context.Context, g *originalsGuard, groups []*entrySpool, junctions []SnapshotJunction, originals originalSource, result *RestoreResult, activity func(string, string), openIndex func(string) (*restoreIndex, error)) error {
+	indexFailure := func(err error) error {
+		result.Status = "failed"
+		result.Code = ResultCodeRestoreOverwriteCheckFailed
+		result.Error = fmt.Sprintf("Breeze could not save the list of original file locations. Nothing was restored. Check free space and permissions in the helper state folder and retry. (%v)", err)
+		return nil
+	}
+	var index *restoreIndex
+	if g.originalsBeneath {
+		var err error
+		index, err = openIndex(groups[0].dir)
+		if err != nil {
+			return indexFailure(err)
+		}
+		defer index.close()
+		var writeErr error
+		if err := originals(func(p string) {
+			if writeErr != nil || ctx.Err() != nil {
+				return
+			}
+			if activity != nil {
+				activity("reading_manifest", "Checking original file locations")
+			}
+			k, err := g.originalKey(p)
+			if err != nil {
+				g.noteOriginal(p)
+				return
+			}
+			if g.target.contains(k) {
+				writeErr = index.put(k.String(), p)
+			}
+		}); err != nil {
+			return err
+		}
+		if writeErr != nil {
+			return indexFailure(writeErr)
+		}
+	}
+	var finding overwriteFinding
+	check := func(paths []string) {
+		if activity != nil {
+			activity("reading_manifest", "Checking restore destinations")
+		}
+		f := g.check(paths, func(yield func(string)) error {
+			for _, p := range paths {
+				k, placed, err := g.destinationKey(p)
+				if !placed || err != nil {
+					continue
+				}
+				original, err := index.get(k.String())
+				if err != nil {
+					return err
+				}
+				if original != "" {
+					yield(original)
+				}
+			}
+			return nil
+		})
+		if finding.count == 0 && f.count != 0 {
+			finding.entry, finding.overwrite = f.entry, f.overwrite
+		}
+		finding.count += f.count
+		if finding.uncheckedErr == nil {
+			finding.uncheckedErr = f.uncheckedErr
+		}
+	}
+	for _, group := range groups {
+		if err := group.replay(func(batch []SnapshotFile) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			paths := make([]string, len(batch))
+			for i, f := range batch {
+				paths[i] = restoreSourcePath(f)
+			}
+			check(paths)
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	for _, j := range junctions {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		check([]string{j.restorePath()})
+	}
+	if finding.count > 0 {
+		result.Code = ResultCodeRestoreWouldOverwriteOriginals
+		result.Error = alternateRestoreRefusal(g.targetBase, finding)
+	} else if finding.uncheckedErr != nil {
+		result.Code = ResultCodeRestoreOverwriteCheckFailed
+		result.Error = overwriteCheckFailedRefusal(g.targetBase, finding.uncheckedErr)
+	} else {
+		return nil
+	}
+	result.Status = "failed"
+	slog.Warn("restore refused by the originals guard", "snapshotId", result.SnapshotID, "targetPath", g.targetBase, "code", result.Code, "entries", finding.count, "error", result.Error)
+	return nil
+}
+
+func reportRestoreCleanup(err error) {
+	if err != nil {
+		slog.Warn("Breeze could not remove temporary restore files. The operation result is unchanged. Check the folder permissions and available disk space.", "error", err)
+	}
+}
+
+func removeRestoreScratch(dir string) {
+	reportRestoreCleanup(os.RemoveAll(dir))
+}
+
+func closeRestoreScratchFile(f *os.File) {
+	closeErr := f.Close()
+	err := os.Remove(f.Name())
+	if os.IsNotExist(err) {
+		err = nil
+	}
+	reportRestoreCleanup(errors.Join(closeErr, err))
+}
+
+// Keep transient indexes separate from resume data. The OS releases the
+// ownership lock on a crash, including when another helper is still alive.
+func newRestoreScratch(root string) (string, func(), error) {
+	dir, err := securefs.CreatePrivateTempDir(root, "restore-run-")
+	if err != nil {
+		return "", nil, extsort.WriteError(root, 0, err)
+	}
+	// Publish only after locking. Older sweepers do not recognize this
+	// prefix. No rename of a directory containing an open Windows file.
+	release, err := AcquireFileLock(filepath.Join(dir, "owner"))
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "ready"), nil, 0600)
+		if err != nil {
+			release()
+		}
+	}
+	if err != nil {
+		removeRestoreScratch(dir)
+		return "", nil, extsort.WriteError(root, 0, err)
+	}
+	return dir, func() { release(); removeRestoreScratch(dir) }, nil
+}
+
+// CleanupRestoreScratch reclaims interrupted runs before accepting commands.
+func CleanupRestoreScratch(configured string) {
+	if configured == "" || !filepath.IsAbs(configured) {
+		return
+	}
+	root := filepath.Join(configured, "restore-work")
+	if _, err := os.Lstat(root); os.IsNotExist(err) {
+		return
+	}
+	if err := securefs.EnsurePrivateDir(root); err != nil {
+		slog.Warn("Breeze could not check for temporary restore files. Check permissions in the helper state folder.", "error", err)
+		return
+	}
+	sweepRestoreScratch(root)
+}
+
+// A stopped restore can leave many staged objects. Scan a page at a time.
+func restoreScratchEntries(dir *os.Root) iter.Seq[os.DirEntry] {
+	return func(yield func(os.DirEntry) bool) {
+		f, err := dir.Open(".")
+		if err != nil {
+			return
+		}
+		defer func() { _ = f.Close() }() // Read-only directory listing.
+		for {
+			entries, err := f.ReadDir(128)
+			for _, entry := range entries {
+				if !yield(entry) {
+					return
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}
+}
+
+func sweepRestoreScratch(root string) {
+	// Older helpers placed CreateTemp files directly in these folders.
+	matches := func(name, prefix string) bool {
+		suffix, ok := strings.CutPrefix(name, prefix)
+		return ok && suffix != "" && strings.Trim(suffix, "0123456789abcdef") == ""
+	}
+	checked, err := securefs.PrivateDirInfo(root)
+	if err != nil {
+		return
+	}
+	leaf, err := os.OpenRoot(root)
+	if err != nil {
+		return
+	}
+	defer func() { _ = leaf.Close() }() // Directory handles have no buffered writes.
+	if verifySpoolRoot(leaf, checked) != nil {
+		return
+	}
+	// Legacy helpers may still be finishing a seven-day restore.
+	cutoff := time.Now().Add(-8 * 24 * time.Hour)
+	remove := func(parent *os.Root, name string) {
+		if err := parent.RemoveAll(name); err != nil {
+			slog.Warn("Breeze could not remove temporary restore files. It will retry on the next restore.", "error", err)
+		}
+	}
+	var sweep func(*os.Root, int)
+	sweep = func(parent *os.Root, depth int) {
+		for e := range restoreScratchEntries(parent) {
+			name := e.Name()
+			if depth == 3 && !matches(name, "restore-index-") {
+				continue
+			}
+			info, err := parent.Lstat(name)
+			if err != nil || info.Mode()&os.ModeSymlink != 0 || isReparsePoint(info) {
+				continue
+			}
+			old := info.ModTime().Before(cutoff)
+			if info.Mode().IsRegular() {
+				if old && ((depth == 0 && matches(name, "restore-entries-")) || ((depth == 0 || depth == 3) && matches(name, "restore-index-"))) {
+					remove(parent, name)
+				}
+				continue
+			}
+			if !info.IsDir() || depth == 3 {
+				continue
+			}
+			child, err := parent.OpenRoot(name)
+			if err != nil {
+				continue
+			}
+			if verifySpoolRoot(child, info) != nil {
+				_ = child.Close()
+				continue
+			}
+			discard := false
+			switch {
+			case depth > 0 || name == "staging":
+				sweep(child, depth+1)
+			case matches(name, "restore-order-"):
+				discard = old
+			case matches(name, "restore-scratch-") || matches(name, "restore-run-"):
+				discard = restoreScratchAbandoned(child, filepath.Join(root, name), old)
+			}
+			_ = child.Close()
+			if discard {
+				remove(parent, name)
+			}
+		}
+	}
+	sweep(leaf, 0)
+}
+
+func restoreScratchAbandoned(dir *os.Root, path string, old bool) bool {
+	ready, err := dir.Lstat("ready")
+	if err != nil {
+		if !old || !os.IsNotExist(err) {
+			return false
+		}
+	} else if !ready.Mode().IsRegular() || isReparsePoint(ready) {
+		return false
+	}
+	if _, err := dir.Lstat("owner"); err != nil {
+		return old && os.IsNotExist(err)
+	}
+	release, err := acquireFileLock(filepath.Join(path, "owner"), func() (*os.File, error) {
+		return securefs.OpenRegularInRoot(dir, "owner", true)
+	})
+	if err != nil {
+		return false
+	}
+	release()
+	return true
 }

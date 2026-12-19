@@ -463,7 +463,7 @@ describe('brokered read delivery', () => {
       controlRate: { perMinute: 600, burst: 600 },
     });
     expect(Object.keys(session).sort()).toEqual(
-      ['baseUrl', 'capabilities', 'controlRate', 'deadline', 'deadlineIn', 'expiresAt', 'expiresIn', 'maxBatch', 'sessionId', 'token', 'version'],
+      ['baseUrl', 'capabilities', 'controlRate', 'deadline', 'deadlineIn', 'expiresAt', 'expiresIn', 'maxBatch', 'rollingDeadline', 'sessionId', 'token', 'version'],
     );
     expect(session.controlRate).toEqual({
       perMinute: STORAGE_SESSION_CALLS_PER_MINUTE,
@@ -716,8 +716,9 @@ describe('brokered read delivery', () => {
     const deps = makeDeps(state);
     const out = await deliverBrokeredReadCommand(restorePayload(), ctx(), deps);
     const s = out.storageSession as SessionDescriptor;
-    // backup_restore runs on the 30-minute clock.
-    expect(Date.parse(s.deadline)).toBeLessThanOrEqual(NOW.getTime() + 30 * 60_000);
+    expect(s).toMatchObject({ rollingDeadline: true });
+    // backup_restore starts with a 30-minute idle window plus five minutes of grace.
+    expect(Date.parse(s.deadline)).toBe(NOW.getTime() + 35 * 60_000);
     expect(Date.parse(s.expiresAt)).toBeLessThanOrEqual(Date.parse(s.deadline));
   });
 
@@ -1113,7 +1114,7 @@ describe('storage session object resolution', () => {
   it('grants manifest segments only under the snapshot bound to this read session', async () => {
     const state = makeState();
     const { row: single, deps: singleDeps } = await mintSession(state);
-    const budgetFor = (count: number) => storageSessionBudgets(count, (single.deadline.getTime() - NOW.getTime()) / 1000);
+    const budgetFor = (count: number) => storageSessionBudgets(count, 35 * 60);
     expect(single).toMatchObject(budgetFor(7)); // 3 control keys, 4 indexed files
     const key = `snapshots/${SNAP}/manifest-parts/000511-${'a'.repeat(64)}.bin`;
     await expect(resolveStorageSessionObjects(single, [key], singleDeps))

@@ -1425,11 +1425,11 @@ export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string
   get_mssql_backup_status: new Set(['database', 'label', 'metadata']),
   browse_snapshots: new Set(['label', 'metadata']),
   restore_snapshot: new Set(['selectedPaths']),
-  trigger_backup: new Set(['errorLog']),
+  trigger_backup: new Set(['errorLog', 'warning']),
   // #11768: the terminal line of a failed job's errorLog, written by the agent.
   // #14146: paths and hold reasons come from the seed manifest and series.
-  query_backups: new Set(['failureSummary', 'path', 'holdReason']),
-  get_backup_status: new Set(['failureSummary']),
+  query_backups: new Set(['failureSummary', 'warning', 'path', 'holdReason']),
+  get_backup_status: new Set(['failureSummary', 'warning']),
   list_network_assets: new Set(['hostname', 'label', 'manufacturer', 'model']),
   get_network_asset: new Set(['hostname', 'label', 'manufacturer', 'model']),
   get_ip_history: new Set(['hostname', 'interfaceName']),

@@ -80,6 +80,14 @@ describe('BackupJobList', () => {
     vi.useRealTimers();
   });
 
+  it.each(['completed', 'checkpointed'])('labels a %s warning without an error', async status => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({ status, warning: 'Check the file list' })] }));
+    render(<BackupJobList />);
+    const row = (await screen.findByText('Beta Server')).closest('tr')!;
+    expect(within(row).getByTestId('backup-job-warning-label')).toBeTruthy();
+    expect(row).toHaveTextContent('Check the file list');
+  });
+
   it('shows a checkpoint as its own terminal outcome', async () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({ status: 'checkpointed', errorLog: 'deferred_for_update' })] }));
     render(<BackupJobList />);
@@ -329,6 +337,13 @@ describe('BackupJobList', () => {
     expect(note.textContent).toContain('Waiting for the interrupted run to be released');
     expect(note.textContent).toContain('starts in about 10m');
     expect(screen.queryByTestId('backup-job-stalled')).toBeNull();
+  });
+
+  it('shows the reported writer wait without an estimated time', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({writerPhase:'waiting_for_previous_writer', seedSeriesId: 's'})] }));
+    render(<BackupJobList />);
+    await act(async () => { await flush(); });
+    expect(screen.getByText("Waiting for the previous backup run's session to end")).toBeVisible();
   });
 
   it('shows no wait note for a running job that is not waiting', async () => {

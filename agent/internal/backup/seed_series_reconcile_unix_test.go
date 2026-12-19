@@ -149,11 +149,10 @@ func seriesTree(t *testing.T, root string, filter bool) map[string]string {
 		} else if info.Mode()&os.ModeSymlink != 0 {
 			content, err = os.Readlink(p)
 		}
-		tree[p[len(root)+1:]] = fmt.Sprintf("%s %v %s", info.Mode(), fileOwner(info), content)
-		// Ordinary restores keep the excluded directory as a placeholder (#5493).
 		if filter && d.Name() == "excluded" {
 			return filepath.SkipDir
 		}
+		tree[p[len(root)+1:]] = fmt.Sprintf("%s %v %s", info.Mode(), fileOwner(info), content)
 		return err
 	})
 	if err != nil {

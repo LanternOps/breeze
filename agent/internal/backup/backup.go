@@ -97,7 +97,7 @@ type BackupConfig struct {
 	// SACL when SeSecurityPrivilege is available) for every file AND every
 	// directory on a Windows run — see sdtable.go. No-op on Linux/macOS
 	// (fileSecurity there always returns nil, nil). Off by default; the
-	// whole-machine Windows preset turns it on — see D-ACL in Part 0 §4.
+	// file and whole-machine managers turn it on — see D-ACL in Part 0 §4.
 	CaptureSecurityDescriptors bool
 	StagingDir                 string // Base directory for temporary staging (empty = OS temp dir)
 
@@ -278,7 +278,8 @@ type BackupJob struct {
 // backup_run commands, which the helper executes via RunBackupWithExcludes.
 // There is deliberately no agent-local scheduler (#2452).
 type BackupManager struct {
-	seedJournalForTest string // Per-manager fixture, deliberately outside BackupConfig.
+	readSecurity       func(string) ([]byte, error) // Per-manager substitute for fileSecurity in tests.
+	seedJournalForTest string                       // Per-manager fixture, deliberately outside BackupConfig.
 	config             BackupConfig
 
 	mu         sync.Mutex
@@ -378,8 +379,8 @@ func (m *BackupManager) GetSystemStateEnabled() bool {
 }
 
 // GetCaptureSecurityDescriptors reports whether this manager captures the
-// NTFS security descriptor of every file and directory (whole-machine
-// Windows runs; a no-op elsewhere — see BackupConfig.CaptureSecurityDescriptors).
+// NTFS security descriptor of every file and directory (Windows runs;
+// a no-op elsewhere — see BackupConfig.CaptureSecurityDescriptors).
 func (m *BackupManager) GetCaptureSecurityDescriptors() bool {
 	return m.config.CaptureSecurityDescriptors
 }
@@ -572,16 +573,41 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	m.mu.Lock()
 	progressFn := m.progressFn
 	m.mu.Unlock()
-	// Only inventory emits alongside this ticker. Preserve the callback's
+	// Inventory and writer waits can emit alongside this ticker. Preserve the callback's
 	// single-caller contract while retaining liveness during a slow walk.
 	var reporting seedReporting
-	if job.SeedResult != nil && progressFn != nil {
+	writer, reportsWait := unwrapProvider(m.config.Provider).(interface{ SetWriterWaitProgress(func(string)) })
+	if progressFn != nil && (job.SeedResult != nil || reportsWait) {
 		report := progressFn
+		// Replay the latest counters on a wait transition. Ticks update those
+		// counters but must not replace the wait until the provider clears it.
+		var latest RunProgress
+		var waiting bool
+		send := func(p RunProgress) {
+			if waiting {
+				p.SeedPhase = "waiting_for_previous_writer"
+			}
+			report(p)
+		}
 		progressFn = func(p RunProgress) {
 			reporting.mu.Lock()
 			defer reporting.mu.Unlock()
 			reporting.fill(&p)
-			report(p)
+			latest = p
+			send(p)
+		}
+		if reportsWait {
+			writer.SetWriterWaitProgress(func(message string) {
+				reporting.mu.Lock()
+				defer reporting.mu.Unlock()
+				waiting = message != ""
+				p := latest
+				if p.SeedPhase == "" {
+					p.SeedPhase = "scanning"
+				}
+				send(p)
+			})
+			defer writer.SetWriterWaitProgress(nil)
 		}
 	}
 	stopRunKeepalive := startRunKeepalive(runCtx, progressFn)
@@ -980,7 +1006,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			dispatch.now = stream.seedNow
 		}
 		scanCtx = dispatch.work
-		reporting.start(dispatch, unwrapProvider(m.config.Provider))
+		reporting.start(dispatch, unwrapProvider(m.config.Provider), seed)
 		defer func() {
 			job.seedStopReason = dispatch.reason
 			job.SeedResult.StopReason = dispatch.reason
@@ -1293,12 +1319,14 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	// timing in snapshot.go (#2790).
 	log.Info("scanning backup paths", "jobId", job.ID, "pathCount", len(backupPaths))
 	scanStart := time.Now()
+	capturePermissions := m.config.CaptureSecurityDescriptors && (runtime.GOOS == "windows" || m.readSecurity != nil)
+	var permissions permissionReport
 	var files []backupFile
 	var reparseSkipped *reparseSkips
 	var scanErr error
 	var fileCount int
 	if stream == nil {
-		files, reparseSkipped, scanErr = m.collectBackupFilesWithSkips(runCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude)
+		files, reparseSkipped, scanErr = m.collectWithPermissions(runCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude, &permissions)
 		fileCount = len(files)
 	} else {
 		stream.walk = newWalkSink(stream.workspace.Dir, stream.budget)
@@ -1308,7 +1336,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		if stream.source != nil {
 			reparseSkipped, scanErr = newReparseSkips(), stream.source(stream.walk)
 		} else {
-			reparseSkipped, scanErr = m.walkBackupFiles(scanCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude, stream.walk, stream)
+			reparseSkipped, scanErr = m.walkWithPermissions(scanCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude, stream.walk, &permissions, stream)
 		}
 		if stream.seed != nil && stream.seed.reconcile != nil && runCtx.Err() == nil {
 			if scanCtx.Err() != nil && (scanErr == nil || errors.Is(scanErr, errBackupStopped)) {
@@ -1331,6 +1359,11 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			if err := stream.walk.finish(); err != nil {
 				return failRun(err)
 			}
+			if c := stream.seed; capturePermissions && c != nil && stream.base != nil {
+				c.permissionRows = c.spool.New(c.sortBudget, walkLess)
+				c.permissions = stream.walk.permissions
+				defer func() { _ = c.permissionRows.Close() }()
+			}
 			var projected int64
 			var seedPrefix string
 			if stream.seed != nil && stream.seed.coverage.InventoryComplete {
@@ -1342,6 +1375,11 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 				}
 				if c := stream.seed; c != nil && c.reconcile != nil {
 					if err := c.reconcile.mark(journalLookupKey(f), walkedPath); err != nil {
+						return err
+					}
+				}
+				if c := stream.seed; c != nil && c.permissionRows != nil && (f.kind == "" || f.kind == KindDir) {
+					if err := c.recordPermissions(f); err != nil {
 						return err
 					}
 				}
@@ -1736,6 +1774,15 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 				}
 			}
 		}
+		if capturePermissions {
+			observe := stream.result.observe
+			stream.result.observe = func(f SnapshotFile) {
+				permissions.countMissing(f)
+				if observe != nil {
+					observe(f)
+				}
+			}
+		}
 		snapshot, snapErr = createStreamingSnapshot(runCtx, stream.workspace, pass, stream.walk, stream.base, progressFn, sourceLiveness, &stream.result, snapshotOpts...)
 		if snapshot != nil && !stream.spilled && !stream.result.index.spilled {
 			snapshot.Files = directFiles
@@ -1755,6 +1802,20 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	job.CompletedAt = time.Now().UTC()
 	job.Snapshot = snapshot
 	if snapshot != nil {
+		if capturePermissions && stream == nil {
+			for _, f := range snapshot.Files {
+				permissions.countMissing(f)
+			}
+		}
+		if stream != nil && stream.seed != nil {
+			permissions.earlier = stream.seed.missingPriorSD
+			permissions.kept = stream.seed.keptSD
+			permissions.rejected += stream.seed.mergeOverflow
+		}
+		if warning := permissions.warning(); warning != "" {
+			appendWarning(job, warning)
+			log.Warn(warning)
+		}
 		job.BytesBackedUp = snapshot.Size
 		if stream != nil {
 			job.FilesBackedUp = stream.result.index.Len()
@@ -1874,6 +1935,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		"snapshotId", snapshotID(snapshot),
 		"filesBackedUp", job.FilesBackedUp,
 		"bytesBackedUp", job.BytesBackedUp,
+		"headTimeouts", headTimeouts(uploadProvider),
 		"referencedFiles", job.ReferencedFiles,
 		"referencedBytes", job.ReferencedBytes,
 		"errorCount", job.ErrorCount,
@@ -2186,10 +2248,13 @@ type backupFile struct {
 	// bytes, via fileSecurity), nil when CaptureSecurityDescriptors is off,
 	// the platform is not Windows, the entry is a symlink (out of scope —
 	// see Part 0 Global Constraints), or capture failed for this one entry
-	// (logged, never fails the backup — see captureSD). Deduplicated into an
+	// (logged, never fails the backup — see capturePermission). Deduplicated into an
 	// sdTable and reduced to SnapshotFile.SDIndex only at manifest-assembly
 	// time (snapshot.go), because the table is per run.
 	sd []byte
+	// walkSlot belongs only to the current walk. Resolve it to sd before
+	// assigning an independent slot in the snapshot descriptor table.
+	walkSlot int
 }
 
 // fullModeBits keeps perm + setuid/setgid/sticky; everything else (type bits)
@@ -2198,20 +2263,31 @@ func fullModeBits(mode os.FileMode) uint32 {
 	return uint32(mode & (os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky))
 }
 
-// captureSD returns path's security descriptor when
+// capturePermission returns path's security descriptor when
 // m.config.CaptureSecurityDescriptors is set, else nil. A capture error is
-// logged and treated as "no SD for this entry" — never a backup failure; the
+// counted at manifest emission. It never fails the backup. The
 // file/directory's CONTENT (or, for a directory, its presence) is still
 // backed up normally. The capture privileges are held for the walk by
 // collectBackupFilesFromPaths, not here.
-func (m *BackupManager) captureSD(path string) []byte {
+func (m *BackupManager) capturePermission(path string, table *sdTable, report *permissionReport) []byte {
 	if !m.config.CaptureSecurityDescriptors {
 		return nil
 	}
-	sd, err := fileSecurity(path)
+	read := m.readSecurity
+	if read == nil {
+		read = fileSecurity
+	}
+	sd, err := read(path)
 	if err != nil {
-		log.Warn("failed to capture security descriptor", "path", path, "error", err.Error())
+		report.reads.record("Windows refused to read permissions for this item. Backup will continue.", path, err)
 		return nil
+	}
+	if table != nil && len(sd) > 0 {
+		slot := table.index(sd)
+		if slot == sdOverflow {
+			return []byte(overflowRecord)
+		}
+		return table.blobs[slot-1]
 	}
 	return sd
 }
@@ -2328,8 +2404,9 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 		}
 	}
 	err = seedinventory.RunDetailed(req.ctx, seedinventory.Options{
-		JoinRoots: joinRoots,
-		Dir:       dir.Name(), StateRoot: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
+		FreeSpaceForTest: seedParentFreeSpace,
+		JoinRoots:        joinRoots,
+		Dir:              dir.Name(), StateRoot: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
 		Roots: roots, LiveRoots: m.config.Paths, StateDirs: dirs, Exclude: newExcludeMatcher(excludes).matches,
 		Coverage: req.coverage, Progress: req.progress, EnterWalk: m.enterBackupWalk,
 		Skip: func(path string, info os.FileInfo) bool {
@@ -2502,8 +2579,12 @@ func skipBackupDataFile(path string, info os.FileInfo) (skippedReparsePoint, boo
 // unhydrated cloud placeholders are skipped without being read (#7326,
 // placeholder.go). The returned *reparseSkips is never nil.
 func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string) ([]backupFile, *reparseSkips, error) {
+	return m.collectWithPermissions(ctx, paths, excl, journalDirs, &permissionReport{})
+}
+
+func (m *BackupManager) collectWithPermissions(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string, report *permissionReport) ([]backupFile, *reparseSkips, error) {
 	sink := &walkSink{}
-	skips, err := m.walkBackupFiles(ctx, paths, excl, journalDirs, sink)
+	skips, err := m.walkWithPermissions(ctx, paths, excl, journalDirs, sink, report)
 	if errors.Is(err, errBackupStopped) {
 		return sink.files, skips, err
 	}
@@ -2511,6 +2592,23 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 }
 
 func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string, sink *walkSink, streaming ...*streamRun) (*reparseSkips, error) {
+	return m.walkWithPermissions(ctx, paths, excl, journalDirs, sink, &permissionReport{}, streaming...)
+}
+
+func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string, sink *walkSink, permissions *permissionReport, streaming ...*streamRun) (*reparseSkips, error) {
+	var table *sdTable
+	if sink.sorted != nil {
+		// Spilled walks intern at insertion so only a slot goes to disk.
+		if m.config.SystemStateEnabled {
+			sink.permissions = newSDTable()
+		}
+		defer func() { permissions.rejected = sink.permissions.overflow }()
+	} else if m.config.CaptureSecurityDescriptors && !m.config.SystemStateEnabled {
+		table = newFileSDTable()
+		defer func() { permissions.rejected = table.overflow }()
+	}
+	defer func() { permissions.reads.summarize("read") }()
+	capture := func(name string) []byte { return m.capturePermission(name, table, permissions) }
 	skips := newReparseSkips()
 	release := m.enterBackupWalk()
 	defer release()
@@ -2626,7 +2724,7 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 				modeBits:     fullModeBits(info.Mode()),
 				owner:        fileOwner(info),
 				winAttrs:     winFileAttrs(info),
-				sd:           m.captureSD(cleanRoot),
+				sd:           capture(cleanRoot),
 			}); err != nil {
 				return skips, err
 			}
@@ -2644,7 +2742,7 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 		//     holding only *.tmp files under a "*.tmp" exclude) still reads
 		//     as empty and gets its own manifest entry, same as a directory
 		//     that was always empty.
-		//   - a directory that is ITSELF excluded (walkedDir.forced below)
+		//   - on a whole-machine run, an excluded directory (walkedDir.forced)
 		//     is force-recorded regardless of childCount/mode — its contents
 		//     are skipped, but the directory's presence, mode, and ownership
 		//     still need to survive a rebuild. This is what keeps mount
@@ -2730,7 +2828,7 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 				// TestRunBackupContext_JournalHardExclude_MatchesVSSShadowPath
 				// and TestRunBackupContext_JournalHardExclude_WinsOverMatchingUserExclude.
 				//
-				// Only THEN does a PATTERN-excluded directory get
+				// Only THEN, on whole-machine runs, is an excluded directory
 				// force-recorded (see walkedDir.forced above): it
 				// represents a real, user-owned filesystem location (e.g.
 				// /proc, /tmp under the whole-machine preset) that a
@@ -2740,7 +2838,11 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 				}
 				delete(empty, idx)
 				if excl != nil && excl.matches(slashRel) {
-					dirs = append(dirs, walkedDir{path: path, rel: slashRel, forced: true})
+					// File selections omit the directory itself, including when
+					// rebuilding a seed inventory after a policy change.
+					if m.config.SystemStateEnabled {
+						dirs = append(dirs, walkedDir{path: path, rel: slashRel, forced: true})
+					}
 					return fs.SkipDir
 				}
 				// A directory with no local representation (RECALL_ON_OPEN,
@@ -2820,7 +2922,7 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 				modeBits:     fullModeBits(info.Mode()),
 				owner:        fileOwner(info),
 				winAttrs:     winFileAttrs(info),
-				sd:           m.captureSD(path),
+				sd:           capture(path),
 			})
 		}, func(path string) error {
 			if len(dirs) == 0 || dirs[len(dirs)-1].path != path {
@@ -2870,7 +2972,7 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 			return add(backupFile{
 				sourcePath: d.path, snapshotPath: snapshotPath, modTime: info.ModTime(), mode: info.Mode(),
 				kind: KindDir, modeBits: fullModeBits(info.Mode()), owner: owner, placeholder: d.forced,
-				winAttrs: winFileAttrs(info), sd: m.captureSD(d.path),
+				winAttrs: winFileAttrs(info), sd: capture(d.path),
 			})
 		})
 		if err != nil {

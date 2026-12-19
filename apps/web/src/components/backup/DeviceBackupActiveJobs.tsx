@@ -99,7 +99,8 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
                       aria-hidden="true"
                     />
                     <span data-testid="device-backup-active-job-phase" className="text-sm font-medium">
-                      {uploading ? t('seedJobs.uploading') : t(/* i18n-dynamic */ `deviceBackupTab.activePhase.${phase}`)}
+                      {phase === 'waiting_for_previous_writer' ? t('seedSeries.waiting_for_previous_writer')
+                        : uploading ? t('seedJobs.uploading') : t(/* i18n-dynamic */ `deviceBackupTab.activePhase.${phase}`)}
                     </span>
                     {stalled && (
                       <span

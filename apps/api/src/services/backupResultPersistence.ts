@@ -1,3 +1,4 @@
+import { clearBackupWriterPhase } from './backupWriterPhase';
 import { and, eq, inArray, like, or, sql } from 'drizzle-orm';
 import { safeErrorMessage } from './aiModels/safeDbError';
 import { db, runAfterDbContextCommit, runAfterDbContextExit, withDbTransactionIfHeld } from '../db';
@@ -1065,6 +1066,9 @@ async function applyBackupCommandResult(params: {
   const { warning: resultWarning, droppedEntries: inlineDroppedEntries } = stripInlineIndexDropNote(result.warning);
 
   const updateData: Record<string, unknown> = {
+    seedResult: resultStatus === 'completed'
+      ? sql`NULLIF(${clearBackupWriterPhase()} - 'agentRestarted', '{}'::jsonb)`
+      : clearBackupWriterPhase(),
     updatedAt: now,
     completedAt: now,
   };
@@ -1115,6 +1119,10 @@ async function applyBackupCommandResult(params: {
     terminalStatus = hadFileFailures ? 'completed_with_errors' : 'completed';
   }
 
+  // #2434: only store redacted diagnostics. The job has no warning column.
+  // Keep successful warnings in the result JSON even for non-seed jobs,
+  // where VSS metadata must stay absent unless a VSS session actually ran.
+  const warning = isSuccessResult && resultWarning ? redactSecretsFromOutput(resultWarning) : undefined;
   if (isSuccessResult) {
     updateData.status =
       source === 'reconcile' && terminalStatus === 'completed'
@@ -1128,10 +1136,9 @@ async function applyBackupCommandResult(params: {
     updateData.fileCount = result.filesBackedUp ?? null;
     updateData.totalSize = result.bytesBackedUp ?? null;
     updateData.backupType = result.backupType ?? null;
-    if (resultWarning) {
-      // #2434: warning/error are agent-supplied free text surfaced in the
-      // backup UI — redact secrets before persisting to errorLog.
-      updateData.errorLog = redactSecretsFromOutput(resultWarning);
+    if (warning && terminalStatus !== 'completed') {
+      // Partial and completed_with_errors logs explain real file failures.
+      updateData.errorLog = warning;
     } else if (source === 'reconcile') {
       // #3006: a reconcile adoption may flip a job the AGENT genuinely failed
       // (no reaper marker). Nulling error_log there would destroy the only
@@ -1159,6 +1166,7 @@ async function applyBackupCommandResult(params: {
       // completed (see the widened status guard below).
       updateData.errorLog = null;
     }
+    if (warning && terminalStatus === 'completed') updateData.seedResult = { warning };
     if (result.errorCount !== undefined) {
       // Partial success: the agent uploaded some files but N failed — record
       // the count so the job list doesn't render a green job with 0 errors
@@ -1441,12 +1449,13 @@ async function applyBackupCommandResult(params: {
           // Like a deferral, an empty job is not a restore point. Only the
           // server can add emptySlice after checking the locked dispatch stamp.
           await tx.update(backupJobs).set({
-            status: 'failed', errorLog: empty ? 'seed_empty_slice' : refusal, errorCount: 1, completedAt: now, updatedAt: now,
+            status: 'failed', publishLeaseExpiresAt: null, errorLog: empty ? 'seed_empty_slice' : refusal, errorCount: 1, completedAt: now, updatedAt: now,
             seedResult: empty ? {...seedResult, emptySlice: true} : seedResult,
           }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), statusGuard));
           return { rejected: true as const };
         }
-        updateData.seedResult = seedResult;
+        if (seedResult.seedCoverageKind === 'seed_checkpoint') updateData.errorLog = null;
+        updateData.seedResult = warning ? { ...seedResult, warning } : seedResult;
         if (seedResult.seedCoverageKind) {
           // Releasing this savepoint retains the job row lock in the outer
           // request/worker transaction. Defer the UPDATE to the snapshot CTE.
@@ -1474,6 +1483,16 @@ async function applyBackupCommandResult(params: {
     }
     updatedJob = outcome.row;
   } else {
+    // Only an in-flight job can accept this terminal failure. A reaper or
+    // cancellation that won the race keeps its lease and may still have a
+    // running helper. Leave baseSnapshotId intact for journal and lineage checks.
+    // The outer failure can also mean the server could not read the
+    // result. Only a parsed inner agent failure confirms the run failed.
+    // Keep ambiguous results pinned for possible storage reconciliation.
+    if (dispatchExpectationVerified && resultStatus === 'failed' && agentStatus === 'failed' &&
+        providerSnapshotId === null) {
+      updateData.publishLeaseExpiresAt = null;
+    }
     if (source === 'agent' && Object.keys(result).some(key => key.startsWith('seed'))) {
       const scalars = pickSeedResult(result);
       // An early stop can arrive as a failed command. Keep the failure
@@ -1485,12 +1504,27 @@ async function applyBackupCommandResult(params: {
         AND ${backupJobs.seedOrdinal} = ${scalars.seedOrdinal} AND ${backupJobs.seedBaseEpoch} = ${scalars.seedBaseEpoch}
         THEN ${JSON.stringify({...scalars, emptySlice: true})}::jsonb ELSE ${JSON.stringify(scalars)}::jsonb END`
         : sql`${JSON.stringify(scalars)}::jsonb`;
-      updateData.seedResult = sql`CASE WHEN ${backupJobs.seedOrdinal} IS NOT NULL THEN ${stored} ELSE ${backupJobs.seedResult} END`;
+      // An ordinary job keeps the warning assigned above, not the stored value.
+      const ordinary = warning && terminalStatus === 'completed'
+        ? sql`${JSON.stringify({ warning })}::jsonb`
+        : clearBackupWriterPhase();
+      updateData.seedResult = sql`CASE WHEN ${backupJobs.seedOrdinal} IS NOT NULL THEN ${stored} ELSE ${ordinary} END`;
     }
     const [row] = await db
       .update(backupJobs)
       .set(updateData)
       .where(and(eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), statusGuard,
+        // Discovery checked the base before reading the manifest into this
+        // transaction. A failed job no longer necessarily holds a lease.
+        // Lock its declared parent through publication, or decline adoption
+        // if retention won. Legacy jobs without an identity keep their path.
+        source === 'reconcile' && result.snapshot?.baseSnapshotId
+          ? sql`(${backupJobs.storageIdentity} IS NULL OR EXISTS (
+              SELECT 1 FROM backup_snapshots AS parent
+              WHERE parent.storage_identity = ${backupJobs.storageIdentity}
+                AND parent.snapshot_id = ${result.snapshot.baseSnapshotId}
+              FOR SHARE
+            ))` : undefined,
         // Storage discovery cannot supply the result, error counts or attestation.
         source === 'reconcile' ? sql`${backupJobs.seedOrdinal} IS NULL AND ${backupJobs.seedSeriesId} IS NULL AND ${backupJobs.seedSliceKind} IS NULL` : undefined,
       ))
@@ -1721,7 +1755,7 @@ async function applyBackupCommandResult(params: {
   // under the job lock. Never rewrite a different run's publication.
   if (publishing && existingSnapshot) {
     await db.update(backupJobs).set({
-      status: 'failed', errorLog: 'seed_epoch_conflict', errorCount: 1, updatedAt: now, completedAt: now,
+      status: 'failed', publishLeaseExpiresAt: null, errorLog: 'seed_epoch_conflict', errorCount: 1, updatedAt: now, completedAt: now,
       seedResult: updateData.seedResult,
     }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), statusGuard));
     return { applied: true, snapshotDbId: null, providerSnapshotId };
@@ -1805,7 +1839,9 @@ async function applyBackupCommandResult(params: {
   let refusedForeignClaim = false;
 
   const [snapshot] = publishing
-    ? [await publishSeedSnapshot(publishing, seedPublishSchema.parse(result), insertValues, updateData,
+    ? [await publishSeedSnapshot(publishing, {
+        ...seedPublishSchema.parse(result), ...(warning ? { warning } : {}),
+      }, insertValues, updateData,
         statusGuard, SNAPSHOT_ID_RESERVATION_CONSTRAINT)]
     : existingSnapshot
     ? await db
@@ -1882,6 +1918,14 @@ async function applyBackupCommandResult(params: {
       })();
 
   if (publishing && !snapshot) return { applied: true, snapshotDbId: null, providerSnapshotId };
+  // A job update alone is not proof of publication. Only release once the
+  // snapshot is a GC root. Seed publication includes this in its atomic CTE.
+  if (snapshot && !publishing && updatedJob.publishLeaseExpiresAt) {
+    await db.update(backupJobs).set({publishLeaseExpiresAt: null}).where(and(
+      eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId),
+      inArray(backupJobs.status, ['completed', 'completed_with_errors', 'partial']),
+    ));
+  }
   // The protection update below also replaces metadata.
   const recordedFormat = (snapshot?.metadata as Record<string, unknown> | null)?.manifestFormatVersion;
   if (existingSnapshot && typeof recordedFormat === 'number') {
@@ -2195,6 +2239,7 @@ export async function markBackupJobFailedIfInFlight(
       completedAt: new Date(),
       updatedAt: new Date(),
       errorLog,
+      seedResult: clearBackupWriterPhase(),
     })
     .where(
       and(
@@ -2219,7 +2264,7 @@ async function refuseSnapshotReservationMismatch(params: {
   const now = new Date();
   await db
     .update(backupJobs)
-    .set({ status: 'failed', completedAt: now, updatedAt: now, errorLog: RESERVATION_MISMATCH_MESSAGE })
+    .set({ status: 'failed', completedAt: now, updatedAt: now, errorLog: RESERVATION_MISMATCH_MESSAGE, seedResult: clearBackupWriterPhase() })
     .where(and(
       eq(backupJobs.id, params.jobId),
       eq(backupJobs.deviceId, params.deviceId),

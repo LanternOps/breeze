@@ -1,3 +1,4 @@
+import { clearBackupWriterPhase } from '../services/backupWriterPhase';
 import { RESTORE_POINT_PAYLOAD_KEY, SOFTWARE_INSTALL_SERVER_TIMEOUT_MS } from '@breeze/shared';
 import { REMOTE_SESSION_ACTIVE_MAX_AGE_MS } from '../services/remoteSessionStaleness';
 import { Job, Queue, Worker } from 'bullmq';
@@ -698,6 +699,10 @@ export async function reapStaleDeviceCommands(): Promise<number> {
         ? and(
             eq(deviceCommands.id, cmd.id),
             eq(deviceCommands.status, 'sent'),
+            cmd.type === CommandTypes.BACKUP_RESTORE
+              ? sql`${deviceCommands.payload}->'restoreProgress' IS NOT DISTINCT FROM
+                  ${JSON.stringify((cmd.payload as Record<string, unknown> | null)?.restoreProgress) ?? null}::jsonb`
+              : undefined,
             cmd.executedAt
               ? eq(deviceCommands.executedAt, cmd.executedAt)
               : isNull(deviceCommands.executedAt),
@@ -1551,6 +1556,7 @@ async function reapBackupJobRow(
       completedAt: now,
       updatedAt: now,
       errorLog,
+      seedResult: clearBackupWriterPhase(),
     })
     .where(
       and(

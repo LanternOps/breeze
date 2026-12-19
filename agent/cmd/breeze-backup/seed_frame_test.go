@@ -33,3 +33,30 @@ func TestSeedFrameRoundTrip(t *testing.T) {
 		t.Fatal(string(got), err)
 	}
 }
+
+func TestSeedMarkerZero(t *testing.T) {
+	var p backup.RunProgress
+	if err := json.Unmarshal([]byte(`{"seedBytesCoveredCumulative":true,"seedPhase":"publishing"}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(backupRunProgressFrame("cmd", p))
+	var f backupipc.BackupProgress
+	if err != nil || json.Unmarshal(b, &f) != nil {
+		t.Fatal(err)
+	}
+	b, err = json.Marshal(f)
+	if err != nil || string(b) != `{"commandId":"cmd","phase":"uploading","current":0,"total":0,"seedPhase":"publishing","seedBytesCovered":0,"seedBytesCoveredCumulative":true}` {
+		t.Fatal(string(b), err)
+	}
+}
+
+func TestSeedFrameWriterWaitAndReconcile(t *testing.T) {
+	wait := backupRunProgressFrame("cmd", backup.RunProgress{SeedPhase: "waiting_for_previous_writer"})
+	if wait.Phase != "waiting_for_previous_writer" || wait.SeedPhase != wait.Phase {
+		t.Errorf("%+v", wait)
+	}
+	frame := backupRunProgressFrame("cmd", backup.RunProgress{SeedPhase: "reconciling"})
+	if frame.SeedBytesCovered == nil || *frame.SeedBytesCovered != 0 || frame.SeedBytesCoveredCumulative {
+		t.Errorf("%+v", frame)
+	}
+}

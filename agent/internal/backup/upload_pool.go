@@ -145,6 +145,29 @@ func endsRun(err error) bool {
 		errors.Is(err, providers.ErrSeedObjectsLimit)
 }
 
+func runEndMessage(err error, seed, journal bool) string {
+	var reason string
+	switch {
+	case errors.Is(err, providers.ErrStorageSessionUnavailable):
+		reason = "The write session with the Breeze server ended or could not be renewed."
+	case errors.Is(err, providers.ErrSeedCallsLimit):
+		reason = "This seed slice reached its request limit."
+	case errors.Is(err, providers.ErrSeedObjectsLimit):
+		reason = "This seed slice reached its object limit."
+	case errors.Is(err, providers.ErrDestinationRefused):
+		reason = "The backup destination refused repeated requests."
+	default:
+		reason = "Breeze could not finish checking earlier uploads."
+	}
+	if seed {
+		return reason + " The next slice will check which uploads it can reuse."
+	}
+	if journal {
+		return reason + " The next run will resume by checking the saved progress."
+	}
+	return reason + " Breeze stopped this backup. Retry the backup."
+}
+
 // fileUploader uploads one file on a worker goroutine: measure, upload, at
 // most one retry, and the post-upload reconcile, each exactly as the serial
 // loop did them. It touches nothing the coordinator owns: no manifest, key

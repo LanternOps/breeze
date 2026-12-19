@@ -47,6 +47,7 @@ vi.mock('../../db/schema', () => ({
   },
   STALE_BACKUP_REAP_MARKER: '[stale-backup-reaper]',
   backupJobs: {
+    seedResult: 'backup_jobs.seed_result',
     id: 'backup_jobs.id',
     orgId: 'backup_jobs.org_id',
     deviceId: 'backup_jobs.device_id',
@@ -96,6 +97,7 @@ vi.mock('../../middleware/auth', () => ({
 }));
 
 vi.mock('drizzle-orm', () => ({
+  getTableColumns: (table: unknown) => table,
   and: (...conditions: unknown[]) => ({ op: 'and', conditions }),
   eq: (column: unknown, value: unknown) => ({ op: 'eq', column, value }),
   gte: (column: unknown, value: unknown) => ({ op: 'gte', column, value }),
@@ -357,7 +359,7 @@ describe('backup dashboard routes', () => {
       .mockReturnValueOnce(chainMock([{ completed: 1, failed: 1, running: 0, pending: 0 }]))
       .mockReturnValueOnce(chainMock([
         makeRecentJob({ id: 'job-bad', status: 'failed', errorLog: 'failed to upload file to s3: SlowDown' }),
-        makeRecentJob({ id: 'job-ok', status: 'completed', errorLog: null }),
+        makeRecentJob({ id: 'job-ok', status: 'completed', errorLog: null, warning: 'Check the file list' }),
       ]));
 
     const res = await app.request('/backup/dashboard');
@@ -366,6 +368,13 @@ describe('backup dashboard routes', () => {
     const { data } = await res.json();
     expect(data.latestJobs[0].failureCategory).toBe('storage');
     expect(data.latestJobs[1]).toHaveProperty('failureCategory', null);
+    expect(data.latestJobs[1]).toMatchObject({ warning: 'Check the file list', errorLog: null });
+    expect(selectMock).toHaveBeenCalledWith(expect.objectContaining({
+      job: expect.objectContaining({ warning: expect.objectContaining({ values: ['backup_jobs.seed_result'] }) }),
+    }));
+    expect(selectMock).not.toHaveBeenCalledWith(expect.objectContaining({
+      job: expect.objectContaining({ seedResult: expect.anything() }),
+    }));
     expect(data.latestJobs[0]).toHaveProperty('failureCause', null);
     expect(data.latestJobs[1]).toHaveProperty('failureCause', null);
   });
@@ -1469,7 +1478,7 @@ describe('backup dashboard routes', () => {
       selectMock
         .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]))
         .mockReturnValueOnce(chainMock([
-          inFlight({ id: 'job-waiting', transferredSize: 0 }),
+          inFlight({ id: 'job-waiting', transferredSize: 0, writerPhase: 'waiting_for_previous_writer' }),
           inFlight({ id: 'job-moving', startedAt: new Date('2026-11-05T10:02:00.000Z') }),
         ]))
         .mockReturnValueOnce(chainMock([])) // resumedAt
@@ -1484,6 +1493,7 @@ describe('backup dashboard routes', () => {
 
       const { data } = await res.json();
       const byId = Object.fromEntries(data.activeJobs.map((j: { id: string }) => [j.id, j]));
+      expect(byId['job-waiting'].writerPhase).toBe('waiting_for_previous_writer');
       expect(byId['job-waiting'].writerWaitUntil).toBe(new Date(horizon.getTime() + 15 * 60_000).toISOString());
       expect(byId['job-moving'].writerWaitUntil).toBeNull();
     });

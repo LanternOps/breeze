@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/providers"
@@ -567,5 +571,371 @@ func TestWriteProviderRestartsStalledUploadOnFreshURL(t *testing.T) {
 	}
 	if n := len(b.callsFor("objects:resolve")); n != 2 {
 		t.Fatalf("resolve calls = %d, want a fresh URL after the stall", n)
+	}
+}
+
+type writerWaitTransport struct{ calls int }
+
+func (tr *writerWaitTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	defer func() { _ = r.Body.Close() }()
+	w := httptest.NewRecorder()
+	tr.calls++
+	if tr.calls == 1 {
+		w.Header().Set("Retry-After", "125")
+		writeJSON(w, 409, map[string]string{"code": "previous_writer_active"})
+	} else {
+		writeJSON(w, 200, map[string]string{"mode": "write"})
+	}
+	return w.Result(), nil
+}
+
+func TestWriteProviderReportsWriterWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		original := retrySleep
+		defer func() { retrySleep = original }()
+		var waits []time.Duration
+		retrySleep = func(ctx context.Context, d time.Duration) error { waits = append(waits, d); return original(ctx, d) }
+		var logs strings.Builder
+		old := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+		t.Cleanup(func() { slog.SetDefault(old) })
+		p := &WriteProvider{sessionControl: &sessionControl{
+			desc: &Descriptor{baseURL: &url.URL{Scheme: "https"}, deadline: time.Now().Add(time.Hour)},
+			now:  time.Now, control: &http.Client{Transport: &writerWaitTransport{}},
+		}}
+		var progress []string
+		if hook, ok := any(p).(interface{ SetWriterWaitProgress(func(string)) }); ok {
+			hook.SetWriterWaitProgress(func(s string) { progress = append(progress, s) })
+		}
+		if err := p.call(context.Background(), "snapshot:resume", nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		const message = "waiting for the previous backup run's session to end"
+		if strings.Count(logs.String(), message) != 3 || !strings.Contains(logs.String(), "until=") || strings.Count(logs.String(), "access granted") != 1 {
+			t.Fatalf("writer wait logs = %q", logs.String())
+		}
+		if len(progress) != 4 || progress[0] != message || progress[1] != message || progress[2] != message || progress[3] != "" {
+			t.Fatalf("progress = %q", progress)
+		}
+		if len(waits) != 1 || waits[0] != 125*time.Second {
+			t.Fatal(waits)
+		}
+	})
+}
+
+type sessionRoundTrip func(*http.Request) (*http.Response, error)
+
+func (f sessionRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) {
+	defer func() { _ = r.Body.Close() }()
+	return f(r)
+}
+func transportWriter(tr http.RoundTripper) *WriteProvider {
+	return &WriteProvider{sessionControl: &sessionControl{base: context.Background(), desc: &Descriptor{baseURL: &url.URL{Scheme: "https"}, deadline: time.Now().Add(time.Hour), Scope: ScopeSnapshotWrite}, now: time.Now, control: &http.Client{Transport: tr}}}
+}
+func TestWriterWaitEnds(t *testing.T) {
+	for _, cancelRun := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			p := transportWriter(&writerWaitTransport{})
+			p.desc.deadline = time.Now().Add(time.Minute)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			want := ErrSessionUnavailable
+			if cancelRun {
+				time.AfterFunc(time.Second, cancel)
+				want = context.Canceled
+			}
+			var status []string
+			p.SetWriterWaitProgress(func(s string) { status = append(status, s) })
+			err := p.call(ctx, "snapshot:resume", nil, nil)
+			if !errors.Is(err, want) || len(status) < 2 || status[len(status)-1] != "" {
+				t.Fatalf("status=%v error=%v", status, err)
+			}
+		})
+	}
+}
+func TestLeaseTransportExhaustion(t *testing.T) {
+	for _, renew := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			p := transportWriter(sessionRoundTrip(func(r *http.Request) (*http.Response, error) { return nil, io.ErrUnexpectedEOF }))
+			p.canRenew = true
+			p.skewKnown = true
+			p.skew = time.Hour
+			p.leaseExpiresAt = p.serverNow().Add(time.Minute)
+			if err := p.ensureLease(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.call(t.Context(), "objects:resolve", nil, nil); errors.Is(err, ErrSessionUnavailable) {
+				t.Fatal(err)
+			}
+			p.renewNotBefore = time.Time{}
+			p.leaseExpiresAt = p.serverNow().Add(time.Second)
+			var err error
+			if renew {
+				time.Sleep(time.Second)
+				err = p.ensureLease(t.Context())
+			} else {
+				err = p.call(t.Context(), "objects:resolve", nil, nil)
+			}
+			if !errors.Is(err, ErrSessionUnavailable) || p.sessionLost() == nil {
+				t.Fatalf("renew=%t err=%v", renew, err)
+			}
+		})
+	}
+}
+func TestHeadPacing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls []time.Time
+		p := transportWriter(sessionRoundTrip(func(r *http.Request) (*http.Response, error) {
+			calls = append(calls, time.Now())
+			w := httptest.NewRecorder()
+			if len(calls) <= 2 {
+				w.Header().Set("Retry-After", "1")
+				writeJSON(w, 429, nil)
+			} else {
+				w.Header().Set("X-Breeze-Head-Objects-Per-Second", "1000")
+				writeJSON(w, 200, nil)
+			}
+			return w.Result(), nil
+		}))
+		if err := p.EnableSeedBudget(0); err != nil {
+			t.Fatal(err)
+		}
+		for range 5 {
+			if err := p.call(t.Context(), "objects:head", headBody{Keys: make([]string, 100)}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i := 1; i < len(calls); i++ {
+			want := 100 * time.Millisecond
+			if i <= 2 {
+				want = time.Duration(i) * time.Second
+			}
+			if got := calls[i].Sub(calls[i-1]); got != want {
+				t.Errorf("delay %d=%v want %v", i, got, want)
+			}
+		}
+		if _, left := p.SeedBudgetRemaining(); left < maxWriteObjects-300 {
+			t.Errorf("remaining=%d", left)
+		}
+	})
+}
+
+func TestConcurrentHeadPacing(t *testing.T) {
+	for _, legacy := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			sends := make(chan time.Time, 6)
+			p := transportWriter(sessionRoundTrip(func(r *http.Request) (*http.Response, error) {
+				sends <- time.Now()
+				w := httptest.NewRecorder()
+				if legacy && len(sends) == 1 {
+					w.Header().Set("Retry-After", "1")
+					writeJSON(w, 429, nil)
+				} else {
+					if !legacy {
+						w.Header().Set("X-Breeze-Head-Objects-Per-Second", "1000")
+					}
+					writeJSON(w, 200, nil)
+				}
+				return w.Result(), nil
+			}))
+			if err := p.EnableSeedBudget(0); err != nil {
+				t.Fatal(err)
+			}
+			call := func() error { return p.call(t.Context(), "objects:head", headBody{Keys: make([]string, 100)}, nil) }
+			if err := call(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 4)
+			for range 4 {
+				go func() { done <- call() }()
+			}
+			for range 4 {
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+			}
+			close(sends)
+			step, charged := 100*time.Millisecond, int64(100)
+			if legacy {
+				step, charged = time.Second, 600
+			}
+			last := <-sends
+			for now := range sends {
+				if now.Sub(last) != step {
+					t.Errorf("legacy=%v gap=%s", legacy, now.Sub(last))
+				}
+				last = now
+			}
+			if _, left := p.SeedBudgetRemaining(); left != maxWriteObjects-charged {
+				t.Fatalf("legacy=%v objects left=%d", legacy, left)
+			}
+		})
+	}
+}
+
+func TestHeadIncompleteRetry(t *testing.T) {
+	for _, code := range []string{"timeout", "forbidden", "unknown", "omitted", "no_digest", "502"} {
+		t.Run(code, func(t *testing.T) {
+			noSleep(t)
+			p, b := digestStore(t, "valid")
+			key, missing := objKey("a"), objKey("b")
+			b.objects[key] = []byte("abc")
+			original := b.controlHook
+			calls := 0
+			b.controlHook = func(op string, body map[string]any, w http.ResponseWriter) bool {
+				if op == "objects:head" {
+					calls++
+					if calls == 1 {
+						if code == "502" {
+							w.WriteHeader(502)
+							return true
+						}
+						denied := []map[string]string{{"key": missing, "code": "not_found"}}
+						if code == "no_digest" {
+							writeJSON(w, 200, map[string]any{"denied": denied, "objects": []map[string]any{{"key": key, "size": 3}}})
+							return true
+						}
+						if code != "omitted" {
+							denied = append(denied, map[string]string{"key": key, "code": code})
+						}
+						writeJSON(w, 200, map[string]any{"denied": denied})
+						return true
+					}
+					if code != "502" && len(body["keys"].([]any)) != 1 {
+						t.Error("retried a missing object")
+					}
+				}
+				return original(op, body, w)
+			}
+			got, err := p.CheckSeedDigests(t.Context(), []string{key, missing}, func(string) (int64, string, string) { return 3, "B", "kAFQmDzST7DWlj99KOF/cg==" })
+			if match, ok := got[missing]; err != nil || calls != 2 || !got[key] || !ok || match {
+				t.Fatalf("calls=%d results=%v error=%v", calls, got, err)
+			}
+			if code == "timeout" {
+				if p.HeadTimeouts() != 1 {
+					t.Error("timeout not counted")
+				}
+			}
+		})
+	}
+}
+
+func TestMultipartHeadTimeout(t *testing.T) {
+	for _, kind := range []string{"single", "multipart"} {
+		t.Run(kind, func(t *testing.T) {
+			noSleep(t)
+			p, b := digestStore(t, "valid")
+			if err := p.EnableDigests("A", "A"); err != nil {
+				t.Fatal(err)
+			}
+			key := objKey("files/data")
+			completions := 0
+			if kind == "multipart" {
+				p.singlePutMax = 1
+				completions = 1
+			}
+			b.objects[key] = []byte("old")
+			original := b.controlHook
+			b.controlHook = func(op string, body map[string]any, w http.ResponseWriter) bool {
+				if op == "objects:head" {
+					writeJSON(w, 200, map[string]any{"denied": []map[string]string{{"key": key, "code": "timeout"}}})
+					return true
+				}
+				return original(op, body, w)
+			}
+			if err := p.Upload(writeTempData(t, []byte("abc")), key); err == nil || string(b.objects[key]) != "old" || len(b.callsFor("objects:delete")) != 0 || len(b.callsFor("multipart:complete")) != completions || len(b.callsFor("objects:head")) != 2 {
+				t.Fatalf("stored=%q err=%v", b.objects[key], err)
+			}
+		})
+	}
+}
+
+func TestLostDuringRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		p := transportWriter(sessionRoundTrip(func(*http.Request) (*http.Response, error) {
+			calls++
+			w := httptest.NewRecorder()
+			if calls == 1 {
+				w.WriteHeader(503)
+			}
+			return w.Result(), nil
+		}))
+		time.AfterFunc(time.Millisecond, func() { _ = p.markLost(errors.New("expired")) })
+		if err := p.call(t.Context(), "objects:head", headBody{}, nil); !errors.Is(err, ErrSessionUnavailable) || calls != 1 {
+			t.Fatalf("calls=%d err=%v", calls, err)
+		}
+	})
+}
+
+func TestHeadRateClampAndRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls []time.Time
+		p := transportWriter(sessionRoundTrip(func(*http.Request) (*http.Response, error) {
+			calls = append(calls, time.Now())
+			w := httptest.NewRecorder()
+			w.Header().Set("X-Breeze-Head-Objects-Per-Second", "2000")
+			if len(calls) <= 2 {
+				w.Header().Set("Retry-After", "1")
+				w.Header().Set("X-Retry-After-Ms", "125")
+				if len(calls) == 2 {
+					w.Header().Set("X-Retry-After-Ms", "10")
+				}
+				w.WriteHeader(429)
+			}
+			return w.Result(), nil
+		}))
+		if err := p.EnableSeedBudget(0); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := p.call(t.Context(), "objects:head", headBody{Keys: make([]string, 100)}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if calls[1].Sub(calls[0]) != 125*time.Millisecond || calls[2].Sub(calls[1]) <= 125*time.Millisecond || calls[3].Sub(calls[2]) != 100*time.Millisecond {
+			t.Errorf("calls=%v", calls)
+		}
+		if left, objects := p.SeedBudgetRemaining(); left != maxWriteCalls-2 || objects != maxWriteObjects {
+			t.Errorf("left=%d objects=%d", left, objects)
+		}
+	})
+}
+
+func TestProbeIncompleteHead(t *testing.T) {
+	noSleep(t)
+	p, b := digestStore(t, "valid")
+	original := b.controlHook
+	b.controlHook = func(op string, body map[string]any, w http.ResponseWriter) bool {
+		if op == "objects:head" {
+			writeJSON(w, 200, map[string]any{"denied": []map[string]any{{"key": body["keys"].([]any)[0], "code": "timeout"}}})
+			return true
+		}
+		return original(op, body, w)
+	}
+	if _, _, err := p.ProbeDigests(t.Context()); err == nil || p.HeadTimeouts() != 2 {
+		t.Fatalf("err=%v timeouts=%d", err, p.HeadTimeouts())
+	}
+}
+
+func TestMultipartIncompleteRead(t *testing.T) {
+	noSleep(t)
+	p, b := digestStore(t, "valid")
+	key := objKey("files/data")
+	b.objects[key] = []byte("old")
+	b.controlHook = func(op string, _ map[string]any, w http.ResponseWriter) bool {
+		switch op {
+		case "multipart:complete":
+			w.WriteHeader(412)
+		case "objects:resolve":
+			w.WriteHeader(504)
+		default:
+			return false
+		}
+		return true
+	}
+	err := p.completeMultipart(t.Context(), key, "upload", nil, providers.UploadDigest{}, "")
+	if err == nil || len(b.callsFor("objects:resolve")) < 2 || len(b.callsFor("objects:delete")) != 0 || len(b.callsFor("multipart:complete")) != 1 {
+		t.Fatalf("stored=%q err=%v", b.objects[key], err)
 	}
 }

@@ -1,3 +1,4 @@
+import { clearBackupWriterPhase } from './backupWriterPhase';
 import { z } from 'zod';
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
@@ -9,6 +10,7 @@ import { BACKUP_SNAPSHOT_ID_MAX_LENGTH } from '../db/schema/backupConstants';
 import { UUID_REGEX } from '../utils/uuid';
 import { refreshDispatchedExpectation } from './agentWorkExpectation';
 import { findForeignSnapshotClaim } from './backupSnapshotOwnership';
+import { applyRestoreProgress } from './restoreResultPersistence';
 import { captureException } from './sentry';
 
 export const SEED_INVENTORY_TIMEOUT_MS = 12 * 60 * 60 * 1000;
@@ -24,6 +26,7 @@ const seedProgressFields = {
   seedInventoryComplete: z.boolean().optional().catch(undefined),
   seedFilesCovered: seedCount,
   seedBytesCovered: seedCount,
+  seedBytesCoveredCumulative: z.boolean().optional().catch(undefined),
   sliceSecondsLeft: seedCount,
   sliceCallsLeft: seedCount,
   sliceObjectsLeft: seedCount,
@@ -49,6 +52,9 @@ export const backupProgressPayloadSchema = z.object({
   current: z.number().nonnegative().optional(),
   total: z.number().nonnegative().optional(),
   filesDone: z.number().nonnegative().optional(),
+  filesRestored: z.number().int().nonnegative().max(2_147_483_647).optional(),
+  bytesProcessed: z.number().int().nonnegative().optional(),
+  bytesRestored: z.number().int().nonnegative().optional(),
   filesTotal: z.number().nonnegative().optional(),
   // #11014: files (and their source bytes) the run has finished CHECKING
   // before deciding whether to upload them — the resume pass over the
@@ -165,9 +171,8 @@ function parseBackupProgressPayload(
  * unknown job, agent mismatch, or terminal status — this is a best-effort
  * live-progress signal, not a source of truth for job completion.
  *
- * Keys only on `backup_jobs` rows: a `commandId` matching no backup job is
- * ignored, so restore progress continues to be handled/dropped exactly as
- * before this change.
+ * File restores with completed counters use the device command ID. Older
+ * per-file messages without those counters retain the unmatched cache.
  */
 export async function applyBackupProgress(params: {
   agentId: string;
@@ -198,6 +203,13 @@ export async function applyBackupProgress(params: {
     return { applied: false, reason: 'invalid-payload' };
   }
   const progress = parsed.payload;
+  if (progress.filesRestored !== undefined && progress.bytesRestored !== undefined) {
+    const applied = await applyRestoreProgress(
+      params.agentId, params.commandId, progress.filesRestored, progress.bytesRestored, progress.phase,
+      progress.current, progress.bytesProcessed,
+    );
+    return applied ? { applied } : { applied: false, reason: 'not-found' };
+  }
 
   const [job] = await db
     .select({
@@ -264,7 +276,22 @@ export async function applyBackupProgress(params: {
       Object.hasOwn(seedProgressFields, key) && value !== undefined);
     if (fields.length) {
       const frame = JSON.stringify(Object.fromEntries(fields));
-      const merged = sql`COALESCE(${backupJobs.seedResult}, '{}'::jsonb) || ${frame}::jsonb`;
+      let merged = sql`COALESCE(${backupJobs.seedResult}, '{}'::jsonb) || ${frame}::jsonb`;
+      // Progress is provisional. Keep it on the job until attestation so a
+      // failed attempt cannot inflate the next checkpoint's verified total.
+      if (progress.seedBytesCovered !== undefined && !progress.seedBytesCoveredCumulative) {
+        const covered = sql`GREATEST(
+          ${progress.seedBytesCovered}::bigint,
+          (${backupJobs.seedResult}->>'seedBytesCovered')::bigint,
+          (SELECT s.bytes_covered FROM backup_seed_series s
+           WHERE s.id = ${backupJobs.seedSeriesId} AND s.org_id = ${backupJobs.orgId}
+             AND s.device_id = ${backupJobs.deviceId} AND s.epoch = ${backupJobs.seedBaseEpoch})
+        )`;
+        merged = sql`${merged} || jsonb_build_object('seedBytesCovered', ${covered})`;
+        updateSet.totalSize = covered;
+      } else if (progress.seedBytesCovered !== undefined) {
+        updateSet.totalSize = progress.seedBytesCovered;
+      }
       updateSet.seedResult = merged;
       const count = progress.seedFilesInventoried;
       if (count !== undefined) {
@@ -274,6 +301,12 @@ export async function applyBackupProgress(params: {
           COALESCE(${backupJobs.startedAt}, ${nowSql}) + ${SEED_INVENTORY_TIMEOUT_MS} * interval '1 millisecond')`);
       }
     }
+  } else if (progress.seedPhase === 'waiting_for_previous_writer') {
+    // An ordinary job can wait at the same writer fence as a seed.
+    const frame = JSON.stringify({seedPhase: progress.seedPhase});
+    updateSet.seedResult = sql`COALESCE(${backupJobs.seedResult}, '{}'::jsonb) || ${frame}::jsonb`;
+  } else if (progress.seedPhase === 'scanning') {
+    updateSet.seedResult = clearBackupWriterPhase();
   }
   if (advanced.length > 0) {
     updateSet.lastProgressAt = sql`CASE WHEN ${sql.join(advanced, sql` OR `)} THEN ${nowSql} ELSE ${backupJobs.lastProgressAt} END`;
@@ -296,8 +329,11 @@ export async function applyBackupProgress(params: {
   }
   // Only set totalSize when the agent reports a positive value — a 0 (or
   // omitted) total must not clobber a previously-reported total.
-  if (progress.total !== undefined && progress.total > 0) {
-    updateSet.totalSize = progress.total;
+  // Once a seed reports coverage, totalSize tracks logical bytes covered,
+  // including carried files. Sparse transfer estimates cannot replace it.
+  if (updateSet.totalSize === undefined && progress.total !== undefined && progress.total > 0) {
+    updateSet.totalSize = job.seedOrdinal == null ? progress.total
+      : sql`COALESCE((${backupJobs.seedResult}->>'seedBytesCovered')::bigint, ${progress.total}::bigint)`;
   }
   if (progress.filesDone !== undefined) {
     updateSet.fileCount = progress.filesDone;

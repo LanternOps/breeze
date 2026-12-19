@@ -12,6 +12,9 @@ const THIRTY_MINUTES = 30 * 60 * 1000;
 const TWO_HOURS = 2 * 60 * 60 * 1000;
 const THREE_HOURS = 3 * 60 * 60 * 1000;
 const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
+// Very large restores over slow links can take days, but no command or
+// snapshot read session should be kept alive indefinitely.
+export const FILE_RESTORE_MAX_MS = 7 * TWENTY_FOUR_HOURS;
 const DEFAULT_TIMEOUT_MS = THIRTY_MINUTES;
 // Extra buffer on top of a script's own timeout, so the agent-side timeout
 // always fires first. Exported because the stale reaper needs it as the floor
@@ -136,7 +139,6 @@ const MEDIUM_TIMEOUT_TYPES = new Set<string>([
   CommandTypes.SECURITY_THREAT_QUARANTINE,
   CommandTypes.SECURITY_THREAT_REMOVE,
   CommandTypes.SECURITY_THREAT_RESTORE,
-  CommandTypes.BACKUP_RESTORE,
   // Vendor updates (#11065): the vendor CLI exports then imports its settings,
   // which takes minutes. The 30-minute tier fits (the 2-hour LONG tier is for
   // the run, which downloads a tool and flashes firmware); listed explicitly so
@@ -384,6 +386,13 @@ export function getCommandTimeoutMs(
   if (BACKUP_VERIFY_COMMAND_TYPES.has(commandType)) {
     return backupVerifyBudgetMsFromPayloadValue(payload?.timeBudgetSeconds);
   }
+  // The reaper measures from the original claim. Add the elapsed time
+  // at the last accepted progress frame to the idle window and reply grace.
+  if (commandType === CommandTypes.BACKUP_RESTORE) {
+    const elapsed = (payload?.restoreProgress as { elapsedMs?: unknown } | undefined)?.elapsedMs;
+    const offset = typeof elapsed === 'number' && Number.isSafeInteger(elapsed) && elapsed > 0 ? elapsed : 0;
+    return Math.min(FILE_RESTORE_MAX_MS, offset + THIRTY_MINUTES) + FIVE_MINUTES;
+  }
   if (SHORT_TIMEOUT_TYPES.has(commandType)) return FIVE_MINUTES;
   if (MEDIUM_TIMEOUT_TYPES.has(commandType)) return THIRTY_MINUTES;
   if (RESTORE_TIMEOUT_TYPES.has(commandType)) return WHOLE_MACHINE_RESTORE_TIMEOUT_MS;
@@ -418,6 +427,7 @@ export function getCommandUndeliveredTimeoutMs(
   commandType: string,
   payload?: Record<string, unknown> | null,
 ): number {
+  if (commandType === CommandTypes.BACKUP_RESTORE) return THIRTY_MINUTES;
   if (BACKUP_VERIFY_COMMAND_TYPES.has(commandType)) return BACKUP_VERIFY_BASE_BUDGET_MS;
   return getCommandTimeoutMs(commandType, payload);
 }

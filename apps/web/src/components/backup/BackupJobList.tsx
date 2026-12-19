@@ -63,9 +63,11 @@ type BackupJobRaw = {
   totalFiles?: number | null;
   lastProgressAt?: string | null;
   lastKeepaliveAt?: string | null;
+  writerPhase?: 'waiting_for_previous_writer';
   writerWaitUntil?: string | null;
   errorCount?: number | null;
   errorLog?: string | null;
+  warning?: string | null;
   failureCategory?: BackupFailureCategory | null;
   failureCause?: BackupFailureCause | null;
   // Absent on an older API during a rolling deploy.
@@ -112,6 +114,7 @@ type BackupJob = {
   lastProgressAt: string | null;
   lastKeepaliveAt: string | null;
   // #12693: when a run held back by an interrupted earlier run may start.
+  writerPhase?: 'waiting_for_previous_writer';
   writerWaitUntil: string | null;
 };
 
@@ -218,7 +221,7 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
   // #9543: skipped reparse points are informational, not errors — keep them
   // out of the Errors column so the real failure text is what shows there.
   const status = normalizeStatus(raw.status);
-  const rawErrorLog = splitReparseSkipNotice(cleanedJobLog(raw.errorLog)).diagnostic;
+  const rawErrorLog = splitReparseSkipNotice(cleanedJobLog(raw.errorLog ?? raw.warning)).diagnostic;
   const skipped = isSkippedBackupMessage(status, rawErrorLog);
   const cleanedErrorLog = skipped && rawErrorLog ? formatSkipReason(rawErrorLog, formatTime) : translateSeedLog(rawErrorLog, t);
   return {
@@ -239,11 +242,13 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
     totalFiles: raw.totalFiles ?? null,
     lastProgressAt: raw.lastProgressAt ?? null,
     lastKeepaliveAt: raw.lastKeepaliveAt ?? null,
+    writerPhase: raw.writerPhase,
     writerWaitUntil: raw.writerWaitUntil ?? null,
     errorCount: raw.errorCount ?? 0,
     errorDetail: cleanedErrorLog,
     skipped,
-    errorSeverity: skipped || status === 'checkpointed' ? 'neutral' : status === 'completed' ? 'warning' : 'error',
+    errorSeverity: skipped ? 'neutral' : raw.warning || status === 'completed' ? 'warning'
+      : status === 'checkpointed' ? 'neutral' : 'error',
     failureCategory: raw.failureCategory ?? null,
     failureCause: raw.failureCause ?? null,
     dataAccounting: raw.dataAccounting ?? null,
@@ -591,12 +596,13 @@ export default function BackupJobList() {
                 const etaMs = isRunning && !job.seeding && !isStalled
                   ? estimateRemainingMs({ transferredSize: job.transferredSize, totalSize: job.totalSizeBytes }, speedBps)
                   : null;
+                const writerWaiting = isRunning && job.writerPhase === 'waiting_for_previous_writer';
                 const writerWaitMs = writerWaitRemainingMs(
                   { status: job.status, writerWaitUntil: job.writerWaitUntil },
                   Date.now(),
                 );
                 const details = jobDetails[job.id];
-                const detailNotes = splitReparseSkipNotice(translateSeedLog(cleanedJobLog(details?.errorLog), t));
+                const detailNotes = splitReparseSkipNotice(translateSeedLog(cleanedJobLog(details?.errorLog ?? details?.warning), t));
                 const detailSkipped = isSkippedBackupMessage(job.status, detailNotes.diagnostic);
                 const detailText = detailSkipped && detailNotes.diagnostic
                   ? formatSkipReason(detailNotes.diagnostic, formatTime)
@@ -639,14 +645,15 @@ export default function BackupJobList() {
                               {t('backupJobList.failedCount', { count: job.errorCount })}
                             </span>
                           )}
-                          {writerWaitMs != null && (
+                          {(writerWaiting || writerWaitMs != null) && (
                             <span
                               data-testid="backup-job-writer-wait"
                               title={t('backupJobList.writerWaitExplain')}
                               className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-1 text-xs font-medium text-primary"
                             >
                               <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                              {`${t('backupJobList.writerWaitLabel')} · ${t('backupJobList.writerWaitRemaining', { value: formatEta(writerWaitMs) })}`}
+                              {writerWaiting ? t('seedSeries.waiting_for_previous_writer') : t('backupJobList.writerWaitLabel')}
+                              {writerWaitMs != null && ` · ${t('backupJobList.writerWaitRemaining', { value: formatEta(writerWaitMs) })}`}
                             </span>
                           )}
                           {isStalled && (
@@ -676,7 +683,7 @@ export default function BackupJobList() {
                               />
                             </div>
                             <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-                              {job.seeding && writerWaitMs == null && (
+                              {job.seeding && !writerWaiting && writerWaitMs == null && (
                                 <span data-testid="backup-job-uploading">{t('seedJobs.uploading')}</span>
                               )}
                               {percent != null && (
@@ -802,7 +809,7 @@ export default function BackupJobList() {
                           {writerWaitMs != null && (
                             <p data-testid="backup-job-writer-wait-detail" className="mt-4 text-sm text-muted-foreground">
                               <span className="font-medium text-foreground">
-                                {`${t('backupJobList.writerWaitLabel')} · ${t('backupJobList.writerWaitRemaining', { value: formatEta(writerWaitMs) })}.`}
+                                {`${writerWaiting ? t('seedSeries.waiting_for_previous_writer') : t('backupJobList.writerWaitLabel')} · ${t('backupJobList.writerWaitRemaining', { value: formatEta(writerWaitMs) })}.`}
                               </span>{' '}
                               {t('backupJobList.writerWaitExplain')}
                             </p>
@@ -846,7 +853,7 @@ export default function BackupJobList() {
                               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                                 {detailSkipped
                                   ? t('failureCategory.skipped.label')
-                                  : job.status === 'completed' && detailText
+                                  : job.errorSeverity === 'warning' && detailText
                                     ? t('backupJobList.warningLabel')
                                     : t('backupJobList.errorLog')}
                               </p>
@@ -858,7 +865,7 @@ export default function BackupJobList() {
                               <pre
                                 className={cn(
                                   'mt-1 whitespace-pre-wrap rounded-md border bg-background px-3 py-2 text-xs',
-                                  job.status === 'completed' && detailText ? 'border-warning/40 text-warning' : 'text-foreground'
+                                  job.errorSeverity === 'warning' && detailText ? 'border-warning/40 text-warning' : 'text-foreground'
                                 )}
                               >
                                 {detailText ?? 'No error log recorded.'}

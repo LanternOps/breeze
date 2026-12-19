@@ -29,6 +29,7 @@
   },
   "seedSeries": {
     "title": "Erstsicherung",
+    "waiting_for_previous_writer": "Warten auf das Ende der vorherigen Sicherungssitzung",
     "inventorying": "Dateibestand wird erfasst",
     "seeding": "Dateien werden gesichert",
     "reconciling": "Änderungen werden abgeglichen",

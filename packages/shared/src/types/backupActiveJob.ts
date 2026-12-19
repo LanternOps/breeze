@@ -34,4 +34,6 @@ export type ActiveBackupJob = {
    * waiting. Absent on an older API during a rolling deploy.
    */
   writerWaitUntil?: string | null;
+  /** The agent is waiting even when the API cannot estimate the release time. */
+  writerPhase?: 'waiting_for_previous_writer';
 };

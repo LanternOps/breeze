@@ -10,14 +10,15 @@ import (
 // A zero sink is the live collector. It never opens a spool or encodes
 // records. Insertion order is the walk sequence in either representation.
 type walkSink struct {
-	options walkOptions
-	files   []backupFile
-	sorted  *extsort.Sorter
-	seq     uint64
+	permissions *sdTable
+	options     walkOptions
+	files       []backupFile
+	sorted      *extsort.Sorter
+	seq         uint64
 }
 
 func newWalkSink(dir *extsort.Dir, budget int) *walkSink {
-	return &walkSink{options: walkOptions{dir: dir}, sorted: dir.New(budget, walkLess)}
+	return &walkSink{permissions: newFileSDTable(), options: walkOptions{dir: dir}, sorted: dir.New(budget, walkLess)}
 }
 
 func (s *walkSink) add(f backupFile) error {
@@ -27,6 +28,8 @@ func (s *walkSink) add(f backupFile) error {
 		s.files = append(s.files, f)
 		return nil
 	}
+	f.walkSlot = s.permissions.index(f.sd)
+	f.sd = nil
 	b, err := encodeWalkRecord(f, seq)
 	if err != nil {
 		return err
@@ -48,7 +51,31 @@ func duplicatePath(a, b string) bool {
 	return true
 }
 
+func (s *walkSink) resolve(f *backupFile) error {
+	switch {
+	case f.walkSlot == 0:
+		return nil
+	case f.walkSlot == sdOverflow:
+		f.sd = []byte(overflowRecord)
+	case f.walkSlot < 0 || s.permissions == nil || f.walkSlot > len(s.permissions.blobs):
+		return errInvalidWalkRecord
+	default:
+		f.sd = s.permissions.blobs[f.walkSlot-1]
+	}
+	f.walkSlot = 0
+	return nil
+}
+
 func (s *walkSink) drain(visit func(backupFile) error) error {
+	return s.drainSlots(func(f backupFile) error {
+		if err := s.resolve(&f); err != nil {
+			return err
+		}
+		return visit(f)
+	})
+}
+
+func (s *walkSink) drainSlots(visit func(backupFile) error) error {
 	if s.sorted == nil {
 		for _, f := range s.sortedFiles() {
 			if err := visit(f); err != nil {

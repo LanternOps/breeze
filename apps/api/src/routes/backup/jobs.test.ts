@@ -44,6 +44,7 @@ vi.mock('../../db', () => ({
 vi.mock('../../db/schema', () => ({
   patchPolicies: {},
   backupJobs: {
+    seedResult: 'backup_jobs.seed_result',
     id: 'backupJobs.id',
     orgId: 'backupJobs.orgId',
     deviceId: 'backupJobs.deviceId',
@@ -81,6 +82,7 @@ vi.mock('../../db/schema', () => ({
 }));
 
 vi.mock('drizzle-orm', () => ({
+  getTableColumns: (table: unknown) => table,
   and: (...conditions: unknown[]) => ({ op: 'and', conditions }),
   eq: (column: unknown, value: unknown) => ({ op: 'eq', column, value }),
   desc: (value: unknown) => ({ op: 'desc', value }),
@@ -213,6 +215,14 @@ describe('backup jobs routes', () => {
       queueBackupStopCommandMock.mockResolvedValue({});
     };
 
+    it('clears the writer phase when cancelling a running backup', async () => {
+      wireCancel({ ...pendingJob(null), status: 'running' });
+      const res = await app.request(`/jobs/${JOB_ID}/cancel`, { method: 'POST' });
+      expect(res.status).toBe(200);
+      const set = updateMock.mock.results[0]!.value.set.mock.calls[0][0];
+      expect(set.seedResult.strings.join('')).toContain("- 'seedPhase'");
+    });
+
     it('queues no stop: nothing was sent, and a pre-queue helper would stop the whole device', async () => {
       wireCancel(pendingJob(new Date(Date.now() + 3_600_000)));
 
@@ -314,6 +324,31 @@ describe('backup jobs routes', () => {
     }));
   });
 
+  it('presents real file failures as errors even when a snapshot was saved', async () => {
+    selectMock.mockReturnValueOnce(makeSelectChain([{
+      job: makeJob({
+        status: 'completed_with_errors', errorLog: 'Three files failed',
+        warning: 'Check the file list',
+      }),
+    }]));
+    const res = await app.request('/jobs');
+    const { data } = await res.json();
+    expect(data[0].errorLog).toBe('Three files failed');
+    expect(data[0]).not.toHaveProperty('warning');
+  });
+
+  it('GET /jobs shows an interrupted backup without exposing the marker', async () => {
+    selectMock.mockReturnValueOnce(makeSelectChain([{
+      job: makeJob({ status: 'failed', errorLog: 'Run interrupted', agentRestarted: true }),
+    }]));
+    const {data} = await (await app.request('/jobs')).json();
+    expect(data[0]).toMatchObject({failureCategory: 'cancelled', failureCause: 'agent_restarted'});
+    expect(data[0]).not.toHaveProperty('agentRestarted');
+    expect(selectMock).toHaveBeenCalledWith(expect.objectContaining({
+      job: expect.objectContaining({agentRestarted: expect.anything()}),
+    }));
+  });
+
   it('GET /jobs returns failureCategory per row', async () => {
     selectMock.mockReturnValueOnce(makeSelectChain([
       {
@@ -323,7 +358,7 @@ describe('backup jobs routes', () => {
         configName: 'Primary Backup',
       },
       {
-        job: makeJob({ id: 'job-ok', status: 'completed', errorLog: null }),
+        job: makeJob({ id: 'job-ok', status: 'completed', errorLog: null, warning: 'Check the file list' }),
         deviceName: 'Device',
         deviceHostname: 'host',
         configName: 'Primary Backup',
@@ -337,6 +372,13 @@ describe('backup jobs routes', () => {
     expect(data[0].failureCategory).toBe('device_offline');
     // Explicit null, not a dropped key: "nothing failed" is an answer.
     expect(data[1]).toHaveProperty('failureCategory', null);
+    expect(data[1]).toMatchObject({ warning: 'Check the file list', errorLog: null });
+    expect(selectMock).toHaveBeenCalledWith(expect.objectContaining({
+      job: expect.objectContaining({ warning: expect.objectContaining({ values: ['backup_jobs.seed_result'] }) }),
+    }));
+    expect(selectMock).not.toHaveBeenCalledWith(expect.objectContaining({
+      job: expect.objectContaining({ seedResult: expect.anything() }),
+    }));
     expect(data[0]).toHaveProperty('failureCause', null);
     expect(data[1]).toHaveProperty('failureCause', null);
   });
@@ -537,6 +579,14 @@ describe('backup jobs routes', () => {
   });
 
   describe('writerWaitUntil (#12693)', () => {
+    it('shows the writer phase without a projected wait time', async () => {
+      const running = row('running');
+      selectMock.mockReturnValueOnce(makeSelectChain([{ ...running, job: { ...running.job, writerPhase: 'waiting_for_previous_writer' } }]))
+        .mockReturnValueOnce(makeSelectChain([])).mockReturnValueOnce(makeSelectChain([]));
+      const res = await app.request('/jobs/job-1');
+      expect((await res.json()).writerPhase).toBe('waiting_for_previous_writer');
+    });
+
     const horizon = () => new Date(Date.now() + 3 * 60_000);
     const sess = (id: string, over: Record<string, unknown> = {}) => ({
       id, jobId: 'job-1', reservationSnapshotId: 'snap-1', revokedAt: null, createdAt: new Date(), urlHorizonAt: null, deletingSince: null, ...over,

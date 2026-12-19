@@ -14,6 +14,7 @@ export type SeedSeries = {
   id: string;
   deviceId: string;
   backupMode: string | null;
+  writerPhase?: 'waiting_for_previous_writer';
   phase: 'inventorying' | 'seeding' | 'reconciling';
   hold: 'paused' | 'stalled' | 'unsupported_destination' | 'waiting_for_window' | 'helper_downgraded' | null;
   holdReason: string | null;
@@ -165,7 +166,7 @@ export function SeedSeriesRow({ series, timezone, canExecute, onRefresh }: Props
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-medium">
           {t('seedSeries.title')} · <span data-testid="seed-mode">{t(/* i18n-dynamic */ `deviceBackupTab.activeJobs.mode.${series.backupMode ?? 'file'}`)}</span>
-          {' · '}<span data-testid="seed-phase">{t(/* i18n-dynamic */ `seedSeries.${series.phase}`)}</span>
+          {' · '}<span data-testid="seed-phase">{t(/* i18n-dynamic */ `seedSeries.${series.writerPhase ?? series.phase}`)}</span>
         </h3>
         {canExecute && holdReason !== 'seeding_disabled' && (
           <button type="button" data-testid={`seed-${action}`} className={buttonClass}

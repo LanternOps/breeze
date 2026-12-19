@@ -1218,6 +1218,37 @@ describe('validateAgentToken — tenant-status gate', () => {
     expect(result.ok).toBe(true);
   });
 
+  it.each([
+    { report: undefined, watchdog: false },
+    { report: '[invalid', watchdog: false },
+    { report: '[]', watchdog: true },
+    { report: '[]', watchdog: false },
+  ])('backup startup with report $report and watchdog $watchdog', async ({ report, watchdog }) => {
+    const startup = await import('../services/backupStartup');
+    const reconcile = startup.reconcileBackupStartup;
+    const update = vi.fn(() => { throw new Error('database error'); });
+    const check = vi.spyOn(startup, 'reconcileBackupStartup').mockImplementation((_db, agent, value, received) =>
+      reconcile({ update }, agent, value, received));
+    try {
+      const headers = new Headers();
+      if (report) headers.set('X-Breeze-Backup-In-Flight', report);
+      headers.set('Authorization', `Bearer ${TOKEN}`);
+      queueDeviceSelect(watchdog
+        ? { ...deviceRow, watchdogTokenHash: deviceRow.agentTokenHash, agentTokenHash: null }
+        : deviceRow);
+      vi.mocked(rateLimiter).mockResolvedValue({ allowed: true, remaining: 5, resetAt: new Date() });
+      const upgrade = vi.fn(async () => new Response('ws'));
+      const app = createAgentWsRoutes((() => upgrade) as any);
+      const response = await app.request('/agent-1/ws', { headers });
+      expect(response.status).toBe(watchdog ? 401 : 200);
+      expect(upgrade).toHaveBeenCalledTimes(watchdog ? 0 : 1);
+      expect(check).toHaveBeenCalledTimes(report && !watchdog ? 1 : 0);
+      expect(update).toHaveBeenCalledTimes(report === '[]' && !watchdog ? 1 : 0);
+    } finally {
+      check.mockRestore();
+    }
+  });
+
   it('never runs the upgrade handler for a parked device', async () => {
     queueDeviceSelect({ ...deviceRow, organizationType: 'unassigned_pool' });
     const logSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -4478,7 +4509,7 @@ describe('backup command_result non-terminal guards (guard ordering integration)
     const seed = {
       seedCoverageKind: 'seed_checkpoint', seedSeriesId: jobId, seedOrdinal: 2, seedBaseEpoch: 1,
       seedCaptureStartedAt: '2026-12-08T10:00:00Z', seedCaptureEndedAt: '2026-12-08T11:00:00Z',
-      seedCutoffAt: '2026-12-08T10:00:00Z', seedFilesCovered: 5, seedBytesCovered: 100,
+      seedCutoffAt: '2026-12-08T10:00:00Z', seedFilesCovered: 5, seedBytesCovered: 100, seedBytesCoveredCumulative: true,
       seedFilesInventoried: 6, seedBytesInventoried: 120, seedFilesCarried: 4, seedFilesReplaced: 1,
       seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 0, seedBytesRemaining: 20,
       seedInventoryComplete: true, seedStopReason: 'slice_time', seedUnknownSubtrees: 0,

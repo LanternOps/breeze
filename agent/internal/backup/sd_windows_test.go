@@ -246,7 +246,7 @@ func TestRestore_AppliesSecurityDescriptor(t *testing.T) {
 	}
 	agg := 0
 	for _, w := range result.Warnings {
-		if strings.HasPrefix(w, "1 entries had no security descriptor recorded") {
+		if strings.HasPrefix(w, "1 item inherited permissions from the restore folder because the backup did not contain permission details") {
 			agg++
 		}
 	}
@@ -260,6 +260,7 @@ func TestRestore_AppliesSecurityDescriptor(t *testing.T) {
 // lands on the recreated directory, and the file beneath it is still
 // restored (the DACL went on after it was placed).
 func TestRestore_AppliesDirectorySecurityDescriptor(t *testing.T) {
+	t.Run("selected folder and inherited child", testSelectedFolderSecurity)
 	srcDir := filepath.Join(t.TempDir(), "dirsd")
 	if err := os.Mkdir(srcDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -407,4 +408,96 @@ func tokenPrivilegeForTest(t *testing.T, name string) (attrs uint32, held bool) 
 		}
 	}
 	return 0, false
+}
+
+// Run under the Windows CI job's named directory-restore test.
+func testSelectedFolderSecurity(t *testing.T) {
+	if !privilegeHeldForTest(t, "SeRestorePrivilege") {
+		t.Skip("setting a SYSTEM owner requires SeRestorePrivilege")
+	}
+	dir := filepath.Join(t.TempDir(), "folder")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(dir, "child.txt")
+	systemFile := filepath.Join(dir, "system.txt")
+	func() {
+		defer enableRestoreSDPrivileges()()
+		desc, err := windows.SecurityDescriptorFromString("O:SYG:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;FR;;;AU)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner, _, err := desc.Owner()
+		if err != nil {
+			t.Fatal(err)
+		}
+		group, _, err := desc.Group()
+		if err != nil {
+			t.Fatal(err)
+		}
+		acl, _, err := desc.DACL()
+		if err != nil {
+			t.Fatal(err)
+		}
+		const info = windows.OWNER_SECURITY_INFORMATION | windows.GROUP_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION
+		if err := windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, info, owner, group, acl, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(child, []byte("data"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(systemFile, []byte("protected"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := windows.SetNamedSecurityInfo(systemFile, windows.SE_FILE_OBJECT, info, owner, group, acl, nil); err != nil {
+			t.Fatal(err)
+		}
+		admin, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := windows.SetNamedSecurityInfo(child, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, admin, nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	read := func(path string) []byte {
+		sd, err := fileSecurity(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sd
+	}
+	folderSD, childSD := read(dir), read(child)
+	folderText, childText := sdBytesToSDDLForTest(t, folderSD), sdBytesToSDDLForTest(t, childSD)
+	if !strings.HasPrefix(folderText, "O:SYG:BAD:P") || !strings.HasPrefix(childText, "O:BA") || !strings.Contains(childText, ";ID;") {
+		t.Fatalf("unexpected source descriptors %q and %q", folderText, childText)
+	}
+	systemText := sdBytesToSDDLForTest(t, read(systemFile))
+	if !strings.HasPrefix(systemText, "O:SYG:BAD:P") {
+		t.Fatalf("unexpected file permissions %q", systemText)
+	}
+	root := filepath.Dir(dir)
+	other := createTempFile(t, root, "other.txt", "other")
+	provider := privateTestLocalProvider(t, t.TempDir())
+	manager := NewBackupManager(BackupConfig{Provider: provider, Paths: []string{root}, CaptureSecurityDescriptors: true, StagingDir: privateStreamStage(t, t.TempDir())})
+	job, err := manager.RunBackupContext(t.Context(), nil)
+	if err != nil || job.Snapshot == nil || job.FilesBackedUp != 4 {
+		t.Fatalf("backup = %+v, %v", job, err)
+	}
+	id := job.Snapshot.ID
+	target := t.TempDir()
+	result, err := RestoreFromSnapshot(provider, RestoreConfig{SnapshotID: id, TargetPath: target, SelectedPaths: []string{dir}}, nil)
+	if err != nil || result.FilesRestored != 3 || result.FilesFailed != 0 {
+		t.Fatalf("restore = %+v, %v", result, err)
+	}
+	if _, err := os.Stat(restoredPathForTest(t, target, other)); !os.IsNotExist(err) {
+		t.Fatalf("unselected item stat = %v", err)
+	}
+	for path, want := range map[string]string{dir: folderText, child: childText, systemFile: systemText} {
+		got := sdBytesToSDDLForTest(t, read(restoredPathForTest(t, target, path)))
+		// Windows computes the AI state. Compare the inheritance flags on the ACEs themselves.
+		if strings.ReplaceAll(got, "AI", "") != strings.ReplaceAll(want, "AI", "") {
+			t.Errorf("%s got %q, want %q", path, got, want)
+		}
+	}
 }

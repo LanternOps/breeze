@@ -131,7 +131,12 @@ func TestDigestRetryAfterHeadFailure(t *testing.T) {
 				}
 				return original(op, body, w)
 			}
-			if err := p.Upload(writeTempData(t, []byte("abc")), key); err != nil || string(b.objects[key]) != "abc" || len(b.callsFor("objects:head")) == 0 {
+			err := p.Upload(writeTempData(t, []byte("abc")), key)
+			if multi {
+				if err == nil || string(b.objects[key]) != "old" || len(b.callsFor("objects:delete")) != 0 || len(b.callsFor("objects:head")) != 2 {
+					t.Fatalf("incomplete HEAD after 412: %v", err)
+				}
+			} else if err != nil || string(b.objects[key]) != "abc" || len(b.callsFor("objects:head")) == 0 {
 				t.Fatalf("retry: %v", err)
 			}
 		})

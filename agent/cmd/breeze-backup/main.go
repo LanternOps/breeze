@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -282,16 +283,19 @@ func initLogging(cfg *config.Config) func() {
 	}
 	logging.Init(cfg.LogFormat, cfg.LogLevel, output)
 
-	// Go runtime panics write to fd 2, which bypasses slog entirely and would
-	// otherwise go to NUL under the service. Point stderr at its own plain
-	// file rather than the rotating writer: rotation renames the file out from
-	// under any handle we hand off, and a panic trace split across a rotation
-	// boundary is worse than useless. Panics are rare, so this stays tiny.
+	// Go runtime panics bypass slog and would otherwise go to NUL under
+	// the service. Keep a separate plain file: rotation could split the
+	// trace. SetCrashOutput duplicates the handle for crashes only, leaving
+	// ordinary stderr diagnostics out of the panic log.
 	if pf, err := os.OpenFile(
 		filepath.Join(logDir, "backup-panic.log"),
 		os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600,
 	); err == nil {
-		redirectStderr(pf)
+		err = debug.SetCrashOutput(pf, debug.CrashOptions{})
+		_ = pf.Close()
+		if err != nil {
+			slog.Warn("Could not enable the backup crash log. Backup will continue without it.", "error", err)
+		}
 	}
 
 	// We are spawned by the agent service and run as SYSTEM/root, so the full
@@ -317,6 +321,7 @@ func initLogging(cfg *config.Config) func() {
 }
 
 func runBackupHelper() {
+	agentHelper = true
 	if socketPath == "" {
 		socketPath = ipc.DefaultSocketPath()
 	}
@@ -344,6 +349,7 @@ func runBackupHelper() {
 	if err := procspawn.EnableInAgentCgroup(); err != nil {
 		log.Error("cannot place backup child processes outside the agent cgroup", "error", err.Error())
 	}
+	backup.CleanupRestoreScratch(backupRestoreWorkRoot())
 	helperStagingDir = resolveBackupStagingDir(cfg.BackupStagingDir)
 	// #5460: a helper killed mid-export never ran its deferred cleanup; reclaim
 	// those VM-sized dirs from every place they could have been staged.
@@ -548,10 +554,8 @@ func initBackupManager(cfg *config.Config) *backup.BackupManager {
 		Retention:          retention,
 		VSSEnabled:         cfg.BackupVSSEnabled,
 		SystemStateEnabled: cfg.BackupSystemStateEnabled,
-		// W06: paths are always set here (guard above), so system state ON is
-		// the whole-machine shape — capture NTFS security descriptors exactly
-		// as managerFromBackupRunPayload does for a wholeMachine run.
-		CaptureSecurityDescriptors: cfg.BackupSystemStateEnabled,
+		// Capture NTFS permissions for both file and whole-machine backups.
+		CaptureSecurityDescriptors: true,
 		StagingDir:                 stagingDir,
 		AgentID:                    cfg.AgentID,
 		AgentVersion:               version,
@@ -1228,8 +1232,20 @@ func (c *runCompletion) finish(job *backup.BackupJob, err error, syncVault func(
 
 // backupRunProgressFrame is the wire frame for one backup_run progress report.
 func backupRunProgressFrame(commandID string, p backup.RunProgress) backupipc.BackupProgress {
+	var covered *int64
+	switch p.SeedPhase {
+	case "inventorying", "seeding", "reconciling", "publishing":
+		covered = &p.SeedBytesCovered
+	}
+	if p.SeedBytesCoveredCumulative || p.SeedBytesCovered != 0 {
+		covered = &p.SeedBytesCovered
+	}
+	phase := "uploading"
+	if p.SeedPhase == "waiting_for_previous_writer" || p.SeedPhase == "scanning" {
+		phase = p.SeedPhase
+	}
 	return backupipc.BackupProgress{
-		CommandID: commandID, Phase: "uploading",
+		CommandID: commandID, Phase: phase,
 		Current: p.BytesDone, Total: p.BytesTotal,
 		FilesDone: p.FilesDone, FilesTotal: p.FilesTotal,
 		// The resume/dedupe check counters (#11014): the server counts their
@@ -1241,7 +1257,7 @@ func backupRunProgressFrame(commandID string, p backup.RunProgress) backupipc.Ba
 		SeedPhase:  p.SeedPhase, SeedFilesInventoried: p.SeedFilesInventoried,
 		SeedBytesInventoried: p.SeedBytesInventoried, SeedInventoryComplete: p.SeedInventoryComplete,
 		SeedFilesCovered: p.SeedFilesCovered,
-		SeedBytesCovered: p.SeedBytesCovered,
+		SeedBytesCovered: covered, SeedBytesCoveredCumulative: p.SeedBytesCoveredCumulative,
 		SliceSecondsLeft: p.SliceSecondsLeft,
 		SliceCallsLeft:   p.SliceCallsLeft,
 		SliceObjectsLeft: p.SliceObjectsLeft,

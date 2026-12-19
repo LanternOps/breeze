@@ -270,6 +270,9 @@ func (w *joinWalk) resume(ctx context.Context, p streamPass, s *decisionSpool) (
 	}
 	defer func() { err = errors.Join(err, repeats.Close()) }()
 	s.repeatSpilled = repeats.file != nil
+	// With overlapping roots, a visit in this window can retract the proof
+	// for a later occurrence. Plan its next window after those writes.
+	v.deferLookahead = slots > 0
 	ahead := func(yield func(journalEntryLine) error) error {
 		return matches.each(ctx, func(_ uint64, d fileDecision) error {
 			line := d.journal
@@ -386,7 +389,7 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 	defer func() { err = errors.Join(err, w.sorted.Close()) }()
 	// H1 drains in emission order, keeping the first walked snapshot
 	// path. The stable re-sort preserves that order within each join key.
-	err = walk.drain(func(f backupFile) error {
+	err = walk.drainSlots(func(f backupFile) error {
 		if ctx.Err() != nil {
 			return errBackupStopped
 		}

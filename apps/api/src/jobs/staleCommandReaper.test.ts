@@ -439,6 +439,7 @@ describe('stale command reaper', () => {
       expect(backupSet).toHaveBeenCalledTimes(1);
       const set = (backupSet.mock.calls[0] as unknown as [Record<string, unknown>])[0];
       expect(set.status).toBe('failed');
+      expect(new PgDialect().sqlToQuery(set.seedResult as never).sql).toContain("- 'seedPhase'");
       // Marker-stamped so a late genuine completion can still flip the row
       // failed→completed (STALE_BACKUP_REAP_MARKER / FIX 7), and appended to
       // the existing log rather than replacing it.
@@ -1439,6 +1440,7 @@ describe('reapStaleBackupJobs — liveness vs progress (#2798)', () => {
       expect(await reapStaleBackupJobs()).toBe(1);
       expect(set).toHaveBeenCalledWith({
         status: 'failed', completedAt: new Date(T), updatedAt: new Date(T),
+        seedResult: expect.anything(),
         errorLog: '[stale-backup-reaper] Backup stalled: no data transferred or verified for 2h 1m while the agent was still responding (limit 2h)',
       });
       expect(queueBackupStopCommandMock).toHaveBeenCalledWith('device-live', { jobId: 'stuck' });
