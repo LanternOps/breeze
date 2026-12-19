@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
 import { useOrgStore } from '@/stores/orgStore';
@@ -572,6 +572,21 @@ describe('OrgOverviewTab — jump-offs (#14525)', () => {
     expect(link.getAttribute('href')).toContain(`org=${UUID}`);
     await userEvent.click(link);
     expect(applyOrgSwitch).not.toHaveBeenCalled();
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ctrl click', { ctrlKey: true }],
+    ['meta click', { metaKey: true }],
+    ['shift click', { shiftKey: true }],
+    ['middle click', { button: 1 }],
+  ])('a %s keeps the anchor default and does not switch', async (_name, init) => {
+    render14525();
+    const link = await screen.findByTestId('record-jump-off-software');
+    const notPrevented = fireEvent.click(link, init);
+    expect(notPrevented).toBe(true);
+    expect(applyOrgSwitch).not.toHaveBeenCalled();
+    expect(navigateTo).not.toHaveBeenCalled();
   });
 
   it.each([
