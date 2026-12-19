@@ -19,11 +19,15 @@ import (
 // for every future caller. The leading letter or digit keeps winget from
 // reading an id as a flag.
 //
-// Mirrors, kept in step: remote/tools validateSoftwarePackageID (calls
-// IsValidWingetPackageID), the API's WINGET_PACKAGE_ID_RE
-// (apps/api/src/services/softwareInstallMethodSchemas.ts) and the web's
-// WINGET_PACKAGE_ID_RE (apps/web/src/lib/packageIdValidation.ts). The API's
-// release-test runner (aiPatchTestRunner.ts) is narrower on purpose.
+// Callers outside this package (remote/tools validateSoftwarePackageID, the
+// heartbeat verify_packages and repair_package handlers) go through
+// IsValidWingetPackageID. Mirrors, kept in step: the API's WINGET_PACKAGE_ID_RE
+// (apps/api/src/services/softwareInstallMethodSchemas.ts), the web's
+// WINGET_PACKAGE_ID_RE (apps/web/src/lib/packageIdValidation.ts), and the
+// shared PROVIDER_PACKAGE_ID_PATTERN (packages/shared/src/validators/
+// patchOutcome.ts), which has the same characters but caps an id at 128 for
+// the outcome tables. The API's release-test runner (aiPatchTestRunner.ts) is
+// narrower on purpose.
 var validWingetPkgID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._+\-]{0,255}$`)
 
 // IsValidWingetPackageID reports whether id is a winget package identifier the

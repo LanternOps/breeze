@@ -5,8 +5,11 @@
  *
  * The agent (Go) and web copies cannot be imported here, so their pattern
  * literals are read from disk and compared character by character with the
- * API's WINGET_PACKAGE_ID_RE. The release-test runner is narrower on purpose
- * (it builds a remote shell command); its own test pins that.
+ * API's WINGET_PACKAGE_ID_RE. The shared outcome-contract pattern
+ * (PROVIDER_PACKAGE_ID_PATTERN) is imported and compared the same way; it caps
+ * an id at 128 for the outcome tables, which is pinned below. The release-test
+ * runner is narrower on purpose (it builds a remote shell command); its own
+ * test pins that.
  *
  * Plain unit test: no database.
  */
@@ -14,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { PROVIDER_PACKAGE_ID_PATTERN } from '@breeze/shared';
 import { softwareActionPayloadSchema } from '../services/softwareActionPayload';
 import { softwareToolSchemas } from '../services/aiToolSchemasSoftware';
 import {
@@ -90,6 +94,7 @@ function patternFrom(path: string, matcher: RegExp): RegExp {
 const mirrors: Array<[string, RegExp]> = [
   ['agent patching', patternFrom('agent/internal/patching/winget_parse.go', /validWingetPkgID = regexp\.MustCompile\(`([^`]+)`\)/)],
   ['web lib', patternFrom('apps/web/src/lib/packageIdValidation.ts', /WINGET_PACKAGE_ID_RE = \/(.+)\/;/)],
+  ['shared outcome contract', PROVIDER_PACKAGE_ID_PATTERN],
 ];
 
 describe('winget package id mirrors agree with the API', () => {
@@ -108,5 +113,10 @@ describe('winget package id mirrors agree with the API', () => {
     const agent = mirrors[0]![1];
     expect(agent.test(`a${'b'.repeat(255)}`)).toBe(true);
     expect(agent.test(`a${'b'.repeat(256)}`)).toBe(false);
+  });
+
+  it('the shared outcome contract caps an id at 128 characters (the outcome tables CHECK)', () => {
+    expect(PROVIDER_PACKAGE_ID_PATTERN.test(`a${'b'.repeat(127)}`)).toBe(true);
+    expect(PROVIDER_PACKAGE_ID_PATTERN.test(`a${'b'.repeat(128)}`)).toBe(false);
   });
 });
