@@ -96,6 +96,17 @@ export interface ReadinessEvaluatorOptions {
    * read-only answers this probe as reliably as `select 1`.
    */
   checkDbReadOnly?: () => Promise<boolean>;
+  /**
+   * #14533 (the decision on #14260): runs both database probes inside ONE
+   * context, so they share one pool permit (index.ts passes
+   * db/index.ts withReadinessProbeDbContext: one interactive permit per
+   * process, refused at once while a probe still holds it). `checkDb` and
+   * `checkDbReadOnly` then join that context. A rejection is a failed `db`
+   * probe, and the probes' answers count only once it resolved, after its
+   * COMMIT (round 3). Optional: without it each probe opens its own context,
+   * as before.
+   */
+  dbProbeContext?: <T>(work: () => Promise<T>) => Promise<T>;
   /** Whether binary registration is deferred (api role only). Default false. */
   binarySyncPending?: () => boolean;
   /** Live Redis probe. */
@@ -146,7 +157,8 @@ export function createReadinessEvaluator(
   /** Runs a probe under a deadline; any failure resolves false, never rejects. */
   const probe = async (
     name: ReadinessProbeName,
-    run: () => Promise<boolean>
+    run: () => Promise<boolean>,
+    timeoutMs: number = options.probeTimeoutMs,
   ): Promise<boolean> => {
     let timer: NodeJS.Timeout | undefined;
     try {
@@ -154,8 +166,8 @@ export function createReadinessEvaluator(
         run(),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
-            () => reject(new Error(`readiness ${name} probe exceeded ${options.probeTimeoutMs}ms`)),
-            options.probeTimeoutMs
+            () => reject(new Error(`readiness ${name} probe exceeded ${timeoutMs}ms`)),
+            timeoutMs
           );
           // Never hold the event loop open just for a readiness deadline.
           timer.unref?.();
@@ -171,11 +183,55 @@ export function createReadinessEvaluator(
   };
 
   const checkDbReadOnly = options.checkDbReadOnly;
-  const probeDb = async (): Promise<{ db: boolean; dbReadOnly: boolean }> => {
+  const dbProbeContext = options.dbProbeContext;
+  const probeDbSeparately = async (): Promise<{ db: boolean; dbReadOnly: boolean }> => {
     const db = await probe('db', options.checkDb);
     if (!db || !checkDbReadOnly) return { db, dbReadOnly: false };
     return { db, dbReadOnly: await probe('db-read-only', checkDbReadOnly) };
   };
+
+  /**
+   * Both probes in one context. Its answers count only once the context
+   * settled, which is after its COMMIT succeeded (#14533 round 3): `select 1`
+   * answering on a connection whose transaction then hangs or fails is not a
+   * working database. One deadline covers the whole context, the sum of the two
+   * the probes had apart (the permit and `select 1`, then the read-only probe).
+   * A failed read-only query is reported and counts as not read-only, as
+   * before; a read-only query that never answers keeps the COMMIT from
+   * happening, so it fails `db` at that deadline (on a live server the probe's
+   * `statement_timeout` ends it first).
+   */
+  const probeDbInOneContext = async (
+    run: <T>(work: () => Promise<T>) => Promise<T>,
+  ): Promise<{ db: boolean; dbReadOnly: boolean }> => {
+    type ReadOnlyAnswer = { ok: true; readOnly: boolean } | { ok: false; error: unknown };
+    let readOnlyAnswer: ReadOnlyAnswer | null = null;
+    const db = await probe('db', async () => {
+      readOnlyAnswer = null;
+      const committed = await run(async () => {
+        const ok = await options.checkDb();
+        if (!ok || !checkDbReadOnly) return { ok, readOnly: null };
+        const readOnly: ReadOnlyAnswer = await checkDbReadOnly().then(
+          (value): ReadOnlyAnswer => ({ ok: true, readOnly: value }),
+          (error: unknown): ReadOnlyAnswer => ({ ok: false, error }),
+        );
+        return { ok, readOnly };
+      });
+      // Read only here, after the context (and so its COMMIT) succeeded.
+      readOnlyAnswer = committed.readOnly;
+      return committed.ok;
+    }, 2 * options.probeTimeoutMs);
+    const answer = readOnlyAnswer as ReadOnlyAnswer | null;
+    if (!db || answer === null) return { db, dbReadOnly: false };
+    if (!answer.ok) {
+      options.onProbeFailure?.('db-read-only', answer.error);
+      return { db, dbReadOnly: false };
+    }
+    return { db, dbReadOnly: answer.readOnly };
+  };
+
+  const probeDb = (): Promise<{ db: boolean; dbReadOnly: boolean }> =>
+    (dbProbeContext ? probeDbInOneContext(dbProbeContext) : probeDbSeparately());
 
   const evaluate = async (): Promise<ReadinessSnapshot> => {
     const [{ db, dbReadOnly }, redis] = await Promise.all([
