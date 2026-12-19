@@ -960,7 +960,7 @@ Routes (all under `authMiddleware`, device checked with `getDeviceWithOrgAndSite
 |---|---|---|
 | `GET /devices/:id/broken-installs` | `DEVICES_READ` | Open records, plus ones closed in the last 7 days |
 | `POST /devices/:id/broken-installs/:recordId/repair` body `{ target: 'previous' \| 'latest' }` | `DEVICES_EXECUTE`, `requireMfa()` | Queues `repair_package` (`version = from_version` for `previous`; 409 when `from_version` is null); `writeRouteAudit` action `device.patch.repair.queue` |
-| `POST /devices/:id/broken-installs/:recordId/recheck` | `DEVICES_EXECUTE` | Queues `verify_packages` for that package |
+| `POST /devices/:id/broken-installs/:recordId/recheck` | `DEVICES_EXECUTE`, `requireMfa()` | Queues `verify_packages` for that package (it can settle a snapshot and run a restore install, so it takes the same step-up as repair); `writeRouteAudit` action `device.patch.recheck.queue` |
 | `POST /devices/:id/broken-installs/:recordId/dismiss` | `DEVICES_EXECUTE` | `dismissBrokenInstall`; audit `device.patch.broken_install.dismiss` |
 
 Repair and re-check return 409 `agent_too_old` when `!agentSupportsPatchOutcomes(device.agentVersion)`.
@@ -983,7 +983,7 @@ context across a queue call:
 `handleInstallPatchesWithOutcomes` also queues `verify_packages` straight away, after commit, for any
 `interrupted` entry.
 
-- [ ] **Step 1:** Route tests: each gate; repair `previous` sends `version`; `latest` omits it; a
+- [ ] **Step 1:** Route tests: each gate (repair and re-check both refuse without MFA); repair `previous` sends `version`; `latest` omits it; a
   record from another org is 404; too-old agent is 409. Sweep tests: cadence steps (1 h, then 24 h,
   then stops at 30 days); an offline device is skipped and not rescheduled; an interrupted row gets
   exactly one verify across two sweep runs; a `reboot_pending` `unchanged` row is verified only after
