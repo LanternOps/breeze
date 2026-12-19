@@ -296,6 +296,20 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    // #14129 W2a: re-checks apps a winget update left missing, raises the "App missing after
+    // update" alerts a maintenance window deferred, and settles interrupted / reboot-pending
+    // installs. Queues verify_packages through the relay facade, so the entry is `global`.
+    name: 'brokenInstallSweep',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/brokenInstallSweep');
+      return {
+        init: m.initializeBrokenInstallSweepWorker,
+        shutdown: m.shutdownBrokenInstallSweepWorker,
+      };
+    },
+  },
+  {
     name: 'fleetFindingsWorker',
     placement: 'global',
     load: async () => {

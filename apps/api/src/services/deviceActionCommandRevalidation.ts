@@ -46,6 +46,11 @@ export const DEVICE_ACTION_REVALIDATED_TYPES: readonly string[] = [
   // service tool. A service monitor's restart runs on the agent's own watch
   // and queues nothing here.
   'restart_service',
+  // #14129: the broken-install Repair route queues repair_package and the
+  // Re-check route verify_packages, both on devices:execute. A sweep-queued
+  // verify_packages has no requester and is left alone.
+  'repair_package',
+  'verify_packages',
 ];
 
 export async function revalidateDeviceActionAuthority(

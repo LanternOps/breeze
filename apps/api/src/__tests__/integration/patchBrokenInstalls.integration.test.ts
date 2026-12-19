@@ -11,7 +11,12 @@ import { eq } from 'drizzle-orm';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import { deviceBrokenInstalls, deviceCommands } from '../../db/schema';
 import { ingestPatchOutcomes } from '../../services/patchOutcomes/ingest';
-import { applyOutcomesToBrokenInstalls, dismissBrokenInstall } from '../../services/patchOutcomes/brokenInstalls';
+import {
+  applyOutcomesToBrokenInstalls,
+  dismissBrokenInstall,
+  listBrokenInstallsForDevice,
+  loadBrokenInstallForDevice,
+} from '../../services/patchOutcomes/brokenInstalls';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -137,10 +142,43 @@ describe('broken installs (#14129 W2a Task 5)', () => {
     const user = await createUser({ partnerId: ctx.partnerId, orgId: ctx.orgId });
     await report(ctx, 'install_patches', installResult('missing'));
     const [record] = await records(ctx.deviceId);
-    const dismissed = await withDbAccessContext(orgContext(ctx.orgId), () => dismissBrokenInstall(record!.id, user.id));
+    const dismissed = await withDbAccessContext(orgContext(ctx.orgId), () => dismissBrokenInstall(record!.id, ctx.deviceId, user.id));
     expect(dismissed).toBe(true);
-    expect(await withDbAccessContext(orgContext(ctx.orgId), () => dismissBrokenInstall(record!.id, user.id))).toBe(false);
+    expect(await withDbAccessContext(orgContext(ctx.orgId), () => dismissBrokenInstall(record!.id, ctx.deviceId, user.id))).toBe(false);
     await report(ctx, 'verify_packages', verifyResult('absent'));
     expect(await records(ctx.deviceId)).toMatchObject([{ status: 'dismissed', closedBy: user.id }]);
+  });
+
+  runDb('every read and the dismiss are scoped to the device the caller named', async () => {
+    const ctx = await seed();
+    const user = await createUser({ partnerId: ctx.partnerId, orgId: ctx.orgId });
+    const site = await createSite({ orgId: ctx.orgId });
+    const other = await createDevice({ orgId: ctx.orgId, siteId: site.id });
+    await report(ctx, 'install_patches', installResult('missing'));
+    const [record] = await records(ctx.deviceId);
+    const asOrg = <T>(fn: () => Promise<T>) => withDbAccessContext(orgContext(ctx.orgId), fn);
+
+    expect(await asOrg(() => loadBrokenInstallForDevice(record!.id, other.id))).toBeNull();
+    expect(await asOrg(() => listBrokenInstallsForDevice(other.id))).toEqual([]);
+    expect(await asOrg(() => dismissBrokenInstall(record!.id, other.id, user.id))).toBe(false);
+    expect(await records(ctx.deviceId)).toMatchObject([{ status: 'open' }]);
+
+    expect(await asOrg(() => loadBrokenInstallForDevice(record!.id, ctx.deviceId))).toMatchObject({ id: record!.id });
+  });
+
+  runDb('the list shows open records and ones closed in the last 7 days', async () => {
+    const ctx = await seed();
+    await report(ctx, 'install_patches', installResult('missing'));
+    const [open] = await records(ctx.deviceId);
+    const outcomeId = open!.openedOutcomeId;
+    const closed = (daysAgo: number, packageId: string) => getTestDb().insert(deviceBrokenInstalls).values({
+      orgId: ctx.orgId, deviceId: ctx.deviceId, source: 'winget', packageId, status: 'recovered',
+      openedOutcomeId: outcomeId, restoreResult: 'failed',
+      openedAt: new Date(Date.now() - (daysAgo + 1) * 24 * HOUR), closedAt: new Date(Date.now() - daysAgo * 24 * HOUR),
+    });
+    await closed(2, 'Recent.App');
+    await closed(9, 'Old.App');
+    const listed = await withDbAccessContext(orgContext(ctx.orgId), () => listBrokenInstallsForDevice(ctx.deviceId));
+    expect(listed.map((r) => r.packageId).sort()).toEqual(['Recent.App', 'Zoom.Zoom']);
   });
 });

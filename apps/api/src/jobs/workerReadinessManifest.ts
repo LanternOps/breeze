@@ -100,6 +100,7 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   // which differs from its registry key.
   consumers('helperScreenshotRetentionWorker', ['helperScreenshotRetention']),
   consumers('endpointMessageRetention'),
+  consumers('brokenInstallSweep'),
   consumers('ipHistoryRetention'),
   consumers('deviceVolumeUsageRetention'),
   // A plain Redis-required consumer, no flag gate (disk space over time W03a).

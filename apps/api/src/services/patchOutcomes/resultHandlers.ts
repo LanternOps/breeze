@@ -41,7 +41,7 @@ async function recordOutcomes(params: HandlerParams): Promise<AfterOutcomesStore
       const changes = outcomes.length > 0
         ? await applyOutcomesToBrokenInstalls(outcomes, { orgId: device.orgId, deviceId }, db)
         : [];
-      return { orgId: device.orgId, siteId: device.siteId, deviceId, outcomes, changes };
+      return { orgId: device.orgId, siteId: device.siteId, deviceId, commandType: params.command.type, outcomes, changes };
     });
   } catch (err) {
     console.error('[patchOutcomes] recording install outcomes failed; the result is recorded without them', {

@@ -120,7 +120,7 @@ describe('App missing after update (#14129 W2a Task 6)', () => {
     maintenance.window = { suppressAlerts: true, windowEndsAt: new Date(Date.now() + HOUR) };
     await emitAppMissingAlert({ recordId: s.recordId });
     const user = await createUser({ partnerId: s.partnerId, orgId: s.orgId });
-    await withDbAccessContext(orgContext(s.orgId), () => dismissBrokenInstall(s.recordId, user.id));
+    await withDbAccessContext(orgContext(s.orgId), () => dismissBrokenInstall(s.recordId, s.deviceId, user.id));
     maintenance.window = null;
     await raiseDeferredAppMissingAlerts(new Date(Date.now() + 2 * HOUR));
     expect(await alertsFor(s.deviceId)).toHaveLength(0);

@@ -3,6 +3,7 @@ import { captureException } from '../sentry';
 import { emitAppMissingAlert, resolveAppMissingAlert } from './alerts';
 import type { BrokenInstallChange } from './brokenInstalls';
 import type { StoredOutcome } from './ingest';
+import { MAX_VERIFY_PACKAGES, queueVerifyPackages } from './queueVerify';
 import { applyOutcomeToPatchStatus } from './statusRule';
 
 /**
@@ -16,12 +17,17 @@ import { applyOutcomeToPatchStatus } from './statusRule';
  *    agent said (a skipped install publishes nothing);
  *  - per opened record: `patch.install_broken` (high priority), then the "App missing after update"
  *    alert; a record opened already `restored` raises neither;
- *  - per record closed as recovered: its alert is resolved.
+ *  - per record closed as recovered: its alert is resolved;
+ *  - for an `install_patches` result with interrupted entries (an agent restart cut the check
+ *    short): one `verify_packages` for those packages straight away, so the agent settles the
+ *    snapshot it still holds (§6.2). The sweep is the backstop if this queue fails.
  */
 export type AfterOutcomesStoredInput = {
   orgId: string;
   siteId: string | null;
   deviceId: string;
+  /** The type of the command whose result stored these rows. */
+  commandType: string;
   outcomes: StoredOutcome[];
   changes: BrokenInstallChange[];
 };
@@ -64,6 +70,20 @@ export async function afterOutcomesStored(input: AfterOutcomesStoredInput): Prom
       outcome: o.outcome,
       commandId: o.commandId,
     }, { siteId });
+  }
+
+  if (input.commandType === 'install_patches') {
+    const packages = input.outcomes
+      .filter((o) => o.kind === 'install' && o.bound && o.interrupted)
+      .map((o) => ({ provider: o.key.provider, packageId: o.key.packageId }));
+    for (let i = 0; i < packages.length; i += MAX_VERIFY_PACKAGES) {
+      try {
+        await queueVerifyPackages({ id: deviceId, orgId }, packages.slice(i, i + MAX_VERIFY_PACKAGES));
+      } catch (err) {
+        console.error('[patchOutcomes] queueing verify_packages for interrupted installs failed', { deviceId, error: String(err) });
+        captureException(err instanceof Error ? err : new Error(String(err)));
+      }
+    }
   }
 
   for (const c of input.changes) {

@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, or, sql } from 'drizzle-orm';
 import type { BrokenInstallRestoreResult } from '@breeze/shared';
 import { db } from '../../db';
 import { deviceBrokenInstalls } from '../../db/schema';
@@ -112,19 +112,56 @@ export async function applyOutcomesToBrokenInstalls(
   return changes;
 }
 
+export type BrokenInstallRecord = typeof deviceBrokenInstalls.$inferSelect;
+
+/** How long a closed record stays in the device's list. */
+export const BROKEN_INSTALL_RECENT_CLOSED_DAYS = 7;
+const LIST_LIMIT = 200;
+
 /**
- * A tech says the app was meant to go. Closes the record only while it is open; true when it did.
- * `deviceId`, when given, must be the record's device (the route passes the authorized device).
- * Runs in the caller's context; the caller resolves the alert (`resolveAppMissingAlert`).
+ * The device's open records, and those closed in the last 7 days, newest first. Runs in the caller's
+ * DB context (RLS applies); the caller has already authorized `deviceId`.
  */
-export async function dismissBrokenInstall(recordId: string, userId: string, opts: { deviceId?: string } = {}): Promise<boolean> {
+export async function listBrokenInstallsForDevice(deviceId: string, now: Date = new Date()): Promise<BrokenInstallRecord[]> {
+  const closedSince = new Date(now.getTime() - BROKEN_INSTALL_RECENT_CLOSED_DAYS * 24 * 60 * 60 * 1000);
+  return db
+    .select()
+    .from(deviceBrokenInstalls)
+    .where(and(
+      eq(deviceBrokenInstalls.deviceId, deviceId),
+      or(eq(deviceBrokenInstalls.status, 'open'), gte(deviceBrokenInstalls.closedAt, closedSince)),
+    ))
+    .orderBy(desc(deviceBrokenInstalls.openedAt))
+    .limit(LIST_LIMIT);
+}
+
+/**
+ * One record, only when it belongs to `deviceId`. The routes call this after authorizing the device:
+ * a record id alone never selects a record (a caller limited to some sites must not reach another
+ * site's record by id).
+ */
+export async function loadBrokenInstallForDevice(recordId: string, deviceId: string): Promise<BrokenInstallRecord | null> {
+  const [row] = await db
+    .select()
+    .from(deviceBrokenInstalls)
+    .where(and(eq(deviceBrokenInstalls.id, recordId), eq(deviceBrokenInstalls.deviceId, deviceId)))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Closes an open record of `deviceId` as `dismissed` by `userId` (the person decided the app is not
+ * needed). False when there is no open record with that id on that device. Runs in the caller's DB
+ * context.
+ */
+export async function dismissBrokenInstall(recordId: string, deviceId: string, userId: string): Promise<boolean> {
   const rows = await db
     .update(deviceBrokenInstalls)
     .set({ status: 'dismissed', closedAt: new Date(), closedBy: userId, nextVerifyAt: null })
     .where(and(
       eq(deviceBrokenInstalls.id, recordId),
+      eq(deviceBrokenInstalls.deviceId, deviceId),
       eq(deviceBrokenInstalls.status, 'open'),
-      ...(opts.deviceId ? [eq(deviceBrokenInstalls.deviceId, opts.deviceId)] : []),
     ))
     .returning({ id: deviceBrokenInstalls.id });
   return rows.length > 0;

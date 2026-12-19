@@ -118,6 +118,8 @@ const EXPECTED_NAMES = [
   'helperScreenshotRetentionWorker',
   // Endpoint messaging (#8742 W02): message/delivery row retention.
   'endpointMessageRetention',
+  // #14129: broken-install re-checks and deferred "App missing after update" alerts.
+  'brokenInstallSweep',
   'discoveryWorker', 'networkBaselineWorker', 'snmpWorker', 'monitorWorker',
   // #5291 W04 — dispatches `script` monitors' diagnostic probes.
   'monitorScriptWorker',
