@@ -7528,7 +7528,16 @@
       "notSet": "Ayarlanmadı",
       "ticketsFor": "{{orgName}} kayıtları",
       "ticketsForOrg": "Kuruluş kayıtları",
-      "couldNotLoad": "Yüklenemedi"
+      "couldNotLoad": "Yüklenemedi",
+      "noOpenAlerts": "Açık uyarı yok",
+      "noNetworkAssets": "Ağ varlığı yok",
+      "noPolicies": "Burada atanmış ilke yok",
+      "subAgent": "aracılı",
+      "subNetwork": "ağ",
+      "subManual": "manuel",
+      "subCritical": "kritik",
+      "subHigh": "yüksek",
+      "noDevices": "Cihaz yok"
     }
   },
   "siteForm": {

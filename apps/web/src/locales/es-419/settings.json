@@ -7465,7 +7465,16 @@
       "notSet": "Sin definir",
       "ticketsFor": "Tickets de {{orgName}}",
       "ticketsForOrg": "Tickets de la organización",
-      "couldNotLoad": "No se pudo cargar"
+      "couldNotLoad": "No se pudo cargar",
+      "noOpenAlerts": "Ninguna alerta abierta",
+      "noNetworkAssets": "Ningún activo de red",
+      "noPolicies": "Ninguna política asignada aquí",
+      "subAgent": "con agente",
+      "subNetwork": "de red",
+      "subManual": "manuales",
+      "subCritical": "críticas",
+      "subHigh": "altas",
+      "noDevices": "Ningún dispositivo"
     }
   },
   "siteForm": {

@@ -7518,7 +7518,16 @@
       "notSet": "Non défini",
       "ticketsFor": "Billets de {{orgName}}",
       "ticketsForOrg": "Billets de l'organisation",
-      "couldNotLoad": "Chargement impossible"
+      "couldNotLoad": "Chargement impossible",
+      "noOpenAlerts": "Aucune alerte ouverte",
+      "noNetworkAssets": "Aucun actif réseau",
+      "noPolicies": "Aucune politique attribuée ici",
+      "subAgent": "avec agent",
+      "subNetwork": "réseau",
+      "subManual": "manuels",
+      "subCritical": "critiques",
+      "subHigh": "élevées",
+      "noDevices": "Aucun appareil"
     }
   },
   "siteForm": {
