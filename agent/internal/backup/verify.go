@@ -110,7 +110,7 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 		return result, err
 	}
 	if ephemeral {
-		defer os.RemoveAll(operationRoot)
+		defer removeRestoreScratch(operationRoot)
 	}
 	scratch, release, err := newRestoreScratch(operationRoot)
 	if err != nil {
@@ -454,7 +454,7 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 		return nil, fmt.Errorf("prepare test-restore work root: %w", err)
 	}
 	if ephemeral {
-		defer func() { _ = os.RemoveAll(operationRoot) }()
+		defer removeRestoreScratch(operationRoot)
 	}
 	runCtx, endRun, stopRun := opts.runContext(ctx)
 	defer stopRun()
@@ -493,7 +493,7 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 		return result, nil
 	}
 	if err := os.Chmod(restoreDir, 0o700); err != nil {
-		_ = os.RemoveAll(restoreDir)
+		removeRestoreScratch(restoreDir)
 		return nil, fmt.Errorf("restrict test-restore directory: %w", err)
 	}
 	result.RestorePath = restoreDir
@@ -726,7 +726,7 @@ func CleanupRestoreDir(dirPath, workRoot string) error {
 		return err
 	}
 	if ephemeral {
-		defer func() { _ = os.RemoveAll(operationRoot) }()
+		defer removeRestoreScratch(operationRoot)
 		return errors.New("cleanup requires a configured restore work root")
 	}
 	relative, err := filepath.Rel(operationRoot, filepath.Clean(dirPath))

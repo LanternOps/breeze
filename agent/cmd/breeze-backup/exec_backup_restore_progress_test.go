@@ -23,8 +23,8 @@ func TestRestoreFailureCounts(t *testing.T) {
 
 func TestRestoreTimeoutCancelsHelper(t *testing.T) {
 	a, b := net.Pipe()
-	defer a.Close()
-	defer b.Close()
+	defer func() { _ = a.Close() }()
+	defer func() { _ = b.Close() }()
 	s := sessionbroker.NewSession(ipc.NewConn(a), 0, "", "", "", "restore", nil)
 	broker := new(sessionbroker.Broker)
 	broker.SetBackupSession(s)
@@ -44,7 +44,7 @@ func TestRestoreTimeoutCancelsHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cleanup := canceller.track(env.ID)
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		if err := helper.SendTyped("", backupipc.TypeBackupProgress, map[string]any{"commandId": env.ID, "phase": "checking", "current": 100, "filesRestored": 2, "bytesRestored": 48}); err != nil {
 			t.Fatal(err)
 		}

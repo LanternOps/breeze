@@ -46,7 +46,7 @@ func (p pilotProvider) Download(key, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	if _, err = io.WriteString(f, `{"files":[`); err != nil {
 		return err
 	}
@@ -60,7 +60,7 @@ func (p pilotProvider) Download(key, dst string) error {
 			return err
 		}
 	}
-	_, err = io.WriteString(f, string(p.manifest[strings.Index(string(p.manifest), `"files":[`)+9:]))
+	_, err = f.Write(p.manifest[strings.Index(string(p.manifest), `"files":[`)+9:])
 	return err
 }
 func (p pilotProvider) DownloadContext(_ context.Context, key, dst string) error {

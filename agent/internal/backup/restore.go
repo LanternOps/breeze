@@ -206,7 +206,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		return nil, fmt.Errorf("prepare restore work root: %w", err)
 	}
 	if ephemeralWorkRoot {
-		defer func() { _ = os.RemoveAll(workRoot) }()
+		defer removeRestoreScratch(workRoot)
 	}
 	sweepRestoreScratch(workRoot)
 	scratch, release, err := newRestoreScratch(workRoot)
@@ -524,18 +524,20 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 	if err != nil {
 		return result, extsort.WriteError(workRoot, 0, err)
 	}
-	defer os.RemoveAll(sortRoot)
+	var cleanupErr error
+	defer func() { reportRestoreCleanup(errors.Join(cleanupErr, os.RemoveAll(sortRoot))) }()
+	closeSort := func(c io.Closer) { cleanupErr = errors.Join(cleanupErr, c.Close()) }
 	order, err := extsort.Open(sortRoot)
 	if err != nil {
 		return result, err
 	}
-	defer order.Close()
+	defer closeSort(order)
 	before := newDirectoryPass(order, true)
-	defer before.Close()
+	defer closeSort(before)
 	attrs := newDirectoryPass(order, false)
-	defer attrs.Close()
+	defer closeSort(attrs)
 	security := newDirectoryPass(order, false)
-	defer security.Close()
+	defer closeSort(security)
 	// Resolve a captured descriptor once and reuse that decision in all passes.
 	plans := map[int]sdPlan{}
 	planFor := func(entry SnapshotFile) sdPlan {
@@ -1162,8 +1164,7 @@ func downloadAndCheckStaged(ctx context.Context, provider providers.BackupProvid
 // download or content check ("" for a plain download failure, which is
 // reported through FailedFiles only, as before).
 func storedBytesFailureWarning(displayPath string, file SnapshotFile, err error, e *integrity.Expectation) string {
-	var stall *downloadStallError
-	if errors.As(err, &stall) {
+	if stall, ok := errors.AsType[*downloadStallError](err); ok {
 		return fmt.Sprintf("Could not restore %s. No data arrived for %s. Breeze skipped this file. Run the restore again to retry it.", displayPath, stall.window)
 	}
 	switch {
@@ -1452,12 +1453,12 @@ func moveFile(src, dst string) error {
 
 func prepareRestoreWorkRoot(configured string) (string, bool, error) {
 	if configured == "" {
-		root, err := os.MkdirTemp("", "breeze-restore-work-")
+		root, err := securefs.CreatePrivateTempDir(os.TempDir(), "breeze-restore-work-")
 		if err != nil {
 			return "", false, err
 		}
 		if err := os.Chmod(root, 0o700); err != nil {
-			_ = os.RemoveAll(root)
+			removeRestoreScratch(root)
 			return "", false, err
 		}
 		return root, true, nil
@@ -1720,7 +1721,7 @@ func newRestoreIndex(dir string) (*restoreIndex, error) {
 	}
 	return &restoreIndex{f: f, seed: maphash.MakeSeed(), heads: make([]int64, 1<<20)}, nil
 }
-func (x *restoreIndex) close() { x.f.Close(); os.Remove(x.f.Name()) }
+func (x *restoreIndex) close() { closeRestoreScratchFile(x.f) }
 func (x *restoreIndex) bucket(k string) uint64 {
 	return maphash.String(x.seed, k) % uint64(len(x.heads))
 }
@@ -1840,8 +1841,7 @@ func (s *entrySpool) reset() {
 }
 func (s *entrySpool) close() {
 	if s.f != nil {
-		s.f.Close()
-		os.Remove(s.f.Name())
+		closeRestoreScratchFile(s.f)
 	}
 }
 func (s *entrySpool) replay(visit func([]SnapshotFile) error) error {
@@ -2028,6 +2028,25 @@ func guardStagedRestore(ctx context.Context, g *originalsGuard, groups []*entryS
 	return nil
 }
 
+func reportRestoreCleanup(err error) {
+	if err != nil {
+		slog.Warn("Breeze could not remove temporary restore files. The operation result is unchanged. Check the folder permissions and available disk space.", "error", err)
+	}
+}
+
+func removeRestoreScratch(dir string) {
+	reportRestoreCleanup(os.RemoveAll(dir))
+}
+
+func closeRestoreScratchFile(f *os.File) {
+	closeErr := f.Close()
+	err := os.Remove(f.Name())
+	if os.IsNotExist(err) {
+		err = nil
+	}
+	reportRestoreCleanup(errors.Join(closeErr, err))
+}
+
 // Keep transient indexes separate from resume data. The OS releases the
 // ownership lock on a crash, including when another helper is still alive.
 func newRestoreScratch(root string) (string, func(), error) {
@@ -2045,10 +2064,10 @@ func newRestoreScratch(root string) (string, func(), error) {
 		}
 	}
 	if err != nil {
-		_ = os.RemoveAll(dir)
+		removeRestoreScratch(dir)
 		return "", nil, extsort.WriteError(root, 0, err)
 	}
-	return dir, func() { release(); _ = os.RemoveAll(dir) }, nil
+	return dir, func() { release(); removeRestoreScratch(dir) }, nil
 }
 
 // CleanupRestoreScratch reclaims interrupted runs before accepting commands.
@@ -2074,7 +2093,7 @@ func restoreScratchEntries(dir *os.Root) iter.Seq[os.DirEntry] {
 		if err != nil {
 			return
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }() // Read-only directory listing.
 		for {
 			entries, err := f.ReadDir(128)
 			for _, entry := range entries {
@@ -2103,7 +2122,7 @@ func sweepRestoreScratch(root string) {
 	if err != nil {
 		return
 	}
-	defer leaf.Close()
+	defer func() { _ = leaf.Close() }() // Directory handles have no buffered writes.
 	if verifySpoolRoot(leaf, checked) != nil {
 		return
 	}
@@ -2140,7 +2159,7 @@ func sweepRestoreScratch(root string) {
 				continue
 			}
 			if verifySpoolRoot(child, info) != nil {
-				child.Close()
+				_ = child.Close()
 				continue
 			}
 			discard := false
@@ -2152,7 +2171,7 @@ func sweepRestoreScratch(root string) {
 			case matches(name, "restore-scratch-") || matches(name, "restore-run-"):
 				discard = restoreScratchAbandoned(child, filepath.Join(root, name), old)
 			}
-			child.Close()
+			_ = child.Close()
 			if discard {
 				remove(parent, name)
 			}

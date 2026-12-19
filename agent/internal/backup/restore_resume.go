@@ -215,7 +215,7 @@ func (t *resumeTracker) readSnapshot() error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // Read-only snapshot, no writes to flush.
 	d := json.NewDecoder(f)
 	begin, err := d.Token()
 	if err != nil {

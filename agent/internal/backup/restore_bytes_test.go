@@ -23,7 +23,7 @@ func (p slowObject) DownloadContext(ctx context.Context, key, file string) error
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	_, err = io.Copy(providers.DownloadProgressWriter(ctx, f), io.LimitReader(bytes.NewReader(p.data), int64(len(p.data))))
 	return err
 }
@@ -128,7 +128,7 @@ func TestInstallCopyProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	if err = f.Truncate(65 << 20); err != nil {
 		t.Fatal(err)
 	}

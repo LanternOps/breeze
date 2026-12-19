@@ -134,7 +134,9 @@ func TestExecBackupRestoreWithProgressUsesWrapperCommandID(t *testing.T) {
 		t.Fatalf("expected restore to succeed, got stderr %q", result.Stderr)
 	}
 
-	serverConn.Close()
+	if err := serverConn.Close(); err != nil {
+		t.Fatal(err)
+	}
 	frames := <-progressCh
 	// One immediate update, at most one per second and one final flush.
 	if len(frames) > 2+int(time.Since(start)/time.Second) {

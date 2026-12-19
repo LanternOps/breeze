@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -191,8 +192,10 @@ func TestStopDuringManifestRescan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	fmt.Fprint(f, `{"files":[`, strings.Repeat(`{"sourcePath":"x"},`, 5000), `{}]}`)
+	defer func() { _ = f.Close() }()
+	if _, err := fmt.Fprint(f, `{"files":[`, strings.Repeat(`{"sourcePath":"x"},`, 5000), `{}]}`); err != nil {
+		t.Fatal(err)
+	}
 	m := retainedManifest{file: f}
 	n := 0
 	err = m.rescanContext(ctx, func(*SnapshotFile) { n++; cancel() })
@@ -325,5 +328,26 @@ func TestScratchStagingLink(t *testing.T) {
 	sweepRestoreScratch(root)
 	if _, err = os.Stat(index); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRestoreScratchRemovalWarning(t *testing.T) {
+	var messages strings.Builder
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&messages, nil)))
+	defer slog.SetDefault(prev)
+	// Removing a nonempty directory as a file fails even for a privileged test runner.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "entry"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := entrySpool{f: f}
+	group.close()
+	if strings.Count(messages.String(), "could not remove temporary restore files") != 1 {
+		t.Fatalf("expected one cleanup warning, got %q", messages.String())
 	}
 }

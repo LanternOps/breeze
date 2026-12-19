@@ -53,14 +53,15 @@ func (p rssProvider) Download(key, dst string) error {
 		return err
 	}
 	w := bufio.NewWriter(f)
-	fmt.Fprint(w, `{"id":"pilot","files":[`)
+	// bufio retains the first write error and returns it from Flush below.
+	_, _ = fmt.Fprint(w, `{"id":"pilot","files":[`)
 	for i := range p.files {
 		if i > 0 {
-			w.WriteByte(',')
+			_ = w.WriteByte(',')
 		}
-		fmt.Fprintf(w, `{"sourcePath":%q,"backupPath":"f%d","size":%d}`, filepath.Join(p.target, fmt.Sprintf("d%d/f%d", i/1000, i)), i, rssSize(fmt.Sprintf("f%d", i)))
+		_, _ = fmt.Fprintf(w, `{"sourcePath":%q,"backupPath":"f%d","size":%d}`, filepath.Join(p.target, fmt.Sprintf("d%d/f%d", i/1000, i)), i, rssSize(fmt.Sprintf("f%d", i)))
 	}
-	fmt.Fprint(w, "]}")
+	_, _ = fmt.Fprint(w, "]}")
 	err = w.Flush()
 	if e := f.Close(); err == nil {
 		err = e

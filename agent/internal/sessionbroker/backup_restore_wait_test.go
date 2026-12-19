@@ -102,7 +102,7 @@ func TestRestoreWaitCeiling(t *testing.T) {
 	}
 	synctest.Test(t, func(t *testing.T) {
 		broker, _, helper, progress := newVerifyTestBroker(t)
-		defer helper.Close()
+		defer func() { _ = helper.Close() }()
 		result := make(chan *ipc.Envelope, 1)
 		go func() {
 			env, _ := broker.ForwardBackupCommand("restore", "backup_restore", nil, 48*time.Hour, false)
