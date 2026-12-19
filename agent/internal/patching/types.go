@@ -103,6 +103,7 @@ type PackageVerifier interface {
 	ReadPackage(id string) PackageRead
 	SettleSnapshot(OutcomeSnapshot) VerifiedInstallResult
 	RepairPackage(id, version string, held []string) VerifiedInstallResult
+	DiscardSnapshot(OutcomeSnapshot) error
 	Snapshots() SnapshotStore
 }
 

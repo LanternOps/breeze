@@ -841,3 +841,50 @@ func TestSnapshotsAccessor(t *testing.T) {
 	}
 	var _ PackageVerifier = h.p
 }
+
+// ---- in-flight guard: verify_packages must not settle a running install ----
+
+func TestSettleSnapshotRefusesSnapshotOfRunningInstall(t *testing.T) {
+	stubUninstallSequence(t, zipKey)
+	var h *verifiedHarness
+	var settleDuring VerifiedInstallResult
+	var discardDuring error
+	h = newVerifiedHarness(t, []scriptedWingetCall{
+		wingetFixture(t, "upgrade-offered.A"),
+		wingetFixture(t, "pinned-upgrade"),
+		wingetFixture(t, "after-upgrade.A"),
+	}, nil)
+	inner := h.p.run
+	h.p.run = func(name string, args []string, timeout time.Duration) (string, string, int, error) {
+		if args[0] == "install" {
+			snaps := h.snapshots(t, "cmd-1")
+			settleDuring = h.p.SettleSnapshot(snaps[0])
+			discardDuring = h.p.DiscardSnapshot(snaps[0])
+		}
+		return inner(name, args, timeout)
+	}
+	res := h.p.InstallVerified(zipRequest())
+	if !errors.Is(settleDuring.Err, ErrSnapshotInFlight) || !errors.Is(discardDuring, ErrSnapshotInFlight) {
+		t.Fatalf("settle %v, discard %v during the install", settleDuring.Err, discardDuring)
+	}
+	if res.Outcome != OutcomeUpdated || len(h.seen) != 3 {
+		t.Fatalf("install disturbed: %+v after %q", res, h.seen)
+	}
+	if h.p.inFlightCount() != 0 {
+		t.Fatal("in-flight mark left behind")
+	}
+}
+
+func TestDiscardSnapshotDeletes(t *testing.T) {
+	h := newVerifiedHarness(t, nil, nil)
+	snap := savedMissingSnapshot(PackageRead{State: PackagePresent, InstalledVersion: "24.09"})
+	if err := h.store.Save(snap); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.p.DiscardSnapshot(snap); err != nil {
+		t.Fatal(err)
+	}
+	if snaps := h.snapshots(t, "cmd-9"); len(snaps) != 0 {
+		t.Fatalf("kept %+v", snaps)
+	}
+}

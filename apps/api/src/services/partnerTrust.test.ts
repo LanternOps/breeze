@@ -393,6 +393,24 @@ describe('evaluateCapability', () => {
       .toEqual({ allow: true });
   });
 
+  // #14130: verify_packages can settle a saved snapshot, and settling can run a
+  // restore install as SYSTEM; repair_package installs. Both are classified
+  // with install_patches, never as read-only lifecycle commands.
+  it.each(['probation', 'restricted'] as const)(
+    'a %s partner denied install_patches is also denied verify_packages and repair_package (#14130)',
+    async (trustState) => {
+      state.trustState = trustState;
+      const install = await evaluateCapability('device_execute', { partnerId: 'p1', commandType: 'install_patches' });
+      expect(install.allow).toBe(false);
+      for (const commandType of ['verify_packages', 'repair_package']) {
+        expect(isLifecycleCommand(commandType)).toBe(false);
+        const d = await evaluateCapability('device_execute', { partnerId: 'p1', commandType });
+        expect(d).toMatchObject({ allow: false, capability: 'device_execute' });
+        expect(d.allow === false && d.code).toBe(install.allow === false && install.code);
+      }
+    },
+  );
+
   it('denies PAM reconciliation reset for a restricted partner', async () => {
     state.trustState = 'restricted';
     expect(isLifecycleCommand('pam_reconcile_v2')).toBe(false);
@@ -661,6 +679,9 @@ describe('command allowlist', () => {
       'peripheral_policy_sync_v2',
       'filesystem_analysis',
       'force_reboot',
+      'install_patches',
+      'verify_packages',
+      'repair_package',
     ]) expect(isLifecycleCommand(type)).toBe(false);
     for (const type of [
       'self_uninstall',

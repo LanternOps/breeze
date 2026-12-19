@@ -32,6 +32,8 @@ func init() {
 	handlerRegistry[tools.CmdPatchScan] = handlePatchScan
 	handlerRegistry[tools.CmdInstallPatches] = handleInstallPatches
 	interruptedResultBodies[tools.CmdInstallPatches] = patchInterruptedResultBody
+	handlerRegistry[tools.CmdVerifyPackages] = handleVerifyPackages
+	handlerRegistry[tools.CmdRepairPackage] = handleRepairPackage
 	handlerRegistry[tools.CmdRollbackPatches] = handleRollbackPatches
 	handlerRegistry[tools.CmdDownloadPatches] = handleDownloadPatches
 	handlerRegistry[tools.CmdScheduleReboot] = handleScheduleReboot

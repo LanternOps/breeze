@@ -1,6 +1,7 @@
 package patching
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -201,6 +202,12 @@ func (p *SystemWingetProvider) InstallVerified(req VerifiedInstallRequest) Verif
 		res.Err = p.errUserScopeInstallUnsupported("install", id)
 		return res
 	}
+	key := snapshotKey(req.CommandID, "winget", id)
+	if !p.beginInFlight(key) {
+		res.Err = fmt.Errorf("%w: %s", ErrSnapshotInFlight, id)
+		return res
+	}
+	defer p.endInFlight(key)
 
 	before := p.ReadPackage(id)
 	res.FromVersion = before.InstalledVersion
@@ -402,7 +409,62 @@ func (p *SystemWingetProvider) SettleSnapshot(snap OutcomeSnapshot) VerifiedInst
 		p.deleteSnapshot(snap)
 		return res
 	}
+	key := snapshotKey(snap.CommandID, snap.Provider, snap.PackageID)
+	if !p.beginInFlight(key) {
+		res.Err = fmt.Errorf("%w: %s", ErrSnapshotInFlight, snap.PackageID)
+		return res
+	}
+	defer p.endInFlight(key)
 	return p.settle(snap, res)
+}
+
+// ErrSnapshotInFlight: an install or settle of this process is still working
+// on the snapshot, so it is neither settled nor discarded now.
+var ErrSnapshotInFlight = errors.New("the install this snapshot belongs to is still running")
+
+func snapshotKey(commandID, provider, packageID string) string {
+	return commandID + "\x00" + strings.ToLower(provider) + "\x00" + strings.ToLower(packageID)
+}
+
+func (p *SystemWingetProvider) beginInFlight(key string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, busy := p.inFlight[key]; busy {
+		return false
+	}
+	if p.inFlight == nil {
+		p.inFlight = map[string]struct{}{}
+	}
+	p.inFlight[key] = struct{}{}
+	return true
+}
+
+func (p *SystemWingetProvider) endInFlight(key string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.inFlight, key)
+}
+
+func (p *SystemWingetProvider) inFlightCount() int {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return len(p.inFlight)
+}
+
+// DiscardSnapshot deletes a snapshot that will not be settled (an older one
+// for a package whose newest snapshot was settled). It refuses one whose
+// install or settle is still running.
+func (p *SystemWingetProvider) DiscardSnapshot(snap OutcomeSnapshot) error {
+	store := p.snapshotStore()
+	if store == nil {
+		return nil
+	}
+	key := snapshotKey(snap.CommandID, snap.Provider, snap.PackageID)
+	if !p.beginInFlight(key) {
+		return fmt.Errorf("%w: %s", ErrSnapshotInFlight, snap.PackageID)
+	}
+	defer p.endInFlight(key)
+	return store.Delete(snap.CommandID, snap.Provider, snap.PackageID)
 }
 
 // Snapshots returns the snapshot store, or nil.

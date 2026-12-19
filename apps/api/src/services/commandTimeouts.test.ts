@@ -70,6 +70,12 @@ describe('command timeouts', () => {
     expect(getCommandTimeoutMs(CommandTypes.BARE_METAL_REBUILD)).toBeGreaterThan(3 * 60 * 60 * 1000);
   });
 
+  it('gives verify_packages and repair_package the install_patches budget (#14130)', () => {
+    const install = getCommandTimeoutMs(CommandTypes.INSTALL_PATCHES);
+    expect(getCommandTimeoutMs(CommandTypes.VERIFY_PACKAGES)).toBe(install);
+    expect(getCommandTimeoutMs(CommandTypes.REPAIR_PACKAGE)).toBe(install);
+  });
+
   it('gives a claimed software install a two-hour execution budget (#5128)', () => {
     // #5128: `device_commands.deliver_by` now owns the delivery deadline for
     // an offline-queued install (see reapStaleDeviceCommands). This timeout

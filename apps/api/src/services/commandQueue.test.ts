@@ -1308,6 +1308,48 @@ describe('command queue service', () => {
     }));
   });
 
+  // #14130 behavioural pin for AUDITED_COMMANDS membership: verify_packages
+  // can run a restore install as SYSTEM and repair_package installs, so each
+  // dispatch leaves an audit row like install_patches does.
+  it.each([
+    [CommandTypes.VERIFY_PACKAGES, { outcomeVerification: 1, packages: [{ provider: 'winget', packageId: 'Zoom.Zoom' }] }],
+    [CommandTypes.REPAIR_PACKAGE, { outcomeVerification: 1, provider: 'winget', packageId: 'Zoom.Zoom' }],
+  ])('writes an audit log when queueing %s', async (type, payload) => {
+    const auditValues = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(db.insert)
+      .mockReturnValueOnce({
+        values: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ id: 'pkg-cmd-1' }]),
+        }),
+      } as any)
+      .mockReturnValueOnce({ values: auditValues } as any);
+
+    const schema = await import('../db/schema');
+    vi.mocked(db.select).mockImplementation((() => ({
+      from: vi.fn((table: unknown) => ({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue(
+            table === schema.devices
+              ? [{ orgId: 'org-9', hostname: 'host-9' }]
+              : [{ id: 'user-9' }],
+          ),
+        }),
+      })),
+    })) as any);
+
+    await queueCommand('dev-9', type, payload, 'user-9');
+
+    await vi.waitFor(() => expect(auditValues).toHaveBeenCalled());
+    expect(auditValues).toHaveBeenCalledWith(expect.objectContaining({
+      action: `agent.command.${type}`,
+      actorId: 'user-9',
+      resourceType: 'device',
+      resourceId: 'dev-9',
+      orgId: 'org-9',
+      result: 'dispatched',
+    }));
+  });
+
   // Registry reads run on the device under devices:execute, so each one leaves
   // a dispatch audit row naming the device and the hive and path read. Pinned
   // per type because AUDITED_COMMANDS is module-private.

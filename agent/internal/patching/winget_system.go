@@ -55,6 +55,10 @@ type SystemWingetProvider struct {
 	sleep     func(time.Duration)
 	now       func() time.Time
 	snapshots SnapshotStore
+	// inFlight holds the snapshot keys an InstallVerified or SettleSnapshot
+	// of this process is working on, so verify_packages never settles or
+	// discards a snapshot whose install is still running.
+	inFlight map[string]struct{}
 }
 
 // NewSystemWingetProvider constructs a SystemWingetProvider that invokes the
