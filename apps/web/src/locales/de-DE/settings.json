@@ -7465,7 +7465,20 @@
       "notSet": "Nicht festgelegt",
       "ticketsFor": "Tickets für {{orgName}}",
       "ticketsForOrg": "Tickets der Organisation",
-      "couldNotLoad": "Konnte nicht geladen werden"
+      "couldNotLoad": "Konnte nicht geladen werden",
+      "agentDevices": "Geräte mit Agent",
+      "networkDevices": "Netzwerkgeräte",
+      "manualDevices": "Manuelle Geräte",
+      "criticalAlerts": "Kritische Alarme",
+      "highAlerts": "Alarme mit hoher Schwere",
+      "noAgentDevices": "Keine Geräte mit Agent",
+      "noNetworkDevices": "Keine Netzwerkgeräte",
+      "noManualDevices": "Keine manuellen Geräte",
+      "noOpenAlerts": "Keine offenen Alarme",
+      "noCriticalAlerts": "Keine kritischen Alarme",
+      "noHighAlerts": "Keine Alarme mit hoher Schwere",
+      "noNetworkAssets": "Keine Netzwerk-Assets",
+      "noPolicies": "Hier sind keine Richtlinien zugewiesen"
     }
   },
   "siteForm": {

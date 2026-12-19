@@ -1,5 +1,5 @@
 import { siteDeviceTickets } from '@/lib/siteLinks';
-import { useMemo, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FileText, History, Monitor, Network, Printer, Radar, ScanSearch, Ticket } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
@@ -21,6 +21,12 @@ import { useOrgStore } from '@/stores/orgStore';
 import type { SiteRecordSite } from './SiteDevicesTab';
 import { Package } from 'lucide-react';
 import { siteSoftware } from '@/lib/siteLinks';
+import { siteAlertsBySeverity, siteDevicesClassTab } from '@/lib/siteLinks';
+import { fetchWithAuth } from '@/stores/auth';
+import type { SiteSummary } from '@breeze/shared';
+
+/** `loading` and `idle` draw no count; `failed` draws Could not load with Retry on every count. */
+type SummaryState = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; summary: SiteSummary };
 
 function Fact({ label, testId, children }: { label: string; testId: string; children: ReactNode }) {
   return (
@@ -60,7 +66,33 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
   );
   const notSet = <span className="text-muted-foreground">{t('siteRecord.overview.notSet')}</span>;
 
+  const [summaryState, setSummaryState] = useState<SummaryState>({ status: 'loading' });
+  const loadSummary = useCallback(async () => {
+    setSummaryState({ status: 'loading' });
+    try {
+      // Pinned to the site's organization, like the record's other reads (a partner user's header may show another).
+      const res = await fetchWithAuth(`/orgs/sites/${site.id}/summary`, { orgIdOverride: site.orgId });
+      if (!res.ok) throw new Error(`summary ${res.status}`);
+      setSummaryState({ status: 'ready', summary: (await res.json()) as SiteSummary });
+    } catch (err) {
+      console.error('[SiteOverviewTab] summary load failed', err);
+      setSummaryState({ status: 'failed' });
+    }
+  }, [site.id, site.orgId]);
+  useEffect(() => {
+    void loadSummary();
+  }, [loadSummary]);
+
   const entries = useMemo<JumpOff[]>(() => {
+    // One read feeds every count. A section absent from a 200 means no permission: no count.
+    // A failed read fails every count, each with its own Retry; the link stays.
+    const countOf = (pick: (s: SiteSummary) => number | undefined, zeroLabel: string): Partial<JumpOff> => {
+      if (summaryState.status === 'failed') return { countFailed: true, onRetry: () => void loadSummary() };
+      if (summaryState.status !== 'ready') return {};
+      const n = pick(summaryState.summary);
+      return typeof n === 'number' ? { count: n, zeroLabel } : {};
+    };
+    const none = (key: string) => t(`siteRecord.overview.${key}`);
     // Until the token's scope resolves the tickets destination is unknown; omit
     // it rather than guess a link the user's scope cannot open.
     const ticketsHref =
@@ -81,6 +113,7 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         href: sitePoliciesTab(site.id),
         icon: <FileText className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'devices', action: 'read' },
+        ...countOf((x) => x.policies?.assignedHere, none('noPolicies')),
       },
       {
         // Tickets on the site's devices (#14528); device-less tickets are not in it.
@@ -103,6 +136,7 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         href: siteAlerts(site.id),
         icon: <Bell className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'alerts', action: 'read' },
+        ...countOf((x) => x.alerts?.open, none('noOpenAlerts')),
       },
       {
         id: 'networkMap',
@@ -117,6 +151,7 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         href: discoveredAssets(site.id),
         icon: <Radar className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'devices', action: 'read' },
+        ...countOf((x) => x.discoveredAssets?.total, none('noNetworkAssets')),
       },
       {
         id: 'printers',
@@ -147,8 +182,33 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         // The software inventory router's read gate (requireSoftwareInventoryRead).
         permission: { resource: 'devices', action: 'read' },
       },
+      // The per-class and per-severity counts (#14524), each a link to exactly its set.
+      ...(['agent', 'network', 'manual'] as const).map((cls): JumpOff => ({
+        id: cls === 'agent' ? 'devicesAgent' : cls === 'network' ? 'devicesNetwork' : 'devicesManual',
+        label: t(`siteRecord.overview.${cls}Devices`),
+        href: siteDevicesClassTab(site, cls),
+        icon: <Monitor className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'devices', action: 'read' },
+        ...countOf((x) => x.devices?.[cls], none(cls === 'agent' ? 'noAgentDevices' : cls === 'network' ? 'noNetworkDevices' : 'noManualDevices')),
+      })),
+      {
+        id: 'alertsCritical',
+        label: t('siteRecord.overview.criticalAlerts'),
+        href: siteAlertsBySeverity(site.id, 'critical'),
+        icon: <Bell className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'alerts', action: 'read' },
+        ...countOf((x) => x.alerts?.critical, none('noCriticalAlerts')),
+      },
+      {
+        id: 'alertsHigh',
+        label: t('siteRecord.overview.highAlerts'),
+        href: siteAlertsBySeverity(site.id, 'high'),
+        icon: <Bell className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'alerts', action: 'read' },
+        ...countOf((x) => x.alerts?.high, none('noHighAlerts')),
+      },
     ];
-  }, [claims, site, orgName, canReadTopology, t]);
+  }, [claims, site, orgName, canReadTopology, t, summaryState, loadSummary]);
 
   return (
     <div className="space-y-6">

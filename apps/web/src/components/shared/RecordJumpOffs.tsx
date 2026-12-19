@@ -14,6 +14,8 @@ export interface JumpOff {
   permission?: { resource: PermissionResource; action: PermissionAction };
   /** Drawn only when given. Must equal the row total the link opens. */
   count?: number;
+  /** Said in words in place of a zero count, which would read as a large "0". */
+  zeroLabel?: string;
   /** The count's read failed: say so, keep the link, offer Retry. */
   countFailed?: boolean;
   onRetry?: () => void;
@@ -54,8 +56,8 @@ export default function RecordJumpOffs({
               {entry.label}
             </span>
             {!entry.countFailed && typeof entry.count === 'number' && (
-              <span data-testid={`record-jump-off-${entry.id}-count`} className="mt-2 block text-2xl font-semibold">
-                {entry.count}
+              <span data-testid={`record-jump-off-${entry.id}-count`} className={entry.count === 0 && entry.zeroLabel ? 'mt-2 block text-sm text-muted-foreground' : 'mt-2 block text-2xl font-semibold'}>
+                {entry.count === 0 && entry.zeroLabel ? entry.zeroLabel : entry.count}
               </span>
             )}
           </a>

@@ -7528,7 +7528,20 @@
       "notSet": "Não definido",
       "ticketsFor": "Tickets de {{orgName}}",
       "ticketsForOrg": "Tickets da organização",
-      "couldNotLoad": "Não foi possível carregar"
+      "couldNotLoad": "Não foi possível carregar",
+      "agentDevices": "Dispositivos com agente",
+      "networkDevices": "Dispositivos de rede",
+      "manualDevices": "Dispositivos manuais",
+      "criticalAlerts": "Alertas críticos",
+      "highAlerts": "Alertas altos",
+      "noAgentDevices": "Nenhum dispositivo com agente",
+      "noNetworkDevices": "Nenhum dispositivo de rede",
+      "noManualDevices": "Nenhum dispositivo manual",
+      "noOpenAlerts": "Nenhum alerta aberto",
+      "noCriticalAlerts": "Nenhum alerta crítico",
+      "noHighAlerts": "Nenhum alerta alto",
+      "noNetworkAssets": "Nenhum ativo de rede",
+      "noPolicies": "Nenhuma política atribuída aqui"
     }
   },
   "siteForm": {

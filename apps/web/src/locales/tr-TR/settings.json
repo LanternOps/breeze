@@ -7528,7 +7528,20 @@
       "notSet": "Ayarlanmadı",
       "ticketsFor": "{{orgName}} kayıtları",
       "ticketsForOrg": "Kuruluş kayıtları",
-      "couldNotLoad": "Yüklenemedi"
+      "couldNotLoad": "Yüklenemedi",
+      "agentDevices": "Aracılı cihazlar",
+      "networkDevices": "Ağ cihazları",
+      "manualDevices": "Manuel cihazlar",
+      "criticalAlerts": "Kritik uyarılar",
+      "highAlerts": "Yüksek uyarılar",
+      "noAgentDevices": "Aracılı cihaz yok",
+      "noNetworkDevices": "Ağ cihazı yok",
+      "noManualDevices": "Manuel cihaz yok",
+      "noOpenAlerts": "Açık uyarı yok",
+      "noCriticalAlerts": "Kritik uyarı yok",
+      "noHighAlerts": "Yüksek uyarı yok",
+      "noNetworkAssets": "Ağ varlığı yok",
+      "noPolicies": "Burada atanmış ilke yok"
     }
   },
   "siteForm": {

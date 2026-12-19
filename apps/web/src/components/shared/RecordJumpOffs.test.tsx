@@ -94,3 +94,19 @@ describe('RecordJumpOffs', () => {
     });
   });
 });
+
+describe('RecordJumpOffs zero in words (#14524)', () => {
+  it('says a zero in words when given a zeroLabel, and a non-zero count stays a number', () => {
+    render(
+      <RecordJumpOffs
+        entries={[
+          { id: 'none', label: 'Alerts', href: '/a', count: 0, zeroLabel: 'No open alerts' },
+          { id: 'some', label: 'Devices', href: '/d', count: 3, zeroLabel: 'No devices' },
+        ]}
+        couldNotLoadLabel="x"
+      />,
+    );
+    expect(screen.getByTestId('record-jump-off-none-count')).toHaveTextContent('No open alerts');
+    expect(screen.getByTestId('record-jump-off-some-count')).toHaveTextContent('3');
+  });
+});
