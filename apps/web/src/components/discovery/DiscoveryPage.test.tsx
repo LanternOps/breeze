@@ -1,10 +1,12 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useSyncExternalStore } from 'react';
 
 import DiscoveryPage from './DiscoveryPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '../../lib/navigation';
 import { showToast } from '../shared/Toast';
+import { applyOrgSwitch } from '../../lib/orgSwitch';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn()
@@ -14,21 +16,60 @@ const orgStoreState: {
   currentOrgId: string | null;
   sites: unknown[];
   organizations: unknown[];
+  organizationsLoaded: boolean;
+  error: string | null;
   allOrgs: boolean;
   fetchSites: () => void;
 } = {
   currentOrgId: 'org-1',
   sites: [],
   organizations: [],
+  organizationsLoaded: true,
+  error: null,
   allOrgs: false,
   fetchSites: vi.fn()
 };
 
+// Subscribable, so a switch made during a test re-renders the page.
+let orgStoreVersion = 0;
+const orgStoreListeners = new Set<() => void>();
+function setOrgStore(partial: Partial<typeof orgStoreState>) {
+  Object.assign(orgStoreState, partial);
+  orgStoreVersion += 1;
+  orgStoreListeners.forEach((listener) => listener());
+}
+
 // Selector-aware: OrgRequiredState reads useOrgStore((s) => s.organizations).
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector?: (s: typeof orgStoreState) => unknown) =>
-    selector ? selector(orgStoreState) : orgStoreState
+  useOrgStore: (selector?: (s: typeof orgStoreState) => unknown) => {
+    useSyncExternalStore(
+      (listener) => { orgStoreListeners.add(listener); return () => orgStoreListeners.delete(listener); },
+      () => orgStoreVersion
+    );
+    return selector ? selector(orgStoreState) : orgStoreState;
+  }
 }));
+
+// The real ritual navigates; here it only moves the selection, as its first step does.
+vi.mock('../../lib/orgSwitch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/orgSwitch')>()),
+  applyOrgSwitch: vi.fn(async (orgId: string | null) => {
+    setOrgStore({ currentOrgId: orgId, allOrgs: orgId === null });
+  })
+}));
+
+// Counts renders of the organization prompt, which must never come before a site resolves.
+const { orgRequiredRenders } = vi.hoisted(() => ({ orgRequiredRenders: { count: 0 } }));
+vi.mock('../shared/OrgRequiredState', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../shared/OrgRequiredState')>();
+  return {
+    ...actual,
+    OrgRequiredState: (props: Parameters<typeof actual.OrgRequiredState>[0]) => {
+      orgRequiredRenders.count += 1;
+      return actual.OrgRequiredState(props);
+    }
+  };
+});
 
 vi.mock('../../lib/navigation', () => ({
   navigateTo: vi.fn()
@@ -78,7 +119,7 @@ vi.mock('./DiscoveryJobList', () => ({
 }));
 
 vi.mock('./DiscoveredAssetList', () => ({
-  default: () => <div>Assets tab</div>
+  default: ({ siteId }: { siteId?: string }) => <div>{siteId ? `Assets tab site:${siteId}` : 'Assets tab'}</div>
 }));
 
 vi.mock('./AssetDetailModal', () => ({
@@ -95,7 +136,13 @@ vi.mock('../topology/TopologyEntry', () => ({
 }));
 
 vi.mock('./NetworkChangesPanel', () => ({
-  default: () => <div>Changes tab</div>
+  default: ({ siteId, readsHeld, onSiteChange }: { siteId?: string; readsHeld?: boolean; onSiteChange?: (id: string | null) => void }) => (
+    <div>
+      {siteId ? `Changes tab site:${siteId}` : 'Changes tab'}
+      {readsHeld ? ' (held)' : ''}
+      <button type="button" data-testid="mock-changes-site" onClick={() => onSiteChange?.(SITE_2)}>pick site 2</button>
+    </div>
+  )
 }));
 
 vi.mock('./NetworkBaselinesPanel', () => ({
@@ -116,6 +163,7 @@ vi.mock('./NetworkBaselinesPanel', () => ({
 const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
+const applyOrgSwitchMock = vi.mocked(applyOrgSwitch);
 const showToastMock = vi.mocked(showToast);
 const navigateToMock = vi.mocked(navigateTo);
 
@@ -140,6 +188,13 @@ function makeJsonResponse(payload: unknown, ok = true, status = ok ? 200 : 500):
   } as unknown as Response;
 }
 
+const SITE = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+const SITE_2 = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
+const ORGS = [
+  { id: 'org-1', name: 'Org One', partnerId: 'p-1', status: 'active', createdAt: '2026-01-01T00:00:00Z' },
+  { id: 'org-2', name: 'Org Two', partnerId: 'p-1', status: 'active', createdAt: '2026-01-01T00:00:00Z' }
+];
+
 const editFormValues = {
   name: 'HQ sweep',
   siteId: 'site-1',
@@ -156,8 +211,12 @@ const editFormValues = {
 describe('DiscoveryPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    orgRequiredRenders.count = 0;
     orgStoreState.currentOrgId = 'org-1';
     orgStoreState.sites = [];
+    orgStoreState.organizations = [];
+    orgStoreState.organizationsLoaded = true;
+    orgStoreState.error = null;
     orgStoreState.allOrgs = false;
     mockFormValues.current = null;
     mockFormValues.loadedAgents = null;
@@ -578,6 +637,7 @@ describe('DiscoveryPage', () => {
     // org-less fetches that 400 before the context resolves.
     orgStoreState.currentOrgId = null;
     orgStoreState.allOrgs = false;
+    orgStoreState.organizationsLoaded = false;
     window.history.pushState({}, '', '/discovery#assets');
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: [] }));
 
@@ -588,3 +648,160 @@ describe('DiscoveryPage', () => {
   });
 });
 import '@/lib/i18n';
+
+describe('DiscoveryPage — a site in the hash (#14519)', () => {
+  const siteBody = { id: SITE, name: 'North Office', orgId: 'org-1' };
+  const calledUrls = () => fetchWithAuthMock.mock.calls.map(([url]) => String(url));
+
+  function routeFetch(site: Response | (() => Promise<Response>)) {
+    fetchWithAuthMock.mockImplementation((url: string) => {
+      if (url.startsWith('/orgs/sites/')) return typeof site === 'function' ? site() : Promise.resolve(site);
+      if (url.startsWith('/discovery/profiles')) return Promise.resolve(makeJsonResponse(profilesPayload));
+      return Promise.resolve(makeJsonResponse({ data: [] }));
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    orgRequiredRenders.count = 0;
+    orgStoreState.sites = [];
+    orgStoreState.organizations = ORGS;
+    orgStoreState.organizationsLoaded = true;
+    orgStoreState.error = null;
+    setOrgStore({ currentOrgId: 'org-1', allOrgs: false });
+  });
+
+  it('with All organizations and #topology/site/<id>, resolves and switches before the organization prompt renders', async () => {
+    setOrgStore({ currentOrgId: null, allOrgs: true });
+    window.history.pushState({}, '', `/discovery#topology/site/${SITE}`);
+    let callsAtSwitch: string[] = [];
+    applyOrgSwitchMock.mockImplementationOnce(async (orgId) => {
+      callsAtSwitch = calledUrls();
+      setOrgStore({ currentOrgId: orgId, allOrgs: false });
+    });
+    routeFetch(makeJsonResponse(siteBody));
+
+    render(<DiscoveryPage />);
+    expect(screen.queryByText('Topology tab')).not.toBeInTheDocument();
+
+    expect(await screen.findByText('Topology tab')).toBeInTheDocument();
+    expect(applyOrgSwitchMock).toHaveBeenCalledWith('org-1', 'Switched to Org One', `/discovery#topology/site/${SITE}`);
+    expect(orgRequiredRenders.count).toBe(0);
+    // Nothing org-scoped was read before the switch: only the site lookup.
+    expect(callsAtSwitch).toEqual([`/orgs/sites/${SITE}`]);
+    expect(screen.getByTestId('site-scope-chip')).toHaveTextContent('Site: North Office');
+  });
+
+  it('#assets/site/<id> selects assets and passes the site', async () => {
+    window.history.pushState({}, '', `/discovery#assets/site/${SITE}`);
+    routeFetch(makeJsonResponse(siteBody));
+
+    render(<DiscoveryPage />);
+    expect(await screen.findByText(`Assets tab site:${SITE}`)).toBeInTheDocument();
+    expect(screen.queryByText('Assets tab')).not.toBeInTheDocument();
+    expect(applyOrgSwitchMock).not.toHaveBeenCalled();
+  });
+
+  it('#changes/site/<id> selects changes and passes the site', async () => {
+    window.history.pushState({}, '', `/discovery#changes/site/${SITE}`);
+    routeFetch(makeJsonResponse(siteBody));
+
+    render(<DiscoveryPage />);
+    expect(await screen.findByText(`Changes tab site:${SITE}`)).toBeInTheDocument();
+  });
+
+  it('the changes dropdown writes the site into the hash', async () => {
+    window.history.pushState({}, '', `/discovery#changes/site/${SITE}`);
+    routeFetch(makeJsonResponse(siteBody));
+
+    render(<DiscoveryPage />);
+    await screen.findByText(`Changes tab site:${SITE}`);
+    fireEvent.click(screen.getByTestId('mock-changes-site'));
+    expect(window.location.hash).toBe(`#changes/site/${SITE_2}`);
+  });
+
+  describe('an unreadable site renders the chip state and no list', () => {
+    it.each([
+      [403, 'forbidden', 'You do not have access to this site'],
+      [404, 'notFound', 'This site was not found'],
+      [500, 'error', 'Could not load this site'],
+    ] as const)('HTTP %i → %s', async (status, state, text) => {
+      setOrgStore({ currentOrgId: null, allOrgs: true });
+      window.history.pushState({}, '', `/discovery#assets/site/${SITE}`);
+      routeFetch(makeJsonResponse({ error: 'x' }, false, status));
+
+      render(<DiscoveryPage />);
+      const chip = await screen.findByTestId('site-scope-chip');
+      await waitFor(() => expect(chip).toHaveAttribute('data-status', state));
+      expect(chip).toHaveTextContent(text);
+      expect(screen.queryByText(/Assets tab/)).not.toBeInTheDocument();
+      expect(orgRequiredRenders.count).toBe(0);
+      expect(calledUrls()).toEqual([`/orgs/sites/${SITE}`]);
+      expect(applyOrgSwitchMock).not.toHaveBeenCalled();
+    });
+
+    it('a non-uuid site key → not found, with no request at all', async () => {
+      window.history.pushState({}, '', '/discovery#changes/site/not-a-uuid');
+      routeFetch(makeJsonResponse(siteBody));
+
+      render(<DiscoveryPage />);
+      expect(await screen.findByTestId('site-scope-chip')).toHaveAttribute('data-status', 'notFound');
+      await act(async () => {});
+      expect(screen.queryByText(/Changes tab/)).not.toBeInTheDocument();
+      expect(fetchWithAuthMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it('a manual switch after arrival shows the mismatch and drops the rows', async () => {
+    window.history.pushState({}, '', `/discovery#assets/site/${SITE}`);
+    routeFetch(makeJsonResponse(siteBody));
+
+    render(<DiscoveryPage />);
+    await screen.findByText(`Assets tab site:${SITE}`);
+    act(() => setOrgStore({ currentOrgId: 'org-2' }));
+
+    expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'mismatch');
+    expect(screen.getByTestId('site-scope-chip')).toHaveTextContent('North Office is not in Org Two');
+    expect(screen.queryByText(/Assets tab/)).not.toBeInTheDocument();
+  });
+
+  it('removing the chip asks for the hash without the site', async () => {
+    window.history.pushState({}, '', `/discovery#assets/site/${SITE}`);
+    routeFetch(makeJsonResponse(siteBody));
+
+    render(<DiscoveryPage />);
+    await screen.findByText(`Assets tab site:${SITE}`);
+    fireEvent.click(screen.getByTestId('site-scope-chip-remove'));
+    expect(navigateToMock).toHaveBeenCalledWith('/discovery#assets');
+  });
+
+  it('switching tab drops the site segment', async () => {
+    window.history.pushState({}, '', `/discovery#assets/site/${SITE}`);
+    routeFetch(makeJsonResponse(siteBody));
+
+    render(<DiscoveryPage />);
+    await screen.findByText(`Assets tab site:${SITE}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Profiles' }));
+    expect(window.location.hash).toBe('#profiles');
+    await waitFor(() => expect(screen.queryByTestId('site-scope-chip')).not.toBeInTheDocument());
+  });
+
+  it('a site key wins over the switcher: no organization-scoped read before it resolves', async () => {
+    setOrgStore({ currentOrgId: 'org-2' });
+    window.history.pushState({}, '', `/discovery#assets/site/${SITE}`);
+    let answer: (r: Response) => void = () => {};
+    routeFetch(() => new Promise<Response>((resolve) => { answer = resolve; }));
+
+    render(<DiscoveryPage />);
+    await waitFor(() => expect(calledUrls()).toContain(`/orgs/sites/${SITE}`));
+    await act(async () => {});
+    expect(calledUrls()).toEqual([`/orgs/sites/${SITE}`]);
+    expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'pending');
+    // The list is not mounted while the site resolves: it would read the other organization's rows.
+    expect(screen.queryByText(/Assets tab/)).not.toBeInTheDocument();
+
+    await act(async () => answer(makeJsonResponse(siteBody)));
+    expect(await screen.findByText(`Assets tab site:${SITE}`)).toBeInTheDocument();
+    expect(applyOrgSwitchMock).toHaveBeenCalledWith('org-1', 'Switched to Org One', `/discovery#assets/site/${SITE}`);
+  });
+});

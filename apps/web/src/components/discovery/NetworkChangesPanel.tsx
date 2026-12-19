@@ -31,6 +31,14 @@ type NetworkChangesPanelProps = {
   currentOrgId: string | null;
   siteOptions: SiteOption[];
   timezone?: string;
+  /**
+   * The site the page's hash names (`#changes/site/<id>`). With `onSiteChange`
+   * the hash owns the site filter: the dropdown shows it and writes it back.
+   */
+  siteId?: string;
+  onSiteChange?: (siteId: string | null) => void;
+  /** The page has not cleared reads yet (its site is still resolving): fetch nothing. */
+  readsHeld?: boolean;
 };
 
 type FilterState = {
@@ -70,7 +78,10 @@ async function extractError(response: Response, fallback: string): Promise<strin
 export default function NetworkChangesPanel({
   currentOrgId,
   siteOptions,
-  timezone
+  timezone,
+  siteId,
+  onSiteChange,
+  readsHeld = false
 }: NetworkChangesPanelProps) {
   const { t } = useTranslation('discovery');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -79,6 +90,8 @@ export default function NetworkChangesPanel({
   const [profilesLoaded, setProfilesLoaded] = useState(false);
   const [profilesError, setProfilesError] = useState(false);
   const [filters, setFilters] = useState<FilterState>(() => createDefaultFilters());
+  // The hash owns the site when the page hands it over; otherwise the dropdown's own state does.
+  const siteFilter = onSiteChange ? (siteId ?? 'all') : filters.siteId;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -101,6 +114,7 @@ export default function NetworkChangesPanel({
   const fetchProfiles = useCallback(async () => {
     setProfilesLoaded(false);
     setProfilesError(false);
+    if (readsHeld) return;
     const params = new URLSearchParams();
     if (currentOrgId) params.set('orgId', currentOrgId);
     const query = params.toString();
@@ -149,16 +163,19 @@ export default function NetworkChangesPanel({
       setProfilesError(true);
       throw profilesFetchError;
     }
-  }, [currentOrgId, stableT]);
+  }, [currentOrgId, readsHeld, stableT]);
 
   const fetchChanges = useCallback(async () => {
     setLoading(true);
     setError(null);
+    // Held: the page's site has not resolved. Stay in the loading state; the
+    // callback changes when the hold lifts, which re-runs the effect below.
+    if (readsHeld) return;
 
     try {
       const params = new URLSearchParams();
       if (currentOrgId) params.set('orgId', currentOrgId);
-      if (filters.siteId !== 'all') params.set('siteId', filters.siteId);
+      if (siteFilter !== 'all') params.set('siteId', siteFilter);
       if (filters.profileId !== 'all') params.set('profileId', filters.profileId);
       if (filters.eventType !== 'all') params.set('eventType', filters.eventType);
       if (filters.acknowledged !== 'all') params.set('acknowledged', filters.acknowledged);
@@ -196,7 +213,7 @@ export default function NetworkChangesPanel({
     } finally {
       setLoading(false);
     }
-  }, [currentOrgId, filters, stableT]);
+  }, [currentOrgId, filters, siteFilter, readsHeld, stableT]);
 
   useEffect(() => {
     fetchProfiles().catch((fetchError) => {
@@ -235,14 +252,14 @@ export default function NetworkChangesPanel({
 
     // No specific profile selected: scope the check to the active site filter so
     // a disabled site isn't masked by an enabled profile elsewhere in the org.
-    const inScope = filters.siteId === 'all'
+    const inScope = siteFilter === 'all'
       ? profiles
-      : profiles.filter((profile) => profile.siteId === filters.siteId);
+      : profiles.filter((profile) => profile.siteId === siteFilter);
     if (inScope.length > 0 && inScope.every((profile) => !profile.recordsChanges)) {
       return { state: 'all-disabled' };
     }
     return null;
-  }, [profiles, profileById, filters.profileId, filters.siteId]);
+  }, [profiles, profileById, filters.profileId, siteFilter]);
 
   const deviceById = useMemo(
     () => new Map(linkedDeviceOptions.options.map((device) => [device.id, {
@@ -532,8 +549,12 @@ export default function NetworkChangesPanel({
             <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('common:labels.site')}</label>
             <select
               aria-label={t('common:labels.site')}
-              value={filters.siteId}
-              onChange={(event) => setFilters((previous) => ({ ...previous, siteId: event.target.value }))}
+              value={siteFilter}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (onSiteChange) onSiteChange(value === 'all' ? null : value);
+                else setFilters((previous) => ({ ...previous, siteId: value }));
+              }}
               className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="all">{t('networkChangesPanel.options.allSites')}</option>
@@ -604,7 +625,10 @@ export default function NetworkChangesPanel({
         <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
           <button
             type="button"
-            onClick={() => setFilters(createDefaultFilters())}
+            onClick={() => {
+              setFilters(createDefaultFilters());
+              if (onSiteChange && siteId) onSiteChange(null);
+            }}
             className="rounded-md border px-2 py-1 hover:bg-muted"
           >
             {t('networkChangesPanel.actions.resetFilters')}
