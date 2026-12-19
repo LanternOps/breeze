@@ -56,6 +56,11 @@ vi.mock('../db/schema', () => ({
     id: 'organizations.id',
     partnerId: 'organizations.partnerId',
     name: 'organizations.name'
+  },
+  sites: {
+    id: 'sites.id',
+    orgId: 'sites.orgId',
+    name: 'sites.name'
   }
 }));
 
@@ -99,6 +104,7 @@ vi.mock('../services/permissions', () => ({
     SCRIPTS_READ: { resource: 'scripts', action: 'read' },
     ALERTS_READ: { resource: 'alerts', action: 'read' },
     USERS_READ: { resource: 'users', action: 'read' },
+    SITES_READ: { resource: 'sites', action: 'read' },
   }
 }));
 
@@ -806,4 +812,168 @@ describe('search routes', () => {
     });
   });
 
+  // #14526: a site is a search result, labelled with its customer, for a
+  // caller who may read sites; the site allowlist is the app-layer gate.
+  describe('sites as results (#14526)', () => {
+    const ORG_A = '11111111-1111-4111-8111-111111111111';
+    const ORG_B = '22222222-2222-4222-8222-222222222222';
+
+    const text = (value: unknown) =>
+      JSON.stringify(value, (_k, v) => (typeof v === 'function' ? '[function]' : v));
+
+    // An unconsumed mockReturnValueOnce from one test would answer the next
+    // test's first query; start each with an empty queue.
+    beforeEach(() => {
+      vi.mocked(db.select).mockReset();
+    });
+
+    function partnerCaller() {
+      authState.current = {
+        user: { id: 'user-1', email: 'p@example.com', name: 'Partner User' },
+        scope: 'partner',
+        orgId: null,
+        partnerId: 'partner-9',
+        accessibleOrgIds: [ORG_A, ORG_B],
+        canAccessOrg: (id: string) => id === ORG_A || id === ORG_B,
+        orgCondition: (col: unknown) => inArray(col as never, [ORG_A, ORG_B] as never),
+      };
+    }
+
+    function permsWith(extra: { allowedSiteIds?: string[]; sites?: boolean } = {}) {
+      const { sites = true, allowedSiteIds } = extra;
+      vi.mocked(getUserPermissions).mockResolvedValueOnce({
+        permissions: [
+          { resource: 'devices', action: 'read' },
+          { resource: 'scripts', action: 'read' },
+          { resource: 'alerts', action: 'read' },
+          ...(sites ? [{ resource: 'sites', action: 'read' }] : []),
+        ],
+        partnerId: 'partner-9',
+        orgId: null,
+        roleId: 'role-1',
+        scope: 'partner',
+        ...(allowedSiteIds ? { allowedSiteIds } : {}),
+      } as never);
+    }
+
+    type Captured = { where: unknown[]; orderBy: unknown[][]; from: unknown[] };
+    function stubSelects(rows: unknown[][]): Captured {
+      const captured: Captured = { where: [], orderBy: [], from: [] };
+      for (const result of rows) {
+        const where = vi.fn((condition: unknown) => {
+          captured.where.push(condition);
+          return {
+            orderBy: vi.fn((...args: unknown[]) => {
+              captured.orderBy.push(args);
+              return { limit: vi.fn().mockResolvedValue(result) };
+            }),
+          };
+        });
+        vi.mocked(db.select).mockReturnValueOnce({
+          from: vi.fn((table: unknown) => {
+            captured.from.push(table);
+            return { where, leftJoin: vi.fn().mockReturnValue({ where }) };
+          }),
+        } as never);
+      }
+      return captured;
+    }
+
+    function stubOrgNames(rows: Array<{ id: string; name: string }>) {
+      vi.mocked(db.select).mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(rows) }) } as never);
+    }
+
+    const siteSelectIndex = (captured: Captured) => captured.from.findIndex((t) => text(t).includes('sites.id'));
+
+    it('returns matching sites with orgName', async () => {
+      partnerCaller();
+      permsWith();
+      // devices, sites, scripts, alerts — in that order.
+      const captured = stubSelects([[], [{ id: 'site-1', orgId: ORG_B, title: 'Main Office' }], [], []]);
+      stubOrgNames([{ id: ORG_B, name: 'Vega Corp' }]);
+
+      const res = await app.request(`/search?q=main&preferOrgId=${ORG_B}`);
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.results).toEqual([
+        {
+          type: 'sites',
+          id: 'site-1',
+          title: 'Main Office',
+          orgId: ORG_B,
+          orgName: 'Vega Corp',
+          href: '/settings/sites/site-1',
+        },
+      ]);
+      const index = siteSelectIndex(captured);
+      expect(index).toBe(1);
+      const where = text(captured.where[index]);
+      // The caller's organization condition, as every other category.
+      expect(where).toContain('sites.orgId');
+      expect(where).toContain(ORG_A);
+      // Hidden organizations' sites (Quick Support, the holding org) stay out.
+      expect(where).toContain('NOT EXISTS');
+      expect(where).toContain('sites.name');
+      // The header's organization ranks first, as devices do.
+      const leading = text(captured.orderBy[index]![0]);
+      expect(leading).toMatch(/CASE WHEN/);
+      expect(leading).toContain('sites.orgId');
+      expect(leading).toContain(ORG_B);
+    });
+
+    it('narrows to the selected organization when "This customer only" is on', async () => {
+      partnerCaller();
+      permsWith();
+      const captured = stubSelects([[], [], [], []]);
+
+      await app.request(`/search?q=main&orgId=${ORG_A}`);
+
+      expect(eq).toHaveBeenCalledWith('sites.orgId', ORG_A);
+      expect(siteSelectIndex(captured)).toBe(1);
+    });
+
+    it('a restricted user gets only allowed sites', async () => {
+      partnerCaller();
+      permsWith({ allowedSiteIds: ['site-abc'] });
+      const captured = stubSelects([[], [{ id: 'site-abc', orgId: ORG_A, title: 'Main Office' }], [], []]);
+      stubOrgNames([{ id: ORG_A, name: 'Acme' }]);
+
+      const res = await app.request('/search?q=main');
+
+      expect(res.status).toBe(200);
+      expect(inArray).toHaveBeenCalledWith('sites.id', ['site-abc']);
+      const index = siteSelectIndex(captured);
+      expect(text(captured.where[index])).toContain('site-abc');
+      const body = await res.json();
+      expect(body.results.filter((r: { type: string }) => r.type === 'sites').map((r: { id: string }) => r.id)).toEqual(['site-abc']);
+    });
+
+    it('an empty allowlist returns no sites', async () => {
+      partnerCaller();
+      permsWith({ allowedSiteIds: [] });
+      const captured = stubSelects([[], [], []]);
+
+      const res = await app.request('/search?q=main');
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.results.filter((r: { type: string }) => r.type === 'sites')).toEqual([]);
+      // No site query runs at all: the empty allowlist is decided before SQL.
+      expect(siteSelectIndex(captured)).toBe(-1);
+      expect(db.select).toHaveBeenCalledTimes(3);
+    });
+
+    it('a caller without sites:read gets no site results and no error', async () => {
+      partnerCaller();
+      permsWith({ sites: false });
+      const captured = stubSelects([[], [], []]);
+
+      const res = await app.request('/search?q=main');
+
+      expect(res.status).toBe(200);
+      expect(siteSelectIndex(captured)).toBe(-1);
+      expect(db.select).toHaveBeenCalledTimes(3);
+    });
+  });
 });

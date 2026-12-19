@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { FlowDocumentV1 } from '../../validators/flows';
+import type { FlowFormDocument } from './types';
 import { compileFlowForm } from './compile';
 import { decodeFlowForm } from './decode';
-import { normalizeFlowDocument } from './equality';
+import { normalizeFormDocument } from './equality';
 import { recognizeFlowForm } from './recognize';
 import { CHANNEL, CHANNEL_2, FORM_CASES } from './testCases';
 
-const doc = (label: string): FlowDocumentV1 => compileFlowForm(FORM_CASES.find(([l]) => l === label)![1]);
+const doc = (label: string): FlowFormDocument => compileFlowForm(FORM_CASES.find(([l]) => l === label)![1]);
 const clone = <T,>(v: T): T => structuredClone(v);
 const notFormShaped = (d: unknown, reason?: string) => {
   const r = recognizeFlowForm(d);
@@ -43,7 +44,7 @@ describe('recognizeFlowForm', () => {
     const withNotices = { ...clone(doc('scheduled script on a group')), notices: { channelId: CHANNEL } };
     notFormShaped(withNotices, 'differs_after_recompile');
     // decode alone ignores them; the recompile comparison is what catches the loss.
-    expect(decodeFlowForm(normalizeFlowDocument(withLimits)!)).not.toBeNull();
+    expect(decodeFlowForm(normalizeFormDocument(withLimits)!)).not.toBeNull();
   });
 
   it('a when expression the form did not emit is not form-shaped', () => {
@@ -150,7 +151,7 @@ describe('recognizeFlowForm', () => {
   });
 
   it('a hand-edited counts suffix is not form-shaped', () => {
-    const d = clone(doc('manual script then notify (counts suffix)'));
+    const d = clone(doc('on demand script then notify (counts suffix)'));
     d.steps[1]!.input.message = 'Done. {{steps.a0_run_script.output.succeededCount}} ok';
     notFormShaped(d, 'differs_after_recompile');
   });
@@ -177,7 +178,7 @@ describe('recognizeFlowForm', () => {
 
   it('the triggering device is only a form target for an event trigger', () => {
     const d = clone(doc('event on the triggering device'));
-    d.trigger = { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' };
+    d.triggers = [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }];
     notFormShaped(d, 'not_decodable');
   });
 
@@ -188,13 +189,13 @@ describe('recognizeFlowForm', () => {
     expect(compileFlowForm(asContinue)).toEqual(compileFlowForm(lone));
     const r = recognizeFlowForm(compileFlowForm(asContinue));
     expect(r.formShaped && r.values.onFailure).toEqual({ mode: 'stop' });
-    // A notify-only list names no selector, so the target is the trigger's default (the editor must make the person choose on adding a device action).
+    // A notify-only list names no selector, so a schedule flow reopens with no target chosen (the editor holds Save until a device action has one).
     const noticeOnly = { ...lone, actions: [FORM_CASES.find(([l]) => l === 'schedule with a notify-only action list')![1].actions[0]!] };
     const r2 = recognizeFlowForm(compileFlowForm(noticeOnly));
-    expect(r2.formShaped && r2.values.target).toEqual({ kind: 'target', target: { type: 'all' } });
+    expect(r2.formShaped && r2.values.target).toEqual({ kind: 'unset' });
   });
 
-  it('a valid v2 document is not_decodable: the form holds one trigger', () => {
+  it('a v2 document with a step the form does not emit is not_decodable', () => {
     const steps = [{ id: 'look', tool: 'list_devices' }];
     notFormShaped({ version: 2, name: 'x', triggers: [], steps }, 'not_decodable');
     notFormShaped({ version: 2, name: 'x', triggers: 'nope', steps }, 'invalid_document');
@@ -202,6 +203,7 @@ describe('recognizeFlowForm', () => {
   it('an invalid document is invalid_document', () => {
     notFormShaped(null, 'invalid_document');
     notFormShaped({ version: 1, name: 'x' }, 'invalid_document');
+    notFormShaped({ version: 3, name: 'x', triggers: [], steps: [{ id: 'look', tool: 'list_devices' }] }, 'invalid_document');
     notFormShaped({ ...doc('scheduled script on a group'), steps: [] }, 'invalid_document');
   });
 

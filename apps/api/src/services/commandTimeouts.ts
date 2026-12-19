@@ -113,6 +113,12 @@ const SHORT_TIMEOUT_TYPES = new Set<string>([
   CommandTypes.SECURITY_COLLECT_STATUS,
 ]);
 
+/**
+ * Types the device command routes accept (routes/devices/schemas.ts) that the
+ * agent receives under a plain name with no `CommandTypes` member.
+ */
+const ROUTE_ONLY_MEDIUM_TYPES = ['reboot', 'shutdown', 'lock', 'update', 'refresh_inventory'] as const;
+
 const MEDIUM_TIMEOUT_TYPES = new Set<string>([
   CommandTypes.PATCH_SCAN,
   CommandTypes.SOFTWARE_UNINSTALL,
@@ -141,6 +147,39 @@ const MEDIUM_TIMEOUT_TYPES = new Set<string>([
   // Read-only vendor observation: a Windows Update driver search (minutes) and at
   // most two bounded HTTPS reads. Listed so the budget is a decision.
   CommandTypes.OEM_OBSERVE,
+  // #14534 item 2: every type below used to fall through to the unknown-type
+  // default, which is this same 30-minute tier, so listing them keeps each
+  // effective timeout exactly as it was and only turns the fallback into a
+  // decision. None is shortened; a tighter tier is a separate change that
+  // needs a measured p99 per command.
+  CommandTypes.ENCRYPTION_COLLECT_KEYS,
+  CommandTypes.ENCRYPTION_ROTATE_KEY,
+  CommandTypes.PAM_RECONCILE_V2,
+  CommandTypes.WAKE_ON_LAN,
+  CommandTypes.NOTIFY_USER,
+  CommandTypes.RETRACT_MESSAGE,
+  CommandTypes.CHAT_OPEN,
+  CommandTypes.CHAT_MESSAGE,
+  CommandTypes.CHAT_CLOSE,
+  CommandTypes.BACKUP_STOP,
+  CommandTypes.VSS_STATUS,
+  CommandTypes.VSS_WRITER_LIST,
+  CommandTypes.MSSQL_DISCOVER,
+  CommandTypes.MSSQL_VERIFY,
+  CommandTypes.HYPERV_DISCOVER,
+  CommandTypes.HYPERV_CHECKPOINT,
+  CommandTypes.HYPERV_VM_STATE,
+  CommandTypes.SYSTEM_STATE_COLLECT,
+  CommandTypes.HARDWARE_PROFILE,
+  CommandTypes.VM_RESTORE_ESTIMATE,
+  CommandTypes.VAULT_SYNC,
+  CommandTypes.VAULT_STATUS,
+  CommandTypes.VAULT_CONFIGURE,
+  CommandTypes.TOPOLOGY_INTERFACE_POLL,
+  CommandTypes.HOMEBREW_BOOTSTRAP,
+  // Route-only types (device command routes; not CommandTypes members).
+  // reboot/shutdown/lock/update/refresh_inventory keep the 30-minute default.
+  ...ROUTE_ONLY_MEDIUM_TYPES,
 ]);
 
 /**
@@ -253,6 +292,8 @@ const LONG_TIMEOUT_TYPES = new Set<string>([
   // agent has already claimed — two hours, above the agent's own 15 min
   // download + 30 min install ceilings.
   CommandTypes.SOFTWARE_INSTALL,
+  // #14534: an update downloads and installs like an install does.
+  CommandTypes.SOFTWARE_UPDATE,
   CommandTypes.INSTALL_PATCHES,
   // BACKUP_VERIFY / BACKUP_TEST_RESTORE are not here: their budget scales with
   // the snapshot (BACKUP_VERIFY_COMMAND_TYPES below).

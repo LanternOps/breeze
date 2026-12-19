@@ -220,6 +220,20 @@ test.describe('Sites reachability', () => {
       await expect(devices.listPagerRange()).toHaveText(/1\D+1 of 1$/, { timeout: 15_000 });
       await expect(devices.listRow(seed.deviceAId)).toBeVisible();
     });
+
+    test('the site opens as a record on Overview, and a reload on #details keeps the Details tab', async () => {
+      await page.goto(`/settings/sites/${seed.siteAId}`);
+      await expect(page.getByTestId('site-record-header')).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId('site-overview-facts')).toBeVisible();
+      // The jump-off strip: the organization's tickets are labelled with the organization.
+      await expect(page.getByTestId('record-jump-offs')).toBeVisible();
+
+      await page.goto(`/settings/sites/${seed.siteAId}#details`);
+      await expect(page.getByTestId('site-detail-timezone-trigger')).toBeVisible({ timeout: 15_000 });
+      await page.reload();
+      await expect(page.getByTestId('site-detail-timezone-trigger')).toBeVisible({ timeout: 15_000 });
+      expect(new URL(page.url()).hash).toBe('#details');
+    });
   });
 
   test.describe('fleet admin, mixed organizations', () => {

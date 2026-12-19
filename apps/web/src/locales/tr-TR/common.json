@@ -854,7 +854,11 @@
       },
       "numberHint": "Açmak için {{mod}}1–9",
       "thisCustomerOnly": "Yalnızca bu müşteri",
-      "partnerWide": "Tüm iş ortağı"
+      "partnerWide": "Tüm iş ortağı",
+      "siteTabs": {
+        "policies": "Yapılandırma Politikaları",
+        "details": "Ayrıntılar"
+      }
     },
     "notifications": {
       "replyToast": {

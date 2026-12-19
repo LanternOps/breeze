@@ -6,6 +6,7 @@ import {
   Keyboard,
   LayoutDashboard,
   Loader2,
+  MapPin,
   MessageSquare,
   Monitor,
   Plus,
@@ -34,7 +35,7 @@ import { useRecentsStore } from '../../stores/recentsStore';
 import type { FeatureKey } from '@breeze/shared';
 import { isFeatureHiddenForViewer, isHrefHidden, usePreviewFeatures } from '../../lib/featureMaturity';
 
-type SearchCategory = 'devices' | 'scripts' | 'alerts' | 'pages' | 'settings';
+type SearchCategory = 'devices' | 'sites' | 'scripts' | 'alerts' | 'pages' | 'settings';
 
 type SearchResult = {
   id?: string;
@@ -59,17 +60,22 @@ type CommandItem = {
   category?: SearchCategory;
   /** Customer label shown beside a server result (#11803). */
   orgLabel?: string;
+  /** A tab of the result above it (a site's Devices tab), drawn indented. */
+  subResult?: boolean;
 };
 
 type Section = {
   id: string;
   label: string;
+  /** common.json key for the heading; defaults to `layout.search.sections.<id>`. */
+  labelKey?: string;
   icon: LucideIcon;
   items: CommandItem[];
 };
 
 const CATEGORY_ORDER: SearchCategory[] = [
   'devices',
+  'sites',
   'scripts',
   'alerts',
   'pages',
@@ -90,6 +96,12 @@ const CATEGORY_CONFIG: Record<
     icon: Monitor,
     baseHref: '/devices',
     detailHref: (id) => `/devices/${id}`
+  },
+  sites: {
+    label: 'Sites',
+    icon: MapPin,
+    baseHref: '/settings/sites',
+    detailHref: (id) => `/settings/sites/${id}`
   },
   scripts: {
     label: 'Scripts',
@@ -112,6 +124,21 @@ const CATEGORY_CONFIG: Record<
     icon: Settings,
     baseHref: '/settings'
   }
+};
+
+// The site record's tabs, offered under each site result (#14526): the
+// record's own tab hash and the common.json key of its label. Devices reuses
+// the palette's own Devices heading; the other two have no existing key.
+const SITE_RECORD_TABS = [
+  { hash: 'devices', labelKey: 'layout.search.sections.devices' },
+  { hash: 'policies', labelKey: 'layout.search.siteTabs.policies' },
+  { hash: 'details', labelKey: 'layout.search.siteTabs.details' },
+] as const;
+
+// Section headings that reuse an existing common.json key instead of
+// `layout.search.sections.<id>`: the Sites heading is the nav's own name.
+const SECTION_LABEL_KEYS: Partial<Record<SearchCategory, string>> = {
+  sites: 'nav.sites',
 };
 
 // Labels live under common.json `layout.search.actions.<id>` / `<id>Description`.
@@ -638,16 +665,31 @@ export default function CommandPalette() {
       const orgLabel = !showOrgLabels
         ? undefined
         : result.orgName ?? (result.orgId === null ? t('layout.search.partnerWide') : undefined);
+      const href = buildResultHref(result);
       grouped[result.type].push({
         key,
         title: result.title,
         description: result.description,
-        href: buildResultHref(result),
+        href,
         icon: CATEGORY_CONFIG[result.type].icon,
         kind: 'result',
         category: result.type,
         orgLabel
       });
+      // A site offers its record's tabs, each found from the site's name.
+      if (result.type === 'sites' && result.id) {
+        SITE_RECORD_TABS.forEach(({ hash, labelKey }) => {
+          grouped.sites.push({
+            key: `${key}#${hash}`,
+            title: `${result.title} · ${t(/* i18n-dynamic */ labelKey)}`,
+            href: `${href}#${hash}`,
+            icon: CATEGORY_CONFIG.sites.icon,
+            kind: 'result',
+            category: 'sites',
+            subResult: true
+          });
+        });
+      }
     });
 
     grouped.pages = pageItems;
@@ -711,6 +753,7 @@ export default function CommandPalette() {
         pushSection({
           id: category,
           label: CATEGORY_CONFIG[category].label,
+          labelKey: SECTION_LABEL_KEYS[category],
           icon: CATEGORY_CONFIG[category].icon,
           items
         });
@@ -896,7 +939,7 @@ export default function CommandPalette() {
                       className="flex items-center gap-2 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
                     >
                       <section.icon className="h-4 w-4" />
-                      {t(/* i18n-dynamic */ `layout.search.sections.${section.id}`, { defaultValue: section.label })}
+                      {t(/* i18n-dynamic */ section.labelKey ?? `layout.search.sections.${section.id}`, { defaultValue: section.label })}
                     </div>
                     <div className="space-y-1 px-2 pb-2">
                       {section.items.map((item) => {
@@ -906,6 +949,7 @@ export default function CommandPalette() {
                           <button
                             key={item.key}
                             type="button"
+                            data-testid={item.subResult ? 'palette-sub-result' : undefined}
                             onMouseEnter={() => {
                               if (itemIndex >= 0) {
                                 setActiveIndex(itemIndex);
@@ -914,6 +958,7 @@ export default function CommandPalette() {
                             onClick={() => handleSelectItem(item)}
                             className={cn(
                               'flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition',
+                              item.subResult && 'pl-9',
                               isActive
                                 ? 'bg-primary text-primary-foreground'
                                 : 'hover:bg-muted'

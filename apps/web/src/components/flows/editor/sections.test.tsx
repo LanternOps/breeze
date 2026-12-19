@@ -2,9 +2,8 @@
  * Flows completion W01e (#12438) Task E3: the guided form's sections.
  */
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import type { FlowFormAction, FlowFormOnFailure, FlowFormTrigger } from '@breeze/shared';
+import type { FlowFormAction, FlowFormOnFailure } from '@breeze/shared';
 import { CHANNEL, CHANNEL_2, MockDeviceTargetSelector, SCRIPT } from './formTestUtils';
 
 vi.mock('../../filters/DeviceTargetSelector', () => ({ DeviceTargetSelector: MockDeviceTargetSelector }));
@@ -12,16 +11,15 @@ vi.mock('../../filters/DeviceTargetSelector', () => ({ DeviceTargetSelector: Moc
 import { ActionsSection, NOTIFY_MESSAGE_MAX } from './ActionsSection';
 import { OnFailureSection } from './OnFailureSection';
 import { TargetSection } from './TargetSection';
-import { TriggerSection } from './TriggerSection';
 
 const scripts = [{ id: SCRIPT, name: 'Cleanup' }];
 const channels = [{ id: CHANNEL, name: 'Ops', type: 'email' }, { id: CHANNEL_2, name: 'Pager', type: 'slack' }];
 
 describe('TargetSection', () => {
-  it('an event trigger hides the target picker and binds the triggering device', () => {
+  it('an event-only list hides the target picker and binds the triggering device', () => {
     render(
       <TargetSection
-        trigger={{ type: 'event', event: 'device.offline', filter: {} }}
+        triggers={[{ kind: 'event', eventType: 'device.offline', filter: {} }]}
         target={{ kind: 'trigger_device' }}
         onChange={vi.fn()}
         partnerWide={false}
@@ -33,10 +31,25 @@ describe('TargetSection', () => {
     expect(screen.queryByTestId('mock-target-selector')).toBeNull();
   });
 
+  it('an event next to a schedule needs a real target: the picker is shown', () => {
+    render(
+      <TargetSection
+        triggers={[{ kind: 'event', eventType: 'device.offline', filter: {} }, { kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }]}
+        target={{ kind: 'target', target: { type: 'all' } }}
+        onChange={vi.fn()}
+        partnerWide={false}
+        needsChoice={false}
+        onConfirm={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('flow-form-target-trigger-device')).toBeNull();
+    expect(screen.getByTestId('mock-target-selector')).toBeInTheDocument();
+  });
+
   it('a partner-wide flow offers only all and filter targets', () => {
     render(
       <TargetSection
-        trigger={{ type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }}
+        triggers={[{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }]}
         target={{ kind: 'target', target: { type: 'all' } }}
         onChange={vi.fn()}
         partnerWide
@@ -51,7 +64,7 @@ describe('TargetSection', () => {
   it('an organization flow offers every target mode', () => {
     render(
       <TargetSection
-        trigger={{ type: 'manual' }}
+        triggers={[]}
         target={{ kind: 'target', target: { type: 'all' } }}
         onChange={vi.fn()}
         partnerWide={false}
@@ -66,7 +79,7 @@ describe('TargetSection', () => {
     const onConfirm = vi.fn();
     render(
       <TargetSection
-        trigger={{ type: 'manual' }}
+        triggers={[]}
         target={{ kind: 'target', target: { type: 'all' } }}
         onChange={vi.fn()}
         partnerWide={false}
@@ -76,63 +89,6 @@ describe('TargetSection', () => {
     );
     fireEvent.click(screen.getByTestId('flow-form-target-confirm'));
     expect(onConfirm).toHaveBeenCalled();
-  });
-});
-
-describe('TriggerSection', () => {
-  it('shows the event delivery warning beside the event picker', () => {
-    render(
-      <TriggerSection
-        trigger={{ type: 'event', event: 'device.offline', filter: {} }}
-        onChange={vi.fn()}
-        partnerWide={false}
-        issues={[{ code: 'event_dispatch_not_durable', severity: 'warning', message: 'Not durable', pointer: '/trigger/event' }]}
-      />,
-    );
-    expect(screen.getByTestId('flow-editor-event-unavailable')).toHaveTextContent('Not durable');
-  });
-
-  it('a partner-wide webhook asks for the organization resolver', () => {
-    const onChange = vi.fn();
-    function Harness() {
-      const [trigger, setTrigger] = useState<FlowFormTrigger>({ type: 'webhook', auth: 'hmac' });
-      return <TriggerSection trigger={trigger} onChange={(next) => { setTrigger(next); onChange(next); }} partnerWide issues={[]} />;
-    }
-    render(<Harness />);
-    fireEvent.change(screen.getByTestId('flow-form-webhook-resolver-path'), { target: { value: 'body.customer.id' } });
-    fireEvent.change(screen.getByTestId('flow-form-webhook-resolver-system'), { target: { value: 'psa' } });
-    expect(onChange).toHaveBeenLastCalledWith({ type: 'webhook', auth: 'hmac', orgResolver: { path: 'body.customer.id', system: 'psa' } });
-  });
-
-  it('a Breeze organization ID resolver is shown as such and kept on edit', () => {
-    const onChange = vi.fn();
-    function Harness() {
-      const [trigger, setTrigger] = useState<FlowFormTrigger>({ type: 'webhook', auth: 'hmac', orgResolver: { path: 'body.org', kind: 'breeze_org_id' } });
-      return <TriggerSection trigger={trigger} onChange={(next) => { setTrigger(next); onChange(next); }} partnerWide issues={[]} />;
-    }
-    render(<Harness />);
-    expect(screen.getByTestId('flow-form-webhook-resolver-kind')).toHaveValue('breeze_org_id');
-    expect(screen.queryByTestId('flow-form-webhook-resolver-system')).toBeNull();
-    fireEvent.change(screen.getByTestId('flow-form-webhook-resolver-path'), { target: { value: 'body.tenant' } });
-    expect(onChange).toHaveBeenLastCalledWith({ type: 'webhook', auth: 'hmac', orgResolver: { path: 'body.tenant', kind: 'breeze_org_id' } });
-    fireEvent.change(screen.getByTestId('flow-form-webhook-resolver-kind'), { target: { value: 'system' } });
-    expect(onChange).toHaveBeenLastCalledWith({ type: 'webhook', auth: 'hmac', orgResolver: { path: 'body.tenant', system: '' } });
-  });
-
-  it('each Add a condition adds a row', () => {
-    function Harness() {
-      const [trigger, setTrigger] = useState<FlowFormTrigger>({ type: 'event', event: 'device.offline', filter: {} });
-      return <TriggerSection trigger={trigger} onChange={setTrigger} partnerWide={false} issues={[]} />;
-    }
-    render(<Harness />);
-    fireEvent.click(screen.getByTestId('flow-form-filter-add'));
-    fireEvent.click(screen.getByTestId('flow-form-filter-add'));
-    expect(screen.getByTestId('flow-form-filter-1-key')).toBeInTheDocument();
-  });
-
-  it('an organization webhook has no resolver', () => {
-    render(<TriggerSection trigger={{ type: 'webhook', auth: 'hmac' }} onChange={vi.fn()} partnerWide={false} issues={[]} />);
-    expect(screen.queryByTestId('flow-form-webhook-resolver-path')).toBeNull();
   });
 });
 

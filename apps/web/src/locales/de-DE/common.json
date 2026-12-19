@@ -854,7 +854,11 @@
       },
       "numberHint": "{{mod}}1–9 zum Öffnen",
       "thisCustomerOnly": "Nur dieser Kunde",
-      "partnerWide": "Partnerweit"
+      "partnerWide": "Partnerweit",
+      "siteTabs": {
+        "policies": "Konfigurationsrichtlinien",
+        "details": "Details"
+      }
     },
     "notifications": {
       "replyToast": {

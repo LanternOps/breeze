@@ -7460,9 +7460,6 @@
       "unsaved": "Modifications non enregistrées",
       "savedAt": "Enregistré à {{time}}"
     },
-    "sidebar": {
-      "title": "Paramètres du site"
-    },
     "tabs": {
       "details": "Détails",
       "policies": "Politiques de configuration",
@@ -7487,7 +7484,8 @@
       "policy": "Politique",
       "selectPolicy": "Choisir une politique...",
       "assigning": "Assignation...",
-      "assign": "Politique d’attribution"
+      "assign": "Politique d’attribution",
+      "remove": "Retirer l'attribution de politique"
     },
     "devices": {
       "title": "Appareils",
@@ -7495,6 +7493,31 @@
       "viewAll": "Voir tous les appareils"
     },
     "allContactsLink": "Tous les contacts de ce client"
+  },
+  "siteRecord": {
+    "tabs": {
+      "overview": "Aperçu"
+    },
+    "header": {
+      "scopeLine": "L'en-tête affiche {{currentOrg}}; cette page affiche {{orgName}}",
+      "scopeLineAll": "L'en-tête affiche toutes les organisations; cette page affiche {{orgName}}",
+      "edit": "Modifier"
+    },
+    "states": {
+      "forbiddenTitle": "Vous n'avez pas accès à ce site",
+      "forbiddenDescription": "Ce site est en dehors de votre organisation ou des sites que vous pouvez ouvrir. Demandez l'accès à un administrateur au besoin.",
+      "notFoundTitle": "Ce site est introuvable",
+      "notFoundDescription": "Il a peut-être été supprimé, ou le lien est erroné.",
+      "errorTitle": "Impossible de charger ce site",
+      "errorDescription": "Une erreur s'est produite à la lecture du site. Réessayez."
+    },
+    "overview": {
+      "factsTitle": "Détails du site",
+      "notSet": "Non défini",
+      "ticketsFor": "Billets de {{orgName}}",
+      "ticketsForOrg": "Billets de l'organisation",
+      "couldNotLoad": "Chargement impossible"
+    }
   },
   "siteForm": {
     "description": "Seul le nom du site est requis. L’adresse et le contact sont optionnels — vous pourrez les remplir plus tard.",

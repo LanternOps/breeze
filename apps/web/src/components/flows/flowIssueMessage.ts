@@ -48,6 +48,16 @@ function friendly(t: TFunction, issue: FlowIssue): string {
       if (pointer === '/trigger/event') return t('flowEditor.validation.event');
       if (pointer.startsWith('/trigger/filter/')) return t('flowEditor.validation.eventFilter');
       if (pointer === '/trigger/orgResolver' || pointer.startsWith('/trigger/orgResolver/')) return t('flowEditor.validation.orgResolver');
+      // Version 2 documents: a trigger is addressed by its place in the list.
+      if (/^\/triggers\/\d+\/cron$/.test(pointer)) return t('flowEditor.validation.cron');
+      if (/^\/triggers\/\d+\/timezone$/.test(pointer)) return t('flowEditor.validation.timezone');
+      if (/^\/triggers\/\d+\/eventType$/.test(pointer)) return t('flowEditor.validation.event');
+      if (/^\/triggers\/\d+\/filter(\/|$)/.test(pointer)) return t('flowEditor.validation.eventFilter');
+      if (/^\/triggers\/\d+\/orgResolver(\/|$)/.test(pointer)) return t('flowEditor.validation.orgResolver');
+      if (/^\/triggers\/\d+\/devicePath$/.test(pointer)) return t('flowEditor.validation.devicePath');
+      if (pointer === '/quietPeriodMinutes') return t('flowEditor.validation.quietPeriod');
+      // The list rules (count, one trigger per event, one webhook) point at the list, an item or its kind.
+      if (pointer === '/triggers' || /^\/triggers\/\d+(\/kind)?$/.test(pointer)) return t('flowEditor.validation.triggers');
       break;
     case 'input_invalid':
       if (/\/input\/scriptId$/.test(pointer)) return t('flowEditor.validation.script');

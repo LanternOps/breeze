@@ -7460,9 +7460,6 @@
       "unsaved": "Modifiche non salvate",
       "savedAt": "Salvato alle {{time}}"
     },
-    "sidebar": {
-      "title": "Impostazioni sito"
-    },
     "tabs": {
       "details": "Dettagli",
       "policies": "Criteri di configurazione",
@@ -7487,7 +7484,8 @@
       "policy": "Criterio",
       "selectPolicy": "Seleziona un criterio...",
       "assigning": "Assegnazione...",
-      "assign": "Assegna criterio"
+      "assign": "Assegna criterio",
+      "remove": "Rimuovi l'assegnazione della policy"
     },
     "devices": {
       "title": "Dispositivi",
@@ -7495,6 +7493,31 @@
       "viewAll": "Visualizza tutti i dispositivi"
     },
     "allContactsLink": "Tutti i contatti di questo cliente"
+  },
+  "siteRecord": {
+    "tabs": {
+      "overview": "Panoramica"
+    },
+    "header": {
+      "scopeLine": "L'intestazione mostra {{currentOrg}}; questa pagina mostra {{orgName}}",
+      "scopeLineAll": "L'intestazione mostra tutte le organizzazioni; questa pagina mostra {{orgName}}",
+      "edit": "Modifica"
+    },
+    "states": {
+      "forbiddenTitle": "Non hai accesso a questa sede",
+      "forbiddenDescription": "Questa sede è fuori dalla tua organizzazione o dalle sedi che puoi aprire. Chiedi l'accesso a un amministratore se serve.",
+      "notFoundTitle": "Questa sede non è stata trovata",
+      "notFoundDescription": "Potrebbe essere stata eliminata, oppure il link non è corretto.",
+      "errorTitle": "Impossibile caricare questa sede",
+      "errorDescription": "Si è verificato un problema durante la lettura della sede. Riprova."
+    },
+    "overview": {
+      "factsTitle": "Dettagli della sede",
+      "notSet": "Non impostato",
+      "ticketsFor": "Ticket di {{orgName}}",
+      "ticketsForOrg": "Ticket dell'organizzazione",
+      "couldNotLoad": "Impossibile caricare"
+    }
   },
   "siteForm": {
     "description": "È richiesto solo il nome del sito. Indirizzo e contatto sono facoltativi: puoi compilarli più tardi.",
