@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { FileText, Network, Package, Radar } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { resolveAlertTitle } from '@breeze/shared';
 import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
@@ -8,6 +9,12 @@ import type { AlertRow, AuditLogEntry } from '@/components/dashboard/types';
 import { EntityLink } from '@/components/shared/EntityLink';
 import AlertSubjectChip, { isDeviceAlert } from '@/components/alerts/AlertSubjectChip';
 import HashLink from '@/components/shared/HashLink';
+import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
+import { navigateTo } from '@/lib/navigation';
+import { applyOrgSwitch } from '@/lib/orgSwitch';
+import { orgConfigPolicies, orgNetworkAssets, orgNetworkMap, orgSoftwareInventory } from '@/lib/orgLinks';
+import { usePermissions } from '@/lib/permissions';
+import { useOrgStore } from '@/stores/orgStore';
 import OrgKeyDatesCard from './OrgKeyDatesCard';
 import { useLatest, type OrgFetch, type OrgSummary } from './orgRecordFetch';
 import { ORG_RECORD_TABS, type OrgRecordTab, type ServiceManagementMode } from './orgRecordTabs';
@@ -94,6 +101,13 @@ const TONE_CLASS: Record<NonNullable<Metric['tone']>, string> = {
 
 const CRITICAL_ALERTS_PATH = '/alerts?status=active&severity=critical&limit=10';
 const RECENT_ACTIVITY_PATH = '/audit-logs/logs?limit=20&skipCount=true';
+
+/**
+ * Jump-offs that read the header's organization rather than the link. Clicking
+ * one switches to this organization first (the pattern of OrgDevicesTab's
+ * "Add device"); policies carry the organization in their hash and just go.
+ */
+const SWITCHING_JUMP_OFFS: ReadonlySet<string> = new Set(['software', 'networkAssets', 'networkMap']);
 
 /** Feed timestamps: date plus minute-precision time (no seconds). */
 const FEED_TIME_FORMAT = { dateStyle: 'medium', timeStyle: 'short' } as const;
@@ -196,7 +210,9 @@ export default function OrgOverviewTab({
   tabs = ORG_RECORD_TABS,
   archived = false,
 }: OrgOverviewTabProps) {
-  const { t } = useTranslation('organizations');
+  const { t } = useTranslation(['organizations', 'common', 'discovery']);
+  const { can } = usePermissions();
+  const orgName = useOrgStore((s) => s.organizations.find((o) => o.id === orgId)?.name);
   const formatAuditAction = useAuditActionFormatter();
   const fleetHeadingId = useId();
   const accountHeadingId = useId();
@@ -235,6 +251,60 @@ export default function OrgOverviewTab({
   /** A tab target survives only if this user can open that tab. */
   const resolveTarget = (target: StatTarget | null): StatTarget | null =>
     target && 'tab' in target && !tabs.includes(target.tab) ? null : target;
+
+  const jumpOffs = useMemo<JumpOff[]>(
+    () => [
+      {
+        id: 'policies',
+        label: t('common:nav.configPolicies'),
+        href: orgConfigPolicies(orgId),
+        icon: <FileText className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'software',
+        label: t('common:nav.softwareInventory'),
+        href: orgSoftwareInventory(orgId),
+        icon: <Package className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'networkAssets',
+        label: t('discovery:discoveryPage.siteJumpOffs.networkAssets'),
+        href: orgNetworkAssets(orgId),
+        icon: <Radar className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'networkMap',
+        label: t('discovery:discoveryPage.siteJumpOffs.networkMap'),
+        // The map needs both grants; an entry carries one, so the other gates the href.
+        href: can('topology', 'read') ? orgNetworkMap(orgId) : null,
+        icon: <Network className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'devices', action: 'read' },
+      },
+    ],
+    [orgId, can, t],
+  );
+
+  /**
+   * RecordJumpOffs draws plain anchors, so the switch rides the click as it
+   * bubbles. A modified click or a middle click keeps the anchor's own
+   * behaviour (a new tab opens the destination in the current organization).
+   */
+  const onJumpOffClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-testid^="record-jump-off-"]');
+    const id = anchor?.getAttribute('data-testid')?.replace('record-jump-off-', '');
+    const href = anchor?.getAttribute('href');
+    if (!id || !href || !SWITCHING_JUMP_OFFS.has(id)) return;
+    event.preventDefault();
+    if (useOrgStore.getState().currentOrgId === orgId) {
+      void navigateTo(href);
+      return;
+    }
+    void applyOrgSwitch(orgId, t('orgRecord.actions.workHereToast', { orgName: orgName ?? orgId }), href);
+  };
 
   const alertsHref = `/alerts?orgId=${encodeURIComponent(orgId)}`;
   const fleet: FleetStat[] = [];
@@ -363,6 +433,10 @@ export default function OrgOverviewTab({
           {t('orgRecord.overview.noSummary')}
         </p>
       )}
+
+      <div data-testid="org-overview-jump-offs" onClick={onJumpOffClick}>
+        <RecordJumpOffs entries={jumpOffs} couldNotLoadLabel={t('orgRecord.overview.noSummary')} />
+      </div>
 
       {visibleFleet.length > 0 && (
         <section data-testid="org-overview-fleet" aria-labelledby={fleetHeadingId} className="space-y-2">
