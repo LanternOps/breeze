@@ -321,6 +321,36 @@ describe('NetworkTopologyMap edit mode (#1728 phase 4)', () => {
     expect(handleActionError).not.toHaveBeenCalled();
   });
 
+  it('#14564: with a site, connectNodes posts the manual edge in that site', async () => {
+    canMock.mockReturnValue(true);
+    const kindById: Record<string, string> = { n1: 'manual', a1: 'discovered' };
+    cyInstance.getElementById.mockImplementation((id: string) => ({
+      empty: () => !(id in kindById),
+      data: (key: string) => (key === 'kind' ? kindById[id] : id),
+      remove: vi.fn(),
+      addClass: vi.fn(),
+      closedNeighborhood: () => ({}),
+      connectedNodes: () => ({}),
+      union: () => ({})
+    }));
+    let connectNodes: ((sourceId: string, targetId: string) => Promise<void>) | undefined;
+
+    // Every loaded node belongs to site-1; the map is drawn for site-2.
+    render(<NetworkTopologyMap siteId="site-2" onEditApiReady={(api) => (connectNodes = api.connectNodes)} />);
+    await waitFor(() => expect(cytoscapeFactory).toHaveBeenCalled());
+    await waitFor(() => expect(connectNodes).toBeDefined());
+    fetchWithAuth.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ id: 'e2', method: 'manual', confidence: 'asserted' })
+    } as unknown as Response);
+
+    await connectNodes!('n1', 'a1');
+
+    const postCall = fetchWithAuth.mock.calls.find(([url]) => url === '/discovery/topology/manual-edge');
+    expect(postCall).toBeTruthy();
+    expect(JSON.parse((postCall![1] as { body?: string }).body ?? '{}').siteId).toBe('site-2');
+  });
+
   it('connectNodes refuses a self-connect (no POST)', async () => {
     canMock.mockReturnValue(true);
     const kindById: Record<string, string> = { n1: 'manual' };

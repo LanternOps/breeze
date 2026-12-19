@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DiscoveryPage from './DiscoveryPage';
@@ -160,7 +160,8 @@ describe('DiscoveryPage network map with the topology explorer off (#14564)', ()
     const topologyReads = () => fetchWithAuthMock.mock.calls.filter(([url]) => url === '/discovery/topology').length;
     const readsBefore = topologyReads();
 
-    await act(async () => { window.location.hash = `#topology/site/${SITE_B}`; });
+    // The entry's own site select, as a user picks a site.
+    await act(async () => { fireEvent.change(screen.getByTestId('topology-site'), { target: { value: SITE_B } }); });
     await waitFor(() => expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'pending'));
     // Let the entry's settings read for site B settle while the site lookup is still held.
     await act(async () => {});

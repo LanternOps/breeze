@@ -664,11 +664,21 @@ export default function NetworkTopologyMap({
   const connectNodesRef = useRef<((s: string, t: string) => Promise<void>) | null>(null);
 
   // Only the latest read may set state: a slower answer for a previous site must
-  // not draw that site under the current one.
+  // not draw that site under the current one. A move to another site drops what
+  // is drawn before its read answers; a retry on the same site keeps it.
   const fetchSeqRef = useRef(0);
+  const drawnSiteRef = useRef(siteId);
   const fetchTopology = useCallback(async () => {
     const seq = ++fetchSeqRef.current;
     const isCurrent = () => seq === fetchSeqRef.current;
+    if (drawnSiteRef.current !== siteId) {
+      drawnSiteRef.current = siteId;
+      setNodes([]);
+      setLinks([]);
+      setLayout([]);
+      setProfileSubnets([]);
+      setSelected(null);
+    }
     try {
       setLoading(true);
       setError(undefined);

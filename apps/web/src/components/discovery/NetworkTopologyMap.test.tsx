@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 import NetworkTopologyMap from './NetworkTopologyMap';
@@ -514,6 +514,48 @@ describe('NetworkTopologyMap — one site (#14564)', () => {
 
     expect(await screen.findByTestId('topology-cytoscape')).toBeInTheDocument();
     expect(screen.queryByTestId('topology-device-list')).not.toBeInTheDocument();
+  });
+
+  function heldResponses() {
+    const answers: Array<(body: unknown) => void> = [];
+    fetchWithAuth.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answers.push((body) => resolve({ ok: true, json: async () => body } as unknown as Response));
+        })
+    );
+    return answers;
+  }
+
+  it('moved to another site in place, drops the previous site at once', async () => {
+    const answers = heldResponses();
+    const { rerender } = render(<NetworkTopologyMap siteId={SITE_A} />);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => answers[0]!(twoSites));
+    expect(await screen.findByTestId('topology-device-row-a-gw')).toBeInTheDocument();
+
+    rerender(<NetworkTopologyMap siteId={SITE_B} />);
+    await waitFor(() => expect(answers).toHaveLength(2));
+    // Site B's answer is still out: site A's nodes are not shown under site B.
+    expect(screen.queryByTestId('topology-device-row-a-gw')).not.toBeInTheDocument();
+
+    await act(async () => answers[1]!(twoSites));
+    expect(await screen.findByTestId('topology-device-row-b-gw')).toBeInTheDocument();
+  });
+
+  it('a slower answer for the previous site never replaces the current one', async () => {
+    const answers = heldResponses();
+    const { rerender } = render(<NetworkTopologyMap siteId={SITE_A} />);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    rerender(<NetworkTopologyMap siteId={SITE_B} />);
+    await waitFor(() => expect(answers).toHaveLength(2));
+
+    await act(async () => answers[1]!(twoSites));
+    expect(await screen.findByTestId('topology-device-row-b-gw')).toBeInTheDocument();
+    // The site A read answers last, with a payload that would otherwise draw it.
+    await act(async () => answers[0]!(twoSites));
+    expect(screen.getByTestId('topology-device-row-b-gw')).toBeInTheDocument();
+    expect(screen.queryByTestId('topology-device-row-a-gw')).not.toBeInTheDocument();
   });
 
   it('names the warning status in the legend and the device list instead of showing its key', async () => {
