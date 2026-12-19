@@ -10,7 +10,7 @@
  *
  *   aiAgentRuns.ts          ai_agent_runs
  *   patchAndPosture.ts      patch_job_results, security_posture_snapshots, cis_baseline_results,
- *                           device_broken_installs, patch_install_outcomes
+ *                           patch_install_outcomes, device_broken_installs
  *   runHistory.ts           automation_runs, report_runs
  *   accessHistory.ts        user_notifications (read, all), remote_sessions, support_sessions, sessions
  *   networkChangeEvents.ts  network_change_events

@@ -22,7 +22,6 @@ import {
   EFFECTIVE_PATCH_RELEASE_DATE_SQL,
   EFFECTIVE_PATCH_REQUIRES_REBOOT_SQL,
   EFFECTIVE_PATCH_TITLE_SQL,
-  EFFECTIVE_PATCH_VERSION_SQL,
 } from '../../services/patchReportedAttributes';
 import { buildInstallPatchesPayload } from '../../services/patchOutcomes/installPayload';
 import { loadDevicePatchApprovalView, type DevicePatchApprovalView } from '../../services/devicePatchApprovalView';
@@ -648,10 +647,10 @@ patchesRoutes.post(
         // This device's own category (the agent skips a restore point when
         // every update is a definitions update), never another tenant's.
         category: EFFECTIVE_PATCH_CATEGORY_SQL,
-        // This device's available version from its last scan, else the
-        // catalog version (#14129): sent as `expectedVersion` on a winget ref,
-        // for the record only. Not part of the ref otherwise.
-        expectedVersion: EFFECTIVE_PATCH_VERSION_SQL,
+        // THIS device's own reported version (#14129), sent as
+        // `expectedVersion` on a winget ref for the record only. Never the
+        // shared row's version: null when this device reported none.
+        expectedVersion: devicePatches.availableVersion,
         scope: devicePatches.scope
       })
       .from(devicePatches)

@@ -37,8 +37,10 @@
  *
  * device_broken_installs (#14129)
  *   Closed records (`restored`, `recovered`, `dismissed`) whose `closed_at` is
- *   older than the window. An open record is never aged out. Runs before the
- *   outcomes target so the rows it pinned are free in the same run. Shares
+ *   older than the window. An open record is never aged out. Runs AFTER the
+ *   outcomes target, so an outcome row a record pinned becomes eligible on the
+ *   next run, not this one: a report run then counts exactly what an
+ *   enforcing run deletes (the report/enforce contract). Shares
  *   `PATCH_INSTALL_OUTCOME_RETENTION_DAYS` / `_ENFORCE`. `closed_at` is
  *   timestamptz. No inbound FKs.
  *
@@ -138,13 +140,13 @@ export const PATCH_AND_POSTURE_TARGETS: ReadonlyArray<HistoryRetentionEntry> = [
     maxRetentionDays: MAX_DAYS,
   },
   {
-    target: DEVICE_BROKEN_INSTALL_RETENTION_TARGET,
+    target: PATCH_INSTALL_OUTCOME_RETENTION_TARGET,
     knobs: historyKnobs(PATCH_INSTALL_OUTCOME_DAYS, PATCH_INSTALL_OUTCOME_ENFORCE),
     enforceVar: 'PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE',
     maxRetentionDays: MAX_DAYS,
   },
   {
-    target: PATCH_INSTALL_OUTCOME_RETENTION_TARGET,
+    target: DEVICE_BROKEN_INSTALL_RETENTION_TARGET,
     knobs: historyKnobs(PATCH_INSTALL_OUTCOME_DAYS, PATCH_INSTALL_OUTCOME_ENFORCE),
     enforceVar: 'PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE',
     maxRetentionDays: MAX_DAYS,

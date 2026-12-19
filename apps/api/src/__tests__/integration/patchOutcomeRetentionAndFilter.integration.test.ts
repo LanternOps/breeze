@@ -128,7 +128,8 @@ describe('install outcome retention and hasBrokenInstall — real Postgres (#141
     expect(await eligible('device_broken_installs', DEVICE_BROKEN_INSTALL_RETENTION_TARGET.where(CUTOFF, NOW), brokenIds))
       .toEqual([closedOld]);
 
-    // Run order: once the closed record is gone, the outcome it pinned becomes eligible.
+    // Once the closed record is gone (deleted after the outcomes target in a run), the outcome it
+    // pinned becomes eligible on the next run.
     await getTestDb().delete(deviceBrokenInstalls).where(inArray(deviceBrokenInstalls.id, [closedOld]));
     expect(await eligible('patch_install_outcomes', PATCH_INSTALL_OUTCOME_RETENTION_TARGET.where(CUTOFF, NOW), outcomeIds))
       .toEqual([oldFree, oldPinnedClosed].sort());

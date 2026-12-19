@@ -5,14 +5,18 @@ import { patchProviderKey } from './providerKey';
  * One `install_patches` payload builder for every creator (#14129, plan W2a Task 8, contract C6):
  * the patch job executor, the device-tab install route, and (later) CVE remediation.
  *
- * For a verifiable winget ref it adds `packageId` (the provider package id, without the `winget:`
- * prefix), `expectedVersion` (the server's last-scan version, omitted when there is none or it is not
- * a valid version) and `restoreOnMissing`. It adds `outcomeVerification: 1` at the top level only
- * when the device's agent can verify outcomes; until the agent release ships,
- * `PATCH_OUTCOME_MIN_AGENT_VERSION` is a placeholder no agent reaches, so no device is sent it.
+ * For a verifiable winget ref it adds only `expectedVersion` and `restoreOnMissing`. It adds
+ * `outcomeVerification: 1` at the top level only when the device's agent can verify outcomes
+ * (`agentSupportsPatchOutcomes`).
  *
- * Every key of `base` and every other ref key passes through unchanged. A ref with no provider key
- * (Windows Update, Chocolatey, Homebrew, Linux, a malformed winget id) is passed through as it is.
+ * It never creates, rewrites or normalises a ref's identity: `id`, `source`, `externalId` and
+ * `packageId` go out exactly as the caller computed them, null and a `winget:` prefix included.
+ * The package id an install sends must be the one THIS device reported, never one derived from the
+ * shared `patches` row, which other tenants' devices write. `expectedVersion` obeys the same rule:
+ * the caller passes only this device's own reported version, or null.
+ *
+ * Every key of `base` passes through unchanged. A ref with no provider key (Windows Update,
+ * Chocolatey, Homebrew, Linux, a malformed winget id) gets nothing added.
  *
  * Holds arrive in W3a: `followAutomaticHolds` and `confirmedHeld` are accepted now so the contract
  * is stable, and ignored. In this wave the helper never refuses.
@@ -26,11 +30,11 @@ export type InstallPatchRefInput = {
   /** Sent only when the key is present on the input (the device route sends it only beside a restore point). */
   category?: string | null;
   /**
-   * The package id the device reported, passed through for refs that are not winget. A winget ref
-   * gets the provider package id instead (the agent strips the `winget:` prefix either way).
-   * Sent only when the key is present on the input.
+   * The package id THIS device reported, passed through untouched (null included). Sent only when
+   * the key is present on the input.
    */
   packageId?: string | null;
+  /** THIS device's own reported version (`device_patches.available_version`), never the shared row's. */
   expectedVersion: string | null;
 };
 
@@ -71,10 +75,10 @@ function buildRef(ref: InstallPatchRefInput, restoreOnMissing: boolean): Record<
   if ('packageId' in ref) out.packageId = ref.packageId;
   if ('category' in ref) out.category = ref.category;
 
-  const key = patchProviderKey({ source: ref.source, externalId: ref.externalId });
-  if (!key) return out;
+  // The provider key only decides whether the ref is a verifiable winget package; nothing from it
+  // is written into the ref.
+  if (!patchProviderKey({ source: ref.source, externalId: ref.externalId })) return out;
 
-  out.packageId = key.packageId;
   // A version that fails validation would be echoed back in the result and make ingestion drop the
   // whole outcome entry, so it is not sent. The agent installs the version it reads itself.
   if (ref.expectedVersion !== null && providerVersionSchema.safeParse(ref.expectedVersion).success) {

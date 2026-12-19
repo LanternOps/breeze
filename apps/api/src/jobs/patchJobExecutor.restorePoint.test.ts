@@ -453,7 +453,8 @@ describe('install_patches payload through buildInstallPatchesPayload (#14129)', 
     vi.mocked(buildRestorePointRequest).mockResolvedValueOnce(null);
     queuedOk();
     await runPrepared();
-    expect(patchSelectFields).toHaveProperty('expectedVersion');
+    // This device's own reported version, never the shared row's (COALESCE with patches.version).
+    expect(patchSelectFields.expectedVersion).toBe('devicePatches.availableVersion');
     // The version is this device's: the device_patches join is pinned to the patch AND this device.
     expect(patchChain.leftJoin).toHaveBeenCalledTimes(1);
     const joinCondition = JSON.stringify(patchChain.leftJoin.mock.calls[0][1]);
@@ -465,8 +466,9 @@ describe('install_patches payload through buildInstallPatchesPayload (#14129)', 
       patchIds: ['patch-w', 'patch-1'],
       patches: [
         {
+          // The executor has never sent a packageId; the helper does not add one.
           id: 'patch-w', source: 'third_party', externalId: 'winget:Zoom.Zoom', title: 'Zoom',
-          packageId: 'Zoom.Zoom', expectedVersion: '6.4.1.1234', restoreOnMissing: true,
+          expectedVersion: '6.4.1.1234', restoreOnMissing: true,
         },
         { id: 'patch-1', source: 'microsoft', externalId: 'KB5000001', title: 'KB5000001' },
       ],
@@ -479,7 +481,10 @@ describe('install_patches payload through buildInstallPatchesPayload (#14129)', 
     queuedOk();
     await runPrepared();
     expect(lastPayload().restorePoint).toEqual(BLOCK);
-    expect(lastPayload().patches[0]).toMatchObject({ category: 'application', packageId: 'Zoom.Zoom' });
+    expect(lastPayload().patches[0]).toEqual({
+      id: 'patch-w', source: 'third_party', externalId: 'winget:Zoom.Zoom', title: 'Zoom',
+      category: 'application', expectedVersion: '6.4.1.1234', restoreOnMissing: true,
+    });
     expect(lastPayload().patches[1]).toEqual({
       id: 'patch-1', source: 'microsoft', externalId: 'KB5000001', title: 'KB5000001', category: 'definitions',
     });

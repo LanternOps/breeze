@@ -71,7 +71,6 @@ import {
   restorePointPayloadField,
 } from '../services/restorePointRequest';
 import { attachWorkerObservability } from './workerObservability';
-import { EFFECTIVE_PATCH_VERSION_SQL } from '../services/patchReportedAttributes';
 import { buildInstallPatchesPayload } from '../services/patchOutcomes/installPayload';
 
 // A job that names its patches (`patches.patchIds`, written by the AI tool
@@ -1652,11 +1651,11 @@ async function prepareDeviceExecution(
         source: patches.source,
         externalId: patches.externalId,
         title: patches.title,
-        // This device's available version from its last scan, else the
-        // catalog version (#14129): sent to the agent as `expectedVersion` on
-        // a winget ref, for the record only (the agent installs the version
-        // it reads itself). The join is pinned to this device.
-        expectedVersion: EFFECTIVE_PATCH_VERSION_SQL,
+        // THIS device's own reported version (#14129), sent as
+        // `expectedVersion` on a winget ref for the record only. Never the
+        // shared row's version, which other tenants' devices write: null when
+        // this device reported none. The join is pinned to this device.
+        expectedVersion: devicePatches.availableVersion,
       })
       .from(patches)
       .leftJoin(devicePatches, and(eq(devicePatches.patchId, patches.id), eq(devicePatches.deviceId, deviceId)))

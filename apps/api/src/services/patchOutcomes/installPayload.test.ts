@@ -38,7 +38,7 @@ describe('buildInstallPatchesPayload', () => {
     supportsMock.mockImplementation((v) => actual.agentSupportsPatchOutcomes(v));
   });
 
-  it('with the shipped minimum version, adds the winget keys and no outcomeVerification', async () => {
+  it('with the shipped minimum version, adds expectedVersion and restoreOnMissing and no outcomeVerification', async () => {
     const decision = await buildInstallPatchesPayload({
       orgId: ORG,
       agentVersion: '0.133.0',
@@ -55,7 +55,7 @@ describe('buildInstallPatchesPayload', () => {
           source: 'third_party',
           externalId: 'winget:Zoom.Zoom',
           title: 'Zoom',
-          packageId: 'Zoom.Zoom',
+          // No packageId key: the caller sent none, and the helper never creates one.
           expectedVersion: '6.4.1.1234',
           restoreOnMissing: true,
         }],
@@ -88,16 +88,24 @@ describe('buildInstallPatchesPayload', () => {
     ]);
   });
 
-  it('replaces a reported winget packageId with the provider package id, keeps category when given', async () => {
+  it('passes a winget ref\'s identity through byte for byte: reported packageId, null, or none', async () => {
     const decision = await buildInstallPatchesPayload({
       orgId: ORG, agentVersion: null,
-      refs: [{ ...winget, packageId: 'winget:Zoom.Zoom', category: null }],
+      refs: [
+        { ...winget, patchId: 'a', packageId: 'winget:Zoom.Zoom', category: null },
+        { ...winget, patchId: 'b', packageId: null },
+        { ...winget, patchId: 'c', externalId: 'winget:zoom.ZOOM', packageId: 'winget:Other.Id' },
+      ],
       base: {},
     });
-    expect(decision.ok && decision.payload.patches).toEqual([{
-      id: 'p-winget', source: 'third_party', externalId: 'winget:Zoom.Zoom', title: 'Zoom',
-      packageId: 'Zoom.Zoom', category: null, expectedVersion: '6.4.1.1234', restoreOnMissing: true,
-    }]);
+    expect(decision.ok && decision.payload.patches).toEqual([
+      { id: 'a', source: 'third_party', externalId: 'winget:Zoom.Zoom', title: 'Zoom',
+        packageId: 'winget:Zoom.Zoom', category: null, expectedVersion: '6.4.1.1234', restoreOnMissing: true },
+      { id: 'b', source: 'third_party', externalId: 'winget:Zoom.Zoom', title: 'Zoom',
+        packageId: null, expectedVersion: '6.4.1.1234', restoreOnMissing: true },
+      { id: 'c', source: 'third_party', externalId: 'winget:zoom.ZOOM', title: 'Zoom',
+        packageId: 'winget:Other.Id', expectedVersion: '6.4.1.1234', restoreOnMissing: true },
+    ]);
   });
 
   it('omits expectedVersion when the server has none or it is not a valid version', async () => {
@@ -114,7 +122,8 @@ describe('buildInstallPatchesPayload', () => {
     expect(patches).toHaveLength(3);
     for (const p of patches) {
       expect(p).not.toHaveProperty('expectedVersion');
-      expect(p.packageId).toBe('Zoom.Zoom');
+      expect(p).not.toHaveProperty('packageId');
+      expect(p.restoreOnMissing).toBe(true);
     }
   });
 

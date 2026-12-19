@@ -19,9 +19,10 @@ describe('patch and posture history targets (#4342 W5)', () => {
       ['patch_job_results', 'patch_job_result_retention', 'PATCH_JOB_RESULT_RETENTION_ENFORCE'],
       ['security_posture_snapshots', 'security_posture_snapshot_retention', 'SECURITY_POSTURE_SNAPSHOT_RETENTION_ENFORCE'],
       ['cis_baseline_results', 'cis_baseline_result_retention', 'CIS_BASELINE_RESULT_RETENTION_ENFORCE'],
-      // Closed broken-install rows go first, so the outcome rows they pinned are free in the same run.
-      ['device_broken_installs', 'device_broken_install_retention', 'PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE'],
+      // Outcomes first: a row a closed record pinned is freed for the NEXT run, so report counts equal
+      // enforce counts (deleting the record first would let enforce remove rows report never counted).
       ['patch_install_outcomes', 'patch_install_outcome_retention', 'PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE'],
+      ['device_broken_installs', 'device_broken_install_retention', 'PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE'],
     ]);
     for (const e of PATCH_AND_POSTURE_TARGETS) {
       expect(e.target.action).toEqual({ kind: 'delete' });
@@ -59,7 +60,7 @@ describe('patch and posture history targets (#4342 W5)', () => {
     vi.stubEnv('PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE', 'true');
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { PATCH_AND_POSTURE_TARGETS } = await load();
-    const [broken, outcomes] = PATCH_AND_POSTURE_TARGETS.slice(3);
+    const [outcomes, broken] = PATCH_AND_POSTURE_TARGETS.slice(3);
     for (const e of [broken!, outcomes!]) {
       expect(e.knobs.retentionDays).toBe(1095);
       expect(e.knobs.enforce).toBe(true);
