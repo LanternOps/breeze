@@ -3,7 +3,8 @@ import { parseListHash } from '@/components/shared/list/useListHashState';
 import { parseListHash as parsePolicyListHash } from '@/components/configurationPolicies/policyListQuery';
 import { SITE_RECORD_TABS, tabFromHash } from '@/components/sites/record/siteRecordTabs';
 import { tabFromHash as orgTabFromHash } from '@/components/organizations/record/orgRecordTabs';
-import { orgPolicies, orgTickets, siteDevicesTab, siteOverviewTab, sitePoliciesTab, siteRecordHref } from './siteLinks';
+import { dialogInHash, dialogSiteInHash } from '@/components/devices/devicesDialogHash';
+import { orgPolicies, orgTickets, siteAddDevice, siteDevicesTab, siteOverviewTab, sitePoliciesTab, siteRecordHref } from './siteLinks';
 
 const ORG = '11111111-2222-4333-8444-555566667777';
 const SITE = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
@@ -18,6 +19,13 @@ describe('siteLinks', () => {
     expect(tabFromHash(hash)).toBe('devices');
     const state = parseListHash(hash, { hashPrefix: 'devices', knownTabs: SITE_RECORD_TABS });
     expect(state.filter?.conditions).toEqual([{ field: 'siteId', operator: 'equals', value: SITE }]);
+  });
+
+  it('siteAddDevice opens the Devices page dialog on that site', () => {
+    const href = siteAddDevice(SITE);
+    expect(href).toBe(`/devices#add-device&site=${SITE}`);
+    expect(dialogInHash(hashOf(href))).toBe('add-device');
+    expect(dialogSiteInHash(hashOf(href))).toBe(SITE);
   });
 
   it('record tab links select their tab', () => {
@@ -47,6 +55,7 @@ describe('siteLinks', () => {
     const bad = 'not-a-uuid';
     expect(siteDevicesTab({ id: bad, orgId: ORG })).toBeNull();
     expect(siteDevicesTab({ id: SITE, orgId: bad })).toBeNull();
+    expect(siteAddDevice(bad)).toBeNull();
     expect(sitePoliciesTab(bad)).toBeNull();
     expect(siteOverviewTab(bad)).toBeNull();
     expect(siteRecordHref(bad, 'details')).toBeNull();

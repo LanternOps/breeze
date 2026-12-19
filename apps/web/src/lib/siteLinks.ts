@@ -38,6 +38,15 @@ export function siteDevicesTab(site: { id: string; orgId: string }): string | nu
   return `${recordPath(site.id)}${hash}`;
 }
 
+/**
+ * The Devices page with Add device open on this site. The page works in the
+ * header's organization, so the caller switches to the site's organization first.
+ */
+export function siteAddDevice(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/devices#add-device&site=${siteId}`;
+}
+
 /** All configuration policies of one organization. */
 export function orgPolicies(orgId: string): string | null {
   if (!isOrgIdForHash(orgId)) return null;

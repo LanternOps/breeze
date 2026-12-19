@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dialogInHash, hashWithDialog } from './devicesDialogHash';
+import { dialogInHash, dialogSiteInHash, hashWithDialog } from './devicesDialogHash';
 
 // The Devices page's dialogs (#add-device, #add-manual-asset, #add-network-asset,
 // #import-definitions) live in the hash beside the list's own keys: opening or
@@ -27,5 +27,19 @@ describe('devices dialog hash', () => {
     expect(dialogInHash('filters=abc')).toBeNull();
     expect(dialogInHash('somewhere-else')).toBeNull();
     expect(dialogInHash('')).toBeNull();
+  });
+
+  // The site record's Add device link opens the dialog on that site (#14516).
+  it('reads the site the dialog opens on, only beside a dialog token and only a uuid', () => {
+    const site = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    expect(dialogSiteInHash(`add-device&site=${site}`)).toBe(site);
+    expect(dialogSiteInHash(`#add-device&filters=abc&site=${site}`)).toBe(site);
+    expect(dialogSiteInHash(`filters=abc&site=${site}`)).toBeNull();
+    expect(dialogSiteInHash('add-device&site=not-a-uuid')).toBeNull();
+    expect(dialogSiteInHash('add-device')).toBeNull();
+  });
+
+  it('closing the dialog drops the site it opened on and keeps the list keys', () => {
+    expect(hashWithDialog('#add-device&site=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee&page=3', null)).toBe('#page=3');
   });
 });
