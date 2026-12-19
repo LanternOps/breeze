@@ -8,7 +8,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { getEventTypeOptions } from '../../automations/AutomationForm';
 import { EVENT_DEVICE_BEHAVIOR, eventDeviceBehavior } from './eventDeviceHelp';
-import { TriggerSection } from './TriggerSection';
+import { FlowEventFields } from '../../configurationPolicies/featureTabs/flowTriggerFields';
 
 describe('event device classification', () => {
   const picker = getEventTypeOptions(((k: string) => k) as unknown as Parameters<typeof getEventTypeOptions>[0]).map((o) => o.value);
@@ -34,25 +34,29 @@ describe('event device classification', () => {
   });
 });
 
-describe('TriggerSection event help', () => {
-  const show = (event: string) => {
-    render(<TriggerSection trigger={{ type: 'event', event, filter: {} }} onChange={vi.fn()} partnerWide={false} issues={[]} />);
+describe('flow event help', () => {
+  const show = (eventType: string) => {
+    render(
+      <div data-testid="host">
+        <FlowEventFields trigger={{ kind: 'event', eventType, filter: {} }} onChange={vi.fn()} idPrefix="ev" disabled={false} targetsTriggeringDevice />
+      </div>,
+    );
   };
 
   it('says nothing about a missing device for an event that always carries one', () => {
     show('device.offline');
-    expect(screen.getByTestId('flow-form-trigger')).toHaveTextContent(/run on the device that raised the event/i);
-    expect(screen.queryByTestId('flow-form-event-no-device')).toBeNull();
+    expect(screen.getByTestId('host')).toHaveTextContent(/run on the device that raised the event/i);
+    expect(screen.queryByTestId('ev-no-device')).toBeNull();
   });
 
   it('says no run starts for an alert without a device', () => {
     show('alert.triggered');
-    expect(screen.getByTestId('flow-form-event-no-device')).toHaveTextContent(/no run starts/i);
+    expect(screen.getByTestId('ev-no-device')).toHaveTextContent(/no run starts/i);
   });
 
   it('says the run fails for an event that can arrive without a device and still starts one', () => {
     show('huntress.incident_created');
-    const line = screen.getByTestId('flow-form-event-no-device');
+    const line = screen.getByTestId('ev-no-device');
     expect(line).toHaveTextContent(/the run fails/i);
     expect(line).not.toHaveTextContent(/no run starts/i);
   });

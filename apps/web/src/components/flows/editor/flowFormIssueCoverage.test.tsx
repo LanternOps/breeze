@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   FLOW_BUILTIN_STEPS,
   compileFlowForm,
-  flowDocumentV1Schema,
+  flowDocumentV2InputSchema,
   type FlowFormValues,
   type FlowIssue,
 } from '@breeze/shared';
@@ -35,7 +35,7 @@ const ptr = (path: ReadonlyArray<PropertyKey>) => path.map((s) => `/${String(s).
 function schemaIssues(values: FlowFormValues): FlowIssue[] {
   const doc = compileFlowForm(values);
   const out: FlowIssue[] = [];
-  const parsed = flowDocumentV1Schema.safeParse(doc);
+  const parsed = flowDocumentV2InputSchema.safeParse(doc);
   if (!parsed.success) {
     for (const zi of parsed.error.issues) out.push({ code: 'schema', severity: 'error', message: RAW, pointer: ptr(zi.path) });
   }
@@ -49,9 +49,11 @@ function schemaIssues(values: FlowFormValues): FlowIssue[] {
   return out;
 }
 
+const sched = { kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' } as const;
 const base: FlowFormValues = {
   name: 'Flow',
-  trigger: { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
+  triggers: [sched],
+  quietPeriodMinutes: 60,
   target: { kind: 'target', target: { type: 'all' } },
   actions: [{ type: 'notify', channelId: CHANNEL, title: 'T', message: 'M', severity: 'info' }],
   onFailure: { mode: 'stop' },
@@ -75,15 +77,17 @@ const inputIssue = (pointer: string): FlowIssue => ({ code: 'input_invalid', sev
 const COVERAGE: Record<string, Coverage> = {
   'flow-form-name': { invalid: () => schemaIssues({ ...base, name: '' }) },
   'flow-form-description': { cannotBeInvalid: 'maxLength matches the 2000-character schema bound' },
-  'flow-form-cron': { invalid: () => schemaIssues({ ...base, trigger: { type: 'schedule', cron: '', timezone: 'UTC' } }) },
-  'flow-form-timezone': { invalid: () => schemaIssues({ ...base, trigger: { type: 'schedule', cron: '0 2 * * *', timezone: '' } }) },
-  'flow-form-event': { invalid: () => schemaIssues({ ...base, trigger: { type: 'event', event: '', filter: {} } }) },
-  'flow-form-filter-N-key': { invalid: () => schemaIssues({ ...base, trigger: { type: 'event', event: 'device.online', filter: { '1 bad key': 'x' } } }) },
-  'flow-form-filter-N-value': { cannotBeInvalid: 'any text is a valid filter value' },
-  'flow-form-webhook-auth': { cannotBeInvalid: 'a fixed list' },
-  'flow-form-webhook-resolver-path': { invalid: () => schemaIssues({ ...base, trigger: { type: 'webhook', auth: 'hmac', orgResolver: { path: 'nope', system: 'psa' } } }) },
-  'flow-form-webhook-resolver-kind': { cannotBeInvalid: 'a fixed list' },
-  'flow-form-webhook-resolver-system': { invalid: () => schemaIssues({ ...base, trigger: { type: 'webhook', auth: 'hmac', orgResolver: { path: 'body.a', system: '' } } }) },
+  'flow-form-trigger-N-cron': { invalid: () => schemaIssues({ ...base, triggers: [{ ...sched, cron: '' }] }) },
+  'flow-form-trigger-N-timezone-trigger': { invalid: () => schemaIssues({ ...base, triggers: [{ ...sched, timezone: '' }] }) },
+  'flow-form-trigger-N-event': { invalid: () => schemaIssues({ ...base, triggers: [{ kind: 'event', eventType: '', filter: {} }] }) },
+  'flow-form-trigger-N-filter-N-key': { invalid: () => schemaIssues({ ...base, triggers: [{ kind: 'event', eventType: 'device.online', filter: { '1 bad key': 'x' } }] }) },
+  'flow-form-trigger-N-filter-N-value': { cannotBeInvalid: 'any text is a valid filter value' },
+  'flow-form-trigger-N-auth': { cannotBeInvalid: 'a fixed list' },
+  'flow-form-trigger-N-device-path': { invalid: () => schemaIssues({ ...base, triggers: [{ kind: 'webhook', auth: 'hmac', devicePath: 'nope' }] }) },
+  'flow-form-trigger-N-resolver-path': { invalid: () => schemaIssues({ ...base, triggers: [{ kind: 'webhook', auth: 'hmac', orgResolver: { path: 'nope', system: 'psa' } }] }) },
+  'flow-form-trigger-N-resolver-kind': { cannotBeInvalid: 'a fixed list' },
+  'flow-form-trigger-N-resolver-system': { invalid: () => schemaIssues({ ...base, triggers: [{ kind: 'webhook', auth: 'hmac', orgResolver: { path: 'body.a', system: '' } }] }) },
+  'flow-form-quiet-period': { invalid: () => schemaIssues({ ...base, quietPeriodMinutes: 5000 }) },
   'flow-form-action-N-script': { invalid: () => [inputIssue('/steps/0/input/scriptId')] },
   'flow-form-action-N-runas': { cannotBeInvalid: 'a fixed list' },
   'flow-form-action-N-offline': { cannotBeInvalid: 'a fixed list' },
@@ -102,12 +106,14 @@ const COVERAGE: Record<string, Coverage> = {
 /** The sentence each invalid-able field must show, so a pointer routed to the wrong sentence fails. */
 const SAYS: Record<string, RegExp> = {
   'flow-form-name': /Give the flow a name/,
-  'flow-form-cron': /valid cron expression/,
-  'flow-form-timezone': /time zone/,
-  'flow-form-event': /Choose the event/,
-  'flow-form-filter-N-key': /event filter field name/,
-  'flow-form-webhook-resolver-path': /organization lookup/,
-  'flow-form-webhook-resolver-system': /organization lookup/,
+  'flow-form-trigger-N-cron': /valid cron expression/,
+  'flow-form-trigger-N-timezone-trigger': /time zone/,
+  'flow-form-trigger-N-event': /Choose the event/,
+  'flow-form-trigger-N-filter-N-key': /event filter field name/,
+  'flow-form-trigger-N-device-path': /device field is not valid/,
+  'flow-form-trigger-N-resolver-path': /organization lookup/,
+  'flow-form-trigger-N-resolver-system': /organization lookup/,
+  'flow-form-quiet-period': /quiet period from 0 to 1440/,
   'flow-form-action-N-script': /Choose a script/,
   'Parameter name': /script parameter/,
   'flow-form-action-N-channel': /Choose a notification channel/,
@@ -125,7 +131,8 @@ function controlKey(el: Element): string {
 const everything: FlowFormValues[] = [
   {
     name: 'a',
-    trigger: { type: 'event', event: 'device.online', filter: { a: 'b' } },
+    triggers: [{ kind: 'event', eventType: 'device.online', filter: { a: 'b' } }],
+    quietPeriodMinutes: 60,
     target: { kind: 'trigger_device' },
     actions: [
       { type: 'run_script', scriptId: SCRIPT, whenOffline: 'queue', parameters: { P: 'v' } },
@@ -134,8 +141,9 @@ const everything: FlowFormValues[] = [
     ],
     onFailure: { mode: 'notify', channelIds: [CHANNEL, CHANNEL_2], notice: 'summary' },
   },
-  { ...base, trigger: { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' } },
-  { ...base, trigger: { type: 'webhook', auth: 'hmac', orgResolver: { path: 'body.a', system: 'psa' } } },
+  { ...base, triggers: [sched] },
+  { ...base, triggers: [{ kind: 'webhook', auth: 'hmac', devicePath: 'body.deviceId', orgResolver: { path: 'body.a', system: 'psa' } }] },
+  { ...base, triggers: [{ kind: 'webhook', auth: 'token', orgResolver: { path: 'body.a', kind: 'breeze_org_id' } }] },
 ];
 
 describe('flow form fields and their validation sentences (#12614)', () => {
@@ -147,9 +155,10 @@ describe('flow form fields and their validation sentences (#12614)', () => {
     );
     const seen = new Set<string>();
     for (const [i, values] of everything.entries()) {
-      const { container, unmount } = render(<FlowFormView values={values} onChange={vi.fn()} partnerWide={i === 2} issues={[]} />);
+      const { container, unmount } = render(<FlowFormView values={values} onChange={vi.fn()} partnerWide={i >= 2} issues={[]} />);
       await waitFor(() => expect(screen.getAllByRole('option', { name: /^Ops/ })[0]).toBeTruthy());
-      container.querySelectorAll('input, select, textarea').forEach((el) => seen.add(controlKey(el)));
+      // The time zone picker is a combobox button until opened, so it is collected by its popup role.
+      container.querySelectorAll('input, select, textarea, [aria-haspopup="listbox"]').forEach((el) => seen.add(controlKey(el)));
       unmount();
     }
     expect([...seen].sort()).toEqual(Object.keys(COVERAGE).sort());

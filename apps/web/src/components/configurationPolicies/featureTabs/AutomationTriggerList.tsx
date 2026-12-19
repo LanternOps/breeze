@@ -1,43 +1,58 @@
 import { useMemo, useState } from "react";
 import { Plus, Trash2, Clock, Radio, Webhook } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import type { z } from "zod";
 import {
   POLICY_AUTOMATION_EVENT_TYPES,
   MAX_TRIGGERS,
   MAX_SCHEDULE_TRIGGERS,
   QUIET_PERIOD_MINUTES,
+  flowDocumentV2InputSchema,
   jobTriggerInputListSchema,
   quietPeriodMinutesSchema,
   isJobTriggerLimitIssue,
+  type FlowFormTrigger,
+  type FlowIssue,
   type JobTriggerInput,
   type PolicyAutomationEventType,
 } from "@breeze/shared";
 import { EventRateLimitNote } from "@/components/automations/runTriggers";
+import { getEventTypeOptions } from "@/components/automations/eventTypeOptions";
 import TimezoneSelect from "@/components/shared/TimezoneSelect";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { FlowEventFields, FlowWebhookFields } from "./flowTriggerFields";
 
 /**
  * The trigger list of one job (#13824). Controlled: every edit goes out through
  * `onChange` into the owner's item state and is written by the owner's single
  * Save (settings rule 7: no per-list save). An empty list means manual.
- * Hosts: a configuration policy automation item, and later a flow (which also
- * allows one webhook trigger).
+ * Hosts:
+ *  - `config_policy`: a configuration policy automation item (shared job trigger shape);
+ *  - `flow`: the flow editor (B2b), through `FlowTriggerList`. A flow trigger is the
+ *    stored v2 flow trigger (`FlowFormTrigger`): an event filter, one webhook with its
+ *    auth mode, organization resolver (partner-wide) and device path, the wider flow
+ *    event catalogue, and its own wording (`flows:flowEditor.form.triggers.*`). It is
+ *    validated by the stored flow schema, not by `jobTriggerInputListSchema('flow')`.
  */
-export type TriggerDraft = JobTriggerInput;
+export type TriggerDraft = JobTriggerInput | FlowFormTrigger;
 export type TriggerListHost = "config_policy" | "flow";
 
 const NS = "configurationPolicies.featureTabs.automationTab";
+const FLOW_NS = "flowEditor.form.triggers";
+
+/** The stored flow trigger list schema (count, per-kind caps, item shapes), as the API judges a v2 document. */
+const flowTriggerListSchema = flowDocumentV2InputSchema.shape.triggers;
 
 export const DEFAULT_SCHEDULE_CRON = "0 */6 * * *";
 export const DEFAULT_TIMEZONE = "UTC";
 
 export const cronPresets = [
-  { labelKey: `${NS}.every5Min`, value: "*/5 * * * *" },
-  { labelKey: `${NS}.everyHour`, value: "0 * * * *" },
-  { labelKey: `${NS}.every6Hours`, value: "0 */6 * * *" },
-  { labelKey: `${NS}.dailyAtMidnight`, value: "0 0 * * *" },
-  { labelKey: `${NS}.weekdaysAt9am`, value: "0 9 * * 1-5" },
-  { labelKey: `${NS}.weeklySunday`, value: "0 0 * * 0" },
+  { key: "every5Min", labelKey: `${NS}.every5Min`, value: "*/5 * * * *" },
+  { key: "everyHour", labelKey: `${NS}.everyHour`, value: "0 * * * *" },
+  { key: "every6Hours", labelKey: `${NS}.every6Hours`, value: "0 */6 * * *" },
+  { key: "dailyAtMidnight", labelKey: `${NS}.dailyAtMidnight`, value: "0 0 * * *" },
+  { key: "weekdaysAt9am", labelKey: `${NS}.weekdaysAt9am`, value: "0 9 * * 1-5" },
+  { key: "weeklySunday", labelKey: `${NS}.weeklySunday`, value: "0 0 * * 0" },
 ];
 
 // Offered event types come from the shared published-only list (#12710); the
@@ -57,6 +72,10 @@ export const eventTypes = POLICY_AUTOMATION_EVENT_TYPES.map((value) => ({
 type IssueCode =
   | "limit"
   | "scheduleLimit"
+  | "webhookLimit"
+  | "filter"
+  | "resolver"
+  | "devicePath"
   | "cron"
   | "timezone"
   | "eventRequired"
@@ -79,7 +98,8 @@ export function validateTriggers(
   quietPeriodMinutes: number,
 ): { triggerIssues: TriggerIssue[]; quietInvalid: boolean } {
   const triggerIssues: TriggerIssue[] = [];
-  const parsed = jobTriggerInputListSchema(host).safeParse(triggers);
+  const parsed: z.ZodSafeParseResult<unknown> =
+    host === "flow" ? flowTriggerListSchema.safeParse(triggers) : jobTriggerInputListSchema(host).safeParse(triggers);
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       const index = typeof issue.path[0] === "number" ? issue.path[0] : null;
@@ -88,8 +108,12 @@ export function validateTriggers(
       let blocking = true;
       if (isJobTriggerLimitIssue(issue)) {
         const tooManySchedules = issue.message.includes("schedule");
-        code = tooManySchedules ? "scheduleLimit" : "limit";
+        const tooManyWebhooks = issue.message.includes("webhook");
+        code = tooManySchedules ? "scheduleLimit" : tooManyWebhooks ? "webhookLimit" : "limit";
       } else if (index === null) code = "limit";
+      else if (field === "filter") code = "filter";
+      else if (field === "orgResolver") code = "resolver";
+      else if (field === "devicePath") code = "devicePath";
       else if (field === "cron") code = "cron";
       else if (field === "timezone") code = "timezone";
       else if (field === "eventType") {
@@ -132,7 +156,14 @@ export interface AutomationTriggerListProps {
   disabled?: boolean;
   /** Prefix for ids and data-testid values; unique per list on a page. */
   idPrefix: string;
+  /** Host `flow`: the flow is partner-wide, so a webhook names how it finds the organization. */
+  partnerWide?: boolean;
+  /** Host `flow`: live validation issues (a non-durable event delivery warning is shown by the events). */
+  issues?: FlowIssue[];
 }
+
+type FlowEventDraft = Extract<FlowFormTrigger, { kind: "event" }>;
+type FlowWebhookDraft = Extract<FlowFormTrigger, { kind: "webhook" }>;
 
 export default function AutomationTriggerList({
   host,
@@ -141,9 +172,26 @@ export default function AutomationTriggerList({
   onChange,
   disabled = false,
   idPrefix,
+  partnerWide = false,
+  issues: flowIssues = [],
 }: AutomationTriggerListProps) {
-  const { t } = useTranslation("policies");
+  const { t: tPolicies } = useTranslation("policies");
+  const { t: tFlows } = useTranslation("flows");
+  const { t: tScripts } = useTranslation("scripts");
+  const isFlow = host === "flow";
+  /** The host's own wording: a flow says "flow", a policy item says "automation". */
+  const copy = (key: string, options?: Record<string, unknown>): string =>
+    isFlow
+      ? tFlows(/* i18n-dynamic */ `${FLOW_NS}.${key}`, options)
+      : tPolicies(/* i18n-dynamic */ `${NS}.${key}`, options);
   const [confirmRemoveIndex, setConfirmRemoveIndex] = useState<number | null>(null);
+
+  // The flow catalogue is the engine's wider event list; a policy item keeps the published-only one.
+  const flowEventOptions = useMemo(() => getEventTypeOptions(tScripts), [tScripts]);
+  const eventOptions: Array<{ value: string; label: string }> = isFlow
+    ? flowEventOptions
+    : eventTypes.map((e) => ({ value: e.value, label: tPolicies(/* i18n-dynamic */ e.labelKey) }));
+  const eventWarnings = isFlow ? flowIssues.filter((i) => i.code === "event_dispatch_not_durable") : [];
 
   const { triggerIssues, quietInvalid } = useMemo(
     () => validateTriggers(host, triggers, quietPeriodMinutes),
@@ -154,13 +202,16 @@ export default function AutomationTriggerList({
   const usedEvents = new Set(
     triggers.flatMap((tr) => (tr.kind === "event" ? [tr.eventType] : [])),
   );
-  const nextFreeEvent = eventTypes.find((e) => !usedEvents.has(e.value));
+  const nextFreeEvent = eventOptions.find((e) => !usedEvents.has(e.value));
+  const allEvents = triggers.length > 0 && triggers.every((trigger) => trigger.kind === "event");
   const atCap = triggers.length >= MAX_TRIGGERS;
   const hasWebhook = triggers.some((tr) => tr.kind === "webhook");
 
   const emit = (next: TriggerDraft[], quiet = quietPeriodMinutes) => onChange(next, quiet);
   const patch = (index: number, change: Partial<TriggerDraft>) =>
     emit(triggers.map((tr, i) => (i === index ? ({ ...tr, ...change } as TriggerDraft) : tr)));
+  /** Replace one trigger whole: a flow field that is cleared leaves the trigger, it is not kept as empty. */
+  const replaceAt = (index: number, next: TriggerDraft) => emit(triggers.map((tr, i) => (i === index ? next : tr)));
   const removeAt = (index: number) => {
     emit(triggers.filter((_, i) => i !== index));
     setConfirmRemoveIndex(null);
@@ -174,33 +225,42 @@ export default function AutomationTriggerList({
   const issueText = (code: IssueCode): string => {
     switch (code) {
       case "limit":
-        return t(/* i18n-dynamic */ `${NS}.errTriggerLimit`, { max: MAX_TRIGGERS });
+        return copy("errTriggerLimit", { max: MAX_TRIGGERS });
       case "scheduleLimit":
-        return t(/* i18n-dynamic */ `${NS}.errScheduleLimit`, { max: MAX_SCHEDULE_TRIGGERS });
+        return copy("errScheduleLimit", { max: MAX_SCHEDULE_TRIGGERS });
+      // Flow fields: a configuration policy item never has them (its schema refuses webhooks and filters).
+      case "webhookLimit":
+        return isFlow ? copy("errWebhookLimit") : copy("errTriggerInvalid");
+      case "filter":
+        return isFlow ? copy("errFilter") : copy("errTriggerInvalid");
+      case "resolver":
+        return isFlow ? copy("errResolver") : copy("errTriggerInvalid");
+      case "devicePath":
+        return isFlow ? copy("errDevicePath") : copy("errTriggerInvalid");
       case "cron":
-        return t(/* i18n-dynamic */ `${NS}.errCron`);
+        return copy("errCron");
       case "timezone":
-        return t(/* i18n-dynamic */ `${NS}.errTimezone`);
+        return copy("errTimezone");
       case "eventRequired":
-        return t(/* i18n-dynamic */ `${NS}.errEventRequired`);
+        return copy("errEventRequired");
       case "eventDuplicate":
-        return t(/* i18n-dynamic */ `${NS}.errEventDuplicate`);
+        return copy("errEventDuplicate");
       case "eventUnsupported":
-        return t(/* i18n-dynamic */ `${NS}.errEventUnsupported`);
+        return copy("errEventUnsupported");
       default:
-        return t(/* i18n-dynamic */ `${NS}.errTriggerInvalid`);
+        return copy("errTriggerInvalid");
     }
   };
 
-  const listIssues = triggerIssues.filter((i) => i.index === null || i.code === "limit" || i.code === "scheduleLimit");
-  const rowIssues = (index: number) =>
-    triggerIssues.filter((i) => i.index === index && i.code !== "limit" && i.code !== "scheduleLimit");
+  const isListCode = (code: IssueCode) => code === "limit" || code === "scheduleLimit" || code === "webhookLimit";
+  const listIssues = triggerIssues.filter((i) => i.index === null || isListCode(i.code));
+  const rowIssues = (index: number) => triggerIssues.filter((i) => i.index === index && !isListCode(i.code));
 
   return (
     <div data-testid={`${idPrefix}-triggers`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="text-xs font-medium text-muted-foreground">
-          {t(/* i18n-dynamic */ `${NS}.triggers`)}
+          {copy("triggers")}
         </label>
         <div className="flex flex-wrap gap-2">
           <button
@@ -216,7 +276,7 @@ export default function AutomationTriggerList({
             className={addButtonClass}
           >
             <Plus className="h-3 w-3" />
-            {t(/* i18n-dynamic */ `${NS}.addSchedule`)}
+            {copy("addSchedule")}
           </button>
           <button
             type="button"
@@ -224,41 +284,61 @@ export default function AutomationTriggerList({
             disabled={disabled || atCap || !nextFreeEvent}
             onClick={() =>
               nextFreeEvent &&
-              emit([...triggers, { kind: "event", eventType: nextFreeEvent.value }])
+              emit([
+                ...triggers,
+                // A flow event trigger carries its filter (empty: every event of the type).
+                isFlow
+                  ? { kind: "event", eventType: nextFreeEvent.value, filter: {} }
+                  : { kind: "event", eventType: nextFreeEvent.value },
+              ])
             }
             className={addButtonClass}
           >
             <Plus className="h-3 w-3" />
-            {t(/* i18n-dynamic */ `${NS}.addEvent`)}
+            {copy("addEvent")}
           </button>
           {host === "flow" && (
             <button
               type="button"
               data-testid={`${idPrefix}-add-webhook`}
               disabled={disabled || atCap || hasWebhook}
-              onClick={() => emit([...triggers, { kind: "webhook" }])}
+              onClick={() => emit([...triggers, { kind: "webhook", auth: "hmac" }])}
               className={addButtonClass}
             >
               <Plus className="h-3 w-3" />
-              {t(/* i18n-dynamic */ `${NS}.addWebhook`)}
+              {copy("addWebhook")}
             </button>
           )}
         </div>
       </div>
-      <p className="mt-1 text-xs text-muted-foreground">{t(/* i18n-dynamic */ `${NS}.triggersHelp`)}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{copy("triggersHelp")}</p>
 
       {triggers.length === 0 && (
         <p
           data-testid={`${idPrefix}-empty`}
           className="mt-2 rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground"
         >
-          {t(/* i18n-dynamic */ `${NS}.noTriggers`)}
+          {copy("noTriggers")}
         </p>
       )}
 
-      {triggers.length > 0 && triggers.every((trigger) => trigger.kind === "event") && (
-        <EventRateLimitNote className="mt-2" />
+      {allEvents && !isFlow && <EventRateLimitNote className="mt-2" />}
+      {allEvents && isFlow && (
+        <p data-testid={`${idPrefix}-flow-rate-limit-note`} className="mt-2 text-xs text-muted-foreground">
+          {copy("rateLimitNote")}
+        </p>
       )}
+      {triggers.some((trigger) => trigger.kind === "event") &&
+        eventWarnings.map((w, i) => (
+          <p
+            key={`${w.code}-${i}`}
+            role="status"
+            className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm"
+            data-testid="flow-editor-event-unavailable"
+          >
+            {w.message}
+          </p>
+        ))}
 
       <div className="mt-2 space-y-2">
         {triggers.map((trigger, index) => {
@@ -274,14 +354,14 @@ export default function AutomationTriggerList({
                   {trigger.kind === "schedule" && <Clock className="h-3.5 w-3.5" />}
                   {trigger.kind === "event" && <Radio className="h-3.5 w-3.5" />}
                   {trigger.kind === "webhook" && <Webhook className="h-3.5 w-3.5" />}
-                  {t(/* i18n-dynamic */ `${NS}.${trigger.kind}`)}
+                  {copy(trigger.kind)}
                 </span>
                 <button
                   type="button"
                   data-testid={`${idPrefix}-trigger-${index}-remove`}
                   disabled={disabled}
                   onClick={() => requestRemove(index)}
-                  aria-label={t(/* i18n-dynamic */ `${NS}.removeTrigger`, { number: index + 1 })}
+                  aria-label={copy("removeTrigger", { number: index + 1 })}
                   className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-destructive hover:bg-destructive/10 disabled:opacity-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -295,7 +375,7 @@ export default function AutomationTriggerList({
                       htmlFor={`${idPrefix}-trigger-${index}-cron`}
                       className="text-xs font-medium text-muted-foreground"
                     >
-                      {t(/* i18n-dynamic */ `${NS}.cronExpression`)}
+                      {copy("cronExpression")}
                     </label>
                     <input
                       id={`${idPrefix}-trigger-${index}-cron`}
@@ -319,7 +399,7 @@ export default function AutomationTriggerList({
                               : "text-muted-foreground hover:bg-muted"
                           }`}
                         >
-                          {t(/* i18n-dynamic */ preset.labelKey)}
+                          {isFlow ? copy(preset.key) : tPolicies(/* i18n-dynamic */ preset.labelKey)}
                         </button>
                       ))}
                     </div>
@@ -329,12 +409,12 @@ export default function AutomationTriggerList({
                       htmlFor={`${idPrefix}-trigger-${index}-timezone`}
                       className="text-xs font-medium text-muted-foreground"
                     >
-                      {t(/* i18n-dynamic */ `${NS}.timezone`)}
+                      {copy("timezone")}
                     </label>
                     <div className="mt-1">
                       <TimezoneSelect
                         id={`${idPrefix}-trigger-${index}-timezone`}
-                        label={t(/* i18n-dynamic */ `${NS}.timezone`)}
+                        label={copy("timezone")}
                         value={trigger.timezone || DEFAULT_TIMEZONE}
                         onChange={(timezone) => patch(index, { timezone })}
                         testId={`${idPrefix}-trigger-${index}-timezone`}
@@ -350,7 +430,7 @@ export default function AutomationTriggerList({
                     htmlFor={`${idPrefix}-trigger-${index}-event`}
                     className="text-xs font-medium text-muted-foreground"
                   >
-                    {t(/* i18n-dynamic */ `${NS}.eventType`)}
+                    {copy("eventType")}
                   </label>
                   <select
                     id={`${idPrefix}-trigger-${index}-event`}
@@ -360,24 +440,42 @@ export default function AutomationTriggerList({
                     onChange={(e) => patch(index, { eventType: e.target.value })}
                     className={inputClass}
                   >
-                    <option value="">{t(/* i18n-dynamic */ `${NS}.selectEvent`)}</option>
+                    <option value="">{copy("selectEvent")}</option>
                     {trigger.eventType &&
-                      !eventTypes.some((e) => e.value === trigger.eventType) && (
+                      !eventOptions.some((e) => e.value === trigger.eventType) && (
                         <option value={trigger.eventType}>{trigger.eventType}</option>
                       )}
-                    {eventTypes
+                    {eventOptions
                       .filter((e) => e.value === trigger.eventType || !usedEvents.has(e.value))
                       .map((e) => (
                         <option key={e.value} value={e.value}>
-                          {t(/* i18n-dynamic */ e.labelKey)}
+                          {e.label}
                         </option>
                       ))}
                   </select>
+                  {isFlow && (
+                    <FlowEventFields
+                      trigger={trigger as FlowEventDraft}
+                      onChange={(next) => replaceAt(index, next)}
+                      idPrefix={`${idPrefix}-trigger-${index}`}
+                      disabled={disabled}
+                      targetsTriggeringDevice={allEvents}
+                    />
+                  )}
                 </div>
               )}
 
+              {trigger.kind === "webhook" && isFlow && (
+                <FlowWebhookFields
+                  trigger={trigger as FlowWebhookDraft}
+                  onChange={(next) => replaceAt(index, next)}
+                  idPrefix={`${idPrefix}-trigger-${index}`}
+                  disabled={disabled}
+                  partnerWide={partnerWide}
+                />
+              )}
               {trigger.kind === "webhook" && (
-                <p className="mt-2 text-xs text-muted-foreground">{t(/* i18n-dynamic */ `${NS}.webhookHelp`)}</p>
+                <p className="mt-2 text-xs text-muted-foreground">{copy("webhookHelp")}</p>
               )}
 
               {issues.length > 0 && (
@@ -407,7 +505,7 @@ export default function AutomationTriggerList({
           htmlFor={`${idPrefix}-quiet-period`}
           className="text-xs font-medium text-muted-foreground"
         >
-          {t(/* i18n-dynamic */ `${NS}.quietPeriod`)}
+          {copy("quietPeriod")}
         </label>
         <input
           id={`${idPrefix}-quiet-period`}
@@ -427,11 +525,11 @@ export default function AutomationTriggerList({
           className={inputClass}
         />
         <p id={`${idPrefix}-quiet-help`} className="mt-1 text-xs text-muted-foreground">
-          {t(/* i18n-dynamic */ `${NS}.quietPeriodHelp`)}
+          {copy("quietPeriodHelp")}
         </p>
         {quietInvalid && (
           <p role="alert" data-testid={`${idPrefix}-quiet-error`} className="mt-1 text-xs text-destructive">
-            {t(/* i18n-dynamic */ `${NS}.errQuietPeriod`, {
+            {copy("errQuietPeriod", {
               min: QUIET_PERIOD_MINUTES.min,
               max: QUIET_PERIOD_MINUTES.max,
             })}
@@ -443,12 +541,38 @@ export default function AutomationTriggerList({
         open={confirmRemoveIndex !== null}
         onClose={() => setConfirmRemoveIndex(null)}
         onConfirm={() => confirmRemoveIndex !== null && removeAt(confirmRemoveIndex)}
-        title={t(/* i18n-dynamic */ `${NS}.removeLastTitle`)}
-        message={t(/* i18n-dynamic */ `${NS}.removeLastMessage`)}
-        confirmLabel={t(/* i18n-dynamic */ `${NS}.removeLastConfirm`)}
+        title={copy("removeLastTitle")}
+        message={copy("removeLastMessage")}
+        confirmLabel={copy("removeLastConfirm")}
         confirmTestId={`${idPrefix}-remove-last-confirm`}
         variant="warning"
       />
     </div>
+  );
+}
+
+export interface FlowTriggerListProps {
+  triggers: FlowFormTrigger[];
+  quietPeriodMinutes: number;
+  onChange: (triggers: FlowFormTrigger[], quietPeriodMinutes: number) => void;
+  disabled?: boolean;
+  idPrefix: string;
+  partnerWide: boolean;
+  issues?: FlowIssue[];
+}
+
+/**
+ * The list for host `flow`, typed to the flow form's triggers. Every edit the
+ * flow host makes keeps a trigger in the flow shape (it starts from one and is
+ * replaced only by one), so the cast at this boundary is the only one.
+ */
+export function FlowTriggerList({ triggers, onChange, ...rest }: FlowTriggerListProps) {
+  return (
+    <AutomationTriggerList
+      host="flow"
+      triggers={triggers}
+      onChange={(next, quiet) => onChange(next as FlowFormTrigger[], quiet)}
+      {...rest}
+    />
   );
 }
