@@ -30,7 +30,20 @@
  *   `cis_remediation_actions.baseline_result_id` is ON DELETE SET NULL, so a
  *   remediation action outlives the result it was raised from.
  *
- * All three age columns are `timestamp without time zone` holding UTC.
+ * patch_install_outcomes (#14129, plan P11)
+ *   Append-only outcome rows older than the window (default 180 days), EXCEPT
+ *   a row a `device_broken_installs.opened_outcome_id` still names: that FK is
+ *   NO ACTION, so deleting it would fail the batch. Counts read 7- and 14-day
+ *   windows, never older rows. `created_at` is timestamptz.
+ *
+ * device_broken_installs (#14129)
+ *   Closed records (`restored`, `recovered`, `dismissed`) whose `closed_at` is
+ *   older than the window. An open record is never aged out. Runs before the
+ *   outcomes target so the rows it pinned are free in the same run. Shares
+ *   `PATCH_INSTALL_OUTCOME_RETENTION_DAYS` / `_ENFORCE`. `closed_at` is
+ *   timestamptz. No inbound FKs.
+ *
+ * The first three age columns are `timestamp without time zone` holding UTC.
  */
 
 import { sql } from 'drizzle-orm';
@@ -47,6 +60,8 @@ const SECURITY_POSTURE_SNAPSHOT_DAYS = resolveRetentionDays(process.env.SECURITY
 const SECURITY_POSTURE_SNAPSHOT_ENFORCE = retentionEnforceFromEnv(LOG_PREFIX, 'SECURITY_POSTURE_SNAPSHOT_RETENTION_ENFORCE', false);
 const CIS_BASELINE_RESULT_DAYS = resolveRetentionDays(process.env.CIS_BASELINE_RESULT_RETENTION_DAYS, 365, MAX_DAYS, LOG_PREFIX);
 const CIS_BASELINE_RESULT_ENFORCE = retentionEnforceFromEnv(LOG_PREFIX, 'CIS_BASELINE_RESULT_RETENTION_ENFORCE', false);
+const PATCH_INSTALL_OUTCOME_DAYS = resolveRetentionDays(process.env.PATCH_INSTALL_OUTCOME_RETENTION_DAYS, 180, MAX_DAYS, LOG_PREFIX);
+const PATCH_INSTALL_OUTCOME_ENFORCE = retentionEnforceFromEnv(LOG_PREFIX, 'PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE', false);
 
 // Outer tables are referenced by their bare names (retentionBatch selects FROM
 // them unaliased); inner subqueries alias their own table.
@@ -88,6 +103,22 @@ export const CIS_BASELINE_RESULT_RETENTION_TARGET: RetentionTarget = {
         AND n.checked_at > cis_baseline_results.checked_at)`,
 };
 
+export const PATCH_INSTALL_OUTCOME_RETENTION_TARGET: RetentionTarget = {
+  metricName: 'patch_install_outcome_retention',
+  table: 'patch_install_outcomes',
+  action: { kind: 'delete' },
+  where: (cutoffIso) => sql`created_at < ${cutoffIso}::timestamptz
+    AND NOT EXISTS (SELECT 1 FROM device_broken_installs b
+      WHERE b.opened_outcome_id = patch_install_outcomes.id)`,
+};
+
+export const DEVICE_BROKEN_INSTALL_RETENTION_TARGET: RetentionTarget = {
+  metricName: 'device_broken_install_retention',
+  table: 'device_broken_installs',
+  action: { kind: 'delete' },
+  where: (cutoffIso) => sql`status <> 'open' AND closed_at < ${cutoffIso}::timestamptz`,
+};
+
 export const PATCH_AND_POSTURE_TARGETS: ReadonlyArray<HistoryRetentionEntry> = [
   {
     target: PATCH_JOB_RESULT_RETENTION_TARGET,
@@ -105,6 +136,18 @@ export const PATCH_AND_POSTURE_TARGETS: ReadonlyArray<HistoryRetentionEntry> = [
     target: CIS_BASELINE_RESULT_RETENTION_TARGET,
     knobs: historyKnobs(CIS_BASELINE_RESULT_DAYS, CIS_BASELINE_RESULT_ENFORCE),
     enforceVar: 'CIS_BASELINE_RESULT_RETENTION_ENFORCE',
+    maxRetentionDays: MAX_DAYS,
+  },
+  {
+    target: DEVICE_BROKEN_INSTALL_RETENTION_TARGET,
+    knobs: historyKnobs(PATCH_INSTALL_OUTCOME_DAYS, PATCH_INSTALL_OUTCOME_ENFORCE),
+    enforceVar: 'PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE',
+    maxRetentionDays: MAX_DAYS,
+  },
+  {
+    target: PATCH_INSTALL_OUTCOME_RETENTION_TARGET,
+    knobs: historyKnobs(PATCH_INSTALL_OUTCOME_DAYS, PATCH_INSTALL_OUTCOME_ENFORCE),
+    enforceVar: 'PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE',
     maxRetentionDays: MAX_DAYS,
   },
 ];

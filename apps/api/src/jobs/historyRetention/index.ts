@@ -1,5 +1,5 @@
 /**
- * History retention (#4342 W5, W6.c): one daily worker, twelve report-first
+ * History retention (#4342 W5, W6.c): one daily worker, fourteen report-first
  * targets plus ten report-only second-pass targets.
  *
  * Every target is REPORT-ONLY until its own `<NAME>_RETENTION_ENFORCE=true`
@@ -9,7 +9,8 @@
  * live in per-domain files beside this one:
  *
  *   aiAgentRuns.ts          ai_agent_runs
- *   patchAndPosture.ts      patch_job_results, security_posture_snapshots, cis_baseline_results
+ *   patchAndPosture.ts      patch_job_results, security_posture_snapshots, cis_baseline_results,
+ *                           device_broken_installs, patch_install_outcomes
  *   runHistory.ts           automation_runs, report_runs
  *   accessHistory.ts        user_notifications (read, all), remote_sessions, support_sessions, sessions
  *   networkChangeEvents.ts  network_change_events
@@ -61,7 +62,10 @@ import {
 
 const QUEUE_NAME = 'history-retention';
 
-/** Fixed run order. Each target has a distinct metric name and flag. */
+/**
+ * Fixed run order. Each target has a distinct metric name and its own flag, except the two
+ * install-outcome targets (#14129), which share `PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE`.
+ */
 export const HISTORY_RETENTION_TARGETS: ReadonlyArray<HistoryRetentionEntry> = [
   ...AI_AGENT_RUN_TARGETS,
   ...PATCH_AND_POSTURE_TARGETS,
@@ -70,7 +74,7 @@ export const HISTORY_RETENTION_TARGETS: ReadonlyArray<HistoryRetentionEntry> = [
   ...NETWORK_CHANGE_EVENT_TARGETS,
 ];
 
-/** Second-pass targets (#4342 W6.c), run after the twelve. They only count. */
+/** Second-pass targets (#4342 W6.c), run after the fourteen. They only count. */
 export const HISTORY_REPORT_ONLY_TARGETS: ReadonlyArray<HistoryReportOnlyEntry> = [
   ...SESSION_EXPIRY_TARGETS,
   ...OPERATION_RUN_TARGETS,
