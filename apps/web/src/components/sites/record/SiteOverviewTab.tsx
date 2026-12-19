@@ -1,10 +1,18 @@
 import { useMemo, type ReactNode } from 'react';
-import { FileText, Monitor, Ticket } from 'lucide-react';
+import { FileText, History, Monitor, Network, Radar, Ticket } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
 import { useJwtClaims } from '@/lib/authScope';
+import { usePermissions } from '@/lib/permissions';
 import { formatAddress } from '@/lib/formatAddress';
-import { orgTickets, siteDevicesTab, sitePoliciesTab } from '@/lib/siteLinks';
+import {
+  discoveredAssets,
+  networkChanges,
+  networkMap,
+  orgTickets,
+  siteDevicesTab,
+  sitePoliciesTab,
+} from '@/lib/siteLinks';
 import { useOrgStore } from '@/stores/orgStore';
 import type { SiteRecordSite } from './SiteDevicesTab';
 
@@ -21,12 +29,16 @@ function Fact({ label, testId, children }: { label: string; testId: string; chil
 
 /**
  * The site record's landing tab: the site's facts, read-only (Details owns the
- * editor), and the jump-off strip. W01 carries the entries that need no new
- * read: the Devices and Policies tabs, and the organization's tickets.
+ * editor), and the jump-off strip: the Devices and Policies tabs, the
+ * organization's tickets, and (#14519) the site's network map, network assets
+ * and network changes in Discovery.
  */
 export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
-  const { t } = useTranslation('settings');
+  const { t } = useTranslation(['settings', 'discovery']);
   const claims = useJwtClaims();
+  const { can } = usePermissions();
+  // The map needs both grants (services/topology/permissionPairs.ts); an entry carries one.
+  const canReadTopology = can('topology', 'read');
   const orgName = useOrgStore((s) => s.organizations.find((o) => o.id === site.orgId)?.name);
 
   const address = formatAddress({
@@ -71,8 +83,29 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         icon: <Ticket className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'tickets', action: 'read' },
       },
+      {
+        id: 'networkMap',
+        label: t('discovery:discoveryPage.siteJumpOffs.networkMap'),
+        href: canReadTopology ? networkMap(site.id) : null,
+        icon: <Network className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'networkAssets',
+        label: t('discovery:discoveryPage.siteJumpOffs.networkAssets'),
+        href: discoveredAssets(site.id),
+        icon: <Radar className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'networkChanges',
+        label: t('discovery:discoveryPage.tabs.changes'),
+        href: networkChanges(site.id),
+        icon: <History className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'devices', action: 'read' },
+      },
     ];
-  }, [claims, site, orgName, t]);
+  }, [claims, site, orgName, canReadTopology, t]);
 
   return (
     <div className="space-y-6">

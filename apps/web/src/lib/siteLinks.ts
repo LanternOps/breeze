@@ -5,6 +5,8 @@
 //
 // Every function returns null for an id that is not a uuid, so nothing but
 // known fragments reaches an anchor (ids can originate from a pasted hash).
+import { formatTopologyHash } from '@/components/topology/topologyHash';
+import { formatDiscoveryHash } from '@/components/discovery/discoveryHash';
 import { EMPTY_LIST_HASH_STATE, writeListHash } from '@/components/shared/list/useListHashState';
 import { DEFAULT_LIST_STATE, serializeListHash } from '@/components/configurationPolicies/policyListQuery';
 import { isOrgIdForHash } from '@/components/devices/orgIdShape';
@@ -52,4 +54,22 @@ export function orgPolicies(orgId: string): string | null {
 export function orgTickets(orgId: string, scope: 'partner' | 'organization' | 'system'): string | null {
   if (!isOrgIdForHash(orgId)) return null;
   return scope === 'organization' ? '/tickets' : `/organizations/${orgId}#tickets`;
+}
+
+/** The site's network map, in the map's own grammar (`#topology/site/<id>/view/overview`). */
+export function networkMap(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/discovery#${formatTopologyHash({ siteId, view: 'overview', search: '' })}`;
+}
+
+/** The site's discovered network assets (`#assets/site/<id>`). */
+export function discoveredAssets(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/discovery#${formatDiscoveryHash({ tab: 'assets', siteId })}`;
+}
+
+/** The site's network changes (`#changes/site/<id>`). */
+export function networkChanges(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/discovery#${formatDiscoveryHash({ tab: 'changes', siteId })}`;
 }

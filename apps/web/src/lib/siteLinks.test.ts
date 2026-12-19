@@ -1,3 +1,6 @@
+import { parseTopologyHash } from '@/components/topology/topologyHash';
+import { formatDiscoveryHash, parseDiscoveryHash } from '@/components/discovery/discoveryHash';
+import { discoveredAssets, networkChanges, networkMap } from './siteLinks';
 import { describe, expect, it } from 'vitest';
 import { parseListHash } from '@/components/shared/list/useListHashState';
 import { parseListHash as parsePolicyListHash } from '@/components/configurationPolicies/policyListQuery';
@@ -53,5 +56,36 @@ describe('siteLinks', () => {
     expect(orgPolicies(bad)).toBeNull();
     expect(orgTickets(bad, 'partner')).toBeNull();
     expect(orgTickets(bad, 'organization')).toBeNull();
+  });
+});
+
+describe('siteLinks — Discovery destinations (#14519)', () => {
+  it('networkMap opens the network map on the site', () => {
+    const href = networkMap(SITE);
+    expect(href?.startsWith('/discovery#topology/site/')).toBe(true);
+    const hash = hashOf(href);
+    expect(parseTopologyHash(hash)?.siteId).toBe(SITE);
+    expect(parseDiscoveryHash(hash)).toEqual({ tab: 'topology', siteId: SITE });
+  });
+
+  it('discoveredAssets and networkChanges select their tab and the site', () => {
+    expect(discoveredAssets(SITE)).toBe(`/discovery#assets/site/${SITE}`);
+    expect(networkChanges(SITE)).toBe(`/discovery#changes/site/${SITE}`);
+    expect(parseDiscoveryHash(hashOf(discoveredAssets(SITE)))).toEqual({ tab: 'assets', siteId: SITE });
+    expect(parseDiscoveryHash(hashOf(networkChanges(SITE)))).toEqual({ tab: 'changes', siteId: SITE });
+  });
+
+  it('reload keeps the view: the hash the page keeps is the hash it was given', () => {
+    for (const href of [discoveredAssets(SITE), networkChanges(SITE)]) {
+      const hash = hashOf(href).slice(1);
+      expect(formatDiscoveryHash(parseDiscoveryHash(hash))).toBe(hash);
+    }
+    expect(parseDiscoveryHash(formatDiscoveryHash(parseDiscoveryHash(hashOf(networkMap(SITE)))))).toEqual({ tab: 'topology', siteId: SITE });
+  });
+
+  it('every Discovery producer returns null for a non-uuid id', () => {
+    expect(networkMap('not-a-uuid')).toBeNull();
+    expect(discoveredAssets('not-a-uuid')).toBeNull();
+    expect(networkChanges('not-a-uuid')).toBeNull();
   });
 });
