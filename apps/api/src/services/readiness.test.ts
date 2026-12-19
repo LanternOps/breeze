@@ -488,9 +488,10 @@ describe('createReadinessEvaluator', () => {
   describe('one database permit (#14533)', () => {
     class Busy extends Error {}
     /** The contract of withReadinessProbeDbContext: one holder; a second call is refused at once. */
+    type DbProbeContext = NonNullable<ReadinessEvaluatorOptions['dbProbeContext']>;
     function oneHolderContext() {
       let held = false;
-      const dbProbeContext = vi.fn(async <T,>(work: () => Promise<T>): Promise<T> => {
+      const dbProbeContext: DbProbeContext = async <T,>(work: () => Promise<T>): Promise<T> => {
         if (held) throw new Busy('a readiness probe still holds its permit');
         held = true;
         try {
@@ -498,17 +499,19 @@ describe('createReadinessEvaluator', () => {
         } finally {
           held = false;
         }
-      });
+      };
       return { dbProbeContext, isHeld: () => held };
     }
 
     it('runs both database probes inside one context per evaluation', async () => {
       let inside = false;
       const seenInside: string[] = [];
-      const dbProbeContext = vi.fn(async <T,>(work: () => Promise<T>) => {
+      let contextCalls = 0;
+      const dbProbeContext: DbProbeContext = async <T,>(work: () => Promise<T>): Promise<T> => {
+        contextCalls += 1;
         inside = true;
         try { return await work(); } finally { inside = false; }
-      });
+      };
       const { evaluator } = harness({
         dbProbeContext,
         checkDb: vi.fn(async () => { seenInside.push(`db:${inside}`); return true; }),
@@ -516,13 +519,13 @@ describe('createReadinessEvaluator', () => {
       });
 
       expect(await evaluator.get()).toMatchObject({ ready: true, db: true, dbReadOnly: false });
-      expect(dbProbeContext).toHaveBeenCalledTimes(1);
+      expect(contextCalls).toBe(1);
       expect(seenInside).toEqual(['db:true', 'ro:true']);
     });
 
     it('a refused context is a not-ready database, reported, and the read-only probe does not run', async () => {
       const { evaluator, checkDb, checkDbReadOnly, onProbeFailure } = harness({
-        dbProbeContext: vi.fn(async () => { throw new Busy('busy'); }),
+        dbProbeContext: async () => { throw new Busy('busy'); },
       });
 
       expect(await evaluator.get()).toMatchObject({ ready: false, db: false, dbReadOnly: false, reason: 'db' });
@@ -533,7 +536,7 @@ describe('createReadinessEvaluator', () => {
 
     it('a permit that is never granted counts against the same deadline as `select 1` did', async () => {
       const { evaluator, onProbeFailure } = harness({
-        dbProbeContext: vi.fn(() => new Promise<never>(() => {})),
+        dbProbeContext: () => new Promise<never>(() => {}),
         probeTimeoutMs: 20,
       });
 
