@@ -17,7 +17,10 @@ export function backupWarningColumn() {
 
 export function backupJobColumns() {
   const { seedResult: _seedResult, ...columns } = getTableColumns(backupJobs);
-  return { ...columns, warning: backupWarningColumn() };
+  const writerPhase = sql<'waiting_for_previous_writer' | null>`CASE WHEN ${backupJobs.status} = 'running'
+    AND ${backupJobs.seedResult}->>'seedPhase' = 'waiting_for_previous_writer'
+    THEN 'waiting_for_previous_writer' END`;
+  return { ...columns, warning: backupWarningColumn(), writerPhase };
 }
 
 // Return only the redacted diagnostic, never the job's internal dispatch fields.

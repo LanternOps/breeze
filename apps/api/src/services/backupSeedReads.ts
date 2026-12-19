@@ -3,7 +3,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { getManyValues, isMany, none } from 'stream-chain/core';
 import * as streamJsonParser from 'stream-json/parser.js';
 import { z } from 'zod';
-import { and, eq, getTableColumns, inArray, isNotNull, isNull, type SQL } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { backupSeedSeries, backupSnapshots, backupSnapshotAttestations, devices } from '../db/schema';
 import { physicalKeyFor, snapshotKeyRootOf } from './backupKeyLayout';
@@ -16,9 +16,10 @@ import { resolveSnapshotProviderConfig } from './recoveryBootstrap';
 
 type Series = typeof backupSeedSeries.$inferSelect;
 
-export function seedSeriesView(s: Series) {
+export function seedSeriesView(s: Series & { writerPhase?: string | null }) {
   return {
     id: s.id, deviceId: s.deviceId, configId: s.configId, featureLinkId: s.featureLinkId,
+    writerPhase: s.writerPhase ?? undefined,
     backupMode: s.backupMode, phase: s.phase, hold: s.hold, holdReason: s.holdReason,
     epoch: s.epoch, nextOrdinal: s.nextOrdinal, baseSnapshotDbId: s.baseSnapshotDbId,
     pendingSince: s.pendingSince, lastAdvanceAt: s.lastAdvanceAt, openedAt: s.openedAt,
@@ -44,7 +45,16 @@ export async function listOpenSeedSeries(
       .where(and(eq(devices.id, deviceId), scope)).limit(1);
     if (!device) return null;
   }
-  const query = db.select(getTableColumns(backupSeedSeries)).from(backupSeedSeries)
+  const query = db.select({
+    ...getTableColumns(backupSeedSeries),
+    // The wait belongs to the active job. Keep the durable series phase intact.
+    writerPhase: sql<string | null>`CASE WHEN EXISTS (
+      SELECT 1 FROM backup_jobs j
+      WHERE j.seed_series_id = ${backupSeedSeries.id} AND j.org_id = ${backupSeedSeries.orgId}
+        AND j.device_id = ${backupSeedSeries.deviceId} AND j.status = 'running'
+        AND j.seed_result->>'seedPhase' = 'waiting_for_previous_writer'
+    ) THEN 'waiting_for_previous_writer' END`,
+  }).from(backupSeedSeries)
     .innerJoin(devices, eq(devices.id, backupSeedSeries.deviceId))
     .where(and(eq(backupSeedSeries.orgId, orgId), scope, isNull(backupSeedSeries.closedAt),
       deviceId ? eq(backupSeedSeries.deviceId, deviceId) : undefined));

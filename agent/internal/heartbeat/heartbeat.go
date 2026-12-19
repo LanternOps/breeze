@@ -533,6 +533,8 @@ func (h *Heartbeat) lifecycleMode() string {
 }
 
 type Heartbeat struct {
+	backupStartupMu   sync.Mutex
+	backupStartupSent bool
 	// rebind is the reattach rebind flow's state (#8318, rebind_flow.go).
 	rebind      rebindState
 	containment *containmentRuntime
@@ -1815,6 +1817,7 @@ func (h *Heartbeat) SetWebSocketClient(ws *websocket.Client) {
 	// set here, before Start() is ever called on ws, so there's no race with
 	// the read pump goroutine that invokes it (terminal-result outbox).
 	if ws != nil {
+		ws.BeginBackupStartup = h.beginBackupStartup
 		ws.OnConnected = h.flushBackupResultOutbox
 		// Re-persist any command result that writePump popped but failed to
 		// deliver (conn torn down mid-write, or a WriteMessage error) so it
@@ -6114,6 +6117,23 @@ func (h *Heartbeat) postHeartbeat(baseURL string, payload *HeartbeatPayload) boo
 	return true
 }
 
+// HTTP and the socket can both deliver commands. Serialize only their first
+// contact so the empty inventory is true when the server applies it. A new
+// process cannot reattach to the previous helper. After either succeeds,
+// omit the header even on reconnect: async work can outlive a socket.
+func (h *Heartbeat) beginBackupStartup(headers http.Header) func(bool) {
+	h.backupStartupMu.Lock()
+	if h.backupStartupSent || h.supportMode {
+		h.backupStartupMu.Unlock()
+		return func(bool) {}
+	}
+	headers.Set("X-Breeze-Backup-In-Flight", "[]")
+	return func(connected bool) {
+		h.backupStartupSent = connected
+		h.backupStartupMu.Unlock()
+	}
+}
+
 // doHeartbeatPost sends the heartbeat and validates the response up to and
 // including the JSON decode — the authenticated-2xx gate — WITHOUT executing
 // any of the response's directives. Side effects (commands, upgrades, token
@@ -6146,6 +6166,9 @@ func (h *Heartbeat) doHeartbeatPost(baseURL string, payload *HeartbeatPayload) (
 		"Authorization": {h.authHeader()},
 	}
 
+	finishStartup := h.beginBackupStartup(headers)
+	connected := false
+	defer func() { finishStartup(connected) }()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -6251,6 +6274,7 @@ func (h *Heartbeat) doHeartbeatPost(baseURL string, payload *HeartbeatPayload) (
 		log.Error("failed to decode heartbeat response", "error", err.Error())
 		return nil, false
 	}
+	connected = true
 	return &response, true
 }
 

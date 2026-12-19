@@ -70,6 +70,12 @@ beforeEach(() => {
 });
 
 describe('seed series', () => {
+  it('shows the active writer wait alongside the series phase', async () => {
+    select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(chain([{...series, writerPhase: 'waiting_for_previous_writer'}]));
+    const res = await get('/seed-series?deviceId=' + deviceId);
+    expect((await res.json()).data).toMatchObject([{ phase: 'seeding', writerPhase: 'waiting_for_previous_writer' }]);
+  });
+
   it('lists only the requested device and omits storage internals', async () => {
     const list = chain([series]);
     select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(list);

@@ -318,7 +318,7 @@ func BenchmarkPermissionCapture(b *testing.B) {
 	table := newSDTable()
 	b.ReportAllocs()
 	for b.Loop() {
-		table.index(m.captureSD("sample"))
+		table.index(m.capturePermission("sample", nil, &permissionReport{}))
 	}
 	b.ReportMetric(float64(table.rawBytes), "table-bytes")
 }
@@ -393,7 +393,7 @@ func TestPermissionFailureLogCap(t *testing.T) {
 		t.Errorf("capture: %v %s", err, job.Warning)
 	}
 	buf.Reset()
-	rs, _ := newRestoreSecurity([]string{"YQ=="}, nil, true)
+	rs, _ := newRestoreSecurity([]string{"YQ=="}, true)
 	failure := errors.New("apply failed")
 	for range 13 {
 		rs.record(&RestoreResult{}, "item", sdPlan{applier: &securefs.SecurityApplier{Failure: &failure}})

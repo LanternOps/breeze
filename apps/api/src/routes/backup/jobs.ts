@@ -775,7 +775,7 @@ jobsRoutes.post(
   return c.json(response);
 });
 
-function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { warning?: string | null; seedResult?: unknown }) {
+function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { warning?: string | null; seedResult?: unknown; writerPhase?: string | null }) {
   return {
     id: row.id,
     type: row.type,
@@ -784,6 +784,7 @@ function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { warning?: strin
     policyId: row.policyId ?? null,
     featureLinkId: row.featureLinkId ?? null,
     snapshotId: row.snapshotId ?? null,
+    writerPhase: row.writerPhase ?? undefined,
     seedSeriesId: row.seedSeriesId ?? null,
     status: row.status,
     startedAt: row.startedAt?.toISOString() ?? null,

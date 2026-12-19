@@ -687,3 +687,34 @@ func TestCheckpointPermissionFinalLimit(t *testing.T) {
 		t.Fatalf("kept %d, merge overflow %d, final overflow %d", c.keptSD, c.mergeOverflow, report.overflow)
 	}
 }
+
+func TestSeedWalkPermissionsAndTotals(t *testing.T) {
+	m, p, root := checkpointManager(t)
+	m.config.CaptureSecurityDescriptors = true
+	m.readSecurity = func(name string) ([]byte, error) { return []byte(filepath.Base(name)), nil }
+	for _, name := range []string{"a", "b", "c"} {
+		createTempFile(t, root, name, "abc")
+	}
+	// Reverse the walk order relative to the snapshot table.
+	m.config.Paths = []string{filepath.Join(root, "new"), filepath.Join(root, "c"), filepath.Join(root, "b"), filepath.Join(root, "a")}
+	job, err := m.runWithPass(t.Context(), nil, &streamRun{budget: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s Snapshot
+	if err := json.Unmarshal(p.backing.files[path.Join(snapshotRootDir, p.id, snapshotManifestKey)], &s); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Files) != 4 || len(s.SecurityDescriptors) != 4 || job.FilesBackedUp != 4 || job.SeedResult.FilesCovered != 4 || job.SeedResult.BytesCovered != 12 || job.ErrorCount != 0 {
+		t.Fatalf("manifest=%+v result=%+v", s, job.SeedResult)
+	}
+	table, warnings := decodeSecurityDescriptors(s.SecurityDescriptors)
+	if len(warnings) > 0 {
+		t.Fatal(warnings)
+	}
+	for _, f := range s.Files {
+		if got := string(sdBytesAt(table, f.SDIndex)); got != filepath.Base(f.SourcePath) {
+			t.Errorf("%s got %q", f.SourcePath, got)
+		}
+	}
+}

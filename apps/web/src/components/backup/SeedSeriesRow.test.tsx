@@ -19,6 +19,11 @@ function row(changes: Partial<SeedSeries> = {}, canExecute = true) {
 beforeEach(() => vi.resetAllMocks());
 
 describe('checkpoint coverage', () => {
+  it('shows the reported writer wait without an estimated time', () => {
+    render(row({writerPhase: 'waiting_for_previous_writer'}));
+    expect(screen.getByText("Waiting for the previous backup run's session to end")).toBeVisible();
+  });
+
   it('shows promoted coverage, checkpoint times and notices', () => {
     render(row({ lastAdvanceAt: '2026-01-02T12:00:00Z', nextEligibleAt: '2099-01-03T12:00:00Z',
       liveRoots: 1, restartedFromBytes: 4096 }));

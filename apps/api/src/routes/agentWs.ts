@@ -5830,6 +5830,7 @@ export function __installAgentSocketForTest(agentId: string, ws: { readyState: n
 
 const AGENT_WS_SOCKET_KEY = 'agentWsAcceptedSocket';
 interface AcceptedAgentSocket {
+  received: Date;
   socket: AgentPresenceIdentity;
   epochFixed: Promise<void>;
 }
@@ -5873,7 +5874,7 @@ export function createAgentWsRoutes(upgradeWebSocket: Function): Hono {
       // for before anything is awaited, so a request that stalls below keeps
       // the rank of its arrival. Waited for just before the upgrade.
       const socket = acceptAgentSocket();
-      c.set(AGENT_WS_SOCKET_KEY as never, { socket, epochFixed: fixAgentPresenceEpoch(socket) } as never);
+      c.set(AGENT_WS_SOCKET_KEY as never, { socket, received: new Date(), epochFixed: fixAgentPresenceEpoch(socket) } as never);
       const result = await validateAgentToken(agentId, token, certAssertion);
       if (!result.ok) {
         if (result.reason === 're_enrollment_required') {
@@ -5910,7 +5911,19 @@ export function createAgentWsRoutes(upgradeWebSocket: Function): Hono {
         c.set('agentWsRateLimitDegraded' as never, true as never);
       }
       // Runs since accept, alongside the checks above, and gives up 250 ms after it.
-      await (c.get(AGENT_WS_SOCKET_KEY as never) as AcceptedAgentSocket).epochFixed;
+      const accepted = c.get(AGENT_WS_SOCKET_KEY as never) as AcceptedAgentSocket;
+      await accepted.epochFixed;
+      const inventory = c.req.header('X-Breeze-Backup-In-Flight');
+      if (inventory) {
+        const agent = c.get('agentDb');
+        try {
+          const { reconcileBackupStartup } = await import('../services/backupStartup');
+          await runWithAgentOrgDbAccess('agentWs.backupStartup', agent.orgId, agent.partnerId,
+            () => reconcileBackupStartup(db, agent, inventory, accepted.received));
+        } catch (error) {
+          console.warn('[AgentWs] Could not check interrupted backups. The normal timeout checks will continue.', error);
+        }
+      }
       return next();
     },
     upgradeWebSocket((c: { req: { param: (key: string) => string }; get: (key: string) => unknown }) => {

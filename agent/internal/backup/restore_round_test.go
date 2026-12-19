@@ -228,7 +228,7 @@ func TestExistingPlaceholderDidNotInheritPermissions(t *testing.T) {
 	}
 	p, id := setupRestoreTestSnapshotWithSDEntries(t, nil, []SnapshotFile{{SourcePath: "existing", Kind: KindDir, Placeholder: true}, {SourcePath: "created", Kind: KindDir}}, []string{"YQ=="})
 	r, e := RestoreFromSnapshot(p, RestoreConfig{SnapshotID: id, TargetPath: dir}, nil)
-	if e != nil || !strings.Contains(strings.Join(r.Warnings, " "), "1 entries had no security descriptor") {
+	if e != nil || !strings.Contains(strings.Join(r.Warnings, " "), "1 item inherited permissions from the restore folder") {
 		t.Fatalf("%+v %v", r, e)
 	}
 }

@@ -63,6 +63,7 @@ type BackupJobRaw = {
   totalFiles?: number | null;
   lastProgressAt?: string | null;
   lastKeepaliveAt?: string | null;
+  writerPhase?: 'waiting_for_previous_writer';
   writerWaitUntil?: string | null;
   errorCount?: number | null;
   errorLog?: string | null;
@@ -113,6 +114,7 @@ type BackupJob = {
   lastProgressAt: string | null;
   lastKeepaliveAt: string | null;
   // #12693: when a run held back by an interrupted earlier run may start.
+  writerPhase?: 'waiting_for_previous_writer';
   writerWaitUntil: string | null;
 };
 
@@ -240,6 +242,7 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
     totalFiles: raw.totalFiles ?? null,
     lastProgressAt: raw.lastProgressAt ?? null,
     lastKeepaliveAt: raw.lastKeepaliveAt ?? null,
+    writerPhase: raw.writerPhase,
     writerWaitUntil: raw.writerWaitUntil ?? null,
     errorCount: raw.errorCount ?? 0,
     errorDetail: cleanedErrorLog,
@@ -593,6 +596,7 @@ export default function BackupJobList() {
                 const etaMs = isRunning && !job.seeding && !isStalled
                   ? estimateRemainingMs({ transferredSize: job.transferredSize, totalSize: job.totalSizeBytes }, speedBps)
                   : null;
+                const writerWaiting = isRunning && job.writerPhase === 'waiting_for_previous_writer';
                 const writerWaitMs = writerWaitRemainingMs(
                   { status: job.status, writerWaitUntil: job.writerWaitUntil },
                   Date.now(),
@@ -641,14 +645,15 @@ export default function BackupJobList() {
                               {t('backupJobList.failedCount', { count: job.errorCount })}
                             </span>
                           )}
-                          {writerWaitMs != null && (
+                          {(writerWaiting || writerWaitMs != null) && (
                             <span
                               data-testid="backup-job-writer-wait"
                               title={t('backupJobList.writerWaitExplain')}
                               className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-1 text-xs font-medium text-primary"
                             >
                               <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                              {`${t('backupJobList.writerWaitLabel')} · ${t('backupJobList.writerWaitRemaining', { value: formatEta(writerWaitMs) })}`}
+                              {writerWaiting ? t('seedSeries.waiting_for_previous_writer') : t('backupJobList.writerWaitLabel')}
+                              {writerWaitMs != null && ` · ${t('backupJobList.writerWaitRemaining', { value: formatEta(writerWaitMs) })}`}
                             </span>
                           )}
                           {isStalled && (
@@ -678,7 +683,7 @@ export default function BackupJobList() {
                               />
                             </div>
                             <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-                              {job.seeding && writerWaitMs == null && (
+                              {job.seeding && !writerWaiting && writerWaitMs == null && (
                                 <span data-testid="backup-job-uploading">{t('seedJobs.uploading')}</span>
                               )}
                               {percent != null && (
@@ -804,7 +809,7 @@ export default function BackupJobList() {
                           {writerWaitMs != null && (
                             <p data-testid="backup-job-writer-wait-detail" className="mt-4 text-sm text-muted-foreground">
                               <span className="font-medium text-foreground">
-                                {`${t('backupJobList.writerWaitLabel')} · ${t('backupJobList.writerWaitRemaining', { value: formatEta(writerWaitMs) })}.`}
+                                {`${writerWaiting ? t('seedSeries.waiting_for_previous_writer') : t('backupJobList.writerWaitLabel')} · ${t('backupJobList.writerWaitRemaining', { value: formatEta(writerWaitMs) })}.`}
                               </span>{' '}
                               {t('backupJobList.writerWaitExplain')}
                             </p>

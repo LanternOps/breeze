@@ -74,7 +74,7 @@ func reportSeedBase(ctx context.Context, base *baseSpool, checkpoint *seedCheckp
 	if base.metadata == nil {
 		return nil
 	}
-	p := RunProgress{SeedPhase: "inventorying"}
+	p := RunProgress{SeedPhase: "inventorying", SeedBytesCoveredCumulative: true}
 	scan := base.excluded != nil && (base.metadata.SeedExcludeFingerprint == "" || base.metadata.SeedExcludeFingerprint != checkpoint.excludeFingerprint())
 	for _, bits := range base.tainted {
 		if bits != 0 {
@@ -107,6 +107,7 @@ func reportSeedBase(ctx context.Context, base *baseSpool, checkpoint *seedCheckp
 			if ctx.Err() != nil {
 				return errBackupStopped
 			}
+			p.SeedBytesCoveredCumulative = false
 			log.Warn("Breeze could only count part of the previous backup. The backup will continue with partial progress figures.", "error", err)
 		}
 	}
@@ -123,10 +124,13 @@ type seedReporting struct {
 	inventory RunProgress
 }
 
-func (r *seedReporting) start(d *seedDispatch, provider any) {
+func (r *seedReporting) start(d *seedDispatch, provider any, block *SeedBlock) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.admission = d.seedAdmission
+	// With a base, the first complete figure comes from reportSeedBase
+	// (or from the merge for reconciliation). Earlier ticks are only liveness.
+	r.inventory.SeedBytesCoveredCumulative = block.BaseSnapshotID == nil && block.SliceKind != "reconcile"
 	r.budget, _ = provider.(interface{ SeedBudgetRemaining() (int64, int64) })
 }
 
@@ -140,6 +144,9 @@ func (r *seedReporting) fill(p *RunProgress) {
 	if p.SeedPhase != "publishing" {
 		p.SeedFilesCovered += r.inventory.SeedFilesCovered
 		p.SeedBytesCovered += r.inventory.SeedBytesCovered
+		p.SeedBytesCoveredCumulative = p.SeedBytesCoveredCumulative || r.inventory.SeedBytesCoveredCumulative
+	} else {
+		p.SeedBytesCoveredCumulative = true
 	}
 	if p.SeedPhase == "inventorying" {
 		r.inventory = *p

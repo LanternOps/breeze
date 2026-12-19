@@ -300,6 +300,10 @@ export async function applyBackupProgress(params: {
           COALESCE(${backupJobs.startedAt}, ${nowSql}) + ${SEED_INVENTORY_TIMEOUT_MS} * interval '1 millisecond')`);
       }
     }
+  } else if (progress.seedPhase === 'waiting_for_previous_writer' || progress.seedPhase === 'scanning') {
+    // An ordinary job can wait at the same writer fence as a seed.
+    const frame = JSON.stringify({seedPhase: progress.seedPhase});
+    updateSet.seedResult = sql`COALESCE(${backupJobs.seedResult}, '{}'::jsonb) || ${frame}::jsonb`;
   }
   if (advanced.length > 0) {
     updateSet.lastProgressAt = sql`CASE WHEN ${sql.join(advanced, sql` OR `)} THEN ${nowSql} ELSE ${backupJobs.lastProgressAt} END`;

@@ -573,16 +573,41 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	m.mu.Lock()
 	progressFn := m.progressFn
 	m.mu.Unlock()
-	// Only inventory emits alongside this ticker. Preserve the callback's
+	// Inventory and writer waits can emit alongside this ticker. Preserve the callback's
 	// single-caller contract while retaining liveness during a slow walk.
 	var reporting seedReporting
-	if job.SeedResult != nil && progressFn != nil {
+	writer, reportsWait := unwrapProvider(m.config.Provider).(interface{ SetWriterWaitProgress(func(string)) })
+	if progressFn != nil && (job.SeedResult != nil || reportsWait) {
 		report := progressFn
+		// Replay the latest counters on a wait transition. Ticks update those
+		// counters but must not replace the wait until the provider clears it.
+		var latest RunProgress
+		var waiting bool
+		send := func(p RunProgress) {
+			if waiting {
+				p.SeedPhase = "waiting_for_previous_writer"
+			}
+			report(p)
+		}
 		progressFn = func(p RunProgress) {
 			reporting.mu.Lock()
 			defer reporting.mu.Unlock()
 			reporting.fill(&p)
-			report(p)
+			latest = p
+			send(p)
+		}
+		if reportsWait {
+			writer.SetWriterWaitProgress(func(message string) {
+				reporting.mu.Lock()
+				defer reporting.mu.Unlock()
+				waiting = message != ""
+				p := latest
+				if p.SeedPhase == "" {
+					p.SeedPhase = "scanning"
+				}
+				send(p)
+			})
+			defer writer.SetWriterWaitProgress(nil)
 		}
 	}
 	stopRunKeepalive := startRunKeepalive(runCtx, progressFn)
@@ -981,7 +1006,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			dispatch.now = stream.seedNow
 		}
 		scanCtx = dispatch.work
-		reporting.start(dispatch, unwrapProvider(m.config.Provider))
+		reporting.start(dispatch, unwrapProvider(m.config.Provider), seed)
 		defer func() {
 			job.seedStopReason = dispatch.reason
 			job.SeedResult.StopReason = dispatch.reason
@@ -1336,7 +1361,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			}
 			if c := stream.seed; capturePermissions && c != nil && stream.base != nil {
 				c.permissionRows = c.spool.New(c.sortBudget, walkLess)
-				c.permissions = newFileSDTable()
+				c.permissions = stream.walk.permissions
 				defer func() { _ = c.permissionRows.Close() }()
 			}
 			var projected int64
@@ -2223,10 +2248,13 @@ type backupFile struct {
 	// bytes, via fileSecurity), nil when CaptureSecurityDescriptors is off,
 	// the platform is not Windows, the entry is a symlink (out of scope —
 	// see Part 0 Global Constraints), or capture failed for this one entry
-	// (logged, never fails the backup — see captureSD). Deduplicated into an
+	// (logged, never fails the backup — see capturePermission). Deduplicated into an
 	// sdTable and reduced to SnapshotFile.SDIndex only at manifest-assembly
 	// time (snapshot.go), because the table is per run.
 	sd []byte
+	// walkSlot belongs only to the current walk. Resolve it to sd before
+	// assigning an independent slot in the snapshot descriptor table.
+	walkSlot int
 }
 
 // fullModeBits keeps perm + setuid/setgid/sticky; everything else (type bits)
@@ -2235,16 +2263,12 @@ func fullModeBits(mode os.FileMode) uint32 {
 	return uint32(mode & (os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky))
 }
 
-// captureSD returns path's security descriptor when
+// capturePermission returns path's security descriptor when
 // m.config.CaptureSecurityDescriptors is set, else nil. A capture error is
 // counted at manifest emission. It never fails the backup. The
 // file/directory's CONTENT (or, for a directory, its presence) is still
 // backed up normally. The capture privileges are held for the walk by
 // collectBackupFilesFromPaths, not here.
-func (m *BackupManager) captureSD(path string) []byte {
-	return m.capturePermission(path, nil, &permissionReport{})
-}
-
 func (m *BackupManager) capturePermission(path string, table *sdTable, report *permissionReport) []byte {
 	if !m.config.CaptureSecurityDescriptors {
 		return nil
@@ -2573,7 +2597,13 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 
 func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string, sink *walkSink, permissions *permissionReport, streaming ...*streamRun) (*reparseSkips, error) {
 	var table *sdTable
-	if m.config.CaptureSecurityDescriptors && !m.config.SystemStateEnabled {
+	if sink.sorted != nil {
+		// Spilled walks intern at insertion so only a slot goes to disk.
+		if m.config.SystemStateEnabled {
+			sink.permissions = newSDTable()
+		}
+		defer func() { permissions.rejected = sink.permissions.overflow }()
+	} else if m.config.CaptureSecurityDescriptors && !m.config.SystemStateEnabled {
 		table = newFileSDTable()
 		defer func() { permissions.rejected = table.overflow }()
 	}

@@ -131,6 +131,9 @@ type CommandHandler func(cmd Command) CommandResult
 
 // Client manages the WebSocket connection to the server
 type Client struct {
+	// BeginBackupStartup shares the first-contact backup report with HTTP.
+	BeginBackupStartup func(http.Header) func(bool)
+
 	config               *Config
 	serverURLMu          sync.RWMutex
 	tlsConfigMu          sync.RWMutex
@@ -571,7 +574,14 @@ func (c *Client) connect() error {
 		case <-dialCtx.Done():
 		}
 	}()
+	var finishStartup func(bool)
+	if c.BeginBackupStartup != nil {
+		finishStartup = c.BeginBackupStartup(headers)
+	}
 	conn, resp, err := dialer.DialContext(dialCtx, wsURL, headers)
+	if finishStartup != nil {
+		finishStartup(err == nil)
+	}
 	if err != nil {
 		// gorilla also returns the response for a 101 with malformed
 		// handshake headers; that is not a refusal.

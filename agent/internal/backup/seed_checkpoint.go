@@ -257,7 +257,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 	// Walk join, slice and merged tables can hold 3 x 32 MiB raw.
 	// With capped prior and output base64 tables (up to 42.84 MiB each),
 	// descriptor payload stays below 182 MiB, excluding container overhead,
-	// transient encoding buffers and the separate per-entry walk spool.
+	// transient encoding buffers and the per-entry slots in the walk spool.
 	table := newFileSDTable()
 	emit := func(f SnapshotFile, carried bool, previous *SnapshotFile) error {
 		kept := false

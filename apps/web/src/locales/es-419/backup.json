@@ -29,6 +29,7 @@
   },
   "seedSeries": {
     "title": "Copia de seguridad inicial",
+    "waiting_for_previous_writer": "Esperando a que termine la sesión del respaldo anterior",
     "inventorying": "Creando inventario de archivos",
     "seeding": "Respaldando archivos",
     "reconciling": "Revisando cambios",

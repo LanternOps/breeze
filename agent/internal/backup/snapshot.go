@@ -426,7 +426,8 @@ type SnapshotFile struct {
 	// SDIndex is the 1-based slot of this entry's NTFS security descriptor
 	// in Snapshot.SecurityDescriptors — see sdTable. 0 = none captured
 	// (capture off, a symlink, non-Windows, a per-entry capture failure, or
-	// a manifest older than this field).
+	// a manifest older than this field). -1 = permission table limit reached,
+	// restore with restrictive permissions.
 	SDIndex int `json:"sdIndex,omitempty"`
 	// SeedRoot is the walk label, independent of the object key. A reference
 	// may name an older snapshot and overlapping roots share a live path.
@@ -498,6 +499,7 @@ type contextUploader interface {
 // for the run and never decreases.
 type RunProgress struct {
 	SeedFilesCovered, SeedBytesCovered                 int64
+	SeedBytesCoveredCumulative                         bool
 	SliceSecondsLeft, SliceCallsLeft, SliceObjectsLeft int64
 	SliceStopReason                                    string
 	SeedPhase                                          string
@@ -3021,6 +3023,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			return errBackupStopped
 		}
 		file := pending[head]
+		if err := walk.resolve(&file); err != nil {
+			return err
+		}
 		delete(pending, head)
 		delete(slots, head)
 		head++

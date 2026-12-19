@@ -126,6 +126,17 @@ describe('applyBackupProgress', () => {
     }
   });
 
+  it.each(['waiting_for_previous_writer', 'scanning'])('records %s on an ordinary job', async (seedPhase) => {
+    vi.mocked(db.select).mockReturnValue(selectChain([
+      { id: JOB_UUID, deviceId: 'device-1', agentId: 'agent-1', status: 'running' },
+    ]) as any);
+    const update = updateChain([{ id: JOB_UUID }]);
+    vi.mocked(db.update).mockReturnValue(update as any);
+    await applyBackupProgress({ agentId: 'agent-1', commandId: JOB_UUID, progress: {seedPhase} });
+    const merge = new PgDialect().sqlToQuery(update.set.mock.calls[0][0].seedResult);
+    expect(merge.params).toContain(JSON.stringify({seedPhase}));
+  });
+
   describe('seed inventory progress', () => {
     async function apply(progress: Record<string, unknown>) {
       vi.mocked(db.select).mockReturnValue(selectChain([

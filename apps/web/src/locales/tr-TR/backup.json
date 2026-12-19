@@ -29,6 +29,7 @@
   },
   "seedSeries": {
     "title": "İlk yedekleme",
+    "waiting_for_previous_writer": "Önceki yedekleme oturumunun sona ermesi bekleniyor",
     "inventorying": "Dosya envanteri çıkarılıyor",
     "seeding": "Dosyalar yedekleniyor",
     "reconciling": "Değişiklikler denetleniyor",

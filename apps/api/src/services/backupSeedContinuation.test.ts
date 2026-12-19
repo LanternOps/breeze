@@ -80,3 +80,16 @@ it('charges a rejected deferral to the series even when the raw reason survives'
     {series, allowed: true, targets: null} as Parameters<typeof seedDue>[1], completed);
   expect(series.consecutiveFailures).toBe(2);
 });
+
+it.each([true, false])('keeps the restart retry behind the gate (allowed %s)', async allowed => {
+  const tx = {
+    select: () => tx, from: () => tx, where: () => tx, orderBy: () => tx,
+    limit: async () => [{id: 'lost', completedAt: completed, status: 'failed', restarted: true}],
+    update: () => tx, set: () => tx,
+  };
+  const series = {id: 'series', orgId: 'org', deviceId: 'device', consecutiveFailures: 3};
+  const due = await seedDue(tx as unknown as Parameters<typeof seedDue>[0],
+    {series, allowed, targets: null} as Parameters<typeof seedDue>[1], new Date(+completed + 1000));
+  expect(series.consecutiveFailures).toBe(3);
+  expect(due).toBe(allowed);
+});

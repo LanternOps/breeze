@@ -1232,8 +1232,20 @@ func (c *runCompletion) finish(job *backup.BackupJob, err error, syncVault func(
 
 // backupRunProgressFrame is the wire frame for one backup_run progress report.
 func backupRunProgressFrame(commandID string, p backup.RunProgress) backupipc.BackupProgress {
+	var covered *int64
+	switch p.SeedPhase {
+	case "inventorying", "seeding", "reconciling", "publishing":
+		covered = &p.SeedBytesCovered
+	}
+	if p.SeedBytesCoveredCumulative || p.SeedBytesCovered != 0 {
+		covered = &p.SeedBytesCovered
+	}
+	phase := "uploading"
+	if p.SeedPhase == "waiting_for_previous_writer" || p.SeedPhase == "scanning" {
+		phase = p.SeedPhase
+	}
 	return backupipc.BackupProgress{
-		CommandID: commandID, Phase: "uploading",
+		CommandID: commandID, Phase: phase,
 		Current: p.BytesDone, Total: p.BytesTotal,
 		FilesDone: p.FilesDone, FilesTotal: p.FilesTotal,
 		// The resume/dedupe check counters (#11014): the server counts their
@@ -1245,7 +1257,7 @@ func backupRunProgressFrame(commandID string, p backup.RunProgress) backupipc.Ba
 		SeedPhase:  p.SeedPhase, SeedFilesInventoried: p.SeedFilesInventoried,
 		SeedBytesInventoried: p.SeedBytesInventoried, SeedInventoryComplete: p.SeedInventoryComplete,
 		SeedFilesCovered: p.SeedFilesCovered,
-		SeedBytesCovered: p.SeedBytesCovered,
+		SeedBytesCovered: covered, SeedBytesCoveredCumulative: p.SeedBytesCoveredCumulative,
 		SliceSecondsLeft: p.SliceSecondsLeft,
 		SliceCallsLeft:   p.SliceCallsLeft,
 		SliceObjectsLeft: p.SliceObjectsLeft,

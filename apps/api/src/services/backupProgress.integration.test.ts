@@ -1,9 +1,10 @@
+import { reconcileBackupStartup } from './backupStartup';
 import { createHash } from 'node:crypto';
 import { __testOnly } from '../jobs/backupWorker';
 import type { ParsedBackupCommandResult } from '../routes/backup/resultSchemas';
 import { applyBackupCommandResultToJob } from './backupResultPersistence';
 import { getEventBus } from './eventBus';
-import { reapStaleBackupJobs } from '../jobs/staleCommandReaper';
+import { reapStaleBackupJobs, reapStaleDeviceCommands } from '../jobs/staleCommandReaper';
 import { processSeedMonitor } from '../jobs/backupSeedMonitor';
 import * as enqueue from '../jobs/backupEnqueue';
 import { cleanupExpiredSnapshots } from '../jobs/backupRetention';
@@ -19,6 +20,7 @@ import { db, withDbTransaction, withSystemDbAccessContext } from '../db';
 import {
   backupSeedSeries, backupSnapshots, backupSnapshotAttestations,
   backupConfigs,
+  backupStorageSessions, backupVerifications, deviceCommands, restoreJobs,
   configurationPolicies, configPolicyAssignments, configPolicyBackupSettings, configPolicyFeatureLinks,
   backupJobs,
   devices,
@@ -79,6 +81,60 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
   }
   type Fixture = Awaited<ReturnType<typeof seedFixture>>;
 
+  it('extends a progressing file restore beyond the initial deadline and reaps its idle peer', async () => {
+    const { agentId, orgId, deviceId, configId, unique } = await seedFixture();
+    await withSystemDbAccessContext(async () => {
+      const minute = 60_000;
+      const now = Date.now();
+      const executedAt = new Date(now - 30 * minute);
+      const storageIdentity = `local::/tmp/restore-${unique}`;
+      const [job] = await db.insert(backupJobs).values({
+        orgId, deviceId, configId, status: 'completed', completedAt: executedAt,
+      }).returning({ id: backupJobs.id });
+      const [snapshot] = await db.insert(backupSnapshots).values({
+        orgId, deviceId, configId, jobId: job!.id, snapshotId: `restore-${unique}`, storageIdentity, backupType: 'file',
+      }).returning({ id: backupSnapshots.id });
+      const snapshotId = snapshot!.id;
+      const createRestore = async () => {
+        const [command] = await db.insert(deviceCommands).values({
+          deviceId, type: 'backup_restore', payload: {}, status: 'sent', createdAt: executedAt, executedAt,
+        }).returning({ id: deviceCommands.id });
+        const commandId = command!.id;
+        await db.insert(restoreJobs).values({ orgId, deviceId, snapshotId, restoreType: 'full', status: 'running', commandId });
+        return commandId;
+      };
+      const active = await createRestore();
+      const idle = await createRestore();
+      const expiresAt = new Date(now + minute);
+      await db.insert(backupStorageSessions).values({
+        orgId, deviceId, sourceDeviceId: deviceId, commandId: active, snapshotId, configId, storageIdentity,
+        useFileIndex: true, tokenHash: createHash('sha256').update(active).digest('hex'), generation: 1,
+        maxCalls: 10, maxResolvedObjects: 10, rateCallsAvailable: 10, rateObjectsAvailable: 10,
+        createdAt: executedAt, rateRefilledAt: executedAt, expiresAt, deadline: new Date(now + 5 * minute),
+      });
+      expect(await applyBackupProgress({
+        agentId, commandId: active, progress: { filesRestored: 2, bytesRestored: 100 },
+      })).toEqual({ applied: true });
+      const [session] = await db.select().from(backupStorageSessions).where(eq(backupStorageSessions.commandId, active));
+      expect(session!.deadline.getTime()).toBeGreaterThanOrEqual(now + 35 * minute);
+      expect(session!.expiresAt).toEqual(expiresAt);
+
+      // Advance both claims past the initial 35 minutes. Only the active
+      // command has a persisted progress offset extending that window.
+      const earlier = new Date(now - 40 * minute);
+      for (const id of [active, idle]) {
+        await db.update(deviceCommands).set({ executedAt: earlier, createdAt: earlier }).where(eq(deviceCommands.id, id));
+      }
+      await reapStaleDeviceCommands();
+      for (const [id, status, jobStatus] of [[active, 'sent', 'running'], [idle, 'failed', 'failed']] as const) {
+        const [command] = await db.select().from(deviceCommands).where(eq(deviceCommands.id, id));
+        const [restore] = await db.select().from(restoreJobs).where(eq(restoreJobs.commandId, id));
+        expect(command!.status).toBe(status);
+        expect(restore!.status).toBe(jobStatus);
+      }
+    });
+  });
+
   /** Fresh job row in the given status; dispatch-time running marker optional. */
   async function seedJob(
     f: Fixture, status: 'pending' | 'running', startedAt: Date | null, type: 'manual' | 'scheduled' = 'manual',
@@ -99,6 +155,42 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
     withSystemDbAccessContext(() => applyBackupProgress({ agentId: who, commandId: jobId, progress: { phase } }));
   const admission = (f: Fixture, jobId: string) =>
     withSystemDbAccessContext(() => applyBackupStartedAck({ jobId, deviceId: f.deviceId, queued: true }));
+
+  it('matches restore and verification commands by device and claim time on startup', async () => {
+    const f = await seedFixture();
+    const {deviceId, orgId} = f;
+    const backupJobId = await seedJob(f, 'running', new Date());
+    await withSystemDbAccessContext(async () => {
+      await db.update(backupJobs).set({status: 'completed'}).where(eq(backupJobs.id, backupJobId));
+      const received = new Date();
+      const prior = new Date(+received - 1000);
+      const command = async (type: string, executedAt = prior) => {
+        const [entry] = await db.insert(deviceCommands).values({
+          deviceId, type, status: 'sent', createdAt: prior, executedAt, payload: {},
+        }).returning({id: deviceCommands.id});
+        return entry!.id;
+      };
+      const restore = await command('backup_restore');
+      const verify = await command('backup_verify');
+      const listed = await command('backup_test_restore');
+      const newer = await command('backup_restore', new Date(+received + 1000));
+      await db.insert(restoreJobs).values({orgId, deviceId, restoreType: 'full', status: 'running', commandId: restore});
+      await db.insert(backupVerifications).values({
+        orgId, deviceId, backupJobId, status: 'pending', verificationType: 'integrity',
+        startedAt: prior, details: {commandId: verify},
+      });
+      await reconcileBackupStartup(db, {...f, installIncarnation: 1}, JSON.stringify([listed]), received);
+      for (const id of [restore, verify, listed, newer]) {
+        const [entry] = await db.select().from(deviceCommands).where(eq(deviceCommands.id, id));
+        if (id === listed || id === newer) expect(entry!.status).toBe('sent');
+        else expect(entry).toMatchObject({status: 'failed', result: {status: 'timeout', timedOutBy: 'server'}});
+      }
+      const [job] = await db.select().from(restoreJobs).where(eq(restoreJobs.commandId, restore));
+      expect(job).toMatchObject({status: 'failed', targetConfig: {result: {timedOutBy: 'server'}}});
+      const [check] = await db.select().from(backupVerifications).where(eq(backupVerifications.backupJobId, backupJobId));
+      expect(check).toMatchObject({status: 'failed', details: {commandId: verify, reasonCode: 'verification_timeout'}});
+    });
+  });
 
   it('refuses a late agent success after a confirmed failure cleared the lease', async () => {
     const f = await seedFixture();
@@ -414,6 +506,28 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
       expect((await row(stale.jobId)).publishLeaseExpiresAt).toBeInstanceOf(Date);
     });
 
+    it('settles lost slices once and keeps the late publication fence', async () => {
+      const f = await open();
+      const other = await open();
+      const interrupted = await slice(f);
+      const lease = (await row(interrupted.jobId)).publishLeaseExpiresAt;
+      const received = new Date(Date.now() + 1);
+      const report = (subject: Selection, ids?: string[]) => withSystemDbAccessContext(() =>
+        reconcileBackupStartup(db, {...subject, installIncarnation: 1}, JSON.stringify(ids), received));
+      await report(f);
+      await report(other, []);
+      await report(f, [interrupted.jobId]);
+      expect((await row(interrupted.jobId)).status).toBe('running');
+      await Promise.all([report(f, []), report(f, [])]);
+      expect(await row(interrupted.jobId)).toMatchObject({
+        status: 'failed', publishLeaseExpiresAt: lease,
+        errorLog: expect.stringContaining('[stale-backup-reaper] Backup stopped'),
+      });
+      expect((await interrupted.publish()).snapshotDbId).toBeTruthy();
+      await report(f, []);
+      expect((await row(interrupted.jobId)).status).not.toBe('failed');
+    });
+
     it('keeps the lease of a slice reaped at the newly promoted epoch', async () => {
       const f = await open();
       const first = await slice(f);
@@ -562,6 +676,27 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
     }
     const jobsFor = (f: Selection) => withSystemDbAccessContext(() =>
       db.select().from(backupJobs).where(eq(backupJobs.seedSeriesId, f.seriesId)));
+
+    it('queues one replacement at the first monitor check after a restart without charging a failure', async () => {
+      const f = await open();
+      const dispatch = await enable(f);
+      try {
+        const interrupted = await slice(f);
+        await withSystemDbAccessContext(async () => {
+          await db.update(backupSeedSeries).set({consecutiveFailures: 2}).where(eq(backupSeedSeries.id, f.seriesId));
+          await reconcileBackupStartup(db, {...f, installIncarnation: 1}, '[]', new Date(Date.now() + 1));
+        });
+        expect((await row(interrupted.jobId)).status).toBe('failed');
+        await processSeedMonitor(f.seriesId);
+        expect(dispatch).toHaveBeenCalledOnce();
+        await processSeedMonitor(f.seriesId);
+        expect((await jobsFor(f)).filter(job => job.status === 'pending')).toHaveLength(1);
+        expect((await series(f)).consecutiveFailures).toBe(2);
+      } finally {
+        dispatch.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    });
 
     it.each(['attempts', 'timeout'])('monitor drops and retention retires a pending snapshot at %s', async reason => {
       const f = await open();

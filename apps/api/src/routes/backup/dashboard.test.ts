@@ -1478,7 +1478,7 @@ describe('backup dashboard routes', () => {
       selectMock
         .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]))
         .mockReturnValueOnce(chainMock([
-          inFlight({ id: 'job-waiting', transferredSize: 0 }),
+          inFlight({ id: 'job-waiting', transferredSize: 0, writerPhase: 'waiting_for_previous_writer' }),
           inFlight({ id: 'job-moving', startedAt: new Date('2026-11-05T10:02:00.000Z') }),
         ]))
         .mockReturnValueOnce(chainMock([])) // resumedAt
@@ -1493,6 +1493,7 @@ describe('backup dashboard routes', () => {
 
       const { data } = await res.json();
       const byId = Object.fromEntries(data.activeJobs.map((j: { id: string }) => [j.id, j]));
+      expect(byId['job-waiting'].writerPhase).toBe('waiting_for_previous_writer');
       expect(byId['job-waiting'].writerWaitUntil).toBe(new Date(horizon.getTime() + 15 * 60_000).toISOString());
       expect(byId['job-moving'].writerWaitUntil).toBeNull();
     });

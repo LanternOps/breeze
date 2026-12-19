@@ -426,3 +426,31 @@ func TestPrepareDownloadsRetiresPreviousWindow(t *testing.T) {
 		t.Errorf("retained %d grants and %d denials", len(p.cache), len(p.denied))
 	}
 }
+
+func TestRestoreRenewalAfterLeaseLapse(t *testing.T) {
+	waits := noSleep(t)
+	now := time.Now()
+	requests := 0
+	transport := sessionRoundTrip(func(r *http.Request) (*http.Response, error) {
+		requests++
+		if requests == 1 {
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody}, nil
+		}
+		return restoreLeaseTransport{}.RoundTrip(r)
+	})
+	c := &sessionControl{
+		desc: &Descriptor{baseURL: &url.URL{}, deadline: now.Add(2 * time.Minute), RollingDeadline: true},
+		now:  func() time.Time { return now }, control: &http.Client{Transport: transport},
+		canRenew: true, leaseExpiresAt: now.Add(-time.Minute),
+	}
+	if err := c.ensureLease(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if requests != 2 || len(*waits) != 1 {
+		t.Fatalf("requests %d waits %v", requests, *waits)
+	}
+	now = now.Add(3 * time.Minute)
+	if err := c.checkDeadline(); err != nil {
+		t.Fatal(err)
+	}
+}

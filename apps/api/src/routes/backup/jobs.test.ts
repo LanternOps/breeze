@@ -559,6 +559,14 @@ describe('backup jobs routes', () => {
   });
 
   describe('writerWaitUntil (#12693)', () => {
+    it('shows the writer phase without a projected wait time', async () => {
+      const running = row('running');
+      selectMock.mockReturnValueOnce(makeSelectChain([{ ...running, job: { ...running.job, writerPhase: 'waiting_for_previous_writer' } }]))
+        .mockReturnValueOnce(makeSelectChain([])).mockReturnValueOnce(makeSelectChain([]));
+      const res = await app.request('/jobs/job-1');
+      expect((await res.json()).writerPhase).toBe('waiting_for_previous_writer');
+    });
+
     const horizon = () => new Date(Date.now() + 3 * 60_000);
     const sess = (id: string, over: Record<string, unknown> = {}) => ({
       id, jobId: 'job-1', reservationSnapshotId: 'snap-1', revokedAt: null, createdAt: new Date(), urlHorizonAt: null, deletingSince: null, ...over,

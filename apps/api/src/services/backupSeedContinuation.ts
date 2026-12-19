@@ -82,6 +82,7 @@ export async function seedDue(tx: Tx, gate: NonNullable<Awaited<ReturnType<typeo
   if (series.pendingSnapshotDbId) return false;
   const [last] = await tx.select({
     id: backupJobs.id, completedAt: backupJobs.completedAt, status: backupJobs.status,
+    restarted: sql<boolean>`coalesce(${backupJobs.errorLog}, '') ~* '^(\\[stale-backup-reaper\\] )?backup stopped because the agent was updated or restarted[.;]'`,
     result: backupJobs.seedResult, intentional: intentionalSeedStop(),
   })
     .from(backupJobs).where(and(
@@ -106,7 +107,9 @@ export async function seedDue(tx: Tx, gate: NonNullable<Awaited<ReturnType<typeo
       )).orderBy(desc(backupJobs.completedAt), desc(backupJobs.id)).limit(2);
       previousEmpty = previous.filter(job => emptySlice(job.result)).length;
     }
-    const retry = retryFields(series.consecutiveFailures, last.completedAt, result, previousEmpty);
+    const retry = last.restarted
+      ? {consecutiveFailures: series.consecutiveFailures, nextEligibleAt: new Date(+last.completedAt + 1)}
+      : retryFields(series.consecutiveFailures, last.completedAt, result, previousEmpty);
     await tx.update(seeds).set({...retry, updatedAt: now}).where(eq(seeds.id, series.id));
     Object.assign(series, retry);
   }

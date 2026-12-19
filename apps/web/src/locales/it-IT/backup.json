@@ -29,6 +29,7 @@
   },
   "seedSeries": {
     "title": "Backup iniziale",
+    "waiting_for_previous_writer": "In attesa della fine della sessione di backup precedente",
     "inventorying": "Inventario dei file in corso",
     "seeding": "Backup dei file in corso",
     "reconciling": "Verifica delle modifiche",

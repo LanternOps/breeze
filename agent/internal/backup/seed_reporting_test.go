@@ -34,6 +34,7 @@ func TestSeedReporting(t *testing.T) {
 	if !strings.Contains(logs.String(), "headTimeouts=7") {
 		t.Errorf("missing timeout count: %s", logs.String())
 	}
+	assertMarker(t, last, true)
 	if last.SliceStopReason != "inventory_exhausted" || last.SeedFilesCovered != int64(job.FilesBackedUp) || last.SeedBytesCovered != 3 || last.SeedFilesInventoried != 1 || last.SliceCallsLeft != 123 || last.SliceObjectsLeft != 456 || last.SliceSecondsLeft <= 0 {
 		t.Fatalf("%+v", last)
 	}
@@ -129,6 +130,7 @@ func TestSeedSeriesProgress(t *testing.T) {
 			continue
 		}
 		seen[f.SeedPhase] = true
+		assertMarker(t, f, true)
 		if f.SeedFilesCovered < files || f.SeedBytesCovered < size || f.SeedFilesCovered > 2 || f.SeedBytesCovered > 44 {
 			t.Errorf("coverage %s = %d/%d after %d/%d", f.SeedPhase, f.SeedFilesCovered, f.SeedBytesCovered, files, size)
 		}
@@ -284,6 +286,7 @@ func TestReportSeedBase(t *testing.T) {
 			if err := reportSeedBase(t.Context(), base, c, func(p RunProgress) { got = p }); err != nil {
 				t.Fatal(err)
 			}
+			assertMarker(t, got, true)
 			if got.SeedPhase != "inventorying" || checks != tc.wantChecks || got.SeedFilesCovered != tc.wantFiles || got.SeedBytesCovered != tc.wantBytes {
 				t.Fatalf("checks %d, progress %+v", checks, got)
 			}
@@ -312,6 +315,7 @@ func TestReportSeedBasePartial(t *testing.T) {
 	if err := reportSeedBase(t.Context(), base, nil, func(p RunProgress) { got = p }); err != nil {
 		t.Fatal(err)
 	}
+	assertMarker(t, got, false)
 	if got.SeedPhase != "inventorying" || got.SeedFilesCovered != 1 || got.SeedBytesCovered != 17 || strings.Count(logs.String(), "level=WARN") != 1 {
 		t.Fatalf("progress %+v, log %s", got, logs.String())
 	}
@@ -366,5 +370,75 @@ func TestRunEndGuidanceNoJournal(t *testing.T) {
 	_, err = createStreamingSnapshot(t.Context(), w, streamPass{provider: p}, walk, nil, nil, nil, &streamResult{})
 	if !errors.Is(err, errTestSessionGone) || err.Error() != errTestSessionGone.Error() {
 		t.Fatalf("without a checkpoint: %v", err)
+	}
+}
+
+type waitFrameProvider struct {
+	*checkpointSession
+	notify func(string)
+	frames chan string
+}
+
+func (w *waitFrameProvider) SetWriterWaitProgress(fn func(string)) { w.notify = fn }
+func (w *waitFrameProvider) AwaitWriteAccess(ctx context.Context) error {
+	if w.notify == nil {
+		return errors.New("missing writer progress callback")
+	}
+	w.notify("waiting")
+	for seen := 0; seen < 2; {
+		select {
+		case phase := <-w.frames:
+			if phase == "waiting_for_previous_writer" {
+				seen++
+			} else if seen > 0 {
+				return errors.New("keepalive lost wait")
+			}
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	w.notify("")
+	return errors.New("end test fence")
+}
+
+func TestWriterWaitFrames(t *testing.T) {
+	defer setProgressKeepaliveIntervalForTest(time.Millisecond * 10)()
+	for _, seed := range []bool{false, true} {
+		m, p, _ := checkpointManager(t)
+		if !seed {
+			m.config.Seed = nil
+		}
+		w := &waitFrameProvider{checkpointSession: p, frames: make(chan string, 20)}
+		m.config.Provider = w
+		var last RunProgress
+		m.SetProgressFn(func(p RunProgress) {
+			last = p
+			select {
+			case w.frames <- p.SeedPhase:
+			default:
+			}
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		_, err := m.RunBackupContext(ctx, nil)
+		cancel()
+		if err == nil || !strings.Contains(err.Error(), "end test fence") || last.SeedPhase == "waiting_for_previous_writer" || w.notify != nil {
+			t.Fatalf("seed=%v last=%+v err=%v", seed, last, err)
+		}
+	}
+}
+
+func assertMarker(t *testing.T, p RunProgress, want bool) {
+	t.Helper()
+	if p.SeedBytesCoveredCumulative != want {
+		t.Errorf("marker want %v in %+v", want, p)
+	}
+}
+
+func TestSeedMarkerUntilMerge(t *testing.T) {
+	r := seedReporting{admission: newSeedAdmission(&SeedBlock{}, nil, time.Now)}
+	for _, phase := range []string{"inventorying", "", "reconciling", "publishing"} {
+		p := RunProgress{SeedPhase: phase}
+		r.fill(&p)
+		assertMarker(t, p, phase == "publishing")
 	}
 }

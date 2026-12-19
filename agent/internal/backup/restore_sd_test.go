@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -158,7 +159,7 @@ func sdWarnings(warnings []string) []string {
 // never decoded (a corrupt slot raises nothing) and no entry resolves (R37).
 func TestRestoreSecurity_DisabledIgnoresTableEntirely(t *testing.T) {
 	entries := []SnapshotFile{{SourcePath: "/a", SDIndex: 1}, {SourcePath: "/b", SDIndex: 7}, {SourcePath: "/c"}}
-	rs, warnings := newRestoreSecurity([]string{"AQIDBA==", "not-base64!!"}, entries, false)
+	rs, warnings := newRestoreSecurity([]string{"AQIDBA==", "not-base64!!"}, false)
 	if len(warnings) != 0 {
 		t.Errorf("warnings = %v, want none when disabled", warnings)
 	}
@@ -166,8 +167,8 @@ func TestRestoreSecurity_DisabledIgnoresTableEntirely(t *testing.T) {
 		t.Error("active() = true when disabled")
 	}
 	for _, e := range entries {
-		if sd := rs.forEntry(e); sd != nil {
-			t.Errorf("forEntry(%s) = %v, want nil when disabled", e.SourcePath, sd)
+		if sd := rs.entryPlan(e).applier; sd != nil {
+			t.Errorf("entryPlan(%s) = %v, want nil when disabled", e.SourcePath, sd)
 		}
 	}
 	if got := rs.finish(); len(got) != 0 {
@@ -179,13 +180,13 @@ func TestRestoreSecurity_DisabledIgnoresTableEntirely(t *testing.T) {
 // pre-W06 manifest) restores exactly as today — no lookups, no warnings.
 func TestRestoreSecurity_NoTableNoWarnings(t *testing.T) {
 	entries := []SnapshotFile{{SourcePath: "/a"}, {SourcePath: "/b", Kind: KindDir}}
-	rs, warnings := newRestoreSecurity(nil, entries, true)
+	rs, warnings := newRestoreSecurity(nil, true)
 	if len(warnings) != 0 || rs.active() {
 		t.Fatalf("warnings = %v active = %v, want none/false", warnings, rs.active())
 	}
 	for _, e := range entries {
-		if rs.forEntry(e) != nil {
-			t.Errorf("forEntry(%s) non-nil without a table", e.SourcePath)
+		if rs.entryPlan(e).applier != nil {
+			t.Errorf("entryPlan(%s) non-nil without a table", e.SourcePath)
 		}
 	}
 	if got := rs.finish(); len(got) != 0 {
@@ -195,7 +196,7 @@ func TestRestoreSecurity_NoTableNoWarnings(t *testing.T) {
 
 // TestRestoreSecurity_MissingAndTruncated covers rulings 3 and 4: SDIndex 0
 // in a manifest that HAS a table is counted into ONE aggregate warning; an
-// index past the table's end raises ONE truncation warning, takes no
+// index past the table's end takes a restrictive
 // descriptor, and is NOT counted again in the aggregate; a symlink never
 // takes a descriptor and is never counted.
 func TestRestoreSecurity_MissingAndTruncated(t *testing.T) {
@@ -208,26 +209,27 @@ func TestRestoreSecurity_MissingAndTruncated(t *testing.T) {
 		{SourcePath: "/link", Kind: KindSymlink, SDIndex: 1},
 		{SourcePath: "/linkzero", Kind: KindSymlink},
 	}
-	rs, warnings := newRestoreSecurity([]string{"AQ==", "Ag=="}, entries, true)
-	if !rs.active() {
-		t.Fatal("active() = false with a table and enabled")
+	recordingSecurityApplier(t, func() sdApplyCall { return sdApplyCall{} })
+	rs, warnings := newRestoreSecurity([]string{"AQ==", "Ag=="}, true)
+	if !rs.active() || len(warnings) != 0 {
+		t.Fatalf("active %v warnings %v", rs.active(), warnings)
 	}
-	if len(warnings) != 1 || !strings.Contains(warnings[0], "security descriptor table is truncated") {
-		t.Fatalf("warnings = %v, want exactly one truncation warning", warnings)
-	}
-	if !strings.Contains(warnings[0], "2 entries") {
-		t.Errorf("truncation warning %q should count the 2 out-of-range entries", warnings[0])
-	}
-	got := map[string][]byte{}
 	for _, e := range entries {
-		got[e.SourcePath] = rs.forEntry(e)
-	}
-	if string(got["/has"]) != "\x02" {
-		t.Errorf("/has = %v, want slot 2 ([2])", got["/has"])
-	}
-	for _, p := range []string{"/zero1", "/zero2", "/past1", "/past2", "/link", "/linkzero"} {
-		if got[p] != nil {
-			t.Errorf("%s = %v, want nil", p, got[p])
+		plan := rs.entryPlan(e)
+		switch e.SourcePath {
+		case "/has":
+			if plan.applier == nil || plan.applier.Required {
+				t.Fatal(plan)
+			}
+		case "/past1", "/past2":
+			if plan.verdict != sdQuarantine || plan.applier == nil || !plan.applier.Required {
+				t.Fatal(plan)
+			}
+		default:
+			if plan.applier != nil {
+				t.Fatal(plan)
+			}
+			rs.record(&RestoreResult{}, e.SourcePath, plan)
 		}
 	}
 	fin := rs.finish()
@@ -235,7 +237,7 @@ func TestRestoreSecurity_MissingAndTruncated(t *testing.T) {
 		t.Fatalf("finish() = %v, want exactly one aggregate warning", fin)
 	}
 	// The 2 out-of-range entries are counted ONCE, in the truncation warning
-	// above — never again in the missing-SD aggregate.
+	// during replay — never again in the missing-SD aggregate.
 	if !strings.HasPrefix(fin[0], "2 items inherited permissions from the restore folder because the backup did not contain permission details") {
 		t.Errorf("aggregate warning = %q, want 2 entries (the SDIndex-0 ones; truncated entries and symlinks excluded)", fin[0])
 	}
@@ -520,7 +522,7 @@ func TestRestore_LegacyDescriptorReader(t *testing.T) {
 }
 
 func TestRestoreMissingPermissionsCountOnlyInstalledFiles(t *testing.T) {
-	rs, w := newRestoreSecurity([]string{"YQ=="}, nil, true)
+	rs, w := newRestoreSecurity([]string{"YQ=="}, true)
 	if len(w) != 0 {
 		t.Fatal(w)
 	}
@@ -533,14 +535,64 @@ func TestRestoreMissingPermissionsCountOnlyInstalledFiles(t *testing.T) {
 }
 
 func TestOverflowRestore(t *testing.T) {
-	calls := recordingSecurityApplier(t, func() sdApplyCall { return sdApplyCall{} })
+	target := t.TempDir()
+	child := filepath.Join(target, "original", "limited", "file")
+	calls := recordingSecurityApplier(t, func() sdApplyCall {
+		if _, err := os.Stat(child); !os.IsNotExist(err) {
+			t.Error("child must not be published before restrictions")
+		}
+		return sdApplyCall{}
+	})
 	orig := restoreAppliesSecurityDescriptors
 	t.Cleanup(func() { restoreAppliesSecurityDescriptors = orig })
 	restoreAppliesSecurityDescriptors = true
-	provider, id := setupRestoreTestSnapshotWithSDEntries(t, []sdTestFile{{name: "limited", content: "one", sdIndex: -1}}, nil, nil)
-	result, err := RestoreFromSnapshot(provider, RestoreConfig{SnapshotID: id, TargetPath: t.TempDir()}, nil)
-	if err != nil || result.SecurityDescriptorQuarantined != 1 || len(*calls) != 1 || (*calls)[0].sd != "quarantine" || !strings.Contains(strings.Join(result.Warnings, " "), "1 item") || !strings.Contains(strings.Join(result.Warnings, " "), "limit") {
+	provider, id := setupRestoreTestSnapshotWithSDEntries(t, []sdTestFile{{name: "file", sourcePath: "/original/limited/file", content: "one", sdIndex: -1}}, []SnapshotFile{{Kind: KindDir, SourcePath: "/original/limited", SDIndex: -1}}, nil)
+	result, err := RestoreFromSnapshot(provider, RestoreConfig{SnapshotID: id, TargetPath: target}, nil)
+	if err != nil || result.FilesRestored != 2 || result.FilesFailed != 0 || result.SecurityDescriptorQuarantined != 2 || len(*calls) != 2 || (*calls)[0].sd != "quarantine" || (*calls)[1].sd != "quarantine" {
 		t.Fatalf("%+v %v calls %v", result, err, *calls)
+	}
+	if data, err := os.ReadFile(child); err != nil || string(data) != "one" {
+		t.Fatal(string(data), err)
+	}
+	if got := strings.Join(result.SecurityDescriptorQuarantinedPaths, ","); got != "/original/limited,/original/limited/file" {
+		t.Fatal(got)
+	}
+	if got := strings.Join(result.Warnings, " "); !strings.Contains(got, "2 items") || !strings.Contains(got, "limit") || strings.Contains(got, "inherited") {
+		t.Fatal(got)
+	}
+}
+
+func TestRestoreQuarantineSample(t *testing.T) {
+	var rs restoreSecurity
+	var result RestoreResult
+	for i := range 3000 {
+		rs.record(&result, fmt.Sprint(i), sdPlan{verdict: sdQuarantine})
+	}
+	paths := result.SecurityDescriptorQuarantinedPaths
+	if result.SecurityDescriptorQuarantined != 3000 || result.SecurityDescriptorQuarantinedPathsOmitted != 1976 || len(paths) != 1024 || paths[0] != "0" || paths[1023] != "1023" {
+		t.Fatal(result.SecurityDescriptorQuarantined, result.SecurityDescriptorQuarantinedPathsOmitted, len(paths))
+	}
+}
+
+func TestDirectoryPermissionsAcrossBatches(t *testing.T) {
+	orig := restoreAppliesSecurityDescriptors
+	t.Cleanup(func() { restoreAppliesSecurityDescriptors = orig })
+	restoreAppliesSecurityDescriptors = true
+	calls := recordingSecurityApplier(t, func() sdApplyCall { return sdApplyCall{} })
+	dirs := make([]SnapshotFile, restoreBatch+4)
+	for i := range dirs {
+		dirs[i] = SnapshotFile{Kind: KindDir, SourcePath: fmt.Sprintf("/original/d%d", i), SDIndex: -1}
+	}
+	dirs[0].SDIndex = 1
+	dirs[restoreBatch].SDIndex = 1
+	dirs[1].SDIndex = 0
+	provider, id := setupRestoreTestSnapshotWithSDEntries(t, nil, dirs, []string{base64.StdEncoding.EncodeToString([]byte("sd-FAIL"))})
+	result, err := RestoreFromSnapshot(provider, RestoreConfig{SnapshotID: id, TargetPath: t.TempDir(), SampleFailedFiles: true}, nil)
+	if err != nil || result.FilesRestored != len(dirs) || len(*calls) != len(dirs)-1 || result.SecurityDescriptorQuarantined != restoreBatch+1 || len(result.SecurityDescriptorQuarantinedPaths) != 1024 || result.SecurityDescriptorQuarantinedPathsOmitted != 1 {
+		t.Fatalf("result %+v err %v calls %d", result, err, len(*calls))
+	}
+	if got := strings.Join(result.Warnings, " "); !strings.Contains(got, "1 missing permission records, 2 could not be applied") || !strings.Contains(got, "1025 items") {
+		t.Fatal(got)
 	}
 }
 
@@ -549,5 +601,17 @@ func TestDirectoryPermissionOpenError(t *testing.T) {
 	err := securefs.ApplyDirSecurity(t.TempDir(), "absent", securefs.SecurityApplier{Failure: &failure, Apply: func(uintptr) error { t.Fatal("unexpected apply"); return nil }})
 	if err == nil || failure != nil {
 		t.Fatal(err, failure)
+	}
+}
+
+func TestRestoreSecurity_TruncatedToEmpty(t *testing.T) {
+	calls := recordingSecurityApplier(t, func() sdApplyCall { return sdApplyCall{} })
+	orig := restoreAppliesSecurityDescriptors
+	t.Cleanup(func() { restoreAppliesSecurityDescriptors = orig })
+	restoreAppliesSecurityDescriptors = true
+	provider, id := setupRestoreTestSnapshotWithSD(t, []sdTestFile{{name: "missing", content: "data", sdIndex: 3}, {name: "second", content: "data", sdIndex: 9}}, nil)
+	result, err := RestoreFromSnapshot(provider, RestoreConfig{SnapshotID: id, TargetPath: t.TempDir()}, nil)
+	if err != nil || result.SecurityDescriptorQuarantined != 2 || len(*calls) != 2 || (*calls)[0].sd != "quarantine" || !strings.Contains(strings.Join(result.Warnings, " "), "truncated: 2 entries reference slots up to 9") {
+		t.Fatalf("%+v %v calls %v", result, err, *calls)
 	}
 }

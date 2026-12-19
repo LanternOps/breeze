@@ -162,7 +162,7 @@ type RestoreResult struct {
 	// security descriptor named principals the target does not recognise, so
 	// they were restored with the restrictive quarantine descriptor (owner
 	// Administrators; SYSTEM and Administrators only) instead; the paths are
-	// listed in SecurityDescriptorQuarantinedPaths.
+	// sampled in SecurityDescriptorQuarantinedPaths.
 	SecurityDescriptorQuarantined             int      `json:"securityDescriptorQuarantined,omitempty"`
 	SecurityDescriptorQuarantinedPaths        []string `json:"securityDescriptorQuarantinedPaths,omitempty"`
 	SecurityDescriptorQuarantinedPathsOmitted int      `json:"securityDescriptorQuarantinedPathsOmitted,omitempty"`
@@ -457,7 +457,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 	// NTFS security descriptors (W06a): Windows only — see restore_sd.go.
 	// The restore privilege scope (SeRestore/SeTakeOwnership/SeSecurity) is
 	// held for this run only and released when it returns.
-	secDescs, secWarnings := newRestoreSecurity(snapshot.SecurityDescriptors, nil, restoreAppliesSecurityDescriptors)
+	secDescs, secWarnings := newRestoreSecurity(snapshot.SecurityDescriptors, restoreAppliesSecurityDescriptors)
 	if restoreAppliesSecurityDescriptors {
 		truncated, highest := 0, 0
 		for _, group := range []*entrySpool{&contentFiles, &dirs} {
@@ -466,6 +466,11 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 					activity("reading_manifest", "Checking snapshot security descriptors")
 				}
 				for _, entry := range batch {
+					// A snapshot may have only overflow markers or an entirely
+					// truncated table. Both still require restrictive permissions.
+					if entry.SDIndex == sdOverflow || entry.SDIndex > 0 {
+						secDescs.hasTable = true
+					}
 					if entry.SDIndex > len(snapshot.SecurityDescriptors) {
 						truncated++
 						highest = max(highest, entry.SDIndex)
@@ -486,18 +491,16 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		release := enableRestoreSDPrivileges()
 		defer release()
 	}
-	var failures, warnings, quarantined detailSample
+	var failures, warnings detailSample
 	warnings.protected = len(result.Warnings)
 	trimDetails := func() {
 		if cfg.SampleFailedFiles {
 			failures.trim(&result.FailedFiles)
-			quarantined.trim(&result.SecurityDescriptorQuarantinedPaths)
 			warnings.trim(&result.Warnings)
 		}
 	}
 	defer func() {
 		result.FailedFilesOmitted = failures.omitted
-		result.SecurityDescriptorQuarantinedPathsOmitted = quarantined.omitted
 		result.WarningsOmitted = warnings.omitted
 	}()
 	applyOwnership := restoreCanApplyOwnership()
@@ -558,7 +561,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 				activity("preparing", "Checking directory permissions")
 			}
 			for _, entry := range batch {
-				if entry.SDIndex <= 0 {
+				if entry.SDIndex <= 0 && entry.SDIndex != sdOverflow {
 					continue
 				}
 				if plan := planFor(entry); plan.verdict == sdQuarantine && plan.applier != nil {
@@ -1878,6 +1881,8 @@ func (s *entrySpool) replay(visit func([]SnapshotFile) error) error {
 	return nil
 }
 
+const maxRestoreDetails = 1024
+
 // Keep aggregate counters exact even for a snapshot where every entry fails.
 type detailSample struct {
 	omitted   int
@@ -1885,8 +1890,7 @@ type detailSample struct {
 }
 
 func (d *detailSample) trim(items *[]string) {
-	const maxDetails = 1024
-	if excess := len(*items) - maxDetails - d.protected; excess > 0 {
+	if excess := len(*items) - maxRestoreDetails - d.protected; excess > 0 {
 		d.omitted += excess
 		*items = (*items)[:len(*items)-excess]
 	}
