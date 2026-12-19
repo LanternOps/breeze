@@ -392,9 +392,10 @@ func (p *SystemWingetProvider) GetInstalled() ([]InstalledPatch, error) {
 // GetInstalledWithCompleteness: `winget list --scope machine --source winget`
 // lists every machine-scope package winget correlates with its source, so a
 // clean run is complete (#14480). A non-zero exit may have cut the listing
-// short, and output without the English table header (another display
-// language, or a message such as "No installed package found" instead of a
-// table) parses as nothing: neither is complete, and neither is an error.
+// short; output without the English table header (another display language,
+// or a message such as "No installed package found" instead of a table)
+// parses as nothing; a row whose Id could not be read is dropped. None of
+// these is complete, and none is an error.
 func (p *SystemWingetProvider) GetInstalledWithCompleteness() ([]InstalledPatch, bool, error) {
 	stdout, stderr, code, err := p.run(p.wingetPath, systemListArgs(), systemWingetScanTimeout)
 	if err != nil {
@@ -403,9 +404,22 @@ func (p *SystemWingetProvider) GetInstalledWithCompleteness() ([]InstalledPatch,
 	if code != 0 && stdout == "" {
 		return nil, false, fmt.Errorf("winget list failed (exit %d): %s", code, strings.TrimSpace(stderr))
 	}
-	installed := parseWingetListOutput(stdout)
+	installed, rejected := parseWingetListOutputCounted(stdout)
 	// winget list has no date column; the package's Uninstall key may (#9723).
 	withUninstallInstallDates(installed, p.ID())
-	complete := code == 0 && findColumnBoundaries(stdout, []string{"Name", "Id", "Version"}) != nil
-	return installed, complete, nil
+	var incomplete string
+	switch {
+	case code != 0:
+		incomplete = fmt.Sprintf("winget list exited %d", code)
+	case findColumnBoundaries(stdout, []string{"Name", "Id", "Version"}) == nil:
+		incomplete = "winget list output has no readable table"
+	case rejected > 0:
+		incomplete = fmt.Sprintf("winget list had %d unreadable row(s)", rejected)
+	}
+	if incomplete != "" {
+		log.Info("winget installed list not complete; installed third-party rows will not be swept this scan",
+			"reason", incomplete)
+		return installed, false, nil
+	}
+	return installed, true, nil
 }

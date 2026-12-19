@@ -104,7 +104,9 @@ func (c *ChocolateyProvider) GetInstalled() ([]InstalledPatch, error) {
 }
 
 // GetInstalledWithCompleteness: `choco list` lists every local package, so a
-// run is complete (#14480) unless it hit the item cap and dropped the rest.
+// run is complete (#14480) unless it reached the item cap and may have dropped
+// the rest. Lines that are not a valid package entry are skipped on every run
+// alike, so no stored row can depend on them.
 func (c *ChocolateyProvider) GetInstalledWithCompleteness() ([]InstalledPatch, bool, error) {
 	// Try without --localonly first (Chocolatey v2+, where list is local-only by default).
 	// Fall back to --localonly for Chocolatey v1.
@@ -148,5 +150,9 @@ func (c *ChocolateyProvider) GetInstalledWithCompleteness() ([]InstalledPatch, b
 
 	// choco list has no date column; the package's Uninstall key may (#9723).
 	withUninstallInstallDates(installed, c.ID())
+	if truncated {
+		log.Info("choco list reached the item cap; installed list not complete",
+			"limit", patchResultItemLimit)
+	}
 	return installed, !truncated, nil
 }

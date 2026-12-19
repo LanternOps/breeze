@@ -437,9 +437,10 @@ func TestSystemInstallNoRetryOutsideNotApplicable(t *testing.T) {
 	}
 }
 
-// #14480: winget list is a complete listing only when it ran cleanly and its
-// table could be read; anything else must not let the server sweep, and is
-// not reported as a failure either.
+// #14480: winget list is a complete listing only when it ran cleanly and every
+// row of its table could be read. A run that exits non-zero with output, has
+// no readable table, or has a row it could not read is returned as incomplete
+// without an error.
 func TestSystemGetInstalledCompleteness(t *testing.T) {
 	table := "Name    Id               Version  Source\n" +
 		"------------------------------------------\n" +
@@ -455,6 +456,9 @@ func TestSystemGetInstalledCompleteness(t *testing.T) {
 		{name: "non-zero exit with output", stdout: table, code: 1, wantItems: 1},
 		{name: "no readable table header", stdout: "Nom     ID   Version\n-----\nFirefox Mozilla.Firefox 2.0\n", code: 0},
 		{name: "no packages message", stdout: "No installed package found matching input criteria.\n", code: 0},
+		// winget cuts long cells with "…" when its output is redirected; the
+		// row is dropped, so the listing is not complete.
+		{name: "a row it could not read", stdout: table + "Big App Vendor.Very.Lon…   3.0      winget\n", code: 0, wantItems: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

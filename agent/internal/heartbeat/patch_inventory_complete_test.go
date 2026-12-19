@@ -173,7 +173,7 @@ func TestSendPatchInventoryDataInstalledWithoutCoverageHasNoMarker(t *testing.T)
 		})
 	}
 
-	// And with nothing installed and no coverage, nothing is uploaded at all.
+	// And with nothing installed and no coverage, no installed upload is sent.
 	rec := &recordedRequests{}
 	h := newInventoryHeartbeat(t, rec)
 	if pendingErr, installedErr := h.sendPatchInventoryData(nil, nil, "", true, []string{}, nil); pendingErr != nil || installedErr != nil {
@@ -227,6 +227,16 @@ func TestSendPatchInventoryUploadsEmptyCompleteInstalledListing(t *testing.T) {
 	payload, _ := rec.installedPayload(t)
 	if payload == nil {
 		t.Fatal("a successful scan with nothing installed must still upload the complete installed listing")
+	}
+	// The pending upload (with its own full sweep) still goes first.
+	rec.mu.Lock()
+	paths := make([]string, 0, len(rec.reqs))
+	for _, req := range rec.reqs {
+		paths = append(paths, req.path)
+	}
+	rec.mu.Unlock()
+	if want := []string{"/api/v1/agents/agent-1/patches/pending", "/api/v1/agents/agent-1/patches/installed"}; !slices.Equal(paths, want) {
+		t.Fatalf("requests = %v, want %v", paths, want)
 	}
 	if got := coveredOf(t, payload); !slices.Equal(got, []string{"third_party"}) {
 		t.Fatalf("coveredSources = %v, want [third_party]", got)

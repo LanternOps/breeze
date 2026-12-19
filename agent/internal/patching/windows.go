@@ -388,11 +388,14 @@ func (w *WindowsUpdateProvider) GetInstalled() ([]InstalledPatch, error) {
 }
 
 // GetInstalledWithCompleteness returns installed Windows Updates and whether
-// the list is everything WUA reports installed (#14480). The IsInstalled=1
-// search is a full listing, not a window, but an update WUA returned that
-// could not be read is dropped from the list while still installed, so a run
-// with any such update is not complete. The install-date read below never
-// affects completeness: it only fills dates.
+// the list is complete (#14480). The IsInstalled=1 search is a full listing,
+// not a window. shouldExcludePatch still filters it: optional updates are
+// never reported on either pass, and drivers are not reported while
+// PatchExcludeDrivers is set. Those are left out of every run alike, so a
+// complete run sweeps an installed driver row only after an operator turns
+// driver reporting off. An update WUA returned that could not be read is
+// dropped while still installed, so a run with any such update is not
+// complete. The install-date read below never affects completeness.
 func (w *WindowsUpdateProvider) GetInstalledWithCompleteness() ([]InstalledPatch, bool, error) {
 	var patches []InstalledPatch
 	complete := false

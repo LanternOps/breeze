@@ -553,8 +553,9 @@ func (h *HomebrewProvider) GetInstalled() ([]InstalledPatch, error) {
 }
 
 // GetInstalledWithCompleteness: `brew list --versions` lists every installed
-// formula and cask, so a run is complete (#14480) unless a list hit the item
-// cap and dropped the rest.
+// formula and cask, so a run is complete (#14480) unless a list reached the
+// item cap and may have dropped the rest. Lines with an invalid name are
+// skipped on every run alike, so no stored row can depend on them.
 func (h *HomebrewProvider) GetInstalledWithCompleteness() ([]InstalledPatch, bool, error) {
 	formulae, formulaeTruncated, err := h.brewList("--versions")
 	if err != nil {
@@ -567,7 +568,12 @@ func (h *HomebrewProvider) GetInstalledWithCompleteness() ([]InstalledPatch, boo
 	}
 
 	installed := append(formulae, casks...)
-	return installed, !formulaeTruncated && !casksTruncated, nil
+	complete := !formulaeTruncated && !casksTruncated
+	if !complete {
+		log.Info("brew list reached the item cap; installed list not complete",
+			"limit", patchResultItemLimit)
+	}
+	return installed, complete, nil
 }
 
 type brewOutdatedReport struct {

@@ -50,7 +50,10 @@ func handlePatchScan(h *Heartbeat, cmd Command) tools.CommandResult {
 	// Read before err is rebuilt as a plain warning string below.
 	var degraded *patching.ScanDegradedError
 	scanDegraded := errors.As(err, &degraded)
-	if err != nil && len(pendingItems) == 0 && len(installedItems) == 0 {
+	// A complete installed listing is worth uploading even when empty (#14480);
+	// only an untargeted scan sends one.
+	completeInstalled := source == "" && len(installedCoveredSources) > 0
+	if err != nil && len(pendingItems) == 0 && len(installedItems) == 0 && !completeInstalled {
 		log.Error("patch scan failed", "source", source, "error", err.Error())
 		return h.patchScanErrorResult(err, time.Since(start).Milliseconds())
 	}

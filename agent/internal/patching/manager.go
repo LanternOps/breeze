@@ -159,7 +159,9 @@ func (m *PatchManager) Uninstall(patchID string) error {
 	return provider.Uninstall(localID)
 }
 
-// GetInstalled aggregates installed patches from all providers.
+// GetInstalled aggregates installed patches from all providers, without the
+// coverage (see GetInstalledWithCoverage: a provider whose listing is skipped
+// with ErrScanSkipped contributes nothing and no error).
 func (m *PatchManager) GetInstalled() ([]InstalledPatch, error) {
 	installed, _, err := m.GetInstalledWithCoverage()
 	return installed, err
@@ -190,8 +192,7 @@ func (m *PatchManager) GetInstalledWithCoverage() ([]InstalledPatch, []string, e
 		if errors.Is(err, ErrScanSkipped) {
 			continue
 		}
-		var degraded *ScanDegradedError
-		if errors.As(err, &degraded) {
+		if _, degraded := errors.AsType[*ScanDegradedError](err); degraded {
 			errs = append(errs, fmt.Errorf("%s installed %w", provider.ID(), err))
 			installed = append(installed, m.decorateInstalled(provider.ID(), providerInstalled)...)
 			continue
