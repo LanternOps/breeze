@@ -484,8 +484,8 @@ export default function RemoteTerminal({
         opened = true;
         if (!restart) {
           setStatus('connecting');
-          terminalRef.current?.writeln(`\x1b[1;32m${stableT('remoteTerminal.connectedBang')}\x1b[0m`);
-          terminalRef.current?.writeln('');
+          // "Connected!" waits for the server's ready frame: the agent-offline
+          // error arrives after the socket opens.
           terminalRef.current?.focus();
         }
 
@@ -557,6 +557,10 @@ export default function RemoteTerminal({
                 terminalRef.current.writeln('');
                 terminalRef.current.focus();
                 restart.settle();
+              } else {
+                terminalRef.current.writeln(`\x1b[1;32m${stableT('remoteTerminal.connectedBang')}\x1b[0m`);
+                terminalRef.current.writeln('');
+                terminalRef.current.focus();
               }
 
               // Send initial resize to match actual terminal dimensions
