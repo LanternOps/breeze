@@ -146,9 +146,10 @@ vi.mock('./NetworkChangesPanel', () => ({
 }));
 
 vi.mock('./NetworkBaselinesPanel', () => ({
-  default: ({ onViewChanges }: { onViewChanges: (baselineId: string) => void }) => (
+  default: ({ onViewChanges, currentSiteId }: { onViewChanges: (baselineId: string) => void; currentSiteId?: string | null }) => (
     <div>
       Baselines tab
+      <span data-testid="baselines-site">{currentSiteId ?? 'none'}</span>
       <button type="button" onClick={() => onViewChanges('baseline-1')}>
         View changes for baseline
       </button>
@@ -708,6 +709,37 @@ describe('DiscoveryPage — a site in the hash (#14519)', () => {
 
     render(<DiscoveryPage />);
     expect(await screen.findByText(`Changes tab site:${SITE}`)).toBeInTheDocument();
+  });
+
+  it('#baselines/site/<id> selects baselines and passes the site', async () => {
+    window.history.pushState({}, '', `/discovery#baselines/site/${SITE}`);
+    routeFetch(makeJsonResponse(siteBody));
+
+    render(<DiscoveryPage />);
+    await screen.findByText('Baselines tab');
+    expect(screen.getByTestId('baselines-site')).toHaveTextContent(SITE);
+    expect(screen.getByTestId('site-scope-chip')).toHaveTextContent('Site: North Office');
+  });
+
+  it('#baselines without a site passes none', async () => {
+    window.history.pushState({}, '', '/discovery#baselines');
+    routeFetch(makeJsonResponse(siteBody));
+
+    render(<DiscoveryPage />);
+    await screen.findByText('Baselines tab');
+    expect(screen.getByTestId('baselines-site')).toHaveTextContent('none');
+  });
+
+  it('an unreadable site on baselines mounts no panel and keeps the key', async () => {
+    window.history.pushState({}, '', `/discovery#baselines/site/${SITE}`);
+    routeFetch(makeJsonResponse({ error: 'x' }, false, 403));
+
+    render(<DiscoveryPage />);
+    expect(await screen.findByTestId('site-scope-chip')).toHaveAttribute('data-status', 'forbidden');
+    await act(async () => {});
+    expect(screen.queryByText('Baselines tab')).not.toBeInTheDocument();
+    expect(calledUrls()).toEqual([`/orgs/sites/${SITE}`]);
+    expect(window.location.hash).toBe(`#baselines/site/${SITE}`);
   });
 
   it('the changes dropdown writes the site into the hash', async () => {

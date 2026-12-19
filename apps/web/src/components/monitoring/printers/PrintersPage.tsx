@@ -5,6 +5,8 @@ import type { PrinterFleetResponse, PrinterUsageResponse } from '@breeze/shared'
 import { fetchWithAuth } from '../../../stores/auth';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useHashState } from '@/lib/useHashState';
+import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
+import SiteScopeChip from '../../shared/SiteScopeChip';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { downloadBlob } from '@/lib/downloadBlob';
 import { showToast } from '../../shared/Toast';
@@ -14,7 +16,7 @@ import { PrinterSummaryCards, CARD_FILTER_OPTIONS } from './PrinterSummaryCards'
 import { PrinterSuppliesTable } from './PrinterSuppliesTable';
 import { PrinterUsageTable } from './PrinterUsageTable';
 import { DEFAULT_PRINTER_FILTERS, filterPrinters, sortPrinters, type PrinterFilters, type PrinterStateFilter } from './printerFilters';
-import { parsePrintersHash, writePrintersHash, USAGE_PERIODS, type PrintersHashState, type PrintersTab, type UsagePeriod } from './printersHash';
+import { parsePrintersHash, parsePrintersSite, printersWithoutSite, writePrintersHash, USAGE_PERIODS, type PrintersHashState, type PrintersTab, type UsagePeriod } from './printersHash';
 import { resolveUsageRange } from './usagePeriods';
 import { suppliesCsv, usageCsv } from './printersCsv';
 
@@ -37,6 +39,14 @@ const PERIOD_KEYS: Record<UsagePeriod, string> = {
   lastMonth: 'printers.usage.period.lastMonth',
   last90: 'printers.usage.period.last90',
   custom: 'printers.usage.period.custom',
+};
+
+// The site key in `#supplies&site=<id>`, resolved before any read (#14522). The
+// API takes `siteId` and checks the caller's allowed sites.
+const SITE_FROM_HASH: SiteFromHashOptions = {
+  parse: parsePrintersSite,
+  withoutSite: printersWithoutSite,
+  keepAcrossOrgSwitch: (hash) => hash,
 };
 
 const CONTROL = 'rounded-md border border-border bg-background px-2 py-1.5 text-sm';
@@ -62,6 +72,11 @@ export default function PrintersPage() {
   const scope = useOrgScope();
   const [hashState, setHashState] = useHashState<PrintersHashState>(DEFAULT_HASH_STATE, parsePrintersHash);
   const { tab, filters, period } = hashState;
+  // Only `none` and `resolved` let the page read; the site is sent to both requests.
+  const siteFromHash = useSiteFromHash(SITE_FROM_HASH);
+  const readsAllowed = siteFromHash.canRead;
+  const scopedSiteId = siteFromHash.siteId;
+  const siteInHash = siteFromHash.scope.status !== 'reading' && siteFromHash.scope.status !== 'none';
 
   const [fleet, setFleet] = useState<Load<PrinterFleetResponse>>({ status: 'idle' });
   const [usage, setUsage] = useState<Load<PrinterUsageResponse>>({ status: 'idle' });
@@ -77,17 +92,23 @@ export default function PrintersPage() {
   }, [setHashState]);
 
   const setFilters = useCallback((next: Partial<PrinterFilters>) => {
-    update({ filters: { ...filters, ...next } });
+    const merged = { ...filters, ...next };
+    if (merged.siteId !== filters.siteId) {
+      // A site is the page's scope: it goes in as a new entry (Back restores it) and is resolved before reading.
+      window.location.hash = writePrintersHash(window.location.hash, { filters: merged });
+      return;
+    }
+    update({ filters: merged });
   }, [filters, update]);
 
   const scopeKey = scope.ready ? `${scope.scope}:${scope.orgId ?? ''}` : null;
 
-  const loadFleet = useCallback(async () => {
+  const loadFleet = useCallback(async (siteId?: string) => {
     const seq = ++fleetSeq.current;
     // Drop the previous rows: after an org switch they belong to another scope.
     setFleet({ status: 'loading' });
     try {
-      const res = await fetchWithAuth('/monitoring/printers');
+      const res = await fetchWithAuth(siteId ? `/monitoring/printers?${new URLSearchParams({ siteId }).toString()}` : '/monitoring/printers');
       if (seq !== fleetSeq.current) return;
       if (res.status === 403) {
         setFleet({ status: 'error', forbidden: true });
@@ -107,20 +128,25 @@ export default function PrintersPage() {
     fleetSeq.current += 1;
     usageSeq.current += 1;
     setUsage({ status: 'idle' });
-    if (scopeKey === null) return;
-    void loadFleet();
-  }, [scopeKey, loadFleet]);
+    if (scopeKey === null || !readsAllowed) {
+      // An unreadable or unresolved site shows no rows from an earlier view.
+      setFleet({ status: 'idle' });
+      return;
+    }
+    void loadFleet(scopedSiteId);
+  }, [scopeKey, readsAllowed, scopedSiteId, loadFleet]);
 
   const range = useMemo(
     () => resolveUsageRange(period, { from: hashState.from, to: hashState.to }, new Date()),
     [period, hashState.from, hashState.to],
   );
 
-  const loadUsage = useCallback(async (from: string, to: string) => {
+  const loadUsage = useCallback(async (from: string, to: string, siteId?: string) => {
     const seq = ++usageSeq.current;
     setUsage({ status: 'loading' });
     try {
       const params = new URLSearchParams({ from, to });
+      if (siteId) params.set('siteId', siteId);
       const res = await fetchWithAuth(`/monitoring/printers/usage?${params.toString()}`);
       if (seq !== usageSeq.current) return;
       if (res.status === 403) {
@@ -139,9 +165,9 @@ export default function PrintersPage() {
   const rangeFrom = range?.from ?? null;
   const rangeTo = range?.to ?? null;
   useEffect(() => {
-    if (scopeKey === null || tab !== 'usage' || rangeFrom === null || rangeTo === null) return;
-    void loadUsage(rangeFrom, rangeTo);
-  }, [scopeKey, tab, rangeFrom, rangeTo, loadUsage]);
+    if (scopeKey === null || !readsAllowed || tab !== 'usage' || rangeFrom === null || rangeTo === null) return;
+    void loadUsage(rangeFrom, rangeTo, scopedSiteId);
+  }, [scopeKey, readsAllowed, scopedSiteId, tab, rangeFrom, rangeTo, loadUsage]);
 
   const fleetData = fleet.status === 'ready' ? fleet.data : null;
   const sites = useMemo(() => {
@@ -294,6 +320,7 @@ export default function PrintersPage() {
 
       {tab === 'supplies' ? (
         <div className="flex flex-wrap items-center gap-2">
+          {!siteInHash && (
           <select
             value={filters.siteId ?? ''}
             onChange={(e) => setFilters({ siteId: e.target.value || null })}
@@ -304,6 +331,7 @@ export default function PrintersPage() {
             <option value="">{t('printers.filters.allSites')}</option>
             {sites.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
+          )}
           <select
             value={filters.state}
             onChange={(e) => setFilters({ state: e.target.value as PrinterStateFilter })}
@@ -390,7 +418,7 @@ export default function PrintersPage() {
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm" data-testid="printers-usage-error" role="alert">
           <p>{usage.forbidden ? t('printers.errors.forbidden') : t('printers.usage.error')}</p>
           {!usage.forbidden && (
-            <button type="button" onClick={() => void loadUsage(range.from, range.to)} className={`mt-2 ${BUTTON}`}>
+            <button type="button" onClick={() => void loadUsage(range.from, range.to, scopedSiteId)} className={`mt-2 ${BUTTON}`}>
               {t('printers.actions.retry')}
             </button>
           )}
@@ -405,23 +433,24 @@ export default function PrintersPage() {
 
   const fleetFailed = scope.status !== 'error' && fleet.status === 'error';
   const noPrintersYet = scope.status === 'empty' || (fleetData !== null && fleetData.printers.length === 0);
-  const showMain = scope.status !== 'error' && !fleetFailed && !noPrintersYet;
+  const showMain = readsAllowed && scope.status !== 'error' && !fleetFailed && !noPrintersYet;
 
   return (
     <div className="space-y-4" data-testid="printers-page">
       {header}
-      {scope.status === 'error' && <OrgLoadFailedState error={scope.error} />}
-      {fleetFailed && (
+      <SiteScopeChip scope={siteFromHash.scope} onRemove={siteFromHash.remove} onRetry={siteFromHash.retry} />
+      {readsAllowed && scope.status === 'error' && <OrgLoadFailedState error={scope.error} />}
+      {readsAllowed && fleetFailed && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm" data-testid="printers-error" role="alert">
           <p>{fleet.status === 'error' && fleet.forbidden ? t('printers.errors.forbidden') : t('printers.error')}</p>
           {!(fleet.status === 'error' && fleet.forbidden) && (
-            <button type="button" onClick={() => void loadFleet()} className={`mt-2 ${BUTTON}`}>
+            <button type="button" onClick={() => void loadFleet(scopedSiteId)} className={`mt-2 ${BUTTON}`}>
               {t('printers.actions.retry')}
             </button>
           )}
         </div>
       )}
-      {scope.status !== 'error' && !fleetFailed && noPrintersYet && noPrinters}
+      {readsAllowed && scope.status !== 'error' && !fleetFailed && noPrintersYet && noPrinters}
       {showMain && fleetData && (
         <PrinterSummaryCards summary={fleetData.summary} active={filters.state} onSelect={(state) => setFilters({ state })} />
       )}
