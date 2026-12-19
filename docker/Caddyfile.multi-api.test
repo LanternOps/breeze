@@ -37,17 +37,16 @@
 #   counts every held agent socket: the process with more sockets got almost
 #   no requests and every new socket, and a reconnect storm went to one
 #   survivor's admission bucket instead of all of them.
-# - Until the next check notices a dead process, a request that cannot even
-#   connect to it is retried on another (lb_retries). A request that was sent
-#   is never retried: without the never-matching lb_retry_match, Caddy also
-#   retries every GET whose round trip failed, and that GET may have run.
+# - No retries. Until the next check notices a dead process (at most one
+#   interval), requests picked for it fail with 502. Retrying only dial failures
+#   (lb_retries plus a never-matching lb_retry_match) still replays a GET that
+#   reached a process: on a kept-alive connection Go's transport re-sends a
+#   GET whose upstream closed before answering, that re-send fails to dial,
+#   and Caddy retries the dial failure on another process. Measured in
+#   proxyUpstreams.test.ts; not changed here.
 (api_pool) {
   to {$MULTI_API_UPSTREAMS:api:3001 api-2:3001}
   lb_policy round_robin
-  lb_retries 2
-  lb_retry_match {
-    expression `false`
-  }
   health_uri /health/serving
   health_interval 2s
   health_timeout 2s

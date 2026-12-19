@@ -281,13 +281,11 @@ describe('docker/Caddyfile.multi-api.test against docker/Caddyfile.prod', () => 
     // `least_conn` counts every proxied agent socket, so the process holding
     // more sockets got almost no requests and every new socket.
     expect(pool.filter((l) => l.startsWith('lb_policy '))).toEqual(['lb_policy round_robin']);
-    // A dial failure (the process is gone, nothing was sent) is retried on
-    // another upstream; a request that may have reached a process never is:
-    // without the never-matching `lb_retry_match`, Caddy also retries every GET
-    // whose round trip failed.
-    expect(pool).toContain('lb_retries 2');
-    expect(block(pool, 'lb_retry_match {')).toEqual(['expression `false`']);
-    expect(pool.filter((l) => /^(lb_try_duration|fail_duration|max_fails|unhealthy_)/.test(l))).toEqual([]);
+    // No retry and no passive ejection. A request that may have reached a
+    // process is never replayed: even a dial-failures-only retry replays a GET
+    // that a process held when it died (proxyUpstreams.test.ts measures it).
+    expect(pool.filter((l) => /^(lb_retr|lb_try_|fail_duration|max_fails|unhealthy_)/.test(l))).toEqual([]);
+    expect(pool).toContain('health_interval 2s');
   });
 
 });

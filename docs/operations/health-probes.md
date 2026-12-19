@@ -6,6 +6,9 @@ Breeze exposes process liveness separately from admission readiness:
 - `GET /ready` and `GET /health/ready` are identical admission aliases backed
   by one evaluator. They require the database, Redis, and every required queue
   consumer to be runnable.
+- `GET /health/serving` reports that the API process takes new requests: 200
+  while it does, 503 (`{"status":"shutting-down"}`) from the moment it begins
+  shutting down. It checks nothing outside the process.
 
 A stopped, Redis-disconnected, missing, or initialization-failed required
 consumer removes the API from admission while the liveness endpoints remain
@@ -16,6 +19,38 @@ available.
 The deploy admission gate (`scripts/prod/deploy.sh`) and any external load
 balancer use `/ready`. Both can withhold traffic from an API whose workers are
 not attached without stopping anything else from running.
+
+**A proxy with more than one API upstream health-checks `/health/serving`,
+not `/ready`** (#14533; today only the test topology
+`docker/Caddyfile.multi-api.test`, and the shipped one of #14260 after it). The
+proxy should take a process out of the rotation only for a fault of that
+process: it is not alive, or it is shutting down. `/ready` measures what every
+process shares (the database, Redis, request-pool queueing, the queue
+consumers), so one shared fault fails it on every process at once and the
+proxy, with no upstream left, answers 503 itself. Lab gate L2 measured that at
+2,000 agents on two processes: the readiness database probe queued behind agent
+work and missed its timeout everywhere, and about 47 % of console requests got
+the proxy's 503, where one process with no health-checking proxy kept the
+console answering. The two-process suite reproduces it by freezing the
+database: with `/ready` every request through the proxy is a 503, with
+`/health/serving` every one is a 200. A shared fault is the API's to answer,
+request by request (pool lanes, admission), not the proxy's to turn into a
+total outage.
+
+`/health` and `/health/live` cannot stand in: after `server.close()` a
+connection the proxy already holds is still served through the shutdown drain
+(`SHUTDOWN_DRAIN_MS`, 5 s), and they answer 200 on it. `/health/serving`
+answers 503 on it, so the proxy stops sending new requests there. It is
+unauthenticated and says nothing beyond serving or shutting down; it is exempt
+from the per-address rate limit (the proxy probes every upstream every few
+seconds from one address) and from the HTTPS redirect, like the other probes.
+
+A process that dies is taken out at the next failed check (2 s interval). Until
+then the proxy still picks it and those requests fail with 502: the proxy
+retries nothing. Retrying only dial failures would still replay a GET that
+reached a process: on a kept-alive connection Go's transport re-sends a GET
+whose upstream closed before answering, that re-send fails to dial, and the
+proxy retries the dial failure on another process. Agents retry on their own.
 
 **The `api` container healthchecks `/health`, not `/ready`.** Compose offers a single
 dependency condition, `service_healthy`, and it gates STARTUP: `caddy`, `web`

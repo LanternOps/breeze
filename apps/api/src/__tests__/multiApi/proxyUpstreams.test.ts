@@ -148,19 +148,24 @@ describe('the proxy in front of two API processes (#14533)', () => {
       }
     }, 300_000);
 
-    it('a request sent to a process that has just died is answered by the other one', async () => {
+    it('stops picking a process that has died once its health check has failed', async () => {
       docker('kill', API_2_CONTAINER);
+      const killedAt = Date.now();
       try {
-        const statuses: number[] = [];
-        const until = Date.now() + 3_000;
-        while (Date.now() < until) {
-          statuses.push(await status(`${PROXY}${COUNTED}`));
+        // Until the next check, requests picked for the dead process fail:
+        // the proxy retries nothing (see the next case for why).
+        const first: number[] = [];
+        while (Date.now() - killedAt < PROXY_CHECK_MS) {
+          first.push(await status(`${PROXY}${COUNTED}`));
           await sleep(10);
         }
-        console.log(`[multi-api] proxy ${COUNTED} in the 3 s after a kill: ${JSON.stringify(tally(statuses))}`);
-        // Before the next health check the proxy still picks the dead process;
-        // a dial failure is retried on the other one.
-        expect(tally(statuses)).toEqual({ 200: statuses.length });
+        const after: number[] = [];
+        while (Date.now() - killedAt < PROXY_CHECK_MS + 3_000) {
+          after.push(await status(`${PROXY}${COUNTED}`));
+          await sleep(10);
+        }
+        console.log(`[multi-api] proxy ${COUNTED} after a kill: first ${PROXY_CHECK_MS} ms ${JSON.stringify(tally(first))}, next 3 s ${JSON.stringify(tally(after))}`);
+        expect(tally(after)).toEqual({ 200: after.length });
       } finally {
         await restartApi2();
       }
@@ -168,7 +173,11 @@ describe('the proxy in front of two API processes (#14533)', () => {
 
     it('never sends a request again once it may have reached a process', async () => {
       // A frozen process still accepts connections, so a request sent to it is
-      // written and then never answered: it may have run.
+      // written and then never answered: it may have run. With
+      // `lb_retries` (even with a never-matching `lb_retry_match`) this GET is
+      // answered 200 by api-1: Go's transport re-sends it on a new connection
+      // to the dead process, that dial fails, and Caddy retries the dial
+      // failure elsewhere.
       const before = await served(API_1);
       docker('pause', API_2_CONTAINER);
       try {
