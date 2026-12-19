@@ -213,7 +213,7 @@ describe('the agent of a proxied page moves (#13656 W3b)', () => {
     const passed = await gate();
     if (!passed.ok) throw new Error('the gates refused');
     live(false);
-    awaitAgentReturn('agent-1', false, () => {});
+    awaitAgentReturn('agent-1', () => false, () => {});
     try {
       expect(await gate()).toEqual({ ok: false, status: 502, message: 'Bridge agent offline', reason: 'agent_offline' });
       sendCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'agent offline' });

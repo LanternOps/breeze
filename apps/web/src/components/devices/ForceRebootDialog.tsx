@@ -7,7 +7,7 @@ import type { ReauthTier } from '../settings/StepUpPrompt';
 import { discoverReauthTier } from '../../lib/reauthTier';
 import { mintStepUpGrant, StepUpMintError } from '../../lib/mfaStepUp';
 import { forceRebootDevice } from '../../services/deviceActions';
-import type { OSType } from './DeviceList';
+import type { OSType } from './deviceTypes';
 import RestartBitLockerChoiceBox from './RestartBitLockerChoiceBox';
 import { isWindowsOs } from './restartBitLockerChoice';
 import '../../lib/i18n';

@@ -96,6 +96,18 @@ export async function metric(base: string, name: string): Promise<number> {
   return Number(line.slice(name.length + 1));
 }
 
+/** One labelled sample from a process's own metrics, e.g. `result="overflow"`. */
+export async function labelledMetric(base: string, name: string, labels: string): Promise<number> {
+  const res = await fetch(`${base}/metrics/scrape`, {
+    headers: { authorization: `Bearer ${setting('METRICS_SCRAPE_TOKEN')}` },
+  });
+  const body = await res.text();
+  if (res.status !== 200) throw new Error(`scrape ${base}: HTTP ${res.status}`);
+  const line = body.split('\n').find((l) => l.startsWith(`${name}{${labels}} `));
+  if (!line) throw new Error(`scrape ${base}: no ${name}{${labels}}`);
+  return Number(line.slice(line.lastIndexOf(' ') + 1));
+}
+
 /**
  * Requests a process answered, from its own `http_requests_total`, summed over
  * the route templates that start with `prefix`: which process served a request.
@@ -148,6 +160,23 @@ export async function ownerOf(redis: Redis, agentId: string): Promise<string | u
 
 export interface CommandRow { id: string; type: string; status: string }
 
+/**
+ * Empties the per-user request budget and the per-address ceiling of signed-in
+ * requests (middleware/rateLimitBudget.ts, globalRateLimit.ts): each file runs
+ * as the one bootstrap admin from one address, and a case that makes hundreds
+ * of requests would refuse the next minute of the suite. No suite here tests
+ * those limits.
+ */
+export async function resetRequestBudgets(): Promise<void> {
+  const redis = openRedis();
+  try {
+    const budgets = [...await redis.keys('rl:session:*'), ...await redis.keys('global:session:*')];
+    if (budgets.length > 0) await redis.del(budgets);
+  } finally {
+    redis.disconnect();
+  }
+}
+
 export class Admin {
   private constructor(private readonly token: string) {}
 
@@ -161,6 +190,8 @@ export class Admin {
     } finally {
       redis.disconnect();
     }
+    // Nor the request budgets: a file that spends the admin's minute must not refuse the next one's requests.
+    await resetRequestBudgets();
     const body = JSON.stringify({
       email: setting('BREEZE_BOOTSTRAP_ADMIN_EMAIL'), password: setting('BREEZE_BOOTSTRAP_ADMIN_PASSWORD'),
     });
@@ -229,6 +260,8 @@ export class SimAgent {
   respond: (command: CommandFrame) => string | undefined = () => undefined;
   /** Refuses a command with this error. A `terminal_stop` or `tunnel_close` that is not refused is done, as by the Go agent. */
   refuse: (command: CommandFrame) => string | undefined = () => undefined;
+  /** Takes a command (it is done) without answering it yet, as an agent whose answer is slow. */
+  silent: (command: CommandFrame) => boolean = () => false;
   private socket: WebSocket | null = null;
 
   private constructor(
@@ -271,6 +304,7 @@ export class SimAgent {
         if (!frame.id) return;
         const command = { id: frame.id, type: frame.type ?? '' };
         this.received.push(command);
+        if (this.silent(command)) return;
         const error = this.refuse(command);
         if (error !== undefined || command.type === 'terminal_stop' || command.type === 'tunnel_close') {
           socket.send(JSON.stringify({ type: 'command_result', commandId: command.id, ...(error === undefined ? { status: 'completed' } : { status: 'failed', error }) }));

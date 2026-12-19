@@ -7,7 +7,7 @@ import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { asList } from '@/lib/asList';
 import { DEVICE_ROLES, getDeviceRoleLabel, getDeviceRoleIcon, type DeviceRole } from '@/lib/deviceRoles';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 export interface ManualAssetOrgOption {
   id: string;

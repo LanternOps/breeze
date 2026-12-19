@@ -104,12 +104,14 @@ describe('IncidentsPage feed', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
-  it('renders the static hint when linkOut is null on a finding row', async () => {
+  it('links the promote hint to the EDR page when linkOut is null on a finding row (#14482)', async () => {
     fetchWithAuth.mockResolvedValueOnce(feed([findingRow]));
     render(<IncidentsPage />);
     await waitFor(() => expect(screen.getByText('Bad login', { exact: false })).toBeInTheDocument());
 
-    expect(screen.getByText('Promote from the EDR view')).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'Promote from the EDR view' });
+    expect(link).toHaveAttribute('href', '/security/edr');
+    expect(link).not.toHaveAttribute('target');
     expect(screen.queryByRole('link', { name: /View in/ })).toBeNull();
   });
 });

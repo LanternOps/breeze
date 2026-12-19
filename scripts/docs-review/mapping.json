@@ -2042,7 +2042,7 @@
       ]
     },
     {
-      "pattern": "apps/web/src/components/devices/DeviceList.tsx",
+      "pattern": "apps/web/src/components/devices/list/DeviceListView.tsx",
       "docs": [
         "features/devices.mdx"
       ]
