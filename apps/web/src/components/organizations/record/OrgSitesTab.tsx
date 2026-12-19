@@ -4,6 +4,7 @@ import SiteList from '@/components/settings/SiteList';
 import SiteModals from '@/components/settings/SiteModals';
 import { useSiteCrud } from '@/components/settings/useSiteCrud';
 import { navigateTo } from '@/lib/navigation';
+import { siteRecordHref } from '@/lib/siteLinks';
 import { handleSessionExpired } from '@/stores/auth';
 
 export interface OrgSitesTabProps {
@@ -59,7 +60,7 @@ export default function OrgSitesTab({ orgId, orgName, onSitesChanged }: OrgSites
         <SiteList
           sites={siteCrud.sites}
           onAddSite={siteCrud.openAdd}
-          onEdit={siteCrud.openEdit}
+          onEdit={(site) => void navigateTo(siteRecordHref(site.id, 'details') ?? `/settings/sites/${site.id}#details`)}
           onDelete={siteCrud.openDelete}
           onSiteClick={(site) => void navigateTo(`/settings/sites/${site.id}`)}
         />

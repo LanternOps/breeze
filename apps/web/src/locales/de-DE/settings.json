@@ -7407,9 +7407,6 @@
       "unsaved": "Nicht gespeicherte Änderungen",
       "savedAt": "Gespeichert bei {{time}}"
     },
-    "sidebar": {
-      "title": "Standort-Einstellungen"
-    },
     "tabs": {
       "details": "Details",
       "policies": "Konfigurationsrichtlinien",
@@ -7434,7 +7431,8 @@
       "policy": "Richtlinie",
       "selectPolicy": "Wählen Sie eine Richtlinie aus...",
       "assigning": "Zuweisen...",
-      "assign": "Richtlinie zuweisen"
+      "assign": "Richtlinie zuweisen",
+      "remove": "Richtlinienzuweisung entfernen"
     },
     "devices": {
       "title": "Geräte",
@@ -7442,6 +7440,31 @@
       "viewAll": "Alle Geräte anzeigen"
     },
     "allContactsLink": "Alle Kontakte dieses Kunden"
+  },
+  "siteRecord": {
+    "tabs": {
+      "overview": "Übersicht"
+    },
+    "header": {
+      "scopeLine": "Die Kopfzeile zeigt {{currentOrg}}; diese Seite zeigt {{orgName}}",
+      "scopeLineAll": "Die Kopfzeile zeigt alle Organisationen; diese Seite zeigt {{orgName}}",
+      "edit": "Bearbeiten"
+    },
+    "states": {
+      "forbiddenTitle": "Sie haben keinen Zugriff auf diesen Standort",
+      "forbiddenDescription": "Dieser Standort liegt außerhalb Ihrer Organisation oder der Standorte, die Sie öffnen dürfen. Fragen Sie bei Bedarf einen Administrator.",
+      "notFoundTitle": "Dieser Standort wurde nicht gefunden",
+      "notFoundDescription": "Er wurde möglicherweise gelöscht, oder der Link ist falsch.",
+      "errorTitle": "Dieser Standort konnte nicht geladen werden",
+      "errorDescription": "Beim Lesen des Standorts ist ein Fehler aufgetreten. Versuchen Sie es erneut."
+    },
+    "overview": {
+      "factsTitle": "Standortdetails",
+      "notSet": "Nicht festgelegt",
+      "ticketsFor": "Tickets für {{orgName}}",
+      "ticketsForOrg": "Tickets der Organisation",
+      "couldNotLoad": "Konnte nicht geladen werden"
+    }
   },
   "siteForm": {
     "description": "Es ist nur der Standort-Name erforderlich. Adresse und Kontakt sind optional – Sie können diese später ausfüllen.",
