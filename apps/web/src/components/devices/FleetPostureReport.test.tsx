@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import FleetPostureReport from './FleetPostureReport';
 import { fetchWithAuth } from '../../stores/auth';
+import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -205,5 +206,23 @@ describe('FleetPostureReport', () => {
     await waitFor(() => {
       expect(screen.getByText(/retry/i)).toBeTruthy();
     });
+  });
+});
+
+describe('FleetPostureReport across an organization switch (#14316)', () => {
+  it('keeps the category tab and drops the drill-down keys of the old organization', () => {
+    mockSummaries(summaryPayload());
+    window.location.hash = '#backup&posture.sort=name&posture.page=3';
+    const { unmount } = render(<FleetPostureReport />);
+    expect(orgSwitchKeptHash()).toBe('backup');
+    unmount();
+    expect(orgSwitchKeptHash()).toBeNull();
+  });
+
+  it('keeps nothing when the hash names no known category', () => {
+    mockSummaries(summaryPayload());
+    window.location.hash = '#posture.page=3';
+    render(<FleetPostureReport />);
+    expect(orgSwitchKeptHash()).toBeNull();
   });
 });
