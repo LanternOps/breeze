@@ -164,6 +164,20 @@ describe('a Device Group condition starts empty (#14316)', () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ field: 'groupId', value: '' }));
   });
 
+  it('a list operator on the group field still starts as an empty list', () => {
+    const onChange = vi.fn();
+    render(
+      <ConditionRow
+        value={{ field: 'groupId', operator: 'equals', value: 'g-1' }}
+        filterFields={[groupField, otherEnum]}
+        onChange={onChange}
+        onRemove={vi.fn()}
+      />,
+    );
+    fireEvent.change(screen.getAllByRole('combobox')[0]!, { target: { value: 'in' } });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ operator: 'in', value: [] }));
+  });
+
   it('other enums still start at their first value', () => {
     const onChange = vi.fn();
     render(

@@ -37,7 +37,7 @@ export function ConditionRow({
         operator: defaultOperator,
         value: field.key === 'software.version'
           ? { name: '', version: '' }
-          : startsEmpty(field) ? '' : getDefaultValue(field.type, defaultOperator, field.enumValues)
+          : getDefaultValue(field.type, defaultOperator, startsEmpty(field) ? undefined : field.enumValues)
       });
     }
   };
@@ -55,7 +55,7 @@ export function ConditionRow({
       operator,
       value: shape === 'none'
         ? ''
-        : keep ? value.value : startsEmpty(selectedField) ? '' : getDefaultValue(selectedField.type, operator, selectedField.enumValues)
+        : keep ? value.value : getDefaultValue(selectedField.type, operator, startsEmpty(selectedField) ? undefined : selectedField.enumValues)
     });
   };
 
