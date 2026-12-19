@@ -54,6 +54,8 @@ describe('SiteDevicesTab (#14516)', () => {
       { field: 'siteId', operator: 'equals', value: SITE_ID },
     ]);
     expect(pinned.props?.list.preset?.label).toBe('Site: Main Office');
+    // The fleet page works in the header's organization, so no "Open in Devices" link.
+    expect(pinned.props?.list.preset?.openInDevicesFilter).toBeNull();
   });
 
   it('forces no class: the site filter applies to every device class', () => {

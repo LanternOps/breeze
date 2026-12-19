@@ -56,6 +56,8 @@ export default function SiteDevicesTab({ site }: { site: SiteRecordSite }) {
           preset: {
             filter: { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: site.id }] },
             label: t('siteDevicesTab.presetLabel', { name: site.name }),
+            // "Open in Devices" would open the header's organization, not this site's: offer none.
+            openInDevicesFilter: null,
           },
           emptyState: (
             <div data-testid="site-devices-empty" className="flex flex-col items-start gap-3 p-6 text-sm">
