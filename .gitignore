@@ -154,3 +154,6 @@ apps/api/tool-capture.raw.jsonl
 apps/api/tool-eval-report.json
 apps/api/tool-eval-summary.md
 apps/api/.ai-reports/
+
+# Python bytecode
+__pycache__/

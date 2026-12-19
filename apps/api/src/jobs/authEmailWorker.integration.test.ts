@@ -18,7 +18,7 @@
  *     -e POSTGRES_PASSWORD=breeze_test -e POSTGRES_DB=breeze_test -p 55432:5432 \
  *     --tmpfs /var/lib/postgresql/data:rw,size=512m postgres:16-alpine
  *   docker run -d --name breeze-redis-task5 -p 56380:6379 redis:8-alpine
- *   export PATH="$HOME/.nvm/versions/node/v22.20.0/bin:$PATH"
+ *   export PATH="$HOME/.nvm/versions/node/v26.15.0/bin:$PATH"
  *   cd apps/api && \
  *   DATABASE_URL=postgresql://breeze_test:breeze_test@localhost:55432/breeze_test \
  *   DATABASE_URL_APP=postgresql://breeze_app:breeze_test@localhost:55432/breeze_test \

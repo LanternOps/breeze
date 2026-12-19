@@ -163,7 +163,7 @@ services:
   # Not published; only the API processes reach it.
   llm-stub:
     container_name: breeze-multi-api-llm-stub
-    image: node:22-alpine
+    image: node:26-alpine
     pull_policy: missing
     command: ["node", "/stub/llmStub.mjs"]
     volumes:

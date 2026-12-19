@@ -107,7 +107,7 @@ function upgradesOpenssl(bodies: string[]): boolean {
 
 /**
  * A digest-pinned node Alpine base, e.g.
- * `node:24-alpine@sha256:d32cdf61...`. The digest pin is what freezes the
+ * `node:26-alpine@sha256:<digest>`. The digest pin is what freezes the
  * package set and therefore what creates the exposure this guard covers.
  */
 const PINNED_NODE_ALPINE_RE = /^node:[^\s@]*-alpine@sha256:[0-9a-f]{64}$/;
@@ -193,7 +193,7 @@ function parseStages(source: string): Stage[] {
   for (const rawLine of joined.split('\n')) {
     const line = rawLine.trim();
     if (line.startsWith('#')) continue;
-    // Leading flags (`FROM --platform=$BUILDPLATFORM node:24-alpine AS x`) must
+    // Leading flags (`FROM --platform=$BUILDPLATFORM node:26-alpine AS x`) must
     // be skipped, or the flag itself is read as the base ref and the image
     // silently drops out of scope — the exact blind spot this guard exists to
     // close. Nothing in the repo builds multi-arch this way today; this is here
@@ -277,9 +277,9 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
     // whole suite would pass on the exact bug it is meant to catch.
     const discarded = parseStages(
       [
-        'FROM node:24-alpine@sha256:' + 'a'.repeat(64) + ' AS build',
+        'FROM node:26-alpine@sha256:' + 'a'.repeat(64) + ' AS build',
         'RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client',
-        'FROM node:24-alpine@sha256:' + 'a'.repeat(64) + ' AS runner',
+        'FROM node:26-alpine@sha256:' + 'a'.repeat(64) + ' AS runner',
         'COPY --from=build /app /app',
       ].join('\n'),
     );
@@ -289,7 +289,7 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
     // ...while an upgrade inherited through `FROM base` is correctly credited.
     const inherited = parseStages(
       [
-        'FROM node:24-alpine@sha256:' + 'a'.repeat(64) + ' AS base',
+        'FROM node:26-alpine@sha256:' + 'a'.repeat(64) + ' AS base',
         'RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client',
         'FROM base AS runner',
         'CMD ["node", "index.js"]',
@@ -366,7 +366,7 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
     // read-executor Dockerfile that silently lost its OpenSSL upgrade would
     // pass the full hardening script undetected.
     const good = [
-      'FROM node:24-alpine@sha256:' + 'a'.repeat(64) + ' AS runner',
+      'FROM node:26-alpine@sha256:' + 'a'.repeat(64) + ' AS runner',
       'RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client && \\',
       '    rm -rf /tmp',
     ].join('\n');
@@ -375,7 +375,7 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
     expect(result.status, result.stderr).toBe(0);
 
     const missing = [
-      'FROM node:24-alpine@sha256:' + 'a'.repeat(64) + ' AS runner',
+      'FROM node:26-alpine@sha256:' + 'a'.repeat(64) + ' AS runner',
       'CMD ["node", "index.js"]',
     ].join('\n');
     const missingResult = checkOpensslUpgradePolicy(missing);
@@ -384,7 +384,7 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
     expect(missingResult.stderr).toMatch(/must contain exactly: apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client/);
 
     const commentedOut = [
-      'FROM node:24-alpine@sha256:' + 'a'.repeat(64) + ' AS runner',
+      'FROM node:26-alpine@sha256:' + 'a'.repeat(64) + ' AS runner',
       '# RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client',
       'CMD ["node", "index.js"]',
     ].join('\n');
@@ -394,7 +394,7 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
     expect(commentedResult.stderr).toMatch(/must contain exactly: apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client/);
 
     const halfPresent = [
-      'FROM node:24-alpine@sha256:' + 'a'.repeat(64) + ' AS runner',
+      'FROM node:26-alpine@sha256:' + 'a'.repeat(64) + ' AS runner',
       'RUN apk upgrade --no-cache libcrypto3',
     ].join('\n');
     const halfResult = checkOpensslUpgradePolicy(halfPresent);
@@ -440,14 +440,14 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
     const digest = 'a'.repeat(64);
     const stages = parseStages(
       [
-        `FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:${digest} AS build`,
+        `FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:${digest} AS build`,
         'RUN pnpm build',
-        `FROM --platform=$TARGETPLATFORM node:24-alpine@sha256:${digest} AS runner`,
+        `FROM --platform=$TARGETPLATFORM node:26-alpine@sha256:${digest} AS runner`,
         'RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client',
       ].join('\n'),
     );
 
-    expect(effectiveBaseRef(stages)).toBe(`node:24-alpine@sha256:${digest}`);
+    expect(effectiveBaseRef(stages)).toBe(`node:26-alpine@sha256:${digest}`);
     expect(PINNED_NODE_ALPINE_RE.test(effectiveBaseRef(stages))).toBe(true);
   });
 
@@ -471,12 +471,12 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
       'apps/web/Dockerfile': 'covered',
       'docker/Dockerfile.api': 'covered',
       // Floating tag: re-pulls upstream fixes on every rebuild, never shipped.
-      'docker/Dockerfile.api.dev': 'node:24-alpine',
+      'docker/Dockerfile.api.dev': 'node:26-alpine',
       // Packaging-only image, non-node base, not a runtime for our code.
       'docker/Dockerfile.binaries': 'alpine:3.24',
-      'docker/Dockerfile.portal.dev': 'node:24-alpine',
+      'docker/Dockerfile.portal.dev': 'node:26-alpine',
       'docker/Dockerfile.web': 'covered',
-      'docker/Dockerfile.web.dev': 'node:24-alpine',
+      'docker/Dockerfile.web.dev': 'node:26-alpine',
     });
   });
 });

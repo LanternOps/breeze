@@ -13,7 +13,7 @@
  * rejected and mints no tokens.
  *
  * Run:
- *   export PATH="$HOME/.nvm/versions/node/v22.20.0/bin:$PATH"
+ *   export PATH="$HOME/.nvm/versions/node/v26.15.0/bin:$PATH"
  *   cd apps/api && pnpm vitest run --config vitest.integration.config.ts \
  *     src/__tests__/integration/pendingMfaEpoch.integration.test.ts
  */

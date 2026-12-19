@@ -1,6 +1,6 @@
 # Breeze analysis runtime
 
-A build-time provisioned Vercel Sandbox image with Python 3.13, Node 24, Bash,
+A build-time provisioned Vercel Sandbox image with Python 3.13, Node 26, Bash,
 pandas, numpy, openpyxl, python-docx, ReportLab, pypdf, pdfplumber, Poppler, DejaVu fonts, jq, ripgrep and sqlite3. No packages are
 installed during an analysis run. Breeze still creates each sandbox with
 `networkPolicy: 'deny-all'` and `persistent: false`.

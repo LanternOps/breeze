@@ -23,7 +23,7 @@
  *
  * Run (Docker required — no Docker in the default agent sandbox; this runs in CI):
  *   docker compose -f docker-compose.test.yml up -d
- *   export PATH="$HOME/.nvm/versions/node/v22.20.0/bin:$PATH"
+ *   export PATH="$HOME/.nvm/versions/node/v26.15.0/bin:$PATH"
  *   cd apps/api && pnpm vitest run --config vitest.integration.config.ts \
  *     src/services/platformAdminBootstrap.integration.test.ts
  */

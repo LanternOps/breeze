@@ -24095,7 +24095,7 @@
       {
         "heading": "API Server (Hono)",
         "anchor": "api-server-hono",
-        "text": "The API is a TypeScript application built with [Hono](https://hono.dev) running on Node.js >= 22.22.2. It handles:\n\n- REST endpoints for all CRUD operations\n- WebSocket connections from agents (telemetry, commands, terminal)\n- WebSocket connections from browsers (real-time updates, terminal relay)\n- JWT authentication with refresh tokens\n- RBAC permission checks on every request\n\nKey paths:\n- `apps/api/src/routes/` — Route handlers\n- `apps/api/src/middleware/` — Auth, rate limiting, tenant scoping\n- `apps/api/src/services/` — Business logic\n- `apps/api/src/db/schema/` — Drizzle ORM schema definitions"
+        "text": "The API is a TypeScript application built with [Hono](https://hono.dev) running on Node.js >= 26.15.0. It handles:\n\n- REST endpoints for all CRUD operations\n- WebSocket connections from agents (telemetry, commands, terminal)\n- WebSocket connections from browsers (real-time updates, terminal relay)\n- JWT authentication with refresh tokens\n- RBAC permission checks on every request\n\nKey paths:\n- `apps/api/src/routes/` — Route handlers\n- `apps/api/src/middleware/` — Auth, rate limiting, tenant scoping\n- `apps/api/src/services/` — Business logic\n- `apps/api/src/db/schema/` — Drizzle ORM schema definitions"
       },
       {
         "heading": "Web Dashboard (Astro + React)",
@@ -24164,7 +24164,7 @@
       {
         "heading": "Architecture at a Glance",
         "anchor": "architecture-at-a-glance",
-        "text": "```\n┌─────────────┐     HTTPS/WSS     ┌──────────────────────────────────────┐\n│ Breeze Agent │ ◄──────────────► │           Breeze API (Hono)           │\n│   (Go)       │                  │  ┌────────┐  ┌───────┐  ┌─────────┐  │\n└─────────────┘                   │  │Postgres│  │ Redis │  │ BullMQ  │  │\n                                  │  └────────┘  └───────┘  └─────────┘  │\n┌─────────────┐     HTTPS         └──────────────────────────────────────┘\n│  Dashboard   │ ◄──────────────►  Astro + React Islands (SSR)\n│  (Browser)   │\n└─────────────┘\n```\n\n| Layer | Technology |\n|---|---|\n| **Frontend** | Astro 5 + React Islands |\n| **API** | Hono (TypeScript) on Node >= 22.22.2 |\n| **Database** | PostgreSQL (16 by default; 17 and 18 supported) + Drizzle ORM |\n| **Queue** | BullMQ + Redis 8 |\n| **Agent** | Go (cross-platform binary) |\n| **Real-time** | WebSocket + HTTP polling |\n| **Remote Access** | WebRTC (with optional TURN relay) |"
+        "text": "```\n┌─────────────┐     HTTPS/WSS     ┌──────────────────────────────────────┐\n│ Breeze Agent │ ◄──────────────► │           Breeze API (Hono)           │\n│   (Go)       │                  │  ┌────────┐  ┌───────┐  ┌─────────┐  │\n└─────────────┘                   │  │Postgres│  │ Redis │  │ BullMQ  │  │\n                                  │  └────────┘  └───────┘  └─────────┘  │\n┌─────────────┐     HTTPS         └──────────────────────────────────────┘\n│  Dashboard   │ ◄──────────────►  Astro + React Islands (SSR)\n│  (Browser)   │\n└─────────────┘\n```\n\n| Layer | Technology |\n|---|---|\n| **Frontend** | Astro 5 + React Islands |\n| **API** | Hono (TypeScript) on Node >= 26.15.0 |\n| **Database** | PostgreSQL (16 by default; 17 and 18 supported) + Drizzle ORM |\n| **Queue** | BullMQ + Redis 8 |\n| **Agent** | Go (cross-platform binary) |\n| **Real-time** | WebSocket + HTTP polling |\n| **Remote Access** | WebRTC (with optional TURN relay) |"
       },
       {
         "heading": "Finding Settings",
@@ -24212,7 +24212,7 @@
       {
         "heading": "Node.js & pnpm (Development Only)",
         "anchor": "nodejs--pnpm-development-only",
-        "text": "Node.js and pnpm are **not required for standard Docker deployments** — the API container handles database migrations automatically on startup via `AUTO_MIGRATE=true` (the default).\n\nYou only need these tools if you are doing local development or managing migrations manually:\n\n```bash\n# Install Node.js >= 22.22.2 (pinned to 22.23.2 in .nvmrc)\ncurl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -\nsudo apt-get install -y nodejs\n\n# Install pnpm\nnpm install -g pnpm@10\n```"
+        "text": "Node.js and pnpm are **not required for standard Docker deployments** — the API container handles database migrations automatically on startup via `AUTO_MIGRATE=true` (the default).\n\nYou only need these tools if you are doing local development or managing migrations manually:\n\n```bash\n# Install Node.js >= 26.15.0 (pinned in .nvmrc)\ncurl -fsSL https://deb.nodesource.com/setup_26.x | sudo -E bash -\nsudo apt-get install -y nodejs\n\n# Install pnpm\nnpm install -g pnpm@10\n```"
       },
       {
         "heading": "Git",
@@ -28356,7 +28356,7 @@
       {
         "heading": "Docker Hardening",
         "anchor": "docker-hardening",
-        "text": "| Control | Implementation |\n|---------|----------------|\n| **Base image** | `node:24-alpine` (current LTS, minimal attack surface) |\n| **Multi-stage build** | `deps → builder → runner` (no build tools in production) |\n| **Non-root execution** | Dedicated `hono` user (UID 1001), `nodejs` group (GID 1001) |\n| **File ownership** | `--chown=hono:nodejs` on all copied assets |\n| **Minimal exposure** | Single port (3001) exposed |"
+        "text": "| Control | Implementation |\n|---------|----------------|\n| **Base image** | `node:26-alpine` (current LTS, minimal attack surface) |\n| **Multi-stage build** | `deps → builder → runner` (no build tools in production) |\n| **Non-root execution** | Dedicated `hono` user (UID 1001), `nodejs` group (GID 1001) |\n| **File ownership** | `--chown=hono:nodejs` on all copied assets |\n| **Minimal exposure** | Single port (3001) exposed |"
       },
       {
         "heading": "TLS Termination",
