@@ -5,7 +5,7 @@ import {
   updateTicketSchema, changeTicketStatusSchema,
   assignTicketSchema, addTicketCommentSchema, listTicketsQuerySchema,
   ticketCategoryInputSchema, bulkTicketActionSchema, editCommentSchema, moveTicketOrgSchema,
-  createTicketFromChatSchema
+  createTicketFromChatSchema, TICKET_STATUS_TRANSITIONS
 } from './tickets';
 
 describe('ticket validators', () => {
@@ -489,5 +489,18 @@ describe('W03 provenance keys are not on the staff HTTP schemas (#4176)', () => 
     expect(updated).not.toHaveProperty('deviceLinkSource');
     expect(updated).not.toHaveProperty('requesterVerification');
     expect(updated).not.toHaveProperty('deviceLinkConfirmedBy');
+  });
+});
+
+describe('TICKET_STATUS_TRANSITIONS', () => {
+  it('equals the server lifecycle table', () => {
+    expect(TICKET_STATUS_TRANSITIONS).toEqual({
+      new: ['open', 'pending', 'on_hold', 'resolved', 'closed'],
+      open: ['pending', 'on_hold', 'resolved', 'closed'],
+      pending: ['open', 'on_hold', 'resolved', 'closed'],
+      on_hold: ['open', 'pending', 'resolved', 'closed'],
+      resolved: ['open', 'closed'],
+      closed: ['open'],
+    });
   });
 });

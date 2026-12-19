@@ -30,7 +30,7 @@ import { noteAssistStaffActivity } from './assistRequests/activity';
 import { touchTicketForPublicReply } from './ticketReplyActivity';
 import type { AddinTicketSummary, AiPrivateNotePurpose, DeviceLinkSource, RequesterVerification, TicketReplyClass, TicketType } from '@breeze/shared';
 import { defaultTicketTypeForSource } from './ticketType';
-import { fromMinorUnits, TICKET_ATTACHMENT_LIMITS, toMinorUnits } from '@breeze/shared';
+import { fromMinorUnits, TICKET_ATTACHMENT_LIMITS, TICKET_STATUS_TRANSITIONS, toMinorUnits } from '@breeze/shared';
 import { markRequestAuditWritten } from './auditRequestTracking';
 import { scrubAlertText } from '../utils/endpointDisplay';
 import { LIVE_TICKET_WRITE, isImportWrite, type ImportTicketWriteMode, type TicketWriteMode } from './ticketWriteMode';
@@ -52,15 +52,8 @@ export type { OpenWindow, TicketWriteMode } from './ticketWriteMode';
 export type TicketStatus = (typeof ticketStatusEnum.enumValues)[number];
 export type TicketSource = (typeof ticketSourceEnum.enumValues)[number];
 
-// Lifecycle per spec §2 (docs/superpowers/specs/ticketing/2026-06-09-native-ticketing-design.md). Closed/resolved reopen only to 'open'; any active status can short-circuit to resolved/closed.
-export const TICKET_STATUS_TRANSITIONS: Record<TicketStatus, readonly TicketStatus[]> = {
-  new: ['open', 'pending', 'on_hold', 'resolved', 'closed'],
-  open: ['pending', 'on_hold', 'resolved', 'closed'],
-  pending: ['open', 'on_hold', 'resolved', 'closed'],
-  on_hold: ['open', 'pending', 'resolved', 'closed'],
-  resolved: ['open', 'closed'],
-  closed: ['open']
-};
+// Moved to @breeze/shared so the web status select offers the same targets; re-exported for existing importers.
+export { TICKET_STATUS_TRANSITIONS };
 
 export type TicketServiceErrorStatus = 400 | 403 | 404 | 409 | 422 | 500;
 
