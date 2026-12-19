@@ -175,6 +175,12 @@ const ALLOWED_TAG_NAMES = new Set([
   // type-enforced by `tsc` and re-checked at runtime, so it can never carry a
   // tenant, device, host or path.
   'event_code',
+  // Set by the outbound event throttle (createEventThrottle) on the first event
+  // it lets through after holding others back: a bucketed count ('1-9',
+  // '10-99', '100-999', '1000+') of what Sentry did NOT receive for that
+  // signature. Without it a throttled issue's event count reads as "rare" when
+  // the condition is in fact constant. Four literal values, so bounded.
+  'throttled_prior',
   // #3836/D4: a refused official-manifest asset (binarySync) is reported as an
   // exception whose descriptive message the scrubber deletes, so the production
   // issue could not say WHICH asset was refused — and the INTENDED case
@@ -811,32 +817,111 @@ function normalizeThrottleMessage(raw: unknown): string {
  * Token bucket per signature: `burst` events immediately, then one per
  * `refillMs`. Per-process, like throttledReporter; the server log keeps the
  * unthrottled signal. Exported for test.
+ *
+ * The first event let through after others were held back carries a
+ * `throttled_prior` tag (see ALLOWED_TAG_NAMES), so the issue still shows that
+ * the condition is hotter than its event count.
  */
 export function createEventThrottle(options: { burst: number; refillMs: number; maxKeys?: number }) {
   const maxKeys = options.maxKeys ?? 1000;
-  const buckets = new Map<string, { tokens: number; updatedAt: number }>();
+  const buckets = new Map<string, { tokens: number; updatedAt: number; suppressed: number }>();
   return <T extends Record<string, any>>(event: T): T | null => {
     const key = eventThrottleSignature(event);
     const now = Date.now();
     let bucket = buckets.get(key);
     if (bucket) {
       const refill = Math.floor((now - bucket.updatedAt) / options.refillMs);
-      if (refill > 0) bucket = { tokens: Math.min(options.burst, bucket.tokens + refill), updatedAt: bucket.updatedAt + refill * options.refillMs };
+      if (refill > 0) {
+        bucket.tokens = Math.min(options.burst, bucket.tokens + refill);
+        bucket.updatedAt += refill * options.refillMs;
+      }
       buckets.delete(key);
     } else {
-      bucket = { tokens: options.burst, updatedAt: now };
+      bucket = { tokens: options.burst, updatedAt: now, suppressed: 0 };
       if (buckets.size >= maxKeys) buckets.delete(buckets.keys().next().value!);
     }
     // Re-insert so Map order tracks recency for eviction.
     buckets.set(key, bucket);
-    if (bucket.tokens <= 0) return null;
+    if (bucket.tokens <= 0) {
+      bucket.suppressed += 1;
+      return null;
+    }
     bucket.tokens -= 1;
+    if (bucket.suppressed > 0) {
+      (event as Record<string, any>).tags = { ...event.tags, throttled_prior: throttledPriorBucket(bucket.suppressed) };
+      bucket.suppressed = 0;
+    }
     return event;
   };
 }
 
-const EVENT_THROTTLE_BURST = 10;
-const EVENT_THROTTLE_REFILL_MS = 5 * 60_000;
+function throttledPriorBucket(count: number): string {
+  if (count < 10) return '1-9';
+  if (count < 100) return '10-99';
+  if (count < 1000) return '100-999';
+  return '1000+';
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+const EVENT_BUDGET_WARN_INTERVAL_MS = 60 * 60_000;
+
+/**
+ * Hard ceiling on what one process sends in a day, under the per-signature
+ * throttle. That throttle bounds each failure but not their number: an outage
+ * that breaks many code paths at once is thousands of signatures it has never
+ * seen, each entitled to a full burst. This is the only bound that holds
+ * whatever the events look like, which makes it the one that protects the
+ * quota — and so the visibility of the NEXT incident.
+ *
+ * Token bucket: starts full at `perDay`, earns one event back every
+ * `24 h / perDay`. `null` (already dropped upstream) passes through uncharged.
+ * A drop is logged, at most hourly, with the count: the server log is where the
+ * full signal lives once the budget is spent. Exported for test.
+ */
+export function createEventBudget(options: { perDay: number }) {
+  const refillMs = DAY_MS / options.perDay;
+  let tokens = options.perDay;
+  let updatedAt = Date.now();
+  let dropped = 0;
+  let lastWarnedAt: number | null = null;
+  return <T extends Record<string, any>>(event: T | null): T | null => {
+    if (event === null) return null;
+    const now = Date.now();
+    const refill = Math.floor((now - updatedAt) / refillMs);
+    if (refill > 0) {
+      tokens = Math.min(options.perDay, tokens + refill);
+      updatedAt += refill * refillMs;
+    }
+    if (tokens > 0) {
+      tokens -= 1;
+      return event;
+    }
+    dropped += 1;
+    if (lastWarnedAt === null || now - lastWarnedAt >= EVENT_BUDGET_WARN_INTERVAL_MS) {
+      console.warn(
+        `[sentry] this process has spent its error-event budget (${options.perDay}/day); `
+          + `${dropped} event(s) not sent since the last warning. The server log has them.`,
+      );
+      lastWarnedAt = now;
+      dropped = 0;
+    }
+    return null;
+  };
+}
+
+// Sized against the failure that drained the quota again after the storm fix
+// above (BREEZE-18, 4D, 4E, 51; December 2026): no storm, just conditions that
+// never clear. At the earlier one event per 5 minutes, each standing signature
+// could cost 288 events a day PER PROCESS, and a few dozen of them across the
+// fleet's containers had spent the month's quota by 11 December, leaving error
+// reporting dark until the period reset on the 19th. A condition that has not
+// changed in six hours is not news; the first burst and the `throttled_prior`
+// tag carry what matters, and four events a day keep "last seen" honest.
+const EVENT_THROTTLE_BURST = 5;
+const EVENT_THROTTLE_REFILL_MS = 6 * 60 * 60_000;
+// Per process, and a deployment runs several: the ceiling for the whole fleet
+// is this times the number of API and worker containers.
+const EVENT_BUDGET_PER_DAY = 100;
 
 function parseSampleRate(raw: string | undefined): number {
   if (!raw) return 0;
@@ -857,6 +942,7 @@ export function initSentry(): void {
 
   const tracesSampleRate = parseSampleRate(process.env.SENTRY_TRACES_SAMPLE_RATE);
   const throttleEvent = createEventThrottle({ burst: EVENT_THROTTLE_BURST, refillMs: EVENT_THROTTLE_REFILL_MS });
+  const chargeEventBudget = createEventBudget({ perDay: EVENT_BUDGET_PER_DAY });
 
   Sentry.init({
     dsn,
@@ -868,7 +954,7 @@ export function initSentry(): void {
     release: API_VERSION,
     tracesSampleRate,
     profilesSampleRate: parseSampleRate(process.env.SENTRY_PROFILES_SAMPLE_RATE),
-    beforeSend: (event) => throttleEvent(scrubEvent(event)),
+    beforeSend: (event) => chargeEventBudget(throttleEvent(scrubEvent(event))),
     beforeSendTransaction: (event) => scrubTransactionEvent(event)
   });
 
