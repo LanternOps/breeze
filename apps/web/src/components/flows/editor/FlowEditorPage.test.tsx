@@ -52,6 +52,7 @@ vi.mock('./FlowFormView', () => ({
     <div data-testid="mock-form" data-readonly={String(!!readOnly)}>
       <span data-testid="mock-form-name">{values.name}</span>
       <button type="button" data-testid="mock-form-rename" onClick={() => onChange({ ...values, name: `${values.name}!` })}>rename</button>
+      <button type="button" data-testid="mock-form-bad-cron" onClick={() => onChange({ ...values, triggers: [{ kind: 'schedule', cron: 'nope', timezone: 'UTC' }] })}>bad cron</button>
     </div>
   ),
 }));
@@ -205,6 +206,39 @@ describe('FlowEditorPage', () => {
       expect(sent.quietPeriodMinutes).toBe(0);
       expect(sent.trigger).toBeUndefined();
       expect(sent.steps).toEqual((compileFlowForm(values) as { steps: unknown }).steps);
+    });
+
+    it('a stored v2 flow saved after an unrelated edit keeps its trigger ids, filter, webhook fields and quiet period', async () => {
+      const stored = ({
+        ...(compileFlowForm(values) as Record<string, unknown>),
+        quietPeriodMinutes: 90,
+        triggers: [
+          { id: '66666666-6666-4666-8666-66666666660a', kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
+          { id: '66666666-6666-4666-8666-66666666660b', kind: 'event', eventType: 'device.online', filter: { siteName: 'HQ', count: 3, on: false } },
+          { id: '66666666-6666-4666-8666-66666666660c', kind: 'webhook', auth: 'token', devicePath: 'body.devices' },
+        ],
+      }) as { triggers: unknown };
+      api.getFlow.mockResolvedValue({ flow: flow({}, stored), validation });
+      api.updateFlowDraft.mockImplementation(async (_id: string, body: { document: unknown }) => ({ flow: flow({ definitionVersion: 4 }, body.document), validation }));
+      render(<FlowEditorPage flowId={ID} />);
+      fireEvent.click(await screen.findByTestId('mock-form-rename'));
+      fireEvent.click(screen.getByTestId('flow-editor-save'));
+      await waitFor(() => expect(api.updateFlowDraft).toHaveBeenCalledTimes(1));
+      const sent = api.updateFlowDraft.mock.calls[0][1].document;
+      expect(sent.triggers).toEqual(stored.triggers);
+      expect(sent.quietPeriodMinutes).toBe(90);
+    });
+
+    it('a trigger the list marks invalid holds Save from the form and says why; nothing is sent', async () => {
+      render(<FlowEditorPage flowId={ID} />);
+      fireEvent.click(await screen.findByTestId('mock-form-bad-cron'));
+      fireEvent.click(screen.getByTestId('flow-editor-save'));
+      expect(await screen.findByTestId('flow-editor-triggers-invalid')).toBeInTheDocument();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(api.updateFlowDraft).not.toHaveBeenCalled();
+      // The next edit clears the notice.
+      fireEvent.click(screen.getByTestId('mock-form-rename'));
+      expect(screen.queryByTestId('flow-editor-triggers-invalid')).toBeNull();
     });
 
     it('a stored v1 flow saved with no edit sends no PUT', async () => {

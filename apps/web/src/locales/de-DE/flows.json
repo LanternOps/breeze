@@ -856,6 +856,7 @@
       "target": {
         "title": "Geräte",
         "triggerDevice": "Das Gerät, das das Ereignis ausgelöst hat.",
+        "modeChoose": "Geräte, die Sie auswählen",
         "choose": "Wählen Sie, auf welchen Geräten die Aktionen laufen. „Alle Geräte“ ist nur der Ausgangspunkt.",
         "keep": "Alle Geräte verwenden",
         "partnerWide": "Ein Ablauf für alle Organisationen kann alle Geräte oder einen Filter ansprechen, aber keine bestimmten Geräte oder Gruppen."
@@ -944,6 +945,7 @@
     },
     "disableWebhookNote": "Dieser Ablauf hat einen Webhook-Auslöser. Wenn Sie ihn nach der Bearbeitung wieder aktivieren, wird das Webhook-Geheimnis gelöscht, und der Absender braucht das neue Geheimnis.",
     "shadowLine": "Dieser Ablauf läuft im Schattenmodus für einen Auftrag. Live geht er über den Wechsel des Auftrags, nicht von hier aus.",
+    "triggersInvalid": "Korrigieren Sie vor dem Speichern die oben markierten Auslöser.",
     "validation": {
       "name": "Geben Sie dem Ablauf einen Namen (bis zu 120 Zeichen).",
       "steps": "Ein Ablauf braucht mindestens eine Aktion, aber nicht mehr als das Limit.",

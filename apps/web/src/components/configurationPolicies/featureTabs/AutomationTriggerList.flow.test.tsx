@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FlowFormTrigger, FlowIssue } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
-import { FlowTriggerList, validateTriggers } from './AutomationTriggerList';
+import AutomationTriggerList, { FlowTriggerList, validateTriggers, type TriggerDraft } from './AutomationTriggerList';
 
 /** #13824 B2b: the triggers list hosted by the flow editor. */
 
@@ -80,6 +80,24 @@ describe('FlowTriggerList (host flow)', () => {
       expect(screen.queryByTestId('f-trigger-0-resolver-path')).toBeNull();
       editQuiet();
       expect(last(onChange)[0]).toEqual([hook]);
+    });
+
+    it('editing one webhook field keeps every other webhook field and the id', () => {
+      const onChange = vi.fn();
+      render(<Harness initial={[webhookC]} partnerWide onChange={onChange} />);
+      fireEvent.change(screen.getByTestId('f-trigger-0-auth'), { target: { value: 'hmac' } });
+      expect(last(onChange)[0]).toEqual([{ ...webhookC, auth: 'hmac' }]);
+      fireEvent.change(screen.getByTestId('f-trigger-0-device-path'), { target: { value: 'body.ids' } });
+      expect(last(onChange)[0]).toEqual([{ ...webhookC, auth: 'hmac', devicePath: 'body.ids' }]);
+      fireEvent.change(screen.getByTestId('f-trigger-0-resolver-system'), { target: { value: 'crm' } });
+      expect(last(onChange)[0]).toEqual([{ ...webhookC, auth: 'hmac', devicePath: 'body.ids', orgResolver: { path: 'body.customer.id', system: 'crm' } }]);
+    });
+
+    it('editing the event filter keeps the event type and the id', () => {
+      const onChange = vi.fn();
+      render(<Harness initial={[eventB]} onChange={onChange} />);
+      fireEvent.change(screen.getByTestId('f-trigger-0-filter-0-value'), { target: { value: 'high' } });
+      expect(last(onChange)[0]).toEqual([{ ...eventB, filter: { severity: 'high', count: 3, acknowledged: false } }]);
     });
 
     it('changing the event type keeps the filter and the id', () => {
@@ -197,5 +215,40 @@ describe('FlowTriggerList (host flow)', () => {
   it('the quiet period refuses a value out of range', () => {
     render(<Harness initial={[scheduleA]} quiet={2000} />);
     expect(screen.getByTestId('f-quiet-error')).toBeInTheDocument();
+  });
+});
+
+describe('AutomationTriggerList (host config_policy) is unchanged by the flow host', () => {
+  function PolicyHarness({ onChange }: { onChange: (t: TriggerDraft[], q: number) => void }) {
+    const [state, setState] = useState<{ triggers: TriggerDraft[]; quiet: number }>({ triggers: [], quiet: 60 });
+    return (
+      <AutomationTriggerList
+        host="config_policy"
+        idPrefix="p"
+        triggers={state.triggers}
+        quietPeriodMinutes={state.quiet}
+        onChange={(triggers, q) => {
+          setState({ triggers, quiet: q });
+          onChange(triggers, q);
+        }}
+      />
+    );
+  }
+
+  it('adds a schedule and an event in the shared job trigger shape: no filter, no auth, policy catalogue and wording', async () => {
+    await i18n.changeLanguage('en');
+    const onChange = vi.fn();
+    render(<PolicyHarness onChange={onChange} />);
+    fireEvent.click(screen.getByTestId('p-add-schedule'));
+    fireEvent.click(screen.getByTestId('p-add-event'));
+    expect(last(onChange)[0]).toEqual([
+      { kind: 'schedule', cron: '0 */6 * * *', timezone: 'UTC' },
+      { kind: 'event', eventType: 'device.offline' },
+    ]);
+    const options = within(screen.getByTestId('p-trigger-1-event')).getAllByRole('option').map((o) => (o as HTMLOptionElement).value);
+    expect(options).not.toContain('script.failed');
+    expect(screen.queryByTestId('p-trigger-1-filter')).toBeNull();
+    expect(screen.queryByTestId('p-add-webhook')).toBeNull();
+    expect(screen.getByTestId('p-triggers').textContent).toMatch(/automation/i);
   });
 });

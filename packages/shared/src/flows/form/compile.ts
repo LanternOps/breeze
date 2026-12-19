@@ -15,6 +15,14 @@ import { triggersAllowTriggerDevice, type FlowFormDocument, type FlowFormTrigger
 
 export const TRIGGER_DEVICE_SELECTOR = { deviceIds: ['{{trigger.device.id}}'] } as const;
 
+/** Thrown by `compileFlowForm` for the triggering-device target under a list that is not all events. */
+export class FlowFormTargetError extends Error {
+  constructor() {
+    super('The triggering device can be the target only when every trigger is an event trigger');
+    this.name = 'FlowFormTargetError';
+  }
+}
+
 /** One v2 trigger; `id` only when the trigger has one, so a new trigger gets the server's. */
 function compileTrigger(t: FlowFormTrigger): FlowFormDocument['triggers'][number] {
   const id = t.id !== undefined ? { id: t.id } : {};
@@ -45,7 +53,7 @@ function compileTrigger(t: FlowFormTrigger): FlowFormDocument['triggers'][number
  */
 export function compileFlowForm(values: FlowFormValues): FlowFormDocument {
   if (values.target.kind === 'trigger_device' && !triggersAllowTriggerDevice(values.triggers)) {
-    throw new Error('The triggering device can be the target only when every trigger is an event trigger');
+    throw new FlowFormTargetError();
   }
   const selectorInput: Record<string, unknown> = values.target.kind === 'trigger_device'
     ? { deviceIds: [...TRIGGER_DEVICE_SELECTOR.deviceIds] }

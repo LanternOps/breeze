@@ -24,6 +24,7 @@ import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { showToast } from '../../shared/Toast';
 import { createFlowDraft, disableFlow, getFlow, isDraftInlineFailure, updateFlowDraft, type EnableFlowResult } from '../api';
 import { targetFilterError } from '../../filters/targetFilterCompleteness';
+import { hasBlockingTriggerIssue } from '../../configurationPolicies/featureTabs/AutomationTriggerList';
 import { FlowEnableDialog } from '../FlowEnableDialog';
 import { FlowIssuesPanel } from '../FlowIssuesPanel';
 import { FlowStepList } from '../FlowStepList';
@@ -165,6 +166,8 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const [savedNotice, setSavedNotice] = useState(false);
   // Why Save refused the target's filter (#14360); cleared on the next edit.
   const [targetFilterMessage, setTargetFilterMessage] = useState<string | null>(null);
+  // Save was held because the triggers list marks a trigger or the quiet period invalid; cleared on the next edit.
+  const [triggersInvalid, setTriggersInvalid] = useState(false);
   const [savedThisSession, setSavedThisSession] = useState(false);
   const [secretInvalidated, setSecretInvalidated] = useState(false);
   const [enableTarget, setEnableTarget] = useState<{ flow: FlowDetailDto; validation: FlowValidationResult } | null>(null);
@@ -339,6 +342,14 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   };
 
   const start = (action: Pending) => {
+    // The form produced the text being saved and its triggers list shows a blocking issue: the inline
+    // message says what to fix, so do not send a document the server will refuse.
+    const fromForm = editor.formValues !== null && editor.formText === editor.text;
+    if (fromForm && editor.formValues && hasBlockingTriggerIssue('flow', editor.formValues.triggers, editor.formValues.quietPeriodMinutes)) {
+      setTouched(true);
+      setTriggersInvalid(true);
+      return;
+    }
     if (isNew && !edited) {
       setTouched(true);
       // Never edited and already known invalid: show the issues instead of sending a doomed create.
@@ -412,6 +423,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const onFormChange = (values: FlowFormValues) => {
     setSavedNotice(false);
     setTargetFilterMessage(null);
+    setTriggersInvalid(false);
     setTouched(true);
     setEdited(true);
     setEditor((e) => (e ? withFormValues(e, values) : e));
@@ -419,6 +431,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const onTextChange = (text: string) => {
     setSavedNotice(false);
     setTargetFilterMessage(null);
+    setTriggersInvalid(false);
     setTouched(true);
     setEdited(true);
     setEditor((e) => (e ? withText(e, text) : e));
@@ -533,6 +546,12 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
 
       {live.error && (
         <p className="text-sm text-destructive" data-testid="flow-editor-validate-error">{t('flowEditor.validateFailed', { message: live.error })}</p>
+      )}
+
+      {triggersInvalid && (
+        <p role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" data-testid="flow-editor-triggers-invalid">
+          {t('flowEditor.triggersInvalid')}
+        </p>
       )}
 
       {targetFilterMessage && (

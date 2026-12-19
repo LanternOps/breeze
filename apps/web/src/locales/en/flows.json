@@ -856,6 +856,7 @@
       "target": {
         "title": "Devices",
         "triggerDevice": "The device that raised the event.",
+        "modeChoose": "Devices you choose",
         "choose": "Choose which devices the actions run on. All devices is only the starting point.",
         "keep": "Use all devices",
         "partnerWide": "A flow for all organizations can target all devices or a filter, not specific devices or groups."
@@ -944,6 +945,7 @@
     },
     "disableWebhookNote": "This flow has a webhook trigger. Enabling it again after you edit it clears the webhook secret, and the sender will need the new secret.",
     "shadowLine": "This flow is shadowing a job. It goes live from the job's Switch, not from here.",
+    "triggersInvalid": "Fix the triggers marked above before saving.",
     "validation": {
       "name": "Give the flow a name (up to 120 characters).",
       "steps": "A flow needs at least one action, and no more than the limit.",

@@ -4,9 +4,10 @@ import { triggersAllowTriggerDevice, type DeploymentTargetConfig, type FlowFormT
 import { DeviceTargetSelector } from '../../filters/DeviceTargetSelector';
 
 /**
- * Where the script and alert actions run. When every trigger is an event the flow
- * targets the device that raised it (for every listed event type, as converted
- * Jobs do), so the picker is hidden; any schedule or webhook in the list needs a real target. A partner-wide flow is offered only "all"
+ * Where the script and alert actions run. When every trigger is an event the
+ * person chooses between the device that raised the event (the default, as
+ * converted Jobs do) and devices they pick; any schedule or webhook in the list
+ * needs a real target. A partner-wide flow is offered only "all"
  * and "filter": the validator refuses a literal device or an organization's
  * group in a partner-wide flow.
  */
@@ -32,10 +33,42 @@ export function TargetSection({
 }) {
   const { t } = useTranslation('flows');
 
-  if (triggersAllowTriggerDevice(triggers)) {
+  // Every trigger an event: the device that raised it, or devices the person chooses.
+  const eventOnly = triggersAllowTriggerDevice(triggers);
+  const modeButton = (active: boolean) =>
+    active ? 'rounded-md border border-primary bg-primary/10 px-3 py-1.5 text-sm font-medium' : 'rounded-md border px-3 py-1.5 text-sm';
+  const modeChoice = eventOnly && (
+    <div role="radiogroup" aria-label={t('flowEditor.form.target.title')} className="flex flex-wrap gap-2">
+      <button
+        type="button"
+        role="radio"
+        aria-checked={target.kind === 'trigger_device'}
+        disabled={readOnly}
+        data-testid="flow-form-target-mode-trigger-device"
+        className={modeButton(target.kind === 'trigger_device')}
+        onClick={() => onChange({ kind: 'trigger_device' })}
+      >
+        {t('flowEditor.form.target.triggerDevice')}
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={target.kind === 'target'}
+        disabled={readOnly}
+        data-testid="flow-form-target-mode-choose"
+        className={modeButton(target.kind === 'target')}
+        onClick={() => target.kind !== 'target' && onChange({ kind: 'target', target: { type: 'all' } })}
+      >
+        {t('flowEditor.form.target.modeChoose')}
+      </button>
+    </div>
+  );
+
+  if (eventOnly && target.kind === 'trigger_device') {
     return (
       <section className="space-y-2" data-testid="flow-form-target">
         <h2 className="text-sm font-semibold">{t('flowEditor.form.target.title')}</h2>
+        {modeChoice}
         <p className="text-sm text-muted-foreground" data-testid="flow-form-target-trigger-device">{t('flowEditor.form.target.triggerDevice')}</p>
       </section>
     );
@@ -45,6 +78,7 @@ export function TargetSection({
   return (
     <section className="space-y-2" data-testid="flow-form-target">
       <h2 className="text-sm font-semibold">{t('flowEditor.form.target.title')}</h2>
+      {modeChoice}
       {needsChoice && !readOnly && (
         <div role="status" className="flex flex-wrap items-center gap-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm" data-testid="flow-form-target-choose">
           <span>{t('flowEditor.form.target.choose')}</span>

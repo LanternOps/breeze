@@ -10,7 +10,7 @@ import {
   flowWebhookTriggerOf,
   type FlowDocumentV1,
 } from '../../validators/flows';
-import { compileFlowForm } from './compile';
+import { compileFlowForm, FlowFormTargetError } from './compile';
 import { decodeFlowForm } from './decode';
 import { recognizeFlowForm } from './recognize';
 import { FORM_CASES, GROUP, SCRIPT, TRIGGER_A, TRIGGER_B } from './testCases';
@@ -109,6 +109,39 @@ describe('round trip: decode(compile(x)) = x', () => {
     expect(r.formShaped && r.values.quietPeriodMinutes).toBe(60);
   });
 
+  it('a stored v2 document holding every trigger field opens in the form and saves back unchanged, field by field', () => {
+    const stored = flowDocumentV2Schema.parse({
+      ...compileFlowForm(byLabel('scheduled script on a group')),
+      quietPeriodMinutes: 15,
+      triggers: [
+        { id: TRIGGER_A, kind: 'schedule', cron: '15 6 * * 1-5', timezone: 'Europe/London' },
+        { id: TRIGGER_B, kind: 'event', eventType: 'alert.triggered', filter: { severity: 'critical', count: 3, acknowledged: false } },
+        { id: '66666666-6666-4666-8666-66666666660c', kind: 'webhook', auth: 'token', orgResolver: { path: 'body.org', kind: 'breeze_org_id' }, devicePath: 'body.devices' },
+      ],
+    });
+    const r = recognizeFlowForm(stored);
+    expect(r.formShaped).toBe(true);
+    if (!r.formShaped) return;
+    const saved = compileFlowForm(r.values);
+    const [s0, s1, s2] = saved.triggers as Array<Record<string, unknown>>;
+    const [o0, o1, o2] = stored.triggers as Array<Record<string, unknown>>;
+    expect(saved.triggers.map((t) => t.id)).toEqual(stored.triggers.map((t) => t.id));
+    expect([s0!.cron, s0!.timezone]).toEqual([o0!.cron, o0!.timezone]);
+    expect(s1!.filter).toEqual(o1!.filter);
+    expect(s2!.auth).toBe('token');
+    expect(s2!.orgResolver).toEqual(o2!.orgResolver);
+    expect(s2!.devicePath).toBe('body.devices');
+    expect(saved.quietPeriodMinutes).toBe(15);
+    expect(flowDocumentV2Schema.parse(saved)).toEqual(stored);
+  });
+
+  it('a list with two webhooks is not a document the form can open or save', () => {
+    const doc = compileFlowForm(byLabel('webhook with token auth'));
+    const twice = { ...doc, triggers: [...doc.triggers, { kind: 'webhook', auth: 'hmac' }] };
+    expect(flowDocumentV2InputSchema.safeParse(twice).success).toBe(false);
+    expect(recognizeFlowForm(twice)).toEqual({ formShaped: false, reason: 'invalid_document' });
+  });
+
   it('a v2 event filter with a null value has no form control: not decodable', () => {
     const doc = compileFlowForm(byLabel('event on the triggering device'));
     (doc.triggers[0] as { filter: Record<string, unknown> }).filter = { severity: null };
@@ -161,10 +194,12 @@ describe('a v1 document opens as a one-item list and saves with the same behavio
     });
   }
 
-  it('the v1 trigger id the runtime reads with is never written back', () => {
-    const v1 = v1Doc(byLabel('scheduled script on a group'), { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' });
-    const r = recognizeFlowForm(v1);
-    expect(JSON.stringify(r.formShaped && compileFlowForm(r.values))).not.toContain(FLOW_V1_TRIGGER_ID);
+  it('the v1 trigger id the runtime reads with is never written back, for any trigger type', () => {
+    for (const [label, values, trigger] of V1_CASES) {
+      const r = recognizeFlowForm(v1Doc(values, trigger));
+      expect(r.formShaped, label).toBe(true);
+      expect(JSON.stringify(r.formShaped && compileFlowForm(r.values)), label).not.toContain(FLOW_V1_TRIGGER_ID);
+    }
   });
 
   it('a v1 webhook with no auth reads as hmac, as the runtime does', () => {
@@ -197,7 +232,7 @@ describe('the triggering device is a target only when every trigger is an event'
   it('compile refuses the triggering device with a list that is not all events', () => {
     const base = byLabel('event on the triggering device');
     for (const triggers of [[ev('alert.triggered'), sched], [hook, ev('alert.triggered')], [], [sched]]) {
-      expect(() => compileFlowForm({ ...base, triggers })).toThrow(/triggering device/);
+      expect(() => compileFlowForm({ ...base, triggers })).toThrow(FlowFormTargetError);
     }
   });
 

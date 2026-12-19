@@ -856,6 +856,7 @@
       "target": {
         "title": "Dispositivos",
         "triggerDevice": "El dispositivo que generó el evento.",
+        "modeChoose": "Dispositivos que elijas",
         "choose": "Elige en qué dispositivos se ejecutan las acciones. Todos los dispositivos es solo el punto de partida.",
         "keep": "Usar todos los dispositivos",
         "partnerWide": "Un flujo para todas las organizaciones puede apuntar a todos los dispositivos o a un filtro, no a dispositivos o grupos específicos."
@@ -944,6 +945,7 @@
     },
     "disableWebhookNote": "Este flujo tiene un disparador de webhook. Si lo vuelves a habilitar después de editarlo, se borra el secreto del webhook y el remitente necesitará el nuevo secreto.",
     "shadowLine": "Este flujo está en modo sombra para un trabajo. Entra en vivo desde el cambio del trabajo, no desde aquí.",
+    "triggersInvalid": "Corrige los desencadenadores marcados arriba antes de guardar.",
     "validation": {
       "name": "Ponle un nombre al flujo (hasta 120 caracteres).",
       "steps": "Un flujo necesita al menos una acción y no más que el límite.",

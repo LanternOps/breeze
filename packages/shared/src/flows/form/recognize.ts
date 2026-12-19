@@ -1,4 +1,4 @@
-import { compileFlowForm } from './compile';
+import { compileFlowForm, FlowFormTargetError } from './compile';
 import { decodeFlowForm } from './decode';
 import { normalizeFormDocument, structurallyEqual } from './equality';
 import type { FlowFormValues } from './types';
@@ -26,7 +26,10 @@ export function recognizeFlowForm(doc: unknown): FlowFormRecognition {
   let recompiled: ReturnType<typeof normalizeFormDocument>;
   try {
     recompiled = normalizeFormDocument(compileFlowForm(values));
-  } catch {
+  } catch (err) {
+    // The expected refusal (decode never yields it, but compile is the judge). Anything else is a bug in
+    // decode or compile: still not form-shaped (the Document tab edits it), but said out loud.
+    if (!(err instanceof FlowFormTargetError)) console.error('[recognizeFlowForm] recompiling the decoded form failed', err);
     return { formShaped: false, reason: 'differs_after_recompile' };
   }
   if (!recompiled || !structurallyEqual(normalized, recompiled)) {

@@ -117,15 +117,45 @@ describe('FlowFormView', () => {
 
   describe('targetForTriggers', () => {
     const groups: FlowFormTarget = { kind: 'target', target: { type: 'groups', groupIds: ['g'] } };
-    it('an event-only list means the triggering device', () => {
-      expect(targetForTriggers(eventOnly.triggers, groups)).toEqual({ kind: 'trigger_device' });
+    const all: FlowFormTarget = { kind: 'target', target: { type: 'all' } };
+    const schedule: FlowFormTrigger[] = [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }];
+    const mixed: FlowFormTrigger[] = [...schedule, ...eventOnly.triggers];
+    it('becoming event-only turns the untouched all-devices default into the triggering device', () => {
+      expect(targetForTriggers(schedule, eventOnly.triggers, all)).toEqual({ kind: 'trigger_device' });
+      expect(targetForTriggers([], eventOnly.triggers, all)).toEqual({ kind: 'trigger_device' });
+    });
+    it('becoming event-only keeps a group, filter or device target the person chose (#13841 review)', () => {
+      expect(targetForTriggers(mixed, eventOnly.triggers, groups)).toEqual(groups);
+    });
+    it('an edit inside an event-only list keeps the target as it is', () => {
+      expect(targetForTriggers(eventOnly.triggers, eventOnly.triggers, all)).toEqual(all);
+      expect(targetForTriggers(eventOnly.triggers, eventOnly.triggers, { kind: 'trigger_device' })).toEqual({ kind: 'trigger_device' });
     });
     it('any other list turns the triggering device into all devices and keeps a real target', () => {
-      const schedule: FlowFormTrigger[] = [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }];
-      expect(targetForTriggers(schedule, { kind: 'trigger_device' })).toEqual({ kind: 'target', target: { type: 'all' } });
-      expect(targetForTriggers([], { kind: 'trigger_device' })).toEqual({ kind: 'target', target: { type: 'all' } });
-      expect(targetForTriggers(schedule, groups)).toEqual(groups);
+      expect(targetForTriggers(eventOnly.triggers, schedule, { kind: 'trigger_device' })).toEqual(all);
+      expect(targetForTriggers(eventOnly.triggers, [], { kind: 'trigger_device' })).toEqual(all);
+      expect(targetForTriggers(eventOnly.triggers, mixed, groups)).toEqual(groups);
     });
+  });
+
+  it('removing the schedule from a schedule and event flow keeps its group target, shown in the picker; the person may switch to the triggering device', () => {
+    const groups: FlowFormTarget = { kind: 'target', target: { type: 'groups', groupIds: ['g'] } };
+    let last: FlowFormValues = eventOnly;
+    const start: FlowFormValues = { ...eventOnly, triggers: [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }, ...eventOnly.triggers], target: groups };
+    render(<Harness initial={start} onValues={(v) => { last = v; }} />);
+    fireEvent.click(screen.getByTestId('flow-form-trigger-0-remove'));
+    expect(last.triggers.map((tr) => tr.kind)).toEqual(['event']);
+    expect(last.target).toEqual(groups);
+    expect(screen.getByTestId('flow-form-target-mode-choose')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByTestId('flow-form-target-trigger-device')).toBeNull();
+    fireEvent.click(screen.getByTestId('flow-form-target-mode-trigger-device'));
+    expect(last.target).toEqual({ kind: 'trigger_device' });
+    expect(screen.getByTestId('flow-form-target-trigger-device')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('flow-form-target-mode-choose'));
+    expect(last.target).toEqual({ kind: 'target', target: { type: 'all' } });
+    // An edit inside the event-only list does not take the chosen devices away again.
+    fireEvent.click(screen.getByTestId('flow-form-add-event'));
+    expect(last.target).toEqual({ kind: 'target', target: { type: 'all' } });
   });
 
   it('adding a device action to a notification-only flow asks the person to choose a target', () => {

@@ -23,14 +23,28 @@ export interface FlowFormViewProps {
 const isDeviceAction = (a: FlowFormAction) => a.type === 'run_script' || a.type === 'create_alert';
 
 /**
- * The target the trigger list implies: when every trigger is an event, the
- * device that raised it; otherwise a run from a schedule or a webhook names no
- * device, so a triggering-device target left over from an event list becomes
- * "all devices" (the person is asked to confirm) and any other target is kept.
+ * The target after the trigger list changes from `previous` to `next`.
+ * - Not every trigger an event: a run from a schedule or a webhook names no
+ *   device, so a triggering-device target becomes "all devices" (the person is
+ *   asked to confirm); any other target is kept.
+ * - Every trigger an event: the person may target the device that raised the
+ *   event or devices they choose. When the list has just become event-only, the
+ *   untouched "all devices" default becomes the triggering device (what an event
+ *   flow means by default); a group, filter or device list the person chose is
+ *   kept, so removing a schedule never changes which devices a flow reaches
+ *   behind the person's back. An edit inside an event-only list keeps the target.
  */
-export function targetForTriggers(triggers: readonly FlowFormTrigger[], target: FlowFormTarget): FlowFormTarget {
-  if (triggersAllowTriggerDevice(triggers)) return { kind: 'trigger_device' };
-  return target.kind === 'trigger_device' ? { kind: 'target', target: { type: 'all' } } : target;
+export function targetForTriggers(
+  previous: readonly FlowFormTrigger[],
+  next: readonly FlowFormTrigger[],
+  target: FlowFormTarget,
+): FlowFormTarget {
+  if (!triggersAllowTriggerDevice(next)) {
+    return target.kind === 'trigger_device' ? { kind: 'target', target: { type: 'all' } } : target;
+  }
+  const becameEventOnly = !triggersAllowTriggerDevice(previous);
+  if (becameEventOnly && target.kind === 'target' && target.target.type === 'all') return { kind: 'trigger_device' };
+  return target;
 }
 
 const logPickerError = (reason: unknown) => console.error('[FlowFormView] could not load picker lists', reason);
@@ -52,7 +66,7 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
   const hasDeviceAction = values.actions.some(isDeviceAction);
 
   const setTriggers = (triggers: FlowFormTrigger[], quietPeriodMinutes: number) => {
-    const target = targetForTriggers(triggers, values.target);
+    const target = targetForTriggers(values.triggers, triggers, values.target);
     if (values.target.kind === 'trigger_device' && target.kind === 'target' && hasDeviceAction) setTargetNeedsChoice(true);
     if (triggersAllowTriggerDevice(triggers)) setTargetNeedsChoice(false);
     onChange({ ...values, triggers, quietPeriodMinutes, target });

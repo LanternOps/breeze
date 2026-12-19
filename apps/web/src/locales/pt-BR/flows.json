@@ -856,6 +856,7 @@
       "target": {
         "title": "Dispositivos",
         "triggerDevice": "O dispositivo que gerou o evento.",
+        "modeChoose": "Dispositivos que você escolher",
         "choose": "Escolha em quais dispositivos as ações são executadas. Todos os dispositivos é apenas o ponto de partida.",
         "keep": "Usar todos os dispositivos",
         "partnerWide": "Um fluxo para todas as organizações pode ter como alvo todos os dispositivos ou um filtro, não dispositivos ou grupos específicos."
@@ -944,6 +945,7 @@
     },
     "disableWebhookNote": "Este fluxo tem um gatilho de webhook. Ativá-lo novamente depois de editar apaga o segredo do webhook, e o remetente precisará do novo segredo.",
     "shadowLine": "Este fluxo está em modo sombra para um job. Ele entra em produção pela troca do job, não por aqui.",
+    "triggersInvalid": "Corrija os gatilhos marcados acima antes de salvar.",
     "validation": {
       "name": "Dê um nome ao fluxo (até 120 caracteres).",
       "steps": "Um fluxo precisa de pelo menos uma ação, sem passar do limite.",
