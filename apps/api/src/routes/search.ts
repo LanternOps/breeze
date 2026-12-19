@@ -4,10 +4,11 @@ import { z } from 'zod';
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../db';
-import { alerts, devices, organizations, scripts } from '../db/schema';
+import { alerts, devices, organizations, scripts, sites } from '../db/schema';
 import { authMiddleware, type AuthContext } from '../middleware/auth';
 import { alertSiteScopeCondition } from './alerts/helpers';
 import { getUserPermissions, hasPermission, PERMISSIONS, type UserPermissions } from '../services/permissions';
+import { notInHiddenOrgCondition } from '../services/unassignedPool/visibility';
 
 const searchQuerySchema = z.object({
   q: z.string().trim().min(1).max(100),
@@ -109,6 +110,10 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
   const canReadAlerts = Boolean(
     userPerms && hasPermission(userPerms, PERMISSIONS.ALERTS_READ.resource, PERMISSIONS.ALERTS_READ.action),
   );
+  // The Sites list's own permission (#14526): without it, no site results.
+  const canReadSites = Boolean(
+    userPerms && hasPermission(userPerms, PERMISSIONS.SITES_READ.resource, PERMISSIONS.SITES_READ.action),
+  );
 
   // The caller's access condition, AND-ed with the selected org when one is
   // given. Narrowing is additive, never a replacement for the access check.
@@ -156,6 +161,12 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
       ? inArray(devices.siteId, allowedSiteIds)
       : sql`false`
     : undefined;
+  // A site-restricted caller finds only the sites on their list; an empty list
+  // finds none, so the query is not run at all (searchSites below).
+  const searchSites = canReadSites && !(allowedSiteIds && allowedSiteIds.length === 0);
+  const siteAllowCondition = allowedSiteIds && allowedSiteIds.length > 0
+    ? inArray(sites.id, allowedSiteIds)
+    : undefined;
   // Alerts follow their OWNING site (a topology policy alert's topology site,
   // M3-D6), never only the origin device's — the shared alert predicate.
   const alertSiteCondition = alertSiteScopeCondition(allowedSiteIds);
@@ -196,6 +207,12 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
     asc(sql`lower(${scripts.name})`),
     asc(scripts.id),
   ];
+  const siteOrder = [
+    ...preferFirst(preferOrgId, (orgId) => sql`${sites.orgId} = ${orgId}`),
+    asc(matchRank(q, [sites.name])),
+    asc(sql`lower(${sites.name})`),
+    asc(sites.id),
+  ];
   // Alerts are events: newest first is the useful order.
   const alertOrder = [
     ...preferFirst(preferOrgId, (orgId) => sql`${alerts.orgId} = ${orgId}`),
@@ -209,7 +226,17 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
     deviceQuery,
   );
 
-  const [deviceRows, scriptRows, alertRows] = await Promise.all([
+  // Sites: the caller's organization condition (RLS on `sites` is org-axis
+  // only), the site allowlist (app-layer only, never enforced by RLS), and the
+  // hidden organizations' sites left out, as the Sites list does.
+  const siteWhereCondition = and(
+    orgConditionFor(sites.orgId),
+    siteAllowCondition,
+    notInHiddenOrgCondition(sites.orgId),
+    ilike(sites.name, searchTerm),
+  );
+
+  const [deviceRows, siteRows, scriptRows, alertRows] = await Promise.all([
     canReadDevices
       ? db
           .select({
@@ -223,6 +250,14 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
           .from(devices)
           .where(deviceWhereCondition)
           .orderBy(...deviceOrder)
+          .limit(perCategoryLimit)
+      : Promise.resolve([]),
+    searchSites
+      ? db
+          .select({ id: sites.id, orgId: sites.orgId, title: sites.name })
+          .from(sites)
+          .where(siteWhereCondition)
+          .orderBy(...siteOrder)
           .limit(perCategoryLimit)
       : Promise.resolve([]),
     canReadScripts
@@ -270,6 +305,13 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
 
   const results: Array<Record<string, unknown> & { orgId: string | null }> = [
     ...deviceRows.map((row) => deviceSearchResult(row) as Record<string, unknown> & { orgId: string }),
+    ...siteRows.map((row) => ({
+      id: row.id,
+      type: 'sites',
+      orgId: row.orgId,
+      title: row.title,
+      href: `/settings/sites/${row.id}`
+    })),
     ...scriptRows.map((row) => ({
       id: row.id,
       type: 'scripts',

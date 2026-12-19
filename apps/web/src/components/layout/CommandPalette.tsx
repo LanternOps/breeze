@@ -6,6 +6,7 @@ import {
   Keyboard,
   LayoutDashboard,
   Loader2,
+  MapPin,
   MessageSquare,
   Monitor,
   Plus,
@@ -34,7 +35,7 @@ import { useRecentsStore } from '../../stores/recentsStore';
 import type { FeatureKey } from '@breeze/shared';
 import { isFeatureHiddenForViewer, isHrefHidden, usePreviewFeatures } from '../../lib/featureMaturity';
 
-type SearchCategory = 'devices' | 'scripts' | 'alerts' | 'pages' | 'settings';
+type SearchCategory = 'devices' | 'sites' | 'scripts' | 'alerts' | 'pages' | 'settings';
 
 type SearchResult = {
   id?: string;
@@ -59,6 +60,8 @@ type CommandItem = {
   category?: SearchCategory;
   /** Customer label shown beside a server result (#11803). */
   orgLabel?: string;
+  /** A tab of the result above it (a site's Devices tab), drawn indented. */
+  subResult?: boolean;
 };
 
 type Section = {
@@ -70,6 +73,7 @@ type Section = {
 
 const CATEGORY_ORDER: SearchCategory[] = [
   'devices',
+  'sites',
   'scripts',
   'alerts',
   'pages',
@@ -90,6 +94,12 @@ const CATEGORY_CONFIG: Record<
     icon: Monitor,
     baseHref: '/devices',
     detailHref: (id) => `/devices/${id}`
+  },
+  sites: {
+    label: 'Sites',
+    icon: MapPin,
+    baseHref: '/settings/sites',
+    detailHref: (id) => `/settings/sites/${id}`
   },
   scripts: {
     label: 'Scripts',
@@ -113,6 +123,11 @@ const CATEGORY_CONFIG: Record<
     baseHref: '/settings'
   }
 };
+
+// The site record's tabs, offered under each site result (#14526). Each hash is
+// the record's own tab key; labels live under common.json
+// `layout.search.siteTabs.<hash>`.
+const SITE_RECORD_TABS = ['devices', 'policies', 'details'] as const;
 
 // Labels live under common.json `layout.search.actions.<id>` / `<id>Description`.
 export type QuickAction = {
@@ -638,16 +653,31 @@ export default function CommandPalette() {
       const orgLabel = !showOrgLabels
         ? undefined
         : result.orgName ?? (result.orgId === null ? t('layout.search.partnerWide') : undefined);
+      const href = buildResultHref(result);
       grouped[result.type].push({
         key,
         title: result.title,
         description: result.description,
-        href: buildResultHref(result),
+        href,
         icon: CATEGORY_CONFIG[result.type].icon,
         kind: 'result',
         category: result.type,
         orgLabel
       });
+      // A site offers its record's tabs, each found from the site's name.
+      if (result.type === 'sites' && result.id) {
+        SITE_RECORD_TABS.forEach((tab) => {
+          grouped.sites.push({
+            key: `${key}#${tab}`,
+            title: `${result.title} · ${t(/* i18n-dynamic */ `layout.search.siteTabs.${tab}`)}`,
+            href: `${href}#${tab}`,
+            icon: CATEGORY_CONFIG.sites.icon,
+            kind: 'result',
+            category: 'sites',
+            subResult: true
+          });
+        });
+      }
     });
 
     grouped.pages = pageItems;
@@ -906,6 +936,7 @@ export default function CommandPalette() {
                           <button
                             key={item.key}
                             type="button"
+                            data-testid={item.subResult ? 'palette-sub-result' : undefined}
                             onMouseEnter={() => {
                               if (itemIndex >= 0) {
                                 setActiveIndex(itemIndex);
@@ -914,6 +945,7 @@ export default function CommandPalette() {
                             onClick={() => handleSelectItem(item)}
                             className={cn(
                               'flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition',
+                              item.subResult && 'pl-9',
                               isActive
                                 ? 'bg-primary text-primary-foreground'
                                 : 'hover:bg-muted'

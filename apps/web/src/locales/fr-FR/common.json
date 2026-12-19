@@ -830,6 +830,7 @@
         "quick-actions": "Actions rapides",
         "recent": "Récent",
         "devices": "Dispositifs",
+        "sites": "Sites",
         "scripts": "Scénarios",
         "alerts": "Alertes",
         "pages": "Pages de l'application",
@@ -854,7 +855,12 @@
       },
       "numberHint": "{{mod}}1–9 pour ouvrir",
       "thisCustomerOnly": "Ce client uniquement",
-      "partnerWide": "Tout le partenaire"
+      "partnerWide": "Tout le partenaire",
+      "siteTabs": {
+        "devices": "Dispositifs",
+        "policies": "Politiques de configuration",
+        "details": "Détails"
+      }
     },
     "notifications": {
       "replyToast": {

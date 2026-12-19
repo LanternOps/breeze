@@ -830,6 +830,7 @@
         "quick-actions": "Ações rápidas",
         "recent": "Recentes",
         "devices": "Dispositivos",
+        "sites": "Sites",
         "scripts": "Scripts",
         "alerts": "Alertas",
         "pages": "Páginas",
@@ -854,7 +855,12 @@
       },
       "numberHint": "{{mod}}1–9 para abrir",
       "thisCustomerOnly": "Somente este cliente",
-      "partnerWide": "Todo o parceiro"
+      "partnerWide": "Todo o parceiro",
+      "siteTabs": {
+        "devices": "Dispositivos",
+        "policies": "Políticas de configuração",
+        "details": "Detalhes"
+      }
     },
     "notifications": {
       "replyToast": {
