@@ -25,7 +25,11 @@ const terminalHandlers = {
   disposeCalls: 0,
 };
 
+// Every line the terminal stub was asked to print, in order.
+const terminalLines: string[] = [];
+
 const resetTerminalHandlers = () => {
+  terminalLines.length = 0;
   terminalHandlers.data = [];
   terminalHandlers.resize = [];
   terminalHandlers.disposeCalls = 0;
@@ -49,7 +53,9 @@ const makeTerminalStub = () => ({
   loadAddon() {},
   open() {},
   write() {},
-  writeln() {},
+  writeln(line?: string) {
+    terminalLines.push(line ?? '');
+  },
   onData(cb: DataHandler) {
     terminalHandlers.data.push(cb);
     return {
@@ -419,6 +425,27 @@ describe('RemoteTerminal rejected handshake (error/close before open)', () => {
     expect(ws.isDetached).toBe(true);
     expect(ws.sent).toEqual([]);
     expect(terminalHandlers.data).toHaveLength(0);
+  });
+
+  it('prints Connected! only when the server says it is ready, never after an agent-offline error', async () => {
+    const ws = await renderAndAwaitFirstSocket();
+    const connectedLines = () => terminalLines.filter((l) => l.includes('Connected!'));
+
+    act(() => ws.fireOpen());
+    expect(connectedLines()).toHaveLength(0);
+
+    act(() => ws.fireMessage({ type: 'error', code: 'AGENT_OFFLINE', message: 'Agent is not connected via WebSocket' }));
+    expect(terminalLines.some((l) => l.includes('Agent is not connected via WebSocket'))).toBe(true);
+    expect(connectedLines()).toHaveLength(0);
+  });
+
+  it('prints Connected! once when the connected frame arrives', async () => {
+    const ws = await renderAndAwaitFirstSocket();
+
+    act(() => ws.fireOpen());
+    act(() => ws.fireMessage({ type: 'connected' }));
+
+    expect(terminalLines.filter((l) => l.includes('Connected!'))).toHaveLength(1);
   });
 
   it('keeps a rejected attempt inert when it later reports open/connected', async () => {
