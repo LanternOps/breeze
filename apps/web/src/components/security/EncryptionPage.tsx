@@ -29,6 +29,7 @@ import {
 import { NOT_REPORTED_CONDITION, useSecurityTiles, type TileConditions } from "./securityTiles";
 
 type T = TFunction<"security">;
+type MethodTile = "bitlocker" | "filevault" | "luks" | "none" | "unknown" | "other";
 
 /** Preference key of the list. */
 export const ENCRYPTION_LIST_ID = "security.encryption";
@@ -274,9 +275,16 @@ export default function EncryptionPage() {
   const stat = (value: number | undefined) => (summary && value !== undefined ? formatNumber(value) : "—");
   // The states and "Not reported" are the whole list.
   const total = summary ? summary.encrypted + summary.partial + summary.unencrypted + summary.notReported : undefined;
-  const methodCount = (id: "bitlocker" | "filevault" | "luks" | "none" | "unknown") =>
-    summary ? (id === "none" ? summary.unencrypted : summary[id]) : undefined;
-  const methodTile = (id: "bitlocker" | "filevault" | "luks" | "none" | "unknown", label: string) => (
+  // Other has no count of its own: a request holds at most 8 counts and these are
+  // 8. A method is none exactly when the device is unencrypted, so every encrypted
+  // or partial device has one of the named methods or another, and Other is what
+  // the named ones leave of them. A device with no report is in neither state.
+  const otherCount = summary
+    ? Math.max(0, summary.encrypted + summary.partial - summary.bitlocker - summary.filevault - summary.luks - summary.unknown)
+    : undefined;
+  const methodCount = (id: MethodTile) =>
+    summary ? (id === "none" ? summary.unencrypted : id === "other" ? otherCount : summary[id]) : undefined;
+  const methodTile = (id: MethodTile, label: string) => (
     <div className="rounded-md border bg-muted/30 p-3 text-center" data-testid={`encryption-method-${id}`}>
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="text-lg font-semibold">{stat(methodCount(id))}</p>
@@ -323,12 +331,13 @@ export default function EncryptionPage() {
         />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
         {methodTile("bitlocker", t("securityEncryptionPage.bitlocker"))}
         {methodTile("filevault", t("securityEncryptionPage.filevault"))}
         {methodTile("luks", t("securityEncryptionPage.luks"))}
         {methodTile("none", t("securityEncryptionPage.none"))}
         {methodTile("unknown", t("securityEncryptionPage.unknown"))}
+        {methodTile("other", t("securityEncryptionPage.other"))}
       </div>
 
       {error && (

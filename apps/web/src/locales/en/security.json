@@ -354,6 +354,7 @@
     "linux": "Linux",
     "luks": "LUKS",
     "zfs": "ZFS",
+    "other": "Other",
     "macos": "macOS",
     "method": "Method",
     "missing": "Missing",
