@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceSummary } from '@breeze/shared';
 
-import DevicesPage from './DevicesPage';
+import DevicesPage, { PinnedDeviceList } from './DevicesPage';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import type { DeviceListViewProps } from './list/DeviceListView';
@@ -178,6 +178,77 @@ describe('DevicesPage — single-device Wake from the grid card', () => {
     fireEvent.click(screen.getByTestId(`card-wake-${DEV_1}`));
     await waitFor(() => expect(handleSessionExpired).toHaveBeenCalledTimes(1));
     expect(showToast).not.toHaveBeenCalled();
+  });
+});
+
+// Grid view is transient view state, so it lives in the hash (`view=grid`;
+// absent means list) and survives a reload (#14316).
+describe('DevicesPage — grid view kept in the hash (#14316)', () => {
+  const gridButton = () => screen.getByRole('button', { name: 'Grid view' });
+  const listButton = () => screen.getByRole('button', { name: 'List view' });
+
+  it('opens on the grid when the hash says view=grid', async () => {
+    history.replaceState(null, '', '/devices#filters=abc&view=grid');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await waitFor(() => expect(listView.props!.gridCard).toBeInstanceOf(Function));
+    expect(gridButton()).toHaveAttribute('aria-pressed', 'true');
+    expect(listButton()).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('opens on the list without the key', async () => {
+    history.replaceState(null, '', '/devices#filters=abc');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.gridCard).toBeUndefined();
+    expect(listButton()).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('the toggle writes the key and removes it, keeping the filter, page and dialog keys', async () => {
+    history.replaceState(null, '', '/devices?x=1#filters=abc&page=3&orgId=o1');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    fireEvent.click(gridButton());
+    await waitFor(() => expect(listView.props!.gridCard).toBeInstanceOf(Function));
+    expect(window.location.hash).toBe('#filters=abc&page=3&orgId=o1&view=grid');
+    expect(window.location.search).toBe('?x=1');
+
+    fireEvent.click(listButton());
+    await waitFor(() => expect(listView.props!.gridCard).toBeUndefined());
+    expect(window.location.hash).toBe('#filters=abc&page=3&orgId=o1');
+  });
+
+  it('removing the only key leaves no bare hash', async () => {
+    history.replaceState(null, '', '/devices#view=grid');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await waitFor(() => expect(gridButton()).toHaveAttribute('aria-pressed', 'true'));
+    fireEvent.click(listButton());
+    await waitFor(() => expect(listView.props!.gridCard).toBeUndefined());
+    expect(window.location.hash).toBe('');
+    expect(window.location.href.endsWith('/devices')).toBe(true);
+  });
+
+  it('follows a same-page hash change', async () => {
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.gridCard).toBeUndefined();
+    act(() => {
+      window.location.hash = '#page=2&view=grid';
+    });
+    await waitFor(() => expect(listView.props!.gridCard).toBeInstanceOf(Function));
+    act(() => {
+      window.location.hash = '#page=2';
+    });
+    await waitFor(() => expect(listView.props!.gridCard).toBeUndefined());
+  });
+
+  it('a pinned list has no toggle and ignores the key', async () => {
+    history.replaceState(null, '', '/organizations/org-1#devices&view=grid');
+    render(<PinnedDeviceList orgId="org-1" orgName="Org One" list={{ testId: 'org-devices' }} />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.gridCard).toBeUndefined();
+    expect(screen.queryByRole('button', { name: 'Grid view' })).toBeNull();
   });
 });
 
