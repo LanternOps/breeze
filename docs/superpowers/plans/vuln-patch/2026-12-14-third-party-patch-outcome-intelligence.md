@@ -658,12 +658,17 @@ type PackageVerifier interface {
 
 **Files (API, registration only):** Modify `apps/api/src/services/commandTypes.ts` (`VERIFY_PACKAGES`,
 `REPAIR_PACKAGE`), `services/commandOfflinePolicy.ts`, `services/partnerTrust.ts`,
-`services/commandQueue.ts` (`AUDITED_COMMANDS` `:483`: `REPAIR_PACKAGE` only),
+`services/commandQueue.ts` (`AUDITED_COMMANDS` `:483`: both),
 `services/commandTimeouts.ts`.
 
-Placement: `repair_package` goes wherever `install_patches` is in each list. `verify_packages` goes
-wherever `patch_scan` is in the offline-policy and partner-trust lists, and in the timeout tier of
-`install_patches` (it may run a restore).
+Placement: classify each command by what its handler can do, not by its name. `repair_package`
+goes wherever `install_patches` is in each list. `verify_packages` can settle a saved snapshot, and
+settling can run a restore install as SYSTEM, so it is **not** a read-only lifecycle command: in
+`partnerTrust.ts` it goes with `install_patches` (trust-gated, never on the lifecycle list), in
+`AUDITED_COMMANDS` it is listed too, and it takes the timeout tier of `install_patches`. Only in the
+offline policy does it follow `patch_scan`. The test adds a case: a partner whose trust state denies
+`install_patches` is also denied `verify_packages` and `repair_package`. A verify the sweep sends
+for such a partner is refused like any other; the install's outcome then stays `unverified`.
 
 **Interfaces — produces:**
 
@@ -961,7 +966,8 @@ Routes (all under `authMiddleware`, device checked with `getDeviceWithOrgAndSite
 Repair and re-check return 409 `agent_too_old` when `!agentSupportsPatchOutcomes(device.agentVersion)`.
 `repair_package` is re-checked at delivery the way `software_update` is (the requester still holds
 `devices:execute`; `services/deviceActionCommandRevalidation.ts:30-46`, reported). `verify_packages`
-is read-only apart from settling a snapshot the server already authorised, and needs none.
+gets the same delivery re-check when a person queued it (the Re-check route); one queued by the
+sweep has no requester and relies on the partner-trust gate.
 
 Sweep `broken-install-sweep`, `repeat: { every: 15 * 60_000 }`, system scope, never holding a DB
 context across a queue call:
