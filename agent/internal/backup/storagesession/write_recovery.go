@@ -2,9 +2,14 @@ package storagesession
 
 import (
 	"context"
+	"crypto/md5"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"maps"
 	"os"
+	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
@@ -14,11 +19,14 @@ type recoveryHead struct {
 	checksum, etag string
 }
 
-// PrepareRecovery replaces one drained window. HEAD precedes URL planning,
+// PrepareRecovery merges evidence for outstanding workers. HEAD precedes URL planning,
 // but only an admitted worker may open a source or consume a result.
 func (p *WriteProvider) PrepareRecovery(ctx context.Context, keys []string) error {
 	p.mu.Lock()
-	p.recovery = nil
+	if len(keys) == 0 {
+		p.recovery = nil
+		p.recoveryOrder = nil
+	}
 	tier := p.singleTier
 	p.mu.Unlock()
 	if !p.CanHead() || len(keys) == 0 {
@@ -29,7 +37,7 @@ func (p *WriteProvider) PrepareRecovery(ctx context.Context, keys []string) erro
 	if err != nil {
 		return err
 	}
-	var reads []string
+
 	for _, key := range keys {
 		h, ok := heads[key]
 		if !ok {
@@ -39,29 +47,87 @@ func (p *WriteProvider) PrepareRecovery(ctx context.Context, keys []string) erro
 			delete(heads, key)
 			continue
 		}
-		if tier == "" && !h.fullChecksum() {
+	}
+
+	p.mu.Lock()
+	// Workers consume their own entries. Bound leftovers from skipped files
+	// even if no worker ever opened them. Eviction falls back to normal PUT.
+	p.recoveryOrder = append(p.recoveryOrder, keys...)
+	for len(p.recoveryOrder) > 1200 {
+		delete(p.recovery, p.recoveryOrder[0])
+		p.recoveryOrder = p.recoveryOrder[1:]
+	}
+	if p.recovery == nil {
+		p.recovery = make(map[string]recoveryHead)
+	}
+	maps.Copy(p.recovery, heads)
+	// Keep pending reads from the preceding window in the URL batch.
+	var reads []string
+	for _, key := range p.recoveryOrder {
+		if h, ok := p.recovery[key]; ok && !h.usable(tier) {
 			reads = append(reads, key)
 		}
 	}
+	p.mu.Unlock()
 	if len(reads) > 0 {
 		p.PrepareDownloads(reads)
 	}
-	p.mu.Lock()
-	p.recovery = heads
-	p.mu.Unlock()
 	return nil
 }
 
-func (h recoveryHead) fullChecksum() bool {
-	raw, err := base64.StdEncoding.Strict().DecodeString(h.checksum)
-	return err == nil && len(raw) == sha256.Size && base64.StdEncoding.EncodeToString(raw) == h.checksum
+// Only the session's probed single PUT tier can establish a match by HEAD.
+func (h recoveryHead) usable(tier string) bool {
+	switch tier {
+	case "B":
+		etag := h.etag
+		if len(etag) == md5.Size*2+2 && etag[0] == '"' && etag[len(etag)-1] == '"' {
+			etag = etag[1 : len(etag)-1]
+		}
+		if len(etag) != md5.Size*2 {
+			return false
+		}
+		_, err := hex.DecodeString(etag)
+		return err == nil
+	case "A":
+		raw, err := base64.StdEncoding.Strict().DecodeString(h.checksum)
+		return err == nil && len(raw) == sha256.Size && base64.StdEncoding.EncodeToString(raw) == h.checksum
+	}
+	return false
+}
+
+// Multipart completion compares the composite checksum, not a single PUT digest.
+func (h recoveryHead) usableForConflict(tier, digest string) bool {
+	if tier == "A" && strings.Contains(digest, "-") {
+		return h.checksum != ""
+	}
+	return h.usable(tier)
+}
+
+func proofMethod(tier string) string {
+	if tier == "B" {
+		return "MD5 ETag"
+	}
+	return "SHA-256 checksum"
+}
+
+func canReplaceUnreadable(ctx context.Context, err error) bool {
+	return ctx.Err() == nil && !seedLimit(err) && !errors.Is(err, ErrSessionUnavailable) && !errors.Is(err, providers.ErrDestinationRefused)
+}
+
+var errReusedMultipart = errors.New("Breeze verified the stored file by reading it back")
+var errNeedsReadBack = errors.New("Breeze needs to read the existing file to compare its contents")
+
+func reportRecovery(ctx context.Context, method string) {
+	if report, ok := ctx.Value(recoveryKey{}).(func(string)); ok {
+		report(method)
+	}
 }
 
 // Ordinary backups have no ETag probe. Preserve their SHA-256 proof by
-// reading the object back when HEAD supplies no whole-object checksum.
+// reading the object back. A seed also reads back an inconclusive HEAD.
 func (p *WriteProvider) recoverUpload(ctx context.Context, local, key, tier string, h recoveryHead) (providers.UploadDigest, bool, error) {
-	if tier == "" && !h.fullChecksum() {
-		return p.existingMatchesSource(ctx, local, key)
+	if !h.usable(tier) {
+		return p.existingMatchesSource(ctx, local, key, tier != "")
 	}
 	f, err := os.Open(local)
 	if err != nil {
@@ -78,15 +144,11 @@ func (p *WriteProvider) recoverUpload(ctx context.Context, local, key, tier stri
 		return d, false, err
 	}
 	sum := r.SHA256
-	proofTier := tier
 	if tier == "B" {
 		sum = r.MD5
 	}
-	if tier == "" {
-		proofTier = "A"
-	}
-	match := h.matches(d.Size, proofTier, sum)
-	if match && tier != "" {
+	match := h.matches(d.Size, tier, sum)
+	if match {
 		reportEvidence(ctx, tier, sum)
 	}
 	return d, match, nil
@@ -96,4 +158,17 @@ type recoveryKey struct{}
 
 func (p *WriteProvider) WithRecoveryEvidence(ctx context.Context, report func(string)) context.Context {
 	return context.WithValue(ctx, recoveryKey{}, report)
+}
+
+// RecoveryHits is called before admitting workers for these keys.
+func (p *WriteProvider) RecoveryHits(keys []string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := 0
+	for _, k := range keys {
+		if _, ok := p.recovery[k]; ok {
+			n++
+		}
+	}
+	return n
 }

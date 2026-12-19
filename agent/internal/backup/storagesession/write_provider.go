@@ -88,8 +88,9 @@ func (e *urlExpiredError) Error() string {
 // holds a storage credential. Safe for concurrent use.
 type WriteProvider struct {
 	*sessionControl
-	headTimeouts atomic.Int64
-	recovery     map[string]recoveryHead // guarded by mu
+	headTimeouts  atomic.Int64
+	recoveryOrder []string
+	recovery      map[string]recoveryHead // guarded by mu
 
 	storage     *http.Client
 	idleTimeout time.Duration
@@ -837,15 +838,19 @@ func (p *WriteProvider) UploadWithDigest(ctx context.Context, localPath, remoteP
 	ctx, stop := p.merge(ctx)
 	defer stop()
 	ctx = withoutWriterWait(ctx)
-	info, err := os.Stat(localPath)
-	if err != nil {
-		return providers.UploadDigest{}, fmt.Errorf("failed to open source file: %w", err)
-	}
 	p.mu.Lock()
 	single, multi := p.singleTier, p.multipartTier
 	head, found := p.recovery[remotePath]
 	delete(p.recovery, remotePath)
+	if idx, planned := p.batch.uploadIdx[remotePath]; found && planned {
+		// This worker now owns the source, including any necessary PUT.
+		p.batch.uploads[idx].LocalPath = ""
+	}
 	p.mu.Unlock()
+	info, err := os.Stat(localPath)
+	if err != nil {
+		return providers.UploadDigest{}, fmt.Errorf("failed to open source file: %w", err)
+	}
 	// Proof changes the signing of each kind, never the upload threshold.
 	if info.Size() > p.singlePutMax {
 		return p.multipartUpload(ctx, localPath, remotePath, 0, multi != "")
@@ -856,15 +861,11 @@ func (p *WriteProvider) UploadWithDigest(ctx context.Context, localPath, remoteP
 			return providers.UploadDigest{}, err
 		}
 		if match {
-			if report, ok := ctx.Value(recoveryKey{}).(func(string)); ok {
-				method := "SHA-256 checksum"
-				if single == "B" {
-					method = "MD5 ETag"
-				} else if single == "" && !head.fullChecksum() {
-					method = "SHA-256 read-back"
-				}
-				report(method)
+			method := "SHA-256 read-back"
+			if head.usable(single) {
+				method = proofMethod(single)
 			}
+			reportRecovery(ctx, method)
 			return d, nil
 		}
 	}
@@ -880,7 +881,8 @@ func (p *WriteProvider) putUpload(ctx context.Context, localPath, key, tier stri
 			return d, nil
 		}
 		var statusErr *storageStatusError
-		if errors.As(err, &statusErr) && statusErr.status == http.StatusPreconditionFailed {
+		readBack := errors.Is(err, errNeedsReadBack)
+		if readBack || errors.As(err, &statusErr) && statusErr.status == http.StatusPreconditionFailed {
 			// A create-only PUT found the key taken. Under this session's
 			// own unpublished snapshot that is an earlier attempt's object:
 			// keep it when it already holds these bytes, otherwise remove it
@@ -890,12 +892,13 @@ func (p *WriteProvider) putUpload(ctx context.Context, localPath, key, tier stri
 			}
 			existingChecked = true
 			// A bound PUT already checked the key by HEAD inside putAttempt.
-			if tier == "" {
-				stored, same, checkErr := p.existingMatchesSource(ctx, localPath, key)
+			if tier == "" || readBack {
+				stored, same, checkErr := p.existingMatchesSource(ctx, localPath, key, readBack)
 				if checkErr != nil {
 					return providers.UploadDigest{}, checkErr
 				}
 				if same {
+					reportRecovery(ctx, "SHA-256 read-back")
 					return stored, nil
 				}
 			}
@@ -964,9 +967,14 @@ func (p *WriteProvider) putAttempt(ctx context.Context, localPath, key, tier str
 // existingMatchesSource compares the stored object with the source file as
 // it is now. When they are the same bytes the stored object's digest is
 // returned with true.
-func (p *WriteProvider) existingMatchesSource(ctx context.Context, localPath, key string) (providers.UploadDigest, bool, error) {
+func (p *WriteProvider) existingMatchesSource(ctx context.Context, localPath, key string, replaceUnreadable bool) (providers.UploadDigest, bool, error) {
 	stored, err := p.StoredObjectDigest(ctx, key)
 	if err != nil {
+		// Only a seed taking over an unreadable object can fall back to
+		// replacement. Preserve cancellation, session limits and source errors.
+		if replaceUnreadable && canReplaceUnreadable(ctx, err) {
+			return providers.UploadDigest{}, false, nil
+		}
 		if errors.Is(err, providers.ErrObjectNotFound) {
 			return providers.UploadDigest{}, false, nil
 		}
@@ -1180,10 +1188,12 @@ func (p *WriteProvider) uploadParts(ctx context.Context, file io.ReaderAt, key s
 	}
 	if err := p.completeMultipart(ctx, key, uploadID, parts, digest, composite); err != nil {
 		abort()
+		if errors.Is(err, errReusedMultipart) {
+			// Read-back proved the bytes, not this upload's composite checksum.
+			reportRecovery(ctx, "SHA-256 read-back")
+			return digest, nil
+		}
 		return providers.UploadDigest{}, err
-	}
-	if signing.bound {
-		reportEvidence(ctx, "A", composite)
 	}
 	return digest, nil
 }
@@ -1309,6 +1319,9 @@ func (p *WriteProvider) completeMultipart(ctx context.Context, key, uploadID str
 	for {
 		err := p.call(ctx, "multipart:complete", body, nil)
 		if err == nil {
+			if composite != "" {
+				reportEvidence(ctx, "A", composite)
+			}
 			return nil
 		}
 		existing := isControlError(err, http.StatusPreconditionFailed, "")
@@ -1317,20 +1330,31 @@ func (p *WriteProvider) completeMultipart(ctx context.Context, key, uploadID str
 		if !existing && !ambiguous && !isControlError(err, http.StatusForbidden, "unknown_upload") {
 			return err
 		}
-		if composite != "" {
+		readBack := composite == ""
+		if !readBack {
 			same, headErr := p.matchesDigest(ctx, key, digest.Size, "A", composite, true)
-			if headErr != nil {
+			readBack = errors.Is(headErr, errNeedsReadBack)
+			if headErr != nil && !readBack {
 				return headErr
 			}
 			if same {
+				reportEvidence(ctx, "A", composite)
+				if existing {
+					reportRecovery(ctx, "SHA-256 checksum")
+				}
 				return nil
 			}
-		} else {
+		}
+		if readBack {
 			stored, storedErr := p.StoredObjectDigest(ctx, key)
-			if storedErr != nil && !errors.Is(storedErr, providers.ErrObjectNotFound) {
+			if storedErr != nil && !errors.Is(storedErr, providers.ErrObjectNotFound) &&
+				(!existing || composite == "" || !canReplaceUnreadable(ctx, storedErr)) {
 				return storedErr
 			}
 			if storedErr == nil && stored == digest {
+				if existing {
+					return errReusedMultipart
+				}
 				return nil
 			}
 		}
@@ -1684,6 +1708,9 @@ func (p *WriteProvider) boundPut(ctx context.Context, file io.ReaderAt, key stri
 		if actual != d {
 			return providers.UploadDigest{}, sessionErr("source changed during digest-bound upload")
 		}
+		if existing {
+			reportRecovery(ctx, proofMethod(tier))
+		}
 	} else {
 		p.recordThroughput(size, time.Since(started))
 		if body.digest() != d {
@@ -1764,9 +1791,9 @@ func (p *WriteProvider) checkHeads(ctx context.Context, keys []string, expected 
 					}
 				}
 				if capture != nil {
-					for k, found := range matches {
-						if found {
-							capture[k] = body.capture[k]
+					for k := range matches {
+						if h, ok := body.capture[k]; ok {
+							capture[k] = h
 						}
 					}
 				}
@@ -1857,6 +1884,7 @@ func (p *WriteProvider) headAttempt(ctx context.Context, body headBody, expected
 			continue
 		}
 		if seen[obj.Key] {
+			delete(body.capture, obj.Key)
 			delete(matches, obj.Key)
 			continue
 		}
@@ -1864,18 +1892,25 @@ func (p *WriteProvider) headAttempt(ctx context.Context, body headBody, expected
 		if err != nil || obj.Size == nil || *obj.Size < 0 {
 			continue
 		}
-		if body.capture != nil {
-			body.capture[obj.Key] = recoveryHead{*obj.Size, obj.SHA256, obj.ETag}
+		h := recoveryHead{*obj.Size, obj.SHA256, obj.ETag}
+		if body.capture != nil && expected == nil {
+			body.capture[obj.Key] = h
 			matches[obj.Key] = true
 			continue
 		}
 		size, tier, digest := expected(obj.Key)
+		if body.capture != nil && size == h.size && !h.usableForConflict(tier, digest) {
+			// The object exists, but only read-back can resolve this conflict.
+			body.capture[obj.Key] = h
+			matches[obj.Key] = false
+			continue
+		}
 		// A probe asks whether the store exposes the digest at all.
 		// For an existing proof a missing digest leaves the check incomplete.
 		if !body.probe && size == *obj.Size && ((tier == "A" && obj.SHA256 == "") || (tier == "B" && obj.ETag == "")) {
 			continue
 		}
-		matches[obj.Key] = (recoveryHead{*obj.Size, obj.SHA256, obj.ETag}).matches(size, tier, digest)
+		matches[obj.Key] = h.matches(size, tier, digest)
 	}
 	return matches, nil
 }

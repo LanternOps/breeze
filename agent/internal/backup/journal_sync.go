@@ -6,6 +6,7 @@ import (
 	"os"
 	"runtime"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -95,5 +96,17 @@ func syncFreshJournal(f *os.File, root *os.Root) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(dir.Sync(), dir.Close())
+	err = syncJournalHandle(dir)
+	if errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.ENOTSUP) {
+		logUnsupportedDirectorySync.Do(func() {
+			slog.Debug("The checkpoint folder does not support syncing directory changes. Breeze will keep saving progress to the journal file.", "path", dir.Name())
+		})
+		err = nil
+	}
+	return errors.Join(err, dir.Close())
 }
+
+var logUnsupportedDirectorySync sync.Once
+
+// Test seam for filesystem-specific sync failures.
+var syncJournalHandle = (*os.File).Sync

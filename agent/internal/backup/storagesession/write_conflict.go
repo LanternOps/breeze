@@ -14,12 +14,13 @@ type conflictProof struct {
 // their HEAD checks briefly, retaining each file's own proof and deadline.
 // The batch is detached under p.mu before any network work starts.
 type conflictBatch struct {
-	proofs  map[string]conflictProof
-	done    chan struct{}
-	waiters int
-	cancel  context.CancelFunc
-	matches map[string]bool
-	err     error
+	proofs   map[string]conflictProof
+	done     chan struct{}
+	waiters  int
+	cancel   context.CancelFunc
+	matches  map[string]bool
+	readBack map[string]recoveryHead
+	err      error
 }
 
 func (p *WriteProvider) checkConflict(ctx context.Context, key string, proof conflictProof) (map[string]bool, error) {
@@ -44,10 +45,11 @@ func (p *WriteProvider) checkConflict(ctx context.Context, key string, proof con
 			for k := range batch.proofs {
 				keys = append(keys, k)
 			}
-			batch.matches, batch.err = p.checkDigests(shared, keys, func(k string) (int64, string, string) {
+			batch.readBack = make(map[string]recoveryHead)
+			batch.matches, batch.err = p.checkHeads(shared, keys, func(k string) (int64, string, string) {
 				d := batch.proofs[k]
 				return d.size, d.tier, d.digest
-			}, false, true)
+			}, false, true, batch.readBack)
 		})
 	}
 	batch.proofs[key] = proof
@@ -68,6 +70,9 @@ func (p *WriteProvider) checkConflict(ctx context.Context, key string, proof con
 	case <-batch.done:
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if _, ok := batch.readBack[key]; ok && batch.err == nil {
+			return nil, errNeedsReadBack
 		}
 		return batch.matches, batch.err
 	}

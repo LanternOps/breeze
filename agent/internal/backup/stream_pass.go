@@ -381,9 +381,8 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 	s := &decisionSpool{sorted: p.dir.New(p.budget, walkLess), prefix: path.Join(snapshotRootDir, p.id)}
 	s.planner, _ = unwrapProvider(p.provider).(providers.UploadPlanner)
 	if r := recoveryFor(p.journal, s.planner); r != nil {
-		s.recoverWindow = func(ctx context.Context, plan []providers.PlannedUpload) error {
-			return prepareRecoveryWindow(ctx, r, plan)
-		}
+		s.recoverer = r
+
 	}
 	defer func() {
 		if err != nil {

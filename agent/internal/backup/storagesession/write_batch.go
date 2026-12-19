@@ -75,12 +75,7 @@ func (p *WriteProvider) PrepareUploads(entries []providers.PlannedUpload) {
 	defer p.mu.Unlock()
 	p.batch.ready = nil
 	p.batch.bindings = nil
-	p.batch.uploads = make([]providers.PlannedUpload, 0, len(entries))
-	for _, e := range entries {
-		if _, found := p.recovery[e.Key]; !found {
-			p.batch.uploads = append(p.batch.uploads, e)
-		}
-	}
+	p.batch.uploads = append([]providers.PlannedUpload(nil), entries...)
 	p.batch.uploadIdx = make(map[string]int, len(entries))
 	for i, e := range p.batch.uploads {
 		if _, seen := p.batch.uploadIdx[e.Key]; !seen {
@@ -277,7 +272,14 @@ func (p *WriteProvider) plannedUploadsAfter(ctx context.Context, key, tier strin
 			start = idx - idx%p.desc.MaxBatch
 		}
 		end := min(len(p.batch.uploads), start+p.desc.MaxBatch)
-		next = append(next, p.batch.uploads[start:end]...)
+		for _, e := range p.batch.uploads[start:end] {
+			// Keep the entry indexed so a mismatch can resolve with peers.
+			// Defer speculative signing while the worker can use a HEAD proof.
+			if h, ok := p.recovery[e.Key]; ok && (tier == "" || h.usable(tier)) {
+				continue
+			}
+			next = append(next, e)
+		}
 	}
 	p.mu.Unlock()
 	if len(next) == 0 {

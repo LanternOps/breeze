@@ -338,6 +338,8 @@ func openJournalFile(path journalPath, identity string, maxAge time.Duration, bu
 			writable := true
 			tailFull := false
 			if read.tornAt != noTornTail {
+				slog.Warn("ignoring a torn last line in the backup journal. Breeze will check stored files again.",
+					"path", path, "offset", read.tornAt, "verificationRecordsDropped", read.dropped)
 				if repairErr := journalTailRepairFn(path, read.tornAt, header); repairErr != nil {
 					// The disk may well still be full. What the journal holds is
 					// worth far more than what this run could add: resume from it
@@ -454,6 +456,8 @@ type journalRead struct {
 	// tornAt is the byte offset of a torn last line (see journal_tail.go), or
 	// noTornTail. The caller repairs the tail before appending to the file.
 	tornAt int64
+	// Streaming replay collapses repeated entries after this scan.
+	dropped int
 }
 
 type journalConsumer func(journalEntryLine, []byte, uint64) error
@@ -539,13 +543,7 @@ func scanJournal(path journalPath, consume journalConsumer) (*journalRead, error
 		r.tornAt = lines.next
 	}
 	if r.tornAt != noTornTail {
-		var dropped any = len(r.verifications)
-		if r.consume != nil {
-			// Streaming replay collapses repeated entries after this scan.
-			dropped = "all"
-		}
-		slog.Warn("ignoring a torn last line in the backup journal. Breeze will check stored files again.",
-			"path", path, "offset", r.tornAt, "verificationRecordsDropped", dropped)
+		r.dropped = len(r.verifications)
 		r.verifications = nil
 	}
 	return r, nil
@@ -1139,7 +1137,7 @@ func poisonJournalFile(path journalPath) error {
 	if err != nil {
 		return fmt.Errorf("failed to poison completed backup journal %s: %w", path, err)
 	}
-	return f.Close()
+	return errors.Join(syncJournalHandle(f), f.Close())
 }
 
 // Abandon closes the journal file handle but keeps the file on disk: the

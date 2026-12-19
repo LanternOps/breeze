@@ -6,11 +6,15 @@ import (
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
+const uploadPlanWindowSize = 2000
+
 // Four HEAD requests at the broker's current 100-object limit.
 const recoveryWindowSize = 400
 
 type recoveryPlanner interface {
 	providers.UploadPlanner
+	SeparateHeadBudget() bool
+	RecoveryHits([]string) int
 	PrepareRecovery(context.Context, []string) error
 }
 
@@ -22,23 +26,109 @@ func recoveryFor(j *snapshotJournal, planner providers.UploadPlanner) recoveryPl
 	return r
 }
 
-func prepareRecoveryWindow(ctx context.Context, r recoveryPlanner, plan []providers.PlannedUpload) error {
-	keys := make([]string, len(plan))
-	for i, e := range plan {
-		keys[i] = e.Key
+// A sync covers at most 512 records or three seconds of uploads.
+// Allow the entire in-flight queue and one more HEAD window for margin.
+// A late conditional conflict still goes through the grouped check.
+type recoveryScan struct {
+	planner          recoveryPlanner
+	remaining, empty int
+}
+
+func newRecoveryScan(p recoveryPlanner) *recoveryScan {
+	return &recoveryScan{planner: p, remaining: journalSyncRecords + uploadConcurrency*uploadWindowPerWorker + recoveryWindowSize}
+}
+
+type recoveryCandidate struct {
+	key      string
+	recorded bool
+}
+
+// The single prefetcher owns scan state. Recorded candidates always precede
+// speculative ones because the caller located the last record in walk order.
+func (s *recoveryScan) prepare(ctx context.Context, candidates []recoveryCandidate) error {
+	keys := make([]string, 0, len(candidates))
+	separate := s.planner.SeparateHeadBudget()
+	recorded := 0
+	for _, c := range candidates {
+		if c.recorded {
+			recorded++
+		} else {
+			if s.remaining == 0 || !separate {
+				break
+			}
+			s.remaining--
+		}
+		keys = append(keys, c.key)
 	}
-	return r.PrepareRecovery(ctx, keys)
+	if len(keys) == 0 {
+		return nil
+	}
+	if err := s.planner.PrepareRecovery(ctx, keys); err != nil {
+		return err
+	}
+	tail := keys[recorded:]
+	if s.planner.RecoveryHits(tail) > 0 {
+		s.empty = 0
+	} else {
+		s.empty += len(tail)
+	}
+	if s.empty >= recoveryWindowSize {
+		s.remaining = 0
+	}
+	return nil
+}
+
+// At most one HEAD window may be ahead of the consumer. Always join it
+// before clearing evidence, returning a session, or starting another.
+type recoveryPrefetch struct {
+	scan   *recoveryScan
+	done   chan error
+	cancel context.CancelFunc
+}
+
+func (f *recoveryPrefetch) start(ctx context.Context, keys []recoveryCandidate) {
+	if len(keys) == 0 || f.scan.remaining == 0 {
+		return
+	}
+	// Once past the journal, brokers with shared accounting use the normal
+	// conditional PUT path for the entire remaining plan.
+	if !keys[0].recorded && !f.scan.planner.SeparateHeadBudget() {
+		f.scan.remaining = 0
+		return
+	}
+	ctx, f.cancel = context.WithCancel(ctx)
+	ch := make(chan error, 1)
+	f.done = ch
+	go func() { ch <- f.scan.prepare(ctx, keys) }()
+}
+
+func (f *recoveryPrefetch) wait() error {
+	if f.done == nil {
+		return nil
+	}
+	err := <-f.done
+	f.cancel()
+	f.done = nil
+	return err
+}
+
+func (f *recoveryPrefetch) stop() {
+	if f.done != nil {
+		f.cancel()
+		_ = f.wait()
+	}
 }
 
 // Only the ordered commit loop counts recoveries. A live-file replacement
 // can supersede a successful match before the file reaches the manifest.
 type recoverySummary struct {
-	files, withoutRecord int
-	methods              map[string]int
+	files, withoutRecord, uploaded int
+	methods                        map[string]int
 }
 
 func (s *recoverySummary) add(method string, hadRecord bool) {
 	if method == "" {
+		s.uploaded++
 		return
 	}
 	if s.methods == nil {
@@ -54,5 +144,5 @@ func (s *recoverySummary) add(method string, hadRecord bool) {
 func (s *recoverySummary) finish(ctx context.Context, r recoveryPlanner, id string) {
 	_ = r.PrepareRecovery(ctx, nil)
 	log.Info("Breeze finished checking stored copies against the current file sizes and content",
-		"snapshotId", id, "recoveredFiles", s.files, "withoutJournalRecord", s.withoutRecord, "verifiedBy", s.methods)
+		"snapshotId", id, "filesUploaded", s.uploaded, "recoveredFiles", s.files, "withoutJournalRecord", s.withoutRecord, "verifiedBy", s.methods)
 }

@@ -35,7 +35,8 @@ func (d *fileDecision) decide() {
 }
 
 type decisionSpool struct {
-	recoverWindow                            func(context.Context, []providers.PlannedUpload) error
+	recoverer                                recoveryPlanner
+	recoveryContext                          context.Context
 	ranked                                   bool
 	seedBatch                                func([]fileDecision, func(fileDecision) error) error
 	beforePlan                               func() error
@@ -210,7 +211,11 @@ func (s *decisionSpool) prepareClaims(ctx context.Context, p streamPass) (err er
 // so deliver a whole window before preparing another.
 func (s *decisionSpool) emit(ctx context.Context, visit func(fileDecision) error) error {
 	claims := objectKeyClaims{}
+	var afterJournal uint64
 	if err := s.each(ctx, func(i uint64, d fileDecision) error {
+		if d.journal != nil {
+			afterJournal = i + 1
+		}
 		if d.kind == slotResumed && s.repeated.has(i) {
 			claims.claim(d.entry.BackupPath)
 		}
@@ -219,28 +224,30 @@ func (s *decisionSpool) emit(ctx context.Context, visit func(fileDecision) error
 		return err
 	}
 	const maxBytes = 4 << 30
-	maxKeys := 2000
-	if s.recoverWindow != nil {
+	maxKeys := uploadPlanWindowSize
+	collecting := s.recoverer != nil
+	var ahead recoveryPrefetch
+	work := ctx
+	if s.recoveryContext != nil {
+		work = s.recoveryContext
+	}
+	if collecting {
 		maxKeys = recoveryWindowSize
+		ahead.scan = newRecoveryScan(s.recoverer)
+		defer ahead.stop()
 	}
 	var batch []fileDecision
 	var plan []providers.PlannedUpload
+	var candidates []recoveryCandidate
 	var size, retained int64
-	flush := func() error {
-		if len(plan) > 0 && s.beforePlan != nil && (s.seedBatch == nil || s.recoverWindow != nil) {
+	deliver := func(batch []fileDecision, plan []providers.PlannedUpload) error {
+		if len(plan) > 0 && s.beforePlan != nil && s.seedBatch == nil && s.recoverer == nil {
 			if err := s.beforePlan(); err != nil {
 				return err
 			}
 		}
-		if s.recoverWindow != nil && len(plan) > 0 {
-			if err := s.recoverWindow(ctx, plan); err != nil {
-				return err
-			}
-		}
 		if s.seedBatch != nil {
-			err := s.seedBatch(batch, visit)
-			batch, plan, size, retained = nil, nil, 0, 0
-			return err
+			return s.seedBatch(batch, visit)
 		}
 		if len(plan) > 0 {
 			s.planner.PrepareUploads(plan)
@@ -253,7 +260,35 @@ func (s *decisionSpool) emit(ctx context.Context, visit func(fileDecision) error
 				return err
 			}
 		}
+
+		return nil
+	}
+	var previous []fileDecision
+	var previousPlan []providers.PlannedUpload
+	flush := func() error {
+		current, uploads := batch, plan
 		batch, plan, size, retained = nil, nil, 0, 0
+		if s.recoverer == nil {
+			return deliver(current, uploads)
+		}
+		if err := ahead.wait(); err != nil {
+			return err
+		}
+		if ahead.scan.remaining == 0 {
+			// A previous worker may still need its plan. Keep delivering
+			// grants in order, but stop collecting recovery candidates.
+			maxKeys = uploadPlanWindowSize
+			collecting = false
+		} else {
+			ahead.start(work, candidates)
+		}
+		candidates = nil
+		if previous != nil {
+			if err := deliver(previous, previousPlan); err != nil {
+				return err
+			}
+		}
+		previous, previousPlan = current, uploads
 		return nil
 	}
 	err := s.each(ctx, func(i uint64, d fileDecision) error {
@@ -286,6 +321,9 @@ func (s *decisionSpool) emit(ctx context.Context, visit func(fileDecision) error
 			}
 		}
 		if d.kind == slotUpload {
+			if collecting && (d.journal != nil || i >= afterJournal) {
+				candidates = append(candidates, recoveryCandidate{d.key, d.journal != nil})
+			}
 			plan = append(plan, providers.PlannedUpload{LocalPath: d.file.sourcePath, Key: d.key})
 			size += charge
 		}
@@ -296,5 +334,14 @@ func (s *decisionSpool) emit(ctx context.Context, visit func(fileDecision) error
 	if err != nil {
 		return err
 	}
-	return flush()
+	if err := flush(); err != nil {
+		return err
+	}
+	if err := ahead.wait(); err != nil {
+		return err
+	}
+	if previous != nil {
+		return deliver(previous, previousPlan)
+	}
+	return nil
 }
