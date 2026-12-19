@@ -7,7 +7,9 @@ const SERVING: ServingState = {
   shuttingDown: false,
   bootComplete: true,
   slotsConfigured: true,
-  relayExpected: true,
+  relayRole: true,
+  relaySkippedForRedis: false,
+  redisAvailable: true,
   relayConsuming: true,
 };
 
@@ -65,9 +67,19 @@ describe('servingStatus (#14533)', () => {
     expect(servingStatus({ ...SERVING, slotsConfigured: false, relayConsuming: false })).toBe('ok');
   });
 
-  it('a process whose relay consumer is not meant to run serves (worker role, or Redis down at worker start)', () => {
-    // Redis down for every process at once is a shared fault: it must not empty the pool.
-    expect(servingStatus({ ...SERVING, relayExpected: false, relayConsuming: false })).toBe('ok');
+  it('a worker-role process, which runs no relay consumer, serves', () => {
+    expect(servingStatus({ ...SERVING, relayRole: false, relayConsuming: false })).toBe('ok');
+  });
+
+  it('Redis down at worker start: serving while Redis is down, unavailable once it is back with slots', () => {
+    const skipped = { ...SERVING, relaySkippedForRedis: true, relayConsuming: false };
+    // Redis down is a fault every process shares: it must not empty the pool.
+    expect(servingStatus({ ...skipped, redisAvailable: false })).toBe('ok');
+    // Redis back, and this process never started its consumer (it does not
+    // retry): a fault of this process alone.
+    expect(servingStatus({ ...skipped, redisAvailable: true })).toBe('unavailable');
+    // No slots: unchanged.
+    expect(servingStatus({ ...skipped, redisAvailable: true, slotsConfigured: false })).toBe('ok');
   });
 
   it('nothing latches: a relay consumer that starts later makes the process serve again', () => {

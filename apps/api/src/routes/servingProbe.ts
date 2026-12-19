@@ -14,12 +14,16 @@ export interface ServingState {
   bootComplete: boolean;
   /** BREEZE_API_SLOTS is set: several API processes behind one proxy. */
   slotsConfigured: boolean;
+  /** Not the worker role: this process runs a relay consumer. */
+  relayRole: boolean;
   /**
-   * The relay consumer is meant to run here: not the worker role, and Redis
-   * was available when the workers started. Redis down at that moment is a
-   * fault every process shares, so it never counts against one process.
+   * Redis was unavailable when the workers started, so boot started no relay
+   * consumer and will not retry (index.ts `workerInitPhase`
+   * `skipped-no-redis`).
    */
-  relayExpected: boolean;
+  relaySkippedForRedis: boolean;
+  /** This process's Redis connection is up now (services/redis.ts). */
+  redisAvailable: boolean;
   /** The relay consumer runs now (jobs/agentCommandRelayWorker.ts). */
   relayConsuming: boolean;
 }
@@ -30,18 +34,21 @@ export type ServingStatus = 'ok' | 'starting' | 'unavailable' | 'shutting-down';
  * - `shutting-down` from the moment shutdown begins.
  * - `starting` until boot has started the relay consumer, slots or not.
  * - `unavailable` while slots are configured and the relay consumer that should
- *   run is not running: its start failed, or another consumer took its shard.
- *   Commands sent from another process to this process's agents would then
- *   fail (`offline`), so new agent sockets belong elsewhere. Read live, so a
+ *   run is not running: its start failed, another consumer took its shard, or
+ *   boot skipped it because Redis was down and Redis is back now. Commands
+ *   sent from another process to this process's agents would then fail
+ *   (`offline`), so new agent sockets belong elsewhere. Read live, so a
  *   consumer that starts later makes the process serve again.
+ * - Redis down now is a fault every process shares: it never takes one out.
  * - With no slots configured a failed relay start does not stop the process
  *   serving.
  */
 export function servingStatus(state: ServingState): ServingStatus {
   if (state.shuttingDown) return 'shutting-down';
   if (!state.bootComplete) return 'starting';
-  if (state.slotsConfigured && state.relayExpected && !state.relayConsuming) return 'unavailable';
-  return 'ok';
+  if (!state.slotsConfigured || !state.relayRole || state.relayConsuming) return 'ok';
+  if (state.relaySkippedForRedis && !state.redisAvailable) return 'ok';
+  return 'unavailable';
 }
 
 /**

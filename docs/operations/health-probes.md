@@ -14,8 +14,10 @@ Breeze exposes process liveness separately from admission readiness:
   failed, or another consumer took its shard), `shutting-down` from the moment
   shutdown begins. It checks nothing outside the process. Nothing latches: a
   relay consumer that starts later makes it 200 again. With no slots set a
-  failed relay start leaves it 200. Redis down when the workers start leaves
-  it 200 too: every process shares that fault.
+  failed relay start leaves it 200. Redis down leaves it 200: every process
+  shares that fault. A process that skipped its relay consumer because Redis
+  was down when its workers started (boot does not retry) answers
+  `unavailable` once Redis is back, with slots set.
 
 A stopped, Redis-disconnected, missing, or initialization-failed required
 consumer removes the API from admission while the liveness endpoints remain

@@ -684,7 +684,9 @@ app.get('/health/serving', servingProbe(() => ({
   shuttingDown: shutdownInProgress,
   bootComplete: servingBootComplete,
   slotsConfigured: breezeApiSlots().length > 0,
-  relayExpected: breezeRole() !== 'worker' && workerInitPhase !== 'skipped-no-redis',
+  relayRole: breezeRole() !== 'worker',
+  relaySkippedForRedis: workerInitPhase === 'skipped-no-redis',
+  redisAvailable: isRedisAvailable(),
   relayConsuming: agentCommandRelayConsuming(),
 })));
 
