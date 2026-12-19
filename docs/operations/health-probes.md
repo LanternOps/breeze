@@ -7,17 +7,24 @@ Breeze exposes process liveness separately from admission readiness:
   by one evaluator. They require the database, Redis, and every required queue
   consumer to be runnable.
 - `GET /health/serving` reports that the API process takes new requests: 200
-  (`{"status":"ok"}`) once boot has started everything a routed request needs
-  in this process, the agent command relay consumer last. Otherwise 503:
-  `starting` before that (the server listens first), `unavailable` while
-  `BREEZE_API_SLOTS` is set and the relay consumer is not running (its start
-  failed, or another consumer took its shard), `shutting-down` from the moment
-  shutdown begins. It checks nothing outside the process. Nothing latches: a
-  relay consumer that starts later makes it 200 again. With no slots set a
-  failed relay start leaves it 200. Redis down leaves it 200: every process
-  shares that fault. A process that skipped its relay consumer because Redis
-  was down when its workers started (boot does not retry) answers
-  `unavailable` once Redis is back, with slots set.
+  (`{"status":"ok"}`) once boot has finished starting its workers
+  (`initializeWorkers()`), whether or not the agent command relay consumer
+  started there. Otherwise 503: `starting` before that (the server listens
+  first), `shutting-down` from the moment shutdown begins. Nothing else: it
+  checks nothing outside the process, and not the relay consumer. An earlier
+  version also answered `unavailable` while the consumer was down with
+  `BREEZE_API_SLOTS` set; after a Redis outage every process shared at boot
+  that took every process out of the rotation for good (#14533 round 3).
+
+  Instead, with `BREEZE_API_SLOTS` set the relay consumer restarts itself: when
+  it is not running (its start failed, boot skipped it because Redis was down,
+  or another consumer took its shard) the process starts it again, waiting
+  1 s and then doubling up to 30 s between failed attempts, and only while
+  Redis answers. A lost shard is claimed again with `SET NX`, so a live owner
+  keeps it. Each process logs once per transition (`relay consumer is not
+  running`, `relay consumer is running again`) and reports
+  `breeze_agent_command_relay_consumer_running` (1 or 0; always 0 on a
+  worker-role process). With no slots set nothing restarts, as before.
 
 A stopped, Redis-disconnected, missing, or initialization-failed required
 consumer removes the API from admission while the liveness endpoints remain
@@ -113,13 +120,27 @@ configured role, not the worker's.
 
 `/ready`'s two database checks (`select 1`, then the read-only probe) run in
 one system context that takes ONE pool permit on the interactive lane, so they
-never queue behind agent or background work (#14533). The permit's
-acquisition and its statements are bounded by `READINESS_PROBE_TIMEOUT_MS`,
-and a process holds at most one: while a probe the evaluator already timed out
-(a frozen database) still holds it, the next evaluation reports `db`
-not-ready without starting a second query. The answers are unchanged: a
-database that is down or read-only reports as before. On one process the only
-change is that the probe no longer waits behind background work for a permit.
+never queue behind agent or background work (#14533). A process holds at most
+one such permit. The probe is bounded end to end:
+
+- On the server, its transaction sets `statement_timeout` and
+  `idle_in_transaction_session_timeout` to `READINESS_PROBE_TIMEOUT_MS`,
+  locally.
+- On the client, the permit's acquisition is bounded by
+  `READINESS_PROBE_TIMEOUT_MS`, and the whole transaction (acquisition, BEGIN,
+  both checks, COMMIT) by twice that. When the transaction has not settled by
+  then (a hung BEGIN, query or COMMIT), the evaluator reports `db` not ready,
+  the probe's backend is terminated (its pid is read first thing; skipped when
+  `DB_WEDGED_BACKEND_RECLAIM_DISABLED` is set) and the permit is released at
+  once, so the next evaluation runs a fresh probe. If the database cannot be
+  reached at all, the abandoned connection itself ends with TCP keepalive.
+- `/ready` reports the database ready only after the probe's COMMIT
+  succeeded.
+
+The answers are otherwise unchanged: a database that is down or read-only
+reports as before. On one process the changes are that the probe no longer
+waits behind background work for a permit, and that a database whose
+transactions do not complete within twice the probe timeout is not ready.
 
 ## Read-only database
 
