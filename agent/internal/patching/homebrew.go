@@ -548,18 +548,26 @@ func EnsureBrewInstalled(kind, name string) (output string, alreadyInstalled boo
 
 // GetInstalled returns installed Homebrew formulae and casks.
 func (h *HomebrewProvider) GetInstalled() ([]InstalledPatch, error) {
-	formulae, err := h.brewList("--versions")
+	installed, _, err := h.GetInstalledWithCompleteness()
+	return installed, err
+}
+
+// GetInstalledWithCompleteness: `brew list --versions` lists every installed
+// formula and cask, so a run is complete (#14480) unless a list hit the item
+// cap and dropped the rest.
+func (h *HomebrewProvider) GetInstalledWithCompleteness() ([]InstalledPatch, bool, error) {
+	formulae, formulaeTruncated, err := h.brewList("--versions")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
-	casks, err := h.brewList("--cask", "--versions")
+	casks, casksTruncated, err := h.brewList("--cask", "--versions")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	installed := append(formulae, casks...)
-	return installed, nil
+	return installed, !formulaeTruncated && !casksTruncated, nil
 }
 
 type brewOutdatedReport struct {
@@ -600,12 +608,13 @@ func parseBrewID(patchID string) (string, bool) {
 	return patchID, false
 }
 
-func (h *HomebrewProvider) brewList(args ...string) ([]InstalledPatch, error) {
+// brewList returns the listed packages and whether the item cap cut the list short.
+func (h *HomebrewProvider) brewList(args ...string) ([]InstalledPatch, bool, error) {
 	brewArgs := append([]string{"list"}, args...)
 
 	output, err := h.brewOutput(patchListTimeout, brewArgs...)
 	if err != nil {
-		return nil, fmt.Errorf("brew %s failed: %w", strings.Join(brewArgs, " "), err)
+		return nil, false, fmt.Errorf("brew %s failed: %w", strings.Join(brewArgs, " "), err)
 	}
 
 	scanner := newPatchScanner(output)
@@ -635,14 +644,14 @@ func (h *HomebrewProvider) brewList(args ...string) ([]InstalledPatch, error) {
 			Version: truncatePatchField(version),
 		})
 		if len(installed) >= patchResultItemLimit {
-			break
+			return installed, true, nil
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("brew %s parse failed: %w", strings.Join(brewArgs, " "), err)
+		return nil, false, fmt.Errorf("brew %s parse failed: %w", strings.Join(brewArgs, " "), err)
 	}
 
-	return installed, nil
+	return installed, false, nil
 }
 
 func (h *HomebrewProvider) brewOutput(timeout time.Duration, args ...string) ([]byte, error) {

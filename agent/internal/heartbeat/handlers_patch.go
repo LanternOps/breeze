@@ -46,7 +46,7 @@ func handlePatchScan(h *Heartbeat, cmd Command) tools.CommandResult {
 		log.Info("patch scan requested", "source", source)
 	}
 
-	pendingItems, installedItems, coveredSources, err := h.collectPatchInventory()
+	pendingItems, installedItems, coveredSources, installedCoveredSources, err := h.collectPatchInventory()
 	// Read before err is rebuilt as a plain warning string below.
 	var degraded *patching.ScanDegradedError
 	scanDegraded := errors.As(err, &degraded)
@@ -77,7 +77,12 @@ func handlePatchScan(h *Heartbeat, cmd Command) tools.CommandResult {
 	}
 	installedItems = installedPatchStateItems(installedItems)
 
-	pendingErr, installedErr := h.sendPatchInventoryData(pendingItems, installedItems, source, source == "", coveredSources)
+	if source != "" {
+		// A targeted scan reports one source; its installed upload never
+		// claims completeness (sendPatchInventoryData ignores it there too).
+		installedCoveredSources = nil
+	}
+	pendingErr, installedErr := h.sendPatchInventoryData(pendingItems, installedItems, source, source == "", coveredSources, installedCoveredSources)
 	if pendingErr != nil {
 		err = fmt.Errorf("pending patch inventory send failed: %w", pendingErr)
 		log.Error("patch scan inventory send failed",

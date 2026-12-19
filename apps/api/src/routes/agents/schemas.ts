@@ -1424,7 +1424,16 @@ export const submitPendingPatchesSchema = z.object({
 });
 
 export const submitInstalledPatchesSchema = z.object({
-  installed: z.array(installedPatchSchema).max(5000)
+  installed: z.array(installedPatchSchema).max(5000),
+  // A complete installed report (#14480): `full: true` together with
+  // `coveredSources` says this list is everything the device currently has
+  // installed from those sources, so installed rows of those sources that it
+  // no longer lists are marked 'missing'. Unlike the pending route there is no
+  // legacy sweep-all: without both fields (every agent before #14480, a failed
+  // or partial installed scan) nothing is swept. Non-strict for the same
+  // compatibility reason as submitPendingPatchesSchema.
+  full: z.boolean().optional(),
+  coveredSources: z.array(patchSourceSchema).max(10).optional()
 });
 
 export const submitPatchesSchema = z.object({

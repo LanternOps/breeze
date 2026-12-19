@@ -161,24 +161,57 @@ func (m *PatchManager) Uninstall(patchID string) error {
 
 // GetInstalled aggregates installed patches from all providers.
 func (m *PatchManager) GetInstalled() ([]InstalledPatch, error) {
+	installed, _, err := m.GetInstalledWithCoverage()
+	return installed, err
+}
+
+// GetInstalledWithCoverage aggregates installed patches from all providers and
+// also reports which provider IDs produced a complete listing this run
+// (#14480): the provider implements CompleteInstalledLister and its listing
+// came back complete with no error. A provider without that interface, an
+// incomplete run, and a failed, skipped (ErrScanSkipped) or degraded
+// (*ScanDegradedError) listing are not covered; a degraded one still
+// contributes the items it found, and its error is returned. The covered
+// slice is never nil.
+func (m *PatchManager) GetInstalledWithCoverage() ([]InstalledPatch, []string, error) {
 	var installed []InstalledPatch
+	covered := make([]string, 0, len(m.providers))
 	var errs []error
 
 	for _, provider := range m.providers {
-		providerInstalled, err := provider.GetInstalled()
+		var providerInstalled []InstalledPatch
+		var complete bool
+		var err error
+		if lister, ok := provider.(CompleteInstalledLister); ok {
+			providerInstalled, complete, err = lister.GetInstalledWithCompleteness()
+		} else {
+			providerInstalled, err = provider.GetInstalled()
+		}
+		if errors.Is(err, ErrScanSkipped) {
+			continue
+		}
+		var degraded *ScanDegradedError
+		if errors.As(err, &degraded) {
+			errs = append(errs, fmt.Errorf("%s installed %w", provider.ID(), err))
+			installed = append(installed, m.decorateInstalled(provider.ID(), providerInstalled)...)
+			continue
+		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s installed scan failed: %w", provider.ID(), err))
 			continue
 		}
 
+		if complete {
+			covered = append(covered, provider.ID())
+		}
 		installed = append(installed, m.decorateInstalled(provider.ID(), providerInstalled)...)
 	}
 
 	if len(installed) == 0 && len(errs) > 0 {
-		return nil, errors.Join(errs...)
+		return nil, covered, errors.Join(errs...)
 	}
 
-	return installed, errors.Join(errs...)
+	return installed, covered, errors.Join(errs...)
 }
 
 func (m *PatchManager) splitPatchID(patchID string) (string, string, error) {

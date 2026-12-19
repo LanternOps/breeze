@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { z } from 'zod';
 import { OEM_LANES, type OemLane } from '@breeze/shared';
 import { zValidator } from '../../lib/validation';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, notInArray, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, type Database } from '../../db';
 import { devices, patches, devicePatches, patchSeverityEnum } from '../../db/schema';
 import { writeAuditEvent } from '../../services/auditEvents';
@@ -285,6 +285,66 @@ async function markPendingDevicePatchesMissing(
     .where(and(...conditions));
 }
 
+/**
+ * Installed reports never restate linux rows (`installedRecords` drops them:
+ * software_inventory owns that inventory), so no installed report can be
+ * complete for that source. An installed linux row comes from another path,
+ * such as a patch job result, and a report that cannot list it must not sweep it.
+ */
+const INSTALLED_SWEEP_EXCLUDED_SOURCES: ReadonlySet<string> = new Set(['linux']);
+
+/**
+ * The sources a complete installed report (#14480) may sweep, or null when the
+ * report is not complete. Only an explicit `full: true` with `coveredSources`
+ * counts: an agent that sends neither (every agent before #14480) or whose
+ * installed scan failed, timed out or was partial gets the old upsert-only
+ * behaviour. There is deliberately no legacy sweep-all as on the pending route.
+ */
+function installedSweepSources(data: { full?: boolean; coveredSources?: string[] }): string[] | null {
+  if (data.full !== true || data.coveredSources === undefined) return null;
+  return [...new Set(data.coveredSources)].filter((source) => !INSTALLED_SWEEP_EXCLUDED_SOURCES.has(source));
+}
+
+/**
+ * Mark this device's 'installed' rows from `sources` that the complete report
+ * did not list as 'missing' (#14480), so they leave the installed list and the
+ * tombstone prune removes them once they age out. Runs AFTER the report is
+ * upserted and skips every row the report wrote, so a still-installed row is
+ * never flipped and back.
+ *
+ * Only 'installed' rows: pending, failed and other states belong to the
+ * pending scan and patch jobs. User-scope rows are spared because the installed
+ * inventory is a machine-scope listing (`winget list` runs as SYSTEM) and has
+ * no signal that per-user installs were looked at (#2727).
+ */
+async function markUnreportedInstalledPatchesMissing(
+  executor: PatchIngestExecutor,
+  deviceId: string,
+  sources: string[],
+  reportedPatchIds: readonly string[],
+): Promise<number> {
+  if (sources.length === 0) return 0;
+  const conditions = [
+    eq(devicePatches.deviceId, deviceId),
+    eq(devicePatches.status, 'installed'),
+    notUserScoped,
+    sql`${devicePatches.patchId} IN (
+      SELECT ${patches.id}
+      FROM ${patches}
+      WHERE ${patches.source} IN (${sql.join(sources.map((source) => sql`${source}`), sql`, `)})
+    )`,
+  ];
+  if (reportedPatchIds.length > 0) {
+    conditions.push(notInArray(devicePatches.patchId, [...reportedPatchIds]));
+  }
+  const swept = await executor
+    .update(devicePatches)
+    .set({ status: 'missing', lastCheckedAt: new Date() })
+    .where(and(...conditions))
+    .returning({ patchId: devicePatches.patchId });
+  return swept.length;
+}
+
 /** An admitted entry's catalog key. */
 function catalogKeyOf({ data, identity }: { data: { source: PatchSource }; identity: { externalId: string } }): CatalogKey {
   return { source: data.source, externalId: identity.externalId };
@@ -304,6 +364,11 @@ interface UpsertCounts {
   processed: number;
   /** New keys over the device's allowance: not stored, sent again on the next scan. */
   deferred: number;
+}
+
+interface InstalledUpsertCounts extends UpsertCounts {
+  /** Catalog row ids this report wrote a device row for. */
+  reportedPatchIds: string[];
 }
 
 function deferredKeys(ordered: ReadonlyArray<Parameters<typeof catalogKeyOf>[0]>, { existing, granted }: CatalogPlan): Set<string> {
@@ -571,8 +636,11 @@ async function upsertInstalledPatches(
   // From `installedRecords`: sorted by catalog key, as in upsertPendingPatches.
   ordered: readonly AdmittedPatch<InstalledPatchData>[],
   plan: CatalogPlan,
-): Promise<UpsertCounts> {
+): Promise<InstalledUpsertCounts> {
   let processed = 0;
+  // Every catalog row this report wrote a device row for: the completeness
+  // sweep (#14480) leaves exactly these alone.
+  const reportedPatchIds = new Set<string>();
   const existingCatalogRows = plan.existing;
   const deferred = deferredKeys(ordered, plan);
   for (const { data: patchData, identity } of ordered) {
@@ -747,9 +815,10 @@ async function upsertInstalledPatches(
           updatedAt: new Date()
         }
       });
+    reportedPatchIds.add(patch.id);
     processed++;
   }
-  return { processed, deferred: deferred.size };
+  return { processed, deferred: deferred.size, reportedPatchIds: [...reportedPatchIds] };
 }
 
 /**
@@ -881,16 +950,35 @@ patchesRoutes.put('/:id/patches/installed', zValidator('json', submitInstalledPa
   const installed = admitPatchBatch(data.installed);
   logRejections(agentId, 'installed inventory', installed);
 
+  const sweepSources = installedSweepSources(data);
+  if (sweepSources !== null && !sweepIsSafe(installed)) {
+    console.warn(`[PATCHES] Agent ${agentId} complete installed report had refused rows — skipping installed sweep this cycle`);
+  } else if (sweepSources !== null && sweepSources.length === 0) {
+    console.warn(`[PATCHES] Agent ${agentId} complete installed report covered no sweepable source; no installed rows swept`);
+  }
+
   const ordered = installedRecords(installed.admitted);
   const stored = await storePatchReport(agent, agentId, ordered.map(catalogKeyOf), async (device, loadPlan) => {
-    const counts = await db.transaction(async (tx) => upsertInstalledPatches(tx, device, ordered, await loadPlan(tx)));
+    const counts = await db.transaction(async (tx) => {
+      const { reportedPatchIds, ...upserted } = await upsertInstalledPatches(tx, device, ordered, await loadPlan(tx));
+      // After the upsert, in the same transaction: see
+      // markUnreportedInstalledPatchesMissing. A refused row may be one that is
+      // still installed, so a report with any is not complete (see sweepIsSafe).
+      const swept = sweepSources !== null && sweepIsSafe(installed)
+        ? await markUnreportedInstalledPatchesMissing(tx, device.id, sweepSources, reportedPatchIds)
+        : 0;
+      return { ...upserted, swept };
+    });
     return { deviceId: device.id, ...counts };
   });
   if (!stored) {
     return c.json({ error: 'Device not found' }, 404);
   }
-  const { deviceId, processed: installedCount, deferred } = stored;
+  const { deviceId, processed: installedCount, deferred, swept } = stored;
   logDeferred(agentId, deferred);
+  if (swept > 0) {
+    console.log(`[PATCHES] Agent ${agentId} complete installed report for [${(sweepSources ?? []).join(', ')}]: ${swept} installed row(s) no longer listed marked missing`);
+  }
 
   writeAuditEvent(c, {
     orgId: agent.orgId,
@@ -905,6 +993,9 @@ patchesRoutes.put('/:id/patches/installed', zValidator('json', submitInstalledPa
       rejectedReasons: installed.reasons,
       deferredCount: deferred,
       ignoredLinuxPackageCount: installed.admitted.length - installedCount - deferred,
+      full: data.full ?? false,
+      coveredSources: data.coveredSources ?? null,
+      sweptMissingCount: swept,
     },
   });
 
@@ -914,6 +1005,7 @@ patchesRoutes.put('/:id/patches/installed', zValidator('json', submitInstalledPa
     ignored: installed.admitted.length - installedCount - deferred,
     rejected: installed.rejected,
     deferred,
+    missing: swept,
   });
 });
 

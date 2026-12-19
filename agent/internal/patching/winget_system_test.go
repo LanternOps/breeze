@@ -436,3 +436,46 @@ func TestSystemInstallNoRetryOutsideNotApplicable(t *testing.T) {
 		})
 	}
 }
+
+// #14480: winget list is a complete listing only when it ran cleanly and its
+// table could be read; anything else must not let the server sweep, and is
+// not reported as a failure either.
+func TestSystemGetInstalledCompleteness(t *testing.T) {
+	table := "Name    Id               Version  Source\n" +
+		"------------------------------------------\n" +
+		"Firefox Mozilla.Firefox   2.0      winget\n"
+	tests := []struct {
+		name         string
+		stdout       string
+		code         int
+		wantItems    int
+		wantComplete bool
+	}{
+		{name: "clean listing", stdout: table, code: 0, wantItems: 1, wantComplete: true},
+		{name: "non-zero exit with output", stdout: table, code: 1, wantItems: 1},
+		{name: "no readable table header", stdout: "Nom     ID   Version\n-----\nFirefox Mozilla.Firefox 2.0\n", code: 0},
+		{name: "no packages message", stdout: "No installed package found matching input criteria.\n", code: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := NewSystemWingetProvider(`C:\wg\winget.exe`, func(string, []string, time.Duration) (string, string, int, error) {
+				return tt.stdout, "", tt.code, nil
+			})
+			var provider PatchProvider = p
+			lister, ok := provider.(CompleteInstalledLister)
+			if !ok {
+				t.Fatal("winget must implement CompleteInstalledLister")
+			}
+			installed, complete, err := lister.GetInstalledWithCompleteness()
+			if err != nil {
+				t.Fatalf("err = %v, want nil", err)
+			}
+			if len(installed) != tt.wantItems {
+				t.Fatalf("installed = %d items, want %d", len(installed), tt.wantItems)
+			}
+			if complete != tt.wantComplete {
+				t.Fatalf("complete = %v, want %v", complete, tt.wantComplete)
+			}
+		})
+	}
+}
