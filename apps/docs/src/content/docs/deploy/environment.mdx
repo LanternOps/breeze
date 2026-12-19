@@ -784,7 +784,7 @@ Both API and web Sentry integrations are off by default. Leave the DSN variables
 
 | Variable | Default | Description |
 |---|---|---|
-| `SENTRY_DSN` | — | API Sentry DSN. Leave blank to disable server-side error tracking. |
+| `SENTRY_DSN` | — | API Sentry DSN. Leave blank to disable server-side error tracking. Events are limited in each container so a recurring fault cannot use up the Sentry quota: repeats of one error are sent 5 times, then once every 6 hours, and each API or worker container sends at most 100 events a day. The container log always has every occurrence. |
 | `SENTRY_ENVIRONMENT` | `production` | Sentry environment tag. In a **multi-region** deployment use a region-qualified value (`production-us`, `production-eu`) — a bare `production` on every region makes them indistinguishable in Sentry, and `server_name` is a per-deploy container hash, so nothing else can attribute an error to a region. |
 | `SENTRY_RELEASE` | — | Sentry release tag (e.g. git SHA) |
 | `SENTRY_TRACES_SAMPLE_RATE` | `0.1` | Sentry performance trace sample rate (0.0-1.0) |
