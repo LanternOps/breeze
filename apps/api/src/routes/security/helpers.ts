@@ -154,6 +154,22 @@ export function computePosture(row: StatusRow): { status: SecurityState; riskLev
   return { status: 'at_risk', riskLevel: 'medium' };
 }
 
+/**
+ * The antivirus-only status (#14548): real-time protection and active threats,
+ * nothing else. Firewall, encryption and device state do not feed it, so a
+ * device keeps its last antivirus status while offline or updating. A null
+ * real-time reading is unknown, never unprotected (#8252).
+ *
+ * The one definition: the Antivirus page, the overview Antivirus card and the
+ * SQL mirror `antivirusStatus` (`securityStatusValues.ts`) all follow it.
+ */
+export type AntivirusStatus = 'protected' | 'unprotected' | 'unknown';
+
+export function computeAntivirusStatus(row: Pick<StatusRow, 'realTimeProtection' | 'threatCount'>): AntivirusStatus {
+  if (row.realTimeProtection === false || row.threatCount > 0) return 'unprotected';
+  return row.realTimeProtection === true ? 'protected' : 'unknown';
+}
+
 export function toStatusResponse(row: StatusRow) {
   const posture = computePosture(row);
   const providerInfo = providerCatalog[row.provider];
@@ -173,6 +189,7 @@ export function toStatusResponse(row: StatusRow) {
     definitionsVersion: row.definitionsVersion,
     definitionsUpdatedAt: row.definitionsDate?.toISOString() ?? null,
     status: posture.status,
+    antivirusStatus: computeAntivirusStatus(row),
     riskLevel: posture.riskLevel,
     lastScanAt: row.lastScan?.toISOString() ?? null,
     lastScanType: row.lastScanType,

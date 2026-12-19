@@ -208,7 +208,6 @@
   "securityAntivirusPage": {
     "active": "Actif",
     "antivirusCoverage": "Couverture antivirus",
-    "atRisk": "À risque",
     "coverage": "Couverture",
     "endpointProtectionStatusAcrossAllDevices": "État de la protection des terminaux sur tous les appareils",
     "inactive": "Inactif",
@@ -221,9 +220,11 @@
     "providerDistribution": "Distribution des fournisseurs",
     "realTime": "Temps réel",
     "status": "Statut",
+    "statusUnknown": "Inconnu",
     "totalDevices": "Nombre total d’appareils",
     "unknown": "Inconnu",
     "unprotected": "Non protégé",
+    "updating": "Mise à jour",
     "windows": "Windows"
   },
   "securityDeviceSecurityStatus": {
