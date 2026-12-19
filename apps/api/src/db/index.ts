@@ -781,8 +781,19 @@ function runInPoolSlot<T>(
           },
           (err: unknown) => slot.release(classifyPoolSlotSettlement(err)),
         )
-        .finally(() => slotOptions.onTransactionEnded?.())
-        .finally(settle)
+        // One hop, not two (#14533 round 5): the readiness hook runs in the
+        // same callback as settle, so deferred work below starts on the same
+        // microtask it always did. A separate `.finally` for the hook delayed
+        // every after-commit task by one tick, and a caller that purged a key
+        // right after its context returned then lost the race to the task's
+        // write (the blind helper-settings cache write landed after the purge).
+        .finally(() => {
+          try {
+            slotOptions.onTransactionEnded?.();
+          } finally {
+            settle();
+          }
+        })
         .finally(() => {
           dbContextMemos.set(pending, null);
           for (const task of pending.splice(0)) {
