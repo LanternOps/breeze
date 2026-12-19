@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { triggersAllowTriggerDevice, type FlowFormAction, type FlowFormTarget, type FlowFormTrigger, type FlowFormValues, type FlowIssue } from '@breeze/shared';
+import { isFlowFormDeviceAction, triggersAllowTriggerDevice, type FlowFormAction, type FlowFormTarget, type FlowFormTrigger, type FlowFormValues, type FlowIssue } from '@breeze/shared';
 import { FlowTriggerList } from '../../configurationPolicies/featureTabs/AutomationTriggerList';
 import { useFlowLookup } from '../flowLookups';
 import { ActionsSection } from './ActionsSection';
@@ -20,31 +20,21 @@ export interface FlowFormViewProps {
   orgId?: string;
 }
 
-const isDeviceAction = (a: FlowFormAction) => a.type === 'run_script' || a.type === 'create_alert';
-
 /**
- * The target after the trigger list changes from `previous` to `next`.
- * - Not every trigger an event: a run from a schedule or a webhook names no
- *   device, so a triggering-device target becomes "all devices" (the person is
- *   asked to confirm); any other target is kept.
- * - Every trigger an event: the person may target the device that raised the
- *   event or devices they choose. When the list has just become event-only, the
- *   untouched "all devices" default becomes the triggering device (what an event
- *   flow means by default); a group, filter or device list the person chose is
- *   kept, so removing a schedule never changes which devices a flow reaches
- *   behind the person's back. An edit inside an event-only list keeps the target.
+ * The target once the trigger list becomes `next` (#14538 review). The form
+ * never chooses devices for the person:
+ * - The triggering device under a list where it names no device (a schedule,
+ *   a webhook, or no trigger at all) becomes unset, never "all devices". The
+ *   target section asks the person to choose and the editor holds Save until
+ *   they do (`formNeedsTarget`).
+ * - Every other target is kept exactly as it is. A list that becomes
+ *   event-only keeps "all devices", a group or a filter: the triggering device
+ *   is offered in the target section, not chosen.
+ * Every change to the list (add, remove, change kind, a loaded draft's first
+ * edit) comes through FlowTriggerList's onChange and so through here.
  */
-export function targetForTriggers(
-  previous: readonly FlowFormTrigger[],
-  next: readonly FlowFormTrigger[],
-  target: FlowFormTarget,
-): FlowFormTarget {
-  if (!triggersAllowTriggerDevice(next)) {
-    return target.kind === 'trigger_device' ? { kind: 'target', target: { type: 'all' } } : target;
-  }
-  const becameEventOnly = !triggersAllowTriggerDevice(previous);
-  if (becameEventOnly && target.kind === 'target' && target.target.type === 'all') return { kind: 'trigger_device' };
-  return target;
+export function targetForTriggers(next: readonly FlowFormTrigger[], target: FlowFormTarget): FlowFormTarget {
+  return target.kind === 'trigger_device' && !triggersAllowTriggerDevice(next) ? { kind: 'unset' } : target;
 }
 
 const logPickerError = (reason: unknown) => console.error('[FlowFormView] could not load picker lists', reason);
@@ -63,17 +53,15 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
   // Set when a device action is added to a flow that had none: the target shown is only a default.
   const [targetNeedsChoice, setTargetNeedsChoice] = useState(false);
 
-  const hasDeviceAction = values.actions.some(isDeviceAction);
+  const hasDeviceAction = values.actions.some(isFlowFormDeviceAction);
 
   const setTriggers = (triggers: FlowFormTrigger[], quietPeriodMinutes: number) => {
-    const target = targetForTriggers(values.triggers, triggers, values.target);
-    if (values.target.kind === 'trigger_device' && target.kind === 'target' && hasDeviceAction) setTargetNeedsChoice(true);
-    if (triggersAllowTriggerDevice(triggers)) setTargetNeedsChoice(false);
-    onChange({ ...values, triggers, quietPeriodMinutes, target });
+    onChange({ ...values, triggers, quietPeriodMinutes, target: targetForTriggers(triggers, values.target) });
   };
 
   const setActions = (actions: FlowFormAction[]) => {
-    if (!hasDeviceAction && actions.some(isDeviceAction) && !triggersAllowTriggerDevice(values.triggers)) setTargetNeedsChoice(true);
+    // A target kept from before the flow had a device action is only a default: say so (an unset one is held at Save).
+    if (!hasDeviceAction && actions.some(isFlowFormDeviceAction) && values.target.kind === 'target') setTargetNeedsChoice(true);
     onChange({ ...values, actions });
   };
 

@@ -33,7 +33,7 @@ export const FORM_CASES: Array<[string, FlowFormValues]> = [
     target: { kind: 'trigger_device' }, actions: [notify], onFailure: { mode: 'stop' },
   }],
   ['schedule with a notify-only action list', {
-    name: 'Weekly note', triggers: [schedule], quietPeriodMinutes: q, target: { kind: 'target', target: { type: 'all' } }, actions: [notify], onFailure: { mode: 'stop' },
+    name: 'Weekly note', triggers: [schedule], quietPeriodMinutes: q, target: { kind: 'unset' }, actions: [notify], onFailure: { mode: 'stop' },
   }],
   ['on demand script then notify (counts suffix)', {
     name: 'Manual', triggers: [], quietPeriodMinutes: q, target: onGroup, actions: [script, notify], onFailure: { mode: 'stop' },
@@ -71,7 +71,7 @@ export const FORM_CASES: Array<[string, FlowFormValues]> = [
     target: onGroup, actions: [script], onFailure: { mode: 'stop' },
   }],
   ['webhook with token auth', {
-    name: 'Hook token', triggers: [{ kind: 'webhook', auth: 'token' }], quietPeriodMinutes: q, target: { kind: 'target', target: { type: 'all' } },
+    name: 'Hook token', triggers: [{ kind: 'webhook', auth: 'token' }], quietPeriodMinutes: q, target: { kind: 'unset' },
     actions: [notify], onFailure: { mode: 'stop' },
   }],
   ['webhook with a device path and a Breeze organization resolver', {
@@ -98,6 +98,6 @@ export const FORM_CASES: Array<[string, FlowFormValues]> = [
   ['two schedules with a notify-only action list', {
     name: 'Twice a day',
     triggers: [schedule, { kind: 'schedule', cron: '0 14 * * 1-5', timezone: 'America/New_York' }],
-    quietPeriodMinutes: 1440, target: { kind: 'target', target: { type: 'all' } }, actions: [notify], onFailure: { mode: 'stop' },
+    quietPeriodMinutes: 1440, target: { kind: 'unset' }, actions: [notify], onFailure: { mode: 'stop' },
   }],
 ];

@@ -857,6 +857,7 @@
         "title": "Cihazlar",
         "triggerDevice": "Olayı oluşturan cihaz.",
         "modeChoose": "Seçtiğiniz cihazlar",
+        "unset": "Hiçbir cihaz seçilmedi. Kaydetmeden önce eylemlerin nerede çalışacağını seçin.",
         "choose": "Eylemlerin hangi cihazlarda çalışacağını seçin. Tüm cihazlar yalnızca başlangıç noktasıdır.",
         "keep": "Tüm cihazları kullan",
         "partnerWide": "Tüm kuruluşlar için bir akış, tüm cihazları veya bir filtreyi hedefleyebilir; belirli cihazları veya grupları hedefleyemez."
@@ -946,6 +947,7 @@
     "disableWebhookNote": "Bu akışın tetikleyicisi bir webhook. Düzenledikten sonra yeniden etkinleştirmek webhook gizli anahtarını temizler ve gönderici yeni anahtara ihtiyaç duyar.",
     "shadowLine": "Bu akış bir işi gölge modunda izliyor. Buradan değil, işin Geçiş düğmesinden canlıya alınır.",
     "triggersInvalid": "Kaydetmeden önce yukarıda işaretlenen tetikleyicileri düzeltin.",
+    "targetUnset": "Kaydetmeden önce Cihazlar bölümünde cihazları seçin.",
     "validation": {
       "name": "Akışa bir ad verin (en fazla 120 karakter).",
       "steps": "Bir akışta en az bir eylem olmalı ve sınırı aşmamalıdır.",

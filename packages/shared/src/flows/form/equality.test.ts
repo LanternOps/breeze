@@ -49,7 +49,7 @@ describe('sameFlowDocument', () => {
     const stored = { ...sent, triggers: [{ ...sent.triggers[0]!, id: '11111111-1111-4111-8111-111111111111' }] };
     expect(sameFlowDocument(sent, stored)).toBe(false);
   });
-  it('sameFlowDocument tells a v1 document from the v2 document that behaves the same', () => {
+  it('sameFlowDocument tells a v1 document from the closest v2 document', () => {
     const v2 = compileFlowForm(FORM_CASES[0]![1]);
     const { triggers: _t, quietPeriodMinutes: _q, ...rest } = v2;
     const v1 = { ...rest, version: 1, trigger: { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' } };

@@ -857,6 +857,7 @@
         "title": "Dispositivi",
         "triggerDevice": "Il dispositivo che ha generato l'evento.",
         "modeChoose": "Dispositivi che scegli",
+        "unset": "Nessun dispositivo scelto. Scegli dove vengono eseguite le azioni prima di salvare.",
         "choose": "Scegli su quali dispositivi vengono eseguite le azioni. Tutti i dispositivi è solo il punto di partenza.",
         "keep": "Usa tutti i dispositivi",
         "partnerWide": "Un flusso per tutte le organizzazioni può avere come destinazione tutti i dispositivi o un filtro, non dispositivi o gruppi specifici."
@@ -946,6 +947,7 @@
     "disableWebhookNote": "Questo flusso ha un trigger webhook. Riabilitarlo dopo la modifica cancella il segreto del webhook, e il mittente avrà bisogno del nuovo segreto.",
     "shadowLine": "Questo flusso è in modalità ombra per un'attività. Va in produzione dal passaggio dell'attività, non da qui.",
     "triggersInvalid": "Correggi i trigger segnalati sopra prima di salvare.",
+    "targetUnset": "Scegli i dispositivi nella sezione Dispositivi prima di salvare.",
     "validation": {
       "name": "Dai un nome al flusso (fino a 120 caratteri).",
       "steps": "Un flusso richiede almeno un’azione, entro il limite massimo.",

@@ -97,6 +97,15 @@ describe('compiled form documents validate for the owner', () => {
     expect(v.valid).toBe(false);
   });
 
+  it('an unset target (#14538 review) compiles to steps the validator refuses, for a script and for an alert', async () => {
+    const unset: FlowFormTarget = { kind: 'unset' };
+    for (const actions of [[script], [alert]] as FlowFormAction[][]) {
+      const v = await validateFlowDocument(compileFlowForm({ ...base, triggers: [schedule], target: unset, actions }), { owner: orgOwner });
+      expect(v.valid).toBe(false);
+      expect(v.issues.some((i) => i.severity === 'error')).toBe(true);
+    }
+  });
+
   it('control: a form document naming a script the owner does not own is refused', async () => {
     const values: FlowFormValues = { ...base, triggers: [schedule], target: onGroup, actions: [{ ...script, scriptId: '33333333-3333-4333-8333-3333333333ff' }] };
     const v = await validateFlowDocument(compileFlowForm(values), { owner: orgOwner });

@@ -50,14 +50,20 @@ function compileTrigger(t: FlowFormTrigger): FlowFormDocument['triggers'][number
  * event (`triggersAllowTriggerDevice`): runs from the other triggers would act
  * on no device. The editor never sends such values; refusing here keeps a
  * caller that does from saving a flow that silently targets nothing.
+ *
+ * An unset target (`formNeedsTarget`) compiles to device steps with no
+ * selector, so the Document tab shows what is missing; the editor holds Save
+ * while it is unset, and the API refuses such a step if one is sent anyway.
  */
 export function compileFlowForm(values: FlowFormValues): FlowFormDocument {
   if (values.target.kind === 'trigger_device' && !triggersAllowTriggerDevice(values.triggers)) {
     throw new FlowFormTargetError();
   }
+  // An unset target names no devices: the device steps carry no selector, which the
+  // API's step schema refuses (exactly one selector), so they can never mean "all devices".
   const selectorInput: Record<string, unknown> = values.target.kind === 'trigger_device'
     ? { deviceIds: [...TRIGGER_DEVICE_SELECTOR.deviceIds] }
-    : { target: values.target.target };
+    : values.target.kind === 'target' ? { target: values.target.target } : {};
   const chainSet: FleetChainSet = values.onFailure.mode === 'continue' ? 'dispatched' : 'succeeded';
   const onFailure = values.onFailure;
   /** The on-failure block after a script step: the shape the values record, never a default. */

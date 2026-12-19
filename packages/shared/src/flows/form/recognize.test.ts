@@ -189,10 +189,10 @@ describe('recognizeFlowForm', () => {
     expect(compileFlowForm(asContinue)).toEqual(compileFlowForm(lone));
     const r = recognizeFlowForm(compileFlowForm(asContinue));
     expect(r.formShaped && r.values.onFailure).toEqual({ mode: 'stop' });
-    // A notify-only list names no selector, so the target is the trigger's default (the editor must make the person choose on adding a device action).
+    // A notify-only list names no selector, so a schedule flow reopens with no target chosen (the editor holds Save until a device action has one).
     const noticeOnly = { ...lone, actions: [FORM_CASES.find(([l]) => l === 'schedule with a notify-only action list')![1].actions[0]!] };
     const r2 = recognizeFlowForm(compileFlowForm(noticeOnly));
-    expect(r2.formShaped && r2.values.target).toEqual({ kind: 'target', target: { type: 'all' } });
+    expect(r2.formShaped && r2.values.target).toEqual({ kind: 'unset' });
   });
 
   it('a v2 document with a step the form does not emit is not_decodable', () => {

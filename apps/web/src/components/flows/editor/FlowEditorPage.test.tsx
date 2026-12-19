@@ -488,7 +488,7 @@ describe('FlowEditorPage', () => {
     expect(screen.queryByTestId('flow-editor-owner')).toBeNull();
   });
 
-  it('switching the owner to all organizations drops a group target the new owner cannot keep', async () => {
+  it('switching the owner to all organizations drops a group target the new owner cannot keep, leaving it unset (never all devices); Save is held', async () => {
     authState.user = { canManagePartnerWide: true };
     api.createFlowDraft.mockResolvedValue({ flow: flow({ ownerScope: 'partner' }), validation });
     render(<FlowEditorPage />);
@@ -502,9 +502,14 @@ describe('FlowEditorPage', () => {
     fireEvent.click(screen.getByTestId('flow-editor-tab-form'));
     expect(await screen.findByTestId('mock-form-name')).toHaveTextContent('Grouped');
     fireEvent.click(screen.getByTestId('flow-editor-owner-partner'));
-    fireEvent.click(screen.getByTestId('flow-editor-save'));
-    await waitFor(() => expect(api.createFlowDraft).toHaveBeenCalledTimes(1));
-    expect(api.createFlowDraft.mock.calls[0][0].document.steps[0].input.target).toEqual({ type: 'all' });
+    fireEvent.click(screen.getByTestId('flow-editor-tab-document'));
+    const unsetDoc = JSON.parse((screen.getByTestId('mock-doc') as HTMLTextAreaElement).value);
+    expect(unsetDoc.steps[0].input).not.toHaveProperty('target');
+    fireEvent.click(screen.getByTestId('flow-editor-tab-form'));
+    fireEvent.click(await screen.findByTestId('flow-editor-save'));
+    expect(await screen.findByTestId('flow-editor-target-unset')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.createFlowDraft).not.toHaveBeenCalled();
   });
 
   it('the tab follows the hash', async () => {

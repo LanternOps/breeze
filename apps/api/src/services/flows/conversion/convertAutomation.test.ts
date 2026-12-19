@@ -189,7 +189,7 @@ describe('convertAutomation — actions', () => {
     expect(stepsOf(two).find((x) => x.id === 'a1_run_script')).toMatchObject({ input: { fromStep: { stepId: 'a0_run_script', set: 'succeeded' } } });
   });
 
-  it('a converted on-failure notice opens in the editor form as per-device, and saves back to a document that behaves the same (#12596, #13824)', () => {
+  it('a converted on-failure notice opens in the editor form as per-device, and saves back as version 2 with the same trigger and steps (#12596, #13824)', () => {
     const r = convertAutomation(row({ actions: [script, script], onFailure: 'notify', notificationTargets: { channelIds: [CHANNEL, CHANNEL_PD] } }), ctx());
     const doc = r.document!;
     expect(doc.steps.map((x) => x.id)).toContain('a1_failnotice_1');

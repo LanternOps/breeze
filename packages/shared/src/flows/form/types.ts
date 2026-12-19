@@ -29,7 +29,17 @@ export type FlowFormTrigger =
 /** What `compileFlowForm` writes: a version 2 document as a caller sends it (trigger ids optional). */
 export type FlowFormDocument = z.infer<typeof flowDocumentV2InputSchema>;
 
-export type FlowFormTarget = { kind: 'trigger_device' } | { kind: 'target'; target: DeploymentTargetConfig };
+/**
+ * Where the script and alert actions run. `unset`: no devices chosen yet. The
+ * form never assumes "all devices" for the person (#14538 review): a trigger
+ * edit that leaves the triggering device without meaning, a notification-only
+ * flow, and "Devices you choose" all start here, and the editor holds Save until
+ * a target is chosen (`formNeedsTarget`).
+ */
+export type FlowFormTarget =
+  | { kind: 'trigger_device' }
+  | { kind: 'target'; target: DeploymentTargetConfig }
+  | { kind: 'unset' };
 
 export type FlowFormAction =
   | { type: 'run_script'; scriptId: string; parameters?: Record<string, string | number | boolean>; runAs?: 'system' | 'user'; whenOffline: 'queue' | 'skip' }
@@ -70,4 +80,16 @@ export interface FlowFormValues {
  */
 export function triggersAllowTriggerDevice(triggers: readonly FlowFormTrigger[]): boolean {
   return triggers.length > 0 && triggers.every((t) => t.kind === 'event');
+}
+
+/** A script or alert action runs on devices; a notify action does not. */
+export const isFlowFormDeviceAction = (a: FlowFormAction): boolean => a.type === 'run_script' || a.type === 'create_alert';
+
+/**
+ * Whether the values cannot be saved until the person chooses devices: the
+ * target is unset and some action runs on devices. Such values compile to device
+ * steps that name no devices, which the API refuses; the editor holds Save first.
+ */
+export function formNeedsTarget(values: Pick<FlowFormValues, 'target' | 'actions'>): boolean {
+  return values.target.kind === 'unset' && values.actions.some(isFlowFormDeviceAction);
 }

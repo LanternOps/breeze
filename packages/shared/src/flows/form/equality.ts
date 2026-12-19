@@ -13,12 +13,25 @@ export function normalizeFlowDocument(doc: unknown): FlowDocumentV1 | null {
 }
 
 /**
- * The version 2 document that behaves as a v1 one (#13824 B2b): the same
- * trigger as a one-item list (none for `manual`), a quiet period of 0 (a v1
- * flow runs every occurrence) and the same steps. The trigger carries no id:
- * a v1 trigger has none to keep, and the server mints one on save
- * (`services/flows/triggerIds.ts`), so the runtime's read-only v1 id is
- * never written into a document.
+ * The version 2 document closest to a v1 one (#13824 B2b): the same trigger
+ * as a one-item list (none for `manual`), a quiet period of 0 (a v1 flow runs
+ * every occurrence) and the same steps. The trigger carries no id: a v1
+ * trigger has none to keep, and the server mints one on save
+ * (`services/flows/triggerIds.ts`), so the runtime's read-only v1 id is never
+ * written into a document.
+ *
+ * Saved, it does not behave exactly like the v1 document. In the API, a v2
+ * trigger has an id, so:
+ * - an event trigger is held to the per-flow event run limit, 60 event runs
+ *   per flow per organization per minute, counted in Redis
+ *   (`services/flows/eventTrigger.ts` matchedTrigger and the
+ *   takeFlowEventRunSlot call; `quietPeriod.ts` EVENT_RUNS_PER_MINUTE). A v1
+ *   flow skips the limit;
+ * - "Run now" becomes available whatever the trigger, where a v1 flow runs on
+ *   demand only when its trigger is `manual` (`services/flows/runService.ts`
+ *   startManualRun);
+ * - runs record the new trigger id, so per-trigger run history starts afresh.
+ * The quiet period of 0 holds no device, as in v1.
  */
 export function flowDocumentV1AsFormDocument(doc: FlowDocumentV1): FlowFormDocument {
   const { version: _version, trigger, ...rest } = doc;
@@ -34,9 +47,9 @@ export function flowDocumentV1AsFormDocument(doc: FlowDocumentV1): FlowFormDocum
 
 /**
  * A stored document of either version in the form's terms, defaults filled:
- * a v2 document as sent (trigger ids optional), a v1 document as the v2
- * document that behaves the same (`flowDocumentV1AsFormDocument`). Null when
- * it is neither.
+ * a v2 document as sent (trigger ids optional), a v1 document as the closest
+ * v2 document (`flowDocumentV1AsFormDocument`, which says what differs once
+ * it is saved). Null when it is neither.
  */
 export function normalizeFormDocument(doc: unknown): FlowFormDocument | null {
   const v1 = flowDocumentV1Schema.safeParse(doc);

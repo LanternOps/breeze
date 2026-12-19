@@ -87,54 +87,119 @@ describe('FlowFormView', () => {
     actions: [{ type: 'run_script', scriptId: SCRIPT, whenOffline: 'queue' }],
   };
 
-  it('adding a schedule to an event-only flow with a script action switches the target to all devices and asks the person to choose; removing it returns to the triggering device', () => {
-    let last: FlowFormValues = eventOnly;
-    render(<Harness initial={eventOnly} onValues={(v) => { last = v; }} />);
-    expect(screen.getByTestId('flow-form-target-trigger-device')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('flow-form-add-schedule'));
-    expect(last.triggers.map((tr) => tr.kind)).toEqual(['event', 'schedule']);
-    expect(last.target).toEqual({ kind: 'target', target: { type: 'all' } });
-    expect(screen.getByTestId('flow-form-target-choose')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('flow-form-trigger-1-remove'));
-    expect(last.triggers.map((tr) => tr.kind)).toEqual(['event']);
-    expect(last.target).toEqual({ kind: 'trigger_device' });
-    expect(screen.queryByTestId('flow-form-target-choose')).toBeNull();
-    expect(screen.getByTestId('flow-form-target-trigger-device')).toBeInTheDocument();
-  });
+  const unset: FlowFormTarget = { kind: 'unset' };
+  const all: FlowFormTarget = { kind: 'target', target: { type: 'all' } };
 
-  it('a mixed trigger list never hands up the triggering device as the target', () => {
-    const seen: FlowFormValues[] = [];
-    render(<Harness initial={eventOnly} onValues={(v) => seen.push(v)} />);
-    fireEvent.click(screen.getByTestId('flow-form-add-schedule'));
-    fireEvent.click(screen.getByTestId('flow-form-add-webhook'));
-    fireEvent.click(screen.getByTestId('flow-form-trigger-1-remove'));
+  /** The flow never reaches every device unless the person picked "All devices" (#14538 review). */
+  function expectNeverAll(seen: FlowFormValues[]) {
     expect(seen.length).toBeGreaterThan(0);
     for (const v of seen) {
+      expect(v.target).not.toEqual(all);
       if (!triggersAllowTriggerDevice(v.triggers)) expect(v.target.kind).not.toBe('trigger_device');
       expect(() => compileFlowForm(v)).not.toThrow();
     }
+  }
+
+  it('adding a schedule to an event-only flow on the triggering device leaves the target unset, never all devices; removing it again does not choose for the person', () => {
+    const seen: FlowFormValues[] = [];
+    render(<Harness initial={eventOnly} onValues={(v) => seen.push(v)} />);
+    expect(screen.getByTestId('flow-form-target-trigger-device')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('flow-form-add-schedule'));
+    expect(seen.at(-1)!.triggers.map((tr) => tr.kind)).toEqual(['event', 'schedule']);
+    expect(seen.at(-1)!.target).toEqual(unset);
+    expect(screen.getByTestId('flow-form-target-unset')).toBeInTheDocument();
+    // The chooser opens with nothing selected: no picker until the person picks a kind of target.
+    expect(screen.queryByTestId('mock-target-selector')).toBeNull();
+    for (const mode of ['all', 'manual', 'groups', 'filter']) {
+      expect(screen.getByTestId(`flow-form-target-pick-${mode}`)).toHaveAttribute('aria-pressed', 'false');
+    }
+    fireEvent.click(screen.getByTestId('flow-form-trigger-1-remove'));
+    expect(seen.at(-1)!.triggers.map((tr) => tr.kind)).toEqual(['event']);
+    expect(seen.at(-1)!.target).toEqual(unset);
+    // The triggering device is offered, not chosen.
+    expect(screen.getByTestId('flow-form-target-mode-trigger-device')).toHaveAttribute('aria-checked', 'false');
+    expectNeverAll(seen);
+  });
+
+  it('adding a webhook to an event-only flow on the triggering device leaves the target unset', () => {
+    const seen: FlowFormValues[] = [];
+    render(<Harness initial={eventOnly} onValues={(v) => seen.push(v)} />);
+    fireEvent.click(screen.getByTestId('flow-form-add-webhook'));
+    expect(seen.at(-1)!.triggers.map((tr) => tr.kind)).toEqual(['event', 'webhook']);
+    expect(seen.at(-1)!.target).toEqual(unset);
+    expect(screen.getByTestId('flow-form-target-unset')).toBeInTheDocument();
+    expectNeverAll(seen);
+  });
+
+  it('removing the last trigger of a flow on the triggering device leaves the target unset', () => {
+    const seen: FlowFormValues[] = [];
+    render(<Harness initial={eventOnly} onValues={(v) => seen.push(v)} />);
+    fireEvent.click(screen.getByTestId('flow-form-trigger-0-remove'));
+    fireEvent.click(screen.getByTestId('flow-form-remove-last-confirm'));
+    expect(seen.at(-1)!.triggers).toEqual([]);
+    expect(seen.at(-1)!.target).toEqual(unset);
+    expect(screen.getByTestId('flow-form-target-unset')).toBeInTheDocument();
+    expectNeverAll(seen);
+  });
+
+  it('"Devices you choose" opens the chooser with nothing selected; all devices only when the person picks it', () => {
+    const seen: FlowFormValues[] = [];
+    render(<Harness initial={eventOnly} onValues={(v) => seen.push(v)} />);
+    fireEvent.click(screen.getByTestId('flow-form-target-mode-choose'));
+    expect(seen.at(-1)!.target).toEqual(unset);
+    expect(screen.getByTestId('flow-form-target-mode-choose')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('flow-form-target-unset')).toBeInTheDocument();
+    expect(screen.queryByTestId('mock-target-selector')).toBeNull();
+    expectNeverAll(seen);
+    // An explicit choice of all devices stays possible.
+    fireEvent.click(screen.getByTestId('flow-form-target-pick-all'));
+    expect(seen.at(-1)!.target).toEqual(all);
+    expect(screen.queryByTestId('flow-form-target-unset')).toBeNull();
+    expect(screen.getByTestId('mock-target-selector')).toHaveAttribute('data-value', JSON.stringify({ type: 'all' }));
+  });
+
+  it('each kind of target in the chooser starts empty, never as all devices', () => {
+    const seen: FlowFormValues[] = [];
+    render(<Harness initial={{ ...eventOnly, target: unset }} onValues={(v) => seen.push(v)} />);
+    fireEvent.click(screen.getByTestId('flow-form-target-pick-groups'));
+    expect(seen.at(-1)!.target).toEqual({ kind: 'target', target: { type: 'groups', groupIds: [] } });
+  });
+
+  it('a partner-wide flow is offered only all devices and a filter in the chooser', () => {
+    render(<Harness initial={{ ...eventOnly, target: unset }} partnerWide onValues={() => {}} />);
+    expect(screen.getByTestId('flow-form-target-pick-all')).toBeInTheDocument();
+    expect(screen.getByTestId('flow-form-target-pick-filter')).toBeInTheDocument();
+    expect(screen.queryByTestId('flow-form-target-pick-manual')).toBeNull();
+    expect(screen.queryByTestId('flow-form-target-pick-groups')).toBeNull();
+  });
+
+  it('removing the schedule from a schedule and event flow on all devices keeps all devices (never narrowed behind the person\'s back)', () => {
+    const seen: FlowFormValues[] = [];
+    const start: FlowFormValues = { ...eventOnly, triggers: [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }, ...eventOnly.triggers], target: all };
+    render(<Harness initial={start} onValues={(v) => seen.push(v)} />);
+    fireEvent.click(screen.getByTestId('flow-form-trigger-0-remove'));
+    expect(seen.at(-1)!.triggers.map((tr) => tr.kind)).toEqual(['event']);
+    expect(seen.at(-1)!.target).toEqual(all);
+    // The triggering device is offered as an option only.
+    expect(screen.getByTestId('flow-form-target-mode-trigger-device')).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByTestId('flow-form-target-mode-choose')).toHaveAttribute('aria-checked', 'true');
   });
 
   describe('targetForTriggers', () => {
     const groups: FlowFormTarget = { kind: 'target', target: { type: 'groups', groupIds: ['g'] } };
-    const all: FlowFormTarget = { kind: 'target', target: { type: 'all' } };
     const schedule: FlowFormTrigger[] = [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }];
+    const webhook: FlowFormTrigger[] = [{ kind: 'webhook', auth: 'hmac' }];
     const mixed: FlowFormTrigger[] = [...schedule, ...eventOnly.triggers];
-    it('becoming event-only turns the untouched all-devices default into the triggering device', () => {
-      expect(targetForTriggers(schedule, eventOnly.triggers, all)).toEqual({ kind: 'trigger_device' });
-      expect(targetForTriggers([], eventOnly.triggers, all)).toEqual({ kind: 'trigger_device' });
+    it('a list where the triggering device names no device turns that target unset, never all devices', () => {
+      for (const next of [schedule, webhook, mixed, []]) {
+        expect(targetForTriggers(next, { kind: 'trigger_device' })).toEqual(unset);
+      }
     });
-    it('becoming event-only keeps a group, filter or device target the person chose (#13841 review)', () => {
-      expect(targetForTriggers(mixed, eventOnly.triggers, groups)).toEqual(groups);
-    });
-    it('an edit inside an event-only list keeps the target as it is', () => {
-      expect(targetForTriggers(eventOnly.triggers, eventOnly.triggers, all)).toEqual(all);
-      expect(targetForTriggers(eventOnly.triggers, eventOnly.triggers, { kind: 'trigger_device' })).toEqual({ kind: 'trigger_device' });
-    });
-    it('any other list turns the triggering device into all devices and keeps a real target', () => {
-      expect(targetForTriggers(eventOnly.triggers, schedule, { kind: 'trigger_device' })).toEqual(all);
-      expect(targetForTriggers(eventOnly.triggers, [], { kind: 'trigger_device' })).toEqual(all);
-      expect(targetForTriggers(eventOnly.triggers, mixed, groups)).toEqual(groups);
+    it('every valid target is kept as it is, whatever the list becomes', () => {
+      for (const next of [schedule, webhook, mixed, [], eventOnly.triggers]) {
+        for (const target of [all, groups, unset]) expect(targetForTriggers(next, target)).toEqual(target);
+      }
+      expect(targetForTriggers(eventOnly.triggers, { kind: 'trigger_device' })).toEqual({ kind: 'trigger_device' });
     });
   });
 
@@ -152,10 +217,10 @@ describe('FlowFormView', () => {
     expect(last.target).toEqual({ kind: 'trigger_device' });
     expect(screen.getByTestId('flow-form-target-trigger-device')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('flow-form-target-mode-choose'));
-    expect(last.target).toEqual({ kind: 'target', target: { type: 'all' } });
-    // An edit inside the event-only list does not take the chosen devices away again.
+    expect(last.target).toEqual(unset);
+    // An edit inside the event-only list does not choose devices for the person.
     fireEvent.click(screen.getByTestId('flow-form-add-event'));
-    expect(last.target).toEqual({ kind: 'target', target: { type: 'all' } });
+    expect(last.target).toEqual(unset);
   });
 
   it('adding a device action to a notification-only flow asks the person to choose a target', () => {

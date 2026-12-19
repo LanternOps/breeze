@@ -52,13 +52,18 @@ function decodeTrigger(t: FlowFormDocument['triggers'][number]): FlowFormTrigger
   }
 }
 
+const SELECTOR_KEYS = ['target', 'deviceIds', 'conditions', 'fleetFilter', 'fromStep'] as const;
+
 /**
- * The selector a step carries: the triggering device, a literal target, or
- * `undefined` when the step chains on an earlier set. `null` when the input
- * is something the form cannot express (legacy conditions, other device ids).
+ * The selector a step carries: the triggering device, a literal target,
+ * `unset` when it names no devices at all (what compile writes for an unset
+ * target), or `undefined` when the step chains on an earlier set. `null` when
+ * the input is something the form cannot express (legacy conditions, other
+ * device ids).
  */
 function selectorOf(input: Record<string, unknown>, allowTriggerDevice: boolean): FlowFormTarget | undefined | null {
   if (input.fromStep !== undefined) return undefined;
+  if (SELECTOR_KEYS.every((k) => input[k] === undefined)) return { kind: 'unset' };
   // Only an event payload can name a device: on any other trigger `{{trigger.device.id}}` resolves to
   // nothing, so a list with any other trigger (or none) cannot hold this target (`triggersAllowTriggerDevice`).
   if (isTriggerDeviceSelector({ deviceIds: input.deviceIds })) return allowTriggerDevice ? { kind: 'trigger_device' } : null;
@@ -75,8 +80,10 @@ function selectorOf(input: Record<string, unknown>, allowTriggerDevice: boolean)
  * not follow the shapes `compileFlowForm` emits. It is a positional parse and
  * deliberately lenient: it never claims a document is form-shaped by itself.
  * `recognizeFlowForm` decides that by recompiling the result and comparing.
- * A v1 document reads as the v2 document that behaves the same: its trigger as
- * a one-item list without an id, and a quiet period of 0.
+ * A v1 document reads as the closest v2 document: its trigger as a one-item
+ * list without an id, and a quiet period of 0. Saved, that document is held to
+ * the per-flow event run limit and can be run on demand, which the v1 one is
+ * not (`flowDocumentV1AsFormDocument`).
  */
 export function decodeFlowForm(source: FlowDocumentV1 | FlowFormDocument): FlowFormValues | null {
   const doc: FlowFormDocument = source.version === 1 ? flowDocumentV1AsFormDocument(source) : source;
@@ -180,9 +187,10 @@ export function decodeFlowForm(source: FlowDocumentV1 | FlowFormDocument): FlowF
     actions.push({ type: 'notify', channelId, title, message, severity: severity as (typeof NOTIFY_SEVERITIES)[number] });
   }
 
-  // A notify-only document names no selector; the form holds what the trigger list implies.
-  const resolvedTarget: FlowFormTarget = target
-    ?? (allowTriggerDevice ? { kind: 'trigger_device' } : { kind: 'target', target: { type: 'all' } });
+  // A notify-only document names no selector. Every trigger an event: the triggering device, what an
+  // event flow acts on by default (as converted Jobs do), and never wider. Any other list: unset, so a
+  // script or alert added later asks the person to choose instead of starting on all devices.
+  const resolvedTarget: FlowFormTarget = target ?? (allowTriggerDevice ? { kind: 'trigger_device' } : { kind: 'unset' });
 
   // A notice step always records its shape first, so a failure block has one.
   const onFailure: FlowFormOnFailure = sawFailureBlock && failureNotice !== null

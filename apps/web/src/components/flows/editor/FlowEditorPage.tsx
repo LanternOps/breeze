@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import {
   FLOW_LIMITS,
+  formNeedsTarget,
   sameFlowDocument,
   type DeploymentTargetConfig,
   type FlowDetailDto,
@@ -168,6 +169,8 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const [targetFilterMessage, setTargetFilterMessage] = useState<string | null>(null);
   // Save was held because the triggers list marks a trigger or the quiet period invalid; cleared on the next edit.
   const [triggersInvalid, setTriggersInvalid] = useState(false);
+  // Save was held because no devices are chosen for the script or alert actions (#14538 review); cleared on the next edit.
+  const [targetUnsetHeld, setTargetUnsetHeld] = useState(false);
   const [savedThisSession, setSavedThisSession] = useState(false);
   const [secretInvalidated, setSecretInvalidated] = useState(false);
   const [enableTarget, setEnableTarget] = useState<{ flow: FlowDetailDto; validation: FlowValidationResult } | null>(null);
@@ -193,6 +196,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
         setEditor(next);
         setSaveError(null);
         setTargetFilterMessage(null);
+        setTargetUnsetHeld(false);
         setStatus('ready');
         if (next.formValues === null) openTab('document');
       })
@@ -350,6 +354,13 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
       setTriggersInvalid(true);
       return;
     }
+    // No devices chosen (a trigger edit or an owner change left the target unset): the person must
+    // choose in the Devices section. Never sent, so the API never sees a flow that names no devices.
+    if (fromForm && editor.formValues && formNeedsTarget(editor.formValues)) {
+      setTouched(true);
+      setTargetUnsetHeld(true);
+      return;
+    }
     if (isNew && !edited) {
       setTouched(true);
       // Never edited and already known invalid: show the issues instead of sending a doomed create.
@@ -403,8 +414,9 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
       const v = e?.formValues;
       if (!e || !v) return e;
       let values = v;
+      // Unset, never "all devices": the person chooses again (Save is held until they do).
       if (next === 'partner' && v.target.kind === 'target' && (v.target.target.type === 'devices' || v.target.target.type === 'groups')) {
-        values = { ...values, target: { kind: 'target', target: { type: 'all' } } };
+        values = { ...values, target: { kind: 'unset' } };
       }
       if (next === 'organization' && values.triggers.some((tr) => tr.kind === 'webhook' && tr.orgResolver)) {
         values = {
@@ -424,6 +436,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
     setSavedNotice(false);
     setTargetFilterMessage(null);
     setTriggersInvalid(false);
+    setTargetUnsetHeld(false);
     setTouched(true);
     setEdited(true);
     setEditor((e) => (e ? withFormValues(e, values) : e));
@@ -432,6 +445,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
     setSavedNotice(false);
     setTargetFilterMessage(null);
     setTriggersInvalid(false);
+    setTargetUnsetHeld(false);
     setTouched(true);
     setEdited(true);
     setEditor((e) => (e ? withText(e, text) : e));
@@ -551,6 +565,12 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
       {triggersInvalid && (
         <p role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" data-testid="flow-editor-triggers-invalid">
           {t('flowEditor.triggersInvalid')}
+        </p>
+      )}
+
+      {targetUnsetHeld && (
+        <p role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" data-testid="flow-editor-target-unset">
+          {t('flowEditor.targetUnset')}
         </p>
       )}
 

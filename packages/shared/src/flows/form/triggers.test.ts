@@ -14,7 +14,7 @@ import { compileFlowForm, FlowFormTargetError } from './compile';
 import { decodeFlowForm } from './decode';
 import { recognizeFlowForm } from './recognize';
 import { FORM_CASES, GROUP, SCRIPT, TRIGGER_A, TRIGGER_B } from './testCases';
-import { triggersAllowTriggerDevice, type FlowFormTrigger, type FlowFormValues } from './types';
+import { formNeedsTarget, triggersAllowTriggerDevice, type FlowFormTrigger, type FlowFormValues } from './types';
 
 const byLabel = (label: string): FlowFormValues => structuredClone(FORM_CASES.find(([l]) => l === label)![1]);
 
@@ -160,7 +160,7 @@ describe('round trip: decode(compile(x)) = x', () => {
   });
 });
 
-describe('a v1 document opens as a one-item list and saves with the same behaviour', () => {
+describe('a v1 document opens as a one-item list and saves with the same trigger and steps', () => {
   const resolver = { path: 'body.customer.id', system: 'psa' } as const;
   const V1_CASES: Array<[string, FlowFormValues, FlowDocumentV1['trigger']]> = [
     ['schedule on a group', byLabel('scheduled script on a group'), { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }],
@@ -250,14 +250,54 @@ describe('the triggering device is a target only when every trigger is an event'
     const r1 = recognizeFlowForm(compileFlowForm(allEvents));
     expect(r1.formShaped && r1.values.target).toEqual({ kind: 'trigger_device' });
 
+    // Any other list: no target was ever chosen, so none is assumed (#14538 review). Adding a
+    // script or alert later asks the person to choose instead of starting on all devices.
     const mixed = byLabel('schedule with a notify-only action list');
     mixed.triggers = [sched, ev('device.offline')];
     const r2 = recognizeFlowForm(compileFlowForm(mixed));
-    expect(r2.formShaped && r2.values.target).toEqual({ kind: 'target', target: { type: 'all' } });
+    expect(r2.formShaped && r2.values.target).toEqual({ kind: 'unset' });
+    const scheduleOnly = recognizeFlowForm(compileFlowForm(byLabel('schedule with a notify-only action list')));
+    expect(scheduleOnly.formShaped && scheduleOnly.values.target).toEqual({ kind: 'unset' });
   });
 
   it('a mixed list with a group target compiles the group into every device step', () => {
     const doc = compileFlowForm(byLabel('schedule, event and webhook with stored ids on a group'));
     expect(doc.steps[0]!.input).toEqual({ scriptId: SCRIPT, whenOffline: 'queue', target: { type: 'groups', groupIds: [GROUP] } });
+  });
+});
+
+describe('an unset target (#14538 review): the form never assumes all devices', () => {
+  const ev: FlowFormTrigger = { kind: 'event', eventType: 'device.offline', filter: {} };
+  const sched: FlowFormTrigger = { kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' };
+  const selectorKeys = ['target', 'deviceIds', 'conditions', 'fleetFilter', 'fromStep'];
+
+  it('formNeedsTarget: only an unset target with a script or alert action', () => {
+    const script = byLabel('event on the triggering device');
+    expect(formNeedsTarget({ ...script, target: { kind: 'unset' } })).toBe(true);
+    expect(formNeedsTarget({ ...script, target: { kind: 'unset' }, actions: [{ type: 'create_alert', severity: 'high', title: 't', message: 'm' }] })).toBe(true);
+    expect(formNeedsTarget(script)).toBe(false);
+    expect(formNeedsTarget({ ...script, target: { kind: 'target', target: { type: 'all' } } })).toBe(false);
+    const notifyOnly = byLabel('schedule with a notify-only action list');
+    expect(formNeedsTarget({ ...notifyOnly, target: { kind: 'unset' } })).toBe(false);
+  });
+
+  it('compiles to device steps that name no devices at all, never to all devices', () => {
+    const script = { ...byLabel('event on the triggering device'), triggers: [ev, sched], target: { kind: 'unset' } as const };
+    const doc = compileFlowForm(script);
+    const first = doc.steps[0]!.input as Record<string, unknown>;
+    for (const k of selectorKeys) expect(first).not.toHaveProperty(k);
+    expect(JSON.stringify(doc)).not.toContain('"type":"all"');
+
+    const alert = compileFlowForm({ ...script, actions: [{ type: 'create_alert', severity: 'high', title: 't', message: 'm' }] });
+    const targets = alert.steps.find((s) => s.id === 'targets')!;
+    for (const k of selectorKeys) expect(targets.input).not.toHaveProperty(k);
+  });
+
+  it('an unset target reopens as unset, so the Document tab round trip keeps the hold', () => {
+    for (const triggers of [[ev, sched], [ev], [sched], []]) {
+      const values: FlowFormValues = { ...byLabel('event on the triggering device'), triggers, target: { kind: 'unset' } };
+      const r = recognizeFlowForm(compileFlowForm(values));
+      expect(r.formShaped && r.values.target).toEqual({ kind: 'unset' });
+    }
   });
 });

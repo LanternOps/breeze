@@ -1,15 +1,30 @@
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { triggersAllowTriggerDevice, type DeploymentTargetConfig, type FlowFormTarget, type FlowFormTrigger } from '@breeze/shared';
+import { triggersAllowTriggerDevice, type DeploymentTargetConfig, type FilterConditionGroup, type FlowFormTarget, type FlowFormTrigger } from '@breeze/shared';
 import { DeviceTargetSelector } from '../../filters/DeviceTargetSelector';
+
+type PickMode = 'all' | 'manual' | 'groups' | 'filter';
+
+/** What each kind of target starts as when the person picks it: nothing chosen yet, never wider than they asked. */
+const EMPTY_FILTER: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] };
+const START_TARGET: Record<PickMode, DeploymentTargetConfig> = {
+  all: { type: 'all' },
+  manual: { type: 'devices', deviceIds: [] },
+  groups: { type: 'groups', groupIds: [] },
+  filter: { type: 'filter', filter: EMPTY_FILTER },
+};
 
 /**
  * Where the script and alert actions run. When every trigger is an event the
- * person chooses between the device that raised the event (the default, as
- * converted Jobs do) and devices they pick; any schedule or webhook in the list
- * needs a real target. A partner-wide flow is offered only "all"
- * and "filter": the validator refuses a literal device or an organization's
- * group in a partner-wide flow.
+ * person chooses between the device that raised the event (as converted Jobs
+ * do) and devices they pick; any schedule or webhook in the list needs a real
+ * target. A partner-wide flow is offered only "all" and "filter": the
+ * validator refuses a literal device or an organization's group in a
+ * partner-wide flow.
+ *
+ * An unset target (#14538 review) shows the kinds of target with none
+ * selected and a message that Save waits for a choice. "Devices you choose"
+ * opens it that way too: this section never sets "all devices" by itself.
  */
 export function TargetSection({
   triggers,
@@ -32,6 +47,8 @@ export function TargetSection({
   onConfirm: () => void;
 }) {
   const { t } = useTranslation('flows');
+  const { t: tc } = useTranslation('common');
+  const modes: PickMode[] = partnerWide ? ['all', 'filter'] : ['all', 'manual', 'groups', 'filter'];
 
   // Every trigger an event: the device that raised it, or devices the person chooses.
   const eventOnly = triggersAllowTriggerDevice(triggers);
@@ -53,11 +70,11 @@ export function TargetSection({
       <button
         type="button"
         role="radio"
-        aria-checked={target.kind === 'target'}
+        aria-checked={target.kind !== 'trigger_device'}
         disabled={readOnly}
         data-testid="flow-form-target-mode-choose"
-        className={modeButton(target.kind === 'target')}
-        onClick={() => target.kind !== 'target' && onChange({ kind: 'target', target: { type: 'all' } })}
+        className={modeButton(target.kind !== 'trigger_device')}
+        onClick={() => target.kind === 'trigger_device' && onChange({ kind: 'unset' })}
       >
         {t('flowEditor.form.target.modeChoose')}
       </button>
@@ -74,7 +91,37 @@ export function TargetSection({
     );
   }
 
-  const value: DeploymentTargetConfig = target.kind === 'target' ? target.target : { type: 'all' };
+  if (target.kind !== 'target') {
+    return (
+      <section className="space-y-2" data-testid="flow-form-target">
+        <h2 className="text-sm font-semibold">{t('flowEditor.form.target.title')}</h2>
+        {modeChoice}
+        {!readOnly && (
+          <p role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive" data-testid="flow-form-target-unset">
+            {t('flowEditor.form.target.unset')}
+          </p>
+        )}
+        {partnerWide && <p className="text-xs text-muted-foreground">{t('flowEditor.form.target.partnerWide')}</p>}
+        <div className="flex flex-wrap gap-2" data-testid="flow-form-target-pick">
+          {modes.map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={false}
+              disabled={readOnly}
+              data-testid={`flow-form-target-pick-${mode}`}
+              className="rounded-md border px-3 py-1.5 text-sm"
+              onClick={() => onChange({ kind: 'target', target: START_TARGET[mode] })}
+            >
+              {tc(/* i18n-dynamic */ `filters.targets.modes.${mode}`)}
+            </button>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  const value: DeploymentTargetConfig = target.target;
   return (
     <section className="space-y-2" data-testid="flow-form-target">
       <h2 className="text-sm font-semibold">{t('flowEditor.form.target.title')}</h2>
