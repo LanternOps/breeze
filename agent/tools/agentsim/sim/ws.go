@@ -283,6 +283,10 @@ func (s *wsSession) handle(data []byte) {
 		s.agent.rec.WSFrame("unparseable")
 		return
 	}
+	if (probe.Type == "ack" || probe.Type == "error") && s.handleResultFrame(data) {
+		s.agent.rec.WSFrame(probe.Type)
+		return
+	}
 	switch {
 	case probe.Type == "ping":
 		s.agent.rec.WSFrame("ping")
@@ -318,5 +322,9 @@ func (s *wsSession) writeJSON(v any) error {
 // SendResult writes a command_result frame (client.go sets Type the same way).
 func (s *wsSession) SendResult(r agentws.CommandResult) error {
 	r.Type = "command_result"
-	return s.writeJSON(r)
+	if err := s.writeJSON(r); err != nil {
+		return err
+	}
+	s.agent.resends.record(r)
+	return nil
 }
