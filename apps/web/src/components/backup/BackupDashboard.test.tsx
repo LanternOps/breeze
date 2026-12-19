@@ -672,7 +672,7 @@ describe('BackupDashboard usage history chart', () => {
             // The key the API actually sends (GET /backup/dashboard → latestJobs).
             latestJobs: [
               { id: 'job-bad', device: 'edge-05', config: 'Primary S3', status: 'failed', started: '5m ago', duration: '3m', size: '85 B', errorLog: 'Agent not connected', failureCategory: 'device_offline' },
-              { id: 'job-ok', device: 'edge-06', config: 'Primary S3', status: 'completed', started: '6m ago', duration: '3m', size: '85 B', errorLog: null, failureCategory: null },
+              { id: 'job-ok', device: 'edge-06', config: 'Primary S3', status: 'completed', started: '6m ago', duration: '3m', size: '85 B', errorLog: null, warning: 'Check the file list', failureCategory: null },
             ],
             storageProviders: [],
             attentionItems: [],
@@ -690,6 +690,7 @@ describe('BackupDashboard usage history chart', () => {
     render(<BackupDashboard />);
 
     await screen.findByText('edge-06');
+    expect(screen.getByText('Check the file list').parentElement?.className).toContain('text-warning');
     const badges = screen.getAllByTestId('backup-failure-category');
     expect(badges).toHaveLength(1);
     expect(badges[0]?.getAttribute('data-category')).toBe('device_offline');

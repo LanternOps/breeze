@@ -240,6 +240,7 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
   if (recovered || series.filterFingerprint !== fingerprints.filterFingerprint) {
     await tx.update(backupSeedSeries).set({
       ...(recovered ? {hold: null, holdReason: null} : {}),
+      ...(series.filterFingerprint !== fingerprints.filterFingerprint ? {bytesCovered: null} : {}),
       filterFingerprint: fingerprints.filterFingerprint, updatedAt: now,
     }).where(eq(backupSeedSeries.id, series.id));
   }

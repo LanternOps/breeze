@@ -80,6 +80,14 @@ describe('BackupJobList', () => {
     vi.useRealTimers();
   });
 
+  it.each(['completed', 'checkpointed'])('labels a %s warning without an error', async status => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({ status, warning: 'Check the file list' })] }));
+    render(<BackupJobList />);
+    const row = (await screen.findByText('Beta Server')).closest('tr')!;
+    expect(within(row).getByTestId('backup-job-warning-label')).toBeTruthy();
+    expect(row).toHaveTextContent('Check the file list');
+  });
+
   it('shows a checkpoint as its own terminal outcome', async () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({ status: 'checkpointed', errorLog: 'deferred_for_update' })] }));
     render(<BackupJobList />);

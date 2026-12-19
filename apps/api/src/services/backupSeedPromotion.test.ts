@@ -104,3 +104,15 @@ it('accepts an empty later run before a series exists only with a pinned base', 
 it.each(['deferred_for_update', 'deferred_for_reboot'] as const)('refuses a published slice that claims %s', seedStopReason => {
   expect(checkSeedResult(stamp, {...published, seedStopReason}, true)).toBe('seed_result_mismatch');
 });
+
+it('keeps the verified byte total when an older helper reports only this slice', () => {
+  const series = {reconcileAttempts: 0, reconcileRemainingBytes: null, bytesCovered: 90};
+  expect(promotionFields(series, 'seed', 2, published, new Date()).bytesCovered).toBe(90);
+  expect(promotionFields(series, 'seed', 2, {...published, seedBytesCovered: 105}, new Date()).bytesCovered).toBe(105);
+});
+
+it('promotes a smaller cumulative selection after files are removed', () => {
+  const series = {reconcileAttempts: 0, reconcileRemainingBytes: null, bytesCovered: 90};
+  const result = seedPublishSchema.parse({...published, seedBytesCoveredCumulative: true});
+  expect(promotionFields(series, 'seed', 2, result, new Date()).bytesCovered).toBe(10);
+});
