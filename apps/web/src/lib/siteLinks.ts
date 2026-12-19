@@ -5,6 +5,7 @@
 //
 // Every function returns null for an id that is not a uuid, so nothing but
 // known fragments reaches an anchor (ids can originate from a pasted hash).
+import { inventorySiteHash } from '@/components/software/softwareDeviceList';
 import { formatTopologyHash } from '@/components/topology/topologyHash';
 import { formatDiscoveryHash } from '@/components/discovery/discoveryHash';
 import { DEFAULT_PRINTER_FILTERS } from '@/components/monitoring/printers/printerFilters';
@@ -95,4 +96,10 @@ export function networkBaselines(siteId: string): string | null {
 export function networkChanges(siteId: string): string | null {
   if (!isOrgIdForHash(siteId)) return null;
   return `/discovery#${formatDiscoveryHash({ tab: 'changes', siteId })}`;
+}
+
+/** The software installed on the site's devices (`#inventory&site=<id>`). */
+export function siteSoftware(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/software-inventory#${inventorySiteHash(siteId)}`;
 }

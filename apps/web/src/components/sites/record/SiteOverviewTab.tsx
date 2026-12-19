@@ -16,6 +16,8 @@ import {
 import { networkBaselines, sitePrinters } from '@/lib/siteLinks';
 import { useOrgStore } from '@/stores/orgStore';
 import type { SiteRecordSite } from './SiteDevicesTab';
+import { Package } from 'lucide-react';
+import { siteSoftware } from '@/lib/siteLinks';
 
 function Fact({ label, testId, children }: { label: string; testId: string; children: ReactNode }) {
   return (
@@ -117,6 +119,14 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         label: t('discovery:discoveryPage.tabs.changes'),
         href: networkChanges(site.id),
         icon: <History className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'software',
+        label: t('common:nav.softwareInventory'),
+        href: siteSoftware(site.id),
+        icon: <Package className="h-4 w-4" aria-hidden="true" />,
+        // The software inventory router's read gate (requireSoftwareInventoryRead).
         permission: { resource: 'devices', action: 'read' },
       },
     ];
