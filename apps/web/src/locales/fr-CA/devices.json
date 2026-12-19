@@ -444,7 +444,7 @@
       },
       "exitMaintenance": {
         "title": "Terminer la maintenance",
-        "message": "Êtes-vous sûr de vouloir sortir du mode maintenance pour {{hostname}} ?",
+        "message": "Terminer la maintenance pour {{hostname}} ?",
         "confirm": "Terminer la maintenance"
       },
       "enterMaintenance": {

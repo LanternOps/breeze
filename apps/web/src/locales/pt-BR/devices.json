@@ -448,7 +448,7 @@
       },
       "exitMaintenance": {
         "title": "Encerrar manutenção",
-        "message": "Tem certeza de que deseja encerrar o modo de manutenção de {{hostname}}?",
+        "message": "Encerrar a manutenção de {{hostname}}?",
         "confirm": "Encerrar manutenção"
       },
       "enterMaintenance": {

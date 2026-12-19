@@ -448,7 +448,7 @@
       },
       "exitMaintenance": {
         "title": "Wartung beenden",
-        "message": "Soll der Wartungsmodus für {{hostname}} wirklich beendet werden?",
+        "message": "Wartung für {{hostname}} beenden?",
         "confirm": "Wartung beenden"
       },
       "enterMaintenance": {

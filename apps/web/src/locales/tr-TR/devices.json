@@ -448,7 +448,7 @@
       },
       "exitMaintenance": {
         "title": "Bakım modunu bitir",
-        "message": "{{hostname}} için bakım modundan çıkmak istediğinizden emin misiniz?",
+        "message": "{{hostname}} için bakım modunu bitirmek istiyor musunuz?",
         "confirm": "Bakım modunu bitir"
       },
       "enterMaintenance": {

@@ -80,6 +80,7 @@ it('words ending maintenance the same in the menu item, the dialog title and the
   expect(onAction).not.toHaveBeenCalled();
   expect(screen.getByRole('heading', { name: 'End maintenance' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'End maintenance' })).toBeInTheDocument();
+  expect(screen.getByText('End maintenance for edge-01?')).toBeInTheDocument();
 });
 
 // #10922 — the device header forwards the detail endpoint's tool list to the
