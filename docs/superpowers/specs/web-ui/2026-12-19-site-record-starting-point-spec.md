@@ -1,10 +1,10 @@
 ---
 title: The site record as the starting point for a site
-status: Draft 2026-12-19, revised after the advisor quorum (Codex, xhigh, read-only); awaiting owner decisions (§7)
+status: Approved 2026-12-19 (owner rulings in §7)
 date: 2026-12-19
 issues: "#13114 (this spec)"
 epics: "#13118 (usability priority 1: working across customers with fewer clicks)"
-related: "#6720 and #9791 (Sites visibility, shipped), #3843 (custom fields on organizations and sites), #13124 (shared list), #13117 (device groups absorb saved filters), #5075 (organization record), #2595 (global site selection removed)"
+related: "#14512 (network monitoring by site), #14513 (what applies to and runs on a site), #6720 and #9791 (Sites visibility, shipped), #3843 (custom fields on organizations and sites), #13124 (shared list), #13117 (device groups absorb saved filters), #5075 (organization record), #2595 (global site selection removed)"
 ---
 
 # The site record as the starting point for a site
@@ -23,7 +23,8 @@ the PR statement (section 6) also bind. Looks: `apps/web/DESIGN.md`. The site pa
 so `docs/agents/settings.md` rule 9 applies to its PRs.
 
 **Quorum.** The first draft went to an independent `codex exec` review. Its factual corrections were checked
-against the code and all eight were applied (§3). Its position on each decision is recorded under that decision.
+against the code and all eight were applied (§3). Its position on each decision is recorded under that decision. The owner ruled all twelve decisions on
+2026-12-19, each as recommended (§7); D5, D9 and D11 were ruled against the review's pick.
 
 ---
 
@@ -211,7 +212,8 @@ Rule 7: no new data page. "Networks" in the issue means the Discovery tabs; netw
 | Network baselines | **Link**; the page passes the hash site to `NetworkBaselinesPanel` | W4 |
 | Tickets | D9 | W1 (D) / W8 (B) |
 | Scripts, automations | D8: run a script from the Devices tab's bulk bar | W1 |
-| Network monitoring, monitor definitions, patches | **Deferred** (§6) | — |
+| Network monitoring, monitor definitions | **Deferred** to #14512 | — |
+| Patches | **Deferred** (§6) | — |
 | Custom fields | D7 | W10, blocked by #3843 |
 
 A link whose destination cannot honour the site is not drawn.
@@ -264,7 +266,7 @@ tab, then reload (same view) and Back (previous view).
 
 - Record tabs: `#overview`, `#devices`, `#policies`, `#details`, with nested list keys as above. The old `#details`,
   `#policies`, `#devices` keep working.
-- The URL is D5. If it moves, these name the path today and move with it: `EntityLink`, `SitesPage`,
+- The URL moves in the last wave (D5 B). These name the path today and move with it: `EntityLink`, `SitesPage`,
   `OrgSitesTab`, `SiteDetailPage`, `Sidebar`, `settingsCatalog`, `paletteIndex`, `stores/recentsStore.ts:179`, the
   astro page, `apps/docs/src/content/docs/reference/organizations-and-sites.mdx` and
   `apps/api/src/data/docsIndex.json` (text search, verified).
@@ -332,120 +334,94 @@ discovered assets and network map, each through the same organization switch. Al
 | Excluded | Owner |
 |---|---|
 | Custom field values on sites and organizations | #3843 (W10 waits on it) |
-| Network monitoring and monitor definitions by site | new issue, filed at approval |
-| Patches by site (summary strip) | new issue if requested |
-| "What runs on this site" (inherited policies, Jobs with a `site` condition, group targets) | follow-up issue (D8) |
-| Effective policy coverage per site | follow-up issue (D12) |
-| A site column on tickets | D9 option C, its own issue if chosen |
+| Network monitoring and monitor definitions by site | #14512 |
+| Patches by site (summary strip) | not requested; an issue only if asked |
+| What applies to and runs on this site: inherited policies, effective policy coverage, Jobs with a `site` condition, group targets (the D8 and D12 follow-up) | #14513 |
+| A site column on tickets | D9 option C, not chosen |
 | A shared record shell | ui-coherence section 7, missing part 3 |
 | Saved sets other than device groups | #13117 |
 | Unifying the organization transports app-wide | follow-up |
 | Portal and mobile | ui-coherence D7 |
 
-## 7. Open Decisions
+## 7. Decisions
 
-**D1. Tabs, a summary strip, or both?**
-- A. Tabs only. Cost: a tab per destination needs a new list (rule 7) or holds only a link.
-- B. Strip only. Cost: the device list stays one click away, against rule 5.
-- C. Both: tabs for what the record owns or mounts, jump-offs on Overview. Cost: two places to look.
-- **Recommend C.** It matches the organization record.
+Ruled by the owner on 2026-12-19, each as recommended. The body of this spec states the ruled design.
+
+**D1. Tabs, a summary strip, or both?** A: tabs only (a tab per destination needs a new list or holds a link).
+B: strip only (the device list stays a click away, against rule 5). C: both.
+- **Ruling: C.** Tabs for what the record owns or mounts; jump-offs on Overview, as the organization record does.
 - Quorum: Codex agrees.
 
-**D2. Site record only, or both records?**
-- A. Site only. Cost: the org record keeps its gaps.
-- B. Both at once. Cost: a larger first wave.
-- C. Site first, org record later with the same `RecordJumpOffs`. Cost: one release where the site links more.
-- **Recommend C.** Ships the ask first and shares the component.
+**D2. Site record only, or both records?** A: site only. B: both at once. C: site first, organization record later
+with the same `RecordJumpOffs`.
+- **Ruling: C.** Ships the ask first and shares the component instead of copying it.
 - Quorum: Codex agrees.
 
-**D3. Links or mounted lists?**
-- A. Links everywhere. Cost: Devices regresses from the org record.
-- B. Mount every destination. Cost: only devices have a shared list preset; rule 7 forbids the rest.
-- C. Mount Devices, keep Policies, link the rest.
-- **Recommend C.**
+**D3. Links or mounted lists?** A: links everywhere (Devices regresses). B: mount every destination (rule 7
+forbids lists that do not exist). C: mount Devices, keep Policies, link the rest.
+- **Ruling: C.**
 - Quorum: Codex agrees.
 
-**D4. How do the site and organization travel?**
-- A. A site key per link in each page's own grammar; `useSiteFromHash` resolves the site before the first read and
-  before any organization gate, switches to its organization, and shows a no-access, not-found or error state for
-  an unresolvable site with no rows until the chip is removed; a manual switch cancels a pending resolution
-  (§4.4). These safeguards are part of A, not optional. Cost: one hook and a parser change per page.
-- B. A selected site in the org store. Cost: reverses #2595; pages that cannot filter by site would show
-  organization-wide data under a site label.
-- C. Switch on click only, site in the hash. Cost: a new tab or pasted link opens in the last organization.
-- **Recommend A.**
-- Quorum: Codex agrees, with the safeguards now folded in.
+**D4. How do the site and organization travel?** A: a site key per link in each page's own grammar, resolved by
+`useSiteFromHash`. B: a selected site in the org store (reverses #2595; pages that cannot filter by site would
+show organization-wide data under a site label). C: switch on click only (a pasted link opens in the last
+organization).
+- **Ruling: A, with its safeguards as part of it:** resolve before the first read and before any organization
+  gate; an unreadable site shows no-access, not-found or error with no rows until the chip is removed; a manual
+  switch cancels a pending resolution; the site wins over a conflicting `orgId=` (§4.4).
+- Quorum: Codex agrees, with these safeguards.
 
-**D5. Keep `/settings/sites/[id]` or move?**
-- A. Keep. Cost: a record stays under Settings and inherits settings-page PR rules.
-- B. Move to `/sites/[id]` and `/sites`, redirects keeping the hash, as the last wave. Cost: eleven references
-  (§4.5) including `stores/recentsStore.ts`, whose pattern must move or new visits become generic recent pages;
-  route scope, nav and palette registries; redirect tests. Reverses the #6720 spec.
-- C. `/organizations/[orgId]/sites/[id]`. Cost: links holding only a site id must look up its organization.
-- **Recommend B, as the last wave.** The organization record made the same move out of Settings.
+**D5. Keep `/settings/sites/[id]` or move?** A: keep. B: move to `/sites/[id]` and `/sites` with redirects that
+keep the hash. C: `/organizations/[orgId]/sites/[id]` (a site-id-only link needs a lookup).
+- **Ruling: B, as the last wave.** The organization record made the same move out of Settings. The move must
+  carry the eleven references in §4.5, `stores/recentsStore.ts:179` among them, or new visits become generic
+  recent pages.
 - Quorum: Codex disagrees — A: Fleet Management already gives sites the object-based nav home rule 11 asks for,
-  so the move costs work and redirects for no gain a user can see.
+  so the move costs work and redirects for no gain a user can see. Ruled against.
 
-**D6. Counts on the jump-offs?**
-- A. None. Cost: Overview does not say what needs attention.
-- B. One request per destination. Cost: up to six requests, and most cannot filter by site today.
-- C. One `GET /orgs/sites/:id/summary`, sections per permission, each count equal to its link's row total (§4.7).
-- **Recommend C, shipped after the links (W5).**
+**D6. Counts on the jump-offs?** A: none. B: one request per destination (most cannot filter by site). C: one
+`GET /orgs/sites/:id/summary`, sections per permission.
+- **Ruling: C, shipped after the links (W5).** Each count equals the row total its link opens (§4.7).
 - Quorum: Codex agrees, later.
 
-**D7. Custom fields before #3843?**
-- A. Hidden until site values exist. Cost: S2's last check waits.
-- B. A placeholder. Cost: a control that leads nowhere.
-- C. The site's devices' custom fields. Cost: a different thing under the same name.
-- **Recommend A.** W10 owns the check once #3843 lands.
+**D7. Custom fields before #3843?** A: hidden. B: a placeholder that leads nowhere. C: the devices' custom fields
+under the site's name.
+- **Ruling: A.** W10 owns the S2 check once #3843 ships site values.
 - Quorum: Codex agrees.
 
-**D8. "Scripts or automations that target it"?**
-- A. Present the Policies tab as what runs here. Cost: incomplete. It omits inherited policies, Jobs that target the
-  site with a `site` condition (`AutomationForm.tsx:105`), and group targets.
-- B. Search automation and flow targets for the site. Cost: misses `all`, organization-wide filters and groups; a
-  jsonb query per list.
-- C. Run a script on this site's devices from the Devices tab's bulk bar now; file "what runs on this site"
-  (inherited policies, Jobs with a site condition, group targets) as a follow-up.
-- **Recommend C.** It ships the action without claiming an answer the data cannot give yet.
+**D8. "Scripts or automations that target it"?** A: present the Policies tab as what runs here (omits inherited
+policies, Jobs with a `site` condition, `AutomationForm.tsx:105`, and group targets). B: search target JSON
+(misses `all`, organization-wide filters and groups). C: run a script from the Devices tab's bulk bar now; "what
+runs on this site" as a follow-up.
+- **Ruling: C.** The follow-up is #14513.
 - Quorum: Codex agrees (its pick).
 
-**D9. Tickets for a site?**
-- A. Nothing from the site. Cost: organization users have no ticket path; rule 10 debt.
-- B. "Tickets on this site's devices": `siteId` on `GET /tickets`, membership by the device's current site, labelled
-  so. Cost: device-less tickets never appear.
-- C. A `site_id` on tickets. Cost: a column, backfill, export classification, UI.
-- D. A link to the organization's tickets, labelled with the organization: works today for organization users (the
-  queue follows the switcher); partner users get the org record's Tickets tab.
-- **Recommend D now, then B as its own wave (W8).**
-- Quorum: Codex disagrees — B: A leaves organization users without a ticket path; label it "Tickets on this site's
-  devices" with membership by current device location.
+**D9. Tickets for a site?** A: nothing. B: "Tickets on this site's devices", `siteId` on `GET /tickets`, membership
+by the device's current site, labelled so (device-less tickets never appear). C: a `site_id` on tickets. D: a link
+to the organization's tickets, labelled with the organization.
+- **Ruling: D now (W1), then B as its own wave (W8).** For organization users D opens the queue, which follows
+  the switcher; partner users get the organization record's Tickets tab.
+- Quorum: Codex disagrees — B: A leaves organization users without a ticket path. Ruled against for now; B is
+  still delivered, as W8.
 
-**D10. Sites and organizations as palette results?**
-- A. No. Cost: the starting point is two steps away.
-- B. Sites in `GET /search`, with organization access, `allowedSiteIds`, organization labels.
-- C. B, then organizations for callers who can open them.
-- **Recommend C**, each its own wave.
+**D10. Sites and organizations as palette results?** A: no. B: sites in `GET /search` with organization access,
+`allowedSiteIds` and organization labels. C: B, then organizations for callers who can open them.
+- **Ruling: C**, each its own wave, each result offering its record's tabs (§4.8).
 - Quorum: Codex agrees.
 
-**D11. Arriving with a site key while the header shows another organization or All?**
-- A. Switch the header to the site's organization with the existing toast.
-- B. Leave the header; pin this page's reads, pickers and bulk actions to the site's organization and show the
-  mismatch. Cost: of the destinations, only Configuration policies pins its reads today (§3.3); Discovery, Alerts,
-  Software inventory and Printers read through the switcher (no org override found in their components), and
-  Discovery gates on it (`DiscoveryPage.tsx:772`). Each would need every read, picker and bulk action threaded.
-- C. A for a specific organization, B for All. Cost: B's cost for the All case.
-- **Recommend A.** The code is built around the switcher; A needs one hook and leaves no mismatch to explain.
-- Quorum: Codex disagrees — B: keep the record and destination pinned without silently changing the header.
+**D11. Arriving with a site key while the header shows another organization or All?** A: switch the header to the
+site's organization with the existing toast. B: leave the header and pin the page's reads, pickers and bulk
+actions (only Configuration policies pins its reads today; Discovery, Alerts, Software inventory and Printers read
+through the switcher, and Discovery gates on it, `DiscoveryPage.tsx:772`). C: A for a specific organization, B
+for All.
+- **Ruling: A.** The pages are built around the switcher; A needs one hook and leaves no mismatch to explain.
+- Quorum: Codex disagrees — B: keep the destination pinned without changing the header. Ruled against.
 
-**D12. What does the Policies tab mean?**
-- A. Direct site-level assignments, labelled "Assigned at this site", plus the organization link.
-- B. Effective coverage: partner, organization, site and group assignments that reach the site's devices, read-only
-  with the level. Cost: the only effective read is per device (`routes/configurationPolicies/resolution.ts:104`).
-- C. A now, B as a follow-up.
-- **Recommend C.** No per-site effective read exists to make B cheap.
-- Quorum: Codex raised the question without a pick; its D8 reasoning (direct assignments omit inherited policies)
-  is met by A's label.
+**D12. What does the Policies tab mean?** A: direct site-level assignments, labelled "Assigned at this site", plus
+the organization link. B: effective coverage (the only effective read is per device,
+`routes/configurationPolicies/resolution.ts:104`). C: A now, B as a follow-up.
+- **Ruling: C.** The follow-up is #14513.
+- Quorum: Codex raised the question without a pick; its D8 reasoning is met by A's label.
 
 ## 8. Test and rollout notes
 
@@ -455,7 +431,7 @@ discovered assets and network map, each through the same organization switch. Al
   shared list. Keep `/devices?` request strings out of any file that still draws a `<table`.
 - `no-handwritten-tablist`, `no-fixed-inset-overlay`, `no-window-confirm`, `no-locale-date-time`: no site file is in
   them; none may join.
-- `no-orphan-pages` and `settingsPageRegistry.test.ts`: change only with D5 B.
+- `no-orphan-pages` and `settingsPageRegistry.test.ts`: change in the URL-move wave (D5 B).
 - `no-new-fetch-all-devices`: untouched.
 
 ### 8.2 Suites
@@ -496,7 +472,7 @@ rule 9: no setting added; site fields go from three editors to one.
 | W6 | Organization record jump-offs | W2 |
 | W7 | Palette: sites with their tabs, then organizations | — |
 | W8 | Tickets on this site's devices (D9 B) | W1 |
-| W9 | URL move, only if D5 is B, last | all above |
+| W9 | URL move to `/sites` (D5 B), last | all above |
 | W10 | Site custom field values on the record | #3843 |
 
 ## 9. Acceptance: scenario S2 as browser checks
