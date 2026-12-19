@@ -628,6 +628,10 @@ restoreRoutes.post(
     if (!rebuildRecoveryId && (current.status === 'running' || (current.status === 'pending' && !dispatchRemoved))) {
       try {
         const { error } = await queueBackupStopCommand(row.deviceId, {
+          // File restores are tracked by the device command ID in the helper.
+          ...(current.commandId && !config?.engine && !restoreModeFromTargetConfig(config)
+            && (current.restoreType === 'full' || current.restoreType === 'selective')
+            ? { jobId: current.commandId } : {}),
           userId: auth?.user?.id ?? undefined,
         });
         stopQueued = !error;

@@ -539,6 +539,7 @@ const EXEMPT: Record<string, string> = {
   'services/remoteSessionTeardown.ts': 'lifecycle: Resolves agentId for device ids of sessions already marked disconnected; teardown, not selection',
   'services/remoteWsAuthorization.ts': 'request path: Single session lookup by consumed ticket\'s sessionId for WS connect authorization',
   'services/resilienceSiteAuthorization.ts': 'request path: resolveLineage checks one resource id + caller-given orgId; authorization only, no enumeration',
+  'services/restoreResultPersistence.ts': 'agent self-service: restore progress updates only a sent command for the reporting agent and its active restore job',
   'services/scriptCancellation.ts': 'derived: deviceId/executionIds derived from scriptExecutions rows created by the guarded scriptDispatch path',
   'services/scriptCommandRevalidation.ts': 'derived: row.deviceId is from a queued device_commands row already created by guarded scriptDispatch',
   'services/scriptExecution.ts': 'request path: Route callers only; device gated by auth.canAccessOrg',
