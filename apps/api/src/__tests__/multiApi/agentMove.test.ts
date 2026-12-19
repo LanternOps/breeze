@@ -545,8 +545,7 @@ describe('an agent that moves during a remote session, on two real API processes
       const outcomes: string[] = [];
       for (const round of rounds) {
         const results = await Promise.allSettled(round.map(async (kind) => {
-          // A periodic check can be skipped on main (its timer can stop for
-          // reasons outside this case); such a trial is run again, at most twice.
+          // A trial that did not see the check is run again, at most twice.
           const skipped: string[] = [];
           for (let attempt = 0; attempt < 3; attempt += 1) {
             try { return await trial(kind); } catch (err) {
