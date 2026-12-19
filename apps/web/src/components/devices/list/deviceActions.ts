@@ -55,7 +55,7 @@ import {
   Monitor, Package, Pencil, Power, RotateCcw, Send, Server, Shield, ShieldCheck, Terminal,
   Trash2, Zap, type LucideIcon,
 } from 'lucide-react';
-import type { Device, DeviceStatus } from '../DeviceList';
+import type { Device, DeviceStatus } from '../deviceTypes';
 import {
   CONFIRM_REQUIRED_BULK_COMMANDS,
   DECOMMISSION_BLOCKED_BULK_ACTIONS,

@@ -19,7 +19,6 @@ components/devices/DeviceActivityFeed.tsx
 components/devices/DeviceBootPerformanceTab.tsx
 components/devices/DeviceDetails.tsx
 components/devices/DeviceInfoTab.tsx
-components/devices/DeviceList.tsx
 components/devices/DevicePatchStatusTab.tsx
 components/devices/DeviceSoftwareInventory.tsx
 components/devices/DeviceWarrantyCard.tsx

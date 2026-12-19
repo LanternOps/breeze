@@ -43,7 +43,7 @@
 // cycle with DeviceList is fine: `import type` is erased.) Keep every import in
 // this module type-only. See isCommandQueueable.
 import type { useTranslation } from 'react-i18next';
-import type { DeviceStatus } from './DeviceList';
+import type { DeviceStatus } from './deviceTypes';
 
 /**
  * Can this device still accept a QUEUED agent command?

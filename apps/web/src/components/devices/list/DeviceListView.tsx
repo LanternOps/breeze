@@ -78,7 +78,7 @@ import { DEVICE_LIST_DEFAULT_COLUMNS, useDeviceColumns } from './deviceColumns';
 import { DEVICE_LIST_EXPORT_MAX_ROWS, downloadDeviceListCsv, exportPlan } from './deviceListExport';
 import { isMatchingBulkAction, preflightMatchingTargets, resolveMatchingTargets } from './deviceListTargets';
 import { MatchingConfirmDialog } from './MatchingConfirmDialog';
-import { adoptLegacyDeviceHash, mirrorLegacyDeviceHash } from './legacyHash';
+import { adoptLegacyDeviceHash } from './legacyHash';
 import { DEVICES_LIST_ID, ORG_DEVICES_LIST_ID, takeLegacyDeviceListPreferences } from './legacyStorage';
 import { useDeviceListReview, type ListGroupState, type MatchingDecision } from './useDeviceListReview';
 import { useLinkGroupLayout } from './linkGroupLayout';
@@ -330,7 +330,7 @@ function seedLegacyPreferences(userId: string | undefined, listId: string): void
   }
 }
 
-/** `/devices` with the preset and the user's filter and search, in the new keys and the old one. */
+/** `/devices` with the preset and the user's filter and search. */
 export function openInDevicesHref(
   preset: FilterConditionGroup,
   filter: FilterConditionGroup | null,
@@ -338,8 +338,7 @@ export function openInDevicesHref(
 ): string {
   const combined = combinePresetFilter(preset, filter) ?? null;
   const hash = writeListHash('', { ...EMPTY_LIST_HASH_STATE, filter: combined, search });
-  const both = mirrorLegacyDeviceHash(hash) ?? hash;
-  return `/devices${both}`;
+  return `/devices${hash}`;
 }
 
 export function DeviceListView(props: DeviceListViewProps) {
@@ -407,12 +406,10 @@ export function DeviceListView(props: DeviceListViewProps) {
   // The filter the list shows, read the same way: a reviewed group it names is reviewed here.
   const [shownFilter, setShownFilter] = useState<ListGroupState>(NO_LIST_FILTER);
 
-  // Every URL change the list makes is written to the old keys too.
+  // The list's own URL changes are read back for its class and reviewed filter.
   useEffect(() => {
     if (!ready || typeof window === 'undefined') return undefined;
     const sync = () => {
-      const next = legacyList ? mirrorLegacyDeviceHash(window.location.hash, { prefix: hashPrefix }) : null;
-      if (next !== null) replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
       setListClass(agentOnly ? 'agent' : listClassFromHash(window.location.hash, hashPrefix));
       if (groupReview) {
         const { filter, groupIds } = parseListHash(window.location.hash, { hashPrefix });
@@ -426,7 +423,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       window.removeEventListener(URL_CHANGE_EVENT, sync);
       window.removeEventListener('hashchange', sync);
     };
-  }, [ready, hashPrefix, legacyList, groupReview, agentOnly]);
+  }, [ready, hashPrefix, groupReview, agentOnly]);
 
   // Rows the list has shown, by row id, so an action on ticked rows can hand
   // the page the rows themselves (a ticked row's page may be gone).
