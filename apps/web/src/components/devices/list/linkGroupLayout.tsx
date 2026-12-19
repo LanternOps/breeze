@@ -142,6 +142,7 @@ export function useLinkGroupLayout({
   multiboot = false,
 }: {
   testId: string;
+  /** The grid view is shown (the list was handed a `gridCard`). */
   grid: boolean;
   /** Off (the default): multi-boot profiles are plain rows whatever the setting says. */
   multiboot?: boolean;

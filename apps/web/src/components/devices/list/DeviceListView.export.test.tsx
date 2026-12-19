@@ -262,54 +262,85 @@ describe('DeviceListView: grid view', () => {
 
 });
 
+/** A list server whose answer to each list read the test decides (the nth read, from 1). */
+function serveReads(answer: (query: DeviceListQuery, n: number) => Response | Promise<Response>) {
+  const exports: ExportBody[] = [];
+  const queries: DeviceListQuery[] = [];
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    const body = init?.body !== undefined ? JSON.parse(String(init.body)) : undefined;
+    if (url === '/devices/query') {
+      queries.push(body as DeviceListQuery);
+      return answer(body as DeviceListQuery, queries.length);
+    }
+    if (url === '/devices/query/export') {
+      exports.push(body as ExportBody);
+      return csv();
+    }
+    return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+  });
+  return { exports, queries };
+}
+
+function listPage(query: DeviceListQuery, rows: ReturnType<typeof summary>[], total: number | null, classCounts?: Record<string, number>) {
+  return new Response(
+    JSON.stringify({
+      data: rows,
+      pagination: { page: query.page, pageSize: query.pageSize, total },
+      ...(classCounts ? { classCounts } : {}),
+      appliedSort: null,
+      evaluatedAt: new Date(0).toISOString(),
+    }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  );
+}
+
 describe('DeviceListView: CSV export while the source changes', () => {
-  it('while a new source loads, the menu offers nothing of the previous page and sends no query of it (#14506)', async () => {
-    const exports: ExportBody[] = [];
-    const queries: DeviceListQuery[] = [];
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      const body = init?.body !== undefined ? JSON.parse(String(init.body)) : undefined;
-      if (url === '/devices/query') {
-        queries.push(body as DeviceListQuery);
-        // The second source's answer never comes during the test.
-        if (queries.length > 1) return new Promise<Response>(() => {});
-        return new Response(
-          JSON.stringify({
-            data: [summary(1), summary(2), summary(3)],
-            pagination: { page: 1, pageSize: 25, total: 7 },
-            classCounts: { agent: 5, network: 0, manual: 2 },
-            appliedSort: null,
-            evaluatedAt: new Date(0).toISOString(),
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-      if (url === '/devices/query/export') {
-        exports.push(body as ExportBody);
-        return csv();
-      }
-      return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
-    });
-    const props: DeviceListViewProps = { context: { scope: 'all' }, handlers: { reboot: vi.fn() }, messagingEnabled: false };
+  const props: DeviceListViewProps = { context: { scope: 'all' }, handlers: { reboot: vi.fn() }, messagingEnabled: false };
+
+  it.each<[string, Partial<DeviceListViewProps>]>([
+    ['another source', { include: [{ name: 'onedrive', args: {} }] }],
+    ['another organization', { context: { scope: 'org', orgId: 'org-2' } }],
+  ])('while %s loads, the menu offers nothing of the previous page and sends no query of it (#14506)', async (_name, change) => {
+    const server = serveReads((query, n) =>
+      // The second read's answer never comes during the test.
+      n > 1 ? new Promise<Response>(() => {}) : listPage(query, [summary(1), summary(2), summary(3)], 7, { agent: 5, network: 0, manual: 2 }),
+    );
     const { rerender } = render(<DeviceListView {...props} />);
     await openExport();
     expect(await screen.findByTestId(`${LIST}-export-matching`)).toHaveTextContent('All matching (7)');
     expect(screen.getByTestId('device-class-segment')).toBeInTheDocument();
 
-    // The menu is still open when the source changes.
-    rerender(<DeviceListView {...props} include={[{ name: 'onedrive', args: {} }]} />);
-    await waitFor(() => expect(queries).toHaveLength(2));
+    // The menu is still open when the list changes.
+    rerender(<DeviceListView {...props} {...change} />);
+    await waitFor(() => expect(server.queries).toHaveLength(2));
 
     expect(screen.queryByText('All matching (7)')).toBeNull();
-    // Whatever is still on screen, choosing it sends nothing of the first source.
+    // Whatever is still on screen, choosing it sends nothing of the first page.
     for (const item of ['page', 'matching']) {
       const stale = screen.queryByTestId(`${LIST}-export-${item}`);
       if (stale) fireEvent.click(stale);
     }
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(exports).toEqual([]);
-    // No page of the new source yet: as before the first page, no menu and no counts.
+    expect(server.exports).toEqual([]);
+    // No page of the new list yet: as before the first page, no menu and no counts.
     expect(screen.queryByTestId(`${LIST}-export`)).toBeNull();
     expect(screen.queryByTestId('device-class-segment')).toBeNull();
-    expect(exports).toEqual([]);
+  });
+
+  it('a page turn that reuses the total keeps it, and exports the new page', async () => {
+    const server = serveReads((query) =>
+      listPage(query, [summary(query.page)], query.includeTotal === false ? null : 120),
+    );
+    render(<DeviceListView {...props} />);
+    await screen.findByTestId(`${LIST}-table`);
+    fireEvent.click(screen.getByTestId(`${LIST}-pager-next`));
+    await within(screen.getByTestId(`${LIST}-table`)).findByText('host-2');
+    expect(server.queries.at(-1)!.includeTotal).toBe(false);
+    fireEvent.click(screen.getByTestId(`${LIST}-export`));
+    expect(await screen.findByTestId(`${LIST}-export-matching`)).toHaveTextContent('All matching (120)');
+    fireEvent.click(screen.getByTestId(`${LIST}-export-page`));
+    await waitFor(() => expect(server.exports).toHaveLength(1));
+    expect(server.exports[0]!.rowIds).toEqual([`agent:${uuid(2)}`]);
+    expect(server.exports[0]!.query.page).toBe(2);
   });
 });
