@@ -1188,7 +1188,8 @@ func storedBytesFailureWarning(displayPath string, file SnapshotFile, err error,
 // manifest's size and, in attested mode, exactly the attested content.
 func resumedFileIntact(ctx context.Context, targetBase, relativeTarget string, file SnapshotFile, e *integrity.Expectation) bool {
 	info, err := securefs.StatFile(targetBase, relativeTarget)
-	if err != nil || info.Size() != file.Size {
+	// A directory at the file's path is not the file (StatFile reports both).
+	if err != nil || !info.Mode().IsRegular() || info.Size() != file.Size {
 		return false
 	}
 	if !e.Attested() {

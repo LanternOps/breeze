@@ -105,8 +105,8 @@ func (l *startupListener) dial(ctx context.Context, _, _ string) (net.Conn, erro
 	case l.pending <- s:
 		return c, nil
 	case <-ctx.Done():
-		c.Close()
-		s.Close()
+		_ = c.Close()
+		_ = s.Close()
 		return nil, ctx.Err()
 	}
 }
@@ -183,7 +183,7 @@ func TestBackupStartupTransports(t *testing.T) {
 				if err != nil {
 					return
 				}
-				defer conn.Close()
+				defer func() { _ = conn.Close() }()
 				conn.SetCloseHandler(func(int, string) error { return nil })
 				_ = conn.WriteJSON(map[string]string{"type": "connected"})
 				for {
