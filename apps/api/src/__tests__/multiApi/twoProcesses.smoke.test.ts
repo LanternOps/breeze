@@ -34,10 +34,7 @@ describe('two real API processes', () => {
   let api2Killed = false;
 
   async function connectedAgent(via: string): Promise<{ agent: SimAgent; owner: string }> {
-    // Only the socket goes through the proxy. The proxy picks round robin
-    // (#14533): an enrolment through it before every socket would put every
-    // socket on the same process.
-    const agent = await SimAgent.enroll(via === PROXY ? API_1 : via, key);
+    const agent = await SimAgent.enroll(via, key);
     agents.push(agent);
     await agent.connect(via);
     const owner = await eventually('the presence lease', 5_000, () => ownerOf(redis, agent.agentId));

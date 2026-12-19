@@ -110,18 +110,22 @@ export async function labelledMetric(base: string, name: string, labels: string)
 
 /**
  * Requests a process answered, from its own `http_requests_total`, summed over
- * the route templates that start with `prefix` (or equal it, with `exact`):
- * which process served a request.
+ * the route templates that start with `prefix` (or equal it, with `exact`),
+ * and only those sent with `method` when given: which process served a request.
  */
-export async function servedRequests(base: string, prefix: string, exact = false): Promise<number> {
+export async function servedRequests(base: string, prefix: string, exact = false, method?: string): Promise<number> {
   const res = await fetch(`${base}/metrics/scrape`, {
     headers: { authorization: `Bearer ${setting('METRICS_SCRAPE_TOKEN')}` },
   });
   if (res.status !== 200) throw new Error(`scrape ${base}: HTTP ${res.status}`);
   let sum = 0;
   for (const line of (await res.text()).split('\n')) {
-    const m = /^http_requests_total\{[^}]*route="([^"]*)"[^}]*\} (\S+)$/.exec(line);
-    if (m && (exact ? m[1] === prefix : m[1]!.startsWith(prefix))) sum += Number(m[2]);
+    const m = /^http_requests_total\{([^}]*)\} (\S+)$/.exec(line);
+    if (!m) continue;
+    const route = /(?:^|,)route="([^"]*)"/.exec(m[1]!)?.[1];
+    if (route === undefined || !(exact ? route === prefix : route.startsWith(prefix))) continue;
+    if (method !== undefined && /(?:^|,)method="([^"]*)"/.exec(m[1]!)?.[1] !== method) continue;
+    sum += Number(m[2]);
   }
   return sum;
 }

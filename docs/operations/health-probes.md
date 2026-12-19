@@ -7,8 +7,15 @@ Breeze exposes process liveness separately from admission readiness:
   by one evaluator. They require the database, Redis, and every required queue
   consumer to be runnable.
 - `GET /health/serving` reports that the API process takes new requests: 200
-  while it does, 503 (`{"status":"shutting-down"}`) from the moment it begins
-  shutting down. It checks nothing outside the process.
+  (`{"status":"ok"}`) once boot has started everything a routed request needs
+  in this process, the agent command relay consumer last. Otherwise 503:
+  `starting` before that (the server listens first), `unavailable` while
+  `BREEZE_API_SLOTS` is set and the relay consumer is not running (its start
+  failed, or another consumer took its shard), `shutting-down` from the moment
+  shutdown begins. It checks nothing outside the process. Nothing latches: a
+  relay consumer that starts later makes it 200 again. With no slots set a
+  failed relay start leaves it 200. Redis down when the workers start leaves
+  it 200 too: every process shares that fault.
 
 A stopped, Redis-disconnected, missing, or initialization-failed required
 consumer removes the API from admission while the liveness endpoints remain
@@ -25,8 +32,7 @@ not `/ready`** (#14533; today only the test topology
 `docker/Caddyfile.multi-api.test`, and the shipped one of #14260 after it). The
 proxy should take a process out of the rotation only for a fault of that
 process: it is not alive, or it is shutting down. `/ready` measures what every
-process shares (the database, Redis, the queue consumers; its database probe
-runs through the request pool, so it also waits behind pool queueing), so one
+process shares (the database, Redis, the queue consumers), so one
 shared fault fails it on every process at once and the
 proxy, with no upstream left, answers 503 itself. Lab gate L2 measured that at
 2,000 agents on two processes: the readiness database probe queued behind agent
@@ -43,15 +49,20 @@ total outage.
 connection the proxy already holds is still served through the shutdown drain
 (`SHUTDOWN_DRAIN_MS`, 5 s), and they answer 200 on it. `/health/serving`
 answers 503 on it, so the proxy stops sending new requests there. It is
-unauthenticated and says nothing beyond serving or shutting down. Like the
+unauthenticated and says nothing beyond its one-word status. Like the
 other probes it is exempt from the HTTPS redirect and, on app hosts, from the
 per-address rate limit (the proxy probes every upstream every few seconds from
 one address).
 
-A process that dies is taken out at the next failed check: within one 2 s
-interval when its connections are refused, within the interval plus the 2 s
-timeout when it hangs. Until then the proxy still picks it and those requests
-fail with 502: the proxy retries nothing. Retrying only dial failures would still replay a GET that
+Two failed checks take a process out and two passed checks bring it back (the
+decision on #14260). Caddy keeps those counts per upstream address, shared by
+every `reverse_proxy` handler that checks it (six in the test proxy, each
+checking every 2 s with a 2 s timeout), and resets them only when a handler
+changes state. So they are not two consecutive checks of one handler: a dead
+process collects its two failures from any two checks, about one interval
+after it dies (plus the timeout when it hangs), and a returning one its two
+passes the same way. Until a handler takes a dead process out it still picks
+it, and those requests fail with 502: the proxy retries nothing. Retrying only dial failures would still replay a GET that
 reached a process: on a kept-alive connection Go's transport re-sends a GET
 whose upstream closed before answering, that re-send fails to dial, and the
 proxy retries the dial failure on another process. Agents retry on their own.
@@ -95,6 +106,18 @@ See `docs/deploy/worker-split.md`
 for the rollout runbook that reads it. The deploy admission gate probes the
 public API hostname only — it proves the `api` container's readiness for its
 configured role, not the worker's.
+
+## The readiness database probe and the request pool
+
+`/ready`'s two database checks (`select 1`, then the read-only probe) run in
+one system context that takes ONE pool permit on the interactive lane, so they
+never queue behind agent or background work (#14533). The permit's
+acquisition and its statements are bounded by `READINESS_PROBE_TIMEOUT_MS`,
+and a process holds at most one: while a probe the evaluator already timed out
+(a frozen database) still holds it, the next evaluation reports `db`
+not-ready without starting a second query. The answers are unchanged: a
+database that is down or read-only reports as before. On one process the only
+change is that the probe no longer waits behind background work for a permit.
 
 ## Read-only database
 
