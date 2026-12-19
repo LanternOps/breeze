@@ -19,7 +19,7 @@ import { actionSideEffects, MockLlm, mockLlmUrl, seedTopologyAi, type TopologyAi
  * RFC1918 container address is dialable on a self-hosted (IS_HOSTED=false)
  * stack. docker-compose.yml maps no MCP_LLM_* into the api container, so the
  * overlay at the repo root, `docker-compose.override.yml.topology-ai-e2e`,
- * adds that mapping plus the mock service (image node:22, ./e2e-tests/fixtures
+ * adds that mapping plus the mock service (image node:26-bookworm-slim, ./e2e-tests/fixtures
  * mounted, port 8080 published to the host for the counters/mode switch).
  *
  * Run it:

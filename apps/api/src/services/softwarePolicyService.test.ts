@@ -126,10 +126,13 @@ describe('softwarePolicyService', () => {
     // against every rule of its policy, every pass. The matcher must stay as
     // cheap as the anchored, case-insensitive pattern it replaced on
     // ordinary inputs. Both are timed in this run, so the bound does not
-    // depend on how fast the host is.
+    // depend on how fast the host is. The multiple leaves room for the regex
+    // engine: Node 26 compares long case-insensitive literals about twice as
+    // fast as Node 22, while a walk of the whole rule × name table would cost
+    // hundreds of times more.
     const anchoredPattern = (rule: string, name: string) =>
       new RegExp(`^${rule.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\*/g, '.*')}$`, 'i').test(name);
-    const ALLOWED_MULTIPLE = 4;
+    const ALLOWED_MULTIPLE = 8;
     const NOISE_FLOOR_MS = 2;
 
     const fastestMs = (run: () => number, reps = 7): number => {

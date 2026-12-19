@@ -9,7 +9,7 @@
 # This is NOT a release image. Release images are apps/api/Dockerfile and apps/web/Dockerfile.
 # Base is Debian so the scanner's tooling layer (gdb, strace, valgrind, ...) can install via apt.
 
-FROM node:22-bookworm
+FROM node:26-bookworm
 
 ENV DEBIAN_FRONTEND=noninteractive \
     CI=true \

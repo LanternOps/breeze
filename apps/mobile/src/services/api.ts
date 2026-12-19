@@ -372,7 +372,7 @@ async function getToken(): Promise<string | null> {
 /**
  * `body instanceof FormData`, guarded for runtimes that lack the global.
  *
- * React Native ships its own FormData polyfill and Node 22 has undici's, so the
+ * React Native ships its own FormData polyfill and Node has undici's, so the
  * global exists on both paths we run on — but a bare `instanceof` against a
  * missing global is a ReferenceError that would take down every request, not
  * just uploads.
