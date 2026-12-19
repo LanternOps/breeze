@@ -49,13 +49,17 @@ export type StoredOutcome = {
   rebootPending: boolean;
   /** For an `install` row: the agent's one restore attempt, if any. */
   restore: PatchRestoreResult | null;
+  /** For an `install` row: what the agent said of it (winget's view), when it said one of these. */
+  reportedStatus: ReportedStatus | null;
 };
+
+export type ReportedStatus = 'installed' | 'skipped' | 'failed';
 
 type OutcomeInsert = typeof patchInstallOutcomes.$inferInsert;
 type DeviceFacts = { agentVersion: string | null; osBuild: string | null; arch: string | null };
 type Entry = Record<string, unknown>;
 type Restore = { result: PatchRestoreResult; version: string | null; wingetCode: string | null; installerExitCode: number | null };
-type Draft = { row: OutcomeInsert; restore: PatchRestoreResult | null };
+type Draft = { row: OutcomeInsert; restore: PatchRestoreResult | null; reportedStatus?: ReportedStatus | null };
 
 const settledSchema = verifyResultEntrySchema.shape.settled.unwrap();
 const verifyBaseSchema = verifyResultEntrySchema.omit({ settled: true });
@@ -81,6 +85,11 @@ function parseSummary(stdout: string | undefined): Entry | null {
 function resultEntries(summary: Entry | null): Entry[] {
   const results = summary?.results;
   return Array.isArray(results) ? results.map(asRecord).filter((e): e is Entry => e !== null) : [];
+}
+
+function reportedStatusOf(entry: Entry | undefined): ReportedStatus | null {
+  const status = entry?.status;
+  return status === 'installed' || status === 'skipped' || status === 'failed' ? status : null;
 }
 
 function patchJobIdOf(payload: unknown): string | null {
@@ -119,6 +128,7 @@ function installDrafts(
   fields: z.infer<typeof installOutcomeEntrySchema>,
   ref: BoundRef,
   base: { orgId: string; deviceId: string; commandId: string; reportedBy: string; patchJobId: string | null; facts: DeviceFacts },
+  reportedStatus: ReportedStatus | null,
 ): Draft[] {
   const restore: Restore | null = fields.restore?.attempted
     ? {
@@ -162,6 +172,7 @@ function installDrafts(
       rebootPending: fields.rebootRequired ?? false,
     },
     restore: restore?.result ?? null,
+    reportedStatus,
   }];
   if (restore) {
     drafts.push({
@@ -225,8 +236,10 @@ export async function ingestPatchOutcomes(params: {
     if (!verified) {
       // An agent that does not verify (or a result with no readable summary): one unverified row
       // per bound package, so the attempt is on record. Nothing is read from the result.
+      const entries = resultEntries(summary);
       for (const ref of bound) {
         take(ref, 'install');
+        const reported = entries.find((e) => bindInstallEntry(e, [ref]) !== null);
         drafts.push({
           row: {
             orgId, deviceId, kind: 'install', commandId: command.id, reportedByCommandId: command.id, patchJobId,
@@ -234,6 +247,7 @@ export async function ingestPatchOutcomes(params: {
             bound: true, agentVersion: facts.agentVersion, osBuild: facts.osBuild, arch: facts.arch,
           },
           restore: null,
+          reportedStatus: reportedStatusOf(reported),
         });
       }
     } else {
@@ -246,7 +260,7 @@ export async function ingestPatchOutcomes(params: {
           dropped++;
           continue;
         }
-        drafts.push(...installDrafts(parsed.data, ref, own));
+        drafts.push(...installDrafts(parsed.data, ref, own, reportedStatusOf(entry)));
       }
     }
   } else if (verified && command.type === 'verify_packages') {
@@ -274,7 +288,7 @@ export async function ingestPatchOutcomes(params: {
         }
         drafts.push(...installDrafts(settled.fields, settled.ref, {
           ...own, commandId: settled.commandId, patchJobId: settled.patchJobId,
-        }));
+        }, null));
       }
     }
   } else if (verified && command.type === 'repair_package') {
@@ -345,6 +359,7 @@ export async function ingestPatchOutcomes(params: {
       interrupted: r.interrupted,
       rebootPending: r.rebootPending,
       restore: draft.restore,
+      reportedStatus: draft.reportedStatus ?? null,
     });
   }
   return stored;
