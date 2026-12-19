@@ -3032,6 +3032,7 @@
         "vendor": "Software Vendor"
       },
       "logShippingFailing": "Log Shipping Failing",
+      "hasBrokenInstall": "App Missing After Update",
       "networkIsolation": {
         "active": "Isolated"
       },
@@ -3116,6 +3117,7 @@
         "vendor": "Software Vendor"
       },
       "logShippingFailing": "Log Shipping Failing",
+      "hasBrokenInstall": "App Missing After Update",
       "networkIsolation": {
         "active": "Isolated"
       },
@@ -3217,6 +3219,7 @@
         "vendor": "Software Vendor"
       },
       "logShippingFailing": "Log Shipping Failing",
+      "hasBrokenInstall": "App Missing After Update",
       "networkIsolation": {
         "active": "Isolated"
       },

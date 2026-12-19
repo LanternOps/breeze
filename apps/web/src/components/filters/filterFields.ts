@@ -58,6 +58,9 @@ export const FILTER_FIELDS: FilterFieldDefinition[] = [
   // failing for >= 30 min. Refused as an execution-target field (see
   // lib/executionRefusedFields.ts).
   { key: 'logShippingFailing', label: 'Log Shipping Failing', category: 'core', type: 'boolean', operators: B },
+  // An app went missing after an update and is still missing (#14129, an open
+  // device_broken_installs row). Refused as an execution-target field.
+  { key: 'hasBrokenInstall', label: 'App Missing After Update', category: 'core', type: 'boolean', operators: B },
 
   // OS
   { key: 'osType', label: 'OS Type', category: 'os', type: 'enum', operators: E, enumValues: ['windows', 'macos', 'linux'] },

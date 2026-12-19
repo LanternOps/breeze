@@ -15,6 +15,7 @@ import {
   patches,
   patchPolicies,
   devices,
+  devicePatches,
   deviceCommands,
 } from '../db/schema';
 import { eq, and, gt, sql, inArray } from 'drizzle-orm';
@@ -70,6 +71,7 @@ import {
   restorePointPayloadField,
 } from '../services/restorePointRequest';
 import { attachWorkerObservability } from './workerObservability';
+import { buildInstallPatchesPayload } from '../services/patchOutcomes/installPayload';
 
 // A job that names its patches (`patches.patchIds`, written by the AI tool
 // `manage_patches` action `install`); the schema is shared with the delivery
@@ -1262,7 +1264,7 @@ async function prepareDeviceExecution(
   }
 
   const [device] = await db
-    .select({ id: devices.id, osType: devices.osType })
+    .select({ id: devices.id, osType: devices.osType, agentVersion: devices.agentVersion })
     .from(devices)
     .where(and(eq(devices.id, deviceId), eq(devices.orgId, patchJob.orgId)))
     .limit(1);
@@ -1649,8 +1651,14 @@ async function prepareDeviceExecution(
         source: patches.source,
         externalId: patches.externalId,
         title: patches.title,
+        // THIS device's own reported version (#14129), sent as
+        // `expectedVersion` on a winget ref for the record only. Never the
+        // shared row's version, which other tenants' devices write: null when
+        // this device reported none. The join is pinned to this device.
+        expectedVersion: devicePatches.availableVersion,
       })
       .from(patches)
+      .leftJoin(devicePatches, and(eq(devicePatches.patchId, patches.id), eq(devicePatches.deviceId, deviceId)))
       .where(inArray(patches.id, patchIds));
     // Only alongside a stamped block: the agent's definitions-only skip (W07)
     // needs it, and without a block the payload stays byte-identical. The
@@ -1681,13 +1689,20 @@ async function prepareDeviceExecution(
         'falling back to skipping an offline device instead of queueing an install that would expire immediately'
     );
   }
-  const res = await dispatchDeviceCommand({
-    deviceId,
-    type: 'install_patches',
-    payload: {
+  // #14129: one payload builder for every install_patches creator. It adds the
+  // winget package id, expected version and restore flag, and the outcome
+  // verification flag only for an agent that can verify. It never refuses yet.
+  const decision = await buildInstallPatchesPayload({
+    orgId: patchJob.orgId,
+    agentVersion: device.agentVersion ?? null,
+    refs: patchRecords.map(({ id, expectedVersion, ...record }) => ({
+      ...record,
+      patchId: id,
+      expectedVersion: expectedVersion ?? null,
+    })),
+    base: {
       patchJobId,
       patchIds,
-      patches: patchRecords,
       ...restorePointPayloadField(restorePoint),
       // Server-side only, like patchJobId (the agent reads neither). A job
       // that names its patches stores no ring, so the ring its eligibility
@@ -1695,6 +1710,18 @@ async function prepareDeviceExecution(
       // (services/updateRingQueuedWork.ts) finds a queued install by it.
       ...(requestedPatchIds && ringConfig.ringId ? { evaluationRingId: ringConfig.ringId } : {}),
     },
+  });
+  if (!decision.ok) {
+    // Unreachable until holds ship (W3a); fail closed rather than install.
+    console.warn(`[PatchJobExecutor] install payload refused for device ${deviceId} of job ${patchJobId}`, decision.refused);
+    await discardRestorePointRequest(restorePoint);
+    await markDeviceSkipped(patchJobId, deviceId, 'error_resolving_patches');
+    return { kind: 'error', error: 'Install payload refused' };
+  }
+  const res = await dispatchDeviceCommand({
+    deviceId,
+    type: 'install_patches',
+    payload: decision.payload,
     expectedOrgId: patchJob.orgId,
     offlinePolicy: offline.policy,
     // The row is written through this transaction; the push waits for commit

@@ -3032,6 +3032,7 @@
         "vendor": "Éditeur du logiciel"
       },
       "logShippingFailing": "Échec de l'envoi des journaux",
+      "hasBrokenInstall": "Application manquante après mise à jour",
       "networkIsolation": {
         "active": "Isolé"
       },
@@ -3116,6 +3117,7 @@
         "vendor": "Éditeur du logiciel"
       },
       "logShippingFailing": "Échec de l'envoi des journaux",
+      "hasBrokenInstall": "Application manquante après mise à jour",
       "networkIsolation": {
         "active": "Isolé"
       },
@@ -3217,6 +3219,7 @@
         "vendor": "Éditeur du logiciel"
       },
       "logShippingFailing": "Échec de l'envoi des journaux",
+      "hasBrokenInstall": "Application manquante après mise à jour",
       "networkIsolation": {
         "active": "Isolé"
       },
