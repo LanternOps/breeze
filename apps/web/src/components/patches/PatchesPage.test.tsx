@@ -236,7 +236,9 @@ describe('PatchesPage', () => {
     expect(declineTab).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('patch-approval-action-approve')).toHaveAttribute('aria-pressed', 'false');
 
-    fireEvent.click(screen.getAllByRole('button', { name: /Decline/i }).at(-1)!);
+    // Row Unapprove names its action; the submit is the same decline flow.
+    expect(screen.getByTestId('patch-approval-submit')).toHaveTextContent('Unapprove');
+    fireEvent.click(screen.getByTestId('patch-approval-submit'));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(

@@ -1,6 +1,7 @@
 {
   "patchApprovalModal": {
     "title": "Rivedi patch",
+    "unapproveTitle": "Revoca approvazione patch",
     "close": "Chiudi",
     "cancel": "Annulla",
     "deferUntil": "Rimanda fino al",

@@ -1,6 +1,7 @@
 {
   "patchApprovalModal": {
     "title": "Review Patch",
+    "unapproveTitle": "Unapprove patch",
     "close": "Close",
     "cancel": "Cancel",
     "deferUntil": "Defer Until",
