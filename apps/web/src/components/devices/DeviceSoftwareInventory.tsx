@@ -16,15 +16,12 @@ import {
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
+import { WINGET_PACKAGE_ID_RE } from '../../lib/packageIdValidation';
 import { showToast } from '../shared/Toast';
 import { outcomeFromCommand, uninstallKey, unreadableOutcome, UNINSTALL_POLL_MAX_MS, type UninstallOutcome } from './softwareUninstallOutcome';
 
 // Uninstalls can run for many minutes (server timeout is 30), so poll gently.
 const UNINSTALL_POLL_MS = 5_000;
-
-// Mirrors the API's softwareActions packageId regex. Used to decide whether a
-// correlated update's packageId can be sent to the winget-only `--id` path.
-const WINGET_PACKAGE_ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 
 function isApplePublisher(publisher: string): boolean {
   const p = publisher.toLowerCase();
@@ -287,7 +284,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
       // rejects — those fall back to a name-based upgrade (which brew uses anyway).
       const body: Record<string, string> = { name };
       if (action === 'update') {
-        if (opts?.packageId && WINGET_PACKAGE_ID.test(opts.packageId)) {
+        if (opts?.packageId && WINGET_PACKAGE_ID_RE.test(opts.packageId)) {
           body.packageId = opts.packageId;
         }
       } else if (version) {
