@@ -67,6 +67,8 @@ type CommandItem = {
 type Section = {
   id: string;
   label: string;
+  /** common.json key for the heading; defaults to `layout.search.sections.<id>`. */
+  labelKey?: string;
   icon: LucideIcon;
   items: CommandItem[];
 };
@@ -124,10 +126,20 @@ const CATEGORY_CONFIG: Record<
   }
 };
 
-// The site record's tabs, offered under each site result (#14526). Each hash is
-// the record's own tab key; labels live under common.json
-// `layout.search.siteTabs.<hash>`.
-const SITE_RECORD_TABS = ['devices', 'policies', 'details'] as const;
+// The site record's tabs, offered under each site result (#14526): the
+// record's own tab hash and the common.json key of its label. Devices reuses
+// the palette's own Devices heading; the other two have no existing key.
+const SITE_RECORD_TABS = [
+  { hash: 'devices', labelKey: 'layout.search.sections.devices' },
+  { hash: 'policies', labelKey: 'layout.search.siteTabs.policies' },
+  { hash: 'details', labelKey: 'layout.search.siteTabs.details' },
+] as const;
+
+// Section headings that reuse an existing common.json key instead of
+// `layout.search.sections.<id>`: the Sites heading is the nav's own name.
+const SECTION_LABEL_KEYS: Partial<Record<SearchCategory, string>> = {
+  sites: 'nav.sites',
+};
 
 // Labels live under common.json `layout.search.actions.<id>` / `<id>Description`.
 export type QuickAction = {
@@ -666,11 +678,11 @@ export default function CommandPalette() {
       });
       // A site offers its record's tabs, each found from the site's name.
       if (result.type === 'sites' && result.id) {
-        SITE_RECORD_TABS.forEach((tab) => {
+        SITE_RECORD_TABS.forEach(({ hash, labelKey }) => {
           grouped.sites.push({
-            key: `${key}#${tab}`,
-            title: `${result.title} · ${t(/* i18n-dynamic */ `layout.search.siteTabs.${tab}`)}`,
-            href: `${href}#${tab}`,
+            key: `${key}#${hash}`,
+            title: `${result.title} · ${t(/* i18n-dynamic */ labelKey)}`,
+            href: `${href}#${hash}`,
             icon: CATEGORY_CONFIG.sites.icon,
             kind: 'result',
             category: 'sites',
@@ -741,6 +753,7 @@ export default function CommandPalette() {
         pushSection({
           id: category,
           label: CATEGORY_CONFIG[category].label,
+          labelKey: SECTION_LABEL_KEYS[category],
           icon: CATEGORY_CONFIG[category].icon,
           items
         });
@@ -926,7 +939,7 @@ export default function CommandPalette() {
                       className="flex items-center gap-2 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
                     >
                       <section.icon className="h-4 w-4" />
-                      {t(/* i18n-dynamic */ `layout.search.sections.${section.id}`, { defaultValue: section.label })}
+                      {t(/* i18n-dynamic */ section.labelKey ?? `layout.search.sections.${section.id}`, { defaultValue: section.label })}
                     </div>
                     <div className="space-y-1 px-2 pb-2">
                       {section.items.map((item) => {

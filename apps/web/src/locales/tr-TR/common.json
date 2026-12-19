@@ -830,7 +830,6 @@
         "quick-actions": "Hızlı işlemler",
         "recent": "En son",
         "devices": "Cihazlar",
-        "sites": "Siteler",
         "scripts": "Komut Dosyaları",
         "alerts": "Uyarılar",
         "pages": "Sayfalar",
@@ -857,7 +856,6 @@
       "thisCustomerOnly": "Yalnızca bu müşteri",
       "partnerWide": "Tüm iş ortağı",
       "siteTabs": {
-        "devices": "Cihazlar",
         "policies": "Yapılandırma Politikaları",
         "details": "Ayrıntılar"
       }

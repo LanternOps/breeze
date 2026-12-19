@@ -830,7 +830,6 @@
         "quick-actions": "Azioni rapide",
         "recent": "Recente",
         "devices": "Dispositivi",
-        "sites": "Siti",
         "scripts": "Script",
         "alerts": "Avvisi",
         "pages": "Pagine",
@@ -857,7 +856,6 @@
       "thisCustomerOnly": "Solo questo cliente",
       "partnerWide": "Intero partner",
       "siteTabs": {
-        "devices": "Dispositivi",
         "policies": "Criteri di configurazione",
         "details": "Dettagli"
       }
