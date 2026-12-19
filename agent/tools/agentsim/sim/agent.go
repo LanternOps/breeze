@@ -206,8 +206,8 @@ func (a *Agent) Run(ctx context.Context) {
 	index := a.identity().Index
 	a.rec.AgentOnline(index, a.started)
 	defer func() {
-		a.resends.stop()
 		a.inflight.Wait()
+		a.resends.stop()
 		a.rec.AgentOffline(index, time.Now())
 	}()
 

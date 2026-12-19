@@ -322,9 +322,8 @@ func (s *wsSession) writeJSON(v any) error {
 // SendResult writes a command_result frame (client.go sets Type the same way).
 func (s *wsSession) SendResult(r agentws.CommandResult) error {
 	r.Type = "command_result"
-	if err := s.writeJSON(r); err != nil {
-		return err
-	}
+	// Recorded before the write, as the shipped agent does, so an ack that
+	// beats this goroutine back from the socket still finds its record.
 	s.agent.resends.record(r)
-	return nil
+	return s.writeJSON(r)
 }

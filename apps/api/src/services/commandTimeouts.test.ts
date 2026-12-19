@@ -254,4 +254,12 @@ describe('command timeouts', () => {
       warn.mockRestore();
     }
   });
+
+  it('keeps the effective timeout of every newly listed type at or above the old 30-minute default (#14534)', () => {
+    const THIRTY = 30 * 60 * 1000;
+    for (const type of ['refresh_inventory', 'reboot', 'shutdown', 'lock', 'update', CommandTypes.WAKE_ON_LAN, CommandTypes.CHAT_MESSAGE, CommandTypes.VAULT_SYNC, CommandTypes.HYPERV_CHECKPOINT]) {
+      expect(getCommandTimeoutMs(type)).toBe(THIRTY);
+    }
+    expect(getCommandTimeoutMs(CommandTypes.SOFTWARE_UPDATE)).toBe(2 * 60 * 60 * 1000);
+  });
 });

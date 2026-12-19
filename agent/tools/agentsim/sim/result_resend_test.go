@@ -60,3 +60,24 @@ func TestAckedResultIsNotResubmitted(t *testing.T) {
 		t.Fatalf("result frames = %d, want 1: an acked result was resubmitted", got)
 	}
 }
+
+// INVALID_MESSAGE is a definitive rejection: resending the same bytes would be
+// rejected again, so the record is dropped and a later processing error finds
+// nothing to resend.
+func TestInvalidMessageDropsTheRecord(t *testing.T) {
+	f := newFakeAPI(t)
+	f.setFailCode(invalidMessageCode)
+	f.setFailResults(1) // the first result is rejected as invalid, with no ack
+	_, id, _, _ := runAgent(t, f, nil)
+	eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "agent never opened its socket")
+	if err := f.pushWS(id.AgentID, "c-invalid"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 2*time.Second, func() bool { return f.resultFrameCount("c-invalid") == 1 }, "no result frame")
+	time.Sleep(100 * ms) // the rejection has been handled
+	f.sendResultError(id.AgentID, "c-invalid")
+	time.Sleep(300 * ms)
+	if got := f.resultFrameCount("c-invalid"); got != 1 {
+		t.Fatalf("result frames = %d, want 1: a result rejected as INVALID_MESSAGE was resubmitted", got)
+	}
+}

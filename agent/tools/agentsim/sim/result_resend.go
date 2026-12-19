@@ -174,11 +174,7 @@ func (s *wsSession) handleResultFrame(data []byte) bool {
 	case f.Type == "error" && f.MessageType == "command_result":
 		switch f.Code {
 		case resultProcessingFailedCode:
-			s.agent.resends.onProcessingFailed(f.CommandID, func(res agentws.CommandResult) {
-				if s.SendResult(res) == nil {
-					s.agent.rec.CommandResultSent("ws")
-				}
-			})
+			s.agent.resends.onProcessingFailed(f.CommandID, s.resubmit)
 		case invalidMessageCode:
 			s.agent.resends.ack(f.CommandID)
 		}
@@ -186,4 +182,16 @@ func (s *wsSession) handleResultFrame(data []byte) bool {
 		return false
 	}
 	return true
+}
+
+// resubmit writes a scheduled resend. When the socket is down the shipped agent
+// parks the result in its outbox for the next reconnect; the simulator has no
+// outbox, so it spends another of the same bounded attempts instead of letting
+// the record sit until the TTL with nothing left to retry it.
+func (s *wsSession) resubmit(res agentws.CommandResult) {
+	if s.SendResult(res) == nil {
+		s.agent.rec.CommandResultSent("ws")
+		return
+	}
+	s.agent.resends.onProcessingFailed(res.CommandID, s.resubmit)
 }

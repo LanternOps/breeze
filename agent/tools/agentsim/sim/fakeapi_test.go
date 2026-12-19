@@ -45,6 +45,7 @@ type fakeAPI struct {
 	// RESULT_PROCESSING_FAILED error frame (#3530) instead of an ack; -1 = all.
 	// resultFrames counts every command_result frame received, per command id.
 	failResults  int
+	failCode     string // error code of a refused result; default RESULT_PROCESSING_FAILED
 	resultFrames map[string]int
 	enroll429    int
 	rejectWS     bool
@@ -320,7 +321,8 @@ func (f *fakeAPI) upgrade(w http.ResponseWriter, r *http.Request) {
 			f.mu.Unlock()
 			if frame.Type == "command_result" {
 				if fail {
-					_ = sock.write(map[string]any{"type": "error", "code": "RESULT_PROCESSING_FAILED", "messageType": "command_result", "commandId": frame.CommandID})
+					code := f.failCodeOrDefault()
+					_ = sock.write(map[string]any{"type": "error", "code": code, "messageType": "command_result", "commandId": frame.CommandID})
 				} else {
 					_ = sock.write(map[string]any{"type": "ack", "commandId": frame.CommandID})
 				}
@@ -443,10 +445,25 @@ func eventually(t *testing.T, within time.Duration, cond func() bool, msg string
 
 // sendResultError pushes an unsolicited RESULT_PROCESSING_FAILED frame.
 func (f *fakeAPI) sendResultError(agentID, commandID string) {
+	f.sendResultErrorCode(agentID, commandID, "RESULT_PROCESSING_FAILED")
+}
+
+func (f *fakeAPI) sendResultErrorCode(agentID, commandID, code string) {
 	f.mu.Lock()
 	sock := f.sockets[agentID]
 	f.mu.Unlock()
 	if sock != nil {
-		_ = sock.write(map[string]any{"type": "error", "code": "RESULT_PROCESSING_FAILED", "messageType": "command_result", "commandId": commandID})
+		_ = sock.write(map[string]any{"type": "error", "code": code, "messageType": "command_result", "commandId": commandID})
 	}
 }
+
+func (f *fakeAPI) failCodeOrDefault() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failCode == "" {
+		return "RESULT_PROCESSING_FAILED"
+	}
+	return f.failCode
+}
+
+func (f *fakeAPI) setFailCode(code string) { f.mu.Lock(); f.failCode = code; f.mu.Unlock() }
