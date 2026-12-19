@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SiteDetailsTab from './SiteDetailsTab';
+import { useSiteDraft } from './useSiteDraft';
 import { fetchWithAuth } from '@/stores/auth';
 import { showToast } from '@/components/shared/Toast';
 
@@ -48,8 +49,29 @@ const patchBody = () => {
   return call ? JSON.parse(String(call[1]?.body)) : undefined;
 };
 
-const renderTab = (over: Partial<React.ComponentProps<typeof SiteDetailsTab>> = {}) =>
-  render(<SiteDetailsTab site={SITE} canWrite isPartnerScope onSaved={vi.fn()} {...over} />);
+// The page owns the draft; this host does the same so the tab is exercised as it ships.
+type HostProps = Partial<React.ComponentProps<typeof SiteDetailsTab>>;
+function Host({ onSaved, ...over }: HostProps) {
+  const d = useSiteDraft(SITE);
+  return (
+    <>
+      <SiteDetailsTab
+        site={SITE}
+        canWrite
+        isPartnerScope
+        draft={d.draft}
+        onFieldChange={d.setField}
+        onSaved={(next, at) => {
+          d.markSaved(next, at);
+          onSaved?.(next, at);
+        }}
+        {...over}
+      />
+      <span data-testid="host-status">{d.hasUnsavedChanges ? 'Unsaved changes' : d.lastSavedAt ? `Saved at ${d.lastSavedAt}` : ''}</span>
+    </>
+  );
+}
+const renderTab = (over: HostProps = {}) => render(<Host {...over} />);
 
 describe('SiteDetailsTab', () => {
   beforeEach(() => {
@@ -103,7 +125,7 @@ describe('SiteDetailsTab', () => {
     // runAction confirms the success with a toast (#5313)
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
     // the saved site goes back to the record, keeping the loaded device count
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: SITE_ID, deviceCount: 4 })));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: SITE_ID, deviceCount: 4 }), expect.any(String)));
   });
 
   it('an MFA-required refusal surfaces through runAction and shows no saved claim', async () => {
@@ -115,17 +137,17 @@ describe('SiteDetailsTab', () => {
 
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(onSaved).not.toHaveBeenCalled();
-    expect(screen.queryByText(/Saved at/)).toBeNull();
+    expect(screen.getByTestId('host-status')).not.toHaveTextContent(/Saved at/);
   });
 
   it('claims no save on open, only after one (#13035)', async () => {
     mockPatchEcho();
     renderTab();
-    expect(screen.queryByText(/Saved at/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('host-status')).toHaveTextContent('');
     fireEvent.change(screen.getByPlaceholderText('San Francisco'), { target: { value: 'Oakland' } });
-    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    expect(screen.getByTestId('host-status')).toHaveTextContent('Unsaved changes');
     fireEvent.click(screen.getByTestId('site-details-save'));
-    expect(await screen.findByText(/Saved at/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('host-status')).toHaveTextContent(/Saved at/));
   });
 
   it('renders a stored zone the old hardcoded list lacked, and round-trips it untouched', async () => {

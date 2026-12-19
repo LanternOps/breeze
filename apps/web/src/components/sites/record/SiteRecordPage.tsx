@@ -16,6 +16,7 @@ import SiteDevicesTab, { type SiteRecordSite } from './SiteDevicesTab';
 import SiteOverviewTab from './SiteOverviewTab';
 import SitePoliciesTab from './SitePoliciesTab';
 import SiteRecordHeader from './SiteRecordHeader';
+import { useSiteDraft } from './useSiteDraft';
 import { tabFromHash, visibleTabs, type SiteRecordTab } from './siteRecordTabs';
 
 type LoadState =
@@ -59,6 +60,9 @@ export default function SiteRecordPage({ siteId }: { siteId: string }) {
   const site = state.kind === 'loaded' ? state.site : null;
   usePageItemName(site?.name);
   useRecordPageContext(site ? { kind: 'site', id: site.id, orgId: site.orgId, label: site.name } : null);
+
+  // The Details draft lives here, not in the tab, so it survives a tab switch (rule 14).
+  const siteDraft = useSiteDraft(site);
 
   const loadSite = useCallback(async () => {
     if (!isOrgIdForHash(siteId)) {
@@ -162,6 +166,16 @@ export default function SiteRecordPage({ siteId }: { siteId: string }) {
         site={loaded}
         onEdit={() => switchTab('details')}
         onSendMessage={() => setSendMessageOpen(true)}
+        saveStatus={
+          effectiveTab === 'details' && (siteDraft.hasUnsavedChanges || siteDraft.lastSavedAt)
+            ? {
+                unsaved: siteDraft.hasUnsavedChanges,
+                label: siteDraft.hasUnsavedChanges
+                  ? t('siteDetailPage.saveStatus.unsaved')
+                  : t('siteDetailPage.saveStatus.savedAt', { time: siteDraft.lastSavedAt }),
+              }
+            : null
+        }
       />
       <SendMessageDialog open={sendMessageOpen} onClose={() => setSendMessageOpen(false)} targets={{ siteIds: [loaded.id] }} />
 
@@ -176,7 +190,12 @@ export default function SiteRecordPage({ siteId }: { siteId: string }) {
             site={loaded}
             canWrite={can('sites', 'write')}
             isPartnerScope={isPartnerScope}
-            onSaved={(next) => setState({ kind: 'loaded', site: next })}
+            draft={siteDraft.draft}
+            onFieldChange={siteDraft.setField}
+            onSaved={(next, savedAt) => {
+              setState({ kind: 'loaded', site: next });
+              siteDraft.markSaved(next, savedAt);
+            }}
           />
         )}
       </div>

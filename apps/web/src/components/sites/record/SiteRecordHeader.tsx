@@ -1,4 +1,4 @@
-import { ArrowLeft } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Breadcrumbs from '@/components/layout/Breadcrumbs';
 import { ScopeBadge } from '@/components/shared/ScopeBadge';
@@ -15,6 +15,8 @@ export interface SiteRecordHeaderProps {
   /** Opens the Details tab. The Edit button is drawn only with `sites:write`. */
   onEdit?: () => void;
   onSendMessage?: () => void;
+  /** The Details draft's save status; the page passes it on the Details tab only, as the old page did. */
+  saveStatus?: { unsaved: boolean; label: string } | null;
 }
 
 /**
@@ -23,7 +25,7 @@ export interface SiteRecordHeaderProps {
  * organization name comes from the org store, which organization users can
  * read, never from the partner-only organization read.
  */
-export default function SiteRecordHeader({ site, onEdit, onSendMessage }: SiteRecordHeaderProps) {
+export default function SiteRecordHeader({ site, onEdit, onSendMessage, saveStatus }: SiteRecordHeaderProps) {
   const { t } = useTranslation('settings');
   const { can } = usePermissions();
   const claims = useJwtClaims();
@@ -101,6 +103,19 @@ export default function SiteRecordHeader({ site, onEdit, onSendMessage }: SiteRe
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {saveStatus && (
+            <div
+              data-testid="site-record-save-status"
+              className="flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm"
+            >
+              {saveStatus.unsaved ? (
+                <AlertTriangle className="h-4 w-4 text-amber-500" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+              )}
+              <span className="text-xs font-medium">{saveStatus.label}</span>
+            </div>
+          )}
           {canSendMessage && onSendMessage && (
             <button
               type="button"

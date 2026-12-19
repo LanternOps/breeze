@@ -1,0 +1,79 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { SiteRecordSite } from './SiteDevicesTab';
+
+/** The Details form's flat fields; the API's nested address/contact shape is mapped at save time. */
+export type SiteDraft = {
+  name: string;
+  timezone: string;
+  line1: string;
+  line2: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  country: string;
+  contactName: string;
+  contactEmail: string;
+  contactPhone: string;
+};
+
+export function draftFromSite(s: SiteRecordSite): SiteDraft {
+  return {
+    name: s.name ?? '',
+    // `||` not `??`: an empty-string timezone must land on UTC too, or the
+    // picker renders a blank control with no value to save.
+    timezone: s.timezone || 'UTC',
+    line1: s.address?.line1 ?? '',
+    line2: s.address?.line2 ?? '',
+    city: s.address?.city ?? '',
+    state: s.address?.state ?? '',
+    postalCode: s.address?.postalCode ?? '',
+    country: s.address?.country ?? '',
+    contactName: s.contact?.name ?? '',
+    contactEmail: s.contact?.email ?? '',
+    contactPhone: s.contact?.phone ?? '',
+  };
+}
+
+export interface SiteDraftState {
+  draft: SiteDraft;
+  hasUnsavedChanges: boolean;
+  lastSavedAt: string | null;
+  setField: <K extends keyof SiteDraft>(key: K, value: SiteDraft[K]) => void;
+  /** After a successful save: the PATCH answer becomes the draft and the status flips to saved. */
+  markSaved: (saved: SiteRecordSite, savedAt: string) => void;
+}
+
+/**
+ * The Details draft and its save status, owned by the record page so they
+ * outlive the tab (ui-coherence rule 14: leave and return without losing a
+ * draft). Like the old page, the draft is re-seeded only when a different site
+ * loads and after a save, never by a later render.
+ */
+export function useSiteDraft(site: SiteRecordSite | null): SiteDraftState {
+  const [draft, setDraft] = useState<SiteDraft>(() => draftFromSite(site ?? ({ name: '', timezone: 'UTC' } as SiteRecordSite)));
+  const [hasUnsavedChanges, setUnsaved] = useState(false);
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+
+  const siteId = site?.id;
+  useEffect(() => {
+    if (!site) return;
+    setDraft(draftFromSite(site));
+    setUnsaved(false);
+    setLastSavedAt(null);
+    // Re-seed per loaded site id only; a save re-seeds through markSaved.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [siteId]);
+
+  const setField = useCallback<SiteDraftState['setField']>((key, value) => {
+    setDraft((prev) => ({ ...prev, [key]: value }));
+    setUnsaved(true);
+  }, []);
+
+  const markSaved = useCallback((saved: SiteRecordSite, savedAt: string) => {
+    setDraft(draftFromSite(saved));
+    setUnsaved(false);
+    setLastSavedAt(savedAt);
+  }, []);
+
+  return { draft, hasUnsavedChanges, lastSavedAt, setField, markSaved };
+}

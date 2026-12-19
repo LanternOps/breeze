@@ -130,4 +130,59 @@ describe('SiteRecordPage', () => {
     await waitFor(() => expect(screen.getByLabelText('Site name')).toBeInTheDocument());
     expect(window.location.hash).toBe('#details');
   });
+
+  describe('Details draft survives tab switches (ui-coherence rule 14)', () => {
+    const goTo = async (hash: string) => {
+      window.location.hash = hash;
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    };
+    const serve = () =>
+      fetchMock.mockImplementation(async (_url, init) =>
+        init?.method === 'PATCH' ? res(200, { ...SITE, ...JSON.parse(String(init.body)) }) : res(200, SITE),
+      );
+
+    it('an edited field is still there after switching to Overview and back', async () => {
+      grant('sites:write');
+      window.location.hash = '#details';
+      serve();
+      render(<SiteRecordPage siteId={SITE_ID} />);
+      fireEvent.change(await screen.findByLabelText('Site name'), { target: { value: 'Draft name' } });
+
+      await goTo('#overview');
+      expect(await screen.findByTestId('site-overview-facts')).toBeInTheDocument();
+      await goTo('#details');
+      expect(await screen.findByLabelText('Site name')).toHaveValue('Draft name');
+    });
+
+    it('shows "Unsaved changes" in the header while the draft is dirty, and the old page drew it on Details only', async () => {
+      grant('sites:write');
+      window.location.hash = '#details';
+      serve();
+      render(<SiteRecordPage siteId={SITE_ID} />);
+      fireEvent.change(await screen.findByLabelText('Site name'), { target: { value: 'Draft name' } });
+      expect(screen.getByTestId('site-record-save-status')).toHaveTextContent('Unsaved changes');
+      await goTo('#overview');
+      await screen.findByTestId('site-overview-facts');
+      expect(screen.queryByTestId('site-record-save-status')).toBeNull();
+      await goTo('#details');
+      expect(await screen.findByTestId('site-record-save-status')).toHaveTextContent('Unsaved changes');
+    });
+
+    it('a successful Save clears the status and keeps the saved value across tabs', async () => {
+      grant('sites:write');
+      window.location.hash = '#details';
+      serve();
+      render(<SiteRecordPage siteId={SITE_ID} />);
+      fireEvent.change(await screen.findByLabelText('Site name'), { target: { value: 'Renamed' } });
+      fireEvent.click(screen.getByTestId('site-details-save'));
+      await waitFor(() => expect(screen.getByTestId('site-record-save-status')).toHaveTextContent(/Saved at/));
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Renamed');
+
+      await goTo('#overview');
+      await screen.findByTestId('site-overview-facts');
+      await goTo('#details');
+      expect(await screen.findByLabelText('Site name')).toHaveValue('Renamed');
+      expect(screen.getByTestId('site-record-save-status')).toHaveTextContent(/Saved at/);
+    });
+  });
 });
