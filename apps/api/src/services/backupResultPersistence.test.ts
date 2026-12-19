@@ -271,6 +271,40 @@ describe('backup result persistence', () => {
     expect(outcome.applied).toBe(false);
   });
 
+  it.each([
+    ['inline or queued malformed success', true, undefined, {}],
+    ['queue schema rejection', false, undefined, {}],
+    ['malformed command result', undefined, undefined, {}],
+    ['failure with a snapshot id', true, 'failed', {snapshotId: 'snap'}],
+    ['failure with a nested snapshot id', true, 'failed', {snapshot: {id: 'snap'}}],
+    ['failure without a verified dispatch', undefined, 'failed', {}],
+  ] as const)('preserves the base lease for %s', async (_, verified, agentStatus, result) => {
+    const write = chainMock([{id: 'job-1', orgId: 'org-1'}]);
+    vi.mocked(db.update).mockReturnValue(write as any);
+    await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'failed',
+      agentStatus, dispatchExpectationVerified: verified, result: {...result, error: 'Backup failed'},
+    });
+    expect(write.set.mock.calls[0][0]).not.toHaveProperty('publishLeaseExpiresAt');
+  });
+
+  it('rejects a late success after an agent failure released its lease', async () => {
+    const write = chainMock([{id: 'job-1', orgId: 'org-1'}]);
+    vi.mocked(db.update).mockReturnValueOnce(write as any);
+    const job = {jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', dispatchExpectationVerified: true};
+    await applyBackupCommandResultToJob({...job, resultStatus: 'failed', agentStatus: 'failed',
+      result: {error: 'Stopped'}});
+    const failed = write.set.mock.calls[0][0];
+    expect(failed).toMatchObject({status: 'failed', publishLeaseExpiresAt: null});
+    txSelect.mockReturnValueOnce(chainMock([{...job, ...failed}]));
+    const late = chainMock([]);
+    vi.mocked(db.update).mockReturnValueOnce(late as any);
+    const outcome = await applyBackupCommandResultToJob({...job, resultStatus: 'completed', result: {snapshotId: 'late'}});
+    expect(JSON.stringify(late.where.mock.calls[0][0])).toContain('[stale-backup-reaper]');
+    expect(outcome.applied).toBe(false);
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
   it('keeps a failed stop with a snapshot out of the empty slice branch', async () => {
     const write = chainMock([{id: 'job-1', orgId: 'org-1'}]);
     vi.mocked(db.update).mockReturnValue(write as any);
@@ -279,7 +313,7 @@ describe('backup result persistence', () => {
       result: {seedSeriesId: '00000000-0000-4000-8000-000000000001', seedOrdinal: 1, seedBaseEpoch: 0,
         seedStopReason: 'stop_requested', snapshotId: 'snap'},
     });
-    expect(write.set.mock.calls[0][0].publishLeaseExpiresAt).toBeNull();
+    expect(write.set.mock.calls[0][0]).not.toHaveProperty('publishLeaseExpiresAt');
     const {params} = new PgDialect().sqlToQuery(write.set.mock.calls[0][0].seedResult);
     expect(params).toContainEqual(expect.stringContaining('stop_requested'));
     expect(params).not.toContainEqual(expect.stringContaining('emptySlice'));
@@ -2479,7 +2513,8 @@ describe('partial backup terminal status (#3000)', () => {
       result: { error: 'provider unreachable' } as any,
     });
 
-    expect(setArgs()).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed', publishLeaseExpiresAt: null }));
+    expect(setArgs()).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
+    expect(setArgs().mock.calls[0]![0]).not.toHaveProperty('publishLeaseExpiresAt');
     expect(db.insert).not.toHaveBeenCalled();
   });
 });

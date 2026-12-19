@@ -7,6 +7,8 @@ const listBackupVerificationsMock = vi.fn(async () => []);
 const runBackupVerificationMock = vi.fn(async () => ({ verification: null, readiness: null }));
 const runScheduledBackupVerificationMock = vi.fn(async () => ({ verification: null, readiness: null }));
 const selectMock = vi.fn();
+const captureException = vi.hoisted(() => vi.fn());
+vi.mock('../../services/sentry', () => ({captureException}));
 
 function selectChain(resolvedValue: unknown) {
   const chain: Record<string, any> = {};
@@ -1434,18 +1436,24 @@ describe('scheduled test restore planning (#13262)', () => {
     const { BackupVerificationSnapshotUnavailable } = await import('./verificationService');
     const orgId = uuid(0xa8, 1);
     const job = jobRow(orgId, uuid(0xd8, 1), 2);
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const failure = Object.assign(new Error('query details'), {cause: {code: '08006'}});
+    captureException.mockClear();
     try {
-      for (const error of [new BackupVerificationSnapshotUnavailable(), new Error('failed'), new Error('failed')]) {
+      for (const error of [new BackupVerificationSnapshotUnavailable(), failure, failure]) {
         selectMock.mockReturnValueOnce(selectChain([{ job, status: 'verified' }]));
         runScheduledBackupVerificationMock.mockRejectedValueOnce(error);
         expect(await ensurePostBackupIntegrityChecks(orgId)).toBe(0);
       }
       expect(runScheduledBackupVerificationMock).toHaveBeenCalledTimes(3);
-      expect(warn).toHaveBeenCalledOnce();
-      expect(warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ backupJobId: job.id }));
+      expect(captureException).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        message: expect.stringContaining('08006'),
+      }));
+      expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(job.id));
+      expect(log.mock.calls[0]?.[0]).not.toContain('query details');
+      expect(captureException.mock.calls[0]?.[0].message).not.toContain('query details');
     } finally {
-      warn.mockRestore();
+      log.mockRestore();
       selectMock.mockReset();
       runScheduledBackupVerificationMock.mockReset();
     }

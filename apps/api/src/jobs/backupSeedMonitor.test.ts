@@ -48,7 +48,7 @@ it('guards the scan against parked devices and settles pending snapshots before 
   expect(settle).toHaveBeenCalledExactlyOnceWith('a', 'pending', 'monitor');
   expect(settle.mock.invocationCallOrder[0]).toBeLessThan(create.mock.invocationCallOrder[0]!);
   expect(create).toHaveBeenCalledTimes(2);
-  expect(enqueue).toHaveBeenCalledExactlyOnceWith('job', 'config', 'org', 'device');
+  expect(enqueue).toHaveBeenCalledExactlyOnceWith('job', 'config', 'org', 'device', undefined, {seedSeriesId: 'b'});
 });
 
 it('registers one bounded five-minute scheduler and shuts down consumer before queue', async () => {

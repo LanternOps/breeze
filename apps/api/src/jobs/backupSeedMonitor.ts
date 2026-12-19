@@ -43,7 +43,9 @@ export async function processSeedMonitor(seriesId?: string) {
       // Publish only after commit. BullMQ deduplicates the same dispatch id
       // when the previous pass crashed between commit and enqueue acknowledgement.
       try {
-        if (job) await enqueueBackupDispatch(job.id, job.configId, job.orgId, job.deviceId);
+        if (job) await enqueueBackupDispatch(job.id, job.configId, job.orgId, job.deviceId, undefined, {
+          seedSeriesId: selection.id,
+        });
       } finally {
         await deliver?.();
       }

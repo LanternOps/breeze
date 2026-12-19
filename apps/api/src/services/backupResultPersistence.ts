@@ -1482,7 +1482,13 @@ async function applyBackupCommandResult(params: {
     // Only an in-flight job can accept this terminal failure. A reaper or
     // cancellation that won the race keeps its lease and may still have a
     // running helper. Leave baseSnapshotId intact for journal and lineage checks.
-    if (source === 'agent' && !isSuccessResult) updateData.publishLeaseExpiresAt = null;
+    // The outer failure can also mean the server could not read the
+    // result. Only a parsed inner agent failure confirms the run failed.
+    // Keep ambiguous results pinned for possible storage reconciliation.
+    if (dispatchExpectationVerified && resultStatus === 'failed' && agentStatus === 'failed' &&
+        providerSnapshotId === null) {
+      updateData.publishLeaseExpiresAt = null;
+    }
     if (source === 'agent' && Object.keys(result).some(key => key.startsWith('seed'))) {
       const scalars = pickSeedResult(result);
       // An early stop can arrive as a failed command. Keep the failure

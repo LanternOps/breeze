@@ -10,6 +10,9 @@ const actorGate = vi.hoisted(() => ({ refusal: vi.fn(async (): Promise<unknown> 
 vi.mock('./backupRestoreActorGate', () => ({
   restoreIntegrityRefusalForActor: (...args: unknown[]) => actorGate.refusal(...(args as [])),
 }));
+vi.mock('../middleware/auth', () => ({
+  withAuthDbAccessContext: vi.fn((_auth, fn) => fn()),
+}));
 vi.mock('../db', () => ({
   hasDbAccessContext: () => false,
   runOutsideDbContext: vi.fn((fn: any) => fn()),

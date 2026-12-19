@@ -151,7 +151,7 @@ it('updates only filters and keeps the existing checkpoint', async () => {
   const {tx, set, values} = fakeTx([{...openSeries, filterFingerprint: 'old'}], [], {seedSeriesId: 'series'});
   expect(await prepareSeedDispatch(tx, input)).toMatchObject({seriesId: 'series', ordinal: 2, baseEpoch: 1});
   expect(values).not.toHaveBeenCalled();
-  expect(set).toHaveBeenCalledWith({filterFingerprint: openSeries.filterFingerprint, updatedAt: expect.any(Date)});
+  expect(set).toHaveBeenCalledWith({filterFingerprint: openSeries.filterFingerprint, bytesCovered: null, updatedAt: expect.any(Date)});
 });
 
 it('supersedes an epoch-zero first attempt after an ordinary completion and clears the creation stamp', async () => {

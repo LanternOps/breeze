@@ -99,6 +99,24 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
   const admission = (f: Fixture, jobId: string) =>
     withSystemDbAccessContext(() => applyBackupStartedAck({ jobId, deviceId: f.deviceId, queued: true }));
 
+  it('refuses a late agent success after a confirmed failure cleared the lease', async () => {
+    const f = await seedFixture();
+    const jobId = await seedJob(f, 'running', new Date());
+    const job = {jobId, orgId: f.orgId, deviceId: f.deviceId, dispatchExpectationVerified: true};
+    await withSystemDbAccessContext(async () => {
+      await db.update(backupJobs).set({publishLeaseExpiresAt: new Date(Date.now() + 3600_000)})
+        .where(eq(backupJobs.id, jobId));
+      await applyBackupCommandResultToJob({...job, resultStatus: 'failed', agentStatus: 'failed',
+        result: {error: 'Backup stopped'}});
+    });
+    expect(await row(jobId)).toMatchObject({status: 'failed', publishLeaseExpiresAt: null});
+    const late = await withSystemDbAccessContext(() => applyBackupCommandResultToJob({
+      ...job, resultStatus: 'completed', result: {snapshotId: 'late-' + jobId},
+    }));
+    expect(late.applied).toBe(false);
+    expect(await row(jobId)).toMatchObject({status: 'failed', snapshotId: null});
+  });
+
   it('queued admission demotes the dispatch-time running marker; starting promotes once; late queued pings never reset it', async () => {
     // backupWorker's post-send write marks the row running/startedAt before
     // the helper has admitted it.
@@ -366,6 +384,49 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
       expect(await series(f)).toMatchObject({epoch: 1, pendingSnapshotDbId: null, baseSnapshotDbId: first});
       const [dropped] = await withSystemDbAccessContext(() => db.select().from(backupSnapshots).where(eq(backupSnapshots.id, second)));
       expect(dropped!.seedDroppedAt).toBeInstanceOf(Date);
+    });
+
+    it.each(['failed', 'cancelled'] as const)('releases a %s slice only when promotion advances its epoch', async status => {
+      const f = await open();
+      const a = await slice(f);
+      await decide((await a.publish()).snapshotDbId!, 'verified');
+      const interrupted = await slice(f, a.snapshotId);
+      await withSystemDbAccessContext(async () => {
+        await db.update(backupSnapshots).set({fileIndexStatus: 'complete'}).where(eq(backupSnapshots.seedSeriesId, f.seriesId));
+        await db.update(backupJobs).set({
+          status, completedAt: new Date(), errorLog: status === 'failed' ? '[stale-backup-reaper]' : null,
+          publishLeaseExpiresAt: new Date(Date.now() + 3600_000),
+        }).where(eq(backupJobs.id, interrupted.jobId));
+      });
+      const retry = await slice(f, a.snapshotId);
+      const pending = (await retry.publish()).snapshotDbId!;
+      expect((await row(interrupted.jobId)).publishLeaseExpiresAt).toBeInstanceOf(Date);
+      await decide(pending, 'verified');
+      await withSystemDbAccessContext(() => db.update(backupSnapshots).set({fileIndexStatus: 'complete'})
+        .where(eq(backupSnapshots.id, pending)));
+      expect((await row(interrupted.jobId)).publishLeaseExpiresAt).toBeNull();
+      expect((await cleanupExpiredSnapshots(f.orgId)).deleted).toBe(1);
+    });
+
+    it('uses the smaller cumulative selection for progress, publication and promotion', async () => {
+      const f = await open();
+      const a = await slice(f);
+      await decide((await a.publish()).snapshotDbId!, 'verified');
+      const b = await slice(f, a.snapshotId);
+      const progress = {seedBytesCovered: 3, seedBytesCoveredCumulative: true, seedFilesCovered: 1};
+      await withSystemDbAccessContext(async () => {
+        await applyBackupProgress({agentId: f.agentId, commandId: b.jobId, progress});
+        await applyBackupProgress({agentId: f.agentId, commandId: b.jobId, progress: {total: 10}});
+      });
+      expect(await row(b.jobId)).toMatchObject({totalSize: 3, seedResult: progress});
+      const id = (await b.publish({...b.result, ...progress, seedFilesCarried: 1,
+        seedFilesDroppedDeleted: 1, filesBackedUp: 1})).snapshotDbId!;
+      expect(await row(b.jobId)).toMatchObject({totalSize: 3});
+      const [snapshot] = await withSystemDbAccessContext(() => db.select().from(backupSnapshots)
+        .where(eq(backupSnapshots.id, id)));
+      expect(snapshot?.size).toBe(3);
+      await decide(id, 'verified');
+      expect(await series(f)).toMatchObject({bytesCovered: 3, filesCovered: 1});
     });
 
     it('keeps running and uncertain pins but releases a finished slice before retention', async () => {

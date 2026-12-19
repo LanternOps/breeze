@@ -6,9 +6,9 @@
  */
 
 import { Queue } from 'bullmq';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../db';
-import { backupConfigs } from '../db/schema';
+import { backupConfigs, backupJobs } from '../db/schema';
 import { createInstrumentedQueue } from '../services/bullmqQueue';
 import {
   backupQueueJobDataSchema,
@@ -204,9 +204,38 @@ export async function enqueueBackupDispatch(
   orgId: string,
   deviceId: string,
   meta: QueueActorMeta = SYSTEM_DISPATCH_META,
-  options: { catchUpUntil?: string } = {},
+  options: { catchUpUntil?: string; seedSeriesId?: string } = {},
 ): Promise<string> {
   const queue = getBackupQueue();
+  const dispatchId = `backup-dispatch-${jobId}`;
+  if (options.seedSeriesId) {
+    const existing = await queue.getJob(dispatchId);
+    if (existing) {
+      if (await existing.getState() !== 'failed') return dispatchId;
+      // A monitor selection may predate the failure. Only retry if dispatch
+      // still hasn't admitted the slice (see createSeedContinuation).
+      const [pending] = await withSystemDbAccessContext(() => db.select({ id: backupJobs.id })
+        .from(backupJobs).where(and(
+          eq(backupJobs.id, jobId), eq(backupJobs.orgId, orgId),
+          eq(backupJobs.configId, configId), eq(backupJobs.deviceId, deviceId),
+          eq(backupJobs.seedSeriesId, options.seedSeriesId!),
+          eq(backupJobs.type, 'incremental'), eq(backupJobs.status, 'pending'),
+          isNull(backupJobs.seedOrdinal), isNull(backupJobs.startedAt), isNull(backupJobs.catchUpUntil),
+        )).limit(1));
+      if (pending) {
+        // BullMQ atomically moves only a failed id to waiting, retaining
+        // the original approval generation. Start a fresh one-shot so the
+        // worker still refuses stalled redeliveries within this attempt.
+        try {
+          await existing.retry('failed', {resetAttemptsStarted: true, resetAttemptsMade: true});
+        } catch (error) {
+          // A racing monitor may already have recovered this dispatch.
+          if (!['waiting', 'active', 'completed'].includes(await existing.getState())) throw error;
+        }
+      }
+      return dispatchId;
+    }
+  }
   // Site-ceiling gate contract §3: snapshot the config's CURRENT
   // approval_generation at enqueue time. backupWorker's dispatch precheck
   // compares this against the freshly-reloaded row and fails the job closed
@@ -233,7 +262,7 @@ export async function enqueueBackupDispatch(
     'dispatch-backup',
     payload,
     {
-      jobId: `backup-dispatch-${jobId}`,
+      jobId: dispatchId,
       ...DISPATCH_JOB_OPTIONS,
       removeOnComplete: { count: 50 },
       removeOnFail: { count: 100 },

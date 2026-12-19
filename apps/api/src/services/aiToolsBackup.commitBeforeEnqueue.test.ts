@@ -14,6 +14,9 @@ const { ctx } = vi.hoisted(() => ({
 }));
 
 const afterExit = vi.hoisted(() => vi.fn());
+vi.mock('../middleware/auth', () => ({
+  withAuthDbAccessContext: vi.fn((_auth, fn) => fn()),
+}));
 vi.mock('../db', () => ({
   hasDbAccessContext: () => true,
   runAfterDbContextExit: afterExit,
@@ -92,6 +95,12 @@ describe('trigger_backup commits the job row before enqueueing (#6597)', () => {
     ctx.escaped = false;
   });
 
+  it('lets the tool release its database connection before queueing', () => {
+    const tools = new Map<string, AiTool>();
+    registerBackupTools(tools);
+    expect(tools.get('trigger_backup')?.selfManagedDbContext).toBe(true);
+  });
+
   it.each(['queued', 'failed'])('creates the job in its own committed transaction, then enqueues (%s)', async outcome => {
     const where = vi.fn();
     const set = vi.fn(() => ({where}));
@@ -122,14 +131,19 @@ describe('trigger_backup commits the job row before enqueueing (#6597)', () => {
 
     const result = JSON.parse(await handlerFor('trigger_backup')({ deviceId: 'd1', configId: 'cfg1' }, orgAuth()));
 
-    expect(result.success).toBe(true);
-    expect(enqueueBackupDispatch).not.toHaveBeenCalled();
-    expect(afterExit).toHaveBeenCalledOnce();
-    await afterExit.mock.calls[0]![1]();
+    expect(afterExit).not.toHaveBeenCalled();
+    expect(enqueueBackupDispatch).toHaveBeenCalledOnce();
     if (outcome === 'failed') {
-      expect(set).toHaveBeenCalledWith(expect.objectContaining({status: 'failed'}));
+      expect(result.error).toContain('could not confirm');
+      expect(result.success).not.toBe(true);
+      expect(ctx.committed.size).toBe(2);
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({
+        status: 'failed', errorLog: expect.stringContaining('enqueue failed'),
+      }));
       expect(new PgDialect().sqlToQuery(where.mock.calls[0]![0]).params).toEqual(['job1', 'pending']);
     } else {
+      expect(result.success).toBe(true);
+      expect(result.message).toContain('queued');
       expect(set).not.toHaveBeenCalled();
     }
     expect(createdIn, 'job row was created inside the ambient transaction').toBeDefined();

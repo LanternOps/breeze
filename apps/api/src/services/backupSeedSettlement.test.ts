@@ -1,7 +1,9 @@
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { expect, it, vi } from 'vitest';
 import { backupJobs, backupSnapshots, backupSeedSeries } from '../db/schema';
 import { settlePendingSeedSnapshot } from './backupSeedPromotion';
 
+const leaseGuard = vi.hoisted(() => vi.fn());
 const {read, write} = vi.hoisted(() => ({read: vi.fn(), write: vi.fn()}));
 vi.mock('./backupAttestationVerify', () => ({MAX_VERIFY_ATTEMPTS: 20}));
 const afterCommit = vi.hoisted(() => vi.fn());
@@ -15,7 +17,8 @@ vi.mock('../db', () => ({
       where: () => ({limit: read, for: read}),
       innerJoin: () => ({leftJoin: () => ({where: () => ({for: read})})}),
     })}),
-    update: (table: unknown) => ({set: (fields: unknown) => ({where: () => {
+    update: (table: unknown) => ({set: (fields: unknown) => ({where: (predicate: unknown) => {
+      if (table === backupJobs) leaseGuard(predicate);
       write(table, fields);
       return {returning: () => [{id: 'series'}]};
     }})}),
@@ -87,7 +90,13 @@ it('wakes only the promoted series after the verification commits', async () => 
     attestation: {status: 'verified', verificationMode: 'server_fetched', jobId: 'job', deviceId: 'device',
       storageIdentity: 'storage', parentProviderSnapshotId: null, providerSnapshotId: 'provider'},
   }]);
+  leaseGuard.mockClear();
   await settlePendingSeedSnapshot(id, 'snap');
+  expect(write).toHaveBeenCalledWith(backupJobs, {publishLeaseExpiresAt: null});
+  const predicate = new PgDialect().sqlToQuery(leaseGuard.mock.calls[0]![0]);
+  expect(predicate.sql).toMatch(/"seed_base_epoch" < \$\d+/);
+  expect(predicate.sql).toContain('"status" not in');
+  expect(predicate.params).toEqual(expect.arrayContaining([id, 1, 'pending', 'running']));
   expect(write).toHaveBeenCalledWith(backupSnapshots, {seedPromotedAt: expect.any(Date)});
   expect(run).not.toHaveBeenCalled();
   expect(afterCommit).toHaveBeenCalledOnce();

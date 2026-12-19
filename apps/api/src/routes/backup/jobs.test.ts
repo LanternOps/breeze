@@ -314,6 +314,19 @@ describe('backup jobs routes', () => {
     }));
   });
 
+  it('presents real file failures as errors even when a snapshot was saved', async () => {
+    selectMock.mockReturnValueOnce(makeSelectChain([{
+      job: makeJob({
+        status: 'completed_with_errors', errorLog: 'Three files failed',
+        seedResult: { warning: 'Check the file list' },
+      }),
+    }]));
+    const res = await app.request('/jobs');
+    const { data } = await res.json();
+    expect(data[0].errorLog).toBe('Three files failed');
+    expect(data[0]).not.toHaveProperty('warning');
+  });
+
   it('GET /jobs returns failureCategory per row', async () => {
     selectMock.mockReturnValueOnce(makeSelectChain([
       {

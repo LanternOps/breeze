@@ -131,6 +131,14 @@ describe('applyBackupProgress', () => {
       return update.set.mock.calls[0][0];
     }
 
+    it('accepts a cumulative decrease to zero even with a larger transfer estimate', async () => {
+      const set = await apply({seedBytesCovered: 0, seedBytesCoveredCumulative: true, total: 90});
+      const merge = new PgDialect().sqlToQuery(set.seedResult);
+      expect(merge.sql).not.toContain('GREATEST');
+      expect(merge.params).toContainEqual(expect.stringContaining('"seedBytesCoveredCumulative":true'));
+      expect(set.totalSize).toBe(0);
+    });
+
     it('merges only declared scalars into the stamped job and advances on increasing entries for at most 12 hours', async () => {
       const frame = {
         seedPhase: 'inventorying', seedFilesInventoried: 47, seedBytesInventoried: 201,

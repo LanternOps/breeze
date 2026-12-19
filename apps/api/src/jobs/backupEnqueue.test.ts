@@ -30,7 +30,7 @@ vi.mock('../db', () => ({
   db: { select: dbSelectMock },
   assertOutsideHeldDbContext: vi.fn(),
 }));
-vi.mock('../db/schema', () => ({ backupConfigs: { id: 'id', orgId: 'orgId', approvalGeneration: 'approvalGeneration' } }));
+vi.mock('../db/schema', () => ({ backupJobs: {}, backupConfigs: { id: 'id', orgId: 'orgId', approvalGeneration: 'approvalGeneration' } }));
 
 import type { z } from 'zod';
 import {
@@ -53,6 +53,45 @@ describe('backup enqueue helpers', () => {
       from: () => ({ where: () => ({ limit: () => Promise.resolve([{ approvalGeneration: 4 }]) }) }),
     });
     await closeBackupQueue();
+  });
+
+  const monitorDispatch = () => enqueueBackupDispatch('job', 'cfg', 'org', 'device', undefined, {seedSeriesId: 'series'});
+
+  it('moves a retained failed seed dispatch back to waiting once, preserving its original payload', async () => {
+    let state = 'failed';
+    const retry = vi.fn(async () => { state = 'waiting'; });
+    getJobMock.mockResolvedValue({getState: async () => state, retry});
+    await monitorDispatch();
+    await monitorDispatch();
+    expect(getJobMock).toHaveBeenCalledWith('backup-dispatch-job');
+    expect(retry).toHaveBeenCalledExactlyOnceWith('failed', {resetAttemptsStarted: true, resetAttemptsMade: true});
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
+  it('accepts a concurrent recovery only when another tick already moved the dispatch', async () => {
+    const getState = vi.fn().mockResolvedValueOnce('failed').mockResolvedValueOnce('active');
+    const retry = vi.fn().mockRejectedValue(new Error('already moved'));
+    getJobMock.mockResolvedValue({getState, retry});
+    await expect(monitorDispatch()).resolves.toBe('backup-dispatch-job');
+    expect(retry).toHaveBeenCalledOnce();
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
+  it('leaves a failed seed dispatch alone if the job has since left the pending selection', async () => {
+    const retry = vi.fn();
+    getJobMock.mockResolvedValue({getState: async () => 'failed', retry});
+    dbSelectMock.mockReturnValueOnce({from: () => ({where: () => ({limit: async () => []})})});
+    await monitorDispatch();
+    expect(retry).not.toHaveBeenCalled();
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
+  it('does not retry or replace a live dispatch', async () => {
+    const retry = vi.fn();
+    getJobMock.mockResolvedValue({getState: async () => 'active', retry});
+    await monitorDispatch();
+    expect(retry).not.toHaveBeenCalled();
+    expect(addMock).not.toHaveBeenCalled();
   });
 
   describe('missed-schedule catch-up (#11013)', () => {

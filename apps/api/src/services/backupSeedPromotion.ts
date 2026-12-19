@@ -1,7 +1,7 @@
 import { seedResultSchema, type SeedResult } from './backupSeedResultSchema';
-import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, lt, notInArray, sql, type SQL } from 'drizzle-orm';
 import { db, runAfterDbContextCommit, withDbTransaction, withSystemDbAccessContextIsolated } from '../db';
-import { backupJobs, backupSnapshots, backupSeedSeries, devices, backupSnapshotAttestations } from '../db/schema';
+import { backupJobs, backupSnapshots, backupSeedSeries, devices, backupSnapshotAttestations, IN_FLIGHT_BACKUP_JOB_STATUSES } from '../db/schema';
 import { retryFields } from './backupSeedContinuation';
 import { deferredSlice } from './backupSeedOutcome';
 import { seedSelectionLock } from './backupSeedBlock';
@@ -12,8 +12,9 @@ type Stamp = Pick<typeof backupJobs.$inferSelect, 'seedSeriesId' | 'seedOrdinal'
 // A legacy result, decline or bounded failure may omit fields at ingress. A
 // publish cannot. Validate against the job before deriving any terminal status.
 export const seedPublishSchema = seedResultSchema.omit({
-  seedDeclinedReason: true, seedCutoffAt: true, seedBytesRemaining: true,
+  seedBytesCoveredCumulative: true, seedDeclinedReason: true, seedCutoffAt: true, seedBytesRemaining: true,
 }).required().extend({
+  seedBytesCoveredCumulative: seedResultSchema.shape.seedBytesCoveredCumulative,
   seedCutoffAt: seedResultSchema.shape.seedCutoffAt,
   seedBytesRemaining: seedResultSchema.shape.seedBytesRemaining,
 });
@@ -86,7 +87,11 @@ export async function publishSeedSnapshot(
       await db.execute(seedSelectionLock(selection, device.version));
 
       const [base] = job.baseSnapshotId ? await db.select({
-        id: backupSnapshots.id, count: backupSnapshots.fileCount, size: backupSnapshots.size,
+        id: backupSnapshots.id, count: backupSnapshots.fileCount,
+        // A filter change clears the series floor, even if the old base is still pinned.
+        floor: sql<number | null>`(SELECT s.bytes_covered FROM backup_seed_series s
+          WHERE s.id = ${job.seedSeriesId} AND s.org_id = ${orgId} AND s.device_id = ${deviceId}
+            AND s.epoch = ${job.seedBaseEpoch})`.mapWith(Number),
       }).from(backupSnapshots).where(and(
         eq(backupSnapshots.orgId, orgId), eq(backupSnapshots.deviceId, deviceId),
         eq(backupSnapshots.configId, configId), eq(backupSnapshots.storageIdentity, storageIdentity),
@@ -116,8 +121,8 @@ export async function publishSeedSnapshot(
       // Coverage already includes carried files. Never add the base again.
       // Older helpers may report only the slice. A first slice can start
       // from an unrelated ordinary snapshot, so only floor later ordinals.
-      const covered = Math.max(result.seedBytesCovered, values.size ?? 0,
-        job.seedOrdinal > 1 ? base?.size ?? 0 : 0);
+      const covered = result.seedBytesCoveredCumulative ? result.seedBytesCovered
+        : Math.max(result.seedBytesCovered, values.size ?? 0, job.seedOrdinal > 1 ? base?.floor ?? 0 : 0);
       // One statement. A missing RETURNING row from either write aborts the
       // savepoint, so a losing publish never leaves an unrooted snapshot row.
       const finish = db.update(backupJobs).set({
@@ -203,7 +208,9 @@ export function promotionFields(
     nextOrdinal: ordinal + 1, windowSecondsSinceAdvance: 0,
     consecutiveFailures: 0, lastAdvanceAt: now, nextEligibleAt: now,
     filesInventoried: result.seedFilesInventoried, bytesInventoried: result.seedBytesInventoried,
-    filesCovered: result.seedFilesCovered, bytesCovered: Math.max(series.bytesCovered ?? 0, result.seedBytesCovered),
+    filesCovered: result.seedFilesCovered,
+    bytesCovered: result.seedBytesCoveredCumulative ? result.seedBytesCovered
+      : Math.max(series.bytesCovered ?? 0, result.seedBytesCovered),
     inventoryComplete: result.seedInventoryComplete, outstandingFiles: result.seedOutstandingFiles,
     unknownSubtrees: result.seedUnknownSubtrees, liveRoots: result.seedLiveRoots,
   };
@@ -274,6 +281,16 @@ export async function settlePendingSeedSnapshot(seriesId: string, expectedId?: s
       .returning({id: backupSeedSeries.id});
     if (moved && (row || orphan)) await db.update(backupSnapshots)
       .set(promote ? {seedPromotedAt: now} : {seedDroppedAt: now}).where(pendingSnapshot);
+    if (moved && promote) {
+      // A late publisher needs the old epoch and base; reconciliation
+      // cannot adopt a seed job. Leave running slices and current pins alone.
+      await db.update(backupJobs).set({publishLeaseExpiresAt: null}).where(and(
+        eq(backupJobs.orgId, series.orgId), eq(backupJobs.deviceId, series.deviceId),
+        eq(backupJobs.seedSeriesId, seriesId), lt(backupJobs.seedBaseEpoch, series.epoch + 1),
+        notInArray(backupJobs.status, [...IN_FLIGHT_BACKUP_JOB_STATUSES]),
+        isNotNull(backupJobs.publishLeaseExpiresAt),
+      ));
+    }
     // Result persistence already queues attestation. The verifier settles
     // under its row locks, so wake the normal scheduler only after commit.
     // A monitor repairing a missed decision already continues in this pass.

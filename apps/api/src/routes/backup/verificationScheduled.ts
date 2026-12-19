@@ -768,9 +768,10 @@ export async function ensurePostBackupIntegrityChecks(orgId?: string): Promise<n
           reportedIntegrityFailures.delete(reportedIntegrityFailures.values().next().value!);
         }
         reportedIntegrityFailures.add(job.id);
-        console.warn('[backupVerification] Could not start the integrity check. Breeze will retry on the next check.', {
-          backupJobId: job.id, error,
-        });
+        reportBackupDbFallback(
+          `[backupVerification] Could not start the integrity check for backup ${job.id}. Breeze will retry on the next check.`,
+          error,
+        );
       }
     }
   }
