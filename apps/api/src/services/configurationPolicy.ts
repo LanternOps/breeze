@@ -1656,6 +1656,7 @@ async function decomposeInlineSettings(
         targets = { ...rawTargets, excludes: parsed.data };
       }
       targets = withBackupStagingDir(s, targets);
+      targets = withBackupSkipAppCaches(s, targets);
 
       // #6001: `paths` and `targets.paths` are BOTH written for a file-mode
       // custom selection (the Backup tab sends the same array in both fields),
@@ -1944,6 +1945,33 @@ function withBackupStagingDir(
 }
 
 /**
+ * "Skip application caches" (#14580). Like `stagingDir`, the inline field is
+ * top-level (`skipAppCaches`, on both backup inline-settings shapes, so a
+ * profile-linked link carries it too) and is stored as `targets.skipAppCaches`,
+ * where the resolver and the dispatch worker read it. Absent means on.
+ *
+ * The top-level value wins. When it is absent, a boolean already in `targets`
+ * is kept, so an AI/MCP caller that hand-builds `targets` is honoured rather
+ * than silently turned back on; anything else there is dropped. Validated here
+ * as well as in the route schema because the AI/MCP
+ * `manage_policy_feature_link` tool reaches decomposeInlineSettings with
+ * inlineSettings unvalidated.
+ */
+function withBackupSkipAppCaches(
+  s: Record<string, unknown>,
+  targets: Record<string, unknown>,
+): Record<string, unknown> {
+  const { skipAppCaches: raw, ...rest } = targets;
+  if (s.skipAppCaches === undefined || s.skipAppCaches === null) {
+    return typeof raw === 'boolean' ? { ...rest, skipAppCaches: raw } : rest;
+  }
+  if (typeof s.skipAppCaches !== 'boolean') {
+    throw new Error('Invalid backup setting: skipAppCaches must be true or false');
+  }
+  return { ...rest, skipAppCaches: s.skipAppCaches };
+}
+
+/**
  * Assemble inlineSettings from normalized per-feature table rows.
  * Returns the reconstructed settings object, or null if the feature type has
  * no normalized table. Most normalized-table feature types also return null
@@ -2186,9 +2214,10 @@ async function assembleInlineSettings(
         .where(eq(configPolicyBackupSettings.featureLinkId, linkId))
         .limit(1);
       if (!row) return null;
-      // The staging location is stored as targets.stagingDir and edited as a
-      // top-level field (#13125 W03): lift it back out for the form.
-      const { stagingDir, ...targets } = (row.targets ?? {}) as Record<string, unknown>;
+      // The staging location (#13125 W03) and "Skip application caches"
+      // (#14580) are stored in targets and edited as top-level fields: lift
+      // them back out for the form.
+      const { stagingDir, skipAppCaches, ...targets } = (row.targets ?? {}) as Record<string, unknown>;
       return {
         schedule: row.schedule,
         retention: row.retention,
@@ -2196,6 +2225,7 @@ async function assembleInlineSettings(
         backupMode: row.backupMode,
         targets,
         ...(typeof stagingDir === 'string' ? { stagingDir } : {}),
+        ...(typeof skipAppCaches === 'boolean' ? { skipAppCaches } : {}),
         ...(row.backupProfileId ? { backupProfileId: row.backupProfileId } : {}),
         ...(row.destinationConfigId ? { destinationConfigId: row.destinationConfigId } : {}),
       };
