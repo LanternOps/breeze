@@ -541,7 +541,11 @@
       "all_managed_by_vendor_updates": "Omitido: todas las actualizaciones pendientes de este dispositivo las administran las actualizaciones del fabricante, por lo que no se requiere aprobación.",
       "requested_patches_not_eligible": "Omitido: ninguna de las actualizaciones seleccionadas para este trabajo se puede instalar en este dispositivo según su política de actualizaciones actual.",
       "invalid_patch_ids": "Omitido: la lista de actualizaciones seleccionadas para este trabajo no era válida, por lo que no se instaló nada.",
-      "requested_patches_no_longer_eligible": "Cancelado antes de la entrega: al menos una de las actualizaciones seleccionadas para este trabajo ya no es apta en este dispositivo. Vuelva a ejecutar la instalación para instalar las que todavía lo son."
+      "requested_patches_no_longer_eligible": "Cancelado antes de la entrega: al menos una de las actualizaciones seleccionadas para este trabajo ya no es apta en este dispositivo. Vuelva a ejecutar la instalación para instalar las que todavía lo son.",
+      "held_version": "Omitido: la versión ofrecida a este dispositivo está retenida, por lo que no se instaló.",
+      "agent_too_old_for_held_package": "Omitido: este paquete tiene una versión retenida y el agente del dispositivo es demasiado antiguo para comprobar qué versión instalaría. Actualice el agente para instalarlo.",
+      "all_patches_held": "Omitido: todas las actualizaciones aprobadas para este dispositivo están retenidas o necesitan un agente más reciente para comprobar las versiones retenidas.",
+      "held_versions_changed": "Cancelado antes de la entrega: una versión de un paquete de esta instalación fue retenida después de ponerse en cola. Ejecute la instalación de nuevo para enviar las versiones retenidas actuales."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Reinicio retenido: el agente es demasiado antiguo para suspender BitLocker. Actualice el agente o reinicie el dispositivo sin suspender BitLocker.",

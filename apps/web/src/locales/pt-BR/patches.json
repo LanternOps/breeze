@@ -541,7 +541,11 @@
       "all_managed_by_vendor_updates": "Ignorado: todas as atualizações pendentes neste dispositivo são gerenciadas pelas atualizações do fabricante, então nenhuma aprovação é necessária.",
       "requested_patches_not_eligible": "Ignorado: nenhuma das atualizações selecionadas para este trabalho pode ser instalada neste dispositivo de acordo com a política de atualização atual.",
       "invalid_patch_ids": "Ignorado: a lista de atualizações selecionadas para este trabalho não era válida, então nada foi instalado.",
-      "requested_patches_no_longer_eligible": "Cancelado antes da entrega: pelo menos uma das atualizações selecionadas para este trabalho não está mais qualificada neste dispositivo. Execute a instalação novamente para instalar as que ainda estão."
+      "requested_patches_no_longer_eligible": "Cancelado antes da entrega: pelo menos uma das atualizações selecionadas para este trabalho não está mais qualificada neste dispositivo. Execute a instalação novamente para instalar as que ainda estão.",
+      "held_version": "Ignorado: a versão oferecida a este dispositivo está retida, então não foi instalada.",
+      "agent_too_old_for_held_package": "Ignorado: este pacote tem uma versão retida e o agente do dispositivo é antigo demais para verificar qual versão ele instalaria. Atualize o agente para instalá-lo.",
+      "all_patches_held": "Ignorado: todas as atualizações aprovadas para este dispositivo estão retidas ou precisam de um agente mais novo para verificar as versões retidas.",
+      "held_versions_changed": "Cancelado antes da entrega: uma versão de um pacote desta instalação foi retida depois de entrar na fila. Execute a instalação novamente para enviar as versões retidas atuais."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Reinicialização retida: o agente é antigo demais para suspender o BitLocker. Atualize o agente ou reinicie o dispositivo sem suspender o BitLocker.",

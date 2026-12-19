@@ -2204,6 +2204,7 @@
       "excludedSourceTitle": "As origens da política de patches não incluem este patch, então as execuções agendadas o ignoram.",
       "excludedCategoryTitle": "O anel de atualização {{ring}} exclui a categoria deste patch, então as execuções agendadas o ignoram.",
       "excludedAppRuleTitle": "Uma regra de bloqueio ou fixação de aplicativo do anel de atualização vinculado retém este patch, então as execuções agendadas o ignoram.",
+      "excludedHeldVersionTitle": "Esta versão está retida, então as instalações agendadas a ignoram até que a retenção expire ou seja liberada.",
       "excludedRingReferenceTitle": "Retido: a política de patches deste dispositivo vincula um anel de atualização que não existe mais ou não está disponível para este parceiro. Corrija o anel de atualização da política para retomar a aplicação de patches.",
       "excludedUserScopeTitle": "Não instalável: é uma instalação por usuário que o Breeze ainda não consegue aplicar, portanto nenhuma execução de patches a instalará.",
       "excludedFeatureUpdateTitle": "O anel de atualização {{ring}} bloqueia esta versão de recursos do Windows (ou fixa os dispositivos em outra), então as execuções de patch agendadas a ignoram.",

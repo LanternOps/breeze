@@ -541,7 +541,11 @@
       "all_managed_by_vendor_updates": "Übersprungen: Alle ausstehenden Updates dieses Geräts werden von Hersteller-Updates verwaltet, eine Freigabe ist nicht nötig.",
       "requested_patches_not_eligible": "Übersprungen: Keines der für diesen Job ausgewählten Updates kann nach der aktuellen Update-Richtlinie auf diesem Gerät installiert werden.",
       "invalid_patch_ids": "Übersprungen: Die Liste der für diesen Job ausgewählten Updates war ungültig, daher wurde nichts installiert.",
-      "requested_patches_no_longer_eligible": "Vor der Zustellung abgebrochen: Mindestens eines der für diesen Job ausgewählten Updates ist auf diesem Gerät nicht mehr zulässig. Führen Sie die Installation erneut aus, um die weiterhin zulässigen Updates zu installieren."
+      "requested_patches_no_longer_eligible": "Vor der Zustellung abgebrochen: Mindestens eines der für diesen Job ausgewählten Updates ist auf diesem Gerät nicht mehr zulässig. Führen Sie die Installation erneut aus, um die weiterhin zulässigen Updates zu installieren.",
+      "held_version": "Übersprungen: Die diesem Gerät angebotene Version ist gesperrt und wurde daher nicht installiert.",
+      "agent_too_old_for_held_package": "Übersprungen: Für dieses Paket ist eine Version gesperrt, und der Agent des Geräts ist zu alt, um zu prüfen, welche Version installiert würde. Aktualisieren Sie den Agent, um es zu installieren.",
+      "all_patches_held": "Übersprungen: Alle für dieses Gerät genehmigten Updates sind gesperrt oder benötigen einen neueren Agent, um gesperrte Versionen zu prüfen.",
+      "held_versions_changed": "Vor der Zustellung abgebrochen: Eine Version eines Pakets in dieser Installation wurde gesperrt, nachdem sie in die Warteschlange gestellt wurde. Führen Sie die Installation erneut aus, um die aktuell gesperrten Versionen zu übermitteln."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Neustart zurückgehalten: Der Agent ist zu alt, um BitLocker auszusetzen. Aktualisieren Sie den Agent oder starten Sie das Gerät neu, ohne BitLocker auszusetzen.",

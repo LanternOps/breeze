@@ -541,7 +541,11 @@
       "all_managed_by_vendor_updates": "Atlandı: bu cihazdaki bekleyen tüm güncellemeler Üretici güncellemeleri tarafından yönetiliyor, onay gerekmiyor.",
       "requested_patches_not_eligible": "Atlandı: bu iş için seçilen güncellemelerin hiçbiri, geçerli güncelleme ilkesine göre bu cihaza yüklenemez.",
       "invalid_patch_ids": "Atlandı: bu iş için seçilen güncellemelerin listesi geçerli değildi, bu nedenle hiçbir şey yüklenmedi.",
-      "requested_patches_no_longer_eligible": "Teslimden önce iptal edildi: bu iş için seçilen güncellemelerden en az biri artık bu cihaz için uygun değil. Hâlâ uygun olanları yüklemek için yüklemeyi yeniden çalıştırın."
+      "requested_patches_no_longer_eligible": "Teslimden önce iptal edildi: bu iş için seçilen güncellemelerden en az biri artık bu cihaz için uygun değil. Hâlâ uygun olanları yüklemek için yüklemeyi yeniden çalıştırın.",
+      "held_version": "Atlandı: bu cihaza sunulan sürüm tutuluyor, bu yüzden yüklenmedi.",
+      "agent_too_old_for_held_package": "Atlandı: bu paketin tutulan bir sürümü var ve cihazın aracısı hangi sürümü yükleyeceğini denetleyemeyecek kadar eski. Yüklemek için aracıyı güncelleyin.",
+      "all_patches_held": "Atlandı: bu cihaz için onaylanan tüm güncellemeler tutuluyor veya tutulan sürümleri denetlemek için daha yeni bir aracı gerektiriyor.",
+      "held_versions_changed": "Gönderimden önce iptal edildi: bu yüklemedeki bir paketin sürümü kuyruğa alındıktan sonra tutuldu. Güncel tutulan sürümleri göndermek için yüklemeyi yeniden çalıştırın."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Yeniden başlatma tutuldu: aracı, BitLocker’ı askıya almak için çok eski. Aracıyı güncelleyin veya cihazı BitLocker’ı askıya almadan yeniden başlatın.",

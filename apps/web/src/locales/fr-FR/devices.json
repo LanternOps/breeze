@@ -2204,6 +2204,7 @@
       "excludedSourceTitle": "Les sources de la stratégie de correctifs ne couvrent pas ce correctif : les exécutions planifiées l'ignorent.",
       "excludedCategoryTitle": "L'anneau de mise à jour {{ring}} exclut la catégorie de ce correctif : les exécutions planifiées l'ignorent.",
       "excludedAppRuleTitle": "Une règle de blocage ou d'épinglage d'application de l'anneau de mise à jour lié retient ce correctif : les exécutions planifiées l'ignorent.",
+      "excludedHeldVersionTitle": "Cette version est retenue : les installations planifiées l'ignorent jusqu'à l'expiration ou à la levée de la retenue.",
       "excludedRingReferenceTitle": "Retenu : la stratégie de correctifs de cet appareil est liée à un anneau de mise à jour qui n'existe plus ou n'est pas disponible pour ce partenaire. Corrigez l'anneau de mise à jour de la stratégie pour reprendre l'application des correctifs.",
       "excludedUserScopeTitle": "Non installable : il s'agit d'une installation par utilisateur que Breeze ne peut pas encore appliquer, donc aucune exécution de correctifs ne l'installera.",
       "excludedFeatureUpdateTitle": "L'anneau de mise à jour {{ring}} bloque cette version de fonctionnalités Windows (ou épingle les appareils à une autre), donc les exécutions planifiées de correctifs l'ignorent.",

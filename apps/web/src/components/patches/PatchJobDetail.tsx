@@ -15,7 +15,7 @@ import type { PatchJobStatus } from './PatchJobsList';
  * disabled under a queued job (#8909), nothing approved, everything left to a
  * vendor lane, the two a job that names its updates (an AI-initiated install)
  * records at dispatch, and the one it records when its queued install is
- * cancelled at delivery (#12493). Other skip codes are internal and stay unshown.
+ * cancelled at delivery (#12493), and the version-hold skips and delivery cancel (#14133). Other skip codes are internal and stay unshown.
  */
 const RING_SKIP_REASONS: ReadonlySet<string> = new Set([
   'ring_deleted',
@@ -26,6 +26,10 @@ const RING_SKIP_REASONS: ReadonlySet<string> = new Set([
   'requested_patches_not_eligible',
   'invalid_patch_ids',
   'requested_patches_no_longer_eligible',
+  'held_version',
+  'agent_too_old_for_held_package',
+  'all_patches_held',
+  'held_versions_changed',
 ]);
 
 /** The two reasons the API records today; any other non-empty string shows a generic line. */
