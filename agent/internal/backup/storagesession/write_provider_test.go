@@ -577,7 +577,7 @@ func TestWriteProviderRestartsStalledUploadOnFreshURL(t *testing.T) {
 type writerWaitTransport struct{ calls int }
 
 func (tr *writerWaitTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	w := httptest.NewRecorder()
 	tr.calls++
 	if tr.calls == 1 {
@@ -626,7 +626,7 @@ func TestWriteProviderReportsWriterWait(t *testing.T) {
 type sessionRoundTrip func(*http.Request) (*http.Response, error)
 
 func (f sessionRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) {
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	return f(r)
 }
 func transportWriter(tr http.RoundTripper) *WriteProvider {
@@ -861,7 +861,7 @@ func TestLostDuringRetry(t *testing.T) {
 			}
 			return w.Result(), nil
 		}))
-		time.AfterFunc(time.Millisecond, func() { p.markLost(errors.New("expired")) })
+		time.AfterFunc(time.Millisecond, func() { _ = p.markLost(errors.New("expired")) })
 		if err := p.call(t.Context(), "objects:head", headBody{}, nil); !errors.Is(err, ErrSessionUnavailable) || calls != 1 {
 			t.Fatalf("calls=%d err=%v", calls, err)
 		}

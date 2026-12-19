@@ -353,7 +353,7 @@ func lapsedRenewError(t *testing.T) error {
 	synctest.Test(t, func(t *testing.T) {
 		attempts := 0
 		p := testDigestSession(t, brokeredJournalID, &http.Client{Transport: headTransport(func(r *http.Request) (*http.Response, error) {
-			defer r.Body.Close()
+			defer func() { _ = r.Body.Close() }()
 			if !strings.HasSuffix(r.URL.Path, "/renew") {
 				t.Errorf("unexpected operation %s", r.URL.Path)
 			}

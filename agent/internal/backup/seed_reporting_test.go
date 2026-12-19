@@ -265,14 +265,14 @@ func TestReportSeedBase(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := testSpool(t)
 			c := newSeedCheckpoint(dir, 1024, []string{root}, tc.excludes)
-			defer c.entries.Close()
+			defer closeDecisionTest(t, c.entries)
 			opts := baseSpoolOptions{dir: dir, checkpoint: true}
 			att := attestationOfStored(t, provider.backing, job.Snapshot.ID)
 			base, why, err := opts.server(t.Context(), provider.backing, job.Snapshot.ID, m.runBackupIdentity(), att)
 			if err != nil || why != "" {
 				t.Fatalf("reading base: %s %v", why, err)
 			}
-			defer base.Close()
+			defer closeDecisionTest(t, base)
 			checks := 0
 			if c.exclude != nil {
 				base.excluded = func(key, label string) bool {
@@ -302,7 +302,7 @@ func TestReportSeedBasePartial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer base.Close()
+	defer closeDecisionTest(t, base)
 	base.excluded = func(string, string) bool { return false }
 	var logs bytes.Buffer
 	old := log
