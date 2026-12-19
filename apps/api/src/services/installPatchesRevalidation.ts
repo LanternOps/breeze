@@ -70,10 +70,10 @@
  * one `patch_jobs` read plus the resolver's reads on each heartbeat until it
  * is delivered or cancelled. Unlisted installs pay the one `patch_jobs` read.
  */
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { getCurrentDbAccessContext, hasDbAccessContext, withDbTransaction } from '../db';
-import { devices, organizations, patchJobs } from '../db/schema';
+import { devicePatches, devices, organizations, patchJobs, patches } from '../db/schema';
 import { requestedPatchIdsSchema } from './patchJobRequestedPatchIds';
 import {
   auditClaimCancels,
@@ -86,7 +86,7 @@ import {
 import { PERMISSIONS } from './permissions';
 import { revalidateRequesterPermission } from './scriptCommandRevalidation';
 import { patchProviderKey, providerKeyString, type ProviderKey } from './patchOutcomes/providerKey';
-import { heldVersionsOf, loadHeldVersions, normalizeHeldVersion } from './patchHolds/resolver';
+import { heldForDevice, heldVersionsOf, loadHeldVersions, normalizeHeldVersion } from './patchHolds/resolver';
 
 export const REQUESTED_PATCHES_NO_LONGER_ELIGIBLE = 'requested_patches_no_longer_eligible' satisfies ClaimCancelReason;
 export const HELD_VERSIONS_CHANGED = 'held_versions_changed' satisfies ClaimCancelReason;
@@ -174,18 +174,24 @@ async function requesterRefusal(
  * detail (at most 20). A hold released since queueing changes nothing: the
  * agent just skips less. Automatic holds count unless the command was built
  * with them switched off (`payload.followAutomaticHolds === false`, the ring's
- * `hold_failing_versions`). A resolver error throws, which holds the row.
+ * `hold_failing_versions`). Ids named only in `patchIds` (CVE remediation,
+ * which sends no held list) are judged on this device's own offered version:
+ * held, or unknown while the package has any hold, cancels. A resolver error
+ * throws, which holds the row.
  */
 async function heldVersionsRefusal(
   reader: CommandRevalidationReader,
   row: CommandRevalidationRow,
   payload: Record<string, unknown>,
 ): Promise<CommandRevalidationResult> {
-  if (!Array.isArray(payload.patches)) return null;
-  const entries: Array<{ id: string; key: ProviderKey; known: Set<string> }> = [];
-  for (const raw of payload.patches) {
+  // Entries the agent was handed with a held list: `patches[]` (the executor, the device route).
+  const listed: Array<{ id: string; key: ProviderKey; known: Set<string> }> = [];
+  const listedIds = new Set<string>();
+  for (const raw of Array.isArray(payload.patches) ? payload.patches : []) {
     const entry = payloadRecord(raw);
-    if (!entry || typeof entry.source !== 'string') continue;
+    if (!entry) continue;
+    if (typeof entry.id === 'string') listedIds.add(entry.id);
+    if (typeof entry.source !== 'string') continue;
     const externalId = typeof entry.externalId === 'string' ? entry.externalId : null;
     const key = patchProviderKey({ source: entry.source, externalId });
     if (!key) continue;
@@ -193,17 +199,49 @@ async function heldVersionsRefusal(
     if (Array.isArray(entry.heldVersions)) {
       for (const v of entry.heldVersions) if (typeof v === 'string') known.add(normalizeHeldVersion(v));
     }
-    entries.push({ id: typeof entry.id === 'string' ? entry.id : '', key, known });
+    listed.push({ id: typeof entry.id === 'string' ? entry.id : '', key, known });
   }
-  if (entries.length === 0) return null;
-
   if (Array.isArray(payload.confirmedHeld)) {
     for (const raw of payload.confirmedHeld) {
       const c = payloadRecord(raw);
       if (!c || typeof c.patchId !== 'string' || typeof c.version !== 'string') continue;
-      for (const e of entries) if (e.id === c.patchId) e.known.add(normalizeHeldVersion(c.version));
+      for (const e of listed) if (e.id === c.patchId) e.known.add(normalizeHeldVersion(c.version));
     }
   }
+
+  // Ids named only in `patchIds`, with no held list at all: CVE remediation's payload
+  // (`{ patchIds, restorePoint? }`, #14577). The agent cannot skip a held version it was never
+  // told about, so the server judges THIS device's offered version: held (or unknown while the
+  // package has any hold) cancels.
+  const bareIds = Array.isArray(payload.patchIds)
+    ? [...new Set(payload.patchIds.filter((id): id is string => typeof id === 'string' && !listedIds.has(id) && GUID.safeParse(id).success))]
+    : [];
+  const bare: Array<{ id: string; key: ProviderKey; offeredVersion: string | null; reportOrgId: string | null }> = [];
+  if (bareIds.length > 0) {
+    const patchRows = await reader
+      .select({ id: patches.id, source: patches.source, externalId: patches.externalId })
+      .from(patches)
+      .where(inArray(patches.id, bareIds))
+      .limit(bareIds.length);
+    const keyById = new Map<string, ProviderKey>();
+    for (const p of patchRows) {
+      const key = patchProviderKey({ source: p.source, externalId: p.externalId });
+      if (key) keyById.set(p.id, key);
+    }
+    if (keyById.size > 0) {
+      const reports = await reader
+        .select({ patchId: devicePatches.patchId, orgId: devicePatches.orgId, offeredVersion: devicePatches.availableVersion })
+        .from(devicePatches)
+        .where(and(eq(devicePatches.deviceId, row.deviceId), inArray(devicePatches.patchId, [...keyById.keys()])))
+        .limit(keyById.size);
+      const reportById = new Map(reports.map((r) => [r.patchId, r]));
+      for (const [id, key] of keyById) {
+        const report = reportById.get(id);
+        bare.push({ id, key, offeredVersion: report?.offeredVersion ?? null, reportOrgId: report?.orgId ?? null });
+      }
+    }
+  }
+  if (listed.length === 0 && bare.length === 0) return null;
 
   // The device's CURRENT org, on the claim connection.
   const [device] = await reader
@@ -215,30 +253,34 @@ async function heldVersionsRefusal(
     throw new Error(`install_patches ${row.id}: device ${row.deviceId} is not readable on the claim connection; not checking holds`);
   }
 
-  const index = await loadHeldVersions(device.orgId, entries.map((e) => e.key), {
+  const index = await loadHeldVersions(device.orgId, [...listed, ...bare].map((e) => e.key), {
     includeAutomatic: payload.followAutomaticHolds !== false,
     executor: reader,
   });
 
   const changed = new Map<string, { packageId: string; version: string }>();
-  for (const e of entries) {
+  const note = (key: ProviderKey, h: { packageId: string; version: string }) =>
+    changed.set(`${providerKeyString(key)}\u0000${normalizeHeldVersion(h.version)}`, { packageId: h.packageId, version: h.version });
+  for (const e of listed) {
     for (const h of heldVersionsOf(index, e.key)) {
-      if (e.known.has(normalizeHeldVersion(h.version))) continue;
-      changed.set(`${providerKeyString(e.key)}\u0000${normalizeHeldVersion(h.version)}`, {
-        packageId: h.packageId,
-        version: h.version,
-      });
+      if (!e.known.has(normalizeHeldVersion(h.version))) note(e.key, h);
     }
   }
+  for (const b of bare) {
+    // A report stamped for another org is not this device's: the version is unknown.
+    const ownReport = b.reportOrgId === device.orgId;
+    const hold = heldForDevice(index, b.key, ownReport ? b.offeredVersion : null);
+    if (hold) note(b.key, hold);
+  }
   if (changed.size === 0) return null;
-  const packages = [...changed.values()].sort((a, b) =>
+  const packagesChanged = [...changed.values()].sort((a, b) =>
     a.packageId.localeCompare(b.packageId) || a.version.localeCompare(b.version));
   return {
     cancel: HELD_VERSIONS_CHANGED,
     recordReasonOnOwner: true,
     detail: {
-      packages: packages.slice(0, MAX_DETAIL_PACKAGES),
-      ...(packages.length > MAX_DETAIL_PACKAGES ? { truncated: true } : {}),
+      packages: packagesChanged.slice(0, MAX_DETAIL_PACKAGES),
+      ...(packagesChanged.length > MAX_DETAIL_PACKAGES ? { truncated: true } : {}),
     },
   };
 }

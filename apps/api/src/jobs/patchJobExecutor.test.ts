@@ -169,6 +169,13 @@ vi.mock('../services/commandCancelPropagation', () => ({
   cancelDeviceCommands: vi.fn(async () => []),
 }));
 
+// #14133: the install payload helper reads holds; a test that names a winget patch sets them.
+const { loadHeldMock } = vi.hoisted(() => ({ loadHeldMock: vi.fn() }));
+vi.mock('../services/patchHolds/resolver', async () => {
+  const match = await vi.importActual<typeof import('../services/patchHolds/match')>('../services/patchHolds/match');
+  return { ...match, loadHeldVersions: (...a: unknown[]) => loadHeldMock(...a) };
+});
+
 vi.mock('../services/sentry', () => ({
   captureException: vi.fn(),
 }));
@@ -1956,6 +1963,40 @@ describe('per-patch patch_job_results status is not collapsed to the batch statu
     expect(insertedRows).toHaveLength(3);
     expect(insertedRows.every((r: any) => r.status === 'skipped' && r.errorMessage === 'device_moved_org')).toBe(true);
     expect(result).toMatchObject({ success: false, applied: true });
+  });
+
+  // #14133: on the synchronous (online) path a refused patch's skipped row is written once, AFTER
+  // the finalizer's own rows; written before, the device's only rows would be terminal and the
+  // finalizer's double-write fence would drop the agent's result.
+  it('writes a held patch\'s skipped row once, after the finalizer records the installed one', async () => {
+    loadHeldMock.mockResolvedValue(new Map([['winget:zoom.zoom', [{
+      provider: 'winget', packageId: 'Zoom.Zoom', version: '6.4.1', origin: 'partner_manual', reasonCode: 'manual', expiresAt: null,
+    }]]]));
+    const insertedRows: any[] = [];
+
+    const result: any = await runDeviceExecution({
+      approvedPatches: [
+        { patchId: 'patch-1', externalId: 'KB5000001', requiresReboot: false },
+        // The device row carries no agent version, so the agent cannot check holds itself.
+        { patchId: 'patch-w', externalId: 'winget:Zoom.Zoom', requiresReboot: false },
+      ],
+      command: agentCommandRow({
+        success: true,
+        installedCount: 1,
+        failedCount: 0,
+        rebootRequired: false,
+        results: [{ id: 'patch-1', externalId: 'KB5000001', status: 'installed', rebootRequired: false }],
+      }),
+      insertedRows,
+    });
+
+    expect(result).toMatchObject({ applied: true });
+    const payload = vi.mocked(dispatchDeviceCommand).mock.calls[0]![0].payload as any;
+    expect(payload.patchIds).toEqual(['patch-1']);
+    expect(insertedRows.map((r: any) => [r.patchId, r.status, r.errorMessage ?? null])).toEqual([
+      ['patch-1', 'completed', null],
+      ['patch-w', 'skipped', 'agent_too_old_for_held_package'],
+    ]);
   });
 
   it('records a mixed batch (one failed, two installed) with per-patch status, not all-failed', async () => {

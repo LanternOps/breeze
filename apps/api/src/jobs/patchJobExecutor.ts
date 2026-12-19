@@ -1713,10 +1713,10 @@ async function prepareDeviceExecution(
   // version, or an agent too old for a package with held versions) is skipped
   // and the payload is built again without it; nothing installs a held version.
   const heldSkips: InstallPayloadRefusal[] = [];
+  const refusedIds = new Set<string>();
   let remainingRecords = patchRecords;
   let decision;
   for (;;) {
-    const remainingIds = remainingRecords.map((r) => r.id);
     decision = await buildInstallPatchesPayload({
       orgId: patchJob.orgId,
       agentVersion: device.agentVersion ?? null,
@@ -1728,7 +1728,7 @@ async function prepareDeviceExecution(
       base: {
         patchJobId,
         // Same order as the approved list, minus anything refused.
-        patchIds: patchIds.filter((id) => remainingIds.includes(id)),
+        patchIds: patchIds.filter((id) => !refusedIds.has(id)),
         ...restorePointPayloadField(restorePoint),
         // Server-side only, like patchJobId (the agent reads neither). A job
         // that names its patches stores no ring, so the ring its eligibility
@@ -1741,7 +1741,7 @@ async function prepareDeviceExecution(
     });
     if (decision.ok) break;
     // Every refusal names a ref of this call, so each pass removes at least one.
-    const refusedIds = new Set(decision.refused.map((r) => r.patchId));
+    for (const r of decision.refused) refusedIds.add(r.patchId);
     heldSkips.push(...decision.refused);
     remainingRecords = remainingRecords.filter((r) => !refusedIds.has(r.id));
     if (remainingRecords.length === 0) break;
@@ -1760,9 +1760,8 @@ async function prepareDeviceExecution(
     await markDeviceSkipped(patchJobId, deviceId, ALL_PATCHES_HELD_SKIP_REASON);
     return { kind: 'skipped', skipped: true, reason: 'Every approved patch is held' };
   }
-  if (heldSkips.length > 0) {
-    const refused = new Set(heldSkips.map((r) => r.patchId));
-    approvedPatches = approvedPatches.filter((p) => !refused.has(p.patchId));
+  if (refusedIds.size > 0) {
+    approvedPatches = approvedPatches.filter((p) => !refusedIds.has(p.patchId));
   }
   const res = await dispatchDeviceCommand({
     deviceId,

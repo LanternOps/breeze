@@ -44,6 +44,8 @@ vi.mock('./patchHolds/resolver', async () => {
 });
 vi.mock('../db/schema', () => ({
   devices: { id: 'devices.id', orgId: 'devices.org_id' },
+  devicePatches: { deviceId: 'device_patches.device_id', patchId: 'device_patches.patch_id', orgId: 'device_patches.org_id', availableVersion: 'device_patches.available_version' },
+  patches: { id: 'patches.id', source: 'patches.source', externalId: 'patches.external_id' },
   patchJobs: { id: 'patch_jobs.id', orgId: 'patch_jobs.org_id', patches: 'patch_jobs.patches', createdBy: 'patch_jobs.created_by' },
   organizations: { id: 'organizations.id', partnerId: 'organizations.partner_id' },
 }));
@@ -178,11 +180,12 @@ describe('install_patches delivery revalidation (#12493)', () => {
     });
   });
 
-  it('an install with no patchJobId (a technician\'s install, vulnerability remediation) is delivered without a read', async () => {
+  it('an install with no patchJobId (a technician\'s install, vulnerability remediation) is not judged for eligibility', async () => {
     const { reader: r, select } = reader([]);
     expect(await revalidateInstallPatchesForDelivery(r, row({ patchIds: [P1] }))).toBeNull();
     expect(await revalidateInstallPatchesForDelivery(r, row(null))).toBeNull();
-    expect(select).not.toHaveBeenCalled();
+    // Only the version-hold check's patch-key read (#14133), which finds no winget package here.
+    expect(select).toHaveBeenCalledTimes(1);
     expect(resolveMock).not.toHaveBeenCalled();
   });
 
@@ -310,7 +313,8 @@ describe('install_patches delivery revalidation (#12493)', () => {
     resolveMock.mockResolvedValue(verdict([P1]));
     const { reader: sys, select } = reader([{ orgId: ORG, patches: { patchIds: [P1] } }]);
     expect(await revalidateInstallPatchesForDelivery(sys, row({ patchJobId: JOB, patchIds: [P1] }))).toBeNull();
-    expect(select).toHaveBeenCalledTimes(1);
+    // The job read and the version-hold check's patch-key read (#14133); no partner read.
+    expect(select).toHaveBeenCalledTimes(2);
   });
 
   it('a resolver fault propagates (held by the caller), never read as eligible', async () => {
@@ -437,6 +441,48 @@ describe('install_patches delivery: held versions changed since queueing (#14133
     const result = (await revalidateInstallPatchesForDelivery(r, row({ patches: many }))) as unknown as { detail: { packages: unknown[]; truncated?: boolean } };
     expect(result.detail.packages).toHaveLength(20);
     expect(result.detail.truncated).toBe(true);
+  });
+
+  /** Reads in order: the patch keys, this device's reports, the device's org. */
+  function bareReader(patchRows: unknown[], reports: unknown[], device: unknown[] = [{ orgId: ORG }]) {
+    const queue = [patchRows, reports, device];
+    const limit = vi.fn(async () => queue.shift() ?? []);
+    const select = vi.fn(() => ({ from: () => ({ where: () => ({ limit }) }) }));
+    return { reader: { select, execute: vi.fn() } as never, select };
+  }
+
+  it('a remediation install (patchIds only) is cancelled when this device is offered a held version', async () => {
+    loadHeldMock.mockResolvedValue(held([['Zoom.Zoom', '6.4.1']]));
+    const { reader: r } = bareReader(
+      [{ id: P1, source: 'third_party', externalId: 'winget:Zoom.Zoom' }],
+      [{ patchId: P1, orgId: ORG, offeredVersion: '6.4.1' }],
+    );
+    const result = await revalidateInstallPatchesForDelivery(r, row({ patchIds: [P1] }));
+    expect(result).toEqual({
+      cancel: 'held_versions_changed',
+      recordReasonOnOwner: true,
+      detail: { packages: [{ packageId: 'Zoom.Zoom', version: '6.4.1' }] },
+    });
+  });
+
+  it('a remediation install offered a version that is not held is delivered', async () => {
+    loadHeldMock.mockResolvedValue(held([['Zoom.Zoom', '6.4.1']]));
+    const { reader: r } = bareReader(
+      [{ id: P1, source: 'third_party', externalId: 'winget:Zoom.Zoom' }],
+      [{ patchId: P1, orgId: ORG, offeredVersion: '6.4.2' }],
+    );
+    expect(await revalidateInstallPatchesForDelivery(r, row({ patchIds: [P1] }))).toBeNull();
+  });
+
+  it('a remediation install with no report from this device (or one stamped for another org) is held by any hold', async () => {
+    loadHeldMock.mockResolvedValue(held([['Zoom.Zoom', '6.4.1']]));
+    const none = bareReader([{ id: P1, source: 'third_party', externalId: 'winget:Zoom.Zoom' }], []);
+    expect(await revalidateInstallPatchesForDelivery(none.reader, row({ patchIds: [P1] }))).toMatchObject({ cancel: 'held_versions_changed' });
+    const foreign = bareReader(
+      [{ id: P1, source: 'third_party', externalId: 'winget:Zoom.Zoom' }],
+      [{ patchId: P1, orgId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', offeredVersion: '6.4.2' }],
+    );
+    expect(await revalidateInstallPatchesForDelivery(foreign.reader, row({ patchIds: [P1] }))).toMatchObject({ cancel: 'held_versions_changed' });
   });
 
   it('a resolver error throws (the claim holds the row)', async () => {

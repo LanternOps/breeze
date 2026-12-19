@@ -20,7 +20,7 @@ vi.mock('../../db', async (importOriginal) => {
 });
 
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
-import { deviceCommands, devices, patchVersionHolds } from '../../db/schema';
+import { deviceCommands, devicePatches, devices, patchVersionHolds, patches } from '../../db/schema';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { HELD_VERSIONS_CHANGED } from '../../services/installPatchesRevalidation';
 import { deviceAgentId, setupTestEnvironment } from './db-utils';
@@ -193,5 +193,36 @@ describe('install_patches delivery: held versions (#14133) — real PostgreSQL, 
     const claimed = await claimAsAgent(device.id);
 
     expect(claimed.map((c) => c.id)).toEqual([cmd.id]);
+  });
+
+  it('a remediation install (patchIds only) is cancelled when this device is offered a held version, delivered when not', async () => {
+    const device = await makeDevice();
+    const [patch] = await getTestDb().insert(patches).values({
+      source: 'third_party', externalId: 'winget:Zoom.Zoom', title: 'Zoom', severity: 'important',
+    }).returning();
+    await getTestDb().insert(devicePatches).values({
+      deviceId: device.id, patchId: patch!.id, orgId: env.organization.id, status: 'pending', availableVersion: '6.4.1',
+    });
+    async function remediationCommand() {
+      const [cmd] = await getTestDb().insert(deviceCommands).values({
+        deviceId: device.id, type: 'install_patches', payload: { patchIds: [patch!.id] }, status: 'pending',
+        targetRole: 'agent', submittedOrgId: env.organization.id, deliverBy: new Date(Date.now() + 60 * 60 * 1000),
+      }).returning();
+      return cmd!;
+    }
+
+    // A hold on another version of the package: this device is offered 6.4.1, so it goes out.
+    await hold('6.4.0');
+    const ok = await remediationCommand();
+    expect((await claimAsAgent(device.id)).map((c) => c.id)).toEqual([ok.id]);
+
+    await hold('6.4.1');
+    const blocked = await remediationCommand();
+    expect(await claimAsAgent(device.id)).toHaveLength(0);
+    expect((await commandRow(blocked.id)).result).toMatchObject({
+      reason: HELD_VERSIONS_CHANGED,
+      detail: { packages: [{ packageId: 'Zoom.Zoom', version: '6.4.1' }] },
+    });
+    expect(dbSpy.outside).toBe(0);
   });
 });
