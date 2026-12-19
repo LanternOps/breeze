@@ -1624,10 +1624,6 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   stopDbPoolHealthMonitor();
   stopWedgedBackendMonitor();
   stopReadOnlySessionRecovery();
-  // #14533 round 4: the relay recovery loop must not claim the shard or start
-  // a consumer while the process shuts down. No attempt starts after this; an
-  // attempt in flight is awaited by shutdownAgentCommandRelayWorker() later.
-  void stopAgentCommandRelayRecovery();
   stopDbStorageSampler();
   stopMetricStorageSampler();
   // #11741: deferred startup writes (CIS catalog seed, patch-settings repair)
@@ -1638,6 +1634,10 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   // that is draining. Nor must a network retry of the boot sync (#11641).
   stopDeferredBinarySyncRetry();
   stopGithubSyncRetry();
+  // #14533 round 4: the relay recovery loop must not claim the shard or start
+  // a consumer while the process shuts down. No attempt starts after this; an
+  // attempt in flight is awaited by shutdownAgentCommandRelayWorker() later.
+  void stopAgentCommandRelayRecovery();
   if (auditRetryInterval) {
     clearInterval(auditRetryInterval);
     auditRetryInterval = null;
