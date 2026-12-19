@@ -11,6 +11,15 @@ import type { BackupPolicySchedule } from './types';
 
 export { backupWindowCloseAt, isWithinBackupWindow, resolveScheduleTimeZone } from '../../services/backupSeedBlock';
 
+// Return only the redacted diagnostic, never the job's internal dispatch fields.
+export function backupJobWarning(job: { status: string; errorLog: string | null; seedResult: unknown }): string | undefined {
+  // These diagnostics also explain real file failures in the failure summary.
+  if (job.status === 'completed_with_errors') return job.errorLog ?? undefined;
+  if (job.status !== 'completed' && job.status !== 'checkpointed') return undefined;
+  const warning = (job.seedResult as { warning?: unknown } | null)?.warning;
+  return typeof warning === 'string' ? warning : undefined;
+}
+
 /**
  * When each job's write session last resumed an interrupted snapshot (#11027).
  * A job that never resumed has no entry. Runs inside the request's

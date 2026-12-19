@@ -18,7 +18,7 @@ const INTERVAL = 5 * 60_000;
 let queue: Queue | undefined;
 let worker: Worker | undefined;
 
-export async function processSeedMonitor() {
+export async function processSeedMonitor(seriesId?: string) {
   const selections = await withSystemDbAccessContext(() => db.select({
     id: backupSeedSeries.id, orgId: backupSeedSeries.orgId, configId: backupSeedSeries.configId,
     deviceId: backupSeedSeries.deviceId, backupMode: backupSeedSeries.backupMode,
@@ -26,13 +26,14 @@ export async function processSeedMonitor() {
     backupVersion: devices.backupVersion,
   }).from(backupSeedSeries).innerJoin(devices, and(
     eq(devices.id, backupSeedSeries.deviceId), eq(devices.orgId, backupSeedSeries.orgId),
-  )).where(and(isNull(backupSeedSeries.closedAt), notParkedDeviceCondition())));
+  )).where(and(isNull(backupSeedSeries.closedAt), notParkedDeviceCondition(),
+    seriesId ? eq(backupSeedSeries.id, seriesId) : undefined)));
 
   for (const selection of selections) {
     try {
       // Even disabled, paused and offline series may have a committed decision.
       if (selection.pendingSnapshotDbId) {
-        await settlePendingSeedSnapshot(selection.id, selection.pendingSnapshotDbId);
+        await settlePendingSeedSnapshot(selection.id, selection.pendingSnapshotDbId, 'monitor');
       }
       let deliver: (() => Promise<void>) | undefined;
       const job = await withSystemDbAccessContext(() =>
@@ -42,17 +43,16 @@ export async function processSeedMonitor() {
       // Publish only after commit. BullMQ deduplicates the same dispatch id
       // when the previous pass crashed between commit and enqueue acknowledgement.
       try {
-        if (job) await withSystemDbAccessContext(() =>
-          enqueueBackupDispatch(job.id, job.configId, job.orgId, job.deviceId));
+        if (job) await enqueueBackupDispatch(job.id, job.configId, job.orgId, job.deviceId);
       } finally {
         await deliver?.();
       }
     } catch (error) {
       captureException(error, undefined, {seriesId: selection.id});
-      console.error('[BackupSeedMonitor] Series deferred', {seriesId: selection.id, error});
+      console.error('[BackupSeedMonitor] Could not finish checking this seed. Breeze will retry on the next five-minute check.', {seriesId: selection.id, error});
     }
   }
-  await deliverClosedSeedBreaches();
+  if (!seriesId) await deliverClosedSeedBreaches();
 }
 
 export async function initializeBackupSeedMonitor() {

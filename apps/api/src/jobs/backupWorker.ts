@@ -428,13 +428,11 @@ async function processCheckSchedules(): Promise<{ enqueued: number }> {
 
     for (const job of due) {
       try {
-        // enqueueBackupDispatch reads the config's approval generation, so it
-        // needs a context of its own — a fresh one, after the creation above
-        // has committed.
-        await runWithSystemDbAccess(() => (job.catchUpUntil
+        // enqueueBackupDispatch reads the config's approval generation in
+        // its own context after creation has committed, then releases it.
+        await (job.catchUpUntil
           ? enqueueBackupDispatch(job.jobId, job.configId, orgId, job.deviceId, undefined, { catchUpUntil: job.catchUpUntil })
-          : enqueueBackupDispatch(job.jobId, job.configId, orgId, job.deviceId))
-        );
+          : enqueueBackupDispatch(job.jobId, job.configId, orgId, job.deviceId));
         enqueued++;
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);

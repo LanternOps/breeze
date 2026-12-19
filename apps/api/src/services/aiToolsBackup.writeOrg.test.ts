@@ -11,6 +11,7 @@ vi.mock('./backupRestoreActorGate', () => ({
   restoreIntegrityRefusalForActor: (...args: unknown[]) => actorGate.refusal(...(args as [])),
 }));
 vi.mock('../db', () => ({
+  hasDbAccessContext: () => false,
   runOutsideDbContext: vi.fn((fn: any) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),

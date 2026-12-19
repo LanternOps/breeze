@@ -357,7 +357,7 @@ describe('backup dashboard routes', () => {
       .mockReturnValueOnce(chainMock([{ completed: 1, failed: 1, running: 0, pending: 0 }]))
       .mockReturnValueOnce(chainMock([
         makeRecentJob({ id: 'job-bad', status: 'failed', errorLog: 'failed to upload file to s3: SlowDown' }),
-        makeRecentJob({ id: 'job-ok', status: 'completed', errorLog: null }),
+        makeRecentJob({ id: 'job-ok', status: 'completed', errorLog: null, seedResult: { warning: 'Check the file list' } }),
       ]));
 
     const res = await app.request('/backup/dashboard');
@@ -366,6 +366,7 @@ describe('backup dashboard routes', () => {
     const { data } = await res.json();
     expect(data.latestJobs[0].failureCategory).toBe('storage');
     expect(data.latestJobs[1]).toHaveProperty('failureCategory', null);
+    expect(data.latestJobs[1]).toMatchObject({ warning: 'Check the file list', errorLog: null });
     expect(data.latestJobs[0]).toHaveProperty('failureCause', null);
     expect(data.latestJobs[1]).toHaveProperty('failureCause', null);
   });

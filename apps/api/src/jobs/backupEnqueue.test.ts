@@ -21,11 +21,16 @@ vi.mock('../services/redis', () => ({
 }));
 
 const { dbSelectMock } = vi.hoisted(() => ({ dbSelectMock: vi.fn() }));
+const contexts = vi.hoisted(() => ({held: false}));
 vi.mock('../db', () => ({
+  withSystemDbAccessContext: async (fn: () => unknown) => {
+    contexts.held = true;
+    try { return await fn(); } finally { contexts.held = false; }
+  },
   db: { select: dbSelectMock },
   assertOutsideHeldDbContext: vi.fn(),
 }));
-vi.mock('../db/schema', () => ({ backupConfigs: { id: 'id', approvalGeneration: 'approvalGeneration' } }));
+vi.mock('../db/schema', () => ({ backupConfigs: { id: 'id', orgId: 'orgId', approvalGeneration: 'approvalGeneration' } }));
 
 import type { z } from 'zod';
 import {
@@ -61,10 +66,22 @@ describe('backup enqueue helpers', () => {
     };
 
     it('carries the window on a scheduled dispatch', async () => {
+      const duringRead = vi.fn();
+      const duringAdd = vi.fn();
+      dbSelectMock.mockImplementationOnce(() => {
+        duringRead(contexts.held);
+        return { from: () => ({ where: () => ({ limit: () => [{ approvalGeneration: 4 }] }) }) };
+      });
+      addMock.mockImplementationOnce(async () => {
+        duringAdd(contexts.held);
+        return {id: 'dispatch'};
+      });
       await enqueueBackupDispatch(ROW.jobId, ROW.configId, ROW.orgId, ROW.deviceId, undefined, {
         catchUpUntil: ROW.catchUpUntil.toISOString(),
       });
 
+      expect(duringRead).toHaveBeenCalledWith(true);
+      expect(duringAdd).toHaveBeenCalledWith(false);
       expect(addMock.mock.calls[0]?.[1]).toMatchObject({ catchUpUntil: ROW.catchUpUntil.toISOString() });
       expect(addMock.mock.calls[0]?.[1]).not.toHaveProperty('catchUpDispatch');
     });

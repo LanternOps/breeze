@@ -3,6 +3,8 @@ import { db, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from
 import { reportBackupDbFallback } from './dbFallbackReport';
 import {
   backupJobs as backupJobsTable,
+  backupSnapshots,
+  backupSnapshotAttestations,
   deviceCommands,
   devices,
   backupVerifications as backupVerificationsTable,
@@ -18,6 +20,7 @@ import type { BackupJob, BackupVerification, BackupVerificationStatus } from './
 import { recomputeRecoveryReadinessForDevice } from './readinessCalculator';
 import {
   BackupVerificationDispatchError,
+  BackupVerificationSnapshotUnavailable,
   BackupVerificationTenantInactiveError,
   listBackupVerifications,
   persistVerificationToDb,
@@ -107,17 +110,50 @@ function normalizeDbVerificationRow(row: typeof backupVerificationsTable.$inferS
   };
 }
 
-async function listCompletedJobsFromDb(orgId?: string): Promise<Array<BackupJob & { orgId: string }> | null> {
+// Allow time for attestation retries, but never keep a check waiting indefinitely.
+const ATTESTATION_WAIT_MS = 60 * 60_000;
+
+async function listCompletedJobsFromDb(orgId?: string, forIntegrity = false): Promise<Array<BackupJob & { orgId: string }> | null> {
   if (orgId && !isUuid(orgId)) return null;
 
   try {
     const conditions = [inArray(backupJobsTable.status, RESTORABLE_BACKUP_JOB_STATUSES)];
     if (orgId) conditions.push(eq(backupJobsTable.orgId, orgId));
-    const rows = await withSystemDbAccessContextIsolated(() => db
-      .select()
-      .from(backupJobsTable)
-      .where(and(...conditions))
-      .orderBy(desc(backupJobsTable.completedAt), desc(backupJobsTable.createdAt)));
+    const rows = await withSystemDbAccessContextIsolated(async () => {
+      const order = [desc(backupJobsTable.completedAt), desc(backupJobsTable.createdAt)];
+      if (!forIntegrity) {
+        return db.select().from(backupJobsTable).where(and(...conditions)).orderBy(...order);
+      }
+      // Resolve the same latest snapshot as resolveSnapshotForBackupJob in one
+      // pass. A retained job can outlive its snapshot. Attestation creation
+      // time is independent of the device clock.
+      const joined = await db.select({
+        job: backupJobsTable,
+        coverageKind: backupSnapshots.coverageKind,
+        seedDroppedAt: backupSnapshots.seedDroppedAt,
+        status: backupSnapshotAttestations.status,
+        createdAt: backupSnapshotAttestations.createdAt,
+      }).from(backupJobsTable)
+        .innerJoin(backupSnapshots, and(
+          eq(backupSnapshots.jobId, backupJobsTable.id),
+          eq(backupSnapshots.orgId, backupJobsTable.orgId),
+          eq(backupSnapshots.deviceId, backupJobsTable.deviceId),
+        ))
+        .leftJoin(backupSnapshotAttestations, and(
+          eq(backupSnapshotAttestations.snapshotDbId, backupSnapshots.id),
+          eq(backupSnapshotAttestations.orgId, backupSnapshots.orgId),
+        ))
+        .where(and(...conditions))
+        .orderBy(...order, desc(backupSnapshots.timestamp));
+      const seen = new Set<string>();
+      const cutoff = Date.now() - ATTESTATION_WAIT_MS;
+      return joined.filter(row => {
+        if (seen.has(row.job.id)) return false;
+        seen.add(row.job.id);
+        if (row.seedDroppedAt || row.coverageKind === 'seed_checkpoint') return false;
+        return row.status !== 'pending' || toEpoch(row.createdAt) <= cutoff;
+      }).map(row => row.job);
+    });
 
     return rows.map((row) => ({
       id: row.id,
@@ -675,8 +711,12 @@ export async function timeoutStaleVerifications(): Promise<number> {
 
 // ---- Scheduled job entry points ----
 
+// Suppress repeated warnings across ticks while still retrying each job.
+// Bound the process-local cache when a failure affects many devices.
+const reportedIntegrityFailures = new Set<string>();
+
 export async function ensurePostBackupIntegrityChecks(orgId?: string): Promise<number> {
-  const dbCandidates = await listCompletedJobsFromDb(orgId);
+  const dbCandidates = await listCompletedJobsFromDb(orgId, true);
   const candidates = dbCandidates ?? backupJobs
     .filter((job) => (!orgId || jobOrgById.get(job.id) === orgId))
     .filter((job) => (RESTORABLE_BACKUP_JOB_STATUSES as readonly string[]).includes(job.status));
@@ -685,10 +725,17 @@ export async function ensurePostBackupIntegrityChecks(orgId?: string): Promise<n
   for (const job of candidates) {
     const effectiveOrgId = (job as BackupJob & { orgId?: string }).orgId ?? orgId ?? jobOrgById.get(job.id) ?? null;
     if (!effectiveOrgId) continue;
-    const existing = await listBackupVerifications(effectiveOrgId, { backupJobId: job.id, verificationType: 'integrity', limit: 1 });
-    if (existing.length > 0) continue;
-
     try {
+      let readFailed = false;
+      const existing = await listBackupVerifications(effectiveOrgId, {
+        backupJobId: job.id, verificationType: 'integrity', limit: 1,
+        onDbReadFailure: () => { readFailed = true; },
+      });
+      if (readFailed) continue;
+      if (existing.length > 0) {
+        reportedIntegrityFailures.delete(job.id);
+        continue;
+      }
       await runScheduledBackupVerification({
         orgId: effectiveOrgId,
         deviceId: job.deviceId,
@@ -696,8 +743,10 @@ export async function ensurePostBackupIntegrityChecks(orgId?: string): Promise<n
         backupJobId: job.id,
         source: 'post-backup-integrity-check'
       });
+      reportedIntegrityFailures.delete(job.id);
       created += 1;
     } catch (error) {
+      if (error instanceof BackupVerificationSnapshotUnavailable) continue;
       if (error instanceof BackupVerificationTenantInactiveError) {
         // Expected while the device's organization or partner is not active.
         recordBackupVerificationSkip('integrity', 'tenant_inactive');
@@ -714,8 +763,14 @@ export async function ensurePostBackupIntegrityChecks(orgId?: string): Promise<n
           backupJobId: job.id,
           error: error.message,
         });
-      } else {
-        console.warn('[backupVerification] Integrity check hook failed:', error);
+      } else if (!reportedIntegrityFailures.has(job.id)) {
+        if (reportedIntegrityFailures.size >= 10_000) {
+          reportedIntegrityFailures.delete(reportedIntegrityFailures.values().next().value!);
+        }
+        reportedIntegrityFailures.add(job.id);
+        console.warn('[backupVerification] Could not start the integrity check. Breeze will retry on the next check.', {
+          backupJobId: job.id, error,
+        });
       }
     }
   }

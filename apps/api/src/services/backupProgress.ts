@@ -264,7 +264,18 @@ export async function applyBackupProgress(params: {
       Object.hasOwn(seedProgressFields, key) && value !== undefined);
     if (fields.length) {
       const frame = JSON.stringify(Object.fromEntries(fields));
-      const merged = sql`COALESCE(${backupJobs.seedResult}, '{}'::jsonb) || ${frame}::jsonb`;
+      let merged = sql`COALESCE(${backupJobs.seedResult}, '{}'::jsonb) || ${frame}::jsonb`;
+      // Progress is provisional. Keep it on the job until attestation so a
+      // failed attempt cannot inflate the next checkpoint's verified total.
+      if (progress.seedBytesCovered !== undefined) {
+        merged = sql`${merged} || jsonb_build_object('seedBytesCovered', GREATEST(
+          ${progress.seedBytesCovered}::bigint,
+          (${backupJobs.seedResult}->>'seedBytesCovered')::bigint,
+          (SELECT s.bytes_covered FROM backup_seed_series s
+           WHERE s.id = ${backupJobs.seedSeriesId} AND s.org_id = ${backupJobs.orgId}
+             AND s.device_id = ${backupJobs.deviceId} AND s.epoch = ${backupJobs.seedBaseEpoch})
+        ))`;
+      }
       updateSet.seedResult = merged;
       const count = progress.seedFilesInventoried;
       if (count !== undefined) {

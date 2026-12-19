@@ -286,7 +286,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                 }
                 const status = mapped ?? statusConfig.warning;
                 const StatusIcon = status.icon;
-                const jobDiagnostic = splitReparseSkipNotice(stripInlineIndexDropNote(job.errorLog).warning).diagnostic;
+                const jobDiagnostic = splitReparseSkipNotice(stripInlineIndexDropNote(job.errorLog ?? job.warning).warning).diagnostic;
                 return (
                   <div
                     key={job.id}
@@ -316,7 +316,11 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                     {/* #9543: skipped reparse points are informational and
                         stay on the job's details, not in this red error line. */}
                     {jobDiagnostic ? (
-                      <div className="mt-3 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                      <div className={cn('mt-3 flex items-start gap-2 rounded-md border px-3 py-2 text-xs',
+                        job.warning || job.status === 'completed'
+                          ? 'border-warning/20 bg-warning/5 text-warning'
+                          : 'border-destructive/20 bg-destructive/5 text-destructive'
+                      )}>
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} />
                         <span className="line-clamp-2">{jobDiagnostic}</span>

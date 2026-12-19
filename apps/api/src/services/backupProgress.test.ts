@@ -18,6 +18,8 @@ vi.mock('../db/schema', () => ({
     orgId: 'backupJobs.orgId',
     status: 'backupJobs.status',
     seedOrdinal: 'backupJobs.seedOrdinal',
+    seedSeriesId: 'backupJobs.seedSeriesId',
+    seedBaseEpoch: 'backupJobs.seedBaseEpoch',
     seedResult: 'backupJobs.seedResult',
     createdAt: 'backupJobs.createdAt',
     transferredSize: 'backupJobs.transferredSize',
@@ -140,6 +142,8 @@ describe('applyBackupProgress', () => {
       expect(set.seedResult).toBeDefined();
       const merge = dialect.sqlToQuery(set.seedResult);
       expect(merge.sql).toContain('||');
+      expect(merge.sql).toContain("'seedBytesCovered', GREATEST(");
+      expect(merge.sql).toContain('bytes_covered');
       expect(merge.params).toContain('backupJobs.seedResult');
       const encoded = merge.params.find((param) => typeof param === 'string' && param.startsWith('{'));
       expect(JSON.parse(String(encoded))).toEqual(frame);

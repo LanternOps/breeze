@@ -29,7 +29,7 @@ import {
   type BackupFailureCategory,
   type BackupFailureCause,
 } from '@breeze/shared';
-import { getNextRun, loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
+import { backupJobWarning, getNextRun, loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { usageHistoryQuerySchema } from './schemas';
@@ -689,6 +689,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
     totalSize: r.job.totalSize ?? null,
     errorCount: r.job.errorCount ?? null,
     errorLog: r.job.errorLog ?? null,
+    warning: backupJobWarning(r.job),
     ...failureFields(r.job),
     dataAccounting: deriveBackupJobDataAccounting(r.job),
   }));
@@ -892,10 +893,11 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
             // #3027: the companion channel, and the ONLY one that exists for
             // the worst VSS outcome — when the shadow copy could not be created
             // at all there is no vssMetadata to send, so the degradation rides
-            // the run's warning text into error_log. Without this the device
+            // the run's warning text (error_log on older rows). Without this the device
             // tab showed a clean, green backup for a run that read every file
             // off the live volume. Already secret-redacted at write time.
             errorLog: lastJob.errorLog ?? null,
+            warning: backupJobWarning(lastJob),
             ...failureFields(lastJob),
             dataAccounting: deriveBackupJobDataAccounting(lastJob),
           }

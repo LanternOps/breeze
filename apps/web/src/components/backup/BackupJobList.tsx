@@ -66,6 +66,7 @@ type BackupJobRaw = {
   writerWaitUntil?: string | null;
   errorCount?: number | null;
   errorLog?: string | null;
+  warning?: string | null;
   failureCategory?: BackupFailureCategory | null;
   failureCause?: BackupFailureCause | null;
   // Absent on an older API during a rolling deploy.
@@ -218,7 +219,7 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
   // #9543: skipped reparse points are informational, not errors — keep them
   // out of the Errors column so the real failure text is what shows there.
   const status = normalizeStatus(raw.status);
-  const rawErrorLog = splitReparseSkipNotice(cleanedJobLog(raw.errorLog)).diagnostic;
+  const rawErrorLog = splitReparseSkipNotice(cleanedJobLog(raw.errorLog ?? raw.warning)).diagnostic;
   const skipped = isSkippedBackupMessage(status, rawErrorLog);
   const cleanedErrorLog = skipped && rawErrorLog ? formatSkipReason(rawErrorLog, formatTime) : translateSeedLog(rawErrorLog, t);
   return {
@@ -243,7 +244,8 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
     errorCount: raw.errorCount ?? 0,
     errorDetail: cleanedErrorLog,
     skipped,
-    errorSeverity: skipped || status === 'checkpointed' ? 'neutral' : status === 'completed' ? 'warning' : 'error',
+    errorSeverity: skipped ? 'neutral' : raw.warning || status === 'completed' ? 'warning'
+      : status === 'checkpointed' ? 'neutral' : 'error',
     failureCategory: raw.failureCategory ?? null,
     failureCause: raw.failureCause ?? null,
     dataAccounting: raw.dataAccounting ?? null,
@@ -596,7 +598,7 @@ export default function BackupJobList() {
                   Date.now(),
                 );
                 const details = jobDetails[job.id];
-                const detailNotes = splitReparseSkipNotice(translateSeedLog(cleanedJobLog(details?.errorLog), t));
+                const detailNotes = splitReparseSkipNotice(translateSeedLog(cleanedJobLog(details?.errorLog ?? details?.warning), t));
                 const detailSkipped = isSkippedBackupMessage(job.status, detailNotes.diagnostic);
                 const detailText = detailSkipped && detailNotes.diagnostic
                   ? formatSkipReason(detailNotes.diagnostic, formatTime)
@@ -846,7 +848,7 @@ export default function BackupJobList() {
                               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                                 {detailSkipped
                                   ? t('failureCategory.skipped.label')
-                                  : job.status === 'completed' && detailText
+                                  : job.errorSeverity === 'warning' && detailText
                                     ? t('backupJobList.warningLabel')
                                     : t('backupJobList.errorLog')}
                               </p>
@@ -858,7 +860,7 @@ export default function BackupJobList() {
                               <pre
                                 className={cn(
                                   'mt-1 whitespace-pre-wrap rounded-md border bg-background px-3 py-2 text-xs',
-                                  job.status === 'completed' && detailText ? 'border-warning/40 text-warning' : 'text-foreground'
+                                  job.errorSeverity === 'warning' && detailText ? 'border-warning/40 text-warning' : 'text-foreground'
                                 )}
                               >
                                 {detailText ?? 'No error log recorded.'}

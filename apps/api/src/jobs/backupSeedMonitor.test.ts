@@ -5,9 +5,14 @@ import { initializeBackupSeedMonitor, closeBackupSeedMonitor, processSeedMonitor
 const {selectRows, settle, create, enqueue} = vi.hoisted(() => ({
   selectRows: vi.fn(), settle: vi.fn(), create: vi.fn(), enqueue: vi.fn(),
 }));
+let held = false;
+const transaction = vi.hoisted(() => vi.fn());
 vi.mock('../db', () => ({
-  withSystemDbAccessContext: (fn: () => unknown) => fn(),
-  db: {update: () => ({set: () => ({where: vi.fn()})}), select: () => ({from: () => ({innerJoin: () => ({where: selectRows})})})},
+  withSystemDbAccessContext: async (fn: () => unknown) => {
+    held = true;
+    try { return await fn(); } finally { held = false; }
+  },
+  db: {transaction, update: () => ({set: () => ({where: vi.fn()})}), select: () => ({from: () => ({innerJoin: () => ({where: selectRows})})})},
 }));
 vi.mock('../services/backupJobCreation', () => ({createSeedContinuation: create}));
 vi.mock('../services/backupSeedPromotion', () => ({settlePendingSeedSnapshot: settle}));
@@ -40,7 +45,7 @@ it('guards the scan against parked devices and settles pending snapshots before 
   const sql = new PgDialect().sqlToQuery(selectRows.mock.calls[0]![0]);
   expect(sql.sql).toContain('NOT EXISTS');
   expect(sql.sql).toContain('unassigned_pool');
-  expect(settle).toHaveBeenCalledExactlyOnceWith('a', 'pending');
+  expect(settle).toHaveBeenCalledExactlyOnceWith('a', 'pending', 'monitor');
   expect(settle.mock.invocationCallOrder[0]).toBeLessThan(create.mock.invocationCallOrder[0]!);
   expect(create).toHaveBeenCalledTimes(2);
   expect(enqueue).toHaveBeenCalledExactlyOnceWith('job', 'config', 'org', 'device');
@@ -68,7 +73,7 @@ it('commits and enqueues before failed publication and retries the overdue alert
     order.push('commit');
     return {id: 'slice'};
   });
-  enqueue.mockImplementation(() => order.push('enqueue'));
+  enqueue.mockImplementation(() => order.push(held ? 'still in transaction' : 'enqueue'));
   alerts.publish.mockImplementationOnce(() => { order.push('publish'); throw error; });
   await processSeedMonitor();
   expect(order).toEqual(['commit', 'enqueue', 'publish']);
@@ -83,4 +88,61 @@ it('delivers already released SLA notifications even with no open selections', a
   alerts.drain.mockClear();
   await processSeedMonitor();
   expect(alerts.drain).toHaveBeenCalledOnce();
+});
+
+it('targets just the promoted series without sweeping other alerts', async () => {
+  alerts.drain.mockClear();
+  selectRows.mockResolvedValue([]);
+  await processSeedMonitor('series');
+  const query = new PgDialect().sqlToQuery(selectRows.mock.calls.at(-1)![0]);
+  expect(query.params).toContain('series');
+  expect(alerts.drain).not.toHaveBeenCalled();
+});
+
+it('creates one continuation and reuses its dispatch id when an event races a tick', async () => {
+  const {createSeedContinuation} = await vi.importActual<typeof import('../services/backupJobCreation')>('../services/backupJobCreation');
+  const series = {id: 'series', orgId: 'org', deviceId: 'device', configId: 'config', pendingSnapshotDbId: null,
+    hold: null, holdReason: null, reconcileAttempts: 0, windowSecondsSinceAdvance: 0, openedAt: new Date(), updatedAt: new Date()};
+  selectRows.mockResolvedValue([series]);
+  const jobs: object[] = [];
+  const locks = new Map<string, Promise<void>>();
+  const dialect = new PgDialect();
+  // Use the lock key from the actual SQL. Different keys do not serialize.
+  transaction.mockImplementation(async fn => {
+    let unlock: (() => void) | undefined;
+    try {
+      return await fn({
+        execute: async (query: Parameters<PgDialect['sqlToQuery']>[0]) => {
+          const key = JSON.stringify(dialect.sqlToQuery(query).params);
+          const previous = locks.get(key);
+          locks.set(key, new Promise<void>(resolve => { unlock = resolve; }));
+          await previous;
+        },
+        select: () => ({from: () => ({
+          innerJoin: () => ({where: () => ({for: () => [{series, capability: 1, status: 'online'}]})}),
+          where: () => ({limit: () => [...jobs], orderBy: () => ({limit: () => []})}),
+        })}),
+        insert: () => ({values: (values: object) => ({returning: () => {
+          const row = {...values, id: String(jobs.length)};
+          jobs.push(row);
+          return [row];
+        }})}),
+      });
+    } finally {
+      unlock?.();
+    }
+  });
+  create.mockImplementation(createSeedContinuation);
+  enqueue.mockReset();
+  alerts.drain.mockClear();
+  vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+  try {
+    await Promise.all([processSeedMonitor(series.id), processSeedMonitor()]);
+    expect(jobs).toHaveLength(1);
+    expect(enqueue.mock.calls.map(([id]) => id)).toEqual(['0', '0']);
+    expect(locks.size).toBe(1);
+    expect(alerts.drain).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

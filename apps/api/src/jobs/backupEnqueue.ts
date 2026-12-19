@@ -6,8 +6,8 @@
  */
 
 import { Queue } from 'bullmq';
-import { eq } from 'drizzle-orm';
-import { db } from '../db';
+import { and, eq } from 'drizzle-orm';
+import { db, withSystemDbAccessContext } from '../db';
 import { backupConfigs } from '../db/schema';
 import { createInstrumentedQueue } from '../services/bullmqQueue';
 import {
@@ -213,11 +213,13 @@ export async function enqueueBackupDispatch(
   // (backup_config_changed) if the config was edited after this job was
   // queued — the scheduler's next tick then re-enqueues against the new
   // generation.
-  const [configRow] = await db
+  // The callers have committed the job. Release this separate read
+  // transaction too before waiting on the queue.
+  const [configRow] = await withSystemDbAccessContext(() => db
     .select({ approvalGeneration: backupConfigs.approvalGeneration })
     .from(backupConfigs)
-    .where(eq(backupConfigs.id, configId))
-    .limit(1);
+    .where(and(eq(backupConfigs.orgId, orgId), eq(backupConfigs.id, configId)))
+    .limit(1));
   const payload = backupQueueJobDataSchema.parse(withQueueMeta({
     type: 'dispatch-backup' as const,
     jobId,

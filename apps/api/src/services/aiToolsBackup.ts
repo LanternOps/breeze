@@ -7,7 +7,7 @@
  */
 
 import { intentionalSeedStop } from './backupSeedOutcome';
-import { db, runOutsideDbContext, withDbAccessContext, withDbTransactionIfHeld } from '../db';
+import { db, hasDbAccessContext, runAfterDbContextExit, runOutsideDbContext, withDbAccessContext, withDbTransactionIfHeld } from '../db';
 import { safeErrorMessage } from './aiModels/safeDbError';
 import {
   backupConfigs,
@@ -149,7 +149,7 @@ async function markBackupJobDispatchFailed(jobId: string, error: string): Promis
       updatedAt: new Date(),
       errorLog: error,
     })
-    .where(eq(backupJobs.id, jobId));
+    .where(and(eq(backupJobs.id, jobId), eq(backupJobs.status, 'pending')));
 }
 
 async function markRestoreJobFailed(restoreJobId: string, error: string): Promise<void> {
@@ -723,11 +723,21 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
         });
       }
 
-      try {
-        await enqueueBackupDispatch(result.job.id, configId, orgId, deviceId);
-      } catch (err) {
-        const error = err instanceof Error ? err.message : 'Failed to dispatch backup command to agent';
-        await markBackupJobDispatchFailed(result.job.id, error);
+      const dispatch = async () => {
+        try {
+          await enqueueBackupDispatch(result.job.id, configId, orgId, deviceId);
+          return true;
+        } catch {
+          await withDbAccessContext({ scope: 'organization', orgId, accessibleOrgIds: [orgId] }, () =>
+            markBackupJobDispatchFailed(result.job.id, 'Breeze could not queue the backup. Check the job status before retrying.'));
+          return false;
+        }
+      };
+      // The job committed independently, so it still needs dispatch if the
+      // ambient tool transaction rolls back. Release that connection first.
+      if (hasDbAccessContext()) {
+        runAfterDbContextExit('trigger_backup.dispatch', dispatch);
+      } else if (!await dispatch()) {
         return JSON.stringify({ error: 'Failed to dispatch backup command to agent' });
       }
 

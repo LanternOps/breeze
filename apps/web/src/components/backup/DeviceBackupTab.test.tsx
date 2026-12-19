@@ -535,9 +535,9 @@ describe('DeviceBackupTab', () => {
       expect(within(row).getByTestId('backup-failure-category').textContent).toBe('Cancelled');
     });
 
-    it('shows warning text on a completed job in the warning style', async () => {
+    it.each(['completed', 'checkpointed'])('shows warning text on a %s job in the warning style', async status => {
       mockTab({
-        jobs: [{ ...baseJob, status: 'completed', errorLog: 'VSS shadow copy could not be created', failureCategory: null }],
+        jobs: [{ ...baseJob, status, warning: 'VSS shadow copy could not be created', failureCategory: null }],
       });
 
       render(<DeviceBackupTab deviceId="device-1" />);

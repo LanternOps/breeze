@@ -286,12 +286,13 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
       });
     }
     type Selection = Awaited<ReturnType<typeof open>>;
-    async function slice(f: Selection, baseSnapshotId: string | null = null) {
-      const jobId = await seedJob(f, 'running', new Date());
+    async function slice(f: Selection, baseSnapshotId: string | null = null, pendingJobId?: string) {
+      const jobId = pendingJobId ?? await seedJob(f, 'running', new Date());
       const seedOrdinal = baseSnapshotId ? 2 : 1;
       const stamp = {seedSeriesId: f.seriesId, seedOrdinal, seedBaseEpoch: seedOrdinal - 1};
       await withSystemDbAccessContext(() => db.update(backupJobs).set({
-        ...stamp, seedSliceKind: 'seed', storageIdentity, baseSnapshotId,
+        ...stamp, seedSliceKind: 'seed', storageIdentity, baseSnapshotId, publishLeaseExpiresAt: new Date(Date.now() + 60_000),
+        ...(pendingJobId ? {status: 'running' as const, startedAt: new Date()} : {}),
       }).where(eq(backupJobs.id, jobId)));
       const snapshotId = 'snap-' + jobId;
       const bytes = Buffer.from(JSON.stringify({id: snapshotId, files: [], coverageKind: 'seed_checkpoint'}));
@@ -365,6 +366,40 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
       expect(await series(f)).toMatchObject({epoch: 1, pendingSnapshotDbId: null, baseSnapshotDbId: first});
       const [dropped] = await withSystemDbAccessContext(() => db.select().from(backupSnapshots).where(eq(backupSnapshots.id, second)));
       expect(dropped!.seedDroppedAt).toBeInstanceOf(Date);
+    });
+
+    it('keeps running and uncertain pins but releases a finished slice before retention', async () => {
+      const f = await open();
+      const a = await slice(f);
+      const first = (await a.publish()).snapshotDbId!;
+      await decide(first, 'verified');
+      const b = await slice(f, a.snapshotId);
+      await withSystemDbAccessContext(() => applyBackupProgress({
+        agentId: f.agentId, commandId: b.jobId, progress: {seedBytesCovered: 3},
+      }));
+      expect((await row(b.jobId)).seedResult).toMatchObject({seedBytesCovered: 10});
+      expect((await row(b.jobId)).publishLeaseExpiresAt).toBeInstanceOf(Date);
+      const second = (await b.publish({...b.result, seedBytesCovered: 3, bytesBackedUp: 3})).snapshotDbId!;
+      expect((await row(b.jobId)).publishLeaseExpiresAt).toBeNull();
+      await decide(second, 'verified');
+      expect((await series(f)).bytesCovered).toBe(10);
+      const other = await seedJob(f, 'running', new Date());
+      const expires = new Date(Date.now() + 3600_000);
+      await withSystemDbAccessContext(async () => {
+        await db.update(backupSnapshots).set({fileIndexStatus: 'complete'}).where(eq(backupSnapshots.seedSeriesId, f.seriesId));
+        await db.update(backupJobs).set({baseSnapshotId: a.snapshotId, storageIdentity})
+          .where(eq(backupJobs.id, other));
+      });
+      expect((await cleanupExpiredSnapshots(f.orgId)).skippedPinned).toBe(1);
+      for (const status of ['cancelled', 'failed'] as const) {
+        await withSystemDbAccessContext(() => db.update(backupJobs).set({
+          status, publishLeaseExpiresAt: expires, errorLog: status === 'failed' ? '[stale-backup-reaper]' : null,
+        }).where(eq(backupJobs.id, other)));
+        expect((await cleanupExpiredSnapshots(f.orgId)).skippedPinned).toBe(1);
+      }
+      await withSystemDbAccessContext(() => db.update(backupJobs).set({publishLeaseExpiresAt: new Date(0)})
+        .where(eq(backupJobs.id, other)));
+      expect((await cleanupExpiredSnapshots(f.orgId)).deleted).toBe(1);
     });
 
     it('refuses a different device even in the same org', async () => {
@@ -481,22 +516,36 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
       }
     });
 
-    it('only the monitor continues after promotion and recovers an enqueue failure with the same job', async () => {
+    it('promotion dispatches after commit and a tick recovers a lost enqueue with the same job', async () => {
       const f = await open();
       const dispatch = await enable(f);
       try {
         const a = await slice(f);
         const id = (await a.publish()).snapshotDbId!;
-        await decide(id, 'verified');
-        expect(dispatch).not.toHaveBeenCalled();
         dispatch.mockRejectedValueOnce(new Error('lost enqueue'));
-        await processSeedMonitor();
+        await decide(id, 'verified');
+        await vi.waitFor(() => expect(dispatch).toHaveBeenCalledOnce());
         await processSeedMonitor();
         const pending = (await jobsFor(f)).filter(j => j.status === 'pending');
         expect(pending).toHaveLength(1);
         expect(dispatch).toHaveBeenCalledTimes(2);
         expect(dispatch.mock.calls.map(([jobId]) => jobId)).toEqual([pending[0]!.id, pending[0]!.id]);
         expect(await series(f)).toMatchObject({epoch: 1, nextOrdinal: 2, baseSnapshotDbId: id});
+      } finally {
+        dispatch.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('creates one continuation when a promotion wake-up races the periodic tick', async () => {
+      const f = await open();
+      const dispatch = await enable(f);
+      try {
+        await Promise.all([processSeedMonitor(f.seriesId), processSeedMonitor()]);
+        const pending = (await jobsFor(f)).filter(j => j.status === 'pending');
+        expect(pending).toHaveLength(1);
+        // BullMQ receives the same deterministic dispatch id on recovery.
+        expect(new Set(dispatch.mock.calls.map(([jobId]) => jobId))).toEqual(new Set([pending[0]!.id]));
       } finally {
         dispatch.mockRestore();
         vi.unstubAllEnvs();
@@ -590,7 +639,8 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
         // Only the new ordinal and epoch separate this attempt from the earlier empties.
         const id = (await first.publish({...first.result, seedStopReason: 'stop_requested'})).snapshotDbId!;
         await decide(id, 'verified');
-        const next = await slice(f, first.snapshotId);
+        await vi.waitFor(() => expect(dispatch).toHaveBeenCalled());
+        const next = await slice(f, first.snapshotId, dispatch.mock.calls[0]![0]);
         await next.publish({seedSeriesId: f.seriesId, seedOrdinal: 2, seedBaseEpoch: 1, seedStopReason: 'calls'});
         await processSeedMonitor();
         expect(await series(f)).toMatchObject({epoch: 1, nextOrdinal: 2, baseSnapshotDbId: id, consecutiveFailures: 0});
@@ -646,6 +696,7 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
         }
         const a = await slice(f);
         await decide((await a.publish()).snapshotDbId!, 'verified');
+        await vi.waitFor(() => expect(dispatch).toHaveBeenCalled());
         expect(await series(f)).toMatchObject({nextOrdinal: 2, consecutiveFailures: 0});
       } finally {
         dispatch.mockRestore();

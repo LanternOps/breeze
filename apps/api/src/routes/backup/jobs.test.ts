@@ -323,7 +323,7 @@ describe('backup jobs routes', () => {
         configName: 'Primary Backup',
       },
       {
-        job: makeJob({ id: 'job-ok', status: 'completed', errorLog: null }),
+        job: makeJob({ id: 'job-ok', status: 'completed', errorLog: null, seedResult: { warning: 'Check the file list' } }),
         deviceName: 'Device',
         deviceHostname: 'host',
         configName: 'Primary Backup',
@@ -337,6 +337,7 @@ describe('backup jobs routes', () => {
     expect(data[0].failureCategory).toBe('device_offline');
     // Explicit null, not a dropped key: "nothing failed" is an answer.
     expect(data[1]).toHaveProperty('failureCategory', null);
+    expect(data[1]).toMatchObject({ warning: 'Check the file list', errorLog: null });
     expect(data[0]).toHaveProperty('failureCause', null);
     expect(data[1]).toHaveProperty('failureCause', null);
   });

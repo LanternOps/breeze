@@ -13,7 +13,10 @@ const { ctx } = vi.hoisted(() => ({
   ctx: { seq: 0, stack: [] as number[], committed: new Set<number>(), escaped: false },
 }));
 
+const afterExit = vi.hoisted(() => vi.fn());
 vi.mock('../db', () => ({
+  hasDbAccessContext: () => true,
+  runAfterDbContextExit: afterExit,
   // Escaping the ambient context is what lets the nested withDbAccessContext
   // open (and commit) its own transaction instead of joining the outer one.
   runOutsideDbContext: vi.fn((fn: any) => {
@@ -49,6 +52,7 @@ vi.mock('./backupProviderConfig', () => ({
 }));
 
 import { db } from '../db';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { registerBackupTools } from './aiToolsBackup';
 import { createManualBackupJobIfIdle } from './backupJobCreation';
 import { enqueueBackupDispatch } from '../jobs/backupEnqueue';
@@ -88,7 +92,10 @@ describe('trigger_backup commits the job row before enqueueing (#6597)', () => {
     ctx.escaped = false;
   });
 
-  it('creates the job in its own committed transaction, then enqueues', async () => {
+  it.each(['queued', 'failed'])('creates the job in its own committed transaction, then enqueues (%s)', async outcome => {
+    const where = vi.fn();
+    const set = vi.fn(() => ({where}));
+    vi.mocked(db.update).mockReturnValue({set} as never);
     let call = 0;
     const rows = [
       [{ id: 'd1', orgId: ORG, status: 'online', siteId: 's1' }],
@@ -109,12 +116,22 @@ describe('trigger_backup commits the job row before enqueueing (#6597)', () => {
     let committedAtEnqueue: boolean | undefined;
     vi.mocked(enqueueBackupDispatch).mockImplementation(async () => {
       committedAtEnqueue = createdIn !== undefined && ctx.committed.has(createdIn);
+      if (outcome === 'failed') throw new Error('enqueue failed');
       return 'q1';
     });
 
     const result = JSON.parse(await handlerFor('trigger_backup')({ deviceId: 'd1', configId: 'cfg1' }, orgAuth()));
 
     expect(result.success).toBe(true);
+    expect(enqueueBackupDispatch).not.toHaveBeenCalled();
+    expect(afterExit).toHaveBeenCalledOnce();
+    await afterExit.mock.calls[0]![1]();
+    if (outcome === 'failed') {
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({status: 'failed'}));
+      expect(new PgDialect().sqlToQuery(where.mock.calls[0]![0]).params).toEqual(['job1', 'pending']);
+    } else {
+      expect(set).not.toHaveBeenCalled();
+    }
     expect(createdIn, 'job row was created inside the ambient transaction').toBeDefined();
     expect(committedAtEnqueue, 'dispatch was enqueued before the job row committed').toBe(true);
   });
