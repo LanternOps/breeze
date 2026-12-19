@@ -53,13 +53,17 @@ export function parseDocumentText(text: string): ParsedText {
   }
 }
 
-/** What a new flow starts as: a nightly script on all devices, stop on failure. */
+/**
+ * What a new flow starts as: a nightly script, stop on failure. No devices are
+ * chosen (#14538 review): the editor never picks "all devices" for the person,
+ * so Save is held until they choose in the Devices section.
+ */
 export function newFlowValues(timezone: string): FlowFormValues {
   return {
     name: '',
     triggers: [{ kind: 'schedule', cron: '0 2 * * *', timezone }],
     quietPeriodMinutes: QUIET_PERIOD_MINUTES.default,
-    target: { kind: 'target', target: { type: 'all' } },
+    target: { kind: 'unset' },
     actions: [{ type: 'run_script', scriptId: '', whenOffline: 'queue' }],
     onFailure: { mode: 'stop' },
   };

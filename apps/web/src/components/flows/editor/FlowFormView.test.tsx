@@ -159,10 +159,29 @@ describe('FlowFormView', () => {
   });
 
   it('each kind of target in the chooser starts empty, never as all devices', () => {
-    const seen: FlowFormValues[] = [];
-    render(<Harness initial={{ ...eventOnly, target: unset }} onValues={(v) => seen.push(v)} />);
-    fireEvent.click(screen.getByTestId('flow-form-target-pick-groups'));
-    expect(seen.at(-1)!.target).toEqual({ kind: 'target', target: { type: 'groups', groupIds: [] } });
+    const starts: Record<string, FlowFormTarget> = {
+      manual: { kind: 'target', target: { type: 'devices', deviceIds: [] } },
+      groups: { kind: 'target', target: { type: 'groups', groupIds: [] } },
+      filter: { kind: 'target', target: { type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] } } },
+    };
+    for (const [mode, expected] of Object.entries(starts)) {
+      const seen: FlowFormValues[] = [];
+      const { unmount } = render(<Harness initial={{ ...eventOnly, target: unset }} onValues={(v) => seen.push(v)} />);
+      fireEvent.click(screen.getByTestId(`flow-form-target-pick-${mode}`));
+      expect(seen.at(-1)!.target).toEqual(expected);
+      unmount();
+    }
+  });
+
+  it('pressing "Devices you choose" again never clears a target the person chose, or chooses one', () => {
+    const groups: FlowFormTarget = { kind: 'target', target: { type: 'groups', groupIds: ['g'] } };
+    for (const target of [groups, all, unset]) {
+      const onValues = vi.fn();
+      const { unmount } = render(<Harness initial={{ ...eventOnly, target }} onValues={onValues} />);
+      fireEvent.click(screen.getByTestId('flow-form-target-mode-choose'));
+      expect(onValues).not.toHaveBeenCalled();
+      unmount();
+    }
   });
 
   it('a partner-wide flow is offered only all devices and a filter in the chooser', () => {

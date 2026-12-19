@@ -117,12 +117,12 @@ describe('editorState', () => {
     expect(isEditableStatus('enabled')).toBe(false);
   });
 
-  it('a new flow starts as a scheduled script on all devices with an empty name', () => {
+  it('a new flow starts as a scheduled script with no devices chosen (never all devices) and an empty name', () => {
     const v = newFlowValues('Europe/Berlin');
     expect(v.name).toBe('');
     expect(v.triggers).toEqual([{ kind: 'schedule', cron: '0 2 * * *', timezone: 'Europe/Berlin' }]);
     expect(v.quietPeriodMinutes).toBe(60);
-    expect(v.target).toEqual({ kind: 'target', target: { type: 'all' } });
+    expect(v.target).toEqual({ kind: 'unset' });
     expect(v.actions).toEqual([{ type: 'run_script', scriptId: '', whenOffline: 'queue' }]);
     expect(v.onFailure).toEqual({ mode: 'stop' });
   });

@@ -81,9 +81,8 @@ function selectorOf(input: Record<string, unknown>, allowTriggerDevice: boolean)
  * deliberately lenient: it never claims a document is form-shaped by itself.
  * `recognizeFlowForm` decides that by recompiling the result and comparing.
  * A v1 document reads as the closest v2 document: its trigger as a one-item
- * list without an id, and a quiet period of 0. Saved, that document is held to
- * the per-flow event run limit and can be run on demand, which the v1 one is
- * not (`flowDocumentV1AsFormDocument`).
+ * list without an id, and a quiet period of 0. Saved, it does not behave
+ * exactly like the v1 one (`flowDocumentV1AsFormDocument` says what differs).
  */
 export function decodeFlowForm(source: FlowDocumentV1 | FlowFormDocument): FlowFormValues | null {
   const doc: FlowFormDocument = source.version === 1 ? flowDocumentV1AsFormDocument(source) : source;

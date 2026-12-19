@@ -359,6 +359,8 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
     if (fromForm && editor.formValues && formNeedsTarget(editor.formValues)) {
       setTouched(true);
       setTargetUnsetHeld(true);
+      // The Devices section is on the Form tab: bring the person to it.
+      if (tab !== 'form') openTab('form');
       return;
     }
     if (isNew && !edited) {

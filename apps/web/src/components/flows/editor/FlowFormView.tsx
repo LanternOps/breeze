@@ -50,7 +50,7 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
   const { rows: scripts, failed: scriptsFailed } = useFlowLookup('scripts', true, logPickerError);
   const { rows: channels, failed: channelsFailed } = useFlowLookup('channels', true, logPickerError);
   const listsFailed = scriptsFailed || channelsFailed;
-  // Set when a device action is added to a flow that had none: the target shown is only a default.
+  // Set when a device action is added to a flow that had none and kept a target from before: that target is only a default.
   const [targetNeedsChoice, setTargetNeedsChoice] = useState(false);
 
   const hasDeviceAction = values.actions.some(isFlowFormDeviceAction);

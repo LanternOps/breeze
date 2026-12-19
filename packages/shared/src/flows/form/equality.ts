@@ -20,17 +20,14 @@ export function normalizeFlowDocument(doc: unknown): FlowDocumentV1 | null {
  * (`services/flows/triggerIds.ts`), so the runtime's read-only v1 id is never
  * written into a document.
  *
- * Saved, it does not behave exactly like the v1 document. In the API, a v2
- * trigger has an id, so:
- * - an event trigger is held to the per-flow event run limit, 60 event runs
- *   per flow per organization per minute, counted in Redis
- *   (`services/flows/eventTrigger.ts` matchedTrigger and the
- *   takeFlowEventRunSlot call; `quietPeriod.ts` EVENT_RUNS_PER_MINUTE). A v1
- *   flow skips the limit;
+ * Saved, it does not behave exactly like the v1 document. In the API:
+ * - an event trigger of a v2 document (it has an id) is held to the per-flow
+ *   event run limit, counted per flow, organization and minute in Redis
+ *   (`services/flows/quietPeriod.ts` EVENT_RUNS_PER_MINUTE). A v1 flow skips
+ *   the limit;
  * - "Run now" becomes available whatever the trigger, where a v1 flow runs on
  *   demand only when its trigger is `manual` (`services/flows/runService.ts`
- *   startManualRun);
- * - runs record the new trigger id, so per-trigger run history starts afresh.
+ *   startManualRun).
  * The quiet period of 0 holds no device, as in v1.
  */
 export function flowDocumentV1AsFormDocument(doc: FlowDocumentV1): FlowFormDocument {

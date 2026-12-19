@@ -32,9 +32,10 @@ export type FlowFormDocument = z.infer<typeof flowDocumentV2InputSchema>;
 /**
  * Where the script and alert actions run. `unset`: no devices chosen yet. The
  * form never assumes "all devices" for the person (#14538 review): a trigger
- * edit that leaves the triggering device without meaning, a notification-only
- * flow, and "Devices you choose" all start here, and the editor holds Save until
- * a target is chosen (`formNeedsTarget`).
+ * edit that leaves the triggering device without meaning, a new flow, a
+ * notification-only flow whose triggers are not all events, and "Devices you
+ * choose" all start here, and the editor holds Save until a target is chosen
+ * (`formNeedsTarget`).
  */
 export type FlowFormTarget =
   | { kind: 'trigger_device' }
