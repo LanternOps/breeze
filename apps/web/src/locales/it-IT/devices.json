@@ -3032,6 +3032,7 @@
         "vendor": "Fornitore del software"
       },
       "logShippingFailing": "Invio dei log non riuscito",
+      "hasBrokenInstall": "App mancante dopo l'aggiornamento",
       "networkIsolation": {
         "active": "Isolato"
       },
@@ -3116,6 +3117,7 @@
         "vendor": "Fornitore del software"
       },
       "logShippingFailing": "Invio dei log non riuscito",
+      "hasBrokenInstall": "App mancante dopo l'aggiornamento",
       "networkIsolation": {
         "active": "Isolato"
       },
@@ -3217,6 +3219,7 @@
         "vendor": "Fornitore del software"
       },
       "logShippingFailing": "Invio dei log non riuscito",
+      "hasBrokenInstall": "App mancante dopo l'aggiornamento",
       "networkIsolation": {
         "active": "Isolato"
       },

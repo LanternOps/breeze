@@ -53,6 +53,8 @@ export default function SiteDevicesTab({ site }: { site: SiteRecordSite }) {
           hashPrefix: 'devices',
           defaultColumns: ORG_TAB_COLUMN_PRESET.defaultVisible,
           testId: 'site-devices-list',
+          // The Overview's Devices tile counts every class and links here: the tab opens on all of them.
+          defaultClass: 'all',
           preset: {
             filter: { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: site.id }] },
             label: t('siteDevicesTab.presetLabel', { name: site.name }),

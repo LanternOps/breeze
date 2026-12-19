@@ -58,6 +58,11 @@ describe('SiteDevicesTab (#14516)', () => {
     expect(pinned.props?.list.preset?.openInDevicesFilter).toBeNull();
   });
 
+  it('opens on all device classes, matching the Overview tile (#14565)', () => {
+    render(<SiteDevicesTab site={site} />);
+    expect(pinned.props?.list.defaultClass).toBe('all');
+  });
+
   it('forces no class: the site filter applies to every device class', () => {
     render(<SiteDevicesTab site={site} />);
     const list = pinned.props?.list as Record<string, unknown>;

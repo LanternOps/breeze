@@ -131,6 +131,10 @@ const (
 	CmdInstallPatches  = "install_patches"
 	CmdRollbackPatches = "rollback_patches"
 	CmdDownloadPatches = "download_patches"
+	// Verified outcomes (#14130): re-read named packages (settling any saved
+	// snapshot, which can restore a version as SYSTEM) and repair one.
+	CmdVerifyPackages = "verify_packages"
+	CmdRepairPackage  = "repair_package"
 
 	// Reboot management
 	CmdScheduleReboot  = "schedule_reboot"

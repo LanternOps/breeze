@@ -355,8 +355,11 @@ suite patch sources apps/api/src/routes/partnerApi/configuration.ts
 suite patch sources apps/api/src/services/aiAgents/patchEvidence.ts
 suite patch sources apps/api/src/services/aiTools.ts
 suite patch sources apps/api/src/services/aiToolsFleet.ts
+suite patch sources apps/api/src/services/deviceDeletion.ts
+suite patch sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
 suite patch sources apps/api/src/services/devicePatchApprovalView.ts
 suite patch sources apps/api/src/services/deviceStats.ts
+suite patch sources apps/api/src/services/orgMerge.ts
 suite patch sources apps/api/src/services/portal/securityReadModel.ts
 
 # ── portal ──

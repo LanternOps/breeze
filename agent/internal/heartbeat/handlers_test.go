@@ -62,6 +62,7 @@ var allCommandTypes = []string{
 	tools.CmdPatchScan, tools.CmdInstallPatches, tools.CmdRollbackPatches,
 	tools.CmdDownloadPatches,
 	tools.CmdScheduleReboot, tools.CmdCancelReboot, tools.CmdGetRebootStatus,
+	tools.CmdVerifyPackages, tools.CmdRepairPackage,
 
 	// handlers_network.go init()
 	tools.CmdNetworkDiscovery, tools.CmdSnmpPoll, tools.CmdTopologyInterfacePoll,

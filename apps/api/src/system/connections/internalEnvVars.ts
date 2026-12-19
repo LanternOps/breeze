@@ -585,6 +585,8 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   SECURITY_POSTURE_SNAPSHOT_RETENTION_ENFORCE: 'retention enforcement switch',
   CIS_BASELINE_RESULT_RETENTION_DAYS: 'data retention window',
   CIS_BASELINE_RESULT_RETENTION_ENFORCE: 'retention enforcement switch',
+  PATCH_INSTALL_OUTCOME_RETENTION_DAYS: 'data retention window',
+  PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE: 'retention enforcement switch',
   AUTOMATION_RUN_RETENTION_DAYS: 'data retention window',
   AUTOMATION_RUN_RETENTION_ENFORCE: 'retention enforcement switch',
   REPORT_RUN_RETENTION_DAYS: 'data retention window',

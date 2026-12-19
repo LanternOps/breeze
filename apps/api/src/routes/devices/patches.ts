@@ -23,6 +23,7 @@ import {
   EFFECTIVE_PATCH_REQUIRES_REBOOT_SQL,
   EFFECTIVE_PATCH_TITLE_SQL,
 } from '../../services/patchReportedAttributes';
+import { buildInstallPatchesPayload } from '../../services/patchOutcomes/installPayload';
 import { loadDevicePatchApprovalView, type DevicePatchApprovalView } from '../../services/devicePatchApprovalView';
 import { captureException } from '../../services/sentry';
 import {
@@ -646,6 +647,10 @@ patchesRoutes.post(
         // This device's own category (the agent skips a restore point when
         // every update is a definitions update), never another tenant's.
         category: EFFECTIVE_PATCH_CATEGORY_SQL,
+        // THIS device's own reported version (#14129), sent as
+        // `expectedVersion` on a winget ref for the record only. Never the
+        // shared row's version: null when this device reported none.
+        expectedVersion: devicePatches.availableVersion,
         scope: devicePatches.scope
       })
       .from(devicePatches)
@@ -669,8 +674,11 @@ patchesRoutes.post(
     // none at all: WUA resolves the observed externalId, which matches both a
     // KB article and an exact UpdateID.
     // `scope` gates the request below; it is not part of the command payload.
-    const patchRefs = observedPatchRefs.map(({ scope: _scope, ...patch }) =>
+    const patchRefs = observedPatchRefs.map(({ scope: _scope, expectedVersion: _expectedVersion, ...patch }) =>
       patch.source === 'microsoft' ? { ...patch, packageId: null } : patch
+    );
+    const expectedVersionByPatchId = new Map(
+      observedPatchRefs.map((patch) => [patch.id, patch.expectedVersion ?? null])
     );
 
     if (patchRefs.length === 0) {
@@ -737,14 +745,34 @@ patchesRoutes.post(
       return c.json({ error: 'Failed to resolve the System Restore checkpoint policy' }, 503);
     }
 
+    // #14129: one payload builder for every install_patches creator. It adds
+    // the winget package id, expected version and restore flag, and the
+    // outcome verification flag only for an agent that can verify.
+    const decision = await buildInstallPatchesPayload({
+      orgId: device.orgId,
+      agentVersion: device.agentVersion ?? null,
+      refs: patchRefs.map(({ id, category, ...ref }) => ({
+        ...ref,
+        patchId: id,
+        ...(restorePoint ? { category } : {}),
+        expectedVersion: expectedVersionByPatchId.get(id) ?? null,
+      })),
+      base: {
+        patchIds: data.patchIds,
+        ...restorePointPayloadField(restorePoint)
+      },
+    });
+    if (!decision.ok) {
+      // Unreachable until holds ship (W3a); refuse rather than install.
+      console.warn('[devices/patches] install payload refused', { deviceId, refused: decision.refused });
+      await discardRestorePointRequest(restorePoint);
+      return c.json({ error: 'Install refused', refused: decision.refused }, 409);
+    }
+
     const queued = await queueCommandForExecution(
       deviceId,
       'install_patches',
-      {
-        patchIds: data.patchIds,
-        patches: restorePoint ? patchRefs : patchRefs.map(({ category: _category, ...ref }) => ref),
-        ...restorePointPayloadField(restorePoint)
-      },
+      decision.payload,
       {
         userId: auth.user.id,
         preferHeartbeat: false

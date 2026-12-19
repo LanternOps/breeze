@@ -155,7 +155,7 @@ describe('SiteRecordPage', () => {
       expect(await screen.findByLabelText('Site name')).toHaveValue('Draft name');
     });
 
-    it('shows "Unsaved changes" in the header while the draft is dirty, and the old page drew it on Details only', async () => {
+    it('shows "Unsaved changes" on every tab while the draft is dirty, and the status opens Details', async () => {
       grant('sites:write');
       window.location.hash = '#details';
       serve();
@@ -164,9 +164,11 @@ describe('SiteRecordPage', () => {
       expect(screen.getByTestId('site-record-save-status')).toHaveTextContent('Unsaved changes');
       await goTo('#overview');
       await screen.findByTestId('site-overview-facts');
-      expect(screen.queryByTestId('site-record-save-status')).toBeNull();
-      await goTo('#details');
-      expect(await screen.findByTestId('site-record-save-status')).toHaveTextContent('Unsaved changes');
+      const status = screen.getByTestId('site-record-save-status');
+      expect(status).toHaveTextContent('Unsaved changes');
+      fireEvent.click(status);
+      expect(await screen.findByLabelText('Site name')).toHaveValue('Draft name');
+      expect(window.location.hash).toBe('#details');
     });
 
     it('a successful Save clears the status and keeps the saved value across tabs', async () => {

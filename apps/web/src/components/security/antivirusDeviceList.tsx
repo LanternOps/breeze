@@ -4,7 +4,7 @@
  * Plan: docs/superpowers/plans/web-ui/2026-12-11-shared-list-component.md, W6b item 3.
  */
 import type { TFunction } from 'i18next';
-import type { DeviceListCountsRequest, DeviceListSecurityState, FilterCondition, FilterFieldDefinition } from '@breeze/shared';
+import type { DeviceListAntivirusState, DeviceListCountsRequest, FilterCondition, FilterFieldDefinition } from '@breeze/shared';
 import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
@@ -21,12 +21,14 @@ type T = TFunction<'security'>;
 export const ANTIVIRUS_LIST_ID = 'security.antivirus';
 
 /**
- * Healthiest first: protected, offline, at risk, unprotected. The ascending
- * order of the projection's `securityStatus.status` sort key is exactly this,
- * with the devices that sent no security report after them, in either direction.
+ * Healthiest first: protected, unknown, unprotected (#14548). The status is the
+ * antivirus-only one (real-time protection and active threats), so firewall,
+ * encryption and the device's state never move it. The ascending order of the
+ * projection's `securityStatus.antivirusStatus` sort key is exactly this, with
+ * the devices that sent no security report after them, in either direction.
  */
-export const ANTIVIRUS_STATES: readonly DeviceListSecurityState[] = ['protected', 'offline', 'at_risk', 'unprotected'];
-export const ANTIVIRUS_DEFAULT_SORT = { key: 'securityStatus.status', dir: 'asc' } as const;
+export const ANTIVIRUS_STATES: readonly DeviceListAntivirusState[] = ['protected', 'unknown', 'unprotected'];
+export const ANTIVIRUS_DEFAULT_SORT = { key: 'securityStatus.antivirusStatus', dir: 'asc' } as const;
 
 export const ANTIVIRUS_DEFAULT_COLUMNS: readonly string[] = [
   'hostname',
@@ -36,20 +38,25 @@ export const ANTIVIRUS_DEFAULT_COLUMNS: readonly string[] = [
   'antivirusRealTime',
 ];
 
-const STATE_TONE: Record<DeviceListSecurityState, PillTone> = {
+const STATE_TONE: Record<DeviceListAntivirusState, PillTone> = {
   protected: 'green',
-  at_risk: 'amber',
   unprotected: 'red',
-  offline: 'slate',
+  unknown: 'slate',
 };
 
-function stateLabel(t: T, state: DeviceListSecurityState): string {
+function stateLabel(t: T, state: DeviceListAntivirusState): string {
   switch (state) {
     case 'protected': return t('security:securityAntivirusPage.protected');
-    case 'at_risk': return t('security:securityAntivirusPage.atRisk');
     case 'unprotected': return t('security:securityAntivirusPage.unprotected');
-    case 'offline': return t('security:securityAntivirusPage.offline');
+    case 'unknown': return t('security:securityAntivirusPage.statusUnknown');
   }
+}
+
+/** The marker beside the status of a device that is offline or updating; the status itself is its last one. */
+function deviceStateLabel(t: T, status: string): string | null {
+  if (status === 'offline') return t('security:securityAntivirusPage.offline');
+  if (status === 'updating') return t('security:securityAntivirusPage.updating');
+  return null;
 }
 
 /** A provider's display name: failed collection (`unknown`) is localized; the rest are product names (#8538). */
@@ -81,15 +88,23 @@ export function antivirusColumns(t: T): ListColumn<DeviceRow>[] {
     {
       id: 'antivirusStatus',
       label: t('security:securityAntivirusPage.status'),
-      sortKey: 'securityStatus.status',
+      sortKey: 'securityStatus.antivirusStatus',
       card: 'subtitle',
       testId: 'device-col-antivirusStatus',
-      exportProjection: { projection: 'securityStatus', field: 'status' },
-      exportValue: (row) => securityStatusOf(row)?.status ?? null,
+      exportProjection: { projection: 'securityStatus', field: 'antivirusStatus' },
+      exportValue: (row) => securityStatusOf(row)?.antivirusStatus ?? null,
       cell: (row) => {
-        const status = securityStatusOf(row)?.status;
+        const status = securityStatusOf(row)?.antivirusStatus;
         if (!status) return <Blank testId={`antivirus-status-${row.id}`} />;
-        return <Pill tone={STATE_TONE[status] ?? 'slate'} testId={`antivirus-status-${row.id}`}>{stateLabel(t, status)}</Pill>;
+        const marker = deviceStateLabel(t, row.status);
+        return (
+          <span className="inline-flex items-center gap-1.5">
+            <Pill tone={STATE_TONE[status] ?? 'slate'} testId={`antivirus-status-${row.id}`}>{stateLabel(t, status)}</Pill>
+            {marker && (
+              <span className="text-xs text-muted-foreground" data-testid={`antivirus-device-state-${row.id}`}>{marker}</span>
+            )}
+          </span>
+        );
       },
     },
     {
@@ -122,7 +137,7 @@ export function antivirusFilterFields(t: T): FilterFieldDefinition[] {
       values: ANTIVIRUS_PROVIDERS.map((p) => p.id),
       labels: Object.fromEntries(ANTIVIRUS_PROVIDERS.map((p) => [p.id, providerLabel(t, p)])),
     }),
-    securityFilterField('status', t('security:securityAntivirusPage.status'), {
+    securityFilterField('antivirusStatus', t('security:securityAntivirusPage.status'), {
       values: ANTIVIRUS_STATES,
       labels: Object.fromEntries(ANTIVIRUS_STATES.map((state) => [state, stateLabel(t, state)])),
     }),
@@ -132,12 +147,12 @@ export function antivirusFilterFields(t: T): FilterFieldDefinition[] {
 }
 
 /** The status quick filter's condition, which its tile counts too. */
-const statusIs = (state: DeviceListSecurityState): FilterCondition => ({ field: 'securityStatus.status', operator: 'equals', value: state });
+const statusIs = (state: DeviceListAntivirusState): FilterCondition => ({ field: 'securityStatus.antivirusStatus', operator: 'equals', value: state });
 
 /** The status and OS selects, as one-click filters. */
 export function antivirusQuickFilters(t: T): QuickFilter[] {
   return [
-    ...(['protected', 'at_risk', 'unprotected', 'offline'] as const).map((state) =>
+    ...(['protected', 'unprotected', 'unknown'] as const).map((state) =>
       quickFilter(`status-${state}`, stateLabel(t, state), statusIs(state)),
     ),
     ...osQuickFilters({
@@ -151,14 +166,13 @@ export function antivirusQuickFilters(t: T): QuickFilter[] {
 /**
  * The tiles (#13852), one counts request: the list's total and the condition
  * of each status quick filter and of "Not reported", so each tile is the list's
- * total under that filter and the five partition the list.
+ * total under that filter and the four partition the list.
  */
 export const ANTIVIRUS_TILES = {
   total: null,
   protected: statusIs('protected'),
-  offline: statusIs('offline'),
-  atRisk: statusIs('at_risk'),
   unprotected: statusIs('unprotected'),
+  unknown: statusIs('unknown'),
   notReported: NOT_REPORTED_CONDITION,
 } satisfies TileConditions<string>;
 

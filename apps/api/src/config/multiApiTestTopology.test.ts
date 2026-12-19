@@ -247,6 +247,16 @@ describe('docker/Caddyfile.multi-api.test against docker/Caddyfile.prod', () => 
       .filter((l) => l !== 'import api_pool'), MIRROR).toEqual(tunnelSite(prod));
   });
 
+  // #14533: the default install has one upstream and must stay exactly as on
+  // main. The shipped multi-upstream block is W5a's (#14260), not this file's.
+  it('leaves the shipped proxy file with one API upstream and no balancing or health check', () => {
+    expect(prod.filter((l) => l.startsWith('reverse_proxy ') && /\bapi(-\d+)?:/.test(l)).every((l) => l === 'reverse_proxy api:3001 {'))
+      .toBe(true);
+    expect(prod.filter((l) => /^reverse_proxy api:3001 \{$/.test(l)).length).toBeGreaterThan(3);
+    expect(prod.filter((l) => /^(lb_|health_|fail_duration|max_fails|unhealthy_|to )/.test(l))).toEqual([]);
+    expect(prod.some((l) => l.includes('api_pool') || l.includes('MULTI_API_UPSTREAMS'))).toBe(false);
+  });
+
   it('reaches the worker metrics as the shipped file does', () => {
     const handler = (lines: string[]) => block(block(lines, SITE), 'handle @workerMetrics {');
     expect(handler(test), MIRROR).toEqual(handler(prod));
@@ -255,9 +265,57 @@ describe('docker/Caddyfile.multi-api.test against docker/Caddyfile.prod', () => 
   it('sends API traffic only through the health-checked two-upstream pool', () => {
     const pool = block(test, '(api_pool) {');
     expect(pool).toContain('to {$MULTI_API_UPSTREAMS:api:3001 api-2:3001}');
-    expect(pool).toContain('lb_policy least_conn');
-    expect(pool).toContain('health_uri /ready');
     expect(test.filter((l) => /^reverse_proxy .*\bapi(-2)?:/.test(l))).toEqual([]);
+  });
+
+  // #14533 (lab gate L2): what takes a process out of the rotation, and how
+  // requests are spread. src/__tests__/multiApi/proxyUpstreams.test.ts holds
+  // the behaviour against two real processes.
+  it('takes a process out only for a fault of its own, and spreads requests without counting held sockets', () => {
+    const pool = block(test, '(api_pool) {');
+    // Process-local: alive and not shutting down. `/ready` checks the database,
+    // Redis and the queues every process shares, so one shared fault emptied
+    // the pool and the proxy answered 503 itself.
+    expect(pool).toContain('health_uri /health/serving');
+    expect(pool.filter((l) => l.startsWith('health_uri '))).toHaveLength(1);
+    // `least_conn` counts every proxied agent socket, so the process holding
+    // more sockets got almost no requests and every new socket.
+    expect(pool.filter((l) => l.startsWith('lb_policy '))).toEqual(['lb_policy round_robin']);
+    // No retry and no passive ejection. A request that may have reached a
+    // process is never replayed: even a dial-failures-only retry replays a GET
+    // that a process held when it died (proxyUpstreams.test.ts measures it).
+    expect(pool.filter((l) => /^(lb_retr|lb_try_|fail_duration|max_fails|unhealthy_)/.test(l))).toEqual([]);
+    // proxyUpstreams.test.ts waits interval + timeout for a check to fail.
+    expect(pool).toContain('health_interval 2s');
+    expect(pool).toContain('health_timeout 2s');
+    // The decision on #14260: two failed checks take a process out, two passed
+    // checks bring it back (Caddy's defaults are one each).
+    expect(pool.filter((l) => l.startsWith('health_fails '))).toEqual(['health_fails 2']);
+    expect(pool.filter((l) => l.startsWith('health_passes '))).toEqual(['health_passes 2']);
+  });
+
+  // #14533 review: one rotation for plain requests and WebSocket upgrades let
+  // alternating enrolment and socket requests put every socket on one process.
+  // Upgrades get their own `reverse_proxy` (its own round robin), identical to
+  // the API route in everything else.
+  it('balances WebSocket upgrades in a rotation of their own, through the API route\'s exact handler', () => {
+    const site = block(test, SITE);
+    const apiPaths = site.find((l) => l.startsWith('@api path '))!.slice('@api path '.length);
+    // Both headers, as Node and Caddy's own proxy require for an upgrade
+    // (round 3): `Upgrade: websocket` alone is a plain request.
+    expect(block(site, '@apiUpgrade {')).toEqual([
+      `path ${apiPaths}`,
+      'header_regexp Upgrade (?i)^websocket$',
+      'header_regexp Connection (?i)(^|,)\\s*upgrade\\s*(,|$)',
+    ]);
+    expect(block(site, 'handle @apiUpgrade {')).toEqual(block(site, 'handle @api {'));
+    expect(block(site, 'handle @apiUpgrade {').filter((l) => l === 'import api_pool')).toHaveLength(1);
+    // Tried before the API route (named matchers keep file order), after its
+    // matcher line: render-caddy-api-slots.sh puts the slot and AI routes
+    // before that line, so they still win and stay on their one process.
+    const at = (line: string) => site.indexOf(line);
+    expect(at('@api path ' + apiPaths)).toBeLessThan(at('@apiUpgrade {'));
+    expect(at('handle @apiUpgrade {')).toBeLessThan(at('handle @api {'));
   });
 
 });

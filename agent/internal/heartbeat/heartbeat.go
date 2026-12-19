@@ -1513,6 +1513,9 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 		hwhealthCol:                    hwhealth.New(hwhealth.Options{DataDir: config.GetDataDir(), ExtraToolDirs: cfg.Hardware.ToolDirs}),
 		hwConfig:                       hwhealth.Config{Enabled: true, PollInterval: 10 * time.Minute, DiskHealthInterval: time.Hour},
 	}
+	// Patch outcome snapshots are authenticated with a key derived from the
+	// token; set before Recover reads them for interrupted installs (#14130).
+	setPatchOutcomeKeySource(secToken)
 	// Before any websocket exists, so the first connect's outbox flush carries
 	// a failed result for every command the previous process died running
 	// (#8296).
@@ -8577,6 +8580,11 @@ type patchCommandRef struct {
 	// restore-point block (#4609 W07); "" when absent. Only the
 	// definitions-update checkpoint skip reads it.
 	Category string
+	// Verified-install inputs (#14130, contract C1). Read only on the
+	// verified path, which needs outcomeVerification >= 1 on the command.
+	ExpectedVersion  string
+	HeldVersions     []string
+	RestoreOnMissing bool
 }
 
 // patchBeforeInstallFunc runs immediately before one patch is installed — see
@@ -8585,12 +8593,13 @@ type patchCommandRef struct {
 type patchBeforeInstallFunc func(ref patchCommandRef, providerCategory string)
 
 func (h *Heartbeat) executePatchInstallCommand(payload map[string]any, rollback bool) tools.CommandResult {
-	return h.executePatchInstall(payload, rollback, nil)
+	return h.executePatchInstall("", payload, rollback, nil)
 }
 
-// executePatchInstall is executePatchInstallCommand with an optional
-// before-install hook (install only; rollback never calls it).
-func (h *Heartbeat) executePatchInstall(payload map[string]any, rollback bool, before patchBeforeInstallFunc) tools.CommandResult {
+// executePatchInstall is executePatchInstallCommand with the command id (which
+// keys verified-install snapshots) and an optional before-install hook
+// (install only; rollback never calls it).
+func (h *Heartbeat) executePatchInstall(commandID string, payload map[string]any, rollback bool, before patchBeforeInstallFunc) tools.CommandResult {
 	start := time.Now()
 	if h.patchMgr == nil || len(h.patchMgr.ProviderIDs()) == 0 {
 		return tools.NewErrorResult(fmt.Errorf("no patch providers available"), time.Since(start).Milliseconds())
@@ -8639,6 +8648,46 @@ func (h *Heartbeat) executePatchInstall(payload map[string]any, rollback bool, b
 			ref := ref
 			hook = func(providerCategory string) { before(ref, providerCategory) }
 		}
+
+		if verifier, localID, ok := h.verifiedInstallerFor(payload, installID); ok {
+			// #14130: read before and after, classify, restore once on
+			// missing. Only with outcomeVerification >= 1 from the server.
+			req := patching.VerifiedInstallRequest{
+				CommandID:        commandID,
+				PackageID:        localID,
+				ExpectedVersion:  ref.ExpectedVersion,
+				HeldVersions:     ref.HeldVersions,
+				RestoreOnMissing: ref.RestoreOnMissing,
+				PatchRef:         map[string]string{"id": ref.ID, "source": ref.Source, "externalId": ref.ExternalID, "title": ref.Title},
+			}
+			if hook != nil {
+				req.BeforeInstall = func() { hook("") }
+			}
+			vr := verifier.InstallVerified(req)
+			result := patchCommandResultFields(ref, installID)
+			switch {
+			case vr.Err != nil:
+				failedCount++
+				result["status"] = "failed"
+				result["error"] = vr.Err.Error()
+			case vr.Skipped:
+				skippedCount++
+				result["status"] = "skipped"
+				result["skipReason"] = vr.SkipReason
+				result["rebootRequired"] = false
+				result["message"] = vr.Message
+			default:
+				successCount++
+				rebootRequired = rebootRequired || vr.RebootRequired
+				result["status"] = "installed"
+				result["rebootRequired"] = vr.RebootRequired
+				result["message"] = vr.Message
+			}
+			addVerifiedOutcomeFields(result, vr)
+			results = append(results, result)
+			continue
+		}
+
 		installResult, err := h.patchMgr.InstallWithHook(installID, hook)
 		if err != nil {
 			failedCount++
@@ -8682,6 +8731,8 @@ func (h *Heartbeat) executePatchInstall(payload map[string]any, rollback bool, b
 	}
 	if rollback {
 		summary["rolledBackCount"] = successCount
+	} else if payloadOutcomeVerification(payload) >= 1 {
+		summary["outcomeVerification"] = patchOutcomeVerificationVersion
 	}
 
 	// Post-install rescan: trigger an immediate patch inventory so the
@@ -8780,6 +8831,10 @@ func (h *Heartbeat) patchRefsFromPayload(payload map[string]any) []patchCommandR
 				PackageID:  tools.GetPayloadString(obj, "packageId", ""),
 				Title:      tools.GetPayloadString(obj, "title", ""),
 				Category:   tools.GetPayloadString(obj, "category", ""),
+
+				ExpectedVersion:  tools.GetPayloadString(obj, "expectedVersion", ""),
+				HeldVersions:     tools.GetPayloadStringSlice(obj, "heldVersions"),
+				RestoreOnMissing: tools.GetPayloadBool(obj, "restoreOnMissing", false),
 			}
 			key := fmt.Sprintf("%s|%s|%s", ref.ID, ref.Source, ref.ExternalID)
 			if key == "||" {

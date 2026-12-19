@@ -128,10 +128,9 @@ func (m *PatchManager) InstallWithHook(patchID string, before BeforeInstallFunc)
 		}
 		result, err = provider.Install(localID)
 	}
-	if err != nil {
-		return InstallResult{}, err
-	}
-
+	// A provider's result is kept on error too, ids normalised, so structured
+	// detail it filled in is not lost (#14130). Callers that only read err
+	// are unaffected.
 	if result.Provider == "" {
 		result.Provider = providerID
 	}
@@ -141,7 +140,7 @@ func (m *PatchManager) InstallWithHook(patchID string, before BeforeInstallFunc)
 		result.PatchID = m.formatPatchID(providerID, result.PatchID)
 	}
 
-	return result, nil
+	return result, err
 }
 
 // Uninstall removes a patch by ID.
