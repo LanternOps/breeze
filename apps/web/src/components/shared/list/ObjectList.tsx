@@ -239,6 +239,13 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     shownSourceKey.current = sourceKey;
     update({ page: 1 });
   }, [sourceKey, update]);
+  // A narrowing of the same rows starts at page 1 too, the same way.
+  const shownNarrowKey = useRef(narrowKey);
+  useIsomorphicLayoutEffect(() => {
+    if (shownNarrowKey.current === narrowKey) return;
+    shownNarrowKey.current = narrowKey;
+    update({ page: 1 });
+  }, [narrowKey, update]);
 
   const orgRequired = requiresOrg && ctx.scope === 'all';
   const scopeKey = `${ctx.scope}:${ctx.orgId ?? ''}`;
@@ -246,14 +253,15 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   // of either is another set of rows, never shown as the next one's. Kept
   // apart from `scopeKey`, which the selection's reset key reads on its own.
   const dataKey = JSON.stringify([scopeKey, sourceKey]);
-  // In the render where the source changes, the page-1 reset above has not
-  // run yet: the query asks for page 1 already, so the change sends one request.
-  const sourceChanging = shownSourceKey.current !== sourceKey;
+  // In the render where the source or the narrowing changes, the page-1 resets
+  // above have not run yet: the query asks for page 1 already, so the change
+  // sends one request.
+  const rowsChanging = shownSourceKey.current !== sourceKey || shownNarrowKey.current !== narrowKey;
   const queryState: ListQueryState = {
     filter: hash.filter,
     search: hash.search,
     sort,
-    page: sourceChanging ? 1 : hash.page,
+    page: rowsChanging ? 1 : hash.page,
     pageSize,
     cls: hash.cls ?? undefined,
     groupIds: hash.groupIds.length > 0 ? hash.groupIds : undefined,
@@ -275,12 +283,6 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const userFiltered =
     (hash.filter?.conditions.length ?? 0) > 0 || hash.search !== '' || hash.groupIds.length > 0 || hash.cls !== null;
   const resetKey = JSON.stringify([hash.filter, hash.search, hash.cls, hash.groupIds, scopeKey, sourceKey, narrowKey, selectionKey]);
-  const shownNarrowKey = useRef(narrowKey);
-  useIsomorphicLayoutEffect(() => {
-    if (shownNarrowKey.current === narrowKey) return;
-    shownNarrowKey.current = narrowKey;
-    update({ page: 1 });
-  }, [narrowKey, update]);
   const staticRows = source.kind === 'static' ? source.rows : null;
   // A static source holds every row, so a tick on a row that left it is dropped.
   const presentIds = useMemo(
@@ -368,11 +370,13 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const sortToSave = useRef<ListSort | null | undefined>(undefined);
   const setSort = (key: string) => {
     const next: ListSort = sort?.key === key && sort.dir === 'asc' ? { key, dir: 'desc' } : { key, dir: 'asc' };
-    update({ sort: next });
+    // Another order starts at page 1. Only here, not in the hash state: the saved
+    // sort written into a deep link on load must keep the page it names.
+    update({ sort: next, page: 1 });
     sortToSave.current = next;
   };
   const setCardSort = (next: ListSort | null) => {
-    update({ sort: next });
+    update({ sort: next, page: 1 });
     sortToSave.current = next;
   };
   const shownSort = data.shownState?.sort;
