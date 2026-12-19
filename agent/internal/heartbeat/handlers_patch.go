@@ -31,6 +31,7 @@ const (
 func init() {
 	handlerRegistry[tools.CmdPatchScan] = handlePatchScan
 	handlerRegistry[tools.CmdInstallPatches] = handleInstallPatches
+	interruptedResultBodies[tools.CmdInstallPatches] = patchInterruptedResultBody
 	handlerRegistry[tools.CmdRollbackPatches] = handleRollbackPatches
 	handlerRegistry[tools.CmdDownloadPatches] = handleDownloadPatches
 	handlerRegistry[tools.CmdScheduleReboot] = handleScheduleReboot
@@ -235,7 +236,7 @@ func handleInstallPatches(h *Heartbeat, cmd Command) (result tools.CommandResult
 		}
 		takeCheckpoint(cp)
 	}
-	result = h.executePatchInstall(cmd.Payload, false, before)
+	result = h.executePatchInstall(cmd.ID, cmd.Payload, false, before)
 	if sawDefinitions.Load() {
 		// No-op once a checkpoint was taken: only an all-definitions command
 		// that installed something is reported this way.
