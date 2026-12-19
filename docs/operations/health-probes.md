@@ -142,8 +142,10 @@ one such permit. The probe is bounded end to end:
   starts: each evaluation reports `db` not ready at once, without a
   connection. A database that hangs therefore holds at most one abandoned probe
   connection per process. The next evaluation after it ends runs a fresh probe.
-  If the database cannot be reached at all, the abandoned connection ends with
-  TCP keepalive, and `/ready` stays not ready until then.
+  If the database cannot be reached at all, or the probe hung before it could
+  read its identity (a hung BEGIN or prologue, so nothing is terminated), the
+  abandoned connection ends with the server's timeouts or TCP keepalive, and
+  `/ready` stays not ready until then.
 - `/ready` reports the database ready only after the probe's COMMIT
   succeeded.
 
