@@ -981,8 +981,7 @@ func TestSettleSnapshotOlderThanADayNeverRestores(t *testing.T) {
 // phase is never restored again.
 func TestRestorePersistsRestoringPhaseBeforeInstalling(t *testing.T) {
 	stubUninstallSequence(t, zipKey, nil)
-	var h *verifiedHarness
-	h = newVerifiedHarness(t, missingScript(t,
+	h := newVerifiedHarness(t, missingScript(t,
 		wingetFixture(t, "pinned-upgrade"),
 		wingetFixture(t, "upgrade-offered.A"),
 	), nil)
