@@ -2,6 +2,18 @@ import { sql } from 'drizzle-orm';
 import type { HoldReasonCode, PatchProvider } from '@breeze/shared';
 import { db } from '../../db';
 import { providerKeyString, type ProviderKey } from '../patchOutcomes/providerKey';
+import type { HeldVersion, HeldVersionIndex, HeldVersionOrigin } from './match';
+
+export {
+  findHeld,
+  heldForDevice,
+  heldVersionsOf,
+  longestHold,
+  normalizeHeldVersion,
+  type HeldVersion,
+  type HeldVersionIndex,
+  type HeldVersionOrigin,
+} from './match';
 
 /**
  * The one reader of held versions (#14129, plan W3a, contracts C6 and C7).
@@ -16,20 +28,6 @@ import { providerKeyString, type ProviderKey } from '../patchOutcomes/providerKe
  * version a caller asks about must be the one THIS device was offered
  * (`device_patches.available_version`), never one read from the shared `patches` row.
  */
-
-export type HeldVersionOrigin = 'partner_auto' | 'partner_manual' | 'advisory';
-
-export type HeldVersion = {
-  provider: PatchProvider;
-  packageId: string;
-  version: string;
-  origin: HeldVersionOrigin;
-  reasonCode: HoldReasonCode;
-  expiresAt: Date | null;
-};
-
-/** Key = `providerKeyString(key)`. A package with no held version has no entry. */
-export type HeldVersionIndex = Map<string, HeldVersion[]>;
 
 /** Anything that can run a raw statement: `db`, a transaction, or the claim's own reader. */
 export type HeldVersionsExecutor = Pick<typeof db, 'execute'>;
@@ -52,11 +50,6 @@ function toOrigin(origin: string): HeldVersionOrigin {
 function toDate(value: Date | string | null): Date | null {
   if (value === null || value === undefined) return null;
   return value instanceof Date ? value : new Date(value);
-}
-
-/** Normalises a version for comparison: trimmed, lower-cased. */
-export function normalizeHeldVersion(version: string): string {
-  return version.trim().toLowerCase();
 }
 
 /**
@@ -111,17 +104,4 @@ export async function loadHeldVersions(
     }
   }
   return index;
-}
-
-/** Every held version of one package (empty when none). */
-export function heldVersionsOf(index: HeldVersionIndex, key: ProviderKey): HeldVersion[] {
-  return index.get(providerKeyString(key)) ?? [];
-}
-
-/** The hold on exactly `version` of `key`, or null. A null or blank version is never "held" here. */
-export function findHeld(index: HeldVersionIndex, key: ProviderKey, version: string | null): HeldVersion | null {
-  if (version === null) return null;
-  const wanted = normalizeHeldVersion(version);
-  if (wanted === '') return null;
-  return heldVersionsOf(index, key).find((h) => normalizeHeldVersion(h.version) === wanted) ?? null;
 }

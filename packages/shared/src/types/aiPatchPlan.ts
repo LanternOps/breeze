@@ -230,6 +230,13 @@ export const PATCH_INELIGIBLE_REASONS = [
   'held_by_deferral',
   'blocked_by_category',
   'blocked_by_app_rule',
+  /**
+   * The version THIS device is offered (its own `available_version`) is held
+   * for the partner (`patch_version_holds`, #14133): a manual hold, or an
+   * automatic one when the ring follows them. A device that reported no version
+   * is held when the package has any held version. Beats a manual approval.
+   */
+  'held_version',
   /** The ring's Windows feature-update policy (block, or a pin on another release) excludes this feature release. */
   'blocked_by_feature_update_policy',
   /** A vendor lane is really delivering this driver or firmware on this device, so Breeze patch jobs leave it to the lane (spec 4.6). */

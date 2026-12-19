@@ -83,6 +83,12 @@ vi.mock('../../services/commandAudit', () => ({
   commandAuditDetails: vi.fn((id: string, type: string) => ({ commandId: id, commandType: type })),
 }));
 
+const { loadHeldMock } = vi.hoisted(() => ({ loadHeldMock: vi.fn() }));
+vi.mock('../../services/patchHolds/resolver', async () => {
+  const match = await vi.importActual<typeof import('../../services/patchHolds/match')>('../../services/patchHolds/match');
+  return { ...match, loadHeldVersions: (...a: unknown[]) => loadHeldMock(...a) };
+});
+
 import { softwareActionsRoutes } from './softwareActions';
 import { getDeviceWithOrgCheck } from './helpers';
 import { writeRouteAudit } from '../../services/auditEvents';
@@ -93,9 +99,91 @@ describe('device software actions routes', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    loadHeldMock.mockResolvedValue(new Map());
     queueCommandForExecutionMock.mockReset();
     app = new Hono();
     app.route('/devices', softwareActionsRoutes);
+  });
+
+  describe('POST /devices/:id/software/update: version holds (#14133)', () => {
+    const windowsDevice = { id: 'device-1', orgId: 'org-123', siteId: null, hostname: 'host-1', status: 'online', osType: 'windows' };
+    function firefoxHeld(...versions: string[]) {
+      loadHeldMock.mockResolvedValue(new Map([['winget:mozilla.firefox', versions.map((version) => ({
+        provider: 'winget', packageId: 'Mozilla.Firefox', version, origin: 'partner_manual', reasonCode: 'manual', expiresAt: null,
+      }))]]));
+    }
+    function update(body: Record<string, unknown>) {
+      (getDeviceWithOrgCheck as ReturnType<typeof vi.fn>).mockResolvedValue(windowsDevice);
+      queueCommandForExecutionMock.mockResolvedValue({ command: { id: 'cmd-h', status: 'pending' } });
+      return app.request('/devices/device-1/software/update', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    }
+
+    it('a held pinned version is 409 held_version and nothing is queued', async () => {
+      firefoxHeld('125.0');
+      const res = await update({ name: 'Mozilla Firefox', packageId: 'Mozilla.Firefox', version: '125.0' });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({
+        code: 'held_version',
+        held: [{ packageId: 'Mozilla.Firefox', version: '125.0', reasonCode: 'manual', expiresAt: null }],
+      });
+      expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+      expect(loadHeldMock).toHaveBeenCalledWith('org-123', [{ provider: 'winget', packageId: 'Mozilla.Firefox' }]);
+    });
+
+    it('an unpinned update of a package with any held version is 409 (the server cannot pin it)', async () => {
+      firefoxHeld('125.0');
+      const res = await update({ name: 'Mozilla Firefox', packageId: 'Mozilla.Firefox' });
+      expect(res.status).toBe(409);
+      expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+    });
+
+    it('a pinned version that is not held is queued', async () => {
+      firefoxHeld('125.0');
+      const res = await update({ name: 'Mozilla Firefox', packageId: 'Mozilla.Firefox', version: '126.0' });
+      expect(res.status).toBe(200);
+    });
+
+    it('with confirmHeld the update is queued and the override audited', async () => {
+      firefoxHeld('125.0');
+      const res = await update({
+        name: 'Mozilla Firefox', packageId: 'Mozilla.Firefox', version: '125.0', confirmHeld: [{ version: '125.0' }],
+      });
+      expect(res.status).toBe(200);
+      expect(queueCommandForExecutionMock).toHaveBeenCalledWith(
+        'device-1', 'software_update',
+        { name: 'Mozilla Firefox', version: '125.0', packageId: 'Mozilla.Firefox', source: 'device_software_tab' },
+        expect.anything(),
+      );
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        action: 'device.software.update.held_override',
+        details: expect.objectContaining({ commandId: 'cmd-h', packageId: 'Mozilla.Firefox', versions: ['125.0'] }),
+      }));
+    });
+
+    it('an update without a package id reads no holds', async () => {
+      const res = await update({ name: 'Mozilla Firefox' });
+      expect(res.status).toBe(200);
+      expect(loadHeldMock).not.toHaveBeenCalled();
+    });
+
+    it('a malformed confirmHeld version is 400', async () => {
+      const res = await update({ name: 'Mozilla Firefox', packageId: 'Mozilla.Firefox', confirmHeld: [{ version: '-x' }] });
+      expect(res.status).toBe(400);
+    });
+
+    it('the uninstall route does not accept confirmHeld', async () => {
+      (getDeviceWithOrgCheck as ReturnType<typeof vi.fn>).mockResolvedValue(windowsDevice);
+      const res = await app.request('/devices/device-1/software/uninstall', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Mozilla Firefox', confirmHeld: [{ version: '125.0' }] }),
+      });
+      expect(res.status).toBe(400);
+    });
   });
 
   describe('POST /devices/:id/software/update', () => {

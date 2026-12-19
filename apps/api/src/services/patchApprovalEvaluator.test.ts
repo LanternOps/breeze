@@ -44,7 +44,10 @@ import { resolveApprovedPatchesForDevice } from './patchEligibility';
 import { canonicalAppRuleKey } from '@breeze/shared';
 
 // Compile-time checks: deprecated alias and exported source list stay usable.
-const _aliasCheck: RingConfig = { ringId: null, categoryRules: [], autoApprove: {}, deferralDays: 0 };
+const _aliasCheck: RingConfig = {
+  ringId: null, categoryRules: [], autoApprove: {}, deferralDays: 0,
+  holdFailingVersions: true, restorePreviousOnMissing: true,
+};
 const _aliasCheck2: ApprovalEvaluationConfig = _aliasCheck;
 void _aliasCheck2;
 void THIRD_PARTY_PATCH_SOURCES;
@@ -268,6 +271,8 @@ const baseRing: RingConfig = {
   categoryRules: [],
   autoApprove: { enabled: true, severities: ['critical', 'important', 'moderate', 'low'] },
   deferralDays: 0,
+  holdFailingVersions: true,
+  restorePreviousOnMissing: true,
 };
 
 describe('resolveApprovedPatchesForDevice source filtering', () => {
@@ -342,6 +347,8 @@ describe('resolveApprovedPatchesForDevice source filtering', () => {
       categoryRules: [],
       autoApprove: {},
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['os'],
     });
 
@@ -365,6 +372,8 @@ describe('app rules in resolveApprovedPatchesForDevice', () => {
       categoryRules: [],
       autoApprove: {},
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['third_party'],
       apps: [{ source: 'third_party', packageId: 'Mozilla.Firefox', action: 'block' }],
     });
@@ -386,6 +395,8 @@ describe('app rules in resolveApprovedPatchesForDevice', () => {
       categoryRules: [],
       autoApprove: {},
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['third_party'],
       apps: [{ source: 'third_party', packageId: 'VideoLAN.VLC', action: 'pin', pinnedVersion: '3.0.20' }],
     });
@@ -404,6 +415,8 @@ describe('app rules in resolveApprovedPatchesForDevice', () => {
       categoryRules: [],
       autoApprove: {},
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['third_party'],
       apps: [{ source: 'third_party', packageId: 'Mozilla.Firefox', action: 'block' }],
     });
@@ -424,6 +437,8 @@ describe('app rules in resolveApprovedPatchesForDevice', () => {
         categoryRules: [],
         autoApprove: {},
         deferralDays: 0,
+        holdFailingVersions: true,
+        restorePreviousOnMissing: true,
         sources: ['third_party'],
         apps: [{ source: 'third_party', packageId: 'VideoLAN.VLC', action: 'pin', pinnedVersion: '3.0.20' }],
       });
@@ -453,6 +468,8 @@ describe('app rules in resolveApprovedPatchesForDevice', () => {
       // the same policy-sources + ring-toggle legs as Priority 3.
       autoApprove: { enabled: true, severities: [], thirdPartyApps: true },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['third_party'],
       apps: [{ source: 'third_party', packageId: 'Mozilla.Firefox', action: 'block' }],
     });
@@ -605,6 +622,8 @@ describe('category rule canonicalization (definition/definitions)', () => {
     categoryRules,
     autoApprove: { enabled: false, severities: [] },
     deferralDays: 0,
+    holdFailingVersions: true,
+    restorePreviousOnMissing: true,
   });
 
   it('legacy singular "definition" rule matches the agent\'s "definitions" category', async () => {
@@ -654,6 +673,8 @@ describe('ring-less path: only manual approvals apply', () => {
       categoryRules: [],
       autoApprove: {},
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['third_party'],
     });
 
@@ -671,6 +692,8 @@ describe('ring-less path: only manual approvals apply', () => {
       categoryRules: [],
       autoApprove: {},
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toHaveLength(1);
@@ -686,6 +709,8 @@ describe('ring-less path: only manual approvals apply', () => {
       categoryRules: [],
       autoApprove: {},
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toEqual([]);
@@ -702,6 +727,8 @@ describe('ring-less path: only manual approvals apply', () => {
       categoryRules: [],
       autoApprove: {},
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['os'],
     });
 
@@ -719,6 +746,8 @@ describe('"third_party_app" as a literal category (virtual source-matching remov
     categoryRules: [{ category: 'third_party_app', autoApprove: true }],
     autoApprove: {},
     deferralDays: 0,
+    holdFailingVersions: true,
+    restorePreviousOnMissing: true,
   };
 
   // Dual consent granted (policy sources + ring toggle) so the category rule
@@ -729,6 +758,8 @@ describe('"third_party_app" as a literal category (virtual source-matching remov
     categoryRules: [{ category: 'third_party_app', autoApprove: true }],
     autoApprove: { enabled: true, severities: [], thirdPartyApps: true },
     deferralDays: 0,
+    holdFailingVersions: true,
+    restorePreviousOnMissing: true,
     sources: ['third_party'],
   };
 
@@ -900,6 +931,8 @@ describe('category rules — repaired semantics (#spec 2026-08-04)', () => {
       categoryRules: [{ category: 'security', autoApprove: true, autoApproveSeverities: ['critical'] }],
       autoApprove: {},
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toEqual([]);
@@ -916,6 +949,8 @@ describe('category rules — repaired semantics (#spec 2026-08-04)', () => {
       categoryRules: [{ category: 'security', autoApprove: true, autoApproveSeverities: ['critical'], severityFilter: ['low'] }],
       autoApprove: {},
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
     expect(refused).toEqual([]);
 
@@ -928,6 +963,8 @@ describe('category rules — repaired semantics (#spec 2026-08-04)', () => {
       categoryRules: [{ category: 'security', autoApprove: true, autoApproveSeverities: ['critical'], severityFilter: ['low'] }],
       autoApprove: {},
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
     expect(approved).toHaveLength(1);
     expect(approved[0]?.approvalReason).toBe('category_rule');
@@ -944,6 +981,8 @@ describe('category rules — repaired semantics (#spec 2026-08-04)', () => {
       categoryRules: [{ category: 'security', autoApprove: true, severityFilter: ['critical'] }],
       autoApprove: {},
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(approved.map((r) => r.patchId)).toEqual([P1]);
@@ -959,6 +998,8 @@ describe('category rules — repaired semantics (#spec 2026-08-04)', () => {
       categoryRules: [{ category: 'security', autoApprove: true, severityFilter: ['critical'] }],
       autoApprove: {},
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(notApproved).toEqual([]);
@@ -975,6 +1016,8 @@ describe('category rules — repaired semantics (#spec 2026-08-04)', () => {
       categoryRules: [{ category: 'security', autoApprove: false }],
       autoApprove: { enabled: true, severities: ['critical'] },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toEqual([]);
@@ -991,6 +1034,8 @@ describe('category rules — repaired semantics (#spec 2026-08-04)', () => {
       categoryRules: [{ category: 'third_party_app', autoApprove: true }],
       autoApprove: { enabled: false, severities: [] },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['os', 'third_party'],
     });
 
@@ -1016,6 +1061,8 @@ describe('category rule autoApproveUnrated (#3758)', () => {
       ],
       autoApprove: { enabled: false, severities: [], deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toHaveLength(1);
@@ -1035,6 +1082,8 @@ describe('category rule autoApproveUnrated (#3758)', () => {
       ],
       autoApprove: { enabled: false, severities: [], deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toEqual([]);
@@ -1057,6 +1106,8 @@ describe('category rule autoApproveUnrated (#3758)', () => {
       ],
       autoApprove: { enabled: false, severities: [], deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toHaveLength(1);
@@ -1076,6 +1127,8 @@ describe('category rule autoApproveUnrated (#3758)', () => {
       ],
       autoApprove: { enabled: false, severities: [], deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toEqual([]);
@@ -1104,6 +1157,8 @@ describe('category rule autoApproveUnrated (#3758)', () => {
       ],
       autoApprove: { enabled: false, severities: [], deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toEqual([]);
@@ -1124,6 +1179,8 @@ describe('ring-level auto-approve', () => {
       categoryRules: [],
       autoApprove: { enabled: true, severities: ['critical', 'important'], deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toHaveLength(1);
@@ -1138,6 +1195,8 @@ describe('ring-level auto-approve', () => {
       categoryRules: [],
       autoApprove: { enabled: true, severities: ['critical', 'important'], deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toEqual([]);
@@ -1152,6 +1211,8 @@ describe('ring-level auto-approve', () => {
       categoryRules: [],
       autoApprove: { enabled: true, severities: ['critical'], deferralDays: 7 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toEqual([]);
@@ -1166,6 +1227,8 @@ describe('ring-level auto-approve', () => {
       categoryRules: [],
       autoApprove: { enabled: true, severities: ['critical'], deferralDays: 7 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toHaveLength(1);
@@ -1182,6 +1245,8 @@ describe('ring-level auto-approve', () => {
         categoryRules: [],
         autoApprove: { enabled: true, severities: ['critical'], deferralDays: 7 },
         deferralDays: 0,
+        holdFailingVersions: true,
+        restorePreviousOnMissing: true,
       });
 
       expect(result).toEqual([]);
@@ -1209,6 +1274,8 @@ describe('ring-level auto-approve', () => {
       categoryRules: [],
       autoApprove: true,
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toEqual([]);
@@ -1231,6 +1298,8 @@ describe('ring-level auto-approve', () => {
       categoryRules: [],
       autoApprove: { enabled: true, severities: [], deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toEqual([]);
@@ -1253,6 +1322,8 @@ describe('ring-level auto-approve', () => {
       categoryRules: [],
       autoApprove: { enabled: true, severities: ['critical'], deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     // Only the critical patch auto-approves; the null-severity one is held.
@@ -1268,6 +1339,8 @@ describe('ring-level auto-approve', () => {
       categoryRules: [],
       autoApprove: { enabled: true, severities: ['critical'], deferralDays: 0, autoApproveUnrated: true },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toHaveLength(1);
@@ -1282,6 +1355,8 @@ describe('ring-level auto-approve', () => {
       categoryRules: [],
       autoApprove: { enabled: true, severities: ['critical'], deferralDays: 0, autoApproveUnrated: true },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toHaveLength(1);
@@ -1296,6 +1371,8 @@ describe('ring-level auto-approve', () => {
       categoryRules: [],
       autoApprove: { enabled: true, severities: ['critical'], deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toEqual([]);
@@ -1313,6 +1390,8 @@ describe('ring-level auto-approve', () => {
       categoryRules: [],
       autoApprove: { enabled: true, severities: [], deferralDays: 0, thirdPartyApps: true, autoApproveUnrated: true },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toEqual([]);
@@ -1329,6 +1408,8 @@ describe('ring-level auto-approve', () => {
       categoryRules: [],
       autoApprove: { enabled: true, severities: ['critical'], deferralDays: 5, autoApproveUnrated: true },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toEqual([]);
@@ -1342,6 +1423,8 @@ describe('ring-level auto-approve', () => {
       categoryRules: [],
       autoApprove: { enabled: false, severities: [], deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toEqual([]);
@@ -1368,6 +1451,8 @@ describe('partner-scoped approval evaluation', () => {
       categoryRules: [],
       autoApprove: {},
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toEqual([]);
@@ -1391,6 +1476,8 @@ describe('partner-scoped approval evaluation', () => {
       categoryRules: [],
       autoApprove: { enabled: false },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toHaveLength(1);
@@ -1410,6 +1497,8 @@ describe('partner-scoped approval evaluation', () => {
       categoryRules: [],
       autoApprove: { enabled: false },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toHaveLength(1);
@@ -1427,6 +1516,8 @@ describe('partner-scoped approval evaluation', () => {
       categoryRules: [],
       autoApprove: { enabled: true, severities: ['critical'], deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toHaveLength(1);
@@ -1448,6 +1539,8 @@ describe('partner-scoped approval evaluation', () => {
       // ring auto-approve that would have approved if ring wasn't dropped
       autoApprove: { enabled: true, severities: ['critical'], deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     // Ring was dropped → ring auto-approve never runs → nothing approved
@@ -1466,6 +1559,8 @@ describe('partner-scoped approval evaluation', () => {
       categoryRules: [],
       autoApprove: { enabled: true, severities: ['critical'], deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toHaveLength(1);
@@ -1486,6 +1581,8 @@ describe('partner-scoped approval evaluation', () => {
       categoryRules: [],
       autoApprove: { enabled: true, severities: ['critical'], deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
 
     expect(result).toHaveLength(1);
@@ -1666,6 +1763,8 @@ describe('third-party severity exemption for ring auto-approve (#2218)', () => {
     categoryRules: [],
     autoApprove: { enabled: true, severities: ['critical', 'important'], deferralDays: 0 },
     deferralDays: 0,
+    holdFailingVersions: true,
+    restorePreviousOnMissing: true,
     sources: ['os', 'third_party'],
   };
 
@@ -1785,6 +1884,8 @@ describe('deferral first-seen fallback for third-party patches (#2218)', () => {
     categoryRules: [],
     autoApprove: { enabled: true, severities: ['critical'], deferralDays: 7 },
     deferralDays: 0,
+    holdFailingVersions: true,
+    restorePreviousOnMissing: true,
     sources: ['third_party'],
   };
 
@@ -1922,6 +2023,8 @@ describe('deferral first-seen fallback for third-party patches (#2218)', () => {
       categoryRules: [{ category: 'third_party_app', autoApprove: true, deferralDaysOverride: 7 }],
       autoApprove: { enabled: true, severities: [], thirdPartyApps: true },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['third_party'],
     });
     expect(held).toEqual([]);
@@ -1937,6 +2040,8 @@ describe('deferral first-seen fallback for third-party patches (#2218)', () => {
       categoryRules: [{ category: 'third_party_app', autoApprove: true, deferralDaysOverride: 7 }],
       autoApprove: { enabled: true, severities: [], thirdPartyApps: true },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['third_party'],
     });
     expect(approved).toHaveLength(1);
@@ -1961,6 +2066,8 @@ describe('ring auto-approve — third-party dual consent (#spec 2026-08-04)', ()
       categoryRules: [],
       autoApprove: { enabled: true, severities: [], thirdPartyApps: true, deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['os', 'third_party'],
     });
 
@@ -1979,6 +2086,8 @@ describe('ring auto-approve — third-party dual consent (#spec 2026-08-04)', ()
       categoryRules: [],
       autoApprove: { enabled: true, severities: ['critical'], thirdPartyApps: false, deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['os', 'third_party'],
     });
 
@@ -1996,6 +2105,8 @@ describe('ring auto-approve — third-party dual consent (#spec 2026-08-04)', ()
       categoryRules: [],
       autoApprove: { enabled: true, severities: [], thirdPartyApps: true, deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: undefined,
     });
 
@@ -2016,6 +2127,8 @@ describe('ring auto-approve — third-party dual consent (#spec 2026-08-04)', ()
       categoryRules: [],
       autoApprove: { enabled: true, severities: [], thirdPartyApps: true, deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['os', 'third_party'],
     });
 
@@ -2034,6 +2147,8 @@ describe('ring auto-approve — third-party dual consent (#spec 2026-08-04)', ()
       categoryRules: [],
       autoApprove: { enabled: true, severities: [], thirdPartyApps: true, deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['os', 'third_party'],
     });
 
@@ -2053,6 +2168,8 @@ describe('ring auto-approve — third-party dual consent (#spec 2026-08-04)', ()
       categoryRules: [],
       autoApprove: { enabled: true, severities: [], thirdPartyApps: true, deferralDays: 0, thirdPartyDeferralDays: 7 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['os', 'third_party'],
     });
     expect(held).toEqual([]);
@@ -2068,6 +2185,8 @@ describe('ring auto-approve — third-party dual consent (#spec 2026-08-04)', ()
       categoryRules: [],
       autoApprove: { enabled: true, severities: [], thirdPartyApps: true, deferralDays: 0, thirdPartyDeferralDays: 7 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['os', 'third_party'],
     });
     expect(approved).toHaveLength(1);
@@ -2086,6 +2205,8 @@ describe('ring auto-approve — third-party dual consent (#spec 2026-08-04)', ()
       categoryRules: [],
       autoApprove: { enabled: true, severities: [], thirdPartyApps: true, deferralDays: 7, thirdPartyDeferralDays: null },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['os', 'third_party'],
     });
     expect(heldViaInherit).toEqual([]);
@@ -2103,6 +2224,8 @@ describe('ring auto-approve — third-party dual consent (#spec 2026-08-04)', ()
       categoryRules: [],
       autoApprove: { enabled: true, severities: [], thirdPartyApps: true, deferralDays: 7, thirdPartyDeferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['os', 'third_party'],
     });
     expect(result).toHaveLength(1);
@@ -2122,6 +2245,8 @@ describe('ring auto-approve — third-party dual consent (#spec 2026-08-04)', ()
       categoryRules: [],
       autoApprove: { enabled: true, severities: ['critical'], thirdPartyApps: false, deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['os', 'third_party'],
     });
     expect(result.map((r) => r.patchId)).toEqual([P1]);
@@ -2138,6 +2263,8 @@ describe('ring auto-approve — third-party dual consent (#spec 2026-08-04)', ()
       categoryRules: [{ category: 'homebrew', autoApprove: true }],
       autoApprove: { enabled: true, severities: [], thirdPartyApps: false },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['third_party'],
     });
     expect(result).toEqual([]);
@@ -2156,6 +2283,8 @@ describe('ring auto-approve — third-party dual consent (#spec 2026-08-04)', ()
       categoryRules: [{ category: 'homebrew', autoApprove: true }],
       autoApprove: { enabled: true, severities: [], thirdPartyApps: true },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
     expect(result).toEqual([]);
   });
@@ -2170,6 +2299,8 @@ describe('ring auto-approve — third-party dual consent (#spec 2026-08-04)', ()
       categoryRules: [{ category: 'homebrew', autoApprove: true }],
       autoApprove: { enabled: true, severities: [], thirdPartyApps: true },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['third_party'],
     });
     expect(result).toHaveLength(1);
@@ -2187,6 +2318,8 @@ describe('ring auto-approve — third-party dual consent (#spec 2026-08-04)', ()
       categoryRules: [{ category: 'homebrew', autoApprove: false }],
       autoApprove: { enabled: true, severities: [], thirdPartyApps: true },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['third_party'],
     });
     expect(result).toEqual([]);
@@ -2403,6 +2536,8 @@ describe('deferral first-seen fallback for Linux OS patches (#7800)', () => {
       categoryRules: [],
       autoApprove: { enabled: true, severities: ['critical'], deferralDays: 1, autoApproveUnrated: true },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       sources: ['os'],
     };
 

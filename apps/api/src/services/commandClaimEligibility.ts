@@ -54,6 +54,14 @@ export type ClaimCancelReason =
    */
   | 'requested_patches_no_longer_eligible'
   /**
+   * #14133: a queued install names a winget package that has gained a held
+   * version since the command was built, and that version is not in the
+   * entry's `heldVersions` (nor confirmed on the command). Delivery cannot
+   * rewrite a queued payload, so the command is cancelled and the next install
+   * is built with the current list (services/installPatchesRevalidation.ts).
+   */
+  | 'held_versions_changed'
+  /**
    * #12321: the row carries the server-only BitLocker-suspend key without the
    * server's say-so: not marked `bitlocker_suspend`, not a restart, or the
    * device no longer Windows (services/restartSuspendFence.ts). Covers a row

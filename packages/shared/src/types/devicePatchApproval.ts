@@ -12,8 +12,9 @@ import type { PatchIneligibleReason } from './aiPatchPlan';
  *  - `deferred`       — the ring will approve it once its deferral window ends
  *                       (`holdUntil`; null when the patch cannot prove its age).
  *  - `needs_approval` — nothing approves it; it needs a manual approval.
- *  - `excluded`       — the policy's sources, the ring's category filter or an
- *                       app rule keeps it out of scheduled installs entirely.
+ *  - `excluded`       — the policy's sources, the ring's category filter, an
+ *                       app rule or a version hold (reason `held_version`)
+ *                       keeps it out of scheduled installs.
  *
  * This is display state only. The per-device Install action is still gated on
  * the manual `approvalStatus` field alone (tracked follow-up in
@@ -40,7 +41,12 @@ export interface DevicePatchEffectiveApproval {
   state: DevicePatchApprovalState;
   /** The evaluator's reason, verbatim — an approval reason or an ineligibility reason. */
   reason: DevicePatchApprovedReason | PatchIneligibleReason;
-  /** ISO timestamp the deferral window ends. Set only for `deferred`; null there when the patch has no usable age anchor. */
+  /**
+   * ISO timestamp the deferral window ends, for `deferred` (null there when the
+   * patch has no usable age anchor). Also set for `excluded` with reason
+   * `held_version`: when the version hold expires (null = until released, #14133).
+   * Null for every other state.
+   */
   holdUntil: string | null;
 }
 

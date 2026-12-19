@@ -73,7 +73,7 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getCurrentDbAccessContext, hasDbAccessContext, withDbTransaction } from '../db';
-import { organizations, patchJobs } from '../db/schema';
+import { devices, organizations, patchJobs } from '../db/schema';
 import { requestedPatchIdsSchema } from './patchJobRequestedPatchIds';
 import {
   auditClaimCancels,
@@ -85,8 +85,14 @@ import {
 } from './commandClaimEligibility';
 import { PERMISSIONS } from './permissions';
 import { revalidateRequesterPermission } from './scriptCommandRevalidation';
+import { patchProviderKey, providerKeyString, type ProviderKey } from './patchOutcomes/providerKey';
+import { heldVersionsOf, loadHeldVersions, normalizeHeldVersion } from './patchHolds/resolver';
 
 export const REQUESTED_PATCHES_NO_LONGER_ELIGIBLE = 'requested_patches_no_longer_eligible' satisfies ClaimCancelReason;
+export const HELD_VERSIONS_CHANGED = 'held_versions_changed' satisfies ClaimCancelReason;
+
+/** Packages named on a `held_versions_changed` cancel's detail. */
+const MAX_DETAIL_PACKAGES = 20;
 
 /** Why a delivered id was refused, when the eligibility resolver did not say. */
 const NOT_REQUESTED_BY_JOB = 'not_requested_by_job';
@@ -155,7 +161,99 @@ async function requesterRefusal(
   return revalidateRequesterPermission(reader, { ...row, createdBy: requester }, PERMISSIONS.DEVICES_EXECUTE);
 }
 
+/**
+ * HELD VERSIONS (#14133, plan P4). Every `install_patches` command, with or
+ * without a job, is checked last: for each `payload.patches[]` winget entry the
+ * device org's partner's held versions are read through
+ * `breeze_patch_held_versions` (SECURITY DEFINER: the agent's org context cannot
+ * read partner rows) on the claim's own connection (`reader`, no second pooled
+ * connection). A held version that is neither in that entry's `heldVersions`
+ * nor confirmed for it (`payload.confirmedHeld`) means the agent would not know
+ * to skip it, and a delivery cannot rewrite the payload: the command is
+ * cancelled `held_versions_changed` with the packages and versions on the
+ * detail (at most 20). A hold released since queueing changes nothing: the
+ * agent just skips less. Automatic holds count unless the command was built
+ * with them switched off (`payload.followAutomaticHolds === false`, the ring's
+ * `hold_failing_versions`). A resolver error throws, which holds the row.
+ */
+async function heldVersionsRefusal(
+  reader: CommandRevalidationReader,
+  row: CommandRevalidationRow,
+  payload: Record<string, unknown>,
+): Promise<CommandRevalidationResult> {
+  if (!Array.isArray(payload.patches)) return null;
+  const entries: Array<{ id: string; key: ProviderKey; known: Set<string> }> = [];
+  for (const raw of payload.patches) {
+    const entry = payloadRecord(raw);
+    if (!entry || typeof entry.source !== 'string') continue;
+    const externalId = typeof entry.externalId === 'string' ? entry.externalId : null;
+    const key = patchProviderKey({ source: entry.source, externalId });
+    if (!key) continue;
+    const known = new Set<string>();
+    if (Array.isArray(entry.heldVersions)) {
+      for (const v of entry.heldVersions) if (typeof v === 'string') known.add(normalizeHeldVersion(v));
+    }
+    entries.push({ id: typeof entry.id === 'string' ? entry.id : '', key, known });
+  }
+  if (entries.length === 0) return null;
+
+  if (Array.isArray(payload.confirmedHeld)) {
+    for (const raw of payload.confirmedHeld) {
+      const c = payloadRecord(raw);
+      if (!c || typeof c.patchId !== 'string' || typeof c.version !== 'string') continue;
+      for (const e of entries) if (e.id === c.patchId) e.known.add(normalizeHeldVersion(c.version));
+    }
+  }
+
+  // The device's CURRENT org, on the claim connection.
+  const [device] = await reader
+    .select({ orgId: devices.orgId })
+    .from(devices)
+    .where(eq(devices.id, row.deviceId))
+    .limit(1);
+  if (!device) {
+    throw new Error(`install_patches ${row.id}: device ${row.deviceId} is not readable on the claim connection; not checking holds`);
+  }
+
+  const index = await loadHeldVersions(device.orgId, entries.map((e) => e.key), {
+    includeAutomatic: payload.followAutomaticHolds !== false,
+    executor: reader,
+  });
+
+  const changed = new Map<string, { packageId: string; version: string }>();
+  for (const e of entries) {
+    for (const h of heldVersionsOf(index, e.key)) {
+      if (e.known.has(normalizeHeldVersion(h.version))) continue;
+      changed.set(`${providerKeyString(e.key)}\u0000${normalizeHeldVersion(h.version)}`, {
+        packageId: h.packageId,
+        version: h.version,
+      });
+    }
+  }
+  if (changed.size === 0) return null;
+  const packages = [...changed.values()].sort((a, b) =>
+    a.packageId.localeCompare(b.packageId) || a.version.localeCompare(b.version));
+  return {
+    cancel: HELD_VERSIONS_CHANGED,
+    recordReasonOnOwner: true,
+    detail: {
+      packages: packages.slice(0, MAX_DETAIL_PACKAGES),
+      ...(packages.length > MAX_DETAIL_PACKAGES ? { truncated: true } : {}),
+    },
+  };
+}
+
 export async function revalidateInstallPatchesForDelivery(
+  reader: CommandRevalidationReader,
+  row: CommandRevalidationRow,
+): Promise<CommandRevalidationResult> {
+  const earlier = await revalidateRequesterAndJob(reader, row);
+  if (earlier !== null) return earlier;
+  return heldVersionsRefusal(reader, row, payloadRecord(row.payload) ?? {});
+}
+
+/** The requester and (for a job that names its patches) eligibility checks, #12493. */
+async function revalidateRequesterAndJob(
   reader: CommandRevalidationReader,
   row: CommandRevalidationRow,
 ): Promise<CommandRevalidationResult> {

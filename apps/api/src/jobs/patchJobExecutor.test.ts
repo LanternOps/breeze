@@ -857,6 +857,23 @@ describe('patch job executor queueing', () => {
     warnSpy.mockRestore();
   });
 
+  it('threads the ring outcome switches to the evaluator; a job frozen without them means on (#14133)', async () => {
+    await runDeviceJobWithPatches({
+      ringId: null, autoApprove: {}, apps: [],
+      ringHoldFailingVersions: false, ringRestorePreviousOnMissing: false,
+    });
+    expect(resolveApprovedPatchesForDevice).toHaveBeenLastCalledWith(
+      'device-1', 'org-1',
+      expect.objectContaining({ holdFailingVersions: false, restorePreviousOnMissing: false }),
+    );
+
+    await runDeviceJobWithPatches({ ringId: null, autoApprove: {}, apps: [] });
+    expect(resolveApprovedPatchesForDevice).toHaveBeenLastCalledWith(
+      'device-1', 'org-1',
+      expect.objectContaining({ holdFailingVersions: true, restorePreviousOnMissing: true }),
+    );
+  });
+
   it('leaves ringAppRules undefined without a warning when the key is absent (pre-#8184 job)', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await runDeviceJobWithPatches({ ringId: null, autoApprove: {}, apps: [] });
