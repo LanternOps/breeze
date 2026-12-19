@@ -138,3 +138,44 @@ describe('a date range shows only dates it holds', () => {
     expect(summarizeCondition(firewall, { field: firewall.key, operator: 'equals', value: 'false' })).toBe('Firewall is No');
   });
 });
+
+describe('a Device Group condition starts empty (#14316)', () => {
+  const groupField: FilterFieldDefinition = {
+    key: 'groupId', label: 'Device Group', category: 'hierarchy', type: 'enum',
+    operators: ['equals', 'notEquals', 'in', 'notIn'], enumValues: ['g-1', 'g-2'],
+  } as FilterFieldDefinition;
+  const otherEnum: FilterFieldDefinition = {
+    key: 'osType', label: 'OS', category: 'hardware', type: 'enum',
+    operators: ['equals', 'notEquals'], enumValues: ['windows', 'macos'],
+  } as FilterFieldDefinition;
+
+  it('picking the field holds no group, so the input shows "Select a value"', () => {
+    const onChange = vi.fn();
+    render(
+      <ConditionRow
+        value={{ field: 'osType', operator: 'equals', value: 'windows' }}
+        filterFields={[groupField, otherEnum]}
+        onChange={onChange}
+        onRemove={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'OS' }));
+    fireEvent.click(screen.getByRole('button', { name: /Device Group/ }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ field: 'groupId', value: '' }));
+  });
+
+  it('other enums still start at their first value', () => {
+    const onChange = vi.fn();
+    render(
+      <ConditionRow
+        value={{ field: 'groupId', operator: 'equals', value: '' }}
+        filterFields={[groupField, otherEnum]}
+        onChange={onChange}
+        onRemove={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Device Group' }));
+    fireEvent.click(screen.getByRole('button', { name: /^OS/ }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ field: 'osType', value: 'windows' }));
+  });
+});

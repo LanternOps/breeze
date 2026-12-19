@@ -37,7 +37,7 @@ export function ConditionRow({
         operator: defaultOperator,
         value: field.key === 'software.version'
           ? { name: '', version: '' }
-          : getDefaultValue(field.type, defaultOperator, field.enumValues)
+          : startsEmpty(field) ? '' : getDefaultValue(field.type, defaultOperator, field.enumValues)
       });
     }
   };
@@ -55,7 +55,7 @@ export function ConditionRow({
       operator,
       value: shape === 'none'
         ? ''
-        : keep ? value.value : getDefaultValue(selectedField.type, operator, selectedField.enumValues)
+        : keep ? value.value : startsEmpty(selectedField) ? '' : getDefaultValue(selectedField.type, operator, selectedField.enumValues)
     });
   };
 
@@ -98,6 +98,13 @@ export function ConditionRow({
       </button>
     </div>
   );
+}
+
+// A Device Group condition starts at "Select a value", not at the first group
+// (#14316). An empty value is a half-built condition: save blocks it and the
+// preview leaves it out.
+function startsEmpty(field: FilterFieldDefinition): boolean {
+  return field.key === 'groupId';
 }
 
 type ValueShape = 'none' | 'list' | 'duration' | 'range' | 'scalar';
