@@ -184,7 +184,7 @@ export default function SiteRecordPage({ siteId }: { siteId: string }) {
       <div role="tabpanel" id={overflowPanelId(effectiveTab)} aria-labelledby={overflowTabId(effectiveTab)} tabIndex={-1}>
         {effectiveTab === 'overview' && <SiteOverviewTab site={loaded} />}
         {effectiveTab === 'devices' && <SiteDevicesTab site={loaded} />}
-        {effectiveTab === 'policies' && <SitePoliciesTab siteId={loaded.id} />}
+        {effectiveTab === 'policies' && <SitePoliciesTab site={loaded} />}
         {effectiveTab === 'details' && (
           <SiteDetailsTab
             site={loaded}

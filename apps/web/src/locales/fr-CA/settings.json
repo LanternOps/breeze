@@ -7476,7 +7476,7 @@
       "sendMessage": "Envoyer un message"
     },
     "policies": {
-      "assignedTitle": "Politiques assignées",
+      "assignedTitle": "Assignées à ce site",
       "empty": "Aucune politique de configuration n’est encore assignée à ce site.",
       "policyName": "Nom de la politique",
       "priority": "Priorité",
@@ -7485,7 +7485,9 @@
       "selectPolicy": "Choisir une politique...",
       "assigning": "Assignation...",
       "assign": "Politique d’attribution",
-      "remove": "Retirer l'attribution de politique"
+      "remove": "Retirer l'attribution de politique",
+      "allOrgPolicies": "Toutes les politiques de {{organization}}",
+      "removeConfirmMessage": "« {{policy}} » cesse de s'appliquer aux appareils de ce site, sauf si elle est aussi assignée à un autre niveau."
     },
     "devices": {
       "title": "Appareils",

@@ -7476,7 +7476,7 @@
       "sendMessage": "Invia messaggio"
     },
     "policies": {
-      "assignedTitle": "Criteri assegnati",
+      "assignedTitle": "Assegnati a questo sito",
       "empty": "Ancora nessun criterio di configurazione assegnato a questo sito.",
       "policyName": "Nome criterio",
       "priority": "Priorità",
@@ -7485,7 +7485,9 @@
       "selectPolicy": "Seleziona un criterio...",
       "assigning": "Assegnazione...",
       "assign": "Assegna criterio",
-      "remove": "Rimuovi l'assegnazione della policy"
+      "remove": "Rimuovi l'assegnazione della policy",
+      "allOrgPolicies": "Tutti i criteri di {{organization}}",
+      "removeConfirmMessage": "«{{policy}}» smette di applicarsi ai dispositivi di questo sito, a meno che non sia assegnato anche a un altro livello."
     },
     "devices": {
       "title": "Dispositivi",
