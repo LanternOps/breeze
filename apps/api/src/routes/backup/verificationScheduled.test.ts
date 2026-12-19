@@ -7,10 +7,12 @@ const listBackupVerificationsMock = vi.fn(async () => []);
 const runBackupVerificationMock = vi.fn(async () => ({ verification: null, readiness: null }));
 const runScheduledBackupVerificationMock = vi.fn(async () => ({ verification: null, readiness: null }));
 const selectMock = vi.fn();
+const captureException = vi.hoisted(() => vi.fn());
+vi.mock('../../services/sentry', () => ({captureException}));
 
 function selectChain(resolvedValue: unknown) {
   const chain: Record<string, any> = {};
-  for (const method of ['from', 'where', 'orderBy', 'limit', 'groupBy']) {
+  for (const method of ['from', 'innerJoin', 'leftJoin', 'where', 'orderBy', 'limit', 'groupBy']) {
     chain[method] = vi.fn(() => Object.assign(Promise.resolve(resolvedValue), chain));
   }
   return Object.assign(Promise.resolve(resolvedValue), chain);
@@ -31,6 +33,13 @@ vi.mock('../../db', () => ({
 vi.mock('../../db/schema', () => ({
   RESTORABLE_BACKUP_JOB_STATUSES: ['completed', 'completed_with_errors', 'partial'],
   DEGRADED_BACKUP_JOB_STATUSES: ['completed_with_errors', 'partial'],
+  backupSnapshots: {
+    id: 'snapshot.id', jobId: 'snapshot.jobId', orgId: 'snapshot.orgId', deviceId: 'snapshot.deviceId',
+    timestamp: 'snapshot.timestamp', seedDroppedAt: 'snapshot.seedDroppedAt', coverageKind: 'snapshot.coverageKind',
+  },
+  backupSnapshotAttestations: {
+    snapshotDbId: 'att.snapshotDbId', orgId: 'att.orgId', status: 'att.status', createdAt: 'att.createdAt',
+  },
   backupJobs: {
     id: 'backup_jobs.id',
     orgId: 'backup_jobs.org_id',
@@ -107,6 +116,7 @@ vi.mock('./verificationService', () => {
     }
   }
   return {
+  BackupVerificationSnapshotUnavailable: class extends Error {},
   BACKUP_MAX_RECENT_VERIFICATIONS: 12,
   BackupVerificationDispatchError,
   BackupVerificationTenantInactiveError,
@@ -1375,6 +1385,79 @@ describe('scheduled test restore planning (#13262)', () => {
     selectMock.mockReturnValue(selectChain([]));
     isCriticalBackupDeviceMock.mockResolvedValue(false);
     loadFailedTestRestoreAttemptsMock.mockResolvedValue(new Map());
+  });
+
+  it.each([
+    ['removed', [], 0],
+    ['checkpoint', [{ coverageKind: 'seed_checkpoint' }], 0],
+    ['dropped', [{ seedDroppedAt: new Date() }], 0],
+    ['pending', [{ status: 'pending', createdAt: new Date(Date.now() - 20 * MIN) }], 0],
+    ['overdue', [{ status: 'pending', createdAt: new Date(Date.now() - 61 * MIN) }], 1],
+    ['verified', [{ status: 'verified', createdAt: new Date() }], 1],
+    ['legacy', [{ status: null }], 1],
+  ] as const)('checks current snapshot eligibility for %s', async (_name, snapshots, expected) => {
+    const orgId = uuid(0xa8, 1);
+    const job = jobRow(orgId, uuid(0xd8, 1), 1);
+    const lookup = selectChain(snapshots.map(snapshot => ({ job, ...snapshot })));
+    selectMock.mockReturnValueOnce(lookup);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(await ensurePostBackupIntegrityChecks(orgId)).toBe(expected);
+      expect(runScheduledBackupVerificationMock).toHaveBeenCalledTimes(expected);
+      expect(warn).not.toHaveBeenCalled();
+      expect(selectMock).toHaveBeenCalledOnce();
+      expect(compileWhere(lookup.innerJoin.mock.calls[0][1]).params).toEqual(
+        expect.arrayContaining(['backup_jobs.id', 'backup_jobs.org_id', 'backup_jobs.device_id']));
+    } finally {
+      warn.mockRestore();
+      selectMock.mockReset();
+    }
+  });
+
+  it('checks only the latest snapshot per job and defers when the prior verification read fails', async () => {
+    const orgId = uuid(0xa8, 1);
+    const job = jobRow(orgId, uuid(0xd8, 1), 3);
+    const other = jobRow(orgId, uuid(0xd8, 2), 4);
+    selectMock.mockReturnValueOnce(selectChain([
+      { job, status: 'pending', createdAt: new Date() },
+      { job, status: 'verified' },
+      { job: other, status: 'verified' },
+    ]));
+    listBackupVerificationsMock.mockImplementationOnce(async (...args: unknown[]) => {
+      (args[1] as { onDbReadFailure: () => void }).onDbReadFailure();
+      return [];
+    });
+    expect(await ensurePostBackupIntegrityChecks(orgId)).toBe(0);
+    expect(listBackupVerificationsMock).toHaveBeenCalledOnce();
+    expect(runScheduledBackupVerificationMock).not.toHaveBeenCalled();
+  });
+
+  it('skips a snapshot removed during dispatch and reports a repeated scheduling failure once per job', async () => {
+    const { BackupVerificationSnapshotUnavailable } = await import('./verificationService');
+    const orgId = uuid(0xa8, 1);
+    const job = jobRow(orgId, uuid(0xd8, 1), 2);
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const failure = Object.assign(new Error('query details'), {cause: {code: '08006'}});
+    captureException.mockClear();
+    try {
+      for (const error of [new BackupVerificationSnapshotUnavailable(), failure, failure]) {
+        selectMock.mockReturnValueOnce(selectChain([{ job, status: 'verified' }]));
+        runScheduledBackupVerificationMock.mockRejectedValueOnce(error);
+        expect(await ensurePostBackupIntegrityChecks(orgId)).toBe(0);
+      }
+      expect(runScheduledBackupVerificationMock).toHaveBeenCalledTimes(3);
+      expect(captureException).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        message: expect.stringContaining('08006'),
+      }), undefined, {backup_job_id: job.id});
+      expect(captureException.mock.calls[0]?.[0].message).not.toContain(job.id);
+      expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(job.id));
+      expect(log.mock.calls[0]?.[0]).not.toContain('query details');
+      expect(captureException.mock.calls[0]?.[0].message).not.toContain('query details');
+    } finally {
+      log.mockRestore();
+      selectMock.mockReset();
+      runScheduledBackupVerificationMock.mockReset();
+    }
   });
 
   it('orders a device with a recent failed dispatch behind the other due devices', async () => {

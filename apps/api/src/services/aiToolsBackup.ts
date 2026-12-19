@@ -6,6 +6,7 @@
  * Each tool wraps existing DB schema with org-scoped isolation.
  */
 
+import { backupJobWarning, backupWarningColumn } from '../routes/backup/helpers';
 import { intentionalSeedStop } from './backupSeedOutcome';
 import { db, runOutsideDbContext, withDbAccessContext, withDbTransactionIfHeld } from '../db';
 import { safeErrorMessage } from './aiModels/safeDbError';
@@ -21,14 +22,14 @@ import {
   RESTORABLE_BACKUP_JOB_STATUSES,
 } from '../db/schema';
 import { eq, and, desc, sql, gte, SQL } from 'drizzle-orm';
-import type { AuthContext } from '../middleware/auth';
+import { withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 import { CommandTypes } from './commandQueue';
 import { aiQueueCommandForExecution } from './aiDispatch';
 import { resolveBackupProviderConfig, resolveBackupDestinationError } from './backupProviderConfig';
 import { backupReadCredentialPayload } from './backupCommandCredentials';
 import { createManualBackupJobIfIdle } from './backupJobCreation';
-import { enqueueBackupDispatch } from '../jobs/backupEnqueue';
+import { backupDispatchErrorCode, enqueueBackupDispatch } from '../jobs/backupEnqueue';
 import { deviceScopeCondition, deviceSiteDenied, resolveSiteAllowedDeviceIds } from './aiToolsSiteScope';
 import { loadSnapshotWithSiteAccess } from './aiToolsBackupShared';
 import { authorizeAiRestore } from './aiToolsRestoreAuthorization';
@@ -53,12 +54,13 @@ import {
 // and one redacted, truncated line, built by the same code the device Backup
 // tab reads through the jobs route (#13805). The summary is untrusted agent
 // text: it is fenced via RAW_TEXT_FIELDS_BY_TOOL in aiToolOutput.ts.
-export function withFailureFields<T extends { status: string; errorLog?: string | null }>(
+export function withFailureFields<T extends { status: string; errorLog?: string | null; warning?: string | null; seedResult?: unknown }>(
   job: T,
-): Omit<T, 'errorLog'> & { coverageKind?: 'seed_checkpoint'; failureCategory: string | null; failureCause: string | null; failureSummary: string | null } {
-  const { errorLog, ...rest } = job;
+): Omit<T, 'errorLog' | 'seedResult' | 'warning'> & { warning?: string; coverageKind?: 'seed_checkpoint'; failureCategory: string | null; failureCause: string | null; failureSummary: string | null } {
+  const { errorLog, seedResult, warning, ...rest } = job;
   return {
     ...rest,
+    warning: backupJobWarning({ status: job.status, seedResult, warning }),
     ...(job.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' as const } : {}),
     ...backupFailureFields({ status: job.status, errorLog }),
   };
@@ -149,7 +151,7 @@ async function markBackupJobDispatchFailed(jobId: string, error: string): Promis
       updatedAt: new Date(),
       errorLog: error,
     })
-    .where(eq(backupJobs.id, jobId));
+    .where(and(eq(backupJobs.id, jobId), eq(backupJobs.status, 'pending')));
 }
 
 async function markRestoreJobFailed(restoreJobId: string, error: string): Promise<void> {
@@ -183,6 +185,7 @@ function toAiBackupJobResponse(row: typeof backupJobs.$inferSelect) {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     errorLog: row.errorLog ?? null,
+    warning: backupJobWarning(row),
   };
 }
 
@@ -329,6 +332,7 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
           fileCount: backupJobs.fileCount,
           errorCount: backupJobs.errorCount,
           errorLog: backupJobs.errorLog,
+          warning: backupWarningColumn(),
         }).from(backupJobs)
           .leftJoin(devices, eq(backupJobs.deviceId, devices.id))
           .leftJoin(backupConfigs, eq(backupJobs.configId, backupConfigs.id))
@@ -441,6 +445,7 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
           totalSize: backupJobs.totalSize,
           errorCount: backupJobs.errorCount,
           errorLog: backupJobs.errorLog,
+          warning: backupWarningColumn(),
         }).from(backupJobs)
           .where(and(eq(backupJobs.deviceId, deviceId), sql`NOT ${intentionalSeedStop()}`, ...(jobOrgCond ? [jobOrgCond] : [])))
           // Same defect as the device Backup tab, mirrored: `desc(startedAt)` is
@@ -648,6 +653,7 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
     domain: 'backup',
     searchHint: 'on-demand backup job for a device using a backup configuration',
     deviceArgs: ['deviceId'],
+    selfManagedDbContext: true,
     definition: {
       name: 'trigger_backup',
       description: 'Initiate an on-demand backup job for a device.',
@@ -665,30 +671,35 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
       const configId = input.configId as string;
       if (!deviceId || !configId) return JSON.stringify({ error: 'deviceId and configId are required' });
 
-      // Verify device access
-      const deviceConditions: SQL[] = [eq(devices.id, deviceId), notParkedDeviceCondition()];
-      const dc = orgWhere(auth, devices.orgId);
-      if (dc) deviceConditions.push(dc);
-      const [device] = await db.select({ id: devices.id, orgId: devices.orgId, status: devices.status, siteId: devices.siteId }).from(devices)
-        .where(and(...deviceConditions)).limit(1);
-      if (!device) return JSON.stringify({ error: 'Device not found or access denied' });
-      if (deviceSiteDenied(auth, device.siteId, device.id)) return JSON.stringify({ error: 'Device not found or access denied' });
-      if (device.status !== 'online') {
-        return JSON.stringify({ error: `Device is ${device.status}, cannot execute backup` });
-      }
-      // The job belongs to the DEVICE's org. `accessibleOrgIds[0]` was an
-      // arbitrary customer org for a multi-org partner caller (#6667).
-      const orgId = device.orgId;
+      const access = await withAuthDbAccessContext(auth, async () => {
+        // Verify device access
+        const deviceConditions: SQL[] = [eq(devices.id, deviceId), notParkedDeviceCondition()];
+        const dc = orgWhere(auth, devices.orgId);
+        if (dc) deviceConditions.push(dc);
+        const [device] = await db.select({ id: devices.id, orgId: devices.orgId, status: devices.status, siteId: devices.siteId }).from(devices)
+          .where(and(...deviceConditions)).limit(1);
+        if (!device) return JSON.stringify({ error: 'Device not found or access denied' });
+        if (deviceSiteDenied(auth, device.siteId, device.id)) return JSON.stringify({ error: 'Device not found or access denied' });
+        if (device.status !== 'online') {
+          return JSON.stringify({ error: `Device is ${device.status}, cannot execute backup` });
+        }
+        // The job belongs to the DEVICE's org. `accessibleOrgIds[0]` was an
+        // arbitrary customer org for a multi-org partner caller (#6667).
+        const orgId = device.orgId;
 
-      // Verify config belongs to the device's org
-      const configConditions: SQL[] = [eq(backupConfigs.id, configId)];
-      const cc = orgWhere(auth, backupConfigs.orgId);
-      if (cc) configConditions.push(cc);
-      const [config] = await db.select({ id: backupConfigs.id, orgId: backupConfigs.orgId, name: backupConfigs.name })
-        .from(backupConfigs)
-        .where(and(...configConditions))
-        .limit(1);
-      if (!config || config.orgId !== orgId) return JSON.stringify({ error: 'Backup config not found or access denied' });
+        // Verify config belongs to the device's org
+        const configConditions: SQL[] = [eq(backupConfigs.id, configId)];
+        const cc = orgWhere(auth, backupConfigs.orgId);
+        if (cc) configConditions.push(cc);
+        const [config] = await db.select({ id: backupConfigs.id, orgId: backupConfigs.orgId, name: backupConfigs.name })
+          .from(backupConfigs)
+          .where(and(...configConditions))
+          .limit(1);
+        if (!config || config.orgId !== orgId) return JSON.stringify({ error: 'Backup config not found or access denied' });
+        return { orgId, config };
+      });
+      if (typeof access === 'string') return access;
+      const { orgId, config } = access;
 
       // #6597: create the row in its OWN transaction that commits before the
       // dispatch is enqueued below. Escaping the ambient context does not close
@@ -723,12 +734,18 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
         });
       }
 
+      // The job committed independently. Await the queue acknowledgement
+      // even for older callers that still wrap the tool in a transaction.
       try {
-        await enqueueBackupDispatch(result.job.id, configId, orgId, deviceId);
+        await runOutsideDbContext(() => enqueueBackupDispatch(result.job.id, configId, orgId, deviceId));
       } catch (err) {
-        const error = err instanceof Error ? err.message : 'Failed to dispatch backup command to agent';
-        await markBackupJobDispatchFailed(result.job.id, error);
-        return JSON.stringify({ error: 'Failed to dispatch backup command to agent' });
+        const error = 'Breeze could not confirm that the backup was queued. Check the job status before retrying.';
+        console.error(`[aiToolsBackup] Could not confirm dispatch for backup ${result.job.id}.`, err);
+        await runOutsideDbContext(() => withDbAccessContext(
+          { scope: 'organization', orgId, accessibleOrgIds: [orgId] },
+          () => markBackupJobDispatchFailed(result.job.id, `Breeze could not confirm that the backup was queued (${backupDispatchErrorCode(err)}). Check the job status before retrying.`),
+        ));
+        return JSON.stringify({ jobId: result.job.id, error });
       }
 
       return JSON.stringify({
@@ -739,7 +756,7 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
         job: toAiBackupJobResponse(result.job),
         configName: config.name,
         deviceId,
-        message: `On-demand backup job created for config "${config.name}"`,
+        message: `On-demand backup job queued for config "${config.name}"`,
       });
     }),
   });

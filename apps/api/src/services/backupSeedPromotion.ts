@@ -1,7 +1,7 @@
 import { seedResultSchema, type SeedResult } from './backupSeedResultSchema';
-import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
-import { db, withDbTransaction, withSystemDbAccessContextIsolated } from '../db';
-import { backupJobs, backupSnapshots, backupSeedSeries, devices, backupSnapshotAttestations } from '../db/schema';
+import { and, eq, isNotNull, isNull, lt, notInArray, sql, type SQL } from 'drizzle-orm';
+import { db, runAfterDbContextCommit, withDbTransaction, withSystemDbAccessContextIsolated } from '../db';
+import { backupJobs, backupSnapshots, backupSeedSeries, devices, backupSnapshotAttestations, IN_FLIGHT_BACKUP_JOB_STATUSES } from '../db/schema';
 import { retryFields } from './backupSeedContinuation';
 import { deferredSlice } from './backupSeedOutcome';
 import { seedSelectionLock } from './backupSeedBlock';
@@ -12,8 +12,9 @@ type Stamp = Pick<typeof backupJobs.$inferSelect, 'seedSeriesId' | 'seedOrdinal'
 // A legacy result, decline or bounded failure may omit fields at ingress. A
 // publish cannot. Validate against the job before deriving any terminal status.
 export const seedPublishSchema = seedResultSchema.omit({
-  seedDeclinedReason: true, seedCutoffAt: true, seedBytesRemaining: true,
+  seedBytesCoveredCumulative: true, seedDeclinedReason: true, seedCutoffAt: true, seedBytesRemaining: true,
 }).required().extend({
+  seedBytesCoveredCumulative: seedResultSchema.shape.seedBytesCoveredCumulative,
   seedCutoffAt: seedResultSchema.shape.seedCutoffAt,
   seedBytesRemaining: seedResultSchema.shape.seedBytesRemaining,
 });
@@ -87,6 +88,10 @@ export async function publishSeedSnapshot(
 
       const [base] = job.baseSnapshotId ? await db.select({
         id: backupSnapshots.id, count: backupSnapshots.fileCount,
+        // A filter change clears the series floor, even if the old base is still pinned.
+        floor: sql<number | null>`(SELECT s.bytes_covered FROM backup_seed_series s
+          WHERE s.id = ${job.seedSeriesId} AND s.org_id = ${orgId} AND s.device_id = ${deviceId}
+            AND s.epoch = ${job.seedBaseEpoch})`.mapWith(Number),
       }).from(backupSnapshots).where(and(
         eq(backupSnapshots.orgId, orgId), eq(backupSnapshots.deviceId, deviceId),
         eq(backupSnapshots.configId, configId), eq(backupSnapshots.storageIdentity, storageIdentity),
@@ -113,17 +118,23 @@ export async function publishSeedSnapshot(
         seriesId = opened.id;
       }
 
+      // Coverage already includes carried files. Never add the base again.
+      // Older helpers may report only the slice. A first slice can start
+      // from an unrelated ordinary snapshot, so only floor later ordinals.
+      const covered = result.seedBytesCoveredCumulative ? result.seedBytesCovered
+        : Math.max(result.seedBytesCovered, values.size ?? 0, job.seedOrdinal > 1 ? base?.floor ?? 0 : 0);
       // One statement. A missing RETURNING row from either write aborts the
       // savepoint, so a losing publish never leaves an unrooted snapshot row.
       const finish = db.update(backupJobs).set({
-        ...update, seedSeriesId: seriesId, seedResult: result,
+        ...update, seedSeriesId: seriesId, seedResult: {...result, seedBytesCovered: covered},
+        totalSize: covered, publishLeaseExpiresAt: null,
         ...(checkpoint ? {status: 'checkpointed' as const} : {}),
       }).where(and(eq(backupJobs.id, job.id), eq(backupJobs.orgId, orgId),
         eq(backupJobs.deviceId, deviceId), eq(backupJobs.seedOrdinal, job.seedOrdinal),
         eq(backupJobs.seedBaseEpoch, job.seedBaseEpoch), guard))
         .returning({id: backupJobs.id}).getSQL();
       const insert = db.insert(backupSnapshots).values({
-        ...values, seedSeriesId: seriesId, seedOrdinal: job.seedOrdinal, coverageKind: result.seedCoverageKind,
+        ...values, size: covered, seedSeriesId: seriesId, seedOrdinal: job.seedOrdinal, coverageKind: result.seedCoverageKind,
         captureStartedAt: new Date(result.seedCaptureStartedAt), captureEndedAt: new Date(result.seedCaptureEndedAt),
         cutoffAt: result.seedCutoffAt ? new Date(result.seedCutoffAt) : null,
         parentSnapshotId: base?.id ?? null, integrityStatus: 'unattested',
@@ -153,7 +164,7 @@ export async function publishSeedSnapshot(
         !isPgUniqueViolation(err, reservationConstraint)) throw err;
     const reason = err instanceof PublicationConflict && err.message || 'seed_epoch_conflict';
     await db.update(backupJobs).set({
-      status: 'failed', errorLog: reason, errorCount: 1, completedAt: new Date(), updatedAt: new Date(), seedResult: result,
+      status: 'failed', publishLeaseExpiresAt: null, errorLog: reason, errorCount: 1, completedAt: new Date(), updatedAt: new Date(), seedResult: result,
     }).where(and(eq(backupJobs.id, job.id), eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId), guard));
     return null;
   }
@@ -179,7 +190,7 @@ export function pendingDecision(
 }
 
 export function promotionFields(
-  series: Pick<typeof backupSeedSeries.$inferSelect, 'reconcileAttempts' | 'reconcileRemainingBytes'>,
+  series: Pick<typeof backupSeedSeries.$inferSelect, 'reconcileAttempts' | 'reconcileRemainingBytes'> & {bytesCovered?: number | null},
   sliceKind: string, ordinal: number, result: SeedPublish, now: Date,
 ) {
   const closed = result.seedCoverageKind === 'selection_complete';
@@ -197,7 +208,9 @@ export function promotionFields(
     nextOrdinal: ordinal + 1, windowSecondsSinceAdvance: 0,
     consecutiveFailures: 0, lastAdvanceAt: now, nextEligibleAt: now,
     filesInventoried: result.seedFilesInventoried, bytesInventoried: result.seedBytesInventoried,
-    filesCovered: result.seedFilesCovered, bytesCovered: result.seedBytesCovered,
+    filesCovered: result.seedFilesCovered,
+    bytesCovered: result.seedBytesCoveredCumulative ? result.seedBytesCovered
+      : Math.max(series.bytesCovered ?? 0, result.seedBytesCovered),
     inventoryComplete: result.seedInventoryComplete, outstandingFiles: result.seedOutstandingFiles,
     unknownSubtrees: result.seedUnknownSubtrees, liveRoots: result.seedLiveRoots,
   };
@@ -213,7 +226,7 @@ export function matchesSeedParent(ordinal: number, pinned: string | null, parent
 // The monitor may revisit an already decided row, or one with no attestation.
 // Lock the snapshot first, as finish and retention do. Recheck both pointers
 // after waiting. An older verification event cannot settle a later slice.
-export async function settlePendingSeedSnapshot(seriesId: string, expectedId?: string) {
+export async function settlePendingSeedSnapshot(seriesId: string, expectedId?: string, caller?: 'monitor') {
   const { MAX_VERIFY_ATTEMPTS } = await import('./backupAttestationVerify');
   return withSystemDbAccessContextIsolated(async () => {
     const [series] = await db.select().from(backupSeedSeries).where(and(
@@ -268,6 +281,31 @@ export async function settlePendingSeedSnapshot(seriesId: string, expectedId?: s
       .returning({id: backupSeedSeries.id});
     if (moved && (row || orphan)) await db.update(backupSnapshots)
       .set(promote ? {seedPromotedAt: now} : {seedDroppedAt: now}).where(pendingSnapshot);
+    if (moved && promote) {
+      // A late publisher needs the old epoch and base; reconciliation
+      // cannot adopt a seed job. Leave running slices and current pins alone.
+      // Late results lock the job before the series. We already hold the series,
+      // so skip locked jobs. Their leases still protect the base until expiry
+      // or a later promotion releases them.
+      const staleLease = and(
+        eq(backupJobs.orgId, series.orgId), eq(backupJobs.deviceId, series.deviceId),
+        eq(backupJobs.seedSeriesId, seriesId), lt(backupJobs.seedBaseEpoch, series.epoch + 1),
+        notInArray(backupJobs.status, [...IN_FLIGHT_BACKUP_JOB_STATUSES]),
+        isNotNull(backupJobs.publishLeaseExpiresAt),
+      );
+      await db.update(backupJobs).set({publishLeaseExpiresAt: null}).where(sql`${backupJobs.id} IN (
+        SELECT ${backupJobs.id} FROM ${backupJobs} WHERE ${staleLease} FOR UPDATE SKIP LOCKED
+      )`);
+    }
+    // Result persistence already queues attestation. The verifier settles
+    // under its row locks, so wake the normal scheduler only after commit.
+    // A monitor repairing a missed decision already continues in this pass.
+    if (moved && promote && snapshot.coverageKind === 'seed_checkpoint' && caller !== 'monitor') {
+      runAfterDbContextCommit('backupSeedPromotion.continue', async () => {
+        const { processSeedMonitor } = await import('../jobs/backupSeedMonitor');
+        await processSeedMonitor(seriesId);
+      });
+    }
     if (moved && !promote && job && snapshot?.coverageKind === 'selection_complete') {
       // The helper finished, but there is no usable restore point. Do not let
       // a retired snapshot contribute a successful job to health or SLA.

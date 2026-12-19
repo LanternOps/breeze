@@ -87,10 +87,11 @@ type BackupJob = {
   errorCount?: number | null;
   vssMetadata?: VssMetadata | null;
   // Despite the name this is the run's DIAGNOSTIC channel, not strictly errors:
-  // a successful-but-degraded run writes its warning here (e.g. VSS could not
+  // older servers put warnings from successful runs here (e.g. VSS could not
   // be created, so paths were read live). Rendered accordingly below — labelled
   // by the job's own status rather than always as an error.
   errorLog?: string | null;
+  warning?: string | null;
   failureCategory?: BackupFailureCategory | null;
   failureCause?: BackupFailureCause | null;
   /**
@@ -576,7 +577,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
   // #11026: nor is a historic note that a file list did not fit in the result:
   // the list was not lost.
   const { diagnostic: lastJobDiagnostic, reparseSkipped: lastJobReparseSkipped } =
-    splitReparseSkipNotice(stripInlineIndexDropNote(translateSeedLog(lastJob?.errorLog, t)).warning);
+    splitReparseSkipNotice(stripInlineIndexDropNote(translateSeedLog(lastJob?.errorLog ?? lastJob?.warning, t)).warning);
   const lastJobFailed = lastJobStatus === 'failed';
   const lastFailureCategory = lastJobFailed ? (lastJob?.failureCategory ?? null) : null;
   const lastFailureCause = lastJobFailed ? (lastJob?.failureCause ?? null) : null;
@@ -782,15 +783,17 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                   const cfg = jobStatusConfig[jStatus] ?? jobStatusConfig.pending;
                   const Icon = cfg.icon;
                   const errorCount = job.errorCount ?? 0;
+                  const diagnostic = job.errorLog ?? job.warning;
                   const rawJobDiagnostic = splitReparseSkipNotice(
-                    stripInlineIndexDropNote(job.errorLog ? stripInternalTagPrefix(job.errorLog) : null).warning
+                    stripInlineIndexDropNote(diagnostic ? stripInternalTagPrefix(diagnostic) : null).warning
                   ).diagnostic;
                   const jobSkipped = isSkippedBackupMessage(jStatus, rawJobDiagnostic);
                   const jobDiagnostic = jobSkipped && rawJobDiagnostic
                     ? formatSkipReason(rawJobDiagnostic, (iso) => formatTime(iso, effectiveZone))
                     : translateSeedLog(rawJobDiagnostic, t);
                   // A completed job's text is a degradation note, not an error.
-                  const jobDiagnosticSeverity = jobSkipped || jStatus === 'checkpointed' ? 'neutral' : jStatus === 'completed' ? 'warning' : 'error';
+                  const jobDiagnosticSeverity = jobSkipped ? 'neutral' : job.warning || jStatus === 'completed' ? 'warning'
+                    : jStatus === 'checkpointed' ? 'neutral' : 'error';
                   // #13805: the row names why the run failed — the log's last
                   // line, from the API — not its first characters, which are
                   // usually scan warnings. The whole log stays one click away.

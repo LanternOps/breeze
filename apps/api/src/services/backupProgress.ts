@@ -24,6 +24,7 @@ const seedProgressFields = {
   seedInventoryComplete: z.boolean().optional().catch(undefined),
   seedFilesCovered: seedCount,
   seedBytesCovered: seedCount,
+  seedBytesCoveredCumulative: z.boolean().optional().catch(undefined),
   sliceSecondsLeft: seedCount,
   sliceCallsLeft: seedCount,
   sliceObjectsLeft: seedCount,
@@ -264,7 +265,22 @@ export async function applyBackupProgress(params: {
       Object.hasOwn(seedProgressFields, key) && value !== undefined);
     if (fields.length) {
       const frame = JSON.stringify(Object.fromEntries(fields));
-      const merged = sql`COALESCE(${backupJobs.seedResult}, '{}'::jsonb) || ${frame}::jsonb`;
+      let merged = sql`COALESCE(${backupJobs.seedResult}, '{}'::jsonb) || ${frame}::jsonb`;
+      // Progress is provisional. Keep it on the job until attestation so a
+      // failed attempt cannot inflate the next checkpoint's verified total.
+      if (progress.seedBytesCovered !== undefined && !progress.seedBytesCoveredCumulative) {
+        const covered = sql`GREATEST(
+          ${progress.seedBytesCovered}::bigint,
+          (${backupJobs.seedResult}->>'seedBytesCovered')::bigint,
+          (SELECT s.bytes_covered FROM backup_seed_series s
+           WHERE s.id = ${backupJobs.seedSeriesId} AND s.org_id = ${backupJobs.orgId}
+             AND s.device_id = ${backupJobs.deviceId} AND s.epoch = ${backupJobs.seedBaseEpoch})
+        )`;
+        merged = sql`${merged} || jsonb_build_object('seedBytesCovered', ${covered})`;
+        updateSet.totalSize = covered;
+      } else if (progress.seedBytesCovered !== undefined) {
+        updateSet.totalSize = progress.seedBytesCovered;
+      }
       updateSet.seedResult = merged;
       const count = progress.seedFilesInventoried;
       if (count !== undefined) {
@@ -296,8 +312,11 @@ export async function applyBackupProgress(params: {
   }
   // Only set totalSize when the agent reports a positive value — a 0 (or
   // omitted) total must not clobber a previously-reported total.
-  if (progress.total !== undefined && progress.total > 0) {
-    updateSet.totalSize = progress.total;
+  // Once a seed reports coverage, totalSize tracks logical bytes covered,
+  // including carried files. Sparse transfer estimates cannot replace it.
+  if (updateSet.totalSize === undefined && progress.total !== undefined && progress.total > 0) {
+    updateSet.totalSize = job.seedOrdinal == null ? progress.total
+      : sql`COALESCE((${backupJobs.seedResult}->>'seedBytesCovered')::bigint, ${progress.total}::bigint)`;
   }
   if (progress.filesDone !== undefined) {
     updateSet.fileCount = progress.filesDone;

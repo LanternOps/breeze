@@ -475,7 +475,7 @@ describe('processDispatchBackup — multi-target dispatch (#4137)', () => {
       expect.objectContaining({
         payload: expect.objectContaining({
           status: 'failed',
-          errorLog: 'Backup dispatch aborted; the hyperv_backup target never reached the agent: relay exploded',
+          errorLog: 'Breeze stopped before sending this backup to the agent (Error). Retry this backup.',
         }),
       }),
     );

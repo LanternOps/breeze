@@ -1,6 +1,6 @@
-import { and, eq, inArray, isNotNull, max } from 'drizzle-orm';
+import { and, eq, getTableColumns, sql, inArray, isNotNull, max } from 'drizzle-orm';
 import { db } from '../../db';
-import { backupStorageSessions } from '../../db/schema';
+import { backupJobs, backupStorageSessions } from '../../db/schema';
 import {
   STORAGE_DELETE_SETTLE_MS,
   STORAGE_WRITE_TRANSFER_MARGIN_MS,
@@ -10,6 +10,22 @@ import { parseTime, parseWindowTime, resolveScheduleTimeZone } from '../../servi
 import type { BackupPolicySchedule } from './types';
 
 export { backupWindowCloseAt, isWithinBackupWindow, resolveScheduleTimeZone } from '../../services/backupSeedBlock';
+
+export function backupWarningColumn() {
+  return sql<string | null>`${backupJobs.seedResult}->>'warning'`;
+}
+
+export function backupJobColumns() {
+  const { seedResult: _seedResult, ...columns } = getTableColumns(backupJobs);
+  return { ...columns, warning: backupWarningColumn() };
+}
+
+// Return only the redacted diagnostic, never the job's internal dispatch fields.
+export function backupJobWarning(job: { status: string; warning?: string | null; seedResult?: unknown }): string | undefined {
+  if (job.status !== 'completed' && job.status !== 'checkpointed') return undefined;
+  const warning = job.warning ?? (job.seedResult as { warning?: unknown } | null)?.warning;
+  return typeof warning === 'string' ? warning : undefined;
+}
 
 /**
  * When each job's write session last resumed an interrupted snapshot (#11027).

@@ -2361,6 +2361,7 @@ export async function processOrphanedCommandResult(
               seedCutoffAt: backupData.seedCutoffAt,
               seedFilesCovered: backupData.seedFilesCovered,
               seedBytesCovered: backupData.seedBytesCovered,
+              seedBytesCoveredCumulative: backupData.seedBytesCoveredCumulative,
               seedFilesInventoried: backupData.seedFilesInventoried,
               seedBytesInventoried: backupData.seedBytesInventoried,
               seedFilesCarried: backupData.seedFilesCarried,

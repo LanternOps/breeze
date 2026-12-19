@@ -583,6 +583,22 @@ describe('backup verification service', () => {
     verificationOrgById.delete(verification.id);
   });
 
+  it('identifies a snapshot removed after scheduling without queuing a command', async () => {
+    const { BackupVerificationSnapshotUnavailable } = await import('./verificationService');
+    const job = backupJobs.find(row => row.id === 'job-001')!;
+    const original = job.snapshotId;
+    try {
+      job.snapshotId = 'removed';
+      await expect(runScheduledBackupVerification({
+        orgId: 'org-123', deviceId: job.deviceId, backupJobId: job.id,
+        verificationType: 'integrity', source: 'post-backup-integrity-check',
+      })).rejects.toBeInstanceOf(BackupVerificationSnapshotUnavailable);
+      expect(queueCommandForExecution).not.toHaveBeenCalled();
+    } finally {
+      job.snapshotId = original;
+    }
+  });
+
   it('captures fixed scheduler authority and gates current device/snapshot lineage before dispatch', async () => {
     vi.mocked(queueCommandForExecution).mockResolvedValueOnce({
       command: { id: 'cmd-scheduled', status: 'sent' } as any,

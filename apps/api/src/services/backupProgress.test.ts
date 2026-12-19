@@ -18,6 +18,8 @@ vi.mock('../db/schema', () => ({
     orgId: 'backupJobs.orgId',
     status: 'backupJobs.status',
     seedOrdinal: 'backupJobs.seedOrdinal',
+    seedSeriesId: 'backupJobs.seedSeriesId',
+    seedBaseEpoch: 'backupJobs.seedBaseEpoch',
     seedResult: 'backupJobs.seedResult',
     createdAt: 'backupJobs.createdAt',
     transferredSize: 'backupJobs.transferredSize',
@@ -129,6 +131,14 @@ describe('applyBackupProgress', () => {
       return update.set.mock.calls[0][0];
     }
 
+    it('accepts a cumulative decrease to zero even with a larger transfer estimate', async () => {
+      const set = await apply({seedBytesCovered: 0, seedBytesCoveredCumulative: true, total: 90});
+      const merge = new PgDialect().sqlToQuery(set.seedResult);
+      expect(merge.sql).not.toContain('GREATEST');
+      expect(merge.params).toContainEqual(expect.stringContaining('"seedBytesCoveredCumulative":true'));
+      expect(set.totalSize).toBe(0);
+    });
+
     it('merges only declared scalars into the stamped job and advances on increasing entries for at most 12 hours', async () => {
       const frame = {
         seedPhase: 'inventorying', seedFilesInventoried: 47, seedBytesInventoried: 201,
@@ -140,6 +150,8 @@ describe('applyBackupProgress', () => {
       expect(set.seedResult).toBeDefined();
       const merge = dialect.sqlToQuery(set.seedResult);
       expect(merge.sql).toContain('||');
+      expect(merge.sql).toContain("'seedBytesCovered', GREATEST(");
+      expect(merge.sql).toContain('bytes_covered');
       expect(merge.params).toContain('backupJobs.seedResult');
       const encoded = merge.params.find((param) => typeof param === 'string' && param.startsWith('{'));
       expect(JSON.parse(String(encoded))).toEqual(frame);

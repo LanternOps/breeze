@@ -245,7 +245,7 @@ describe('processCheckSchedules — backup profile fan-out', () => {
     });
     enqueueBackupDispatchMock.mockImplementation(async (jobId: string) => {
       const ctx = createdIn.get(jobId);
-      committedAtEnqueue.set(jobId, ctx !== undefined && systemContexts.committed.has(ctx));
+      committedAtEnqueue.set(jobId, systemContexts.stack.length === 0 && ctx !== undefined && systemContexts.committed.has(ctx));
     });
     primeOrgLookup();
     resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([

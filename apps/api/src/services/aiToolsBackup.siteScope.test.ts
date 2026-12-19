@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { PgDialect } from 'drizzle-orm/pg-core';
+
+function expectWarningOnly() {
+  const fields = mockDb.select.mock.calls.find(([selection]) => selection?.errorLog)?.[0];
+  expect(fields).not.toHaveProperty('seedResult');
+  expect(new PgDialect().sqlToQuery(fields.warning).sql).toContain(`"seed_result"->>'warning'`);
+}
+
 const actorGate = vi.hoisted(() => ({ refusal: vi.fn(async (): Promise<unknown> => null) }));
 vi.mock('./backupRestoreActorGate', () => ({
   restoreIntegrityRefusalForActor: (...args: unknown[]) => actorGate.refusal(...(args as [])),
@@ -99,6 +107,7 @@ describe('backup tools — per-device site scoping', () => {
     const result = await handlerFor('get_backup_status')({ deviceId: 'd1' }, makeAuth(undefined));
     const parsed = JSON.parse(result);
     expect(parsed.deviceId).toBe('d1');
+    expectWarningOnly();
   });
 
   it('browse_snapshots denies a device in a forbidden site', async () => {
@@ -147,6 +156,7 @@ describe('query_backups list_jobs — site narrowing (device-keyed jobs)', () =>
     const result = await handlerFor('query_backups')({ action: 'list_jobs' }, makeAuth(undefined));
     const parsed = JSON.parse(result);
     expect(parsed.showing).toBe(1);
+    expectWarningOnly();
   });
 
   it('fails closed (empty, no query) for a site-restricted caller whose org never resolves', async () => {
