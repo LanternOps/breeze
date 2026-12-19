@@ -1,7 +1,8 @@
 # TEST ONLY (#13656 W5a0): the proxy of docker-compose.multi-api.test.yml.
 #
 # The API routes of docker/Caddyfile.prod with one change, the upstream: two API
-# processes, least connections, active health checks on /ready. Everything that
+# processes, round robin, active health checks on /health/serving (#14533; the
+# `api_pool` block below says why). Everything that
 # decides what a client can claim about itself (trusted proxies, the stripped
 # X-Breeze-* headers, the client-certificate headers) must stay identical to the
 # shipped file; apps/api/src/config/multiApiTestTopology.test.ts compares them.
@@ -25,10 +26,29 @@
 # {$VAR} is replaced before the file is tokenized, so a space-separated value
 # becomes several upstreams (checked with `caddy adapt`; same mechanism as
 # trusted_proxies above).
+#
+# What it settles (#14533, lab gate L2; proxyUpstreams.test.ts in the
+# two-process suite holds each point against real processes):
+# - The health check is process-local: alive and not shutting down. /ready
+#   checks the database, Redis and queues every process shares, so one shared
+#   fault failed it everywhere at once and the proxy answered 503 itself.
+#   /ready keeps its callers (deploy admission gate, external load balancers).
+# - Round robin, for plain requests and WebSocket upgrades alike. least_conn
+#   counts every held agent socket: the process with more sockets got almost
+#   no requests and every new socket, and a reconnect storm went to one
+#   survivor's admission bucket instead of all of them.
+# - Until the next check notices a dead process, a request that cannot even
+#   connect to it is retried on another (lb_retries). A request that was sent
+#   is never retried: without the never-matching lb_retry_match, Caddy also
+#   retries every GET whose round trip failed, and that GET may have run.
 (api_pool) {
   to {$MULTI_API_UPSTREAMS:api:3001 api-2:3001}
-  lb_policy least_conn
-  health_uri /ready
+  lb_policy round_robin
+  lb_retries 2
+  lb_retry_match {
+    expression `false`
+  }
+  health_uri /health/serving
   health_interval 2s
   health_timeout 2s
 }

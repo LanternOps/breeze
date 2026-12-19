@@ -1,7 +1,7 @@
 # TEST ONLY, NOT A SUPPORTED DEPLOYMENT (#13656, wave W5a0).
 #
 # Two real `api`-role processes (`api`, `api-2`) and one `worker` behind a
-# least-connections proxy, for the `multi-api` CI job and the perf lab. It is an
+# round-robin proxy (#14533), for the `multi-api` CI job and the perf lab. It is an
 # overlay on the shipped docker-compose.yml and changes nothing in it. Running
 # more than one API process is not supported outside this file yet: some
 # per-process state still breaks. AI sessions all run on the first slot (W4d).

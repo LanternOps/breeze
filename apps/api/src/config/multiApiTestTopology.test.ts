@@ -247,6 +247,16 @@ describe('docker/Caddyfile.multi-api.test against docker/Caddyfile.prod', () => 
       .filter((l) => l !== 'import api_pool'), MIRROR).toEqual(tunnelSite(prod));
   });
 
+  // #14533: the default install has one upstream and must stay exactly as on
+  // main. The shipped multi-upstream block is W5a's (#14260), not this file's.
+  it('leaves the shipped proxy file with one API upstream and no balancing or health check', () => {
+    expect(prod.filter((l) => l.startsWith('reverse_proxy ') && /\bapi(-\d+)?:/.test(l)).every((l) => l === 'reverse_proxy api:3001 {'))
+      .toBe(true);
+    expect(prod.filter((l) => /^reverse_proxy api:3001 \{$/.test(l)).length).toBeGreaterThan(3);
+    expect(prod.filter((l) => /^(lb_|health_|fail_duration|max_fails|unhealthy_|to )/.test(l))).toEqual([]);
+    expect(prod.some((l) => l.includes('api_pool') || l.includes('MULTI_API_UPSTREAMS'))).toBe(false);
+  });
+
   it('reaches the worker metrics as the shipped file does', () => {
     const handler = (lines: string[]) => block(block(lines, SITE), 'handle @workerMetrics {');
     expect(handler(test), MIRROR).toEqual(handler(prod));
@@ -255,9 +265,29 @@ describe('docker/Caddyfile.multi-api.test against docker/Caddyfile.prod', () => 
   it('sends API traffic only through the health-checked two-upstream pool', () => {
     const pool = block(test, '(api_pool) {');
     expect(pool).toContain('to {$MULTI_API_UPSTREAMS:api:3001 api-2:3001}');
-    expect(pool).toContain('lb_policy least_conn');
-    expect(pool).toContain('health_uri /ready');
     expect(test.filter((l) => /^reverse_proxy .*\bapi(-2)?:/.test(l))).toEqual([]);
+  });
+
+  // #14533 (lab gate L2): what takes a process out of the rotation, and how
+  // requests are spread. src/__tests__/multiApi/proxyUpstreams.test.ts holds
+  // the behaviour against two real processes.
+  it('takes a process out only for a fault of its own, and spreads requests without counting held sockets', () => {
+    const pool = block(test, '(api_pool) {');
+    // Process-local: alive and not shutting down. `/ready` checks the database,
+    // Redis and the queues every process shares, so one shared fault emptied
+    // the pool and the proxy answered 503 itself.
+    expect(pool).toContain('health_uri /health/serving');
+    expect(pool.filter((l) => l.startsWith('health_uri '))).toHaveLength(1);
+    // `least_conn` counts every proxied agent socket, so the process holding
+    // more sockets got almost no requests and every new socket.
+    expect(pool.filter((l) => l.startsWith('lb_policy '))).toEqual(['lb_policy round_robin']);
+    // A dial failure (the process is gone, nothing was sent) is retried on
+    // another upstream; a request that may have reached a process never is:
+    // without the never-matching `lb_retry_match`, Caddy also retries every GET
+    // whose round trip failed.
+    expect(pool).toContain('lb_retries 2');
+    expect(block(pool, 'lb_retry_match {')).toEqual(['expression `false`']);
+    expect(pool.filter((l) => /^(lb_try_duration|fail_duration|max_fails|unhealthy_)/.test(l))).toEqual([]);
   });
 
 });

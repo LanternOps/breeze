@@ -9,6 +9,7 @@ function createApp(options?: Parameters<typeof securityMiddleware>[0]) {
   app.get('/health', (c) => c.text('healthy'));
   app.get('/health/live', (c) => c.text('live'));
   app.get('/health/ready', (c) => c.text('ready-probe'));
+  app.get('/health/serving', (c) => c.text('serving-probe'));
   app.get('/ready', (c) => c.text('ready'));
   return app;
 }
@@ -207,6 +208,7 @@ describe('securityMiddleware', () => {
     it.each([
       ['/health/live', 'live'],
       ['/health/ready', 'ready-probe'],
+      ['/health/serving', 'serving-probe'],
     ])('passes %s through under FORCE_HTTPS with a non-canonical Host over http', async (path, body) => {
       const app = createApp({ forceHttps: 'true', publicApiUrl: PUBLIC_API_URL });
       const req = new Request(`http://localhost:3001${path}`, {
@@ -497,7 +499,7 @@ describe('FORCE_HTTPS redirect warning (#3047)', () => {
   // they claim to test — green for the wrong reason.
   it('does not warn for health probes, which are exempt from the redirect', async () => {
     const app = createApp(opts);
-    for (const p of ['/health', '/health/live', '/health/ready', '/ready']) {
+    for (const p of ['/health', '/health/live', '/health/ready', '/health/serving', '/ready']) {
       await app.request(`http://api.example.com${p}`, {
         headers: { host: 'api.example.com', 'x-forwarded-for': '203.0.113.9' },
       });

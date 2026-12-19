@@ -312,6 +312,7 @@ import { startRedisMemoryMonitor, stopRedisMemoryMonitor } from './services/redi
 import { isBenignRejection, isRecoverablePostgresConnectionTeardown } from './services/rejectionSuppressions';
 import { partnerGuardWithExemptions } from './middleware/partnerGuard';
 import { buildHealthPayload } from './services/versionInfo';
+import { servingProbe } from './routes/servingProbe';
 import { warnOnVersionMismatch } from './services/versionMismatch';
 import {
   setWorkerReadinessTransitionHandler,
@@ -647,6 +648,11 @@ app.get('/health', (c) => {
 app.get('/health/live', (c) => {
   return c.json({ status: 'ok' });
 });
+
+// The probe of a proxy with several API upstreams (#14533): process-local, 503
+// once shutdown has begun. See routes/servingProbe.ts and
+// docs/operations/health-probes.md.
+app.get('/health/serving', servingProbe(() => shutdownInProgress));
 
 // Both readiness paths are aliases of the same bounded, cached evaluator.
 // `/health` and `/health/live` above remain process-liveness probes.

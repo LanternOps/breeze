@@ -110,9 +110,10 @@ export async function labelledMetric(base: string, name: string, labels: string)
 
 /**
  * Requests a process answered, from its own `http_requests_total`, summed over
- * the route templates that start with `prefix`: which process served a request.
+ * the route templates that start with `prefix` (or equal it, with `exact`):
+ * which process served a request.
  */
-export async function servedRequests(base: string, prefix: string): Promise<number> {
+export async function servedRequests(base: string, prefix: string, exact = false): Promise<number> {
   const res = await fetch(`${base}/metrics/scrape`, {
     headers: { authorization: `Bearer ${setting('METRICS_SCRAPE_TOKEN')}` },
   });
@@ -120,7 +121,7 @@ export async function servedRequests(base: string, prefix: string): Promise<numb
   let sum = 0;
   for (const line of (await res.text()).split('\n')) {
     const m = /^http_requests_total\{[^}]*route="([^"]*)"[^}]*\} (\S+)$/.exec(line);
-    if (m && m[1]!.startsWith(prefix)) sum += Number(m[2]);
+    if (m && (exact ? m[1] === prefix : m[1]!.startsWith(prefix))) sum += Number(m[2]);
   }
   return sum;
 }
