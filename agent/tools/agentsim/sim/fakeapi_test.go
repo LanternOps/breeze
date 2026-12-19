@@ -41,11 +41,17 @@ type fakeAPI struct {
 	pending         map[string][]heartbeat.Command // agentId -> commands for the next heartbeat response
 	results         map[string]string              // commandId -> "ws" | "http"
 	pongCount       int
-	enroll429       int
-	rejectWS        bool
-	pingEvery       time.Duration
-	nextAgent       int
-	nextCommand     int
+	// failResults is how many command_result frames the socket answers with a
+	// RESULT_PROCESSING_FAILED error frame (#3530) instead of an ack; -1 = all.
+	// resultFrames counts every command_result frame received, per command id.
+	failResults  int
+	failCode     string // error code of a refused result; default RESULT_PROCESSING_FAILED
+	resultFrames map[string]int
+	enroll429    int
+	rejectWS     bool
+	pingEvery    time.Duration
+	nextAgent    int
+	nextCommand  int
 	// holdHeartbeat, when set, blocks every heartbeat until it is closed.
 	holdHeartbeat chan struct{}
 	// /metrics/scrape: 401 unless "Bearer scrapeToken", else scrapeBody.
@@ -300,10 +306,26 @@ func (f *fakeAPI) upgrade(w http.ResponseWriter, r *http.Request) {
 				f.pongCount++
 			case "command_result":
 				f.results[frame.CommandID] = "ws"
+				if f.resultFrames == nil {
+					f.resultFrames = map[string]int{}
+				}
+				f.resultFrames[frame.CommandID]++
+			}
+			fail := false
+			if frame.Type == "command_result" && f.failResults != 0 {
+				fail = true
+				if f.failResults > 0 {
+					f.failResults--
+				}
 			}
 			f.mu.Unlock()
 			if frame.Type == "command_result" {
-				_ = sock.write(map[string]any{"type": "ack", "commandId": frame.CommandID})
+				if fail {
+					code := f.failCodeOrDefault()
+					_ = sock.write(map[string]any{"type": "error", "code": code, "messageType": "command_result", "commandId": frame.CommandID})
+				} else {
+					_ = sock.write(map[string]any{"type": "ack", "commandId": frame.CommandID})
+				}
 			}
 		}
 	}()
@@ -361,7 +383,13 @@ func (f *fakeAPI) crawlConfigPaths() []string {
 	defer f.mu.Unlock()
 	return slices.Clone(f.crawlPaths)
 }
-func (f *fakeAPI) result(id string) string      { f.mu.Lock(); defer f.mu.Unlock(); return f.results[id] }
+func (f *fakeAPI) result(id string) string { f.mu.Lock(); defer f.mu.Unlock(); return f.results[id] }
+func (f *fakeAPI) setFailResults(n int)    { f.mu.Lock(); f.failResults = n; f.mu.Unlock() }
+func (f *fakeAPI) resultFrameCount(id string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.resultFrames[id]
+}
 func (f *fakeAPI) pongs() int                   { f.mu.Lock(); defer f.mu.Unlock(); return f.pongCount }
 func (f *fakeAPI) setRejectWS(v bool)           { f.mu.Lock(); f.rejectWS = v; f.mu.Unlock() }
 func (f *fakeAPI) setPingEvery(d time.Duration) { f.mu.Lock(); f.pingEvery = d; f.mu.Unlock() }
@@ -414,3 +442,28 @@ func eventually(t *testing.T, within time.Duration, cond func() bool, msg string
 	}
 	t.Fatal(msg)
 }
+
+// sendResultError pushes an unsolicited RESULT_PROCESSING_FAILED frame.
+func (f *fakeAPI) sendResultError(agentID, commandID string) {
+	f.sendResultErrorCode(agentID, commandID, "RESULT_PROCESSING_FAILED")
+}
+
+func (f *fakeAPI) sendResultErrorCode(agentID, commandID, code string) {
+	f.mu.Lock()
+	sock := f.sockets[agentID]
+	f.mu.Unlock()
+	if sock != nil {
+		_ = sock.write(map[string]any{"type": "error", "code": code, "messageType": "command_result", "commandId": commandID})
+	}
+}
+
+func (f *fakeAPI) failCodeOrDefault() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failCode == "" {
+		return "RESULT_PROCESSING_FAILED"
+	}
+	return f.failCode
+}
+
+func (f *fakeAPI) setFailCode(code string) { f.mu.Lock(); f.failCode = code; f.mu.Unlock() }
