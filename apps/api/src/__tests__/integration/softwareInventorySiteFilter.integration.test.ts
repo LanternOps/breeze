@@ -141,6 +141,27 @@ describe('software inventory ?siteId= — real bearer/PostgreSQL', () => {
     expect(drill.data.map((row) => row.deviceId)).not.toContain(f.deviceOther.id);
   });
 
+  runDb('an inventory row whose organization differs from the site\'s is never counted', async () => {
+    const f = await seed();
+    // Partner 2 reaches a second organization, so RLS alone would let this
+    // row through; only the inventory-row organization pin keeps it out.
+    const secondOrg = await createOrganization({ partnerId: f.other.partner.id });
+    const mismatched = `mismatched-org-${f.suffix}`;
+    await getTestDb().insert(softwareInventory).values({
+      orgId: secondOrg.id, deviceId: f.deviceOther.id, name: mismatched, vendor: 'Vendor', version: '1.0',
+    });
+
+    // Without siteId the row is visible: the fixture really is readable.
+    const whole = await (await f.get(f.other, `?search=${mismatched}`)).json() as ListBody;
+    expect(whole.data.map((row) => row.name)).toEqual([mismatched]);
+
+    const site = await f.get(f.other, `?siteId=${f.other.site.id}&search=${mismatched}`);
+    expect(site.status, await site.clone().text()).toBe(200);
+    expect((await site.json() as ListBody).data).toEqual([]);
+    const drill = await (await f.get(f.other, `/${encodeURIComponent(mismatched)}/devices?siteId=${f.other.site.id}`)).json() as DrillBody;
+    expect(drill).toMatchObject({ data: [], pagination: { total: 0 } });
+  });
+
   runDb('a restricted user naming site B gets 403; an empty allowlist gets 403; site A still reads', async () => {
     const f = await seed();
 
@@ -161,6 +182,7 @@ describe('software inventory ?siteId= — real bearer/PostgreSQL', () => {
     const f = await seed();
 
     expect((await f.get(f.org, '?siteId=not-a-uuid')).status).toBe(400);
+    expect((await f.get(f.org, `?orgId=${f.org.organization.id}&siteId=${f.siteA.id}`)).status).toBe(200);
     expect((await f.get(f.org, `/${encodeURIComponent(f.shared)}/devices?siteId=not-a-uuid`)).status).toBe(400);
 
     // Partner 2 reaches two organizations; a site of the second named with
