@@ -6,17 +6,21 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { API_2_CONTAINER } from '../__tests__/multiApi/stack';
 
 /**
- * The TEST-ONLY two-process API topology (#13656 W5a0): what the overlay
- * renders to, and that its proxy file treats client-supplied headers exactly
- * as the shipped docker/Caddyfile.prod does. The topology's behaviour is
- * covered against a running stack by src/__tests__/multiApi (the `multi-api`
- * workflow), which does not run on most PRs; this file does.
+ * The TEST-ONLY two-process API stack (#13656 W5a0, W5a): the shipped override
+ * deploy/docker-compose.multi-api.yml with the test layer on top, and that the
+ * layer changes nothing the suite is meant to test (the proxy file, its
+ * rendering, the processes' settings). The topology's behaviour is covered
+ * against a running stack by src/__tests__/multiApi (the `multi-api`
+ * workflow), which does not run on most PRs; this file does. The shipped
+ * override alone: multiApiShippedTopology.test.ts.
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+const SHIPPED = 'deploy/docker-compose.multi-api.yml';
 const OVERLAY = 'docker/docker-compose.multi-api.test.yml';
 const ENV_FILE = 'docker/multi-api.test.env';
-const CADDYFILE = 'docker/Caddyfile.multi-api.test';
+/** What the test layer adds to each API process. */
+const TEST_ONLY_API_ENV = ['REQUIRE_REDIS_ON_STARTUP', 'BINARY_SOURCE', 'TUNNEL_ORIGIN_TEMPLATE', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL'];
 
 // Same allowance as requestDatabaseCompose.test.ts: a cold docker CLI spawn is
 // slow on a loaded runner.
@@ -27,6 +31,7 @@ interface RenderedService {
   image?: string;
   profiles?: string[];
   command?: string[];
+  entrypoint?: string[];
   environment?: Record<string, string | null>;
   ports?: Array<{ host_ip?: string; published?: string; target: number }>;
   volumes?: Array<{ type: string; source: string; target: string }>;
@@ -40,22 +45,23 @@ interface RenderedProject {
   networks: Record<string, { name: string }>;
 }
 
-function render(): RenderedProject {
+function render({ layers = [SHIPPED, OVERLAY], profiles = [] as string[] } = {}): RenderedProject {
   // A shell variable outranks --env-file, so nothing but PATH/HOME may leak in.
   const env = { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '' };
   return JSON.parse(execFileSync('docker', [
     'compose', '--project-directory', REPO_ROOT,
     '--env-file', path.join(REPO_ROOT, ENV_FILE),
     '-f', path.join(REPO_ROOT, 'docker-compose.yml'),
-    '-f', path.join(REPO_ROOT, OVERLAY),
-    // Profiled services too: a name clash with one of them is still a clash.
-    '--profile', '*',
+    ...layers.flatMap((layer) => ['-f', path.join(REPO_ROOT, layer)]),
+    ...profiles.flatMap((profile) => ['--profile', profile]),
     'config', '--format', 'json',
   ], { cwd: REPO_ROOT, encoding: 'utf8', env })) as RenderedProject;
 }
 
 describe('two-process API test topology (#13656 W5a0)', () => {
   let project: RenderedProject;
+  let everything: RenderedProject;
+  let shipped: RenderedProject;
   const byRole = (role: string) => Object.entries(project.services)
     .filter(([, service]) => service.environment?.BREEZE_ROLE === role)
     .map(([name]) => name)
@@ -63,7 +69,10 @@ describe('two-process API test topology (#13656 W5a0)', () => {
 
   beforeAll(() => {
     project = render();
-  }, DOCKER_SPAWN_TIMEOUT_MS);
+    // Profiled services too: a name clash with one of them is still a clash.
+    everything = render({ profiles: ['*'] });
+    shipped = render({ layers: [SHIPPED] });
+  }, 3 * DOCKER_SPAWN_TIMEOUT_MS);
 
   it('renders two api-role services with distinct container names, one worker and no `all` process', () => {
     expect(byRole('api')).toEqual(['api', 'api-2']);
@@ -105,7 +114,9 @@ describe('two-process API test topology (#13656 W5a0)', () => {
         .map((m) => m[1]!),
     );
     expect(shipped.size).toBeGreaterThan(3);
-    const names = Object.values(project.services).map((s) => s.container_name).filter((n): n is string => !!n);
+    const names = Object.values(everything.services).map((s) => s.container_name).filter((n): n is string => !!n);
+    expect(names.length).toBeGreaterThanOrEqual(Object.keys(everything.services).length - 1); // the worker has none in the base
+    expect(names.filter((n) => !n.startsWith('breeze-multi-api'))).toEqual([]);
     expect(new Set(names).size).toBe(names.length);
     expect(names.filter((n) => shipped.has(n))).toEqual([]);
     expect(project.name).toBe('breeze-multi-api');
@@ -130,19 +141,53 @@ describe('two-process API test topology (#13656 W5a0)', () => {
     expect(used).toBeLessThanOrEqual(0.8 * max);
   });
 
-  it('puts the two-upstream proxy file in front and waits for both processes', () => {
+  it('puts the shipped proxy file, rendered as a shipped install renders it, in front and waits for both processes', () => {
     const caddy = project.services.caddy!;
     const mounts = caddy.volumes!.filter((v) => v.target === '/etc/caddy/Caddyfile');
-    expect(mounts.map((m) => m.source)).toEqual([path.join(REPO_ROOT, CADDYFILE)]);
+    expect(mounts.map((m) => m.source)).toEqual([path.join(REPO_ROOT, 'docker/Caddyfile.prod')]);
     expect(existsSync(mounts[0]!.source)).toBe(true);
-    // Rendered at start, from the list the API processes get (#13656 W3a2).
+    // Rendered at start, from the list the API processes get (#13656 W3a2, W5a).
     expect(caddy.volumes!.filter((v) => v.target === '/etc/caddy/render-caddy-api-slots.sh').map((v) => v.source))
       .toEqual([path.join(REPO_ROOT, 'docker/render-caddy-api-slots.sh')]);
     expect(caddy.command!.join('\n')).toContain('render-caddy-api-slots.sh /etc/caddy/Caddyfile > /tmp/Caddyfile');
     expect(caddy.environment!.BREEZE_API_SLOTS).toBe(project.services.api!.environment!.BREEZE_API_SLOTS);
     expect(Object.keys(caddy.depends_on!).sort()).toEqual(['api', 'api-2']);
-    // Never empty: Caddy would then start with no upstream and no error.
-    expect(caddy.environment!.MULTI_API_UPSTREAMS).toBe('api:3001 api-2:3001');
+  });
+
+  // What the suite tests is the shipped topology: the layer may add ports,
+  // names, a model stub and restart policies, and nothing the proxy or the
+  // processes decide with.
+  it('the test layer leaves the shipped proxy and API settings as they are', () => {
+    const { caddy } = project.services;
+    expect(caddy!.entrypoint).toEqual(shipped.services.caddy!.entrypoint);
+    expect(caddy!.command).toEqual(shipped.services.caddy!.command);
+    expect(caddy!.volumes).toEqual(shipped.services.caddy!.volumes);
+    const siteOnly = new Set(['CADDY_SITE_ADDRESS', 'TUNNEL_SITE_ADDRESS', 'TUNNEL_HOST_SUFFIX']);
+    for (const [key, value] of Object.entries(shipped.services.caddy!.environment!)) {
+      if (!siteOnly.has(key)) expect(caddy!.environment![key], `caddy.${key}`).toBe(value);
+    }
+    const added = (layered: object, base: object) => Object.keys(layered).filter((k) => !Object.hasOwn(base, k)).sort();
+    expect(added(caddy!.environment!, shipped.services.caddy!.environment!)).toEqual([]);
+    for (const name of ['api', 'api-2']) {
+      const env = project.services[name]!.environment!;
+      for (const [key, value] of Object.entries(shipped.services[name]!.environment!)) {
+        if (!TEST_ONLY_API_ENV.includes(key)) expect(env[key], `${name}.${key}`).toBe(value);
+      }
+      // Exactly the test-only keys are new; nothing the processes decide with.
+      expect(added(env, shipped.services[name]!.environment!), name).toEqual(
+        TEST_ONLY_API_ENV.filter((k) => !Object.hasOwn(shipped.services[name]!.environment!, k)).sort());
+      for (const key of ['image', 'command', 'healthcheck', 'stop_grace_period', 'cap_drop', 'security_opt', 'user'] as const) {
+        expect((project.services[name] as Record<string, unknown>)[key], `${name}.${key}`)
+          .toEqual((shipped.services[name] as Record<string, unknown>)[key]);
+      }
+      expect(project.services[name]!.volumes, name).toEqual(shipped.services[name]!.volumes);
+      expect(project.services[name]!.networks, name).toEqual(shipped.services[name]!.networks);
+    }
+    expect(project.services.postgres!.command).toEqual(shipped.services.postgres!.command);
+    expect(project.services.worker!.environment).toEqual(shipped.services.worker!.environment);
+    expect(project.services.worker!.volumes).toEqual(shipped.services.worker!.volumes);
+    expect(project.services.worker!.depends_on).toEqual(shipped.services.worker!.depends_on);
+    expect(project.services['api-shared-init']!.command).toEqual(shipped.services['api-shared-init']!.command);
   });
   it('gives every process the shared upload, screenshot and transcript directories (#14253)', () => {
     const shared = '/var/lib/breeze-shared';
@@ -159,7 +204,7 @@ describe('two-process API test topology (#13656 W5a0)', () => {
     }
   });
 
-  it('keeps slots out of the shipped compose files until the multi-API topology ships (#13656 W5a)', () => {
+  it('keeps slots out of the shipped base compose files: only the opt-in override has them (#13656 W5a)', () => {
     for (const file of ['docker-compose.yml', 'deploy/docker-compose.prod.yml']) {
       expect(readFileSync(path.join(REPO_ROOT, file), 'utf8'), file).not.toMatch(/BREEZE_API_SLOTS|BREEZE_INSTANCE_SLOT|render-caddy-api-slots/);
     }
@@ -171,151 +216,4 @@ describe('two-process API test topology (#13656 W5a0)', () => {
       expect(text, file).not.toMatch(/api_shared|SOFTWARE_UPLOAD_DIR|AI_TRANSCRIPT_DIR_SHARED|SCREENSHOT_STORAGE_DIR/);
     }
   });
-});
-
-/** Directives of a Caddyfile, one per line: comments gone, whitespace collapsed. */
-function directives(rel: string): string[] {
-  return readFileSync(path.join(REPO_ROOT, rel), 'utf8')
-    .split('\n')
-    .map((line) => line.replace(/(^|\s)#.*$/, '').trim().replace(/\s+/g, ' '))
-    .filter(Boolean);
-}
-
-/** The lines of the first block opened by exactly `opener`, inner lines only. */
-function block(lines: string[], opener: string): string[] {
-  const start = lines.indexOf(opener);
-  if (start === -1) throw new Error(`no \`${opener}\` block`);
-  let depth = 1;
-  for (let i = start + 1; i < lines.length; i += 1) {
-    if (lines[i]!.endsWith('{')) depth += 1;
-    else if (lines[i] === '}') depth -= 1;
-    if (depth === 0) return lines.slice(start + 1, i);
-  }
-  throw new Error(`unclosed \`${opener}\` block`);
-}
-
-describe('docker/Caddyfile.multi-api.test against docker/Caddyfile.prod', () => {
-  const MIRROR = 'change docker/Caddyfile.prod first, then mirror it in docker/Caddyfile.multi-api.test';
-  const SITE = '{$CADDY_SITE_ADDRESS::80} {';
-  let prod: string[];
-  let test: string[];
-
-  beforeAll(() => {
-    prod = directives('docker/Caddyfile.prod');
-    test = directives(CADDYFILE);
-  });
-
-  it('trusts the same proxies for the client address', () => {
-    expect(block(test, 'servers {'), MIRROR).toEqual(block(prod, 'servers {'));
-  });
-
-  it('strips the same client-supplied headers before any route', () => {
-    const stripped = (lines: string[]) => block(lines, SITE).filter((l) => l.startsWith('request_header '));
-    expect(stripped(test), MIRROR).toEqual(stripped(prod));
-    expect(stripped(test)).toContain('request_header -X-Breeze-Client-Cert-Verified');
-    const site = block(test, SITE);
-    const lastStrip = site.map((l) => l.startsWith('request_header ')).lastIndexOf(true);
-    expect(lastStrip).toBeLessThan(site.findIndex((l) => l.startsWith('handle ')));
-  });
-
-  // Each API route must be the shipped route with only the upstream swapped for
-  // the pool, so the client-certificate headers cannot differ.
-  it.each(['@streaming', '@oauth', '@oauthWellKnown', '@api'])('%s matches the shipped route', (matcher) => {
-    const route = (lines: string[]) => {
-      const site = block(lines, SITE);
-      const inline = site.filter((l) => l.startsWith(`${matcher} path `));
-      return {
-        matcher: inline.length > 0 ? inline : block(site, `${matcher} {`),
-        handler: block(site, `handle ${matcher} {`),
-      };
-    };
-    const swapped = route(test);
-    expect(swapped.handler.filter((l) => l === 'import api_pool')).toHaveLength(1);
-    swapped.handler = swapped.handler
-      .map((l) => (l === 'reverse_proxy {' ? 'reverse_proxy api:3001 {' : l))
-      .filter((l) => l !== 'import api_pool');
-    expect(swapped, MIRROR).toEqual(route(prod));
-  });
-
-  it('has the shipped remote-access barrier and tunnel site, the upstream apart', () => {
-    for (const opener of ['@remoteAccessClosed {', 'handle @remoteAccessClosed {']) {
-      expect(block(block(test, SITE), opener), MIRROR).toEqual(block(block(prod, SITE), opener));
-    }
-    const tunnelSite = (lines: string[]) => block(lines, '{$TUNNEL_SITE_ADDRESS:http://tunnel-disabled.invalid} {');
-    expect(tunnelSite(test)
-      .map((l) => (l === 'reverse_proxy {' ? 'reverse_proxy api:3001 {' : l))
-      .filter((l) => l !== 'import api_pool'), MIRROR).toEqual(tunnelSite(prod));
-  });
-
-  // #14533: the default install has one upstream and must stay exactly as on
-  // main. The shipped multi-upstream block is W5a's (#14260), not this file's.
-  it('leaves the shipped proxy file with one API upstream and no balancing or health check', () => {
-    expect(prod.filter((l) => l.startsWith('reverse_proxy ') && /\bapi(-\d+)?:/.test(l)).every((l) => l === 'reverse_proxy api:3001 {'))
-      .toBe(true);
-    expect(prod.filter((l) => /^reverse_proxy api:3001 \{$/.test(l)).length).toBeGreaterThan(3);
-    expect(prod.filter((l) => /^(lb_|health_|fail_duration|max_fails|unhealthy_|to )/.test(l))).toEqual([]);
-    expect(prod.some((l) => l.includes('api_pool') || l.includes('MULTI_API_UPSTREAMS'))).toBe(false);
-  });
-
-  it('reaches the worker metrics as the shipped file does', () => {
-    const handler = (lines: string[]) => block(block(lines, SITE), 'handle @workerMetrics {');
-    expect(handler(test), MIRROR).toEqual(handler(prod));
-  });
-
-  it('sends API traffic only through the health-checked two-upstream pool', () => {
-    const pool = block(test, '(api_pool) {');
-    expect(pool).toContain('to {$MULTI_API_UPSTREAMS:api:3001 api-2:3001}');
-    expect(test.filter((l) => /^reverse_proxy .*\bapi(-2)?:/.test(l))).toEqual([]);
-  });
-
-  // #14533 (lab gate L2): what takes a process out of the rotation, and how
-  // requests are spread. src/__tests__/multiApi/proxyUpstreams.test.ts holds
-  // the behaviour against two real processes.
-  it('takes a process out only for a fault of its own, and spreads requests without counting held sockets', () => {
-    const pool = block(test, '(api_pool) {');
-    // Process-local: alive and not shutting down. `/ready` checks the database,
-    // Redis and the queues every process shares, so one shared fault emptied
-    // the pool and the proxy answered 503 itself.
-    expect(pool).toContain('health_uri /health/serving');
-    expect(pool.filter((l) => l.startsWith('health_uri '))).toHaveLength(1);
-    // `least_conn` counts every proxied agent socket, so the process holding
-    // more sockets got almost no requests and every new socket.
-    expect(pool.filter((l) => l.startsWith('lb_policy '))).toEqual(['lb_policy round_robin']);
-    // No retry and no passive ejection. A request that may have reached a
-    // process is never replayed: even a dial-failures-only retry replays a GET
-    // that a process held when it died (proxyUpstreams.test.ts measures it).
-    expect(pool.filter((l) => /^(lb_retr|lb_try_|fail_duration|max_fails|unhealthy_)/.test(l))).toEqual([]);
-    // proxyUpstreams.test.ts waits interval + timeout for a check to fail.
-    expect(pool).toContain('health_interval 2s');
-    expect(pool).toContain('health_timeout 2s');
-    // The decision on #14260: two failed checks take a process out, two passed
-    // checks bring it back (Caddy's defaults are one each).
-    expect(pool.filter((l) => l.startsWith('health_fails '))).toEqual(['health_fails 2']);
-    expect(pool.filter((l) => l.startsWith('health_passes '))).toEqual(['health_passes 2']);
-  });
-
-  // #14533 review: one rotation for plain requests and WebSocket upgrades let
-  // alternating enrolment and socket requests put every socket on one process.
-  // Upgrades get their own `reverse_proxy` (its own round robin), identical to
-  // the API route in everything else.
-  it('balances WebSocket upgrades in a rotation of their own, through the API route\'s exact handler', () => {
-    const site = block(test, SITE);
-    const apiPaths = site.find((l) => l.startsWith('@api path '))!.slice('@api path '.length);
-    // Both headers, as Node and Caddy's own proxy require for an upgrade
-    // (round 3): `Upgrade: websocket` alone is a plain request.
-    expect(block(site, '@apiUpgrade {')).toEqual([
-      `path ${apiPaths}`,
-      'header_regexp Upgrade (?i)^websocket$',
-      'header_regexp Connection (?i)(^|,)\\s*upgrade\\s*(,|$)',
-    ]);
-    expect(block(site, 'handle @apiUpgrade {')).toEqual(block(site, 'handle @api {'));
-    expect(block(site, 'handle @apiUpgrade {').filter((l) => l === 'import api_pool')).toHaveLength(1);
-    // Tried before the API route (named matchers keep file order), after its
-    // matcher line: render-caddy-api-slots.sh puts the slot and AI routes
-    // before that line, so they still win and stay on their one process.
-    const at = (line: string) => site.indexOf(line);
-    expect(at('@api path ' + apiPaths)).toBeLessThan(at('@apiUpgrade {'));
-    expect(at('handle @apiUpgrade {')).toBeLessThan(at('handle @api {'));
-  });
-
 });
