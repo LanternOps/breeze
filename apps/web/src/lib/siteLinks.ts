@@ -7,6 +7,8 @@
 // known fragments reaches an anchor (ids can originate from a pasted hash).
 import { formatTopologyHash } from '@/components/topology/topologyHash';
 import { formatDiscoveryHash } from '@/components/discovery/discoveryHash';
+import { DEFAULT_PRINTER_FILTERS } from '@/components/monitoring/printers/printerFilters';
+import { writePrintersHash } from '@/components/monitoring/printers/printersHash';
 import { EMPTY_LIST_HASH_STATE, writeListHash } from '@/components/shared/list/useListHashState';
 import { DEFAULT_LIST_STATE, serializeListHash } from '@/components/configurationPolicies/policyListQuery';
 import { isOrgIdForHash } from '@/components/devices/orgIdShape';
@@ -75,6 +77,18 @@ export function networkMap(siteId: string): string | null {
 export function discoveredAssets(siteId: string): string | null {
   if (!isOrgIdForHash(siteId)) return null;
   return `/discovery#${formatDiscoveryHash({ tab: 'assets', siteId })}`;
+}
+
+/** The site's printers, on the supplies tab (`#supplies&site=<id>`). */
+export function sitePrinters(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/monitoring/printers${writePrintersHash('', { tab: 'supplies', filters: { ...DEFAULT_PRINTER_FILTERS, siteId } })}`;
+}
+
+/** The site's network baselines (`#baselines/site/<id>`). */
+export function networkBaselines(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/discovery#${formatDiscoveryHash({ tab: 'baselines', siteId })}`;
 }
 
 /** The site's network changes (`#changes/site/<id>`). */

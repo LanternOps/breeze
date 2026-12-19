@@ -877,18 +877,18 @@ export default function DiscoveryPage() {
         />
       )}
 
-      {activeTab === 'baselines' && (
-        // No page-level "current site" concept exists anymore (orgStore.ts
-        // dropped it — see its partialize comment); the panel's own site
-        // dropdown lets a user pick one when creating a baseline. "View
-        // changes" on a baseline hands off to the existing Changes tab —
-        // filtering that tab down to just this baseline's events is left to
-        // a follow-up, matching #5433's ask to wire the panel in as a tab.
+      {activeTab === 'baselines' && readsAllowed && (
+        // `#baselines/site/<id>` opens the tab on one site (#14522); the panel's
+        // own site dropdown still lets a user pick one when creating a baseline.
+        // "View changes" hands off to the Changes tab, on the same site when one is set.
         <NetworkBaselinesPanel
           currentOrgId={currentOrgId}
-          currentSiteId={null}
+          currentSiteId={siteFromHash.siteId ?? null}
           siteOptions={siteOptions}
-          onViewChanges={() => navigateToTab('changes')}
+          onViewChanges={() => {
+            if (siteFromHash.siteId) window.location.hash = formatDiscoveryHash({ tab: 'changes', siteId: siteFromHash.siteId });
+            else navigateToTab('changes');
+          }}
         />
       )}
         </>

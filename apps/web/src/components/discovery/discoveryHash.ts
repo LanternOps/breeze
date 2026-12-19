@@ -7,8 +7,8 @@
 export const DISCOVERY_TABS = ['assets', 'profiles', 'jobs', 'topology', 'changes', 'baselines'] as const;
 export type DiscoveryTab = (typeof DISCOVERY_TABS)[number];
 
-/** The tabs that read a site from the hash. Baselines follow in a later wave. */
-const SITE_TABS: readonly DiscoveryTab[] = ['topology', 'assets', 'changes'];
+/** The tabs that read a site from the hash. */
+const SITE_TABS: readonly DiscoveryTab[] = ['topology', 'assets', 'changes', 'baselines'];
 
 export interface DiscoveryHash {
   tab: DiscoveryTab;

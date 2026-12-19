@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
-import { FileText, History, Monitor, Network, Radar, Ticket } from 'lucide-react';
+import { FileText, History, Monitor, Network, Printer, Radar, ScanSearch, Ticket } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
 import { useJwtClaims } from '@/lib/authScope';
@@ -13,6 +13,7 @@ import {
   siteDevicesTab,
   sitePoliciesTab,
 } from '@/lib/siteLinks';
+import { networkBaselines, sitePrinters } from '@/lib/siteLinks';
 import { useOrgStore } from '@/stores/orgStore';
 import type { SiteRecordSite } from './SiteDevicesTab';
 
@@ -95,6 +96,20 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         label: t('discovery:discoveryPage.siteJumpOffs.networkAssets'),
         href: discoveredAssets(site.id),
         icon: <Radar className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'printers',
+        label: t('common:nav.printers'),
+        href: sitePrinters(site.id),
+        icon: <Printer className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'networkBaselines',
+        label: t('discovery:discoveryPage.tabs.baselines'),
+        href: networkBaselines(site.id),
+        icon: <ScanSearch className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'devices', action: 'read' },
       },
       {
