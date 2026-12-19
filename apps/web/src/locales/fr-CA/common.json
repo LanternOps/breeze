@@ -276,6 +276,17 @@
       "descending": "Décroissant",
       "sortBy": "Trier par {{label}}",
       "sortByWithDirection": "Trier par {{label}}, {{direction}}"
+    },
+    "siteScope": {
+      "label": "Emplacement : {{name}}",
+      "loading": "Chargement de l’emplacement…",
+      "remove": "Retirer le filtre d’emplacement",
+      "forbidden": "Vous n’avez pas accès à cet emplacement",
+      "notFound": "Cet emplacement est introuvable",
+      "error": "Impossible de charger cet emplacement",
+      "mismatch": "{{site}} ne fait pas partie de {{orgName}}",
+      "mismatchAll": "{{site}} ne fait pas partie de l’organisation sélectionnée",
+      "noRows": "Retirez le filtre d’emplacement pour voir la liste de cette organisation."
     }
   },
   "dashboard": {
