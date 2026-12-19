@@ -101,10 +101,26 @@ describe('installOutcomeEntrySchema', () => {
     expect(installOutcomeEntrySchema.safeParse({ ...installEntry, wingetCode: '0x8A15002B' }).success).toBe(true);
   });
 
-  it('accepts only installer exit codes that fit a signed 32-bit column', () => {
-    expect(installOutcomeEntrySchema.safeParse({ ...installEntry, installerExitCode: -1073741819 }).success).toBe(true);
-    expect(installOutcomeEntrySchema.safeParse({ ...installEntry, installerExitCode: 3221225477 }).success).toBe(false);
-    expect(installOutcomeEntrySchema.safeParse({ ...installEntry, installerExitCode: 1.5 }).success).toBe(false);
+  it('stores a 32-bit installer exit code in its signed form, however the agent reports it', () => {
+    const code = (installerExitCode: number) => installOutcomeEntrySchema.safeParse({ ...installEntry, installerExitCode });
+    // 0xC0000005 (access violation), signed and unsigned.
+    expect(code(-1073741819)).toMatchObject({ success: true, data: { installerExitCode: -1073741819 } });
+    expect(code(3221225477)).toMatchObject({ success: true, data: { installerExitCode: -1073741819 } });
+    expect(code(1603)).toMatchObject({ success: true, data: { installerExitCode: 1603 } });
+    expect(code(4294967295)).toMatchObject({ success: true, data: { installerExitCode: -1 } });
+    expect(code(4294967296).success).toBe(false);
+    expect(code(-2147483649).success).toBe(false);
+    expect(code(1.5).success).toBe(false);
+  });
+
+  it('accepts a restore block only in one of its two shapes', () => {
+    const ok = (restore: unknown) => installOutcomeEntrySchema.safeParse({ ...installEntry, outcome: 'missing', restore }).success;
+    expect(ok({ attempted: false })).toBe(true);
+    expect(ok({ attempted: true, version: '6.3.9.1100', result: 'failed' })).toBe(true);
+    // A result without an attempt, or an attempt without a result, is a contradiction.
+    expect(ok({ attempted: false, result: 'restored' })).toBe(false);
+    expect(ok({ attempted: false, version: '6.3.9.1100' })).toBe(false);
+    expect(ok({ attempted: true, version: '6.3.9.1100' })).toBe(false);
   });
 
   it('rejects an unknown restore result', () => {

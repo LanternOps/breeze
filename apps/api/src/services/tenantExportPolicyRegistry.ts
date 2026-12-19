@@ -417,8 +417,9 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   "device_agent_health_latest": tablePolicy("org_id", {"included":["device_id","org_id","observation_id","received_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   "device_boot_metrics": tablePolicy("org_id", {"included":["id","device_id","org_id","boot_timestamp","bios_seconds","os_loader_seconds","desktop_ready_seconds","total_boot_seconds","startup_item_count","created_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":["startup_items"]}),
   // device_broken_installs / patch_install_outcomes (#14129): install-outcome history and the
-  // broken-install records it opens. No json/jsonb/bytea and no free text from the device:
-  // package ids, versions and winget codes are pattern-checked. Every column `included`.
+  // broken-install records it opens. No json/jsonb/bytea. Reported package ids, versions and winget
+  // codes are pattern-checked; agent_version, os_build and arch are the device's own facts copied
+  // from the devices row (included there too), length-bounded. Every column `included`.
   "device_broken_installs": tablePolicy("org_id", {"included":["id","org_id","device_id","source","package_id","status","from_version","failed_version","opened_outcome_id","restore_result","alert_id","alert_deferred_until","last_verified_at","next_verify_at","opened_at","closed_at","closed_by"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   "device_change_log": tablePolicy("org_id", {"included":["id","device_id","org_id","fingerprint","timestamp","change_type","change_action","subject","created_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":["before_value","after_value","details"]}),
   "device_config_state": tablePolicy("org_id", {"included":["device_id","org_id","file_path","config_key","value_truncated","collected_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":["config_value"],"excludedOpen":[]}),

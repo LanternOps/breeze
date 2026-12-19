@@ -597,7 +597,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'device_boot_metrics',
   // Third-party patch outcomes (#14129): current broken-install records. Their
   // (opened_outcome_id, org_id) key names patch_install_outcomes with NO ACTION on
-  // delete, so they sort (and delete) before it ('d' < 'p').
+  // delete, so this entry must stay before patch_install_outcomes.
   'device_broken_installs',
   'device_change_log',
   'device_config_state',

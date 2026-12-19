@@ -29,18 +29,19 @@ import { users } from './users';
  * Third-party patch outcomes (#14129, wave W2a; plan contract C5, spec §7.1 and §7.4).
  * Migration: 2027-02-22-100300-patch-install-outcomes.sql, which also owns what Drizzle does not
  * express here: DEFERRABLE INITIALLY IMMEDIATE on both composite FKs, the pattern CHECKs on package
- * ids, versions and winget codes, the RLS policies, and the device org-move trigger
- * breeze_patch_broken_installs_device_moved.
+ * ids, versions and winget codes, the length CHECK on the device facts, the RLS policies, and the
+ * device org-move trigger breeze_patch_broken_installs_device_moved.
  *
  * Tenancy shape 1 on both tables (direct org_id, the device's org). `source` is the provider
  * (`winget`), derived by `patchProviderKey` (services/patchOutcomes/providerKey.ts), never
- * `patches.source`. No json and no free text from the device.
+ * `patches.source`. No json; reported package ids, versions and winget codes are pattern-checked,
+ * and the device facts (agent version, OS build, arch) are copied from the devices row.
  */
 
 /**
  * Append-only: one row per device × package × attempt. History that stays with the source org on
  * a device move (excluded from breeze_device_child_orgid_tables(), like fix_outcomes), so it has no
- * device key; the device cascade list deletes it with the device.
+ * FK to devices; the device cascade list deletes it with the device.
  */
 export const patchInstallOutcomes = pgTable('patch_install_outcomes', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -83,6 +84,9 @@ export const patchInstallOutcomes = pgTable('patch_install_outcomes', {
   check('patch_install_outcomes_kind_chk', sql`kind IN ('install', 'restore', 'repair', 'verify')`),
   check('patch_install_outcomes_outcome_chk', sql`outcome IN ('updated', 'unchanged', 'missing', 'other', 'unverified')`),
   check('patch_install_outcomes_source_chk', sql`source IN ('winget')`),
+  check('patch_install_outcomes_failure_class_chk', sql`failure_class IS NULL OR failure_class IN (
+    'installer_failed', 'hash_mismatch', 'download_failed', 'no_applicable_installer', 'disk_full',
+    'network', 'app_in_use', 'pending_reboot', 'blocked_by_policy', 'timed_out', 'unknown')`),
 ]);
 
 /**
@@ -119,8 +123,9 @@ export const deviceBrokenInstalls = pgTable('device_broken_installs', {
     columns: [table.deviceId, table.orgId],
     foreignColumns: [devices.id, devices.orgId],
   }).onDelete('cascade'),
+  // winget ids are case-insensitive, so the open-record key is too.
   uniqueIndex('device_broken_installs_open_uq')
-    .on(table.deviceId, table.source, table.packageId)
+    .on(table.deviceId, table.source, sql`lower(${table.packageId})`)
     .where(sql`status = 'open'`),
   index('device_broken_installs_org_status_idx').on(table.orgId, table.status),
   index('device_broken_installs_device_idx').on(table.deviceId),

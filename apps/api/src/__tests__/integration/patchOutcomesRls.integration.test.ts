@@ -16,6 +16,8 @@ import { sql, type SQL } from 'drizzle-orm';
 import { isPgForeignKeyViolation } from '@breeze/shared/pgErrors';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { executeOrgMerge } from '../../services/orgMerge';
+import { deleteDeviceCascade, type DeviceDeletionTx } from '../../services/deviceDeletion';
+import { moveDeviceOrgInTransaction } from '../../services/deviceOrgMove/moveDeviceOrgInTransaction';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -32,6 +34,10 @@ const orgContext = (orgId: string): DbAccessContext => ({
 
 const asOrg = <T extends Record<string, unknown>>(orgId: string, query: SQL) =>
   withDbAccessContext(orgContext(orgId), () => db.execute(query)) as unknown as Promise<T[]>;
+
+const partnerContext = (partnerId: string, orgIds: string[]): DbAccessContext => ({
+  scope: 'partner', orgId: null, accessibleOrgIds: orgIds, accessiblePartnerIds: [partnerId], userId: null,
+});
 
 const asSystem = <T extends Record<string, unknown>>(query: SQL) =>
   withSystemDbAccessContext(() => db.execute(query)) as unknown as Promise<T[]>;
@@ -250,6 +256,11 @@ describe('patch outcome tables tenancy contract', () => {
     expect(sqlstate(dup)).toBe('23505');
     expect(constraintName(dup)).toBe('device_broken_installs_open_uq');
 
+    // The package id is case-insensitive: another casing is the same package.
+    const dupCase = await refusal(() => asOrg(orgA, insertBroken({ orgId: orgA, deviceId: deviceA, outcomeId, packageId: 'zoom.ZOOM' })));
+    expect(sqlstate(dupCase)).toBe('23505');
+    expect(constraintName(dupCase)).toBe('device_broken_installs_open_uq');
+
     // History of closed records sits beside the open one.
     await expect(asOrg(orgA, insertBroken({ orgId: orgA, deviceId: deviceA, outcomeId, status: 'restored' })))
       .resolves.toHaveLength(1);
@@ -328,19 +339,95 @@ describe('patch outcome tables tenancy contract', () => {
   });
 
   runDb('a device move leaves outcome history with the source org and deletes broken-install records', async () => {
-    const { orgA, orgB, siteB, deviceA } = await seedFixture();
+    const { orgA, orgB, siteA, siteB, deviceA } = await seedFixture();
+    const control = (await createDevice({ orgId: orgA, siteId: siteA })).id;
     const { outcomeId } = await seedBroken(orgA, deviceA);
-    await seedBroken(orgA, deviceA, '7zip.7zip');
+    const closed = await seedBroken(orgA, deviceA, '7zip.7zip');
+    await asOrg(orgA, sql`UPDATE device_broken_installs SET status = 'dismissed', closed_at = now() WHERE id = ${closed.recordId}::uuid`);
+    await seedBroken(orgA, control);
 
     await asSystem(sql`UPDATE devices SET org_id = ${orgB}::uuid, site_id = ${siteB}::uuid WHERE id = ${deviceA}::uuid`);
 
+    // Open and closed records both go; the outcomes stay behind in the source org.
     expect(await orgsForDevice(deviceA)).toEqual([
       { t: 'patch_install_outcomes', org_id: orgA },
+      { t: 'patch_install_outcomes', org_id: orgA },
+    ]);
+    // A device of the same org that did not move keeps its record.
+    expect(await orgsForDevice(control)).toEqual([
+      { t: 'device_broken_installs', org_id: orgA },
       { t: 'patch_install_outcomes', org_id: orgA },
     ]);
     // The source org still reads its history; the target org does not inherit it.
     expect(await asOrg(orgA, sql`SELECT id FROM patch_install_outcomes WHERE id = ${outcomeId}::uuid`)).toHaveLength(1);
     expect(await asOrg(orgB, sql`SELECT id FROM patch_install_outcomes WHERE device_id = ${deviceA}::uuid`)).toHaveLength(0);
+  });
+
+  runDb('an update that does not change the org leaves the records alone', async () => {
+    const { orgA, siteA, deviceA } = await seedFixture();
+    await seedBroken(orgA, deviceA);
+    const otherSite = await createSite({ orgId: orgA });
+
+    await asSystem(sql`UPDATE devices SET site_id = ${otherSite.id}::uuid WHERE id = ${deviceA}::uuid`);
+    await asSystem(sql`UPDATE devices SET org_id = ${orgA}::uuid, site_id = ${siteA}::uuid WHERE id = ${deviceA}::uuid`);
+
+    expect(await orgsForDevice(deviceA)).toEqual([
+      { t: 'device_broken_installs', org_id: orgA },
+      { t: 'patch_install_outcomes', org_id: orgA },
+    ]);
+  });
+
+  runDb("the move trigger gives the caller's tenant scope back", async () => {
+    const { partnerId, orgA, orgB, siteB, deviceA } = await seedFixture();
+    await seedBroken(orgA, deviceA);
+
+    const scopes = await withDbAccessContext(partnerContext(partnerId, [orgA, orgB]), async () => {
+      const read = async () => ((await db.execute(sql`SELECT current_setting('breeze.scope', true) AS s`)) as unknown as Array<{ s: string }>)[0]!.s;
+      const before = await read();
+      await db.execute(sql`UPDATE devices SET org_id = ${orgB}::uuid, site_id = ${siteB}::uuid WHERE id = ${deviceA}::uuid`);
+      return { before, after: await read() };
+    });
+
+    expect(scopes.before).toBe('partner');
+    expect(scopes.after).toBe('partner');
+    expect(await orgsForDevice(deviceA)).toEqual([{ t: 'patch_install_outcomes', org_id: orgA }]);
+  });
+
+  runDb('the app-level device move deletes the records and keeps the history in the source org', async () => {
+    const { partnerId, orgA, orgB, siteB, deviceA } = await seedFixture();
+    await seedBroken(orgA, deviceA);
+    const actor = await createUser({ partnerId });
+
+    await withDbAccessContext(partnerContext(partnerId, [orgA, orgB]), () =>
+      db.transaction((tx) => moveDeviceOrgInTransaction(tx, {
+        deviceId: deviceA,
+        sourceOrgId: orgA,
+        targetOrgId: orgB,
+        targetSiteId: siteB,
+        targetOrgName: 'target',
+        deviceLinkGroupId: null,
+        acceptCurrencyMismatch: false,
+        actor: { userId: actor.id, allowedSiteIds: undefined },
+        stepUp: null,
+        via: 'generic_move',
+      })));
+
+    expect(await admin(sql`SELECT org_id::text FROM devices WHERE id = ${deviceA}::uuid`)).toEqual([{ org_id: orgB }]);
+    expect(await orgsForDevice(deviceA)).toEqual([{ t: 'patch_install_outcomes', org_id: orgA }]);
+  });
+
+  runDb('device deletion reclaims the records before their outcomes', async () => {
+    const { orgA, siteA, deviceA } = await seedFixture();
+    const control = (await createDevice({ orgId: orgA, siteId: siteA })).id;
+    await seedBroken(orgA, deviceA);
+    await seedBroken(orgA, control);
+
+    await withSystemDbAccessContext(() => db.transaction(async (tx) => {
+      await deleteDeviceCascade(tx as unknown as DeviceDeletionTx, deviceA);
+    }));
+
+    expect(await orgsForDevice(deviceA)).toEqual([]);
+    expect(await orgsForDevice(control)).toHaveLength(2);
   });
 
   runDb('the device move commits with constraints deferred', async () => {

@@ -31,9 +31,8 @@ export const BUILT_IN_ALERT_RULE_SOURCES = [
   // New remote access / RMM tool on a device (#11306): one rule per tool per
   // org (services/remoteToolAlerts/alerts.ts). Recreated in 2027-01-22-210100.
   'management-posture',
-  // Third-party patch outcomes (#14129): "App missing after update", one rule per
-  // org (services/patchOutcomes/alerts.ts, a later step of wave W2a). Recreated in
-  // 2027-02-22-100300.
+  // Third-party patch outcomes (#14129): the "App missing after update" alert,
+  // one rule per org; its creator lands with #14131. Recreated in 2027-02-22-100300.
   'patch-outcome',
 ] as const;
 

@@ -8,7 +8,8 @@
 -- Device state, not config, so `org_id NOT NULL` is the DEVICE's org and the partner-wide-first
 -- shape does not apply. RLS shape 1 (direct org_id) on both. No json/jsonb/bytea column and no
 -- free text from the device: package ids, versions and winget codes are pattern-checked here as
--- well as by the shared validators (packages/shared/src/validators/patchOutcome.ts), and the
+-- well as by the shared validators (packages/shared/src/validators/patchOutcome.ts); agent_version,
+-- os_build and arch are copied from the devices row and only length-bounded. The
 -- vocabulary CHECKs match packages/shared/src/types/patchOutcome.ts (pinned by
 -- src/db/schema/patchOutcomes.registry.test.ts). `source` is the provider (`winget`), never
 -- `patches.source` (`third_party`).
@@ -151,10 +152,11 @@ CREATE TABLE IF NOT EXISTS device_broken_installs (
     ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE
 );
 
--- At most one open record per device and package (spec §7.4). Leads with device_id, so it also
--- serves the device key's cascade and the device-move delete.
+-- At most one open record per device and package (spec §7.4). winget package ids are
+-- case-insensitive, so the key is too (providerKeyString lower-cases the same way). Leads with
+-- device_id, so it also serves the device key's cascade and the device-move delete.
 CREATE UNIQUE INDEX IF NOT EXISTS device_broken_installs_open_uq
-  ON device_broken_installs (device_id, source, package_id) WHERE status = 'open';
+  ON device_broken_installs (device_id, source, lower(package_id)) WHERE status = 'open';
 -- Org erasure, org merge and the per-org lists.
 CREATE INDEX IF NOT EXISTS device_broken_installs_org_status_idx
   ON device_broken_installs (org_id, status);

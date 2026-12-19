@@ -2,10 +2,11 @@ import { z } from 'zod';
 import { PATCH_OUTCOMES, PATCH_PROVIDERS, PATCH_RESTORE_RESULTS } from '../types/patchOutcome';
 
 /**
- * Third-party patch outcome wire contracts (#14129, plan contract C2). Every string the agent
- * reports is checked against a fixed pattern before it is stored, so the outcome tables hold no
- * free text from a device. Entries are not strict: an `install_patches` entry keeps every key it
- * carries today (status, message, skipReason …) and these schemas validate only the outcome fields.
+ * Third-party patch outcome wire contracts (#14129, plan contract C2). Every package id, version
+ * and winget code the agent reports is checked against a fixed pattern (the outcome tables' CHECK
+ * constraints use the same patterns), so no free text from a device reaches those columns. Entries
+ * are not strict: an `install_patches` entry keeps every key it carries today (status, message,
+ * skipReason …) and these schemas validate only the outcome fields.
  */
 
 /**
@@ -19,27 +20,43 @@ export const providerPackageIdSchema = z.string().regex(PROVIDER_PACKAGE_ID_PATT
 export const PROVIDER_VERSION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
 export const providerVersionSchema = z.string().regex(PROVIDER_VERSION_PATTERN, 'invalid version');
 
-/** A version the agent may not have been able to read: `""` means "unread". */
+/**
+ * A version as the agent reports it: `""` means it read none (or, for `actedVersion`, pinned none).
+ * The tables store `""` as NULL; their CHECKs refuse an empty string.
+ */
 const reportedVersionSchema = z.union([z.literal(''), providerVersionSchema]);
 
 /** winget's HRESULT, formatted by the agent as `0x%08X`. */
 const wingetCodeSchema = z.string().regex(/^0x[0-9A-F]{8}$/, 'winget code must be 0x plus 8 upper-case hex digits');
 
-/** An installer exit code. Stored in an `integer` column, so it must fit a signed 32-bit value. */
-const installerExitCodeSchema = z.number().int().min(-2147483648).max(2147483647);
+/**
+ * An installer exit code. Windows exit codes are 32-bit; an agent may report them signed or
+ * unsigned (`0xC0000005` as -1073741819 or 3221225477), so both are accepted and the output is
+ * always the signed form, which fits the `integer` column. Anything wider is refused.
+ */
+const installerExitCodeSchema = z
+  .number()
+  .int()
+  .min(-2147483648)
+  .max(4294967295)
+  .transform((code) => code | 0);
 
 /** A status or skip reason token, e.g. `installed`, `version_held`. */
 const tokenSchema = z.string().regex(/^[a-z][a-z_]{0,31}$/, 'invalid token');
 
 const providerSchema = z.enum(PATCH_PROVIDERS);
 
-const restoreSchema = z.object({
-  attempted: z.boolean(),
-  version: reportedVersionSchema.optional(),
-  result: z.enum(PATCH_RESTORE_RESULTS).optional(),
-  wingetCode: wingetCodeSchema.optional(),
-  installerExitCode: installerExitCodeSchema.optional(),
-});
+/** The agent's one restore attempt after a `missing` install: either none, or one with a result. */
+const restoreSchema = z.discriminatedUnion('attempted', [
+  z.object({ attempted: z.literal(false) }).strict(),
+  z.object({
+    attempted: z.literal(true),
+    version: reportedVersionSchema.optional(),
+    result: z.enum(PATCH_RESTORE_RESULTS),
+    wingetCode: wingetCodeSchema.optional(),
+    installerExitCode: installerExitCodeSchema.optional(),
+  }),
+]);
 
 const installOutcomeFields = {
   provider: providerSchema,
