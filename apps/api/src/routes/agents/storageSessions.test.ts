@@ -442,7 +442,8 @@ describe('write-scoped storage session endpoints', () => {
     expect(write.head).not.toHaveBeenCalled();
     const res = await post(path, { keys: ['k'] });
     expect(await res.json()).toEqual(body);
-    expect(write.head).toHaveBeenCalledWith(WRITE_ROW, RESERVATION, ['k'], expect.any(Function));
+    expect(res.headers.get('X-Breeze-Head-Objects-Per-Second')).toBe('1000');
+    expect(write.head).toHaveBeenCalledWith(WRITE_ROW, RESERVATION, ['k'], expect.any(Function), undefined, expect.any(AbortSignal));
     write.live.mockResolvedValue({ ok: false, status: 410, error: 'expired' });
     expect((await post(path, { keys: ['k'] })).status).toBe(410);
     expect(write.head).toHaveBeenCalledTimes(1);

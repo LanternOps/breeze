@@ -1,3 +1,4 @@
+import { STORAGE_HEAD_OBJECTS_PER_SECOND } from '../../services/backupStorageSessionBudget';
 import { Hono, type Context } from 'hono';
 import { withDbAccessContext } from '../../db';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
@@ -302,8 +303,9 @@ agentStorageSessionRoutes.post('/:id/storage-sessions/:sessionId/:op', requireAg
     if (op === 'objects:head') {
       const headKeys = parseKeys(body);
       if (!headKeys) return failure(c, { status: 400, code: 'invalid_keys' });
-      const result = await headWriteSessionObjects(session, pre.reservation, headKeys, run);
+      const result = await headWriteSessionObjects(session, pre.reservation, headKeys, run, undefined, c.req.raw.signal);
       if (result.status !== 200) return failure(c, result);
+      c.header('X-Breeze-Head-Objects-Per-Second', String(STORAGE_HEAD_OBJECTS_PER_SECOND));
       if (result.body.objects.length) meter.objects.set('HEAD', result.body.objects.length);
       return c.json(result.body, 200);
     }

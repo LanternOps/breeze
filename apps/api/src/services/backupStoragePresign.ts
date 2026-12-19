@@ -308,11 +308,11 @@ export type HeadMetadata = { size: number; etag: string | null; sha256: string |
 /** Reuse one client across the batch. Preserve the provider's ETag and composite suffix verbatim. */
 export function createHeadReader(cfg: StorageProviderConfig) {
   const { bucket, client: s3 } = client(cfg);
-  return async (key: string): Promise<HeadMetadata | null> => {
+  return async (key: string, signal?: AbortSignal): Promise<HeadMetadata | null> => {
     try {
       const out = await s3.send(new HeadObjectCommand({
         Bucket: bucket, Key: key, ChecksumMode: 'ENABLED',
-      }), bounded());
+      }), signal ? { abortSignal: signal } : bounded());
       const size = out.ContentLength;
       if (size === undefined || !Number.isSafeInteger(size) || size < 0) throw new Error('Invalid HEAD content length');
       return { size, etag: out.ETag ?? null, sha256: out.ChecksumSHA256 ?? null };

@@ -86,6 +86,9 @@ import {
   type WriteSse,
 } from './backupStoragePresign';
 import {
+  HEAD_REFILL_MS,
+  HeadBucket,
+  STORAGE_HEAD_CONCURRENCY,
   STORAGE_SESSION_CALL_BURST,
   STORAGE_SESSION_MAX_BATCH,
   STORAGE_SESSION_OBJECT_BURST,
@@ -111,7 +114,7 @@ import { BACKUP_WRITE_GATED_COMMAND_TYPES, MIN_BACKUP_WRITE_PROTOCOL_VERSION } f
 
 export const STORAGE_WRITE_CAPABILITIES = ['resolve_batch', 'renew', 'put', 'multipart', 'list', 'delete', 'resume', 'digest_put', 'head'] as const;
 export const STORAGE_WRITE_PART_SIZE_BYTES = 64 * 1024 * 1024;
-/** Lifetime ceilings of one write session (calls, and presigned URLs issued or HEADs requested). */
+/** Lifetime ceilings of one write session (calls, and presigned URLs issued). */
 export const STORAGE_WRITE_SESSION_MAX_CALLS = 200_000;
 export const STORAGE_WRITE_SESSION_MAX_OBJECTS = 2_000_000;
 /**
@@ -1324,15 +1327,31 @@ export async function abortWriteSessionMultipart(
   return { status: 200, body: {} };
 }
 
-// The helper can send four 100-key requests together. Bound all sessions
-// combined to one batch worth of in-flight reads per API process. Each
-// request queues at most a quarter of that, with FIFO handoff per object.
-const headSlots = new Semaphore(100);
-const headWorkersPerRequest = 25;
+// Acquire a session slot first, so even a stalled session can occupy only
+// one eighth of this process. Across replicas the shared call budget also
+// bounds sustained traffic to ten batches per second per session.
+const headSlots = new Semaphore(200);
+const headSessions = new Map<string, {
+  slots: Semaphore;
+  bucket: HeadBucket;
+  users: number;
+  expiry?: NodeJS.Timeout;
+}>();
+
+function acquireHeadSession(id: string) {
+  let entry = headSessions.get(id);
+  if (!entry) {
+    entry = { slots: new Semaphore(STORAGE_HEAD_CONCURRENCY), bucket: new HeadBucket(performance.now()), users: 0 };
+    headSessions.set(id, entry);
+  }
+  clearTimeout(entry.expiry);
+  entry.users++;
+  return entry;
+}
 
 type HeadDenial = {
   key: string;
-  code: Exclude<WriteKeyDecision, 'ok'> | 'key_too_long' | 'not_found' | 'forbidden';
+  code: Exclude<WriteKeyDecision, 'ok'> | 'key_too_long' | 'not_found' | 'forbidden' | 'timeout';
 };
 
 /** Metadata reads are confined to this reservation, even when the session has base control keys. */
@@ -1342,6 +1361,7 @@ export async function headWriteSessionObjects(
   keys: string[],
   run: OrgRunner,
   reader = createHeadReader,
+  signal?: AbortSignal,
 ): Promise<{ status: 200; body: {
   objects: Array<HeadMetadata & { key: string }>;
   denied: HeadDenial[];
@@ -1363,43 +1383,67 @@ export async function headWriteSessionObjects(
       if (!physicalKeyFits(physical)) denied.push({ key, code: 'key_too_long' });
       else granted.push({ key, physical });
     }
-    return await consume(session, granted.length, new Date()) ?? destination;
+    // A metadata check spends one control call, but issues no URLs.
+    return await consume(session, 0, new Date()) ?? destination;
   });
   if ('status' in prepared) return prepared;
 
   const objects: Array<HeadMetadata & { key: string }> = [];
+  const entry = acquireHeadSession(session.id);
+  let unsent = 0;
   try {
+    if (!entry.bucket.take(granted.length, performance.now())) {
+      return { status: 429, code: 'throttled', retryAfterSeconds: 1 };
+    }
+    unsent = granted.length;
     const head = reader(prepared.providerConfig);
     // Limit concurrent provider calls per batch, with no org transaction held.
-    const results: Array<HeadMetadata | 'not_found' | 'forbidden'> = [];
+    const results: Array<HeadMetadata | HeadDenial['code']> = [];
     let next = 0;
     let stopped = false;
     const worker = async () => {
-      while (!stopped && next < granted.length) {
+      while (!stopped && !signal?.aborted && next < granted.length) {
         const index = next++;
-        await headSlots.run(async () => {
-          if (stopped) return;
+        await entry.slots.run(() => headSlots.run(async () => {
+          if (stopped || signal?.aborted) return;
+          const timeout = new AbortController();
+          const timer = setTimeout(() => timeout.abort(), 2000);
           try {
-            results[index] = await head(granted[index]!.physical) ?? 'not_found';
+            const abort = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
+            unsent--;
+            const metadata = await head(granted[index]!.physical, abort);
+            results[index] = abort.aborted ? 'timeout' : metadata ?? 'not_found';
           } catch (err) {
-            if (isHeadForbidden(err)) results[index] = 'forbidden';
+            if (timeout.signal.aborted) results[index] = 'timeout';
+            else if (isHeadForbidden(err)) results[index] = 'forbidden';
             else {
               stopped = true;
               throw err;
             }
+          } finally {
+            clearTimeout(timer);
           }
-        });
+        }));
       }
     };
-    await Promise.all(Array.from({ length: Math.min(headWorkersPerRequest, granted.length) }, worker));
+    // Drain active workers before releasing the reservation for unsent keys.
+    const workers = Array.from({ length: Math.min(STORAGE_HEAD_CONCURRENCY, granted.length) }, worker);
+    const failure = (await Promise.allSettled(workers)).find(result => result.status === 'rejected');
+    if (failure) throw failure.reason;
+    signal?.throwIfAborted();
     results.forEach((metadata, index) => {
       const { key } = granted[index]!;
       if (typeof metadata === 'string') denied.push({ key, code: metadata });
       else objects.push({ key, ...metadata });
     });
   } catch (err) {
-    logStorageFailure('object head failed', session.id, err);
+    if (!signal?.aborted) logStorageFailure('object head failed', session.id, err);
     return { status: 502, code: 'storage_error' };
+  } finally {
+    entry.bucket.refund(unsent);
+    if (--entry.users === 0) {
+      entry.expiry = setTimeout(() => headSessions.delete(session.id), HEAD_REFILL_MS).unref();
+    }
   }
   return { status: 200, body: { objects, denied } };
 }

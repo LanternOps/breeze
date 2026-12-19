@@ -145,7 +145,7 @@ func endsRun(err error) bool {
 		errors.Is(err, providers.ErrSeedObjectsLimit)
 }
 
-func runEndMessage(err error, seed bool) string {
+func runEndMessage(err error, seed, journal bool) string {
 	var reason string
 	switch {
 	case errors.Is(err, providers.ErrStorageSessionUnavailable):
@@ -160,7 +160,10 @@ func runEndMessage(err error, seed bool) string {
 		reason = "Breeze could not finish checking earlier uploads."
 	}
 	if seed {
-		return reason + " The next slice will resume from the files already uploaded after checking them."
+		return reason + " The next slice will check which uploads it can reuse."
+	}
+	if journal {
+		return reason + " The next run will resume by checking the saved progress."
 	}
 	return reason + " Breeze stopped this backup. Retry the backup."
 }

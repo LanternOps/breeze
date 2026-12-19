@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/providers"
@@ -97,6 +98,10 @@ type headTransport func(*http.Request) (*http.Response, error)
 func (f headTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func digestResumeWriter(t *testing.T, id string, client *http.Client) *storagesession.WriteProvider {
+	return testDigestSession(t, id, client, false)
+}
+
+func testDigestSession(t *testing.T, id string, client *http.Client, lapsed bool) *storagesession.WriteProvider {
 	t.Helper()
 	const origin = "https://broker.example"
 	d := &storagesession.Descriptor{
@@ -112,6 +117,10 @@ func digestResumeWriter(t *testing.T, id string, client *http.Client) *storagese
 		PartSizeBytes:     64 << 20,
 		ConditionalWrites: true,
 		Capabilities:      []string{"resolve_batch", "put", "multipart", "list", "delete", "resume", "digest_put", "head"},
+	}
+	if lapsed {
+		d.ExpiresAt = time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+		d.Capabilities = append(d.Capabilities, "renew")
 	}
 	creds := storagesession.Credentials{AgentID: "agent", AgentToken: "test", ControlPlaneOrigins: []string{origin}}
 	p, err := storagesession.NewWriteProvider(t.Context(), d, creds, storagesession.Options{ControlClient: client, StorageClient: client})
@@ -274,4 +283,78 @@ func TestDigestResumeTransientError(t *testing.T) {
 	if p.heads != 1 {
 		t.Fatalf("retried failed window %d times", p.heads)
 	}
+}
+
+type overlapChecker struct {
+	*digestIssuer
+	started chan int
+}
+
+func (p *overlapChecker) CheckSeedDigests(ctx context.Context, keys []string, expected func(string) (int64, string, string)) (map[string]bool, error) {
+	p.started <- len(keys)
+	return p.CheckDigests(ctx, keys, expected)
+}
+
+func TestSeedReplayOverlapsNextWindow(t *testing.T) {
+	j := &snapshotJournal{snapshotID: "seed", appendOnly: true}
+	p := &overlapChecker{&digestIssuer{t: t, match: true}, make(chan int, 4)}
+	v := &resumeVerifier{journal: j, checker: p, seed: true, snapshotID: j.snapshotID}
+	var lines []journalEntryLine
+	for i := range 401 {
+		lines = append(lines, journalEntryLine{SnapshotFile: digestEntry(j, fmt.Sprint(i)), Verification: &journalVerification{Upload: &uploadEvidence{"B", abcMD5}}})
+	}
+	replay := func(visit func(journalEntryLine) error) error {
+		for _, line := range lines {
+			if err := visit(line); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	first := true
+	err := v.visitReplay(t.Context(), p, replay, func(line journalEntryLine) error {
+		match, err := v.metadataMatch(t.Context(), journalEntryKey(line.SnapshotFile), line.SnapshotFile)
+		if err != nil || !match {
+			return fmt.Errorf("match=%v err=%v", match, err)
+		}
+		if first {
+			first = false
+			for _, want := range []int{400, 1} {
+				select {
+				case n := <-p.started:
+					if n != want {
+						return fmt.Errorf("batch=%d want %d", n, want)
+					}
+				case <-time.After(time.Second):
+					return errors.New("next window did not start during first visit")
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil || p.heads != 2 {
+		t.Fatalf("calls=%d err=%v", p.heads, err)
+	}
+}
+
+// Exercise the actual renew retry loop under virtual time. Pass its error
+// unchanged to the out-of-order upload worker.
+func lapsedRenewError(t *testing.T) error {
+	var result error
+	synctest.Test(t, func(t *testing.T) {
+		attempts := 0
+		p := testDigestSession(t, brokeredJournalID, &http.Client{Transport: headTransport(func(r *http.Request) (*http.Response, error) {
+			defer r.Body.Close()
+			if !strings.HasSuffix(r.URL.Path, "/renew") {
+				t.Errorf("unexpected operation %s", r.URL.Path)
+			}
+			attempts++
+			return nil, io.ErrUnexpectedEOF
+		})}, true)
+		result = p.AwaitWriteAccess(t.Context())
+		if attempts < 2 || result == nil {
+			t.Fatalf("attempts=%d err=%v", attempts, result)
+		}
+	})
+	return result
 }

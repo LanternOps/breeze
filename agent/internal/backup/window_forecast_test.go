@@ -150,3 +150,31 @@ func TestWindowForecastActiveTime(t *testing.T) {
 		t.Fatalf("want 45 minutes, got %s", msg)
 	}
 }
+
+func TestWindowForecastConcurrentPuts(t *testing.T) {
+	now := time.Now()
+	f := &windowForecast{now: func() time.Time { return now }}
+	started, done := make(chan struct{}, 64), make(chan struct{}, 64)
+	stop := make(chan struct{})
+	for range 64 {
+		go func() {
+			f.putActivity(true)
+			started <- struct{}{}
+			<-stop
+			_ = f.uploadTime()
+			f.putActivity(false)
+			done <- struct{}{}
+		}()
+	}
+	for range 64 {
+		<-started
+	}
+	now = now.Add(time.Minute)
+	close(stop)
+	for range 64 {
+		<-done
+	}
+	if f.active != 0 || f.elapsed != time.Minute {
+		t.Fatalf("active=%d elapsed=%v", f.active, f.elapsed)
+	}
+}

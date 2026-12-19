@@ -367,7 +367,9 @@ describe('digest-bound writes', () => {
 
   it('requests checksum metadata only and preserves composite suffixes and quotes', async () => {
     holder.send.mockResolvedValueOnce({ ContentLength: 42, ETag: '"e"', ChecksumSHA256: sha256 + '-2', Metadata: { private: 'x' } });
-    expect(await createHeadReader(CFG)(KEY)).toEqual({ size: 42, etag: '"e"', sha256: sha256 + '-2' });
+    const { signal } = new AbortController();
+    expect(await createHeadReader(CFG)(KEY, signal)).toEqual({ size: 42, etag: '"e"', sha256: sha256 + '-2' });
+    expect(holder.send.mock.calls[0]![1].abortSignal).toBe(signal);
     expect(holder.send.mock.calls[0]![0].constructor.name).toBe('HeadObjectCommand');
     expect(holder.send.mock.calls[0]![0].input).toEqual({ Bucket: 'tenant-bucket', Key: KEY, ChecksumMode: 'ENABLED' });
     holder.send.mockResolvedValueOnce({ ContentLength: 0 });

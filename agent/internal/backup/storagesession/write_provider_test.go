@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/providers"
@@ -589,49 +590,185 @@ func (tr *writerWaitTransport) RoundTrip(r *http.Request) (*http.Response, error
 }
 
 func TestWriteProviderReportsWriterWait(t *testing.T) {
-	waits := noSleep(t)
-	var logs strings.Builder
-	old := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(old) })
-	p := &WriteProvider{sessionControl: &sessionControl{
-		desc: &Descriptor{baseURL: &url.URL{Scheme: "https"}, deadline: time.Now().Add(time.Hour)},
-		now:  time.Now, control: &http.Client{Transport: &writerWaitTransport{}},
-	}}
-	var progress []string
-	if hook, ok := any(p).(interface{ SetWriterWaitProgress(func(string)) }); ok {
-		hook.SetWriterWaitProgress(func(s string) { progress = append(progress, s) })
-	}
-	if err := p.call(context.Background(), "snapshot:resume", nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	const message = "waiting for the previous backup run's session to end"
-	if strings.Count(logs.String(), message) != 3 || !strings.Contains(logs.String(), "until=") || strings.Count(logs.String(), "access granted") != 1 {
-		t.Fatalf("writer wait logs = %q", logs.String())
-	}
-	if len(progress) != 4 || progress[0] != message || progress[1] != message || progress[2] != message || progress[3] != "" {
-		t.Fatalf("progress = %q", progress)
-	}
-	if len(*waits) != 3 || (*waits)[0] != time.Minute || (*waits)[1] != time.Minute || (*waits)[2] != 5*time.Second {
-		t.Fatalf("waits = %v", *waits)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		original := retrySleep
+		defer func() { retrySleep = original }()
+		var waits []time.Duration
+		retrySleep = func(ctx context.Context, d time.Duration) error { waits = append(waits, d); return original(ctx, d) }
+		var logs strings.Builder
+		old := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+		t.Cleanup(func() { slog.SetDefault(old) })
+		p := &WriteProvider{sessionControl: &sessionControl{
+			desc: &Descriptor{baseURL: &url.URL{Scheme: "https"}, deadline: time.Now().Add(time.Hour)},
+			now:  time.Now, control: &http.Client{Transport: &writerWaitTransport{}},
+		}}
+		var progress []string
+		if hook, ok := any(p).(interface{ SetWriterWaitProgress(func(string)) }); ok {
+			hook.SetWriterWaitProgress(func(s string) { progress = append(progress, s) })
+		}
+		if err := p.call(context.Background(), "snapshot:resume", nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		const message = "waiting for the previous backup run's session to end"
+		if strings.Count(logs.String(), message) != 3 || !strings.Contains(logs.String(), "until=") || strings.Count(logs.String(), "access granted") != 1 {
+			t.Fatalf("writer wait logs = %q", logs.String())
+		}
+		if len(progress) != 4 || progress[0] != message || progress[1] != message || progress[2] != message || progress[3] != "" {
+			t.Fatalf("progress = %q", progress)
+		}
+		if len(waits) != 1 || waits[0] != 125*time.Second {
+			t.Fatal(waits)
+		}
+	})
 }
 
-func TestSeedDigestEvidence(t *testing.T) {
-	p, b := digestStore(t, "valid")
-	p.desc.MaxBatch = 2
-	keys := []string{objKey("files/good"), objKey("files/missing"), objKey("files/size"), objKey("files/digest")}
-	b.objects[keys[0]] = []byte("abc")
-	b.objects[keys[2]] = []byte("abc")
-	b.objects[keys[3]] = []byte("xyz")
-	got, err := p.CheckSeedDigests(t.Context(), keys, func(key string) (int64, string, string) {
-		size := int64(3)
-		if key == keys[2] {
-			size++
+type sessionRoundTrip func(*http.Request) (*http.Response, error)
+
+func (f sessionRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) {
+	defer r.Body.Close()
+	return f(r)
+}
+func transportWriter(tr http.RoundTripper) *WriteProvider {
+	return &WriteProvider{sessionControl: &sessionControl{base: context.Background(), desc: &Descriptor{baseURL: &url.URL{Scheme: "https"}, deadline: time.Now().Add(time.Hour), Scope: ScopeSnapshotWrite}, now: time.Now, control: &http.Client{Transport: tr}}}
+}
+func TestWriterWaitEnds(t *testing.T) {
+	for _, cancelRun := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			p := transportWriter(&writerWaitTransport{})
+			p.desc.deadline = time.Now().Add(time.Minute)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			want := ErrSessionUnavailable
+			if cancelRun {
+				time.AfterFunc(time.Second, cancel)
+				want = context.Canceled
+			}
+			var status []string
+			p.SetWriterWaitProgress(func(s string) { status = append(status, s) })
+			err := p.call(ctx, "snapshot:resume", nil, nil)
+			if !errors.Is(err, want) || len(status) < 2 || status[len(status)-1] != "" {
+				t.Fatalf("status=%v error=%v", status, err)
+			}
+		})
+	}
+}
+func TestLeaseTransportExhaustion(t *testing.T) {
+	for _, renew := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			p := transportWriter(sessionRoundTrip(func(r *http.Request) (*http.Response, error) { return nil, io.ErrUnexpectedEOF }))
+			p.canRenew = true
+			p.skewKnown = true
+			p.skew = time.Hour
+			p.leaseExpiresAt = p.serverNow().Add(time.Minute)
+			if err := p.ensureLease(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.call(t.Context(), "objects:resolve", nil, nil); errors.Is(err, ErrSessionUnavailable) {
+				t.Fatal(err)
+			}
+			p.renewNotBefore = time.Time{}
+			p.leaseExpiresAt = p.serverNow().Add(time.Second)
+			var err error
+			if renew {
+				time.Sleep(time.Second)
+				err = p.ensureLease(t.Context())
+			} else {
+				err = p.call(t.Context(), "objects:resolve", nil, nil)
+			}
+			if !errors.Is(err, ErrSessionUnavailable) || p.sessionLost() == nil {
+				t.Fatalf("renew=%t err=%v", renew, err)
+			}
+		})
+	}
+}
+func TestHeadPacing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls []time.Time
+		p := transportWriter(sessionRoundTrip(func(r *http.Request) (*http.Response, error) {
+			calls = append(calls, time.Now())
+			w := httptest.NewRecorder()
+			if len(calls) <= 2 {
+				w.Header().Set("Retry-After", "1")
+				writeJSON(w, 429, nil)
+			} else {
+				w.Header().Set("X-Breeze-Head-Objects-Per-Second", "1000")
+				writeJSON(w, 200, nil)
+			}
+			return w.Result(), nil
+		}))
+		if err := p.EnableSeedBudget(0); err != nil {
+			t.Fatal(err)
 		}
-		return size, "B", "kAFQmDzST7DWlj99KOF/cg=="
+		for range 5 {
+			if err := p.call(t.Context(), "objects:head", headBody{Keys: make([]string, 100)}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i := 1; i < len(calls); i++ {
+			want := 100 * time.Millisecond
+			if i <= 2 {
+				want = time.Second
+			}
+			if got := calls[i].Sub(calls[i-1]); got != want {
+				t.Errorf("delay %d=%v want %v", i, got, want)
+			}
+		}
+		if _, left := p.SeedBudgetRemaining(); left < maxWriteObjects-300 {
+			t.Errorf("remaining=%d", left)
+		}
 	})
-	if err != nil || len(got) != len(keys) || !got[keys[0]] || got[keys[1]] || got[keys[2]] || got[keys[3]] {
-		t.Fatalf("matches=%v err=%v", got, err)
+}
+
+func TestConcurrentHeadPacing(t *testing.T) {
+	for _, legacy := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			sends := make(chan time.Time, 6)
+			p := transportWriter(sessionRoundTrip(func(r *http.Request) (*http.Response, error) {
+				sends <- time.Now()
+				w := httptest.NewRecorder()
+				if legacy && len(sends) == 1 {
+					w.Header().Set("Retry-After", "1")
+					writeJSON(w, 429, nil)
+				} else {
+					if !legacy {
+						w.Header().Set("X-Breeze-Head-Objects-Per-Second", "1000")
+					}
+					writeJSON(w, 200, nil)
+				}
+				return w.Result(), nil
+			}))
+			if err := p.EnableSeedBudget(0); err != nil {
+				t.Fatal(err)
+			}
+			call := func() error { return p.call(t.Context(), "objects:head", headBody{Keys: make([]string, 100)}, nil) }
+			if err := call(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 4)
+			for range 4 {
+				go func() { done <- call() }()
+			}
+			for range 4 {
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+			}
+			close(sends)
+			step, charged := 100*time.Millisecond, int64(100)
+			if legacy {
+				step, charged = time.Second, 600
+			}
+			last := <-sends
+			for now := range sends {
+				if now.Sub(last) != step {
+					t.Errorf("legacy=%v gap=%s", legacy, now.Sub(last))
+				}
+				last = now
+			}
+			if _, left := p.SeedBudgetRemaining(); left != maxWriteObjects-charged {
+				t.Fatalf("legacy=%v objects left=%d", legacy, left)
+			}
+		})
 	}
 }

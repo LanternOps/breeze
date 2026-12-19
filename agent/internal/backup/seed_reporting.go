@@ -2,6 +2,10 @@ package backup
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -43,17 +47,33 @@ func (r *SeedResult) published(snapshot *Snapshot, count int, outcomes seedOutco
 	}
 }
 
+// This hint only avoids a progress scan. Coverage and merge still check
+// every candidate against the current policy. Include root order because
+// an anchored pattern is relative to the entry's numbered root.
+func (c *seedCheckpoint) excludeFingerprint() string {
+	if c == nil || c.exclude == nil {
+		return ""
+	}
+	m := c.exclude
+	patterns := slices.Clone(m.baseName)
+	for i, segments := range m.relPath {
+		patterns = append(patterns, fmt.Sprintf("%t/%s", m.anchored[i], strings.Join(segments, "/")))
+	}
+	slices.Sort(patterns)
+	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%t %q %q", m.caseInsensitive, c.roots, slices.Compact(patterns))))
+}
+
 // The normal seed join omits every covered live name. Count the attested
 // manifest once, retaining duplicate entries just as merge does. With a
 // filter or a collision, count only rows guaranteed to survive the merge.
 // Reconciliation can remove or shrink any prior entry, so it reports
 // confirmed current entries until merge establishes the surviving carries.
-func reportSeedBase(ctx context.Context, base *baseSpool, progress ProgressFn) error {
+func reportSeedBase(ctx context.Context, base *baseSpool, checkpoint *seedCheckpoint, progress ProgressFn) error {
 	if base.metadata == nil {
 		return nil
 	}
 	p := RunProgress{SeedPhase: "inventorying"}
-	scan := base.excluded != nil
+	scan := base.excluded != nil && (base.metadata.SeedExcludeFingerprint == "" || base.metadata.SeedExcludeFingerprint != checkpoint.excludeFingerprint())
 	for _, bits := range base.tainted {
 		if bits != 0 {
 			scan = true
@@ -82,7 +102,10 @@ func reportSeedBase(ctx context.Context, base *baseSpool, progress ProgressFn) e
 			return nil
 		})
 		if err != nil {
-			return err
+			if ctx.Err() != nil {
+				return errBackupStopped
+			}
+			log.Warn("Breeze could only count part of the previous backup. The backup will continue with partial progress figures.", "error", err)
 		}
 	}
 	progress(p)

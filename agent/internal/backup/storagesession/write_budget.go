@@ -33,11 +33,11 @@ type headBody struct {
 }
 
 type seedBudget struct {
-	mu                           sync.Mutex
-	enabled, publishing          bool
-	calls, objects               int64
-	maxCalls, maxObjects         int64
-	reserveCalls, reserveObjects int64
+	mu                                 sync.Mutex
+	enabled, publishing, separateHeads bool
+	calls, objects                     int64
+	maxCalls, maxObjects               int64
+	reserveCalls, reserveObjects       int64
 }
 
 // EnableSeedBudget applies the seed command's low-water mark before probing
@@ -103,7 +103,9 @@ func (c *sessionControl) chargeSeedRequest(op string, body any) error {
 	case resolveBody:
 		objects = int64(len(v.Requests))
 	case headBody:
-		objects = int64(len(v.Keys))
+		if !b.separateHeads {
+			objects = int64(len(v.Keys))
+		}
 		seedLookahead = v.seedLookahead
 	}
 	if b.enabled {

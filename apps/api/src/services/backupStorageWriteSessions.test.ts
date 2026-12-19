@@ -1,7 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { ListPartsCommand, S3Client } from '@aws-sdk/client-s3';
-import { STORAGE_SESSION_CALLS_PER_MINUTE, STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
+import { Semaphore } from '../utils/semaphore';
+import {
+  HeadBucket,
+  STORAGE_HEAD_CONCURRENCY,
+  STORAGE_HEAD_OBJECTS_PER_SECOND,
+  STORAGE_SESSION_OBJECT_BURST,
+  evaluateStorageSessionBudget,
+  STORAGE_SESSION_CALLS_PER_MINUTE,
+  STORAGE_SESSION_CALL_BURST,
+} from './backupStorageSessionBudget';
 import { join } from 'node:path';
 import * as roots from './backupOriginKeyRoots';
 import { manifestSegmentsEnabledForOrg } from './backupManifestSegmentsFlag';
@@ -13,6 +22,8 @@ import { BACKUP_ORPHAN_MANIFEST_MAX_AGE_MS_DEFAULT } from './backupGcKnobs';
 import { MAX_WRITE_URL_TTL_SECONDS } from './backupStoragePresign';
 import { SNAPSHOT_TAKEOVER_MAX_AGE_MS } from './backupSnapshotIdReservations';
 import {
+  STORAGE_WRITE_SESSION_MAX_CALLS,
+  STORAGE_WRITE_SESSION_MAX_OBJECTS,
   STORAGE_WRITE_CAPABILITIES,
   STORAGE_WRITE_PART_SIZE_BYTES,
   STORAGE_WRITE_TRANSFER_MARGIN_MS,
@@ -51,6 +62,7 @@ describe('headWriteSessionObjects', () => {
   const read = (keys: string[]) => headWriteSessionObjects(session, reservation, keys, fn => fn(), () => head);
 
   beforeEach(() => {
+    session.id = crypto.randomUUID();
     head.mockReset().mockResolvedValue(metadata);
     vi.spyOn(provider, 'resolveBackupWriteCommandDestination').mockResolvedValue(
       provider.buildBackupWriteCommandDestination({ provider: 's3', providerConfig, encryption: false }),
@@ -59,7 +71,48 @@ describe('headWriteSessionObjects', () => {
       kind: 'granted', next: { callCount: 1, resolvedObjectCount: 1, rateCallsAvailable: 1, rateObjectsAvailable: 1, rateRefilledAt: new Date() },
     });
   });
-  afterEach(() => { vi.restoreAllMocks(); });
+  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+
+  it('shares a burst across requests, while a second session proceeds and cancellation refunds unsent reads', async () => {
+    vi.useFakeTimers();
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const controller = new AbortController();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    head.mockImplementation(async () => { await gate; return metadata; });
+    const batch = () => headWriteSessionObjects(session, reservation, Array(100).fill(key), fn => fn(), () => head, controller.signal);
+    const pending = Promise.all(Array.from({ length: 4 }, batch));
+    await vi.advanceTimersByTimeAsync(0);
+    const active = head.mock.calls.length;
+    const blocked = read([key]);
+    const fast = vi.fn(async () => metadata);
+    const second = headWriteSessionObjects({ ...session, id: 'second' }, reservation, [key], fn => fn(),
+      () => fast);
+    await vi.advanceTimersByTimeAsync(0);
+    const proceeded = fast.mock.calls.length;
+    controller.abort();
+    release();
+    await pending;
+    expect(active).toBe(25);
+    expect((await blocked).status).toBe(429);
+    expect(proceeded).toBe(1);
+    expect((await second).status).toBe(200);
+    expect(head).toHaveBeenCalledTimes(25);
+    expect(warning).not.toHaveBeenCalled();
+    expect((await read(Array(100).fill(key))).status).toBe(200);
+  });
+
+  it('denies a timed out read even if it finishes with metadata', async () => {
+    vi.useFakeTimers();
+    head.mockImplementation(async () => {
+      await new Promise(resolve => setTimeout(resolve, 2100));
+      return metadata;
+    });
+    const pending = read([key]);
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(await pending).toMatchObject({ status: 200, body: { objects: [], denied: [{ key, code: 'timeout' }] } });
+    expect(head.mock.calls[0]![1].aborted).toBe(true);
+  });
 
   it('refuses a legacy-flat base segment when no row belongs to the session org', async () => {
     const key = `snapshots/${OTHER}/manifest-parts/000511-${'a'.repeat(64)}.bin`;
@@ -115,7 +168,7 @@ describe('headWriteSessionObjects', () => {
       });
       const start = Date.now();
       const pending = read(keys);
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(45);
       expect(await pending).toEqual({ status: 200, body: {
         objects: keys.filter(k => store.has('tenant/' + k)).map(k => ({ key: k, ...store.get('tenant/' + k) })),
         denied: [{ key: keys[2], code: 'not_found' }],
@@ -124,7 +177,7 @@ describe('headWriteSessionObjects', () => {
       expect(peak).toBeLessThanOrEqual(25);
       expect(head).toHaveBeenCalledTimes(100);
       expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledExactlyOnceWith(
-        session.id, { calls: 1, objects: 100 }, expect.any(Date));
+        session.id, { calls: 1, objects: 0 }, expect.any(Date));
     } finally {
       vi.useRealTimers();
     }
@@ -139,11 +192,27 @@ describe('headWriteSessionObjects', () => {
       active--;
       return metadata;
     });
-    const results = await Promise.all(Array.from({ length: 6 }, () =>
+    const results = await Promise.all(Array.from({ length: 4 }, () =>
       read(Array.from({ length: 100 }, (_, i) => key + i))));
     expect(results.every(result => result.status === 200)).toBe(true);
-    expect(head).toHaveBeenCalledTimes(600);
-    expect(peak).toBe(100);
+    expect(head).toHaveBeenCalledTimes(400);
+    expect(peak).toBe(25);
+  });
+
+  it('bounds reads across nine busy sessions', async () => {
+    let peak = 0;
+    let active = 0;
+    head.mockImplementation(async () => {
+      peak = Math.max(peak, ++active);
+      await new Promise(resolve => setImmediate(resolve));
+      active--;
+      return metadata;
+    });
+    await Promise.all(Array.from({ length: 9 }, (_, i) => headWriteSessionObjects(
+      { ...session, id: session.id + i }, reservation, Array(25).fill(key), fn => fn(), () => head,
+    )));
+    expect(head).toHaveBeenCalledTimes(225);
+    expect(peak).toBe(200);
   });
 
   it('charges a provider 403 like a miss and returns forbidden alongside hits', async () => {
@@ -153,19 +222,26 @@ describe('headWriteSessionObjects', () => {
       denied: [{ key, code: 'forbidden' }, { key: key + 'b', code: 'not_found' }],
     } });
     expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledExactlyOnceWith(
-      session.id, { calls: 1, objects: 3 }, expect.any(Date));
+      session.id, { calls: 1, objects: 0 }, expect.any(Date));
   });
 
-  it('discards earlier hits on provider failure after charging all authorized keys before I/O', async () => {
+  it('discards earlier hits on provider failure after charging the call before I/O', async () => {
+    const runs = vi.spyOn(Semaphore.prototype, 'run');
     const keys = Array.from({ length: 18 }, (_, i) => key + i);
     head.mockImplementation(async (physical: string) => {
       if (physical.endsWith('/a9')) throw { $metadata: { httpStatusCode: 503 } };
       return metadata;
     });
     expect(await read([...keys, 'invalid'])).toEqual({ status: 502, code: 'storage_error' });
-    expect(head).toHaveBeenCalledWith('tenant/' + keys[9]);
+    const permits = new Set(runs.mock.contexts as Semaphore[]);
+    expect(permits.size).toBe(2);
+    for (const permit of permits) {
+      expect(permit.inUse).toBe(0);
+      expect(permit.waiting).toBe(0);
+    }
+    expect(head).toHaveBeenCalledWith('tenant/' + keys[9], expect.any(AbortSignal));
     expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledExactlyOnceWith(
-      session.id, { calls: 1, objects: keys.length }, expect.any(Date));
+      session.id, { calls: 1, objects: 0 }, expect.any(Date));
     expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledBefore(head);
   });
 
@@ -659,5 +735,42 @@ describe('digest completion parts', () => {
       [{ ...first, sha256: 'bad' }], [{ partNumber: 1, etag: 'a', md5: Buffer.alloc(16).toString('base64') }]]) {
       expect(validateCompletedParts(parts)).toBeNull();
     }
+  });
+});
+
+describe('pilot re-check capacity', () => {
+  it('models 244,722 objects at 20ms per HEAD with both call and object budgets', () => {
+    // Virtual time, immediate control responses and no other traffic.
+    // The old agent joins four parallel batches before starting another window.
+    const simulate = (paced: boolean) => {
+      let budget = {
+        callCount: 0, resolvedObjectCount: 0, rateRefilledAt: new Date(0),
+        maxCalls: STORAGE_WRITE_SESSION_MAX_CALLS, maxResolvedObjects: STORAGE_WRITE_SESSION_MAX_OBJECTS,
+        rateCallsAvailable: STORAGE_SESSION_CALL_BURST, rateObjectsAvailable: STORAGE_SESSION_OBJECT_BURST,
+      };
+      const heads = new HeadBucket(0);
+      let remaining = 244_722;
+      let now = 0;
+      let complete = 0;
+      while (remaining > 0) {
+        const batch = Math.min(100, remaining);
+        const result = evaluateStorageSessionBudget(budget, { calls: 1, objects: paced ? 0 : batch }, new Date(now));
+        if (result.kind === 'exhausted') throw new Error('session ended');
+        if (result.kind === 'throttled') {
+          if (paced) throw new Error('paced request throttled');
+          now += result.retryAfterSeconds * 1000;
+          continue;
+        }
+        budget = { ...budget, ...result.next };
+        if (paced && !heads.take(batch, now)) throw new Error('HEAD throttled');
+        complete = Math.max(complete, now + Math.ceil(batch / STORAGE_HEAD_CONCURRENCY) * 20);
+        remaining -= batch;
+        if (paced) now += batch * 1000 / STORAGE_HEAD_OBJECTS_PER_SECOND;
+        else if (budget.callCount % 4 === 0) now = complete;
+      }
+      return complete;
+    };
+    expect(simulate(false)).toBe(2_437_960);
+    expect(simulate(true)).toBe(244_720);
   });
 });

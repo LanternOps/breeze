@@ -219,7 +219,7 @@ func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *
 		return err
 	}
 	if progress != nil && stream != nil && stream.base != nil {
-		if err := reportSeedBase(ctx, stream.base, progress); err != nil {
+		if err := reportSeedBase(ctx, stream.base, stream.seed, progress); err != nil {
 			return err
 		}
 	}

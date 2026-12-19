@@ -267,9 +267,8 @@ func (p *WriteProvider) SetWriterWaitProgress(fn func(string)) {
 }
 
 type writerWait struct {
-	until       time.Time
-	progress    func(string)
-	sinceReport time.Duration
+	until    time.Time
+	progress func(string)
 }
 
 func (w *writerWait) report() {
@@ -278,26 +277,27 @@ func (w *writerWait) report() {
 	if w.progress != nil {
 		w.progress(message)
 	}
-	w.sinceReport = 0
 }
 
-// Split long delays without sending any requests before Retry-After.
-func (w *writerWait) sleep(ctx context.Context, wait time.Duration) error {
-	if w.until.IsZero() {
-		return retrySleep(ctx, wait)
-	}
-	for wait > 0 {
-		if w.sinceReport >= time.Minute {
-			w.report()
+// Reminders observe the wait without changing its context or retry schedule.
+func (w *writerWait) reminders() func() {
+	w.report()
+	done, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		timer := time.NewTimer(time.Minute)
+		defer timer.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-timer.C:
+				w.report()
+				timer.Reset(time.Minute)
+			}
 		}
-		step := min(wait, time.Minute-w.sinceReport)
-		if err := retrySleep(ctx, step); err != nil {
-			return err
-		}
-		wait -= step
-		w.sinceReport += step
-	}
-	return nil
+	}()
+	return func() { close(done); <-stopped }
 }
 
 // callWithHeader is call that also returns the 200 answer's headers in hdr.
@@ -325,7 +325,7 @@ func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any,
 			}
 			transient++
 			if transient >= transientMaxAttempts {
-				return &exhaustedControlRetries{fmt.Errorf("storage session: %s failed after %d attempts: %w", op, transient, err)}
+				return &exhaustedControlRetries{p.lostIfExpired(fmt.Errorf("storage session: %s failed after %d attempts: %w", op, transient, err))}
 			}
 			wait = delay
 		} else {
@@ -351,7 +351,12 @@ func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any,
 					return sessionErr("%s still rate limited after %s", op, rateWaited.Round(time.Second))
 				}
 				var throttleErr error
-				if wait, throttleErr = p.throttleWait(retryAfter, throttled); throttleErr != nil {
+				if op == "objects:head" && retryAfter > 0 {
+					wait, throttleErr = p.chargeThrottle(retryAfter)
+				} else {
+					wait, throttleErr = p.throttleWait(retryAfter, throttled)
+				}
+				if throttleErr != nil {
 					return throttleErr
 				}
 				throttled++
@@ -382,20 +387,16 @@ func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any,
 					p.mu.Lock()
 					writer.progress = p.writerWaitProgress
 					p.mu.Unlock()
-					var cancel context.CancelFunc
-					ctx, cancel = context.WithDeadlineCause(ctx, writer.until, providers.ErrPreviousWriterActive)
-					defer cancel()
+					stopReminders := writer.reminders()
 					defer func() {
+						stopReminders()
 						if errResult == nil {
 							slog.Info("Backup session access granted. Breeze will continue the backup.")
-						} else if errors.Is(context.Cause(ctx), providers.ErrPreviousWriterActive) {
-							errResult = fmt.Errorf("%w (%s)", providers.ErrPreviousWriterActive, op)
 						}
 						if writer.progress != nil {
 							writer.progress("")
 						}
 					}()
-					writer.report()
 				}
 				writerWaited += wait
 			case op == "objects:head" && status == http.StatusBadGateway:
@@ -406,7 +407,7 @@ func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any,
 				drain(resp)
 				transient++
 				if transient >= transientMaxAttempts {
-					return &exhaustedControlRetries{sessionErr("%s failed with status %d after %d attempts", op, status, transient)}
+					return &exhaustedControlRetries{p.lostIfExpired(sessionErr("%s failed with status %d after %d attempts", op, status, transient))}
 				}
 				wait = httputil.ParseRetryAfter(resp.Header, time.Now())
 				if wait <= 0 {
@@ -424,7 +425,7 @@ func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any,
 				return &controlError{op: op, status: status, code: code}
 			}
 		}
-		if sleepErr := writer.sleep(ctx, wait); sleepErr != nil {
+		if sleepErr := retrySleep(ctx, wait); sleepErr != nil {
 			return fmt.Errorf("storage session: %s cancelled during backoff: %w", op, sleepErr)
 		}
 		delay *= 2

@@ -2,8 +2,11 @@ package backup
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -169,5 +172,170 @@ func TestSeedRunEndBudget(t *testing.T) {
 		if err != nil || job.Snapshot == nil || !strings.Contains(logs.String(), "next slice") || !strings.Contains(logs.String(), "filesUploaded=1") {
 			t.Errorf("%v: %v %s", cause, err, logs.String())
 		}
+	}
+}
+
+type delayedSeedEnd struct {
+	*checkpointSession
+	uploaded chan struct{}
+	renewErr error
+}
+
+func (p *delayedSeedEnd) UploadWithDigest(ctx context.Context, local, key string) (providers.UploadDigest, error) {
+	if !strings.Contains(key, "/files/") {
+		return p.checkpointSession.UploadWithDigest(ctx, local, key)
+	}
+	if filepath.Base(local) == "new" {
+		d, err := p.checkpointSession.UploadWithDigest(ctx, local, key)
+		close(p.uploaded)
+		return d, err
+	}
+	select {
+	case <-p.uploaded:
+	case <-ctx.Done():
+		return providers.UploadDigest{}, ctx.Err()
+	}
+	if filepath.Base(local) == "a" {
+		return providers.UploadDigest{}, &os.PathError{Op: "open", Path: local, Err: os.ErrNotExist}
+	}
+	return providers.UploadDigest{}, fmt.Errorf("renew: %w", errors.Join(errors.New("attempts spent"), p.renewErr))
+}
+
+func TestSeedRunEndOutOfOrder(t *testing.T) {
+	defer setUploadConcurrencyForTest(3)()
+	m, p, root := checkpointManager(t)
+	createTempFile(t, root, "a", "a")
+	createTempFile(t, root, "last", "longer")
+	m.config.Provider = &delayedSeedEnd{p, make(chan struct{}), lapsedRenewError(t)}
+	var logs bytes.Buffer
+	old := log
+	defer func() { log = old }()
+	log = slog.New(slog.NewTextHandler(&logs, nil))
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	run := &streamRun{budget: 256}
+	job, err := m.runWithPass(ctx, nil, run)
+	if !errors.Is(err, providers.ErrStorageSessionUnavailable) || !strings.Contains(err.Error(), "write session with the Breeze server") || job.ErrorCount != 0 || run.result.failures != 0 || !strings.Contains(logs.String(), "filesUploaded=1 filesFailed=0") {
+		t.Fatalf("job=%+v err=%v logs=%s", job, err, logs.String())
+	}
+}
+
+func TestRunEndGuidance(t *testing.T) {
+	if msg := runEndMessage(errors.New("journal read"), true, true); !strings.Contains(msg, "next slice") || strings.Contains(msg, "will resume from") {
+		t.Errorf("journal: %s", msg)
+	}
+	src := t.TempDir()
+	a := settledFile(t, src, "a.txt", "alpha")
+	staging := t.TempDir()
+	ea := journaledEntry(t, a, brokeredJournalID, "alpha")
+	backing := continuingIssuer(map[string]string{ea.BackupPath: "alpha"})
+	seedVerifiedJournal(t, staging, backupIdentity(backing, []string{src}), brokeredJournalID, brokeredOtherJob, journalEntryLine{SnapshotFile: ea})
+	p := &failingDigester{fakeIssuer: backing, err: fmt.Errorf("checking: %w", errors.Join(errTestSessionGone, errors.New("renew")))}
+	job, err := brokeredManager(p, src, staging, testJobID).RunBackupContext(t.Context(), nil)
+	if !errors.Is(err, errTestSessionGone) || !strings.Contains(job.Error.Error(), "next run") || !strings.Contains(err.Error(), "write session with the Breeze server") {
+		t.Errorf("job=%+v err=%v", job, err)
+	}
+}
+
+func TestReportSeedBase(t *testing.T) {
+	m, provider, root := checkpointManager(t)
+	job, err := m.RunBackupContext(t.Context(), []string{"skip", "*.tmp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name                 string
+		excludes             []string
+		wantChecks           int
+		wantFiles, wantBytes int64
+	}{
+		{"no excludes", nil, 0, 1, 3},
+		{"same set", []string{"*.tmp", "skip"}, 0, 1, 3},
+		{"changed set", []string{"new"}, 1, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := testSpool(t)
+			c := newSeedCheckpoint(dir, 1024, []string{root}, tc.excludes)
+			defer c.entries.Close()
+			opts := baseSpoolOptions{dir: dir, checkpoint: true}
+			att := attestationOfStored(t, provider.backing, job.Snapshot.ID)
+			base, why, err := opts.server(t.Context(), provider.backing, job.Snapshot.ID, m.runBackupIdentity(), att)
+			if err != nil || why != "" {
+				t.Fatalf("reading base: %s %v", why, err)
+			}
+			defer base.Close()
+			checks := 0
+			if c.exclude != nil {
+				base.excluded = func(key, label string) bool {
+					checks++
+					return c.excluded(key, label)
+				}
+			}
+			var got RunProgress
+			if err := reportSeedBase(t.Context(), base, c, func(p RunProgress) { got = p }); err != nil {
+				t.Fatal(err)
+			}
+			if got.SeedPhase != "inventorying" || checks != tc.wantChecks || got.SeedFilesCovered != tc.wantFiles || got.SeedBytesCovered != tc.wantBytes {
+				t.Fatalf("checks %d, progress %+v", checks, got)
+			}
+		})
+	}
+}
+
+func TestReportSeedBasePartial(t *testing.T) {
+	dir := testSpool(t)
+	b := baseSpoolOptions{dir: dir, checkpoint: true}.builder()
+	b.keep(&SnapshotFile{SourcePath: "a", Size: 17})
+	// A second row with an out-of-range ordinal leaves the first count known.
+	b.keep(&SnapshotFile{SourcePath: "b", Size: 5})
+	b.count = 1
+	base, _, err := b.finish(&Snapshot{Size: 22}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer base.Close()
+	base.excluded = func(string, string) bool { return false }
+	var logs bytes.Buffer
+	old := log
+	defer func() { log = old }()
+	log = slog.New(slog.NewTextHandler(&logs, nil))
+	var got RunProgress
+	if err := reportSeedBase(t.Context(), base, nil, func(p RunProgress) { got = p }); err != nil {
+		t.Fatal(err)
+	}
+	if got.SeedPhase != "inventorying" || got.SeedFilesCovered != 1 || got.SeedBytesCovered != 17 || strings.Count(logs.String(), "level=WARN") != 1 {
+		t.Fatalf("progress %+v, log %s", got, logs.String())
+	}
+}
+
+func TestSeedDeadlineClassification(t *testing.T) {
+	work, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	seed := &seedCheckpoint{dispatch: &seedDispatch{work: work, reason: "slice_time"}}
+	outcome := fileUploadOutcome{err: fmt.Errorf("upload: %w", context.DeadlineExceeded)}
+	if outcome.skipSeedFailure(seed, backupFile{}) {
+		t.Error("independent timeout ignored")
+	}
+	cancel()
+	if !outcome.skipSeedFailure(seed, backupFile{}) {
+		t.Error("slice cancellation counted as failure")
+	}
+}
+
+type lostAtPublish struct{ *checkpointSession }
+
+func (p *lostAtPublish) UploadWithDigest(ctx context.Context, local, key string) (providers.UploadDigest, error) {
+	if filepath.Base(key) == snapshotManifestKey {
+		return providers.UploadDigest{}, fmt.Errorf("publish: %w", errTestSessionGone)
+	}
+	return p.checkpointSession.UploadWithDigest(ctx, local, key)
+}
+
+func TestSeedRunEndAtPublish(t *testing.T) {
+	m, p, _ := checkpointManager(t)
+	m.config.Provider = &lostAtPublish{p}
+	_, err := m.RunBackupContext(t.Context(), nil)
+	if !errors.Is(err, errTestSessionGone) || !strings.Contains(err.Error(), "next slice") || strings.Count(err.Error(), "write session with the Breeze server") != 1 {
+		t.Fatalf("publish error %v", err)
 	}
 }

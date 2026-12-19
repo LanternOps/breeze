@@ -137,3 +137,30 @@ export function evaluateStorageSessionBudget(
   const wait = Math.max((request.calls - calls) / callRate, (request.objects - objects) / objectRate, 0);
   return { kind: 'throttled', retryAfterSeconds: Math.max(1, Math.ceil(wait)) };
 }
+
+// The shared 600 calls/minute budget permits ten full HEAD batches per second.
+// One four-batch burst accommodates existing helpers. At 20 ms per read,
+// 25 slots sustain 1,250/s, leaving headroom without tying up the process.
+export const STORAGE_HEAD_CONCURRENCY = 25;
+export const STORAGE_HEAD_OBJECTS_PER_SECOND = STORAGE_SESSION_CALLS_PER_MINUTE / 60 * STORAGE_SESSION_MAX_BATCH;
+const HEAD_BURST = 4 * STORAGE_SESSION_MAX_BATCH;
+export const HEAD_REFILL_MS = HEAD_BURST * 1000 / STORAGE_HEAD_OBJECTS_PER_SECOND;
+
+export class HeadBucket {
+  private available = HEAD_BURST;
+
+  constructor(private refilledAt: number) {}
+
+  take(count: number, now: number): boolean {
+    const elapsed = Math.max(0, now - this.refilledAt);
+    this.refilledAt += elapsed;
+    this.refund(elapsed * STORAGE_HEAD_OBJECTS_PER_SECOND / 1000);
+    if (count > this.available) return false;
+    this.available -= count;
+    return true;
+  }
+
+  refund(count: number): void {
+    this.available = Math.min(HEAD_BURST, this.available + count);
+  }
+}
