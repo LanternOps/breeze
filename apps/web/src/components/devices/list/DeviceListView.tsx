@@ -928,17 +928,18 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   const renderGrid = (rows: DeviceRow[]) => {
     if (!gridCard) return null;
-    const captions = linkGroups.gridCaptions(rows);
     return (
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid={`${testId}-grid`}>
         {rows.map((row) => {
-          const caption = captions.get(row.id);
-          if (caption === undefined) return gridCard(row);
-          // A grouped device follows its group's lead, with a small caption naming it (#14460, #14464).
+          const parts = linkGroups.gridParts(row.id);
+          if (parts === undefined) return gridCard(row);
+          // A VM host carries its guests' toggle; a grouped device follows its
+          // group's lead, with a small caption naming it (#14460, #14464, #14506).
           return (
             <div key={row.rowId} className="space-y-1">
-              {caption}
+              {parts.above}
               {gridCard(row)}
+              {parts.below}
             </div>
           );
         })}
