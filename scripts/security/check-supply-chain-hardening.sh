@@ -694,8 +694,12 @@ require_grep '(directory: |^ +- )"/apps/api"$' .github/dependabot.yml \
   "Dependabot must cover API Dockerfiles before digest pinning can be maintained"
 require_grep '(directory: |^ +- )"/apps/web"$' .github/dependabot.yml \
   "Dependabot must cover Web Dockerfiles before digest pinning can be maintained"
+require_grep '(directory: |^ +- )"/apps/portal"$' .github/dependabot.yml \
+  "Dependabot must cover Portal Dockerfiles before digest pinning can be maintained"
 require_grep '(directory: |^ +- )"/docker"$' .github/dependabot.yml \
   "Dependabot must cover release/security Dockerfiles before digest pinning can be maintained"
+require_grep '(directory: |^ +- )"/docker/ai-workspace"$' .github/dependabot.yml \
+  "Dependabot must cover AI workspace Dockerfiles before digest pinning can be maintained"
 require_grep 'language: \[javascript-typescript, go, actions, rust\]' .github/workflows/codeql.yml \
   "CodeQL must analyze TypeScript, Go, the Actions workflows and the Tauri Rust crates"
 
