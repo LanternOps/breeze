@@ -13,9 +13,9 @@ import (
 // Machine-wide Uninstall keys: the 64-bit view and the 32-bit (WOW6432Node)
 // view. winget is listed with --scope machine and Chocolatey installs
 // machine-wide, so per-user keys are not read.
-var uninstallRegistryPaths = []string{
-	`SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`,
-	`SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`,
+var uninstallRegistryPaths = []struct{ path, view string }{
+	{`SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`, "64"},
+	{`SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`, "32"},
 }
 
 // platformUninstallEntries reads DisplayName, DisplayVersion and InstallDate
@@ -28,7 +28,8 @@ func platformUninstallEntries() ([]uninstallEntry, error) {
 	var entries []uninstallEntry
 	unreadable, total := 0, 0
 	var firstErr error
-	for _, path := range uninstallRegistryPaths {
+	for _, view := range uninstallRegistryPaths {
+		path := view.path
 		key, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.READ)
 		if err != nil {
 			if errors.Is(err, registry.ErrNotExist) {
@@ -57,6 +58,8 @@ func platformUninstallEntries() ([]uninstallEntry, error) {
 				DisplayName:    registryString(sub, "DisplayName"),
 				DisplayVersion: registryString(sub, "DisplayVersion"),
 				InstallDate:    registryString(sub, "InstallDate"),
+				KeyName:        name,
+				View:           view.view,
 			}
 			_ = sub.Close()
 			if entry.DisplayName != "" {
