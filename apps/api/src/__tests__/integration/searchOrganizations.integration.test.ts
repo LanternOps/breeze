@@ -52,6 +52,7 @@ describe('GET /search — organizations as results (#14527)', () => {
     const partnerId = client.env.partner.id;
     const orgA = (await createOrganization({ partnerId, name: 'Harbor Dental' }))!.id;
     const orgB = (await createOrganization({ partnerId, name: 'Harbor Dental Group' }))!.id;
+    const unmatched = (await createOrganization({ partnerId, name: 'Pine Street Bakery' }))!.id;
 
     const otherPartner = (await createPartner())!.id;
     const foreignOrg = (await createOrganization({ partnerId: otherPartner, name: 'Harbor Dental Foreign' }))!.id;
@@ -60,6 +61,8 @@ describe('GET /search — organizations as results (#14527)', () => {
 
     expect(rows.map((r) => r.id).sort()).toEqual([orgA, orgB].sort());
     expect(rows.map((r) => r.id)).not.toContain(foreignOrg);
+    // The name is the match: an accessible organization that does not match stays out.
+    expect(rows.map((r) => r.id)).not.toContain(unmatched);
     // Exact match first, then name.
     expect(rows).toEqual([
       { type: 'organizations', id: orgA, title: 'Harbor Dental', href: `/organizations/${orgA}` },
@@ -107,6 +110,7 @@ describe('GET /search — organizations as results (#14527)', () => {
     const partnerId = client.env.partner.id;
     const visible = (await createOrganization({ partnerId, name: 'Lantern Visible' }))!.id;
     const hidden = (await createOrganization({ partnerId, name: 'Lantern Support', type: 'quick_support' }))!.id;
+    const holding = (await createOrganization({ partnerId, name: 'Lantern Holding', type: 'unassigned_pool' }))!.id;
     const deleted = (await createOrganization({ partnerId, name: 'Lantern Deleted' }))!.id;
     await getTestDb().update(organizations).set({ deletedAt: new Date() }).where(eq(organizations.id, deleted));
 
@@ -114,6 +118,7 @@ describe('GET /search — organizations as results (#14527)', () => {
 
     expect(rows.map((r) => r.id)).toEqual([visible]);
     expect(rows.map((r) => r.id)).not.toContain(hidden);
+    expect(rows.map((r) => r.id)).not.toContain(holding);
   });
 
   it('a partner caller without organizations:read gets no organizations and no error', async () => {
