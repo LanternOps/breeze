@@ -268,5 +268,6 @@
   "requests.shot.error.reconnecting": "Riconnessione al tuo account in corso. Riprova tra un attimo.",
   "requests.shot.error.network": "Impossibile connettersi. Controlla la connessione, poi riprova.",
   "requests.shot.error.failed": "Lo screenshot non è stato inviato.",
-  "requests.shot.error.capture_failed": "Impossibile acquisire lo screenshot. Puoi incollarne uno o aggiungere un file."
+  "requests.shot.error.capture_failed": "Impossibile acquisire lo screenshot. Puoi incollarne uno o aggiungere un file.",
+  "welcome.row.messagesHintNamed": "When {partnerName} needs to tell you something, such as a restart, it appears here with their name on it."
 }
