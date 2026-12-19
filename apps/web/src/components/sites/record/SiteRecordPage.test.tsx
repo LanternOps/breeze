@@ -76,7 +76,8 @@ describe('SiteRecordPage', () => {
     render(<SiteRecordPage siteId={SITE_ID} />);
     fireEvent.click(await screen.findByTestId('site-record-error-action'));
     expect(await screen.findByTestId('site-overview-facts')).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // The Overview's counts read (/summary) is a separate request; count the site reads.
+    expect(fetchMock.mock.calls.filter(([url]) => url === `/orgs/sites/${SITE_ID}`)).toHaveLength(2);
   });
 
   it('a thrown network error is the retryable error, not not-found', async () => {

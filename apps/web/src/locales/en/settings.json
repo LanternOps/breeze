@@ -7523,7 +7523,16 @@
       "notSet": "Not set",
       "ticketsFor": "Tickets for {{orgName}}",
       "ticketsForOrg": "Organization tickets",
-      "couldNotLoad": "Could not load"
+      "couldNotLoad": "Could not load",
+      "noOpenAlerts": "No open alerts",
+      "noNetworkAssets": "No network assets",
+      "noPolicies": "No policies assigned here",
+      "subAgent": "agent",
+      "subNetwork": "network",
+      "subManual": "manual",
+      "subCritical": "critical",
+      "subHigh": "high",
+      "noDevices": "No devices"
     }
   },
   "siteForm": {

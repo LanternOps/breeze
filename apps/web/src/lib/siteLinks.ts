@@ -120,3 +120,24 @@ export function siteSoftware(siteId: string): string | null {
   if (!isOrgIdForHash(siteId)) return null;
   return `/software-inventory#${inventorySiteHash(siteId)}`;
 }
+
+/** The site's Devices tab on one device class, or `all` three (`devices.class=<cls>`), with the same site preset as `siteDevicesTab`. */
+export function siteDevicesClassTab(site: { id: string; orgId: string }, cls: 'agent' | 'network' | 'manual' | 'all'): string | null {
+  if (!isOrgIdForHash(site.id) || !isOrgIdForHash(site.orgId)) return null;
+  const hash = writeListHash(
+    '#devices',
+    {
+      ...EMPTY_LIST_HASH_STATE,
+      cls,
+      filter: { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: site.id }] },
+    },
+    { hashPrefix: 'devices', knownTabs: SITE_RECORD_TABS },
+  );
+  return `${recordPath(site.id)}${hash}`;
+}
+
+/** The site's open alerts of one severity (`#status=active,acknowledged&severity=<s>&site=<id>`). */
+export function siteAlertsBySeverity(siteId: string, severity: 'critical' | 'high'): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/alerts${encodeAlertsHash({ status: ['active', 'acknowledged'], severity: [severity], site: siteId })}`;
+}
