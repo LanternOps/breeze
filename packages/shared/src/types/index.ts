@@ -1109,3 +1109,6 @@ export * from './deviceListSecurityStatus';
 
 // Site record Overview counts (#14514 W08)
 export * from './siteSummary';
+
+// Third-party patch outcomes (#14129)
+export * from './patchOutcome';
