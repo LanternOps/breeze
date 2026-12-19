@@ -109,9 +109,8 @@ func TestReadPackageCurrent(t *testing.T) {
 	}
 }
 
-// current.A is the capture of a current package with a longer table. Its id
-// (Notepad++.Notepad++) fails validWingetPkgID, which every winget method
-// shares (Install refuses it too), so the table is checked through the parser.
+// current.A is the capture of a current package with a longer table, for an id
+// that contains "+" (accepted since #14566).
 func TestParseSinglePackageRowCurrentCapture(t *testing.T) {
 	call := wingetFixture(t, "current.A")
 	name, installed, available, ok := parseSinglePackageRow(call.stdout, "Notepad++.Notepad++")
@@ -120,11 +119,42 @@ func TestParseSinglePackageRowCurrentCapture(t *testing.T) {
 	}
 }
 
+// An id with "+" is valid for every winget method (#14566), so ReadPackage
+// runs the same `list --exact --id` read with the id as one argv element and
+// parses the captured table.
+func TestReadPackagePlusIDIsRead(t *testing.T) {
+	const id = "Notepad++.Notepad++"
+	got, seen := readPackageWith(t, id, wingetFixture(t, "current.A"))
+	want := PackageRead{State: PackagePresent, Name: "Notepad++ (x64)", InstalledVersion: "8.9.9.1",
+		AvailableVersion: "", WingetCode: "0x00000000"}
+	if got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	if len(seen) != 1 || !reflect.DeepEqual(seen[0], systemReadPackageArgs(id)) {
+		t.Fatalf("winget calls = %q, want one %q", seen, systemReadPackageArgs(id))
+	}
+}
+
+// ReadPackage refuses, without running winget, every id the install path
+// refuses: both gate on the same validator.
 func TestReadPackageRefusesIDsInstallRefuses(t *testing.T) {
-	var seen [][]string
-	p := NewSystemWingetProvider(`C:\winget.exe`, scriptedWingetRunner(t, nil, &seen))
-	if got := p.ReadPackage("Notepad++.Notepad++"); got.State != PackageUnknown || len(seen) != 0 {
-		t.Fatalf("got %+v after %d runs", got, len(seen))
+	for _, id := range []string{
+		"Foo;calc.exe",
+		"+Leading.Plus",
+		"-Leading.Dash",
+		"Bad ID",
+		"Bad&ID",
+		"Mozilla.Firefox\n",
+		"",
+	} {
+		var seen [][]string
+		p := NewSystemWingetProvider(`C:\winget.exe`, scriptedWingetRunner(t, nil, &seen))
+		if _, err := p.Install(id); err == nil {
+			t.Fatalf("Install(%q) accepted an id this test expects it to refuse", id)
+		}
+		if got := p.ReadPackage(id); got != (PackageRead{State: PackageUnknown}) || len(seen) != 0 {
+			t.Fatalf("ReadPackage(%q) = %+v after %d winget runs", id, got, len(seen))
+		}
 	}
 }
 
