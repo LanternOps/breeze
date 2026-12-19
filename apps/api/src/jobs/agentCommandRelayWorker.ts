@@ -772,6 +772,8 @@ interface RelayRecovery {
   /** Failed attempts since the consumer last ran. */
   failures: number;
   redisAvailable: () => boolean | Promise<boolean>;
+  /** Shutdown has begun in this process (round 4): from then on nothing is claimed or started. */
+  shuttingDown: () => boolean;
 }
 
 let recovery: RelayRecovery | null = null;
@@ -788,8 +790,13 @@ function logRecoveryTransition(state: RelayRecovery, consuming: boolean, cause?:
   console.warn(`[AgentCommandRelayWorker] relay consumer is not running; restarting it with backoff up to ${RELAY_RECOVERY_MAX_BACKOFF_MS}ms${reason}`);
 }
 
+/** Stopped, or shutdown has begun: recovery claims and starts nothing more. */
+function recoveryHalted(state: RelayRecovery): boolean {
+  return state.stopped || state.shuttingDown();
+}
+
 function scheduleRecovery(state: RelayRecovery, delayMs: number): void {
-  if (state.stopped) return;
+  if (recoveryHalted(state)) return;
   state.timer = setTimeout(() => {
     state.timer = null;
     state.attempt = recoveryTick(state).finally(() => { state.attempt = null; });
@@ -798,7 +805,7 @@ function scheduleRecovery(state: RelayRecovery, delayMs: number): void {
 }
 
 async function recoveryTick(state: RelayRecovery): Promise<void> {
-  if (state.stopped) return;
+  if (recoveryHalted(state)) return;
   if (agentCommandRelayConsuming()) {
     logRecoveryTransition(state, true);
     state.backoffMs = RELAY_RECOVERY_INITIAL_BACKOFF_MS;
@@ -808,7 +815,7 @@ async function recoveryTick(state: RelayRecovery): Promise<void> {
   }
   // Not an attempt: Redis is down, so a claim could not be made. Look again soon.
   const redisUp = await Promise.resolve().then(state.redisAvailable).catch(() => false);
-  if (state.stopped) return;
+  if (recoveryHalted(state)) return;
   if (!redisUp || starting || pendingClaim) {
     logRecoveryTransition(state, false);
     scheduleRecovery(state, RELAY_RECOVERY_CHECK_MS);
@@ -821,12 +828,12 @@ async function recoveryTick(state: RelayRecovery): Promise<void> {
     const lostState = shard?.lost ? shard : null;
     if (lostState) {
       await lostState.refreshing?.catch(() => {});
-      if (state.stopped) return;
+      if (recoveryHalted(state)) return;
       if (shard === lostState) shard = null;
     }
     await initializeAgentCommandRelayWorker({ recovery: true });
   } catch (err) {
-    if (state.stopped) return;
+    if (recoveryHalted(state)) return;
     logRecoveryTransition(state, false, err);
     state.failures += 1;
     const delay = state.backoffMs;
@@ -851,13 +858,18 @@ async function recoveryTick(state: RelayRecovery): Promise<void> {
  *
  * Without slots, or on a worker-role process, it does nothing and answers
  * false: the consumer's lifecycle is exactly what it was. Started by index.ts
- * after initializeWorkers(); stopped by shutdownAgentCommandRelayWorker().
+ * after initializeWorkers(). Stopped by index.ts the moment shutdown begins
+ * (stopAgentCommandRelayRecovery, round 4), and again, idempotently, by
+ * shutdownAgentCommandRelayWorker(); a tick also refuses once `shuttingDown()`
+ * answers true, so nothing is claimed or started in between.
  */
 export function startAgentCommandRelayRecovery(options: {
   slotsConfigured: boolean;
   relayRole: boolean;
   /** Redis answers now. A live check: a consumer started while Redis is down would only wait for it. */
   redisAvailable: () => boolean | Promise<boolean>;
+  /** Shutdown has begun. Default: never (tests, and a caller with no shutdown flag). */
+  shuttingDown?: () => boolean;
 }): boolean {
   if (!options.slotsConfigured || !options.relayRole || recovery) return false;
   const state: RelayRecovery = {
@@ -868,17 +880,33 @@ export function startAgentCommandRelayRecovery(options: {
     wasRunning: null,
     failures: 0,
     redisAvailable: options.redisAvailable,
+    shuttingDown: options.shuttingDown ?? (() => false),
   };
   recovery = state;
   scheduleRecovery(state, 0);
   return true;
 }
 
-async function stopAgentCommandRelayRecovery(): Promise<void> {
+/** Settles when the stopped loop's in-flight attempt (if any) has. */
+let recoveryStopping: Promise<void> | null = null;
+
+/**
+ * Stop the recovery loop (round 4): no attempt starts after this call returns,
+ * synchronously. index.ts calls it as shutdown begins, beside the other stop
+ * calls. The promise settles once an attempt already in flight has;
+ * shutdownAgentCommandRelayWorker() awaits it before it shuts the consumer down.
+ */
+export function stopAgentCommandRelayRecovery(): Promise<void> {
   const state = recovery;
-  if (!state) return;
-  recovery = null;
-  state.stopped = true;
-  if (state.timer) clearTimeout(state.timer);
-  await state.attempt?.catch(() => {});
+  if (state) {
+    recovery = null;
+    state.stopped = true;
+    if (state.timer) clearTimeout(state.timer);
+    const attempt = state.attempt?.catch(() => {}) ?? Promise.resolve();
+    const stopping: Promise<void> = attempt.finally(() => {
+      if (recoveryStopping === stopping) recoveryStopping = null;
+    });
+    recoveryStopping = stopping;
+  }
+  return recoveryStopping ?? Promise.resolve();
 }

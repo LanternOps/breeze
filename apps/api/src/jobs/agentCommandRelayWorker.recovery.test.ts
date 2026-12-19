@@ -52,7 +52,10 @@ import {
   RELAY_RECOVERY_MAX_BACKOFF_MS,
   shutdownAgentCommandRelayWorker,
   startAgentCommandRelayRecovery,
+  stopAgentCommandRelayRecovery,
 } from './agentCommandRelayWorker';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { metricsRegistry } from '../services/metricsRegistry';
 import { AGENT_COMMAND_RELAY_CONSUMER_RUNNING_METRIC } from '../services/agentRelayMetrics';
 
@@ -227,5 +230,69 @@ describe('startAgentCommandRelayRecovery (#14533)', () => {
     await vi.advanceTimersByTimeAsync(10 * RELAY_RECOVERY_MAX_BACKOFF_MS);
     expect(vi.mocked(acquireRelayShard).mock.calls.length).toBe(calls);
     expect(await running()).toBe(0);
+  });
+
+  /**
+   * Round 4: shutdown sets `shutdownInProgress` long before the relay worker is
+   * shut down (a later phase). Recovery must not claim the shard or start a
+   * consumer in between.
+   */
+  describe('once shutdown has begun', () => {
+    it('a consumer that is down is neither claimed nor started, though recovery was not stopped yet', async () => {
+      let shuttingDown = false;
+      vi.mocked(acquireRelayShard).mockResolvedValue('held');
+      startAgentCommandRelayRecovery(recoveryOptions({ shuttingDown: () => shuttingDown }));
+      await vi.advanceTimersByTimeAsync(0);
+      const claims = vi.mocked(acquireRelayShard).mock.calls.length;
+      expect(claims).toBeGreaterThan(0);
+
+      shuttingDown = true;
+      vi.mocked(acquireRelayShard).mockResolvedValue('acquired');
+      await vi.advanceTimersByTimeAsync(10 * RELAY_RECOVERY_MAX_BACKOFF_MS);
+      expect(vi.mocked(acquireRelayShard).mock.calls.length).toBe(claims);
+      expect(Worker).not.toHaveBeenCalled();
+      expect(agentCommandRelayConsuming()).toBe(false);
+    });
+
+    it('shutdown that begins while the Redis check is in flight: no claim, no consumer', async () => {
+      let shuttingDown = false;
+      let answerRedis!: (up: boolean) => void;
+      startAgentCommandRelayRecovery(recoveryOptions({
+        shuttingDown: () => shuttingDown,
+        redisAvailable: () => new Promise<boolean>((resolve) => { answerRedis = resolve; }),
+      }));
+      await vi.advanceTimersByTimeAsync(0);
+      shuttingDown = true;
+      answerRedis(true);
+      await vi.advanceTimersByTimeAsync(10 * RELAY_RECOVERY_MAX_BACKOFF_MS);
+      expect(acquireRelayShard).not.toHaveBeenCalled();
+      expect(Worker).not.toHaveBeenCalled();
+    });
+
+    it('stopAgentCommandRelayRecovery, called as shutdown begins, ends attempts before the relay worker is shut down', async () => {
+      vi.mocked(acquireRelayShard).mockResolvedValue('held');
+      startAgentCommandRelayRecovery(recoveryOptions());
+      await vi.advanceTimersByTimeAsync(0);
+      const claims = vi.mocked(acquireRelayShard).mock.calls.length;
+      const stopped = stopAgentCommandRelayRecovery();
+      vi.mocked(acquireRelayShard).mockResolvedValue('acquired');
+      await vi.advanceTimersByTimeAsync(10 * RELAY_RECOVERY_MAX_BACKOFF_MS);
+      await stopped;
+      expect(vi.mocked(acquireRelayShard).mock.calls.length).toBe(claims);
+      expect(Worker).not.toHaveBeenCalled();
+    });
+
+    it('index.ts stops recovery in shutdownRuntime beside the other stop calls, and gives the tick the shutdown flag', () => {
+      const indexSource = readFileSync(fileURLToPath(new URL('../index.ts', import.meta.url)), 'utf-8');
+      const start = indexSource.indexOf('async function shutdownRuntime(');
+      const shutdown = indexSource.slice(start, indexSource.indexOf('\n}\n', start));
+      const stopAt = shutdown.indexOf('stopAgentCommandRelayRecovery()');
+      expect(stopAt, 'shutdownRuntime stops relay recovery').toBeGreaterThan(-1);
+      // Synchronously after the flag is set, before the first await of the shutdown.
+      expect(stopAt).toBeGreaterThan(shutdown.indexOf('shutdownInProgress = true;'));
+      expect(stopAt).toBeLessThan(shutdown.indexOf('await '));
+      const startCall = indexSource.slice(indexSource.indexOf('startAgentCommandRelayRecovery({'));
+      expect(startCall.slice(0, startCall.indexOf('});'))).toContain('shuttingDown: () => shutdownInProgress');
+    });
   });
 });

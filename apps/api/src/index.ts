@@ -361,6 +361,7 @@ import {
   releaseAgentCommandRelayClaim,
   shutdownAgentCommandRelayWorker,
   startAgentCommandRelayRecovery,
+  stopAgentCommandRelayRecovery,
 } from './jobs/agentCommandRelayWorker';
 import { shutdownAgentCommandRelayQueue } from './services/agentCommandRelay';
 import { stopAgentReconnectGrace } from './services/agentReconnectGrace';
@@ -1622,6 +1623,10 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   stopDbPoolHealthMonitor();
   stopWedgedBackendMonitor();
   stopReadOnlySessionRecovery();
+  // #14533 round 4: the relay recovery loop must not claim the shard or start
+  // a consumer while the process shuts down. No attempt starts after this; an
+  // attempt in flight is awaited by shutdownAgentCommandRelayWorker() later.
+  void stopAgentCommandRelayRecovery();
   stopDbStorageSampler();
   stopMetricStorageSampler();
   // #11741: deferred startup writes (CIS catalog seed, patch-settings repair)
@@ -2516,6 +2521,7 @@ async function bootstrap(): Promise<void> {
   if (!shutdownInProgress) startAgentCommandRelayRecovery({
     slotsConfigured: breezeApiSlots().length > 0,
     relayRole: breezeRole() !== 'worker',
+    shuttingDown: () => shutdownInProgress,
     redisAvailable: async () => {
       const client = getRedis();
       if (!client) return false;
