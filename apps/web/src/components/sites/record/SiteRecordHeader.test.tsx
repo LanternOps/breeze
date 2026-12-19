@@ -63,7 +63,8 @@ describe('SiteRecordHeader', () => {
 
   it('no status chip is drawn', () => {
     render(<SiteRecordHeader site={site} />);
-    expect(screen.queryByText('Active')).toBeNull();
+    expect(screen.queryByText(/^active$/i)).toBeNull();
+    expect(screen.queryByTestId('site-record-status')).toBeNull();
   });
 
   it('the mismatch line appears when the header shows another organization', () => {

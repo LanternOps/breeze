@@ -4,7 +4,7 @@ import SiteOverviewTab from './SiteOverviewTab';
 import { useOrgStore } from '@/stores/orgStore';
 
 const granted = vi.hoisted(() => new Set<string>());
-const claims = vi.hoisted(() => ({ scope: 'partner' as 'partner' | 'organization' }));
+const claims = vi.hoisted(() => ({ scope: 'partner' as 'partner' | 'organization' | 'system' | null }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => granted.has(`${r}:${a}`) }),
 }));
@@ -67,6 +67,24 @@ describe('SiteOverviewTab', () => {
     granted.add('tickets:read');
     render(<SiteOverviewTab site={site} />);
     expect(screen.getByTestId('record-jump-off-tickets')).toHaveAttribute('href', '/tickets');
+  });
+
+  it('system scope opens the organization record; a missing scope claim omits the tickets entry', () => {
+    granted.add('tickets:read');
+    claims.scope = 'system';
+    const { unmount } = render(<SiteOverviewTab site={site} />);
+    expect(screen.getByTestId('record-jump-off-tickets')).toHaveAttribute('href', `/organizations/${ORG_ID}#tickets`);
+    unmount();
+    claims.scope = null;
+    render(<SiteOverviewTab site={site} />);
+    expect(screen.queryByTestId('record-jump-off-tickets')).toBeNull();
+  });
+
+  it('labels tickets generically when the organization is not in the store', () => {
+    granted.add('tickets:read');
+    useOrgStore.setState({ organizations: [] as never });
+    render(<SiteOverviewTab site={site} />);
+    expect(screen.getByTestId('record-jump-off-tickets')).toHaveTextContent('Organization tickets');
   });
 
   it('an entry whose permission is missing is absent, not disabled', () => {

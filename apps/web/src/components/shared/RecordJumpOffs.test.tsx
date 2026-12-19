@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import RecordJumpOffs, { type JumpOff } from './RecordJumpOffs';
 
 const granted = vi.hoisted(() => new Set<string>());
@@ -10,6 +10,8 @@ vi.mock('@/lib/permissions', () => ({
 const base: JumpOff = { id: 'devices', label: 'Devices', href: '/x#devices' };
 
 describe('RecordJumpOffs', () => {
+  afterEach(() => granted.clear());
+
   it('renders label and href', () => {
     render(<RecordJumpOffs entries={[base]} couldNotLoadLabel="Could not load" />);
     const link = screen.getByTestId('record-jump-off-devices');
@@ -25,7 +27,6 @@ describe('RecordJumpOffs', () => {
     granted.add('devices:read');
     render(<RecordJumpOffs entries={[gated]} couldNotLoadLabel="Could not load" />);
     expect(screen.getByTestId('record-jump-off-gated')).toBeInTheDocument();
-    granted.clear();
   });
 
   it('renders a count only when given one', () => {
@@ -51,5 +52,19 @@ describe('RecordJumpOffs', () => {
     expect(screen.getByText('Could not load')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('record-jump-off-devices-retry'));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('an entry whose href is null is not drawn', () => {
+    render(<RecordJumpOffs entries={[{ ...base, href: null }]} couldNotLoadLabel="Could not load" />);
+    expect(screen.queryByTestId('record-jump-off-devices')).toBeNull();
+  });
+
+  it('a real zero count renders, and a failed count hides a stale one', () => {
+    const { unmount } = render(<RecordJumpOffs entries={[{ ...base, count: 0 }]} couldNotLoadLabel="x" />);
+    expect(screen.getByTestId('record-jump-off-devices-count')).toHaveTextContent('0');
+    unmount();
+    render(<RecordJumpOffs entries={[{ ...base, count: 5, countFailed: true }]} couldNotLoadLabel="x" />);
+    expect(screen.queryByTestId('record-jump-off-devices-count')).toBeNull();
+    expect(screen.queryByTestId('record-jump-off-devices-retry')).toBeNull();
   });
 });

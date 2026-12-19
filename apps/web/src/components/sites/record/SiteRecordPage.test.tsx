@@ -114,6 +114,14 @@ describe('SiteRecordPage', () => {
     expect(screen.queryByTestId('site-overview-facts')).toBeNull();
   });
 
+  it('a hash for a tab the user cannot see falls back to Overview (no devices:read)', async () => {
+    window.location.hash = '#devices';
+    fetchMock.mockResolvedValue(res(200, SITE));
+    render(<SiteRecordPage siteId={SITE_ID} />);
+    expect(await screen.findByTestId('site-overview-facts')).toBeInTheDocument();
+    expect(screen.queryByTestId('site-detail-device-count')).toBeNull();
+  });
+
   it('Edit opens the Details tab', async () => {
     grant('sites:write');
     fetchMock.mockResolvedValue(res(200, SITE));
