@@ -447,9 +447,9 @@
         "confirm": "Apagar"
       },
       "exitMaintenance": {
-        "title": "Salir del modo de mantenimiento",
+        "title": "Finalizar mantenimiento",
         "message": "¿Está seguro de que desea salir del modo de mantenimiento de {{hostname}}?",
-        "confirm": "Salir de mantenimiento"
+        "confirm": "Finalizar mantenimiento"
       },
       "enterMaintenance": {
         "title": "Ingrese al modo de mantenimiento",
@@ -5635,7 +5635,7 @@
       "runScript": "Ejecutar script",
       "deploySoftware": "Implementar software",
       "maintenanceOn": "Activar mantenimiento",
-      "maintenanceOff": "Desactivar mantenimiento",
+      "maintenanceOff": "Finalizar mantenimiento",
       "moveSite": "Mover a sitio",
       "addToGroup": "Agregar al grupo",
       "removeFromGroup": "Quitar del grupo",

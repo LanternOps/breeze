@@ -71,15 +71,15 @@ const expectUnavailable = (el: HTMLElement) =>
 const button = (name: RegExp) =>
   screen.queryByRole('menuitem', { name }) ?? screen.getByRole('button', { name });
 
-it.each(['power', 'menu'])('labels an active lease as exit in the %s menu after a heartbeat reports online', async (menu) => {
+it('words ending maintenance the same in the menu item, the dialog title and the dialog button', async () => {
   const onAction = vi.fn();
   render(<DeviceActions device={{ ...onlineDevice, maintenanceUntil: new Date(Date.now() + 3600000).toISOString() }} onAction={onAction} />);
-  await userEvent.click(menu === 'power' ? button(/^power$/i) : screen.getByTestId('device-actions-menu'));
-  const action = button(/^disable maintenance$/i);
-  expect(screen.queryByRole('button', { name: /^enable maintenance$/i })).not.toBeInTheDocument();
-  await userEvent.click(action);
+  await userEvent.click(screen.getByTestId('device-actions-menu'));
+  expect(screen.queryByRole('menuitem', { name: /^enable maintenance$/i })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('menuitem', { name: 'End maintenance' }));
   expect(onAction).not.toHaveBeenCalled();
-  expect(screen.getByRole('heading', { name: 'Exit Maintenance Mode' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'End maintenance' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'End maintenance' })).toBeInTheDocument();
 });
 
 // #10922 — the device header forwards the detail endpoint's tool list to the
@@ -388,52 +388,50 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
   });
 });
 
-// #4936: putting ONE box into maintenance before a reboot is a per-device act,
-// but the Power dropdown — the menu a tech opens immediately before Reboot /
-// Shutdown — had no maintenance entry. The item added here routes through the
-// SAME ConfirmDialog + onAction("maintenance") contract the "…" overflow item
-// already used, so no new handler, service call or endpoint is involved; the
-// dispatch target is DeviceDetailPage's existing `case "maintenance"`, which
-// calls toggleMaintenanceMode(device.id, …) for that single device.
-describe('DeviceActions — maintenance mode in the Power menu (#4936)', () => {
+// #14316: maintenance is a server-side flag, not a power command, and the Power
+// menu cannot open for an offline device. The record page lists it once, in
+// More actions, for every device state.
+describe('DeviceActions — maintenance is listed once, in More actions (#14316)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('offers maintenance in the Power menu and dispatches to the reason/duration dialog', async () => {
+  it.each([
+    ['online', onlineDevice],
+    ['offline', offlineDevice],
+  ])('lists maintenance exactly once for an %s device, and not in the Power menu', async (_name, device) => {
+    const user = userEvent.setup();
+    render(<DeviceActions device={device} onAction={vi.fn()} />);
+
+    if (device.status === 'online') {
+      await user.click(button(/^power$/i));
+      expect(screen.queryByTestId('device-power-action-maintenance')).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: /maintenance/i })).toBeNull();
+      await user.keyboard('{Escape}');
+    }
+
+    await user.click(screen.getByTestId('device-actions-menu'));
+    expect(await screen.findAllByRole('menuitem', { name: /maintenance/i })).toHaveLength(1);
+    expect(screen.getByRole('menuitem', { name: 'Enable maintenance' })).toBeInTheDocument();
+  });
+
+  it('dispatches Enable maintenance from More actions to the reason/duration dialog', async () => {
     const user = userEvent.setup();
     const onAction = vi.fn();
     render(<DeviceActions device={onlineDevice} onAction={onAction} />);
 
-    await user.click(button(/^power$/i));
-    await user.click(screen.getByTestId('device-power-action-maintenance'));
+    await user.click(screen.getByTestId('device-actions-menu'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Enable maintenance' }));
 
-    // Entry opens the parent's form; exit alone retains the yes/no confirmation.
     expect(onAction).toHaveBeenCalledWith(
       'maintenance',
       expect.objectContaining({ id: 'device-1' }),
     );
   });
 
-  it('sits beside Reboot and Shutdown rather than replacing the overflow-menu entry', async () => {
-    const user = userEvent.setup();
-    render(<DeviceActions device={onlineDevice} onAction={vi.fn()} />);
-
-    await user.click(button(/^power$/i));
-    expect(screen.getByTestId('device-power-action-maintenance')).toBeInTheDocument();
-
-    // The pre-existing "…" entry is untouched — this PR adds a second path, it
-    // does not move the only one.
-    await user.click(screen.getByTestId('device-actions-menu'));
-    expect(await screen.findByText('Enable maintenance')).toBeInTheDocument();
-  });
-
-  // The Power BUTTON keeps its pre-existing `!online` gate (pinned by #2013 /
-  // #2078 above), so for a device already in maintenance the dropdown cannot be
-  // opened and exit stays on the "…" menu. Pinned here so that asymmetry is a
-  // documented consequence rather than a surprise: relaxing the Power gate is a
-  // separate decision (bulkActionGating.ts warns against "fixing" it in passing).
-  it('still offers Exit Maintenance on the overflow menu for a device in maintenance', async () => {
+  // The Power button keeps its pre-existing `!online` gate, so a device already
+  // in maintenance cannot open it; ending maintenance is in More actions.
+  it('ends maintenance from More actions for a device in maintenance', async () => {
     const user = userEvent.setup();
     const onAction = vi.fn();
     render(<DeviceActions device={maintenanceDevice} onAction={onAction} />);
@@ -441,10 +439,10 @@ describe('DeviceActions — maintenance mode in the Power menu (#4936)', () => {
     expectUnavailable(button(/^power$/i));
 
     await user.click(screen.getByTestId('device-actions-menu'));
-    await user.click(await screen.findByText('Disable maintenance'));
+    await user.click(await screen.findByRole('menuitem', { name: 'End maintenance' }));
 
-    expect(await screen.findByText('Exit Maintenance Mode')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Exit Maintenance' }));
+    expect(await screen.findByRole('heading', { name: 'End maintenance' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'End maintenance' }));
     expect(onAction).toHaveBeenCalledWith(
       'maintenance',
       expect.objectContaining({ id: 'device-1', status: 'maintenance' }),

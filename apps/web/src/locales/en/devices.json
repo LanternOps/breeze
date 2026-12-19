@@ -447,9 +447,9 @@
         "confirm": "Shutdown"
       },
       "exitMaintenance": {
-        "title": "Exit Maintenance Mode",
+        "title": "End maintenance",
         "message": "Are you sure you want to exit maintenance mode for {{hostname}}?",
-        "confirm": "Exit Maintenance"
+        "confirm": "End maintenance"
       },
       "enterMaintenance": {
         "title": "Enter Maintenance Mode",
@@ -5635,7 +5635,7 @@
       "runScript": "Run script",
       "deploySoftware": "Deploy software",
       "maintenanceOn": "Enable maintenance",
-      "maintenanceOff": "Disable maintenance",
+      "maintenanceOff": "End maintenance",
       "moveSite": "Move to site",
       "addToGroup": "Add to group",
       "removeFromGroup": "Remove from group",

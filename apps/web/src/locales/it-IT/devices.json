@@ -443,9 +443,9 @@
         "confirm": "Arresta"
       },
       "exitMaintenance": {
-        "title": "Esci dalla modalità manutenzione",
+        "title": "Termina manutenzione",
         "message": "Vuoi davvero uscire dalla modalità manutenzione per {{hostname}}?",
-        "confirm": "Esci dalla manutenzione"
+        "confirm": "Termina manutenzione"
       },
       "enterMaintenance": {
         "title": "Entra in modalità manutenzione",
@@ -5635,7 +5635,7 @@
       "runScript": "Esegui script",
       "deploySoftware": "Distribuisci software",
       "maintenanceOn": "Attiva manutenzione",
-      "maintenanceOff": "Disattiva manutenzione",
+      "maintenanceOff": "Termina manutenzione",
       "moveSite": "Sposta nella sede",
       "addToGroup": "Aggiungi al gruppo",
       "removeFromGroup": "Rimuovi dal gruppo",
