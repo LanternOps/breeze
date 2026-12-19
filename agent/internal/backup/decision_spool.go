@@ -35,6 +35,7 @@ func (d *fileDecision) decide() {
 }
 
 type decisionSpool struct {
+	recoverWindow                            func(context.Context, []providers.PlannedUpload) error
 	ranked                                   bool
 	seedBatch                                func([]fileDecision, func(fileDecision) error) error
 	beforePlan                               func() error
@@ -217,22 +218,31 @@ func (s *decisionSpool) emit(ctx context.Context, visit func(fileDecision) error
 	}); err != nil {
 		return err
 	}
-	const maxKeys, maxBytes = 2000, 4 << 30
+	const maxBytes = 4 << 30
+	maxKeys := 2000
+	if s.recoverWindow != nil {
+		maxKeys = recoveryWindowSize
+	}
 	var batch []fileDecision
 	var plan []providers.PlannedUpload
 	var size, retained int64
 	flush := func() error {
+		if len(plan) > 0 && s.beforePlan != nil && (s.seedBatch == nil || s.recoverWindow != nil) {
+			if err := s.beforePlan(); err != nil {
+				return err
+			}
+		}
+		if s.recoverWindow != nil && len(plan) > 0 {
+			if err := s.recoverWindow(ctx, plan); err != nil {
+				return err
+			}
+		}
 		if s.seedBatch != nil {
 			err := s.seedBatch(batch, visit)
 			batch, plan, size, retained = nil, nil, 0, 0
 			return err
 		}
 		if len(plan) > 0 {
-			if s.beforePlan != nil {
-				if err := s.beforePlan(); err != nil {
-					return err
-				}
-			}
 			s.planner.PrepareUploads(plan)
 		}
 		for _, d := range batch {

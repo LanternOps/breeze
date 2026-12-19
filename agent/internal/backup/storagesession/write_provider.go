@@ -89,6 +89,7 @@ func (e *urlExpiredError) Error() string {
 type WriteProvider struct {
 	*sessionControl
 	headTimeouts atomic.Int64
+	recovery     map[string]recoveryHead // guarded by mu
 
 	storage     *http.Client
 	idleTimeout time.Duration
@@ -842,10 +843,30 @@ func (p *WriteProvider) UploadWithDigest(ctx context.Context, localPath, remoteP
 	}
 	p.mu.Lock()
 	single, multi := p.singleTier, p.multipartTier
+	head, found := p.recovery[remotePath]
+	delete(p.recovery, remotePath)
 	p.mu.Unlock()
 	// Proof changes the signing of each kind, never the upload threshold.
 	if info.Size() > p.singlePutMax {
 		return p.multipartUpload(ctx, localPath, remotePath, 0, multi != "")
+	}
+	if found && info.Size() == head.size {
+		d, match, err := p.recoverUpload(ctx, localPath, remotePath, single, head)
+		if err != nil {
+			return providers.UploadDigest{}, err
+		}
+		if match {
+			if report, ok := ctx.Value(recoveryKey{}).(func(string)); ok {
+				method := "SHA-256 checksum"
+				if single == "B" {
+					method = "MD5 ETag"
+				} else if single == "" && !head.fullChecksum() {
+					method = "SHA-256 read-back"
+				}
+				report(method)
+			}
+			return d, nil
+		}
 	}
 	return p.putUpload(ctx, localPath, remotePath, single, multi != "")
 }
@@ -1674,7 +1695,13 @@ func (p *WriteProvider) boundPut(ctx context.Context, file io.ReaderAt, key stri
 }
 
 func (p *WriteProvider) matchesDigest(ctx context.Context, key string, size int64, tier, digest string, requireAnswer bool) (bool, error) {
-	matches, err := p.checkDigests(ctx, []string{key}, func(string) (int64, string, string) { return size, tier, digest }, false, requireAnswer)
+	var matches map[string]bool
+	var err error
+	if requireAnswer {
+		matches, err = p.checkConflict(ctx, key, conflictProof{size, tier, digest})
+	} else {
+		matches, err = p.checkDigests(ctx, []string{key}, func(string) (int64, string, string) { return size, tier, digest }, false, false)
+	}
 	if _, ok := matches[key]; requireAnswer && !ok && err == nil {
 		return false, sessionErr("Breeze could not verify the existing object after retrying. It was left unchanged. Retry the backup.")
 	}
@@ -1696,6 +1723,10 @@ func (p *WriteProvider) CheckSeedDigests(ctx context.Context, keys []string, exp
 }
 
 func (p *WriteProvider) checkDigests(ctx context.Context, keys []string, expected func(string) (int64, string, string), seedLookahead, omitIncomplete bool) (map[string]bool, error) {
+	return p.checkHeads(ctx, keys, expected, seedLookahead, omitIncomplete, nil)
+}
+
+func (p *WriteProvider) checkHeads(ctx context.Context, keys []string, expected func(string) (int64, string, string), seedLookahead, omitIncomplete bool, capture map[string]recoveryHead) (map[string]bool, error) {
 	ctx, stop := p.merge(ctx)
 	defer stop()
 	results := make(map[string]bool, len(keys))
@@ -1716,7 +1747,11 @@ func (p *WriteProvider) checkDigests(ctx context.Context, keys []string, expecte
 			batch := keys[:n]
 			keys = keys[n:]
 			wg.Go(func() {
-				matches, err := p.headBatch(ctx, headBody{Keys: batch, seedLookahead: seedLookahead}, expected)
+				body := headBody{Keys: batch, seedLookahead: seedLookahead}
+				if capture != nil {
+					body.capture = make(map[string]recoveryHead, len(batch))
+				}
+				matches, err := p.headBatch(ctx, body, expected)
 				mu.Lock()
 				defer mu.Unlock()
 				if first == nil && (seedLimit(err) || errors.Is(err, ErrSessionUnavailable) || errors.Is(err, providers.ErrDestinationRefused)) {
@@ -1726,6 +1761,13 @@ func (p *WriteProvider) checkDigests(ctx context.Context, keys []string, expecte
 				if omitIncomplete {
 					for _, k := range batch {
 						delete(results, k)
+					}
+				}
+				if capture != nil {
+					for k, found := range matches {
+						if found {
+							capture[k] = body.capture[k]
+						}
 					}
 				}
 				maps.Copy(results, matches)
@@ -1822,32 +1864,42 @@ func (p *WriteProvider) headAttempt(ctx context.Context, body headBody, expected
 		if err != nil || obj.Size == nil || *obj.Size < 0 {
 			continue
 		}
+		if body.capture != nil {
+			body.capture[obj.Key] = recoveryHead{*obj.Size, obj.SHA256, obj.ETag}
+			matches[obj.Key] = true
+			continue
+		}
 		size, tier, digest := expected(obj.Key)
 		// A probe asks whether the store exposes the digest at all.
 		// For an existing proof a missing digest leaves the check incomplete.
 		if !body.probe && size == *obj.Size && ((tier == "A" && obj.SHA256 == "") || (tier == "B" && obj.ETag == "")) {
 			continue
 		}
-		matches[obj.Key] = false
-		if size != *obj.Size || digest == "" || strings.ContainsAny(digest, "\r\n") {
-			continue
-		}
-		switch tier {
-		case "A":
-			base, count, multi := strings.Cut(digest, "-")
-			raw, err := base64.StdEncoding.Strict().DecodeString(base)
-			n, _ := strconv.Atoi(count)
-			matches[obj.Key] = err == nil && len(raw) == sha256.Size && (!multi || n >= 1 && n <= maxMultipartParts && strconv.Itoa(n) == count) && obj.SHA256 == digest
-		case "B":
-			raw, err := base64.StdEncoding.Strict().DecodeString(digest)
-			etag := obj.ETag
-			if len(etag) >= 2 && etag[0] == '"' && etag[len(etag)-1] == '"' {
-				etag = etag[1 : len(etag)-1]
-			}
-			matches[obj.Key] = err == nil && len(raw) == md5.Size && strings.EqualFold(etag, hex.EncodeToString(raw))
-		}
+		matches[obj.Key] = (recoveryHead{*obj.Size, obj.SHA256, obj.ETag}).matches(size, tier, digest)
 	}
 	return matches, nil
+}
+
+// Both journal checks and fresh source measurements use the same proof.
+func (h recoveryHead) matches(size int64, tier, digest string) bool {
+	if size != h.size || digest == "" || strings.ContainsAny(digest, "\r\n") {
+		return false
+	}
+	switch tier {
+	case "A":
+		base, count, multi := strings.Cut(digest, "-")
+		raw, err := base64.StdEncoding.Strict().DecodeString(base)
+		n, _ := strconv.Atoi(count)
+		return err == nil && len(raw) == sha256.Size && (!multi || n >= 1 && n <= maxMultipartParts && strconv.Itoa(n) == count) && h.checksum == digest
+	case "B":
+		raw, err := base64.StdEncoding.Strict().DecodeString(digest)
+		etag := h.etag
+		if len(etag) >= 2 && etag[0] == '"' && etag[len(etag)-1] == '"' {
+			etag = etag[1 : len(etag)-1]
+		}
+		return err == nil && len(raw) == md5.Size && strings.EqualFold(etag, hex.EncodeToString(raw))
+	}
+	return false
 }
 
 // ProbeDigests proves the positive and negative cases independently for

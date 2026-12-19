@@ -253,7 +253,9 @@ func (j *snapshotJournal) clearVerification(key string, joined ...journalEntryLi
 // keeps or adds trust is merely lost, like any other journal write: the record
 // left behind is still true, and the next job checks again what it does not cover.
 func (j *snapshotJournal) appendEvidenceLine(key string, line journalEntryLine) error {
-	err := j.appendLine(line)
+	// The upload can replace the object immediately after clearVerification.
+	// Persist its retraction first, even if the rest of the batch is small.
+	err := j.writeLine(line, line.Verification == nil)
 	if err == nil {
 		if j.appendOnly {
 			j.rememberAppend(line, line.Verification != nil)

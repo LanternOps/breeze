@@ -56,7 +56,8 @@ type fileUploadTask struct {
 // attempt's SHA-256 through retries, writer fencing and live-file re-uploads.
 type fileUploadDigest struct {
 	providers.UploadDigest
-	receipt *uploadEvidence
+	receipt     *uploadEvidence
+	recoveredBy string
 }
 
 func (d fileUploadDigest) record(j *snapshotJournal, entry SnapshotFile) error {
@@ -116,11 +117,12 @@ type uploadSlot struct {
 	entry SnapshotFile // slotResumed, slotReference
 
 	// slotUpload only.
-	backupPath string
-	charged    int64 // bytes counted against uploadStagedBytesBudget
-	progress   inFlightSlot
-	done       bool
-	outcome    fileUploadOutcome
+	hadJournalRecord bool
+	backupPath       string
+	charged          int64 // bytes counted against uploadStagedBytesBudget
+	progress         inFlightSlot
+	done             bool
+	outcome          fileUploadOutcome
 }
 
 type uploadDone struct {

@@ -1226,6 +1226,10 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	// learns the uploads ahead, in order, with the keys the loop below will
 	// assign. The dedupe decisions are made once, here, and reused below.
 	var plannedDecisions []plannedDecision
+	var recovery recoverySummary
+	var recoverer recoveryPlanner
+	var remaining []providers.PlannedUpload
+	var granted int
 	// plannedBytes is what the file pass plans to upload, known only when the
 	// decisions are made up front; it feeds the window forecast (#11014).
 	var plannedBytes int64
@@ -1257,7 +1261,12 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			plannedBytes += max(file.size, 0)
 		}
 		if ctx.Err() == nil {
-			planner.PrepareUploads(entries)
+			if recoverer = recoveryFor(journal, planner); recoverer != nil {
+				remaining = entries
+				defer recovery.finish(ctx, recoverer, snapshot.ID)
+			} else {
+				planner.PrepareUploads(entries)
+			}
 		}
 	}
 	forecast := newWindowForecast(provider, journal != nil)
@@ -1480,6 +1489,27 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 					// so it is counted when it is admitted, not here.
 					break
 				}
+				// A recovery window belongs to its workers until the last
+				// result commits. Replace it only with an empty upload queue.
+				if recoverer != nil {
+					if granted == 0 {
+						if next != head {
+							break
+						}
+						granted = min(recoveryWindowSize, len(remaining))
+						plan := remaining[:granted]
+						if err := prepareRecoveryWindow(ctx, recoverer, plan); err != nil {
+							if ctx.Err() != nil {
+								return abortStopped()
+							}
+							return endRunNow(err)
+						}
+						recoverer.PrepareUploads(plan)
+						remaining = remaining[granted:]
+					}
+					granted--
+					_, s.hadJournalRecord = journal.entries[journalLookupKey(file)]
+				}
 				markDedupeHashed(file, hashed)
 				naturalKey := ensureGzipExtension(path.Join(prefix, snapshotFilesDir, file.snapshotPath))
 				backupPath := keyClaims.assign(prefix, file.snapshotPath, naturalKey)
@@ -1690,6 +1720,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			// Record logs and swallows its own write failures — a dead
 			// journal degrades resume for next time, it never fails this
 			// backup, whose file upload already succeeded.
+			recovery.add(out.stored.recoveredBy, s.hadJournalRecord)
 			_ = out.stored.record(journal, entry)
 		}
 	}
@@ -2050,6 +2081,11 @@ func writeSystemStateManifest(manifest *systemstate.SystemStateManifest) (string
 // (see uploadWithDigest).
 func attemptFileUpload(ctx context.Context, provider providers.BackupProvider, stagingDir string, file backupFile, backupPath string) (fileUploadDigest, error) {
 	var stored fileUploadDigest
+	if p, ok := unwrapProvider(provider).(interface {
+		WithRecoveryEvidence(context.Context, func(string)) context.Context
+	}); ok {
+		ctx = p.WithRecoveryEvidence(ctx, func(method string) { stored.recoveredBy = method })
+	}
 	if f, ok := ctx.Value(forecastKey{}).(*windowForecast); ok {
 		f.putActivity(true)
 		defer f.putActivity(false)
@@ -2935,6 +2971,10 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	// The seed sink stays empty until merge. Count actual worker outcomes,
 	// including completions out of order while draining a stopped run.
 	var uploaded int
+	var recovery recoverySummary
+	if r := recoveryFor(journal, decisions.planner); r != nil {
+		defer recovery.finish(ctx, r, snapshot.ID)
+	}
 	pending := make(map[int]backupFile, window)
 	account := func(file backupFile, out fileUploadOutcome) bool {
 		// Draining cancels the workers separately from the slice. Do not
@@ -2946,7 +2986,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			return true
 		}
 		if out.committed() {
-			uploaded++
+			if out.stored.recoveredBy == "" {
+				uploaded++
+			}
 		} else if out.err != nil {
 			result.failures++
 		}
@@ -3135,6 +3177,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 					return localWriteError(err)
 				}
 			}
+			recovery.add(out.stored.recoveredBy, s.hadJournalRecord)
 			if result.checkpoint != nil {
 				if err := result.checkpoint(true, entry); err != nil {
 					return err
@@ -3226,6 +3269,19 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			return seed.dispatchBatch(ctx, batch, decisions.planner, window, visit, flush)
 		}
 	}
+	if slice != nil && decisions.recoverWindow != nil {
+		prepare := decisions.recoverWindow
+		decisions.recoverWindow = func(_ context.Context, plan []providers.PlannedUpload) error {
+			err := prepare(slice.work, plan)
+			if seedBudgetStop(err) {
+				seed.stop = err
+			}
+			if err != nil && slice.interrupted() != "" {
+				return errSliceEnd
+			}
+			return err
+		}
+	}
 	err = decisions.emit(ctx, func(d fileDecision) error {
 		file := d.file
 		charge := max(file.size, 0)
@@ -3283,7 +3339,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		if seed != nil && d.kind == slotReference && d.base != nil {
 			d.entry.CapturedLive = d.base.CapturedLive || d.base.OriginalPath == ""
 		}
-		slot := &uploadSlot{kind: d.kind, entry: d.entry, backupPath: d.key}
+		slot := &uploadSlot{kind: d.kind, entry: d.entry, backupPath: d.key, hadJournalRecord: d.journal != nil}
 		pending[next], slots[next] = file, slot
 		if d.kind == slotUpload {
 			backupPath := d.key

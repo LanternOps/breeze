@@ -30,6 +30,7 @@ type resolveBody struct {
 type headBody struct {
 	Keys          []string `json:"keys"`
 	seedLookahead bool
+	capture       map[string]recoveryHead
 	probe         bool
 }
 
