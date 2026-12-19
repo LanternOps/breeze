@@ -316,7 +316,10 @@
     "title": "Run History",
     "summary": "{{shown}} of {{total}} runs",
     "filters": {
-      "allStatus": "All Status"
+      "allStatus": "All Status",
+      "allTriggers": "All triggers",
+      "trigger": "Trigger",
+      "triggerLoadedOnly": "The trigger filter covers the runs loaded so far. Load more to search older runs."
     },
     "status": {
       "success": "Success",
@@ -366,7 +369,28 @@
     "notAdmitted_other": "{{count}} proposals not admitted",
     "summaryMore": "Runs shown: {{shown}}. Older runs are available.",
     "loading": "Loading…",
-    "noMatch": "No loaded runs have this status."
+    "noMatch": "No loaded runs have this status.",
+    "trigger": {
+      "label": "Trigger",
+      "daily": "daily {{time}}",
+      "schedule": "Schedule, {{when}}",
+      "scheduleBare": "Schedule",
+      "event": "Event",
+      "webhook": "Webhook",
+      "manual": "Manual",
+      "unknown": "Unknown trigger",
+      "eventType": {
+        "cameOnline": "Came online",
+        "wentOffline": "Went offline",
+        "enrolled": "Enrolled",
+        "alertTriggered": "Alert triggered",
+        "alertResolved": "Alert resolved"
+      }
+    },
+    "counters": "Covered {{covered}}, dropped {{dropped}} events in the last 7 days",
+    "countersUnavailable": "Drop counts are not available right now.",
+    "rateLimitWarning": "Events were dropped by the rate limit in the last day",
+    "rateLimitNote": "Event triggers are rate limited. Events over the limit are dropped and counted in the run history."
   },
   "automationsPage": {
     "fallback": {

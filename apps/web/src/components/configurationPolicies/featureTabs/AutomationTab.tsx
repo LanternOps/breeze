@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import {
   Zap,
   Plus,
@@ -18,17 +18,20 @@ import FeatureTabShell from "./FeatureTabShell";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import InlineEntityPicker from "./InlineEntityPicker";
-import TimezoneSelect from "@/components/shared/TimezoneSelect";
 import HashLink from "@/components/shared/HashLink";
 import AutomationRunHistory, {
   type RunHistorySource,
+  type RunHistoryTrigger,
 } from "@/components/automations/AutomationRunHistory";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
-import {
-  POLICY_AUTOMATION_EVENT_TYPES,
-  type PolicyAutomationEventType,
-} from "@breeze/shared";
+import { QUIET_PERIOD_MINUTES, type JobTrigger } from "@breeze/shared";
+import AutomationTriggerList, {
+  DEFAULT_SCHEDULE_CRON,
+  DEFAULT_TIMEZONE,
+  hasBlockingTriggerIssue,
+  type TriggerDraft,
+} from "./AutomationTriggerList";
 type TriggerType = "schedule" | "event" | "manual";
 type ActionType =
   | "run_script"
@@ -51,44 +54,33 @@ type AutomationItem = {
   itemKey?: string;
   name: string;
   enabled: boolean;
-  triggerType: TriggerType;
-  cronExpression: string;
-  timezone: string;
-  eventType: string;
+  /** Existing triggers keep their server-minted `id`; new ones carry none. */
+  triggers: (JobTrigger | TriggerDraft)[];
+  quietPeriodMinutes: number;
   actions: Action[];
   onFailure: OnFailure;
+  /** Set only for a stored legacy type this tab does not know; kept as stored. */
+  triggerType?: string;
+};
+// A stored item may still carry the single-trigger fields; they are read once
+// to derive `triggers` and never written back (the API answers 400
+// TRIGGER_CONFLICT when both spellings are sent and disagree).
+type StoredAutomationItem = Partial<AutomationItem> & {
+  triggerType?: TriggerType | (string & {});
+  cronExpression?: string;
+  timezone?: string;
+  eventType?: string;
 };
 const defaultItem: AutomationItem = {
   name: "",
   enabled: true,
-  triggerType: "schedule",
-  cronExpression: "0 */6 * * *",
-  timezone: "UTC",
-  eventType: "",
+  triggers: [
+    { kind: "schedule", cron: DEFAULT_SCHEDULE_CRON, timezone: DEFAULT_TIMEZONE },
+  ],
+  quietPeriodMinutes: QUIET_PERIOD_MINUTES.default,
   actions: [{ type: "run_script" }],
   onFailure: "stop",
 };
-const triggerOptions: {
-  value: TriggerType;
-  labelKey: string;
-  icon: React.ReactNode;
-}[] = [
-  {
-    value: "schedule",
-    labelKey: "configurationPolicies.featureTabs.automationTab.schedule",
-    icon: <Clock className="h-3.5 w-3.5" />,
-  },
-  {
-    value: "event",
-    labelKey: "configurationPolicies.featureTabs.automationTab.event",
-    icon: <Radio className="h-3.5 w-3.5" />,
-  },
-  {
-    value: "manual",
-    labelKey: "configurationPolicies.featureTabs.automationTab.manual",
-    icon: <Hand className="h-3.5 w-3.5" />,
-  },
-];
 const actionTypeOptions: {
   value: ActionType;
   labelKey: string;
@@ -135,50 +127,6 @@ const onFailureOptions: {
     descriptionKey: "configurationPolicies.featureTabs.automationTab.continueAndSendANotification",
   },
 ];
-const cronPresets = [
-  {
-    labelKey: "configurationPolicies.featureTabs.automationTab.every5Min",
-    value: "*/5 * * * *",
-  },
-  {
-    labelKey: "configurationPolicies.featureTabs.automationTab.everyHour",
-    value: "0 * * * *",
-  },
-  {
-    labelKey: "configurationPolicies.featureTabs.automationTab.every6Hours",
-    value: "0 */6 * * *",
-  },
-  {
-    labelKey: "configurationPolicies.featureTabs.automationTab.dailyAtMidnight",
-    value: "0 0 * * *",
-  },
-  {
-    labelKey: "configurationPolicies.featureTabs.automationTab.weekdaysAt9am",
-    value: "0 9 * * 1-5",
-  },
-  {
-    labelKey: "configurationPolicies.featureTabs.automationTab.weeklySunday",
-    value: "0 0 * * 0",
-  },
-];
-// Offered event types come from the shared published-only list (#12710); the
-// Record type makes a new entry there fail to compile until it has a label.
-const eventTypeLabelKeys: Record<PolicyAutomationEventType, string> = {
-  "device.offline":
-    "configurationPolicies.featureTabs.automationTab.deviceOffline",
-  "device.online":
-    "configurationPolicies.featureTabs.automationTab.deviceOnline",
-  "device.enrolled":
-    "configurationPolicies.featureTabs.automationTab.deviceEnrolled",
-  "alert.triggered":
-    "configurationPolicies.featureTabs.automationTab.alertTriggered",
-  "alert.resolved":
-    "configurationPolicies.featureTabs.automationTab.alertResolved",
-};
-const eventTypes = POLICY_AUTOMATION_EVENT_TYPES.map((value) => ({
-  value,
-  labelKey: eventTypeLabelKeys[value],
-}));
 // The field each action type must carry; mirrors the API's save-time check
 // (normalizeAutomationActions), so a gap here is a 400 there (#13623).
 const requiredActionField: Record<
@@ -228,10 +176,61 @@ function isActionIncomplete(action: Action): boolean {
     (key) => typeof record[key] === "string" && (record[key] as string).trim() !== "",
   );
 }
-function normalizeItem(item: AutomationItem): AutomationItem {
-  if (!Array.isArray(item.actions))
-    return { ...item, actions: [...defaultItem.actions] };
-  return item;
+const KNOWN_LEGACY_TYPES: readonly string[] = ["schedule", "event", "manual"];
+// An item with no triggers (the API sends an empty list beside the legacy
+// fields) whose stored `triggerType` is none of the types this tab knows.
+function hasUnknownLegacyType(stored: StoredAutomationItem): boolean {
+  return (
+    (!Array.isArray(stored.triggers) || stored.triggers.length === 0) &&
+    typeof stored.triggerType === "string" &&
+    stored.triggerType !== "" &&
+    !KNOWN_LEGACY_TYPES.includes(stored.triggerType)
+  );
+}
+function deriveTriggers(stored: StoredAutomationItem): TriggerDraft[] {
+  if (Array.isArray(stored.triggers)) return stored.triggers as TriggerDraft[];
+  if (stored.triggerType === "schedule")
+    return [
+      {
+        kind: "schedule",
+        cron: stored.cronExpression ?? "",
+        timezone: stored.timezone || DEFAULT_TIMEZONE,
+      },
+    ];
+  if (stored.triggerType === "event")
+    return [{ kind: "event", eventType: stored.eventType ?? "" }];
+  return []; // manual
+}
+function normalizeItem(stored: StoredAutomationItem): AutomationItem {
+  const {
+    triggerType: _triggerType,
+    cronExpression: _cronExpression,
+    timezone: _timezone,
+    eventType: _eventType,
+    ...rest
+  } = stored;
+  // A legacy type this version does not know is not a manual item: its stored
+  // fields travel with the item so a save does not rewrite it.
+  const unknownLegacy = hasUnknownLegacyType(stored)
+    ? {
+        triggerType: stored.triggerType,
+        cronExpression: stored.cronExpression,
+        timezone: stored.timezone,
+        eventType: stored.eventType,
+      }
+    : {};
+  return {
+    ...(rest as AutomationItem),
+    ...unknownLegacy,
+    actions: Array.isArray(stored.actions)
+      ? stored.actions
+      : [...defaultItem.actions],
+    triggers: deriveTriggers(stored),
+    quietPeriodMinutes:
+      typeof stored.quietPeriodMinutes === "number"
+        ? stored.quietPeriodMinutes
+        : QUIET_PERIOD_MINUTES.default,
+  };
 }
 function loadItems(
   existingLink: FeatureTabProps["existingLink"],
@@ -242,23 +241,39 @@ function loadItems(
     | undefined;
   if (!raw) return [];
   if (Array.isArray((raw as any).items)) {
-    return ((raw as any).items as AutomationItem[]).map(normalizeItem);
+    return ((raw as any).items as StoredAutomationItem[]).map(normalizeItem);
   }
   // Legacy single-item format
   if ((raw as any).triggerType) {
-    const legacy = raw as unknown as Omit<AutomationItem, "name">;
-    return [normalizeItem({ ...legacy, name: "Automation 1" })];
+    return [normalizeItem({ ...(raw as StoredAutomationItem), name: "Automation 1" })];
   }
   return [];
 }
 function triggerSummary(item: AutomationItem): string {
-  if (item.triggerType === "schedule") {
-    const tz =
-      item.timezone && item.timezone !== "UTC" ? ` (${item.timezone})` : "";
-    return (item.cronExpression || "No schedule") + tz;
-  }
-  if (item.triggerType === "event") return item.eventType || "No event";
-  return "Manual";
+  if (item.triggers.length === 0) return "";
+  return item.triggers
+    .map((trigger) => {
+      if (trigger.kind === "schedule") {
+        const tz =
+          trigger.timezone && trigger.timezone !== "UTC"
+            ? ` (${trigger.timezone})`
+            : "";
+        return (trigger.cron || "No schedule") + tz;
+      }
+      if (trigger.kind === "event") return trigger.eventType || "No event";
+      return "Webhook";
+    })
+    .join(", ");
+}
+// The saved triggers of an item, as the run history labels its runs. A trigger
+// not yet saved has no id and no runs.
+function historyTriggers(item: AutomationItem | undefined): RunHistoryTrigger[] {
+  return (item?.triggers ?? []).flatMap<RunHistoryTrigger>((trigger) => {
+    if (!("id" in trigger) || !trigger.id || trigger.kind === "webhook") return [];
+    return trigger.kind === "schedule"
+      ? [{ id: trigger.id, kind: trigger.kind, cron: trigger.cron, timezone: trigger.timezone }]
+      : [{ id: trigger.id, kind: trigger.kind, eventType: trigger.eventType }];
+  });
 }
 // The API's refusal code for a save that adds or changes a device-acting
 // automation without devices:execute (automationExecuteGate.ts).
@@ -285,6 +300,9 @@ export default function AutomationTab({
   const [items, setItems] = useState<AutomationItem[]>(() =>
     loadItems(effectiveLink),
   );
+  // The items as last saved: run history labels come from these, so an edit
+  // that is not saved yet cannot relabel runs that already happened.
+  const savedItems = useMemo(() => loadItems(effectiveLink), [effectiveLink]);
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
   // Set by a Save that was blocked by an incomplete action (#13623).
   const [showValidation, setShowValidation] = useState(false);
@@ -366,6 +384,7 @@ export default function AutomationTab({
       ...defaultItem,
       name: `Automation ${items.length + 1}`,
       actions: [{ ...defaultItem.actions[0] }],
+      triggers: defaultItem.triggers.map((trigger) => ({ ...trigger })),
     };
     setItems((prev) => [...prev, newItem]);
     setExpandedIndex(items.length);
@@ -380,7 +399,14 @@ export default function AutomationTab({
     clearError();
     setLastWrite("save");
     const firstInvalid = items.findIndex(
-      (item) => item.actions.length === 0 || item.actions.some(isActionIncomplete),
+      (item) =>
+        item.actions.length === 0 ||
+        item.actions.some(isActionIncomplete) ||
+        hasBlockingTriggerIssue(
+          "config_policy",
+          item.triggers as TriggerDraft[],
+          item.quietPeriodMinutes,
+        ),
     );
     if (firstInvalid !== -1) {
       setShowValidation(true);
@@ -520,6 +546,7 @@ export default function AutomationTab({
       <div className="mt-3 space-y-2">
         {items.map((item, index) => {
           const isExpanded = readOnly || expandedIndex === index;
+          const badgeKind = item.triggers[0]?.kind ?? "manual";
           return (
             <div key={index} className="rounded-md border bg-muted/10">
               {/* Collapsed header.
@@ -554,13 +581,18 @@ export default function AutomationTab({
                       )}
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium">
-                    {
-                      triggerOptions.find((option) => option.value === item.triggerType)
-                        ?.icon
-                    }
-                    {
-                      t(/* i18n-dynamic */ triggerOptions.find((option) => option.value === item.triggerType)!.labelKey)
-                    }
+                    {badgeKind === "schedule" ? (
+                      <Clock className="h-3.5 w-3.5" />
+                    ) : badgeKind === "event" ? (
+                      <Radio className="h-3.5 w-3.5" />
+                    ) : (
+                      <Hand className="h-3.5 w-3.5" />
+                    )}
+                    {t(
+                      /* i18n-dynamic */ `configurationPolicies.featureTabs.automationTab.${
+                        badgeKind === "webhook" ? "webhook" : badgeKind
+                      }`,
+                    )}
                   </span>
                   <span className="text-xs text-muted-foreground">
                     {triggerSummary(item)}
@@ -578,6 +610,7 @@ export default function AutomationTab({
                       policyId,
                       itemKey: item.itemKey,
                       itemName: item.name,
+                      triggers: historyTriggers(savedItems.find((saved) => saved.itemKey === item.itemKey)),
                     },
                     t("configurationPolicies.featureTabs.automationTab.runHistory"),
                     `automation-item-run-history-${index}`,
@@ -639,134 +672,30 @@ export default function AutomationTab({
                     </label>
                   </div>
 
-                  {/* Trigger Type */}
-                  <div>
-                    <label className="text-xs font-medium text-muted-foreground">
-                      {i18n.t(
-                        "policies:configurationPolicies.featureTabs.automationTab.trigger",
-                      )}
-                    </label>
-                    <div className="mt-1.5 flex flex-wrap gap-2">
-                      {triggerOptions.map((opt) => (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() =>
-                            updateItem(index, { triggerType: opt.value })
-                          }
-                          className={`flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium transition ${
-                            item.triggerType === opt.value
-                              ? "border-primary bg-primary/10 text-foreground"
-                              : "border-muted bg-background text-muted-foreground hover:bg-muted"
-                          }`}
-                        >
-                          {opt.icon}
-                          {t(/* i18n-dynamic */ opt.labelKey)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Schedule config */}
-                  {item.triggerType === "schedule" && (
-                    <div className="space-y-3">
-                      <div>
-                        <label className="text-xs font-medium text-muted-foreground">
-                          {i18n.t(
-                            "policies:configurationPolicies.featureTabs.automationTab.cronExpression",
-                          )}
-                        </label>
-                        <input
-                          value={item.cronExpression}
-                          onChange={(e) =>
-                            updateItem(index, {
-                              cronExpression: e.target.value,
-                            })
-                          }
-                          placeholder="0 */6 * * *"
-                          className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-ring"
-                        />
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {cronPresets.map((preset) => (
-                            <button
-                              key={preset.value}
-                              type="button"
-                              onClick={() =>
-                                updateItem(index, {
-                                  cronExpression: preset.value,
-                                })
-                              }
-                              className={`rounded-md border px-2 py-1 text-xs transition ${
-                                item.cronExpression === preset.value
-                                  ? "border-primary bg-primary/10 text-foreground"
-                                  : "text-muted-foreground hover:bg-muted"
-                              }`}
-                            >
-                              {t(/* i18n-dynamic */ preset.labelKey)}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div>
-                        <label
-                          htmlFor={`automation-timezone-${index}`}
-                          className="text-xs font-medium text-muted-foreground"
-                        >
-                          {i18n.t(
-                            "policies:configurationPolicies.featureTabs.automationTab.timezone",
-                          )}
-                        </label>
-                        <div className="mt-1">
-                          <TimezoneSelect
-                            id={`automation-timezone-${index}`}
-                            label={i18n.t(
-                              "policies:configurationPolicies.featureTabs.automationTab.timezone",
-                            )}
-                            value={item.timezone || "UTC"}
-                            onChange={(timezone) =>
-                              updateItem(index, { timezone })
-                            }
-                            testId={`automation-timezone-${index}`}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Event config */}
-                  {item.triggerType === "event" && (
-                    <div>
-                      <label className="text-xs font-medium text-muted-foreground">
-                        {i18n.t(
-                          "policies:configurationPolicies.featureTabs.automationTab.eventType",
+                  {item.triggerType && (
+                    <p
+                      data-testid={`automation-${index}-unknown-trigger`}
+                      className="mt-3 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300"
+                    >
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        {t(
+                          "configurationPolicies.featureTabs.automationTab.unknownTriggerType",
+                          { type: item.triggerType },
                         )}
-                      </label>
-                      <select
-                        value={item.eventType}
-                        onChange={(e) =>
-                          updateItem(index, { eventType: e.target.value })
-                        }
-                        className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm"
-                      >
-                        <option value="">
-                          {i18n.t(
-                            "policies:configurationPolicies.featureTabs.automationTab.selectEvent",
-                          )}
-                        </option>
-                        {item.eventType &&
-                          !eventTypes.some((e) => e.value === item.eventType) && (
-                            <option value={item.eventType}>
-                              {item.eventType}
-                            </option>
-                          )}
-                        {eventTypes.map((e) => (
-                          <option key={e.value} value={e.value}>
-                            {t(/* i18n-dynamic */ e.labelKey)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                      </span>
+                    </p>
                   )}
+
+                  <AutomationTriggerList
+                    host="config_policy"
+                    idPrefix={`automation-${index}`}
+                    triggers={item.triggers}
+                    quietPeriodMinutes={item.quietPeriodMinutes}
+                    onChange={(triggers, quietPeriodMinutes) =>
+                      updateItem(index, { triggers, quietPeriodMinutes })
+                    }
+                  />
 
                   {/* Actions */}
                   <div>
