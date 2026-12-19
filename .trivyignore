@@ -85,13 +85,13 @@ CVE-2026-93687
 # picomatch — CVE-2026-112366 is the Trivy-DB id for GHSA-fc5q-39xc-vjpf (ReDoS
 # via single-branch repeated extglobs such as +(*a)), which the npm audit gate
 # once excepted (scripts/security/npm-audit-exceptions.json, tracking #12155,
-# raised in #12114; that entry was removed on 2026-12-19 because OSV now lists
-# the advisory as withdrawn and the npm audit no longer reports it). No fixed release: the advisory covers <= 4.0.7, 4.0.7 is
+# raised in #12114; that entry was removed in #14496 because OSV now lists the
+# advisory as withdrawn and the npm audit no longer reports it). No fixed release: the advisory covers <= 4.0.7, 4.0.7 is
 # the latest, and the upstream fix PRs are unreleased. GitHub and VulnCheck
 # withdrew the advisory on 2026-11-18 as disputed; Trivy still reports it from
 # a DB built before the withdrawal, and NVD still lists the CVE.
 #
-# Evidence (full detail in the JSON entry's reason):
+# Evidence (full detail was in the removed JSON entry's reason; see git history):
 #  - api / api-compose images: picomatch has no production path into
 #    @breeze/api (`pnpm why picomatch --prod` is empty). The api runner
 #    (apps/api/Dockerfile) now copies a prod-only install; api-compose was
@@ -106,8 +106,8 @@ CVE-2026-93687
 #    load hook, driven by +(*a) payloads in path, query and headers) recorded 0
 #    calls and 0 picomatch loads; the positive control (include baked as a glob)
 #    recorded 1 picomatch and 1 parse call.
-# Remove when Trivy's DB drops CVE-2026-112366 (re-check on each Trivy DB
-# refresh) or a fixed picomatch ships.
+# Remove when Trivy's DB drops CVE-2026-112366 or a fixed picomatch ships.
+# Re-check on each Trivy DB refresh; tracking: #12155.
 #
 # Added 2026-11-18 (Trivy Filesystem/Image Scan red on main, run 44358740909).
 CVE-2026-112366
