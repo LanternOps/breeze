@@ -146,12 +146,37 @@ describe('GroupExecutionNotice', () => {
     });
 
     it('words the policy context for scripts and automations', () => {
-      render(<GroupExecutionNotice context="policy" verdict={admissions(120, 13)} />);
+      render(<GroupExecutionNotice context="policy" verdict={{ ...admissions(120, 13), policyEffect: { skips: [], applies: ['software_policy'] } }} />);
       expect(text()).toBe('Scripts and automations from this policy run on 120 admitted devices. 13 proposals are not admitted. Review.');
     });
 
+    const withFeatures = (admitted: number, proposed: number, applies: string[]) => ({
+      ...admissions(admitted, proposed),
+      policyEffect: { skips: [], applies },
+    });
+
+    it('does not say a Peripheral Control only policy runs scripts', () => {
+      render(<GroupExecutionNotice context="policy" verdict={withFeatures(1, 0, ['peripheral_control'])} />);
+      expect(text()).toBe('Peripheral Control from this policy applies in full once a device is admitted. Until then it applies only to the device classes where it is stricter.');
+    });
+
+    it('says scripts run on admitted devices when the policy has an execution-gated feature only', () => {
+      render(<GroupExecutionNotice context="policy" verdict={withFeatures(1, 0, ['software_policy'])} />);
+      expect(text()).toBe('Scripts and automations from this policy run on 1 admitted device.');
+    });
+
+    it('says both when the policy mixes the two, then the proposals', () => {
+      render(<GroupExecutionNotice context="policy" verdict={withFeatures(3, 2, ['software_policy', 'peripheral_control'])} />);
+      expect(text()).toBe('Scripts and automations from this policy run on 3 admitted devices. Peripheral Control from this policy applies in full once a device is admitted. Until then it applies only to the device classes where it is stricter. 2 proposals are not admitted. Review.');
+    });
+
+    it('shows nothing for a policy of purely protective features', () => {
+      const { container } = render(<GroupExecutionNotice context="policy" verdict={withFeatures(3, 2, ['security', 'warranty'])} />);
+      expect(container).toBeEmptyDOMElement();
+    });
+
     it('words the policy context with no admitted devices', () => {
-      render(<GroupExecutionNotice context="policy" verdict={admissions(0, 0)} />);
+      render(<GroupExecutionNotice context="policy" verdict={{ ...admissions(0, 0), policyEffect: { skips: [], applies: ['software_policy'] } }} />);
       expect(text()).toBe('Scripts and automations from this policy run on 0 devices until members are admitted.');
     });
 

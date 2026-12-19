@@ -631,6 +631,7 @@
         "policyRunsOn_one": "Gli script e le automazioni di questa policy vengono eseguiti su {{count}} dispositivo ammesso.",
         "policyRunsOn_other": "Gli script e le automazioni di questa policy vengono eseguiti su {{count}} dispositivi ammessi.",
         "policyRunsOnNone": "Gli script e le automazioni di questa policy vengono eseguiti su 0 dispositivi finché non vengono ammessi dei membri.",
+        "policyPeripheral": "Il controllo delle periferiche di questa policy si applica per intero quando un dispositivo viene ammesso. Fino ad allora si applica solo alle classi di dispositivo in cui è più restrittivo.",
         "proposed_one": "{{count}} proposta non è ammessa.",
         "proposed_other": "{{count}} proposte non sono ammesse.",
         "review": "Rivedi"
