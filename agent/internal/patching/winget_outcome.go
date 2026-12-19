@@ -275,6 +275,9 @@ func (p *SystemWingetProvider) settle(snap OutcomeSnapshot, res VerifiedInstallR
 	log.Info("verified install outcome", "package", snap.PackageID, "outcome", res.Outcome,
 		"fromVersion", res.FromVersion, "actedVersion", res.ActedVersion, "toVersion", res.ToVersion,
 		"wingetCode", res.WingetCode, "timedOut", res.TimedOut)
+	if res.Outcome == OutcomeMissing {
+		res.Restore = p.restore(snap)
+	}
 
 	// The installer may finish, or fail, only after the reboot; the server's
 	// sweep sends verify_packages once it has happened and the snapshot is
@@ -336,4 +339,147 @@ func parseInstallerExitCode(output string) *int {
 		v = int(n)
 	}
 	return &v
+}
+
+// validWingetVersion bounds a version string that is passed to winget as the
+// value of --version: one token of version characters. It rejects winget's
+// "Unknown"-style placeholders only by the explicit check in restorableVersion.
+var validWingetVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+\-]{0,127}$`)
+
+// restorableVersion reports whether the before-read's version can be
+// reinstalled: a concrete version string ("Unknown" and "< x" are what winget
+// prints when it cannot tell) that is not the version that just failed.
+func restorableVersion(version, acted string) bool {
+	return validWingetVersion.MatchString(version) &&
+		!strings.EqualFold(version, "unknown") &&
+		!strings.EqualFold(version, acted)
+}
+
+// restore reinstalls the version the machine ran before, once, after a
+// missing outcome (spec §6.5). It runs only when the payload asked for it, an
+// install actually ran (phase installing), and the before version is
+// restorable. The version that just failed is never retried. Result is
+// restored only when a read afterwards finds the package present. nil means
+// no restore was attempted.
+func (p *SystemWingetProvider) restore(snap OutcomeSnapshot) *RestoreReport {
+	version := strings.TrimSpace(snap.Before.InstalledVersion)
+	if !snap.RestoreOnMissing || snap.Phase != SnapshotPhaseInstalling || !restorableVersion(version, snap.ActedVersion) {
+		return nil
+	}
+	report := &RestoreReport{Attempted: true, Version: version, Result: RestoreResultFailed}
+	_, attempt, err := p.installExactAttempt(snap.PackageID, version)
+	if attempt.ran {
+		report.WingetCode = formatWingetCode(attempt.code)
+		report.InstallerExitCode = parseInstallerExitCode(attempt.output)
+	}
+	after := p.ReadPackage(snap.PackageID)
+	if after.State == PackagePresent {
+		report.Result = RestoreResultRestored
+	}
+	errText := ""
+	if err != nil {
+		errText = err.Error()
+	}
+	log.Warn("restored the previous version after a missing outcome", "package", snap.PackageID,
+		"version", version, "result", report.Result, "wingetCode", report.WingetCode, "error", errText)
+	return report
+}
+
+// SettleSnapshot classifies a snapshot saved by an earlier process, after a
+// restart (plan P5): the saved before-read and Uninstall keys stand in for the
+// before-read, then the after-reads, classification, restore and snapshot
+// deletion run as they do at the end of InstallVerified.
+func (p *SystemWingetProvider) SettleSnapshot(snap OutcomeSnapshot) VerifiedInstallResult {
+	res := VerifiedInstallResult{
+		InstallResult:   InstallResult{PatchID: snap.PackageID, Provider: "winget"},
+		Outcome:         OutcomeUnverified,
+		FromVersion:     snap.Before.InstalledVersion,
+		ExpectedVersion: snap.ExpectedVersion,
+		ActedVersion:    snap.ActedVersion,
+	}
+	if !validWingetPkgID.MatchString(snap.PackageID) {
+		res.Err = fmt.Errorf("invalid winget package ID: %q", snap.PackageID)
+		p.deleteSnapshot(snap)
+		return res
+	}
+	return p.settle(snap, res)
+}
+
+// Snapshots returns the snapshot store, or nil.
+func (p *SystemWingetProvider) Snapshots() SnapshotStore { return p.snapshotStore() }
+
+// RepairPackage installs a named version, or the latest, then reads the
+// package once (spec §6.6). The hold check is Task 4's: a named held version,
+// or a held offered version when asked for "latest", skips; so does "latest"
+// with versions held and no readable offer. Outcome (C3, kind repair):
+// updated when present afterwards, missing when absent, else unverified.
+func (p *SystemWingetProvider) RepairPackage(id, version string, held []string) VerifiedInstallResult {
+	version = strings.TrimSpace(version)
+	res := VerifiedInstallResult{InstallResult: InstallResult{PatchID: id, Provider: "winget"}, Outcome: OutcomeUnverified}
+	if !validWingetPkgID.MatchString(id) {
+		res.Err = fmt.Errorf("invalid winget package ID: %q", id)
+		return res
+	}
+	if version != "" && !validWingetVersion.MatchString(version) {
+		res.Err = fmt.Errorf("invalid version: %q", version)
+		return res
+	}
+	if p.isUserScopeOnly(id) {
+		res.Err = p.errUserScopeInstallUnsupported("install", id)
+		return res
+	}
+
+	var (
+		installRes InstallResult
+		attempt    wingetAttempt
+		err        error
+	)
+	if version != "" {
+		if heldVersion(version, held) {
+			res.Skipped, res.SkipReason = true, SkipReasonVersionHeld
+			res.Message = fmt.Sprintf("version %s of %s is held; nothing was installed", version, id)
+			return res
+		}
+		res.ActedVersion = version
+		installRes, attempt, err = p.installExactAttempt(id, version)
+	} else {
+		current := p.ReadPackage(id)
+		res.FromVersion = current.InstalledVersion
+		offered := strings.TrimSpace(current.AvailableVersion)
+		switch {
+		case offered != "" && heldVersion(offered, held):
+			res.Skipped, res.SkipReason = true, SkipReasonVersionHeld
+			res.Message = fmt.Sprintf("version %s of %s is held; nothing was installed", offered, id)
+			return res
+		case offered == "" && anyHeld(held):
+			res.Skipped, res.SkipReason = true, SkipReasonVersionUnreadable
+			res.Message = fmt.Sprintf("versions of %s are held and the version winget offers could not be read; nothing was installed", id)
+			return res
+		case offered != "":
+			res.ActedVersion = offered
+			installRes, attempt, err = p.installSequence(id, offered)
+		default:
+			installRes, attempt, err = p.installExactAttempt(id, "")
+		}
+	}
+	if installRes.PatchID != "" {
+		res.InstallResult = installRes
+	}
+	res.Err = err
+	res.TimedOut = attempt.timedOut
+	if attempt.ran {
+		res.WingetCode = formatWingetCode(attempt.code)
+		res.InstallerExitCode = parseInstallerExitCode(attempt.output)
+	}
+	after := p.ReadPackage(id)
+	res.ToVersion = after.InstalledVersion
+	switch after.State {
+	case PackagePresent:
+		res.Outcome = OutcomeUpdated
+	case PackageAbsent:
+		res.Outcome = OutcomeMissing
+	default:
+		res.Outcome = OutcomeUnverified
+	}
+	return res
 }

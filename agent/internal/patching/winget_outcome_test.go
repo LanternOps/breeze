@@ -547,3 +547,297 @@ func TestManagerKeepsProviderResultOnError(t *testing.T) {
 		t.Fatalf("got %+v", res)
 	}
 }
+
+// ---- Task 5: restore, settle, repair ----
+
+func restoreRequest() VerifiedInstallRequest {
+	req := zipRequest()
+	req.RestoreOnMissing = true
+	return req
+}
+
+func missingScript(t *testing.T, tail ...scriptedWingetCall) []scriptedWingetCall {
+	return append([]scriptedWingetCall{
+		wingetFixture(t, "upgrade-offered.A"),
+		installFailed1603,
+		wingetFixture(t, "not-installed.A"),
+		wingetFixture(t, "not-installed.A"),
+		wingetFixture(t, "not-installed.A"),
+	}, tail...)
+}
+
+func countArgv(seen [][]string, verb, version string) int {
+	n := 0
+	for _, args := range seen {
+		if args[0] == verb && argsContain(args, version) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestRestoreRunsOnceAndReportsRestored(t *testing.T) {
+	stubUninstallSequence(t, zipKey, nil)
+	h := newVerifiedHarness(t, missingScript(t,
+		wingetFixture(t, "pinned-upgrade"),
+		wingetFixture(t, "upgrade-offered.A"),
+	), nil)
+	res := h.p.InstallVerified(restoreRequest())
+	if res.Outcome != OutcomeMissing {
+		t.Fatalf("outcome %s: the original outcome is kept whatever the restore does", res.Outcome)
+	}
+	want := RestoreReport{Attempted: true, Version: "24.09", Result: RestoreResultRestored, WingetCode: "0x00000000"}
+	if res.Restore == nil || res.Restore.Attempted != want.Attempted || res.Restore.Version != want.Version ||
+		res.Restore.Result != want.Result || res.Restore.WingetCode != want.WingetCode || res.Restore.InstallerExitCode != nil {
+		t.Fatalf("restore %+v", res.Restore)
+	}
+	if wantArgs := append(systemInstallArgs("7zip.7zip"), "--version", "24.09"); !reflect.DeepEqual(h.seen[5], wantArgs) {
+		t.Fatalf("restore argv %q", h.seen[5])
+	}
+	if n := countArgv(h.seen, "install", "26.06"); n != 1 {
+		t.Fatalf("the failed version ran %d times", n)
+	}
+	if snaps := h.snapshots(t, "cmd-1"); len(snaps) != 0 {
+		t.Fatalf("snapshot kept: %+v", snaps)
+	}
+}
+
+func TestRestoreFailureKeepsMissing(t *testing.T) {
+	stubUninstallSequence(t, zipKey, nil)
+	h := newVerifiedHarness(t, missingScript(t,
+		installFailed1603,
+		wingetFixture(t, "not-installed.A"),
+	), nil)
+	res := h.p.InstallVerified(restoreRequest())
+	if res.Outcome != OutcomeMissing || res.Restore == nil || !res.Restore.Attempted ||
+		res.Restore.Result != RestoreResultFailed || res.Restore.WingetCode != "0x8A150006" {
+		t.Fatalf("got %+v / %+v", res, res.Restore)
+	}
+	if res.Restore.InstallerExitCode == nil || *res.Restore.InstallerExitCode != 1603 {
+		t.Fatalf("restore installer exit %v", res.Restore.InstallerExitCode)
+	}
+	if n := countArgv(h.seen, "install", "24.09"); n != 1 {
+		t.Fatalf("restore ran %d times", n)
+	}
+	if len(h.seen) != 7 {
+		t.Fatalf("calls %q", h.seen)
+	}
+}
+
+// A restore install that reports success but leaves the app absent is failed.
+func TestRestoreSucceededInstallButStillAbsentIsFailed(t *testing.T) {
+	stubUninstallSequence(t, zipKey, nil)
+	h := newVerifiedHarness(t, missingScript(t,
+		wingetFixture(t, "pinned-upgrade"),
+		wingetFixture(t, "not-installed.A"),
+	), nil)
+	res := h.p.InstallVerified(restoreRequest())
+	if res.Restore == nil || res.Restore.Result != RestoreResultFailed {
+		t.Fatalf("restore %+v", res.Restore)
+	}
+}
+
+func TestRestoreNotAttemptedWithoutFlag(t *testing.T) {
+	stubUninstallSequence(t, zipKey, nil)
+	h := newVerifiedHarness(t, missingScript(t), nil)
+	res := h.p.InstallVerified(zipRequest())
+	if res.Outcome != OutcomeMissing || res.Restore != nil {
+		t.Fatalf("got %+v / %+v", res, res.Restore)
+	}
+}
+
+func TestRestoreNotAttemptedUnlessMissing(t *testing.T) {
+	stubUninstallSequence(t, zipKey)
+	h := newVerifiedHarness(t, []scriptedWingetCall{
+		wingetFixture(t, "upgrade-offered.A"),
+		installFailed1603,
+		wingetFixture(t, "upgrade-offered.A"),
+	}, nil)
+	if res := h.p.InstallVerified(restoreRequest()); res.Restore != nil || len(h.seen) != 3 {
+		t.Fatalf("got %+v after %q", res.Restore, h.seen)
+	}
+}
+
+func savedMissingSnapshot(before PackageRead) OutcomeSnapshot {
+	return OutcomeSnapshot{
+		CommandID: "cmd-9", Provider: "winget", PackageID: "7zip.7zip",
+		Before:           before,
+		Registry:         []RegistryRef{{View: "64", KeyName: "7-Zip", DisplayName: "7-Zip 24.09 (x64)"}},
+		ExpectedVersion:  "26.06",
+		ActedVersion:     "26.06",
+		RestoreOnMissing: true,
+		Phase:            SnapshotPhaseInstalling,
+	}
+}
+
+func TestRestoreNotAttemptedWithoutBeforeVersion(t *testing.T) {
+	for name, version := range map[string]string{"empty": "", "unknown": "Unknown", "less than": "< 24.0", "same as acted": "26.06"} {
+		t.Run(name, func(t *testing.T) {
+			stubUninstallSequence(t, nil)
+			h := newVerifiedHarness(t, []scriptedWingetCall{
+				wingetFixture(t, "not-installed.A"),
+				wingetFixture(t, "not-installed.A"),
+				wingetFixture(t, "not-installed.A"),
+			}, nil)
+			snap := savedMissingSnapshot(PackageRead{State: PackagePresent, Name: "7-Zip 24.09 (x64)", InstalledVersion: version, AvailableVersion: "26.06"})
+			res := h.p.SettleSnapshot(snap)
+			if res.Outcome != OutcomeMissing || res.Restore != nil || len(h.seen) != 3 {
+				t.Fatalf("got %+v / %+v after %q", res, res.Restore, h.seen)
+			}
+		})
+	}
+}
+
+// Plan P5: after a restart the snapshot saved before the install is the
+// before-read; the after-read and classification happen now.
+func TestSettleSnapshotClassifiesFromSavedBefore(t *testing.T) {
+	stubUninstallSequence(t, zipKey)
+	h := newVerifiedHarness(t, []scriptedWingetCall{wingetFixture(t, "after-upgrade.A")}, nil)
+	snap := savedMissingSnapshot(PackageRead{State: PackagePresent, Name: "7-Zip 24.09 (x64)", InstalledVersion: "24.09", AvailableVersion: "26.06"})
+	if err := h.store.Save(snap); err != nil {
+		t.Fatal(err)
+	}
+	res := h.p.SettleSnapshot(snap)
+	if res.Outcome != OutcomeUpdated || res.FromVersion != "24.09" || res.ToVersion != "26.06" ||
+		res.ActedVersion != "26.06" || res.ExpectedVersion != "26.06" || res.WingetCode != "" || res.Err != nil {
+		t.Fatalf("got %+v", res)
+	}
+	if snaps := h.snapshots(t, "cmd-9"); len(snaps) != 0 {
+		t.Fatalf("snapshot kept: %+v", snaps)
+	}
+}
+
+func TestSettleSnapshotMissingRestoresOnce(t *testing.T) {
+	stubUninstallSequence(t, nil)
+	h := newVerifiedHarness(t, []scriptedWingetCall{
+		wingetFixture(t, "not-installed.A"),
+		wingetFixture(t, "not-installed.A"),
+		wingetFixture(t, "not-installed.A"),
+		wingetFixture(t, "pinned-upgrade"),
+		wingetFixture(t, "upgrade-offered.A"),
+	}, nil)
+	res := h.p.SettleSnapshot(savedMissingSnapshot(PackageRead{State: PackagePresent, Name: "7-Zip 24.09 (x64)", InstalledVersion: "24.09", AvailableVersion: "26.06"}))
+	if res.Outcome != OutcomeMissing || res.Restore == nil || res.Restore.Result != RestoreResultRestored {
+		t.Fatalf("got %+v / %+v", res, res.Restore)
+	}
+}
+
+// A snapshot still in phase "before" means no install ran: an absence then
+// was not caused by Breeze and nothing is restored.
+func TestSettleSnapshotPhaseBeforeNeverRestores(t *testing.T) {
+	stubUninstallSequence(t, nil)
+	h := newVerifiedHarness(t, []scriptedWingetCall{
+		wingetFixture(t, "not-installed.A"),
+		wingetFixture(t, "not-installed.A"),
+		wingetFixture(t, "not-installed.A"),
+	}, nil)
+	snap := savedMissingSnapshot(PackageRead{State: PackagePresent, Name: "7-Zip 24.09 (x64)", InstalledVersion: "24.09", AvailableVersion: "26.06"})
+	snap.Phase = SnapshotPhaseBefore
+	snap.ActedVersion = ""
+	if res := h.p.SettleSnapshot(snap); res.Restore != nil || len(h.seen) != 3 {
+		t.Fatalf("got %+v after %q", res.Restore, h.seen)
+	}
+}
+
+func TestRepairPackageNamedVersion(t *testing.T) {
+	h := newVerifiedHarness(t, []scriptedWingetCall{
+		wingetFixture(t, "pinned-upgrade"),
+		wingetFixture(t, "upgrade-offered.A"),
+	}, nil)
+	res := h.p.RepairPackage("7zip.7zip", "24.09", nil)
+	if res.Err != nil || res.Outcome != OutcomeUpdated || res.ActedVersion != "24.09" || res.ToVersion != "24.09" || res.WingetCode != "0x00000000" {
+		t.Fatalf("got %+v", res)
+	}
+	if want := append(systemInstallArgs("7zip.7zip"), "--version", "24.09"); !reflect.DeepEqual(h.seen[0], want) {
+		t.Fatalf("argv %q", h.seen[0])
+	}
+}
+
+func TestRepairPackageNamedVersionStillAbsentIsMissing(t *testing.T) {
+	h := newVerifiedHarness(t, []scriptedWingetCall{installFailed1603, wingetFixture(t, "not-installed.A")}, nil)
+	res := h.p.RepairPackage("7zip.7zip", "24.09", nil)
+	if res.Err == nil || res.Outcome != OutcomeMissing || res.InstallerExitCode == nil || *res.InstallerExitCode != 1603 {
+		t.Fatalf("got %+v", res)
+	}
+}
+
+func TestRepairPackageNamedHeldSkips(t *testing.T) {
+	h := newVerifiedHarness(t, nil, nil)
+	res := h.p.RepairPackage("7zip.7zip", "26.06", []string{"26.06"})
+	if !res.Skipped || res.SkipReason != SkipReasonVersionHeld || len(h.seen) != 0 || res.Outcome != OutcomeUnverified {
+		t.Fatalf("got %+v after %q", res, h.seen)
+	}
+}
+
+func TestRepairPackageLatestHeldSkips(t *testing.T) {
+	h := newVerifiedHarness(t, []scriptedWingetCall{wingetFixture(t, "upgrade-offered.A")}, nil)
+	res := h.p.RepairPackage("7zip.7zip", "", []string{"26.06"})
+	if !res.Skipped || res.SkipReason != SkipReasonVersionHeld || len(h.seen) != 1 {
+		t.Fatalf("got %+v after %q", res, h.seen)
+	}
+}
+
+func TestRepairPackageLatestUnreadableWithHoldSkips(t *testing.T) {
+	h := newVerifiedHarness(t, []scriptedWingetCall{wingetFixture(t, "not-installed.A")}, nil)
+	res := h.p.RepairPackage("7zip.7zip", "", []string{"26.06"})
+	if !res.Skipped || res.SkipReason != SkipReasonVersionUnreadable || len(h.seen) != 1 {
+		t.Fatalf("got %+v after %q", res, h.seen)
+	}
+}
+
+func TestRepairPackageLatestOfferedIsPinned(t *testing.T) {
+	h := newVerifiedHarness(t, []scriptedWingetCall{
+		wingetFixture(t, "upgrade-offered.A"),
+		wingetFixture(t, "pinned-upgrade"),
+		wingetFixture(t, "after-upgrade.A"),
+	}, nil)
+	res := h.p.RepairPackage("7zip.7zip", "", nil)
+	if res.Outcome != OutcomeUpdated || res.ActedVersion != "26.06" {
+		t.Fatalf("got %+v", res)
+	}
+	if want := append(systemInstallArgs("7zip.7zip"), "--version", "26.06"); !reflect.DeepEqual(h.seen[1], want) {
+		t.Fatalf("argv %q", h.seen[1])
+	}
+}
+
+func TestRepairPackageLatestAbsentInstallsUnpinned(t *testing.T) {
+	h := newVerifiedHarness(t, []scriptedWingetCall{
+		wingetFixture(t, "not-installed.A"),
+		wingetFixture(t, "pinned-upgrade"),
+		wingetFixture(t, "after-upgrade.A"),
+	}, nil)
+	res := h.p.RepairPackage("7zip.7zip", "", nil)
+	if res.Outcome != OutcomeUpdated || res.ActedVersion != "" || res.ToVersion != "26.06" {
+		t.Fatalf("got %+v", res)
+	}
+	if !reflect.DeepEqual(h.seen[1], systemInstallArgs("7zip.7zip")) {
+		t.Fatalf("argv %q", h.seen[1])
+	}
+}
+
+func TestRepairPackageDetectorErrorIsUnverified(t *testing.T) {
+	h := newVerifiedHarness(t, []scriptedWingetCall{
+		wingetFixture(t, "pinned-upgrade"),
+		wingetFixture(t, "source-unreachable-no-index.A"),
+	}, nil)
+	if res := h.p.RepairPackage("7zip.7zip", "24.09", nil); res.Outcome != OutcomeUnverified {
+		t.Fatalf("got %+v", res)
+	}
+}
+
+func TestRepairPackageRejectsBadInput(t *testing.T) {
+	h := newVerifiedHarness(t, nil, nil)
+	for _, c := range [][2]string{{"bad id", ""}, {"7zip.7zip", "1.0 --force"}, {"7zip.7zip", "--override x"}} {
+		if res := h.p.RepairPackage(c[0], c[1], nil); res.Err == nil || len(h.seen) != 0 {
+			t.Fatalf("%q: got %+v", c, res)
+		}
+	}
+}
+
+func TestSnapshotsAccessor(t *testing.T) {
+	h := newVerifiedHarness(t, nil, nil)
+	if h.p.Snapshots() != SnapshotStore(h.store) {
+		t.Fatal("Snapshots() does not return the store")
+	}
+	var _ PackageVerifier = h.p
+}

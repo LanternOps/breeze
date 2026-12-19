@@ -97,6 +97,15 @@ type VerifiedInstaller interface {
 	InstallVerified(VerifiedInstallRequest) VerifiedInstallResult
 }
 
+// PackageVerifier is what the verify_packages and repair_package handlers
+// need from a provider (#14130).
+type PackageVerifier interface {
+	ReadPackage(id string) PackageRead
+	SettleSnapshot(OutcomeSnapshot) VerifiedInstallResult
+	RepairPackage(id, version string, held []string) VerifiedInstallResult
+	Snapshots() SnapshotStore
+}
+
 // PatchProvider is implemented by platform-specific patch sources.
 type PatchProvider interface {
 	ID() string

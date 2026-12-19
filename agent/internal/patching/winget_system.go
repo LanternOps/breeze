@@ -414,24 +414,29 @@ func (p *SystemWingetProvider) InstallExact(id, version string) (InstallResult, 
 	if !validWingetPkgID.MatchString(id) {
 		return InstallResult{}, fmt.Errorf("invalid winget package ID: %q", id)
 	}
-	args := systemInstallArgs(id)
-	if version != "" {
-		args = append(args, "--version", version)
-	}
-	stdout, stderr, code, err := p.run(p.wingetPath, args, systemWingetInstallTimeout)
+	res, _, err := p.installExactAttempt(id, version)
+	return res, err
+}
+
+// installExactAttempt is InstallExact's single winget run, also returning the
+// attempt for a verified restore or repair (#14130). id must be valid.
+func (p *SystemWingetProvider) installExactAttempt(id, version string) (InstallResult, wingetAttempt, error) {
+	args := pinVersion(systemInstallArgs(id), version)
+	stdout, stderr, code, err, timedOut := p.runTimed(args, systemWingetInstallTimeout)
 	if err != nil {
-		return InstallResult{}, fmt.Errorf("winget install failed: %w", err)
+		return InstallResult{}, wingetAttempt{timedOut: timedOut}, fmt.Errorf("winget install failed: %w", err)
 	}
 	combined := strings.TrimSpace(stdout + "\n" + stderr)
+	attempt := wingetAttempt{ran: true, code: code, output: combined, timedOut: timedOut}
 	if code != 0 || strings.Contains(combined, "No package found matching input criteria") {
-		return InstallResult{}, fmt.Errorf("winget install failed (exit %d): %s", code, combined)
+		return InstallResult{}, attempt, fmt.Errorf("winget install failed (exit %d): %s", code, combined)
 	}
 	res := InstallResult{PatchID: id, Provider: "winget", Message: combined}
 	low := strings.ToLower(combined)
 	if strings.Contains(low, "restart") || strings.Contains(low, "reboot") {
 		res.RebootRequired = true
 	}
-	return res, nil
+	return res, attempt, nil
 }
 
 func (p *SystemWingetProvider) GetInstalled() ([]InstalledPatch, error) {
