@@ -2293,7 +2293,10 @@
         "empty": {
           "title": "La flota está limpia",
           "noMatchesTitle": "No hay hallazgos coincidentes",
-          "body": "Ningún hallazgo coincide con estos filtros en este momento."
+          "body": "Ningún hallazgo coincide con estos filtros en este momento.",
+          "orgTitle": "{{name}} no tiene hallazgos",
+          "orgTitleNameless": "Esta organización no tiene hallazgos",
+          "bodyClean": "Por ahora no hay hallazgos abiertos ni reconocidos."
         },
         "errors": {
           "loadFailed": "No se pudieron cargar los hallazgos de la flota",
@@ -2351,6 +2354,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "la señal subyacente desapareció"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Anomalía de métricas",
+          "log_correlation": "Correlación de registros",
+          "device_reliability": "Confiabilidad del dispositivo"
         }
       },
       "FixPicker": {
@@ -2961,6 +2969,10 @@
         "hasDrift": "Con desvío",
         "kfmFolders": "Carpetas KFM informadas",
         "kfmRedirected": "Carpetas KFM redirigidas"
+      },
+      "driftReasons": {
+        "not_mounted": "No montada",
+        "not_mounted_ambiguous": "No montada (más de una biblioteca tiene este nombre)"
       }
     }
   },
