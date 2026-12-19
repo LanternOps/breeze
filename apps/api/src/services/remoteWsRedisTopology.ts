@@ -43,6 +43,12 @@ function parseConfigValue(raw: unknown): string | null {
   return null;
 }
 
+/** The one freshness rule: admission, the post-read recheck and `peek()` all use it. */
+function isWithinEvidenceWindow(observedAtMonotonicMs: number, now: number): boolean {
+  return Number.isFinite(observedAtMonotonicMs)
+    && now - observedAtMonotonicMs <= REMOTE_WS_TOPOLOGY_EVIDENCE_MAX_AGE_MS;
+}
+
 function isSupportedEvidence(evidence: RemoteWsRedisTopologyEvidence): boolean {
   return (
     evidence.role === 'master'
@@ -73,6 +79,8 @@ export function createRemoteWsRedisTopologyMonitor(input: {
    * The read is bounded by the Redis client's command deadline (`getRedis()`
    * sets `commandTimeout`, which ioredis also applies to commands queued while
    * reconnecting), so a waiter waits no longer than the caller that started it.
+   * `requireAdmission` re-checks the freshness of a shared result after the
+   * await, so joining a read never admits on evidence `peek()` calls stale.
    */
   function refresh(): Promise<RemoteWsRedisTopologyStatus> {
     if (refreshInFlight) return refreshInFlight;
@@ -131,22 +139,25 @@ export function createRemoteWsRedisTopologyMonitor(input: {
 
   return {
     async requireAdmission() {
-      const now = monotonicNow();
-      if (
-        Number.isFinite(lastObservedAt)
-        && now - lastObservedAt <= REMOTE_WS_TOPOLOGY_EVIDENCE_MAX_AGE_MS
-      ) {
+      if (isWithinEvidenceWindow(lastObservedAt, monotonicNow())) {
         return status.ok ? { ok: true } : status;
       }
-      const refreshed = await refresh();
-      return refreshed.ok ? { ok: true } : refreshed;
+      // Good evidence from a shared read is only as fresh as the clock says
+      // when this caller resumes: a caller can join a read whose evidence was
+      // stamped just before the window passed (#14499 review). Stale evidence
+      // gets what a caller arriving with stale evidence gets: one new read.
+      // Evidence that is stale again after that read fails closed.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const refreshed = await refresh();
+        if (!refreshed.ok) return refreshed;
+        if (isWithinEvidenceWindow(refreshed.evidence.observedAtMonotonicMs, monotonicNow())) {
+          return { ok: true };
+        }
+      }
+      return { ok: false, reason: 'unavailable' };
     },
     peek() {
-      const now = monotonicNow();
-      if (
-        !Number.isFinite(lastObservedAt)
-        || now - lastObservedAt > REMOTE_WS_TOPOLOGY_EVIDENCE_MAX_AGE_MS
-      ) {
+      if (!isWithinEvidenceWindow(lastObservedAt, monotonicNow())) {
         return { ok: false, reason: 'unavailable' };
       }
       return status;

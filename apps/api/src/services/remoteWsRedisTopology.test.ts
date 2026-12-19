@@ -214,6 +214,77 @@ describe('remote websocket Redis topology monitor', () => {
       expect(await topology.requireAdmission()).toEqual({ ok: false, reason: 'unavailable' });
       expect(redis.replicationCalls).toBe(3);
     });
+
+    /**
+     * A clock whose `expireAfterObservation` hook runs right after the next
+     * clock read, which (with every caller suspended on the held read) is the
+     * read that stamps the evidence. The hook runs as a microtask, so it lands
+     * after the evidence is recorded but before the shared promise is cleared.
+     */
+    function steppedMonitor(redis: TopologyRedis) {
+      const clock: { now: number; afterNextRead: (() => void) | null } = {
+        now: 0,
+        afterNextRead: null,
+      };
+      const topology = createRemoteWsRedisTopologyMonitor({
+        redis: redis as never,
+        requiredTopology: 'standalone-single-primary',
+        monotonicNow: () => {
+          const hook = clock.afterNextRead;
+          clock.afterNextRead = null;
+          if (hook) queueMicrotask(hook);
+          return clock.now;
+        },
+      });
+      return { clock, topology };
+    }
+
+    it('evidence that expires before the shared read is cleared does not admit a joiner', async () => {
+      const redis = new GatedRedis();
+      const { clock, topology } = steppedMonitor(redis);
+      redis.hold();
+      const first = topology.requireAdmission();
+      await settle();
+
+      // Between the evidence being stamped and the in-flight read being cleared,
+      // the window passes and Redis stops being a supported topology. A caller
+      // arriving now finds stale evidence; on its own it would read again and
+      // be refused, so joining the finishing read must not admit it.
+      let joiner: ReturnType<typeof topology.requireAdmission> | null = null;
+      clock.afterNextRead = () => {
+        clock.now = REMOTE_WS_TOPOLOGY_EVIDENCE_MAX_AGE_MS + 1;
+        redis.policy = 'allkeys-lru';
+        expect(topology.peek()).toEqual({ ok: false, reason: 'unavailable' });
+        joiner = topology.requireAdmission();
+      };
+      redis.release();
+
+      const refused = { ok: false, reason: 'unsupported_topology' };
+      expect(await first).toEqual(refused);
+      expect(joiner).not.toBeNull();
+      expect(await joiner!).toEqual(refused);
+      // One re-read, shared by the original caller and the joiner.
+      expect(redis.replicationCalls).toBe(2);
+    });
+
+    it('re-reads stale shared evidence once, then fails closed', async () => {
+      const redis = new GatedRedis();
+      const { clock, topology } = steppedMonitor(redis);
+      // Every read takes longer than the window, so its evidence is already
+      // stale by the time any caller resumes.
+      const expireEachRead = (): void => {
+        clock.now += REMOTE_WS_TOPOLOGY_EVIDENCE_MAX_AGE_MS + 1;
+        clock.afterNextRead = expireEachRead;
+      };
+      redis.hold();
+      const first = topology.requireAdmission();
+      await settle();
+      clock.afterNextRead = expireEachRead;
+      redis.release();
+
+      expect(await first).toEqual({ ok: false, reason: 'unavailable' });
+      expect(redis.replicationCalls).toBe(2);
+    });
   });
 
   it('keeps the five-second freshness window: evidence is reused up to it and re-read after it', async () => {
