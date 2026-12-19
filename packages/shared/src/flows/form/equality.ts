@@ -1,4 +1,5 @@
-import { flowDocumentSchema, flowDocumentV1Schema, type FlowDocument, type FlowDocumentV1 } from '../../validators/flows';
+import { flowDocumentV1Schema, flowDocumentV2InputSchema, type FlowDocumentV1 } from '../../validators/flows';
+import type { FlowFormDocument } from './types';
 
 /**
  * A stored v1 document that fails the schema is not a document; the form and the
@@ -11,10 +12,49 @@ export function normalizeFlowDocument(doc: unknown): FlowDocumentV1 | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** `normalizeFlowDocument` for either document version. */
-function normalizeAnyFlowDocument(doc: unknown): FlowDocument | null {
-  const parsed = flowDocumentSchema.safeParse(doc);
-  return parsed.success ? parsed.data : null;
+/**
+ * The version 2 document that behaves as a v1 one (#13824 B2b): the same
+ * trigger as a one-item list (none for `manual`), a quiet period of 0 (a v1
+ * flow runs every occurrence) and the same steps. The trigger carries no id:
+ * a v1 trigger has none to keep, and the server mints one on save
+ * (`services/flows/triggerIds.ts`), so the runtime's read-only v1 id is
+ * never written into a document.
+ */
+export function flowDocumentV1AsFormDocument(doc: FlowDocumentV1): FlowFormDocument {
+  const { version: _version, trigger, ...rest } = doc;
+  let triggers: FlowFormDocument['triggers'];
+  switch (trigger.type) {
+    case 'schedule': triggers = [{ kind: 'schedule', cron: trigger.cron, timezone: trigger.timezone }]; break;
+    case 'event': triggers = [{ kind: 'event', eventType: trigger.event, filter: { ...trigger.filter } }]; break;
+    case 'webhook': triggers = [{ kind: 'webhook', auth: trigger.auth, ...(trigger.orgResolver ? { orgResolver: trigger.orgResolver } : {}) }]; break;
+    case 'manual': triggers = []; break;
+  }
+  return { version: 2, ...rest, triggers, quietPeriodMinutes: 0 };
+}
+
+/**
+ * A stored document of either version in the form's terms, defaults filled:
+ * a v2 document as sent (trigger ids optional), a v1 document as the v2
+ * document that behaves the same (`flowDocumentV1AsFormDocument`). Null when
+ * it is neither.
+ */
+export function normalizeFormDocument(doc: unknown): FlowFormDocument | null {
+  const v1 = flowDocumentV1Schema.safeParse(doc);
+  if (v1.success) return flowDocumentV1AsFormDocument(v1.data);
+  const v2 = flowDocumentV2InputSchema.safeParse(doc);
+  return v2.success ? v2.data : null;
+}
+
+/**
+ * `normalizeFlowDocument` for either document version, each in its own shape.
+ * A v2 document may hold a trigger without an id (one the form added, before
+ * the server minted its id).
+ */
+function normalizeAnyFlowDocument(doc: unknown): FlowDocumentV1 | FlowFormDocument | null {
+  const v1 = flowDocumentV1Schema.safeParse(doc);
+  if (v1.success) return v1.data;
+  const v2 = flowDocumentV2InputSchema.safeParse(doc);
+  return v2.success ? v2.data : null;
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {

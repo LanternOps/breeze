@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compileFlowForm, FLOW_BUILTIN_STEPS, flowDocumentV1Schema, recognizeFlowForm, sameFlowDocument, isStructurallyValidCron, type FlowConversionFindingCode, type FlowDocumentV1 } from '@breeze/shared';
+import { compileFlowForm, flowDocumentV1AsFormDocument, FLOW_BUILTIN_STEPS, flowDocumentV1Schema, recognizeFlowForm, sameFlowDocument, isStructurallyValidCron, type FlowConversionFindingCode, type FlowDocumentV1 } from '@breeze/shared';
 import { isCronDue } from '../../cronDue';
 import { latestCronOccurrence } from '../../aiAgents/sweepOccurrence';
 import { automationSourceDigest, convertAutomation } from './convertAutomation';
@@ -189,7 +189,7 @@ describe('convertAutomation — actions', () => {
     expect(stepsOf(two).find((x) => x.id === 'a1_run_script')).toMatchObject({ input: { fromStep: { stepId: 'a0_run_script', set: 'succeeded' } } });
   });
 
-  it('a converted on-failure notice opens in the editor form as per-device, and saves back to the same document (#12596)', () => {
+  it('a converted on-failure notice opens in the editor form as per-device, and saves back to a document that behaves the same (#12596, #13824)', () => {
     const r = convertAutomation(row({ actions: [script, script], onFailure: 'notify', notificationTargets: { channelIds: [CHANNEL, CHANNEL_PD] } }), ctx());
     const doc = r.document!;
     expect(doc.steps.map((x) => x.id)).toContain('a1_failnotice_1');
@@ -197,7 +197,8 @@ describe('convertAutomation — actions', () => {
     expect(recognized.formShaped).toBe(true);
     if (!recognized.formShaped) return;
     expect(recognized.values.onFailure).toEqual({ mode: 'notify', channelIds: [CHANNEL, CHANNEL_PD], notice: 'perDevice' });
-    expect(sameFlowDocument(compileFlowForm(recognized.values), doc)).toBe(true);
+    // A save writes version 2: the same trigger as a one-item list, quiet period 0, the same steps.
+    expect(sameFlowDocument(compileFlowForm(recognized.values), flowDocumentV1AsFormDocument(doc))).toBe(true);
   });
 
   it('a notification before any script resolves the targets once', () => {

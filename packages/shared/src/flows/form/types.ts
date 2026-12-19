@@ -1,19 +1,33 @@
+import type { z } from 'zod';
 import type { ALERT_SEVERITIES } from '../../constants';
 import type { DeploymentTargetConfig } from '../../types/filters';
-import type { FlowWebhookOrgResolver } from '../../validators/flows';
+import type { flowDocumentV2InputSchema, FlowWebhookOrgResolver } from '../../validators/flows';
 
 /**
- * The values the guided flow form edits (flows completion W01a). A form is a
- * deliberately small subset of the document: one trigger, one target, an
- * ordered list of script / notify / alert actions and an on-failure rule.
- * Anything outside that subset is a document the form refuses to open for
- * editing (`recognizeFlowForm`).
+ * The values the guided flow form edits (flows completion W01a; several
+ * triggers since #13824 B2b). A form is a deliberately small subset of the
+ * document: a list of triggers and a quiet period, one target, an ordered list
+ * of script / notify / alert actions and an on-failure rule. Anything outside
+ * that subset is a document the form refuses to open for editing
+ * (`recognizeFlowForm`).
+ */
+
+/** An event filter the form can show: scalar equality per key (a stored `null` has no control). */
+export type FlowFormEventFilter = Record<string, string | number | boolean>;
+
+/**
+ * One trigger, in the v2 document's own shape (`kind`, `eventType`, ...). `id`
+ * is the stored trigger's id, kept so a save keeps the trigger's run history
+ * and schedule cursor; a new trigger, and the single trigger of a v1 document,
+ * has none (the server mints it).
  */
 export type FlowFormTrigger =
-  | { type: 'schedule'; cron: string; timezone: string }
-  | { type: 'event'; event: string; filter: Record<string, string | number | boolean> }
-  | { type: 'webhook'; auth: 'hmac' | 'token'; orgResolver?: FlowWebhookOrgResolver }
-  | { type: 'manual' };
+  | { id?: string; kind: 'schedule'; cron: string; timezone: string }
+  | { id?: string; kind: 'event'; eventType: string; filter: FlowFormEventFilter }
+  | { id?: string; kind: 'webhook'; auth: 'hmac' | 'token'; orgResolver?: FlowWebhookOrgResolver; devicePath?: string };
+
+/** What `compileFlowForm` writes: a version 2 document as a caller sends it (trigger ids optional). */
+export type FlowFormDocument = z.infer<typeof flowDocumentV2InputSchema>;
 
 export type FlowFormTarget = { kind: 'trigger_device' } | { kind: 'target'; target: DeploymentTargetConfig };
 
@@ -39,8 +53,21 @@ export type FlowFormOnFailure =
 export interface FlowFormValues {
   name: string;
   description?: string;
-  trigger: FlowFormTrigger;
+  /** None: the flow runs on demand only (v1 `manual`). */
+  triggers: FlowFormTrigger[];
+  /** Minutes in which a device runs at most once for the flow, whichever trigger started it; 0 for a flow opened from a v1 document. */
+  quietPeriodMinutes: number;
   target: FlowFormTarget;
   actions: FlowFormAction[];
   onFailure: FlowFormOnFailure;
+}
+
+/**
+ * Whether `{{trigger.device.id}}` names a device on every run the triggers can
+ * start: only an event names one. With a schedule or a webhook in the list (or
+ * no trigger, on demand only) runs from those would target no device, so the
+ * form offers the triggering device only when every trigger is an event.
+ */
+export function triggersAllowTriggerDevice(triggers: readonly FlowFormTrigger[]): boolean {
+  return triggers.length > 0 && triggers.every((t) => t.kind === 'event');
 }

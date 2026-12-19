@@ -45,7 +45,7 @@ beforeEach(() => {
   });
 });
 
-const schedule: FlowFormTrigger = { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' };
+const schedule: FlowFormTrigger = { kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' };
 const onGroup: FlowFormTarget = { kind: 'target', target: { type: 'groups', groupIds: [GROUP] } };
 const onFilter: FlowFormTarget = {
   kind: 'target',
@@ -57,27 +57,31 @@ const alert: FlowFormAction = { type: 'create_alert', severity: 'high', title: '
 const stop = { mode: 'stop' } as const;
 
 interface Case { label: string; owner: typeof orgOwner | typeof partnerOwner; values: FlowFormValues }
-const base = { name: 'Form flow', onFailure: stop };
+const base = { name: 'Form flow', onFailure: stop, quietPeriodMinutes: 60 };
 
 const CASES: Case[] = [
-  { label: 'scheduled script on a group', owner: orgOwner, values: { ...base, trigger: schedule, target: onGroup, actions: [script] } },
-  { label: 'script with parameters and runAs', owner: orgOwner, values: { ...base, trigger: schedule, target: onGroup, actions: [{ ...script, parameters: { LIMIT: 5, DRY: true, MODE: 'fast' }, runAs: 'user', whenOffline: 'skip' }] } },
-  { label: 'event on the triggering device', owner: orgOwner, values: { ...base, trigger: { type: 'event', event: 'alert.triggered', filter: { severity: 'critical' } }, target: { kind: 'trigger_device' }, actions: [script] } },
-  { label: 'script then notify (counts suffix)', owner: orgOwner, values: { ...base, trigger: { type: 'manual' }, target: onGroup, actions: [script, notify] } },
-  { label: 'notify-only schedule', owner: orgOwner, values: { ...base, trigger: schedule, target: { kind: 'target', target: { type: 'all' } }, actions: [notify] } },
-  { label: 'script, script under continue', owner: orgOwner, values: { ...base, trigger: schedule, target: onGroup, actions: [script, script], onFailure: { mode: 'continue' } } },
-  { label: 'script then alert under continue', owner: orgOwner, values: { ...base, trigger: schedule, target: onGroup, actions: [script, alert], onFailure: { mode: 'continue' } } },
-  { label: 'alert first', owner: orgOwner, values: { ...base, trigger: schedule, target: onGroup, actions: [alert, script] } },
-  { label: 'notify onFailure with two channels (per device)', owner: orgOwner, values: { ...base, trigger: schedule, target: onGroup, actions: [script, script, notify], onFailure: { mode: 'notify', channelIds: [CHANNEL, CHANNEL_2], notice: 'perDevice' } } },
-  { label: 'notify onFailure with two channels (summary)', owner: orgOwner, values: { ...base, trigger: schedule, target: onGroup, actions: [script, script, notify], onFailure: { mode: 'notify', channelIds: [CHANNEL, CHANNEL_2], notice: 'summary' } } },
-  { label: 'partner-wide notify onFailure summary on a filter target', owner: partnerOwner, values: { ...base, trigger: schedule, target: onFilter, actions: [script, alert], onFailure: { mode: 'notify', channelIds: [CHANNEL], notice: 'summary' } } },
-  { label: 'partner-wide schedule on a filter target', owner: partnerOwner, values: { ...base, trigger: schedule, target: onFilter, actions: [script] } },
-  { label: 'partner-wide webhook with an orgResolver and a filter target', owner: partnerOwner, values: { ...base, trigger: { type: 'webhook', auth: 'hmac', orgResolver: { path: 'body.customer.id', kind: 'breeze_org_id' } }, target: onFilter, actions: [script, notify] } },
+  { label: 'scheduled script on a group', owner: orgOwner, values: { ...base, triggers: [schedule], target: onGroup, actions: [script] } },
+  { label: 'script with parameters and runAs', owner: orgOwner, values: { ...base, triggers: [schedule], target: onGroup, actions: [{ ...script, parameters: { LIMIT: 5, DRY: true, MODE: 'fast' }, runAs: 'user', whenOffline: 'skip' }] } },
+  { label: 'event on the triggering device', owner: orgOwner, values: { ...base, triggers: [{ kind: 'event', eventType: 'alert.triggered', filter: { severity: 'critical' } }], target: { kind: 'trigger_device' }, actions: [script] } },
+  { label: 'script then notify (counts suffix)', owner: orgOwner, values: { ...base, triggers: [], target: onGroup, actions: [script, notify] } },
+  { label: 'notify-only schedule', owner: orgOwner, values: { ...base, triggers: [schedule], target: { kind: 'target', target: { type: 'all' } }, actions: [notify] } },
+  { label: 'script, script under continue', owner: orgOwner, values: { ...base, triggers: [schedule], target: onGroup, actions: [script, script], onFailure: { mode: 'continue' } } },
+  { label: 'script then alert under continue', owner: orgOwner, values: { ...base, triggers: [schedule], target: onGroup, actions: [script, alert], onFailure: { mode: 'continue' } } },
+  { label: 'alert first', owner: orgOwner, values: { ...base, triggers: [schedule], target: onGroup, actions: [alert, script] } },
+  { label: 'notify onFailure with two channels (per device)', owner: orgOwner, values: { ...base, triggers: [schedule], target: onGroup, actions: [script, script, notify], onFailure: { mode: 'notify', channelIds: [CHANNEL, CHANNEL_2], notice: 'perDevice' } } },
+  { label: 'notify onFailure with two channels (summary)', owner: orgOwner, values: { ...base, triggers: [schedule], target: onGroup, actions: [script, script, notify], onFailure: { mode: 'notify', channelIds: [CHANNEL, CHANNEL_2], notice: 'summary' } } },
+  { label: 'partner-wide notify onFailure summary on a filter target', owner: partnerOwner, values: { ...base, triggers: [schedule], target: onFilter, actions: [script, alert], onFailure: { mode: 'notify', channelIds: [CHANNEL], notice: 'summary' } } },
+  { label: 'partner-wide schedule on a filter target', owner: partnerOwner, values: { ...base, triggers: [schedule], target: onFilter, actions: [script] } },
+  { label: 'partner-wide webhook with an orgResolver and a filter target', owner: partnerOwner, values: { ...base, triggers: [{ kind: 'webhook', auth: 'hmac', orgResolver: { path: 'body.customer.id', kind: 'breeze_org_id' } }], target: onFilter, actions: [script, notify] } },
+  // #13824 B2b: a version 2 document with several triggers.
+  { label: 'schedule, event and webhook on a group, quiet period 0', owner: orgOwner, values: { ...base, quietPeriodMinutes: 0, triggers: [schedule, { kind: 'event', eventType: 'device.online', filter: {} }, { kind: 'webhook', auth: 'token' }], target: onGroup, actions: [script, notify] } },
+  { label: 'two event triggers on the triggering device', owner: orgOwner, values: { ...base, triggers: [{ kind: 'event', eventType: 'device.online', filter: {} }, { kind: 'event', eventType: 'alert.triggered', filter: { severity: 'critical' } }], target: { kind: 'trigger_device' }, actions: [script] } },
+  { label: 'partner-wide schedule and webhook with a device path on a filter target', owner: partnerOwner, values: { ...base, triggers: [schedule, { kind: 'webhook', auth: 'hmac', orgResolver: { path: 'body.customer.id', system: 'psa' }, devicePath: 'body.devices' }], target: onFilter, actions: [script] } },
 ];
 
 describe('compiled form documents validate for the owner', () => {
   it('control: a counts suffix that points at a step that does not exist is refused', async () => {
-    const doc = compileFlowForm({ ...base, trigger: schedule, target: onGroup, actions: [script, notify] });
+    const doc = compileFlowForm({ ...base, triggers: [schedule], target: onGroup, actions: [script, notify] });
     const bad = structuredClone(doc);
     bad.steps[1]!.input.message = String(bad.steps[1]!.input.message).replaceAll('a0_run_script', 'a9_missing');
     const v = await validateFlowDocument(bad, { owner: orgOwner });
@@ -85,7 +89,7 @@ describe('compiled form documents validate for the owner', () => {
   });
 
   it('control: an on-failure summary whose counts point at a step that does not exist is refused', async () => {
-    const doc = compileFlowForm({ ...base, trigger: schedule, target: onGroup, actions: [script], onFailure: { mode: 'notify', channelIds: [CHANNEL], notice: 'summary' } });
+    const doc = compileFlowForm({ ...base, triggers: [schedule], target: onGroup, actions: [script], onFailure: { mode: 'notify', channelIds: [CHANNEL], notice: 'summary' } });
     expect(doc.steps.map((s) => s.id)).toEqual(['a0_run_script', 'a0_failsummary_0']);
     const bad = structuredClone(doc);
     bad.steps[1]!.input.message = String(bad.steps[1]!.input.message).replaceAll('a0_run_script', 'a9_missing');
@@ -94,7 +98,7 @@ describe('compiled form documents validate for the owner', () => {
   });
 
   it('control: a form document naming a script the owner does not own is refused', async () => {
-    const values: FlowFormValues = { ...base, trigger: schedule, target: onGroup, actions: [{ ...script, scriptId: '33333333-3333-4333-8333-3333333333ff' }] };
+    const values: FlowFormValues = { ...base, triggers: [schedule], target: onGroup, actions: [{ ...script, scriptId: '33333333-3333-4333-8333-3333333333ff' }] };
     const v = await validateFlowDocument(compileFlowForm(values), { owner: orgOwner });
     expect(v.valid).toBe(false);
     expect(v.issues.some((i) => i.severity === 'error' && i.code === 'reference_not_owned')).toBe(true);

@@ -4,7 +4,18 @@ import { deploymentTargetConfigSchema } from '../../validators/filters';
 import type { FlowDocumentV1 } from '../../validators/flows';
 import { TRIGGER_DEVICE_SELECTOR } from './compile';
 import { deviceCountsSuffix, type FlowStep } from './emit';
-import type { FlowFormAction, FlowFormFailureNotice, FlowFormOnFailure, FlowFormTarget, FlowFormTrigger, FlowFormValues } from './types';
+import { flowDocumentV1AsFormDocument } from './equality';
+import {
+  triggersAllowTriggerDevice,
+  type FlowFormAction,
+  type FlowFormDocument,
+  type FlowFormEventFilter,
+  type FlowFormFailureNotice,
+  type FlowFormOnFailure,
+  type FlowFormTarget,
+  type FlowFormTrigger,
+  type FlowFormValues,
+} from './types';
 
 const ID_RE = /^a(\d+)_(run_script|devices|alert|failed|notify|failnotice_(\d+)|failsummary_(\d+))$/;
 const NOTIFY_SEVERITIES = ['info', 'warning', 'critical'] as const;
@@ -19,19 +30,25 @@ const isTriggerDeviceSelector = (v: unknown): boolean =>
   isRecord(v) && Object.keys(v).length === 1 && Array.isArray(v.deviceIds)
   && v.deviceIds.length === 1 && v.deviceIds[0] === TRIGGER_DEVICE_SELECTOR.deviceIds[0];
 
-function decodeTrigger(t: FlowDocumentV1['trigger']): FlowFormTrigger | null {
-  switch (t.type) {
-    case 'schedule': return { type: 'schedule', cron: t.cron, timezone: t.timezone };
+function decodeTrigger(t: FlowFormDocument['triggers'][number]): FlowFormTrigger | null {
+  const id = t.id !== undefined ? { id: t.id } : {};
+  switch (t.kind) {
+    case 'schedule': return { ...id, kind: 'schedule', cron: t.cron, timezone: t.timezone };
     case 'event': {
-      const filter: Record<string, string | number | boolean> = {};
+      const filter: FlowFormEventFilter = {};
       for (const [k, v] of Object.entries(t.filter)) {
         if (v === null) return null; // a null filter value has no form control
         filter[k] = v;
       }
-      return { type: 'event', event: t.event, filter };
+      return { ...id, kind: 'event', eventType: t.eventType, filter };
     }
-    case 'webhook': return t.orgResolver ? { type: 'webhook', auth: t.auth, orgResolver: t.orgResolver } : { type: 'webhook', auth: t.auth };
-    case 'manual': return { type: 'manual' };
+    case 'webhook': return {
+      ...id,
+      kind: 'webhook',
+      auth: t.auth,
+      ...(t.orgResolver ? { orgResolver: t.orgResolver } : {}),
+      ...(t.devicePath !== undefined ? { devicePath: t.devicePath } : {}),
+    };
   }
 }
 
@@ -40,10 +57,11 @@ function decodeTrigger(t: FlowDocumentV1['trigger']): FlowFormTrigger | null {
  * `undefined` when the step chains on an earlier set. `null` when the input
  * is something the form cannot express (legacy conditions, other device ids).
  */
-function selectorOf(input: Record<string, unknown>, triggerType: FlowFormTrigger['type']): FlowFormTarget | undefined | null {
+function selectorOf(input: Record<string, unknown>, allowTriggerDevice: boolean): FlowFormTarget | undefined | null {
   if (input.fromStep !== undefined) return undefined;
-  // Only an event payload can name a device: on any other trigger `{{trigger.device.id}}` resolves to nothing.
-  if (isTriggerDeviceSelector({ deviceIds: input.deviceIds })) return triggerType === 'event' ? { kind: 'trigger_device' } : null;
+  // Only an event payload can name a device: on any other trigger `{{trigger.device.id}}` resolves to
+  // nothing, so a list with any other trigger (or none) cannot hold this target (`triggersAllowTriggerDevice`).
+  if (isTriggerDeviceSelector({ deviceIds: input.deviceIds })) return allowTriggerDevice ? { kind: 'trigger_device' } : null;
   if (isRecord(input.target)) {
     // A target the picker cannot show (unknown type, malformed filter) is not form-editable.
     const parsed = deploymentTargetConfigSchema.safeParse(input.target);
@@ -57,10 +75,18 @@ function selectorOf(input: Record<string, unknown>, triggerType: FlowFormTrigger
  * not follow the shapes `compileFlowForm` emits. It is a positional parse and
  * deliberately lenient: it never claims a document is form-shaped by itself.
  * `recognizeFlowForm` decides that by recompiling the result and comparing.
+ * A v1 document reads as the v2 document that behaves the same: its trigger as
+ * a one-item list without an id, and a quiet period of 0.
  */
-export function decodeFlowForm(doc: FlowDocumentV1): FlowFormValues | null {
-  const trigger = decodeTrigger(doc.trigger);
-  if (!trigger) return null;
+export function decodeFlowForm(source: FlowDocumentV1 | FlowFormDocument): FlowFormValues | null {
+  const doc: FlowFormDocument = source.version === 1 ? flowDocumentV1AsFormDocument(source) : source;
+  const triggers: FlowFormTrigger[] = [];
+  for (const t of doc.triggers) {
+    const decoded = decodeTrigger(t);
+    if (!decoded) return null;
+    triggers.push(decoded);
+  }
+  const allowTriggerDevice = triggersAllowTriggerDevice(triggers);
 
   const actions: FlowFormAction[] = [];
   const failureChannels: string[] = [];
@@ -85,7 +111,7 @@ export function decodeFlowForm(doc: FlowDocumentV1): FlowFormValues | null {
 
   for (const step of doc.steps as FlowStep[]) {
     if (step.id === 'targets') {
-      if (step.tool !== 'resolve_targets' || !setTarget(selectorOf(step.input, trigger.type))) return null;
+      if (step.tool !== 'resolve_targets' || !setTarget(selectorOf(step.input, allowTriggerDevice))) return null;
       continue;
     }
     const m = ID_RE.exec(step.id);
@@ -104,7 +130,7 @@ export function decodeFlowForm(doc: FlowDocumentV1): FlowFormValues | null {
     if (kind === 'run_script') {
       if (i !== actions.length || step.tool !== 'run_script_on_targets') return null;
       if (typeof input.scriptId !== 'string') return null;
-      if (!setTarget(selectorOf(input, trigger.type))) return null;
+      if (!setTarget(selectorOf(input, allowTriggerDevice))) return null;
       if (isRecord(input.fromStep) && input.fromStep.set === 'dispatched') usesDispatched = true;
       const action: FlowFormAction = {
         type: 'run_script',
@@ -154,9 +180,9 @@ export function decodeFlowForm(doc: FlowDocumentV1): FlowFormValues | null {
     actions.push({ type: 'notify', channelId, title, message, severity: severity as (typeof NOTIFY_SEVERITIES)[number] });
   }
 
-  // A notify-only document names no selector; the form holds what each trigger implies.
+  // A notify-only document names no selector; the form holds what the trigger list implies.
   const resolvedTarget: FlowFormTarget = target
-    ?? (trigger.type === 'event' ? { kind: 'trigger_device' } : { kind: 'target', target: { type: 'all' } });
+    ?? (allowTriggerDevice ? { kind: 'trigger_device' } : { kind: 'target', target: { type: 'all' } });
 
   // A notice step always records its shape first, so a failure block has one.
   const onFailure: FlowFormOnFailure = sawFailureBlock && failureNotice !== null
@@ -166,7 +192,8 @@ export function decodeFlowForm(doc: FlowDocumentV1): FlowFormValues | null {
   return {
     name: doc.name,
     ...(doc.description !== undefined ? { description: doc.description } : {}),
-    trigger,
+    triggers,
+    quietPeriodMinutes: doc.quietPeriodMinutes,
     target: resolvedTarget,
     actions,
     onFailure,

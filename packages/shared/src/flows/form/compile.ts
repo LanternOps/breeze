@@ -1,4 +1,3 @@
-import type { FlowDocumentV1 } from '../../validators/flows';
 import {
   deviceCountsSuffix,
   emitCreateAlertStep,
@@ -11,27 +10,42 @@ import {
   type FleetChainSet,
   type FlowStep,
 } from './emit';
-import type { FlowFormTrigger, FlowFormValues } from './types';
+import { triggersAllowTriggerDevice, type FlowFormDocument, type FlowFormTrigger, type FlowFormValues } from './types';
 
 export const TRIGGER_DEVICE_SELECTOR = { deviceIds: ['{{trigger.device.id}}'] } as const;
 
-function compileTrigger(t: FlowFormTrigger): FlowDocumentV1['trigger'] {
-  switch (t.type) {
-    case 'schedule': return { type: 'schedule', cron: t.cron, timezone: t.timezone };
-    case 'event': return { type: 'event', event: t.event, filter: { ...t.filter } };
-    case 'webhook': return t.orgResolver ? { type: 'webhook', auth: t.auth, orgResolver: t.orgResolver } : { type: 'webhook', auth: t.auth };
-    case 'manual': return { type: 'manual' };
+/** One v2 trigger; `id` only when the trigger has one, so a new trigger gets the server's. */
+function compileTrigger(t: FlowFormTrigger): FlowFormDocument['triggers'][number] {
+  const id = t.id !== undefined ? { id: t.id } : {};
+  switch (t.kind) {
+    case 'schedule': return { ...id, kind: 'schedule', cron: t.cron, timezone: t.timezone };
+    case 'event': return { ...id, kind: 'event', eventType: t.eventType, filter: { ...t.filter } };
+    case 'webhook': return {
+      ...id,
+      kind: 'webhook',
+      auth: t.auth,
+      ...(t.orgResolver ? { orgResolver: { ...t.orgResolver } } : {}),
+      ...(t.devicePath !== undefined ? { devicePath: t.devicePath } : {}),
+    };
   }
 }
 
 /**
- * Compiles guided-form values into a flow document, with the shapes the
- * legacy-Job converter proved (shared emitters). Deterministic. The document
- * has no `inputs`, `limits` or `notices`; a notify-only form has no `targets`
- * step; a notify action is one step (not per device) and, after a script,
- * carries the succeeded and failed device counts.
+ * Compiles guided-form values into a version 2 flow document (#13824 B2b),
+ * with the step shapes the legacy-Job converter proved (shared emitters).
+ * Deterministic. The document has no `inputs`, `limits` or `notices`; a
+ * notify-only form has no `targets` step; a notify action is one step (not per
+ * device) and, after a script, carries the succeeded and failed device counts.
+ *
+ * Throws when the target is the triggering device and not every trigger is an
+ * event (`triggersAllowTriggerDevice`): runs from the other triggers would act
+ * on no device. The editor never sends such values; refusing here keeps a
+ * caller that does from saving a flow that silently targets nothing.
  */
-export function compileFlowForm(values: FlowFormValues): FlowDocumentV1 {
+export function compileFlowForm(values: FlowFormValues): FlowFormDocument {
+  if (values.target.kind === 'trigger_device' && !triggersAllowTriggerDevice(values.triggers)) {
+    throw new Error('The triggering device can be the target only when every trigger is an event trigger');
+  }
   const selectorInput: Record<string, unknown> = values.target.kind === 'trigger_device'
     ? { deviceIds: [...TRIGGER_DEVICE_SELECTOR.deviceIds] }
     : { target: values.target.target };
@@ -78,10 +92,11 @@ export function compileFlowForm(values: FlowFormValues): FlowDocumentV1 {
 
   const description = values.description?.trim() ? values.description : undefined;
   return {
-    version: 1,
+    version: 2,
     name: values.name,
     ...(description !== undefined ? { description } : {}),
-    trigger: compileTrigger(values.trigger),
+    triggers: values.triggers.map(compileTrigger),
+    quietPeriodMinutes: values.quietPeriodMinutes,
     inputs: [],
     steps,
   };
