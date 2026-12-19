@@ -141,26 +141,12 @@ describe('software inventory ?siteId= — real bearer/PostgreSQL', () => {
     expect(drill.data.map((row) => row.deviceId)).not.toContain(f.deviceOther.id);
   });
 
-  runDb('an inventory row whose organization differs from the site\'s is never counted', async () => {
-    const f = await seed();
-    // Partner 2 reaches a second organization, so RLS alone would let this
-    // row through; only the inventory-row organization pin keeps it out.
-    const secondOrg = await createOrganization({ partnerId: f.other.partner.id });
-    const mismatched = `mismatched-org-${f.suffix}`;
-    await getTestDb().insert(softwareInventory).values({
-      orgId: secondOrg.id, deviceId: f.deviceOther.id, name: mismatched, vendor: 'Vendor', version: '1.0',
-    });
-
-    // Without siteId the row is visible: the fixture really is readable.
-    const whole = await (await f.get(f.other, `?search=${mismatched}`)).json() as ListBody;
-    expect(whole.data.map((row) => row.name)).toEqual([mismatched]);
-
-    const site = await f.get(f.other, `?siteId=${f.other.site.id}&search=${mismatched}`);
-    expect(site.status, await site.clone().text()).toBe(200);
-    expect((await site.json() as ListBody).data).toEqual([]);
-    const drill = await (await f.get(f.other, `/${encodeURIComponent(mismatched)}/devices?siteId=${f.other.site.id}`)).json() as DrillBody;
-    expect(drill).toMatchObject({ data: [], pagination: { total: 0 } });
-  });
+  // No case here for an inventory row whose organization differs from its
+  // device's: the AFTER INSERT/UPDATE trigger breeze_partner_export_material_*
+  // on software_inventory (breeze_partner_export_device_child_insert/_update)
+  // refuses it with 23503 "device child tenant owner does not match device".
+  // The site filter still pins software_inventory.org_id and devices.org_id;
+  // that shape is asserted in routes/softwareInventory.test.ts.
 
   runDb('a restricted user naming site B gets 403; an empty allowlist gets 403; site A still reads', async () => {
     const f = await seed();

@@ -555,6 +555,7 @@ describe('softwareInventoryRoutes site-scope reads', () => {
         expect(rendered).toContain('devices.siteId');
         expect(rendered).toContain(SITE_ALLOWED);
         expect(rendered).toContain('softwareInventory.orgId');
+        expect(rendered).toContain('devices.orgId');
         // Both the device's and the inventory row's organization are pinned.
         expect(rendered.split(ORG_ID).length - 1).toBeGreaterThanOrEqual(2);
       }
