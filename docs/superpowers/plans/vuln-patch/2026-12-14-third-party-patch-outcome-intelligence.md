@@ -1258,13 +1258,19 @@ Callers:
 
 | Route | Gate | Does |
 |---|---|---|
-| `GET /patches/held-versions` | `requireScope('organization','partner','system')`, `DEVICES_READ` | The caller's partner's `held` rows, read with `readOwnPartnerAxisRows` (`db/partnerAxisRead.ts:101`, reported); each with `name` (from `winget_package_index`), `reasonCode`, `origin`, `expiresAt`, `damagedDevices`, `failedDevices`, `fixesCves` (from the matching `patches` row's CVE column; not checked: confirm the column name) |
+| `GET /patches/held-versions` | `requireScope('organization','partner','system')`, `DEVICES_READ` | The caller's partner's `held` rows, read with `readOwnPartnerAxisRows` (`db/partnerAxisRead.ts:101`, reported); each with `name` (from `winget_package_index`), `reasonCode`, `origin`, `expiresAt`, `fixesCves`, and, **only for a caller with partner-wide access**, `damagedDevices`, `failedDevices`, `note` and `heldBy` (`fixesCves` from the matching `patches` row's CVE column; not checked: confirm the column name) |
 | `POST /patches/held-versions` body `{ provider, packageId, version, state: 'held' \| 'released', note? }` | `requireScope('partner','system')`, `DEVICES_EXECUTE`, `requireMfa()`, `canManagePartnerWidePolicies` (as `routes/patches/approvals.ts:32-37`) | Upsert. `held` sets `origin: 'manual'`, `reason_code: 'manual'`, `expires_at: null`. `released` sets `released_by`, `released_at`. Publishes `patch.version_held` / `patch.version_released`; `writeRouteAudit` actions `patch.version.hold` / `patch.version.release` |
 
-`damagedDevices` and `failedDevices` are the partner's own counts, so showing them is not a
-cross-tenant disclosure.
+`damagedDevices` and `failedDevices` cover every organization under the partner, and `note` and
+`heldBy` are a technician's words and name. A caller limited to some of the partner's organizations
+(an organization-scoped user, or a partner user without all-organization access) must not receive
+them: for that caller the route omits all four keys, not zeroes them. "Partner-wide access" is the
+same predicate the POST gate uses (`canManagePartnerWidePolicies`). Such a caller still sees that a
+version is held, the reason code and the expiry.
 
-- [ ] **Step 1:** Tests: an org-scoped user lists and cannot post (403); a partner user without
+- [ ] **Step 1:** Tests: an org-scoped user lists and cannot post (403); the org-scoped list row's
+  keys do not include `damagedDevices`, `failedDevices`, `note` or `heldBy`, and the same holds for a
+  partner user limited to one organization; a partner-wide user's row has all four; a partner user without
   all-org access cannot post; hold then release; releasing a version with no row creates a `released`
   row; invalid `packageId` or `version` is 400.
 - [ ] **Step 2-4:** Red, implement, green.
@@ -1288,7 +1294,9 @@ tests, `lib/api/heldVersions.ts`. Modify `patchesHash.ts`, `PatchesPage.tsx`, th
 - Tab key `held-versions`, label "Held versions", after `patches`.
 - Columns: Package, Version, Why, Until, action. "Why" by reason: `removes_app` + `partner_auto` →
   "Removed the app on {n} of your devices"; `fails_to_install` → "Failed to install on {n} of your
-  devices"; `manual` → "Held by {user}" and the note. A row with `fixesCves` shows "Fixes {cve}".
+  devices"; `manual` → "Held by {user}" and the note. When the row carries no counts (the viewer is
+  limited to some organizations): "Removed the app after an update", "Failed to install", "Held
+  manually". A row with `fixesCves` shows "Fixes {cve}".
   "Until" shows the date, or "Until released".
 - **Release** per row and **Hold a version** (package id, version, optional note) are shown only when
   the user can manage partner-wide policies; both use `runAction` and a confirm step.

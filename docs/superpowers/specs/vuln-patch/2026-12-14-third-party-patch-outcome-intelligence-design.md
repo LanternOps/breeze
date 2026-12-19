@@ -221,7 +221,7 @@ A hold only ever delays an update. It never installs or removes anything.
 
 It is partner-only rather than org-XOR-partner because it gates ring approvals, and rings and `patch_approvals` are partner-axis. An org-level hold would have nothing to evaluate it.
 
-- **Seeing a hold:** any user who can see a device's patches can see that a version is held and why, including org-scoped users (read-only, through the existing partner-axis read path for org contexts).
+- **Seeing a hold:** any user who can see a device's patches can see that a version is held and why, including org-scoped users (read-only, through the existing partner-axis read path for org contexts). A user limited to some of the partner's organizations sees the reason and the expiry only: device counts span the whole partner, and a manual hold's note and author are a technician's, so those are shown only to users with partner-wide access.
 - **Holding or releasing a version:** needs `canManagePartnerWidePolicies`, because it applies to every org under the partner. A `released` row is also how a partner overrules an advisory for themselves.
 - **Getting past a hold once:** a tech who can already install patches on a device can confirm a one-off install of a held version on that device. It is audited and does not change the hold.
 
