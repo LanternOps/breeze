@@ -34,7 +34,10 @@ describe('two real API processes', () => {
   let api2Killed = false;
 
   async function connectedAgent(via: string): Promise<{ agent: SimAgent; owner: string }> {
-    const agent = await SimAgent.enroll(via, key);
+    // Only the socket goes through the proxy. The proxy picks round robin
+    // (#14533): an enrolment through it before every socket would put every
+    // socket on the same process.
+    const agent = await SimAgent.enroll(via === PROXY ? API_1 : via, key);
     agents.push(agent);
     await agent.connect(via);
     const owner = await eventually('the presence lease', 5_000, () => ownerOf(redis, agent.agentId));
@@ -125,6 +128,16 @@ describe('two real API processes', () => {
       return (await ownerOf(redis, agent.agentId)) === instance1 || undefined;
     })));
     console.log(`[multi-api] ${onVictim} of ${proxied.length} agents moved in ${Date.now() - killedAt} ms`);
+
+    // The agents can be back before the proxy's next health check has taken
+    // api-2 out; until then it still picks api-2 for some requests, and those
+    // fail with 502 (it retries nothing, #14533).
+    await eventually('the proxy to stop picking api-2', MOVE_WINDOW_MS, async () => {
+      for (let i = 0; i < 6; i += 1) {
+        if ((await fetch(`${PROXY}/health`)).status !== 200) return undefined;
+      }
+      return true;
+    });
 
     // The survivor serves them fully through the proxy, with one process gone.
     for (const agent of proxied) {
