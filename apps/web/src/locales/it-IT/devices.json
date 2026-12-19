@@ -4339,7 +4339,8 @@
       "signInAgain": "L'area di attesa richiede una sessione con accesso tramite autenticazione a più fattori. Esci e accedi di nuovo con il tuo secondo fattore.",
       "sso": "L'area di attesa richiede una sessione con accesso tramite autenticazione a più fattori. La tua organizzazione ti fa accedere tramite un provider di identità: chiedi all'amministratore di abilitare l'attendibilità MFA per esso, oppure registra un fattore nelle impostazioni del profilo.",
       "action": "Questa azione richiede una sessione con accesso tramite autenticazione a più fattori. Accedi di nuovo con il tuo secondo fattore, poi riprova."
-    }
+    },
+    "descriptionTechnician": "Questa è l'area di attesa del tuo partner. I dispositivi registrati con una chiave di distribuzione attendono qui; puoi assegnarli alle organizzazioni che gestisci."
   },
   "deployKeys": {
     "title": "Chiavi di distribuzione",
@@ -4452,6 +4453,20 @@
       "retry": "La verifica è scaduta. Verifica di nuovo.",
       "unavailable": "Impossibile avviare la verifica. Riprova.",
       "twoFactorUnavailable": "L'autenticazione a due fattori è disattivata su questo server, quindi questa azione non può essere verificata."
+    },
+    "technicianTriage": {
+      "title": "Smistamento da parte dei tecnici",
+      "on": "Attivato",
+      "off": "Disattivato",
+      "turnOn": "Attiva",
+      "turnOff": "Disattiva",
+      "turnedOn": "Lo smistamento da parte dei tecnici è attivato.",
+      "turnedOff": "Lo smistamento da parte dei tecnici è disattivato. Solo gli amministratori completi del partner possono assegnare i dispositivi in attesa.",
+      "failed": "Impossibile modificare lo smistamento da parte dei tecnici.",
+      "loadFailed": "Impossibile caricare l'impostazione dello smistamento da parte dei tecnici.",
+      "description": "Finché è attivato, i tecnici limitati a organizzazioni selezionate possono aprire questa area di attesa e assegnare o ricollegare i dispositivi in attesa alle organizzazioni che gestiscono. Chiavi di distribuzione, scadenza ed entrambi gli interruttori restano agli amministratori completi del partner. Attivarlo richiede un secondo fattore; disattivarlo ha effetto subito.",
+      "exposure": "Ognuno di questi tecnici vede tutti i dispositivi in attesa del partner, compresi nome host e numero di serie di dispositivi che possono appartenere a clienti che non gestisce.",
+      "stepUpIntro": "Questo consente ai tecnici limitati alle organizzazioni selezionate di vedere tutti i dispositivi in attesa del partner, quindi richiede il tuo secondo fattore."
     }
   },
   "assignParkedDialog": {
@@ -4499,13 +4514,19 @@
       "DEVICE_IDENTITY_COLLISION": "Nome host già presente nel sito",
       "PARTNER_DEVICE_LIMIT_REACHED": "Limite di dispositivi raggiunto",
       "STEP_UP_REQUIRED": "Conferma richiesta",
-      "ASSIGNMENT_FAILED": "Non riuscito"
+      "ASSIGNMENT_FAILED": "Non riuscito",
+      "TARGET_ORG_ACCESS_DENIED": "Non è una delle tue organizzazioni",
+      "PARTNER_WIDE_WRITE_DENIED": "Lo smistamento da parte dei tecnici è disattivato"
     },
     "modeLegend": "Cosa fare con questo dispositivo",
     "modeAssign": "Assegna come nuovo dispositivo",
     "modeReattach": "Ricollega a {{hostname}} (reinstallazione di un record esistente)",
     "reattachPending": "Un ricollegamento di questo dispositivo è in sospeso: la nuova installazione lo completa quando il suo agente si collega. La richiesta scade il {{expiresAt}}.",
-    "cancelReattachConfirm": "Assegnare questo dispositivo come nuovo annulla il ricollegamento in sospeso. Ho capito."
+    "cancelReattachConfirm": "Assegnare questo dispositivo come nuovo annulla il ricollegamento in sospeso. Ho capito.",
+    "refusals": {
+      "TARGET_ORG_ACCESS_DENIED": "Puoi assegnare dispositivi solo alle organizzazioni che gestisci.",
+      "PARTNER_WIDE_WRITE_DENIED": "Lo smistamento da parte dei tecnici è stato disattivato per il tuo partner. Chiedi a un amministratore completo del partner di assegnare questo dispositivo."
+    }
   },
   "timeFleet": {
     "title": "Sincronizzazione dell’ora",
@@ -5384,7 +5405,7 @@
       "user_inactive": "Il tuo account non è attivo.",
       "permission_denied": "Ti serve l’autorizzazione a modificare e rimuovere i dispositivi nelle organizzazioni di entrambi i dispositivi.",
       "org_access_denied": "Non hai accesso alle organizzazioni di entrambi i dispositivi.",
-      "full_admin_required": "Ricollegare un dispositivo dall’area di attesa in base a identificatori segnalati richiede un amministratore completo del partner.",
+      "full_admin_required": "Ricollegare questo dispositivo in base a identificatori segnalati richiede un amministratore completo del partner: si trova nell’area di attesa, oppure una chiave di distribuzione ve lo ha messo prima che fosse assegnato.",
       "partner_mismatch": "I dispositivi non appartengono più al tuo partner.",
       "MFA_REQUIRED": "Il ricollegamento richiede una sessione con autenticazione a due fattori. Accedi di nuovo con il secondo fattore.",
       "target_alive": "{{hostname}} è ancora in uso: la sua installazione si è autenticata di recente. Il ricollegamento richiede che la vecchia installazione sia inattiva.",
@@ -5415,7 +5436,8 @@
       "targetKeyChanged": "La chiave TPM non conta: il vecchio record ha un cambio di chiave in attesa di revisione.",
       "keysDiffer": "I due record hanno chiavi TPM diverse.",
       "keyShared": "La chiave TPM non conta: un altro dispositivo del tuo partner ha la stessa chiave (ad esempio una macchina virtuale clonata)."
-    }
+    },
+    "technicianHintBlocked": "Questo dispositivo è stato registrato con una chiave di distribuzione, e questa corrispondenza si basa solo su identificatori segnalati dal dispositivo. Un ricollegamento di questo tipo richiede un amministratore completo del partner: chiedi a uno, oppure assegna il dispositivo come nuovo."
   },
   "deviceHeaderFacts": {
     "ariaLabel": "Dati del dispositivo",

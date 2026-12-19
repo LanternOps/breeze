@@ -4339,7 +4339,8 @@
       "signInAgain": "El área de espera requiere una sesión iniciada con autenticación multifactor. Cierre sesión y vuelva a iniciarla con su segundo factor.",
       "sso": "El área de espera requiere una sesión iniciada con autenticación multifactor. Su organización inicia su sesión mediante un proveedor de identidad: pida a su administrador que habilite la confianza de MFA para él o registre un factor en la configuración de su perfil.",
       "action": "Esta acción requiere una sesión iniciada con autenticación multifactor. Vuelva a iniciar sesión con su segundo factor e inténtelo de nuevo."
-    }
+    },
+    "descriptionTechnician": "Esta es el área de espera de su partner. Los dispositivos inscritos con una clave de implementación esperan aquí; puede asignarlos a las organizaciones que administra."
   },
   "deployKeys": {
     "title": "Claves de implementación",
@@ -4452,6 +4453,20 @@
       "retry": "La verificación venció. Verifica de nuevo.",
       "unavailable": "No se pudo iniciar la verificación. Inténtalo de nuevo.",
       "twoFactorUnavailable": "La autenticación de dos factores está apagada en este servidor, así que esta acción no se puede verificar."
+    },
+    "technicianTriage": {
+      "title": "Clasificación por técnicos",
+      "on": "Encendida",
+      "off": "Apagada",
+      "turnOn": "Encender",
+      "turnOff": "Apagar",
+      "turnedOn": "La clasificación por técnicos está encendida.",
+      "turnedOff": "La clasificación por técnicos está apagada. Solo los administradores completos del partner pueden asignar dispositivos en espera.",
+      "failed": "No se pudo cambiar la clasificación por técnicos.",
+      "loadFailed": "No se pudo cargar la configuración de clasificación por técnicos.",
+      "description": "Mientras esté encendida, los técnicos limitados a organizaciones seleccionadas pueden abrir esta área de espera y asignar o volver a vincular dispositivos en espera a las organizaciones que administran. Las claves de implementación, la expiración y ambos interruptores siguen a cargo de los administradores completos del partner. Encenderla requiere un segundo factor; apagarla surte efecto de inmediato.",
+      "exposure": "Cada uno de esos técnicos ve todos los dispositivos en espera del partner, incluido el nombre de host y el número de serie de dispositivos que pueden pertenecer a clientes que no administra.",
+      "stepUpIntro": "Esto permite que los técnicos limitados a organizaciones seleccionadas vean todos los dispositivos en espera del socio, por eso requiere su segundo factor."
     }
   },
   "assignParkedDialog": {
@@ -4499,13 +4514,19 @@
       "DEVICE_IDENTITY_COLLISION": "El nombre de host ya existe en el sitio",
       "PARTNER_DEVICE_LIMIT_REACHED": "Límite de dispositivos alcanzado",
       "STEP_UP_REQUIRED": "Se requiere confirmación",
-      "ASSIGNMENT_FAILED": "Error"
+      "ASSIGNMENT_FAILED": "Error",
+      "TARGET_ORG_ACCESS_DENIED": "No es una de sus organizaciones",
+      "PARTNER_WIDE_WRITE_DENIED": "La clasificación por técnicos está apagada"
     },
     "modeLegend": "Qué hacer con este dispositivo",
     "modeAssign": "Asignar como dispositivo nuevo",
     "modeReattach": "Volver a vincular a {{hostname}} (reinstalación de un registro existente)",
     "reattachPending": "Hay una revinculación pendiente de este dispositivo: la nueva instalación la completa cuando su agente se conecte. La solicitud vence el {{expiresAt}}.",
-    "cancelReattachConfirm": "Asignar este dispositivo como nuevo cancela su revinculación pendiente. Lo entiendo."
+    "cancelReattachConfirm": "Asignar este dispositivo como nuevo cancela su revinculación pendiente. Lo entiendo.",
+    "refusals": {
+      "TARGET_ORG_ACCESS_DENIED": "Solo puede asignar dispositivos a las organizaciones que administra.",
+      "PARTNER_WIDE_WRITE_DENIED": "La clasificación por técnicos se apagó para su partner. Pida a un administrador completo del partner que asigne este dispositivo."
+    }
   },
   "timeFleet": {
     "title": "Sincronización de hora",
@@ -5384,7 +5405,7 @@
       "user_inactive": "Tu cuenta no está activa.",
       "permission_denied": "Necesitas permiso para editar y eliminar dispositivos en las organizaciones de ambos dispositivos.",
       "org_access_denied": "No tienes acceso a las organizaciones de ambos dispositivos.",
-      "full_admin_required": "Volver a vincular un dispositivo del área de espera según identificadores informados requiere un administrador completo del socio.",
+      "full_admin_required": "Volver a vincular este dispositivo según identificadores informados requiere un administrador completo del socio: está en el área de espera, o una clave de implementación lo dejó allí antes de que se asignara.",
       "partner_mismatch": "Los dispositivos ya no están en tu socio.",
       "MFA_REQUIRED": "Volver a vincular requiere una sesión iniciada con autenticación de dos factores. Vuelve a iniciar sesión con tu segundo factor.",
       "target_alive": "{{hostname}} todavía está en uso: su instalación se autenticó hace poco. La revinculación requiere que la instalación anterior esté inactiva.",
@@ -5415,7 +5436,8 @@
       "targetKeyChanged": "La clave del TPM no cuenta: el registro anterior tiene un cambio de clave pendiente de revisión.",
       "keysDiffer": "Los dos registros tienen claves de TPM distintas.",
       "keyShared": "La clave del TPM no cuenta: otro dispositivo de tu socio tiene la misma clave (por ejemplo, una máquina virtual clonada)."
-    }
+    },
+    "technicianHintBlocked": "Este dispositivo se inscribió con una clave de implementación, y esta coincidencia se basa solo en identificadores que informa el dispositivo. Una revinculación así requiere un administrador completo del partner: pida ayuda a uno, o asigne el dispositivo como nuevo."
   },
   "deviceHeaderFacts": {
     "ariaLabel": "Datos del dispositivo",

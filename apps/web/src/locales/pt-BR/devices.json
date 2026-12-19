@@ -4339,7 +4339,8 @@
       "signInAgain": "A área de espera exige uma sessão iniciada com autenticação multifator. Saia e entre novamente usando o seu segundo fator.",
       "sso": "A área de espera exige uma sessão iniciada com autenticação multifator. Sua organização faz o seu login por um provedor de identidade — peça ao administrador para ativar a confiança de MFA nele ou cadastre um fator nas configurações do seu perfil.",
       "action": "Esta ação exige uma sessão iniciada com autenticação multifator. Entre novamente com o seu segundo fator e tente de novo."
-    }
+    },
+    "descriptionTechnician": "Esta é a área de espera do seu parceiro. Dispositivos registrados com uma chave de implantação aguardam aqui; você pode atribuí-los às organizações que gerencia."
   },
   "deployKeys": {
     "title": "Chaves de implantação",
@@ -4452,6 +4453,20 @@
       "retry": "A verificação expirou. Verifique de novo.",
       "unavailable": "Não foi possível iniciar a verificação. Tente de novo.",
       "twoFactorUnavailable": "A autenticação de dois fatores está desligada neste servidor, por isso esta ação não pode ser verificada."
+    },
+    "technicianTriage": {
+      "title": "Triagem por técnicos",
+      "on": "Ligada",
+      "off": "Desligada",
+      "turnOn": "Ligar",
+      "turnOff": "Desligar",
+      "turnedOn": "A triagem por técnicos está ligada.",
+      "turnedOff": "A triagem por técnicos está desligada. Só administradores plenos do parceiro podem atribuir dispositivos em espera.",
+      "failed": "Não foi possível alterar a triagem por técnicos.",
+      "loadFailed": "Não foi possível carregar a configuração de triagem por técnicos.",
+      "description": "Enquanto estiver ligada, técnicos limitados a organizações selecionadas podem abrir esta área de espera e atribuir ou revincular dispositivos em espera às organizações que gerenciam. Chaves de implantação, expiração e os dois interruptores continuam com os administradores plenos do parceiro. Ligar exige um segundo fator; desligar vale na hora.",
+      "exposure": "Cada um desses técnicos vê todos os dispositivos em espera do parceiro, inclusive o nome do host e o número de série de dispositivos que podem pertencer a clientes que ele não gerencia.",
+      "stepUpIntro": "Isso permite que técnicos limitados a organizações selecionadas vejam todos os dispositivos em espera do parceiro, por isso exige o seu segundo fator."
     }
   },
   "assignParkedDialog": {
@@ -4499,13 +4514,19 @@
       "DEVICE_IDENTITY_COLLISION": "Nome de host já existe no local",
       "PARTNER_DEVICE_LIMIT_REACHED": "Limite de dispositivos atingido",
       "STEP_UP_REQUIRED": "Confirmação necessária",
-      "ASSIGNMENT_FAILED": "Falhou"
+      "ASSIGNMENT_FAILED": "Falhou",
+      "TARGET_ORG_ACCESS_DENIED": "Não é uma das suas organizações",
+      "PARTNER_WIDE_WRITE_DENIED": "Triagem por técnicos desligada"
     },
     "modeLegend": "O que fazer com este dispositivo",
     "modeAssign": "Atribuir como novo dispositivo",
     "modeReattach": "Revincular a {{hostname}} (reinstalação de um registro existente)",
     "reattachPending": "Há uma revinculação pendente deste dispositivo: a nova instalação a concluirá quando o agente dela se comunicar. A solicitação expira em {{expiresAt}}.",
-    "cancelReattachConfirm": "Atribuir este dispositivo como novo cancela a revinculação pendente. Estou ciente."
+    "cancelReattachConfirm": "Atribuir este dispositivo como novo cancela a revinculação pendente. Estou ciente.",
+    "refusals": {
+      "TARGET_ORG_ACCESS_DENIED": "Você só pode atribuir dispositivos às organizações que gerencia.",
+      "PARTNER_WIDE_WRITE_DENIED": "A triagem por técnicos foi desligada para o seu parceiro. Peça a um administrador pleno do parceiro para atribuir este dispositivo."
+    }
   },
   "timeFleet": {
     "title": "Sincronização de horário",
@@ -5384,7 +5405,7 @@
       "user_inactive": "Sua conta não está ativa.",
       "permission_denied": "Você precisa de permissão para editar e remover dispositivos nas organizações dos dois dispositivos.",
       "org_access_denied": "Você não tem acesso às organizações dos dois dispositivos.",
-      "full_admin_required": "Revincular um dispositivo da área de espera com base em identificadores informados exige um administrador de parceiro completo.",
+      "full_admin_required": "Revincular este dispositivo com base em identificadores informados exige um administrador de parceiro completo: ele está na área de espera, ou foi estacionado lá por uma chave de implantação antes de ser atribuído.",
       "partner_mismatch": "Os dispositivos não pertencem mais ao seu parceiro.",
       "MFA_REQUIRED": "A revinculação exige uma sessão iniciada com autenticação de dois fatores. Entre novamente com seu segundo fator.",
       "target_alive": "{{hostname}} ainda está em uso: a instalação se autenticou recentemente. A revinculação exige que a instalação antiga esteja inativa.",
@@ -5415,7 +5436,8 @@
       "targetKeyChanged": "A chave do TPM não conta: o registro antigo tem uma troca de chave aguardando revisão.",
       "keysDiffer": "Os dois registros têm chaves de TPM diferentes.",
       "keyShared": "A chave do TPM não conta: outro dispositivo do seu parceiro tem a mesma chave (uma máquina virtual clonada, por exemplo)."
-    }
+    },
+    "technicianHintBlocked": "Este dispositivo foi registrado com uma chave de implantação, e esta correspondência se baseia apenas em identificadores informados pelo dispositivo. Uma revinculação assim exige um administrador pleno do parceiro: peça a um, ou atribua o dispositivo como novo."
   },
   "deviceHeaderFacts": {
     "ariaLabel": "Dados do dispositivo",

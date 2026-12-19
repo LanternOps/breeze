@@ -29,8 +29,8 @@ vi.mock('../../lib/navigation', () => ({ navigateTo: navigateToMock }));
 // is in UnassignedDevicesPage.list.test.tsx.
 vi.mock('./list/useDeviceListPreview', () => ({ useDeviceListPreview: () => ({ available: false, settled: true }) }));
 vi.mock('./AssignParkedDeviceDialog', () => ({
-  default: (props: { devices: Array<{ id: string }>; partnerId?: string | null; onCompleted: () => void; onClose: () => void }) => (
-    <div data-testid="dialog-stub">
+  default: (props: { devices: Array<{ id: string }>; partnerId?: string | null; fullAdmin?: boolean; onCompleted: () => void; onClose: () => void }) => (
+    <div data-testid="dialog-stub" data-full-admin={String(props.fullAdmin)}>
       <span data-testid="dialog-devices">{props.devices.map((d) => d.id).join(',')}</span>
       <span data-testid="dialog-partner">{props.partnerId ?? ''}</span>
       <button type="button" data-testid="dialog-complete" onClick={props.onCompleted}>complete</button>
@@ -61,7 +61,7 @@ const row = (id: string, hostname: string) => ({
   deployKeyName: 'Spring rollout',
 });
 
-const list = (devices: unknown[]) => new Response(JSON.stringify({ devices }), {
+const list = (devices: unknown[], access?: { fullAdmin: boolean; technicianAccess: boolean }) => new Response(JSON.stringify({ devices, ...(access ? { access } : {}) }), {
   status: 200,
   headers: { 'Content-Type': 'application/json' },
 });
@@ -271,3 +271,43 @@ describe('UnassignedDevicesPage — tabs (#8318 wave D-2)', () => {
     expect(screen.queryByTestId('dialog-stub')).toBeNull();
   });
 });
+
+// #8318 §9 (wave H): a technician limited to selected orgs, with the
+// partner's technician triage on, sees the waiting devices only.
+describe('UnassignedDevicesPage — technician triage (#8318 wave H)', () => {
+  const TECHNICIAN = { fullAdmin: false, technicianAccess: true };
+
+  it('shows the device list without the deploy-key tab, with the technician wording', async () => {
+    fetchMock.mockResolvedValue(list([row('d1', 'LAPTOP-1')], TECHNICIAN));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(screen.getByTestId('parked-device-row-d1')).toBeTruthy());
+    expect(screen.queryByTestId('unassigned-tab-deploy-keys')).toBeNull();
+    expect(screen.queryByTestId('unassigned-tab-more')).toBeNull();
+    expect(screen.getByTestId('unassigned-devices-description').textContent).toContain('organizations you manage');
+  });
+
+  it('a #deploy-keys link stays on the device list for a technician', async () => {
+    window.history.replaceState(null, '', '/devices/unassigned#deploy-keys');
+    fetchMock.mockResolvedValue(list([row('d1', 'LAPTOP-1')], TECHNICIAN));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(screen.getByTestId('parked-device-row-d1')).toBeTruthy());
+    expect(screen.queryByTestId('deploy-keys-panel-stub')).toBeNull();
+    expect(screen.queryByTestId('dialog-stub')).toBeNull();
+  });
+
+  it('opens the assign dialog as a technician, and as a full admin for a full admin', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(list([row('d1', 'LAPTOP-1')], TECHNICIAN));
+    const view = render(<UnassignedDevicesPage />);
+    await user.click(await screen.findByTestId('parked-device-assign-d1'));
+    expect(screen.getByTestId('dialog-stub').getAttribute('data-full-admin')).toBe('false');
+    view.unmount();
+    window.history.replaceState(null, '', '/devices/unassigned');
+
+    fetchMock.mockResolvedValue(list([row('d1', 'LAPTOP-1')], { fullAdmin: true, technicianAccess: false }));
+    render(<UnassignedDevicesPage />);
+    await user.click(await screen.findByTestId('parked-device-assign-d1'));
+    expect(screen.getByTestId('dialog-stub').getAttribute('data-full-admin')).toBe('true');
+  });
+});
+
