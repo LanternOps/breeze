@@ -9,7 +9,12 @@
 
 import { randomUUID } from 'node:crypto';
 import { Worker, Job } from 'bullmq';
-import { hypervStagingDirSchema, type BackupFullRunReason } from '@breeze/shared';
+import {
+  hypervStagingDirSchema,
+  mergeAppCacheExclusions,
+  skipsAppCaches,
+  type BackupFullRunReason,
+} from '@breeze/shared';
 import * as dbModule from '../db';
 import {
   backupJobs,
@@ -549,7 +554,7 @@ export async function resolveBackupTargets(
 ): Promise<BackupTarget[]> {
   switch (backupMode) {
     case 'file': {
-      const t = targets as { paths?: string[]; excludes?: string[] };
+      const t = targets as { paths?: string[]; excludes?: string[]; skipAppCaches?: unknown };
       // #6001: REFUSE rather than emit `{ paths: [] }`. The only thing an empty
       // list can ever produce is a command the agent bounces at 0s with
       // "backup_run payload has no paths"; failing here turns that late, opaque
@@ -580,11 +585,25 @@ export async function resolveBackupTargets(
           'backing up the remaining ' + `${paths.length}`
         );
       }
-      // Preserve the omitted-vs-empty distinction the agent relies on: a
+      // #14580: "Skip application caches" (on unless the policy's Backup tab
+      // turned it off; absent = on) appends the built-in cache list to the
+      // policy's own patterns. This is the one place a settings row or a
+      // profile spec becomes a file backup command, so scheduled, manual,
+      // retried and seeded runs all get it. The list is built here, not
+      // validated against the user-facing schema: the shared suite pins every
+      // built-in pattern to the agent's dialect and length limit.
+      //
+      // With the setting off, preserve the omitted-vs-empty distinction: a
       // missing excludes field means "fall back to locally-configured
-      // excludes", an explicit [] means "no exclusions for this run".
+      // excludes", an explicit [] means "no exclusions for this run". The
+      // helper sets no local excludes for a file backup (only a whole-machine
+      // run does), so sending the built-in list where the policy has none
+      // replaces nothing.
       const payload: Record<string, unknown> = { paths };
-      if (t.excludes !== undefined) {
+      const ownExcludes = Array.isArray(t.excludes) ? t.excludes : undefined;
+      if (skipsAppCaches(t)) {
+        payload.excludes = mergeAppCacheExclusions(ownExcludes);
+      } else if (t.excludes !== undefined) {
         payload.excludes = t.excludes;
       }
       return [{ commandType: 'backup_run', payload }];

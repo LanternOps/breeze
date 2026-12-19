@@ -45,6 +45,7 @@ import {
   type SystemProtectionInlineSettings,
   type ConfigFeatureType,
   hypervStagingDirSchema,
+  skipsAppCaches,
 } from '@breeze/shared';
 import {
   MAINTENANCE_DATETIME_TIME_PATTERN,
@@ -1162,6 +1163,7 @@ export async function resolveBackupConfigForDevice(
     ? backupSelectionSpecs(winner.profileSelections, {
         profileId,
         hypervStagingDir: hypervStagingDirFromSettings(winner.backupSettings),
+        skipAppCaches: skipsAppCaches(winner.backupSettings?.targets),
       })
     : null;
   // A profile link whose profile yields no usable selection is BROKEN, not
@@ -2591,7 +2593,16 @@ export type BackupSelectionSpec = {
  */
 export function backupSelectionSpecs(
   selections: unknown,
-  context?: { profileId?: string | null; hypervStagingDir?: string }
+  context?: {
+    profileId?: string | null;
+    hypervStagingDir?: string;
+    /**
+     * "Skip application caches" from the winning policy link (#14580). Only an
+     * explicit false is carried onto the file spec; absent means on, which is
+     * also how the dispatch worker reads a job created before the setting.
+     */
+    skipAppCaches?: boolean;
+  }
 ): BackupSelectionSpec[] | null {
   if (!selections || typeof selections !== 'object' || Array.isArray(selections)) return null;
   const s = selections as Record<string, Record<string, unknown> | undefined>;
@@ -2615,6 +2626,7 @@ export function backupSelectionSpecs(
         targets: {
           paths,
           excludes: Array.isArray(s.file.excludes) ? s.file.excludes : [],
+          ...(context?.skipAppCaches === false ? { skipAppCaches: false } : {}),
         },
       });
     }
@@ -2987,6 +2999,7 @@ export async function resolveAllBackupAssignedDevices(
       ? backupSelectionSpecs(row.profileSelections, {
           profileId,
           hypervStagingDir: hypervStagingDirFromSettings(row.backupSettings),
+          skipAppCaches: skipsAppCaches(row.backupSettings?.targets),
         })
       : null;
     // Broken profile link: keep the device in `seen` (the winning policy still

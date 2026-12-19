@@ -74,6 +74,8 @@ Lab checks owed before the next tag:
 
 ## Self-Hosting / Upgrade Notes (fold into the release body)
 
+- **File backups skip application caches by default** (#14580). After the upgrade, every configuration policy's file backup also excludes a built-in list of folders that applications rebuild by themselves: browser caches (Chrome, Edge, Firefox), Windows temporary files and web cache, the new Outlook local store (`AppData/Local/Microsoft/Olk`), the Teams and Spotify caches, `Cache`, `Code Cache` and `GPUCache` folders directly under an app folder in `AppData`, VS Code extensions (`.vscode/extensions`), macOS `Library/Caches` and Linux `.cache`. This applies to existing policies too: a policy saved before the upgrade has the setting on. No agent update is needed, because the server adds the patterns to the exclusions it already sends. The policy's own exclusion patterns are unchanged. To back these folders up again, open the policy's **Backup** tab and turn off **Skip application caches** (API: `skipAppCaches: false` in the backup link's `inlineSettings`). The tab's **What is skipped** list shows every pattern. Snapshots already taken are not changed; cache files in them stay until retention removes them. The first backup of each device after the upgrade sees these folders as removed.
+
 ## Known issues (fold into the release body)
 
 ## Features / API

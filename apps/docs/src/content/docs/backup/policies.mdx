@@ -86,6 +86,30 @@ On Windows, file backups automatically use Volume Shadow Copy (VSS) to capture a
 
 `**` matches zero or more path segments, a pattern that matches a folder skips the whole subtree, and matching is case-insensitive on Windows only. A trailing `/` carries no special meaning (`foo/` is the same as `foo`). Invalid patterns are logged and ignored rather than failing the backup.
 
+### Skip application caches
+
+File backups skip folders that applications rebuild by themselves. The setting is **Skip application caches** on the policy's **Backup** tab, under the exclusion patterns for a custom file selection, or under the profile picker when the linked profile backs up files. It is **on by default**, and a policy saved before the setting existed counts as on.
+
+When it is on, the server adds a built-in list of patterns to the exclusions it sends with every file backup, after the policy's own patterns (a built-in pattern the policy already lists is sent once). Nothing changes on the agent, and your own exclusion patterns stay as they are. Turn it off to back these folders up again. Snapshots already taken are not changed.
+
+The list holds only data an application rebuilds or downloads again. It never includes documents, `.pst` files, cloud-synced folders such as OneDrive, browser bookmarks, saved passwords, history or preferences, or `AppData/Roaming` as a whole.
+
+| Group | Patterns |
+|---|---|
+| Windows temporary files and web cache | `**/AppData/Local/Temp/**`, `**/AppData/Local/Microsoft/Windows/INetCache/**` |
+| Google Chrome caches | `Cache`, `Code Cache`, `GPUCache`, `Service Worker/CacheStorage` and `Service Worker/ScriptCache` in each profile under `**/AppData/Local/Google/Chrome/User Data/*/` |
+| Microsoft Edge caches | The same five folders in each profile under `**/AppData/Local/Microsoft/Edge/User Data/*/` |
+| Firefox caches | `**/AppData/Local/Mozilla/Firefox/Profiles/*/cache2/**`, `**/AppData/Local/Mozilla/Firefox/Profiles/*/startupCache/**` (the local profile folder only; bookmarks and history live in the roaming profile) |
+| New Outlook local store | `**/AppData/Local/Microsoft/Olk/**` (synced again from the mail server) |
+| Microsoft Teams cache | `**/AppData/Local/Packages/MSTeams_8wekyb3d8bbwe/LocalCache/**` |
+| Spotify cache | `**/AppData/Local/Spotify/Storage/**`, `**/AppData/Local/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/**` |
+| Desktop app caches | `**/AppData/*/*/Cache/**`, `**/AppData/*/*/Code Cache/**`, `**/AppData/*/*/GPUCache/**` (a folder with that name directly under an app folder in `AppData`) |
+| VS Code extensions | `**/.vscode/extensions/**` (installed again from the marketplace) |
+| macOS caches | `**/Library/Caches/**` |
+| Linux caches | `**/.cache/**` |
+
+The whole list is sent to every device; a pattern for another operating system matches nothing there. The tab's **What is skipped** list shows the same patterns. Over the API, the setting is `skipAppCaches` (`true` or `false`) at the top level of the backup link's `inlineSettings`.
+
 **What a file backup preserves** (agent v0.112.0 and later): regular files, symbolic links (as links, never followed), empty and specially-permissioned directories, owner and group, and the full permission bits including setuid/setgid/sticky. Sockets, FIFOs and device nodes are skipped. Ownership and the special bits are reapplied on restore only when the restore runs as root (never on Windows); otherwise the restore prints one summary warning and keeps the files. A snapshot that records any of these extras is written in a newer manifest format that **older agents cannot restore correctly** — restore it with a v0.112.0 or later agent. Snapshots containing only plain files are unchanged.
 
 ### Hyper-V Backup
