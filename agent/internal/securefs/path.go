@@ -105,7 +105,7 @@ func CopyFile(base, relative, source string, mode os.FileMode, modTime time.Time
 	if err != nil {
 		return nil, err
 	}
-	return installFile(base, clean, source, mode, modTime, owner, 0, nil, false, nil)
+	return installFile(base, clean, source, mode, modTime, owner, 0, nil, false, nil, nil)
 }
 
 // CopyFileFromRoot copies a regular source file read through sourceRoot's
@@ -136,7 +136,7 @@ func CopyFileFromRoot(base, relative, sourceRoot, sourceRelative string, mode os
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("copy source is not a regular file")
 	}
-	return installFile(base, clean, "", mode, modTime, owner, 0, nil, false, source)
+	return installFile(base, clean, "", mode, modTime, owner, 0, nil, false, source, nil)
 }
 
 func openInstallSource(path string, input *os.File) (*os.File, error) {
@@ -189,6 +189,12 @@ type SecurityApplier struct {
 // never a failed install, unless sec.Required. nil sec is exactly
 // InstallFileWithAttrs.
 func InstallFileWithSecurity(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, winAttrs uint32, sec *SecurityApplier) ([]error, error) {
+	return InstallFileWithSecurityProgress(base, relative, source, mode, modTime, owner, winAttrs, sec, nil)
+}
+
+// InstallFileWithSecurityProgress optionally wraps the staging reader so a
+// restore can report progress during both ordinary and sparse copies.
+func InstallFileWithSecurityProgress(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, winAttrs uint32, sec *SecurityApplier, wrap func(io.Reader) io.Reader) ([]error, error) {
 	clean, err := CleanRelative(relative)
 	if err != nil {
 		return nil, err
@@ -199,9 +205,9 @@ func InstallFileWithSecurity(base, relative, source string, mode os.FileMode, mo
 			*sec.Failure = sec.Apply(h)
 			return nil
 		}
-		return installFile(base, clean, source, mode, modTime, owner, winAttrs, &report, true, nil)
+		return installFile(base, clean, source, mode, modTime, owner, winAttrs, &report, true, nil, wrap)
 	}
-	return installFile(base, clean, source, mode, modTime, owner, winAttrs, sec, true, nil)
+	return installFile(base, clean, source, mode, modTime, owner, winAttrs, sec, true, nil, wrap)
 }
 
 // ApplyDirSecurity opens the EXISTING directory base/relative with the same

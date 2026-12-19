@@ -37,10 +37,12 @@ type VerifyResult struct {
 	// on because its time budget ran out (#6598) or its storage session ended
 	// (Code storage_session_lost). Non-zero means Status is never `passed`
 	// and Error says how far the run got and why.
-	FilesUnchecked int      `json:"filesUnchecked,omitempty"`
-	SizeBytes      int64    `json:"sizeBytes"`
-	DurationMs     int64    `json:"durationMs"`
-	FailedFiles    []string `json:"failedFiles,omitempty"`
+	FilesUnchecked     int      `json:"filesUnchecked,omitempty"`
+	SizeBytes          int64    `json:"sizeBytes"`
+	DurationMs         int64    `json:"durationMs"`
+	FailedFiles        []string `json:"failedFiles,omitempty"`
+	FailedFilesOmitted int      `json:"failedFilesOmitted,omitempty"`
+	WarningsOmitted    int      `json:"warningsOmitted,omitempty"`
 	// Warnings carries advisory notes that did not fail a file — currently
 	// only a size/checksum mismatch on a Volatile entry (#5581): the source
 	// kept changing while it was backed up, so the manifest describes the
@@ -65,6 +67,8 @@ type TestRestoreResult struct {
 	RestorePath        string   `json:"restorePath"`
 	CleanedUp          bool     `json:"cleanedUp"`
 	FailedFiles        []string `json:"failedFiles,omitempty"`
+	FailedFilesOmitted int      `json:"failedFilesOmitted,omitempty"`
+	WarningsOmitted    int      `json:"warningsOmitted,omitempty"`
 	// Warnings carries advisory notes that did not fail a file — see
 	// VerifyResult.Warnings.
 	Warnings []string `json:"warnings,omitempty"`
@@ -101,7 +105,21 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 	// Download and parse manifest. With an integrity expectation in attested
 	// mode its bytes must match the snapshot attestation before they are
 	// decoded; no object is read otherwise.
-	snapshot, manifestWarnings, failure, code, err := downloadVerifyManifest(ctx, runCtx, provider, snapshotID, "", opts)
+	operationRoot, ephemeral, err := prepareRestoreWorkRoot(opts.WorkRoot)
+	if err != nil {
+		return result, err
+	}
+	if ephemeral {
+		defer removeRestoreScratch(operationRoot)
+	}
+	scratch, release, err := newRestoreScratch(operationRoot)
+	if err != nil {
+		return result, err
+	}
+	defer release()
+	entries := entrySpool{dir: scratch}
+	defer entries.close()
+	snapshot, manifestWarnings, failure, code, err := downloadVerifyManifest(ctx, runCtx, provider, snapshotID, operationRoot, opts, &entries)
 	if err != nil {
 		result.DurationMs = time.Since(start).Milliseconds()
 		return result, err
@@ -115,54 +133,69 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 	}
 	result.Warnings = append(result.Warnings, unattestedVerifyWarnings(opts.Integrity)...)
 	result.Warnings = append(result.Warnings, manifestWarnings...)
+	var failures, warnings detailSample
+	warnings.protected = len(result.Warnings)
+	defer func() { result.FailedFilesOmitted = failures.omitted; result.WarningsOmitted = warnings.omitted }()
 
 	// Verify each file by downloading through the provider, several at once.
 	// Each worker writes only its own outcomes[i]; runFileChecks returns after
 	// every worker has finished, and the tally below walks outcomes in
 	// manifest order so failed files and warnings are reported
 	// deterministically.
-	files := snapshot.Files
-	providers.PrepareDownloads(provider, contentKeys(files))
-	outcomes := make([]fileCheckOutcome, len(files))
 	finished := 0
-	runFileChecks(runCtx, len(files), func(i int) {
-		outcomes[i] = verifySnapshotFile(runCtx, provider, files[i], opts.Integrity)
-		if outcomes[i].endsRun != nil {
-			endRun(outcomes[i].endsRun)
+	err = entries.replay(func(files []SnapshotFile) error {
+		if runCtx.Err() != nil {
+			return runCtx.Err()
 		}
-	}, func(i int) {
-		if outcomes[i].state == fileNotChecked {
-			return // interrupted by the run ending — not a finished entry
+
+		providers.PrepareDownloads(provider, contentKeys(files))
+		outcomes := make([]fileCheckOutcome, len(files))
+
+		runFileChecks(runCtx, len(files), func(i int) {
+			outcomes[i] = verifySnapshotFile(runCtx, provider, files[i], opts.Integrity)
+			if outcomes[i].endsRun != nil {
+				endRun(outcomes[i].endsRun)
+			}
+		}, func(i int) {
+			if outcomes[i].state == fileNotChecked {
+				return // interrupted by the run ending — not a finished entry
+			}
+			finished++
+			if opts.Progress != nil {
+				opts.Progress(finished, entries.n)
+			}
+		})
+
+		for i, o := range outcomes {
+			switch o.state {
+			case fileVerified:
+				result.FilesVerified++
+				result.SizeBytes += o.size
+				if o.sizeOnly {
+					result.FilesSizeOnly++
+				}
+				result.Warnings = append(result.Warnings, o.warnings...)
+			case fileFailed:
+				result.FilesFailed++
+				result.FailedFiles = append(result.FailedFiles, files[i].BackupPath)
+				if result.Code == "" {
+					result.Code = o.code
+				}
+			}
 		}
-		finished++
-		if opts.Progress != nil {
-			opts.Progress(finished, len(files))
-		}
+
+		failures.trim(&result.FailedFiles)
+		warnings.trim(&result.Warnings)
+		return nil
 	})
-
-	for i, o := range outcomes {
-		switch o.state {
-		case fileVerified:
-			result.FilesVerified++
-			result.SizeBytes += o.size
-			if o.sizeOnly {
-				result.FilesSizeOnly++
-			}
-			result.Warnings = append(result.Warnings, o.warnings...)
-		case fileFailed:
-			result.FilesFailed++
-			result.FailedFiles = append(result.FailedFiles, files[i].BackupPath)
-			if result.Code == "" {
-				result.Code = o.code
-			}
-		}
+	if err != nil && err != runCtx.Err() {
+		return result, err
 	}
-
 	if err := ctx.Err(); err != nil {
 		result.DurationMs = time.Since(start).Milliseconds()
 		return result, err
 	}
-	result.FilesUnchecked = countUnchecked(files, outcomes)
+	result.FilesUnchecked = entries.content - result.FilesVerified - result.FilesFailed
 
 	// Determine status
 	result.FilesIncomplete = snapshot.IncompleteFiles
@@ -179,7 +212,7 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 		}
 		result.Code = ResultCodeStorageSessionLost
 		result.Error = sessionLostMessage("verification", sessionLost,
-			result.FilesVerified, result.FilesFailed, countContentFiles(files))
+			result.FilesVerified, result.FilesFailed, entries.content)
 		log.Warn("verification stopped: storage session ended; reporting partial counts",
 			"phase", "verify", "snapshotId", snapshotID,
 			"filesVerified", result.FilesVerified, "filesFailed", result.FilesFailed,
@@ -194,7 +227,7 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 			result.Status = "partial"
 		}
 		result.Error = timeBudgetMessage("verification", opts.TimeBudget,
-			result.FilesVerified, result.FilesFailed, countContentFiles(files))
+			result.FilesVerified, result.FilesFailed, entries.content)
 		log.Warn("verification stopped at its time budget; reporting partial counts",
 			"phase", "verify", "snapshotId", snapshotID,
 			"filesVerified", result.FilesVerified, "filesFailed", result.FilesFailed,
@@ -218,7 +251,7 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 		if result.Status == "passed" {
 			result.Status = "partial"
 		}
-		result.Warnings = append(result.Warnings, incompleteSnapshotWarning(snapshot))
+		result.Warnings = append([]string{incompleteSnapshotWarning(snapshot)}, result.Warnings...)
 		log.Warn("snapshot manifest reports files that never uploaded; verification cannot be a pass",
 			"phase", "verify", "snapshotId", snapshotID,
 			"incompleteFiles", snapshot.IncompleteFiles,
@@ -313,12 +346,12 @@ func unattestedVerifyWarnings(e *integrity.Expectation) []string {
 // verify or test restore into workDir ("" = the OS temp dir). A problem that
 // ends the run with a failed result is returned as failure (the result's
 // Error); err is set only when the caller's ctx ended.
-func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.BackupProvider, snapshotID, workDir string, opts VerifyOptions) (snapshot *Snapshot, warnings []string, failure, code string, err error) {
+func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.BackupProvider, snapshotID, workDir string, opts VerifyOptions, sinks ...*entrySpool) (snapshot *Snapshot, warnings []string, failure, code string, err error) {
 	if err := opts.Integrity.CheckSnapshot(snapshotID); err != nil {
 		return nil, nil, err.Error(), "", nil
 	}
 	manifestKey := path.Join(snapshotRootDir, snapshotID, snapshotManifestKey)
-	src, warnings, dlErr := openVerifiedManifest(runCtx, provider, snapshotID, manifestKey, workDir, opts.Integrity, true)
+	src, warnings, dlErr := openVerifiedManifest(runCtx, provider, snapshotID, manifestKey, workDir, opts.Integrity)
 	if dlErr == nil {
 		defer src.Close()
 		_, dlErr = src.File()
@@ -345,10 +378,12 @@ func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.Back
 	if err := ctx.Err(); err != nil {
 		return nil, nil, "", "", err
 	}
-	// Streamed rather than read whole (#11234). Every entry is kept because
-	// verify checks each one, so the saving is the second, encoded copy of
-	// the manifest.
-	decoded, decodeErr := decodeSnapshotManifest(src, nil)
+	var keep func(*SnapshotFile) bool
+	var reset func()
+	if len(sinks) > 0 {
+		keep, reset = sinks[0].add, sinks[0].reset
+	}
+	decoded, decodeErr := decodeManifestWithReset(src, keep, reset)
 	if decodeErr != nil {
 		return nil, nil, fmt.Sprintf("invalid manifest JSON: %v", decodeErr), "", nil
 	}
@@ -419,14 +454,21 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 		return nil, fmt.Errorf("prepare test-restore work root: %w", err)
 	}
 	if ephemeral {
-		defer func() { _ = os.RemoveAll(operationRoot) }()
+		defer removeRestoreScratch(operationRoot)
 	}
 	runCtx, endRun, stopRun := opts.runContext(ctx)
 	defer stopRun()
 
 	// Download and parse manifest (checked against the snapshot attestation
 	// in attested mode before it is decoded).
-	snapshot, manifestWarnings, failure, code, err := downloadVerifyManifest(ctx, runCtx, provider, snapshotID, operationRoot, opts)
+	scratch, release, err := newRestoreScratch(operationRoot)
+	if err != nil {
+		return result, err
+	}
+	defer release()
+	entries := entrySpool{dir: scratch}
+	defer entries.close()
+	snapshot, manifestWarnings, failure, code, err := downloadVerifyManifest(ctx, runCtx, provider, snapshotID, operationRoot, opts, &entries)
 	if err != nil {
 		return result, err
 	}
@@ -438,6 +480,9 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 	}
 	result.Warnings = append(result.Warnings, unattestedVerifyWarnings(opts.Integrity)...)
 	result.Warnings = append(result.Warnings, manifestWarnings...)
+	var failures, warnings detailSample
+	warnings.protected = len(result.Warnings)
+	defer func() { result.FailedFilesOmitted = failures.omitted; result.WarningsOmitted = warnings.omitted }()
 
 	// Create a fresh, unguessable directory for every run. The parent is
 	// restricted to the privileged agent account by prepareRestoreWorkRoot.
@@ -448,7 +493,7 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 		return result, nil
 	}
 	if err := os.Chmod(restoreDir, 0o700); err != nil {
-		_ = os.RemoveAll(restoreDir)
+		removeRestoreScratch(restoreDir)
 		return nil, fmt.Errorf("restrict test-restore directory: %w", err)
 	}
 	result.RestorePath = restoreDir
@@ -466,50 +511,74 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 	// never share one: two entries that resolve to the same path (a
 	// case-only difference on a case-insensitive volume) would otherwise
 	// race on a single file and fail each other's checks.
-	files := snapshot.Files
-	destPaths, pathErrs := testRestoreDestinations(restoreDir, files)
-	providers.PrepareDownloads(provider, contentKeys(files))
-
-	// Restore each file, several at once. Workers write only their own
-	// outcomes[i]; the tally walks outcomes in manifest order.
-	outcomes := make([]fileCheckOutcome, len(files))
 	finished := 0
-	runFileChecks(runCtx, len(files), func(i int) {
-		outcomes[i] = restoreSnapshotFile(runCtx, provider, files[i], destPaths[i], pathErrs[i], opts.Integrity)
-		if outcomes[i].endsRun != nil {
-			endRun(outcomes[i].endsRun)
+	claims, err := newRestoreIndex(scratch)
+	if err != nil {
+		cleanup()
+		return result, err
+	}
+	defer claims.close()
+	offset := 0
+	err = entries.replay(func(files []SnapshotFile) error {
+		if runCtx.Err() != nil {
+			return runCtx.Err()
 		}
-	}, func(i int) {
-		if outcomes[i].state == fileNotChecked {
-			return
-		}
-		finished++
-		if opts.Progress != nil {
-			opts.Progress(finished, len(files))
-		}
-	})
 
-	for i, o := range outcomes {
-		switch o.state {
-		case fileVerified:
-			result.FilesVerified++
-			result.SizeBytes += o.size
-			result.Warnings = append(result.Warnings, o.warnings...)
-		case fileFailed:
-			result.FilesFailed++
-			result.FailedFiles = append(result.FailedFiles, files[i].BackupPath)
-			if result.Code == "" {
-				result.Code = o.code
+		destPaths, pathErrs, err := claimDestinations(restoreDir, files, offset, claims)
+		if err != nil {
+			return err
+		}
+		offset += len(files)
+		providers.PrepareDownloads(provider, contentKeys(files))
+
+		// Restore each file, several at once. Workers write only their own
+		// outcomes[i]; the tally walks outcomes in manifest order.
+		outcomes := make([]fileCheckOutcome, len(files))
+
+		runFileChecks(runCtx, len(files), func(i int) {
+			outcomes[i] = restoreSnapshotFile(runCtx, provider, files[i], destPaths[i], pathErrs[i], opts.Integrity)
+			if outcomes[i].endsRun != nil {
+				endRun(outcomes[i].endsRun)
+			}
+		}, func(i int) {
+			if outcomes[i].state == fileNotChecked {
+				return
+			}
+			finished++
+			if opts.Progress != nil {
+				opts.Progress(finished, entries.n)
+			}
+		})
+
+		for i, o := range outcomes {
+			switch o.state {
+			case fileVerified:
+				result.FilesVerified++
+				result.SizeBytes += o.size
+				result.Warnings = append(result.Warnings, o.warnings...)
+			case fileFailed:
+				result.FilesFailed++
+				result.FailedFiles = append(result.FailedFiles, files[i].BackupPath)
+				if result.Code == "" {
+					result.Code = o.code
+				}
 			}
 		}
-	}
 
+		failures.trim(&result.FailedFiles)
+		warnings.trim(&result.Warnings)
+		return nil
+	})
+	if err != nil && err != runCtx.Err() {
+		cleanup()
+		return result, err
+	}
 	if err := ctx.Err(); err != nil {
 		result.RestoreTimeSeconds = int(time.Since(start).Seconds())
 		cleanup()
 		return result, err
 	}
-	result.FilesUnchecked = countUnchecked(files, outcomes)
+	result.FilesUnchecked = entries.content - result.FilesVerified - result.FilesFailed
 
 	// Determine status
 	sessionLost := sessionLostCause(runCtx)
@@ -524,7 +593,7 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 		}
 		result.Code = ResultCodeStorageSessionLost
 		result.Error = sessionLostMessage("test restore", sessionLost,
-			result.FilesVerified, result.FilesFailed, countContentFiles(files))
+			result.FilesVerified, result.FilesFailed, entries.content)
 		log.Warn("test restore stopped: storage session ended; reporting partial counts",
 			"phase", "restore", "snapshotId", snapshotID,
 			"filesVerified", result.FilesVerified, "filesFailed", result.FilesFailed,
@@ -539,7 +608,7 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 			result.Status = "partial"
 		}
 		result.Error = timeBudgetMessage("test restore", opts.TimeBudget,
-			result.FilesVerified, result.FilesFailed, countContentFiles(files))
+			result.FilesVerified, result.FilesFailed, entries.content)
 		log.Warn("test restore stopped at its time budget; reporting partial counts",
 			"phase", "restore", "snapshotId", snapshotID,
 			"filesVerified", result.FilesVerified, "filesFailed", result.FilesFailed,
@@ -562,7 +631,7 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 		if result.Status == "passed" {
 			result.Status = "partial"
 		}
-		result.Warnings = append(result.Warnings, incompleteSnapshotWarning(snapshot))
+		result.Warnings = append([]string{incompleteSnapshotWarning(snapshot)}, result.Warnings...)
 		log.Warn("snapshot manifest reports files that never uploaded; test restore cannot be a pass",
 			"phase", "restore", "snapshotId", snapshotID,
 			"incompleteFiles", snapshot.IncompleteFiles,
@@ -581,6 +650,10 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 // test restore only proves each object round-trips, so the exact name is
 // immaterial, but two workers writing one file is not.
 func testRestoreDestinations(restoreDir string, files []SnapshotFile) ([]string, []error) {
+	d, e, _ := claimDestinations(restoreDir, files, 0, nil)
+	return d, e
+}
+func claimDestinations(restoreDir string, files []SnapshotFile, offset int, index *restoreIndex) ([]string, []error, error) {
 	dests := make([]string, len(files))
 	errs := make([]error, len(files))
 	claimed := make(map[string]bool, len(files))
@@ -595,14 +668,28 @@ func testRestoreDestinations(restoreDir string, files []SnapshotFile) ([]string,
 		}
 		dest := filepath.Join(restoreDir, relative)
 		key := strings.ToLower(dest)
-		if claimed[key] {
-			dest = fmt.Sprintf("%s.breeze-dup-%d", dest, i)
+		duplicate := claimed[key]
+		if index != nil {
+			v, err := index.get(key)
+			if err != nil {
+				return nil, nil, err
+			}
+			duplicate = v != ""
+		}
+		if duplicate {
+			dest = fmt.Sprintf("%s.breeze-dup-%d", dest, offset+i)
 			key = strings.ToLower(dest)
 		}
-		claimed[key] = true
+		if index != nil {
+			if err := index.put(key, "1"); err != nil {
+				return nil, nil, err
+			}
+		} else {
+			claimed[key] = true
+		}
 		dests[i] = dest
 	}
-	return dests, errs
+	return dests, errs, nil
 }
 
 // restoreSnapshotFile downloads one manifest entry to destPath and checks it
@@ -639,7 +726,7 @@ func CleanupRestoreDir(dirPath, workRoot string) error {
 		return err
 	}
 	if ephemeral {
-		defer func() { _ = os.RemoveAll(operationRoot) }()
+		defer removeRestoreScratch(operationRoot)
 		return errors.New("cleanup requires a configured restore work root")
 	}
 	relative, err := filepath.Rel(operationRoot, filepath.Clean(dirPath))

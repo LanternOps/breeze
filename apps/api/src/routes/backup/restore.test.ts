@@ -1638,7 +1638,7 @@ describe('restore routes', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.data.status).toBe('cancelled');
-    expect(queueBackupStopCommandMock).toHaveBeenCalledWith('device-1', { userId: 'user-1' });
+    expect(queueBackupStopCommandMock).toHaveBeenCalledWith('device-1', { userId: 'user-1', jobId: 'command-3' });
   });
 
   it('removes a pending restore dispatch before cancelling', async () => {

@@ -114,7 +114,7 @@ type BackupCommandResult struct {
 // Current/Total are bytes for backup_run; restore keeps its existing meaning
 // (see RestoreFromSnapshotContext's progress callback). FilesDone/FilesTotal
 // are populated for backup_run, backup_verify and backup_test_restore;
-// restore progress doesn't report a file count, hence omitempty. Verify and
+// restore reports completed files and bytes separately. Verify and
 // test-restore progress (phase "verifying" / "test_restore") carry manifest
 // entries finished in both Current/Total and FilesDone/FilesTotal.
 type BackupProgress struct {
@@ -124,6 +124,12 @@ type BackupProgress struct {
 	Total      int64  `json:"total"`   // bytes total
 	FilesDone  int    `json:"filesDone,omitempty"`
 	FilesTotal int    `json:"filesTotal,omitempty"`
+	// Completed restore counts, independent of the current phase's units.
+	// Pointers distinguish zero completed from a legacy helper.
+	FilesRestored *int   `json:"filesRestored,omitempty"`
+	BytesRestored *int64 `json:"bytesRestored,omitempty"`
+	// Cumulative restore I/O including checking and installation.
+	BytesProcessed int64 `json:"bytesProcessed,omitempty"`
 	// VerifiedFiles/VerifiedBytes (backup_run only) count files, and their
 	// source bytes, the run has finished checking before deciding whether to
 	// upload them: the resume pass over the checkpoint journal and the

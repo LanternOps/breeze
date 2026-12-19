@@ -457,11 +457,24 @@ func (c *sessionControl) controlRequest(ctx context.Context, op string, body any
 // TimeUntilDeadline implements providers.SessionWindow: the time left before
 // the session's deadline, on the control plane's clock (see serverNow).
 func (c *sessionControl) TimeUntilDeadline() time.Duration {
-	return c.desc.deadline.Sub(c.serverNow())
+	deadline := c.desc.deadline
+	if c.rollingRead() {
+		// Only a successful renewal from the control plane extends a read.
+		c.leaseMu.Lock()
+		if c.leaseExpiresAt.After(deadline) {
+			deadline = c.leaseExpiresAt
+		}
+		c.leaseMu.Unlock()
+	}
+	return deadline.Sub(c.serverNow())
+}
+
+func (c *sessionControl) rollingRead() bool {
+	return c.desc.Scope == "" && c.desc.RollingDeadline && c.canRenew
 }
 
 func (c *sessionControl) checkDeadline() error {
-	if !c.serverNow().Before(c.desc.deadline) {
+	if c.TimeUntilDeadline() <= 0 {
 		return c.markLost(errors.New("session deadline has passed"))
 	}
 	return nil
@@ -601,7 +614,7 @@ func (c *sessionControl) renewIfDue(ctx context.Context, force, afterBackoff boo
 		if err != nil || !expiresAt.After(now) {
 			return backoff(renewFailureBackoff), nil
 		}
-		if expiresAt.After(c.desc.deadline) {
+		if !c.rollingRead() && expiresAt.After(c.desc.deadline) {
 			expiresAt = c.desc.deadline
 		}
 		c.leaseExpiresAt = expiresAt

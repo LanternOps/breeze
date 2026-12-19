@@ -599,7 +599,7 @@ var (
 	publishTemporary = renameRelative
 )
 
-func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, winAttrs uint32, sec *SecurityApplier, removeSource bool, input *os.File) ([]error, error) {
+func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, winAttrs uint32, sec *SecurityApplier, removeSource bool, input *os.File, wrap func(io.Reader) io.Reader) ([]error, error) {
 	parent := base
 	if dir := filepath.Dir(relative); dir != "." {
 		parent = filepath.Join(base, dir)
@@ -677,13 +677,17 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 	if err != nil {
 		return nil, fmt.Errorf("open staging file: %w", err)
 	}
+	var content io.Reader = src
+	if wrap != nil {
+		content = wrap(content)
+	}
 	var holeWarn, copyErr error
 	if winAttrs&windows.FILE_ATTRIBUTE_SPARSE_FILE != 0 && sparseWarn == nil {
 		// #6446: the temporary really is sparse now, so recreate the holes
 		// instead of allocating every zero run the source left unallocated.
-		holeWarn, copyErr = copySparse(temp, tempHandle, src)
+		holeWarn, copyErr = copySparse(temp, tempHandle, content)
 	} else {
-		_, copyErr = io.Copy(temp, src)
+		_, copyErr = io.Copy(temp, content)
 	}
 	closeErr := src.Close()
 	if copyErr != nil {

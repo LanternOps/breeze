@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup"
@@ -587,6 +588,7 @@ func execBackupRestoreWithProgress(ctx context.Context, commandID string, payloa
 	}
 
 	cfg := backup.RestoreConfig{
+		SampleFailedFiles:       true,
 		SnapshotID:              p.SnapshotID,
 		TargetPath:              p.TargetPath,
 		SelectedPaths:           p.SelectedPaths,
@@ -595,28 +597,82 @@ func execBackupRestoreWithProgress(ctx context.Context, commandID string, payloa
 		AllowOverwriteOriginals: p.AllowOverwriteOriginals,
 	}
 
-	var progressFn backup.ProgressFunc
 	if conn != nil {
-		cmdID := commandID
-		if cmdID == "" {
-			cmdID = p.CommandID
+		if commandID == "" {
+			commandID = p.CommandID
 		}
-		progressFn = func(phase string, current, total int64, message string) {
-			progress := backupipc.BackupProgress{
-				CommandID: cmdID,
-				Phase:     phase,
-				Current:   current,
-				Total:     total,
-				Message:   message,
-			}
-			if err := conn.SendTyped("", backupipc.TypeBackupProgress, progress); err != nil {
-				slog.Warn("failed to send restore progress", "error", err.Error())
-			}
-		}
+		stop := startRestoreProgress(&cfg, conn, commandID)
+		defer stop()
 	}
-
-	result, err := backup.RestoreFromSnapshotContext(ctx, restoreProvider, cfg, progressFn)
+	result, err := backup.RestoreFromSnapshotContext(ctx, restoreProvider, cfg, nil)
 	return marshalRestoreResult(result, err)
+}
+
+func startRestoreProgress(cfg *backup.RestoreConfig, conn *ipc.Conn, commandID string) func() {
+	// Send the first event immediately and coalesce later updates. Flush the
+	// latest counters even if work stalls right after a file was installed.
+	updates := make(chan backupipc.BackupProgress, 1)
+	first := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var last time.Time
+		for frame := range updates {
+			if last.IsZero() {
+				close(first)
+			}
+			if delay := time.Second - time.Since(last); delay > 0 {
+				timer := time.NewTimer(delay)
+			wait:
+				for {
+					select {
+					case latest, ok := <-updates:
+						if !ok {
+							timer.Stop()
+							break wait
+						}
+						frame = latest
+					case <-timer.C:
+						break wait
+					}
+				}
+			}
+			if err := conn.SendTyped("", backupipc.TypeBackupProgress, frame); err != nil {
+				slog.Warn("Breeze could not send restore progress. The restore will continue.", "error", err.Error())
+			}
+			last = time.Now()
+		}
+	}()
+	var mu sync.Mutex
+	started, closed := false, false
+	cfg.OnProgress = func(phase string, current, total int64, message string, files int, size, processed int64) {
+		mu.Lock()
+		defer mu.Unlock()
+		if closed {
+			return
+		}
+		frame := backupipc.BackupProgress{CommandID: commandID, Phase: phase, Current: current, Total: total, Message: message, FilesRestored: &files, BytesRestored: &size, BytesProcessed: processed}
+		if !started {
+			started = true
+			updates <- frame
+			<-first // hand off the manifest phase before replacing any frame
+			return
+		}
+		// Restore serializes callbacks. Replace an unsent frame without
+		// waiting for the IPC connection.
+		select {
+		case <-updates:
+		default:
+		}
+		updates <- frame
+	}
+	return func() {
+		mu.Lock()
+		closed = true
+		close(updates)
+		mu.Unlock()
+		<-done
+	}
 }
 
 // verifyRunBudget bounds a backup_verify / backup_test_restore run whose
@@ -648,6 +704,10 @@ func verifyRunBudgetFor(timeoutMs int64) time.Duration {
 	return timeout - backupipc.VerifyRunMargin
 }
 
+// Set once at helper startup, before accepting any commands. Standalone
+// commands use the engine's private ephemeral directory.
+var agentHelper bool
+
 // verifyOptions builds the run options for a verify or test restore: the run
 // budget (callers pass verifyRunBudgetFor(req.TimeoutMs); zero or negative
 // means verifyRunBudget, never "unbounded"), and progress over conn (nil conn
@@ -657,10 +717,15 @@ func verifyOptions(conn *ipc.Conn, commandID, phase string, runBudget time.Durat
 		runBudget = verifyRunBudget
 	}
 	var send func(backupipc.BackupProgress)
+	var workRoot string
+	if agentHelper {
+		workRoot = backupRestoreWorkRoot()
+	}
 	if conn != nil {
 		send = func(p backupipc.BackupProgress) { sendBackupRunProgress(conn, commandID, p) }
 	}
 	return backup.VerifyOptions{
+		WorkRoot:   workRoot,
 		TimeBudget: runBudget,
 		Progress:   newVerifyProgressReporter(send, commandID, phase, verifyProgressInterval, time.Now),
 	}
@@ -726,7 +791,7 @@ func execBackupTestRestoreContext(ctx context.Context, commandID string, payload
 	}
 	opts := verifyOptions(conn, commandID, "test_restore", runBudget)
 	opts.Integrity = expectation
-	result, err := backup.TestRestoreWithOptions(ctx, restoreProvider, p.SnapshotID, backupRestoreWorkRoot(), opts)
+	result, err := backup.TestRestoreWithOptions(ctx, restoreProvider, p.SnapshotID, opts.WorkRoot, opts)
 	return marshalResult(result, err)
 }
 
@@ -745,7 +810,16 @@ func execBackupCleanup(payload json.RawMessage) backupipc.BackupCommandResult {
 
 func marshalRestoreResult(result *backup.RestoreResult, err error) backupipc.BackupCommandResult {
 	if err != nil {
-		return marshalResult(result, err)
+		if result == nil {
+			return fail(err.Error())
+		}
+		reply := marshalResult(result, nil)
+		reply.Success = false
+		reply.Stderr = err.Error()
+		if err == context.Canceled {
+			reply.Stderr = "The restore was cancelled. Files already restored remain in place."
+		}
+		return reply
 	}
 	if result == nil || result.Status == "completed" {
 		return marshalResult(result, nil)
