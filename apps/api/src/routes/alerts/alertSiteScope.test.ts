@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { alertSiteScopeByDeviceIds, alertSiteScopeCondition, alertTopologySiteGate } from './helpers';
+import { alertDevicesJoinOn, alertOwnedBySiteCondition, alertSiteScopeByDeviceIds, alertSiteScopeCondition, alertTopologySiteGate } from './helpers';
 
 describe('alert site predicate fails closed for org-level alerts', () => {
   const dialect = new PgDialect();
@@ -45,5 +45,20 @@ describe('join-free alert site predicates (M3-D6, PR #7117 T1)', () => {
     expect(alertTopologySiteGate(undefined)).toBeUndefined();
     expect(dialect.sqlToQuery(alertTopologySiteGate([])!).sql).toBe('"alerts"."topology_site_id" is null');
     expect(dialect.sqlToQuery(alertTopologySiteGate([site])!).sql).toBe('("alerts"."topology_site_id" is null or "alerts"."topology_site_id" in ($1))');
+  });
+});
+
+describe('alert owning-site filter (#14520)', () => {
+  const dialect = new PgDialect();
+  const site = '4e63ffb4-d8bf-451a-a0d1-26c0cf363583';
+  const org = '7d1f3c2a-5b6e-4f80-9a1b-2c3d4e5f6a7b';
+  it('joins devices on id and organization, so another organization\'s device never supplies a site', () => {
+    expect(dialect.sqlToQuery(alertDevicesJoinOn()).sql)
+      .toBe('("alerts"."device_id" = "devices"."id" and "alerts"."org_id" = "devices"."org_id")');
+  });
+  it('matches the owning site within the site\'s organization only', () => {
+    const query = dialect.sqlToQuery(alertOwnedBySiteCondition({ id: site, orgId: org }));
+    expect(query.sql).toBe('("alerts"."org_id" = $1 and coalesce("alerts"."topology_site_id", "devices"."site_id") = $2)');
+    expect(query.params).toEqual([org, site]);
   });
 });
