@@ -6,7 +6,7 @@ import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull, sql, t
 import { db, withDbTransaction } from '../../db';
 import { tickets, ticketComments, ticketAlertLinks, devices, organizations, users, alerts, ticketStatuses, contacts, actionIntents } from '../../db/schema';
 import { requireScope, requirePermission } from '../../middleware/auth';
-import { alertInSiteScope, deviceInSiteScope, ticketSiteScopeCondition } from './siteScope';
+import { alertInSiteScope, deviceInSiteScope, resolveTicketSiteFilter, ticketSiteScopeCondition } from './siteScope';
 import { unreadRepliesCondition, unreadReplyCounts, waitingForTechnicianCondition } from './replyFilters';
 import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
 import { ticketSearchCondition } from '../../services/ticketSearch';
@@ -342,6 +342,16 @@ ticketsRoutes.get(
         return c.json({ error: 'Device not found or access denied', code: ERROR_CODES.ACCESS_DENIED }, 403);
       }
       conditions.push(eq(tickets.deviceId, q.deviceId));
+    }
+    if (q.siteId) {
+      // #14528: tickets on this site's devices. 403 outside the caller's site
+      // allowlist, 404 for a site the caller cannot see (see the helper).
+      const siteFilter = await resolveTicketSiteFilter(auth, q.siteId);
+      if (!siteFilter.ok) {
+        const code = siteFilter.status === 403 ? ERROR_CODES.ACCESS_DENIED : ERROR_CODES.NOT_FOUND;
+        return c.json({ error: siteFilter.error, code }, siteFilter.status);
+      }
+      conditions.push(siteFilter.condition);
     }
     const siteCondition = ticketSiteScopeCondition(auth);
     if (siteCondition) conditions.push(siteCondition);
