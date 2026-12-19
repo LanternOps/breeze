@@ -2908,9 +2908,9 @@ export function validateToolInput(
  * can never run, because `executeTool` applies the same `validateToolInput`
  * when the approved action is released, so it must not be put to a human.
  *
- * A tool with no registered schema returns null: tenant (BYO MCP), extension
- * and flow tools validate on their own path, and release refuses a core tool
- * with no schema outright. Release keeps its own check either way.
+ * A tool with no registered schema returns null: tenant (BYO MCP), extension,
+ * flow and session-aware (Microsoft 365, Google Workspace) tools validate on
+ * their own path, as in chat. Release keeps its own check either way.
  */
 export function preApprovalToolInputRefusal(toolName: string, input: Record<string, unknown>): string | null {
   if (!Object.hasOwn(toolInputSchemas, toolName)) return null;

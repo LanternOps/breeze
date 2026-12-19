@@ -467,7 +467,11 @@ describe('assessment run-loop wiring (Wisp W05b)', () => {
     expect(final.to).toBe('completed');
     const outcome = final.patch.outcome as {
       assessment: { proposedActions: Array<{ toolName: string; input: Record<string, unknown> }> };
+      deniedActions: Array<{ tool: string; reason: string }>;
     };
+    expect(outcome.deniedActions).toEqual([{
+      tool: 'propose_action', reason: expect.stringMatching(/^disk_cleanup: Invalid input: .*paths are required for execute action/),
+    }]);
     expect(outcome.assessment.proposedActions).toEqual([
       expect.objectContaining({ toolName: 'disk_cleanup', input: expect.objectContaining({ paths: ['/tmp/old.log'] }) }),
     ]);

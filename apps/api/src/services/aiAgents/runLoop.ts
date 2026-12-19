@@ -1440,7 +1440,10 @@ export function createAgentRunPreToolUse(args: {
       if (toolName === 'propose_action') {
         const proposal = validated as { toolName: string; input: Record<string, unknown> };
         const inputRefusal = preApprovalToolInputRefusal(proposal.toolName, proposal.input);
-        if (inputRefusal) return { allowed: false, error: `invalid ${toolName} input: ${inputRefusal}` };
+        if (inputRefusal) {
+          outcome.deniedActions.push({ tool: toolName, reason: `${proposal.toolName}: ${inputRefusal}` });
+          return { allowed: false, error: `invalid ${toolName} input: ${inputRefusal}` };
+        }
       }
       return { allowed: true, context: runFrame };
     }
