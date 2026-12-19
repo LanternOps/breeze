@@ -313,6 +313,7 @@ import { startRedisMemoryMonitor, stopRedisMemoryMonitor } from './services/redi
 import { isBenignRejection, isRecoverablePostgresConnectionTeardown } from './services/rejectionSuppressions';
 import { partnerGuardWithExemptions } from './middleware/partnerGuard';
 import { buildHealthPayload } from './services/versionInfo';
+import { servingProbe } from './routes/servingProbe';
 import { warnOnVersionMismatch } from './services/versionMismatch';
 import {
   setWorkerReadinessTransitionHandler,
@@ -360,6 +361,8 @@ import {
   initializeAgentCommandRelayWorker,
   releaseAgentCommandRelayClaim,
   shutdownAgentCommandRelayWorker,
+  startAgentCommandRelayRecovery,
+  stopAgentCommandRelayRecovery,
 } from './jobs/agentCommandRelayWorker';
 import { shutdownAgentCommandRelayQueue } from './services/agentCommandRelay';
 import { stopAgentReconnectGrace } from './services/agentReconnectGrace';
@@ -367,7 +370,7 @@ import { stopAgentStopDelivery } from './services/agentStopDelivery';
 import { startAgentDisconnectSubscriber, stopAgentDisconnectSubscriber } from './services/agentDisconnectSubscriber';
 import { startClusterWaiterSubscriber, stopClusterWaiterSubscriber } from './services/clusterWaiters';
 import { startAgentSocketRecheck, stopAgentSocketRecheck } from './services/agentSocketRecheck';
-import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeRole, eventDispatchMode } from './config/env';
+import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeApiSlots, breezeRole, eventDispatchMode } from './config/env';
 import { wispActingInputsSummary, wispEnabled } from './config/env';
 import { installWispGrantHooks } from './services/wisp/grantLifecycle';
 import { logAiAgentsSubsystemState } from './services/aiAgents/subsystemState';
@@ -493,9 +496,39 @@ const readinessTiming = resolveReadinessTiming(
  */
 let warnedWorkersNeverStarted = false;
 
+/**
+ * #14533 (the decision on #14260): both readiness database probes in one
+ * context with one interactive permit, its acquisition bounded by the probe
+ * deadline and its statements (and idle time inside the transaction) by the
+ * same limit on the server. One per process. The whole context, COMMIT
+ * included, is bounded by twice that (readinessTiming.dbProbeDeadlineMs), the
+ * evaluator's own deadline for it:
+ * past it the permit is released and the backend terminated, so the next
+ * evaluation runs a fresh probe. `checkDatabaseConnectivity` and
+ * `checkDatabaseReadOnly` join the context it opens.
+ */
+const readinessDbProbeContext = <T>(work: () => Promise<T>): Promise<T> => {
+  // Read at call time, like runWithSystemDbAccess above: a test's partial mock
+  // of ./db may not define it (vitest throws on reading a missing mock export),
+  // and then each probe opens its own context.
+  let withProbeContext: typeof dbModule.withReadinessProbeDbContext | undefined;
+  try {
+    withProbeContext = dbModule.withReadinessProbeDbContext;
+  } catch {
+    withProbeContext = undefined;
+  }
+  if (typeof withProbeContext !== 'function') return work();
+  return withProbeContext(work, {
+    acquireTimeoutMs: readinessTiming.probeTimeoutMs,
+    statementTimeoutMs: readinessTiming.probeTimeoutMs,
+    deadlineMs: readinessTiming.dbProbeDeadlineMs,
+  });
+};
+
 const readiness = createReadinessEvaluator({
   checkDb: () => checkDatabaseConnectivity(),
   checkDbReadOnly: () => checkDatabaseReadOnly(),
+  dbProbeContext: readinessDbProbeContext,
   binarySyncPending: () => isBinarySyncDeferred(),
   checkRedis: () => checkRedisConnectivity(),
   workerRegistry: workerReadinessRegistry,
@@ -648,6 +681,14 @@ app.get('/health', (c) => {
 app.get('/health/live', (c) => {
   return c.json({ status: 'ok' });
 });
+
+// The probe of a proxy with several API upstreams (#14533): process-local. 503
+// until boot is complete and once shutdown has begun; nothing else. See
+// routes/servingProbe.ts and docs/operations/health-probes.md.
+app.get('/health/serving', servingProbe(() => ({
+  shuttingDown: shutdownInProgress,
+  bootComplete: servingBootComplete,
+})));
 
 // Both readiness paths are aliases of the same bounded, cached evaluator.
 // `/health` and `/health/live` above remain process-liveness probes.
@@ -1359,6 +1400,12 @@ const port = parseInt(process.env.API_PORT || '3001', 10);
 const workerStatus: Record<string, boolean> = {};
 let server: ReturnType<typeof serve> | null = null;
 let shutdownInProgress = false;
+/**
+ * #14533: boot has finished initializeWorkers(), whether or not the relay
+ * consumer started there. The server listens before that, so until then
+ * /health/serving answers 503 `starting`.
+ */
+let servingBootComplete = false;
 let auditRetryInterval: NodeJS.Timeout | null = null;
 let policyPredicatePass: PolicyPredicatePassHandle | null = null;
 
@@ -1589,6 +1636,10 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   // that is draining. Nor must a network retry of the boot sync (#11641).
   stopDeferredBinarySyncRetry();
   stopGithubSyncRetry();
+  // #14533 round 4: the relay recovery loop must not claim the shard or start
+  // a consumer while the process shuts down. No attempt starts after this; an
+  // attempt in flight is awaited by shutdownAgentCommandRelayWorker() later.
+  void stopAgentCommandRelayRecovery();
   if (auditRetryInterval) {
     clearInterval(auditRetryInterval);
     auditRetryInterval = null;
@@ -2466,6 +2517,25 @@ async function bootstrap(): Promise<void> {
   initializeDeviceEventHandlers();
 
   await initializeWorkers();
+  servingBootComplete = true;
+  // #14533 round 3: with slots, a relay consumer that did not start here (its
+  // start failed, or Redis was down) or later loses its shard is restarted
+  // with backoff. /health/serving does not wait for it. No slots: a no-op.
+  if (!shutdownInProgress) startAgentCommandRelayRecovery({
+    slotsConfigured: breezeApiSlots().length > 0,
+    relayRole: breezeRole() !== 'worker',
+    shuttingDown: () => shutdownInProgress,
+    redisAvailable: async () => {
+      const client = getRedis();
+      if (!client) return false;
+      try {
+        await client.ping();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  });
 
   // #11004: build the static AI tool surface (~340 Zod tool declarations, their
   // registry metadata and one throwaway SDK MCP server) now, so the first AI
