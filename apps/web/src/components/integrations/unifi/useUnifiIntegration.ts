@@ -249,7 +249,14 @@ export function useUnifiIntegration() {
         // Never show the API's raw message on its own ("unauthorized" tells the
         // user nothing). An auth failure names the keys; anything else is generic.
         setHostsRejectedKeys(rejectedKeyLabels(json));
-        setHostsError(t("unifiIntegration.hostsLoadFailed"));
+        // A 4xx is Breeze's own refusal ("Not connected", "Reconnect the
+        // integration") and its message is the guidance; a 5xx relays UniFi.
+        const message = (json as { message?: unknown }).message;
+        setHostsError(
+          res.status >= 400 && res.status < 500 && typeof message === "string" && message
+            ? message
+            : t("unifiIntegration.hostsLoadFailed"),
+        );
         return;
       }
       const parsed = parseHostsResponse(json);

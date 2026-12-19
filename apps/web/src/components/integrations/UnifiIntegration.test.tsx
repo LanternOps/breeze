@@ -133,6 +133,15 @@ describe("UnifiIntegration site mapping when the hosts fetch fails", () => {
     expect(screen.getByTestId("unifi-mapping-refresh")).toBeInTheDocument();
   });
 
+  it("a 4xx refusal keeps its own first-party message", async () => {
+    routeHostsFailure(
+      res({ success: false, message: "Reconnect the integration." }, false, 400),
+    );
+    render(<UnifiIntegration />);
+    const box = await screen.findByTestId("unifi-mapping-error");
+    expect(box.textContent).toContain("Reconnect the integration.");
+  });
+
   it("an older body with only a message still shows the generic text", async () => {
     routeHostsFailure(res({ success: false, message: "unauthorized" }, false, 502));
     render(<UnifiIntegration />);
