@@ -117,8 +117,9 @@ export default function SiteDetailsTab({ site, canWrite, isPartnerScope, draft, 
           <h2 className="text-lg font-semibold">{t('siteDetailPage.address.title')}</h2>
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <div className="space-y-2 md:col-span-2">
-              <label className="text-sm font-medium">{t('siteForm.fields.addressLine1')}</label>
+              <label htmlFor="site-detail-line1" className="text-sm font-medium">{t('siteForm.fields.addressLine1')}</label>
               <input
+                id="site-detail-line1"
                 value={draft.line1}
                 onChange={field('line1')}
                 placeholder={t('siteForm.placeholders.addressLine1')}
@@ -126,8 +127,9 @@ export default function SiteDetailsTab({ site, canWrite, isPartnerScope, draft, 
               />
             </div>
             <div className="space-y-2 md:col-span-2">
-              <label className="text-sm font-medium">{t('siteForm.fields.addressLine2')}</label>
+              <label htmlFor="site-detail-line2" className="text-sm font-medium">{t('siteForm.fields.addressLine2')}</label>
               <input
+                id="site-detail-line2"
                 value={draft.line2}
                 onChange={field('line2')}
                 placeholder={t('siteForm.placeholders.addressLine2')}
@@ -135,8 +137,9 @@ export default function SiteDetailsTab({ site, canWrite, isPartnerScope, draft, 
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">{t('siteForm.fields.city')}</label>
+              <label htmlFor="site-detail-city" className="text-sm font-medium">{t('siteForm.fields.city')}</label>
               <input
+                id="site-detail-city"
                 value={draft.city}
                 onChange={field('city')}
                 placeholder={t('siteForm.placeholders.city')}
@@ -144,8 +147,9 @@ export default function SiteDetailsTab({ site, canWrite, isPartnerScope, draft, 
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">{t('siteForm.fields.state')}</label>
+              <label htmlFor="site-detail-state" className="text-sm font-medium">{t('siteForm.fields.state')}</label>
               <input
+                id="site-detail-state"
                 value={draft.state}
                 onChange={field('state')}
                 placeholder={t('siteForm.placeholders.state')}
@@ -153,8 +157,9 @@ export default function SiteDetailsTab({ site, canWrite, isPartnerScope, draft, 
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">{t('siteForm.fields.postalCode')}</label>
+              <label htmlFor="site-detail-postalCode" className="text-sm font-medium">{t('siteForm.fields.postalCode')}</label>
               <input
+                id="site-detail-postalCode"
                 value={draft.postalCode}
                 onChange={field('postalCode')}
                 placeholder={t('siteForm.placeholders.postalCode')}
@@ -162,8 +167,9 @@ export default function SiteDetailsTab({ site, canWrite, isPartnerScope, draft, 
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">{t('siteForm.fields.country')}</label>
+              <label htmlFor="site-detail-country" className="text-sm font-medium">{t('siteForm.fields.country')}</label>
               <input
+                id="site-detail-country"
                 value={draft.country}
                 onChange={field('country')}
                 placeholder={t('siteForm.placeholders.country')}
@@ -193,8 +199,9 @@ export default function SiteDetailsTab({ site, canWrite, isPartnerScope, draft, 
           </div>
           <div className="mt-4 grid gap-4 md:grid-cols-3">
             <div className="space-y-2">
-              <label className="text-sm font-medium">{t('common:labels.name')}</label>
+              <label htmlFor="site-detail-contactName" className="text-sm font-medium">{t('common:labels.name')}</label>
               <input
+                id="site-detail-contactName"
                 value={draft.contactName}
                 onChange={field('contactName')}
                 placeholder={t('siteForm.placeholders.contactName')}
@@ -202,8 +209,9 @@ export default function SiteDetailsTab({ site, canWrite, isPartnerScope, draft, 
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">{t('siteForm.fields.email')}</label>
+              <label htmlFor="site-detail-contactEmail" className="text-sm font-medium">{t('siteForm.fields.email')}</label>
               <input
+                id="site-detail-contactEmail"
                 type="email"
                 value={draft.contactEmail}
                 onChange={field('contactEmail')}
@@ -212,8 +220,9 @@ export default function SiteDetailsTab({ site, canWrite, isPartnerScope, draft, 
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">{t('siteForm.fields.phone')}</label>
+              <label htmlFor="site-detail-contactPhone" className="text-sm font-medium">{t('siteForm.fields.phone')}</label>
               <input
+                id="site-detail-contactPhone"
                 value={draft.contactPhone}
                 onChange={field('contactPhone')}
                 placeholder={t('siteForm.placeholders.contactPhone')}

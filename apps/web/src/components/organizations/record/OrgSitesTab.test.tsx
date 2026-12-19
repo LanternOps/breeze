@@ -14,6 +14,11 @@ vi.mock('@/stores/auth', async () => {
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
+const granted = vi.hoisted(() => new Set<string>());
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => granted.has(`${r}:${a}`) }),
+}));
+
 const fetchMock = vi.mocked(fetchWithAuth);
 
 const RECORD_ORG = 'org-record-1';
@@ -32,6 +37,8 @@ const jsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Res
 describe('OrgSitesTab', () => {
   beforeEach(() => {
     fetchMock.mockReset();
+    granted.clear();
+    granted.add('sites:write');
     // The switcher points at a DIFFERENT org than the record — every request
     // this tab issues must still carry the record's own org.
     useOrgStore.setState({ currentOrgId: OTHER_ORG, allOrgs: false } as never);
@@ -95,6 +102,17 @@ describe('OrgSitesTab', () => {
 
     expect(navigateTo).toHaveBeenCalledWith('/settings/sites/site-1#details');
     expect(screen.queryByLabelText(/site name/i)).toBeNull();
+  });
+
+  it('offers Edit only with sites:write (#14565)', async () => {
+    granted.clear();
+    fetchMock.mockResolvedValue(jsonResponse({ data: [SITE] }));
+    const user = userEvent.setup();
+    render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+
+    await waitFor(() => expect(screen.getByTestId('site-row-site-1')).toBeTruthy());
+    await user.click(screen.getByTestId('site-site-1-menu'));
+    expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull();
   });
 
   it('tells the record page after a site delete (#12294)', async () => {

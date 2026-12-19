@@ -299,7 +299,7 @@ export interface PinnedDeviceListProps {
   orgId: string;
   orgName: string;
   /** The host's list settings and empty state. */
-  list: Pick<DeviceListViewProps, 'listId' | 'hashPrefix' | 'defaultColumns' | 'emptyState' | 'testId' | 'preset'>;
+  list: Pick<DeviceListViewProps, 'listId' | 'hashPrefix' | 'defaultColumns' | 'emptyState' | 'testId' | 'preset' | 'defaultClass'>;
 }
 
 /** The host's own list props, less those this page combines with its own (refresh, rows, denial). */
