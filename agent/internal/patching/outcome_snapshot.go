@@ -189,7 +189,7 @@ func readSnapshotFile(path string) (OutcomeSnapshot, error) {
 	if err != nil {
 		return OutcomeSnapshot{}, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(io.LimitReader(f, maxSnapshotFileBytes+1))
 	if err != nil {
 		return OutcomeSnapshot{}, err

@@ -33,7 +33,7 @@ func wingetFixture(t *testing.T, name string) scriptedWingetCall {
 	if err != nil {
 		t.Fatalf("read exit for %s: %v", name, err)
 	}
-	for _, line := range strings.Split(string(exitRaw), "\n") {
+	for line := range strings.SplitSeq(string(exitRaw), "\n") {
 		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "decimal_int32="); ok {
 			code, convErr := strconv.Atoi(v)
 			if convErr != nil {
@@ -68,7 +68,7 @@ func TestSystemReadPackageArgsMatchCapture(t *testing.T) {
 		t.Fatal("no argv: section")
 	}
 	var captured []string
-	for _, line := range strings.Split(strings.TrimSpace(list), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(list), "\n") {
 		captured = append(captured, strings.TrimSpace(line))
 	}
 	want := captured[1:] // drop winget.exe itself

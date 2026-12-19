@@ -507,9 +507,9 @@ func TestInstallVerifiedInvalidIDRunsNothing(t *testing.T) {
 
 func TestParseInstallerExitCode(t *testing.T) {
 	cases := map[string]*int{
-		"Installer failed with exit code: 1603":        intPtr(1603),
-		"installer failed with exit code: -2147024891": intPtr(-2147024891),
-		"Installer failed with exit code: 0x80070005":  intPtr(int(int32(-2147024891))),
+		"Installer failed with exit code: 1603":        new(1603),
+		"installer failed with exit code: -2147024891": new(-2147024891),
+		"Installer failed with exit code: 0x80070005":  new(int(int32(-2147024891))),
 		"Successfully installed":                       nil,
 		"Installer failed with exit code: banana":      nil,
 	}
@@ -520,8 +520,6 @@ func TestParseInstallerExitCode(t *testing.T) {
 		}
 	}
 }
-
-func intPtr(v int) *int { return &v }
 
 func deref(p *int) any {
 	if p == nil {
