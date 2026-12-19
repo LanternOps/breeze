@@ -148,6 +148,12 @@ const REGISTRY_DISPATCHED_COMMAND_TYPES = new Set([
   // baseline, whichever transport settles the command.
   'collect_audit_policy',
   'apply_audit_policy_baseline',
+  // #14129 (plan P6): patch installs and their outcomes. This route has no
+  // inline block for any of the three, so HTTP-polling agents never finalized
+  // a patch job device or reported an outcome.
+  'install_patches',
+  'verify_packages',
+  'repair_package',
 ]);
 
 const PAM_COMMAND_TYPES = new Set(['pam_apply_v2', 'pam_cleanup_v2']);

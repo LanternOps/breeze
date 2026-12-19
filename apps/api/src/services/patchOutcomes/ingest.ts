@@ -1,7 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
-  PATCH_OUTCOMES,
   installOutcomeEntrySchema,
   repairResultEntrySchema,
   verifyResultEntrySchema,
@@ -379,7 +378,3 @@ async function bindSettled(
   return { fields: parsed.data, ref, commandId: install.id, patchJobId: patchJobIdOf(install.payload) };
 }
 
-/** True when `value` is one of the outcome vocabulary's words. */
-export function isPatchOutcome(value: unknown): value is PatchOutcome {
-  return typeof value === 'string' && (PATCH_OUTCOMES as readonly string[]).includes(value);
-}

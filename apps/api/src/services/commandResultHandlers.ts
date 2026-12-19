@@ -74,7 +74,13 @@ import {
 // #5128 W3: patch installs can now be delivered days after the per-device BullMQ
 // task exited, so the agent's result must close the device out here rather than
 // through the executor's poll.
-import { handleInstallPatchesResult } from './patchJobFinalizer';
+// #14129: the same handler also records what each winget install did (outcomes,
+// broken installs); verify_packages and repair_package report outcomes too.
+import {
+  handleInstallPatchesWithOutcomes,
+  handleRepairPackageResult,
+  handleVerifyPackagesResult,
+} from './patchOutcomes/resultHandlers';
 // #6354 W02: caller verification's workstation tier. Both transports reach
 // this one leaf handler; it decides nothing itself (W01 applyDecision does).
 import { handleCallerVerifyResult } from './callerVerification/workstationResult';
@@ -1570,7 +1576,9 @@ export const commandResultHandlers: Record<string, CommandResultHandler> = {
   peripheral_policy_sync_v2: handlePeripheralPolicyV2Result,
   pam_apply_v2: handlePamActuationV2Result,
   pam_cleanup_v2: handlePamActuationV2Result,
-  install_patches: handleInstallPatchesResult,
+  install_patches: handleInstallPatchesWithOutcomes,
+  verify_packages: handleVerifyPackagesResult,
+  repair_package: handleRepairPackageResult,
   system_cleanup_run: handleSystemCleanupRunResult,
   filesystem_analysis: handleFilesystemAnalysisResult,
   [CommandTypes.COLLECT_AUDIT_POLICY]: handleCollectAuditPolicyResult,
