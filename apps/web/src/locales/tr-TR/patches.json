@@ -1,6 +1,7 @@
 {
   "patchApprovalModal": {
     "title": "Yamayı İncele",
+    "unapproveTitle": "Yama onayını kaldır",
     "close": "Kapat",
     "cancel": "İptal",
     "deferUntil": "Ertele",

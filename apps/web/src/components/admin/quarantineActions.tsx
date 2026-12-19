@@ -40,6 +40,9 @@ export function useQuarantineActions(onChanged: () => void | Promise<void>) {
     try {
       await runAction({
         request: () => fetchWithAuth(`/agents/${device.id}/approve`, { method: 'POST' }),
+        successMessage: device.hostname
+          ? t('admin.quarantinedDevices.success.approve', { hostname: device.hostname })
+          : t('admin.quarantinedDevices.success.approveNoName'),
         errorFallback: t('admin.quarantinedDevices.errors.approve'),
         onUnauthorized: handleSessionExpired,
       });
@@ -61,6 +64,9 @@ export function useQuarantineActions(onChanged: () => void | Promise<void>) {
     try {
       await runAction({
         request: () => fetchWithAuth(`/agents/${device.id}/deny`, { method: 'POST' }),
+        successMessage: device.hostname
+          ? t('admin.quarantinedDevices.success.deny', { hostname: device.hostname })
+          : t('admin.quarantinedDevices.success.denyNoName'),
         errorFallback: t('admin.quarantinedDevices.errors.deny'),
         onUnauthorized: handleSessionExpired,
       });

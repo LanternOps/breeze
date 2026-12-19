@@ -2374,6 +2374,7 @@
       "os": "OS",
       "status": "Status"
     },
+    "windowsOnlyNotice": "Apply is only available for Windows baselines, so Preview Changes is turned off for this baseline.",
     "selectedDevices": "{{selected}} of {{total}} devices selected",
     "actions": {
       "previewChanges": "Preview Changes",

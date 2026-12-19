@@ -2374,6 +2374,7 @@
       "os": "OS",
       "status": "Estado"
     },
+    "windowsOnlyNotice": "Aplicar solo está disponible para líneas base de Windows, por lo que Vista previa de cambios está desactivada para esta línea base.",
     "selectedDevices": "{{selected}} de dispositivos {{total}} seleccionados",
     "actions": {
       "previewChanges": "Vista previa de cambios",

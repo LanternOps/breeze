@@ -198,6 +198,12 @@
       "loading": "Karantinaya alınmış cihazlar yükleniyor...",
       "refresh": "Yenile",
       "retry": "Tekrar deneyin",
+      "success": {
+        "approve": "{{hostname}} onaylandı.",
+        "approveNoName": "Cihaz onaylandı.",
+        "deny": "{{hostname}} reddedildi.",
+        "denyNoName": "Cihaz reddedildi."
+      },
       "errors": {
         "fetch": "Karantinaya alınan cihazlar getirilemedi",
         "generic": "Bir hata oluştu",
