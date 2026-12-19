@@ -142,10 +142,14 @@
   # WebSocket upgrades on the API route, in a rotation of their own (#14533).
   # The @api route's paths and exact handler; multiApiTestTopology.test.ts
   # compares them. Below the @api matcher line on purpose: the slot and AI
-  # routes render-caddy-api-slots.sh adds go before that line, and win.
+  # routes render-caddy-api-slots.sh adds go before that line, and win. Both
+  # headers, as Node and Caddy's own proxy require before they treat a request
+  # as an upgrade: `Upgrade: websocket` without `Connection: Upgrade` is a
+  # plain request and takes the plain rotation.
   @apiUpgrade {
     path /api/* /s/* /health /health/* /ready /metrics/* /i/* /activate/*
     header_regexp Upgrade (?i)^websocket$
+    header_regexp Connection (?i)(^|,)\s*upgrade\s*(,|$)
   }
   handle @apiUpgrade {
     encode zstd gzip

@@ -2,8 +2,9 @@
  * The proxy's upstream block with two API processes (#14533, found by lab gate
  * L2 #14259): what takes a process out of the rotation, what happens to a
  * request sent to a process that has just died, how requests and agent
- * sockets are spread when the processes hold uneven numbers of sockets, and
- * when a starting process begins to answer the proxy's probe.
+ * sockets are spread when the processes hold uneven numbers of sockets, which
+ * requests count as WebSocket upgrades, and when a starting process begins to
+ * answer the proxy's probe.
  *
  * Two processes only: a reconnect storm after a kill (one survivor here) is
  * not shown; the uneven-socket case shows where new sockets go instead.
@@ -16,7 +17,7 @@ import { connect, type Socket } from 'node:net';
 import type Redis from 'ioredis';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
-  Admin, API_1, API_2, API_2_CONTAINER, docker, eventually, isReady, openRedis, ownerOf, PROXY, servedRequests, SimAgent,
+  Admin, API_1, API_2, API_2_CONTAINER, docker, eventually, isReady, metric, openRedis, ownerOf, PROXY, servedRequests, SimAgent,
   sleep, stackSettled,
 } from './stack';
 
@@ -33,6 +34,8 @@ const PROXY_CHECK_MS = 6_000;
 const COUNTED = '/health';
 const COUNTED_METHOD = 'HEAD';
 const served = (base: string) => servedRequests(base, COUNTED, true, COUNTED_METHOD);
+/** 1 while a process consumes its relay shard (jobs/agentCommandRelayWorker.ts, #14533). */
+const RELAY_RUNNING_METRIC = 'breeze_agent_command_relay_consumer_running';
 /** One counted request; its status. */
 const counted = (base: string) => status(`${base}${COUNTED}`, { method: COUNTED_METHOD });
 
@@ -183,14 +186,19 @@ describe('the proxy in front of two API processes (#14533)', () => {
       for (const proxy of apiSlotProxies) expect(proxy.health_checks).toBeUndefined();
     });
 
-    it('a starting process answers the probe only once its relay consumer runs', async () => {
+    it('a starting process answers the probe `starting` until its boot is complete, seen while it boots', async () => {
       docker('stop', API_2_CONTAINER);
-      const startedAt = new Date().toISOString();
-      // The window is short (about 35 ms here: the server listens, then boot
-      // starts the workers and the relay consumer last), so keep probes in
-      // flight from before the listener is up: those that connect while boot
-      // still runs are answered at its first await, inside the window.
+      // The window is short (tens of ms here: the server listens, then boot
+      // starts the workers, the relay consumer last), so keep probes in flight
+      // from before the listener is up: those that connect while boot still
+      // runs are answered at its first await, inside the window.
+      //
+      // Each poller reads the relay gauge right after its first 200. The relay
+      // consumer starts inside initializeWorkers(), before boot completes, so a
+      // 200 answered before boot completed would usually be followed by a 0.
+      // Read live, during the window, not from the logs afterwards.
       const answers: Array<{ serving: number; body: string }> = [];
+      const relayAfterFirstOk: number[] = [];
       let done = false;
       const poller = async () => {
         while (!done) {
@@ -198,7 +206,10 @@ describe('the proxy in front of two API processes (#14533)', () => {
             const res = await fetch(`${API_2}/health/serving`, { signal: AbortSignal.timeout(5_000) });
             const body = ((await res.json().catch(() => ({}))) as { status?: string }).status ?? '';
             answers.push({ serving: res.status, body });
-            if (res.status === 200) done = true;
+            if (res.status === 200) {
+              relayAfterFirstOk.push(await metric(API_2, RELAY_RUNNING_METRIC));
+              done = true;
+            }
           } catch {
             await sleep(2); // not listening yet
           }
@@ -210,15 +221,16 @@ describe('the proxy in front of two API processes (#14533)', () => {
       try {
         await Promise.all(pollers);
         clearTimeout(timeout);
-        const logs = docker('logs', '--since', startedAt, API_2_CONTAINER);
         const notServing: Record<string, number> = {};
         for (const a of answers) if (a.serving !== 200) notServing[`${a.serving} ${a.body}`] = (notServing[`${a.serving} ${a.body}`] ?? 0) + 1;
-        console.log(`[multi-api] api-2 starting: probe answers other than ok ${JSON.stringify(notServing)}`);
+        console.log(`[multi-api] api-2 starting: probe answers other than ok ${JSON.stringify(notServing)}, relay gauge after each first 200 ${JSON.stringify(relayAfterFirstOk)}`);
         expect(answers.some((a) => a.serving === 200 && a.body === 'ok'), 'the probe serves in the end').toBe(true);
-        // The server listened before boot had started the relay consumer, and the probe said so.
+        // The server listened before boot was complete, and the probe said so.
         expect(answers.filter((a) => a.serving === 503 && a.body === 'starting').length, '503 `starting` answers').toBeGreaterThan(0);
         expect(answers.filter((a) => a.serving !== 200).every((a) => a.serving === 503 && a.body === 'starting')).toBe(true);
-        expect(logs).toContain('[AgentCommandRelayWorker] Initialized');
+        // No 200 before boot had started the relay consumer.
+        expect(relayAfterFirstOk.length).toBeGreaterThan(0);
+        expect(relayAfterFirstOk.every((v) => v === 1), 'relay gauge read after a 200').toBe(true);
       } finally {
         done = true;
         clearTimeout(timeout);
@@ -287,17 +299,21 @@ describe('the proxy in front of two API processes (#14533)', () => {
       // answered 200 by api-1: Go's transport re-sends it on a new connection
       // to the dead process, that dial fails, and Caddy retries the dial
       // failure elsewhere.
-      const before = await served(API_1);
+      // GET, the method Go's transport replays; `GET /health/live` because
+      // nothing else sends it (the compose health check sends `GET /health`).
+      const servedGets = (base: string) => servedRequests(base, '/health/live', true, 'GET');
+      const before = await servedGets(API_1);
       docker('pause', API_2_CONTAINER);
       try {
         let answered = 0;
-        const answers = Promise.all([0, 1].map(() => counted(PROXY).then((s) => { answered += 1; return s; })));
+        const answers = Promise.all([0, 1].map(() =>
+          status(`${PROXY}/health/live`, { method: 'GET' }).then((s) => { answered += 1; return s; })));
         // Shorter than the proxy's 2 s check timeout, so api-2 is still picked.
         await sleep(500);
         expect(answered, 'round robin put one of the two on the frozen api-2').toBe(1);
         docker('kill', API_2_CONTAINER);
         const statuses = (await answers).sort();
-        const onApi1 = (await served(API_1)) - before;
+        const onApi1 = (await servedGets(API_1)) - before;
         console.log(`[multi-api] two GETs, one to a frozen process then killed: ${JSON.stringify(statuses)}, served by api-1 ${onApi1}`);
         expect(statuses).toEqual([200, 502]);
         expect(onApi1, 'the request the frozen process held is not replayed on api-1').toBe(1);
@@ -383,6 +399,12 @@ describe('the proxy in front of two API processes (#14533)', () => {
         expect(held.length + spare.length, 'the proxy put no socket on api-1').toBeLessThan(30);
       }
       for (const agent of spare) agent.close();
+      // The spare sockets are gone: closed here, and their presence on api-2 released.
+      expect(spare.map((a) => a.connected), 'the spare sockets are closed').toEqual(spare.map(() => false));
+      for (const agent of spare) {
+        await eventually('a spare socket\'s presence to be released', 15_000, async () =>
+          (await ownerOf(redis, agent.agentId)) === undefined || undefined);
+      }
       await sleep(1_000);
       // The six are still connected, on api-1, before anything is measured.
       const stillHeld = async () => {
@@ -434,5 +456,45 @@ describe('the proxy in front of two API processes (#14533)', () => {
       expect(upgrades[0], 'new sockets on api-1').toBeGreaterThanOrEqual(3);
       expect(upgrades[1], 'new sockets on api-2').toBeGreaterThanOrEqual(3);
     }, 240_000);
+  });
+
+  describe('item 3: what counts as a WebSocket upgrade', () => {
+    /** One request on a new raw connection, so no header is added or dropped on the way to the proxy. */
+    async function raw(base: string, request: string): Promise<number> {
+      const conn = await KeptConnection.open(base);
+      try {
+        conn.write(request);
+        return await conn.status();
+      } finally {
+        conn.close();
+      }
+    }
+
+    beforeAll(async () => {
+      await stackSettled();
+    });
+
+    it('`Upgrade: websocket` without `Connection: Upgrade` takes the plain rotation', async () => {
+      // Alternate a plain request (`HEAD /health`) with an Upgrade-only one
+      // (`HEAD /health/live`). In one rotation the two alternate, so each kind
+      // lands on one process only; if the Upgrade-only request had a rotation
+      // of its own it would alternate by itself and split 4/4.
+      const upgradeOnly = (base: string) => servedRequests(base, '/health/live', true, 'HEAD');
+      const before = {
+        plain: [await served(API_1), await served(API_2)],
+        upgradeOnly: [await upgradeOnly(API_1), await upgradeOnly(API_2)],
+      };
+      for (let i = 0; i < 8; i += 1) {
+        expect(await counted(PROXY)).toBe(200);
+        expect(await raw(PROXY, 'HEAD /health/live HTTP/1.1\r\nHost: api\r\nUpgrade: websocket\r\n\r\n')).toBe(200);
+      }
+      const plain = [(await served(API_1)) - before.plain[0]!, (await served(API_2)) - before.plain[1]!];
+      const upgrade = [(await upgradeOnly(API_1)) - before.upgradeOnly[0]!, (await upgradeOnly(API_2)) - before.upgradeOnly[1]!];
+      console.log(`[multi-api] alternating plain / Upgrade-only requests: plain api-1/api-2 ${plain.join('/')}, Upgrade-only ${upgrade.join('/')}`);
+      expect(plain[0]! + plain[1]!).toBe(8);
+      expect(upgrade[0]! + upgrade[1]!).toBe(8);
+      expect([...upgrade].sort(), 'Upgrade-only requests all on one process').toEqual([0, 8]);
+      expect(plain[0] === 0 ? upgrade[1] : upgrade[0], 'and not the process the plain requests went to').toBe(0);
+    }, 120_000);
   });
 });

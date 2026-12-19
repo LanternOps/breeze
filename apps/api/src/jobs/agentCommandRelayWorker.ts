@@ -771,7 +771,7 @@ interface RelayRecovery {
   wasRunning: boolean | null;
   /** Failed attempts since the consumer last ran. */
   failures: number;
-  redisAvailable: () => boolean;
+  redisAvailable: () => boolean | Promise<boolean>;
 }
 
 let recovery: RelayRecovery | null = null;
@@ -807,7 +807,9 @@ async function recoveryTick(state: RelayRecovery): Promise<void> {
     return;
   }
   // Not an attempt: Redis is down, so a claim could not be made. Look again soon.
-  if (!state.redisAvailable() || starting || pendingClaim) {
+  const redisUp = await Promise.resolve().then(state.redisAvailable).catch(() => false);
+  if (state.stopped) return;
+  if (!redisUp || starting || pendingClaim) {
     logRecoveryTransition(state, false);
     scheduleRecovery(state, RELAY_RECOVERY_CHECK_MS);
     return;
@@ -848,7 +850,8 @@ async function recoveryTick(state: RelayRecovery): Promise<void> {
 export function startAgentCommandRelayRecovery(options: {
   slotsConfigured: boolean;
   relayRole: boolean;
-  redisAvailable: () => boolean;
+  /** Redis answers now. A live check: a consumer started while Redis is down would only wait for it. */
+  redisAvailable: () => boolean | Promise<boolean>;
 }): boolean {
   if (!options.slotsConfigured || !options.relayRole || recovery) return false;
   const state: RelayRecovery = {

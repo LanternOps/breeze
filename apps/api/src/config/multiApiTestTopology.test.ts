@@ -301,9 +301,12 @@ describe('docker/Caddyfile.multi-api.test against docker/Caddyfile.prod', () => 
   it('balances WebSocket upgrades in a rotation of their own, through the API route\'s exact handler', () => {
     const site = block(test, SITE);
     const apiPaths = site.find((l) => l.startsWith('@api path '))!.slice('@api path '.length);
+    // Both headers, as Node and Caddy's own proxy require for an upgrade
+    // (round 3): `Upgrade: websocket` alone is a plain request.
     expect(block(site, '@apiUpgrade {')).toEqual([
       `path ${apiPaths}`,
       'header_regexp Upgrade (?i)^websocket$',
+      'header_regexp Connection (?i)(^|,)\\s*upgrade\\s*(,|$)',
     ]);
     expect(block(site, 'handle @apiUpgrade {')).toEqual(block(site, 'handle @api {'));
     expect(block(site, 'handle @apiUpgrade {').filter((l) => l === 'import api_pool')).toHaveLength(1);

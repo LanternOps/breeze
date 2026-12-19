@@ -2516,7 +2516,16 @@ async function bootstrap(): Promise<void> {
   startAgentCommandRelayRecovery({
     slotsConfigured: breezeApiSlots().length > 0,
     relayRole: breezeRole() !== 'worker',
-    redisAvailable: () => isRedisAvailable(),
+    redisAvailable: async () => {
+      const client = getRedis();
+      if (!client) return false;
+      try {
+        await client.ping();
+        return true;
+      } catch {
+        return false;
+      }
+    },
   });
 
   // #11004: build the static AI tool surface (~340 Zod tool declarations, their
