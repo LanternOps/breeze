@@ -1,0 +1,104 @@
+import { useMemo, type ReactNode } from 'react';
+import { FileText, Monitor, Ticket } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
+import { useJwtClaims } from '@/lib/authScope';
+import { formatAddress } from '@/lib/formatAddress';
+import { orgTickets, siteDevicesTab, sitePoliciesTab } from '@/lib/siteLinks';
+import { useOrgStore } from '@/stores/orgStore';
+import type { SiteRecordSite } from './SiteDevicesTab';
+
+function Fact({ label, testId, children }: { label: string; testId: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt>
+      <dd data-testid={testId} className="mt-1 text-sm">
+        {children}
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * The site record's landing tab: the site's facts, read-only (Details owns the
+ * editor), and the jump-off strip. W01 carries the entries that need no new
+ * read: the Devices and Policies tabs, and the organization's tickets.
+ */
+export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
+  const { t } = useTranslation('settings');
+  const claims = useJwtClaims();
+  const orgName = useOrgStore((s) => s.organizations.find((o) => o.id === site.orgId)?.name);
+
+  const address = formatAddress({
+    line1: site.address?.line1,
+    line2: site.address?.line2,
+    city: site.address?.city,
+    region: site.address?.state,
+    postalCode: site.address?.postalCode,
+    country: site.address?.country,
+  });
+  const contact = [site.contact?.name, site.contact?.email, site.contact?.phone].filter(
+    (v): v is string => typeof v === 'string' && v.trim() !== '',
+  );
+  const notSet = <span className="text-muted-foreground">{t('siteRecord.overview.notSet')}</span>;
+
+  const entries = useMemo<JumpOff[]>(() => {
+    // Until the token's scope resolves the tickets destination is unknown; omit
+    // it rather than guess a link the user's scope cannot open.
+    const ticketsHref =
+      claims.status === 'resolved' && claims.claims.scope
+        ? orgTickets(site.orgId, claims.claims.scope as 'partner' | 'organization' | 'system')
+        : null;
+    return [
+      {
+        id: 'devices',
+        label: t('siteDetailPage.tabs.devices'),
+        href: siteDevicesTab(site),
+        icon: <Monitor className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'policies',
+        label: t('siteDetailPage.tabs.policies'),
+        href: sitePoliciesTab(site.id),
+        icon: <FileText className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'tickets',
+        label: orgName ? t('siteRecord.overview.ticketsFor', { orgName }) : t('siteRecord.overview.ticketsForOrg'),
+        href: ticketsHref,
+        icon: <Ticket className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'tickets', action: 'read' },
+      },
+    ];
+  }, [claims, site, orgName, t]);
+
+  return (
+    <div className="space-y-6">
+      <RecordJumpOffs entries={entries} couldNotLoadLabel={t('siteRecord.overview.couldNotLoad')} />
+      <section className="rounded-lg border bg-card p-6 shadow-xs">
+        <h2 className="text-lg font-semibold">{t('siteRecord.overview.factsTitle')}</h2>
+        <dl data-testid="site-overview-facts" className="mt-4 grid gap-4 md:grid-cols-3">
+          <Fact label={t('siteDetailPage.address.title')} testId="site-overview-address">
+            {address || notSet}
+          </Fact>
+          <Fact label={t('siteForm.fields.timezone')} testId="site-overview-timezone">
+            {site.timezone || notSet}
+          </Fact>
+          <Fact label={t('siteForm.primaryContact')} testId="site-overview-contact">
+            {contact.length > 0 ? (
+              <span className="flex flex-col">
+                {contact.map((line) => (
+                  <span key={line}>{line}</span>
+                ))}
+              </span>
+            ) : (
+              notSet
+            )}
+          </Fact>
+        </dl>
+      </section>
+    </div>
+  );
+}

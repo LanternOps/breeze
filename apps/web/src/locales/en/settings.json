@@ -7465,9 +7465,6 @@
       "unsaved": "Unsaved changes",
       "savedAt": "Saved at {{time}}"
     },
-    "sidebar": {
-      "title": "Site Settings"
-    },
     "tabs": {
       "details": "Details",
       "policies": "Configuration Policies",
@@ -7492,7 +7489,8 @@
       "policy": "Policy",
       "selectPolicy": "Select a policy...",
       "assigning": "Assigning...",
-      "assign": "Assign Policy"
+      "assign": "Assign Policy",
+      "remove": "Remove policy assignment"
     },
     "devices": {
       "title": "Devices",
@@ -7500,6 +7498,31 @@
       "viewAll": "View all devices"
     },
     "allContactsLink": "All contacts for this customer"
+  },
+  "siteRecord": {
+    "tabs": {
+      "overview": "Overview"
+    },
+    "header": {
+      "scopeLine": "The header shows {{currentOrg}}; this page shows {{orgName}}",
+      "scopeLineAll": "The header shows all organizations; this page shows {{orgName}}",
+      "edit": "Edit"
+    },
+    "states": {
+      "forbiddenTitle": "You do not have access to this site",
+      "forbiddenDescription": "This site is outside your organization or the sites you can open. Ask an administrator if you need access.",
+      "notFoundTitle": "This site was not found",
+      "notFoundDescription": "It may have been deleted, or the link may be wrong.",
+      "errorTitle": "Could not load this site",
+      "errorDescription": "Something went wrong while reading the site. Try again."
+    },
+    "overview": {
+      "factsTitle": "Site details",
+      "notSet": "Not set",
+      "ticketsFor": "Tickets for {{orgName}}",
+      "ticketsForOrg": "Organization tickets",
+      "couldNotLoad": "Could not load"
+    }
   },
   "siteForm": {
     "description": "Only the site name is required. Address and contact are optional — you can fill these in later.",

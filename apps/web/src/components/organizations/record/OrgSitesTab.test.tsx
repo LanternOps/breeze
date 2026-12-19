@@ -83,6 +83,20 @@ describe('OrgSitesTab', () => {
     await waitFor(() => expect(onSitesChanged).toHaveBeenCalledTimes(1));
   });
 
+  it('Edit navigates to the site record on its Details tab and does not open the edit modal', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: [SITE] }));
+    const user = userEvent.setup();
+    render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+
+    await waitFor(() => expect(screen.getByTestId('site-row-site-1')).toBeTruthy());
+    vi.mocked(navigateTo).mockClear();
+    await user.click(screen.getByTestId('site-site-1-menu'));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+
+    expect(navigateTo).toHaveBeenCalledWith('/settings/sites/site-1#details');
+    expect(screen.queryByLabelText(/site name/i)).toBeNull();
+  });
+
   it('tells the record page after a site delete (#12294)', async () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
       init?.method === 'DELETE' ? jsonResponse({ success: true }) : jsonResponse({ data: [{ ...SITE, deviceCount: 0 }] }));

@@ -6,6 +6,7 @@ import SiteModals from './SiteModals';
 import { useSiteCrud } from './useSiteCrud';
 import { siteDevicesHref } from '../contracts/deviceCoverageLinks';
 import { navigateTo } from '@/lib/navigation';
+import { siteRecordHref } from '@/lib/siteLinks';
 import { usePermissions } from '../../lib/permissions';
 import { handleSessionExpired } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -98,7 +99,7 @@ export default function SitesPage() {
         <SiteList
           sites={sites}
           onAddSite={canWrite ? openAdd : undefined}
-          onEdit={canWrite ? siteCrud.openEdit : undefined}
+          onEdit={canWrite ? (site) => void navigateTo(siteRecordHref(site.id, 'details') ?? `/settings/sites/${site.id}#details`) : undefined}
           onDelete={canWrite ? siteCrud.openDelete : undefined}
           onSiteClick={(site) => void navigateTo(`/settings/sites/${site.id}`)}
           showOrgColumn={showOrgColumn}

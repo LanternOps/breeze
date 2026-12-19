@@ -7407,9 +7407,6 @@
       "unsaved": "Cambios no guardados",
       "savedAt": "Guardado en {{time}}"
     },
-    "sidebar": {
-      "title": "Configuración del sitio"
-    },
     "tabs": {
       "details": "Detalles",
       "policies": "Políticas de configuración",
@@ -7434,7 +7431,8 @@
       "policy": "Política",
       "selectPolicy": "Seleccione una política...",
       "assigning": "Asignando...",
-      "assign": "Asignar política"
+      "assign": "Asignar política",
+      "remove": "Quitar la asignación de política"
     },
     "devices": {
       "title": "Dispositivos",
@@ -7442,6 +7440,31 @@
       "viewAll": "Ver todos los dispositivos"
     },
     "allContactsLink": "Todos los contactos de este cliente"
+  },
+  "siteRecord": {
+    "tabs": {
+      "overview": "Resumen"
+    },
+    "header": {
+      "scopeLine": "El encabezado muestra {{currentOrg}}; esta página muestra {{orgName}}",
+      "scopeLineAll": "El encabezado muestra todas las organizaciones; esta página muestra {{orgName}}",
+      "edit": "Editar"
+    },
+    "states": {
+      "forbiddenTitle": "No tienes acceso a este sitio",
+      "forbiddenDescription": "Este sitio está fuera de tu organización o de los sitios que puedes abrir. Pide acceso a un administrador si lo necesitas.",
+      "notFoundTitle": "No se encontró este sitio",
+      "notFoundDescription": "Puede que se haya eliminado, o que el enlace sea incorrecto.",
+      "errorTitle": "No se pudo cargar este sitio",
+      "errorDescription": "Algo salió mal al leer el sitio. Inténtalo de nuevo."
+    },
+    "overview": {
+      "factsTitle": "Detalles del sitio",
+      "notSet": "Sin definir",
+      "ticketsFor": "Tickets de {{orgName}}",
+      "ticketsForOrg": "Tickets de la organización",
+      "couldNotLoad": "No se pudo cargar"
+    }
   },
   "siteForm": {
     "description": "Sólo se requiere el nombre del sitio. La dirección y el contacto son opcionales; puede completarlos más tarde.",

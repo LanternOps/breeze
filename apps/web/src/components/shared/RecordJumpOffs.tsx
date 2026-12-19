@@ -1,0 +1,75 @@
+import type { JSX, ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { usePermissions } from '@/lib/permissions';
+import type { PermissionAction, PermissionResource } from '@breeze/shared';
+
+export interface JumpOff {
+  /** Stable id; becomes the `record-jump-off-<id>` test id. */
+  id: string;
+  label: string;
+  /** From a link producer (`lib/siteLinks.ts`); an entry with no href is not drawn. */
+  href: string | null;
+  icon?: ReactNode;
+  /** An entry without this grant is absent, not disabled. */
+  permission?: { resource: PermissionResource; action: PermissionAction };
+  /** Drawn only when given. Must equal the row total the link opens. */
+  count?: number;
+  /** The count's read failed: say so, keep the link, offer Retry. */
+  countFailed?: boolean;
+  onRetry?: () => void;
+}
+
+const TILE_CLASS =
+  'block rounded-lg border bg-card p-4 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
+
+/**
+ * The jump-off strip of a record's Overview (spec §4.3): one tile per
+ * destination, in the organization overview's stat-tile style. Shared by the
+ * site Overview and (W10) the organization Overview.
+ */
+export default function RecordJumpOffs({
+  entries,
+  couldNotLoadLabel,
+}: {
+  entries: JumpOff[];
+  couldNotLoadLabel: string;
+}): JSX.Element {
+  const { t } = useTranslation('common');
+  const { can } = usePermissions();
+  const visible = entries.filter((e) => e.href && (!e.permission || can(e.permission.resource, e.permission.action)));
+
+  return (
+    <div data-testid="record-jump-offs" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {visible.map((entry) => (
+        <div key={entry.id} className="flex flex-col gap-1">
+          <a href={entry.href ?? undefined} data-testid={`record-jump-off-${entry.id}`} className={TILE_CLASS}>
+            <span className="flex items-center gap-2 text-sm font-medium">
+              {entry.icon}
+              {entry.label}
+            </span>
+            {!entry.countFailed && typeof entry.count === 'number' && (
+              <span data-testid={`record-jump-off-${entry.id}-count`} className="mt-2 block text-2xl font-semibold">
+                {entry.count}
+              </span>
+            )}
+          </a>
+          {entry.countFailed && (
+            <p className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
+              <span>{couldNotLoadLabel}</span>
+              {entry.onRetry && (
+                <button
+                  type="button"
+                  data-testid={`record-jump-off-${entry.id}-retry`}
+                  onClick={entry.onRetry}
+                  className="underline hover:text-foreground"
+                >
+                  {t('actions.retry')}
+                </button>
+              )}
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}

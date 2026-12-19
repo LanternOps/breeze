@@ -7470,9 +7470,6 @@
       "unsaved": "Kaydedilmemiş değişiklikler",
       "savedAt": "{{time}} adresinde kaydedildi"
     },
-    "sidebar": {
-      "title": "Site Ayarları"
-    },
     "tabs": {
       "details": "Ayrıntılar",
       "policies": "Yapılandırma Politikaları",
@@ -7497,7 +7494,8 @@
       "policy": "Politika",
       "selectPolicy": "Bir politika seçin...",
       "assigning": "Atanıyor...",
-      "assign": "Politika Ata"
+      "assign": "Politika Ata",
+      "remove": "İlke atamasını kaldır"
     },
     "devices": {
       "title": "Cihazlar\nBu siteye atanmış ",
@@ -7505,6 +7503,31 @@
       "viewAll": "Tüm cihazları görüntüle"
     },
     "allContactsLink": "Bu müşterinin tüm kişileri"
+  },
+  "siteRecord": {
+    "tabs": {
+      "overview": "Genel bakış"
+    },
+    "header": {
+      "scopeLine": "Üst bilgi {{currentOrg}} kuruluşunu gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+      "scopeLineAll": "Üst bilgi tüm kuruluşları gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+      "edit": "Düzenle"
+    },
+    "states": {
+      "forbiddenTitle": "Bu siteye erişiminiz yok",
+      "forbiddenDescription": "Bu site, kuruluşunuzun veya açabileceğiniz sitelerin dışında. Gerekirse bir yöneticiden erişim isteyin.",
+      "notFoundTitle": "Bu site bulunamadı",
+      "notFoundDescription": "Silinmiş olabilir veya bağlantı yanlış olabilir.",
+      "errorTitle": "Bu site yüklenemedi",
+      "errorDescription": "Site okunurken bir şeyler ters gitti. Tekrar deneyin."
+    },
+    "overview": {
+      "factsTitle": "Site ayrıntıları",
+      "notSet": "Ayarlanmadı",
+      "ticketsFor": "{{orgName}} kayıtları",
+      "ticketsForOrg": "Kuruluş kayıtları",
+      "couldNotLoad": "Yüklenemedi"
+    }
   },
   "siteForm": {
     "description": "Yalnızca site adı gereklidir. Adres ve iletişim bilgileri isteğe bağlıdır; bunları daha sonra doldurabilirsiniz.",
