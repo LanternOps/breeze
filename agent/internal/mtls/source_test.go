@@ -3,6 +3,7 @@ package mtls_test
 import (
 	"crypto/tls"
 	"net/http"
+	"sync"
 	"testing"
 
 	"github.com/breeze-rmm/agent/internal/ech"
@@ -111,14 +112,18 @@ func TestRotatingTransportDoesNotReuseConnectionAfterPromotion(t *testing.T) {
 			src.Store(a.TLS)
 			client := &http.Client{Transport: mtls.NewRotatingTransport(src, plainTransport)}
 
-			srv.ExpectPresented(t, client, a, "first request")
-			srv.ExpectPresented(t, client, a, "second request before promotion")
+			major := 1
+			if h2 {
+				major = 2
+			}
+			srv.ExpectProto(t, client, a, major, "first request")
+			srv.ExpectProto(t, client, a, major, "second request before promotion")
 			if n := srv.Conns(); n != 1 {
 				t.Fatalf("connections before promotion = %d, want 1 (keep-alive reuse is the precondition)", n)
 			}
 
 			src.Store(b.TLS)
-			srv.ExpectPresented(t, client, b, "first request after promotion")
+			srv.ExpectProto(t, client, b, major, "first request after promotion")
 			if n := srv.Conns(); n != 2 {
 				t.Fatalf("connections after promotion = %d, want 2", n)
 			}
@@ -144,8 +149,40 @@ func TestRotatingTransportFollowsBackToBackRotations(t *testing.T) {
 	srv.ExpectPresented(t, client, c, "after two rotations")
 
 	srv.AcceptOnly(b)
-	client.CloseIdleConnections() // force a new handshake; the server checks only there
-	if err := mtlstest.Get(client, srv.URL); err == nil {
-		t.Fatal("a server that accepts only the intermediate certificate B still served the client after it moved to C")
+	srv.ExpectRefused(t, client, "client on the intermediate certificate B")
+}
+
+// Requests racing promotions: no data race, every request succeeds, and once
+// the promotions stop the client presents the last certificate.
+func TestRotatingTransportConcurrentPromotions(t *testing.T) {
+	certs := []mtlstest.Cert{mtlstest.NewCert(t, "A"), mtlstest.NewCert(t, "B"), mtlstest.NewCert(t, "C")}
+	srv := mtlstest.NewServer(t, true, true)
+	src := mtls.NewClientCertSource(srv.ClientTemplate())
+	src.Store(certs[0].TLS)
+	client := &http.Client{Transport: mtls.NewRotatingTransport(src, plainTransport)}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 64)
+	for range 4 {
+		wg.Go(func() {
+			for range 15 {
+				if err := mtlstest.Get(client, srv.URL); err != nil {
+					errs <- err
+					return
+				}
+			}
+		})
 	}
+	for i := range 30 {
+		src.Store(certs[i%len(certs)].TLS)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("request during promotions: %v", err)
+	}
+
+	last := certs[29%len(certs)]
+	srv.AcceptOnly(last)
+	srv.ExpectPresented(t, client, last, "after concurrent promotions")
 }

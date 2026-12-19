@@ -56,6 +56,7 @@ func startupClientCertSource(cfg *config.Config, template *tls.Config) *mtls.Cli
 		return src
 	}
 	if cfg.MtlsKeyPEM == "" {
+		log.Warn("mTLS certificate is configured without its private key; continuing without mTLS")
 		return src
 	}
 	if err := src.StorePEM(cfg.MtlsCertPEM, cfg.MtlsKeyPEM); err != nil {

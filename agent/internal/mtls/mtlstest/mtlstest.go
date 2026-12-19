@@ -224,6 +224,42 @@ func (s *Server) ExpectPresented(t testing.TB, c *http.Client, want Cert, what s
 	}
 }
 
+// ExpectRefused fails t unless a GET on c, over a new connection, is refused
+// at the handshake: the request fails and never reaches the handler.
+func (s *Server) ExpectRefused(t testing.TB, c *http.Client, what string) {
+	t.Helper()
+	c.CloseIdleConnections() // the server checks the certificate only at the handshake
+	before, conns := s.Requests(), s.Conns()
+	if err := Get(c, s.URL); err == nil {
+		t.Fatalf("%s: a server that does not accept this certificate served the request", what)
+	}
+	if s.Requests() != before {
+		t.Fatalf("%s: the request failed but reached the handler; it was not a handshake refusal", what)
+	}
+	if s.Conns() == conns {
+		t.Fatalf("%s: no connection reached the server; the failure was not a refusal by it", what)
+	}
+}
+
+// ExpectProto fails t unless a GET on c succeeds over HTTP major version
+// major and presents want.
+func (s *Server) ExpectProto(t testing.TB, c *http.Client, want Cert, major int, what string) {
+	t.Helper()
+	resp, err := c.Get(s.URL)
+	if err != nil {
+		t.Fatalf("%s: request failed: %v", what, err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	if resp.ProtoMajor != major {
+		t.Fatalf("%s: protocol HTTP/%d, want HTTP/%d", what, resp.ProtoMajor, major)
+	}
+	got, _ := s.Last()
+	if !bytes.Equal(got, want.DER()) {
+		t.Fatalf("%s: server saw %s, want %s", what, describe(got), want.TLS.Leaf.Subject.CommonName)
+	}
+}
+
 func describe(der []byte) string {
 	if der == nil {
 		return "no client certificate"

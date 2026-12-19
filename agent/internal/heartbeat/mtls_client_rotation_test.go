@@ -2,8 +2,12 @@ package heartbeat
 
 import (
 	"net/http"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/spf13/viper"
 
 	"github.com/breeze-rmm/agent/internal/config"
 	"github.com/breeze-rmm/agent/internal/ech"
@@ -59,10 +63,7 @@ func (r *rotationRig) issue(next mtlstest.Cert) {
 
 func (r *rotationRig) expectRefused(t *testing.T, c *http.Client, what string) {
 	t.Helper()
-	c.CloseIdleConnections()
-	if err := mtlstest.Get(c, r.tls.URL); err == nil {
-		t.Fatalf("%s: a server that accepts only the retired certificate still served it", what)
-	}
+	r.tls.ExpectRefused(t, c, what)
 }
 
 func TestConfirmedRenewalReachesAuxiliaryClients(t *testing.T) {
@@ -113,10 +114,16 @@ func TestPendingCertificateNotPresentedByAuxiliaryClients(t *testing.T) {
 	r := newRotationRig(t, &a, true)
 	r.issue(b)
 
+	// Written by the server's handler goroutine, read by the test goroutine.
+	var probeMu sync.Mutex
 	var duringConfirm []string
+	probes := 0
 	r.renewal.onConfirm = func() {
+		probeMu.Lock()
+		defer probeMu.Unlock()
 		r.tls.AcceptOnly() // record, do not refuse
 		for what, c := range map[string]*http.Client{"heartbeat": r.h.httpClient(), "auxiliary": r.aux} {
+			probes++
 			c.CloseIdleConnections()
 			if err := mtlstest.Get(c, r.tls.URL); err != nil {
 				duringConfirm = append(duringConfirm, what+": "+err.Error())
@@ -142,6 +149,11 @@ func TestPendingCertificateNotPresentedByAuxiliaryClients(t *testing.T) {
 	r.h.reconcilePendingMTLSCert()
 	if r.h.config.MtlsCertPEM != b.CertPEM {
 		t.Fatal("the retried confirmation did not promote B")
+	}
+	probeMu.Lock()
+	defer probeMu.Unlock()
+	if probes != 4 {
+		t.Fatalf("clients probed during confirmation = %d, want 4 (2 clients x 2 confirm attempts): the check did not run", probes)
 	}
 	for _, msg := range duringConfirm {
 		t.Error(msg)
@@ -230,4 +242,38 @@ func TestNewWithVersionReadsTheSharedHolder(t *testing.T) {
 	src.Store(b.TLS)
 	client.CloseIdleConnections()
 	srv.ExpectPresented(t, client, b, "same heartbeat client, new connection")
+}
+
+// A confirmed certificate whose local save fails is not promoted yet, so it
+// must not reach the holder either: every client keeps presenting A until the
+// retry promotes it.
+func TestFailedPromotionSaveLeavesClientsOnCurrentCertificate(t *testing.T) {
+	a := mtlstest.NewCert(t, "A")
+	b := mtlstest.NewCert(t, "B")
+	r := newRotationRig(t, &a, true)
+	r.issue(b)
+	cfgPath := viper.ConfigFileUsed()
+
+	// Stage B durably (confirmation refused), then make the promotion's save
+	// fail when the retried confirmation succeeds.
+	r.renewal.confirmStatus = http.StatusInternalServerError
+	r.h.handleCertRenewal()
+	r.renewal.confirmStatus = 0
+	viper.SetConfigFile(filepath.Join(cfgPath, "not-a-directory", "agent.yaml"))
+	r.h.reconcilePendingMTLSCert()
+	if _, confirm, _ := r.renewal.counts(); confirm != 2 {
+		t.Fatalf("confirm calls = %d, want 2: the promotion was never attempted", confirm)
+	}
+	if r.h.config.PendingMTLSCertificate != b.CertPEM {
+		t.Fatal("B is not left pending after the failed save; the rig did not exercise the failure")
+	}
+	if r.src.Current() != a.TLS {
+		t.Fatal("a certificate whose promotion failed to save reached the shared holder")
+	}
+	r.tls.ExpectPresented(t, r.aux, a, "auxiliary after a failed promotion save")
+
+	viper.SetConfigFile(cfgPath)
+	r.h.reconcilePendingMTLSCert()
+	r.tls.AcceptOnly(b)
+	r.tls.ExpectPresented(t, r.aux, b, "auxiliary after the retried promotion")
 }

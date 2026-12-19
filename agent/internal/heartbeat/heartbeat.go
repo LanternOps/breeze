@@ -7228,7 +7228,7 @@ func (h *Heartbeat) buildExpiredCertRecoveryProof(renewClient *api.Client, devic
 func (h *Heartbeat) promoteLegacyCertImmediately(m *api.MtlsCertData) {
 	cert, err := mtls.LoadClientCert(m.Certificate, m.PrivateKey)
 	if err != nil {
-		log.Error("failed to build TLS config from renewed cert", "error", err.Error())
+		log.Error("renewed mTLS cert/key pair failed to load", "error", err.Error())
 		return
 	}
 
@@ -7470,7 +7470,7 @@ func (h *Heartbeat) promotePendingMTLSCert(certPEM, keyPEM string) {
 
 	cert, err := mtls.LoadClientCert(certPEM, keyPEM)
 	if err != nil {
-		log.Error("promoted mTLS cert/key failed to build a TLS config; NOT promoting, keeping current certificate", "error", err.Error())
+		log.Error("promoted mTLS cert/key pair failed to load; NOT promoting, keeping current certificate", "error", err.Error())
 		return
 	}
 

@@ -35,7 +35,8 @@ func NewClientCertSource(template *tls.Config) *ClientCertSource {
 }
 
 // Store makes cert the certificate presented by every new handshake. A nil
-// cert means "present none". Each call starts a new generation.
+// cert means "present none". Each call starts a new generation. Callers store
+// only a certificate the server has made active, never a pending one.
 func (s *ClientCertSource) Store(cert *tls.Certificate) {
 	s.mu.Lock()
 	s.cert = cert
@@ -122,15 +123,18 @@ type RotatingTransport struct {
 }
 
 // NewRotatingTransport returns a RotatingTransport. build receives a fresh
-// src.TLSConfig() each time a transport is (re)built.
+// src.TLSConfig() each time a transport is (re)built and must return a
+// non-nil transport.
 func NewRotatingTransport(src *ClientCertSource, build func(*tls.Config) *http.Transport) *RotatingTransport {
 	return &RotatingTransport{src: src, build: build}
 }
 
 func (t *RotatingTransport) current() *http.Transport {
-	gen := t.src.Generation()
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	// Read under t.mu so a caller holding an older generation cannot replace
+	// a transport another caller just built for a newer one.
+	gen := t.src.Generation()
 	if t.cur != nil && t.gen == gen {
 		return t.cur
 	}
