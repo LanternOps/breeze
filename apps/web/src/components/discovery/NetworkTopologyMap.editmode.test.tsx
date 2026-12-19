@@ -192,6 +192,30 @@ describe('NetworkTopologyMap edit mode (#1728 phase 4)', () => {
     expect(handleActionError).not.toHaveBeenCalled();
   });
 
+  it('#14564: with a site, a manual node is created in that site, not guessed from the nodes on screen', async () => {
+    canMock.mockReturnValue(true);
+    const user = userEvent.setup();
+
+    // Every loaded node belongs to site-1; the map is opened for site-2, which has none yet.
+    render(<NetworkTopologyMap siteId="site-2" />);
+
+    await user.click(await screen.findByTestId('topology-edit-toggle'));
+    fetchWithAuth.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ id: 'n2', role: 'switch', label: 'Switch', kind: 'manual' })
+    } as unknown as Response);
+
+    const add = await screen.findByTestId('topology-add-node-switch');
+    expect(add).toBeEnabled();
+    await user.click(add);
+
+    await waitFor(() => {
+      const postCall = fetchWithAuth.mock.calls.find(([url]) => url === '/discovery/topology/manual-node');
+      expect(postCall).toBeTruthy();
+      expect(JSON.parse((postCall![1] as { body?: string }).body ?? '{}').siteId).toBe('site-2');
+    });
+  });
+
   it('keeps the manual-node API label canonical when the UI is in pt-BR', async () => {
     canMock.mockReturnValue(true);
     await loadLocale('pt-BR');

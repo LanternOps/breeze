@@ -638,6 +638,9 @@
       "nodeAdded": "Nœud ajouté",
       "nodeRemoved": "Nœud supprimé"
     },
+    "status": {
+      "warning": "Avertissement"
+    },
     "title": "Topologie du réseau",
     "tryAgain": "Réessayer",
     "vlan": "VLAN {{vlan}}",

@@ -425,3 +425,105 @@ describe('NetworkTopologyMap', () => {
   });
 });
 import '@/lib/i18n';
+
+// #14564: the map opened under a site chip (the fallback when the site's topology
+// explorer is off) draws only that site. GET /discovery/topology has no site
+// parameter, so the map narrows the organization's payload itself.
+describe('NetworkTopologyMap — one site (#14564)', () => {
+  const SITE_A = 'site-a';
+  const SITE_B = 'site-b';
+  const twoSites = {
+    subnets: ['10.0.1.0/24', '10.0.2.0/24'],
+    layout: [
+      { nodeType: 'discovered_asset', nodeId: 'a-switch', x: 10, y: 10, pinned: false },
+      { nodeType: 'discovered_asset', nodeId: 'b-switch', x: 20, y: 20, pinned: false }
+    ],
+    edges: [
+      { id: 'e-aa', source: 'a-gw', target: 'a-switch', method: 'lldp' },
+      { id: 'e-bb', source: 'b-gw', target: 'b-switch', method: 'lldp' }
+    ],
+    nodes: [
+      { id: 'a-gw', label: 'a-gateway', type: 'router', status: 'online', ipAddress: '10.0.1.1', siteId: SITE_A },
+      { id: 'a-switch', label: 'a-switch', type: 'switch', status: 'warning', ipAddress: '10.0.1.2', siteId: SITE_A },
+      { id: 'b-gw', label: 'b-gateway', type: 'router', status: 'online', ipAddress: '10.0.2.1', siteId: SITE_B },
+      { id: 'b-switch', label: 'b-switch', type: 'switch', status: 'online', ipAddress: '10.0.2.2', siteId: SITE_B },
+      { id: 'no-site', label: 'no-site-host', type: 'workstation', status: 'online', ipAddress: '10.0.3.9' }
+    ]
+  };
+
+  beforeEach(() => {
+    fetchWithAuth.mockReset();
+    cytoscapeFactory.mockClear();
+    canMock.mockReturnValue(false);
+    if (!window.ResizeObserver) {
+      window.ResizeObserver = class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+    }
+  });
+
+  function canvasIds(): string[] {
+    const calls = cytoscapeFactory.mock.calls;
+    const cfg = calls.length ? (calls[calls.length - 1][0] as { elements?: Array<{ data: { id: string } }> }) : undefined;
+    return (cfg?.elements ?? []).map((el) => el.data.id);
+  }
+
+  it('with a site, draws only that site: its nodes, the edges between them and their subnets', async () => {
+    mockTopologyResponse(twoSites);
+
+    render(<NetworkTopologyMap siteId={SITE_A} />);
+
+    expect(await screen.findByTestId('topology-device-row-a-gw')).toBeInTheDocument();
+    expect(screen.getByTestId('topology-device-row-a-switch')).toBeInTheDocument();
+    // Another site's node, and a node with no site, never appear under a site.
+    expect(screen.queryByTestId('topology-device-row-b-gw')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('topology-device-row-b-switch')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('topology-device-row-no-site')).not.toBeInTheDocument();
+
+    await waitFor(() => expect(cytoscapeFactory).toHaveBeenCalled());
+    const ids = canvasIds();
+    expect(ids).toEqual(expect.arrayContaining(['a-gw', 'a-switch', 'e-aa', 'group:10.0.1.0/24']));
+    expect(ids).not.toContain('b-gw');
+    expect(ids).not.toContain('b-switch');
+    expect(ids).not.toContain('no-site');
+    expect(ids).not.toContain('e-bb');
+    expect(ids).not.toContain('group:10.0.2.0/24');
+    // The read itself is unchanged: the endpoint takes no site parameter.
+    expect(fetchWithAuth).toHaveBeenCalledWith('/discovery/topology');
+  });
+
+  it('without a site, draws the whole organization as before, nodes with no site included', async () => {
+    mockTopologyResponse(twoSites);
+
+    render(<NetworkTopologyMap />);
+
+    expect(await screen.findByTestId('topology-device-row-a-gw')).toBeInTheDocument();
+    for (const id of ['a-switch', 'b-gw', 'b-switch', 'no-site']) {
+      expect(screen.getByTestId(`topology-device-row-${id}`)).toBeInTheDocument();
+    }
+    await waitFor(() => expect(cytoscapeFactory).toHaveBeenCalled());
+    expect(canvasIds()).toEqual(expect.arrayContaining(['e-aa', 'e-bb', 'group:10.0.1.0/24', 'group:10.0.2.0/24']));
+  });
+
+  it('a site with no nodes yet shows the empty map, not the organization', async () => {
+    mockTopologyResponse(twoSites);
+
+    render(<NetworkTopologyMap siteId="site-empty" />);
+
+    expect(await screen.findByTestId('topology-cytoscape')).toBeInTheDocument();
+    expect(screen.queryByTestId('topology-device-list')).not.toBeInTheDocument();
+  });
+
+  it('names the warning status in the legend and the device list instead of showing its key', async () => {
+    mockTopologyResponse(twoSites);
+
+    render(<NetworkTopologyMap siteId={SITE_A} />);
+
+    const legend = await screen.findByTestId('topology-legend');
+    expect(legend).toHaveTextContent('Warning');
+    expect(screen.queryAllByText('networkTopologyMap.status.warning')).toHaveLength(0);
+    expect(screen.getByTestId('topology-device-row-a-switch')).toHaveTextContent('Warning');
+  });
+});

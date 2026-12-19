@@ -855,7 +855,17 @@ export default function DiscoveryPage() {
 
       {activeTab === 'topology' && (readsAllowed || keepViewWhileResolving) && (
         <>
-          <TopologyEntry sites={sites} organization={{ currentOrgId, selectOrganization }} legacy={<NetworkTopologyMap onNodeClick={(nodeId) => setTopologyAssetId(nodeId)} />} />
+          {/* The fallback map (explorer off for the site) draws the page's site, or the whole
+              organization when the hash names none (#14564). A site picked in the entry's own
+              select is pending here while the entry stays mounted: the map waits for it rather
+              than read and draw the organization under that site's chip. */}
+          <TopologyEntry
+            sites={sites}
+            organization={{ currentOrgId, selectOrganization }}
+            legacy={readsAllowed
+              ? <NetworkTopologyMap siteId={siteFromHash.siteId} onNodeClick={(nodeId) => setTopologyAssetId(nodeId)} />
+              : <p role="status" className="text-sm text-muted-foreground">{t('networkTopologyMap.loading')}</p>}
+          />
           {topologyAssetId && (
             <AssetDetailModal
               open={!!topologyAssetId}
