@@ -276,6 +276,17 @@
       "descending": "Descending",
       "sortBy": "Sort by {{label}}",
       "sortByWithDirection": "Sort by {{label}}, {{direction}}"
+    },
+    "siteScope": {
+      "label": "Site: {{name}}",
+      "loading": "Loading site…",
+      "remove": "Remove site filter",
+      "forbidden": "You do not have access to this site",
+      "notFound": "This site was not found",
+      "error": "Could not load this site",
+      "mismatch": "{{site}} is not in {{orgName}}",
+      "mismatchAll": "{{site}} is not in the selected organization",
+      "noRows": "Remove the site filter to see this organization's list."
     }
   },
   "dashboard": {
@@ -854,7 +865,11 @@
       },
       "numberHint": "{{mod}}1–9 to open",
       "thisCustomerOnly": "This customer only",
-      "partnerWide": "Partner-wide"
+      "partnerWide": "Partner-wide",
+      "siteTabs": {
+        "policies": "Configuration Policies",
+        "details": "Details"
+      }
     },
     "notifications": {
       "replyToast": {

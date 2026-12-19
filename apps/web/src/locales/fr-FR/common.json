@@ -276,6 +276,17 @@
       "descending": "Décroissant",
       "sortBy": "Trier par {{label}}",
       "sortByWithDirection": "Trier par {{label}}, {{direction}}"
+    },
+    "siteScope": {
+      "label": "Emplacement : {{name}}",
+      "loading": "Chargement de l’emplacement…",
+      "remove": "Supprimer le filtre d’emplacement",
+      "forbidden": "Vous n’avez pas accès à cet emplacement",
+      "notFound": "Cet emplacement est introuvable",
+      "error": "Impossible de charger cet emplacement",
+      "mismatch": "{{site}} n’appartient pas à {{orgName}}",
+      "mismatchAll": "{{site}} n’appartient pas à l’organisation sélectionnée",
+      "noRows": "Supprimez le filtre d’emplacement pour afficher la liste de cette organisation."
     }
   },
   "dashboard": {
@@ -854,7 +865,11 @@
       },
       "numberHint": "{{mod}}1–9 pour ouvrir",
       "thisCustomerOnly": "Ce client uniquement",
-      "partnerWide": "Tout le partenaire"
+      "partnerWide": "Tout le partenaire",
+      "siteTabs": {
+        "policies": "Politiques de configuration",
+        "details": "Détails"
+      }
     },
     "notifications": {
       "replyToast": {

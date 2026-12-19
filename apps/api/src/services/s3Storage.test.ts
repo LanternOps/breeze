@@ -35,10 +35,13 @@ vi.mock('@aws-sdk/s3-request-presigner', () => ({
   getSignedUrl: vi.fn(async () => 'https://signed.example.com/object'),
 }));
 
-vi.mock('node:fs', () => ({
-  createReadStream: vi.fn(() => ({})),
-  statSync: vi.fn(() => ({ size: 42 })),
-}));
+vi.mock('node:fs', async () => {
+  const { EventEmitter } = await import('node:events');
+  return {
+    createReadStream: vi.fn(() => Object.assign(new EventEmitter(), { destroy: vi.fn(), pipe: vi.fn() })),
+    statSync: vi.fn(() => ({ size: 42 })),
+  };
+});
 
 const ORIGINAL_ENV = { ...process.env };
 

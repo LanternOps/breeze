@@ -4,6 +4,7 @@
  */
 export const DEVICE_LIST_SECURITY_STATUS_SORT_KEYS = [
   'securityStatus.status',
+  'securityStatus.antivirusStatus',
   'securityStatus.riskLevel',
   'securityStatus.provider',
   'securityStatus.realTimeProtection',

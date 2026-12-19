@@ -883,7 +883,10 @@ describe('I. the runner pre-hook never touches user RBAC', () => {
       deadlineMs: Date.now() + 60_000,
     });
     const callsBeforeExplicitProposal = createActionIntentMock.mock.calls.length;
-    const proposed = await proposeHook('manage_services', { action: 'restart' });
+    // #14490: a proposal must pass the tool's input schema to be filed.
+    const proposed = await proposeHook('manage_services', {
+      action: 'restart', deviceId: '00000000-0000-4000-8000-0000000000d1', serviceName: 'Spooler',
+    });
     expect(proposed).toEqual({ allowed: false, error: PROPOSAL_RECORDED_TEXT });
     expect(createActionIntentMock).toHaveBeenCalledTimes(callsBeforeExplicitProposal + 1);
 

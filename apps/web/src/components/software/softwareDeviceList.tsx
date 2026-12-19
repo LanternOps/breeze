@@ -38,7 +38,7 @@ export function softwareInclude(name: string, vendor: string | null | undefined)
  * Devices page does not read the projection, so the link uses the catalog's
  * software fields for the same application.
  */
-export function softwareInstalledPreset(name: string, vendor: string | null | undefined) {
+export function softwareInstalledPreset(name: string, vendor: string | null | undefined, siteId?: string) {
   const filter: FilterConditionGroup = {
     operator: 'AND',
     conditions: [{ field: 'software.app.installed', operator: 'equals', value: true }],
@@ -46,6 +46,11 @@ export function softwareInstalledPreset(name: string, vendor: string | null | un
   // The catalog has no "vendor is empty" match, so for an application that reports no vendor the link is a superset.
   const catalog: FilterConditionGroup['conditions'] = [{ field: 'software.installed', operator: 'equals', value: name }];
   if (vendor) catalog.push({ field: 'software.vendor', operator: 'equals', value: vendor });
+  // The inventory on one site (#14521): the drawer and its Devices link list that site's devices only.
+  if (siteId) {
+    filter.conditions.push({ field: 'siteId', operator: 'equals', value: siteId });
+    catalog.push({ field: 'siteId', operator: 'equals', value: siteId });
+  }
   return {
     filter,
     label: i18n.t('policies:software.deviceDrawer.devicesWith', { name }),
@@ -113,4 +118,25 @@ export function closeDrawerHash(currentHash: string): string {
   const owned: Record<string, string[] | null> = { app: null, vendor: null };
   for (const key of LIST_KEYS) owned[key] = null;
   return writeHashKeys(currentHash, owned, TABS);
+}
+
+/**
+ * The site key in the inventory hash (`#inventory&site=<id>`, #14521), exactly
+ * as spelled, or null when there is none. Not shape-checked here: a malformed
+ * key must reach the site resolver and show "not found", never fall back to the
+ * unfiltered list.
+ */
+export function readSiteHash(hash: string): string | null {
+  return parseHashGrammar(hash, TABS).params.site?.join(',') || null;
+}
+
+/** The hash (no leading `#`) with the site removed; the tab, the drawer and every other key stay. */
+export function withoutSiteHash(hash: string): string {
+  const base = parseHashGrammar(hash, TABS).tab === null ? `#inventory&${hash.replace(/^#/, '')}` : hash;
+  return writeHashKeys(base, { site: null }, TABS).replace(/^#/, '');
+}
+
+/** The inventory on one site (no leading `#`). */
+export function inventorySiteHash(siteId: string): string {
+  return writeHashKeys('#inventory', { site: [siteId] }, TABS).replace(/^#/, '');
 }

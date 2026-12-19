@@ -364,3 +364,64 @@ describe('NetworkChangesPanel linked device', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 });
+
+describe('NetworkChangesPanel site from the hash (#14519)', () => {
+  const changeUrls = () =>
+    fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/network/changes'));
+
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    mockEndpoints({ profiles: [], changes: [] });
+  });
+
+  it('seeds the site dropdown from the hash', async () => {
+    render(<NetworkChangesPanel {...baseProps} siteId="site-2" onSiteChange={vi.fn()} />);
+    expect((screen.getByLabelText('Site') as HTMLSelectElement).value).toBe('site-2');
+    await waitFor(() => expect(changeUrls().length).toBeGreaterThan(0));
+    expect(changeUrls().every((url) => url.includes('siteId=site-2'))).toBe(true);
+  });
+
+  it('changing the dropdown writes the hash', async () => {
+    const onSiteChange = vi.fn();
+    render(<NetworkChangesPanel {...baseProps} siteId="site-2" onSiteChange={onSiteChange} />);
+    fireEvent.change(screen.getByLabelText('Site'), { target: { value: 'site-1' } });
+    expect(onSiteChange).toHaveBeenCalledWith('site-1');
+    fireEvent.change(screen.getByLabelText('Site'), { target: { value: 'all' } });
+    expect(onSiteChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('reads nothing while the page holds reads', async () => {
+    const { rerender } = render(<NetworkChangesPanel {...baseProps} siteId="site-2" onSiteChange={vi.fn()} readsHeld />);
+    await act(async () => {});
+    expect(fetchWithAuthMock).not.toHaveBeenCalled();
+
+    rerender(<NetworkChangesPanel {...baseProps} siteId="site-2" onSiteChange={vi.fn()} readsHeld={false} />);
+    await waitFor(() => expect(changeUrls().length).toBeGreaterThan(0));
+    expect(changeUrls().every((url) => url.includes('siteId=site-2'))).toBe(true);
+  });
+
+  it('an answer for the previous site does not land once the page holds reads', async () => {
+    let answer: (r: Response) => void = () => {};
+    fetchWithAuthMock.mockImplementation((url: string) => {
+      if (url.startsWith('/network/changes')) return new Promise<Response>((resolve) => { answer = resolve; });
+      return Promise.resolve(jsonResponse({ data: [] }));
+    });
+    const { rerender } = render(<NetworkChangesPanel {...baseProps} siteId="site-2" onSiteChange={vi.fn()} />);
+    await waitFor(() => expect(changeUrls().length).toBe(1));
+
+    rerender(<NetworkChangesPanel {...baseProps} siteId="site-1" onSiteChange={vi.fn()} readsHeld />);
+    await act(async () => answer(jsonResponse({ data: [{ id: 'evt-stale', orgId: 'org-1', siteId: 'site-2', eventType: 'new_device', ipAddress: '192.0.2.10', detectedAt: '2026-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z', acknowledged: false }] })));
+
+    expect(screen.queryByText('192.0.2.10')).not.toBeInTheDocument();
+  });
+
+  it('shows no rows from the previous filter while the page holds reads', async () => {
+    const row = { id: 'evt-1', orgId: 'org-1', siteId: 'site-2', eventType: 'new_device', ipAddress: '192.0.2.20', detectedAt: '2026-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z', acknowledged: false };
+    mockEndpoints({ profiles: [], changes: [row] });
+    const { rerender } = render(<NetworkChangesPanel {...baseProps} siteId="site-2" onSiteChange={vi.fn()} />);
+    expect((await screen.findAllByText('192.0.2.20')).length).toBeGreaterThan(0);
+
+    rerender(<NetworkChangesPanel {...baseProps} siteId="site-1" onSiteChange={vi.fn()} readsHeld />);
+    await waitFor(() => expect(screen.queryByText('192.0.2.20')).not.toBeInTheDocument());
+  });
+});

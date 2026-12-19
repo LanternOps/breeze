@@ -22,7 +22,7 @@ import {
   type DevicePatchEffectiveApproval,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
-import type { OSType } from './DeviceList';
+import type { OSType } from './deviceTypes';
 import PatchInstallHistory from '../patches/PatchInstallHistory';
 import DeviceVendorUpdatesSection from './DeviceVendorUpdatesSection';
 import { widthPercentClass } from '@/lib/utils';

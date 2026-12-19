@@ -39,6 +39,7 @@ import {
 import { requestedPatchIdsSchema } from '../services/patchJobRequestedPatchIds';
 import { dispatchDeviceCommand, type DispatchDeviceCommandResult } from '../services/dispatchDeviceCommand';
 import { findEarlierPatchInstall } from '../services/patchInstallRedelivery';
+import type { CommandResultAfterCommit } from '../services/commandResultHandlers';
 import {
   deliveryTtlMs,
   type OfflinePolicy,
@@ -46,6 +47,8 @@ import {
 import {
   checkAndFinalizeJob,
   finalizePatchJobDevice,
+  finalizePatchJobDeviceDeliveringAfterCommit,
+  releaseStrandedPatchRestart,
   type ApprovedPatchRef,
   type PatchDeviceContext,
   type PatchDeviceTerminal,
@@ -1156,10 +1159,14 @@ async function processExecuteDevice(data: ExecutePatchJobDeviceData): Promise<un
         }
       }
       const finalCommand = await pollForPatchCommandResult(prep.commandId);
-      if (finalCommand === PATCH_POLL_EXHAUSTED) {
-        return runWithSystemDbAccess(() => handOffRunningDevice(data, prep));
-      }
-      return runWithSystemDbAccess(() => recordDeviceExecution(data, prep, finalCommand));
+      const owed: OwedRestart = {};
+      const recorded = await runWithSystemDbAccess(() => (finalCommand === PATCH_POLL_EXHAUSTED
+        ? handOffRunningDevice(data, prep, owed)
+        : recordDeviceExecution(data, prep, finalCommand, owed)));
+      // The restart the recording owes, now that its transaction has committed, in a follow-up turn for the agent
+      // as a result handler's (#14423).
+      if (owed.afterCommit) await owed.afterCommit.run();
+      return recorded;
     }
     default:
       return prep satisfies never;
@@ -1229,6 +1236,11 @@ async function prepareDeviceExecution(
     return { kind: 'parent_not_started' };
   }
   if (!patchJob || patchJob.status !== 'running') {
+    // A retried task whose earlier run recorded the device and then died before writing the restart it owed: the
+    // recording may also have finalised the job (#14423). Never for a job an operator cancelled.
+    if (patchJob && patchJob.status !== 'cancelled' && patchJob.orgId === orgId) {
+      await releaseStrandedPatchRestart(patchJobId, deviceId);
+    }
     return JOB_NOT_RUNNING_SKIP;
   }
 
@@ -1268,7 +1280,9 @@ async function prepareDeviceExecution(
   const earlier = await findEarlierPatchInstall(patchJobId, deviceId);
   if (earlier.kind === 'recorded') {
     // The device already has result rows for this job: the door that wrote
-    // them (queued delivery, a result, a cancel) owns the rest.
+    // them (queued delivery, a result, a cancel) owns the rest, except a
+    // restart an earlier run claimed and died before writing (#14423).
+    await releaseStrandedPatchRestart(patchJobId, deviceId);
     return { kind: 'skipped', skipped: true, reason: 'Install already sent for this job and device' };
   }
   if (earlier.kind === 'in_flight') {
@@ -1953,6 +1967,7 @@ async function pollForPatchCommandResult(commandId: string) {
 async function handOffRunningDevice(
   data: ExecutePatchJobDeviceData,
   prep: PreparedDeviceExecution,
+  owed: OwedRestart,
 ): Promise<unknown> {
   const queued = await recordDeviceQueued(data.patchJobId, data.deviceId, prep.approvedPatches);
   if (!queued) {
@@ -1978,7 +1993,7 @@ async function handOffRunningDevice(
 
   const latest = await readPatchCommand(prep.commandId);
   if (!latest || TERMINAL_COMMAND_STATUSES.has(latest.status)) {
-    return recordDeviceExecution(data, prep, latest ?? null);
+    return recordDeviceExecution(data, prep, latest ?? null, owed);
   }
 
   console.log(
@@ -1994,6 +2009,13 @@ async function handOffRunningDevice(
 }
 
 /**
+ * The restart a recorded result owes (#14423). `recordDeviceExecution` writes its row through the caller's system
+ * transaction and leaves the push here; the caller runs it once that transaction has committed, with no DB context
+ * held. Never pushed for a recording that rolled back.
+ */
+type OwedRestart = { afterCommit?: CommandResultAfterCommit };
+
+/**
  * Thin wrapper over the shared finalizer (#5128 W3). Everything that used to
  * live here — result parsing, the per-patch `patch_job_results` writes, the
  * #4228 reboot evaluation and the `patch_jobs` counters — moved to
@@ -2006,6 +2028,7 @@ async function recordDeviceExecution(
   data: ExecutePatchJobDeviceData,
   prep: PreparedDeviceExecution,
   finalCommand: Awaited<ReturnType<typeof readPatchCommand>> | null,
+  owed: OwedRestart,
 ): Promise<unknown> {
   // orgId comes off the job payload and processExecuteDevice has already
   // asserted it matches the patch job's org before we get here, so it is safe to
@@ -2043,7 +2066,8 @@ async function recordDeviceExecution(
       }
     : { kind: 'timeout', message: 'Command timed out' };
 
-  const { applied } = await finalizePatchJobDevice({
+  // The restart is queued through this transaction and pushed by the caller after it commits (#14423).
+  const { applied, afterCommit } = await finalizePatchJobDeviceDeliveringAfterCommit({
     patchJobId,
     deviceId,
     commandId: prep.commandId,
@@ -2051,6 +2075,7 @@ async function recordDeviceExecution(
     terminal,
     source: { kind: 'synchronous', context: synchronousContext(orgId, targets, approvedPatches) },
   });
+  if (afterCommit) owed.afterCommit = afterCommit;
 
   return {
     deviceId,

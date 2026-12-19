@@ -404,6 +404,7 @@
     "unreadReplies": "Unread replies",
     "waitingForTechnician": "Waiting for technician",
     "title": "Tickets",
+    "siteDevicesTitle": "Tickets on this site's devices",
     "createTicket": "Create ticket",
     "reviewQueue": "Review queue",
     "archived": "Archived",

@@ -226,6 +226,21 @@ describe('commandOfflinePolicy registry (#5128 W1)', () => {
     expect(deliveryTtlMs('live_only')).toBe(15 * 60 * 1000);
   });
 
+  // #14130: verify_packages queues like patch_scan (a re-check can wait for the
+  // device), repair_package like install_patches; both stay partner-trust gated.
+  it('registers verify_packages and repair_package with the patch commands (#14130)', () => {
+    expect(CommandTypes.VERIFY_PACKAGES).toBe('verify_packages');
+    expect(CommandTypes.REPAIR_PACKAGE).toBe('repair_package');
+    expect(EXPLICITLY_CLASSIFIED_COMMAND_TYPES).toContain('verify_packages');
+    expect(EXPLICITLY_CLASSIFIED_COMMAND_TYPES).toContain('repair_package');
+    expect(defaultOfflinePolicy('verify_packages')).toEqual(defaultOfflinePolicy(CommandTypes.PATCH_SCAN));
+    expect(defaultOfflinePolicy('repair_package')).toEqual(defaultOfflinePolicy(CommandTypes.INSTALL_PATCHES));
+    for (const type of ['verify_packages', 'repair_package']) {
+      expect(GATED_COMMAND_TYPES).toContain(type);
+      expect(LIFECYCLE_COMMAND_TYPES).not.toContain(type);
+    }
+  });
+
   it('registers notify_user as a standard queueable type and keeps it partner-trust gated (#8293)', () => {
     expect(Object.values(CommandTypes)).toContain('notify_user');
     expect(EXPLICITLY_CLASSIFIED_COMMAND_TYPES).toContain('notify_user');

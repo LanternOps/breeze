@@ -414,12 +414,6 @@
     "bulkPolicyNote": "Moving changes which site's configuration policies, maintenance windows, alert routing and reports apply to these devices. Breeze will not move them back automatically.",
     "failedToMoveDevices": "Couldn't move the devices. Try again."
   },
-  "decommissionedHiddenHint": {
-    "label": "{{count}} removed hidden",
-    "show": "show",
-    "shownLabel": "{{count}} removed shown",
-    "hide": "hide"
-  },
   "deviceActions": {
     "moreActions": "More actions",
     "unavailable": {
@@ -1843,17 +1837,10 @@
   },
   "deviceList": {
     "diskUsage": "Disk Usage",
-    "diskUsageScope": "Disks to display",
-    "allDisks": "All disks",
-    "osDiskOnly": "OS disk only",
-    "sortByDiskUsage": "Sort by disk usage (highest displayed usage)",
     "osDiskUsageUnavailable": "The agent has not identified the system disk yet.",
-    "selectedComposition": "{{agent}} agent, {{network}} network",
     "agentOnlyBulkAction": "Applies to agent devices only",
     "eligibleOfSelected": "{{count}} of {{total}}",
-    "linkAsVmHost": "Link as VM host + guests",
     "notApplicable": "Not applicable",
-    "viewDevice": "View {{name}}",
     "tableColumns": {
       "class": "Class",
       "type": "Type",
@@ -1874,35 +1861,7 @@
       "location": "Location",
       "source": "Source"
     },
-    "sortBy": {
-      "class": "Sort by class",
-      "type": "Sort by type",
-      "device": "Sort by device",
-      "organization": "Sort by organization",
-      "site": "Sort by site",
-      "os": "Sort by operating system",
-      "role": "Sort by role",
-      "status": "Sort by status",
-      "cpu": "Sort by CPU usage",
-      "ram": "Sort by RAM usage",
-      "lastSeen": "Sort by last seen time",
-      "serial": "Sort by serial number",
-      "productSku": "Sort by product number",
-      "hardwareModel": "Sort by model",
-      "assetTag": "Sort by asset tag",
-      "location": "Sort by location",
-      "source": "Sort by source"
-    },
     "statuses": {
-      "compact": {
-        "online": "Up",
-        "offline": "Down",
-        "maintenance": "Maint",
-        "decommissioned": "Removed",
-        "quarantined": "Quar",
-        "updating": "Updating",
-        "pending": "Pend"
-      },
       "full": {
         "online": "Online",
         "offline": "Offline",
@@ -1928,12 +1887,6 @@
       "nas": "NAS",
       "unknown": "Unknown"
     },
-    "selectDevice": "Select {{hostname}}",
-    "desc": "desc",
-    "asc": "asc",
-    "none": "none",
-    "ascending": "ascending",
-    "descending": "descending",
     "text": "—",
     "nA": "N/A",
     "improving": "Improving",
@@ -1951,88 +1904,23 @@
     "theOsReportsAPendingReboot": "The OS reports a pending reboot (Windows registry / Linux reboot-required markers).",
     "rebootPending": "Reboot pending",
     "text2": "+",
-    "of": "of",
-    "devices": "devices",
-    "advancedFilterActive": "Advanced filter active",
     "advancedFilterFailed": "Filter failed to load — showing no devices",
-    "filterByDeviceClass": "Filter by device class",
-    "filterByVpn": "Filter by VPN",
-    "allVpn": "All VPN",
-    "anyActiveVpn": "Any active VPN",
     "vpnDisconnected": "disconnected",
     "vpnClientRunning": "client running",
-    "off": "off",
     "on": "on",
-    "multiBootMachinesTuckExpectedOffline": "Multi-boot machines: tuck expected-offline boot profiles beneath their online sibling as thin strips. Off = flat list.",
-    "collapseLinkedInactiveProfiles": "Collapse linked inactive profiles",
-    "exportCsv": "Export CSV",
-    "exportCsvSelected": "Export CSV ({{count}} selected)",
-    "exportingCsv": "Exporting…",
-    "exportCsvFailed": "Couldn't export the device list. Try again.",
-    "exportCsvAttentionPartial": "Exported, but open alerts and tickets could not be loaded for some devices — those cells say \"unavailable\".",
-    "columns": "Columns",
-    "visibleInOrder": "Visible (in order)",
-    "moveUp": "Move up",
-    "moveDown": "Move down",
-    "hidden": "Hidden",
-    "customFields": "Custom Fields",
-    "resetToDefaults": "Reset to defaults",
-    "selected": "selected",
-    "bulkActions": "Bulk Actions",
-    "rebootSelected": "Reboot Selected",
-    "runScript": "Run Script",
-    "deploySoftware": "Deploy Software",
-    "enableMaintenance": "Enable Maintenance",
-    "disableMaintenance": "Disable Maintenance",
-    "wakeSelected": "Wake Selected",
-    "compareSelected": "Compare Selected",
-    "compareMaxDevices": "Compare supports up to {{count}} devices",
-    "linkAsMultiBoot": "Link as multi-boot",
-    "decommissionSelected": "Remove Selected",
-    "restoreSelected": "Restore Selected",
-    "permanentDeleteSelected": "Delete Permanently…",
-    "clearSelection": "Clear selection",
-    "selectAllDevicesOnThisPage": "Select all devices on this page",
-    "actions": "Actions",
-    "noDevicesFoundTryAdjustingYour": "No devices found. Try adjusting your search or filters.",
-    "linkedMultiBootProfileAllBoot": "Linked multi-boot profile — all boot profiles of this machine are offline.",
     "view": "View",
-    "deviceActions": "Device actions",
     "remoteTerminal": "Remote Terminal",
     "reboot": "Reboot",
-    "sendAWakeOnLanPacket": "Send a Wake-on-LAN packet via an online peer agent on the device's LAN",
-    "wake": "Wake",
     "editDetails": "Edit details",
-    "enterMaintenance": "Enter Maintenance",
-    "exitMaintenance": "Exit Maintenance",
-    "restore": "Restore",
-    "decommission": "Remove",
-    "permanentlyDelete": "Delete permanently",
-    "inactive": "· inactive",
-    "expectedOffline": "Expected offline",
-    "lastSeen": "Last seen",
     "agentV": "Agent v",
-    "showing": "Showing",
-    "to": "to",
-    "perPage": "Per page",
-    "devicesPerPage": "Devices per page",
-    "page": "Page",
     "possibleDuplicate": "Possible duplicate",
     "possibleDuplicateTitle": "This device may replace an earlier row with the same hostname. Open it to review.",
-    "manualOnlyBulkAction": "Select a manual asset to use this action.",
     "manualAsset": "Manual asset",
     "manual": "Manual",
-    "selectedCompositionManual": "{{agent}} agent, {{network}} network, {{manual}} manual",
-    "deleteManualSelected": "Delete manual assets",
     "editManualAsset": "Edit {{name}}",
     "deleteManualAsset": "Delete {{name}}",
     "edit": "Edit",
     "delete": "Delete",
-    "source": {
-      "scan": "Scan",
-      "unifi": "UniFi",
-      "manual": "Manual"
-    },
     "updateWithheld": "Updates withheld",
     "updateStuck": "Update stuck",
     "updateStuckTooltip": "This device has been retrying its agent update to {{target}} for over an hour without converging.",
@@ -2078,39 +1966,8 @@
       "unavailable": "Alert and ticket counts unavailable",
       "loading": "Loading alert and ticket counts"
     },
-    "columnChooser": {
-      "title": "Columns",
-      "searchLabel": "Filter columns",
-      "searchPlaceholder": "Filter columns…",
-      "noMatches": "No columns match “{{query}}”",
-      "alwaysShown": "Always shown",
-      "showColumn": "Show {{column}}",
-      "hideColumn": "Hide {{column}}",
-      "moveColumnUp": "Move {{column}} up",
-      "moveColumnDown": "Move {{column}} down",
-      "gate": {
-        "agentOnlyFleet": "Hidden for agent-only fleets",
-        "networkOnlyView": "Hidden while only network devices are listed",
-        "noManualAssets": "Shown only when manual assets are listed"
-      },
-      "groups": {
-        "identity": "Identity",
-        "platform": "Platform",
-        "health": "Health",
-        "versions": "Versions",
-        "network": "Network",
-        "inventory": "Inventory"
-      }
-    },
-    "countLine_one": "{{shown}} of {{count}} device",
-    "countLine_other": "{{shown}} of {{count}} devices",
-    "noMatchesTitle": "No devices match these filters",
-    "moveToSite": "Move to site",
-    "moveSelectedToSite": "Move to site",
     "moveSiteMixedOrgs": "Selected devices belong to more than one organization",
     "moveSiteOverCap": "Select at most {{count}} devices to move at once",
-    "addToGroup": "Add to group…",
-    "removeFromGroup": "Remove from group…",
     "groupMembershipOverCap": "Select at most {{count}} devices to change group membership at once"
   },
   "deviceLogsTab": {
@@ -2890,7 +2747,6 @@
     "coverageEnds": "Coverage ends"
   },
   "devicesPage": {
-    "accessDenied": "You don't have permission to view devices.",
     "actions": {
       "lock": "Lock",
       "reboot": "Reboot",
@@ -2898,7 +2754,6 @@
       "refresh": "Refresh",
       "shutdown": "Shutdown"
     },
-    "addDevice": "Add Device",
     "importFromRmm": "Import custom fields from another RMM",
     "bulkPurge": {
       "andMore": "and {{count}} more",
@@ -2917,7 +2772,6 @@
     "confirmRunAction": "Run {{script}}",
     "confirmScriptRun": "Confirm script run",
     "emptyDescription": "Get started by adding your first device. The installer and enrollment key are generated automatically.",
-    "emptyTitle": "Your fleet is empty",
     "gridView": "Grid view",
     "listView": "List view",
     "maintenanceVerb": {
@@ -2925,8 +2779,7 @@
       "on": "put into"
     },
     "progress": {
-      "disablingMaintenance": "Disabling maintenance mode",
-      "enablingMaintenance": "Enabling maintenance mode"
+      "disablingMaintenance": "Disabling maintenance mode"
     },
     "refresh": "Refresh",
     "selectedOrganization": "the selected organization",
@@ -2934,7 +2787,6 @@
     "title": "Devices & Assets",
     "toasts": {
       "actionFailed": "{{action}} failed on {{hostname}}",
-      "advancedFilterFailed": "Advanced filter failed to load — showing no devices. Edit or clear the filter to try again.",
       "agentOnlyAction": "This action applies to agent devices only. Network devices have no agent and were skipped.",
       "agentOnlyActionManual": "This action applies to agent devices only. Manual assets have no agent.",
       "alreadyPendingTail": ", {{count}} already pending",
@@ -2954,10 +2806,6 @@
       "bulkPurgeSkipOther_other": "{{count}} skipped with reason {{code}}.",
       "bulkPurgeSkipUninstallNotConfirmed_one": "{{count}} skipped because its agent never confirmed the uninstall. Delete it on its own from the device page.",
       "bulkPurgeSkipUninstallNotConfirmed_other": "{{count}} skipped because their agents never confirmed the uninstall. Delete them one at a time from the device page.",
-      "bulkWakeAllFailed": "Bulk Wake All Failed",
-      "bulkWakeSent": "Bulk Wake Sent",
-      "bulkWakeSomeFailed": "Bulk Wake Some Failed",
-      "commandQueued": "{{action}} queued — will run when {{hostname}} reconnects",
       "commandSent": "{{action}} sent to {{hostname}}",
       "commandCancelled": "{{action}} was not sent to {{hostname}}: the command was cancelled ({{reason}})",
       "compareNeedsTwo": "Comparison needs at least 2 agent devices.",
@@ -2966,10 +2814,8 @@
       "decommissioned": "Removed",
       "decommissioning": "Removing",
       "deleteFailed": "Failed to delete {{hostname}}",
-      "deviceError": "Device Error",
       "deviceOnline": "{{hostname}} is now online.",
       "inventoryRefreshRequested": "Inventory refresh requested for {{hostname}}. Fresh data in 1–2 minutes.",
-      "listTruncated": "List Truncated",
       "maintenanceOff": "Maintenance Off",
       "maintenanceOn": "Maintenance On",
       "multibootLinked": "Linked {{count}} devices as multi-boot profiles.",
@@ -2981,7 +2827,6 @@
       "permanentlyDeleted": "{{hostname}} permanently deleted",
       "queuedOfflineTail": ", {{count}} queued for offline devices",
       "lockQueuedOfflineTail": ", {{count}} waiting up to {{minutes}} minutes for offline devices, then expiring",
-      "refreshFailed": "Couldn't refresh devices. The list shown may be out of date.",
       "restored": "Restored",
       "runsWhenOnline": "Runs when the device is online — expires {{date}}",
       "runsWhenOnlineNoExpiry": "Runs when the device is online",
@@ -3052,17 +2897,9 @@
       "matchingOrgUnknown": "The organization of the matching devices could not be determined. Tick the devices on the page instead.",
       "matchingBusy": "Another action is still running. Try again when it finishes."
     },
-    "tryAgain": "Try again",
     "unknownDevice": "Unknown",
     "unknownOrg": "Unknown Org",
     "unknownSite": "Unknown Site",
-    "viewInstallationGuide": "View installation guide",
-    "hiddenNonAgentNotice": "{{count}} {{class}} hidden — {{fields}} applies to agent devices only.",
-    "hiddenNonAgentClassLabel": {
-      "network": "network devices",
-      "manual": "manual assets",
-      "mixed": "devices"
-    },
     "addMenu": {
       "trigger": "Add",
       "installAgent": "Install agent…",
@@ -3085,10 +2922,6 @@
         "wake": "Wake"
       }
     },
-    "emptyOrgTitle": "No devices in {{org}} yet",
-    "emptyOrgTitleUnnamed": "No devices in this organization yet",
-    "emptyOrgDescription": "Install the agent on a machine in this organization to start monitoring it, or switch to all organizations to see the rest of your fleet.",
-    "viewAllOrganizations": "View all organizations",
     "importFromRmmShort": "Import",
     "wakeSkipReasons": {
       "online": "already online",
@@ -3117,11 +2950,6 @@
       "profilesAdded_other": "Added {{count}} boot profiles to the linked group."
     },
     "moreActions": "More actions",
-    "listMode": {
-      "useClassic": "Use the classic list",
-      "useClassicDescription": "The previous Devices list, kept for one more release.",
-      "useNew": "Use the new list"
-    },
     "listOptions": {
       "collapseLinked": "Collapse linked inactive profiles"
     }
@@ -6000,5 +5828,10 @@
     "label": "Don't suspend BitLocker this time",
     "hint": "If this device's patch policy suspends BitLocker before restarts, skip it for this restart. The PC may then stop at the BitLocker PIN or key prompt.",
     "disabledReason": "Locked while you confirm with your second factor; this restart keeps the choice you made."
+  },
+  "siteDevicesTab": {
+    "presetLabel": "Site: {{name}}",
+    "empty": "No devices at {{name}} yet",
+    "addDevice": "Add device"
   }
 }

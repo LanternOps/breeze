@@ -59,7 +59,7 @@ vi.mock('./agentWs', () => ({
 vi.mock('../services/agentCommandRelay', () => ({
   dispatchCommandToAgent: vi.fn(async () => ({ status: 'sent', via: 'local' })),
 }));
-vi.mock('../services/agentStopDelivery', () => ({ deliverAgentStop: vi.fn() }));
+vi.mock('../services/agentStopDelivery', () => ({ deliverAgentStop: vi.fn(() => true) }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 vi.mock('../services/remoteAccessPolicy', () => ({
   checkRemoteAccess: vi.fn(async () => ({ allowed: true })),
@@ -732,6 +732,20 @@ describe('with slots configured, a tunnel no browser has opened yet ends when it
     h.statusRows = [{ id, status: 'connecting' }];
     await sweepTunnelRelayState(Date.now());
     expect(h.updateSets).toEqual([expect.objectContaining({ errorMessage: 'Agent disconnected' })]);
+    expect(isTunnelOwnedByAgent(id, 'agent-1')).toBe(false);
+  });
+
+  it('a close that every cap refuses to take is kept, and offered again by the next sweep (#14399 item 3)', async () => {
+    const id = tunnelId();
+    registerTunnelOwnership(id, 'agent-1', 'dev-1');
+    vi.mocked(deliverAgentStop).mockReturnValueOnce(false);
+    endUnattachedTunnelsOnAgentMove('agent-1');
+    await settle();
+    expect(vi.mocked(deliverAgentStop).mock.calls).toEqual([stop(id)]);
+    expect(isTunnelOwnedByAgent(id, 'agent-1'), 'not done: the close did not go anywhere').toBe(true);
+    h.statusRows = [{ id, status: 'disconnected' }];
+    await sweepTunnelRelayState(Date.now() + TUNNEL_ATTACH_DEADLINE_MS + 1);
+    expect(vi.mocked(deliverAgentStop).mock.calls).toEqual([stop(id), stop(id)]);
     expect(isTunnelOwnedByAgent(id, 'agent-1')).toBe(false);
   });
 

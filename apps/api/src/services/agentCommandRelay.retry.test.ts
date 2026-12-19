@@ -277,6 +277,30 @@ describe('pre-send retry (#13656 W2b Task 1)', () => {
     }
   });
 
+  // #14332 item 3: the first relay too. Its delivery deadline is set before
+  // the shard read, so a slow read can use it up; the consumer would only
+  // refuse the job.
+  it('a delivery deadline reached during the first shard read enqueues nothing and answers expired', async () => {
+    const realNow = Date.now.bind(Date);
+    let now: number | null = null;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now ?? realNow());
+    try {
+      leases(A);
+      const start = realNow();
+      redisMock.exists.mockImplementationOnce(async () => {
+        // Past the delivery deadline (5 s) and short of the transport one (7 s).
+        now = start + RELAY_DELIVERY_DEADLINE_MS + 100;
+        return 1;
+      });
+      acks = [{ status: 'sent', via: 'relay' }];
+
+      await expect(dispatchCommandToAgent('agent-1', COMMAND)).resolves.toEqual({ status: 'expired' });
+      expect(enqueued).toHaveLength(0);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   it('the wait before a retry is jittered and grows with each retry, within bounds', () => {
     expect(relayRetryDelayMs(0, () => 0)).toBe(20);
     expect(relayRetryDelayMs(0, () => 0.999)).toBe(49);

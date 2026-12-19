@@ -62,7 +62,7 @@ import {
   writeCommandToLocalSocket,
   type AgentCommand,
 } from '../routes/agentWs';
-import { disconnect, disconnectGeneration, dispatch, dispatchDisposition, isOnline, sendIfConnected } from './agentRouting';
+import { disconnect, disconnectGeneration, dispatch, dispatchDisposition, isConnectedHere, isOnline, sendIfConnected } from './agentRouting';
 import { INSTANCE_ID } from './instanceIdentity';
 import { metricsRegistry } from './metricsRegistry';
 import { hasDbAccessContext } from '../db';
@@ -143,6 +143,24 @@ describe('one API process: isOnline answers as isAgentConnected did', () => {
     const routed = agentWith(setup);
     expect(isAgentConnected(direct.agentId)).toBe(expectedConnected);
     expect(await isOnline(routed.agentId)).toBe(expectedConnected);
+  });
+});
+
+// #14332: Wake-on-LAN relay selection reads this in one tick. It is the local
+// map's answer in the caller's tick, with or without another API process known,
+// and never reads a lease.
+describe('isConnectedHere answers as isAgentConnected did, synchronously', () => {
+  afterEach(() => { peers.ids = []; });
+  it.each(SEND_CASES)('%s', (_label, setup, _sent, expectedConnected) => {
+    vi.mocked(readAgentPresence).mockClear();
+    for (const ids of [[], ['inst-b']]) {
+      peers.ids = ids;
+      const direct = agentWith(setup);
+      const routed = agentWith(setup);
+      expect(isAgentConnected(direct.agentId)).toBe(expectedConnected);
+      expect(isConnectedHere(routed.agentId)).toBe(expectedConnected);
+    }
+    expect(readAgentPresence).not.toHaveBeenCalled();
   });
 });
 

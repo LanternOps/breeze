@@ -291,6 +291,9 @@ export const listTicketsQuerySchema = z.object({
   statusGroup: z.enum(['open', 'closed']).optional(),
   orgId: z.string().guid().optional(),
   deviceId: z.string().guid().optional(),
+  // #14528: tickets whose device is currently at this site. Device-less
+  // tickets are excluded under this filter only.
+  siteId: z.string().guid().optional(),
   assignee: z.union([z.literal('me'), z.literal('unassigned'), z.string().guid()]).optional(),
   categoryId: z.string().guid().optional(),
   // #7900: `?ticketType=incident,change` (comma list; a repeated key works

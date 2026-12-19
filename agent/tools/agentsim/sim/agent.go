@@ -52,6 +52,7 @@ type Agent struct {
 	seenMu    sync.Mutex
 	seen      map[string]struct{}
 	inflight  sync.WaitGroup
+	resends   *resultResender
 }
 
 // NewAgent builds one agent. reenroll, when set, replaces an identity the
@@ -70,6 +71,7 @@ func NewAgent(cfg *Config, rec *Recorder, id Identity, reenroll func(context.Con
 		a.client.Transport = &stripRetryAfter{base: a.client.Transport}
 	}
 	a.payloads = NewPayloads(cfg, rand.New(rand.NewPCG(seed, 0xfeed)))
+	a.resends = newResultResender(func() float64 { return cfg.wsPaceScale }, rand.New(rand.NewPCG(seed, 0x7e5e)))
 	if cfg.WSEnabled {
 		a.ws = newWSSession(a)
 	}
@@ -205,6 +207,7 @@ func (a *Agent) Run(ctx context.Context) {
 	a.rec.AgentOnline(index, a.started)
 	defer func() {
 		a.inflight.Wait()
+		a.resends.stop()
 		a.rec.AgentOffline(index, time.Now())
 	}()
 

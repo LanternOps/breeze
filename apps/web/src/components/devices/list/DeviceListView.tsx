@@ -78,7 +78,7 @@ import { DEVICE_LIST_DEFAULT_COLUMNS, useDeviceColumns } from './deviceColumns';
 import { DEVICE_LIST_EXPORT_MAX_ROWS, downloadDeviceListCsv, exportPlan } from './deviceListExport';
 import { isMatchingBulkAction, preflightMatchingTargets, resolveMatchingTargets } from './deviceListTargets';
 import { MatchingConfirmDialog } from './MatchingConfirmDialog';
-import { adoptLegacyDeviceHash, mirrorLegacyDeviceHash } from './legacyHash';
+import { adoptLegacyDeviceHash } from './legacyHash';
 import { DEVICES_LIST_ID, ORG_DEVICES_LIST_ID, takeLegacyDeviceListPreferences } from './legacyStorage';
 import { useDeviceListReview, type ListGroupState, type MatchingDecision } from './useDeviceListReview';
 import { useLinkGroupLayout } from './linkGroupLayout';
@@ -207,6 +207,8 @@ export interface DeviceListViewProps {
    * always `agent`, whatever the URL names (#14434).
    */
   agentOnly?: boolean;
+  /** The class the list opens on when the URL names none; agents when unset (#14565). A class in the URL wins. */
+  defaultClass?: DeviceListClass;
   /** `ENABLE_ENDPOINT_MESSAGING`. */
   messagingEnabled: boolean;
   /** What the empty list says to do next (Devices: add a device). */
@@ -267,10 +269,10 @@ const NO_LIST_FILTER: ListGroupState = { filter: null, groupIds: [] };
 
 const LIST_CLASSES: readonly DeviceListClass[] = ['agent', 'network', 'manual', 'all'];
 
-/** The class the list shows: the URL's, else agents (the page opens on Agent, #5874). */
-export function listClassFromHash(hash: string, hashPrefix?: string): DeviceListClass {
+/** The class the list shows: the URL's, else the host's default (the page opens on Agent, #5874). */
+export function listClassFromHash(hash: string, hashPrefix?: string, defaultClass: DeviceListClass = 'agent'): DeviceListClass {
   const cls = parseListHash(hash, { hashPrefix }).cls;
-  return cls && (LIST_CLASSES as readonly string[]).includes(cls) ? (cls as DeviceListClass) : 'agent';
+  return cls && (LIST_CLASSES as readonly string[]).includes(cls) ? (cls as DeviceListClass) : defaultClass;
 }
 
 /**
@@ -330,7 +332,7 @@ function seedLegacyPreferences(userId: string | undefined, listId: string): void
   }
 }
 
-/** `/devices` with the preset and the user's filter and search, in the new keys and the old one. */
+/** `/devices` with the preset and the user's filter and search. */
 export function openInDevicesHref(
   preset: FilterConditionGroup,
   filter: FilterConditionGroup | null,
@@ -338,8 +340,7 @@ export function openInDevicesHref(
 ): string {
   const combined = combinePresetFilter(preset, filter) ?? null;
   const hash = writeListHash('', { ...EMPTY_LIST_HASH_STATE, filter: combined, search });
-  const both = mirrorLegacyDeviceHash(hash) ?? hash;
-  return `/devices${both}`;
+  return `/devices${hash}`;
 }
 
 export function DeviceListView(props: DeviceListViewProps) {
@@ -355,6 +356,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     emptyState,
     includeDecommissioned = false,
     agentOnly = false,
+    defaultClass = 'agent',
     rowSelection = true,
     include,
     extraColumns,
@@ -403,17 +405,15 @@ export function DeviceListView(props: DeviceListViewProps) {
   }, []);
 
   // The class the list shows, read from the URL the list writes.
-  const [listClass, setListClass] = useState<DeviceListClass>('agent');
+  const [listClass, setListClass] = useState<DeviceListClass>(defaultClass);
   // The filter the list shows, read the same way: a reviewed group it names is reviewed here.
   const [shownFilter, setShownFilter] = useState<ListGroupState>(NO_LIST_FILTER);
 
-  // Every URL change the list makes is written to the old keys too.
+  // The list's own URL changes are read back for its class and reviewed filter.
   useEffect(() => {
     if (!ready || typeof window === 'undefined') return undefined;
     const sync = () => {
-      const next = legacyList ? mirrorLegacyDeviceHash(window.location.hash, { prefix: hashPrefix }) : null;
-      if (next !== null) replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
-      setListClass(agentOnly ? 'agent' : listClassFromHash(window.location.hash, hashPrefix));
+      setListClass(agentOnly ? 'agent' : listClassFromHash(window.location.hash, hashPrefix, defaultClass));
       if (groupReview) {
         const { filter, groupIds } = parseListHash(window.location.hash, { hashPrefix });
         setShownFilter((prev) => (JSON.stringify([prev.filter, prev.groupIds]) === JSON.stringify([filter, groupIds]) ? prev : { filter, groupIds }));
@@ -426,7 +426,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       window.removeEventListener(URL_CHANGE_EVENT, sync);
       window.removeEventListener('hashchange', sync);
     };
-  }, [ready, hashPrefix, legacyList, groupReview, agentOnly]);
+  }, [ready, hashPrefix, groupReview, agentOnly, defaultClass]);
 
   // Rows the list has shown, by row id, so an action on ticked rows can hand
   // the page the rows themselves (a ticked row's page may be gone).
@@ -484,7 +484,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       toServerQuery: (state) => {
         attentionShown.current = state.columns?.includes('attention') ?? false;
         visibleColumns.current = state.columns ?? [];
-        const query = toDeviceListQuery(agentOnly ? { ...state, cls: 'agent' } : state, context, { preset: presetFilter, includeDecommissioned, include, groupIds: fixedGroupIds });
+        const query = toDeviceListQuery(agentOnly ? { ...state, cls: 'agent' } : { ...state, cls: state.cls ?? defaultClass }, context, { preset: presetFilter, includeDecommissioned, include, groupIds: fixedGroupIds });
         return withClassSort(reviewRef.current.applyTo(query, { filter: state.filter, groupIds: state.groupIds ?? [] }));
       },
       load: async (query, signal) => {
@@ -512,7 +512,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         return page;
       },
     }),
-    [context, presetFilter, includeDecommissioned, include, fixedGroupIds, staticRows, agentOnly],
+    [context, presetFilter, includeDecommissioned, include, fixedGroupIds, staticRows, agentOnly, defaultClass],
   );
 
   const attention = useDeviceAttentionCounts(pageDeviceIds, pageDeviceIds.length > 0);

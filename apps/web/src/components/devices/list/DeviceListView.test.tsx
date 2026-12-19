@@ -248,8 +248,8 @@ describe('DeviceListView: the shared list with the device preset', () => {
     const href = link.getAttribute('href') ?? '';
     expect(href.startsWith('/devices#')).toBe(true);
     expect(href).toContain(`filters=${encodeListFilter(combined)}`);
-    // The old list reads `filtersV2`; the link carries both.
-    expect(href).toContain(encodeFilterToHash(combined));
+    // The old list is gone: the link carries the new key only.
+    expect(href).not.toContain('filtersV2');
   });
 
   it('a preset the Devices page cannot read (openInDevicesFilter null) has no "Open in Devices" link, but still filters', async () => {
@@ -421,24 +421,24 @@ describe('DeviceListView: actions', () => {
 });
 
 describe('DeviceListView: links and settings from the current Devices page', () => {
-  it('adopts the old #filtersV2 key before the first request, then writes both the new and the old key', async () => {
+  it('adopts the old #filtersV2 key before the first request, then keeps only the new key', async () => {
     const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
     window.history.replaceState(null, '', `/devices#${encodeFilterToHash(ONLINE)}`);
     renderView();
     await findRow('host-1');
     expect(queries[0]!.filter).toEqual(ONLINE);
     expect(window.location.hash).toContain(`filters=${encodeListFilter(ONLINE)}`);
-    expect(window.location.hash).toContain(encodeFilterToHash(ONLINE));
-
+    expect(window.location.hash).not.toContain('filtersV2');
   });
 
-  it('a filter set in the new list is mirrored into #filtersV2 for the old list', async () => {
+  it('a filter set in the list is written to the new key only', async () => {
     serve(() => ({ rows: [summary(1)], total: 1 }));
     renderView();
     await findRow('host-1');
     fireEvent.click(screen.getByTestId('toolbar-online'));
-    await waitFor(() => expect(window.location.hash).toContain(encodeFilterToHash(ONLINE)));
-    expect(window.location.hash).toContain(`filters=${encodeListFilter(ONLINE)}`);
+    await waitFor(() => expect(window.location.hash).toContain(`filters=${encodeListFilter(ONLINE)}`));
+    expect(window.location.hash).not.toContain('filtersV2');
+    expect(window.location.hash).not.toContain('deviceClass');
   });
 
   it('a list other than the two Devices lists neither adopts nor writes the old keys', async () => {

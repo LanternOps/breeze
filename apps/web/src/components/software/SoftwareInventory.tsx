@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   ChevronDown,
   ChevronLeft,
@@ -15,9 +15,17 @@ import { showToast } from "../shared/Toast";
 import DeviceDrawer from "./DeviceDrawer";
 import {
   closeDrawerHash,
+  inventorySiteHash,
   readDrawerHash,
+  readSiteHash,
+  withoutSiteHash,
   writeDrawerHash,
 } from "./softwareDeviceList";
+import SiteScopeChip from "../shared/SiteScopeChip";
+import {
+  useSiteFromHash,
+  type SiteFromHashOptions,
+} from "@/hooks/useSiteFromHash";
 import { replaceUrl } from "@/lib/replaceUrl";
 import { useHashState } from "@/lib/useHashState";
 import { navigateTo } from "@/lib/navigation";
@@ -30,6 +38,17 @@ import {
   wouldNotApplyMessage,
   type SoftwarePolicyCompetitor,
 } from "./softwarePolicyCompetitors";
+// The site key in `#inventory&site=<id>` (#14521), resolved before any read.
+const SITE_FROM_HASH: SiteFromHashOptions = {
+  parse: readSiteHash,
+  withoutSite: withoutSiteHash,
+  keepAcrossOrgSwitch: (hash) => {
+    const site = readSiteHash(hash);
+    return site ? inventorySiteHash(site) : null;
+  },
+};
+/** A site-filtered read the API refused: shown as a state, never retried without the site. */
+type SiteRefusal = "forbidden" | "notFound";
 type VersionInfo = {
   version: string;
   count: number;
@@ -94,12 +113,24 @@ export default function SoftwareInventory({
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [offset, setOffset] = useState(0);
-  const [total, setTotal] = useState(0);
+  const [rowsTotal, setTotal] = useState(0);
   const [sortBy, setSortBy] = useState<
     "deviceCount" | "name" | "vendor" | "lastSeen"
   >("deviceCount");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const limit = 50;
+  // A site in the hash holds every read until it resolves under its own
+  // organization; an unreadable site shows the chip's state and no rows.
+  const siteFromHash = useSiteFromHash(SITE_FROM_HASH);
+  const { canRead, siteId } = siteFromHash;
+  // A refused site-filtered read, kept with its site so it shows only for that site.
+  const [siteRefusal, setSiteRefusal] = useState<{ site: string; kind: SiteRefusal } | null>(null);
+  // The site the shown rows were read for (null: no site). Rows render only
+  // when it matches the current filter, so a response read for another site,
+  // or for none, never shows under this one.
+  const [rowsSite, setRowsSite] = useState<string | null | undefined>(undefined);
+  // Only the latest request may write: an older one answering late is dropped.
+  const latestRequest = useRef(0);
   // The open drawer lives in the hash (`#inventory&app=<name>&vendor=<vendor>`),
   // so it survives a reload and can be linked.
   const [drawer, setDrawerState] = useHashState<DrawerState>(null, (hash) => {
@@ -132,9 +163,21 @@ export default function SoftwareInventory({
     }, 300);
     return () => clearTimeout(timer);
   }, [search]);
+  // Another site, or none, starts at the first page.
+  useEffect(() => {
+    setOffset(0);
+  }, [siteId]);
   const fetchData = useCallback(async () => {
+    const request = ++latestRequest.current;
+    if (!canRead) {
+      // The site has not resolved: read nothing.
+      setLoading(false);
+      return;
+    }
+    const site = siteId ?? null;
     setLoading(true);
     setError(null);
+    setSiteRefusal(null);
     try {
       const params = new URLSearchParams({
         limit: String(limit),
@@ -143,7 +186,16 @@ export default function SoftwareInventory({
         sortOrder,
       });
       if (debouncedSearch) params.set("search", debouncedSearch);
+      if (site) params.set("siteId", site);
       const res = await fetchWithAuth(`/software-inventory?${params}`);
+      if (request !== latestRequest.current) return;
+      if (site && (res.status === 403 || res.status === 404)) {
+        setData([]);
+        setTotal(0);
+        setRowsSite(site);
+        setSiteRefusal({ site, kind: res.status === 403 ? "forbidden" : "notFound" });
+        return;
+      }
       if (!res.ok)
         throw new Error(
           i18n.t(
@@ -151,14 +203,17 @@ export default function SoftwareInventory({
           ),
         );
       const json = await res.json();
+      if (request !== latestRequest.current) return;
       setData(Array.isArray(json.data) ? json.data : []);
       setTotal(json.pagination?.total ?? 0);
+      setRowsSite(site);
     } catch (err) {
+      if (request !== latestRequest.current) return;
       setError(err instanceof Error ? err.message : "Failed to load data");
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
-  }, [offset, debouncedSearch, sortBy, sortOrder]);
+  }, [offset, debouncedSearch, sortBy, sortOrder, canRead, siteId]);
   useEffect(() => {
     fetchData();
   }, [fetchData]);
@@ -284,6 +339,13 @@ export default function SoftwareInventory({
       void navigateTo(`/software-policies?${params}`);
     }
   };
+  // Rows and their count only for the filter they were read under.
+  const rowsCurrent = canRead && rowsSite === (siteId ?? null);
+  const rows = rowsCurrent ? data : [];
+  const total = rowsCurrent ? rowsTotal : 0;
+  const refusal = siteRefusal && siteRefusal.site === siteId ? siteRefusal.kind : null;
+  // A failed read with no rows for this filter shows the error alone, not the empty state.
+  const showTable = refusal === null && !(error !== null && rows.length === 0);
   const totalPages = Math.ceil(total / limit);
   const currentPage = Math.floor(offset / limit) + 1;
   const SortIcon = ({ col }: { col: typeof sortBy }) => {
@@ -294,8 +356,17 @@ export default function SoftwareInventory({
       <span className="ml-1">&#9660;</span>
     );
   };
+  const chip = (
+    <SiteScopeChip
+      scope={siteFromHash.scope}
+      onRemove={siteFromHash.remove}
+      onRetry={siteFromHash.retry}
+    />
+  );
+  if (!canRead) return <div className="space-y-6">{chip}</div>;
   return (
     <div className="space-y-6">
+      {chip}
       {/* Search */}
       <div className="flex items-center gap-4">
         <div className="relative flex-1 max-w-md">
@@ -323,7 +394,20 @@ export default function SoftwareInventory({
         </div>
       )}
 
+      {refusal && (
+        <div
+          data-testid="software-inventory-site-error"
+          role="alert"
+          className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink"
+        >
+          {refusal === "forbidden"
+            ? i18n.t("common:shared.siteScope.forbidden")
+            : i18n.t("common:shared.siteScope.notFound")}
+        </div>
+      )}
+
       {/* Table */}
+      {showTable && (
       <div className="rounded-lg border bg-card">
         <div className="overflow-x-auto">
           <table className="min-w-full text-sm">
@@ -362,7 +446,7 @@ export default function SoftwareInventory({
               </tr>
             </thead>
             <tbody>
-              {loading && data.length === 0 ? (
+              {loading && rows.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-12 text-center">
                     <Loader2 className="mx-auto h-6 w-6 animate-spin text-muted-foreground" />
@@ -373,7 +457,7 @@ export default function SoftwareInventory({
                     </p>
                   </td>
                 </tr>
-              ) : data.length === 0 ? (
+              ) : rows.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-12 text-center">
                     <Package className="mx-auto h-8 w-8 text-muted-foreground/50" />
@@ -390,7 +474,7 @@ export default function SoftwareInventory({
                   </td>
                 </tr>
               ) : (
-                data.map((row) => {
+                rows.map((row) => {
                   const badge =
                     policyBadge[row.policyStatus] ?? policyBadge.no_policy;
                   return (
@@ -598,12 +682,14 @@ export default function SoftwareInventory({
           </div>
         )}
       </div>
+      )}
 
       {/* Device Drawer */}
       {drawer && (
         <DeviceDrawer
           softwareName={drawer.softwareName}
           vendor={drawer.vendor}
+          siteId={siteId}
           onClose={() => setDrawer(null)}
         />
       )}

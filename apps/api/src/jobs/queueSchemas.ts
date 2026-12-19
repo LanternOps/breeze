@@ -523,6 +523,9 @@ export const vulnSourceSyncSchema = z.object({
   month: z.string().optional(),
 }).strict();
 
+/** `nvd-reimport` tick on the vuln-source-sync queue (#14475): no payload. */
+export const nvdReimportJobSchema = z.object({}).strict();
+
 /**
  * Wave 3.5c dispatch queue (#4085): the envelope for a `BreezeEvent` as it
  * rides a job payload. Mirrors `BreezeEvent`'s own field set exactly (see
@@ -626,6 +629,7 @@ export type FixWatchQueueJobData = z.infer<typeof fixWatchQueueJobDataSchema>;
 export type DrExecutionQueueJobData = z.infer<typeof drExecutionQueueJobDataSchema>;
 export type RecoveryMediaQueueJobData = z.infer<typeof recoveryMediaQueueJobDataSchema>;
 export type VulnSourceSyncJobData = z.infer<typeof vulnSourceSyncSchema>;
+export type NvdReimportJobData = z.infer<typeof nvdReimportJobSchema>;
 export type ScriptReviewQueueJobData = z.infer<typeof scriptReviewQueueJobDataSchema>;
 // W03 (#5612): `script-verify` queue — the dequeue-boundary parse of
 // services/scriptProposals/verify.ts's `ScriptVerifyJobData`.

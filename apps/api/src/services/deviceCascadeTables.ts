@@ -235,6 +235,11 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   'device_function_assessments',
   // Patches
   'device_patches', 'patch_job_results', 'patch_rollbacks',
+  // Third-party patch outcomes (#14129). The broken-install record names its opening
+  // outcome ((opened_outcome_id, org_id), NO ACTION on delete), so it goes first; it also
+  // cascades from devices. The outcomes carry no device key (history that stays with the
+  // source org on a move), so this list is the only thing that reclaims them.
+  'device_broken_installs', 'patch_install_outcomes',
   // Deployments & software
   'deployment_devices', 'deployment_results', 'software_inventory',
   'software_compliance_status', 'software_policy_audit', 'software_remediation_requests',

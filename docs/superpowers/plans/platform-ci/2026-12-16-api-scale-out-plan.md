@@ -496,7 +496,7 @@ Not shipped to operators.
 **Files:** create `docker/docker-compose.multi-api.test.yml` (override: the existing `api` service as
 slot 1 plus `api-2` from a YAML anchor, as W5a will ship; the W4c shared volume; `BREEZE_ROLE=api`, `BREEZE_INSTANCE_SLOT` once W3a1 exists, one `worker`, Postgres
 `max_connections` per W5p), `docker/Caddyfile.multi-api.test` (two upstreams, `least_conn`, active
-health checks on `/ready`), `apps/api/src/__tests__/multiApi/` (a small Vitest suite that drives the
+health checks on `/ready`; both replaced by #14533, see W5a), `apps/api/src/__tests__/multiApi/` (a small Vitest suite that drives the
 stack over HTTP and WS with the simulator's enrollment helpers), a CI workflow job `multi-api` and
 `docs/agents/testing.md` (one row). Reuse `pnpm test-stack` conventions where they fit (not checked).
 
@@ -1031,9 +1031,23 @@ Postgres `max_connections=200`; the shared volume of W4c). Keeping `api` matters
 portal services depend on its health and web SSR addresses it (`docker-compose.yml:1107-1113, 1194-1199,
 1244-1247, 1262-1264, 1290-1296`, reported). The wave decides whether internal callers keep `api:3001`
 (slot 1 only) or go through the proxy; `docker/Caddyfile.prod` (upstream list from
-`BREEZE_API_UPSTREAMS`, default `api:3001`; `lb_policy least_conn` and active health checks on `/ready`
-only when more than one upstream is set; `stream_close_delay` for reloads), the budget script in
-`--enforce` for the override.
+`BREEZE_API_UPSTREAMS`, default `api:3001`; `lb_policy round_robin`, active health checks on
+`/health/serving` and no retries, only when more than one upstream is set (#14533, below);
+`stream_close_delay` for reloads), the budget script in `--enforce` for the override.
+
+Settled by #14533 (lab gate L2), as `docker/Caddyfile.multi-api.test` now has them; each is held by
+`apps/api/src/__tests__/multiApi/proxyUpstreams.test.ts`:
+
+- **Health check on `/health/serving`, not `/ready`.** With the database frozen, `/ready` emptied the
+  pool and the proxy answered 503 to 10 of 10 requests while both processes were alive; with
+  `/health/serving` (process-local, 503 once shutdown begins) all 10 were answered.
+- **`round_robin` for plain requests and WebSocket upgrades.** With one process holding 6 more proxied
+  agent sockets, `least_conn` sent it 0 of 40 plain requests and 1 of 8 new sockets; `round_robin`
+  sent 20 of 40 and 4 of 8.
+- **No retries.** With a dial-failures-only retry (`lb_retries` with a never-matching
+  `lb_retry_match`), a GET held by a process that then died was replayed on the other process and
+  answered 200; without it that GET is a 502, and requests to a dead process fail only until its
+  check fails (2 s interval, plus the 2 s timeout when the process hangs).
 
 - [ ] Red: rendered-config tests: `the default compose and proxy render as today`; `the override
   renders N services with distinct slots and passes the budget`.

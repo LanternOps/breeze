@@ -13,3 +13,9 @@ type CmdRunner = cmdRunner
 func ValidateBrewPackageName(name string) error {
 	return validateBrewPackageName(name)
 }
+
+// ValidWingetPackageID reports whether id is a winget package identifier the
+// winget provider accepts.
+func ValidWingetPackageID(id string) bool {
+	return validWingetPkgID.MatchString(id)
+}

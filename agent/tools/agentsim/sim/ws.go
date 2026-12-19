@@ -283,6 +283,10 @@ func (s *wsSession) handle(data []byte) {
 		s.agent.rec.WSFrame("unparseable")
 		return
 	}
+	if (probe.Type == "ack" || probe.Type == "error") && s.handleResultFrame(data) {
+		s.agent.rec.WSFrame(probe.Type)
+		return
+	}
 	switch {
 	case probe.Type == "ping":
 		s.agent.rec.WSFrame("ping")
@@ -318,5 +322,8 @@ func (s *wsSession) writeJSON(v any) error {
 // SendResult writes a command_result frame (client.go sets Type the same way).
 func (s *wsSession) SendResult(r agentws.CommandResult) error {
 	r.Type = "command_result"
+	// Recorded before the write, as the shipped agent does, so an ack that
+	// beats this goroutine back from the socket still finds its record.
+	s.agent.resends.record(r)
 	return s.writeJSON(r)
 }

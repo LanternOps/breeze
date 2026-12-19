@@ -7,7 +7,7 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { fetchWithAuth } from '@/stores/auth';
 import { usePermissions } from '../../lib/permissions';
 import '../../lib/i18n';
-import type { OSType } from './DeviceList';
+import type { OSType } from './deviceTypes';
 import VolumePicker from './filesystem/VolumePicker';
 import { useFilesystemVolumes } from './filesystem/useFilesystemVolumes';
 import { useFilesystemSnapshot } from './filesystem/useFilesystemSnapshot';

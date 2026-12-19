@@ -383,11 +383,31 @@ func (w *WindowsUpdateProvider) Uninstall(patchID string) error {
 
 // GetInstalled returns installed Windows Updates.
 func (w *WindowsUpdateProvider) GetInstalled() ([]InstalledPatch, error) {
+	patches, _, err := w.GetInstalledWithCompleteness()
+	return patches, err
+}
+
+// GetInstalledWithCompleteness returns installed Windows Updates and whether
+// the list is complete (#14480). The IsInstalled=1 search is a full listing,
+// not a window. shouldExcludePatch still filters it: optional updates are
+// never reported on either pass, and drivers are not reported while
+// PatchExcludeDrivers is set. Those are left out of every run alike, so a
+// complete run sweeps an installed driver row only after an operator turns
+// driver reporting off. An update WUA returned that could not be read is
+// dropped while still installed, so a run with any such update is not
+// complete. The install-date read below never affects completeness.
+func (w *WindowsUpdateProvider) GetInstalledWithCompleteness() ([]InstalledPatch, bool, error) {
 	var patches []InstalledPatch
-	return patches, w.withSession(func(session *ole.IDispatch) error {
-		updates, err := w.searchUpdates(session, "IsInstalled=1", true)
+	complete := false
+	err := w.withSession(func(session *ole.IDispatch) error {
+		updates, parseErrors, err := w.searchUpdatesCounted(session, "IsInstalled=1", true)
 		if err != nil {
 			return err
+		}
+		complete = parseErrors == 0
+		if !complete {
+			log.Info("WUA installed search had unreadable updates; installed list not reported as complete",
+				"parseErrors", parseErrors)
 		}
 
 		for _, update := range updates {
@@ -412,6 +432,10 @@ func (w *WindowsUpdateProvider) GetInstalled() ([]InstalledPatch, error) {
 		applyWUAInstallDates(patches, newestWUAInstallDates(history))
 		return nil
 	})
+	if err != nil {
+		return patches, false, err
+	}
+	return patches, complete, nil
 }
 
 // queryInstallHistory reads Windows Update history entries 0 to
@@ -580,14 +604,21 @@ func (w *WindowsUpdateProvider) withSession(action func(session *ole.IDispatch) 
 // never what is already installed, so an installed feature release stays in
 // the inventory under every policy.
 func (w *WindowsUpdateProvider) searchUpdates(session *ole.IDispatch, criteria string, installed bool) ([]AvailablePatch, error) {
+	patches, _, err := w.searchUpdatesCounted(session, criteria, installed)
+	return patches, err
+}
+
+// searchUpdatesCounted is searchUpdates that also returns how many updates WUA
+// returned but could not be read (and so are missing from the list).
+func (w *WindowsUpdateProvider) searchUpdatesCounted(session *ole.IDispatch, criteria string, installed bool) ([]AvailablePatch, int, error) {
 	searcherVar, err := oleutil.CallMethod(session, "CreateUpdateSearcher")
 	if err != nil {
-		return nil, fmt.Errorf("create searcher failed: %w", err)
+		return nil, 0, fmt.Errorf("create searcher failed: %w", err)
 	}
 
 	searcher := searcherVar.ToIDispatch()
 	if searcher == nil {
-		return nil, fmt.Errorf("create searcher failed: nil searcher")
+		return nil, 0, fmt.Errorf("create searcher failed: nil searcher")
 	}
 	defer searcher.Release()
 
@@ -597,29 +628,29 @@ func (w *WindowsUpdateProvider) searchUpdates(session *ole.IDispatch, criteria s
 	})
 	searchDuration := time.Since(searchStart)
 	if err != nil {
-		return nil, fmt.Errorf("search failed (took %s): %w", searchDuration, err)
+		return nil, 0, fmt.Errorf("search failed (took %s): %w", searchDuration, err)
 	}
 
 	result := resultVar.ToIDispatch()
 	if result == nil {
-		return nil, fmt.Errorf("search failed: nil result")
+		return nil, 0, fmt.Errorf("search failed: nil result")
 	}
 	defer result.Release()
 
 	updatesVar, err := oleutil.GetProperty(result, "Updates")
 	if err != nil {
-		return nil, fmt.Errorf("updates collection failed: %w", err)
+		return nil, 0, fmt.Errorf("updates collection failed: %w", err)
 	}
 
 	updates := updatesVar.ToIDispatch()
 	if updates == nil {
-		return nil, fmt.Errorf("updates collection missing")
+		return nil, 0, fmt.Errorf("updates collection missing")
 	}
 	defer updates.Release()
 
 	countVar, err := oleutil.GetProperty(updates, "Count")
 	if err != nil {
-		return nil, fmt.Errorf("updates count failed: %w", err)
+		return nil, 0, fmt.Errorf("updates count failed: %w", err)
 	}
 	defer countVar.Clear()
 
@@ -656,7 +687,7 @@ func (w *WindowsUpdateProvider) searchUpdates(session *ole.IDispatch, criteria s
 	}
 
 	log.Info("WUA search done", "criteria", criteria, "raw", count, "returned", len(patches), "excluded", excluded, "parseErrors", parseErrors, "duration", searchDuration.String())
-	return patches, nil
+	return patches, parseErrors, nil
 }
 
 func (w *WindowsUpdateProvider) updateToPatch(update *ole.IDispatch) (AvailablePatch, error) {

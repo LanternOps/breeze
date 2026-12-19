@@ -11,6 +11,7 @@ import {
   SYSTEM_CLEANUP_RUN_MAX_TIMEOUT_MS,
 } from './commandTimeouts';
 import { CommandTypes } from './commandQueue';
+import { bulkCommandSchema, createCommandSchema } from '../routes/devices/schemas';
 import { WORKSTATION_TIMEOUT_MAX_MS } from './callerVerification/workstationProtocol';
 
 describe('command timeouts', () => {
@@ -67,6 +68,12 @@ describe('command timeouts', () => {
     // A restore that is 3 h in flight is still inside its budget — the exact
     // case #6415 reported as spuriously failed.
     expect(getCommandTimeoutMs(CommandTypes.BARE_METAL_REBUILD)).toBeGreaterThan(3 * 60 * 60 * 1000);
+  });
+
+  it('gives verify_packages and repair_package the install_patches budget (#14130)', () => {
+    const install = getCommandTimeoutMs(CommandTypes.INSTALL_PATCHES);
+    expect(getCommandTimeoutMs(CommandTypes.VERIFY_PACKAGES)).toBe(install);
+    expect(getCommandTimeoutMs(CommandTypes.REPAIR_PACKAGE)).toBe(install);
   });
 
   it('gives a claimed software install a two-hour execution budget (#5128)', () => {
@@ -225,5 +232,40 @@ describe('command timeouts', () => {
     );
     expect(getCommandUndeliveredTimeoutMs(CommandTypes.BACKUP_RUN)).toBe(getCommandTimeoutMs(CommandTypes.BACKUP_RUN));
     expect(getCommandUndeliveredTimeoutMs(CommandTypes.LIST_PROCESSES)).toBe(5 * 60 * 1000);
+  });
+
+  // #14534 item 2: `refresh_inventory` is accepted by the device command
+  // routes but is not a `CommandTypes` member, so it fell through to the
+  // 30-minute default with an "Unknown command type" warning on every row.
+  // The sources are every `CommandTypes` value plus every type the device
+  // command routes accept (`wake` is rewritten to `wake_on_lan` before queueing).
+  it('has an explicit timeout for every command type the API can send (#14534)', () => {
+    const routeTypes = [
+      ...createCommandSchema.shape.type.options,
+      ...bulkCommandSchema.shape.type.options,
+    ].map((type) => (type === 'wake' ? CommandTypes.WAKE_ON_LAN : type));
+    const sendable = new Set<string>([...Object.values(CommandTypes), ...routeTypes]);
+    expect(sendable.has('refresh_inventory')).toBe(true);
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const unknown: string[] = [];
+      for (const type of sendable) {
+        warn.mockClear();
+        getCommandTimeoutMs(type);
+        if (warn.mock.calls.length > 0) unknown.push(type);
+      }
+      expect(unknown).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('keeps the effective timeout of every newly listed type at or above the old 30-minute default (#14534)', () => {
+    const THIRTY = 30 * 60 * 1000;
+    for (const type of ['refresh_inventory', 'reboot', 'shutdown', 'lock', 'update', CommandTypes.WAKE_ON_LAN, CommandTypes.CHAT_MESSAGE, CommandTypes.VAULT_SYNC, CommandTypes.HYPERV_CHECKPOINT]) {
+      expect(getCommandTimeoutMs(type)).toBe(THIRTY);
+    }
+    expect(getCommandTimeoutMs(CommandTypes.SOFTWARE_UPDATE)).toBe(2 * 60 * 60 * 1000);
   });
 });

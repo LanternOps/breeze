@@ -74,7 +74,8 @@ interface FakeSocket {
   sends: number;
 }
 
-function installSocket(instance: Instance, id: string, opts: { throws?: boolean } = {}): FakeSocket {
+/** `connectionToken`: the socket's own, which its presence lease names (as in production). */
+function installSocket(instance: Instance, id: string, connectionToken: string, opts: { throws?: boolean } = {}): FakeSocket {
   const socket: FakeSocket = { frames: [], sends: 0 };
   instance.ws.registerConnection(id, {
     readyState: 1,
@@ -83,7 +84,7 @@ function installSocket(instance: Instance, id: string, opts: { throws?: boolean 
       if (opts.throws) throw new Error('socket write failed');
       socket.frames.push(data);
     },
-  }, { partnerId: 'partner-retry', trustState: 'trusted' });
+  }, { partnerId: 'partner-retry', trustState: 'trusted', connectionToken });
   return socket;
 }
 
@@ -165,7 +166,7 @@ describe('relay pre-send retry and split outcomes — two API instances, real Re
     // Only a producer that has proven another API process retries.
     await watchRegistry(B);
     expect(B.registry.provenPeerInstances()).toEqual([A.id]);
-    const onA = staleSocketOnA ? installSocket(A, id) : null;
+    const onA = staleSocketOnA ? installSocket(A, id, 'tok-a') : null;
     await A.presence.setAgentPresence(id, { instanceId: A.id, connectionToken: 'tok-a' });
 
     // Produced from B with forceRelay, so the first relay goes to A's shard
@@ -176,7 +177,7 @@ describe('relay pre-send retry and split outcomes — two API instances, real Re
     await waitFor(async () => (await redisA.getRedis()!.keys(`bull:${shardA}:relay-*`)).length > 0);
 
     // The agent reconnects on B before A's consumer runs.
-    const onB = installSocket(B, id);
+    const onB = installSocket(B, id, 'tok-b');
     await B.presence.setAgentPresence(id, { instanceId: B.id, connectionToken: 'tok-b' });
     await A.worker.initializeAgentCommandRelayWorker();
 
@@ -190,7 +191,7 @@ describe('relay pre-send retry and split outcomes — two API instances, real Re
 
   it('a relay job that runs twice (a stalled-job redelivery) writes once', async () => {
     const id = agentId('stalled');
-    const socket = installSocket(B, id);
+    const socket = installSocket(B, id, 'tok-b');
     await B.presence.setAgentPresence(id, { instanceId: B.id, connectionToken: 'tok-b' });
     const command = makeCommand();
     const data = sealedJob(B, id, command, 'tok-b');
@@ -207,7 +208,7 @@ describe('relay pre-send retry and split outcomes — two API instances, real Re
 
   it('a socket write that throws acks send_failed and keeps the claim: the command is never written again, on any socket', async () => {
     const id = agentId('throws');
-    const broken = installSocket(B, id, { throws: true });
+    const broken = installSocket(B, id, 'tok-b1', { throws: true });
     await B.presence.setAgentPresence(id, { instanceId: B.id, connectionToken: 'tok-b1' });
     const command = makeCommand();
     const data = sealedJob(B, id, command, 'tok-b1');
@@ -222,7 +223,7 @@ describe('relay pre-send retry and split outcomes — two API instances, real Re
     // relayed again, through a real producer and consumer: the kept claim
     // answers it, nothing is written, and the producer reports it uncertain.
     await B.worker.initializeAgentCommandRelayWorker();
-    const fresh = installSocket(B, id);
+    const fresh = installSocket(B, id, 'tok-b2');
     await B.presence.setAgentPresence(id, { instanceId: B.id, connectionToken: 'tok-b2' });
     await expect(A.relay.dispatchCommandToAgent(id, command, { forceRelay: true })).resolves.toEqual({ status: 'indeterminate' });
     expect(fresh.sends).toBe(0);
@@ -232,7 +233,7 @@ describe('relay pre-send retry and split outcomes — two API instances, real Re
   it('the producer answers its caller indeterminate for send_failed and relays nothing more', async () => {
     const id = agentId('send-failed-producer');
     await B.worker.initializeAgentCommandRelayWorker();
-    const broken = installSocket(B, id, { throws: true });
+    const broken = installSocket(B, id, 'tok-b', { throws: true });
     await B.presence.setAgentPresence(id, { instanceId: B.id, connectionToken: 'tok-b' });
     const command = makeCommand();
 

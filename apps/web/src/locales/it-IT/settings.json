@@ -7460,9 +7460,6 @@
       "unsaved": "Modifiche non salvate",
       "savedAt": "Salvato alle {{time}}"
     },
-    "sidebar": {
-      "title": "Impostazioni sito"
-    },
     "tabs": {
       "details": "Dettagli",
       "policies": "Criteri di configurazione",
@@ -7479,7 +7476,7 @@
       "sendMessage": "Invia messaggio"
     },
     "policies": {
-      "assignedTitle": "Criteri assegnati",
+      "assignedTitle": "Assegnati a questo sito",
       "empty": "Ancora nessun criterio di configurazione assegnato a questo sito.",
       "policyName": "Nome criterio",
       "priority": "Priorità",
@@ -7487,7 +7484,10 @@
       "policy": "Criterio",
       "selectPolicy": "Seleziona un criterio...",
       "assigning": "Assegnazione...",
-      "assign": "Assegna criterio"
+      "assign": "Assegna criterio",
+      "remove": "Rimuovi l'assegnazione della policy",
+      "allOrgPolicies": "Tutti i criteri di {{organization}}",
+      "removeConfirmMessage": "«{{policy}}» smette di applicarsi ai dispositivi di questo sito, a meno che non sia assegnato anche a un altro livello."
     },
     "devices": {
       "title": "Dispositivi",
@@ -7495,6 +7495,40 @@
       "viewAll": "Visualizza tutti i dispositivi"
     },
     "allContactsLink": "Tutti i contatti di questo cliente"
+  },
+  "siteRecord": {
+    "tabs": {
+      "overview": "Panoramica"
+    },
+    "header": {
+      "scopeLine": "L'intestazione mostra {{currentOrg}}; questa pagina mostra {{orgName}}",
+      "scopeLineAll": "L'intestazione mostra tutte le organizzazioni; questa pagina mostra {{orgName}}",
+      "edit": "Modifica"
+    },
+    "states": {
+      "forbiddenTitle": "Non hai accesso a questa sede",
+      "forbiddenDescription": "Questa sede è fuori dalla tua organizzazione o dalle sedi che puoi aprire. Chiedi l'accesso a un amministratore se serve.",
+      "notFoundTitle": "Questa sede non è stata trovata",
+      "notFoundDescription": "Potrebbe essere stata eliminata, oppure il link non è corretto.",
+      "errorTitle": "Impossibile caricare questa sede",
+      "errorDescription": "Si è verificato un problema durante la lettura della sede. Riprova."
+    },
+    "overview": {
+      "factsTitle": "Dettagli della sede",
+      "notSet": "Non impostato",
+      "ticketsFor": "Ticket di {{orgName}}",
+      "ticketsForOrg": "Ticket dell'organizzazione",
+      "couldNotLoad": "Impossibile caricare",
+      "noOpenAlerts": "Nessun avviso aperto",
+      "noNetworkAssets": "Nessun asset di rete",
+      "noPolicies": "Nessuna policy assegnata qui",
+      "subAgent": "con agente",
+      "subNetwork": "di rete",
+      "subManual": "manuali",
+      "subCritical": "critici",
+      "subHigh": "alti",
+      "noDevices": "Nessun dispositivo"
+    }
   },
   "siteForm": {
     "description": "È richiesto solo il nome del sito. Indirizzo e contatto sono facoltativi: puoi compilarli più tardi.",

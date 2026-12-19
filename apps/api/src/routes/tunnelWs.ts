@@ -7,7 +7,7 @@ import { consumeWsTicket } from '../services/remoteSessionAuth';
 import { sendCommandToAgent } from './agentWs';
 import { holdsLiveAgentSocket } from './liveAgentSocket';
 import { apiSlotsConfigured } from '../services/apiSlots';
-import { deliverAgentStop, type AgentStopCommand } from '../services/agentStopDelivery';
+import { deliverAgentStopUntilTaken, markRemoteSessionStarted, type AgentStopCommand } from '../services/agentStopDelivery';
 import { closeViewerForMove } from '../services/remoteSessionMove';
 import { holdsTicketSocket } from './remoteTicketSocket';
 import { recordTicketRefusal, type RemoteTicketOwner } from '../services/remoteTicketOwner';
@@ -369,7 +369,9 @@ function closeTunnelLifecycle(
     releaseTunnelRelayState(tunnelId);
     if (options.notifyAgent) {
       const stop: AgentStopCommand = { id: `tun-close-${tunnelId}-${conn.generation}`, type: 'tunnel_close', payload: { tunnelId } };
-      if (apiSlotsConfigured()) deliverAgentStop(conn.agentId, stop);
+      // Not sent once a newer generation has taken the tunnel over (#14399 item 2);
+      // offered again when the full caps do not take it (item 3).
+      if (apiSlotsConfigured()) deliverAgentStopUntilTaken(conn.agentId, stop, { kind: 'tunnel', sessionId: tunnelId, generation: conn.generation });
       else sendCommandToAgent(conn.agentId, stop);
     }
     removeExactLocalRemoteConnection(
@@ -401,12 +403,29 @@ function closeTunnelInBackground(
   options: Parameters<typeof closeTunnelLifecycle>[1],
   trigger: 'relay_send' | 'pong_timeout' | 'ping_send' | 'lease_renewal' | 'agent_moved' | 'viewer_close' | 'socket_error',
 ): Promise<void> {
-  return closeTunnelLifecycle(tunnelId, options).catch(() => {
+  return closeTunnelLifecycle(tunnelId, options).catch((error: unknown) => {
     console.error('[TunnelWs] cleanup retained for retry', {
       tunnelId: tunnelId.slice(0, 12),
       trigger,
     });
+    // The close handlers' and a move's cleanup used to reject unhandled, which
+    // error tracking saw; caught now, they report it themselves (#14399 item 8),
+    // once per failure: they share one cleanup and its rejection (item 4).
+    if ((trigger === 'viewer_close' || trigger === 'socket_error' || trigger === 'agent_moved') && firstReportOf(error)) {
+      captureException(error instanceof Error ? error : new Error(String(error)));
+    }
   });
+}
+
+/** Cleanup failures already sent to error tracking; a WeakSet, so it holds none of them. */
+const reportedCleanupFailures = new WeakSet<object>();
+
+/** True the first time a failure is seen. One that is not an object cannot be told apart, and is reported. */
+function firstReportOf(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return true;
+  if (reportedCleanupFailures.has(error)) return false;
+  reportedCleanupFailures.add(error);
+  return true;
 }
 
 /** Whether a browser is attached on this process to a tunnel of the agent. */
@@ -492,6 +511,8 @@ export async function revalidateTunnelSession(
   const result = await authorizeRemoteSessionContinuation(
     { sessionId: tunnelId, sessionType: 'tunnel', userId: conn.userId },
     [PERMISSIONS.REMOTE_ACCESS, PERMISSIONS.DEVICES_EXECUTE],
+    // While its agent may be back on this process, an offline device is left to the reconnect grace (#14399 item 1).
+    'live-recheck',
   );
   return result.ok
     ? { ok: true as const }
@@ -1018,6 +1039,14 @@ function createTunnelWsHandlers(
             reason: 'Tunnel activation race',
           });
           return;
+        }
+
+        // With slots: this generation has taken the agent's tunnel over. A close
+        // of an older generation is then not sent to it (#14399 item 2). Best
+        // effort: an older close is issued only after its row was ended, and an
+        // ended row is never activated again.
+        if (apiSlotsConfigured() && !await markRemoteSessionStarted('tunnel', tunnelId, connectionIdentity.generation)) {
+          console.warn(`[TunnelWs] tunnel ${tunnelId.slice(0, 12)}: its takeover is not recorded; an older close is not fenced from it`);
         }
 
         ws.send(JSON.stringify({ type: 'connected', tunnelId }));

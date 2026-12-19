@@ -17,7 +17,7 @@ import {
   ArrowRightLeft,
   PackageCheck,
 } from "lucide-react";
-import type { Device, DeviceStatus } from "./DeviceList";
+import type { Device, DeviceStatus } from "./deviceTypes";
 import ConnectDesktopButton from "../remote/ConnectDesktopButton";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import RemoveDeviceDialog from "./RemoveDeviceDialog";

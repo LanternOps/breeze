@@ -319,7 +319,10 @@ const STANDARD_REVIEWED: readonly string[] = [
   C.CIS_BENCHMARK,
   C.APPLY_CIS_REMEDIATION,
   C.PATCH_SCAN,
+  // #14130: a re-check queues like a scan; a repair like an install.
+  C.VERIFY_PACKAGES,
   C.INSTALL_PATCHES,
+  C.REPAIR_PACKAGE,
   C.ROLLBACK_PATCHES,
   C.SECURITY_SCAN,
   C.SECURITY_THREAT_QUARANTINE,

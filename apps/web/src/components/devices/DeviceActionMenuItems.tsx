@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { ENABLE_ENDPOINT_MESSAGING } from "@/lib/featureFlags";
 import { usePermissions } from "@/lib/permissions";
-import type { Device } from "./DeviceList";
+import type { Device } from "./deviceTypes";
 import { actionGateHint } from "./bulkActionGating";
 import { buildDeviceActions, DEVICE_MENU_HANDLERS, deviceMenuEntries, deviceMenuFacts } from "./list/deviceActions";
 import { StartChatMenuItem, startChatDeviceFrom, useCanStartChat, type useStartChat } from "./startChat/useStartChat";
