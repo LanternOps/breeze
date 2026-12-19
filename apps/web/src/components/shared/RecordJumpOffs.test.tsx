@@ -67,4 +67,30 @@ describe('RecordJumpOffs', () => {
     expect(screen.queryByTestId('record-jump-off-devices-count')).toBeNull();
     expect(screen.queryByTestId('record-jump-off-devices-retry')).toBeNull();
   });
+
+  describe('onClick', () => {
+    it('is called on a plain click', () => {
+      const seen: Array<EventTarget | null> = [];
+      const onClick = vi.fn((e: { currentTarget: EventTarget | null }) => void seen.push(e.currentTarget));
+      render(<RecordJumpOffs entries={[{ ...base, onClick }]} couldNotLoadLabel="Could not load" />);
+      fireEvent.click(screen.getByTestId('record-jump-off-devices'));
+      expect(onClick).toHaveBeenCalledTimes(1);
+      expect(seen[0]).toBe(screen.getByTestId('record-jump-off-devices'));
+    });
+
+    it('an entry without a handler still navigates by its href (not default-prevented)', () => {
+      render(<RecordJumpOffs entries={[base]} couldNotLoadLabel="Could not load" />);
+      expect(fireEvent.click(screen.getByTestId('record-jump-off-devices'))).toBe(true);
+    });
+
+    it.each([
+      ['ctrl click', { ctrlKey: true }],
+      ['meta click', { metaKey: true }],
+      ['middle click', { button: 1 }],
+    ])('the component does not default-prevent a %s', (_name, init) => {
+      const onClick = vi.fn();
+      render(<RecordJumpOffs entries={[{ ...base, onClick }]} couldNotLoadLabel="Could not load" />);
+      expect(fireEvent.click(screen.getByTestId('record-jump-off-devices'), init)).toBe(true);
+    });
+  });
 });

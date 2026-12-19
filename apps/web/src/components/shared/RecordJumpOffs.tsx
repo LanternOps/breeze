@@ -1,4 +1,4 @@
-import type { JSX, ReactNode } from 'react';
+import type { JSX, MouseEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
@@ -17,6 +17,12 @@ export interface JumpOff {
   /** The count's read failed: say so, keep the link, offer Retry. */
   countFailed?: boolean;
   onRetry?: () => void;
+  /**
+   * Called from the anchor's own click. The component never prevents default
+   * itself: a handler that takes over navigation (an organization switch)
+   * decides for itself, and should leave modified and middle clicks alone.
+   */
+  onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }
 
 const TILE_CLASS =
@@ -42,7 +48,7 @@ export default function RecordJumpOffs({
     <div data-testid="record-jump-offs" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {visible.map((entry) => (
         <div key={entry.id} className="flex flex-col gap-1">
-          <a href={entry.href ?? undefined} data-testid={`record-jump-off-${entry.id}`} className={TILE_CLASS}>
+          <a href={entry.href ?? undefined} data-testid={`record-jump-off-${entry.id}`} className={TILE_CLASS} onClick={entry.onClick}>
             <span className="flex items-center gap-2 text-sm font-medium">
               {entry.icon}
               {entry.label}
