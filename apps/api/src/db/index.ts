@@ -45,6 +45,7 @@ import {
 } from './poolAdmission';
 import { effectivePoolLane, getPoolLaneStore, onPoolLaneSettled, runWithPoolLane } from './poolLane';
 import { createAbandonedSlotReclaimScheduler } from './abandonedSlotReclaim';
+import { isWedgedBackendReclaimDisabled, terminateBackends } from './wedgedBackends';
 import { getDbPoolMax } from './poolSize';
 import { countDbContext } from './dbContextCounts';
 import { getDbRequestStatementTimeoutMs } from './requestStatementTimeout';
@@ -570,6 +571,7 @@ async function applyAccessContextGucs(
   context: DbAccessContext,
   deadline?: PrologueDeadline,
   statementTimeoutMs?: number,
+  idleInTransactionTimeoutMs?: number,
 ): Promise<void> {
   const serializedOrgIds = serializeAccessibleIds(context.scope, context.accessibleOrgIds);
   const serializedPartnerIds = serializeAccessibleIds(context.scope, context.accessiblePartnerIds);
@@ -606,6 +608,12 @@ async function applyAccessContextGucs(
   // passes it; openers that re-apply GUCs mid-transaction never do.
   if (statementTimeoutMs !== undefined && Number.isInteger(statementTimeoutMs) && statementTimeoutMs > 0) {
     statement.append(sql`, set_config('statement_timeout', ${String(statementTimeoutMs)}, true)`);
+  }
+  // #14533: only the readiness probe passes it. The server ends a session left
+  // idle inside this transaction (a client that stalled between statements),
+  // so the probe's connection cannot stay open past its bound on a live server.
+  if (idleInTransactionTimeoutMs !== undefined && Number.isInteger(idleInTransactionTimeoutMs) && idleInTransactionTimeoutMs > 0) {
+    statement.append(sql`, set_config('idle_in_transaction_session_timeout', ${String(idleInTransactionTimeoutMs)}, true)`);
   }
 
   deadline?.throwIfAborted();
@@ -673,6 +681,18 @@ interface PoolSlotOptions {
   /** Called synchronously when the opener starts: from here on, `onSettled` is owed. */
   onEntered?: () => void;
   onSettled?: () => void;
+  /**
+   * A hard bound on the whole opener, from its start: acquisition, BEGIN, the
+   * prologue, the caller's work and COMMIT. When it passes and the transaction
+   * has not settled, the caller is answered with ReadinessProbeDeadlineError,
+   * `onDeadline` runs (it may end the backend) and the permit is released at
+   * once, whether or not the driver has let go of the connection; `onSettled`
+   * follows. The one exception to "released when the transaction settles".
+   */
+  deadlineMs?: number;
+  onDeadline?: () => void;
+  /** Transaction-local `idle_in_transaction_session_timeout`, set in the prologue. */
+  idleInTransactionTimeoutMs?: number;
 }
 
 function runInPoolSlot<T>(
@@ -684,9 +704,11 @@ function runInPoolSlot<T>(
   const label = prologueLabel(opener, context);
   slotOptions.onEntered?.();
   let settled = false;
+  let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
   const settle = (): void => {
     if (settled) return;
     settled = true;
+    if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
     slotOptions.onSettled?.();
   };
   const parent = poolSlotStorage.getStore();
@@ -792,6 +814,30 @@ function runInPoolSlot<T>(
   // Gave up before a permit was granted: nothing is held or waited for. With a
   // permit, the release path above settles once the transaction has.
   if (slotOptions.onSettled) opened.catch(() => { if (boundSlot === undefined) settle(); });
+  const deadlineMs = slotOptions.deadlineMs;
+  if (deadlineMs !== undefined && !settled) {
+    deadlineTimer = setTimeout(() => {
+      if (settled) return;
+      const slot = boundSlot;
+      if (slot !== undefined && !slot.released) {
+        const reason = new ReadinessProbeDeadlineError(label, deadlineMs);
+        console.warn(`[db-pool-admission] ${reason.message}`);
+        // The caller is answered now and COMMIT becomes impossible.
+        slot.abandon(reason);
+        try {
+          slotOptions.onDeadline?.();
+        } catch (err) {
+          console.error(`[db-pool-admission] deadline handler for ${label} threw:`, err);
+        }
+        // The driver may still hold the connection (a hung BEGIN or COMMIT on
+        // a socket that does not answer). The permit returns anyway; the later
+        // settle of that transaction finds it released (release is idempotent).
+        slot.release('connection-closed');
+      }
+      settle();
+    }, deadlineMs);
+    deadlineTimer.unref?.();
+  }
   return opened;
 }
 
@@ -1087,7 +1133,8 @@ async function openDbAccessContext<T>(
       // the prologue clock starts here, not at call time (#8229). Throws — and
       // so releases the connection — if the acquire budget already expired.
       const deadline = acquisition.acquired();
-      await applyAccessContextGucs(tx as unknown as GucExecutor, context, deadline, statementTimeoutMs);
+      await applyAccessContextGucs(
+        tx as unknown as GucExecutor, context, deadline, statementTimeoutMs, slotOptions?.idleInTransactionTimeoutMs);
       // Disarmed the instant the prologue lands: `fn` below is the caller's own
       // work and must never be bounded by the prologue budget (#6048). A context
       // held too long is a different fault, already reported by the #1105
@@ -1192,6 +1239,17 @@ export class ReadinessProbeBusyError extends Error {
   }
 }
 
+/**
+ * A readiness probe passed its hard deadline before its transaction settled
+ * (#14533): its permit was released and its backend, when known, terminated.
+ */
+export class ReadinessProbeDeadlineError extends Error {
+  constructor(label: string, deadlineMs: number) {
+    super(`${label} did not settle within its ${deadlineMs}ms deadline; its pool permit is released and its backend, when known, is terminated (#14533)`);
+    this.name = 'ReadinessProbeDeadlineError';
+  }
+}
+
 /** True while a readiness probe holds or waits for its permit (one per process). */
 let readinessProbeHeld = false;
 
@@ -1200,27 +1258,63 @@ let readinessProbeHeld = false;
  * context, so both probes share one permit, charged to the interactive lane so
  * it never queues behind agent or background work, with its own acquisition
  * deadline. Capped at one per process: while a probe holds or waits for its
- * permit, another call is refused at once with ReadinessProbeBusyError. The
- * hold ends when the underlying transaction settles, not when the caller stops
- * waiting, so a probe the evaluator timed out (a frozen database) keeps the
- * only probe permit until its query returns, and the next evaluation reports
- * not-ready without starting a second query.
+ * permit, another call is refused at once with ReadinessProbeBusyError.
+ *
+ * Bounded end to end (round 3 of #14533):
+ * - On the server, the prologue sets `statement_timeout` and
+ *   `idle_in_transaction_session_timeout` to `statementTimeoutMs`, locally.
+ * - On the client, `deadlineMs` bounds everything from the call: acquisition,
+ *   BEGIN, the prologue, the work and COMMIT. When it passes first, the caller
+ *   gets ReadinessProbeDeadlineError, the backend (its pid is read first thing
+ *   in the transaction) is terminated through the wedged-backend side client
+ *   unless that reclaim is disabled, and the permit is released at once. The
+ *   next evaluation then runs a fresh probe.
+ * - Until then the hold lasts until the transaction settles, not until the
+ *   caller stops waiting, so a probe the evaluator gave up on never runs beside
+ *   a second one.
  *
  * Always a new top-level transaction, even when called inside a held context.
  */
 export function withReadinessProbeDbContext<T>(
   fn: () => Promise<T>,
-  options: { acquireTimeoutMs: number; statementTimeoutMs?: number },
+  options: { acquireTimeoutMs: number; statementTimeoutMs?: number; deadlineMs: number },
 ): Promise<T> {
   if (readinessProbeHeld) return Promise.reject(new ReadinessProbeBusyError());
   readinessProbeHeld = true;
   let entered = false;
+  let backendPid: number | undefined;
   const onSettled = (): void => { readinessProbeHeld = false; };
+  const onDeadline = (): void => {
+    const pid = backendPid;
+    if (pid === undefined || isWedgedBackendReclaimDisabled()) return;
+    void terminateBackends([pid]).then(
+      (signalled) => {
+        if (!signalled.includes(pid)) console.warn(`[readiness] the expired probe's backend ${pid} was not signalled; the server's own timeouts or TCP keepalive end it`);
+      },
+      (err: unknown) => console.warn(`[readiness] terminating the expired probe's backend ${pid} failed; the server's own timeouts or TCP keepalive end it:`, err),
+    );
+  };
+  const work = async (): Promise<T> => {
+    const rows = await db.execute(sql`select pg_backend_pid() as pid`) as unknown as Array<{ pid?: unknown }>;
+    const pid = Number(rows?.[0]?.pid);
+    if (Number.isInteger(pid) && pid > 0) backendPid = pid;
+    return fn();
+  };
+  const statementTimeoutMs = options.statementTimeoutMs;
   const open = () => runWithPoolLane('interactive', () => openDbAccessContext(
     systemDbAccessContext('readiness-probe'),
-    fn,
-    options.statementTimeoutMs !== undefined ? { statementTimeoutMs: options.statementTimeoutMs } : undefined,
-    { acquireTimeoutMs: options.acquireTimeoutMs, onEntered: () => { entered = true; }, onSettled },
+    work,
+    statementTimeoutMs !== undefined ? { statementTimeoutMs } : undefined,
+    {
+      // Never wait for a permit past the hard deadline: a waiter still queued
+      // then could be granted after the hold was given up.
+      acquireTimeoutMs: Math.min(options.acquireTimeoutMs, options.deadlineMs),
+      deadlineMs: options.deadlineMs,
+      onDeadline,
+      ...(statementTimeoutMs !== undefined ? { idleInTransactionTimeoutMs: statementTimeoutMs } : {}),
+      onEntered: () => { entered = true; },
+      onSettled,
+    },
   ));
   // Top level: no enclosing transaction, permit or deferred-work list.
   const result = poolSlotStorage.exit(() => dbContextStorage.exit(() => dbContextMetaStorage.exit(() =>

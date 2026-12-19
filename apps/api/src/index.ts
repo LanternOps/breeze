@@ -497,9 +497,11 @@ let warnedWorkersNeverStarted = false;
 /**
  * #14533 (the decision on #14260): both readiness database probes in one
  * context with one interactive permit, its acquisition bounded by the probe
- * deadline and its statements by the same limit. One per process: while a
- * timed-out probe still holds it, the next evaluation reports the database
- * not ready without starting a second query. `checkDatabaseConnectivity` and
+ * deadline and its statements (and idle time inside the transaction) by the
+ * same limit on the server. One per process. The whole context, COMMIT
+ * included, is bounded by twice that, the evaluator's own deadline for it:
+ * past it the permit is released and the backend terminated, so the next
+ * evaluation runs a fresh probe. `checkDatabaseConnectivity` and
  * `checkDatabaseReadOnly` join the context it opens.
  */
 const readinessDbProbeContext = <T>(work: () => Promise<T>): Promise<T> => {
@@ -516,6 +518,7 @@ const readinessDbProbeContext = <T>(work: () => Promise<T>): Promise<T> => {
   return withProbeContext(work, {
     acquireTimeoutMs: readinessTiming.probeTimeoutMs,
     statementTimeoutMs: readinessTiming.probeTimeoutMs,
+    deadlineMs: 2 * readinessTiming.probeTimeoutMs,
   });
 };
 

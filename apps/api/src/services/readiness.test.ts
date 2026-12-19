@@ -534,14 +534,63 @@ describe('createReadinessEvaluator', () => {
       expect(checkDbReadOnly).not.toHaveBeenCalled();
     });
 
-    it('a permit that is never granted counts against the same deadline as `select 1` did', async () => {
+    it('a context that never settles fails at the sum of the two deadlines it replaced', async () => {
       const { evaluator, onProbeFailure } = harness({
         dbProbeContext: () => new Promise<never>(() => {}),
         probeTimeoutMs: 20,
       });
 
       expect(await evaluator.get()).toMatchObject({ ready: false, db: false, reason: 'db' });
+      expect(onProbeFailure).toHaveBeenCalledWith('db', expect.objectContaining({ message: expect.stringContaining('40ms') }));
+    });
+
+    // Round 3: an answered `select 1` is not a database that works. Ready only
+    // once the context's COMMIT succeeded.
+    it('is not ready when the work answered but the transaction never commits', async () => {
+      const { evaluator, onProbeFailure } = harness({
+        dbProbeContext: async <T,>(work: () => Promise<T>): Promise<T> => {
+          await work();
+          return new Promise<never>(() => {});
+        },
+        probeTimeoutMs: 20,
+      });
+
+      expect(await evaluator.get()).toMatchObject({ ready: false, db: false, dbReadOnly: false, reason: 'db' });
       expect(onProbeFailure).toHaveBeenCalledWith('db', expect.any(Error));
+    });
+
+    it('is not ready when the COMMIT fails after both probes answered', async () => {
+      const commitFailed = new Error('commit failed');
+      const { evaluator, onProbeFailure } = harness({
+        dbProbeContext: async <T,>(work: () => Promise<T>): Promise<T> => {
+          await work();
+          throw commitFailed;
+        },
+      });
+
+      expect(await evaluator.get()).toMatchObject({ ready: false, db: false, dbReadOnly: false, reason: 'db' });
+      expect(onProbeFailure).toHaveBeenCalledWith('db', commitFailed);
+    });
+
+    it('reports read-only only from a committed probe', async () => {
+      let commit!: () => void;
+      const { state, evaluator } = harness({
+        dbProbeContext: async <T,>(work: () => Promise<T>): Promise<T> => {
+          const value = await work();
+          await new Promise<void>((resolve) => { commit = resolve; });
+          return value;
+        },
+        probeTimeoutMs: 1_000,
+      });
+      state.dbReadOnly = true;
+
+      let settled = false;
+      const answer = evaluator.get().then((snapshot) => { settled = true; return snapshot; });
+      await vi.waitFor(() => expect(commit).toBeTypeOf('function'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(settled, 'answered before COMMIT').toBe(false);
+      commit();
+      expect(await answer).toMatchObject({ ready: false, db: true, dbReadOnly: true, reason: 'db-read-only' });
     });
 
     it('answers as before when the database is down, read-only, or its read-only probe fails', async () => {
@@ -562,15 +611,17 @@ describe('createReadinessEvaluator', () => {
       expect(failing.onProbeFailure).toHaveBeenCalledWith('db-read-only', expect.any(Error));
     });
 
-    it('a read-only probe that hangs keeps its own deadline: the database still answered', async () => {
+    it('a read-only probe that hangs keeps the transaction from committing: not ready', async () => {
+      // On a live server statement_timeout ends that query first, and it then
+      // counts as failed (not read-only, ready) as in the case above.
       const { evaluator, onProbeFailure } = harness({
         dbProbeContext: oneHolderContext().dbProbeContext,
         checkDbReadOnly: vi.fn(() => new Promise<boolean>(() => {})),
         probeTimeoutMs: 20,
       });
 
-      expect(await evaluator.get()).toMatchObject({ ready: true, db: true, dbReadOnly: false });
-      expect(onProbeFailure).toHaveBeenCalledWith('db-read-only', expect.any(Error));
+      expect(await evaluator.get()).toMatchObject({ ready: false, db: false, dbReadOnly: false, reason: 'db' });
+      expect(onProbeFailure).toHaveBeenCalledWith('db', expect.any(Error));
     });
 
     it('a timed-out evaluation does not overlap the next: no second query while the first still runs', async () => {
