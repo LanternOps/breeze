@@ -19,6 +19,7 @@ import './setup';
 import { getTestRedis } from './setup';
 
 import { randomUUID } from 'node:crypto';
+import type { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getRedis } from '../../services/redis';
 import {
@@ -58,8 +59,8 @@ afterAll(async () => {
  * deadline), with a clock the test can move forward so the topology evidence
  * goes stale without sleeping five seconds.
  */
-function processManager() {
-  const redis = getRedis();
+function processManager(redisOverride?: Redis) {
+  const redis = redisOverride ?? getRedis();
   if (!redis) throw new Error('redis unavailable');
   const clock = { skewMs: 0 };
   const manager = createRemoteWsSharedLeaseManager({
@@ -152,12 +153,51 @@ describe('remote sessions on one process renewing together (#14494)', () => {
 
       for (const claim of claims) {
         const { owner } = getRemoteWsRedisKeys(claim.kind, claim.sessionId);
-        // Not renewed: the TTL is still the shortened one.
-        expect(await redis.pttl(owner)).toBeLessThanOrEqual(10_000);
+        // Not renewed: the key is still there with the shortened TTL.
+        const ttl = await redis.pttl(owner);
+        expect(ttl).toBeGreaterThan(0);
+        expect(ttl).toBeLessThanOrEqual(10_000);
         expect(claim.safeForwardingUntilMonotonicMs).toBe(0);
       }
     } finally {
       await redis.config('SET', 'appendonly', 'yes');
+    }
+  });
+
+  it('a shared topology read that hits the command deadline fails every waiter instead of hanging', async () => {
+    // A client of the API's shape with a short deadline, so Redis can be held
+    // past it without a long test. The renewals must all end, refused.
+    const base = getRedis();
+    if (!base) throw new Error('redis unavailable');
+    const shortDeadline = base.duplicate({ commandTimeout: 250 });
+    try {
+      const { manager, clock } = processManager(shortDeadline);
+      const claims = await openSessions(manager);
+      await shortenOwnerKeys(claims);
+
+      clock.skewMs += REMOTE_WS_TOPOLOGY_EVIDENCE_MAX_AGE_MS + 1;
+      const redis = getTestRedis();
+      await redis.client('PAUSE', 1_000, 'ALL');
+      const started = performance.now();
+      const outcomes = await Promise.allSettled(claims.map((claim) => manager.renew(claim)));
+      const elapsedMs = performance.now() - started;
+
+      expect(
+        outcomes.map((outcome) => (outcome.status === 'fulfilled'
+          ? 'renewed'
+          : (outcome.reason as Error).message)),
+      ).toEqual([
+        'remote websocket lease unavailable',
+        'remote websocket lease unavailable',
+        'remote websocket lease unavailable',
+      ]);
+      // Every waiter woke with the starter's deadline, not after the pause.
+      expect(elapsedMs).toBeLessThan(900);
+      expect(manager.topology.peek()).toEqual({ ok: false, reason: 'unavailable' });
+      for (const claim of claims) expect(claim.safeForwardingUntilMonotonicMs).toBe(0);
+    } finally {
+      await getTestRedis().client('UNPAUSE');
+      shortDeadline.disconnect();
     }
   });
 });

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createRemoteWsRedisTopologyMonitor } from './remoteWsRedisTopology';
+import {
+  REMOTE_WS_TOPOLOGY_EVIDENCE_MAX_AGE_MS,
+  createRemoteWsRedisTopologyMonitor,
+} from './remoteWsRedisTopology';
 
 class TopologyRedis {
   replication = 'role:master\r\nmaster_replid:stable\r\nmaster_failover_state:no-failover\r\n';
@@ -188,9 +191,10 @@ describe('remote websocket Redis topology monitor', () => {
       const refused = { ok: false, reason: 'unsupported_topology' };
       expect(await first).toEqual(refused);
       expect(await second).toEqual(refused);
+      expect(redis.replicationCalls).toBe(1);
     });
 
-    it('a refresh that completed is never reused once its evidence is stale', async () => {
+    it('a settled refresh is cleared, so the next caller with stale evidence reads again', async () => {
       const redis = new GatedRedis();
       const clock = { now: 0 };
       const topology = monitor(redis, clock);
@@ -210,6 +214,28 @@ describe('remote websocket Redis topology monitor', () => {
       expect(await topology.requireAdmission()).toEqual({ ok: false, reason: 'unavailable' });
       expect(redis.replicationCalls).toBe(3);
     });
+  });
+
+  it('keeps the five-second freshness window: evidence is reused up to it and re-read after it', async () => {
+    expect(REMOTE_WS_TOPOLOGY_EVIDENCE_MAX_AGE_MS).toBe(5_000);
+    const redis = new TopologyRedis();
+    let reads = 0;
+    const info = redis.info.bind(redis);
+    redis.info = async (section: string) => {
+      if (section === 'replication') reads += 1;
+      return info(section);
+    };
+    const clock = { now: 0 };
+    const topology = monitor(redis, clock);
+    expect(await topology.requireAdmission()).toEqual({ ok: true });
+
+    clock.now = 5_000;
+    expect(await topology.requireAdmission()).toEqual({ ok: true });
+    expect(reads).toBe(1);
+
+    clock.now = 5_001;
+    expect(await topology.requireAdmission()).toEqual({ ok: true });
+    expect(reads).toBe(2);
   });
 
   it('freezes admission when primary identity changes after initial evidence', async () => {

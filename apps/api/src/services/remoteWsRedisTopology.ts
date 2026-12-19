@@ -70,8 +70,9 @@ export function createRemoteWsRedisTopologyMonitor(input: {
    * read is in flight waits for that read and gets its result, success or
    * failure (#14494): every remote session on this process renews on the same
    * five-second rhythm as the evidence window, so callers collide routinely.
-   * The read is bounded by the Redis client's command deadline, so a waiter
-   * waits no longer than the caller that started it.
+   * The read is bounded by the Redis client's command deadline (`getRedis()`
+   * sets `commandTimeout`, which ioredis also applies to commands queued while
+   * reconnecting), so a waiter waits no longer than the caller that started it.
    */
   function refresh(): Promise<RemoteWsRedisTopologyStatus> {
     if (refreshInFlight) return refreshInFlight;
