@@ -16,7 +16,7 @@ import { eq, sql } from 'drizzle-orm';
 import { getAppDb, getTestDb } from './setup';
 import { authMiddleware } from '../../middleware/auth';
 import { searchRoutes } from '../../routes/search';
-import { organizationUsers } from '../../db/schema';
+import { organizationUsers, partnerUsers } from '../../db/schema';
 import { clearPermissionCache } from '../../services/permissions';
 import {
   createIntegrationTestClient,
@@ -96,6 +96,25 @@ describe('GET /search — sites as results (#14526)', () => {
 
     // A foreign organization cannot be asked for.
     expect((await client.get(`/search?q=harbor&orgId=${foreignOrg}`)).status).toBe(403);
+  });
+
+  it('a partner user restricted to some organizations never finds the others\' sites', async () => {
+    const client = await createIntegrationTestClient(buildApp(), { scope: 'partner' });
+    const orgA = client.env.organization.id;
+    const orgB = (await createOrganization({ partnerId: client.env.partner.id, name: 'Vega Corp' }))!.id;
+    const siteA = (await createSite({ orgId: orgA, name: 'Maple Clinic' }))!;
+    const siteB = (await createSite({ orgId: orgB, name: 'Maple Clinic Annex' }))!;
+
+    expect((await siteResults(client, '/search?q=maple')).map((r) => r.id).sort()).toEqual([siteA.id, siteB.id].sort());
+
+    await getTestDb()
+      .update(partnerUsers)
+      .set({ orgAccess: 'selected', orgIds: [orgA] })
+      .where(eq(partnerUsers.userId, client.env.user.id));
+    await clearPermissionCache(client.env.user.id);
+
+    expect((await siteResults(client, '/search?q=maple')).map((r) => r.id)).toEqual([siteA.id]);
+    expect((await client.get(`/search?q=maple&preferOrgId=${orgB}`)).status).toBe(403);
   });
 
   it('the hidden support organization sites do not appear', async () => {
