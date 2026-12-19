@@ -2026,7 +2026,8 @@ async function settleUndeliveredDispatchTargets(
   });
   if (undelivered.length === 0) return;
 
-  const reason = cause instanceof Error ? cause.message : String(cause);
+  console.error(`[BackupWorker] Dispatch stopped before all targets were sent for backup ${data.jobId}.`, cause);
+  const reason = backupEnqueue.backupDispatchErrorCode(cause);
   try {
     await runWithSystemDbAccess(async () => {
       for (const target of undelivered) {
@@ -2036,7 +2037,7 @@ async function settleUndeliveredDispatchTargets(
             status: 'failed',
             completedAt: new Date(),
             updatedAt: new Date(),
-            errorLog: `Backup dispatch aborted; the ${target.commandType} target never reached the agent: ${reason}`,
+            errorLog: `Breeze stopped before sending this backup to the agent (${reason}). Retry this backup.`,
           })
           .where(and(
             eq(backupJobs.id, target.commandJobId),

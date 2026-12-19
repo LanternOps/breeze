@@ -6,8 +6,7 @@
  * Each tool wraps existing DB schema with org-scoped isolation.
  */
 
-import { backupJobWarning } from '../routes/backup/helpers';
-import { redactSecretsFromOutput } from './secretRedaction';
+import { backupJobWarning, backupWarningColumn } from '../routes/backup/helpers';
 import { intentionalSeedStop } from './backupSeedOutcome';
 import { db, runOutsideDbContext, withDbAccessContext, withDbTransactionIfHeld } from '../db';
 import { safeErrorMessage } from './aiModels/safeDbError';
@@ -30,7 +29,7 @@ import { aiQueueCommandForExecution } from './aiDispatch';
 import { resolveBackupProviderConfig, resolveBackupDestinationError } from './backupProviderConfig';
 import { backupReadCredentialPayload } from './backupCommandCredentials';
 import { createManualBackupJobIfIdle } from './backupJobCreation';
-import { enqueueBackupDispatch } from '../jobs/backupEnqueue';
+import { backupDispatchErrorCode, enqueueBackupDispatch } from '../jobs/backupEnqueue';
 import { deviceScopeCondition, deviceSiteDenied, resolveSiteAllowedDeviceIds } from './aiToolsSiteScope';
 import { loadSnapshotWithSiteAccess } from './aiToolsBackupShared';
 import { authorizeAiRestore } from './aiToolsRestoreAuthorization';
@@ -55,13 +54,13 @@ import {
 // and one redacted, truncated line, built by the same code the device Backup
 // tab reads through the jobs route (#13805). The summary is untrusted agent
 // text: it is fenced via RAW_TEXT_FIELDS_BY_TOOL in aiToolOutput.ts.
-export function withFailureFields<T extends { status: string; errorLog?: string | null; seedResult?: unknown }>(
+export function withFailureFields<T extends { status: string; errorLog?: string | null; warning?: string | null; seedResult?: unknown }>(
   job: T,
-): Omit<T, 'errorLog' | 'seedResult'> & { warning?: string; coverageKind?: 'seed_checkpoint'; failureCategory: string | null; failureCause: string | null; failureSummary: string | null } {
-  const { errorLog, seedResult, ...rest } = job;
+): Omit<T, 'errorLog' | 'seedResult' | 'warning'> & { warning?: string; coverageKind?: 'seed_checkpoint'; failureCategory: string | null; failureCause: string | null; failureSummary: string | null } {
+  const { errorLog, seedResult, warning, ...rest } = job;
   return {
     ...rest,
-    warning: backupJobWarning({ status: job.status, seedResult }),
+    warning: backupJobWarning({ status: job.status, seedResult, warning }),
     ...(job.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' as const } : {}),
     ...backupFailureFields({ status: job.status, errorLog }),
   };
@@ -333,7 +332,7 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
           fileCount: backupJobs.fileCount,
           errorCount: backupJobs.errorCount,
           errorLog: backupJobs.errorLog,
-          seedResult: backupJobs.seedResult,
+          warning: backupWarningColumn(),
         }).from(backupJobs)
           .leftJoin(devices, eq(backupJobs.deviceId, devices.id))
           .leftJoin(backupConfigs, eq(backupJobs.configId, backupConfigs.id))
@@ -446,7 +445,7 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
           totalSize: backupJobs.totalSize,
           errorCount: backupJobs.errorCount,
           errorLog: backupJobs.errorLog,
-          seedResult: backupJobs.seedResult,
+          warning: backupWarningColumn(),
         }).from(backupJobs)
           .where(and(eq(backupJobs.deviceId, deviceId), sql`NOT ${intentionalSeedStop()}`, ...(jobOrgCond ? [jobOrgCond] : [])))
           // Same defect as the device Backup tab, mirrored: `desc(startedAt)` is
@@ -741,10 +740,10 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
         await runOutsideDbContext(() => enqueueBackupDispatch(result.job.id, configId, orgId, deviceId));
       } catch (err) {
         const error = 'Breeze could not confirm that the backup was queued. Check the job status before retrying.';
-        const detail = redactSecretsFromOutput(safeErrorMessage(err));
+        console.error(`[aiToolsBackup] Could not confirm dispatch for backup ${result.job.id}.`, err);
         await runOutsideDbContext(() => withDbAccessContext(
           { scope: 'organization', orgId, accessibleOrgIds: [orgId] },
-          () => markBackupJobDispatchFailed(result.job.id, `${error} ${detail}`),
+          () => markBackupJobDispatchFailed(result.job.id, `Breeze could not confirm that the backup was queued (${backupDispatchErrorCode(err)}). Check the job status before retrying.`),
         ));
         return JSON.stringify({ jobId: result.job.id, error });
       }

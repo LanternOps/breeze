@@ -44,6 +44,7 @@ vi.mock('../../db', () => ({
 vi.mock('../../db/schema', () => ({
   patchPolicies: {},
   backupJobs: {
+    seedResult: 'backup_jobs.seed_result',
     id: 'backupJobs.id',
     orgId: 'backupJobs.orgId',
     deviceId: 'backupJobs.deviceId',
@@ -81,6 +82,7 @@ vi.mock('../../db/schema', () => ({
 }));
 
 vi.mock('drizzle-orm', () => ({
+  getTableColumns: (table: unknown) => table,
   and: (...conditions: unknown[]) => ({ op: 'and', conditions }),
   eq: (column: unknown, value: unknown) => ({ op: 'eq', column, value }),
   desc: (value: unknown) => ({ op: 'desc', value }),
@@ -318,7 +320,7 @@ describe('backup jobs routes', () => {
     selectMock.mockReturnValueOnce(makeSelectChain([{
       job: makeJob({
         status: 'completed_with_errors', errorLog: 'Three files failed',
-        seedResult: { warning: 'Check the file list' },
+        warning: 'Check the file list',
       }),
     }]));
     const res = await app.request('/jobs');
@@ -336,7 +338,7 @@ describe('backup jobs routes', () => {
         configName: 'Primary Backup',
       },
       {
-        job: makeJob({ id: 'job-ok', status: 'completed', errorLog: null, seedResult: { warning: 'Check the file list' } }),
+        job: makeJob({ id: 'job-ok', status: 'completed', errorLog: null, warning: 'Check the file list' }),
         deviceName: 'Device',
         deviceHostname: 'host',
         configName: 'Primary Backup',
@@ -351,6 +353,12 @@ describe('backup jobs routes', () => {
     // Explicit null, not a dropped key: "nothing failed" is an answer.
     expect(data[1]).toHaveProperty('failureCategory', null);
     expect(data[1]).toMatchObject({ warning: 'Check the file list', errorLog: null });
+    expect(selectMock).toHaveBeenCalledWith(expect.objectContaining({
+      job: expect.objectContaining({ warning: expect.objectContaining({ values: ['backup_jobs.seed_result'] }) }),
+    }));
+    expect(selectMock).not.toHaveBeenCalledWith(expect.objectContaining({
+      job: expect.objectContaining({ seedResult: expect.anything() }),
+    }));
     expect(data[0]).toHaveProperty('failureCause', null);
     expect(data[1]).toHaveProperty('failureCause', null);
   });

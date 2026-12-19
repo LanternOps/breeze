@@ -284,12 +284,18 @@ export async function settlePendingSeedSnapshot(seriesId: string, expectedId?: s
     if (moved && promote) {
       // A late publisher needs the old epoch and base; reconciliation
       // cannot adopt a seed job. Leave running slices and current pins alone.
-      await db.update(backupJobs).set({publishLeaseExpiresAt: null}).where(and(
+      // Late results lock the job before the series. We already hold the series,
+      // so skip locked jobs. Their leases still protect the base until expiry
+      // or a later promotion releases them.
+      const staleLease = and(
         eq(backupJobs.orgId, series.orgId), eq(backupJobs.deviceId, series.deviceId),
         eq(backupJobs.seedSeriesId, seriesId), lt(backupJobs.seedBaseEpoch, series.epoch + 1),
         notInArray(backupJobs.status, [...IN_FLIGHT_BACKUP_JOB_STATUSES]),
         isNotNull(backupJobs.publishLeaseExpiresAt),
-      ));
+      );
+      await db.update(backupJobs).set({publishLeaseExpiresAt: null}).where(sql`${backupJobs.id} IN (
+        SELECT ${backupJobs.id} FROM ${backupJobs} WHERE ${staleLease} FOR UPDATE SKIP LOCKED
+      )`);
     }
     // Result persistence already queues attestation. The verifier settles
     // under its row locks, so wake the normal scheduler only after commit.

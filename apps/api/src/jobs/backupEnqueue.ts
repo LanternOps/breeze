@@ -226,11 +226,14 @@ export async function enqueueBackupDispatch(
         // BullMQ atomically moves only a failed id to waiting, retaining
         // the original approval generation. Start a fresh one-shot so the
         // worker still refuses stalled redeliveries within this attempt.
+        // If configuration changed since that generation, the worker
+        // fails closed with backup_config_changed.
         try {
           await existing.retry('failed', {resetAttemptsStarted: true, resetAttemptsMade: true});
         } catch (error) {
           // A racing monitor may already have recovered this dispatch.
-          if (!['waiting', 'active', 'completed'].includes(await existing.getState())) throw error;
+          const state = await existing.getState();
+          if (state === 'unknown' || state === 'failed') throw error;
         }
       }
       return dispatchId;
@@ -426,4 +429,10 @@ export async function removeQueuedBackupDispatch(jobId: string): Promise<boolean
     removed = true;
   }
   return removed;
+}
+
+export function backupDispatchErrorCode(error: unknown): string {
+  const { code, name } = (error ?? {}) as { code?: unknown; name?: unknown };
+  const reason = code ?? name;
+  return typeof reason === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(reason) ? reason : 'Error';
 }

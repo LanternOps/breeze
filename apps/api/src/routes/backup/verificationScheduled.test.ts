@@ -1448,7 +1448,8 @@ describe('scheduled test restore planning (#13262)', () => {
       expect(runScheduledBackupVerificationMock).toHaveBeenCalledTimes(3);
       expect(captureException).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         message: expect.stringContaining('08006'),
-      }));
+      }), undefined, {backup_job_id: job.id});
+      expect(captureException.mock.calls[0]?.[0].message).not.toContain(job.id);
       expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(job.id));
       expect(log.mock.calls[0]?.[0]).not.toContain('query details');
       expect(captureException.mock.calls[0]?.[0].message).not.toContain('query details');

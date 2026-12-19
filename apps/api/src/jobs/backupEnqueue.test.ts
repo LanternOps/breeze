@@ -68,14 +68,21 @@ describe('backup enqueue helpers', () => {
     expect(addMock).not.toHaveBeenCalled();
   });
 
-  it('accepts a concurrent recovery only when another tick already moved the dispatch', async () => {
-    const getState = vi.fn().mockResolvedValueOnce('failed').mockResolvedValueOnce('active');
-    const retry = vi.fn().mockRejectedValue(new Error('already moved'));
-    getJobMock.mockResolvedValue({getState, retry});
-    await expect(monitorDispatch()).resolves.toBe('backup-dispatch-job');
-    expect(retry).toHaveBeenCalledOnce();
-    expect(addMock).not.toHaveBeenCalled();
+  it.each(['failed', 'unknown'])('propagates a retry error for a %s dispatch', async state => {
+    const getState = vi.fn().mockResolvedValueOnce('failed').mockResolvedValueOnce(state);
+    getJobMock.mockResolvedValue({getState, retry: vi.fn().mockRejectedValue(new Error('retry failed'))});
+    await expect(monitorDispatch()).rejects.toThrow('retry failed');
   });
+
+  it.each(['waiting', 'active', 'completed', 'paused', 'delayed', 'prioritized', 'waiting-children'])(
+    'accepts a concurrent recovery to %s', async state => {
+      const getState = vi.fn().mockResolvedValueOnce('failed').mockResolvedValueOnce(state);
+      const retry = vi.fn().mockRejectedValue(new Error('already moved'));
+      getJobMock.mockResolvedValue({getState, retry});
+      await expect(monitorDispatch()).resolves.toBe('backup-dispatch-job');
+      expect(retry).toHaveBeenCalledOnce();
+      expect(addMock).not.toHaveBeenCalled();
+    });
 
   it('leaves a failed seed dispatch alone if the job has since left the pending selection', async () => {
     const retry = vi.fn();

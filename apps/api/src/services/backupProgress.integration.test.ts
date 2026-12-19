@@ -3,6 +3,7 @@ import { __testOnly } from '../jobs/backupWorker';
 import type { ParsedBackupCommandResult } from '../routes/backup/resultSchemas';
 import { applyBackupCommandResultToJob } from './backupResultPersistence';
 import { getEventBus } from './eventBus';
+import { reapStaleBackupJobs } from '../jobs/staleCommandReaper';
 import { processSeedMonitor } from '../jobs/backupSeedMonitor';
 import * as enqueue from '../jobs/backupEnqueue';
 import { cleanupExpiredSnapshots } from '../jobs/backupRetention';
@@ -384,6 +385,54 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
       expect(await series(f)).toMatchObject({epoch: 1, pendingSnapshotDbId: null, baseSnapshotDbId: first});
       const [dropped] = await withSystemDbAccessContext(() => db.select().from(backupSnapshots).where(eq(backupSnapshots.id, second)));
       expect(dropped!.seedDroppedAt).toBeInstanceOf(Date);
+    });
+
+    it('promotes while a late result holds a reaped job lock and leaves that lease intact', async () => {
+      const f = await open();
+      const stale = await slice(f);
+      await withSystemDbAccessContext(() => db.update(backupJobs).set({
+        status: 'failed', completedAt: new Date(), errorLog: '[stale-backup-reaper]',
+      }).where(eq(backupJobs.id, stale.jobId)));
+      const retry = await slice(f);
+      const pending = (await retry.publish()).snapshotDbId!;
+      await withSystemDbAccessContext(async () => {
+        await db.select({id: backupJobs.id}).from(backupJobs).where(eq(backupJobs.id, stale.jobId)).for('update');
+        // finish opens its own transaction. Bound the wait so a regression releases the lock.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            decide(pending, 'verified'),
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(() => reject(new Error('Promotion waited for the reaped job')), 3000);
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      });
+      expect((await series(f)).epoch).toBe(1);
+      expect((await row(stale.jobId)).publishLeaseExpiresAt).toBeInstanceOf(Date);
+    });
+
+    it('keeps the lease of a slice reaped at the newly promoted epoch', async () => {
+      const f = await open();
+      const first = await slice(f);
+      const pending = (await first.publish()).snapshotDbId!;
+      await decide(pending, 'verified');
+      const current = await slice(f, first.snapshotId);
+      const lease = (await row(current.jobId)).publishLeaseExpiresAt;
+      expect(lease).toBeInstanceOf(Date);
+      await withSystemDbAccessContext(async () => {
+        const startedAt = new Date(Date.now() - 25 * 3600_000);
+        await db.update(devices).set({status: 'offline', lastSeenAt: startedAt}).where(eq(devices.id, f.deviceId));
+        await db.update(backupJobs).set({startedAt}).where(eq(backupJobs.id, current.jobId));
+        await reapStaleBackupJobs();
+      });
+      await settlePendingSeedSnapshot(f.seriesId, pending);
+      expect(await row(current.jobId)).toMatchObject({
+        status: 'failed', errorLog: expect.stringContaining('[stale-backup-reaper]'),
+        seedBaseEpoch: (await series(f)).epoch, publishLeaseExpiresAt: lease,
+      });
     });
 
     it.each(['failed', 'cancelled'] as const)('releases a %s slice only when promotion advances its epoch', async status => {

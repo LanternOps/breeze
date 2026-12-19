@@ -11,7 +11,7 @@ import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 import { resolveBackupConfigForDevice, resolveAllBackupAssignedDevices } from '../../services/featureConfigResolver';
 import { queueBackupStopCommand } from '../../services/commandQueue';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
-import { backupJobWarning, loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
+import { backupJobColumns, backupJobWarning, loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { backupJobHistoryOrderBy } from '../../services/backupJobOrdering';
@@ -140,7 +140,7 @@ jobsRoutes.get('/jobs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValida
 
   const rows = await db
     .select({
-      job: backupJobs,
+      job: backupJobColumns(),
       deviceName: devices.displayName,
       deviceHostname: devices.hostname,
       siteId: devices.siteId,
@@ -178,7 +178,7 @@ jobsRoutes.get('/jobs/:id', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), asy
   const jobId = c.req.param('id')!;
   const [row] = await db
     .select({
-      job: backupJobs,
+      job: backupJobColumns(),
       deviceName: devices.displayName,
       deviceHostname: devices.hostname,
       siteId: devices.siteId,
@@ -775,7 +775,7 @@ jobsRoutes.post(
   return c.json(response);
 });
 
-function toJobResponse(row: typeof backupJobs.$inferSelect) {
+function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { warning?: string | null; seedResult?: unknown }) {
   return {
     id: row.id,
     type: row.type,

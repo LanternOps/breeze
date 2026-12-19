@@ -48,7 +48,10 @@ vi.mock('../db', () => ({
 vi.mock('./commandQueue', () => ({ CommandTypes: { BACKUP_RESTORE: 'backup_restore' } }));
 vi.mock('./aiDispatch', () => ({ aiQueueCommandForExecution: vi.fn() }));
 vi.mock('./backupJobCreation', () => ({ createManualBackupJobIfIdle: vi.fn() }));
-vi.mock('../jobs/backupEnqueue', () => ({ enqueueBackupDispatch: vi.fn() }));
+vi.mock('../jobs/backupEnqueue', async importOriginal => ({
+  ...await importOriginal<typeof import('../jobs/backupEnqueue')>(),
+  enqueueBackupDispatch: vi.fn(),
+}));
 vi.mock('./backupProviderConfig', () => ({
   resolveBackupProviderConfig: vi.fn(),
   resolveBackupDestinationError: vi.fn(),
@@ -125,7 +128,7 @@ describe('trigger_backup commits the job row before enqueueing (#6597)', () => {
     let committedAtEnqueue: boolean | undefined;
     vi.mocked(enqueueBackupDispatch).mockImplementation(async () => {
       committedAtEnqueue = createdIn !== undefined && ctx.committed.has(createdIn);
-      if (outcome === 'failed') throw new Error('enqueue failed');
+      if (outcome === 'failed') throw Object.assign(new Error('enqueue failed'), {code: 'ECONNREFUSED'});
       return 'q1';
     });
 
@@ -138,7 +141,7 @@ describe('trigger_backup commits the job row before enqueueing (#6597)', () => {
       expect(result.success).not.toBe(true);
       expect(ctx.committed.size).toBe(2);
       expect(set).toHaveBeenCalledWith(expect.objectContaining({
-        status: 'failed', errorLog: expect.stringContaining('enqueue failed'),
+        status: 'failed', errorLog: 'Breeze could not confirm that the backup was queued (ECONNREFUSED). Check the job status before retrying.',
       }));
       expect(new PgDialect().sqlToQuery(where.mock.calls[0]![0]).params).toEqual(['job1', 'pending']);
     } else {

@@ -29,7 +29,7 @@ import {
   type BackupFailureCategory,
   type BackupFailureCause,
 } from '@breeze/shared';
-import { backupJobWarning, getNextRun, loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
+import { backupJobColumns, backupJobWarning, getNextRun, loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { usageHistoryQuerySchema } from './schemas';
@@ -598,7 +598,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
         : sumStoredSnapshotBytes(and(eq(backupSnapshots.orgId, orgId), snapshotDeviceScope)),
       noSiteAllowedDevices ? Promise.resolve([]) : db
         .select({
-          job: backupJobs,
+          job: backupJobColumns(),
           deviceName: devices.displayName,
           deviceHostname: devices.hostname,
           configName: backupConfigs.name,
@@ -741,7 +741,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   });
 });
 
-type BackupJobRow = typeof backupJobs.$inferSelect;
+type BackupJobRow = Omit<typeof backupJobs.$inferSelect, 'seedResult'>;
 
 function isInFlight(status: string): status is ActiveBackupJob['status'] {
   return (IN_FLIGHT_BACKUP_JOB_STATUSES as readonly string[]).includes(status);
@@ -836,7 +836,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
   // planner handed back the OLDER run, which silently hid the VSS Status panel
   // (it renders only when the chosen lastJob carries vss_metadata).
   const jobRows = await db
-    .select()
+    .select(backupJobColumns())
     .from(backupJobs)
     .where(
       and(eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId), sql`NOT ${intentionalSeedStop()}`)

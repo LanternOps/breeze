@@ -94,6 +94,7 @@ it('wakes only the promoted series after the verification commits', async () => 
   await settlePendingSeedSnapshot(id, 'snap');
   expect(write).toHaveBeenCalledWith(backupJobs, {publishLeaseExpiresAt: null});
   const predicate = new PgDialect().sqlToQuery(leaseGuard.mock.calls[0]![0]);
+  expect(predicate.sql).toMatch(/"id" in \(\s*select .*"id" from "backup_jobs"[\s\S]*for update skip locked\s*\)/i);
   expect(predicate.sql).toMatch(/"seed_base_epoch" < \$\d+/);
   expect(predicate.sql).toContain('"status" not in');
   expect(predicate.params).toEqual(expect.arrayContaining([id, 1, 'pending', 'running']));
