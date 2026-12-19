@@ -165,6 +165,7 @@ describe('useSiteFromHash', () => {
       expect(result.current.siteId).toBeUndefined();
       expect(switchMock).not.toHaveBeenCalled();
       expect(useOrgStore.getState().currentOrgId).toBe(ORG_B);
+      expect(window.location.hash).toBe(`#assets/site/${SITE}`);
     });
 
     it('a non-uuid → notFound without a request', async () => {
@@ -292,6 +293,28 @@ describe('useSiteFromHash', () => {
     expect(window.location.hash).toBe(`#assets/site/${SITE}`);
     expect(result.current.siteId).toBe(SITE);
     expect(switchMock).not.toHaveBeenCalled();
+  });
+
+  it('a late answer for a previous site never resolves the current one', async () => {
+    seedStore({ currentOrgId: ORG_A });
+    const SITE_B = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
+    let answerA: (r: Response) => void = () => {};
+    fetchMock.mockImplementation((url) =>
+      String(url).endsWith(SITE)
+        ? new Promise<Response>((resolve) => { answerA = resolve; })
+        : Promise.resolve(json(200, { id: SITE_B, name: 'South Office', orgId: ORG_A })),
+    );
+    const { result } = track();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      window.location.hash = `assets/site/${SITE_B}`;
+    });
+    await waitFor(() => expect(result.current.scope.status).toBe('resolved'));
+    await act(async () => answerA(json(200, siteBody)));
+
+    expect(result.current.scope).toMatchObject({ status: 'resolved', siteId: SITE_B, site: { id: SITE_B, name: 'South Office' } });
+    expect(result.current.siteId).toBe(SITE_B);
   });
 
   it('a reload of a resolved link shows the same view', async () => {

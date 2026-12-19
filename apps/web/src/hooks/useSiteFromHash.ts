@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useHashState } from '@/lib/useHashState';
-import { applyOrgSwitch, keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
+import { applyOrgSwitch, consumeSwitchToast, keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { navigateTo } from '@/lib/navigation';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { isOrgIdForHash } from '@/components/devices/orgIdShape';
@@ -155,7 +155,10 @@ export function useSiteFromHash(options: SiteFromHashOptions): SiteFromHash {
       .then(async (res) => {
         if (res.status === 403) return settle('forbidden');
         if (res.status === 404) return settle('notFound');
-        if (!res.ok) return settle('error');
+        if (!res.ok) {
+          console.error('[useSiteFromHash] site lookup failed with HTTP', res.status);
+          return settle('error');
+        }
         const site = toResolvedSite(await res.json());
         if (!site || site.id !== hashSite) {
           console.error('[useSiteFromHash] unexpected site response shape');
@@ -168,7 +171,11 @@ export function useSiteFromHash(options: SiteFromHashOptions): SiteFromHash {
         console.error('[useSiteFromHash] site lookup failed', err);
         settle('error');
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      // A later return to this key (Back) resolves it again rather than reusing this answer.
+      setLookup(null);
+    };
   }, [hashSite, attempt]);
 
   // A change of organization that this hook did not make is the user's: it cancels any pending switch.
@@ -205,13 +212,18 @@ export function useSiteFromHash(options: SiteFromHashOptions): SiteFromHash {
     // "Switch and stay": the destination is this URL with its hash, so nothing navigates.
     const here = `${url.pathname}${url.search}${url.hash}`;
     applyOrgSwitch(target.id, t('layout.org.toast.switched', { name: target.name }), here).catch((err) => {
+      // The selection moved before the failure, so the page still reads under the site's
+      // organization; drop the stashed "Switched to" toast so it cannot surface later, out of context.
+      consumeSwitchToast();
       console.error('[useSiteFromHash] organization switch failed', err);
     });
   }, [site, decided, currentOrgId, orgListSettled, organizations, t]);
 
   const remove = useCallback(() => {
     const next = latest.current.withoutSite(currentHash());
-    void navigateTo(`${window.location.pathname}${window.location.search}#${next}`);
+    navigateTo(`${window.location.pathname}${window.location.search}#${next}`).catch((err) => {
+      console.error('[useSiteFromHash] removing the site from the hash failed', err);
+    });
   }, []);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 

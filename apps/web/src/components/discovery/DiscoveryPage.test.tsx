@@ -72,7 +72,7 @@ vi.mock('../shared/OrgRequiredState', async (importOriginal) => {
 });
 
 vi.mock('../../lib/navigation', () => ({
-  navigateTo: vi.fn()
+  navigateTo: vi.fn(async () => 'soft')
 }));
 
 vi.mock('../shared/Toast', () => ({
@@ -738,6 +738,20 @@ describe('DiscoveryPage — a site in the hash (#14519)', () => {
       expect(orgRequiredRenders.count).toBe(0);
       expect(calledUrls()).toEqual([`/orgs/sites/${SITE}`]);
       expect(applyOrgSwitchMock).not.toHaveBeenCalled();
+      // The site key stays: the page never turns into the unfiltered list.
+      expect(window.location.hash).toBe(`#assets/site/${SITE}`);
+    });
+
+    it('with an organization selected, a 403 still reads nothing and keeps the key', async () => {
+      window.history.pushState({}, '', `/discovery#changes/site/${SITE}`);
+      routeFetch(makeJsonResponse({ error: 'x' }, false, 403));
+
+      render(<DiscoveryPage />);
+      expect(await screen.findByTestId('site-scope-chip')).toHaveAttribute('data-status', 'forbidden');
+      await act(async () => {});
+      expect(calledUrls()).toEqual([`/orgs/sites/${SITE}`]);
+      expect(screen.queryByText(/Changes tab/)).not.toBeInTheDocument();
+      expect(window.location.hash).toBe(`#changes/site/${SITE}`);
     });
 
     it('a non-uuid site key → not found, with no request at all', async () => {
@@ -758,8 +772,13 @@ describe('DiscoveryPage — a site in the hash (#14519)', () => {
 
     render(<DiscoveryPage />);
     await screen.findByText(`Assets tab site:${SITE}`);
+    await act(async () => {});
+    const before = calledUrls().length;
     act(() => setOrgStore({ currentOrgId: 'org-2' }));
+    await act(async () => {});
 
+    // Nothing is read under the organization that does not own the site.
+    expect(calledUrls().slice(before)).toEqual([]);
     expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'mismatch');
     expect(screen.getByTestId('site-scope-chip')).toHaveTextContent('North Office is not in Org Two');
     expect(screen.queryByText(/Assets tab/)).not.toBeInTheDocument();
@@ -803,5 +822,37 @@ describe('DiscoveryPage — a site in the hash (#14519)', () => {
     await act(async () => answer(makeJsonResponse(siteBody)));
     expect(await screen.findByText(`Assets tab site:${SITE}`)).toBeInTheDocument();
     expect(applyOrgSwitchMock).toHaveBeenCalledWith('org-1', 'Switched to Org One', `/discovery#assets/site/${SITE}`);
+  });
+
+  it('an arriving site mounts no changes panel until it resolves', async () => {
+    window.history.pushState({}, '', `/discovery#changes/site/${SITE}`);
+    let answer: (r: Response) => void = () => {};
+    routeFetch(() => new Promise<Response>((resolve) => { answer = resolve; }));
+
+    render(<DiscoveryPage />);
+    await waitFor(() => expect(calledUrls()).toEqual([`/orgs/sites/${SITE}`]));
+    expect(screen.queryByText(/Changes tab/)).not.toBeInTheDocument();
+
+    await act(async () => answer(makeJsonResponse(siteBody)));
+    expect(await screen.findByText(`Changes tab site:${SITE}`)).toBeInTheDocument();
+  });
+
+  it('a site picked in the changes tab keeps the panel mounted, held, while it resolves', async () => {
+    window.history.pushState({}, '', `/discovery#changes/site/${SITE}`);
+    let answer2: (r: Response) => void = () => {};
+    fetchWithAuthMock.mockImplementation((url: string) => {
+      if (url === `/orgs/sites/${SITE}`) return Promise.resolve(makeJsonResponse(siteBody));
+      if (url === `/orgs/sites/${SITE_2}`) return new Promise<Response>((resolve) => { answer2 = resolve; });
+      return Promise.resolve(makeJsonResponse({ data: [] }));
+    });
+
+    render(<DiscoveryPage />);
+    await screen.findByText(`Changes tab site:${SITE}`);
+    fireEvent.click(screen.getByTestId('mock-changes-site'));
+
+    expect(await screen.findByText(`Changes tab site:${SITE_2} (held)`)).toBeInTheDocument();
+    await act(async () => answer2(makeJsonResponse({ id: SITE_2, name: 'South Office', orgId: 'org-1' })));
+    expect(await screen.findByText(`Changes tab site:${SITE_2}`)).toBeInTheDocument();
+    expect(screen.queryByText(/\(held\)/)).not.toBeInTheDocument();
   });
 });

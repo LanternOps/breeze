@@ -59,6 +59,9 @@ describe('SiteOverviewTab', () => {
     expect(tickets).toHaveAttribute('href', `/organizations/${ORG_ID}#tickets`);
     expect(tickets).toHaveTextContent('Tickets for Acme Corp');
     expect(screen.queryByTestId('record-jump-off-networkMap')).toBeNull();
+    // Assets and changes need devices:read alone.
+    expect(screen.getByTestId('record-jump-off-networkAssets')).toHaveAttribute('href', `/discovery#assets/site/${SITE_ID}`);
+    expect(screen.getByTestId('record-jump-off-networkChanges')).toHaveAttribute('href', `/discovery#changes/site/${SITE_ID}`);
   });
 
   it('opens the network map with topology:read and devices:read, and assets and changes with devices:read (#14519)', () => {

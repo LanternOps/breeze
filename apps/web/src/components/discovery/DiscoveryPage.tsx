@@ -339,6 +339,16 @@ export default function DiscoveryPage() {
   const siteStatus = siteFromHash.scope.status;
   const siteBlocksPage = siteStatus === 'forbidden' || siteStatus === 'notFound' || siteStatus === 'error' || siteStatus === 'mismatch';
   const siteResolving = siteStatus === 'reading' || siteStatus === 'pending';
+  // The organization whose data this page last showed. A site picked inside the
+  // page (the map's or the changes tab's own site select) resolves while that
+  // view stays mounted with its reads held, so the map keeps its focus and
+  // expanded state; a site that arrives from outside mounts nothing until it
+  // has resolved.
+  const [shownOrgId, setShownOrgId] = useState<string | null>(null);
+  useEffect(() => {
+    if (readsAllowed && currentOrgId) setShownOrgId(currentOrgId);
+  }, [readsAllowed, currentOrgId]);
+  const keepViewWhileResolving = siteStatus === 'pending' && shownOrgId !== null && shownOrgId === currentOrgId;
 
   const [activeTab, setActiveTab] = useState<DiscoveryTab>('assets');
 
@@ -843,7 +853,7 @@ export default function DiscoveryPage() {
 
       {activeTab === 'assets' && readsAllowed && <DiscoveredAssetList siteId={siteFromHash.siteId} />}
 
-      {activeTab === 'topology' && readsAllowed && (
+      {activeTab === 'topology' && (readsAllowed || keepViewWhileResolving) && (
         <>
           <TopologyEntry sites={sites} organization={{ currentOrgId, selectOrganization }} legacy={<NetworkTopologyMap onNodeClick={(nodeId) => setTopologyAssetId(nodeId)} />} />
           {topologyAssetId && (
@@ -857,7 +867,7 @@ export default function DiscoveryPage() {
         </>
       )}
 
-      {activeTab === 'changes' && (
+      {activeTab === 'changes' && (readsAllowed || keepViewWhileResolving) && (
         <NetworkChangesPanel
           currentOrgId={currentOrgId}
           siteOptions={siteOptions}

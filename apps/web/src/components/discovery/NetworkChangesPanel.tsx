@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Info, Link2, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -90,6 +90,7 @@ export default function NetworkChangesPanel({
   const [profilesLoaded, setProfilesLoaded] = useState(false);
   const [profilesError, setProfilesError] = useState(false);
   const [filters, setFilters] = useState<FilterState>(() => createDefaultFilters());
+  const changesRequest = useRef(0);
   // The hash owns the site when the page hands it over; otherwise the dropdown's own state does.
   const siteFilter = onSiteChange ? (siteId ?? 'all') : filters.siteId;
   const [loading, setLoading] = useState(true);
@@ -166,11 +167,18 @@ export default function NetworkChangesPanel({
   }, [currentOrgId, readsHeld, stableT]);
 
   const fetchChanges = useCallback(async () => {
+    // Only the latest request may set rows: an answer for an earlier filter
+    // (another site) must not land after the filter moved on.
+    const request = ++changesRequest.current;
     setLoading(true);
     setError(null);
-    // Held: the page's site has not resolved. Stay in the loading state; the
-    // callback changes when the hold lifts, which re-runs the effect below.
-    if (readsHeld) return;
+    // Held: the page's site has not resolved. Show no rows (they belong to the
+    // previous filter) and stay loading; the callback changes when the hold
+    // lifts, which re-runs the effect below.
+    if (readsHeld) {
+      setChanges([]);
+      return;
+    }
 
     try {
       const params = new URLSearchParams();
@@ -203,15 +211,17 @@ export default function NetworkChangesPanel({
         .map((row: unknown) => mapNetworkChangeEvent(row))
         .filter((row: NetworkChangeEvent | null): row is NetworkChangeEvent => row !== null);
 
+      if (request !== changesRequest.current) return;
       setChanges(mapped);
       setSelectedEventIds((previous) => {
         const valid = new Set(mapped.map((row) => row.id));
         return new Set([...previous].filter((id) => valid.has(id)));
       });
     } catch (fetchError) {
+      if (request !== changesRequest.current) return;
       setError(fetchError instanceof Error ? fetchError.message : stableT('networkChangesPanel.errors.loadChanges'));
     } finally {
-      setLoading(false);
+      if (request === changesRequest.current) setLoading(false);
     }
   }, [currentOrgId, filters, siteFilter, readsHeld, stableT]);
 
