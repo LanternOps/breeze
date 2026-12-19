@@ -47,8 +47,8 @@ func TestWindowsRealTimeProtectionWhenSecurityCenterIsUnknown(t *testing.T) {
 		{name: "WSC timed out, Defender passive mode off", wscErr: wscTimeout, defenderJSON: defenderJSON("Passive Mode", false), want: nil},
 		{name: "WSC timed out, Defender SxS passive mode off", wscErr: wscTimeout, defenderJSON: defenderJSON("SxS Passive Mode", false), want: nil},
 		{name: "WSC timed out, Defender running mode not reported, off", wscErr: wscTimeout, defenderJSON: defenderJSON("", false), want: nil},
-		{name: "WSC timed out, Defender active off", wscErr: wscTimeout, defenderJSON: defenderJSON("Normal", false), want: boolPtr(false)},
-		{name: "WSC timed out, Defender active on", wscErr: wscTimeout, defenderJSON: defenderJSON("Normal", true), want: boolPtr(true)},
+		{name: "WSC timed out, Defender active off", wscErr: wscTimeout, defenderJSON: defenderJSON("Normal", false), want: new(false)},
+		{name: "WSC timed out, Defender active on", wscErr: wscTimeout, defenderJSON: defenderJSON("Normal", true), want: new(true)},
 		{name: "WSC timed out, Defender unavailable", wscErr: wscTimeout, defenderErr: errDefenderNotAvailable, want: nil},
 		{name: "WSC and Defender both timed out", wscErr: wscTimeout, defenderErr: errDefenderStatusTimeout, want: nil},
 
@@ -57,21 +57,21 @@ func TestWindowsRealTimeProtectionWhenSecurityCenterIsUnknown(t *testing.T) {
 		{name: "WSC null, Defender passive off", wscOut: "null", defenderJSON: defenderJSON("Passive Mode", false), want: nil},
 		{name: "WSC empty array, Defender passive off", wscOut: "[]", defenderJSON: defenderJSON("Passive Mode", false), want: nil},
 		{name: "WSC empty, Defender unavailable", wscOut: "", defenderErr: errDefenderNotAvailable, want: nil},
-		{name: "WSC empty, Defender active off", wscOut: "", defenderJSON: defenderJSON("Normal", false), want: boolPtr(false)},
-		{name: "WSC empty, Defender active on", wscOut: "", defenderJSON: defenderJSON("Normal", true), want: boolPtr(true)},
+		{name: "WSC empty, Defender active off", wscOut: "", defenderJSON: defenderJSON("Normal", false), want: new(false)},
+		{name: "WSC empty, Defender active on", wscOut: "", defenderJSON: defenderJSON("Normal", true), want: new(true)},
 
 		// Security Center answered normally: unchanged.
-		{name: "WSC third-party on, Defender passive off", wscOut: wscSentinelAndDefenderOff, defenderJSON: defenderJSON("EDR Block Mode", false), want: boolPtr(true)},
-		{name: "WSC third-party on, Defender timed out", wscOut: wscSentinelAndDefenderOff, defenderErr: errDefenderStatusTimeout, want: boolPtr(true)},
-		{name: "WSC Defender off, Defender active off", wscOut: wscDefenderOnlyOff, defenderJSON: defenderJSON("Normal", false), want: boolPtr(false)},
-		{name: "WSC Defender off, Defender timed out", wscOut: wscDefenderOnlyOff, defenderErr: errDefenderStatusTimeout, want: boolPtr(false)},
+		{name: "WSC third-party on, Defender passive off", wscOut: wscSentinelAndDefenderOff, defenderJSON: defenderJSON("EDR Block Mode", false), want: new(true)},
+		{name: "WSC third-party on, Defender timed out", wscOut: wscSentinelAndDefenderOff, defenderErr: errDefenderStatusTimeout, want: new(true)},
+		{name: "WSC Defender off, Defender active off", wscOut: wscDefenderOnlyOff, defenderJSON: defenderJSON("Normal", false), want: new(false)},
+		{name: "WSC Defender off, Defender timed out", wscOut: wscDefenderOnlyOff, defenderErr: errDefenderStatusTimeout, want: new(false)},
 
 		// Windows Server has no Security Center: Defender alone, unchanged.
-		{name: "server, Defender on", server: true, defenderJSON: defenderJSON("Normal", true), want: boolPtr(true)},
-		{name: "server, Defender off", server: true, defenderJSON: defenderJSON("Normal", false), want: boolPtr(false)},
-		{name: "server, Defender passive off", server: true, defenderJSON: defenderJSON("Passive Mode", false), want: boolPtr(false)},
+		{name: "server, Defender on", server: true, defenderJSON: defenderJSON("Normal", true), want: new(true)},
+		{name: "server, Defender off", server: true, defenderJSON: defenderJSON("Normal", false), want: new(false)},
+		{name: "server, Defender passive off", server: true, defenderJSON: defenderJSON("Passive Mode", false), want: new(false)},
 		{name: "server, Defender timed out", server: true, defenderErr: errDefenderStatusTimeout, want: nil},
-		{name: "server, Defender unavailable", server: true, defenderErr: errDefenderNotAvailable, want: boolPtr(false)},
+		{name: "server, Defender unavailable", server: true, defenderErr: errDefenderNotAvailable, want: new(false)},
 	}
 
 	for _, tc := range cases {

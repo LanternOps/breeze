@@ -52,7 +52,7 @@ func applyDefenderSource(status *SecurityStatus, tally *avTally, defender Defend
 	}
 	tally.collected = true
 	if defenderIsActiveAntivirus(defender) {
-		tally.activeDefender = boolPtr(defender.RealTimeProtection)
+		tally.activeDefender = new(defender.RealTimeProtection)
 	}
 	if defenderOwnsProvider(tally.providerIdentified, tally.realTime, defender.RealTimeProtection) {
 		status.Provider = "windows_defender"
