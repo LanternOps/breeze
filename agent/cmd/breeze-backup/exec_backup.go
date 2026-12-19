@@ -364,7 +364,6 @@ func backupRunManager(p backupRunPayload, publishLeaseExpiresAt time.Time, vssEn
 			// W06: a whole-machine snapshot must carry every file's and
 			// directory's NTFS security descriptor, or a bare-metal rebuild
 			// lands the OS with inherited ACLs only. No-op off Windows.
-			// Plain file-mode backups (below) leave it off.
 			cfg.CaptureSecurityDescriptors = true
 		}
 		return backup.NewBackupManager(cfg), nil
@@ -380,17 +379,18 @@ func backupRunManager(p backupRunPayload, publishLeaseExpiresAt time.Time, vssEn
 	// Retention: 0 makes DeleteSnapshotContext a no-op (it returns early on
 	// retention <= 0), leaving the server as the sole retention authority.
 	return backup.NewBackupManager(backup.BackupConfig{
-		Seed:                  seed,
-		Provider:              provider,
-		Paths:                 p.Paths,
-		Retention:             0,
-		VSSEnabled:            vssEnabled,
-		AgentID:               helperAgentID,
-		AgentVersion:          version,
-		BaseSnapshotID:        p.BaseSnapshotID,
-		PublishLeaseExpiresAt: publishLeaseExpiresAt,
-		JobID:                 p.JobID,
-		BaseAttestation:       p.BaseAttestation,
+		Seed:                       seed,
+		CaptureSecurityDescriptors: true,
+		Provider:                   provider,
+		Paths:                      p.Paths,
+		Retention:                  0,
+		VSSEnabled:                 vssEnabled,
+		AgentID:                    helperAgentID,
+		AgentVersion:               version,
+		BaseSnapshotID:             p.BaseSnapshotID,
+		PublishLeaseExpiresAt:      publishLeaseExpiresAt,
+		JobID:                      p.JobID,
+		BaseAttestation:            p.BaseAttestation,
 	}), nil
 }
 

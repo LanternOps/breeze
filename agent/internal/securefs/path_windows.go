@@ -634,7 +634,11 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 		// ACCESS_SYSTEM_SECURITY without SeSecurityPrivilege), so retry the
 		// exclusive create once with the base mask, skip Apply (the handle
 		// could not honour it) and report the file as restored with a warning.
-		secWarn = fmt.Errorf("could not reapply security descriptor: %w", err)
+		if sec.Failure != nil {
+			*sec.Failure = err
+		} else {
+			secWarn = fmt.Errorf("could not reapply security descriptor: %w", err)
+		}
 		sec = nil
 		tempHandle, err = createTemporary(parentHandle, tempName, baseTempAccess)
 	}
