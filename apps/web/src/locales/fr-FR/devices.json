@@ -2476,7 +2476,6 @@
     },
     "noOutput": "Aucune sortie",
     "output": "Production",
-    "queuedExpired": "Expiré {{when}}",
     "queuedExpires": "Expire {{when}}",
     "refreshing": "Rafraîchissant...",
     "runAgain": "Exécuter à nouveau",
