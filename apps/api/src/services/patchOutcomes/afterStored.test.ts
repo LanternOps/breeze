@@ -136,4 +136,14 @@ describe('afterOutcomesStored (#14129 W2a Task 7)', () => {
       ...base, outcomes: [outcome({ interrupted: true, outcome: 'unverified' })], changes: [],
     })).resolves.toBeUndefined();
   });
+
+  it('a record opened and closed by the same result publishes no install_broken and raises no alert', async () => {
+    await afterOutcomesStored({
+      ...base, outcomes: [],
+      changes: [change({ recordId: 'r1', change: 'opened' }), change({ recordId: 'r1', change: 'recovered' })],
+    });
+    expect(publishEvent).not.toHaveBeenCalledWith('patch.install_broken', expect.anything(), expect.anything(), expect.anything(), expect.anything());
+    expect(emitAppMissingAlert).not.toHaveBeenCalled();
+  });
 });
+

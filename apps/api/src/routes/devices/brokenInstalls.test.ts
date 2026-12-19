@@ -39,6 +39,10 @@ vi.mock('../../services/patchOutcomes/alerts', () => ({
   resolveAppMissingAlert: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('../../db', () => ({
+  runAfterDbContextCommit: vi.fn(),
+}));
+
 vi.mock('../../services/commandQueue', () => ({
   queueCommandForExecution: vi.fn(),
 }));
@@ -62,6 +66,7 @@ import {
 import { resolveAppMissingAlert } from '../../services/patchOutcomes/alerts';
 import { queueCommandForExecution } from '../../services/commandQueue';
 import { writeRouteAudit } from '../../services/auditEvents';
+import { runAfterDbContextCommit } from '../../db';
 
 const device = { id: DEVICE_ID, orgId: ORG_ID, siteId: 'site-1', hostname: 'pc-1', agentVersion: '9.9.9', status: 'online' };
 const record = {
@@ -168,6 +173,10 @@ describe('broken-install routes (#14129 W2a Task 9)', () => {
     const res = await post('dismiss', undefined, {});
     expect(res.status).toBe(200);
     expect(dismissBrokenInstall).toHaveBeenCalledWith(RECORD_ID, DEVICE_ID, USER_ID);
+    // Resolved only once the dismiss has committed: a rolled-back dismiss keeps its alert.
+    expect(resolveAppMissingAlert).not.toHaveBeenCalled();
+    const [, work] = vi.mocked(runAfterDbContextCommit).mock.calls[0]!;
+    await work();
     expect(resolveAppMissingAlert).toHaveBeenCalledWith({ recordId: RECORD_ID, note: expect.any(String) });
     expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       action: 'device.patch.broken_install.dismiss',
@@ -178,7 +187,7 @@ describe('broken-install routes (#14129 W2a Task 9)', () => {
     vi.mocked(dismissBrokenInstall).mockResolvedValue(false);
     const res = await post('dismiss');
     expect(res.status).toBe(409);
-    expect(resolveAppMissingAlert).not.toHaveBeenCalled();
+    expect(runAfterDbContextCommit).not.toHaveBeenCalled();
   });
 
   it.each(['repair', 'recheck', 'dismiss'])('%s of a record on another device is 404 and does nothing', async (action) => {

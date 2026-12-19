@@ -32,6 +32,12 @@ export type BrokenInstallChange = {
 
 /** The first re-check of a freshly opened record (spec §6.6). */
 export const FIRST_VERIFY_DELAY_MS = 60 * 60 * 1000;
+/**
+ * A new open record's alert is raised after commit. It also opens with `alert_deferred_until` this far
+ * ahead, so the sweep raises it if that after-commit step never ran (a crash between commit and the
+ * raise). The raise clears it.
+ */
+export const ALERT_BACKSTOP_MS = 15 * 60 * 1000;
 
 const samePackage = (deviceId: string, key: ProviderKey) => and(
   eq(deviceBrokenInstalls.deviceId, deviceId),
@@ -72,6 +78,7 @@ export async function applyOutcomesToBrokenInstalls(
         openedOutcomeId: o.id,
         restoreResult,
         nextVerifyAt: restored ? null : new Date(now.getTime() + FIRST_VERIFY_DELAY_MS),
+        alertDeferredUntil: restored ? null : new Date(now.getTime() + ALERT_BACKSTOP_MS),
         closedAt: restored ? now : null,
       })
       // Only the open-record index can conflict: one already open for the package is kept.

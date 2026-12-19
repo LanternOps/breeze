@@ -17,6 +17,7 @@ import {
   emitAppMissingAlert,
   raiseDeferredAppMissingAlerts,
   resolveAppMissingAlert,
+  resolveStaleAppMissingAlerts,
 } from '../../services/patchOutcomes/alerts';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { getTestDb } from './setup';
@@ -140,4 +141,44 @@ describe('App missing after update (#14129 W2a Task 6)', () => {
     expect(await emitAppMissingAlert({ recordId: s.recordId })).toBe('skipped');
     expect(await alertsFor(s.deviceId)).toHaveLength(0);
   });
+
+  runDb('a new record opens with a retry time, so the sweep raises it if the after-commit raise never ran', async () => {
+    const s = await seedRecord();
+    const rec = await record(s.recordId);
+    expect(rec.alertDeferredUntil).not.toBeNull();
+    expect(await raiseDeferredAppMissingAlerts(new Date())).toBe(0);
+    expect(await raiseDeferredAppMissingAlerts(new Date(Date.now() + HOUR))).toBe(1);
+    expect((await record(s.recordId)).alertId).toBe((await alertsFor(s.deviceId))[0]!.id);
+  });
+
+  runDb('an alert already open for the package is linked to the new record, not left unowned', async () => {
+    const s = await seedRecord();
+    await emitAppMissingAlert({ recordId: s.recordId });
+    const [first] = await alertsFor(s.deviceId);
+    // The first record closes without its alert resolving (a failed resolve), then the app breaks again.
+    await getTestDb().update(deviceBrokenInstalls)
+      .set({ status: 'recovered', closedAt: new Date(), nextVerifyAt: null })
+      .where(eq(deviceBrokenInstalls.id, s.recordId));
+    const [again] = await getTestDb().insert(deviceBrokenInstalls).values({
+      orgId: s.orgId, deviceId: s.deviceId, source: 'winget', packageId: 'Zoom.Zoom', status: 'open',
+      openedOutcomeId: (await record(s.recordId)).openedOutcomeId, restoreResult: 'failed',
+    }).returning();
+    expect(await emitAppMissingAlert({ recordId: again!.id })).toBe('raised');
+    expect(await alertsFor(s.deviceId)).toHaveLength(1);
+    expect((await record(again!.id)).alertId).toBe(first!.id);
+    expect((await record(again!.id)).alertDeferredUntil).toBeNull();
+  });
+
+  runDb('the sweep resolves the alert of a record that closed while its resolve failed', async () => {
+    const s = await seedRecord();
+    await emitAppMissingAlert({ recordId: s.recordId });
+    await getTestDb().update(deviceBrokenInstalls)
+      .set({ status: 'recovered', closedAt: new Date(), nextVerifyAt: null })
+      .where(eq(deviceBrokenInstalls.id, s.recordId));
+    expect((await alertsFor(s.deviceId))[0]).toMatchObject({ status: 'active' });
+    expect(await resolveStaleAppMissingAlerts()).toBe(1);
+    expect((await alertsFor(s.deviceId))[0]).toMatchObject({ status: 'resolved' });
+    expect(await resolveStaleAppMissingAlerts()).toBe(0);
+  });
 });
+

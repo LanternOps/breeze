@@ -243,4 +243,54 @@ describe('patch outcome ingestion (#14129 W2a Task 3)', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ kind: 'repair', packageId: 'Zoom.Zoom', outcome: 'updated', toVersion: '6.3.9.1100' });
   });
+
+  runDb('verify: a settled block naming a same-device command that is not an install is dropped', async () => {
+    const ctx = await seed();
+    const zoom = ref('Zoom.Zoom');
+    // Payload shaped like an install that named the package, but the command is a repair.
+    const notInstall = await insertCommand(ctx.deviceId, 'repair_package', {
+      outcomeVerification: 1, provider: 'winget', packageId: 'Zoom.Zoom', patches: [zoom],
+    });
+    const verify = await insertCommand(ctx.deviceId, 'verify_packages', {
+      outcomeVerification: 1, packages: [{ provider: 'winget', packageId: 'Zoom.Zoom' }],
+    });
+    await ingest(ctx, verify, JSON.stringify({ outcomeVerification: 1, results: [
+      { provider: 'winget', packageId: 'Zoom.Zoom', state: 'absent', installedVersion: '', availableVersion: '',
+        settled: { commandId: notInstall.id, ...installEntry(zoom, { outcome: 'missing' }) } },
+    ] }));
+    expect((await rowsFor(ctx.deviceId)).map((r) => r.kind)).toEqual(['verify']);
+  });
+
+  runDb('verify: a settled block for another package than its entry is dropped, even one the install named', async () => {
+    const ctx = await seed();
+    const zoom = ref('Zoom.Zoom');
+    const git = ref('Git.Git');
+    const install = await insertCommand(ctx.deviceId, 'install_patches', { patches: [zoom, git], outcomeVerification: 1 });
+    const verify = await insertCommand(ctx.deviceId, 'verify_packages', {
+      outcomeVerification: 1, packages: [{ provider: 'winget', packageId: 'Zoom.Zoom' }],
+    });
+    await ingest(ctx, verify, JSON.stringify({ outcomeVerification: 1, results: [
+      { provider: 'winget', packageId: 'Zoom.Zoom', state: 'present', installedVersion: '6.4.1', availableVersion: '',
+        settled: { commandId: install.id, ...installEntry(git, { outcome: 'missing' }), packageId: 'Git.Git' } },
+    ] }));
+    expect((await rowsFor(ctx.deviceId)).map((r) => [r.kind, r.packageId])).toEqual([['verify', 'Zoom.Zoom']]);
+  });
+
+  runDb('malformed entries are dropped and the valid one is still stored, without throwing', async () => {
+    const ctx = await seed();
+    const zoom = ref('Zoom.Zoom');
+    const git = ref('Git.Git');
+    const sevenZip = ref('7zip.7zip');
+    const cmd = await insertCommand(ctx.deviceId, 'install_patches', { patches: [zoom, git, sevenZip], outcomeVerification: 1 });
+    const stored = await ingest(ctx, cmd, verified([
+      installEntry(zoom),
+      installEntry(git, { outcome: 'exploded' }),
+      installEntry(sevenZip, { timedOut: 'yes', fromVersion: { nested: true } }),
+      'not an object',
+      null,
+    ]));
+    expect(stored.map((s) => s.key.packageId)).toEqual(['Zoom.Zoom']);
+    expect(await rowsFor(ctx.deviceId)).toHaveLength(1);
+  });
 });
+

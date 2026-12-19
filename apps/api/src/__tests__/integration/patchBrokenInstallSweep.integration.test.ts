@@ -133,4 +133,30 @@ describe('broken-install sweep (#14129 W2a Task 9)', () => {
     await runBrokenInstallSweepOnce(new Date(), { queueVerify });
     expect(askedFor(d.deviceId)).toHaveLength(0);
   });
+
+  runDb('an interrupted row on an offline device is skipped, and verified once the device is back', async () => {
+    const d = await seedDevice({ status: 'offline' });
+    await outcomeRow(d, { outcome: 'unverified', interrupted: true, packageId: 'Offline.App' });
+    await runBrokenInstallSweepOnce(new Date(), { queueVerify });
+    expect(askedFor(d.deviceId)).toHaveLength(0);
+    await getTestDb().update(devices).set({ status: 'online' }).where(eq(devices.id, d.deviceId));
+    await runBrokenInstallSweepOnce(new Date(), { queueVerify });
+    expect(askedFor(d.deviceId)).toEqual([{ deviceId: d.deviceId, packages: ['Offline.App'] }]);
+  });
+
+  runDb('one device whose queue throws does not stop the others, and keeps its due time', async () => {
+    const bad = await seedDevice();
+    const good = await seedDevice();
+    const badRec = await openRecord(bad, 2 * HOUR, 'Bad.App');
+    await openRecord(good, 2 * HOUR, 'Good.App');
+    const before = await nextVerify(badRec.id);
+    const flaky: QueueVerify = async (device, packages) => {
+      if (device.id === bad.deviceId) throw new Error('queue down');
+      return queueVerify(device, packages);
+    };
+    await runBrokenInstallSweepOnce(new Date(), { queueVerify: flaky });
+    expect(askedFor(good.deviceId)).toHaveLength(1);
+    expect(await nextVerify(badRec.id)).toEqual(before);
+  });
 });
+

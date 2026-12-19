@@ -77,6 +77,11 @@ describe('claim-time authority for device actions and software installs', () => 
     },
   );
 
+  it.each(['repair_package', 'verify_packages'])('delivers %s whose requester still holds devices:execute (#14129)', async (type) => {
+    const reader = readerFor({ orgId, siteId }, authority(DEVICES_EXECUTE));
+    await expect(revalidateCommandForDelivery(reader, rowOf(type))).resolves.toBeNull();
+  });
+
   it('delivers a verify_packages with no requester (the broken-install sweep) unchecked (#14129)', async () => {
     const reader = readerFor({ orgId, siteId }, authority(DEVICES_READ));
     await expect(revalidateCommandForDelivery(reader, rowOf('verify_packages', null))).resolves.toBeNull();

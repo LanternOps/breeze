@@ -1,7 +1,7 @@
-import { and, asc, eq, isNull, lte } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
 import { PATCH_ALERT_CATEGORY } from '@breeze/shared';
 import { db } from '../../db';
-import { deviceBrokenInstalls, devices } from '../../db/schema';
+import { alerts, deviceBrokenInstalls, devices } from '../../db/schema';
 import { createAlert, resolveAlert } from '../alertService';
 import { checkDeviceMaintenanceWindow } from '../featureConfigResolver';
 import { ensurePatchAlertRule, runWithSystemDbAccess, type PatchAlertTemplateConfig } from '../patchAlerts';
@@ -28,8 +28,11 @@ export const APP_MISSING_ALERT_SOURCE = 'patch-outcome';
 /** How long a suppressing window with no known end defers the alert; also the retry after a failure. */
 export const APP_MISSING_DEFER_MS = 60 * 60 * 1000;
 
-/** The most deferred alerts one sweep raises. */
+/** The most deferred alerts one sweep raises, and the most stale ones it resolves. */
 const DEFERRED_BATCH = 500;
+
+/** Alert statuses that mean the alert is still open (`alertService.createAlert` dedupes on these). */
+const OPEN_ALERT_STATUSES: Array<'active' | 'acknowledged' | 'suppressed'> = ['active', 'acknowledged', 'suppressed'];
 
 const APP_MISSING_TEMPLATE: PatchAlertTemplateConfig = {
   name: APP_MISSING_TEMPLATE_NAME,
@@ -110,8 +113,36 @@ export async function emitAppMissingAlert(input: { recordId: string }): Promise<
           restoreResult: rec.restoreResult,
         },
       });
-      // Deactivated rule, or an open alert for this package already: nothing new to link.
-      if (!alertId) return 'skipped';
+      // No new alert. An open alert for this device and package already (an earlier record whose
+      // resolve failed) becomes this record's, so it resolves when this record closes. Otherwise
+      // (cooldown, flapping, a deactivated rule) the sweep tries again in an hour.
+      const subjectKey = providerKeyString({ provider: rec.source, packageId: rec.packageId });
+      const existingId = alertId ?? (await db
+        .select({ id: alerts.id })
+        .from(alerts)
+        .where(and(
+          eq(alerts.ruleId, ruleId),
+          eq(alerts.deviceId, rec.deviceId),
+          eq(alerts.subjectKey, subjectKey),
+          inArray(alerts.status, OPEN_ALERT_STATUSES),
+        ))
+        .limit(1))[0]?.id;
+      if (!existingId) {
+        console.warn(`[patchOutcomes] app-missing alert not raised (cooldown, flapping or rule off); retrying later (record=${recordId})`);
+        await db
+          .update(deviceBrokenInstalls)
+          .set({ alertDeferredUntil: new Date(Date.now() + APP_MISSING_DEFER_MS) })
+          .where(and(eq(deviceBrokenInstalls.id, recordId), eq(deviceBrokenInstalls.status, 'open'), isNull(deviceBrokenInstalls.alertId)));
+        return 'skipped';
+      }
+      if (!alertId) {
+        const linked = await db
+          .update(deviceBrokenInstalls)
+          .set({ alertId: existingId, alertDeferredUntil: null })
+          .where(and(eq(deviceBrokenInstalls.id, recordId), eq(deviceBrokenInstalls.status, 'open')))
+          .returning({ id: deviceBrokenInstalls.id });
+        return linked.length > 0 ? 'raised' : 'skipped';
+      }
 
       const linked = await db
         .update(deviceBrokenInstalls)
@@ -188,4 +219,45 @@ export async function raiseDeferredAppMissingAlerts(now: Date = new Date()): Pro
     if ((await emitAppMissingAlert({ recordId: id })) === 'raised') raised++;
   }
   return raised;
+}
+
+/**
+ * Resolves the still-open alerts of records that have closed: a resolve that failed when its record
+ * closed (Redis or DB down) is retried here rather than leaving the alert open for good. Called by
+ * the broken-install sweep. Returns how many it resolved. Never throws per alert.
+ */
+export async function resolveStaleAppMissingAlerts(): Promise<number> {
+  const stale = await runWithSystemDbAccess(() => db
+    .select({ recordId: deviceBrokenInstalls.id, alertId: alerts.id, status: deviceBrokenInstalls.status })
+    .from(deviceBrokenInstalls)
+    .innerJoin(alerts, eq(alerts.id, deviceBrokenInstalls.alertId))
+    .where(and(
+      ne(deviceBrokenInstalls.status, 'open'),
+      isNotNull(deviceBrokenInstalls.alertId),
+      inArray(alerts.status, OPEN_ALERT_STATUSES),
+      // An open record of the same device and package that took this alert over keeps it open.
+      sql`NOT EXISTS (SELECT 1 FROM device_broken_installs o
+                       WHERE o.alert_id = ${deviceBrokenInstalls.alertId} AND o.status = 'open')`,
+    ))
+    .limit(DEFERRED_BATCH));
+  let resolved = 0;
+  for (const row of stale) {
+    try {
+      await runWithSystemDbAccess(() => resolveAlert(
+        row.alertId,
+        row.status === 'dismissed' ? 'Dismissed: the app is not needed on this device' : 'Auto-resolved: the app is no longer missing',
+        undefined,
+        false,
+        'condition_cleared',
+      ));
+      resolved++;
+    } catch (error) {
+      console.error(`[patchOutcomes] failed to resolve a stale app-missing alert (record=${row.recordId}):`, error);
+      captureException(error instanceof Error ? error : new Error(String(error)), undefined, {
+        errorId: 'patch-app-missing-alert-resolve-failed',
+        recordId: row.recordId,
+      });
+    }
+  }
+  return resolved;
 }

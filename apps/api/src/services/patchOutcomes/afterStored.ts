@@ -86,7 +86,11 @@ export async function afterOutcomesStored(input: AfterOutcomesStoredInput): Prom
     }
   }
 
+  // A record this same result opened and closed again (a settled install `missing`, then the verify
+  // finding the app) is already fine: no event, no alert.
+  const closedNow = new Set(input.changes.filter((c) => c.change === 'recovered').map((c) => c.recordId));
   for (const c of input.changes) {
+    if (c.change === 'opened' && closedNow.has(c.recordId)) continue;
     if (c.change === 'opened') {
       await publishSafely('patch.install_broken', orgId, {
         deviceId,

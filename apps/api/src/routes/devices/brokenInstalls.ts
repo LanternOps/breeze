@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { agentSupportsPatchOutcomes, PATCH_OUTCOME_MIN_AGENT_VERSION } from '@breeze/shared';
 import { zValidator } from '../../lib/validation';
+import { runAfterDbContextCommit } from '../../db';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../../middleware/auth';
 import { PERMISSIONS } from '../../services/permissions';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
@@ -226,8 +227,10 @@ brokenInstallsRoutes.post(
     if (!dismissed) {
       return c.json({ error: 'This broken install is already closed', code: 'not_open', status: record.status }, 409);
     }
-    // Never throws; a failed resolve leaves the alert for a person to close.
-    await resolveAppMissingAlert({ recordId: record.id, note: 'Dismissed: the app is not needed on this device' });
+    // After commit: a dismiss that rolls back keeps its alert. Never throws; a failed resolve is
+    // retried by the broken-install sweep.
+    runAfterDbContextCommit('brokenInstall.dismiss.resolveAlert', () =>
+      resolveAppMissingAlert({ recordId: record.id, note: 'Dismissed: the app is not needed on this device' }));
 
     writeRouteAudit(c, {
       orgId: device.orgId,

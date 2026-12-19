@@ -30,7 +30,12 @@ async function recordOutcomes(params: HandlerParams): Promise<AfterOutcomesStore
         .from(devices)
         .where(eq(devices.id, deviceId))
         .limit(1);
-      if (!device) return null;
+      if (!device) {
+        console.warn('[patchOutcomes] no device row for the result; outcomes not recorded', {
+          commandId: params.commandId, commandType: params.command.type, deviceId,
+        });
+        return null;
+      }
       const outcomes = await ingestPatchOutcomes({
         command: params.command,
         orgId: device.orgId,
@@ -64,13 +69,25 @@ function afterCommit(
     kind: 'afterCommit',
     label: pending ? `${pending.label}+patchOutcomes.afterStored` : 'patchOutcomes.afterStored',
     run: async () => {
-      if (pending) await pending.run();
+      // The finalizer's step failing must not cost the outcome follow-ups (the alert); its error is
+      // rethrown afterwards so the caller reports it as before.
+      let owedFailed = false;
+      let owedError: unknown;
+      if (pending) {
+        try {
+          await pending.run();
+        } catch (err) {
+          owedFailed = true;
+          owedError = err;
+        }
+      }
       try {
         await afterOutcomesStored(recorded);
       } catch (err) {
         // afterOutcomesStored never throws by contract; this is the backstop.
         captureException(err instanceof Error ? err : new Error(String(err)));
       }
+      if (owedFailed) throw owedError;
     },
   };
 }
