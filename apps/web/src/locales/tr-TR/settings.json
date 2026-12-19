@@ -7486,7 +7486,7 @@
       "sendMessage": "Mesaj gönder"
     },
     "policies": {
-      "assignedTitle": "Atanan Politikalar",
+      "assignedTitle": "Bu sitede atananlar",
       "empty": "Bu siteye henüz atanan yapılandırma politikası yok.",
       "policyName": "Politika Adı",
       "priority": "Öncelik",
@@ -7495,7 +7495,9 @@
       "selectPolicy": "Bir politika seçin...",
       "assigning": "Atanıyor...",
       "assign": "Politika Ata",
-      "remove": "İlke atamasını kaldır"
+      "remove": "İlke atamasını kaldır",
+      "allOrgPolicies": "{{organization}} için tüm politikalar",
+      "removeConfirmMessage": "“{{policy}}”, başka bir düzeyde de atanmadıkça bu sitenin cihazlarına uygulanmaz."
     },
     "devices": {
       "title": "Cihazlar\nBu siteye atanmış ",
