@@ -13,6 +13,7 @@ import { EMPTY_LIST_HASH_STATE, writeListHash } from '@/components/shared/list/u
 import { DEFAULT_LIST_STATE, serializeListHash } from '@/components/configurationPolicies/policyListQuery';
 import { isOrgIdForHash } from '@/components/devices/orgIdShape';
 import { SITE_RECORD_TABS, type SiteRecordTab } from '@/components/sites/record/siteRecordTabs';
+import { encodeAlertsHash } from '@/components/alerts/alertsHash';
 
 /** The site record's path. W14 moves it to `/sites/<id>`; only this changes. */
 function recordPath(siteId: string): string {
@@ -65,6 +66,12 @@ export function orgPolicies(orgId: string): string | null {
 export function orgTickets(orgId: string, scope: 'partner' | 'organization' | 'system'): string | null {
   if (!isOrgIdForHash(orgId)) return null;
   return scope === 'organization' ? '/tickets' : `/organizations/${orgId}#tickets`;
+}
+
+/** The open (active and acknowledged) alerts the site owns: `#status=active,acknowledged&site=<id>`. */
+export function siteAlerts(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/alerts${encodeAlertsHash({ status: ['active', 'acknowledged'], site: siteId })}`;
 }
 
 /** The site's network map, in the map's own grammar (`#topology/site/<id>/view/overview`). */

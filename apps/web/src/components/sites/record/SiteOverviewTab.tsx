@@ -14,6 +14,8 @@ import {
   sitePoliciesTab,
 } from '@/lib/siteLinks';
 import { networkBaselines, sitePrinters } from '@/lib/siteLinks';
+import { siteAlerts } from '@/lib/siteLinks';
+import { Bell } from 'lucide-react';
 import { useOrgStore } from '@/stores/orgStore';
 import type { SiteRecordSite } from './SiteDevicesTab';
 
@@ -83,6 +85,13 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         href: ticketsHref,
         icon: <Ticket className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'tickets', action: 'read' },
+      },
+      {
+        id: 'alerts',
+        label: t('common:longTail.partner.PartnerDashboard.openAlerts'),
+        href: siteAlerts(site.id),
+        icon: <Bell className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'alerts', action: 'read' },
       },
       {
         id: 'networkMap',
