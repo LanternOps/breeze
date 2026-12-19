@@ -130,7 +130,6 @@ const MEDIUM_TIMEOUT_TYPES = new Set<string>([
   CommandTypes.SECURITY_THREAT_QUARANTINE,
   CommandTypes.SECURITY_THREAT_REMOVE,
   CommandTypes.SECURITY_THREAT_RESTORE,
-  CommandTypes.BACKUP_RESTORE,
   // Vendor updates (#11065): the vendor CLI exports then imports its settings,
   // which takes minutes. The 30-minute tier fits (the 2-hour LONG tier is for
   // the run, which downloads a tool and flashes firmware); listed explicitly so
@@ -343,6 +342,9 @@ export function getCommandTimeoutMs(
   if (BACKUP_VERIFY_COMMAND_TYPES.has(commandType)) {
     return backupVerifyBudgetMsFromPayloadValue(payload?.timeBudgetSeconds);
   }
+  // File restore progress refreshes executed_at (the reaper's observed
+  // clock). Allow the agent's 30-minute idle wait plus time to stop and reply.
+  if (commandType === CommandTypes.BACKUP_RESTORE) return THIRTY_MINUTES + FIVE_MINUTES;
   if (SHORT_TIMEOUT_TYPES.has(commandType)) return FIVE_MINUTES;
   if (MEDIUM_TIMEOUT_TYPES.has(commandType)) return THIRTY_MINUTES;
   if (RESTORE_TIMEOUT_TYPES.has(commandType)) return WHOLE_MACHINE_RESTORE_TIMEOUT_MS;
@@ -377,6 +379,7 @@ export function getCommandUndeliveredTimeoutMs(
   commandType: string,
   payload?: Record<string, unknown> | null,
 ): number {
+  if (commandType === CommandTypes.BACKUP_RESTORE) return THIRTY_MINUTES;
   if (BACKUP_VERIFY_COMMAND_TYPES.has(commandType)) return BACKUP_VERIFY_BASE_BUDGET_MS;
   return getCommandTimeoutMs(commandType, payload);
 }

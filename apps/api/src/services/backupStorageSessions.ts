@@ -1032,6 +1032,9 @@ async function mint(
     expiresIn: urlExpiresIn(expiresAt, now),
     deadline: rfc3339(deadline),
     deadlineIn: urlExpiresIn(deadline, now),
+    // File restore progress advances the server deadline. The lease still
+    // requires renewal and every read still checks the live command.
+    ...(ctx.type === CommandTypes.BACKUP_RESTORE ? { rollingDeadline: true } : {}),
     capabilities: [...STORAGE_SESSION_CAPABILITIES],
     maxBatch: STORAGE_SESSION_MAX_BATCH,
     controlRate: storageSessionControlRate(),

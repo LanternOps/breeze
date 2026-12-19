@@ -9,6 +9,7 @@ import { BACKUP_SNAPSHOT_ID_MAX_LENGTH } from '../db/schema/backupConstants';
 import { UUID_REGEX } from '../utils/uuid';
 import { refreshDispatchedExpectation } from './agentWorkExpectation';
 import { findForeignSnapshotClaim } from './backupSnapshotOwnership';
+import { applyRestoreProgress } from './restoreResultPersistence';
 import { captureException } from './sentry';
 
 export const SEED_INVENTORY_TIMEOUT_MS = 12 * 60 * 60 * 1000;
@@ -49,6 +50,8 @@ export const backupProgressPayloadSchema = z.object({
   current: z.number().nonnegative().optional(),
   total: z.number().nonnegative().optional(),
   filesDone: z.number().nonnegative().optional(),
+  filesRestored: z.number().int().nonnegative().max(2_147_483_647).optional(),
+  bytesRestored: z.number().int().nonnegative().optional(),
   filesTotal: z.number().nonnegative().optional(),
   // #11014: files (and their source bytes) the run has finished CHECKING
   // before deciding whether to upload them — the resume pass over the
@@ -165,9 +168,8 @@ function parseBackupProgressPayload(
  * unknown job, agent mismatch, or terminal status — this is a best-effort
  * live-progress signal, not a source of truth for job completion.
  *
- * Keys only on `backup_jobs` rows: a `commandId` matching no backup job is
- * ignored, so restore progress continues to be handled/dropped exactly as
- * before this change.
+ * File restores with completed counters use the device command ID. Older
+ * per-file messages without those counters retain the unmatched cache.
  */
 export async function applyBackupProgress(params: {
   agentId: string;
@@ -198,6 +200,12 @@ export async function applyBackupProgress(params: {
     return { applied: false, reason: 'invalid-payload' };
   }
   const progress = parsed.payload;
+  if (progress.filesRestored !== undefined && progress.bytesRestored !== undefined) {
+    const applied = await applyRestoreProgress(
+      params.agentId, params.commandId, progress.filesRestored, progress.bytesRestored, progress.phase,
+    );
+    return applied ? { applied } : { applied: false, reason: 'not-found' };
+  }
 
   const [job] = await db
     .select({

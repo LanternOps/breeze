@@ -905,6 +905,13 @@ func (b *Broker) ForwardBackupCommand(commandID, commandType string, payload []b
 
 	tracked := async && (commandType == backupRunCommandType || req.QueueAsync) && bh != nil
 	if !tracked && seedGrace(req) == 0 {
+		if commandType == "backup_restore" {
+			wait, err := session.startCommandWithRestore(commandID, backupipc.TypeBackupCommand, req, &restoreWait{})
+			if err != nil {
+				return nil, err
+			}
+			return wait(timeout)
+		}
 		if isCancelableBackupVerification(commandType) {
 			return forwardCancelableBackupVerification(session, req, timeout)
 		}
@@ -1048,6 +1055,45 @@ func (b *Broker) forwardTrackedBackupRun(bh *backupHelper, session *Session, req
 	}
 }
 
+// restoreWait is private to one pending request on one helper session.
+// Only the most recent completed counts are needed if the helper goes away.
+type restoreWait struct {
+	last  time.Time
+	files int
+	bytes int64
+}
+
+func (s *Session) awaitRestore(id string, ch chan *ipc.Envelope, done <-chan struct{}, idle time.Duration, w *restoreWait) (*ipc.Envelope, error) {
+	start := time.Now()
+	remaining := idle
+	for {
+		env, err := awaitResponse(ch, done, remaining)
+		if err == nil {
+			return env, nil
+		}
+		s.mu.Lock()
+		snapshot := *w
+		s.mu.Unlock()
+		msg := "The backup helper disconnected during restore. Check the restored files before retrying."
+		if errors.Is(err, ErrCommandTimeout) {
+			// Progress never queues behind a slow waiter. Recompute only when
+			// the previous idle window ends, even on very large manifests.
+			remaining = idle - time.Since(snapshot.last)
+			if remaining > 0 {
+				continue
+			}
+			if resp := s.abandonPending(id, backupipc.TypeBackupCommand, ch, "restore idle", "idle", idle.String()); resp != nil {
+				return resp, nil
+			}
+			go cancelTimedOutBackupCommand(s, id)
+			msg = fmt.Sprintf("No restore progress arrived for %s. Breeze requested a stop. Check the restored files before retrying.", idle)
+		}
+		body, _ := json.Marshal(map[string]any{"status": "failed", "filesRestored": snapshot.files, "bytesRestored": snapshot.bytes, "error": msg})
+		data, _ := json.Marshal(backupipc.BackupCommandResult{CommandID: id, Stderr: msg, Stdout: string(body), DurationMs: time.Since(start).Milliseconds()})
+		return &ipc.Envelope{ID: id, Type: backupipc.TypeBackupResult, Payload: data}, nil
+	}
+}
+
 // isCancelableBackupVerification limits timeout-driven helper cancellation
 // to the long-running verification commands from #5860. Other synchronous
 // backup commands retain their existing forwarding behaviour.
@@ -1074,15 +1120,15 @@ func forwardCancelableBackupVerification(session *Session, req backupipc.BackupC
 	if errors.Is(err, ErrCommandTimeout) {
 		// Return the timeout to the command path immediately. Cancellation runs
 		// independently so it cannot extend the server-visible command budget.
-		go cancelTimedOutBackupVerification(session, req.CommandID)
+		go cancelTimedOutBackupCommand(session, req.CommandID)
 	}
 	return env, err
 }
 
-// cancelTimedOutBackupVerification asks the helper to cancel exactly the
-// verification command that exceeded the agent-side budget. The helper's
+// cancelTimedOutBackupCommand asks the helper to cancel exactly the
+// command that exceeded the agent-side budget. The helper's
 // targeted backup_stop path waits for that command to unwind before replying.
-func cancelTimedOutBackupVerification(session *Session, commandID string) {
+func cancelTimedOutBackupCommand(session *Session, commandID string) {
 	payload, err := json.Marshal(struct {
 		JobID string `json:"jobId"`
 	}{JobID: commandID})
@@ -1107,7 +1153,7 @@ func cancelTimedOutBackupVerification(session *Session, commandID string) {
 		backupipc.BackupStopForwardTimeout,
 	)
 	if err != nil {
-		backupLog.Warn("timed-out backup verification cancellation failed",
+		backupLog.Warn("timed-out backup command cancellation failed",
 			"commandId", commandID, "error", err.Error())
 		return
 	}
@@ -1119,7 +1165,7 @@ func cancelTimedOutBackupVerification(session *Session, commandID string) {
 		return
 	}
 	if !result.Success {
-		backupLog.Warn("timed-out backup verification cancellation was rejected",
+		backupLog.Warn("timed-out backup command cancellation was rejected",
 			"commandId", commandID, "error", result.Stderr)
 		return
 	}
@@ -1135,7 +1181,7 @@ func cancelTimedOutBackupVerification(session *Session, commandID string) {
 	}
 
 	if state.Stopped && !state.Drained {
-		backupLog.Warn("timed-out backup verification still unwinding after cancellation",
+		backupLog.Warn("timed-out backup command still unwinding after cancellation",
 			"commandId", commandID)
 	}
 }

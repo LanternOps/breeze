@@ -463,7 +463,7 @@ describe('brokered read delivery', () => {
       controlRate: { perMinute: 600, burst: 600 },
     });
     expect(Object.keys(session).sort()).toEqual(
-      ['baseUrl', 'capabilities', 'controlRate', 'deadline', 'deadlineIn', 'expiresAt', 'expiresIn', 'maxBatch', 'sessionId', 'token', 'version'],
+      ['baseUrl', 'capabilities', 'controlRate', 'deadline', 'deadlineIn', 'expiresAt', 'expiresIn', 'maxBatch', 'rollingDeadline', 'sessionId', 'token', 'version'],
     );
     expect(session.controlRate).toEqual({
       perMinute: STORAGE_SESSION_CALLS_PER_MINUTE,
@@ -716,8 +716,9 @@ describe('brokered read delivery', () => {
     const deps = makeDeps(state);
     const out = await deliverBrokeredReadCommand(restorePayload(), ctx(), deps);
     const s = out.storageSession as SessionDescriptor;
-    // backup_restore runs on the 30-minute clock.
-    expect(Date.parse(s.deadline)).toBeLessThanOrEqual(NOW.getTime() + 30 * 60_000);
+    expect(s).toMatchObject({ rollingDeadline: true });
+    // backup_restore starts with a 30-minute idle window plus five minutes of grace.
+    expect(Date.parse(s.deadline)).toBe(NOW.getTime() + 35 * 60_000);
     expect(Date.parse(s.expiresAt)).toBeLessThanOrEqual(Date.parse(s.deadline));
   });
 

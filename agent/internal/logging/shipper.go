@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"math/rand"
 	"net/http"
-	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -66,6 +65,8 @@ type LogEntry struct {
 
 // Shipper buffers log entries and ships them to the API in compressed batches.
 type Shipper struct {
+	warningMu    sync.Mutex
+	lastWarning  map[string]time.Time
 	serverURL    func() string
 	agentID      string
 	authToken    TokenRevealer
@@ -98,7 +99,7 @@ type Shipper struct {
 	now          func() time.Time
 	droppedCount atomic.Int64
 	// urlErrCount rate-limits the unresolvable-server-URL report. That state
-	// never self-heals, so an unguarded stderr write would emit a line on every
+	// never self-heals, so an unguarded warning would emit a line on every
 	// flush for the process lifetime.
 	urlErrCount atomic.Int64
 	authMon     AuthSkipper
@@ -116,8 +117,8 @@ type Shipper struct {
 	// server's (jittered, capped) Retry-After from a chunk we gave up on.
 	// Zero means nothing is carried. See carryRetryAfter / shipDeferred.
 	notBefore time.Time
-	// deferLogged is true once the current deferral has been announced on
-	// stderr, so the line is emitted once per deferral, not once per tick.
+	// deferLogged is true once the current deferral has been announced in
+	// the local log, so the line is emitted once per deferral, not once per tick.
 	deferLogged bool
 	// parked is the holding-area state (#8318 D-1a): while it reads parked
 	// the loop holds its batch instead of posting it (the server refuses
@@ -310,6 +311,25 @@ func capFields(fields map[string]any) map[string]any {
 	return capped
 }
 
+// localWarning uses the configured output below the shipping handler so even
+// a full queue cannot feed itself. Only fixed messages are used as keys.
+func (s *Shipper) localWarning(message string, args ...any) {
+	now := shipperNow()
+	s.warningMu.Lock()
+	if last, ok := s.lastWarning[message]; ok && now.Sub(last) < time.Minute && !now.Before(last) {
+		s.warningMu.Unlock()
+		return
+	}
+	if s.lastWarning == nil {
+		s.lastWarning = make(map[string]time.Time)
+	}
+	s.lastWarning[message] = now
+	s.warningMu.Unlock()
+
+	local := rootHandler.base().(*shippingHandler).base
+	slog.New(local).With(KeyComponent, "log-shipper").Warn(message, args...)
+}
+
 // Enqueue adds a log entry to the buffer. Non-blocking; drops if buffer is full.
 func (s *Shipper) Enqueue(entry LogEntry) {
 	entry.Fields = capFields(entry.Fields)
@@ -319,7 +339,7 @@ func (s *Shipper) Enqueue(entry LogEntry) {
 		dropped := s.droppedCount.Add(1)
 		// While parked the hold line already said later entries are dropped.
 		if (dropped == 1 || dropped%100 == 0) && !s.parked.Parked() {
-			fmt.Fprintf(os.Stderr, "[log-shipper] buffer full, dropped %d log entries\n", dropped)
+			s.localWarning("The log queue is full. New entries are being dropped until space is available.", "totalDropped", dropped)
 		}
 	}
 }
@@ -377,7 +397,7 @@ func (s *Shipper) refreshLevelOverride() {
 	o, ok, err := ReadLevelOverride(s.overridePath, s.clock())
 	if err != nil {
 		if s.overrideReadErrLogged.CompareAndSwap(false, true) {
-			slog.Warn("ignoring log shipping level override file",
+			s.localWarning("Could not read the log level override. Keeping the current level.",
 				"path", s.overridePath, "error", err.Error())
 		}
 		return
@@ -504,7 +524,7 @@ func (s *Shipper) flushAtShutdown(batch []LogEntry) {
 	}
 	if len(batch) > 0 {
 		s.droppedCount.Add(int64(len(batch)))
-		fmt.Fprintf(os.Stderr, "[log-shipper] %s; dropping %d held entries at shutdown\n", reason, len(batch))
+		s.localWarning("Dropping unsent log entries at shutdown.", "reason", reason, "entries", len(batch))
 		clear(batch)
 		s.pendingBatch.Store(0)
 	}
@@ -607,8 +627,7 @@ func (s *Shipper) shipDeferred() bool {
 	}
 	if !s.deferLogged {
 		s.deferLogged = true
-		fmt.Fprintf(os.Stderr, "[log-shipper] deferring log shipping for %v (server Retry-After)\n",
-			s.notBefore.Sub(now).Round(time.Second))
+		s.localWarning("Log delivery will resume after the requested delay.", "delay", s.notBefore.Sub(now).Round(time.Second))
 	}
 	return true
 }
@@ -617,15 +636,14 @@ func (s *Shipper) shipDeferred() bool {
 // device is parked (#8318 D-1a). Memory stays bounded the same way as under
 // a Retry-After hold: a full batch stops pulling from the buffer, which then
 // fills and Enqueue drops (and counts) the newest entries. Announced once
-// per hold on stderr; the heartbeat logs the parked state itself.
+// per hold locally; the heartbeat logs the parked state itself.
 func (s *Shipper) holdWhileParked() bool {
 	if !s.parked.Parked() {
 		s.parkedHoldLogged.Store(false)
 		return false
 	}
 	if s.parkedHoldLogged.CompareAndSwap(false, true) {
-		fmt.Fprintf(os.Stderr, "[log-shipper] device awaiting assignment: holding up to %d log entries until it is assigned; later entries are dropped\n",
-			defaultMaxBatchSize+defaultBufferSize)
+		s.localWarning("Waiting for device assignment. Additional logs will be dropped when the queue fills.", "capacity", defaultMaxBatchSize+defaultBufferSize)
 	}
 	return true
 }
@@ -657,7 +675,7 @@ func (s *Shipper) shipBatch(entries []LogEntry) int {
 				return start
 			}
 			if remaining := len(entries) - end; remaining > 0 {
-				fmt.Fprintf(os.Stderr, "[log-shipper] dropping %d entries in remaining chunks after terminal failure\n", remaining)
+				s.localWarning("Dropping the rest of the log batch after delivery failed.", "entries", remaining)
 				s.droppedCount.Add(int64(remaining))
 			}
 			return len(entries)
@@ -718,7 +736,7 @@ func (s *Shipper) shipChunk(entries []LogEntry) bool {
 		// would emit a line on every flush forever.
 		dropped := s.droppedCount.Add(int64(len(entries)))
 		if s.urlErrCount.Add(1)%10 == 1 {
-			fmt.Fprintf(os.Stderr, "[log-shipper] %v — dropped %d entries (%d total)\n", err, len(entries), dropped)
+			s.localWarning("Could not determine where to send logs. Dropping this batch. Check the agent configuration.", "error", err, "entries", len(entries), "totalDropped", dropped)
 		}
 		s.recordShipFailure(sanitizeShipError(err, 0))
 		return false
@@ -729,7 +747,7 @@ func (s *Shipper) shipChunk(entries []LogEntry) bool {
 		"logs": entries,
 	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[log-shipper] marshal error: %v\n", err)
+		s.localWarning("Could not encode these logs. Dropping this group.", "error", err)
 		s.droppedCount.Add(int64(len(entries)))
 		s.recordShipFailure(sanitizeShipError(err, 0))
 		return true
@@ -739,13 +757,13 @@ func (s *Shipper) shipChunk(entries []LogEntry) bool {
 	var compressed bytes.Buffer
 	gw := gzip.NewWriter(&compressed)
 	if _, err := gw.Write(payload); err != nil {
-		fmt.Fprintf(os.Stderr, "[log-shipper] gzip write error: %v\n", err)
+		s.localWarning("Could not compress these logs. Dropping this group.", "error", err)
 		s.droppedCount.Add(int64(len(entries)))
 		s.recordShipFailure(sanitizeShipError(err, 0))
 		return true
 	}
 	if err := gw.Close(); err != nil {
-		fmt.Fprintf(os.Stderr, "[log-shipper] gzip close error: %v\n", err)
+		s.localWarning("Could not finish compressing these logs. Dropping this group.", "error", err)
 		s.droppedCount.Add(int64(len(entries)))
 		s.recordShipFailure(sanitizeShipError(err, 0))
 		return true
@@ -769,7 +787,7 @@ func (s *Shipper) shipChunk(entries []LogEntry) bool {
 			if !s.sleep(wait) {
 				// Shutdown mid-retry: this chunk is lost like any other
 				// terminal drop; the caller drops the remaining chunks.
-				fmt.Fprintf(os.Stderr, "[log-shipper] shutdown during retry wait; dropping %d entries\n", len(entries))
+				s.localWarning("Shutdown interrupted a retry. Dropping unsent log entries.", "entries", len(entries))
 				s.droppedCount.Add(int64(len(entries)))
 				s.recordShipFailure(sanitizeShipError(nil, lastStatus))
 				return false
@@ -780,7 +798,7 @@ func (s *Shipper) shipChunk(entries []LogEntry) bool {
 		req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(compressedBytes))
 		if err != nil {
 			cancel()
-			fmt.Fprintf(os.Stderr, "[log-shipper] request build error: %v\n", err)
+			s.localWarning("Could not prepare the log request. Dropping these entries. Check the agent configuration.", "error", err)
 			s.droppedCount.Add(int64(len(entries)))
 			s.recordShipFailure(sanitizeShipError(err, 0))
 			return true
@@ -795,10 +813,9 @@ func (s *Shipper) shipChunk(entries []LogEntry) bool {
 			cancel()
 			// Network error: retry if we have attempts left
 			if attempt < shipRetryCount {
-				fmt.Fprintf(os.Stderr, "[log-shipper] HTTP error (attempt %d/%d): %v\n", attempt+1, shipRetryCount+1, err)
 				continue
 			}
-			fmt.Fprintf(os.Stderr, "[log-shipper] HTTP error (giving up after %d attempts): %v\n", shipRetryCount+1, err)
+			s.localWarning("Could not send logs after retries. Dropping this batch.", "attempts", shipRetryCount+1, "error", err)
 			s.droppedCount.Add(int64(len(entries)))
 			s.recordShipFailure(sanitizeShipError(err, 0))
 			return false
@@ -806,7 +823,7 @@ func (s *Shipper) shipChunk(entries []LogEntry) bool {
 
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
 			// 429/503: retryable, and may carry Retry-After.
-			body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
 			lastStatus = resp.StatusCode
 			if ra := parseRetryAfter(resp.Header, shipperNow()); ra > 0 {
 				nextSleepOverride = jitterRetryAfter(ra)
@@ -814,12 +831,9 @@ func (s *Shipper) shipChunk(entries []LogEntry) bool {
 			resp.Body.Close()
 			cancel()
 			if attempt < shipRetryCount {
-				fmt.Fprintf(os.Stderr, "[log-shipper] server returned %d (attempt %d/%d, next sleep %v): %s\n",
-					resp.StatusCode, attempt+1, shipRetryCount+1, nextSleepOverride, string(body))
 				continue
 			}
-			fmt.Fprintf(os.Stderr, "[log-shipper] server returned %d (giving up after %d attempts): %s\n",
-				resp.StatusCode, shipRetryCount+1, string(body))
+			s.localWarning("Could not send logs after retries. Dropping this batch.", "attempts", shipRetryCount+1, "status", resp.StatusCode)
 			s.droppedCount.Add(int64(len(entries)))
 			s.recordShipFailure(sanitizeShipError(nil, resp.StatusCode))
 			// The chunk is lost but the server's ask stands: hold the next
@@ -830,16 +844,13 @@ func (s *Shipper) shipChunk(entries []LogEntry) bool {
 
 		if resp.StatusCode >= 500 {
 			// Other 5xx: retry without Retry-After awareness.
-			body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
 			resp.Body.Close()
 			cancel()
 			if attempt < shipRetryCount {
-				fmt.Fprintf(os.Stderr, "[log-shipper] server returned %d (attempt %d/%d): %s\n",
-					resp.StatusCode, attempt+1, shipRetryCount+1, string(body))
 				continue
 			}
-			fmt.Fprintf(os.Stderr, "[log-shipper] server returned %d (giving up after %d attempts): %s\n",
-				resp.StatusCode, shipRetryCount+1, string(body))
+			s.localWarning("Could not send logs after retries. Dropping this batch.", "attempts", shipRetryCount+1, "status", resp.StatusCode)
 			s.droppedCount.Add(int64(len(entries)))
 			s.recordShipFailure(sanitizeShipError(nil, resp.StatusCode))
 			return false
@@ -855,8 +866,7 @@ func (s *Shipper) shipChunk(entries []LogEntry) bool {
 				s.chunkParkedRefused.Store(true)
 				return false
 			}
-			fmt.Fprintf(os.Stderr, "[log-shipper] server returned %d for %d entries: %s\n",
-				resp.StatusCode, len(entries), string(body))
+			s.localWarning("The log request was rejected. Dropping these entries.", "status", resp.StatusCode, "entries", len(entries))
 			s.droppedCount.Add(int64(len(entries)))
 			s.recordShipFailure(sanitizeShipError(nil, resp.StatusCode))
 			if resp.StatusCode == http.StatusUnauthorized {

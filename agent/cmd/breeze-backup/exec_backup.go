@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup"
@@ -587,6 +588,7 @@ func execBackupRestoreWithProgress(ctx context.Context, commandID string, payloa
 	}
 
 	cfg := backup.RestoreConfig{
+		SampleFailedFiles:       true,
 		SnapshotID:              p.SnapshotID,
 		TargetPath:              p.TargetPath,
 		SelectedPaths:           p.SelectedPaths,
@@ -595,27 +597,54 @@ func execBackupRestoreWithProgress(ctx context.Context, commandID string, payloa
 		AllowOverwriteOriginals: p.AllowOverwriteOriginals,
 	}
 
-	var progressFn backup.ProgressFunc
 	if conn != nil {
-		cmdID := commandID
-		if cmdID == "" {
-			cmdID = p.CommandID
+		if commandID == "" {
+			commandID = p.CommandID
 		}
-		progressFn = func(phase string, current, total int64, message string) {
-			progress := backupipc.BackupProgress{
-				CommandID: cmdID,
-				Phase:     phase,
-				Current:   current,
-				Total:     total,
-				Message:   message,
+		// Send the first event immediately and coalesce later updates. Flush the
+		// latest counters even if work stalls right after a file was installed.
+		var mu sync.Mutex
+		var last time.Time
+		var pending backupipc.BackupProgress
+		var timer *time.Timer
+		flush := func() {
+			if pending.Phase == "" {
+				return
 			}
-			if err := conn.SendTyped("", backupipc.TypeBackupProgress, progress); err != nil {
-				slog.Warn("failed to send restore progress", "error", err.Error())
+			if err := conn.SendTyped("", backupipc.TypeBackupProgress, pending); err != nil {
+				slog.Warn("Breeze could not send restore progress. The restore will continue.", "error", err.Error())
+			}
+			last = time.Now()
+			pending = backupipc.BackupProgress{}
+		}
+		cfg.OnProgress = func(phase string, current, total int64, message string, files int, size int64) {
+			mu.Lock()
+			defer mu.Unlock()
+			pending = backupipc.BackupProgress{CommandID: commandID, Phase: phase, Current: current, Total: total, Message: message, FilesRestored: &files, BytesRestored: &size}
+			if timer != nil {
+				return
+			}
+			if delay := time.Second - time.Since(last); delay > 0 {
+				timer = time.AfterFunc(delay, func() {
+					mu.Lock()
+					defer mu.Unlock()
+					timer = nil
+					flush()
+				})
+			} else {
+				flush()
 			}
 		}
+		defer func() {
+			mu.Lock()
+			defer mu.Unlock()
+			if timer != nil {
+				timer.Stop()
+			}
+			flush()
+		}()
 	}
-
-	result, err := backup.RestoreFromSnapshotContext(ctx, restoreProvider, cfg, progressFn)
+	result, err := backup.RestoreFromSnapshotContext(ctx, restoreProvider, cfg, nil)
 	return marshalRestoreResult(result, err)
 }
 
@@ -661,6 +690,7 @@ func verifyOptions(conn *ipc.Conn, commandID, phase string, runBudget time.Durat
 		send = func(p backupipc.BackupProgress) { sendBackupRunProgress(conn, commandID, p) }
 	}
 	return backup.VerifyOptions{
+		WorkRoot:   backupRestoreWorkRoot(),
 		TimeBudget: runBudget,
 		Progress:   newVerifyProgressReporter(send, commandID, phase, verifyProgressInterval, time.Now),
 	}
@@ -745,7 +775,16 @@ func execBackupCleanup(payload json.RawMessage) backupipc.BackupCommandResult {
 
 func marshalRestoreResult(result *backup.RestoreResult, err error) backupipc.BackupCommandResult {
 	if err != nil {
-		return marshalResult(result, err)
+		if result == nil {
+			return fail(err.Error())
+		}
+		reply := marshalResult(result, nil)
+		reply.Success = false
+		reply.Stderr = err.Error()
+		if err == context.Canceled {
+			reply.Stderr = "The restore was cancelled. Files already restored remain in place."
+		}
+		return reply
 	}
 	if result == nil || result.Status == "completed" {
 		return marshalResult(result, nil)

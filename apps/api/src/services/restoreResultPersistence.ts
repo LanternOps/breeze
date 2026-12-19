@@ -1,6 +1,7 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db';
-import { restoreJobs } from '../db/schema';
+import { backupStorageSessions, deviceCommands, devices, restoreJobs } from '../db/schema';
+import { getCommandTimeoutMs } from './commandTimeouts';
 import { redactSecretsFromOutput } from './secretRedaction';
 import { boundQuarantinedPaths } from './agentCommandResultValidation';
 
@@ -171,6 +172,65 @@ function extractRestoreData(result: RestoreCommandResultLike): Record<string, un
     : {};
 }
 
+// Runs in the agent's org transaction. Only the helper's rate-limited
+// progress frames carry completed counts, including zero while reading
+// the manifest. A byte update can represent work on a single large file.
+export async function applyRestoreProgress(
+  agentId: string, commandId: string, files: number, bytes: number, phase?: string,
+): Promise<boolean> {
+  const now = new Date();
+  // The reaper compares and fences on executed_at. Refresh that clock only
+  // for a sent file restore owned by this agent. Keep the job's start time.
+  const [command] = await db.update(deviceCommands)
+    .set({ executedAt: sql`greatest(${deviceCommands.executedAt}, ${now.toISOString()}::timestamp)` })
+    .where(and(
+      eq(deviceCommands.id, commandId),
+      eq(deviceCommands.type, 'backup_restore'),
+      eq(deviceCommands.status, 'sent'),
+      sql`EXISTS (SELECT 1 FROM ${devices}
+        JOIN ${restoreJobs} ON ${restoreJobs.deviceId} = ${devices.id}
+        WHERE ${devices.id} = ${deviceCommands.deviceId} AND ${devices.agentId} = ${agentId}
+          AND ${restoreJobs.commandId} = ${deviceCommands.id}
+          AND ${inArray(restoreJobs.status, ['pending', 'running'])})`,
+    ))
+    .returning({ deviceId: deviceCommands.deviceId });
+  if (!command) return false;
+
+  // The read session has an independent deadline. Never renew a lease
+  // here or revive a session that already ended.
+  const deadline = new Date(now.getTime() + getCommandTimeoutMs('backup_restore'));
+  await db.update(backupStorageSessions)
+    .set({ deadline: sql`greatest(${backupStorageSessions.deadline}, ${deadline.toISOString()}::timestamptz)` })
+    .where(and(
+      eq(backupStorageSessions.commandId, commandId),
+      eq(backupStorageSessions.deviceId, command.deviceId),
+      eq(backupStorageSessions.scope, 'snapshot_read'),
+      isNull(backupStorageSessions.revokedAt),
+      gt(backupStorageSessions.expiresAt, now),
+      gt(backupStorageSessions.deadline, now),
+    ));
+
+  const safePhase = phase && /^[a-z_]{1,64}$/.test(phase) ? phase : 'restoring';
+  const [job] = await db.update(restoreJobs)
+    .set({
+      status: 'running',
+      startedAt: sql`coalesce(${restoreJobs.startedAt}, ${now.toISOString()}::timestamp)`,
+      updatedAt: now,
+      restoredFiles: sql`greatest(${restoreJobs.restoredFiles}, ${files})`,
+      restoredSize: sql`greatest(${restoreJobs.restoredSize}, ${bytes})`,
+      targetConfig: sql`coalesce(${restoreJobs.targetConfig}, '{}'::jsonb) || jsonb_build_object(
+        'result', jsonb_build_object('commandType', 'backup_restore', 'status', 'running', 'phase', ${safePhase}::text)
+      )`,
+    })
+    .where(and(
+      eq(restoreJobs.commandId, commandId),
+      eq(restoreJobs.deviceId, command.deviceId),
+      inArray(restoreJobs.status, ['pending', 'running']),
+    ))
+    .returning({ id: restoreJobs.id });
+  return !!job;
+}
+
 export async function updateRestoreJobFromResult(
   restoreJob: {
     id: string;
@@ -180,12 +240,26 @@ export async function updateRestoreJobFromResult(
   commandType: string,
   result: RestoreCommandResultLike
 ): Promise<boolean> {
+  const restoreData = extractRestoreData(result);
+  const counts = {
+    ...(typeof restoreData.bytesRestored === 'number' ? { restoredSize: restoreData.bytesRestored } : {}),
+    ...(typeof restoreData.filesRestored === 'number' ? { restoredFiles: restoreData.filesRestored } : {}),
+  };
+  // The route records cancellation before the helper finishes unwinding.
+  // Its final counts may include work since the last progress frame.
+  async function saveCancelledCounts(): Promise<boolean> {
+    if (commandType !== 'backup_restore' || !Object.keys(counts).length) return false;
+    const updated = await db.update(restoreJobs).set(counts)
+      .where(and(eq(restoreJobs.id, restoreJob.id), eq(restoreJobs.status, 'cancelled')))
+      .returning({ id: restoreJobs.id });
+    return updated.length > 0;
+  }
+  if (restoreJob.status === 'cancelled') return saveCancelledCounts();
   const recoveringServerTimeout = isServerTimedOutRestoreJob(restoreJob);
   if (!isMutableRestoreStatus(restoreJob.status ?? null) && !recoveringServerTimeout) {
     return false;
   }
 
-  const restoreData = extractRestoreData(result);
   const nextTargetConfig = normalizeTargetConfig(restoreJob.targetConfig);
   const metadata = buildRestoreResultMetadata(commandType, result, restoreData);
   nextTargetConfig.result = metadata;
@@ -206,18 +280,13 @@ export async function updateRestoreJobFromResult(
   // read in preference to the top-level key.
   delete nextTargetConfig.error;
 
-  const restoredSize =
-    typeof restoreData.bytesRestored === 'number' ? restoreData.bytesRestored : null;
-  const restoredFiles =
-    typeof restoreData.filesRestored === 'number' ? restoreData.filesRestored : null;
-
   const updated = await db
     .update(restoreJobs)
     .set({
       status: deriveRestoreStatus(result.status, restoreData.status),
       completedAt: new Date(),
-      restoredSize,
-      restoredFiles,
+      // A missing body carries no new totals. Preserve file restore progress.
+      ...(commandType === 'backup_restore' ? counts : { restoredSize: null, restoredFiles: null, ...counts }),
       targetConfig: nextTargetConfig,
       updatedAt: new Date(),
     })
@@ -236,7 +305,8 @@ export async function updateRestoreJobFromResult(
     )
     .returning({ id: restoreJobs.id });
 
-  return updated.length > 0;
+  // Cancellation can also commit between the initial read and this update.
+  return updated.length > 0 || saveCancelledCounts();
 }
 
 export async function updateRestoreJobByCommandId(params: {

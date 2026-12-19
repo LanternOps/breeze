@@ -97,27 +97,26 @@ func TestExecBackupRestoreWithProgressUsesWrapperCommandID(t *testing.T) {
 	serverIPC := ipc.NewConn(serverConn)
 	clientIPC := ipc.NewConn(clientConn)
 
-	progressCh := make(chan backupipc.BackupProgress, 1)
+	progressCh := make(chan []map[string]any, 1)
 	go func() {
-		for i := 0; i < 2; i++ {
+		var frames []map[string]any
+		defer func() { progressCh <- frames }()
+		for {
 			clientIPC.SetReadDeadline(time.Now().Add(5 * time.Second))
 			env, recvErr := clientIPC.Recv()
 			if recvErr != nil {
-				t.Errorf("recv progress: %v", recvErr)
 				return
 			}
 			if env.Type != backupipc.TypeBackupProgress {
 				t.Errorf("unexpected message type: %s", env.Type)
 				return
 			}
-			var progress backupipc.BackupProgress
+			var progress map[string]any
 			if unmarshalErr := json.Unmarshal(env.Payload, &progress); unmarshalErr != nil {
 				t.Errorf("unmarshal progress: %v", unmarshalErr)
 				return
 			}
-			if i == 0 {
-				progressCh <- progress
-			}
+			frames = append(frames, progress)
 		}
 	}()
 
@@ -129,18 +128,28 @@ func TestExecBackupRestoreWithProgressUsesWrapperCommandID(t *testing.T) {
 		t.Fatalf("marshal payload: %v", err)
 	}
 
+	start := time.Now()
 	result := execBackupRestoreWithProgress(context.Background(), "wrapper-cmd-1", payload, mgr, nil, serverIPC)
 	if !result.Success {
 		t.Fatalf("expected restore to succeed, got stderr %q", result.Stderr)
 	}
 
-	select {
-	case progress := <-progressCh:
-		if progress.CommandID != "wrapper-cmd-1" {
-			t.Fatalf("progress CommandID = %q, want wrapper-cmd-1", progress.CommandID)
+	serverConn.Close()
+	frames := <-progressCh
+	// One immediate update, at most one per second and one final flush.
+	if len(frames) > 2+int(time.Since(start)/time.Second) {
+		t.Fatalf("too many progress frames: %v", frames)
+	}
+	if len(frames) < 2 {
+		t.Fatalf("missing progress: %v", frames)
+	}
+	for _, frame := range frames {
+		if frame["commandId"] != "wrapper-cmd-1" {
+			t.Fatalf("unexpected command ID: %v", frame)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for restore progress")
+	}
+	if frames[0]["phase"] != "reading_manifest" || frames[0]["filesRestored"] != float64(0) || frames[len(frames)-1]["filesRestored"] != float64(1) || frames[len(frames)-1]["bytesRestored"] != float64(11) {
+		t.Fatalf("unexpected restore progress: %v", frames)
 	}
 }
 

@@ -12,6 +12,9 @@ vi.mock('../db', () => ({
 }));
 
 vi.mock('../db/schema', () => ({
+  backupStorageSessions: { commandId: 'sessions.commandId', deviceId: 'sessions.deviceId', scope: 'sessions.scope', deadline: 'sessions.deadline', revokedAt: 'sessions.revokedAt', expiresAt: 'sessions.expiresAt' },
+  deviceCommands: { id: 'commands.id', deviceId: 'commands.deviceId', status: 'commands.status', type: 'commands.type', executedAt: 'commands.executedAt' },
+  restoreJobs: { id: 'restores.id', commandId: 'restores.commandId', deviceId: 'restores.deviceId', status: 'restores.status' },
   backupJobs: {
     id: 'backupJobs.id',
     deviceId: 'backupJobs.deviceId',
@@ -732,5 +735,50 @@ describe('queued backup lifecycle', () => {
     expect(JSON.stringify(update.set.mock.calls[0][0].status)).toContain('IS NULL');
     expect(JSON.stringify(update.set.mock.calls[0][0].startedAt)).toContain('ELSE');
     expect(refreshDispatchedExpectationMock).toHaveBeenCalledWith('backup', 'device-1', JOB_UUID);
+  });
+});
+
+describe('file restore progress', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    resetUnmatchedBackupProgressCache();
+  });
+
+  it('refreshes the command clock and saves completed counts while reading the manifest', async () => {
+    const where = vi.fn().mockReturnValue({ returning: async () => [{ deviceId: 'device-1' }] });
+    const set = vi.fn().mockReturnValue({ where });
+    vi.mocked(db.update).mockReturnValue({ set } as never);
+    vi.mocked(db.select).mockReturnValue(selectChain([]) as never);
+    const result = await applyBackupProgress({
+      agentId: 'agent-1', commandId: JOB_UUID,
+      progress: { phase: 'reading_manifest', filesRestored: 0, bytesRestored: 0 },
+    });
+    expect(result.applied).toBe(true);
+    const dialect = new PgDialect();
+    const commandFilter = dialect.sqlToQuery(where.mock.calls[0]![0]);
+    expect(commandFilter.params).toEqual(expect.arrayContaining([
+      'sent', 'backup_restore', 'agent-1', JOB_UUID, 'restores.commandId', 'pending', 'running',
+    ]));
+    expect(dialect.sqlToQuery(where.mock.calls[1]![0]).params).toEqual(
+      expect.arrayContaining([JOB_UUID, 'device-1', 'snapshot_read', 'sessions.revokedAt', 'sessions.expiresAt']),
+    );
+    expect(dialect.sqlToQuery(set.mock.calls[2]![0].targetConfig).params).toContain('reading_manifest');
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ executedAt: expect.anything() }));
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ deadline: expect.anything() }));
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({
+      restoredFiles: expect.anything(), restoredSize: expect.anything(), targetConfig: expect.anything(),
+    }));
+  });
+
+  it('does not touch jobs when the agent owns no matching sent restore', async () => {
+    const set = vi.fn().mockReturnValue({ where: () => ({ returning: async () => [] }) });
+    vi.mocked(db.update).mockReturnValue({ set } as never);
+    vi.mocked(db.select).mockReturnValue(selectChain([]) as never);
+    const result = await applyBackupProgress({
+      agentId: 'other-agent', commandId: JOB_UUID,
+      progress: { filesRestored: 2, bytesRestored: 100 },
+    });
+    expect(result.applied).toBe(false);
+    expect(set).toHaveBeenCalledTimes(1);
   });
 });

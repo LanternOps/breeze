@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -282,16 +283,19 @@ func initLogging(cfg *config.Config) func() {
 	}
 	logging.Init(cfg.LogFormat, cfg.LogLevel, output)
 
-	// Go runtime panics write to fd 2, which bypasses slog entirely and would
-	// otherwise go to NUL under the service. Point stderr at its own plain
-	// file rather than the rotating writer: rotation renames the file out from
-	// under any handle we hand off, and a panic trace split across a rotation
-	// boundary is worse than useless. Panics are rare, so this stays tiny.
+	// Go runtime panics bypass slog and would otherwise go to NUL under
+	// the service. Keep a separate plain file: rotation could split the
+	// trace. SetCrashOutput duplicates the handle for crashes only, leaving
+	// ordinary stderr diagnostics out of the panic log.
 	if pf, err := os.OpenFile(
 		filepath.Join(logDir, "backup-panic.log"),
 		os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600,
 	); err == nil {
-		redirectStderr(pf)
+		err = debug.SetCrashOutput(pf, debug.CrashOptions{})
+		_ = pf.Close()
+		if err != nil {
+			slog.Warn("Could not enable the backup crash log. Backup will continue without it.", "error", err)
+		}
 	}
 
 	// We are spawned by the agent service and run as SYSTEM/root, so the full

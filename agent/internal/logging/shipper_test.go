@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -759,5 +760,60 @@ func TestShipLoopFullBatchClearPreservesEntries(t *testing.T) {
 			t.Fatalf("entry %d shipped twice", int(seq))
 		}
 		seen[int(seq)] = true
+	}
+}
+
+type failedLogTransport struct{}
+
+func (failedLogTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, io.ErrUnexpectedEOF
+}
+
+func TestShipperLocalWarnings(t *testing.T) {
+	stderr, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prevStderr := os.Stderr
+	os.Stderr = stderr
+	defer func() {
+		os.Stderr = prevStderr
+		_ = stderr.Close()
+	}()
+
+	f := newSeamFixture(t, true, 0)
+	s := NewShipper(ShipperConfig{
+		ServerURL:  func() string { return "/test" },
+		AuthToken:  testToken("test"),
+		HTTPClient: &http.Client{Transport: failedLogTransport{}},
+		MinLevel:   "debug",
+	})
+	var out bytes.Buffer
+	prevHandler := rootHandler.base()
+	rootHandler.set(&shippingHandler{base: slog.NewTextHandler(&out, nil)})
+	shipperMu.Lock()
+	prev := globalShipper
+	globalShipper = s
+	shipperMu.Unlock()
+	defer func() {
+		shipperMu.Lock()
+		globalShipper = prev
+		shipperMu.Unlock()
+		rootHandler.set(prevHandler)
+	}()
+	for i, want := range []int{1, 1, 2} {
+		if i == 2 {
+			f.advance(time.Minute)
+		}
+		s.shipChunk([]LogEntry{{Message: "test"}})
+		if got := bytes.Count(out.Bytes(), []byte("component=log-shipper")); got != want {
+			t.Errorf("round %d: got %d warnings, want %d: %s", i, got, want, out.String())
+		}
+		if got := len(s.buffer); got != 0 {
+			t.Fatalf("shipper queued %d of its own diagnostics", got)
+		}
+	}
+	if info, err := stderr.Stat(); err != nil || info.Size() != 0 {
+		t.Errorf("expected no shipper output to stderr: %v %v", info, err)
 	}
 }

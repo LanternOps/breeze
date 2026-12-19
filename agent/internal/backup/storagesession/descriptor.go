@@ -116,6 +116,8 @@ type Descriptor struct {
 	Deadline     string   `json:"deadline"`
 	Capabilities []string `json:"capabilities"`
 	MaxBatch     int      `json:"maxBatch"`
+	// A restore read lease may be renewed past its initial deadline.
+	RollingDeadline bool `json:"rollingDeadline,omitempty"`
 	// ControlRate, when present, is the rate the control plane lets this
 	// session's calls through (its own limiter, separate from the agent's).
 	ControlRate *ControlRate `json:"controlRate,omitempty"`

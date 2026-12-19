@@ -199,8 +199,8 @@ func (c *contentRestorer) run(ctx context.Context) (cancelled bool) {
 				}
 			}
 			for head < n {
-				// The wait above can take minutes (plainDownload does not
-				// stop mid-object): a caller stop during it, or between
+				// The wait above can take minutes (a legacy provider may
+				// not stop mid-object): a caller stop during it, or between
 				// installs, installs nothing further.
 				if c.callerCtx != nil && c.callerCtx.Err() != nil {
 					break
@@ -428,7 +428,13 @@ func (c *contentRestorer) fail(displayPath string) {
 // left behind on a mid-body error.
 func (c *contentRestorer) fetchAndVerify(ctx context.Context, s contentSlot) contentFetchOutcome {
 	file := s.file
-	check, dlWarnings, err := downloadAndCheckStaged(ctx, c.provider, file, s.stagingFile, c.integrity)
+	// A lost session stops admission. Already started reads may still
+	// finish, but a caller cancellation must interrupt them immediately.
+	transferCtx := c.callerCtx
+	if transferCtx == nil {
+		transferCtx = ctx
+	}
+	check, dlWarnings, err := downloadAndCheckStaged(transferCtx, c.provider, file, s.stagingFile, c.integrity)
 	if err != nil {
 		_ = os.Remove(s.stagingFile)
 		if ctx != nil && ctx.Err() != nil {

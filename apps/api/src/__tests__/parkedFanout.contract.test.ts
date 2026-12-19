@@ -446,6 +446,7 @@ const EXEMPT: Record<string, string> = {
   'services/automationActionResults.ts': 'derived: ledger keyed on devices seeded by the guarded automation dispatch',
   'services/backupCommandCredentials.ts': 'agent self-service: delivery-time refresh for a command the device fetches from its own queue; backup commands are never queued for a parked device',
   'services/backupJobCreation.ts': 'derived: job creation keyed on devices from the guarded backup scheduler',
+  'services/restoreResultPersistence.ts': 'agent self-service: restore progress updates only a sent command for the reporting agent and its active restore job',
   'services/backupProgress.ts': 'agent self-service: agent-reported progress applied only for the calling agent\'s own device/job',
   'services/backupRecoveryCommandIntegrity.ts': 'agent self-service: delivery-time refresh reads the org of the device fetching its own queued command',
   'services/backupStorageSessions.ts': 'delivery refresher: reads manifest capability only for the device of a claimed backup command. The claim gate excludes parked devices',
