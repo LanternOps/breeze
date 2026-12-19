@@ -203,9 +203,10 @@ func (p *WriteProvider) SeedPlanLimit() int {
 	return min(p.desc.MaxBatch, int(max(0, b.maxObjects-b.reserveObjects-b.objects)))
 }
 
-// SeparateHeadBudget is true only after a broker response advertised it.
+// SeparateHeadBudget reports whether HEAD can run without spending resolved
+// objects. A seed needs a broker response advertising separate accounting.
 func (p *WriteProvider) SeparateHeadBudget() bool {
 	p.budget.mu.Lock()
 	defer p.budget.mu.Unlock()
-	return p.budget.separateHeads
+	return p.budget.separateHeads || (!p.budget.enabled && p.desc.Limits == nil)
 }

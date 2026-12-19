@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,15 +23,21 @@ import (
 
 type recoverySession struct {
 	*checkpointSession
-	windows         []int
-	writer          *storagesession.WriteProvider
-	old             bool
-	hits            int
-	started, second chan struct{}
-	once            sync.Once
+	windows           []int
+	writer            *storagesession.WriteProvider
+	old               bool
+	attempts, deletes atomic.Int32
+	hits              int
+	started, second   chan struct{}
+	once              sync.Once
 }
 
-func (p *recoverySession) SeparateHeadBudget() bool { return !p.old }
+func (p *recoverySession) SeparateHeadBudget() bool {
+	if p.writer != nil {
+		return p.writer.SeparateHeadBudget()
+	}
+	return len(p.windows) > 0 && !p.old
+}
 func (p *recoverySession) RecoveryHits(keys []string) int {
 	if p.writer != nil {
 		return p.writer.RecoveryHits(keys)
@@ -75,9 +83,28 @@ func (p *recoverySession) UploadWithDigest(ctx context.Context, local, key strin
 func (p *recoverySession) resumeWriter(t *testing.T, tier, etag string) {
 	p.started, p.second = make(chan struct{}), make(chan struct{})
 	p.writer = newParallelWriterID(t, headTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodPut {
+			defer func() { _ = r.Body.Close() }()
+			w := httptest.NewRecorder()
+			if p.attempts.Add(1) == 1 {
+				w.WriteHeader(http.StatusPreconditionFailed)
+			} else {
+				data, err := io.ReadAll(r.Body)
+				if err != nil || string(data) != "xyz" {
+					return nil, fmt.Errorf("replacement bytes %q: %v", data, err)
+				}
+			}
+			return w.Result(), nil
+		}
+		if strings.HasSuffix(r.URL.Path, "objects:delete") {
+			p.deletes.Add(1)
+			return (seedScaleTransport{}).RoundTrip(r)
+		}
 		if r.Method == http.MethodGet {
 			w := httptest.NewRecorder()
-			w.WriteString("abc")
+			if _, err := w.WriteString("abc"); err != nil {
+				return nil, err
+			}
 			return w.Result(), nil
 		}
 		if strings.HasSuffix(r.URL.Path, "objects:resolve") {
@@ -86,7 +113,7 @@ func (p *recoverySession) resumeWriter(t *testing.T, tier, etag string) {
 		if !strings.HasSuffix(r.URL.Path, "objects:head") {
 			return nil, fmt.Errorf("unexpected request %s", r.Method)
 		}
-		defer r.Body.Close()
+		defer func() { _ = r.Body.Close() }()
 		var body struct{ Keys []string }
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			return nil, err
@@ -108,6 +135,9 @@ func (p *recoverySession) resumeWriter(t *testing.T, tier, etag string) {
 			objects = append(objects, map[string]any{"key": k, "size": d.Size, "etag": etag})
 		}
 		w := httptest.NewRecorder()
+		if tier != "" {
+			w.Header().Set("X-Breeze-Head-Objects-Per-Second", "1000")
+		}
 		w.Header().Set("Date", time.Now().UTC().Format(http.TimeFormat))
 		if err := json.NewEncoder(w).Encode(map[string]any{"objects": objects}); err != nil {
 			return nil, err
@@ -117,14 +147,21 @@ func (p *recoverySession) resumeWriter(t *testing.T, tier, etag string) {
 	if tier == "" {
 		return
 	}
+	if err := p.writer.EnableSeedBudget(0); err != nil {
+		t.Fatal(err)
+	}
 	if err := p.writer.EnableDigests(tier, ""); err != nil {
 		t.Fatal(err)
 	}
 }
 func TestRecoveryTornJournal(t *testing.T) {
-	for _, mode := range []string{"seed", "streaming", "inmemory", "takeover"} {
+	for _, mode := range []string{"seed", "streaming", "inmemory", "takeover", "clean"} {
 		t.Run(mode, func(t *testing.T) {
-			seed := mode == "seed" || mode == "takeover"
+			seed := mode == "seed" || mode == "takeover" || mode == "clean"
+			total := 403
+			if mode == "clean" {
+				total = 503
+			}
 			if mode == "inmemory" {
 				t.Setenv("BREEZE_BACKUP_FILE_PASS", mode)
 			}
@@ -135,11 +172,11 @@ func TestRecoveryTornJournal(t *testing.T) {
 			if !seed || mode == "takeover" {
 				m.config.Seed = nil
 			}
-			for i := range 402 {
+			for i := range total - 1 {
 				createTempFile(t, root, fmt.Sprint(i), "abc")
 			}
 			p.fail = true
-			if _, err := m.RunBackupContext(t.Context(), nil); err == nil || p.puts.Load() != 403 {
+			if _, err := m.RunBackupContext(t.Context(), nil); err == nil || p.puts.Load() != int32(total) {
 				t.Fatal(err, p.puts.Load())
 			}
 			dir, _ := m.protectedJournalDir()
@@ -159,7 +196,11 @@ func TestRecoveryTornJournal(t *testing.T) {
 			if at < 0 {
 				t.Fatal("no file records")
 			}
-			if err := os.Truncate(names[0], int64(at+7)); err != nil {
+			end := at + 7
+			if mode == "clean" {
+				end = bytes.LastIndexByte(raw[:at], '\n') + 1
+			}
+			if err := os.Truncate(names[0], int64(end)); err != nil {
 				t.Fatal(err)
 			}
 			var logs bytes.Buffer
@@ -171,7 +212,7 @@ func TestRecoveryTornJournal(t *testing.T) {
 			slog.SetDefault(slog.New(slog.NewJSONHandler(&warning, nil)))
 			defer slog.SetDefault(previous)
 			if mode == "inmemory" {
-				for _, entry := range strings.Split(string(raw[:at]), "\n") {
+				for entry := range strings.SplitSeq(string(raw[:at]), "\n") {
 					var f SnapshotFile
 					if json.Unmarshal([]byte(entry), &f) == nil && f.SourcePath != "" {
 						changed := time.Unix(12345678, 0)
@@ -186,27 +227,45 @@ func TestRecoveryTornJournal(t *testing.T) {
 				tier = "B"
 				m.config.Seed = config
 			}
-			if mode == "seed" {
+			if mode == "seed" || mode == "clean" {
 				etag = "900150983cd24fb0d6963f7d28e17f72"
 				method = "MD5 ETag"
+			}
+			if mode == "seed" {
+				// The stored copy still contains "abc". Equal length alone cannot prove a match.
+				if err := os.WriteFile(filepath.Join(root, "new"), []byte("xyz"), 0600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			p.resumeWriter(t, tier, etag)
 			p.fail = false
 			p.puts.Store(0)
 			job, err := m.RunBackupContext(t.Context(), nil)
-			if !strings.Contains(warning.String(), `"verificationRecordsDropped":0`) {
+			if mode != "clean" && !strings.Contains(warning.String(), `"verificationRecordsDropped":0`) {
 				t.Error("expected zero discarded proofs")
 			}
-			if !strings.Contains(logs.String(), `"filesUploaded":0`) || !strings.Contains(logs.String(), fmt.Sprintf(`"withoutJournalRecord":%d`, 403-bytes.Count(raw[:at], []byte(`"sourcePath"`)))) {
-				t.Error("incorrect recovery counts")
+			replaced := 0
+			if mode == "seed" {
+				replaced = 1
 			}
-			if strings.Count(logs.String(), `"recoveredFiles":403`) != 1 || (mode == "streaming" && !strings.Contains(logs.String(), `"withoutJournalRecord":403`)) || !strings.Contains(logs.String(), fmt.Sprintf(`"%s":403`, method)) {
-				t.Error("missing recovery summary", logs.String()[:min(1000, logs.Len())])
+			if int(p.attempts.Load()) != 2*replaced || int(p.deletes.Load()) != replaced {
+				t.Errorf("PUT attempts %d deletes %d", p.attempts.Load(), p.deletes.Load())
 			}
-			if err == nil && seed && (job.SeedResult.FilesCovered != 403 || job.ErrorCount != 0 || job.SeedResult.OutstandingFiles != 0) {
+			recovered := total - replaced
+			for field, want := range map[string]int{
+				"filesUploaded":        replaced,
+				"withoutJournalRecord": recovered - bytes.Count(raw[:at], []byte(`"sourcePath"`)),
+				"recoveredFiles":       recovered,
+				method:                 recovered,
+			} {
+				if strings.Count(logs.String(), fmt.Sprintf(`"%s":%d`, field, want)) != 1 {
+					t.Errorf("expected %s=%d", field, want)
+				}
+			}
+			if err == nil && seed && (job.SeedResult.FilesCovered != int64(total) || job.ErrorCount != 0 || job.SeedResult.OutstandingFiles != 0) {
 				t.Errorf("coverage %d errors %d outstanding %d", job.SeedResult.FilesCovered, job.ErrorCount, job.SeedResult.OutstandingFiles)
 			}
-			if err != nil || job.Snapshot == nil || job.FilesBackedUp != 403 || job.BytesBackedUp != 1209 || job.Snapshot.Size != 1209 || p.puts.Load() != 0 || fmt.Sprint(p.windows) != "[400 3]" {
+			if err != nil || job.Snapshot == nil || job.FilesBackedUp != total || job.BytesBackedUp != int64(total*3) || job.Snapshot.Size != int64(total*3) || p.puts.Load() != 0 || fmt.Sprint(p.windows) != fmt.Sprintf("[400 %d]", total-400) {
 				t.Fatalf("resume %v puts %d windows %v snapshot %v", err, p.puts.Load(), p.windows, job.Snapshot != nil)
 			}
 		})
@@ -231,6 +290,11 @@ func TestRecoveryOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeDecisionTest(t, s)
+	drains := 0
+	s.beforePlan = func() error {
+		drains++
+		return nil
+	}
 	i := 0
 	err = s.emit(t.Context(), func(d fileDecision) error {
 		if d.file.sourcePath != fmt.Sprintf("%08d", i+1) {
@@ -239,6 +303,9 @@ func TestRecoveryOrder(t *testing.T) {
 		i++
 		return nil
 	})
+	if drains < n/uploadPlanWindowSize-1 {
+		t.Errorf("only %d drains", drains)
+	}
 	if err != nil || i != n || !s.sorted.Spilled() || fmt.Sprint(p.windows) != "[400]" {
 		t.Fatal(i, err, len(p.windows))
 	}
@@ -286,5 +353,25 @@ func TestRecoveryScope(t *testing.T) {
 				t.Errorf("checked %d keys, want %d", n, tc.want)
 			}
 		})
+	}
+}
+
+func TestRecoveryAdmissionPastPlan(t *testing.T) {
+	if hadRecoveryRecord([]bool{true}, 1) {
+		t.Fatal("extra admission had a journal record")
+	}
+}
+
+func TestRecoverySharedHeadProbe(t *testing.T) {
+	p := &recoverySession{old: true, hits: 400}
+	ahead := recoveryPrefetch{scan: newRecoveryScan(p)}
+	for range 2 {
+		ahead.start(t.Context(), make([]recoveryCandidate, recoveryWindowSize))
+		if err := ahead.wait(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if fmt.Sprint(p.windows) != "[400]" || ahead.scan.remaining != 0 {
+		t.Fatal(p.windows, ahead.scan.remaining)
 	}
 }

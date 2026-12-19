@@ -855,6 +855,7 @@ func (p *WriteProvider) UploadWithDigest(ctx context.Context, localPath, remoteP
 	if info.Size() > p.singlePutMax {
 		return p.multipartUpload(ctx, localPath, remotePath, 0, multi != "")
 	}
+	seedReadBackFailed := false
 	if found && info.Size() == head.size {
 		d, match, err := p.recoverUpload(ctx, localPath, remotePath, single, head)
 		if err != nil {
@@ -868,11 +869,15 @@ func (p *WriteProvider) UploadWithDigest(ctx context.Context, localPath, remoteP
 			reportRecovery(ctx, method)
 			return d, nil
 		}
+		// An inconclusive seed HEAD already went through the full read-back
+		// retry policy. Keep the conditional PUT and any fresh positive HEAD,
+		// but do not repeat that read if the conflict is still inconclusive.
+		seedReadBackFailed = single != "" && !head.usable(single)
 	}
-	return p.putUpload(ctx, localPath, remotePath, single, multi != "")
+	return p.putUpload(ctx, localPath, remotePath, single, multi != "", seedReadBackFailed)
 }
 
-func (p *WriteProvider) putUpload(ctx context.Context, localPath, key, tier string, multipartProved bool) (providers.UploadDigest, error) {
+func (p *WriteProvider) putUpload(ctx context.Context, localPath, key, tier string, multipartProved, seedReadBackFailed bool) (providers.UploadDigest, error) {
 	var retry retryState
 	existingChecked := false
 	for {
@@ -892,7 +897,7 @@ func (p *WriteProvider) putUpload(ctx context.Context, localPath, key, tier stri
 			}
 			existingChecked = true
 			// A bound PUT already checked the key by HEAD inside putAttempt.
-			if tier == "" || readBack {
+			if tier == "" || (readBack && !seedReadBackFailed) {
 				stored, same, checkErr := p.existingMatchesSource(ctx, localPath, key, readBack)
 				if checkErr != nil {
 					return providers.UploadDigest{}, checkErr

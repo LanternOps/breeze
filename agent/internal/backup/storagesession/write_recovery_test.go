@@ -177,8 +177,10 @@ func TestRecoveryTakeover(t *testing.T) {
 				b.put(key, []byte("abc"))
 			}
 			b.put(keys[1], []byte("old"))
+			reads := 0
 			b.storageHook = func(w http.ResponseWriter, r *http.Request) bool {
 				if r.Method == "GET" && r.URL.Query().Get("k") == keys[2] {
+					reads++
 					w.WriteHeader(403)
 					return true
 				}
@@ -202,6 +204,9 @@ func TestRecoveryTakeover(t *testing.T) {
 				if (i == 0 || i == 3) != (method == "SHA-256 read-back") {
 					t.Errorf("%s: method %q", key, method)
 				}
+			}
+			if reads != 1+maxReResolves {
+				t.Errorf("unreadable object got %d GETs, want one retry sequence", reads)
 			}
 			if n := len(b.callsFor("objects:delete")); n != 2 {
 				t.Errorf("got %d replacements, want 2", n)
@@ -311,5 +316,26 @@ func TestRecoveryAfterConditionalPut(t *testing.T) {
 		if _, err := p.UploadWithDigest(ctx, src, key); err != nil || method == "" {
 			t.Errorf("%s: method %q, %v", tier, method, err)
 		}
+	}
+}
+
+func TestRecoveryHeadAccounting(t *testing.T) {
+	p, _ := digestStore(t, "valid")
+	if !p.SeparateHeadBudget() {
+		t.Error("ordinary session has no per-object charges")
+	}
+	if err := p.EnableSeedBudget(0); err != nil {
+		t.Fatal(err)
+	}
+	if p.SeparateHeadBudget() {
+		t.Error("seed budget unknown before HEAD")
+	}
+	p.budget.maxObjects = 399
+	keys := make([]string, 400)
+	for i := range keys {
+		keys[i] = objKey(fmt.Sprintf("files/%d", i))
+	}
+	if err := p.PrepareRecovery(t.Context(), keys); err != ErrSeedObjectsLimit || p.budget.objects > 399 {
+		t.Fatal(err, p.budget.objects)
 	}
 }

@@ -156,15 +156,22 @@ func TestJournalPoisonSync(t *testing.T) {
 }
 
 func TestJournalTornProofCount(t *testing.T) {
-	for _, n := range []int{0, 1} {
+	for _, n := range []int{0, 1, 2} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
 			path, _ := seedTornTestJournal(t, t.TempDir(), true)
 			j, _, err := openSnapshotJournalAt(testJournalPath(t, path), tornTestIdentity, journalMaxAge)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if n == 0 {
+			switch n {
+			case 0:
 				err = j.Record(tornTestEntry("b"))
+			case 2:
+				err = j.recordVerification(tornTestEntry("a"), journalVerification{
+					StoredObjectCheck: storedCheckOK,
+					VerifiedAt:        time.Now().UTC(),
+					BaseGeneration:    j.baseGeneration(),
+				})
 			}
 			j.Abandon()
 			if err != nil {

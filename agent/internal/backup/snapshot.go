@@ -1534,8 +1534,10 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 						position += granted
 						prefetch()
 					}
-					s.hadJournalRecord = recorded[position-granted]
-					granted--
+					if granted > 0 {
+						s.hadJournalRecord = hadRecoveryRecord(recorded, position-granted)
+						granted--
+					}
 				}
 				markDedupeHashed(file, hashed)
 				naturalKey := ensureGzipExtension(path.Join(prefix, snapshotFilesDir, file.snapshotPath))

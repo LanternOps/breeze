@@ -114,8 +114,8 @@ func canReplaceUnreadable(ctx context.Context, err error) bool {
 	return ctx.Err() == nil && !seedLimit(err) && !errors.Is(err, ErrSessionUnavailable) && !errors.Is(err, providers.ErrDestinationRefused)
 }
 
-var errReusedMultipart = errors.New("Breeze verified the stored file by reading it back")
-var errNeedsReadBack = errors.New("Breeze needs to read the existing file to compare its contents")
+var errReusedMultipart = errors.New("stored file verified by reading it back")
+var errNeedsReadBack = errors.New("reading the existing file is required to compare its contents")
 
 func reportRecovery(ctx context.Context, method string) {
 	if report, ok := ctx.Value(recoveryKey{}).(func(string)); ok {

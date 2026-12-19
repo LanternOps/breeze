@@ -241,7 +241,7 @@ func (s *decisionSpool) emit(ctx context.Context, visit func(fileDecision) error
 	var candidates []recoveryCandidate
 	var size, retained int64
 	deliver := func(batch []fileDecision, plan []providers.PlannedUpload) error {
-		if len(plan) > 0 && s.beforePlan != nil && s.seedBatch == nil && s.recoverer == nil {
+		if len(plan) > 0 && s.beforePlan != nil && s.seedBatch == nil && !collecting {
 			if err := s.beforePlan(); err != nil {
 				return err
 			}

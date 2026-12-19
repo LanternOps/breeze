@@ -32,10 +32,15 @@ func recoveryFor(j *snapshotJournal, planner providers.UploadPlanner) recoveryPl
 type recoveryScan struct {
 	planner          recoveryPlanner
 	remaining, empty int
+	probed           bool
 }
 
 func newRecoveryScan(p recoveryPlanner) *recoveryScan {
 	return &recoveryScan{planner: p, remaining: journalSyncRecords + uploadConcurrency*uploadWindowPerWorker + recoveryWindowSize}
+}
+
+func hadRecoveryRecord(recorded []bool, i int) bool {
+	return i >= 0 && i < len(recorded) && recorded[i]
 }
 
 type recoveryCandidate struct {
@@ -47,7 +52,10 @@ type recoveryCandidate struct {
 // speculative ones because the caller located the last record in walk order.
 func (s *recoveryScan) prepare(ctx context.Context, candidates []recoveryCandidate) error {
 	keys := make([]string, 0, len(candidates))
-	separate := s.planner.SeparateHeadBudget()
+	// The first HEAD response tells us how the broker accounts for HEAD.
+	// A shared budget pays for at most 400 keys on this first pass. Each
+	// batch (including retries) reserves its charge before it is sent.
+	separate := !s.probed || s.planner.SeparateHeadBudget()
 	recorded := 0
 	for _, c := range candidates {
 		if c.recorded {
@@ -66,6 +74,7 @@ func (s *recoveryScan) prepare(ctx context.Context, candidates []recoveryCandida
 	if err := s.planner.PrepareRecovery(ctx, keys); err != nil {
 		return err
 	}
+	s.probed = true
 	tail := keys[recorded:]
 	if s.planner.RecoveryHits(tail) > 0 {
 		s.empty = 0
@@ -92,7 +101,7 @@ func (f *recoveryPrefetch) start(ctx context.Context, keys []recoveryCandidate) 
 	}
 	// Once past the journal, brokers with shared accounting use the normal
 	// conditional PUT path for the entire remaining plan.
-	if !keys[0].recorded && !f.scan.planner.SeparateHeadBudget() {
+	if !keys[0].recorded && f.scan.probed && !f.scan.planner.SeparateHeadBudget() {
 		f.scan.remaining = 0
 		return
 	}
