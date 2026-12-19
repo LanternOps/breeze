@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TicketsPage from './TicketsPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore, type Organization } from '../../stores/orgStore';
-import { applyOrgSwitch } from '../../lib/orgSwitch';
+import { applyOrgSwitch, orgSwitchKeptHash } from '../../lib/orgSwitch';
+import { announceTicketRepliesArrived } from '@/lib/notificationsChanged';
 import type { TicketSummary } from './ticketConfig';
 
 // #14528: `/tickets#site=<id>` lists the tickets on one site's devices. The
@@ -95,13 +96,21 @@ const ticket = (id: string, subject: string): TicketSummary => ({
 const ON_SITE = ticket('1', 'On the site');
 const ELSEWHERE = ticket('2', 'Anywhere in the organization');
 
-type Routes = { site?: () => Promise<Response>; list?: (url: string) => Response };
+type Routes = {
+  site?: () => Promise<Response>;
+  list?: (url: string) => Response;
+  stats?: () => Promise<Response>;
+  review?: () => Response;
+};
 
 function route(routes: Routes = {}) {
   fetchMock.mockImplementation(async (input) => {
     const url = String(input);
     if (url.startsWith('/orgs/sites/')) return routes.site ? routes.site() : json(200, { id: SITE, name: 'North Office', orgId: ORG_A });
-    if (url === '/tickets/stats') return json(200, { data: { open: 42, unassigned: 7, mine: 3, breached: 1 } });
+    if (url === '/tickets/stats') return routes.stats ? routes.stats() : json(200, { data: { open: 42, unassigned: 7, mine: 3, breached: 1 } });
+    if (url.startsWith('/ticket-config/email-inbound')) {
+      return routes.review ? routes.review() : json(403, { error: 'admin' });
+    }
     if (url.startsWith('/tickets?')) {
       if (routes.list) return routes.list(url);
       return json(200, { data: url.includes('siteId=') ? [ON_SITE] : [ON_SITE, ELSEWHERE] });
@@ -184,6 +193,9 @@ describe('TicketsPage — tickets on this site\'s devices (#14528)', () => {
     await screen.findByText('Anywhere in the organization');
     expect(screen.getByTestId('tickets-heading')).toHaveTextContent(/^Tickets$/);
     expect(screen.queryByTestId('site-scope-chip')).toBeNull();
+    // Control for the counts test below: without a site the badges are read and drawn.
+    expect(urls()).toContain('/tickets/stats');
+    await waitFor(() => expect(screen.getByTestId('tickets-tab-mine')).toHaveTextContent('3'));
   });
 
   it('hides the organization-wide tab counts under a site and never asks for them', async () => {
@@ -192,7 +204,118 @@ describe('TicketsPage — tickets on this site\'s devices (#14528)', () => {
     render(<TicketsPage />);
     await screen.findByText('On the site');
     expect(urls()).not.toContain('/tickets/stats');
-    expect(screen.queryByText(/\b42\b/)).toBeNull();
+    expect(screen.getByTestId('tickets-tab-mine').textContent).not.toMatch(/\d/);
+  });
+
+  it('a counts response from before the site arrived is dropped', async () => {
+    setUrl('/tickets');
+    let answerStats!: (r: Response) => void;
+    let answerSite!: (r: Response) => void;
+    route({
+      stats: () => new Promise<Response>((resolve) => { answerStats = resolve; }),
+      site: () => new Promise<Response>((resolve) => { answerSite = resolve; }),
+    });
+    render(<TicketsPage />);
+    await waitFor(() => expect(urls()).toContain('/tickets/stats'));
+    act(() => { window.location.hash = `#site=${SITE}`; });
+    await waitFor(() => expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'pending'));
+    await act(async () => answerStats(json(200, { data: { open: 42, unassigned: 7, mine: 3, breached: 1 } })));
+    expect(screen.getByTestId('tickets-tab-mine').textContent).not.toMatch(/\d/);
+    useOrgStore.setState({ currentOrgId: ORG_A });
+    await act(async () => answerSite(json(200, { id: SITE, name: 'North Office', orgId: ORG_A })));
+    await screen.findByText('On the site');
+    expect(screen.getByTestId('tickets-tab-mine').textContent).not.toMatch(/\d/);
+  });
+
+  it('a reconcile scheduled before the site arrived never reads the unfiltered list', async () => {
+    setUrl('/tickets');
+    let answerSite!: (r: Response) => void;
+    route({ site: () => new Promise<Response>((resolve) => { answerSite = resolve; }) });
+    render(<TicketsPage />);
+    await screen.findByText('Anywhere in the organization');
+    // A reply arriving schedules the debounced list refresh (300 ms).
+    act(() => announceTicketRepliesArrived({ '2': 1 }));
+    const before = listUrls().length;
+    act(() => { window.location.hash = `#site=${SITE}`; });
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    expect(listUrls().slice(before)).toEqual([]);
+    expect(screen.queryByText('Anywhere in the organization')).toBeNull();
+
+    useOrgStore.setState({ currentOrgId: ORG_A });
+    await act(async () => answerSite(json(200, { id: SITE, name: 'North Office', orgId: ORG_A })));
+    await screen.findByText('On the site');
+    for (const u of listUrls().slice(before)) expect(u).toContain(`siteId=${SITE}`);
+  });
+
+  it('under a site the inbound review queue is neither probed nor offered', async () => {
+    setUrl(`/tickets#site=${SITE}`);
+    route({ review: () => json(200, { data: [], pagination: { page: 1, limit: 1, total: 4 } }) });
+    render(<TicketsPage />);
+    await screen.findByText('On the site');
+    expect(urls().filter((u) => u.startsWith('/ticket-config/email-inbound'))).toEqual([]);
+    fireEvent.click(screen.getByTestId('tickets-tab-more'));
+    expect(screen.queryByTestId('tickets-tab-review')).toBeNull();
+  });
+
+  it('control: without a site the review queue is probed and offered', async () => {
+    setUrl('/tickets');
+    route({ review: () => json(200, { data: [], pagination: { page: 1, limit: 1, total: 4 } }) });
+    render(<TicketsPage />);
+    await screen.findByText('Anywhere in the organization');
+    fireEvent.click(screen.getByTestId('tickets-tab-more'));
+    expect(await screen.findByTestId('tickets-tab-review')).toBeInTheDocument();
+  });
+
+  it('moving from the review queue to a site view leaves the review queue', async () => {
+    setUrl('/tickets');
+    route({ review: () => json(200, { data: [], pagination: { page: 1, limit: 1, total: 4 } }) });
+    render(<TicketsPage />);
+    await screen.findByText('Anywhere in the organization');
+    fireEvent.click(screen.getByTestId('tickets-tab-more'));
+    fireEvent.click(await screen.findByTestId('tickets-tab-review'));
+    expect(await screen.findByTestId('inbound-review-queue-mock')).toBeInTheDocument();
+
+    act(() => { window.location.hash = `#site=${SITE}`; });
+    expect(await screen.findByText('On the site')).toBeInTheDocument();
+    expect(screen.queryByTestId('inbound-review-queue-mock')).toBeNull();
+    fireEvent.click(screen.getByTestId('tickets-tab-more'));
+    expect(screen.queryByTestId('tickets-tab-review')).toBeNull();
+  });
+
+  it('a header switch keeps the site and filters, not the focused ticket', async () => {
+    setUrl(`/tickets#T-1&site=${SITE}&sort=newest&comment=c1`);
+    route();
+    const { unmount } = render(<TicketsPage />);
+    await waitFor(() => expect(urls()).toContain(`/orgs/sites/${SITE}`));
+    expect(orgSwitchKeptHash()).toBe(`site=${SITE}&sort=newest`);
+    // Asking marks the site as kept by a user switch; the next mount (the
+    // header's remount) consumes the mark. Do that here so it cannot leak.
+    unmount();
+    render(<TicketsPage />);
+    // The first mount already switched to the site's organization.
+    await waitFor(() => expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'resolved'));
+  });
+
+  it('changing the sort keeps the site in the hash and the request', async () => {
+    setUrl(`/tickets#site=${SITE}`);
+    route();
+    render(<TicketsPage />);
+    await screen.findByText('On the site');
+    fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'newest' } });
+    await waitFor(() => expect(window.location.hash).toBe(`#site=${SITE}&sort=newest`));
+    await waitFor(() => expect(listUrls()[listUrls().length - 1]).toContain('sort=newest'));
+    expect(listUrls()[listUrls().length - 1]).toContain(`siteId=${SITE}`);
+  });
+
+  it('a ticket number opened under a site is looked up on the site', async () => {
+    setUrl(`/tickets#T-9&site=${SITE}`);
+    route({
+      list: (url) => json(200, { data: url.includes('search=') ? [] : [ON_SITE] }),
+    });
+    render(<TicketsPage />);
+    await waitFor(() => expect(listUrls().some((u) => u.includes('search=T-9'))).toBe(true));
+    const lookup = listUrls().find((u) => u.includes('search=T-9'))!;
+    expect(lookup).toContain(`siteId=${SITE}`);
   });
 
   it.each([
@@ -219,13 +342,12 @@ describe('TicketsPage — tickets on this site\'s devices (#14528)', () => {
     setUrl(`/tickets#site=${SITE}`);
     route({ list: () => json(200, { data: [] }) });
     render(<TicketsPage />);
-    await waitFor(() => expect(listUrls()).toHaveLength(1));
-    await waitFor(() => expect(screen.getByTestId('tickets-queue-scroll')).toBeInTheDocument());
+    expect(await screen.findByTestId('tickets-queue-empty')).toBeInTheDocument();
     expect(screen.queryByTestId('tickets-empty')).toBeNull();
   });
 
-  it('a malformed site key is not found: no lookup, no list request', async () => {
-    setUrl('/tickets#site=not-a-uuid');
+  it.each(['not-a-uuid', ''])('a malformed site key (%j) is not found: no lookup, no list request', async (key) => {
+    setUrl(`/tickets#site=${key}`);
     route();
     render(<TicketsPage />);
     expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'notFound');
@@ -239,9 +361,13 @@ describe('TicketsPage — tickets on this site\'s devices (#14528)', () => {
     route();
     render(<TicketsPage />);
     await screen.findByText('On the site');
+    const readsBefore = orgReads().length;
+    expect(listUrls().length).toBeGreaterThan(0);
     act(() => useOrgStore.setState({ currentOrgId: ORG_B }));
     await waitFor(() => expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'mismatch'));
     expect(screen.queryByText('On the site')).toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(orgReads()).toHaveLength(readsBefore);
     for (const u of listUrls()) expect(u).toContain(`siteId=${SITE}`);
   });
 

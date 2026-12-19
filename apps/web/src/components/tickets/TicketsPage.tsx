@@ -176,6 +176,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const siteFilter = siteFromHash.siteId;
   const siteHeld = !siteFromHash.canRead || (queueHash.siteId !== undefined && siteFilter === undefined);
   const siteNamed = siteFromHash.scope.status !== 'none' && siteFromHash.scope.status !== 'reading';
+  // Only once the hash is known to name no site.
+  const reviewOffered = siteFromHash.scope.status === 'none';
   const [search, setSearch] = useState('');
   // Debounced twin of `search` — only this drives the list fetch, so typing
   // doesn't fire a 100-row query per keystroke (the input itself stays instant).
@@ -317,8 +319,16 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // The query the rows in `tickets` were fetched for (null until the first load).
   const [loadedQuery, setLoadedQuery] = useState<string | null>(null);
   const listIsCurrent = ticketQuery !== null && loadedQuery === ticketQuery;
+  // What the page reads as of the latest render. The debounced reconcile and
+  // the post-mutation refreshes call a fetcher captured earlier; one whose view
+  // the page has since left (the unfiltered list after a site arrived, the old
+  // site after it was removed) does nothing: the current fetcher has run.
+  const latestRead = useRef({ ticketQuery, siteHeld, siteFilter });
+  latestRead.current = { ticketQuery, siteHeld, siteFilter };
+  const statsSeq = useRef(0);
 
   const fetchTickets = useCallback(async () => {
+    if (latestRead.current.ticketQuery !== ticketQuery || latestRead.current.siteHeld !== siteHeld) return;
     if (ticketQuery === null) {
       if (siteHeld) {
         // Drop the rows and retire any request in flight: nothing read for
@@ -328,7 +338,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         setTickets([]);
         setLoadedQuery(null);
         setError(undefined);
-        setLoading(false);
+        // Loading, not empty: the release paints the list's loading state first.
+        setLoading(true);
         return;
       }
       setLoading(tab !== 'review' && !tabReady);
@@ -371,15 +382,21 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const fetchStats = useCallback(async () => {
     // The counts are the organization's: never read before the site resolves,
     // and not shown under a site, where they would not match the list.
+    // A fetcher from a view the page has left does nothing; a response that
+    // lands after a newer call (the site arrived meanwhile) is dropped.
+    if (latestRead.current.siteHeld !== siteHeld || latestRead.current.siteFilter !== siteFilter) return;
+    const seq = ++statsSeq.current;
     if (siteHeld || siteFilter) { setStats(null); return; }
     try {
       const res = await fetchWithAuth('/tickets/stats');
+      if (seq !== statsSeq.current) return;
       if (!res.ok) { setStats(null); return; }
       const body = await res.json();
+      if (seq !== statsSeq.current) return;
       setStats(body.data ?? null);
     } catch {
       // Stats are decorative tab badges — intentionally swallowed; null hides stale counts.
-      setStats(null);
+      if (seq === statsSeq.current) setStats(null);
     }
   }, [siteHeld, siteFilter]);
 
@@ -495,8 +512,10 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // the endpoint re-enforces admin access server-side.
   const refreshReviewBadge = useCallback(async () => {
     // The review queue is partner-only on the API; an organization-scope token
-    // never sees the tab, so do not probe it (#13578).
-    if (orgScope) return;
+    // never sees the tab, so do not probe it (#13578). Under a site (#14528)
+    // the queue is the site's devices' tickets, which the inbound review queue
+    // is not, so it is neither probed nor offered there.
+    if (orgScope || !reviewOffered) return;
     try {
       const res = await fetchWithAuth('/ticket-config/email-inbound?page=1&limit=1');
       if (!res.ok) return;
@@ -506,8 +525,11 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     } catch {
       // Network error — leave the tab hidden rather than risk a broken surface.
     }
-  }, [orgScope]);
+  }, [orgScope, reviewOffered]);
   useEffect(() => { void refreshReviewBadge(); }, [refreshReviewBadge]);
+  useEffect(() => {
+    if (!reviewOffered && tab === 'review') setTab('open');
+  }, [reviewOffered, tab, setTab]);
 
   // Selection survives tab switches (POST /tickets/bulk takes raw ids; the bar's
   // count chip reports off-view rows) but clears when a filter or the search
@@ -583,7 +605,10 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         } else {
           // No by-number endpoint: the list search matches internalNumber; the
           // exact match is picked client-side. Status-agnostic (no statusGroup).
-          const res = await fetchWithAuth(`/tickets?${new URLSearchParams({ search: key, limit: '5' })}`);
+          // Under a site, only a ticket on the site's devices (#14528).
+          const params = new URLSearchParams({ search: key, limit: '5' });
+          if (siteFilter) params.set('siteId', siteFilter);
+          const res = await fetchWithAuth(`/tickets?${params}`);
           if (res.ok) {
             const rows = ((await res.json()) as { data?: TicketSummary[] }).data ?? [];
             found = rows.find((r) => r.internalNumber?.toLowerCase() === key.toLowerCase()) ?? null;
@@ -601,7 +626,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       }
     })();
     return () => { cancelled = true; };
-  }, [loading, listIsCurrent, focusAbsent, focusKey]);
+  }, [loading, listIsCurrent, focusAbsent, focusKey, siteFilter]);
   const absentNotice = focusAbsent && !focusTicketId && absentLookup?.key === focusKey && absentLookup.status === 'missing'
     ? focusKey
     : null;
@@ -952,7 +977,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                 const count = tabCount(tabItem.id);
                 return { id: tabItem.id, label: count !== null ? `${label} ${count}` : label, icon: null };
               }),
-              ...(reviewAvailable
+              ...(reviewAvailable && reviewOffered
                 ? [{ id: 'review', label: t('ticketsPage.reviewQueue'), icon: null, count: tabCount('review') ?? undefined } satisfies OverflowTab]
                 : []),
               // Soft-deleted queue. tickets:manage only (server re-enforces via
@@ -997,7 +1022,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
           )}
         </div>
 
-        {siteHeld ? null : tab === 'review' ? (
+        {siteHeld || (tab === 'review' && !reviewOffered) ? null : tab === 'review' ? (
           <div className="min-h-0 flex-1 overflow-y-auto" data-testid="tickets-review-pane">
             <InboundReviewQueue onTotalChange={setReviewTotal} />
           </div>
