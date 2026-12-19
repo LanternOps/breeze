@@ -31,6 +31,9 @@ export interface SiteSummary {
   alerts?: { open: number; critical: number; high: number };
   /** `devices:read`. Discovered assets at the site, every approval status. */
   discoveredAssets?: { total: number };
-  /** `devices:read`. Configuration policy assignments at this site the caller may see. */
+  /**
+   * `devices:read`. Configuration policy assignments at this site the caller may see. Also absent when
+   * the Policies tab itself refuses the caller (a credential restricted to exact devices).
+   */
   policies?: { assignedHere: number };
 }

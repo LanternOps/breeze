@@ -95,7 +95,13 @@ describe('buildSiteSummary', () => {
 
   it('no grant: only the site ids, never a zero', async () => {
     expect(await buildSiteSummary(site, auth, perms([]))).toEqual({ siteId: SITE_ID, orgId: ORG_ID });
-    expect(await buildSiteSummary(site, auth, undefined)).toEqual({ siteId: SITE_ID, orgId: ORG_ID });
+  });
+
+  it('a missing or non-numeric count fails the whole summary, never a zero', async () => {
+    setupDb(new Map<unknown, unknown[]>([[alerts, []], [discoveredAssets, [{ total: '4' }]]]));
+    await expect(buildSiteSummary(site, auth, perms([ALERTS_READ]))).rejects.toThrow('alerts.open is not a count');
+    setupDb(new Map<unknown, unknown[]>([[discoveredAssets, [{ total: 'x' }]]]));
+    await expect(buildSiteSummary(site, auth, perms([DEVICES_READ]))).rejects.toThrow('discoveredAssets.total is not a count');
   });
 
   it("devices: the Devices tab's own query (site's organization, siteId equals, every class, default settings), counted", async () => {

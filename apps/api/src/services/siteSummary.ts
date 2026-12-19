@@ -49,10 +49,14 @@ export interface SummarySite {
 /** The alert statuses the site's "open" count and its link (`status=active,acknowledged`) cover. */
 const OPEN_ALERT_STATUSES = ['active', 'acknowledged'] as const;
 
-/** Postgres `count(*)` arrives as a string. */
-function toCount(value: unknown): number {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : 0;
+/**
+ * Postgres `count(*)` arrives as a string, and always as one row. A missing or
+ * non-numeric value is a failure, never a zero: it fails the whole read.
+ */
+function toCount(value: unknown, what: string): number {
+  const n = value === null || value === undefined ? Number.NaN : Number(value);
+  if (!Number.isInteger(n) || n < 0) throw new Error(`Site summary: ${what} is not a count`);
+  return n;
 }
 
 async function deviceCounts(site: SummarySite, auth: AuthContext, permissions: UserPermissions): Promise<NonNullable<SiteSummary['devices']>> {
@@ -63,7 +67,7 @@ async function deviceCounts(site: SummarySite, auth: AuthContext, permissions: U
     page: 1,
     pageSize: 10,
   }, { countOnly: true });
-  if (!classCounts) throw new Error('The device list returned no class counts');
+  if (!classCounts) throw new Error(`Site summary: the device list returned no class counts for site ${site.id}`);
   return { agent: classCounts.agent, network: classCounts.network, manual: classCounts.manual };
 }
 
@@ -81,7 +85,7 @@ async function alertCounts(site: SummarySite, permissions: UserPermissions): Pro
       inArray(alerts.status, [...OPEN_ALERT_STATUSES]),
       alertSiteScopeCondition(permissions.allowedSiteIds),
     ));
-  return { open: toCount(row?.open), critical: toCount(row?.critical), high: toCount(row?.high) };
+  return { open: toCount(row?.open, 'alerts.open'), critical: toCount(row?.critical, 'alerts.critical'), high: toCount(row?.high, 'alerts.high') };
 }
 
 async function discoveredAssetCount(site: SummarySite, permissions: UserPermissions): Promise<NonNullable<SiteSummary['discoveredAssets']>> {
@@ -93,7 +97,7 @@ async function discoveredAssetCount(site: SummarySite, permissions: UserPermissi
     .select({ total: sql<string>`count(*)` })
     .from(discoveredAssets)
     .where(listWhere.where);
-  return { total: toCount(row?.total) };
+  return { total: toCount(row?.total, 'discoveredAssets.total') };
 }
 
 /**
@@ -103,10 +107,9 @@ async function discoveredAssetCount(site: SummarySite, permissions: UserPermissi
 export async function buildSiteSummary(
   site: SummarySite,
   auth: AuthContext,
-  permissions: UserPermissions | undefined,
+  permissions: UserPermissions,
 ): Promise<SiteSummary> {
   const summary: SiteSummary = { siteId: site.id, orgId: site.orgId };
-  if (!permissions) return summary;
   const can = (grant: { resource: string; action: string }) => hasPermission(permissions, grant.resource, grant.action);
 
   const devicesRead = can(PERMISSIONS.DEVICES_READ);
@@ -119,8 +122,10 @@ export async function buildSiteSummary(
   if (devicesRead) {
     summary.discoveredAssets = await discoveredAssetCount(site, permissions);
     const policies = await listVisibleAssignmentsForTarget(auth, 'site', site.id);
-    // The Policies tab answers 403 to this caller (e.g. an exact-device
-    // credential), so it has no list to count: absent, as without permission.
+    // The Policies tab answers 403 to this caller (an exact-device credential:
+    // `authorizeAssignmentTarget` refuses a site target), so it has no list to
+    // count: absent, as without permission. Not a failure: it is the same
+    // authorization decision the tab makes, with no read behind it.
     if (policies.ok) summary.policies = { assignedHere: policies.rows.length };
   }
   return summary;
