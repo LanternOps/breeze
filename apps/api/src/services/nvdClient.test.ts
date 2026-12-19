@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { cpeVersionField, parseNvd } from './nvdClient';
+import { cpeVersionField, fetchNvdCve, parseNvd } from './nvdClient';
 import { isVersionInRange } from './versionCompare';
 import sample from './__fixtures__/nvd-sample.json';
 
@@ -205,5 +205,31 @@ describe('parseNvd', () => {
       expect(isVersionInRange('15.0.874.121', match!.range)).toBe(true);
       expect(isVersionInRange('131.0.6778.86', match!.range)).toBe(false);
     });
+  });
+});
+
+describe('fetchNvdCve (#14475)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('asks NVD for exactly that CVE id and sends the API key when one is set', async () => {
+    vi.stubEnv('NVD_API_KEY', 'test-key');
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ totalResults: 1 }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(fetchNvdCve('CVE-2011-3389')).resolves.toEqual({ totalResults: 1 });
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(url.searchParams.get('cveId')).toBe('CVE-2011-3389');
+    expect(url.searchParams.has('lastModStartDate')).toBe(false);
+    expect((init.headers as Record<string, string>).apiKey).toBe('test-key');
+  });
+
+  it('throws on a non-OK response so the caller keeps the CVE queued', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 403, statusText: 'Forbidden' })));
+
+    await expect(fetchNvdCve('CVE-2011-3389')).rejects.toThrow('NVD fetch failed: 403 Forbidden');
   });
 });

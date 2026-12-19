@@ -172,13 +172,11 @@ export function parseNvd(doc: unknown): NvdParseResult {
   return { records, skippedCveIds: malformedCveIds, skippedCount, entryCount: items.length };
 }
 
-export async function fetchNvdPage(params: FetchNvdPageParams): Promise<NvdResponse> {
-  const url = new URL(NVD_CVES_URL);
-  url.searchParams.set('lastModStartDate', params.lastModStartDate);
-  url.searchParams.set('lastModEndDate', params.lastModEndDate);
-  url.searchParams.set('startIndex', String(params.startIndex));
-  url.searchParams.set('resultsPerPage', String(params.resultsPerPage ?? 2000));
+export function hasNvdApiKey(): boolean {
+  return Boolean(process.env.NVD_API_KEY?.trim());
+}
 
+async function fetchNvd(url: URL): Promise<NvdResponse> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   const apiKey = process.env.NVD_API_KEY?.trim();
   if (apiKey) {
@@ -194,4 +192,20 @@ export async function fetchNvdPage(params: FetchNvdPageParams): Promise<NvdRespo
   }
 
   return response.json();
+}
+
+export async function fetchNvdPage(params: FetchNvdPageParams): Promise<NvdResponse> {
+  const url = new URL(NVD_CVES_URL);
+  url.searchParams.set('lastModStartDate', params.lastModStartDate);
+  url.searchParams.set('lastModEndDate', params.lastModEndDate);
+  url.searchParams.set('startIndex', String(params.startIndex));
+  url.searchParams.set('resultsPerPage', String(params.resultsPerPage ?? 2000));
+  return fetchNvd(url);
+}
+
+/** One CVE by id (`?cveId=`), in the same response shape as a page (#14475). */
+export async function fetchNvdCve(cveId: string): Promise<NvdResponse> {
+  const url = new URL(NVD_CVES_URL);
+  url.searchParams.set('cveId', cveId);
+  return fetchNvd(url);
 }
