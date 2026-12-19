@@ -1,5 +1,5 @@
 import { siteDeviceTickets } from '@/lib/siteLinks';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FileText, History, Monitor, Network, Printer, Radar, ScanSearch, Ticket } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
@@ -67,16 +67,21 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
   const notSet = <span className="text-muted-foreground">{t('siteRecord.overview.notSet')}</span>;
 
   const [summaryState, setSummaryState] = useState<SummaryState>({ status: 'loading' });
+  // Only the newest read may set state: a Retry or a site change can overlap an earlier one.
+  const readSeq = useRef(0);
   const loadSummary = useCallback(async () => {
+    const seq = ++readSeq.current;
     setSummaryState({ status: 'loading' });
     try {
       // Pinned to the site's organization, like the record's other reads (a partner user's header may show another).
       const res = await fetchWithAuth(`/orgs/sites/${site.id}/summary`, { orgIdOverride: site.orgId });
       if (!res.ok) throw new Error(`summary ${res.status}`);
-      setSummaryState({ status: 'ready', summary: (await res.json()) as SiteSummary });
+      const body: unknown = await res.json();
+      if (!body || typeof body !== 'object') throw new Error('summary body is not an object');
+      if (seq === readSeq.current) setSummaryState({ status: 'ready', summary: body as SiteSummary });
     } catch (err) {
       console.error('[SiteOverviewTab] summary load failed', err);
-      setSummaryState({ status: 'failed' });
+      if (seq === readSeq.current) setSummaryState({ status: 'failed' });
     }
   }, [site.id, site.orgId]);
   useEffect(() => {
