@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { CheckCircle, Settings2, HardDriveDownload } from 'lucide-react';
@@ -323,6 +323,9 @@ export default function AlertsPage() {
     setSiteRefused(null);
     setOpenSeverityCounts(null);
     setScopeAlertTotal(null);
+    // An open drawer holds an alert of the old scope.
+    setDetailOpen(false);
+    setSelectedAlert(null);
   }
   const deviceFilterParam = deviceFilter && hasValidConditions(deviceFilter) ? JSON.stringify(deviceFilter) : null;
   const deviceOptions = useMemo(
@@ -498,13 +501,16 @@ export default function AlertsPage() {
     void fetchSummary();
   }, [fetchSummary, orgScopeResolving, orgIdParamPending, readsAllowed]);
 
-  // Reads held (a site pending, refused or under another organization): drop
-  // any response still in flight, so it cannot land rows for the wrong scope.
-  useEffect(() => {
-    if (readsAllowed) return;
+  // A new scope, or reads held (a site pending, refused or under another
+  // organization): drop every response still in flight, so none can land rows,
+  // counts or a refusal for the wrong scope. A layout effect, so no response
+  // can resolve between this commit and the invalidation; the fetch effects
+  // above (passive, later) then start the new scope's requests.
+  useLayoutEffect(() => {
     alertsFetchId.current += 1;
     summaryFetchId.current += 1;
-  }, [readsAllowed]);
+    activeDetailIdRef.current = null;
+  }, [readsAllowed, scopeKey]);
 
   // A page past the end (its last rows were just resolved or dismissed): go
   // to the last page that has rows.

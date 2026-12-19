@@ -62,6 +62,8 @@ vi.mock('@/lib/orgSwitch', async (importOriginal) => ({
 
 const SITE = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const siteBody = { id: SITE, name: 'North Office', orgId: 'org-1' };
+const SITE_B = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
+const siteBodyB = { id: SITE_B, name: 'South Office', orgId: 'org-1' };
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const applyOrgSwitchMock = vi.mocked(applyOrgSwitch);
@@ -106,6 +108,14 @@ function routeFetch(site: Response | (() => Promise<Response>), extra?: Route) {
 
 function setUrl(url: string) {
   window.history.replaceState(null, '', url);
+}
+
+/** A hash change the way Back or a link makes one: the URL moves, then `hashchange` fires. */
+async function moveHash(hash: string) {
+  await act(async () => {
+    window.history.pushState(null, '', `/alerts${hash}`);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
 }
 
 beforeEach(() => {
@@ -250,6 +260,99 @@ describe('AlertsPage — a site in the hash (#14520)', () => {
     await act(async () => {});
     expect(screen.queryByText('Disk full on site device')).not.toBeInTheDocument();
     for (const url of [...listRequests(), ...summaryRequests()]) expect(query(url).get('siteId')).toBe(SITE);
+  });
+
+  it('site A to site B: a late answer for A is dropped and only B is read', async () => {
+    let answerA!: (res: Response) => void;
+    let firstA = true;
+    setUrl(`/alerts#status=active,acknowledged&site=${SITE}`);
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      if (url === `/orgs/sites/${SITE}`) return Promise.resolve(respond(siteBody));
+      if (url === `/orgs/sites/${SITE_B}`) return Promise.resolve(respond(siteBodyB));
+      if (url.startsWith('/alerts/summary')) return Promise.resolve(respond({ total: 0, openBySeverity: {} }));
+      if (url.startsWith('/alerts?')) {
+        const id = query(url).get('siteId');
+        if (id === SITE && firstA) {
+          firstA = false;
+          return new Promise<Response>((resolve) => { answerA = resolve; });
+        }
+        const rows = id === SITE_B ? [{ ...siteRow, id: 'alert-b', title: 'Printer offline at site B' }] : [];
+        return Promise.resolve(respond({ data: rows, pagination: { page: 1, limit: 25, total: rows.length } }));
+      }
+      return Promise.resolve(respond({ data: [] }));
+    });
+    render(<AlertsPage />);
+    await waitFor(() => expect(listRequests().some((u) => query(u).get('siteId') === SITE)).toBe(true));
+    const before = listRequests().length;
+
+    await moveHash(`#status=active,acknowledged&site=${SITE_B}`);
+    await screen.findByText('Printer offline at site B');
+    // A's answer arrives after B is showing: it must not replace B's rows.
+    await act(async () => answerA(respond({ data: [siteRow], pagination: { page: 1, limit: 25, total: 1 } })));
+    expect(screen.queryByText('Disk full on site device')).not.toBeInTheDocument();
+    expect(screen.getByText('Printer offline at site B')).toBeInTheDocument();
+    expect(screen.getByTestId('site-scope-chip')).toHaveTextContent('Site: South Office');
+    for (const url of listRequests().slice(before)) expect(query(url).get('siteId')).toBe(SITE_B);
+  });
+
+  it('a late refusal for site A while site B resolves is dropped, not shown as B', async () => {
+    let answerA!: (res: Response) => void;
+    let answerB!: (res: Response) => void;
+    setUrl(`/alerts#status=active,acknowledged&site=${SITE}`);
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      if (url === `/orgs/sites/${SITE}`) return Promise.resolve(respond(siteBody));
+      if (url === `/orgs/sites/${SITE_B}`) return new Promise<Response>((resolve) => { answerB = resolve; });
+      if (url.startsWith('/alerts/summary')) return Promise.resolve(respond({ total: 0, openBySeverity: {} }));
+      if (url.startsWith('/alerts?')) return new Promise<Response>((resolve) => { answerA = resolve; });
+      return Promise.resolve(respond({ data: [] }));
+    });
+    render(<AlertsPage />);
+    await waitFor(() => expect(listRequests().some((u) => query(u).get('siteId') === SITE)).toBe(true));
+
+    await moveHash(`#status=active,acknowledged&site=${SITE_B}`);
+    await waitFor(() => expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'pending'));
+    await act(async () => answerA(respond({ error: 'x' }, 403)));
+    // A's refusal belongs to A: B is still resolving.
+    expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'pending');
+    await act(async () => answerB(respond(siteBodyB)));
+    // B resolved: its own list is loading, and A's refusal is nowhere.
+    expect(screen.queryByText('You do not have access to this site')).not.toBeInTheDocument();
+    expect(listRequests().filter((u) => query(u).get('siteId') === SITE_B).length).toBeGreaterThan(0);
+  });
+
+  it('an alert drawer opened under site A is closed when the hash moves to site B', async () => {
+    setUrl(`/alerts#status=active,acknowledged&site=${SITE}`);
+    routeFetch(respond(siteBody), (url) => (url === `/orgs/sites/${SITE_B}` ? respond(siteBodyB) : undefined));
+    render(<AlertsPage />);
+    fireEvent.click(await screen.findByTestId('alert-row-alert-site'));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+
+    await moveHash(`#status=active,acknowledged&site=${SITE_B}`);
+    await waitFor(() => expect(screen.getByTestId('site-scope-chip')).toHaveTextContent('Site: South Office'));
+    await act(async () => {});
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('removing a refused site reads the unfiltered list, keeping the other filters', async () => {
+    setUrl(`/alerts#status=active,acknowledged&site=${SITE}`);
+    routeFetch(respond(siteBody), (url) =>
+      url.startsWith('/alerts?') && query(url).get('siteId') ? respond({ error: 'x' }, 403) : undefined,
+    );
+    render(<AlertsPage />);
+    await waitFor(() => expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'forbidden'));
+    const before = listRequests().length;
+
+    await moveHash('#status=active,acknowledged');
+    await screen.findByText('Alert at another site');
+    expect(screen.queryByTestId('site-scope-chip')).not.toBeInTheDocument();
+    const after = listRequests().slice(before);
+    expect(after.length).toBeGreaterThan(0);
+    for (const url of after) {
+      expect(query(url).has('siteId')).toBe(false);
+      expect(query(url).get('status')).toBe('active,acknowledged');
+    }
   });
 
   it('a manual switch after arrival shows the mismatch, drops the rows and reads nothing more', async () => {
