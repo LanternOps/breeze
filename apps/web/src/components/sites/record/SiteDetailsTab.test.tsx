@@ -93,6 +93,24 @@ describe('SiteDetailsTab', () => {
     expect(screen.getByLabelText('Site name')).toHaveValue('Main Office');
   });
 
+  it('every address and contact input has an associated label (#14565)', () => {
+    renderTab();
+    const fields: Array<[string, string]> = [
+      ['Address line 1', '123 Market Street'],
+      ['Address line 2', 'Suite 500'],
+      ['City', 'San Francisco'],
+      ['State/Region', 'CA'],
+      ['Postal code', '94107'],
+      ['Country', 'United States'],
+      ['Name', 'Alex Morgan'],
+      ['Email', 'alex@company.com'],
+      ['Phone', '+1 (555) 123-4567'],
+    ];
+    for (const [label, value] of fields) {
+      expect(screen.getByLabelText(label, { selector: 'input' })).toHaveValue(value);
+    }
+  });
+
   it('Save shows only with sites:write, and the form is read-only without it', () => {
     const { unmount } = renderTab({ canWrite: false });
     expect(screen.queryByTestId('site-details-save')).toBeNull();
