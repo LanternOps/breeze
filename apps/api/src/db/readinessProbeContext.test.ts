@@ -20,6 +20,7 @@ vi.mock('postgres', () => ({
   default: vi.fn(() => Object.assign(vi.fn(), {
     options: { parsers: {}, serializers: {} },
     end: vi.fn(() => Promise.resolve()),
+    unsafe: vi.fn(() => Promise.resolve([{ signalled: true }])),
   })),
 }));
 vi.mock('./wedgedBackends', async (importOriginal) => ({
@@ -125,17 +126,34 @@ describe('withReadinessProbeDbContext (#14533)', () => {
   describe('a hung probe releases its permit at the hard deadline', () => {
     const DEADLINE_MS = 6_000;
     const probeOptions = { acquireTimeoutMs: 1_000, statementTimeoutMs: 3_000, deadlineMs: DEADLINE_MS };
-    /** A transaction that answers the pid query with `pid`, then runs normally. */
-    const pidTx = (pid: number) => ({
+    /** The backend identity a probe reads first thing in its transaction (round 4). */
+    const identityOf = (pid: number, xactStartUs: string | null = '1797700000500000') => ({
+      pid,
+      backendStartUs: '1797700000000000',
+      xactStartUs,
+    });
+    /** A transaction that answers the identity query with `identity`, then runs normally. */
+    const pidTx = (pid: number, identity: Record<string, unknown> = identityOf(pid)) => ({
       execute: vi.fn((query: { queryChunks?: unknown[] }) => {
         const text = JSON.stringify(query?.queryChunks ?? '');
-        return Promise.resolve(text.includes('pg_backend_pid') ? [{ pid }] : []);
+        return Promise.resolve(text.includes('pg_backend_pid') ? [identity] : []);
       }),
     });
+    /**
+     * The next transaction runs `impl` and ends (rejects, as when its backend
+     * is terminated and the socket closes) only when `end()` is called.
+     */
+    function endableTransaction(impl: (fn: (t: unknown) => Promise<unknown>) => Promise<unknown>): { end: () => void } {
+      let end!: () => void;
+      const ended = new Promise<never>((_, reject) => { end = () => reject(new Error('terminated')); });
+      transactionImpl.mockImplementationOnce((fn: (t: unknown) => Promise<unknown>) => Promise.race([impl(fn), ended]));
+      return { end: () => end() };
+    }
 
     async function expectReleasedThenFresh(
       db: typeof import('./index'),
       first: Promise<unknown>,
+      endAbandoned: () => void,
       answeredWith: new (...args: never[]) => Error = db.ReadinessProbeDeadlineError,
     ): Promise<void> {
       const answered = expect(first).rejects.toBeInstanceOf(answeredWith);
@@ -149,8 +167,22 @@ describe('withReadinessProbeDbContext (#14533)', () => {
       await vi.advanceTimersByTimeAsync(1);
       await answered;
       expect(db.getRequestPoolAdmission()!.snapshot()).toMatchObject({ inUse: 0, waiting: 0 });
-      // The next evaluation runs a fresh probe on a fresh transaction.
+      // Round 4: while the abandoned transaction has not ended, no second
+      // database probe starts (it would be one more connection a hanging
+      // database keeps): each evaluation is refused at once, with no
+      // transaction and no permit, and so answers not ready.
       transactionImpl.mockImplementation(async (fn: (t: unknown) => Promise<unknown>) => fn(okTx()));
+      const opened = transactionImpl.mock.calls.length;
+      for (let i = 0; i < 3; i += 1) {
+        await vi.advanceTimersByTimeAsync(5_000);
+        await expect(db.withReadinessProbeDbContext(async () => 'too soon', probeOptions))
+          .rejects.toBeInstanceOf(db.ReadinessProbeAbandonedError);
+      }
+      expect(transactionImpl.mock.calls.length).toBe(opened);
+      expect(db.getRequestPoolAdmission()!.snapshot()).toMatchObject({ inUse: 0, waiting: 0 });
+      // Once it ended, the next evaluation runs a fresh probe on a fresh transaction.
+      endAbandoned();
+      await vi.advanceTimersByTimeAsync(0);
       await expect(db.withReadinessProbeDbContext(async () => 'fresh', probeOptions)).resolves.toBe('fresh');
       expect(db.getRequestPoolAdmission()!.snapshot()).toMatchObject({ inUse: 0, waiting: 0 });
     }
@@ -158,50 +190,85 @@ describe('withReadinessProbeDbContext (#14533)', () => {
     it('a hung BEGIN: the driver never opens the transaction', async () => {
       process.env.DB_POOL_MAX = '10';
       process.env.DB_POOL_ACQUIRE_TIMEOUT_MS = '60000';
-      transactionImpl.mockImplementationOnce(() => new Promise(() => {}));
+      const { end } = endableTransaction(() => new Promise(() => {}));
       const db = await import('./index');
-      const terminate = vi.spyOn(await import('./wedgedBackends'), 'terminateBackends');
+      const wedged = await import('./wedgedBackends');
+      const terminate = vi.spyOn(wedged, 'terminateBackendIfUnchanged');
+      const terminateByPid = vi.spyOn(wedged, 'terminateBackends');
 
       // Its caller is answered at the acquisition deadline; the permit stays held to the bound.
       await expectReleasedThenFresh(
-        db, db.withReadinessProbeDbContext(async () => 'never', probeOptions), db.DbPoolAcquireTimeoutError);
+        db, db.withReadinessProbeDbContext(async () => 'never', probeOptions), end, db.DbPoolAcquireTimeoutError);
       // No backend is known before BEGIN answered, so nothing is terminated.
       expect(terminate).not.toHaveBeenCalled();
+      expect(terminateByPid).not.toHaveBeenCalled();
     });
 
-    it('a hung query: its backend is terminated', async () => {
+    it('a hung query: its backend is terminated, only while it is still this probe\'s transaction', async () => {
       process.env.DB_POOL_MAX = '10';
-      transactionImpl.mockImplementationOnce(async (fn: (t: unknown) => Promise<unknown>) => fn(pidTx(4242)));
+      const { end } = endableTransaction(async (fn) => fn(pidTx(4242)));
       const db = await import('./index');
-      const terminate = vi.spyOn(await import('./wedgedBackends'), 'terminateBackends').mockResolvedValue([4242]);
+      const wedged = await import('./wedgedBackends');
+      const terminate = vi.spyOn(wedged, 'terminateBackendIfUnchanged').mockResolvedValue(true);
+      // Never by a bare pid: a reused pid could be another session's.
+      const terminateByPid = vi.spyOn(wedged, 'terminateBackends');
 
-      await expectReleasedThenFresh(db, db.withReadinessProbeDbContext(() => new Promise<never>(() => {}), probeOptions));
+      await expectReleasedThenFresh(db, db.withReadinessProbeDbContext(() => new Promise<never>(() => {}), probeOptions), end);
       expect(terminate).toHaveBeenCalledTimes(1);
-      expect(terminate).toHaveBeenCalledWith([4242]);
+      expect(terminate).toHaveBeenCalledWith(identityOf(4242));
+      expect(terminateByPid).not.toHaveBeenCalled();
+    });
+
+    it('a backend whose transaction start is unknown (activity tracking off) is not terminated', async () => {
+      process.env.DB_POOL_MAX = '10';
+      const { end } = endableTransaction(async (fn) => fn(pidTx(4343, identityOf(4343, null))));
+      const db = await import('./index');
+      const wedged = await import('./wedgedBackends');
+      const terminate = vi.spyOn(wedged, 'terminateBackendIfUnchanged').mockResolvedValue(true);
+      const terminateByPid = vi.spyOn(wedged, 'terminateBackends');
+
+      await expectReleasedThenFresh(db, db.withReadinessProbeDbContext(() => new Promise<never>(() => {}), probeOptions), end);
+      expect(terminate).not.toHaveBeenCalled();
+      expect(terminateByPid).not.toHaveBeenCalled();
+    });
+
+    it('the side-client terminate matches the pid, the backend start and the transaction start', async () => {
+      const wedged = await import('./wedgedBackends');
+      const sqlText = wedged.TERMINATE_BACKEND_IF_UNCHANGED_SQL.replace(/\s+/g, ' ');
+      expect(sqlText).toContain('from pg_stat_activity');
+      expect(sqlText).toContain('pid = $1');
+      expect(sqlText).toContain('(extract(epoch from backend_start) * 1000000)::bigint = $2::bigint');
+      expect(sqlText).toContain('(extract(epoch from xact_start) * 1000000)::bigint = $3::bigint');
+      const postgres = (await import('postgres')).default as unknown as ReturnType<typeof vi.fn>;
+      postgres.mockClear();
+      await expect(wedged.terminateBackendIfUnchanged(identityOf(4242) as never)).resolves.toBe(true);
+      const client = postgres.mock.results.at(-1)!.value as { unsafe: ReturnType<typeof vi.fn> };
+      expect(client.unsafe).toHaveBeenCalledWith(
+        wedged.TERMINATE_BACKEND_IF_UNCHANGED_SQL, [4242, '1797700000000000', '1797700000500000']);
     });
 
     it('a hung COMMIT: the work answered, the transaction never settles', async () => {
       process.env.DB_POOL_MAX = '10';
-      transactionImpl.mockImplementationOnce(async (fn: (t: unknown) => Promise<unknown>) => {
+      const { end } = endableTransaction(async (fn) => {
         await fn(pidTx(5151));
         return new Promise(() => {});
       });
       const db = await import('./index');
-      const terminate = vi.spyOn(await import('./wedgedBackends'), 'terminateBackends').mockResolvedValue([5151]);
+      const terminate = vi.spyOn(await import('./wedgedBackends'), 'terminateBackendIfUnchanged').mockResolvedValue(true);
 
       // Answered work is not a probe that succeeded: only a settled COMMIT is.
-      await expectReleasedThenFresh(db, db.withReadinessProbeDbContext(async () => 'answered', probeOptions));
-      expect(terminate).toHaveBeenCalledWith([5151]);
+      await expectReleasedThenFresh(db, db.withReadinessProbeDbContext(async () => 'answered', probeOptions), end);
+      expect(terminate).toHaveBeenCalledWith(identityOf(5151));
     });
 
     it('a hung prologue (a frozen database): released at the bound, not when the connection answers', async () => {
       process.env.DB_POOL_MAX = '10';
       process.env.DB_ACCESS_CONTEXT_PROLOGUE_TIMEOUT_MS = '15000';
       const hungTx = { execute: vi.fn(() => new Promise(() => {})) };
-      transactionImpl.mockImplementationOnce(async (fn: (t: unknown) => Promise<unknown>) => fn(hungTx));
+      const { end } = endableTransaction(async (fn) => fn(hungTx));
       const db = await import('./index');
 
-      await expectReleasedThenFresh(db, db.withReadinessProbeDbContext(async () => 'never', probeOptions));
+      await expectReleasedThenFresh(db, db.withReadinessProbeDbContext(async () => 'never', probeOptions), end);
     });
 
     it('a late settle of the expired transaction releases nothing twice and frees no second probe early', async () => {
@@ -213,18 +280,23 @@ describe('withReadinessProbeDbContext (#14533)', () => {
         return value;
       });
       const db = await import('./index');
-      vi.spyOn(await import('./wedgedBackends'), 'terminateBackends').mockResolvedValue([]);
+      vi.spyOn(await import('./wedgedBackends'), 'terminateBackendIfUnchanged').mockResolvedValue(false);
 
       const first = db.withReadinessProbeDbContext(async () => 'x', probeOptions);
       const answered = expect(first).rejects.toBeInstanceOf(db.ReadinessProbeDeadlineError);
       await vi.advanceTimersByTimeAsync(DEADLINE_MS);
       await answered;
+      await expect(db.withReadinessProbeDbContext(async () => 'early', probeOptions))
+        .rejects.toBeInstanceOf(db.ReadinessProbeAbandonedError);
 
-      // A second probe holds the one permit; the first transaction settles late.
+      // The first transaction settles late (a COMMIT that finally answered):
+      // its permit, already returned, is not returned twice.
+      settleLate();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(db.getRequestPoolAdmission()!.snapshot()).toMatchObject({ inUse: 0, waiting: 0 });
+      // Now a second probe may run, and holds the one permit.
       const { releaseAll } = holdingTransactions();
       const second = db.withReadinessProbeDbContext(async () => 'second', probeOptions);
-      await vi.advanceTimersByTimeAsync(0);
-      settleLate();
       await vi.advanceTimersByTimeAsync(0);
       expect(db.getRequestPoolAdmission()!.snapshot().lanes.interactive.inUse).toBe(1);
       await expect(db.withReadinessProbeDbContext(async () => 'third', probeOptions))
@@ -282,6 +354,31 @@ describe('withReadinessProbeDbContext (#14533)', () => {
     await vi.advanceTimersByTimeAsync(0);
     releaseAll();
     await expect(again).resolves.toBe('again');
+  });
+
+  it('never waits for a permit past its hard deadline, whatever acquisition timeout it is given', async () => {
+    // P = 1: a background holder keeps the probe waiting. The acquisition
+    // timeout (60 s) is longer than the hard deadline (2 s): the wait must end
+    // at the deadline, or a waiter still queued could be granted after the
+    // probe's hold was given up and run beside the next probe.
+    process.env.DB_POOL_MAX = '1';
+    const { releaseAll } = holdingTransactions();
+    const db = await import('./index');
+
+    const holder = db.withSystemDbAccessContext(async () => 'held');
+    await vi.advanceTimersByTimeAsync(0);
+    const probe = db.withReadinessProbeDbContext(async () => 'never', { acquireTimeoutMs: 60_000, deadlineMs: 2_000 });
+    let outcome: unknown = 'pending';
+    probe.catch((err: unknown) => { outcome = err; });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(outcome).toBeInstanceOf(db.DbPoolAcquireTimeoutError);
+    expect(db.getRequestPoolAdmission()!.snapshot()).toMatchObject({ inUse: 1, waiting: 0 });
+
+    releaseAll();
+    await expect(holder).resolves.toBe('held');
+    await vi.advanceTimersByTimeAsync(0);
+    releaseAll();
+    expect(db.getRequestPoolAdmission()!.snapshot()).toMatchObject({ inUse: 0, waiting: 0 });
   });
 
   it('opens its own top-level transaction even when called inside a held context', async () => {

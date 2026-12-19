@@ -45,7 +45,7 @@ import {
 } from './poolAdmission';
 import { effectivePoolLane, getPoolLaneStore, onPoolLaneSettled, runWithPoolLane } from './poolLane';
 import { createAbandonedSlotReclaimScheduler } from './abandonedSlotReclaim';
-import { isWedgedBackendReclaimDisabled, terminateBackends } from './wedgedBackends';
+import { isWedgedBackendReclaimDisabled, terminateBackendIfUnchanged, type BackendTransactionIdentity } from './wedgedBackends';
 import { getDbPoolMax } from './poolSize';
 import { countDbContext } from './dbContextCounts';
 import { getDbRequestStatementTimeoutMs } from './requestStatementTimeout';
@@ -693,6 +693,11 @@ interface PoolSlotOptions {
   onDeadline?: () => void;
   /** Transaction-local `idle_in_transaction_session_timeout`, set in the prologue. */
   idleInTransactionTimeoutMs?: number;
+  /**
+   * Called once, when the UNDERLYING transaction settled (the driver let go of
+   * its connection), even after `deadlineMs` released the permit first.
+   */
+  onTransactionEnded?: () => void;
 }
 
 function runInPoolSlot<T>(
@@ -776,6 +781,7 @@ function runInPoolSlot<T>(
           },
           (err: unknown) => slot.release(classifyPoolSlotSettlement(err)),
         )
+        .finally(() => slotOptions.onTransactionEnded?.())
         .finally(settle)
         .finally(() => {
           dbContextMemos.set(pending, null);
@@ -1250,8 +1256,32 @@ export class ReadinessProbeDeadlineError extends Error {
   }
 }
 
+/**
+ * An earlier readiness probe passed its hard deadline and its transaction has
+ * not ended (#14533 round 4): no further database probe starts until it has.
+ */
+export class ReadinessProbeAbandonedError extends Error {
+  constructor() {
+    super('an earlier readiness database probe passed its deadline and its transaction has not ended; not starting another until it has (#14533)');
+    this.name = 'ReadinessProbeAbandonedError';
+  }
+}
+
 /** True while a readiness probe holds or waits for its permit (one per process). */
 let readinessProbeHeld = false;
+/**
+ * True while a probe that passed its hard deadline still has a transaction the
+ * driver has not let go of (round 4). Its permit was returned at the deadline,
+ * so without this a database that hangs would collect one abandoned connection
+ * per evaluation.
+ */
+let readinessProbeAbandonedOpen = false;
+
+/** Reads this probe's backend identity; see BackendTransactionIdentity in ./wedgedBackends. */
+const READINESS_PROBE_IDENTITY_SQL = sql`select pid,
+  (extract(epoch from backend_start) * 1000000)::bigint::text as "backendStartUs",
+  (extract(epoch from xact_start) * 1000000)::bigint::text as "xactStartUs"
+  from pg_stat_activity where pid = pg_backend_pid()`;
 
 /**
  * `/ready`'s database probes (#14533, the decision on #14260): ONE system
@@ -1259,16 +1289,26 @@ let readinessProbeHeld = false;
  * it never queues behind agent or background work, with its own acquisition
  * deadline. Capped at one per process: while a probe holds or waits for its
  * permit, another call is refused at once with ReadinessProbeBusyError.
+ * And while a probe that passed its deadline still has a transaction the
+ * driver has not let go of, another call is refused with
+ * ReadinessProbeAbandonedError (round 4): `/ready` answers not ready from that
+ * failure, and a hanging database never collects more than one abandoned
+ * probe connection from this process.
  *
  * Bounded end to end (round 3 of #14533):
  * - On the server, the prologue sets `statement_timeout` and
  *   `idle_in_transaction_session_timeout` to `statementTimeoutMs`, locally.
  * - On the client, `deadlineMs` bounds everything from the call: acquisition,
  *   BEGIN, the prologue, the work and COMMIT. When it passes first, the caller
- *   gets ReadinessProbeDeadlineError, the backend (its pid is read first thing
- *   in the transaction) is terminated through the wedged-backend side client
- *   unless that reclaim is disabled, and the permit is released at once. The
- *   next evaluation then runs a fresh probe.
+ *   gets ReadinessProbeDeadlineError, the backend is terminated through the
+ *   wedged-backend side client unless that reclaim is disabled, and the permit
+ *   is released at once. The terminate is conditional (round 4): the pid, the
+ *   backend's start and its transaction's start are read first thing in the
+ *   transaction, and only a backend that still matches all three is signalled,
+ *   so a reused pid or a pooled connection already running other work is
+ *   never ended. Without a transaction start (activity tracking off) nothing
+ *   is terminated; the server's own timeouts end it. The next evaluation runs
+ *   a fresh probe once that transaction has ended.
  * - Until then the hold lasts until the transaction settles, not until the
  *   caller stops waiting, so a probe the evaluator gave up on never runs beside
  *   a second one.
@@ -1279,25 +1319,50 @@ export function withReadinessProbeDbContext<T>(
   fn: () => Promise<T>,
   options: { acquireTimeoutMs: number; statementTimeoutMs?: number; deadlineMs: number },
 ): Promise<T> {
+  if (readinessProbeAbandonedOpen) return Promise.reject(new ReadinessProbeAbandonedError());
   if (readinessProbeHeld) return Promise.reject(new ReadinessProbeBusyError());
   readinessProbeHeld = true;
   let entered = false;
+  let transactionEnded = false;
+  let abandoned = false;
   let backendPid: number | undefined;
+  let backendIdentity: BackendTransactionIdentity | undefined;
   const onSettled = (): void => { readinessProbeHeld = false; };
+  const onTransactionEnded = (): void => {
+    transactionEnded = true;
+    if (abandoned) readinessProbeAbandonedOpen = false;
+  };
   const onDeadline = (): void => {
-    const pid = backendPid;
-    if (pid === undefined || isWedgedBackendReclaimDisabled()) return;
-    void terminateBackends([pid]).then(
+    if (!transactionEnded) {
+      abandoned = true;
+      readinessProbeAbandonedOpen = true;
+    }
+    if (backendPid === undefined || isWedgedBackendReclaimDisabled()) return;
+    const identity = backendIdentity;
+    if (identity === undefined) {
+      console.warn(`[readiness] the expired probe's backend ${backendPid} has no transaction start to match (activity tracking off?); not terminating it by pid alone. The server's own timeouts end it`);
+      return;
+    }
+    void terminateBackendIfUnchanged(identity).then(
       (signalled) => {
-        if (!signalled.includes(pid)) console.warn(`[readiness] the expired probe's backend ${pid} was not signalled; the server's own timeouts or TCP keepalive end it`);
+        if (!signalled) console.warn(`[readiness] the expired probe's backend ${identity.pid} was not signalled (it no longer runs that transaction); the server's own timeouts or TCP keepalive end any remainder`);
       },
-      (err: unknown) => console.warn(`[readiness] terminating the expired probe's backend ${pid} failed; the server's own timeouts or TCP keepalive end it:`, err),
+      (err: unknown) => console.warn(`[readiness] terminating the expired probe's backend ${identity.pid} failed; the server's own timeouts or TCP keepalive end it:`, err),
     );
   };
   const work = async (): Promise<T> => {
-    const rows = await db.execute(sql`select pg_backend_pid() as pid`) as unknown as Array<{ pid?: unknown }>;
-    const pid = Number(rows?.[0]?.pid);
-    if (Number.isInteger(pid) && pid > 0) backendPid = pid;
+    const rows = await db.execute(READINESS_PROBE_IDENTITY_SQL) as unknown as Array<{
+      pid?: unknown; backendStartUs?: unknown; xactStartUs?: unknown;
+    }>;
+    const row = rows?.[0];
+    const pid = Number(row?.pid);
+    if (Number.isInteger(pid) && pid > 0) {
+      backendPid = pid;
+      const isMicros = (value: unknown): value is string => typeof value === 'string' && /^-?\d+$/u.test(value);
+      if (isMicros(row?.backendStartUs) && isMicros(row?.xactStartUs)) {
+        backendIdentity = { pid, backendStartUs: row.backendStartUs, xactStartUs: row.xactStartUs };
+      }
+    }
     return fn();
   };
   const statementTimeoutMs = options.statementTimeoutMs;
@@ -1314,6 +1379,7 @@ export function withReadinessProbeDbContext<T>(
       ...(statementTimeoutMs !== undefined ? { idleInTransactionTimeoutMs: statementTimeoutMs } : {}),
       onEntered: () => { entered = true; },
       onSettled,
+      onTransactionEnded,
     },
   ));
   // Top level: no enclosing transaction, permit or deferred-work list.
