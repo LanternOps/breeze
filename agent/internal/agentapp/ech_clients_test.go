@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/breeze-rmm/agent/internal/ech/echtest"
+	"github.com/breeze-rmm/agent/internal/mtls"
 	"github.com/breeze-rmm/agent/internal/secmem"
 )
 
@@ -42,7 +43,7 @@ func TestNewUnifiAPIClient_DialsTLSThroughECH(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
-	c := newUnifiAPIClient(secmem.NewSecureString("agent-token"), &tls.Config{RootCAs: rig.Pool})
+	c := newUnifiAPIClient(secmem.NewSecureString("agent-token"), mtls.NewClientCertSource(&tls.Config{RootCAs: rig.Pool}))
 
 	if got := echGet(t, c, rig.URL("/api/v1/agents/a1/unifi-collectors")).StatusCode; got != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (421 = TLS dial did not use ECH)", got)
