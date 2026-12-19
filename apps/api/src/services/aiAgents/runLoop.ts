@@ -91,6 +91,7 @@ import {
   TOOL_ACTION_INPUT_KEYS,
   type AgentGuardrailPolicy,
 } from '../aiGuardrails';
+import { preApprovalToolInputRefusal } from '../aiToolSchemas';
 // W5 PR C (#5220): the leaf name rule; the agent flow gate is loaded on first use.
 import { isFlowToolName } from '../flows/toolNames';
 import {
@@ -1106,6 +1107,19 @@ export function createAgentRunPreToolUse(args: {
     /** #10428 W06: a standing instruction this call conflicts with (warn, not refuse). */
     standingConflictText?: string | null,
   ): Promise<{ allowed: false; error: string }> {
+    // #14490: the call's input is checked against the tool's full schema
+    // before any approval card slot, intent or notification exists, as chat
+    // does (#9854). Release validates the same input with the same check, so a
+    // call refused here could only ever fail after a technician approved it
+    // (a category-only disk_cleanup execute with no paths). Nothing is filed;
+    // the model reads the refusal and can correct the call. Release keeps its
+    // own check as the backstop.
+    const inputRefusal = preApprovalToolInputRefusal(toolName, input);
+    if (inputRefusal) {
+      outcome.deniedActions.push({ tool: toolName, reason: inputRefusal });
+      return { allowed: false, error: inputRefusal };
+    }
+
     const action = readToolAction(toolName, input);
     const entry: OutcomeProposedAction = {
       tool: toolName,
@@ -1412,10 +1426,21 @@ export function createAgentRunPreToolUse(args: {
         outcome.deniedActions.push({ tool: toolName, reason });
         return { allowed: false, error: reason };
       }
+      let validated: ReturnType<typeof validateOutcomeToolInput>;
       try {
-        validateOutcomeToolInput(toolName, input, toolName === 'submit_patch_plan' ? patch : toolName === 'submit_suggestions' ? research : design);
+        validated = validateOutcomeToolInput(toolName, input, toolName === 'submit_patch_plan' ? patch : toolName === 'submit_suggestions' ? research : design);
       } catch (e) {
         return { allowed: false, error: `invalid ${toolName} input: ${(e as Error).message}` };
+      }
+      // #14490: an assessment's proposed call becomes an approval after the
+      // run (`finalizeAssessment`), where the model can no longer correct it.
+      // Check it against its tool's full input schema now, as `recordProposal`
+      // does for a direct call, so a call release would refuse is never filed.
+      // A tool with no core schema is left to the finalizer, as before.
+      if (toolName === 'propose_action') {
+        const proposal = validated as { toolName: string; input: Record<string, unknown> };
+        const inputRefusal = preApprovalToolInputRefusal(proposal.toolName, proposal.input);
+        if (inputRefusal) return { allowed: false, error: `invalid ${toolName} input: ${inputRefusal}` };
       }
       return { allowed: true, context: runFrame };
     }
