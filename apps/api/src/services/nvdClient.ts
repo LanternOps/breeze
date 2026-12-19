@@ -12,6 +12,10 @@ export interface NvdRecord {
   cvssVector: string | null;
   severity: string | null;
   cpeMatches: Array<{ cpePrefix: string; range: VersionRange }>;
+  /** NVD has analysed the CVE: it carries at least one configuration node (#14475). */
+  hasConfigurations: boolean;
+  /** NVD vulnStatus is "Rejected": the CVE affects nothing (#14475). */
+  rejected: boolean;
 }
 
 export interface FetchNvdPageParams {
@@ -118,8 +122,9 @@ export function parseNvd(doc: unknown): NvdParseResult {
     const cvssData = asObject(metric?.cvssData);
     const cvssScore = asNumber(cvssData?.baseScore);
     const cpeMatches: NvdRecord['cpeMatches'] = [];
+    const nodes = flattenNodes(cve.configurations);
 
-    for (const node of flattenNodes(cve.configurations)) {
+    for (const node of nodes) {
       for (const cpeMatch of asArray(node.cpeMatch)) {
         const match = asObject(cpeMatch);
         const criteria = asString(match?.criteria);
@@ -159,6 +164,8 @@ export function parseNvd(doc: unknown): NvdParseResult {
       // Stored lowercase: the API filter, summaries and web contract use lowercase (#11902).
       severity: (asString(metric?.baseSeverity) ?? asString(cvssData?.baseSeverity))?.toLowerCase() ?? null,
       cpeMatches,
+      hasConfigurations: nodes.length > 0,
+      rejected: asString(cve.vulnStatus)?.toLowerCase() === 'rejected',
     });
   }
 
