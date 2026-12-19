@@ -1,3 +1,4 @@
+import { FLOW_DOCUMENT_VERSION } from '../../validators/flows';
 import {
   deviceCountsSuffix,
   emitCreateAlertStep,
@@ -92,7 +93,7 @@ export function compileFlowForm(values: FlowFormValues): FlowFormDocument {
 
   const description = values.description?.trim() ? values.description : undefined;
   return {
-    version: 2,
+    version: FLOW_DOCUMENT_VERSION,
     name: values.name,
     ...(description !== undefined ? { description } : {}),
     triggers: values.triggers.map(compileTrigger),

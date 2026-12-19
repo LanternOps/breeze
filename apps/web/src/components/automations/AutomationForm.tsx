@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useFieldArray, Controller, FormProvider } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
+import { getEventTypeOptions } from './eventTypeOptions';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -188,22 +189,8 @@ const getTriggerTypeOptions = (t: ScriptsT): { value: TriggerType; label: string
 ];
 
 /** The event types a Job (and a hand-built flow, flows completion W01e) can trigger on. */
-export const getEventTypeOptions = (t: ScriptsT) => [
-  { value: 'device.online', label: t('automationForm.eventTypes.deviceOnline') },
-  { value: 'device.offline', label: t('automationForm.eventTypes.deviceOffline') },
-  { value: 'device.enrolled', label: t('automationForm.eventTypes.deviceEnrolled') },
-  { value: 'alert.triggered', label: t('automationForm.eventTypes.alertTriggered') },
-  { value: 'alert.resolved', label: t('automationForm.eventTypes.alertResolved') },
-  { value: 'script.completed', label: t('automationForm.eventTypes.scriptCompleted') },
-  { value: 'script.failed', label: t('automationForm.eventTypes.scriptFailed') },
-  { value: 'policy.violation', label: t('automationForm.eventTypes.policyViolation') },
-  { value: 'huntress.incident_created', label: t('automationForm.eventTypes.huntressIncidentCreated') },
-  { value: 'huntress.incident_updated', label: t('automationForm.eventTypes.huntressIncidentUpdated') },
-  { value: 'huntress.agent_offline', label: t('automationForm.eventTypes.huntressAgentOffline') },
-  { value: 's1.threat_detected', label: t('automationForm.eventTypes.sentinelOneThreatDetected') },
-  { value: 's1.device_isolated', label: t('automationForm.eventTypes.sentinelOneDeviceIsolated') },
-  { value: 's1.threat_action_completed', label: t('automationForm.eventTypes.sentinelOneThreatActionCompleted') }
-];
+// The flow and automation event catalogue lives in a leaf module so the flow triggers list can use it without this form's imports.
+export { getEventTypeOptions };
 
 const getConditionTypeOptions = (t: ScriptsT) => [
   { value: 'site', label: t('common:labels.site') },

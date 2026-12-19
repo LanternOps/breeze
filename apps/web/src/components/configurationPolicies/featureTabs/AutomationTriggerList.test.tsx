@@ -201,7 +201,8 @@ describe('AutomationTriggerList', () => {
     const onChange = vi.fn();
     render(<Harness initial={[]} host="flow" onChange={onChange} />);
     fireEvent.click(screen.getByTestId('t-add-webhook'));
-    expect(onChange.mock.calls[0][0]).toEqual([{ kind: 'webhook' }]);
+    // The flow host writes the stored flow trigger shape (#13824 B2b): a webhook names its auth mode.
+    expect(onChange.mock.calls[0][0]).toEqual([{ kind: 'webhook', auth: 'hmac' }]);
     expect(screen.getByTestId('t-add-webhook')).toBeDisabled();
   });
 
