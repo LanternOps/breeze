@@ -23,7 +23,7 @@ Go to **Backup > Device Backup > Verification** to access verification controls.
 
 | Type | Duration | What it checks | Impact |
 |------|----------|----------------|--------|
-| **Integrity check** | Fast (minutes) | Downloaded object size and SHA-256 checksum compared against the manifest, plus file counts and manifest consistency | None — no data is restored |
+| **Integrity check** | Depends on snapshot size and download speed | File sizes and available SHA-256 checksums against the manifest, plus file counts and manifest consistency | Downloads file contents without restoring them |
 | **Test restore** | Medium (10+ min) | Extracts the full snapshot to a temporary location, verifies each object against the manifest, and measures restore time | Low — uses temp space, no production impact |
 
 <Aside type="note">
@@ -63,10 +63,12 @@ Breeze runs verifications automatically on a schedule:
 
 | Check | Frequency | What it does |
 |-------|-----------|-------------|
-| **Post-backup integrity** | Every 10 minutes | Validates the most recent completed backup when the device is available |
+| **Post-backup integrity** | Every 10 minutes | Queues an integrity check for each completed backup job without one, not just the latest job |
 | **Scheduled test restore** | Planned daily at 03:38 UTC, run over the following 20 hours | Test-restores each device's latest backup on a rolling schedule (see below) |
 | **Readiness score recalculation** | Daily at 02:18 UTC | Updates recovery readiness scores for all devices |
 | **Timeout detection** | Every 5 minutes | Flags verifications that have been running too long |
+
+Plan for the full snapshot size when estimating download traffic. The agent downloads each file in the snapshot from the storage provider, including unchanged files carried forward from earlier backups. An incremental backup can therefore take much longer to verify than to upload.
 
 No setup is needed — automated verifications run as soon as backup is configured. If a device is offline when a scheduled verification window arrives, Breeze skips that run and logs the skip instead of creating a synthetic verification record.
 
