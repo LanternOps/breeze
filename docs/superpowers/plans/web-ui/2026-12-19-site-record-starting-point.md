@@ -1,5 +1,5 @@
 ---
-tracking_issue: TBD
+tracking_issue: LanternOps/breeze#14514
 ---
 
 # The Site Record as a Starting Point — Implementation Plan
@@ -100,7 +100,7 @@ Dispatch order. Each wave is one PR against `main`, independently mergeable, lea
 | W12 | W7 (organizations) | Palette: organizations as search results, with their tabs | W11 | high | 5 |
 | W13 | W8 | Tickets on this site's devices | W04 | high | 11 |
 | W14 | W9 | URL move to `/sites`, redirects, registries | W01–W13 | low | 16 |
-| — | W10 | Site custom field values | #3843 | — | not registered (Q1) |
+| — | W10 | Site custom field values | #3843 | — | not registered (ruling Q1) |
 
 "Files" counts code and test files; "+ locales" means one key change in each of the 8 locale files.
 
@@ -128,7 +128,7 @@ W01…W13 ── W14 (last)
   its page in one PR so the filter is never live without the UI that shows it (spec ruling). W08 is API-only and
   waits for W05 because the alert section reuses W05's site predicate. W11's API half starts now.
 - **PR #14447** (remove the old Devices list) was **OPEN, not merged** when this plan was written (`gh pr view
-  14447 --json state,mergedAt`: `state: OPEN`, `mergedAt: null`). W02 waits for it (Q2).
+  14447 --json state,mergedAt`: `state: OPEN`, `mergedAt: null`). W02 waits for it (ruling Q2).
 
 ### Shared constants
 
@@ -761,7 +761,7 @@ no setting; the Sites page leaves Settings.
 
 - **Site custom field values (spec W10).** Blocked on #3843 (definitions have no record-kind column and values
   exist for devices only; reported `db/schema/customFields.ts:33-49`). When #3843 ships site values: a Custom
-  fields tab or Overview section on the record and spec §9 check 12. Registration is Q1.
+  fields tab or Overview section on the record and spec §9 check 12. Not registered, by ruling Q1.
 
 ## Release notes (what a self-hoster sees)
 
@@ -783,31 +783,13 @@ Nothing ships behind a flag: each wave is a visible improvement on an existing p
 | W13 | "Tickets on this site's devices"; the API accepts `siteId` on `GET /tickets` |
 | W14 | Sites move to `/sites`; old links and bookmarks redirect |
 
-## Plan questions
+## Plan rulings
 
-**Q1. Register the blocked custom-field wave now?**
-- A. Register it as a wave labelled blocked on #3843. Cost: an open wave with nothing to do for an unknown time.
-- B. Do not register; list it under "Not registered" and add it when #3843 has a plan. Cost: S2's last check has no
-  tracked owner until then.
-- **Recommend B.** A wave nobody can start skews the board; #3843 already tracks the work.
+Settled by the owner on 2026-12-19. All as recommended.
 
-**Q2. Does W02 wait for PR #14447?**
-- A. Wait (W01 and W03 do not touch `DevicesPage.tsx` and proceed). Cost: W02 starts later.
-- B. Start now and rebase over #14447. Cost: a rebase across about 940 deleted lines of `DevicesPage.tsx`.
-- **Recommend A.** Only W02 is blocked, and the rebase risk is the whole file.
-
-**Q3. Counts (W08, W09) or the organization record (W10) first?**
-- A. Counts first. Cost: partner users wait for organization-level jump-offs.
-- B. W10 first. Cost: the site Overview stays count-free longer.
-- C. Both in parallel once W05 merges. Cost: two workers at once.
-- **Recommend C.** They share no files; W10 needs only W04.
-
-**Q4. Run the palette waves (W11, W12) now, in parallel with W01?**
-- A. Yes. Cost: one more worker from the start.
-- B. After W04. Cost: the palette stays without sites longer.
-- **Recommend A.** No dependency, no shared files, and it serves S1 and S2.
-
-**Q5. When does the URL move (W14) run?**
-- A. Right after W13 merges. Cost: one release carries the new record and the move together.
-- B. One release after the last other wave ships. Cost: a release with the record still under Settings.
-- **Recommend B.** A release between them lets the record settle before every site link changes.
+- **Q1. The blocked custom-field wave:** not registered. It stays under "Not registered" and is added as a wave
+  when #3843 has a plan.
+- **Q2. W02 and PR #14447:** W02 waits for the PR to merge. W01 and W03 do not touch `DevicesPage.tsx` and proceed.
+- **Q3. Counts or the organization record first:** W08, W09 and W10 run in parallel once their dependencies merge.
+- **Q4. Palette waves:** W11 is dispatched at the start, alongside W01; W12 follows W11.
+- **Q5. The URL move (W14):** runs one release after the last other wave ships.
