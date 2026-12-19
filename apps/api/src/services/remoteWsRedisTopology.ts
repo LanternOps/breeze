@@ -63,14 +63,25 @@ export function createRemoteWsRedisTopologyMonitor(input: {
   let status: RemoteWsRedisTopologyStatus = { ok: false, reason: 'unavailable' };
   let lastObservedAt = Number.NEGATIVE_INFINITY;
   let initialPrimaryIdentity: string | null = null;
-  let refreshInFlight = false;
+  let refreshInFlight: Promise<RemoteWsRedisTopologyStatus> | null = null;
 
-  async function refresh(): Promise<RemoteWsRedisTopologyStatus> {
-    if (refreshInFlight) {
-      status = { ok: false, reason: 'unavailable' };
-      return status;
-    }
-    refreshInFlight = true;
+  /**
+   * One topology read at a time per monitor. A caller that arrives while a
+   * read is in flight waits for that read and gets its result, success or
+   * failure (#14494): every remote session on this process renews on the same
+   * five-second rhythm as the evidence window, so callers collide routinely.
+   * The read is bounded by the Redis client's command deadline, so a waiter
+   * waits no longer than the caller that started it.
+   */
+  function refresh(): Promise<RemoteWsRedisTopologyStatus> {
+    if (refreshInFlight) return refreshInFlight;
+    refreshInFlight = readTopology().finally(() => {
+      refreshInFlight = null;
+    });
+    return refreshInFlight;
+  }
+
+  async function readTopology(): Promise<RemoteWsRedisTopologyStatus> {
     try {
       if (input.requiredTopology !== 'standalone-single-primary') {
         status = { ok: false, reason: 'unsupported_topology' };
@@ -114,8 +125,6 @@ export function createRemoteWsRedisTopologyMonitor(input: {
     } catch {
       status = { ok: false, reason: 'unavailable' };
       return status;
-    } finally {
-      refreshInFlight = false;
     }
   }
 

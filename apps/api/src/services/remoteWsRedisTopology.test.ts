@@ -75,6 +75,143 @@ describe('remote websocket Redis topology monitor', () => {
     expect(topology.peek()).toEqual({ ok: false, reason: 'unavailable' });
   });
 
+  describe('concurrent refreshes (#14494)', () => {
+    /**
+     * A Redis whose INFO replication reply is held until the test releases it,
+     * so a second caller can arrive while the first refresh is in flight.
+     */
+    class GatedRedis extends TopologyRedis {
+      replicationCalls = 0;
+      private holding = false;
+      private gate: { resolve: () => void; reject: (err: Error) => void } | null = null;
+
+      hold(): void {
+        this.gate = null;
+        this.holding = true;
+      }
+
+      release(): void {
+        this.holding = false;
+        this.gate?.resolve();
+      }
+
+      failHeld(): void {
+        this.holding = false;
+        this.gate?.reject(new Error('redis command timed out'));
+      }
+
+      override async info(section: string): Promise<string> {
+        if (section === 'replication') {
+          this.replicationCalls += 1;
+          if (this.holding) {
+            await new Promise<void>((resolve, reject) => {
+              this.gate = { resolve, reject };
+            });
+          }
+        }
+        return super.info(section);
+      }
+    }
+
+    async function settle(): Promise<void> {
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    }
+
+    it('a caller that arrives while a refresh is in flight shares its result', async () => {
+      const redis = new GatedRedis();
+      const topology = monitor(redis, { now: 0 });
+      redis.hold();
+
+      const first = topology.requireAdmission();
+      await settle();
+      const second = topology.requireAdmission();
+      redis.release();
+
+      expect(await first).toEqual({ ok: true });
+      expect(await second).toEqual({ ok: true });
+      expect(redis.replicationCalls).toBe(1);
+    });
+
+    it('three callers renewing together all get the one refresh result', async () => {
+      const redis = new GatedRedis();
+      const clock = { now: 0 };
+      const topology = monitor(redis, clock);
+      expect(await topology.requireAdmission()).toEqual({ ok: true });
+
+      clock.now = 5_001;
+      redis.hold();
+      const callers = [
+        topology.requireAdmission(),
+        topology.requireAdmission(),
+        topology.requireAdmission(),
+      ];
+      await settle();
+      redis.release();
+
+      expect(await Promise.all(callers)).toEqual([{ ok: true }, { ok: true }, { ok: true }]);
+      expect(redis.replicationCalls).toBe(2);
+    });
+
+    it('a failing shared refresh fails every waiter, never the earlier good evidence', async () => {
+      const redis = new GatedRedis();
+      const clock = { now: 0 };
+      const topology = monitor(redis, clock);
+      expect(await topology.requireAdmission()).toEqual({ ok: true });
+
+      // The earlier evidence was good but is now stale: the refresh it forces
+      // fails, so neither the caller that started it nor the one that joined it
+      // may be told the topology is available.
+      clock.now = 5_001;
+      redis.hold();
+      const first = topology.requireAdmission();
+      await settle();
+      const second = topology.requireAdmission();
+      redis.failHeld();
+
+      expect(await first).toEqual({ ok: false, reason: 'unavailable' });
+      expect(await second).toEqual({ ok: false, reason: 'unavailable' });
+      expect(topology.peek()).toEqual({ ok: false, reason: 'unavailable' });
+      expect(redis.replicationCalls).toBe(2);
+    });
+
+    it('a waiter shares an unsupported_topology result too', async () => {
+      const redis = new GatedRedis();
+      const topology = monitor(redis, { now: 0 });
+      redis.policy = 'allkeys-lru';
+      redis.hold();
+
+      const first = topology.requireAdmission();
+      await settle();
+      const second = topology.requireAdmission();
+      redis.release();
+
+      const refused = { ok: false, reason: 'unsupported_topology' };
+      expect(await first).toEqual(refused);
+      expect(await second).toEqual(refused);
+    });
+
+    it('a refresh that completed is never reused once its evidence is stale', async () => {
+      const redis = new GatedRedis();
+      const clock = { now: 0 };
+      const topology = monitor(redis, clock);
+      redis.hold();
+      const first = topology.requireAdmission();
+      await settle();
+      redis.failHeld();
+      expect(await first).toEqual({ ok: false, reason: 'unavailable' });
+
+      // The failed refresh is finished. The next caller starts a new round trip
+      // and sees what Redis says now, not the earlier result.
+      expect(await topology.requireAdmission()).toEqual({ ok: true });
+      expect(redis.replicationCalls).toBe(2);
+
+      clock.now = 5_001;
+      redis.fail = true;
+      expect(await topology.requireAdmission()).toEqual({ ok: false, reason: 'unavailable' });
+      expect(redis.replicationCalls).toBe(3);
+    });
+  });
+
   it('freezes admission when primary identity changes after initial evidence', async () => {
     const redis = new TopologyRedis();
     const clock = { now: 0 };
