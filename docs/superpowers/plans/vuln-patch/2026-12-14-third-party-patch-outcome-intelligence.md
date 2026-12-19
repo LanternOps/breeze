@@ -402,26 +402,56 @@ func systemReadPackageArgs(id string) []string
 func (p *SystemWingetProvider) ReadPackage(id string) PackageRead
 ```
 
-Starting arguments, to be confirmed by O1: `list --exact --id <id> --source winget
---accept-source-agreements --disable-interactivity` (no `--scope`: the unscoped retry exists because
-the machine-scope filter misses some installs). Timeout `systemWingetScanTimeout`.
+Arguments, confirmed by O1 (winget v1.29.380 as SYSTEM, 2026-12-19): `list --exact --id <id>
+--source winget --accept-source-agreements --disable-interactivity`. No `--scope`: with and without
+`--scope machine` stdout and exit code were byte-identical for every captured state (all test packages
+were machine scope, so this says nothing about user-scope installs). Timeout `systemWingetScanTimeout`.
+
+What the capture showed (fixtures under `agent/internal/patching/testdata/winget_verify/`):
+- "No installed package found" exits `0x8A150014`. An id the source does not know gives the same exit
+  code and the same bytes on `list`. Both are `absent`.
+- With an upgrade offered the header is `Name Id Version Available`. For a current package the
+  Available column is **absent**, not empty (`Name Id Version`). Output is UTF-8 without BOM, CRLF, no
+  spinner bytes; stderr was empty in every capture.
+- A warning line can precede the header (`Failed in attempting to update the source: winget`).
+- With the source unreachable winget answers from its cached index with exit 0. Only with the index
+  removed does it exit `0x8A15000F`.
+- With only Firefox ESR installed, `list --exact --id Mozilla.Firefox` exits 0 with one row whose Id
+  cell is exactly `Mozilla.Firefox` (Name `Mozilla Firefox ESR (x64 en-US)`): winget itself correlated
+  the installed app with the queried package, and the Id cell cannot reveal it.
+- The same release reads `24.09` from the EXE installer and `24.09.00.0` from the MSI one.
+- Localized output was not obtainable: with SYSTEM's UI language set to German, winget's output stayed
+  English byte for byte. No package with an `Unknown` / `< x` installed version was available.
 
 Rules:
-- `absent` only when the exit code is winget's "no installed package found" code. Copy that code from
-  the O1 capture into a named constant; do not write it from memory.
-- Exit 0 and exactly one parsed row whose Id equals `id` case-insensitively → `present`.
-- Anything else (runner error, other exit code, no table, no matching row, more than one row) → `unknown`.
-- Reuse `findColumnBoundaries` (`winget_parse.go:176`, reported) and add `extractListColumnsWithAvailable`.
-  Do not change `IsInstalled`.
+- `absent` only when the exit code is `0x8A150014` (named constant, copied from the capture).
+- Exit 0 and exactly one row whose Id cell equals `id` case-insensitively → `present`. The reader
+  reports what winget correlates and does not try to out-guess it (the ESR case above is `present`).
+  This cannot produce a false `missing`: the before-read records the Name cell, registry corroboration
+  matches Uninstall keys on that same Name, and `missing` still needs that key gone plus three negative
+  reads. Outcomes therefore describe the app winget associates with the id, the same association the
+  install path already acts on.
+- Anything else → `unknown`: runner error, any other exit code (`0x8A15000F` included), no table, a
+  header that does not parse (localized), no row, more than one row, a row whose Id cell is a
+  different, longer or truncated id.
+- Skip leading non-table lines: the header is the line directly above the dash separator.
+- Version strings are kept exactly as winget printed them (`Unknown` and `< x` included); nothing is
+  normalised.
+- Reuse `findColumnBoundaries`. The Id is located in the row itself and the Version/Available offsets
+  shifted by the same amount, so a non-ASCII Name cell does not break the read. Do not change
+  `IsInstalled`.
 
-- [ ] **Step 1:** Write `TestReadPackage*` from the O1 fixtures: `…UpgradeOffered` (present, both
-  versions set), `…Current` (present, `AvailableVersion == ""`), `…NotInstalled` (absent),
-  `…SourceError` (unknown), `…RunnerError` (unknown), `…SubstringIdIsNotAMatch` (a row for
-  `Zoom.ZoomRooms` when asked for `Zoom.Zoom` → unknown), `…LocalizedHeadersIsUnknown`.
-- [ ] **Step 2:** Run `go test ./internal/patching -run TestReadPackage -count=1`; expect FAIL (undefined).
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Re-run; expect PASS.
-- [ ] **Step 5:** Commit.
+- [x] **Step 1:** `TestReadPackage*` from the O1 fixtures: `…UpgradeOffered`, `…UpgradeOfferedMSIVersionStringKept`,
+  `…Current` (no Available column), `…NotInstalled`, `…NotInstalledUnsignedExitCode`,
+  `…UnknownIDIsAbsent`, `…LeadingWarningLineSkipped`, `…NotInstalledFromCacheIsAbsent`, `…SourceError`
+  (`0x8A15000F`), `…RunnerError`, `TestReadPackageMiscorrelatedRowIsPresent` (the ESR capture, with a
+  comment saying why), and `TestSystemReadPackageArgsMatchCapture`. From hand-written fixtures labelled
+  synthetic: `…DifferentIDRowIsUnknown`, `…LocalizedHeadersIsUnknown`
+  (`synthetic-localized-headers.stdout.txt`), `…UnknownVersionIsPresent`, `…LessThanVersionIsPresent`.
+- [x] **Step 2:** Run `go test ./internal/patching -run TestReadPackage -count=1`; expect FAIL (undefined).
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Re-run; expect PASS.
+- [x] **Step 5:** Commit.
 
 ### Task 2: Registry corroboration
 
