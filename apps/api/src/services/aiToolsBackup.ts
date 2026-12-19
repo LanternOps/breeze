@@ -6,7 +6,7 @@
  * Each tool wraps existing DB schema with org-scoped isolation.
  */
 
-import { backupJobWarning, backupWarningColumn } from '../routes/backup/helpers';
+import { backupJobWarning, backupRestartColumn, backupWarningColumn } from '../routes/backup/helpers';
 import { intentionalSeedStop } from './backupSeedOutcome';
 import { db, runOutsideDbContext, withDbAccessContext, withDbTransactionIfHeld } from '../db';
 import { safeErrorMessage } from './aiModels/safeDbError';
@@ -54,15 +54,15 @@ import {
 // and one redacted, truncated line, built by the same code the device Backup
 // tab reads through the jobs route (#13805). The summary is untrusted agent
 // text: it is fenced via RAW_TEXT_FIELDS_BY_TOOL in aiToolOutput.ts.
-export function withFailureFields<T extends { status: string; errorLog?: string | null; warning?: string | null; seedResult?: unknown }>(
+export function withFailureFields<T extends { status: string; errorLog?: string | null; agentRestarted?: boolean; warning?: string | null; seedResult?: unknown }>(
   job: T,
-): Omit<T, 'errorLog' | 'seedResult' | 'warning'> & { warning?: string; coverageKind?: 'seed_checkpoint'; failureCategory: string | null; failureCause: string | null; failureSummary: string | null } {
-  const { errorLog, seedResult, warning, ...rest } = job;
+): Omit<T, 'agentRestarted' | 'errorLog' | 'seedResult' | 'warning'> & { warning?: string; coverageKind?: 'seed_checkpoint'; failureCategory: string | null; failureCause: string | null; failureSummary: string | null } {
+  const { errorLog, seedResult, warning, agentRestarted, ...rest } = job;
   return {
     ...rest,
     warning: backupJobWarning({ status: job.status, seedResult, warning }),
     ...(job.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' as const } : {}),
-    ...backupFailureFields({ status: job.status, errorLog }),
+    ...backupFailureFields({ status: job.status, errorLog, agentRestarted }),
   };
 }
 
@@ -332,6 +332,7 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
           fileCount: backupJobs.fileCount,
           errorCount: backupJobs.errorCount,
           errorLog: backupJobs.errorLog,
+          agentRestarted: backupRestartColumn(),
           warning: backupWarningColumn(),
         }).from(backupJobs)
           .leftJoin(devices, eq(backupJobs.deviceId, devices.id))
@@ -445,6 +446,7 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
           totalSize: backupJobs.totalSize,
           errorCount: backupJobs.errorCount,
           errorLog: backupJobs.errorLog,
+          agentRestarted: backupRestartColumn(),
           warning: backupWarningColumn(),
         }).from(backupJobs)
           .where(and(eq(backupJobs.deviceId, deviceId), sql`NOT ${intentionalSeedStop()}`, ...(jobOrgCond ? [jobOrgCond] : [])))

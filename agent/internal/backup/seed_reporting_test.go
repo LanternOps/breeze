@@ -442,3 +442,35 @@ func TestSeedMarkerUntilMerge(t *testing.T) {
 		assertMarker(t, p, phase == "publishing")
 	}
 }
+
+func TestReconcileProgressMarker(t *testing.T) {
+	m, p, root := checkpointManager(t)
+	if _, err := m.RunBackupContext(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	base := p.id
+	att := attestationOfStored(t, p.backing, base)
+	m.config.BaseSnapshotID, m.config.BaseAttestation = &base, att
+	b := m.config.Seed.Block
+	b.BaseSnapshotID, b.BaseManifestSHA256, b.Ordinal, b.SliceKind = &base, &att.ManifestSHA256, 2, "reconcile"
+	p.id = brokeredJournalID
+	createTempFile(t, root, "added", "new")
+	var frames []RunProgress
+	m.SetProgressFn(func(p RunProgress) { frames = append(frames, p) })
+	if _, err := m.RunBackupContext(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	var reconciling, published bool
+	for _, p := range frames {
+		if p.SeedPhase == "publishing" {
+			published = true
+			assertMarker(t, p, true)
+		} else if !published {
+			assertMarker(t, p, false)
+			reconciling = reconciling || p.SeedPhase == "reconciling"
+		}
+	}
+	if !reconciling || !published {
+		t.Fatalf("missing progress frames: %+v", frames)
+	}
+}

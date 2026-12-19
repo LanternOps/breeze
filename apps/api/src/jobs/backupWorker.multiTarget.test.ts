@@ -372,6 +372,7 @@ describe('processDispatchBackup — multi-target dispatch (#4137)', () => {
       expect.objectContaining({
         payload: expect.objectContaining({
           status: 'failed',
+          seedResult: expect.anything(),
           errorLog: 'Failed to send hyperv_backup command to agent',
         }),
       }),
@@ -406,6 +407,7 @@ describe('processDispatchBackup — multi-target dispatch (#4137)', () => {
       expect.objectContaining({
         payload: expect.objectContaining({
           status: 'failed',
+          seedResult: expect.anything(),
           errorLog: 'Failed to send hyperv_backup command to agent',
         }),
       }),

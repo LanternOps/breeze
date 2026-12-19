@@ -7,6 +7,7 @@
  * - process-results: Updates job/snapshot rows from agent result payload
  */
 
+import { clearBackupWriterPhase } from '../services/backupWriterPhase';
 import { randomUUID } from 'node:crypto';
 import { Worker, Job } from 'bullmq';
 import { hypervStagingDirSchema, type BackupFullRunReason } from '@breeze/shared';
@@ -2300,7 +2301,7 @@ async function processDispatchBackup(
       for (const failure of failedChildJobs) {
         await db
           .update(backupJobs)
-          .set({ status: 'failed', completedAt: new Date(), updatedAt: new Date(), errorLog: failure.detail })
+          .set({ status: 'failed', completedAt: new Date(), updatedAt: new Date(), errorLog: failure.detail, seedResult: clearBackupWriterPhase() })
           .where(eq(backupJobs.id, failure.commandJobId));
       }
 
@@ -2507,7 +2508,7 @@ async function markDispatchJobFailed(
 ): Promise<void> {
   await db
     .update(backupJobs)
-    .set({ status: 'failed', completedAt: new Date(), errorLog: error, updatedAt: new Date() })
+    .set({ status: 'failed', completedAt: new Date(), errorLog: error, updatedAt: new Date(), seedResult: clearBackupWriterPhase() })
     .where(and(dispatchJobRow(data), inArray(backupJobs.status, ['pending', 'running'])));
 }
 

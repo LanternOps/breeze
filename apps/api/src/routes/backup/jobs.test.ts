@@ -215,6 +215,14 @@ describe('backup jobs routes', () => {
       queueBackupStopCommandMock.mockResolvedValue({});
     };
 
+    it('clears the writer phase when cancelling a running backup', async () => {
+      wireCancel({ ...pendingJob(null), status: 'running' });
+      const res = await app.request(`/jobs/${JOB_ID}/cancel`, { method: 'POST' });
+      expect(res.status).toBe(200);
+      const set = updateMock.mock.results[0]!.value.set.mock.calls[0][0];
+      expect(set.seedResult.strings.join('')).toContain("- 'seedPhase'");
+    });
+
     it('queues no stop: nothing was sent, and a pre-queue helper would stop the whole device', async () => {
       wireCancel(pendingJob(new Date(Date.now() + 3_600_000)));
 
@@ -327,6 +335,18 @@ describe('backup jobs routes', () => {
     const { data } = await res.json();
     expect(data[0].errorLog).toBe('Three files failed');
     expect(data[0]).not.toHaveProperty('warning');
+  });
+
+  it('GET /jobs shows an interrupted backup without exposing the marker', async () => {
+    selectMock.mockReturnValueOnce(makeSelectChain([{
+      job: makeJob({ status: 'failed', errorLog: 'Run interrupted', agentRestarted: true }),
+    }]));
+    const {data} = await (await app.request('/jobs')).json();
+    expect(data[0]).toMatchObject({failureCategory: 'cancelled', failureCause: 'agent_restarted'});
+    expect(data[0]).not.toHaveProperty('agentRestarted');
+    expect(selectMock).toHaveBeenCalledWith(expect.objectContaining({
+      job: expect.objectContaining({agentRestarted: expect.anything()}),
+    }));
   });
 
   it('GET /jobs returns failureCategory per row', async () => {

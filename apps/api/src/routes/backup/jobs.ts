@@ -1,3 +1,4 @@
+import { clearBackupWriterPhase } from '../../services/backupWriterPhase';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { eq, and, gte, lte, sql, inArray } from 'drizzle-orm';
@@ -717,6 +718,7 @@ jobsRoutes.post(
       completedAt: now,
       updatedAt: now,
       errorLog: 'Cancelled by user',
+      seedResult: clearBackupWriterPhase(),
     })
     .where(and(
       eq(backupJobs.id, jobId),
@@ -811,7 +813,7 @@ function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { warning?: strin
     // failureCause is the optional finer reason under failureCategory
     // (#11768); failureSummary is that last line, the same one the AI tools
     // report (#13805).
-    ...backupFailureFields({ status: row.status, errorLog: row.errorLog }),
+    ...backupFailureFields(row),
     dataAccounting: deriveBackupJobDataAccounting(row),
   };
 }

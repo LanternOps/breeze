@@ -541,7 +541,7 @@ describe('verification timeout handling', () => {
   // The usual production order: the timeout job fails the row and its
   // command, which revokes the read session; the agent then answers with a
   // storage_session_lost result. That answer replaces the timeout marker.
-  it('replaces the timeout marker when a late result reports the session ended', async () => {
+  it.each([VERIFICATION_TIMEOUT_REASON_CODE, 'agent_restarted'])('replaces %s when a late result reports the session ended', async reasonCode => {
     const orgId = 'org-late-session-lost';
     const verificationId = 'verify-late-session-lost';
     const commandId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
@@ -559,7 +559,7 @@ describe('verification timeout handling', () => {
       restoreTimeSeconds: null,
       filesVerified: 0,
       filesFailed: 0,
-      details: { source: 'test', commandId, reason: verificationTimeoutReason(2 * HOUR), reasonCode: VERIFICATION_TIMEOUT_REASON_CODE },
+      details: { source: 'test', commandId, reason: reasonCode === 'agent_restarted' ? 'Run interrupted' : verificationTimeoutReason(2 * HOUR), reasonCode },
       createdAt: startedAt.toISOString(),
     });
     verificationOrgById.set(verificationId, orgId);

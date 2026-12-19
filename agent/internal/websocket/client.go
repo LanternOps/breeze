@@ -132,7 +132,7 @@ type CommandHandler func(cmd Command) CommandResult
 // Client manages the WebSocket connection to the server
 type Client struct {
 	// BeginBackupStartup shares the first-contact backup report with HTTP.
-	BeginBackupStartup func(http.Header) func(bool)
+	BeginBackupStartup func(context.Context, http.Header) func(bool)
 
 	config               *Config
 	serverURLMu          sync.RWMutex
@@ -576,7 +576,10 @@ func (c *Client) connect() error {
 	}()
 	var finishStartup func(bool)
 	if c.BeginBackupStartup != nil {
-		finishStartup = c.BeginBackupStartup(headers)
+		finishStartup = c.BeginBackupStartup(dialCtx, headers)
+		if finishStartup == nil && dialCtx.Err() != nil {
+			return dialCtx.Err()
+		}
 	}
 	conn, resp, err := dialer.DialContext(dialCtx, wsURL, headers)
 	if finishStartup != nil {

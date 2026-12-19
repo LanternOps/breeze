@@ -188,7 +188,7 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
       const [job] = await db.select().from(restoreJobs).where(eq(restoreJobs.commandId, restore));
       expect(job).toMatchObject({status: 'failed', targetConfig: {result: {timedOutBy: 'server'}}});
       const [check] = await db.select().from(backupVerifications).where(eq(backupVerifications.backupJobId, backupJobId));
-      expect(check).toMatchObject({status: 'failed', details: {commandId: verify, reasonCode: 'verification_timeout'}});
+      expect(check).toMatchObject({status: 'failed', details: {commandId: verify, reasonCode: 'agent_restarted'}});
     });
   });
 
@@ -684,6 +684,7 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
         const interrupted = await slice(f);
         await withSystemDbAccessContext(async () => {
           await db.update(backupSeedSeries).set({consecutiveFailures: 2}).where(eq(backupSeedSeries.id, f.seriesId));
+          await db.update(backupJobs).set({seedResult: {seedFilesCovered: 1}}).where(eq(backupJobs.id, interrupted.jobId));
           await reconcileBackupStartup(db, {...f, installIncarnation: 1}, '[]', new Date(Date.now() + 1));
         });
         expect((await row(interrupted.jobId)).status).toBe('failed');

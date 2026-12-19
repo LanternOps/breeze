@@ -209,8 +209,12 @@ export interface BackupFailureDetail {
 export function classifyBackupFailureDetail(input: {
   status: string;
   errorLog: string | null | undefined;
+  agentRestarted?: boolean;
 }): BackupFailureDetail {
   const { status, errorLog } = input;
+  if (status === 'failed' && input.agentRestarted === true) {
+    return { category: 'cancelled', cause: 'agent_restarted' };
+  }
   if (status === 'cancelled') return { category: 'cancelled', cause: null };
   if (status !== 'failed' && status !== 'partial' && status !== 'completed_with_errors') {
     return { category: null, cause: null };
@@ -237,6 +241,7 @@ export function classifyBackupFailureDetail(input: {
 export function classifyBackupFailure(input: {
   status: string;
   errorLog: string | null | undefined;
+  agentRestarted?: boolean;
 }): BackupFailureCategory | null {
   return classifyBackupFailureDetail(input).category;
 }

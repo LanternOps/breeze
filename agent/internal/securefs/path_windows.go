@@ -946,8 +946,10 @@ func statFile(base, relative string) (os.FileInfo, error) {
 	defer chain.close()
 
 	name := filepath.Base(relative)
+	// Either a file or a directory, as on other platforms: the restore asks
+	// whether an excluded folder already exists. Links are refused below.
 	handle, err := openRelativeComponent(chain.leaf(), name, windows.FILE_READ_ATTRIBUTES,
-		shareFile, windows.FILE_OPEN, ntFileOptions, nil)
+		shareFile, windows.FILE_OPEN, windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, nil)
 	if err != nil {
 		return nil, err
 	}

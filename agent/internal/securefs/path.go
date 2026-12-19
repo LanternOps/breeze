@@ -268,7 +268,7 @@ func InstallDir(base, relative string, mode os.FileMode, applyMode bool, owner *
 	return installDir(base, clean, mode, applyMode, owner, modTime)
 }
 
-// StatFile returns metadata for a regular file beneath base without following
+// StatFile returns metadata for a file or directory beneath base without following
 // a symbolic link in the destination path. An error for a missing file or
 // directory satisfies errors.Is(err, fs.ErrNotExist) on every platform, as
 // for OpenFile.

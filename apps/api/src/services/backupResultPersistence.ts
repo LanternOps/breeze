@@ -1,3 +1,4 @@
+import { clearBackupWriterPhase } from './backupWriterPhase';
 import { and, eq, inArray, like, or, sql } from 'drizzle-orm';
 import { safeErrorMessage } from './aiModels/safeDbError';
 import { db, runAfterDbContextCommit, runAfterDbContextExit, withDbTransactionIfHeld } from '../db';
@@ -1065,6 +1066,9 @@ async function applyBackupCommandResult(params: {
   const { warning: resultWarning, droppedEntries: inlineDroppedEntries } = stripInlineIndexDropNote(result.warning);
 
   const updateData: Record<string, unknown> = {
+    seedResult: resultStatus === 'completed'
+      ? sql`NULLIF(${clearBackupWriterPhase()} - 'agentRestarted', '{}'::jsonb)`
+      : clearBackupWriterPhase(),
     updatedAt: now,
     completedAt: now,
   };
@@ -1500,7 +1504,7 @@ async function applyBackupCommandResult(params: {
         AND ${backupJobs.seedOrdinal} = ${scalars.seedOrdinal} AND ${backupJobs.seedBaseEpoch} = ${scalars.seedBaseEpoch}
         THEN ${JSON.stringify({...scalars, emptySlice: true})}::jsonb ELSE ${JSON.stringify(scalars)}::jsonb END`
         : sql`${JSON.stringify(scalars)}::jsonb`;
-      updateData.seedResult = sql`CASE WHEN ${backupJobs.seedOrdinal} IS NOT NULL THEN ${stored} ELSE ${backupJobs.seedResult} END`;
+      updateData.seedResult = sql`CASE WHEN ${backupJobs.seedOrdinal} IS NOT NULL THEN ${stored} ELSE ${clearBackupWriterPhase()} END`;
     }
     const [row] = await db
       .update(backupJobs)
@@ -2231,6 +2235,7 @@ export async function markBackupJobFailedIfInFlight(
       completedAt: new Date(),
       updatedAt: new Date(),
       errorLog,
+      seedResult: clearBackupWriterPhase(),
     })
     .where(
       and(
@@ -2255,7 +2260,7 @@ async function refuseSnapshotReservationMismatch(params: {
   const now = new Date();
   await db
     .update(backupJobs)
-    .set({ status: 'failed', completedAt: now, updatedAt: now, errorLog: RESERVATION_MISMATCH_MESSAGE })
+    .set({ status: 'failed', completedAt: now, updatedAt: now, errorLog: RESERVATION_MISMATCH_MESSAGE, seedResult: clearBackupWriterPhase() })
     .where(and(
       eq(backupJobs.id, params.jobId),
       eq(backupJobs.deviceId, params.deviceId),

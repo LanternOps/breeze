@@ -92,11 +92,12 @@ func sdBytesAt(table [][]byte, index int) []byte {
 // descriptor table: which descriptor each restored entry takes, and the
 // aggregate count of entries restored without one.
 type restoreSecurity struct {
-	table    [][]byte
-	hasTable bool
-	missing  int
-	failed   permissionFailures
-	overflow int
+	samplePaths bool
+	table       [][]byte
+	hasTable    bool
+	missing     int
+	failed      permissionFailures
+	overflow    int
 
 	// asCaptured skips the principal check (RestoreConfig.
 	// SecurityDescriptorsAsCaptured).
@@ -243,7 +244,7 @@ func (rs *restoreSecurity) record(result *RestoreResult, display string, p sdPla
 	switch p.verdict {
 	case sdQuarantine:
 		result.SecurityDescriptorQuarantined++
-		if len(result.SecurityDescriptorQuarantinedPaths) < maxRestoreDetails {
+		if !rs.samplePaths || len(result.SecurityDescriptorQuarantinedPaths) < maxRestoreDetails {
 			result.SecurityDescriptorQuarantinedPaths = append(result.SecurityDescriptorQuarantinedPaths, display)
 		} else {
 			result.SecurityDescriptorQuarantinedPathsOmitted++

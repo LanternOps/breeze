@@ -134,3 +134,18 @@ func TestDescriptorLimits(t *testing.T) {
 		t.Error("byte limit")
 	}
 }
+
+func TestSnapshotSharesWalkDescriptors(t *testing.T) {
+	sink := newWalkSink(testSpool(t), 1024)
+	walk := newSDTable()
+	sink.permissions = walk
+	walk.index([]byte("first"))
+	walk.index([]byte("second"))
+	snapshot := sink.snapshotSDTable()
+	for _, i := range []int{1, 0} {
+		slot := snapshot.index(walk.blobs[i])
+		if slot != 2-i || &snapshot.blobs[slot-1][0] != &walk.blobs[i][0] {
+			t.Fatalf("walk descriptor %d not shared in snapshot slot %d", i, slot)
+		}
+	}
+}

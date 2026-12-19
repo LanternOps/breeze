@@ -49,3 +49,38 @@ it('protects runs whose queue command has a different id and remains live', asyn
   expect(query.sql).toContain('backupJobId');
   expect(query.sql).toContain('jobId');
 });
+
+it('appends the terminal reason and records a restart while clearing a writer wait', async () => {
+  const {tx, run} = fixture();
+  await run('[]');
+  const patch = tx.set.mock.calls[tx.update.mock.calls.findIndex(([t]) => t === backupJobs)]![0];
+  const dialect = new PgDialect();
+  expect(dialect.sqlToQuery(patch.errorLog).sql).toContain('concat_ws(chr(10), "backup_jobs"."error_log",');
+  const result = dialect.sqlToQuery(patch.seedResult).sql;
+  expect(result).toContain("'agentRestarted', true");
+  expect(result).toContain("- 'seedPhase'");
+});
+
+it('distinguishes interrupted verification from a timeout', async () => {
+  const {tx, run} = fixture();
+  await run('[]');
+  const patch = tx.set.mock.calls[tx.update.mock.calls.findIndex(([t]) => t === backupVerifications)]![0];
+  expect(new PgDialect().sqlToQuery(patch.details).params).toContainEqual(expect.stringContaining('"reasonCode":"agent_restarted"'));
+});
+
+vi.mock('../db', () => ({runAfterDbContextCommit: vi.fn()}));
+vi.mock('./connectionHealth/nudge', () => ({nudgeConnectionHealth: vi.fn()}));
+
+it('requests one health refresh after commit only for changed backup jobs', async () => {
+  const {runAfterDbContextCommit} = await import('../db');
+  const {nudgeConnectionHealth} = await import('./connectionHealth/nudge');
+  vi.mocked(runAfterDbContextCommit).mockClear();
+  const {tx, run} = fixture();
+  tx.returning = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+  await run('[]');
+  expect(runAfterDbContextCommit).not.toHaveBeenCalled();
+  await fixture().run('[]');
+  expect(runAfterDbContextCommit).toHaveBeenCalledOnce();
+  await vi.mocked(runAfterDbContextCommit).mock.calls[0]![1]();
+  expect(nudgeConnectionHealth).toHaveBeenCalledWith('backup_destination');
+});

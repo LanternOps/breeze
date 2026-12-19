@@ -35,6 +35,7 @@ import {
 import { normalizeBackupVerificationType } from './types';
 import {
   LEGACY_VERIFICATION_TIMEOUT_REASON,
+  VERIFICATION_RESTART_REASON_CODE,
   VERIFICATION_TIMEOUT_REASON_CODE,
   VERIFICATION_TIMEOUT_GRACE_MS,
   isVerificationTimeoutDetails,
@@ -318,7 +319,7 @@ function verificationCommandIdOf(v: BackupVerification): string | null {
   return typeof commandId === 'string' ? commandId : null;
 }
 
-async function findTimedOutVerificationByCommandId(commandId: string): Promise<BackupVerification | null> {
+async function findInterruptedVerificationByCommandId(commandId: string): Promise<BackupVerification | null> {
   if (!isUuid(commandId)) return null;
 
   try {
@@ -332,6 +333,7 @@ async function findTimedOutVerificationByCommandId(commandId: string): Promise<B
         // only the old literal text, so that still matches.
         or(
           sql`${backupVerificationsTable.details}->>'reasonCode' = ${VERIFICATION_TIMEOUT_REASON_CODE}`,
+          sql`${backupVerificationsTable.details}->>'reasonCode' = ${VERIFICATION_RESTART_REASON_CODE}`,
           sql`${backupVerificationsTable.details}->>'reason' = ${LEGACY_VERIFICATION_TIMEOUT_REASON}`,
         )!,
       ))
@@ -355,7 +357,7 @@ async function findTimedOutVerificationByCommandId(commandId: string): Promise<B
       item.details
       && (item.details as Record<string, unknown>).commandId === commandId
       && item.status === 'failed'
-      && isVerificationTimeoutDetails(item.details)
+      && (isVerificationTimeoutDetails(item.details) || item.details.reasonCode === VERIFICATION_RESTART_REASON_CODE)
     )) ?? null;
   }
 }
@@ -487,7 +489,7 @@ export async function processBackupVerificationResult(
         v.details &&
         (v.details as Record<string, unknown>).commandId === commandId &&
         (v.status === 'pending' || v.status === 'running')
-    ) ?? await findTimedOutVerificationByCommandId(commandId);
+    ) ?? await findInterruptedVerificationByCommandId(commandId);
   }
   if (!pending) {
     console.warn(`[backupVerification] No pending verification found for command ${commandId}`);

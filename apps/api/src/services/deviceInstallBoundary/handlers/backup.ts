@@ -33,6 +33,7 @@
 import { sql } from 'drizzle-orm';
 import { db } from '../../../db';
 import { BARE_METAL_RECOVERY_TERMINAL } from '../../../db/schema/bareMetalRecoveries';
+import { clearBackupWriterPhase } from '../../backupWriterPhase';
 import { INSTALL_BOUNDARY_REASON, rowCount, type BoundaryHandler } from '../types';
 
 export const backupRecoveryHandler: BoundaryHandler = {
@@ -79,7 +80,8 @@ export const backupRecoveryHandler: BoundaryHandler = {
 
     const backupJobs = rowCount(await db.execute(sql`
       UPDATE backup_jobs
-         SET status = 'cancelled', completed_at = now(), updated_at = now(), error_log = ${reason}
+         SET status = 'cancelled', completed_at = now(), updated_at = now(), error_log = ${reason},
+             seed_result = ${clearBackupWriterPhase()}
        WHERE device_id = ${d}::uuid AND status IN ('pending', 'running')
       RETURNING id`));
 

@@ -1,3 +1,4 @@
+import { clearBackupWriterPhase } from '../services/backupWriterPhase';
 import { RESTORE_POINT_PAYLOAD_KEY, SOFTWARE_INSTALL_SERVER_TIMEOUT_MS } from '@breeze/shared';
 import { REMOTE_SESSION_ACTIVE_MAX_AGE_MS } from '../services/remoteSessionStaleness';
 import { Job, Queue, Worker } from 'bullmq';
@@ -1555,6 +1556,7 @@ async function reapBackupJobRow(
       completedAt: now,
       updatedAt: now,
       errorLog,
+      seedResult: clearBackupWriterPhase(),
     })
     .where(
       and(

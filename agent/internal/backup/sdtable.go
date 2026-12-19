@@ -22,15 +22,25 @@ const (
 // createSnapshotWithProgress in snapshot.go) and encoded once into
 // Snapshot.SecurityDescriptors when the run finishes — see (*sdTable).encoded.
 type sdTable struct {
-	bySum    map[[sha256.Size]byte]int
-	blobs    [][]byte
-	rawBytes int
-	bounded  bool
-	overflow int // Nonzero only when a descriptor was actually refused or marked.
+	shareWalkBlobs bool
+	bySum          map[[sha256.Size]byte]int
+	blobs          [][]byte
+	rawBytes       int
+	bounded        bool
+	overflow       int // Nonzero only when a descriptor was actually refused or marked.
 }
 
 func newSDTable() *sdTable {
 	return &sdTable{bySum: make(map[[sha256.Size]byte]int)}
+}
+
+// A sorted walk resolves slots to immutable, table-owned bytes. Reuse those
+// bytes while assigning new slots in manifest order. The live collector can
+// supply caller-owned buffers, so keep copying them as before.
+func (w *walkSink) snapshotSDTable() *sdTable {
+	t := newSDTable()
+	t.shareWalkBlobs = w.sorted != nil
+	return t
 }
 
 // Snapshot assembly receives already admitted walk values. Only file walks
@@ -67,7 +77,10 @@ func (t *sdTable) index(sd []byte) int {
 		return sdOverflow
 	}
 	t.rawBytes += len(sd)
-	t.blobs = append(t.blobs, append([]byte(nil), sd...))
+	if !t.shareWalkBlobs {
+		sd = append([]byte(nil), sd...)
+	}
+	t.blobs = append(t.blobs, sd)
 	i := len(t.blobs)
 	t.bySum[sum] = i
 	return i

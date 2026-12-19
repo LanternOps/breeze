@@ -21,8 +21,10 @@ export type BackupFailureFields = {
  * is also the line the category is read from. Null for a job with no category (nothing failed) or no text.
  * The summary is agent text: the AI tools fence it via RAW_TEXT_FIELDS_BY_TOOL.
  */
-export function backupFailureFields(job: { status: string; errorLog?: string | null }): BackupFailureFields {
-  const { category, cause } = classifyBackupFailureDetail({ status: job.status, errorLog: job.errorLog });
+export function backupFailureFields(job: { status: string; errorLog?: string | null; agentRestarted?: boolean }): BackupFailureFields {
+  const { category, cause } = classifyBackupFailureDetail({
+    status: job.status, errorLog: job.errorLog, agentRestarted: job.agentRestarted,
+  });
   // The inline file-index note ("|| bounded: snapshot file index omitted ...")
   // rides the reason's own line; it says nothing about why the run failed.
   const lines = (splitReparseSkipNotice(stripInlineIndexDropNote(job.errorLog).warning).diagnostic ?? '')

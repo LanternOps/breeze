@@ -2643,7 +2643,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	}
 
 	prefix := path.Join(snapshotRootDir, snapshot.ID)
-	sdTbl := newSDTable()
+	sdTbl := walk.snapshotSDTable()
 	// Until one entry lands, the terminal error may need every line.
 	// Keep only five errors in memory and spool the rest in commit order.
 	var overflow *extsort.Sorter

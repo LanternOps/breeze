@@ -684,7 +684,7 @@ describe('backup result persistence', () => {
         expect(outcome).toStrictEqual({ applied: true, snapshotDbId: 'snapshot-db-1', providerSnapshotId: 'provider-snap-1' });
         const job = vi.mocked(db.update).mock.results[0]!.value.set.mock.calls[0][0];
         expect(job).toMatchObject({ status: 'partial', fileCount: 2, totalSize: 18, transferredSize: 18, errorCount: 1 });
-        expect(job).not.toHaveProperty('seedResult');
+        expect(new PgDialect().sqlToQuery(job.seedResult).sql).toContain("- 'seedPhase'");
         const snapshot = vi.mocked(db.insert).mock.results[0]!.value.values.mock.calls[0][0];
         expect(snapshot).not.toHaveProperty('coverageKind');
         expect(applyGfsTagsToSnapshot).toHaveBeenCalledOnce();
@@ -804,6 +804,7 @@ describe('backup result persistence', () => {
 
     await expect(markBackupJobFailedIfInFlight('job-1', 'boom')).resolves.toBe(true);
     await expect(markBackupJobFailedIfInFlight('job-1', 'boom')).resolves.toBe(false);
+    expect(vi.mocked(db.update).mock.results[0]!.value.set.mock.calls[0][0].seedResult).toBeDefined();
   });
 
   it('stamps snapshot protection settings from the winning backup feature link', async () => {
@@ -3330,13 +3331,16 @@ describe('recoverable index drops are not job warnings (#11026)', () => {
     resultStatus: 'completed',
     result: { snapshotId: 'provider-snap-1', filesBackedUp: 17950, warning, snapshot: { id: 'provider-snap-1', files: [] } } as any,
   });
-  const jobSet = () => vi.mocked(db.update).mock.results[0]?.value?.set.mock.calls[0][0] as { errorLog: unknown };
+  const jobSet = () => vi.mocked(db.update).mock.results[0]?.value?.set.mock.calls[0][0] as { errorLog: unknown; seedResult: import('drizzle-orm').SQL };
   const snapshotValues = () => vi.mocked(db.insert).mock.results[0]?.value?.values.mock.calls[0][0] as { metadata: Record<string, unknown> };
 
   it('a completed result carrying only the note persists no error log, records the count, and counts once', async () => {
     mockSuccessPath();
     await complete(`bounded: ${NOTE}`);
     expect(jobSet().errorLog).toBeNull();
+    const cleanup = new PgDialect().sqlToQuery(jobSet().seedResult).sql;
+    expect(cleanup).toContain("- 'seedPhase'");
+    expect(cleanup).toContain("- 'agentRestarted'");
     expect(snapshotValues().metadata.fileIndexInlineDroppedEntries).toBe(17950);
     expect(onSnapshotFileIndex).toHaveBeenCalledTimes(1);
     expect(onSnapshotFileIndex).toHaveBeenCalledWith('inline_dropped', 'dropped', 1);
@@ -3366,6 +3370,7 @@ describe('recoverable index drops are not job warnings (#11026)', () => {
     });
     const errorLog = (updateChain.set.mock.calls[0][0] as { errorLog: string }).errorLog;
     expect(errorLog).toBe('disk full; vss warning');
+    expect(new PgDialect().sqlToQuery(updateChain.set.mock.calls[0][0].seedResult).sql).toContain("- 'seedPhase'");
     expect(errorLog).not.toContain('snapshot file index');
   });
 

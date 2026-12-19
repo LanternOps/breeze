@@ -11,6 +11,10 @@ import type { BackupPolicySchedule } from './types';
 
 export { backupWindowCloseAt, isWithinBackupWindow, resolveScheduleTimeZone } from '../../services/backupSeedBlock';
 
+export function backupRestartColumn() {
+  return sql<boolean>`coalesce(${backupJobs.seedResult}->'agentRestarted' = 'true'::jsonb, false)`;
+}
+
 export function backupWarningColumn() {
   return sql<string | null>`${backupJobs.seedResult}->>'warning'`;
 }
@@ -20,7 +24,7 @@ export function backupJobColumns() {
   const writerPhase = sql<'waiting_for_previous_writer' | null>`CASE WHEN ${backupJobs.status} = 'running'
     AND ${backupJobs.seedResult}->>'seedPhase' = 'waiting_for_previous_writer'
     THEN 'waiting_for_previous_writer' END`;
-  return { ...columns, warning: backupWarningColumn(), writerPhase };
+  return { ...columns, agentRestarted: backupRestartColumn(), warning: backupWarningColumn(), writerPhase };
 }
 
 // Return only the redacted diagnostic, never the job's internal dispatch fields.

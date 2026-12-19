@@ -458,6 +458,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 	// The restore privilege scope (SeRestore/SeTakeOwnership/SeSecurity) is
 	// held for this run only and released when it returns.
 	secDescs, secWarnings := newRestoreSecurity(snapshot.SecurityDescriptors, restoreAppliesSecurityDescriptors)
+	secDescs.samplePaths = cfg.SampleFailedFiles
 	if restoreAppliesSecurityDescriptors {
 		truncated, highest := 0, 0
 		for _, group := range []*entrySpool{&contentFiles, &dirs} {

@@ -533,7 +533,8 @@ func (h *Heartbeat) lifecycleMode() string {
 }
 
 type Heartbeat struct {
-	backupStartupMu   sync.Mutex
+	backupStartupOnce sync.Once
+	backupStartupGate chan struct{}
 	backupStartupSent bool
 	// rebind is the reattach rebind flow's state (#8318, rebind_flow.go).
 	rebind      rebindState
@@ -6121,16 +6122,21 @@ func (h *Heartbeat) postHeartbeat(baseURL string, payload *HeartbeatPayload) boo
 // contact so the empty inventory is true when the server applies it. A new
 // process cannot reattach to the previous helper. After either succeeds,
 // omit the header even on reconnect: async work can outlive a socket.
-func (h *Heartbeat) beginBackupStartup(headers http.Header) func(bool) {
-	h.backupStartupMu.Lock()
+func (h *Heartbeat) beginBackupStartup(ctx context.Context, headers http.Header) func(bool) {
+	h.backupStartupOnce.Do(func() { h.backupStartupGate = make(chan struct{}, 1) })
+	select {
+	case h.backupStartupGate <- struct{}{}:
+	case <-ctx.Done():
+		return nil
+	}
 	if h.backupStartupSent || h.supportMode {
-		h.backupStartupMu.Unlock()
+		<-h.backupStartupGate
 		return func(bool) {}
 	}
 	headers.Set("X-Breeze-Backup-In-Flight", "[]")
 	return func(connected bool) {
 		h.backupStartupSent = connected
-		h.backupStartupMu.Unlock()
+		<-h.backupStartupGate
 	}
 }
 
@@ -6166,7 +6172,7 @@ func (h *Heartbeat) doHeartbeatPost(baseURL string, payload *HeartbeatPayload) (
 		"Authorization": {h.authHeader()},
 	}
 
-	finishStartup := h.beginBackupStartup(headers)
+	finishStartup := h.beginBackupStartup(context.Background(), headers)
 	connected := false
 	defer func() { finishStartup(connected) }()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

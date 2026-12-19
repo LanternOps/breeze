@@ -1,9 +1,11 @@
 import { and, eq, inArray, isNotNull, lt, notInArray, or, sql } from 'drizzle-orm';
-import type { db } from '../db';
+import { type db, runAfterDbContextCommit } from '../db';
 import {
   backupJobs, backupVerifications, deviceCommands, devices, restoreJobs, STALE_BACKUP_REAP_MARKER,
 } from '../db/schema';
-import { VERIFICATION_TIMEOUT_REASON_CODE } from '../routes/backup/verificationTimeout';
+import { VERIFICATION_RESTART_REASON_CODE } from '../routes/backup/verificationTimeout';
+import { clearBackupWriterPhase } from './backupWriterPhase';
+import { nudgeConnectionHealth } from './connectionHealth/nudge';
 import { commandIncarnationAcceptedForCallerCondition } from './commandIncarnation';
 import { SERVER_TIMEOUT_RESULT_STATUS } from './commandResultAcceptance';
 import { CommandTypes, QUEUED_BACKUP_WORKLOAD_COMMAND_TYPES } from './commandTypes';
@@ -56,7 +58,7 @@ export async function reconcileBackupStartup(
       }).where(and(eq(restoreJobs.deviceId, deviceId), eq(restoreJobs.commandId, command.id),
         inArray(restoreJobs.status, ['pending', 'running'])));
     } else if (command.type === CommandTypes.BACKUP_VERIFY || command.type === CommandTypes.BACKUP_TEST_RESTORE) {
-      const patch = {reason: verifyError, reasonCode: VERIFICATION_TIMEOUT_REASON_CODE};
+      const patch = {reason: verifyError, reasonCode: VERIFICATION_RESTART_REASON_CODE};
       await tx.update(backupVerifications).set({
         status: 'failed', completedAt: now,
         details: sql`coalesce(${backupVerifications.details}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
@@ -74,11 +76,13 @@ export async function reconcileBackupStartup(
   // job pending with a keepalive. An old helper can still be draining, so
   // retain the publication lease and use the normal late-result fence.
   const message = `${STALE_BACKUP_REAP_MARKER} ${backupError}`;
-  await tx.update(backupJobs).set({
+  const changed = await tx.update(backupJobs).set({
     status: 'failed', completedAt: now, updatedAt: now,
-    errorLog: sql`concat_ws(chr(10), ${message}::text || case when ${backupJobs.seedOrdinal} is null
+    seedResult: sql`coalesce(${clearBackupWriterPhase()}, '{}'::jsonb)
+      || jsonb_build_object('agentRestarted', true)`,
+    errorLog: sql`concat_ws(chr(10), ${backupJobs.errorLog}, ${message}::text || case when ${backupJobs.seedOrdinal} is null
       then ' Run the backup again or wait for the next scheduled run.'
-      else ' The next eligible run resumes from the last available checkpoint.' end, ${backupJobs.errorLog})`,
+      else ' The next eligible run resumes from the last available checkpoint.' end)`,
   }).where(and(current, eq(backupJobs.deviceId, deviceId), inArray(backupJobs.status, ['pending', 'running']),
     ids.length ? notInArray(backupJobs.id, ids) : undefined,
     // A queued workload uses a separate command id. Preserve its owner
@@ -91,5 +95,8 @@ export async function reconcileBackupStartup(
     or(owners.length ? inArray(backupJobs.id, owners) : undefined,
       and(or(eq(backupJobs.status, 'running'), isNotNull(backupJobs.lastKeepaliveAt)),
         sql`coalesce(${backupJobs.lastKeepaliveAt}, ${backupJobs.startedAt}, ${backupJobs.createdAt}) < ${received.toISOString()}::timestamptz`)),
-  ));
+  )).returning({id: backupJobs.id});
+  if (changed.length) {
+    runAfterDbContextCommit('backupDestinationHealth.nudge', () => nudgeConnectionHealth('backup_destination'));
+  }
 }

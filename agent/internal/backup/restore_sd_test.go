@@ -562,8 +562,27 @@ func TestOverflowRestore(t *testing.T) {
 	}
 }
 
+func TestRestoreQuarantineFullList(t *testing.T) {
+	orig := restoreAppliesSecurityDescriptors
+	t.Cleanup(func() { restoreAppliesSecurityDescriptors = orig })
+	restoreAppliesSecurityDescriptors = true
+	recordingSecurityApplier(t, func() sdApplyCall { return sdApplyCall{} })
+	dirs := make([]SnapshotFile, maxRestoreDetails+1)
+	for i := range dirs {
+		dirs[i] = SnapshotFile{Kind: KindDir, SourcePath: fmt.Sprintf("/original/d%d", i), SDIndex: -1}
+	}
+	provider, id := setupRestoreTestSnapshotWithSDEntries(t, nil, dirs, nil)
+	result, err := RestoreFromSnapshot(provider, RestoreConfig{SnapshotID: id, TargetPath: t.TempDir()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.SecurityDescriptorQuarantined != len(dirs) || len(result.SecurityDescriptorQuarantinedPaths) != len(dirs) || result.SecurityDescriptorQuarantinedPathsOmitted != 0 {
+		t.Fatal(result.SecurityDescriptorQuarantined, len(result.SecurityDescriptorQuarantinedPaths), result.SecurityDescriptorQuarantinedPathsOmitted)
+	}
+}
+
 func TestRestoreQuarantineSample(t *testing.T) {
-	var rs restoreSecurity
+	rs := restoreSecurity{samplePaths: true}
 	var result RestoreResult
 	for i := range 3000 {
 		rs.record(&result, fmt.Sprint(i), sdPlan{verdict: sdQuarantine})
