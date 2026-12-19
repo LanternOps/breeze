@@ -340,3 +340,41 @@ describe('AutomationRunHistory — loading from a source', () => {
     expect(toRunHistoryRun(apiRun('r', { devicesCancelled: 2 }), { id: 'a', name: 'n' }).devicesCancelled).toBe(2);
   });
 });
+
+describe('AutomationRunHistory — duration line (#14316)', () => {
+  const startedAt = '2026-01-01T06:00:00.000Z';
+  const expand = () => fireEvent.click(screen.getByTestId('run-status').closest('button')!);
+
+  it.each([
+    ['zero', '2026-01-01T06:00:00.000Z'],
+    ['negative', '2026-01-01T05:59:59.000Z'],
+  ])('a skipped run with a %s duration shows no duration line and no bare 0', (_name, completedAt) => {
+    const { container } = render(
+      <AutomationRunHistory runs={[run({ startedAt, completedAt, skipReason: AUTOMATION_RUN_SKIP_REASONS[0] })]} isOpen onClose={noop} />,
+    );
+    expand();
+    expect(screen.queryByText(/Duration:/)).not.toBeInTheDocument();
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    const bare: string[] = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.textContent?.trim() === '0') bare.push('0');
+    expect(bare).toEqual([]);
+  });
+
+  it('a skipped run that has a positive duration still shows none', () => {
+    render(<AutomationRunHistory runs={[run({ startedAt, completedAt: '2026-01-01T06:00:00.040Z' })]} isOpen onClose={noop} />);
+    expand();
+    expect(screen.queryByText(/Duration:/)).not.toBeInTheDocument();
+  });
+
+  it('a finished run with a positive duration shows it', () => {
+    render(<AutomationRunHistory runs={[run({ status: 'success', startedAt, completedAt: '2026-01-01T06:00:05.000Z' })]} isOpen onClose={noop} />);
+    expand();
+    expect(screen.getByText(/Duration:/)).toBeInTheDocument();
+  });
+
+  it('a finished run with a negative duration shows none', () => {
+    render(<AutomationRunHistory runs={[run({ status: 'success', startedAt, completedAt: '2026-01-01T05:59:58.000Z' })]} isOpen onClose={noop} />);
+    expand();
+    expect(screen.queryByText(/Duration:/)).not.toBeInTheDocument();
+  });
+});
