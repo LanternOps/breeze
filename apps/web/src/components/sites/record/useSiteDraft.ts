@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SiteRecordSite } from './SiteDevicesTab';
 
 /** The Details form's flat fields; the API's nested address/contact shape is mapped at save time. */
@@ -54,14 +54,17 @@ export function useSiteDraft(site: SiteRecordSite | null): SiteDraftState {
   const [hasUnsavedChanges, setUnsaved] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
 
+  // Re-seed per loaded site id only; a save re-seeds through markSaved. The
+  // latest site is read through a ref so the effect depends on the id alone.
+  const siteRef = useRef(site);
+  siteRef.current = site;
   const siteId = site?.id;
   useEffect(() => {
-    if (!site) return;
-    setDraft(draftFromSite(site));
+    const current = siteRef.current;
+    if (!current) return;
+    setDraft(draftFromSite(current));
     setUnsaved(false);
     setLastSavedAt(null);
-    // Re-seed per loaded site id only; a save re-seeds through markSaved.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [siteId]);
 
   const setField = useCallback<SiteDraftState['setField']>((key, value) => {
