@@ -1106,3 +1106,6 @@ export * from './networkPrinters';
 export * from './deviceList';
 export * from './deviceListManagementPosture';
 export * from './deviceListSecurityStatus';
+
+// Site record Overview counts (#14514 W08)
+export * from './siteSummary';
