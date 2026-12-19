@@ -45,6 +45,7 @@ var restoreSDPlatform = sdPlatform{
 // sdPlan is what the restore does with one entry's captured descriptor: the
 // applier to hand securefs, and the verdict that chose it.
 type sdPlan struct {
+	overflow    bool
 	missingFile bool
 	applier     *securefs.SecurityApplier
 	verdict     sdVerdict
@@ -94,7 +95,8 @@ type restoreSecurity struct {
 	table    [][]byte
 	hasTable bool
 	missing  int
-	failed   int
+	failed   permissionFailures
+	overflow int
 
 	// asCaptured skips the principal check (RestoreConfig.
 	// SecurityDescriptorsAsCaptured).
@@ -122,6 +124,9 @@ func newRestoreSecurity(encoded []string, entries []SnapshotFile, enabled bool) 
 	rs := &restoreSecurity{table: table, hasTable: len(encoded) > 0}
 	truncated, maxIndex := 0, 0
 	for _, e := range entries {
+		if e.Kind != KindSymlink && e.SDIndex == sdOverflow {
+			rs.hasTable = true
+		}
 		if e.Kind == KindSymlink || e.SDIndex <= len(table) {
 			continue
 		}
@@ -173,6 +178,9 @@ func (rs *restoreSecurity) forEntry(e SnapshotFile) []byte {
 func (rs *restoreSecurity) entryPlan(e SnapshotFile) sdPlan {
 	if !rs.hasTable || e.Kind == KindSymlink {
 		return sdPlan{}
+	}
+	if e.SDIndex == sdOverflow {
+		return sdPlan{applier: quarantineRequired(), verdict: sdQuarantine, overflow: true}
 	}
 	if e.SDIndex <= 0 {
 		// Files report success through record. The directory pass only
@@ -271,13 +279,17 @@ func (rs *restoreSecurity) record(result *RestoreResult, display string, p sdPla
 		return
 	}
 	if p.applier != nil && p.applier.Failure != nil && *p.applier.Failure != nil {
-		rs.failed++
+		rs.failed.record("Windows could not apply permissions to this item. Review access before sharing.", display, *p.applier.Failure)
 		return
 	}
 	switch p.verdict {
 	case sdQuarantine:
 		result.SecurityDescriptorQuarantined++
 		result.SecurityDescriptorQuarantinedPaths = append(result.SecurityDescriptorQuarantinedPaths, display)
+		if p.overflow {
+			rs.overflow++
+			return
+		}
 		rs.quarantined++
 		if rs.firstQuarantined == "" {
 			rs.firstQuarantined = display + ": " + p.reason
@@ -296,18 +308,21 @@ func (rs *restoreSecurity) record(result *RestoreResult, display string, p sdPla
 // from resolving the machine's domains.
 func (rs *restoreSecurity) finish() []string {
 	var out []string
-	if n := rs.missing + rs.failed; n > 0 {
-		items := "items"
-		if n == 1 {
-			items = "item"
-		}
+	rs.failed.summarize("apply")
+	if n := rs.missing + rs.failed.count; n > 0 {
 		reason := "because the backup did not contain permission details"
 		if rs.missing == 0 {
 			reason = "because Windows could not set the saved owner or permissions"
-		} else if rs.failed > 0 {
-			reason = fmt.Sprintf("(%d missing permission records, %d could not be applied)", rs.missing, rs.failed)
+		} else if rs.failed.count > 0 {
+			reason = fmt.Sprintf("(%d missing permission records, %d could not be applied)", rs.missing, rs.failed.count)
 		}
-		out = append(out, fmt.Sprintf("%d %s kept default permissions %s. Review owners and permissions before sharing the restored data.", n, items, reason))
+		if rs.failed.count > 0 {
+			reason += " (first: " + rs.failed.first + ")"
+		}
+		out = append(out, fmt.Sprintf("%s inherited permissions from the restore folder %s. Review owners and permissions before sharing the restored data.", itemCount(n), reason))
+	}
+	if rs.overflow > 0 {
+		out = append(out, fmt.Sprintf("Breeze restricted access to SYSTEM and Administrators for %s because the backup reached its permission table limit. Review access before sharing.", itemCount(rs.overflow)))
 	}
 	if rs.quarantined > 0 {
 		out = append(out, fmt.Sprintf("%d entries were restored with a restrictive access list (owner Administrators; SYSTEM and Administrators only) instead of their recorded security descriptor, which names principals this machine does not recognise or cannot be read (first: %s)", rs.quarantined, rs.firstQuarantined))

@@ -1301,15 +1301,8 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	var scanErr error
 	var fileCount int
 	if stream == nil {
-		files, reparseSkipped, scanErr = m.collectBackupFilesWithSkips(runCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude)
+		files, reparseSkipped, scanErr = m.collectWithPermissions(runCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude, &permissions)
 		fileCount = len(files)
-		if capturePermissions {
-			for _, f := range files {
-				if len(f.sd) == 0 && (f.kind == "" || f.kind == KindDir) {
-					permissions.unreadable++
-				}
-			}
-		}
 	} else {
 		stream.walk = newWalkSink(stream.workspace.Dir, stream.budget)
 		if vssSession != nil {
@@ -1318,7 +1311,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		if stream.source != nil {
 			reparseSkipped, scanErr = newReparseSkips(), stream.source(stream.walk)
 		} else {
-			reparseSkipped, scanErr = m.walkBackupFiles(scanCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude, stream.walk, stream)
+			reparseSkipped, scanErr = m.walkWithPermissions(scanCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude, stream.walk, &permissions, stream)
 		}
 		if stream.seed != nil && stream.seed.reconcile != nil && runCtx.Err() == nil {
 			if scanCtx.Err() != nil && (scanErr == nil || errors.Is(scanErr, errBackupStopped)) {
@@ -1341,9 +1334,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			if err := stream.walk.finish(); err != nil {
 				return failRun(err)
 			}
-			if c := stream.seed; capturePermissions && c != nil && c.reconcile == nil && stream.base != nil {
+			if c := stream.seed; capturePermissions && c != nil && stream.base != nil {
 				c.permissionRows = c.spool.New(c.sortBudget, walkLess)
-				c.permissions = newSDTable()
+				c.permissions = newFileSDTable()
 				defer func() { _ = c.permissionRows.Close() }()
 			}
 			var projected int64
@@ -1359,9 +1352,6 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 					if err := c.reconcile.mark(journalLookupKey(f), walkedPath); err != nil {
 						return err
 					}
-				}
-				if capturePermissions && len(f.sd) == 0 && (f.kind == "" || f.kind == KindDir) {
-					permissions.unreadable++
 				}
 				if c := stream.seed; c != nil && c.permissionRows != nil && (f.kind == "" || f.kind == KindDir) {
 					if err := c.recordPermissions(f); err != nil {
@@ -1794,9 +1784,8 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		}
 		if stream != nil && stream.seed != nil {
 			permissions.earlier = stream.seed.missingPriorSD
-			permissions.limited = stream.seed.limitedSD
-		} else if permissions.missing > 0 {
-			permissions.limited = permissions.missing > permissions.unreadable || len(snapshot.SecurityDescriptors) == maxSDSlots
+			permissions.kept = stream.seed.keptSD
+			permissions.rejected += stream.seed.mergeOverflow
 		}
 		if warning := permissions.warning(); warning != "" {
 			appendWarning(job, warning)
@@ -2252,6 +2241,10 @@ func fullModeBits(mode os.FileMode) uint32 {
 // backed up normally. The capture privileges are held for the walk by
 // collectBackupFilesFromPaths, not here.
 func (m *BackupManager) captureSD(path string) []byte {
+	return m.capturePermission(path, nil, &permissionReport{})
+}
+
+func (m *BackupManager) capturePermission(path string, table *sdTable, report *permissionReport) []byte {
 	if !m.config.CaptureSecurityDescriptors {
 		return nil
 	}
@@ -2261,7 +2254,15 @@ func (m *BackupManager) captureSD(path string) []byte {
 	}
 	sd, err := read(path)
 	if err != nil {
+		report.reads.record("Windows refused to read permissions for this item. Backup will continue.", path, err)
 		return nil
+	}
+	if table != nil && len(sd) > 0 {
+		slot := table.index(sd)
+		if slot == sdOverflow {
+			return []byte(overflowRecord)
+		}
+		return table.blobs[slot-1]
 	}
 	return sd
 }
@@ -2552,8 +2553,12 @@ func skipBackupDataFile(path string, info os.FileInfo) (skippedReparsePoint, boo
 // unhydrated cloud placeholders are skipped without being read (#7326,
 // placeholder.go). The returned *reparseSkips is never nil.
 func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string) ([]backupFile, *reparseSkips, error) {
+	return m.collectWithPermissions(ctx, paths, excl, journalDirs, &permissionReport{})
+}
+
+func (m *BackupManager) collectWithPermissions(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string, report *permissionReport) ([]backupFile, *reparseSkips, error) {
 	sink := &walkSink{}
-	skips, err := m.walkBackupFiles(ctx, paths, excl, journalDirs, sink)
+	skips, err := m.walkWithPermissions(ctx, paths, excl, journalDirs, sink, report)
 	if errors.Is(err, errBackupStopped) {
 		return sink.files, skips, err
 	}
@@ -2561,6 +2566,17 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 }
 
 func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string, sink *walkSink, streaming ...*streamRun) (*reparseSkips, error) {
+	return m.walkWithPermissions(ctx, paths, excl, journalDirs, sink, &permissionReport{}, streaming...)
+}
+
+func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string, sink *walkSink, permissions *permissionReport, streaming ...*streamRun) (*reparseSkips, error) {
+	var table *sdTable
+	if m.config.CaptureSecurityDescriptors && !m.config.SystemStateEnabled {
+		table = newFileSDTable()
+		defer func() { permissions.rejected = table.overflow }()
+	}
+	defer func() { permissions.reads.summarize("read") }()
+	capture := func(name string) []byte { return m.capturePermission(name, table, permissions) }
 	skips := newReparseSkips()
 	release := m.enterBackupWalk()
 	defer release()
@@ -2676,7 +2692,7 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 				modeBits:     fullModeBits(info.Mode()),
 				owner:        fileOwner(info),
 				winAttrs:     winFileAttrs(info),
-				sd:           m.captureSD(cleanRoot),
+				sd:           capture(cleanRoot),
 			}); err != nil {
 				return skips, err
 			}
@@ -2874,7 +2890,7 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 				modeBits:     fullModeBits(info.Mode()),
 				owner:        fileOwner(info),
 				winAttrs:     winFileAttrs(info),
-				sd:           m.captureSD(path),
+				sd:           capture(path),
 			})
 		}, func(path string) error {
 			if len(dirs) == 0 || dirs[len(dirs)-1].path != path {
@@ -2924,7 +2940,7 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 			return add(backupFile{
 				sourcePath: d.path, snapshotPath: snapshotPath, modTime: info.ModTime(), mode: info.Mode(),
 				kind: KindDir, modeBits: fullModeBits(info.Mode()), owner: owner, placeholder: d.forced,
-				winAttrs: winFileAttrs(info), sd: m.captureSD(d.path),
+				winAttrs: winFileAttrs(info), sd: capture(d.path),
 			})
 		})
 		if err != nil {

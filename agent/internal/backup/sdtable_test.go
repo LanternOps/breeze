@@ -113,24 +113,24 @@ func TestSecurityInfoForSD(t *testing.T) {
 }
 
 func TestDescriptorLimits(t *testing.T) {
-	table := newSDTable()
-	for i := range 16384 {
+	table := newFileSDTable()
+	for i := range 65536 {
 		if table.index([]byte{byte(i), byte(i >> 8)}) != i+1 {
 			t.Fatal(i)
 		}
 	}
-	if table.index([]byte("additional")) != 0 || table.index([]byte{0, 0}) != 1 {
+	if table.index([]byte("additional")) != -1 || table.index([]byte{0, 0}) != 1 {
 		t.Error("slot limit or reuse")
 	}
-	table = newSDTable()
-	for i := range 128 {
+	table = newFileSDTable()
+	for i := range 512 {
 		b := make([]byte, 65536)
-		b[0] = byte(i)
+		b[0], b[1] = byte(i), byte(i>>8)
 		if table.index(b) != i+1 {
 			t.Fatal(i)
 		}
 	}
-	if table.index([]byte("additional")) != 0 {
+	if table.index([]byte("additional")) != -1 {
 		t.Error("byte limit")
 	}
 }

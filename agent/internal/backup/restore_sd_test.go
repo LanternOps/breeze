@@ -147,7 +147,7 @@ func TestSDBytesAt(t *testing.T) {
 func sdWarnings(warnings []string) []string {
 	var out []string
 	for _, w := range warnings {
-		if strings.Contains(w, "security descriptor") || strings.Contains(w, "kept default permissions") {
+		if strings.Contains(w, "security descriptor") || strings.Contains(w, "inherited permissions from the restore folder") {
 			out = append(out, w)
 		}
 	}
@@ -236,7 +236,7 @@ func TestRestoreSecurity_MissingAndTruncated(t *testing.T) {
 	}
 	// The 2 out-of-range entries are counted ONCE, in the truncation warning
 	// above — never again in the missing-SD aggregate.
-	if !strings.HasPrefix(fin[0], "2 items kept default permissions because the backup did not contain permission details") {
+	if !strings.HasPrefix(fin[0], "2 items inherited permissions from the restore folder because the backup did not contain permission details") {
 		t.Errorf("aggregate warning = %q, want 2 entries (the SDIndex-0 ones; truncated entries and symlinks excluded)", fin[0])
 	}
 }
@@ -401,7 +401,7 @@ func TestRestore_SDWiring(t *testing.T) {
 		switch {
 		case strings.HasPrefix(w, "1 entries were restored with a restrictive access list") && strings.Contains(w, "f5.txt") && strings.Contains(w, "injected invalid descriptor"):
 			invalidWarn++
-		case strings.HasPrefix(w, "3 items kept default permissions") && strings.Contains(w, "2 missing") && strings.Contains(w, "1 could not be applied"):
+		case strings.HasPrefix(w, "3 items inherited permissions from the restore folder") && strings.Contains(w, "2 missing") && strings.Contains(w, "1 could not be applied"):
 			aggWarn++
 		default:
 			t.Errorf("unexpected security-descriptor warning %q", w)
@@ -458,7 +458,7 @@ func TestRestore_PermissionFailuresSummarized(t *testing.T) {
 	if err != nil || result.FilesRestored != 3 || result.FilesFailed != 0 {
 		t.Fatalf("restore = %+v, %v", result, err)
 	}
-	if w := sdWarnings(result.Warnings); len(w) != 1 || !strings.Contains(w[0], "3 items kept default permissions") {
+	if w := sdWarnings(result.Warnings); len(w) != 1 || !strings.Contains(w[0], "3 items inherited permissions from the restore folder") || !strings.Contains(w[0], "first: ") || !strings.Contains(w[0], "first: injected apply failure") {
 		t.Fatalf("warnings = %v", result.Warnings)
 	}
 }
@@ -466,17 +466,25 @@ func TestRestore_PermissionFailuresSummarized(t *testing.T) {
 // Pin the fields consumed by format-3 agents independently of the current
 // Snapshot type so a rename or change to the index base breaks this test.
 func TestRestore_LegacyDescriptorReader(t *testing.T) {
-	table := newSDTable()
-	slot := table.index([]byte("captured"))
-	s := Snapshot{FormatVersion: manifestFormatFidelity, SecurityDescriptors: table.encoded(), Files: []SnapshotFile{
-		{SourcePath: "folder", Kind: KindDir, SDIndex: slot},
-		{SourcePath: "folder/file", BackupPath: "object", SDIndex: slot},
-		{SourcePath: "folder/older", BackupPath: "older"},
-	}}
-	data, err := json.Marshal(s)
+	m := NewBackupManager(BackupConfig{CaptureSecurityDescriptors: true})
+	m.readSecurity = func(name string) ([]byte, error) { return []byte(name), nil }
+	table := newFileSDTable()
+	report := &permissionReport{}
+	captured := m.capturePermission("captured", table, report)
+	table.rawBytes = maxSDBytes
+	overflow := m.capturePermission("extra", table, report)
+	files := []backupFile{
+		{sourcePath: "folder", snapshotPath: "folder", kind: KindDir, sd: captured},
+		{sourcePath: writeTempFile(t, "a"), snapshotPath: "folder/file", size: 1, sd: captured},
+		{sourcePath: writeTempFile(t, "b"), snapshotPath: "folder/older", size: 1},
+		{sourcePath: writeTempFile(t, "c"), snapshotPath: "folder/extra", size: 1, sd: overflow},
+	}
+	provider := newMockProvider()
+	s, err := createSnapshotWithProgress(t.Context(), provider, files, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	data := provider.files["snapshots/"+s.ID+"/"+snapshotManifestKey]
 	var legacy struct {
 		FormatVersion       int      `json:"formatVersion"`
 		SecurityDescriptors []string `json:"securityDescriptors"`
@@ -489,13 +497,25 @@ func TestRestore_LegacyDescriptorReader(t *testing.T) {
 	if err := json.Unmarshal(data, &legacy); err != nil {
 		t.Fatal(err)
 	}
-	if legacy.FormatVersion != 3 || len(legacy.Files) != 3 || legacy.Files[0].Kind != "dir" || legacy.Files[1].BackupPath != "object" || legacy.Files[2].SDIndex != 0 {
+	if legacy.FormatVersion != 3 || len(legacy.Files) != 4 || legacy.Files[0].Kind != "dir" || legacy.Files[1].BackupPath == "" || legacy.Files[2].SDIndex != 0 {
 		t.Fatalf("legacy manifest %+v", legacy)
 	}
-	for _, entry := range legacy.Files[:2] {
+	if legacy.Files[3].SDIndex != -1 {
+		t.Fatal(legacy.Files)
+	}
+	missing := 0
+	for _, entry := range legacy.Files {
+		// Previous entryPlan treated all nonpositive indexes as missing.
+		if entry.SDIndex <= 0 {
+			missing++
+			continue
+		}
 		if entry.SDIndex != 1 || len(legacy.SecurityDescriptors) != 1 || legacy.SecurityDescriptors[entry.SDIndex-1] != base64.StdEncoding.EncodeToString([]byte("captured")) {
 			t.Fatalf("legacy descriptor for %+v in %v", entry, legacy.SecurityDescriptors)
 		}
+	}
+	if missing != 2 {
+		t.Fatal(missing)
 	}
 }
 
@@ -507,7 +527,27 @@ func TestRestoreMissingPermissionsCountOnlyInstalledFiles(t *testing.T) {
 	_ = rs.entryPlan(SnapshotFile{SourcePath: "failed"})
 	plan := rs.entryPlan(SnapshotFile{SourcePath: "installed"})
 	rs.record(&RestoreResult{}, "installed", plan)
-	if got := rs.finish(); len(got) != 1 || !strings.Contains(got[0], "1 item kept default permissions") {
+	if got := rs.finish(); len(got) != 1 || !strings.Contains(got[0], "1 item inherited permissions from the restore folder") {
 		t.Fatal(got)
+	}
+}
+
+func TestOverflowRestore(t *testing.T) {
+	calls := recordingSecurityApplier(t, func() sdApplyCall { return sdApplyCall{} })
+	orig := restoreAppliesSecurityDescriptors
+	t.Cleanup(func() { restoreAppliesSecurityDescriptors = orig })
+	restoreAppliesSecurityDescriptors = true
+	provider, id := setupRestoreTestSnapshotWithSDEntries(t, []sdTestFile{{name: "limited", content: "one", sdIndex: -1}}, nil, nil)
+	result, err := RestoreFromSnapshot(provider, RestoreConfig{SnapshotID: id, TargetPath: t.TempDir()}, nil)
+	if err != nil || result.SecurityDescriptorQuarantined != 1 || len(*calls) != 1 || (*calls)[0].sd != "quarantine" || !strings.Contains(strings.Join(result.Warnings, " "), "1 item") || !strings.Contains(strings.Join(result.Warnings, " "), "limit") {
+		t.Fatalf("%+v %v calls %v", result, err, *calls)
+	}
+}
+
+func TestDirectoryPermissionOpenError(t *testing.T) {
+	var failure error
+	err := securefs.ApplyDirSecurity(t.TempDir(), "absent", securefs.SecurityApplier{Failure: &failure, Apply: func(uintptr) error { t.Fatal("unexpected apply"); return nil }})
+	if err == nil || failure != nil {
+		t.Fatal(err, failure)
 	}
 }

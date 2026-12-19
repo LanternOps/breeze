@@ -216,12 +216,14 @@ func ApplyDirSecurity(base, relative string, sec SecurityApplier) error {
 	if sec.Apply == nil {
 		return errors.New("security applier has no Apply function")
 	}
-	err = applyDirSecurity(base, clean, sec)
 	if !sec.Required && sec.Failure != nil {
-		*sec.Failure = err
-		return nil
+		apply := sec.Apply
+		sec.Apply = func(h uintptr) error {
+			*sec.Failure = apply(h)
+			return nil
+		}
 	}
-	return err
+	return applyDirSecurity(base, clean, sec)
 }
 
 // InstallSymlink recreates a symbolic link beneath base, relative to the pinned

@@ -246,7 +246,7 @@ func TestRestore_AppliesSecurityDescriptor(t *testing.T) {
 	}
 	agg := 0
 	for _, w := range result.Warnings {
-		if strings.HasPrefix(w, "1 item kept default permissions because the backup did not contain permission details") {
+		if strings.HasPrefix(w, "1 item inherited permissions from the restore folder because the backup did not contain permission details") {
 			agg++
 		}
 	}

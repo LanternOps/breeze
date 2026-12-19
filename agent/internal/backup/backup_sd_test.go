@@ -1,16 +1,21 @@
 package backup
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
 func TestDirNeedsEntry_SDCaptureForcesWindowsNonEmptyDirEntry(t *testing.T) {
@@ -266,11 +271,12 @@ func TestCapturePermissionWarning(t *testing.T) {
 	m.config.CaptureSecurityDescriptors = true
 	m.readSecurity = func(string) ([]byte, error) { return nil, os.ErrPermission }
 	job, err := m.RunBackupContext(t.Context(), nil)
-	if err != nil || job.ErrorCount != 0 || p.puts.Load() != 2 || strings.Count(job.Warning, "2 items were saved without their permissions") != 1 || !strings.Contains(job.Warning, "read") || strings.Contains(job.Warning, "limit") {
+	if err != nil || job.ErrorCount != 0 || p.puts.Load() != 2 || strings.Count(job.Warning, "2 items were saved without their permissions") != 1 || !strings.Contains(job.Warning, "first: ") || !strings.Contains(job.Warning, os.ErrPermission.Error()) || strings.Contains(job.Warning, "SYSTEM") || strings.Contains(job.Warning, "limit") {
 		t.Fatalf("job=%+v err=%v", job, err)
 	}
 }
 
+// Pins existing refresh behavior for ordinary incremental references.
 func TestIncrementalRefreshPermissions(t *testing.T) {
 	src := t.TempDir()
 	file := createTempFile(t, src, "same", "data")
@@ -323,12 +329,12 @@ func TestCapturePermissionLimitWarning(t *testing.T) {
 	m.config.CaptureSecurityDescriptors = true
 	m.readSecurity = func(name string) ([]byte, error) {
 		if filepath.Base(name) == "new" {
-			return make([]byte, 8<<20), nil
+			return make([]byte, (32<<20)+1), nil
 		}
 		return []byte("another"), nil
 	}
 	job, err := m.RunBackupContext(t.Context(), nil)
-	if err != nil || job.ErrorCount != 0 || p.puts.Load() != 2 || len(job.Snapshot.SecurityDescriptors) != 1 || !strings.Contains(job.Warning, "1 item was saved without its permissions") || !strings.Contains(job.Warning, "limit") || strings.Contains(job.Warning, "SYSTEM") {
+	if err != nil || job.ErrorCount != 0 || p.puts.Load() != 2 || len(job.Snapshot.SecurityDescriptors) != 1 || !strings.Contains(job.Warning, "1 item") || !strings.Contains(job.Warning, "Administrators") || !strings.Contains(job.Warning, "Older agents") || !strings.Contains(job.Warning, "limit") || strings.Contains(job.Warning, "runs as SYSTEM") {
 		t.Fatalf("job=%+v err=%v", job, err)
 	}
 }
@@ -342,7 +348,7 @@ func TestCapturePermissionMixedWarning(t *testing.T) {
 	m.readSecurity = func(name string) ([]byte, error) {
 		switch filepath.Base(name) {
 		case "a":
-			return make([]byte, 8<<20), nil
+			return make([]byte, (32<<20)+1), nil
 		case "b":
 			return []byte("another"), nil
 		default:
@@ -350,7 +356,50 @@ func TestCapturePermissionMixedWarning(t *testing.T) {
 		}
 	}
 	job, err := m.RunBackupContext(t.Context(), nil)
-	if err != nil || job.ErrorCount != 0 || !strings.Contains(job.Warning, "2 items were saved without their permissions") || !strings.Contains(job.Warning, "limit") || !strings.Contains(job.Warning, "SYSTEM") {
+	if err != nil || job.ErrorCount != 0 || !strings.Contains(job.Warning, "1 item was saved without its permissions") || !strings.Contains(job.Warning, "limit") || !strings.Contains(job.Warning, "first: ") {
 		t.Fatalf("job=%+v err=%v", job, err)
+	}
+}
+
+func TestWholeMachinePermissionCapacity(t *testing.T) {
+	root := t.TempDir()
+	m := NewBackupManager(BackupConfig{SystemStateEnabled: true, CaptureSecurityDescriptors: true})
+	whole := make([]byte, (32<<20)+1)
+	m.readSecurity = func(string) ([]byte, error) { return whole, nil }
+	file := createTempFile(t, root, "file", "data")
+	files, err := m.collectBackupFilesFromPaths(t.Context(), []string{file}, nil, nil)
+	if err != nil || len(files) != 1 {
+		t.Fatal(err)
+	}
+	tbl := newSDTable()
+	if tbl.index(files[0].sd) != 1 || !bytes.Equal(tbl.blobs[0], whole) {
+		t.Fatal("whole-machine descriptor omitted")
+	}
+}
+
+func TestPermissionFailureLogCap(t *testing.T) {
+	var buf bytes.Buffer
+	old := log
+	t.Cleanup(func() { log = old })
+	log = slog.New(slog.NewTextHandler(&buf, nil))
+	root := t.TempDir()
+	for i := range 13 {
+		createTempFile(t, root, fmt.Sprintf("item%02d", i), "x")
+	}
+	m := NewBackupManager(BackupConfig{Provider: newMockProvider(), Paths: []string{root}, StagingDir: privateStreamStage(t, t.TempDir()), CaptureSecurityDescriptors: true})
+	m.readSecurity = func(string) ([]byte, error) { return nil, os.ErrPermission }
+	job, err := m.RunBackupContext(t.Context(), nil)
+	if err != nil || !strings.Contains(job.Warning, "13 items") || strings.Count(buf.String(), "Windows refused to read permissions for this item") != 10 || !strings.Contains(buf.String(), "3 additional") {
+		t.Errorf("capture: %v %s", err, job.Warning)
+	}
+	buf.Reset()
+	rs, _ := newRestoreSecurity([]string{"YQ=="}, nil, true)
+	failure := errors.New("apply failed")
+	for range 13 {
+		rs.record(&RestoreResult{}, "item", sdPlan{applier: &securefs.SecurityApplier{Failure: &failure}})
+	}
+	w := rs.finish()
+	if len(w) != 1 || !strings.Contains(w[0], "first: item: apply failed") || strings.Count(buf.String(), "Windows could not apply permissions to this item") != 10 || !strings.Contains(buf.String(), "3 additional") {
+		t.Errorf("apply: %v", w)
 	}
 }
