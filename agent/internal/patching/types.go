@@ -92,3 +92,17 @@ type PatchProvider interface {
 	Uninstall(patchID string) error
 	GetInstalled() ([]InstalledPatch, error)
 }
+
+// CompleteInstalledLister is implemented by a provider whose installed listing
+// can be a complete one: everything currently installed from that provider,
+// not a recent-history window and not a capped or partial sample. Only a
+// complete listing lets the server mark installed rows the device no longer
+// reports as missing (#14480).
+//
+// GetInstalledWithCompleteness is GetInstalled plus whether THIS run's listing
+// is complete. A run the provider cannot vouch for (a cut-short command, rows
+// it could not read, a capped list) returns its items with complete=false and
+// no error, so an ordinary incomplete run is not reported as a failure.
+type CompleteInstalledLister interface {
+	GetInstalledWithCompleteness() (installed []InstalledPatch, complete bool, err error)
+}

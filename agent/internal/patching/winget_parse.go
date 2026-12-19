@@ -126,10 +126,20 @@ func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
 //	----------------------------------------------------
 //	Mozilla Firefox Mozilla.Firefox     128.0     winget
 func parseWingetListOutput(output string) []InstalledPatch {
+	installed, _ := parseWingetListOutputCounted(output)
+	return installed
+}
+
+// parseWingetListOutputCounted is parseWingetListOutput that also counts the
+// non-blank table rows it dropped because no valid Id could be read from them
+// (a cell winget cut short with "…", or a wide character that shifted the
+// byte-offset columns). Those packages are still installed (#14480).
+func parseWingetListOutputCounted(output string) ([]InstalledPatch, int) {
 	cols := findColumnBoundaries(output, []string{"Name", "Id", "Version"})
 	if cols == nil {
-		return nil
+		return nil, 0
 	}
+	rejected := 0
 
 	var installed []InstalledPatch
 	scanner := bufio.NewScanner(strings.NewReader(output))
@@ -151,6 +161,7 @@ func parseWingetListOutput(output string) []InstalledPatch {
 
 		name, id, version := extractListColumns(line, cols)
 		if id == "" || !validWingetPkgID.MatchString(id) {
+			rejected++
 			continue
 		}
 
@@ -161,7 +172,7 @@ func parseWingetListOutput(output string) []InstalledPatch {
 		})
 	}
 
-	return installed
+	return installed, rejected
 }
 
 // columnPositions holds the start positions of known columns in winget table output.
