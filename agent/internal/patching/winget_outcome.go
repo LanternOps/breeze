@@ -1,0 +1,339 @@
+package patching
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Outcome vocabulary of a verified install (#14130, spec §6.1). Only
+// OutcomeMissing is damage.
+const (
+	// OutcomeUpdated: present after, and winget no longer offers the version
+	// it offered before.
+	OutcomeUpdated = "updated"
+	// OutcomeUnchanged: present after, same installed version, same offer.
+	OutcomeUnchanged = "unchanged"
+	// OutcomeMissing: present before; absent after on every read and every
+	// Uninstall key recorded before is gone.
+	OutcomeMissing = "missing"
+	// OutcomeOther: present after, but neither updated nor unchanged.
+	OutcomeOther = "other"
+	// OutcomeUnverified: anything that could not be told.
+	OutcomeUnverified = "unverified"
+)
+
+// After a negative after-read the package is read again at these offsets from
+// that first read (+15 s, +60 s): some installers return before they finish.
+var afterReadRetryOffsets = []time.Duration{15 * time.Second, 60 * time.Second}
+
+// VerifiedInstallRequest is one package of an install_patches command sent
+// with outcomeVerification >= 1.
+type VerifiedInstallRequest struct {
+	CommandID        string
+	PackageID        string
+	ExpectedVersion  string // the server's version from its last scan; echoed, never acted on
+	HeldVersions     []string
+	RestoreOnMissing bool
+	PatchRef         map[string]string // id, source, externalId, title; kept in the snapshot
+	// BeforeInstall is the restore-point hook. It is called once, and only
+	// when an install is about to run (never for a held skip).
+	BeforeInstall func()
+}
+
+// RestoreReport describes the one restore attempt after a missing outcome.
+type RestoreReport struct {
+	Attempted         bool
+	Version           string
+	Result            string // RestoreResultRestored | RestoreResultFailed
+	WingetCode        string
+	InstallerExitCode *int
+}
+
+// Restore results.
+const (
+	RestoreResultRestored = "restored"
+	RestoreResultFailed   = "failed"
+)
+
+// VerifiedInstallResult is a verified install's result. It never collapses to
+// a bare error: Err carries what Install would have returned, and the
+// structured fields survive every path (spec §6.3).
+type VerifiedInstallResult struct {
+	InstallResult // PatchID, Provider, Skipped, SkipReason, RebootRequired, Message
+	Err           error
+
+	Outcome           string
+	FromVersion       string // installed version in the before-read, "" if unread
+	ExpectedVersion   string
+	ActedVersion      string // the version pinned; "" when nothing was pinned or run
+	ToVersion         string // installed version in the after-read
+	WingetCode        string // last install invocation, "0x%08X"; "" when none returned
+	InstallerExitCode *int   // only when winget printed one
+	TimedOut          bool
+	Restore           *RestoreReport
+}
+
+var _ VerifiedInstaller = (*SystemWingetProvider)(nil)
+
+// classifyOutcome applies spec §6.1. Only winget's own before and after views
+// are compared; no registry version is ever compared with a winget one, and no
+// version string is normalised (the same release can read "24.09" from an EXE
+// install and "24.09.00.0" from an MSI one).
+func classifyOutcome(before, after PackageRead, registryRecorded, registryGone bool) string {
+	switch {
+	case before.State != PackagePresent:
+		return OutcomeUnverified
+	case after.State == PackageUnknown:
+		return OutcomeUnverified
+	case after.State == PackageAbsent && registryRecorded && registryGone:
+		return OutcomeMissing
+	case after.State == PackageAbsent:
+		return OutcomeUnverified
+	case before.AvailableVersion != "" && after.AvailableVersion != before.AvailableVersion:
+		return OutcomeUpdated
+	case before.InstalledVersion != "" && before.InstalledVersion == after.InstalledVersion &&
+		before.AvailableVersion != "" && after.AvailableVersion == before.AvailableVersion:
+		return OutcomeUnchanged
+	default:
+		return OutcomeOther
+	}
+}
+
+// SetSnapshotStore sets where before-reads are kept. nil keeps nothing on
+// disk: outcomes are still classified, but a restart mid-install loses them.
+func (p *SystemWingetProvider) SetSnapshotStore(s SnapshotStore) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.snapshots = s
+}
+
+func (p *SystemWingetProvider) snapshotStore() SnapshotStore {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.snapshots
+}
+
+func (p *SystemWingetProvider) saveSnapshot(snap OutcomeSnapshot) {
+	store := p.snapshotStore()
+	if store == nil {
+		return
+	}
+	if err := store.Save(snap); err != nil {
+		// The install still runs: the outcome is classified in memory, and only
+		// a restart before the after-read would lose it.
+		log.Warn("saving patch outcome snapshot failed; continuing without it",
+			"package", snap.PackageID, "phase", snap.Phase, "error", err.Error())
+	}
+}
+
+func (p *SystemWingetProvider) deleteSnapshot(snap OutcomeSnapshot) {
+	store := p.snapshotStore()
+	if store == nil {
+		return
+	}
+	if err := store.Delete(snap.CommandID, snap.Provider, snap.PackageID); err != nil {
+		log.Warn("deleting patch outcome snapshot failed", "package", snap.PackageID, "error", err.Error())
+	}
+}
+
+func (p *SystemWingetProvider) sleepFor(d time.Duration) {
+	if p.sleep == nil {
+		time.Sleep(d)
+		return
+	}
+	p.sleep(d)
+}
+
+// recordRegistry returns the Uninstall keys of the app winget associates with
+// the package. A read error records nothing, which can only make a later
+// negative unverified, never missing.
+func recordRegistry(before PackageRead) []RegistryRef {
+	if before.State != PackagePresent {
+		return nil
+	}
+	refs, err := matchUninstallEntries(before.Name)
+	if err != nil {
+		log.Warn("reading Uninstall keys for a verified install failed; a missing outcome cannot be corroborated",
+			"error", err.Error())
+		return nil
+	}
+	return refs
+}
+
+// heldVersion reports whether v is on held (trimmed, case-insensitive).
+func heldVersion(v string, held []string) bool {
+	v = strings.TrimSpace(v)
+	for _, h := range held {
+		if strings.EqualFold(strings.TrimSpace(h), v) {
+			return true
+		}
+	}
+	return false
+}
+
+func anyHeld(held []string) bool {
+	for _, h := range held {
+		if strings.TrimSpace(h) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// InstallVerified reads the package, checks the version winget offers against
+// the held list, installs exactly that version, reads again on every exit path
+// and classifies the result (#14130).
+func (p *SystemWingetProvider) InstallVerified(req VerifiedInstallRequest) VerifiedInstallResult {
+	id := req.PackageID
+	res := VerifiedInstallResult{
+		InstallResult:   InstallResult{PatchID: id, Provider: "winget"},
+		Outcome:         OutcomeUnverified,
+		ExpectedVersion: req.ExpectedVersion,
+	}
+	if !validWingetPkgID.MatchString(id) {
+		res.Err = fmt.Errorf("invalid winget package ID: %q", id)
+		return res
+	}
+	if p.isUserScopeOnly(id) {
+		res.Err = p.errUserScopeInstallUnsupported("install", id)
+		return res
+	}
+
+	before := p.ReadPackage(id)
+	res.FromVersion = before.InstalledVersion
+	snap := OutcomeSnapshot{
+		CommandID:        req.CommandID,
+		Provider:         "winget",
+		PackageID:        id,
+		PatchRef:         req.PatchRef,
+		Before:           before,
+		Registry:         recordRegistry(before),
+		ExpectedVersion:  req.ExpectedVersion,
+		RestoreOnMissing: req.RestoreOnMissing,
+		Phase:            SnapshotPhaseBefore,
+	}
+	p.saveSnapshot(snap)
+
+	offered := strings.TrimSpace(before.AvailableVersion)
+	switch {
+	case offered != "" && heldVersion(offered, req.HeldVersions):
+		p.deleteSnapshot(snap)
+		res.Skipped = true
+		res.SkipReason = SkipReasonVersionHeld
+		res.Message = fmt.Sprintf("version %s of %s is held; nothing was installed", offered, id)
+		return res
+	case offered == "" && anyHeld(req.HeldVersions):
+		p.deleteSnapshot(snap)
+		res.Skipped = true
+		res.SkipReason = SkipReasonVersionUnreadable
+		res.Message = fmt.Sprintf("versions of %s are held and the version winget offers could not be read; nothing was installed", id)
+		return res
+	}
+
+	if req.BeforeInstall != nil {
+		req.BeforeInstall()
+	}
+	snap.Phase = SnapshotPhaseInstalling
+	snap.ActedVersion = offered
+	snap.SavedAt = time.Time{}
+	p.saveSnapshot(snap)
+	res.ActedVersion = offered
+
+	installRes, attempt, err := p.installSequence(id, offered)
+	if installRes.PatchID != "" {
+		res.InstallResult = installRes
+	}
+	res.Err = err
+	res.TimedOut = attempt.timedOut
+	if attempt.ran {
+		res.WingetCode = formatWingetCode(attempt.code)
+		res.InstallerExitCode = parseInstallerExitCode(attempt.output)
+	}
+	return p.settle(snap, res)
+}
+
+// settle runs the after-reads, classifies against the snapshot's before-read
+// and, unless the result must be settled again after a reboot, deletes the
+// snapshot.
+func (p *SystemWingetProvider) settle(snap OutcomeSnapshot, res VerifiedInstallResult) VerifiedInstallResult {
+	after := p.readAfter(snap)
+	gone := false
+	if after.State == PackageAbsent && len(snap.Registry) > 0 {
+		var err error
+		gone, err = registryRefsGone(snap.Registry)
+		if err != nil {
+			log.Warn("reading Uninstall keys after a verified install failed; not treating the package as missing",
+				"package", snap.PackageID, "error", err.Error())
+			gone = false
+		}
+	}
+	res.ToVersion = after.InstalledVersion
+	res.Outcome = classifyOutcome(snap.Before, after, len(snap.Registry) > 0, gone)
+	log.Info("verified install outcome", "package", snap.PackageID, "outcome", res.Outcome,
+		"fromVersion", res.FromVersion, "actedVersion", res.ActedVersion, "toVersion", res.ToVersion,
+		"wingetCode", res.WingetCode, "timedOut", res.TimedOut)
+
+	// The installer may finish, or fail, only after the reboot; the server's
+	// sweep sends verify_packages once it has happened and the snapshot is
+	// settled then (spec §6.2).
+	if res.RebootRequired && (res.Outcome == OutcomeUnverified || res.Outcome == OutcomeUnchanged) {
+		return res
+	}
+	p.deleteSnapshot(snap)
+	return res
+}
+
+// readAfter reads the package, and after a negative read reads again at
+// +15 s and +60 s, stopping at the first read that is not absent. The re-reads
+// run only when the outcome could be missing (present before, Uninstall keys
+// recorded): otherwise no re-read can change it.
+func (p *SystemWingetProvider) readAfter(snap OutcomeSnapshot) PackageRead {
+	after := p.ReadPackage(snap.PackageID)
+	if after.State != PackageAbsent || snap.Before.State != PackagePresent || len(snap.Registry) == 0 {
+		return after
+	}
+	var waited time.Duration
+	for _, at := range afterReadRetryOffsets {
+		p.sleepFor(at - waited)
+		waited = at
+		after = p.ReadPackage(snap.PackageID)
+		if after.State != PackageAbsent {
+			return after
+		}
+	}
+	return after
+}
+
+// installerExitCodeLine matches winget's English "Installer failed with exit
+// code: <n>" line. The lab saw no installer failure, so this format is not
+// captured; anything it does not match leaves the code unset.
+var installerExitCodeLine = regexp.MustCompile(`(?i)installer failed with exit code:?\s*(0x[0-9a-f]{1,8}|-?[0-9]{1,10})\b`)
+
+// parseInstallerExitCode returns the installer's own exit code when winget
+// printed one, else nil. A hex code is read as a signed 32-bit value, the way
+// Windows reports it.
+func parseInstallerExitCode(output string) *int {
+	m := installerExitCodeLine.FindStringSubmatch(output)
+	if m == nil {
+		return nil
+	}
+	raw := strings.ToLower(m[1])
+	var v int
+	if hex, ok := strings.CutPrefix(raw, "0x"); ok {
+		u, err := strconv.ParseUint(hex, 16, 32)
+		if err != nil {
+			return nil
+		}
+		v = int(int32(uint32(u)))
+	} else {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || n < -(1<<31) || n > (1<<32)-1 {
+			return nil
+		}
+		v = int(n)
+	}
+	return &v
+}
