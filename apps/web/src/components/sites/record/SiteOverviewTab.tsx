@@ -96,7 +96,6 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
       const n = pick(summaryState.summary);
       return typeof n === 'number' ? { count: n, zeroLabel } : {};
     };
-    const none = (key: string) => t(`siteRecord.overview.${key}`);
     // A breakdown is drawn only for a non-zero part; a failed read draws none (the tile's Retry stands for them).
     const subsOf = (parts: Array<{ id: string; label: string; href: string | null; count: number | undefined }>): JumpOff['subCounts'] =>
       parts.filter((p) => typeof p.count === 'number' && p.count > 0);
@@ -116,11 +115,11 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         href: siteDevicesClassTab(site, 'all'),
         icon: <Monitor className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'devices', action: 'read' },
-        ...countOf((x) => (x.devices ? x.devices.agent + x.devices.network + x.devices.manual : undefined), none('noDevices')),
+        ...countOf((x) => (x.devices ? x.devices.agent + x.devices.network + x.devices.manual : undefined), t('siteRecord.overview.noDevices')),
         subCounts: subsOf([
-          { id: 'agent', label: none('subAgent'), href: siteDevicesClassTab(site, 'agent'), count: devices?.agent },
-          { id: 'network', label: none('subNetwork'), href: siteDevicesClassTab(site, 'network'), count: devices?.network },
-          { id: 'manual', label: none('subManual'), href: siteDevicesClassTab(site, 'manual'), count: devices?.manual },
+          { id: 'agent', label: t('siteRecord.overview.subAgent'), href: siteDevicesClassTab(site, 'agent'), count: devices?.agent },
+          { id: 'network', label: t('siteRecord.overview.subNetwork'), href: siteDevicesClassTab(site, 'network'), count: devices?.network },
+          { id: 'manual', label: t('siteRecord.overview.subManual'), href: siteDevicesClassTab(site, 'manual'), count: devices?.manual },
         ]),
       },
       {
@@ -129,7 +128,7 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         href: sitePoliciesTab(site.id),
         icon: <FileText className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'devices', action: 'read' },
-        ...countOf((x) => x.policies?.assignedHere, none('noPolicies')),
+        ...countOf((x) => x.policies?.assignedHere, t('siteRecord.overview.noPolicies')),
       },
       {
         // Tickets on the site's devices (#14528); device-less tickets are not in it.
@@ -152,10 +151,10 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         href: siteAlerts(site.id),
         icon: <Bell className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'alerts', action: 'read' },
-        ...countOf((x) => x.alerts?.open, none('noOpenAlerts')),
+        ...countOf((x) => x.alerts?.open, t('siteRecord.overview.noOpenAlerts')),
         subCounts: subsOf([
-          { id: 'critical', label: none('subCritical'), href: siteAlertsBySeverity(site.id, 'critical'), count: alerts?.critical },
-          { id: 'high', label: none('subHigh'), href: siteAlertsBySeverity(site.id, 'high'), count: alerts?.high },
+          { id: 'critical', label: t('siteRecord.overview.subCritical'), href: siteAlertsBySeverity(site.id, 'critical'), count: alerts?.critical },
+          { id: 'high', label: t('siteRecord.overview.subHigh'), href: siteAlertsBySeverity(site.id, 'high'), count: alerts?.high },
         ]),
       },
       {
@@ -171,7 +170,7 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         href: discoveredAssets(site.id),
         icon: <Radar className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'devices', action: 'read' },
-        ...countOf((x) => x.discoveredAssets?.total, none('noNetworkAssets')),
+        ...countOf((x) => x.discoveredAssets?.total, t('siteRecord.overview.noNetworkAssets')),
       },
       {
         id: 'printers',
