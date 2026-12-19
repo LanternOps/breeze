@@ -123,7 +123,8 @@ export default function SoftwareInventory({
   // organization; an unreadable site shows the chip's state and no rows.
   const siteFromHash = useSiteFromHash(SITE_FROM_HASH);
   const { canRead, siteId } = siteFromHash;
-  const [siteRefusal, setSiteRefusal] = useState<SiteRefusal | null>(null);
+  // A refused site-filtered read, kept with its site so it shows only for that site.
+  const [siteRefusal, setSiteRefusal] = useState<{ site: string; kind: SiteRefusal } | null>(null);
   // The site the shown rows were read for (null: no site). Rows render only
   // when it matches the current filter, so a response read for another site,
   // or for none, never shows under this one.
@@ -168,7 +169,11 @@ export default function SoftwareInventory({
   }, [siteId]);
   const fetchData = useCallback(async () => {
     const request = ++latestRequest.current;
-    if (!canRead) return; // the site has not resolved: read nothing
+    if (!canRead) {
+      // The site has not resolved: read nothing.
+      setLoading(false);
+      return;
+    }
     const site = siteId ?? null;
     setLoading(true);
     setError(null);
@@ -188,7 +193,7 @@ export default function SoftwareInventory({
         setData([]);
         setTotal(0);
         setRowsSite(site);
-        setSiteRefusal(res.status === 403 ? "forbidden" : "notFound");
+        setSiteRefusal({ site, kind: res.status === 403 ? "forbidden" : "notFound" });
         return;
       }
       if (!res.ok)
@@ -338,6 +343,9 @@ export default function SoftwareInventory({
   const rowsCurrent = canRead && rowsSite === (siteId ?? null);
   const rows = rowsCurrent ? data : [];
   const total = rowsCurrent ? rowsTotal : 0;
+  const refusal = siteRefusal && siteRefusal.site === siteId ? siteRefusal.kind : null;
+  // A failed read with no rows for this filter shows the error alone, not the empty state.
+  const showTable = refusal === null && !(error !== null && rows.length === 0);
   const totalPages = Math.ceil(total / limit);
   const currentPage = Math.floor(offset / limit) + 1;
   const SortIcon = ({ col }: { col: typeof sortBy }) => {
@@ -386,20 +394,20 @@ export default function SoftwareInventory({
         </div>
       )}
 
-      {siteRefusal && (
+      {refusal && (
         <div
           data-testid="software-inventory-site-error"
           role="alert"
           className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink"
         >
-          {siteRefusal === "forbidden"
+          {refusal === "forbidden"
             ? i18n.t("common:shared.siteScope.forbidden")
             : i18n.t("common:shared.siteScope.notFound")}
         </div>
       )}
 
       {/* Table */}
-      {!siteRefusal && (
+      {showTable && (
       <div className="rounded-lg border bg-card">
         <div className="overflow-x-auto">
           <table className="min-w-full text-sm">

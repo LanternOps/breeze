@@ -191,8 +191,36 @@ describe('SoftwareInventory on one site (#14521)', () => {
       expect(inventoryUrls().length).toBeGreaterThan(0);
       expect(inventoryUrls().every((u) => u.includes(`siteId=${SITE}`))).toBe(true);
       expect(screen.queryByText('SiteApp')).not.toBeInTheDocument();
+      expect(screen.queryByRole('table')).not.toBeInTheDocument();
     },
   );
+
+  it('a failed site-filtered read shows the error alone, not "no software"', async () => {
+    route({ list: () => Promise.resolve(jsonResponse({ error: 'x' }, 500)) });
+    render(<SoftwareInventory />);
+    expect(await screen.findByText('Failed to load software inventory')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('software-inventory-site-error')).not.toBeInTheDocument();
+  });
+
+  it('a late answer for an earlier sort on the same site is dropped', async () => {
+    const pending: Array<{ url: string; resolve: (r: Response) => void }> = [];
+    route({
+      list: (url) =>
+        new Promise<Response>((resolve) => {
+          pending.push({ url, resolve });
+        }),
+    });
+    render(<SoftwareInventory />);
+    await waitFor(() => expect(pending).toHaveLength(1));
+    fireEvent.click(screen.getByRole('columnheader', { name: /name/i }));
+    await waitFor(() => expect(pending).toHaveLength(2));
+    expect(pending[1].url).toContain('sortBy=name');
+    await act(async () => pending[1].resolve(listOf('ByName')));
+    await act(async () => pending[0].resolve(listOf('ByCount')));
+    expect(screen.getByText('ByName')).toBeInTheDocument();
+    expect(screen.queryByText('ByCount')).not.toBeInTheDocument();
+  });
 
   it('rows read without a site never show under the site view', async () => {
     window.history.replaceState(null, '', '/software-inventory#inventory');
@@ -255,5 +283,14 @@ describe('SoftwareInventory on one site (#14521)', () => {
     await screen.findByText('SiteApp');
     fireEvent.click(screen.getByTestId('site-scope-chip-remove'));
     expect(navigateMock).toHaveBeenCalledWith('/software-inventory#inventory');
+  });
+
+  it('removing the chip with the drawer open keeps the drawer', async () => {
+    window.history.replaceState(null, '', `/software-inventory#inventory&site=${SITE}&app=SiteApp`);
+    route({});
+    render(<SoftwareInventory />);
+    expect(await screen.findByTestId('drawer')).toHaveTextContent(`site:${SITE}`);
+    fireEvent.click(screen.getByTestId('site-scope-chip-remove'));
+    expect(navigateMock).toHaveBeenCalledWith('/software-inventory#inventory&app=SiteApp');
   });
 });

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -72,7 +72,46 @@ describe('DeviceDrawer gate', () => {
       render(<DeviceDrawer softwareName="Chrome" siteId={SITE} onClose={() => {}} />);
       expect(await screen.findByTestId('software-drawer-site-error')).toBeInTheDocument();
       expect(screen.queryByText(/no devices found/i)).not.toBeInTheDocument();
+      // One request, and it carried the site: never retried without it.
       expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(String(fetchMock.mock.calls[0][0])).toContain(`siteId=${SITE}`);
+    });
+
+    it('a failed read shows the error, not "no devices"', async () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      fetchMock.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) } as unknown as Response);
+      render(<DeviceDrawer softwareName="Chrome" siteId={SITE} onClose={() => {}} />);
+      expect(await screen.findByTestId('software-drawer-error')).toBeInTheDocument();
+      expect(screen.queryByText(/no devices found/i)).not.toBeInTheDocument();
+      spy.mockRestore();
+    });
+
+    it('a late answer for the previous site is dropped', async () => {
+      const OTHER = 'bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+      const resolvers: Record<string, (r: Response) => void> = {};
+      fetchMock.mockImplementation(
+        (url: string) =>
+          new Promise<Response>((resolve) => {
+            resolvers[new URL(url, 'http://x').searchParams.get('siteId') ?? ''] = resolve;
+          }),
+      );
+      const rowsFor = (host: string) =>
+        ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: [{ deviceId: host, hostname: host, osType: 'windows', osVersion: '11', version: '1', lastSeen: null }],
+            pagination: { total: 1 },
+          }),
+        }) as unknown as Response;
+      const { rerender } = render(<DeviceDrawer softwareName="Chrome" siteId={SITE} onClose={() => {}} />);
+      await waitFor(() => expect(resolvers[SITE]).toBeDefined());
+      rerender(<DeviceDrawer softwareName="Chrome" siteId={OTHER} onClose={() => {}} />);
+      await waitFor(() => expect(resolvers[OTHER]).toBeDefined());
+      await act(async () => resolvers[OTHER](rowsFor('host-other')));
+      await act(async () => resolvers[SITE](rowsFor('host-first')));
+      expect(screen.getByText('host-other')).toBeInTheDocument();
+      expect(screen.queryByText('host-first')).not.toBeInTheDocument();
     });
 
     it('passes the site to the shared device list drawer', () => {

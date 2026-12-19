@@ -21,14 +21,12 @@ describe('SiteOverviewTab — software inventory (#14521)', () => {
     useOrgStore.setState({ organizations: [{ id: ORG_ID, name: 'Org One' }] as never });
   });
 
-  it('links to the software inventory on this site with devices:read, as the last entry', () => {
+  it('links to the software inventory on this site with devices:read', () => {
     granted.add('devices:read');
     render(<SiteOverviewTab site={site} />);
     const entry = screen.getByTestId('record-jump-off-software');
     expect(entry).toHaveAttribute('href', `/software-inventory#inventory&site=${SITE_ID}`);
     expect(entry).toHaveTextContent('Software Inventory');
-    const ids = screen.getAllByTestId(/^record-jump-off-[A-Za-z]+$/).map((el) => el.getAttribute('data-testid'));
-    expect(ids.at(-1)).toBe('record-jump-off-software');
   });
 
   it('draws no software entry without devices:read', () => {

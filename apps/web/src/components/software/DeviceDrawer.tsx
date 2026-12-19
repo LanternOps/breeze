@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { useTranslation } from "react-i18next";
@@ -55,10 +55,15 @@ function LegacyDeviceDrawer({
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [siteRefusal, setSiteRefusal] = useState<SiteRefusal | null>(null);
+  const [failed, setFailed] = useState(false);
+  // Only the latest request may write: a late answer for another site or page is dropped.
+  const latestRequest = useRef(0);
   const limit = 25;
   const fetchDevices = useCallback(async () => {
+    const request = ++latestRequest.current;
     setLoading(true);
     setSiteRefusal(null);
+    setFailed(false);
     try {
       const params = new URLSearchParams({
         limit: String(limit),
@@ -69,6 +74,7 @@ function LegacyDeviceDrawer({
       const res = await fetchWithAuth(
         `/software-inventory/${encodeURIComponent(softwareName)}/devices?${params}`,
       );
+      if (request !== latestRequest.current) return;
       if (siteId && (res.status === 403 || res.status === 404)) {
         setDevices([]);
         setTotal(0);
@@ -80,12 +86,17 @@ function LegacyDeviceDrawer({
           i18n.t("policies:software.deviceDrawer.failedToFetchDevices"),
         );
       const data = await res.json();
+      if (request !== latestRequest.current) return;
       setDevices(Array.isArray(data.data) ? data.data : []);
       setTotal(data.pagination?.total ?? 0);
-    } catch {
+    } catch (err) {
+      if (request !== latestRequest.current) return;
+      console.error("[DeviceDrawer] loading the application's devices failed", err);
       setDevices([]);
+      setTotal(0);
+      setFailed(true);
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
   }, [softwareName, vendor, siteId, offset]);
   useEffect(() => {
@@ -129,6 +140,14 @@ function LegacyDeviceDrawer({
               {siteRefusal === "forbidden"
                 ? i18n.t("common:shared.siteScope.forbidden")
                 : i18n.t("common:shared.siteScope.notFound")}
+            </p>
+          ) : failed ? (
+            <p
+              data-testid="software-drawer-error"
+              role="alert"
+              className="px-6 py-8 text-center text-sm text-destructive-ink"
+            >
+              {i18n.t("policies:software.deviceDrawer.failedToFetchDevices")}
             </p>
           ) : devices.length === 0 ? (
             <p className="px-6 py-8 text-center text-sm text-muted-foreground">
