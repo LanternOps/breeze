@@ -81,7 +81,31 @@ const (
 	// expired between scan and install (Defender definitions, KB2267602,
 	// are republished several times a day).
 	SkipReasonNotOffered = "not_offered"
+	// SkipReasonVersionHeld: the version winget offers now is on the
+	// command's held list, so nothing was installed (#14130).
+	SkipReasonVersionHeld = "version_held"
+	// SkipReasonVersionUnreadable: the command holds versions of this package
+	// but the version winget offers could not be read, so the agent cannot
+	// prove it is not a held one and installs nothing (#14130).
+	SkipReasonVersionUnreadable = "version_unreadable"
 )
+
+// VerifiedInstaller is implemented by a provider that reads a package before
+// and after installing it and classifies the result (#14130). The heartbeat
+// uses it only when the server sent outcomeVerification >= 1.
+type VerifiedInstaller interface {
+	InstallVerified(VerifiedInstallRequest) VerifiedInstallResult
+}
+
+// PackageVerifier is what the verify_packages and repair_package handlers
+// need from a provider (#14130).
+type PackageVerifier interface {
+	ReadPackage(id string) PackageRead
+	SettleSnapshot(OutcomeSnapshot) VerifiedInstallResult
+	RepairPackage(id, version string, held []string) VerifiedInstallResult
+	DiscardSnapshot(OutcomeSnapshot) error
+	Snapshots() SnapshotStore
+}
 
 // PatchProvider is implemented by platform-specific patch sources.
 type PatchProvider interface {

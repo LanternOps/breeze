@@ -48,12 +48,23 @@ type SystemWingetProvider struct {
 	// machineScanFailure is the sanitized reason the last machine-scope scan
 	// failed, "" after a successful one (#12835). See MachineScanReporter.
 	machineScanFailure string
+
+	// Verified installs (#14130). sleep spaces the after-reads and now times
+	// each winget run, so tests neither wait nor depend on the wall clock.
+	// snapshots keeps before-reads on disk; nil keeps nothing.
+	sleep     func(time.Duration)
+	now       func() time.Time
+	snapshots SnapshotStore
+	// inFlight holds the snapshot keys an InstallVerified or SettleSnapshot
+	// of this process is working on, so verify_packages never settles or
+	// discards a snapshot whose install is still running.
+	inFlight map[string]struct{}
 }
 
 // NewSystemWingetProvider constructs a SystemWingetProvider that invokes the
 // given winget executable via run.
 func NewSystemWingetProvider(wingetPath string, run cmdRunner) *SystemWingetProvider {
-	return &SystemWingetProvider{wingetPath: wingetPath, run: run}
+	return &SystemWingetProvider{wingetPath: wingetPath, run: run, sleep: time.Sleep, now: time.Now}
 }
 
 // NewSystemWingetProviderWithUserScan constructs a SystemWingetProvider that
@@ -247,22 +258,64 @@ func (p *SystemWingetProvider) Install(patchID string) (InstallResult, error) {
 	if p.isUserScopeOnly(patchID) {
 		return InstallResult{}, p.errUserScopeInstallUnsupported("install", patchID)
 	}
-	stdout, stderr, code, err := p.run(p.wingetPath, systemInstallArgs(patchID), systemWingetInstallTimeout)
+	res, _, err := p.installSequence(patchID, "")
+	return res, err
+}
+
+// wingetAttempt records the last winget invocation of an install sequence, for
+// the structured fields of a verified install (#14130). Install discards it.
+type wingetAttempt struct {
+	ran      bool   // winget was started and returned an exit code
+	code     int    // that exit code
+	output   string // its combined stdout and stderr
+	timedOut bool   // it ran for the whole timeout (DefaultRunner kills it then)
+}
+
+// runTimed is p.run that also reports whether the run used its whole timeout.
+// DefaultRunner kills winget at the deadline and returns the killed process's
+// exit code with a nil error, so elapsed time is the only signal.
+func (p *SystemWingetProvider) runTimed(args []string, timeout time.Duration) (string, string, int, error, bool) {
+	now := p.now
+	if now == nil {
+		now = time.Now
+	}
+	start := now()
+	stdout, stderr, code, err := p.run(p.wingetPath, args, timeout)
+	return stdout, stderr, code, err, now().Sub(start) >= timeout
+}
+
+// installSequence is Install's winget sequence: the machine-scope install and,
+// on 0x8A15002B, the single unscoped upgrade retry (#10248). With version ""
+// the arguments, results and errors are exactly Install's. A non-empty
+// version is appended as `--version <v>` to both invocations, so what a
+// verified install checked against the hold list is what gets installed.
+func (p *SystemWingetProvider) installSequence(patchID, version string) (InstallResult, wingetAttempt, error) {
+	args := pinVersion(systemInstallArgs(patchID), version)
+	stdout, stderr, code, err, timedOut := p.runTimed(args, systemWingetInstallTimeout)
 	if err != nil {
-		return InstallResult{}, fmt.Errorf("winget install failed: %w", err)
+		return InstallResult{}, wingetAttempt{timedOut: timedOut}, fmt.Errorf("winget install failed: %w", err)
 	}
 	combined := strings.TrimSpace(stdout + "\n" + stderr)
+	attempt := wingetAttempt{ran: true, code: code, output: combined, timedOut: timedOut}
 	if isWingetUpdateNotApplicable(code) {
 		// Not proof the package is current (#10248): the machine scope filter
 		// may have rejected every installer in a manifest that omits
 		// `Scope: machine`. Ask winget again without the scope before
 		// reporting already_current.
-		return p.upgradeUnscoped(patchID, combined)
+		return p.upgradeUnscoped(patchID, version, attempt)
 	}
 	if code != 0 {
-		return InstallResult{}, fmt.Errorf("winget install failed (exit %d): %s", code, combined)
+		return InstallResult{}, attempt, fmt.Errorf("winget install failed (exit %d): %s", code, combined)
 	}
-	return wingetInstalledResult(patchID, combined), nil
+	return wingetInstalledResult(patchID, combined), attempt, nil
+}
+
+// pinVersion appends `--version <v>` when version is non-empty.
+func pinVersion(args []string, version string) []string {
+	if version == "" {
+		return args
+	}
+	return append(args, "--version", version)
 }
 
 // upgradeUnscoped runs the single #10248 retry. Only a second 0x8A15002B,
@@ -272,13 +325,17 @@ func (p *SystemWingetProvider) Install(patchID string) (InstallResult, error) {
 // pending with no explanation. scopedOut is the machine-scope install's own
 // output: every outcome carries it so a tech can see that a retry happened and
 // what winget said the first time.
-func (p *SystemWingetProvider) upgradeUnscoped(patchID, scopedOut string) (InstallResult, error) {
-	note := scopedAttemptNote(scopedOut)
-	stdout, stderr, code, err := p.run(p.wingetPath, systemUnscopedUpgradeArgs(patchID), systemWingetInstallTimeout)
+func (p *SystemWingetProvider) upgradeUnscoped(patchID, version string, scoped wingetAttempt) (InstallResult, wingetAttempt, error) {
+	note := scopedAttemptNote(scoped.output)
+	stdout, stderr, code, err, timedOut := p.runTimed(pinVersion(systemUnscopedUpgradeArgs(patchID), version), systemWingetInstallTimeout)
 	if err != nil {
-		return InstallResult{}, fmt.Errorf("winget upgrade (unscoped retry) failed: %w\n%s", err, note)
+		// The retry never ran: the machine-scope install is the last
+		// invocation that returned a code.
+		scoped.timedOut = scoped.timedOut || timedOut
+		return InstallResult{}, scoped, fmt.Errorf("winget upgrade (unscoped retry) failed: %w\n%s", err, note)
 	}
 	combined := strings.TrimSpace(stdout + "\n" + stderr)
+	attempt := wingetAttempt{ran: true, code: code, output: combined, timedOut: timedOut}
 	if isWingetUpdateNotApplicable(code) {
 		return InstallResult{
 			PatchID:    patchID,
@@ -286,16 +343,16 @@ func (p *SystemWingetProvider) upgradeUnscoped(patchID, scopedOut string) (Insta
 			Message:    combined + "\n" + note,
 			Skipped:    true,
 			SkipReason: SkipReasonAlreadyCurrent,
-		}, nil
+		}, attempt, nil
 	}
 	if code != 0 {
-		return InstallResult{}, fmt.Errorf("winget upgrade (unscoped retry) failed (exit %d): %s\n%s", code, combined, note)
+		return InstallResult{}, attempt, fmt.Errorf("winget upgrade (unscoped retry) failed (exit %d): %s\n%s", code, combined, note)
 	}
 	// Reboot detection reads only the upgrade's own output (inside
 	// wingetInstalledResult), before the note is appended.
 	res := wingetInstalledResult(patchID, combined)
 	res.Message += "\n" + note
-	return res, nil
+	return res, attempt, nil
 }
 
 // scopedAttemptNote records the machine-scope install that preceded the
@@ -364,24 +421,29 @@ func (p *SystemWingetProvider) InstallExact(id, version string) (InstallResult, 
 	if !validWingetPkgID.MatchString(id) {
 		return InstallResult{}, fmt.Errorf("invalid winget package ID: %q", id)
 	}
-	args := systemInstallArgs(id)
-	if version != "" {
-		args = append(args, "--version", version)
-	}
-	stdout, stderr, code, err := p.run(p.wingetPath, args, systemWingetInstallTimeout)
+	res, _, err := p.installExactAttempt(id, version)
+	return res, err
+}
+
+// installExactAttempt is InstallExact's single winget run, also returning the
+// attempt for a verified restore or repair (#14130). id must be valid.
+func (p *SystemWingetProvider) installExactAttempt(id, version string) (InstallResult, wingetAttempt, error) {
+	args := pinVersion(systemInstallArgs(id), version)
+	stdout, stderr, code, err, timedOut := p.runTimed(args, systemWingetInstallTimeout)
 	if err != nil {
-		return InstallResult{}, fmt.Errorf("winget install failed: %w", err)
+		return InstallResult{}, wingetAttempt{timedOut: timedOut}, fmt.Errorf("winget install failed: %w", err)
 	}
 	combined := strings.TrimSpace(stdout + "\n" + stderr)
+	attempt := wingetAttempt{ran: true, code: code, output: combined, timedOut: timedOut}
 	if code != 0 || strings.Contains(combined, "No package found matching input criteria") {
-		return InstallResult{}, fmt.Errorf("winget install failed (exit %d): %s", code, combined)
+		return InstallResult{}, attempt, fmt.Errorf("winget install failed (exit %d): %s", code, combined)
 	}
 	res := InstallResult{PatchID: id, Provider: "winget", Message: combined}
 	low := strings.ToLower(combined)
 	if strings.Contains(low, "restart") || strings.Contains(low, "reboot") {
 		res.RebootRequired = true
 	}
-	return res, nil
+	return res, attempt, nil
 }
 
 func (p *SystemWingetProvider) GetInstalled() ([]InstalledPatch, error) {
