@@ -4,7 +4,13 @@ import DeploymentWizard from './DeploymentWizard';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore: { getState: () => ({ tokens: null }) } }));
-vi.mock('../filters/DeviceTargetSelector', () => ({ DeviceTargetSelector: () => null }));
+const selector = vi.hoisted(() => ({ value: null as unknown }));
+vi.mock('../filters/DeviceTargetSelector', () => ({
+  DeviceTargetSelector: (props: { value: unknown }) => {
+    selector.value = props.value;
+    return null;
+  },
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -180,5 +186,83 @@ describe('DeploymentWizard preselect (initialDeviceIds, #2866)', () => {
     const viewButton = await screen.findByTestId('view-deployment-button');
     fireEvent.click(viewButton);
     expect(onViewDeployment).toHaveBeenCalledWith('dep-42');
+  });
+
+  // A quarantined device's agent is refused until it is approved, so a
+  // preselected one is not kept: the picker does not list it and one line says
+  // how many were left out (#14388).
+  it('leaves out preselected quarantined devices and says how many', async () => {
+    const READY = '11111111-1111-4111-8111-111111111111';
+    const QUARANTINED = ['22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333'];
+    const status = (id: string) => (QUARANTINED.includes(id) ? 'quarantined' : 'online');
+    fetchMock.mockImplementation((url: string) => {
+      if (url.startsWith('/devices/options?')) {
+        const includeIds = new URL(`https://example.test${url}`).searchParams.get('includeIds')?.split(',').filter(Boolean) ?? [];
+        // The server hydrates included ids whatever their status.
+        return Promise.resolve(ok({
+          data: includeIds.map((id) => ({ id, hostname: `host-${id.slice(0, 1)}`, displayName: null, osType: 'windows', status: status(id), siteId: null, siteName: null })),
+          page: { nextCursor: null, returned: includeIds.length, total: includeIds.length, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' },
+        }));
+      }
+      return Promise.resolve(route(url));
+    });
+
+    render(<DeploymentWizard initialCatalogId="cat-9" initialDeviceIds={[READY, ...QUARANTINED]} />);
+    await waitFor(() => expect(screen.getAllByText('Huntress EDR Agent').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByTestId('deployment-preselect-left-out')).toHaveTextContent(
+      '2 preselected devices were left out: they are quarantined.',
+    );
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: /host-2/ })).not.toBeInTheDocument());
+    expect(screen.queryByRole('checkbox', { name: /host-3/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /host-1/ })).toBeChecked();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create Deployment' }));
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([u]) => u === '/software/deployments');
+      expect(call).toBeTruthy();
+      expect(JSON.parse((call![1] as RequestInit).body as string).targetIds).toEqual([READY]);
+    });
+
+    // The next deployment has no preselection, so it says nothing was left out.
+    fireEvent.click(await screen.findByRole('button', { name: 'Start New Deployment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.queryByTestId('deployment-preselect-left-out')).not.toBeInTheDocument();
+  });
+
+  it('leaves the quarantined device out of the advanced target too, and says it in the singular', async () => {
+    const READY = '11111111-1111-4111-8111-111111111111';
+    const QUARANTINED = '22222222-2222-4222-8222-222222222222';
+    fetchMock.mockImplementation((url: string) => {
+      if (url.startsWith('/devices/options?')) {
+        const includeIds = new URL(`https://example.test${url}`).searchParams.get('includeIds')?.split(',').filter(Boolean) ?? [];
+        return Promise.resolve(ok({
+          data: includeIds.map((id) => ({ id, hostname: `host-${id.slice(0, 1)}`, displayName: null, osType: 'windows', status: id === QUARANTINED ? 'quarantined' : 'online', siteId: null, siteName: null })),
+          page: { nextCursor: null, returned: includeIds.length, total: includeIds.length, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' },
+        }));
+      }
+      return Promise.resolve(route(url));
+    });
+
+    render(<DeploymentWizard initialCatalogId="cat-9" initialDeviceIds={[READY, QUARANTINED]} />);
+    await waitFor(() => expect(screen.getAllByText('Huntress EDR Agent').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByTestId('deployment-preselect-left-out')).toHaveTextContent(
+      /^1 preselected device was left out: it is quarantined\.$/,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+    expect(screen.getByTestId('deployment-preselect-left-out')).toBeInTheDocument();
+    expect(selector.value).toEqual({ type: 'devices', deviceIds: [READY] });
+  });
+
+  it('says nothing when no preselected device is quarantined', async () => {
+    render(<DeploymentWizard initialCatalogId="cat-9" initialDeviceIds={['11111111-1111-4111-8111-111111111111']} />);
+    await waitFor(() => expect(screen.getAllByText('Huntress EDR Agent').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByRole('checkbox', { name: /seeded-1/ });
+    expect(screen.queryByTestId('deployment-preselect-left-out')).not.toBeInTheDocument();
   });
 });

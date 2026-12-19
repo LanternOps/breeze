@@ -14,7 +14,17 @@ import { ListStates, useDelayedFlag, type ListStateOverrides, type ListViewState
 import { ListTable, resolveColumns } from './ListTable';
 import { RowActions, rowSurfaceActions, visibleRowActions } from './RowActions';
 import type { ListSort } from './parts';
-import type { ListColumn, ListContext, ListQueryState, ListSource, MatchingCount, ObjectAction, RowFacts } from './types';
+import type {
+  ArrangedRow,
+  ListColumn,
+  ListContext,
+  ListQueryState,
+  ListSource,
+  MatchingCount,
+  ObjectAction,
+  RowFacts,
+  RowLayout,
+} from './types';
 import { parseListHash, useListHashState, type ListHashOptions } from './useListHashState';
 import { useListData } from './useListData';
 import { useListPreferences } from './useListPreferences';
@@ -102,6 +112,15 @@ export interface ObjectListProps<Row, Q = unknown> {
    * in place (a status event), so a row changes without the page moving.
    */
   liveRow?(row: Row): Row;
+  /**
+   * Lays out the page's rows for drawing (#14460): their order, the rows left
+   * out (a collapsed group), and each drawn row's lead, group edge and line
+   * after it. Return rows of the page only, each at most once. The table, the
+   * phone cards, `renderBody`, "select page", shift-click ranges and keyboard
+   * navigation all use the drawn rows; a ticked row left out is unticked. An
+   * "all matching" selection is left as it is. Absent: the page as loaded.
+   */
+  arrangeRows?(rows: Row[]): ArrangedRow<Row>[];
   /** Counts each bulk action's eligible rows for an all-matching selection. */
   onMatchingPreflight?(actions: ObjectAction<Row, Q>[], query: Q, excluded: string[]): Promise<Record<string, MatchingCount>>;
   /**
@@ -159,6 +178,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     renderBody,
     openRowOnEnter,
     liveRow,
+    arrangeRows,
     onForbiddenChange,
     defaultSort,
     sourceKey = '',
@@ -241,6 +261,16 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   };
   const data = useListData({ source, state: queryState, columns, dataKey, enabled: hashReady && !orgRequired });
   const pageRows = useMemo(() => (liveRow ? data.rows.map(liveRow) : data.rows), [data.rows, liveRow]);
+  const getRowIdRef = useRef(getRowId);
+  getRowIdRef.current = getRowId;
+  // What is drawn, in drawing order; `layoutById` is null when the page lays out nothing.
+  const { drawnRows, layoutById } = useMemo(() => {
+    if (!arrangeRows) return { drawnRows: pageRows, layoutById: null };
+    const arranged = arrangeRows(pageRows);
+    const layouts = new Map<string, RowLayout>();
+    for (const { row, ...layout } of arranged) layouts.set(getRowIdRef.current(row), layout);
+    return { drawnRows: arranged.map((a) => a.row), layoutById: layouts };
+  }, [pageRows, arrangeRows]);
 
   const userFiltered =
     (hash.filter?.conditions.length ?? 0) > 0 || hash.search !== '' || hash.groupIds.length > 0 || hash.cls !== null;
@@ -252,14 +282,24 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     update({ page: 1 });
   }, [narrowKey, update]);
   const staticRows = source.kind === 'static' ? source.rows : null;
-  const getRowIdRef = useRef(getRowId);
-  getRowIdRef.current = getRowId;
   // A static source holds every row, so a tick on a row that left it is dropped.
   const presentIds = useMemo(
     () => (staticRows ? new Set(staticRows.map((row) => getRowIdRef.current(row))) : undefined),
     [staticRows],
   );
   const selection = useListSelection<Row, Q>({ getRowId, getRowFacts, isSelectable, resetKey, presentIds });
+
+  // A ticked row of the page that is no longer drawn is unticked, before paint.
+  const leftOut = useMemo(() => {
+    if (!layoutById) return [];
+    return pageRows.filter((row) => !layoutById.has(getRowIdRef.current(row)));
+  }, [pageRows, layoutById]);
+  const leftOutKey = leftOut.map((row) => getRowIdRef.current(row)).join('\u0000');
+  const untickRows = selection.untickRows;
+  useIsomorphicLayoutEffect(() => {
+    if (leftOut.length > 0) untickRows(leftOut);
+    // `leftOutKey` stands in for the rows: a new array of the same rows changes nothing.
+  }, [leftOutKey, untickRows]);
 
   const bulkActions = useMemo(
     () => actions.filter((a) => a.surfaces.includes('bulk') && (!a.permission || can(a.permission))),
@@ -319,7 +359,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     return { mode: 'matching', selected: selection.selectedCount, count };
   };
 
-  const roving = useRovingRows({ rowKeys: pageRows.map(getRowId), openOnEnter: openRowOnEnter });
+  const roving = useRovingRows({ rowKeys: drawnRows.map(getRowId), openOnEnter: openRowOnEnter });
   const dimmed = useDelayedFlag(data.loaded && data.loading, 300);
 
   // A chosen sort is saved to the preferences only once a page has loaded with
@@ -419,13 +459,15 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const listSelection = {
     isSelected: selection.isSelected,
     selectableReason: selection.selectableReason,
-    onToggleRow: (row: Row, shiftKey: boolean) => selection.toggleRow(row, { shiftKey, pageRows: pageRows }),
-    pageState: selection.pageState(pageRows),
-    onTogglePage: () => selection.togglePage(pageRows),
+    onToggleRow: (row: Row, shiftKey: boolean) => selection.toggleRow(row, { shiftKey, pageRows: drawnRows }),
+    pageState: selection.pageState(drawnRows),
+    onTogglePage: () => selection.togglePage(drawnRows),
     rowLabel,
   };
   // What the table and cards draw checkboxes from; none when the list takes no selection.
   const drawnSelection = rowSelection ? listSelection : undefined;
+
+  const rowLayout = layoutById ? (row: Row) => layoutById.get(getRowId(row)) : undefined;
 
   // A row with no visible action gets null, so a phone card draws no empty action bar.
   const renderRowActions = hasRowActions
@@ -443,7 +485,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         )
     : undefined;
 
-  const selectableOnPage = pageRows.filter((row) => selection.selectableReason(row) === null).length;
+  const selectableOnPage = drawnRows.filter((row) => selection.selectableReason(row) === null).length;
   const offerMatching =
     rowSelection &&
     source.kind === 'server' &&
@@ -532,12 +574,12 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           testId={`${testId}-state`}
         />
       ) : renderBody ? (
-        renderBody(pageRows)
+        renderBody(drawnRows)
       ) : (
         <ListTable
           label={label}
           columns={shown}
-          rows={pageRows}
+          rows={drawnRows}
           getRowId={getRowId}
           sort={sort}
           onSort={setSort}
@@ -546,18 +588,20 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           selection={drawnSelection}
           renderRowActions={renderRowActions}
           busy={dimmed}
+          rowLayout={rowLayout}
           tbodyRef={roving.tbodyRef}
           onBodyKeyDown={roving.onBodyKeyDown}
           onBodyFocus={roving.onBodyFocus}
           cards={
             <ListCards
               columns={shown}
-              rows={pageRows}
+              rows={drawnRows}
               getRowId={getRowId}
               sort={sort}
               onSortChange={setCardSort}
               selection={drawnSelection}
               renderRowActions={renderRowActions}
+              rowLayout={rowLayout}
               testId={`${testId}-cards`}
             />
           }

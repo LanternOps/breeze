@@ -13,8 +13,13 @@ vi.mock('../services/agentPresence', () => ({
   readAgentPresence: vi.fn(),
 }));
 
+vi.mock('../services/commandResultFollowUp', () => ({
+  earlierFollowUps: vi.fn(() => undefined),
+}));
+
 vi.mock('../services/agentCommandRelay', () => ({
   agentCommandRelayQueueName: (id: string) => `agent-command-relay-${id}`,
+  beforeTransportDeadline: vi.fn((work: Promise<unknown>) => work),
   RELAY_SEND_JOB_NAME: 'relay-send',
   claimRelaySend: vi.fn(),
   markRelaySendComplete: vi.fn(),
@@ -47,6 +52,7 @@ import {
 import { disconnectAgentConnection, isAgentConnected, writeCommandToLocalSocket } from '../routes/agentWs';
 import { writeRelayEvictAck } from '../services/agentCommandRelayEvict';
 import { captureException } from '../services/sentry';
+import { earlierFollowUps } from '../services/commandResultFollowUp';
 import { processAgentCommandRelayJob } from './agentCommandRelayWorker';
 
 const BASE_DATA = {
@@ -256,6 +262,54 @@ describe('processAgentCommandRelayJob', () => {
     expect(markRelaySendComplete).not.toHaveBeenCalled();
     expect(releaseRelaySendClaim).toHaveBeenCalledWith('agent-1', 'cmd-1');
     expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'expired' });
+  });
+});
+
+// #14423: a send that must wait for a follow-up this process owes its agent
+// waits outside the consumer's slots, which serve every agent; the job ends at
+// once and the send's checks run after the wait. Evictions never wait.
+describe('processAgentCommandRelayJob: a wait for a follow-up holds no slot', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(isAgentConnected).mockReturnValue(true);
+    vi.mocked(readAgentPresence).mockResolvedValue(LEASE);
+    vi.mocked(claimRelaySend).mockResolvedValue('claimed');
+    vi.mocked(openRelayCommand).mockReturnValue(COMMAND as any);
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('written');
+  });
+
+  it('a relay-send behind a follow-up ends its job at once and sends after the follow-up, every check made then', async () => {
+    let followUpEnded!: () => void;
+    vi.mocked(earlierFollowUps).mockReturnValue(new Promise<void>((resolve) => { followUpEnded = resolve; }));
+
+    await processAgentCommandRelayJob(fakeJob());
+
+    expect(readAgentPresence).not.toHaveBeenCalled();
+    expect(claimRelaySend).not.toHaveBeenCalled();
+    expect(writeRelayAckPayload).not.toHaveBeenCalled();
+
+    followUpEnded();
+    await vi.waitFor(() => {
+      expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'sent', via: 'relay' });
+    });
+    expect(readAgentPresence).toHaveBeenCalledWith('agent-1');
+    expect(writeCommandToLocalSocket).toHaveBeenCalledWith('agent-1', COMMAND);
+  });
+
+  it('an eviction for an agent with a follow-up under way never waits for it', async () => {
+    vi.mocked(earlierFollowUps).mockReturnValue(new Promise<void>(() => {}));
+    vi.mocked(disconnectAgentConnection).mockReturnValue('closed');
+
+    await processAgentCommandRelayJob({
+      name: 'relay-evict',
+      data: {
+        relayId: 'relay-e', targetInstanceId: 'inst-1', expiresAt: Date.now() + 5_000, awaitAck: true,
+        entries: [{ agentId: 'agent-1', connectionToken: 'token-1', code: 4001, reason: 'Tenant suspended' }],
+      },
+    } as any);
+
+    expect(writeRelayEvictAck).toHaveBeenCalledWith('relay-e', { 'agent-1': { status: 'closed', via: 'relay' } });
+    expect(earlierFollowUps).not.toHaveBeenCalled();
   });
 });
 

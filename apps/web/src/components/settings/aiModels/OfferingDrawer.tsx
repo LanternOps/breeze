@@ -462,6 +462,10 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
             onChange={(patch) => { setToolGaps(null); setTools((d) => ({ ...d, ...patch })); }} />
         )}
 
+        {offering.verification?.state === 'failed' && offering.verification.summary && (
+          <VerifyFailureReason summary={offering.verification.summary} />
+        )}
+
         {canVerify && offering.verification !== null && (
           <p data-testid="ai-offering-verify-hint" className="text-xs text-muted-foreground">{t('aiModels.offering.verifyGatewayHint')}</p>
         )}
@@ -508,5 +512,24 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
         isLoading={removing}
       />
     </Drawer>
+  );
+}
+
+/** Mirrors the API's marker for a model that refused function tools on Chat Completions (#14453). */
+const RESPONSES_API_REQUIRED_MARKER = '[responses_api_required]';
+
+/** The saved verification reason in full: the part of the provider's message that names the fix is usually the tail. */
+function VerifyFailureReason({ summary }: { summary: string }) {
+  const { t } = useTranslation('settings');
+  const needsResponsesApi = summary.includes(RESPONSES_API_REQUIRED_MARKER);
+  const reason = summary.replace(RESPONSES_API_REQUIRED_MARKER, '').replace(/ {2,}/g, ' ').trim();
+  return (
+    <div data-testid="ai-offering-verify-failure" className="space-y-1 rounded-md border border-destructive/30 bg-destructive/5 p-3">
+      <p className="text-sm font-medium text-destructive">{t('aiModels.offering.verifyFailureTitle')}</p>
+      {needsResponsesApi && (
+        <p data-testid="ai-offering-verify-responses-hint" className="text-xs">{t('aiModels.offering.verifyNeedsResponsesApi')}</p>
+      )}
+      <p data-testid="ai-offering-verify-reason" className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{reason}</p>
+    </div>
   );
 }

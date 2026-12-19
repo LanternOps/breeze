@@ -542,6 +542,11 @@
       "invalid_patch_ids": "Übersprungen: Die Liste der für diesen Job ausgewählten Updates war ungültig, daher wurde nichts installiert.",
       "requested_patches_no_longer_eligible": "Vor der Zustellung abgebrochen: Mindestens eines der für diesen Job ausgewählten Updates ist auf diesem Gerät nicht mehr zulässig. Führen Sie die Installation erneut aus, um die weiterhin zulässigen Updates zu installieren."
     },
+    "restartHold": {
+      "bitlocker_agent_too_old": "Neustart zurückgehalten: Der Agent ist zu alt, um BitLocker auszusetzen. Aktualisieren Sie den Agent oder starten Sie das Gerät neu, ohne BitLocker auszusetzen.",
+      "bitlocker_suspend_failed": "Neustart zurückgehalten: BitLocker konnte nicht ausgesetzt werden, daher wurde das Gerät nicht neu gestartet.",
+      "unknown": "Neustart zurückgehalten."
+    },
     "errors": {
       "load": "Patch-Job konnte nicht geladen werden"
     }

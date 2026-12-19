@@ -31,9 +31,10 @@ ENV GIT_SHA=${GIT_SHA}
 ENV M365_GRAPH_READ_EXECUTOR_AUTOSTART=1
 
 # CVE-2026-14456: the pinned base digest predates fixed libcrypto3/libssl3 3.5.8-r0.
-# The credential-boundary hardening guard permits only this exact two-package
+# CVE-2026-124747: the base also ships busybox 1.38.0-r9; fixed in 1.38.0-r12.
+# The credential-boundary hardening guard permits only this exact five-package
 # upgrade; remove bundled npm/npx because the runtime entrypoint never uses them.
-RUN apk upgrade --no-cache libcrypto3 libssl3 && \
+RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client && \
     rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 COPY --from=build --chown=node:node /deployed/node_modules ./node_modules

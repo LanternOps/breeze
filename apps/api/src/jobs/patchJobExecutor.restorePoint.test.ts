@@ -137,6 +137,10 @@ vi.mock('../services/sentry', () => ({
   captureException: vi.fn(),
 }));
 
+vi.mock('../services/commandCancelPropagation', () => ({
+  cancelDeviceCommands: vi.fn(async () => []),
+}));
+
 vi.mock('../services/restorePointRequest', () => ({
   buildRestorePointRequest: vi.fn(),
   linkRestorePointCommand: vi.fn(),
@@ -148,6 +152,7 @@ import { db } from '../db';
 import { createPatchJobDeviceWorker } from './patchJobExecutor';
 import { resolveApprovedPatchesForDevice } from '../services/patchEligibility';
 import { dispatchDeviceCommand } from '../services/dispatchDeviceCommand';
+import { cancelDeviceCommands } from '../services/commandCancelPropagation';
 import {
   buildRestorePointRequest,
   discardRestorePointRequest,
@@ -332,6 +337,28 @@ describe('install_patches restore-point stamping (#4756)', () => {
     await runPrepared();
     expect(discardRestorePointRequest).toHaveBeenCalledWith(BLOCK);
     expect(linkRestorePointCommand).not.toHaveBeenCalled();
+  });
+
+  // #14042 review: the completion check already failed the device, so the
+  // offline hand-off is refused. The command it just wrote is cancelled, and
+  // the requested row goes with it: nothing reaches the agent.
+  it('discards the requested row when the offline hand-off is refused', async () => {
+    primeDeviceExecution();
+    vi.mocked(buildRestorePointRequest).mockResolvedValueOnce(BLOCK);
+    queuedOk('cmd-refused');
+    // recordDeviceQueued's fenced counter move matches nothing.
+    vi.mocked(db.update).mockImplementation(() => ({
+      set: vi.fn(() => ({
+        where: vi.fn(() =>
+          Object.assign(Promise.resolve([]), { returning: vi.fn(() => Promise.resolve([])) }),
+        ),
+      })),
+    }) as any);
+    const result: any = await runPrepared();
+    expect(result).toMatchObject({ kind: 'error', error: 'job_timed_out_device' });
+    expect(linkRestorePointCommand).toHaveBeenCalledWith(BLOCK, 'cmd-refused');
+    expect(cancelDeviceCommands).toHaveBeenCalledTimes(1);
+    expect(discardRestorePointRequest).toHaveBeenCalledWith(BLOCK);
   });
 
   it('discards the requested row when the patch-records read throws before dispatch', async () => {

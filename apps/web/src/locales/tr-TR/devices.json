@@ -2948,6 +2948,10 @@
       "guestsAdded_other": "{{host}} altına {{count}} konuk VM eklendi.",
       "profilesAdded_one": "Bağlı gruba {{count}} önyükleme profili eklendi.",
       "profilesAdded_other": "Bağlı gruba {{count}} önyükleme profili eklendi."
+    },
+    "moreActions": "Diğer işlemler",
+    "listOptions": {
+      "collapseLinked": "Bağlantılı etkin olmayan profilleri daralt"
     }
   },
   "filterAddDropdown": {
@@ -5708,6 +5712,31 @@
       "handoffFailed": "Seçim Yazılım sayfasına aktarılamadı. Daha az cihaz seçin veya yeniden deneyin.",
       "selectionGone": "Cihaz seçimi artık kullanılamıyor. Cihazları Cihazlar sayfasında yeniden seçin.",
       "unavailable": "Hesabınız yazılım dağıtamaz."
+    },
+    "vmHost": {
+      "hide_one": "{{host}} konağının konuk VM'sini gizle",
+      "hide_other": "{{host}} konağının {{count}} konuk VM'sini gizle",
+      "show_one": "{{host}} konağının konuk VM'sini göster",
+      "show_other": "{{host}} konağının {{count}} konuk VM'sini göster",
+      "hostTitle_one": "VM ana bilgisayarı: bu sayfada {{count}} konuk VM",
+      "hostTitle_other": "VM ana bilgisayarı: bu sayfada {{count}} konuk VM",
+      "hidden_one": "{{count}} konuk VM gizlendi — genişletmek için tıklayın",
+      "hidden_other": "{{count}} konuk VM gizlendi — genişletmek için tıklayın",
+      "guestOf": "{{host}} konağının konuk VM'si"
+    },
+    "multiboot": {
+      "inactive": "· etkin değil",
+      "expectedOffline": "Çevrimdışı bekleniyor",
+      "lastSeen": "Son görülme {{time}}",
+      "agentVersion": "Temsilci v{{version}}",
+      "allOffline": "Bağlantılı çoklu önyükleme profili — bu makinenin tüm önyükleme profilleri çevrimdışıdır.",
+      "profileOf": "{{name}} cihazının bağlantılı önyükleme profili",
+      "show_one": "{{name}} cihazının çevrimdışı olması beklenen profilini göster",
+      "show_other": "{{name}} cihazının çevrimdışı olması beklenen {{count}} profilini göster",
+      "hide_one": "{{name}} cihazının çevrimdışı olması beklenen profilini daralt",
+      "hide_other": "{{name}} cihazının çevrimdışı olması beklenen {{count}} profilini daralt",
+      "leadTitle_one": "Çoklu önyüklemeli makine: bu sayfada çevrimdışı olması beklenen {{count}} profil",
+      "leadTitle_other": "Çoklu önyüklemeli makine: bu sayfada çevrimdışı olması beklenen {{count}} profil"
     }
   },
   "admissions": {
@@ -5772,5 +5801,10 @@
       "retry": "Yeniden dene",
       "selectAllOrgs": "Bu grubun cihazlarını incelemek için tüm kuruluşları seçin."
     }
+  },
+  "restartBitLockerChoice": {
+    "label": "BitLocker'ı bu sefer askıya alma",
+    "hint": "Bu cihazın yama ilkesi yeniden başlatmalardan önce BitLocker'ı askıya alıyorsa, bu yeniden başlatma için atla. Bilgisayar bu durumda BitLocker PIN veya anahtar isteminde durabilir.",
+    "disabledReason": "İkinci faktörünüzle onaylarken kilitli; bu yeniden başlatma yaptığınız seçimi korur."
   }
 }

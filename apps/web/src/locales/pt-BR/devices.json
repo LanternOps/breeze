@@ -2948,6 +2948,10 @@
       "guestsAdded_other": "{{count}} VMs convidadas adicionadas sob {{host}}.",
       "profilesAdded_one": "{{count}} perfil de inicialização adicionado ao grupo vinculado.",
       "profilesAdded_other": "{{count}} perfis de inicialização adicionados ao grupo vinculado."
+    },
+    "moreActions": "Mais ações",
+    "listOptions": {
+      "collapseLinked": "Recolher perfis inativos vinculados"
     }
   },
   "filterAddDropdown": {
@@ -5708,6 +5712,31 @@
       "handoffFailed": "Não foi possível levar a seleção para Software. Selecione menos dispositivos ou tente novamente.",
       "selectionGone": "A seleção de dispositivos não está mais disponível. Selecione os dispositivos novamente na página Dispositivos.",
       "unavailable": "Sua conta não pode implantar software."
+    },
+    "vmHost": {
+      "hide_one": "Ocultar a VM convidada de {{host}}",
+      "hide_other": "Ocultar as {{count}} VMs convidadas de {{host}}",
+      "show_one": "Mostrar a VM convidada de {{host}}",
+      "show_other": "Mostrar as {{count}} VMs convidadas de {{host}}",
+      "hostTitle_one": "Host da VM: {{count}} VM convidada nesta página",
+      "hostTitle_other": "Host da VM: {{count}} VMs convidadas nesta página",
+      "hidden_one": "{{count}} VM convidada oculta — clique para expandir",
+      "hidden_other": "{{count}} VMs convidadas ocultas — clique para expandir",
+      "guestOf": "VM convidada de {{host}}"
+    },
+    "multiboot": {
+      "inactive": "· inativo",
+      "expectedOffline": "Deveria estar offline",
+      "lastSeen": "Visto por último {{time}}",
+      "agentVersion": "Agente v{{version}}",
+      "allOffline": "Perfil de inicialização múltipla vinculado — todos os perfis de inicialização desta máquina estão offline.",
+      "profileOf": "Perfil de inicialização vinculado de {{name}}",
+      "show_one": "Mostrar o perfil de {{name}} que deveria estar offline",
+      "show_other": "Mostrar os {{count}} perfis de {{name}} que deveriam estar offline",
+      "hide_one": "Recolher o perfil de {{name}} que deveria estar offline",
+      "hide_other": "Recolher os {{count}} perfis de {{name}} que deveriam estar offline",
+      "leadTitle_one": "Máquina com inicialização múltipla: {{count}} perfil que deveria estar offline nesta página",
+      "leadTitle_other": "Máquina com inicialização múltipla: {{count}} perfis que deveriam estar offline nesta página"
     }
   },
   "admissions": {
@@ -5772,5 +5801,10 @@
       "retry": "Tentar novamente",
       "selectAllOrgs": "Selecione todas as organizações para revisar os dispositivos deste grupo."
     }
+  },
+  "restartBitLockerChoice": {
+    "label": "Não suspender o BitLocker desta vez",
+    "hint": "Se a política de patches deste dispositivo suspende o BitLocker antes das reinicializações, ignore isso nesta reinicialização. O PC pode então parar na solicitação do PIN ou da chave do BitLocker.",
+    "disabledReason": "Bloqueado enquanto você confirma com o segundo fator; esta reinicialização mantém a escolha que você fez."
   }
 }

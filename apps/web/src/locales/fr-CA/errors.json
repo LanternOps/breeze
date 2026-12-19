@@ -64,5 +64,10 @@
   "EXPORT_TOO_LARGE": "Trop de lignes à exporter. Restreignez le filtre à 10 000 lignes ou moins.",
   "TRIGGER_LIMIT": "Cette automatisation a plus de déclencheurs qu'elle ne peut en avoir. Supprimez-en un et enregistrez de nouveau.",
   "TRIGGER_INVALID": "Un déclencheur ou la période de silence n'est pas valide. Vérifiez la planification ou l'événement et enregistrez de nouveau.",
-  "TRIGGER_CONFLICT": "Le déclencheur a été modifié de deux façons à la fois. Rechargez l'automatisation et enregistrez de nouveau."
+  "TRIGGER_CONFLICT": "Le déclencheur a été modifié de deux façons à la fois. Rechargez l'automatisation et enregistrez de nouveau.",
+  "BITLOCKER_SUSPEND_DELAY": "La politique de correctifs de cet appareil suspend BitLocker avant les redémarrages; ce redémarrage doit donc être envoyé sans délai.",
+  "BITLOCKER_SUSPEND_NOT_ALLOWED": "Une commande ne peut pas demander à l'appareil de suspendre BitLocker. Seules les règles de redémarrage de Breeze le peuvent.",
+  "BITLOCKER_CHOICE_NOT_APPLICABLE": "Le choix BitLocker ne s'applique qu'aux redémarrages.",
+  "BITLOCKER_CHOICE_MISPLACED": "Le choix BitLocker n'est pas au bon endroit. Envoyez bitLockerChoice au premier niveau de la requête, avec la valeur policy ou none.",
+  "BITLOCKER_CHOICE_NOT_ACCEPTED": "Cette action n'accepte pas de choix BitLocker. Envoyez plutôt le redémarrage comme commande d'appareil."
 }

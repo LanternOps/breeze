@@ -64,5 +64,10 @@
   "EXPORT_TOO_LARGE": "Zu viele Zeilen für den Export. Grenzen Sie den Filter auf 10.000 Zeilen oder weniger ein.",
   "TRIGGER_LIMIT": "Diese Automatisierung hat mehr Auslöser, als sie haben kann. Entfernen Sie einen und speichern Sie erneut.",
   "TRIGGER_INVALID": "Ein Auslöser oder die Ruhezeit ist ungültig. Prüfen Sie den Zeitplan oder das Ereignis und speichern Sie erneut.",
-  "TRIGGER_CONFLICT": "Der Auslöser wurde gleichzeitig auf zwei Arten geändert. Laden Sie die Automatisierung neu und speichern Sie erneut."
+  "TRIGGER_CONFLICT": "Der Auslöser wurde gleichzeitig auf zwei Arten geändert. Laden Sie die Automatisierung neu und speichern Sie erneut.",
+  "BITLOCKER_SUSPEND_DELAY": "Die Patch-Richtlinie dieses Geräts setzt BitLocker vor Neustarts aus, daher muss dieser Neustart ohne Verzögerung gesendet werden.",
+  "BITLOCKER_SUSPEND_NOT_ALLOWED": "Ein Befehl kann das Gerät nicht anweisen, BitLocker auszusetzen. Das können nur die Neustartregeln von Breeze.",
+  "BITLOCKER_CHOICE_NOT_APPLICABLE": "Die BitLocker-Auswahl gilt nur für Neustarts.",
+  "BITLOCKER_CHOICE_MISPLACED": "Die BitLocker-Auswahl steht an der falschen Stelle. Senden Sie bitLockerChoice auf der obersten Ebene der Anfrage, mit dem Wert policy oder none.",
+  "BITLOCKER_CHOICE_NOT_ACCEPTED": "Diese Aktion nimmt keine BitLocker-Auswahl an. Senden Sie den Neustart stattdessen als Gerätebefehl."
 }

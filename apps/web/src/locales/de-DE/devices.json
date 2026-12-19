@@ -2948,6 +2948,10 @@
       "guestsAdded_other": "{{count}} Gast-VMs unter {{host}} hinzugefügt.",
       "profilesAdded_one": "{{count}} Boot-Profil zur verknüpften Gruppe hinzugefügt.",
       "profilesAdded_other": "{{count}} Boot-Profile zur verknüpften Gruppe hinzugefügt."
+    },
+    "moreActions": "Weitere Aktionen",
+    "listOptions": {
+      "collapseLinked": "Verknüpfte inaktive Profile ausblenden"
     }
   },
   "filterAddDropdown": {
@@ -5708,6 +5712,31 @@
       "handoffFailed": "Die Auswahl konnte nicht an Software übergeben werden. Wählen Sie weniger Geräte aus oder versuchen Sie es erneut.",
       "selectionGone": "Die Geräteauswahl ist nicht mehr verfügbar. Wählen Sie die Geräte auf der Seite „Geräte“ erneut aus.",
       "unavailable": "Ihr Konto kann keine Software bereitstellen."
+    },
+    "vmHost": {
+      "hide_one": "Gast-VM von {{host}} ausblenden",
+      "hide_other": "Die {{count}} Gast-VMs von {{host}} ausblenden",
+      "show_one": "Gast-VM von {{host}} einblenden",
+      "show_other": "Die {{count}} Gast-VMs von {{host}} einblenden",
+      "hostTitle_one": "VM-Host: {{count}} Gast-VM auf dieser Seite",
+      "hostTitle_other": "VM-Host: {{count}} Gast-VMs auf dieser Seite",
+      "hidden_one": "{{count}} Gast-VM ausgeblendet – zum Einblenden klicken",
+      "hidden_other": "{{count}} Gast-VMs ausgeblendet – zum Einblenden klicken",
+      "guestOf": "Gast-VM von {{host}}"
+    },
+    "multiboot": {
+      "inactive": "· inaktiv",
+      "expectedOffline": "Offline erwartet",
+      "lastSeen": "Zuletzt gesehen {{time}}",
+      "agentVersion": "Agent-Version {{version}}",
+      "allOffline": "Verknüpftes Multi-Boot-Profil – alle Boot-Profile dieser Maschine sind offline.",
+      "profileOf": "Verknüpftes Boot-Profil von {{name}}",
+      "show_one": "Das offline erwartete Profil von {{name}} anzeigen",
+      "show_other": "Die {{count}} offline erwarteten Profile von {{name}} anzeigen",
+      "hide_one": "Das offline erwartete Profil von {{name}} einklappen",
+      "hide_other": "Die {{count}} offline erwarteten Profile von {{name}} einklappen",
+      "leadTitle_one": "Multi-Boot-Maschine: {{count}} offline erwartetes Profil auf dieser Seite",
+      "leadTitle_other": "Multi-Boot-Maschine: {{count}} offline erwartete Profile auf dieser Seite"
     }
   },
   "admissions": {
@@ -5772,5 +5801,10 @@
       "retry": "Erneut versuchen",
       "selectAllOrgs": "Wählen Sie alle Organisationen aus, um die Geräte dieser Gruppe zu prüfen."
     }
+  },
+  "restartBitLockerChoice": {
+    "label": "BitLocker diesmal nicht aussetzen",
+    "hint": "Wenn die Patch-Richtlinie dieses Geräts BitLocker vor Neustarts aussetzt, wird das für diesen Neustart übersprungen. Der PC kann dann bei der BitLocker-PIN- oder Schlüsselabfrage anhalten.",
+    "disabledReason": "Gesperrt, während Sie mit Ihrem zweiten Faktor bestätigen; dieser Neustart behält Ihre Auswahl bei."
   }
 }

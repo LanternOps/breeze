@@ -266,4 +266,34 @@ describe('ActionMenu', () => {
     expect(def.firstElementChild?.tagName.toLowerCase()).toBe('svg');
     expect(def.firstElementChild).toHaveAttribute('aria-hidden', 'true');
   });
+  it('an item with `checked` is a menuitemcheckbox that says its state, in the arrow-key order with the others', () => {
+    const onToggle = vi.fn();
+    render(
+      <ActionMenu
+        label="More"
+        testId="menu"
+        items={[
+          { id: 'a', label: 'A', onSelect: vi.fn(), testId: 'item-a' },
+          { id: 'collapse', label: 'Collapse', checked: true, onSelect: onToggle, testId: 'item-collapse' },
+          { id: 'b', label: 'B', checked: false, onSelect: vi.fn(), testId: 'item-b' },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('menu'));
+    const [on, off] = screen.getAllByRole('menuitemcheckbox');
+    expect(on).toBe(screen.getByTestId('item-collapse'));
+    expect(on).toHaveAttribute('aria-checked', 'true');
+    expect(off).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+
+    const a = screen.getByTestId('item-a');
+    fireEvent.keyDown(a, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(on);
+    fireEvent.keyDown(on, { key: 'End' });
+    expect(document.activeElement).toBe(off);
+
+    fireEvent.click(on);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
 });

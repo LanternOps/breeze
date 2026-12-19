@@ -64,5 +64,10 @@
   "EXPORT_TOO_LARGE": "Too many rows to export. Narrow the filter to 10,000 rows or fewer.",
   "TRIGGER_LIMIT": "This automation has more triggers than it can hold. Remove one and save again.",
   "TRIGGER_INVALID": "A trigger or the quiet period is not valid. Check the schedule or event and save again.",
-  "TRIGGER_CONFLICT": "The trigger was changed in two ways at once. Reload the automation and save again."
+  "TRIGGER_CONFLICT": "The trigger was changed in two ways at once. Reload the automation and save again.",
+  "BITLOCKER_SUSPEND_DELAY": "This device's patch policy suspends BitLocker before restarts, so this restart must be sent without a delay.",
+  "BITLOCKER_SUSPEND_NOT_ALLOWED": "A command can't ask the device to suspend BitLocker. Only Breeze's restart rules can do that.",
+  "BITLOCKER_CHOICE_NOT_APPLICABLE": "The BitLocker choice applies only to restarts.",
+  "BITLOCKER_CHOICE_MISPLACED": "The BitLocker choice is in the wrong place. Send bitLockerChoice at the top level of the request, set to policy or none.",
+  "BITLOCKER_CHOICE_NOT_ACCEPTED": "This action doesn't take a BitLocker choice. Send the restart as a device command instead."
 }

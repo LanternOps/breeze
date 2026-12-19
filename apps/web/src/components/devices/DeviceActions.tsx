@@ -23,6 +23,9 @@ import { ConfirmDialog } from "../shared/ConfirmDialog";
 import RemoveDeviceDialog from "./RemoveDeviceDialog";
 import { useIsolationMenu } from "./networkIsolation/useIsolationMenu";
 import ForceRebootDialog from "./ForceRebootDialog";
+import RestartBitLockerChoiceBox from "./RestartBitLockerChoiceBox";
+import { isRestartAction, isWindowsOs, restartBitLockerAnswer } from "./restartBitLockerChoice";
+import type { RestartBitLockerOptions } from "../../services/deviceActions";
 import RunVendorUpdatesDialog from "./RunVendorUpdatesDialog";
 import { announceOemRunQueued, readOemStatus } from "./vendorUpdatesApi";
 import { showToast } from "../shared/Toast";
@@ -155,11 +158,13 @@ function watchdogStateSentence(device: Device, t: DeviceTranslation): string {
 }
 
 /**
- * Extra answers a confirm dialog collected from the operator (#3987). Today
- * only Remove has one: whether to queue the agent uninstall. Passed through to
- * the page-level handler, which turns it into the DELETE body.
+ * Extra answers a confirm dialog collected from the operator (#3987). Remove
+ * asks whether to queue the agent uninstall, which the page-level handler
+ * turns into the DELETE body. Reboot and Reboot to Safe Mode on a Windows
+ * device may carry `bitLockerChoice: 'none'` (#13204), "Don't suspend
+ * BitLocker this time", which the handler passes to the restart request.
  */
-export interface DeviceActionOptions {
+export interface DeviceActionOptions extends RestartBitLockerOptions {
   uninstallAgent?: boolean;
   /**
    * Set by a page-owned confirm dialog to mean "this already passed a gate,
@@ -501,6 +506,10 @@ export default function DeviceActions({
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const powerTriggerRef = useRef<HTMLButtonElement>(null);
   const [modalType, setModalType] = useState<ModalType>("none");
+  // #13204: the restart confirm's "Don't suspend BitLocker this time" box.
+  // Cleared whenever a confirm opens or closes, so it never reaches another
+  // restart.
+  const [skipBitLockerSuspend, setSkipBitLockerSuspend] = useState(false);
   const [loading, setLoading] = useState(false);
   const offlineReasonId = useId();
   const remoteToolsReasonId = useId();
@@ -587,6 +596,7 @@ export default function DeviceActions({
       action === "install-homebrew" ||
       action === "restart-agent"
     ) {
+      setSkipBitLockerSuspend(false);
       setModalType(action);
       closeMenus();
       return;
@@ -601,18 +611,23 @@ export default function DeviceActions({
     }
   };
 
+  const bitLockerBoxVisible = isRestartAction(modalType) && isWindowsOs(device.os);
+
   const handleConfirm = async (opts?: DeviceActionOptions) => {
     if (modalType === "none") return;
 
     setLoading(true);
     try {
-      // Only Remove collects an answer. Forwarding a bare `undefined` for every
-      // other action would change its call arity for no reason, so the two
-      // shapes stay distinct.
-      await (opts
-        ? onAction?.(modalType, device, opts)
+      // Only Remove and a ticked BitLocker box collect an answer. Forwarding a
+      // bare `undefined` for every other action would change its call arity
+      // for no reason, so the two shapes stay distinct.
+      const restart = restartBitLockerAnswer(bitLockerBoxVisible, skipBitLockerSuspend);
+      const answer = opts || restart ? { ...opts, ...restart } : undefined;
+      await (answer
+        ? onAction?.(modalType, device, answer)
         : onAction?.(modalType, device));
       setModalType("none");
+      setSkipBitLockerSuspend(false);
     } finally {
       setLoading(false);
     }
@@ -708,8 +723,19 @@ export default function DeviceActions({
   const closeModal = () => {
     if (!loading) {
       setModalType("none");
+      setSkipBitLockerSuspend(false);
     }
   };
+
+  // Shown by both confirm renders below (compact and full). Null when hidden:
+  // ConfirmDialog spaces any non-null child, even one that renders nothing.
+  const restartBitLockerBox = bitLockerBoxVisible ? (
+    <RestartBitLockerChoiceBox
+      visible
+      checked={skipBitLockerSuspend}
+      onChange={setSkipBitLockerSuspend}
+    />
+  ) : null;
 
   const modalCfg =
     modalType === "none" || modalType === "decommission"
@@ -928,7 +954,9 @@ export default function DeviceActions({
             confirmLabel={modalCfg.confirmLabel}
             variant={modalCfg.variant}
             isLoading={loading}
-          />
+          >
+            {restartBitLockerBox}
+          </ConfirmDialog>
         )}
       </>
     );
@@ -1431,7 +1459,9 @@ sheetItem({
           confirmLabel={modalCfg.confirmLabel}
           variant={modalCfg.variant}
           isLoading={loading}
-        />
+        >
+          {restartBitLockerBox}
+        </ConfirmDialog>
       )}
     </>
   );

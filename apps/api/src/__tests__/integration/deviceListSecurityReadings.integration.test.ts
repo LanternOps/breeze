@@ -6,7 +6,9 @@
  * - Firewall: a device that reported without a firewall reading is "Unknown".
  *   The Unknown tile and the Unknown quick filter are one condition
  *   (`firewallEnabled isNull`), which never matches a device with no report.
- *   Enabled + Disabled + Unknown + Not reported is the list's total.
+ *   Enabled + Disabled + Unknown + Not reported is the list's total. The CSV
+ *   export (`POST /devices/query/export`) writes "Unknown" for it too, and a
+ *   blank for a device with no report.
  * - Password policy: a device that reported without a local-administrator
  *   summary has no Local or Admin count (null), not 0; a device whose summary
  *   says 0 has 0. A count filter never matches a null, and a sort puts it last.
@@ -98,6 +100,28 @@ describe('security readings a report can leave out (#14388)', () => {
     const all = new Map((await listed(caller, d.f.p1.orgA)).rows.map((row) => [row.id, row.projections.securityStatus]));
     expect(all.get(d.noFirewall)).toMatchObject({ reported: true, firewallEnabled: null });
     expect(all.get(d.unreported)).toMatchObject({ reported: false, firewallEnabled: null });
+  });
+
+  runDb('Firewall CSV: Unknown for the reported device without a reading, a blank for the one with no report', async () => {
+    const d = await seed();
+    const caller = await partnerCaller(d.f.p1.id);
+    const res = await caller.post({
+      query: { ...pageQuery(d.f.p1.orgA), sort: { key: 'hostname', dir: 'asc' } },
+      columns: ['hostname'],
+      projectionColumns: [{ header: 'Firewall', projection: 'securityStatus', field: 'firewallEnabled' }],
+    }, '/query/export');
+    expect(res.status).toBe(200);
+    // The test rows hold no comma, quote or newline, so a line split is exact.
+    const [header, ...rows] = (await res.text()).split('\n').map((line) => line.split(',').map((cell) => cell.replace(/^"|"$/g, '')));
+    expect(header).toEqual(['Device', 'Firewall']);
+    expect(Object.fromEntries(rows.map(([host, firewall]) => [host, firewall]))).toEqual({
+      'reading-firewall-on': 'Yes',
+      'reading-firewall-off': 'No',
+      'reading-no-readings': 'Unknown',
+      'reading-zero-accounts': 'Yes',
+      'reading-two-accounts': 'No',
+      'reading-unreported': '',
+    });
   });
 
   runDb('Password policy: no account summary is no count (null), a summary that says 0 is 0', async () => {

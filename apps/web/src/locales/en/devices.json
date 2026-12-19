@@ -2948,6 +2948,10 @@
       "guestsAdded_other": "Added {{count}} guest VMs under {{host}}.",
       "profilesAdded_one": "Added {{count}} boot profile to the linked group.",
       "profilesAdded_other": "Added {{count}} boot profiles to the linked group."
+    },
+    "moreActions": "More actions",
+    "listOptions": {
+      "collapseLinked": "Collapse linked inactive profiles"
     }
   },
   "filterAddDropdown": {
@@ -5708,6 +5712,31 @@
       "handoffFailed": "The selection could not be carried to Software. Select fewer devices, or try again.",
       "selectionGone": "The device selection is no longer available. Select the devices again on the Devices page.",
       "unavailable": "Your account cannot deploy software."
+    },
+    "vmHost": {
+      "hide_one": "Hide the guest VM of {{host}}",
+      "hide_other": "Hide the {{count}} guest VMs of {{host}}",
+      "show_one": "Show the guest VM of {{host}}",
+      "show_other": "Show the {{count}} guest VMs of {{host}}",
+      "hostTitle_one": "VM host: {{count}} guest VM on this page",
+      "hostTitle_other": "VM host: {{count}} guest VMs on this page",
+      "hidden_one": "{{count}} guest VM hidden — click to expand",
+      "hidden_other": "{{count}} guest VMs hidden — click to expand",
+      "guestOf": "Guest VM of {{host}}"
+    },
+    "multiboot": {
+      "inactive": "· inactive",
+      "expectedOffline": "Expected offline",
+      "lastSeen": "Last seen {{time}}",
+      "agentVersion": "Agent v{{version}}",
+      "allOffline": "Linked multi-boot profile — all boot profiles of this machine are offline.",
+      "profileOf": "Linked boot profile of {{name}}",
+      "show_one": "Show the expected offline profile of {{name}}",
+      "show_other": "Show the {{count}} expected offline profiles of {{name}}",
+      "hide_one": "Fold the expected offline profile of {{name}}",
+      "hide_other": "Fold the {{count}} expected offline profiles of {{name}}",
+      "leadTitle_one": "Multi-boot machine: {{count}} expected offline profile on this page",
+      "leadTitle_other": "Multi-boot machine: {{count}} expected offline profiles on this page"
     }
   },
   "admissions": {
@@ -5772,5 +5801,10 @@
       "retry": "Retry",
       "selectAllOrgs": "Select all organizations to review this group's devices."
     }
+  },
+  "restartBitLockerChoice": {
+    "label": "Don't suspend BitLocker this time",
+    "hint": "If this device's patch policy suspends BitLocker before restarts, skip it for this restart. The PC may then stop at the BitLocker PIN or key prompt.",
+    "disabledReason": "Locked while you confirm with your second factor; this restart keeps the choice you made."
   }
 }

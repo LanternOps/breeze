@@ -333,9 +333,10 @@ async function endUnattachedTunnel(
     const stop: AgentStopCommand = { id: `tun-close-${tunnelId}`, type: 'tunnel_close', payload: { tunnelId } };
     try {
       if (apiSlotsConfigured()) {
-        // Repeats it until the agent answers, so there is nothing left to retry here.
-        deliverAgentStop(entry.agentId, stop);
-        entry.agentCloseSent = true;
+        // Repeats it until the agent answers, so there is nothing left to retry
+        // here, once it is taken. Not taken when every cap is full: the next
+        // sweep offers it again (#14399 item 3).
+        entry.agentCloseSent = deliverAgentStop(entry.agentId, stop);
       } else {
         // The relay refuses to run inside a held DB context.
         const outcome = await runOutsideDbContext(() => dispatchCommandToAgent(entry.agentId, stop));

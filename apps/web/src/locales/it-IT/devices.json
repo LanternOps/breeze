@@ -2948,6 +2948,10 @@
       "guestsAdded_other": "{{count}} VM guest aggiunte sotto {{host}}.",
       "profilesAdded_one": "{{count}} profilo di avvio aggiunto al gruppo collegato.",
       "profilesAdded_other": "{{count}} profili di avvio aggiunti al gruppo collegato."
+    },
+    "moreActions": "Altre azioni",
+    "listOptions": {
+      "collapseLinked": "Comprimi profili inattivi collegati"
     }
   },
   "filterAddDropdown": {
@@ -5708,6 +5712,31 @@
       "handoffFailed": "Non è stato possibile passare la selezione a Software. Seleziona meno dispositivi o riprova.",
       "selectionGone": "La selezione dei dispositivi non è più disponibile. Seleziona di nuovo i dispositivi nella pagina Dispositivi.",
       "unavailable": "Il tuo account non può distribuire software."
+    },
+    "vmHost": {
+      "hide_one": "Nascondi la VM guest di {{host}}",
+      "hide_other": "Nascondi le {{count}} VM guest di {{host}}",
+      "show_one": "Mostra la VM guest di {{host}}",
+      "show_other": "Mostra le {{count}} VM guest di {{host}}",
+      "hostTitle_one": "Host della VM: {{count}} VM guest in questa pagina",
+      "hostTitle_other": "Host della VM: {{count}} VM guest in questa pagina",
+      "hidden_one": "{{count}} VM guest nascosta: fai clic per espandere",
+      "hidden_other": "{{count}} VM guest nascoste: fai clic per espandere",
+      "guestOf": "VM guest di {{host}}"
+    },
+    "multiboot": {
+      "inactive": "· inattivo",
+      "expectedOffline": "Offline previsto",
+      "lastSeen": "Ultimo contatto {{time}}",
+      "agentVersion": "Versione dell'agent {{version}}",
+      "allOffline": "Profilo multi-boot collegato — tutti i profili di avvio di questa macchina sono offline.",
+      "profileOf": "Profilo di avvio collegato di {{name}}",
+      "show_one": "Mostra il profilo di {{name}} previsto offline",
+      "show_other": "Mostra i {{count}} profili di {{name}} previsti offline",
+      "hide_one": "Comprimi il profilo di {{name}} previsto offline",
+      "hide_other": "Comprimi i {{count}} profili di {{name}} previsti offline",
+      "leadTitle_one": "Macchina multi-boot: {{count}} profilo previsto offline in questa pagina",
+      "leadTitle_other": "Macchina multi-boot: {{count}} profili previsti offline in questa pagina"
     }
   },
   "admissions": {
@@ -5772,5 +5801,10 @@
       "retry": "Riprova",
       "selectAllOrgs": "Seleziona tutte le organizzazioni per esaminare i dispositivi di questo gruppo."
     }
+  },
+  "restartBitLockerChoice": {
+    "label": "Non sospendere BitLocker questa volta",
+    "hint": "Se il criterio patch di questo dispositivo sospende BitLocker prima dei riavvii, saltalo per questo riavvio. Il PC potrebbe quindi fermarsi alla richiesta del PIN o della chiave BitLocker.",
+    "disabledReason": "Bloccato mentre confermi con il secondo fattore; questo riavvio mantiene la scelta che hai fatto."
   }
 }

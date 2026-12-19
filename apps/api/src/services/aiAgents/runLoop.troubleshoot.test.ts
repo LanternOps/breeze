@@ -157,7 +157,7 @@ describe('device_troubleshooting pre-tool hook (#11084)', () => {
     const outcome = makeOutcome();
     const intentIds: string[] = [];
     const pre = makeHook({ outcome, intentIds });
-    const result = await pre('set_device_context', { deviceId: DEVICE_ID, summary: 'Outlook profile corrupt' });
+    const result = await pre('set_device_context', { deviceId: DEVICE_ID, contextType: 'issue', summary: 'Outlook profile corrupt' });
     expect(result).toEqual({ allowed: false, error: PROPOSAL_RECORDED_TEXT });
     expect(intentMocks.createActionIntent).toHaveBeenCalledTimes(1);
     expect(intentMocks.createActionIntent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
@@ -175,7 +175,7 @@ describe('device_troubleshooting pre-tool hook (#11084)', () => {
     const outcome = makeOutcome();
     const intentIds: string[] = [];
     const pre = makeHook({ outcome, intentIds, profile: 'full' });
-    await pre('set_device_context', { deviceId: DEVICE_ID, summary: 'x' });
+    await pre('set_device_context', { deviceId: DEVICE_ID, contextType: 'issue', summary: 'x' });
     expect(intentMocks.createActionIntent).not.toHaveBeenCalled();
     expect(intentIds).toEqual([]);
   });
@@ -184,7 +184,7 @@ describe('device_troubleshooting pre-tool hook (#11084)', () => {
     const outcome = makeOutcome();
     const intentIds: string[] = [];
     const pre = makeHook({ outcome, intentIds });
-    await pre('run_script', { deviceId: DEVICE_ID, scriptId: '00000000-0000-4000-8000-00000000aaaa' });
+    await pre('run_script', { deviceIds: [DEVICE_ID], scriptId: '00000000-0000-4000-8000-00000000aaaa' });
     expect(intentMocks.createActionIntent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toolName: 'run_script' }));
     expect(intentIds).toEqual(['intent-1']);
   });
@@ -210,7 +210,7 @@ describe('device_troubleshooting pre-tool hook (#11084)', () => {
     grantMocks.resolveGrantCeiling.mockRejectedValue(new GrantInactiveError('g1', 'paused'));
     const outcome = makeOutcome();
     const pre = makeHook({ outcome });
-    const result = await pre('set_device_context', { deviceId: DEVICE_ID, summary: 'x' });
+    const result = await pre('set_device_context', { deviceId: DEVICE_ID, contextType: 'issue', summary: 'x' });
     expect(result.allowed).toBe(false);
     expect((result as { error: string }).error).toMatch(/no longer active/);
     expect(intentMocks.createActionIntent).not.toHaveBeenCalled();
@@ -221,14 +221,35 @@ describe('device_troubleshooting pre-tool hook (#11084)', () => {
     const intentIds: string[] = [];
     const pre = makeHook({ outcome, intentIds });
     for (let i = 0; i < TROUBLESHOOT_MAX_ACTIONS_PER_RUN; i++) {
-      await pre('set_device_context', { deviceId: DEVICE_ID, summary: `note ${i}` });
+      await pre('set_device_context', { deviceId: DEVICE_ID, contextType: 'issue', summary: `note ${i}` });
     }
     expect(intentIds).toHaveLength(TROUBLESHOOT_MAX_ACTIONS_PER_RUN);
-    const result = await pre('set_device_context', { deviceId: DEVICE_ID, summary: 'one too many' });
+    const result = await pre('set_device_context', { deviceId: DEVICE_ID, contextType: 'issue', summary: 'one too many' });
     expect(result.allowed).toBe(false);
     expect((result as { error: string }).error).toMatch(/approval requests.*per run/i);
     expect(intentMocks.createActionIntent).toHaveBeenCalledTimes(TROUBLESHOOT_MAX_ACTIONS_PER_RUN);
     expect(outcome.deniedActions.at(-1)).toMatchObject({ tool: 'set_device_context' });
+  });
+
+  // #14490: the input check runs before a card slot is reserved, so a call
+  // that can never run neither raises a card nor uses up the run's cap.
+  it('(f) a proposal that fails the tool input schema raises no card and takes no slot', async () => {
+    const outcome = makeOutcome();
+    const intentIds: string[] = [];
+    const pre = makeHook({ outcome, intentIds });
+    const refused = await pre('set_device_context', { deviceId: DEVICE_ID, summary: 'no context type' });
+    expect(refused.allowed).toBe(false);
+    expect((refused as { error: string }).error).toMatch(/^Invalid input: contextType/);
+    expect(intentMocks.createActionIntent).not.toHaveBeenCalled();
+    expect(progressMocks.emitRunProgress).not.toHaveBeenCalledWith(expect.anything(), 'approval', expect.anything());
+    expect(outcome.proposedActions).toEqual([]);
+    expect(outcome.deniedActions).toEqual([
+      { tool: 'set_device_context', reason: expect.stringMatching(/^Invalid input: contextType/) },
+    ]);
+    for (let i = 0; i < TROUBLESHOOT_MAX_ACTIONS_PER_RUN; i++) {
+      await pre('set_device_context', { deviceId: DEVICE_ID, contextType: 'issue', summary: `note ${i}` });
+    }
+    expect(intentIds).toHaveLength(TROUBLESHOOT_MAX_ACTIONS_PER_RUN);
   });
 
   it('(f) the cap holds when the SDK runs tool calls in parallel: the slot is reserved before the mint', async () => {
@@ -242,7 +263,7 @@ describe('device_troubleshooting pre-tool hook (#11084)', () => {
     const intentIds: string[] = [];
     const pre = makeHook({ outcome, intentIds });
     const calls = Array.from({ length: TROUBLESHOOT_MAX_ACTIONS_PER_RUN + 2 }, (_, i) =>
-      pre('set_device_context', { deviceId: DEVICE_ID, summary: `note ${i}` }));
+      pre('set_device_context', { deviceId: DEVICE_ID, contextType: 'issue', summary: `note ${i}` }));
     // Let every hook pass its cap check while no mint has finished.
     await new Promise((resolve) => setTimeout(resolve, 20));
     release();
@@ -258,12 +279,12 @@ describe('device_troubleshooting pre-tool hook (#11084)', () => {
     const outcome = makeOutcome();
     const intentIds: string[] = [];
     const pre = makeHook({ outcome, intentIds });
-    const first = await pre('set_device_context', { deviceId: DEVICE_ID, summary: 'nobody can approve this' });
+    const first = await pre('set_device_context', { deviceId: DEVICE_ID, contextType: 'issue', summary: 'nobody can approve this' });
     expect((first as { error: string }).error).toMatch(/not submitted for approval: no_eligible_approvers/);
     expect(intentIds).toEqual([]);
     expect(progressMocks.emitRunProgress).not.toHaveBeenCalled();
     for (let i = 0; i < TROUBLESHOOT_MAX_ACTIONS_PER_RUN; i++) {
-      await pre('set_device_context', { deviceId: DEVICE_ID, summary: `note ${i}` });
+      await pre('set_device_context', { deviceId: DEVICE_ID, contextType: 'issue', summary: `note ${i}` });
     }
     expect(intentIds).toHaveLength(TROUBLESHOOT_MAX_ACTIONS_PER_RUN);
   });
@@ -273,12 +294,12 @@ describe('device_troubleshooting pre-tool hook (#11084)', () => {
     const outcome = makeOutcome();
     const intentIds: string[] = [];
     const pre = makeHook({ outcome, intentIds });
-    const first = await pre('set_device_context', { deviceId: DEVICE_ID, summary: 'x' });
+    const first = await pre('set_device_context', { deviceId: DEVICE_ID, contextType: 'issue', summary: 'x' });
     expect((first as { error: string }).error).toMatch(/not submitted for approval/);
     expect(intentIds).toEqual([]);
     expect(outcome.proposedActions[0]).toMatchObject({ tool: 'set_device_context', intentError: 'agent_policy_denied' });
     for (let i = 0; i < TROUBLESHOOT_MAX_ACTIONS_PER_RUN; i++) {
-      await pre('set_device_context', { deviceId: DEVICE_ID, summary: `note ${i}` });
+      await pre('set_device_context', { deviceId: DEVICE_ID, contextType: 'issue', summary: `note ${i}` });
     }
     expect(intentIds).toHaveLength(TROUBLESHOOT_MAX_ACTIONS_PER_RUN);
   });
@@ -344,7 +365,7 @@ describe('device_troubleshooting pre-tool hook (#11084)', () => {
 });
 
 describe('standing instructions in the grant-run pre-tool hook (#10428)', () => {
-  const input = { deviceId: DEVICE_ID, summary: 'Outlook profile corrupt' };
+  const input = { deviceId: DEVICE_ID, contextType: 'issue', summary: 'Outlook profile corrupt' };
   const AGENT = 'Device troubleshooting (built-in)';
 
   it('refuse → denied with the gate error, recorded in deniedActions, no intent', async () => {
@@ -384,7 +405,7 @@ describe('standing instructions in the grant-run pre-tool hook (#10428)', () => 
   it('warn → also on a Tier-3 proposal', async () => {
     gateMocks.evaluateStandingInstructions.mockResolvedValue({ action: 'warn', text: 'no scripts', matches: [] });
     const pre = makeHook({ outcome: makeOutcome() });
-    await pre('run_script', { deviceId: DEVICE_ID, scriptId: '00000000-0000-4000-8000-00000000aaaa' });
+    await pre('run_script', { deviceIds: [DEVICE_ID], scriptId: '00000000-0000-4000-8000-00000000aaaa' });
     expect(intentMocks.createActionIntent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       reason: `Conflicts with a remembered instruction: 'no scripts'. Proposed by ${AGENT} for run ${RUN_ID}`,
     }));

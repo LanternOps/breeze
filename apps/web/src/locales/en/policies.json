@@ -856,6 +856,10 @@
         "rebootPolicy": "Reboot Policy",
         "rebootDelayMinutes": "Reboot delay (minutes)",
         "rebootDelayMinutesDescription": "How long the logged-in user is warned before a post-patch reboot.",
+        "rebootSuspendBitLocker": "Suspend BitLocker before restart",
+        "rebootSuspendBitLockerDescription": "Windows only. For PCs with a BitLocker startup PIN or startup key; other PCs are left alone, and Windows keeps BitLocker working across the updates it installs. When on, every restart Breeze sends to such a PC suspends BitLocker on the system drive just before the restart, for up to two restarts. Protection comes back once the PC is up again: within 24 hours while the Breeze agent is running, otherwise when Windows' own count runs out. If BitLocker cannot be read or suspended, the PC is not restarted.",
+        "rebootSuspendBitLockerPermissionNote": "Turning this on needs the devices.execute permission and MFA.",
+        "rebootSuspendBitLockerExecuteRequired": "Only a user with the devices.execute permission and MFA can turn on BitLocker suspension before restarts. Ask one to save this change, or turn the switch off.",
         "rebootAllowDeferral": "Let users postpone the restart",
         "rebootAllowDeferralDescription": "Show the signed-in user a prompt with a Postpone button. Requires the Breeze helper to be running in the user's session; Linux devices fall back to the terminal warning. The restart still happens at the deadline once the postponements run out.",
         "rebootMaxDeferrals": "Maximum postponements",
@@ -2083,6 +2087,8 @@
       "deviceOutputTail": "Device output (last lines)"
     },
     "deploymentWizard": {
+      "preselectedQuarantinedLeftOut_one": "{{count}} preselected device was left out: it is quarantined.",
+      "preselectedQuarantinedLeftOut_other": "{{count}} preselected devices were left out: they are quarantined.",
       "selectSoftware": "Select Software",
       "selectTargets": "Select Targets",
       "configure": "Configure",

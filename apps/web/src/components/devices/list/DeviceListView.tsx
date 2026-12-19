@@ -69,6 +69,8 @@ import { useOrgStore } from '../../../stores/orgStore';
 import { useCustomFieldDefinitionsFor } from '../useListCustomFieldDefinitions';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps, type QuickFilter } from '../DeviceFilterToolbar';
 import { PageFilterFieldsContext } from '../pageFilterFields';
+import RestartBitLockerChoiceBox from '../RestartBitLockerChoiceBox';
+import { isRestartAction, restartBitLockerAnswer, restartReachesWindows } from '../restartBitLockerChoice';
 import { useDeviceAttentionCounts } from '../deviceAttentionCounts';
 import { START_CHAT_ACTION_ID, startChatDeviceFrom, useCanStartChat, useStartChat } from '../startChat/useStartChat';
 import { buildDeviceActions, devicePageActionPermission, type DeviceAction, type DeviceActionId } from './deviceActions';
@@ -79,6 +81,7 @@ import { MatchingConfirmDialog } from './MatchingConfirmDialog';
 import { adoptLegacyDeviceHash } from './legacyHash';
 import { DEVICES_LIST_ID, ORG_DEVICES_LIST_ID, takeLegacyDeviceListPreferences } from './legacyStorage';
 import { useDeviceListReview, type ListGroupState, type MatchingDecision } from './useDeviceListReview';
+import { useLinkGroupLayout } from './linkGroupLayout';
 
 /** A page's handler for one action: the ticked rows it applies to. */
 export type DeviceRowsHandler = (rows: DeviceRow[]) => void | Promise<void>;
@@ -91,6 +94,11 @@ export interface ResolvedMatchingTargets {
   knownRows: DeviceRow[];
   /** Move site: each device's current site, the bulk move's expected site. */
   moveFacts?: Array<{ id: string; siteId: string }>;
+  /**
+   * Reboot and Reboot in safe mode: the confirm's "Don't suspend BitLocker
+   * this time" box was ticked (#13204). Absent when it was not, or not shown.
+   */
+  bitLockerChoice?: 'none';
 }
 
 /** A device event from the page's event stream (`device.online`, `device.updated`, …). */
@@ -228,6 +236,15 @@ export interface DeviceListViewProps {
   liveEvents?: DeviceLiveSource;
   /** Draws each row of the page as a card instead of the table (the grid view). */
   gridCard?: (row: DeviceRow) => ReactNode;
+  /**
+   * Draws the boot profiles of a multi-boot machine together, as the
+   * "Collapse linked inactive profiles" setting says (#14464): offline
+   * profiles may be folded out of sight. Default false, so a list about
+   * particular devices (patch compliance, quarantine, findings, security
+   * pages) never hides one; only the Devices page and an organization's
+   * Devices list turn it on, as the earlier list drew groups only there.
+   */
+  multibootGroups?: boolean;
   /** Each page of rows as it arrives, so the page's handlers know the rows they act on. */
   onRowsLoaded?: (rows: DeviceRow[]) => void;
   /** Columns drawn until the account chooses its own; defaults to the Devices page set. */
@@ -352,6 +369,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     onRowsLoaded,
     onMatchingTargets,
     gridCard,
+    multibootGroups = false,
     liveEvents,
     defaultColumns = DEVICE_LIST_DEFAULT_COLUMNS,
     onAccessDenied,
@@ -437,6 +455,9 @@ export function DeviceListView(props: DeviceListViewProps) {
   });
   const reviewRef = useRef(review);
   reviewRef.current = review;
+  // Link groups drawn together within the page: guest VMs under their VM host
+  // (#14460), the boot profiles of a multi-boot machine (#14464).
+  const linkGroups = useLinkGroupLayout({ testId, grid: gridCard !== undefined, multiboot: multibootGroups });
   const attentionShown = useRef(false);
   // The visible columns, for the CSV export.
   const visibleColumns = useRef<string[]>([]);
@@ -549,6 +570,13 @@ export function DeviceListView(props: DeviceListViewProps) {
     resolution: MatchingResolution;
     /** Set for a review decision, which this list sends itself. */
     decision: MatchingDecision | null;
+    /**
+     * #13204: a restart whose set has a device the list read as Windows, or
+     * one it never read (OS not known): the confirm shows the BitLocker box.
+     */
+    bitLockerBoxVisible: boolean;
+    /** The box, ticked. A new pending selection starts unticked. */
+    skipBitLockerSuspend: boolean;
   } | null>(null);
   const matchingSeq = useRef(0);
   // A group decision is asked about the group on screen: it goes when the list moves to another.
@@ -581,7 +609,13 @@ export function DeviceListView(props: DeviceListViewProps) {
     if (seq !== matchingSeq.current) return;
     const decision = reviewRef.current.matchingDecision(action.id, query, resolution);
     if (decision === 'outdated') return;
-    setPendingMatching({ action, resolution, decision });
+    let bitLockerBoxVisible = false;
+    if (decision === null && isRestartAction(action.id)) {
+      const osById = new Map<string, string | null>();
+      for (const row of seenRows.current.values()) if (row.class === 'agent') osById.set(row.id, row.os);
+      bitLockerBoxVisible = restartReachesWindows(resolution.eligibleIds.map((id) => osById.get(id)));
+    }
+    setPendingMatching({ action, resolution, decision, bitLockerBoxVisible, skipBitLockerSuspend: false });
   };
   const resolveMatchingRef = useRef(resolveMatching);
   resolveMatchingRef.current = resolveMatching;
@@ -606,6 +640,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       deviceIds: resolution.eligibleIds,
       knownRows,
       ...(resolution.moveFacts ? { moveFacts: resolution.moveFacts } : {}),
+      ...restartBitLockerAnswer(pending.bitLockerBoxVisible, pending.skipBitLockerSuspend),
     });
   };
 
@@ -888,6 +923,26 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   if (!ready) return null;
 
+  const renderGrid = (rows: DeviceRow[]) => {
+    if (!gridCard) return null;
+    const captions = linkGroups.gridCaptions(rows);
+    return (
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid={`${testId}-grid`}>
+        {rows.map((row) => {
+          const caption = captions.get(row.id);
+          if (caption === undefined) return gridCard(row);
+          // A grouped device follows its group's lead, with a small caption naming it (#14460, #14464).
+          return (
+            <div key={row.rowId} className="space-y-1">
+              {caption}
+              {gridCard(row)}
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
   return (
     <ListOptionsOrgContext.Provider value={optionsOrgId}>
     <PageFilterFieldsContext.Provider value={filterFields}>
@@ -920,15 +975,8 @@ export function DeviceListView(props: DeviceListViewProps) {
       liveRow={liveRow}
       // Enter on a row opens the device, as clicking its name does (#13863).
       openRowOnEnter
-      renderBody={
-        gridCard
-          ? (rows) => (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid={`${testId}-grid`}>
-                {rows.map((row) => gridCard(row))}
-              </div>
-            )
-          : undefined
-      }
+      arrangeRows={linkGroups.arrangeRows}
+      renderBody={gridCard ? renderGrid : undefined}
       testId={testId}
     />
     {listChanged && (
@@ -960,7 +1008,15 @@ export function DeviceListView(props: DeviceListViewProps) {
         onClose={() => setPendingMatching(null)}
         onConfirm={() => void confirmMatching()}
         testId={`${testId}-matching`}
-      />
+      >
+        {pendingMatching.bitLockerBoxVisible ? (
+          <RestartBitLockerChoiceBox
+            visible
+            checked={pendingMatching.skipBitLockerSuspend}
+            onChange={(checked) => setPendingMatching((prev) => prev && { ...prev, skipBitLockerSuspend: checked })}
+          />
+        ) : null}
+      </MatchingConfirmDialog>
     )}
     </PageFilterFieldsContext.Provider>
     </ListOptionsOrgContext.Provider>

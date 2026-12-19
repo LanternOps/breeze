@@ -199,13 +199,15 @@ vi.mock('../services/rate-limit', () => ({
 }));
 
 import { db } from '../db';
-vi.mock('../services/agentStopDelivery', () => ({ deliverAgentStop: vi.fn() }));
+vi.mock('../services/agentStopDelivery', () => ({ deliverAgentStopUntilTaken: vi.fn(), markRemoteSessionStarted: vi.fn(async () => true) }));
 import { sendCommandToAgent } from './agentWs';
 import { isAgentConnected } from './agentWs';
 import { dispatchCommandToAgent } from '../services/agentCommandRelay';
 import { rateLimiter } from '../services/rate-limit';
 import { endRemoteSessionsOnAgentMove } from './agentMoveTeardown';
-import { deliverAgentStop } from '../services/agentStopDelivery';
+import { deliverAgentStopUntilTaken, markRemoteSessionStarted } from '../services/agentStopDelivery';
+import { __resetAgentReconnectGraceForTest, awaitAgentReturn } from '../services/agentReconnectGrace';
+import { captureException } from '../services/sentry';
 import { registerLocalAgentSockets, type LocalAgentSockets } from '../services/localAgentSockets';
 import { getRedis } from '../services/redis';
 import { checkRemoteAccess } from '../services/remoteAccessPolicy';
@@ -404,6 +406,29 @@ describe('exact tunnel relay ownership', () => {
     await handlers.onClose({}, ws as never);
   });
 
+  it('with slots, an activated tunnel records that its generation took it over (#14399 item 2)', async () => {
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    registerLocalAgentSockets({ hasLiveSocket: () => true } as unknown as LocalAgentSockets);
+    try {
+      __resetTunnelRelayStateForTest();
+      registerTunnelOwnership('tunnel-1', 'agent-1', 'dev-1');
+      let plainSelectCount = 0;
+      setPlainSelectOverride(async () => {
+        plainSelectCount += 1;
+        if (plainSelectCount === 1) return [{ id: 'user-1', status: 'active' }];
+        return [{ id: 'tunnel-1', status: 'connecting' }];
+      });
+      const handlers = await captureTunnelHandlers(testSharedLeases(Number.MAX_SAFE_INTEGER));
+      const ws = makeFakeWs();
+      await handlers.onOpen({}, ws as never);
+      expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: 'connected', tunnelId: 'tunnel-1' }));
+      expect(markRemoteSessionStarted).toHaveBeenCalledExactlyOnceWith('tunnel', 'tunnel-1', expect.any(Number));
+      await handlers.onClose({}, ws as never);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('flushes early frames on attach, keeps an attached tunnel past the attach deadline, and releases it on browser close', async () => {
     __resetTunnelRelayStateForTest();
     const earlyFrame = new Uint8Array([9, 8, 7]);
@@ -593,6 +618,30 @@ describe('revalidateTunnelSession', () => {
     const result = await revalidateTunnelSession('tunnel-1', liveConn);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).toMatch(/device/i);
+  });
+
+  it('leaves an offline device to the reconnect grace while its agent may be back here, with slots only (#14399 item 1)', async () => {
+    const offline = () => setJoinRow({
+      session: { userId: 'user-1', status: 'active', deviceId: 'dev-1', createdAt: new Date() },
+      device: { id: 'dev-1', status: 'offline', agentId: 'agent-1' },
+    });
+    registerLocalAgentSockets({ hasLiveSocket: (agentId: string) => agentId === 'agent-1' } as unknown as LocalAgentSockets);
+    try {
+      vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+      offline();
+      // A live socket alone, with no wait before it, is no reason: the device row decides.
+      await expect(revalidateTunnelSession('tunnel-1', liveConn)).resolves.toMatchObject({ ok: false, reason: 'device_offline' });
+      // The agent's socket here ended: its sessions wait for it.
+      awaitAgentReturn('agent-1', () => false, () => {});
+      offline();
+      await expect(revalidateTunnelSession('tunnel-1', liveConn)).resolves.toEqual({ ok: true });
+      vi.stubEnv('BREEZE_API_SLOTS', '');
+      offline();
+      await expect(revalidateTunnelSession('tunnel-1', liveConn)).resolves.toMatchObject({ ok: false, reason: 'device_offline' });
+    } finally {
+      __resetAgentReconnectGraceForTest();
+      vi.unstubAllEnvs();
+    }
   });
 
   it('revokes when the remote-access policy is disabled mid-session', async () => {
@@ -858,7 +907,8 @@ describe('the agent of a tunnel moves (#13656 W3b)', () => {
     endTunnelsOnAgentMove('agent-1');
     await vi.waitFor(() => expect(leases.release).toHaveBeenCalledTimes(1));
     expect(revokeViewerSession).toHaveBeenCalledExactlyOnceWith('tunnel-1');
-    expect(deliverAgentStop).toHaveBeenCalledExactlyOnceWith('agent-1', stop);
+    // Its repeats end once a newer generation holds the tunnel id (#14399 item 2).
+    expect(deliverAgentStopUntilTaken).toHaveBeenCalledExactlyOnceWith('agent-1', stop, { kind: 'tunnel', sessionId: 'tunnel-1', generation: 1 });
     expect(sendCommandToAgent).not.toHaveBeenCalled();
     expect(ws.close).toHaveBeenCalledTimes(1);
   });
@@ -916,8 +966,25 @@ describe('the agent of a tunnel moves (#13656 W3b)', () => {
     await handlers.onOpen({}, ws as never);
     vi.mocked(leases.beginClose).mockRejectedValueOnce(new Error('store down'));
     endTunnelsOnAgentMove('agent-1');
+    vi.mocked(captureException).mockClear();
     await expect(handlers[event]({} as never, ws as never)).resolves.toBeUndefined();
     expect(error).toHaveBeenCalledWith('[TunnelWs] cleanup retained for retry', expect.objectContaining({ trigger: event === 'onClose' ? 'viewer_close' : 'socket_error' }));
+    // It still reaches error tracking, as the unhandled rejection it was did (#14399 item 8).
+    expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'store down' }));
+    error.mockRestore();
+  });
+
+  it('one failed cleanup that the move and both handlers share reaches error tracking once (#14399 item 4)', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const leases = testSharedLeases(Number.MAX_SAFE_INTEGER);
+    const handlers = await captureTunnelHandlers(leases);
+    const ws = makeFakeWs();
+    await handlers.onOpen({}, ws as never);
+    vi.mocked(leases.beginClose).mockRejectedValueOnce(new Error('store down'));
+    vi.mocked(captureException).mockClear();
+    endTunnelsOnAgentMove('agent-1');
+    await Promise.all([handlers.onClose({} as never, ws as never), handlers.onError({} as never, ws as never)]);
+    expect(vi.mocked(captureException).mock.calls.filter(([err]) => (err as Error)?.message === 'store down')).toHaveLength(1);
     error.mockRestore();
   });
 
@@ -949,6 +1016,6 @@ describe('the agent of a tunnel moves (#13656 W3b)', () => {
     await handlers.onOpen({}, ws as never);
     await handlers.onClose({}, ws as never);
     expect(sendCommandToAgent).toHaveBeenCalledExactlyOnceWith('agent-1', stop);
-    expect(deliverAgentStop).not.toHaveBeenCalled();
+    expect(deliverAgentStopUntilTaken).not.toHaveBeenCalled();
   });
 });

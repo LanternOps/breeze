@@ -2948,6 +2948,10 @@
       "guestsAdded_other": "{{count}} VM invitées ajoutées sous {{host}}.",
       "profilesAdded_one": "{{count}} profil de démarrage ajouté au groupe lié.",
       "profilesAdded_other": "{{count}} profils de démarrage ajoutés au groupe lié."
+    },
+    "moreActions": "Plus d’actions",
+    "listOptions": {
+      "collapseLinked": "Réduire les profils inactifs associés"
     }
   },
   "filterAddDropdown": {
@@ -5708,6 +5712,31 @@
       "handoffFailed": "La sélection n’a pas pu être transmise à Logiciels. Sélectionnez moins d’appareils ou réessayez.",
       "selectionGone": "La sélection d’appareils n’est plus disponible. Sélectionnez de nouveau les appareils dans la page Appareils.",
       "unavailable": "Votre compte ne peut pas déployer de logiciels."
+    },
+    "vmHost": {
+      "hide_one": "Masquer la VM invitée de {{host}}",
+      "hide_other": "Masquer les {{count}} VM invitées de {{host}}",
+      "show_one": "Afficher la VM invitée de {{host}}",
+      "show_other": "Afficher les {{count}} VM invitées de {{host}}",
+      "hostTitle_one": "Hôte de VM : {{count}} VM invitée sur cette page",
+      "hostTitle_other": "Hôte de VM : {{count}} VM invitées sur cette page",
+      "hidden_one": "{{count}} VM invitée masquée — cliquez pour développer",
+      "hidden_other": "{{count}} VM invitées masquées — cliquez pour développer",
+      "guestOf": "VM invitée de {{host}}"
+    },
+    "multiboot": {
+      "inactive": "· inactif",
+      "expectedOffline": "Attendu hors ligne",
+      "lastSeen": "Dernière apparition {{time}}",
+      "agentVersion": "Version de l’agent {{version}}",
+      "allOffline": "Profil multi-démarrage lié — tous les profils de démarrage de cette machine sont hors ligne.",
+      "profileOf": "Profil de démarrage lié de {{name}}",
+      "show_one": "Afficher le profil de {{name}} attendu hors ligne",
+      "show_other": "Afficher les {{count}} profils de {{name}} attendus hors ligne",
+      "hide_one": "Replier le profil de {{name}} attendu hors ligne",
+      "hide_other": "Replier les {{count}} profils de {{name}} attendus hors ligne",
+      "leadTitle_one": "Machine multi-démarrage : {{count}} profil attendu hors ligne sur cette page",
+      "leadTitle_other": "Machine multi-démarrage : {{count}} profils attendus hors ligne sur cette page"
     }
   },
   "admissions": {
@@ -5772,5 +5801,10 @@
       "retry": "Réessayer",
       "selectAllOrgs": "Sélectionnez toutes les organisations pour examiner les appareils de ce groupe."
     }
+  },
+  "restartBitLockerChoice": {
+    "label": "Ne pas suspendre BitLocker cette fois",
+    "hint": "Si la politique de correctifs de cet appareil suspend BitLocker avant les redémarrages, l'ignorer pour ce redémarrage. Le PC pourrait alors s'arrêter à l'invite du NIP ou de la clé BitLocker.",
+    "disabledReason": "Verrouillé pendant que vous confirmez avec votre second facteur; ce redémarrage conserve le choix que vous avez fait."
   }
 }

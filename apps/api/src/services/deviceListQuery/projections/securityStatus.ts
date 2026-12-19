@@ -391,4 +391,9 @@ export const securityStatusProjection: DeviceListProjection = {
   sortKeyTypes: Object.fromEntries(Object.entries(SORT_VALUES).map(([key, { type }]) => [key, type])),
   filterRead: listValuesRead,
   filterFields,
+  // A report without a firewall reading is Unknown, as the Firewall page shows
+  // it; a device with no report stays blank (#14388).
+  exportEmpty: Object.freeze({
+    firewallEnabled: (values: Readonly<Record<string, unknown>>) => (values.reported === true ? 'Unknown' : null),
+  }),
 };

@@ -16,7 +16,7 @@
  *   proposal by, since the device reports none of them) and the start of its
  *   id, which tells apart devices that look the same (#14079).
  */
-import type { JSX } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LOCK_MIN_AGENT_VERSION, LOCK_OFFLINE_WAIT_MINUTES } from '@breeze/shared';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
@@ -51,6 +51,8 @@ export interface MatchingConfirmDialogProps {
   onClose(): void;
   onConfirm(): void;
   testId: string;
+  /** A question the action asks before it runs, e.g. a restart's BitLocker box (#13204). */
+  children?: ReactNode;
 }
 
 /** Why the resolved selection cannot run, or null when it can. */
@@ -74,7 +76,7 @@ function blockedReason(
   return null;
 }
 
-export function MatchingConfirmDialog({ action, resolution, title, effect, onClose, onConfirm, testId }: MatchingConfirmDialogProps): JSX.Element {
+export function MatchingConfirmDialog({ action, resolution, title, effect, onClose, onConfirm, testId, children }: MatchingConfirmDialogProps): JSX.Element {
   const { t } = useTranslation('devices');
   const fieldLookup = useFilterFieldLookup();
   const blocked = blockedReason(action, resolution, t);
@@ -151,6 +153,7 @@ export function MatchingConfirmDialog({ action, resolution, title, effect, onClo
           {groupHidden && t('deviceListV2.matching.groupHidden')}
         </p>
       )}
+      {children}
       {blocked && (
         <p className="font-medium text-destructive" role="alert" data-testid={`${testId}-blocked`}>
           {blocked}

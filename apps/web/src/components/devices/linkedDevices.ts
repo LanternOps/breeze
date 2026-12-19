@@ -1,5 +1,3 @@
-import type { Device } from './deviceTypes';
-
 /**
  * Linked device profiles for multi-boot systems (#2138) — v2 presentation.
  *
@@ -33,14 +31,26 @@ import type { Device } from './deviceTypes';
  * Grouping is computed CLIENT-SIDE within the given page slice. Accepted
  * caveat: siblings split across a pagination boundary render ungrouped on that
  * page (a group needs 2+ members present to group at all).
+ *
+ * The input is any device shape carrying the link fields, so the earlier list
+ * (`Device`) and the current one (`DeviceSummary`, #14460) share this one
+ * algorithm.
  */
-export interface DeviceListRow {
-  device: Device;
+export interface LinkableDevice {
+  id: string;
+  status: string;
+  linkGroupId?: string | null;
+  /** 'host' | 'guest' for a vm_host group; null for a multiboot member. */
+  linkGroupRole?: string | null;
+}
+
+export interface DeviceListRow<D extends LinkableDevice = LinkableDevice> {
+  device: D;
   /**
    * Offline siblings rendered as thin muted strips beneath this row — only set
    * on the single online member of a link group. Strips are not selectable.
    */
-  inactiveSiblings: Device[];
+  inactiveSiblings: D[];
   /** True when this row belongs to an all-offline link group (left-edge bar). */
   offlineGroup: boolean;
   /** vm_host (#2308): this row is the host server or a nested guest VM. */
@@ -58,12 +68,12 @@ export interface DeviceListRow {
  * hierarchical organization, unrelated to that preference, and applies
  * regardless of the toggle.
  */
-export function groupLinkedDevices(
-  pageDevices: Device[],
+export function groupLinkedDevices<D extends LinkableDevice>(
+  pageDevices: D[],
   multibootCollapseEnabled: boolean,
-): DeviceListRow[] {
+): DeviceListRow<D>[] {
   // Members of each link group present on THIS page, in page order.
-  const membersByGroup = new Map<string, Device[]>();
+  const membersByGroup = new Map<string, D[]>();
   for (const d of pageDevices) {
     if (!d.linkGroupId) continue;
     const list = membersByGroup.get(d.linkGroupId) ?? [];
@@ -74,10 +84,10 @@ export function groupLinkedDevices(
   // Devices that render as strips under their online sibling instead of as
   // their own row.
   const stripDeviceIds = new Set<string>();
-  const stripsByAnchor = new Map<string, Device[]>();
+  const stripsByAnchor = new Map<string, D[]>();
   const offlineGroupIds = new Set<string>();
   // vm_host (#2308): guests reordered beneath their host row.
-  const guestsByHost = new Map<string, Device[]>();
+  const guestsByHost = new Map<string, D[]>();
   const nestedGuestIds = new Set<string>();
   const vmHostIds = new Set<string>();
 
@@ -123,11 +133,11 @@ export function groupLinkedDevices(
     // online.length >= 2 → all full rows, no markers.
   }
 
-  const out: DeviceListRow[] = [];
+  const out: DeviceListRow<D>[] = [];
   for (const device of pageDevices) {
     if (stripDeviceIds.has(device.id)) continue; // renders as a strip, not a row
     if (nestedGuestIds.has(device.id)) continue; // emitted right after its host below
-    const row: DeviceListRow = {
+    const row: DeviceListRow<D> = {
       device,
       inactiveSiblings: stripsByAnchor.get(device.id) ?? [],
       offlineGroup: device.linkGroupId ? offlineGroupIds.has(device.linkGroupId) : false,

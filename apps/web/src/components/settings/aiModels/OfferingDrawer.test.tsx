@@ -18,6 +18,35 @@ const body = () => JSON.parse(fetchWithAuth.mock.calls[0][1].body);
 beforeEach(() => { fetchWithAuth.mockReset(); showToast.mockReset(); });
 
 describe('OfferingDrawer', () => {
+  describe('failed verification reason (#14453)', () => {
+    const failed = (summary: string) => row({ id: OFF, connectionId: CONN, funding: 'partner_key',
+      verification: { state: 'failed', at: '2026-10-01T00:00:00.000Z', harnessVersion: '1', summary, surfaces: NO_SURFACE_TURNS } });
+
+    it('shows a long upstream reason in full, wrapped and not truncated', () => {
+      const reason = `direct_tool_use: request failed: ${'Function tools with reasoning_effort are not supported. '.repeat(20)}END_OF_REASON`;
+      expect(reason.length).toBeGreaterThan(900);
+      render(<OfferingDrawer offering={failed(reason)} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+      const el = screen.getByTestId('ai-offering-verify-reason');
+      expect(el.textContent).toBe(reason);
+      expect(el.className).not.toMatch(/truncate|line-clamp/);
+      expect(el.className).toMatch(/break-words|whitespace-pre-wrap/);
+      expect(screen.queryByTestId('ai-offering-verify-responses-hint')).toBeNull();
+    });
+
+    it('turns the Responses API marker into a translated hint', () => {
+      render(<OfferingDrawer offering={failed('direct_tool_use: [responses_api_required] The endpoint returned HTTP 400: nope')} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+      expect(screen.getByTestId('ai-offering-verify-responses-hint').textContent).toMatch(/Responses API/);
+      expect(screen.getByTestId('ai-offering-verify-reason').textContent).not.toContain('[responses_api_required]');
+      expect(screen.getByTestId('ai-offering-verify-reason').textContent).toContain('The endpoint returned HTTP 400: nope');
+    });
+
+    it('shows nothing for a verified or unverified model', () => {
+      render(<OfferingDrawer offering={row({ id: OFF, connectionId: CONN, funding: 'partner_key',
+        verification: { state: 'verified', at: null, harnessVersion: '1', summary: null, surfaces: NO_SURFACE_TURNS } })} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+      expect(screen.queryByTestId('ai-offering-verify-reason')).toBeNull();
+    });
+  });
+
   it('sends only changed fields with expectedUpdatedAt', async () => {
     fetchWithAuth.mockResolvedValueOnce(jsonRes({ id: OFF, updatedAt: '2026-10-02T00:00:00.000Z' }));
     render(<OfferingDrawer offering={row({ id: OFF, updatedAt: '2026-10-01T00:00:00.000Z' })} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);

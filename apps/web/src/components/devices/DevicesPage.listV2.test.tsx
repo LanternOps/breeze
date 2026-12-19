@@ -6,13 +6,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEVICE_STANDARD_BULK_ACTION_IDS, type DeviceSummary } from '@breeze/shared';
 
 import { navigateTo } from '@/lib/navigation';
-import DevicesPage from './DevicesPage';
+import DevicesPage, { HostedDeviceList, PinnedDeviceList } from './DevicesPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllDevices, fetchAllNetworkDevices, fetchAllManualAssets } from '../../lib/devicesFetch';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import type { DeviceListViewProps } from './list/DeviceListView';
 import { sendBulkCommand } from '../../services/deviceActions';
 import { showToast } from '../shared/Toast';
+import {
+  LINKED_PROFILE_COLLAPSE_STORAGE_KEY,
+  readLinkedProfileCollapsePreference,
+  writeLinkedProfileCollapsePreference,
+} from '../../lib/appearance';
 
 // The Devices page's list (#13852 W2c, W3a4, W3b): the new list is the only
 // list and makes none of the old list's fleet-wide reads.
@@ -511,6 +516,33 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(sendBulkCommand).toHaveBeenCalledWith([DEV_1, OFF_PAGE], 'reboot');
   });
 
+  // #13204: the list's matching confirm carries the BitLocker box; its answer
+  // reaches the request only for a restart.
+  it.each([
+    ['reboot', 'reboot'],
+    ['reboot-safe-mode', 'reboot_safe_mode'],
+  ] as const)('a confirmed "all matching" %s with the BitLocker box ticked carries bitLockerChoice none', async (id, command) => {
+    setPreview('on');
+    vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}, {}], failed: [], skipped: [] } as never);
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await act(async () => {
+      await listView.props!.onMatchingTargets!(id, { deviceIds: [OFF_PAGE], knownRows: [], bitLockerChoice: 'none' });
+    });
+    expect(sendBulkCommand).toHaveBeenCalledWith([OFF_PAGE], command, undefined, { bitLockerChoice: 'none' });
+  });
+
+  it('a stray BitLocker choice on an "all matching" Shutdown is not sent', async () => {
+    setPreview('on');
+    vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}], failed: [], skipped: [] } as never);
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await act(async () => {
+      await listView.props!.onMatchingTargets!('shutdown', { deviceIds: [OFF_PAGE], knownRows: [], bitLockerChoice: 'none' });
+    });
+    expect(vi.mocked(sendBulkCommand).mock.calls[0]).toEqual([[OFF_PAGE], 'shutdown']);
+  });
+
   it('a confirmed "all matching" script run opens the picker for every resolved device', async () => {
     setPreview('on');
     render(<DevicesPage />);
@@ -600,5 +632,63 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(screen.getByTestId('device-list-v2-stub')).toBeInTheDocument();
     expect(screen.queryByTestId('device-grid-header-strip')).toBeNull();
     expect(fetchAllDevices).not.toHaveBeenCalled();
+  });
+});
+
+// Multi-boot groups fold offline boot profiles out of sight, so only the lists
+// the earlier list drew them on do it: the Devices page and an organization's
+// Devices list (#14464). The setting that governs them is in the page's menu.
+describe('DevicesPage — multi-boot groups and "Collapse linked inactive profiles" (#14464)', () => {
+  const openMore = async () => {
+    fireEvent.click(screen.getByTestId('devices-page-more'));
+    return screen.findByTestId('devices-page-collapse-linked');
+  };
+
+  it('the Devices page and an organization\'s Devices list draw multi-boot groups; a hosted list does not', async () => {
+    setPreview('off');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.multibootGroups).toBe(true);
+    cleanup();
+
+    listView.props = null;
+    render(<PinnedDeviceList orgId="org-1" orgName="Org One" list={{ testId: 'org-devices' }} />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.multibootGroups).toBe(true);
+    cleanup();
+
+    listView.props = null;
+    render(<HostedDeviceList context={{ scope: 'all' }} list={{ testId: 'security-devices' }} />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.multibootGroups).toBe(false);
+  });
+
+  it('the overflow menu shows the stored setting, and choosing it stores the other value', async () => {
+    setPreview('off');
+    writeLinkedProfileCollapsePreference('off');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+
+    const item = await openMore();
+    expect(item).toHaveAttribute('role', 'menuitemcheckbox');
+    expect(item).toHaveTextContent('Collapse linked inactive profiles');
+    expect(item).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(item);
+    expect(readLinkedProfileCollapsePreference()).toBe('on');
+    expect(window.localStorage.getItem(LINKED_PROFILE_COLLAPSE_STORAGE_KEY)).toBe('on');
+
+    expect(await openMore()).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByTestId('devices-page-collapse-linked'));
+    expect(readLinkedProfileCollapsePreference()).toBe('off');
+  });
+
+  it('follows a change made elsewhere (another tab or page) while open', async () => {
+    setPreview('off');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(await openMore()).toHaveAttribute('aria-checked', 'true');
+    fireEvent.keyDown(screen.getByTestId('devices-page-collapse-linked'), { key: 'Escape' });
+    act(() => writeLinkedProfileCollapsePreference('off'));
+    expect(await openMore()).toHaveAttribute('aria-checked', 'false');
   });
 });

@@ -67,6 +67,9 @@ export const partners = pgTable('partners', {
   // (services/unassignedPool/switches.ts). Default OFF. Dedicated column, same
   // reasoning as above.
   deployKeyEnrollmentEnabled: boolean('deploy_key_enrollment_enabled').notNull().default(false),
+  // #8318 §9 (wave H): technicians limited to selected orgs may triage the
+  // holding area into their own orgs. Default off.
+  holdingAreaTechnicianAccess: boolean('holding_area_technician_access').notNull().default(false),
   // P2-6 (#4193). PARTIAL overrides of DEFAULT_IMPACT_WEIGHTS (@breeze/shared);
   // NULL means "defaults". Dedicated column, not a partners.settings
   // sub-object — settings cards replace sub-objects wholesale (#3597) and
