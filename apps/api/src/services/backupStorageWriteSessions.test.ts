@@ -34,6 +34,7 @@ import {
   resolveWriteSessionObjects,
   decideResumeTarget,
   decideWriteBrokering,
+  __writeSessionInternals,
   headWriteSessionObjects,
   helperStorageIdentity,
   isAllowedWriteListPrefix,
@@ -73,6 +74,151 @@ describe('headWriteSessionObjects', () => {
   });
   afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
+  it.each([
+    { latency: 20, elapsed: 306_020 },
+    { latency: 50, elapsed: 489_650 },
+  ])('checks 244,722 objects at $latency ms with competing control calls', async ({ latency, elapsed }) => {
+    vi.useFakeTimers({ now: 0 });
+    // Warm session, HEAD rate learned and the initial call burst already spent.
+    // One other control call per four-batch window. No DB, network or disk delay.
+    let budget = {
+      callCount: STORAGE_SESSION_CALL_BURST, resolvedObjectCount: 0, rateRefilledAt: new Date(),
+      maxCalls: STORAGE_WRITE_SESSION_MAX_CALLS, maxResolvedObjects: STORAGE_WRITE_SESSION_MAX_OBJECTS,
+      rateCallsAvailable: 0, rateObjectsAvailable: STORAGE_SESSION_OBJECT_BURST,
+    };
+    vi.mocked(drizzleBrokeredReadStore.consumeBudget).mockImplementation(async (_, request, now) => {
+      const result = evaluateStorageSessionBudget(budget, request, now);
+      if (result.kind === 'granted') budget = { ...budget, ...result.next };
+      return result;
+    });
+    // Reads starting together share a completion timer. Each still takes its
+    // own semaphore slots and runs under the service's own abort timer.
+    let wave: Promise<typeof metadata> | undefined;
+    const reader = () => async () => {
+      wave ??= new Promise(resolve => setTimeout(() => {
+        wave = undefined;
+        resolve(metadata);
+      }, latency));
+      return wave;
+    };
+    const interval = 60_000 / STORAGE_SESSION_CALLS_PER_MINUTE;
+    const allowance = (STORAGE_SESSION_CALL_BURST - 1) * interval;
+    let callNext = STORAGE_SESSION_CALL_BURST * interval;
+    let headNext = 0;
+    const sleepUntil = async (time: number) => {
+      if (time > Date.now()) await new Promise(resolve => setTimeout(resolve, time - Date.now()));
+    };
+    const pace = async () => {
+      const start = Math.max(callNext, Date.now());
+      callNext = start + interval;
+      await sleepUntil(start - allowance);
+    };
+    let checked = 0;
+    let issued = 0;
+    const batch = async (size: number) => {
+      const offset = issued;
+      issued += size;
+      const start = Math.max(headNext, Date.now());
+      headNext = start + size * 1000 / STORAGE_HEAD_OBJECTS_PER_SECOND;
+      await sleepUntil(start);
+      await pace();
+      const result = await headWriteSessionObjects(session, reservation,
+        Array.from({ length: size }, (_, i) => key + (offset + i)), fn => fn(), reader);
+      if (result.status !== 200) throw new Error('HEAD returned ' + result.status);
+      checked += result.body.objects.length;
+    };
+    const otherCall = async () => {
+      await pace();
+      const result = await drizzleBrokeredReadStore.consumeBudget(session.id, { calls: 1, objects: 0 }, new Date());
+      if (result?.kind !== 'granted') throw new Error('Competing call refused');
+    };
+    for (let remaining = 244_722; remaining > 0;) {
+      const calls = [otherCall()];
+      while (calls.length <= 4 && remaining > 0) {
+        const size = Math.min(remaining, 100);
+        calls.push(batch(size));
+        remaining -= size;
+      }
+      let done = false;
+      const window = Promise.all(calls);
+      const finish = () => { done = true; };
+      void window.then(finish, finish);
+      while (!done) await vi.advanceTimersToNextTimerAsync();
+      await window;
+    }
+    expect(budget.callCount).toBe(STORAGE_SESSION_CALL_BURST + 2448 + 612);
+    expect(checked).toBe(244_722);
+    expect(Date.now()).toBe(elapsed);
+  }, 60_000);
+
+  it('accepts a check just before five seconds', async () => {
+    vi.useFakeTimers();
+    head.mockImplementation(async () => {
+      await new Promise(resolve => setTimeout(resolve, 4999));
+      return metadata;
+    });
+    const pending = read([key]);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(await pending).toMatchObject({ body: { denied: [] } });
+  });
+
+  it('closes the cached reader when the session is revoked', async () => {
+    const destroy = vi.fn();
+    const factory = () => Object.assign(vi.fn(async () => metadata), { destroy });
+    await headWriteSessionObjects(session, reservation, [key], fn => fn(), factory);
+    vi.mocked(drizzleBrokeredReadStore.consumeBudget).mockResolvedValueOnce(null);
+    expect(await read([key])).toMatchObject({ status: 410 });
+    expect(destroy).toHaveBeenCalledOnce();
+  });
+
+  it('shares a reader until credentials change and drops the idle entry', async () => {
+    vi.useFakeTimers();
+    const destroy = vi.fn();
+    const factory = vi.fn(() => Object.assign(vi.fn(async () => metadata), { destroy }));
+    const batch = () => headWriteSessionObjects(session, reservation, [key], fn => fn(), factory);
+    await Promise.all([batch(), batch(), batch()]);
+    expect(factory).toHaveBeenCalledTimes(1);
+    vi.mocked(provider.resolveBackupWriteCommandDestination).mockResolvedValue(
+      provider.buildBackupWriteCommandDestination({
+        provider: 's3', providerConfig: { ...providerConfig, accessKeyId: 'rotated' }, encryption: false,
+      }),
+    );
+    await batch();
+    expect(factory).toHaveBeenCalledTimes(2);
+    expect(destroy).toHaveBeenCalledTimes(1);
+    expect(__writeSessionInternals.hasHeadSession(session.id)).toBe(true);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(__writeSessionInternals.hasHeadSession(session.id)).toBe(false);
+    expect(destroy).toHaveBeenCalledTimes(2);
+    await batch();
+    expect(factory).toHaveBeenCalledTimes(3);
+  });
+
+  it('lets another organization proceed while the first has queued work', async () => {
+    vi.useFakeTimers();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    head.mockImplementation(async () => { await gate; return metadata; });
+    const pending = Promise.all(Array.from({ length: 10 }, (_, i) => headWriteSessionObjects(
+      { ...session, id: session.id + i, orgId: 'busy' }, reservation, Array(25).fill(key), fn => fn(), () => head,
+    )));
+    await vi.advanceTimersByTimeAsync(0);
+    const fast = vi.fn(async () => metadata);
+    const other = headWriteSessionObjects({ ...session, orgId: 'other' }, reservation, [key], fn => fn(), () => fast);
+    await vi.advanceTimersByTimeAsync(0);
+    const counts = [head.mock.calls.length, fast.mock.calls.length];
+    release();
+    await Promise.all([pending, other]);
+    expect(counts).toEqual([60, 1]);
+  });
+
+  it('reports the refill time without charging a refused batch', async () => {
+    vi.useFakeTimers();
+    for (let i = 0; i < 4; i++) await read(Array(100).fill(key));
+    expect(await read(Array(80).fill(key))).toMatchObject({ status: 429, retryAfterSeconds: 1, retryAfterMs: 80 });
+    expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledTimes(4);
+  });
+
   it('shares a burst across requests, while a second session proceeds and cancellation refunds unsent reads', async () => {
     vi.useFakeTimers();
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -105,11 +251,11 @@ describe('headWriteSessionObjects', () => {
   it('denies a timed out read even if it finishes with metadata', async () => {
     vi.useFakeTimers();
     head.mockImplementation(async () => {
-      await new Promise(resolve => setTimeout(resolve, 2100));
+      await new Promise(resolve => setTimeout(resolve, 5100));
       return metadata;
     });
     const pending = read([key]);
-    await vi.advanceTimersByTimeAsync(2100);
+    await vi.advanceTimersByTimeAsync(5100);
     expect(await pending).toMatchObject({ status: 200, body: { objects: [], denied: [{ key, code: 'timeout' }] } });
     expect(head.mock.calls[0]![1].aborted).toBe(true);
   });
@@ -209,7 +355,7 @@ describe('headWriteSessionObjects', () => {
       return metadata;
     });
     await Promise.all(Array.from({ length: 9 }, (_, i) => headWriteSessionObjects(
-      { ...session, id: session.id + i }, reservation, Array(25).fill(key), fn => fn(), () => head,
+      { ...session, id: session.id + i, orgId: String(i) }, reservation, Array(25).fill(key), fn => fn(), () => head,
     )));
     expect(head).toHaveBeenCalledTimes(225);
     expect(peak).toBe(200);
@@ -234,7 +380,7 @@ describe('headWriteSessionObjects', () => {
     });
     expect(await read([...keys, 'invalid'])).toEqual({ status: 502, code: 'storage_error' });
     const permits = new Set(runs.mock.contexts as Semaphore[]);
-    expect(permits.size).toBe(2);
+    expect(permits.size).toBe(3);
     for (const permit of permits) {
       expect(permit.inUse).toBe(0);
       expect(permit.waiting).toBe(0);

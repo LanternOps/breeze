@@ -25,6 +25,8 @@
  * Until helpers report the protocol this path is dark: every other backup is
  * delivered exactly as before.
  */
+import { isDeepStrictEqual } from 'node:util';
+import { selfHostAllowsPrivateNetwork } from '../config/env';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull, max, ne, sql } from 'drizzle-orm';
 import { db, hasDbAccessContext, withDbAccessContext, withSystemDbAccessContext } from '../db';
@@ -80,6 +82,7 @@ import {
   presignUploadPart,
   type CompletedPart,
   type HeadMetadata,
+  type HeadReader,
   type PutDigest,
   type ConfirmedSse,
   type StorageProviderConfig,
@@ -600,13 +603,14 @@ export async function mintBackupWriteSession(
       // and the reservation moves to a new write generation, so an earlier
       // session's calls and its multipart uploads are refused from now on
       // (the cleanup job aborts those uploads).
-      await db.update(backupStorageSessions)
+      const superseded = await db.update(backupStorageSessions)
         .set({ revokedAt: now, revokedReason: 'superseded_by_redelivery' })
         .where(and(
           eq(backupStorageSessions.jobId, input.jobId),
           eq(backupStorageSessions.scope, 'snapshot_write'),
           isNull(backupStorageSessions.revokedAt),
-        ));
+        )).returning({ id: backupStorageSessions.id });
+      for (const row of superseded) closeHeadSession(row.id);
       const [bumped] = await db.update(backupSnapshotIdReservations)
         .set({ writeGeneration: sql`${backupSnapshotIdReservations.writeGeneration} + 1`, updatedAt: now })
         .where(eq(backupSnapshotIdReservations.snapshotId, existing.snapshotId))
@@ -702,9 +706,10 @@ export async function mintBackupWriteSession(
 
 // ── Use: liveness, destination ──────────────────────────────────────────────
 
-export type WriteFailure = { status: 400 | 403 | 409 | 410 | 412 | 429 | 502; code: string; retryAfterSeconds?: number };
+export type WriteFailure = { status: 400 | 403 | 409 | 410 | 412 | 429 | 502; code: string; retryAfterSeconds?: number; retryAfterMs?: number };
 
 async function revoke(sessionId: string, reason: string): Promise<void> {
+  closeHeadSession(sessionId);
   await db
     .update(backupStorageSessions)
     .set({ revokedAt: new Date(), revokedReason: reason })
@@ -1331,22 +1336,51 @@ export async function abortWriteSessionMultipart(
 // one eighth of this process. Across replicas the shared call budget also
 // bounds sustained traffic to ten batches per second per session.
 const headSlots = new Semaphore(200);
-const headSessions = new Map<string, {
+const headOrganizations = new Map<string, { slots: Semaphore; users: number }>();
+type HeadSession = {
   slots: Semaphore;
   bucket: HeadBucket;
   users: number;
   expiry?: NodeJS.Timeout;
-}>();
+  cached?: { config: StorageProviderConfig; allowPrivate: boolean; read: HeadReader };
+  retired: HeadReader[];
+  closed: boolean;
+};
+const headSessions = new Map<string, HeadSession>();
+
+function closeHeadSession(id: string) {
+  const entry = headSessions.get(id);
+  if (!entry) return;
+  entry.closed = true;
+  if (entry.users) return;
+  clearTimeout(entry.expiry);
+  headSessions.delete(id);
+  entry.cached?.read.destroy?.();
+}
 
 function acquireHeadSession(id: string) {
   let entry = headSessions.get(id);
   if (!entry) {
-    entry = { slots: new Semaphore(STORAGE_HEAD_CONCURRENCY), bucket: new HeadBucket(performance.now()), users: 0 };
+    entry = {
+      slots: new Semaphore(STORAGE_HEAD_CONCURRENCY), bucket: new HeadBucket(performance.now()),
+      users: 0, retired: [], closed: false,
+    };
     headSessions.set(id, entry);
   }
   clearTimeout(entry.expiry);
   entry.users++;
   return entry;
+}
+
+function sessionReader(entry: HeadSession, config: StorageProviderConfig, factory: (cfg: StorageProviderConfig) => HeadReader) {
+  const allowPrivate = selfHostAllowsPrivateNetwork();
+  const old = entry.cached;
+  if (old && old.allowPrivate === allowPrivate && isDeepStrictEqual(old.config, config)) return old.read;
+  const read = factory(config);
+  // A concurrent batch can still be using the previous credentials.
+  if (old) entry.retired.push(old.read);
+  entry.cached = { config: { ...config }, allowPrivate, read };
+  return read;
 }
 
 type HeadDenial = {
@@ -1360,7 +1394,7 @@ export async function headWriteSessionObjects(
   reservation: SnapshotIdReservation,
   keys: string[],
   run: OrgRunner,
-  reader = createHeadReader,
+  reader: (cfg: StorageProviderConfig) => HeadReader = createHeadReader,
   signal?: AbortSignal,
 ): Promise<{ status: 200; body: {
   objects: Array<HeadMetadata & { key: string }>;
@@ -1368,35 +1402,41 @@ export async function headWriteSessionObjects(
 } } | WriteFailure> {
   const denied: HeadDenial[] = [];
   const granted: Array<{ key: string; physical: string }> = [];
-  const prepared = await run(async (): Promise<ResolvedDestination | WriteFailure> => {
-    const destination = await sessionDestination(session);
-    if (!destination) return { status: 410, code: 'storage_changed' };
-    const root = await reservationKeyRoot(session, reservation);
-    if ('status' in root) return root;
-    for (const key of keys) {
-      const code = authorizeWriteKey(key, reservation.snapshotId);
-      if (code !== 'ok') {
-        denied.push({ key, code });
-        continue;
-      }
-      const physical = physicalKeyFor(root, key);
-      if (!physicalKeyFits(physical)) denied.push({ key, code: 'key_too_long' });
-      else granted.push({ key, physical });
-    }
-    // A metadata check spends one control call, but issues no URLs.
-    return await consume(session, 0, new Date()) ?? destination;
-  });
-  if ('status' in prepared) return prepared;
-
-  const objects: Array<HeadMetadata & { key: string }> = [];
   const entry = acquireHeadSession(session.id);
+  const org = headOrganizations.get(session.orgId) ?? { slots: new Semaphore(60), users: 0 };
+  headOrganizations.set(session.orgId, org);
+  org.users++;
   let unsent = 0;
+  const objects: Array<HeadMetadata & { key: string }> = [];
+  let prepared: ResolvedDestination | WriteFailure | undefined;
   try {
-    if (!entry.bucket.take(granted.length, performance.now())) {
-      return { status: 429, code: 'throttled', retryAfterSeconds: 1 };
+    prepared = await run(async (): Promise<ResolvedDestination | WriteFailure> => {
+      const destination = await sessionDestination(session);
+      if (!destination) return { status: 410, code: 'storage_changed' };
+      const root = await reservationKeyRoot(session, reservation);
+      if ('status' in root) return root;
+      for (const key of keys) {
+        const code = authorizeWriteKey(key, reservation.snapshotId);
+        if (code !== 'ok') {
+          denied.push({ key, code });
+          continue;
+        }
+        const physical = physicalKeyFor(root, key);
+        if (!physicalKeyFits(physical)) denied.push({ key, code: 'key_too_long' });
+        else granted.push({ key, physical });
+      }
+      if (!entry.bucket.take(granted.length, performance.now())) {
+        return { status: 429, code: 'throttled', retryAfterSeconds: 1, retryAfterMs: entry.bucket.retryAfterMs(granted.length) };
+      }
+      unsent = granted.length;
+      // A metadata check spends one control call, but issues no URLs.
+      return await consume(session, 0, new Date()) ?? destination;
+    });
+    if ('status' in prepared) {
+      if (prepared.status === 410) closeHeadSession(session.id);
+      return prepared;
     }
-    unsent = granted.length;
-    const head = reader(prepared.providerConfig);
+    const head = sessionReader(entry, prepared.providerConfig, reader);
     // Limit concurrent provider calls per batch, with no org transaction held.
     const results: Array<HeadMetadata | HeadDenial['code']> = [];
     let next = 0;
@@ -1404,10 +1444,10 @@ export async function headWriteSessionObjects(
     const worker = async () => {
       while (!stopped && !signal?.aborted && next < granted.length) {
         const index = next++;
-        await entry.slots.run(() => headSlots.run(async () => {
+        await entry.slots.run(() => org.slots.run(() => headSlots.run(async () => {
           if (stopped || signal?.aborted) return;
           const timeout = new AbortController();
-          const timer = setTimeout(() => timeout.abort(), 2000);
+          const timer = setTimeout(() => timeout.abort(), 5000);
           try {
             const abort = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
             unsent--;
@@ -1423,7 +1463,7 @@ export async function headWriteSessionObjects(
           } finally {
             clearTimeout(timer);
           }
-        }));
+        })));
       }
     };
     // Drain active workers before releasing the reservation for unsent keys.
@@ -1437,12 +1477,16 @@ export async function headWriteSessionObjects(
       else objects.push({ key, ...metadata });
     });
   } catch (err) {
+    if (!prepared) throw err;
     if (!signal?.aborted) logStorageFailure('object head failed', session.id, err);
     return { status: 502, code: 'storage_error' };
   } finally {
+    if (--org.users === 0) headOrganizations.delete(session.orgId);
     entry.bucket.refund(unsent);
     if (--entry.users === 0) {
-      entry.expiry = setTimeout(() => headSessions.delete(session.id), HEAD_REFILL_MS).unref();
+      for (const read of entry.retired.splice(0)) read.destroy?.();
+      if (entry.closed) closeHeadSession(session.id);
+      else entry.expiry = setTimeout(() => closeHeadSession(session.id), HEAD_REFILL_MS).unref();
     }
   }
   return { status: 200, body: { objects, denied } };
@@ -1755,13 +1799,14 @@ async function resumePhase(
   // for any call still holding one of their rows), THEN read the latest URL
   // expiry they issued: a URL issued by a call that committed meanwhile is
   // therefore always seen.
-  await db.update(backupStorageSessions)
+  const superseded = await db.update(backupStorageSessions)
     .set({ revokedAt: now, revokedReason: 'superseded_by_resume' })
     .where(and(
       eq(backupStorageSessions.reservationSnapshotId, reservation.snapshotId),
       ne(backupStorageSessions.id, session.id),
       isNull(backupStorageSessions.revokedAt),
-    ));
+    )).returning({ id: backupStorageSessions.id });
+  for (const row of superseded) closeHeadSession(row.id);
   const horizon = await otherWriterHorizon(session, reservation.snapshotId, now);
   if (horizon) return previousWriterActive(horizon, now);
   // A delete through another session may still be running against storage
@@ -1875,4 +1920,6 @@ export async function resumeWriteSession(
 }
 
 // Exposed for the cleanup job.
-export const __writeSessionInternals = { sseFromPlan, revoke };
+export const __writeSessionInternals = {
+  sseFromPlan, revoke, hasHeadSession: (id: string) => headSessions.has(id),
+};

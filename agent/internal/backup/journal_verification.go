@@ -368,6 +368,7 @@ type resumeVerifier struct {
 	replayErr       error
 	matches         map[string]digestVerdict
 	prefetch        *digestPrefetch
+	deferLookahead  bool
 	streamMatches   map[streamDigestRequest]digestVerdict
 	openSource      func(string) (io.ReadCloser, error)
 	journal         *snapshotJournal
@@ -947,7 +948,7 @@ func (v *resumeVerifier) checkWindow(ctx context.Context, keys []string, want ma
 }
 
 func (v *resumeVerifier) startNextWindow(ctx context.Context) error {
-	if !v.seed || v.nextReplay == nil {
+	if !v.seed || v.nextReplay == nil || v.deferLookahead {
 		return nil
 	}
 	want := map[string]streamDigestRequest{}

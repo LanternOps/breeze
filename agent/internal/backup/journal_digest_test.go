@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -155,6 +156,7 @@ func TestDigestResumeWriteProvider(t *testing.T) {
 			j := digestJournal(t)
 			files := digestResumeFiles(t, j)
 			keys := []string{j.entries["a"].BackupPath, j.entries["b"].BackupPath}
+			partial := mode == "forbidden" || mode == "missing" || mode == "malformed"
 			var calls atomic.Int32
 			var published atomic.Bool
 			client := &http.Client{Transport: headTransport(func(r *http.Request) (*http.Response, error) {
@@ -186,10 +188,13 @@ func TestDigestResumeWriteProvider(t *testing.T) {
 				}
 				defer func() { _ = r.Body.Close() }()
 				var req struct{ Keys []string }
-				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Keys) != 2 || req.Keys[0] != keys[0] || req.Keys[1] != keys[1] {
+				want := keys
+				if calls.Add(1) > 1 && partial {
+					want = keys[:1]
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !slices.Equal(req.Keys, want) {
 					t.Errorf("unexpected HEAD keys %v err %v", req.Keys, err)
 				}
-				calls.Add(1)
 				status := http.StatusOK
 				object := func(k string) string {
 					return fmt.Sprintf(`{"key":%q,"size":3,"etag":"900150983cd24fb0d6963f7d28e17f72"}`, k)
@@ -233,11 +238,15 @@ func TestDigestResumeWriteProvider(t *testing.T) {
 				}
 				want := mode == "match" || (i == 1 && mode != "502")
 				// Item e: a failed seed HEAD batch counts as no checked progress.
-				if err != nil || checked != (mode != "502") || reuse != want || (j.verifications[f.sourcePath].Upload != nil) != want {
+				if err != nil || checked != (mode != "502" && (!partial || i == 1)) || reuse != want || (j.verifications[f.sourcePath].Upload != nil) != want {
 					t.Fatalf("file %d reuse %v checked %v err %v", i, reuse, checked, err)
 				}
 			}
-			if n := calls.Load(); n != 1 && (mode != "502" || n != 2) {
+			wantCalls := int32(1)
+			if partial || mode == "502" {
+				wantCalls = 2
+			}
+			if n := calls.Load(); n != wantCalls {
 				t.Fatalf("HEAD calls %d", n)
 			}
 			if mode == "match" {
@@ -357,4 +366,34 @@ func lapsedRenewError(t *testing.T) error {
 		}
 	})
 	return result
+}
+
+type proofChecker struct{ *digestIssuer }
+
+func (p proofChecker) CheckDigests(_ context.Context, keys []string, expected func(string) (int64, string, string)) (map[string]bool, error) {
+	p.heads++
+	_, _, digest := expected(keys[0])
+	return map[string]bool{keys[0]: digest == abcMD5}, nil
+}
+
+func TestSeedReplayChangedProof(t *testing.T) {
+	j := &snapshotJournal{snapshotID: "seed", appendOnly: true}
+	line := journalEntryLine{SnapshotFile: digestEntry(j, "file"), Verification: &journalVerification{Upload: &uploadEvidence{"B", abcMD5}}}
+	p := proofChecker{&digestIssuer{t: t}}
+	v := &resumeVerifier{journal: j, checker: p, seed: true, snapshotID: j.snapshotID}
+	available := true
+	v.nextReplay = func() (journalEntryLine, bool) {
+		more := available
+		available = false
+		return line, more
+	}
+	if err := v.startNextWindow(t.Context()); err != nil || v.prefetch == nil {
+		t.Fatalf("prefetch: %v", err)
+	}
+	<-v.prefetch.done
+	j.current = &line
+	line.Verification.Upload.Digest = base64.StdEncoding.EncodeToString(make([]byte, md5.Size))
+	if match, err := v.metadataMatch(t.Context(), line.SourcePath, line.SnapshotFile); err != nil || match || p.heads != 2 {
+		t.Fatalf("changed proof: match=%v err=%v calls=%d", match, err, p.heads)
+	}
 }

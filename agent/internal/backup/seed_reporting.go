@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
 // SeedResult is local bookkeeping. Only the command builder writes wire scalars.
@@ -169,4 +171,11 @@ func (a *seedAdmission) secondsLeft() int64 {
 		left = min(left, a.span)
 	}
 	return max(0, int64(left/time.Second))
+}
+
+func headTimeouts(provider providers.BackupProvider) int64 {
+	if counter, ok := unwrapProvider(provider).(interface{ HeadTimeouts() int64 }); ok {
+		return counter.HeadTimeouts()
+	}
+	return 0
 }

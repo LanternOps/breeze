@@ -700,6 +700,11 @@ describe('write sessions resolve physical keys from the reservation key root', (
     expect(await headWriteSessionObjects(session, reservation, [key], runFor(t), () => head))
       .toMatchObject({ status: 200, body: { objects: [{ key, ...metadata }] } });
     expect(head).toHaveBeenCalledTimes(3);
+    await getTestDb().execute(sql`UPDATE backup_storage_sessions SET call_count = max_calls WHERE id = ${session.id}`);
+    expect(await headWriteSessionObjects(session, reservation, [key], runFor(t), () => head))
+      .toMatchObject({ status: 410, code: 'budget_exhausted' });
+    expect(head).toHaveBeenCalledTimes(3);
+    expect(await sessionRow(session.id)).toMatchObject({ revoked_reason: 'budget_exhausted' });
   });
 
   runDb('passes digests through reservation checks for PUT and open multipart uploads', async () => {

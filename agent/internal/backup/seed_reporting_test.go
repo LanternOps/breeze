@@ -17,13 +17,22 @@ import (
 
 func (*checkpointSession) SeedBudgetRemaining() (int64, int64) { return 123, 456 }
 
+func (*checkpointSession) HeadTimeouts() int64 { return 7 }
+
 func TestSeedReporting(t *testing.T) {
+	var logs bytes.Buffer
+	old := log
+	defer func() { log = old }()
+	log = slog.New(slog.NewTextHandler(&logs, nil))
 	m, _, _ := checkpointManager(t)
 	var last RunProgress
 	m.SetProgressFn(func(p RunProgress) { last = p })
 	job, err := m.RunBackupContext(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "headTimeouts=7") {
+		t.Errorf("missing timeout count: %s", logs.String())
 	}
 	if last.SliceStopReason != "inventory_exhausted" || last.SeedFilesCovered != int64(job.FilesBackedUp) || last.SeedBytesCovered != 3 || last.SeedFilesInventoried != 1 || last.SliceCallsLeft != 123 || last.SliceObjectsLeft != 456 || last.SliceSecondsLeft <= 0 {
 		t.Fatalf("%+v", last)
@@ -215,7 +224,7 @@ func TestSeedRunEndOutOfOrder(t *testing.T) {
 	defer cancel()
 	run := &streamRun{budget: 256}
 	job, err := m.runWithPass(ctx, nil, run)
-	if !errors.Is(err, providers.ErrStorageSessionUnavailable) || !strings.Contains(err.Error(), "write session with the Breeze server") || job.ErrorCount != 0 || run.result.failures != 0 || !strings.Contains(logs.String(), "filesUploaded=1 filesFailed=0") {
+	if !errors.Is(err, providers.ErrStorageSessionUnavailable) || err.Error() != runEndMessage(err, true, true) || job.ErrorCount != 0 || run.result.failures != 0 || !strings.Contains(logs.String(), "filesUploaded=1 filesFailed=0") {
 		t.Fatalf("job=%+v err=%v logs=%s", job, err, logs.String())
 	}
 }
@@ -232,7 +241,7 @@ func TestRunEndGuidance(t *testing.T) {
 	seedVerifiedJournal(t, staging, backupIdentity(backing, []string{src}), brokeredJournalID, brokeredOtherJob, journalEntryLine{SnapshotFile: ea})
 	p := &failingDigester{fakeIssuer: backing, err: fmt.Errorf("checking: %w", errors.Join(errTestSessionGone, errors.New("renew")))}
 	job, err := brokeredManager(p, src, staging, testJobID).RunBackupContext(t.Context(), nil)
-	if !errors.Is(err, errTestSessionGone) || !strings.Contains(job.Error.Error(), "next run") || !strings.Contains(err.Error(), "write session with the Breeze server") {
+	if !errors.Is(err, errTestSessionGone) || job.Error.Error() != runEndMessage(err, false, true) || !strings.Contains(err.Error(), "write session with the Breeze server") {
 		t.Errorf("job=%+v err=%v", job, err)
 	}
 }
@@ -337,5 +346,25 @@ func TestSeedRunEndAtPublish(t *testing.T) {
 	_, err := m.RunBackupContext(t.Context(), nil)
 	if !errors.Is(err, errTestSessionGone) || !strings.Contains(err.Error(), "next slice") || strings.Count(err.Error(), "write session with the Breeze server") != 1 {
 		t.Fatalf("publish error %v", err)
+	}
+}
+
+func TestRunEndGuidanceNoJournal(t *testing.T) {
+	w, err := openFileSpool(privateStreamStage(t, t.TempDir()), 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDecisionTest(t, w)
+	walk := newWalkSink(w.Dir, 1<<20)
+	defer closeDecisionTest(t, walk.sorted)
+	files := poolFiles(t, 1)
+	if err := walk.add(files[0]); err != nil {
+		t.Fatal(err)
+	}
+	p := newPoolProvider()
+	p.hold = func(context.Context, string) error { return errTestSessionGone }
+	_, err = createStreamingSnapshot(t.Context(), w, streamPass{provider: p}, walk, nil, nil, nil, &streamResult{})
+	if !errors.Is(err, errTestSessionGone) || err.Error() != errTestSessionGone.Error() {
+		t.Fatalf("without a checkpoint: %v", err)
 	}
 }

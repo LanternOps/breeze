@@ -374,7 +374,8 @@ func (c *sessionControl) paceHead(ctx context.Context, n int) error {
 
 func (c *sessionControl) observeHead(resp *http.Response, n int) {
 	rate, err := strconv.Atoi(resp.Header.Get("X-Breeze-Head-Objects-Per-Second"))
-	separate := err == nil && rate > 0 && rate <= 1000
+	separate := err == nil && rate > 0
+	rate = min(rate, 1000)
 	c.paceMu.Lock()
 	defer c.paceMu.Unlock()
 	if !separate {
@@ -394,6 +395,17 @@ func (c *sessionControl) observeHead(resp *http.Response, n int) {
 	}
 }
 
+// Only the HEAD bucket reports a precise delay and guarantees that the
+// request spent no call. Older brokers can charge even a refused request.
+func headRetryAfter(h http.Header) time.Duration {
+	ms, err := strconv.ParseInt(h.Get("X-Retry-After-Ms"), 10, 32)
+	rate, _ := strconv.Atoi(h.Get("X-Breeze-Head-Objects-Per-Second"))
+	if err != nil || ms <= 0 || rate <= 0 {
+		return 0
+	}
+	return time.Duration(ms) * time.Millisecond
+}
+
 // controlRequest performs one authenticated control-plane POST.
 func (c *sessionControl) controlRequest(ctx context.Context, op string, body any) (*http.Response, error) {
 	head, isHead := body.(headBody)
@@ -403,6 +415,9 @@ func (c *sessionControl) controlRequest(ctx context.Context, op string, body any
 		}
 	}
 	if err := c.pace(ctx); err != nil {
+		return nil, err
+	}
+	if err := c.sessionLost(); err != nil {
 		return nil, err
 	}
 	raw, err := json.Marshal(body)
@@ -417,8 +432,9 @@ func (c *sessionControl) controlRequest(ctx context.Context, op string, body any
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.creds.AgentToken)
 	req.Header.Set(SessionHeader, c.desc.Token)
+	var charge seedCharge
 	if c.desc.Scope == ScopeSnapshotWrite {
-		if err := c.chargeSeedRequest(op, body); err != nil {
+		if err := c.reserveSeedRequest(op, body, &charge); err != nil {
 			return nil, err
 		}
 	}
@@ -426,6 +442,9 @@ func (c *sessionControl) controlRequest(ctx context.Context, op string, body any
 	if err == nil {
 		if isHead {
 			c.observeHead(resp, len(head.Keys))
+			if resp.StatusCode == http.StatusTooManyRequests && headRetryAfter(resp.Header) > 0 {
+				c.budget.refundHead(charge)
+			}
 		}
 		c.observeServerDate(resp.Header.Get("Date"), c.now())
 		if op != renewOp && admittedStatus(resp.StatusCode) {

@@ -2,9 +2,12 @@ package backup
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 )
 
 // #11014 item 3: a selection the storage session cannot carry at the rate the
@@ -113,6 +116,15 @@ func TestRunBackup_WindowForecastWarningReachesJob(t *testing.T) {
 
 func TestWindowForecastSeedSlice(t *testing.T) {
 	defer setWindowForecastMinElapsedForTest(0)()
+	// The seed state, inventory, and manifest all reserve the greater of
+	// 1 GiB or 2% of the volume. Give every probe the same test volume.
+	oldCheck, oldParent, oldSpool := checkSeedSpace, seedParentFreeSpace, fileSpoolFreeSpace
+	t.Cleanup(func() { checkSeedSpace, seedParentFreeSpace, fileSpoolFreeSpace = oldCheck, oldParent, oldSpool })
+	free := func(string) (uint64, uint64, error) { return 8 << 30, 100 << 30, nil }
+	seedParentFreeSpace, fileSpoolFreeSpace = free, free
+	checkSeedSpace = func(dir *os.Root, need uint64) error {
+		return extsort.CheckSpace(dir.Name(), need, free)
+	}
 	s := newSeriesServer(t, 1)
 	settledFile(t, s.root, "large", strings.Repeat("x", 4<<20))
 	job, err := s.run(t, 1, "paced")

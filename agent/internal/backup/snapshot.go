@@ -1158,10 +1158,11 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 				message := runEndMessage(endRun, verifier.seed, journal != nil)
 				log.Error(message,
 					"snapshotId", snapshot.ID,
+					"headTimeouts", headTimeouts(provider),
 					"storeCode", providers.StoreErrorCode(endRun),
 					"error", endRun.Error(),
 				)
-				return nil, fmt.Errorf("%s %w", message, endRun)
+				return nil, withRunEndGuidance(endRun, verifier.seed, journal != nil)
 			}
 			resumeChecked[key] = struct{}{}
 			// A completed check counts whether or not it matched: the read is
@@ -1342,13 +1343,11 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			"filesUploaded", len(snapshot.Files),
 			"filesFailed", len(errs),
 			"filesTotal", filesTotal,
+			"headTimeouts", headTimeouts(provider),
 			"storeCode", providers.StoreErrorCode(cause),
 			"error", cause.Error(),
 		)
-		if journal != nil {
-			return nil, fmt.Errorf("%s %w", message, cause)
-		}
-		return nil, cause
+		return nil, withRunEndGuidance(cause, false, journal != nil)
 	}
 
 	// abortStopped is the single exit point for every errBackupStopped
@@ -2515,6 +2514,27 @@ type streamResult struct {
 	checkpoint                  func(bool, SnapshotFile) error // crash injection around the journal append
 }
 
+// Keep the original session error available to errors.Is and errors.As.
+// Its own retry instructions would conflict with the checkpoint guidance.
+type sessionRunError struct {
+	message string
+	cause   error
+}
+
+func (e *sessionRunError) Error() string { return e.message }
+func (e *sessionRunError) Unwrap() error { return e.cause }
+
+func withRunEndGuidance(cause error, seed, journal bool) error {
+	if !journal {
+		return cause
+	}
+	message := runEndMessage(cause, seed, journal)
+	if errors.Is(cause, providers.ErrStorageSessionUnavailable) {
+		return &sessionRunError{message, cause}
+	}
+	return fmt.Errorf("%s %w", message, cause)
+}
+
 // createStreamingSnapshot is selected by RunBackupContext. The
 // caller supplies a walked selection and a base, and owns their sorters.
 // As in createSnapshotWithProgress, this call takes ownership of the journal.
@@ -2527,7 +2547,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	defer func() {
 		runErr = workspace.spoolError(runErr)
 		if endsRun(runErr) && !errors.Is(runErr, errBackupStopped) {
-			runErr = fmt.Errorf("%s %w", runEndMessage(runErr, pass.seed != nil, journal != nil), runErr)
+			runErr = withRunEndGuidance(runErr, pass.seed != nil, journal != nil)
 		}
 	}()
 	if ctx == nil {
@@ -2768,6 +2788,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			message := runEndMessage(err, seed != nil, journal != nil)
 			log.Error(message,
 				"snapshotId", snapshot.ID,
+				"headTimeouts", headTimeouts(provider),
 				"storeCode", providers.StoreErrorCode(err),
 				"error", err.Error(),
 			)
@@ -3450,6 +3471,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			"filesUploaded", uploaded,
 			"filesFailed", result.failures,
 			"filesTotal", filesTotal,
+			"headTimeouts", headTimeouts(provider),
 			"storeCode", providers.StoreErrorCode(err),
 			"error", err.Error(),
 		)

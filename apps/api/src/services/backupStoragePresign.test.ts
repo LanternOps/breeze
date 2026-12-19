@@ -382,3 +382,13 @@ describe('digest-bound writes', () => {
     await expect(createHeadReader(CFG)(KEY)).rejects.toThrow('AccessDenied');
   });
 });
+
+it('releases the S3 client when the HEAD reader closes', () => {
+  const destroy = vi.spyOn(S3Client.prototype, 'destroy');
+  try {
+    createHeadReader(CFG).destroy?.();
+    expect(destroy).toHaveBeenCalledOnce();
+  } finally {
+    destroy.mockRestore();
+  }
+});

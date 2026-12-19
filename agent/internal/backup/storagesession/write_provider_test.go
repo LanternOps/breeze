@@ -708,7 +708,7 @@ func TestHeadPacing(t *testing.T) {
 		for i := 1; i < len(calls); i++ {
 			want := 100 * time.Millisecond
 			if i <= 2 {
-				want = time.Second
+				want = time.Duration(i) * time.Second
 			}
 			if got := calls[i].Sub(calls[i-1]); got != want {
 				t.Errorf("delay %d=%v want %v", i, got, want)
@@ -770,5 +770,172 @@ func TestConcurrentHeadPacing(t *testing.T) {
 				t.Fatalf("legacy=%v objects left=%d", legacy, left)
 			}
 		})
+	}
+}
+
+func TestHeadIncompleteRetry(t *testing.T) {
+	for _, code := range []string{"timeout", "forbidden", "unknown", "omitted", "no_digest", "502"} {
+		t.Run(code, func(t *testing.T) {
+			noSleep(t)
+			p, b := digestStore(t, "valid")
+			key, missing := objKey("a"), objKey("b")
+			b.objects[key] = []byte("abc")
+			original := b.controlHook
+			calls := 0
+			b.controlHook = func(op string, body map[string]any, w http.ResponseWriter) bool {
+				if op == "objects:head" {
+					calls++
+					if calls == 1 {
+						if code == "502" {
+							w.WriteHeader(502)
+							return true
+						}
+						denied := []map[string]string{{"key": missing, "code": "not_found"}}
+						if code == "no_digest" {
+							writeJSON(w, 200, map[string]any{"denied": denied, "objects": []map[string]any{{"key": key, "size": 3}}})
+							return true
+						}
+						if code != "omitted" {
+							denied = append(denied, map[string]string{"key": key, "code": code})
+						}
+						writeJSON(w, 200, map[string]any{"denied": denied})
+						return true
+					}
+					if code != "502" && len(body["keys"].([]any)) != 1 {
+						t.Error("retried a missing object")
+					}
+				}
+				return original(op, body, w)
+			}
+			got, err := p.CheckSeedDigests(t.Context(), []string{key, missing}, func(string) (int64, string, string) { return 3, "B", "kAFQmDzST7DWlj99KOF/cg==" })
+			if match, ok := got[missing]; err != nil || calls != 2 || !got[key] || !ok || match {
+				t.Fatalf("calls=%d results=%v error=%v", calls, got, err)
+			}
+			if code == "timeout" {
+				if p.HeadTimeouts() != 1 {
+					t.Error("timeout not counted")
+				}
+			}
+		})
+	}
+}
+
+func TestMultipartHeadTimeout(t *testing.T) {
+	for _, kind := range []string{"single", "multipart"} {
+		t.Run(kind, func(t *testing.T) {
+			noSleep(t)
+			p, b := digestStore(t, "valid")
+			if err := p.EnableDigests("A", "A"); err != nil {
+				t.Fatal(err)
+			}
+			key := objKey("files/data")
+			completions := 0
+			if kind == "multipart" {
+				p.singlePutMax = 1
+				completions = 1
+			}
+			b.objects[key] = []byte("old")
+			original := b.controlHook
+			b.controlHook = func(op string, body map[string]any, w http.ResponseWriter) bool {
+				if op == "objects:head" {
+					writeJSON(w, 200, map[string]any{"denied": []map[string]string{{"key": key, "code": "timeout"}}})
+					return true
+				}
+				return original(op, body, w)
+			}
+			if err := p.Upload(writeTempData(t, []byte("abc")), key); err == nil || string(b.objects[key]) != "old" || len(b.callsFor("objects:delete")) != 0 || len(b.callsFor("multipart:complete")) != completions || len(b.callsFor("objects:head")) != 2 {
+				t.Fatalf("stored=%q err=%v", b.objects[key], err)
+			}
+		})
+	}
+}
+
+func TestLostDuringRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		p := transportWriter(sessionRoundTrip(func(*http.Request) (*http.Response, error) {
+			calls++
+			w := httptest.NewRecorder()
+			if calls == 1 {
+				w.WriteHeader(503)
+			}
+			return w.Result(), nil
+		}))
+		time.AfterFunc(time.Millisecond, func() { p.markLost(errors.New("expired")) })
+		if err := p.call(t.Context(), "objects:head", headBody{}, nil); !errors.Is(err, ErrSessionUnavailable) || calls != 1 {
+			t.Fatalf("calls=%d err=%v", calls, err)
+		}
+	})
+}
+
+func TestHeadRateClampAndRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls []time.Time
+		p := transportWriter(sessionRoundTrip(func(*http.Request) (*http.Response, error) {
+			calls = append(calls, time.Now())
+			w := httptest.NewRecorder()
+			w.Header().Set("X-Breeze-Head-Objects-Per-Second", "2000")
+			if len(calls) <= 2 {
+				w.Header().Set("Retry-After", "1")
+				w.Header().Set("X-Retry-After-Ms", "125")
+				if len(calls) == 2 {
+					w.Header().Set("X-Retry-After-Ms", "10")
+				}
+				w.WriteHeader(429)
+			}
+			return w.Result(), nil
+		}))
+		if err := p.EnableSeedBudget(0); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := p.call(t.Context(), "objects:head", headBody{Keys: make([]string, 100)}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if calls[1].Sub(calls[0]) != 125*time.Millisecond || calls[2].Sub(calls[1]) <= 125*time.Millisecond || calls[3].Sub(calls[2]) != 100*time.Millisecond {
+			t.Errorf("calls=%v", calls)
+		}
+		if left, objects := p.SeedBudgetRemaining(); left != maxWriteCalls-2 || objects != maxWriteObjects {
+			t.Errorf("left=%d objects=%d", left, objects)
+		}
+	})
+}
+
+func TestProbeIncompleteHead(t *testing.T) {
+	noSleep(t)
+	p, b := digestStore(t, "valid")
+	original := b.controlHook
+	b.controlHook = func(op string, body map[string]any, w http.ResponseWriter) bool {
+		if op == "objects:head" {
+			writeJSON(w, 200, map[string]any{"denied": []map[string]any{{"key": body["keys"].([]any)[0], "code": "timeout"}}})
+			return true
+		}
+		return original(op, body, w)
+	}
+	if _, _, err := p.ProbeDigests(t.Context()); err == nil || p.HeadTimeouts() != 2 {
+		t.Fatalf("err=%v timeouts=%d", err, p.HeadTimeouts())
+	}
+}
+
+func TestMultipartIncompleteRead(t *testing.T) {
+	noSleep(t)
+	p, b := digestStore(t, "valid")
+	key := objKey("files/data")
+	b.objects[key] = []byte("old")
+	b.controlHook = func(op string, _ map[string]any, w http.ResponseWriter) bool {
+		switch op {
+		case "multipart:complete":
+			w.WriteHeader(412)
+		case "objects:resolve":
+			w.WriteHeader(504)
+		default:
+			return false
+		}
+		return true
+	}
+	err := p.completeMultipart(t.Context(), key, "upload", nil, providers.UploadDigest{}, "")
+	if err == nil || len(b.callsFor("objects:resolve")) < 2 || len(b.callsFor("objects:delete")) != 0 || len(b.callsFor("multipart:complete")) != 1 {
+		t.Fatalf("stored=%q err=%v", b.objects[key], err)
 	}
 }

@@ -191,6 +191,7 @@ function parseWriteRequests(body: unknown): WriteResolveRequest[] | null | 'inva
 }
 
 function failure(c: Context, result: WriteFailure): Response {
+  if (result.retryAfterMs) c.header('X-Retry-After-Ms', String(result.retryAfterMs));
   if (result.retryAfterSeconds) c.header('Retry-After', String(result.retryAfterSeconds));
   return c.json({ error: result.code, code: result.code }, result.status);
 }
@@ -304,8 +305,10 @@ agentStorageSessionRoutes.post('/:id/storage-sessions/:sessionId/:op', requireAg
       const headKeys = parseKeys(body);
       if (!headKeys) return failure(c, { status: 400, code: 'invalid_keys' });
       const result = await headWriteSessionObjects(session, pre.reservation, headKeys, run, undefined, c.req.raw.signal);
+      if (result.status === 200 || result.retryAfterMs) {
+        c.header('X-Breeze-Head-Objects-Per-Second', String(STORAGE_HEAD_OBJECTS_PER_SECOND));
+      }
       if (result.status !== 200) return failure(c, result);
-      c.header('X-Breeze-Head-Objects-Per-Second', String(STORAGE_HEAD_OBJECTS_PER_SECOND));
       if (result.body.objects.length) meter.objects.set('HEAD', result.body.objects.length);
       return c.json(result.body, 200);
     }

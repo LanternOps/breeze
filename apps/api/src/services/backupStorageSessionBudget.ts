@@ -160,6 +160,10 @@ export class HeadBucket {
     return true;
   }
 
+  retryAfterMs(count: number): number {
+    return Math.max(1, Math.ceil((count - this.available) * 1000 / STORAGE_HEAD_OBJECTS_PER_SECOND));
+  }
+
   refund(count: number): void {
     this.available = Math.min(HEAD_BURST, this.available + count);
   }
