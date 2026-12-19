@@ -3,6 +3,7 @@ package backup
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -137,6 +138,8 @@ type resumeJournalRecord struct {
 // that one file, which the restore already treats as idempotent (a completed
 // entry is honoured only when the target exists at the manifest size).
 type resumeTracker struct {
+	ctx         context.Context
+	scratch     string
 	stagingDir  string
 	state       *ResumeState
 	index       *restoreIndex
@@ -160,18 +163,24 @@ type resumeTracker struct {
 // left, then compacts the two so this run starts from a single file. Every
 // failure degrades toward "re-restore more files", never toward an error.
 func openResumeTracker(stagingDir, snapshotID string) *resumeTracker {
-	return openResumeTrackerWithProgress(stagingDir, snapshotID, nil)
+	return openResumeTrackerWithProgress(context.Background(), stagingDir, snapshotID, stagingDir, nil)
 }
 
-func openResumeTrackerWithProgress(stagingDir, snapshotID string, activity func(string, string)) *resumeTracker {
-	t := &resumeTracker{stagingDir: stagingDir, lastSync: time.Now(), activity: activity}
+func openResumeTrackerWithProgress(ctx context.Context, stagingDir, snapshotID, scratch string, activity func(string, string)) *resumeTracker {
+	t := &resumeTracker{ctx: ctx, scratch: scratch, stagingDir: stagingDir, lastSync: time.Now(), activity: activity}
 	t.state = &ResumeState{SnapshotID: snapshotID, CompletedFiles: make(map[string]bool)}
 	if err := t.readSnapshot(); err != nil {
+		if ctx.Err() != nil {
+			return t
+		}
 		slog.Warn("failed to load resume state, starting fresh", "error", err.Error())
 		t.closeIndex()
 		t.state = &ResumeState{SnapshotID: snapshotID, CompletedFiles: make(map[string]bool)}
 	}
 	journalPresent, cleanEnd, err := replayResumeJournal(t.journalPath(), t)
+	if ctx.Err() != nil {
+		return t
+	}
 	if err != nil {
 		slog.Warn("failed to read resume journal; files it recorded will be restored again", "error", err.Error())
 	}
@@ -252,6 +261,9 @@ func (t *resumeTracker) readCompleted(d *json.Decoder) error {
 		return errors.New("expected completed file map")
 	}
 	for d.More() {
+		if err := t.ctx.Err(); err != nil {
+			return err
+		}
 		path, err := d.Token()
 		if err != nil {
 			return err
@@ -310,7 +322,7 @@ func (t *resumeTracker) setCompleted(path string, done bool) {
 			t.state.CompletedFiles[path] = true
 			return
 		}
-		idx, err := newRestoreIndex(t.stagingDir)
+		idx, err := newRestoreIndex(t.scratch)
 		if err != nil {
 			t.failIndex(err)
 			return
@@ -431,8 +443,11 @@ func (t *resumeTracker) saveSnapshot() error {
 			return err
 		}
 		sep := ""
-		err = t.index.each(func(path, value string) error {
+		err = t.index.each(t.ctx, func(path, value string) error {
 			t.progress()
+			if err := t.ctx.Err(); err != nil {
+				return err
+			}
 			if value != "1" {
 				return nil
 			}
@@ -455,10 +470,13 @@ func (t *resumeTracker) saveSnapshot() error {
 // compact writes the full state as the snapshot, then removes the journal it
 // now subsumes. On failure the journal stays and remains authoritative.
 func (t *resumeTracker) compact() {
-	if !t.dirty || t.indexFailed {
+	if !t.dirty || t.indexFailed || (t.ctx != nil && t.ctx.Err() != nil && t.index != nil) {
 		return
 	}
 	if err := t.saveSnapshot(); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return
+		}
 		slog.Warn("failed to save resume state", "error", err.Error())
 		return
 	}
@@ -528,6 +546,9 @@ func replayResumeJournal(path string, tracker *resumeTracker) (present, cleanEnd
 		line, readErr := r.ReadBytes('\n')
 		if len(line) > 0 {
 			tracker.progress()
+			if tracker.ctx != nil && tracker.ctx.Err() != nil {
+				return true, false, tracker.ctx.Err()
+			}
 			cleanEnd = line[len(line)-1] == '\n'
 			if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
 				var rec resumeJournalRecord

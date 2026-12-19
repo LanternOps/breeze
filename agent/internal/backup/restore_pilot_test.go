@@ -19,7 +19,7 @@ func TestPilotRestoreStallAndProgress(t *testing.T) {
 	p.manifestChunks = 2
 	p.manifestHookOnly = true
 	phases := map[string]bool{}
-	r, err := RestoreFromSnapshot(p, RestoreConfig{SnapshotID: "pilot", TargetPath: t.TempDir(), OnProgress: func(phase string, _, _ int64, _ string, _ int, _ int64) { phases[phase] = true }}, nil)
+	r, err := RestoreFromSnapshot(p, RestoreConfig{SnapshotID: "pilot", TargetPath: t.TempDir(), OnProgress: func(phase string, _, _ int64, _ string, _ int, _, _ int64) { phases[phase] = true }}, nil)
 	if err != nil || r.FilesRestored != 1 || !phases["reading_manifest"] || !phases["downloading"] {
 		t.Errorf("restore %v %v %v", r, err, phases)
 	}

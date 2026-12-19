@@ -823,7 +823,7 @@ func (s *Shipper) shipChunk(entries []LogEntry) bool {
 
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
 			// 429/503: retryable, and may carry Retry-After.
-			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 			lastStatus = resp.StatusCode
 			if ra := parseRetryAfter(resp.Header, shipperNow()); ra > 0 {
 				nextSleepOverride = jitterRetryAfter(ra)
@@ -833,7 +833,7 @@ func (s *Shipper) shipChunk(entries []LogEntry) bool {
 			if attempt < shipRetryCount {
 				continue
 			}
-			s.localWarning("Could not send logs after retries. Dropping this batch.", "attempts", shipRetryCount+1, "status", resp.StatusCode)
+			s.localWarning("Could not send logs after retries. Dropping this batch.", "attempts", shipRetryCount+1, "status", resp.StatusCode, "response", shipResponseSummary(body))
 			s.droppedCount.Add(int64(len(entries)))
 			s.recordShipFailure(sanitizeShipError(nil, resp.StatusCode))
 			// The chunk is lost but the server's ask stands: hold the next
@@ -844,13 +844,13 @@ func (s *Shipper) shipChunk(entries []LogEntry) bool {
 
 		if resp.StatusCode >= 500 {
 			// Other 5xx: retry without Retry-After awareness.
-			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 			resp.Body.Close()
 			cancel()
 			if attempt < shipRetryCount {
 				continue
 			}
-			s.localWarning("Could not send logs after retries. Dropping this batch.", "attempts", shipRetryCount+1, "status", resp.StatusCode)
+			s.localWarning("Could not send logs after retries. Dropping this batch.", "attempts", shipRetryCount+1, "status", resp.StatusCode, "response", shipResponseSummary(body))
 			s.droppedCount.Add(int64(len(entries)))
 			s.recordShipFailure(sanitizeShipError(nil, resp.StatusCode))
 			return false
@@ -866,7 +866,7 @@ func (s *Shipper) shipChunk(entries []LogEntry) bool {
 				s.chunkParkedRefused.Store(true)
 				return false
 			}
-			s.localWarning("The log request was rejected. Dropping these entries.", "status", resp.StatusCode, "entries", len(entries))
+			s.localWarning("The log request was rejected. Dropping these entries.", "status", resp.StatusCode, "entries", len(entries), "response", shipResponseSummary(body))
 			s.droppedCount.Add(int64(len(entries)))
 			s.recordShipFailure(sanitizeShipError(nil, resp.StatusCode))
 			if resp.StatusCode == http.StatusUnauthorized {
@@ -913,4 +913,19 @@ func (s *Shipper) DroppedLogCount() int64 {
 // if the heartbeat fails.
 func (s *Shipper) CommitDroppedLogCount() {
 	s.droppedCount.Store(0)
+}
+
+// Keep only fixed diagnostics emitted by the log endpoint. Validation
+// details can contain submitted data, and even a truncated JSON response
+// can contain a complete diagnostic. Never copy the surrounding text.
+func shipResponseSummary(body []byte) string {
+	for _, reason := range []string{
+		"Invalid request body", "Failed to decode request body", "Device not found",
+		"Daily log ingest budget exceeded", "Log batch too large", "Failed to insert logs",
+	} {
+		if bytes.Contains(body, []byte(reason)) {
+			return reason
+		}
+	}
+	return "[redacted]"
 }

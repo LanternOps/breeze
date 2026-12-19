@@ -1055,17 +1055,46 @@ func (b *Broker) forwardTrackedBackupRun(bh *backupHelper, session *Session, req
 	}
 }
 
+// Very large restores on slow links can run for days. Even uninterrupted
+// progress must eventually release the command and its storage session.
+const restoreMaxDuration = 7 * 24 * time.Hour
+
 // restoreWait is private to one pending request on one helper session.
 // Only the most recent completed counts are needed if the helper goes away.
 type restoreWait struct {
-	last  time.Time
-	files int
-	bytes int64
+	last               time.Time
+	phase              string
+	current, processed int64
+	files              int
+	bytes              int64
+}
+
+// observe runs under the owning session's mutex.
+func (w *restoreWait) observe(p backupipc.BackupProgress) {
+	// Current uses phase-specific units. Completed counts and
+	// cumulative I/O never go backwards, even on a late frame.
+	if p.Phase != w.phase || p.Current > w.current || p.BytesProcessed > w.processed ||
+		(p.FilesRestored != nil && *p.FilesRestored > w.files) ||
+		(p.BytesRestored != nil && *p.BytesRestored > w.bytes) {
+		w.last = time.Now()
+		if w.phase != p.Phase {
+			w.phase, w.current = p.Phase, 0
+		}
+		w.current = max(w.current, p.Current)
+		w.processed = max(w.processed, p.BytesProcessed)
+		if p.FilesRestored != nil {
+			w.files = max(w.files, *p.FilesRestored)
+		}
+		if p.BytesRestored != nil {
+			w.bytes = max(w.bytes, *p.BytesRestored)
+		}
+	}
 }
 
 func (s *Session) awaitRestore(id string, ch chan *ipc.Envelope, done <-chan struct{}, idle time.Duration, w *restoreWait) (*ipc.Envelope, error) {
 	start := time.Now()
-	remaining := idle
+	deadline := start.Add(restoreMaxDuration)
+	remaining := min(idle, restoreMaxDuration)
 	for {
 		env, err := awaitResponse(ch, done, remaining)
 		if err == nil {
@@ -1078,15 +1107,21 @@ func (s *Session) awaitRestore(id string, ch chan *ipc.Envelope, done <-chan str
 		if errors.Is(err, ErrCommandTimeout) {
 			// Progress never queues behind a slow waiter. Recompute only when
 			// the previous idle window ends, even on very large manifests.
-			remaining = idle - time.Since(snapshot.last)
+			untilLimit := time.Until(deadline)
+			remaining = min(idle-time.Since(snapshot.last), untilLimit)
 			if remaining > 0 {
 				continue
 			}
-			if resp := s.abandonPending(id, backupipc.TypeBackupCommand, ch, "restore idle", "idle", idle.String()); resp != nil {
+			reason := "restore idle"
+			msg = fmt.Sprintf("No restore progress arrived for %s. Breeze requested a stop. Check the restored files before retrying.", idle)
+			if untilLimit <= 0 {
+				reason = "restore duration limit"
+				msg = "The restore reached its limit of 7 days. Breeze requested a stop. Check the restored files and resume the remaining work."
+			}
+			if resp := s.abandonPending(id, backupipc.TypeBackupCommand, ch, reason, "idle", idle.String()); resp != nil {
 				return resp, nil
 			}
 			go cancelTimedOutBackupCommand(s, id)
-			msg = fmt.Sprintf("No restore progress arrived for %s. Breeze requested a stop. Check the restored files before retrying.", idle)
 		}
 		body, _ := json.Marshal(map[string]any{"status": "failed", "filesRestored": snapshot.files, "bytesRestored": snapshot.bytes, "error": msg})
 		data, _ := json.Marshal(backupipc.BackupCommandResult{CommandID: id, Stderr: msg, Stdout: string(body), DurationMs: time.Since(start).Milliseconds()})

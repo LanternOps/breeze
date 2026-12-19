@@ -348,6 +348,7 @@ func runBackupHelper() {
 	if err := procspawn.EnableInAgentCgroup(); err != nil {
 		log.Error("cannot place backup child processes outside the agent cgroup", "error", err.Error())
 	}
+	backup.CleanupRestoreScratch(backupRestoreWorkRoot())
 	helperStagingDir = resolveBackupStagingDir(cfg.BackupStagingDir)
 	// #5460: a helper killed mid-export never ran its deferred cleanup; reclaim
 	// those VM-sized dirs from every place they could have been staged.

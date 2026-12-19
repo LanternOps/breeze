@@ -794,10 +794,7 @@ func (s *Session) RecvLoop(onMessage func(*Session, *ipc.Envelope)) {
 			if p, err := UnmarshalPayload[backupipc.BackupProgress](env); err == nil && p.CommandID != "" && p.Phase != "" {
 				s.mu.Lock()
 				if w := s.pending[p.CommandID].restore; w != nil {
-					w.last = time.Now()
-					if p.FilesRestored != nil && p.BytesRestored != nil {
-						w.files, w.bytes = *p.FilesRestored, *p.BytesRestored
-					}
+					w.observe(p)
 				}
 				s.mu.Unlock()
 			}

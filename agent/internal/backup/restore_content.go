@@ -338,7 +338,7 @@ func (c *contentRestorer) finish(ctx context.Context, i int, s *contentSlot) {
 		// attested mode the file on disk must still hold exactly the
 		// attested bytes: a size match alone would keep content that
 		// changed since the earlier run.
-		if resumedFileIntact(c.targetBase, s.relativeTarget, file, c.integrity) {
+		if resumedFileIntact(ctx, c.targetBase, s.relativeTarget, file, c.integrity) {
 			c.result.FilesRestored++
 			c.result.BytesRestored += file.Size
 			if c.progressFn != nil {
@@ -387,7 +387,7 @@ func (c *contentRestorer) finish(ctx context.Context, i int, s *contentSlot) {
 	// one that cannot be read, is replaced by the restrictive quarantine
 	// descriptor (restore_sd.go).
 	secPlan := c.secDescs.entryPlan(file)
-	installWarnings, err := securefs.InstallFileWithSecurity(c.targetBase, s.relativeTarget, s.stagingFile, mode, file.ModTime, entryOwner(file, c.applyOwnership), file.WinAttrs, secPlan.applier)
+	installWarnings, err := securefs.InstallFileWithSecurityProgress(c.targetBase, s.relativeTarget, s.stagingFile, mode, file.ModTime, entryOwner(file, c.applyOwnership), file.WinAttrs, secPlan.applier, restoreReader(ctx, "installing"))
 	if err != nil {
 		c.fail(s.displayPath)
 		c.result.Warnings = append(c.result.Warnings, fmt.Sprintf("could not restore %s: %v", s.displayPath, err))

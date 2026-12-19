@@ -1114,7 +1114,7 @@ describe('storage session object resolution', () => {
   it('grants manifest segments only under the snapshot bound to this read session', async () => {
     const state = makeState();
     const { row: single, deps: singleDeps } = await mintSession(state);
-    const budgetFor = (count: number) => storageSessionBudgets(count, (single.deadline.getTime() - NOW.getTime()) / 1000);
+    const budgetFor = (count: number) => storageSessionBudgets(count, 7 * 24 * 3600);
     expect(single).toMatchObject(budgetFor(7)); // 3 control keys, 4 indexed files
     const key = `snapshots/${SNAP}/manifest-parts/000511-${'a'.repeat(64)}.bin`;
     await expect(resolveStorageSessionObjects(single, [key], singleDeps))

@@ -266,7 +266,7 @@ func downloadWithStallTimeout(ctx context.Context, provider providers.BackupProv
 	}
 	window := downloadStallWindow()
 
-	report, _ := ctx.Value(restoreByteProgress{}).(func(int64))
+	report, _ := ctx.Value(restoreByteProgress{}).(func(string, int64))
 	var received atomic.Int64
 	var lastProgress atomic.Int64 // UnixNano of the last observed progress
 	lastProgress.Store(downloadClock.Now().UnixNano())
@@ -276,7 +276,7 @@ func downloadWithStallTimeout(ctx context.Context, provider providers.BackupProv
 	fileCtx = providers.WithDownloadProgress(fileCtx, func(n int64) {
 		received.Add(n)
 		if report != nil && n > 0 {
-			report(n)
+			report("downloading", n)
 		}
 		advanceProgress(&lastProgress, downloadClock.Now().UnixNano())
 	})
@@ -313,7 +313,7 @@ func downloadWithStallTimeout(ctx context.Context, provider providers.BackupProv
 				// a fallback candidate's) are reported too.
 				if received.Load() == 0 {
 					if report != nil {
-						report(growth)
+						report("downloading", growth)
 					}
 					advanceProgress(&lastProgress, now.UnixNano())
 				}

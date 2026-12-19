@@ -100,7 +100,7 @@ import { BACKUP_HELPER_UNREPORTED_DEFERRAL_MESSAGE, effectiveHelperProtocol } fr
 import { assertHypervStagingDeliverable, loadDeviceBackupWriteProtocol } from './hypervStagingDelivery';
 import { assertHypervCheckpointDeliverable, loadDeviceHypervCheckpointCapability } from './hypervCheckpointDelivery';
 import { BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE, MIN_BACKUP_READ_PROTOCOL_VERSION } from './backupReadHelperGate';
-import { getCommandTimeoutMs } from './commandTimeouts';
+import { FILE_RESTORE_MAX_MS, getCommandTimeoutMs } from './commandTimeouts';
 import { CommandTypes } from './commandTypes';
 import { presignSnapshotObjectGet } from './recoveryDownloadService';
 import { normalizeStorageIdentity } from '../jobs/backupRetention';
@@ -991,7 +991,11 @@ async function mint(
   const token = deps.randomToken();
   if (!TOKEN_PATTERN.test(token)) throw new Error('storage session token generator produced an invalid token');
   if (hasSegmentedManifest(snapshot)) authorizedKeyCount += MANIFEST_SEGMENT_LIMIT;
-  const budgets = storageSessionBudgets(authorizedKeyCount, (deadline.getTime() - now.getTime()) / 1000);
+  // Budget once for URL refreshes and lease renewals over every possible
+  // extension. The actual deadline, rate limits and key set stay independent.
+  const budgetMs = ctx.type === CommandTypes.BACKUP_RESTORE
+    ? FILE_RESTORE_MAX_MS : deadline.getTime() - now.getTime();
+  const budgets = storageSessionBudgets(authorizedKeyCount, budgetMs / 1000);
   const row: StorageSessionRow = {
     id: randomUUID(),
     orgId,

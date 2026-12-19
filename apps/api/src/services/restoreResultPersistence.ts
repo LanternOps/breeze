@@ -177,12 +177,15 @@ function extractRestoreData(result: RestoreCommandResultLike): Record<string, un
 // the manifest. A byte update can represent work on a single large file.
 export async function applyRestoreProgress(
   agentId: string, commandId: string, files: number, bytes: number, phase?: string,
+  current = 0, bytesProcessed = 0,
 ): Promise<boolean> {
-  const now = new Date();
-  // The reaper compares and fences on executed_at. Refresh that clock only
-  // for a sent file restore owned by this agent. Keep the job's start time.
-  const [command] = await db.update(deviceCommands)
-    .set({ executedAt: sql`greatest(${deviceCommands.executedAt}, ${now.toISOString()}::timestamp)` })
+  // Serialize competing frames without fetching or replacing the restore
+  // request (which may include a large selection). Preserve executed_at.
+  const [command] = await db.select({
+    deviceId: deviceCommands.deviceId,
+    executedAt: deviceCommands.executedAt,
+    restoreProgress: sql<Record<string, unknown> | null>`${deviceCommands.payload}->'restoreProgress'`,
+  }).from(deviceCommands)
     .where(and(
       eq(deviceCommands.id, commandId),
       eq(deviceCommands.type, 'backup_restore'),
@@ -193,12 +196,37 @@ export async function applyRestoreProgress(
           AND ${restoreJobs.commandId} = ${deviceCommands.id}
           AND ${inArray(restoreJobs.status, ['pending', 'running'])})`,
     ))
-    .returning({ deviceId: deviceCommands.deviceId });
-  if (!command) return false;
+    .for('update');
+  if (!command?.executedAt) return false;
+  const now = new Date();
+  const start = command.executedAt.getTime();
+  const elapsedMs = Math.max(0, now.getTime() - start);
+  // Do not reopen an expired command between reaper sweeps.
+  if (elapsedMs >= getCommandTimeoutMs('backup_restore', { restoreProgress: command.restoreProgress })) return false;
+
+  const safePhase = phase && /^[a-z_]{1,64}$/.test(phase) ? phase : 'restoring';
+  const prior = command.restoreProgress;
+  const previous = (key: string) => typeof prior?.[key] === 'number' ? prior[key] : 0;
+  const samePhase = prior?.phase === safePhase;
+  if (samePhase && current <= previous('current') && bytesProcessed <= previous('bytesProcessed')
+    && files <= previous('filesRestored') && bytes <= previous('bytesRestored')) return false;
+
+  const restoreProgress = {
+    phase: safePhase,
+    current: samePhase ? Math.max(current, previous('current')) : current,
+    bytesProcessed: Math.max(bytesProcessed, previous('bytesProcessed')),
+    filesRestored: Math.max(files, previous('filesRestored')),
+    bytesRestored: Math.max(bytes, previous('bytesRestored')),
+    elapsedMs: Math.max(elapsedMs, previous('elapsedMs')),
+  };
+  await db.update(deviceCommands)
+    .set({ payload: sql`coalesce(${deviceCommands.payload}, '{}'::jsonb)
+      || jsonb_build_object('restoreProgress', ${JSON.stringify(restoreProgress)}::jsonb)` })
+    .where(eq(deviceCommands.id, commandId));
 
   // The read session has an independent deadline. Never renew a lease
   // here or revive a session that already ended.
-  const deadline = new Date(now.getTime() + getCommandTimeoutMs('backup_restore'));
+  const deadline = new Date(start + getCommandTimeoutMs('backup_restore', { restoreProgress }));
   await db.update(backupStorageSessions)
     .set({ deadline: sql`greatest(${backupStorageSessions.deadline}, ${deadline.toISOString()}::timestamptz)` })
     .where(and(
@@ -210,7 +238,6 @@ export async function applyRestoreProgress(
       gt(backupStorageSessions.deadline, now),
     ));
 
-  const safePhase = phase && /^[a-z_]{1,64}$/.test(phase) ? phase : 'restoring';
   const [job] = await db.update(restoreJobs)
     .set({
       status: 'running',

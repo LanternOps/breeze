@@ -108,7 +108,12 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 	if ephemeral {
 		defer os.RemoveAll(operationRoot)
 	}
-	entries := entrySpool{dir: operationRoot}
+	scratch, release, err := newRestoreScratch(operationRoot)
+	if err != nil {
+		return result, err
+	}
+	defer release()
+	entries := entrySpool{dir: scratch}
 	defer entries.close()
 	snapshot, manifestWarnings, failure, code, err := downloadVerifyManifest(ctx, runCtx, provider, snapshotID, operationRoot, opts, &entries)
 	if err != nil {
@@ -124,6 +129,9 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 	}
 	result.Warnings = append(result.Warnings, unattestedVerifyWarnings(opts.Integrity)...)
 	result.Warnings = append(result.Warnings, manifestWarnings...)
+	var failures, warnings detailSample
+	warnings.protected = len(result.Warnings)
+	defer func() { failures.finish(&result.FailedFiles); warnings.finish(&result.Warnings) }()
 
 	// Verify each file by downloading through the provider, several at once.
 	// Each worker writes only its own outcomes[i]; runFileChecks returns after
@@ -172,8 +180,8 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 			}
 		}
 
-		result.FailedFiles = limitDetails(result.FailedFiles)
-		result.Warnings = limitDetails(result.Warnings)
+		failures.trim(&result.FailedFiles)
+		warnings.trim(&result.Warnings)
 		return nil
 	})
 	if err != nil && err != runCtx.Err() {
@@ -449,7 +457,12 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 
 	// Download and parse manifest (checked against the snapshot attestation
 	// in attested mode before it is decoded).
-	entries := entrySpool{dir: operationRoot}
+	scratch, release, err := newRestoreScratch(operationRoot)
+	if err != nil {
+		return result, err
+	}
+	defer release()
+	entries := entrySpool{dir: scratch}
 	defer entries.close()
 	snapshot, manifestWarnings, failure, code, err := downloadVerifyManifest(ctx, runCtx, provider, snapshotID, operationRoot, opts, &entries)
 	if err != nil {
@@ -463,6 +476,9 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 	}
 	result.Warnings = append(result.Warnings, unattestedVerifyWarnings(opts.Integrity)...)
 	result.Warnings = append(result.Warnings, manifestWarnings...)
+	var failures, warnings detailSample
+	warnings.protected = len(result.Warnings)
+	defer func() { failures.finish(&result.FailedFiles); warnings.finish(&result.Warnings) }()
 
 	// Create a fresh, unguessable directory for every run. The parent is
 	// restricted to the privileged agent account by prepareRestoreWorkRoot.
@@ -492,7 +508,7 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 	// case-only difference on a case-insensitive volume) would otherwise
 	// race on a single file and fail each other's checks.
 	finished := 0
-	claims, err := newRestoreIndex(operationRoot)
+	claims, err := newRestoreIndex(scratch)
 	if err != nil {
 		cleanup()
 		return result, err
@@ -545,8 +561,8 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 			}
 		}
 
-		result.FailedFiles = limitDetails(result.FailedFiles)
-		result.Warnings = limitDetails(result.Warnings)
+		failures.trim(&result.FailedFiles)
+		warnings.trim(&result.Warnings)
 		return nil
 	})
 	if err != nil && err != runCtx.Err() {

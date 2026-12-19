@@ -51,6 +51,7 @@ export const backupProgressPayloadSchema = z.object({
   total: z.number().nonnegative().optional(),
   filesDone: z.number().nonnegative().optional(),
   filesRestored: z.number().int().nonnegative().max(2_147_483_647).optional(),
+  bytesProcessed: z.number().int().nonnegative().optional(),
   bytesRestored: z.number().int().nonnegative().optional(),
   filesTotal: z.number().nonnegative().optional(),
   // #11014: files (and their source bytes) the run has finished CHECKING
@@ -203,6 +204,7 @@ export async function applyBackupProgress(params: {
   if (progress.filesRestored !== undefined && progress.bytesRestored !== undefined) {
     const applied = await applyRestoreProgress(
       params.agentId, params.commandId, progress.filesRestored, progress.bytesRestored, progress.phase,
+      progress.current, progress.bytesProcessed,
     );
     return applied ? { applied } : { applied: false, reason: 'not-found' };
   }

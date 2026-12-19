@@ -2,7 +2,9 @@ package sessionbroker
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backupipc"
@@ -34,10 +36,19 @@ func TestRestoreWaitFollowsProgressAndStopsOnlyIdleCommand(t *testing.T) {
 		}
 		<-progress
 	}
-	if err := helper.SendTyped("", backupipc.TypeBackupProgress, map[string]any{"commandId": "other", "phase": "restoring", "filesRestored": 4, "bytesRestored": 120}); err != nil {
-		t.Fatal(err)
+	// Both unrelated and identical frames arrive late enough that accepting
+	// either would push the deadline past the assertion below.
+	time.Sleep(2 * idle / 3)
+	for _, id := range []string{"other", "restore"} {
+		current := 5
+		if id == "other" {
+			current = 99
+		} // Would advance the restore if routed to the wrong waiter.
+		if err := helper.SendTyped("", backupipc.TypeBackupProgress, map[string]any{"commandId": id, "phase": "downloading", "current": current, "filesRestored": 3, "bytesRestored": 90}); err != nil {
+			t.Fatal(err)
+		}
+		<-progress
 	}
-	<-progress
 	select {
 	case env := <-result:
 		if env == nil {
@@ -51,7 +62,7 @@ func TestRestoreWaitFollowsProgressAndStopsOnlyIdleCommand(t *testing.T) {
 		if json.Unmarshal(env.Payload, &r) != nil || r.Success || r.Stderr == "" || json.Unmarshal([]byte(r.Stdout), &counts) != nil || counts.FilesRestored != 3 || counts.BytesRestored != 90 {
 			t.Fatalf("wrong idle result %+v", r)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(2 * idle / 3):
 		t.Fatal("idle restore not stopped")
 	}
 	if p, ok := pendingEntry(s, "restore"); !ok || !p.discard {
@@ -72,4 +83,42 @@ func TestRestoreWaitFollowsProgressAndStopsOnlyIdleCommand(t *testing.T) {
 	if err := helper.SendTyped(stop.ID, backupipc.TypeBackupResult, backupipc.BackupCommandResult{CommandID: req.CommandID, Success: true, Stdout: `{"stopped":true,"drained":true}`}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestRestoreWaitCeiling(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		broker, _, helper, progress := newVerifyTestBroker(t)
+		defer helper.Close()
+		result := make(chan *ipc.Envelope, 1)
+		go func() {
+			env, _ := broker.ForwardBackupCommand("restore", "backup_restore", nil, 48*time.Hour, false)
+			result <- env
+		}()
+		if _, err := helper.Recv(); err != nil {
+			t.Fatal(err)
+		}
+		for day := 1; day <= 6; day++ {
+			time.Sleep(24 * time.Hour)
+			if err := helper.SendTyped("", backupipc.TypeBackupProgress, map[string]any{"commandId": "restore", "phase": "installing", "bytesProcessed": day, "filesRestored": 3, "bytesRestored": 90}); err != nil {
+				t.Fatal(err)
+			}
+			<-progress
+		}
+		select {
+		case env := <-result:
+			var r backupipc.BackupCommandResult
+			if env == nil || json.Unmarshal(env.Payload, &r) != nil || r.Success || !strings.Contains(r.Stderr, "7 days") || !strings.Contains(r.Stdout, `"filesRestored":3`) || !strings.Contains(r.Stdout, `"bytesRestored":90`) {
+				t.Fatalf("ceiling: %+v", r)
+			}
+			stop, err := helper.Recv()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := helper.SendTyped(stop.ID, backupipc.TypeBackupResult, backupipc.BackupCommandResult{CommandID: stop.ID, Success: true, Stdout: `{"stopped":true,"drained":true}`}); err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(25 * time.Hour):
+			t.Fatal("progress extended restore beyond seven days")
+		}
+	})
 }

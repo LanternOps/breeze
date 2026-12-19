@@ -53,12 +53,15 @@ describe('command timeouts', () => {
   });
 
   it('uses the restore-specific timeout policy', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const timeout = (elapsedMs: number) => getCommandTimeoutMs(CommandTypes.BACKUP_RESTORE, { restoreProgress: { elapsedMs } });
+    expect(timeout(DAY)).toBe(DAY + 35 * 60_000);
+    expect(timeout(7 * DAY - 1)).toBe(7 * DAY);
     expect(getCommandTimeoutMs(CommandTypes.BACKUP_RESTORE)).toBe(35 * 60 * 1000);
     expect(getCommandUndeliveredTimeoutMs(CommandTypes.BACKUP_RESTORE)).toBe(30 * 60 * 1000);
     // #6415: whole-machine restores measured 1 h 57 m / 2 h 41 m / 3 h 15 m in
     // the #5498 lab run, so the old flat 60 min reaped healthy rebuilds a third
     // of the way through. These six carry the 24 h ceiling instead.
-    const DAY = 24 * 60 * 60 * 1000;
     expect(getCommandTimeoutMs(CommandTypes.VM_RESTORE_FROM_BACKUP)).toBe(DAY);
     expect(getCommandTimeoutMs(CommandTypes.VM_INSTANT_BOOT)).toBe(DAY);
     expect(getCommandTimeoutMs(CommandTypes.BMR_RECOVER)).toBe(DAY);

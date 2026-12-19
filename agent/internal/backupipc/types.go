@@ -128,6 +128,8 @@ type BackupProgress struct {
 	// Pointers distinguish zero completed from a legacy helper.
 	FilesRestored *int   `json:"filesRestored,omitempty"`
 	BytesRestored *int64 `json:"bytesRestored,omitempty"`
+	// Cumulative restore I/O including checking and installation.
+	BytesProcessed int64 `json:"bytesProcessed,omitempty"`
 	// VerifiedFiles/VerifiedBytes (backup_run only) count files, and their
 	// source bytes, the run has finished checking before deciding whether to
 	// upload them: the resume pass over the checkpoint journal and the

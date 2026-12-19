@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup"
@@ -603,46 +602,56 @@ func execBackupRestoreWithProgress(ctx context.Context, commandID string, payloa
 		}
 		// Send the first event immediately and coalesce later updates. Flush the
 		// latest counters even if work stalls right after a file was installed.
-		var mu sync.Mutex
-		var last time.Time
-		var pending backupipc.BackupProgress
-		var timer *time.Timer
-		flush := func() {
-			if pending.Phase == "" {
-				return
+		updates := make(chan backupipc.BackupProgress, 1)
+		first := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			var last time.Time
+			for frame := range updates {
+				if last.IsZero() {
+					close(first)
+				}
+				if delay := time.Second - time.Since(last); delay > 0 {
+					timer := time.NewTimer(delay)
+				wait:
+					for {
+						select {
+						case latest, ok := <-updates:
+							if !ok {
+								timer.Stop()
+								break wait
+							}
+							frame = latest
+						case <-timer.C:
+							break wait
+						}
+					}
+				}
+				if err := conn.SendTyped("", backupipc.TypeBackupProgress, frame); err != nil {
+					slog.Warn("Breeze could not send restore progress. The restore will continue.", "error", err.Error())
+				}
+				last = time.Now()
 			}
-			if err := conn.SendTyped("", backupipc.TypeBackupProgress, pending); err != nil {
-				slog.Warn("Breeze could not send restore progress. The restore will continue.", "error", err.Error())
-			}
-			last = time.Now()
-			pending = backupipc.BackupProgress{}
-		}
-		cfg.OnProgress = func(phase string, current, total int64, message string, files int, size int64) {
-			mu.Lock()
-			defer mu.Unlock()
-			pending = backupipc.BackupProgress{CommandID: commandID, Phase: phase, Current: current, Total: total, Message: message, FilesRestored: &files, BytesRestored: &size}
-			if timer != nil {
-				return
-			}
-			if delay := time.Second - time.Since(last); delay > 0 {
-				timer = time.AfterFunc(delay, func() {
-					mu.Lock()
-					defer mu.Unlock()
-					timer = nil
-					flush()
-				})
-			} else {
-				flush()
-			}
-		}
-		defer func() {
-			mu.Lock()
-			defer mu.Unlock()
-			if timer != nil {
-				timer.Stop()
-			}
-			flush()
 		}()
+		started := false
+		cfg.OnProgress = func(phase string, current, total int64, message string, files int, size, processed int64) {
+			frame := backupipc.BackupProgress{CommandID: commandID, Phase: phase, Current: current, Total: total, Message: message, FilesRestored: &files, BytesRestored: &size, BytesProcessed: processed}
+			if !started {
+				started = true
+				updates <- frame
+				<-first // hand off the manifest phase before replacing any frame
+				return
+			}
+			// Restore serializes callbacks. Replace an unsent frame without
+			// waiting for the IPC connection.
+			select {
+			case <-updates:
+			default:
+			}
+			updates <- frame
+		}
+		defer func() { close(updates); <-done }()
 	}
 	result, err := backup.RestoreFromSnapshotContext(ctx, restoreProvider, cfg, nil)
 	return marshalRestoreResult(result, err)
@@ -686,11 +695,13 @@ func verifyOptions(conn *ipc.Conn, commandID, phase string, runBudget time.Durat
 		runBudget = verifyRunBudget
 	}
 	var send func(backupipc.BackupProgress)
+	var workRoot string // Standalone verification uses a private ephemeral directory.
 	if conn != nil {
+		workRoot = backupRestoreWorkRoot()
 		send = func(p backupipc.BackupProgress) { sendBackupRunProgress(conn, commandID, p) }
 	}
 	return backup.VerifyOptions{
-		WorkRoot:   backupRestoreWorkRoot(),
+		WorkRoot:   workRoot,
 		TimeBudget: runBudget,
 		Progress:   newVerifyProgressReporter(send, commandID, phase, verifyProgressInterval, time.Now),
 	}

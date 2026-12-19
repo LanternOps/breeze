@@ -817,3 +817,25 @@ func TestShipperLocalWarnings(t *testing.T) {
 		t.Errorf("expected no shipper output to stderr: %v %v", info, err)
 	}
 }
+
+type rejectedLogTransport int
+
+func (status rejectedLogTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: int(status), Body: io.NopCloser(bytes.NewBufferString(`{"error":"Invalid request body","details":"private-data` + string(bytes.Repeat([]byte("a"), 2048)) + `"}`))}, nil
+}
+
+func TestShipperResponse(t *testing.T) {
+	newSeamFixture(t, true, 0)
+	var out bytes.Buffer
+	prev := rootHandler.base()
+	defer rootHandler.set(prev)
+	rootHandler.set(&shippingHandler{base: slog.NewTextHandler(&out, nil)})
+	for _, status := range []int{400, 429, 500, 503} {
+		out.Reset()
+		s := NewShipper(ShipperConfig{ServerURL: func() string { return "/test" }, AuthToken: testToken("test"), HTTPClient: &http.Client{Transport: rejectedLogTransport(status)}, MinLevel: "debug"})
+		s.shipChunk([]LogEntry{{Message: "test"}})
+		if !bytes.Contains(out.Bytes(), []byte("Invalid request body")) || !bytes.Contains(out.Bytes(), []byte(fmt.Sprintf("status=%d", status))) || bytes.Contains(out.Bytes(), []byte("private-data")) || out.Len() > 512 {
+			t.Errorf("unexpected rejection: %s", out.String())
+		}
+	}
+}
