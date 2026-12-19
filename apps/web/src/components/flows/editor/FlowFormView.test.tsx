@@ -4,14 +4,14 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { compileFlowForm, type FlowFormValues } from '@breeze/shared';
+import { compileFlowForm, triggersAllowTriggerDevice, type FlowFormTarget, type FlowFormTrigger, type FlowFormValues } from '@breeze/shared';
 import { CHANNEL, MockDeviceTargetSelector, SCRIPT } from './formTestUtils';
 
 vi.mock('../../filters/DeviceTargetSelector', () => ({ DeviceTargetSelector: MockDeviceTargetSelector }));
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth }));
 
-import { FlowFormView } from './FlowFormView';
+import { FlowFormView, targetForTriggers } from './FlowFormView';
 import { resetFlowLookups } from '../flowLookups';
 
 function json(body: unknown): Response {
@@ -36,7 +36,8 @@ function Harness({ initial, partnerWide = false, onValues }: { initial: FlowForm
 
 const base: FlowFormValues = {
   name: '',
-  trigger: { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
+  triggers: [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }],
+  quietPeriodMinutes: 60,
   target: { kind: 'target', target: { type: 'all' } },
   actions: [{ type: 'run_script', scriptId: '', whenOffline: 'queue' }],
   onFailure: { mode: 'stop' },
@@ -57,7 +58,7 @@ describe('FlowFormView', () => {
     let last: FlowFormValues = base;
     render(<Harness initial={base} onValues={(v) => { last = v; }} />);
     fireEvent.change(screen.getByTestId('flow-form-name'), { target: { value: 'Nightly cleanup' } });
-    fireEvent.change(screen.getByTestId('flow-form-cron'), { target: { value: '30 3 * * 1' } });
+    fireEvent.change(screen.getByTestId('flow-form-trigger-0-cron'), { target: { value: '30 3 * * 1' } });
     fireEvent.click(screen.getByTestId('mock-target-groups'));
     await waitFor(() => expect(screen.getByTestId('flow-form-action-0-script')).toHaveTextContent('Cleanup'));
     fireEvent.change(screen.getByTestId('flow-form-action-0-script'), { target: { value: SCRIPT } });
@@ -67,7 +68,8 @@ describe('FlowFormView', () => {
 
     const expected: FlowFormValues = {
       name: 'Nightly cleanup',
-      trigger: { type: 'schedule', cron: '30 3 * * 1', timezone: 'UTC' },
+      triggers: [{ kind: 'schedule', cron: '30 3 * * 1', timezone: 'UTC' }],
+  quietPeriodMinutes: 60,
       target: { kind: 'target', target: { type: 'groups', groupIds: ['44444444-4444-4444-8444-444444444444'] } },
       actions: [{ type: 'run_script', scriptId: SCRIPT, whenOffline: 'skip' }],
       onFailure: { mode: 'notify', channelIds: [CHANNEL], notice: 'summary' },
@@ -78,14 +80,52 @@ describe('FlowFormView', () => {
     expect(doc.steps[0].input).toMatchObject({ scriptId: SCRIPT, whenOffline: 'skip', target: expected.target.kind === 'target' ? expected.target.target : null });
   });
 
-  it('switching to an event trigger binds the triggering device, and back resets to all devices', () => {
-    let last: FlowFormValues = { ...base, target: { kind: 'target', target: { type: 'groups', groupIds: ['g'] } } };
-    render(<Harness initial={last} onValues={(v) => { last = v; }} />);
-    fireEvent.click(screen.getByTestId('flow-form-trigger-event'));
-    expect(last.trigger.type).toBe('event');
-    expect(last.target).toEqual({ kind: 'trigger_device' });
-    fireEvent.click(screen.getByTestId('flow-form-trigger-manual'));
+  const eventOnly: FlowFormValues = {
+    ...base,
+    triggers: [{ kind: 'event', eventType: 'device.online', filter: {} }],
+    target: { kind: 'trigger_device' },
+    actions: [{ type: 'run_script', scriptId: SCRIPT, whenOffline: 'queue' }],
+  };
+
+  it('adding a schedule to an event-only flow with a script action switches the target to all devices and asks the person to choose; removing it returns to the triggering device', () => {
+    let last: FlowFormValues = eventOnly;
+    render(<Harness initial={eventOnly} onValues={(v) => { last = v; }} />);
+    expect(screen.getByTestId('flow-form-target-trigger-device')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('flow-form-add-schedule'));
+    expect(last.triggers.map((tr) => tr.kind)).toEqual(['event', 'schedule']);
     expect(last.target).toEqual({ kind: 'target', target: { type: 'all' } });
+    expect(screen.getByTestId('flow-form-target-choose')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('flow-form-trigger-1-remove'));
+    expect(last.triggers.map((tr) => tr.kind)).toEqual(['event']);
+    expect(last.target).toEqual({ kind: 'trigger_device' });
+    expect(screen.queryByTestId('flow-form-target-choose')).toBeNull();
+    expect(screen.getByTestId('flow-form-target-trigger-device')).toBeInTheDocument();
+  });
+
+  it('a mixed trigger list never hands up the triggering device as the target', () => {
+    const seen: FlowFormValues[] = [];
+    render(<Harness initial={eventOnly} onValues={(v) => seen.push(v)} />);
+    fireEvent.click(screen.getByTestId('flow-form-add-schedule'));
+    fireEvent.click(screen.getByTestId('flow-form-add-webhook'));
+    fireEvent.click(screen.getByTestId('flow-form-trigger-1-remove'));
+    expect(seen.length).toBeGreaterThan(0);
+    for (const v of seen) {
+      if (!triggersAllowTriggerDevice(v.triggers)) expect(v.target.kind).not.toBe('trigger_device');
+      expect(() => compileFlowForm(v)).not.toThrow();
+    }
+  });
+
+  describe('targetForTriggers', () => {
+    const groups: FlowFormTarget = { kind: 'target', target: { type: 'groups', groupIds: ['g'] } };
+    it('an event-only list means the triggering device', () => {
+      expect(targetForTriggers(eventOnly.triggers, groups)).toEqual({ kind: 'trigger_device' });
+    });
+    it('any other list turns the triggering device into all devices and keeps a real target', () => {
+      const schedule: FlowFormTrigger[] = [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }];
+      expect(targetForTriggers(schedule, { kind: 'trigger_device' })).toEqual({ kind: 'target', target: { type: 'all' } });
+      expect(targetForTriggers([], { kind: 'trigger_device' })).toEqual({ kind: 'target', target: { type: 'all' } });
+      expect(targetForTriggers(schedule, groups)).toEqual(groups);
+    });
   });
 
   it('adding a device action to a notification-only flow asks the person to choose a target', () => {

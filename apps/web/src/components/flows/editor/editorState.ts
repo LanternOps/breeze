@@ -15,6 +15,7 @@ import {
   type FlowFormRecognition,
   type FlowFormValues,
   type FlowStatus,
+  QUIET_PERIOD_MINUTES,
 } from '@breeze/shared';
 
 export type EditorTab = 'form' | 'document';
@@ -56,7 +57,8 @@ export function parseDocumentText(text: string): ParsedText {
 export function newFlowValues(timezone: string): FlowFormValues {
   return {
     name: '',
-    trigger: { type: 'schedule', cron: '0 2 * * *', timezone },
+    triggers: [{ kind: 'schedule', cron: '0 2 * * *', timezone }],
+    quietPeriodMinutes: QUIET_PERIOD_MINUTES.default,
     target: { kind: 'target', target: { type: 'all' } },
     actions: [{ type: 'run_script', scriptId: '', whenOffline: 'queue' }],
     onFailure: { mode: 'stop' },
@@ -79,6 +81,18 @@ export function editorFromDocument(doc: unknown): EditorState {
 export function withFormValues(state: EditorState, values: FlowFormValues): EditorState {
   const text = documentToText(compileFlowForm(values));
   return { ...state, text, formValues: values, formLocked: null, formText: text };
+}
+
+/**
+ * After a successful save: the server mints ids for triggers sent without
+ * one, so the editor text (no ids) would differ from the stored baseline (ids)
+ * and a second Save would PUT again, bumping the draft version and
+ * invalidating a webhook secret minted for the older draft. Adopt the saved
+ * document, unless the person typed while the save was in flight.
+ */
+export function withSavedDocument(state: EditorState, sentText: string, savedDefinition: unknown): EditorState {
+  if (state.text !== sentText) return state;
+  return editorFromDocument(savedDefinition);
 }
 
 export function withText(state: EditorState, text: string): EditorState {

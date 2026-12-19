@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import type { FlowFormAction, FlowFormTarget, FlowFormTrigger, FlowFormValues, FlowIssue } from '@breeze/shared';
+import { triggersAllowTriggerDevice, type FlowFormAction, type FlowFormTarget, type FlowFormTrigger, type FlowFormValues, type FlowIssue } from '@breeze/shared';
+import { FlowTriggerList } from '../../configurationPolicies/featureTabs/AutomationTriggerList';
 import { useFlowLookup } from '../flowLookups';
 import { ActionsSection } from './ActionsSection';
 import { OnFailureSection } from './OnFailureSection';
 import { TargetSection } from './TargetSection';
-import { TriggerSection } from './TriggerSection';
 
 export interface FlowFormViewProps {
   values: FlowFormValues;
@@ -23,19 +23,20 @@ export interface FlowFormViewProps {
 const isDeviceAction = (a: FlowFormAction) => a.type === 'run_script' || a.type === 'create_alert';
 
 /**
- * The target a trigger implies: an event targets the device that raised it;
- * every other trigger needs a real target, so a triggering-device target left
- * over from an event becomes "all devices" (the person is asked to confirm).
+ * The target the trigger list implies: when every trigger is an event, the
+ * device that raised it; otherwise a run from a schedule or a webhook names no
+ * device, so a triggering-device target left over from an event list becomes
+ * "all devices" (the person is asked to confirm) and any other target is kept.
  */
-export function targetForTrigger(trigger: FlowFormTrigger, target: FlowFormTarget): FlowFormTarget {
-  if (trigger.type === 'event') return { kind: 'trigger_device' };
+export function targetForTriggers(triggers: readonly FlowFormTrigger[], target: FlowFormTarget): FlowFormTarget {
+  if (triggersAllowTriggerDevice(triggers)) return { kind: 'trigger_device' };
   return target.kind === 'trigger_device' ? { kind: 'target', target: { type: 'all' } } : target;
 }
 
 const logPickerError = (reason: unknown) => console.error('[FlowFormView] could not load picker lists', reason);
 
 /**
- * The guided form (spec §3.1): one trigger, one target, an ordered list of
+ * The guided form (spec §3.1): a list of triggers, one target, an ordered list of
  * script / notification / alert actions and an on-failure rule. Every change
  * is handed up as values; the editor compiles them into the document.
  */
@@ -50,15 +51,15 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
 
   const hasDeviceAction = values.actions.some(isDeviceAction);
 
-  const setTrigger = (trigger: FlowFormTrigger) => {
-    const target = targetForTrigger(trigger, values.target);
+  const setTriggers = (triggers: FlowFormTrigger[], quietPeriodMinutes: number) => {
+    const target = targetForTriggers(triggers, values.target);
     if (values.target.kind === 'trigger_device' && target.kind === 'target' && hasDeviceAction) setTargetNeedsChoice(true);
-    if (trigger.type === 'event') setTargetNeedsChoice(false);
-    onChange({ ...values, trigger, target });
+    if (triggersAllowTriggerDevice(triggers)) setTargetNeedsChoice(false);
+    onChange({ ...values, triggers, quietPeriodMinutes, target });
   };
 
   const setActions = (actions: FlowFormAction[]) => {
-    if (!hasDeviceAction && actions.some(isDeviceAction) && values.trigger.type !== 'event') setTargetNeedsChoice(true);
+    if (!hasDeviceAction && actions.some(isDeviceAction) && !triggersAllowTriggerDevice(values.triggers)) setTargetNeedsChoice(true);
     onChange({ ...values, actions });
   };
 
@@ -102,11 +103,22 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
 
       {listsFailed && <p className="text-sm text-destructive" data-testid="flow-form-lists-failed">{t('flowEditor.form.listsFailed')}</p>}
 
-      <TriggerSection trigger={values.trigger} onChange={setTrigger} partnerWide={partnerWide} issues={issues} readOnly={readOnly} />
+      <section className="space-y-3" data-testid="flow-form-trigger">
+        <h2 className="text-sm font-semibold">{t('flowEditor.form.trigger.title')}</h2>
+        <FlowTriggerList
+          idPrefix="flow-form"
+          triggers={values.triggers}
+          quietPeriodMinutes={values.quietPeriodMinutes}
+          partnerWide={partnerWide}
+          issues={issues}
+          disabled={readOnly}
+          onChange={setTriggers}
+        />
+      </section>
 
       {hasDeviceAction && (
         <TargetSection
-          trigger={values.trigger}
+          triggers={values.triggers}
           target={values.target}
           onChange={setTarget}
           partnerWide={partnerWide}

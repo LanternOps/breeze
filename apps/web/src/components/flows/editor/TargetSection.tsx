@@ -1,17 +1,17 @@
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import type { DeploymentTargetConfig, FlowFormTarget, FlowFormTrigger } from '@breeze/shared';
+import { triggersAllowTriggerDevice, type DeploymentTargetConfig, type FlowFormTarget, type FlowFormTrigger } from '@breeze/shared';
 import { DeviceTargetSelector } from '../../filters/DeviceTargetSelector';
 
 /**
- * Where the script and alert actions run. An event trigger always targets the
- * device that raised the event (for every listed event type, as converted
- * Jobs do), so the picker is hidden. A partner-wide flow is offered only "all"
+ * Where the script and alert actions run. When every trigger is an event the flow
+ * targets the device that raised it (for every listed event type, as converted
+ * Jobs do), so the picker is hidden; any schedule or webhook in the list needs a real target. A partner-wide flow is offered only "all"
  * and "filter": the validator refuses a literal device or an organization's
  * group in a partner-wide flow.
  */
 export function TargetSection({
-  trigger,
+  triggers,
   target,
   onChange,
   partnerWide,
@@ -20,7 +20,7 @@ export function TargetSection({
   needsChoice,
   onConfirm,
 }: {
-  trigger: FlowFormTrigger;
+  triggers: FlowFormTrigger[];
   target: FlowFormTarget;
   onChange: (target: FlowFormTarget) => void;
   partnerWide: boolean;
@@ -32,7 +32,7 @@ export function TargetSection({
 }) {
   const { t } = useTranslation('flows');
 
-  if (trigger.type === 'event') {
+  if (triggersAllowTriggerDevice(triggers)) {
     return (
       <section className="space-y-2" data-testid="flow-form-target">
         <h2 className="text-sm font-semibold">{t('flowEditor.form.target.title')}</h2>

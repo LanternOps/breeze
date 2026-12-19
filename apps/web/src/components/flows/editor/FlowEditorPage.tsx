@@ -37,6 +37,7 @@ import {
   newFlowValues,
   parseDocumentText,
   withFormValues,
+  withSavedDocument,
   withTabSwitch,
   withText,
   type EditorState,
@@ -254,6 +255,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
     if (!parsed.ok) return null;
     if (isNew && createdIdRef.current !== null) return null;
     const document = parsed.value as Record<string, unknown>;
+    const sentText = editor.text;
     if (!isNew && flow && !dirty) return { flow, created: false };
     setSaving(true);
     setSaveError(null);
@@ -266,6 +268,8 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
       }
       const res = await updateFlowDraft(flowId as string, { document, expectedVersion: version as number });
       setLoadedState({ flow: res.flow, baseline: res.flow.definition, version: res.flow.definitionVersion, validation: res.validation });
+      // The server minted ids for triggers sent without one: adopt the stored document so the next Save sees no change.
+      setEditor((e) => (e ? withSavedDocument(e, sentText, res.flow.definition) : e));
       return { flow: res.flow, created: false };
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return null; // auth redirect handles it
@@ -391,8 +395,15 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
       if (next === 'partner' && v.target.kind === 'target' && (v.target.target.type === 'devices' || v.target.target.type === 'groups')) {
         values = { ...values, target: { kind: 'target', target: { type: 'all' } } };
       }
-      if (next === 'organization' && values.trigger.type === 'webhook' && values.trigger.orgResolver) {
-        values = { ...values, trigger: { type: 'webhook', auth: values.trigger.auth } };
+      if (next === 'organization' && values.triggers.some((tr) => tr.kind === 'webhook' && tr.orgResolver)) {
+        values = {
+          ...values,
+          triggers: values.triggers.map((tr) => {
+            if (tr.kind !== 'webhook' || !tr.orgResolver) return tr;
+            const { orgResolver: _drop, ...rest } = tr;
+            return rest;
+          }),
+        };
       }
       return values === v ? e : withFormValues(e, values);
     });
