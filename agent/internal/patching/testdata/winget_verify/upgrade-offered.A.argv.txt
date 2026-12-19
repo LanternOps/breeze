@@ -1,0 +1,15 @@
+exe=C:\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_1.29.380.0_x64__8wekyb3d8bbwe\winget.exe
+vclibs_path_prefix=C:\Program Files\WindowsApps\Microsoft.VCLibs.140.00.UWPDesktop_14.0.33728.0_x64__8wekyb3d8bbwe
+run_as=NT AUTHORITY\SYSTEM
+cmdline="C:\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_1.29.380.0_x64__8wekyb3d8bbwe\winget.exe" 
+list --exact --id 7zip.7zip --source winget --accept-source-agreements --disable-interactivity
+argv:
+  C:\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_1.29.380.0_x64__8wekyb3d8bbwe\winget.exe
+  list
+  --exact
+  --id
+  7zip.7zip
+  --source
+  winget
+  --accept-source-agreements
+  --disable-interactivity
