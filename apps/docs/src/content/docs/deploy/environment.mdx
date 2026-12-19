@@ -771,7 +771,7 @@ Neither of these needs setting; the defaults suit every deployment we know of.
 
 | Variable | Default | Description |
 |---|---|---|
-| `READINESS_CACHE_TTL_MS` | `5000` | How long a readiness verdict is reused before the probes run again, so a busy load balancer cannot turn a healthcheck into a database workload. Accepted range is `0`–`10000` minus the probe timeout below. |
+| `READINESS_CACHE_TTL_MS` | `4000` | How long a readiness verdict is reused before the probes run again, so a busy load balancer cannot turn a healthcheck into a database workload. Accepted range is `0`–`10000` minus twice the probe timeout below (the database probe's deadline); a larger value is clamped with a warning, so an older `5000` runs as `4000`. |
 | `READINESS_PROBE_TIMEOUT_MS` | `3000` | Hard bound on each individual Postgres and Redis probe. Clamped to `100`–`5000` — a wedged dependency reports not-ready rather than hanging the healthcheck. |
 
 | Variable | Default | Description |

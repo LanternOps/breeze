@@ -500,7 +500,8 @@ let warnedWorkersNeverStarted = false;
  * context with one interactive permit, its acquisition bounded by the probe
  * deadline and its statements (and idle time inside the transaction) by the
  * same limit on the server. One per process. The whole context, COMMIT
- * included, is bounded by twice that, the evaluator's own deadline for it:
+ * included, is bounded by twice that (readinessTiming.dbProbeDeadlineMs), the
+ * evaluator's own deadline for it:
  * past it the permit is released and the backend terminated, so the next
  * evaluation runs a fresh probe. `checkDatabaseConnectivity` and
  * `checkDatabaseReadOnly` join the context it opens.
@@ -519,7 +520,7 @@ const readinessDbProbeContext = <T>(work: () => Promise<T>): Promise<T> => {
   return withProbeContext(work, {
     acquireTimeoutMs: readinessTiming.probeTimeoutMs,
     statementTimeoutMs: readinessTiming.probeTimeoutMs,
-    deadlineMs: 2 * readinessTiming.probeTimeoutMs,
+    deadlineMs: readinessTiming.dbProbeDeadlineMs,
   });
 };
 

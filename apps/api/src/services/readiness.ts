@@ -41,6 +41,7 @@ import type {
   ConsumerReadinessState,
   WorkerReadinessRegistry,
 } from './workerReadinessRegistry';
+import { READINESS_DB_PROBE_TIMEOUT_MULTIPLIER } from '../config/readinessConfig';
 
 /**
  * Why a snapshot is not ready, most fundamental cause first. `null` when ready.
@@ -220,7 +221,7 @@ export function createReadinessEvaluator(
       // Read only here, after the context (and so its COMMIT) succeeded.
       readOnlyAnswer = committed.readOnly;
       return committed.ok;
-    }, 2 * options.probeTimeoutMs);
+    }, READINESS_DB_PROBE_TIMEOUT_MULTIPLIER * options.probeTimeoutMs);
     const answer = readOnlyAnswer as ReadOnlyAnswer | null;
     if (!db || answer === null) return { db, dbReadOnly: false };
     if (!answer.ok) {

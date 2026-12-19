@@ -130,10 +130,20 @@ one such permit. The probe is bounded end to end:
   `READINESS_PROBE_TIMEOUT_MS`, and the whole transaction (acquisition, BEGIN,
   both checks, COMMIT) by twice that. When the transaction has not settled by
   then (a hung BEGIN, query or COMMIT), the evaluator reports `db` not ready,
-  the probe's backend is terminated (its pid is read first thing; skipped when
-  `DB_WEDGED_BACKEND_RECLAIM_DISABLED` is set) and the permit is released at
-  once, so the next evaluation runs a fresh probe. If the database cannot be
-  reached at all, the abandoned connection itself ends with TCP keepalive.
+  the probe's backend is terminated and the permit is released at once. The
+  terminate goes through a separate connection and is conditional: the probe
+  reads its pid, its backend's start time and its transaction's start time
+  first thing, and only a backend that still matches all three is signalled,
+  so a reused pid or a connection already running other work is never ended.
+  It is skipped when `DB_WEDGED_BACKEND_RECLAIM_DISABLED` is set, and when the
+  transaction start is unknown (`track_activities` off); the server's own
+  timeouts then end the session.
+- Until that abandoned transaction has ended, no further database probe
+  starts: each evaluation reports `db` not ready at once, without a
+  connection. A database that hangs therefore holds at most one abandoned probe
+  connection per process. The next evaluation after it ends runs a fresh probe.
+  If the database cannot be reached at all, the abandoned connection ends with
+  TCP keepalive, and `/ready` stays not ready until then.
 - `/ready` reports the database ready only after the probe's COMMIT
   succeeded.
 
@@ -201,12 +211,16 @@ for SQLSTATE 25006, with a count of what it suppressed, instead of a stack per
 failed write.
 
 The maximum supported readiness failure and recovery visibility threshold is
-10 seconds. `READINESS_CACHE_TTL_MS` defaults to 5,000 ms and
+10 seconds. `READINESS_CACHE_TTL_MS` defaults to 4,000 ms and
 `READINESS_PROBE_TIMEOUT_MS` defaults to 3,000 ms. The API constrains the probe
-timeout to 100–5,000 ms and the cache TTL to the remaining portion of the
-10,000 ms bound. Consumer lifecycle transitions also invalidate the cache, so
-they normally appear sooner; the published threshold covers a cached verdict
-and one bounded dependency probe.
+timeout to 100–5,000 ms and the cache TTL to what the database probe deadline
+(twice the probe timeout) leaves of the 10,000 ms bound: cache TTL + 2 × probe
+timeout ≤ 10,000 ms. A larger TTL is clamped, with a warning at start-up; at a
+5,000 ms probe timeout nothing is cached. Before #14533 the TTL default was
+5,000 ms, and a configured `READINESS_CACHE_TTL_MS=5000` now runs as 4,000 ms.
+Consumer lifecycle transitions also invalidate the cache, so they normally
+appear sooner; the published threshold covers a cached verdict and one bounded
+evaluation, whose longest part is the database probe.
 
 Public readiness responses contain compatibility booleans and aggregate
 consumer counts only. Consumer names, queue names, endpoints, transition
