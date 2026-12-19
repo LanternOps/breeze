@@ -1,6 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
 import { FileText, History, Monitor, Network, Radar, Ticket } from 'lucide-react';
-import { Package } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
 import { useJwtClaims } from '@/lib/authScope';
@@ -14,9 +13,10 @@ import {
   siteDevicesTab,
   sitePoliciesTab,
 } from '@/lib/siteLinks';
-import { siteSoftware } from '@/lib/siteLinks';
 import { useOrgStore } from '@/stores/orgStore';
 import type { SiteRecordSite } from './SiteDevicesTab';
+import { Package } from 'lucide-react';
+import { siteSoftware } from '@/lib/siteLinks';
 
 function Fact({ label, testId, children }: { label: string; testId: string; children: ReactNode }) {
   return (
