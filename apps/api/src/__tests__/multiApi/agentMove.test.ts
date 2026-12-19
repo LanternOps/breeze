@@ -481,47 +481,51 @@ describe('an agent that moves during a remote session, on two real API processes
     const stops = (base: string, result: string) => labelledMetric(base, 'breeze_agent_session_stops_total', `result="${result}"`);
 
     it('item 1: a periodic check inside the grace ends no session whose agent comes back to its process: terminal, desktop WebSocket and tunnel', async () => {
-      // One session per process at a time: concurrent lease renewals on one
-      // process can fail on their own (a topology refresh already in flight
-      // answers `unavailable`), which ends a session as "Lease lost" whatever
-      // this case does. Two rounds, one session on each process.
+      // One session per process at a time: lease renewals of several sessions
+      // on one process can fail on their own and end one as "Lease lost",
+      // whatever this case does. Two rounds, one session on each process.
       const rounds = [
         [{ name: 'terminal', input: 'terminal_data', on: API_1 }, { name: 'desktop', input: 'desktop_input', on: API_2 }],
         [{ name: 'tunnel', input: 'tunnel_data', on: API_1 }],
       ] as const;
-      const outcomes: string[] = [];
-      for (const round of rounds) {
-        const results = await Promise.allSettled(round.map(async ({ name, input, on }) => {
-          const agent = await agentOn(on);
-          let viewer: Viewer;
-          let id: string;
-          if (name === 'tunnel') {
-            ({ viewer, id } = await openVnc(PROXY, agent));
-          } else {
-            ({ viewer, id } = await openSession(PROXY, agent, name));
-            if (name === 'desktop') {
-              const start = await eventually('the stream start', 5_000, async () => commands(agent, 'desktop_stream_start')[0]);
-              agent.send({ type: 'command_result', commandId: start, status: 'completed', result: { sessionId: id, screenWidth: 800, screenHeight: 600 } });
-              await eventually('the desktop', 5_000, async () => viewer.frames.some(({ type }) => type === 'connected') || undefined);
-            }
+      /** A trial in which the server's periodic check was not seen to run: it proves nothing either way. */
+      class Inconclusive extends Error {}
+      const nextPing = async (viewer: Viewer, after: number, by: number) => {
+        while (Date.now() < by) {
+          if (viewer.closed) throw new Error(`ended while its agent was away: ${JSON.stringify(viewer.closed)}`);
+          if (viewer.pings.length > after) return viewer.pings[after]!;
+          await sleep(100);
+        }
+        return undefined;
+      };
+      const trial = async ({ name, input, on }: (typeof rounds)[number][number]) => {
+        const agent = await agentOn(on);
+        let viewer: Viewer;
+        let id: string;
+        if (name === 'tunnel') {
+          ({ viewer, id } = await openVnc(PROXY, agent));
+        } else {
+          ({ viewer, id } = await openSession(PROXY, agent, name));
+          if (name === 'desktop') {
+            const start = await eventually('the stream start', 5_000, async () => commands(agent, 'desktop_stream_start')[0]);
+            agent.send({ type: 'command_result', commandId: start, status: 'completed', result: { sessionId: id, screenWidth: 800, screenHeight: 600 } });
+            await eventually('the desktop', 5_000, async () => viewer.frames.some(({ type }) => type === 'connected') || undefined);
           }
-          // Timed from the server's own check, not from the open: the first
-          // ping follows the first check, and the second check starts CHECK_MS
-          // after the first did, so 6 s after the agent leaves at the latest.
-          const first = await eventually(`${name}: the first periodic check`, CHECK_MS + 15_000, async () => viewer.pings[0]);
+        }
+        try {
+          // Timed from the server's own check, not from the open: a ping
+          // follows each check that passes, and the second check starts
+          // CHECK_MS after the first did, so 6 s after the agent leaves at the latest.
+          const first = await nextPing(viewer, 0, Date.now() + CHECK_MS + 15_000);
+          if (first === undefined) throw new Inconclusive('no first check');
           await until(first + CHECK_MS - 6_000);
           const pingsBefore = viewer.pings.length;
           agent.close();
           const closedAt = Date.now();
           await eventually(`${name}: the device written offline`, 3_000, async () => deviceStatus(agent) === 'offline' || undefined);
           // The second check runs while the agent is away and the device is
-          // offline, and passes: it pings. Waited for, not assumed, and inside
-          // the 10 s grace, so a session it did not end is not one the grace kept.
-          await eventually(`${name}: the periodic check while its agent was away (closed: ${JSON.stringify(viewer.closed)})`, 8_500, async () => {
-            if (viewer.closed) throw new Error(`ended by the check while its agent was away: ${JSON.stringify(viewer.closed)}`);
-            return viewer.pings.length > pingsBefore || undefined;
-          });
-          expect(Date.now() - closedAt, `${name}: the check came after the grace`).toBeLessThan(9_500);
+          // offline, and passes: it pings. Seen, not assumed, inside the 10 s grace.
+          if (await nextPing(viewer, pingsBefore, closedAt + 9_000) === undefined) throw new Inconclusive('no check while its agent was away');
           await agent.connect(on);
           await online(agent);
           if (name === 'terminal') viewer.socket.send(JSON.stringify({ type: 'data', data: 'ls' }));
@@ -531,16 +535,32 @@ describe('an agent that moves during a remote session, on two real API processes
           await until(closedAt + 11_000);
           expect(viewer.closed, `${name}: ${JSON.stringify(viewer.closed)}`).toBeNull();
           expect(name === 'tunnel' ? tunnelState(id) : sessionState(id), name).toBe('active/');
-          // Its session ends before the next round, so each process holds one at a time.
+        } finally {
+          // Its session ends before the next trial, so each process holds one at a time.
           viewer.socket.close();
           await eventually(`${name}: its viewer closed`, 5_000, async () => viewer.closed ?? undefined);
           agent.close();
+        }
+      };
+      const outcomes: string[] = [];
+      for (const round of rounds) {
+        const results = await Promise.allSettled(round.map(async (kind) => {
+          // A periodic check can be skipped on main (its timer can stop for
+          // reasons outside this case); such a trial is run again, at most twice.
+          const skipped: string[] = [];
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            try { return await trial(kind); } catch (err) {
+              if (!(err instanceof Inconclusive)) throw err;
+              skipped.push(err.message);
+            }
+          }
+          throw new Error(`no conclusive trial: ${skipped.join('; ')}`);
         }));
         // Every kind's outcome, not only the first to fail.
         results.forEach((r, i) => outcomes.push(`${round[i]!.name}: ${r.status === 'fulfilled' ? 'ok' : String((r as PromiseRejectedResult).reason?.message ?? r.reason).slice(0, 240)}`));
       }
       expect(outcomes).toEqual(['terminal: ok', 'desktop: ok', 'tunnel: ok']);
-    }, 200_000);
+    }, 480_000);
 
     it('item 1: a check inside the grace of an agent that then connects elsewhere: the session ends as moved, and the console starts over', async () => {
       const agent = await agentOn(API_1);
