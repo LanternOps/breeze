@@ -3032,6 +3032,7 @@
         "vendor": "Yazılım sağlayıcısı"
       },
       "logShippingFailing": "Günlük gönderimi başarısız",
+      "hasBrokenInstall": "Güncellemeden sonra uygulama eksik",
       "networkIsolation": {
         "active": "Yalıtılmış"
       },
@@ -3116,6 +3117,7 @@
         "vendor": "Yazılım sağlayıcısı"
       },
       "logShippingFailing": "Günlük gönderimi başarısız",
+      "hasBrokenInstall": "Güncellemeden sonra uygulama eksik",
       "networkIsolation": {
         "active": "Yalıtılmış"
       },
@@ -3217,6 +3219,7 @@
         "vendor": "Yazılım sağlayıcısı"
       },
       "logShippingFailing": "Günlük gönderimi başarısız",
+      "hasBrokenInstall": "Güncellemeden sonra uygulama eksik",
       "networkIsolation": {
         "active": "Yalıtılmış"
       },
