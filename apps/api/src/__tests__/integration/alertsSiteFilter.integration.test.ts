@@ -11,9 +11,9 @@ import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { eq, sql } from 'drizzle-orm';
 import { alertRoutes } from '../../routes/alerts';
-import { alerts, devices, organizationUsers } from '../../db/schema';
+import { alerts, devices, organizationUsers, partnerUsers } from '../../db/schema';
 import { clearPermissionCache } from '../../services/permissions';
-import { createIntegrationTestClient, createSite } from './db-utils';
+import { createIntegrationTestClient, createOrganization, createSite } from './db-utils';
 import { getAppDb, getTestDb } from './setup';
 
 const app = new Hono().route('/alerts', alertRoutes);
@@ -181,6 +181,33 @@ describe('alerts filtered by owning site (#14520)', () => {
         expect((await f.client.get(`${path}?siteId=${site.id}`)).status, `${path} ${site.id}`).toBe(403);
       }
     }
+  });
+
+  runDb('a partner caller: every organization, selected organizations, and an orgId naming another organization', async () => {
+    const client = await createIntegrationTestClient(app, { scope: 'partner', rolePermissions: read });
+    const tenant = await seedTenant(client);
+    const otherOrg = await createOrganization({ partnerId: client.env.partner.id });
+    const expectedA = [tenant.ids.aDevice, tenant.ids.aTopology, tenant.ids.aResolved].sort();
+
+    // All-organizations view: no orgId, the site alone narrows.
+    const all = await list(client, `siteId=${tenant.siteA.id}`);
+    expect(all.status).toBe(200);
+    expect(ids(all.body)).toEqual(expectedA);
+    expect(all.body.pagination.total).toBe(3);
+    expect((await summary(client, `siteId=${tenant.siteA.id}`)).body.total).toBe(3);
+
+    // An orgId for a different organization than the site's matches nothing.
+    const mismatched = await list(client, `orgId=${otherOrg.id}&siteId=${tenant.siteA.id}`);
+    expect(mismatched.status).toBe(200);
+    expect(mismatched.body).toMatchObject({ data: [], pagination: { total: 0 } });
+    expect((await summary(client, `orgId=${otherOrg.id}&siteId=${tenant.siteA.id}`)).body.total).toBe(0);
+
+    // A partner user limited to the other organization cannot name the site.
+    await getTestDb().update(partnerUsers).set({ orgAccess: 'selected', orgIds: [otherOrg.id] })
+      .where(eq(partnerUsers.userId, client.env.user.id));
+    await clearPermissionCache(client.env.user.id);
+    expect((await client.get(`/alerts?siteId=${tenant.siteA.id}`)).status).toBe(404);
+    expect((await client.get(`/alerts/summary?siteId=${tenant.siteA.id}`)).status).toBe(404);
   });
 
   runDb('a non-uuid siteId is 400 and an unknown site is 404', async () => {
