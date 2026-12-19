@@ -12,7 +12,7 @@ vi.mock('../../../db', () => ({
 }));
 
 import { compileDeviceListProjections } from './compile';
-import { securityStatusProjection } from './securityStatus';
+import { ANTIVIRUS_STATE_ORDER, securityStatusProjection } from './securityStatus';
 import { PROVIDER_IDS, THRESHOLD_CHECKS } from './securityStatusValues';
 import { FilterValueError } from '../../filterEngine';
 import { parsePasswordPolicySummary } from '../../../routes/security/helpers';
@@ -41,7 +41,23 @@ const FILTERS: Array<[string, string, unknown]> = [
   ['securityStatus.recoveryKeyEscrowed', 'equals', false], ['securityStatus.passwordPolicyCompliant', 'equals', true],
   ['securityStatus.localAccounts', 'greaterThan', 1], ['securityStatus.adminAccounts', 'lessThan', 1],
   ['securityStatus.reported', 'equals', false], ['securityStatus.status', 'notEquals', 'protected'],
+  ['securityStatus.antivirusStatus', 'equals', 'unknown'], ['securityStatus.antivirusStatus', 'notIn', ['protected']],
 ];
+
+describe('the antivirus status (#14548)', () => {
+  it('reads real-time protection and the threat count only, never the device state, firewall or encryption', () => {
+    const text = compile('securityStatus.antivirusStatus', 'equals', 'protected');
+    expect(text).toContain('sf.real_time_protection');
+    expect(text).toContain('sf.threat_count');
+    expect(text).not.toMatch(/"devices"\."status"|firewall_enabled|encryption_status/);
+  });
+
+  it('sorts protected, unknown, unprotected, and takes only those values', () => {
+    expect(ANTIVIRUS_STATE_ORDER).toEqual(['protected', 'unknown', 'unprotected']);
+    expect(() => compile('securityStatus.antivirusStatus', 'equals', 'offline')).toThrow(FilterValueError);
+    expect(() => compile('securityStatus.antivirusStatus', 'equals', 'at_risk')).toThrow(FilterValueError);
+  });
+});
 
 describe('the securityStatus projection', () => {
   it('reads a report or a key only for the device itself and its organization', () => {
@@ -92,7 +108,7 @@ describe('the securityStatus projection', () => {
     expect(securityStatusProjection.empty).toEqual({
       reported: false, provider: null, providerVersion: null, definitionsVersion: null, definitionsUpdatedAt: null,
       realTimeProtection: null, threatsDetected: null, lastScanAt: null, lastScanType: null,
-      status: null, riskLevel: null, gatekeeperEnabled: null, firewallEnabled: null,
+      status: null, antivirusStatus: null, riskLevel: null, gatekeeperEnabled: null, firewallEnabled: null,
       encryptionStatus: null, encryptionMethod: null, encryptionVolumes: null,
       recoveryKeyEscrowed: false, passwordPolicyCompliant: null, passwordPolicyChecks: null,
       localAccounts: null, adminAccounts: null,
@@ -111,8 +127,8 @@ describe('the securityStatus projection', () => {
     const fromReport = Object.keys(select).filter((key) => !['reported', 'recoveryKeyEscrowed'].includes(key)
       // Plain columns of the report row: NULL without one already.
       && !['providerVersion', 'definitionsVersion', 'definitionsUpdatedAt', 'realTimeProtection', 'lastScanAt', 'lastScanType', 'gatekeeperEnabled', 'firewallEnabled'].includes(key));
-    expect(fromReport.sort()).toEqual(['adminAccounts', 'encryptionMethod', 'encryptionStatus', 'encryptionVolumes', 'localAccounts',
-      'passwordPolicyChecks', 'passwordPolicyCompliant', 'provider', 'riskLevel', 'status', 'threatsDetected']);
+    expect(fromReport.sort()).toEqual(['adminAccounts', 'antivirusStatus', 'encryptionMethod', 'encryptionStatus', 'encryptionVolumes', 'localAccounts',
+      'passwordPolicyChecks', 'passwordPolicyCompliant', 'provider', 'riskLevel', 'status', 'threatsDetected'].sort());
     for (const key of fromReport) {
       expect(render(select[key as keyof typeof select]!).sql, key).toMatch(/^\(CASE WHEN list_proj_security_status\.reported THEN /);
     }

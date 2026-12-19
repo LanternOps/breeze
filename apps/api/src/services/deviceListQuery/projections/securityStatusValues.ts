@@ -366,4 +366,13 @@ export const onlinePosture = (row: SecurityRow, state: SQL = encryptionState(row
   };
 };
 
+/**
+ * `computeAntivirusStatus` (#14548): `protected`, `unprotected` or `unknown`
+ * from real-time protection and the threat count alone. It does not read the
+ * device's state, firewall or encryption, so it holds while a device is offline.
+ */
+export const antivirusStatus = (row: SecurityRow): SQL =>
+  sql`(CASE WHEN ${row.realTimeProtection} IS FALSE OR coalesce(${row.threatCount}, 0) > 0 THEN 'unprotected'
+    WHEN ${row.realTimeProtection} IS TRUE THEN 'protected' ELSE 'unknown' END)`;
+
 export const OFFLINE_POSTURE = { status: 'offline', riskLevel: 'medium' } as const;

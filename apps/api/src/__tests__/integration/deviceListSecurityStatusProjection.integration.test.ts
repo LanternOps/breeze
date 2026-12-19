@@ -336,6 +336,7 @@ async function endpointValues(c: Client): Promise<Map<string, Partial<Value>>> {
       lastScanAt: s.lastScanAt as string | null,
       lastScanType: s.lastScanType as string | null,
       status: s.status as Value['status'],
+      antivirusStatus: s.antivirusStatus as Value['antivirusStatus'],
       riskLevel: s.riskLevel as Value['riskLevel'],
       gatekeeperEnabled: s.gatekeeperEnabled as boolean | null,
       firewallEnabled: fw.firewallEnabled as boolean | null,
@@ -355,7 +356,7 @@ async function endpointValues(c: Client): Promise<Map<string, Partial<Value>>> {
 /** What a device with no report row carries: every report value null, the escrow value the keys'. */
 const notReported = (recoveryKeyEscrowed: boolean): Value => ({
   reported: false, provider: null, providerVersion: null, definitionsVersion: null, definitionsUpdatedAt: null,
-  realTimeProtection: null, threatsDetected: null, lastScanAt: null, lastScanType: null, status: null, riskLevel: null,
+  realTimeProtection: null, threatsDetected: null, lastScanAt: null, lastScanType: null, status: null, antivirusStatus: null, riskLevel: null,
   gatekeeperEnabled: null, firewallEnabled: null, encryptionStatus: null, encryptionMethod: null, encryptionVolumes: null,
   recoveryKeyEscrowed, passwordPolicyCompliant: null, passwordPolicyChecks: null, localAccounts: null, adminAccounts: null,
 });
@@ -407,6 +408,7 @@ describe('POST /devices/query: the securityStatus projection', () => {
     expect(all.filter((v) => !v.reported)).toHaveLength(unreportedIds.size);
     const values = all.filter((v) => v.reported);
     expect(new Set(values.map((v) => v.status))).toEqual(new Set(['protected', 'at_risk', 'unprotected', 'offline']));
+    expect(new Set(values.map((v) => v.antivirusStatus))).toEqual(new Set(['protected', 'unprotected', 'unknown']));
     expect(new Set(values.map((v) => v.riskLevel))).toEqual(new Set(['low', 'medium', 'high', 'critical']));
     expect(new Set(values.map((v) => v.encryptionStatus))).toEqual(new Set(['encrypted', 'partial', 'unencrypted']));
     expect(new Set(values.map((v) => v.passwordPolicyCompliant))).toEqual(new Set([true, false]));
@@ -672,6 +674,7 @@ describe('POST /devices/query: the securityStatus projection', () => {
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 const STATUS_RANK: Record<string, number> = { protected: 0, offline: 1, at_risk: 2, unprotected: 3 };
+const ANTIVIRUS_RANK: Record<string, number> = { protected: 0, unknown: 1, unprotected: 2 };
 const RISK_RANK: Record<string, number> = { low: 0, medium: 1, high: 2, critical: 3 };
 const ENCRYPTION_RANK: Record<string, number> = { unencrypted: 0, partial: 1, encrypted: 2 };
 
@@ -680,6 +683,7 @@ function sortValue(key: string, v: Value): number | string | boolean | null {
   if (!v.reported && key !== 'securityStatus.recoveryKeyEscrowed') return null;
   switch (key) {
     case 'securityStatus.status': return STATUS_RANK[v.status!]!;
+    case 'securityStatus.antivirusStatus': return ANTIVIRUS_RANK[v.antivirusStatus!]!;
     case 'securityStatus.riskLevel': return RISK_RANK[v.riskLevel!]!;
     case 'securityStatus.provider': return v.provider!.name.toLowerCase();
     case 'securityStatus.realTimeProtection': return v.realTimeProtection;
@@ -715,6 +719,8 @@ const REPORT_CASES: Array<readonly [string, string, unknown, (v: Reported) => bo
   ['securityStatus.status', 'notEquals', 'at_risk', (v) => v.status !== 'at_risk'],
   ['securityStatus.status', 'in', ['offline', 'unprotected'], (v) => ['offline', 'unprotected'].includes(v.status)],
   ['securityStatus.status', 'notIn', ['offline', 'protected'], (v) => !['offline', 'protected'].includes(v.status)],
+  ['securityStatus.antivirusStatus', 'equals', 'protected', (v) => v.antivirusStatus === 'protected'],
+  ['securityStatus.antivirusStatus', 'notIn', ['protected', 'unknown'], (v) => !['protected', 'unknown'].includes(v.antivirusStatus)],
   ['securityStatus.riskLevel', 'equals', 'medium', (v) => v.riskLevel === 'medium'],
   ['securityStatus.riskLevel', 'in', ['high', 'critical'], (v) => ['high', 'critical'].includes(v.riskLevel)],
   ['securityStatus.provider', 'equals', 'other', (v) => v.provider.id === 'other'],

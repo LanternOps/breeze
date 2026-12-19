@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useCallback, useMemo, useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
-import { CircleDashed, ShieldAlert, ShieldCheck, ShieldOff, WifiOff } from "lucide-react";
+import { CircleDashed, ShieldCheck, ShieldOff, ShieldQuestion } from "lucide-react";
 import { cn, formatNumber } from "@/lib/utils";
 import { loadDeviceListCounts } from "../../lib/deviceList/deviceListClient";
 import AccessDenied from "../shared/AccessDenied";
@@ -129,24 +129,17 @@ export default function AntivirusPage() {
           variant={tiles ? "success" : "default"}
         />
         <SecurityStatCard
-          icon={WifiOff}
-          label={t("securityAntivirusPage.offline")}
-          testId="antivirus-stat-offline"
-          value={stat(tiles?.offline)}
-        />
-        <SecurityStatCard
-          icon={ShieldAlert}
-          label={t("securityAntivirusPage.atRisk")}
-          testId="antivirus-stat-at-risk"
-          value={stat(tiles?.atRisk)}
-          variant={tiles ? "warning" : "default"}
-        />
-        <SecurityStatCard
           icon={ShieldOff}
           label={t("securityAntivirusPage.unprotected")}
           testId="antivirus-stat-unprotected"
           value={stat(tiles?.unprotected)}
           variant={tiles ? "danger" : "default"}
+        />
+        <SecurityStatCard
+          icon={ShieldQuestion}
+          label={t("securityAntivirusPage.statusUnknown")}
+          testId="antivirus-stat-unknown"
+          value={stat(tiles?.unknown)}
         />
         <SecurityStatCard
           icon={CircleDashed}
