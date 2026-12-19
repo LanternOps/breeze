@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -42,6 +43,52 @@ func (r *SeedResult) published(snapshot *Snapshot, count int, outcomes seedOutco
 	}
 }
 
+// The normal seed join omits every covered live name. Count the attested
+// manifest once, retaining duplicate entries just as merge does. With a
+// filter or a collision, count only rows guaranteed to survive the merge.
+// Reconciliation can remove or shrink any prior entry, so it reports
+// confirmed current entries until merge establishes the surviving carries.
+func reportSeedBase(ctx context.Context, base *baseSpool, progress ProgressFn) error {
+	if base.metadata == nil {
+		return nil
+	}
+	p := RunProgress{SeedPhase: "inventorying"}
+	scan := base.excluded != nil
+	for _, bits := range base.tainted {
+		if bits != 0 {
+			scan = true
+			break
+		}
+	}
+	if !scan {
+		p.SeedFilesCovered, p.SeedBytesCovered = int64(base.count), base.metadata.Size
+	} else {
+		err := base.entries.Drain(func(raw []byte) error {
+			if ctx.Err() != nil {
+				return errBackupStopped
+			}
+			f, n, err := decodeCheckpoint(raw)
+			if err != nil {
+				return err
+			}
+			if n >= base.count {
+				return errInvalidWalkRecord
+			}
+			if base.tainted.has(n) || base.excluded != nil && base.excluded(journalEntryKey(f), f.SeedRoot) {
+				return nil
+			}
+			p.SeedFilesCovered++
+			p.SeedBytesCovered += f.Size
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	progress(p)
+	return nil
+}
+
 // The scan keepalive and inventory callback share one serialized view.
 // Sample session counters only when an existing report is being sent.
 type seedReporting struct {
@@ -62,6 +109,12 @@ func (r *seedReporting) fill(p *RunProgress) {
 	a := r.admission
 	if a == nil {
 		return
+	}
+	// Inventory and its keepalives carry the base forward. The file pass
+	// supplies additions until publication switches to the merged totals.
+	if p.SeedPhase != "publishing" {
+		p.SeedFilesCovered += r.inventory.SeedFilesCovered
+		p.SeedBytesCovered += r.inventory.SeedBytesCovered
 	}
 	if p.SeedPhase == "inventorying" {
 		r.inventory = *p

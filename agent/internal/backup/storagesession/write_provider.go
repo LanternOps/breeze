@@ -106,6 +106,7 @@ type WriteProvider struct {
 
 	mu                        sync.Mutex
 	batch                     batchState
+	writerWaitProgress        func(string)
 	snapshotID                string
 	readOnly                  bool
 	resumeCalled              bool
@@ -256,13 +257,57 @@ type exhaustedControlRetries struct{ error }
 
 func (e *exhaustedControlRetries) Unwrap() error { return e.error }
 
+// SetWriterWaitProgress registers a callback for the start of a wait and
+// each reminder. An empty message clears the status when the wait ends.
+// Like the provider, the callback must support concurrent calls.
+func (p *WriteProvider) SetWriterWaitProgress(fn func(string)) {
+	p.mu.Lock()
+	p.writerWaitProgress = fn
+	p.mu.Unlock()
+}
+
+type writerWait struct {
+	until       time.Time
+	progress    func(string)
+	sinceReport time.Duration
+}
+
+func (w *writerWait) report() {
+	const message = "waiting for the previous backup run's session to end"
+	slog.Info(message+". Breeze will retry automatically.", "until", w.until)
+	if w.progress != nil {
+		w.progress(message)
+	}
+	w.sinceReport = 0
+}
+
+// Split long delays without sending any requests before Retry-After.
+func (w *writerWait) sleep(ctx context.Context, wait time.Duration) error {
+	if w.until.IsZero() {
+		return retrySleep(ctx, wait)
+	}
+	for wait > 0 {
+		if w.sinceReport >= time.Minute {
+			w.report()
+		}
+		step := min(wait, time.Minute-w.sinceReport)
+		if err := retrySleep(ctx, step); err != nil {
+			return err
+		}
+		wait -= step
+		w.sinceReport += step
+	}
+	return nil
+}
+
 // callWithHeader is call that also returns the 200 answer's headers in hdr.
-func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any, out any, hdr *http.Header) error {
+func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any, out any, hdr *http.Header) (errResult error) {
 	if err := p.ensureLease(ctx); err != nil {
 		return err
 	}
 	delay := retryInitialDelay
 	var rateWaited, writerWaited time.Duration
+	var writer writerWait
 	transient := 0
 	throttled := 0
 	for {
@@ -328,6 +373,30 @@ func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any,
 				if writerWaited+wait > previousWriterMaxWait {
 					return fmt.Errorf("%w (%s: waited %s)", providers.ErrPreviousWriterActive, op, writerWaited.Round(time.Second))
 				}
+				if writer.until.IsZero() {
+					now := time.Now()
+					writer.until = now.Add(min(previousWriterMaxWait, p.TimeUntilDeadline()))
+					if end, ok := ctx.Deadline(); ok && end.Before(writer.until) {
+						writer.until = end
+					}
+					p.mu.Lock()
+					writer.progress = p.writerWaitProgress
+					p.mu.Unlock()
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithDeadlineCause(ctx, writer.until, providers.ErrPreviousWriterActive)
+					defer cancel()
+					defer func() {
+						if errResult == nil {
+							slog.Info("Backup session access granted. Breeze will continue the backup.")
+						} else if errors.Is(context.Cause(ctx), providers.ErrPreviousWriterActive) {
+							errResult = fmt.Errorf("%w (%s)", providers.ErrPreviousWriterActive, op)
+						}
+						if writer.progress != nil {
+							writer.progress("")
+						}
+					}()
+					writer.report()
+				}
 				writerWaited += wait
 			case op == "objects:head" && status == http.StatusBadGateway:
 				// HEAD is charged even when storage fails. Re-upload instead.
@@ -355,7 +424,7 @@ func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any,
 				return &controlError{op: op, status: status, code: code}
 			}
 		}
-		if sleepErr := retrySleep(ctx, wait); sleepErr != nil {
+		if sleepErr := writer.sleep(ctx, wait); sleepErr != nil {
 			return fmt.Errorf("storage session: %s cancelled during backoff: %w", op, sleepErr)
 		}
 		delay *= 2
@@ -614,6 +683,14 @@ func (p *WriteProvider) idleContext(parent context.Context, urlExpiresAt time.Ti
 	}
 }
 
+type putActivityKey struct{}
+
+// WithPutActivity reports the start and end of each storage PUT to the
+// backup forecast. Concurrent uploads can call observe concurrently.
+func (p *WriteProvider) WithPutActivity(ctx context.Context, observe func(bool)) context.Context {
+	return context.WithValue(ctx, putActivityKey{}, observe)
+}
+
 // sendPut PUTs size bytes from body to a resolved URL with exactly its signed
 // headers plus Content-Length — never a credential — and follows no
 // redirect. It returns the response's ETag.
@@ -634,6 +711,10 @@ func (p *WriteProvider) sendPut(ctx context.Context, obj *resolvedWrite, key str
 		for _, v := range values {
 			req.Header.Add(name, v)
 		}
+	}
+	if observe, _ := ctx.Value(putActivityKey{}).(func(bool)); observe != nil {
+		observe(true)
+		defer observe(false)
 	}
 	resp, err := p.storage.Do(req)
 	if err != nil {

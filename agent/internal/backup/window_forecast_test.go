@@ -55,6 +55,7 @@ func TestWindowForecast(t *testing.T) {
 				f.timeLeft = func() time.Duration { return c.left }
 			}
 			f.begin(c.planned)
+			f.putActivity(true)
 			now = start.Add(c.elapsed)
 			msg := f.check(c.uploaded, c.failed)
 			if c.wantWarn != (msg != "") {
@@ -107,5 +108,45 @@ func TestRunBackup_WindowForecastWarningReachesJob(t *testing.T) {
 	}
 	if n := strings.Count(job.Warning, "unlikely to finish"); n != 1 {
 		t.Fatalf("forecast warned %d times, want once: %q", n, job.Warning)
+	}
+}
+
+func TestWindowForecastSeedSlice(t *testing.T) {
+	defer setWindowForecastMinElapsedForTest(0)()
+	s := newSeriesServer(t, 1)
+	settledFile(t, s.root, "large", strings.Repeat("x", 4<<20))
+	job, err := s.run(t, 1, "paced")
+	if err != nil || job.Snapshot == nil || job.FilesBackedUp != 1 {
+		t.Fatalf("expected one file checkpointed: %v, %v", job, err)
+	}
+	if strings.Contains(job.Warning, "unlikely to finish") {
+		t.Fatalf("warning for normal slice end: %q", job.Warning)
+	}
+}
+
+func TestWindowForecastActiveTime(t *testing.T) {
+	now := time.Now()
+	f := &windowForecast{now: func() time.Time { return now }, timeLeft: func() time.Duration { return time.Hour }}
+	f.begin(100 << 20)
+	now = now.Add(time.Hour)
+	f.putActivity(true)
+	now = now.Add(5 * time.Minute)
+	f.putActivity(true)
+	now = now.Add(5 * time.Minute)
+	f.putActivity(false)
+	f.putActivity(false)
+	now = now.Add(time.Hour)
+	if msg := f.check(1<<20, 0); msg != "" {
+		t.Fatalf("early warning: %s", msg)
+	}
+	f.putActivity(true)
+	now = now.Add(5 * time.Minute)
+	if msg := f.check(25<<20, 0); msg != "" {
+		t.Fatalf("should fit: %s", msg)
+	}
+	f.putActivity(false)
+	f.timeLeft = func() time.Duration { return 44 * time.Minute }
+	if msg := f.check(25<<20, 0); !strings.Contains(msg, "45m0s") {
+		t.Fatalf("want 45 minutes, got %s", msg)
 	}
 }

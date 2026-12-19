@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -567,5 +570,68 @@ func TestWriteProviderRestartsStalledUploadOnFreshURL(t *testing.T) {
 	}
 	if n := len(b.callsFor("objects:resolve")); n != 2 {
 		t.Fatalf("resolve calls = %d, want a fresh URL after the stall", n)
+	}
+}
+
+type writerWaitTransport struct{ calls int }
+
+func (tr *writerWaitTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	defer r.Body.Close()
+	w := httptest.NewRecorder()
+	tr.calls++
+	if tr.calls == 1 {
+		w.Header().Set("Retry-After", "125")
+		writeJSON(w, 409, map[string]string{"code": "previous_writer_active"})
+	} else {
+		writeJSON(w, 200, map[string]string{"mode": "write"})
+	}
+	return w.Result(), nil
+}
+
+func TestWriteProviderReportsWriterWait(t *testing.T) {
+	waits := noSleep(t)
+	var logs strings.Builder
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	p := &WriteProvider{sessionControl: &sessionControl{
+		desc: &Descriptor{baseURL: &url.URL{Scheme: "https"}, deadline: time.Now().Add(time.Hour)},
+		now:  time.Now, control: &http.Client{Transport: &writerWaitTransport{}},
+	}}
+	var progress []string
+	if hook, ok := any(p).(interface{ SetWriterWaitProgress(func(string)) }); ok {
+		hook.SetWriterWaitProgress(func(s string) { progress = append(progress, s) })
+	}
+	if err := p.call(context.Background(), "snapshot:resume", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	const message = "waiting for the previous backup run's session to end"
+	if strings.Count(logs.String(), message) != 3 || !strings.Contains(logs.String(), "until=") || strings.Count(logs.String(), "access granted") != 1 {
+		t.Fatalf("writer wait logs = %q", logs.String())
+	}
+	if len(progress) != 4 || progress[0] != message || progress[1] != message || progress[2] != message || progress[3] != "" {
+		t.Fatalf("progress = %q", progress)
+	}
+	if len(*waits) != 3 || (*waits)[0] != time.Minute || (*waits)[1] != time.Minute || (*waits)[2] != 5*time.Second {
+		t.Fatalf("waits = %v", *waits)
+	}
+}
+
+func TestSeedDigestEvidence(t *testing.T) {
+	p, b := digestStore(t, "valid")
+	p.desc.MaxBatch = 2
+	keys := []string{objKey("files/good"), objKey("files/missing"), objKey("files/size"), objKey("files/digest")}
+	b.objects[keys[0]] = []byte("abc")
+	b.objects[keys[2]] = []byte("abc")
+	b.objects[keys[3]] = []byte("xyz")
+	got, err := p.CheckSeedDigests(t.Context(), keys, func(key string) (int64, string, string) {
+		size := int64(3)
+		if key == keys[2] {
+			size++
+		}
+		return size, "B", "kAFQmDzST7DWlj99KOF/cg=="
+	})
+	if err != nil || len(got) != len(keys) || !got[keys[0]] || got[keys[1]] || got[keys[2]] || got[keys[3]] {
+		t.Fatalf("matches=%v err=%v", got, err)
 	}
 }

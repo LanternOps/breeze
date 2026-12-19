@@ -97,6 +97,55 @@ describe('headWriteSessionObjects', () => {
     expect(presignGet).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'tenant/' + key, expect.any(Number));
   });
 
+  it('rechecks 100 objects in a third of the time of the old 13 waves and preserves actual sizes and digests', async () => {
+    const keys = Array.from({ length: 100 }, (_, i) => key + i);
+    const store = new Map(keys.map((k, i) => ['tenant/' + k, {
+      ...metadata, size: i === 1 ? 3 : 4, sha256: Buffer.alloc(32, i).toString('base64'),
+    }]));
+    store.delete('tenant/' + keys[2]);
+    vi.useFakeTimers();
+    try {
+      let active = 0;
+      let peak = 0;
+      head.mockImplementation(async (physical: string) => {
+        peak = Math.max(peak, ++active);
+        await new Promise(resolve => setTimeout(resolve, physical.endsWith('/a0') ? 15 : 10));
+        active--;
+        return store.get(physical) ?? null;
+      });
+      const start = Date.now();
+      const pending = read(keys);
+      await vi.runAllTimersAsync();
+      expect(await pending).toEqual({ status: 200, body: {
+        objects: keys.filter(k => store.has('tenant/' + k)).map(k => ({ key: k, ...store.get('tenant/' + k) })),
+        denied: [{ key: keys[2], code: 'not_found' }],
+      } });
+      expect(Date.now() - start).toBeLessThanOrEqual(45);
+      expect(peak).toBeLessThanOrEqual(25);
+      expect(head).toHaveBeenCalledTimes(100);
+      expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledExactlyOnceWith(
+        session.id, { calls: 1, objects: 100 }, expect.any(Date));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('bounds simultaneous store reads across concurrent requests', async () => {
+    let peak = 0;
+    let active = 0;
+    head.mockImplementation(async () => {
+      peak = Math.max(peak, ++active);
+      await new Promise(resolve => setImmediate(resolve));
+      active--;
+      return metadata;
+    });
+    const results = await Promise.all(Array.from({ length: 6 }, () =>
+      read(Array.from({ length: 100 }, (_, i) => key + i))));
+    expect(results.every(result => result.status === 200)).toBe(true);
+    expect(head).toHaveBeenCalledTimes(600);
+    expect(peak).toBe(100);
+  });
+
   it('charges a provider 403 like a miss and returns forbidden alongside hits', async () => {
     head.mockRejectedValueOnce({ $metadata: { httpStatusCode: 403 } }).mockResolvedValueOnce(null);
     expect(await read([key, key + 'b', key + 'c'])).toEqual({ status: 200, body: {

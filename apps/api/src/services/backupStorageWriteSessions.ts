@@ -36,6 +36,7 @@ import {
   backupStorageSessions,
   devices,
 } from '../db/schema';
+import { Semaphore } from '../utils/semaphore';
 import { normalizeStorageIdentity } from './backupStorageIdentity';
 import { effectiveHelperProtocol } from './backupHelperProtocols';
 import { STORAGE_DELETE_SETTLE_MS, STORAGE_WRITE_TRANSFER_MARGIN_MS } from './backupWriterWait';
@@ -1323,6 +1324,12 @@ export async function abortWriteSessionMultipart(
   return { status: 200, body: {} };
 }
 
+// The helper can send four 100-key requests together. Bound all sessions
+// combined to one batch worth of in-flight reads per API process. Each
+// request queues at most a quarter of that, with FIFO handoff per object.
+const headSlots = new Semaphore(100);
+const headWorkersPerRequest = 25;
+
 type HeadDenial = {
   key: string;
   code: Exclude<WriteKeyDecision, 'ok'> | 'key_too_long' | 'not_found' | 'forbidden';
@@ -1364,23 +1371,32 @@ export async function headWriteSessionObjects(
   try {
     const head = reader(prepared.providerConfig);
     // Limit concurrent provider calls per batch, with no org transaction held.
-    const parallel = 8;
-    for (let i = 0; i < granted.length; i += parallel) {
-      const batch = granted.slice(i, i + parallel);
-      const results = await Promise.all(batch.map(async ({ physical }) => {
-        try {
-          return await head(physical) ?? 'not_found';
-        } catch (err) {
-          if (isHeadForbidden(err)) return 'forbidden';
-          throw err;
-        }
-      }));
-      results.forEach((metadata, index) => {
-        const { key } = batch[index]!;
-        if (typeof metadata === 'string') denied.push({ key, code: metadata });
-        else objects.push({ key, ...metadata });
-      });
-    }
+    const results: Array<HeadMetadata | 'not_found' | 'forbidden'> = [];
+    let next = 0;
+    let stopped = false;
+    const worker = async () => {
+      while (!stopped && next < granted.length) {
+        const index = next++;
+        await headSlots.run(async () => {
+          if (stopped) return;
+          try {
+            results[index] = await head(granted[index]!.physical) ?? 'not_found';
+          } catch (err) {
+            if (isHeadForbidden(err)) results[index] = 'forbidden';
+            else {
+              stopped = true;
+              throw err;
+            }
+          }
+        });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(headWorkersPerRequest, granted.length) }, worker));
+    results.forEach((metadata, index) => {
+      const { key } = granted[index]!;
+      if (typeof metadata === 'string') denied.push({ key, code: metadata });
+      else objects.push({ key, ...metadata });
+    });
   } catch (err) {
     logStorageFailure('object head failed', session.id, err);
     return { status: 502, code: 'storage_error' };
