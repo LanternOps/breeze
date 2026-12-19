@@ -124,6 +124,24 @@ describe('the proxy file rendered from BREEZE_API_SLOTS', () => {
     expect(added(render('api-1,api-2', TEST_STACK), TEST_STACK)).toBe(added(render('api-1,api-2')));
   });
 
+  // #14533: what the test stack's proxy runs with, after rendering.
+  it('the test stack keeps its health thresholds and separate upgrade rotation; slot routes stay on one process', () => {
+    const rendered = render('api-1,api-2', TEST_STACK);
+    const lines = directives(rendered);
+    const pool = handler(lines, '(api_pool) {');
+    expect(pool).toContain('health_fails 2');
+    expect(pool).toContain('health_passes 2');
+    expect(pool).toContain('health_uri /health/serving');
+    for (const opener of ['handle @apiSlot_api-1 {', 'handle @apiSlot_api-2 {', 'handle @aiPinned {', 'handle @aiPinnedStreaming {']) {
+      expect(handler(lines, opener), opener).not.toContain('import api_pool');
+    }
+    const raw = rendered.split('\n');
+    const at = (line: string) => raw.indexOf(line);
+    expect(at('  @apiUpgrade {')).toBeGreaterThan(at('  handle @apiSlotUnknown {'));
+    expect(at('  @apiUpgrade {')).toBeGreaterThan(at('  handle @aiPinned {'));
+    expect(at('  handle @apiUpgrade {')).toBeLessThan(at('  handle @api {'));
+  });
+
   describe('AI sessions on one process (#13656 W4d)', () => {
     const matcherPaths = (rendered: string, name: string) =>
       rendered.split('\n').find((l) => l.startsWith(`  @${name} path `))!.trim().split(' ').slice(2);

@@ -17,6 +17,8 @@ import {
 type Props = {
   softwareName: string;
   vendor?: string | null;
+  /** One site's devices only (#14521): the inventory's resolved site filter. */
+  siteId?: string;
   onClose: () => void;
 };
 
@@ -32,10 +34,13 @@ const HANDLERS: Record<string, DeviceRowsHandler> = { 'deploy-software': () => u
  * filter is what devices report about themselves). The list's keys use the
  * `devices.` hash prefix, so they do not collide with the inventory's.
  */
-export default function ApplicationDevicesDrawer({ softwareName, vendor, onClose }: Props) {
+export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId, onClose }: Props) {
   const { t } = useTranslation('policies');
   const include = useMemo(() => softwareInclude(softwareName, vendor), [softwareName, vendor]);
-  const preset = useMemo(() => softwareInstalledPreset(softwareName, vendor), [softwareName, vendor]);
+  const preset = useMemo(
+    () => softwareInstalledPreset(softwareName, vendor, siteId),
+    [softwareName, vendor, siteId],
+  );
   const extraColumns = useMemo(() => [softwareVersionColumn()], []);
   // The inventory row counts the header's organization; the drawer lists the same
   // organization's devices, so the number clicked is the number shown (#14312).

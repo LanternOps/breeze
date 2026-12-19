@@ -7423,7 +7423,7 @@
       "sendMessage": "Nachricht senden"
     },
     "policies": {
-      "assignedTitle": "Zugewiesene Richtlinien",
+      "assignedTitle": "An diesem Standort zugewiesen",
       "empty": "Dieser Standort sind noch keine Konfigurationsrichtlinien zugewiesen.",
       "policyName": "Richtlinienname",
       "priority": "Priorität",
@@ -7432,7 +7432,9 @@
       "selectPolicy": "Wählen Sie eine Richtlinie aus...",
       "assigning": "Zuweisen...",
       "assign": "Richtlinie zuweisen",
-      "remove": "Richtlinienzuweisung entfernen"
+      "remove": "Richtlinienzuweisung entfernen",
+      "allOrgPolicies": "Alle Richtlinien für {{organization}}",
+      "removeConfirmMessage": "„{{policy}}“ gilt nicht mehr für die Geräte dieses Standorts, sofern es nicht auch auf einer anderen Ebene zugewiesen ist."
     },
     "devices": {
       "title": "Geräte",
@@ -7463,7 +7465,16 @@
       "notSet": "Nicht festgelegt",
       "ticketsFor": "Tickets für {{orgName}}",
       "ticketsForOrg": "Tickets der Organisation",
-      "couldNotLoad": "Konnte nicht geladen werden"
+      "couldNotLoad": "Konnte nicht geladen werden",
+      "noOpenAlerts": "Keine offenen Alarme",
+      "noNetworkAssets": "Keine Netzwerk-Assets",
+      "noPolicies": "Hier sind keine Richtlinien zugewiesen",
+      "subAgent": "mit Agent",
+      "subNetwork": "Netzwerk",
+      "subManual": "manuell",
+      "subCritical": "kritisch",
+      "subHigh": "hoch",
+      "noDevices": "Keine Geräte"
     }
   },
   "siteForm": {

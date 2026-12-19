@@ -7481,7 +7481,7 @@
       "sendMessage": "Send message"
     },
     "policies": {
-      "assignedTitle": "Assigned Policies",
+      "assignedTitle": "Assigned at this site",
       "empty": "No configuration policies assigned to this site yet.",
       "policyName": "Policy Name",
       "priority": "Priority",
@@ -7490,7 +7490,9 @@
       "selectPolicy": "Select a policy...",
       "assigning": "Assigning...",
       "assign": "Assign Policy",
-      "remove": "Remove policy assignment"
+      "remove": "Remove policy assignment",
+      "allOrgPolicies": "All policies for {{organization}}",
+      "removeConfirmMessage": "“{{policy}}” stops applying to this site's devices unless it is also assigned at another level."
     },
     "devices": {
       "title": "Devices",
@@ -7521,7 +7523,16 @@
       "notSet": "Not set",
       "ticketsFor": "Tickets for {{orgName}}",
       "ticketsForOrg": "Organization tickets",
-      "couldNotLoad": "Could not load"
+      "couldNotLoad": "Could not load",
+      "noOpenAlerts": "No open alerts",
+      "noNetworkAssets": "No network assets",
+      "noPolicies": "No policies assigned here",
+      "subAgent": "agent",
+      "subNetwork": "network",
+      "subManual": "manual",
+      "subCritical": "critical",
+      "subHigh": "high",
+      "noDevices": "No devices"
     }
   },
   "siteForm": {

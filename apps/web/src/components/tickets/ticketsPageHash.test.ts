@@ -55,3 +55,34 @@ describe('reply filters and comment anchors', () => {
     expect(parseQueueHash('T-2026-0001')).toEqual({ ...DEFAULT_QUEUE_HASH, selection: 'T-2026-0001' });
   });
 });
+
+describe('site key (#14528, tickets on this site\'s devices)', () => {
+  const SITE = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+
+  it('parses site, never as the focus key', () => {
+    expect(parseQueueHash(`site=${SITE}`)).toEqual({ ...DEFAULT_QUEUE_HASH, siteId: SITE });
+    expect(parseQueueHash(`T-2026-0001&site=${SITE}&sort=newest`)).toEqual({
+      ...DEFAULT_QUEUE_HASH, selection: 'T-2026-0001', siteId: SITE, sort: 'newest',
+    });
+  });
+
+  it('keeps a malformed or empty site key as it is spelled, so it is never dropped', () => {
+    expect(parseQueueHash('site=not-a-uuid')).toMatchObject({ selection: null, siteId: 'not-a-uuid' });
+    expect(parseQueueHash('site=')).toMatchObject({ selection: null, siteId: '' });
+    expect(hashFor(parseQueueHash('site='))).toBe('#site=');
+  });
+
+  it('has no site by default and writes none without one', () => {
+    expect(parseQueueHash('').siteId).toBeUndefined();
+    expect(parseQueueHash('T-2026-0001').siteId).toBeUndefined();
+    expect(hashFor({ selection: 'T-2026-0001' })).toBe('#T-2026-0001');
+  });
+
+  it('round trips with the focus key and filters', () => {
+    const hash = hashFor({ selection: 'T-2026-0001', siteId: SITE, sort: 'due', type: 'problem' });
+    expect(hash).toBe(`#T-2026-0001&site=${SITE}&sort=due&type=problem`);
+    expect(parseQueueHash(hash.slice(1))).toEqual({
+      ...DEFAULT_QUEUE_HASH, selection: 'T-2026-0001', siteId: SITE, sort: 'due', type: 'problem',
+    });
+  });
+});

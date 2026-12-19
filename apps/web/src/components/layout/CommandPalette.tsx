@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
+  Building2,
   Clock,
   FileCode,
   Keyboard,
@@ -32,10 +33,11 @@ import { searchSettingsCatalog } from '../../lib/settingsSearch';
 import { searchNavPages, searchPartnerSettingsTabs } from '../../lib/paletteIndex';
 import { useUiStore } from '../../stores/uiStore';
 import { useRecentsStore } from '../../stores/recentsStore';
+import { visibleTabs as visibleOrgRecordTabs } from '../organizations/record/orgRecordTabs';
 import type { FeatureKey } from '@breeze/shared';
 import { isFeatureHiddenForViewer, isHrefHidden, usePreviewFeatures } from '../../lib/featureMaturity';
 
-type SearchCategory = 'devices' | 'sites' | 'scripts' | 'alerts' | 'pages' | 'settings';
+type SearchCategory = 'devices' | 'organizations' | 'sites' | 'scripts' | 'alerts' | 'pages' | 'settings';
 
 type SearchResult = {
   id?: string;
@@ -75,6 +77,7 @@ type Section = {
 
 const CATEGORY_ORDER: SearchCategory[] = [
   'devices',
+  'organizations',
   'sites',
   'scripts',
   'alerts',
@@ -96,6 +99,12 @@ const CATEGORY_CONFIG: Record<
     icon: Monitor,
     baseHref: '/devices',
     detailHref: (id) => `/devices/${id}`
+  },
+  organizations: {
+    label: 'Organizations',
+    icon: Building2,
+    baseHref: '/organizations',
+    detailHref: (id) => `/organizations/${id}`
   },
   sites: {
     label: 'Sites',
@@ -136,8 +145,10 @@ const SITE_RECORD_TABS = [
 ] as const;
 
 // Section headings that reuse an existing common.json key instead of
-// `layout.search.sections.<id>`: the Sites heading is the nav's own name.
+// `layout.search.sections.<id>`: the Sites and Organizations headings are the
+// nav's own names.
 const SECTION_LABEL_KEYS: Partial<Record<SearchCategory, string>> = {
+  organizations: 'nav.organizations',
   sites: 'nav.sites',
 };
 
@@ -327,7 +338,7 @@ function usePartnerAiFlags(active: boolean): PartnerAiFlags {
 }
 
 export default function CommandPalette() {
-  const { t } = useTranslation(['common', 'pages', 'settings']);
+  const { t } = useTranslation(['common', 'pages', 'settings', 'organizations']);
   // Open state lives in the ui store so the "/" shortcut (useGlobalShortcuts)
   // and any other island can open the same palette.
   const open = useUiStore((s) => s.isCommandPaletteOpen);
@@ -656,6 +667,9 @@ export default function CommandPalette() {
     // play: the user has several customers, or (org list not loaded yet) the
     // results themselves span several. Never on a narrowed search.
     const resultOrgs = new Set(results.map((r) => r.orgId).filter((id): id is string => typeof id === 'string'));
+    // The organization record's tabs this user would see there (#14527), from
+    // the record's own registry and gate, minus Overview: the result opens it.
+    const orgRecordTabs = visibleOrgRecordTabs(permissions, serviceManagementMode).filter((tab) => tab !== 'overview');
     const showOrgLabels = !narrowed && (customerCount > 1 || resultOrgs.size > 1);
 
     results.forEach((result, index) => {
@@ -676,6 +690,20 @@ export default function CommandPalette() {
         category: result.type,
         orgLabel
       });
+      // An organization offers its record's tabs, each found from its name.
+      if (result.type === 'organizations' && result.id) {
+        orgRecordTabs.forEach((tab) => {
+          grouped.organizations.push({
+            key: `${key}#${tab}`,
+            title: `${result.title} · ${t(/* i18n-dynamic */ `orgRecord.tabs.${tab}`, { ns: 'organizations' })}`,
+            href: `${href}#${tab}`,
+            icon: CATEGORY_CONFIG.organizations.icon,
+            kind: 'result',
+            category: 'organizations',
+            subResult: true
+          });
+        });
+      }
       // A site offers its record's tabs, each found from the site's name.
       if (result.type === 'sites' && result.id) {
         SITE_RECORD_TABS.forEach(({ hash, labelKey }) => {
@@ -695,7 +723,7 @@ export default function CommandPalette() {
     grouped.pages = pageItems;
     grouped.settings = settingsItems;
     return grouped;
-  }, [results, pageItems, settingsItems, narrowed, customerCount, t]);
+  }, [results, pageItems, settingsItems, narrowed, customerCount, permissions, serviceManagementMode, t]);
 
   const { sections, selectableItems, indexByKey } = useMemo(() => {
     const builtSections: Section[] = [];

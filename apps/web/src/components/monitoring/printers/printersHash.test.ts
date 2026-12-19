@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parsePrintersHash, writePrintersHash } from './printersHash';
+import { parsePrintersHash, parsePrintersSite, printersWithoutSite, writePrintersHash } from './printersHash';
 
 const SITE = '7f0c5d0e-3a1b-4c2d-9e8f-1a2b3c4d5e6f';
 
@@ -68,5 +68,17 @@ describe('printersHash', () => {
   it('round-trips a query with spaces and an ampersand', () => {
     const hash = writePrintersHash('', { filters: { state: 'all', siteId: null, query: 'front & back' } });
     expect(parsePrintersHash(hash).filters.query).toBe('front & back');
+  });
+
+  it('reads the site key as spelled, so a malformed key reaches the resolver', () => {
+    expect(parsePrintersSite(`#supplies&site=${SITE}`)).toBe(SITE);
+    expect(parsePrintersSite('#supplies&site=not-a-uuid')).toBe('not-a-uuid');
+    expect(parsePrintersSite('#supplies&state=low')).toBeNull();
+    expect(parsePrintersSite('supplies')).toBeNull();
+  });
+
+  it('removes only the site', () => {
+    expect(printersWithoutSite(`#usage&site=${SITE}&period=last90`)).toBe('usage&period=last90');
+    expect(printersWithoutSite(`supplies&site=${SITE}`)).toBe('supplies');
   });
 });

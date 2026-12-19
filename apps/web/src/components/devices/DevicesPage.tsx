@@ -48,7 +48,7 @@ import {
 } from './list/DeviceListView';
 import { ActionMenu } from '../shared/ActionMenu';
 import { useCollapseLinkedProfilesItem } from './list/collapseLinkedProfilesItem';
-import { dialogInHash, setDevicesDialogHash } from './devicesDialogHash';
+import { dialogInHash, dialogSiteInHash, setDevicesDialogHash } from './devicesDialogHash';
 import { gatingActionId, type DeviceActionId } from './list/deviceActions';
 import { deviceRowToLegacyDevice } from './list/deviceRowToLegacyDevice';
 import ProgressBar from '../shared/ProgressBar';
@@ -299,7 +299,7 @@ export interface PinnedDeviceListProps {
   orgId: string;
   orgName: string;
   /** The host's list settings and empty state. */
-  list: Pick<DeviceListViewProps, 'listId' | 'hashPrefix' | 'defaultColumns' | 'emptyState' | 'testId'>;
+  list: Pick<DeviceListViewProps, 'listId' | 'hashPrefix' | 'defaultColumns' | 'emptyState' | 'testId' | 'preset' | 'defaultClass'>;
 }
 
 /** The host's own list props, less those this page combines with its own (refresh, rows, denial). */
@@ -453,6 +453,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // token opens a Devices page dialog there, and the hash is left as it is.
   const dialogTokenIn = (h: string) => (inHost ? null : dialogInHash(h));
   const [showAddDevice, setShowAddDevice] = useHashState<boolean>(false, (h) => (dialogTokenIn(h) === 'add-device' ? true : undefined));
+  // `#add-device&site=<id>` (a site record's Add device) opens the dialog on that site.
+  const [addDeviceSiteId] = useHashState<string | null>(null, (h) => (inHost ? null : dialogSiteInHash(h)));
   // Manual asset add/edit modal (#4622 W04). Add is hash-seeded like every
   // other modal on this page; editing an EXISTING asset carries the full row
   // (needed for the form fields) so it is plain component state, not hash —
@@ -2385,7 +2387,11 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         {...hostedListProps(hosted)}
       />
 
-      {!inHost && <AddDeviceModal isOpen={showAddDevice} onClose={() => setShowAddDevice(false)} />}
+      {!inHost && <AddDeviceModal isOpen={showAddDevice} initialSiteId={addDeviceSiteId} onClose={() => {
+        setShowAddDevice(false);
+        // Drop the token (and its site) so a later open from the button starts on the first site.
+        if (dialogInHash(window.location.hash) === 'add-device') setDevicesDialogHash(null);
+      }} />}
 
       <ManualAssetModal
         isOpen={(showAddManualAsset && canWriteDevices && !inHost) || editingManualAsset != null}

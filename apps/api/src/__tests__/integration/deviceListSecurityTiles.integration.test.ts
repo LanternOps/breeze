@@ -54,10 +54,9 @@ const PAGES: Record<string, Record<string, Condition | null>> = {
   },
   antivirus: {
     total: null,
-    protected: is('status', 'protected'),
-    offline: is('status', 'offline'),
-    atRisk: is('status', 'at_risk'),
-    unprotected: is('status', 'unprotected'),
+    protected: is('antivirusStatus', 'protected'),
+    unprotected: is('antivirusStatus', 'unprotected'),
+    unknown: is('antivirusStatus', 'unknown'),
     notReported: NOT_REPORTED,
   },
 };
@@ -157,7 +156,9 @@ const ORG_A = {
   encryption: { encrypted: 3, partial: 1, unencrypted: 1, notReported: 2, bitlocker: 1, filevault: 1, luks: 1, unknown: 1 },
   firewall: { total: 7, enabled: 2, disabled: 2, notReported: 2 },
   passwordPolicy: { total: 7, compliant: 2, nonCompliant: 3, notReported: 2 },
-  antivirus: { total: 7, protected: 1, offline: 1, atRisk: 2, unprotected: 1, notReported: 2 },
+  // The antivirus status ignores firewall, encryption and device state: the partly encrypted
+  // device with its firewall off and the offline device are both protected (#14548).
+  antivirus: { total: 7, protected: 3, unprotected: 1, unknown: 1, notReported: 2 },
 };
 const ORG_A_PROVIDERS = { windows_defender: 1, sophos: 1, other: 1, crowdstrike: 1, eset: 1 };
 
@@ -204,7 +205,7 @@ describe('the security pages\' tiles count what their lists show', () => {
       encryption: { ...ORG_A.encryption, encrypted: 4, bitlocker: 2 },
       firewall: { ...ORG_A.firewall, total: 8, enabled: 3 },
       passwordPolicy: { ...ORG_A.passwordPolicy, total: 8, compliant: 3 },
-      antivirus: { ...ORG_A.antivirus, total: 8, protected: 2 },
+      antivirus: { ...ORG_A.antivirus, total: 8, protected: 4 },
     });
     expect(all.providers).toEqual({ ...ORG_A_PROVIDERS, windows_defender: 2 });
 
@@ -249,7 +250,7 @@ describe('the security pages\' tiles count what their lists show', () => {
     // Site A2 holds the partly encrypted device only.
     const siteA2 = await orgCaller(f.p1.id, f.p1.orgA, [f.p1.siteA2]);
     const site = await expectTilesAreListTotals(siteA2, undefined, 'site A2');
-    expect(site.tiles.antivirus).toEqual({ total: 1, protected: 0, offline: 0, atRisk: 1, unprotected: 0, notReported: 0 });
+    expect(site.tiles.antivirus).toEqual({ total: 1, protected: 1, unprotected: 0, unknown: 0, notReported: 0 });
     expect(site.providers).toEqual({ sophos: 1 });
 
     const partner2 = await partnerCaller(f.p2.id);

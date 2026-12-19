@@ -93,3 +93,6 @@ export * from './orgNameMatch';
 export * from './printerMib';
 export * from './printerDerivations';
 export * from './wispConcernFold';
+
+// Third-party patch outcomes (#14129)
+export * from './patchOutcomes';

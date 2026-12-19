@@ -26,6 +26,8 @@ const authState = vi.hoisted(() => ({ permissions: [] as Perm[], canManagePartne
 const userState = () => ({ id: 'user-1', permissions: authState.permissions, canManagePartnerWide: authState.canManagePartnerWide });
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  // The site-in-hash hook reads the org store, which registers with auth.
+  registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign(
     (selector?: (s: { user: ReturnType<typeof userState> }) => unknown) => {
       const s = { user: userState() };

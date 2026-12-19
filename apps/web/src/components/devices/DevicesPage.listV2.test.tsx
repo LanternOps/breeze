@@ -179,7 +179,8 @@ vi.mock('./ScriptPickerModal', () => ({
     ) : null,
 }));
 vi.mock('./AddDeviceModal', () => ({
-  default: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div data-testid="add-device-modal-stub" /> : null),
+  default: ({ isOpen, initialSiteId }: { isOpen: boolean; initialSiteId?: string | null }) =>
+    isOpen ? <div data-testid="add-device-modal-stub" data-initial-site={initialSiteId ?? ''} /> : null,
 }));
 vi.mock('./AddNetworkAssetModal', () => ({
   default: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) =>
@@ -348,6 +349,18 @@ describe('DevicesPage — the new list is the default (#13852 W3a4)', () => {
     history.replaceState(null, '', '/devices#add-network-asset&filters=abc');
     render(<DevicesPage />);
     expect(await screen.findByTestId('network-asset-modal-close')).toBeInTheDocument();
+  });
+
+  it('#add-device&site=<id> opens Add device on that site, and a plain #add-device on none (#14516)', async () => {
+    setPreview('off');
+    const site = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    history.replaceState(null, '', `/devices#add-device&site=${site}`);
+    render(<DevicesPage />);
+    expect((await screen.findByTestId('add-device-modal-stub')).getAttribute('data-initial-site')).toBe(site);
+    cleanup();
+    history.replaceState(null, '', '/devices#add-device');
+    render(<DevicesPage />);
+    expect((await screen.findByTestId('add-device-modal-stub')).getAttribute('data-initial-site')).toBe('');
   });
 
   it.each([
@@ -661,6 +674,14 @@ describe('DevicesPage — multi-boot groups and "Collapse linked inactive profil
     render(<HostedDeviceList context={{ scope: 'all' }} list={{ testId: 'security-devices' }} />);
     await screen.findByTestId('device-list-v2-stub');
     expect(listView.props!.multibootGroups).toBe(false);
+  });
+
+  it('a pinned list forwards its preset to the list (#14516)', async () => {
+    setPreview('off');
+    const preset = { filter: { operator: 'AND' as const, conditions: [{ field: 'siteId', operator: 'equals' as const, value: 'site-1' }] }, label: 'Site: Main' };
+    render(<PinnedDeviceList orgId="org-1" orgName="Org One" list={{ testId: 'site-devices', preset }} />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.preset).toEqual(preset);
   });
 
   it('the overflow menu shows the stored setting, and choosing it stores the other value', async () => {

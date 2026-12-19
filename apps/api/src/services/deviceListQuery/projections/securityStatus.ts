@@ -53,6 +53,7 @@ import type { DeviceListProjection, DeviceListProjectionFilterField } from './in
 import { countValue } from './patch';
 import {
   adminAccounts,
+  antivirusStatus,
   encryptionMethod,
   encryptionState,
   encryptionVolumes,
@@ -137,6 +138,7 @@ const select: Record<keyof DeviceListSecurityStatusProjection, SQL> = {
   lastScanAt: isoText(at('last_scan')),
   lastScanType: at('last_scan_type'),
   status: ifReported(at('status')),
+  antivirusStatus: ifReported(antivirusStatus(page)),
   riskLevel: ifReported(at('risk_level')),
   gatekeeperEnabled: at('gatekeeper_enabled'),
   firewallEnabled: at('firewall_enabled'),
@@ -163,6 +165,7 @@ const empty: DeviceListSecurityStatusProjection = {
   lastScanAt: null,
   lastScanType: null,
   status: null,
+  antivirusStatus: null,
   riskLevel: null,
   gatekeeperEnabled: null,
   firewallEnabled: null,
@@ -200,6 +203,8 @@ const rank = (value: SQL, order: readonly string[]): SQL =>
 
 /** Ascending order of each ranked value: the postures from the healthiest, encryption from none to whole. */
 export const SECURITY_STATE_ORDER = ['protected', 'offline', 'at_risk', 'unprotected'] as const;
+/** The antivirus status from the healthiest: an unread device sorts between protected and unprotected. */
+export const ANTIVIRUS_STATE_ORDER = ['protected', 'unknown', 'unprotected'] as const;
 export const RISK_LEVEL_ORDER = ['low', 'medium', 'high', 'critical'] as const;
 export const ENCRYPTION_STATE_ORDER = ['unencrypted', 'partial', 'encrypted'] as const;
 
@@ -216,6 +221,7 @@ const column = (name: string) => (): SQL => perCandidate(() => sql.raw(`sk.${nam
 
 const SORT_VALUES: Record<string, { type: string; value: () => SQL }> = {
   'securityStatus.status': { type: 'integer', value: postureRank('status', SECURITY_STATE_ORDER) },
+  'securityStatus.antivirusStatus': { type: 'integer', value: () => perCandidate((row) => rank(antivirusStatus(row), ANTIVIRUS_STATE_ORDER)) },
   'securityStatus.riskLevel': { type: 'integer', value: postureRank('riskLevel', RISK_LEVEL_ORDER) },
   'securityStatus.provider': { type: 'text', value: () => perCandidate((row) => natural(providerName(row))) },
   'securityStatus.realTimeProtection': { type: 'boolean', value: column('real_time_protection') },
@@ -348,6 +354,7 @@ const field = (compile: (operator: string, value: unknown) => SQL): DeviceListPr
 const listField = (compile: (operator: string, value: unknown) => SQL): DeviceListProjectionFilterField => ({ ...field(compile), sharedRead: true });
 
 const SECURITY_STATES = [...SECURITY_STATE_ORDER];
+const ANTIVIRUS_STATES = [...ANTIVIRUS_STATE_ORDER];
 const RISK_LEVELS = [...RISK_LEVEL_ORDER];
 const ENCRYPTION_STATES = [...ENCRYPTION_STATE_ORDER];
 
@@ -357,6 +364,8 @@ const filterFields: Record<string, DeviceListProjectionFilterField> = {
     return comparison.holds(true) ? reportRow() : sql`NOT ${reportRow()}`;
   }),
   'securityStatus.status': field((operator, value) => onPosture('status', textComparison('securityStatus.status', operator, value, SECURITY_STATES))),
+  'securityStatus.antivirusStatus': field((operator, value) =>
+    onReport(antivirusStatus, textComparison('securityStatus.antivirusStatus', operator, value, ANTIVIRUS_STATES))),
   'securityStatus.riskLevel': field((operator, value) => onPosture('riskLevel', textComparison('securityStatus.riskLevel', operator, value, RISK_LEVELS))),
   'securityStatus.provider': field((operator, value) => onReport(providerId, textComparison('securityStatus.provider', operator, value, PROVIDER_IDS))),
   'securityStatus.realTimeProtection': field((operator, value) =>

@@ -1,5 +1,11 @@
 import { useTranslation } from 'react-i18next';
-import { siteDevicesHref } from '../../contracts/deviceCoverageLinks';
+import { PinnedDeviceList } from '@/components/devices/DevicesPage';
+import { ORG_TAB_COLUMN_PRESET } from '@/components/devices/columnVisibility';
+import { navigateTo } from '@/lib/navigation';
+import { applyOrgSwitch } from '@/lib/orgSwitch';
+import { usePermissions } from '@/lib/permissions';
+import { siteAddDevice } from '@/lib/siteLinks';
+import { useOrgStore } from '@/stores/orgStore';
 
 export interface SiteRecordSite {
   id: string;
@@ -12,29 +18,66 @@ export interface SiteRecordSite {
   deviceCount?: number;
 }
 
-/** Today's count and "View all" link, moved unchanged from the old site page (W02 mounts the shared list here). */
+/** This list keeps its own column and page-size settings, apart from the Devices page and an organization's tab. */
+const SITE_DEVICES_LIST_ID = 'site.devices';
+
+/**
+ * The site record's Devices tab: the shared device list, pinned to the site's
+ * organization with a locked `siteId equals` preset and every device class (the
+ * site filter applies to agent, network and manual rows alike). Selection, bulk
+ * actions, row actions, paging and states are the list's own.
+ */
 export default function SiteDevicesTab({ site }: { site: SiteRecordSite }) {
-  const { t } = useTranslation('settings');
-  // Null for a non-uuid org/site: render no link rather than a broader one that
-  // would claim devices the count above does not describe (R2).
-  const viewAllHref = siteDevicesHref(site.orgId, site.id);
+  const { t } = useTranslation('devices');
+  const { t: tOrg } = useTranslation('organizations');
+  const { can } = usePermissions();
+  const orgName = useOrgStore((s) => s.organizations.find((o) => o.id === site.orgId)?.name ?? '');
+  const addDeviceHref = can('organizations', 'write') ? siteAddDevice(site.id) : null;
+
+  // The Devices page works in the header's organization: switch to the site's first.
+  const addDevice = (href: string) => {
+    if (useOrgStore.getState().currentOrgId === site.orgId) {
+      void navigateTo(href);
+      return;
+    }
+    void applyOrgSwitch(site.orgId, tOrg('orgRecord.actions.workHereToast', { orgName }), href);
+  };
 
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs">
-      <h3 className="text-base font-semibold">{t('siteDetailPage.devices.title')}</h3>
-      <p className="mt-2 text-3xl font-bold" data-testid="site-detail-device-count">
-        {site.deviceCount ?? 0}
-      </p>
-      <p className="mt-1 text-sm text-muted-foreground">{t('siteDetailPage.devices.assigned')}</p>
-      {viewAllHref && (
-        <a
-          href={viewAllHref}
-          data-testid="site-detail-devices-view-all-link"
-          className="mt-4 inline-flex items-center gap-1.5 rounded-sm text-sm text-primary underline underline-offset-2 hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
-        >
-          {t('siteDetailPage.devices.viewAll')}
-        </a>
-      )}
+    <div data-testid="site-devices-tab" className="space-y-4">
+      <PinnedDeviceList
+        orgId={site.orgId}
+        orgName={orgName}
+        list={{
+          listId: SITE_DEVICES_LIST_ID,
+          hashPrefix: 'devices',
+          defaultColumns: ORG_TAB_COLUMN_PRESET.defaultVisible,
+          testId: 'site-devices-list',
+          // The Overview's Devices tile counts every class and links here: the tab opens on all of them.
+          defaultClass: 'all',
+          preset: {
+            filter: { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: site.id }] },
+            label: t('siteDevicesTab.presetLabel', { name: site.name }),
+            // "Open in Devices" would open the header's organization, not this site's: offer none.
+            openInDevicesFilter: null,
+          },
+          emptyState: (
+            <div data-testid="site-devices-empty" className="flex flex-col items-start gap-3 p-6 text-sm">
+              <p className="text-muted-foreground">{t('siteDevicesTab.empty', { name: site.name })}</p>
+              {addDeviceHref && (
+                <button
+                  type="button"
+                  data-testid="site-devices-add"
+                  onClick={() => addDevice(addDeviceHref)}
+                  className="inline-flex h-9 items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                >
+                  {t('siteDevicesTab.addDevice')}
+                </button>
+              )}
+            </div>
+          ),
+        }}
+      />
     </div>
   );
 }

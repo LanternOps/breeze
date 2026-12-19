@@ -3112,7 +3112,6 @@
   "security.securityAdminAuditPage.weakPasswords",
   "security.securityAdminAuditPage.withIssues",
   "security.securityAntivirusPage.antivirusCoverage",
-  "security.securityAntivirusPage.atRisk",
   "security.securityAntivirusPage.endpointProtectionStatusAcrossAllDevices",
   "security.securityAntivirusPage.providerDistribution",
   "security.securityAntivirusPage.totalDevices",

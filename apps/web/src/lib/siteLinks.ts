@@ -5,10 +5,17 @@
 //
 // Every function returns null for an id that is not a uuid, so nothing but
 // known fragments reaches an anchor (ids can originate from a pasted hash).
+import { inventorySiteHash } from '@/components/software/softwareDeviceList';
+import { formatTopologyHash } from '@/components/topology/topologyHash';
+import { formatDiscoveryHash } from '@/components/discovery/discoveryHash';
+import { DEFAULT_PRINTER_FILTERS } from '@/components/monitoring/printers/printerFilters';
+import { writePrintersHash } from '@/components/monitoring/printers/printersHash';
 import { EMPTY_LIST_HASH_STATE, writeListHash } from '@/components/shared/list/useListHashState';
 import { DEFAULT_LIST_STATE, serializeListHash } from '@/components/configurationPolicies/policyListQuery';
 import { isOrgIdForHash } from '@/components/devices/orgIdShape';
+import { hashFor as ticketsQueueHash } from '@/components/tickets/ticketsPageHash';
 import { SITE_RECORD_TABS, type SiteRecordTab } from '@/components/sites/record/siteRecordTabs';
+import { encodeAlertsHash } from '@/components/alerts/alertsHash';
 
 /** The site record's path. W14 moves it to `/sites/<id>`; only this changes. */
 function recordPath(siteId: string): string {
@@ -38,10 +45,28 @@ export function siteDevicesTab(site: { id: string; orgId: string }): string | nu
   return `${recordPath(site.id)}${hash}`;
 }
 
+/**
+ * The Devices page with Add device open on this site. The page works in the
+ * header's organization, so the caller switches to the site's organization first.
+ */
+export function siteAddDevice(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/devices#add-device&site=${siteId}`;
+}
+
 /** All configuration policies of one organization. */
 export function orgPolicies(orgId: string): string | null {
   if (!isOrgIdForHash(orgId)) return null;
   return `/configuration-policies#${serializeListHash({ ...DEFAULT_LIST_STATE, org: orgId })}`;
+}
+
+/**
+ * Tickets on the site's devices (`/tickets#site=<id>`): the queue filtered by
+ * each ticket's device's current site. Tickets with no device are not in it.
+ */
+export function siteDeviceTickets(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/tickets${ticketsQueueHash({ selection: null, siteId })}`;
 }
 
 /**
@@ -52,4 +77,67 @@ export function orgPolicies(orgId: string): string | null {
 export function orgTickets(orgId: string, scope: 'partner' | 'organization' | 'system'): string | null {
   if (!isOrgIdForHash(orgId)) return null;
   return scope === 'organization' ? '/tickets' : `/organizations/${orgId}#tickets`;
+}
+
+/** The open (active and acknowledged) alerts the site owns: `#status=active,acknowledged&site=<id>`. */
+export function siteAlerts(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/alerts${encodeAlertsHash({ status: ['active', 'acknowledged'], site: siteId })}`;
+}
+
+/** The site's network map, in the map's own grammar (`#topology/site/<id>/view/overview`). */
+export function networkMap(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/discovery#${formatTopologyHash({ siteId, view: 'overview', search: '' })}`;
+}
+
+/** The site's discovered network assets (`#assets/site/<id>`). */
+export function discoveredAssets(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/discovery#${formatDiscoveryHash({ tab: 'assets', siteId })}`;
+}
+
+/** The site's printers, on the supplies tab (`#supplies&site=<id>`). */
+export function sitePrinters(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/monitoring/printers${writePrintersHash('', { tab: 'supplies', filters: { ...DEFAULT_PRINTER_FILTERS, siteId } })}`;
+}
+
+/** The site's network baselines (`#baselines/site/<id>`). */
+export function networkBaselines(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/discovery#${formatDiscoveryHash({ tab: 'baselines', siteId })}`;
+}
+
+/** The site's network changes (`#changes/site/<id>`). */
+export function networkChanges(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/discovery#${formatDiscoveryHash({ tab: 'changes', siteId })}`;
+}
+
+/** The software installed on the site's devices (`#inventory&site=<id>`). */
+export function siteSoftware(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/software-inventory#${inventorySiteHash(siteId)}`;
+}
+
+/** The site's Devices tab on one device class, or `all` three (`devices.class=<cls>`), with the same site preset as `siteDevicesTab`. */
+export function siteDevicesClassTab(site: { id: string; orgId: string }, cls: 'agent' | 'network' | 'manual' | 'all'): string | null {
+  if (!isOrgIdForHash(site.id) || !isOrgIdForHash(site.orgId)) return null;
+  const hash = writeListHash(
+    '#devices',
+    {
+      ...EMPTY_LIST_HASH_STATE,
+      cls,
+      filter: { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: site.id }] },
+    },
+    { hashPrefix: 'devices', knownTabs: SITE_RECORD_TABS },
+  );
+  return `${recordPath(site.id)}${hash}`;
+}
+
+/** The site's open alerts of one severity (`#status=active,acknowledged&severity=<s>&site=<id>`). */
+export function siteAlertsBySeverity(siteId: string, severity: 'critical' | 'high'): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/alerts${encodeAlertsHash({ status: ['active', 'acknowledged'], severity: [severity], site: siteId })}`;
 }

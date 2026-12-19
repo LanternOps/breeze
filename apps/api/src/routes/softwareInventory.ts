@@ -34,6 +34,7 @@ softwareInventoryRoutes.use('*', requireScope('organization', 'partner', 'system
 // ============================================
 
 const listQuerySchema = z.object({
+  siteId: z.string().guid().optional(),
   search: z.string().optional(),
   vendor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).default(50),
@@ -53,6 +54,7 @@ const denySchema = z.object({
 });
 
 const deviceDrilldownQuerySchema = z.object({
+  siteId: z.string().guid().optional(),
   vendor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
@@ -197,12 +199,13 @@ softwareInventoryRoutes.get('/:name/devices', requireSoftwareInventoryRead, zVal
   const auth = c.get('auth') as AuthContext;
   const perms = c.get('permissions') as UserPermissions | undefined;
   const softwareName = decodeURIComponent(c.req.param('name'));
-  const { vendor, limit, offset } = c.req.valid('query');
+  const { siteId, vendor, limit, offset } = c.req.valid('query');
 
   const result = await listInventoryDevices({
     auth,
     perms,
     orgId: c.req.query('orgId'),
+    siteId,
     softwareName,
     vendor,
     limit,

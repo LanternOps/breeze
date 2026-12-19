@@ -157,4 +157,21 @@ describe('ApplicationDevicesDrawer', () => {
     fireEvent.click(await screen.findByRole('button', { name: /close/i }));
     expect(onClose).toHaveBeenCalled();
   });
+
+  it('on one site, locks the site beside the software filter and carries it to Devices (#14521)', async () => {
+    const site = uuid(55);
+    const server = serveDeviceList(listFetch, () => ({ rows: [withSoftware(1, ['1.0'])], total: 1 }));
+    render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" siteId={site} onClose={() => {}} />);
+    await screen.findAllByText('host-1');
+    expect(server.queries[0].filter).toEqual({
+      operator: 'AND',
+      conditions: [
+        { field: 'software.app.installed', operator: 'equals', value: true },
+        { field: 'siteId', operator: 'equals', value: site },
+      ],
+    });
+    const link = screen.getByTestId('software-app-devices-list-open-in-devices') as HTMLAnchorElement;
+    const encoded = /filters=([^&]+)/.exec(link.getAttribute('href') ?? '')?.[1] ?? '';
+    expect(decodeListFilter(encoded)?.conditions).toContainEqual({ field: 'siteId', operator: 'equals', value: site });
+  });
 });

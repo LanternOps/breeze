@@ -276,6 +276,17 @@
       "descending": "Descendente",
       "sortBy": "Ordenar por {{label}}",
       "sortByWithDirection": "Ordenar por {{label}}, {{direction}}"
+    },
+    "siteScope": {
+      "label": "Sitio: {{name}}",
+      "loading": "Cargando sitio…",
+      "remove": "Quitar filtro de sitio",
+      "forbidden": "No tienes acceso a este sitio",
+      "notFound": "No se encontró este sitio",
+      "error": "No se pudo cargar este sitio",
+      "mismatch": "{{site}} no pertenece a {{orgName}}",
+      "mismatchAll": "{{site}} no pertenece a la organización seleccionada",
+      "noRows": "Quita el filtro de sitio para ver la lista de esta organización."
     }
   },
   "dashboard": {

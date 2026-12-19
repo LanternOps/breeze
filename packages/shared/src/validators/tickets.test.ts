@@ -141,6 +141,19 @@ describe('ticket validators', () => {
     expect(listTicketsQuerySchema.safeParse({ deviceId: 'not-a-uuid' }).success).toBe(false);
   });
 
+  // #14528: "Tickets on this site's devices" filters the queue by device site.
+  it('list query accepts a uuid siteId', () => {
+    const ok = listTicketsQuerySchema.safeParse({ siteId: '7a6b5c4d-3333-4444-8555-666677778888' });
+    expect(ok.success).toBe(true);
+    if (ok.success) expect(ok.data.siteId).toBe('7a6b5c4d-3333-4444-8555-666677778888');
+    expect(listTicketsQuerySchema.parse({}).siteId).toBeUndefined();
+  });
+
+  it('list query rejects a non-uuid siteId', () => {
+    expect(listTicketsQuerySchema.safeParse({ siteId: 'not-a-uuid' }).success).toBe(false);
+    expect(listTicketsQuerySchema.safeParse({ siteId: '' }).success).toBe(false);
+  });
+
   it('listTicketsQuerySchema accepts slaState values', () => {
     for (const v of ['ok', 'at_risk', 'breached', 'breaching']) {
       expect(listTicketsQuerySchema.parse({ slaState: v }).slaState).toBe(v);

@@ -7486,7 +7486,7 @@
       "sendMessage": "Enviar mensagem"
     },
     "policies": {
-      "assignedTitle": "Políticas atribuídas",
+      "assignedTitle": "Atribuídas neste site",
       "empty": "Nenhuma política de configuração atribuída a este site ainda.",
       "policyName": "Nome da política",
       "priority": "Prioridade",
@@ -7495,7 +7495,9 @@
       "selectPolicy": "Selecione uma política...",
       "assigning": "Atribuindo...",
       "assign": "Atribuir política",
-      "remove": "Remover a atribuição de política"
+      "remove": "Remover a atribuição de política",
+      "allOrgPolicies": "Todas as políticas de {{organization}}",
+      "removeConfirmMessage": "“{{policy}}” deixa de se aplicar aos dispositivos deste site, a menos que também esteja atribuída em outro nível."
     },
     "devices": {
       "title": "Dispositivos",
@@ -7526,7 +7528,16 @@
       "notSet": "Não definido",
       "ticketsFor": "Tickets de {{orgName}}",
       "ticketsForOrg": "Tickets da organização",
-      "couldNotLoad": "Não foi possível carregar"
+      "couldNotLoad": "Não foi possível carregar",
+      "noOpenAlerts": "Nenhum alerta aberto",
+      "noNetworkAssets": "Nenhum ativo de rede",
+      "noPolicies": "Nenhuma política atribuída aqui",
+      "subAgent": "com agente",
+      "subNetwork": "de rede",
+      "subManual": "manuais",
+      "subCritical": "críticos",
+      "subHigh": "altos",
+      "noDevices": "Nenhum dispositivo"
     }
   },
   "siteForm": {

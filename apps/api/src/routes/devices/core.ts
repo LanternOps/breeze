@@ -216,6 +216,15 @@ import { DEVICE_HARDWARE_READ_COLUMNS } from '../../services/deviceHardwareColum
  * INTENTIONALLY_NO_ORG_ID in moveOrg.coverage.test.ts. The outcome sweeper
  * cancels in-flight rows whose device left the org.
  *
+ * patch_install_outcomes is deliberately ABSENT too (#14129): third-party
+ * install-outcome history stays with the org the install ran in, the
+ * fix_outcomes rule. It has no device key, so nothing refuses the move. It is
+ * excluded from breeze_device_child_orgid_tables() by
+ * 2027-02-22-100300-patch-install-outcomes.sql and listed in
+ * INTENTIONALLY_NO_ORG_ID in moveOrg.coverage.test.ts. The device's
+ * device_broken_installs records, which name these rows, are deleted instead
+ * (CORE_DEVICE_ORG_MOVE_DELETE_TABLES below).
+ *
  * device_ownership_epochs / device_ownership_epoch_closures are deliberately
  * ABSENT too (PAM ownership epochs W1, #8203): ownership lineage is
  * append-only (UPDATE trigger-blocked and revoked). An org change appends a
@@ -283,7 +292,12 @@ const CORE_DEVICE_ORG_DENORMALIZED_TABLES = [
   'capacity_predictions',
   'cis_baseline_results', 'cis_remediation_actions',
   'deployment_invites',
-  'device_agent_health_latest', 'device_boot_metrics', 'device_change_log', 'device_config_state',
+  'device_agent_health_latest', 'device_boot_metrics',
+  // Third-party patch outcomes (#14129): listed for the coverage contract, but never restamped. It is in
+  // CORE_DEVICE_ORG_MOVE_DELETE_TABLES, and the BEFORE UPDATE OF org_id trigger
+  // breeze_patch_broken_installs_device_moved deletes the rows on a cross-org move.
+  'device_broken_installs',
+  'device_change_log', 'device_config_state',
   'device_connections', 'device_custom_field_values', 'device_disks', 'device_event_logs',
   'device_external_links',
   'device_filesystem_cleanup_runs', 'device_filesystem_scan_state',
@@ -462,6 +476,11 @@ export const CORE_DEVICE_ORG_MOVE_DELETE_TABLES: readonly string[] = [
   // restamped backup_snapshots (whose tenancy reset clears every pointer to it), so this loop is the fallback.
   'backup_tree_checkpoints',
   'backup_seed_series', // The config stays with the source org.
+  // Third-party patch outcomes (#14129): (opened_outcome_id, org_id) names a SOURCE-org install outcome, which
+  // stays behind as history, so a restamp would 23503. The device is re-verified in the target org. The BEFORE
+  // UPDATE OF org_id trigger breeze_patch_broken_installs_device_moved deletes the rows first; this loop is the
+  // fallback.
+  'device_broken_installs',
 ];
 
 export function getDeviceOrgMoveDeleteTables(): readonly string[] {

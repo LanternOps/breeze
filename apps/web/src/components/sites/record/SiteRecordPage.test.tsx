@@ -76,7 +76,8 @@ describe('SiteRecordPage', () => {
     render(<SiteRecordPage siteId={SITE_ID} />);
     fireEvent.click(await screen.findByTestId('site-record-error-action'));
     expect(await screen.findByTestId('site-overview-facts')).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // The Overview's counts read (/summary) is a separate request; count the site reads.
+    expect(fetchMock.mock.calls.filter(([url]) => url === `/orgs/sites/${SITE_ID}`)).toHaveLength(2);
   });
 
   it('a thrown network error is the retryable error, not not-found', async () => {
@@ -154,7 +155,7 @@ describe('SiteRecordPage', () => {
       expect(await screen.findByLabelText('Site name')).toHaveValue('Draft name');
     });
 
-    it('shows "Unsaved changes" in the header while the draft is dirty, and the old page drew it on Details only', async () => {
+    it('shows "Unsaved changes" on every tab while the draft is dirty, and the status opens Details', async () => {
       grant('sites:write');
       window.location.hash = '#details';
       serve();
@@ -163,9 +164,11 @@ describe('SiteRecordPage', () => {
       expect(screen.getByTestId('site-record-save-status')).toHaveTextContent('Unsaved changes');
       await goTo('#overview');
       await screen.findByTestId('site-overview-facts');
-      expect(screen.queryByTestId('site-record-save-status')).toBeNull();
-      await goTo('#details');
-      expect(await screen.findByTestId('site-record-save-status')).toHaveTextContent('Unsaved changes');
+      const status = screen.getByTestId('site-record-save-status');
+      expect(status).toHaveTextContent('Unsaved changes');
+      fireEvent.click(status);
+      expect(await screen.findByLabelText('Site name')).toHaveValue('Draft name');
+      expect(window.location.hash).toBe('#details');
     });
 
     it('a successful Save clears the status and keeps the saved value across tabs', async () => {

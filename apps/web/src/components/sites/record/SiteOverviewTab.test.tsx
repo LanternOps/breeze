@@ -46,7 +46,7 @@ describe('SiteOverviewTab', () => {
     expect(screen.getByTestId('site-overview-contact')).toHaveTextContent('Not set');
   });
 
-  it('renders the jump-offs W01 owns (Devices tab, Policies tab, tickets) and no network map entry', () => {
+  it('renders the jump-offs W01 owns (Devices tab, Policies tab, tickets); no network map without topology:read', () => {
     granted.add('devices:read');
     granted.add('tickets:read');
     render(<SiteOverviewTab site={site} />);
@@ -58,8 +58,34 @@ describe('SiteOverviewTab', () => {
     const tickets = screen.getByTestId('record-jump-off-tickets');
     expect(tickets).toHaveAttribute('href', `/organizations/${ORG_ID}#tickets`);
     expect(tickets).toHaveTextContent('Tickets for Acme Corp');
-    expect(screen.queryByTestId('record-jump-off-network')).toBeNull();
-    expect(screen.queryByTestId('record-jump-off-topology')).toBeNull();
+    expect(screen.queryByTestId('record-jump-off-networkMap')).toBeNull();
+    // Assets and changes need devices:read alone.
+    expect(screen.getByTestId('record-jump-off-networkAssets')).toHaveAttribute('href', `/discovery#assets/site/${SITE_ID}`);
+    expect(screen.getByTestId('record-jump-off-networkChanges')).toHaveAttribute('href', `/discovery#changes/site/${SITE_ID}`);
+  });
+
+  it('opens the network map with topology:read and devices:read, and assets and changes with devices:read (#14519)', () => {
+    granted.add('devices:read');
+    granted.add('topology:read');
+    render(<SiteOverviewTab site={site} />);
+    const map = screen.getByTestId('record-jump-off-networkMap');
+    expect(map).toHaveAttribute('href', `/discovery#topology/site/${SITE_ID}/view/overview`);
+    expect(map).toHaveTextContent('Network map');
+    const assets = screen.getByTestId('record-jump-off-networkAssets');
+    expect(assets).toHaveAttribute('href', `/discovery#assets/site/${SITE_ID}`);
+    expect(assets).toHaveTextContent('Network assets');
+    const changes = screen.getByTestId('record-jump-off-networkChanges');
+    expect(changes).toHaveAttribute('href', `/discovery#changes/site/${SITE_ID}`);
+    expect(changes).toHaveTextContent('Network changes');
+  });
+
+  it('draws no Discovery jump-off without devices:read, even with topology:read (#14519)', () => {
+    granted.add('topology:read');
+    granted.add('tickets:read');
+    render(<SiteOverviewTab site={site} />);
+    expect(screen.queryByTestId('record-jump-off-networkMap')).toBeNull();
+    expect(screen.queryByTestId('record-jump-off-networkAssets')).toBeNull();
+    expect(screen.queryByTestId('record-jump-off-networkChanges')).toBeNull();
   });
 
   it('organization scope links tickets to the queue', () => {

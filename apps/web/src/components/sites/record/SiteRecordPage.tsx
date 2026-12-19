@@ -166,15 +166,14 @@ export default function SiteRecordPage({ siteId }: { siteId: string }) {
         site={loaded}
         onEdit={() => switchTab('details')}
         onSendMessage={() => setSendMessageOpen(true)}
+        onOpenDetails={() => switchTab('details')}
         saveStatus={
-          effectiveTab === 'details' && (siteDraft.hasUnsavedChanges || siteDraft.lastSavedAt)
-            ? {
-                unsaved: siteDraft.hasUnsavedChanges,
-                label: siteDraft.hasUnsavedChanges
-                  ? t('siteDetailPage.saveStatus.unsaved')
-                  : t('siteDetailPage.saveStatus.savedAt', { time: siteDraft.lastSavedAt }),
-              }
-            : null
+          // A pending edit shows on every tab; "Saved at" only while Details is selected.
+          siteDraft.hasUnsavedChanges
+            ? { unsaved: true, label: t('siteDetailPage.saveStatus.unsaved') }
+            : effectiveTab === 'details' && siteDraft.lastSavedAt
+              ? { unsaved: false, label: t('siteDetailPage.saveStatus.savedAt', { time: siteDraft.lastSavedAt }) }
+              : null
         }
       />
       <SendMessageDialog open={sendMessageOpen} onClose={() => setSendMessageOpen(false)} targets={{ siteIds: [loaded.id] }} />
@@ -184,7 +183,7 @@ export default function SiteRecordPage({ siteId }: { siteId: string }) {
       <div role="tabpanel" id={overflowPanelId(effectiveTab)} aria-labelledby={overflowTabId(effectiveTab)} tabIndex={-1}>
         {effectiveTab === 'overview' && <SiteOverviewTab site={loaded} />}
         {effectiveTab === 'devices' && <SiteDevicesTab site={loaded} />}
-        {effectiveTab === 'policies' && <SitePoliciesTab siteId={loaded.id} />}
+        {effectiveTab === 'policies' && <SitePoliciesTab site={loaded} />}
         {effectiveTab === 'details' && (
           <SiteDetailsTab
             site={loaded}

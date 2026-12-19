@@ -1,7 +1,7 @@
 # TEST ONLY, NOT A SUPPORTED DEPLOYMENT (#13656, wave W5a0).
 #
 # Two real `api`-role processes (`api`, `api-2`) and one `worker` behind a
-# least-connections proxy, for the `multi-api` CI job and the perf lab. It is an
+# round-robin proxy (#14533), for the `multi-api` CI job and the perf lab. It is an
 # overlay on the shipped docker-compose.yml and changes nothing in it. Running
 # more than one API process is not supported outside this file yet: some
 # per-process state still breaks. AI sessions all run on the first slot (W4d).
@@ -31,6 +31,10 @@ name: breeze-multi-api
 x-api-process: &api-process
   BREEZE_ROLE: api
   DB_POOL_MAX: ${MULTI_API_DB_POOL_MAX:-15}
+  # A process may boot while Redis is down (relayRecovery.test.ts, #14533): it
+  # skips its queue consumers, and with slots its relay consumer starts once
+  # Redis answers. Production's default (true) exits instead.
+  REQUIRE_REDIS_ON_STARTUP: "false"
   BINARY_SOURCE: disabled
   # Off in every release so far; on here and in the perf lab first.
   BREEZE_REMOTE_TICKET_V3: "true"

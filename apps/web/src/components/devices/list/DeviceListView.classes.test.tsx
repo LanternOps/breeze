@@ -71,6 +71,31 @@ describe('DeviceListView: device classes', () => {
     expect(server.queries[0]!.class).toBe('agent');
   });
 
+  it('opens on the host\'s default class when the URL names none, and the segment shows it pressed (#14565)', async () => {
+    const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 1, classCounts: COUNTS }));
+    renderView({ defaultClass: 'all' });
+    await findRow('host-1');
+    expect(server.queries[0]!.class).toBe('all');
+    expect(await screen.findByTestId('device-class-segment-all')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('a class in the URL wins over the host\'s default class (#14565)', async () => {
+    const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 1, classCounts: COUNTS }));
+    window.history.replaceState(null, '', '/devices#class=network');
+    renderView({ defaultClass: 'all' });
+    await findRow('host-1');
+    expect(server.queries[0]!.class).toBe('network');
+  });
+
+  it('picking Agent under a default of All is written to the URL and kept (#14565)', async () => {
+    const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 1, classCounts: COUNTS }));
+    renderView({ defaultClass: 'all' });
+    await findRow('host-1');
+    fireEvent.click(await screen.findByTestId('device-class-segment-agent'));
+    await waitFor(() => expect(server.queries.at(-1)!.class).toBe('agent'));
+    expect(window.location.hash).toContain('class=agent');
+  });
+
   it('the class segment shows the server class counts, with All as their sum', async () => {
     serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 5, classCounts: COUNTS }));
     renderView();
