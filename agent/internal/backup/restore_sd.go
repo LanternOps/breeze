@@ -45,9 +45,10 @@ var restoreSDPlatform = sdPlatform{
 // sdPlan is what the restore does with one entry's captured descriptor: the
 // applier to hand securefs, and the verdict that chose it.
 type sdPlan struct {
-	applier *securefs.SecurityApplier
-	verdict sdVerdict
-	reason  string
+	missingFile bool
+	applier     *securefs.SecurityApplier
+	verdict     sdVerdict
+	reason      string
 }
 
 // decodeSecurityDescriptors turns Snapshot.SecurityDescriptors (base64,
@@ -93,6 +94,7 @@ type restoreSecurity struct {
 	table    [][]byte
 	hasTable bool
 	missing  int
+	failed   int
 
 	// asCaptured skips the principal check (RestoreConfig.
 	// SecurityDescriptorsAsCaptured).
@@ -173,6 +175,11 @@ func (rs *restoreSecurity) entryPlan(e SnapshotFile) sdPlan {
 		return sdPlan{}
 	}
 	if e.SDIndex <= 0 {
+		// Files report success through record. The directory pass only
+		// calls record for plans with an applier.
+		if e.HasContent() {
+			return sdPlan{missingFile: true}
+		}
 		rs.missing++
 		return sdPlan{}
 	}
@@ -183,6 +190,13 @@ func (rs *restoreSecurity) entryPlan(e SnapshotFile) sdPlan {
 	p, err := rs.plan(sd)
 	if err != nil {
 		return sdPlan{applier: quarantineRequired(), verdict: sdQuarantine, reason: fmt.Sprintf("its recorded security descriptor is not valid (%v)", err)}
+	}
+	// Count only after the data was installed. Required quarantine plans
+	// retain their normal failure behavior.
+	if p.applier != nil && !p.applier.Required {
+		a := *p.applier
+		a.Failure = new(error)
+		p.applier = &a
 	}
 	return p
 }
@@ -252,6 +266,14 @@ func (rs *restoreSecurity) knownDomains() knownDomains {
 // entry is counted and listed in the result, a dropped SACL is counted for
 // the run's aggregate warning.
 func (rs *restoreSecurity) record(result *RestoreResult, display string, p sdPlan) {
+	if p.missingFile {
+		rs.missing++
+		return
+	}
+	if p.applier != nil && p.applier.Failure != nil && *p.applier.Failure != nil {
+		rs.failed++
+		return
+	}
 	switch p.verdict {
 	case sdQuarantine:
 		result.SecurityDescriptorQuarantined++
@@ -274,8 +296,18 @@ func (rs *restoreSecurity) record(result *RestoreResult, display string, p sdPla
 // from resolving the machine's domains.
 func (rs *restoreSecurity) finish() []string {
 	var out []string
-	if rs.missing > 0 {
-		out = append(out, fmt.Sprintf("%d entries had no security descriptor recorded; they were restored with ACLs inherited from the restore target", rs.missing))
+	if n := rs.missing + rs.failed; n > 0 {
+		items := "items"
+		if n == 1 {
+			items = "item"
+		}
+		reason := "because the backup did not contain permission details"
+		if rs.missing == 0 {
+			reason = "because Windows could not set the saved owner or permissions"
+		} else if rs.failed > 0 {
+			reason = fmt.Sprintf("(%d missing permission records, %d could not be applied)", rs.missing, rs.failed)
+		}
+		out = append(out, fmt.Sprintf("%d %s kept default permissions %s. Review owners and permissions before sharing the restored data.", n, items, reason))
 	}
 	if rs.quarantined > 0 {
 		out = append(out, fmt.Sprintf("%d entries were restored with a restrictive access list (owner Administrators; SYSTEM and Administrators only) instead of their recorded security descriptor, which names principals this machine does not recognise or cannot be read (first: %s)", rs.quarantined, rs.firstQuarantined))

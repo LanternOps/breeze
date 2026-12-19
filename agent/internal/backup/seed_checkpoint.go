@@ -45,6 +45,10 @@ type SeedOutstanding struct {
 type seedOutcomes struct{ Carried, Replaced, DroppedByFilter, DroppedDeleted int64 }
 
 type seedCheckpoint struct {
+	permissionRows            *extsort.Sorter
+	permissions               *sdTable
+	missingPriorSD, limitedSD bool
+
 	spool        *extsort.Dir
 	sortBudget   int
 	reconcile    *seedReconcile
@@ -193,6 +197,28 @@ func (c *seedCheckpoint) junctions(old, current []SnapshotJunction) []SnapshotJu
 	return out
 }
 
+// A seed skips covered names before upload decisions. Join the walk's
+// current permissions back to unchanged carries by live path, including
+// across VSS sessions. Spill paths and slots, never a map per file.
+func (c *seedCheckpoint) recordPermissions(f backupFile) error {
+	row := backupFile{snapshotPath: journalLookupKey(f), kind: f.kind, size: f.size, modTime: f.modTime}
+	raw, err := encodeWalkRecord(row, uint64(c.permissions.index(f.sd)))
+	if err != nil {
+		return err
+	}
+	return c.permissionRows.Add(raw)
+}
+
+func (c *seedCheckpoint) drainPermissions(visit func(SnapshotFile) error) error {
+	return c.permissionRows.Drain(func(raw []byte) error {
+		row, slot, err := decodeWalkRecord(raw)
+		if err != nil || slot > uint64(len(c.permissions.blobs)) {
+			return errInvalidWalkRecord
+		}
+		return visit(SnapshotFile{SourcePath: row.snapshotPath, Kind: row.kind, Size: row.size, ModTime: row.modTime, SDIndex: int(slot)})
+	})
+}
+
 func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot, slice *sdTable, sink *manifestSink, result *streamResult) (err error) {
 	var prior Snapshot
 	if base != nil {
@@ -220,12 +246,36 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 	if closing {
 		s.CoverageKind = selectionComplete
 	}
+	var current func(string) (*SnapshotFile, error)
+	if c.permissionRows != nil {
+		var done func(*error)
+		current, done = orderedMatch(ctx, c.drainPermissions, journalEntryKey)
+		defer done(&err)
+	}
 	table := newSDTable()
 	emit := func(f SnapshotFile, carried bool) error {
+		source := slice
+		if carried {
+			source = nil
+		}
+		if carried && current != nil {
+			row, err := current(journalEntryKey(f))
+			if err != nil {
+				return err
+			}
+			// Never attach permissions from a replacement to older content.
+			if row != nil && row.Kind == f.Kind && (f.Kind == KindDir || row.Size == f.Size && row.ModTime.Equal(f.ModTime)) {
+				source = c.permissions
+				f.SDIndex = row.SDIndex
+			}
+		}
+		if source == nil && f.SDIndex == 0 && (f.HasContent() || f.Kind == KindDir) {
+			c.missingPriorSD = true
+		}
 		if f.SDIndex != 0 {
 			i := f.SDIndex - 1
 			var sd []byte
-			if carried {
+			if source == nil {
 				if i < 0 || i >= len(prior.SecurityDescriptors) {
 					return errors.New("invalid carried descriptor index")
 				}
@@ -235,12 +285,15 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 					return errors.New("invalid carried descriptor")
 				}
 			} else {
-				if i < 0 || i >= len(slice.blobs) {
+				if i < 0 || i >= len(source.blobs) {
 					return errors.New("invalid slice descriptor index")
 				}
-				sd = slice.blobs[i]
+				sd = source.blobs[i]
 			}
 			f.SDIndex = table.index(sd)
+		}
+		if result.observe != nil {
+			result.observe(f)
 		}
 		if f.CapturedLive || f.SourcePath == journalEntryKey(f) {
 			if _, known := c.coverage.RootViews[f.SeedRoot]; known {
@@ -416,6 +469,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 	if base != nil && uint64(o.Carried+o.Replaced+o.DroppedByFilter+o.DroppedDeleted) != base.count {
 		return errors.New("checkpoint base entry count mismatch")
 	}
+	c.limitedSD = table.limited || slice != nil && slice.limited || c.permissions != nil && c.permissions.limited
 	s.SecurityDescriptors = table.encoded()
 	if closing {
 		return c.reconcile.emit(ctx, sink)

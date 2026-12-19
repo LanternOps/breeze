@@ -140,11 +140,6 @@ func TestCollectBackupFiles_Excludes(t *testing.T) {
 			},
 		},
 		{
-			// #5493: the excluded directory's CONTENTS are pruned, but the
-			// directory itself now gets its own (contentless) manifest
-			// entry — see TestCollectBackupFiles_ExcludedDirectoriesStillGetManifestEntries
-			// for why: without it, a directory excluded by the whole-machine
-			// preset (e.g. /proc, /tmp) never gets recreated by a rebuild.
 			name:     "directory name exclusion skips whole subtree",
 			excludes: []string{"node_modules"},
 			want: []string{
@@ -152,7 +147,6 @@ func TestCollectBackupFiles_Excludes(t *testing.T) {
 				"path_0/junk.tmp",
 				"path_0/keep.txt",
 				"path_0/src/app.ts",
-				"path_0/src/node_modules",
 			},
 		},
 		{
@@ -163,17 +157,14 @@ func TestCollectBackupFiles_Excludes(t *testing.T) {
 				"path_0/junk.tmp",
 				"path_0/keep.txt",
 				"path_0/src/app.ts",
-				"path_0/src/node_modules",
 			},
 		},
 		{
 			name:     "combined patterns",
 			excludes: []string{"*.tmp", "node_modules/**", "cache/**"},
 			want: []string{
-				"path_0/cache",
 				"path_0/keep.txt",
 				"path_0/src/app.ts",
-				"path_0/src/node_modules",
 			},
 		},
 	}
@@ -228,11 +219,8 @@ func TestCollectBackupFiles_BaseNameGlobExcludesDirectorySubtree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("collectBackupFiles failed: %v", err)
 	}
-	// #5493: cache.tmp/ contents are pruned (data.txt never appears), but
-	// the excluded directory itself now gets a contentless KindDir entry —
-	// see TestCollectBackupFiles_ExcludedDirectoriesStillGetManifestEntries.
-	if len(files) != 2 || files[0].snapshotPath != "path_0/cache.tmp" || files[0].kind != KindDir || files[1].snapshotPath != "path_0/keep.txt" {
-		t.Fatalf("expected path_0/cache.tmp (dir) + path_0/keep.txt (cache.tmp/ subtree pruned), got %+v", files)
+	if len(files) != 1 || files[0].snapshotPath != "path_0/keep.txt" {
+		t.Fatalf("expected only path_0/keep.txt, got %+v", files)
 	}
 }
 

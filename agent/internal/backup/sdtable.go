@@ -3,8 +3,12 @@ package backup
 import (
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"fmt"
+)
+
+const (
+	maxSDSlots = 16384
+	maxSDBytes = 8 << 20
 )
 
 // sdTable deduplicates NTFS security-descriptor byte blobs by content hash
@@ -14,12 +18,14 @@ import (
 // createSnapshotWithProgress in snapshot.go) and encoded once into
 // Snapshot.SecurityDescriptors when the run finishes — see (*sdTable).encoded.
 type sdTable struct {
-	bySum map[string]int
-	blobs [][]byte
+	bySum    map[[sha256.Size]byte]int
+	blobs    [][]byte
+	rawBytes int
+	limited  bool
 }
 
 func newSDTable() *sdTable {
-	return &sdTable{bySum: make(map[string]int)}
+	return &sdTable{bySum: make(map[[sha256.Size]byte]int)}
 }
 
 // index returns sd's 1-based slot, assigning a new one the first time a
@@ -33,13 +39,20 @@ func (t *sdTable) index(sd []byte) int {
 		return 0
 	}
 	sum := sha256.Sum256(sd)
-	key := hex.EncodeToString(sum[:])
-	if i, ok := t.bySum[key]; ok {
+	if i, ok := t.bySum[sum]; ok {
 		return i
 	}
+	// Bound both lookup overhead and payload. At 512 bytes per distinct
+	// descriptor these limits coincide. Existing slots remain usable even
+	// at capacity. Zero keeps default permissions on restore.
+	if len(t.blobs) >= maxSDSlots || len(sd) > maxSDBytes-t.rawBytes {
+		t.limited = true
+		return 0
+	}
+	t.rawBytes += len(sd)
 	t.blobs = append(t.blobs, append([]byte(nil), sd...))
 	i := len(t.blobs)
-	t.bySum[key] = i
+	t.bySum[sum] = i
 	return i
 }
 
@@ -102,4 +115,38 @@ func (t *sdTable) encoded() []string {
 		out[i] = base64.StdEncoding.EncodeToString(b)
 	}
 	return out
+}
+
+// Count only final entries. A walk can include pending files, skipped
+// uploads and covered paths that do not appear in this snapshot.
+type permissionReport struct {
+	missing          int
+	unreadable       int
+	limited, earlier bool
+}
+
+func (r *permissionReport) countMissing(f SnapshotFile) {
+	if f.SDIndex == 0 && (f.HasContent() || f.Kind == KindDir) {
+		r.missing++
+	}
+}
+
+func (r permissionReport) warning() string {
+	if r.missing == 0 {
+		return ""
+	}
+	message := fmt.Sprintf("%d items were saved without their permissions.", r.missing)
+	if r.missing == 1 {
+		message = "1 item was saved without its permissions."
+	}
+	if r.unreadable > 0 {
+		message += " Breeze could not read permissions. Check that the agent runs as SYSTEM."
+	}
+	if r.earlier {
+		message += " The earlier backup did not contain permissions for some items."
+	}
+	if r.limited {
+		message += " Breeze reached the backup's permission table limit."
+	}
+	return message + " Restore will use default permissions for these items. Review them after restore."
 }

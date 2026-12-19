@@ -474,3 +474,41 @@ func TestCheckpointJournalOverlap(t *testing.T) {
 		t.Fatal(keys)
 	}
 }
+
+func TestCheckpointRefreshPermissions(t *testing.T) {
+	m, p, root := checkpointManager(t)
+	defer setUploadConcurrencyForTest(1)()
+	createTempFile(t, root, "second", "xyz")
+	p.limit = providers.ErrSeedObjectsLimit
+	ids := []string{brokeredJournalID, brokeredIssuedID, "snapshot-20261128T101500Z-333333333333333333333333"}
+	for i, id := range ids {
+		p.id = id
+		if i > 0 {
+			att := attestationOfStored(t, p.backing, ids[i-1])
+			m.config.BaseSnapshotID = &ids[i-1]
+			m.config.BaseAttestation = att
+			b := m.config.Seed.Block
+			b.BaseSnapshotID, b.BaseManifestSHA256, b.Ordinal = &ids[i-1], &att.ManifestSHA256, i+1
+			m.config.CaptureSecurityDescriptors = true
+			m.readSecurity = func(string) ([]byte, error) { return []byte{byte(i)}, nil }
+		}
+		if i == 1 {
+			p.limit = nil
+			p.puts.Store(1)
+		}
+		if i == 2 {
+			m.config.Seed.Block.SliceKind = "reconcile"
+		}
+		job, err := m.RunBackupContext(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s Snapshot
+		if err := json.Unmarshal(p.backing.files[path.Join(snapshotRootDir, id, snapshotManifestKey)], &s); err != nil {
+			t.Fatal(err)
+		}
+		if i > 0 && (len(s.Files) != 2 || job.ReferencedFiles != i || p.puts.Load() != 2 || s.Files[0].SDIndex != 1 || s.Files[1].SDIndex != 1 || strings.Join(s.SecurityDescriptors, ",") != []string{"", "AQ==", "Ag=="}[i]) {
+			t.Errorf("slice %d files=%+v table=%v references=%d puts=%d", i, s.Files, s.SecurityDescriptors, job.ReferencedFiles, p.puts.Load())
+		}
+	}
+}

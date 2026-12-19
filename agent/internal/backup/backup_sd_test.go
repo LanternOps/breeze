@@ -259,3 +259,98 @@ func TestCreateSnapshot_SourceGoneWithoutJournal_PartialManifestCarriesSDTable(t
 		t.Errorf("partial manifest FormatVersion = %d, want %d", published.FormatVersion, manifestFormatFidelity)
 	}
 }
+
+func TestCapturePermissionWarning(t *testing.T) {
+	m, p, root := checkpointManager(t)
+	createTempFile(t, root, "another", "abc")
+	m.config.CaptureSecurityDescriptors = true
+	m.readSecurity = func(string) ([]byte, error) { return nil, os.ErrPermission }
+	job, err := m.RunBackupContext(t.Context(), nil)
+	if err != nil || job.ErrorCount != 0 || p.puts.Load() != 2 || strings.Count(job.Warning, "2 items were saved without their permissions") != 1 || !strings.Contains(job.Warning, "read") || strings.Contains(job.Warning, "limit") {
+		t.Fatalf("job=%+v err=%v", job, err)
+	}
+}
+
+func TestIncrementalRefreshPermissions(t *testing.T) {
+	src := t.TempDir()
+	file := createTempFile(t, src, "same", "data")
+	provider := newMockProvider()
+	id := brokeredJournalID
+	m := serverOwnedManager(t, provider, []string{src}, id)
+	m.config.BaseAttestation = seedAttestedBase(t, provider, m, id, file)
+	m.config.CaptureSecurityDescriptors = true
+	for _, current := range []string{"first", "new owner"} {
+		m.readSecurity = func(string) ([]byte, error) { return []byte(current), nil }
+		job, err := m.RunBackupContext(t.Context(), nil)
+		if err != nil || job.ReferencedFiles != 1 {
+			t.Fatalf("job=%+v err=%v", job, err)
+		}
+		s := job.Snapshot
+		if len(s.Files) != 1 || s.Files[0].SDIndex != 1 || len(s.SecurityDescriptors) != 1 || s.SecurityDescriptors[0] != base64.StdEncoding.EncodeToString([]byte(current)) {
+			t.Fatalf("%+v", s)
+		}
+		id = s.ID
+		m.config.BaseSnapshotID = &id
+		m.config.BaseAttestation = attestationOfStored(t, provider, id)
+	}
+}
+
+// Substitute the bytes returned by Windows so this isolates Go overhead
+// from CreateFile, GetSecurityInfo and CloseHandle on other hosts.
+func BenchmarkPermissionCapture(b *testing.B) {
+	descriptors := make([][]byte, 256)
+	for i := range descriptors {
+		descriptors[i] = make([]byte, 512)
+		descriptors[i][0] = byte(i)
+	}
+	var n int
+	m := NewBackupManager(BackupConfig{CaptureSecurityDescriptors: true})
+	m.readSecurity = func(string) ([]byte, error) {
+		n++
+		return append([]byte(nil), descriptors[n%len(descriptors)]...), nil
+	}
+	table := newSDTable()
+	b.ReportAllocs()
+	for b.Loop() {
+		table.index(m.captureSD("sample"))
+	}
+	b.ReportMetric(float64(table.rawBytes), "table-bytes")
+}
+
+func TestCapturePermissionLimitWarning(t *testing.T) {
+	m, p, root := checkpointManager(t)
+	createTempFile(t, root, "second", "abc")
+	m.config.CaptureSecurityDescriptors = true
+	m.readSecurity = func(name string) ([]byte, error) {
+		if filepath.Base(name) == "new" {
+			return make([]byte, 8<<20), nil
+		}
+		return []byte("another"), nil
+	}
+	job, err := m.RunBackupContext(t.Context(), nil)
+	if err != nil || job.ErrorCount != 0 || p.puts.Load() != 2 || len(job.Snapshot.SecurityDescriptors) != 1 || !strings.Contains(job.Warning, "1 item was saved without its permissions") || !strings.Contains(job.Warning, "limit") || strings.Contains(job.Warning, "SYSTEM") {
+		t.Fatalf("job=%+v err=%v", job, err)
+	}
+}
+
+func TestCapturePermissionMixedWarning(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"a", "b", "c"} {
+		createTempFile(t, root, name, "content")
+	}
+	m := NewBackupManager(BackupConfig{Provider: newMockProvider(), Paths: []string{root}, StagingDir: privateStreamStage(t, t.TempDir()), CaptureSecurityDescriptors: true})
+	m.readSecurity = func(name string) ([]byte, error) {
+		switch filepath.Base(name) {
+		case "a":
+			return make([]byte, 8<<20), nil
+		case "b":
+			return []byte("another"), nil
+		default:
+			return nil, os.ErrPermission
+		}
+	}
+	job, err := m.RunBackupContext(t.Context(), nil)
+	if err != nil || job.ErrorCount != 0 || !strings.Contains(job.Warning, "2 items were saved without their permissions") || !strings.Contains(job.Warning, "limit") || !strings.Contains(job.Warning, "SYSTEM") {
+		t.Fatalf("job=%+v err=%v", job, err)
+	}
+}
