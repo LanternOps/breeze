@@ -2051,6 +2051,20 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // #9035: the list/grid toggle lives in each view's header strip (the table's
   // for list, the grid's own for grid) instead of the page header.
   const collapseLinkedItem = useCollapseLinkedProfilesItem('devices-page-collapse-linked');
+  // Offline boot profiles fold out of sight only where the earlier list
+  // folded them: this page and an organization's Devices list (#14464), and a
+  // site's (#14516), both pinned lists.
+  const multibootGroups = !hosted;
+  // A pinned list folds by the same setting but has no page header, so its
+  // "More actions" menu rides at the end of the list's toolbar (#14506).
+  const pinnedListMenu = pinned && multibootGroups ? (
+    <ActionMenu
+      label={t('devicesPage.moreActions')}
+      testId="devices-page-more"
+      triggerClassName="flex h-8 w-8 items-center justify-center rounded-md border transition hover:bg-muted"
+      items={[collapseLinkedItem]}
+    />
+  ) : undefined;
   const viewToggle = (
     <div className="flex rounded-md border">
       <button
@@ -2346,10 +2360,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
         toolbarOptions={{ orgs, sites, groups: deviceGroups, softwareOptions, onSoftwareSearch: handleSoftwareSearch }}
         groupReview={!inHost}
-        // Offline boot profiles fold out of sight only where the earlier list
-        // folded them: this page and an organization's Devices list (#14464).
-        multibootGroups={!hosted}
-        toolbarEnd={inHost ? undefined : viewToggle}
+        multibootGroups={multibootGroups}
+        toolbarEnd={inHost ? pinnedListMenu : viewToggle}
         effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
         refreshKey={listV2RefreshKey + (hosted?.list.refreshKey ?? 0)}
         onAccessDenied={handleListV2AccessDenied}

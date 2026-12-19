@@ -8,6 +8,11 @@ import { useCustomFieldDefinitionsStore } from '@/stores/customFieldDefinitions'
 import { navigateTo } from '@/lib/navigation';
 import { FILTER_FIELDS } from '@/components/filters/filterFields';
 import { EMPTY_LIST_HASH_STATE, writeListHash } from '@/components/shared/list/useListHashState';
+import {
+  LINKED_PROFILE_COLLAPSE_STORAGE_KEY,
+  readLinkedProfileCollapsePreference,
+  writeLinkedProfileCollapsePreference,
+} from '@/lib/appearance';
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
@@ -286,6 +291,43 @@ describe('OrgDevicesTab', () => {
       await screen.findByTestId('org-devices-list-v2-bulk-action-run-script');
       fireEvent.click(screen.getByTestId('org-devices-list-v2-bulk-more'));
       expect(await screen.findByTestId('org-devices-list-v2-bulk-action-deploy-software')).toBeInTheDocument();
+    });
+  });
+
+  // The tab folds multi-boot profiles by "Collapse linked inactive profiles", so
+  // it offers the setting in the same "More actions" menu as the Devices page (#14506).
+  describe('"Collapse linked inactive profiles" (#14506)', () => {
+    const ACTIVE = '00000000-0000-4000-8000-000000000001';
+    const INACTIVE = '00000000-0000-4000-8000-000000000002';
+    const profiles = () => [
+      summaryRow({ rowId: `agent:${ACTIVE}`, id: ACTIVE, hostname: 'mb-active', status: 'online', linkGroupId: 'mb-group-1' }),
+      summaryRow({ rowId: `agent:${INACTIVE}`, id: INACTIVE, hostname: 'mb-inactive', status: 'offline', linkGroupId: 'mb-group-1' }),
+    ];
+    const inactiveRow = () => screen.queryByTestId(`org-devices-list-v2-table-row-agent:${INACTIVE}`);
+
+    it('offers the setting in the tab\'s More actions menu; choosing it stores the setting and the list unfolds and folds again', async () => {
+      writeLinkedProfileCollapsePreference('on');
+      serveQuery(profiles());
+      render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" />);
+      expect(await screen.findByTestId(`org-devices-list-v2-table-row-agent:${ACTIVE}`)).toBeInTheDocument();
+      expect(inactiveRow()).toBeNull();
+
+      fireEvent.click(screen.getByTestId('devices-page-more'));
+      const item = await screen.findByTestId('devices-page-collapse-linked');
+      expect(item).toHaveAttribute('role', 'menuitemcheckbox');
+      expect(item).toHaveTextContent('Collapse linked inactive profiles');
+      expect(item).toHaveAttribute('aria-checked', 'true');
+      fireEvent.click(item);
+      expect(readLinkedProfileCollapsePreference()).toBe('off');
+      expect(window.localStorage.getItem(LINKED_PROFILE_COLLAPSE_STORAGE_KEY)).toBe('off');
+      expect(await screen.findByTestId(`org-devices-list-v2-table-row-agent:${INACTIVE}`)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('devices-page-more'));
+      const again = await screen.findByTestId('devices-page-collapse-linked');
+      expect(again).toHaveAttribute('aria-checked', 'false');
+      fireEvent.click(again);
+      expect(readLinkedProfileCollapsePreference()).toBe('on');
+      await waitFor(() => expect(inactiveRow()).toBeNull());
     });
   });
 
