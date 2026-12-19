@@ -33,6 +33,7 @@ var hostileWingetIDs = []string{
 	"Bad%ID",
 	"Bad(ID)",
 	"Bad\nID",
+	"Mozilla.Firefox\n",
 	"Bad\x00ID",
 	"Ünicode.Id",
 }
@@ -132,7 +133,7 @@ func TestSystemGetInstalledCompleteWithPlusID(t *testing.T) {
 
 func TestRejectedWingetIDsForLogIsCapped(t *testing.T) {
 	var many []string
-	for i := 0; i < maxLoggedRejectedWingetIDs+5; i++ {
+	for i := range maxLoggedRejectedWingetIDs + 5 {
 		many = append(many, fmt.Sprintf("Row%d", i))
 	}
 	many[0] = strings.Repeat("x", maxLoggedRejectedWingetIDLen+40)

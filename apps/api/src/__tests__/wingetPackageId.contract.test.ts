@@ -25,7 +25,7 @@ import {
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
 const PLUS_ID = 'Notepad++.Notepad++';
-const VALID = [PLUS_ID, 'Mozilla.Firefox', '7zip.7zip', 'A-b_c.1', 'Vendor.App+'];
+const VALID = [PLUS_ID, 'Mozilla.Firefox', '7zip.7zip', 'A-b_c.1', 'Vendor.App+', `a${'b'.repeat(255)}`];
 const HOSTILE = [
   'Bad ID',
   'Bad;ID',
@@ -43,11 +43,14 @@ const HOSTILE = [
   'Bad%ID',
   'Bad(ID)',
   'Bad\nID',
+  'Mozilla.Firefox\n',
   'Ünicode.Id',
+  `a${'b'.repeat(256)}`, // 257 characters: over every site's 256 cap
 ];
 
 const validators: Array<[string, (id: string) => boolean]> = [
-  ['WINGET_PACKAGE_ID_RE', (id) => WINGET_PACKAGE_ID_RE.test(id)],
+  // The bare pattern has no length cap; each schema below applies max(256).
+  ['WINGET_PACKAGE_ID_RE + 256 cap', (id) => id.length <= 256 && WINGET_PACKAGE_ID_RE.test(id)],
   ['validatePackageIdForKind(winget)', (id) => validatePackageIdForKind('winget', id) === null],
   [
     'installMethodBodySchema',
@@ -98,5 +101,12 @@ describe('winget package id mirrors agree with the API', () => {
       expect(re.test(`a${ch}`), `later ${JSON.stringify(ch)}`).toBe(WINGET_PACKAGE_ID_RE.test(`a${ch}`));
     }
     expect(re.test(PLUS_ID)).toBe(true);
+    expect(re.test('Mozilla.Firefox\n')).toBe(false);
+  });
+
+  it('the agent pattern caps an id at 256 characters, as the API and web max(256) checks do', () => {
+    const agent = mirrors[0]![1];
+    expect(agent.test(`a${'b'.repeat(255)}`)).toBe(true);
+    expect(agent.test(`a${'b'.repeat(256)}`)).toBe(false);
   });
 });

@@ -334,10 +334,7 @@ const (
 // maxLoggedRejectedWingetIDs entries, each cut to maxLoggedRejectedWingetIDLen
 // bytes on a rune boundary.
 func rejectedWingetIDsForLog(rejected []string) []string {
-	n := len(rejected)
-	if n > maxLoggedRejectedWingetIDs {
-		n = maxLoggedRejectedWingetIDs
-	}
+	n := min(len(rejected), maxLoggedRejectedWingetIDs)
 	out := make([]string, 0, n)
 	for _, id := range rejected[:n] {
 		if len(id) > maxLoggedRejectedWingetIDLen {
