@@ -455,6 +455,37 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     expect(calls[3]!.query).toMatchObject({ preset: 'ring-c', page: 1, includeTotal: true });
   });
 
+  it('one change of a narrowing key from a later page sends one request, for page 1 (#14506)', async () => {
+    const calls: Deferred[] = [];
+    // A narrowing, as the review of a group's members: the query carries it, the source key does not change.
+    const narrowed = (narrow: string) => ({
+      ...ringSource('ring-a', calls),
+      toServerQuery: (state: ListQueryState): Query => ({ ...state, preset: `ring-a:${narrow}` }),
+    });
+    const props = (narrow: string): ObjectListProps<Fruit, Query> => ({
+      listId: 'fruit',
+      label: 'Fruit',
+      columns: COLUMNS,
+      defaultColumns: ['name', 'kind'],
+      source: narrowed(narrow),
+      sourceKey: 'ring-a',
+      narrowKey: narrow,
+      getRowId: (row) => row.id,
+      testId: 'fruit-list',
+    });
+    const view = render(<ObjectList {...props('')} />);
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    expect(calls).toHaveLength(2);
+    await settle(calls[1]!, { rows: fruits(50, 50), total: null });
+
+    view.rerender(<ObjectList {...props('pending')} />);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls.slice(2).map((c) => c.query.page)).toEqual([1]);
+    expect(calls[2]!.query).toMatchObject({ preset: 'ring-a:pending', page: 1, includeTotal: true });
+    expect(window.location.hash).not.toContain('page=');
+  });
+
   it('a late answer for the previous source is dropped, never shown under the next one', async () => {
     const calls: Deferred[] = [];
     const { switchTo } = renderRing(calls);
