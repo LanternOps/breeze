@@ -55,7 +55,9 @@ vi.mock('../db/schema', () => ({
   organizations: {
     id: 'organizations.id',
     partnerId: 'organizations.partnerId',
-    name: 'organizations.name'
+    name: 'organizations.name',
+    type: 'organizations.type',
+    deletedAt: 'organizations.deletedAt'
   },
   sites: {
     id: 'sites.id',
@@ -105,6 +107,7 @@ vi.mock('../services/permissions', () => ({
     ALERTS_READ: { resource: 'alerts', action: 'read' },
     USERS_READ: { resource: 'users', action: 'read' },
     SITES_READ: { resource: 'sites', action: 'read' },
+    ORGS_READ: { resource: 'organizations', action: 'read' },
   }
 }));
 
@@ -974,6 +977,265 @@ describe('search routes', () => {
       expect(res.status).toBe(200);
       expect(siteSelectIndex(captured)).toBe(-1);
       expect(db.select).toHaveBeenCalledTimes(3);
+    });
+  });
+  // #14527: organizations are results for callers who can open the
+  // organization record: partner or system scope with organizations:read.
+  describe('organizations as results (#14527)', () => {
+    const ORG_A = '11111111-1111-4111-8111-111111111111';
+    const ORG_B = '22222222-2222-4222-8222-222222222222';
+
+    const text = (value: unknown) =>
+      JSON.stringify(value, (_k, v) => (typeof v === 'function' ? '[function]' : v));
+
+    beforeEach(() => {
+      vi.mocked(db.select).mockReset();
+    });
+
+    function partnerCaller(orgIds: string[] = [ORG_A, ORG_B]) {
+      authState.current = {
+        user: { id: 'user-1', email: 'p@example.com', name: 'Partner User' },
+        scope: 'partner',
+        orgId: null,
+        partnerId: 'partner-9',
+        accessibleOrgIds: orgIds,
+        canAccessOrg: (id: string) => orgIds.includes(id),
+        orgCondition: (col: unknown) => inArray(col as never, orgIds as never),
+      };
+    }
+
+    function systemCaller() {
+      authState.current = {
+        user: { id: 'user-1', email: 's@example.com', name: 'System User' },
+        scope: 'system',
+        orgId: null,
+        partnerId: null,
+        accessibleOrgIds: null,
+        canAccessOrg: () => true,
+        orgCondition: () => undefined,
+      };
+    }
+
+    function orgCaller() {
+      authState.current = {
+        user: { id: 'user-1', email: 'o@example.com', name: 'Org User' },
+        scope: 'organization',
+        orgId: ORG_A,
+        partnerId: 'partner-9',
+        accessibleOrgIds: [ORG_A],
+        canAccessOrg: (id: string) => id === ORG_A,
+        orgCondition: (col: unknown) => eq(col as never, ORG_A as never),
+      };
+    }
+
+    function permsWith(extra: { organizations?: boolean; categories?: boolean; scope?: string } = {}) {
+      const { organizations = true, categories = true, scope = 'partner' } = extra;
+      vi.mocked(getUserPermissions).mockResolvedValueOnce({
+        permissions: [
+          ...(categories
+            ? [
+                { resource: 'devices', action: 'read' },
+                { resource: 'sites', action: 'read' },
+                { resource: 'scripts', action: 'read' },
+                { resource: 'alerts', action: 'read' },
+              ]
+            : []),
+          ...(organizations ? [{ resource: 'organizations', action: 'read' }] : []),
+        ],
+        partnerId: scope === 'system' ? null : 'partner-9',
+        orgId: scope === 'organization' ? ORG_A : null,
+        roleId: 'role-1',
+        scope,
+      } as never);
+    }
+
+    type Captured = { where: unknown[]; orderBy: unknown[][]; from: unknown[]; limit: unknown[] };
+    function stubSelects(rows: unknown[][]): Captured {
+      const captured: Captured = { where: [], orderBy: [], from: [], limit: [] };
+      for (const result of rows) {
+        const where = vi.fn((condition: unknown) => {
+          captured.where.push(condition);
+          return {
+            orderBy: vi.fn((...args: unknown[]) => {
+              captured.orderBy.push(args);
+              return {
+                limit: vi.fn((n: unknown) => {
+                  captured.limit.push(n);
+                  return Promise.resolve(result);
+                }),
+              };
+            }),
+          };
+        });
+        vi.mocked(db.select).mockReturnValueOnce({
+          from: vi.fn((table: unknown) => {
+            captured.from.push(table);
+            return { where, leftJoin: vi.fn().mockReturnValue({ where }) };
+          }),
+        } as never);
+      }
+      return captured;
+    }
+
+    function stubOrgNames(rows: Array<{ id: string; name: string }>) {
+      vi.mocked(db.select).mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(rows) }) } as never);
+    }
+
+    // The organization query is the only one that selects FROM organizations
+    // with a `title` column (the label lookup has no ORDER BY / LIMIT).
+    const orgSelectIndex = (captured: Captured) =>
+      captured.from.findIndex((t) => text(t).includes('organizations.id'));
+
+    it('partner scope gets organizations, linking to the record', async () => {
+      partnerCaller();
+      permsWith();
+      // devices, sites, scripts, alerts, organizations — in that order.
+      const captured = stubSelects([[], [], [], [], [{ id: ORG_B, title: 'Vega Corp' }]]);
+
+      const res = await app.request(`/search?q=vega&preferOrgId=${ORG_B}`);
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.results).toEqual([
+        { type: 'organizations', id: ORG_B, title: 'Vega Corp', href: `/organizations/${ORG_B}` },
+      ]);
+      const index = orgSelectIndex(captured);
+      expect(index).toBe(4);
+      const where = text(captured.where[index]);
+      // The caller's organization condition, as every other category.
+      expect(inArray).toHaveBeenCalledWith('organizations.id', [ORG_A, ORG_B]);
+      expect(where).toContain(ORG_A);
+      // Hidden organizations (Quick Support, the holding org) and deleted ones stay out.
+      expect(where).toContain('organizations.type');
+      expect(where).toContain('quick_support');
+      expect(isNull).toHaveBeenCalledWith('organizations.deletedAt');
+      expect(where).toContain('organizations.name');
+      // The header's organization ranks first, then relevance and name.
+      const leading = text(captured.orderBy[index]![0]);
+      expect(leading).toMatch(/CASE WHEN/);
+      expect(leading).toContain('organizations.id');
+      expect(leading).toContain(ORG_B);
+      expect(text(captured.orderBy[index])).toContain('vega');
+    });
+
+    it('system scope gets organizations, still without hidden or deleted ones', async () => {
+      systemCaller();
+      permsWith({ scope: 'system' });
+      const captured = stubSelects([[], [], [], [], [{ id: ORG_A, title: 'Acme' }]]);
+
+      const res = await app.request('/search?q=acme');
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.results).toEqual([{ type: 'organizations', id: ORG_A, title: 'Acme', href: `/organizations/${ORG_A}` }]);
+      const where = text(captured.where[orgSelectIndex(captured)]);
+      expect(where).toContain('quick_support');
+      expect(isNull).toHaveBeenCalledWith('organizations.deletedAt');
+    });
+
+    it('organization scope gets none and no error: the record refuses that scope', async () => {
+      orgCaller();
+      permsWith({ scope: 'organization' });
+      const captured = stubSelects([[], [], [], []]);
+
+      const res = await app.request('/search?q=acme');
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.results.filter((r: { type: string }) => r.type === 'organizations')).toEqual([]);
+      // No organization query runs at all.
+      expect(orgSelectIndex(captured)).toBe(-1);
+      expect(db.select).toHaveBeenCalledTimes(4);
+    });
+
+    it('a partner user with restricted organization access sees only those', async () => {
+      partnerCaller([ORG_A]);
+      permsWith();
+      const captured = stubSelects([[], [], [], [], [{ id: ORG_A, title: 'Acme' }]]);
+
+      const res = await app.request('/search?q=a');
+
+      expect(res.status).toBe(200);
+      expect(inArray).toHaveBeenCalledWith('organizations.id', [ORG_A]);
+      const where = text(captured.where[orgSelectIndex(captured)]);
+      expect(where).toContain(ORG_A);
+      expect(where).not.toContain(ORG_B);
+    });
+
+    it('narrows to the selected organization when "This customer only" is on', async () => {
+      partnerCaller();
+      permsWith();
+      stubSelects([[], [], [], [], []]);
+
+      await app.request(`/search?q=acme&orgId=${ORG_A}`);
+
+      expect(eq).toHaveBeenCalledWith('organizations.id', ORG_A);
+    });
+
+    it('a caller without organizations:read gets no organization results and no error', async () => {
+      partnerCaller();
+      permsWith({ organizations: false });
+      const captured = stubSelects([[], [], [], []]);
+
+      const res = await app.request('/search?q=acme');
+
+      expect(res.status).toBe(200);
+      expect(orgSelectIndex(captured)).toBe(-1);
+      expect(db.select).toHaveBeenCalledTimes(4);
+    });
+
+    it('the default request keeps five of each existing category and adds organizations beside them', async () => {
+      partnerCaller();
+      permsWith();
+      const five = (type: string) =>
+        Array.from({ length: 5 }, (_, i) => ({ id: `${type}-${i}`, orgId: ORG_A, title: `${type} ${i}` }));
+      const captured = stubSelects([
+        five('device'),
+        five('site'),
+        five('script'),
+        five('alert'),
+        five('org').map(({ id, title }) => ({ id, title })),
+      ]);
+      stubOrgNames([{ id: ORG_A, name: 'Acme' }]);
+
+      const res = await app.request('/search?q=x');
+
+      expect(res.status).toBe(200);
+      // Every category, organizations included, asks for ceil(20 / 4) = 5.
+      expect(captured.limit).toEqual([5, 5, 5, 5, 5]);
+      const body = await res.json();
+      const count = (type: string) => body.results.filter((r: { type: string }) => r.type === type).length;
+      expect(count('devices')).toBe(5);
+      expect(count('sites')).toBe(5);
+      expect(count('scripts')).toBe(5);
+      expect(count('alerts')).toBe(5);
+      expect(count('organizations')).toBe(5);
+    });
+
+    it('an explicit limit still caps the existing categories as before; organizations keep their own share', async () => {
+      partnerCaller();
+      permsWith();
+      const rows = (type: string, n: number) =>
+        Array.from({ length: n }, (_, i) => ({ id: `${type}-${i}`, orgId: ORG_A, title: `${type} ${i}` }));
+      const captured = stubSelects([
+        rows('device', 3),
+        rows('site', 3),
+        rows('script', 3),
+        rows('alert', 3),
+        rows('org', 3).map(({ id, title }) => ({ id, title })),
+      ]);
+      stubOrgNames([{ id: ORG_A, name: 'Acme' }]);
+
+      const res = await app.request('/search?q=x&limit=10');
+
+      expect(res.status).toBe(200);
+      expect(captured.limit).toEqual([3, 3, 3, 3, 3]);
+      const body = await res.json();
+      const types = body.results.map((r: { type: string }) => r.type);
+      // The four record categories: 12 rows cut to 10, as before (alerts lose two).
+      expect(types.filter((t: string) => t !== 'organizations')).toHaveLength(10);
+      expect(types.filter((t: string) => t === 'alerts')).toHaveLength(1);
+      expect(types.filter((t: string) => t === 'organizations')).toHaveLength(3);
     });
   });
 });
