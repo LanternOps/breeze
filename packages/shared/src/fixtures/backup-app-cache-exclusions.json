@@ -54,7 +54,7 @@
       "id": "newOutlook",
       "os": "windows",
       "patterns": [
-        "**/AppData/Local/Microsoft/Olk/**"
+        "**/AppData/Local/Microsoft/Olk/EBWebView/**"
       ]
     },
     {
@@ -113,6 +113,8 @@
     { "relPath": "Users/x/AppData/Local/Microsoft/Edge/User Data/Default/Cache/Cache_Data/f_0001", "caseInsensitive": true, "expected": true, "note": "Edge HTTP cache" },
     { "relPath": "Users/x/AppData/Local/Mozilla/Firefox/Profiles/abcd.default-release/cache2/entries/0A1B", "caseInsensitive": true, "expected": true, "note": "Firefox disk cache (local profile folder)" },
     { "relPath": "Users/x/AppData/Local/Microsoft/Olk/EBWebView/Default/data", "caseInsensitive": true, "expected": true, "note": "new Outlook local store" },
+    { "relPath": "Users/x/AppData/Local/Microsoft/Olk/UserSettings.json", "caseInsensitive": true, "expected": false, "note": "new Outlook settings file is kept" },
+    { "relPath": "Users/x/AppData/Local/Microsoft/Olk/Attachments/report.pdf", "caseInsensitive": true, "expected": false, "note": "new Outlook files outside its web view store are kept" },
     { "relPath": "Users/x/AppData/Local/Packages/MSTeams_8wekyb3d8bbwe/LocalCache/Microsoft/MSTeams/x.db", "caseInsensitive": true, "expected": true, "note": "new Teams cache" },
     { "relPath": "Users/x/AppData/Roaming/Slack/Cache/Cache_Data/f_0001", "caseInsensitive": true, "expected": true, "note": "Electron app cache under Roaming" },
     { "relPath": "Users/x/AppData/Roaming/Code/Code Cache/js/abc", "caseInsensitive": true, "expected": true, "note": "Electron code cache under Roaming" },

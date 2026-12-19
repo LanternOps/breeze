@@ -79,7 +79,7 @@ export const BACKUP_APP_CACHE_EXCLUSION_GROUPS: readonly BackupAppCacheExclusion
     id: 'newOutlook',
     os: 'windows',
     label: 'New Outlook local store (synced again from the mail server)',
-    patterns: ['**/AppData/Local/Microsoft/Olk/**'],
+    patterns: ['**/AppData/Local/Microsoft/Olk/EBWebView/**'],
   },
   {
     id: 'teams',

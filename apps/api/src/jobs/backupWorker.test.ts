@@ -241,13 +241,13 @@ describe('resolveBackupTargets', () => {
     it('does not repeat a built-in pattern the policy already lists', async () => {
       const result = await resolveBackupTargets(
         'file',
-        { paths: ['C:\\Users'], excludes: ['**/AppData/Local/Temp/**', 'AppData/Local/Microsoft/Olk/**'] },
+        { paths: ['C:\\Users'], excludes: ['**/AppData/Local/Temp/**', 'AppData/Local/Microsoft/Olk/EBWebView/**'] },
         'device-id'
       );
       const excludes = result[0]!.payload.excludes as string[];
-      expect(excludes.slice(0, 2)).toEqual(['**/AppData/Local/Temp/**', 'AppData/Local/Microsoft/Olk/**']);
+      expect(excludes.slice(0, 2)).toEqual(['**/AppData/Local/Temp/**', 'AppData/Local/Microsoft/Olk/EBWebView/**']);
       expect(excludes.filter((p) => p === '**/AppData/Local/Temp/**')).toHaveLength(1);
-      expect(excludes).not.toContain('**/AppData/Local/Microsoft/Olk/**');
+      expect(excludes).not.toContain('**/AppData/Local/Microsoft/Olk/EBWebView/**');
       expect(excludes).toHaveLength(2 + BACKUP_APP_CACHE_EXCLUSIONS.length - 2);
     });
 
