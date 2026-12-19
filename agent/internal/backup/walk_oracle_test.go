@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"testing"
 )
@@ -22,7 +23,12 @@ type oraclePaths struct {
 }
 
 func (m *BackupManager) referenceCollect(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string) ([]backupFile, *reparseSkips, error) {
-	return m.referenceWalk(ctx, paths, excl, journalDirs, oracleFilepath(filepath.WalkDir))
+	files, skips, err := m.referenceWalk(ctx, paths, excl, journalDirs, oracleFilepath(filepath.WalkDir))
+	// The frozen walker produced bare-metal placeholders for every selection.
+	if !m.config.SystemStateEnabled {
+		files = slices.DeleteFunc(files, func(f backupFile) bool { return f.placeholder })
+	}
+	return files, skips, err
 }
 
 func oracleFilepath(walk func(string, fs.WalkDirFunc) error) oraclePaths {

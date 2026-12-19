@@ -292,22 +292,17 @@ func TestDefaultVSS(t *testing.T) {
 
 func TestManagerFromBackupRunPayload(t *testing.T) {
 	tests := []struct {
-		name            string
-		payload         string
-		wantNil         bool // manager is nil (fall back to agent.yaml manager)
-		wantErr         bool
-		wantProvider    string   // "s3" | "local" | "" (skip provider assertion)
-		wantBucket      string   // for s3
-		wantBasePath    string   // for local
-		wantPaths       []string // expected manager paths
-		wantExcludes    []string // expected manager excludes (nil unless set)
-		wantSystemImage bool     // expected SystemStateEnabled
-		wantVSS         bool     // expected VSSEnabled
-		// expected CaptureSecurityDescriptors: true ONLY for a wholeMachine
-		// system_image run (systemImage + paths) — never a plain file backup
-		// or a files-less system_image run.
-		wantCaptureSD bool
-
+		name                      string
+		payload                   string
+		wantNil                   bool // manager is nil (fall back to agent.yaml manager)
+		wantErr                   bool
+		wantProvider              string   // "s3" | "local" | "" (skip provider assertion)
+		wantBucket                string   // for s3
+		wantBasePath              string   // for local
+		wantPaths                 []string // expected manager paths
+		wantExcludes              []string // expected manager excludes (nil unless set)
+		wantSystemImage           bool     // expected SystemStateEnabled
+		wantVSS                   bool     // expected VSSEnabled
 		wantBaseSnapshotID        *string
 		wantPublishLeaseExpiresAt time.Time
 	}{
@@ -390,7 +385,6 @@ func TestManagerFromBackupRunPayload(t *testing.T) {
 			wantExcludes:    []string{"/proc/**", "/sys/**"},
 			wantSystemImage: true,
 			wantVSS:         runtime.GOOS == "windows",
-			wantCaptureSD:   true,
 		},
 		{
 			// Without paths, system_image stays exactly as before: Paths nil,
@@ -517,8 +511,8 @@ func TestManagerFromBackupRunPayload(t *testing.T) {
 				t.Fatalf("VSSEnabled = %v, want %v", got, tt.wantVSS)
 			}
 
-			if got := mgr.GetCaptureSecurityDescriptors(); got != tt.wantCaptureSD {
-				t.Fatalf("CaptureSecurityDescriptors = %v, want %v", got, tt.wantCaptureSD)
+			if got, want := mgr.GetCaptureSecurityDescriptors(), len(tt.wantPaths) > 0; got != want {
+				t.Fatalf("CaptureSecurityDescriptors = %v, want %v", got, want)
 			}
 
 			gotBase := mgr.GetBaseSnapshotID()

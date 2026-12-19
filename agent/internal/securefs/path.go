@@ -177,6 +177,10 @@ type SecurityApplier struct {
 	Access   uint32
 	Apply    func(handle uintptr) error
 	Required bool
+	// Failure optionally receives a best-effort failure instead of a
+	// per-item warning or directory error. Use a fresh slot per entry,
+	// and inspect it only after successful installation. Ignored if Required.
+	Failure *error
 }
 
 // InstallFileWithSecurity is InstallFileWithAttrs plus sec, which runs on the
@@ -188,6 +192,14 @@ func InstallFileWithSecurity(base, relative, source string, mode os.FileMode, mo
 	clean, err := CleanRelative(relative)
 	if err != nil {
 		return nil, err
+	}
+	if sec != nil && !sec.Required && sec.Failure != nil && sec.Apply != nil {
+		report := *sec
+		report.Apply = func(h uintptr) error {
+			*sec.Failure = sec.Apply(h)
+			return nil
+		}
+		return installFile(base, clean, source, mode, modTime, owner, winAttrs, &report, true, nil)
 	}
 	return installFile(base, clean, source, mode, modTime, owner, winAttrs, sec, true, nil)
 }
@@ -203,6 +215,13 @@ func ApplyDirSecurity(base, relative string, sec SecurityApplier) error {
 	}
 	if sec.Apply == nil {
 		return errors.New("security applier has no Apply function")
+	}
+	if !sec.Required && sec.Failure != nil {
+		apply := sec.Apply
+		sec.Apply = func(h uintptr) error {
+			*sec.Failure = apply(h)
+			return nil
+		}
 	}
 	return applyDirSecurity(base, clean, sec)
 }

@@ -548,10 +548,8 @@ func initBackupManager(cfg *config.Config) *backup.BackupManager {
 		Retention:          retention,
 		VSSEnabled:         cfg.BackupVSSEnabled,
 		SystemStateEnabled: cfg.BackupSystemStateEnabled,
-		// W06: paths are always set here (guard above), so system state ON is
-		// the whole-machine shape — capture NTFS security descriptors exactly
-		// as managerFromBackupRunPayload does for a wholeMachine run.
-		CaptureSecurityDescriptors: cfg.BackupSystemStateEnabled,
+		// Capture NTFS permissions for both file and whole-machine backups.
+		CaptureSecurityDescriptors: true,
 		StagingDir:                 stagingDir,
 		AgentID:                    cfg.AgentID,
 		AgentVersion:               version,
