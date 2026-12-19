@@ -276,6 +276,17 @@
       "descending": "Azalan",
       "sortBy": "Şuna göre sırala: {{label}}",
       "sortByWithDirection": "Şuna göre sırala: {{label}}, {{direction}}"
+    },
+    "siteScope": {
+      "label": "Site filtresi: {{name}}",
+      "loading": "Site yükleniyor…",
+      "remove": "Site filtresini kaldır",
+      "forbidden": "Bu siteye erişiminiz yok",
+      "notFound": "Bu site bulunamadı",
+      "error": "Bu site yüklenemedi",
+      "mismatch": "{{site}}, {{orgName}} içinde değil",
+      "mismatchAll": "{{site}}, seçili organizasyonda değil",
+      "noRows": "Bu organizasyonun listesini görmek için site filtresini kaldırın."
     }
   },
   "dashboard": {

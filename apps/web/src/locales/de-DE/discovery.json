@@ -222,6 +222,10 @@
       "friday": "Freitag",
       "saturday": "Samstag",
       "sunday": "Sonntag"
+    },
+    "siteJumpOffs": {
+      "networkMap": "Netzwerkkarte",
+      "networkAssets": "Netzwerkgeräte"
     }
   },
   "discoveryProfileForm": {

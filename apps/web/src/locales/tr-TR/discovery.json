@@ -222,6 +222,10 @@
       "friday": "Cuma",
       "saturday": "Cumartesi",
       "sunday": "Pazar"
+    },
+    "siteJumpOffs": {
+      "networkMap": "Ağ haritası",
+      "networkAssets": "Ağ varlıkları"
     }
   },
   "discoveryProfileForm": {

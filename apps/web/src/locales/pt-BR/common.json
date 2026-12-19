@@ -276,6 +276,17 @@
       "descending": "decrescente",
       "sortBy": "Ordenar por {{label}}",
       "sortByWithDirection": "Ordenar por {{label}}, {{direction}}"
+    },
+    "siteScope": {
+      "label": "Local: {{name}}",
+      "loading": "Carregando local…",
+      "remove": "Remover filtro de local",
+      "forbidden": "Você não tem acesso a este local",
+      "notFound": "Este local não foi encontrado",
+      "error": "Não foi possível carregar este local",
+      "mismatch": "{{site}} não pertence a {{orgName}}",
+      "mismatchAll": "{{site}} não pertence à organização selecionada",
+      "noRows": "Remova o filtro de local para ver a lista desta organização."
     }
   },
   "dashboard": {

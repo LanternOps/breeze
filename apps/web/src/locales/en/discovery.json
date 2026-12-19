@@ -222,6 +222,10 @@
       "friday": "Friday",
       "saturday": "Saturday",
       "sunday": "Sunday"
+    },
+    "siteJumpOffs": {
+      "networkMap": "Network map",
+      "networkAssets": "Network assets"
     }
   },
   "discoveryProfileForm": {
