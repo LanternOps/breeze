@@ -4,6 +4,7 @@ import {
   getGithubBackupUrl,
   getGithubHelperUrl,
   getGithubInstallerAppUrl,
+  getGithubQuickSupportUrl,
   getGithubRegularMsiUrl,
   getGithubReleasePageUrl,
   getGithubReleaseRepository,
@@ -44,6 +45,7 @@ describe('binarySource release-source unification', () => {
     process.env.BINARY_VERSION = '1.2.3';
     const base = 'https://github.com/acme/breeze-selfhost-signing/releases/download/v1.2.3';
     expect(getGithubAgentUrl('linux', 'arm64')).toBe(`${base}/breeze-agent-linux-arm64`);
+    expect(getGithubQuickSupportUrl('windows', 'amd64')).toBe(`${base}/breeze-quick-support-windows-amd64.exe`);
     expect(getGithubViewerUrl('windows')).toBe(`${base}/breeze-viewer-windows.msi`);
     expect(getGithubHelperUrl('darwin')).toBe(`${base}/breeze-helper-macos.dmg`);
     expect(getGithubInstallerAppUrl()).toBe(`${base}/Breeze.Installer.app.zip`);
@@ -242,6 +244,7 @@ describe('binaries version pairing', () => {
     );
     for (const url of [
       mod.getGithubAgentUrl('windows', 'amd64'),
+      mod.getGithubQuickSupportUrl('windows', 'amd64'),
       mod.getGithubViewerUrl('windows'),
       mod.getGithubReleaseArtifactManifestUrl(),
       mod.getGithubReleaseArtifactManifestSignatureUrl(),
