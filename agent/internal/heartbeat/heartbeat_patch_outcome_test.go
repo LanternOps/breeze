@@ -3,10 +3,12 @@ package heartbeat
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/patching"
+	"github.com/breeze-rmm/agent/internal/secmem"
 )
 
 // verifiedMockProvider is a "winget" provider that also implements
@@ -290,7 +292,7 @@ func TestExecutePatchInstallFlagWithoutVerifiedInstallerIsLegacy(t *testing.T) {
 }
 
 func TestPatchInterruptedResultBodyFromSnapshots(t *testing.T) {
-	store := patching.NewFileSnapshotStore(t.TempDir())
+	store := newHeartbeatTestStore(t, t.TempDir(), testOutcomeKey)
 	stubPatchOutcomeSnapshots(t, store)
 	for _, pkg := range []string{"7zip.7zip", "Zoom.Zoom"} {
 		if err := store.Save(patching.OutcomeSnapshot{
@@ -331,7 +333,7 @@ func TestPatchInterruptedResultBodyFromSnapshots(t *testing.T) {
 }
 
 func TestPatchInterruptedResultBodyWithoutSnapshotsIsLegacy(t *testing.T) {
-	store := patching.NewFileSnapshotStore(t.TempDir())
+	store := newHeartbeatTestStore(t, t.TempDir(), testOutcomeKey)
 	stubPatchOutcomeSnapshots(t, store)
 	if body, ok := patchInterruptedResultBody("cmd-1"); ok || body != "" {
 		t.Fatalf("got %q, %v", body, ok)
@@ -360,7 +362,7 @@ type snapshotSettable struct {
 func (p *snapshotSettable) SetSnapshotStore(s patching.SnapshotStore) { p.got = s }
 
 func TestAttachPatchOutcomeSnapshotsSetsStoreAndPrunes(t *testing.T) {
-	store := patching.NewFileSnapshotStore(t.TempDir())
+	store := newHeartbeatTestStore(t, t.TempDir(), testOutcomeKey)
 	stubPatchOutcomeSnapshots(t, store)
 	_ = store.Save(patching.OutcomeSnapshot{CommandID: "old", Provider: "winget", PackageID: "7zip.7zip",
 		Phase: patching.SnapshotPhaseInstalling, SavedAt: time.Now().Add(-31 * 24 * time.Hour)})
@@ -377,5 +379,25 @@ func TestAttachPatchOutcomeSnapshotsSetsStoreAndPrunes(t *testing.T) {
 	}
 	if kept, _ := store.ListByCommand("new"); len(kept) != 1 {
 		t.Fatal("recent snapshot pruned")
+	}
+}
+
+func TestPatchOutcomeSnapshotKeyIsDerivedFromTheAgentToken(t *testing.T) {
+	a := patchOutcomeSnapshotKey(secmem.NewSecureString("token-a"))
+	b := patchOutcomeSnapshotKey(secmem.NewSecureString("token-b"))
+	if len(a) != 32 || len(b) != 32 || string(a) == string(b) {
+		t.Fatalf("keys %x / %x", a, b)
+	}
+	if string(a) == "token-a" || strings.Contains(string(a), "token-a") {
+		t.Fatal("the token itself is the key")
+	}
+	if string(patchOutcomeSnapshotKey(secmem.NewSecureString("token-a"))) != string(a) {
+		t.Fatal("not deterministic")
+	}
+	if k := patchOutcomeSnapshotKey(nil); k != nil {
+		t.Fatalf("nil token gave key %x", k)
+	}
+	if k := patchOutcomeSnapshotKey(secmem.NewSecureString("")); k != nil {
+		t.Fatalf("empty token gave key %x", k)
 	}
 }

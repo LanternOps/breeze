@@ -58,7 +58,7 @@ func newFakeVerifier(t *testing.T) (*fakeVerifier, *Heartbeat) {
 	t.Helper()
 	f := &fakeVerifier{
 		heartbeatMockProvider: heartbeatMockProvider{id: "winget"},
-		store:                 patching.NewFileSnapshotStore(t.TempDir()),
+		store:                 newHeartbeatTestStore(t, t.TempDir(), testOutcomeKey),
 		reads: map[string]patching.PackageRead{
 			"7zip.7zip": {State: patching.PackagePresent, Name: "7-Zip 26.06 (x64)", InstalledVersion: "26.06", WingetCode: "0x00000000"},
 			"Git.Git":   {State: patching.PackageAbsent, WingetCode: "0x8A150014"},
@@ -284,5 +284,92 @@ func TestRepairPackageHandlerRejectsBadInput(t *testing.T) {
 	}
 	if len(f.repairs) != 0 {
 		t.Fatalf("repaired on bad input: %+v", f.repairs)
+	}
+}
+
+var testOutcomeKey = []byte("heartbeat-test-key-0123456789abc")
+
+// newHeartbeatTestStore is the real store (reads go through the data-folder
+// trust check, which a private temp dir passes on unix) with a fixed key.
+func newHeartbeatTestStore(t *testing.T, dir string, key []byte) *patching.FileSnapshotStore {
+	t.Helper()
+	return patching.NewFileSnapshotStore(dir, func() []byte { return key })
+}
+
+func saveZipSnapshot(t *testing.T, store patching.SnapshotStore, commandID string, packageID string) {
+	t.Helper()
+	if err := store.Save(patching.OutcomeSnapshot{
+		CommandID: commandID, Provider: "winget", PackageID: packageID,
+		Before:       patching.PackageRead{State: patching.PackagePresent, InstalledVersion: "24.09", AvailableVersion: "26.06"},
+		ActedVersion: "26.06", Phase: patching.SnapshotPhaseInstalling, SavedAt: time.Now().Add(-time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Without outcomeVerification the command is a plain read: nothing is
+// settled and no snapshot is touched.
+func TestVerifyPackagesWithoutFlagSettlesNothing(t *testing.T) {
+	f, h := newFakeVerifier(t)
+	saveZipSnapshot(t, f.store, "cmd-a", "7zip.7zip")
+	saveZipSnapshot(t, f.store, "cmd-b", "7zip.7zip")
+	payload := verifyPayload("7zip.7zip")
+	delete(payload, "outcomeVerification")
+	res := handleVerifyPackages(h, Command{ID: "v-1", Type: tools.CmdVerifyPackages, Payload: payload})
+	if res.Status != "completed" {
+		t.Fatalf("status %s (%s)", res.Status, res.Error)
+	}
+	if len(f.settled) != 0 || len(f.discarded) != 0 {
+		t.Fatalf("settled %d, discarded %v", len(f.settled), f.discarded)
+	}
+	if left, _ := f.store.ListByPackage("winget", "7zip.7zip"); len(left) != 2 {
+		t.Fatalf("snapshots left: %d", len(left))
+	}
+	var body struct {
+		Results []map[string]any `json:"results"`
+	}
+	if err := json.Unmarshal([]byte(res.Stdout), &body); err != nil || len(body.Results) != 1 || body.Results[0]["state"] != "present" {
+		t.Fatalf("plain read missing: %q", res.Stdout)
+	}
+	if _, ok := body.Results[0]["settled"]; ok {
+		t.Fatal("settled reported without the flag")
+	}
+}
+
+// mismatchedStore answers every package lookup with a snapshot for another
+// package.
+type mismatchedStore struct{ patching.SnapshotStore }
+
+func (m mismatchedStore) ListByPackage(string, string) ([]patching.OutcomeSnapshot, error) {
+	return []patching.OutcomeSnapshot{{CommandID: "cmd-z", Provider: "winget", PackageID: "Zoom.Zoom", Phase: patching.SnapshotPhaseInstalling}}, nil
+}
+
+// The restore target is the snapshot's own package, which must be one the
+// payload names.
+func TestVerifyPackagesIgnoresSnapshotForAnotherPackage(t *testing.T) {
+	f, h := newFakeVerifier(t)
+	f.store = mismatchedStore{f.store}
+	res := handleVerifyPackages(h, Command{ID: "v-1", Type: tools.CmdVerifyPackages, Payload: verifyPayload("7zip.7zip")})
+	if len(f.settled) != 0 || len(f.discarded) != 0 {
+		t.Fatalf("settled %+v discarded %v", f.settled, f.discarded)
+	}
+	if _, ok := resultEntries(t, res.Stdout)[0]["settled"]; ok {
+		t.Fatal("reported settled")
+	}
+}
+
+// Strix finding on #14130: a snapshot whose MAC does not verify (written by
+// anyone without the agent's key) is never settled, so no restore runs.
+func TestVerifyPackagesNeverSettlesUnauthenticatedSnapshot(t *testing.T) {
+	f, h := newFakeVerifier(t)
+	dir := t.TempDir()
+	saveZipSnapshot(t, newHeartbeatTestStore(t, dir, []byte("some-other-key-not-the-agents-00")), "planted", "7zip.7zip")
+	f.store = newHeartbeatTestStore(t, dir, testOutcomeKey)
+	res := handleVerifyPackages(h, Command{ID: "v-1", Type: tools.CmdVerifyPackages, Payload: verifyPayload("7zip.7zip")})
+	if len(f.settled) != 0 {
+		t.Fatalf("settled a planted snapshot: %+v", f.settled)
+	}
+	if _, ok := resultEntries(t, res.Stdout)[0]["settled"]; ok {
+		t.Fatal("reported settled")
 	}
 }

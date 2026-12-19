@@ -35,7 +35,7 @@ func newVerifiedHarness(t *testing.T, calls []scriptedWingetCall, advance map[in
 	h.p = NewSystemWingetProvider(`C:\winget.exe`, run)
 	h.p.sleep = func(d time.Duration) { h.sleeps = append(h.sleeps, d) }
 	h.p.now = func() time.Time { return h.clock }
-	h.store = NewFileSnapshotStore(t.TempDir())
+	h.store = newTestSnapshotStore(t, t.TempDir())
 	h.p.SetSnapshotStore(h.store)
 	return h
 }
@@ -515,6 +515,8 @@ func TestParseInstallerExitCode(t *testing.T) {
 		"Installer failed with exit code: 0x80070005":  new(int(int32(-2147024891))),
 		"Successfully installed":                       nil,
 		"Installer failed with exit code: banana":      nil,
+		"Installer failed with exit code: 2147942405":  new(-2147024891),
+		"Installer failed with exit code: 4294967296":  nil,
 	}
 	for in, want := range cases {
 		got := parseInstallerExitCode(in)
@@ -1069,5 +1071,30 @@ func TestInstallVerifiedRetryStartFailureKeepsScopedCode(t *testing.T) {
 	res := h.p.InstallVerified(zipRequest())
 	if res.Err == nil || res.WingetCode != "0x8A15002B" {
 		t.Fatalf("got %+v", res)
+	}
+}
+
+// Review (#14130): a snapshot dated in the future, or older than the store's
+// maximum age, is discarded, never settled.
+func TestSettleSnapshotOutOfRangeSavedAtIsDiscarded(t *testing.T) {
+	for name, savedAt := range map[string]time.Time{
+		"future":          harnessStart.Add(time.Hour),
+		"older than kept": harnessStart.Add(-SnapshotMaxAge - time.Hour),
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newVerifiedHarness(t, nil, nil)
+			snap := savedMissingSnapshot(PackageRead{State: PackagePresent, Name: "7-Zip 24.09 (x64)", InstalledVersion: "24.09", AvailableVersion: "26.06"})
+			snap.SavedAt = savedAt
+			if err := h.store.Save(snap); err != nil {
+				t.Fatal(err)
+			}
+			res := h.p.SettleSnapshot(snap)
+			if !errors.Is(res.Err, ErrSnapshotDiscarded) || len(h.seen) != 0 || res.Restore != nil {
+				t.Fatalf("got %+v after %q", res, h.seen)
+			}
+			if snaps := h.snapshots(t, "cmd-9"); len(snaps) != 0 {
+				t.Fatalf("out-of-range snapshot kept: %+v", snaps)
+			}
+		})
 	}
 }

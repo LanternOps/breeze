@@ -3,6 +3,7 @@ package patching
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -357,20 +358,29 @@ func parseInstallerExitCode(output string) *int {
 		return nil
 	}
 	raw := strings.ToLower(m[1])
-	var v int
+	var n int64
 	if hex, ok := strings.CutPrefix(raw, "0x"); ok {
 		u, err := strconv.ParseUint(hex, 16, 32)
 		if err != nil {
 			return nil
 		}
-		v = int(int32(uint32(u)))
+		n = int64(u)
 	} else {
-		n, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil || n < -(1<<31) || n > (1<<32)-1 {
+		d, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
 			return nil
 		}
-		v = int(n)
+		n = d
 	}
+	// Windows exit codes are DWORDs: a value above MaxInt32 (an unsigned
+	// HRESULT) is reported as the signed 32-bit value Windows uses.
+	if n > math.MaxInt32 && n <= math.MaxUint32 {
+		n -= 1 << 32
+	}
+	if n < math.MinInt32 || n > math.MaxInt32 {
+		return nil
+	}
+	v := int(n)
 	return &v
 }
 
@@ -440,7 +450,17 @@ func (p *SystemWingetProvider) SettleSnapshot(snap OutcomeSnapshot) VerifiedInst
 		p.deleteSnapshot(snap)
 		return res
 	}
-	age := p.clock().Sub(snap.SavedAt)
+	now := p.clock()
+	age := now.Sub(snap.SavedAt)
+	if snap.SavedAt.After(now) || age > SnapshotMaxAge {
+		// The agent never writes a snapshot dated ahead of its clock, and one
+		// older than the store keeps cannot describe the machine now.
+		log.Warn("discarding a patch outcome snapshot whose saved time is out of range", "package", snap.PackageID,
+			"savedAt", snap.SavedAt.Format(time.RFC3339))
+		p.deleteSnapshot(snap)
+		res.Err = fmt.Errorf("%w: %s", ErrSnapshotDiscarded, snap.PackageID)
+		return res
+	}
 	if age < snapshotSettleMinAge {
 		// After a restart the original installer can still be running; an
 		// after-read now could catch its uninstall step. A later verify
@@ -465,6 +485,10 @@ const (
 	snapshotSettleMinAge  = 2*systemWingetInstallTimeout + 5*time.Minute
 	snapshotRestoreMaxAge = 24 * time.Hour
 )
+
+// ErrSnapshotDiscarded: the snapshot was out of range and has been deleted
+// without being settled.
+var ErrSnapshotDiscarded = errors.New("the patch outcome snapshot was discarded")
 
 // ErrSnapshotTooYoung: the install the snapshot belongs to may still be
 // running; the snapshot is left for a later verify.

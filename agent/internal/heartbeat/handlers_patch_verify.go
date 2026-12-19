@@ -75,11 +75,16 @@ func handleVerifyPackages(h *Heartbeat, cmd Command) tools.CommandResult {
 	if err != nil {
 		return tools.NewErrorResult(err, time.Since(start).Milliseconds())
 	}
+	// Settling can run a restore install as SYSTEM, so it needs the server's
+	// flag; without it the command is a plain read and no snapshot is touched.
+	settle := payloadOutcomeVerification(cmd.Payload) >= 1
 	results := make([]map[string]any, 0, len(ids))
 	for _, id := range ids {
 		entry := map[string]any{"provider": "winget", "packageId": id}
-		if settled, ok := settleNewestSnapshot(verifier, id); ok {
-			entry["settled"] = settled
+		if settle {
+			if settled, ok := settleNewestSnapshot(verifier, id); ok {
+				entry["settled"] = settled
+			}
 		}
 		read := verifier.ReadPackage(id)
 		entry["state"] = string(read.State)
@@ -106,6 +111,17 @@ func settleNewestSnapshot(verifier patching.PackageVerifier, id string) (map[str
 		log.Warn("reading patch outcome snapshots failed", "package", id, "error", err.Error())
 		return nil, false
 	}
+	// Only snapshots of this very package: the restore target is the
+	// snapshot's own package, and it must be one the payload names.
+	mine := snaps[:0:0]
+	for _, snap := range snaps {
+		if strings.EqualFold(snap.Provider, "winget") && strings.EqualFold(snap.PackageID, id) {
+			mine = append(mine, snap)
+		} else {
+			log.Warn("ignoring a patch outcome snapshot for a package this verify did not name", "package", id)
+		}
+	}
+	snaps = mine
 	if len(snaps) == 0 {
 		return nil, false
 	}
@@ -114,6 +130,11 @@ func settleNewestSnapshot(verifier patching.PackageVerifier, id string) (map[str
 	if errors.Is(vr.Err, patching.ErrSnapshotInFlight) || errors.Is(vr.Err, patching.ErrSnapshotTooYoung) {
 		// Its install is running, or may still be after a restart: leave
 		// every snapshot of the package for a later verify.
+		return nil, false
+	}
+	if errors.Is(vr.Err, patching.ErrSnapshotDiscarded) {
+		// Out of range and already deleted, nothing settled. The older ones
+		// stay for a later verify.
 		return nil, false
 	}
 	// SettleSnapshot deletes the snapshot itself except when a reboot is

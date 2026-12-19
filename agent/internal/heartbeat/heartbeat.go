@@ -1513,6 +1513,9 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 		hwhealthCol:                    hwhealth.New(hwhealth.Options{DataDir: config.GetDataDir(), ExtraToolDirs: cfg.Hardware.ToolDirs}),
 		hwConfig:                       hwhealth.Config{Enabled: true, PollInterval: 10 * time.Minute, DiskHealthInterval: time.Hour},
 	}
+	// Patch outcome snapshots are authenticated with a key derived from the
+	// token; set before Recover reads them for interrupted installs (#14130).
+	setPatchOutcomeKeySource(secToken)
 	// Before any websocket exists, so the first connect's outbox flush carries
 	// a failed result for every command the previous process died running
 	// (#8296).

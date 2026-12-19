@@ -1,16 +1,18 @@
 package heartbeat
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/json"
 	"math"
-	"path/filepath"
 	"runtime"
 	"sort"
 	"sync"
-	"time"
+	"sync/atomic"
 
 	"github.com/breeze-rmm/agent/internal/config"
 	"github.com/breeze-rmm/agent/internal/patching"
+	"github.com/breeze-rmm/agent/internal/secmem"
 )
 
 // patchOutcomeVerificationVersion is the outcome-verification contract this
@@ -19,20 +21,51 @@ import (
 // enough to have it.
 const patchOutcomeVerificationVersion = 1
 
-// patchOutcomeSnapshotMaxAge is how long a snapshot whose command never came
-// back is kept before agent start prunes it.
-const patchOutcomeSnapshotMaxAge = 30 * 24 * time.Hour
+// patchOutcomeKeySource is the agent's auth token, set once at agent start
+// (before the journal recovers interrupted commands). Snapshots are
+// authenticated with a key derived from it (patchOutcomeSnapshotKey).
+var patchOutcomeKeySource atomic.Pointer[secmem.SecureString]
+
+// setPatchOutcomeKeySource records the token the snapshot key is derived
+// from. The token is replaced in place on rotation, so the key follows it;
+// snapshots saved under the previous token then fail verification and are
+// discarded (their outcome stays unverified).
+func setPatchOutcomeKeySource(token *secmem.SecureString) {
+	patchOutcomeKeySource.Store(token)
+}
+
+// patchOutcomeSnapshotKeyDomain separates this key from every other use of
+// the token.
+const patchOutcomeSnapshotKeyDomain = "breeze-agent/patch-outcome-snapshot-key/v1"
+
+// patchOutcomeSnapshotKey derives the snapshot MAC key from the agent's auth
+// token: HMAC-SHA256(token, domain). The token is a secret the agent already
+// holds, kept in its SYSTEM/Administrators-only secrets file, so a local
+// standard user cannot compute the key. nil without a token.
+func patchOutcomeSnapshotKey(token *secmem.SecureString) []byte {
+	t := token.Reveal()
+	if t == "" {
+		return nil
+	}
+	m := hmac.New(sha256.New, []byte(t))
+	m.Write([]byte(patchOutcomeSnapshotKeyDomain))
+	return m.Sum(nil)
+}
 
 // patchOutcomeSnapshots returns the one snapshot store, shared by the winget
-// provider and the journal's interrupted-result body. It is built lazily, not
-// where the winget provider registers, because the journal recovers
-// interrupted commands earlier in agent start than that registration. nil off
-// Windows (no winget provider). A variable so tests can substitute a store.
+// provider and the journal's interrupted-result body. Snapshots live directly
+// in the agent's data folder, where they are read through the same trust
+// check as the pending-restart record. It is built lazily, not where the
+// winget provider registers, because the journal recovers interrupted
+// commands earlier in agent start than that registration. nil off Windows (no
+// winget provider). A variable so tests can substitute a store.
 var patchOutcomeSnapshots = sync.OnceValue(func() patching.SnapshotStore {
 	if runtime.GOOS != "windows" {
 		return nil
 	}
-	return patching.NewFileSnapshotStore(filepath.Join(config.GetDataDir(), "patch-outcomes"))
+	return patching.NewFileSnapshotStore(config.GetDataDir(), func() []byte {
+		return patchOutcomeSnapshotKey(patchOutcomeKeySource.Load())
+	})
 })
 
 // payloadOutcomeVerification reads the command's outcomeVerification as a
@@ -177,7 +210,7 @@ func patchInterruptedResultBody(commandID string) (string, bool) {
 }
 
 // attachPatchOutcomeSnapshots gives the registered winget provider the
-// snapshot store and prunes snapshots older than patchOutcomeSnapshotMaxAge.
+// snapshot store and prunes snapshots older than patching.SnapshotMaxAge.
 // It runs at agent start, after the journal has read the snapshots of any
 // interrupted command. A store or provider that is missing leaves verified
 // installs classifying in memory only.
@@ -186,7 +219,7 @@ func (h *Heartbeat) attachPatchOutcomeSnapshots() {
 	if store == nil || h.patchMgr == nil {
 		return
 	}
-	if err := store.Prune(patchOutcomeSnapshotMaxAge); err != nil {
+	if err := store.Prune(patching.SnapshotMaxAge); err != nil {
 		log.Warn("pruning old patch outcome snapshots failed", "error", err.Error())
 	}
 	p, ok := h.patchMgr.GetProvider("winget")
