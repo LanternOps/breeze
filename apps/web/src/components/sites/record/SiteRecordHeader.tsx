@@ -15,7 +15,9 @@ export interface SiteRecordHeaderProps {
   /** Opens the Details tab. The Edit button is drawn only with `sites:write`. */
   onEdit?: () => void;
   onSendMessage?: () => void;
-  /** The Details draft's save status; the page passes it on the Details tab only, as the old page did. */
+  /** Selects the Details tab; the unsaved status is a button that calls it. */
+  onOpenDetails?: () => void;
+  /** The Details draft's save status: "unsaved" on every tab, "saved at" on Details only. */
   saveStatus?: { unsaved: boolean; label: string } | null;
 }
 
@@ -25,7 +27,7 @@ export interface SiteRecordHeaderProps {
  * organization name comes from the org store, which organization users can
  * read, never from the partner-only organization read.
  */
-export default function SiteRecordHeader({ site, onEdit, onSendMessage, saveStatus }: SiteRecordHeaderProps) {
+export default function SiteRecordHeader({ site, onEdit, onOpenDetails, onSendMessage, saveStatus }: SiteRecordHeaderProps) {
   const { t } = useTranslation('settings');
   const { can } = usePermissions();
   const claims = useJwtClaims();
@@ -103,7 +105,17 @@ export default function SiteRecordHeader({ site, onEdit, onSendMessage, saveStat
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {saveStatus && (
+          {saveStatus && (saveStatus.unsaved && onOpenDetails ? (
+            <button
+              type="button"
+              data-testid="site-record-save-status"
+              onClick={onOpenDetails}
+              className="flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm hover:bg-accent"
+            >
+              <AlertTriangle className="h-4 w-4 text-amber-500" />
+              <span className="text-xs font-medium">{saveStatus.label}</span>
+            </button>
+          ) : (
             <div
               data-testid="site-record-save-status"
               className="flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm"
@@ -115,7 +127,7 @@ export default function SiteRecordHeader({ site, onEdit, onSendMessage, saveStat
               )}
               <span className="text-xs font-medium">{saveStatus.label}</span>
             </div>
-          )}
+          ))}
           {canSendMessage && onSendMessage && (
             <button
               type="button"
