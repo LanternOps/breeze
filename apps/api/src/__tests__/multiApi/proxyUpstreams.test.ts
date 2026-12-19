@@ -4,6 +4,9 @@
  * request sent to a process that has just died, and how requests and agent
  * sockets are spread when the processes hold uneven numbers of sockets.
  *
+ * Two processes only: a reconnect storm after a kill (one survivor here) is
+ * not shown; the uneven-socket case shows where new sockets go instead.
+ *
  * Runs in order. Three cases stop `api-2` and start it again themselves; the
  * database case runs last in item 1, because on a readiness health check the
  * proxy can also drop `api-1` for some seconds while the database recovers.
@@ -42,9 +45,25 @@ function tally(statuses: number[]): Record<string, number> {
   return out;
 }
 
-/** `api-2` back, ready, admitting agent sockets, and back in the proxy's rotation. */
-async function restartApi2(): Promise<void> {
-  docker('start', API_2_CONTAINER);
+function paused(container: string): boolean {
+  return docker('inspect', '-f', '{{.State.Paused}}', container) === 'true';
+}
+
+function api2Running(): boolean {
+  return docker('inspect', '-f', '{{.State.Running}}', API_2_CONTAINER) === 'true';
+}
+
+/**
+ * `api-2` back, ready, admitting agent sockets, and back in the proxy's
+ * rotation, from whatever state a case left it in: frozen, shutting down,
+ * stopped or already up.
+ */
+async function restoreApi2(): Promise<void> {
+  if (paused(API_2_CONTAINER)) docker('unpause', API_2_CONTAINER);
+  // A process that is shutting down exits by itself; start it once it has.
+  await eventually('api-2 to be up or stopped', 60_000, async () =>
+    (!api2Running() || (await isReady(API_2).catch(() => false))) || undefined);
+  if (!api2Running()) docker('start', API_2_CONTAINER);
   await eventually('api-2 to be ready again', 180_000, async () => (await isReady(API_2)) || undefined);
   await stackSettled();
   await eventually('the proxy to send requests to api-2 again', 60_000, async () => {
@@ -52,10 +71,6 @@ async function restartApi2(): Promise<void> {
     for (let i = 0; i < 6; i += 1) await status(`${PROXY}${COUNTED}`);
     return (await served(API_2)) > before || undefined;
   });
-}
-
-function api2Running(): boolean {
-  return docker('inspect', '-f', '{{.State.Running}}', API_2_CONTAINER) === 'true';
 }
 
 /**
@@ -107,13 +122,18 @@ class KeptConnection {
 
 describe('the proxy in front of two API processes (#14533)', () => {
   afterEach(() => {
-    // A failure part-way must not leave the database frozen or api-2 down for the next file.
-    if (docker('inspect', '-f', '{{.State.Paused}}', POSTGRES_CONTAINER) === 'true') docker('unpause', POSTGRES_CONTAINER);
-    if (docker('inspect', '-f', '{{.State.Paused}}', API_2_CONTAINER) === 'true') docker('unpause', API_2_CONTAINER);
+    // A failure part-way must not leave the database frozen for the next
+    // file. Logged, not thrown: a throw here would hide the case's own failure.
+    try {
+      if (paused(POSTGRES_CONTAINER)) docker('unpause', POSTGRES_CONTAINER);
+    } catch (err) {
+      console.error('[multi-api] could not unpause the database after a case:', err);
+    }
   });
 
   afterAll(async () => {
-    if (!api2Running()) await restartApi2();
+    // Nor api-2 down or frozen.
+    if (paused(API_2_CONTAINER) || !api2Running()) await restoreApi2();
   }, 300_000);
 
   describe('item 1: what takes a process out of the rotation', () => {
@@ -127,13 +147,17 @@ describe('the proxy in front of two API processes (#14533)', () => {
         expect(await kept.get('/health')).toBe(200);
         // A request in flight when the process starts shutting down: its
         // connection is not idle, so it is not closed with the idle ones and
-        // the process keeps serving on it through its drain.
+        // the process keeps serving on it through its drain. That is Node's
+        // `server.close()` (index.ts shutdownRuntime); if a later Node closed
+        // such a connection after its response, `kept.get` below would throw
+        // rather than pass.
         const body = '{"enrollmentKey":"x"}';
         kept.write(`POST /api/v1/agents/enroll HTTP/1.1\r\nHost: api\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: keep-alive\r\n\r\n${body.slice(0, 5)}`);
         await sleep(300);
         docker('kill', '--signal', 'TERM', API_2_CONTAINER);
         await sleep(500);
         kept.write(body.slice(5));
+        // Any answer: what matters is that the connection is still open.
         await kept.status();
 
         const live = await kept.get('/health');
@@ -143,8 +167,7 @@ describe('the proxy in front of two API processes (#14533)', () => {
         expect(serving, 'the proxy probe answers 503 once shutdown has begun').toBe(503);
       } finally {
         kept.close();
-        await eventually('api-2 to exit', 60_000, async () => !api2Running() || undefined);
-        await restartApi2();
+        await restoreApi2();
       }
     }, 300_000);
 
@@ -167,7 +190,7 @@ describe('the proxy in front of two API processes (#14533)', () => {
         console.log(`[multi-api] proxy ${COUNTED} after a kill: first ${PROXY_CHECK_MS} ms ${JSON.stringify(tally(first))}, next 3 s ${JSON.stringify(tally(after))}`);
         expect(tally(after)).toEqual({ 200: after.length });
       } finally {
-        await restartApi2();
+        await restoreApi2();
       }
     }, 300_000);
 
@@ -181,8 +204,11 @@ describe('the proxy in front of two API processes (#14533)', () => {
       const before = await served(API_1);
       docker('pause', API_2_CONTAINER);
       try {
-        const answers = Promise.all([0, 1].map(() => status(`${PROXY}${COUNTED}`)));
+        let answered = 0;
+        const answers = Promise.all([0, 1].map(() => status(`${PROXY}${COUNTED}`).then((s) => { answered += 1; return s; })));
+        // Shorter than the proxy's 2 s check timeout, so api-2 is still picked.
         await sleep(500);
+        expect(answered, 'round robin put one of the two on the frozen api-2').toBe(1);
         docker('kill', API_2_CONTAINER);
         const statuses = (await answers).sort();
         const onApi1 = (await served(API_1)) - before;
@@ -190,7 +216,7 @@ describe('the proxy in front of two API processes (#14533)', () => {
         expect(statuses).toEqual([200, 502]);
         expect(onApi1, 'the request the frozen process held is not replayed on api-1').toBe(1);
       } finally {
-        await restartApi2();
+        await restoreApi2();
       }
     }, 300_000);
 
@@ -275,11 +301,12 @@ describe('the proxy in front of two API processes (#14533)', () => {
         (await served(API_2)) - before[1]!,
       ];
 
-      // New agent sockets, one at a time.
+      // New agent sockets, one at a time, from agents that never had one (no
+      // earlier presence lease to read by mistake).
       const upgrades = [0, 0];
       for (let i = 0; i < 8; i += 1) {
-        const agent = spare.pop() ?? await SimAgent.enroll(API_1, key);
-        if (!agents.includes(agent)) agents.push(agent);
+        const agent = await SimAgent.enroll(API_1, key);
+        agents.push(agent);
         upgrades[(await viaProxy(agent)) === instance1 ? 0 : 1]! += 1;
       }
       console.log(`[multi-api] api-1 holding 6 more proxied sockets: plain requests api-1/api-2 ${http.join('/')}, new sockets ${upgrades.join('/')}`);

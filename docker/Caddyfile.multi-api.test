@@ -1,8 +1,8 @@
 # TEST ONLY (#13656 W5a0): the proxy of docker-compose.multi-api.test.yml.
 #
 # The API routes of docker/Caddyfile.prod with one change, the upstream: two API
-# processes, round robin, active health checks on /health/serving (#14533; the
-# `api_pool` block below says why). Everything that
+# processes, round robin, active health checks on /health/serving (#14533, see
+# the `api_pool` block). Everything that
 # decides what a client can claim about itself (trusted proxies, the stripped
 # X-Breeze-* headers, the client-certificate headers) must stay identical to the
 # shipped file; apps/api/src/config/multiApiTestTopology.test.ts compares them.
@@ -37,8 +37,9 @@
 #   counts every held agent socket: the process with more sockets got almost
 #   no requests and every new socket, and a reconnect storm went to one
 #   survivor's admission bucket instead of all of them.
-# - No retries. Until the next check notices a dead process (at most one
-#   interval), requests picked for it fail with 502. Retrying only dial failures
+# - No retries. Until a check fails for a dead process (one interval when its
+#   connections are refused, interval plus timeout when it hangs), requests
+#   picked for it fail with 502. Retrying only dial failures
 #   (lb_retries plus a never-matching lb_retry_match) still replays a GET that
 #   reached a process: on a kept-alive connection Go's transport re-sends a
 #   GET whose upstream closed before answering, that re-send fails to dial,

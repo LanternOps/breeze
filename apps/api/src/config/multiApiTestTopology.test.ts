@@ -285,7 +285,9 @@ describe('docker/Caddyfile.multi-api.test against docker/Caddyfile.prod', () => 
     // process is never replayed: even a dial-failures-only retry replays a GET
     // that a process held when it died (proxyUpstreams.test.ts measures it).
     expect(pool.filter((l) => /^(lb_retr|lb_try_|fail_duration|max_fails|unhealthy_)/.test(l))).toEqual([]);
+    // proxyUpstreams.test.ts waits interval + timeout for a check to fail.
     expect(pool).toContain('health_interval 2s');
+    expect(pool).toContain('health_timeout 2s');
   });
 
 });

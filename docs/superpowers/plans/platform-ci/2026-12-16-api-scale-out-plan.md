@@ -1044,9 +1044,10 @@ Settled by #14533 (lab gate L2), as `docker/Caddyfile.multi-api.test` now has th
 - **`round_robin` for plain requests and WebSocket upgrades.** With one process holding 6 more proxied
   agent sockets, `least_conn` sent it 0 of 40 plain requests and 1 of 8 new sockets; `round_robin`
   sent 20 of 40 and 4 of 8.
-- **No retries.** A dial-failures-only retry (`lb_retries` with a never-matching `lb_retry_match`)
-  still answered a GET held by a process that then died from the other process (a replay); without
-  it that GET is a 502 and requests to a dead process fail only until the next check (2 s interval).
+- **No retries.** With a dial-failures-only retry (`lb_retries` with a never-matching
+  `lb_retry_match`), a GET held by a process that then died was replayed on the other process and
+  answered 200; without it that GET is a 502, and requests to a dead process fail only until its
+  check fails (2 s interval, plus the 2 s timeout when the process hangs).
 
 - [ ] Red: rendered-config tests: `the default compose and proxy render as today`; `the override
   renders N services with distinct slots and passes the budget`.

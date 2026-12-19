@@ -25,15 +25,17 @@ not `/ready`** (#14533; today only the test topology
 `docker/Caddyfile.multi-api.test`, and the shipped one of #14260 after it). The
 proxy should take a process out of the rotation only for a fault of that
 process: it is not alive, or it is shutting down. `/ready` measures what every
-process shares (the database, Redis, request-pool queueing, the queue
-consumers), so one shared fault fails it on every process at once and the
+process shares (the database, Redis, the queue consumers; its database probe
+runs through the request pool, so it also waits behind pool queueing), so one
+shared fault fails it on every process at once and the
 proxy, with no upstream left, answers 503 itself. Lab gate L2 measured that at
 2,000 agents on two processes: the readiness database probe queued behind agent
 work and missed its timeout everywhere, and about 47 % of console requests got
 the proxy's 503, where one process with no health-checking proxy kept the
-console answering. The two-process suite reproduces it by freezing the
-database: with `/ready` every request through the proxy is a 503, with
-`/health/serving` every one is a 200. A shared fault is the API's to answer,
+console answering. Freezing the database in the two-process suite reproduced
+it: with `/ready` 10 of 10 requests through the proxy were the proxy's 503, with
+`/health/serving` all 10 were answered (the suite asserts the second;
+`apps/api/src/__tests__/multiApi/proxyUpstreams.test.ts`). A shared fault is the API's to answer,
 request by request (pool lanes, admission), not the proxy's to turn into a
 total outage.
 
@@ -41,13 +43,15 @@ total outage.
 connection the proxy already holds is still served through the shutdown drain
 (`SHUTDOWN_DRAIN_MS`, 5 s), and they answer 200 on it. `/health/serving`
 answers 503 on it, so the proxy stops sending new requests there. It is
-unauthenticated and says nothing beyond serving or shutting down; it is exempt
-from the per-address rate limit (the proxy probes every upstream every few
-seconds from one address) and from the HTTPS redirect, like the other probes.
+unauthenticated and says nothing beyond serving or shutting down. Like the
+other probes it is exempt from the HTTPS redirect and, on app hosts, from the
+per-address rate limit (the proxy probes every upstream every few seconds from
+one address).
 
-A process that dies is taken out at the next failed check (2 s interval). Until
-then the proxy still picks it and those requests fail with 502: the proxy
-retries nothing. Retrying only dial failures would still replay a GET that
+A process that dies is taken out at the next failed check: within one 2 s
+interval when its connections are refused, within the interval plus the 2 s
+timeout when it hangs. Until then the proxy still picks it and those requests
+fail with 502: the proxy retries nothing. Retrying only dial failures would still replay a GET that
 reached a process: on a kept-alive connection Go's transport re-sends a GET
 whose upstream closed before answering, that re-send fails to dial, and the
 proxy retries the dial failure on another process. Agents retry on their own.
