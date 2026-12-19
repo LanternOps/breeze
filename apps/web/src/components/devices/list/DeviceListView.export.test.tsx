@@ -259,5 +259,57 @@ describe('DeviceListView: grid view', () => {
     expect(server.queries).toHaveLength(1);
     expect(server.queries[0]).toMatchObject({ page: 1, class: 'agent' });
   });
+
 });
 
+describe('DeviceListView: CSV export while the source changes', () => {
+  it('while a new source loads, the menu offers nothing of the previous page and sends no query of it (#14506)', async () => {
+    const exports: ExportBody[] = [];
+    const queries: DeviceListQuery[] = [];
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const body = init?.body !== undefined ? JSON.parse(String(init.body)) : undefined;
+      if (url === '/devices/query') {
+        queries.push(body as DeviceListQuery);
+        // The second source's answer never comes during the test.
+        if (queries.length > 1) return new Promise<Response>(() => {});
+        return new Response(
+          JSON.stringify({
+            data: [summary(1), summary(2), summary(3)],
+            pagination: { page: 1, pageSize: 25, total: 7 },
+            classCounts: { agent: 5, network: 0, manual: 2 },
+            appliedSort: null,
+            evaluatedAt: new Date(0).toISOString(),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/devices/query/export') {
+        exports.push(body as ExportBody);
+        return csv();
+      }
+      return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+    });
+    const props: DeviceListViewProps = { context: { scope: 'all' }, handlers: { reboot: vi.fn() }, messagingEnabled: false };
+    const { rerender } = render(<DeviceListView {...props} />);
+    await openExport();
+    expect(await screen.findByTestId(`${LIST}-export-matching`)).toHaveTextContent('All matching (7)');
+    expect(screen.getByTestId('device-class-segment')).toBeInTheDocument();
+
+    // The menu is still open when the source changes.
+    rerender(<DeviceListView {...props} include={[{ name: 'onedrive', args: {} }]} />);
+    await waitFor(() => expect(queries).toHaveLength(2));
+
+    expect(screen.queryByText('All matching (7)')).toBeNull();
+    // Whatever is still on screen, choosing it sends nothing of the first source.
+    for (const item of ['page', 'matching']) {
+      const stale = screen.queryByTestId(`${LIST}-export-${item}`);
+      if (stale) fireEvent.click(stale);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(exports).toEqual([]);
+    // No page of the new source yet: as before the first page, no menu and no counts.
+    expect(screen.queryByTestId(`${LIST}-export`)).toBeNull();
+    expect(screen.queryByTestId('device-class-segment')).toBeNull();
+    expect(exports).toEqual([]);
+  });
+});
