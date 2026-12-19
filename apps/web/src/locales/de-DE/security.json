@@ -2374,6 +2374,7 @@
       "os": "Betriebssystem",
       "status": "Status"
     },
+    "windowsOnlyNotice": "Das Anwenden ist nur für Windows-Baselines verfügbar, daher ist „Änderungen anzeigen“ für diese Baseline deaktiviert.",
     "selectedDevices": "{{selected}} von {{total}} Geräten ausgewählt",
     "actions": {
       "previewChanges": "Vorschau der Änderungen",

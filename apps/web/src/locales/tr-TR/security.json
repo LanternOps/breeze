@@ -2374,6 +2374,7 @@
       "os": "İşletim Sistemi",
       "status": "Durum"
     },
+    "windowsOnlyNotice": "Uygulama yalnızca Windows temel çizgileri için kullanılabilir; bu nedenle bu temel çizgi için Değişiklikleri Önizle devre dışıdır.",
     "selectedDevices": "{{selected}} / {{total}} cihaz seçildi",
     "actions": {
       "previewChanges": "Değişiklikleri Önizle",

@@ -52,7 +52,7 @@ describe('BaselineApplyTab device options', () => {
         ? response({ skipped: [{ deviceId: 'device-1', hostname: 'zzz-baseline-device', reason: 'OS mismatch (linux)' }] })
         : base(input, init));
     render(<BaselineApplyTab baseline={{
-      id: 'baseline-1', orgId: 'org-1', name: 'Linux baseline', osType: 'linux',
+      id: 'baseline-1', orgId: 'org-1', name: 'Windows baseline', osType: 'windows',
       profile: 'cis_l1', settings: {}, isActive: true, createdBy: null,
       createdAt: '2026-08-24T00:00:00.000Z', updatedAt: '2026-08-24T00:00:00.000Z',
     }} />);
@@ -60,6 +60,32 @@ describe('BaselineApplyTab device options', () => {
     fireEvent.click(screen.getByRole('button', { name: /preview changes/i }));
 
     expect(await screen.findByRole('link', { name: 'zzz-baseline-device' })).toHaveAttribute('href', '/devices/device-1');
+  });
+
+  it('says apply is Windows only on a non-Windows baseline, disables Preview and sends nothing', async () => {
+    render(<BaselineApplyTab baseline={{
+      id: 'baseline-1', orgId: 'org-1', name: 'Linux baseline', osType: 'linux',
+      profile: 'cis_l1', settings: {}, isActive: true, createdBy: null,
+      createdAt: '2026-08-24T00:00:00.000Z', updatedAt: '2026-08-24T00:00:00.000Z',
+    }} />);
+
+    const notice = await screen.findByText(/only available for Windows baselines/i);
+    const preview = screen.getByRole('button', { name: /preview changes/i });
+    expect(preview).toBeDisabled();
+    expect(preview).toHaveAttribute('aria-describedby', notice.parentElement!.id);
+    fireEvent.click(preview);
+    expect(fetchMock.mock.calls.some(([input]) => String(input) === '/audit-baselines/apply')).toBe(false);
+  });
+
+  it('shows no Windows-only notice on a Windows baseline', async () => {
+    render(<BaselineApplyTab baseline={{
+      id: 'baseline-1', orgId: 'org-1', name: 'Windows baseline', osType: 'windows',
+      profile: 'cis_l1', settings: {}, isActive: true, createdBy: null,
+      createdAt: '2026-08-24T00:00:00.000Z', updatedAt: '2026-08-24T00:00:00.000Z',
+    }} />);
+    await screen.findByRole('button', { name: /preview changes/i });
+    expect(screen.queryByText(/only available for Windows baselines/i)).toBeNull();
+    expect(screen.getByRole('button', { name: /preview changes/i })).not.toHaveAttribute('aria-describedby');
   });
 });
 
