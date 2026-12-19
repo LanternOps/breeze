@@ -182,6 +182,46 @@ describe('ObjectList: loading, states and paging', () => {
     expect(calls[2]!.query.sort).toEqual({ key: 'kind', dir: 'desc' });
   });
 
+  it('a sort changed from a later page goes back to page 1, in one request (#14316)', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    await settle(calls[1]!, { rows: fruits(50, 50), total: null });
+    fireEvent.click(screen.getByTestId('fruit-list-table-sort-kind'));
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.query).toMatchObject({ page: 1, sort: { key: 'kind', dir: 'asc' } });
+    expect(window.location.hash).not.toContain('page=');
+  });
+
+  it('a sort chosen in the cards from a later page goes back to page 1 (#14316)', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    await settle(calls[1]!, { rows: fruits(50, 50), total: null });
+    fireEvent.change(screen.getByTestId('fruit-list-cards-sort'), { target: { value: 'kind:desc' } });
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.query).toMatchObject({ page: 1, sort: { key: 'kind', dir: 'desc' } });
+    expect(window.location.hash).not.toContain('page=');
+  });
+
+  it('a deep link to page 2 with a saved sort still opens page 2 (#14316)', async () => {
+    window.localStorage.setItem(
+      'breeze.list.u1.fruit',
+      JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }, { id: 'kind', visible: true }], pageSize: 50, sort: { key: 'kind', dir: 'desc' } }),
+    );
+    window.history.replaceState(null, '', '/fruit#page=2');
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    // The saved sort is written into the link, and the page it named is kept.
+    expect(window.location.hash).toContain('sort=kind.desc');
+    expect(window.location.hash).toContain('page=2');
+    expect(calls.every((c) => c.query.page === 2)).toBe(true);
+    expect(calls.at(-1)!.query).toMatchObject({ page: 2, sort: { key: 'kind', dir: 'desc' } });
+  });
+
   it('writes the effective page size into the hash so a copied link carries it', async () => {
     const { source, calls } = serverSource();
     renderList({ source });

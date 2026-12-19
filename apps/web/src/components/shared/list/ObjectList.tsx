@@ -370,11 +370,13 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const sortToSave = useRef<ListSort | null | undefined>(undefined);
   const setSort = (key: string) => {
     const next: ListSort = sort?.key === key && sort.dir === 'asc' ? { key, dir: 'desc' } : { key, dir: 'asc' };
-    update({ sort: next });
+    // Another order starts at page 1. Only here, not in the hash state: the saved
+    // sort written into a deep link on load must keep the page it names.
+    update({ sort: next, page: 1 });
     sortToSave.current = next;
   };
   const setCardSort = (next: ListSort | null) => {
-    update({ sort: next });
+    update({ sort: next, page: 1 });
     sortToSave.current = next;
   };
   const shownSort = data.shownState?.sort;
