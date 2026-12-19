@@ -137,6 +137,29 @@ describe('withReadinessProbeDbContext (#14533)', () => {
     await expect(db.withReadinessProbeDbContext(async () => 'next', { acquireTimeoutMs: 1_000 })).resolves.toBe('next');
   });
 
+  it('a probe abandoned at its prologue keeps the hold until its transaction settles', async () => {
+    // The caller is answered (prologue timeout) while the transaction is still
+    // open on a connection that does not answer: a frozen database.
+    process.env.DB_POOL_MAX = '10';
+    process.env.DB_ACCESS_CONTEXT_PROLOGUE_TIMEOUT_MS = '1000';
+    let finishPrologue!: () => void;
+    const hungTx = { execute: vi.fn(() => new Promise((resolve) => { finishPrologue = () => resolve([]); })) };
+    transactionImpl.mockImplementationOnce(async (fn: (t: unknown) => Promise<unknown>) => fn(hungTx));
+    transactionImpl.mockImplementation(async (fn: (t: unknown) => Promise<unknown>) => fn(okTx()));
+    const db = await import('./index');
+
+    const first = db.withReadinessProbeDbContext(async () => 'never', { acquireTimeoutMs: 1_000 });
+    const answered = expect(first).rejects.toBeInstanceOf(db.DbAccessContextPrologueTimeoutError);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await answered;
+    await expect(db.withReadinessProbeDbContext(async () => 'x', { acquireTimeoutMs: 1_000 }))
+      .rejects.toBeInstanceOf(db.ReadinessProbeBusyError);
+
+    finishPrologue();
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(db.withReadinessProbeDbContext(async () => 'next', { acquireTimeoutMs: 1_000 })).resolves.toBe('next');
+  });
+
   it('gives up waiting for a permit at its own acquisition deadline, and the next probe may wait again', async () => {
     // P = 1: no reserves, so a background holder keeps the probe waiting.
     process.env.DB_POOL_MAX = '1';
