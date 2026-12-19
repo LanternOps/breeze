@@ -276,7 +276,10 @@ export default function SitePoliciesTab({ site }: { site: { id: string; orgId: s
             getRowLabel={(a) => a.policyName}
             rowSelection={false}
             actions={actions}
-            states={{ empty: <p className="py-6 text-center text-sm text-muted-foreground">{t('siteDetailPage.policies.empty')}</p> }}
+            states={{
+              // A failed read is not "nothing assigned": the banner above says so.
+              empty: assignmentsError ? <span /> : <p className="py-6 text-center text-sm text-muted-foreground">{t('siteDetailPage.policies.empty')}</p>,
+            }}
             testId="site-policies"
           />
         </div>

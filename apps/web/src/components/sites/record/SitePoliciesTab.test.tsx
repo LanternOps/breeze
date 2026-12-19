@@ -64,6 +64,7 @@ describe('SitePoliciesTab', () => {
     render(<SitePoliciesTab site={site} />);
     expect(await screen.findByTestId('site-policies-load-error')).toBeInTheDocument();
     expect(screen.getByTestId('site-policy-assign')).toBeInTheDocument();
+    expect(screen.queryByText('No configuration policies assigned to this site yet.')).toBeNull();
     route();
     fireEvent.click(screen.getByTestId('site-policies-load-retry'));
     await waitFor(() => expect(screen.queryByTestId('site-policies-load-error')).toBeNull());
