@@ -638,6 +638,9 @@
       "nodeAdded": "Knoten hinzugefügt",
       "nodeRemoved": "Knoten entfernt"
     },
+    "status": {
+      "warning": "Warnung"
+    },
     "title": "Netzwerktopologie",
     "tryAgain": "Versuchen Sie es erneut",
     "vlan": "VLAN {{vlan}}",

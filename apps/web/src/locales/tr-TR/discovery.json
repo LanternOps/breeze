@@ -638,6 +638,9 @@
       "nodeAdded": "Düğüm eklendi",
       "nodeRemoved": "Düğüm kaldırıldı"
     },
+    "status": {
+      "warning": "Uyarı"
+    },
     "title": "Ağ Topolojisi",
     "tryAgain": "Tekrar deneyin",
     "vlan": "Sanal LAN {{vlan}}",
