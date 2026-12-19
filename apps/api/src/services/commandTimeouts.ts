@@ -350,7 +350,7 @@ export function getCommandTimeoutMs(
   if (commandType === CommandTypes.BACKUP_RESTORE) {
     const elapsed = (payload?.restoreProgress as { elapsedMs?: unknown } | undefined)?.elapsedMs;
     const offset = typeof elapsed === 'number' && Number.isSafeInteger(elapsed) && elapsed > 0 ? elapsed : 0;
-    return Math.min(FILE_RESTORE_MAX_MS, offset + THIRTY_MINUTES + FIVE_MINUTES);
+    return Math.min(FILE_RESTORE_MAX_MS, offset + THIRTY_MINUTES) + FIVE_MINUTES;
   }
   if (SHORT_TIMEOUT_TYPES.has(commandType)) return FIVE_MINUTES;
   if (MEDIUM_TIMEOUT_TYPES.has(commandType)) return THIRTY_MINUTES;

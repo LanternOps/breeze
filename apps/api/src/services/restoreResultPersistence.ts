@@ -1,3 +1,4 @@
+import { STORAGE_SESSION_MAX_BATCH, STORAGE_SESSION_REFRESH_INTERVAL_SECONDS } from './backupStorageSessionBudget';
 import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { backupStorageSessions, deviceCommands, devices, restoreJobs } from '../db/schema';
@@ -122,7 +123,7 @@ export function buildRestoreResultMetadata(
 
   // How many failedFiles / warnings entries were left out to fit the result
   // limits (agent or validator); kept only as non-negative integers.
-  for (const key of ['failedFilesOmitted', 'warningsOmitted']) {
+  for (const key of ['failedFilesOmitted', 'warningsOmitted', 'securityDescriptorQuarantinedPathsOmitted']) {
     const value = restoreData[key];
     if (typeof value === 'number' && Number.isInteger(value) && value >= 0) {
       metadata[key] = value;
@@ -132,7 +133,15 @@ export function buildRestoreResultMetadata(
   if (metadata.securityDescriptorQuarantinedPaths !== undefined) {
     const bounded = boundQuarantinedPaths(metadata.securityDescriptorQuarantinedPaths);
     if (bounded === undefined) delete metadata.securityDescriptorQuarantinedPaths;
-    else metadata.securityDescriptorQuarantinedPaths = bounded;
+    else {
+      const dropped = Array.isArray(metadata.securityDescriptorQuarantinedPaths)
+        ? metadata.securityDescriptorQuarantinedPaths.length - bounded.length : 0;
+      if (dropped > 0) {
+        metadata.securityDescriptorQuarantinedPathsOmitted =
+          Number(metadata.securityDescriptorQuarantinedPathsOmitted ?? 0) + dropped;
+      }
+      metadata.securityDescriptorQuarantinedPaths = bounded;
+    }
   }
 
   if (result.error && metadata.error === undefined) {
@@ -179,8 +188,8 @@ export async function applyRestoreProgress(
   agentId: string, commandId: string, files: number, bytes: number, phase?: string,
   current = 0, bytesProcessed = 0,
 ): Promise<boolean> {
-  // Serialize competing frames without fetching or replacing the restore
-  // request (which may include a large selection). Preserve executed_at.
+  // Lock the command and fetch only progress. jsonb_set preserves selectedPaths
+  // and other keys, though PostgreSQL still writes a new jsonb value.
   const [command] = await db.select({
     deviceId: deviceCommands.deviceId,
     executedAt: deviceCommands.executedAt,
@@ -207,28 +216,51 @@ export async function applyRestoreProgress(
   const safePhase = phase && /^[a-z_]{1,64}$/.test(phase) ? phase : 'restoring';
   const prior = command.restoreProgress;
   const previous = (key: string) => typeof prior?.[key] === 'number' ? prior[key] : 0;
-  const samePhase = prior?.phase === safePhase;
-  if (samePhase && current <= previous('current') && bytesProcessed <= previous('bytesProcessed')
+  // Current has different units across phases. Remember each phase's
+  // high-water mark for this file, including legacy single-phase frames.
+  const phases: Record<string, number> = {};
+  if (files <= previous('filesRestored')) {
+    if (typeof prior?.phase === 'string') phases[prior.phase] = previous('current');
+    if (prior?.phaseCurrent && typeof prior.phaseCurrent === 'object') {
+      for (const [name, value] of Object.entries(prior.phaseCurrent)) {
+        if (typeof value === 'number') phases[name] = value;
+      }
+    }
+  }
+  const seen = Object.hasOwn(phases, safePhase);
+  if (seen && current <= phases[safePhase]! && bytesProcessed <= previous('bytesProcessed')
     && files <= previous('filesRestored') && bytes <= previous('bytesRestored')) return false;
 
   const restoreProgress = {
     phase: safePhase,
-    current: samePhase ? Math.max(current, previous('current')) : current,
+    current: Math.max(current, seen ? phases[safePhase]! : 0),
+    phaseCurrent: { ...phases, [safePhase]: Math.max(current, seen ? phases[safePhase]! : 0) },
     bytesProcessed: Math.max(bytesProcessed, previous('bytesProcessed')),
     filesRestored: Math.max(files, previous('filesRestored')),
     bytesRestored: Math.max(bytes, previous('bytesRestored')),
     elapsedMs: Math.max(elapsedMs, previous('elapsedMs')),
   };
   await db.update(deviceCommands)
-    .set({ payload: sql`coalesce(${deviceCommands.payload}, '{}'::jsonb)
-      || jsonb_build_object('restoreProgress', ${JSON.stringify(restoreProgress)}::jsonb)` })
+    .set({ payload: sql`jsonb_set(coalesce(${deviceCommands.payload}, '{}'::jsonb),
+      '{restoreProgress}', ${JSON.stringify(restoreProgress)}::jsonb)` })
     .where(eq(deviceCommands.id, commandId));
 
   // The read session has an independent deadline. Never renew a lease
   // here or revive a session that already ended.
   const deadline = new Date(start + getCommandTimeoutMs('backup_restore', { restoreProgress }));
+  // Subtract rounded lifetime totals, never round each frame up to a batch.
+  const next = sql`${deadline.toISOString()}::timestamptz`;
+  const rounds = (end: ReturnType<typeof sql>) => sql`greatest(1, ceil(
+    extract(epoch from (${end} - ${backupStorageSessions.createdAt})) / ${STORAGE_SESSION_REFRESH_INTERVAL_SECONDS}
+  )::integer)`;
+  const extra = sql`${STORAGE_SESSION_MAX_BATCH}::integer *
+    (${rounds(next)} - ${rounds(sql`${backupStorageSessions.deadline}`)})`;
   await db.update(backupStorageSessions)
-    .set({ deadline: sql`greatest(${backupStorageSessions.deadline}, ${deadline.toISOString()}::timestamptz)` })
+    .set({
+      deadline: sql`greatest(${backupStorageSessions.deadline}, ${next})`,
+      maxCalls: sql`${backupStorageSessions.maxCalls} + ${extra}`,
+      maxResolvedObjects: sql`${backupStorageSessions.maxResolvedObjects} + ${extra}`,
+    })
     .where(and(
       eq(backupStorageSessions.commandId, commandId),
       eq(backupStorageSessions.deviceId, command.deviceId),
@@ -236,6 +268,7 @@ export async function applyRestoreProgress(
       isNull(backupStorageSessions.revokedAt),
       gt(backupStorageSessions.expiresAt, now),
       gt(backupStorageSessions.deadline, now),
+      sql`${backupStorageSessions.deadline} < ${next}`,
     ));
 
   const [job] = await db.update(restoreJobs)

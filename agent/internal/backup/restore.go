@@ -44,6 +44,28 @@ func (r restoreProgressReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
+// io.Copy selects WriteTo before ReaderFrom. Keep the real staging file
+// visible beneath CopyN's LimitedReader for kernel-assisted file copies.
+func (r restoreProgressReader) WriteTo(dst io.Writer) (int64, error) {
+	if r.phase != "installing" {
+		return io.Copy(dst, struct{ io.Reader }{r})
+	}
+	var total int64
+	for {
+		n, err := io.CopyN(dst, r.Reader, 64<<20)
+		if n > 0 {
+			total += n
+			r.report(r.phase, n)
+		}
+		if err == io.EOF {
+			return total, nil
+		}
+		if err != nil {
+			return total, err
+		}
+	}
+}
+
 func restoreReader(ctx context.Context, phase string) func(io.Reader) io.Reader {
 	if ctx == nil {
 		return nil
@@ -102,12 +124,14 @@ type RestoreConfig struct {
 
 // RestoreResult tracks the outcome of a restore.
 type RestoreResult struct {
-	SnapshotID    string   `json:"snapshotId"`
-	Status        string   `json:"status"` // completed, partial, failed
-	FilesRestored int      `json:"filesRestored"`
-	BytesRestored int64    `json:"bytesRestored"`
-	FilesFailed   int      `json:"filesFailed"`
-	FailedFiles   []string `json:"failedFiles,omitempty"`
+	SnapshotID         string   `json:"snapshotId"`
+	Status             string   `json:"status"` // completed, partial, failed
+	FilesRestored      int      `json:"filesRestored"`
+	BytesRestored      int64    `json:"bytesRestored"`
+	FilesFailed        int      `json:"filesFailed"`
+	FailedFiles        []string `json:"failedFiles,omitempty"`
+	FailedFilesOmitted int      `json:"failedFilesOmitted,omitempty"`
+	WarningsOmitted    int      `json:"warningsOmitted,omitempty"`
 	// FilesNotAttempted counts the entries the run never reached because
 	// its storage session ended (Code storage_session_lost): neither
 	// restored nor failed. The resume state is kept, so running the same
@@ -139,8 +163,9 @@ type RestoreResult struct {
 	// they were restored with the restrictive quarantine descriptor (owner
 	// Administrators; SYSTEM and Administrators only) instead; the paths are
 	// listed in SecurityDescriptorQuarantinedPaths.
-	SecurityDescriptorQuarantined      int      `json:"securityDescriptorQuarantined,omitempty"`
-	SecurityDescriptorQuarantinedPaths []string `json:"securityDescriptorQuarantinedPaths,omitempty"`
+	SecurityDescriptorQuarantined             int      `json:"securityDescriptorQuarantined,omitempty"`
+	SecurityDescriptorQuarantinedPaths        []string `json:"securityDescriptorQuarantinedPaths,omitempty"`
+	SecurityDescriptorQuarantinedPathsOmitted int      `json:"securityDescriptorQuarantinedPathsOmitted,omitempty"`
 }
 
 // ProgressFunc is called after each file is restored.
@@ -471,15 +496,15 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		}
 	}
 	defer func() {
-		failures.finish(&result.FailedFiles)
-		quarantined.finish(&result.SecurityDescriptorQuarantinedPaths)
-		warnings.finish(&result.Warnings)
+		result.FailedFilesOmitted = failures.omitted
+		result.SecurityDescriptorQuarantinedPathsOmitted = quarantined.omitted
+		result.WarningsOmitted = warnings.omitted
 	}()
 	applyOwnership := restoreCanApplyOwnership()
 	ownershipWarned := false
 	defer func() {
 		if ownershipWarned {
-			result.Warnings = append(result.Warnings, "ownership/special mode bits not applied: restore is not running as root")
+			result.Warnings = append([]string{"ownership/special mode bits not applied: restore is not running as root"}, result.Warnings...)
 		}
 	}()
 	warnOwnership := func() {
@@ -814,7 +839,15 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 	trimDetails()
 	priorWarnings := len(result.Warnings)
 	junctionsSkipped := restoreJunctions(targetBase, junctions, cfg.JunctionTargetsAsCaptured, blockedBeneath, result)
-	warnings.protected += len(result.Warnings) - priorWarnings
+	// restoreJunctions puts its unsupported-junction summary last.
+	if junctionsSkipped > 0 && len(result.Warnings) > priorWarnings &&
+		strings.Contains(result.Warnings[len(result.Warnings)-1], " junction(s) not recreated:") {
+		last := len(result.Warnings) - 1
+		summary := result.Warnings[last]
+		copy(result.Warnings[1:], result.Warnings[:last])
+		result.Warnings[0] = summary
+		warnings.protected++
+	}
 	trimDetails()
 
 	if err := drainDirectories(ctx, attrs, func(entry SnapshotFile) error {
@@ -874,7 +907,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		}
 		return result, err
 	}
-	result.Warnings = append(result.Warnings, secDescs.finish()...)
+	result.Warnings = append(secDescs.finish(), result.Warnings...)
 
 	if checkCancelled() {
 		return result, nil
@@ -1858,12 +1891,6 @@ func (d *detailSample) trim(items *[]string) {
 		*items = (*items)[:len(*items)-excess]
 	}
 }
-func (d *detailSample) finish(items *[]string) {
-	if d.omitted > 0 {
-		*items = append(*items, fmt.Sprintf("%d more not listed", d.omitted))
-	}
-}
-
 func newDirectoryPass(order *extsort.Dir, ascending bool) *extsort.Sorter {
 	return order.New(4<<20, func(a, b []byte) bool {
 		x, y := binary.BigEndian.Uint64(a), binary.BigEndian.Uint64(b)
@@ -2004,12 +2031,21 @@ func guardStagedRestore(ctx context.Context, g *originalsGuard, groups []*entryS
 // Keep transient indexes separate from resume data. The OS releases the
 // ownership lock on a crash, including when another helper is still alive.
 func newRestoreScratch(root string) (string, func(), error) {
-	dir, err := os.MkdirTemp(root, "restore-scratch-*")
+	dir, err := os.MkdirTemp(root, "restore-run-*")
 	if err != nil {
 		return "", nil, extsort.WriteError(root, 0, err)
 	}
+	// Publish only after locking. Older sweepers do not recognize this
+	// prefix. No rename of a directory containing an open Windows file.
 	release, err := AcquireFileLock(filepath.Join(dir, "owner"))
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "ready"), nil, 0600)
+		if err != nil {
+			release()
+		}
+	}
 	if err != nil {
+		_ = os.RemoveAll(dir)
 		return "", nil, extsort.WriteError(root, 0, err)
 	}
 	return dir, func() { release(); _ = os.RemoveAll(dir) }, nil
@@ -2032,9 +2068,9 @@ func CleanupRestoreScratch(configured string) {
 }
 
 // A stopped restore can leave many staged objects. Scan a page at a time.
-func restoreScratchEntries(dir string) iter.Seq[os.DirEntry] {
+func restoreScratchEntries(dir *os.Root) iter.Seq[os.DirEntry] {
 	return func(yield func(os.DirEntry) bool) {
-		f, err := os.Open(dir)
+		f, err := dir.Open(".")
 		if err != nil {
 			return
 		}
@@ -2059,49 +2095,90 @@ func sweepRestoreScratch(root string) {
 		suffix, ok := strings.CutPrefix(name, prefix)
 		return ok && suffix != "" && strings.Trim(suffix, "0123456789") == ""
 	}
-	remove := func(path string) {
-		if err := os.RemoveAll(path); err != nil {
+	checked, err := securefs.PrivateDirInfo(root)
+	if err != nil {
+		return
+	}
+	leaf, err := os.OpenRoot(root)
+	if err != nil {
+		return
+	}
+	defer leaf.Close()
+	if verifySpoolRoot(leaf, checked) != nil {
+		return
+	}
+	// Legacy helpers may still be finishing a seven-day restore.
+	cutoff := time.Now().Add(-8 * 24 * time.Hour)
+	remove := func(parent *os.Root, name string) {
+		if err := parent.RemoveAll(name); err != nil {
 			slog.Warn("Breeze could not remove temporary restore files. It will retry on the next restore.", "error", err)
 		}
 	}
-	for e := range restoreScratchEntries(root) {
-		name := e.Name()
-		path := filepath.Join(root, name)
-		switch {
-		case e.IsDir() && matches(name, "restore-scratch-"):
-			// Only claim an existing owner file. A creator may still be opening it.
-			owner := filepath.Join(path, "owner")
-			if _, err := os.Lstat(owner); err != nil {
+	var sweep func(*os.Root, int)
+	sweep = func(parent *os.Root, depth int) {
+		for e := range restoreScratchEntries(parent) {
+			name := e.Name()
+			if depth == 3 && !matches(name, "restore-index-") {
 				continue
 			}
-			if release, err := acquireFileLock(owner, func() (*os.File, error) {
-				return os.OpenFile(owner, os.O_RDWR|lockOpenNoFollow, 0)
-			}); err == nil {
-				release()
-				remove(path)
+			info, err := parent.Lstat(name)
+			if err != nil || info.Mode()&os.ModeSymlink != 0 || isReparsePoint(info) {
+				continue
 			}
-		case e.IsDir() && matches(name, "restore-order-"):
-			remove(path)
-		case e.Type().IsRegular() && (matches(name, "restore-entries-") || matches(name, "restore-index-")):
-			remove(path)
-		case e.IsDir() && name == "staging":
-			for snap := range restoreScratchEntries(path) {
-				if !snap.IsDir() {
-					continue
+			old := info.ModTime().Before(cutoff)
+			if info.Mode().IsRegular() {
+				if old && ((depth == 0 && matches(name, "restore-entries-")) || ((depth == 0 || depth == 3) && matches(name, "restore-index-"))) {
+					remove(parent, name)
 				}
-				base := filepath.Join(path, snap.Name())
-				for stage := range restoreScratchEntries(base) {
-					if !stage.IsDir() {
-						continue
-					}
-					dir := filepath.Join(base, stage.Name())
-					for file := range restoreScratchEntries(dir) {
-						if file.Type().IsRegular() && matches(file.Name(), "restore-index-") {
-							remove(filepath.Join(dir, file.Name()))
-						}
-					}
-				}
+				continue
+			}
+			if !info.IsDir() || depth == 3 {
+				continue
+			}
+			child, err := parent.OpenRoot(name)
+			if err != nil {
+				continue
+			}
+			if verifySpoolRoot(child, info) != nil {
+				child.Close()
+				continue
+			}
+			discard := false
+			switch {
+			case depth > 0 || name == "staging":
+				sweep(child, depth+1)
+			case matches(name, "restore-order-"):
+				discard = old
+			case matches(name, "restore-scratch-") || matches(name, "restore-run-"):
+				discard = restoreScratchAbandoned(child, filepath.Join(root, name), old)
+			}
+			child.Close()
+			if discard {
+				remove(parent, name)
 			}
 		}
 	}
+	sweep(leaf, 0)
+}
+
+func restoreScratchAbandoned(dir *os.Root, path string, old bool) bool {
+	ready, err := dir.Lstat("ready")
+	if err != nil {
+		if !old || !os.IsNotExist(err) {
+			return false
+		}
+	} else if !ready.Mode().IsRegular() || isReparsePoint(ready) {
+		return false
+	}
+	if _, err := dir.Lstat("owner"); err != nil {
+		return old && os.IsNotExist(err)
+	}
+	release, err := acquireFileLock(filepath.Join(path, "owner"), func() (*os.File, error) {
+		return securefs.OpenRegularInRoot(dir, "owner", true)
+	})
+	if err != nil {
+		return false
+	}
+	release()
+	return true
 }

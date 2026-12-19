@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { boundCriticalResultLists } from './agentCommandResultValidation';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,7 +14,9 @@ vi.mock('../db', () => ({
 }));
 
 vi.mock('../db/schema', () => ({
-  backupStorageSessions: { commandId: 'sessions.commandId', deviceId: 'sessions.deviceId', scope: 'sessions.scope', deadline: 'sessions.deadline', revokedAt: 'sessions.revokedAt', expiresAt: 'sessions.expiresAt' },
+  backupStorageSessions: {
+    maxCalls: 'sessions.maxCalls', maxResolvedObjects: 'sessions.maxResolvedObjects', createdAt: 'sessions.createdAt',
+    commandId: 'sessions.commandId', deviceId: 'sessions.deviceId', scope: 'sessions.scope', deadline: 'sessions.deadline', revokedAt: 'sessions.revokedAt', expiresAt: 'sessions.expiresAt' },
   deviceCommands: { id: 'commands.id', deviceId: 'commands.deviceId', status: 'commands.status', type: 'commands.type', executedAt: 'commands.executedAt', payload: 'commands.payload' },
   restoreJobs: { id: 'restores.id', commandId: 'restores.commandId', deviceId: 'restores.deviceId', status: 'restores.status' },
   backupJobs: {
@@ -753,7 +757,21 @@ describe('file restore progress', () => {
     return chain.where;
   }
 
-  it('ignores repeated counters and stops extending at seven days', async () => {
+  it('accepts a new phase once per file even when phases alternate', async () => {
+    const chain = updateChain([{ id: JOB_UUID }]);
+    vi.mocked(db.update).mockReturnValue(chain as never);
+    let prior: Record<string, unknown> | undefined;
+    for (const [phase, current, applied] of [['checking', 1, true], ['installing', 1, true], ['checking', 1, false], ['checking', 2, true]] as const) {
+      sentRestore(1000, prior);
+      chain.set.mockClear();
+      const result = await applyBackupProgress({ agentId: 'agent-1', commandId: JOB_UUID,
+        progress: { phase, current, filesRestored: 0, bytesRestored: 0 } });
+      expect(result.applied).toBe(applied);
+      if (applied) prior = JSON.parse(String(new PgDialect().sqlToQuery(chain.set.mock.calls[0][0].payload).params.at(-1)));
+    }
+  });
+
+  it('ignores repeated counters and stops after seven days plus reply grace', async () => {
     const progress = { phase: 'checking', current: 10, filesRestored: 1, bytesRestored: 12, bytesProcessed: 300 };
     const send = () => applyBackupProgress({ agentId: 'agent-1', commandId: JOB_UUID, progress });
     const chain = updateChain([{ deviceId: 'device-1' }]);
@@ -762,7 +780,7 @@ describe('file restore progress', () => {
     await send();
     expect(db.update).not.toHaveBeenCalled();
     const week = 7 * 86_400_000;
-    sentRestore(week, { ...progress, elapsedMs: week - 1000 });
+    sentRestore(week + 300_000, { ...progress, elapsedMs: week - 1000 });
     progress.bytesProcessed++;
     await send();
     expect(db.update).not.toHaveBeenCalled();
@@ -772,7 +790,7 @@ describe('file restore progress', () => {
     sentRestore(week - 60_000, { ...progress, bytesProcessed: 300, elapsedMs: week - 61_000 });
     expect((await send()).applied).toBe(true);
     const deadline = new PgDialect().sqlToQuery(chain.set.mock.calls[1][0].deadline).params.at(-1);
-    expect(Date.parse(String(deadline))).toBeLessThanOrEqual(Date.now() + 60_000);
+    expect(Date.parse(String(deadline))).toBeLessThanOrEqual(Date.now() + 360_000);
   });
 
   it('refreshes the command clock and saves completed counts while reading the manifest', async () => {
@@ -796,7 +814,16 @@ describe('file restore progress', () => {
     expect(dialect.sqlToQuery(set.mock.calls[2]![0].targetConfig).params).toContain('reading_manifest');
     expect(set.mock.calls[0]![0]).not.toHaveProperty('executedAt');
     expect(set.mock.calls[0]![0]).toHaveProperty('payload');
-    expect(set).toHaveBeenCalledWith(expect.objectContaining({ deadline: expect.anything() }));
+    expect(dialect.sqlToQuery(set.mock.calls[0]![0].payload).sql).toContain('jsonb_set');
+    const session = set.mock.calls[1]![0];
+    for (const field of ['maxCalls', 'maxResolvedObjects']) {
+      const budget = dialect.sqlToQuery(session[field]);
+      expect(budget.params).toEqual([
+        `sessions.${field}`, 100, expect.any(String), 'sessions.createdAt', 120,
+        'sessions.deadline', 'sessions.createdAt', 120,
+      ]);
+      expect(budget.sql.match(/ceil\(/g)).toHaveLength(2);
+    }
     expect(set).toHaveBeenCalledWith(expect.objectContaining({
       restoredFiles: expect.anything(), restoredSize: expect.anything(), targetConfig: expect.anything(),
     }));
@@ -815,4 +842,17 @@ describe('file restore progress', () => {
     expect(result.applied).toBe(false);
     expect(set).not.toHaveBeenCalled();
   });
+});
+
+it('adds omitted restricted paths to earlier omissions', () => {
+  expect(boundCriticalResultLists({ securityDescriptorQuarantinedPaths: Array(120).fill('x'),
+    securityDescriptorQuarantinedPathsOmitted: 4 })).toMatchObject({ securityDescriptorQuarantinedPathsOmitted: 24 });
+});
+
+it('fences sent restore expiry against the observed progress including missing progress', () => {
+  const source = readFileSync(new URL('../jobs/staleCommandReaper.ts', import.meta.url), 'utf8');
+  const guard = source.slice(source.indexOf('const observedGuard'), source.indexOf('.where(observedGuard)'));
+  expect(guard).toContain('BACKUP_RESTORE');
+  expect(guard).toContain("->'restoreProgress' IS NOT DISTINCT FROM");
+  expect(guard).toContain('?? null');
 });

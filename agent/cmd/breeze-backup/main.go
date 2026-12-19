@@ -321,6 +321,7 @@ func initLogging(cfg *config.Config) func() {
 }
 
 func runBackupHelper() {
+	agentHelper = true
 	if socketPath == "" {
 		socketPath = ipc.DefaultSocketPath()
 	}

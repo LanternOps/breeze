@@ -59,7 +59,7 @@ func TestRestoreSlowPasses(t *testing.T) {
 		t.Fatal(c.result)
 	}
 	for _, phase := range []string{"downloading", "checking", "installing"} {
-		if durations[phase] <= idle {
+		if phase != "installing" && durations[phase] <= idle {
 			t.Errorf("%s finished within one idle window", phase)
 		}
 		if totals[phase] != file.Size {
@@ -109,5 +109,33 @@ func TestRestoreBlockedProgress(t *testing.T) {
 	}}
 	if _, err := RestoreFromSnapshot(p, cfg, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type observedCopy struct {
+	io.Writer
+	fast bool
+}
+
+func (w *observedCopy) ReadFrom(r io.Reader) (int64, error) {
+	if l, ok := r.(*io.LimitedReader); ok {
+		_, w.fast = l.R.(*os.File)
+	}
+	return io.Copy(io.Discard, r)
+}
+func TestInstallCopyProgress(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err = f.Truncate(65 << 20); err != nil {
+		t.Fatal(err)
+	}
+	var chunks []int64
+	w := &observedCopy{Writer: io.Discard}
+	_, err = io.Copy(w, restoreProgressReader{f, "installing", func(_ string, n int64) { chunks = append(chunks, n) }})
+	if err != nil || !w.fast || len(chunks) != 2 || chunks[0] != 64<<20 || chunks[1] != 1<<20 {
+		t.Fatalf("fast=%v chunks=%d err=%v", w.fast, len(chunks), err)
 	}
 }

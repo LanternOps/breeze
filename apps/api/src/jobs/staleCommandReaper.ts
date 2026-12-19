@@ -698,6 +698,10 @@ export async function reapStaleDeviceCommands(): Promise<number> {
         ? and(
             eq(deviceCommands.id, cmd.id),
             eq(deviceCommands.status, 'sent'),
+            cmd.type === CommandTypes.BACKUP_RESTORE
+              ? sql`${deviceCommands.payload}->'restoreProgress' IS NOT DISTINCT FROM
+                  ${JSON.stringify((cmd.payload as Record<string, unknown> | null)?.restoreProgress) ?? null}::jsonb`
+              : undefined,
             cmd.executedAt
               ? eq(deviceCommands.executedAt, cmd.executedAt)
               : isNull(deviceCommands.executedAt),

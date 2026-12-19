@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGuardIndexRefusals(t *testing.T) {
@@ -59,17 +62,22 @@ func TestRestoreDetailCounts(t *testing.T) {
 		if e != nil || r.FilesFailed != 1050 {
 			t.Fatalf("%v %v", e, r.FilesFailed)
 		}
-		if !strings.Contains(strings.Join(r.Warnings, " "), "junction(s) not recreated") {
-			t.Fatal("missing junction warning")
+		if !strings.Contains(strings.Join(r.Warnings[:min(99, len(r.Warnings))], " "), "junction(s) not recreated") {
+			t.Error("missing junction warning")
+		}
+		if sample {
+			if r.FailedFilesOmitted != 26 || r.WarningsOmitted != 26 {
+				t.Error(r.FailedFilesOmitted, r.WarningsOmitted)
+			}
 		}
 		for _, list := range [][]string{r.FailedFiles, r.Warnings} {
-			if sample && !strings.Contains(list[len(list)-1], "26 more") || !sample && len(list) < 1050 {
+			if sample && strings.Contains(list[len(list)-1], "more not listed") || !sample && len(list) < 1050 {
 				t.Errorf("sample=%t length=%d last=%s", sample, len(list), list[len(list)-1])
 			}
 		}
 	}
 	v, e := VerifyIntegrity(p, "pilot")
-	if e != nil || v.FilesFailed != 1050 || !strings.Contains(v.FailedFiles[len(v.FailedFiles)-1], "26 more") {
+	if e != nil || v.FilesFailed != 1050 || len(v.FailedFiles) != 1024 || v.FailedFilesOmitted != 26 {
 		t.Errorf("verify %v %d %d", e, v.FilesFailed, len(v.FailedFiles))
 	}
 }
@@ -90,6 +98,9 @@ func TestRestoreSweepsOnlyScratch(t *testing.T) {
 		t.Fatal(err)
 	}
 	unlock()
+	if err := os.WriteFile(filepath.Join(orphan, "ready"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	CleanupRestoreScratch(cfg.WorkRoot)
 	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
 		t.Fatalf("orphan not removed: %v", err)
@@ -108,6 +119,12 @@ func TestRestoreSweepsOnlyScratch(t *testing.T) {
 	keep := []string{filepath.Join(stage, resumeJournalFile), filepath.Join(stage, "staged-data")}
 	for _, f := range append(stale, keep...) {
 		if err := os.WriteFile(f, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-10 * 24 * time.Hour)
+	for _, f := range append(stale, order) {
+		if err := os.Chtimes(f, old, old); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -225,5 +242,88 @@ func TestStopDuringDirectorySecurity(t *testing.T) {
 	r, err := RestoreFromSnapshotContext(ctx, p, RestoreConfig{SnapshotID: id, TargetPath: t.TempDir(), WorkRoot: t.TempDir()}, nil)
 	if err != nil || len(*calls) != 1 || r.Status != "partial" {
 		t.Fatalf("applied %d, %+v %v", len(*calls), r, err)
+	}
+}
+
+func TestScratchPublicationAndAge(t *testing.T) {
+	root, _, _ := prepareRestoreWorkRoot(t.TempDir())
+	pending := filepath.Join(root, "restore-run-100")
+	missing := filepath.Join(root, "restore-scratch-101")
+	fresh := filepath.Join(root, "restore-index-42")
+	for _, p := range []string{pending, missing} {
+		if err := os.Mkdir(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []string{fresh, filepath.Join(pending, "owner")} {
+		if err := os.WriteFile(p, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-10 * 24 * time.Hour)
+	if err := os.Chtimes(missing, old, old); err != nil {
+		t.Fatal(err)
+	}
+	sweepRestoreScratch(root)
+	for _, p := range []string{fresh, pending} {
+		if _, err := os.Stat(p); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Error("old ownerless folder retained")
+	}
+}
+func TestScratchOwnerLink(t *testing.T) {
+	root, _, _ := prepareRestoreWorkRoot(t.TempDir())
+	dir, err := os.MkdirTemp(root, "restore-scratch-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "file")
+	if err = os.WriteFile(target, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "ready"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Symlink(target, filepath.Join(dir, "owner")); err != nil {
+		t.Skip(err)
+	}
+	sweepRestoreScratch(root)
+	if _, err = os.Stat(dir); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestScratchStagingLink(t *testing.T) {
+	root, _, err := prepareRestoreWorkRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	stage := filepath.Join(outside, "snapshot", "stage")
+	if err = os.MkdirAll(stage, 0700); err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(stage, "restore-index-123")
+	if err = os.WriteFile(index, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-10 * 24 * time.Hour)
+	if err = os.Chtimes(index, old, old); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "staging")
+	if runtime.GOOS == "windows" {
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, outside).CombinedOutput(); err != nil {
+			t.Fatalf("junction: %v %s", err, out)
+		}
+	} else if err = os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	sweepRestoreScratch(root)
+	if _, err = os.Stat(index); err != nil {
+		t.Fatal(err)
 	}
 }

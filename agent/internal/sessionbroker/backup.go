@@ -1062,25 +1062,26 @@ const restoreMaxDuration = 7 * 24 * time.Hour
 // restoreWait is private to one pending request on one helper session.
 // Only the most recent completed counts are needed if the helper goes away.
 type restoreWait struct {
-	last               time.Time
-	phase              string
-	current, processed int64
-	files              int
-	bytes              int64
+	last         time.Time
+	phaseCurrent map[string]int64
+	processed    int64
+	files        int
+	bytes        int64
 }
 
 // observe runs under the owning session's mutex.
 func (w *restoreWait) observe(p backupipc.BackupProgress) {
 	// Current uses phase-specific units. Completed counts and
 	// cumulative I/O never go backwards, even on a late frame.
-	if p.Phase != w.phase || p.Current > w.current || p.BytesProcessed > w.processed ||
+	if w.phaseCurrent == nil || (p.FilesRestored != nil && *p.FilesRestored > w.files) {
+		w.phaseCurrent = make(map[string]int64)
+	}
+	prior, seen := w.phaseCurrent[p.Phase]
+	if !seen || p.Current > prior || p.BytesProcessed > w.processed ||
 		(p.FilesRestored != nil && *p.FilesRestored > w.files) ||
 		(p.BytesRestored != nil && *p.BytesRestored > w.bytes) {
 		w.last = time.Now()
-		if w.phase != p.Phase {
-			w.phase, w.current = p.Phase, 0
-		}
-		w.current = max(w.current, p.Current)
+		w.phaseCurrent[p.Phase] = max(prior, p.Current)
 		w.processed = max(w.processed, p.BytesProcessed)
 		if p.FilesRestored != nil {
 			w.files = max(w.files, *p.FilesRestored)
@@ -1118,7 +1119,7 @@ func (s *Session) awaitRestore(id string, ch chan *ipc.Envelope, done <-chan str
 				reason = "restore duration limit"
 				msg = "The restore reached its limit of 7 days. Breeze requested a stop. Check the restored files and resume the remaining work."
 			}
-			if resp := s.abandonPending(id, backupipc.TypeBackupCommand, ch, reason, "idle", idle.String()); resp != nil {
+			if resp := s.abandonPending(id, backupipc.TypeBackupCommand, ch, reason, "elapsed", time.Since(start).String()); resp != nil {
 				return resp, nil
 			}
 			go cancelTimedOutBackupCommand(s, id)

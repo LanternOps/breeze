@@ -78,3 +78,51 @@ func TestRestoreTimeoutCancelsHelper(t *testing.T) {
 		t.Fatal("stop did not drain")
 	}
 }
+
+func TestLateRestoreCallback(t *testing.T) {
+	cfg := backup.RestoreConfig{}
+	stop := startRestoreProgress(&cfg, nil, "restore")
+	stop()
+	cfg.OnProgress("checking", 1, 1, "", 1, 1, 1)
+}
+
+func TestHelperVerifyRoot(t *testing.T) {
+	old := agentHelper
+	defer func() { agentHelper = old }()
+	if verifyOptions(new(ipc.Conn), "id", "verifying", 0).WorkRoot != "" {
+		t.Error("standalone uses state")
+	}
+	agentHelper = true
+	for _, phase := range []string{"verifying", "test_restore"} {
+		if verifyOptions(nil, "id", phase, 0).WorkRoot != backupRestoreWorkRoot() {
+			t.Error(phase)
+		}
+	}
+}
+
+func TestMillionRestoreDetails(t *testing.T) {
+	const total = 1000000
+	paths := make([]string, 1024)
+	for i := range paths {
+		paths[i] = "file"
+	}
+	warnings := append([]string{"junctions", "ownership", "security"}, paths...)
+	omitted := total - len(paths)
+	body := &backup.RestoreResult{
+		Status: "failed", FilesFailed: total, FailedFiles: paths, FailedFilesOmitted: omitted,
+		Warnings: warnings, WarningsOmitted: omitted,
+		SecurityDescriptorQuarantined: total, SecurityDescriptorQuarantinedPaths: paths,
+		SecurityDescriptorQuarantinedPathsOmitted: omitted,
+	}
+	out, _, _ := fitBackupResultForCommand("backup_restore", marshalRestoreResult(body, nil))
+	var result backup.RestoreResult
+	if err := json.Unmarshal([]byte(out.Stdout), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.FilesFailed != total || result.FailedFilesOmitted != 999000 || result.WarningsOmitted != total-96 || result.SecurityDescriptorQuarantinedPathsOmitted != 999900 {
+		t.Fatalf("omitted %d failures, %d warnings, %d restricted paths", result.FailedFilesOmitted, result.WarningsOmitted, result.SecurityDescriptorQuarantinedPathsOmitted)
+	}
+	if len(result.Warnings) < 3 || result.Warnings[0] != "junctions" || result.Warnings[1] != "ownership" || result.Warnings[2] != "security" {
+		t.Fatal("missing summaries")
+	}
+}

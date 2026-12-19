@@ -37,10 +37,12 @@ type VerifyResult struct {
 	// on because its time budget ran out (#6598) or its storage session ended
 	// (Code storage_session_lost). Non-zero means Status is never `passed`
 	// and Error says how far the run got and why.
-	FilesUnchecked int      `json:"filesUnchecked,omitempty"`
-	SizeBytes      int64    `json:"sizeBytes"`
-	DurationMs     int64    `json:"durationMs"`
-	FailedFiles    []string `json:"failedFiles,omitempty"`
+	FilesUnchecked     int      `json:"filesUnchecked,omitempty"`
+	SizeBytes          int64    `json:"sizeBytes"`
+	DurationMs         int64    `json:"durationMs"`
+	FailedFiles        []string `json:"failedFiles,omitempty"`
+	FailedFilesOmitted int      `json:"failedFilesOmitted,omitempty"`
+	WarningsOmitted    int      `json:"warningsOmitted,omitempty"`
 	// Warnings carries advisory notes that did not fail a file — currently
 	// only a size/checksum mismatch on a Volatile entry (#5581): the source
 	// kept changing while it was backed up, so the manifest describes the
@@ -65,6 +67,8 @@ type TestRestoreResult struct {
 	RestorePath        string   `json:"restorePath"`
 	CleanedUp          bool     `json:"cleanedUp"`
 	FailedFiles        []string `json:"failedFiles,omitempty"`
+	FailedFilesOmitted int      `json:"failedFilesOmitted,omitempty"`
+	WarningsOmitted    int      `json:"warningsOmitted,omitempty"`
 	// Warnings carries advisory notes that did not fail a file — see
 	// VerifyResult.Warnings.
 	Warnings []string `json:"warnings,omitempty"`
@@ -131,7 +135,7 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 	result.Warnings = append(result.Warnings, manifestWarnings...)
 	var failures, warnings detailSample
 	warnings.protected = len(result.Warnings)
-	defer func() { failures.finish(&result.FailedFiles); warnings.finish(&result.Warnings) }()
+	defer func() { result.FailedFilesOmitted = failures.omitted; result.WarningsOmitted = warnings.omitted }()
 
 	// Verify each file by downloading through the provider, several at once.
 	// Each worker writes only its own outcomes[i]; runFileChecks returns after
@@ -247,7 +251,7 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 		if result.Status == "passed" {
 			result.Status = "partial"
 		}
-		result.Warnings = append(result.Warnings, incompleteSnapshotWarning(snapshot))
+		result.Warnings = append([]string{incompleteSnapshotWarning(snapshot)}, result.Warnings...)
 		log.Warn("snapshot manifest reports files that never uploaded; verification cannot be a pass",
 			"phase", "verify", "snapshotId", snapshotID,
 			"incompleteFiles", snapshot.IncompleteFiles,
@@ -478,7 +482,7 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 	result.Warnings = append(result.Warnings, manifestWarnings...)
 	var failures, warnings detailSample
 	warnings.protected = len(result.Warnings)
-	defer func() { failures.finish(&result.FailedFiles); warnings.finish(&result.Warnings) }()
+	defer func() { result.FailedFilesOmitted = failures.omitted; result.WarningsOmitted = warnings.omitted }()
 
 	// Create a fresh, unguessable directory for every run. The parent is
 	// restricted to the privileged agent account by prepareRestoreWorkRoot.
@@ -627,7 +631,7 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 		if result.Status == "passed" {
 			result.Status = "partial"
 		}
-		result.Warnings = append(result.Warnings, incompleteSnapshotWarning(snapshot))
+		result.Warnings = append([]string{incompleteSnapshotWarning(snapshot)}, result.Warnings...)
 		log.Warn("snapshot manifest reports files that never uploaded; test restore cannot be a pass",
 			"phase", "restore", "snapshotId", snapshotID,
 			"incompleteFiles", snapshot.IncompleteFiles,

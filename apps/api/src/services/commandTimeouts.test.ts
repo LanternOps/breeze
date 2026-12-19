@@ -56,7 +56,7 @@ describe('command timeouts', () => {
     const DAY = 24 * 60 * 60 * 1000;
     const timeout = (elapsedMs: number) => getCommandTimeoutMs(CommandTypes.BACKUP_RESTORE, { restoreProgress: { elapsedMs } });
     expect(timeout(DAY)).toBe(DAY + 35 * 60_000);
-    expect(timeout(7 * DAY - 1)).toBe(7 * DAY);
+    expect(timeout(7 * DAY - 1)).toBe(7 * DAY + 5 * 60_000);
     expect(getCommandTimeoutMs(CommandTypes.BACKUP_RESTORE)).toBe(35 * 60 * 1000);
     expect(getCommandUndeliveredTimeoutMs(CommandTypes.BACKUP_RESTORE)).toBe(30 * 60 * 1000);
     // #6415: whole-machine restores measured 1 h 57 m / 2 h 41 m / 3 h 15 m in

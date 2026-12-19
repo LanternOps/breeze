@@ -2,6 +2,9 @@ package sessionbroker
 
 import (
 	"encoding/json"
+	"os"
+	"os/exec"
+
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -86,6 +89,17 @@ func TestRestoreWaitFollowsProgressAndStopsOnlyIdleCommand(t *testing.T) {
 }
 
 func TestRestoreWaitCeiling(t *testing.T) {
+	// Capture this session's log without replacing the package logger
+	// while other sessions are winding down.
+	if os.Getenv("BREEZE_CEILING_CHILD") == "" {
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestRestoreWaitCeiling$")
+		cmd.Env = append(os.Environ(), "BREEZE_CEILING_CHILD=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "restore duration limit") || strings.Contains(string(out), "idle") {
+			t.Fatalf("ceiling log: %v %s", err, out)
+		}
+		return
+	}
 	synctest.Test(t, func(t *testing.T) {
 		broker, _, helper, progress := newVerifyTestBroker(t)
 		defer helper.Close()
@@ -121,4 +135,20 @@ func TestRestoreWaitCeiling(t *testing.T) {
 			t.Fatal("progress extended restore beyond seven days")
 		}
 	})
+}
+
+func TestRestorePhaseOncePerFile(t *testing.T) {
+	w := new(restoreWait)
+	for _, phase := range []string{"checking", "installing"} {
+		w.observe(backupipc.BackupProgress{Phase: phase, Current: 1})
+	}
+	w.last = time.Time{}
+	w.observe(backupipc.BackupProgress{Phase: "checking", Current: 1})
+	if !w.last.IsZero() {
+		t.Error("repeated phase advanced")
+	}
+	w.observe(backupipc.BackupProgress{Phase: "checking", Current: 2})
+	if w.last.IsZero() {
+		t.Error("missed next file")
+	}
 }
