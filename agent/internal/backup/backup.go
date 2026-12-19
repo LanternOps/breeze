@@ -1874,6 +1874,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		"snapshotId", snapshotID(snapshot),
 		"filesBackedUp", job.FilesBackedUp,
 		"bytesBackedUp", job.BytesBackedUp,
+		"headTimeouts", headTimeouts(uploadProvider),
 		"referencedFiles", job.ReferencedFiles,
 		"referencedBytes", job.ReferencedBytes,
 		"errorCount", job.ErrorCount,
@@ -2328,8 +2329,9 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 		}
 	}
 	err = seedinventory.RunDetailed(req.ctx, seedinventory.Options{
-		JoinRoots: joinRoots,
-		Dir:       dir.Name(), StateRoot: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
+		FreeSpaceForTest: seedParentFreeSpace,
+		JoinRoots:        joinRoots,
+		Dir:              dir.Name(), StateRoot: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
 		Roots: roots, LiveRoots: m.config.Paths, StateDirs: dirs, Exclude: newExcludeMatcher(excludes).matches,
 		Coverage: req.coverage, Progress: req.progress, EnterWalk: m.enterBackupWalk,
 		Skip: func(path string, info os.FileInfo) bool {
