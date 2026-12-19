@@ -24,6 +24,7 @@ import {
   executionDetailStatusConfig,
   resolveExecutionStatusDescription,
   resolveExecutionStatusLabel,
+  resolveEffectiveExecutionStatus,
 } from '../scripts/executionStatus';
 import type { Script } from '../scripts/ScriptList';
 import type { ScriptParameter } from '../scripts/ScriptForm';
@@ -283,6 +284,7 @@ function ExecutionStatusBadge({
   rawStatus,
   cancelState,
   deviceStatus,
+  deliverBy,
   testId,
 }: {
   executionId: string;
@@ -291,6 +293,7 @@ function ExecutionStatusBadge({
   rawStatus: string;
   cancelState?: CancelState | null;
   deviceStatus?: string;
+  deliverBy?: string | null;
 }) {
   const { t } = useTranslation('scripts');
   if (!status) {
@@ -303,22 +306,25 @@ function ExecutionStatusBadge({
       </span>
     );
   }
-  const config = executionRowStatusConfig[status];
+  // #14316 — past its delivery deadline a queued run takes the reaped (failed) look.
+  const shownStatus = resolveEffectiveExecutionStatus(status, deliverBy);
+  const config = executionRowStatusConfig[shownStatus];
   const StatusIcon = config.icon;
   return (
     <span
       data-testid={testId ?? `device-execution-status-${executionId}`}
       className={cn('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium', config.color)}
     >
-      <StatusIcon className={cn('h-3 w-3', (status === 'running' || status === 'cancelling') && 'animate-spin')} />
-      {t(/* i18n-dynamic */ `executionHistory.${resolveExecutionStatusLabel(status, cancelState, deviceStatus)}`)}
+      <StatusIcon className={cn('h-3 w-3', (shownStatus === 'running' || shownStatus === 'cancelling') && 'animate-spin')} />
+      {t(/* i18n-dynamic */ `executionHistory.${resolveExecutionStatusLabel(status, cancelState, deviceStatus, deliverBy)}`)}
     </span>
   );
 }
 
 // #13116 — "Expires in 6 days" under a run that is still waiting for delivery;
-// the absolute time rides in the title. An elapsed deadline reads "Expired"
-// (the reaper fails the run on its next pass; until then it must not look live).
+// the absolute time rides in the title. An elapsed deadline renders nothing
+// here: the badge already reads as the reaped (failed) run (#14316), and the
+// reaped row carries no expiry note either.
 function QueuedExpiry({
   executionId,
   status,
@@ -334,16 +340,14 @@ function QueuedExpiry({
   if (!deliverBy || (status !== 'queued' && status !== 'pending')) return null;
   const when = new Date(deliverBy);
   if (Number.isNaN(when.getTime())) return null;
-  const expired = when.getTime() <= Date.now();
+  if (when.getTime() <= Date.now()) return null;
   return (
     <div
       data-testid={`device-execution-expiry-${executionId}`}
       title={formatUserDateTime(when, timezone ? { timeZone: timezone } : undefined)}
       className="mt-1 text-xs text-muted-foreground"
     >
-      {expired
-        ? t('deviceScriptHistory.queuedExpired', { when: formatRelativeTime(when) })
-        : t('deviceScriptHistory.queuedExpires', { when: formatRelativeTime(when) })}
+      {t('deviceScriptHistory.queuedExpires', { when: formatRelativeTime(when) })}
     </div>
   );
 }
@@ -614,6 +618,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
               rawStatus={row.status}
               cancelState={row.raw.cancelState}
               deviceStatus={deviceStatus}
+              deliverBy={row.raw.deliverBy}
             />
             <QueuedExpiry executionId={row.id} status={row.executionStatus} deliverBy={row.raw.deliverBy} timezone={effectiveTimezone} />
           </td>
@@ -782,6 +787,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
                               rawStatus={group.latest.status}
                               cancelState={group.latest.raw.cancelState}
                               deviceStatus={deviceStatus}
+                              deliverBy={group.latest.raw.deliverBy}
                             />
                             <QueuedExpiry executionId={group.latest.id} status={group.latest.executionStatus} deliverBy={group.latest.raw.deliverBy} timezone={effectiveTimezone} />
                           </td>
@@ -849,7 +855,9 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
         const purgedNote = selectedExecution.outputPurgedAt
           ? tScripts('executionDetails.output.purged', { date: formatDateTime(selectedExecution.outputPurgedAt, effectiveTimezone) })
           : undefined;
-        const config = executionDetailStatusConfig[selectedStatus];
+        // #14316 — a queued run past its delivery deadline reads as the reaped (failed) run.
+        const shownStatus = resolveEffectiveExecutionStatus(selectedStatus, selectedExecution.deliverBy);
+        const config = executionDetailStatusConfig[shownStatus];
         const StatusIcon = config.icon;
         const showStop = canCancel && !!selectedExecution.id
           && (CANCELLABLE_STATUSES.has(selectedStatus) || selectedStatus === 'cancelling');
@@ -879,16 +887,16 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
                   <StatusIcon className={cn(
                     'h-6 w-6',
                     config.color,
-                    (selectedStatus === 'running' || selectedStatus === 'cancelling') && 'animate-spin'
+                    (shownStatus === 'running' || shownStatus === 'cancelling') && 'animate-spin'
                   )} />
                   <div>
                     <p className={cn('text-lg font-semibold', config.color)}>
-                      {tScripts(/* i18n-dynamic */ `executionDetails.${resolveExecutionStatusLabel(selectedStatus, selectedExecution.cancelState, deviceStatus)}`)}
+                      {tScripts(/* i18n-dynamic */ `executionDetails.${resolveExecutionStatusLabel(selectedStatus, selectedExecution.cancelState, deviceStatus, selectedExecution.deliverBy)}`)}
                     </p>
                     <p className="text-sm text-muted-foreground">
                       {selectedStatus === 'failed' && selectedExecution.errorMessage
                         ? selectedExecution.errorMessage
-                        : tScripts(/* i18n-dynamic */ `executionDetails.${resolveExecutionStatusDescription(selectedStatus, deviceStatus, selectedExecution.cancelPrevStatus)}`)}
+                        : tScripts(/* i18n-dynamic */ `executionDetails.${resolveExecutionStatusDescription(selectedStatus, deviceStatus, selectedExecution.cancelPrevStatus, selectedExecution.deliverBy)}`)}
                     </p>
                   </div>
                 </div>

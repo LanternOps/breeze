@@ -2476,7 +2476,6 @@
     },
     "noOutput": "Sem saída",
     "output": "Saída",
-    "queuedExpired": "Expirou {{when}}",
     "queuedExpires": "Expira {{when}}",
     "refreshing": "Atualizando...",
     "runAgain": "Executar novamente",
