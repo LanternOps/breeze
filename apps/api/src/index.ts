@@ -356,11 +356,11 @@ import { shutdownChatRunBridge } from './services/workspace/chatRunBridge';
 import { initializeEventDispatchWorker, shutdownEventDispatchWorker } from './jobs/eventDispatchWorker';
 import { shutdownEventDispatchQueue } from './services/eventDispatchQueue';
 import {
-  agentCommandRelayConsuming,
   claimAgentCommandRelayShard,
   initializeAgentCommandRelayWorker,
   releaseAgentCommandRelayClaim,
   shutdownAgentCommandRelayWorker,
+  startAgentCommandRelayRecovery,
 } from './jobs/agentCommandRelayWorker';
 import { shutdownAgentCommandRelayQueue } from './services/agentCommandRelay';
 import { stopAgentReconnectGrace } from './services/agentReconnectGrace';
@@ -680,17 +680,11 @@ app.get('/health/live', (c) => {
 });
 
 // The probe of a proxy with several API upstreams (#14533): process-local. 503
-// until boot has started the relay consumer, while that consumer is down with
-// slots configured, and once shutdown has begun. See routes/servingProbe.ts
-// and docs/operations/health-probes.md.
+// until boot is complete and once shutdown has begun; nothing else. See
+// routes/servingProbe.ts and docs/operations/health-probes.md.
 app.get('/health/serving', servingProbe(() => ({
   shuttingDown: shutdownInProgress,
   bootComplete: servingBootComplete,
-  slotsConfigured: breezeApiSlots().length > 0,
-  relayRole: breezeRole() !== 'worker',
-  relaySkippedForRedis: workerInitPhase === 'skipped-no-redis',
-  redisAvailable: isRedisAvailable(),
-  relayConsuming: agentCommandRelayConsuming(),
 })));
 
 // Both readiness paths are aliases of the same bounded, cached evaluator.
@@ -1403,9 +1397,9 @@ const workerStatus: Record<string, boolean> = {};
 let server: ReturnType<typeof serve> | null = null;
 let shutdownInProgress = false;
 /**
- * #14533: boot has started everything a routed request depends on in this
- * process, the relay consumer last (initializeWorkers()). The server listens
- * before that, so until then /health/serving answers 503 `starting`.
+ * #14533: boot has finished initializeWorkers(), whether or not the relay
+ * consumer started there. The server listens before that, so until then
+ * /health/serving answers 503 `starting`.
  */
 let servingBootComplete = false;
 let auditRetryInterval: NodeJS.Timeout | null = null;
@@ -2516,6 +2510,14 @@ async function bootstrap(): Promise<void> {
 
   await initializeWorkers();
   servingBootComplete = true;
+  // #14533 round 3: with slots, a relay consumer that did not start here (its
+  // start failed, or Redis was down) or later loses its shard is restarted
+  // with backoff. /health/serving does not wait for it. No slots: a no-op.
+  startAgentCommandRelayRecovery({
+    slotsConfigured: breezeApiSlots().length > 0,
+    relayRole: breezeRole() !== 'worker',
+    redisAvailable: () => isRedisAvailable(),
+  });
 
   // #11004: build the static AI tool surface (~340 Zod tool declarations, their
   // registry metadata and one throwaway SDK MCP server) now, so the first AI

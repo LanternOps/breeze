@@ -7,55 +7,33 @@ export interface ServingState {
   /** Shutdown has begun (index.ts `shutdownInProgress`). */
   shuttingDown: boolean;
   /**
-   * Boot has run everything a routed request depends on in this process. The
-   * last of it is the agent command relay consumer (index.ts
-   * initializeWorkers()), which starts after the server already listens.
+   * Boot has finished `initializeWorkers()`, whether or not the agent command
+   * relay consumer started there. The server listens before that.
    */
   bootComplete: boolean;
-  /** BREEZE_API_SLOTS is set: several API processes behind one proxy. */
-  slotsConfigured: boolean;
-  /** Not the worker role: this process runs a relay consumer. */
-  relayRole: boolean;
-  /**
-   * Redis was unavailable when the workers started, so boot started no relay
-   * consumer and will not retry (index.ts `workerInitPhase`
-   * `skipped-no-redis`).
-   */
-  relaySkippedForRedis: boolean;
-  /** This process's Redis connection is up now (services/redis.ts). */
-  redisAvailable: boolean;
-  /** The relay consumer runs now (jobs/agentCommandRelayWorker.ts). */
-  relayConsuming: boolean;
 }
 
-export type ServingStatus = 'ok' | 'starting' | 'unavailable' | 'shutting-down';
+export type ServingStatus = 'ok' | 'starting' | 'shutting-down';
 
 /**
  * - `shutting-down` from the moment shutdown begins.
- * - `starting` until boot has started the relay consumer, slots or not.
- * - `unavailable` while slots are configured and the relay consumer that should
- *   run is not running: its start failed, another consumer took its shard, or
- *   boot skipped it because Redis was down and Redis is back now. Commands
- *   sent from another process to this process's agents would then fail
- *   (`offline`), so new agent sockets belong elsewhere. Read live, so a
- *   consumer that starts later makes the process serve again.
- * - Redis down now is a fault every process shares: it never takes one out.
- * - With no slots configured a failed relay start does not stop the process
- *   serving.
+ * - `starting` until boot is complete.
+ * - `ok` otherwise. Nothing else counts (round 3 of #14533): not Redis, not
+ *   the relay consumer. Gating on the consumer ejected every process for good
+ *   after a Redis outage they all shared at boot. With slots configured the
+ *   consumer restarts on its own instead (jobs/agentCommandRelayWorker.ts
+ *   `startAgentCommandRelayRecovery`).
  */
 export function servingStatus(state: ServingState): ServingStatus {
   if (state.shuttingDown) return 'shutting-down';
   if (!state.bootComplete) return 'starting';
-  if (!state.slotsConfigured || !state.relayRole || state.relayConsuming) return 'ok';
-  if (state.relaySkippedForRedis && !state.redisAvailable) return 'ok';
-  return 'unavailable';
+  return 'ok';
 }
 
 /**
  * `GET /health/serving`: whether this process takes new requests. 200 once
- * boot has started everything a routed request needs here, 503 before that,
- * while its relay consumer is down with slots configured, and from the moment
- * it begins shutting down (#14533; the decision on #14260).
+ * boot is complete, 503 before that and from the moment it begins shutting
+ * down (#14533; the decision on #14260).
  *
  * The probe of a proxy with more than one API upstream. It is process-local on
  * purpose: no database, Redis or queue check. A fault every process shares

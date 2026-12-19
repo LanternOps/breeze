@@ -100,7 +100,7 @@ describe('initializeAgentCommandRelayWorker', () => {
     expect(workers[0]?.name).toBe('agent-command-relay-inst-1');
     expect(vi.mocked(acquireRelayShard).mock.invocationCallOrder[0])
       .toBeLessThan(vi.mocked(Worker).mock.invocationCallOrder[0]!);
-    expect(attachWorkerObservability).toHaveBeenCalledWith(workers[0], 'agentCommandRelay');
+    expect(attachWorkerObservability).toHaveBeenCalledWith(workers[0], 'agentCommandRelay', { replaceReadinessAttachment: false });
   });
 
   it('refuses to start a second consumer on a shard another consumer holds — no Worker, no timers', async () => {

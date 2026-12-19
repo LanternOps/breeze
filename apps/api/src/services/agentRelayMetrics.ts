@@ -9,7 +9,7 @@
  * LEAF: `prom-client` and `metricsRegistry` are the only imports, matching
  * `services/agentRoutingMetrics.ts`.
  */
-import { Counter, Histogram } from 'prom-client';
+import { Counter, Gauge, Histogram } from 'prom-client';
 import { metricsRegistry } from './metricsRegistry';
 
 /**
@@ -59,4 +59,26 @@ export function recordAgentRelayOutcome(outcome: AgentRelayOutcome): void {
 /** Seconds a relay job waited in its shard queue before the consumer took it. Negative / non-finite values are clamped to 0. */
 export function observeAgentRelayQueueAge(seconds: number): void {
   queueAge.observe(Number.isFinite(seconds) && seconds > 0 ? seconds : 0);
+}
+
+export const AGENT_COMMAND_RELAY_CONSUMER_RUNNING_METRIC = 'breeze_agent_command_relay_consumer_running';
+
+/** Read at scrape time; jobs/agentCommandRelayWorker.ts installs it. */
+let relayConsumerRunning: () => boolean = () => false;
+
+/** Install the reader of whether this process's relay consumer runs now (#14533). */
+export function observeAgentCommandRelayConsumer(read: () => boolean): void {
+  relayConsumerRunning = read;
+}
+
+const existingRunningGauge = metricsRegistry.getSingleMetric(AGENT_COMMAND_RELAY_CONSUMER_RUNNING_METRIC);
+if (!existingRunningGauge) {
+  new Gauge({
+    name: AGENT_COMMAND_RELAY_CONSUMER_RUNNING_METRIC,
+    help: '1 while this process consumes its agent command relay shard, 0 while it does not (not started, start failed or skipped, shard lost, or a worker-role process, which runs none). With BREEZE_API_SLOTS set a consumer that is not running is restarted with backoff (#14533)',
+    registers: [metricsRegistry],
+    collect() {
+      this.set(relayConsumerRunning() ? 1 : 0);
+    },
+  });
 }
