@@ -18,8 +18,12 @@ type DeviceRow = {
 type DeviceDrawerProps = {
   softwareName: string;
   vendor?: string | null;
+  /** One site's devices only (#14521): the inventory's resolved site filter. */
+  siteId?: string;
   onClose: () => void;
 };
+/** A site-filtered read the API refused: shown as a state, never retried without the site. */
+type SiteRefusal = "forbidden" | "notFound";
 /**
  * The Software Inventory application drawer: the shared device list. The list
  * below is unreachable now and goes in W3b (#13852).
@@ -42,6 +46,7 @@ export default function DeviceDrawer(props: DeviceDrawerProps) {
 function LegacyDeviceDrawer({
   softwareName,
   vendor,
+  siteId,
   onClose,
 }: DeviceDrawerProps) {
   useTranslation("policies");
@@ -49,18 +54,27 @@ function LegacyDeviceDrawer({
   const [loading, setLoading] = useState(true);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
+  const [siteRefusal, setSiteRefusal] = useState<SiteRefusal | null>(null);
   const limit = 25;
   const fetchDevices = useCallback(async () => {
     setLoading(true);
+    setSiteRefusal(null);
     try {
       const params = new URLSearchParams({
         limit: String(limit),
         offset: String(offset),
       });
       if (vendor) params.set("vendor", vendor);
+      if (siteId) params.set("siteId", siteId);
       const res = await fetchWithAuth(
         `/software-inventory/${encodeURIComponent(softwareName)}/devices?${params}`,
       );
+      if (siteId && (res.status === 403 || res.status === 404)) {
+        setDevices([]);
+        setTotal(0);
+        setSiteRefusal(res.status === 403 ? "forbidden" : "notFound");
+        return;
+      }
       if (!res.ok)
         throw new Error(
           i18n.t("policies:software.deviceDrawer.failedToFetchDevices"),
@@ -73,7 +87,7 @@ function LegacyDeviceDrawer({
     } finally {
       setLoading(false);
     }
-  }, [softwareName, vendor, offset]);
+  }, [softwareName, vendor, siteId, offset]);
   useEffect(() => {
     fetchDevices();
   }, [fetchDevices]);
@@ -106,6 +120,16 @@ function LegacyDeviceDrawer({
             <div className="flex items-center justify-center py-12">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
             </div>
+          ) : siteRefusal ? (
+            <p
+              data-testid="software-drawer-site-error"
+              role="alert"
+              className="px-6 py-8 text-center text-sm text-destructive-ink"
+            >
+              {siteRefusal === "forbidden"
+                ? i18n.t("common:shared.siteScope.forbidden")
+                : i18n.t("common:shared.siteScope.notFound")}
+            </p>
           ) : devices.length === 0 ? (
             <p className="px-6 py-8 text-center text-sm text-muted-foreground">
               {i18n.t(

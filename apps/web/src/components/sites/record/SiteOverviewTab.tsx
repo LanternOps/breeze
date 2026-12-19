@@ -1,5 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { FileText, History, Monitor, Network, Radar, Ticket } from 'lucide-react';
+import { Package } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
 import { useJwtClaims } from '@/lib/authScope';
@@ -13,6 +14,7 @@ import {
   siteDevicesTab,
   sitePoliciesTab,
 } from '@/lib/siteLinks';
+import { siteSoftware } from '@/lib/siteLinks';
 import { useOrgStore } from '@/stores/orgStore';
 import type { SiteRecordSite } from './SiteDevicesTab';
 
@@ -102,6 +104,14 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         label: t('discovery:discoveryPage.tabs.changes'),
         href: networkChanges(site.id),
         icon: <History className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'software',
+        label: t('common:nav.softwareInventory'),
+        href: siteSoftware(site.id),
+        icon: <Package className="h-4 w-4" aria-hidden="true" />,
+        // The software inventory router's read gate (requireSoftwareInventoryRead).
         permission: { resource: 'devices', action: 'read' },
       },
     ];
