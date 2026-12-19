@@ -12,6 +12,7 @@ import { writePrintersHash } from '@/components/monitoring/printers/printersHash
 import { EMPTY_LIST_HASH_STATE, writeListHash } from '@/components/shared/list/useListHashState';
 import { DEFAULT_LIST_STATE, serializeListHash } from '@/components/configurationPolicies/policyListQuery';
 import { isOrgIdForHash } from '@/components/devices/orgIdShape';
+import { hashFor as ticketsQueueHash } from '@/components/tickets/ticketsPageHash';
 import { SITE_RECORD_TABS, type SiteRecordTab } from '@/components/sites/record/siteRecordTabs';
 
 /** The site record's path. W14 moves it to `/sites/<id>`; only this changes. */
@@ -55,6 +56,15 @@ export function siteAddDevice(siteId: string): string | null {
 export function orgPolicies(orgId: string): string | null {
   if (!isOrgIdForHash(orgId)) return null;
   return `/configuration-policies#${serializeListHash({ ...DEFAULT_LIST_STATE, org: orgId })}`;
+}
+
+/**
+ * Tickets on the site's devices (`/tickets#site=<id>`): the queue filtered by
+ * each ticket's device's current site. Tickets with no device are not in it.
+ */
+export function siteDeviceTickets(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/tickets${ticketsQueueHash({ selection: null, siteId })}`;
 }
 
 /**

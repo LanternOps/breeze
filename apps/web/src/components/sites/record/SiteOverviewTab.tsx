@@ -1,3 +1,4 @@
+import { siteDeviceTickets } from '@/lib/siteLinks';
 import { useMemo, type ReactNode } from 'react';
 import { FileText, History, Monitor, Network, Printer, Radar, ScanSearch, Ticket } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -76,6 +77,14 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         href: sitePoliciesTab(site.id),
         icon: <FileText className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        // Tickets on the site's devices (#14528); device-less tickets are not in it.
+        id: 'siteDeviceTickets',
+        label: t('tickets:ticketsPage.siteDevicesTitle'),
+        href: siteDeviceTickets(site.id),
+        icon: <Ticket className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'tickets', action: 'read' },
       },
       {
         id: 'tickets',

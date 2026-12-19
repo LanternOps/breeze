@@ -37,6 +37,21 @@ import {
   DEFAULT_QUEUE_HASH, TABS, hashFor, isLiveTab, isUuid, parseQueueHash, readStoredQueueTab, storeQueueTab, tabQuery,
   type LiveTab, type QueueHash, type Tab,
 } from './ticketsPageHash';
+import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
+import SiteScopeChip from '../shared/SiteScopeChip';
+
+const stripHash = (hash: string): string => hash.replace(/^#/, '');
+
+// `#site=<id>` (#14528): the queue lists only tickets on that site's devices.
+// The site resolves, and the header switches to its organization, before the
+// queue reads anything (spec 2026-12-19 §4.4).
+const SITE_FROM_HASH: SiteFromHashOptions = {
+  parse: (hash) => parseQueueHash(hash).siteId ?? null,
+  withoutSite: (hash) => stripHash(hashFor({ ...parseQueueHash(hash), siteId: undefined })),
+  // A switch in the header keeps the site and the filters, not the focused
+  // ticket or comment anchor: those belong to the organization being left.
+  keepAcrossOrgSwitch: (hash) => stripHash(hashFor({ ...parseQueueHash(hash), selection: null, comment: null })) || null,
+};
 
 type TFunction = ReturnType<typeof useTranslation>['t'];
 
@@ -153,6 +168,14 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // rewrites the URL to the canonical /tickets#<key>.
   const [routeFocus, setRouteFocus] = useState<string | null>(routeTicketId ?? null);
   const focusKey = hashFocus ?? routeFocus;
+  // A site in the hash holds every read until it resolves under its own
+  // organization; an unreadable site holds them until the user removes it.
+  // The page's own hash naming a site the hook has not taken up yet (Back to a
+  // site view) holds them too, so the unfiltered list is never read for it.
+  const siteFromHash = useSiteFromHash(SITE_FROM_HASH);
+  const siteFilter = siteFromHash.siteId;
+  const siteHeld = !siteFromHash.canRead || (queueHash.siteId !== undefined && siteFilter === undefined);
+  const siteNamed = siteFromHash.scope.status !== 'none' && siteFromHash.scope.status !== 'reading';
   const [search, setSearch] = useState('');
   // Debounced twin of `search` — only this drives the list fetch, so typing
   // doesn't fire a 100-row query per keystroke (the input itself stays instant).
@@ -233,8 +256,10 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     }
   }, [hashFiltersActive, writeHash]);
 
-  // Filter options load once; failures degrade per-select (these are filters, not critical path).
+  // Filter options load once reads are allowed (under a site, once the header
+  // shows its organization); failures degrade per-select (not critical path).
   useEffect(() => {
+    if (siteHeld) return;
     let cancelled = false;
     const readJson = async (res: Response): Promise<unknown> => (res.ok ? res.json() : null);
     void (async () => {
@@ -254,12 +279,12 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [siteHeld]);
 
   // The /tickets query string for the current tab + filters; null on the
   // review tab, which isn't a ticket query (InboundReviewQueue loads its own data).
   const ticketQuery = useMemo(() => {
-    if (tab === 'review' || !tabReady) return null;
+    if (tab === 'review' || !tabReady || siteHeld) return null;
     // The archived tab is a normal ticket query with deleted=only (the server
     // gates it on tickets:manage and stamps each row with deletedAt).
     const params = tab === 'archived'
@@ -284,15 +309,31 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     if (wantsPerson) params.set('wantsPerson', 'true');
     if (unreadReplies) params.set('unreadReplies', 'true');
     if (waitingForTechnician) params.set('waitingForTechnician', 'true');
+    // #14528: tickets on this site's devices; only ever the resolved site.
+    if (siteFilter) params.set('siteId', siteFilter);
     params.set('limit', '100');
     return params.toString();
-  }, [tab, tabReady, debouncedSearch, priorityFilter, categoryFilter, assigneeFilter, typeFilter, sort, showMerged, importedOnly, wantsPerson, unreadReplies, waitingForTechnician]);
+  }, [tab, tabReady, siteHeld, siteFilter, debouncedSearch, priorityFilter, categoryFilter, assigneeFilter, typeFilter, sort, showMerged, importedOnly, wantsPerson, unreadReplies, waitingForTechnician]);
   // The query the rows in `tickets` were fetched for (null until the first load).
   const [loadedQuery, setLoadedQuery] = useState<string | null>(null);
   const listIsCurrent = ticketQuery !== null && loadedQuery === ticketQuery;
 
   const fetchTickets = useCallback(async () => {
-    if (ticketQuery === null) { setLoading(tab !== 'review' && !tabReady); return; }
+    if (ticketQuery === null) {
+      if (siteHeld) {
+        // Drop the rows and retire any request in flight: nothing read for
+        // another view may show while the site is unresolved or unreadable.
+        fetchSeq.current += 1;
+        readDuringFetch.current = null;
+        setTickets([]);
+        setLoadedQuery(null);
+        setError(undefined);
+        setLoading(false);
+        return;
+      }
+      setLoading(tab !== 'review' && !tabReady);
+      return;
+    }
     const seq = ++fetchSeq.current;
     const marked = new Set<string>();
     readDuringFetch.current = marked;
@@ -302,6 +343,12 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       const res = await fetchWithAuth(`/tickets?${ticketQuery}`);
       if (!res.ok) {
         if (res.status === 401) { void navigateTo(loginPathWithNext(), { replace: true }); return; }
+        // A site-filtered read the server refuses is a state to show, with no
+        // rows; never a reason to read again without the site.
+        if ((res.status === 403 || res.status === 404) && new URLSearchParams(ticketQuery).has('siteId')) {
+          if (seq === fetchSeq.current) { setTickets([]); setLoadedQuery(null); }
+          throw new Error(stableT(res.status === 403 ? 'common:shared.siteScope.forbidden' : 'common:shared.siteScope.notFound'));
+        }
         throw new Error(stableT('ticketsPage.loadFailed'));
       }
       const body = await res.json();
@@ -319,9 +366,12 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         setLoading(false);
       }
     }
-  }, [ticketQuery, stableT, tab, tabReady]);
+  }, [ticketQuery, stableT, tab, tabReady, siteHeld]);
 
   const fetchStats = useCallback(async () => {
+    // The counts are the organization's: never read before the site resolves,
+    // and not shown under a site, where they would not match the list.
+    if (siteHeld || siteFilter) { setStats(null); return; }
     try {
       const res = await fetchWithAuth('/tickets/stats');
       if (!res.ok) { setStats(null); return; }
@@ -331,9 +381,10 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       // Stats are decorative tab badges — intentionally swallowed; null hides stale counts.
       setStats(null);
     }
-  }, []);
+  }, [siteHeld, siteFilter]);
 
-  useEffect(() => { void fetchTickets(); void fetchStats(); }, [fetchTickets, fetchStats]);
+  useEffect(() => { void fetchTickets(); }, [fetchTickets]);
+  useEffect(() => { void fetchStats(); }, [fetchStats]);
 
   // Trailing debounce: commit the typed search to the fetch-driving value 300ms
   // after the last keystroke. An empty box applies immediately (clearing search
@@ -465,7 +516,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     setBulkSelectedIds(new Set());
     setBulkAssignee('');
     setBulkStatus('');
-  }, [search, priorityFilter, categoryFilter, assigneeFilter, typeFilter]);
+  }, [search, priorityFilter, categoryFilter, assigneeFilter, typeFilter, siteFilter]);
 
   const heldMatchesFocus = heldTicket !== null && focusKey !== null
     && (heldTicket.internalNumber === focusKey || heldTicket.id === focusKey);
@@ -476,7 +527,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // Fall back to the held ticket when the list no longer contains it.
   const focused = focusedInList ?? (heldMatchesFocus ? heldTicket : null);
   const heldDroppedFromView = focusedInList === null && heldMatchesFocus;
-  const inFocus = focusKey !== null && tab !== 'review' && tab !== 'archived';
+  // A held site keeps the board (chip, no rows): the focus view would read the ticket.
+  const inFocus = focusKey !== null && tab !== 'review' && tab !== 'archived' && !siteHeld;
   // A route/hash id renders at once; a number waits for the list or the lookup.
   const focusTicketId = focused?.id ?? (inFocus && focusKey && isUuid(focusKey) ? focusKey : null);
 
@@ -835,7 +887,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     return null;
   };
 
-  const trueEmpty = !loading && tickets.length === 0 && tab === 'open' && !search && !filtersActive && !error;
+  const trueEmpty = !loading && tickets.length === 0 && tab === 'open' && !search && !filtersActive && !error && !siteNamed;
   const tabLabel = (id: LiveTab) => t(/* i18n-dynamic */ `ticketsPage.tabs.${id}`);
   const prevTarget = inFocus ? stepTarget(-1) : null;
   const nextTarget = inFocus ? stepTarget(1) : null;
@@ -855,7 +907,11 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       <p role="status" className="sr-only" data-testid="tickets-queue-announcer">{announcement}</p>
       <div hidden={inFocus} className="flex min-h-0 flex-1 flex-col" data-testid="tickets-triage">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h1 className="text-xl font-semibold" data-testid="tickets-heading">{t('ticketsPage.title')}</h1>
+          {/* Under a site the queue holds only tickets with a device there, so
+              the heading names the devices, not "all of this site's tickets". */}
+          <h1 className="text-xl font-semibold" data-testid="tickets-heading">
+            {siteNamed ? t('ticketsPage.siteDevicesTitle') : t('ticketsPage.title')}
+          </h1>
           <div className="flex items-center gap-2">
             {canImport && (
               <a
@@ -875,6 +931,12 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
             </a>
           </div>
         </div>
+
+        {siteNamed && (
+          <div className="mb-3">
+            <SiteScopeChip scope={siteFromHash.scope} onRemove={siteFromHash.remove} onRetry={siteFromHash.retry} />
+          </div>
+        )}
 
         <div className="mb-3 space-y-2">
           <OverflowTabs
@@ -935,7 +997,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
           )}
         </div>
 
-        {tab === 'review' ? (
+        {siteHeld ? null : tab === 'review' ? (
           <div className="min-h-0 flex-1 overflow-y-auto" data-testid="tickets-review-pane">
             <InboundReviewQueue onTotalChange={setReviewTotal} />
           </div>

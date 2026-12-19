@@ -404,6 +404,7 @@
     "unreadReplies": "Réponses non lues",
     "waitingForTechnician": "En attente d’un technicien",
     "title": "Tickets",
+    "siteDevicesTitle": "Tickets des appareils de cet emplacement",
     "createTicket": "Créer un ticket",
     "reviewQueue": "File d’attente pour les révisions",
     "archived": "Archivé",
