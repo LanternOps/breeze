@@ -595,6 +595,10 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'deployments',
   'device_agent_health_latest',
   'device_boot_metrics',
+  // Third-party patch outcomes (#14129): current broken-install records. Their
+  // (opened_outcome_id, org_id) key names patch_install_outcomes with NO ACTION on
+  // delete, so they sort (and delete) before it ('d' < 'p').
+  'device_broken_installs',
   'device_change_log',
   'device_config_state',
   'device_connections',
@@ -924,6 +928,9 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // every org_id-columned public table be enumerated for auditability).
   'partner_enrollment_key_idempotency',
   'patch_compliance_reports',
+  // Third-party patch outcomes (#14129): append-only install-outcome history. Parent of
+  // device_broken_installs (deleted earlier); no device key.
+  'patch_install_outcomes',
   'patch_jobs',
   'pax8_company_mappings',
   'pax8_contract_line_links',

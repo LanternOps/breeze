@@ -1013,6 +1013,12 @@ const REPOINT_TABLES: readonly string[] = [
   "deployments",
   "device_agent_health_latest",
   "device_boot_metrics",
+  // Third-party patch outcomes (#14129): plain repoint. The open-record unique key
+  // (device_id, source, package_id) is per device, so it cannot collide across orgs; the
+  // (opened_outcome_id, org_id) and (device_id, org_id) keys are DEFERRABLE INITIALLY
+  // IMMEDIATE for the merge's SET CONSTRAINTS ALL DEFERRED. The device-move trigger
+  // breeze_patch_broken_installs_device_moved stands down while the loser is merging.
+  "device_broken_installs",
   "device_change_log",
   "device_config_state",
   "device_connections",
@@ -1268,6 +1274,9 @@ const REPOINT_TABLES: readonly string[] = [
   "partner_api_idempotency_keys",
   "partner_enrollment_key_idempotency",
   "patch_compliance_reports",
+  // Third-party patch outcomes (#14129): plain repoint. Its unique key leads with
+  // reported_by_command_id (one device's command), so it cannot collide across orgs.
+  "patch_install_outcomes",
   "patch_jobs",
   "pax8_company_mappings",
   "pax8_contract_line_links",

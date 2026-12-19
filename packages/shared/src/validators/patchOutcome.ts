@@ -8,11 +8,16 @@ import { PATCH_OUTCOMES, PATCH_PROVIDERS, PATCH_RESTORE_RESULTS } from '../types
  * carries today (status, message, skipReason …) and these schemas validate only the outcome fields.
  */
 
-/** A winget package id: starts alphanumeric, then letters, digits, `.`, `_`, `+`, `-`; at most 128. */
-export const providerPackageIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/, 'invalid package id');
+/**
+ * A winget package id: starts alphanumeric, then letters, digits, `.`, `_`, `+`, `-`; at most 128.
+ * The outcome tables' CHECK constraints use the same pattern (pinned by a schema test in the API).
+ */
+export const PROVIDER_PACKAGE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/;
+export const providerPackageIdSchema = z.string().regex(PROVIDER_PACKAGE_ID_PATTERN, 'invalid package id');
 
 /** A package version: starts alphanumeric, then letters, digits, `.`, `_`, `+`, `-`; at most 64. */
-export const providerVersionSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/, 'invalid version');
+export const PROVIDER_VERSION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
+export const providerVersionSchema = z.string().regex(PROVIDER_VERSION_PATTERN, 'invalid version');
 
 /** A version the agent may not have been able to read: `""` means "unread". */
 const reportedVersionSchema = z.union([z.literal(''), providerVersionSchema]);
