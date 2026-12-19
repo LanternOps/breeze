@@ -976,6 +976,58 @@ describe('device patch routes', () => {
     );
   });
 
+  // #14129 W2a Task 8: the route builds its payload through the shared helper.
+  describe('winget refs through buildInstallPatchesPayload (#14129)', () => {
+    async function installWinget(agentVersion: string | undefined) {
+      vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({
+        id: DEVICE_ID, orgId: '11111111-1111-1111-1111-111111111111', agentVersion
+      } as any);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectWhereResult([
+          {
+            id: PATCH_ID, source: 'third_party', externalId: 'winget:Zoom.Zoom',
+            packageId: 'winget:Zoom.Zoom', title: 'Zoom', expectedVersion: '6.4.1.1234'
+          }
+        ]) as any)
+        .mockReturnValueOnce(selectWhereResult([
+          { patchId: PATCH_ID, status: 'approved', ringId: null, updatedAt: null }
+        ]) as any);
+      vi.mocked(queueCommandForExecution).mockResolvedValue({
+        command: { id: 'cmd-install-w', status: 'sent' }
+      } as any);
+      const res = await app.request(`/devices/${DEVICE_ID}/patches/install`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ patchIds: [PATCH_ID] })
+      });
+      expect(res.status).toBe(200);
+      return vi.mocked(queueCommandForExecution).mock.calls.at(-1)![2] as Record<string, unknown>;
+    }
+
+    it('is today\'s payload plus packageId, expectedVersion and restoreOnMissing, with no outcomeVerification', async () => {
+      const payload = await installWinget('0.133.0');
+      expect(payload).toEqual({
+        patchIds: [PATCH_ID],
+        patches: [{
+          id: PATCH_ID,
+          source: 'third_party',
+          externalId: 'winget:Zoom.Zoom',
+          // The provider package id; the reported `winget:` form resolves to the same local id on the agent.
+          packageId: 'Zoom.Zoom',
+          title: 'Zoom',
+          expectedVersion: '6.4.1.1234',
+          restoreOnMissing: true
+        }]
+      });
+    });
+
+    it('adds outcomeVerification: 1 for an agent at or above the minimum', async () => {
+      const { PATCH_OUTCOME_MIN_AGENT_VERSION } = await import('@breeze/shared');
+      const payload = await installWinget(PATCH_OUTCOME_MIN_AGENT_VERSION);
+      expect(payload.outcomeVerification).toBe(1);
+    });
+  });
+
   // Spec 4.6: an explicit action wins. Vendor updates narrow patch jobs only.
   it('a tech\'s manual install is unaffected by a vendor lane delivering that class', async () => {
     vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({ id: DEVICE_ID, orgId: '11111111-1111-1111-1111-111111111111' } as any);
@@ -1114,14 +1166,15 @@ describe('device patch routes', () => {
 
   it('keeps the package selector for non-Microsoft sources', async () => {
     // Over-reach guard: for real package managers the packageId IS the install
-    // selector and must survive untouched.
+    // selector and must survive untouched. (A winget ref's packageId becomes the
+    // provider package id, #14129: see the buildInstallPatchesPayload block above.)
     vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({ id: DEVICE_ID, orgId: '11111111-1111-1111-1111-111111111111' } as any);
     const observationWhere = vi.fn().mockResolvedValue([
       {
         id: PATCH_ID,
         source: 'third_party',
-        externalId: 'winget:Google.Chrome',
-        packageId: 'winget:Google.Chrome',
+        externalId: 'chocolatey:googlechrome',
+        packageId: 'chocolatey:googlechrome',
         title: 'Google Chrome',
         // #10249: a machine-scope row passes the per-user gate, and its scope
         // must not leak into the command payload asserted below.
@@ -1136,7 +1189,7 @@ describe('device patch routes', () => {
       .mockReturnValueOnce({ from: observationFrom } as any)
       .mockReturnValueOnce(selectWhereResult([{ patchId: PATCH_ID, status: 'approved', ringId: null, updatedAt: null }]) as any);
     vi.mocked(queueCommandForExecution).mockResolvedValue({
-      command: { id: 'cmd-install-winget', status: 'sent' }
+      command: { id: 'cmd-install-choco', status: 'sent' }
     } as any);
 
     const res = await app.request(`/devices/${DEVICE_ID}/patches/install`, {
@@ -1154,8 +1207,8 @@ describe('device patch routes', () => {
         patches: [{
           id: PATCH_ID,
           source: 'third_party',
-          externalId: 'winget:Google.Chrome',
-          packageId: 'winget:Google.Chrome',
+          externalId: 'chocolatey:googlechrome',
+          packageId: 'chocolatey:googlechrome',
           title: 'Google Chrome'
         }]
       },
