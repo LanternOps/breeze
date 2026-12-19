@@ -102,13 +102,6 @@ const TONE_CLASS: Record<NonNullable<Metric['tone']>, string> = {
 const CRITICAL_ALERTS_PATH = '/alerts?status=active&severity=critical&limit=10';
 const RECENT_ACTIVITY_PATH = '/audit-logs/logs?limit=20&skipCount=true';
 
-/**
- * Jump-offs that read the header's organization rather than the link. Clicking
- * one switches to this organization first (the pattern of OrgDevicesTab's
- * "Add device"); policies carry the organization in their hash and just go.
- */
-const SWITCHING_JUMP_OFFS: ReadonlySet<string> = new Set(['software', 'networkAssets', 'networkMap']);
-
 /** Feed timestamps: date plus minute-precision time (no seconds). */
 const FEED_TIME_FORMAT = { dateStyle: 'medium', timeStyle: 'short' } as const;
 
@@ -252,6 +245,27 @@ export default function OrgOverviewTab({
   const resolveTarget = (target: StatTarget | null): StatTarget | null =>
     target && 'tab' in target && !tabs.includes(target.tab) ? null : target;
 
+  /**
+   * Software inventory, network assets and the map read the header's
+   * organization, so the click switches to this one first (the pattern of
+   * OrgDevicesTab's "Add device"); policies carry the organization in their
+   * hash and just go. A modified or middle click keeps the anchor's default.
+   */
+  const switchToOrgFirst = useCallback(
+    (event: MouseEvent<HTMLAnchorElement>) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const href = event.currentTarget.getAttribute('href');
+      if (!href) return;
+      event.preventDefault();
+      if (useOrgStore.getState().currentOrgId === orgId) {
+        void navigateTo(href);
+        return;
+      }
+      void applyOrgSwitch(orgId, t('orgRecord.actions.workHereToast', { orgName: orgName ?? orgId }), href);
+    },
+    [orgId, orgName, t],
+  );
+
   const jumpOffs = useMemo<JumpOff[]>(
     () => [
       {
@@ -266,6 +280,7 @@ export default function OrgOverviewTab({
         label: t('common:nav.softwareInventory'),
         href: orgSoftwareInventory(orgId),
         icon: <Package className="h-4 w-4" aria-hidden="true" />,
+        onClick: switchToOrgFirst,
         permission: { resource: 'devices', action: 'read' },
       },
       {
@@ -273,6 +288,7 @@ export default function OrgOverviewTab({
         label: t('discovery:discoveryPage.siteJumpOffs.networkAssets'),
         href: orgNetworkAssets(orgId),
         icon: <Radar className="h-4 w-4" aria-hidden="true" />,
+        onClick: switchToOrgFirst,
         permission: { resource: 'devices', action: 'read' },
       },
       {
@@ -281,30 +297,12 @@ export default function OrgOverviewTab({
         // The map needs both grants; an entry carries one, so the other gates the href.
         href: can('topology', 'read') ? orgNetworkMap(orgId) : null,
         icon: <Network className="h-4 w-4" aria-hidden="true" />,
+        onClick: switchToOrgFirst,
         permission: { resource: 'devices', action: 'read' },
       },
     ],
-    [orgId, can, t],
+    [orgId, can, t, switchToOrgFirst],
   );
-
-  /**
-   * RecordJumpOffs draws plain anchors, so the switch rides the click as it
-   * bubbles. A modified click or a middle click keeps the anchor's own
-   * behaviour (a new tab opens the destination in the current organization).
-   */
-  const onJumpOffClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-testid^="record-jump-off-"]');
-    const id = anchor?.getAttribute('data-testid')?.replace('record-jump-off-', '');
-    const href = anchor?.getAttribute('href');
-    if (!id || !href || !SWITCHING_JUMP_OFFS.has(id)) return;
-    event.preventDefault();
-    if (useOrgStore.getState().currentOrgId === orgId) {
-      void navigateTo(href);
-      return;
-    }
-    void applyOrgSwitch(orgId, t('orgRecord.actions.workHereToast', { orgName: orgName ?? orgId }), href);
-  };
 
   const alertsHref = `/alerts?orgId=${encodeURIComponent(orgId)}`;
   const fleet: FleetStat[] = [];
@@ -434,9 +432,7 @@ export default function OrgOverviewTab({
         </p>
       )}
 
-      <div data-testid="org-overview-jump-offs" onClick={onJumpOffClick}>
-        <RecordJumpOffs entries={jumpOffs} couldNotLoadLabel={t('orgRecord.overview.noSummary')} />
-      </div>
+      <RecordJumpOffs entries={jumpOffs} couldNotLoadLabel={t('orgRecord.overview.noSummary')} />
 
       {visibleFleet.length > 0 && (
         <section data-testid="org-overview-fleet" aria-labelledby={fleetHeadingId} className="space-y-2">
