@@ -9,7 +9,7 @@ import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import DeviceActions from '../DeviceActions';
 import DeviceCard from '../DeviceCard';
-import DeviceList, { type Device } from '../DeviceList';
+import { type Device } from '../deviceTypes';
 import { DeviceListView } from '../list/DeviceListView';
 
 const state = vi.hoisted(() => ({ phone: false, denied: '' }));
@@ -49,12 +49,12 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it.each(['list', 'card', 'desktop', 'compact', 'phone'])('opens Start chat from %s without onAction', async host => {
+it.each(['card', 'desktop', 'compact', 'phone'])('opens Start chat from %s without onAction', async host => {
   state.phone = host === 'phone';
-  render(host === 'list' ? <DeviceList devices={[device]} /> : host === 'card' ? <DeviceCard device={device} />
+  render(host === 'card' ? <DeviceCard device={device} />
     : <DeviceActions device={device} compact={host === 'compact'} />);
   expect(get).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByTestId(host === 'list' || host === 'card' ? trigger
+  fireEvent.click(screen.getByTestId(host === 'card' ? trigger
     : state.phone ? 'device-actions-sheet-trigger' : 'device-actions-menu'));
   const button = screen.getByTestId(item);
   expect(button).toHaveTextContent(copy.menuLabel);
@@ -92,13 +92,6 @@ it.each(['tickets:write', 'endpoint_messages:send'])('omits the item without %s'
   expect(get).not.toHaveBeenCalled();
 });
 
-it('omits Start chat from the bulk menu for multiple devices', () => {
-  render(<DeviceList devices={[device, { ...device, id: 'second', hostname: 'second' }]} onBulkAction={vi.fn()} />);
-  fireEvent.click(screen.getByTestId('device-list-select-all'));
-  fireEvent.click(screen.getByTestId('bulk-actions-trigger'));
-  expect(within(screen.getByTestId('bulk-actions-menu')).queryByText(copy.menuLabel)).toBeNull();
-});
-
 it('opens Start chat directly from the preview row without prefetching', async () => {
   render(<DeviceListView context={{ scope: 'all' }} handlers={{}} messagingEnabled={false} />);
   const table = within(await screen.findByTestId('devices-list-v2-table'));
@@ -121,7 +114,7 @@ it('requires every device action menu host to import Start chat', () => {
     if (!/\bfrom\s*['"][^'"]*startChat\//.test(src)) missing.push(file);
   }
   expect(hosts).toEqual(expect.arrayContaining([
-    'components/devices/DeviceList.tsx', 'components/devices/DeviceCard.tsx',
+    'components/devices/DeviceCard.tsx',
     'components/devices/DeviceActionMenuItems.tsx', 'components/devices/DeviceActions.tsx', 'components/devices/list/DeviceListView.tsx',
   ]));
   expect(missing).toEqual([]);

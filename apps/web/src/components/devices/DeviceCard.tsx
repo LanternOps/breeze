@@ -8,7 +8,7 @@ import {
   Package,
   Trash2,
 } from "lucide-react";
-import type { Device, DeviceStatus, OSType } from "./DeviceList";
+import type { Device, DeviceStatus, OSType } from "./deviceTypes";
 import { fetchWithAuth } from "../../stores/auth";
 import { acquire, DEFAULT_FETCH_LIMIT } from "@/lib/fetchLimiter";
 import { formatLastSeen } from "@/lib/formatTime";

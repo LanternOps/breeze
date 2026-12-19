@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { X, Filter, ChevronDown, ChevronUp, Tag } from "lucide-react";
-import type { DeviceStatus, OSType } from "./DeviceList";
+import type { DeviceStatus, OSType } from "./deviceTypes";
 import {
   DEVICE_ROLES,
   getDeviceRoleLabel,

@@ -30,7 +30,7 @@ describe('vendor updates are never a bulk action (#11065)', () => {
 
   it('the device list, where bulk actions live, has no way to reach it', () => {
     const here = dirname(fileURLToPath(import.meta.url));
-    for (const file of ['DeviceList.tsx', 'DevicesPage.tsx']) {
+    for (const file of ['list/DeviceListView.tsx', 'DevicesPage.tsx']) {
       const source = readFileSync(join(here, file), 'utf8');
       expect(source).not.toMatch(/oem-updates|oem_update|RunVendorUpdates|run_vendor_updates/);
     }

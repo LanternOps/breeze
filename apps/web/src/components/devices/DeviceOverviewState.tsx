@@ -5,7 +5,7 @@ import "../../lib/i18n";
 import { fetchWithAuth } from "../../stores/auth";
 import { asList } from "@/lib/asList";
 import { formatTimeAgo } from "@/lib/formatTime";
-import type { DeviceStatus } from "./DeviceList";
+import type { DeviceStatus } from "./deviceTypes";
 
 type OpenAlert = { id: string; title: string; severity: string };
 

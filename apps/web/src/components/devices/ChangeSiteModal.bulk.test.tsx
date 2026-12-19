@@ -9,7 +9,7 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 import ChangeSiteModal from './ChangeSiteModal';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 /**
  * ChangeSiteModal's bulk variant (#9796, spec §4.4): N agent devices of ONE org move to a site in

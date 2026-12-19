@@ -27,7 +27,7 @@ vi.mock('../shared/Toast', async () => {
 import { i18n } from '../../lib/i18n';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import DeviceActions from './DeviceActions';
-import type { Device, DeviceStatus } from './DeviceList';
+import type { Device, DeviceStatus } from './deviceTypes';
 import {
   DEVICE_ACTION_IDS,
   DEVICE_RECORD_ACTION_IDS,
