@@ -198,6 +198,12 @@
       "loading": "Cargando dispositivos en cuarentena...",
       "refresh": "Actualizar",
       "retry": "Intentar otra vez",
+      "success": {
+        "approve": "Se aprobó {{hostname}}.",
+        "approveNoName": "Dispositivo aprobado.",
+        "deny": "Se denegó {{hostname}}.",
+        "denyNoName": "Dispositivo denegado."
+      },
       "errors": {
         "fetch": "No se pudieron recuperar los dispositivos en cuarentena",
         "generic": "Se produjo un error",
