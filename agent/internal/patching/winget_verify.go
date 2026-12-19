@@ -61,6 +61,7 @@ func (p *SystemWingetProvider) ReadPackage(id string) PackageRead {
 	}
 	stdout, _, code, err := p.run(p.wingetPath, systemReadPackageArgs(id), systemWingetScanTimeout)
 	if err != nil {
+		log.Warn("winget package read could not run; state unknown", "package", id, "error", err.Error())
 		return PackageRead{State: PackageUnknown}
 	}
 	read := PackageRead{State: PackageUnknown, WingetCode: formatWingetCode(code)}

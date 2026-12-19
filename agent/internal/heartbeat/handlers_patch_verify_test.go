@@ -143,6 +143,9 @@ func TestVerifyPackagesSettlesSnapshotAndDeletesIt(t *testing.T) {
 	}
 	entry := resultEntries(t, res.Stdout)[0]
 	settled, _ := entry["settled"].(map[string]any)
+	if d, _ := settled["discardedCommandIds"].([]any); len(d) != 1 || d[0] != "old-cmd" {
+		t.Fatalf("discarded %+v", settled["discardedCommandIds"])
+	}
 	if settled["commandId"] != "new-cmd" || settled["outcome"] != "updated" || settled["fromVersion"] != "24.09" ||
 		settled["toVersion"] != "26.06" || settled["actedVersion"] != "26.06" || settled["id"] != "p-1" || settled["externalId"] != "winget:7zip.7zip" {
 		t.Fatalf("settled %+v", settled)
@@ -155,16 +158,22 @@ func TestVerifyPackagesSettlesSnapshotAndDeletesIt(t *testing.T) {
 // A snapshot whose install is still running in this process is left alone and
 // not reported as settled.
 func TestVerifyPackagesLeavesInFlightSnapshot(t *testing.T) {
-	f, h := newFakeVerifier(t)
-	f.settleErr = fmt.Errorf("%w: 7zip.7zip", patching.ErrSnapshotInFlight)
-	_ = f.store.Save(patching.OutcomeSnapshot{CommandID: "running", Provider: "winget", PackageID: "7zip.7zip", Phase: patching.SnapshotPhaseInstalling})
-	res := handleVerifyPackages(h, Command{ID: "v-1", Type: tools.CmdVerifyPackages, Payload: verifyPayload("7zip.7zip")})
-	entry := resultEntries(t, res.Stdout)[0]
-	if _, ok := entry["settled"]; ok {
-		t.Fatalf("in-flight snapshot reported settled: %+v", entry)
-	}
-	if left, _ := f.store.ListByCommand("running"); len(left) != 1 {
-		t.Fatal("in-flight snapshot deleted")
+	for _, sentinel := range []error{patching.ErrSnapshotInFlight, patching.ErrSnapshotTooYoung} {
+		t.Run(sentinel.Error(), func(t *testing.T) {
+			f, h := newFakeVerifier(t)
+			f.settleErr = fmt.Errorf("%w: 7zip.7zip", sentinel)
+			_ = f.store.Save(patching.OutcomeSnapshot{CommandID: "running", Provider: "winget", PackageID: "7zip.7zip", Phase: patching.SnapshotPhaseInstalling})
+			_ = f.store.Save(patching.OutcomeSnapshot{CommandID: "older", Provider: "winget", PackageID: "7zip.7zip", Phase: patching.SnapshotPhaseInstalling,
+				SavedAt: time.Now().Add(-time.Hour)})
+			res := handleVerifyPackages(h, Command{ID: "v-1", Type: tools.CmdVerifyPackages, Payload: verifyPayload("7zip.7zip")})
+			entry := resultEntries(t, res.Stdout)[0]
+			if _, ok := entry["settled"]; ok {
+				t.Fatalf("snapshot reported settled: %+v", entry)
+			}
+			if left, _ := f.store.ListByPackage("winget", "7zip.7zip"); len(left) != 2 || len(f.discarded) != 0 {
+				t.Fatalf("snapshots touched: %d left, discarded %v", len(left), f.discarded)
+			}
+		})
 	}
 }
 

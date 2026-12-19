@@ -411,6 +411,13 @@ describe('evaluateCapability', () => {
     },
   );
 
+  it('allows install_patches, verify_packages and repair_package for a trusted partner (#14130)', async () => {
+    state.trustState = 'trusted';
+    for (const commandType of ['install_patches', 'verify_packages', 'repair_package']) {
+      expect(await evaluateCapability('device_execute', { partnerId: 'p1', commandType })).toEqual({ allow: true });
+    }
+  });
+
   it('denies PAM reconciliation reset for a restricted partner', async () => {
     state.trustState = 'restricted';
     expect(isLifecycleCommand('pam_reconcile_v2')).toBe(false);

@@ -224,7 +224,7 @@ func (p *SystemWingetProvider) InstallVerified(req VerifiedInstallRequest) Verif
 	}
 	p.saveSnapshot(snap)
 
-	offered := strings.TrimSpace(before.AvailableVersion)
+	offered := usableOfferedVersion(id, before.AvailableVersion)
 	switch {
 	case offered != "" && heldVersion(offered, req.HeldVersions):
 		p.deleteSnapshot(snap)
@@ -245,7 +245,7 @@ func (p *SystemWingetProvider) InstallVerified(req VerifiedInstallRequest) Verif
 	}
 	snap.Phase = SnapshotPhaseInstalling
 	snap.ActedVersion = offered
-	snap.SavedAt = time.Time{}
+	snap.SavedAt = p.clock()
 	p.saveSnapshot(snap)
 	res.ActedVersion = offered
 
@@ -259,13 +259,13 @@ func (p *SystemWingetProvider) InstallVerified(req VerifiedInstallRequest) Verif
 		res.WingetCode = formatWingetCode(attempt.code)
 		res.InstallerExitCode = parseInstallerExitCode(attempt.output)
 	}
-	return p.settle(snap, res)
+	return p.settle(snap, res, true)
 }
 
 // settle runs the after-reads, classifies against the snapshot's before-read
 // and, unless the result must be settled again after a reboot, deletes the
 // snapshot.
-func (p *SystemWingetProvider) settle(snap OutcomeSnapshot, res VerifiedInstallResult) VerifiedInstallResult {
+func (p *SystemWingetProvider) settle(snap OutcomeSnapshot, res VerifiedInstallResult, restoreAllowed bool) VerifiedInstallResult {
 	after := p.readAfter(snap)
 	gone := false
 	if after.State == PackageAbsent && len(snap.Registry) > 0 {
@@ -282,7 +282,7 @@ func (p *SystemWingetProvider) settle(snap OutcomeSnapshot, res VerifiedInstallR
 	log.Info("verified install outcome", "package", snap.PackageID, "outcome", res.Outcome,
 		"fromVersion", res.FromVersion, "actedVersion", res.ActedVersion, "toVersion", res.ToVersion,
 		"wingetCode", res.WingetCode, "timedOut", res.TimedOut)
-	if res.Outcome == OutcomeMissing {
+	if res.Outcome == OutcomeMissing && restoreAllowed {
 		res.Restore = p.restore(snap)
 	}
 
@@ -305,16 +305,42 @@ func (p *SystemWingetProvider) readAfter(snap OutcomeSnapshot) PackageRead {
 	if after.State != PackageAbsent || snap.Before.State != PackagePresent || len(snap.Registry) == 0 {
 		return after
 	}
+	return p.rereadWhileAbsent(snap.PackageID, after)
+}
+
+// rereadWhileAbsent reads again at +15 s and +60 s after the negative read
+// first, returning the first read that is not absent, or the last one.
+func (p *SystemWingetProvider) rereadWhileAbsent(id string, first PackageRead) PackageRead {
+	after := first
 	var waited time.Duration
 	for _, at := range afterReadRetryOffsets {
 		p.sleepFor(at - waited)
 		waited = at
-		after = p.ReadPackage(snap.PackageID)
+		after = p.ReadPackage(id)
 		if after.State != PackageAbsent {
 			return after
 		}
 	}
 	return after
+}
+
+func (p *SystemWingetProvider) clock() time.Time {
+	if p.now == nil {
+		return time.Now().UTC()
+	}
+	return p.now().UTC()
+}
+
+// usableOfferedVersion returns winget's Available cell when it is one version
+// token, else "". It becomes the value of --version, so anything else (a
+// value starting with "-", a "< x" placeholder) is treated as unreadable.
+func usableOfferedVersion(id, available string) string {
+	v := strings.TrimSpace(available)
+	if v == "" || validWingetVersion.MatchString(v) {
+		return v
+	}
+	log.Warn("ignoring a version winget offers that is not one version token", "package", id)
+	return ""
 }
 
 // installerExitCodeLine matches winget's English "Installer failed with exit
@@ -374,6 +400,11 @@ func (p *SystemWingetProvider) restore(snap OutcomeSnapshot) *RestoreReport {
 		return nil
 	}
 	report := &RestoreReport{Attempted: true, Version: version, Result: RestoreResultFailed}
+	// Saved before the install runs, so a restart mid-restore can never lead
+	// to a second restore when the snapshot is settled again.
+	snap.Phase = SnapshotPhaseRestoring
+	snap.SavedAt = p.clock()
+	p.saveSnapshot(snap)
 	_, attempt, err := p.installExactAttempt(snap.PackageID, version)
 	if attempt.ran {
 		report.WingetCode = formatWingetCode(attempt.code)
@@ -387,7 +418,7 @@ func (p *SystemWingetProvider) restore(snap OutcomeSnapshot) *RestoreReport {
 	if err != nil {
 		errText = err.Error()
 	}
-	log.Warn("restored the previous version after a missing outcome", "package", snap.PackageID,
+	log.Warn("ran the one restore install after a missing outcome", "package", snap.PackageID,
 		"version", version, "result", report.Result, "wingetCode", report.WingetCode, "error", errText)
 	return report
 }
@@ -409,14 +440,35 @@ func (p *SystemWingetProvider) SettleSnapshot(snap OutcomeSnapshot) VerifiedInst
 		p.deleteSnapshot(snap)
 		return res
 	}
+	age := p.clock().Sub(snap.SavedAt)
+	if age < snapshotSettleMinAge {
+		// After a restart the original installer can still be running; an
+		// after-read now could catch its uninstall step. A later verify
+		// settles it.
+		res.Err = fmt.Errorf("%w: %s", ErrSnapshotTooYoung, snap.PackageID)
+		return res
+	}
 	key := snapshotKey(snap.CommandID, snap.Provider, snap.PackageID)
 	if !p.beginInFlight(key) {
 		res.Err = fmt.Errorf("%w: %s", ErrSnapshotInFlight, snap.PackageID)
 		return res
 	}
 	defer p.endInFlight(key)
-	return p.settle(snap, res)
+	// A snapshot older than a day may predate a deliberate uninstall by a
+	// tech or the user; it is classified but nothing is reinstalled.
+	return p.settle(snap, res, age <= snapshotRestoreMaxAge)
 }
+
+// Settling a saved snapshot: not before the install it belongs to must have
+// ended (two winget installs plus margin), and restore only within a day.
+const (
+	snapshotSettleMinAge  = 2*systemWingetInstallTimeout + 5*time.Minute
+	snapshotRestoreMaxAge = 24 * time.Hour
+)
+
+// ErrSnapshotTooYoung: the install the snapshot belongs to may still be
+// running; the snapshot is left for a later verify.
+var ErrSnapshotTooYoung = errors.New("the install this snapshot belongs to may still be running")
 
 // ErrSnapshotInFlight: an install or settle of this process is still working
 // on the snapshot, so it is neither settled nor discarded now.
@@ -507,7 +559,7 @@ func (p *SystemWingetProvider) RepairPackage(id, version string, held []string) 
 	} else {
 		current := p.ReadPackage(id)
 		res.FromVersion = current.InstalledVersion
-		offered := strings.TrimSpace(current.AvailableVersion)
+		offered := usableOfferedVersion(id, current.AvailableVersion)
 		switch {
 		case offered != "" && heldVersion(offered, held):
 			res.Skipped, res.SkipReason = true, SkipReasonVersionHeld
@@ -534,6 +586,10 @@ func (p *SystemWingetProvider) RepairPackage(id, version string, held []string) 
 		res.InstallerExitCode = parseInstallerExitCode(attempt.output)
 	}
 	after := p.ReadPackage(id)
+	if after.State == PackageAbsent {
+		// "Still absent" needs the same three reads as a missing install.
+		after = p.rereadWhileAbsent(id, after)
+	}
 	res.ToVersion = after.InstalledVersion
 	switch after.State {
 	case PackagePresent:

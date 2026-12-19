@@ -129,7 +129,12 @@ func patchInterruptedResultBody(commandID string) (string, bool) {
 		return "", false
 	}
 	snaps, err := store.ListByCommand(commandID)
-	if err != nil || len(snaps) == 0 {
+	if err != nil {
+		log.Warn("reading patch outcome snapshots for an interrupted install failed; reporting it as plainly interrupted",
+			"commandId", commandID, "error", err.Error())
+		return "", false
+	}
+	if len(snaps) == 0 {
 		return "", false
 	}
 	sort.Slice(snaps, func(i, j int) bool { return snaps[i].PackageID < snaps[j].PackageID })
@@ -165,6 +170,7 @@ func patchInterruptedResultBody(commandID string) (string, bool) {
 		"outcomeVerification": patchOutcomeVerificationVersion,
 	})
 	if err != nil {
+		log.Warn("encoding the interrupted install result failed", "commandId", commandID, "error", err.Error())
 		return "", false
 	}
 	return string(body), true

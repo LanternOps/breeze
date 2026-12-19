@@ -302,7 +302,7 @@ func (p *SystemWingetProvider) installSequence(patchID, version string) (Install
 		// may have rejected every installer in a manifest that omits
 		// `Scope: machine`. Ask winget again without the scope before
 		// reporting already_current.
-		return p.upgradeUnscoped(patchID, version, combined)
+		return p.upgradeUnscoped(patchID, version, attempt)
 	}
 	if code != 0 {
 		return InstallResult{}, attempt, fmt.Errorf("winget install failed (exit %d): %s", code, combined)
@@ -325,11 +325,14 @@ func pinVersion(args []string, version string) []string {
 // pending with no explanation. scopedOut is the machine-scope install's own
 // output: every outcome carries it so a tech can see that a retry happened and
 // what winget said the first time.
-func (p *SystemWingetProvider) upgradeUnscoped(patchID, version, scopedOut string) (InstallResult, wingetAttempt, error) {
-	note := scopedAttemptNote(scopedOut)
+func (p *SystemWingetProvider) upgradeUnscoped(patchID, version string, scoped wingetAttempt) (InstallResult, wingetAttempt, error) {
+	note := scopedAttemptNote(scoped.output)
 	stdout, stderr, code, err, timedOut := p.runTimed(pinVersion(systemUnscopedUpgradeArgs(patchID), version), systemWingetInstallTimeout)
 	if err != nil {
-		return InstallResult{}, wingetAttempt{timedOut: timedOut}, fmt.Errorf("winget upgrade (unscoped retry) failed: %w\n%s", err, note)
+		// The retry never ran: the machine-scope install is the last
+		// invocation that returned a code.
+		scoped.timedOut = scoped.timedOut || timedOut
+		return InstallResult{}, scoped, fmt.Errorf("winget upgrade (unscoped retry) failed: %w\n%s", err, note)
 	}
 	combined := strings.TrimSpace(stdout + "\n" + stderr)
 	attempt := wingetAttempt{ran: true, code: code, output: combined, timedOut: timedOut}

@@ -168,3 +168,27 @@ func TestSnapshotStoreFileModes(t *testing.T) {
 		t.Fatalf("file mode %v", fi.Mode().Perm())
 	}
 }
+
+// A file that cannot be opened (an antivirus lock, a sharing violation) is not
+// corrupt: it is skipped and kept.
+func TestSnapshotStoreUnopenableFileKept(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs unix permission bits and a non-root user")
+	}
+	dir := t.TempDir()
+	s := NewFileSnapshotStore(dir)
+	if err := s.Save(testSnapshot("cmd-1", "7zip.7zip", time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	if err := os.Chmod(files[0], 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(files[0], 0o600) })
+	if got, err := s.ListByCommand("cmd-1"); err != nil || len(got) != 0 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if _, err := os.Stat(files[0]); err != nil {
+		t.Fatalf("unopenable snapshot removed: %v", err)
+	}
+}

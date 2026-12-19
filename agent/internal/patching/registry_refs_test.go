@@ -99,3 +99,15 @@ func TestRegistryRefsGoneFalseWithoutRefs(t *testing.T) {
 		t.Fatalf("gone = %v, err = %v", gone, err)
 	}
 }
+
+// A recorded key whose DisplayName can no longer be read is still there.
+func TestRegistryRefsGoneFalseWhenKeyRemainsWithoutDisplayName(t *testing.T) {
+	stubUninstallEntries(t, []uninstallEntry{{DisplayName: "", KeyName: "7-Zip", View: "64"}}, nil)
+	gone, err := registryRefsGone([]RegistryRef{zipRef})
+	if err != nil || gone {
+		t.Fatalf("gone = %v, err = %v", gone, err)
+	}
+	if refs, _ := matchUninstallEntries(""); len(refs) != 0 {
+		t.Fatalf("an empty name matched: %+v", refs)
+	}
+}

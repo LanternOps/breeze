@@ -8,6 +8,9 @@ import (
 	"time"
 )
 
+// harnessStart is the fake clock's start.
+var harnessStart = time.Date(2026, 12, 19, 9, 0, 0, 0, time.UTC)
+
 // verifiedHarness wires a SystemWingetProvider to a scripted winget, a
 // recorded sleep, a fake clock and a real snapshot store in a temp dir.
 type verifiedHarness struct {
@@ -22,7 +25,7 @@ type verifiedHarness struct {
 // non-nil, maps a call index to how far the fake clock moves during it.
 func newVerifiedHarness(t *testing.T, calls []scriptedWingetCall, advance map[int]time.Duration) *verifiedHarness {
 	t.Helper()
-	h := &verifiedHarness{clock: time.Date(2026, 12, 19, 9, 0, 0, 0, time.UTC)}
+	h := &verifiedHarness{clock: harnessStart}
 	inner := scriptedWingetRunner(t, calls, &h.seen)
 	run := func(name string, args []string, timeout time.Duration) (string, string, int, error) {
 		i := len(h.seen)
@@ -665,6 +668,7 @@ func savedMissingSnapshot(before PackageRead) OutcomeSnapshot {
 		ActedVersion:     "26.06",
 		RestoreOnMissing: true,
 		Phase:            SnapshotPhaseInstalling,
+		SavedAt:          harnessStart.Add(-time.Hour),
 	}
 }
 
@@ -752,10 +756,14 @@ func TestRepairPackageNamedVersion(t *testing.T) {
 }
 
 func TestRepairPackageNamedVersionStillAbsentIsMissing(t *testing.T) {
-	h := newVerifiedHarness(t, []scriptedWingetCall{installFailed1603, wingetFixture(t, "not-installed.A")}, nil)
+	h := newVerifiedHarness(t, []scriptedWingetCall{installFailed1603,
+		wingetFixture(t, "not-installed.A"), wingetFixture(t, "not-installed.A"), wingetFixture(t, "not-installed.A")}, nil)
 	res := h.p.RepairPackage("7zip.7zip", "24.09", nil)
 	if res.Err == nil || res.Outcome != OutcomeMissing || res.InstallerExitCode == nil || *res.InstallerExitCode != 1603 {
 		t.Fatalf("got %+v", res)
+	}
+	if !reflect.DeepEqual(h.sleeps, []time.Duration{15 * time.Second, 45 * time.Second}) {
+		t.Fatalf("sleeps %v: still absent needs reads at +0, +15 s, +60 s", h.sleeps)
 	}
 }
 
@@ -856,8 +864,11 @@ func TestSettleSnapshotRefusesSnapshotOfRunningInstall(t *testing.T) {
 	h.p.run = func(name string, args []string, timeout time.Duration) (string, string, int, error) {
 		if args[0] == "install" {
 			snaps := h.snapshots(t, "cmd-1")
-			settleDuring = h.p.SettleSnapshot(snaps[0])
-			discardDuring = h.p.DiscardSnapshot(snaps[0])
+			// Old enough that only the in-flight mark can refuse it.
+			snap := snaps[0]
+			snap.SavedAt = harnessStart.Add(-time.Hour)
+			settleDuring = h.p.SettleSnapshot(snap)
+			discardDuring = h.p.DiscardSnapshot(snap)
 		}
 		return inner(name, args, timeout)
 	}
@@ -884,5 +895,180 @@ func TestDiscardSnapshotDeletes(t *testing.T) {
 	}
 	if snaps := h.snapshots(t, "cmd-9"); len(snaps) != 0 {
 		t.Fatalf("kept %+v", snaps)
+	}
+}
+
+// ---- review follow-ups ----
+
+// An absence after a repair that ends on a later read is not "still absent".
+func TestRepairPackageAbsentThenPresentIsUpdated(t *testing.T) {
+	h := newVerifiedHarness(t, []scriptedWingetCall{
+		wingetFixture(t, "pinned-upgrade"),
+		wingetFixture(t, "not-installed.A"),
+		wingetFixture(t, "upgrade-offered.A"),
+	}, nil)
+	if res := h.p.RepairPackage("7zip.7zip", "24.09", nil); res.Outcome != OutcomeUpdated || len(h.sleeps) != 1 {
+		t.Fatalf("got %+v, sleeps %v", res, h.sleeps)
+	}
+}
+
+// The third read failing after two negatives is unverified: no restore.
+func TestInstallVerifiedThirdReadUnknownIsUnverified(t *testing.T) {
+	stubUninstallSequence(t, zipKey, nil)
+	h := newVerifiedHarness(t, []scriptedWingetCall{
+		wingetFixture(t, "upgrade-offered.A"),
+		installFailed1603,
+		wingetFixture(t, "not-installed.A"),
+		wingetFixture(t, "not-installed.A"),
+		wingetFixture(t, "source-unreachable-no-index.A"),
+	}, nil)
+	res := h.p.InstallVerified(restoreRequest())
+	if res.Outcome != OutcomeUnverified || res.Restore != nil || len(h.seen) != 5 {
+		t.Fatalf("got %+v / %+v after %q", res, res.Restore, h.seen)
+	}
+}
+
+func TestSettleSnapshotKeyStillPresentNoRestore(t *testing.T) {
+	stubUninstallSequence(t, zipKey)
+	h := newVerifiedHarness(t, []scriptedWingetCall{
+		wingetFixture(t, "not-installed.A"),
+		wingetFixture(t, "not-installed.A"),
+		wingetFixture(t, "not-installed.A"),
+	}, nil)
+	res := h.p.SettleSnapshot(savedMissingSnapshot(PackageRead{State: PackagePresent, Name: "7-Zip 24.09 (x64)", InstalledVersion: "24.09", AvailableVersion: "26.06"}))
+	if res.Outcome != OutcomeUnverified || res.Restore != nil || len(h.seen) != 3 {
+		t.Fatalf("got %+v after %q", res, h.seen)
+	}
+}
+
+// After a restart the original installer may still be running: a snapshot
+// younger than the install timeout is left for a later verify.
+func TestSettleSnapshotTooYoungIsLeftForLater(t *testing.T) {
+	h := newVerifiedHarness(t, nil, nil)
+	snap := savedMissingSnapshot(PackageRead{State: PackagePresent, Name: "7-Zip 24.09 (x64)", InstalledVersion: "24.09", AvailableVersion: "26.06"})
+	snap.SavedAt = harnessStart.Add(-5 * time.Minute)
+	if err := h.store.Save(snap); err != nil {
+		t.Fatal(err)
+	}
+	res := h.p.SettleSnapshot(snap)
+	if !errors.Is(res.Err, ErrSnapshotTooYoung) || len(h.seen) != 0 {
+		t.Fatalf("got %+v after %q", res, h.seen)
+	}
+	if snaps := h.snapshots(t, "cmd-9"); len(snaps) != 1 {
+		t.Fatal("young snapshot deleted")
+	}
+}
+
+// A snapshot older than a day may predate a deliberate uninstall: it is
+// classified, but nothing is reinstalled.
+func TestSettleSnapshotOlderThanADayNeverRestores(t *testing.T) {
+	stubUninstallSequence(t, nil)
+	h := newVerifiedHarness(t, []scriptedWingetCall{
+		wingetFixture(t, "not-installed.A"),
+		wingetFixture(t, "not-installed.A"),
+		wingetFixture(t, "not-installed.A"),
+	}, nil)
+	snap := savedMissingSnapshot(PackageRead{State: PackagePresent, Name: "7-Zip 24.09 (x64)", InstalledVersion: "24.09", AvailableVersion: "26.06"})
+	snap.SavedAt = harnessStart.Add(-25 * time.Hour)
+	res := h.p.SettleSnapshot(snap)
+	if res.Outcome != OutcomeMissing || res.Restore != nil || len(h.seen) != 3 {
+		t.Fatalf("got %+v / %+v after %q", res, res.Restore, h.seen)
+	}
+}
+
+// The restore is once overall, not once per process: the snapshot is moved to
+// phase "restoring" before the restore install runs, and a snapshot in that
+// phase is never restored again.
+func TestRestorePersistsRestoringPhaseBeforeInstalling(t *testing.T) {
+	stubUninstallSequence(t, zipKey, nil)
+	var h *verifiedHarness
+	h = newVerifiedHarness(t, missingScript(t,
+		wingetFixture(t, "pinned-upgrade"),
+		wingetFixture(t, "upgrade-offered.A"),
+	), nil)
+	var atRestore []OutcomeSnapshot
+	inner := h.p.run
+	h.p.run = func(name string, args []string, timeout time.Duration) (string, string, int, error) {
+		if args[0] == "install" && argsContain(args, "24.09") {
+			atRestore = h.snapshots(t, "cmd-1")
+		}
+		return inner(name, args, timeout)
+	}
+	h.p.InstallVerified(restoreRequest())
+	if len(atRestore) != 1 || atRestore[0].Phase != SnapshotPhaseRestoring {
+		t.Fatalf("snapshot at restore time: %+v", atRestore)
+	}
+}
+
+func TestSettleSnapshotPhaseRestoringNeverRestoresAgain(t *testing.T) {
+	stubUninstallSequence(t, nil)
+	h := newVerifiedHarness(t, []scriptedWingetCall{
+		wingetFixture(t, "not-installed.A"),
+		wingetFixture(t, "not-installed.A"),
+		wingetFixture(t, "not-installed.A"),
+	}, nil)
+	snap := savedMissingSnapshot(PackageRead{State: PackagePresent, Name: "7-Zip 24.09 (x64)", InstalledVersion: "24.09", AvailableVersion: "26.06"})
+	snap.Phase = SnapshotPhaseRestoring
+	if res := h.p.SettleSnapshot(snap); res.Outcome != OutcomeMissing || res.Restore != nil || len(h.seen) != 3 {
+		t.Fatalf("got %+v after %q", res.Restore, h.seen)
+	}
+}
+
+// Hold matching is exact on winget's own version string (trimmed,
+// case-insensitive), the same string the server learns from actedVersion.
+// Nothing is normalised: "26.6" does not hold "26.06".
+func TestInstallVerifiedHoldMatchesWingetVersionStringExactly(t *testing.T) {
+	stubUninstallSequence(t, zipKey)
+	h := newVerifiedHarness(t, []scriptedWingetCall{
+		wingetFixture(t, "upgrade-offered.A"),
+		wingetFixture(t, "pinned-upgrade"),
+		wingetFixture(t, "after-upgrade.A"),
+	}, nil)
+	req := zipRequest()
+	req.HeldVersions = []string{"26.6", "v26.06"}
+	if res := h.p.InstallVerified(req); res.Skipped || res.ActedVersion != "26.06" {
+		t.Fatalf("got %+v", res)
+	}
+}
+
+// An Available cell that is not one version token is never passed to
+// --version: with holds it is unreadable (skip); without, the legacy unpinned
+// install runs.
+func TestInstallVerifiedOfferedValueNotAVersionToken(t *testing.T) {
+	table := "Name              Id        Version Available\r\n" +
+		"---------------------------------------------\r\n" +
+		"7-Zip 24.09 (x64) 7zip.7zip 24.09   -force\r\n"
+	t.Run("held", func(t *testing.T) {
+		stubUninstallSequence(t, zipKey)
+		h := newVerifiedHarness(t, []scriptedWingetCall{{stdout: table}}, nil)
+		req := zipRequest()
+		req.HeldVersions = []string{"26.06"}
+		if res := h.p.InstallVerified(req); res.SkipReason != SkipReasonVersionUnreadable || len(h.seen) != 1 {
+			t.Fatalf("got %+v after %q", res, h.seen)
+		}
+	})
+	t.Run("not held", func(t *testing.T) {
+		stubUninstallSequence(t, zipKey)
+		h := newVerifiedHarness(t, []scriptedWingetCall{{stdout: table}, wingetFixture(t, "pinned-upgrade"), wingetFixture(t, "after-upgrade.A")}, nil)
+		res := h.p.InstallVerified(zipRequest())
+		if res.ActedVersion != "" || !reflect.DeepEqual(h.seen[1], systemInstallArgs("7zip.7zip")) {
+			t.Fatalf("got %+v after %q", res, h.seen)
+		}
+	})
+}
+
+// The machine-scope install ran (0x8A15002B) and the retry could not start:
+// the code of the invocation that did run is kept.
+func TestInstallVerifiedRetryStartFailureKeepsScopedCode(t *testing.T) {
+	stubUninstallSequence(t, zipKey)
+	h := newVerifiedHarness(t, []scriptedWingetCall{
+		wingetFixture(t, "upgrade-offered.A"),
+		{stdout: "No applicable upgrade found.\r\n", code: 2316632107},
+		{err: errors.New("exec failed")},
+		wingetFixture(t, "upgrade-offered.A"),
+	}, nil)
+	res := h.p.InstallVerified(zipRequest())
+	if res.Err == nil || res.WingetCode != "0x8A15002B" {
+		t.Fatalf("got %+v", res)
 	}
 }

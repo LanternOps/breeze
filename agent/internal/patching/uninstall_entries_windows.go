@@ -54,17 +54,27 @@ func platformUninstallEntries() ([]uninstallEntry, error) {
 				}
 				continue
 			}
+			displayName, nameErr := registryDisplayName(sub)
+			if nameErr != nil {
+				_ = sub.Close()
+				unreadable++
+				if firstErr == nil {
+					firstErr = fmt.Errorf("HKLM\\%s\\%s DisplayName: %w", path, name, nameErr)
+				}
+				continue
+			}
 			entry := uninstallEntry{
-				DisplayName:    registryString(sub, "DisplayName"),
+				DisplayName:    displayName,
 				DisplayVersion: registryString(sub, "DisplayVersion"),
 				InstallDate:    registryString(sub, "InstallDate"),
 				KeyName:        name,
 				View:           view.view,
 			}
 			_ = sub.Close()
-			if entry.DisplayName != "" {
-				entries = append(entries, entry)
-			}
+			// Kept even without a DisplayName (#14130): a key recorded before
+			// an install must still count as present when its DisplayName is
+			// gone or empty. Name matching never matches an empty name.
+			entries = append(entries, entry)
 		}
 		_ = key.Close()
 	}
@@ -72,6 +82,21 @@ func platformUninstallEntries() ([]uninstallEntry, error) {
 		return nil, fmt.Errorf("%d of %d Uninstall keys could not be opened (first: %w)", unreadable, total, firstErr)
 	}
 	return entries, nil
+}
+
+// registryDisplayName reads DisplayName. A missing value or one of another
+// type reads as "" (the key is not an app to match by name); any other error
+// is returned, so an unreadable value never makes a recorded key look gone.
+func registryDisplayName(key registry.Key) (string, error) {
+	val, _, err := key.GetStringValue("DisplayName")
+	switch {
+	case err == nil:
+		return strings.TrimSpace(val), nil
+	case errors.Is(err, registry.ErrNotExist), errors.Is(err, registry.ErrUnexpectedType):
+		return "", nil
+	default:
+		return "", err
+	}
 }
 
 func registryString(key registry.Key, name string) string {

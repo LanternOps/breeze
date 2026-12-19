@@ -111,7 +111,9 @@ func settleNewestSnapshot(verifier patching.PackageVerifier, id string) (map[str
 	}
 	newest := snaps[0]
 	vr := verifier.SettleSnapshot(newest)
-	if errors.Is(vr.Err, patching.ErrSnapshotInFlight) {
+	if errors.Is(vr.Err, patching.ErrSnapshotInFlight) || errors.Is(vr.Err, patching.ErrSnapshotTooYoung) {
+		// Its install is running, or may still be after a restart: leave
+		// every snapshot of the package for a later verify.
 		return nil, false
 	}
 	// SettleSnapshot deletes the snapshot itself except when a reboot is
@@ -119,8 +121,16 @@ func settleNewestSnapshot(verifier patching.PackageVerifier, id string) (map[str
 	if err := verifier.DiscardSnapshot(newest); err != nil {
 		log.Warn("deleting a settled patch outcome snapshot failed", "package", id, "error", err.Error())
 	}
+	// Older snapshots are not settled: their commands already reported
+	// interrupted / unverified, and only the newest describes the machine
+	// now. Their command ids are reported so the server can tell.
+	discarded := make([]string, 0, len(snaps)-1)
 	for _, older := range snaps[1:] {
-		if err := verifier.DiscardSnapshot(older); err != nil && !errors.Is(err, patching.ErrSnapshotInFlight) {
+		err := verifier.DiscardSnapshot(older)
+		switch {
+		case err == nil:
+			discarded = append(discarded, older.CommandID)
+		case !errors.Is(err, patching.ErrSnapshotInFlight):
 			log.Warn("deleting an older patch outcome snapshot failed", "package", id, "error", err.Error())
 		}
 	}
@@ -134,6 +144,9 @@ func settleNewestSnapshot(verifier patching.PackageVerifier, id string) (map[str
 	}
 	if vr.Err != nil {
 		settled["error"] = vr.Err.Error()
+	}
+	if len(discarded) > 0 {
+		settled["discardedCommandIds"] = discarded
 	}
 	addVerifiedOutcomeFields(settled, vr)
 	return settled, true

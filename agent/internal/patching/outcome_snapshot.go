@@ -21,6 +21,9 @@ const (
 	SnapshotPhaseBefore = "before"
 	// SnapshotPhaseInstalling: the install is about to run or running.
 	SnapshotPhaseInstalling = "installing"
+	// SnapshotPhaseRestoring: the one restore install is about to run or
+	// running. A snapshot in this phase is never restored again.
+	SnapshotPhaseRestoring = "restoring"
 )
 
 // maxSnapshotFileBytes caps one snapshot read. A real one is a few hundred
@@ -173,10 +176,18 @@ func (s *FileSnapshotStore) list() ([]OutcomeSnapshot, error) {
 	}
 	out := make([]OutcomeSnapshot, 0, len(names))
 	for _, path := range names {
-		snap, err := readSnapshotFile(path)
+		snap, corrupt, err := readSnapshotFile(path)
+		if err != nil && !corrupt {
+			// Could not open or read it (an antivirus lock, a sharing
+			// violation): skip it this time and keep it.
+			log.Warn("skipping a patch outcome snapshot that could not be read", "file", filepath.Base(path), "error", err.Error())
+			continue
+		}
 		if err != nil {
-			log.Warn("removing unreadable patch outcome snapshot", "file", filepath.Base(path), "error", err.Error())
-			_ = os.Remove(path)
+			log.Warn("removing corrupt patch outcome snapshot", "file", filepath.Base(path), "error", err.Error())
+			if rmErr := os.Remove(path); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+				log.Warn("removing corrupt patch outcome snapshot failed", "file", filepath.Base(path), "error", rmErr.Error())
+			}
 			continue
 		}
 		out = append(out, snap)
@@ -184,25 +195,27 @@ func (s *FileSnapshotStore) list() ([]OutcomeSnapshot, error) {
 	return out, nil
 }
 
-func readSnapshotFile(path string) (OutcomeSnapshot, error) {
+// readSnapshotFile reads one snapshot. corrupt is true only when the file was
+// read and is not a snapshot of ours (bad JSON, too large, a name that does
+// not match its content); an open or read failure is not corrupt.
+func readSnapshotFile(path string) (snap OutcomeSnapshot, corrupt bool, err error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return OutcomeSnapshot{}, err
+		return OutcomeSnapshot{}, false, err
 	}
 	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(io.LimitReader(f, maxSnapshotFileBytes+1))
 	if err != nil {
-		return OutcomeSnapshot{}, err
+		return OutcomeSnapshot{}, false, err
 	}
 	if len(data) > maxSnapshotFileBytes {
-		return OutcomeSnapshot{}, fmt.Errorf("snapshot larger than %d bytes", maxSnapshotFileBytes)
+		return OutcomeSnapshot{}, true, fmt.Errorf("snapshot larger than %d bytes", maxSnapshotFileBytes)
 	}
-	var snap OutcomeSnapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
-		return OutcomeSnapshot{}, err
+		return OutcomeSnapshot{}, true, err
 	}
 	if snapshotFileName(snap.CommandID, snap.Provider, snap.PackageID) != filepath.Base(path) {
-		return OutcomeSnapshot{}, errors.New("snapshot content does not match its file name")
+		return OutcomeSnapshot{}, true, errors.New("snapshot content does not match its file name")
 	}
-	return snap, nil
+	return snap, false, nil
 }
