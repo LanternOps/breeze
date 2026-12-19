@@ -37,6 +37,7 @@ vi.mock('../services/agentCommandRelayShard', () => ({
 
 import { Worker } from 'bullmq';
 import { attachWorkerObservability } from './workerObservability';
+import { workerReadinessRegistry } from '../services/workerReadinessRegistry';
 import {
   acquireRelayShard,
   drainRelayQueue,
@@ -156,6 +157,26 @@ describe('startAgentCommandRelayRecovery (#14533)', () => {
     // The refresh loop runs again, with the new token.
     await vi.advanceTimersByTimeAsync(10_000);
     expect(vi.mocked(refreshRelayShard).mock.calls.at(-1)).toEqual(['inst-1', newToken]);
+  });
+
+  it('claims a lost shard again only after its old consumer has closed and been reported', async () => {
+    vi.mocked(refreshRelayShard).mockResolvedValueOnce('lost');
+    await initializeAgentCommandRelayWorker();
+    let finishClose!: () => void;
+    workers[0]!.close.mockImplementationOnce(() => new Promise<void>((resolve) => { finishClose = resolve; }));
+    startAgentCommandRelayRecovery(recoveryOptions());
+
+    await vi.advanceTimersByTimeAsync(10_000 + 3 * RELAY_RECOVERY_CHECK_MS);
+    expect(acquireRelayShard, 'no claim while the old consumer is still closing').toHaveBeenCalledTimes(1);
+    expect(Worker).toHaveBeenCalledTimes(1);
+
+    finishClose();
+    await vi.advanceTimersByTimeAsync(RELAY_RECOVERY_CHECK_MS);
+    expect(agentCommandRelayConsuming()).toBe(true);
+    expect(Worker).toHaveBeenCalledTimes(2);
+    // The old consumer's failure was reported before the new worker attached, so it cannot mark it failed.
+    expect(vi.mocked(workerReadinessRegistry.recordInitializationFailure).mock.invocationCallOrder.at(-1))
+      .toBeLessThan(vi.mocked(attachWorkerObservability).mock.invocationCallOrder.at(-1)!);
   });
 
   it('backs off between attempts, doubling to a bound', async () => {

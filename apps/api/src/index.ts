@@ -2513,7 +2513,7 @@ async function bootstrap(): Promise<void> {
   // #14533 round 3: with slots, a relay consumer that did not start here (its
   // start failed, or Redis was down) or later loses its shard is restarted
   // with backoff. /health/serving does not wait for it. No slots: a no-op.
-  startAgentCommandRelayRecovery({
+  if (!shutdownInProgress) startAgentCommandRelayRecovery({
     slotsConfigured: breezeApiSlots().length > 0,
     relayRole: breezeRole() !== 'worker',
     redisAvailable: async () => {

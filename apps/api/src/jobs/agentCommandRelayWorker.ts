@@ -815,9 +815,15 @@ async function recoveryTick(state: RelayRecovery): Promise<void> {
     return;
   }
   try {
-    // A shard another consumer took: forget this claim (its consumer already
-    // stopped) and claim again. The claim is SET NX, so a live owner keeps it.
-    if (shard?.lost) shard = null;
+    // A shard another consumer took: once its old consumer has closed and been
+    // reported (stopOnLostShard runs inside the refresh), forget the claim and
+    // claim again. The claim is SET NX, so a live owner keeps it.
+    const lostState = shard?.lost ? shard : null;
+    if (lostState) {
+      await lostState.refreshing?.catch(() => {});
+      if (state.stopped) return;
+      if (shard === lostState) shard = null;
+    }
     await initializeAgentCommandRelayWorker({ recovery: true });
   } catch (err) {
     if (state.stopped) return;
