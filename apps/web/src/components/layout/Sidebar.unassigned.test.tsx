@@ -180,12 +180,25 @@ describe('Sidebar — Unassigned Devices entry for a technician', () => {
     expect(has(container, '/devices/unassigned')).toBe(false);
   });
 
-  it('is not asked for without devices:write, nor while the platform flag is off', async () => {
+  it('is not asked for without devices:write', async () => {
     state.user.permissions = [{ resource: 'devices', action: 'read' }];
     state.user.canManagePartnerWide = false;
     access.body = { fullAdmin: false, technicianAccess: true, canTriage: true };
     const { container } = render(<Sidebar currentPath="/fleet" />);
     await waitFor(() => expect(has(container, '/devices/groups')).toBe(true));
+    expect(has(container, '/devices/unassigned')).toBe(false);
+    expect(accessCalls()).toHaveLength(0);
+  });
+
+  it('is not asked for while the platform flag is off', async () => {
+    flag.preAssignmentEnrollment = false;
+    state.user.permissions = [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'write' }];
+    state.user.canManagePartnerWide = false;
+    access.body = { fullAdmin: false, technicianAccess: true, canTriage: true };
+    const { container } = render(<Sidebar currentPath="/fleet" />);
+    await waitFor(() => expect(has(container, '/devices/groups')).toBe(true));
+    // The features read settles with the flag off before the check below.
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([url]) => url === '/config')).toBe(true));
     expect(has(container, '/devices/unassigned')).toBe(false);
     expect(accessCalls()).toHaveLength(0);
   });

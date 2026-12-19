@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Inbox, KeyRound, MonitorSmartphone, RefreshCw } from 'lucide-react';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { usePreAssignmentGate } from '../../stores/featuresStore';
 import { navigateTo } from '../../lib/navigation';
 import { OrgRequiredState } from '../shared/OrgRequiredState';
@@ -116,9 +116,14 @@ function UnassignedDevicesContent() {
   // A 403 is a permission (or MFA) state, not a transient failure: show it
   // instead of the page chrome and a raw server error.
   const [denial, setDenial] = useState<PreAssignmentDenial | null>(null);
-  // From the list (`access.fullAdmin`). Until it arrives only the device tab
-  // shows; a technician never sees the key tab (§9.2).
-  const [fullAdmin, setFullAdmin] = useState<boolean | null>(null);
+  // From the list (`access.fullAdmin`) once it answers. Until then, or when
+  // the list read fails, the session's own partner-wide right decides
+  // (`canManagePartnerWide`, the rule the API's `fullAdmin` uses), so a full
+  // admin keeps the key tab and `#deploy-keys` without the list. A technician
+  // never sees the key tab (§9.2).
+  const [listFullAdmin, setFullAdmin] = useState<boolean | null>(null);
+  const sessionPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
+  const fullAdmin: boolean | null = listFullAdmin ?? (sessionPartnerWide === true ? true : null);
   const partner = usePreAssignmentPartner();
   const partnerId = partner.status === 'ready' ? partner.partnerId : null;
   const devices = useMemo(

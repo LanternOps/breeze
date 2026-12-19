@@ -393,7 +393,11 @@ export default function AssignParkedDeviceDialog({
           // re-enrolled target arrives with a new version and restarts it).
           onConflict={() => { void reattach.reload(); }}
           onBusyChange={setReattachBusy}
-          // A parked source: every one entered through a deploy key (§9.3).
+          // A parked source counts as key-parked here: a deploy key is the only
+          // way into the holding area, and §9.3 also counts a parked device with
+          // no `enrolled` ledger row. The server reads the ledger and decides; if
+          // the two ever differ, this only hides a submit the server would allow,
+          // never the reverse.
           fullAdminRequiredForHint={!fullAdmin}
         />
       ) : (

@@ -3,19 +3,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-const { fetchMock, gate, navigateToMock, partnerState } = vi.hoisted(() => ({
+const { fetchMock, gate, navigateToMock, partnerState, session } = vi.hoisted(() => ({
   fetchMock: vi.fn(),
   gate: { enabled: true, loaded: true },
   navigateToMock: vi.fn(async () => 'client'),
   partnerState: { current: { status: 'ready', partnerId: null } as { status: string; partnerId?: string | null } },
+  session: { canManagePartnerWide: undefined as boolean | undefined },
 }));
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: fetchMock,
   // Read when the org store loads (the shared list's organization scope).
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (select: (s: { user: { mfaEnabled: boolean; hasPassword: boolean } }) => unknown) =>
-    select({ user: { mfaEnabled: false, hasPassword: true } }),
+  useAuthStore: (select: (s: { user: { mfaEnabled: boolean; hasPassword: boolean; canManagePartnerWide?: boolean } }) => unknown) =>
+    select({ user: { mfaEnabled: false, hasPassword: true, canManagePartnerWide: session.canManagePartnerWide } }),
 }));
 // Which partner the routes act on: partner scope (null) unless a test says otherwise.
 vi.mock('../../lib/preAssignmentPartner', () => ({ usePreAssignmentPartner: () => partnerState.current }));
@@ -67,6 +68,7 @@ const list = (devices: unknown[], access?: { fullAdmin: boolean; technicianAcces
 });
 
 beforeEach(() => {
+  session.canManagePartnerWide = undefined;
   fetchMock.mockReset();
   navigateToMock.mockClear();
   gate.enabled = true;
@@ -269,6 +271,52 @@ describe('UnassignedDevicesPage — tabs (#8318 wave D-2)', () => {
     render(<UnassignedDevicesPage />);
     await waitFor(() => expect(screen.getByTestId('deploy-keys-panel-stub')).toBeTruthy());
     expect(screen.queryByTestId('dialog-stub')).toBeNull();
+  });
+});
+
+// #14488 review: the key tab is where the deploy-key switch lives, so a full
+// partner admin must reach it whether or not the device list loads.
+describe('UnassignedDevicesPage — the key tab does not depend on the list', () => {
+  const failed = () => new Response(JSON.stringify({ error: 'boom' }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+
+  it('a full admin keeps the tab and #deploy-keys when the list read fails (500 or network)', async () => {
+    session.canManagePartnerWide = true;
+    for (const answer of [() => Promise.resolve(failed()), () => Promise.reject(new TypeError('Failed to fetch'))]) {
+      fetchMock.mockReset();
+      fetchMock.mockImplementation(answer);
+      // The tab from the device list...
+      window.history.replaceState(null, '', '/devices/unassigned');
+      const first = render(<UnassignedDevicesPage />);
+      await waitFor(() => expect(screen.getByTestId('parked-devices-error')).toBeTruthy());
+      // jsdom measures no width, so the key tab sits behind "More".
+      expect(screen.getByTestId('unassigned-tab-more')).toBeTruthy();
+      first.unmount();
+      // ...and a #deploy-keys link.
+      window.history.replaceState(null, '', '/devices/unassigned#deploy-keys');
+      const second = render(<UnassignedDevicesPage />);
+      await waitFor(() => expect(screen.getByTestId('deploy-keys-panel-stub')).toBeTruthy());
+      second.unmount();
+    }
+  });
+
+  it('without the partner-wide right, a failed list shows no key tab', async () => {
+    session.canManagePartnerWide = false;
+    fetchMock.mockResolvedValue(failed());
+    window.history.replaceState(null, '', '/devices/unassigned#deploy-keys');
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(screen.getByTestId('parked-devices-error')).toBeTruthy());
+    expect(screen.queryByTestId('unassigned-tab-more')).toBeNull();
+    expect(screen.queryByTestId('unassigned-tab-deploy-keys')).toBeNull();
+    expect(screen.queryByTestId('deploy-keys-panel-stub')).toBeNull();
+  });
+
+  it('the list\'s answer wins once it arrives', async () => {
+    session.canManagePartnerWide = true;
+    fetchMock.mockResolvedValue(list([row('d1', 'LAPTOP-1')], { fullAdmin: false, technicianAccess: true }));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(screen.getByTestId('parked-device-row-d1')).toBeTruthy());
+    expect(screen.queryByTestId('unassigned-tab-more')).toBeNull();
+    expect(screen.queryByTestId('unassigned-tab-deploy-keys')).toBeNull();
   });
 });
 

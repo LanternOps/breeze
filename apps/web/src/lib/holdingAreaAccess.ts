@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fetchWithAuth } from '../stores/auth';
 import { preAssignmentPath } from './preAssignmentPath';
+import { registerLogoutHook } from '../stores/logoutHooks';
 
 /**
  * The caller's holding-area rights (#8318 §9, `GET /pre-assignment/access`).
@@ -14,6 +15,10 @@ export interface HoldingAreaAccess {
   canTriage: boolean;
 }
 
+// One answer per partner for the page's lifetime: it survives soft
+// navigations, is dropped when the switch changes (below) and at sign-out, so
+// the next user never sees the last one's menu entry. The server re-checks
+// every route, so a stale answer only shows or hides a menu entry.
 const cache = new Map<string, Promise<HoldingAreaAccess | null>>();
 
 function cacheKey(partnerId: string | null): string {
@@ -47,6 +52,8 @@ export function fetchHoldingAreaAccess(partnerId: string | null = null): Promise
 export function invalidateHoldingAreaAccess(): void {
   cache.clear();
 }
+
+registerLogoutHook(invalidateHoldingAreaAccess);
 
 /**
  * Whether a technician may open the holding area, for the nav entry. Asks
