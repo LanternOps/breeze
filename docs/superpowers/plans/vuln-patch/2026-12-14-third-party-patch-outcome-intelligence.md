@@ -956,6 +956,11 @@ every existing ref key passes through unchanged. Refs with no provider key are p
 
 Routes (all under `authMiddleware`, device checked with `getDeviceWithOrgAndSiteCheck`):
 
+Every `:recordId` route loads the record with `WHERE id = :recordId AND device_id = :id` after the
+device check, and returns 404 when no row matches. The device a command is queued for is always the
+authorized `:id` device, never one read from the record. Without this, a caller limited to some
+sites could act on another site's record by id.
+
 | Route | Gate | Does |
 |---|---|---|
 | `GET /devices/:id/broken-installs` | `DEVICES_READ` | Open records, plus ones closed in the last 7 days |
@@ -984,7 +989,8 @@ context across a queue call:
 `interrupted` entry.
 
 - [ ] **Step 1:** Route tests: each gate (repair and re-check both refuse without MFA); repair `previous` sends `version`; `latest` omits it; a
-  record from another org is 404; too-old agent is 409. Sweep tests: cadence steps (1 h, then 24 h,
+  record from another org is 404; a record that belongs to a different device than `:id` is 404 on
+  repair, re-check and dismiss, and nothing is queued or closed; too-old agent is 409. Sweep tests: cadence steps (1 h, then 24 h,
   then stops at 30 days); an offline device is skipped and not rescheduled; an interrupted row gets
   exactly one verify across two sweep runs; a `reboot_pending` `unchanged` row is verified only after
   the device's `pending_reboot` clears.
