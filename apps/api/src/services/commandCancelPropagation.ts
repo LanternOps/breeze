@@ -381,7 +381,7 @@ export async function propagateCancelledDeviceCommand(params: {
     await failVaultSyncWithoutResult({ commandId, payload, reason: errorMessage, completedAt, executor });
   }
 
-  // #14640 W1 — a cancelled policy uninstall leaves its compliance row
+  // #14640 W1: a cancelled policy uninstall leaves its compliance row
   // `pending` forever otherwise, and the compliance pass reads `pending` as in
   // progress, so the title is never queued again. Only a command that carries
   // a policyId is the policy's (a device-tab or removal-run uninstall is not).

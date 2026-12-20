@@ -374,12 +374,13 @@ export async function propagateTimedOutDeviceCommand(params: {
     }
   }
 
-  // #14640 W1 — a policy uninstall that expired undelivered or timed out
+  // #14640 W1: a policy uninstall that expired undelivered or timed out
   // leaves its compliance row `pending` forever otherwise (the compliance pass
   // reads `pending` as in progress and never queues the title again). Only a
   // command carrying a policyId is the policy's. Contained like the blocks
-  // above, in a savepoint for the manual mark-timed-out route's request
-  // transaction. A late real result still overwrites the settled row.
+  // above, inside withDbTransactionIfHeld for the manual mark-timed-out
+  // route's request transaction. A late real result still overwrites the
+  // settled row.
   if (
     params.commandType === CommandTypes.SOFTWARE_UNINSTALL
     && typeof payload?.policyId === 'string' && payload.policyId.length > 0

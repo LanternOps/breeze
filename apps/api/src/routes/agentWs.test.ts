@@ -2498,6 +2498,33 @@ describe('agent websocket command results', () => {
     expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
   });
 
+  it('a software_uninstall handler failure rolls the result back and is nacked, never acked', async () => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
+    const commandId = '37373737-3737-4373-8373-373737373737';
+
+    vi.mocked(db.select).mockReturnValueOnce(selectOwnedCommandResult([{
+      id: commandId,
+      type: 'software_uninstall',
+      payload: { name: 'Unwanted App', policyId: 'pol-1' },
+      deviceId: 'device-123',
+    }]) as any);
+    vi.mocked(db.update).mockReturnValue(updateResult([{ id: commandId }]) as any);
+    vi.mocked(handleSoftwareRemediationCommandResult).mockRejectedValueOnce(new Error('compliance write failed'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await expect(handlers.onMessage({ data: JSON.stringify({
+        type: 'command_result', commandId, status: 'failed', exitCode: 1,
+      }) } as any, ws as any)).resolves.toBeUndefined();
+    } finally {
+      errorSpy.mockRestore();
+    }
+
+    expect(ws.send).not.toHaveBeenCalledWith(expect.stringContaining('"ack"'));
+    expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"RESULT_PROCESSING_FAILED"'));
+  });
+
   it('a replayed software_uninstall result is a no-op: the terminal CAS finds no row and the handler is not called', async () => {
     const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
     const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);

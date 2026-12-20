@@ -235,6 +235,11 @@ function readCooldownMinutes(raw: unknown): number {
   return Math.max(1, Math.min(24 * 90 * 60, Math.floor(options.cooldownMinutes)));
 }
 
+/** One more consecutive uninstall attempt, added in SQL (#14640 W1). */
+function uninstallAttemptIncrement() {
+  return sql`${softwareComplianceStatus.uninstallRemediationAttempts} + 1`;
+}
+
 function normalizeSoftwareKey(name: string, version: string | null | undefined): string {
   return `${name.trim().toLowerCase()}::${(version ?? '').trim().toLowerCase()}`;
 }
@@ -634,7 +639,8 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     // legacy execution clock (about 30 minutes for an uninstall), so a laptop
     // that was off for the afternoon never received it.
     const deliverBy = deliverByFor(defaultOfflinePolicy(CommandTypes.SOFTWARE_UNINSTALL), now);
-    // The cooldown stamp is written only when a dispatch was attempted.
+    // The cooldown stamp is written when a dispatch was attempted, or when the
+    // row waits on another source's uninstall (see the final write below).
     let dispatchAttempted = false;
 
     for (const violation of unauthorizedViolations) {
@@ -702,8 +708,8 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       console.debug(`[SoftwareRemediationWorker] skipped device ${data.deviceId}: organization or partner not active`);
       recordSoftwareRemediationDecision('tenant_inactive');
     }
-    // An uninstall still in flight keeps the row pending (below), as without
-    // the refusal; the refusal itself is never recorded as an error.
+    // A policy-owned uninstall still in flight keeps the row pending (below),
+    // as without the refusal; the refusal itself is never recorded as an error.
     if (tenantInactive && commandsQueued === 0 && skippedInFlight === 0 && remediationErrors.length === 0) {
       // Not left at 'in_progress', and not 'completed': nothing ran.
       await db
@@ -743,17 +749,14 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
         // while that command waits for an offline device).
         ...(dispatchAttempted || skippedForeign > 0 ? { lastRemediationAttempt: now } : {}),
         remediationErrors: notes.length > 0 ? notes : null,
-        // #14640 W1 (OD-7): an automatic dispatch is one consecutive attempt,
-        // counted in SQL so a concurrent pass cannot lose it; a verified manual
-        // retry starts the budget again. A job that dispatched nothing is not
-        // an attempt.
-        ...(commandsQueued > 0
-          ? {
-              uninstallRemediationAttempts: trigger === 'manual'
-                ? 0
-                : sql`${softwareComplianceStatus.uninstallRemediationAttempts} + 1`,
-            }
-          : {}),
+        // #14640 W1 (spec OD-7, 5 attempts then gave_up): an automatic dispatch,
+        // queued or failed to queue, is one consecutive attempt, counted in SQL
+        // so a concurrent pass cannot lose it; a verified manual retry that
+        // queued starts the budget again. A job that dispatched nothing (all
+        // deduped) is not an attempt.
+        ...(trigger === 'manual'
+          ? (commandsQueued > 0 ? { uninstallRemediationAttempts: 0 } : {})
+          : (dispatchAttempted ? { uninstallRemediationAttempts: uninstallAttemptIncrement() } : {})),
       })
       .where(eq(softwareComplianceStatus.id, compliance.id));
 
@@ -789,6 +792,10 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       .set({
         remediationStatus: 'failed',
         remediationErrors: [{ message: error instanceof Error ? error.message : 'Internal remediation error' }],
+        // #14640 W1: the stamp keeps the cooldown as a rate limit on a job that
+        // keeps throwing, and an automatic one counts toward the limit.
+        lastRemediationAttempt: now,
+        ...(trigger === 'auto' ? { uninstallRemediationAttempts: uninstallAttemptIncrement() } : {}),
       })
       .where(eq(softwareComplianceStatus.id, compliance.id))
       .catch((resetErr: unknown) => {

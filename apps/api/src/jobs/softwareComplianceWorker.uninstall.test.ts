@@ -148,7 +148,7 @@ beforeEach(() => {
   scheduleUninstallMock.mockImplementation(async (_policyId: string, deviceIds: string[]) => deviceIds.length);
 });
 
-describe('processCheckPolicy — the cooldown stamp is written at dispatch, not at enqueue (#14640 W1)', () => {
+describe('processCheckPolicy: the cooldown stamp is written at dispatch, not at enqueue (#14640 W1)', () => {
   it('enqueuing a remediation job sets remediation_status pending without touching last_remediation_attempt', async () => {
     primePass();
 
@@ -162,7 +162,7 @@ describe('processCheckPolicy — the cooldown stamp is written at dispatch, not 
   });
 });
 
-describe('processCheckPolicy — uninstall attempt limit and gave_up (#14640 W1, OD-7)', () => {
+describe('processCheckPolicy: uninstall attempt limit and gave_up (#14640 W1, OD-7)', () => {
   const LONG_AGO = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
   it('queues below the limit', async () => {
@@ -234,6 +234,20 @@ describe('processCheckPolicy — uninstall attempt limit and gave_up (#14640 W1,
     expect(upserted().uninstallRemediationAttempts).toBe(0);
     // Compliant again: the give-up is over.
     expect(upserted().remediationStatus).toBe('completed');
+  });
+
+  it('a gave_up device that is compliant again settles to completed with the counter reset', async () => {
+    primePass({
+      existing: { remediationStatus: 'gave_up', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 5 },
+      inventory: [{ name: 'Some Allowed Tool', version: '1.0', vendor: 'Acme', catalogId: null }],
+    });
+
+    const result = await runPass();
+
+    expect(result.violations).toBe(0);
+    expect(upserted().status).toBe('compliant');
+    expect(upserted().remediationStatus).toBe('completed');
+    expect(upserted().uninstallRemediationAttempts).toBe(0);
   });
 
   it('resets to 0 and clears gave_up when the policy is disarmed', async () => {

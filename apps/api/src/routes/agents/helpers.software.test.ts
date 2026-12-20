@@ -193,11 +193,17 @@ describe('handleSoftwareRemediationCommandResult', () => {
     expect(mockScheduleSoftwareComplianceCheck).not.toHaveBeenCalled();
   });
 
-  it('returns early when policyId is missing from payload', async () => {
-    await handleSoftwareRemediationCommandResult(
-      makeCommand({ payload: { name: 'SomeApp' } }),
-      makeResult(),
-    );
+  it('returns early, without a warning, when policyId is missing from payload (a device-tab or removal-run uninstall)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await handleSoftwareRemediationCommandResult(
+        makeCommand({ payload: { name: 'SomeApp', source: 'device_software_tab' } }),
+        makeResult(),
+      );
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
 
     expect(dbMock.select).not.toHaveBeenCalled();
   });
@@ -646,6 +652,20 @@ describe('settleSoftwareUninstallWithoutResult', () => {
     expect(settled).toBe(false);
     expect(tx.select).not.toHaveBeenCalled();
     expect(tx.update).not.toHaveBeenCalled();
+  });
+
+  it('warns when a policy uninstall names no compliance row', async () => {
+    const { tx } = txWith({ id: COMPLIANCE_ID, remediationStatus: 'pending', remediationErrors: null });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const settled = await settleSoftwareUninstallWithoutResult(tx as never, {
+        commandId: COMMAND_ID, payload: { name: 'BadApp', policyId: POLICY_ID }, status: 'expired', message: 'Expired',
+      });
+      expect(settled).toBe(false);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('no valid complianceStatusId'));
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('returns false when the row is gone', async () => {

@@ -1018,6 +1018,8 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
   // load (contract D5); the cap is per policy per pass by definition.
   const installMaxPerPass = resolveInstallRemediationMaxPerPass();
   const installMaxAttempts = resolveInstallRemediationMaxAttempts();
+  // #14640 W1: the uninstall attempt limit, read per pass like the knobs above
+  // (it is a per-device limit, not a per-pass cap).
   const uninstallMaxAttempts = resolveUninstallRemediationMaxAttempts();
   const installTargets: InstallRemediationTarget[] = [];
   const complianceUpserts: Parameters<typeof upsertSoftwareComplianceStatuses>[0] = [];
@@ -1206,10 +1208,10 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
       // ---- The uninstall verb -------------------------------------------------
       // Two INDEPENDENT gates over the same violation set (spec §2). A policy
       // may arm both, one, or neither, and a device may be queued for both
-      // verbs in one pass — removing an unauthorised app and installing a
+      // verbs in one pass: removing an unauthorised app and installing a
       // required one are not in conflict.
       //
-      // #14640 W1 (OD-7): a consecutive-attempt limit, as the install verb has.
+      // #14640 W1 (spec OD-7: 5 attempts, then gave_up): a consecutive-attempt limit, as the install verb has.
       // The counter is added to by the remediation worker on each automatic
       // dispatch; this pass resets it and decides the give-up.
       const uninstallAxisArmed = uninstallArming.armed

@@ -46,6 +46,7 @@ import {
 } from '../../db/schema';
 import { processCheckPolicy } from '../../jobs/softwareComplianceWorker';
 import { processRemediateDevice } from '../../jobs/softwareRemediationWorker';
+import { propagateTimedOutDeviceCommand } from '../../jobs/staleCommandReaper';
 import { createAgentWsHandlers } from '../../routes/agentWs';
 import { cancelDeviceCommands } from '../../services/commandCancelPropagation';
 import { createDevice, createOrganization, createPartner, createSite, deviceAgentId } from './db-utils';
@@ -235,5 +236,38 @@ describe('the automatic uninstall path settles its compliance row (#14672)', () 
     uninstallTargets.length = 0;
     await checkPolicy(f.policyId);
     expect(uninstallTargets).toEqual([f.deviceId]);
+  });
+
+  it('a timed-out uninstall settles the row failed, and its late real result still completes it', async () => {
+    await checkPolicy(f.policyId);
+    await jobRunsBeforeThePassStamp(f);
+    await runAutoJob(f);
+    const [command] = await uninstallCommands(f);
+    // Delivered, then the server stopped waiting: the reaper's terminal shape,
+    // which still accepts one late agent result.
+    const timedOutAt = new Date();
+    await getTestDb().update(deviceCommands).set({
+      status: 'failed',
+      executedAt: timedOutAt,
+      completedAt: timedOutAt,
+      result: { status: 'timeout', error: 'Server-side timeout', timedOutBy: 'server' },
+    }).where(eq(deviceCommands.id, command!.id));
+    await asSystem(() => propagateTimedOutDeviceCommand({
+      commandId: command!.id,
+      payload: command!.payload as Record<string, unknown>,
+      errorMsg: 'Server-side timeout',
+      completedAt: timedOutAt,
+      kind: 'timeout',
+      commandType: 'software_uninstall',
+      deviceId: f.deviceId,
+    }));
+
+    const settled = await complianceRow(f);
+    expect(settled.remediationStatus).toBe('failed');
+    expect(JSON.stringify(settled.remediationErrors)).toContain('Timed out');
+
+    await sendWsResult(f, command!.id, { status: 'completed', exitCode: 0, stdout: 'removed' });
+
+    expect((await complianceRow(f)).remediationStatus).toBe('completed');
   });
 });

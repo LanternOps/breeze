@@ -35,8 +35,8 @@ export type SoftwarePolicyRemediationStatus = 'none' | 'pending' | 'in_progress'
 
 /**
  * Feature #5505 (contract D1): the install verb's own status axis. It is a
- * SUPERSET of SoftwarePolicyRemediationStatus, adding two install-specific
- * terminal states:
+ * SUPERSET of SoftwarePolicyRemediationStatus, adding 'skipped'. ('gave_up',
+ * first added here for installs, is now on both axes since #14640 W1.)
  *  - 'gave_up'  — the consecutive-attempt counter hit
  *                 SOFTWARE_INSTALL_REMEDIATION_MAX_ATTEMPTS. This is the
  *                 install-loop terminator (spec Risks §1); a policy whose rule
@@ -290,19 +290,10 @@ export function evaluateSoftwarePolicyArming(
  * imports it; no install emit site writes a string literal.
  *
  * Install actions never reuse an uninstall action value: an audit reader must
- * never have to infer which verb an event describes. The existing uninstall
- * action strings are deliberately NOT refactored into a matching object here —
- * that is a separate, unrelated change.
+ * never have to infer which verb an event describes. The older uninstall
+ * action strings stay literals; only the uninstall give-up is named, in
+ * SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS below.
  */
-/**
- * Audit actions of the uninstall verb that have a named constant (#14640 W1).
- * The older uninstall actions are written as literals at their call sites.
- */
-export const SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS = {
-  /** Consecutive uninstall attempts exhausted; the automatic path stopped. */
-  gaveUp: 'remediation_gave_up',
-} as const;
-
 export const SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS = {
   /** An install was queued for a (policy, device). */
   queued: 'install_queued',
@@ -326,6 +317,15 @@ export const SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS = {
    * details.skipped.
    */
   skipped: 'install_skipped',
+} as const;
+
+/**
+ * Audit actions of the uninstall verb that have a named constant (#14640 W1).
+ * The older uninstall actions are written as literals at their call sites.
+ */
+export const SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS = {
+  /** Consecutive uninstall attempts exhausted; the automatic path stopped. */
+  gaveUp: 'remediation_gave_up',
 } as const;
 
 export type SoftwarePolicyInstallAuditAction =

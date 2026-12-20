@@ -1143,7 +1143,11 @@ export async function handleSoftwareRemediationCommandResult(
 
   const payload = isObject(command.payload) ? command.payload : {};
   const policyId = readTrimmedString(payload.policyId);
-  if (!policyId || !isUuid(policyId)) {
+  // A device-tab or removal-run uninstall carries no policyId and has no
+  // compliance row to update; since both transports call this (#14640 W1),
+  // that is routine and not worth a warning.
+  if (!policyId) return;
+  if (!isUuid(policyId)) {
     console.warn(
       `[agents/helpers] software_uninstall command ${command.id} for device ${command.deviceId} ` +
       `has missing or invalid policyId — cannot update compliance status`
@@ -1292,8 +1296,9 @@ const SETTLEABLE_UNINSTALL_STATUSES = ['pending', 'in_progress', 'failed'] as co
  * (`pending`, `in_progress`) or already `failed`: a row a later pass settled
  * (`completed`, `none`) or that gave up keeps its state. The attempt stamp is
  * left alone, so the cooldown runs from the dispatch. A command without a
- * `policyId` and `complianceStatusId` (a device-tab or removal-run uninstall)
- * is not this row's; returns whether a row was settled.
+ * `policyId` (a device-tab or removal-run uninstall) is not this row's.
+ *
+ * @returns whether a row was settled.
  */
 export async function settleSoftwareUninstallWithoutResult(
   executor: Pick<typeof db, 'select' | 'update'>,
@@ -1306,8 +1311,15 @@ export async function settleSoftwareUninstallWithoutResult(
 ): Promise<boolean> {
   const payload = isObject(input.payload) ? input.payload : {};
   const policyId = readTrimmedString(payload.policyId);
+  if (!policyId || !isUuid(policyId)) return false;
   const complianceStatusId = readTrimmedString(payload.complianceStatusId);
-  if (!policyId || !isUuid(policyId) || !complianceStatusId || !isUuid(complianceStatusId)) {
+  if (!complianceStatusId || !isUuid(complianceStatusId)) {
+    // Every policy uninstall the remediation worker queues names its row; one
+    // that does not cannot be settled, so say so rather than leave it silent.
+    console.warn(
+      `[agents/helpers] software_uninstall command ${input.commandId} for policy ${policyId} has no valid ` +
+      `complianceStatusId; its compliance row is not settled (${input.status})`,
+    );
     return false;
   }
 
