@@ -82,6 +82,9 @@ export const ERROR_CODES = {
   // A preferences write would leave the user's stored preferences over 64 KB;
   // nothing was saved.
   PREFERENCES_TOO_LARGE: 'PREFERENCES_TOO_LARGE',
+  // The user's dashboard already shows MAX_DASHBOARD_GROUPS device groups;
+  // nothing was saved.
+  DASHBOARD_GROUPS_LIMIT: 'DASHBOARD_GROUPS_LIMIT',
   // The device list query (POST /devices/query) failed validation; the answer
   // names the offending path.
   INVALID_LIST_QUERY: 'INVALID_LIST_QUERY',

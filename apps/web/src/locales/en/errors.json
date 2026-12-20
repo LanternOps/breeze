@@ -38,6 +38,7 @@
   "FOREIGN_TARGET_DEVICE_IDS": "Some of the targeted devices are outside this organization",
   "GROUP_TARGET_BROKEN": "A device group in this target cannot select devices: it references a missing or another organization's group, references groups in a loop or too deeply, holds members its rules do not explain, or has rules that cannot be read. Fix the group or choose another one.",
   "PREFERENCES_TOO_LARGE": "Your saved preferences are too large (64 KB maximum)",
+  "DASHBOARD_GROUPS_LIMIT": "Your dashboard shows up to 8 device groups. Remove one first.",
   "FILTER_TOO_LARGE": "This filter has too many conditions or is nested too deeply",
   "TOO_MANY_DEVICES": "Too many devices in one request. Send them in smaller batches.",
   "GROUP_REVISION_CHANGED": "This group's rule changed after you loaded it, so nothing was saved. Reload and try again.",

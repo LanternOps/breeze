@@ -2341,7 +2341,10 @@ describe('user routes', () => {
       expect(body.preferences).toEqual(mergedPreferences);
     });
 
-    it('does not write the lists key sent in the body', async () => {
+    it.each([
+      ['lists', { devices: { v: 1 } }],
+      ['dashboardGroups', { v: 1, groupIds: ['6f1c1d36-3a4b-4c55-9a51-111111111111'] }],
+    ])('does not write the server-owned %s key sent in the body', async (key, value) => {
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
@@ -2357,7 +2360,30 @@ describe('user routes', () => {
       const res = await app.request('/users/me', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
-        body: JSON.stringify({ preferences: { theme: 'light', lists: { devices: { v: 1 } } } })
+        body: JSON.stringify({ preferences: { theme: 'light', [key]: value } })
+      });
+
+      expect(res.status).toBe(200);
+      expect(boundPreferencePatch(setMock)).toEqual({ theme: 'light' });
+    });
+
+    it('does not write the lists key sent in the body (both server-owned keys at once)', async () => {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ email: 'test@example.com', passwordHash: 'hash', preferences: {} }])
+          })
+        })
+      } as any);
+      const setMock = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'user-123', name: 'Test User' }]) })
+      });
+      vi.mocked(db.update).mockReturnValue({ set: setMock } as any);
+
+      const res = await app.request('/users/me', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ preferences: { theme: 'light', lists: { devices: { v: 1 } }, dashboardGroups: { v: 1, groupIds: [] } } })
       });
 
       expect(res.status).toBe(200);

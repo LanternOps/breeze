@@ -38,6 +38,7 @@
   "FOREIGN_TARGET_DEVICE_IDS": "Alcuni dei dispositivi selezionati non appartengono a questa organizzazione",
   "GROUP_TARGET_BROKEN": "Un gruppo di dispositivi in questa destinazione non può selezionare dispositivi: fa riferimento a un gruppo mancante o di un'altra organizzazione, fa riferimento a gruppi in un ciclo o troppo in profondità, contiene membri che le sue regole non spiegano oppure ha regole che non possono essere lette. Correggi il gruppo o scegline un altro.",
   "PREFERENCES_TOO_LARGE": "Le preferenze salvate sono troppo grandi (massimo 64 KB)",
+  "DASHBOARD_GROUPS_LIMIT": "La dashboard mostra fino a 8 gruppi di dispositivi. Rimuovine prima uno.",
   "FILTER_TOO_LARGE": "Questo filtro ha troppe condizioni o è annidato troppo in profondità",
   "TOO_MANY_DEVICES": "Troppi dispositivi in una sola richiesta. Inviali in lotti più piccoli.",
   "GROUP_REVISION_CHANGED": "La regola di questo gruppo è cambiata dopo che l'hai caricato, quindi non è stato salvato nulla. Ricarica e riprova.",

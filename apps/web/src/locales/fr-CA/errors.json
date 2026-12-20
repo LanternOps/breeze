@@ -38,6 +38,7 @@
   "FOREIGN_TARGET_DEVICE_IDS": "Certains des appareils ciblés n’appartiennent pas à cette organisation",
   "GROUP_TARGET_BROKEN": "Un groupe d’appareils de cette cible ne peut pas sélectionner d’appareils : il fait référence à un groupe manquant ou d’une autre organisation, fait référence à des groupes en boucle ou trop profondément, contient des membres que ses règles n’expliquent pas, ou a des règles illisibles. Corrigez le groupe ou choisissez-en un autre.",
   "PREFERENCES_TOO_LARGE": "Vos préférences enregistrées sont trop volumineuses (64 Ko maximum)",
+  "DASHBOARD_GROUPS_LIMIT": "Votre tableau de bord affiche jusqu'à 8 groupes d'appareils. Retirez-en un d'abord.",
   "FILTER_TOO_LARGE": "Ce filtre contient trop de conditions ou est trop imbriqué",
   "TOO_MANY_DEVICES": "Trop d’appareils dans une seule demande. Envoyez-les en lots plus petits.",
   "GROUP_REVISION_CHANGED": "La règle de ce groupe a changé après son chargement, donc rien n’a été enregistré. Rechargez la page et réessayez.",

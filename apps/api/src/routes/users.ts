@@ -4,7 +4,7 @@ import { ERROR_CODES, SUPPORTED_LOCALES, resolveTicketPushPrefs, updateTicketPus
 import type { SupportedLocale } from '@breeze/shared';
 import { zValidator } from '../lib/validation';
 import { jsonError } from '../lib/jsonError';
-import { mergedPreferences, preferencesWithinCap } from '../services/userPreferencesSql';
+import { mergedPreferences, preferencesWithinCap, SERVER_OWNED_PREFERENCE_KEYS } from '../services/userPreferencesSql';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import { and, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
@@ -903,9 +903,11 @@ userRoutes.patch('/me', zValidator('json', updateMeSchema), async (c) => {
       if ('characterKeyShortcuts' in prefs && typeof prefs.characterKeyShortcuts !== 'boolean') {
         return c.json({ error: 'Invalid characterKeyShortcuts value. Must be true or false.' }, 400);
       }
-      // `lists` is written only by PATCH /users/me/preferences/lists/:listId,
-      // so a client that sends back its whole cached object keeps them intact.
-      const { lists: _lists, ...patch } = prefs;
+      // Server-owned keys have their own per-key write routes, so a client
+      // that sends back its whole cached object keeps them intact.
+      const patch = Object.fromEntries(
+        Object.entries(prefs).filter(([key]) => !SERVER_OWNED_PREFERENCE_KEYS.has(key))
+      );
       const mergedSerialized = JSON.stringify({
         ...(isPreferenceRecord(self.preferences) ? self.preferences : {}),
         ...patch

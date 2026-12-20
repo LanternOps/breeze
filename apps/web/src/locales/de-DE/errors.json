@@ -38,6 +38,7 @@
   "FOREIGN_TARGET_DEVICE_IDS": "Einige der ausgewählten Geräte gehören nicht zu dieser Organisation",
   "GROUP_TARGET_BROKEN": "Eine Gerätegruppe in diesem Ziel kann keine Geräte auswählen: Sie verweist auf eine fehlende Gruppe oder eine Gruppe einer anderen Organisation, verweist ringförmig oder zu tief auf Gruppen, enthält Mitglieder, die ihre Regeln nicht erklären, oder hat Regeln, die nicht gelesen werden können. Korrigieren Sie die Gruppe oder wählen Sie eine andere.",
   "PREFERENCES_TOO_LARGE": "Ihre gespeicherten Einstellungen sind zu groß (maximal 64 KB)",
+  "DASHBOARD_GROUPS_LIMIT": "Ihr Dashboard zeigt bis zu 8 Gerätegruppen an. Entfernen Sie zuerst eine.",
   "FILTER_TOO_LARGE": "Dieser Filter hat zu viele Bedingungen oder ist zu tief verschachtelt",
   "TOO_MANY_DEVICES": "Zu viele Geräte in einer Anfrage. Senden Sie sie in kleineren Teilen.",
   "GROUP_REVISION_CHANGED": "Die Regel dieser Gruppe wurde geändert, nachdem Sie sie geladen haben, daher wurde nichts gespeichert. Laden Sie neu und versuchen Sie es erneut.",

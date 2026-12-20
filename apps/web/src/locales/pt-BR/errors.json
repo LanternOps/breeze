@@ -38,6 +38,7 @@
   "FOREIGN_TARGET_DEVICE_IDS": "Alguns dos dispositivos selecionados estão fora desta organização",
   "GROUP_TARGET_BROKEN": "Um grupo de dispositivos deste destino não consegue selecionar dispositivos: ele faz referência a um grupo inexistente ou de outra organização, faz referência a grupos em ciclo ou com profundidade excessiva, contém membros que suas regras não explicam ou tem regras que não podem ser lidas. Corrija o grupo ou escolha outro.",
   "PREFERENCES_TOO_LARGE": "Suas preferências salvas são grandes demais (máximo de 64 KB)",
+  "DASHBOARD_GROUPS_LIMIT": "Seu painel mostra até 8 grupos de dispositivos. Remova um primeiro.",
   "FILTER_TOO_LARGE": "Este filtro tem condições demais ou está aninhado em níveis demais",
   "TOO_MANY_DEVICES": "Dispositivos demais em uma única solicitação. Envie-os em lotes menores.",
   "GROUP_REVISION_CHANGED": "A regra deste grupo mudou depois que você o carregou, então nada foi salvo. Recarregue e tente novamente.",
