@@ -388,7 +388,7 @@ function DropdownPopup({
   const { open, listRef, rootRef } = useContext(DropdownContext);
   const [style, setStyle] = useState<CSSProperties>({ position: "fixed", top: 0, right: 0 });
 
-  // A server gate can disable the focused item after the popup has opened.
+  // An item can disable itself while focused (compact Connect while it launches).
   // Keep arrow keys and Escape working if the browser drops focus to body.
   const focusedItem = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {

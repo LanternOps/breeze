@@ -97,6 +97,15 @@ it('says the device cannot be reached right now, not that nobody used Breeze Ass
   expect(screen.queryByTestId('start-chat-message')).toBeNull();
 });
 
+// Menus no longer check ahead (#14316): the dialog is where every refusal is stated.
+it.each(['requests_off', 'messaging_off', 'agent_unsupported', 'no_permission', 'rate_limited'] as const)(
+  'states the %s refusal in text', async reason => {
+    request.mockResolvedValueOnce(Response.json({ available: false, reason, recipients: [] }));
+    render(<StartChatDialog {...props} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(copy.reasons[reason]);
+  },
+);
+
 it('explains a refusal this build does not know instead of showing its code', async () => {
   request.mockResolvedValueOnce(Response.json({ available: false, reason: 'future_reason', recipients: [] }));
   render(<StartChatDialog {...props} />);
