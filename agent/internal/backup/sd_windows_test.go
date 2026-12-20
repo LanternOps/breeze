@@ -529,6 +529,25 @@ func TestRestoreInheritanceRoundTrip(t *testing.T) {
 						t.Fatalf("fixture %q, want %q", got, want)
 					}
 					raw := unsafe.Slice((*byte)(unsafe.Pointer(desc)), desc.Length())
+					if acl == "D" && flags == "" {
+						// Windows reports an access list with neither flag as
+						// protected unless its entries are the ones the parent
+						// hands down (GetSecurityInfo, which the backup reads
+						// through). So the only flagless list a backup can hold
+						// is that of an ordinary inherited file: use one.
+						seed := filepath.Join(base, "seed")
+						if err := os.WriteFile(seed, []byte("seed"), 0600); err != nil {
+							t.Fatal(err)
+						}
+						captured, err := fileSecurity(seed)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if got := alignedSD(captured).String(); !strings.Contains(got, want) {
+							t.Skipf("a new file here is not flagless: %q", got)
+						}
+						raw = captured
+					}
 					applier, err := securityApplier(raw)
 					if err != nil {
 						t.Fatal(err)
@@ -546,7 +565,15 @@ func TestRestoreInheritanceRoundTrip(t *testing.T) {
 					if warnings, err := securefs.InstallFileWithSecurity(base, "file", src, 0600, time.Time{}, nil, 0, applier); err != nil || len(warnings) > 0 {
 						t.Fatalf("install: %v %v", err, warnings)
 					}
-					for _, name := range []string{"dir", "file"} {
+					names := []string{"dir", "file"}
+					if acl == "D" && flags == "" {
+						// File entries inherited by a file carry no folder
+						// inheritance flags, so a folder's own view of them
+						// differs by design; the folder case is covered by
+						// the flagged subtests.
+						names = []string{"file"}
+					}
+					for _, name := range names {
 						captured, err := fileSecurity(filepath.Join(base, name))
 						if err != nil {
 							t.Fatal(err)
