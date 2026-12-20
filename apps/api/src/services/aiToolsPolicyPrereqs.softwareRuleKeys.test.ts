@@ -1,0 +1,128 @@
+/**
+ * #7947: `manage_software_policies` (the plural tool) carries the shared
+ * software rule keys (`permittedOnly`, `literalName`) and refuses a mode-only
+ * key under another mode, judged over the resulting mode and rules, as
+ * routes/softwarePolicies.ts and `manage_software_policy` do. Without this the
+ * tool's schema refused the key, so a rules replacement could not keep it,
+ * and a switch to blocklist kept a permitted rule under the wrong mode.
+ */
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { insertMock, updateMock, selectMock, recordPolicyAuditMock, writeAuditEventMock } = vi.hoisted(() => ({
+  insertMock: vi.fn(),
+  updateMock: vi.fn(),
+  selectMock: vi.fn(),
+  recordPolicyAuditMock: vi.fn(async () => {}),
+  writeAuditEventMock: vi.fn(),
+}));
+
+// The Breeze-managed org refusal is classified elsewhere (protectedOrg.test.ts); an ordinary org here.
+vi.mock('./unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
+vi.mock('../db', () => ({ db: { insert: insertMock, update: updateMock, select: selectMock }, hasDbAccessContext: () => false }));
+// Cut middleware/auth's transitive pull on the full schema barrel (via the
+// MFA gate). The gate itself is covered by aiToolMfaGate.routeParity.contract.test.ts.
+vi.mock('../middleware/auth', () => ({ hasSatisfiedMfa: () => true }));
+vi.mock('../db/schema/patches', () => ({ patchPolicies: {} }));
+vi.mock('../db/schema/softwarePolicies', () => ({ softwarePolicies: {} }));
+vi.mock('../db/schema/peripheralControl', () => ({ peripheralPolicies: {} }));
+vi.mock('../db/schema/backup', () => ({ backupConfigs: {}, backupProfiles: {} }));
+vi.mock('../db/schema/configurationPolicies', () => ({ configPolicyBackupSettings: {} }));
+vi.mock('../jobs/peripheralJobs', () => ({
+  resolvePeripheralPolicyDeviceIds: vi.fn(async () => []),
+  schedulePeripheralPolicyDevices: vi.fn(async () => undefined),
+}));
+
+// Spy the two audit stores at their real module boundaries so the shared
+// aiToolsSoftwarePolicyAudit helper is exercised for real.
+vi.mock('./softwarePolicyService', () => ({ recordSoftwarePolicyAudit: recordPolicyAuditMock }));
+vi.mock('./auditEvents', () => ({
+  writeAuditEvent: writeAuditEventMock,
+  requestLikeFromSnapshot: vi.fn(() => ({ req: { header: () => undefined } })),
+}));
+
+import { registerPolicyPrereqTools } from './aiToolsPolicyPrereqs';
+
+const PARTNER_ID = '00000000-0000-0000-0000-000000000001';
+const ORG_ID = '33333333-3333-3333-3333-333333333333';
+const POLICY_ID = '55555555-5555-5555-5555-555555555555';
+const USER_ID = 'user-1';
+
+function makeOrgAuth() {
+  return {
+    user: { id: USER_ID, email: 'ai@example.com', name: 'AI' },
+    scope: 'organization',
+    partnerId: PARTNER_ID,
+    orgId: ORG_ID,
+    accessibleOrgIds: [ORG_ID],
+    canAccessOrg: () => true,
+    orgCondition: () => undefined,
+  } as any;
+}
+
+function tool() {
+  const tools = new Map<string, any>();
+  registerPolicyPrereqTools(tools);
+  return tools.get('manage_software_policies');
+}
+
+function mockInsertReturns(row: unknown) {
+  const returning = vi.fn(async () => [row]);
+  const values = vi.fn(() => ({ returning }));
+  insertMock.mockReturnValue({ values });
+}
+
+function mockUpdate() {
+  const where = vi.fn(async () => undefined);
+  const set = vi.fn((_payload: Record<string, unknown>) => ({ where }));
+  updateMock.mockReturnValue({ set });
+  return { set, where };
+}
+
+function mockSelectReturns(rows: unknown[]) {
+  selectMock.mockReturnValue({
+    from: () => ({ where: () => ({ limit: () => Object.assign(Promise.resolve(rows), { for: async () => rows }) }) }),
+  });
+}
+
+
+beforeEach(() => {
+  insertMock.mockReset();
+  updateMock.mockReset();
+  selectMock.mockReset();
+});
+
+const permittedRules = { software: [{ name: 'Zoom', vendor: 'Zoom Video', permittedOnly: true }], allowUnknown: false };
+
+describe('manage_software_policies rule keys (#7947)', () => {
+  it('create blocklist with permittedOnly is refused with SOFTWARE_RULE_KEY_MODE_MISMATCH and writes nothing', async () => {
+    const out = JSON.parse(await tool().handler({
+      action: 'create', name: 'Blocked', mode: 'blocklist', rules: permittedRules,
+    }, makeOrgAuth()));
+    expect(out.code).toBe('SOFTWARE_RULE_KEY_MODE_MISMATCH');
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it('update mode to blocklist on a policy whose stored rules carry permittedOnly is refused', async () => {
+    mockSelectReturns([{ id: POLICY_ID, name: 'Default Allowlist', orgId: ORG_ID, partnerId: null, mode: 'allowlist', rules: permittedRules }]);
+    mockUpdate();
+    const out = JSON.parse(await tool().handler({ action: 'update', policyId: POLICY_ID, mode: 'blocklist' }, makeOrgAuth()));
+    expect(out.code).toBe('SOFTWARE_RULE_KEY_MODE_MISMATCH');
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it('an allowlist rules replacement keeps permittedOnly', async () => {
+    mockSelectReturns([{ id: POLICY_ID, name: 'Default Allowlist', orgId: ORG_ID, partnerId: null, mode: 'allowlist', rules: { software: [] } }]);
+    const { set } = mockUpdate();
+    const out = JSON.parse(await tool().handler({ action: 'update', policyId: POLICY_ID, rules: permittedRules }, makeOrgAuth()));
+    expect(out.success).toBe(true);
+    expect(set.mock.calls[0]![0].rules).toMatchObject({ software: [{ name: 'Zoom', permittedOnly: true }] });
+  });
+
+  it('a rename is not refused for what is stored', async () => {
+    mockSelectReturns([{ id: POLICY_ID, name: 'Old', orgId: ORG_ID, partnerId: null, mode: 'blocklist', rules: permittedRules }]);
+    mockUpdate();
+    const out = JSON.parse(await tool().handler({ action: 'update', policyId: POLICY_ID, name: 'New' }, makeOrgAuth()));
+    expect(out.success).toBe(true);
+  });
+});

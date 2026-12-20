@@ -2782,14 +2782,10 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     description: z.string().max(4000).optional(),
     mode: z.enum(['allowlist', 'blocklist', 'audit']).optional(),
     rules: z.object({
-      software: z.array(z.object({
-        name: z.string().min(1).max(500),
-        vendor: z.string().max(200).optional(),
-        minVersion: z.string().max(100).optional(),
-        maxVersion: z.string().max(100).optional(),
-        catalogId: uuid.optional(),
-        reason: z.string().max(1000).optional(),
-      })).max(1000).optional(),
+      // #7947: the one software rule schema, so a rules replacement can keep
+      // permittedOnly / literalName (the handler refuses a mode-only key under
+      // another mode).
+      software: z.array(softwarePolicyRuleSchema).max(1000).optional(),
       allowUnknown: z.boolean().optional(),
     }).optional(),
     enforceMode: z.boolean().optional(),
