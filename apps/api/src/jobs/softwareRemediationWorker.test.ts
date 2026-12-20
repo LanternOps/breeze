@@ -230,7 +230,7 @@ describe('processRemediateDevice — arming gate for automatic jobs (#3543)', ()
       DEVICE_ID,
       'software_uninstall',
       expect.objectContaining({ name: 'Unwanted App', policyId: POLICY_ID, source: 'software_policy' }),
-      undefined, { submittedOrgId: ORG_ID },
+      undefined, expect.objectContaining({ submittedOrgId: ORG_ID }),
     );
     expect(policyAuditActions()).toContain('remediation_queued');
     expect(policyAuditActions()).not.toContain('remediation_skipped_unarmed');
@@ -337,7 +337,7 @@ describe('processRemediateDevice — current device ownership (#5567)', () => {
 
     expect(result.commandsQueued).toBe(1);
     expect(queueCommandMock).toHaveBeenCalledWith(
-      DEVICE_ID, 'software_uninstall', expect.any(Object), undefined, { submittedOrgId: ORG_ID },
+      DEVICE_ID, 'software_uninstall', expect.any(Object), undefined, expect.objectContaining({ submittedOrgId: ORG_ID }),
     );
   });
 
@@ -416,7 +416,7 @@ describe('processRemediateDevice — explicit manual remediation (#3543, verifie
       'software_uninstall',
       expect.objectContaining({ name: 'Unwanted App', policyId: POLICY_ID }),
       'admin-9',
-      { submittedOrgId: ORG_ID },
+      expect.objectContaining({ submittedOrgId: ORG_ID }),
     );
   });
 
@@ -429,7 +429,7 @@ describe('processRemediateDevice — explicit manual remediation (#3543, verifie
     });
 
     expect(queueCommandMock).toHaveBeenCalledWith(
-      DEVICE_ID, 'software_uninstall', expect.anything(), undefined, { submittedOrgId: ORG_ID },
+      DEVICE_ID, 'software_uninstall', expect.anything(), undefined, expect.objectContaining({ submittedOrgId: ORG_ID }),
     );
   });
 
@@ -491,6 +491,66 @@ describe('processRemediateDevice — explicit manual remediation (#3543, verifie
     expect(result.commandsQueued).toBe(0);
     expect(queueCommandMock).not.toHaveBeenCalled();
     expect(recordDecisionMock).not.toHaveBeenCalledWith('manual_override');
+  });
+});
+
+describe('processRemediateDevice — delivery window and dispatch-time stamp (#14640 W1)', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('queues each uninstall with deliverBy equal to deliverByFor(standard)', async () => {
+    const now = new Date('2026-12-20T10:00:00.000Z');
+    vi.useFakeTimers({ now, toFake: ['Date'] });
+    primeDb(policyRow(ARMED), {
+      compliance: {
+        ...COMPLIANCE_ROW,
+        violations: [
+          { type: 'unauthorized', software: { name: 'Unwanted App', version: '1.0' } },
+          { type: 'unauthorized', software: { name: 'Other App', version: '2.0' } },
+        ],
+      },
+    });
+
+    await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+
+    expect(queueCommandMock).toHaveBeenCalledTimes(2);
+    // The standard offline window (168 h by default), the one a device-tab
+    // uninstall gets, not the legacy 30-minute execution clock.
+    const expected = new Date(now.getTime() + 168 * 60 * 60 * 1000);
+    for (const call of queueCommandMock.mock.calls) {
+      expect(call[4]).toEqual({ submittedOrgId: ORG_ID, deliverBy: expected });
+    }
+  });
+
+  it('writes lastRemediationAttempt when a command is queued, not when the job starts', async () => {
+    primeDb(policyRow(ARMED));
+
+    await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+
+    const writes = setSpy.mock.calls.map((call: any[]) => call[0]);
+    const started = writes.find((write: any) => write.remediationStatus === 'in_progress');
+    expect(started).toBeDefined();
+    expect(started).not.toHaveProperty('lastRemediationAttempt');
+    const finished = writes[writes.length - 1];
+    expect(finished.remediationStatus).toBe('pending');
+    expect(finished.lastRemediationAttempt).toBeInstanceOf(Date);
+  });
+
+  it('an auto job that finds the cooldown active does not leave the row pending', async () => {
+    primeDb(policyRow(ARMED), {
+      compliance: { ...COMPLIANCE_ROW, remediationStatus: 'pending', lastRemediationAttempt: new Date() },
+    });
+
+    const result = await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+
+    expect(result.commandsQueued).toBe(0);
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    expect(recordDecisionMock).toHaveBeenCalledWith('cooldown');
+    // `pending` reads as "in progress" to the compliance pass, which would never
+    // queue this device again; nothing is in flight, so the row says so.
+    const written = setSpy.mock.calls[0]![0];
+    expect(written.remediationStatus).not.toBe('pending');
+    expect(written.remediationStatus).toBe('none');
+    expect(written.remediationErrors[0].message).toMatch(/cooldown active until/i);
   });
 });
 

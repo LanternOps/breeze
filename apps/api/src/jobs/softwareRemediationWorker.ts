@@ -6,6 +6,7 @@ import { recordSoftwareRemediationDecision } from '../routes/metrics';
 import { getBullMQConnection } from '../services/redis';
 import { isReusableState } from '../services/bullmqUtils';
 import { CommandTypes, queueCommand } from '../services/commandQueue';
+import { defaultOfflinePolicy, deliverByFor } from '../services/commandOfflinePolicy';
 import {
   evaluateSoftwarePolicyArming,
   normalizeSoftwarePolicyRules,
@@ -515,10 +516,13 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     const nextEligibleAt = new Date(compliance.lastRemediationAttempt.getTime() + (cooldownMinutes * 60 * 1000));
     if (nextEligibleAt.getTime() > now.getTime()) {
       const deferredMessage = `Remediation cooldown active until ${nextEligibleAt.toISOString()}`;
+      // #14640 W1: not `pending`. Nothing was queued, and the compliance pass
+      // reads `pending` as in progress, so a `pending` here was never queued
+      // again (bug #14672). `none` lets the next pass decide after the cooldown.
       await db
         .update(softwareComplianceStatus)
         .set({
-          remediationStatus: 'pending',
+          remediationStatus: 'none',
           remediationErrors: [{ message: deferredMessage }],
         })
         .where(eq(softwareComplianceStatus.id, compliance.id));
@@ -547,11 +551,12 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     }
   }
 
+  // #14640 W1: no cooldown stamp yet; it is written below, once a command has
+  // actually been dispatched (or its dispatch refused).
   await db
     .update(softwareComplianceStatus)
     .set({
       remediationStatus: 'in_progress',
-      lastRemediationAttempt: now,
       remediationErrors: null,
     })
     .where(eq(softwareComplianceStatus.id, compliance.id));
@@ -585,7 +590,6 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
         .update(softwareComplianceStatus)
         .set({
           remediationStatus: 'completed',
-          lastRemediationAttempt: now,
         })
         .where(eq(softwareComplianceStatus.id, compliance.id));
       recordSoftwareRemediationDecision('no_violations');
@@ -603,6 +607,13 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     let skippedInFlight = 0;
     let commandsQueued = 0;
     let tenantInactive = false;
+    // #14640 W1: the standard offline delivery window, the one a device-tab
+    // uninstall gets. Without an explicit deadline the row fell back to the
+    // legacy execution clock (about 30 minutes for an uninstall), so a laptop
+    // that was off for the afternoon never received it.
+    const deliverBy = deliverByFor(defaultOfflinePolicy(CommandTypes.SOFTWARE_UNINSTALL), now);
+    // The cooldown stamp is written only when a dispatch was attempted.
+    let dispatchAttempted = false;
 
     for (const violation of unauthorizedViolations) {
       const softwareName = violation.software?.name?.trim();
@@ -619,6 +630,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
         continue;
       }
 
+      dispatchAttempted = true;
       try {
         await queueCommand(
           data.deviceId,
@@ -635,7 +647,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
           // job data) so the claim checks they are still active. An automatic
           // uninstall has no requester.
           trigger === 'manual' ? manualAuth.requestedByUserId ?? undefined : undefined,
-          { submittedOrgId: deviceRow.orgId },
+          { submittedOrgId: deviceRow.orgId, deliverBy },
         );
         commandsQueued += 1;
         inFlightKeys.add(key);
@@ -690,7 +702,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       .update(softwareComplianceStatus)
       .set({
         remediationStatus,
-        lastRemediationAttempt: now,
+        ...(dispatchAttempted ? { lastRemediationAttempt: now } : {}),
         remediationErrors: remediationErrors.length > 0 ? remediationErrors : null,
       })
       .where(eq(softwareComplianceStatus.id, compliance.id));

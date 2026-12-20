@@ -1293,12 +1293,16 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
     remediationQueued = await scheduleSoftwareRemediation(policy.id, remediationTargetIds);
 
     if (remediationQueued > 0) {
+      // #14640 W1: `pending` only. The cooldown stamp (last_remediation_attempt)
+      // is written by the remediation worker when it dispatches a command. A
+      // stamp written here, at enqueue, could be read by the very job this pass
+      // enqueued, which then deferred itself for the whole cooldown and queued
+      // nothing (bug #14672).
       for (const chunk of chunkArray(remediationTargetIds)) {
         await db
           .update(softwareComplianceStatus)
           .set({
             remediationStatus: 'pending',
-            lastRemediationAttempt: new Date(),
           })
           .where(and(
             eq(softwareComplianceStatus.policyId, policy.id),
