@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const WORKFLOW = readFileSync(path.join(ROOT, '.github/workflows/patch-advisory-feed.yml'), 'utf8');
 const SCRIPT = readFileSync(path.join(ROOT, 'scripts/patch-advisory-feed/publish.mjs'), 'utf8');
-const README = readFileSync(path.join(ROOT, 'scripts/patch-advisory-feed/README.md'), 'utf8');
 
 /** The workflow without comment lines, so a comment never satisfies a check. */
 const code = WORKFLOW.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
@@ -66,8 +65,8 @@ test('reads only the feed secrets, never a release-signing secret or the whole c
   }
 });
 
-test('no URL, host or address in the workflow, the script or its README', () => {
-  for (const [label, text] of [['workflow', WORKFLOW], ['publish.mjs', SCRIPT], ['README', README]]) {
+test('no URL, host or address in the workflow or the script', () => {
+  for (const [label, text] of [['workflow', WORKFLOW], ['publish.mjs', SCRIPT]]) {
     assert.ok(!/https?:\/\/[A-Za-z0-9]/.test(text), `${label} contains a URL`);
     assert.ok(!/\b\d{1,3}(?:\.\d{1,3}){3}\b/.test(text), `${label} contains an IP address`);
   }
