@@ -214,7 +214,8 @@ async function createUnderLock(input: {
   const { auth, permissions, partnerId, payload, createdBy, audit } = input;
   const { requestId } = payload;
 
-  const plan = await withAuthDbAccessContext(auth, async () => {
+  type Plan = { refusal: FleetServiceResult } | { targets: Extract<Awaited<ReturnType<typeof resolveFleetDeploymentTargets>>, { ok: true }> };
+  const plan = await withAuthDbAccessContext(auth, async (): Promise<Plan> => {
     const pkg = await checkFleetPackage(payload, partnerId);
     if (!pkg.ok) return { refusal: { status: pkg.status, body: { error: pkg.error, code: pkg.code } } as FleetServiceResult };
 
